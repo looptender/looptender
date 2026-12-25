@@ -1,0 +1,59 @@
+name: Windows full suite
+
+on:
+  schedule:
+    - cron: "23 5 * * 0"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: windows-suite-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    name: Full suite (${{ matrix.suite }}, windows-2022)
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [command, scenario, supervise, packages]
+    if: github.repository == 'looptender/looptender'
+    runs-on: windows-2022
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 60
+    steps:
+      - name: Use LF line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - name: Restore the Go caches saved on main
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/AppData/Local/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
+      - name: Download the Go modules, retrying a broken download
+        shell: bash
+        run: bash scripts/ci-go-mod-download.sh
+      - name: Run this share of the tests, without sh on the PATH
+        run: python -u scripts/ci-windows-suite.py ${{ matrix.suite }}
+      - name: Say so if the job ran out of time
+        if: cancelled()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIMIT_MINUTES: "60"
+        run: bash scripts/ci-timeout-note.sh
