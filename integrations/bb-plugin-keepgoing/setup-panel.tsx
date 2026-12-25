@@ -5,6 +5,7 @@ import { cleanDisplayName, decisionsRecordPathSchema, DISPLAY_NAME_MAX_CHARS, di
 import { issueText, nameIssues, projectPart, proposeCoordinator, proposeSuccessor, proposeTask, providerName, random4, takenNumbers, type KnownLoop, type LoopRole } from "./coordinator-name.ts";
 import type { z } from "zod";
 import type { setupInput } from "./setup-contract.ts";
+import { labelOf, type NamedLoop } from "./loop-label.ts";
 import { SetupStyles } from "./setup-style.tsx";
 import { lostMessage } from "./setup-lost.ts";
 import {
@@ -62,6 +63,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
   const [worktreeCheck, setWorktreeCheck] = useState<WorktreeCheckResult | undefined>();
   const [workflowBusy, setWorkflowBusy] = useState(false);
   const [latchedPredecessor, setLatchedPredecessor] = useState<{ threadId?: string; configPath: string; label: string } | undefined>();
+  const [sentLoop, setSentLoop] = useState<NamedLoop | undefined>();
   const [latchedPlan, setLatchedPlan] = useState<SetupPlan | undefined>();
   const [handoffTicket, setHandoffTicket] = useState<string | undefined>();
   const [repoText, setRepoText] = useState<string | undefined>();
@@ -396,6 +398,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
   async function act(action: Action, takeoverOverride?: "on" | "off", requestId?: string) {
     if ((action === "preview" || action === "create" || action === "requestApproval") && taskProblem) return;
     setBusy(true); setPending(action);
+    if (action === "create" || action === "requestApproval") setSentLoop({ loop: slug, displayName: result?.plan?.displayName ?? displayNameToSend });
     const began = Date.now();
     const effectiveTakeover = takeoverOverride ?? takeover;
     if (action === "create") titleSentRef.current = intent === "new" ? titleChange : undefined;
@@ -505,6 +508,8 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
     configPath: selectedCandidate.configPath,
     label: selectedCandidate.displayName ?? selectedCandidate.loop,
   } : undefined);
+  const knownNames: NamedLoop[] = [...(sentLoop ? [sentLoop] : []), ...candidates];
+  const shownName = (id: string) => labelOf(knownNames.find(l => l.loop === id) ?? { loop: id }, knownNames);
   const continuityItems = continuityPointersSummary(result?.plan ?? latchedPlan, selectedCandidate, { decisionsOn, carryOver });
   const latchStepState: HandoffStepState = busy && (pending === "create" || pending === "start" || pending === "requestApproval" || pending === "approvalStatus")
     ? {
@@ -519,13 +524,13 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
       ? {
           status: "done",
           detail: result.started
-            ? `Looptender latched and supervising (${result.record.loop}).`
-            : `Successor loop ${result.record.loop} created on this thread.`,
+            ? `Looptender latched and supervising (${shownName(result.record.loop)}).`
+            : `Successor loop ${shownName(result.record.loop)} created on this thread.`,
         }
       : result?.approvalRequest?.status === "approved"
         ? {
             status: "done",
-            detail: `Approved in Looptender's panel (${result.approvalRequest.createdLoop ?? result.approvalRequest.targetLoop ?? slug}).`,
+            detail: `Approved in Looptender's panel (${shownName(result.approvalRequest.createdLoop ?? result.approvalRequest.targetLoop ?? slug)}).`,
           }
         : result?.approvalRequest?.status === "pending"
           ? {
@@ -617,7 +622,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
             {minimizeButton}
           </div>
           <dl>
-            <dt>Loop</dt><dd>{result.record.loop}</dd>
+            <dt>Loop</dt><dd>{shownName(result.record.loop)}</dd>
             <dt>Setup</dt><dd>{savedSetup}</dd>
             <dt>Running</dt><dd>{runningSummary}</dd>
           </dl>
@@ -629,6 +634,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
           <details><summary>Details &amp; diagnostics{result.checks ? ` (${result.checks.length})` : ""}</summary>
             <dl>
               <dt>Goal</dt><dd>{goalLabel(result.goal, result.goalState)}</dd>
+              <dt>Loop ID</dt><dd>{result.record.loop}</dd>
               <dt>Configuration</dt><dd>{result.record.configPath}</dd>
               {result.record.followsStandard && <><dt>Routes</dt><dd>Follows your standard route list; hands off to it on a rate limit.</dd></>}
             </dl>
@@ -649,7 +655,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
           {minimizeButton}
         </div>
         <dl>
-          <dt>Loop</dt><dd>{result.record.loop}</dd>
+          <dt>Loop</dt><dd>{shownName(result.record.loop)}</dd>
           <dt>Setup</dt><dd>{savedSetup}</dd>
           <dt>Goal</dt><dd>{goalLabel(result.goal, result.goalState)}</dd>
           {created && <><dt>Running</dt><dd>No. The loop is saved switched off and sends nothing until it is started.</dd></>}
@@ -678,6 +684,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
         </div></div>}
         <details><summary>Configuration &amp; paths</summary>
           <dl>
+            <dt>Loop ID</dt><dd>{result.record.loop}</dd>
             <dt>Configuration</dt><dd>{result.record.configPath}</dd>
             {result.record.followsStandard && <><dt>Routes</dt><dd>Follows your standard route list; hands off to it on a rate limit.</dd></>}
           </dl>
@@ -729,7 +736,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
         <select id={`kgs-succeeds-${threadId}`} aria-label="Loop to continue" value={succeedsPath} disabled={busy} onChange={e => selectPredecessor(e.target.value)}>
           <option value="">Choose an existing loop</option>
           {candidates.map(c => <option key={c.configPath} value={c.configPath}>
-            {c.displayName ? `${c.displayName} (${c.loop})` : c.loop}
+            {labelOf(c, candidates)}
             {!c.sameProject && c.project ? ` · ${c.project}` : ""}
             {` · ${c.archived ? "archived" : c.controlState}`}
           </option>)}
@@ -837,9 +844,9 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
     {result?.plan && <div ref={previewRef} tabIndex={-1} className="card" role="group" aria-label="Setup preview">
       <h4>Preview: nothing created yet</h4>
       <dl>
-        {result.plan.succeeds && <><dt>Continues</dt><dd>{result.plan.succeeds.displayName ? `${result.plan.succeeds.displayName} (${result.plan.succeeds.loop})` : result.plan.succeeds.loop} — archived automatically after first completed check</dd><dt>Not carried over</dt><dd>{successionFreshLine}</dd></>}
+        {result.plan.succeeds && <><dt>Continues</dt><dd>{labelOf(result.plan.succeeds, [...candidates, result.plan])} — archived automatically after first completed check</dd><dt>Not carried over</dt><dd>{successionFreshLine}</dd></>}
         <dt>Setup</dt><dd>{previewSetupLabel}</dd>
-        <dt>Loop</dt><dd>{result.plan.displayName && result.plan.displayName !== result.plan.loop ? `${result.plan.displayName} (${result.plan.loop})` : result.plan.loop}</dd>
+        <dt>Loop</dt><dd>{labelOf(result.plan, candidates)}</dd>
         {titleChange && <><dt>Thread title</dt><dd>{titleChange.from ? `${titleChange.from} → ` : ""}{titleChange.to}, if it is still “{titleChange.from || "untitled"}” when you create</dd></>}
         <dt>Handoff</dt><dd>{handoffSummary}</dd>
       </dl>
@@ -863,6 +870,7 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
           <dt>Provider</dt><dd>{result.plan.provider}</dd>
           {(result.threadMeta ?? threadMeta)?.model && <><dt>Model</dt><dd>{(result.threadMeta ?? threadMeta)?.modelLabel ? `${(result.threadMeta ?? threadMeta)?.modelLabel} (${(result.threadMeta ?? threadMeta)?.model})` : (result.threadMeta ?? threadMeta)?.model}</dd></>}
           <dt>Project</dt><dd>{result.plan.project}</dd>
+          <dt>Loop ID</dt><dd>{result.plan.loop}</dd>
           <dt>Configuration</dt><dd>{result.plan.configPath}</dd>
           {result.plan.decisionsRecord && <><dt>Decisions record</dt><dd>{result.plan.decisionsRecord.path} — {result.plan.decisionsRecord.source === "created" ? "created empty when the setup is created" : result.plan.decisionsRecord.source === "inherited" ? `carried over from ${result.plan.decisionsRecord.from ?? "the loop this continues"}` : "named"}; looptender never opens it</dd></>}
           <dt>Task</dt><dd>{result.plan.withGoal ? "Recorded as goal revision 1 referencing a private task snapshot." : "Copied into the wake instructions; no goal record."}</dd>
@@ -890,8 +898,8 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
     {result?.approvalRequest && <div className="card" role="region" aria-label="Handoff approval status">
       <h4>{result.approvalRequest.status === "pending" ? "Waiting for your approval in Looptender's panel" : result.approvalRequest.status === "approved" ? "Approved in Looptender's panel" : "Handoff approval closed"}</h4>
       <dl>
-        {result.approvalRequest.predecessorLoop && <><dt>Earlier loop</dt><dd>{result.approvalRequest.predecessorLoop}</dd></>}
-        {(result.approvalRequest.createdLoop || result.approvalRequest.targetLoop) && <><dt>New loop</dt><dd>{result.approvalRequest.createdLoop ?? result.approvalRequest.targetLoop}</dd></>}
+        {result.approvalRequest.predecessorLoop && <><dt>Earlier loop</dt><dd>{shownName(result.approvalRequest.predecessorLoop)}</dd></>}
+        {(result.approvalRequest.createdLoop || result.approvalRequest.targetLoop) && <><dt>New loop</dt><dd>{shownName(result.approvalRequest.createdLoop ?? result.approvalRequest.targetLoop!)}</dd></>}
         <dt>Status</dt><dd>{result.approvalRequest.status}</dd>
       </dl>
       {result.approvalRequest.status === "pending" && <p className="help">Run <code>looptender panel</code> from an ordinary terminal outside BB, then review and approve or reject this handoff in Decisions &amp; bounds.</p>}
