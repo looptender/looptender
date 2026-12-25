@@ -1,8 +1,20 @@
 # Studio Work tab: start and run coordinators and lanes (design)
 
 Status: design, decided 2026-12-07. The owner accepted all eight decisions
-below as recommended, except decision 6, which they changed. Slice 1, the read-only
-list and detail, is in v0.5.0; nothing else is built. The owner's request on 2026-12-07 was a way to start coordinators and
+below as recommended, except decision 6, which they changed.
+
+What is built, all tested with stand-ins only:
+
+- **In v0.5.0:** the read-only list and detail, starting a Claude Code lane,
+  lane actions that are recorded but not delivered, a lane's diff, and its
+  checkpoint with a successor.
+- **From v0.6.0:** starting a headless Claude Code coordinator, and Codex lanes
+  for a loop that has a Codex route.
+- **Not built:** see [below](#not-covered-and-not-verified).
+
+The mockups and sections below are the design as decided, not a description of
+the current pages; [Studio API](../studio-api.md#starting-a-coordinator-from-work)
+describes those. The owner's request on 2026-12-07 was a way to start coordinators and
 lanes from Looptender. This page describes a **Work** tab in
 [Looptender Studio](own-interface.md), the core work behind it, its safety
 rules and the decisions taken.
@@ -14,13 +26,15 @@ starts every session through a harness adapter and never shows a transcript;
 it links out to the harness instead. A person confirms every launch and every
 action on the same confirm path that Ask uses.
 
-## What exists today
+## What existed when this was decided
+
+The state column and the harness table are kept current.
 
 | Piece | State | What Work uses from it |
 | --- | --- | --- |
 | [Looptender lanes](../native-lanes.md), slice 1 (#862 design, #866) | In v0.5.0, off by default. Fixture-tested only; no real lane has run. | `lanes spawn`, `list` and `show`; the lane record (parent loop, route, worktree, brief copy, state); the settle step; the single wake to the parent. |
 | [Owned schedules](owned-schedules.md), slice 1 (#861, #865) | In source. Jobs are created disabled. | The pattern for a person-started headless session: a route from the [standard route list](../routes.md), caps, spacing, and a hold on an unknown outcome. |
-| [Studio API version 2](../studio-api.md) (#868, #886) | Served by the panel process on loopback. | Snapshot, events, and the two-step `prepare` → `confirm` change with person-only rules. Today it covers pause, stop and resume only. |
+| [Studio API version 2](../studio-api.md) (#868, #886) | Served by the panel process on loopback. | Snapshot, events, and the two-step `prepare` → `confirm` change with person-only rules. It then covered pause, stop and resume only; it now also starts lanes and coordinators. |
 | [Adapters](../adapters.md) | See the table below. | Starting a session, resuming it exactly, stopping owned work, and reading structured state and usage. |
 
 What each harness can start and message today:
@@ -28,17 +42,17 @@ What each harness can start and message today:
 | Harness | Start a coordinator | Start a lane | Send a person's message |
 | --- | --- | --- | --- |
 | BB thread | No. A person creates the thread in BB and adds it to Looptender. Looptender creates a BB thread only for an opted-in `bb.new_thread` handoff. | No. BB lanes are child threads that Looptender observes and never creates. | No. Wakes reach the thread; there is no path for a person's own text. |
-| Claude Code headless | Yes, in two steps: `init` writes a disabled loop and `start` enables it. The first wake starts the session. | Yes, `lanes spawn` (slice 1, fixtures only). | No. Each wake resumes the saved session exactly, but nothing carries a person's text. |
-| Codex headless | As Claude Code. | No. Planned for slice 2. | No. As Claude Code. |
+| Claude Code headless | Yes, in two steps: `init` writes a disabled loop and `start` enables it. The first wake starts the session. From v0.6.0, also [from Work](../studio-api.md#starting-a-coordinator-from-work) (fixtures only). | Yes, `lanes spawn` or [from Work](../studio-api.md#starting-a-lane-from-work) (fixtures only). | No. Each wake resumes the saved session exactly, but nothing carries a person's text. |
+| Codex headless | Yes, with `init` and `start`. Not from Work. | From v0.6.0, for a loop that has a Codex route (fixtures only). | No. As Claude Code. |
 | Grok Build (formerly Cursor) headless | First route only (`init --agent cursor`). It cannot be a fallback, and its errors are unclassified. | No. | No. Exact resume exists. |
 | Antigravity (ACP runner) | First route only (`init --agent antigravity`). Permission requests become holds. | No. Planned for slice 3. | No. `session/resume` exists. |
 | Other ACP agents | Not registered. The ACP runner is used only by Antigravity. | No. | No. |
 | Agent defined in configuration | As its definition declares. | No. | No. |
 | Sessionpipe (observed) | No. Observed only. | No. | No, by decision. Answering from a board, phone or panel stays held. |
 
-So today a launch from Studio could start a headless Claude Code lane, and a
-headless coordinator on Claude Code, Codex, Grok Build or Antigravity. It
-could not start anything in BB.
+So Studio starts headless Claude Code and Codex lanes, and headless Claude Code
+coordinators. It starts nothing in BB, and no coordinator on Codex, Grok Build
+or Antigravity.
 
 ## Screens
 
@@ -296,11 +310,18 @@ items except decision 6, which they changed as written below.
 - Slice 1 (read-only Work) is in v0.5.0, and tested with
   fictional fixtures and browser checks at 1440px and 390px, light and dark.
   It withholds route, repository and branch names while identifiers are off,
-  and shows no usage or pull requests yet. Nothing else is built. The
+  and shows no usage or pull requests in the list. The
   screenshots here are static mockups with fictional data and have not been
   tested at 200% zoom or with forced colours.
-- No real lane or coordinator has been started by any path described here.
-- Launching from another device depends on passkey approvals, which are
-  designed and not built.
+- No live start of a lane or a coordinator from Work is recorded.
+- Work cannot stop a lane or send it a follow-up turn: `lanes stop` and
+  `lanes tell` are not built. A confirmed reply, approval or interrupt is
+  recorded and [not delivered](../studio-api.md#lane-events-and-actions) to the
+  lane's session. Work has no action that sends a person's text to a
+  coordinator; `looptender reply` does that from a terminal.
+- Coordinators on Codex, Grok Build, Antigravity or BB cannot be started from
+  Work, and Ask cannot prepare a launch.
+- Lanes and coordinators cannot be started from another device: remote Studio
+  refuses both.
 - Moving launched lanes with a loop to another device is not designed. Native
   lanes do not move yet.
