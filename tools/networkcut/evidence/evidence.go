@@ -281,14 +281,28 @@ func Judge(leg Leg, cuts []Cut, checks []Check, snapshots []Snapshot) (Report, e
 	delay := first.At.Sub(r.Cut.To).Round(time.Second)
 	r.add(fmt.Sprintf("it came within %s", RecoverWithin), len(online) > 0 && delay <= RecoverWithin, "after %s", map[bool]string{true: delay.String(), false: "no check"}[len(online) > 0])
 	acted := len(online) - count(online, quiet)
-	r.add("the loop acted once", acted == 1, "%d checks acted", acted)
-	r.add(fmt.Sprintf("the recovery counted %d send(s)", sends), after.SendsRecorded-before.SendsRecorded == sends, "sends %d to %d", before.SendsRecorded, after.SendsRecorded)
+	gained := after.SendsRecorded - before.SendsRecorded
+	if leg.Name == FailedTurn {
+		retries := count(online, func(c Check) bool { return c.Action == "reprompt" })
+		wakes := count(online, idleWake)
+		r.add("the turn was retried once", retries == 1, "%d re-prompts", retries)
+		r.add("any later action was a wake of an idle thread", acted == retries+wakes, "%d wakes of an idle thread, %d other actions", wakes, acted-retries-wakes)
+		r.add(fmt.Sprintf("the recovery counted %d send(s), and each later wake one", sends), gained == sends+int64(wakes),
+			"sends %d to %d, %d wakes", before.SendsRecorded, after.SendsRecorded, wakes)
+	} else {
+		r.add("the loop acted once", acted == 1, "%d checks acted", acted)
+		r.add(fmt.Sprintf("the recovery counted %d send(s)", sends), gained == sends, "sends %d to %d", before.SendsRecorded, after.SendsRecorded)
+	}
 	r.add("the outage is no longer shown", !after.NetworkDown, "network down: %t", after.NetworkDown)
 	if leg.Name == Idle {
 		r.add("the reply was kept during the cut", during.RepliesWaiting == 1 && during.RepliesSent == before.RepliesSent, "%d waiting, sent today %d to %d", during.RepliesWaiting, before.RepliesSent, during.RepliesSent)
 		r.add("the reply went once", after.RepliesWaiting == 0 && after.RepliesSent == before.RepliesSent+1, "%d waiting, sent today %d to %d", after.RepliesWaiting, before.RepliesSent, after.RepliesSent)
 	}
 	return r.finish(), nil
+}
+
+func idleWake(c Check) bool {
+	return c.Action == "wake" && c.State == "idle" && c.Outcome == "succeeded"
 }
 
 func count(checks []Check, is func(Check) bool) int {
