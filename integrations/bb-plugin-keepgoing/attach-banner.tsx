@@ -137,8 +137,9 @@ export function NamedUnreadable({ recognition }: { recognition: Recognition | un
     <SetupStyles />
     {named.map(l => <div key={l.registryId} className="card">
       <h4>A loop for this thread could not be read</h4>
-      <p><strong>{l.loop ?? l.registryId}</strong> {recordedText(l.state)}. Find out why it cannot be read before you add another loop.</p>
+      <p>It {recordedText(l.state)}. Find out why it cannot be read before you add another loop.</p>
       <details><summary>How to check it</summary>
+        {l.loop && <p style={{ userSelect: "text" }}>Loop ID: {l.loop}</p>}
         <p><code>looptender client status --id {l.registryId}</code> says why it cannot be read.</p>
         <p className="help">Nothing here removes or changes it.</p>
       </details>

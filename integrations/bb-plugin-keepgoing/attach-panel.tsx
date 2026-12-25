@@ -1,12 +1,13 @@
 import { useState } from "react";
 import type { z } from "zod";
 import { attachInput, type AttachResult } from "./attach-contract.ts";
+import { labelOf, tellApart } from "./loop-label.ts";
 import { SetupStyles } from "./setup-style.tsx";
 
 type Call = (input: z.infer<typeof attachInput>) => Promise<AttachResult>;
 export function AttachPanel({ threadId, call, onChanged }: { threadId: string; call: Call; onChanged(): void }) {
   const [result, setResult] = useState<AttachResult>();
-  const [candidates, setCandidates] = useState<{ registryId: string; loop: string }[]>([]);
+  const [candidates, setCandidates] = useState<NonNullable<AttachResult["candidates"]>>([]);
   const [id, setId] = useState("");
   const [busy, setBusy] = useState(false);
   async function act(action: z.infer<typeof attachInput>["action"]) {
@@ -21,6 +22,9 @@ export function AttachPanel({ threadId, call, onChanged }: { threadId: string; c
       setResult({ ok: false, message: `${action === "attach" ? "Attaching" : action === "list" ? "Listing registered loops" : "The check"} did not finish: ${timedOut ? "the request timed out" : "the request to the plugin failed"}${e instanceof Error && e.name !== "Error" && !timedOut ? ` (${e.name})` : ""}. ${action === "attach" ? "Check attachment status before trying again; the reference may have been saved. " : "Nothing was changed. "}No automatic retry or start was requested.` });
     } finally { setBusy(false); }
   }
+  const readable = candidates.filter(c => !c.unreadable), chosen = candidates.find(c => c.registryId === id);
+  const shortIds = candidates.map(c => c.registryId.slice(5, 13));
+  const labels = tellApart(candidates, c => c.unreadable ? "A loop that cannot be read" : labelOf(c, readable), c => `registration ${shortIds.filter(s => s === c.registryId.slice(5, 13)).length > 1 ? c.registryId : c.registryId.slice(5, 13)}`);
   return <section className="kgs" aria-label="Attach an existing loop">
     <SetupStyles />
     <div>
@@ -32,8 +36,12 @@ export function AttachPanel({ threadId, call, onChanged }: { threadId: string; c
       <div className="field"><label htmlFor={`kgs-attach-${threadId}`}>Registered loop</label>
         <select id={`kgs-attach-${threadId}`} aria-label="Registered loop" value={id} disabled={busy} onChange={e => { setId(e.target.value); setResult(undefined); }}>
           <option value="">Choose a loop</option>
-          {candidates.map(c => <option key={c.registryId} value={c.registryId}>{c.loop} · {c.registryId}</option>)}
+          {candidates.map((c, at) => <option key={c.registryId} value={c.registryId}>{labels[at]}</option>)}
         </select></div>
+      {chosen && <details><summary>Details</summary>
+        <p style={{ userSelect: "text" }}>Loop ID: {chosen.loop}</p>
+        <p style={{ userSelect: "text" }}>Registration: {chosen.registryId}</p>
+      </details>}
       <div className="actions"><div className="row">
         <button type="button" className="btn" disabled={busy || !id} onClick={() => void act("preview")}>Preview attachment</button>
         <button type="button" className="btn" disabled={busy || !id} onClick={() => void act("inspect")}>Check attachment status</button>
