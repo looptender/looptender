@@ -425,7 +425,35 @@ next run. The required Windows jobs still run only named tests.
 
 To run it by hand: `gh workflow run windows-suite.yml`.
 
-@@PROOF@@
+**Proof, 2026-12-25.** Both runs came from temporary branches, since deleted, that
+added only a push trigger to this workflow, and the control one failing test.
+
+[Run 51698909578](https://github.com/looptender/looptender/actions/runs/51698909578) passed: 5,719 of 6,003 top-level tests passed,
+284 were skipped and none failed, the same counts as the sixth run below.
+
+| Job | Passed | Skipped | Failed | Job time |
+| --- | ---: | ---: | ---: | ---: |
+| [command](https://github.com/looptender/looptender/actions/runs/51698909578/job/159815270615) | 1,951 | 212 | 0 | 18 min 41 s |
+| [packages](https://github.com/looptender/looptender/actions/runs/51698909578/job/159815270998) | 2,811 | 68 | 0 | 10 min 23 s |
+| [scenario](https://github.com/looptender/looptender/actions/runs/51698909578/job/159815270999) | 79 | 1 | 0 | 9 min 17 s |
+| [supervise](https://github.com/looptender/looptender/actions/runs/51698909578/job/159815270980) | 878 | 3 | 0 | 8 min 41 s |
+
+Each job has a limit of 60 minutes.
+
+[Run 51698913360](https://github.com/looptender/looptender/actions/runs/51698913360) is the control. Its one deliberately failing test,
+in `internal/decide`, failed the `packages` job and the run, and the summary named it.
+The `scenario` job failed too, which was not planned (next paragraph).
+
+**Known intermittent failure.** `TestScenarioNoLaneStartsOnAnotherSpentRoute` can stop
+with `ENVIRONMENT FAILURE`, on any system. Its check starts a lane and returns while
+the lane's stand-in still runs, and the harness takes that for a stand-in ended
+early. A stand-in made 2 seconds slower gave the same failure on macOS, twice in two
+tries. `TestFaultDamagedLanesRecord` and `TestFaultDamagedUsageLimit` start a lane
+the same way. It is not fixed yet, so a weekly run can fail on it.
+
+**Not proven yet:** the weekly trigger. GitHub runs a schedule only from the file on
+`main`, so it is unproven until it first fires.
+
 **The runs before it.** Temporary workflows ran the suite first, in 21 parallel
 jobs. In the last of them no test failed. Green jobs do not show that: they
 recorded results instead of failing.
