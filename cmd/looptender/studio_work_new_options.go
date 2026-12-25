@@ -13,6 +13,7 @@ import (
 
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const (
@@ -58,6 +59,7 @@ func studioRunGit(ctx context.Context, repo string, args ...string) (string, err
 	cmd.WaitDelay = time.Second
 	var out bytes.Buffer
 	cmd.Stdout = &out
+	winbatch.Quote(cmd)
 	if err := cmd.Run(); err != nil {
 		return "", err
 	}

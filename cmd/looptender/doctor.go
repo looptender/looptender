@@ -32,6 +32,7 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/userdir"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 type doctorCheck struct {
@@ -489,7 +490,11 @@ func doctor(e env, args []string, run doctorRun) int {
 		r.add("supervisor.start_refused", "warning", "Supervisor start refused: "+refusal.sentence()+".", "Start supervision from the BB thread that owns the loop, or transfer ownership deliberately first (enable --take-over from the new owning thread). A start from a terminal inherits that terminal's BB_THREAD_ID.")
 	}
 	if stateErr == nil && st.StartRefused != nil {
-		r.add("runner.wrapper", "error", fmt.Sprintf("No turn can be started, since %s: %s.", st.StartRefused.Since.Format(time.RFC3339), st.StartRefused.Reason), "Stop the daemon, make sure the looptender binary at its path is the one you mean to run, and start the daemon again. Nothing is sent or counted until then.")
+		fix := "Stop the daemon, make sure the looptender binary at its path is the one you mean to run, and start the daemon again. Nothing is sent or counted until then."
+		if strings.Contains(st.StartRefused.Reason, winbatch.ErrUnsafe.Error()) {
+			fix = "Correct what the reason names in the loop's configuration. Nothing is sent or counted until then."
+		}
+		r.add("runner.wrapper", "error", fmt.Sprintf("No turn can be started, since %s: %s.", st.StartRefused.Since.Format(time.RFC3339), st.StartRefused.Reason), fix)
 	}
 	doctorTickBudget(&r, cfg.Loop)
 	doctorNetworkCheck(e.ctx, &r, cfg.Loop, st, *offline)
@@ -1039,6 +1044,7 @@ func doctorExecBounded(ctx context.Context, cli string, args []string, overrides
 	buf := &doctorBuffer{remaining: limit}
 	cmd.Stdout = buf
 	cmd.Stderr = io.Discard
+	winbatch.Quote(cmd)
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()

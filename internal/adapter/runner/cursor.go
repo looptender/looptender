@@ -20,6 +20,7 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/evidence"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 type Cursor struct {
@@ -396,6 +397,7 @@ func (c *Cursor) version(ctx context.Context) string {
 	cmd.WaitDelay = time.Second
 	out := &boundedBuffer{limit: 128}
 	cmd.Stdout = out
+	winbatch.Quote(cmd)
 	if err := cmd.Run(); err != nil || out.over {
 		return ""
 	}

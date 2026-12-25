@@ -19,6 +19,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/snapshot"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const AckWindow = 3 * time.Second
@@ -154,6 +155,7 @@ func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) er
 	}
 	detach(cmd)
 	started := a.now()
+	winbatch.Quote(cmd)
 	if err := cmd.Start(); err != nil {
 		return adapter.ErrNotStarted{Reason: "sessionpipe could not be run: " + pathless(err).Error()}
 	}

@@ -134,6 +134,9 @@ func cortexAuditCommand(e env, args []string, nowFn func() time.Time) int {
 		e.errf("cortex audit turns: %v", werr)
 		return exitFailed
 	}
+	if out.StartRefused != "" {
+		e.errf("cortex audit turns: Claude Code was not started: %s", out.StartRefused)
+	}
 	if out.FailedCalls > 0 && out.TurnsSent == 0 && len(sel.Candidates) > 0 {
 		return exitFailed
 	}

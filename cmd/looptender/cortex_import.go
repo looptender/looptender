@@ -26,6 +26,7 @@ import (
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const cortexImportUsage = "usage: looptender cortex import [-c looptender.yaml] [--yes] [--json]\n       looptender cortex import guide|check|done [-c looptender.yaml] [--compacted] [--json]\n       looptender cortex import review [-c looptender.yaml] [--run ID] [--accept NAME --digest D | --edit NAME | --reject NAME | --accept-remaining --digest D] [--json]"
@@ -1299,5 +1300,6 @@ func runCortexImportEditor(path string) error {
 	parts := strings.Fields(editor)
 	cmd := exec.Command(parts[0], append(parts[1:], path)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	winbatch.Quote(cmd)
 	return cmd.Run()
 }

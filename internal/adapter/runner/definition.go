@@ -19,6 +19,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/evidence"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 var sessionToken = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
@@ -319,6 +320,7 @@ func readDefinedLimits(ctx context.Context, l config.CustomLimits, c config.Cust
 	out := &boundedBuffer{limit: customLimitsOutput}
 	cmd.Stdout = out
 	cmd.WaitDelay = 2 * time.Second
+	winbatch.Quote(cmd)
 	if err := cmd.Run(); err != nil || ctx.Err() != nil {
 		return Limits{}, errors.New("limits lookup: the command failed")
 	}

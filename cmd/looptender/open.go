@@ -21,6 +21,7 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/textfile"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const openUsage = "usage: looptender open [-c looptender.yaml] [--json]\n" +
@@ -464,6 +465,7 @@ func openLaunch(e env, r openReport, id string) int {
 		cmd = exec.Command(way.Argv[0], way.Argv[1:]...)
 		cmd.Dir = way.Dir
 		cmd.Env = openEnviron(way.Way)
+		winbatch.Quote(cmd)
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, e.stdout, e.stderr
 	if err := cmd.Run(); err != nil {

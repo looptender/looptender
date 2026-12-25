@@ -62,6 +62,28 @@ are:
 private, and reads [whether an access list exists](diagnostics.md#windows-dacl-metadata).
 It does not say who can open the file.
 
+## Programs installed as `.cmd` files
+
+npm installs an agent's command line tool on Windows as a `.cmd` file, and
+Windows runs that through `cmd.exe`. Looptender starts such a program from any
+folder, also one with a space, `,`, `&` or a bracket in its name, and passes each
+argument exactly as it is. No argument runs as a command. This covers agents'
+turns, probes, version, sign-in and usage reads, `bb`, `sessionpipe`, `git`,
+`gh`, Tailscale and the commands in a loop's configuration.
+
+`cmd.exe` cannot take a line break or another control character in an argument,
+or a command line over 8,191 characters. Looptender then starts nothing:
+
+- A turn is reported as not started, with the reason, in `status` and `doctor`.
+  No send is counted. Correct the argument, for example in `extra_args`.
+- `looptender cortex audit turns` does not work with an npm install of Claude
+  Code, because its instructions to the model have line breaks. It needs a
+  `claude.exe`.
+
+Prompts, wakes and messages with line breaks are not affected: they are not
+arguments. This was tested on Windows Server 2022 with stand-in programs in the
+form npm installs, not with a real agent.
+
 ## Not supported on Windows
 
 | What | What happens instead |
