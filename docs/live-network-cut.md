@@ -48,6 +48,7 @@ GOOS=darwin GOARCH=arm64 go build -o networkcut ./tools/networkcut
 | `sudo networkcut cut --minutes 20` | Cuts the network for at most 20 minutes |
 | `sudo networkcut stop` | Restores it now |
 | `sudo networkcut status` | Says whether a cut is active, and until when |
+| `sudo networkcut allowed` | Says whether `cut` would be allowed here, by `cut`'s own checks, and changes nothing |
 | `networkcut run --model <model>` | [Runs the legs](#run-the-legs-with-one-command), judges each and prints one table. Run it without `sudo` |
 
 **It cannot cut a person's own Mac by accident.** `cut` needs all of these, and has no option to skip one:
@@ -94,7 +95,7 @@ Only Claude Code is supported: the sign-in check and the first run were for that
 ### What is still yours
 
 - **(person)** Everything in [Set up the machine once](#set-up-the-machine-once): the machine itself, the sign-ins, `sudo networkcut allow` and `caffeinate`. The command never creates, starts or changes a machine.
-- **(person)** The machine's password, once, when the readiness check has found nothing missing. The command keeps the administrator rights alive for the run and uses them only for `networkcut cut`, `stop` and `status`.
+- **(person)** The machine's password, once, when the readiness check has found nothing else missing. `sudo` then holds administrator rights for that Terminal window, not for this command alone, and the command renews them every 50 seconds until it ends. The command itself uses them only for `networkcut cut`, `stop`, `status` and `allowed`, but anything else started from that window during the run could use them too, so use the window for nothing else. At the end the command gives the rights up with `sudo -k`.
 - **(person)** The reply of the idle leg. That leg runs first. A few minutes in, the command prints `YOUR STEP` and starts `looptender reply` in the same window: type one short line, then Return and Control-D. It waits 12 minutes. The other four legs need nobody.
 
 ### What it refuses
@@ -103,6 +104,7 @@ Before it starts anything it refuses, with the reason:
 
 - **From an agent's session.** When `BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP` is set. This is a cooperative check, not proof of a person.
 - **Outside a virtual machine.** The legs start real conversations on the accounts signed in there, start loops and cut the whole machine's network. `--outside-a-virtual-machine` lifts this refusal only. `networkcut cut` keeps [its own](#the-cut), with no option to skip it, so on a Mac that is not Apple's virtual Mac the readiness check then reports that the machine is not marked, and nothing runs.
+- **With the evidence folder inside a Git checkout.** `looptender init` refuses a loop's folder there, so the command refuses before it starts a thread.
 - **When something is missing.** One line for each thing, and nothing is started or cut:
 
 | Checked | The line says |
@@ -113,9 +115,11 @@ Before it starts anything it refuses, with the reason:
 | BB answers | start `bb-app` |
 | BB offers the model for Claude Code | pass another `--model` |
 | BB can start three more threads at once (one for the idle leg alone) | how many it runs, how many are working |
-| The machine is marked for the cut | a person runs `sudo networkcut allow` |
+| The mark for the cut exists | a person runs `sudo networkcut allow` |
 | `caffeinate` runs | start it |
-| The password is accepted, and no cut is active | run `sudo networkcut stop` |
+| The password is accepted | the cut needs it once |
+| `sudo networkcut allowed`: the checks `cut` itself makes (a virtual machine, a mark only root can write, holding this machine's own identifier) | why the cut would be refused. A copy of a marked machine stops here, before any thread or loop is started |
+| No cut is active | run `sudo networkcut stop` |
 
 ### What it does in each leg
 
@@ -125,7 +129,14 @@ It follows [Set up a loop](#set-up-a-loop) and [Run a leg](#run-a-leg) below, wi
 2. **It goes by the first check that waits for the network, not by the clock.** After the cut it waits up to 40 minutes for that check, and says every five minutes what it sees. An idle loop's first check already waits.
 3. **It ends the cut itself** once the leg's checks are recorded. The limit given to `networkcut cut` (20 minutes for the idle leg, 60 for the others) is only the backstop.
 4. **It watches the loop during the cut.** A check that acts, a send that is counted, a control state other than `enabled`, `paused` or `stop requested`, or a thread that BB shows on another model than `--model` stops the leg.
-5. **It always cleans up**, also on Control-C and when a step fails: it restores the network, runs `looptender stop` and `daemon-shutdown` for the leg's loop, and stops the leg's threads that are still working. If the restore fails it says so in capitals with the command to run; the cut's own time limit still ends it.
+5. **It always cleans up**, also when a step fails and on Control-C, a closed Terminal window, or a `TERM` or `QUIT` signal. After such a signal it starts nothing more: no thread, lane, loop or leg.
+   - It restores the network, trying up to ten times, a few seconds apart. If that fails it says so in capitals with the command to run; the cut's own time limit still ends it.
+   - It runs `looptender stop` and `daemon-shutdown` for the leg's loop.
+   - It asks BB for every thread in the leg's scratch project, so a thread whose start was never reported is found too, and stops each one that BB does not show as `idle` or `error`, up to three times, checking after each.
+   - It says "stopped" only when all of that was confirmed. Whatever is left is printed with the command to run, kept in `outcome.json`, and shown in the table after `LEFT FOR YOU`.
+   - Its `bb`, `looptender` and `sudo -n` commands run outside the terminal's foreground group, so a second Control-C does not end a cleanup command half way.
+6. **It keeps the idle leg inside one UTC day**, because replies are counted by day: with less than 45 minutes of the day left, which is that leg's limits added up, it waits for the next day before it starts the leg.
+7. **It starts a loop only when `looptender doctor` says the connectivity check is on and reached its target.** A check that is turned off also reads `ok` there, and is refused.
 
 Each leg ends in one of these ways:
 
@@ -157,7 +168,7 @@ The table above is an example, not a result. The command exits 0 when every chos
 | `summary.txt`, `summary.json` | The table, and the same as data |
 | `<leg>/report.json` | The judge's report, for a judged leg |
 | `<leg>/snapshots.jsonl` | The before, during and after snapshots |
-| `<leg>/outcome.json` | The result, the note, what was seen, and the times |
+| `<leg>/outcome.json` | The result, the note, what was seen, the times, and anything left for a person to stop or restore |
 | `<leg>/steps.txt` | Every line the command printed for the leg, with the time |
 | `<leg>/runs.jsonl` | A copy of the loop's run records |
 | `<leg>/cuts.jsonl` | A copy of the machine's cut log |
@@ -322,9 +333,9 @@ Stop the whole run at once for a sign-in prompt, a 401 or 403, a warning from a 
 - **The real daemon, real time.** On 2026-12-23 the failed-turn leg with one lane retried, the pause leg and the stop leg ran on macOS under `looptender daemon` with a 10-second interval, a stand-in `bb` and a loopback target shut down for about 28 seconds. `networkcut snapshot` and `judge` read the real files, and all three passed. That outage is far shorter than a real leg with lanes.
 - **The cut itself** is tested against a stand-in packet filter and launchd: every refusal, the order of restore job and cut, a failure at each step, the time limit, the stop, and a restore that has to be repeated. On a Mac that is not a virtual machine, `allow`, `cut` and `stop` were run and refused. macOS accepted the rules in a parse-only run.
 
-- **The one command.** `go test ./tools/networkcut/live` runs `networkcut run`'s steps against a stand-in machine, loop and BB on a simulated clock: every leg judged, turns that fail 8, 25 and 38 minutes into the cut, a turn that never fails, wakes after the retry, a send during the cut, a missing reply, a lane that never starts, a cut that reaches its limit, a restore that fails, Control-C in every leg, and each refusal. A second set of stand-ins records the `bb`, `looptender` and `sudo` commands it would run. `go test ./internal/scenario -run NetworkCutRun` drives the same steps through the built `looptender` with the rehearsal's stand-in agents; with the connectivity check turned off, the command stops the leg instead of judging it.
+- **The one command.** `go test ./tools/networkcut/live` runs `networkcut run`'s steps against a stand-in machine, loop and BB on a simulated clock: every leg judged, turns that fail 8, 25 and 38 minutes into the cut, a turn that never fails, wakes after the retry, a send during the cut, a missing reply, a lane that never starts, a cut that reaches its limit, a cut that fails after taking effect, a restore that fails a few times and one that never works, a check recorded while the restore runs, Control-C in every leg, an interrupt before a lane or the next leg is started, a leg begun shortly before the UTC day ends, a terminal that is gone, and each refusal. The four ending signals are sent to the test itself. A second set of stand-ins records the `bb`, `looptender` and `sudo` commands it would run, including the stops of threads that are still starting or were never reported. `go test ./internal/scenario -run NetworkCutRun` drives the same steps through the built `looptender` with the rehearsal's stand-in agents; with the connectivity check turned off, the command stops the leg instead of judging it.
 
-**Not rehearsed:** `networkcut run` on a real machine (its commands have only met stand-ins, so a changed BB or Looptender option, the password prompt, administrator rights kept for an hour and a half, a reply typed in the same window and Control-C from a real keyboard are all untried), the real packet filter or launchd job, any virtual machine, `sudo`, BB itself, a real agent or provider, a typed `looptender reply` (the test stores the reply directly), BB starting the parent thread again when a lane fails, and how a real turn fails when its connection is refused.
+**Not rehearsed:** `networkcut run` on a real machine (its commands have only met stand-ins, so a changed BB or Looptender option, the password prompt, administrator rights kept for an hour and a half, a reply typed in the same window, Control-C from a real keyboard, a closed Terminal window, `sudo -n` from a command outside the terminal's foreground group, and `sudo -k` at the end are all untried), the real packet filter or launchd job, any virtual machine, `sudo`, BB itself, a real agent or provider, a typed `looptender reply` (the test stores the reply directly), BB starting the parent thread again when a lane fails, and how a real turn fails when its connection is refused.
 
 ## Results
 
