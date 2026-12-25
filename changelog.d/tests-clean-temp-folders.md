@@ -1,0 +1,1 @@
+- Tests no longer leave folders in the system's temporary folder. A test program that runs itself again as a child made folders there that nothing removed when the child exited early or was killed. A child now makes them inside its parent's folder, which the parent removes, and a source check refuses a test helper that makes one with no test to remove it.
