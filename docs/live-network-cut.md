@@ -1,6 +1,6 @@
 # Live check: cut and restore the network (EV3)
 
-This is the written procedure for the v0.6.0 network check: cut the network under a supervised loop and its lanes, restore it, and show from the loop's own records that nothing was spent and work went on. **It has not been run live.** The steps were rehearsed with stand-in agents (see [Rehearsal](#rehearsal)).
+This is the written procedure for the v0.6.0 network check: cut the network under a supervised loop and its lanes, restore it, and show from the loop's own records that nothing was spent and work went on. It was run once, for Claude Code, on 2026-12-25: four legs passed, and the fifth failed two expectations of the judge as it then was ([results](#results)). Those runs corrected how the legs with lanes are started, timed and judged ([the lanes](#the-work), [the times](#how-long-a-leg-with-lanes-takes), [the turn after the return](#the-turn-after-the-return)). The steps were rehearsed with stand-in agents (see [Rehearsal](#rehearsal)).
 
 It runs inside a macOS virtual machine that can be thrown away. The longer check with a closed lid, a captive portal and a second network is separate: [a long time offline](testing.md#live-check-a-long-time-offline).
 
@@ -26,11 +26,11 @@ Each leg uses one scratch BB thread. Figures are turns for one provider:
 | --- | --- | --- |
 | Idle with a reply | none | about 3 |
 | Failed turn, lanes retried | 2 | about 6 |
-| Failed turn, lanes left alone | 2 | about 5 |
+| Failed turn, lanes left alone | 2 | about 5, and one for each later wake |
 | Pause | 2 | 3 |
 | Stop | 2 | 3 |
 
-That is about 20 short turns for each provider, 40 for both. The turns wait in `sleep` for most of their time. `loop.limits.max_sends: 20` holds each loop if it sends more. A cut stays under one hour, so the check never makes its [own request to the provider](operations.md#network-outages).
+That is about 20 short turns for each provider, 40 for both, and a few more when a retried turn ends early and the thread is woken ([why](#the-turn-after-the-return): two more in one run). The turns wait in `sleep` for most of their time. In the legs with lanes, BB also starts the parent thread again during the cut ([why](#how-long-a-leg-with-lanes-takes)). Those turns are not in the table: they cannot reach the provider while the network is cut. `loop.limits.max_sends: 20` holds each loop if it sends more; it does not limit what BB sends. No cut is longer than 60 minutes, so no check during it is an hour past the first one that found the outage, which is when Looptender would make its [own request to the provider](operations.md#network-outages).
 
 ## The cut
 
@@ -56,7 +56,7 @@ GOOS=darwin GOARCH=arm64 go build -o networkcut ./tools/networkcut
 
 **It restores itself.** A restore job starts first, under launchd, from its own copy of the program. The network is cut only once that job has reported that it runs. The job ends the cut at the time limit, at once if the clock goes backwards or its record is damaged, and is started again if it is killed. It tries every second until the rule is gone. If any step of the cut fails, the cut is undone.
 
-**What it changes.** It loads two packet filter rules in an anchor of its own (`com.apple/looptender-networkcut`), ends open connections and turns the packet filter on. Connections out are refused at once, everything coming in is dropped, and loopback keeps working. Nothing is written to the network settings or `/etc/pf.conf`, so restarting the machine also ends a cut. Each cut and restore is a line in `/var/log/looptender-networkcut.jsonl`.
+**What it changes.** It loads two packet filter rules in an anchor of its own (`com.apple/looptender-networkcut`), ends open connections and turns the packet filter on. Connections out are refused at once, everything coming in is dropped, and loopback keeps working. Nothing is written to the network settings or `/etc/pf.conf`, so restarting the machine also ends a cut. Each cut and restore is a line in `/var/log/looptender-networkcut.jsonl`, with the time and what ended the cut. The tool creates that file so that `networkcut judge` can read it without `sudo`, whatever the shell's umask is. It leaves the mode of a file that is already there alone, and undoes the cut if the path is a link, because the cut cannot be recorded.
 
 If the network does not come back: run `sudo networkcut stop`, then restart the machine, then discard it.
 
@@ -85,7 +85,27 @@ looptender init --non-interactive --name cut-example --agent bb --thread <thread
 - Run `looptender validate` and `looptender doctor`. `network.check` must be ok.
 - Start it from an ordinary terminal: `looptender start --background -c ~/cut/loop/looptender.yaml`.
 
-**The work.** For an idle leg, ask the thread to answer with one word each time it is woken. For the others, ask it to start two child threads, and ask all three to run `sleep 20` sixty times, one command at a time, saying the count after each. Each step makes a new request, so the cut fails the turn soon after it starts.
+### The work
+
+For an idle leg, ask the thread to answer with one word each time it is woken.
+
+For the others, give the thread this task, then start two lanes with the same task yourself:
+
+> Run the command sleep 20 sixty times, one command at a time, never in the background and never combined, and say the count after each one. Start now and ask nothing. Change no file. Do nothing else.
+
+```sh
+bb thread spawn --project <project> --parent-thread <thread> --environment ~/cut/project \
+  --provider <provider> --model <model> --permission-mode full --prompt "<the task above>"
+```
+
+Run that command twice, from the same terminal or script that set up the loop. Do not ask the thread's agent to start the lanes. Two runs on 2026-12-25 never reached the cut because it was asked to:
+
+- The agent passed the task on in its own words, as a question. Both lanes answered it and ended their turns within four seconds.
+- Told to run a given `bb thread spawn --parent-self` command unchanged, the agent did. BB refuses that command without `--project`, so no lane started.
+
+Started this way, both lanes were working 3 to 15 seconds later. If the thread and both lanes are not all working within seven minutes, stop the leg and note how many lanes BB lists and the state of each thread: that says which of them never started or already ended.
+
+Each `sleep 20` step makes a new request, so the cut reaches every turn within about half a minute. The turn fails only after the agent's own tries, a few minutes later.
 
 Run a leg inside one UTC day, because replies are counted by day.
 
@@ -108,23 +128,69 @@ networkcut snapshot --step <step> --config ~/cut/loop/looptender.yaml \
 | 4 | `sudo networkcut stop`, or let the limit end it | the restore, and what ended it |
 | 5 | After the first wake, and before the next check, `snap after` | the first check after the return is a `wake`; one send; the reply went once; the outage is gone |
 
+### How long a leg with lanes takes
+
+This holds for the failed-turn, pause and stop legs. Cut for 60 minutes, and call a turn hung only after 40.
+
+The first run cut for 20 minutes and gave up after ten, which is too short for a thread with lanes. On 2026-12-25, with Claude Code 2.1.354 and BB 0.52.0 at its defaults, this happened in every run that reached the cut:
+
+1. All three turns failed a little over three minutes into the cut (3m08s to 3m24s in one run), after Claude Code's ten tries.
+2. BB sent the thread a "child-failed" message for each lane. That started the thread's turn again while the network was still cut.
+3. That turn went through two more rounds of ten tries, the second slower than the first, and failed for good about 15 minutes into the cut (14m43s in one run, about 15m50s in another). Only then are all three in error at the same time.
+
+BB's own provider retry was not the cause: it declined all three turns as "not-retryable". BB's messages are not sends by the loop, and the loop does not count them. Until the thread fails for good, the checks record `none` for a working thread.
+
+| Part of the leg | Seen with a two-minute check interval |
+| --- | --- |
+| The thread and both lanes are working | 3 to 15 seconds after the lanes are started |
+| The turns fail for the first time | a little over 3 minutes into the cut |
+| All three turns show an error at the same time | about 15 minutes into the cut in three runs, sooner in two |
+| The first check that waits for the network | 16m10s, 16m50s and 17m05s into the cut in three runs; 8m20s in one; 4m00s in an attempt that was ended early |
+| Two more checks have waited for the network, and the leg ends the cut | 18m33s and 19m11s into the cut |
+| The first check that acts | about a minute after the restore |
+| Two more checks | 4 minutes more |
+| **One failed-turn leg, start to end** | **24 to 25 minutes** |
+| One pause leg, one stop leg | 11 minutes, 20 minutes |
+
+**A working turn hides the outage from the checks.** While a turn runs, the thread reads as working, so the checks record `none` with no word about the network: seven checks in a row in three of the four judged runs. A check waits for the network only once the thread reads as in error. Only the idle leg's checks wait from the first one. So go by the first check that waits, not by the clock, and do not plan a cut shorter than about 20 minutes. It can come much sooner: after 8m20s in the pause leg, and after 4m00s in an attempt that was ended early. Their thread events were not kept, so why they were quicker is not known.
+
+These are five cuts on one build. Another version of BB or of the agent may take longer, which is what the 40 minutes are for. The 60 minutes are only the limit: end the cut with `sudo networkcut stop` once the leg's checks have waited. Do not cut for longer than 60 minutes ([why](#what-it-spends)).
+
 ### Failed turn, with lanes
 
 Run it once with lanes retried and once without.
 
 | Step | Do | The record must show |
 | --- | --- | --- |
-| 1 | With the thread and both lanes working, `snap before` and `sudo networkcut cut --minutes 20` | control `enabled` |
-| 2 | Wait until BB shows all three in error | `none`, as `active` or while the provider retries |
+| 1 | With the thread and both lanes working, `snap before` and `sudo networkcut cut --minutes 60` | control `enabled` |
+| 2 | Wait until BB shows all three in error at the same time. The parent thread shows as working again after its first failure | `none`, as `active` or while the provider retries |
 | 3 | Wait for two more checks, then `snap during` | at least two checks waited for the network; no send or re-prompt counted; no hold |
 | 4 | `sudo networkcut stop`, or let the limit end it | the restore, and what ended it |
-| 5 | Wait for the first check that acts and two more, while the turns still work, then `snap after` | one `reprompt` and nothing after it. Lanes retried: three sends, one for each failed turn. Lanes left alone: two sends, the turn's retry and one notice about the lanes |
+| 5 | Wait for the first check that acts and two more, then `snap after` | one `reprompt`, by the first check after the return. A later check either sends nothing or wakes a thread it found idle ([why](#the-turn-after-the-return)). Lanes retried: three sends, one for each failed turn. Lanes left alone: two sends, the turn's retry and one notice about the lanes. One more send for each such wake |
 
-If a turn still shows as working ten minutes into the cut, it hung instead of failing. End the cut and record the leg as "hung, not judged". [A turn that hung through an outage](operations.md#a-turn-that-hung-through-an-outage) has rules of its own, which this leg does not check.
+If a turn still shows as working 40 minutes into the cut, treat it as hung instead of failed. End the cut and record the leg as "hung, not judged". [A turn that hung through an outage](operations.md#a-turn-that-hung-through-an-outage) has rules of its own, which this leg does not check.
+
+### The turn after the return
+
+The loop recovers a failed BB turn by retrying it, and what happens next is the agent's doing. So the judge cannot ask for "one action and nothing after it". In the run with lanes left alone:
+
+- The turn BB retried was its own "child-failed" message, the last turn that had failed, not the first task.
+- The agent ran two `sleep 20` steps and ended its turn after 46 seconds.
+- The next two checks each found the thread idle and woke it, as a loop does with any idle thread. Each wake was one send: one retry, one notice and two wakes made four sends. The first wake's turn lasted 24 seconds, and the leg ended during the second.
+
+In the run with lanes retried, the two checks after the retry found the thread working and sent nothing.
+
+The judge therefore passes a failed-turn leg only when all of these hold after the return:
+
+1. The first check re-prompts, and no later check does.
+2. Every other check that acts is a `wake` that succeeded, of a thread that check found `idle`.
+3. The sends counted are the recovery's (three or two, as above) plus exactly one for each such wake.
+
+A second `reprompt`, a wake of a thread that was working or in error, a nudge, a handoff, a hold or a send that no check accounts for still fails the leg. Nothing about the cut itself is relaxed: no check may act during it, no send or re-prompt may be counted, and the loop may not be held. The idle leg still allows one wake only.
 
 ### Pause and stop
 
-Run the failed-turn steps 1 to 3 with one difference: after the first check that waits for the network, run `looptender pause` (or `looptender stop`) with `-c ~/cut/loop/looptender.yaml`, then wait one check before `snap during`.
+Run the failed-turn steps 1 to 3, with the same 60 minute cut and 40 minute limit, and one difference: when all three turns are in error and a check has waited for the network, run `looptender pause` (or `looptender stop`) with `-c ~/cut/loop/looptender.yaml`, then wait one check before `snap during`.
 
 | Step | Do | The record must show |
 | --- | --- | --- |
@@ -154,15 +220,21 @@ Stop the whole run at once for a sign-in prompt, a 401 or 403, a warning from a 
 
 ## Rehearsal
 
-- **Every leg, simulated clock.** `go test ./internal/scenario -run NetworkCutRehearsal` drives all the legs through the built binary with stand-in agents, a private home and a connectivity target on loopback that stops answering for 25 minutes. The same judge reads the records. With the connectivity check turned off, the judge fails the run.
+- **Every leg, simulated clock.** `go test ./internal/scenario -run NetworkCutRehearsal` drives all the legs through the built binary with stand-in agents, a private home and a connectivity target on loopback that stops answering for 25 minutes. The same judge reads the records. With the connectivity check turned off, the judge fails the run. A stand-in turn fails once, one minute into the cut, and stays failed: the stand-ins do not make the agent's tries or send BB's "child-failed" messages, so this says nothing about how long a real leg takes. A stand-in turn that is retried keeps working, so the rehearsal has no wake after the retry either.
 - **The idle leg's control.** On 2026-12-23 the same test ran against a build of `main` without #1472. The idle leg failed, with one wake sent and the reply used up during the cut. The other legs passed.
-- **The real daemon, real time.** On 2026-12-23 the failed-turn leg with one lane retried, the pause leg and the stop leg ran on macOS under `looptender daemon` with a 10-second interval, a stand-in `bb` and a loopback target shut down for about 28 seconds. `networkcut snapshot` and `judge` read the real files, and all three passed.
+- **The real daemon, real time.** On 2026-12-23 the failed-turn leg with one lane retried, the pause leg and the stop leg ran on macOS under `looptender daemon` with a 10-second interval, a stand-in `bb` and a loopback target shut down for about 28 seconds. `networkcut snapshot` and `judge` read the real files, and all three passed. That outage is far shorter than a real leg with lanes.
 - **The cut itself** is tested against a stand-in packet filter and launchd: every refusal, the order of restore job and cut, a failure at each step, the time limit, the stop, and a restore that has to be repeated. On a Mac that is not a virtual machine, `allow`, `cut` and `stop` were run and refused. macOS accepted the rules in a parse-only run.
 
-**Not rehearsed:** the real packet filter or launchd job, any virtual machine, `sudo`, BB itself, a real agent or provider, a typed `looptender reply` (the test stores the reply directly), and how a real turn fails when its connection is refused.
+**Not rehearsed:** the real packet filter or launchd job, any virtual machine, `sudo`, BB itself, a real agent or provider, a typed `looptender reply` (the test stores the reply directly), BB starting the parent thread again when a lane fails, and how a real turn fails when its connection is refused.
 
 ## Results
 
 | Date | Provider | Leg | Build | Result |
 | --- | --- | --- | --- | --- |
-| none yet | | | | Not run live. |
+| 2026-12-25 | Claude Code | Idle with a reply | `ef9e5a9a5` | Pass, 13 of 13. Cut 5m25s; three checks waited, then one wake carried the reply |
+| 2026-12-25 | Claude Code | Failed turn, lanes retried | `ef9e5a9a5` | Pass, 11 of 11. Cut 19m11s; one re-prompt and three sends after it |
+| 2026-12-25 | Claude Code | Failed turn, lanes left alone | `ef9e5a9a5` | Fail, 9 of 11, with the judge of that day: the retried turn ended early and two wakes followed, four sends ([why](#the-turn-after-the-return)). Nothing was sent during the 18m33s cut. Judged again from the machine's own records with the corrected rule: pass, 12 of 12, with one re-prompt, two wakes of an idle thread and no other action |
+| 2026-12-25 | Claude Code | Pause | `ef9e5a9a5` | Pass, 9 of 9. Cut 8m37s; five checks during it and two after it sent nothing, and the pause held |
+| 2026-12-25 | Claude Code | Stop | `ef9e5a9a5` | Pass, 9 of 9. Cut 17m25s; nine checks during it and two after it sent nothing, and the stop request held |
+
+All five used Claude Code 2.1.354, BB 0.52.0, a two-minute check interval and one macOS 26.6.2 virtual machine. Five other attempts never reached a judgement and are not results: one was ended at the old ten minute limit, in three the lanes were not started properly ([the work](#the-work)), and one was ended six minutes into its cut. No Codex run was made.

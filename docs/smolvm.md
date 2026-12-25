@@ -4,7 +4,7 @@ Let an agent work inside its own virtual machine while Looptender, on your compu
 
 [smolvm](https://github.com/smol-machines/smolvm) runs small Linux virtual machines. Nothing of Looptender goes inside: three short scripts connect the two through the [process adapter](configuration.md#process). There is no smolvm adapter, and Looptender never creates, starts, pauses or deletes a machine.
 
-**What has been tried.** The published scripts passed one run in a real machine on one Mac on December 23, 2026, with a stand-in for Claude Code and no key. An earlier version of the scripts was tested the same day, partly with the real Claude Code. On December 24 a Claude subscription worked in a machine without Looptender, and the scripts ran the real Claude Code against a stand-in for its API. [What was tested](#what-was-tested) lists them all.
+**What has been tried.** The published scripts passed one run in a real machine on one Mac on December 23, 2026, with a stand-in for Claude Code and no key. An earlier version of the scripts was tested the same day, partly with the real Claude Code. On December 24 a Claude subscription worked in a machine without Looptender, and the scripts ran the real Claude Code against a stand-in for its API. Later that day one loop ran the real Claude Code on a subscription for about seven and a half hours, through a 90 minute pause, with full permission in the machine: [one run](#a-real-agent-overnight), with two steps you take yourself, the [sign-in token](#use-a-claude-subscription) and the [permission choice](#run-without-permission-prompts). [What was tested](#what-was-tested) lists them all.
 
 ## Set it up
 
@@ -52,6 +52,21 @@ smolvm machine exec --name example-agent -- mkdir -p /work/project
 smolvm machine exec -i --name example-agent -- sh -c 'cat > /work/turn.sh' < ~/example-loop/smolvm/turn.sh
 ```
 
+**The image has no Git.** `node:22-bookworm-slim` comes without it, and the example does not install it. The [one run with a real agent](#a-real-agent-overnight) needed Git for its project and did this, which is what that run did and not a tested step of the published scripts. It allowed two Debian hosts as well when it created the machine (`--allow-host deb.debian.org --allow-host security.debian.org`), installed Git, then stopped the machine, removed the two hosts and started it again:
+
+```sh
+smolvm machine exec --name example-agent -- sh -c \
+  'apt-get update && apt-get install -y --no-install-recommends git ca-certificates'
+
+smolvm machine stop --name example-agent
+smolvm machine update --name example-agent \
+  --remove-allow-host deb.debian.org --remove-allow-host security.debian.org
+ANTHROPIC_API_KEY="$(cat ~/example-keys/anthropic)" \
+  smolvm machine start --name example-agent
+```
+
+`update` changes a stopped machine only. A stop ends everything running in the machine, so do this before you start the loop.
+
 Copy or clone your project into `/work/project`. `turn.sh` starts Claude Code with its default permissions, so add the `--allowedTools` your work needs to its `claude` line, or [turn the prompts off](#run-without-permission-prompts).
 
 ### 4. Start the loop
@@ -87,7 +102,16 @@ CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/example-keys/claude-token)" \
   smolvm machine start --name example-agent
 ```
 
-Everywhere this page puts `ANTHROPIC_API_KEY` in front of `start` or `resume`, use `CLAUDE_CODE_OAUTH_TOKEN` instead. The machine holds only a placeholder, as with a key.
+Give the token again on every `start` and every `resume`. smolvm takes it from the environment of that command, and its documentation says the value is never stored with the machine. A machine resumed without its key [could not reach the provider](#pause-resume-and-restart):
+
+```sh
+CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/example-keys/claude-token)" \
+  smolvm machine resume --name example-agent
+```
+
+Everywhere else this page puts `ANTHROPIC_API_KEY` in front of `start` or `resume`, use `CLAUDE_CODE_OAUTH_TOKEN` instead. The machine holds only a placeholder, as with a key.
+
+**This step is yours.** You make the token, you keep it and you give it to smolvm. Looptender never creates, copies, stores or passes a credential: it does not run `claude setup-token`, does not read your token file and does not start or resume the machine. [Keys](#keys) says what a machine with the token can do, and what happens when you branch or share it.
 
 - **Check your plan's terms.** Using the token this way must be within them. Looptender cannot tell you whether it is.
 - **It uses the plan's normal limits,** shared with everything else you do on that plan.
@@ -112,7 +136,9 @@ smolvm machine exec -i --name example-agent -- sh -c 'cat > /work/turn.sh' < ~/e
 
 Any value other than `yes` leaves it off. When on, `turn.sh` starts Claude Code with `--dangerously-skip-permissions` and sets `IS_SANDBOX=1`. Without that variable, Claude Code refuses the flag for root, which is the user in this machine. The variable is described in [smolvm's documentation](https://github.com/smol-machines/smolvm/blob/v1.45.0/docs/coding-agent/README.md). Claude's own [advice](https://code.claude.com/docs/en/permission-modes#skip-all-checks-with-bypasspermissions-mode) is to run as a user other than root, so a later version may behave differently.
 
-Looptender never sets this, never changes it and never adds it to a prompt.
+**The variable is there only because the agent is root.** The other way is a user in the machine that is not root, for example with the `--user` option of `smolvm machine exec`. That was not tested, and the example scripts do not do it.
+
+**This step is yours too.** Giving the agent full permission in the machine is a choice you make in your own copy of `turn.sh`. Looptender never sets this, never changes it and never adds it to a prompt. It does not change an agent's permission settings.
 
 **What the agent can still reach.** A machine protects the rest of your computer. It does not protect what you put in it or connect to it:
 
@@ -184,6 +210,8 @@ Look at the project before you resume: a turn cut off part-way can leave a chang
 
 - **The machine holds only a placeholder.** With `--credential`, smolvm puts the real key into requests to the host you named, on your computer. The agent can use the key but cannot read it.
 - **Looptender does not need the key or token.** Leave it out of `looptender.yaml`, which [refuses key-shaped names](configuration.md#claude) under `env`.
+- **Anything that runs in the machine can use it.** While the machine runs with your key or token, the agent, and anyone who can run a command in the machine, can make requests with it to the host you named. A token from `claude setup-token` uses your Claude plan, for as long as the token lasts.
+- **A branch can use it; a copy you hand on should not.** smolvm's documentation says a branch inherits the placeholder, so treat a branch as able to use your token. It also says the value never enters the machine, its record, a checkpoint or a packed machine, so someone you give one to gets the placeholder and has to supply a value of their own. None of that was tested here: no run branched, checkpointed or packed a machine that had a token. What was tested is a search inside one running machine, which [did not find the token](#a-real-agent-overnight). How to cancel a token was not checked.
 - **Do not use `--secret-file` if you want to pause.** smolvm refuses to pause such a machine ("does not support host secret references") and leaves it running.
 
 Option names were checked against smolvm v1.45.0: [credential substitution](https://github.com/smol-machines/smolvm/blob/v1.45.0/docs/credential-substitution.md), [pause and resume](https://github.com/smol-machines/smolvm/blob/v1.45.0/docs/pause-resume.md) and the [command reference](https://github.com/smol-machines/smolvm/blob/v1.45.0/AGENTS.md). Its documentation does not mention the key on `resume` or the `--secret-file` limit. Those come from the test, and the limit is also in the [v1.45.0 source](https://github.com/smol-machines/smolvm/blob/v1.45.0/src/portable_checkpoint.rs).
@@ -192,12 +220,12 @@ Option names were checked against smolvm v1.45.0: [credential substitution](http
 
 - **A branch is a second working copy.** If you branch a machine in the middle of a task and supervise both, both copies finish the same task and Looptender wakes both. It does not notice that they share a history.
 - **Nothing starts a machine again after your computer restarts.** Start it yourself, as above.
-- **Only short pauses were tried,** 25 seconds at most. Pauses of hours, and a computer that sleeps, were not. Looptender sent no notice about a paused machine.
+- **One long pause was tried,** of 90 minutes, and otherwise 25 seconds at most. A computer that sleeps was not: the Mac was kept awake. Looptender sent no notice about a paused machine.
 - **Linux and Windows computers were not tried.** The scripts need a POSIX shell.
 
 ## What was tested
 
-All runs were on one Mac with Apple silicon, with one machine at a time. The first two were on December 23, 2026. A separate check ran Looptender itself inside a machine, as a [systemd user service](services.md#linux-systemd-user-services).
+All runs were on one Mac with Apple silicon, with one machine at a time. The first two were on December 23, 2026, and the rest on December 24. A separate check ran Looptender itself inside a machine, as a [systemd user service](services.md#linux-systemd-user-services).
 
 ### The published scripts
 
@@ -257,9 +285,27 @@ On December 24, 2026, with the current scripts, smolvm 1.45.0 and Claude Code 2.
 | A made-up API key set beside the made-up token | Claude Code sent the key, not the token |
 | `doctor` with a key and a token in its environment | Mentioned neither |
 
+### A real agent overnight
+
+One run, on December 24, 2026: smolvm 1.45.0, Claude Code 2.1.358 as root in the machine, one Claude subscription, and a build of `main` after v0.5.0 (`850908c37214`). It is one run on one Mac with one version of each tool. Other versions may behave differently.
+
+The loop had a list of 16 small coding tasks in a made-up project, a check every 25 minutes, `max_sends: 20` and a deadline. `status.sh`, `send.sh` and `stop.sh` were the published ones. `turn.sh` was an earlier version, from before the `skip_permissions` choice, with `IS_SANDBOX=1` and `--dangerously-skip-permissions` written into its `claude` line, together with a model, a spending limit for each turn and a line that logs each turn. So the published `turn.sh` with `skip_permissions=yes` has still not run against the real API.
+
+| Tried | Result |
+| --- | --- |
+| Token given on `start`, by `--credential` | Every turn reached the provider |
+| Full permission as root, with `IS_SANDBOX=1` | 16 turns, none failed, no command denied |
+| 16 tasks over about seven and a half hours | 16 sends of the 20 allowed; one commit per task; the project's tests passed at the end; no hold |
+| Pause for 90 minutes in the middle of a turn, then `resume` with the token | `pending` at three checks, nothing sent; the turn finished after the resume, and nothing was sent twice |
+| Search for the token in the machine's process environments, `/root`, `/work`, `/tmp` and `/run`, at the end | Not found |
+
+Two things differed from the steps on this page. Git was installed in the machine with `apt-get`, with `deb.debian.org` and `security.debian.org` allowed for that step and removed afterwards with `smolvm machine update --remove-allow-host` while the machine was stopped. And the machine was first started without the token, for the installs, then stopped and started with it.
+
 ### Not tested
 
-- A Claude subscription under Looptender, at a usage limit or through a long pause.
-- Skipping permission prompts with the real API.
-- With the published scripts: any real agent on the real API, the key, a killed machine, notices, and Looptender running as an installed service.
-- With any version: Claude Code through a network loss, a kill or a stop; any other real agent; a pause longer than 25 seconds; more than one machine at once; Linux and Windows computers.
+- A Claude subscription under Looptender at a usage limit.
+- A machine that is not given the token on `resume`, in the overnight run, which gave it both times. The `502` [above](#pause-resume-and-restart) comes from an earlier test.
+- A user in the machine that is not root.
+- A branch, a checkpoint or a packed machine with a key or token.
+- With the published scripts: the published `turn.sh` on the real API, the key, a killed machine, notices, and Looptender running as an installed service.
+- With any version: Claude Code through a network loss, a kill or a stop; any other real agent; a second long pause or a computer that sleeps; more than one machine at once; Linux and Windows computers.

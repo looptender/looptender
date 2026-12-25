@@ -46,7 +46,9 @@ Sometimes the only description of the work is the task in `prompt.md`.
 Looptender resends that text on each ordinary wake. A recorded loop goal
 lives separately in `state_dir/goal.json` and joins the prompt only with
 `loop.prompt_goal`. When setup records a goal, it puts the task in private
-`task.md` instead and the prompt tells the agent to read it. Think of the
+`task.md` instead and the prompt tells the agent to read it. From v0.6.0, for
+a headless Claude Code agent, setup also [puts a task up to 32 KiB in the
+prompt](../setup.md#optional-goal-during-setup). Think of the
 prompt as the copy the agent gets. Changing that copy does not revise the
 record.
 

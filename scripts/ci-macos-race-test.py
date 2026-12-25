@@ -1,9 +1,13 @@
 """Unit tests for scripts/ci-macos-race.py coverage and verification."""
 import importlib.util
+import contextlib
 import fnmatch
+import io
 import json
 from pathlib import Path
+import re
 import tempfile
+import types
 import unittest
 from unittest.mock import patch
 
@@ -411,6 +415,84 @@ class MacOSRaceTests(unittest.TestCase):
             log.write_text(''.join(json.dumps(e) + '\n' for e in good[:2]))
             with self.assertRaises(ValueError):
                 macos_race.verify_test2json_execution(log, ['TestOne', 'TestTwo'])
+
+    def test_command_tests_split_into_disjoint_balanced_shares(self):
+        names = macos_race.collect_tests(macos_race.ROOT, macos_race.CMD_TEST_GLOBS)
+        shares = macos_race.split_command_tests(names)
+        self.assertEqual(len(shares), 3)
+        self.assertEqual(sorted(sum(shares, [])), sorted(names))
+        self.assertEqual(sum(len(share) for share in shares), len(set(names)))
+        self.assertLessEqual(max(map(len, shares)) - min(map(len, shares)), 1)
+        self.assertEqual(shares, macos_race.split_command_tests(list(reversed(names))))
+        self.assertEqual(macos_race.split_command_tests(['TestB', 'TestD', 'TestA', 'TestC']), [['TestA', 'TestD'], ['TestB'], ['TestC']])
+
+    def run_shares(self, names, behave):
+        calls = []
+
+        def fake_run(argv, cwd, stdout, stderr):
+            selected = re.fullmatch(r'-test\.run=\^\((.*)\)\$', argv[-1])[1].split('|')
+            calls.append((argv, selected))
+            return types.SimpleNamespace(returncode=behave(len(calls), selected, stdout))
+
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            lines = macos_race.run_command_shares(Path(tmp), 'command.test', Path(tmp), names, run=fake_run)
+        return calls, lines
+
+    @staticmethod
+    def finish(names, stdout, elapsed=1.5):
+        for name in names:
+            stdout.write(json.dumps({'Action': 'run', 'Test': name}) + '\n')
+            stdout.write(json.dumps({'Action': 'pass', 'Test': name, 'Elapsed': elapsed}) + '\n')
+        stdout.flush()
+
+    def test_each_command_share_runs_once_under_its_own_limit(self):
+        names = ['TestFive', 'TestFour', 'TestOne', 'TestSix', 'TestThree', 'TestTwo']
+
+        def behave(call, selected, stdout):
+            self.finish(selected, stdout)
+            return 0
+
+        calls, lines = self.run_shares(names, behave)
+        self.assertEqual([selected for _, selected in calls], [['TestFive', 'TestSix'], ['TestFour', 'TestThree'], ['TestOne', 'TestTwo']])
+        for argv, _ in calls:
+            self.assertIn('-test.timeout=480s', argv)
+            self.assertEqual(sum(a.startswith('-test.timeout') for a in argv), 1)
+        self.assertEqual(len(lines), 3)
+        self.assertIn('share 3 of 3: 2 tests', lines[2])
+        self.assertIn('of its 480s limit', lines[2])
+        self.assertIn('slowest: TestOne 2s, TestTwo 2s', lines[2])
+
+    def test_a_failing_or_timed_out_command_share_fails_the_suite(self):
+        def behave(call, selected, stdout):
+            self.finish(selected[:1] if call == 2 else selected, stdout)
+            return 1 if call == 2 else 0
+
+        with self.assertRaisesRegex(RuntimeError, 'share 2 of 3'):
+            self.run_shares(['TestFive', 'TestFour', 'TestOne', 'TestSix', 'TestThree', 'TestTwo'], behave)
+
+    def test_a_command_share_that_skips_a_selected_test_fails_the_suite(self):
+        def behave(call, selected, stdout):
+            self.finish(selected[:1], stdout)
+            return 0
+
+        with self.assertRaises(ValueError):
+            self.run_shares(['TestFive', 'TestFour', 'TestOne', 'TestSix', 'TestThree', 'TestTwo'], behave)
+
+    def test_an_empty_command_share_fails_the_suite(self):
+        with self.assertRaisesRegex(ValueError, 'has no tests'):
+            self.run_shares(['TestOne'], lambda call, selected, stdout: 0)
+
+    def test_slowest_tests_are_listed_longest_first_without_subtests(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'out.jsonl'
+            events = [
+                {'Action': 'pass', 'Test': 'TestQuick', 'Elapsed': 0.2},
+                {'Action': 'pass', 'Test': 'TestSlow', 'Elapsed': 61.0},
+                {'Action': 'pass', 'Test': 'TestSlow/part', 'Elapsed': 60.0},
+                {'Action': 'skip', 'Test': 'TestMiddle', 'Elapsed': 4.0},
+            ]
+            log.write_text('not json\n' + ''.join(json.dumps(e) + '\n' for e in events))
+            self.assertEqual(macos_race.slowest_tests(log, 2), [('TestSlow', 61.0), ('TestMiddle', 4.0)])
 
 
 if __name__ == '__main__':

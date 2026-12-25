@@ -31,6 +31,8 @@ const (
 
 	armTimeout = 15 * time.Second
 	lockName   = "networkcut"
+
+	logMode fs.FileMode = 0o644
 )
 
 var (
@@ -370,12 +372,44 @@ func (c Cutter) log(e Entry) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(c.Paths.Log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	f, err := openLog(c.Paths.Log)
 	if err != nil {
 		return err
 	}
 	_, err = f.Write(append(b, '\n'))
 	return errors.Join(err, f.Close())
+}
+
+func openLog(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_APPEND|os.O_WRONLY, logMode)
+	if err == nil {
+		if err := f.Chmod(logMode); err != nil {
+			return nil, errors.Join(err, f.Close())
+		}
+		return f, nil
+	}
+	if !errors.Is(err, fs.ErrExist) {
+		return nil, err
+	}
+	named, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !named.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
+	f, err = os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	if !os.SameFile(named, opened) {
+		return nil, errors.Join(fmt.Errorf("%s was replaced while it was opened", path), f.Close())
+	}
+	return f, nil
 }
 
 func ParseLimit(minutes string) (time.Duration, error) {

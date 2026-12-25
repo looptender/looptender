@@ -860,8 +860,8 @@ says what it shows, with how old it is:
 - **A directory no saved account names.** Status and the map say so and give the command
   that saves it, to run in a BB thread:
   `looptender accounts add --label NAME --provider claude-code --selection explicit_directory --account-dir "$CLAUDE_CONFIG_DIR"`.
-- **Where it shows.** `status` (text and `routeAccount` in JSON); the panel's map, where
-  such a route hangs off that account with an **Observed** badge instead of
+- **Where it shows.** `status` (text and `routeAccount` in JSON); the old page's map (from v0.6.0 only in
+  `dock` on Windows), where such a route hangs off that account with an **Observed** badge instead of
   **Unassigned** (or **No saved account**), with the age in its description; and the
   line of a loop waiting on a usage limit in `panel list` and the menu: "A BB Claude
   thread was on the directory of Example studio 3 h ago (weekly limit (all models),
@@ -873,7 +873,7 @@ says what it shows, with how old it is:
   shown next to it as a mismatch. For example, `status` says "using the directory for
   Example B, but its route names Example A · unclear whose limits apply · login never
   checked". The directory alone cannot tell you whose limits apply. The JSON
-  `routeAccount` carries `configured` and `differs: true`. The panel's map shows
+  `routeAccount` carries `configured` and `differs: true`. The old page's map shows
   **Check mismatch** and Studio shows the explanation in the loop's `accountNote`.
   There is no mismatch warning if nothing was observed, the accounts match, or
   both entries have the same recorded login fingerprint. Status and the map describe
@@ -969,9 +969,10 @@ invalid: every loop that follows the list then has no other routes to hand off
 to, and the `routes` commands refuse to change it. Add `account`
 only after every build that reads the file knows it: the loop's supervisor
 (its daemon or service), the panel, the BB plugin's CLI and the menu's CLI,
-and for `routes.yaml` every loop that follows it. Check with the panel's
-Versions view, which lists each place a build runs and whether it is behind,
-and with `doctor`, whose `supervisor.live_version` check compares the running
+and for `routes.yaml` every loop that follows it. Check with
+[`looptender build list`](operations.md#list-the-builds-in-use) (from v0.6.0; before,
+the old page's Versions view), which lists each place a build runs and whether
+it is behind, and with `doctor`, whose `supervisor.live_version` check compares the running
 daemon's build with this one. Run `validate` with each of those builds if you
 are unsure.
 
