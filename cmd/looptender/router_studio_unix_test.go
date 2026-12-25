@@ -32,6 +32,39 @@ type fakeRouterLaunchd struct {
 	silent map[string]bool
 }
 
+const routerTestReservationOffset = 1000
+
+func reserveRouterUser(t *testing.T) int {
+	t.Helper()
+	listen := func(port int) (net.Listener, error) {
+		return net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
+	}
+	for uid := 100; uid < 1000; uid++ {
+		port := routerDefaultPort(uid)
+		reservation, err := listen(port + routerTestReservationOffset)
+		if err != nil {
+			continue
+		}
+		free, err := listen(port)
+		if err != nil {
+			reservation.Close()
+			continue
+		}
+		free.Close()
+		t.Cleanup(func() { reservation.Close() })
+		return uid
+	}
+	t.Skip("no free port in the router's default range")
+	return -1
+}
+
+func TestRouterTestsNeverShareAPort(t *testing.T) {
+	first, second := reserveRouterUser(t), reserveRouterUser(t)
+	if routerDefaultPort(first) == routerDefaultPort(second) {
+		t.Fatalf("both tests were given port %d", routerDefaultPort(first))
+	}
+}
+
 func newFakeRouterLaunchd(t *testing.T, h *claudeRouterHarness) *fakeRouterLaunchd {
 	t.Helper()
 	base := t.TempDir()
@@ -43,17 +76,7 @@ func newFakeRouterLaunchd(t *testing.T, h *claudeRouterHarness) *fakeRouterLaunc
 	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	uid := -1
-	for k := 100; k < 1000; k++ {
-		if ln, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", routerDefaultPort(k))); err == nil {
-			ln.Close()
-			uid = k
-			break
-		}
-	}
-	if uid < 0 {
-		t.Skip("no free port in the router's default range")
-	}
+	uid := reserveRouterUser(t)
 	dir, err := canonicalFuturePath(h.routerDir)
 	if err != nil {
 		t.Fatal(err)
