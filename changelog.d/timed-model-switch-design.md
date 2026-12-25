@@ -1,0 +1,1 @@
+- Design proposal, nothing built: a [timed model switch](docs/design/timed-model-switch.md). A person would set a model and effort for chosen loops for some hours, and Looptender would put them back by itself. The page records how models are set today, the rules the change keeps, and eight questions for the owner.
