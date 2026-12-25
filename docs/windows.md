@@ -76,9 +76,9 @@ or a command line over 8,191 characters. Looptender then starts nothing:
 
 - A turn is reported as not started, with the reason, in `status` and `doctor`.
   No send is counted. Correct the argument, for example in `extra_args`.
-- `looptender cortex audit turns` does not work with an npm install of Claude
-  Code, because its instructions to the model have line breaks. It needs a
-  `claude.exe`.
+- `looptender cortex audit turns` says that Claude Code was not started, and why.
+  This happens only for a `--model` value `cmd.exe` cannot take: the audit's
+  instructions, which have line breaks, are in a file.
 
 Prompts, wakes and messages with line breaks are not affected: they are not
 arguments. This was tested on Windows Server 2022 with stand-in programs in the
