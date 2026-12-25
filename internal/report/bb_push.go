@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 var errBBPush = errors.New("BB notification unavailable or unconfirmed; no automatic retry")
@@ -89,6 +90,10 @@ func (r *bbPush) Report(ctx context.Context, e Event) error {
 	}
 	title, body := bbPushContent(e, r.cfg.Source)
 	reply, err := bbPushRun(ctx, b.CLI, maxBBPushReply, "push-notifications", "send", "--title", title, "--body", body, "--thread", b.Thread, "--json")
+	if errors.Is(err, winbatch.ErrUnsafe) {
+		d.Attempts = []Attempt{}
+		return fail("not_sent")
+	}
 	d.Outcome = "process_accepted"
 	if err != nil {
 		d.Outcome = "process_failed"
@@ -133,7 +138,11 @@ func bbPushRun(ctx context.Context, selected string, max int, args ...string) ([
 	out := &bbPushOutput{max: max}
 	cmd.Stdout = out
 	cmd.WaitDelay = 2 * time.Second
+	winbatch.Quote(cmd)
 	err = cmd.Run()
+	if errors.Is(err, winbatch.ErrUnsafe) {
+		return nil, errors.Join(errBBPush, winbatch.ErrUnsafe)
+	}
 	if err != nil || ctx.Err() != nil || out.overflow {
 		return nil, errBBPush
 	}

@@ -4,11 +4,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func TestReownNeverKeepsIncarnationAndGeneration(t *testing.T) {
 	owner := LocalOwner{Kind: "local", Principal: "example-coordinator", Incarnation: strings.Repeat("1", 32), Generation: 1, EnrollmentRef: "example:decision",
-		Coordinator: LocalCoordinator{SelectedConfig: "/example/loop/coordinator.yaml", CanonicalConfig: "/example/loop/coordinator.yaml", Runtime: "/example/loop/runtime", Target: "primary", Sources: strings.Repeat("a", 64)}}
+		Coordinator: LocalCoordinator{SelectedConfig: testpath.Abs("/example/loop/coordinator.yaml"), CanonicalConfig: testpath.Abs("/example/loop/coordinator.yaml"), Runtime: testpath.Abs("/example/loop/runtime"), Target: "primary", Sources: strings.Repeat("a", 64)}}
 	raw, err := EnrollLocal([]byte(`{"enabled":false,"paused":true,"stop":false,"awaitingUser":false,"updatedAt":"2026-01-02T03:04:05Z"}`), owner, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -21,8 +23,8 @@ func TestReownNeverKeepsIncarnationAndGeneration(t *testing.T) {
 		"principal":       func(o *LocalOwner) { o.Principal = "example-other" },
 		"enrollment ref":  func(o *LocalOwner) { o.EnrollmentRef = "example:forged" },
 		"sources digest":  func(o *LocalOwner) { o.Coordinator.Sources = strings.Repeat("b", 64) },
-		"selected config": func(o *LocalOwner) { o.Coordinator.SelectedConfig = "/example/other/coordinator.yaml" },
-		"canonical":       func(o *LocalOwner) { o.Coordinator.CanonicalConfig = "/example/other/coordinator.yaml" },
+		"selected config": func(o *LocalOwner) { o.Coordinator.SelectedConfig = testpath.Abs("/example/other/coordinator.yaml") },
+		"canonical":       func(o *LocalOwner) { o.Coordinator.CanonicalConfig = testpath.Abs("/example/other/coordinator.yaml") },
 		"unchanged":       func(*LocalOwner) {},
 	}
 	for name, rewrite := range rewrites {

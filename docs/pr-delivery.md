@@ -1,4 +1,8 @@
-# Cached per-loop PR observations (unreleased)
+<a id="cached-per-loop-pr-observations-unreleased"></a>
+
+# Cached per-loop PR observations
+
+In v0.5.0.
 
 `delivery` explicitly binds one PR to an **already initialized loop**, captures
 one bounded structured GitHub observation on request, and shows the cached result
@@ -10,7 +14,6 @@ queries or acts on this cache. Explicit runs only reads it. The source panel UI
 supports an explicit selected-loop read through its versioned local endpoint.
 Per-lane binding remains unimplemented. Ordinary panel aggregate status reads
 skip the optional delivery-cache reader; ordinary CLI status retains it.
-Installing a released binary does not imply this source is present.
 
 ```sh
 looptender delivery track -c example.yaml --repo example-org/example-app --pr 42 --expected-revision 0
@@ -157,7 +160,11 @@ particular, compilation alone does not establish Windows directory-handle and
 sharing behavior. FC1's wider consumer/live acceptance and FC5's existing gaps
 remain open; there is no roadmap acceptance checkoff.
 
-## Explicit selected-loop panel read (unreleased)
+<a id="explicit-selected-loop-panel-read-unreleased"></a>
+
+## Explicit selected-loop panel read
+
+In v0.5.0.
 
 Under “Checks and diagnostics”, the collapsed “Saved PR observation” section
 contains no PR identifiers. With identifiers hidden it only asks you to show

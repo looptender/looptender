@@ -44,7 +44,7 @@ func LoadAgentPending(dir string) (*AgentPending, error) {
 
 func SaveAgentPending(dir string, p *AgentPending) error {
 	if p == nil {
-		err := os.Remove(filepath.Join(dir, AgentPendingName))
+		err := snapshot.Remove(filepath.Join(dir, AgentPendingName))
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}

@@ -12,12 +12,30 @@ import (
 
 var errProgressRenewal = errors.New("the no-progress time limit could not be renewed")
 
-func progressNotRenewed(goos string) string {
+func onlyPersonRenewsProgress(goos string) string {
 	where := "from an ordinary terminal outside BB or in Looptender Studio"
 	if goos == "windows" {
 		where = "and on Windows only from the paired Telegram chat"
 	}
-	return "the time without Git progress was not renewed: only a person's Resume renews it, " + where
+	return "only a person's Resume renews it, " + where
+}
+
+func progressNotRenewed(goos string) string {
+	return "the time without Git progress was not renewed: " + onlyPersonRenewsProgress(goos)
+}
+
+func progressStartsOver(limit string) string {
+	return "the time without Git progress starts over: a fresh limit of " + limit
+}
+
+func resumeLimitsText(goos, freshLimit string, person bool) string {
+	switch {
+	case freshLimit == "":
+		return "Loop-wide limits are unchanged."
+	case person:
+		return "If a person uses this ticket, " + progressStartsOver(freshLimit) + ". Other loop-wide limits are unchanged."
+	}
+	return "This resume does not renew the time without Git progress, which has reached its limit: " + onlyPersonRenewsProgress(goos) + ". Loop-wide limits are unchanged."
 }
 
 type progressRenewalWords struct {
@@ -87,7 +105,7 @@ func renewProgressLimit(cfg *config.Config, f control.File, person func() bool, 
 	if err := state.RenewProgress(cfg.Loop.StateDir, *p, at); err != nil {
 		return "", errProgressRenewal
 	}
-	return "the time without Git progress starts over: a fresh limit of " + limit, nil
+	return progressStartsOver(limit), nil
 }
 
 func progressLimitToRenew(cfg *config.Config, f control.File) string {

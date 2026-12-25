@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       sync_issue:
-        description: "Open, update, or close the upstream-canary tracking issue on manual dispatch"
+        description: "Open, update, or close the upstream-canary tracking issue on a manual run from main; ignored on any other branch"
         required: false
         type: boolean
         default: false
@@ -14,7 +14,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: upstream-canary
+  group: upstream-canary-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -22,8 +22,9 @@ jobs:
     name: Nightly upstream CLI and ACP canary
     if: github.repository == 'looptender/looptender'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
+      actions: read
       contents: read
       issues: write
     steps:
@@ -59,11 +60,23 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/canary-cli"
           npm install --prefix "$RUNNER_TEMP/canary-cli" --no-audit --no-fund --no-save @anthropic-ai/claude-code@latest @openai/codex@latest || echo "upstream CLI install unavailable; canary will report unavailable for CLI help"
+      - name: Read the previous run's report on this branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/previous"
+          previous=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow upstream-canary.yml --branch "$GITHUB_REF_NAME" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty') || previous=""
+          if [ -n "$previous" ] && gh run download "$previous" --repo "$GITHUB_REPOSITORY" --name upstream-canary-report --dir "$RUNNER_TEMP/previous"; then
+            echo "Read the report of run $previous."
+          else
+            echo "No report from an earlier run on $GITHUB_REF_NAME."
+          fi
       - name: Run zero-spend upstream canary checks
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          SYNC_ISSUE: ${{ github.event_name == 'schedule' || inputs.sync_issue == true }}
+          SYNC_ISSUE: ${{ github.event_name == 'schedule' || (inputs.sync_issue == true && github.ref == 'refs/heads/main') }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -71,6 +84,7 @@ jobs:
             --check-cli-help
             --cli-prefix "$RUNNER_TEMP/canary-cli"
             --check-contracts
+            --previous-report "$RUNNER_TEMP/previous/upstream-canary-report.json"
             --repo "$GITHUB_REPOSITORY"
             --run-url "$RUN_URL"
             --summary-out "$RUNNER_TEMP/upstream-canary-summary.md"
@@ -81,6 +95,13 @@ jobs:
           fi
           python3 scripts/upstream-canary.py "${args[@]}" > "$RUNNER_TEMP/upstream-canary-report.json"
           cat "$RUNNER_TEMP/upstream-canary-report.json"
+      - name: Keep the report for the next run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upstream-canary-report
+          path: ${{ runner.temp }}/upstream-canary-report.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Publish canary summary
         if: always()
         shell: bash

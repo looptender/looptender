@@ -13,6 +13,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func TestComposeGoalCarriesMemoryDirAndLoopMemoryPointers(t *testing.T) {
@@ -56,11 +57,11 @@ func TestComposeGoalCarriesMemoryDirAndLoopMemoryPointers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`"memoryDir": "` + memDir + `"`,
-		`"decisionsRecord": "` + decFile + `"`,
-		`"memoryWork": "` + workFile + `"`,
+		`"memoryDir": "` + testpath.InJSON(memDir) + `"`,
+		`"decisionsRecord": "` + testpath.InJSON(decFile) + `"`,
+		`"memoryWork": "` + testpath.InJSON(workFile) + `"`,
 		`"memoryWorkId": "example_work"`,
-		`"memoryPrevious": "` + prevFile + `"`,
+		`"memoryPrevious": "` + testpath.InJSON(prevFile) + `"`,
 	} {
 		if !strings.Contains(msg.Text, want) {
 			t.Errorf("ComposeGoal missing %s\nfull:\n%s", want, msg.Text)

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 var antigravityUsageArgs = []string{
@@ -81,6 +83,7 @@ func runBoundedAntigravityCmd(ctx context.Context, cli string, args, env []strin
 	if captureStderr {
 		cmd.Stderr = out
 	}
+	winbatch.Quote(cmd)
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()

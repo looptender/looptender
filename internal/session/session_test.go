@@ -13,6 +13,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/testpath"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
@@ -116,9 +117,6 @@ func TestAStuckHolderIsNamedWithWhatToDo(t *testing.T) {
 }
 
 func TestAClaimEndsWithItsProcess(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("uses a Unix helper")
-	}
 	dir := t.TempDir()
 	id := Identity{Kind: "bb", ID: "thr_example_one"}
 	if os.Getenv("KEEPGOING_SESSION_HELPER") == "1" {
@@ -147,6 +145,9 @@ func TestAClaimEndsWithItsProcess(t *testing.T) {
 	if _, err := Take(dir, id, Holder{Loop: "example-loop-b", PID: os.Getpid()}); err == nil {
 		t.Fatal("taken while the helper held it")
 	}
+	if h := Peek(dir, id); h == nil || h.PID != cmd.Process.Pid {
+		t.Fatalf("a live holder was not believed: %+v", h)
+	}
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()
 	if Peek(dir, id) != nil {
@@ -164,26 +165,26 @@ func TestSupervisorsRecord(t *testing.T) {
 	id := Identity{Kind: "bb", ID: "thr_example_one"}
 	at := time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)
 	for i := 0; i < maxSupervisors+4; i++ {
-		s := Supervisor{Loop: "example-loop", Config: "/private/example/" + string(rune('a'+i)) + "/keepgoing.yaml", StateDir: "/private/example/" + string(rune('a'+i)) + "/state", SeenAt: at.Add(time.Duration(i) * time.Minute)}
+		s := Supervisor{Loop: "example-loop", Config: testpath.Abs("/private/example/" + string(rune('a'+i)) + "/keepgoing.yaml"), StateDir: testpath.Abs("/private/example/" + string(rune('a'+i)) + "/state"), SeenAt: at.Add(time.Duration(i) * time.Minute)}
 		if err := Note(dir, id, s, time.Second); err != nil {
 			t.Fatal(err)
 		}
 	}
 	list := Known(dir, id)
-	if len(list) != maxSupervisors || list[0].StateDir != "/private/example/"+string(rune('a'+maxSupervisors+3))+"/state" {
+	if len(list) != maxSupervisors || list[0].StateDir != testpath.Abs("/private/example/"+string(rune('a'+maxSupervisors+3))+"/state") {
 		t.Fatalf("%d entries, first %+v", len(list), list[0])
 	}
-	if err := Note(dir, id, Supervisor{Loop: "example-loop", Config: "/private/example/e/keepgoing.yaml", StateDir: "/private/example/e/state", SeenAt: at.Add(time.Hour)}, time.Second); err != nil {
+	if err := Note(dir, id, Supervisor{Loop: "example-loop", Config: testpath.Abs("/private/example/e/keepgoing.yaml"), StateDir: testpath.Abs("/private/example/e/state"), SeenAt: at.Add(time.Hour)}, time.Second); err != nil {
 		t.Fatal(err)
 	}
 	list = Known(dir, id)
 	count := 0
 	for _, s := range list {
-		if s.StateDir == "/private/example/e/state" {
+		if s.StateDir == testpath.Abs("/private/example/e/state") {
 			count++
 		}
 	}
-	if list[0].StateDir != "/private/example/e/state" || count != 1 {
+	if list[0].StateDir != testpath.Abs("/private/example/e/state") || count != 1 {
 		t.Fatalf("%+v", list[:2])
 	}
 	if got := All(dir, 100); len(got) != maxSupervisors {
@@ -633,5 +634,33 @@ func TestARecordFromBeforeARenameIsTheSameLoop(t *testing.T) {
 	note()
 	if got := known(dir, id); len(got) != 1 || !strings.Contains(got[0].StateDir, "looptender") {
 		t.Fatalf("the record holds %+v", got)
+	}
+}
+
+func TestAFolderThatCannotHoldRecordsIsNotReadAsNoRecord(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := Identity{Kind: "bb", ID: "thr_example"}
+	for name, tc := range map[string]struct {
+		dir    string
+		absent bool
+	}{
+		"an empty folder":                  {root, true},
+		"a missing folder":                 {filepath.Join(root, "absent"), true},
+		"a plain file":                     {file, false},
+		"a missing folder below that file": {filepath.Join(file, "sessions"), false},
+	} {
+		list, err := Recorded(tc.dir, id)
+		if len(list) != 0 || (err == nil) != tc.absent {
+			t.Errorf("%s: Recorded = %v %v, want absent %v", name, list, err, tc.absent)
+		}
+	}
+	t.Setenv(DirEnv, filepath.Join(file, "sessions"))
+	var unsafe *UnsafeError
+	if dir, exists, err := Lookup(); dir != "" || exists || !errors.As(err, &unsafe) {
+		t.Errorf("Lookup below a plain file = %q %v %v, want an unsafe folder", dir, exists, err)
 	}
 }

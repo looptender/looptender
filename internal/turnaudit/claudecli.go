@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/billingenv"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const callTimeout = 5 * time.Minute
@@ -55,7 +56,11 @@ func (j ClaudeCLI) Judge(ctx context.Context, system, prompt string, budgetUSD f
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = io.Discard
+	winbatch.Quote(cmd)
 	runErr := cmd.Run()
+	if errors.Is(runErr, winbatch.ErrUnsafe) {
+		return Reply{}, runErr
+	}
 	var res claudePrintResult
 	if err := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &res); err != nil {
 		if runErr != nil {

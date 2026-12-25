@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/workcheckpoint"
 	"github.com/looptender/looptender/internal/workdiff"
@@ -280,7 +281,7 @@ func studioLaneRouteRefusal(agent *config.Agent, route string) error {
 func studioRouteLimitRefusal(stateDir, route string, now time.Time) error {
 	until, err := nativelane.SpentUntil(stateDir, route, now)
 	if err != nil {
-		return studioPlainRefusal("The loop's " + state.UsageLimitFileName + " could not be read, so whether this route is at a usage limit is unknown. Move the file out of the loop's state directory, then review again. Nothing was started.")
+		return studioPlainRefusal("The loop's " + state.UsageLimitFileName + " could not be read, so whether this route is at a usage limit is unknown. Move " + snapshot.FileWords("the file", state.UsageLimitFileName) + " out of the loop's state directory, then review again. Nothing was started.")
 	}
 	if until.After(now) {
 		return studioPlainRefusal(fmt.Sprintf("Route %s is at a usage limit until %s. Choose another route, or review again after the reset. Nothing was started.", route, until.UTC().Format(time.RFC3339)))

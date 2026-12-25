@@ -20,6 +20,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/snapshot"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 type Phase string
@@ -427,7 +428,7 @@ func wrapperAgrees(env []string) error {
 	if err != nil {
 		return adapter.ErrNotStarted{Reason: ReasonWrapperSilent}
 	}
-	info, err := os.Stat(self)
+	info, err := snapshot.Stat(self)
 	if err != nil {
 		return adapter.ErrNotStarted{Reason: ReasonWrapperSilent}
 	}
@@ -468,6 +469,26 @@ func (l *limitedWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+func unsafeStart(argv []string, workdir string, env []string) error {
+	program := argv[0]
+	if filepath.Base(program) == program {
+		for _, kv := range env {
+			if name, value, _ := strings.Cut(kv, "="); strings.EqualFold(name, "PATH") {
+				if found, err := FindProgram(program, value); err == nil && found != "" {
+					program = found
+				}
+			}
+		}
+	}
+	cmd := exec.Command(program, argv[1:]...)
+	cmd.Dir = workdir
+	winbatch.Quote(cmd)
+	if errors.Is(cmd.Err, winbatch.ErrUnsafe) {
+		return adapter.ErrNotStarted{Reason: cmd.Err.Error()}
+	}
+	return nil
+}
+
 type notSpawned struct{ error }
 
 func (e notSpawned) Unwrap() error { return e.error }
@@ -506,6 +527,9 @@ func (d Dir) startTurnGuarded(argv []string, workdir, prompt string, env []strin
 	env = append(kept, envTurnStdin+"="+stdin)
 	if len(argv) == 0 {
 		return "", notSpawned{errors.New("runner: empty command")}
+	}
+	if err := unsafeStart(argv, workdir, env); err != nil {
+		return "", notSpawned{err}
 	}
 	if err := wrapperAgrees(env); err != nil {
 		return "", notSpawned{err}

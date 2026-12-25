@@ -216,14 +216,7 @@ func TestHandoffToANewThreadCreatesItOnce(t *testing.T) {
 func TestCrashAfterCreationIsReconciledWithoutASecondThread(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	f.crash = true
-	func() {
-		defer func() {
-			if recover() == nil {
-				t.Fatal("expected the simulated exit")
-			}
-		}()
-		threadTick(t, w, f, t0, nil)
-	}()
+	crashes(t, w, func() { threadTick(t, w, f, t0, nil) })
 	st, _ := state.Load(w.dir)
 	if st.NewThreadIntent == nil || st.NewThreadIntent.Candidate != "claude-other" || st.NewThreadIntent.Title != f.spawned[0].Title || st.Target() != state.Primary || len(st.NewThreads) != 0 || st.NewThreadsCreated != 1 {
 		t.Fatalf("after the crash: %+v", st)
@@ -313,10 +306,7 @@ func TestUnprovenCreationIsFoundOrHeldNeverRetried(t *testing.T) {
 	t.Run("the supervisor ended and the thread is not listed", func(t *testing.T) {
 		w, _, f := newThreadWorld(t)
 		f.crash, f.unlisted = true, true
-		func() {
-			defer func() { recover() }()
-			threadTick(t, w, f, t0, nil)
-		}()
+		crashes(t, w, func() { threadTick(t, w, f, t0, nil) })
 		f.crash = false
 		res := mustThreadTick(t, w, f, t0.Add(time.Minute))
 		st, _ := state.Load(w.dir)
@@ -728,14 +718,7 @@ func TestMissingBBHoldsWithItsOwnMessage(t *testing.T) {
 func TestUsefulContinuationTitleSurvivesUncertainCreation(t *testing.T) {
 	w, _, f := newThreadWorld(t)
 	f.taskTitle, f.crash = "Repair the example index", true
-	func() {
-		defer func() {
-			if recover() == nil {
-				t.Fatal("expected fixture crash")
-			}
-		}()
-		threadTick(t, w, f, t0, nil)
-	}()
+	crashes(t, w, func() { threadTick(t, w, f, t0, nil) })
 	st, err := state.Load(w.dir)
 	if err != nil || st.NewThreadIntent == nil {
 		t.Fatalf("intent missing: %v", err)

@@ -3,6 +3,7 @@ package login
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"testing"
 	"time"
@@ -37,6 +38,9 @@ func TestLocalFileStateReadsOnlyPresenceAndExpiry(t *testing.T) {
 		{"other provider", "grok", "", "", "", ""},
 	}
 	for _, c := range cases {
+		if runtime.GOOS == "windows" {
+			c.want = ""
+		}
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
 			if c.file != "" {

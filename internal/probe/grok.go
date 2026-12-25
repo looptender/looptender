@@ -11,6 +11,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const KindGrok = "grok"
@@ -54,6 +55,7 @@ func runGrok(ctx context.Context, c config.Candidate, res Result) Result {
 	if err != nil {
 		return fail(decide.ErrUnknown, "not runnable")
 	}
+	winbatch.Quote(cmd)
 	if err := cmd.Start(); err != nil {
 		return fail(decide.ErrUnknown, "not runnable")
 	}

@@ -47,7 +47,7 @@ func SaveFeedbackRecords(stateDir string, r DecisionsRecord) error {
 }
 
 func ClearFeedbackRecords(stateDir string) error {
-	err := os.Remove(filepath.Join(stateDir, FeedbackRecordsFileName))
+	err := snapshot.Remove(filepath.Join(stateDir, FeedbackRecordsFileName))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

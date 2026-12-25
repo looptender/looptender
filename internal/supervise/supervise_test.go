@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -820,5 +821,32 @@ func TestDisabledFailoverObservesCooldownWithoutSpendingRetries(t *testing.T) {
 				t.Fatalf("recovery=%+v sends=%d probes=%v", res, len(p.sent), w.probes)
 			}
 		})
+	}
+}
+
+func crashes(t *testing.T, w *world, check func()) {
+	t.Helper()
+	t.Cleanup(func() { closeCrashedFiles(t, w.sessions, w.dir) })
+	defer func() {
+		if recover() == nil {
+			t.Fatal("the check did not crash")
+		}
+	}()
+	check()
+}
+
+func closeCrashedFiles(t *testing.T, dirs ...string) {
+	t.Helper()
+	for _, dir := range dirs {
+		var err error
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			runtime.GC()
+			if err = os.RemoveAll(dir); err == nil {
+				break
+			}
+		}
+		if err != nil {
+			t.Errorf("a file the crashed check opened stays open: %v", err)
+		}
 	}
 }

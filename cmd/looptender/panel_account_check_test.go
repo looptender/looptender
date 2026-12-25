@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -94,6 +95,9 @@ func TestAttachLocalAccountStatusReadsFilesWithoutCLICalls(t *testing.T) {
 	}
 	got := []string{rep.Accounts.Cards[0].LocalAuth, rep.Accounts.Cards[1].LocalAuth, rep.Accounts.Cards[2].LocalAuth}
 	want := []string{"file_present", "file_expired", "file_missing"}
+	if runtime.GOOS == "windows" {
+		want = []string{"", "", ""}
+	}
 	for i := range want {
 		if rep.Accounts.Cards[i].Auth.State != "unchecked" {
 			t.Errorf("card %d Auth.State = %q, want unchecked", i, rep.Accounts.Cards[i].Auth.State)

@@ -132,7 +132,7 @@ const gitProgressName = "git-progress.json"
 func SaveProgressUnavailable(dir string, u *ProgressUnavailable) error {
 	path := filepath.Join(dir, gitProgressName)
 	if u == nil {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := snapshot.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		return nil

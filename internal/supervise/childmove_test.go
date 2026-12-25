@@ -191,10 +191,7 @@ func TestChildMoveAfterACrash(t *testing.T) {
 			panic("simulated process exit while moving children")
 		}
 	}
-	func() {
-		defer func() { recover() }()
-		threadTick(t, w, f, t0, nil)
-	}()
+	crashes(t, w, func() { threadTick(t, w, f, t0, nil) })
 	f.onMove = nil
 	w.adapters["claude-other"] = &fakeAdapter{obs: decide.Observation{State: decide.Idle}}
 	res := mustThreadTick(t, w, f, t0.Add(time.Minute))

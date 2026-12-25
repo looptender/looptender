@@ -1271,7 +1271,8 @@ loop moved to another conversation before the wake), `not_written`,
 `accepted`, `rejected` or `check_rejected`; a `check_rejected` item carries
 only reason codes, never the proposal's text. `loops[].refusal` is the reason
 a loop cannot take a request now (one import already pending, the daily cap,
-no conversation).
+no conversation, or Windows, where imports are
+[not supported](cortex-import.md#asking-for-it)).
 
 While a run is `to_review`, the document also has `unread` when the check did
 not compare its proposals with all of project memory. The entries have the
@@ -2081,7 +2082,8 @@ other writer of the display name takes the same lock. The state folder is
 opened one component at a time without following links, checked from the
 opened folder and its real parents to be outside any Git checkout, before and
 again after the lock is taken, and written only through that opened folder.
-Where the platform cannot make that check, the action is refused. The loop's name,
+Windows has no such check, so there every row that would have a `proposed` name
+is `blocked` instead, and a rename or undo is `refused`. The loop's name,
 ID, configuration, control and state, its BB thread and title, away scopes, the
 phone scope and message pairs are untouched, and nothing is sent to the loop.
 

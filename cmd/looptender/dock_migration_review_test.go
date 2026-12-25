@@ -15,6 +15,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/testexec"
 )
 
@@ -97,7 +98,7 @@ func TestDockMigrationReviewDamagedRecordsStayVisible(t *testing.T) {
 			want := "available"
 			switch kind {
 			case "missing":
-				if err := os.Remove(record); err != nil {
+				if err := snapshot.Remove(record); err != nil {
 					t.Fatal(err)
 				}
 				want = "not_recorded"
@@ -157,7 +158,7 @@ func TestDockMigrationReviewDamagedRecordsStayVisible(t *testing.T) {
 					}
 				})
 			}
-			before := treeDigest(t, filepath.Dir(f.dest))
+			before, _ := dockPRObservedTree(t, filepath.Dir(f.dest))
 			query := func(context.Context, string, string, bool) daemonStatus { return daemonStatus{State: "skipped"} }
 			for i := 0; i < 2; i++ {
 				st, err := readStatus(context.Background(), cfg, dockNow, time.Hour, query)
@@ -178,7 +179,7 @@ func TestDockMigrationReviewDamagedRecordsStayVisible(t *testing.T) {
 			if loop.MigrationReview.Availability != want {
 				t.Fatalf("registered report lost review: %+v", loop.MigrationReview)
 			}
-			if after := treeDigest(t, filepath.Dir(f.dest)); before != after {
+			if after, _ := dockPRObservedTree(t, filepath.Dir(f.dest)); before != after {
 				t.Fatal("read rewrote private files")
 			}
 		})

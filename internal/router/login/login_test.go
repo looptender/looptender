@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,6 +40,17 @@ func assertNoSecretLeak(t *testing.T, err error, secrets ...string) {
 	}
 }
 
+func refusedOnWindows(t *testing.T, err, refusal error) {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		return
+	}
+	if !errors.Is(err, refusal) {
+		t.Fatalf("Login() error = %v, want %v", err, refusal)
+	}
+	t.Skip("documented in docs/studio-api.md: subscription switching is not available on Windows")
+}
+
 func TestClaudeFileStore(t *testing.T) {
 	now := time.Unix(1_900_000_000, 0)
 	expMs := now.Add(time.Hour).UnixMilli()
@@ -67,6 +79,7 @@ func TestClaudeFileStore(t *testing.T) {
 			Subscriptions: []Subscription{{ID: "claude-main", Provider: ProviderClaude, Dir: dir, Account: acct}},
 		})
 		got, err := r.Login(context.Background(), "claude-main")
+		refusedOnWindows(t, err, ErrUntrustedFile)
 		if err != nil {
 			t.Fatalf("Login() error = %v", err)
 		}
@@ -169,6 +182,9 @@ func TestClaudeFileStore(t *testing.T) {
 				Subscriptions: []Subscription{{ID: "claude-main", Provider: ProviderClaude, Dir: dir, Account: acct}},
 			})
 			_, err := r.Login(context.Background(), "claude-main")
+			if tc.wantErr != ErrUntrustedFile {
+				refusedOnWindows(t, err, ErrUntrustedFile)
+			}
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Login() error = %v, want %v", err, tc.wantErr)
 			}
@@ -256,6 +272,7 @@ func TestCodexFileStore(t *testing.T) {
 			Subscriptions: []Subscription{{ID: "codex-main", Provider: ProviderCodex, Dir: dir}},
 		})
 		got, err := r.Login(context.Background(), "codex-main")
+		refusedOnWindows(t, err, ErrUntrustedFile)
 		if err != nil {
 			t.Fatalf("Login() error = %v", err)
 		}
@@ -276,6 +293,7 @@ func TestCodexFileStore(t *testing.T) {
 			Subscriptions: []Subscription{{ID: "codex-main", Provider: ProviderCodex, Dir: dir}},
 		})
 		got, err := r.Login(context.Background(), "codex-main")
+		refusedOnWindows(t, err, ErrUntrustedFile)
 		if err != nil {
 			t.Fatalf("Login() error = %v", err)
 		}
@@ -296,6 +314,7 @@ func TestCodexFileStore(t *testing.T) {
 			Subscriptions: []Subscription{{ID: "codex-main", Provider: ProviderCodex, Dir: dir}},
 		})
 		_, err := r.Login(context.Background(), "codex-main")
+		refusedOnWindows(t, err, ErrUntrustedFile)
 		if !errors.Is(err, ErrUnsupportedStore) {
 			t.Fatalf("Login() error = %v, want ErrUnsupportedStore", err)
 		}
@@ -315,6 +334,7 @@ func TestCodexFileStore(t *testing.T) {
 			Subscriptions: []Subscription{{ID: "codex-main", Provider: ProviderCodex, Dir: dir}},
 		})
 		got, err := r.Login(context.Background(), "codex-main")
+		refusedOnWindows(t, err, ErrUntrustedFile)
 		if err != nil {
 			t.Fatalf("Login() error = %v, want nil when cli_auth_credentials_store is only under a table header", err)
 		}
@@ -332,6 +352,7 @@ func TestCodexFileStore(t *testing.T) {
 			Subscriptions: []Subscription{{ID: "codex-main", Provider: ProviderCodex, Dir: dir}},
 		})
 		_, err := r.Login(context.Background(), "codex-main")
+		refusedOnWindows(t, err, ErrUntrustedFile)
 		if !errors.Is(err, ErrExpired) {
 			t.Fatalf("Login() error = %v, want ErrExpired", err)
 		}
@@ -346,6 +367,7 @@ func TestCodexFileStore(t *testing.T) {
 			Subscriptions: []Subscription{{ID: "codex-main", Provider: ProviderCodex, Dir: dir}},
 		})
 		_, err := r.Login(context.Background(), "codex-main")
+		refusedOnWindows(t, err, ErrUntrustedFile)
 		if !errors.Is(err, ErrInvalid) {
 			t.Fatalf("Login() error = %v, want ErrInvalid", err)
 		}

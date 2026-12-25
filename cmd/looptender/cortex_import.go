@@ -26,6 +26,7 @@ import (
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const cortexImportUsage = "usage: looptender cortex import [-c looptender.yaml] [--yes] [--json]\n       looptender cortex import guide|check|done [-c looptender.yaml] [--compacted] [--json]\n       looptender cortex import review [-c looptender.yaml] [--run ID] [--accept NAME --digest D | --edit NAME | --reject NAME | --accept-remaining --digest D] [--json]"
@@ -289,7 +290,14 @@ func cortexImportRequest(e env, cfgPath string, yes, asJSON bool) int {
 
 var errImportBusy = errors.New("the loop's control record is being changed; try again")
 
+var importSupported = cortexRecordReads
+
+var errImportUnsupported = errors.New("importing a conversation's context is not supported on Windows, where Looptender does not read project memory records")
+
 func decideImportRequest(l importLoop, memoryDir, person bool, now time.Time) error {
+	if !importSupported {
+		return errImportUnsupported
+	}
 	var facts importProjectFacts
 	if memoryDir {
 		facts = importFacts(l, now)
@@ -588,6 +596,9 @@ func importRejectedBefore(l importLoop, except string) map[string]bool {
 }
 
 func computeImportCheck(l importLoop, runID string, override map[string][]byte) (contextimport.CheckResult, int, error) {
+	if !importSupported {
+		return contextimport.CheckResult{}, 0, errImportUnsupported
+	}
 	rv, ok := importRequested(l, runID)
 	if !ok {
 		return contextimport.CheckResult{}, 0, errImportUnrequested
@@ -1289,5 +1300,6 @@ func runCortexImportEditor(path string) error {
 	parts := strings.Fields(editor)
 	cmd := exec.Command(parts[0], append(parts[1:], path)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	winbatch.Quote(cmd)
 	return cmd.Run()
 }

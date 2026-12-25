@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -241,11 +242,27 @@ def load_tested_versions(path=TESTED_VERSIONS_PATH):
     return parse_tested_versions_go(Path(path).read_text(encoding="utf-8"))
 
 
+def version_numbers(version):
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        return None
+    return tuple(int(part) for part in version.split("."))
+
+
+def newest_recorded(exact):
+    return max((v for v in exact if version_numbers(v)), key=version_numbers, default="")
+
+
+def newer_than_recorded(latest, exact):
+    newest = newest_recorded(exact)
+    return bool(newest and version_numbers(latest) and version_numbers(latest) > version_numbers(newest))
+
+
 def evaluate_npm_versions(tested_versions, fetched_versions, errors=None):
     errors = errors or {}
     items = {}
     drift_reasons = []
     unavailable_reasons = []
+    newer_notes = []
 
     for adapter, pkg in sorted(NPM_PACKAGES.items()):
         rec = tested_versions.get(adapter)
@@ -299,17 +316,29 @@ def evaluate_npm_versions(tested_versions, fetched_versions, errors=None):
                     "status": "ok",
                     "detail": f"latest {latest} is in recorded tested versions",
                 }
+            elif newer_than_recorded(latest, exact):
+                detail = f"newer than recorded, not tested (newest recorded: {newest_recorded(exact)})"
+                items[adapter] = {
+                    "package": pkg,
+                    "latest": latest,
+                    "recorded": exact,
+                    "status": "newer",
+                    "detail": f"latest {latest} is {detail}",
+                }
+                newer_notes.append(f"{pkg} {latest} is {detail}")
             else:
+                detail = (
+                    f"not a recorded {adapter} tested version ({', '.join(exact)})"
+                    " and not newer than all of them"
+                )
                 items[adapter] = {
                     "package": pkg,
                     "latest": latest,
                     "recorded": exact,
                     "status": "drift",
-                    "detail": f"latest {latest} is outside recorded tested versions ({', '.join(exact)})",
+                    "detail": f"latest {latest} is {detail}",
                 }
-                drift_reasons.append(
-                    f"{pkg} latest is {latest}, outside recorded {adapter} tested versions ({', '.join(exact)})"
-                )
+                drift_reasons.append(f"{pkg} latest is {latest}, {detail}")
         else:
             items[adapter] = {
                 "package": pkg,
@@ -322,6 +351,8 @@ def evaluate_npm_versions(tested_versions, fetched_versions, errors=None):
         status = "drift"
     elif unavailable_reasons:
         status = "unavailable"
+    elif newer_notes:
+        status = "newer"
     else:
         status = "ok"
 
@@ -329,6 +360,7 @@ def evaluate_npm_versions(tested_versions, fetched_versions, errors=None):
         "name": "npm_versions",
         "status": status,
         "items": items,
+        "newerNotes": newer_notes,
         "driftReasons": drift_reasons,
         "unavailableReasons": unavailable_reasons,
     }
@@ -752,34 +784,54 @@ def check_acp_schema(url=ACP_SCHEMA_URL, timeout=15, opener=None):
     return result
 
 
-def check_offline_contracts(timeout=120, runner=run_bounded_cmd, cwd=ROOT):
-    commands = (
-        ("login_status_contracts", ["go", "test", "-v", "./cmd/looptender", "-run", "TestDoctor.*Login", "-count=1"]),
-        ("acp_handshake_contracts", ["go", "test", "-v", "./internal/adapter/conformance", "-run", "TestGenericACPRunnerKeepsTheContract", "-count=1"]),
-    )
+OFFLINE_CONTRACTS = (
+    ("login_status_contracts", "cmd/looptender", "TestDoctor.*Login"),
+    ("acp_handshake_contracts", "internal/adapter/conformance", "TestGenericACPRunnerKeepsTheContract"),
+)
+
+
+def check_offline_contracts(timeout=120, build_timeout=300, runner=run_bounded_cmd, cwd=ROOT):
     details = {}
     drift_reasons = []
     unavailable_reasons = []
 
-    for label, argv in commands:
-        res = runner(argv, timeout=timeout, cwd=cwd)
+    def unavailable(label, reason):
+        unavailable_reasons.append(f"{label}: {reason}")
+        details[label] = {"status": "unavailable", "error": reason}
 
-        if res.get("unavailable"):
-            unavailable_reasons.append(f"{label}: {res['unavailable']}")
-            details[label] = {"status": "unavailable", "error": res["unavailable"]}
-            continue
+    def drift(label, reason, **extra):
+        drift_reasons.append(f"{label} {reason}")
+        details[label] = {"status": "drift", **extra}
 
-        combined = (res.get("stdout") or "") + "\n" + (res.get("stderr") or "")
-        ran_pass = bool(re.search(r"^--- PASS:\s+", combined, re.M))
-        no_tests = "warning: no tests to run" in combined or "[no test files]" in combined
-        if res["returncode"] != 0:
-            drift_reasons.append(f"{label} failed (exit {res['returncode']})")
-            details[label] = {"status": "drift", "returncode": res["returncode"]}
-        elif no_tests or not ran_pass:
-            drift_reasons.append(f"{label} matched no tests")
-            details[label] = {"status": "drift", "returncode": res["returncode"], "matchedTests": False}
-        else:
-            details[label] = {"status": "ok", "returncode": 0, "matchedTests": True}
+    with tempfile.TemporaryDirectory(prefix="upstream-canary-", ignore_cleanup_errors=True) as scratch:
+        for label, package, pattern in OFFLINE_CONTRACTS:
+            binary = str(Path(scratch) / f"{label}.test")
+            started = time.monotonic()
+            built = runner(["go", "test", "-c", "-o", binary, f"./{package}"], timeout=build_timeout, cwd=cwd)
+            build_seconds = round(time.monotonic() - started, 1)
+            if built.get("unavailable"):
+                unavailable(label, f"building the tests: {built['unavailable']}")
+                continue
+            if built["returncode"] != 0:
+                drift(label, f"did not build (exit {built['returncode']})", returncode=built["returncode"])
+                continue
+
+            started = time.monotonic()
+            res = runner(
+                [binary, "-test.v", "-test.count=1", "-test.run", pattern],
+                timeout=timeout,
+                cwd=Path(cwd) / package,
+            )
+            run_seconds = round(time.monotonic() - started, 1)
+            if res.get("unavailable"):
+                unavailable(label, res["unavailable"])
+            elif res["returncode"] != 0:
+                drift(label, f"failed (exit {res['returncode']})", returncode=res["returncode"])
+            elif not re.search(r"^--- PASS:\s+", res.get("stdout") or "", re.M):
+                drift(label, "matched no tests", returncode=0, matchedTests=False)
+            else:
+                details[label] = {"status": "ok", "returncode": 0, "matchedTests": True}
+            details[label].update(buildSeconds=build_seconds, runSeconds=run_seconds)
 
     if drift_reasons:
         status = "drift"
@@ -797,9 +849,54 @@ def check_offline_contracts(timeout=120, runner=run_bounded_cmd, cwd=ROOT):
     }
 
 
+def require_checks_of_newer_version(checks):
+    by_name = {c.get("name"): c for c in checks}
+    npm = by_name.get("npm_versions") or {}
+    claude = (npm.get("items") or {}).get("claude") or {}
+    if claude.get("status") != "newer":
+        return
+    latest = claude["latest"]
+    reasons = []
+    flags = by_name.get("cli_help_flags")
+    if flags is None:
+        reasons.append(f"the flags of claude {latest} were not checked")
+    elif flags.get("status") == "ok":
+        checked = ((flags.get("details") or {}).get("claudeVersion") or "unknown").split(" ")[0]
+        if checked != latest:
+            reasons.append(f"the flags were checked on claude {checked}, not {latest}")
+    if "offline_contracts" not in by_name:
+        reasons.append("the offline contracts were not run")
+    if reasons:
+        npm["unavailableReasons"].extend(reasons)
+        if npm["status"] == "newer":
+            npm["status"] = "unavailable"
+
+
+def load_previous_report(path):
+    if not path:
+        return None
+    try:
+        report = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(report, dict) or not isinstance(report.get("checks"), list):
+        return None
+    return report
+
+
+def mark_unavailable_twice(checks, previous):
+    before = {
+        c.get("name")
+        for c in (previous or {}).get("checks", [])
+        if isinstance(c, dict) and c.get("unavailableReasons")
+    }
+    for c in checks:
+        c["unavailableTwice"] = bool(c.get("unavailableReasons")) and c.get("name") in before
+
+
 def compute_overall_status(checks):
     statuses = [c.get("status") for c in checks]
-    if "drift" in statuses:
+    if "drift" in statuses or any(c.get("unavailableTwice") for c in checks):
         return "drift"
     if "unavailable" in statuses:
         return "unavailable"
@@ -809,11 +906,11 @@ def compute_overall_status(checks):
 def compute_drift_fingerprint(checks):
     canonical = []
     for c in sorted(checks, key=lambda x: x.get("name", "")):
-        if c.get("status") == "drift":
-            canonical.append({
-                "name": c.get("name"),
-                "driftReasons": sorted(c.get("driftReasons") or []),
-            })
+        reasons = sorted(c.get("driftReasons") or [])
+        if c.get("unavailableTwice"):
+            reasons.append("could not run twice in a row")
+        if reasons:
+            canonical.append({"name": c.get("name"), "driftReasons": reasons})
     encoded = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()[:16]
 
@@ -840,6 +937,8 @@ def render_summary_markdown(report):
         lines.append(f"- **Workflow run**: {report['runUrl']}")
     if overall == "drift":
         lines.append(f"- **Drift fingerprint**: `{report['driftFingerprint']}`")
+    if "previousReportRead" in report and not report["previousReportRead"]:
+        lines.append("- **Previous run**: no report to compare with")
     lines.append("")
     lines.append("| Check | Status | Notes |")
     lines.append("| --- | --- | --- |")
@@ -849,6 +948,9 @@ def render_summary_markdown(report):
             notes.extend(c["driftReasons"])
         if c.get("unavailableReasons"):
             notes.extend(c["unavailableReasons"])
+        if c.get("unavailableTwice"):
+            notes.append("could not run twice in a row")
+        notes.extend(c.get("newerNotes") or [])
         if not notes:
             if c["name"] == "npm_versions":
                 parts = []
@@ -876,10 +978,10 @@ def render_issue_body(report):
         CANARY_MARKER,
         f"{FINGERPRINT_PREFIX}{fingerprint}{FINGERPRINT_SUFFIX}",
         "",
-        "Nightly zero-spend upstream canary detected drift in upstream CLI versions, runner flags, ACP registry schema, or offline contract fixtures.",
+        "The nightly zero-spend upstream canary found something to act on: drift in upstream CLI versions, runner flags, the ACP registry schema or the offline contracts, or a check that could not run twice in a row.",
         "",
         render_summary_markdown(report),
-        "This issue is managed automatically by `.github/workflows/upstream-canary.yml` and closes itself when all checks pass.",
+        "This issue is managed automatically by `.github/workflows/upstream-canary.yml` and closes itself when no check needs action. A version that is only newer than the recorded ones does not keep it open.",
     ]
     return "\n".join(parts)
 
@@ -896,7 +998,7 @@ def render_drift_update_comment(report):
 def render_recovery_comment(report):
     run_part = f" in {report['runUrl']}" if report.get("runUrl") else ""
     lines = [
-        f"All upstream canary checks passed{run_part}. Closing this issue.",
+        f"No upstream canary check needs action{run_part}. Closing this issue.",
         "",
         render_summary_markdown(report),
     ]
@@ -1116,6 +1218,8 @@ def build_arg_parser():
     parser.add_argument("--check-contracts", action="store_true")
     parser.add_argument("--timeout", type=int, default=15)
     parser.add_argument("--contract-timeout", type=int, default=120)
+    parser.add_argument("--contract-build-timeout", type=int, default=300)
+    parser.add_argument("--previous-report", default="")
     parser.add_argument("--sync-issue", action="store_true")
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--run-url", default="")
@@ -1146,14 +1250,20 @@ def main(argv=None):
         if not args.skip_acp_schema:
             checks.append(check_acp_schema(url=args.acp_schema_url, timeout=args.timeout))
         if args.check_contracts:
-            checks.append(check_offline_contracts(timeout=args.contract_timeout))
+            checks.append(check_offline_contracts(
+                timeout=args.contract_timeout, build_timeout=args.contract_build_timeout
+            ))
 
+        require_checks_of_newer_version(checks)
+        previous = load_previous_report(args.previous_report)
+        mark_unavailable_twice(checks, previous)
         overall = compute_overall_status(checks)
         report = {
             "mode": "canary",
             "status": overall,
             "checkedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "runUrl": args.run_url,
+            "previousReportRead": previous is not None,
             "driftFingerprint": compute_drift_fingerprint(checks) if overall == "drift" else "",
             "checks": checks,
         }

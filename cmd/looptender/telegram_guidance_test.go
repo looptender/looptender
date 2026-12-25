@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,9 @@ func TestTelegramStatusSeparatesPairingFromPolling(t *testing.T) {
 }
 
 func TestTelegramServiceStatusUnknownIsNotAbsent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/windows.md: a background service for the Telegram poller is not supported on Windows")
+	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	old := telegramServiceGOOS

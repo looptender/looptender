@@ -20,6 +20,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/supervise"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const usageCollectionFile = "usage-collection.json"
@@ -202,6 +203,7 @@ func fetchUsagePage(ctx context.Context, cli, thread, after string) ([]byte, err
 	out := &doctorBuffer{remaining: 32 << 10}
 	cmd.Stdout = out
 	cmd.Stderr = io.Discard
+	winbatch.Quote(cmd)
 	err := cmd.Run()
 	if out.exceeded {
 		return nil, errors.New("usage output limit")

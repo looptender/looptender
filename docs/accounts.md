@@ -423,6 +423,10 @@ receive the variables of the session that ran the check (the list below). Versio
 match the existing diagnostic version format. A recognized version string is
 not a guarantee about every release's behavior. No sign-in, explicit token
 refresh or model request runs.
+
+For an entry with no check yet, the Accounts page can show that a login file is
+missing or expired. On Windows it shows neither, because Looptender does not
+read login files there. Run the check instead.
 The provider's own status command may contact its account service.
 
 Claude uses the existing diagnostic loggedIn/exit semantics; Codex exit zero
@@ -1234,8 +1238,8 @@ existing publication marker with a missing primary means unavailable, never a
 new empty catalog. The opened handle is validated and read with a hard byte
 limit; checked shared handles allow atomic replacement while a reader remains
 open. Genuine never-created absence stays empty without creating files.
-Windows uses existing private-file/ownership conventions and filesystem ACLs.
-No new Windows ACL policy is claimed.
+On Windows, Looptender sets no permissions: the catalog has
+[those of its folder](windows.md#who-can-read-looptenders-files).
 
 The display order chosen with `accounts order` is display-order.json in the
 same directory (0600, at most 64 KiB, IDs only), written by its own lock.

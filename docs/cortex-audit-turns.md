@@ -72,6 +72,12 @@ model finds as proposals. It never writes a memory record.
    shares the topic does not count. A finding with no record above 0.3 is
    unsaved without a call. If that call fails or the budget is spent, every
    standing finding counts as unsaved and the summary says so.
+   **On Windows this step is not supported**, because Looptender does not read
+   project memory records there. The audit says so on standard error and goes
+   on. A finding already in memory is proposed again and counts as unsaved, so
+   the miss rate can be too high.
+   With Claude Code installed by npm, the audit does not run on Windows at all:
+   see [programs installed as `.cmd` files](windows.md#programs-installed-as-cmd-files).
 6. **Writes proposals.** Each standing finding that no record covers becomes
    one file in `.proposals/turn-audit/` inside the memory directory: front
    matter with `type: proposal`, the kind, the session, the turn start and

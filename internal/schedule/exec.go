@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const (
@@ -174,8 +175,9 @@ func runProcess(ctx context.Context, timeout time.Duration, argv []string, dir s
 	cmd.Stderr = nil
 	ownProcessGroup(cmd)
 	cmd.WaitDelay = 10 * time.Second
+	winbatch.Quote(cmd)
 	if err := cmd.Start(); err != nil {
-		return Result{}, out
+		return Result{Unsafe: errors.Is(err, winbatch.ErrUnsafe)}, out
 	}
 	res := Result{Started: true}
 	if err := started(cmd.Process.Pid); err != nil {

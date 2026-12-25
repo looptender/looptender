@@ -15,6 +15,7 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/evidence"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 type Adapter struct{ cfg config.Process }
@@ -79,6 +80,9 @@ func reportsError(out []byte) bool {
 
 func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) error {
 	_, code, err := a.run(ctx, a.cfg.ResumeCommand, prompt, envvar.Mode.Both(nil, string(mode)))
+	if errors.Is(err, winbatch.ErrUnsafe) {
+		return adapter.ErrNotStarted{Reason: err.Error()}
+	}
 	if err != nil {
 		return fmt.Errorf("resume command (exit %d): %w", code, err)
 	}
@@ -104,6 +108,7 @@ func (a *Adapter) run(ctx context.Context, argv []string, stdin string, extra ma
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	winbatch.Quote(cmd)
 	cmd.Env = envvar.WithoutSupervisorSession(os.Environ())
 	for k, v := range a.cfg.Env {
 		cmd.Env = append(cmd.Env, k+"="+v)

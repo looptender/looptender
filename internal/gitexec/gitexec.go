@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const NoProtocol = "looptender-no-network"
@@ -44,6 +46,7 @@ func Command(ctx context.Context, base []string, args ...string) *exec.Cmd {
 	}
 	cmd := exec.CommandContext(ctx, "git", Args(args...)...)
 	cmd.Env = Env(base)
+	winbatch.Quote(cmd)
 	return cmd
 }
 
@@ -54,6 +57,7 @@ func IsolatedArgs(args ...string) []string {
 func Isolated(ctx context.Context, base []string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", IsolatedArgs(args...)...)
 	cmd.Env = IsolatedEnv(base)
+	winbatch.Quote(cmd)
 	return cmd
 }
 
@@ -63,5 +67,6 @@ func Progress(ctx context.Context, base []string, args ...string) *exec.Cmd {
 	}
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Env = append(append([]string(nil), base...), "GIT_OPTIONAL_LOCKS=0")
+	winbatch.Quote(cmd)
 	return cmd
 }

@@ -12,6 +12,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/looptender/looptender/internal/snapshot/snapshottest"
 )
 
 const billingStandIn = "stand-in-billing-value-2222"
@@ -63,17 +65,13 @@ func TestStartRecordsInheritedBillingNamesNeverValues(t *testing.T) {
 	if raw := rawSnapshot(t, dir); strings.Contains(raw, billingStandIn) || strings.Contains(raw, "EXAMPLE_UNLISTED") || !strings.Contains(raw, "CODEX_API_KEY") {
 		t.Fatalf("the daemon's answer carries more than listed names: %s", raw)
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+	for _, name := range snapshottest.Files(t, dir) {
+		b, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if e.Name() != FileName || strings.Contains(string(b), billingStandIn) || strings.Contains(string(b), "API_KEY") {
-			t.Fatalf("state directory holds %s: %s", e.Name(), b)
+		if name != FileName || strings.Contains(string(b), billingStandIn) || strings.Contains(string(b), "API_KEY") {
+			t.Fatalf("state directory holds %s: %s", name, b)
 		}
 	}
 }

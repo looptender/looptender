@@ -1,13 +1,14 @@
 package supervise
 
 import (
-	"github.com/looptender/looptender/internal/accounts"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -17,7 +18,7 @@ func (t *tick) noteUsageLimit(target string, agent config.Agent, obs decide.Obse
 	}
 	latest, others, err := state.LoadUsageLimits(t.loop.StateDir)
 	if err != nil {
-		t.warn("%s could not be read, so it was left as it is and requested lanes are refused; a person moves it out of the loop's state directory: %v", state.UsageLimitFileName, err)
+		t.warn("%s could not be read, so it was left as it is and requested lanes are refused; a person moves %s out of the loop's state directory: %v", state.UsageLimitFileName, snapshot.FileWords("it", state.UsageLimitFileName), err)
 		return
 	}
 	limited := obs.ErrorClass == decide.ErrRateLimit && obs.ResetsAt.After(t.now)

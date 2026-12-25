@@ -983,7 +983,7 @@ func TestAnotherLoopsLaneIsNeverRetried(t *testing.T) {
 			return func() {}
 		},
 		"claimed by another loop's live check": func(t *testing.T, w *laneWorld, id string) func() {
-			c, err := session.Take(w.sessions, session.Identity{Kind: "bb", ID: id}, session.Holder{Loop: "other-loop", PID: 1, Since: t0, Until: t0.Add(time.Hour)})
+			c, err := session.Take(w.sessions, session.Identity{Kind: "bb", ID: id}, session.Holder{Loop: "other-loop", PID: os.Getppid(), Since: t0, Until: t0.Add(time.Hour)})
 			if err != nil {
 				t.Fatal(err)
 			}

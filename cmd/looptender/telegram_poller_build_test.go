@@ -9,12 +9,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/testaccess"
 )
 
 func stubPollerBuild(t *testing.T, installed string) {
@@ -87,10 +89,7 @@ func TestThePollerRecordsItsBuildAndRemovesOnlyItsOwnRecord(t *testing.T) {
 	stubPollerBuild(t, "own-digest")
 	now := time.Unix(1795000000, 0).UTC()
 	done := recordTelegramPollerBuild(dir, now)
-	info, err := os.Stat(filepath.Join(dir, telegramPollerBuildFile))
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("record = %v %v", info, err)
-	}
+	testaccess.Private(t, filepath.Join(dir, telegramPollerBuildFile))
 	rec, ok := readTelegramPollerBuild(dir)
 	if !ok || rec.PID != os.Getpid() || rec.Digest != "own-digest" || rec.Version != version || !rec.StartedAt.Equal(now) {
 		t.Fatalf("record = %+v %t", rec, ok)
@@ -140,6 +139,9 @@ func TestTheRestartCommandMatchesHowThePollerRuns(t *testing.T) {
 			t.Fatalf("%s foreground text = %q", goos, text)
 		}
 	}
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/windows.md: a background service for the Telegram poller is not supported on Windows")
+	}
 	telegramServiceGOOS = "linux"
 	write("linux", installed, "--registry", "/example/registry")
 	if got := telegramPollerRestart(dir); got != "systemctl --user restart "+telegramServiceUnit {
@@ -161,6 +163,9 @@ func TestTheRestartCommandMatchesHowThePollerRuns(t *testing.T) {
 }
 
 func TestInstallRetriesBootstrapAndSaysWhenNoPollerIsLeft(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/windows.md: a background service for the Telegram poller is not supported on Windows")
+	}
 	const tok = "123456789:EXAMPLE_FIRST_USE_TOKEN"
 	tgDir := setupPairedTelegramDir(t, tok, time.Now().UTC())
 	t.Setenv("HOME", t.TempDir())
@@ -301,6 +306,9 @@ func runPrintedTelegramCommand(t *testing.T, line string) bool {
 }
 
 func TestAnInstallWhoseFileCannotBeRemovedPointsToUninstallFirst(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/windows.md: a background service for the Telegram poller is not supported on Windows")
+	}
 	const tok = "123456789:EXAMPLE_FIRST_USE_TOKEN"
 	tgDir := setupPairedTelegramDir(t, tok, time.Now().UTC())
 	t.Setenv("HOME", t.TempDir())

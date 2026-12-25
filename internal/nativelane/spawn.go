@@ -18,14 +18,16 @@ import (
 	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/prompt"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 var ErrCap = errors.New("native lanes: at a cap")
 
 var ErrWindowSpent = errors.New("native lanes: the route's usage window is spent")
 
-var ErrWindowUnknown = errors.New("native lanes: " + state.UsageLimitFileName + " could not be read, so whether the route is at a usage limit is unknown; a person moves the file out of the loop's state directory, then the lane can be asked for again")
+var ErrWindowUnknown = errors.New("native lanes: " + state.UsageLimitFileName + " could not be read, so whether the route is at a usage limit is unknown; a person moves " + snapshot.FileWords("the file", state.UsageLimitFileName) + " out of the loop's state directory, then the lane can be asked for again")
 
 var ErrDisabled = errors.New("native lanes: not enabled for this loop; a person runs `looptender lanes enable`")
 
@@ -62,6 +64,7 @@ func RunGit(ctx context.Context, dir string, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	winbatch.Quote(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		msg := strings.TrimSpace(string(out))
@@ -83,6 +86,7 @@ func RunGitOutput(ctx context.Context, dir string, args ...string) (string, erro
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	winbatch.Quote(cmd)
 	if err := cmd.Run(); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if len(msg) > 400 {

@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/snapshot/snapshottest"
 )
 
 func panelShortDir(t *testing.T) string {
@@ -394,9 +395,7 @@ func TestPanelFilesHoldNoSecretAndArePrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var names []string
 	for _, e := range entries {
-		names = append(names, e.Name())
 		info, _ := e.Info()
 		if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
 			t.Fatalf("%s is %v", e.Name(), info.Mode())
@@ -411,7 +410,7 @@ func TestPanelFilesHoldNoSecretAndArePrivate(t *testing.T) {
 			}
 		}
 	}
-	if got := strings.Join(names, " "); got != "panel-server.lock panel.json panel.sock" {
+	if got := strings.Join(snapshottest.Files(t, dir), " "); got != "panel-server.lock panel.json panel.sock" {
 		t.Fatalf("private directory holds: %s", got)
 	}
 	if info, err := os.Stat(dir); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o700) {
@@ -428,6 +427,9 @@ func TestPanelFilesHoldNoSecretAndArePrivate(t *testing.T) {
 }
 
 func TestPanelIsFoundByItsLockNotItsRecord(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/dock.md: looptender panel does not start on Windows")
+	}
 	dir, rec, _ := panelServeInProcess(t, time.Hour)
 	record := filepath.Join(dir, panelRecordName)
 	status := func() (int, string) {
@@ -474,6 +476,9 @@ func TestPanelIsFoundByItsLockNotItsRecord(t *testing.T) {
 }
 
 func TestPanelWithNoServerClearsLeftoversAndSaysNotAnswering(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/dock.md: looptender panel does not start on Windows")
+	}
 	dir, err := panelDirectory(filepath.Join(panelShortDir(t), "panel"))
 	if err != nil {
 		t.Fatal(err)
@@ -600,12 +605,19 @@ func TestPanelRefusesAnOpeningThatIsNotItsOwn(t *testing.T) {
 			t.Errorf("%s was accepted as an address: %q", name, got)
 		}
 	}
+	t.Run("a file others can read", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("documented in docs/dock.md: looptender panel does not start on Windows")
+		}
+		if got, err := try(panelReply{OK: true, File: filepath.Base(open)}, true); err == nil {
+			t.Errorf("accepted as a launch page: %q", got)
+		}
+	})
 	for name, bad := range map[string]panelReply{
 		"a path outside the directory": {OK: true, File: "../" + goodFile},
 		"an absolute path":             {OK: true, File: "/etc/hosts"},
 		"another name":                 {OK: true, File: "panel.json"},
 		"a file that does not exist":   {OK: true, File: "open-" + strings.Repeat("d", 32) + ".html"},
-		"a file others can read":       {OK: true, File: filepath.Base(open)},
 		"an address":                   {OK: true, Address: good},
 		"both":                         {OK: true, Address: good, File: goodFile},
 	} {
@@ -1492,8 +1504,10 @@ func TestPanelServerRemovesOnlyItsOwnSocketAndExitsWithoutItsLock(t *testing.T) 
 	}
 	ticks := make(chan time.Time)
 	done := make(chan int, 1)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
 	go func() {
-		done <- runPanelServer(context.Background(), panelServerConfig{dir: dir, registry: registryDir, idle: time.Hour, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, offline: true, now: time.Now, ticks: ticks})
+		done <- runPanelServer(ctx, panelServerConfig{dir: dir, registry: registryDir, idle: time.Hour, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, offline: true, now: time.Now, ticks: ticks})
 	}()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if _, ok := panelLive(context.Background(), dir); ok {
@@ -1510,6 +1524,21 @@ func TestPanelServerRemovesOnlyItsOwnSocketAndExitsWithoutItsLock(t *testing.T) 
 	case <-time.After(150 * time.Millisecond):
 	}
 	lockPath, socket := filepath.Join(dir, panelServerLock+".lock"), filepath.Join(dir, panelSocketName)
+	if runtime.GOOS == "windows" {
+		if os.Remove(lockPath) == nil || os.Rename(lockPath, lockPath+"-moved") == nil {
+			t.Fatal("the lock file of a running server was replaced")
+		}
+		stop()
+		select {
+		case code := <-done:
+			if code != exitOK {
+				t.Fatalf("exit code %d", code)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("still running after it was stopped")
+		}
+		return
+	}
 	if err := os.Remove(lockPath); err != nil {
 		t.Fatal(err)
 	}
@@ -1589,6 +1618,9 @@ func panelStoppedWithin(t *testing.T, done chan int, what string) {
 }
 
 func TestPanelStatusAndListReportTheOldLocationAndStopRetiresIt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/dock.md: looptender panel does not start on Windows")
+	}
 	registryDir, legacy, _ := panelTwoLocations(t)
 	done := panelServeAt(t, legacy, registryDir)
 	notice := "A panel started by an earlier build is running at " + legacy + "; looptender panel stop ends it."
@@ -1654,6 +1686,9 @@ func TestPanelStatusAndListReportTheOldLocationAndStopRetiresIt(t *testing.T) {
 }
 
 func TestPanelOpeningRetiresTheOldLocation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/dock.md: looptender panel does not start on Windows")
+	}
 	registryDir, legacy, current := panelTwoLocations(t)
 	old := panelServeAt(t, legacy, registryDir)
 	dir, err := panelDirectory("")

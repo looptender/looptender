@@ -3,9 +3,10 @@ package config
 import (
 	"fmt"
 	"os"
-	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 const claudeHeadlessLoop = "  adapter: claude\n  provider: claude-code\n  group: claude-main\n  claude: {workdir: ./project, model: example-medium}\n  routes: standard\n"
@@ -24,10 +25,7 @@ profiles:
 `)
 
 func nativePaths(list string) string {
-	if runtime.GOOS == "windows" {
-		return strings.ReplaceAll(list, " /fictional/", " C:/fictional/")
-	}
-	return list
+	return testpath.InText(list, "/fictional")
 }
 
 func TestRouteProfilesNarrowAndOrderTheStandardList(t *testing.T) {

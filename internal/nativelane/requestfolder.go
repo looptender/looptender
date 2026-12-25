@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 var (
@@ -95,7 +97,7 @@ func requestsDirIsOwn(stateDir string) error {
 
 func openRequests(stateDir string) (*os.Root, error) {
 	p := RequestsDir(stateDir)
-	seen, err := os.Lstat(p)
+	seen, err := snapshot.Lstat(p)
 	if err != nil {
 		return nil, err
 	}

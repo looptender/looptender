@@ -12,6 +12,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/coordname"
 	"github.com/looptender/looptender/internal/displayname"
+	"github.com/looptender/looptender/internal/pinneddir"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -49,6 +50,7 @@ type nameTidyCandidate struct {
 }
 
 const (
+	nameTidyBlockedSystem   = "Renaming a coordinator from this list is not supported on Windows. Set its name with looptender display-name."
 	nameTidyBlockedFolder   = "Its state folder is inside a Git checkout or cannot be opened without following a link, so it is not renamed here."
 	nameTidyBlockedFacts    = "Its coordinator role was recorded without a project and number, and its name does not say them, so no name can be proposed. Set one with looptender display-name."
 	nameTidyBlockedProject  = "No project name has been confirmed for it, and its name does not give one, so no name can be proposed. Set one with looptender display-name."
@@ -56,7 +58,10 @@ const (
 	nameTidyBlockedRecord   = "Its name record cannot be read, so it is not renamed here."
 )
 
+var nameTidySupported = pinneddir.ChecksCheckouts
+
 var (
+	errNameTidySystem    = errors.New("renaming a coordinator from the list is not supported on Windows; nothing changed. Set its name with looptender display-name")
 	errNameTidyGone      = errors.New("that loop is no longer in the list; nothing changed")
 	errNameTidyChanged   = errors.New("the loop's name changed since the list was shown; nothing changed. Show the list again")
 	errNameTidyNoUndo    = errors.New("that rename is not the loop's latest, or the name changed since it; nothing changed. Show the list again")
@@ -158,6 +163,9 @@ func nameTidyCandidateOf(e registry.Entry, cfg *config.Config, naming loopNaming
 		storedOK = false
 	}
 	switch {
+	case !nameTidySupported:
+		c.row.Blocked = nameTidyBlockedSystem
+		return c, true
 	case !folderOK:
 		c.row.Blocked = nameTidyBlockedFolder
 		return c, true
@@ -325,6 +333,9 @@ func nameTidyRename(regDir, key, from, to string, now time.Time) (nameTidyRow, s
 	if err != nil {
 		return row, "", err
 	}
+	if row.Blocked == nameTidyBlockedSystem {
+		return row, "", errNameTidySystem
+	}
 	if row.Blocked != "" {
 		return row, "", errNameTidyBlocked
 	}
@@ -351,6 +362,9 @@ func nameTidyRename(regDir, key, from, to string, now time.Time) (nameTidyRow, s
 func nameTidyUndo(regDir, key, renameID string) (nameTidyRow, string, error) {
 	if !state.ValidRenameID(renameID) {
 		return nameTidyRow{}, "", errNameTidyNoUndo
+	}
+	if !nameTidySupported {
+		return nameTidyRow{}, "", errNameTidySystem
 	}
 	row, err := nameTidyFind(regDir, key)
 	if err != nil {

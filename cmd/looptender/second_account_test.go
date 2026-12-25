@@ -449,9 +449,7 @@ func TestDoctorSecondAccountAdvisoryNote(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, name := range []string{"claude", "codex"} {
-			if err := os.WriteFile(filepath.Join(binDir, name), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			standInProgram(t, binDir, name)
 		}
 		return f
 	}

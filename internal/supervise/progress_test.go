@@ -13,6 +13,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -95,7 +96,7 @@ func TestNoProgressEvidencePrecedesProviderAndSurvivesLostHistory(t *testing.T) 
 	if st.LastCheck == nil || st.LastCheck.Outcome != "failed" || st.FailedChecks != 1 {
 		t.Fatalf("failed check not recorded: %+v", st.LastCheck)
 	}
-	if err := os.Remove(filepath.Join(w.dir, state.FileName)); err != nil {
+	if err := snapshot.Remove(filepath.Join(w.dir, state.FileName)); err != nil {
 		t.Fatal(err)
 	}
 	if got := progressTick(t, w, t0.Add(time.Hour), "same"); got.Action != "await_user" {

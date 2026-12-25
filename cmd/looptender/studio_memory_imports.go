@@ -244,6 +244,9 @@ func (c *panelChanges) studioImportLoopFor(req studio.MemoryImportActionRequest)
 
 func studioImportPlan(l importLoop, req studio.MemoryImportActionRequest, now time.Time) ([]contextimport.Disposition, contextimport.CheckResult, error) {
 	check, _, err := computeImportCheck(l, req.Run, nil)
+	if errors.Is(err, errImportUnsupported) {
+		return nil, check, err
+	}
 	if err != nil {
 		return nil, check, errImportStagingUnread
 	}

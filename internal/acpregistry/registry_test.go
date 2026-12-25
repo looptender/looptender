@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func TestParseSingleAgentAndCatalog(t *testing.T) {
@@ -435,7 +437,7 @@ func TestResolveInstalledValidatesCmdArgsAndEnv(t *testing.T) {
 		{"parent traversal", BinaryTarget{Cmd: "../example-agent"}, "parent directory traversal"},
 		{"nested relative path", BinaryTarget{Cmd: "bin/example-agent"}, "bare executable name"},
 		{"sh wrapper", BinaryTarget{Cmd: "sh"}, "refused shell or package runner wrapper"},
-		{"bash wrapper", BinaryTarget{Cmd: "/bin/bash"}, "refused shell or package runner wrapper"},
+		{"bash wrapper", BinaryTarget{Cmd: testpath.Abs("/bin/bash")}, "refused shell or package runner wrapper"},
 		{"cmd.exe wrapper", BinaryTarget{Cmd: "cmd.exe"}, "refused shell or package runner wrapper"},
 		{"powershell wrapper", BinaryTarget{Cmd: "powershell.exe"}, "refused shell or package runner wrapper"},
 		{"npx wrapper", BinaryTarget{Cmd: "npx"}, "refused shell or package runner wrapper"},

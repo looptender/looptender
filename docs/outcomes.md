@@ -1,4 +1,8 @@
-# Delivery outcomes (unreleased)
+<a id="delivery-outcomes-unreleased"></a>
+
+# Delivery outcomes
+
+In v0.5.0.
 
 `looptender outcome` says how far one pull request's change has got, as six
 separate stages, each judged only from its own evidence and each naming the

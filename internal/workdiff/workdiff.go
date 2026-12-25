@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const (
@@ -239,6 +241,7 @@ func runGitBounded(ctx context.Context, gitBin, dir string, timeout time.Duratio
 	var stderr bytes.Buffer
 	cmd.Stdout = out
 	cmd.Stderr = &limitedBuffer{buf: &stderr, limit: 4096}
+	winbatch.Quote(cmd)
 	runErr := cmd.Run()
 	if out.truncated {
 		return out.buf.Bytes(), true, nil

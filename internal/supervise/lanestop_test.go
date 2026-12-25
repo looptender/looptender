@@ -414,7 +414,7 @@ func TestAnotherLoopsLaneIsSkipped(t *testing.T) {
 	w.tree.add("thr_lane_e", "thr_lane_e1", "active", 0)
 	w.tree.add(laneRoot, "thr_lane_h", "active", 0)
 	otherLoopSupervises(t, w.world, "thr_lane_e")
-	claim, err := session.Take(w.sessions, session.Identity{Kind: "bb", ID: "thr_lane_h"}, session.Holder{Loop: "other-loop", PID: 1, Since: t0, Until: t0.Add(time.Hour)})
+	claim, err := session.Take(w.sessions, session.Identity{Kind: "bb", ID: "thr_lane_h"}, session.Holder{Loop: "other-loop", PID: os.Getppid(), Since: t0, Until: t0.Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}

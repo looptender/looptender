@@ -87,6 +87,7 @@ func TestEvaluateTestedVersion(t *testing.T) {
 		{"claude 2.1.354", "claude", "2.1.354", TestedVersionTested, "2.1.354"},
 		{"claude 2.1.355", "claude", "2.1.355", TestedVersionTested, "2.1.355"},
 		{"claude 2.1.357", "claude", "2.1.357", TestedVersionTested, "2.1.357"},
+		{"claude 2.1.358", "claude", "2.1.358", TestedVersionTested, "2.1.358"},
 		{"claude 2.1.356 not checked", "claude", "2.1.356", TestedVersionOutside, "outside"},
 		{"claude between recorded versions", "claude", "2.1.353", TestedVersionOutside, "outside"},
 		{"claude outside", "claude", "2.2.0", TestedVersionOutside, "outside"},

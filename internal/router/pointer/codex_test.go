@@ -19,6 +19,7 @@ func TestCodexProfileFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec, err := PointFile(path, madeCodex)
+	refusedOnWindows(t, err)
 	if err != nil {
 		t.Fatal(err)
 	}

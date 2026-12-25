@@ -363,8 +363,12 @@ func TestRouteAccountNoteCommand(t *testing.T) {
 	if err != nil || rec == nil {
 		t.Fatalf("%+v %v", rec, err)
 	}
-	if o, ok := rec.For("claude-code"); !ok || o.Selection != state.RouteAccountInherited || o.DirectoryDigest != "" {
-		t.Fatalf("%+v", o)
+	inherited, ok := rec.For("claude-code")
+	if !ok || inherited.Selection != state.RouteAccountInherited || inherited.DirectoryDigest != "" {
+		t.Fatalf("%+v", inherited)
+	}
+	for !time.Now().After(inherited.ObservedAt) {
+		time.Sleep(time.Millisecond)
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
 	code, out, errs = run("note", "-c", defaultCfg)

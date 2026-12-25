@@ -16,12 +16,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/looptender/looptender/internal/textfile"
+	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const (
@@ -160,6 +162,7 @@ func ReadOriginURL(ctx context.Context, configFile string) (string, int, error) 
 	cmd.Env = HardenedGitEnv()
 	var out bytes.Buffer
 	cmd.Stdout = &out
+	winbatch.Quote(cmd)
 	err := cmd.Run()
 	code := 0
 	var exit *exec.ExitError
@@ -604,6 +607,10 @@ func createOnce(dir, name string, b []byte, perm os.FileMode) error {
 			return ErrRecordExists
 		}
 		return err
+	}
+	if runtime.GOOS == "windows" && perm&0o200 == 0 {
+		_ = os.Remove(tmp)
+		_ = os.Chmod(final, perm)
 	}
 	if d, err := os.Open(dir); err == nil {
 		_ = d.Sync()

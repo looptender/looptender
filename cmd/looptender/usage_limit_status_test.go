@@ -61,13 +61,13 @@ func TestUsageLimitSaysWhatIsLimitedAndWhatToDo(t *testing.T) {
 	if len(st.Others) != 1 || st.Others[0].Label != "Example Codex" || st.Others[0].SameProvider || st.Others[0].Quota == "" {
 		t.Fatalf("others %+v", st.Others)
 	}
-	if len(st.Actions) != 2 || st.Actions[0].Kind != "login_bb_directory" || st.Actions[0].Command != "CLAUDE_CONFIG_DIR="+claudeDir+" claude auth login" ||
+	if len(st.Actions) != 2 || st.Actions[0].Kind != "login_bb_directory" || st.Actions[0].Command != printedForTest("CLAUDE_CONFIG_DIR", claudeDir, "claude auth login") ||
 		st.Actions[1].Kind != "arm_takeover" || !strings.Contains(st.Actions[1].Text, "codex") || st.Actions[1].Command != "looptender fallbacks arm -c CONFIG" {
 		t.Fatalf("actions %+v", st.Actions)
 	}
 	pub := st.public()
 	raw, _ := json.Marshal(pub)
-	if strings.Contains(string(raw), claudeDir) || strings.Contains(string(raw), "Example") || strings.Contains(string(raw), `"others"`) || pub.Account.Handle != st.Account.Handle || pub.Actions[0].Command != "CLAUDE_CONFIG_DIR='<BB'\\''s Claude directory>' claude auth login" {
+	if strings.Contains(string(raw), filepath.Base(claudeDir)) || strings.Contains(string(raw), "Example") || strings.Contains(string(raw), `"others"`) || pub.Account.Handle != st.Account.Handle || pub.Actions[0].Command != printedForTest("CLAUDE_CONFIG_DIR", "<BB's Claude directory>", "claude auth login") {
 		t.Fatalf("public form carries a path or the wrong command: %s", raw)
 	}
 	catalog, err := accounts.Load(catalogDir)

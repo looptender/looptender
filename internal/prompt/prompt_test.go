@@ -9,6 +9,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 func TestCurrentGoalIsOptInAndReread(t *testing.T) {
@@ -170,21 +171,21 @@ func TestGoalContextCarriesDecisionsRecordPointer(t *testing.T) {
 	if err := control.SaveDecisionsRecord(loop.StateDir, r); err != nil {
 		t.Fatal(err)
 	}
-	if text, _ := Wake(loop); strings.Contains(text, record) {
+	if text, _ := Wake(loop); testpath.Named(text, record) {
 		t.Fatal("pointer sent without prompt_goal")
 	}
 	loop.PromptGoal = true
 	text, err := Wake(loop)
-	if err != nil || !strings.Contains(text, `"decisionsRecord": "`+record+`"`) {
+	if err != nil || !strings.Contains(text, `"decisionsRecord": "`+testpath.InJSON(record)+`"`) {
 		t.Fatalf("with prompt_goal: %v %s", err, text)
 	}
-	if text, _ := Wake(loop); !strings.Contains(text, `"decisionsRecord": "`+record+`"`) {
+	if text, _ := Wake(loop); !strings.Contains(text, `"decisionsRecord": "`+testpath.InJSON(record)+`"`) {
 		t.Fatalf("missing: %s", text)
 	}
 	os.Mkdir(filepath.Join(folder, ".git"), 0o700)
 	os.WriteFile(record, nil, 0o600)
 	text, err = Wake(loop)
-	if err != nil || strings.Contains(text, record) || !strings.Contains(text, `"decisionsRecordUnusable": "a decisions record is configured but cannot be used (unsupported)"`) {
+	if err != nil || testpath.Named(text, record) || !strings.Contains(text, `"decisionsRecordUnusable": "a decisions record is configured but cannot be used (unsupported)"`) {
 		t.Fatalf("unsupported: %v %s", err, text)
 	}
 	previous := DecisionsRecordObserver
@@ -192,12 +193,12 @@ func TestGoalContextCarriesDecisionsRecordPointer(t *testing.T) {
 		return control.DecisionsRecordObservation{State: control.DecisionsRecordUnsupported, Reason: "probe-reason"}
 	}
 	os.RemoveAll(filepath.Join(folder, ".git"))
-	if text, _ := Wake(loop); strings.Contains(text, record) || strings.Contains(text, "probe-reason") || !strings.Contains(text, "(unsupported)") {
+	if text, _ := Wake(loop); testpath.Named(text, record) || strings.Contains(text, "probe-reason") || !strings.Contains(text, "(unsupported)") {
 		t.Fatalf("observer: %s", text)
 	}
 	DecisionsRecordObserver = previous
 	os.WriteFile(filepath.Join(loop.StateDir, control.DecisionsRecordFileName), []byte("{"), 0o600)
-	if text, err := Wake(loop); err != nil || strings.Contains(text, record) || !strings.Contains(text, "cannot be used (unavailable)") {
+	if text, err := Wake(loop); err != nil || testpath.Named(text, record) || !strings.Contains(text, "cannot be used (unavailable)") {
 		t.Fatalf("unreadable reference: %v %s", err, text)
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 var dailyUTC = Trigger{Kind: KindCron, Cron: "30 6 * * *", Timezone: "UTC"}
@@ -158,7 +160,7 @@ func TestCommandRevisionBindsTheProjectMemoryDirectory(t *testing.T) {
 	if err := f.st.Enable(s.ID, s.Revision, f.now, f.lookup); err != nil {
 		t.Fatal(err)
 	}
-	known["example-project"] = "/private/example/elsewhere/memory"
+	known["example-project"] = testpath.Abs("/private/example/elsewhere/memory")
 	r := &fakeRunner{result: ok0()}
 	f.now = utc("2026-12-08T06:30:20Z")
 	f.pass(r)
@@ -335,19 +337,19 @@ func TestCommandProjectMustResolveToItself(t *testing.T) {
 	var answer Project
 	Projects = func(string) (Project, error) { return answer, nil }
 	s := Schedule{Name: "Example sweep", JobKind: JobCommand, Command: CommandCortexAuditTurns, Slug: "example-project", MaxCostUSD: 0.5, Missed: MissedCoalesce, Timeout: "30m0s", Trigger: dailyUTC}
-	for _, p := range []Project{{Slug: "example-other", MemoryDir: "/private/example/memory"}, {Slug: "example-project", MemoryDir: "example/memory"}} {
+	for _, p := range []Project{{Slug: "example-other", MemoryDir: testpath.Abs("/private/example/memory")}, {Slug: "example-project", MemoryDir: "example/memory"}} {
 		answer = p
 		if _, err := s.Resolve(f.lookup); err == nil {
 			t.Errorf("project %+v resolved", p)
 		}
 	}
-	answer = Project{Slug: "../example", MemoryDir: "/private/example/memory"}
+	answer = Project{Slug: "../example", MemoryDir: testpath.Abs("/private/example/memory")}
 	bad := s
 	bad.Slug = "../example"
 	if _, err := bad.Resolve(f.lookup); err == nil {
 		t.Error("an invalid slug resolved through a lookup that accepts it")
 	}
-	answer = Project{Slug: "example-project", MemoryDir: "/private/example/memory"}
+	answer = Project{Slug: "example-project", MemoryDir: testpath.Abs("/private/example/memory")}
 	if _, err := s.Resolve(f.lookup); err != nil {
 		t.Fatalf("control: %v", err)
 	}

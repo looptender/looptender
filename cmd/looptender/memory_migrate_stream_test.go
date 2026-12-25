@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/testaccess"
 )
 
 func TestMemoryMigrateStreamsCopies(t *testing.T) {
@@ -55,9 +57,7 @@ func TestMemoryMigrateStreamsCopies(t *testing.T) {
 		if err != nil || sha256.Sum256(a) != sha256.Sum256(b) {
 			t.Fatalf("%s not copied exactly: %v", rel, err)
 		}
-		if info, _ := os.Stat(filepath.Join(dest, rel)); info.Mode().Perm() != 0o600 {
-			t.Fatalf("%s mode %v", rel, info.Mode())
-		}
+		testaccess.Private(t, filepath.Join(dest, rel))
 	}
 }
 

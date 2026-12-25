@@ -12,6 +12,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/looptender/looptender/internal/testpath"
 )
 
 type fakeBB struct {
@@ -63,21 +65,21 @@ func cleanBB() *fakeBB {
 		machines: `[{"id":"host_example"}]`,
 		global:   `{"variables":[],"inheritedVariables":[]}`,
 		project:  `{"variables":[{"name":"EXAMPLE_TOKEN"}],"inheritedVariables":[]}`,
-		plugins: `{"plugins":[
+		plugins: testpath.InText(`{"plugins":[
 			{"id":"provider-codex","enabled":true,"rootDir":"/example/plugins/provider-codex"},
 			{"id":"own-plugin","enabled":true,"rootDir":"/example/plugins/own"},
 			{"id":"proxy","enabled":false,"rootDir":"/example/plugins/proxy"}
-		]}`,
-		thread: `[{"id":"thr_example","projectId":"proj_example","environmentHostId":"host_example","environmentPath":"/example/projects/example"}]`,
+		]}`, "/example"),
+		thread: testpath.InText(`[{"id":"thr_example","projectId":"proj_example","environmentHostId":"host_example","environmentPath":"/example/projects/example"}]`, "/example"),
 		pluginTree: map[string]fstest.MapFS{
-			"/example/plugins/provider-codex": {"dist/server.js": {Data: []byte("bb.providers.register()")}},
-			"/example/plugins/own": {
+			testpath.Abs("/example/plugins/provider-codex"): {"dist/server.js": {Data: []byte("bb.providers.register()")}},
+			testpath.Abs("/example/plugins/own"): {
 				"server.ts": {Data: []byte("export default {}")},
 				"node_modules/@get-bb/plugin-sdk/dist/testing/index.js": {Data: []byte("experimental_contributeEnv")},
 				"skills/notes.md":   {Data: []byte("experimental_contributeEnv")},
 				"types/plugin.d.ts": {Data: []byte("experimental_contributeEnv")},
 			},
-			"/example/plugins/proxy": {"dist/server.js": {Data: []byte("bb.providers.experimental_contributeEnv('codex', f)")}},
+			testpath.Abs("/example/plugins/proxy"): {"dist/server.js": {Data: []byte("bb.providers.experimental_contributeEnv('codex', f)")}},
 		},
 	}
 }
@@ -266,7 +268,7 @@ func TestPluginScanRunsAtMostEveryTenMinutes(t *testing.T) {
 		}
 		return p.Machine(context.Background())
 	}
-	f.plugins = `{"plugins":[{"id":"example","enabled":true,"rootDir":"/example/plugins/example"}]}`
+	f.plugins = testpath.InText(`{"plugins":[{"id":"example","enabled":true,"rootDir":"/example/plugins/example"}]}`, "/example")
 	for _, step := range []time.Duration{0, 2 * time.Minute, 7 * time.Minute} {
 		now = now.Add(step)
 		if err := run(); err != nil {
@@ -311,7 +313,7 @@ func TestPluginScanKeepsAFailedScanForTenMinutes(t *testing.T) {
 		}
 		return p.Machine(context.Background())
 	}
-	f.plugins = `{"plugins":[{"id":"example","enabled":true,"rootDir":"/example/plugins/example"}]}`
+	f.plugins = testpath.InText(`{"plugins":[{"id":"example","enabled":true,"rootDir":"/example/plugins/example"}]}`, "/example")
 	for _, step := range []time.Duration{0, 2 * time.Minute, 7 * time.Minute} {
 		now = now.Add(step)
 		if err := run(); err == nil {
@@ -331,7 +333,7 @@ func TestPluginScanDoesNotKeepACancelledScan(t *testing.T) {
 	scans := &PluginScans{}
 	f := cleanBB()
 	reads := 0
-	f.plugins = `{"plugins":[{"id":"example","enabled":true,"rootDir":"/example/plugins/example"}]}`
+	f.plugins = testpath.InText(`{"plugins":[{"id":"example","enabled":true,"rootDir":"/example/plugins/example"}]}`, "/example")
 	run := func(ctx context.Context) error {
 		p := f.probe()
 		p.Scans = scans
@@ -344,7 +346,7 @@ func TestPluginScanDoesNotKeepACancelledScan(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_ = run(ctx)
-	if _, _, cached := scans.get("/example/plugins/example"); cached {
+	if _, _, cached := scans.get(testpath.Abs("/example/plugins/example")); cached {
 		t.Fatal("a cancelled scan was kept")
 	}
 }
@@ -391,12 +393,12 @@ func TestBBSettingsReadEveryThreadInOneList(t *testing.T) {
 	f := cleanBB()
 	var mu sync.Mutex
 	var calls []string
-	rows := `[
+	rows := testpath.InText(`[
 		{"id":"thr_example_a","projectId":"proj_example_one","environmentHostId":"host_example","environmentPath":"/example/projects/a"},
 		{"id":"thr_example_b","projectId":"proj_example_one","environmentHostId":"host_example","environmentPath":"/example/projects/b"},
 		{"id":"thr_example_c","projectId":"proj_example_two","environmentHostId":"host_example","environmentPath":"/example/projects/c"},
 		{"id":"thr_example_d","projectId":"proj_example_three","environmentHostId":"host_other","environmentPath":"/example/projects/d"}
-	]`
+	]`, "/example")
 	p := f.probe()
 	p.Run = func(ctx context.Context, args ...string) ([]byte, error) {
 		cmd := strings.Join(args, " ")
@@ -424,9 +426,9 @@ func TestBBSettingsReadEveryThreadInOneList(t *testing.T) {
 		got[th] = fmt.Sprintf("%v %t %s", names, err != nil, p.ThreadFolder(th))
 	}
 	want := map[string]string{
-		"thr_example_a":       "[CODEX_HOME] false /example/projects/a",
-		"thr_example_b":       "[CODEX_HOME] false /example/projects/b",
-		"thr_example_c":       "[] false /example/projects/c",
+		"thr_example_a":       "[CODEX_HOME] false " + testpath.Abs("/example/projects/a"),
+		"thr_example_b":       "[CODEX_HOME] false " + testpath.Abs("/example/projects/b"),
+		"thr_example_c":       "[] false " + testpath.Abs("/example/projects/c"),
 		"thr_example_d":       "[] true ",
 		"thr_example_missing": "[] true ",
 	}
@@ -484,7 +486,7 @@ func TestBBSettingsReadVariablesAtOnce(t *testing.T) {
 	for i := range projects {
 		th := fmt.Sprintf("thr_example_%d", i)
 		threads = append(threads, th)
-		rows = append(rows, fmt.Sprintf(`{"id":%q,"projectId":"proj_example_%d","environmentHostId":"host_example","environmentPath":"/example/projects/%d"}`, th, i, i))
+		rows = append(rows, fmt.Sprintf(`{"id":%q,"projectId":"proj_example_%d","environmentHostId":"host_example","environmentPath":%q}`, th, i, testpath.Abs(fmt.Sprintf("/example/projects/%d", i))))
 	}
 	var (
 		mu       sync.Mutex

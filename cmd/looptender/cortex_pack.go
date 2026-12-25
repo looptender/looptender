@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/looptender/looptender/internal/cortexpack"
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 const (
@@ -185,7 +186,7 @@ func cortexPackRoot(project string) (string, error) {
 
 func cortexPackRead(root string) ([]byte, bool, error) {
 	path := filepath.Join(root, cortexpack.File)
-	named, err := os.Lstat(path)
+	named, err := snapshot.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
 	}

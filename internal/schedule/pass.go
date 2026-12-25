@@ -20,6 +20,7 @@ type Job struct {
 
 type Result struct {
 	Started   bool
+	Unsafe    bool
 	ExitCode  *int
 	TimedOut  bool
 	Stopped   bool
@@ -148,6 +149,8 @@ func settle(o *Occurrence, res Result, now time.Time) {
 		o.Started = now
 	}
 	switch {
+	case !res.Started && res.Unsafe:
+		o.State, o.Reason = StateFailed, "unsafe_start_refused"
 	case !res.Started:
 		o.State, o.Reason = StateFailed, "start_failed"
 	case res.TimedOut:

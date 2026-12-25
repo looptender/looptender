@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/remote/remotetest"
+	"github.com/looptender/looptender/internal/testaccess"
 )
 
 const testHost = "example-studio.example-tailnet.ts.net"
@@ -75,10 +76,7 @@ func TestPairSignInAndConfirm(t *testing.T) {
 	if d.Name != "Example phone" || !bytes.Equal(d.CredentialID, k.ID) {
 		t.Fatalf("device %+v", d)
 	}
-	fi, err := os.Stat(filepath.Join(dir, DevicesFile))
-	if err != nil || fi.Mode().Perm() != 0o600 {
-		t.Fatalf("devices file %v %v", fi, err)
-	}
+	testaccess.Private(t, filepath.Join(dir, DevicesFile))
 	ss := signIn(t, s, k)
 	if _, err := s.Session(ss.ID, phone); err != nil {
 		t.Fatal(err)

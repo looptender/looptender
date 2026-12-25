@@ -150,8 +150,8 @@ stop and resume, run `looptender studio --allow-changes` from your own terminal.
 | Stop a loop with its lanes, or delete their queued messages | [`looptender stop --lanes`](operations.md#stopping-the-lanes-too), with `--drop-queued` for the messages |
 | Notifications | Studio's Settings, and `looptender notify` |
 
-Some things the old page did have no equal in Studio or at the command line.
-They are listed under [jobs with no replacement](design/own-interface.md#jobs-with-no-replacement).
+Ten things the old page did have no equal in Studio or at the command line, and
+none is planned. They are listed under [jobs with no replacement](design/own-interface.md#jobs-with-no-replacement).
 
 **Old addresses.** An address from an earlier panel stops working when that
 panel stops, as before, and shows the expired page. On a panel that is running,

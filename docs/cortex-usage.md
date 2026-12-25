@@ -1,4 +1,8 @@
-# Cortex usage log and report (unreleased)
+<a id="cortex-usage-log-and-report-unreleased"></a>
+
+# Cortex usage log and report
+
+In v0.5.0. `cortex index propose`, which reads this log, is unreleased.
 
 The default way agents get project memory is the short `MEMORY.md` index plus
 [`cortex recall`](cortex-recall.md). Improving that memory starts with knowing

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/testaccess"
 )
 
 func TestContextImportRecordRoundTripAndDelivery(t *testing.T) {
@@ -16,9 +18,7 @@ func TestContextImportRecordRoundTripAndDelivery(t *testing.T) {
 	if err := SaveContextImport(dir, ContextImportRecord{RunID: "20300104T090000Z", State: ContextImportRequested, RequestedAt: at, RequestedBy: "person"}); err != nil {
 		t.Fatal(err)
 	}
-	if info, err := os.Stat(filepath.Join(dir, ContextImportFileName)); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("%v %v", info, err)
-	}
+	testaccess.Private(t, filepath.Join(dir, ContextImportFileName))
 	later := at.Add(time.Hour)
 	delivered := ContextImportRecord{RunID: "20300104T090000Z", State: ContextImportDelivered, RequestedAt: at, RequestedBy: "person", Target: "primary", Conversation: "0123456789abcdef", Harness: "bb", ConversationDigest: "abcd1234", DeliveredAt: &later}
 	if err := SaveContextImport(dir, delivered); err != nil {

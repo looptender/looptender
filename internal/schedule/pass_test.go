@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -359,6 +360,9 @@ func TestRunStoppedByASignalIsUnknownAndHolds(t *testing.T) {
 }
 
 func TestLiveOrphanBlocksAllAdmission(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("documented in docs/design/owned-schedules.md: the guard against a leftover process does not apply on Windows")
+	}
 	f := newFixture(t)
 	a := f.add(hourlyUTC)
 	b := f.add(hourlyUTC)

@@ -47,7 +47,7 @@ func pinnedWalk(base, path string, create bool) (os.FileInfo, error) {
 		return nil, err
 	}
 	dir := base
-	info, err := os.Stat(dir)
+	info, err := snapshot.Stat(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -59,12 +59,12 @@ func pinnedWalk(base, path string, create bool) (os.FileInfo, error) {
 			return nil, err
 		}
 		dir = filepath.Join(dir, part)
-		info, err = os.Lstat(dir)
+		info, err = snapshot.Lstat(dir)
 		if errors.Is(err, fs.ErrNotExist) && create {
 			if merr := os.Mkdir(dir, 0o700); merr != nil && !errors.Is(merr, fs.ErrExist) {
 				return nil, merr
 			}
-			info, err = os.Lstat(dir)
+			info, err = snapshot.Lstat(dir)
 		}
 		if err != nil {
 			return nil, err
@@ -115,7 +115,7 @@ func (f *agreementPathFolder) same() error {
 }
 
 func (f *agreementPathFolder) regular(name string) (os.FileInfo, error) {
-	info, err := os.Lstat(filepath.Join(f.path, name))
+	info, err := snapshot.Lstat(filepath.Join(f.path, name))
 	if err != nil {
 		return nil, err
 	}

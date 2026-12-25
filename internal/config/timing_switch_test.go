@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/testaccess"
 	"github.com/looptender/looptender/internal/testhome"
 )
 
@@ -60,9 +61,7 @@ func TestTimingSwitchFile(t *testing.T) {
 	if err != nil || s.Off || s.By != "person" || len(s.History) != 2 || !s.History[0].Off || s.History[1].Off || s.History[1].From != "off" || s.History[1].Via != "panel" {
 		t.Fatalf("on: %+v %v", s, err)
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("mode: %v %v", info, err)
-	}
+	testaccess.Private(t, path)
 	for i := range TimingSwitchHistoryLimit + 5 {
 		if s, err = SetTimingSwitch(path, i%2 == 0, personCommand, at.Add(time.Duration(i+2)*time.Hour)); err != nil {
 			t.Fatal(err)
@@ -179,9 +178,7 @@ func TestTimingReserveChanges(t *testing.T) {
 	if err != nil || len(r.Changes) != 1 || r.Changes[0] != (TimingReserveChange{From: 0, To: 0.15, By: "thread thr_example", Caller: "bb_thread", Via: "panel", At: at}) {
 		t.Fatalf("recorded: %+v %v", r, err)
 	}
-	if info, err := os.Stat(filepath.Join(dir, TimingReserveChangesName)); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("mode: %v %v", info, err)
-	}
+	testaccess.Private(t, filepath.Join(dir, TimingReserveChangesName))
 	for i := range TimingReserveHistoryLimit + 3 {
 		if err := RecordTimingReserveChange(dir, 0.15, float64(i%9)/10, personCommand, at.Add(time.Duration(i+1)*time.Minute)); err != nil {
 			t.Fatal(err)
