@@ -318,7 +318,7 @@ Every step records four things: what the stand-in agents were sent (`bb thread t
 
 **Stand-ins are run once before any scenario, from one shared directory**, built with `testexec.Dir`, because macOS can refuse a file it has not run before and kill the process as it starts. The cause, the log evidence and the measurements are under [executables that tests run](#executables-that-tests-run).
 
-**A stand-in that is ended early is still an environment failure.** Each stand-in marks its start and its own end, and after every command the harness compares the two and reads the command's error output for a killed process. A difference stops the scenario with `ENVIRONMENT FAILURE`, naming the step, before any expectation about the product is evaluated: a check that loses its stand-in records that it could not observe, which is correct, and `status` keeps what it knew (for example the time a network outage began), but the scenario's next expectation would fail for a reason that has nothing to do with the product. Rerun; it is not a product result. `TestHarnessNoticesAStandInEndedEarly` covers the rule. One cause was the harness's own: a stand-in told to kill keepgoing (`kill.<command>`) sent SIGKILL and exited at once, and because the kill lands asynchronously a dying keepgoing could still start its next `bb` command, which then lost its parent and died without marking its end (`TestFaultKilledCheck` failed this way about once in 40 runs under load). The stand-in now waits until keepgoing is gone before it exits.
+**A stand-in that is ended early is still an environment failure.** Each stand-in marks its start and its own end, and after every command the harness compares the two and reads the command's error output for a killed process. A difference stops the scenario with `ENVIRONMENT FAILURE`, naming the step, before any expectation about the product is evaluated: a check that loses its stand-in records that it could not observe, which is correct, and `status` keeps what it knew (for example the time a network outage began), but the scenario's next expectation would fail for a reason that has nothing to do with the product. Rerun; it is not a product result. `TestHarnessNoticesAStandInEndedEarly` covers the rule. A check can start a headless turn and return while its stand-in still runs, so before it compares, the harness waits up to 30 seconds for each headless turn of the loop and for each lane's turn to end. A turn that is still running then fails the scenario and is named. A stand-in killed during a lane's turn ends the turn without marking its own end, so it is still reported. `TestHarnessWaitsForALaneTheCheckStarted`, `TestHarnessBoundsItsWaitForALane` and `TestHarnessStillReportsALaneStandInEndedEarly` cover these. One cause was the harness's own: a stand-in told to kill keepgoing (`kill.<command>`) sent SIGKILL and exited at once, and because the kill lands asynchronously a dying keepgoing could still start its next `bb` command, which then lost its parent and died without marking its end (`TestFaultKilledCheck` failed this way about once in 40 runs under load). The stand-in now waits until keepgoing is gone before it exits.
 
 Scenarios:
 
@@ -459,12 +459,12 @@ Each job has a limit of 60 minutes.
 in `internal/decide`, failed the `packages` job and the run, and the summary named it.
 The `scenario` job failed too, which was not planned (next paragraph).
 
-**Known intermittent failure.** `TestScenarioNoLaneStartsOnAnotherSpentRoute` can stop
-with `ENVIRONMENT FAILURE`, on any system. Its check starts a lane and returns while
-the lane's stand-in still runs, and the harness takes that for a stand-in ended
-early. A stand-in made 2 seconds slower gave the same failure on macOS, twice in two
-tries. `TestFaultDamagedLanesRecord` and `TestFaultDamagedUsageLimit` start a lane
-the same way. It is not fixed yet, so a weekly run can fail on it.
+**That failure is fixed.** `TestScenarioNoLaneStartsOnAnotherSpentRoute` stopped with
+`ENVIRONMENT FAILURE`, which could happen on any system. Its check starts a lane and
+returns while the lane's stand-in still runs, and the harness took that for a stand-in
+ended early. `TestFaultDamagedLanesRecord` and `TestFaultDamagedUsageLimit` start a lane
+the same way. The harness now waits, for up to 30 seconds, for a lane's turn to end
+before it compares.
 
 **Not proven yet:** the weekly trigger. GitHub runs a schedule only from the file on
 `main`, so it is unproven until it first fires.
