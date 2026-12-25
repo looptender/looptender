@@ -509,7 +509,7 @@ Each failure of the second run has one cause:
 | macOS paths in a fixture, first counted as unsupported | 2 | 2 | 0 |
 | Unsupported: subscription switching ([Studio API](studio-api.md)) | 10 | 0 | 10 |
 | Unsupported: background services, Telegram's included ([services](services.md), [Windows](windows.md#not-supported-on-windows)) | 9 | 0 | 9 |
-| Unsupported: Studio, and the panel's socket and launch ([dock](dock.md), [Windows](windows.md#not-supported-on-windows)) | 10 | 0 | 10 |
+| Unsupported at that commit: Studio, and the panel's socket and launch ([dock](dock.md), [Windows](windows.md#not-supported-on-windows)) | 10 | 0 | 10 |
 | Unsupported: `usage-overhead` ([Windows](windows.md#not-supported-on-windows)) | 6 | 0 | 6 |
 | Unsupported: approving a local claim ([operations](operations.md#local-claim-enrollment-unreleased-macos-and-linux)) | 1 | 0 | 1 |
 | Unsupported: an owned schedule's leftover-process guard ([owned schedules](design/owned-schedules.md)) | 1 | 0 | 1 |
@@ -916,10 +916,24 @@ on a Windows runner. The step requires a pass for every selected test.
   the Windows refusal before usage validation.
 - Offline JSON listings from Studio and the panel agree on the number of
   fictional loops and the first loop’s key.
-- Local opening, including `--no-open`, status and stop refuse and point to
-  `looptender dock`. The Windows test uses the actual platform check.
+- Local opening, including `--no-open`, status and stop refused at that commit.
+  The Windows test uses the actual platform check.
 
-The local Studio UI remains unsupported on Windows. Socket operations and
+From v0.7.0, opening serves read-only Studio in the terminal. The same job then
+runs four more tests, and requires a pass for each:
+
+- [`TestStudioProgramOnWindows`](../cmd/looptender/studio_program_windows_test.go)
+  builds the program, starts `studio --read-only --offline` on fictional loops,
+  opens the printed address and reads Studio's pages. The same reads are refused
+  without the session, with another session, from another origin, for another
+  host and as a cross-site request. Thirteen change requests are refused. It
+  then sends the console's Ctrl-Break and requires exit code 0, a closed port
+  and unchanged loop files.
+- Three [terminal tests](../cmd/looptender/studio_terminal_test.go) run the same
+  checks inside the test process on every platform, and cover a new address on
+  Enter, stopping when unused, and the refused flags and subcommands.
+
+No browser and no real loop was used. Socket operations and
 caller identity on a running panel are tested separately on Unix. These
 checks do not start a live loop, open a browser or verify a remote connection.
 
