@@ -1,0 +1,1 @@
+- Design proposal, not decided: [what form Studio takes](docs/design/studio-form.md) compares the page as it is, an installable page and a wrapper app, records what the panel process checks on each request, and proposes a fixed preferred loopback port as the first step. Nothing is built.
