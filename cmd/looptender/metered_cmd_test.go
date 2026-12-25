@@ -11,11 +11,13 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/spendlog"
+	"github.com/looptender/looptender/internal/testturn"
 )
 
 func meteredFixture(t *testing.T) (*config.Config, string) {
 	t.Helper()
 	dir := t.TempDir()
+	testturn.EndAtCleanup(t, dir)
 	account := filepath.Join(dir, "accounts", "example-gateway")
 	if err := os.MkdirAll(account, 0o700); err != nil {
 		t.Fatal(err)

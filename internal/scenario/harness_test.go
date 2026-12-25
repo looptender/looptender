@@ -23,14 +23,13 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/looptender/looptender/internal/adapter/runner"
-	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/testexec"
 	"github.com/looptender/looptender/internal/testhome"
+	"github.com/looptender/looptender/internal/testturn"
 )
 
-var keepgoingBin, standinDir, buildScratch string
+var keepgoingBin, standinDir, gitProxyDir, buildScratch string
 
 func TestMain(m *testing.M) {
 	os.Setenv("LOOPTENDER_BACKGROUND_LAUNCH", "child")
@@ -100,6 +99,14 @@ func installStandins(bin, scratch string) error {
 		return err
 	}
 	standinDir = d.Path
+	proxy, err := testexec.NewDir(bin + "-git-proxy")
+	if err != nil {
+		return err
+	}
+	if _, err := proxy.Build("git", "./standin", append(env, "SCENARIO_REAL_GIT="+d.File("git")), "--version"); err != nil {
+		return err
+	}
+	gitProxyDir = proxy.Path
 	return testexec.RunOnce(keepgoingBin, nil, "version")
 }
 
@@ -129,6 +136,7 @@ type World struct {
 	Headless          string
 	sendsUnrecordable bool
 
+	began            time.Time
 	bin, world, home string
 	env              []string
 
@@ -144,7 +152,8 @@ func NewWorld(t *testing.T, start time.Time) *World {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &World{t: t, Name: t.Name(), Root: root, Now: start.UTC(), Threads: map[string]*Thread{},
+	testturn.EndAtCleanup(t, root)
+	w := &World{t: t, Name: t.Name(), Root: root, began: time.Now(), Now: start.UTC(), Threads: map[string]*Thread{},
 		bin: standinDir, world: filepath.Join(root, "world"), home: filepath.Join(root, "home"),
 		Project: filepath.Join(root, "project")}
 	for _, d := range []string{w.world, w.home, w.Project, filepath.Join(root, "tmp")} {
@@ -408,45 +417,15 @@ func (w *World) Tick() *Step {
 	return w.record("tick", r, line)
 }
 
-const turnEndLimit = 30 * time.Second
-
 func (w *World) settle() {
 	w.t.Helper()
-	if err := w.turnsEnd(turnEndLimit); err != nil {
+	if err := w.turnsEnd(testturn.Limit); err != nil {
 		w.t.Fatal(err)
 	}
 }
 
 func (w *World) turnsEnd(limit time.Duration) error {
-	if w.Config == "" {
-		return nil
-	}
-	turns, err := filepath.Glob(nativelane.TurnDir(w.runtimeDir(), "*"))
-	if err != nil {
-		return err
-	}
-	if w.Headless != "" {
-		targets, err := filepath.Glob(filepath.Join(w.runtimeDir(), "targets", "*"))
-		if err != nil {
-			return err
-		}
-		turns = append(turns, targets...)
-	}
-	deadline := time.Now().Add(limit)
-	for _, turn := range turns {
-		for {
-			st, err := runner.Dir(turn).Status()
-			if err == nil && st.Phase != runner.Running {
-				break
-			}
-			if time.Now().After(deadline) {
-				name, _ := filepath.Rel(w.runtimeDir(), turn)
-				return fmt.Errorf("the headless turn in %s did not end in %s: %v %+v", filepath.ToSlash(name), limit, err, st)
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
-	return nil
+	return testturn.End(w.Root, w.began, limit)
 }
 
 func (w *World) environmentTrouble(stderr string) string {

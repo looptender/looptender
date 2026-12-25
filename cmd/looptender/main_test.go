@@ -22,6 +22,7 @@ import (
 
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/testexec"
+	"github.com/looptender/looptender/internal/testturn"
 )
 
 const fakeBB = `#!/bin/sh
@@ -100,6 +101,7 @@ func newFixture(t *testing.T) *fixture {
 	previous := assignmentCallNanos.Swap(int64(30 * time.Second))
 	t.Cleanup(func() { assignmentCallNanos.Store(previous) })
 	dir := t.TempDir()
+	testturn.EndAtCleanup(t, dir)
 	bbDir := filepath.Join(dir, "bb")
 	os.Mkdir(bbDir, 0o700)
 	bin := filepath.Join(dir, "bin")
