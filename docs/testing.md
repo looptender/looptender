@@ -459,12 +459,12 @@ Each job has a limit of 60 minutes.
 in `internal/decide`, failed the `packages` job and the run, and the summary named it.
 The `scenario` job failed too, which was not planned (next paragraph).
 
-**Known intermittent failure.** `TestScenarioNoLaneStartsOnAnotherSpentRoute` can stop
-with `ENVIRONMENT FAILURE`, on any system. Its check starts a lane and returns while
-the lane's stand-in still runs, and the harness takes that for a stand-in ended
-early. A stand-in made 2 seconds slower gave the same failure on macOS, twice in two
-tries. `TestFaultDamagedLanesRecord` and `TestFaultDamagedUsageLimit` start a lane
-the same way. It is not fixed yet, so a weekly run can fail on it.
+**That failure is fixed.** `TestScenarioNoLaneStartsOnAnotherSpentRoute` stopped with
+`ENVIRONMENT FAILURE`, which could happen on any system. Its check starts a lane and
+returns while the lane's stand-in still runs, and the harness took that for a stand-in
+ended early. `TestFaultDamagedLanesRecord` and `TestFaultDamagedUsageLimit` start a lane
+the same way. The harness now waits, for up to 30 seconds, for a lane's turn to end
+before it compares.
 
 **Not proven yet:** the weekly trigger. GitHub runs a schedule only from the file on
 `main`, so it is unproven until it first fires.
