@@ -92,9 +92,14 @@ type initOptions struct {
 	pathTools       []string
 	effort          string
 	coordinator     *initCoordinatorProfile
-	configLoop      map[string]any
-	configSpacing   bool
-	configStandard  *config.Routes
+
+	agentPermissions string
+	permissions      *initAgentPermissions
+	taskInline       bool
+
+	configLoop     map[string]any
+	configSpacing  bool
+	configStandard *config.Routes
 
 	repositoryFlags        repositoryFlags
 	repositories           []initRepository
@@ -205,6 +210,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		return nil
 	})
 	fs.StringVar(&o.effort, "effort", "", "with --role coordinator: the route's effort (Claude Code effort, or Codex model_reasoning_effort)")
+	fs.StringVar(&o.agentPermissions, "agent-permissions", "", "headless claude or codex: edit writes the settings that let the agent change files in the project and mark this loop complete, nothing else (a person's choice, refused from an agent session); none (the default) writes no permission")
 	fs.StringVar(&o.report, "report", "", "telegram: send this loop's reports to the Telegram chat paired on this device; off (the default): no reports")
 	fs.BoolVar(&asJSON, "json", false, "print a versioned setup result; requires --non-interactive")
 	if err := fs.Parse(args); err != nil {
@@ -263,6 +269,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: %v; nothing was written", err)
 		return exitUsage
 	}
+	if err := initPermissionsAdmission(o, visited); err != nil {
+		e.errf("init: %v; nothing was written", err)
+		return exitUsage
+	}
 	if o.agent != "" {
 		if err := validateInitACPFlags(o, visited); err != nil {
 			e.errf("init: %v; nothing was written", err)
@@ -292,6 +302,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		return exitUsage
 	}
 	if err := initRoleAdmission(o, visited); err != nil {
+		e.errf("init: %v; nothing was written", err)
+		return exitUsage
+	}
+	if err := initPermissionsAdmission(o, visited); err != nil {
 		e.errf("init: %v; nothing was written", err)
 		return exitUsage
 	}
@@ -330,6 +344,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		return exitUsage
 	}
 	if cfg, err = applyInitCoordinatorProfile(&o, files, cfg, lookPath); err != nil {
+		e.errf("init: %v; nothing was written", err)
+		return exitUsage
+	}
+	if cfg, err = applyInitAgentPermissions(e, &o, files, cfg); err != nil {
 		e.errf("init: %v; nothing was written", err)
 		return exitUsage
 	}
@@ -465,7 +483,8 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	if o.offer != nil {
 		fmt.Fprintf(e.stdout, "Takeover: not set up. %s is usable for a new conversation that would take over on a usage limit; add --new-thread-provider %s --new-thread-model %s to set it up, or --new-thread-provider none to say no.\n", o.offer.Provider, o.offer.Provider, o.offer.Model)
 	}
-	for _, notice := range headlessNotices(cfg.Loop.Agent) {
+	printInitAgentPermissions(e.stdout, o, cfg)
+	for _, notice := range initHeadlessNotices(o, cfg.Loop.Agent) {
 		fmt.Fprintln(e.stdout, "Permissions: "+notice)
 	}
 	if o.memory == nil {
@@ -473,7 +492,9 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	} else {
 		fmt.Fprintln(e.stdout, "This invocation does not enable or start supervision. Existing provider permissions are inherited; account identity and access have not been verified.")
 	}
-	printInitMemory(e.stdout, o)
+	if !o.short || o.memory != nil {
+		printInitMemory(e.stdout, o)
+	}
 	if o.succeeds != "" {
 		fmt.Fprintln(e.stdout, successionFreshText)
 	}
@@ -1120,7 +1141,8 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	files["prompt.md"] = []byte(initPrompt(o.task, filepath.Join(o.directory, config.FileName)))
 	if o.withGoal {
 		files["task.md"] = []byte(o.task)
-		files["prompt.md"] = []byte(initGoalPrompt(filepath.Join(o.directory, config.FileName)))
+		o.taskInline = initTaskInline(*o, cfg, runtime.GOOS)
+		files["prompt.md"] = []byte(initGoalPrompt(*o))
 	}
 	if err := prompt.ValidatePolicyOutput(files["prompt.md"]); err != nil {
 		return fail(fmt.Errorf("generated prompt refused (%s); no setup written", config.PromptFileProblem(err)))

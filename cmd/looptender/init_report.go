@@ -90,6 +90,7 @@ type initReport struct {
 	WorkingAgreement       string                  `json:"workingAgreement,omitempty"`
 	WorkingAgreementPreset string                  `json:"workingAgreementPreset,omitempty"`
 	WorkingAgreementReason string                  `json:"workingAgreementReason,omitempty"`
+	AgentPermissions       *initAgentPermissions   `json:"agentPermissions,omitempty"`
 	ContextImport          *initImportReport       `json:"contextImport,omitempty"`
 	Report                 string                  `json:"report"`
 }
@@ -190,7 +191,7 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	if o.succeeds != "" {
 		r.Limitations = append(r.Limitations, successionFreshText)
 	}
-	r.Limitations = append(r.Limitations, headlessNotices(cfg.Loop.Agent)...)
+	r.Limitations = append(r.Limitations, initHeadlessNotices(o, cfg.Loop.Agent)...)
 	if o.agent == "cursor" {
 		r.Limitations = append(r.Limitations, initCursorNotice)
 	}
@@ -246,6 +247,7 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 		r.RouteProfile = &initRouteProfileReport{Name: name, From: o.routeProfileFrom}
 	}
 	r.Role, r.CoordinatorProfile = initRoleName(o), o.coordinator
+	r.AgentPermissions = o.permissions
 	r.NewThreadOffer = o.offer
 	r.ContextImport = importReportOf(o)
 	r.Routes = "none"

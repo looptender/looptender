@@ -78,11 +78,11 @@ func TestInitGoalPreviewCreateAndRevisedPrompt(t *testing.T) {
 				t.Fatal("snapshot changed with its original input")
 			}
 			scaffold, err := cfg.Loop.PromptText()
-			if err != nil || strings.Contains(scaffold, task) || !strings.Contains(scaffold, "current goal context") || !strings.Contains(scaffold, "complete -c") || !strings.Contains(scaffold, "await-user -c") {
-				t.Fatal("goal scaffold contains task or lacks policy", err)
+			if err != nil || strings.Contains(scaffold, task) != (adapter == "claude") || !strings.Contains(scaffold, "current goal context") || !strings.Contains(scaffold, "complete -c") || !strings.Contains(scaffold, "await-user -c") {
+				t.Fatal("goal scaffold has the wrong task text or lacks policy", err)
 			}
 			message, err := prompt.ComposeWake(cfg.Loop)
-			if err != nil || message.GoalID != g.ID || message.GoalRevision != 1 || strings.Contains(message.Text, task) {
+			if err != nil || message.GoalID != g.ID || message.GoalRevision != 1 || strings.Contains(message.Text, task) != (adapter == "claude") {
 				t.Fatal("first goal message", err)
 			}
 			if _, err := control.Update(cfg.Loop.StateDir, func(c *control.File) { c.Completed = true }); err != nil {

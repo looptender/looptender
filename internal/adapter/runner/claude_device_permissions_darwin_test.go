@@ -176,6 +176,30 @@ func TestDeviceARuleForOneCommandCoversOnlyThatCommand(t *testing.T) {
 	})
 }
 
+func TestDeviceAnExactQuotedRuleCoversOnlyThatText(t *testing.T) {
+	t.Parallel()
+	l := newPermissionLayout(t)
+	folder := filepath.Join(l.Bin, "example tools")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	spaced := "'" + l.program(t, filepath.Join("example tools", "looptender")) + "'"
+	unquoted := l.program(t, filepath.Join("example tools", "looptender-unquoted"))
+	exact := l.bash("exact", l.complete(spaced), true)
+	command := exact.call.Input["command"].(string)
+	other := filepath.Join(l.state, "another.yaml")
+	rules := []string{"Bash(" + command + ")", "Bash(" + unquoted + " complete:*)"}
+	l.check(t, config.Claude{PermissionMode: "acceptEdits", ExtraArgs: append([]string{"--allowedTools"}, rules...)}, []permissionCase{
+		exact,
+		l.bash("another configuration", strings.Replace(l.complete(spaced), "looptender.yaml", "another.yaml", 1), false),
+		l.bash("a second configuration added", command+" -c '"+other+"' MARKER", false),
+		l.bash("another note", strings.Replace(l.complete(spaced), "completed and", "is", 1), false),
+		l.bash("another command", spaced+" resume -c '"+other+"' MARKER", false),
+		l.bash("exact then a program not listed", command+" && "+l.other+" MARKER", false),
+		l.bash("an unquoted rule for a path with a space", l.complete("'"+unquoted+"'"), false),
+	})
+}
+
 func TestDeviceTheCoordinatorsAllowList(t *testing.T) {
 	t.Parallel()
 	l := newPermissionLayout(t)

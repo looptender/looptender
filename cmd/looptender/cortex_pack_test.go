@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -42,7 +43,7 @@ func packAnswers(t *testing.T, tty bool, answers string) {
 func runPack(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errs bytes.Buffer
-	code := cortexCommand(env{stdout: &out, stderr: &errs}, append([]string{"pack"}, args...))
+	code := cortexCommand(env{ctx: context.Background(), stdout: &out, stderr: &errs}, append([]string{"pack"}, args...))
 	return code, out.String(), errs.String()
 }
 

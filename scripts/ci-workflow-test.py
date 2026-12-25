@@ -1,6 +1,11 @@
+import contextlib
+import io
+import json
 from pathlib import Path
 import re
 import importlib.util
+import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -10,11 +15,15 @@ LINUX_ARM = (ROOT / '.github/workflows/linux-arm.yml').read_text()
 _spec = importlib.util.spec_from_file_location('ci_gate', ROOT / 'scripts/ci-gate.py')
 GATE = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(GATE)
+WINDOWS_SUITE = (ROOT / '.github/workflows/windows-suite.yml').read_text()
+_suite_spec = importlib.util.spec_from_file_location('ci_windows_suite', ROOT / 'scripts/ci-windows-suite.py')
+SUITE = importlib.util.module_from_spec(_suite_spec)
+_suite_spec.loader.exec_module(SUITE)
 SCOPE = "steps.scope.outputs.scope != 'docs'"
 
 JOB_FLAGS = {
     'bb-plugin': 'run_bb_plugin',
-    'windows-acl': 'run_windows',
+    'windows-acl': 'run_windows_dock',
     'windows-tasks': 'run_windows',
     'windows-runs': 'run_windows',
     'windows-processes': 'run_windows',
@@ -224,6 +233,28 @@ def validate_linux_arm(text):
         assert text.count(command) == 1, f'the Linux ARM run must keep: {command.strip()}'
     piped = [step for step in job_steps(text) if '| tee' in step]
     assert piped and all('        shell: bash\n' in step for step in piped), 'a piped step needs bash so a failure is not lost'
+
+
+def validate_windows_suite(text):
+    trigger = text.split('\npermissions:', 1)[0].split('\non:', 1)[1]
+    cron = re.fullmatch(r'\n  schedule:\n    - cron: "\d+ (\d+) \* \* ([0-6])"\n  workflow_dispatch:\n', trigger)
+    assert cron, 'the full Windows run is weekly and by hand only'
+    assert cron[2] in '06' or not 15 <= int(cron[1]) < 21, 'the full Windows run avoids 15 to 21 UTC on weekdays'
+    assert re.findall(r'^    runs-on: (.*)$', text, re.M) == ['windows-2022'], 'the full Windows run uses only the free hosted runner'
+    assert '\npermissions: {}\n' in text and 'write' not in text, 'the full Windows run grants no write permission'
+    assert 'continue-on-error' not in text, 'a full Windows failure cannot be optional'
+    assert 'actions/cache/save' not in text and 'actions/cache@' not in text, 'the full Windows run saves no cache'
+    matrix = re.findall(r'^        suite: \[(.*)\]$', text, re.M)
+    assert matrix == [', '.join(SUITE.SUITES)] and not re.search(r'^ +(include|exclude):', text, re.M), 'the full Windows run must have one job for every share'
+    assert '      fail-fast: false\n' in text, 'one failed share must not stop the others'
+    steps = job_steps(text)
+    lf = [i for i, step in enumerate(steps) if 'run: git config --global core.autocrlf false\n' in step]
+    checkout = [i for i, step in enumerate(steps) if 'uses: actions/checkout@' in step]
+    assert len(lf) == len(checkout) == 1 and lf[0] < checkout[0], 'the full Windows run needs an LF checkout'
+    assert not re.search(r'uses: \S+@(?![0-9a-f]{40} # v)', text), 'every action must be pinned to a commit'
+    runs = [step for step in steps if 'ci-windows-suite.py' in step]
+    assert len(runs) == 1 and re.search(r'^        run: python -u scripts/ci-windows-suite\.py \$\{\{ matrix\.suite \}\}$', runs[0], re.M), 'each job must run its share and pass on a failure'
+    assert not re.search(r'^        if:', runs[0], re.M), 'each job must always run its share'
 
 
 def validate_continue_on_error(text):
@@ -459,6 +490,101 @@ class WorkflowTests(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, reason):
                     validate_linux_arm(changed)
 
+    def test_full_windows_run_and_mutations(self):
+        validate_windows_suite(WINDOWS_SUITE)
+        validate_time_limit_notes(WINDOWS_SUITE)
+        command = 'run: python -u scripts/ci-windows-suite.py ${{ matrix.suite }}\n'
+        for name, old, new, reason in (
+                ('push', '  workflow_dispatch:\n', '  workflow_dispatch:\n  push:\n', 'weekly and by hand'),
+                ('merge-queue', '  workflow_dispatch:\n', '  workflow_dispatch:\n  merge_group:\n', 'weekly and by hand'),
+                ('daily', '* * 0"', '* * *"', 'weekly and by hand'),
+                ('busy-hours', '23 5 * * 0', '23 15 * * 1', 'avoids 15 to 21 UTC'),
+                ('paid-runner', 'runs-on: windows-2022', 'runs-on: windows-2022-8core', 'free hosted runner'),
+                ('write', 'actions: read', 'actions: write', 'no write permission'),
+                ('optional', '    timeout-minutes: 60\n', '    timeout-minutes: 60\n    continue-on-error: true\n', 'cannot be optional'),
+                ('no-scenarios', 'command, scenario, ', 'command, ', 'one job for every share'),
+                ('twice', 'supervise, packages]', 'supervise, packages, packages]', 'one job for every share'),
+                ('crlf', 'core.autocrlf false', 'core.autocrlf true', 'LF checkout'),
+                ('unpinned', '@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1', '@v7', 'pinned to a commit'),
+                ('masked', command, command[:-1] + '; exit 0\n', 'pass on a failure'),
+                ('conditional', '        ' + command, '        if: false\n        ' + command, 'always run its share')):
+            changed = WINDOWS_SUITE.replace(old, new, 1)
+            with self.subTest(mutation=name):
+                self.assertNotEqual(changed, WINDOWS_SUITE)
+                with self.assertRaisesRegex(AssertionError, reason):
+                    validate_windows_suite(changed)
+
+    def test_full_windows_run_puts_every_package_in_one_job(self):
+        files = [p.relative_to(ROOT).as_posix() for top in ('cmd', 'internal', 'schema')
+                 for p in (ROOT / top).rglob('*_test.go')]
+        folders = SUITE.test_folders(files)
+        self.assertGreater(len(folders), 100)
+        packages = sorted(folders | {'internal/brand-new'})
+        jobs = [SUITE.share(suite, packages) for suite in SUITE.SUITES]
+        self.assertEqual(sorted(package for job in jobs for package in job), packages)
+        self.assertIn('internal/brand-new', jobs[SUITE.SUITES.index(SUITE.REST)])
+        SUITE.check_listed(packages, files)
+        with self.assertRaisesRegex(ValueError, 'leaves out folders with tests.*internal/unlisted'):
+            SUITE.check_listed(packages, [*files, 'internal/unlisted/new_test.go'])
+        with self.assertRaisesRegex(ValueError, 'job of its own is gone.*internal/scenario'):
+            SUITE.share('scenario', [p for p in packages if p != 'internal/scenario'])
+
+    def windows_suite_report(self, events, code=0, packages=('internal/a',)):
+        script = f'import sys\nfor line in {[json.dumps(e) for e in events]!r}: print(line)\nsys.exit({code})'
+        results = SUITE.Results(packages)
+        log = io.StringIO()
+        with contextlib.redirect_stdout(log):
+            exit_code = SUITE.run([sys.executable, '-c', script], results)
+        self.assertEqual(exit_code, code)
+        text, failed = SUITE.report('packages', results, exit_code)
+        return text, failed, log.getvalue()
+
+    def test_full_windows_run_reports_and_fails(self):
+        def event(action, test=None, output=None, package='internal/a'):
+            made = {'Action': action, 'Package': SUITE.MODULE + package}
+            if test:
+                made['Test'] = test
+            if output:
+                made['Output'] = output
+            return made
+        passed = [event('run', 'TestGood'), event('pass', 'TestGood')]
+        skipped = [event('run', 'TestLater'), event('skip', 'TestLater')]
+        text, failed, _ = self.windows_suite_report([*passed, *skipped, event('pass')])
+        self.assertFalse(failed)
+        self.assertIn('| 1 | 1 | 0 | 1 |', text)
+        self.assertNotIn('Failed:', text)
+
+        broken = [*passed, event('run', 'TestBad'), event('run', 'TestBad/case'),
+                  event('output', 'TestBad/case', 'wrong answer\n'),
+                  event('fail', 'TestBad/case'), event('fail', 'TestBad'), event('fail')]
+        for code in (0, 1):
+            text, failed, log = self.windows_suite_report(broken, code)
+            self.assertTrue(failed)
+            self.assertIn('| 1 | 1 | 1 | 0 |', text)
+            self.assertIn('internal/a TestBad\ninternal/a TestBad/case\n', text)
+            self.assertIn('wrong answer', log)
+
+        for name, events, code, reason in (
+                ('nothing-ran', [event('skip')], 0, 'No test ran'),
+                ('all-skipped', [*skipped, event('pass')], 0, 'No test ran'),
+                ('hung', [*passed, event('run', 'TestHung'), event('fail')], 1, 'TestHung (did not finish)'),
+                ('build', [event('fail')], 1, 'internal/a (failed to build, or failed outside a test)'),
+                ('after-tests', [*passed, event('fail')], 1, 'internal/a (failed to build, or failed outside a test)'),
+                ('lost-package', passed, 0, 'internal/a (no result)'),
+                ('exit-code', [*passed, event('pass')], 2, 'exited with code 2')):
+            with self.subTest(name=name):
+                text, failed, _ = self.windows_suite_report(events, code)
+                self.assertTrue(failed)
+                self.assertIn(reason, text)
+
+    def test_full_windows_run_has_no_sh_on_its_path(self):
+        with tempfile.TemporaryDirectory() as root:
+            with_sh, without = Path(root, 'with'), Path(root, 'without')
+            with_sh.mkdir()
+            without.mkdir()
+            (with_sh / 'sh.exe').touch()
+            self.assertEqual(SUITE.path_without_sh(f'{with_sh}|{without}|', '|'), f'{SUITE.GIT}|{without}')
+
     def test_only_cache_saves_continue_on_error(self):
         validate_continue_on_error(WORKFLOW)
         validate_continue_on_error(WARM)
@@ -468,7 +594,7 @@ class WorkflowTests(unittest.TestCase):
             validate_continue_on_error(WORKFLOW.replace(step, step + '        continue-on-error: true\n', 1))
 
     def test_every_windows_scenario_guard_is_required(self):
-        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS) + 2)
+        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS) + 3)
         for names in WINDOWS_SCENARIOS.values():
             guard = pass_guard(names)
             with self.subTest(name=names[0]), self.assertRaisesRegex(AssertionError, 'missing Windows scenario guard'):

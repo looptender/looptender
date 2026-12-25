@@ -54,9 +54,14 @@ model finds as proposals. It never writes a memory record.
    configuration directory. `ANTHROPIC_BASE_URL` is also kept, so a gateway
    or proxy in the environment still carries the call and receives the
    subscription login's `Authorization` header. The call runs in an empty
-   temporary directory that is removed
-   afterwards, with no tools, no settings, hooks or MCP servers, and saves no
-   session. The model answers
+   temporary directory, with no tools, no settings, hooks or MCP servers, and
+   saves no session. The excerpts go to Claude Code on standard input. The
+   audit's own fixed instructions go in a file only your user (and the
+   system's administrators) can read, next to that empty directory, through
+   `--system-prompt-file`, which Claude Code has had since 1.0.55. Both are
+   removed when the call ends, also when it fails or runs out of time. If the
+   audit itself is killed, they stay in the temporary directory; the file never
+   holds excerpts. The model answers
    which turns hold a standing commitment or a correction, with a one-line
    claim and the words that signal it. It also marks each one **standing**
    (a rule for later sessions and other tasks) or **one-off** (about the
@@ -76,8 +81,6 @@ model finds as proposals. It never writes a memory record.
    project memory records there. The audit says so on standard error and goes
    on. A finding already in memory is proposed again and counts as unsaved, so
    the miss rate can be too high.
-   With Claude Code installed by npm, the audit does not run on Windows at all:
-   see [programs installed as `.cmd` files](windows.md#programs-installed-as-cmd-files).
 6. **Writes proposals.** Each standing finding that no record covers becomes
    one file in `.proposals/turn-audit/` inside the memory directory: front
    matter with `type: proposal`, the kind, the session, the turn start and

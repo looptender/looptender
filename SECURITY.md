@@ -12,7 +12,7 @@ This is a summary for people reviewing Looptender's reach. "Unreleased" means on
 
 Looptender never edits project code, commits, pushes or merges. The agents it runs can do these things, within the permissions you give them. Looptender itself changes a repository only in these ways:
 
-- **Starter rules (unreleased).** `cortex pack apply` adds the [rules you choose](docs/cortex-pack.md) to a marked section of the project's `AGENTS.md`, and stages and commits nothing.
+- **Starter rules (unreleased).** `cortex pack apply`, which `cortex init` offers to run in a terminal, adds the [rules you choose](docs/cortex-pack.md) to a marked section of the project's `AGENTS.md`, and stages and commits nothing.
 - **Lanes.** Once a person enables [Looptender lanes](docs/native-lanes.md) for a loop, `lanes spawn` creates a branch and a Git worktree for each lane. For a Codex lane with [lane Git](docs/native-lanes.md#git-for-codex-lanes-unreleased) on (unreleased), it creates a separate repository in the lane's folder instead, which reads your repository's objects and writes nothing in your repository.
 - **Coordinator launch (unreleased).** Confirming a [coordinator launch](docs/studio-api.md#starting-a-coordinator-from-work) in Studio creates one detached worktree.
 - **Lane cleanup.** After a person approves it in the panel, [lane cleanup](docs/lane-disk.md#cleanup-a-person-frees-what-the-inventory-lists) removes finished lanes' worktrees with `git worktree remove`, never forced. Ignored files in a worktree go with it; branches and commits stay. It also deletes those lanes' build-cache folders in thread storage.

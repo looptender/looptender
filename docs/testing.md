@@ -318,7 +318,7 @@ Every step records four things: what the stand-in agents were sent (`bb thread t
 
 **Stand-ins are run once before any scenario, from one shared directory**, built with `testexec.Dir`, because macOS can refuse a file it has not run before and kill the process as it starts. The cause, the log evidence and the measurements are under [executables that tests run](#executables-that-tests-run).
 
-**A stand-in that is ended early is still an environment failure.** Each stand-in marks its start and its own end, and after every command the harness compares the two and reads the command's error output for a killed process. A difference stops the scenario with `ENVIRONMENT FAILURE`, naming the step, before any expectation about the product is evaluated: a check that loses its stand-in records that it could not observe, which is correct, and `status` keeps what it knew (for example the time a network outage began), but the scenario's next expectation would fail for a reason that has nothing to do with the product. Rerun; it is not a product result. `TestHarnessNoticesAStandInEndedEarly` covers the rule. One cause was the harness's own: a stand-in told to kill keepgoing (`kill.<command>`) sent SIGKILL and exited at once, and because the kill lands asynchronously a dying keepgoing could still start its next `bb` command, which then lost its parent and died without marking its end (`TestFaultKilledCheck` failed this way about once in 40 runs under load). The stand-in now waits until keepgoing is gone before it exits.
+**A stand-in that is ended early is still an environment failure.** Each stand-in marks its start and its own end, and after every command the harness compares the two and reads the command's error output for a killed process. A difference stops the scenario with `ENVIRONMENT FAILURE`, naming the step, before any expectation about the product is evaluated: a check that loses its stand-in records that it could not observe, which is correct, and `status` keeps what it knew (for example the time a network outage began), but the scenario's next expectation would fail for a reason that has nothing to do with the product. Rerun; it is not a product result. `TestHarnessNoticesAStandInEndedEarly` covers the rule. A check can start a headless turn and return while its stand-in still runs, so before it compares, the harness waits up to 30 seconds for each headless turn of the loop and for each lane's turn to end. A turn that is still running then fails the scenario and is named. A stand-in killed during a lane's turn ends the turn without marking its own end, so it is still reported. `TestHarnessWaitsForALaneTheCheckStarted`, `TestHarnessBoundsItsWaitForALane` and `TestHarnessStillReportsALaneStandInEndedEarly` cover these. One cause was the harness's own: a stand-in told to kill keepgoing (`kill.<command>`) sent SIGKILL and exited at once, and because the kill lands asynchronously a dying keepgoing could still start its next `bb` command, which then lost its parent and died without marking its end (`TestFaultKilledCheck` failed this way about once in 40 runs under load). The stand-in now waits until keepgoing is gone before it exits.
 
 Scenarios:
 
@@ -416,14 +416,62 @@ Both commands exited 1 and left the damaged bytes unchanged. Neither Stop
 nor Pause took effect. The three `KNOWN FAILURE` markers on Pause track
 only the missing Windows freeze. The [direct helper test](#damaged-control-freeze-fixtures-v040)
 runs in a separate job. The full suite also runs weekly on
-[Linux ARM](#native-linux-arm-run). Full macOS and Windows scenario runs remain open.
+[Linux ARM](#native-linux-arm-run), and a weekly run is set up on
+[Windows](#full-suite-on-windows). A full macOS scenario run remains open.
 
 ### Full suite on Windows
 
-No scheduled or required check runs the whole Go suite on Windows. Temporary
-workflows ran it on hosted `windows-2022` (x64, Go 1.27.5, LF checkout) in
-parallel jobs. In the latest run no test failed. Green jobs do not show that:
-they record results instead of failing.
+The [Windows full suite workflow](../.github/workflows/windows-suite.yml) runs
+every Go package on hosted `windows-2022` (x64, no race detector) on Sundays and
+by hand. It is not a required check, and does not run on pull requests or in the
+merge queue, so a new Windows failure can reach `main` and is then seen in the
+next run. The required Windows jobs still run only named tests.
+
+- **Four jobs.** `cmd/looptender`, `internal/scenario` and `internal/supervise`
+  have a job each. The `packages` job runs every other package, one at a time, so
+  a new package joins it without an edit. A job fails if one of the three named
+  packages is gone, or if `go list` leaves out a folder that has a test file.
+- **What fails a job.** A failed or unfinished test, a package that does not
+  build or gives no result, or no test run at all.
+- **What it reports.** Each job adds its passed, failed and skipped top-level
+  tests to the run summary, and the names of the failed ones.
+- **Setup.** An LF checkout, and the `PATH` a default Git for Windows install
+  gives, with no `sh`. It restores the Go cache saved on `main` and saves none.
+
+To run it by hand: `gh workflow run windows-suite.yml`.
+
+**Proof, 2026-12-25.** Both runs came from temporary branches, since deleted, that
+added only a push trigger to this workflow, and the control one failing test.
+
+[Run 51698909578](https://github.com/looptender/looptender/actions/runs/51698909578) passed: 5,719 of 6,003 top-level tests passed,
+284 were skipped and none failed, the same counts as the sixth run below.
+
+| Job | Passed | Skipped | Failed | Job time |
+| --- | ---: | ---: | ---: | ---: |
+| [command](https://github.com/looptender/looptender/actions/runs/51698909578/job/159815270615) | 1,951 | 212 | 0 | 18 min 41 s |
+| [packages](https://github.com/looptender/looptender/actions/runs/51698909578/job/159815270998) | 2,811 | 68 | 0 | 10 min 23 s |
+| [scenario](https://github.com/looptender/looptender/actions/runs/51698909578/job/159815270999) | 79 | 1 | 0 | 9 min 17 s |
+| [supervise](https://github.com/looptender/looptender/actions/runs/51698909578/job/159815270980) | 878 | 3 | 0 | 8 min 41 s |
+
+Each job has a limit of 60 minutes.
+
+[Run 51698913360](https://github.com/looptender/looptender/actions/runs/51698913360) is the control. Its one deliberately failing test,
+in `internal/decide`, failed the `packages` job and the run, and the summary named it.
+The `scenario` job failed too, which was not planned (next paragraph).
+
+**That failure is fixed.** `TestScenarioNoLaneStartsOnAnotherSpentRoute` stopped with
+`ENVIRONMENT FAILURE`, which could happen on any system. Its check starts a lane and
+returns while the lane's stand-in still runs, and the harness took that for a stand-in
+ended early. `TestFaultDamagedLanesRecord` and `TestFaultDamagedUsageLimit` start a lane
+the same way. The harness now waits, for up to 30 seconds, for a lane's turn to end
+before it compares.
+
+**Not proven yet:** the weekly trigger. GitHub runs a schedule only from the file on
+`main`, so it is unproven until it first fires.
+
+**The runs before it.** Temporary workflows ran the suite first, in 21 parallel
+jobs. In the last of them no test failed. Green jobs do not show that: they
+recorded results instead of failing.
 
 | Run | Source | Passed | Skipped | Failed | Top-level tests |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -522,15 +570,6 @@ Use these helpers so that a test works on Windows:
 
 Skip a test on Windows only for a behaviour documented as unsupported, and name
 it in the skip message.
-
-A weekly run still needs, in this order:
-
-1. A scheduled workflow outside the required checks, with an LF checkout and
-   the `PATH` a default Git for Windows install gives, which has no `sh`. It must
-   fail on a failed test; the temporary workflows only recorded results.
-2. Separate jobs for `cmd/looptender`, the scenario suite, `internal/supervise`
-   and the other packages. The tests of the fifth run took about 28 minutes
-   in total, in 21 jobs.
 
 ## Fault injection (T3)
 
@@ -1562,7 +1601,7 @@ The weights of 2026-12-23 come from merge queue runs 51195289873, 51199651919, 5
 - Docs/markdown-only PRs skip Go race, Windows, BB plugin, and `macos-26`, while `Other checks (ubuntu-24.04)` runs CI self-tests and `TestDocumentMatchesTheTable`.
 - BB-plugin-only PRs (`integrations/bb-plugin-keepgoing/`) run `BB plugin typecheck` (with npm caching) only.
 - PRs that change `tools/coordinator-workflow/`, `tools/continuation-handoff/` or `tools/cortex-feedback-workflow/` (other than Markdown alone) also run `BB plugin typecheck`, because that job runs those tests. Changes to the skill scripts they import, under `integrations/bb-plugin-keepgoing/`, already select it.
-- Panel-UI-only PRs (`cmd/looptender/dockui/`) run `BB plugin typecheck` and `TestDock|TestPanel` under `-race` on Ubuntu.
+- Panel-UI-only PRs (`cmd/looptender/dockui/`) run `BB plugin typecheck` and `TestDock|TestPanel` under `-race` on Ubuntu. If one changes `index.html`, `dock.js` or `routes-help.html`, which only the Windows program contains, `Windows access diagnostics (storage and controls)` runs too. That job vets the Windows build with those files in it and runs the `TestDockPRDelivery` tests. It also serves `index.html`, `dock.css` and `dock.js` from the Windows program, and fails if one is empty or if any page file refers to another site. It does not run the page's script; Ubuntu does. The other three Windows jobs stay skipped, and changes to `dock.css` or `expired.js` alone select none.
 - macOS-menu-only PRs (`integrations/macos/`) run `Other checks` on Ubuntu and `macos-26` (with cached `integrations/macos/.build`).
 - Ready PRs skip `Other checks (macos-26)` when only portable shared Go packages changed, skip Swift build/test when `integrations/macos/` and menu contracts did not change, skip `Windows` when only Darwin/Unix/Linux-only Go files changed, and skip redundant `ready_for_review` re-runs when the same SHA already passed on Ubuntu and requires no macOS job.
 - `merge_group`, non-duplicate pushes to `main`, manual full runs, and any error or file-list truncation run everything (`full` Ubuntu race + `ci-macos-race.py` + `smoke` + cached Swift + all four Windows jobs + `BB plugin typecheck`). The required `Build and test (ubuntu-24.04)` and `Build and test (macos-15)` gate jobs continue to wait on every job in `checks.yml`. When GitHub has no macOS runner they also wait for the later tries described below.
@@ -1599,7 +1638,7 @@ The jobs are not skipped; their steps are. Branch protection requires `Build and
 
 The gate keeps the name `Build and test (macos-15)`, but `Other checks` runs its macOS leg on `macos-26`. That image's `/usr/bin/git` is `git version 2.50.1 (Apple Git-155)`, the one build the Darwin shared-paths collector admits; `macos-15` (arm64 and Intel) ships Apple Git-154, which the collector refuses, so its native tests fail there. If an image update changes the default Xcode and with it the system Git, those tests fail rather than skip.
 
-A manual run of the Checks workflow with a `base` commit previews the decision for a branch as if it were a pull request against that commit. Its macOS jobs and the `Build and test` gates report as `Scope preview - …`, so a preview can never satisfy a required check.
+A manual run of the Checks workflow with a `base` commit previews the decision for a branch as if it were a pull request against that commit. Its macOS jobs and the `Build and test` gates report as `Scope preview - …`, so a preview can never satisfy a required check. It previews only the documentation decision above, made by `scripts/ci-scope.sh`: `Plan the run` does not read `base` and selects every job for any manual run.
 
 One limit: a pull request runs the workflow and script as that pull request has them. One that edits either is run in full, but what "in full" means is then its own version, as for any workflow change; that is for review to catch.
 
@@ -3019,8 +3058,12 @@ Looptender then does.
 | `acceptEdits` alone | Edit, Write and `touch` in the project | The same outside it; a lane's handoff; `looptender complete`, by path and by name |
 | `acceptEdits` with `Bash(looptender:*)` | `looptender complete` by name | The same command by path |
 | `acceptEdits` with `Bash(PATH complete:*)` | `complete` by path | Another command of the same program |
+| `acceptEdits` with the exact, quoted rule `init` writes when a person allows it | That command as written, also when the program's path has a space | Another configuration, a second `-c`, another note, another command, and an unlisted program after `&&` |
+| `acceptEdits` with an unquoted rule for a path with a space | Nothing | `complete` by that path |
 | The rules `init --role coordinator` writes for `looptender`, lane handoffs and a memory folder | `looptender` by path and by name, also after `cd` into the memory folder; edits in the project and the memory folder; a lane's handoff | A program not listed, also after a listed one with `&&`; edits elsewhere; `lanes.json` |
 | A lane on that route, with `lanes_own_folders_only` | Edits in its worktree; its own handoff and report; a listed program | Another lane's handoff; `lanes.json`; the memory folder; a program not listed |
+
+The two exact-rule rows were run on 2026-12-25 on macOS arm64 with 2.1.354 only.
 
 One more case has Claude Code run a command that tries to connect: it reaches the
 fake endpoint, and the sandbox refuses a public address and the provider's name.
