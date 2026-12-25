@@ -29,6 +29,7 @@ type pointerCheckResult struct {
 	Direct   int
 	Silent   []string
 	Problems []string
+	Foreign  []foreignFront
 }
 
 type routerPointerWatch struct{}

@@ -206,6 +206,10 @@ func routerStatusCommand(e env, args []string) int {
 	found := observeRouterPointers(e.ctx, dir)
 	out := readRouterStatus(dir)
 	out.FrontProblems = append(found.Silent, found.Problems...)
+	direct := len(out.FrontProblems) > 0 || (len(found.Foreign) > 0 && out.PointedCount > 0)
+	for _, f := range found.Foreign {
+		out.FrontProblems = append(out.FrontProblems, f.text())
+	}
 	problem, command := "", ""
 	if out.Directory == "private" {
 		out.Service = routerServiceRegistrationSummary(e.ctx, dir, false, routerStatusHost())
@@ -229,7 +233,7 @@ func routerStatusCommand(e env, args []string) int {
 	for _, p := range out.FrontProblems {
 		fmt.Fprintf(e.stdout, "  front: %s\n", p)
 	}
-	if len(out.FrontProblems) > 0 {
+	if direct {
 		fmt.Fprintf(e.stdout, "  %s\n", routerDirectNow)
 	}
 	for _, d := range out.direct {
@@ -414,9 +418,11 @@ func routerOnCommand(e env, args []string) int {
 			e.errf("router: not turned on, nothing changed: %s.", refusal)
 			return exitFailed
 		}
-		if !*allowUnstarted && !routerFrontAnswers(e.ctx, strings.TrimSuffix(p.FrontURL, routerCodexPrefix), filepath.Join(dir, routerFrontCertName)) {
-			e.errf("router: not turned on, nothing changed: the router service is installed but its front does not answer. Check it with `looptender router service status`.")
-			return exitFailed
+		if !*allowUnstarted {
+			if refusal := ownFrontRefusal(e.ctx, dir, strings.TrimSuffix(p.FrontURL, routerCodexPrefix)); refusal != "" {
+				e.errf("router: not turned on, nothing changed: %s.", refusal)
+				return exitFailed
+			}
 		}
 		*frontURL, *useTLS = p.FrontURL, true
 		settingsFiles = stringListFlag{p.Profile}
@@ -442,9 +448,11 @@ func routerOnCommand(e env, args []string) int {
 			e.errf("router: not turned on, nothing changed: %s.", refusal)
 			return exitFailed
 		}
-		if !*allowUnstarted && !routerFrontAnswers(e.ctx, p.FrontURL, filepath.Join(dir, routerFrontCertName)) {
-			e.errf("router: not turned on, nothing changed: the router service is installed but its front does not answer at %s. Check it with `looptender router service status`.", p.FrontURL)
-			return exitFailed
+		if !*allowUnstarted {
+			if refusal := ownFrontRefusal(e.ctx, dir, p.FrontURL); refusal != "" {
+				e.errf("router: not turned on, nothing changed: %s.", refusal)
+				return exitFailed
+			}
 		}
 		*frontURL, *useTLS = p.FrontURL, p.TLS
 		settingsFiles = stringListFlag{p.Settings}

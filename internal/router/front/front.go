@@ -28,6 +28,12 @@ const SecretHeader = "X-Looptender-Client"
 
 const HealthPath = "/looptender/front"
 
+type Health struct {
+	Front  int    `json:"front"`
+	Open   int64  `json:"open"`
+	Folder string `json:"folder,omitempty"`
+}
+
 var ErrNoRouter = errors.New("no router is running")
 
 type Ask struct {
@@ -88,6 +94,7 @@ type Config struct {
 	Mounts    []Mount
 	Port      int
 	Client    func(secret string) (client string, ok bool)
+	Folder    func() string
 	Transport http.RoundTripper
 	Now       func() time.Time
 
@@ -444,7 +451,11 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == HealthPath {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, "{\"front\":%d,\"open\":%d}\n", Protocol, f.open.Load())
+		health := Health{Front: Protocol, Open: f.open.Load()}
+		if f.cfg.Folder != nil {
+			health.Folder = f.cfg.Folder()
+		}
+		_ = json.NewEncoder(w).Encode(health)
 		return
 	}
 	tg, ok := f.target(r)
