@@ -1,2 +1,3 @@
 - No webhook report follows a redirect any more, in any format or for any event. A redirect answer counts as a rejected delivery and is recorded with its status. Before, reports of some events, such as a handoff or a wait for a person, followed a redirect, and a 307 or 308 sent the report on to the new address.
 - Ask refuses a question, and says why, when it cannot read its usage record. Before, an unreadable `ask/usage.json` started the day's count again from zero.
+- After connecting an account, `accounts connect` and Studio's review say that usage updates are on by default and how to pause them. They used to call automatic updates a separate opt-in, which has not been true since usage was kept current by default.
