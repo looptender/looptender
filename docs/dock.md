@@ -162,7 +162,7 @@ so such a link opens Overview rather than that loop. Use
 
 **Windows uses the read-only dock.** Local Studio and panel opening, status and
 stop refuse there and point to the read-only `looptender dock`. The `list`
-subcommand starts nothing and remains available. See the [Windows command tests](testing.md#studio-commands-on-windows). The examples below use main.
+subcommand starts nothing and remains available. See the [Windows command tests](testing.md#studio-commands-on-windows). The examples below are for v0.6.0.
 
 ```sh
 keepgoing panel                  # start the panel if needed, and open Looptender Studio
