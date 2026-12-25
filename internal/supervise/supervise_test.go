@@ -19,6 +19,7 @@ import (
 	"github.com/looptender/looptender/internal/probe"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/testturn"
 )
 
 type fakeAdapter struct {
@@ -179,6 +180,7 @@ func (w *world) reportTypes() string {
 func newWorld(t *testing.T, enabled bool, withFallbacks bool) *world {
 	t.Helper()
 	dir := t.TempDir()
+	testturn.EndAtCleanup(t, dir)
 	loop := config.Loop{Name: "example-loop", StateDir: dir, Prompt: "keep going"}
 	loop.Agent = config.Agent{Adapter: "bb", Provider: "claude-code", Group: "claude-account-a", BB: &config.BB{Thread: "thr_primary"}}
 	loop.Progress = config.Progress{StallAfter: config.Duration{Duration: 30 * time.Minute}, MinWakeInterval: config.Duration{Duration: time.Hour}}

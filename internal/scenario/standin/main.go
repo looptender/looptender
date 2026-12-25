@@ -180,6 +180,14 @@ func run(world string, args []string) int {
 	return 0
 }
 
+func writeUntil(end time.Time) {
+	for n := 0; time.Now().Before(end); n++ {
+		if os.WriteFile(fmt.Sprintf("late-%d", n), nil, 0o600) != nil {
+			return
+		}
+	}
+}
+
 func killSelf() {
 	if p, err := os.FindProcess(os.Getpid()); err == nil {
 		p.Kill()
@@ -512,6 +520,9 @@ func turn(world, cli string, args []string) int {
 	}
 	if lasts, err := time.ParseDuration(readMode(filepath.Join(world, "turn.lasts"), "0s")); err == nil {
 		time.Sleep(lasts)
+	}
+	if lasts, err := time.ParseDuration(readMode(filepath.Join(world, "turn.writes"), "0s")); err == nil {
+		writeUntil(time.Now().Add(lasts))
 	}
 	if os.Remove(filepath.Join(world, "turn.killed")) == nil {
 		killSelf()

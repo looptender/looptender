@@ -20,6 +20,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/testturn"
 )
 
 type rig struct {
@@ -263,6 +264,7 @@ func (r turnRig) StartForeign() (func() bool, func(), error) {
 func subject(t *testing.T, kind string) Subject {
 	t.Helper()
 	root := t.TempDir()
+	testturn.EndAtCleanup(t, root)
 	r := &rig{dir: filepath.Join(root, "stand-in"), stateDir: filepath.Join(root, "state")}
 	project, home, temp := filepath.Join(root, "project"), filepath.Join(root, "home"), filepath.Join(root, "tmp")
 	r.retainAgent = trackFixtureWrappers(t, project)

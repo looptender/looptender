@@ -50,3 +50,22 @@ func TestHarnessBoundsItsWaitForALane(t *testing.T) {
 		t.Fatalf("the lane ended on its own: %s", trouble)
 	}
 }
+
+func TestHarnessRemovesNoFolderBeforeItsLaneEnds(t *testing.T) {
+	t.Parallel()
+	for name, finish := range map[string]func(*testing.T, *World){
+		"when a scenario ends":                func(*testing.T, *World) {},
+		"when a scenario stops in the middle": func(t *testing.T, _ *World) { t.SkipNow() },
+	} {
+		var root string
+		t.Run(name, func(t *testing.T) {
+			w := laneTurnFixture(t, "turn.writes", "1s")
+			root = w.Root
+			w.Must("tick", "-c", w.Config, "--now", w.stamp())
+			finish(t, w)
+		})
+		if fileExists(root) {
+			t.Errorf("%s: the scenario's folder is still there", name)
+		}
+	}
+}
