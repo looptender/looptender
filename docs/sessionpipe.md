@@ -133,7 +133,7 @@ lines of the one configured session and, of those, only these:
   `stale_after` reads unknown, so does one not yet seen, and so does the file
   while a backlog over 4 MiB is being read over several checks. None of these is
   counted or reported as an outage; an events file that cannot be read
-  [is](operations.md#when-the-agent-cannot-be-read) (unreleased). Some harnesses
+  [is](operations.md#when-the-agent-cannot-be-read) (from v0.6.0). Some harnesses
   never send `session.ended`; silence is not proof of completion.
 - **No text is kept.** Each line is decoded into a fixed set of fields:
   protocol, type, time, tier, harness name, session id and sequence, and the
@@ -256,7 +256,7 @@ loop:
   - Nothing is sent while the session waits on a person, is working, has
     background work, is in error, or reads unknown.
   - Nothing is sent while the [connectivity check](operations.md#idle-wakes-and-the-network)
-    fails (unreleased).
+    fails (from v0.6.0).
   - Nothing is sent while this computer's login session is unavailable to
     background processes.
 - **Wake size.** looptender refuses a composed wake over 20,000 bytes before
@@ -320,7 +320,7 @@ loop:
   - `status` prints a `wake:` line while one is outstanding, saying since
     when; its JSON has `sessionpipeWake`. The dock JSON and web panel also
     project `sessionpipeWake` on the loop while a wake is delivering or held,
-    and so does Studio's [snapshot](studio-api.md#snapshot) (unreleased), with
+    and so does Studio's [snapshot](studio-api.md#snapshot) (from v0.6.0), with
     the running time in whole minutes.
     Doctor's `wake` check warns after an hour.
 - **What the command is given.** An allow-listed environment: `PATH`, `HOME`,
@@ -519,7 +519,7 @@ has no POST attempt, and protocol failure is recorded separately.
 This is **best-effort reporting**, not a conformant durable Sessionpipe sender:
 the default best-effort mode has no outbox, cursor, indefinite backoff, replay or daily discovery cache. Authentication failures now have the report-only pause described below. It does not retry uncertain delivery;
 a later report is a new event with new sequences. Discovery runs per report.
-An attempted Sessionpipe POST that fails or has an uncertain acknowledgement returns the shared transport marker `report.ErrNoRetry`. Once-per-episode supervision reports persist `retryStopped: true` while retaining `sent: false` and the actual attempt count; later checks and fresh reporter instances do not repeat that episode, even after receiver recovery. A new episode starts its own accounting. A session that cannot be read is one such episode: it gets [one `error` report per outage](operations.md#when-the-agent-cannot-be-read), not one per check (unreleased). Other failed checks, such as a failed send, still report at every check as new events and can still send; this is not global notification deduplication. Failures before POST remain eligible for the existing bounded episode retry, as no delivery was attempted. An accepted POST followed by diagnostic-history failure also forbids retry. Ordinary webhook backend retry behavior is unchanged.
+An attempted Sessionpipe POST that fails or has an uncertain acknowledgement returns the shared transport marker `report.ErrNoRetry`. Once-per-episode supervision reports persist `retryStopped: true` while retaining `sent: false` and the actual attempt count; later checks and fresh reporter instances do not repeat that episode, even after receiver recovery. A new episode starts its own accounting. A session that cannot be read is one such episode: it gets [one `error` report per outage](operations.md#when-the-agent-cannot-be-read), not one per check (from v0.6.0). Other failed checks, such as a failed send, still report at every check as new events and can still send; this is not global notification deduplication. Failures before POST remain eligible for the existing bounded episode retry, as no delivery was attempted. An accepted POST followed by diagnostic-history failure also forbids retry. Ordinary webhook backend retry behavior is unchanged.
 
 The optional `OnceReport.retryStopped` state field is ignored by older builds; downgrade does not preserve this reporting suppression. Persistence depends on the check successfully publishing its state. A crash after POST but before that publication is not protected by an atomic delivery journal; durable episode replay/suppression remains follow-up work. Report history failure never changes loop holds or authorizes another agent send.
 The existing report event subscription still applies. No delivery outcome is

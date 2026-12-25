@@ -4,7 +4,11 @@ In v0.1.4, `keepgoing goal create|revise|show` records what a loop is working to
 
 This is a metadata feature. It does not generate a plan, modify the saved prompt, start a turn, execute a next action, validate a reference or run a reviewer. An explicit `loop.prompt_goal: true` setting can include the latest specification in automatic messages; see below. v0.4.0 binds each new completion declaration to the active goal ID and revision, including its descriptive evidence references. `complete` and `resume` do not change the goal record. External verification/review stages and acceptance policies remain unfinished; do not treat an old completion hold as acceptance of a newly revised goal.
 
-## Read a project goal (unreleased)
+<a id="read-a-project-goal-unreleased"></a>
+
+## Read a project goal
+
+From v0.6.0.
 
 A project has one goal. Each loop keeps its own task. To inspect a
 registered Cortex project, choose its repository or its slug.

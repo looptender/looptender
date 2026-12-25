@@ -1,6 +1,6 @@
 # Relay R0: the fixture spike
 
-Unreleased, and not wired to anything. This page records slice R0 of the
+In the source from v0.6.0, and not wired to anything. This page records slice R0 of the
 [relay design](design/relay.md#5-slices): the protocol, the client bundle and
 the fixtures, built and tested with no relay deployed, no account, no domain
 and no site. No loop can be paused, stopped or resumed by this code: the

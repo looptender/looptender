@@ -27,7 +27,7 @@ Release preparation and live compatibility are separate evidence. A successful f
 This is one run. The [last v0.5.0 rehearsal](#v050-release-preparation) took 22 min 18 s, with `cmd/looptender` at 625.5 s, and that package varied by about 100 s between runs. The limits in `release.yml` are therefore raised to 30 minutes a package and 50 a job. The rehearsal did not run with the new limits.
 
 **Archives.** `scripts/build-release.sh` with Go 1.27.5 built all six on macOS arm64.
-- The memory resource and third-party notice checks passed, all six checksums matched, each archive held exactly the six [required files](#archive-contents-and-packaging-from-the-next-release), and both Windows ZIPs passed their integrity check.
+- The memory resource and third-party notice checks passed, all six checksums matched, each archive held exactly the six [required files](#archive-contents-and-packaging-from-v060), and both Windows ZIPs passed their integrity check.
 - The macOS arm64 executable has SHA-256 `0d81a882…3ab51`. The macOS and Linux executables built on a Linux runner from the same commit were byte-identical to the local ones.
 - Both macOS executables carry a minimum of macOS 13.0 (`LC_BUILD_VERSION`), as the [draft notes](releases/v0.6.0.md#upgrading-from-v050) say.
 - On macOS arm64, `smoke-release.py` passed all six setups, `smoke-memory-package.py --archives` passed 5 tests and verified all six targets, and `smoke-recovery.py --include-cursor` passed all five journeys. The scratch homes held no files afterwards. The CI job ran the same three scripts on Linux amd64, without `--include-cursor`, and they passed.
@@ -88,9 +88,11 @@ The rollback check in CI could also fail on a busy runner. In [one run](https://
 
 **Not tested.** Windows; Linux arm64 and Intel macOS; a daemon run by launchd or systemd; a live loop, provider or BB; lane Git, whose record is version 3; a lane still running at the upgrade; Studio, Cortex, schedules and the router; the release candidate's own archives.
 
-## Release signing records from the next release
+<a id="release-signing-records-from-the-next-release"></a>
 
-Releases from the next one carry a Traceweave signing record ([what it shows and how to verify it](release-signing.md)). Before any release relied on it, trial tags ran `release.yml` on 2026-12-13, with tests, smoke checks and publishing skipped as trial tags do. The second pair ran the workflow as merged, with the release manifest check in Publish.
+## Release signing records from v0.6.0
+
+Releases from v0.6.0 carry a Traceweave signing record ([what it shows and how to verify it](release-signing.md)). Before any release relied on it, trial tags ran `release.yml` on 2026-12-13, with tests, smoke checks and publishing skipped as trial tags do. The second pair ran the workflow as merged, with the release manifest check in Publish.
 
 - **Passing case.** Tag `release-signing-trial-2` at `814fec66`, [Release run 49114331184](https://github.com/looptender/looptender/actions/runs/49114331184): Build and check, Sign / sign and Publish all succeeded, Publish's manifest check listed all seven files as signed, and no release was created. Traceweave's `verify_repo_signature.py` at `3e5140be`, run offline against the record, the seven files, a fresh clone and a policy for these trial tags, printed `ciIdentity: verified` and `expected: ... met`. With `origin/main` as the main ref it exits 1, because the trial commit is not on `main`; with the freshly fetched pull-request branch as the main ref it exits 0.
 - **Failing control.** Tag `release-signing-trial-control-2` at `c681dc2f`, the same commit with a wrong `audience-prefix`, [Release run 49114335797](https://github.com/looptender/looptender/actions/runs/49114335797): Sign / sign refused (`audience-prefix must be traceweave-ci-v1:`) and Publish was skipped. The refusal came from the called workflow's input check, before the signer ran; it shows that a failed Sign stops Publish, not a refusal from inside the signer.
@@ -98,7 +100,9 @@ Releases from the next one carry a Traceweave signing record ([what it shows and
 
 Not yet shown: a record for a `v*` tag, a record attached to a published release, and verification of a commit on `main`.
 
-## Archive contents and packaging from the next release
+<a id="archive-contents-and-packaging-from-the-next-release"></a>
+
+## Archive contents and packaging from v0.6.0
 
 Every release archive is checked for three things:
 
@@ -382,7 +386,7 @@ These are local pre-release artifacts; the release workflow builds and publishes
 
 **Downloaded assets:**
 - All six published archives matched the published `checksums.txt`.
-- Each held exactly the six files [required above](#archive-contents-and-packaging-from-the-next-release), and both Windows ZIPs passed integrity checks.
+- Each held exactly the six files [required above](#archive-contents-and-packaging-from-v060), and both Windows ZIPs passed integrity checks.
 - The downloaded macOS arm64 executable reported `v0.2.0`, with SHA-256 `39a0a039695fbeda0c3d5ce8d5c6accaaa18e6c87449a36995c25548d24cc1d7`. This VCS-stamped executable is the installation reference; the local candidate's digest below differs.
 - Its `README.md` carries the v0.2.0 version guide.
 
@@ -413,7 +417,7 @@ Publication did not change any existing supervisor binary, installed plugin, run
 Final candidate evidence, from a clean export (`git archive`) of release-notes commit `04bb1df`. Its code is main `f0bfbc87`; it differs only in documentation and the plugin's version (0.3.0), and the plugin is not in the archives.
 - **Build.** `scripts/build-release.sh v0.2.0` on macOS arm64 built all six archives; its `scripts/third-party-notices.sh --check` passed first.
 - **Checksums.** All six matched `checksums.txt`.
-- **Archive inventory.** Each archive holds exactly the executable, `README.md`, `LICENSE`, `LICENSING.md`, `LICENSES/Apache-2.0.txt` and `THIRD_PARTY_NOTICES`, with no AppleDouble or other files, as required [above](#archive-contents-and-packaging-from-the-next-release). Both Windows ZIPs passed integrity checks.
+- **Archive inventory.** Each archive holds exactly the executable, `README.md`, `LICENSE`, `LICENSING.md`, `LICENSES/Apache-2.0.txt` and `THIRD_PARTY_NOTICES`, with no AppleDouble or other files, as required [above](#archive-contents-and-packaging-from-v060). Both Windows ZIPs passed integrity checks.
 - **The macOS executable.** The unpacked macOS arm64 executable reported `v0.2.0`, with SHA-256 `25282202092e4d02c264f21a7e5f3363f6d6f86e165c3f30224b9918018cfc22`.
 - **`scripts/smoke-release.py`.** It now runs in a home of its own (#223). Against that executable, all six setup variants passed (BB, Claude Code and Codex, each prompt-only and goal) with zero provider commands. The caller's `HOME` and `XDG_*` were pointed at an empty directory, which was still empty afterwards.
 - **`scripts/smoke-recovery.py --include-cursor`.** All five journeys passed (BB, process, Claude Code, Codex, Cursor), covering failure, alert rejection, held-daemon SIGKILL and restart, explicit recovery, completion, and preserved allowance and owner.

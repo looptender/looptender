@@ -1,9 +1,11 @@
-# Compare explicitly selected goal revisions (source only)
+<a id="compare-explicitly-selected-goal-revisions-source-only"></a>
+
+# Compare explicitly selected goal revisions
 
 `looptender goal duplicates` is a read-only local comparison of recorded goal
 identities. It can warn that two selected registrations carry the same current
 goal revision. It does not decide whether two goals describe the same work.
-It is unreleased source with fictional fixture evidence, not fleet/live acceptance.
+It is in v0.5.0 with fictional fixture evidence, not fleet/live acceptance.
 
 Select one private local registry and between two and sixteen distinct registration
 IDs. No loop is selected automatically. For example:

@@ -2,7 +2,7 @@
 
 Status: design, decided 2026-12-07. The owner accepted all eight decisions
 below as recommended, except decision 6, which they changed. Slice 1, the read-only
-list and detail, is in source and unreleased; nothing else is built. The owner's request on 2026-12-07 was a way to start coordinators and
+list and detail, is in v0.5.0; nothing else is built. The owner's request on 2026-12-07 was a way to start coordinators and
 lanes from Looptender. This page describes a **Work** tab in
 [Looptender Studio](own-interface.md), the core work behind it, its safety
 rules and the decisions taken.
@@ -18,7 +18,7 @@ action on the same confirm path that Ask uses.
 
 | Piece | State | What Work uses from it |
 | --- | --- | --- |
-| [Looptender lanes](../native-lanes.md), slice 1 (#862 design, #866) | In source, unreleased, off by default. Fixture-tested only; no real lane has run. | `lanes spawn`, `list` and `show`; the lane record (parent loop, route, worktree, brief copy, state); the settle step; the single wake to the parent. |
+| [Looptender lanes](../native-lanes.md), slice 1 (#862 design, #866) | In v0.5.0, off by default. Fixture-tested only; no real lane has run. | `lanes spawn`, `list` and `show`; the lane record (parent loop, route, worktree, brief copy, state); the settle step; the single wake to the parent. |
 | [Owned schedules](owned-schedules.md), slice 1 (#861, #865) | In source. Jobs are created disabled. | The pattern for a person-started headless session: a route from the [standard route list](../routes.md), caps, spacing, and a hold on an unknown outcome. |
 | [Studio API version 2](../studio-api.md) (#868, #886) | Served by the panel process on loopback. | Snapshot, events, and the two-step `prepare` → `confirm` change with person-only rules. Today it covers pause, stop and resume only. |
 | [Adapters](../adapters.md) | See the table below. | Starting a session, resuming it exactly, stopping owned work, and reading structured state and usage. |
@@ -293,7 +293,7 @@ items except decision 6, which they changed as written below.
 
 ## Not covered and not verified
 
-- Slice 1 (read-only Work) is in source, unreleased, and tested with
+- Slice 1 (read-only Work) is in v0.5.0, and tested with
   fictional fixtures and browser checks at 1440px and 390px, light and dark.
   It withholds route, repository and branch names while identifiers are off,
   and shows no usage or pull requests yet. Nothing else is built. The

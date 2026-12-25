@@ -1,16 +1,16 @@
 # Git for Codex lanes and Codex coordinators
 
 Status: decided by the owner on 2026-12-14. Decisions 2, 3 and 4 (the
-per-lane repository, the generated profile and lane network) are in source,
-unreleased, behind [`lanes enable --lane-git`](../native-lanes.md#git-for-codex-lanes-unreleased).
-Decision 7 is also in source, unreleased. The read-only
-[`lanes codex-profile --coordinator` command](../native-lanes.md#git-for-a-codex-coordinator-unreleased)
+per-lane repository, the generated profile and lane network) are in
+v0.6.0, behind [`lanes enable --lane-git`](../native-lanes.md#git-for-codex-lanes).
+Decision 7 is also in v0.6.0. The read-only
+[`lanes codex-profile --coordinator` command](../native-lanes.md#git-for-a-codex-coordinator)
 prints a recommendation for a linked worktree. The person writes and selects
 the profile. `lanes enable` reports only what the primary route declares in
 `codex.extra_args`. Neither command verifies effective Git access.
 Decision 6, a coordinator's
-[`await-user` request file](../native-lanes.md#a-codex-coordinator-asks-for-a-person-unreleased),
-is in source, unreleased. Decision 5 (lane-only routes) remains pending. The facts
+[`await-user` request file](../native-lanes.md#a-codex-coordinator-asks-for-a-person),
+is in v0.6.0. Decision 5 (lane-only routes) remains pending. The facts
 in section 1 were shown on 2026-12-14 with Codex 0.177.3's own sandbox on a
 fictional repository; no model request was made and no real repository or
 loop was touched.
@@ -41,7 +41,7 @@ The owner accepted every recommended answer in
 The rest of this document preserves the original proposal and sandbox
 results. “Today” refers to the linked-worktree baseline at `584a19f1`.
 The questions in section 6 are answered above. For current flags, origin
-handling and the generated profile, see [Git for Codex lanes](../native-lanes.md#git-for-codex-lanes-unreleased).
+handling and the generated profile, see [Git for Codex lanes](../native-lanes.md#git-for-codex-lanes).
 
 ## Summary
 
@@ -141,7 +141,7 @@ What these mean:
 
 - **A Codex lane today cannot commit.** Its settle still works: the handoff
   folder is writable and the handoff check runs. But its `head.commit` in
-  the [lane record](../native-lanes.md#records-unreleased) is always its
+  the [lane record](../native-lanes.md#records) is always its
   base, and its work is uncommitted files in its worktree that someone
   outside the sandbox must commit.
 - **The Git directory as a writable root (G) does not help.** Codex still
@@ -215,7 +215,7 @@ Costs and limits:
 - Submodules cannot be initialised (`modules/` is read-only), and a source
   repository that is a partial clone may need objects the lane cannot fetch
   with network off. Spawn refuses a shallow or partial source repository.
-- The [lane record](../native-lanes.md#records-unreleased)'s Git facts name
+- The [lane record](../native-lanes.md#records)'s Git facts name
   the lane's Git directory instead of the person's worktree admin folder.
   This is a record format change (below).
 - `lanes cleanup`, a later slice, removes the lane folder and never runs Git
@@ -334,8 +334,8 @@ user) can only hold the loop, which errs towards a person. The state folder
 is never made writable.
 
 Later change: every headless Codex loop has this folder, not only one with
-Codex lanes. Without lanes enabled it takes only await-user requests and, since then, [completion requests](../native-lanes.md#a-codex-loop-says-it-is-finished-unreleased). See
-[the request folder](../native-lanes.md#the-request-folder-of-a-codex-loop-unreleased).
+Codex lanes. Without lanes enabled it takes only await-user requests and, since then, [completion requests](../native-lanes.md#a-codex-loop-says-it-is-finished). See
+[the request folder](../native-lanes.md#the-request-folder-of-a-codex-loop).
 
 ## 6. Questions for the owner
 

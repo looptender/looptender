@@ -1,4 +1,6 @@
-# Cursor admission primitive (unreleased integration)
+<a id="cursor-admission-primitive-unreleased-integration"></a>
+
+# Cursor admission primitive
 
 `internal/lock/admission` supplies concrete Cursor sender reservation and
 nonmutating observation queries; command migration uses its matching probe.

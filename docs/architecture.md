@@ -27,8 +27,8 @@ dedicated reviewed contract before implementation.
 - **Confirmed before relied on.** A fallback receives the loop only after passing an exact-target probe in the same tick, and only while the redundancy rule is met. One exception: a [usage-aware timing](configuration.md#timing) step on the first route's own account and thread is not probed before a step; timing judges that account's windows from recorded readings, and a limit on the step is handled by the failover rules as on the first route.
 - **Stop and pause win.** Once the loaded configuration is verified, a stop is handled before anything else on every tick, even while the loop is paused, disabled, completed, or awaiting a person, and even when the fingerprint or health files cannot be read. Paused, disabled, completed, or awaiting-user without a stop means the provider is not even queried and no probe runs.
 - **Lanes are acted on in two cases only.** A lane (a direct child conversation of the supervised BB thread) is retried only when the loop opted in with `bb.children.retry_errored`: BB is asked to retry the failed turn of a lane a check saw working, by reference, within per-check, per-lane, per-day and per-episode bounds. A lane is stopped only when a person asks with `stop --lanes`. Another loop's lane is left to that loop in both. looptender never messages, creates or moves a BB lane, and reads only typed fields of a lane's event log, never message text.
-- **A sandboxed session can only ask for a hold or for completion.** A Codex coordinator that cannot open the control lock writes one [await-user request](native-lanes.md#a-codex-coordinator-asks-for-a-person-unreleased) to its loop's request folder, the one part of the state folder Looptender adds to a loop's Codex sessions, with or without lanes. The supervisor sets that hold at its next check, at most once, and never when the loop is stopped, paused or already held. The request can clear or change nothing. A [completion request](native-lanes.md#a-codex-loop-says-it-is-finished-unreleased) in the same folder works the same way: the supervisor records the completion through the direct command's code, and refuses it when any hold, an await-user request, or a change to the controls, goal, task or session came first. A lane request there is refused unless a person enabled lanes for the loop.
-- **Looptender lanes are started only on request.** A [Looptender lane](native-lanes.md) is requested only by `lanes spawn`, run by the loop's own session or a person, or by a request file in the loop's own request folder, which Looptender makes writable only for the loop's Codex sessions; a person enabled lanes for the loop with both caps and was shown the folders the lane may write and what of their own provider configuration applies. The command starts the lane itself, or, for a request in that loop's request folder, the loop's supervisor starts it once, after a check whose decision and send leave nothing held, re-reading the loop's control record just before the start, and before the request expires. No check or daemon starts a lane nobody requested, and a loop stopped, paused or held when its control record is read just before the start starts none. An unknown start holds that lane and is never retried. A check reads a lane's structured turn result and its handoff document, never its output, and wakes the parent once per finished lane. Once a lane has settled, a writing check writes its [record](native-lanes.md#records-unreleased) once, from those records, facts `lanes spawn` saved before the session started, and the lane's Git files read directly (no Git command runs at check time); `report.md` and the handoff are hashed as bytes, not read. For a loop where a person turned signing on, the same check signs the publishable bytes it just wrote, from memory, with the device key a person created; a signature that cannot be made leaves the record unsigned and changes no decision.
+- **A sandboxed session can only ask for a hold or for completion.** A Codex coordinator that cannot open the control lock writes one [await-user request](native-lanes.md#a-codex-coordinator-asks-for-a-person) to its loop's request folder, the one part of the state folder Looptender adds to a loop's Codex sessions, with or without lanes. The supervisor sets that hold at its next check, at most once, and never when the loop is stopped, paused or already held. The request can clear or change nothing. A [completion request](native-lanes.md#a-codex-loop-says-it-is-finished) in the same folder works the same way: the supervisor records the completion through the direct command's code, and refuses it when any hold, an await-user request, or a change to the controls, goal, task or session came first. A lane request there is refused unless a person enabled lanes for the loop.
+- **Looptender lanes are started only on request.** A [Looptender lane](native-lanes.md) is requested only by `lanes spawn`, run by the loop's own session or a person, or by a request file in the loop's own request folder, which Looptender makes writable only for the loop's Codex sessions; a person enabled lanes for the loop with both caps and was shown the folders the lane may write and what of their own provider configuration applies. The command starts the lane itself, or, for a request in that loop's request folder, the loop's supervisor starts it once, after a check whose decision and send leave nothing held, re-reading the loop's control record just before the start, and before the request expires. No check or daemon starts a lane nobody requested, and a loop stopped, paused or held when its control record is read just before the start starts none. An unknown start holds that lane and is never retried. A check reads a lane's structured turn result and its handoff document, never its output, and wakes the parent once per finished lane. Once a lane has settled, a writing check writes its [record](native-lanes.md#records) once, from those records, facts `lanes spawn` saved before the session started, and the lane's Git files read directly (no Git command runs at check time); `report.md` and the handoff are hashed as bytes, not read. For a loop where a person turned signing on, the same check signs the publishable bytes it just wrote, from memory, with the device key a person created; a signature that cannot be made leaves the record unsigned and changes no decision.
 - **Missing control means disabled.** A tick must never wake an agent nobody asked for.
 - **Pure decisions.** The decision engine is a function from inputs to one action, with a table test per rule. Side effects live in adapters and the tick orchestrator.
 
@@ -195,7 +195,7 @@ writer, runtime consumer or all-loop enrollment follows from this reader.
 7. Inside the time window, run any scheduled probes that are due, within the daily cap. In v0.2.0 they run only in time the [check time budget](operations.md#check-time-budget) has free, are skipped while the [connectivity check](operations.md#network-outages) fails, and wait until after the decision when a handoff is already due. The active target and candidates in its quota group are skipped, so probes never spend the pool the loop is using.
 8. Evaluate redundancy among eligible fallbacks. Eligible means enabled, not the active target, and not in the active target's quota group. Report a change into or out of the degraded state.
 9. Update the progress fingerprint, then run the decision engine.
-10. Act. A wake or re-prompt starts or steers a turn. For an adapter that implements `adapter.TurnRetrier` (BB), a re-prompt of a session in a `network`, `overloaded` or `unknown` error re-runs the failed turn by reference instead of sending the prompt; the pure rule is `decide.RecoverBy`. A nudge is queued behind the live turn. Awaiting-user flips the control file. A handoff tries healthy candidates in order. For each one it writes the brief, runs an exact probe, runs the adapter's activate step, and sends the brief. A brief that cannot be written ends the handoff before any candidate is touched. The first success becomes the active target. A wake, nudge or re-prompt that is being sent also carries one fixed line per loop that left [messages](operations.md#messages-between-loops-unreleased) for this one (`internal/supervise/loopmessages.go`), after the decision and without changing it. They are marked carried just before the send and put back in the queue if the send fails; when the mailbox cannot be read or written, nothing is carried and `loop-messages.json` records why. If no candidate can take over, the ordinary error rules apply to the current target. When no other move was made and the engine wakes an idle session whose turn ended, usage-aware timing may first apply a step to the loop's own BB thread (recorded before the thread is changed; stop and pause re-read just before), and the wake then goes to the new route. Earlier, after the holds, the session claim and the observation, a thread that may not match the route on record (an unsettled step, or a route that left the configuration) is set to it, between turns only and when the time budget allows.
+10. Act. A wake or re-prompt starts or steers a turn. For an adapter that implements `adapter.TurnRetrier` (BB), a re-prompt of a session in a `network`, `overloaded` or `unknown` error re-runs the failed turn by reference instead of sending the prompt; the pure rule is `decide.RecoverBy`. A nudge is queued behind the live turn. Awaiting-user flips the control file. A handoff tries healthy candidates in order. For each one it writes the brief, runs an exact probe, runs the adapter's activate step, and sends the brief. A brief that cannot be written ends the handoff before any candidate is touched. The first success becomes the active target. A wake, nudge or re-prompt that is being sent also carries one fixed line per loop that left [messages](operations.md#messages-between-loops) for this one (`internal/supervise/loopmessages.go`), after the decision and without changing it. They are marked carried just before the send and put back in the queue if the send fails; when the mailbox cannot be read or written, nothing is carried and `loop-messages.json` records why. If no candidate can take over, the ordinary error rules apply to the current target. When no other move was made and the engine wakes an idle session whose turn ended, usage-aware timing may first apply a step to the loop's own BB thread (recorded before the thread is changed; stop and pause re-read just before), and the wake then goes to the new route. Earlier, after the holds, the session claim and the observation, a thread that may not match the route on record (an unsettled step, or a route that left the configuration) is set to it, between turns only and when the time budget allows.
 11. On live non-dry-run checks after action and own observation, scan registered peer loops read-only via `state.ScheduleOf` (failing open on missing/unreadable shared files, ignoring self/held/archived/running peers), claiming overdue episodes atomically in `<user state>/looptender/inbox.jsonl` so the winning observer sends one `peer_overdue` report and clearing episodes once peer checks resume.
 12. Save state and health, append an event to `runs.jsonl`, send any subscribed reports, and print the result.
 
@@ -278,7 +278,7 @@ These still name agents and were left, with the reason:
 - `internal/incident`'s allowed adapter names: a storage allowlist that should change deliberately.
 - `doctor`'s version pattern, and the account variables `CLAUDE_CONFIG_DIR` and `CODEX_HOME` written out in `doctor` (where it reads an agent's CLI, account and working directory) and in `init` (where it builds an agent from an account directory). Both switch on the typed settings, so they were left with them.
 
-**Partial Grok Build port (unreleased).** The `Cursor` adapter (`cursor.go`) for Grok Build retains its concrete
+**Partial Grok Build port (since v0.5.0).** The `Cursor` adapter (`cursor.go`) for Grok Build retains its concrete
 adapter and now uses an unregistered turn specification for the shared
 stopped-turn reader and identity admission. `ReadCrashed` opts into parsing an
 already bounded crashed stream to recover an initialized identity, never
@@ -287,7 +287,7 @@ The optional internal identity policy separates a bounded metadata read from
 pure admission; nil preserves the existing Claude/Codex/custom behavior,
 including opaque identifiers and session replacement. Publication stays in the
 existing callers: Headless retains its guards, reset fences and completed
-restore, while `Cursor` retains its own session writer. The unreleased
+restore, while `Cursor` retains its own session writer. The
 operation-race correction serializes both concrete Cursor methods with an
 exclusive per-target `cursor-operation.lock` from before sampling through
 session admission and final launch-version publication. The transient shared
@@ -351,7 +351,7 @@ Runtime records live in `state_dir`, outside any repository. Managed service def
 | `agent-pending.json` | the tool | while checks read the agent as `pending`: the target, a hash of its session, since when, the last such check and the number of checks; removed when another known state is read. Never a decision input |
 | `lane-progress.json` | the tool | with `progress.lanes`: an identity of the target and its session, when its continuous record began, the last verified direct-lane list (hashed lane keys and execution states) and lanes that left it with when they left (together at most 200, oldest departures dropped first), the newest lane activity seen, the check that held the loop, the lane activity that last extended `progress.json`, the extensions used, when the last was made, the last Git progress before them and when a check last saw Git progress; never lane ids, titles or text |
 | `lane-slots.json` | the tool | with `progress.lane_slots`: a version, a digest of the working lanes the last [free lane slots notice](operations.md#free-lane-slots) was about, and when; written before the send; names no lane; outside the adopt schema roots, so no state-format change |
-| `loop-messages.json` | the tool | present only while the loop's [messages](operations.md#messages-between-loops-unreleased) could not be carried: the time and a fixed problem code (`mailbox_unreadable`, `mailbox_unwritable`), read by `status`; removed at the next normal carry |
+| `loop-messages.json` | the tool | present only while the loop's [messages](operations.md#messages-between-loops) could not be carried: the time and a fixed problem code (`mailbox_unreadable`, `mailbox_unwritable`), read by `status`; removed at the next normal carry |
 | `check-executable.json` | the check | private path/build and executable identity, separate from status; written only when changed |
 | `state.json` | the tool | fingerprint, last progress, last send, re-prompt budget, active target, retry/recovery stall grace, last check decision/outcome and build label; latest returned automatic prompt provenance |
 | `network-wake.json` | the tool | present only while the [connectivity check is set aside for idle wakes](operations.md#idle-wakes-and-the-network): a version and the time; removed once the check passes; outside the state format, so an older build ignores it |
@@ -404,7 +404,9 @@ The unit uses KillMode=process to keep service removal from killing detached age
 
 Linux service status may bind a loop responder to the recorded user unit. New daemon diagnostic snapshots include the process PID and a validated Linux invocation ID in their authenticated response, without persisting or publicly reporting those fields. The command layer brackets a fresh challenge with strict structured manager observations and uses a pure comparison to require an unchanged active main PID/invocation and matching response. Missing, changed, or unsupported data is unavailable; a valid mismatch is reported separately. This check never controls lifecycle or failover and is not a security boundary against local writers of runtime state. macOS binding remains unavailable.
 
-## Opt-in service entry admission (unreleased)
+<a id="opt-in-service-entry-admission-unreleased"></a>
+
+## Opt-in service entry admission
 
 `internal/servicebudget` supplies pure policy/strict record validation and the
 Darwin/Linux clock reader; `cmd/looptender/service_budget*` owns explicit install
@@ -798,7 +800,9 @@ Daemon/service consumption, hooks, schedules and all-loop installation remain
 unwired. Source acceptance does not establish installed or natural-run coverage
 across all configured loops.
 
-## Offline Cortex record inspection (unreleased)
+<a id="offline-cortex-record-inspection-unreleased"></a>
+
+## Offline Cortex record inspection
 
 `internal/cortexrecords` consumes bounded caller-supplied Markdown bytes and
 returns strict validated claims, asserted display relations and a counts-only
@@ -816,7 +820,9 @@ all receipts remain supplied claims and recorded acceptance has no authority.
 No new storage, writer, execution trigger or package boundary is introduced.
 See [record semantics and file limits](cortex-records.md).
 
-### Sessionpipe report recovery journal (unreleased)
+<a id="sessionpipe-report-recovery-journal-unreleased"></a>
+
+### Sessionpipe report recovery journal
 
 Opt-in Darwin/Linux `delivery: pending` stays in internal/report. One strict
 version2 record atomically carries sequence reservation and immutable tier0
@@ -828,7 +834,9 @@ or supervision-control authority is added. A response block exists across restar
 only if persisted; otherwise the uncertain journal can be explicitly replayed
 under the [qualified receiver limits](sessionpipe.md#pending-report-recovery-source-only).
 
-## Explicit cached PR delivery observation (unreleased)
+<a id="explicit-cached-pr-delivery-observation-unreleased"></a>
+
+## Explicit cached PR delivery observation
 
 The command layer owns `delivery track/capture/clear`, physical-control and full
 configuration-source checks, noncreating tick→control transactions and bounded
