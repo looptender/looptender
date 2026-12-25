@@ -401,14 +401,34 @@ Both commands exited 1 and left the damaged bytes unchanged. Neither Stop
 nor Pause took effect. The three `KNOWN FAILURE` markers on Pause track
 only the missing Windows freeze. The [direct helper test](#damaged-control-freeze-fixtures-v040)
 runs in a separate job. The full suite also runs weekly on
-[Linux ARM](#native-linux-arm-run). Full macOS and Windows scenario runs remain open.
+[Linux ARM](#native-linux-arm-run), and a weekly run is set up on
+[Windows](#full-suite-on-windows). A full macOS scenario run remains open.
 
 ### Full suite on Windows
 
-No scheduled or required check runs the whole Go suite on Windows. Temporary
-workflows ran it on hosted `windows-2022` (x64, Go 1.27.5, LF checkout) in
-parallel jobs. In the latest run no test failed. Green jobs do not show that:
-they record results instead of failing.
+The [Windows full suite workflow](../.github/workflows/windows-suite.yml) runs
+every Go package on hosted `windows-2022` (x64, no race detector) on Sundays and
+by hand. It is not a required check, and does not run on pull requests or in the
+merge queue, so a new Windows failure can reach `main` and is then seen in the
+next run. The required Windows jobs still run only named tests.
+
+- **Four jobs.** `cmd/looptender`, `internal/scenario` and `internal/supervise`
+  have a job each. The `packages` job runs every other package, one at a time, so
+  a new package joins it without an edit. A job fails if one of the three named
+  packages is gone, or if `go list` leaves out a folder that has a test file.
+- **What fails a job.** A failed or unfinished test, a package that does not
+  build or gives no result, or no test run at all.
+- **What it reports.** Each job adds its passed, failed and skipped top-level
+  tests to the run summary, and the names of the failed ones.
+- **Setup.** An LF checkout, and the `PATH` a default Git for Windows install
+  gives, with no `sh`. It restores the Go cache saved on `main` and saves none.
+
+To run it by hand: `gh workflow run windows-suite.yml`.
+
+@@PROOF@@
+**The runs before it.** Temporary workflows ran the suite first, in 21 parallel
+jobs. In the last of them no test failed. Green jobs do not show that: they
+recorded results instead of failing.
 
 | Run | Source | Passed | Skipped | Failed | Top-level tests |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -508,15 +528,6 @@ Use these helpers so that a test works on Windows:
 
 Skip a test on Windows only for a behaviour documented as unsupported, and name
 it in the skip message.
-
-A weekly run still needs, in this order:
-
-1. A scheduled workflow outside the required checks, with an LF checkout and
-   the `PATH` a default Git for Windows install gives, which has no `sh`. It must
-   fail on a failed test; the temporary workflows only recorded results.
-2. Separate jobs for `cmd/looptender`, the scenario suite, `internal/supervise`
-   and the other packages. The tests of the fifth run took about 28 minutes
-   in total, in 21 jobs.
 
 ## Fault injection (T3)
 
