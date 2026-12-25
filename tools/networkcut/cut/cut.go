@@ -149,6 +149,8 @@ func (c Cutter) allowed() error {
 	return nil
 }
 
+func (c Cutter) Allowed() error { return c.allowed() }
+
 func (c Cutter) Cut(limit time.Duration) (State, error) {
 	if err := c.allowed(); err != nil {
 		return State{}, err
