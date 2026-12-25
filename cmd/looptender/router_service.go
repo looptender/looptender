@@ -119,6 +119,7 @@ type routerServiceReport struct {
 	Recorded  bool                    `json:"recorded"`
 	Dir       string                  `json:"dir"`
 	Answering bool                    `json:"answering"`
+	FrontPort string                  `json:"frontPort,omitempty"`
 	Lingering *bool                   `json:"lingering,omitempty"`
 	Core      routerServiceUnitStatus `json:"core"`
 	Front     routerServiceUnitStatus `json:"front"`
@@ -553,6 +554,15 @@ func routerServiceStatus(e env, h routerServiceHost, rec routerServiceRecord, re
 		rep.Message = "Router services: " + problem + ". Run this yourself, in Terminal: " + routerServiceInstallCommand(rec)
 	default:
 		rep.Message = fmt.Sprintf("Router services state: core %s, front %s.", rep.Core.Registration, rep.Front.Registration)
+	}
+	if target, ok := routerServiceFront(rec); recorded && ok {
+		v := checkFront(e.ctx, rec.Dir, target, ownFrontLimit)
+		rep.FrontPort = frontPortWords[v]
+		if advice, fix := foreignFrontAdvice(rec.Dir, target, v); advice != "" {
+			rep.Message += " But " + advice + ". " + fix + "."
+		} else if advice = frontProblem(target, v); advice != "" && state == serviceLoaded {
+			rep.Message += " But " + advice + "."
+		}
 	}
 	return writeRouterServiceReport(e, rep, asJSON, exitOK)
 }
@@ -995,6 +1005,12 @@ func routerServiceFixFor(ctx context.Context, h routerServiceHost, routerDir, ac
 			fix.problem = p
 		}
 	}
+	if target, ok := routerServiceFront(fix.record); ok && probe && fix.problem == "" {
+		if v := checkFront(ctx, dir, target, ownFrontLimit); v == frontOtherFolder {
+			advice, remedy := foreignFrontAdvice(dir, target, v)
+			fix.problem = advice + ". " + remedy
+		}
+	}
 	return fix, true
 }
 
@@ -1034,11 +1050,8 @@ func routerServiceAnswers(ctx context.Context, h routerServiceHost, rec routerSe
 		return false
 	}
 	_ = c.Close()
-	scheme := "http"
-	if rec.TLS {
-		scheme = "https"
-	}
-	return routerFrontAnswers(ctx, fmt.Sprintf("%s://127.0.0.1:%d", scheme, rec.Port), filepath.Join(rec.Dir, routerFrontCertName))
+	target, ok := routerServiceFront(rec)
+	return ok && checkFront(ctx, rec.Dir, target, ownFrontLimit) == frontAnswers
 }
 
 func routerServiceApplyFix(ctx context.Context, h routerServiceHost, fix routerServiceFix) string {
@@ -1083,6 +1096,9 @@ func routerServiceApplyFix(ctx context.Context, h routerServiceHost, fix routerS
 			return "the previous service was registered again"
 		}
 		return "the previous service could not be registered again; run `looptender router service status`"
+	}
+	if wasLoaded && rec.Backend == "systemd" {
+		routerServiceUnload(ctx, h, rec)
 	}
 	args := []string{"install", "--dir", rec.Dir, "--port", strconv.Itoa(rec.Port)}
 	if rec.AccountsDir != "" {

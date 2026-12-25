@@ -5,8 +5,11 @@ package channel
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -153,6 +156,19 @@ func CheckDirectory(dir string) (os.FileInfo, error) {
 		return nil, ErrDirectory
 	}
 	return st, nil
+}
+
+func FolderIdentity(dir string) (string, error) {
+	st, err := CheckDirectory(dir)
+	if err != nil {
+		return "", err
+	}
+	sys, ok := st.Sys().(*syscall.Stat_t)
+	if !ok {
+		return "", ErrDirectory
+	}
+	sum := sha256.Sum256(fmt.Appendf(nil, "looptender-router-folder\x00%d\x00%d", sys.Dev, sys.Ino))
+	return hex.EncodeToString(sum[:8]), nil
 }
 
 func samePeer(c *net.UnixConn) bool {

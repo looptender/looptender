@@ -119,6 +119,9 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 		if refusal == "" {
 			out.Text += " Order: " + strings.Join(plan.Order, ", ") + "."
 		}
+		for _, f := range observeRouterPointers(ctx, dir).Foreign {
+			out.Problems = append(out.Problems, f.text()+".")
+		}
 		if status := readRouterStatus(dir); status.Answering {
 			if status.ServingAt != nil && in.Catalog != nil {
 				out.serving, out.servingAt = in.Catalog.Handle(status.Serving), *status.ServingAt
@@ -196,8 +199,10 @@ func routerSwitchingPrepare(ctx context.Context, routerDir, accountsDir string, 
 	if refusal != "" {
 		return nil, "refused", "Not turned on: " + refusal + ". Nothing was changed.", ""
 	}
-	if !managed && !routerFrontAnswers(ctx, plan.FrontURL, filepath.Join(dir, routerFrontCertName)) {
-		return nil, "refused", "Not turned on: the router service is installed but its front does not answer at " + plan.FrontURL + ". Check it with `looptender router service status`. Nothing was changed.", ""
+	if !managed {
+		if refusal := ownFrontRefusal(ctx, dir, plan.FrontURL); refusal != "" {
+			return nil, "refused", "Not turned on: " + refusal + ". Nothing was changed.", ""
+		}
 	}
 	lines := []string{}
 	host := routerSwitchingHost()
