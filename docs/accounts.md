@@ -1268,15 +1268,18 @@ Metadata operations preserve the actual inherited BB_THREAD_ID privately, as
 the recorded caller; it is not passed to the provider's status commands.
 They do not impersonate a person, drop the recorded caller identity, relax person-only
 standard-route edits or grant loop/control/build/answer authority. The browser
-receives only the allowlisted display projection: no private paths, raw CLI
+receives only the allowlisted display projection: no raw CLI
 output, environment values, context fingerprints, caller identity or revisions.
+With identifiers shown, it also receives an account's directory, up to a length limit;
+with them hidden, no private path.
 The catalog and selected CLI contexts must be configured explicitly; no home
 directory/account enumeration occurs.
 
 Panel startup caller/class, read-only defaults and reuse rules are unchanged.
-There is no browser mutation endpoint. Official-login orchestration, watched
-completion, secret capture, OAuth callbacks, notifications, paid tests and
-automatic route enrollment are outside this slice. #233 authority dependencies,
+This slice had no browser mutation endpoint. Since then, Studio's Accounts
+page can [connect](#connect-an-account-in-the-panel), remove and
+check accounts and change their usage updates. Secret capture, OAuth callbacks, paid tests and
+automatic route enrollment are still not built. #233 authority dependencies,
 Open at Login and website holds remain.
 
 ## Verification and remaining acceptance
