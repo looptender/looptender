@@ -1,7 +1,9 @@
 # Unleashed, and full computer use inside a machine (design, needs decision)
 
-Status: proposed. Nothing here is built, installed or run, and no machine was
-created or started to write this page. It changes no rule and no code.
+Status: proposed. Question 5 was answered on 2026-12-25; see
+[Decided](#decided-2026-12-25). Questions 1 to 4 are open. Nothing here is
+built, installed or run, and no machine was created or started to write this
+page. It changes no rule and no code.
 
 **Where it comes from.** On 2026-12-25 the owner approved one small
 [computer-use trial](computer-use-trial.md) in a smolvm Linux desktop, and
@@ -32,7 +34,7 @@ owner can provide; a few small parts of it do not, and are listed in
 
 ## Questions for the owner
 
-"As recommended" answers all five.
+Q5 is answered. "As recommended" answers the four that are open, Q1 to Q4.
 
 | | Question | Recommendation | Cost of the other answer |
 | --- | --- | --- | --- |
@@ -40,7 +42,22 @@ owner can provide; a few small parts of it do not, and are listed in
 | Q2 | Is a machine the only place Looptender's docs offer an agent a whole screen? | **Yes.** The decided option of [an agent that sees your own screen and clicks](permission-prompts.md#6-option-3-an-agent-that-sees-the-screen-and-clicks) stays listed last and unbuilt, and its entry points to a machine instead. | Building it on your own Mac needs accessibility and screen recording grants, and its worst case is everything you could do at your unlocked Mac. |
 | Q3 | After the trial's capped stage passes, add a free run in the same kind of machine? | **Yes, as [stage 2b and 3b](#5-what-can-be-built-now):** permission prompts off, a throwaway project copied in, one allowed host, a provider-capped key, your away state at Routine, for two hours. No new code. | Without it the trial shows only that an agent can test Studio, not that one can be left alone in a machine. |
 | Q4 | Start the three parts of Unleashed that need no signing? | **Yes, smallest first:** a read-only check of two BB facts, a record of who switched lanes off, and the refusal rules for box requests as a tested function that no command reaches. Each is its own pull request after v0.6.0. | Waiting costs nothing now; all of it then starts from zero on the day the sealed state exists. Starting means some code with no user for a while. |
-| Q5 | The sealed away state needs your own Apple developer account. Get one? | **Yes, in your own time.** It is the one step nothing else can replace. Nothing is signed, and no spike starts, until you say the account exists. | Every Unleashed box stays unbuilt for as long as there is no account. The trial and freedom inside a machine are not affected. |
+| Q5 | *Answered 2026-12-25: yes, as an individual, no date ([Decided](#decided-2026-12-25)).* The sealed away state needs your own Apple developer account. Get one? | **Yes, in your own time.** It is the one step nothing else can replace. Nothing is signed, and no spike starts, until you say the account exists. | Every Unleashed box stays unbuilt for as long as there is no account. The trial and freedom inside a machine are not affected. |
+
+## Decided (2026-12-25)
+
+**Question 5.** Asked whether to get an Apple developer account of their own,
+the owner answered:
+
+> ahhhh i see, yeah ill have to get my own i guess... as individual
+> eventuallly
+
+So: yes, an account of their own, enrolled as an individual, with no date
+set. Nothing changes until they say the account exists: nothing is signed, the
+[seal spike](paired-list-seal-spike.md) is not started, and roadmap AW4 and
+AW5 keep waiting. No paid plan starts without the owner's word.
+
+Questions 1 to 4 are not answered.
 
 ## 1. Where Unleashed stands today
 
@@ -324,7 +341,8 @@ It makes the level below Unleashed usable without a terminal.
 
 ### Waiting on the owner, not on code
 
-- **His own Apple developer account** (Q5), then the
+- **His own Apple developer account**, which he has said he will get as an
+  individual, with no date ([Decided](#decided-2026-12-25)), then the
   [seal spike](paired-list-seal-spike.md), which a person runs. Roadmap AW4
   and AW5 follow from it and from nothing else.
 - **One real presence prompt answered** for Extended.
