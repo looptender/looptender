@@ -55,7 +55,7 @@ test("expanded, it says where the loop is and opens Continue existing with that 
   const ui = renderSlot({ component: seg.details! }, props(), { rpc: fake.rpc });
   try {
     const region = await ui.findByRole("region", { name: "Example Coordinator on an earlier thread" });
-    assert.match(region.textContent ?? "", /This thread was forked from an earlier thread\. Loop Example Coordinator \(example-coordinator\) supervises that thread \(awaiting user\), not this one\./);
+    assert.match(region.textContent ?? "", /This thread was forked from an earlier thread\. Loop Example Coordinator supervises that thread \(awaiting user\), not this one\./);
     assert.equal(ui.getByRole("link", { name: "an earlier thread" }).getAttribute("href"), "#thread-thr_earlier");
     fireEvent.click(ui.getByRole("button", { name: "Continue Example Coordinator here" }));
     const tab = await ui.findByRole("tab", { name: /Continue existing/ });
@@ -157,7 +157,7 @@ test("a handoff thread a held loop declared as its successor is offered it, in t
   const ui = renderSlot({ component: seg.details! }, props(), { rpc: fake.rpc });
   try {
     const region = await ui.findByRole("region", { name: "Example Coordinator on an earlier thread" });
-    assert.match(region.textContent ?? "", /Loop Example Coordinator \(example-coordinator\), on an earlier thread, declares this thread as the one its work was handed to\. It is awaiting user and does not supervise this thread\./);
+    assert.match(region.textContent ?? "", /Loop Example Coordinator, on an earlier thread, declares this thread as the one its work was handed to\. It is awaiting user and does not supervise this thread\./);
     assert.ok(ui.getByRole("button", { name: "Continue Example Coordinator here" }));
   } finally { ui.lifecycle.unmount(); cleanup(); }
 });

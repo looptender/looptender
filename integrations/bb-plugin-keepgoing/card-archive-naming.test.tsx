@@ -61,7 +61,7 @@ test("archiveLapsed is one quiet line in Details; a malformed one is named, not 
   assert.deepEqual(bad.loops[0]!.details.unparsed, ["archiveLapsed"]); assert.equal(bad.loops[0]!.details.archiveLapsed, undefined);
 });
 
-test("the display name is shown where the card shows a name, with the slug as secondary text", async () => {
+test("the display name is shown where the card shows a name, with the loop ID only in Details", async () => {
   const { loops } = await forThread({ ...healthy, naming: { displayName: "Release notes for 2.4", nameSource: "thread_title", slug: "release-2-4" }, loop: "release-2-4" });
   assert.equal(loops[0]!.displayName, "Release notes for 2.4"); assert.equal(loops[0]!.loop, "release-2-4");
   assert.equal((await forThread({ ...healthy, naming: { displayName: "example-loop", nameSource: "slug" } })).loops[0]!.displayName, undefined, "a name equal to the slug adds nothing");
@@ -69,9 +69,12 @@ test("the display name is shown where the card shows a name, with the slug as se
   const ui = card([loop({ loop: "release-2-4", displayName: "Release notes for 2.4", controlState: "enabled", note: null })]);
   try {
     const region = await ui.findByRole("region", { name: "Loop Release notes for 2.4" });
-    assert.ok(within(region).getByText("Release notes for 2.4")); assert.ok(within(region).getByText("(release-2-4)"));
+    assert.ok(within(region).getByText("Release notes for 2.4"));
+    const id = within(region).getByText("release-2-4"), details = id.closest("details")!;
+    assert.equal(id.parentElement!.textContent, "Loop ID: release-2-4"); assert.equal(details.querySelector("summary")!.textContent, "Details"); assert.equal(details.open, false);
     assert.ok(within(region).getByRole("button", { name: "Pause Release notes for 2.4" }));
-    assert.ok(ui.container.querySelector("[title]")!.getAttribute("title")!.includes("Loop Release notes for 2.4 (release-2-4)"));
+    assert.ok(ui.container.querySelector("[title]")!.getAttribute("title")!.startsWith("Loop Release notes for 2.4\n"));
+    assert.equal([...ui.container.querySelectorAll("[title]")].map(e => e.getAttribute("title")).join("\n").includes("release-2-4"), false);
   } finally { ui.lifecycle.unmount(); cleanup(); }
 });
 

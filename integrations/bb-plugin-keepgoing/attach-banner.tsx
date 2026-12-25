@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";
-import { attachInput, blockingLoops, missingText, notAttachableText, recordedText, supervises, uncheckedText, unknownText, unreadableLoops, type AttachResult, type AttachableLoop, type Recognition, type RecognizedLoop, type UnreadableLoop } from "./attach-contract.ts";
+import { attachInput, blockingLoops, missingText, notAttachableText, recordedText, supervises, uncheckedText, unknownText, unreadableLoops, type AttachResult, type AttachableLoop, type Recognition, type UnreadableLoop } from "./attach-contract.ts";
+import { labelOf, nameOf, type NamedLoop } from "./loop-label.ts";
 import { SetupStyles } from "./setup-style.tsx";
 
 type Call = (input: z.infer<typeof attachInput>) => Promise<AttachResult>;
@@ -29,9 +30,10 @@ export function StaleConfigNotice({ warnings }: { warnings: string[] }) {
   );
 }
 
-export function AttachBanner({ threadId, loop, call, onAttached }: {
+export function AttachBanner({ threadId, loop, among = [], call, onAttached }: {
   threadId: string;
   loop: AttachableLoop;
+  among?: readonly NamedLoop[];
   call: Call;
   onAttached(): void;
 }) {
@@ -42,7 +44,6 @@ export function AttachBanner({ threadId, loop, call, onAttached }: {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
-  const title = loop.displayName ?? loop.loop;
   async function attachNow() {
     setBusy(true);
     setError(undefined);
@@ -74,8 +75,7 @@ export function AttachBanner({ threadId, loop, call, onAttached }: {
       <div className="card">
         <h4>Loop already registered for this thread</h4>
         <p>
-          <strong>{title}</strong>
-          {loop.displayName ? ` (${loop.loop})` : ""}
+          <strong>{labelOf(loop, among)}</strong>
           {loop.controlState ? ` · ${loop.controlState}` : ""} is registered on this device for this thread.
         </p>
         <p className="help">Attach it to show controls here. Attaching only saves a reference; it never starts or resumes supervision.</p>
@@ -92,8 +92,6 @@ export function AttachBanner({ threadId, loop, call, onAttached }: {
     </section>
   );
 }
-
-const nameOf = (l: RecognizedLoop) => l.displayName ?? l.loop;
 
 export function registeredChip(recognition: Recognition | undefined): { text: string; title: string } {
   if (!recognition) return { text: "looptender: checking status", title: "Checking whether a loop is registered for this thread." };
@@ -113,15 +111,16 @@ export function RegisteredLoops({ threadId, recognition, attachable, call, onAtt
   onAttached(): void;
 }) {
   if (!recognition) return <section className="kgs" aria-label="looptender registration"><SetupStyles /><p role="status" className="help">looptender: checking whether a loop is registered for this thread…</p></section>;
+  const among = recognition.recognized;
   const others = blockingLoops(recognition).filter(l => !attachable || l.registryId !== attachable.registryId);
   return <>
-    {attachable && <AttachBanner threadId={threadId} loop={attachable} call={call} onAttached={onAttached} />}
+    {attachable && <AttachBanner threadId={threadId} loop={attachable} among={among} call={call} onAttached={onAttached} />}
     {others.length > 0 && <section className="kgs" aria-label="Supervised, not attached">
       <SetupStyles />
       <div className="card">
         <h4>{others.length === 1 ? "This thread is supervised by a registered loop" : `This thread is named by ${others.length} registered loops`}</h4>
         {others.map(l => <p key={l.registryId}>
-          <strong>{nameOf(l)}</strong>{l.displayName ? ` (${l.loop})` : ""}{l.controlState ? ` · ${l.controlState}` : ""}. Not attached here: {notAttachableText(l.reason)}.
+          <strong>{labelOf(l, among)}</strong>{l.controlState ? ` · ${l.controlState}` : ""}. Not attached here: {notAttachableText(l.reason)}.
         </p>)}
         <p className="help">Its controls are in looptender status and the looptender panel on its device. A new setup is not offered for this thread, so it never gets a second loop.</p>
       </div>
@@ -185,14 +184,15 @@ export function RegisteredNotice({ threadId, recognition, attachable, call, rech
   recheck(): void;
   onAttached(): void;
 }) {
-  const idle = (recognition?.recognized ?? []).filter(l => !supervises(l) && (!attachable || l.registryId !== attachable.registryId));
+  const among = recognition?.recognized ?? [];
+  const idle = among.filter(l => !supervises(l) && (!attachable || l.registryId !== attachable.registryId));
   return <>
-    {attachable && <AttachBanner threadId={threadId} loop={attachable} call={call} onAttached={onAttached} />}
+    {attachable && <AttachBanner threadId={threadId} loop={attachable} among={among} call={call} onAttached={onAttached} />}
     {idle.length > 0 && <section className="kgs" aria-label="Registered, not supervising">
       <SetupStyles />
       <div className="card">
         {idle.map(l => <p key={l.registryId}>
-          Registered loop <strong>{nameOf(l)}</strong>{l.displayName ? ` (${l.loop})` : ""} · {l.controlState}. It is not supervising this thread{l.attachable ? "" : ` and is not attached here: ${notAttachableText(l.reason)}`}.
+          Registered loop <strong>{labelOf(l, among)}</strong> · {l.controlState}. It is not supervising this thread{l.attachable ? "" : ` and is not attached here: ${notAttachableText(l.reason)}`}.
         </p>)}
         <p className="help">Add to Looptender sets up a new loop; looptender's own check decides whether that is allowed.</p>
       </div>

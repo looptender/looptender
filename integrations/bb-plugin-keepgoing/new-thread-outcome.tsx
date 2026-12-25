@@ -34,8 +34,8 @@ export function outcomeLabel(outcome: Outcome, controlState: string | undefined,
 
 export type ControlCall = (action: "pause" | "stop") => Promise<{ ok: boolean; message: string }>;
 
-export function NewThreadOutcome({ threadId, outcome, controlState, supervising, start, control, onChanged, showLabel = true }: {
-  threadId: string; outcome: Outcome; controlState: string | undefined; supervising: boolean | undefined; start: StartCall; control?: ControlCall; onChanged(): void; showLabel?: boolean;
+export function NewThreadOutcome({ threadId, outcome, name, controlState, supervising, start, control, onChanged, showLabel = true }: {
+  threadId: string; outcome: Outcome; name?: string; controlState: string | undefined; supervising: boolean | undefined; start: StartCall; control?: ControlCall; onChanged(): void; showLabel?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; message: string }>();
@@ -69,7 +69,7 @@ export function NewThreadOutcome({ threadId, outcome, controlState, supervising,
     <div className="card done">
       <h4>{started ? "Supervision started" : "Setup created, switched off"}</h4>
       <dl>
-        <dt>Loop</dt><dd>{outcome.loop}</dd>
+        <dt>Loop</dt><dd>{name ?? outcome.loop}</dd>
         <dt>Running</dt><dd>{started ? (outcome.startedAutomatically ? "Yes: started when this thread was created." : "Yes: started from this thread.") : "No. The loop is saved switched off and sends nothing until it is started."}</dd>
         {outcome.bounds && <><dt>Limits</dt><dd>{boundsPhrase(outcome.bounds)}</dd></>}
       </dl>
