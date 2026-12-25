@@ -2978,8 +2978,12 @@ Looptender then does.
 | `acceptEdits` alone | Edit, Write and `touch` in the project | The same outside it; a lane's handoff; `looptender complete`, by path and by name |
 | `acceptEdits` with `Bash(looptender:*)` | `looptender complete` by name | The same command by path |
 | `acceptEdits` with `Bash(PATH complete:*)` | `complete` by path | Another command of the same program |
+| `acceptEdits` with the exact, quoted rule `init` writes when a person allows it | That command as written, also when the program's path has a space | Another configuration, a second `-c`, another note, another command, and an unlisted program after `&&` |
+| `acceptEdits` with an unquoted rule for a path with a space | Nothing | `complete` by that path |
 | The rules `init --role coordinator` writes for `looptender`, lane handoffs and a memory folder | `looptender` by path and by name, also after `cd` into the memory folder; edits in the project and the memory folder; a lane's handoff | A program not listed, also after a listed one with `&&`; edits elsewhere; `lanes.json` |
 | A lane on that route, with `lanes_own_folders_only` | Edits in its worktree; its own handoff and report; a listed program | Another lane's handoff; `lanes.json`; the memory folder; a program not listed |
+
+The two exact-rule rows were run on 2026-12-25 on macOS arm64 with 2.1.354 only.
 
 One more case has Claude Code run a command that tries to connect: it reaches the
 fake endpoint, and the sandbox refuses a public address and the provider's name.

@@ -334,6 +334,7 @@ func doctor(e env, args []string, run doctorRun) int {
 			doctorAccountBilling(&r, id, a)
 			doctorHeadlessPermission(&r, id, a, id != state.Primary && cfg.Loop.FollowsStandard())
 			doctorAllowList(&r, id, a, cfg.Loop)
+			doctorTaskAccess(&r, id, a, cfg.Loop)
 			doctorRequestFolder(&r, id, a, cfg.Loop.StateDir)
 			doctorCodexCompletion(&r, id, a, cfg.Loop.StateDir)
 		}
@@ -897,7 +898,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 				bbHostID = bb.ParseThreadHostID(out)
 			}
 		}
-	} else if len(extraArgs) > 0 {
+	} else if len(extraArgs) > 0 && (a.Claude == nil || !onlyAllowsTools(extraArgs)) {
 		r.add(prefix+".login", "unavailable", "Login status skipped because extra_args may change the turn's authentication configuration.", "Verify the effective account with the provider's controls; doctor does not replay arbitrary turn arguments.")
 	} else if a.Claude != nil {
 		out, err := call("auth", "status", "--json")

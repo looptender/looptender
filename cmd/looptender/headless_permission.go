@@ -10,6 +10,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/prompt"
 )
 
 const (
@@ -71,27 +72,25 @@ func headlessPermissionNotice(a config.Agent) string {
 	}
 	switch {
 	case a.Claude != nil:
-		return fmt.Sprintf("Setup sets no permission mode. A headless Claude Code turn cannot ask you, so unless this account's own settings allow edits, the agent cannot change files. To allow edits in the project, add `%s` under claude: in the configuration.", headlessPermissionKey(a))
+		return fmt.Sprintf("Setup sets no permission mode. A headless Claude Code turn cannot ask you, so unless this account's own settings allow edits, the agent cannot change files. To allow edits in the project, run init with --agent-permissions edit, or add `%s` under claude: in the configuration.", headlessPermissionKey(a))
 	case a.Codex != nil:
-		return fmt.Sprintf("Setup sets no sandbox. A headless Codex turn is read-only unless this account's own config.toml says otherwise, so the agent may not be able to change files. To allow edits in the project, add `%s` under codex: in the configuration; Codex still keeps .git read-only.", headlessPermissionKey(a))
+		return fmt.Sprintf("Setup sets no sandbox. A headless Codex turn is read-only unless this account's own config.toml says otherwise, so the agent may not be able to change files. To allow edits in the project, run init with --agent-permissions edit, or add `%s` under codex: in the configuration; Codex still keeps .git read-only.", headlessPermissionKey(a))
 	}
 	return ""
 }
 
-func headlessCompletionNotice(a config.Agent, program, goos string) string {
+func headlessCompletionNotice(a config.Agent, program, cfgPath, goos string) string {
 	switch {
 	case a.Claude != nil:
 		if len(nativelane.ClaudeToolRules(a.Claude.ExtraArgs, "--allowedTools", "--allowed-tools")) > 0 {
 			return ""
 		}
 		lead := "Permission to edit files does not let a Claude Code agent run `looptender complete`, so a finished loop can keep sending turns. "
-		if goos == "windows" {
-			return lead + "The form of an allow rule for a Windows program path is not verified. Check the work and run `looptender complete` yourself."
+		if problem := completionRuleProblem(program, cfgPath, goos); problem != "" {
+			return lead + "It cannot be allowed here: " + problem + ". Check the work and run `looptender complete` yourself."
 		}
-		if problem := nativelane.ClaudeRulePathProblem(program, goos); problem != "" {
-			return lead + "This program's path " + problem + ". Run setup from a looptender whose path has none of these."
-		}
-		return lead + "To allow it, add this under claude: in the configuration: `extra_args: [\"--allowedTools\", \"" + strings.Join(completionRules(program, []string{"complete", "await-user", "cortex recall"}), ",") + "\"]`."
+		commands := policyCommandLines(prompt.PolicyHead(commandQuote(program), commandQuote(cfgPath)), commandQuote(program))
+		return lead + "To allow only this loop's two commands, run init with --agent-permissions edit, or add this under claude: in the configuration: `extra_args: [\"--allowedTools\", \"" + strings.Join(bashRules(commands), "\", \"") + "\"]`."
 	case a.Codex != nil:
 		return codexCompletionNotice(a.Codex.Sandbox)
 	}
@@ -108,14 +107,6 @@ func codexCompletionNotice(sandbox string) string {
 		return codexCompletionNone + ". To let it, use `sandbox: workspace-write`. " + codexCompletionPerson
 	}
 	return codexCompletionOwn + ". " + codexCompletionPerson
-}
-
-func completionRules(program string, commands []string) []string {
-	rules := make([]string, 0, len(commands))
-	for _, c := range commands {
-		rules = append(rules, "Bash("+program+" "+c+":*)")
-	}
-	return rules
 }
 
 func fallbackPermissionWarning(primary, added config.Agent) string {
@@ -240,9 +231,9 @@ func folderHolds(root, path string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
-func headlessNotices(a config.Agent) []string {
+func initHeadlessNotices(o initOptions, a config.Agent) []string {
 	var out []string
-	for _, n := range []string{headlessPermissionNotice(a), headlessCompletionNotice(a, keepgoingExecutable(), runtime.GOOS)} {
+	for _, n := range []string{headlessPermissionNotice(a), initTaskNotice(o, a), headlessCompletionNotice(a, keepgoingExecutable(), filepath.Join(o.directory, config.FileName), runtime.GOOS)} {
 		if n != "" {
 			out = append(out, n)
 		}
