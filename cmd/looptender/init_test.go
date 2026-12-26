@@ -97,7 +97,7 @@ func TestInitCreatesDisabledPrivateSetup(t *testing.T) {
 	if !strings.Contains(out, "supervision disabled") || strings.Contains(out, "Complete and verify the fictional example task.") {
 		t.Fatal("preview must show disabled state without echoing task")
 	}
-	if !strings.Contains(out, "start --foreground -c "+commandQuote(filepath.Join(f.destination, config.FileName))) || !strings.Contains(out, "--background") {
+	if !strings.Contains(out, currentShell(f.lookPath).command(filepath.Join(f.destination, config.FileName), "start", "--foreground")) || !strings.Contains(out, "--background") {
 		t.Fatal("setup must print a start command and background choice")
 	}
 	for _, name := range []string{"", config.FileName, "prompt.md"} {
