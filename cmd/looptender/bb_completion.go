@@ -114,9 +114,12 @@ var initBBPermission = func(ctx context.Context, cli, thread string) bbThreadPer
 	})
 }
 
-func initBBCompletionNotice(ctx context.Context, a config.Agent, stateDir string) string {
+func initBBCompletionNotice(ctx context.Context, a config.Agent, stateDir string, scripted bool) string {
 	if a.BB == nil || a.BB.Thread == "" {
 		return ""
+	}
+	if scripted {
+		return "Scripted setup does not ask BB for this thread's permission mode, so whether its agent can mark the loop complete or ask for a person is unknown. Run doctor to check it. " + bbCompletionDocs
 	}
 	status, message, fix := bbCompletionOutlook(initBBPermission(ctx, a.BB.CLI, a.BB.Thread), stateDir)
 	if status == "ok" {

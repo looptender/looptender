@@ -192,7 +192,7 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 		r.Limitations = append(r.Limitations, successionFreshText)
 	}
 	r.Limitations = append(r.Limitations, initHeadlessNotices(o, cfg.Loop.Agent)...)
-	if notice := initBBCompletionNotice(e.ctx, cfg.Loop.Agent, cfg.Loop.StateDir); notice != "" {
+	if notice := initBBCompletionNotice(e.ctx, cfg.Loop.Agent, cfg.Loop.StateDir, o.nonInteractive); notice != "" {
 		r.Limitations = append(r.Limitations, notice)
 	}
 	if o.agent == "cursor" {

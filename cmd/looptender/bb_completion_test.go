@@ -83,25 +83,42 @@ func TestInitWarnsBeforeABBThreadThatCannotCompleteItsLoop(t *testing.T) {
 	for mode, want := range map[string]string{"auto": "expected to refuse the loop's state folder", "": "did not report a permission mode", "full": ""} {
 		t.Run("mode "+mode, func(t *testing.T) {
 			f := newSetupFixture(t)
+			onTerminal(t, true)
+			threadLookup(t, "claude-code", nil)
 			initBBPermission = func(_ context.Context, _, thread string) bbThreadPermission {
 				if thread != "thr_example" {
 					t.Errorf("asked about %q", thread)
 				}
 				return bbThreadPermission{Mode: mode, Provider: "claude-code", Sandbox: &on}
 			}
-			args := []string{"--non-interactive", "--dry-run", "--name", "example-loop", "--agent", "bb", "--thread", "thr_example", "--provider", "claude-code", "--project", f.project, "--directory", f.destination, "--task", "Complete the fictional example task."}
-			code, text, errs := f.run(t, args, "")
+			args := append(f.shortArgs(), "--dry-run", "--name", "example-loop", "--agent", "bb", "--thread", "thr_example", "--task", "Complete the fictional example task.")
+			code, text, errs := f.typed(t, args)
 			if code != exitOK || strings.Contains(text, "Completion: ") != (want != "") || !strings.Contains(text, want) {
 				t.Fatal(code, text, errs)
 			}
-			code, out, errs := f.run(t, append(args, "--json"), "")
-			var r struct{ Limitations []string }
-			if err := json.Unmarshal([]byte(out), &r); code != exitOK || err != nil {
-				t.Fatal(code, err, errs)
-			}
-			if told := slices.ContainsFunc(r.Limitations, func(s string) bool { return strings.Contains(s, "mark the loop complete") }); told != (want != "") {
-				t.Fatal(r.Limitations)
-			}
 		})
+	}
+}
+
+func TestScriptedInitAsksBBNothingAndPointsAtDoctor(t *testing.T) {
+	previous := initBBPermission
+	t.Cleanup(func() { initBBPermission = previous })
+	initBBPermission = func(context.Context, string, string) bbThreadPermission {
+		t.Error("scripted setup asked BB for the permission mode")
+		return bbThreadPermission{}
+	}
+	f := newSetupFixture(t)
+	args := []string{"--non-interactive", "--dry-run", "--name", "example-loop", "--agent", "bb", "--thread", "thr_example", "--provider", "claude-code", "--project", f.project, "--directory", f.destination, "--task", "Complete the fictional example task."}
+	code, text, errs := f.run(t, args, "")
+	if code != exitOK || !strings.Contains(text, "Completion: Scripted setup does not ask BB") || !strings.Contains(text, "Run doctor") {
+		t.Fatal(code, text, errs)
+	}
+	code, out, errs := f.run(t, append(args, "--json"), "")
+	var r struct{ Limitations []string }
+	if err := json.Unmarshal([]byte(out), &r); code != exitOK || err != nil {
+		t.Fatal(code, err, errs)
+	}
+	if !slices.ContainsFunc(r.Limitations, func(s string) bool { return strings.Contains(s, "Run doctor to check it") }) {
+		t.Fatal(r.Limitations)
 	}
 }

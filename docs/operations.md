@@ -592,7 +592,7 @@ For another provider's threads, Looptender does not know how the mode limits com
 
 **What not to do.** Do not make the state folder writable for the agent: it also holds the loop's stops, pauses and holds. Full Access removes BB's sandbox from everything the thread runs, not only from these commands, so choose it only if you would for the work itself. Looptender never changes a thread's permission mode or sandbox.
 
-**An earlier warning (from v0.7.0).** `init` for a BB thread and `doctor` (`agent.<target>.completion`) read the mode of the thread's latest turn from `bb thread show --json` and, for a Claude Code thread in the two sandboxed modes, the sandbox setting from `bb plugin config provider-claude-code --json`. What BB does not report is called unknown. The mode can change with any later turn.
+**An earlier warning (from v0.7.0).** The setup wizard for a BB thread and `doctor` (`agent.<target>.completion`) read the mode of the thread's latest turn from `bb thread show --json` and, for a Claude Code thread in the two sandboxed modes, the sandbox setting from `bb plugin config provider-claude-code --json`. What BB does not report is called unknown. Scripted setup (`--non-interactive`) asks BB nothing: it says the mode is unknown and points at `doctor`. The mode can change with any later turn.
 
 Evidence: a macOS sandbox that denies writes outside one folder reproduced the refusal with a fictional loop, and fixtures cover the messages and the mode table. The table follows BB's provider guide and BB 0.52.0's program, read on 2026-12-26. No live BB thread was run in each mode, and Linux and Windows were not checked.
 
