@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/state"
@@ -24,18 +23,6 @@ var initInputIsTerminal = func(r io.Reader) bool {
 	}
 	info, err := f.Stat()
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
-}
-
-var initThreadProvider = func(ctx context.Context, lookPath func(string) (string, error), thread string) (string, error) {
-	cli, err := lookPath("bb")
-	if err != nil {
-		return "", err
-	}
-	run := func(ctx context.Context, cli string, args []string, env map[string]string, dir string) ([]byte, error) {
-		return doctorExecBounded(ctx, cli, args, env, dir, 64*1024)
-	}
-	target, _, err := inspectTransferTarget(ctx, cli, thread, 10*time.Second, run)
-	return target.Provider, err
 }
 
 var errInitTaskEmpty = errors.New("task must not be empty: describe the work and how to tell it is done, or name a task file")
@@ -126,14 +113,8 @@ func (p initPrompter) valid(label, value string, raw bool, check func(string) er
 			p.flush()
 			return "", problem
 		}
-		if !p.terminal {
-			return "", fmt.Errorf("%w; no setup written", problem)
-		}
-		if !p.canSeeTypedAhead() {
-			return "", fmt.Errorf("%v: %w", problem, errInitTerminalStops)
-		}
-		if p.pending() {
-			return "", fmt.Errorf("%v: %w", problem, errInitTypedAhead)
+		if err := p.cannotAskAgain(problem); err != nil {
+			return "", err
 		}
 		fmt.Fprintf(p.e.stdout, "  ! %v\n", problem)
 		var suggestion initSuggestion
@@ -141,6 +122,18 @@ func (p initPrompter) valid(label, value string, raw bool, check func(string) er
 			value = suggestion.value
 		}
 	}
+}
+
+func (p initPrompter) cannotAskAgain(problem error) error {
+	switch {
+	case !p.terminal:
+		return fmt.Errorf("%w; no setup written", problem)
+	case !p.canSeeTypedAhead():
+		return fmt.Errorf("%v: %w", problem, errInitTerminalStops)
+	case p.pending():
+		return fmt.Errorf("%v: %w", problem, errInitTypedAhead)
+	}
+	return nil
 }
 
 func (p initPrompter) agent(installed []string) (string, error) {
@@ -330,40 +323,6 @@ func collectShortInit(e env, o *initOptions, p initPrompter, installed []string,
 		o.withGoal = true
 	}
 	return nil
-}
-
-func collectShortThread(e env, o *initOptions, p initPrompter, lookPath func(string) (string, error), visited map[string]bool) error {
-	threadOK := initRequired("enter the thread ID; bb status in that thread shows it")
-	for {
-		if !visited["thread"] {
-			thread, err := p.valid("Existing BB thread ID (bb status in that thread shows it)", "", false, threadOK)
-			if err != nil {
-				return err
-			}
-			o.thread = thread
-		}
-		if visited["provider"] {
-			return nil
-		}
-		provider, err := initThreadProvider(e.ctx, lookPath, o.thread)
-		if err == nil {
-			o.provider = provider
-			fmt.Fprintf(e.stdout, "  BB found thread %s on %s.\n", o.thread, provider)
-			return nil
-		}
-		fmt.Fprintf(e.stdout, "  ! BB could not confirm thread %s; check the ID with bb status in that thread.\n", o.thread)
-		provider, err = p.ask("Its provider label, to continue without confirming (for example claude-code or codex; blank to enter the thread ID again)", "")
-		if err != nil {
-			return err
-		}
-		if provider != "" {
-			o.provider = provider
-			return nil
-		}
-		if visited["thread"] {
-			return errors.New("BB could not confirm the thread given with --thread, and no provider label was given; no setup written")
-		}
-	}
 }
 
 func shortInitDefaults(o initOptions) []string {

@@ -19,7 +19,7 @@ Setup detects `codex`, `claude`, `bb`, Grok Build's `agent` and Antigravity's `a
 1. The loop's name (default: the project directory's name). A name already set up is refused here, before the plan.
 2. The task and how to tell it is done.
 3. Which agent to keep going, chosen from a numbered list of the CLIs found. There is no default when more than one is found.
-4. For a BB thread, its ID. Setup asks BB for the thread (`bb thread show`, read only) to learn its provider. If BB cannot confirm the thread, setup says so and asks for the ID again, or for the provider label to continue without confirming it. Then, in a person's terminal, it asks whether to bring that conversation's context into project memory (default Not now; see below). A Claude Code thread that is not in Full Access [may be unable to mark the loop complete](#a-claude-code-bb-thread-may-be-refused). For a headless Claude Code or Codex agent in a person's terminal, the fourth question is instead whether to [let it change files and finish](#let-a-headless-agent-edit-files) (default no; from v0.6.0).
+4. For a BB thread, its ID. Setup asks BB for the thread (`bb thread show`, read only) to learn its provider. If that fails, setup says [what happened](#when-bb-does-not-confirm-the-thread) and asks for the provider label to continue without confirming the thread, or for the ID again. Then, in a person's terminal, it asks whether to bring that conversation's context into project memory (default Not now; see below). A Claude Code thread that is not in Full Access [may be unable to mark the loop complete](#a-claude-code-bb-thread-may-be-refused). For a headless Claude Code or Codex agent in a person's terminal, the fourth question is instead whether to [let it change files and finish](#let-a-headless-agent-edit-files) (default no; from v0.6.0).
 
 The project is the current directory; setup asks for one only when that is not a Git checkout with a commit. Everything else takes a default: the agent's current login and configured model, no other routes, a goal recorded from the task, and the standard limits. For a BB thread, no takeover by a new conversation is set up and BB is not asked about one; `--new-thread-provider` or `init --advanced` sets one up. The plan lists the defaults that were used once; a default replaced by a flag such as `--model` or `--fallback` is not listed. `looptender init --advanced` asks every question instead: task file, goal, account, model, quota group, model policy, standard route list, takeover, fallbacks and limits. A setup that continues another loop (`--succeeds`) always asks every question.
 
@@ -27,7 +27,7 @@ To create the setup, type the loop's name at the last question. Anything else, i
 
 These protections need the terminal to report input waiting to be read and to discard it. macOS and Linux terminals do. Where the terminal cannot (other systems, including Windows consoles), or the query fails, the four-question setup does not run at all: `init` writes nothing and says to use `looptender init --advanced`, or the flags with `--non-interactive`. On such a terminal, `--advanced` stops at the first refused answer instead of asking again, and says that is because the terminal cannot report waiting input.
 
-**Answers piped on stdin** (stdin is not a terminal) follow the full question list, in the same order as before, with the same defaults, so a script that answers every question keeps its meaning. Such a script gets no confirmation question. An answer that cannot be used (a blank task, a bad name, a project that is not a Git checkout with a commit, an agent that was not found, a blank BB thread or provider label) stops setup at that question, with nothing written, instead of being asked again, so later answers are never read as answers to the wrong question. `--non-interactive` with flags remains the way to script setup.
+**Answers piped on stdin** (stdin is not a terminal) follow the full question list, in the same order as before, with the same defaults, so a script that answers every question keeps its meaning. Such a script gets no confirmation question. An answer that cannot be used (a blank task, a bad name, a project that is not a Git checkout with a commit, an agent that was not found, a blank BB thread or provider label, a BB thread ID given as the provider label) stops setup at that question, with nothing written, instead of being asked again, so later answers are never read as answers to the wrong question. `--non-interactive` with flags remains the way to script setup.
 
 The wizard shows the target, project, account directory when explicitly selected, quota groups, fallback order, operating limits, and future probe behavior. It does not run providers, test authentication, create accounts, alter permissions, enable supervision, or install a scheduler.
 
@@ -61,6 +61,28 @@ regular-file metadata before reading; other unsupported platforms refuse file
 import explicitly. These checks are not a universal file-I/O deadline or an
 immutable snapshot against another process editing a regular file in place.
 No background reader, automatic splitting or input-file rewrite is performed.
+
+### When BB does not confirm the thread
+
+Setup tells these apart by whether `bb` started, its exit code and the error code in its JSON answer. It never prints `bb`'s own output.
+
+| Setup says | What happened | What to do |
+| --- | --- | --- |
+| "BB has no thread …" | BB answered that the ID does not exist. | Copy the ID again from `bb status` in that thread. |
+| "the bb program could not run" | `bb` did not start, or exited with a code that means a program was not found or cannot be run (126 or 127, or 9009 on Windows). The thread was not checked, so its ID may be right. | Make `bb status` work in this terminal. `bb`, or a program it needs such as `node`, may be missing from `PATH`. |
+| "bb did not answer" | `bb` ran for 10 seconds without answering, or was stopped. The thread was not checked. | Check that BB is running. |
+| "BB could not confirm thread …" | Anything else, with `bb`'s exit code when there is one. This includes BB not running, and an archived or deleted thread. | Check that BB is running, then check the ID. |
+
+The provider label question then accepts:
+
+- **A label Looptender knows:** `claude-code`, `codex`, `pi`, or one that starts with `acp-`.
+- **Any other label,** once you enter it a second time. BB can have providers Looptender does not know, so these are confirmed, not refused.
+- **A BB thread ID** (`thr_…`), which is never saved as a label. Setup takes it as the thread's ID and asks BB about that thread.
+- **Nothing,** to enter the thread ID again. With `--thread`, setup stops instead, with nothing written.
+
+`init --advanced` asks for the label without asking BB first, and treats an unknown label or a thread ID the same way. Where the terminal cannot report waiting input, it accepts an unknown label the first time and stops at a thread ID.
+
+Scripts are not asked to confirm a label: any label is used as given, except a thread ID, which is refused with a reason and nothing written, both on stdin and with `--provider`.
 
 ### Let a headless agent edit files
 
