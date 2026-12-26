@@ -1,0 +1,1 @@
+- Design, needs decision: a small [computer-use trial](docs/design/computer-use-trial.md) for v0.7.0, in which an agent tests Studio with fictional loops in a browser on a Linux desktop inside a smolvm machine. The person creates, starts and wipes the machine; Looptender supervises through the process adapter as it does today. Nothing is built, and no rule changes.
