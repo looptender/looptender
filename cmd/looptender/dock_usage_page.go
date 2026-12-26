@@ -385,7 +385,7 @@ func dockUsageSpaced(c savingsCounts) string {
 		return "No wakes were spaced this week."
 	}
 	return dockUsageCount(*c.Total, "wake", "wakes") + " spaced: at " + dockUsageThese(*c.Total) +
-		" the session was idle and nothing had changed, so looptender spaced its wakes out where a plain timer would have sent. They are not added to the withheld wakes or the estimate."
+		" the session was idle and no commit or tracked-file change was seen (untracked files are not counted), so looptender spaced its wakes out where a plain timer would have sent. They are not added to the withheld wakes or the estimate."
 }
 
 func dockUsageThese(n int) string {

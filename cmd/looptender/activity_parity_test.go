@@ -30,7 +30,7 @@ func TestStudioLoopDiagnosticsActivityParity(t *testing.T) {
 	}
 	activity, u, status := readActivityParity(t, fx)
 	for _, phrase := range []string{
-		"3 wakes withheld: 2 because the session was idle and nothing had changed, 1 because lanes are working",
+		"3 wakes withheld: 2 because the session was idle and no commit or tracked-file change was seen (untracked files are not counted), 1 because lanes are working",
 		"3 messages sent: 1 re-prompt, 2 retries",
 	} {
 		if !strings.Contains(activity, phrase) {
@@ -42,7 +42,7 @@ func TestStudioLoopDiagnosticsActivityParity(t *testing.T) {
 		!slices.Equal(u.Breakdown.Sent, []studioUsageRow{{"reprompt", "1"}, {"turn_retry", "2"}}) {
 		t.Errorf("Studio activity %+v with rows %+v", u, u.Breakdown)
 	}
-	want := savingsReason{Reason: "idle_unchanged", Count: 2, Text: "the session was idle and nothing had changed"}
+	want := savingsReason{Reason: "idle_unchanged", Count: 2, Text: "the session was idle and no commit or tracked-file change was seen (untracked files are not counted)"}
 	for _, counts := range []savingsCounts{status.Savings.ChecksSentNothing, status.Savings.WithheldWakes} {
 		if !slices.Contains(counts.ByReason, want) {
 			t.Errorf("status missing %+v in %+v", want, counts.ByReason)

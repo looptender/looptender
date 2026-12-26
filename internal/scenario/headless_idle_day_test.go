@@ -90,7 +90,7 @@ func runHeadlessIdleDay(t *testing.T, cli string, day idleDay) {
 		sends = append(sends, s.Sent...)
 		if heldAt < 0 && s.Status.Control.AwaitingUser {
 			heldAt = i + 1
-			w.Check(s, "the hold names the idle rule", reasonHas(s, "idle wake(s) in a row changed nothing"))
+			w.Check(s, "the hold names the idle rule", reasonHas(s, "idle wake(s) in a row with no commit or tracked-file change seen"))
 		}
 	}
 	w.Check(s, "sends in the checked window at the default 5m interval", check(len(sends) == day.window, "sent %d turns in %d checks, want %d", len(sends), day.checks, day.window))

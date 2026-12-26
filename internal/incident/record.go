@@ -575,7 +575,7 @@ func Cause(reason string) string {
 	case decide.IdleSpacedReason, decide.EarlierIdleSpacedReason:
 		return string(decide.IdleUnchanged)
 	}
-	if strings.HasSuffix(reason, decide.IdleHoldReason) {
+	if strings.HasSuffix(reason, decide.IdleHoldReason) || strings.HasSuffix(reason, decide.EarlierIdleHoldReason) {
 		return IdleHoldCause
 	}
 	if strings.HasPrefix(reason, "no progress after ") && strings.Contains(reason, decide.QueueDeferredClause+")") {
