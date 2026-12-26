@@ -1,1 +1,0 @@
-- Local Studio can show the name of the device its loops run on, once identifiers are shown: `api/v2/snapshot` has an optional `device` and the away document an optional `summary.device`, both sent only to a local read with `?identifiers=1`. A remote session is never sent the name. `away summary --json` and `back --json` carry it too, like the other local commands.

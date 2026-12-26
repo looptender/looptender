@@ -1,6 +1,6 @@
 # Live check: switch accounts at a limit and return
 
-This is the written procedure for the v0.6.0 journey: set up a loop, let it run, survive a usage limit by moving to a second account of the same provider, and come back after the reset. It is the account-switching row of the [live install-to-completion walkthrough](release-verification.md#live-install-to-completion-walkthrough), and one of the [T5 live checks](roadmap.md). **It has not been run live.** Its last result is recorded at the end of this page.
+This is the written procedure for the v0.6.0 journey: set up a loop, let it run, survive a usage limit by moving to a second account of the same provider, and come back after the reset. It is the account-switching row of the [live install-to-completion walkthrough](release-verification.md#live-install-to-completion-walkthrough), and one of the [T5 live checks](roadmap.md). **These steps have not been run live.** One live move outside them, from Codex to Claude Code at a real limit, is [recorded at the end of this page](#a-live-move-from-codex-to-claude-code-2026-12-25).
 
 The same steps were rehearsed with stand-in agents (see [Rehearsal](#rehearsal)), and `TestScenarioAccountSwitch` and `TestScenarioAccountSwitchNeverMoves` in the [scenario suite](testing.md#scenario-suite-t2) drive the same journey through the built binary. The live run checks the part those cannot: that a real Claude Code or Codex turn at a real usage limit produces the structured result the loop moves on, and that the second account's real login takes the work.
 
@@ -330,3 +330,13 @@ Not rehearsed:
 | Date | Provider | Build | Result |
 | --- | --- | --- | --- |
 | none yet | | | Not run live. |
+
+### A live move from Codex to Claude Code, 2026-12-25
+
+This was not a run of the steps above. On macOS, with a build from before v0.6.0, a headless Codex loop met a real weekly usage limit on its first turn, moved to a Claude Code route and ran two turns there.
+
+What it does not show:
+
+- a limit met in the middle of work: this one was already reached before the loop's first turn;
+- the return to Codex after the reset;
+- a move between two accounts of the same provider, or any move at a Claude limit.

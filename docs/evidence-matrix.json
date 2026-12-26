@@ -39,9 +39,9 @@
       "tier": "tier-2",
       "ciCoverage": "Other checks (macos-26) race suite for macOS packages, cgo-free release smoke, setup/memory/recovery smoke scripts, Swift menu tests",
       "installAndService": "Homebrew formula for v0.5.0 merged 2026-12-23 (tap #10, a12b85c1), and the tap's CI on that commit passed five package jobs on hosted macOS arm64 runners (fresh install, old name, upgrades from v0.2.0 and v0.3.0, and from the earlier owner's v0.2.0 package); a fresh install and an upgrade from the merged tap on a real Mac unverified; LaunchAgent service/reboot unverified live",
-      "lastLiveRunDate": "2026-11-24",
-      "liveEvidenceLink": "docs/testing.md#sessionpipe-observed-sessions-first-live-run-2026-11-24",
-      "liveEvidenceLabel": "Partial live runs (latest: Sessionpipe 2026-11-24)",
+      "lastLiveRunDate": "2026-12-26",
+      "liveEvidenceLink": "docs/release-verification.md#first-supervised-loop-timed-2026-12-26",
+      "liveEvidenceLabel": "Partial live runs (latest: first setup, 2026-12-26)",
       "fullWalkthroughPassed": false,
       "versionsTested": "looptender v0.5.0-rc.1, Go 1.26.11, macOS 26.4 (macos-26 CI); main da0cf3be, Go 1.27.5, macOS 26.7.3 (macos-26 CI)",
       "verificationBoundary": "Partial live observations exist for BB outage (2026-11-14), Cursor CLI C4 (2026-11-13), Antigravity (2026-11-19 to 2026-11-21), and Sessionpipe (2026-11-24); no M5 full install-to-reboot walkthrough has passed."
@@ -105,12 +105,12 @@
       "agentId": "bb-claude",
       "agentName": "BB thread · Claude Code",
       "tier": "tier-2",
-      "lastLiveRunDate": "2026-11-14",
-      "liveEvidenceLink": "docs/testing.md#observed-once-a-real-outage-2026-11-14",
-      "liveEvidenceLabel": "Unplanned real outage (partial)",
+      "lastLiveRunDate": "2026-12-26",
+      "liveEvidenceLink": "docs/release-verification.md#first-supervised-loop-timed-2026-12-26",
+      "liveEvidenceLabel": "First setup and wake, not completed (partial)",
       "fullWalkthroughPassed": false,
-      "versionsTested": "looptender v0.2.0-v0.5.0-rc.1, Go 1.26.11, macOS arm64; main da0cf3be, Go 1.27.5 (macos-26 CI)",
-      "verificationBoundary": "Native macOS CI fixtures and recovery smoke; partial live evidence (2026-11-14 outage wait/re-prompt on BB automation, scratch thread wake/stop/model switch, runs check). Timed 5-minute walkthrough, live lane outage recovery, and installed service/reboot unverified."
+      "versionsTested": "looptender v0.2.0-v0.5.0-rc.1, Go 1.26.11, macOS arm64; main da0cf3be, Go 1.27.5 (macos-26 CI); main ef9e5a9a5 with BB 0.52.0 and Claude Code 2.1.354 in one macOS virtual machine (network cut); rehearsal build dcadc5d6 with BB 0.52.0 on one Mac (first setup)",
+      "verificationBoundary": "Native macOS CI fixtures and recovery smoke; partial live evidence (2026-11-14 outage wait/re-prompt on BB automation, scratch thread wake/stop/model switch, runs check; 2026-12-25 network cut run once in one macOS virtual machine, five legs, with lane recovery; 2026-12-26 assisted first setup, first check and wake at 236 s, but the agent could not mark the loop complete). A completed 5-minute walkthrough, the Codex network-cut run, the longer offline check, and installed service/reboot unverified."
     },
     {
       "platformId": "macos-arm64",
@@ -129,24 +129,24 @@
       "agentId": "claude",
       "agentName": "Claude Code headless",
       "tier": "tier-2",
-      "lastLiveRunDate": "",
-      "liveEvidenceLink": "",
-      "liveEvidenceLabel": "",
+      "lastLiveRunDate": "2026-12-26",
+      "liveEvidenceLink": "docs/release-verification.md#first-supervised-loop-timed-2026-12-26",
+      "liveEvidenceLabel": "First setup, two turns and completion, with help (partial)",
       "fullWalkthroughPassed": false,
-      "versionsTested": "Claude Code 2.1.318 (undated probe), looptender v0.2.0-v0.5.0-rc.1, Go 1.26.11; main da0cf3be, Go 1.27.5 (macos-26 CI)",
-      "verificationBoundary": "Native macOS CI fixtures and recovery smoke; undated live probe and doctor login check only. Multi-turn exact resume, real usage-limit capture, cross-account handoff, live outage, and service/reboot unverified."
+      "versionsTested": "Claude Code 2.1.318 (undated probe), looptender v0.2.0-v0.5.0-rc.1, Go 1.26.11; main da0cf3be, Go 1.27.5 (macos-26 CI); rehearsal build dcadc5d6 with Claude Code 2.1.354 on one Mac (first setup)",
+      "verificationBoundary": "Native macOS CI fixtures and recovery smoke; undated live probe and doctor login check; took over live from a Codex loop at a Codex limit and ran two turns (2026-12-25); assisted first setup with the first check at 168 s, one exact resume and completion (2026-12-26). A setup without help, longer runs, a real Claude limit, a move between two Claude accounts, switch-back, live outage, and service/reboot unverified."
     },
     {
       "platformId": "macos-arm64",
       "agentId": "codex",
       "agentName": "Codex headless",
       "tier": "tier-2",
-      "lastLiveRunDate": "",
-      "liveEvidenceLink": "",
-      "liveEvidenceLabel": "",
+      "lastLiveRunDate": "2026-12-25",
+      "liveEvidenceLink": "docs/live-account-journey.md#a-live-move-from-codex-to-claude-code-2026-12-25",
+      "liveEvidenceLabel": "Move at a real Codex limit (partial)",
       "fullWalkthroughPassed": false,
       "versionsTested": "Codex CLI (undated probe and rate-limit snapshot), looptender v0.2.0-v0.5.0-rc.1, Go 1.26.11; main da0cf3be, Go 1.27.5 (macos-26 CI)",
-      "verificationBoundary": "Native macOS CI fixtures and recovery smoke; undated live probe and app-server rate-limit snapshot only. Multi-turn exact resume, cross-account handoff, live outage, and service/reboot unverified."
+      "verificationBoundary": "Native macOS CI fixtures and recovery smoke; undated live probe and app-server rate-limit snapshot; one live move to Claude Code at a weekly limit already reached before the first turn. Multi-turn exact resume, a limit met during work, a second Codex account, switch-back, live outage, and service/reboot unverified."
     },
     {
       "platformId": "macos-arm64",

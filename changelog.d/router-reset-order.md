@@ -1,1 +1,0 @@
-- After a usage limit, the router now applies the same wait whichever answer it hears about first. A quiet conversation can return to its preferred subscription once the hold ends and its usage windows have room, including when the provider gives only a retry delay.

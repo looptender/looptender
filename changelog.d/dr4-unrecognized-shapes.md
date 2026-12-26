@@ -1,1 +1,0 @@
-- Count unrecognised Claude Code and Codex structured event types, enum values, and error codes in a bounded, sanitised `unrecognized-shapes.json` sidecar per loop while keeping every unrecognised error classified as `unknown`, and surface non-zero counts in `looptender status` and `looptender status --json`.

@@ -1,1 +1,0 @@
-- Run the offline release install script tests (`scripts/install-test.sh` on Linux and macOS), container recipe and entrypoint tests (`packaging/container/container-test.sh` on Linux), and upstream drift canary unit tests (`scripts/upstream-canary-test.py` on Linux) in the `Other checks` job of `Checks`.

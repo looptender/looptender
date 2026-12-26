@@ -1,1 +1,0 @@
-- Keep recovered activity totals marked as lower bounds in Studio, classic and `status` when a daily summary contains messages of an unrecognized type.

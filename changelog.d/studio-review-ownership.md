@@ -1,1 +1,0 @@
-- Studio keeps late replies from replacing the current review or clearing a newer Work draft. Closing a review cannot undo a confirmation already sent. Closing a sign-in dialog requests cancellation only for its pending attempt. Studio distinguishes cancellation from a completed sign-in, a refused request or an uncertain result.

@@ -1,1 +1,0 @@
-- Added `action: "pause_usage_updates"` on Studio API v2 `/s/<segment>/api/v2/accounts/prepare` and `/confirm` to pause automatic account usage updates (including default-on updates) through the existing local person-only review and polling-state guards while preserving saved quota evidence and timestamps.

@@ -1,1 +1,0 @@
-- CI: the three race partitions of the command package are balanced again, with weights taken from eight recent passing merge queue runs, and the command is compiled without the race detector before each partition's 600-second budget starts instead of inside it. No test, assertion or budget changed. `scripts/ci-race.py weights` now refuses logs with failed or unfinished tests.

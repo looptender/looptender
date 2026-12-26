@@ -1,1 +1,0 @@
-- Fix: starting a lane from Studio Work, or a successor lane from **Checkpoint & handoff**, on a metered route of the standard list was not refused, because the route's billing was lost on the way. It is now refused before the review, as [API routes](docs/api-routes.md) says, and the default lane route skips metered routes.

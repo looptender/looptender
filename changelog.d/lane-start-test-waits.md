@@ -1,1 +1,0 @@
-- The test that checks the working agreement in a requested lane's brief now waits for the lane's turn wrapper to exit before its temporary folder is removed. The wrapper still wrote there after the start was confirmed, so the test sometimes failed with `directory not empty`. No product behaviour changed.

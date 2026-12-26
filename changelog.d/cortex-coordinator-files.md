@@ -1,1 +1,0 @@
-- `cortex init --coordinator-files` creates a coordinator's five memory files (`MEMORY.md`, `PROJECT.md`, `coordinator-takeover.md` with a Current block, `coordinator/WORK.md`, `coordinator/DECISIONS.md`) and `shared-owner-rules-record.md` for read receipts, with headings only, and never overwrites one that is there. `MEMORY.md` links the shared rules file when it exists.

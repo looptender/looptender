@@ -1,1 +1,0 @@
-- The README now starts with an index, installation steps and a guide to your first loop. The installation and availability guides link to the release archives and checksum instructions, and the Go install command selects a released version.

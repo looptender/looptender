@@ -1,1 +1,0 @@
-- Propagate structured `resetsAt` timestamps from rejected Claude Code `rate_limit_event` objects through `runner.Reading` (`Headless.Observe`) and `runner.ProbeVerdict` (`probe.Run`) into `decide.Observation.ResetsAt` and `probe.Result.ResetsAt`, while leaving `ResetsAt` unset on healthy turns/probes and on P8 `refused`/`restricted` errors.

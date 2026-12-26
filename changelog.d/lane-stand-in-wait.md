@@ -1,1 +1,0 @@
-- Tests: the scenario suite waits, for up to 30 seconds, for a lane that a check started before it decides whether a stand-in agent ended early. A slow stand-in no longer stops a scenario with `ENVIRONMENT FAILURE`, and one that is killed is still reported.
