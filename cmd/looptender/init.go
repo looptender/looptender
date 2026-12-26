@@ -240,6 +240,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	visited := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
 	o.goalGiven = visited["with-goal"]
+	if provider := strings.TrimSpace(o.provider); initLooksLikeThread(provider) {
+		e.errf("init: --provider: %v; give the thread with --thread; no setup written", initThreadAsProvider(provider))
+		return exitUsage
+	}
 	for _, f := range []string{"stall-after", "wake-every", "backoff", "interval", "max-nudges", "max-reprompts"} {
 		o.limitsGiven = o.limitsGiven || visited[f]
 	}
@@ -671,7 +675,7 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 		if err := checked("thread", "Existing BB thread ID (bb status in that thread shows it)", &o.thread, "", initRequired("enter the thread ID; bb status in that thread shows it")); err != nil {
 			return err
 		}
-		if err := checked("provider", "Existing thread provider label (for example claude-code or codex)", &o.provider, "", initRequired("enter the thread's provider label, for example claude-code or codex")); err != nil {
+		if err := collectFullProvider(e, o, p, lookPath, visited); err != nil {
 			return err
 		}
 		if !visited["account"] {
