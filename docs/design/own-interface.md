@@ -247,6 +247,10 @@ page uses, and `expired.js`, which the expired-session page uses. `index.html`,
 not wait for Studio on Windows. `dock` stays there, read-only, until v0.7.0. The
 findings below come from reading the source; nothing was run on Windows for them.
 
+What is left after that decision, and a proposed order for removing it in
+v0.7.0, is in [What is left of the old panel](old-panel-removal.md), which
+waits for the owner's answers.
+
 `looptender panel` and `looptender studio` refuse to open on Windows. Studio's
 page has no code tied to one operating system. The process that serves it needs:
 
