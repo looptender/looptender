@@ -19,6 +19,10 @@ type routerSummary struct {
 	path         string
 }
 
+type foreignFront struct{ problem, fix string }
+
+func (f foreignFront) text() string { return f.problem + ". " + f.fix }
+
 func routerDirectText(n int) string {
 	what := "1 settings file was"
 	if n != 1 {
@@ -52,6 +56,9 @@ func doctorRouter(ctx context.Context, r *doctorReport, dir string, offline bool
 	}
 	for _, p := range found.Problems {
 		r.add("router.front", "warning", "Account router: "+p+".", "Inspect with `looptender router service status`. "+routerDirectNow)
+	}
+	for _, f := range found.Foreign {
+		r.add("router.front", "warning", "Account router: "+f.problem+".", f.fix+".")
 	}
 	if s.DirectCount > 0 {
 		fix := "See each file and the command that points it at the router again with `looptender router status`."

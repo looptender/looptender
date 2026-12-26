@@ -4,12 +4,8 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
-	"encoding/json"
 	"flag"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -898,36 +894,6 @@ func routerEntryLabel(entries []accounts.Entry, id string) string {
 		}
 	}
 	return id
-}
-
-func routerFrontAnswers(ctx context.Context, frontURL, certFile string) bool {
-	tr := &http.Transport{Proxy: nil, DisableKeepAlives: true}
-	if strings.HasPrefix(frontURL, "https://") {
-		pem, err := os.ReadFile(certFile)
-		if err != nil {
-			return false
-		}
-		roots := x509.NewCertPool()
-		if !roots.AppendCertsFromPEM(pem) {
-			return false
-		}
-		tr.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
-	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, frontURL+front.HealthPath, nil)
-	if err != nil {
-		return false
-	}
-	resp, err := (&http.Client{Transport: tr}).Do(req)
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-	var body struct {
-		Front int `json:"front"`
-	}
-	return resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body) == nil && body.Front == front.Protocol
 }
 
 func routerJoinAfterConnect(id, provider string) string {

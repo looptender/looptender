@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -49,6 +50,8 @@ const (
 	frontAnswers
 	frontNotAnswering
 	frontHeldByOther
+	frontOtherFolder
+	frontUnidentified
 )
 
 type frontTarget struct {
@@ -69,6 +72,7 @@ type pointerCheckResult struct {
 	Direct   int
 	Silent   []string
 	Problems []string
+	Foreign  []foreignFront
 }
 
 func (r *pointerCheckResult) add(t frontTarget, v frontVerdict) {
@@ -138,6 +142,21 @@ func (c pointerChecker) check(ctx context.Context, dir string) pointerCheckResul
 	if len(targets) == 0 {
 		return pointerCheckResult{}
 	}
+	if c.observe {
+		out := pointerCheckResult{}
+		for _, t := range targets {
+			v := checkFront(ctx, dir, t, pointerProbeLimit)
+			if problem, fix := foreignFrontAdvice(dir, t, v); problem != "" {
+				out.Foreign = append(out.Foreign, foreignFront{problem, fix})
+				continue
+			}
+			out.add(t, v)
+		}
+		if ctx.Err() != nil {
+			return pointerCheckResult{}
+		}
+		return out
+	}
 	verdicts, failing := map[frontTarget]frontVerdict{}, false
 	for _, t := range targets {
 		verdicts[t] = c.probe(ctx, t)
@@ -148,13 +167,6 @@ func (c pointerChecker) check(ctx context.Context, dir string) pointerCheckResul
 	}
 	if _, err := os.Lstat(filepath.Join(dir, pointerCheckFileName)); !failing && os.IsNotExist(err) {
 		return pointerCheckResult{}
-	}
-	if c.observe {
-		out := pointerCheckResult{}
-		for _, t := range targets {
-			out.add(t, verdicts[t])
-		}
-		return out
 	}
 	l, err := lock.AcquireNamed(dir, pointerLockName)
 	if errors.Is(err, lock.ErrHeld) {
@@ -295,43 +307,46 @@ func writePointerCheck(dir string, f pointerCheckFile) error {
 }
 
 func probeFront(ctx context.Context, t frontTarget) frontVerdict {
+	v, _ := askFront(ctx, t, pointerProbeLimit)
+	return v
+}
+
+func askFront(ctx context.Context, t frontTarget, limit time.Duration) (frontVerdict, front.Health) {
+	var health front.Health
 	if validateLoopbackURL(t.url) != nil {
-		return frontUnknown
+		return frontUnknown, health
 	}
 	tr := &http.Transport{Proxy: nil, DisableKeepAlives: true}
 	if strings.HasPrefix(t.url, "https://") {
 		pem, err := os.ReadFile(t.trust)
 		roots := x509.NewCertPool()
 		if err != nil || !roots.AppendCertsFromPEM(pem) {
-			return frontUnknown
+			return frontUnknown, health
 		}
 		tr.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
 	}
-	limited, cancel := context.WithTimeout(ctx, pointerProbeLimit)
+	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	connected := false
 	limited = httptrace.WithClientTrace(limited, &httptrace.ClientTrace{ConnectDone: func(_, _ string, err error) { connected = connected || err == nil }})
 	req, err := http.NewRequestWithContext(limited, http.MethodGet, t.url+front.HealthPath, nil)
 	if err != nil {
-		return frontUnknown
+		return frontUnknown, health
 	}
 	client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
-		return failedProbe(ctx, err, connected)
+		return failedProbe(ctx, err, connected), health
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if err != nil {
-		return failedProbe(ctx, err, connected)
+		return failedProbe(ctx, err, connected), health
 	}
-	var body struct {
-		Front int `json:"front"`
+	if resp.StatusCode == http.StatusOK && json.Unmarshal(raw, &health) == nil && health.Front > 0 {
+		return frontAnswers, health
 	}
-	if resp.StatusCode == http.StatusOK && json.Unmarshal(raw, &body) == nil && body.Front > 0 {
-		return frontAnswers
-	}
-	return frontHeldByOther
+	return frontHeldByOther, health
 }
 
 func failedProbe(ctx context.Context, err error, connected bool) frontVerdict {
@@ -374,7 +389,11 @@ func observeRouterPointers(ctx context.Context, flagDir string) pointerCheckResu
 	if err != nil {
 		return pointerCheckResult{}
 	}
-	return newPointerChecker(true).check(ctx, dir)
+	out := newPointerChecker(true).check(ctx, dir)
+	if f, ok := foreignServiceFront(ctx, dir); ok && !slices.Contains(out.Foreign, f) {
+		out.Foreign = append(out.Foreign, f)
+	}
+	return out
 }
 
 func superviseRouterPointers(e env) {
