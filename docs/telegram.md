@@ -102,10 +102,18 @@ The card keeps its buttons few and short, so it does not fill the screen:
 
 - **One loop.** The card shows that loop's buttons: **Pause** and
   **Resume…** on one row, **Stop** alone on the next, then **Refresh**. A button
-  appears only when its action applies. The labels carry no loop name.
-- **Several loops.** The card is a numbered list with one button per loop that
-  has an action, labelled with its number and a shortened name, at most three
-  to a row. Tapping one changes the same card to that loop's buttons, with
+  appears only when its action applies. The labels carry no loop name. When
+  there is no **Resume…**, the card says why in fixed words: the loop is
+  archived, another loop has taken over its work, its supervision is turned
+  off, it is not held, or its status could not be read. A picked card then
+  points to **All loops**, and a card in a loop's topic to `/status` in the
+  main chat.
+- **Several loops.** In the main chat `/status` always answers with the list
+  when more than one loop is registered, even when only one could be read in
+  time. The card is a numbered list with one button per loop that has an
+  action, or that has none because it was superseded or turned off. A button
+  is labelled with the loop's number and a shortened name, at most three to a
+  row. Tapping one changes the same card to that loop's buttons, with
   **All loops** to go back. Picking is navigation only: the loop's buttons are
   the same Pause, Stop and Resume… controls as before, with the same digest,
   ticket and age checks. A pick is refused unless it comes from a status card
@@ -117,6 +125,23 @@ The card keeps its buttons few and short, so it does not fill the screen:
   buttons already carry the full id). Archived loops and names held by one
   live loop add nothing. A pick names one registration, never a
   name, and a registration the registry lists twice is refused.
+- **Order.** Loops waiting for a person come first (held by await-user, or
+  with a coordinator start whose outcome is unclear), then the other live
+  loops, then archived ones; within each group they are in loop ID order. The
+  order is set from each loop's saved control and archive records before the
+  limit of 16 is applied, so an archived loop takes no place from a live one.
+  If those records cannot all be looked at within 150 ms, the rest count as
+  live. A loop whose checks are overdue is marked in its row and is not moved up.
+- **Archived loops.** Their row and card say `archived` in place of the hold's
+  state, still list the holds, and leave out how fresh the checks are.
+  **Pause** and **Resume…** are not offered, since an archived loop is already
+  held or turned off and cannot be resumed. **Stop** stays until the loop is stopped: a saved
+  stop is still carried out on an archived loop by a daemon that has not exited
+  yet or by a scheduler's `tick`
+  ([archiving](operations.md#archiving-a-loop)), and ends the agent's running
+  turn.
+- **Names.** Rows and cards name a loop by its loop ID, as alerts do
+  ([naming](project-work.md)), not by its shown name.
 - **One live card.** When `/status` (or `/loops`) sends a new card, the poller
   removes the buttons from the card it sent before in that chat or topic and
   leaves its text. If Telegram does not confirm that edit, nothing is retried:
@@ -145,7 +170,7 @@ loop daemon or calling a provider. The existing poll `--offline` flag remains
 accepted for compatibility; status cards always skip daemon challenges.
 Local disk warnings can include filesystem
 measurements. The card shows its update time, per-loop freshness and coverage:
-at most 16 registrations are examined in deterministic order, with unavailable,
+at most 16 registrations are examined, in the order above, with unavailable,
 not-examined and length-omitted counts. This is not a complete inventory when
 coverage is limited, and does not certify daemon or provider connectivity.
 Collection and scope revalidation have a cooperative 500 ms budget; an expired
@@ -269,7 +294,7 @@ description text.
 
 ## Resume from the phone
 
-- `/status` offers **Resume…** only for a held loop that a resume would start again: not for one superseded, disabled or archived. It also surfaces redacted flags for observed (`sessionpipe`) targets, active usage-limit waits, explicit waits, overdue checks, and low disk space.
+- `/status` offers **Resume…** only for a held loop that a resume would start again: not for one superseded, disabled or archived, whose card says so instead. It also surfaces redacted flags for observed (`sessionpipe`) targets, active usage-limit waits, explicit waits, overdue checks, and low disk space.
 - The review lists each hold it would clear and who set it, in fixed words: a person, the loop's own agent, another BB thread, a local client (the menu, the panel or Telegram), a check by the supervisor, or someone the records do not show (from the incident history). It never carries the hold's note: the note is free text and the Bot API is not end-to-end encrypted; when there is one, the review says to see it on the computer.
 - The review's button reads **Confirm resume NAME**, with the loop's name shortened to 16 characters. A loop that was stopped or marked finished takes a second tap instead: the review's **Start again…** button only asks, and a separate message, "This loop was stopped. Start it again?" (or "marked finished"), carries the confirmation on its **Yes, start NAME again** button. The restart confirmation record is written atomically (`0600`) with the ticket's expiry and cleared automatically when expired, superseded, or consumed. An await-user or a pause alone is resumed with one **Confirm resume NAME**.
 - When the resume gives the loop [a fresh no-progress limit](operations.md#a-persons-resume-renews-the-no-progress-limit), the review (or the start-again question) says so with the limit's length, and so does the reply after it. Other loop-wide limits stay as they were.
