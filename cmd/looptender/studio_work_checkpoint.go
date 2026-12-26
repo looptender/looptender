@@ -805,7 +805,7 @@ func (s *studioAPI) confirmWorkCheckpoint(ctx context.Context, loopKey, laneID s
 
 func (s *studioAPI) serveWorkCheckpointPost(w http.ResponseWriter, r *http.Request, h *panelHandler, loopKey, laneID, step, session string) {
 	if h.changes == nil {
-		http.Error(w, "refused: this panel is read-only; open Studio from a plain terminal or relaunch LooptenderMenu from Finder", http.StatusForbidden)
+		http.Error(w, studioReadOnlyRefusal(), http.StatusForbidden)
 		return
 	}
 	if subtle.ConstantTimeCompare([]byte(r.Header.Get(panelFormHeader)), []byte(h.changes.prepareValue(session))) != 1 {

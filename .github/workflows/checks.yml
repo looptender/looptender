@@ -256,6 +256,15 @@ jobs:
             TestStudioCLIWindowsUnsupported
             TestStudioCLIClassicGuidance
         run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^(TestStudioCLIHelpDocumentsStudioAndRemote|TestStudioCLIRemoteUntouched|TestStudioCLIRefusesClassicAndBadPositional|TestStudioCLIDelegatesOfflineList|TestStudioCLIWindowsUnsupported|TestStudioCLIClassicGuidance)$' -count=1
+      - name: Verify the built program serves read-only Studio on Windows
+        if: steps.scope.outputs.scope != 'docs'
+        env:
+          CI_GO_EXPECT_PASS: |
+            TestStudioProgramOnWindows
+            TestStudioTerminalServesReadOnlyUntilCancelled
+            TestStudioTerminalStopsWhenUnused
+            TestStudioTerminalRefusesWhatWindowsLacks
+        run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^(TestStudioProgramOnWindows|TestStudioTerminalServesReadOnlyUntilCancelled|TestStudioTerminalStopsWhenUnused|TestStudioTerminalRefusesWhatWindowsLacks)$' -count=1
       - name: Verify file privacy and the documented refusals on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -v ./internal/testaccess ./cmd/looptender -run '^(TestReadOnlyFolderRefusesNewRemovedAndRenamedFiles|TestPrivateAcceptsWhatAProgramCreatesForItself|TestPrivateRefusesAFileSharedOnItsOwnOnWindows|TestARecordIsOnlyAsPrivateAsItsFolderOnWindows|TestMemoryImportUnsupported|TestTurnAuditMemoryUnsupported|TestCoordinatorRenameUnsupported|TestInheritedBillingFixPerSystem)$' -count=1
