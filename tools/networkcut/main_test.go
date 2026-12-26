@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/tools/networkcut/cut"
 )
@@ -47,6 +48,38 @@ func TestUnusableCommandsExitTwo(t *testing.T) {
 		var out, errs bytes.Buffer
 		if code := run(cut.Cutter{System: cut.Host()}, args, &out, &errs); code != 2 || errs.Len() == 0 {
 			t.Errorf("%v: exit %d, %q", args, code, errs.String())
+		}
+	}
+}
+
+type ordinaryMachine struct{}
+
+func (ordinaryMachine) Virtual() (bool, error)                        { return false, nil }
+func (ordinaryMachine) MachineID() (string, error)                    { return "", nil }
+func (ordinaryMachine) Superuser() bool                               { return false }
+func (ordinaryMachine) RootOwned(string) error                        { return nil }
+func (ordinaryMachine) Run(string, ...string) (string, string, error) { return "", "", nil }
+func (ordinaryMachine) CopySelf(string) error                         { return nil }
+func (ordinaryMachine) Now() time.Time                                { return time.Time{} }
+func (ordinaryMachine) Sleep(time.Duration)                           {}
+
+func TestRunRefusesBeforeItStartsAnything(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "run")
+	for want, args := range map[string][]string{
+		"run needs --model":             {"run", "--out", out},
+		`"example" is none of them`:     {"run", "--model", "example-model", "--legs", "idle,example", "--out", out},
+		"each run needs a new folder":   {"run", "--model", "example-model", "--out", t.TempDir()},
+		"unexpected argument":           {"run", "--model", "example-model", "extra"},
+		"refused: ":                     {"run", "--model", "example-model", "--out", out},
+		"flag provided but not defined": {"run", "--model", "example-model", "--provider", "example"},
+		"not a virtual machine":         {"allowed"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := run(cut.Cutter{System: ordinaryMachine{}}, args, &stdout, &stderr); code != 2 || !strings.Contains(stderr.String(), want) {
+			t.Errorf("%v: exit %d, want 2 and %q\n%s%s", args, code, want, &stdout, &stderr)
+		}
+		if _, err := os.Stat(out); err == nil {
+			t.Fatalf("%v left an evidence folder", args)
 		}
 	}
 }

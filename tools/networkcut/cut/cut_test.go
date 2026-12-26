@@ -320,3 +320,36 @@ func TestRestartedWatchFinishesACutThatDiedHalfway(t *testing.T) {
 	}
 	m.restored(t)
 }
+
+func TestAllowedAppliesTheChecksOfCut(t *testing.T) {
+	m := newMachine(t)
+	if err := m.cutter.Allowed(); !errors.Is(err, ErrNotAllowed) {
+		t.Fatalf("an unmarked machine: %v", err)
+	}
+	if err := m.cutter.Allow(); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.cutter.Allowed(); err != nil {
+		t.Fatalf("a marked machine: %v", err)
+	}
+	m.id = "00000000-0000-4000-8000-00000000000b"
+	if err := m.cutter.Allowed(); !errors.Is(err, ErrNotAllowed) {
+		t.Fatalf("a copy of a marked machine: %v", err)
+	}
+	m.id = "00000000-0000-4000-8000-00000000000a"
+	m.owned = false
+	if err := m.cutter.Allowed(); !errors.Is(err, ErrNotAllowed) {
+		t.Fatalf("a mark another user can write: %v", err)
+	}
+	m.owned, m.root = true, false
+	if err := m.cutter.Allowed(); !errors.Is(err, ErrNotRoot) {
+		t.Fatalf("without sudo: %v", err)
+	}
+	m.root, m.virtual = true, false
+	if err := m.cutter.Allowed(); !errors.Is(err, ErrNotVirtual) {
+		t.Fatalf("an ordinary machine: %v", err)
+	}
+	if len(m.calls) != 0 {
+		t.Errorf("the check changed something: %q", m.calls)
+	}
+}

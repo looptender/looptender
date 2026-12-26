@@ -9,10 +9,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"time"
 
 	"github.com/looptender/looptender/tools/networkcut/cut"
 	"github.com/looptender/looptender/tools/networkcut/evidence"
+	"github.com/looptender/looptender/tools/networkcut/live"
 )
 
 const usage = `usage:
@@ -20,9 +22,13 @@ const usage = `usage:
   networkcut cut --minutes N       cut this machine's network for N minutes, 1 to 120 (sudo)
   networkcut stop                  restore the network now (sudo)
   networkcut status                show whether a cut is active (sudo)
+  networkcut allowed               say whether cut would be allowed here, by cut's own checks (sudo)
   networkcut snapshot --step before|during|after --config FILE --looptender FILE --out FILE
   networkcut judge --leg idle|failed-turn|pause|stop --snapshots FILE --runs FILE --report FILE
-                   [--cuts FILE] [--lanes N] [--retry-lanes]`
+                   [--cuts FILE] [--lanes N] [--retry-lanes]
+  networkcut run --model MODEL     run the legs one after another in a machine you prepared, judge each and print one table
+                   [--legs idle,failed-retried,failed-alone,pause,stop] [--out DIR] [--looptender FILE] [--bb FILE]
+                   [--outside-a-virtual-machine]`
 
 func main() {
 	os.Exit(run(cut.Cutter{System: cut.Host(), Paths: cut.DefaultPaths}, os.Args[1:], os.Stdout, os.Stderr))
@@ -72,6 +78,12 @@ func run(c cut.Cutter, args []string, stdout, stderr io.Writer) int {
 				fmt.Fprintln(stdout, "No cut is active.")
 			}
 		}
+	case "allowed":
+		if err = parse(fs, args[1:]); err == nil {
+			if err = c.Allowed(); err == nil {
+				fmt.Fprintln(stdout, "This machine's network may be cut.")
+			}
+		}
 	case "watch":
 		if err = parse(fs, args[1:]); err == nil {
 			err = c.Watch()
@@ -80,6 +92,8 @@ func run(c cut.Cutter, args []string, stdout, stderr io.Writer) int {
 		err = snapshot(fs, args[1:], stdout)
 	case "judge":
 		pass, err = judge(fs, args[1:], c.Paths.Log, stdout)
+	case "run":
+		return legs(c, fs, args[1:], stdout, stderr)
 	default:
 		fmt.Fprintln(stderr, usage)
 		return 2
@@ -190,4 +204,57 @@ func read[T any](path string, parse func([]byte) (T, error)) (T, error) {
 		return none, err
 	}
 	return parse(raw)
+}
+
+func legs(c cut.Cutter, fs *flag.FlagSet, args []string, stdout, stderr io.Writer) int {
+	names := fs.String("legs", "", "")
+	model := fs.String("model", "", "")
+	looptender := fs.String("looptender", "looptender", "")
+	bb := fs.String("bb", "bb", "")
+	out := fs.String("out", "", "")
+	outside := fs.Bool("outside-a-virtual-machine", false, "")
+	refuse := func(err error) int {
+		fmt.Fprintln(stderr, "networkcut:", err)
+		return 2
+	}
+	if err := parse(fs, args); err != nil {
+		return refuse(err)
+	}
+	chosen, err := live.Choose(*names)
+	if err != nil {
+		return refuse(err)
+	}
+	if *model == "" {
+		return refuse(errors.New("run needs --model, the model the thread and every lane use"))
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return refuse(err)
+	}
+	if *out == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return refuse(err)
+		}
+		*out = filepath.Join(home, "networkcut-runs", time.Now().UTC().Format("20060102T150405Z"))
+	}
+	if _, err := os.Lstat(*out); err == nil {
+		return refuse(fmt.Errorf("%s already exists; each run needs a new folder", *out))
+	}
+	host := live.NewHost(c, self, *looptender, *bb, *model)
+	defer host.Close()
+	ctx, stop := live.Notify(context.Background())
+	defer stop()
+	r := live.Runner{Bench: host, Out: stdout, Dir: *out, Poll: live.Poll, OutsideMachine: *outside}
+	outcomes, err := r.Run(ctx, chosen)
+	if errors.Is(err, live.ErrNotReady) {
+		return 2
+	}
+	if err != nil {
+		code := refuse(err)
+		if outcomes == nil {
+			return code
+		}
+	}
+	return live.ExitCode(outcomes)
 }
