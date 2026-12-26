@@ -519,7 +519,7 @@ Unless a row says otherwise, none of these is fixed. Each needs a decision or is
 | **No typed permission state.** A headless turn cannot wait for approval, and a denial is not reported as waiting on a person. | Headless Claude Code, Codex, Cursor | Matrix, permission prompts |
 | **A session the provider no longer has is not recognised.** It fails as `unknown` until the re-prompts are spent. | Headless Claude Code, Codex, Cursor | Reasoning from the code; not tested against a real expired session |
 | **Cursor reports every failure as `unknown`**, so it has no limits, no handoff and no probes. | Cursor | Matrix |
-| **Little live evidence for a headless loop** beyond probes: [one Codex loop moved to Claude Code](live-account-journey.md#a-live-move-from-codex-to-claude-code-2026-12-25) at a real limit and ran two turns there. No live check of an exact resume, a stop or a switch-back is recorded for Claude Code or Codex. | Headless Claude Code, Codex, Cursor | [integrations](integrations.md#agent-providers) |
+| **Little live evidence for a headless loop** beyond probes: [one Codex loop moved to Claude Code](live-account-journey.md#a-live-move-from-codex-to-claude-code-2026-12-25) at a real limit and ran two turns there, and [one Claude Code loop](release-verification.md#first-supervised-loop-timed-2026-12-26) resumed its session once and completed. No live check of a stop or a switch-back is recorded for Claude Code or Codex, nor of an exact resume for Codex. | Headless Claude Code, Codex, Cursor | [integrations](integrations.md#agent-providers) |
 
 ## The adapter contract
 

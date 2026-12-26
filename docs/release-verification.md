@@ -608,13 +608,32 @@ Run each row separately with an explicitly selected build, scratch project, exis
 
 | Target | Required evidence | Current status |
 | --- | --- | --- |
-| BB | Two supervised turns, input/stop handling, completion after restart, elapsed onboarding time | Full current-build walkthrough outstanding; earlier live adapter/daemon checks are recorded in [integrations](integrations.md) |
-| Claude Code | Two turns in one resumed session plus the same holds and completion checks | Outstanding; fixtures do not establish live multi-turn compatibility |
+| BB | Two supervised turns, input/stop handling, completion after restart, elapsed onboarding time | Partly: [first setup and first wake, 2026-12-26](#first-supervised-loop-timed-2026-12-26); the loop could not be marked complete. The full walkthrough is outstanding; earlier live adapter/daemon checks are recorded in [integrations](integrations.md) |
+| Claude Code | Two turns in one resumed session plus the same holds and completion checks | Partly: [two turns in one resumed session, then completion, 2026-12-26](#first-supervised-loop-timed-2026-12-26). Pause, `await-user`, stop and a supervisor restart were not part of it |
 | Codex | Two turns in one resumed session plus the same holds and completion checks | Outstanding; live probes/limit observations do not establish this journey |
 | Separate accounts | Authorized handoff/switch-back with verified distinct existing account contexts | Partly: [one live move from Codex to Claude Code](live-account-journey.md#a-live-move-from-codex-to-claude-code-2026-12-25). Switch-back and two accounts of one provider are outstanding; the procedure is [live check: switch accounts at a limit and return](live-account-journey.md), rehearsed with stand-ins only; never exhaust quota to reach a limit |
 | Installed services | Native install/remove, login/reboot/sleep/network recovery and soak | Outstanding; requires separate platform lifecycle checks |
 
 Ownership conflicts and takeover are covered by the binary smoke check using fictional owners. BB transfer is implemented in v0.1.4 with separate fixtures, but live transfer remains unverified. Ownership takeover alone does not move a target or establish transfer acceptance.
+
+### First supervised loop, timed: 2026-12-26
+
+**Live, one try each, with help.** One person set up two loops on one Mac with Apple silicon and macOS 26.4, in a separate home folder. The coordinating agent supplied the commands, so this is not evidence of a first setup without help. The build was the rehearsal archive `keepgoing_0.0.0-rehearsal.dcadc5d6d088_darwin_arm64.tar.gz`, SHA-256 `a492d97cc9aa74b1dee0afe26c1d1c0c9201dea9dc73d554d37a4cd4026c3193`. The later rehearsal of [`11950078`](#v060-release-rehearsal) has the same product code. Times count from the start of setup; the target for the first confirmed check was 300 s.
+
+| | Headless Claude Code | Claude Code on a BB thread |
+| --- | --- | --- |
+| Versions | Claude Code 2.1.354, model `claude-haiku-5-5` | BB 0.52.0, model `claude-haiku-5-5`, permission mode `auto` |
+| Setup written | 89 s | Not recorded here: setup was restarted |
+| First confirmed check | 168 s | 236 s, with the first wake |
+| Supervised turns | 2; the second resumed the first one's session | 2 |
+| Task | Finished | The agent finished the task file |
+| Marked complete | Yes, at 787 s | **No:** `looptender complete` was refused in both turns |
+| After completion | Two later checks by new processes sent nothing | Not reached |
+
+- **Headless: passed.** It also supplies the two turns and resume that the [v0.6.0 plan](releases/v0.6.0-plan.md#2-exit-criteria) asks for (E2a).
+- **BB thread: not a pass.** Setup, the first check, the first wake and the agent's work succeeded. Completion did not. The 236 s include a delay from the test kit, whose environment lacked Node for the `bb` command, and a restarted setup. The likely cause of the refusal is a [known limit](setup.md#a-claude-code-bb-thread-may-be-refused).
+- **What was hard.** Capital letters in the loop's name were refused, and the long quoted start command was easy to copy wrong.
+- **Not covered.** A person without help, a second try, Codex, pause, `await-user`, stop, a supervisor restart, Linux and Windows.
 
 ## Publish a matching release
 

@@ -4,6 +4,8 @@
 
 ## 0.6.0 (RELEASE-DATE)
 
+- Known limit: the agent of a Claude Code BB thread that is not in Full Access may be unable to run `looptender complete` or `await-user`, so a finished loop is not marked complete. The [setup guide](docs/setup.md#a-claude-code-bb-thread-may-be-refused) says what happens and what a person can do. The release record adds the [first two timed live setups](docs/release-verification.md#first-supervised-loop-timed-2026-12-26) on a Mac, both with help: a headless loop completed, and a BB loop did not.
+
 - Fourteen privacy and data-handling statements in the security summary and the guides now say what the program does today. Among them: a follow-up question in Ask sends the earlier exchanges of that conversation, a webhook's redirect is followed for some reports, turning the router off can leave a changed file as it is, and usage updates are on by default after connecting an account.
 
 - CI: the macOS race suite runs its `cmd/looptender` tests as three shares, each with its own 8-minute limit, instead of one run under a single 8-minute limit. On 2026-12-25 a slow runner reached that limit with 1,049 of 1,114 tests finished and none hung, which dropped a docs-only pull request from the merge queue; passing runs that day used roughly 310 to 450 of the 480 seconds. Every test still runs under the race detector, a hung test still fails its share at 8 minutes, and each share now reports its time and five slowest tests.

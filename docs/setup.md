@@ -19,7 +19,7 @@ Setup detects `codex`, `claude`, `bb`, Grok Build's `agent` and Antigravity's `a
 1. The loop's name (default: the project directory's name). A name already set up is refused here, before the plan.
 2. The task and how to tell it is done.
 3. Which agent to keep going, chosen from a numbered list of the CLIs found. There is no default when more than one is found.
-4. For a BB thread, its ID. Setup asks BB for the thread (`bb thread show`, read only) to learn its provider. If BB cannot confirm the thread, setup says so and asks for the ID again, or for the provider label to continue without confirming it. Then, in a person's terminal, it asks whether to bring that conversation's context into project memory (default Not now; see below). For a headless Claude Code or Codex agent in a person's terminal, the fourth question is instead whether to [let it change files and finish](#let-a-headless-agent-edit-files) (default no; from v0.6.0).
+4. For a BB thread, its ID. Setup asks BB for the thread (`bb thread show`, read only) to learn its provider. If BB cannot confirm the thread, setup says so and asks for the ID again, or for the provider label to continue without confirming it. Then, in a person's terminal, it asks whether to bring that conversation's context into project memory (default Not now; see below). A Claude Code thread that is not in Full Access [may be unable to mark the loop complete](#a-claude-code-bb-thread-may-be-refused). For a headless Claude Code or Codex agent in a person's terminal, the fourth question is instead whether to [let it change files and finish](#let-a-headless-agent-edit-files) (default no; from v0.6.0).
 
 The project is the current directory; setup asks for one only when that is not a Git checkout with a commit. Everything else takes a default: the agent's current login and configured model, no other routes, a goal recorded from the task, and the standard limits. For a BB thread, no takeover by a new conversation is set up and BB is not asked about one; `--new-thread-provider` or `init --advanced` sets one up. The plan lists the defaults that were used once; a default replaced by a flag such as `--model` or `--fallback` is not listed. `looptender init --advanced` asks every question instead: task file, goal, account, model, quota group, model policy, standard route list, takeover, fallbacks and limits. A setup that continues another loop (`--succeeds`) always asks every question.
 
@@ -128,6 +128,16 @@ Checked on 2026-12-25 with Claude Code 2.1.354 on macOS and a real small model: 
 - **No sandbox named:** Codex's own default applies, which is read-only unless its `config.toml` names another.
 
 A real Codex on macOS was checked in both sandboxes with a stand-in model. A live Codex turn, and Codex's sandboxes on Linux and Windows, were not.
+
+<a id="a-claude-code-bb-thread-may-be-refused"></a>
+
+**Claude Code on a BB thread (known limit in v0.6.0).** When the thread's permission mode is not Full Access, the agent may be unable to run `complete` or `await-user`. It was seen on 2026-12-26 with BB 0.52.0 in the `auto` mode, where `complete` was refused in both turns ([record](release-verification.md#first-supervised-loop-timed-2026-12-26)).
+
+- **Likely cause.** BB's documentation says that it runs Claude Code's shell commands in its sandbox by default in every mode but Full Access. Both commands write to the loop's state folder, outside the project. This was read from the source and the documentation, not proved with a sandbox test.
+- **Nothing is recorded.** The loop is neither complete nor held, and supervision continues within its limits. `complete` may say that the request "does not come from the loop's current Codex session". That text is wrong here: only Codex loops can leave a request instead. `await-user` says that permission was denied.
+- **What a person can do.** Run the `complete` command from the loop's `prompt.md` in an ordinary terminal outside BB. It writes the state folder directly and does not need the thread. A loop with [assignment completion](assignments.md) also needs its review file. To hold the loop for a person instead, run `await-user` or `pause` there.
+
+A fix is planned after v0.6.0.
 
 If the agent cannot complete the loop, check the work and run `looptender complete` yourself, and set `--max-sends` or `--deadline` so the loop cannot run on. Do not make the state folder writable for the agent: it also holds the loop's stops, pauses and holds.
 
@@ -270,6 +280,8 @@ looptender init --non-interactive \
   --thread thr_example --provider codex \
   --project /projects/example-app --task-file /private/example-task.md
 ```
+
+A Claude Code thread that is not in Full Access [may be unable to mark the loop complete](#a-claude-code-bb-thread-may-be-refused).
 
 This records the supplied target; it does not verify the thread's identity, switch its model/login, or transfer another supervisor. Use [doctor](diagnostics.md) for target diagnostics. Existing loops can use the separate [BB transfer commands](transfer.md), released in v0.1.4 with fixture tests; live transfer verification remains open. v0.3.0+ also supports an [explicit provider change](transfer.md#explicit-provider-change) to an existing BB destination, preserving goal/history and budgets while adding awaiting-user. This CLI repair does not attach a manually created loop to the plugin, start supervision, migrate lanes or detect a handoff automatically. Review the destination labels/account settings before a person explicitly resumes and starts checks.
 
