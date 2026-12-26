@@ -224,7 +224,7 @@ func buildIdentityMatches(path string, want state.FileIdentity) bool {
 
 func (b *buildSession) fileRefusal(entry registry.Entry, path string, daemon daemonStatus) string {
 	if buildOS == "windows" {
-		return "On Windows the panel does not start; replace the file by hand when no check is running."
+		return "On Windows Looptender does not replace a build; replace the file by hand when no check is running."
 	}
 	info, err := os.Lstat(path)
 	switch {

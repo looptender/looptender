@@ -55,7 +55,7 @@ func studioTerminalCaller(lookup func(string) (string, bool), ancestors func() b
 }
 
 var studioTerminalAncestors = func() bool {
-	return peerChainAgent(systemPeerProcess{}, os.Getpid(), os.Getuid())
+	return peerChainAgent(studioTerminalProcesses, os.Getpid(), os.Getuid())
 }
 
 func studioReadOnlyRefusal() string {

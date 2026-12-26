@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"net"
 	"unicode/utf16"
 	"unsafe"
 
@@ -15,9 +14,9 @@ const (
 	peerMaxEnvironment = 4 << 20
 )
 
-type systemPeerProcess struct{}
+type terminalPeerProcess struct{}
 
-func peerPID(net.Conn) (int, bool) { return 0, false }
+var studioTerminalProcesses peerProcess = terminalPeerProcess{}
 
 type peerBasicInformation struct {
 	exitStatus, block, affinity, priority, pid, parent uintptr
@@ -58,7 +57,7 @@ func peerSameUser(process windows.Handle) (bool, error) {
 	return theirs.User.Sid.Equals(ours.User.Sid), nil
 }
 
-func (systemPeerProcess) parent(pid int) (int, int, error) {
+func (terminalPeerProcess) parent(pid int) (int, int, error) {
 	process, err := peerOpen(pid, windows.PROCESS_QUERY_LIMITED_INFORMATION)
 	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
 		return 0, peerAnotherAccount, nil
@@ -103,7 +102,7 @@ func peerLiveParent(pid int, childStarted int64) int {
 	return pid
 }
 
-func (systemPeerProcess) environ(pid int) ([]string, error) {
+func (terminalPeerProcess) environ(pid int) ([]string, error) {
 	process, err := peerOpen(pid, windows.PROCESS_QUERY_INFORMATION|windows.PROCESS_VM_READ)
 	if err != nil {
 		return nil, err
