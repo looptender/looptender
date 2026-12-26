@@ -84,11 +84,87 @@ Prompts, wakes and messages with line breaks are not affected: they are not
 arguments. This was tested on Windows Server 2022 with stand-in programs in the
 form npm installs, not with a real agent.
 
+## Studio on Windows
+
+From v0.7.0, `looptender studio` (or `looptender panel`) serves
+[Looptender Studio](dock.md) on Windows. Apart from [Ask](#ask), it is read-only.
+It runs in the terminal that started it:
+
+```powershell
+looptender studio
+```
+
+It opens your default browser. The address works once, within 30 seconds. After
+that the page needs the session cookie the address gave your browser, and a
+request from another site or for another host name is refused, as on macOS and
+Linux.
+
+The address is never on a command line. Looptender writes it into a small page in
+a new folder that only you, `SYSTEM` and the computer's administrators can open,
+and starts the browser with that page's path. It starts the browser's own program,
+not a command shell, and removes the page once it is used or 30 seconds have
+passed.
+
+It prints the address instead, with the reason, when:
+
+- you pass `--no-open`;
+- a BB thread or a supervised session started the command;
+- the terminal runs as administrator, because the browser would too;
+- the default browser could not be found, or did not start. A browser from the
+  Microsoft Store may be one of these.
+
+Open a printed address in a browser on the same computer. Press Enter in the
+terminal for a new one, also when a browser was started but no page opened.
+
+Press Ctrl-C to stop Studio. It also stops 30 minutes after the last page stops
+reading from it (`--idle` changes that). Stopping it leaves your loops running.
+
+Every change is refused in this Studio, except Ask's own settings and history:
+pause, stop and resume, accounts, routes, settings, schedules, approvals, away
+mode, skill documents, and starting lanes or coordinators. Use `looptender` commands in a terminal instead,
+for example `looptender pause`. Usage reads you already turned on for an account
+still run while Studio is open; `--offline` turns them off for that run.
+
+Changes need checks that do not exist on Windows yet: a channel that other
+accounts on the computer cannot use, and the operating system's presence check.
+Each needs its own security review.
+
+### Ask
+
+[Ask](ask.md) works in this Studio with a Claude Code program installed as
+`claude.exe` or, by npm, as `claude.cmd`. Its rules are those on macOS and Linux:
+one question at a time on the device, the daily cap, only Ask's own read-only
+tools, no session kept, and an unknown outcome shown and never retried. How they
+are kept on Windows:
+
+- **Only a person's Studio.** Ask is refused when the command, or any running
+  program that led to it under your account, carries a BB thread or supervised
+  session marker, or when Looptender cannot read that. As elsewhere, this is a
+  cooperative check, not proof of a person.
+- **Stopping ends everything.** The provider's program and every program it
+  starts belong to one Windows job from before their first instruction. All of
+  them end when the turn is stopped, reaches its time cap, loads another tool or
+  finishes, and when Studio ends for any reason, also when it is killed.
+- **One at a time.** A lock in Ask's folder covers every Studio you run, so two
+  terminals cannot ask at once or pass the daily cap together.
+- **The program.** Ask uses a program only when no account other than you,
+  `SYSTEM`, the administrators and Windows' own installer can change it or its
+  folder. It looks at the account's selected program, then on `PATH`, in
+  `.local\bin` and `.claude\local` in your profile, and in npm's folder.
+- **Instructions.** They have line breaks, which `cmd.exe` cannot take, so they
+  are passed in a file in the turn's own folder. Only you, `SYSTEM` and the
+  administrators can open that folder.
+
+Ask's answers never carry a prepared change here, because this Studio would refuse
+it. Pressing Ctrl-C or closing the terminal stops a running question; it is kept
+as stopped and counts toward the day.
+
 ## Not supported on Windows
 
 | What | What happens instead |
 | --- | --- |
-| Looptender Studio and `looptender panel` | They refuse to start. Use the read-only [`looptender dock`](dock.md). |
+| Changes from Looptender Studio | Studio is [read-only](#studio-on-windows) apart from Ask. `--allow-changes` starts nothing, and the page refuses every change. |
+| `status` and `stop` for `looptender studio` and `looptender panel` | They are refused: there is no background process. Press Ctrl-C in Studio's terminal. |
 | [Importing a conversation's context](cortex-import.md) into project memory | The request is refused and nothing is recorded. |
 | Comparing [turn audit](cortex-audit-turns.md) findings with project memory | The audit runs and says so. A finding already in memory is proposed again. |
 | Renaming a coordinator from the [names list](operations.md#one-name-per-line-of-work), and undoing it | The list gives the reason and offers no rename. Set a name with `looptender display-name`. |

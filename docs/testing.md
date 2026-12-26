@@ -509,7 +509,7 @@ Each failure of the second run has one cause:
 | macOS paths in a fixture, first counted as unsupported | 2 | 2 | 0 |
 | Unsupported: subscription switching ([Studio API](studio-api.md)) | 10 | 0 | 10 |
 | Unsupported: background services, Telegram's included ([services](services.md), [Windows](windows.md#not-supported-on-windows)) | 9 | 0 | 9 |
-| Unsupported: Studio, and the panel's socket and launch ([dock](dock.md), [Windows](windows.md#not-supported-on-windows)) | 10 | 0 | 10 |
+| Unsupported at that commit: Studio, and the panel's socket and launch ([dock](dock.md), [Windows](windows.md#not-supported-on-windows)) | 10 | 0 | 10 |
 | Unsupported: `usage-overhead` ([Windows](windows.md#not-supported-on-windows)) | 6 | 0 | 6 |
 | Unsupported: approving a local claim ([operations](operations.md#local-claim-enrollment-unreleased-macos-and-linux)) | 1 | 0 | 1 |
 | Unsupported: an owned schedule's leftover-process guard ([owned schedules](design/owned-schedules.md)) | 1 | 0 | 1 |
@@ -916,12 +916,52 @@ on a Windows runner. The step requires a pass for every selected test.
   the Windows refusal before usage validation.
 - Offline JSON listings from Studio and the panel agree on the number of
   fictional loops and the first loop’s key.
-- Local opening, including `--no-open`, status and stop refuse and point to
-  `looptender dock`. The Windows test uses the actual platform check.
+- Local opening, including `--no-open`, status and stop refused at that commit.
+  The Windows test uses the actual platform check.
 
-The local Studio UI remains unsupported on Windows. Socket operations and
+From v0.7.0, opening serves read-only Studio in the terminal. The same job then
+runs four more tests, and requires a pass for each:
+
+- [`TestStudioProgramOnWindows`](../cmd/looptender/studio_program_windows_test.go)
+  builds the program, starts `studio --read-only --offline` on fictional loops,
+  opens the printed address and reads Studio's pages. The same reads are refused
+  without the session, with another session, from another origin, for another
+  host and as a cross-site request. Thirteen change requests are refused. It
+  then sends the console's Ctrl-Break and requires exit code 0, a closed port
+  and unchanged loop files.
+- Three [terminal tests](../cmd/looptender/studio_terminal_test.go) run the same
+  checks inside the test process on every platform, and cover a new address on
+  Enter, stopping when unused, and the refused flags and subcommands.
+
+Two more steps in that job cover the browser and Ask, and require a pass for each
+test they name:
+
+- [`TestStudioProgramOpensAndAsksOnWindows`](../cmd/looptender/studio_terminal_windows_test.go)
+  builds the program and starts it with stand-ins for the browser and the
+  provider, both `.cmd` files. The browser gets only the path of a page that three
+  accounts can open, and the address is not printed. A question is answered from
+  the snapshot through the turn's own tool server. A second question at the same
+  time is refused. Ctrl-Break during a question ends the provider and what it
+  started, and the question is kept as stopped and counted.
+- The other tests in that file read a parent process's marker after a child hid
+  it, find the program registered for a made-up link type, and refuse a provider
+  that everyone can change.
+- [Open tests](../cmd/looptender/studio_terminal_open_test.go) run on every
+  platform: the address works once, an agent's session gets no browser and no Ask,
+  and a browser that does not start leaves the printed address.
+- [Process](../internal/proctree/proctree_windows_test.go),
+  [folder](../internal/owneronly/owneronly_windows_test.go) and
+  [Ask turn](../internal/ask/claude_run_windows_test.go) tests cover a stopped
+  turn, a time cap, a turn that loads another tool, a killed owner, and access
+  lists. [Device tests](../internal/ask/device_test.go) run two Studios against
+  one lock and one daily cap.
+
+The runner's terminal is an administrator's, so the start of the real default
+browser is not covered: only that it is refused there.
+
+No browser and no real loop was used. Socket operations and
 caller identity on a running panel are tested separately on Unix. These
-checks do not start a live loop, open a browser or verify a remote connection.
+checks do not start a live loop or a live provider, open a real browser or verify a remote connection.
 
 ## Studio repository link
 

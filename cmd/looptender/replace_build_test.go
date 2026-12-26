@@ -123,7 +123,7 @@ func TestBuildReplacementIsOfferedOnlyWhereSafe(t *testing.T) {
 		t.Errorf("%+v", c)
 	}
 	buildOS = "windows"
-	if c := offer(); c.Action != "" || !strings.Contains(c.Text, "On Windows") {
+	if c := offer(); c.Action != "" || !strings.Contains(c.Text, "On Windows Looptender does not replace a build") {
 		t.Errorf("%+v", c)
 	}
 	buildOS = "darwin"

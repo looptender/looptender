@@ -104,12 +104,8 @@ func TestStudioCLIRefusesClassicAndBadPositional(t *testing.T) {
 		}
 	}
 
-	wantCode, wantMessage := exitUsage, "status, stop, list or remote"
-	if !panelSupported() {
-		wantCode, wantMessage = exitFailed, "studio: "+panelUnsupported
-	}
 	var out, errs strings.Builder
-	if code := studioCommand(env{context.Background(), &out, &errs}, []string{"bogus"}); code != wantCode || out.Len() != 0 || !strings.Contains(errs.String(), wantMessage) {
+	if code := studioCommand(env{context.Background(), &out, &errs}, []string{"bogus"}); code != exitUsage || out.Len() != 0 || !strings.Contains(errs.String(), "status, stop, list or remote") {
 		t.Fatalf("studio bogus: code=%d out=%q err=%q", code, out.String(), errs.String())
 	}
 }
@@ -234,19 +230,19 @@ func TestStudioCLIWindowsUnsupported(t *testing.T) {
 		t.Cleanup(func() { panelSupported = prev })
 	}
 	if panelSupported() {
-		t.Fatal("expected local Studio to be unavailable on Windows")
+		t.Fatal("expected no panel process on Windows")
 	}
 
-	for _, args := range [][]string{{}, {"--no-open"}, {"status"}, {"stop"}} {
+	for _, args := range [][]string{{"status"}, {"stop"}} {
 		var out, errs strings.Builder
 		code := studioCommand(env{context.Background(), &out, &errs}, args)
-		if code != exitFailed || !strings.Contains(errs.String(), "has not been verified on Windows yet") || !strings.Contains(errs.String(), "looptender dock") || out.Len() != 0 {
+		if code != exitFailed || !strings.Contains(errs.String(), studioTerminalNoProcess) || out.Len() != 0 {
 			t.Fatalf("studio %v on unsupported platform: code=%d out=%q err=%q", args, code, out.String(), errs.String())
 		}
 	}
 
 	var out, errs strings.Builder
-	if code := studioCommand(env{context.Background(), &out, &errs}, []string{"--help"}); code != exitOK || !strings.Contains(out.String(), "Usage: looptender studio") {
+	if code := studioCommand(env{context.Background(), &out, &errs}, []string{"--help"}); code != exitOK || !strings.Contains(out.String(), "On Windows, Studio is read-only") {
 		t.Fatalf("studio --help on unsupported platform: code=%d out=%q err=%q", code, out.String(), errs.String())
 	}
 

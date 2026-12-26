@@ -1131,7 +1131,7 @@ The control record provides the start of the current hold. When a control change
 The renewal is saved in `progress.json` before the hold is cleared, so a restart keeps it, and a Resume that cannot save it changes no control. The format does not change: `changedAt` stays the last Git change, `heldNs` grows by the time spent, and `observedAt` becomes the time of the Resume. An older build that ignores `heldNs` counts from `changedAt` again and holds the loop at its next check.
 
 <a id="the-no-progress-limit-on-windows"></a>
-**On Windows, only Telegram's Resume renews the limit** (from v0.6.0, fixture-tested). Studio does not start there, no device can be paired there, and a terminal resume is not recognised as a person's. Resume from the paired [Telegram](telegram.md) chat counts. It needs `looptender telegram poll` running in an ordinary terminal, because the background service is only for macOS and Linux. The poller itself has not been tried on Windows.
+**On Windows, only Telegram's Resume renews the limit** (from v0.6.0, fixture-tested). Studio cannot resume a loop there (it does not start there before v0.7.0), no device can be paired there, and a terminal resume is not recognised as a person's. Resume from the paired [Telegram](telegram.md) chat counts. It needs `looptender telegram poll` running in an ordinary terminal, because the background service is only for macOS and Linux. The poller itself has not been tried on Windows.
 
 Without Telegram, do one of these and then run `looptender resume -c <config>`. None of them renews the limit, but the loop continues:
 

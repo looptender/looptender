@@ -66,7 +66,7 @@ func dockCommand(e env, args []string) int {
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Fprintln(e.stdout, "Usage: looptender dock [--port N] [--refresh 15s] [--stale-after 30m] [--directory private-registry] [--offline]")
-			fmt.Fprintln(e.stdout, "Serve a read-only page about every registered loop on 127.0.0.1 until interrupted, on Windows, where looptender panel and Studio do not run yet. Supervision is not affected.")
+			fmt.Fprintln(e.stdout, "Serve a read-only page about every registered loop on 127.0.0.1 until interrupted, on Windows. looptender studio serves Looptender Studio there, read-only. Supervision is not affected.")
 			fs.SetOutput(e.stdout)
 			fs.PrintDefaults()
 			return exitOK

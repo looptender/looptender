@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/billingenv"
+	"github.com/looptender/looptender/internal/proctree"
 	"github.com/looptender/looptender/internal/winbatch"
 )
 
@@ -73,6 +74,15 @@ func (j ClaudeCLI) Judge(ctx context.Context, system, prompt string, budgetUSD f
 		return reply, errors.New("claude reported an error")
 	}
 	return reply, nil
+}
+
+func runTree(cmd *exec.Cmd) error {
+	tree, err := proctree.Start(cmd)
+	if err != nil {
+		return err
+	}
+	defer tree.Close()
+	return cmd.Wait()
 }
 
 func SubscriptionOnlyEnv(environ []string) []string {
