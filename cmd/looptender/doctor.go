@@ -329,7 +329,7 @@ func doctor(e env, args []string, run doctorRun) int {
 			}
 			r.add("agent."+id+".session", status, s.Message, "")
 		}
-		workspace, resolvedBB, hostID := doctorAgentWithBB(e.ctx, &r, id, a, *offline, *timeout, run)
+		workspace, resolvedBB, hostID, permission := doctorAgentWithBB(e.ctx, &r, id, a, *offline, *timeout, run)
 		if r.Archived == nil {
 			doctorBillingEnvironment(&r, id, a, os.LookupEnv, billing)
 			doctorAccountBilling(&r, id, a)
@@ -338,6 +338,9 @@ func doctor(e env, args []string, run doctorRun) int {
 			doctorTaskAccess(&r, id, a, cfg.Loop)
 			doctorRequestFolder(&r, id, a, cfg.Loop.StateDir)
 			doctorCodexCompletion(&r, id, a, cfg.Loop.StateDir)
+			if a.BB != nil && a.BB.Thread != "" {
+				doctorBBCompletion(&r, id, permission, cfg.Loop.StateDir, *offline)
+			}
 		}
 		if a.BB != nil {
 			hasBB = true
@@ -737,11 +740,11 @@ func doctorFileMetadata(r *doctorReport, id, path string, directory bool, info o
 }
 
 func doctorAgent(ctx context.Context, r *doctorReport, id string, a config.Agent, offline bool, timeout time.Duration, run doctorRun) (workspace string) {
-	ws, _, _ := doctorAgentWithBB(ctx, r, id, a, offline, timeout, run)
+	ws, _, _, _ := doctorAgentWithBB(ctx, r, id, a, offline, timeout, run)
 	return ws
 }
 
-func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config.Agent, offline bool, timeout time.Duration, run doctorRun) (workspace, resolvedBBCLI, bbHostID string) {
+func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config.Agent, offline bool, timeout time.Duration, run doctorRun) (workspace, resolvedBBCLI, bbHostID string, permission bbThreadPermission) {
 	prefix := "agent." + id
 	var cli, accountKey, workdir string
 	var extraArgs []string
@@ -901,6 +904,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 			workspace = doctorBB(r, prefix+".target", a.BB.Thread, out, err)
 			if err == nil {
 				bbHostID = bb.ParseThreadHostID(out)
+				permission = readBBThreadPermission(out, a.BB.Thread, func() ([]byte, error) { return call(bbSandboxSettingArgs()...) })
 			}
 		}
 	} else if len(extraArgs) > 0 && (a.Claude == nil || !onlyAllowsTools(extraArgs)) {
@@ -921,7 +925,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		_, err := call("login", "status")
 		doctorCodexLogin(r, prefix+".login", err)
 	}
-	return workspace, resolvedBBCLI, bbHostID
+	return workspace, resolvedBBCLI, bbHostID, permission
 }
 
 func doctorBBConcurrencyLimit(ctx context.Context, r *doctorReport, stateDir string, hasBB, offline bool, timeout time.Duration, resolvedCLI, hostID string, run doctorRun) {

@@ -159,6 +159,15 @@ Two settings control it. "Put supervised threads in a sidebar section" turns pla
 
 Only the thread just put under supervision moves, and only once its setup is saved or its handoff approved. A preview moves nothing. No section is renamed or deleted, and a thread already in the "Looptender" section stays there. A child lane is not moved, because lanes follow their parent in the sidebar. A thread a person has already placed in a section stays there, and so does an archived thread. Attaching a registered loop or moving supervision here does not place the thread. Nothing is moved, archived, renamed or messaged when a loop is later superseded, paused, completed or removed: looptender never modifies the conversation it leaves, and archiving a retired coordinator stays a person's action (see [coordinating lanes](../../docs/coordinating-lanes.md)). Placement runs after setup returns, so it never fails or delays setup. A failure is written once per plugin session to the plugin's log.
 
+### Permission modes and finishing the task
+
+A loop ends when the thread's agent runs `looptender complete`, and waits for a person when it runs `looptender await-user`. Both write outside the thread's folder, so the thread's BB permission mode decides whether they work:
+
+- **Full Access:** expected to work.
+- **Accept Edits and Approve for me:** BB runs Claude Code's commands in its sandbox by default, which is expected to refuse both. Nothing is recorded or requested, and the loop keeps sending turns up to its send limit or deadline. Check the work and run `looptender complete` for the loop from an ordinary terminal, or pause it from the card.
+
+With a looptender build from v0.7.0, the setup's doctor results include this for the thread (`agent.primary.completion`), or say it is unknown. The plugin has no `complete` command, and never changes a thread's permission mode. See [which modes, and what to do](../../docs/operations.md#which-bb-permission-modes-let-a-thread-complete-its-loop).
+
 ### Recovery and verification limits
 
 - Failed/expired previews require a new preview. Changing task text or name clears the UI preview. Target/provider/environment changes require a new setup review; existing loops are never silently transferred.
