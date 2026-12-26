@@ -98,8 +98,8 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	if o.name == "" {
 		o.name = sessionpipeLoopName(session)
 	}
-	if o.name == "" || len(o.name) > 64 || strings.Trim(o.name, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" || o.name[0] == '-' {
-		return fail("name must be 1-64 lowercase letters, digits, or hyphens, starting with a letter or digit")
+	if err := initNameProblem(o.name); err != nil {
+		return fail("%v", err)
 	}
 	if _, _, ok := config.SplitSessionpipeRef(session); !ok {
 		return fail("--session must be <harness>:<id> as sessionpipe names the session, for example claude-code:8c132906-8c3f-4814-870a-afc3d05e1d2e")
