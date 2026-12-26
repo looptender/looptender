@@ -26,7 +26,7 @@ type initIdleSpacing struct {
 
 const (
 	setupIdleSpacingNote = "The 50-minute cap sits under an assumed one-hour prompt-cache lifetime; the saving is unmeasured."
-	setupIdleSpacingOn   = "Idle wakes: spaced when the previous one changed nothing looptender can see (progress.idle_spacing: first 10m0s, max 50m0s; no hold). " +
+	setupIdleSpacingOn   = "Idle wakes: spaced when no commit or tracked-file change is seen after the previous one; files Git does not track yet are not counted (progress.idle_spacing: first 10m0s, max 50m0s; no hold). " +
 		setupIdleSpacingNote + " Leave it out with --no-idle-spacing, or remove the key from the configuration later."
 	setupIdleSpacingOff      = "Idle wakes: not spaced (--no-idle-spacing): an idle session is woken at every eligible check. Add progress.idle_spacing to the configuration to space them."
 	setupIdleSpacingObserved = "Idle wakes: no spacing written: looptender only observes this session and sends it nothing, so there is no idle wake to space."
@@ -43,8 +43,8 @@ func setupIdleSpacing(declined, observed bool) (*config.IdleSpacing, initIdleSpa
 		initIdleSpacing{Written: true, First: setupIdleSpacingFirst.String(), Max: setupIdleSpacingMax.String(), Text: setupIdleSpacingOn}
 }
 
-const setupIdleSpacingComment = "# progress.idle_spacing was written by setup: an idle session whose last wake changed nothing\n" +
-	"# looptender can see is woken after 10m, then 20m, then 40m, then every 50m, instead of at every check.\n" +
+const setupIdleSpacingComment = "# progress.idle_spacing was written by setup: after an idle wake with no commit or tracked-file\n" +
+	"# change seen (files Git does not track yet are not counted), an idle session is woken after 10m, then 20m, then 40m, then every 50m, instead of at every check.\n" +
 	"# The 50m cap sits under an assumed one-hour prompt-cache lifetime; the saving is unmeasured.\n" +
 	"# Remove the key to wake at every check again. `idle_spacing: {}` means first 10m, max 2h.\n"
 

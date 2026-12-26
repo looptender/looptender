@@ -127,11 +127,20 @@ func TestStatusShowsARenewedSendAllowance(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "renewed 1 time(s), last at 2026-12-11T01:00:00Z by a transfer to a new owner; 23 attempts in all") || strings.Contains(out, "holding back idle wakes") {
 		t.Fatalf("%s %s", out, errs)
 	}
+	if err := state.Save(cfg.Loop.StateDir, state.File{LastCheck: &state.Check{At: at, Action: "none", Reason: decide.EarlierSendReserveReason}}); err != nil {
+		t.Fatal(err)
+	}
+	if !holdingIdleWakes(cfg.Loop.StateDir) {
+		t.Fatal("Studio does not recognise the wording an earlier build recorded")
+	}
+	if _, out, _ := f.run("status"); !strings.Contains(out, "holding back idle wakes") {
+		t.Fatalf("status does not recognise the wording an earlier build recorded: %s", out)
+	}
 	if err := state.Save(cfg.Loop.StateDir, state.File{LastCheck: &state.Check{At: at, Action: "none", Reason: decide.SendReserveReason}}); err != nil {
 		t.Fatal(err)
 	}
 	code, out, errs = f.run("status")
-	if code != 0 || !strings.Contains(out, "holding back idle wakes that changed nothing: the last 2 sends are kept for useful wakes") {
+	if code != 0 || !strings.Contains(out, "holding back idle wakes after no commit or tracked-file change was seen (files Git does not track yet are not counted): the last 2 sends are kept for useful wakes") {
 		t.Fatalf("%s %s", out, errs)
 	}
 	code, out, errs = f.run("status", "--json")

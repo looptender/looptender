@@ -53,7 +53,7 @@ type initSessionpipeReport struct {
 	IdleSpacing   initIdleSpacing  `json:"idleSpacing"`
 }
 
-func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io.Reader, visited map[string]bool, asJSON bool) int {
+func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io.Reader, visited map[string]bool, asJSON bool, lookPath func(string) (string, error)) int {
 	fail := func(format string, args ...any) int {
 		if o.memory != nil {
 			e.errf("init: memory setup inputs unavailable")
@@ -98,8 +98,8 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	if o.name == "" {
 		o.name = sessionpipeLoopName(session)
 	}
-	if o.name == "" || len(o.name) > 64 || strings.Trim(o.name, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" || o.name[0] == '-' {
-		return fail("name must be 1-64 lowercase letters, digits, or hyphens, starting with a letter or digit")
+	if err := initNameProblem(o.name); err != nil {
+		return fail("%v", err)
 	}
 	if _, _, ok := config.SplitSessionpipeRef(session); !ok {
 		return fail("--session must be <harness>:<id> as sessionpipe names the session, for example claude-code:8c132906-8c3f-4814-870a-afc3d05e1d2e")
@@ -199,12 +199,10 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		fmt.Fprintln(e.stdout, "Dry run: no files written.")
 		return exitOK
 	}
+	sh := currentShell(lookPath)
 	fmt.Fprintln(e.stdout, "Created private setup. Three steps to try it:")
-	fmt.Fprintln(e.stdout, "1. Once, at this computer's own terminal, tell sessionpipe to write the events file (looptender does not run this for you):")
-	fmt.Fprintf(e.stdout, "  %s\n", sink)
-	fmt.Fprintln(e.stdout, "2. Check the setup; each failed check says what to do next:")
-	fmt.Fprintf(e.stdout, "  %s\n", doctorCmd)
-	fmt.Fprintln(e.stdout, "3. Start supervision (nothing is ever sent to the session):")
-	fmt.Fprintf(e.stdout, "  %s\n", startCmd)
+	printInitStep(e.stdout, "1. Once, at this computer's own terminal, tell sessionpipe to write the events file (looptender does not run this for you):", sink)
+	printInitStep(e.stdout, "2. Check the setup; each failed check says what to do next:", sh.command(cfgPath, "doctor"))
+	printInitStep(e.stdout, "3. Start supervision (nothing is ever sent to the session):", sh.command(cfgPath, "start", "--foreground"))
 	return exitOK
 }
