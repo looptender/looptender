@@ -246,7 +246,27 @@ type LoopStatusItem struct {
 	CanPause       bool
 	CanStop        bool
 	CanResume      bool
+	Archived       bool
+	NoResume       string
 }
+
+const (
+	NoResumeArchived    = "archived"
+	NoResumeSuperseded  = "superseded"
+	NoResumeDisabled    = "disabled"
+	NoResumeNotHeld     = "not_held"
+	NoResumeUnavailable = "unavailable"
+)
+
+var noResumeWords = map[string]string{
+	NoResumeArchived:    "No Resume: this loop is archived. To resume it, unarchive it on the computer first.",
+	NoResumeSuperseded:  "No Resume: another loop has taken over this loop's work.",
+	NoResumeDisabled:    "No Resume: supervision is turned off for this loop. Turn it on at the computer.",
+	NoResumeNotHeld:     "No Resume: this loop is not held.",
+	NoResumeUnavailable: "No Resume: this loop's status could not be read.",
+}
+
+func NoResumeText(reason string) string { return noResumeWords[reason] }
 
 func onDevice(device string) string {
 	if dev := sanitizeInline(device); dev != "" {
@@ -287,6 +307,10 @@ func FormatStatusMessage(device string, items []LoopStatusItem, now time.Time) (
 		}
 		if state == "" {
 			state = "unknown"
+		}
+		if item.Archived {
+			state = "archived"
+			item.Overdue, item.Freshness = false, ""
 		}
 
 		var details []string
