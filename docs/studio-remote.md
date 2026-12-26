@@ -110,14 +110,39 @@ looptender studio remote forget
 revokes every paired device. You can remove the node in your tailnet's admin
 console at any time too.
 
-Remote actions are recorded, refusals included, with these exceptions. Not recorded: a request refused while sign-in is
-locked after repeated failures, a refused read of approvals or away mode, and
-a confirmation that could not begin. A record that cannot be written is
-dropped without a notice. Each record is one JSON line in `remote-audit.jsonl`
+Every remote action is recorded, refusals included: also a request refused
+while sign-in is paused after repeated failures, a refused read of approvals
+or away mode, and a confirmation that could not begin. If a record cannot be
+written, the action is not undone; `studio remote status` then says how many
+records were lost since serving started and when the latest was. In v0.6.0
+and earlier those three refusals were not recorded, and a record that could
+not be written was dropped without a notice. Each record is one JSON line in `remote-audit.jsonl`
 in Looptender's private `remote` directory: the time, the device, the tailnet
 login, the action and loop, the outcome and, for a refusal, the reason. Pairing,
 sign-in, revoking and confirming also record a short hash that identifies the
-passkey. No code, cookie, challenge or passkey is written there. At 1 MiB the file
+passkey. No code, cookie, challenge or passkey is written there.
+
+Repeated refusals are counted, so that a device that keeps retrying does not
+fill the audit. The first refusal is written at once. Further ones in the next
+minute with the same reason, tailnet login, device and passkey hash are
+counted, and the count is written as one more record whose `repeated` field
+says how many refusals it stands for, not counting the first. That record is
+written when the minute ends, before the next record of something else from
+that login, or when serving stops. Its time is when it was written. If the
+counted refusals were of different actions, its action is `several`; if they
+were for different loops, it names none. Only the first of them is then
+recorded with its own action and loop. A record without `repeated` stands for
+one event, and a reader that does not know the field can ignore it. Only
+refusals are counted this way: everything else has its own record.
+
+At most 64 combinations of reason and caller are counted at a time. When one
+more arrives, the oldest combination's count is written and its minute ends
+early, so nothing goes uncounted, but a repeat of it is written at once again.
+Counts not yet written are lost if serving is killed or the device loses
+power, at most a minute's worth. A count that cannot be written is one lost
+record in `studio remote status`, however many refusals it stood for.
+
+At 1 MiB the file
 is renamed to `remote-audit.jsonl.1`, which replaces the one before it. The audit
 is not protected against a program running under your account, which can delete or
 rewrite it. A pause, stop or resume made
