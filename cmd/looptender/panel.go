@@ -424,6 +424,7 @@ type panelOptions struct {
 	changes    bool
 	controls   bool
 	studioDir  string
+	noOpen     bool
 }
 
 func panelServerEnvironment() []string {
@@ -595,8 +596,8 @@ terminal. Starting or closing Studio leaves supervision unchanged.
 The old panel page is gone on macOS and Linux, and --classic is refused. To edit
 accounts or routes, run looptender studio --allow-changes from your own terminal.
 
-On Windows, Studio is read-only and runs in this terminal until Ctrl-C: it
-prints an address to open, and status, stop and --allow-changes are refused.`
+On Windows, Studio is read-only apart from Ask and runs in this terminal until
+Ctrl-C. status, stop and --allow-changes are refused.`
 
 const studioUsage = `Usage: looptender studio [--loop NAME [--work] | --account ID] [--studio-dir DIR] [--no-open] [--idle 30m] [--allow-changes] [--directory private-registry]
        looptender studio status [--json]
@@ -620,8 +621,8 @@ terminal. Starting or closing Studio leaves supervision unchanged.
 studio remote reaches Studio from your own devices over your tailnet with passkeys.
 The old panel page is gone on macOS and Linux, and --classic is refused.
 
-On Windows, Studio is read-only and runs in this terminal until Ctrl-C: it
-prints an address to open, and status, stop and --allow-changes are refused.`
+On Windows, Studio is read-only apart from Ask and runs in this terminal until
+Ctrl-C. status, stop and --allow-changes are refused.`
 
 const panelFullModeNotice = "Pause, stop and resume each require review. To replace a loop's private build or undo that, run looptender build replace or looptender build undo from your own terminal."
 
@@ -806,7 +807,7 @@ func runPanelCommand(e env, args []string, name string) int {
 	default:
 		key = studioOpeningKey(key)
 	}
-	opts := panelOptions{dir: dir, registry: *directory, idle: *idle, refresh: *refresh, staleAfter: *staleAfter, offline: *offline, changes: want == panelFullMode, controls: want == panelControlsMode, studioDir: *studioDir}
+	opts := panelOptions{dir: dir, registry: *directory, idle: *idle, refresh: *refresh, staleAfter: *staleAfter, offline: *offline, changes: want == panelFullMode, controls: want == panelControlsMode, studioDir: *studioDir, noOpen: *noOpen}
 	if inTerminal {
 		return studioInTerminal(e, name, opts, key, os.Stdin)
 	}

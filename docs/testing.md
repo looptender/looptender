@@ -933,9 +933,35 @@ runs four more tests, and requires a pass for each:
   checks inside the test process on every platform, and cover a new address on
   Enter, stopping when unused, and the refused flags and subcommands.
 
+Two more steps in that job cover the browser and Ask, and require a pass for each
+test they name:
+
+- [`TestStudioProgramOpensAndAsksOnWindows`](../cmd/looptender/studio_terminal_windows_test.go)
+  builds the program and starts it with stand-ins for the browser and the
+  provider, both `.cmd` files. The browser gets only the path of a page that three
+  accounts can open, and the address is not printed. A question is answered from
+  the snapshot through the turn's own tool server. A second question at the same
+  time is refused. Ctrl-Break during a question ends the provider and what it
+  started, and the question is kept as stopped and counted.
+- The other tests in that file read a parent process's marker after a child hid
+  it, find the program registered for a made-up link type, and refuse a provider
+  that everyone can change.
+- [Open tests](../cmd/looptender/studio_terminal_open_test.go) run on every
+  platform: the address works once, an agent's session gets no browser and no Ask,
+  and a browser that does not start leaves the printed address.
+- [Process](../internal/proctree/proctree_windows_test.go),
+  [folder](../internal/owneronly/owneronly_windows_test.go) and
+  [Ask turn](../internal/ask/claude_run_windows_test.go) tests cover a stopped
+  turn, a time cap, a turn that loads another tool, a killed owner, and access
+  lists. [Device tests](../internal/ask/device_test.go) run two Studios against
+  one lock and one daily cap.
+
+The runner's terminal is an administrator's, so the start of the real default
+browser is not covered: only that it is refused there.
+
 No browser and no real loop was used. Socket operations and
 caller identity on a running panel are tested separately on Unix. These
-checks do not start a live loop, open a browser or verify a remote connection.
+checks do not start a live loop or a live provider, open a real browser or verify a remote connection.
 
 ## Studio repository link
 

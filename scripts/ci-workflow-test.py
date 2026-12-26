@@ -74,6 +74,37 @@ WINDOWS_STUDIO_PROGRAM = (
 )
 
 
+WINDOWS_STUDIO_OPEN_AND_ASK = (
+    'TestStudioProgramOpensAndAsksOnWindows',
+    'TestStudioTerminalWindowsSeesAnAgentThatHidItsMarker',
+    'TestStudioTerminalWindowsFindsTheDefaultHandler',
+    'TestStudioAskWindowsProgramAndEnvironment',
+    'TestStudioTerminalOpensTheBrowserWithoutShowingTheAddress',
+    'TestStudioTerminalStartsNoBrowserAndNoAskForAnAgent',
+    'TestStudioTerminalFallsBackToTheAddress',
+)
+
+
+WINDOWS_ASK_TURNS = (
+    'TestWhatAProgramStartedEndsWithIt',
+    'TestAProgramEndsWhenItsOwnerIsKilled',
+    'TestAProgramThatDoesNotStartLeavesNothing',
+    'TestAFolderInASharedPlaceIsForItsOwner',
+    'TestAProgramOthersCanChangeIsSeen',
+    'TestAskNpmProgramAnswersWithEveryRestriction',
+    'TestAskNpmProgramIsStoppedWithEverythingItStarted',
+    'TestTwoStudiosAnswerOneQuestionAtATime',
+    'TestTwoStudiosShareTheDailyCap',
+    'TestReadOnlyStudioGetsNoProposal',
+)
+
+
+WINDOWS_STUDIO_SLICES = (
+    (WINDOWS_STUDIO_OPEN_AND_ASK, './cmd/looptender', 'Windows Studio browser and Ask'),
+    (WINDOWS_ASK_TURNS, './internal/proctree ./internal/owneronly ./internal/ask', 'Windows Ask turn'),
+)
+
+
 WINDOWS_CLAIM_AND_CORTEX = (
     'TestAClaimEndsWithItsProcess', 'TestALeftoverHolderFileIsNotBelieved',
     'TestWindowsProcessLiveness', 'TestWindowsUnknownClaimIsBelieved',
@@ -354,6 +385,12 @@ def validate(text):
             selected = [step for step in steps if command in step.splitlines()]
             assert len(selected) == 1, 'missing or duplicate Windows Studio program selection'
             assert pass_guard(WINDOWS_STUDIO_PROGRAM) + command in selected[0], 'missing Windows Studio program guard'
+            for names, packages, label in WINDOWS_STUDIO_SLICES:
+                selector = '^(' + '|'.join(names) + ')$'
+                command = f"        run: python scripts/ci-go-test-ran.py go test -v {packages} -run '{selector}' -count=1"
+                selected = [step for step in steps if command in step.splitlines()]
+                assert len(selected) == 1, f'missing or duplicate {label} selection'
+                assert pass_guard(names) + command in selected[0], f'missing {label} guard'
             selector = '^(' + '|'.join(WINDOWS_CLAIM_AND_CORTEX) + ')$'
             command = f"        run: python scripts/ci-go-test-ran.py go test -v ./internal/session ./cmd/looptender -run '{selector}' -count=1"
             selected = [step for step in steps if command in step.splitlines()]
@@ -605,7 +642,7 @@ class WorkflowTests(unittest.TestCase):
             validate_continue_on_error(WORKFLOW.replace(step, step + '        continue-on-error: true\n', 1))
 
     def test_every_windows_scenario_guard_is_required(self):
-        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS) + 4)
+        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS) + 4 + len(WINDOWS_STUDIO_SLICES))
         for names in WINDOWS_SCENARIOS.values():
             guard = pass_guard(names)
             with self.subTest(name=names[0]), self.assertRaisesRegex(AssertionError, 'missing Windows scenario guard'):
@@ -622,6 +659,14 @@ class WorkflowTests(unittest.TestCase):
             validate(WORKFLOW.replace('(TestStudioProgramOnWindows|', '(', 1))
         with self.assertRaisesRegex(AssertionError, 'missing Windows Studio program guard'):
             validate(WORKFLOW.replace(pass_guard(WINDOWS_STUDIO_PROGRAM), '', 1))
+
+    def test_windows_studio_browser_and_ask_require_all_passes(self):
+        for names, _, label in WINDOWS_STUDIO_SLICES:
+            with self.subTest(label=label):
+                with self.assertRaisesRegex(AssertionError, f'missing or duplicate {label} selection'):
+                    validate(WORKFLOW.replace('(' + names[0] + '|', '(', 1))
+                with self.assertRaisesRegex(AssertionError, f'missing {label} guard'):
+                    validate(WORKFLOW.replace(pass_guard(names), '', 1))
 
     def test_windows_claim_and_cortex_init_requires_all_passes(self):
         with self.assertRaisesRegex(AssertionError, 'missing or duplicate Windows claim and cortex init selection'):

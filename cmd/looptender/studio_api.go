@@ -984,8 +984,13 @@ func studioInfoFor(h *panelHandler, session string) studioInfo {
 			info.NonPersonReason = studioNonPersonReason(h, session)
 		}
 	}
-	if h.terminal {
-		info.AskUnavailableReason = studioTerminalNoAsk
+	if h.terminal != nil {
+		if studioAskPerson(h, session) {
+			info.Form = h.terminal.formValue(session)
+			info.Ask = h.studio.ask.info(true)
+		} else {
+			info.AskUnavailableReason = "Ask is not available because " + h.terminal.askRefusal()
+		}
 	} else if h.studio != nil {
 		info.Ask = h.studio.ask.info(studioAskPerson(h, session))
 		if info.Ask == nil && h.studio.ask != nil {
@@ -1028,8 +1033,6 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 		s.serveEmbedded(w, r, rest)
 	case strings.HasPrefix(rest, studioPagePrefix):
 		s.servePage(w, r, strings.TrimPrefix(rest, studioPagePrefix))
-	case isStudioAskPath(rest) && h.terminal:
-		http.Error(w, "refused: "+studioTerminalNoAsk, http.StatusForbidden)
 	case isStudioAskPath(rest):
 		s.ask.serveGet(w, r, h, rest, session)
 	case s.serveMemory(w, r, rest):

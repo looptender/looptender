@@ -2845,7 +2845,8 @@ dedicated endpoints (roadmap S4):
 for a session no person opened, for a panel a BB thread or supervised loop
 started, and for Studio pages served from a directory. `POST` requests carry
 the session's `X-Keepgoing-Form` value and a JSON body; unknown fields are
-refused.
+refused. [On Windows](windows.md#ask) the session information has `form` for these
+requests alone while `changes` is `off`; every other `POST` is refused.
 
 | Path | What |
 | --- | --- |

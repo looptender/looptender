@@ -160,9 +160,9 @@ the authenticated root leads to Studio's Overview. The part of an address after
 so such a link opens Overview rather than that loop. Use
 `looptender panel --loop NAME` or `--account ID` for a link to one of them.
 
-**On Windows, Studio is read-only.** From v0.7.0, `looptender studio` and
+**On Windows, Studio is read-only apart from [Ask](windows.md#ask).** From v0.7.0, `looptender studio` and
 `looptender panel` serve it there in the terminal that started them, until
-Ctrl-C; see [Studio on Windows](windows.md#studio-on-windows). `status` and
+Ctrl-C, and open your default browser; see [Studio on Windows](windows.md#studio-on-windows). `status` and
 `stop` are refused, because there is no background process. `list` works as
 elsewhere, and `looptender dock` still serves the old page. See the [Windows command tests](testing.md#studio-commands-on-windows). The examples below are for v0.6.0.
 

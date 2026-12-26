@@ -74,7 +74,11 @@ func panelBrowser(ctx context.Context) (func(page string) []string, error) {
 		}
 		return func(page string) []string { return []string{"/usr/bin/open", "-a", app, page} }, nil
 	case "windows":
-		return nil, errors.New("Looptender does not open a browser on Windows yet")
+		program, err := panelWindowsBrowser("http")
+		if err != nil {
+			return nil, err
+		}
+		return func(page string) []string { return []string{program, panelWindowsFileURL(page)} }, nil
 	}
 	id, err := panelLookup(ctx, "xdg-settings", "get", "default-web-browser")
 	if err != nil || !panelDesktopID.MatchString(id) {
@@ -143,6 +147,10 @@ func panelDesktopExec(entry string) []string {
 		return words
 	}
 	return nil
+}
+
+func panelWindowsFileURL(page string) string {
+	return (&url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(page)}).String()
 }
 
 func panelFillExec(argv []string, page string) []string {

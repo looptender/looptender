@@ -43,7 +43,9 @@ owned by the user or root and not writable by group or others. The CLI runs
 with a `PATH` built from its own folder, Studio's `PATH`, the folders above
 and the system folders, keeping only folders that pass the same check, so a
 CLI that is a Node script still finds `node`. When no program passes, the
-question ends with "Program not found" and nothing runs. The CLI is only the engine: a subscription is used through the
+question ends with "Program not found" and nothing runs. On Windows the check
+reads access lists instead, and the folders differ: see
+[Ask on Windows](windows.md#ask). The CLI is only the engine: a subscription is used through the
 provider's own tool, with the login the person made there, and Looptender
 holds no API key and copies no credential.
 
@@ -104,6 +106,9 @@ disallowed kind (authority, grants, lane caps, send allowances, predecessor
 overrides, review level, shared rules, decisions, settings, builds/installs, or
 Ask's own routes and caps) are dropped before the answer is stored or returned.
 
+On Windows, Studio refuses these changes, so an answer there never carries a
+proposal.
+
 ## Caps
 
 | Cap | Default | When reached |
@@ -111,7 +116,7 @@ Ask's own routes and caps) are dropped before the answer is stored or returned.
 | Tool calls per question | 8 | further reads are refused and the answer says what it could not read; a turn far past the cap is stopped |
 | Time per question | 120 s | the turn is stopped |
 | Questions per day | 60 | Ask says so until 00:00 UTC |
-| Questions at once | 1 | the send button waits; nothing is queued |
+| Questions at once | 1 per device, across every Studio that is running | the send button waits; nothing is queued |
 
 A person can change each cap in Studio's Ask settings; Ask and agents cannot.
 
@@ -142,7 +147,7 @@ nothing to the provider and does not move to the next route.
   project store when multiple Cortex stores are registered.
 - Ask answers a person's local Studio session only. A panel opened by a BB
   thread or a supervised loop, and Studio pages served from a directory, get
-  no Ask.
+  no Ask. From v0.7.0 this holds [on Windows](windows.md#ask) too.
 - Each conversation is one file under the state root's `ask/conversations/`,
   readable by the user only. It holds the questions, the answers, the source
   chips (source and read time, not the documents), and each turn's route and
