@@ -32,7 +32,7 @@ func startCommand(e env, args []string, ready startReady) int {
 	foreground := fs.Bool("foreground", false, "run in this terminal (default)")
 	background := fs.Bool("background", false, "detach the daemon; return after startup succeeds")
 	allowShare := fs.Bool("allow-second-loop", false, "start this loop even though another enabled loop supervises the same session")
-	asJSON := fs.Bool("json", false, "with --background: print the result as one JSON object")
+	asJSON := fs.Bool("json", false, "with --background: print the result as one JSON object; with --foreground: print each check as a line of JSON on a terminal too")
 	routine := fs.String("routine", "", "scheduler entry that started this loop: source/routine or source/routine/invocation")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -44,10 +44,14 @@ func startCommand(e env, args []string, ready startReady) int {
 		e.errf("start: choose --foreground or --background, with no positional arguments")
 		return exitUsage
 	}
-	if *asJSON && !*background {
-		e.errf("start: --json is supported with --background only")
+	if *asJSON && !*background && !*foreground {
+		e.errf("start: --json needs --background or --foreground")
 		return exitUsage
 	}
+	if !*asJSON && !*background && ready == nil {
+		e = plainChecks(e)
+	}
+	*asJSON = *asJSON && *background
 	routineSet := false
 	fs.Visit(func(fl *flag.Flag) { routineSet = routineSet || fl.Name == "routine" })
 	if routineSet {
@@ -324,12 +328,17 @@ func startForeground(e env, cfg *config.Config, path string, ready startReady, a
 		e.stderr = io.Discard
 	} else {
 		fmt.Fprintf(e.stdout, "started %s in foreground; control: %s (Ctrl-C ends the daemon)\n", cfg.Loop.Name, f.Summary())
+		if _, plain := e.stdout.(*checkLines); plain {
+			fmt.Fprintln(e.stdout, checkLinesIntro)
+		}
 	}
 	mode := "foreground"
 	if ready != nil {
 		mode = "background"
 	}
-	return daemonLoop(e, cfg, path, false, leaseOf(f), monitor, newBuildAdopter(path, cfg.Loop.StateDir, mode, "", l))
+	adopter := newBuildAdopter(path, cfg.Loop.StateDir, mode, "", l)
+	adopter.jsonChecks = outputIsTerminal(e.stdout)
+	return daemonLoop(e, cfg, path, false, leaseOf(f), monitor, adopter)
 }
 
 func startPreflight(ctx context.Context, cfg *config.Config) error {

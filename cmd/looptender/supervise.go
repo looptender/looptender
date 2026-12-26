@@ -275,8 +275,12 @@ func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, l
 		clearStartRefused(cfg.Loop.StateDir)
 		completeSuccession(e, cfg, time.Now())
 	}
-	out, _ := json.Marshal(res)
-	fmt.Fprintln(e.stdout, string(out))
+	if plain, ok := e.stdout.(*checkLines); ok {
+		plain.print(cfg, res, err, time.Now())
+	} else {
+		out, _ := json.Marshal(res)
+		fmt.Fprintln(e.stdout, string(out))
+	}
 	if err != nil {
 		e.errf("tick: %v", err)
 		if errors.Is(err, lock.ErrHeld) {
@@ -1335,7 +1339,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		} else {
 			fmt.Fprintf(w, "sends:     %d/%d attempts reserved; %d remaining (reached: %t)\n", *a.Used, a.Max, *a.Remaining, a.Reached)
 			if a.Holding {
-				fmt.Fprintf(w, "           holding back idle wakes that changed nothing: the last %d sends are kept for useful wakes\n", a.Reserve)
+				fmt.Fprintf(w, "           holding back idle wakes after no commit or tracked-file change was seen (files Git does not track yet are not counted): the last %d sends are kept for useful wakes\n", a.Reserve)
 			}
 			if line := sendWindowLine(a); line != "" {
 				fmt.Fprintf(w, "           %s\n", line)
@@ -1759,7 +1763,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 			out.SendAllowance.Reached = used >= l.Limits.MaxSends
 			out.SendAllowance.Reserve = decide.SendReserve(l.Limits.MaxSends)
 			out.SendAllowance.Window = describeSendWindow(l.StateDir, used)
-			out.SendAllowance.Holding = st.LastCheck != nil && st.LastCheck.Reason == decide.SendReserveReason
+			out.SendAllowance.Holding = st.LastCheck != nil && decide.WithheldForReserve(st.LastCheck.Reason)
 		}
 	}
 	if timeout := l.Limits.NoProgressTimeout.Duration; timeout > 0 {

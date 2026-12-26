@@ -294,7 +294,7 @@ func studioLoopSendAllowance(cfg *config.Config) *studioSendAllowance {
 
 func holdingIdleWakes(stateDir string) bool {
 	st, err := state.Load(stateDir)
-	return err == nil && st.LastCheck != nil && st.LastCheck.Reason == decide.SendReserveReason
+	return err == nil && st.LastCheck != nil && decide.WithheldForReserve(st.LastCheck.Reason)
 }
 
 func (s *studioAPI) buildRoutes(identifiers bool) (studioRoutes, error) {

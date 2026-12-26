@@ -131,7 +131,7 @@ test("the choice made at preview reaches every init and cannot change at creatio
 
 test("the review line says what will be written, or why not, in fixed words", () => {
   assert.equal(idleSpacingReview(WRITTEN),
-    'Spaced when the last wake changed nothing: the next waits 10m0s, doubling to 50m0s at most (progress.idle_spacing, no hold). The cap sits under an assumed one-hour prompt-cache lifetime; the saving is unmeasured. Clear "Space idle wakes that change nothing" to leave it out.');
+    'Spaced when no commit or tracked-file change is seen after the last wake (files Git does not track yet are not counted): the next waits 10m0s, doubling to 50m0s at most (progress.idle_spacing, no hold). The cap sits under an assumed one-hour prompt-cache lifetime; the saving is unmeasured. Clear "Space idle wakes when no change is seen" to leave it out.');
   assert.equal(idleSpacingReview(DECLINED), "Not written, as chosen: an idle thread is woken at every check.");
   assert.equal(idleSpacingReview({ written: false, reason: "observed_session" }), "Not written: looptender only observes this session and sends it nothing, so there is no idle wake to space.");
   assert.equal(idleSpacingReview({ written: false, reason: "something-new" }), "Not written.");
@@ -159,7 +159,7 @@ test("the form offers the option on, shows the line before Create, and clearing 
   const ui = render(<SetupPanel threadId="thr_example" call={call} onChanged={() => {}} />);
   try {
     await ui.findByText("No loop is set up for this thread yet.");
-    const box = ui.getByRole("checkbox", { name: "Space idle wakes that change nothing" }) as HTMLInputElement;
+    const box = ui.getByRole("checkbox", { name: "Space idle wakes when no change is seen" }) as HTMLInputElement;
     assert.equal(box.checked, true);
     assert.ok(ui.getByText(IDLE_SPACING_HELP_ON));
     fireEvent.click(ui.getByRole("button", { name: "Preview setup" }));

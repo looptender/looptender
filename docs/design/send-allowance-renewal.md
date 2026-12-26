@@ -55,13 +55,13 @@ An earlier revision of this pull request counted `tell` events with `initiator: 
 
 ## Near the cap: idle wakes that changed nothing go first
 
-The last `ceil(max_sends / 10)` sends, at least one, are a reserve. While no more than the reserve remains, an ordinary idle wake is withheld if the idle wake before it changed nothing looptender can see. Nothing is sent and nothing is spent, and the check records `idle; the send allowance is nearly spent and the previous idle wake changed nothing looptender can see, so this idle wake is withheld to keep the last sends for useful wakes`.
+The last `ceil(max_sends / 10)` sends, at least one, are a reserve. While no more than the reserve remains, an ordinary idle wake is withheld if the idle wake before it changed nothing looptender can see. Nothing is sent and nothing is spent, and the check records `idle; the send allowance is nearly spent and no commit or tracked-file change was seen after the previous idle wake (files Git does not track yet are not counted), so this idle wake is withheld to keep the last sends for useful wakes`.
 
-- **What "changed nothing" means.** It is the idle-spacing comparison when `idle_spacing` is on, or the same facts kept in `idle-repeat.json` when it is off. It applies only where turn counts are known, which means BB.
+- **What "changed nothing" means.** It is the idle-spacing comparison when `idle_spacing` is on, or the same facts kept in `idle-repeat.json` when it is off. Untracked files are not among them. Messages say "no commit or tracked-file change seen" from v0.7.0; the reason recorded by an earlier build is still recognised. It applies only where turn counts are known, which means BB.
 - **What releases it.** Any change makes the next idle wake go: a message on the thread, a lane notice, Git progress or a control change.
 - **What it never withholds.** Lane completion and lane error notices, error re-prompts, stall nudges, handoffs, switch-backs and wakes for independent assignments. They spend the reserve, and when it is gone the loop holds as before.
 
-A loop whose idle wakes keep changing nothing stops spending at the reserve instead of running to the cap. It stays quiet: it is not held and does not appear in Needs you (coordinator decision of 13:40Z). `status` says `holding back idle wakes that changed nothing: the last N sends are kept for useful wakes`, and `status --json` sets `sendAllowance.holdingIdleWakes`. Studio's routes API carries `holdingIdleWakes` and `reserve`. The reserve stays at one tenth of `max_sends`, at least one send (same decision).
+A loop whose idle wakes keep changing nothing stops spending at the reserve instead of running to the cap. It stays quiet: it is not held and does not appear in Needs you (coordinator decision of 13:40Z). `status` says `holding back idle wakes after no commit or tracked-file change was seen (files Git does not track yet are not counted): the last N sends are kept for useful wakes`, and `status --json` sets `sendAllowance.holdingIdleWakes`. Studio's routes API carries `holdingIdleWakes` and `reserve`. The reserve stays at one tenth of `max_sends`, at least one send (same decision).
 
 ## What is recorded
 

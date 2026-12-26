@@ -136,6 +136,10 @@ func (p initPrompter) valid(label, value string, raw bool, check func(string) er
 			return "", fmt.Errorf("%v: %w", problem, errInitTypedAhead)
 		}
 		fmt.Fprintf(p.e.stdout, "  ! %v\n", problem)
+		var suggestion initSuggestion
+		if errors.As(problem, &suggestion) {
+			value = suggestion.value
+		}
 	}
 }
 
@@ -181,11 +185,44 @@ func initAgentLabel(agent string) string {
 	return agent
 }
 
+type initSuggestion struct {
+	problem error
+	value   string
+}
+
+func (s initSuggestion) Error() string { return s.problem.Error() + "; try " + s.value }
+func (s initSuggestion) Unwrap() error { return s.problem }
+
+func initNameValid(name string) bool {
+	return name != "" && len(name) <= 64 && strings.Trim(name, "abcdefghijklmnopqrstuvwxyz0123456789-") == "" && name[0] != '-'
+}
+
 func initNameProblem(name string) error {
-	if name == "" || len(name) > 64 || strings.Trim(name, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" || name[0] == '-' {
-		return errors.New("name must be 1-64 lowercase letters, digits, or hyphens, starting with a letter or digit")
+	if initNameValid(name) {
+		return nil
 	}
-	return nil
+	problem := errors.New("name must be 1-64 lowercase letters, digits, or hyphens, starting with a letter or digit")
+	if suggested := initCorrectedName(name); suggested != "" {
+		return initSuggestion{problem, suggested}
+	}
+	return problem
+}
+
+func initCorrectedName(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == '-' || r == '_' || r == ' ' || r == '.':
+			b.WriteByte('-')
+		}
+	}
+	corrected := strings.Trim(b.String(), "-")
+	if len(corrected) > 64 {
+		corrected = strings.TrimRight(corrected[:64], "-")
+	}
+	return corrected
 }
 
 func initTaskProblem(task string) error {
@@ -229,24 +266,10 @@ func initAgentProblem(installed []string) func(string) error {
 }
 
 func initDefaultName(project string) string {
-	base := strings.ToLower(filepath.Base(project))
-	var b strings.Builder
-	for _, r := range base {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-			b.WriteRune(r)
-		case r == '-' || r == '_' || r == ' ' || r == '.':
-			b.WriteByte('-')
-		}
+	if name := initCorrectedName(filepath.Base(project)); name != "" {
+		return name
 	}
-	name := strings.Trim(b.String(), "-")
-	if len(name) > 64 {
-		name = strings.TrimRight(name[:64], "-")
-	}
-	if initNameProblem(name) != nil {
-		return "my-loop"
-	}
-	return name
+	return "my-loop"
 }
 
 func collectShortInit(e env, o *initOptions, p initPrompter, installed []string, lookPath func(string) (string, error), visited map[string]bool) error {
@@ -377,6 +400,10 @@ func printShortInitDefaults(w io.Writer, o initOptions) {
 
 func initNewNameProblem(name string) error {
 	if err := initNameProblem(name); err != nil {
+		var suggestion initSuggestion
+		if errors.As(err, &suggestion) && initNewNameProblem(suggestion.value) != nil {
+			return suggestion.problem
+		}
 		return err
 	}
 	dir, err := userdir.Config("loops", name)
