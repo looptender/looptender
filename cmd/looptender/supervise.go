@@ -261,8 +261,12 @@ func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, l
 		clearStartRefused(cfg.Loop.StateDir)
 		completeSuccession(e, cfg, time.Now())
 	}
-	out, _ := json.Marshal(res)
-	fmt.Fprintln(e.stdout, string(out))
+	if plain, ok := e.stdout.(*checkLines); ok {
+		plain.print(cfg, res, err, time.Now())
+	} else {
+		out, _ := json.Marshal(res)
+		fmt.Fprintln(e.stdout, string(out))
+	}
 	if err != nil {
 		e.errf("tick: %v", err)
 		if errors.Is(err, lock.ErrHeld) {
