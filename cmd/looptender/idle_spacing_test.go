@@ -14,6 +14,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -82,7 +83,7 @@ func TestIdleSpacingSpacesUnchangedIdleWakes(t *testing.T) {
 		if s.action == "wake" {
 			turn("user")
 		}
-		if s.action == "none" && !strings.HasPrefix(r["reason"].(string), "idle; previous idle wakes changed nothing") {
+		if s.action == "none" && r["reason"] != decide.IdleSpacedReason {
 			t.Fatalf("%s: %v", s.at, r)
 		}
 	}
@@ -173,7 +174,7 @@ func TestIdleSpacingOffStatusCountsUnchangedWakes(t *testing.T) {
 		len(off.Days) != 1 || off.Days[0] != (state.IdleRepeatDay{Day: "2026-11-16", Wakes: 5, Unchanged: 3, WouldWait: 2}) {
 		t.Fatalf("status: %+v %+v", s, off)
 	}
-	line := "idle spacing: off; of 5 idle wake(s) counted while idle spacing was off, on UTC days since 2026-11-16, 3 followed one that changed nothing looptender watches; " +
+	line := "idle spacing: off; of 5 idle wake(s) counted while idle spacing was off, on UTC days since 2026-11-16, 3 followed one after which no commit or tracked-file change was seen (files Git does not track yet are not counted); " +
 		"progress.idle_spacing at its defaults (first 10m0s, max 2h0m0s) would have made 2 of them wait (an estimate; none was withheld)\n"
 	if code, out, _ := f.run("status", "--now", "2026-11-16T12:26:00Z"); code != exitOK || !strings.Contains(out, line) {
 		t.Fatalf("status text: %s", out)
@@ -236,7 +237,7 @@ func TestIdleSpacingOnLeavesOutWhatWasCountedWhileOff(t *testing.T) {
 func TestIdleSpacingOffPrintsOneLine(t *testing.T) {
 	spaced := state.File{IdleSpacedDays: []state.IdleSpacedDay{{Day: "2026-11-10", Counts: map[string]int{"idle_unchanged": 3}}}}
 	counted := idleRepeatRead{Days: []state.IdleRepeatDay{{Day: "2026-11-16", Wakes: 4}}}
-	const wakes = "of 4 idle wake(s) counted while idle spacing was off, on UTC days since 2026-11-16, 0 followed one that changed nothing looptender watches"
+	const wakes = "of 4 idle wake(s) counted while idle spacing was off, on UTC days since 2026-11-16, 0 followed one after which no commit or tracked-file change was seen (files Git does not track yet are not counted)"
 	const history = "3 idle wake(s) were spaced while it was on (history)"
 	for _, c := range []struct {
 		name string
@@ -270,9 +271,9 @@ func TestIdleRepeatText(t *testing.T) {
 		{"a record that cannot be read: said, with no count", idleRepeatRead{Unreadable: true},
 			"the record of idle wakes (idle-repeat.json) cannot be read or is not this build's; nothing is counted until it is removed"},
 		{"wakes, none unchanged: no estimate", idleRepeatRead{Days: []state.IdleRepeatDay{{Day: "2026-11-16", Wakes: 4}}},
-			"of 4 idle wake(s) counted while idle spacing was off, on UTC days since 2026-11-16, 0 followed one that changed nothing looptender watches"},
+			"of 4 idle wake(s) counted while idle spacing was off, on UTC days since 2026-11-16, 0 followed one after which no commit or tracked-file change was seen (files Git does not track yet are not counted)"},
 		{"days are added", idleRepeatRead{Days: []state.IdleRepeatDay{{Day: "2026-11-15", Wakes: 4, Unchanged: 3, WouldWait: 2}, {Day: "2026-11-16", Wakes: 6, Unchanged: 2}}},
-			"of 10 idle wake(s) counted while idle spacing was off, on UTC days since 2026-11-15, 5 followed one that changed nothing looptender watches; " +
+			"of 10 idle wake(s) counted while idle spacing was off, on UTC days since 2026-11-15, 5 followed one after which no commit or tracked-file change was seen (files Git does not track yet are not counted); " +
 				"progress.idle_spacing at its defaults (first 10m0s, max 2h0m0s) would have made 2 of them wait (an estimate; none was withheld)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -332,7 +333,7 @@ func TestIdleSpacingHoldAfterHoldsAndResumeWakes(t *testing.T) {
 	if r := f.tickAt("2026-11-16T12:05:00Z"); r["action"] != "none" {
 		t.Fatalf("inside the wait: %v", r)
 	}
-	why := "1 idle wake(s) in a row changed nothing looptender watches (loop.progress.idle_spacing.hold_after); " +
+	why := "1 idle wake(s) in a row with no commit or tracked-file change seen (files Git does not track yet are not counted; loop.progress.idle_spacing.hold_after); " +
 		"inspect the work, then resume: the session is woken again and the count starts over"
 	if r := f.tickAt("2026-11-16T12:10:00Z"); r["action"] != "await_user" || r["reason"] != why {
 		t.Fatalf("hold: %v", r)
@@ -344,7 +345,7 @@ func TestIdleSpacingHoldAfterHoldsAndResumeWakes(t *testing.T) {
 		t.Fatalf("told %d times", n)
 	}
 	code, out, _ := f.run("status", "--now", "2026-11-16T12:16:00Z")
-	if code != exitOK || !strings.Contains(out, why) || !strings.Contains(out, "idle spacing: on (first 10m0s, max 2h0m0s, holds for a person after 1 unchanged idle wake(s) in a row)") {
+	if code != exitOK || !strings.Contains(out, why) || !strings.Contains(out, "idle spacing: on (first 10m0s, max 2h0m0s, holds for a person after 1 idle wake(s) in a row with no change seen)") {
 		t.Fatalf("status: %s", out)
 	}
 	code, out, errs := f.run("status", "--json", "--now", "2026-11-16T12:16:00Z")
@@ -356,11 +357,11 @@ func TestIdleSpacingHoldAfterHoldsAndResumeWakes(t *testing.T) {
 		t.Fatalf("timeline: %s", out)
 	}
 	need := dockHoldNeed(&status, &dockHold{Cause: "idle_unchanged_hold"}, false)
-	if need.Waiting != "limit" || need.By != "check" || need.Reason != "Idle wakes in a row changed nothing looptender watches." ||
+	if need.Waiting != "limit" || need.By != "check" || need.Reason != "No commit or tracked-file change seen after idle wakes in a row; untracked files are not counted." ||
 		need.Action != "See why, then resume, which wakes it again and starts the count over, or mark it finished." {
 		t.Fatalf("panel hold: %+v", need)
 	}
-	if got := dockReason("idle_unchanged_hold"); got != "idle wakes in a row changed nothing looptender watches" {
+	if got := dockReason("idle_unchanged_hold"); got != "no commit or tracked-file change seen after idle wakes in a row; untracked files are not counted" {
 		t.Fatalf("panel cause wording: %q", got)
 	}
 	cfg, _ := config.Load(f.cfg)
@@ -432,7 +433,7 @@ func TestIdleSpacingAbsorbsADeliveredLaneCompletion(t *testing.T) {
 		if r["action"] != want {
 			t.Fatalf("%s: want %s, got %v", at, want, r)
 		}
-		if want == "none" && !strings.HasPrefix(r["reason"].(string), "idle; previous idle wakes changed nothing") {
+		if want == "none" && r["reason"] != decide.IdleSpacedReason {
 			t.Fatalf("%s: not spaced: %v", at, r)
 		}
 		return r
