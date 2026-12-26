@@ -93,3 +93,24 @@ test("the project part of a typed name and four random characters", () => {
   assert.equal(projectPart("Harbor - Docs · Coordinator (Codex)"), "Harbor - Docs");
   assert.match(random4(), /^[a-z0-9]{4}$/);
 });
+
+test("a new loop's ID holds the project and the role, never a provider or model", async () => {
+  const { loopName } = await import("./new-thread-contract.ts");
+  const word = /(^|-)(claude|codex|antigravity|cursor|grok|gemini|gpt|opus|sonnet|haiku|neon|zed)(-|$)/;
+  const facts: NamingFacts = { bbProject: "example-notes", lane: false };
+  const ids: string[] = table.coordinators.map(row => row.id);
+  for (const provider of ["claude-code", "codex", "acp-antigravity", "cursor", "acp-zed"]) {
+    const shown = providerName({ provider, providerLabel: "Zed" });
+    const first = proposeCoordinator({ facts, provider: shown, loops: [], random4: "ab12" });
+    assert.equal(first.id, "example-notes-coordinator", provider);
+    const live: KnownLoop[] = [{ loop: first.id, displayName: first.name, sameProject: true, live: true }];
+    assert.equal(proposeCoordinator({ facts, provider: shown, loops: live, random4: "ab12" }).id, "example-notes-coordinator-2", provider);
+    assert.equal(proposeCoordinator({ facts, provider: shown, loops: [{ ...live[0]!, live: false }], random4: "ab12" }).id, "example-notes-coordinator-r2", provider);
+    const moved = proposeSuccessor({ loop: "example-notes-coordinator-antigravity-2", displayName: "Example Notes · Coordinator (Antigravity)" }, shown, []);
+    assert.equal(moved?.id, "example-notes-coordinator", provider);
+    ids.push(first.id, moved!.id, proposeTask({ facts, title: "Fix the build (Claude Opus)", loops: [], random4: "ab12" }).id);
+  }
+  ids.push(loopName("/projects/example-notes", "ab12-0000"));
+  for (const id of ids) assert.doesNotMatch(id, word, id);
+  assert.equal(proposeCoordinator({ facts: { bbProject: "codex-tools", lane: false }, provider: "Codex", loops: [], random4: "ab12" }).id, "codex-tools-coordinator");
+});
