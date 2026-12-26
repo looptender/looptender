@@ -156,7 +156,7 @@ func checkCompletionBinding(want, now nativelane.CompletionBinding) error {
 
 func requestCompletion(e env, cfg *config.Config, note string) (code int, handled bool) {
 	dir := cfg.Loop.StateDir
-	if !ownSession(cfg) || os.Getenv(nativelane.EnvLaneID) != "" {
+	if !ownSession(cfg) || os.Getenv(nativelane.EnvLaneID) != "" || activeAgent(cfg).Codex == nil {
 		return 0, false
 	}
 	ctl, err := control.Load(dir)

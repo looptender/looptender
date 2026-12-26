@@ -2086,6 +2086,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 				return code
 			}
 		}
+		if name := deniedLockName(cfg.Loop.StateDir, err); name != "" && (cmd == "await-user" || cmd == "complete") {
+			return reportLockDenied(e, cmd, name)
+		}
 		if err != nil {
 			return ownershipError(e, err)
 		}
@@ -2255,15 +2258,13 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			if code, handled := requestAwaitUser(e, cfg, note); handled {
 				return code
 			}
-			e.errf("await-user request failed (permission denied opening the control lock). Check looptender status for this loop before assuming a hold or retrying. Report the failure to the person. Never grant write access to the state folder.")
-			return exitFailed
+			return reportLockDenied(e, cmd, "control lock")
 		}
 		if cmd == "complete" && controlLockOpenDenied(cfg.Loop.StateDir, err) {
 			if code, handled := requestCompletion(e, cfg, note); handled {
 				return code
 			}
-			e.errf("complete failed (permission denied opening the control lock), so the loop is not marked complete and nothing was requested. Check looptender status for this loop before retrying. Report the failure to the person. Never grant write access to the state folder.")
-			return exitFailed
+			return reportLockDenied(e, cmd, "control lock")
 		}
 		e.errf("%v", err)
 		if errors.Is(err, lock.ErrHeld) {

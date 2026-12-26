@@ -560,6 +560,8 @@ v0.4.0 also saves the goal ID/revision for each new declaration and, with assign
 
 From v0.6.0, a headless Codex session whose sandbox denies the control lock [requests completion](native-lanes.md#a-codex-loop-says-it-is-finished) instead. The loop is not complete until the supervisor records it at its next check, and any hold, control change or changed goal before then refuses the request.
 
+Any other agent whose sandbox denies the lock, a BB thread included, gets the failure: nothing is recorded or requested, and the loop goes on. The message says so, names a sandbox as a likely reason, and asks the agent to tell the person.
+
 The standard-format event is `keepgoing.complete`, with `basis: explicit_declaration` and `verification: not_recorded`. Both standard and text formats say that completion was declared and looptender has not independently verified success. When `<loop state dir>/usage-ledger.json` has at least one recorded turn, `keepgoing.complete` also includes structured numeric usage under `data.usage` (omitting `costUsd` when `turnsWithCost` is 0 and marking `partialCoverage` when any turn lacked tokens or cost) and appends a concise numeric `usage:` clause to the text; a missing or unreadable ledger is omitted without failing completion, and redacted formats (`bb-push`, `ntfy`, `pushover`, `slack`, `discord`, `sessionpipe`, and away mode) do not include usage figures. This does not contradict verification performed by the operator or agent; looptender has no independent acceptance evidence in this version. The private control note, task/prompt text and evidence descriptions are omitted from this notification.
 
 Deduplication uses the persisted `completed` flag under the control lock. Only a false-to-true transition submits a report. Repeated `complete` commands, changed notes, enable, other holds, ticks and restarts do not replay it. An explicit `resume` clears completion, permitting a later declaration to submit a new report. Legacy completed records and declarations made without a subscription are not backfilled when reporting is enabled. A report describes the declaration at its recorded time; concurrent resume/stop or network delays may mean it no longer describes current controls.
@@ -573,6 +575,26 @@ Declaring completion from outside the supervised session also ends a wait on a p
 To reopen the task, or continue with a revised `prompt` or `prompt_file`, run `keepgoing resume`. The supervised session cannot run it on its own loop ([why](#the-supervised-session-cannot-clear-its-own-hold)). Resume explicitly clears completion along with pause, stop, and awaiting-user, and clears the old note. It preserves the current target and session; it does not create a fresh conversation. It also does not enable a disabled loop: use `enable` separately in that case. `enable` alone never clears completion. Manual commands such as `fallbacks check` remain explicit operations and can still run while a task is completed.
 
 Use `await-user` only when all remaining authorized work needs a person, and `complete` when all authorized work is done. If the task is an entire roadmap, completing one item is not completion of the task.
+
+### Which BB permission modes let a thread complete its loop
+
+`complete` and `await-user` write to the loop's state folder, which is outside the folder a BB thread works in. Whether the thread's agent may write there depends on the thread's BB permission mode. For a thread on BB's Claude Code provider:
+
+| BB permission mode | BB's Claude Code sandbox (`sandboxEnabled`) | `complete` and `await-user` |
+| --- | --- | --- |
+| Full Access (`full`) | does not apply | Expected to work. Claude Code's own sandbox settings, if any, still apply |
+| Accept Edits (`accept-edits`) or Approve for me (`auto`) | on, BB's default | Expected to be refused, unless the command is approved to run outside the sandbox |
+| Accept Edits or Approve for me | off | Claude Code's own approvals and sandbox settings decide |
+
+For another provider's threads, Looptender does not know how the mode limits commands and says so. A new conversation created at a handoff starts in `accept-edits` unless its route names another mode.
+
+**When it is refused.** Nothing is recorded or requested. A finished loop keeps sending turns, up to any send limit or deadline, and a loop with a question is not held. Check the work and run `looptender complete` for that loop yourself, from an ordinary terminal, or `looptender await-user` or `looptender pause` to hold it. Set a send limit or a deadline when you set the loop up.
+
+**What not to do.** Do not make the state folder writable for the agent: it also holds the loop's stops, pauses and holds. Full Access removes BB's sandbox from everything the thread runs, not only from these commands, so choose it only if you would for the work itself. Looptender never changes a thread's permission mode or sandbox.
+
+**An earlier warning (from v0.7.0).** `init` for a BB thread and `doctor` (`agent.<target>.completion`) read the mode of the thread's latest turn from `bb thread show --json` and, for a Claude Code thread in the two sandboxed modes, the sandbox setting from `bb plugin config provider-claude-code --json`. What BB does not report is called unknown. The mode can change with any later turn.
+
+Evidence: a macOS sandbox that denies writes outside one folder reproduced the refusal with a fictional loop, and fixtures cover the messages and the mode table. The table follows BB's provider guide and BB 0.52.0's program, read on 2026-12-26. No live BB thread was run in each mode, and Linux and Windows were not checked.
 
 ## Archiving a loop
 
