@@ -245,3 +245,46 @@ test("a full registry of unreadable loops parses, keeps the exact count and the 
     assert.deepEqual(await recognize(), { recognized: [], complete: false }, "the CLI refuses a registry this large; the card then says it could not be listed");
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
+
+test("the attach list carries each loop's shown name and marks one whose status cannot be read",async()=>{
+  const f=await fixture(); try {
+    f.setClient({schemaVersion:1,registrationId:f.entry.id,outcome:"available",issues:[],snapshot:{loop:f.entry.loop,naming:{displayName:"Example Notes \u00b7 Coordinator",nameSource:"set"},target:{alias:"primary",adapter:"bb",bbThread:f.target.threadId}}});
+    const named=await attachmentOnHost({...f.input,registryId:undefined},undefined,f.run);
+    assert.deepEqual(named.candidates,[{registryId:f.entry.id,loop:f.entry.loop,displayName:"Example Notes \u00b7 Coordinator"}]);
+    assert.deepEqual(f.calls.at(-1),["client","status","--id",f.entry.id,"--offline","--json"]);
+    f.setClient({schemaVersion:1,registrationId:f.entry.id,outcome:"unavailable",issues:["config_unreadable"]});
+    const broken=await attachmentOnHost({...f.input,registryId:undefined},undefined,f.run);
+    assert.deepEqual(broken.candidates,[{registryId:f.entry.id,loop:f.entry.loop,unreadable:true}]);
+    assert.equal(attachHostResult.safeParse(broken).success,true); assert.equal(JSON.stringify(broken).includes(f.root),false);
+  } finally { await rm(f.root,{recursive:true,force:true}); }
+});
+
+test("the attach list names several registrations in order, a few at a time, and one hanging read costs a short deadline and no failure",async()=>{
+  const f=await fixture(); try {
+    const ids=[0,1,2,3,4,5,6].map(n=>`loop_${String(n).repeat(32)}`);
+    const entries=ids.map((id,n)=>({id,loop:`example-${n}`,configPath:join(f.root,"private",`loop-${n}.yaml`),stateDir:join(f.root,"private",`state-${n}`)}));
+    let running=0,most=0; const stopped:string[]=[];
+    const run:Execute=async(_bin,args,_input,_thread,signal)=>{
+      if(args[0]==="registry") return {code:0,data:{schemaVersion:1,operation:"list",entries}};
+      assert.equal(args[0],"client"); const id=args[3]!, n=ids.indexOf(id);
+      most=Math.max(most,++running);
+      try {
+        if(n===2) await new Promise<never>((_,reject)=>signal!.addEventListener("abort",()=>{stopped.push(id);reject(new Error("aborted"));},{once:true}));
+        await new Promise(r=>setTimeout(r,3*(7-n)));
+        if(n===4) throw new Error("PRIVATE failure");
+        if(n===5) return {code:0,data:{schemaVersion:1,registrationId:id,outcome:"unavailable",issues:["config_unreadable"]}};
+        return {code:0,data:{schemaVersion:1,registrationId:id,outcome:"available",issues:[],snapshot:{loop:`example-${n}`,...(n===6?{}:{naming:{displayName:`Example ${n}`}})}}};
+      } finally { running--; }
+    };
+    const started=Date.now();
+    const listing=await attachmentOnHost({...f.input,registryId:undefined},undefined,run,80);
+    assert.ok(Date.now()-started<5_000);
+    assert.deepEqual(listing.candidates,[
+      {registryId:ids[0],loop:"example-0",displayName:"Example 0"},{registryId:ids[1],loop:"example-1",displayName:"Example 1"},
+      {registryId:ids[2],loop:"example-2"},{registryId:ids[3],loop:"example-3",displayName:"Example 3"},
+      {registryId:ids[4],loop:"example-4",unreadable:true},{registryId:ids[5],loop:"example-5",unreadable:true},{registryId:ids[6],loop:"example-6"},
+    ]);
+    assert.equal(most,4); assert.deepEqual(stopped,[ids[2]]);
+    assert.equal(attachHostResult.safeParse(listing).success,true); assert.equal(JSON.stringify(listing).includes("PRIVATE"),false);
+  } finally { await rm(f.root,{recursive:true,force:true}); }
+});

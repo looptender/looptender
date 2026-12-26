@@ -92,3 +92,26 @@ test("context card keeps an in-flight move panel mounted while realtime adds the
     await ui.findByText("Destination diagnostics refreshed");
   } finally { release?.(); ui.lifecycle.unmount(); cleanup(); }
 });
+
+test("the move list and preview show the shown name, with the loop ID on its own row and beside a repeated name", async () => {
+  const named = [{ id: "record", loop: "example-loop-oldprovider-2", displayName: "Example Notes", from: "thr_source", pending: false }, { id: "plain", loop: "example-plain", from: "thr_other", pending: false }];
+  const call = async ({ action }: { action: string }): Promise<TransferResult> => action === "list"
+    ? { ok: true, choices: named, message: "Choose a loop" }
+    : { ok: true, summary: { ...summary, loop: "example-loop-oldprovider-2", displayName: "Example Notes" }, ticket: "ticket", message: "Preview only" };
+  const ui = render(<TransferPanel threadId="thr_destination" call={call} onChanged={() => {}} />);
+  try {
+    assert.equal((await ui.findByRole("option", { name: /Example Notes/ })).textContent, "Example Notes — thr_source");
+    assert.equal(ui.getByRole("option", { name: /example-plain/ }).textContent, "example-plain — thr_other");
+    fireEvent.change(ui.getByLabelText("Existing loop"), { target: { value: "record" } });
+    fireEvent.click(ui.getByRole("button", { name: "Preview move" }));
+    await ui.findByText("Preview only");
+    assert.ok(ui.getByText("Example Notes: thr_source → thr_destination"));
+    assert.equal(ui.getByText("example-loop-oldprovider-2").previousElementSibling!.textContent, "Loop ID");
+  } finally { cleanup(); }
+  const twins = [{ id: "a", loop: "example-a", displayName: "Example", from: "thr_a", pending: false }, { id: "b", loop: "example-b", displayName: "Example", from: "thr_b", pending: true }];
+  const again = render(<TransferPanel threadId="thr_destination" call={async () => ({ ok: true, choices: twins, message: "Choose a loop" })} onChanged={() => {}} />);
+  try {
+    await again.findByRole("option", { name: "Example (example-a) — thr_a" });
+    assert.ok(again.getByRole("option", { name: "Example (example-b) — thr_b (move pending)" }));
+  } finally { cleanup(); }
+});

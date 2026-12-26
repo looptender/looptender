@@ -211,7 +211,7 @@ export const threadSetupMetaSchema = z.object({
 export type ThreadSetupMeta = z.infer<typeof threadSetupMetaSchema>;
 export const setupResult = z.object({
   ok: z.boolean(), message: z.string(), ticket: z.string().optional(), plan: planSchema.optional(),
-  record: recordSchema.optional(), goal: goalSummarySchema.nullable().optional(), goalState: goalStateSchema.optional(), checks: z.array(checkSchema).optional(), canStart: z.boolean().optional(),
+  record: recordSchema.optional(), recordName: z.string().max(120).optional(), goal: goalSummarySchema.nullable().optional(), goalState: goalStateSchema.optional(), checks: z.array(checkSchema).optional(), canStart: z.boolean().optional(),
   started: z.boolean().optional(),
   refused: refusalSchema.optional(),
   standardRoutes: z.literal(true).optional(),

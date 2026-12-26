@@ -88,6 +88,26 @@ async function listing(status: object) {
   finally { await harness.lifecycle.dispose(); await rm(dir, { recursive: true, force: true }); }
 }
 
+test("an archived loop names its successor by the shown name, with the successor's loop ID only in Details", async () => {
+  const continued = { ...healthy, archived: { at: "2026-01-01T00:00:00Z", hold: "awaiting user", continuedIn: { loop: "next-coordinator-oldprovider-2", displayName: "Example Notes · Coordinator", thread: "thr_next_example", key: "k_example" } } };
+  const { loops } = await forThread(continued);
+  assert.deepEqual(loops[0]!.details.archived.continuedIn, { loop: "next-coordinator-oldprovider-2", displayName: "Example Notes · Coordinator", thread: "thr_next_example" });
+  const same = await forThread({ ...healthy, archived: { ...continued.archived, continuedIn: { loop: "next-coordinator", displayName: "next-coordinator" } } });
+  assert.deepEqual(same.loops[0]!.details.archived.continuedIn, { loop: "next-coordinator" }, "a name equal to the ID adds nothing");
+  const ui = card([loop({}, { archived: loops[0]!.details.archived })]);
+  try {
+    await ui.findByText("looptender: continued in Example Notes · Coordinator (thr_next_example)");
+    assert.ok(ui.getByText(/^Continued in Example Notes · Coordinator \(thr_next_example\): archived since .*; its successor carries the work, so this loop is not resumed\.$/));
+    const id = ui.getByText("Continued in loop ID: next-coordinator-oldprovider-2");
+    assert.equal(id.closest("details")!.open, false);
+    const outside = ui.container.cloneNode(true) as HTMLElement;
+    outside.querySelectorAll("details").forEach(d => d.remove());
+    assert.equal(outside.textContent!.includes("next-coordinator-oldprovider-2"), false);
+    assert.equal([...outside.querySelectorAll("[title]")].map(e => e.getAttribute("title")!.split("\n")[0]).join(" ").includes("next-coordinator-oldprovider-2"), false, "a tooltip's first line never leads with the successor's ID");
+  } finally { ui.lifecycle.unmount(); cleanup(); }
+  assert.match((await listing(continued)).split("\n")[0]!, /^example-loop\tcontinued in Example Notes · Coordinator \(loop next-coordinator-oldprovider-2\) \(thr_next_example\)\t/, "command output keeps the ID a command takes");
+});
+
 test("a loop a succession archived says where its work continues, on the card and in bb looptender status", async () => {
   const continued = { ...healthy, archived: { at: "2026-01-01T00:00:00Z", hold: "awaiting user", continuedIn: { loop: "next-coordinator", thread: "thr_next_example", key: "k_example" } } };
   const { loops } = await forThread(continued);

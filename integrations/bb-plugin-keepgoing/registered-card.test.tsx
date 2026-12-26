@@ -90,7 +90,7 @@ test("registrations with no files left say they cannot act on this thread, besid
   } finally { both.lifecycle.unmount(); cleanup(); }
 });
 
-test("an unreadable loop recorded for this thread is named in the open on every surface, a lane and an earlier thread included", async () => {
+test("an unreadable loop recorded for this thread is announced in the open on every surface, with its loop ID in the details, a lane and an earlier thread included", async () => {
   const heading = "A loop for this thread could not be read";
   const lane = { lineage: () => ({ child: true }) };
   const earlier = { predecessor: () => ({ predecessor: { threadId: "thr_earlier_example", loop: "earlier-loop", configPath: "/private/earlier-loop/looptender.yaml", controlState: "paused", via: "fork" } }) };
@@ -99,7 +99,12 @@ test("an unreadable loop recorded for this thread is named in the open on every 
     try {
       const h = await ui.findByText(heading);
       assert.equal(h.closest("details"), null);
-      assert.equal(ui.getByText("example-coordinator").closest("details"), null);
+      assert.equal(h.parentElement!.querySelector("p")!.textContent, "It may still supervise this thread. Find out why it cannot be read before you add another loop.");
+      const id = ui.getByText("Loop ID: example-coordinator").closest("details")!;
+      assert.equal(id.open, false);
+      const outside = h.parentElement!.cloneNode(true) as HTMLElement;
+      outside.querySelectorAll("details").forEach(d => d.remove());
+      assert.equal(outside.textContent!.includes("example-coordinator"), false);
       assert.ok(ui.getByText(`looptender client status --id ${coordinator.registryId}`));
       assert.equal(ui.queryByText(/registry remove/), null);
       assert.equal(ui.queryByRole("region", { name: "Registered loops unreadable" }), null);
@@ -112,8 +117,7 @@ test("a held loop recorded for this thread says how it is held, not that it may 
   for (const [state, words] of [["paused", "is paused"], ["stopped", "is stopped"], ["awaiting", "is waiting for a person"], ["disabled", "is switched off"]] as const) {
     const ui = show(state);
     try {
-      const line = (await ui.findByText("example-coordinator")).parentElement!;
-      assert.equal(line.textContent, `example-coordinator ${words}, so it is not supervising this thread now. Find out why it cannot be read before you add another loop.`);
+      const line = await ui.findByText(`It ${words}, so it is not supervising this thread now. Find out why it cannot be read before you add another loop.`);
       assert.equal(line.closest("details"), null);
     } finally { ui.lifecycle.unmount(); cleanup(); }
   }
