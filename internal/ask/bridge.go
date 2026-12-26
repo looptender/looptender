@@ -9,11 +9,12 @@ import (
 	"errors"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/looptender/looptender/internal/owneronly"
 )
 
 const (
@@ -31,23 +32,19 @@ type Bridge struct {
 }
 
 func OpenBridge(ctx context.Context, tb *Toolbox) (*Bridge, error) {
-	dir, err := os.MkdirTemp("", "lt-ask-")
+	dir, err := owneronly.Folder("lt-ask-")
 	if err != nil {
-		return nil, err
-	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		os.RemoveAll(dir)
 		return nil, err
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
-		os.RemoveAll(dir)
+		owneronly.Remove(dir)
 		return nil, err
 	}
 	b := &Bridge{dir: dir, path: filepath.Join(dir, "s"), token: hex.EncodeToString(raw)}
 	b.ln, err = net.Listen("unix", b.path)
 	if err != nil {
-		os.RemoveAll(dir)
+		owneronly.Remove(dir)
 		return nil, err
 	}
 	b.wg.Add(1)
@@ -62,7 +59,7 @@ func (b *Bridge) Server(executable string) ToolServer {
 func (b *Bridge) Close() {
 	_ = b.ln.Close()
 	b.wg.Wait()
-	_ = os.RemoveAll(b.dir)
+	owneronly.Remove(b.dir)
 }
 
 func (b *Bridge) accept(ctx context.Context, tb *Toolbox) {

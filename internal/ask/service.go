@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/owneronly"
 )
 
 const (
@@ -18,6 +20,7 @@ const (
 	historyAnswer   = 1500
 	unsavedLimit    = 50
 	subscriberQueue = 8
+	deviceLock      = "asking"
 )
 
 var (
@@ -26,6 +29,8 @@ var (
 	ErrDailyCap   = errors.New("Ask's daily limit is reached; it resets at 00:00 UTC")
 	ErrQuestion   = errors.New("a question is 1 to 2000 characters")
 	ErrNoLarger   = errors.New("there is no larger model after this one in Ask's routes")
+	ErrClosed     = errors.New("Studio is stopping")
+	errDeviceLock = errors.New("Ask could not check that nothing else on this device is asking")
 	ErrNotRunning = errors.New("nothing is running in this conversation")
 )
 
@@ -75,6 +80,8 @@ type Service struct {
 	mu       sync.Mutex
 	running  *runningTurn
 	subs     map[string]map[chan Event]struct{}
+	closed   bool
+	readOnly bool
 	unsaved  map[string]Conversation
 	order    []string
 	prunedAt time.Time
@@ -85,6 +92,7 @@ type runningTurn struct {
 	exchange string
 	cancel   context.CancelFunc
 	done     chan struct{}
+	device   *lock.Lock
 }
 
 func NewService(askDir string, engines Engines, reader Reader, accounts AccountResolver, executable string, now func() time.Time) *Service {
@@ -227,6 +235,22 @@ func (s *Service) Ask(question, convID, rerunOf string) (string, string, error) 
 	if s.running != nil {
 		return "", "", ErrBusy
 	}
+	if s.closed {
+		return "", "", ErrClosed
+	}
+	device, err := lock.AcquireNamed(s.dir, deviceLock)
+	if errors.Is(err, lock.ErrHeld) {
+		return "", "", ErrBusy
+	}
+	if err != nil {
+		return "", "", errDeviceLock
+	}
+	taken := false
+	defer func() {
+		if !taken {
+			_ = device.Release()
+		}
+	}()
 	now := s.now()
 	s.pruneLocked(cfg, now)
 	usage, _ := LoadUsage(s.dir)
@@ -262,8 +286,8 @@ func (s *Service) Ask(question, convID, rerunOf string) (string, string, error) 
 		return "", "", err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	rt := &runningTurn{conv: conv.ID, exchange: ex.ID, cancel: cancel, done: make(chan struct{})}
-	s.running = rt
+	rt := &runningTurn{conv: conv.ID, exchange: ex.ID, cancel: cancel, done: make(chan struct{}), device: device}
+	s.running, taken = rt, true
 	go s.run(ctx, rt, cfg, conv.ID, ex, history, start)
 	return conv.ID, ex.ID, nil
 }
@@ -286,6 +310,19 @@ func (s *Service) Stop(conv string) error {
 	s.running.cancel()
 	return nil
 }
+
+func (s *Service) Close() {
+	s.mu.Lock()
+	s.closed = true
+	rt := s.running
+	s.mu.Unlock()
+	if rt != nil {
+		rt.cancel()
+		<-rt.done
+	}
+}
+
+func (s *Service) WithoutProposals() { s.readOnly = true }
 
 func (s *Service) Conversation(id string) (Conversation, error) {
 	s.mu.Lock()
@@ -485,6 +522,7 @@ func (s *Service) run(ctx context.Context, rt *runningTurn, cfg Config, convID s
 		}
 		_ = s.saveLocked(cur, conv)
 	}
+	_ = rt.device.Release()
 	s.running = nil
 	done := ex
 	s.publishLocked(convID, Event{Kind: "exchange", Exchange: &done})
@@ -535,11 +573,11 @@ func (s *Service) turn(ctx context.Context, cfg Config, r Route, question string
 		return turnOutcome{outcome: Unknown, errorClass: "tools", notStarted: true}, label
 	}
 	defer bridge.Close()
-	work, err := os.MkdirTemp("", "lt-ask-turn-")
+	work, err := owneronly.Folder("lt-ask-turn-")
 	if err != nil {
 		return turnOutcome{outcome: Unknown, errorClass: "workdir", notStarted: true}, label
 	}
-	defer os.RemoveAll(work)
+	defer owneronly.Remove(work)
 	res := eng.Run(ctx, EngineTurn{
 		Executable:   acct.Executable,
 		Env:          acct.Env,
@@ -556,7 +594,7 @@ func (s *Service) turn(ctx context.Context, cfg Config, r Route, question string
 	out := turnOutcome{outcome: res.Outcome, errorClass: res.ErrorClass, toolCalls: tb.Attempts(), resetsAt: res.LimitResetsAt, usage: res.Usage, notStarted: res.NotStarted}
 	if res.Outcome == Answered {
 		var catalog Catalog
-		if HasRawProposal(res.Text) {
+		if !s.readOnly && HasRawProposal(res.Text) {
 			if snap, err := s.reader.Snapshot(ctx); err == nil {
 				catalog = ParseCatalog(snap)
 			}

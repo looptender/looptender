@@ -1,5 +1,14 @@
 package ask
 
+import "runtime"
+
+func programSearch() string {
+	if runtime.GOOS == "windows" {
+		return `this Studio's PATH, .local\bin and .claude\local in your profile, and npm's folder. A program is used only when no other account can change it or its folder.`
+	}
+	return "this Studio's PATH, ~/.local/bin, ~/.claude/local, /opt/homebrew/bin and /usr/local/bin. A program is used only when it is owned by you or root and no one else can change it or its folder."
+}
+
 const notSent = " Nothing was sent to the provider and the question was not counted."
 
 func Explain(outcome Outcome, errorClass string) (reason, detail string) {
@@ -19,7 +28,7 @@ func Explain(outcome Outcome, errorClass string) (reason, detail string) {
 	}
 	switch errorClass {
 	case "program":
-		return "Program not found", "No usable program was found for this account: Ask looked at the account's selected program, this Studio's PATH, ~/.local/bin, ~/.claude/local, /opt/homebrew/bin and /usr/local/bin. A program is used only when it is owned by you or root and no one else can change it or its folder." + notSent
+		return "Program not found", "No usable program was found for this account: Ask looked at the account's selected program, " + programSearch() + notSent
 	case "start":
 		return "Could not start", "The account's program was found but did not start." + notSent
 	case "account":

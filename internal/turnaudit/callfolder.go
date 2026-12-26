@@ -3,12 +3,8 @@ package turnaudit
 import (
 	"os"
 	"path/filepath"
-	"time"
-)
 
-const (
-	removeTries = 40
-	removePause = 50 * time.Millisecond
+	"github.com/looptender/looptender/internal/owneronly"
 )
 
 type callFolder struct {
@@ -16,7 +12,7 @@ type callFolder struct {
 }
 
 func newCallFolder(system string) (callFolder, error) {
-	root, err := os.MkdirTemp("", "looptender-turn-audit-")
+	root, err := owneronly.Folder("looptender-turn-audit-")
 	if err != nil {
 		return callFolder{}, err
 	}
@@ -29,17 +25,10 @@ func newCallFolder(system string) (callFolder, error) {
 }
 
 func (f callFolder) fill(system string) error {
-	if err := restrictToUser(f.root); err != nil {
-		return err
-	}
 	if err := os.Mkdir(f.work, 0o700); err != nil {
 		return err
 	}
 	return os.WriteFile(f.instructions, []byte(system), 0o600)
 }
 
-func (f callFolder) remove() {
-	for try := 0; os.RemoveAll(f.root) != nil && try < removeTries; try++ {
-		time.Sleep(removePause)
-	}
-}
+func (f callFolder) remove() { owneronly.Remove(f.root) }

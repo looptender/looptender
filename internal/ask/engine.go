@@ -31,6 +31,9 @@ type EngineTurn struct {
 	Model        string
 	Effort       string
 	SystemPrompt string
+
+	SystemPromptFile string
+
 	Prompt       string
 	Tools        ToolServer
 	ToolNames    []string
