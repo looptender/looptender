@@ -572,7 +572,7 @@ func Cause(reason string) string {
 		return "nudge_held"
 	case decide.HungTurnReason, decide.HungTurnStoppedReason:
 		return "hung_wait"
-	case decide.IdleSpacedReason:
+	case decide.IdleSpacedReason, decide.EarlierIdleSpacedReason:
 		return string(decide.IdleUnchanged)
 	}
 	if strings.HasSuffix(reason, decide.IdleHoldReason) {

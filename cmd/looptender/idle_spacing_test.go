@@ -14,6 +14,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -82,7 +83,7 @@ func TestIdleSpacingSpacesUnchangedIdleWakes(t *testing.T) {
 		if s.action == "wake" {
 			turn("user")
 		}
-		if s.action == "none" && !strings.HasPrefix(r["reason"].(string), "idle; previous idle wakes changed nothing") {
+		if s.action == "none" && r["reason"] != decide.IdleSpacedReason {
 			t.Fatalf("%s: %v", s.at, r)
 		}
 	}
@@ -432,7 +433,7 @@ func TestIdleSpacingAbsorbsADeliveredLaneCompletion(t *testing.T) {
 		if r["action"] != want {
 			t.Fatalf("%s: want %s, got %v", at, want, r)
 		}
-		if want == "none" && !strings.HasPrefix(r["reason"].(string), "idle; previous idle wakes changed nothing") {
+		if want == "none" && r["reason"] != decide.IdleSpacedReason {
 			t.Fatalf("%s: not spaced: %v", at, r)
 		}
 		return r

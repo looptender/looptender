@@ -261,7 +261,9 @@ type IdleWait string
 
 const IdleUnchanged IdleWait = "idle_unchanged"
 
-const IdleSpacedReason = "idle; previous idle wakes changed nothing looptender can see; next idle wake spaced"
+const IdleSpacedReason = "idle; no commit or tracked-file change seen since the last idle wake (files Git does not track yet are not counted), so the next one is spaced"
+
+const EarlierIdleSpacedReason = "idle; previous idle wakes changed nothing looptender can see; next idle wake spaced"
 
 func IdleSpacingWait(first, max time.Duration, n int) time.Duration {
 	if n <= 0 || max <= 0 || first <= 0 {

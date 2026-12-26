@@ -119,7 +119,7 @@ func printIdleSpacing(w io.Writer, s idleSpacingStatus, now time.Time) {
 	case s.LastWakeAt == nil:
 		fmt.Fprint(w, "; no idle wake on record, so the next is not spaced")
 	case s.NextIdleWakeAt != nil:
-		fmt.Fprintf(w, "; next idle wake due %s (%s: %d idle wake(s) in a row changed nothing looptender watches)", when(*s.NextIdleWakeAt), s.Wait, s.Unchanged+1)
+		fmt.Fprintf(w, "; next idle wake due %s (%s: no commit or tracked-file change seen after %d idle wake(s) in a row; files Git does not track yet are not counted)", when(*s.NextIdleWakeAt), s.Wait, s.Unchanged+1)
 		if !now.Before(*s.NextIdleWakeAt) {
 			fmt.Fprint(w, "; now passed, the next check decides")
 		}
