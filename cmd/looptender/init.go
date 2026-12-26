@@ -487,6 +487,9 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	for _, notice := range initHeadlessNotices(o, cfg.Loop.Agent) {
 		fmt.Fprintln(e.stdout, "Permissions: "+notice)
 	}
+	if notice := initBBCompletionNotice(e.ctx, cfg.Loop.Agent, cfg.Loop.StateDir, o.nonInteractive); notice != "" {
+		fmt.Fprintln(e.stdout, "Completion: "+notice)
+	}
 	if o.memory == nil {
 		fmt.Fprintln(e.stdout, "Setup leaves supervision disabled. No agents, probes, logins, or schedulers are started. Existing provider permissions are inherited; account identity and access have not been verified.")
 	} else {

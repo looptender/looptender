@@ -29,7 +29,7 @@ These protections need the terminal to report input waiting to be read and to di
 
 **Answers piped on stdin** (stdin is not a terminal) follow the full question list, in the same order as before, with the same defaults, so a script that answers every question keeps its meaning. Such a script gets no confirmation question. An answer that cannot be used (a blank task, a bad name, a project that is not a Git checkout with a commit, an agent that was not found, a blank BB thread or provider label) stops setup at that question, with nothing written, instead of being asked again, so later answers are never read as answers to the wrong question. `--non-interactive` with flags remains the way to script setup.
 
-The wizard shows the target, project, account directory when explicitly selected, quota groups, fallback order, operating limits, and future probe behavior. It does not run providers, test authentication, create accounts, alter permissions, enable supervision, or install a scheduler.
+The wizard shows the target, project, account directory when explicitly selected, quota groups, fallback order, operating limits, and future probe behavior. It does not run providers, test authentication, create accounts, alter permissions, enable supervision, or install a scheduler. For a BB thread the wizard asks BB for the thread's permission mode, and for a Claude Code thread in a sandboxed mode also for BB's sandbox setting (from v0.7.0), to say whether the agent can [mark the task complete](#let-the-agent-mark-the-task-complete).
 
 It writes `looptender.yaml` (a file an earlier release wrote under the earlier name is still read), `prompt.md`, and, if needed, `fallbacks.yaml` into a **new** directory beneath the OS user configuration directory:
 
@@ -126,6 +126,8 @@ Checked on 2026-12-25 with Claude Code 2.1.354 on macOS and a real small model: 
 - **`workspace-write`:** the agent can request completion. From v0.6.0 the refused `complete` leaves a [completion request](native-lanes.md#a-codex-loop-says-it-is-finished), and the loop's supervisor records it at its next check.
 - **`read-only`:** the agent cannot request it, because the request is a file too.
 - **No sandbox named:** Codex's own default applies, which is read-only unless its `config.toml` names another.
+
+**A BB thread.** `complete` and `await-user` are expected to work in BB's Full Access mode. In Accept Edits and Approve for me, BB runs Claude Code's commands in a sandbox by default, which is expected to refuse them, and nothing is recorded or requested. From v0.7.0 the setup wizard and `doctor` say so when BB reports the mode ([which modes, and what to do](operations.md#which-bb-permission-modes-let-a-thread-complete-its-loop)).
 
 A real Codex on macOS was checked in both sandboxes with a stand-in model. A live Codex turn, and Codex's sandboxes on Linux and Windows, were not.
 
