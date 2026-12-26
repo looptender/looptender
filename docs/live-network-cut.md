@@ -131,7 +131,7 @@ Run the failed-turn steps 1 to 3 with one difference: after the first check that
 | 4 | `sudo networkcut stop`, or let the limit end it | the restore, and what ended it |
 | 5 | Wait for at least two checks, then `snap after` | no send, although the network is back and three turns are in error; the pause or stop still holds |
 
-The outage still shows after a pause or stop, because a held check does not test the network. **(person)** `looptender resume` ends the pause if you want to see work go on; it is not part of the judged run.
+In v0.6.0 the outage still shows after a pause or stop, because a held check does not test the network. From v0.7.0 it is gone after the first check that the daemon starts once it sees the network back ([a held loop and a recorded outage](operations.md#a-held-loop-and-a-recorded-outage)). The judge passes either way. **(person)** `looptender resume` ends the pause if you want to see work go on; it is not part of the judged run.
 
 ## Judge and keep the evidence
 
