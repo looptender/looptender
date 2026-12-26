@@ -23,16 +23,12 @@ func sessionpipeSinkLine(eventsFile string) string {
 }
 
 func sessionpipeLoopName(session string) string {
-	harness, id, ok := config.SplitSessionpipeRef(session)
+	_, id, ok := config.SplitSessionpipeRef(session)
 	if !ok {
 		return "observed-session"
 	}
 	sum := sha256.Sum256([]byte(id))
-	name := "observed-" + harness
-	if len(name) > 55 {
-		name = strings.TrimRight(name[:55], "-")
-	}
-	return name + "-" + hex.EncodeToString(sum[:4])
+	return "observed-session-" + hex.EncodeToString(sum[:4])
 }
 
 type initSessionpipeReport struct {

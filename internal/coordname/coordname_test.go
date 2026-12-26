@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -165,5 +166,63 @@ func TestCleanAndRandom(t *testing.T) {
 	r := Random4()
 	if len(r) != 4 || strings.Trim(r, "abcdefghijklmnopqrstuvwxyz0123456789") != "" {
 		t.Fatalf("random4: %q", r)
+	}
+}
+
+var providerOrModelWord = regexp.MustCompile(`(^|-)(claude|codex|antigravity|cursor|grok|gemini|gpt|opus|sonnet|haiku|neon|zed)(-|$)`)
+
+func TestNewIDsHoldProjectAndRoleOnly(t *testing.T) {
+	facts := Facts{BBProject: "example-notes"}
+	providers := []string{"claude-code", "codex", "acp-antigravity", "cursor", "acp-zed"}
+	for _, provider := range providers {
+		shown := ProviderName(provider, "")
+		first := Propose(facts, shown, nil, "ab12", "")
+		if first.ID != "example-notes-coordinator" {
+			t.Errorf("%s: first ID %q", provider, first.ID)
+		}
+		taken := []KnownLoop{{Loop: first.ID, DisplayName: first.Name, SameProject: true, Live: true}}
+		second := Propose(facts, shown, taken, "ab12", "")
+		if second.ID != "example-notes-coordinator-2" {
+			t.Errorf("%s: second ID %q", provider, second.ID)
+		}
+		retired := []KnownLoop{{Loop: first.ID, DisplayName: first.Name, SameProject: true}}
+		again := Propose(facts, shown, retired, "ab12", "")
+		if again.ID != "example-notes-coordinator-r2" {
+			t.Errorf("%s: ID after a retired loop %q", provider, again.ID)
+		}
+		for _, id := range []string{first.ID, second.ID, again.ID} {
+			if providerOrModelWord.MatchString(id) {
+				t.Errorf("%s: ID %q names a provider or model", provider, id)
+			}
+		}
+	}
+	for _, row := range loadFixture(t).Coordinators {
+		if providerOrModelWord.MatchString(row.ID) {
+			t.Errorf("fixture ID %q names a provider or model", row.ID)
+		}
+	}
+	if got := Propose(Facts{BBProject: "codex-tools"}, "Codex", nil, "ab12", "").ID; got != "codex-tools-coordinator" {
+		t.Errorf("a provider word in the project's own name: %q", got)
+	}
+}
+
+func TestASuccessorLeavesTheOldProviderOutOfItsID(t *testing.T) {
+	for _, tc := range []struct {
+		loop, shown, provider string
+		loops                 []string
+		name, id              string
+	}{
+		{"example-coordinator-antigravity-2", "Example · Coordinator (Antigravity)", "Claude Code", nil, "Example · Coordinator (Claude Code)", "example-coordinator"},
+		{"example-coordinator-antigravity-2", "Example · Coordinator (Antigravity)", "Claude Code", []string{"example-coordinator"}, "Example · Coordinator (Claude Code)", "example-coordinator-r2"},
+		{"example-notes-claude", "Example Notes · Coordinator 2 (Claude Code)", "Codex", nil, "Example Notes · Coordinator 2 (Codex)", "example-notes-coordinator-2"},
+		{"example-notes-coordinator", "Example Notes · Coordinator (Codex)", "Antigravity", nil, "Example Notes · Coordinator (Antigravity)", "example-notes-coordinator-r2"},
+	} {
+		name, id, ok := Successor(tc.loop, tc.shown, tc.provider, tc.loops)
+		if !ok || name != tc.name || id != tc.id {
+			t.Errorf("%s: got %q %q %v, want %q %q", tc.loop, name, id, ok, tc.name, tc.id)
+		}
+		if providerOrModelWord.MatchString(id) {
+			t.Errorf("%s: successor ID %q names a provider or model", tc.loop, id)
+		}
 	}
 }

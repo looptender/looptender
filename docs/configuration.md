@@ -40,7 +40,7 @@ loop:
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `name` | yes | Lowercase letters, digits, and hyphens. It appears in every event and report. |
+| `name` | yes | Lowercase letters, digits, and hyphens. It appears in every event and report. It is the loop's ID and is never changed after setup. From v0.7.0 the ID that setup proposes holds the project and the role only, never a provider or a model ([names](glossary.md#names)); a name you type is used as typed. |
 | `state_dir` | yes | Where control, state, health, log, lock, and turn files live. Keep it outside any repository. |
 | `adapter` | yes | `bb`, `process`, `claude`, `codex`, or (v0.2.0) `cursor` or `custom` ([an agent defined in configuration](#an-agent-defined-in-configuration)), with the matching block below. Since v0.3.0: `sessionpipe`, an [observed target](#sessionpipe-observed) that is never woken, and `antigravity`. From v0.6.0: `acp`, a [generic stdio ACP agent](#generic-acp-agent). |
 | `provider`, `group` | no | `group` defaults to `provider`, then to `primary`. Set `group` so a limit on this account skips fallbacks that share it. |

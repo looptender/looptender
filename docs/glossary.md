@@ -71,6 +71,7 @@ Under preferred routes, work moves to wherever it can continue. That is delibera
 A name says what the work is, not how it started.
 
 - A coordinator's loop and its BB thread: `Project · Coordinator (Provider)`, for example `Example Notes · Coordinator (Codex)`, with loop ID `example-notes-coordinator`; a second live coordinator is `Coordinator 2`, and a later loop of the same coordinator keeps the name and takes the ID `example-notes-coordinator-r2`. See [starting a coordinator](design/coordinator-start.md#2-one-naming-rule).
+- A new loop's ID holds the project and the role only, never a provider or a model, so it stays right when the loop moves to another provider. An ID that is taken gets a number (`-2`, `-3`, or `-r2` for a later loop of the same coordinator). A provider's name stays in an ID only where it is part of the project's own name, as in `codex-tools-coordinator`. An ID made before v0.7.0 is never changed; the provider a loop is on is in its shown name.
 - Any other loop: `project · goal`, for example `example-app · release prep`.
 - A lane: `project · topic`.
 - A conversation looptender creates when it hands off to a new one keeps the recognisable title described in [fallbacks](fallbacks.md).
