@@ -2,13 +2,17 @@ package main
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/supervise"
 )
 
 func soonerLoop(t *testing.T, online func(context.Context) bool) *config.Config {
@@ -111,5 +115,55 @@ func TestDaemonChecksAtAKnownLimitReset(t *testing.T) {
 		if p := planWait(cfg, now); !p.deadline.Equal(now.Add(time.Hour)) {
 			t.Fatalf("reset %s moved the deadline to %s", reset.Sub(now), p.deadline.Sub(now))
 		}
+	}
+}
+
+func TestDaemonHandsItsFindingToAHeldLoopsCheckAndStopsLooking(t *testing.T) {
+	for _, hold := range []string{"paused", "stopped"} {
+		t.Run(hold, func(t *testing.T) {
+			var calls atomic.Int32
+			cfg := soonerLoop(t, func(context.Context) bool { calls.Add(1); return true })
+			cfg.Loop.Name = "example-loop"
+			dir := cfg.Loop.StateDir
+			since := time.Now().Add(-2 * time.Hour).UTC().Truncate(time.Second)
+			if err := state.Save(dir, state.File{NetworkDownSince: since}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := control.Update(dir, func(f *control.File) { f.Enabled, f.Paused, f.Stop = true, hold == "paused", hold == "stopped" }); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			next, back := waitForNextSeeingNetwork(ctx, cfg, waitSignature(dir), nil, noWake)
+			if !next || back.IsZero() || calls.Load() != 1 {
+				t.Fatalf("next=%t finding=%v connectivity checks=%d", next, back, calls.Load())
+			}
+			e := env{ctx: withNetworkSeenBack(context.Background(), back)}
+			opts := tickOptions(e, cfg, false)
+			if !opts.NetworkSeenBack.Equal(back) {
+				t.Fatalf("the finding did not reach the check: %v", opts.NetworkSeenBack)
+			}
+			if plain := tickOptions(env{ctx: context.Background()}, cfg, false); !plain.NetworkSeenBack.IsZero() {
+				t.Fatalf("a check the daemon's finding did not start carries one: %v", plain.NetworkSeenBack)
+			}
+			opts.Online = func(context.Context) bool { t.Fatal("the held check made a connectivity check"); return false }
+			opts.NewAdapter = func(config.Agent, string, string) (adapter.Adapter, error) {
+				return nil, errors.New("fictional: no session in this fixture")
+			}
+			r, _ := supervise.Tick(context.Background(), cfg, opts)
+			st, err := state.Load(dir)
+			if err != nil || !st.NetworkDownSince.IsZero() || r.Network != "restored" || st.SendsRecorded != 0 {
+				t.Fatalf("since=%v network=%q sends=%d %v", st.NetworkDownSince, r.Network, st.SendsRecorded, err)
+			}
+			if p := planWait(cfg, time.Now()); p.online != nil {
+				t.Fatal("the daemon still plans connectivity checks after the record was cleared")
+			}
+			cfg.Loop.Daemon.Interval.Duration = 200 * time.Millisecond
+			before := calls.Load()
+			start := time.Now()
+			if !waitForNextWithPoll(ctx, cfg, waitSignature(dir), nil, noWake) || time.Since(start) < 150*time.Millisecond || calls.Load() != before {
+				t.Fatalf("after the record was cleared: waited %s, connectivity checks %d", time.Since(start), calls.Load()-before)
+			}
+		})
 	}
 }

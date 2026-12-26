@@ -71,6 +71,7 @@ type Options struct {
 	Reporter                report.Reporter
 	Busy                    func(ctx context.Context, y config.Yield) (bool, error)
 	Online                  func(ctx context.Context) bool
+	NetworkSeenBack         time.Time
 	CheckNetwork            func(ctx context.Context) netretry.Finding
 	HostLoad                func() string
 	LoadReading             func() hostcheck.Load
@@ -269,6 +270,7 @@ type tick struct {
 	budgetWarned             bool
 	networkChecked           bool
 	reserveNetwork           time.Duration
+	heldCheck                bool
 	networkOffline           bool
 	networkGated             bool
 	networkInconclusive      bool
@@ -697,6 +699,7 @@ func (t *tick) run() error {
 			res.Reason = "completed"
 		}
 		res.State, res.Window = "not observed", "not checked"
+		t.heldCheck = true
 		return t.record(nil)
 	}
 	if loop.Limits.DeadlineReached(t.now) {
@@ -1353,6 +1356,7 @@ func (t *tick) run() error {
 }
 
 func (t *tick) stop(target string, agent config.Agent, gate decide.Control) error {
+	t.heldCheck = true
 	t.refuseRequestedLanes("the loop was stopped")
 	res := t.res
 	res.Window = "not checked"
@@ -2637,6 +2641,7 @@ func (t *tick) record(actErr error) error {
 	if actErr != nil {
 		outcome = "failed"
 	}
+	t.clearOutageSeenBack()
 	t.noteNetwork()
 	switch {
 	case t.keepFailureCounters:
@@ -3301,6 +3306,14 @@ func (t *tick) checkNetwork() {
 	t.releaseNetworkReserve()
 }
 
+func (t *tick) clearOutageSeenBack() {
+	back := t.opts.NetworkSeenBack
+	if !t.heldCheck || t.networkChecked || t.opts.DryRun || back.IsZero() || t.st.NetworkDownSince.IsZero() || back.Before(t.st.NetworkDownSince) {
+		return
+	}
+	t.networkChecked, t.networkOffline = true, false
+}
+
 func (t *tick) networkHoldsWake() bool {
 	if t.opts.CheckNetwork == nil || t.opts.DryRun {
 		return false
@@ -3552,9 +3565,13 @@ func (t *tick) noteNetwork() {
 		if err := state.BelieveNetworkCheckForWakes(t.loop.StateDir); err != nil {
 			t.warn("could not clear the record that the connectivity check is set aside for wakes: %v", err)
 		}
+		t.forgetNetworkSeenDown()
 	case t.networkOffline && t.outageJudged:
 		if t.st.NetworkDownSince.IsZero() {
 			t.st.NetworkDownSince = t.now
+		}
+		if err := state.NoteNetworkSeenDown(t.loop.StateDir, t.now); err != nil {
+			t.warn("could not record when the network was last seen down: %v", err)
 		}
 		if t.probeSucceeded {
 			t.st.NetworkDistrusted = true
@@ -3569,6 +3586,13 @@ func (t *tick) noteNetwork() {
 		}
 	case t.sessionRecovered:
 		t.st.NetworkDownSince, t.st.NetworkVerifiedAt, t.st.NetworkReportedAt, t.st.NetworkDistrusted, t.st.NetworkVerifications = time.Time{}, time.Time{}, time.Time{}, false, 0
+		t.forgetNetworkSeenDown()
+	}
+}
+
+func (t *tick) forgetNetworkSeenDown() {
+	if err := state.ForgetNetworkSeenDown(t.loop.StateDir); err != nil {
+		t.warn("could not clear the record of when the network was last seen down: %v", err)
 	}
 }
 
