@@ -155,13 +155,13 @@ A real Codex on macOS was checked in both sandboxes with a stand-in model. A liv
 
 <a id="a-claude-code-bb-thread-may-be-refused"></a>
 
-**Claude Code on a BB thread (known limit in v0.6.0).** When the thread's permission mode is not Full Access, the agent may be unable to run `complete` or `await-user`. It was seen on 2026-12-26 with BB 0.52.0 in the `auto` mode, where `complete` was refused in both turns ([record](release-verification.md#first-supervised-loop-timed-2026-12-26)).
+**Claude Code on a BB thread (known limit since v0.6.0).** When the thread's permission mode is not Full Access, the agent may be unable to run `complete` or `await-user`. It was seen on 2026-12-26 with BB 0.52.0 in the `auto` mode, where `complete` was refused in both turns ([record](release-verification.md#first-supervised-loop-timed-2026-12-26)).
 
 - **Likely cause.** BB's documentation says that it runs Claude Code's shell commands in its sandbox by default in every mode but Full Access. Both commands write to the loop's state folder, outside the project. This was read from the source and the documentation, not proved with a sandbox test.
-- **Nothing is recorded.** The loop is neither complete nor held, and supervision continues within its limits. `complete` may say that the request "does not come from the loop's current Codex session". That text is wrong here: only Codex loops can leave a request instead. `await-user` says that permission was denied.
+- **Nothing is recorded.** The loop is neither complete nor held, and supervision continues within its limits. In v0.6.0 `complete` may say that the request "does not come from the loop's current Codex session". That text is wrong here: only Codex loops can leave a request instead. From v0.7.0 `complete` and `await-user` both say that permission was denied, that nothing was recorded or requested, and what a person can do.
 - **What a person can do.** Run the `complete` command from the loop's `prompt.md` in an ordinary terminal outside BB. It writes the state folder directly and does not need the thread. A loop with [assignment completion](assignments.md) also needs its review file. To hold the loop for a person instead, run `await-user` or `pause` there.
 
-A fix is planned after v0.6.0.
+v0.7.0 corrects the message and adds the warning before a loop starts. It does not make the commands work in a sandboxed thread, so the limit itself remains.
 
 If the agent cannot complete the loop, check the work and run `looptender complete` yourself, and set `--max-sends` or `--deadline` so the loop cannot run on. Do not make the state folder writable for the agent: it also holds the loop's stops, pauses and holds.
 
