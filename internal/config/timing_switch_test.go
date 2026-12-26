@@ -13,16 +13,11 @@ import (
 
 func TestMain(m *testing.M) {
 	guard := testhome.Isolate()
-	dir, err := os.MkdirTemp("", "timing-switch-")
-	if err != nil {
-		panic(err)
-	}
+	dir := guard.Folder("timing-switch-")
 	TimingSwitchPath = func() (string, error) { return filepath.Join(dir, "absent", TimingSwitchFileName), nil }
 	EffortCeilingPath = func() (string, error) { return filepath.Join(dir, "absent", EffortCeilingFileName), nil }
 	RouterStateDir = func() (string, error) { return filepath.Join(dir, "absent", "router"), nil }
-	code := guard.Finish(m.Run())
-	os.RemoveAll(dir)
-	os.Exit(code)
+	os.Exit(guard.Finish(m.Run()))
 }
 
 func useTimingSwitch(t *testing.T) string {
