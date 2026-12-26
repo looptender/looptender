@@ -232,8 +232,9 @@ Looptender sets no mode: the files have [their folder's permissions](windows.md#
 | `last-payload.json` | each push attempt | the exact bytes sent |
 | `device-secret` | connect (off macOS only) | token, signing key seed, loop secret |
 
-With `enabled: false`, no request leaves the machine and the snapshot is not
-read. Inside the 5-minute floor, a push reads neither the secrets nor the
+With `enabled: false`, no push leaves the machine and the snapshot is not
+read. Turning sending off sends one [off note](#off-note), after the setting is
+saved, and `disconnect` sends its own request. Inside the 5-minute floor, a push reads neither the secrets nor the
 snapshot.
 
 `seal` is an HMAC over the other fields under a key derived from the device's

@@ -115,7 +115,7 @@ proposal.
 | --- | --- | --- |
 | Tool calls per question | 8 | further reads are refused and the answer says what it could not read; a turn far past the cap is stopped |
 | Time per question | 120 s | the turn is stopped |
-| Questions per day | 60 | Ask says so until 00:00 UTC |
+| Questions per day | 60 | Ask says so until 00:00 UTC. If `ask/usage.json` cannot be read, the day's count starts again from zero |
 | Questions at once | 1 per device, across every Studio that is running | the send button waits; nothing is queued |
 
 A person can change each cap in Studio's Ask settings; Ask and agents cannot.
@@ -137,7 +137,9 @@ nothing to the provider and does not move to the next route.
 
 - Ask runs in the core process that serves Studio. The question and what the
   tools read go to the provider of the route that answers, as any agent turn
-  does, with `--no-session-persistence` so the provider keeps no session;
+  does, with `--no-session-persistence` so the provider keeps no session. A
+  follow-up in the same conversation also sends up to six of its earlier
+  answered questions with their answers, each answer cut to 1,500 bytes;
   nothing else leaves the device. Ask's snapshot tools read Studio's snapshot
   with identifiers withheld (so lane titles, native lane route names and the
   routes of a person's move are not sent to Ask; a move shows only whether one
@@ -155,7 +157,8 @@ nothing to the provider and does not move to the next route.
 - History is kept for 30 days or 500 conversations, whichever comes first.
   **Clear history** deletes it; **Don't keep history** stops writing it and
   keeps answers only while Studio runs. Ask's history is never written to
-  Cortex, never read by a loop and never sent anywhere.
+  Cortex and never read by a loop. It is sent nowhere except to the provider
+  that answers a follow-up, as above.
 - Usage is kept in `ask/usage.json` (last 14 days): questions per day and per
   account, tokens, and the provider's list-price figure for the turn. The list
   price is a size, not a charge; the subscription is flat. Accounts shows Ask
