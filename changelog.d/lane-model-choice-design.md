@@ -1,0 +1,1 @@
+- Adds a [design page](docs/design/lane-model-choice.md) that proposes how a coordinator could choose the model for each lane better: a person writes an order of models per kind of work, and a read-only command applies the existing bounds and today's limits to it. It is a proposal with eight questions for the owner. Nothing is built and no behaviour changes.
