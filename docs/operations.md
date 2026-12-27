@@ -560,6 +560,8 @@ v0.4.0 also saves the goal ID/revision for each new declaration and, with assign
 
 From v0.6.0, a headless Codex session whose sandbox denies the control lock [requests completion](native-lanes.md#a-codex-loop-says-it-is-finished) instead. The loop is not complete until the supervisor records it at its next check, and any hold, control change or changed goal before then refuses the request.
 
+From v0.7.0, `complete` and `await-user` also take `--request --via bb-plugin`, which leaves such a request [for a BB thread](native-lanes.md#a-bb-threads-request-through-the-plugin). It is for the BB plugin, which has no command for it yet.
+
 Any other agent whose sandbox denies the lock, a BB thread included, gets the failure: nothing is recorded or requested, and the loop goes on. The message says so, names a sandbox as a likely reason, and asks the agent to tell the person.
 
 The standard-format event is `keepgoing.complete`, with `basis: explicit_declaration` and `verification: not_recorded`. Both standard and text formats say that completion was declared and looptender has not independently verified success. When `<loop state dir>/usage-ledger.json` has at least one recorded turn, `keepgoing.complete` also includes structured numeric usage under `data.usage` (omitting `costUsd` when `turnsWithCost` is 0 and marking `partialCoverage` when any turn lacked tokens or cost) and appends a concise numeric `usage:` clause to the text; a missing or unreadable ledger is omitted without failing completion, and redacted formats (`bb-push`, `ntfy`, `pushover`, `slack`, `discord`, `sessionpipe`, and away mode) do not include usage figures. This does not contradict verification performed by the operator or agent; looptender has no independent acceptance evidence in this version. The private control note, task/prompt text and evidence descriptions are omitted from this notification.
@@ -591,6 +593,8 @@ For another provider's threads, Looptender does not know how the mode limits com
 **When it is refused.** Nothing is recorded or requested. A finished loop keeps sending turns, up to any send limit or deadline, and a loop with a question is not held. Check the work and run `looptender complete` for that loop yourself, from an ordinary terminal, or `looptender await-user` or `looptender pause` to hold it. Set a send limit or a deadline when you set the loop up.
 
 **What not to do.** Do not make the state folder writable for the agent: it also holds the loop's stops, pauses and holds. Full Access removes BB's sandbox from everything the thread runs, not only from these commands, so choose it only if you would for the work itself. Looptender never changes a thread's permission mode or sandbox.
+
+**A way through it, not usable yet.** The program can take a [request from the BB plugin](native-lanes.md#a-bb-threads-request-through-the-plugin) for the thread, which the loop's supervisor decides at its next check. The plugin's commands for it are [the next slice](design/bb-thread-completion.md#slices). Until then, do as above.
 
 **An earlier warning (from v0.7.0).** The setup wizard for a BB thread and `doctor` (`agent.<target>.completion`) read the mode of the thread's latest turn from `bb thread show --json` and, for a Claude Code thread in the two sandboxed modes, the sandbox setting from `bb plugin config provider-claude-code --json`. What BB does not report is called unknown. Scripted setup (`--non-interactive`) asks BB nothing: it says the mode is unknown and points at `doctor`. The mode can change with any later turn.
 

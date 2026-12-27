@@ -568,6 +568,57 @@ A session without the folder, or whose sandbox refuses it, gets the failure:
 `complete` exits 1 and says nothing was requested. A supervisor on a build
 without this feature does not complete the loop from the file.
 
+## A BB thread's request through the plugin
+
+From v0.7.0, the program only. The BB plugin has no command for it yet
+([the design](design/bb-thread-completion.md#slices), slice 2), so a BB thread
+cannot use this today. Fixture-tested on macOS and Linux; no live loop has been
+finished this way.
+
+A BB Claude Code thread's sandbox refuses the loop's state folder, and the
+request folder too. The plugin runs outside that sandbox, so it is to run this
+for the thread, with `BB_THREAD_ID` set to the calling thread:
+
+```sh
+looptender complete --request --via bb-plugin --note-stdin -c /private/example/looptender.yaml
+looptender await-user --request --via bb-plugin --note-stdin -c /private/example/looptender.yaml
+```
+
+It writes the same two files as a Codex session, `complete.request` and
+`await-user.request`, in a second form (`version` 2), and creates the folder
+when it is missing. The thread is not given the folder. The rules above for
+what wins, bounds, expiry and applying at most once hold for both forms, with
+these differences:
+
+- **Who may ask.** Only the BB thread the loop runs in now, on its current
+  route. A lane, an earlier thread after a handoff and a thread whose loop now
+  runs elsewhere are refused.
+- **What it is bound to.** That thread, and the loop's owner with its
+  generation. A completion request is also bound to the control record, the
+  goal revision and the task text with the working agreement. A change to any
+  of them refuses the request. A hold request may wait through a pause, but not
+  through a change of thread or owner.
+- **Assignments.** With `assignment_lifecycle`, a hold request must pass the
+  assignment review for the thread that asked, when it asks and again when the
+  supervisor decides.
+- **The note.** It is read from standard input with `--note-stdin`. `--note`
+  is refused with `--request`, so the text is never an argument.
+- **BB does not confirm the caller.** BB passes on the thread the call names
+  without checking it, so another process can name that thread. This is a
+  cooperative check. `status` (`via` and `thread` in JSON) and the `complete`
+  report say
+  `asked through the BB plugin as thread thr_example1, which BB does not confirm`,
+  and `runs.jsonl` records `via`, `thread` and `callerConfirmed: false`. The
+  control history says the same without the thread, as
+  `bb_plugin_complete_requested` or `bb_plugin_await-user_requested`.
+- **No supervisor.** When none answers, the request is still written and the
+  answer says nothing is recorded until one runs.
+- **An older build.** One that knows only the first form refuses the file and
+  removes it. v0.5.0 does not read it. Neither completes or holds the loop.
+
+A person can undo either outcome with `resume`. The thread cannot lift a hold
+set this way.
+
 ## Watch and finish
 
 ```sh

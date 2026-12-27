@@ -1,6 +1,6 @@
 # How a sandboxed BB thread can finish its loop (design)
 
-Status: **proposal, not decided, nothing built.** It details option A of [#1575](https://github.com/looptender/looptender/pull/1575), read at fbf36a062. BB facts are from BB 0.52.0 and Claude Code 2.1.354 on macOS, read on 2026-12-26. Nothing here merges before the v0.6.0 tag.
+Status: **accepted on 2026-12-27, as recommended on all six questions; slice 1 (the program) is built, slices 2 and 3 are not.** Until slice 2 the plugin has no command for this, so a BB thread cannot use it yet. It details option A of [#1575](https://github.com/looptender/looptender/pull/1575), read at fbf36a062. BB facts are from BB 0.52.0 and Claude Code 2.1.354 on macOS, read on 2026-12-26; the live check ran on 2026-12-27. Nothing here merges before the v0.6.0 tag.
 
 ## The problem
 
@@ -8,7 +8,7 @@ A BB Claude Code thread in Accept Edits or Approve for me runs its commands in a
 
 ## Can a sandboxed command reach BB?
 
-**On macOS, very likely yes. On Linux and Windows, expect no.**
+**On macOS, yes. On Linux and Windows, expect no.**
 
 | Claim | Standing |
 | --- | --- |
@@ -18,9 +18,11 @@ A BB Claude Code thread in Accept Edits or Approve for me runs its commands in a
 | BB's plugin guide says Claude's macOS sandbox permits local connections, "so `bb` CLI calls (including plugin commands) work sandboxed", and that Linux and other providers' sandboxes may block them | **Read** in BB's guide |
 | Claude Code turns that setting into the same local network rule as the test profile | **Inferred.** The rule's text is in its program. The test profile allows everything else by default, and Claude Code's own does not |
 | Claude Code's Linux sandbox has its own network, whose local address is not the machine's. On Windows, sandboxed commands cannot connect to local addresses | **Read** in Claude Code's program, not run |
-| A real thread's sandbox passes the thread's ID and reaches the plugin | **Not shown.** Only a live thread shows it |
+| A real thread's sandbox passes the thread's ID and reaches the plugin | **Shown on macOS on 2026-12-27** by the live check below, in one new Claude Code thread. Not run on Linux or Windows |
 
-### The live check, for the owner to approve
+### The live check
+
+**Passed on 2026-12-27**, on macOS with BB 0.52.0, in a new Claude Code thread in Approve for me with the sandbox on. The write to the home folder was refused with `Operation not permitted`, `bb status` named that same thread, and `bb looptender --help` printed the plugin's usage. No command was marked as run outside the sandbox. It shows that a sandboxed command reaches the plugin, not that a loop was finished that way.
 
 It uses one new BB thread, one model turn and no loop. In a scratch project, start a Claude Code thread in **Approve for me**, with BB's sandbox setting left on, and send:
 
@@ -120,7 +122,7 @@ The rules are those of the [Codex completion request](../native-lanes.md#a-codex
 
 **The agent** gets `requested, not recorded yet`, with the expiry, and exit 0. A refusal gives the reason, says nothing was requested, and exits 1. `bb looptender status` gains the pending request on the loop's line, because a sandboxed thread needs a way to check. Once this ships, #1575's refusal message for a BB thread names the matching `bb looptender` command.
 
-**The person** sees the existing `completion request:` and `request:` lines in `looptender status`. The thread's card, which shows neither today, gains them. Those lines, the history and the `complete` report say: "asked through the BB plugin as thread thr_example1, which BB does not confirm". It stays a declaration, not verified success. A hold set this way is lifted only by a person.
+**The person** sees the existing `completion request:` and `request:` lines in `looptender status`. The thread's card, which shows neither today, gains them in slice 2. Those lines and the `complete` report say: "asked through the BB plugin as thread thr_example1, which BB does not confirm". The run log (`runs.jsonl`) records the same facts. The control history that `timeline` prints says it without the thread, because [that history holds no thread IDs](../diagnostics.md#saved-control-changes). It stays a declaration, not verified success. A hold set this way is lifted only by a person.
 
 ### What it does not grant
 
@@ -142,11 +144,11 @@ If the live check fails on macOS, the fallback is the request folder. A person a
 
 ## Slices
 
-1. **The program.** `--request`, the version 2 record, the binding, and the supervisor's decision, with no plugin change.
+1. **The program (built).** `--request`, the version 2 record, the binding, and the supervisor's decision, with no plugin change. See [how it behaves](../native-lanes.md#a-bb-threads-request-through-the-plugin).
 2. **The commands.** The two `bb looptender` commands, the pending request in `bb looptender status` and on the card, and the new wording in #1575's message.
 3. **The plugin tool.** One tool for both declarations, using slice 1, offered to threads that have a loop. Its records say BB supplied the thread.
 
-Each updates `docs/operations.md`, `docs/native-lanes.md` and the plugin's README. The live check comes before slice 2.
+Each updates `docs/operations.md`, `docs/native-lanes.md` and the plugin's README. The live check, which came before slice 1, passed.
 
 ## Test plan
 
@@ -160,13 +162,13 @@ Each updates `docs/operations.md`, `docs/native-lanes.md` and the plugin's READM
 
 ## AGENTS.md
 
-A new sentence is needed. The plugin would carry an agent's declaration into a loop's controls for a caller it cannot confirm, and no present rule covers that. Proposed, for the Engineering section:
+A new sentence is needed, and slice 1 adds it. The plugin would carry an agent's declaration into a loop's controls for a caller it cannot confirm, and no earlier rule covered that. For the Engineering section:
 
 > A BB thread may ask, through the looptender plugin, for its own loop to be marked complete or held for a person, and for nothing else: the plugin leaves one request, bound to that thread, the loop's owner and, for completion, its controls and goal, and the loop's supervisor records it at its next check or refuses it, with any stop, pause, hold or change winning; BB does not confirm which thread ran a plugin command, so the caller is a cooperative check and the records say so.
 
 ## Questions for the owner
 
-"As recommended" answers all six.
+Answered on 2026-12-27: as recommended, on all six.
 
 1. **May the live check be run: one new thread, one turn, no loop?** Recommended: yes. It is the only thing that shows a real thread's sandbox reaches BB.
 2. **If it passes, build option A?** Recommended: yes, after the v0.6.0 tag. If it fails, build option B.
