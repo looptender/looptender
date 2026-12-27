@@ -66,7 +66,7 @@ func rollbackLanesRecord(t *testing.T, binary string) {
 	brief := filepath.Join(f.dir, "brief.md")
 	write(t, brief, "Fictional brief: update the example docs page.\n", 0o600)
 	f.cfg = filepath.Join(f.dir, "coordinator.yaml")
-	write(t, f.cfg, fmt.Sprintf("version: 1\nloop:\n  name: example-coordinator\n  state_dir: coordinator-state\n  prompt: Continue the fictional coordination task.\n  adapter: claude\n  claude: {workdir: %s, cli: %s}\n", project, claude), 0o600)
+	write(t, f.cfg, fmt.Sprintf("version: 1\nloop:\n  name: example-coordinator\n  state_dir: coordinator-state\n  prompt: Continue the fictional coordination task.\n  adapter: claude\n  network: {check: \"off\"}\n  claude: {workdir: %s, cli: %s}\n", project, claude), 0o600)
 	stateDir := filepath.Join(f.dir, "coordinator-state")
 	record := filepath.Join(nativelane.Dir(stateDir), "lanes.json")
 	admitted := lanesAdmitted
