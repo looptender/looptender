@@ -529,7 +529,7 @@ The text view first shows current saved flags, then retained evidence summaries 
 
 With `-c`, the text names the [device](glossary.md#naming-the-device) under its heading and JSON has an optional `device`. With `--state-dir` neither does, because the records may be a copy from another machine.
 
-JSON schema 10 (v0.2.0 prints schema 6; schema 7 added the route-list kinds, schema 9 the `return` kind and schema 10 daemon lifecycle/refused-check kinds; v0.1.3–v0.1.5 print schema 1 without `filter`, `retention`, event `kinds`, the `target_moves` layer or the target-move and limit-wait summaries) includes:
+JSON schema 11 (v0.2.0 prints schema 6; schema 7 added the route-list kinds, schema 9 the `return` kind, schema 10 daemon lifecycle/refused-check kinds and schema 11 `checkLines`, printed only with [`--checks`](#one-line-per-check); v0.1.3–v0.1.5 print schema 1 without `filter`, `retention`, event `kinds`, the `target_moves` layer or the target-move and limit-wait summaries) includes:
 
 - `control`: current flag availability/state, flags and available save timestamp, excluding notes and ownership identities. Missing control is explicitly `not_recorded`, with the supervisor's disabled default. Unreadable, non-regular, symlinked, oversized (over 64 KiB) or invalid control is `unavailable`.
 - `retention`: for `incidents.json`, the total record and byte bounds, each tier's reservation, retained count (which can exceed the reservation while the journal has spare room), pruned count and `prunedThrough` time, `collapsedChecks` (folded into retained records), `collapsedPruned` (folded into records since pruned) and `untieredPruned` (dropped by an older build). See [what the view shows about missing history](#collapsed-and-pruned-history).
@@ -541,6 +541,52 @@ JSON schema 10 (v0.2.0 prints schema 6; schema 7 added the route-list kinds, sch
 - `layers`, `limitations`, `nextSteps`: distinguish historical supervisor checks, provider connectivity and notification evidence from unavailable scheduler/liveness/CI/progress evidence, with actions for inspecting incomplete storage, stale checks or alerts. Suggestions never authorize resuming or sending anything.
 
 The display includes the newest 40 events by local timestamp by default; `--limit` accepts 1–320, the combined retention cap. Rows are presented oldest first, ties ordered by source then sequence. `omitted` counts rows hidden by the display limit, separately from records dropped by storage retention. Tick rows use check-start time, control rows use post-save observation time, and delivery rows use their latest recorded update. A delivery is one snapshot with its attempt list, not a separate row for each attempt. Source sequences remain available to reconstruct each file's ordering. Local clocks, explicit test tick timestamps, late webhook results and concurrent file reads prevent cross-source ordering from establishing causality.
+
+### One line per check
+
+After v0.6.0, not in a release yet; **offline fixtures only**. `--checks` prints the same events as one line each, for "what did this loop do, and why" over a time range:
+
+```sh
+looptender timeline -c looptender.yaml --checks --since 2030-01-02T09:00:00Z --until 2030-01-02T10:10:00Z
+looptender timeline -c looptender.yaml --checks --inputs --since 2h
+looptender timeline --state-dir /private/example-loop --checks --json
+```
+
+```text
+release-prep on laptop
+checks 2030-01-02T09:00:00Z to 2030-01-02T10:10:00Z; 6 lines, 1 folded check; history complete for this range
+
+time                  saw                      did       sent                                  rule
+2030-01-02T09:00:04Z  active                   none      nothing                               normal / active
+2030-01-02T09:10:04Z  error network, no retry  none      nothing                               network_down / network_down
+2030-01-02T09:30:04Z  error network, no retry  none      nothing                               network_down / network_down
+                      + 1 identical check at 09:20:04Z, folded in the record
+2030-01-02T09:40:04Z  error network, no retry  reprompt  turn retry: retried; 2 lanes retried  normal / other
+2030-01-02T09:50:04Z  active                   none      nothing                               normal / active
+2030-01-02T10:00:04Z  idle                     wake      wake, 412 bytes of context            normal / idle
+
+not shown: what the connectivity check found, how many messages each check sent, replies delivered (not in this record)
+```
+
+It reads the same three files in the same way: offline, without a lock, and writing nothing. It opens no `runs.jsonl`, session file or transcript.
+
+| Column | What it holds |
+| --- | --- |
+| `time` | When the check started, by the device's clock. A control save or a notification has its own recorded time. |
+| `saw` | The recorded observation: state, error class, retry intent, and queued messages and lanes when there are any. `not observed (paused)` is a held check, `unavailable` a failed read. On a control save it is the controls before and after. |
+| `did` | The final action, with `(failed)` or `(dry run)` when it did not simply succeed, and both routes when the loop moved. On other lines it is the event: `pause, by terminal`, `retarget primary -> fallback 1a2b3c4d`, `daemon_stop: signal SIGTERM`. |
+| `sent` | What the check asked for: a wake, nudge, re-prompt or move, a turn retry and its answer, lane-recovery counts, bytes of context, a long limit wait's report. Not proof that a message arrived. A notification has its own line with its delivery outcome. |
+| `rule` | Stage and cause of the last evaluation. After a failed handoff or switch-back, the evaluation before the failure comes first, then the last one. `held before the engine`, `engine not called` and `not recorded` say why there is none. |
+
+- `-` means the column does not apply to that line.
+- `--inputs` adds, under each line, the record's sequence number, build, adapter, cause and error evidence, the controls, route, counters and probes, and every evaluation with its recorded inputs, for example `reprompts 1/3, backoff 5m, since last 12m`. An input that is zero, false or was not set is left out. It needs `--checks`.
+- A cause of `other` means the record has no fixed word for the engine's reason. The action and the observation still say what happened.
+- The line under the heading says whether the range reaches history that was not kept. `--limit` still defaults to the newest 40 events, and the view says how many it hides.
+- `--kind`, `--target`, `--since`, `--until`, `--limit` and `--state-dir` work as they do without `--checks`, and so do the exit codes.
+- The loop's name and the device are printed only in the terminal view with `-c`. The name comes from the configuration, not from the record. `checkLines` holds neither; the report's own `device` field is unchanged.
+- With `--json` the report gains `checkLines`: one object per line with `at`, `source`, `sequence`, `build`, `saw`, `did`, `sent`, `rule`, `controls`, `route`, `counters` and `folded`, leaving out those that do not apply. `did.kind` names the kind of record. Every string is a time, a build label, a route label (`primary` or `fallback` and eight characters of the hashed alias) or a word from a fixed list. `rule.evaluations[].input` is there only with `--inputs`. `events` and the rest of the report are unchanged.
+
+Later stages are in the [design](design/check-lines.md#staged-plan).
 
 ### Navigating events
 

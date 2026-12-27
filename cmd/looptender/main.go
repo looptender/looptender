@@ -81,7 +81,7 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   route-account note       Record which Claude directory this BB thread runs with, for a loop (display only)
   usage-watch              Warn a loop's agent once before its account's weekly window runs out (--account ID, --off)
   timing preview           What usage-aware timing would have done, from recorded readings only; no probe, no write
-  timeline                 Explain retained incident history offline; filter with --kind, --target, --since, --until (text or --json)
+  timeline                 Explain retained incident history offline, or one line per check with --checks; filter with --kind, --target, --since, --until (text or --json)
 
 Transfer planning:
   transfer preview         Inspect a proposed BB move without changing it
