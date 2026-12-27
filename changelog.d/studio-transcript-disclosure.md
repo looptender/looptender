@@ -1,1 +1,0 @@
-- Studio Settings explains that opening a Looptender lane can load recorded messages and, where permitted, code changes and route and account details even with identifiers hidden. It also explains when Routes requests account and route IDs. Access rules are unchanged.

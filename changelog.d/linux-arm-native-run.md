@@ -1,1 +1,0 @@
-- Looptender's tests now run natively on Linux ARM, every week and on request, instead of only being cross-compiled for it. The run covers every Go package, the full scenario suite and the setup, memory package and recovery smoke scripts on the `linux/arm64` archive, all with stand-in agents. It is not a required check, and no live run on an ARM device has been recorded.

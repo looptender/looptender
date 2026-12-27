@@ -44,6 +44,28 @@ This is one run. The [last v0.5.0 rehearsal](#v050-release-preparation) took 22 
 
 The rollback check in CI could also fail on a busy runner. In [one run](https://github.com/looptender/looptender/actions/runs/51603697054/job/159498646403) the load was 8.3 on 4 cores, so v0.5.0 deferred the wake the test expected. The check and the upgrade proof now turn load admission off in their scratch homes. The proof was then repeated on macOS arm64 with a build of the checkout: 107 checks passed.
 
+**Repeated on the release files, 2026-12-25 (UTC).** The source is `bccdb999`, the last v0.6.0 pull request ([#1540](https://github.com/looptender/looptender/pull/1540)) with everything on `main` up to [#1548](https://github.com/looptender/looptender/pull/1548). Its files are the same as after merging `main` at `8a458507`. Only this record and the plan changed after it. The archives carry the version `v0.0.0-rehearsal.bccdb999c6db`. Nothing was tagged, published, signed or installed.
+
+- **The workflow's test run**, with the limits `release.yml` has now: [every step passed](https://github.com/looptender/looptender/actions/runs/51735896685/job/159935371766) in 17 min 59 s of 50 minutes. `go test ./...` took 14 min 45 s, with `cmd/looptender` at 722.2 s and `internal/scenario` at 446.2 s, of 1,800 s each.
+- **Archives**, built on macOS arm64 with Go 1.27.5: all six checksums matched, each archive held six files, both Windows ZIPs passed their integrity check, and both macOS executables need macOS 13.0. The macOS arm64 executable has SHA-256 `8ad3fbaa…7dc5e8`. The macOS and Linux executables built on a Linux runner were byte-identical to the local ones.
+- **Smoke scripts** on macOS arm64: `smoke-release.py`, `smoke-memory-package.py --archives` and `smoke-recovery.py --include-cursor` passed. The CI job passed the same three on Linux amd64, without `--include-cursor`.
+- **Upgrade from the published v0.5.0 and back**, with the archives' executables: 107 checks passed and none failed on macOS arm64, and the same on [Linux amd64](https://github.com/looptender/looptender/actions/runs/51735896685/job/159935372196). State format 12 and incident journal schema 15.
+- **One failed try, caused by where it ran.** On macOS, a first proof under `/private/tmp` failed 4 of its 107 checks. All four follow from one refusal: a daemon does not adopt a build when other users can write to a directory of its launch path. From a private folder, the same executable passed all 107. Run the proof from a folder only you can write to.
+
+**Repeated once more, 2026-12-25 (UTC), on `dcadc5d6`.** This is #1540 with everything on `main` up to `9368d2db`. Only this record, the plan and the pull request's description changed after it. The archives carry the version `v0.0.0-rehearsal.dcadc5d6d088`. Nothing was tagged, published, signed or installed.
+
+- **The workflow's test run:** the [second try passed](https://github.com/looptender/looptender/actions/runs/51826387671/job/160233805800) in 22 min 1 s of 50 minutes, with `cmd/looptender` at 878.4 s and `internal/scenario` at 525.0 s. The first try failed in one test, `TestCortexNoteAppendWithoutTheLockLosesAppends`. It is a control that expects two writers without the lock to lose an update, and that time none was lost. The test depends on timing, the change under test does not touch it. [#1569](https://github.com/looptender/looptender/pull/1569) has since made the two writers overlap in every round.
+- **Archives:** the job uploaded all six and `checksums.txt` as the artifact `rehearsal-release-files`. The macOS arm64 archive is `keepgoing_0.0.0-rehearsal.dcadc5d6d088_darwin_arm64.tar.gz`, SHA-256 `a492d97c…6c3193`. All six checksums matched, each archive held six files, both Windows ZIPs passed their integrity check, and the macOS arm64 executable needs macOS 13.0.
+- **On macOS arm64, with that downloaded executable:** the three smoke scripts passed, and the upgrade from the published v0.5.0 and back passed 107 of 107 checks. State format 12 and incident journal schema 15. A build of the same commit made on the Mac passed the same checks. The two executables differ only in the module version Go records, because the workflow checks out without tags, as `release.yml` does.
+- **On Linux amd64:** the three smoke scripts passed in the job, and the [upgrade proof](https://github.com/looptender/looptender/actions/runs/51826387671/job/160224843985) passed 107 of 107.
+
+**Repeated on the last files, 2026-12-26 (UTC), on `11950078`.** This is #1540 with everything on `main` up to `b3c58ddd`. Since `dcadc5d6`, only documentation, changelog entries and one test file changed. Only this record, the plan and the pull request's description changed after it. The archives carry the version `v0.0.0-rehearsal.11950078fe82`. Nothing was tagged, published, signed or installed.
+
+- **The workflow's test run:** [every step passed](https://github.com/looptender/looptender/actions/runs/51894195127/job/160442392724) on the first try, in 23 min 49 s of 50 minutes, with `cmd/looptender` at 920.5 s and `internal/scenario` at 595.9 s, of 1,800 s each.
+- **Archives:** the job uploaded all six and `checksums.txt` as the artifact `rehearsal-release-files`. The macOS arm64 archive is `keepgoing_0.0.0-rehearsal.11950078fe82_darwin_arm64.tar.gz`, SHA-256 `f9d95b9f…176cd9`. All six checksums matched, each archive held six files, both Windows ZIPs passed their integrity check, and the macOS arm64 executable needs macOS 13.0.
+- **On macOS arm64, with that downloaded executable:** the three smoke scripts passed, and the upgrade from the published v0.5.0 and back passed 107 of 107 checks. State format 12 and incident journal schema 15.
+- **On Linux amd64:** the three smoke scripts passed in the job, and the [upgrade proof](https://github.com/looptender/looptender/actions/runs/51894195127/job/160442392497) passed 107 of 107.
+
 **Not run.** Signing and publishing, a tag push, the macOS amd64, Linux arm64 and Windows executables, any install, a service, and every live or person's step.
 
 ## v0.5.0 to main: upgrade and rollback
@@ -586,13 +608,32 @@ Run each row separately with an explicitly selected build, scratch project, exis
 
 | Target | Required evidence | Current status |
 | --- | --- | --- |
-| BB | Two supervised turns, input/stop handling, completion after restart, elapsed onboarding time | Full current-build walkthrough outstanding; earlier live adapter/daemon checks are recorded in [integrations](integrations.md) |
-| Claude Code | Two turns in one resumed session plus the same holds and completion checks | Outstanding; fixtures do not establish live multi-turn compatibility |
+| BB | Two supervised turns, input/stop handling, completion after restart, elapsed onboarding time | Partly: [first setup and first wake, 2026-12-26](#first-supervised-loop-timed-2026-12-26); the loop could not be marked complete. The full walkthrough is outstanding; earlier live adapter/daemon checks are recorded in [integrations](integrations.md) |
+| Claude Code | Two turns in one resumed session plus the same holds and completion checks | Partly: [two turns in one resumed session, then completion, 2026-12-26](#first-supervised-loop-timed-2026-12-26). Pause, `await-user`, stop and a supervisor restart were not part of it |
 | Codex | Two turns in one resumed session plus the same holds and completion checks | Outstanding; live probes/limit observations do not establish this journey |
-| Separate accounts | Authorized handoff/switch-back with verified distinct existing account contexts | Outstanding; the procedure is [live check: switch accounts at a limit and return](live-account-journey.md), rehearsed with stand-ins only; never exhaust quota to reach a limit |
+| Separate accounts | Authorized handoff/switch-back with verified distinct existing account contexts | Partly: [one live move from Codex to Claude Code](live-account-journey.md#a-live-move-from-codex-to-claude-code-2026-12-25). Switch-back and two accounts of one provider are outstanding; the procedure is [live check: switch accounts at a limit and return](live-account-journey.md), rehearsed with stand-ins only; never exhaust quota to reach a limit |
 | Installed services | Native install/remove, login/reboot/sleep/network recovery and soak | Outstanding; requires separate platform lifecycle checks |
 
 Ownership conflicts and takeover are covered by the binary smoke check using fictional owners. BB transfer is implemented in v0.1.4 with separate fixtures, but live transfer remains unverified. Ownership takeover alone does not move a target or establish transfer acceptance.
+
+### First supervised loop, timed: 2026-12-26
+
+**Live, one try each, with help.** One person set up two loops on one Mac with Apple silicon and macOS 26.4, in a separate home folder. The coordinating agent supplied the commands, so this is not evidence of a first setup without help. The build was the rehearsal archive `keepgoing_0.0.0-rehearsal.dcadc5d6d088_darwin_arm64.tar.gz`, SHA-256 `a492d97cc9aa74b1dee0afe26c1d1c0c9201dea9dc73d554d37a4cd4026c3193`. The later rehearsal of [`11950078`](#v060-release-rehearsal) has the same product code. Times count from the start of setup; the target for the first confirmed check was 300 s.
+
+| | Headless Claude Code | Claude Code on a BB thread |
+| --- | --- | --- |
+| Versions | Claude Code 2.1.354, model `claude-haiku-5-5` | BB 0.52.0, model `claude-haiku-5-5`, permission mode `auto` |
+| Setup written | 89 s | Not recorded here: setup was restarted |
+| First confirmed check | 168 s | 236 s, with the first wake |
+| Supervised turns | 2; the second resumed the first one's session | 2 |
+| Task | Finished | The agent finished the task file |
+| Marked complete | Yes, at 787 s | **No:** `looptender complete` was refused in both turns |
+| After completion | Two later checks by new processes sent nothing | Not reached |
+
+- **Headless: passed.** It also supplies the two turns and resume that the [v0.6.0 plan](releases/v0.6.0-plan.md#2-exit-criteria) asks for (E2a).
+- **BB thread: not a pass.** Setup, the first check, the first wake and the agent's work succeeded. Completion did not. The 236 s include a delay from the test kit, whose environment lacked Node for the `bb` command, and a restarted setup. The likely cause of the refusal is a [known limit](setup.md#a-claude-code-bb-thread-may-be-refused).
+- **What was hard.** Capital letters in the loop's name were refused, and the long quoted start command was easy to copy wrong.
+- **Not covered.** A person without help, a second try, Codex, pause, `await-user`, stop, a supervisor restart, Linux and Windows.
 
 ## Publish a matching release
 
