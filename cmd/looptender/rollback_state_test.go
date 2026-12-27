@@ -57,6 +57,7 @@ func rollbackThreadRequest(t *testing.T, binary string) {
 		t.Run(cmd, func(t *testing.T) {
 			f, release := newRollbackFixture(t, binary)
 			stateDir := filepath.Join(f.dir, "state")
+			write(t, f.cfg, string(mustReadFile(t, f.cfg))+"  network: {check: \"off\"}\n", 0o600)
 			mustRunHere(t, "enable", "-c", f.cfg)
 			t.Setenv("BB_THREAD_ID", "thr_primary")
 			mustRunHere(t, cmd, "--request", "--via", "bb-plugin", "-c", f.cfg)
