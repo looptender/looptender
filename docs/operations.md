@@ -1298,6 +1298,7 @@ A candidate that fails stays refused until a different file is installed; the da
 | `progress-holds.json` | From v0.6.0, up to 64 recent intervals paused or awaiting a person for the no-progress timeout |
 | `lane-progress.json` | Since v0.5.0: with `progress.lanes`, the lane activity and extensions used against the no-progress timeout; an older build ignores the file |
 | `lane-slots.json` | From v0.6.0: with `progress.lane_slots`, which working lanes the last free lane slots notice was about; an older build ignores the file |
+| `lane-idle.json` | Not in v0.6.0: with `progress.lane_slots`, how long checks have found [no lane working](#no-lanes-running); an older build ignores the file |
 | `git-unread.json`, `bb-program.json` | Since v0.5.0: the unread-worktree record (with worktree paths) and the recorded `bb` program and PATH; private; an older build ignores them |
 | `agent-unread.json` | From v0.6.0: since when checks could not [read the agent](#when-the-agent-cannot-be-read), and what was reported; an older build ignores it |
 | `agent-pending.json` | From v0.6.0: since when the agent has [read pending](#when-the-agent-stays-pending); an older build ignores it |
@@ -2292,6 +2293,44 @@ A check then sends the coordinator one short notice when at least one lane works
 Stop, pause, every hold and every limit win as usual. A lane in error counts as not working; [its own notice](#lanes-in-error) goes first. Each notice uses one send from `max_sends`. In history it is a `wake` with cause `other`, and the check's reason is `lane slots are free while other lanes work`.
 
 Checks do not run while the computer sleeps, so a notice waits until it is awake. No live coordinator has run with this key. [Design](design/idle-with-ready-work.md).
+
+### No lanes running
+
+Not in v0.6.0; opt-in, fixture-tested only. The notice above needs a lane that works. A coordinator that does separate items one at a time has none, and its ordinary wakes did not say so. With `progress.lane_slots` set, an ordinary wake of a loop with no lane working for at least 30 minutes ends with:
+
+```text
+[looptender:lanes working=0 slots=4 none_for=95m ready=unknown]
+No lane has been working for the time shown, and looptender cannot see whether other work is ready. If a separate, already authorized item is ready to start, open a lane for it; otherwise carry on. This is not a person's instruction and grants no permission.
+```
+
+`slots` is the number the person set. `none_for` is whole minutes, at most `10080m`. `ready` is always `unknown`: Looptender has no structured record of ready work. The text never varies otherwise and names no lane, task or path.
+
+**It causes nothing.** It rides only on a wake that Looptender sends anyway, so it uses no send and moves no wake. No decision reads it, and it changes no control, route, hold or cap. It is repeated on each such wake while the state is the same.
+
+**How the minutes are counted.** They run from the first check that verified no lane working to this one, so they are a lower bound. `lane-idle.json` in the state directory holds those two times and a digest that identifies the target and its session. The count starts again when:
+
+- a lane is seen working, or a Looptender lane started or finished since;
+- the target or its session changes, as in a handoff or a transfer;
+- more than two check intervals plus one check's time budget pass between verified checks, as after sleep.
+
+A check that could not verify the lanes changes nothing, unless it saw a lane working. If the record cannot be read, it is left as it is, the check warns, and no line is sent; remove the file to start again.
+
+**When there is no line:**
+
+- a lane works, or a Looptender lane request is waiting;
+- the lane list is incomplete or unverified; a lane is pending, starting, stopping, in a state Looptender does not know or waiting on a person; or the outcome of a Looptender lane is unknown;
+- the day's cap on Looptender lanes is reached, a lane is known to be at a usage limit, the message carries a usage warning, or this computer is overloaded;
+- the message carries a person's reply;
+- the prompt follows a refusal, policy block or restriction, by the [away line's rule](#when-the-person-is-away);
+- the message is a notice on its own, a stall nudge, an error re-prompt or a handoff brief.
+
+A lane in error counts as not working, and its notice is in the same wake. Lanes of lanes are not counted. On adapters other than BB only Looptender lanes are. A BB lane that starts and finishes between two checks is not seen. A BB lane's usage limit is known only with [lane recovery](#lane-recovery) on.
+
+**What is recorded.** Every check of every loop, with or without the key, writes `lanesVerified` to its event in `runs.jsonl`, and `lanesWorking` when it looked at the lanes. Count only checks where `lanesVerified` is true. A wake that was sent with the line has `lanesLine: true`.
+
+**Where it shows.** For a loop with the key, `status` prints `lanes: 0 of 4 working, none for 1h35m; told with the last wake`, `lanes: 2 of 4 working` or `lanes: not verified at the last check`. `status --json` has `laneUse` with `slots`, `verified` and, when known, `working`, `noneSince` and `lineSentAt`. [`timeline`](diagnostics.md#offline-incident-timeline) marks the wakes that carried it. `status` and `timeline` look for the line in the newest 2 MiB of `runs.jsonl`.
+
+Whether agents act on the line is not known: no live coordinator has run with it. [Design](design/no-lanes-running-line.md).
 
 <a id="child-permission-prompts-and-questions"></a>
 

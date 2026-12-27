@@ -97,6 +97,7 @@ type timelineEntry struct {
 	Freshness   string           `json:"freshness"`
 	Description string           `json:"description"`
 	Kinds       []string         `json:"kinds"`
+	LanesLine   bool             `json:"lanesLine,omitempty"`
 	Incident    *incident.Record `json:"incident,omitempty"`
 	Delivery    *report.Delivery `json:"delivery,omitempty"`
 }
@@ -420,6 +421,7 @@ func readTimeline(dir string, now time.Time, stale time.Duration, limit int, fil
 	deliveries, derr := report.LoadDeliveries(dir)
 	r.Sources = append(r.Sources, timelineSource{Source: incident.FileName, Availability: historyAvailability(jerr, len(j.Records)), SchemaVersion: j.SchemaVersion, Retained: len(j.Records), Dropped: j.Dropped}, timelineSource{Source: report.DeliveryFile, Availability: historyAvailability(derr, len(deliveries.Records)), SchemaVersion: deliveries.SchemaVersion, Retained: len(deliveries.Records), Dropped: deliveries.Dropped})
 	r.Retention = readTimelineRetention(j, jerr)
+	lanesLines := readLaneEvents(dir).lines
 	observations, targetRecords, latestCheckWaits := 0, 0, false
 	for _, rec := range j.Records {
 		at, basis := rec.CheckStartedAt, "check_started_at"
@@ -433,6 +435,10 @@ func readTimeline(dir string, now time.Time, stale time.Duration, limit int, fil
 			basis = "retarget_save_observed_at"
 		}
 		entry := timelineEntry{At: at, TimeBasis: basis, Source: incident.FileName, Sequence: rec.Sequence, Freshness: timelineFreshness(at, now, stale), Description: describeIncident(rec), Kinds: timelineKinds(rec), Incident: &rec}
+		if rec.Kind == "tick" && rec.Action == "wake" && lanesLines[at.UTC()] {
+			entry.LanesLine = true
+			entry.Description += "; the wake carried the line that no lane is working"
+		}
 		r.Events = append(r.Events, entry)
 		if rec.TargetKeyAfter != "unavailable" {
 			targetRecords++
@@ -540,6 +546,7 @@ func readTimeline(dir string, now time.Time, stale time.Duration, limit int, fil
 		"Latest summary references use retained source sequence order and can refer to events hidden by --limit. Dry-run checks are labelled and excluded from active/send/hold summaries.",
 		"Provider event time, network root cause, installed/running binary identity and delivery receipt remain unavailable. Build labels describe recorded commands only.",
 		"Target keys correlate configured aliases only; they identify no run, chat or provider session. Config changes and reused directories can mix sessions under one key. Delivery records deliberately contain no endpoint or target identity.",
+		"A wake that carried the line that no lane is working is marked from the newest 2 MiB of runs.jsonl; older wakes, and all of them when that file cannot be read, are left unmarked.",
 		"Filters select displayed events only; summaries, sources and layers describe all retained evidence. Control saves and deliveries record no target, so --target hides them. Probe rows cover probes run by a check and, from history schema 13, manual fallback checks.",
 	}
 	if r.Control.State != "enabled" && r.Control.State != "unavailable" {
