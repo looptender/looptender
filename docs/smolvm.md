@@ -225,7 +225,7 @@ Option names were checked against smolvm v1.45.0: [credential substitution](http
 
 ## What was tested
 
-All runs but [another person's](#another-persons-test) were on one Mac with Apple silicon, with one machine at a time. The first two were on December 23, 2026, and the rest on December 24. A separate check ran Looptender itself inside a machine, as a [systemd user service](services.md#linux-systemd-user-services).
+All runs but [one reported separately](#a-test-reported-separately) were on one Mac with Apple silicon, with one machine at a time. The first two were on December 23, 2026, and the rest on December 24. A separate check ran Looptender itself inside a machine, as a [systemd user service](services.md#linux-systemd-user-services).
 
 ### The published scripts
 
@@ -301,9 +301,9 @@ The loop had a list of 16 small coding tasks in a made-up project, a check every
 
 Two things differed from the steps on this page. Git was installed in the machine with `apt-get`, with `deb.debian.org` and `security.debian.org` allowed for that step and removed afterwards with `smolvm machine update --remove-allow-host` while the machine was stopped. And the machine was first started without the token, for the installs, then stopped and started with it.
 
-### Another person's test
+### A test reported separately
 
-Reported by another person and not repeated here. With smolvm 1.45.16, the example scripts ran unchanged on macOS arm64 with a stand-in agent. In that version `machine start` and `machine resume` warn when the credential variable is unset, and the warning names `smolvm machine credentials refresh --name NAME`.
+Reported by a separate agent session and not repeated here. With smolvm 1.45.16, the example scripts ran unchanged on macOS arm64 with a stand-in agent. In that version `machine start` and `machine resume` warn when the credential variable is unset, and the warning names `smolvm machine credentials refresh --name NAME`.
 
 ### Not tested
 
