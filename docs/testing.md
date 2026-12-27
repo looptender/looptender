@@ -2175,7 +2175,7 @@ intermediate; this is not power-loss/filesystem hardware testing.
 
 `TestPreviousReleaseReadsTheStateThisBuildWrites` runs in the same job, against the same v0.6.0 binary and with the same isolation. It pins that v0.6.0 reads state this build has written:
 
-- **Lanes record.** This build's first new lane writes `lanes.json` as version 2. v0.6.0's `lanes list` names the lane and leaves the file as it was, and its check wakes the loop because the lane finished. With the copy from before the lane back, the list is empty again.
+- **Lanes record.** This build's first new lane writes `lanes.json` as version 2. v0.6.0's `lanes list` names the lane and leaves the file as it was, and its check wakes the loop because the lane finished. That loop turns `loop.network` off, because v0.6.0 holds an idle wake while the network is down and this job has none. With the copy from before the lane back, the list is empty again.
 - **Accounts catalog.** v0.6.0's `accounts list` exits 0 and leaves the file unchanged with a marked default login (schema 4) and with a metered account (schema 5). With the copy back it exits 0.
 - **Skipped stall nudges.** v0.6.0's check keeps `queueDeferrals` and `lastQueueDeferral`. With the copy back, `status` and a check exit 0.
 

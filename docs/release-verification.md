@@ -7,6 +7,54 @@ original spelling; see the [naming and compatibility boundary](cursor.md).
 
 Release preparation and live compatibility are separate evidence. A successful fixture run does not certify a provider login, paid turn, installed service, or a five-minute onboarding experience.
 
+## v0.6.0 release and package evidence
+
+[v0.6.0](https://github.com/looptender/looptender/releases/tag/v0.6.0) tags `2592a2ef45c7ab38c1e34d792ebc6a6950bb8679`, the merge of [#1587](https://github.com/looptender/looptender/pull/1587), and includes **BB plugin v0.7.0** and **macOS menu app 0.4.0** source. It was published on 2026-12-27 at 16:40:18Z, with six archives, `checksums.txt` and three signing files.
+
+**The tagged commit's checks.** Merge-queue [Checks run 52132218450](https://github.com/looptender/looptender/actions/runs/52132218450) ran on that exact commit, and every job that ran passed:
+
+| Platform | Jobs |
+| --- | --- |
+| Linux (`ubuntu-24.04`) | Race partitions 0, 1 and 2, Other checks, BB plugin typecheck, Rollback to the previous release (then v0.5.0) |
+| macOS (`macos-26`, arm64) | Other checks |
+| Windows (`windows-2022`) | The four Windows access diagnostics jobs: storage and controls; tasks and setup; adapters, accounts and runs; processes |
+
+The two `Build and test` jobs only collect these results; both run on Linux, although one is named `macos-15`. The second and third macOS tries were skipped because the first passed.
+
+**The release run.** The tag push started [Release run 52135510452](https://github.com/looptender/looptender/actions/runs/52135510452). Its three jobs succeeded:
+
+- **Build and check** took 22 min 29 s of 50 minutes. The release notes and memory resource checks passed, `go test -timeout 30m ./...` took 14 min 49 s (`cmd/looptender` 713.9 s and `internal/scenario` 438.8 s, of 1,800 s each), `scripts/build-release.sh` built the archives, and the three smoke scripts passed on the Linux amd64 one, without `--include-cursor`.
+- **Sign / sign** signed the files and waited until the token had expired.
+- **Publish** checked the checksums and the signed release manifest again and created the release.
+
+The published files were then checked on 2026-12-27 (UTC), on macOS 26.4 arm64.
+
+**Downloaded assets.** All ten files were downloaded with `gh release download` into a new empty directory. The six archives matched `checksums.txt` via `shasum -a 256 -c checksums.txt`. `tar -tzvf` and `unzip -Z1` listed exactly the six [required files](#archive-contents-and-packaging-from-v060) in each, and `unzip -tq` reported no errors in either Windows ZIP. The five text files are the same in all six archives. Published archive SHA-256 values:
+
+| Archive | SHA-256 |
+| --- | --- |
+| `keepgoing_0.6.0_darwin_amd64.tar.gz` | `aa78992557b66d3af26b323e280a87e75eaf78648cd49519e9d830c06322f3ea` |
+| `keepgoing_0.6.0_darwin_arm64.tar.gz` | `0d9a699ec5e7475c6457ebb14dd9ca3f619e5a542365ccbffd7c769634f6f1b5` |
+| `keepgoing_0.6.0_linux_amd64.tar.gz` | `f973429749a631ad73093fa53f6aeb37e1259e2e30d40b0f557c9730079b9728` |
+| `keepgoing_0.6.0_linux_arm64.tar.gz` | `46554a9aabc135339fa8bb23ab4817d0e274ac0bead2c2421ebceadb6874cb26` |
+| `keepgoing_0.6.0_windows_amd64.zip` | `f48b4db74669f35c141dd6afbf1b23050137a4fbdaba5dc4aff2930ab0f22bfa` |
+| `keepgoing_0.6.0_windows_arm64.zip` | `22b3dabf28b38e8ac18eca8d007cc9ebff382f079b5c8b82fedbc3b233bfffbf` |
+
+**The executables.** `go version -m` shows Go 1.27.5, module version `v0.6.0`, `CGO_ENABLED=0`, `vcs.revision` `2592a2ef` and `vcs.modified=false` in all six. Both macOS executables carry a minimum of macOS 13.0 (`LC_BUILD_VERSION`). The macOS arm64 executable has SHA-256 `b65e3e141d4cb66fbdae4783d41fa3274af86a7f3fc5f2ffe9e64a439f7e7689`. It reported `v0.6.0`, and its `__adopt-build --probe` `{"protocol":1,"stateFormat":12,"version":"v0.6.0","configArg":true}`.
+
+**Signing record.** Traceweave's `verify_repo_signature.py` at `3e5140be`, a commit on that repository's `main`, exited 0 for `checksums.txt` and all six archives, following [the documented steps](release-signing.md#verifying-a-release) with a fresh clone of this repository. It printed `ciIdentity: verified`, `expected: ... met` and `signed commit on main: yes`, and named `release.yml` at `refs/tags/v0.6.0`, the tagged commit and run 52135510452, attempt 1.
+- **Issuer keys.** The policy used the key snapshot Traceweave took on 2026-12-07, so the verifier says the key was used after its last observation. GitHub's published key set, read on 2026-12-27, has the same four keys.
+- **Controls.** With one byte added to `checksums.txt` it exited 1 (`subject-mismatch`), and with another signer commit expected it exited 1 (`expected: not met`).
+
+**Smoke scripts.** Against the downloaded macOS arm64 executable, one at a time, with the scripts from the tagged commit, stand-in agents and `HOME`, `XDG_*` and `TMPDIR` in an empty scratch directory that held no files afterwards:
+- `scripts/smoke-release.py` passed all six setup variants, with zero provider commands;
+- `scripts/smoke-memory-package.py --archives` passed all five packaged memory tests and verified all six release targets, with `resourceManifestSHA256` `b57c87d5f1ff09b588b13705f9218254a81171b4361e59a1e3ab2b38d197a952`, the value v0.5.0 had;
+- `scripts/smoke-recovery.py --include-cursor` passed all five stand-in journeys (`bb`, `process`, `claude`, `codex`, `cursor`).
+
+**Rollback check in CI.** It now runs the published Linux amd64 v0.6.0 ([what it pins](testing.md#damaged-control-freeze-fixtures-v040)). It [passed at `bf9ac16a`](https://github.com/looptender/looptender/actions/runs/52141246351/job/161231229692). As a control, a throwaway branch ran the same tests against v0.5.0, and [both failed](https://github.com/looptender/looptender/actions/runs/52142512554/job/161234518289): v0.5.0 words its refusal of the frozen control differently, refuses the lanes record and the catalog, and drops the skipped nudges.
+
+**Not run.** The upgrade from v0.5.0 and back with these published archives: it last ran on the [rehearsal archives](#v060-release-rehearsal) of `11950078`. The macOS amd64, Linux arm64 and Windows executables; Linux amd64 outside CI. An install or a reinstall from the tag, the tagged BB plugin, Homebrew (the formula still names v0.5.0), a service, and any live provider run. The live walkthroughs are tracked in [availability](availability.md) and [the roadmap](roadmap.md).
+
 ## v0.6.0 release rehearsal
 
 **Rehearsed on 2026-12-24 (UTC), before the freeze. This is not a release record.** Nothing was tagged, published, signed or installed. The source is `main` at `c54fd6af`, which passed merge-queue [Checks run 51573127531](https://github.com/looptender/looptender/actions/runs/51573127531). The archives carry the version `v0.0.0-rehearsal.c54fd6afa79c`. All loops were fictional, the agents were stand-ins, and every home was a scratch directory. The [plan](releases/v0.6.0-plan.md#6-tag-time-steps) repeats these steps on the final candidate.
@@ -106,7 +154,7 @@ The rollback check in CI could also fail on a busy runner. In [one run](https://
 
 **The way back works.** After `daemon-shutdown`, every state directory and the `accounts` directory were restored from the copy. v0.5.0 then read all seven loops with their holds unchanged, listed the lanes and the accounts, sent nothing on a held loop, and its daemon ran checks. The lane loop, resumed as before, was now woken.
 
-**In CI.** [Checks](testing.md#damaged-control-freeze-fixtures-v040) runs the published Linux amd64 v0.5.0 against a frozen control, a version 2 lanes record, both catalog schemas and the skipped-nudge fields on every pull request that runs the checks. The control for the newer-state test is a [run on a throwaway branch](https://github.com/looptender/looptender/actions/runs/51474154718/job/159070511102) with this build in place of v0.5.0: it reads the newer state, and the job failed as it must.
+**In CI.** Until v0.6.0 was published, [Checks](testing.md#damaged-control-freeze-fixtures-v040) ran the published Linux amd64 v0.5.0 against a frozen control, a version 2 lanes record, both catalog schemas and the skipped-nudge fields on every pull request that runs the checks. It now runs v0.6.0, which reads that state. The control for the v0.5.0 test was a [run on a throwaway branch](https://github.com/looptender/looptender/actions/runs/51474154718/job/159070511102) with this build in place of v0.5.0: it reads the newer state, and the job failed as it must.
 
 **Not tested.** Windows; Linux arm64 and Intel macOS; a daemon run by launchd or systemd; a live loop, provider or BB; lane Git, whose record is version 3; a lane still running at the upgrade; Studio, Cortex, schedules and the router; the release candidate's own archives.
 
@@ -120,7 +168,8 @@ Releases from v0.6.0 carry a Traceweave signing record ([what it shows and how t
 - **Failing control.** Tag `release-signing-trial-control-2` at `c681dc2f`, the same commit with a wrong `audience-prefix`, [Release run 49114335797](https://github.com/looptender/looptender/actions/runs/49114335797): Sign / sign refused (`audience-prefix must be traceweave-ci-v1:`) and Publish was skipped. The refusal came from the called workflow's input check, before the signer ran; it shows that a failed Sign stops Publish, not a refusal from inside the signer.
 - **Manifest check controls.** `scripts/check-release-manifest-test.py` refuses a changed file, an extra unsigned file, a missing file, another tag, a malformed manifest and a directory entry. Against the first trial's real record (`release-signing-trial-1`, [run 49105893795](https://github.com/looptender/looptender/actions/runs/49105893795)) it exits 0, and with `checksums.txt` changed by one byte it exits 1. The verifier exits 1 for that changed file too (`subject-mismatch`), and for another expected signer workflow (`expected: not met`). The first pair of trial tags (`release-signing-trial-1`, `release-signing-trial-control-1`, [run 49105935783](https://github.com/looptender/looptender/actions/runs/49105935783)) ran the workflow before the manifest check was added, with the same results.
 
-Not yet shown: a record for a `v*` tag, a record attached to a published release, and verification of a commit on `main`.
+- **Last trial before v0.6.0, 2026-12-27.** Tag `release-signing-trial-3` at `88757c6c4`, [Release run 52115645234](https://github.com/looptender/looptender/actions/runs/52115645234): Build and check, Sign / sign and Publish all succeeded, Publish listed the six archives and `checksums.txt` as signed, and no release was created. Its record was not verified separately.
+- **First published record.** v0.6.0 carries a record for a `v*` tag on a commit of `main`, and [it was verified](#v060-release-and-package-evidence) from the published files.
 
 <a id="archive-contents-and-packaging-from-the-next-release"></a>
 
@@ -639,7 +688,7 @@ Ownership conflicts and takeover are covered by the binary smoke check using fic
 
 Before tagging, gather the changelog with `scripts/changelog-release.sh <version> <date>` in the release-prep pull request (it moves the `changelog.d/` fragments and the Unreleased entries under the new version heading), then review the selected version’s changelog, `docs/releases/<tag>.md` notes and limitations, run required checks on the chosen commit, build archives with `scripts/build-release.sh <version>`, and smoke-check unpacked native artifacts. Preserve the exact tested commit and archive checksums in release evidence. Cross-compilation alone is not a native run.
 
-After publishing, point the rollback check at the new release: set `.github/rollback-release.env` to its tag, its `linux_amd64` archive name and that archive's SHA-256 from the published `checksums.txt`. In the same change, set `previousReleaseTag` in `cmd/looptender/rollback_release_test.go` to that tag, and check the test's expected exit code and message for each command against the new release's actual output (the job's log shows them); the test fails until the tag matches. The `Rollback to the previous release` job in Checks runs that release against a control file frozen by the current build (`TestPreviousReleaseRefusesFrozenControlAndPausesItSafely`) and against state the current build has raised to newer versions (`TestPreviousReleaseNeedsTheStateCopiedBeforeTheUpgrade`). The second test names what the previous release cannot read, so review it for the new release too: once a release reads a version, that part of the test fails.
+After publishing, point the rollback check at the new release: set `.github/rollback-release.env` to its tag, its `linux_amd64` archive name and that archive's SHA-256 from the published `checksums.txt`. In the same change, set `previousReleaseTag` in `cmd/looptender/rollback_release_test.go` to that tag, and check the test's expected exit code and message for each command against the new release's actual output (the job's log shows them); the test fails until the tag matches. The `Rollback to the previous release` job in Checks runs that release against a control file frozen by the current build (`TestPreviousReleaseRefusesFrozenControlAndPausesItSafely`) and against state the current build has written (`TestPreviousReleaseReadsTheStateThisBuildWrites`). The second test pins what the previous release does with that state, so review it for the new release too. A new release reads everything `main` writes at first. When a later build raises a format, that part of the test fails: change it to what the release then does, and document what going back needs.
 
 Publish the accumulated maintenance release separately from claims that the usability milestone is live-verified. Update the Homebrew formula's version, platform URLs and checksums to the actual published assets, then verify a fresh install and its `version` output. Update the README/setup version guidance in step with publication; `go install ...@latest` selects a tagged release, not `main`. Keep archived documentation and examples attached to their matching tag. The BB plugin has its own build/install path and is not installed by the core archive or Homebrew formula.
 

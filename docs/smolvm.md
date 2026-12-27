@@ -225,11 +225,11 @@ Option names were checked against smolvm v1.45.0: [credential substitution](http
 
 ## What was tested
 
-All runs were on one Mac with Apple silicon, with one machine at a time. The first two were on December 23, 2026, and the rest on December 24. A separate check ran Looptender itself inside a machine, as a [systemd user service](services.md#linux-systemd-user-services).
+All runs but [another person's](#another-persons-test) were on one Mac with Apple silicon, with one machine at a time. The first two were on December 23, 2026, and the rest on December 24. A separate check ran Looptender itself inside a machine, as a [systemd user service](services.md#linux-systemd-user-services).
 
 ### The published scripts
 
-The scripts and setup steps on this page ran in one real machine (`node:22-bookworm-slim`, 2 CPUs, 2048 MB) on smolvm 1.45.0. Looptender was an unreleased build (`a9e4941472a7`) with the [failed-check behaviour](#when-the-machine-cannot-be-reached) above. The agent was a stand-in for the `claude` command. The key, `--credential` and the `npm install` line were left out. The check interval and error backoff were set to 10 seconds.
+The scripts and setup steps on this page ran in one real machine (`node:22-bookworm-slim`, 2 CPUs, 2048 MB) on smolvm 1.45.0. Looptender was a build of `main` from before v0.6.0 (`a9e4941472a7`), with the [failed-check behaviour](#when-the-machine-cannot-be-reached) above. The agent was a stand-in for the `claude` command. The key, `--credential` and the `npm install` line were left out. The check interval and error backoff were set to 10 seconds.
 
 | Tried | Result |
 | --- | --- |
@@ -279,7 +279,7 @@ On December 24, 2026, with the current scripts, smolvm 1.45.0 and Claude Code 2.
 | `skip_permissions=no`, as published | The command was denied; nothing was written |
 | `--dangerously-skip-permissions` without `IS_SANDBOX=1` | Refused, exit 1 |
 | `skip_permissions=yes`, two turns | The command ran both times; the second turn continued the conversation |
-| The same, started by one Looptender wake (unreleased build) | The command ran and the turn finished |
+| The same, started by one Looptender wake (a build from before v0.6.0) | The command ran and the turn finished |
 | Writing to a mounted folder and to `/work/turn.sh` | Both changed; the mounted file appeared on the Mac |
 | A host that was not allowed | Not reachable |
 | A made-up API key set beside the made-up token | Claude Code sent the key, not the token |
@@ -300,6 +300,10 @@ The loop had a list of 16 small coding tasks in a made-up project, a check every
 | Search for the token in the machine's process environments, `/root`, `/work`, `/tmp` and `/run`, at the end | Not found |
 
 Two things differed from the steps on this page. Git was installed in the machine with `apt-get`, with `deb.debian.org` and `security.debian.org` allowed for that step and removed afterwards with `smolvm machine update --remove-allow-host` while the machine was stopped. And the machine was first started without the token, for the installs, then stopped and started with it.
+
+### Another person's test
+
+Reported by another person and not repeated here. With smolvm 1.45.16, the example scripts ran unchanged on macOS arm64 with a stand-in agent. In that version `machine start` and `machine resume` warn when the credential variable is unset, and the warning names `smolvm machine credentials refresh --name NAME`.
 
 ### Not tested
 

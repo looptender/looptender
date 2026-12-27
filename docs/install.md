@@ -15,7 +15,7 @@ v0.6.0 needs **macOS 13 or newer**, and so do builds of `main`: they are built w
 ### Release archive
 
 1. Download the archive for your platform (macOS, Linux or Windows) and `checksums.txt` from the [v0.6.0 release](https://github.com/looptender/looptender/releases/tag/v0.6.0).
-2. [Verify the SHA-256 checksum](releases/v0.6.0.md#check-your-download) before unpacking. The archives are unsigned and not notarized.
+2. [Verify the SHA-256 checksum](releases/v0.6.0.md#check-your-download) before unpacking. The archives are not signed or notarized by Apple. From v0.6.0 a [signing record](release-signing.md#verifying-a-release) shows which workflow run signed them.
 3. Unpack the archive and put its executable on your `PATH`. Check that `keepgoing version` prints `v0.6.0`. Use `keepgoing` (`keepgoing.exe` on Windows) in place of `looptender` in the examples. On Windows, read [who can open Looptender's files, and what is not supported](windows.md).
 
 The [package verification record](release-verification.md) identifies the paths tested. Some platforms still lack a native installation walkthrough.
