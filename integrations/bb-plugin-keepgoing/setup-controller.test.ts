@@ -698,3 +698,15 @@ test("displayName is cleaned, bound to the preview ticket, and forwarded to init
     "Example · COORDINATOR (Antigravity)",
   ]);
 });
+
+test("a saved setup that is reopened carries the loop's shown name from its status", async () => {
+  const f = fixture();
+  const p = await f.preview();
+  assert.equal((await f.create(p.ticket)).ok, true);
+  assert.equal((await f.controller.call({ action: "inspect", threadId: "thr_example" })).recordName, undefined, "a loop with no shown name goes by its ID");
+  Object.assign(f.state, { naming: { displayName: "Example Notes · Coordinator", nameSource: "set" } });
+  const reopened = await f.controller.call({ action: "inspect", threadId: "thr_example" });
+  assert.equal(reopened.record?.loop, "example-loop"); assert.equal(reopened.recordName, "Example Notes · Coordinator");
+  Object.assign(f.state, { naming: { displayName: "example-loop", nameSource: "slug" } });
+  assert.equal((await f.controller.call({ action: "inspect", threadId: "thr_example" })).recordName, undefined, "a name equal to the ID adds nothing");
+});

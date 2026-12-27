@@ -1233,6 +1233,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if a := out.Archived; a != nil && a.ContinuedIn != nil {
 		line := "continued in: loop " + a.ContinuedIn.Loop
+		if a.ContinuedIn.DisplayName != "" {
+			line = "continued in: " + a.ContinuedIn.DisplayName + " (loop " + a.ContinuedIn.Loop + ")"
+		}
 		if a.ContinuedIn.Thread != "" {
 			line += " (" + a.ContinuedIn.Thread + ")"
 		}
