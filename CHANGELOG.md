@@ -4,6 +4,7 @@
 
 ## 0.6.0 (2026-12-27)
 
+- Known limit: clearing a provider-wide restriction does not last the first time. After `accounts clear-restriction` and `resume`, the refused loop's next check records the restriction again from its old refused turn, and the provider's loops hold again. Clear it a second time once that loop's re-prompted turn has finished ([restrictions](docs/operations.md#a-restriction-holds-the-whole-provider)). Nothing is sent that should not be. Found with stand-in agents; a fix follows v0.6.0.
 - Known limit: the agent of a Claude Code BB thread that is not in Full Access may be unable to run `looptender complete` or `await-user`, so a finished loop is not marked complete. The [setup guide](docs/setup.md#a-claude-code-bb-thread-may-be-refused) says what happens and what a person can do. The release record adds the [first two timed live setups](docs/release-verification.md#first-supervised-loop-timed-2026-12-26) on a Mac, both with help: a headless loop completed, and a BB loop did not.
 
 - Fourteen privacy and data-handling statements in the security summary and the guides now say what the program does today. Among them: a follow-up question in Ask sends the earlier exchanges of that conversation, a webhook's redirect is followed for some reports, turning the router off can leave a changed file as it is, and usage updates are on by default after connecting an account.
