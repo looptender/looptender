@@ -222,7 +222,7 @@ func scheduleAddDefinitionRefused(err error) studioScheduleAddReply {
 func (c *panelChanges) scheduleAddDenied(session string) string {
 	switch {
 	case c == nil:
-		return "refused: this panel is read-only; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
+		return studioReadOnlyRefusal()
 	case !c.isPersonStudioSession(session):
 		return c.studioStrictPersonRefusal(session, studioScheduleAddRefusal)
 	case c.controlsOnly:

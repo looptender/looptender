@@ -370,6 +370,8 @@ type panelHandler struct {
 	page    *dockServer
 	changes *panelChanges
 	studio  *studioAPI
+
+	terminal bool
 }
 
 func (h *panelHandler) allowOpening(r *http.Request) bool {
@@ -407,6 +409,11 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if !strings.HasPrefix(rest, studioAPIPrefix) {
 			http.Error(w, "refused", http.StatusForbidden)
+			return
+		}
+		if h.terminal {
+			h.state.touch()
+			http.Error(w, studioTerminalRefusal, http.StatusForbidden)
 			return
 		}
 		if isStudioAskPath(rest) && h.studio != nil {
@@ -474,7 +481,7 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if h.changes == nil {
 			if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioLoopMovePrefix) || strings.HasPrefix(rest, studioLoopOpenPrefix) || strings.HasPrefix(rest, studioLoopArchivePrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioSettingsPrefix) || strings.HasPrefix(rest, studioApprovalsPrefix) || strings.HasPrefix(rest, studioRoutesPrefix) || strings.HasPrefix(rest, studioMemoryImportsPrefix) || strings.HasPrefix(rest, studioAwayPrefix) {
-				http.Error(w, "refused: this panel is read-only; open Studio from a plain terminal or relaunch LooptenderMenu from Finder", http.StatusForbidden)
+				http.Error(w, studioReadOnlyRefusal(), http.StatusForbidden)
 				return
 			}
 			http.Error(w, "refused", http.StatusForbidden)
