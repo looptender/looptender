@@ -560,9 +560,9 @@ v0.4.0 also saves the goal ID/revision for each new declaration and, with assign
 
 From v0.6.0, a headless Codex session whose sandbox denies the control lock [requests completion](native-lanes.md#a-codex-loop-says-it-is-finished) instead. The loop is not complete until the supervisor records it at its next check, and any hold, control change or changed goal before then refuses the request.
 
-From v0.7.0, `complete` and `await-user` also take `--request --via bb-plugin`, which leaves such a request [for a BB thread](native-lanes.md#a-bb-threads-request-through-the-plugin). It is for the BB plugin, which has no command for it yet.
+From v0.7.0, `complete` and `await-user` also take `--request --via bb-plugin`, which leaves such a request [for a BB thread](native-lanes.md#a-bb-threads-request-through-the-plugin). The BB plugin runs it for a thread that uses [`bb looptender complete` or `bb looptender await-user`](#ask-from-a-sandboxed-bb-thread).
 
-Any other agent whose sandbox denies the lock, a BB thread included, gets the failure: nothing is recorded or requested, and the loop goes on. The message says so, names a sandbox as a likely reason, and asks the agent to tell the person.
+Any other agent whose sandbox denies the lock, a BB thread included, gets the failure: nothing is recorded or requested, and the loop goes on. The message says so and names a sandbox as a likely reason. To a BB thread it names the matching `bb looptender` command to run instead; otherwise, or if that does not work either, it asks the agent to tell the person.
 
 The standard-format event is `keepgoing.complete`, with `basis: explicit_declaration` and `verification: not_recorded`. For a completion [asked through the BB plugin](native-lanes.md#a-bb-threads-request-through-the-plugin) it also has `via`, `thread` and `callerConfirmed: false`, and the text says so. Both standard and text formats say that completion was declared and looptender has not independently verified success. When `<loop state dir>/usage-ledger.json` has at least one recorded turn, `keepgoing.complete` also includes structured numeric usage under `data.usage` (omitting `costUsd` when `turnsWithCost` is 0 and marking `partialCoverage` when any turn lacked tokens or cost) and appends a concise numeric `usage:` clause to the text; a missing or unreadable ledger is omitted without failing completion, and redacted formats (`bb-push`, `ntfy`, `pushover`, `slack`, `discord`, `sessionpipe`, and away mode) do not include usage figures. This does not contradict verification performed by the operator or agent; looptender has no independent acceptance evidence in this version. The private control note, task/prompt text and evidence descriptions are omitted from this notification.
 
@@ -590,15 +590,33 @@ Use `await-user` only when all remaining authorized work needs a person, and `co
 
 For another provider's threads, Looptender does not know how the mode limits commands and says so. A new conversation created at a handoff starts in `accept-edits` unless its route names another mode.
 
-**When it is refused.** Nothing is recorded or requested. A finished loop keeps sending turns, up to any send limit or deadline, and a loop with a question is not held. Check the work and run `looptender complete` for that loop yourself, from an ordinary terminal, or `looptender await-user` or `looptender pause` to hold it. Set a send limit or a deadline when you set the loop up.
+**When it is refused.** Nothing is recorded or requested. The agent can [ask through the BB plugin](#ask-from-a-sandboxed-bb-thread) instead. If it does not, or that fails too, a finished loop keeps sending turns, up to any send limit or deadline, and a loop with a question is not held. Check the work and run `looptender complete` for that loop yourself, from an ordinary terminal, or `looptender await-user` or `looptender pause` to hold it. Set a send limit or a deadline when you set the loop up.
 
 **What not to do.** Do not make the state folder writable for the agent: it also holds the loop's stops, pauses and holds. Full Access removes BB's sandbox from everything the thread runs, not only from these commands, so choose it only if you would for the work itself. Looptender never changes a thread's permission mode or sandbox.
-
-**A way through it, not usable yet.** The program can take a [request from the BB plugin](native-lanes.md#a-bb-threads-request-through-the-plugin) for the thread, which the loop's supervisor decides at its next check. The plugin's commands for it are [the next slice](design/bb-thread-completion.md#slices). Until then, do as above.
 
 **An earlier warning (from v0.7.0).** The setup wizard for a BB thread and `doctor` (`agent.<target>.completion`) read the mode of the thread's latest turn from `bb thread show --json` and, for a Claude Code thread in the two sandboxed modes, the sandbox setting from `bb plugin config provider-claude-code --json`. What BB does not report is called unknown. Scripted setup (`--non-interactive`) asks BB nothing: it says the mode is unknown and points at `doctor`. The mode can change with any later turn.
 
 Evidence: a macOS sandbox that denies writes outside one folder reproduced the refusal with a fictional loop, and fixtures cover the messages and the mode table. The table follows BB's provider guide and BB 0.52.0's program, read on 2026-12-26. No live BB thread was run in each mode, and Linux and Windows were not checked.
+
+### Ask from a sandboxed BB thread
+
+From v0.7.0, with the BB plugin and `looptender` both at v0.7.0 or later. The agent runs one of these inside the thread the loop runs in:
+
+```sh
+bb looptender complete --note "Release notes are merged."
+bb looptender await-user --note "Which release should this go into?"
+```
+
+The plugin runs outside the thread's sandbox. It finds the loop from the thread and leaves one [request](native-lanes.md#a-bb-threads-request-through-the-plugin), on the device that holds the loop. The loop's supervisor records it at its next check or refuses it. A stop, a pause, a hold or a changed goal wins over a completion request.
+
+- **No loop name.** Each command acts only for the thread BB names in the call. It asks for nothing when no loop the plugin knows runs in that thread now, when more than one does, or when the plugin cannot read all of its loops. A registered loop has to be attached to the plugin first.
+- **The answer.** `requested, not recorded yet` or `requested, not set yet`, with the expiry, and exit 0. A refusal gives the reason, says nothing was requested, and exits 1. If no clear answer comes back, it says the outcome is unknown, exits 1 and is not tried again: read the status before asking again.
+- **Checking it.** `bb looptender status` shows a waiting request on the loop's line, as `completion=requested, not recorded yet (…)` or `hold=requested, not set yet (…)`. Once it is recorded, the loop's state reads `completed` or `awaiting user`. If the request is gone and the state has not changed, it was refused or it expired; `runs.jsonl` has the reason. The thread's card shows the same lines as `looptender status`.
+- **An older `looptender`** cannot take the request. The plugin says to update it and does not run the direct command instead.
+- **BB does not confirm the caller.** A process that names another thread is taken as that thread. The answer, the status, the card and the records say so. A person can undo either outcome with `resume`.
+- **Where it can reach BB.** On macOS, a thread in Approve for me with the sandbox on reached the plugin on 2026-12-27. On Linux and Windows, expect the sandbox to stop the command before it reaches BB; nothing is then requested.
+
+Checked with fixtures, and with a built `looptender` and a fictional loop. No live loop has been finished or held this way.
 
 ## Archiving a loop
 

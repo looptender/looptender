@@ -6,7 +6,7 @@ import { registerContinuity } from "./continuity-registration.ts";
 import { usageEvents } from "./usage-events.ts";
 import { publicationSchema } from "./registry-contract.ts";
 import { BUILD_LABEL } from "./build-label.ts";
-import { cutAtWord, listingState, recordsUnreadable, isBuildLabel, pluginBuildLine, shortNote, notShownLine, registeredRow, lastLabel, limitWaitListingTag, checkSchema, movedSchema, runtimeSchema, daemonSchema, detailsSchema, goalDetails, limitWaitSchema, scheduleSchema } from "./status-details.ts";
+import { cutAtWord, listingState, recordsUnreadable, isBuildLabel, pluginBuildLine, shortNote, notShownLine, registeredRow, lastLabel, limitWaitListingTag, requestListingTags, requestSchema, checkSchema, movedSchema, runtimeSchema, daemonSchema, detailsSchema, goalDetails, limitWaitSchema, scheduleSchema } from "./status-details.ts";
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { hostContract } from "./host-contract.ts";
@@ -34,6 +34,8 @@ import { AGENT_ADD_DESCRIPTION, AGENT_ADD_INSTRUCTIONS, AGENT_ADD_TOOL, agentAdd
 import { configuredProgram, execProgram } from "./executable.ts";
 import { createWakeHintForwarder, type WakeHintTarget } from "./wake-hint-forwarder.ts";
 import { wakeHintOnHost } from "./wake-hint-host.ts";
+import { threadRequestOnHost } from "./thread-request.ts";
+import { MAX_NOTE_BYTES, REQUEST_CALLER, REQUEST_CHECK, REQUEST_NO_LOOP, REQUEST_NO_THREAD, REQUEST_SEVERAL, REQUEST_THREAD, REQUEST_UNKNOWN, REQUEST_UNREADABLE, REQUEST_USAGE, declarationSchema, parseRequestNote, type Declaration, type ThreadRequestAnswer } from "./thread-request-contract.ts";
 
 const agentRef = z.object({
   adapter: z.string(),
@@ -76,6 +78,7 @@ const statusSchema = z.object({
   wait: z.unknown().optional(), archived: z.unknown().optional(), archiveLapsed: z.unknown().optional(), naming: z.unknown().optional(), buildFreshness: z.unknown().optional(), noProgress: z.unknown().optional(),
   deadline: z.unknown().optional(), deadlineReached: z.unknown().optional(), sendAllowance: z.unknown().optional(), sendRecord: z.unknown().optional(), diskSpace: z.unknown().optional(), unreadable: z.unknown().optional(), sessionpipeWake: z.unknown().optional(), gitProgress: z.unknown().optional(),
   timing: z.unknown().optional(), timingChanges: z.unknown().optional(),
+  awaitRequest: z.unknown().optional(), completionRequest: z.unknown().optional(),
 });
 
 const loopSchema = z.object({
@@ -130,7 +133,7 @@ const gitProgressShape = z.object({
   fix: z.string().max(600).optional(),
 });
 
-function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknown; buildFreshness?: unknown; noProgress?: unknown; control?: { supersededBy?: unknown }; deadline?: unknown; deadlineReached?: unknown; sendAllowance?: unknown; sendRecord?: unknown; diskSpace?: unknown; unreadable?: unknown; sessionpipeWake?: unknown; gitProgress?: unknown; timing?: unknown; timingChanges?: unknown }) {
+function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknown; buildFreshness?: unknown; noProgress?: unknown; control?: { supersededBy?: unknown }; deadline?: unknown; deadlineReached?: unknown; sendAllowance?: unknown; sendRecord?: unknown; diskSpace?: unknown; unreadable?: unknown; sessionpipeWake?: unknown; gitProgress?: unknown; timing?: unknown; timingChanges?: unknown; awaitRequest?: unknown; completionRequest?: unknown }) {
   const unparsed: string[] = [];
   const pick = <T>(name: string, schema: z.ZodType<T>, raw: unknown): T | undefined => {
     if (raw === undefined) return undefined;
@@ -162,6 +165,8 @@ function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknow
   const sessionpipeWake = pick("sessionpipeWake", sessionpipeWakeShape, s.sessionpipeWake);
   const timing = pick("timing", timingShape, s.timing ?? undefined);
   const timingChanges = pick("timingChanges", z.array(timingChangeShape).max(20), s.timingChanges);
+  const awaitRequest = pick("awaitRequest", requestSchema, s.awaitRequest);
+  const completionRequest = pick("completionRequest", requestSchema, s.completionRequest);
   const gp = pick("gitProgress", gitProgressShape, s.gitProgress);
   const gitProgress = gp ? { code: gp.code, text: gp.text, ...(gp.fix ? { fix: gp.fix } : {}) } : undefined;
   let unreadable: z.infer<typeof unreadableShape>[] = [];
@@ -172,7 +177,7 @@ function lenient(s: { wait?: unknown; archived?: unknown; archiveLapsed?: unknow
       if (unreadable.length !== s.unreadable.length) unparsed.push("unreadable");
     }
   }
-  return { wait, archived, archiveLapsed, freshness, noProgress, supersededBy, deadline, deadlineReached, sends, sendRecord, disk, sessionpipeWake, gitProgress, timing, timingChanges, unreadable, unparsed };
+  return { wait, archived, archiveLapsed, freshness, noProgress, supersededBy, deadline, deadlineReached, sends, sendRecord, disk, sessionpipeWake, gitProgress, timing, timingChanges, awaitRequest, completionRequest, unreadable, unparsed };
 }
 
 export function lastSendAttempt(state: { lastWakeAt?: string; lastSentAt?: string; lastHeldNudgeAt?: string }): string | null {
@@ -467,6 +472,8 @@ export default async function plugin(bb: BbPluginApi) {
       limitWait: s.limitWait ?? null,
       ...(f.deadline ? { deadline: { at: f.deadline.slice(0, 64), ...(f.deadlineReached !== undefined ? { reached: f.deadlineReached } : {}) } } : {}),
       ...(sa ? { sends: { max: sa.max, ...(sa.used !== undefined ? { used: sa.used } : {}), ...(sa.remaining !== undefined ? { remaining: sa.remaining } : {}), reached: sa.reached, ...(sa.error ? { unavailable: true } : {}) } } : {}),
+      ...(f.awaitRequest ? { awaitRequest: f.awaitRequest } : {}),
+      ...(f.completionRequest ? { completionRequest: f.completionRequest } : {}),
       ...(f.sendRecord ? { sendRecord: f.sendRecord.slice(0, 600) } : {}),
       ...((f.disk?.level === "low" || f.disk?.level === "critical" || f.disk?.level === "unknown") && (f.disk.message || f.disk.level === "unknown") ? { disk: { level: f.disk.level, message: (f.disk.message || "The filesystem reading is unavailable.").slice(0, 400),
         ...(typeof f.disk.measuredAt === "string" && f.disk.measuredAt.length <= 40 && Number.isFinite(Date.parse(f.disk.measuredAt)) && !f.disk.measuredAt.startsWith("0001-") ? { measuredAt: f.disk.measuredAt } : {}),
@@ -648,6 +655,34 @@ export default async function plugin(bb: BbPluginApi) {
     return result.code === 0
       ? { ok: true, message: result.stdout.trim() || `${action} done` }
       : { ok: false, message: `looptender ${action} exited ${result.code}` };
+  };
+
+  const threadRequest = async (declaration: Declaration, args: string[], threadId: string | undefined, signal: AbortSignal | undefined) => {
+    const note = parseRequestNote(args);
+    if (note === null) return { exitCode: 2, stderr: REQUEST_USAGE };
+    if (threadId === undefined || !REQUEST_THREAD.test(threadId)) return { exitCode: 1, stderr: REQUEST_NO_THREAD };
+    if (Buffer.byteLength(note, "utf8") > MAX_NOTE_BYTES) return { exitCode: 1, stderr: `The note is longer than ${MAX_NOTE_BYTES} bytes, so nothing was requested.` };
+    const { loops, errors } = await allLoops(null);
+    if (errors.length) return { exitCode: 1, stderr: REQUEST_UNREADABLE };
+    const mine = loops.filter(l => l.details?.targetThread === threadId);
+    if (mine.length > 1) return { exitCode: 1, stderr: REQUEST_SEVERAL };
+    const loop = mine[0];
+    if (!loop) return { exitCode: 1, stderr: REQUEST_NO_LOOP };
+    const { bin } = await configured();
+    const record = loop.managedId ? (await records()).find(r => r.id === loop.managedId && r.configPath === loop.configPath) : undefined;
+    if (loop.managedId && !record) return { exitCode: 1, stderr: REQUEST_UNREADABLE };
+    if (record) {
+      try { await verifyImported(bin, record); } catch { return { exitCode: 1, stderr: REQUEST_UNREADABLE }; }
+    }
+    if (signal?.aborted) return { exitCode: 1, stderr: "BB dropped this command before anything was asked, so nothing was requested." };
+    const input = { bin, configPath: loop.configPath, declaration, threadId, note };
+    let answer: ThreadRequestAnswer;
+    try {
+      answer = record ? await host.call("threadRequest", input, { hostId: record.hostId, signal: AbortSignal.timeout(30_000) }) : await threadRequestOnHost(input);
+    } catch { answer = { outcome: "unknown", text: REQUEST_UNKNOWN }; }
+    if (answer.outcome !== "refused") bb.realtime.publish(CHANGED, { at: Date.now() });
+    if (answer.outcome === "requested") return { exitCode: 0, stdout: `${answer.text}\n${REQUEST_CHECK} ${REQUEST_CALLER}\n` };
+    return { exitCode: 1, stderr: answer.text };
   };
 
   const startChecks = async (configPath: string, managedId?: string, expectedThreadId?: string) => {
@@ -1188,9 +1223,11 @@ export default async function plugin(bb: BbPluginApi) {
       { name: "pause", summary: "Pause a loop by name", usage: "bb looptender pause <loop>" },
       { name: "resume", summary: "Refused: says where a person resumes the loop", usage: "bb looptender resume <loop>" },
       { name: "stop", summary: "Stop a loop's running session by name", usage: "bb looptender stop <loop>" },
+      { name: "complete", summary: "Ask for the loop that runs in this thread to be marked complete; its supervisor decides at its next check", usage: "bb looptender complete [--note TEXT]" },
+      { name: "await-user", summary: "Ask for the loop that runs in this thread to be held for a person; its supervisor decides at its next check", usage: "bb looptender await-user [--note TEXT]" },
       { name: "free-slots", summary: "Free the setup slots of saved loops whose directory is gone from their host; deletes nothing", usage: "bb looptender free-slots [<loop>]" },
     ],
-    async run(argv) {
+    async run(argv, ctx) {
       const [command, name, ...rest] = argv;
       if (command === "shared-paths") return sharedPathsCLI({
         sdk: bb.sdk,
@@ -1204,9 +1241,11 @@ export default async function plugin(bb: BbPluginApi) {
       }, argv.slice(1));
       if (command === "continuity") return continuity.cli(argv.slice(1));
       if (command === "usage-events") return usageEvents(bb.sdk, argv.slice(1));
+      const declaration = declarationSchema.safeParse(command);
+      if (declaration.success) return threadRequest(declaration.data, argv.slice(1), ctx?.threadId, ctx?.signal);
       if (command === "status" && name === undefined) {
         const { loops, errors, stalePaths } = await allLoops(null);
-        const lines = loops.map((l) => `${l.loop}\t${recordsUnreadable(l.details) ? "records unreadable" : listingState(l.controlState, l.details)}\treference=${l.referenceSource ?? "unavailable"}\ttarget=${l.target}\tlast=${lastLabel(l.lastState, l.details)}${l.details?.schedule?.overdue ? "\tschedule=overdue" : ""}${l.details?.disk ? `\tdisk=${l.details.disk.level}` : ""}${limitWaitListingTag(l.details)}${l.note ? `\t(${shortNote(l.note)})` : ""}`);
+        const lines = loops.map((l) => `${l.loop}\t${recordsUnreadable(l.details) ? "records unreadable" : listingState(l.controlState, l.details)}\treference=${l.referenceSource ?? "unavailable"}\ttarget=${l.target}\tlast=${lastLabel(l.lastState, l.details)}${l.details?.schedule?.overdue ? "\tschedule=overdue" : ""}${l.details?.disk ? `\tdisk=${l.details.disk.level}` : ""}${limitWaitListingTag(l.details)}${requestListingTags(l.details)}${l.note ? `\t(${shortNote(l.note)})` : ""}`);
         let notShown = "";
         const extraLines: string[] = [];
         try {
@@ -1250,7 +1289,7 @@ export default async function plugin(bb: BbPluginApi) {
         return serialize(() => freeSlots(name));
       }
       const parsed = actionSchema.safeParse(command);
-      if (!parsed.success || !name || rest.length > 0) return { exitCode: 2, stderr: "Usage: bb looptender status | pause <loop> | resume <loop> | stop <loop> | free-slots [<loop>]" };
+      if (!parsed.success || !name || rest.length > 0) return { exitCode: 2, stderr: "Usage: bb looptender status | pause <loop> | resume <loop> | stop <loop> | complete [--note TEXT] | await-user [--note TEXT] | free-slots [<loop>]" };
       const { loops, errors, stalePaths } = await allLoops(null);
       if (errors.length) return { exitCode: 1, stderr: "Loop references are incomplete; cannot resolve a unique loop name. Use the CLI on its host with an explicit configuration." };
       const staleWarning = stalePaths.length ? staleConfigsCliWarning(stalePaths.length) : "";
