@@ -36,10 +36,7 @@ func TestMain(m *testing.M) {
 	guard := testhome.Isolate()
 	accounts.ClaudeManagedSettings = func() []string { return nil }
 	accounts.CodexManagedConfig = func() []string { return nil }
-	private, err := os.MkdirTemp("", "keepgoing-supervise-sessions")
-	if err != nil {
-		panic(err)
-	}
+	private := guard.Folder("keepgoing-supervise-sessions")
 	os.Setenv(session.DirEnv, filepath.Join(private, "sessions"))
 	config.MeteredApprovalsPath = func() (string, error) { return filepath.Join(private, config.MeteredApprovalsFileName), nil }
 	control.MoveGrantDir = func() (string, error) { return filepath.Join(private, "move-grants"), nil }
@@ -47,7 +44,5 @@ func TestMain(m *testing.M) {
 	r.LoadAverage, r.Cores, r.MemoryFreePercent = fixed.LoadAverage, fixed.Cores, fixed.MemoryFreePercent
 	hostcheck.PinForTests(r)
 	admission.PinForTests(admission.Default())
-	code := guard.Finish(m.Run())
-	os.RemoveAll(private)
-	os.Exit(code)
+	os.Exit(guard.Finish(m.Run()))
 }

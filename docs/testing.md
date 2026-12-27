@@ -261,6 +261,8 @@ Every package whose tests can resolve one of those folders has a `TestMain` that
 - makes that home read-only, so on macOS and Linux a write to a default folder fails in the test that made it, with `home-a-test-must-replace-before-writing` in the path. Anything found there at the end also fails the package, which covers Windows and a test run as root;
 - keeps the Go build and module caches, so a test may still build a program.
 
+The guard also owns the folders a `TestMain` needs. `guard.Folder(prefix)` makes one inside the guard's own temporary folder, and `Finish` removes it. A test that runs its own test program again starts that `TestMain` in a child, and a child often never reaches its cleanup: it stops at a flag it does not know, calls `os.Exit`, or is killed. The child therefore makes its folders inside its parent's, and the parent removes them. `TestFoldersMadeWithoutATestAreRemoved` refuses `os.MkdirTemp` or `os.CreateTemp` in the shared temporary folder from a test function that is not given the test. For the same reason, a test that is also its own child calls `t.TempDir()` only after the child's branch.
+
 A read of a default folder finds nothing, as in CI. It is not reported by itself. A test that needs content there sets its own folder.
 
 `TestEveryPackageThatResolvesDeviceFoldersIsGuarded` fails when a package that depends on `internal/userdir` or `internal/accounts` has no guard. A test meant to use the real device is opt-in and calls `testhome.UseDevice(t)` after its opt-in check, as `TestLiveClaudeTurn` and `TestLiveModelOnFixtureDay` do.
