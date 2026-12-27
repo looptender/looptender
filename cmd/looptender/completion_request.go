@@ -79,7 +79,7 @@ func reportCompletion(e env, cfg *config.Config, declaredAt time.Time, via, thre
 		Text: cfg.Loop.Name + ": completion declared; keepgoing has not independently verified success.",
 		Data: map[string]any{"basis": "explicit_declaration", "verification": "not_recorded"}}
 	if via != "" {
-		event.Text += " It was " + requestCallerText(thread) + "."
+		event.Text += " It was " + requestCallerText(via, thread) + "."
 		for k, v := range requestCallerFacts(via, thread) {
 			event.Data[k] = v
 		}
@@ -315,8 +315,8 @@ func completionRequestOf(cfg *config.Config, f control.File) *awaitRequestView {
 		if at, op := requestedAt(dir, completionRequestedOperation, "", func(c *incident.Controls) bool { return c.Completed }); at != nil {
 			v := &awaitRequestView{State: "applied", SetAt: at,
 				Text: "this completion came from a request file in the loop's request folder; the supervisor recorded it at " + at.UTC().Format(time.RFC3339)}
-			if op != opCompletionRequested {
-				v.nameCaller(nativelane.ViaBBPlugin, requestedByThread(dir, opCompletionRequested, *at))
+			if via := requestViaOf(op); via != "" {
+				v.nameCaller(via, requestedByThread(dir, opCompletionRequested, *at))
 			}
 			return v
 		}

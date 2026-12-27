@@ -572,7 +572,8 @@ without this feature does not complete the loop from the file.
 
 From v0.7.0, with the BB plugin at v0.7.0 or later. The thread runs
 `bb looptender complete` or `bb looptender await-user`
-([how to ask, and the answers](operations.md#ask-from-a-sandboxed-bb-thread)).
+([how to ask, and the answers](operations.md#ask-from-a-sandboxed-bb-thread)),
+or its agent calls the plugin's tool, `looptender_ask_for_this_loop`.
 Fixture-tested on macOS and Linux; no live loop has been finished this way.
 
 A BB Claude Code thread's sandbox refuses the loop's state folder, and the
@@ -613,10 +614,19 @@ these differences:
   and `runs.jsonl` records `via`, `thread` and `callerConfirmed: false`. The
   control history says the same without the thread, as
   `bb_plugin_complete_requested` or `bb_plugin_await-user_requested`.
+- **The plugin's tool.** It runs the same command with `--via bb-plugin-tool`.
+  BB supplies the thread from the session that made the call, so `status` and
+  the `complete` report say
+  `asked through the BB plugin's tool as thread thr_example1, which BB supplied`.
+  `runs.jsonl` records `via` and `thread`, without `callerConfirmed`, and the
+  control history has `bb_plugin_tool_complete_requested` or
+  `bb_plugin_tool_await-user_requested`. `looptender` takes the plugin's word
+  for `via`: a process that can write the state folder could claim it. It
+  grants nothing more than `bb-plugin`, and every rule above holds for both.
 - **No supervisor.** When none answers, the request is still written and the
   answer says nothing is recorded until one runs.
 - **An older build.** One that knows only the first form refuses the file and
-  removes it. v0.5.0 does not read it. Neither completes or holds the loop.
+  removes it, and so does one that does not know the `via` value. v0.5.0 does not read it. Neither completes or holds the loop.
 
 A person can undo either outcome with `resume`. The thread cannot lift a hold
 set this way.

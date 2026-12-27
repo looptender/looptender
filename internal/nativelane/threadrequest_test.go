@@ -16,10 +16,10 @@ func TestAThreadRequestIsBoundedBoundAndReadBack(t *testing.T) {
 	work := CompletionBinding{ControlAt: now, Task: strings.Repeat("a", 64), Thread: thread}
 	longest := strings.Repeat("\x01", MaxAwaitNote)
 	dir := t.TempDir()
-	if _, err := RequestThreadCompletion(dir, "example-loop", longest, work, now); err != nil {
+	if _, err := RequestThreadCompletion(dir, "example-loop", ViaBBPlugin, longest, work, now); err != nil {
 		t.Fatal("the request did not create its own folder", err)
 	}
-	if _, err := RequestThreadAwait(dir, "example-loop", longest, thread, now); err != nil {
+	if _, err := RequestThreadAwait(dir, "example-loop", ViaBBPlugin, longest, thread, now); err != nil {
 		t.Fatal(err)
 	}
 	if fi, err := os.Lstat(RequestsDir(dir)); err != nil || fi.Mode().Perm() != 0o700 {
@@ -31,10 +31,10 @@ func TestAThreadRequestIsBoundedBoundAndReadBack(t *testing.T) {
 	if r, bad := PendingAwait(dir, "example-loop"); bad != "" || r.Version != ThreadRequestVersion || r.Via != ViaBBPlugin || r.Note != longest || r.Binding != thread {
 		t.Fatal(bad)
 	}
-	if _, err := RequestThreadCompletion(dir, "example-loop", "", work, now); !errors.Is(err, ErrCompletionPending) {
+	if _, err := RequestThreadCompletion(dir, "example-loop", ViaBBPlugin, "", work, now); !errors.Is(err, ErrCompletionPending) {
 		t.Fatal(err)
 	}
-	if _, err := RequestThreadAwait(dir, "example-loop", "", thread, now); !errors.Is(err, ErrAwaitPending) {
+	if _, err := RequestThreadAwait(dir, "example-loop", ViaBBPlugin, "", thread, now); !errors.Is(err, ErrAwaitPending) {
 		t.Fatal(err)
 	}
 	if err := CheckRequestFolder(dir); err != nil {
@@ -50,10 +50,10 @@ func TestAThreadRequestIsBoundedBoundAndReadBack(t *testing.T) {
 		empty := t.TempDir()
 		bound := work
 		bound.Thread = b
-		if _, err := RequestThreadAwait(empty, "example-loop", "", b, now); err == nil {
+		if _, err := RequestThreadAwait(empty, "example-loop", ViaBBPlugin, "", b, now); err == nil {
 			t.Fatal(name)
 		}
-		if _, err := RequestThreadCompletion(empty, "example-loop", "", bound, now); err == nil {
+		if _, err := RequestThreadCompletion(empty, "example-loop", ViaBBPlugin, "", bound, now); err == nil {
 			t.Fatal(name)
 		}
 	}
@@ -90,7 +90,7 @@ func TestAThreadRequestIsNotReadAsAnotherVersion(t *testing.T) {
 	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	dir := t.TempDir()
 	thread := ThreadBinding{Thread: "thr_example1"}
-	if _, err := RequestThreadAwait(dir, "example-loop", "", thread, now); err != nil {
+	if _, err := RequestThreadAwait(dir, "example-loop", ViaBBPlugin, "", thread, now); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(RequestsDir(dir), AwaitRequestName)
@@ -124,5 +124,41 @@ func TestAThreadRequestIsNotReadAsAnotherVersion(t *testing.T) {
 	}
 	if r, bad := PendingAwait(dir, "example-loop"); r != nil || bad == "" {
 		t.Fatal("a repeated version was read")
+	}
+}
+
+func TestARequestSaysWhetherTheCommandOrTheToolAsked(t *testing.T) {
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	thread := ThreadBinding{Thread: "thr_example1"}
+	work := CompletionBinding{ControlAt: now, Task: strings.Repeat("a", 64), Thread: thread}
+	for via, known := range map[string]bool{"bb-plugin": true, "bb-plugin-tool": true, "bb-plugin-form": false, "example": false, "": false} {
+		dir := t.TempDir()
+		_, completeErr := RequestThreadCompletion(dir, "example-loop", via, "", work, now)
+		_, awaitErr := RequestThreadAwait(dir, "example-loop", via, "", thread, now)
+		if (completeErr == nil) != known || (awaitErr == nil) != known {
+			t.Fatalf("writing via %q: %v %v", via, completeErr, awaitErr)
+		}
+		if !known {
+			if err := EnsureRequestsDir(dir); err != nil {
+				t.Fatal(err)
+			}
+			for name, body := range map[string]any{
+				CompletionRequestName: threadCompletionRequest{Version: 2, Loop: "example-loop", RequestedAt: now, Via: via, Binding: threadCompletionBinding{Thread: "thr_example1", ControlAt: now, Task: work.Task}},
+				AwaitRequestName:      threadAwaitRequest{Version: 2, Loop: "example-loop", RequestedAt: now, Via: via, Binding: thread},
+			} {
+				raw, err := json.Marshal(body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(RequestsDir(dir), name), raw, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		completion, badCompletion := PendingCompletion(dir, "example-loop")
+		await, badAwait := PendingAwait(dir, "example-loop")
+		if known && (completion == nil || completion.Via != via || await == nil || await.Via != via) || !known && (completion != nil || await != nil || badCompletion != unusableRequest || badAwait != unusableRequest) {
+			t.Fatalf("reading via %q: %+v %q %+v %q", via, completion, badCompletion, await, badAwait)
+		}
 	}
 }

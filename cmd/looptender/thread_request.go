@@ -22,7 +22,8 @@ import (
 
 const (
 	requestOrigin        = "bb_plugin"
-	threadRequestUsage   = "usage: looptender complete|await-user --request --via bb-plugin [--note-stdin] [-c looptender.yaml]"
+	requestToolOrigin    = "bb_plugin_tool"
+	threadRequestUsage   = "usage: looptender complete|await-user --request --via bb-plugin|bb-plugin-tool [--note-stdin] [-c looptender.yaml]"
 	threadRequestCaller  = "BB_THREAD_ID does not name a BB thread, so nothing says which thread asks"
 	threadRequestLane    = "it comes from a Looptender lane, not from the loop's own thread"
 	threadRequestArchive = "the loop is archived"
@@ -34,21 +35,44 @@ const (
 var requestNoteStdin io.Reader = os.Stdin
 
 func awaitRequestedOperation(op string) bool {
-	return op == opAwaitRequested || op == requestOrigin+"_"+opAwaitRequested
+	return requestedOperation(op, opAwaitRequested)
 }
 
 func completionRequestedOperation(op string) bool {
-	return op == opCompletionRequested || op == requestOrigin+"_"+opCompletionRequested
+	return requestedOperation(op, opCompletionRequested)
 }
 
-func requestOriginOf(via string) string {
-	if via == nativelane.ViaBBPlugin {
-		return requestOrigin
+func requestedOperation(op, requested string) bool {
+	return op == requested || op == requestOrigin+"_"+requested || op == requestToolOrigin+"_"+requested
+}
+
+func requestViaOf(op string) string {
+	switch viaOfOperation(op) {
+	case requestOrigin:
+		return nativelane.ViaBBPlugin
+	case requestToolOrigin:
+		return nativelane.ViaBBPluginTool
 	}
 	return ""
 }
 
-func requestCallerText(thread string) string {
+func requestOriginOf(via string) string {
+	switch via {
+	case nativelane.ViaBBPlugin:
+		return requestOrigin
+	case nativelane.ViaBBPluginTool:
+		return requestToolOrigin
+	}
+	return ""
+}
+
+func requestCallerText(via, thread string) string {
+	if via == nativelane.ViaBBPluginTool {
+		if thread == "" {
+			return "asked through the BB plugin's tool as a thread BB supplied"
+		}
+		return "asked through the BB plugin's tool as thread " + thread + ", which BB supplied"
+	}
 	if thread == "" {
 		return "asked through the BB plugin as a thread BB does not confirm"
 	}
@@ -59,7 +83,11 @@ func requestCallerFacts(via, thread string) map[string]any {
 	if via == "" {
 		return nil
 	}
-	return map[string]any{"via": via, "thread": thread, "callerConfirmed": false}
+	facts := map[string]any{"via": via, "thread": thread}
+	if via == nativelane.ViaBBPlugin {
+		facts["callerConfirmed"] = false
+	}
+	return facts
 }
 
 func routeThread(cfg *config.Config, f control.File) (string, bool) {
@@ -125,7 +153,7 @@ func threadRequestCommand(e env, cmd string, fs *flag.FlagSet, positional []stri
 	allowed := []string{"c", "request", "via", "note-stdin"}
 	extra := len(positional) != 0
 	fs.Visit(func(f *flag.Flag) { extra = extra || !slices.Contains(allowed, f.Name) })
-	if extra || via != nativelane.ViaBBPlugin {
+	if extra || !nativelane.KnownThreadVia(via) {
 		e.errf("%s: a request takes no other option, and its note only on standard input; nothing requested. %s", cmd, threadRequestUsage)
 		return exitUsage
 	}
@@ -160,12 +188,12 @@ func threadRequestCommand(e env, cmd string, fs *flag.FlagSet, positional []stri
 		return refused(errors.New(threadRequestArchive))
 	}
 	if cmd == "complete" {
-		return requestThreadCompletion(e, cfg, ctl, caller, note, refused)
+		return requestThreadCompletion(e, cfg, ctl, via, caller, note, refused)
 	}
-	return requestThreadAwait(e, cfg, ctl, caller, note, refused)
+	return requestThreadAwait(e, cfg, ctl, via, caller, note, refused)
 }
 
-func requestThreadCompletion(e env, cfg *config.Config, ctl control.File, caller, note string, refused func(error) int) int {
+func requestThreadCompletion(e env, cfg *config.Config, ctl control.File, via, caller, note string, refused func(error) int) int {
 	if err := admitCompletionRequest(cfg, ctl); err != nil {
 		return refused(err)
 	}
@@ -176,7 +204,7 @@ func requestThreadCompletion(e env, cfg *config.Config, ctl control.File, caller
 	if b.Thread.Thread != caller {
 		return refused(completionThread)
 	}
-	r, err := nativelane.RequestThreadCompletion(cfg.Loop.StateDir, cfg.Loop.Name, note, b, time.Now())
+	r, err := nativelane.RequestThreadCompletion(cfg.Loop.StateDir, cfg.Loop.Name, via, note, b, time.Now())
 	switch {
 	case errors.Is(err, nativelane.ErrCompletionPending):
 		e.errf("complete: an earlier completion request is still pending, so nothing new was requested. The loop is not marked complete yet. Check looptender status for this loop.")
@@ -189,7 +217,7 @@ func requestThreadCompletion(e env, cfg *config.Config, ctl control.File, caller
 	return exitOK
 }
 
-func requestThreadAwait(e env, cfg *config.Config, ctl control.File, caller, note string, refused func(error) int) int {
+func requestThreadAwait(e env, cfg *config.Config, ctl control.File, via, caller, note string, refused func(error) int) int {
 	b, err := threadRequestBinding(cfg, ctl)
 	if err != nil {
 		return refused(err)
@@ -204,7 +232,7 @@ func requestThreadAwait(e env, cfg *config.Config, ctl control.File, caller, not
 	if err := checkAwaitAssignmentFor(cfg, ctl, caller); err != nil {
 		return refused(err)
 	}
-	r, err := nativelane.RequestThreadAwait(cfg.Loop.StateDir, cfg.Loop.Name, note, b, time.Now())
+	r, err := nativelane.RequestThreadAwait(cfg.Loop.StateDir, cfg.Loop.Name, via, note, b, time.Now())
 	switch {
 	case errors.Is(err, nativelane.ErrAwaitPending):
 		e.errf("await-user: an earlier request is still pending, so nothing new was requested. The hold is not set yet. Check looptender status for this loop.")

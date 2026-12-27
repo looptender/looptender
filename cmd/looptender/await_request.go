@@ -41,7 +41,7 @@ func (v *awaitRequestView) nameCaller(via, thread string) {
 		return
 	}
 	v.Via, v.Thread = via, thread
-	v.Text += "; " + requestCallerText(thread)
+	v.Text += "; " + requestCallerText(via, thread)
 }
 
 var errAwaitWaits = errors.New("the request waits")
@@ -256,8 +256,8 @@ func awaitRequestOf(cfg *config.Config, f control.File) *awaitRequestView {
 	if at, op := requestedHoldAt(dir, f); at != nil {
 		v := &awaitRequestView{State: "applied", SetAt: at,
 			Text: "this hold came from a request file in the loop's request folder; the supervisor set it at " + at.UTC().Format(time.RFC3339)}
-		if op != opAwaitRequested {
-			v.nameCaller(nativelane.ViaBBPlugin, requestedByThread(dir, opAwaitRequested, *at))
+		if via := requestViaOf(op); via != "" {
+			v.nameCaller(via, requestedByThread(dir, opAwaitRequested, *at))
 		}
 		return v
 	}

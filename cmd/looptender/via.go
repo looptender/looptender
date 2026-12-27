@@ -43,6 +43,8 @@ func viaOfOperation(op string) string {
 	switch {
 	case strings.HasPrefix(op, "bb_plugin_form_"):
 		return "bb_plugin_form"
+	case strings.HasPrefix(op, requestToolOrigin+"_"):
+		return requestToolOrigin
 	case strings.HasPrefix(op, "bb_plugin_"):
 		return "bb_plugin"
 	}

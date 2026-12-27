@@ -85,17 +85,17 @@ func RequestAwait(stateDir, loop, note string, now time.Time) (AwaitRequest, err
 	return r, writeAwait(stateDir, r)
 }
 
-func RequestThreadAwait(stateDir, loop, note string, b ThreadBinding, now time.Time) (AwaitRequest, error) {
+func RequestThreadAwait(stateDir, loop, via, note string, b ThreadBinding, now time.Time) (AwaitRequest, error) {
 	if !validAwaitNote(note) {
 		return AwaitRequest{}, ErrAwaitNote
 	}
-	if !b.valid() {
+	if !KnownThreadVia(via) || !b.valid() {
 		return AwaitRequest{}, errors.New("native lanes: incomplete request for a person")
 	}
 	if err := readyRequestFolder(stateDir); err != nil {
 		return AwaitRequest{}, err
 	}
-	r := AwaitRequest{Version: ThreadRequestVersion, Loop: loop, RequestedAt: now.UTC(), Note: note, Via: ViaBBPlugin, Binding: b}
+	r := AwaitRequest{Version: ThreadRequestVersion, Loop: loop, RequestedAt: now.UTC(), Note: note, Via: via, Binding: b}
 	return r, writeAwait(stateDir, threadAwaitRequest{Version: r.Version, Loop: r.Loop, RequestedAt: r.RequestedAt, Via: r.Via, Binding: r.Binding, Note: r.Note})
 }
 
@@ -121,7 +121,7 @@ func PendingAwait(stateDir, loop string) (req *AwaitRequest, bad string) {
 		if r == nil {
 			return nil, bad
 		}
-		if r.Loop != loop || r.Via != ViaBBPlugin || !r.Binding.valid() || !validAwaitNote(r.Note) {
+		if r.Loop != loop || !KnownThreadVia(r.Via) || !r.Binding.valid() || !validAwaitNote(r.Note) {
 			return nil, unusableRequest
 		}
 		return &AwaitRequest{Version: r.Version, Loop: r.Loop, RequestedAt: r.RequestedAt, Note: r.Note, Via: r.Via, Binding: r.Binding}, ""

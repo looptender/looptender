@@ -678,7 +678,7 @@ func describeIncident(r incident.Record) string {
 		via := viaOfOperation(r.ControlChange.Operation)
 		requested := awaitRequestedOperation(r.ControlChange.Operation) || completionRequestedOperation(r.ControlChange.Operation)
 		if requested && via != "" {
-			text += "; " + requestCallerText("") + " (identity withheld)"
+			text += "; " + requestCallerText(requestViaOf(r.ControlChange.Operation), "") + " (identity withheld)"
 		} else if via := viaText(via); via != "" {
 			text += "; " + via
 		}
