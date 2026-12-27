@@ -12,6 +12,7 @@ import (
 
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/testexec"
 )
 
@@ -74,11 +75,39 @@ func TestADeniedLockInABBThreadIsExplainedWithoutCodex(t *testing.T) {
 						t.Errorf("missing %q in %q", want, errs)
 					}
 				}
+				if !strings.Contains(errs, "run bb looptender "+cmd+" [--note TEXT] instead") {
+					t.Errorf("the plugin's command is not named in %q", errs)
+				}
 				if after, err := os.ReadFile(record); err != nil || !bytes.Equal(before, after) {
 					t.Fatal("control record changed", err)
 				}
 			})
 		}
+	}
+}
+
+func TestADeniedLockNamesThePluginOnlyToABBThreadThatIsNotALane(t *testing.T) {
+	for name, c := range map[string]struct {
+		thread, lane string
+		want         bool
+	}{
+		"BB thread": {"thr_primary", "", true},
+		"no thread": {"", "", false},
+		"a lane":    {"thr_primary", "docs", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			if code, _, errs := f.run("enable"); code != exitOK {
+				t.Fatal(errs)
+			}
+			denyLock(t, filepath.Join(f.dir, "state"), lock.Control)
+			t.Setenv("BB_THREAD_ID", c.thread)
+			t.Setenv(nativelane.EnvLaneID, c.lane)
+			code, _, errs := f.run("complete")
+			if code != exitFailed || strings.Contains(errs, "bb looptender complete") != c.want {
+				t.Fatalf("exit %d: %q", code, errs)
+			}
+		})
 	}
 }
 
