@@ -317,6 +317,7 @@ type tick struct {
 	providerRestrictions     accounts.ProviderRestrictionsFile
 	providerRestrictionsErr  error
 	providerRestrictedName   string
+	refusedAccount           string
 }
 
 func (t *tick) warn(format string, a ...any) {
@@ -1053,11 +1054,17 @@ func (t *tick) run() error {
 	}
 	in.AfterDecline = !t.st.DeclineHeldAt.IsZero()
 	in.DeclineAcknowledged = restricted && t.st.DeclineHeldTarget == target
+	if restricted {
+		t.refusedAccount = agent.Account
+	}
 	in.ProviderRestrictionUnreadable = t.providerRestrictionsErr != nil
 	currentProv := routeProvider(agent)
 	in.ProviderRestricted = t.providerRestrictionsErr == nil && t.providerRestricted(currentProv)
 	if in.ProviderRestricted {
 		t.providerRestrictedName = currentProv
+		if r, ok := accounts.ProviderRestrictionFor(t.providerRestrictions, currentProv); ok {
+			t.refusedAccount = r.Account
+		}
 	}
 	t.recordProviderRestriction(agent, obs)
 	if ctl.Question != nil && !t.opts.DryRun {
@@ -2440,6 +2447,9 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			if t.providerRestrictedName != "" {
 				data["provider"] = t.providerRestrictedName
 			}
+		}
+		if (d.Reason == decide.RestrictedReason || d.Reason == decide.ProviderRestrictedReason) && t.refusedAccount != "" {
+			data["account"] = t.refusedAccount
 		}
 		if d.Reason == decide.ProviderRestrictionUnreadableReason {
 			data["hold"] = "provider_restriction_unreadable"

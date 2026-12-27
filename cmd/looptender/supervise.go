@@ -1064,7 +1064,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		if pr.Unreadable {
 			fmt.Fprintf(w, "provider:  restriction record unreadable (%s)\n", pr.Error)
 		} else if pr.Active {
-			fmt.Fprintf(w, "provider:  %s restricted since %s (held for a person; clear with looptender accounts clear-restriction --provider %s)\n", pr.Provider, pr.RecordedAt.UTC().Format(time.RFC3339), pr.Provider)
+			fmt.Fprintf(w, "provider:  %s restricted since %s%s (held for a person; clear with looptender accounts clear-restriction --provider %s)\n", pr.Provider, pr.RecordedAt.UTC().Format(time.RFC3339), pr.onAccount(), pr.Provider)
 		}
 	}
 	if !out.stateUnreadable {

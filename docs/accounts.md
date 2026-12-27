@@ -1259,6 +1259,14 @@ clear a recorded provider restriction with
 `looptender accounts clear-restriction --provider <provider>` (fixture-tested
 only).
 
+From v0.7.0, `account-holds.json` in the same directory (`0600`, at most
+64 KiB, written under the same lock) keeps, for each restricted provider, the
+catalog ID of the account that was refused, when the refused route stated one,
+and the time of the restriction it belongs to. An entry whose time does not
+match the recorded restriction is ignored, so a restriction that an earlier
+release recorded never takes an older account. Clearing the restriction removes
+its entry.
+
 Optional --directory selects another private location outside a Git checkout.
 Reads create nothing. Writers serialize with a nonwaiting lock and flush an
 atomic replacement; corruption is refused rather than repaired or truncated.

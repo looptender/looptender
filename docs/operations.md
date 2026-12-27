@@ -1642,6 +1642,7 @@ When the loop is on a fallback and the primary's switch-back probe is refused or
 - **Fail-closed on corruption and dry-run safe:** dry-run checks never write `provider-restrictions.json`. If `provider-restrictions.json` is corrupt or unreadable, checks fail closed (`await_user`) and warn rather than silently clearing the hold.
 - **Person-only clear:** after resolving the restriction with the provider, a person clears it from an ordinary terminal outside BB and supervised sessions with `looptender accounts clear-restriction --provider <provider>` (BB threads and supervised sessions are refused), then resumes held loops with `looptender resume`.
 - **Visibility:** `looptender status` prints a `provider:` line and `status --json` includes `providerRestriction` whenever the active route's provider is restricted or `provider-restrictions.json` is unreadable.
+- **Which account was refused (from v0.7.0):** when the refused route states its `account`, the record keeps it. The `provider:` line adds `refused on account <name>`, `providerRestriction` gains `account` and `accountLabel`, and the `await_user` report of every loop it holds carries the account's catalog ID as `account`. The account is kept in `account-holds.json`, not in `provider-restrictions.json`, because an earlier release refuses a file with a field it does not know. A route that states no account names none. The hold still covers the whole provider.
 
 #### The question
 

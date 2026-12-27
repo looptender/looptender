@@ -1,0 +1,1 @@
+- A provider-wide restriction hold now names the account the provider refused, when the refused route states its `account`: in the `provider:` line of `looptender status`, in `providerRestriction` of `status --json`, and as `account` in the `await_user` report. It is kept in a new private file, `account-holds.json`, so earlier releases still read `provider-restrictions.json`.

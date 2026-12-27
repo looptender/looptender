@@ -69,8 +69,9 @@ func (t *tick) recordProviderRestriction(agent config.Agent, obs decide.Observat
 		RecordedAt: t.now,
 		Loop:       t.loop.Name,
 		Evidence:   ev,
+		Account:    agent.Account,
 	}); err != nil {
-		t.warn("provider restriction for %s could not be recorded: %v", prov, err)
+		t.warn("provider restriction for %s could not be fully recorded: %v", prov, err)
 	}
 }
 
