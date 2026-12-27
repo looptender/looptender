@@ -21,7 +21,7 @@ const (
 	checkTurnMaxInputBytes  = 16 << 20
 	checkTurnHookClaudeStop = "claude-code-stop"
 	cortexCheckTurnUsage    = "usage: looptender cortex check-turn [--text TEXT | --text-file FILE|-] [--message TEXT | --message-file FILE|-] --since RFC3339 [-c looptender.yaml | --project DIR | --slug NAME] [--json]\n       looptender cortex check-turn --hook claude-code-stop [-c looptender.yaml | --project DIR | --slug NAME]"
-	cortexHookUsage         = "usage: looptender cortex hook print claude-code [-c looptender.yaml] [--slug NAME]"
+	cortexHookUsage         = "usage: looptender cortex hook print claude-code [-c looptender.yaml] [--slug NAME] [--route-account]"
 )
 
 var checkTurnStdin io.Reader = os.Stdin
@@ -372,6 +372,7 @@ func cortexHookCommand(e env, args []string) int {
 	fl.SetOutput(io.Discard)
 	cfgPath := fl.String("c", "", "loop configuration naming the memory directory")
 	slug := fl.String("slug", "", "registered project slug")
+	routeAccount := fl.Bool("route-account", false, "add the hook that records which directory a BB loop's thread runs with")
 	if err := fl.Parse(args[2:]); err != nil || fl.NArg() != 0 {
 		e.errf("%s", cortexHookUsage)
 		return exitUsage
@@ -394,6 +395,9 @@ func cortexHookCommand(e env, args []string) int {
 	}
 	command += " 2>/dev/null || true"
 	settings := claudeCodeHookSettings("Stop", "", command)
+	if *routeAccount {
+		settings = mergeClaudeCodeHookSettings(settings, routeAccountHookSettings())
+	}
 	usageSlug := *slug
 	if usageSlug == "" && *cfgPath == "" {
 		if t, err := checkTurnTargetFromRegistry(""); err == nil {
