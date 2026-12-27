@@ -113,8 +113,12 @@ func routerFrontCommand(e env, args []string) int {
 		return exitFailed
 	}
 	clients := &pointerStateCache{dir: *dir}
+	folder := func() string {
+		id, _ := channel.FolderIdentity(*dir)
+		return id
+	}
 	mounts := []front.Mount{{Prefix: routerCodexPrefix, Profile: front.Codex(), Upstream: cu}}
-	f, err := front.New(front.Config{Upstream: u, Mounts: mounts, Port: ln.Addr().(*net.TCPAddr).Port, Client: clients.lookup}, channel.NewClient(*dir))
+	f, err := front.New(front.Config{Upstream: u, Mounts: mounts, Port: ln.Addr().(*net.TCPAddr).Port, Client: clients.lookup, Folder: folder}, channel.NewClient(*dir))
 	if err != nil {
 		ln.Close()
 		e.errf("front: %v", err)

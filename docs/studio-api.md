@@ -738,7 +738,8 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   within, Claude Code; no other provider's accounts are covered), `accounts`
   (how many of that provider's accounts it switches between), `text` (what it covers and its order, what is missing to turn it
   on, or that turning it on also installs or repairs the router service) and `problems` (subscriptions the router cannot read,
-  or a router that is not answering). `accounts.providers` has one entry per
+  a router that is not answering, or a front that belongs to another router folder or does not say which
+  it serves). `accounts.providers` has one entry per
   provider: `switch` (`studio` where Studio can turn subscription switching on,
   Claude Code; `cli_only` where only `router on --codex-home` can, Codex;
   `none` elsewhere, and `none` for every provider on a build where router
