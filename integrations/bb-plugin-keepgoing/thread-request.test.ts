@@ -141,7 +141,7 @@ test("a refusal, an older program and an unknown outcome are told apart, and non
 });
 
 test("a timeout, a dropped call and a missing program", async () => {
-  const input = { bin: "looptender", configPath: "/private/example/looptender.yaml", declaration: "complete" as const, threadId: "thr_example1", note: NOTE };
+  const input = { bin: "looptender", configPath: "/private/example/looptender.yaml", declaration: "complete" as const, via: "bb-plugin" as const, threadId: "thr_example1", note: NOTE };
   const failed = (over: object) => async () => ({ error: Object.assign(new Error("example"), over), stdout: "", stderr: "" });
   assert.deepEqual(await threadRequestOnHost(input, undefined, failed({ killed: true, code: null })), { outcome: "unknown", text: REQUEST_UNKNOWN });
   assert.deepEqual(await threadRequestOnHost(input, undefined, failed({ name: "AbortError", code: "ABORT_ERR" })), { outcome: "unknown", text: REQUEST_UNKNOWN });
@@ -206,7 +206,7 @@ test("a saved loop is asked on the device that holds it, also by the thread a ha
     assert.equal(earlier.exitCode, 1); assert.deepEqual(w.asked, []);
     const now = await w.harness.behavior.runCli(["complete", "--note", NOTE], { threadId: "thr_example2" });
     assert.equal(now.exitCode, 0, JSON.stringify(now));
-    assert.deepEqual(w.asked, [{ hostId: "host_example", input: { bin: "looptender", configPath: record.configPath, declaration: "complete", threadId: "thr_example2", note: NOTE } }]);
+    assert.deepEqual(w.asked, [{ hostId: "host_example", input: { bin: "looptender", configPath: record.configPath, declaration: "complete", via: "bb-plugin", threadId: "thr_example2", note: NOTE } }]);
     assert.deepEqual([...new Set(w.other)], ["command:status"], "the plugin writes no control itself");
   } finally { await w.harness.lifecycle.dispose(); }
 });
@@ -260,6 +260,14 @@ test("built CLI takes the plugin's request, writes the note once and changes no 
       assert.match(listed, /^example-app\tenabled\t.*\tcompletion=requested, not recorded yet \(expires .*as thread thr_example1, which BB does not confirm\)/m);
       const wait = await harness.behavior.runCli(["await-user", "--note", NOTE], { threadId: "thr_example1" });
       assert.equal(wait.exitCode, 0, JSON.stringify(wait)); assert.match(String(wait.stdout), /hold requested, not set yet/);
+      const held = join(loop, "state", "native-lanes", "requests", "await-user.request");
+      await rm(held);
+      const byTool = await harness.behavior.callAgentTool("looptender_ask_for_this_loop", { request: "await-user", note: NOTE }, { threadId: "thr_example1", projectId: "proj_example" }) as { content: { text: string }[]; isError?: boolean };
+      assert.equal(byTool.isError, undefined, JSON.stringify(byTool)); assert.match(byTool.content[0]!.text, /hold requested, not set yet[^]*BB supplied this thread/);
+      const asked = JSON.parse(await readFile(held, "utf8"));
+      assert.equal(asked.version, 2); assert.equal(asked.via, "bb-plugin-tool"); assert.equal(asked.note, NOTE); assert.equal(asked.binding.thread, "thr_example1");
+      assert.match(String((await harness.behavior.runCli(["status"])).stdout), /\thold=requested, not set yet \(expires [^)]*as thread thr_example1, which BB supplied\)/);
+      assert.equal(await readFile(control, "utf8"), controls);
       await assert.rejects(access(trap));
     } finally { await harness.lifecycle.dispose(); }
   } finally {
