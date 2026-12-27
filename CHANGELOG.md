@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 0.6.0 (RELEASE-DATE)
+## 0.6.0 (2026-12-27)
 
 - Known limit: the agent of a Claude Code BB thread that is not in Full Access may be unable to run `looptender complete` or `await-user`, so a finished loop is not marked complete. The [setup guide](docs/setup.md#a-claude-code-bb-thread-may-be-refused) says what happens and what a person can do. The release record adds the [first two timed live setups](docs/release-verification.md#first-supervised-loop-timed-2026-12-26) on a Mac, both with help: a headless loop completed, and a BB loop did not.
 

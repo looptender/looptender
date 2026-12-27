@@ -42,7 +42,7 @@ v0.6.0 aims to prove one journey on macOS for both Claude Code and Codex. The [e
 
 **Owner actions and decisions**
 
-- Decide whether the [first-loop runs of December 26](release-verification.md#first-supervised-loop-timed-2026-12-26) are enough for the tag: the headless one passed with help, the BB one did not complete. EV3's network cut ran on December 25. The cross-account handoff and return between two Claude accounts is no longer needed for v0.6.0. Codex spend is decided when its allowance returns.
+- Decided 2026-12-26: v0.6.0 may go out with the [first-loop runs of December 26](release-verification.md#first-supervised-loop-timed-2026-12-26) as they are. The headless one passed with help; the BB one did not complete, which is a known limit with a fix planned next. EV3's network cut ran on December 25. The cross-account handoff and return between two Claude accounts is no longer needed for v0.6.0. Codex spend is decided when its allowance returns.
 - Separately, turn on [BB subscription switching](design/router.md#live-check-of-subscription-switching-in-bb-to-run) in Studio with two eligible Claude Code subscriptions and wait for a natural limit. Keep the router off for the headless runbook.
 - Install [BB plugin v0.6.0 from the CLI v0.5.0 tag](releases/v0.5.0.md#bb-plugin-v060), quit and reopen BB, and time the first-loop walkthrough (F1).
 - Open Studio from the menu, ask a question in your own session, make the first live Move to…, and confirm the presence prompt for a grant.
