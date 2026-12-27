@@ -137,6 +137,7 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 				if evidence.Code(detail.Code) == "unavailable" {
 					detail.Code = e.Error.Code
 				}
+				detail.Code = decide.WidestRestrictionCode(detail.Code, e.Error.Code, e.Error.Type)
 				codes = append(codes, e.Error.Code, e.Error.Type)
 				if e.Error.Status != nil {
 					codes = append(codes, fmt.Sprint(*e.Error.Status))
@@ -151,6 +152,8 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 			}
 			if cl := adapter.Classify(codes...); cl != decide.ErrUnknown && (!decide.Declined(out.Class) || cl != out.Class && adapter.Prefer(out.Class, cl) == cl) {
 				out.Class = cl
+				out.Evidence = cleaned
+			} else if cl == decide.ErrRestricted && decide.PlanOrBillingRefusal(out.Evidence) && !decide.PlanOrBillingRefusal(cleaned) {
 				out.Evidence = cleaned
 			}
 		default:

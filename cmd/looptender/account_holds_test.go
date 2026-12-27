@@ -13,6 +13,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/evidence"
 )
 
 func holdsStatusDir(t *testing.T) string {
@@ -96,5 +97,72 @@ func TestStatusNamesTheAccountBehindAProviderRestriction(t *testing.T) {
 	}
 	if r := got.ProviderRestriction; r == nil || r.Account != north || r.AccountLabel != "north" {
 		t.Fatalf("providerRestriction = %+v", got.ProviderRestriction)
+	}
+}
+
+func TestAccountHoldStatusAndClear(t *testing.T) {
+	for _, k := range []string{"BB_THREAD_ID", control.SupervisedLoopVar, "KEEPGOING_SUPERVISED_LOOP"} {
+		t.Setenv(k, "")
+	}
+	dir := holdsStatusDir(t)
+	t0 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	north := nameNorth(t, dir)
+	ev := evidence.Detail{Source: "claude_result", Code: "billing_error", HTTPStatus: evidence.Number(402)}
+	if err := accounts.RecordAccountHold(dir, accounts.AccountHold{Account: north, Provider: "claude-code", RecordedAt: t0, Loop: "orchard-export", Evidence: &ev, SetBy: accounts.HoldSetBySignal}); err != nil {
+		t.Fatal(err)
+	}
+	on, off := holdsLoop(t, "orchard-export", north), holdsLoop(t, "orchard-docs", "")
+	want := "account:   north held since 2026-06-01T12:00:00Z, refused for a plan or billing reason (held for a person; clear with looptender accounts clear-hold --account " + north + ")\n"
+	if text := holdsStatus(t, on, t0, false); !strings.Contains(text, want) {
+		t.Fatalf("status:\n%s", text)
+	}
+	if text := holdsStatus(t, off, t0, false); strings.Contains(text, "clear-hold") {
+		t.Fatalf("a loop that states no account shows the hold:\n%s", text)
+	}
+	var got struct {
+		AccountHold *accountHoldStatus `json:"accountHold"`
+	}
+	if err := json.Unmarshal([]byte(holdsStatus(t, on, t0, true)), &got); err != nil {
+		t.Fatal(err)
+	}
+	if h := got.AccountHold; h == nil || !h.Active || h.Account != north || h.AccountLabel != "north" || h.Loop != "orchard-export" || h.SetBy != "signal" || h.Evidence == nil || h.Evidence.Code != "billing_error" {
+		t.Fatalf("accountHold = %+v", got.AccountHold)
+	}
+
+	clear := func(args ...string) (int, string, string) {
+		var out, errOut bytes.Buffer
+		code := accountsCommand(env{ctx: context.Background(), stdout: &out, stderr: &errOut}, append([]string{"clear-hold", "--directory", dir}, args...), nil)
+		return code, out.String(), errOut.String()
+	}
+	for _, k := range []string{"BB_THREAD_ID", control.SupervisedLoopVar, "KEEPGOING_SUPERVISED_LOOP"} {
+		t.Setenv(k, "example")
+		if code, _, errOut := clear("--account", north); code != exitFailed || !strings.Contains(errOut, "only a person") {
+			t.Fatalf("%s: code=%d stderr=%q", k, code, errOut)
+		}
+		t.Setenv(k, "")
+	}
+	for _, args := range [][]string{nil, {"--account", "north"}, {"--provider", "claude-code"}} {
+		if code, _, _ := clear(args...); code != exitUsage {
+			t.Fatalf("%q: code=%d", args, code)
+		}
+	}
+	if f, err := accounts.LoadAccountHolds(dir); err != nil || len(f.Holds) != 1 {
+		t.Fatalf("a refused clear changed the record: %+v %v", f, err)
+	}
+	if code, out, errOut := clear("--account", north, "--json"); code != exitOK || !strings.Contains(out, `"outcome":"cleared"`) || !strings.Contains(out, `"accountLabel":"north"`) {
+		t.Fatalf("clear: code=%d %q %q", code, out, errOut)
+	}
+	if code, out, _ := clear("--account", north); code != exitOK || !strings.Contains(out, "No hold is recorded for account north") {
+		t.Fatalf("second clear: code=%d %q", code, out)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, accounts.AccountHoldsFileName), []byte("{corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if text := holdsStatus(t, off, t0, false); !strings.Contains(text, "account:   hold record unreadable") {
+		t.Fatalf("status:\n%s", text)
+	}
+	if code, _, errOut := clear("--account", north); code != exitFailed || !strings.Contains(errOut, "nothing changed") {
+		t.Fatalf("unreadable clear: code=%d %q", code, errOut)
 	}
 }

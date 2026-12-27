@@ -364,6 +364,9 @@ func (c *Cursor) setError(sig *errorSignal) {
 	if c.Error != nil && adapter.Prefer(c.Error.Class, sig.Class) == c.Error.Class && decide.Declined(c.Error.Class) && c.Error.Class != sig.Class {
 		return
 	}
+	if c.Error != nil && c.Error.Class == decide.ErrRestricted && sig.Class == decide.ErrRestricted && !decide.PlanOrBillingRefusal(c.Error.Evidence) && decide.PlanOrBillingRefusal(sig.Evidence) {
+		sig.Evidence = c.Error.Evidence
+	}
 	c.Error = sig
 }
 

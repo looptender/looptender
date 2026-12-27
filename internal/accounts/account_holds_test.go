@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -118,5 +119,90 @@ func TestUnreadableAccountRecordKeepsTheProviderRestriction(t *testing.T) {
 	}
 	if got := restrictionOf(t, dir, "codex"); got.Account != "" || !got.RecordedAt.Equal(t0) {
 		t.Fatalf("restriction = %+v", got)
+	}
+}
+
+func TestAccountHoldRoundTrip(t *testing.T) {
+	dir := holdsDir(t)
+	t0 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	ev := evdetail.Detail{Source: "claude_result", Category: "a private note", Code: "billing_error", HTTPStatus: evdetail.Number(402)}
+	hold := AccountHold{Account: northAccount, Provider: "claude", RecordedAt: t0, Loop: "orchard-export", Evidence: &ev, SetBy: HoldSetBySignal}
+	if err := RecordAccountHold(dir, hold); err != nil {
+		t.Fatal(err)
+	}
+	again := hold
+	again.RecordedAt, again.Loop = t0.Add(time.Hour), "orchard-docs"
+	if err := RecordAccountHold(dir, again); err != nil {
+		t.Fatal(err)
+	}
+	f, err := LoadAccountHolds(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := f.Holds[northAccount]
+	if len(f.Holds) != 1 || got.Provider != "claude-code" || !got.RecordedAt.Equal(t0) || got.Loop != "orchard-export" || got.SetBy != HoldSetBySignal || got.Evidence == nil || got.Evidence.Code != "billing_error" || got.Evidence.Category != "unavailable" {
+		t.Fatalf("holds = %+v", f.Holds)
+	}
+	st, err := os.Stat(filepath.Join(dir, AccountHoldsFileName))
+	if err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o600) {
+		t.Fatalf("file mode: %v %v", st, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ProviderRestrictionsFileName)); !os.IsNotExist(err) {
+		t.Fatalf("an account hold wrote provider-restrictions.json: %v", err)
+	}
+
+	if err := RecordProviderRestriction(dir, ProviderRestriction{Provider: "codex", RecordedAt: t0, Account: southAccount}); err != nil {
+		t.Fatal(err)
+	}
+	if _, cleared, err := ClearProviderRestriction(dir, "codex"); err != nil || !cleared {
+		t.Fatalf("clear restriction: %v %v", cleared, err)
+	}
+	if f, err := LoadAccountHolds(dir); err != nil || len(f.Holds) != 1 || len(f.RestrictedAccounts) != 0 {
+		t.Fatalf("clearing a provider restriction must keep account holds: %+v %v", f, err)
+	}
+	if _, cleared, err := ClearAccountHold(dir, southAccount); err != nil || cleared {
+		t.Fatalf("clearing an account that is not held: %v %v", cleared, err)
+	}
+	if removed, cleared, err := ClearAccountHold(dir, northAccount); err != nil || !cleared || removed.Loop != "orchard-export" {
+		t.Fatalf("clear: %+v %v %v", removed, cleared, err)
+	}
+	if f, err := LoadAccountHolds(dir); err != nil || len(f.Holds) != 0 {
+		t.Fatalf("after clear: %+v %v", f, err)
+	}
+}
+
+func TestUnreadableAccountHoldsAreNeverOverwritten(t *testing.T) {
+	t0 := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	hold := func(fields string) string {
+		return `{"schemaVersion":1,"holds":{"` + northAccount + `":{` + fields + `}}}`
+	}
+	for name, raw := range map[string]string{
+		"not JSON":        "{corrupt",
+		"a later schema":  `{"schemaVersion":2}`,
+		"unknown field":   `{"schemaVersion":1,"other":1}`,
+		"another key":     hold(`"account":"` + southAccount + `","recordedAt":"2026-06-01T12:00:00Z","setBy":"signal"`),
+		"no time":         hold(`"account":"` + northAccount + `","setBy":"signal"`),
+		"no one set it":   hold(`"account":"` + northAccount + `","recordedAt":"2026-06-01T12:00:00Z"`),
+		"unknown setter":  hold(`"account":"` + northAccount + `","recordedAt":"2026-06-01T12:00:00Z","setBy":"agent"`),
+		"unsafe loop":     hold(`"account":"` + northAccount + `","recordedAt":"2026-06-01T12:00:00Z","setBy":"signal","loop":"a\u0007"`),
+		"unsafe provider": hold(`"account":"` + northAccount + `","recordedAt":"2026-06-01T12:00:00Z","setBy":"signal","provider":"../x"`),
+	} {
+		dir := holdsDir(t)
+		p := filepath.Join(dir, AccountHoldsFileName)
+		if err := os.WriteFile(p, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadAccountHolds(dir); err == nil {
+			t.Errorf("%s: read without an error", name)
+		}
+		if err := RecordAccountHold(dir, AccountHold{Account: southAccount, RecordedAt: t0, SetBy: HoldSetBySignal}); err == nil {
+			t.Errorf("%s: recorded over it", name)
+		}
+		if _, _, err := ClearAccountHold(dir, northAccount); err == nil {
+			t.Errorf("%s: cleared from it", name)
+		}
+		if after, err := os.ReadFile(p); err != nil || string(after) != raw {
+			t.Errorf("%s: the file changed: %q %v", name, after, err)
+		}
 	}
 }

@@ -728,6 +728,7 @@ type statusOut struct {
 	SupervisorStartRefused   *startRefusal              `json:"supervisorStartRefused,omitempty"`
 	ErrorEvidence            *evidence.Detail           `json:"errorEvidence,omitempty"`
 	ProviderRestriction      *providerRestrictionStatus `json:"providerRestriction,omitempty"`
+	AccountHold              *accountHoldStatus         `json:"accountHold,omitempty"`
 	AgentPending             *agentPendingOut           `json:"agentPending,omitempty"`
 	GitProgress              *state.ProgressUnavailable `json:"gitProgress,omitempty"`
 	UnreadWorktrees          []unreadWorktreeOut        `json:"unreadWorktrees,omitempty"`
@@ -1067,6 +1068,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			fmt.Fprintf(w, "provider:  %s restricted since %s%s (held for a person; clear with looptender accounts clear-restriction --provider %s)\n", pr.Provider, pr.RecordedAt.UTC().Format(time.RFC3339), pr.onAccount(), pr.Provider)
 		}
 	}
+	printAccountHold(w, out.AccountHold)
 	if !out.stateUnreadable {
 		printLanes(w, out.Lanes)
 		printLaneModels(w, out.LaneModels)
@@ -1656,6 +1658,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	}
 	out.RouteAccount = describeRouteAccount(l.StateDir, routeAgent, now)
 	out.ProviderRestriction = describeProviderRestriction(routeAgent)
+	out.AccountHold = describeAccountHold(routeAgent)
 	out.IdleSpacing = describeIdleSpacing(st, l.Progress, loadIdleRepeatRead(l.StateDir))
 	wakeCache, wakeCacheErr := state.LoadWakeCache(l.StateDir)
 	out.WakeCache = describeWakeCache(wakeCache, wakeCacheErr, l.Progress)

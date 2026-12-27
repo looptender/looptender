@@ -57,6 +57,7 @@ func (t *tick) personMoveVerdict(target string, obs decide.Observation, in decid
 		RefusalStreak:      in.RefusalStreak,
 		DeclineHeld:        in.DeclineAcknowledged,
 		ProviderRestricted: in.ProviderRestricted || in.ProviderRestrictionUnreadable,
+		AccountHeld:        in.AccountHeld || in.AccountHoldsUnreadable,
 		NewThreadPending:   t.st.NewThreadIntent != nil,
 		NetworkDown:        in.NetworkDown,
 		AdmissionDefer:     t.admission.Defer,
@@ -65,6 +66,7 @@ func (t *tick) personMoveVerdict(target string, obs decide.Observation, in decid
 	if mi.Configured && t.providerRestricted(routeProvider(c.Agent)) {
 		mi.TargetProviderRestricted = true
 	}
+	mi.TargetAccountHeld = mi.Configured && t.accountHeld(c.Agent)
 	v := decide.PersonMove(mi)
 	if v == decide.MoveAllowed && t.networkDown() {
 		mi.NetworkDown = true

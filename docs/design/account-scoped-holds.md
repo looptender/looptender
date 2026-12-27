@@ -262,3 +262,17 @@ by hand and resume.
   unreadable file holds every loop. So the account of a provider-wide
   restriction is kept in the new file, `account-holds.json`, tied to its
   restriction by the recorded time. The old file is byte-compatible.
+- **Mixed signals stay provider-wide.** A turn that carries `billing_error`
+  together with HTTP 403, another restriction code or a policy block holds the
+  whole provider. The adapters kept only the first code of such a turn; they
+  now keep the wider one.
+- **An agent defined in configuration stays provider-wide.** Its codes are the
+  person's own mapping, like a process adapter's mapped exit code.
+- **A cleared hold is not set again by the old refusal.** The loop that was
+  refused still shows that turn until the one try after `resume`. That turn
+  does not record the hold a second time; a new refusal does.
+- **A person's move is refused in both directions** while the current route's
+  or the target's account is held, as it is for a restricted provider.
+  `retarget` still works.
+- **The account is the stated one.** With the account router on, or on a BB
+  thread, the refused subscription can differ from it.

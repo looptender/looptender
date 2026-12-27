@@ -4,12 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
-	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/evidence"
 	"github.com/looptender/looptender/internal/lock"
 )
@@ -37,7 +35,7 @@ func accountsClearRestrictionCommand(e env, path, provider string, asJSON bool) 
 		e.errf("accounts clear-restriction: --provider is required (for example claude-code, codex, antigravity, or cursor)")
 		return exitUsage
 	}
-	if os.Getenv("BB_THREAD_ID") != "" || os.Getenv(control.SupervisedLoopVar) != "" || os.Getenv("KEEPGOING_SUPERVISED_LOOP") != "" {
+	if fromAgentSession() {
 		e.errf("accounts clear-restriction: only a person from an ordinary terminal outside BB and supervised sessions may clear a provider restriction; nothing changed")
 		return exitFailed
 	}
