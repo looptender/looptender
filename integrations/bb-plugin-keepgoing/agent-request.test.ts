@@ -12,7 +12,7 @@ import { MAX_NOTE_BYTES, REQUEST_CALLER, REQUEST_NO_LOOP, REQUEST_SEVERAL, REQUE
 import { writeStandIn } from "./stand-in.ts";
 
 const TOOL = "looptender_ask_for_this_loop";
-const SUPPLIED = "BB supplied this thread for the call, and looptender's records say so.";
+const SUPPLIED = "BB supplied this thread to the plugin's tool. looptender did not check that, and its records say so.";
 const NOTE = "Release notes are merged.";
 const REQUESTED = "example-app: completion requested, not recorded yet. The loop's supervisor records it at its next check. The request expires at 2026-12-28T09:00:00Z.";
 const agent = (bbThread: string) => ({ adapter: "bb", bbThread });
@@ -59,7 +59,7 @@ const until = async (what: string, check: () => Promise<boolean>) => {
   assert.fail(`timed out waiting for ${what}`);
 };
 
-test("one tool leaves either request for the thread BB supplies, and says BB supplied it", async () => {
+test("one tool leaves either request for the thread BB supplies, and says looptender did not check it", async () => {
   for (const request of ["complete", "await-user"]) {
     const w = await world({ "example-app": statusOf("example-app", "thr_example1"), "other-app": statusOf("other-app", "thr_example2") });
     try {
@@ -177,9 +177,9 @@ test("a saved loop is asked on the device that holds it, only by its current thr
   } finally { await harness.lifecycle.dispose(); }
 });
 
-test("the status line says BB supplied the thread only for the tool's request", () => {
+test("the status line tells the tool's request from the command's, and says neither caller was checked", () => {
   const tag = (via: string, thread?: string) => requestListingTags({ completionRequest: { state: "pending", expiresAt: "2026-12-28T09:00:00Z", via, ...(thread ? { thread } : {}), text: "x" } } as unknown as StatusDetails);
-  assert.equal(tag("bb-plugin-tool", "thr_example1"), "\tcompletion=requested, not recorded yet (expires 2026-12-28T09:00:00Z; asked through the BB plugin's tool as thread thr_example1, which BB supplied)");
-  assert.match(tag("bb-plugin-tool"), /as a thread BB supplied\)$/);
+  assert.equal(tag("bb-plugin-tool", "thr_example1"), "\tcompletion=requested, not recorded yet (expires 2026-12-28T09:00:00Z; asked, as the request says, through the BB plugin's tool as thread thr_example1, where BB supplies the thread; looptender did not check that)");
+  assert.ok(tag("bb-plugin-tool").endsWith("; asked, as the request says, through the BB plugin's tool, where BB supplies the thread; looptender did not check that)"));
   assert.match(tag("bb-plugin", "thr_example1"), /which BB does not confirm\)$/);
 });

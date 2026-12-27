@@ -13,7 +13,7 @@ export const AGENT_REQUEST_DESCRIPTION = "Ask for the Looptender loop that runs 
 
 export const AGENT_REQUEST_INSTRUCTIONS = `When a Looptender loop runs in this thread and all its authorized work is done, or all that is left needs a person, and the sandbox refuses looptender complete or looptender await-user, call ${AGENT_REQUEST_TOOL} once. "requested" does not mean recorded: do not say the loop is complete or held until its status shows it. After an unknown outcome, read the status before asking again. Report a refusal to the person; do not work around it.`;
 
-export const AGENT_REQUEST_CALLER = "BB supplied this thread for the call, and looptender's records say so.";
+export const AGENT_REQUEST_CALLER = "BB supplied this thread to the plugin's tool. looptender did not check that, and its records say so.";
 export const AGENT_REQUEST_LOADING = "Looptender is still loading, so nothing was requested.";
 export const AGENT_REQUEST_CHECK = `${REQUEST_CHECK} If that command cannot reach BB, the person can see the request on this thread's card.`;
 

@@ -504,7 +504,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		until:       fs.String("until", "", "wait: what to wait for: host-session, network, time:RFC3339 or limit-reset"),
 		waitFor:     fs.Duration("for", 0, "wait: how long before the wait becomes an ordinary await-user (default 24h, at most 7 days)"),
 		request:     fs.Bool("request", false, "complete/await-user: leave a request that the loop's supervisor decides at its next check, for the BB thread in BB_THREAD_ID (needs --via)"),
-		via:         fs.String("via", "", "complete/await-user --request: how the BB plugin was asked: bb-plugin (its command; records that BB did not confirm the thread) or bb-plugin-tool (its tool; records that BB supplied the thread)"),
+		via:         fs.String("via", "", "complete/await-user --request: how the caller says the BB plugin was asked: bb-plugin (its command; BB does not confirm the thread) or bb-plugin-tool (its tool, where BB supplies the thread); recorded as unchecked"),
 		noteStdin:   fs.Bool("note-stdin", false, "complete/await-user --request: read the note from standard input"),
 		withdraw:    fs.Bool("withdraw", false, "await-user: the owner thread takes back the await-user it set (needs --note)"),
 		succeededBy: fs.String("succeeded-by", "", "archive: the configuration of the loop that continues this one; this loop is archived after its first completed check"),

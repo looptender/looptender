@@ -146,7 +146,7 @@ If the live check fails on macOS, the fallback is the request folder. A person a
 
 1. **The program (built).** `--request`, the version 2 record, the binding, and the supervisor's decision, with no plugin change. See [how it behaves](../native-lanes.md#a-bb-threads-request-through-the-plugin).
 2. **The commands (built).** The two `bb looptender` commands, the pending request in `bb looptender status` and on the card, and the new wording in #1575's message. See [how to ask](../operations.md#ask-from-a-sandboxed-bb-thread).
-3. **The plugin tool (built).** One tool for both declarations, `looptender_ask_for_this_loop`, using slice 1, offered to threads that have a loop. Its records say BB supplied the thread, with one new `via` value, `bb-plugin-tool`. See [who gets it](../operations.md#ask-from-a-sandboxed-bb-thread).
+3. **The plugin tool (built).** One tool for both declarations, `looptender_ask_for_this_loop`, using slice 1, offered to threads that have a loop. Its requests carry one new `via` value, `bb-plugin-tool`. The records say the request names the tool, where BB supplies the thread, and that Looptender did not check that: any process that can write the request folder can send the same value. See [who gets it](../operations.md#ask-from-a-sandboxed-bb-thread).
 
 Each updates `docs/operations.md`, `docs/native-lanes.md` and the plugin's README. The live check, which came before slice 1, passed.
 

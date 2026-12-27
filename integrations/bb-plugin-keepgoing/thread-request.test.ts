@@ -263,10 +263,10 @@ test("built CLI takes the plugin's request, writes the note once and changes no 
       const held = join(loop, "state", "native-lanes", "requests", "await-user.request");
       await rm(held);
       const byTool = await harness.behavior.callAgentTool("looptender_ask_for_this_loop", { request: "await-user", note: NOTE }, { threadId: "thr_example1", projectId: "proj_example" }) as { content: { text: string }[]; isError?: boolean };
-      assert.equal(byTool.isError, undefined, JSON.stringify(byTool)); assert.match(byTool.content[0]!.text, /hold requested, not set yet[^]*BB supplied this thread/);
+      assert.equal(byTool.isError, undefined, JSON.stringify(byTool)); assert.match(byTool.content[0]!.text, /hold requested, not set yet[^]*looptender did not check that, and its records say so/);
       const asked = JSON.parse(await readFile(held, "utf8"));
       assert.equal(asked.version, 2); assert.equal(asked.via, "bb-plugin-tool"); assert.equal(asked.note, NOTE); assert.equal(asked.binding.thread, "thr_example1");
-      assert.match(String((await harness.behavior.runCli(["status"])).stdout), /\thold=requested, not set yet \(expires [^)]*as thread thr_example1, which BB supplied\)/);
+      assert.match(String((await harness.behavior.runCli(["status"])).stdout), /\thold=requested, not set yet \(expires [^)]*as thread thr_example1, where BB supplies the thread; looptender did not check that\)/);
       assert.equal(await readFile(control, "utf8"), controls);
       await assert.rejects(access(trap));
     } finally { await harness.lifecycle.dispose(); }

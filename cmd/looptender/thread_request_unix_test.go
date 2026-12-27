@@ -763,8 +763,8 @@ func TestAStatusNamesNoThreadWhenTheRunLogDoesNot(t *testing.T) {
 	}
 }
 
-func TestARequestFromThePluginsToolSaysBBSuppliedTheThread(t *testing.T) {
-	const supplied = "asked through the BB plugin's tool as thread thr_primary, which BB supplied"
+func TestARequestThatNamesThePluginsToolSaysThatWasNotChecked(t *testing.T) {
+	const unchecked = "asked, as the request says, through the BB plugin's tool as thread thr_primary, where BB supplies the thread; looptender did not check that"
 	for cmd, operation := range map[string]string{"complete": "bb_plugin_tool_complete_requested", "await-user": "bb_plugin_tool_await-user_requested"} {
 		t.Run(cmd, func(t *testing.T) {
 			x := newThreadRequestFixture(t)
@@ -787,7 +787,7 @@ func TestARequestFromThePluginsToolSaysBBSuppliedTheThread(t *testing.T) {
 				if cmd == "complete" {
 					v = completion
 				}
-				if v == nil || v.State != state || v.Via != "bb-plugin-tool" || v.Thread != "thr_primary" || !strings.Contains(text, supplied) || strings.Contains(text, "does not confirm") {
+				if v == nil || v.State != state || v.Via != "bb-plugin-tool" || v.Thread != "thr_primary" || !strings.Contains(text, unchecked) || strings.Contains(text, "does not confirm") {
 					t.Fatalf("%s: %+v\n%s", state, v, text)
 				}
 			}
@@ -801,10 +801,10 @@ func TestARequestFromThePluginsToolSaysBBSuppliedTheThread(t *testing.T) {
 			if last == nil || last.ControlChange.Operation != operation || isRestrictiveHoldOp(operation) != (cmd == "await-user") {
 				t.Fatalf("history: %+v", last)
 			}
-			if text := describeIncident(*last); !strings.Contains(text, "asked through the BB plugin's tool as a thread BB supplied (identity withheld)") || !strings.Contains(text, "request") || strings.Contains(text, "thr_primary") || strings.Contains(text, "does not confirm") {
+			if text := describeIncident(*last); !strings.Contains(text, "asked, as the request says, through the BB plugin's tool, where BB supplies the thread; looptender did not check that (identity withheld)") || !strings.Contains(text, "request") || strings.Contains(text, "thr_primary") || strings.Contains(text, "does not confirm") {
 				t.Fatal(text)
 			}
-			if log := x.log(); !strings.Contains(log, `"via":"bb-plugin-tool"`) || !strings.Contains(log, `"thread":"thr_primary"`) || strings.Contains(log, "callerConfirmed") {
+			if log := x.log(); !strings.Contains(log, `"via":"bb-plugin-tool"`) || !strings.Contains(log, `"thread":"thr_primary"`) || !strings.Contains(log, `"callerConfirmed":false`) {
 				t.Fatal(log)
 			}
 		})
@@ -845,7 +845,7 @@ func TestTheToolsRequestGetsNoMoreThanTheCommandsRequest(t *testing.T) {
 	}
 }
 
-func TestACompletionReportFromThePluginsToolSaysBBSuppliedTheThread(t *testing.T) {
+func TestACompletionReportThatNamesThePluginsToolSaysThatWasNotChecked(t *testing.T) {
 	x := newThreadRequestFixture(t)
 	x.via = "bb-plugin-tool"
 	reports := make(chan string, 4)
@@ -860,7 +860,7 @@ func TestACompletionReportFromThePluginsToolSaysBBSuppliedTheThread(t *testing.T
 	x.settle()
 	select {
 	case report := <-reports:
-		if !strings.Contains(report, "which BB supplied") || !strings.Contains(report, `"via":"bb-plugin-tool"`) || strings.Contains(report, "callerConfirmed") || strings.Contains(report, threadNote) {
+		if !strings.Contains(report, "thr_primary, where BB supplies the thread; looptender did not check that") || !strings.Contains(report, `"via":"bb-plugin-tool"`) || !strings.Contains(report, `"callerConfirmed":false`) || strings.Contains(report, threadNote) {
 			t.Fatal(report)
 		}
 	default:

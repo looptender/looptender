@@ -69,9 +69,9 @@ func requestOriginOf(via string) string {
 func requestCallerText(via, thread string) string {
 	if via == nativelane.ViaBBPluginTool {
 		if thread == "" {
-			return "asked through the BB plugin's tool as a thread BB supplied"
+			return "asked, as the request says, through the BB plugin's tool, where BB supplies the thread; looptender did not check that"
 		}
-		return "asked through the BB plugin's tool as thread " + thread + ", which BB supplied"
+		return "asked, as the request says, through the BB plugin's tool as thread " + thread + ", where BB supplies the thread; looptender did not check that"
 	}
 	if thread == "" {
 		return "asked through the BB plugin as a thread BB does not confirm"
@@ -83,11 +83,7 @@ func requestCallerFacts(via, thread string) map[string]any {
 	if via == "" {
 		return nil
 	}
-	facts := map[string]any{"via": via, "thread": thread}
-	if via == nativelane.ViaBBPlugin {
-		facts["callerConfirmed"] = false
-	}
-	return facts
+	return map[string]any{"via": via, "thread": thread, "callerConfirmed": false}
 }
 
 func routeThread(cfg *config.Config, f control.File) (string, bool) {

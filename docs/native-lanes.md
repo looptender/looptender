@@ -615,13 +615,15 @@ these differences:
   control history says the same without the thread, as
   `bb_plugin_complete_requested` or `bb_plugin_await-user_requested`.
 - **The plugin's tool.** It runs the same command with `--via bb-plugin-tool`.
-  BB supplies the thread from the session that made the call, so `status` and
-  the `complete` report say
-  `asked through the BB plugin's tool as thread thr_example1, which BB supplied`.
-  `runs.jsonl` records `via` and `thread`, without `callerConfirmed`, and the
+  BB supplies the thread to that tool from the session that made the call.
+  `looptender` cannot check that the tool set the flag: another process that
+  can write the request folder can run this command by hand with the loop's
+  thread. So this too is a cooperative check. `status` and the `complete`
+  report say
+  `asked, as the request says, through the BB plugin's tool as thread thr_example1, where BB supplies the thread; looptender did not check that`.
+  `runs.jsonl` records `via`, `thread` and `callerConfirmed: false`, and the
   control history has `bb_plugin_tool_complete_requested` or
-  `bb_plugin_tool_await-user_requested`. `looptender` takes the plugin's word
-  for `via`: a process that can write the state folder could claim it. It
+  `bb_plugin_tool_await-user_requested`. The value
   grants nothing more than `bb-plugin`, and every rule above holds for both.
 - **No supervisor.** When none answers, the request is still written and the
   answer says nothing is recorded until one runs.
