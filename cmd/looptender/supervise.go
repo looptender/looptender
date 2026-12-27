@@ -2287,7 +2287,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		e.errf("%v", err)
 		return exitFailed
 	}
-	reportCompletion(e, cfg, completionDeclaredAt)
+	reportCompletion(e, cfg, completionDeclaredAt, "", "")
 	if cmd == "await-user" {
 		reportAwaitUser(e, cfg, f.Note, bbPushAwaitTransition)
 	}

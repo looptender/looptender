@@ -675,13 +675,17 @@ func describeIncident(r incident.Record) string {
 		if r.ControlChange.OwnershipChanged {
 			text += "; loop owner changed (identity withheld)"
 		}
-		if via := viaText(viaOfOperation(r.ControlChange.Operation)); via != "" {
+		via := viaOfOperation(r.ControlChange.Operation)
+		requested := awaitRequestedOperation(r.ControlChange.Operation) || completionRequestedOperation(r.ControlChange.Operation)
+		if requested && via != "" {
+			text += "; " + requestCallerText("") + " (identity withheld)"
+		} else if via := viaText(via); via != "" {
 			text += "; " + via
 		}
-		if r.ControlChange.Operation == opAwaitRequested {
+		if awaitRequestedOperation(r.ControlChange.Operation) {
 			text += "; set by the supervisor from a request file in the loop's request folder"
 		}
-		if r.ControlChange.Operation == opCompletionRequested {
+		if completionRequestedOperation(r.ControlChange.Operation) {
 			text += "; recorded by the supervisor from a completion request in the loop's request folder"
 		}
 		if caller := r.ControlChange.Caller; caller != "" && caller != "unavailable" {

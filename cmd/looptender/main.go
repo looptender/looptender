@@ -147,7 +147,9 @@ Control:
                            back ends it and prints a summary built from records;
                            away status|ask|lower|summary|history [--json]
   stop                     Stop the running session on the next pass, then send nothing
-  complete                 Mark the task finished; hold until resume
+  complete                 Mark the task finished; hold until resume. complete and await-user take
+                           --request --via bb-plugin [--note-stdin]: leave a request for the BB
+                           thread in BB_THREAD_ID, which the loop's supervisor decides at its next check
   await-user               Mark the loop as waiting for a person; --withdraw --note WHY: the
                            loop's own thread takes back the await-user it set, if nothing changed since
   wait --until CONDITION   Send nothing until host-session, network, time:RFC3339 or limit-reset
@@ -501,6 +503,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		note:        fs.String("note", "", "a short note stored in control.json"),
 		until:       fs.String("until", "", "wait: what to wait for: host-session, network, time:RFC3339 or limit-reset"),
 		waitFor:     fs.Duration("for", 0, "wait: how long before the wait becomes an ordinary await-user (default 24h, at most 7 days)"),
+		request:     fs.Bool("request", false, "complete/await-user: leave a request that the loop's supervisor decides at its next check, for the BB thread in BB_THREAD_ID (needs --via bb-plugin)"),
+		via:         fs.String("via", "", "complete/await-user --request: bb-plugin, the only way a request is taken; records that BB did not confirm the thread"),
+		noteStdin:   fs.Bool("note-stdin", false, "complete/await-user --request: read the note from standard input"),
 		withdraw:    fs.Bool("withdraw", false, "await-user: the owner thread takes back the await-user it set (needs --note)"),
 		succeededBy: fs.String("succeeded-by", "", "archive: the configuration of the loop that continues this one; this loop is archived after its first completed check"),
 		acceptHold:  fs.Bool("accept-predecessor-hold", false, "archive --succeeded-by: a person continues this loop despite its succession hold, after reading why; only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker"),
@@ -528,6 +533,23 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if (*f.until != "" || *f.waitFor != 0) && cmd != "wait" {
 		e.errf("--until and --for are only supported by wait")
 		return exitUsage
+	}
+	if (*f.via != "" || *f.noteStdin) && !*f.request || *f.request && cmd != "complete" && cmd != "await-user" {
+		e.errf("--request, --via and --note-stdin are only supported together by complete and await-user")
+		return exitUsage
+	}
+	if *f.request {
+		return threadRequestCommand(e, cmd, fs, positional, *f.via, *f.noteStdin, func() (*config.Config, bool) {
+			if !configDefault(e, "config", fs, f.cfgPath) {
+				return nil, false
+			}
+			cfg, err := config.Load(*f.cfgPath)
+			if err != nil {
+				e.errf("config: %v", err)
+				return nil, false
+			}
+			return cfg, true
+		})
 	}
 	if *f.withdraw && cmd != "await-user" {
 		e.errf("--withdraw is only supported by await-user")
@@ -804,6 +826,8 @@ type cliFlags struct {
 	reviewFile, succeededBy, until  *string
 	waitFor                         *time.Duration
 	withdraw                        *bool
+	request, noteStdin              *bool
+	via                             *string
 	acceptHold                      *bool
 	client                          *string
 	target                          *string

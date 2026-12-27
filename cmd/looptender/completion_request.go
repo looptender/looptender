@@ -71,13 +71,19 @@ func bindCompletion(cfg *config.Config, f *control.File, review *completionSnaps
 	return nil
 }
 
-func reportCompletion(e env, cfg *config.Config, declaredAt time.Time) {
+func reportCompletion(e env, cfg *config.Config, declaredAt time.Time, via, thread string) {
 	if declaredAt.IsZero() || cfg.Loop.Report == nil || !cfg.Loop.Report.ReportsEvent("complete") {
 		return
 	}
 	event := report.Event{Type: "complete", Loop: cfg.Loop.Name, At: declaredAt,
 		Text: cfg.Loop.Name + ": completion declared; keepgoing has not independently verified success.",
 		Data: map[string]any{"basis": "explicit_declaration", "verification": "not_recorded"}}
+	if via != "" {
+		event.Text += " It was " + requestCallerText(thread) + "."
+		for k, v := range requestCallerFacts(via, thread) {
+			event.Data[k] = v
+		}
+	}
 	if err := reporter(e, cfg).Report(e.ctx, event); err != nil {
 		e.errf("warning: completion hold saved; report delivery unconfirmed (no automatic retry): %v", err)
 	}
@@ -126,6 +132,20 @@ func completionRequestBinding(cfg *config.Config, f control.File) (nativelane.Co
 	if err != nil || b.Session == "" {
 		return b, completionSession
 	}
+	return bindCompletionWork(cfg, b)
+}
+
+func threadCompletionBinding(cfg *config.Config, f control.File) (nativelane.CompletionBinding, error) {
+	b := nativelane.CompletionBinding{ControlAt: f.UpdatedAt}
+	var err error
+	if b.Thread, err = threadRequestBinding(cfg, f); err != nil {
+		return b, err
+	}
+	return bindCompletionWork(cfg, b)
+}
+
+func bindCompletionWork(cfg *config.Config, b nativelane.CompletionBinding) (nativelane.CompletionBinding, error) {
+	dir := cfg.Loop.StateDir
 	goal, err := control.LoadGoal(dir)
 	if err != nil {
 		return b, completionGoalBad
@@ -143,6 +163,9 @@ func completionRequestBinding(cfg *config.Config, f control.File) (nativelane.Co
 }
 
 func checkCompletionBinding(want, now nativelane.CompletionBinding) error {
+	if err := checkThreadBinding(want.Thread, now.Thread); err != nil {
+		return err
+	}
 	switch {
 	case !want.ControlAt.Equal(now.ControlAt):
 		return completionControls
@@ -198,46 +221,52 @@ func settleFixedRequests(e env, cfg *config.Config, now time.Time) {
 	settleCompletionRequest(e, cfg, now, asked)
 }
 
-func refuseCompletionRequest(e env, cfg *config.Config, why string) {
+func refuseCompletionRequest(e env, cfg *config.Config, why string, facts map[string]any) {
 	if err := nativelane.RemoveCompletion(cfg.Loop.StateDir); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			e.errf("warning: a completion request was refused (%s) but could not be removed; the loop is not marked complete from it", why)
 		}
 		return
 	}
-	noteCompletionRefused(e, cfg, why)
+	noteCompletionRefused(e, cfg, why, facts)
 }
 
-func noteCompletionRefused(e env, cfg *config.Config, why string) {
+func noteCompletionRefused(e env, cfg *config.Config, why string, facts map[string]any) {
 	e.errf("warning: a completion request was refused, and the loop is not marked complete from it: %s", why)
-	_ = state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: opCompletionRefused, Reason: why})
+	_ = state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: opCompletionRefused, Reason: why, Extra: facts})
 }
 
 func settleCompletionRequest(e env, cfg *config.Config, now time.Time, asked bool) {
 	dir := cfg.Loop.StateDir
 	req, bad := nativelane.PendingCompletion(dir, cfg.Loop.Name)
 	if bad != "" {
-		refuseCompletionRequest(e, cfg, bad)
+		refuseCompletionRequest(e, cfg, bad, nil)
 		return
 	}
 	if req == nil {
 		return
 	}
+	thread := req.Binding.Thread.Thread
+	facts := requestCallerFacts(req.Via, thread)
+	bind := completionRequestBinding
+	if req.Version == nativelane.ThreadRequestVersion {
+		bind = threadCompletionBinding
+	}
 	if expired, why := req.Expired(now); expired {
-		refuseCompletionRequest(e, cfg, why)
+		refuseCompletionRequest(e, cfg, why, facts)
 		return
 	}
 	if asked {
-		refuseCompletionRequest(e, cfg, completionAsked.Error())
+		refuseCompletionRequest(e, cfg, completionAsked.Error(), facts)
 		return
 	}
 	taken := false
 	var declaredAt time.Time
-	f, err := updateControlAnnotated(dir, opCompletionRequested, func(f *control.File) error {
+	f, err := updateControlFromAnnotated(dir, opCompletionRequested, requestOriginOf(req.Via), func(f *control.File) error {
 		if err := admitCompletionRequest(cfg, *f); err != nil {
 			return err
 		}
-		current, err := completionRequestBinding(cfg, *f)
+		current, err := bind(cfg, *f)
 		if err != nil {
 			return err
 		}
@@ -265,27 +294,31 @@ func settleCompletionRequest(e env, cfg *config.Config, now time.Time, asked boo
 	case errors.Is(err, lock.ErrHeld):
 		return
 	case errors.As(err, &refusal):
-		refuseCompletionRequest(e, cfg, refusal.Error())
+		refuseCompletionRequest(e, cfg, refusal.Error(), facts)
 		return
 	case taken:
-		noteCompletionRefused(e, cfg, "the completion could not be saved")
+		noteCompletionRefused(e, cfg, "the completion could not be saved", facts)
 		return
 	default:
 		e.errf("warning: a completion request was not applied, and the loop is not marked complete from it: %v", err)
 		return
 	}
-	if err := state.Append(dir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: opCompletionRequested, Reason: f.Summary()}); err != nil {
+	if err := state.Append(dir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: opCompletionRequested, Reason: f.Summary(), Extra: facts}); err != nil {
 		e.errf("warning: %v", err)
 	}
-	reportCompletion(e, cfg, declaredAt)
+	reportCompletion(e, cfg, declaredAt, req.Via, thread)
 }
 
 func completionRequestOf(cfg *config.Config, f control.File) *awaitRequestView {
 	dir := cfg.Loop.StateDir
 	if f.Completed {
-		if at := requestedAt(dir, opCompletionRequested, "", func(c *incident.Controls) bool { return c.Completed }); at != nil {
-			return &awaitRequestView{State: "applied", SetAt: at,
+		if at, op := requestedAt(dir, completionRequestedOperation, "", func(c *incident.Controls) bool { return c.Completed }); at != nil {
+			v := &awaitRequestView{State: "applied", SetAt: at,
 				Text: "this completion came from a request file in the loop's request folder; the supervisor recorded it at " + at.UTC().Format(time.RFC3339)}
+			if op != opCompletionRequested {
+				v.nameCaller(nativelane.ViaBBPlugin, requestedByThread(dir, opCompletionRequested, *at))
+			}
+			return v
 		}
 	}
 	req, bad := nativelane.PendingCompletion(dir, cfg.Loop.Name)
@@ -296,6 +329,8 @@ func completionRequestOf(cfg *config.Config, f control.File) *awaitRequestView {
 		return nil
 	}
 	expires := req.ExpiresAt()
-	return &awaitRequestView{State: "pending", RequestedAt: &req.RequestedAt, ExpiresAt: &expires,
+	v := &awaitRequestView{State: "pending", RequestedAt: &req.RequestedAt, ExpiresAt: &expires,
 		Text: "completion was requested at " + req.RequestedAt.UTC().Format(time.RFC3339) + " and is not recorded yet; the supervisor decides at its next check, and a hold, a control change or a changed goal refuses it; it expires at " + expires.UTC().Format(time.RFC3339)}
+	v.nameCaller(req.Via, req.Binding.Thread.Thread)
+	return v
 }
