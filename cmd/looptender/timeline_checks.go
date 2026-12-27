@@ -337,6 +337,12 @@ func (l checkLine) didText() string {
 	case "tick":
 		return l.tickDidText()
 	case "control", "route_change":
+		if d.Operation == "" {
+			if d.Kind == "route_change" {
+				return "route list change, details unavailable"
+			}
+			return "control save, details unavailable"
+		}
 		text := d.Operation
 		if d.Kind == "route_change" {
 			text = "route list " + text

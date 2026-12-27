@@ -221,6 +221,26 @@ func TestCheckLineOtherKinds(t *testing.T) {
 	})
 }
 
+func TestCheckLineWithoutItsChangeDetails(t *testing.T) {
+	for kind, want := range map[string][4]string{
+		"route_change": {"-", "route list change, details unavailable", "-", "-"},
+		"control":      {"controls unavailable", "control save, details unavailable", "-", "-"},
+	} {
+		t.Run(kind, func(t *testing.T) {
+			r := incident.Record{Kind: kind, CheckStartedAt: checkFixtureStart, Build: "v0.6.0"}
+			lines := checkLinesOf([]timelineEntry{{At: checkFixtureStart, Source: incident.FileName, Sequence: 1, Incident: &r}}, true)
+			if got := columnsOf(lines[0]); got != want {
+				t.Fatalf("columns\n got %q\nwant %q", got, want)
+			}
+			var out bytes.Buffer
+			printCheckTable(&out, lines, true)
+			if !strings.Contains(out.String(), want[1]) {
+				t.Fatalf("no %q in:\n%s", want[1], out.String())
+			}
+		})
+	}
+}
+
 func TestCheckLinesReadAsATable(t *testing.T) {
 	dir := t.TempDir()
 	appendTimelineRecord(t, dir, checkFixture(0, nil))
