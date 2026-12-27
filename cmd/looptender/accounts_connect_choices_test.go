@@ -64,7 +64,7 @@ func TestPanelAccountConnectPreviewExplainsProviderChoices(t *testing.T) {
 		t.Fatal("prepare refused")
 	}
 	raw, _ := json.Marshal(p.Preview.Lines)
-	for _, want := range []string{"Google or email sign-in if offered", "Sign-in does not establish available usage", "Retrieve usage separately"} {
+	for _, want := range []string{"Google or email sign-in if offered", "Sign-in does not establish available usage", "Usage updates are on by default"} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("missing provider-choice/usage boundary: %s", want)
 		}
