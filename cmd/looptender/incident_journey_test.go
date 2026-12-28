@@ -90,11 +90,60 @@ func isolatedJourney(t *testing.T, f *fixture, want string) []incident.Record {
 	if strings.Contains(output, journeyPrivate) || strings.Contains(output, f.dir) {
 		t.Fatal("timeline leaked private content")
 	}
+	journeyCheckLines(t, dir, j.Records)
 	after, _ := os.ReadFile(filepath.Join(dir, incident.FileName))
 	if string(after) != string(b) {
 		t.Fatal("reconstruction modified evidence")
 	}
 	return j.Records
+}
+
+func journeyCheckLines(t *testing.T, dir string, records []incident.Record) {
+	t.Helper()
+	lines := timelineJSON(t, dir, "--checks", "--limit", "320").CheckLines
+	_, text, _ := timelineCLI(t, dir, "--checks", "--inputs", "--limit", "320")
+	if len(lines) != len(records) {
+		t.Fatalf("%d check lines for %d records", len(lines), len(records))
+	}
+	bySequence := map[uint64]checkLine{}
+	for _, l := range lines {
+		bySequence[l.Sequence] = l
+	}
+	for _, r := range records {
+		columns := columnsOf(bySequence[r.Sequence])
+		want := [4]string{columns[0], r.Action, columns[2], columns[3]}
+		switch {
+		case r.Kind == "control":
+			want = [4]string{"controls " + controlsText(&checkControls{r.ControlBefore, r.ControlAfter}), r.ControlChange.Operation + ", by " + r.ControlChange.Caller, "-", "-"}
+			if r.ControlChange.NewEpisode {
+				want[1] += ", new error episode"
+			}
+		case r.ControlBefore.AwaitingUser:
+			want = [4]string{"not observed (awaiting user)", "none", "nothing", "held before the engine"}
+		case r.Observation.Availability == "unavailable":
+			want = [4]string{"unavailable", "none (failed)", "nothing", "engine not called: no observation"}
+		case r.Action == "reprompt" && r.TurnRetry != "none":
+			want[2] = "turn retry: " + r.TurnRetry
+		case r.Action == "wake" || r.Action == "reprompt":
+			want[2] = r.Action
+		default:
+			want[2] = "nothing"
+		}
+		if n := len(r.Decisions.Evaluations); n > 0 {
+			want[3] = r.Decisions.Evaluations[n-1].Stage + " / " + r.Decisions.Evaluations[n-1].Cause
+		}
+		if columns != want {
+			t.Fatalf("record %d\n got %q\nwant %q", r.Sequence, columns, want)
+		}
+		for _, cell := range columns {
+			if !strings.Contains(text, cell) {
+				t.Fatalf("no %q in:\n%s", cell, text)
+			}
+		}
+	}
+	if strings.Contains(text, journeyPrivate) || !strings.Contains(text, "history complete for this range") {
+		t.Fatal(text)
+	}
 }
 
 func assertJourneyHold(t *testing.T, hold, held, resume incident.Record) {

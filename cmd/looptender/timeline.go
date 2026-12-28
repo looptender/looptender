@@ -32,6 +32,7 @@ type timelineReport struct {
 	Retention     timelineRetention `json:"retention"`
 	Layers        []timelineLayer   `json:"layers"`
 	Events        []timelineEntry   `json:"events"`
+	CheckLines    []checkLine       `json:"checkLines,omitzero"`
 	Omitted       int               `json:"omitted"`
 	Limitations   []string          `json:"limitations"`
 	NextSteps     []string          `json:"nextSteps"`
@@ -136,6 +137,8 @@ func timelineCommand(e env, args []string) int {
 	kind := fs.String("kind", "", "show only these comma-separated event kinds: "+strings.Join(timelineKindNames, ", ")+"; moves selects "+strings.Join(timelineMoveKinds, ", "))
 	target := fs.String("target", "", "show only events for this target: primary, a fallback id, or a recorded target key")
 	since := fs.String("since", "", "show only events at or after this RFC 3339 time, or this long ago (for example 72h)")
+	checks := fs.Bool("checks", false, "print one line per check: what it saw, did and sent, and the rule")
+	inputs := fs.Bool("inputs", false, "with --checks, add each check's recorded inputs")
 	until := fs.String("until", "", "show only events at or before this RFC 3339 time, or this long ago")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -159,6 +162,11 @@ func timelineCommand(e env, args []string) int {
 		e.errf("timeline: select -c or --state-dir, a limit of 1-320, and a positive stale-after; no positional arguments")
 		return exitUsage
 	}
+	if *inputs && !*checks {
+		e.errf("timeline: --inputs needs --checks")
+		return exitUsage
+	}
+	loop := ""
 	if *dir == "" {
 		if !configDefault(e, "timeline", fs, path) {
 			return exitUsage
@@ -168,7 +176,7 @@ func timelineCommand(e env, args []string) int {
 			e.errf("timeline: configuration unavailable; repair it or select --state-dir to inspect private records directly")
 			return exitUsage
 		}
-		*dir = cfg.Loop.StateDir
+		*dir, loop = cfg.Loop.StateDir, awayOneLine(cfg.Loop.Name)
 	}
 	now := time.Now().UTC()
 	filter, ok := parseTimelineFilter(*kind, *target, *since, *until, now)
@@ -180,12 +188,18 @@ func timelineCommand(e env, args []string) int {
 	if !explicitDir {
 		r.Device = deviceName()
 	}
+	if *checks {
+		r.CheckLines = checkLinesOf(r.Events, *inputs)
+		r.Limitations = append(r.Limitations, "checkLines does not show: "+checkLinesNotShown+".")
+	}
 	if *asJSON {
 		enc := json.NewEncoder(e.stdout)
 		enc.SetIndent("", "  ")
 		if enc.Encode(r) != nil {
 			return exitFailed
 		}
+	} else if *checks {
+		printCheckLines(e.stdout, r, loop, *inputs)
 	} else {
 		printTimeline(e.stdout, r)
 	}
@@ -415,7 +429,7 @@ func timelineTarget(key string) string {
 }
 
 func readTimeline(dir string, now time.Time, stale time.Duration, limit int, filter timelineFilter) timelineReport {
-	r := timelineReport{SchemaVersion: 10, ReadAt: now, Filter: filter, StaleAfter: stale.String(), Control: readTimelineControl(dir), Sources: []timelineSource{}, Events: []timelineEntry{}, NextSteps: []string{}}
+	r := timelineReport{SchemaVersion: 11, ReadAt: now, Filter: filter, StaleAfter: stale.String(), Control: readTimelineControl(dir), Sources: []timelineSource{}, Events: []timelineEntry{}, NextSteps: []string{}}
 	j, jerr := incident.Load(dir)
 	deliveries, derr := report.LoadDeliveries(dir)
 	r.Sources = append(r.Sources, timelineSource{Source: incident.FileName, Availability: historyAvailability(jerr, len(j.Records)), SchemaVersion: j.SchemaVersion, Retained: len(j.Records), Dropped: j.Dropped}, timelineSource{Source: report.DeliveryFile, Availability: historyAvailability(derr, len(deliveries.Records)), SchemaVersion: deliveries.SchemaVersion, Retained: len(deliveries.Records), Dropped: deliveries.Dropped})
