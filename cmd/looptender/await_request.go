@@ -31,7 +31,17 @@ type awaitRequestView struct {
 	RequestedAt *time.Time `json:"requestedAt,omitempty"`
 	ExpiresAt   *time.Time `json:"expiresAt,omitempty"`
 	SetAt       *time.Time `json:"setAt,omitempty"`
+	Via         string     `json:"via,omitempty"`
+	Thread      string     `json:"thread,omitempty"`
 	Text        string     `json:"text"`
+}
+
+func (v *awaitRequestView) nameCaller(via, thread string) {
+	if via == "" {
+		return
+	}
+	v.Via, v.Thread = via, thread
+	v.Text += "; " + requestCallerText(thread)
 }
 
 var errAwaitWaits = errors.New("the request waits")
@@ -100,10 +110,14 @@ func requestAwaitUser(e env, cfg *config.Config, note string) (code int, handled
 }
 
 func checkAwaitAssignment(cfg *config.Config, f control.File) error {
+	return checkAwaitAssignmentFor(cfg, f, os.Getenv("BB_THREAD_ID"))
+}
+
+func checkAwaitAssignmentFor(cfg *config.Config, f control.File, caller string) error {
 	if !cfg.Loop.AssignmentLifecycle {
 		return nil
 	}
-	if err := control.CheckOwner(f, os.Getenv("BB_THREAD_ID"), false); err != nil {
+	if err := control.CheckOwner(f, caller, false); err != nil {
 		return err
 	}
 	b, err := assignmentBinding(cfg, f)
@@ -126,42 +140,49 @@ func reportAwaitUser(e env, cfg *config.Config, note string, transition bool) {
 	}
 }
 
-func refuseAwaitRequest(e env, cfg *config.Config, why string) {
+func refuseAwaitRequest(e env, cfg *config.Config, why string, facts map[string]any) {
 	if err := nativelane.RemoveAwait(cfg.Loop.StateDir); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			e.errf("warning: a request for a person was refused (%s) but could not be removed; it is never applied", why)
 		}
 		return
 	}
-	noteAwaitRefused(e, cfg, why)
+	noteAwaitRefused(e, cfg, why, facts)
 }
 
-func noteAwaitRefused(e env, cfg *config.Config, why string) {
+func noteAwaitRefused(e env, cfg *config.Config, why string, facts map[string]any) {
 	e.errf("warning: a request for a person was refused, no hold set: %s", why)
-	_ = state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: opAwaitRefused, Reason: why})
+	_ = state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: opAwaitRefused, Reason: why, Extra: facts})
 }
 
 func settleAwaitRequest(e env, cfg *config.Config, now time.Time) {
 	dir := cfg.Loop.StateDir
 	req, bad := nativelane.PendingAwait(dir, cfg.Loop.Name)
 	if bad != "" {
-		refuseAwaitRequest(e, cfg, bad)
+		refuseAwaitRequest(e, cfg, bad, nil)
 		return
 	}
 	if req == nil {
 		return
 	}
+	facts := requestCallerFacts(req.Via, req.Binding.Thread)
+	admit := func(f control.File) error { return admitAwaitRequest(dir, f) }
+	assigned := func(f control.File) error { return checkAwaitAssignment(cfg, f) }
+	if req.Version == nativelane.ThreadRequestVersion {
+		admit = func(f control.File) error { return admitThreadAwait(cfg, f, req.Binding) }
+		assigned = func(f control.File) error { return checkAwaitAssignmentFor(cfg, f, req.Binding.Thread) }
+	}
 	if expired, why := req.Expired(now); expired {
-		refuseAwaitRequest(e, cfg, why)
+		refuseAwaitRequest(e, cfg, why, facts)
 		return
 	}
 	taken := false
 	var refusal awaitRefusal
-	f, err := updateControlAnnotated(dir, opAwaitRequested, func(f *control.File) error {
-		if err := admitAwaitRequest(dir, *f); err != nil {
+	f, err := updateControlFromAnnotated(dir, opAwaitRequested, requestOriginOf(req.Via), func(f *control.File) error {
+		if err := admit(*f); err != nil {
 			return err
 		}
-		if err := checkAwaitAssignment(cfg, *f); err != nil {
+		if err := assigned(*f); err != nil {
 			return awaitRefusal(err.Error())
 		}
 		if err := nativelane.RemoveAwait(dir); err != nil {
@@ -181,33 +202,33 @@ func settleAwaitRequest(e env, cfg *config.Config, now time.Time) {
 	case errors.Is(err, errAwaitWaits), errors.Is(err, lock.ErrHeld):
 		return
 	case errors.As(err, &refusal):
-		refuseAwaitRequest(e, cfg, string(refusal))
+		refuseAwaitRequest(e, cfg, string(refusal), facts)
 		return
 	case taken:
-		noteAwaitRefused(e, cfg, "the hold could not be saved")
+		noteAwaitRefused(e, cfg, "the hold could not be saved", facts)
 		return
 	default:
 		e.errf("warning: a request for a person was not applied, no hold set: %v", err)
 		return
 	}
 	_ = control.RemoveSelfHold(dir, control.OwnQuestionFileName)
-	if err := state.Append(dir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: opAwaitRequested, Reason: f.Summary()}); err != nil {
+	if err := state.Append(dir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: opAwaitRequested, Reason: f.Summary(), Extra: facts}); err != nil {
 		e.errf("warning: %v", err)
 	}
 	reportAwaitUser(e, cfg, f.Note, true)
 }
 
-func requestedHoldAt(stateDir string, f control.File) *time.Time {
+func requestedHoldAt(stateDir string, f control.File) (*time.Time, string) {
 	if !f.AwaitingUser {
-		return nil
+		return nil, ""
 	}
-	return requestedAt(stateDir, opAwaitRequested, "await-user", func(c *incident.Controls) bool { return c.AwaitingUser })
+	return requestedAt(stateDir, awaitRequestedOperation, "await-user", func(c *incident.Controls) bool { return c.AwaitingUser })
 }
 
-func requestedAt(stateDir, requested, direct string, set func(*incident.Controls) bool) *time.Time {
+func requestedAt(stateDir string, requested func(string) bool, direct string, set func(*incident.Controls) bool) (*time.Time, string) {
 	j, err := incident.Load(stateDir)
 	if err != nil {
-		return nil
+		return nil, ""
 	}
 	for i := len(j.Records) - 1; i >= 0; i-- {
 		r := j.Records[i]
@@ -215,26 +236,30 @@ func requestedAt(stateDir, requested, direct string, set func(*incident.Controls
 			continue
 		}
 		if !set(r.ControlAfter) {
-			return nil
+			return nil, ""
 		}
-		if c := r.ControlChange; c != nil && c.Operation == requested {
+		if c := r.ControlChange; c != nil && requested(c.Operation) {
 			at := c.SaveObservedAt
-			return &at
+			return &at, c.Operation
 		} else if c != nil && direct != "" && c.Operation == direct {
-			return nil
+			return nil, ""
 		}
 		if r.ControlBefore != nil && !set(r.ControlBefore) {
-			return nil
+			return nil, ""
 		}
 	}
-	return nil
+	return nil, ""
 }
 
 func awaitRequestOf(cfg *config.Config, f control.File) *awaitRequestView {
 	dir := cfg.Loop.StateDir
-	if at := requestedHoldAt(dir, f); at != nil {
-		return &awaitRequestView{State: "applied", SetAt: at,
+	if at, op := requestedHoldAt(dir, f); at != nil {
+		v := &awaitRequestView{State: "applied", SetAt: at,
 			Text: "this hold came from a request file in the loop's request folder; the supervisor set it at " + at.UTC().Format(time.RFC3339)}
+		if op != opAwaitRequested {
+			v.nameCaller(nativelane.ViaBBPlugin, requestedByThread(dir, opAwaitRequested, *at))
+		}
+		return v
 	}
 	req, bad := nativelane.PendingAwait(dir, cfg.Loop.Name)
 	if bad != "" {
@@ -244,6 +269,8 @@ func awaitRequestOf(cfg *config.Config, f control.File) *awaitRequestView {
 		return nil
 	}
 	expires := req.ExpiresAt()
-	return &awaitRequestView{State: "pending", RequestedAt: &req.RequestedAt, ExpiresAt: &expires,
+	v := &awaitRequestView{State: "pending", RequestedAt: &req.RequestedAt, ExpiresAt: &expires,
 		Text: "a hold for a person was requested at " + req.RequestedAt.UTC().Format(time.RFC3339) + " and is not set yet; the supervisor decides at its next check, and the request waits while the loop is paused, off or completed; it expires at " + expires.UTC().Format(time.RFC3339)}
+	v.nameCaller(req.Via, req.Binding.Thread)
+	return v
 }

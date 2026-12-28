@@ -342,8 +342,8 @@ func TestARequestedHoldIsNotAttributedToALaterOne(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if got := requestedHoldAt(dir, control.File{Enabled: true, AwaitingUser: true}) != nil; got != tc.want {
-				t.Fatalf("got %t", got)
+			if at, _ := requestedHoldAt(dir, control.File{Enabled: true, AwaitingUser: true}); (at != nil) != tc.want {
+				t.Fatalf("got %v", at)
 			}
 		})
 	}

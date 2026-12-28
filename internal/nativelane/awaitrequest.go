@@ -28,10 +28,21 @@ var (
 )
 
 type AwaitRequest struct {
-	Version     int       `json:"version"`
-	Loop        string    `json:"loop"`
-	RequestedAt time.Time `json:"requestedAt"`
-	Note        string    `json:"note"`
+	Version     int           `json:"version"`
+	Loop        string        `json:"loop"`
+	RequestedAt time.Time     `json:"requestedAt"`
+	Note        string        `json:"note"`
+	Via         string        `json:"-"`
+	Binding     ThreadBinding `json:"-"`
+}
+
+type threadAwaitRequest struct {
+	Version     int           `json:"version"`
+	Loop        string        `json:"loop"`
+	RequestedAt time.Time     `json:"requestedAt"`
+	Via         string        `json:"via"`
+	Binding     ThreadBinding `json:"binding"`
+	Note        string        `json:"note"`
 }
 
 func (r AwaitRequest) ExpiresAt() time.Time { return r.RequestedAt.Add(RequestTTL) }
@@ -71,37 +82,86 @@ func RequestAwait(stateDir, loop, note string, now time.Time) (AwaitRequest, err
 		return AwaitRequest{}, ErrNoRequestFolder
 	}
 	r := AwaitRequest{Version: RequestVersion, Loop: loop, RequestedAt: now.UTC(), Note: note}
+	return r, writeAwait(stateDir, r)
+}
+
+func RequestThreadAwait(stateDir, loop, note string, b ThreadBinding, now time.Time) (AwaitRequest, error) {
+	if !validAwaitNote(note) {
+		return AwaitRequest{}, ErrAwaitNote
+	}
+	if !b.valid() {
+		return AwaitRequest{}, errors.New("native lanes: incomplete request for a person")
+	}
+	if err := readyRequestFolder(stateDir); err != nil {
+		return AwaitRequest{}, err
+	}
+	r := AwaitRequest{Version: ThreadRequestVersion, Loop: loop, RequestedAt: now.UTC(), Note: note, Via: ViaBBPlugin, Binding: b}
+	return r, writeAwait(stateDir, threadAwaitRequest{Version: r.Version, Loop: r.Loop, RequestedAt: r.RequestedAt, Via: r.Via, Binding: r.Binding, Note: r.Note})
+}
+
+func writeAwait(stateDir string, r any) error {
 	b, err := json.Marshal(r)
 	if err != nil {
-		return AwaitRequest{}, err
+		return err
 	}
 	err = writeExclusive(RequestsDir(stateDir), AwaitRequestName, append(b, '\n'), nil)
 	if errors.Is(err, fs.ErrExist) {
-		return AwaitRequest{}, ErrAwaitPending
+		return ErrAwaitPending
 	}
-	return r, err
+	return err
 }
 
 func PendingAwait(stateDir, loop string) (req *AwaitRequest, bad string) {
-	return readFixedRequest(stateDir, AwaitRequestName, maxAwaitRequestBytes, func(r AwaitRequest) bool {
-		return r.Version == RequestVersion && r.Loop == loop && validAwaitNote(r.Note)
-	})
+	raw, version, bad := readRequestFile(stateDir, AwaitRequestName, maxAwaitRequestBytes)
+	if raw == nil {
+		return nil, bad
+	}
+	if version == ThreadRequestVersion {
+		r, bad := decodeFixedRequest[threadAwaitRequest](raw)
+		if r == nil {
+			return nil, bad
+		}
+		if r.Loop != loop || r.Via != ViaBBPlugin || !r.Binding.valid() || !validAwaitNote(r.Note) {
+			return nil, unusableRequest
+		}
+		return &AwaitRequest{Version: r.Version, Loop: r.Loop, RequestedAt: r.RequestedAt, Note: r.Note, Via: r.Via, Binding: r.Binding}, ""
+	}
+	r, bad := decodeFixedRequest[AwaitRequest](raw)
+	if r == nil {
+		return nil, bad
+	}
+	if r.Version != RequestVersion || r.Loop != loop || !validAwaitNote(r.Note) {
+		return nil, unusableRequest
+	}
+	return r, ""
 }
 
-func readFixedRequest[T any](stateDir, name string, limit int64, valid func(T) bool) (*T, string) {
+const unusableRequest = "it is not a request for this loop that this build can read"
+
+func readRequestFile(stateDir, name string, limit int64) (raw []byte, version int, bad string) {
 	if !requestFolderPresent(stateDir) {
-		return nil, ""
+		return nil, 0, ""
 	}
-	b, _, err := textfile.ReadRegularNoFollow(filepath.Join(RequestsDir(stateDir), name), limit)
+	raw, _, err := textfile.ReadRegularNoFollow(filepath.Join(RequestsDir(stateDir), name), limit)
 	if errors.Is(err, textfile.ErrNotExist) {
-		return nil, ""
+		return nil, 0, ""
 	}
 	if err != nil {
-		return nil, "it is unreadable, not a regular file, or too large"
+		return nil, 0, "it is unreadable, not a regular file, or too large"
 	}
+	var head struct {
+		Version int `json:"version"`
+	}
+	if !utf8.Valid(raw) || json.Unmarshal(raw, &head) != nil {
+		return nil, 0, unusableRequest
+	}
+	return raw, head.Version, ""
+}
+
+func decodeFixedRequest[T any](raw []byte) (*T, string) {
 	var r T
-	if !utf8.Valid(b) || json.Unmarshal(b, &r) != nil || !control.ExactJSONShape(json.NewDecoder(bytes.NewReader(b)), reflect.TypeOf(r)) || !valid(r) {
-		return nil, "it is not a request for this loop that this build can read"
+	if json.Unmarshal(raw, &r) != nil || !control.ExactJSONShape(json.NewDecoder(bytes.NewReader(raw)), reflect.TypeOf(r)) {
+		return nil, unusableRequest
 	}
 	return &r, ""
 }

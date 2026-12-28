@@ -1448,6 +1448,8 @@ The [request folder tests](../cmd/looptender/request_folder_unix_test.go) cover 
 
 The [completion request tests](../cmd/looptender/completion_request_unix_test.go) run with `go test -count=1 ./cmd/looptender -run 'CompletionRequest|SessionRequestsCompletion'`. They cover one application with its report, each hold, a changed goal, task or session, unusable files, links and an end between removing the request and saving. The denied control lock is a read-only file, not Codex's sandbox.
 
+The [BB thread request tests](../cmd/looptender/thread_request_unix_test.go) run with `go test -count=1 ./cmd/looptender -run 'BBThread|EachBound|EveryControlState|PersonsHoldRequest|ThreadTheLoopRunsIn|NoteOnlyFrom|RequestsThread|FalseClaim'`. They cover both requests in every control state, each bound value changed in turn, a stop, pause, takeover, goal change or handoff between asking and the check, a failed save, and the callers that are refused. One states the limit: a call that names another thread is taken as that thread, and the records say BB did not confirm it. No BB, plugin or sandbox takes part.
+
 The [command tests](../cmd/looptender/lanes_codex_test.go) show that a request waits through a pause and starts after resume. A stop refuses it. On overflow, `TestIncompleteLaneRequestScan` checks that `lanes list` (text and JSON) and `lanes show` for a pending ID fail with empty stdout. The status line says `request count unavailable`. An idle check reports `child status unverified` without a wake or lane start.
 
 A separate local check of the [CLI](../cmd/looptender/lanes_native.go) at `b758405b` used one pending request and 4,096 temporary files. During overflow, `lanes show` still read an already recorded lane in text and JSON. Removing one temporary file restored the pending listing. These checks used fictional state and no live provider or installed supervisor.
@@ -2220,8 +2222,9 @@ intermediate; this is not power-loss/filesystem hardware testing.
 - **Lanes record.** This build's first new lane writes `lanes.json` as version 2. v0.6.0's `lanes list` names the lane and leaves the file as it was, and its check wakes the loop because the lane finished. That loop turns `loop.network` off, because v0.6.0 holds an idle wake while the network is down and this job has none. With the copy from before the lane back, the list is empty again.
 - **Accounts catalog.** v0.6.0's `accounts list` exits 0 and leaves the file unchanged with a marked default login (schema 4) and with a metered account (schema 5). With the copy back it exits 0.
 - **Skipped stall nudges.** v0.6.0's check keeps `queueDeferrals` and `lastQueueDeferral`. With the copy back, `status` and a check exit 0.
+- **A BB thread's request.** This build writes a version 2 completion or hold request. v0.6.0 reads version 1 only: its check refuses and removes the file, neither completes nor holds the loop, and wakes it. v0.5.0 does not read the file and leaves it.
 
-All three parts fail with v0.5.0, which refuses or drops this state ([what it does](release-verification.md#v050-to-main-upgrade-and-rollback)). When a later build raises one of these formats, the part fails: pin what v0.6.0 then does, and say in the release notes what going back needs.
+The first three parts fail with v0.5.0, which refuses or drops this state ([what it does](release-verification.md#v050-to-main-upgrade-and-rollback)). When a later build raises one of these formats, the part fails: pin what v0.6.0 then does, and say in the release notes what going back needs.
 
 This test replaced the old-reader fixtures (`TestFrozen*`, run with `FROZEN_CONTROL_READER` against v0.2.0 and source f35a0a94). Those builds predate the freeze, a rollback can no longer reach them, and the fixtures never had a valid isolated run, so they and their harness were removed.
 
