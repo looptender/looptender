@@ -19,6 +19,7 @@ func TestStateSnapshotClearedRecordsReadAsAbsent(t *testing.T) {
 		UnreadName:            func(d string) error { return SaveUnread(d, nil) },
 		ErrorEvidenceFileName: func(d string) error { return SaveErrorEvidence(d, at, nil) },
 		NetworkWakeName:       BelieveNetworkCheckForWakes,
+		NetworkSeenName:       ForgetNetworkSeenDown,
 		UsageWatchSettingName: func(d string) error { return SaveUsageWatchSetting(d, nil) },
 		BBConcurrencyFileName: func(d string) error { return SaveBBConcurrency(d, nil) },
 		AgentUnreadName:       func(d string) error { return SaveAgentUnread(d, nil) },
@@ -27,6 +28,8 @@ func TestStateSnapshotClearedRecordsReadAsAbsent(t *testing.T) {
 		ModelStepName:         func(d string) error { return SaveModelStep(d, nil) },
 		ModelStepNoteName:     func(d string) error { return SaveModelStepNote(d, nil) },
 		ModelStepSettingName:  func(d string) error { return SaveModelStepSetting(d, nil) },
+
+		RestrictionRecordedName: func(d string) error { return SaveRestrictionRecorded(d, nil) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()

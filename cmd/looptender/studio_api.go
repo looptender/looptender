@@ -984,7 +984,14 @@ func studioInfoFor(h *panelHandler, session string) studioInfo {
 			info.NonPersonReason = studioNonPersonReason(h, session)
 		}
 	}
-	if h.studio != nil {
+	if h.terminal != nil {
+		if studioAskPerson(h, session) {
+			info.Form = h.terminal.formValue(session)
+			info.Ask = h.studio.ask.info(true)
+		} else {
+			info.AskUnavailableReason = "Ask is not available because " + h.terminal.askRefusal()
+		}
+	} else if h.studio != nil {
 		info.Ask = h.studio.ask.info(studioAskPerson(h, session))
 		if info.Ask == nil && h.studio.ask != nil {
 			if reason := studioNonPersonReason(h, session); reason != "" {

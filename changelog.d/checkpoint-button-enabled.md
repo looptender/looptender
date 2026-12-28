@@ -1,1 +1,0 @@
-- Fix: **Checkpoint & handoff** on a Looptender lane in Studio was always disabled, locally and remotely, because Core did not give the page the lane's turn boundary. It is now offered at a clean turn boundary. From a paired device, the lane's page also shows its brief's digest and its report, as the remote API already did; its session and route stay withheld.

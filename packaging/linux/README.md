@@ -25,7 +25,7 @@ First compile a static Linux binary matching the release flags documented in [Te
 
 ```sh
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
-  -ldflags "-s -w -X main.version=v0.5.0" \
+  -ldflags "-s -w -X main.version=v0.6.0" \
   -o /tmp/looptender-linux-amd64 ./cmd/looptender
 ```
 
@@ -33,7 +33,7 @@ Then render the `.deb` archive and `looptender.spec`:
 
 ```sh
 python3 packaging/linux/render-packages.py \
-  --version v0.5.0 \
+  --version v0.6.0 \
   --arch amd64 \
   --binary /tmp/looptender-linux-amd64 \
   --out-dir /tmp/looptender-pkg-amd64

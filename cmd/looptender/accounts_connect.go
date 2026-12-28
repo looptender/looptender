@@ -23,7 +23,7 @@ import (
 const accountConnectAntigravity = "Looptender does not support isolated Antigravity sign-in. Use Antigravity's own sign-in interface; changing its shared login may affect existing sessions. No sign-in was started."
 
 const accountConnectChoices = "On the provider's page, choose Google or email sign-in if offered for your account. Looptender does not choose or change the sign-in method."
-const accountConnectUsageNote = "Sign-in does not establish available usage or a separate quota. Retrieve usage separately for the connected selection; automatic updates remain a separate opt-in."
+const accountConnectUsageNote = "Sign-in does not establish available usage or a separate quota. Usage updates are on by default: Looptender reads this account's usage by itself where it can read that provider's usage. To pause them, run `looptender accounts usage-polling --id ACCOUNT_ID --disable`, or choose Pause polling on Studio's Accounts page."
 
 const accountConnectIdentityNote = "Not checked: whether this is a different account from the ones already connected."
 

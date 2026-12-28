@@ -261,6 +261,8 @@ Every package whose tests can resolve one of those folders has a `TestMain` that
 - makes that home read-only, so on macOS and Linux a write to a default folder fails in the test that made it, with `home-a-test-must-replace-before-writing` in the path. Anything found there at the end also fails the package, which covers Windows and a test run as root;
 - keeps the Go build and module caches, so a test may still build a program.
 
+The guard also owns the folders a `TestMain` needs. `guard.Folder(prefix)` makes one inside the guard's own temporary folder, and `Finish` removes it. A test that runs its own test program again starts that `TestMain` in a child, and a child often never reaches its cleanup: it stops at a flag it does not know, calls `os.Exit`, or is killed. The child therefore makes its folders inside its parent's, and the parent removes them. `TestFoldersMadeWithoutATestAreRemoved` refuses `os.MkdirTemp` or `os.CreateTemp` in the shared temporary folder from a test function that is not given the test. For the same reason, a test that is also its own child calls `t.TempDir()` only after the child's branch.
+
 A read of a default folder finds nothing, as in CI. It is not reported by itself. A test that needs content there sets its own folder.
 
 `TestEveryPackageThatResolvesDeviceFoldersIsGuarded` fails when a package that depends on `internal/userdir` or `internal/accounts` has no guard. A test meant to use the real device is opt-in and calls `testhome.UseDevice(t)` after its opt-in check, as `TestLiveClaudeTurn` and `TestLiveModelOnFixtureDay` do.
@@ -327,7 +329,7 @@ Scenarios:
 - `TestScenarioFirstLoop`: `init`, a disabled check that runs no `bb` command, `enable`, a wake with the task, a working agent left alone, a wake after progress, the agent's own `complete` with one `complete` report, and completed checks that query nothing.
 - `TestScenarioOutage`, at 20 minutes, 4 hours, 3 days and 3 weeks: the network drops mid-turn while a child works, BB retries and gives up, the host sleeps so checks run irregularly or not at all, the network returns behind a captive portal, the portal clears and the work completes. At each length the suite checks both settings of `bb.children.retry_errored`. On the first check back online, enabled recovery retries the child once and then the parent once. By default, the child stays in error. The parent gets one retry followed by one automatic notice reporting one failed child and none running, without the task. Both paths recover without a person. The suite checks every send in order through completion, allowing only the initial wake and those recovery sends.
 - `TestScenarioOutageHungTurn`: the same outage with a turn that never fails, because the host sleeps mid-request and BB still shows it active. A session that looks stalled while offline is neither nudged nor held, and once the network is back it is not nudged for the time it could not work.
-- `TestScenarioNetworkCutRehearsal`: the legs of the [network-cut live check](live-network-cut.md) (an idle loop with a reply waiting, a failed turn with lanes retried and left alone, a pause and a stop during the cut), read by the same judge as the live run. `TestScenarioNetworkCutRehearsalFailsWithoutTheCheck` turns the connectivity check off and requires the judge to fail the run.
+- `TestScenarioNetworkCutRehearsal`: the legs of the [network-cut live check](live-network-cut.md) (an idle loop with a reply waiting, a failed turn with lanes retried and left alone, a pause and a stop during the cut), read by the same judge as the live run. `TestScenarioNetworkCutRehearsalFailsWithoutTheCheck` turns the connectivity check off and requires the judge to fail the run. `TestScenarioNetworkCutRunJudgesEveryLeg` drives the same legs through [`networkcut run`](live-network-cut.md#run-the-legs-with-one-command), the one command for the live check, which waits for the first check that waits for the network before it restores it; `TestScenarioNetworkCutRunStopsALoopThatSendsIntoTheOutage` requires that command to stop a leg whose loop sends during the cut. `TestScenarioNetworkCutRunReadsTheRealDoctor` gives that command's readiness rule the real `doctor --json` output with the connectivity check reached, not reached and off, so rewording doctor's `network.check` message fails a test instead of a live run.
 - `TestScenarioDeclinedRetryNotice`: a BB turn fails while the provider still announces a retry. With nothing saying the retry is dead the notice is waited out; with a decline recorded by BB's retry plugin the next check retries the failed turn, without a second copy of the prompt.
 - `TestScenarioLimitHandoffSwitchBack`: a limit that resets within `wait_if_reset_within` is waited out with nothing sent or probed; one that resets in five hours hands off to a BB fallback on another account after an exact probe of its model, with the model switch before the brief and one `handoff` report; the fallback works while the primary is left alone and unprobed, and redundancy is reported `degraded`; a fallback turn that finishes before the reset is woken, not switched; after the reset the loop switches back after an exact probe of the primary, then reports `recovered`.
 - `TestScenarioBBSwitchReturnWithLaneRecovery` and `TestScenarioBBSwitchReturnR9cNegativeControls`: rehearse the full BB switch-and-return journey through the built binary with `bb.children.retry_errored` (R9c) enabled on both primary and fallback routes. When the primary route hits a structured usage limit (with a five-hour reset) while a seen-working direct lane is errored, the loop hands off to the confirmed fallback without retrying the primary lane during handoff. On the fallback route, lane recovery retries a transiently errored direct lane by reference once (no message body, no double-retry while active or inside backoff) and skips restricted (`declined`) and unreadable (`unknown`) lanes, reporting `child_recovery`. Before reset, an idle fallback continues on the fallback; after reset, a limited primary probe keeps the loop on the fallback until a confirmed probe triggers `switch_back`, after which redundancy recovers and lane recovery works cleanly on the primary through completion. Negative controls verify that a provider refusal (policy block) continues on the primary up to ten refusals and holds (`awaitingUser`) without failover, a restriction (HTTP 403) holds immediately without failover, an unclassified `unknown` error retries the primary up to `max_reprompts` and holds without failover, and `pause` and `stop` win over switch, lane retry and return on the next check. Offline stand-in fixtures only; live BB and real account acceptance remain open.
@@ -509,7 +511,7 @@ Each failure of the second run has one cause:
 | macOS paths in a fixture, first counted as unsupported | 2 | 2 | 0 |
 | Unsupported: subscription switching ([Studio API](studio-api.md)) | 10 | 0 | 10 |
 | Unsupported: background services, Telegram's included ([services](services.md), [Windows](windows.md#not-supported-on-windows)) | 9 | 0 | 9 |
-| Unsupported: Studio, and the panel's socket and launch ([dock](dock.md), [Windows](windows.md#not-supported-on-windows)) | 10 | 0 | 10 |
+| Unsupported at that commit: Studio, and the panel's socket and launch ([dock](dock.md), [Windows](windows.md#not-supported-on-windows)) | 10 | 0 | 10 |
 | Unsupported: `usage-overhead` ([Windows](windows.md#not-supported-on-windows)) | 6 | 0 | 6 |
 | Unsupported: approving a local claim ([operations](operations.md#local-claim-enrollment-unreleased-macos-and-linux)) | 1 | 0 | 1 |
 | Unsupported: an owned schedule's leftover-process guard ([owned schedules](design/owned-schedules.md)) | 1 | 0 | 1 |
@@ -707,7 +709,7 @@ of the tests found none.
 
 | Record | Covered elsewhere | No damage test found |
 | --- | --- | --- |
-| Controls and holds | `archive.json`, `assignments.json`, `goal.json`, `own-question.json`, `person-threads.json`, `move-request.json`, `provider-restrictions.json`, session and project claims | `await-user.request` (only its size limit) |
+| Controls and holds | `archive.json`, `assignments.json`, `goal.json`, `own-question.json`, `person-threads.json`, `move-request.json`, `provider-restrictions.json`, `restriction-recorded.json`, session and project claims | `await-user.request` (only its size limit) |
 | What a person or another loop left | `replies.json`, `pairs.json`, the away state (`state.json` in the away folder), `queue.jsonl` | `loop-messages.json`, `forwards-unrecorded.json`, `inbox.jsonl` |
 | Sends, turns and spend | `turn-episode.json`, `hung-stop.json`, `send-window.json`, `spend.json`, `idle-repeat.json`, `git-progress.json`, `git-unread.json`, the headless session ID | `model-step-note.json`, `usage-watch.json` and its setting, `agreement-sent.json`, `host-episode.json` |
 | Lanes | `bb-successor-lanes.json`, `lane-models.json`, `lane-progress.json`, `lane-slots.json`, `lane-titles.json`, `request-seen.json` | `spawn.json`, `bb-lanes.json` |
@@ -916,12 +918,52 @@ on a Windows runner. The step requires a pass for every selected test.
   the Windows refusal before usage validation.
 - Offline JSON listings from Studio and the panel agree on the number of
   fictional loops and the first loop’s key.
-- Local opening, including `--no-open`, status and stop refuse and point to
-  `looptender dock`. The Windows test uses the actual platform check.
+- Local opening, including `--no-open`, status and stop refused at that commit.
+  The Windows test uses the actual platform check.
 
-The local Studio UI remains unsupported on Windows. Socket operations and
+From v0.7.0, opening serves read-only Studio in the terminal. The same job then
+runs four more tests, and requires a pass for each:
+
+- [`TestStudioProgramOnWindows`](../cmd/looptender/studio_program_windows_test.go)
+  builds the program, starts `studio --read-only --offline` on fictional loops,
+  opens the printed address and reads Studio's pages. The same reads are refused
+  without the session, with another session, from another origin, for another
+  host and as a cross-site request. Thirteen change requests are refused. It
+  then sends the console's Ctrl-Break and requires exit code 0, a closed port
+  and unchanged loop files.
+- Three [terminal tests](../cmd/looptender/studio_terminal_test.go) run the same
+  checks inside the test process on every platform, and cover a new address on
+  Enter, stopping when unused, and the refused flags and subcommands.
+
+Two more steps in that job cover the browser and Ask, and require a pass for each
+test they name:
+
+- [`TestStudioProgramOpensAndAsksOnWindows`](../cmd/looptender/studio_terminal_windows_test.go)
+  builds the program and starts it with stand-ins for the browser and the
+  provider, both `.cmd` files. The browser gets only the path of a page that three
+  accounts can open, and the address is not printed. A question is answered from
+  the snapshot through the turn's own tool server. A second question at the same
+  time is refused. Ctrl-Break during a question ends the provider and what it
+  started, and the question is kept as stopped and counted.
+- The other tests in that file read a parent process's marker after a child hid
+  it, find the program registered for a made-up link type, and refuse a provider
+  that everyone can change.
+- [Open tests](../cmd/looptender/studio_terminal_open_test.go) run on every
+  platform: the address works once, an agent's session gets no browser and no Ask,
+  and a browser that does not start leaves the printed address.
+- [Process](../internal/proctree/proctree_windows_test.go),
+  [folder](../internal/owneronly/owneronly_windows_test.go) and
+  [Ask turn](../internal/ask/claude_run_windows_test.go) tests cover a stopped
+  turn, a time cap, a turn that loads another tool, a killed owner, and access
+  lists. [Device tests](../internal/ask/device_test.go) run two Studios against
+  one lock and one daily cap.
+
+The runner's terminal is an administrator's, so the start of the real default
+browser is not covered: only that it is refused there.
+
+No browser and no real loop was used. Socket operations and
 caller identity on a running panel are tested separately on Unix. These
-checks do not start a live loop, open a browser or verify a remote connection.
+checks do not start a live loop or a live provider, open a real browser or verify a remote connection.
 
 ## Studio repository link
 
@@ -1240,7 +1282,7 @@ tail -n 40 <state_dir>/runs.jsonl
 
 - While offline and behind the portal, every recorded check has action `none` and the reason `network down; waiting for connectivity` (or `provider is retrying the turn` for the first minutes, or `active` for a turn that hung and never failed, before the outage was noticed). None is `reprompt`, `handoff`, `nudge` or `await_user`. In `runs.jsonl`, probes in those checks are `"skipped":"network_down"`, apart from the occasional `connectivity verification` probe (after one hour offline, then after twice as long each time).
 - `status` while offline shows `network: down at the last connectivity check, failing since <time>`.
-- The loop was not held: `status` does not say `awaiting user`, and `reprompts` is what it was in `before.txt`.
+- The loop was not held: `status` does not say `awaiting user`, and `reprompts` is what it was in `before.txt`. (`reprompts` is the current error episode's count, not a total: after the recovery it reads 1 while the re-prompted turn runs and 0 once a check has seen the session idle.)
 - The first check after you signed in has `"network":"restored"` and `networkDownFor` in the check result. Expect `reprompt`, `wake` or, for a hung turn working again, `none`. In `runs.jsonl`, look for the `network back` warning and the outage duration.
 - For a failed BB turn, expect one retry by reference (`"recovery":"turn_retry"`) without a new task prompt. By default a newly failed lane stays in error and the parent gets one short `[keepgoing:child-errors …]` notice. With `bb.children.retry_errored` on, expect one retry per eligible lane in this check, within the configured limits. Lanes already in recovery do not trigger a notice. If other failed lanes still need attention, the notice can include the recovering count. Once the retried turns are active, later checks should repeat neither the retries nor the notice.
 - For another adapter, expect one re-prompt with a child-error line if a notice is due.
@@ -2175,16 +2217,16 @@ injection checks unchanged original versus published/unconfirmed outcomes. Child
 process exit immediately before/after rename checks no permissive crash
 intermediate; this is not power-loss/filesystem hardware testing.
 
-`TestPreviousReleaseRefusesFrozenControlAndPausesItSafely` checks rollback to the pinned Linux build of v0.5.0. The Checks job `Rollback to the previous release` downloads its amd64 archive, checks it against the SHA-256 pinned in `.github/rollback-release.env`, and caches the checked archive by that hash. A download that fails three times fails with a message naming the download; a checksum mismatch fails at once and is not retried. The test then runs the release with no network (its own network namespace with only loopback), an empty environment, a temporary home with no accounts and stand-in agents. The current build freezes a damaged control file with `pause`. The test pins what that release does with each command, exit code and message. For v0.5.0, as for v0.4.0 before it, `tick` and `stop` exit 1 saying they cannot decode the array in `control.json`; `daemon`, `enable`, `resume` and `validate` exit 1 with `ownership: control state unavailable`; `pause` exits 0 with `restrictive freeze persisted`, because pausing a frozen loop is safe. Any other exit, including a signal or an exit 1 for another reason, fails the test. For every command the frozen file must stay byte-identical and no stand-in agent may run. The release must also accept the healthy control file before the freeze and again once its original bytes are restored. Bump the pinned release after each release (see [release verification](release-verification.md#publish-a-matching-release)).
+`TestPreviousReleaseRefusesFrozenControlAndPausesItSafely` checks rollback to the pinned Linux build of v0.6.0. The Checks job `Rollback to the previous release` downloads its amd64 archive, checks it against the SHA-256 pinned in `.github/rollback-release.env`, and caches the checked archive by that hash. A download that fails three times fails with a message naming the download; a checksum mismatch fails at once and is not retried. The test then runs the release with no network (its own network namespace with only loopback), an empty environment, a temporary home with no accounts and stand-in agents. The current build freezes a damaged control file with `pause`. The test pins what that release does with each command, exit code and message. For v0.6.0, `tick` and `stop` exit 1 with `control.json: invalid control record`, where v0.4.0 and v0.5.0 said they cannot decode the array in it; `daemon`, `enable`, `resume` and `validate` exit 1 with `ownership: control state unavailable`; `pause` exits 0 with `restrictive freeze persisted`, because pausing a frozen loop is safe. Any other exit, including a signal or an exit 1 for another reason, fails the test. For every command the frozen file must stay byte-identical and no stand-in agent may run. The release must also accept the healthy control file before the freeze and again once its original bytes are restored. Bump the pinned release after each release (see [release verification](release-verification.md#publish-a-matching-release)).
 
-`TestPreviousReleaseNeedsTheStateCopiedBeforeTheUpgrade` runs in the same job, against the same v0.5.0 binary and with the same isolation. It pins what v0.5.0 does with state this build has written, and that putting back the copy is enough:
+`TestPreviousReleaseReadsTheStateThisBuildWrites` runs in the same job, against the same v0.6.0 binary and with the same isolation. It pins that v0.6.0 reads state this build has written:
 
-- **Lanes record.** This build's first new lane writes `lanes.json` as version 2. v0.5.0's `lanes list` exits 1 (`the lanes record is unreadable or from a newer build`); its check exits 0 with `child status unverified`, wakes nothing and leaves the file as it was. With the copy back, the list exits 0 and the next check wakes the loop.
-- **Accounts catalog.** A marked default login (schema 4) and a metered account (schema 5) each make v0.5.0's `accounts list` exit 1 (`catalog unavailable`), with the file unchanged. With the copy back it exits 0.
-- **Skipped stall nudges.** This build's own check keeps `queueDeferrals`; v0.5.0's check exits 0 and drops it with `lastQueueDeferral`. With the copy back, `status` and a check exit 0.
-- **A BB thread's request.** This build writes a version 2 completion or hold request. v0.5.0 does not read it: its check wakes the loop, neither completes nor holds it, and leaves the file. Once the pinned release reads version 1 requests, the test expects it to refuse and remove the file instead.
+- **Lanes record.** This build's first new lane writes `lanes.json` as version 2. v0.6.0's `lanes list` names the lane and leaves the file as it was, and its check wakes the loop because the lane finished. That loop turns `loop.network` off, because v0.6.0 holds an idle wake while the network is down and this job has none. With the copy from before the lane back, the list is empty again.
+- **Accounts catalog.** v0.6.0's `accounts list` exits 0 and leaves the file unchanged with a marked default login (schema 4) and with a metered account (schema 5). With the copy back it exits 0.
+- **Skipped stall nudges.** v0.6.0's check keeps `queueDeferrals` and `lastQueueDeferral`. With the copy back, `status` and a check exit 0.
+- **A BB thread's request.** This build writes a version 2 completion or hold request. v0.6.0 reads version 1 only: its check refuses and removes the file, neither completes nor holds the loop, and wakes it. v0.5.0 does not read the file and leaves it.
 
-The first three parts fail when the binary under test is a build that reads the newer state.
+The first three parts fail with v0.5.0, which refuses or drops this state ([what it does](release-verification.md#v050-to-main-upgrade-and-rollback)). When a later build raises one of these formats, the part fails: pin what v0.6.0 then does, and say in the release notes what going back needs.
 
 This test replaced the old-reader fixtures (`TestFrozen*`, run with `FROZEN_CONTROL_READER` against v0.2.0 and source f35a0a94). Those builds predate the freeze, a rollback can no longer reach them, and the fixtures never had a valid isolated run, so they and their harness were removed.
 

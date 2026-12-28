@@ -50,10 +50,11 @@ type continuedFromView struct {
 }
 
 type continuedRef struct {
-	Loop   string     `json:"loop,omitempty"`
-	Thread string     `json:"thread,omitempty"`
-	Key    string     `json:"key,omitempty"`
-	At     *time.Time `json:"at,omitempty"`
+	Loop        string     `json:"loop,omitempty"`
+	DisplayName string     `json:"displayName,omitempty"`
+	Thread      string     `json:"thread,omitempty"`
+	Key         string     `json:"key,omitempty"`
+	At          *time.Time `json:"at,omitempty"`
 }
 
 type listLineage struct {

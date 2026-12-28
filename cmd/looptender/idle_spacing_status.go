@@ -89,7 +89,7 @@ func idleRepeatText(r *idleRepeatStatus) string {
 	if r.Availability != "recorded" {
 		return "the record of idle wakes (" + state.IdleRepeatFileName + ") cannot be read or is not this build's; nothing is counted until it is removed"
 	}
-	text := fmt.Sprintf("of %d idle wake(s) counted while idle spacing was off, on UTC days since %s, %d followed one that changed nothing looptender watches", *r.Wakes, r.Since, *r.Unchanged)
+	text := fmt.Sprintf("of %d idle wake(s) counted while idle spacing was off, on UTC days since %s, %d followed one after which no commit or tracked-file change was seen (files Git does not track yet are not counted)", *r.Wakes, r.Since, *r.Unchanged)
 	if *r.Unchanged == 0 {
 		return text
 	}
@@ -112,14 +112,14 @@ func printIdleSpacing(w io.Writer, s idleSpacingStatus, now time.Time) {
 	}
 	fmt.Fprintf(w, "idle spacing: on (first %s, max %s", s.First, s.Max)
 	if s.HoldAfter > 0 {
-		fmt.Fprintf(w, ", holds for a person after %d unchanged idle wake(s) in a row", s.HoldAfter)
+		fmt.Fprintf(w, ", holds for a person after %d idle wake(s) in a row with no change seen", s.HoldAfter)
 	}
 	fmt.Fprintf(w, "); %d idle wake(s) spaced on record", s.SpacedTotal)
 	switch {
 	case s.LastWakeAt == nil:
 		fmt.Fprint(w, "; no idle wake on record, so the next is not spaced")
 	case s.NextIdleWakeAt != nil:
-		fmt.Fprintf(w, "; next idle wake due %s (%s: %d idle wake(s) in a row changed nothing looptender watches)", when(*s.NextIdleWakeAt), s.Wait, s.Unchanged+1)
+		fmt.Fprintf(w, "; next idle wake due %s (%s: no commit or tracked-file change seen after %d idle wake(s) in a row; files Git does not track yet are not counted)", when(*s.NextIdleWakeAt), s.Wait, s.Unchanged+1)
 		if !now.Before(*s.NextIdleWakeAt) {
 			fmt.Fprint(w, "; now passed, the next check decides")
 		}

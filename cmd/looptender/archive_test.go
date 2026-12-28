@@ -124,6 +124,25 @@ func doctorText(r doctorReport) string {
 	return b.String()
 }
 
+func TestAStopSavedOnAnArchivedLoopIsStillCarriedOut(t *testing.T) {
+	f := newFixture(t)
+	for _, args := range [][]string{{"enable"}, {"pause"}, {"archive"}} {
+		if code, _, errs := f.run(args...); code != exitOK {
+			t.Fatalf("%v: %s", args, errs)
+		}
+	}
+	write(t, filepath.Join(f.bbDir, "thr_primary.show"), `{"thread":{"status":"active"}}`, 0o600)
+	if _, _, errs := f.run("tick"); !strings.Contains(errs, "nothing checked") || strings.Contains(f.read("calls"), "thread stop") {
+		t.Fatalf("tick before the stop: %s calls=%q", errs, f.read("calls"))
+	}
+	if code, _, errs := f.run("stop"); code != exitOK {
+		t.Fatal(errs)
+	}
+	if v := f.tick(); v["action"] != "stop" || !strings.Contains(f.read("calls"), "thread stop thr_primary --json") {
+		t.Fatalf("tick after the stop: %v calls=%q", v, f.read("calls"))
+	}
+}
+
 func TestDaemonOfAnArchivedLoopExitsCleanly(t *testing.T) {
 	f := newFixture(t)
 	dir := archiveFixtureDir(t, f)

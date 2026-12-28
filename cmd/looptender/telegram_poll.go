@@ -632,6 +632,15 @@ func readTelegramStatusItem(ctx context.Context, cfg telegramPollConfig, entry r
 			item.LastOutcome = st.Snapshot.LastCheck.Outcome
 		}
 	}
+	item.NoResume = telegram.NoResumeUnavailable
+	if st.Snapshot != nil {
+		item.Archived = st.Snapshot.Archived != nil
+	} else if ctl, err := control.Load(entry.StateDir); err == nil {
+		item.Archived = registrationArchived(entry.StateDir, ctl)
+	}
+	if item.Archived {
+		item.NoResume = telegram.NoResumeArchived
+	}
 	var ctl control.File
 	if ctx.Err() == nil && st.Outcome != "unavailable" && readTransferRecord(entry.StateDir, control.FileName, &ctl) == nil {
 		d := controlDigest(ctl)
@@ -640,16 +649,28 @@ func readTelegramStatusItem(ctx context.Context, cfg telegramPollConfig, entry r
 		}
 		if !ctl.Stop {
 			item.CanStop = true
-			if !ctl.Paused {
+			if !ctl.Paused && !item.Archived {
 				item.CanPause = true
 			}
 		}
-		archived := st.Snapshot != nil && st.Snapshot.Archived != nil
-		if (ctl.Paused || ctl.Stop || ctl.AwaitingUser || ctl.Completed) && ctl.Enabled && ctl.SupersededBy == "" && !archived {
-			item.CanResume = true
-		}
+		item.NoResume = telegramNoResume(ctl, item.Archived)
+		item.CanResume = item.NoResume == ""
 	}
 	return item
+}
+
+func telegramNoResume(ctl control.File, archived bool) string {
+	switch {
+	case archived:
+		return telegram.NoResumeArchived
+	case ctl.SupersededBy != "":
+		return telegram.NoResumeSuperseded
+	case !ctl.Enabled:
+		return telegram.NoResumeDisabled
+	case !ctl.Paused && !ctl.Stop && !ctl.AwaitingUser && !ctl.Completed:
+		return telegram.NoResumeNotHeld
+	}
+	return ""
 }
 
 func formatTelegramHoldOutcome(action string, r clientHoldReport, code int) (toast, summary string) {

@@ -28,7 +28,7 @@ The workflow has no other permissions and uses no secrets.
 
 ## Trial tags
 
-A tag named `release-signing-trial-*` runs the same three jobs without tests, without the native smoke checks and without creating a release. It shows that signing works on real CI before a release depends on it. Trial records are run artifacts only, kept 90 days.
+A tag named `release-signing-trial-*` runs the same three jobs without tests, without the native smoke checks and without creating a release. It shows that signing works on real CI before a release depends on it. The last one before v0.6.0 was `release-signing-trial-3`, and v0.6.0 is the first release with a record ([both runs](release-verification.md#release-signing-records-from-v060)). Trial records are run artifacts only, kept 90 days.
 
 ## Verifying a release
 
