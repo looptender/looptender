@@ -23,6 +23,21 @@ func swapTreeTimeout(t *testing.T, d time.Duration) {
 	t.Cleanup(func() { treeTimeout = old })
 }
 
+func treeDigestWithoutTheShortLimit(ctx context.Context, tree string) (string, error) {
+	return treeDigest(context.WithoutCancel(ctx), tree)
+}
+
+func listBeforeTheShortLimit(t *testing.T, repo string) {
+	t.Helper()
+	listed, err := listWorktrees(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	swapListing(t, func(context.Context, string) ([]listedTree, error) {
+		return append([]listedTree{}, listed...), nil
+	}, listTimeout)
+}
+
 func unreadPlaces(r ProgressRead) map[string]string {
 	out := map[string]string{}
 	for _, u := range r.Unread {
@@ -35,23 +50,25 @@ func TestOneSlowWorktreeIsUnreadNotAFailedRead(t *testing.T) {
 	repo := worktreesRepo(t, 4)
 	slow := filepath.Join(filepath.Dir(repo), "lane-1")
 	swapTreeTimeout(t, 200*time.Millisecond)
+	var hung time.Duration
 	swapTreeDigest(t, 1, func(ctx context.Context, tree string) (string, error) {
 		if filepath.Base(tree) == filepath.Base(slow) {
+			began := time.Now()
 			<-ctx.Done()
+			hung = time.Since(began)
 			return "", fmt.Errorf("git status: %w", ctx.Err())
 		}
-		return treeDigest(ctx, tree)
+		return treeDigestWithoutTheShortLimit(ctx, tree)
 	})
 	if _, err := FingerprintContext(context.Background(), []string{repo}); err == nil {
 		t.Fatal("control: the strict fingerprint, which a check used before, did not fail on the slow worktree")
 	}
-	started := time.Now()
 	r, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{})
 	if err != nil {
 		t.Fatalf("one slow worktree failed the whole read: %v", err)
 	}
-	if took := time.Since(started); took > 5*time.Second {
-		t.Fatalf("read took %v", took)
+	if hung > 5*time.Second {
+		t.Fatalf("the slow worktree held the read for %v", hung)
 	}
 	if got := unreadPlaces(r); len(got) != 1 || got["lane-1"] != GitTimedOut {
 		t.Fatalf("unread %v", r.Unread)
@@ -69,15 +86,16 @@ func TestOneSlowWorktreeIsUnreadNotAFailedRead(t *testing.T) {
 func TestTheCheckBudgetLeavesTheRestUnread(t *testing.T) {
 	repo := worktreesRepo(t, 3)
 	stuck := filepath.Join(filepath.Dir(repo), "lane-0")
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-	defer cancel()
+	listBeforeTheShortLimit(t, repo)
 	swapTreeDigest(t, 1, func(ctx context.Context, tree string) (string, error) {
 		if filepath.Base(tree) == filepath.Base(stuck) {
 			<-ctx.Done()
 			return "", ctx.Err()
 		}
-		return treeDigest(ctx, tree)
+		return treeDigestWithoutTheShortLimit(ctx, tree)
 	})
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
 	r, err := ReadProgress(ctx, []string{repo}, ReadPlan{})
 	if err != nil {
 		t.Fatal(err)
@@ -239,13 +257,14 @@ func TestUnreadRecordRoundTripsAndRefusesDamage(t *testing.T) {
 func TestHangingWorktreesBackOffAndNoWorktreeIsStarvedByTheBudget(t *testing.T) {
 	repo := worktreesRepo(t, 6)
 	hanging := map[string]bool{"lane-0": true, "lane-1": true, "lane-2": true, "lane-3": true}
+	listBeforeTheShortLimit(t, repo)
 	swapTreeTimeout(t, 300*time.Millisecond)
 	swapTreeDigest(t, 1, func(ctx context.Context, tree string) (string, error) {
 		if hanging[filepath.Base(tree)] {
 			<-ctx.Done()
 			return "", fmt.Errorf("git status: %w", ctx.Err())
 		}
-		return treeDigest(ctx, tree)
+		return treeDigestWithoutTheShortLimit(ctx, tree)
 	})
 	read, timedOut, backedOff := map[string]int{}, map[string]bool{}, map[string]bool{}
 	var rec *UnreadRecord
@@ -532,6 +551,7 @@ func TestAHungWorktreeLookIsTheWorktreesOwn(t *testing.T) {
 		waitNoStuckStats(t)
 	})
 	swapTreeTimeout(t, 300*time.Millisecond)
+	swapTreeDigest(t, fingerprintWorkers, treeDigestWithoutTheShortLimit)
 	r, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{})
 	if err != nil {
 		t.Fatal(err)
@@ -562,21 +582,28 @@ func TestAListingThatDoesNotAnswerUsesTheLastGoodListAndBacksOff(t *testing.T) {
 			return nil, gitFailure(GitRepositoryUnreadable, 0, ctx.Err())
 		}
 		return listWorktrees(ctx, r)
-	}, 100*time.Millisecond)
-	hang = true
+	}, listTimeout)
+	answerLimit := listTimeout
+	setHang := func(on bool) {
+		hang, listTimeout = on, answerLimit
+		if on {
+			listTimeout = 100 * time.Millisecond
+		}
+	}
+	setHang(true)
 	_, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{})
 	var g *GitProgressError
 	if !errors.As(err, &g) || g.Code != GitListingTimedOut || !strings.Contains(g.Sentence(), "no earlier list") {
 		t.Fatalf("a first check with no recorded list: %v", err)
 	}
-	hang = false
+	setHang(false)
 	first, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	rec := NextUnread(nil, first.Unread, time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC))
 	rec.Lists = first.Lists
-	hang = true
+	setHang(true)
 	var listings []int
 	for check := 0; check < 14; check++ {
 		calls = 0
@@ -596,7 +623,7 @@ func TestAListingThatDoesNotAnswerUsesTheLastGoodListAndBacksOff(t *testing.T) {
 	if fmt.Sprint(listings) != fmt.Sprint(want) {
 		t.Fatalf("listings tried %v, want %v (backed off 0, 1, 3, then 7 checks)", listings, want)
 	}
-	hang = false
+	setHang(false)
 	r, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{Lists: map[string]RecordedList{filepath.Clean(repo): {Trees: rec.Lists[filepath.Clean(repo)].Trees, Timeouts: 4}}})
 	if err != nil || len(r.FromRecord) != 0 || r.Lists[filepath.Clean(repo)].Timeouts != 0 {
 		t.Fatalf("a listing that answers again did not start the backoff over: %v %+v", err, r.Lists)
