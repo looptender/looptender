@@ -4,12 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
-	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/evidence"
 	"github.com/looptender/looptender/internal/lock"
 )
@@ -37,7 +35,7 @@ func accountsClearRestrictionCommand(e env, path, provider string, asJSON bool) 
 		e.errf("accounts clear-restriction: --provider is required (for example claude-code, codex, antigravity, or cursor)")
 		return exitUsage
 	}
-	if os.Getenv("BB_THREAD_ID") != "" || os.Getenv(control.SupervisedLoopVar) != "" || os.Getenv("KEEPGOING_SUPERVISED_LOOP") != "" {
+	if fromAgentSession() {
 		e.errf("accounts clear-restriction: only a person from an ordinary terminal outside BB and supervised sessions may clear a provider restriction; nothing changed")
 		return exitFailed
 	}
@@ -70,13 +68,43 @@ func accountsClearRestrictionCommand(e env, path, provider string, asJSON bool) 
 }
 
 type providerRestrictionStatus struct {
-	Provider   string           `json:"provider,omitempty"`
-	Active     bool             `json:"active"`
-	RecordedAt *time.Time       `json:"recordedAt,omitempty"`
-	Loop       string           `json:"loop,omitempty"`
-	Evidence   *evidence.Detail `json:"evidence,omitempty"`
-	Unreadable bool             `json:"unreadable,omitempty"`
-	Error      string           `json:"error,omitempty"`
+	Provider     string           `json:"provider,omitempty"`
+	Active       bool             `json:"active"`
+	RecordedAt   *time.Time       `json:"recordedAt,omitempty"`
+	Loop         string           `json:"loop,omitempty"`
+	Account      string           `json:"account,omitempty"`
+	AccountLabel string           `json:"accountLabel,omitempty"`
+	Evidence     *evidence.Detail `json:"evidence,omitempty"`
+	Unreadable   bool             `json:"unreadable,omitempty"`
+	Error        string           `json:"error,omitempty"`
+}
+
+func shownAccount(id, label string) string {
+	if label != "" {
+		return label
+	}
+	return id
+}
+
+func accountLabelIn(dir, id string) string {
+	if id == "" {
+		return ""
+	}
+	f, err := accounts.Load(dir)
+	if err != nil {
+		return ""
+	}
+	if e := accounts.Find(&f, id); e != nil {
+		return e.Label
+	}
+	return ""
+}
+
+func (r providerRestrictionStatus) onAccount() string {
+	if r.Account == "" {
+		return ""
+	}
+	return ", refused on account " + shownAccount(r.Account, r.AccountLabel)
 }
 
 func agentCanonicalProvider(a config.Agent) string {
@@ -114,10 +142,12 @@ func describeProviderRestriction(a config.Agent) *providerRestrictionStatus {
 	}
 	at := r.RecordedAt.UTC()
 	return &providerRestrictionStatus{
-		Provider:   r.Provider,
-		Active:     true,
-		RecordedAt: &at,
-		Loop:       r.Loop,
-		Evidence:   r.Evidence,
+		Provider:     r.Provider,
+		Active:       true,
+		RecordedAt:   &at,
+		Loop:         r.Loop,
+		Account:      r.Account,
+		AccountLabel: accountLabelIn(dir, r.Account),
+		Evidence:     r.Evidence,
 	}
 }

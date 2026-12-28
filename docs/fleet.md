@@ -51,7 +51,8 @@ Within a single supervised loop on one [device](glossary.md), each
   (`#1299`, `TOS1`, fixture-tested), a `restricted` error on a known canonical
   provider also records a [provider-wide restriction hold](accounts-and-provider-terms.md#provider-wide-restriction-holds)
   so other loops on that provider hold on their next check until a person clears
-  it.
+  it. From v0.7.0 (fixture-tested), a refusal about one account's plan or
+  billing [holds only that account](operations.md#a-plan-or-billing-refusal-holds-one-account).
 - **Route health and switching.** Scheduled and pre-handoff probes confirm a
   candidate before relying on it. On a proven usage limit (or configured
   `switch_at` threshold), the loop moves to the next eligible route and returns
@@ -112,7 +113,9 @@ them with each other. A coordinator or person still owns four areas:
 - Approving installations, binary upgrades, releases, and external
   publications.
 - Resolving account restrictions with the provider and clearing local
-  provider-wide holds from an ordinary terminal (`looptender accounts clear-restriction`).
+  provider-wide holds from an ordinary terminal (`looptender accounts clear-restriction`),
+  and fixing an account's plan or billing and clearing its hold
+  (`looptender accounts clear-hold`).
 - Running live verification. Offline tests with stand-in agents and fictional
   fixtures check source logic, never live provider behavior, installed builds,
   or production acceptance ([availability and verification](availability.md)).

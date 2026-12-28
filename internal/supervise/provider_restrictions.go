@@ -26,6 +26,7 @@ func (t *tick) loadProviderRestrictions() {
 	if t.opts.ProviderRestrictionsDir == "" {
 		return
 	}
+	t.loadAccountHolds()
 	f, err := accounts.LoadProviderRestrictions(t.opts.ProviderRestrictionsDir)
 	if err != nil {
 		t.providerRestrictionsErr = err
@@ -47,6 +48,58 @@ func (t *tick) providerRestricted(provider string) bool {
 	}
 	_, ok := accounts.ProviderRestrictionFor(t.providerRestrictions, provider)
 	return ok
+}
+
+func (t *tick) loadAccountHolds() {
+	f, err := accounts.LoadAccountHolds(t.opts.ProviderRestrictionsDir)
+	if err != nil {
+		t.accountHoldsErr = err
+		t.warn("account-holds.json could not be read, so nothing is sent until it is fixed: %v", err)
+		return
+	}
+	t.accountHolds = f
+}
+
+func (t *tick) accountHeld(a config.Agent) bool {
+	if t.opts.ProviderRestrictionsDir == "" {
+		return false
+	}
+	if t.accountHoldsErr != nil {
+		return true
+	}
+	_, ok := t.accountHolds.Holds[a.Account]
+	return ok
+}
+
+func (t *tick) routeHold(a config.Agent) string {
+	switch {
+	case t.providerRestricted(routeProvider(a)):
+		return "provider restricted"
+	case t.accountHeld(a):
+		return "account held"
+	}
+	return ""
+}
+
+func (t *tick) recordRestriction(agent config.Agent, obs decide.Observation, acknowledged bool) {
+	if decide.RestrictionScope(obs.ErrorClass, obs.Evidence, agent.Account != "") != decide.HoldAccount {
+		t.recordProviderRestriction(agent, obs)
+		return
+	}
+	if t.opts.DryRun || t.opts.ProviderRestrictionsDir == "" || obs.State != decide.Error || acknowledged {
+		return
+	}
+	ev := evidence.Clean(obs.Evidence)
+	if err := accounts.RecordAccountHold(t.opts.ProviderRestrictionsDir, accounts.AccountHold{
+		Account:    agent.Account,
+		Provider:   routeProvider(agent),
+		RecordedAt: t.now,
+		Loop:       t.loop.Name,
+		Evidence:   &ev,
+		SetBy:      accounts.HoldSetBySignal,
+	}); err != nil {
+		t.warn("the hold on the refused account could not be recorded, so other loops on it are not held yet: %v", err)
+	}
 }
 
 func (t *tick) recordProviderRestriction(agent config.Agent, obs decide.Observation) {
@@ -77,8 +130,9 @@ func (t *tick) recordProviderRestriction(agent config.Agent, obs decide.Observat
 		RecordedAt: t.now,
 		Loop:       t.loop.Name,
 		Evidence:   ev,
+		Account:    agent.Account,
 	}); err != nil {
-		t.warn("provider restriction for %s could not be recorded: %v", prov, err)
+		t.warn("provider restriction for %s could not be fully recorded: %v", prov, err)
 		return
 	}
 	t.noteRestrictionRecorded(&state.RestrictionRecorded{Target: t.res.Target, Turn: turn, At: t.now})
@@ -94,7 +148,7 @@ func (t *tick) filterRestrictedSummary(summary health.Summary) health.Summary {
 	if t.opts.ProviderRestrictionsDir == "" || t.fb == nil {
 		return summary
 	}
-	if t.providerRestrictionsErr == nil && len(t.providerRestrictions.Restrictions) == 0 {
+	if t.providerRestrictionsErr == nil && t.accountHoldsErr == nil && len(t.providerRestrictions.Restrictions) == 0 && len(t.accountHolds.Holds) == 0 {
 		return summary
 	}
 	filtered := health.Summary{
@@ -105,7 +159,7 @@ func (t *tick) filterRestrictedSummary(summary health.Summary) health.Summary {
 	}
 	for _, id := range summary.Eligible {
 		c, ok := t.fb.Find(id)
-		if !ok || t.providerRestricted(routeProvider(c.Agent)) {
+		if !ok || t.routeHold(c.Agent) != "" {
 			continue
 		}
 		filtered.Eligible = append(filtered.Eligible, id)
@@ -113,7 +167,7 @@ func (t *tick) filterRestrictedSummary(summary health.Summary) health.Summary {
 	keys := map[string]bool{}
 	for _, id := range summary.Healthy {
 		c, ok := t.fb.Find(id)
-		if !ok || t.providerRestricted(routeProvider(c.Agent)) {
+		if !ok || t.routeHold(c.Agent) != "" {
 			continue
 		}
 		filtered.Healthy = append(filtered.Healthy, id)

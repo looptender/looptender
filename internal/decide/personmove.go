@@ -19,6 +19,7 @@ const (
 	MoveSkipOnce           MoveVerdict = "skip_once"
 	MoveDeclined           MoveVerdict = "declined"
 	MoveProviderRestricted MoveVerdict = "provider_restricted"
+	MoveAccountHeld        MoveVerdict = "account_held"
 	MoveNewThreadPending   MoveVerdict = "new_thread_pending"
 	MoveNewThreadCap       MoveVerdict = "new_thread_cap"
 	MoveNewThreadSpacing   MoveVerdict = "new_thread_spacing"
@@ -46,6 +47,8 @@ type MoveInput struct {
 	DeclineHeld              bool
 	ProviderRestricted       bool
 	TargetProviderRestricted bool
+	AccountHeld              bool
+	TargetAccountHeld        bool
 	NewThread                bool
 	NewThreadPending         bool
 	NewThreadGate            NewThreadVerdict
@@ -75,6 +78,8 @@ func PersonMove(in MoveInput) MoveVerdict {
 		return MoveDeclined
 	case in.ProviderRestricted || in.TargetProviderRestricted:
 		return MoveProviderRestricted
+	case in.AccountHeld || in.TargetAccountHeld:
+		return MoveAccountHeld
 	case in.Decided != None && in.Decided != Wake && in.Decided != Nudge:
 		return MoveCheckHeld
 	case in.SkipHandoffOnce:
@@ -121,6 +126,8 @@ func (v MoveVerdict) Reason(route string) string {
 		return "the provider refused or restricted this loop, which a move never works around; nothing moved"
 	case MoveProviderRestricted:
 		return "that route's provider is under a provider-wide restriction, which a move never works around; nothing moved"
+	case MoveAccountHeld:
+		return "an account this move leaves or reaches is held after a plan or billing refusal, or the record of held accounts cannot be read; nothing moved"
 	case MoveNewThreadPending:
 		return "a BB thread creation with an unknown outcome is on record; nothing moved"
 	case MoveNotIssued:

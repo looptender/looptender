@@ -319,6 +319,9 @@ type tick struct {
 	providerRestrictions     accounts.ProviderRestrictionsFile
 	providerRestrictionsErr  error
 	providerRestrictedName   string
+	accountHolds             accounts.AccountHoldsFile
+	accountHoldsErr          error
+	refusedAccount           string
 }
 
 func (t *tick) warn(format string, a ...any) {
@@ -1056,13 +1059,24 @@ func (t *tick) run() error {
 	}
 	in.AfterDecline = !t.st.DeclineHeldAt.IsZero()
 	in.DeclineAcknowledged = restricted && t.st.DeclineHeldTarget == target
+	if restricted {
+		t.refusedAccount = agent.Account
+	}
 	in.ProviderRestrictionUnreadable = t.providerRestrictionsErr != nil
 	currentProv := routeProvider(agent)
 	in.ProviderRestricted = t.providerRestrictionsErr == nil && t.providerRestricted(currentProv)
 	if in.ProviderRestricted {
 		t.providerRestrictedName = currentProv
+		if r, ok := accounts.ProviderRestrictionFor(t.providerRestrictions, currentProv); ok {
+			t.refusedAccount = r.Account
+		}
 	}
-	t.recordProviderRestriction(agent, obs)
+	in.AccountHoldsUnreadable = t.accountHoldsErr != nil
+	in.AccountHeld = t.accountHoldsErr == nil && t.accountHeld(agent)
+	if in.AccountHeld {
+		t.refusedAccount = agent.Account
+	}
+	t.recordRestriction(agent, obs, in.DeclineAcknowledged)
 	if ctl.Question != nil && !t.opts.DryRun {
 		t.withdrawQuestion(ctl.Question.ID)
 	}
@@ -1524,7 +1538,7 @@ func (t *tick) scheduledProbes(active, activeGroup string) (ran int) {
 		return 0
 	}
 	for _, c := range t.fb.Candidates {
-		if c.ID == active || (activeGroup != "" && c.Group == activeGroup) || probeSpends(c) || t.providerRestricted(routeProvider(c.Agent)) {
+		if c.ID == active || (activeGroup != "" && c.Group == activeGroup) || probeSpends(c) || t.routeHold(c.Agent) != "" {
 			continue
 		}
 		due, _ := t.reg.Due(c, t.fb.Probe, t.now)
@@ -1611,8 +1625,8 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 				continue
 			}
 			c, _ := t.fb.Find(id)
-			if t.providerRestricted(routeProvider(c.Agent)) {
-				note.Skipped = append(note.Skipped, id+": provider restricted")
+			if why := t.routeHold(c.Agent); why != "" {
+				note.Skipped = append(note.Skipped, id+": "+why)
 				continue
 			}
 			if g := t.meteredGate(id); g != nil && g.Hold {
@@ -1652,8 +1666,8 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 			continue
 		}
 		c, _ := t.fb.Find(id)
-		if t.providerRestricted(routeProvider(c.Agent)) {
-			note.Skipped = append(note.Skipped, id+": provider restricted")
+		if why := t.routeHold(c.Agent); why != "" {
+			note.Skipped = append(note.Skipped, id+": "+why)
 			continue
 		}
 		if g := t.meteredGate(id); g != nil && g.Hold {
@@ -1964,8 +1978,8 @@ func (t *tick) switchBackReady(target string) bool {
 func (t *tick) routesAbove(target string) []decide.ReturnRoute {
 	first := t.returnRoute(state.Primary)
 	switch {
-	case t.providerRestricted(routeProvider(t.loop.Agent)):
-		first.Skip = "provider restricted"
+	case t.routeHold(t.loop.Agent) != "":
+		first.Skip = t.routeHold(t.loop.Agent)
 	case probeSpends(t.loop.PrimaryCandidate()):
 		first.Skip = MeteredNoProbe
 	}
@@ -1986,8 +2000,8 @@ func (t *tick) routesAbove(target string) []decide.ReturnRoute {
 		switch {
 		case c.Disabled:
 			r.Skip = "disabled"
-		case t.providerRestricted(routeProvider(c.Agent)):
-			r.Skip = "provider restricted"
+		case t.routeHold(c.Agent) != "":
+			r.Skip = t.routeHold(c.Agent)
 		case isNewThread(c):
 			r.Skip = "starts a new conversation"
 		case probeSpends(c):
@@ -2444,6 +2458,15 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			if t.providerRestrictedName != "" {
 				data["provider"] = t.providerRestrictedName
 			}
+		}
+		if d.Reason == decide.AccountHeldReason {
+			data["hold"] = "account_held"
+		}
+		if d.Reason == decide.AccountHoldsUnreadableReason {
+			data["hold"] = "account_holds_unreadable"
+		}
+		if (d.Reason == decide.RestrictedReason || d.Reason == decide.ProviderRestrictedReason || d.Reason == decide.AccountHeldReason) && t.refusedAccount != "" {
+			data["account"] = t.refusedAccount
 		}
 		if d.Reason == decide.ProviderRestrictionUnreadableReason {
 			data["hold"] = "provider_restriction_unreadable"

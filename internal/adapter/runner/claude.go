@@ -46,6 +46,7 @@ var claudeSpec = &Spec{
 			ev.Code = stream.code
 			ev = evidence.Clean(ev)
 		}
+		ev.Code = evidence.Code(decide.WidestRestrictionCode(ev.Code, stream.code))
 		var resetsAt *time.Time
 		if !completed && class == decide.ErrRateLimit && stream.resetsAt != nil {
 			t := stream.resetsAt.UTC()
@@ -470,7 +471,7 @@ type claudeStreamError struct {
 func (e *claudeStreamError) merge(class decide.ErrorClass, code, detail string, resetsAt *time.Time) {
 	prev := e.class
 	next := adapter.Prefer(prev, class)
-	if next != prev || (e.code == "" && code != "") {
+	if next != prev || (e.code == "" && code != "") || (next == class && decide.WidestRestrictionCode(e.code, code) != e.code) {
 		e.class = next
 		if next == class {
 			e.code = code
@@ -626,6 +627,7 @@ func (r ClaudeResult) evidence(st Status) evidence.Detail {
 	if evidence.Code(d.Code) == "unavailable" {
 		d.Code = r.Subtype
 	}
+	d.Code = decide.WidestRestrictionCode(d.Code, r.TerminalReason, r.APIError, r.Subtype)
 	switch v := r.APIErrorStatus.(type) {
 	case float64:
 		if v >= 100 && v <= 599 && v == float64(int(v)) {
@@ -635,7 +637,7 @@ func (r ClaudeResult) evidence(st Status) evidence.Detail {
 		if n, err := strconv.Atoi(v); err == nil {
 			d.HTTPStatus = evidence.Number(n)
 		} else if evidence.Code(v) != "unavailable" {
-			d.Code = v
+			d.Code = decide.WidestRestrictionCode(v, d.Code)
 		}
 	}
 	return evidence.Clean(d)

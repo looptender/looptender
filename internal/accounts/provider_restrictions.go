@@ -11,11 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	evdetail "github.com/looptender/looptender/internal/evidence"
 	"github.com/looptender/looptender/internal/lock"
-	"github.com/looptender/looptender/internal/snapshot"
 )
 
 const (
@@ -51,6 +49,7 @@ type ProviderRestriction struct {
 	RecordedAt time.Time        `json:"recordedAt"`
 	Loop       string           `json:"loop,omitempty"`
 	Evidence   *evdetail.Detail `json:"evidence,omitempty"`
+	Account    string           `json:"-"`
 }
 
 type ProviderRestrictionsFile struct {
@@ -71,26 +70,12 @@ func LoadProviderRestrictions(dir string) (ProviderRestrictionsFile, error) {
 	if checkDir(dir) != nil {
 		return ProviderRestrictionsFile{}, ErrInvalid
 	}
-	p := filepath.Join(dir, ProviderRestrictionsFileName)
-	st, err := snapshot.LstatRecord(p)
-	if errors.Is(err, os.ErrNotExist) {
-		return ProviderRestrictionsFile{SchemaVersion: providerRestrictionsSchema, Restrictions: map[string]ProviderRestriction{}}, nil
-	}
-	if err != nil || !config.PrivateFile(st) || st.Mode()&os.ModeSymlink != 0 || st.Size() > maxProviderRestrictionsBytes {
-		return ProviderRestrictionsFile{}, ErrInvalid
-	}
-	opened, err := snapshot.OpenRecord(p)
+	raw, found, err := readHoldRecord(filepath.Join(dir, ProviderRestrictionsFileName))
 	if err != nil {
 		return ProviderRestrictionsFile{}, ErrInvalid
 	}
-	defer opened.Close()
-	info, err := opened.Stat()
-	if err != nil || !config.PrivateFile(info) || info.Size() > maxProviderRestrictionsBytes {
-		return ProviderRestrictionsFile{}, ErrInvalid
-	}
-	raw, err := io.ReadAll(io.LimitReader(opened, maxProviderRestrictionsBytes+1))
-	if err != nil || len(raw) > maxProviderRestrictionsBytes {
-		return ProviderRestrictionsFile{}, ErrInvalid
+	if !found {
+		return ProviderRestrictionsFile{SchemaVersion: providerRestrictionsSchema, Restrictions: map[string]ProviderRestriction{}}, nil
 	}
 	var f ProviderRestrictionsFile
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -112,6 +97,7 @@ func LoadProviderRestrictions(dir string) (ProviderRestrictionsFile, error) {
 			f.Restrictions[k] = r
 		}
 	}
+	nameRestrictedAccounts(dir, f)
 	return f, nil
 }
 
@@ -144,7 +130,8 @@ func RecordProviderRestriction(dir string, r ProviderRestriction) error {
 		cleaned := evdetail.Clean(*r.Evidence)
 		r.Evidence = &cleaned
 	}
-	if existing, ok := f.Restrictions[prov]; ok {
+	existing, recorded := f.Restrictions[prov]
+	if recorded {
 		if !existing.RecordedAt.IsZero() {
 			r.RecordedAt = existing.RecordedAt
 		}
@@ -163,7 +150,13 @@ func RecordProviderRestriction(dir string, r ProviderRestriction) error {
 	if err != nil || len(raw) > maxProviderRestrictionsBytes {
 		return ErrInvalid
 	}
-	return control.WritePrivateFile(filepath.Join(dir, ProviderRestrictionsFileName), append(raw, '\n'))
+	if err := control.WritePrivateFile(filepath.Join(dir, ProviderRestrictionsFileName), append(raw, '\n')); err != nil {
+		return err
+	}
+	if recorded {
+		return nil
+	}
+	return saveRestrictedAccount(dir, r)
 }
 
 func ClearProviderRestriction(dir, provider string) (ProviderRestriction, bool, error) {
@@ -200,5 +193,6 @@ func ClearProviderRestriction(dir, provider string) (ProviderRestriction, bool, 
 	if err := control.WritePrivateFile(filepath.Join(dir, ProviderRestrictionsFileName), append(raw, '\n')); err != nil {
 		return ProviderRestriction{}, false, ErrInvalid
 	}
+	forgetRestrictedAccount(dir, prov)
 	return existing, true, nil
 }

@@ -161,6 +161,8 @@ type Input struct {
 
 	ProviderRestricted            bool
 	ProviderRestrictionUnreadable bool
+	AccountHeld                   bool
+	AccountHoldsUnreadable        bool
 
 	MeteredTurn *SpendGate
 	MeteredMove *SpendGate
@@ -558,6 +560,12 @@ func decideRules(in Input) Decision {
 	}
 	if in.ProviderRestricted {
 		return Decision{Action: AwaitUser, Reason: ProviderRestrictedReason, ProviderRestricted: true}
+	}
+	if in.AccountHoldsUnreadable {
+		return Decision{Action: AwaitUser, Reason: AccountHoldsUnreadableReason}
+	}
+	if in.AccountHeld {
+		return Decision{Action: AwaitUser, Reason: AccountHeldReason}
 	}
 	if len(o.AwaitingChildren) > 0 {
 		return Decision{Action: AwaitUser, Reason: "children waiting on a person (pending interaction): " + strings.Join(o.AwaitingChildren, ", ")}

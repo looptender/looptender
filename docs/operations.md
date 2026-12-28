@@ -1699,6 +1699,7 @@ When the loop is on a fallback and the primary's switch-back probe is refused or
 
 **Fixture-tested only.** An account restriction is about the person, not a single login. When any non-dry-run check observes `restricted` on a route with a known provider, looptender atomically records that canonical provider (for example `claude` and `claude-code` map to `claude-code`, `codex` to `codex`, `antigravity` to `antigravity`, `cursor` to `cursor`) in `provider-restrictions.json` (`0600`, metadata-only) inside the accounts directory alongside `accounts.json`.
 
+- **One exception, from v0.7.0:** a refusal about one account's plan or billing [holds only that account](#a-plan-or-billing-refusal-holds-one-account).
 - **Every route on that provider holds:** on their next check, other loops on the same canonical provider (even on a different login) hold for a person (`await_user`, reason `provider restricted — held for a person`) without waking, re-prompting, retrying, or handing off.
 - **Other providers stay unaffected, and never move onto the restricted provider:** loops on a different provider keep running normally, while fallback selection, switch-back, scheduled probes, and person moves skip any route on a restricted provider.
 - **Controls still win:** `stop` and `pause` win over a provider-wide restriction hold on the next check.
@@ -1708,6 +1709,30 @@ When the loop is on a fallback and the primary's switch-back probe is refused or
   - BB names the failed turn, so a new one is told apart by its name. Other routes that report a restriction do not: there, a refusal counts as the same turn until Looptender sends to the session or a check sees it in another state. A turn someone starts by hand and that is refused between two checks is then not recorded; the loop's next refused turn after a send is.
   - The memory is `restriction-recorded.json` in the loop's state directory. If it is missing or unreadable, as for a restriction recorded before the upgrade, the turn is recorded again and the provider holds.
 - **Visibility:** `looptender status` prints a `provider:` line and `status --json` includes `providerRestriction` whenever the active route's provider is restricted or `provider-restrictions.json` is unreadable.
+- **Which account was refused (from v0.7.0):** when the refused route states its `account`, the record keeps it. The `provider:` line adds `refused on account <name>`, `providerRestriction` gains `account` and `accountLabel`, and the `await_user` report of every loop it holds carries the account's catalog ID as `account`. The account is kept in `account-holds.json`, not in `provider-restrictions.json`, because an earlier release refuses a file with a field it does not know. A route that states no account names none. The hold still covers the whole provider.
+
+#### A plan or billing refusal holds one account
+
+**From v0.7.0, fixture-tested only.** No provider's real answer has been captured. A plan or billing refusal is still `restricted`: the loop that saw it holds at once, it is never a limit, and it never causes a handoff, a retry or a probe. What changes is how far the hold reaches.
+
+The hold covers one account, instead of the whole provider, only when all of these are true:
+
+- the refusal's structured code is on a closed list, which today holds one code, `billing_error`;
+- the refused route states its `account`;
+- nothing else on that turn names a wider restriction or a policy block, such as HTTP 403 or `account_on_hold`;
+- the code was not mapped by a person's own [agent definition](configuration.md).
+
+Everything else that is `restricted` holds the whole provider, as above. To let a plan or billing refusal hold one account, state the `account` on the route.
+
+- **Held:** the loop that saw the refusal, and on their next check all loops whose current route states the same account. They hold for a person (`await_user`, reason `account held: the provider refused it for a plan or billing reason`, `hold: account_held` in the report) and send nothing. They do not move to their other routes, even healthy ones; `retarget` is a move a person makes.
+- **Skipped:** routes that state the held account, as fallback candidates, for switch-back, for scheduled probes and for a person's move.
+- **Carries on:** loops on the provider's other accounts, and loops on routes that state no account.
+- **Controls still win:** `stop` and `pause` win on the next check.
+- **The record:** `account-holds.json` (`0600`, metadata only) in the accounts directory. A dry run never writes it. If it cannot be read, every loop holds until a person fixes it. An earlier release ignores it, so after a rollback account holds stop holding, and a loop that meets the refusal again holds the whole provider.
+- **To clear:** fix the plan or billing with the provider. Then, from an ordinary terminal outside BB and supervised sessions, run `looptender accounts clear-hold --account <id>`, and after that `looptender resume` for each held loop. Nothing clears it automatically. Clear before you resume: a loop resumed first holds again.
+- **Visibility:** `looptender status` prints an `account:` line with the account's name, since when, and the command that clears it; `status --json` includes `accountHold`. Both appear when the current route's account is held or the record cannot be read.
+
+The account is the one the route states. Looptender does not check it against the sign-in of a BB thread, and with the [account router](design/router.md) on, the refused subscription can be another one.
 
 #### The question
 

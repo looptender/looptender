@@ -1218,15 +1218,7 @@ func (c *Config) Validate() error {
 
 var ErrorClasses = []string{"none", "rate_limit", "auth", "restricted", "refused", "overloaded", "network", "unknown"}
 
-func DeclinedCode(code string) string {
-	switch strings.ToLower(strings.TrimSpace(code)) {
-	case "403", "restricted", "permission_denied", "permission_error", "forbidden", "oauth_org_not_allowed", "account_on_hold", "billing_error":
-		return "restricted"
-	case "refused", "refusal", "policy", "cyberpolicy", "misalignmentpolicyviolation":
-		return "refused"
-	}
-	return ""
-}
+func DeclinedCode(code string) string { return string(decide.DeclinedCode(code)) }
 
 func DeclinedClass(class string) bool { return class == "restricted" || class == "refused" }
 
