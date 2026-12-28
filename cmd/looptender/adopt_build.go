@@ -128,6 +128,7 @@ type buildAdopter struct {
 	skip, noted      map[string]bool
 	known            map[state.FileIdentity]string
 	run              func(ctx context.Context, c *adoptCandidate, args ...string) ([]byte, int, error)
+	jsonChecks       bool
 	exec             func(c *adoptCandidate, argv []string, env []string, keep []*os.File) error
 	dirs             func(dirs []string) string
 	ready            func(lease *ownerLease) string
@@ -349,6 +350,7 @@ type adoptPayload struct {
 	DaemonLastPassStartedAt *time.Time   `json:"daemonLastPassStartedAt,omitempty"`
 	DaemonLastPassAt        *time.Time   `json:"daemonLastPassAt,omitempty"`
 	ConfigArg               bool         `json:"configArg,omitempty"`
+	JSONChecks              bool         `json:"jsonChecks,omitempty"`
 }
 
 const adoptPayloadLimit = 32 << 10
@@ -479,7 +481,7 @@ func (a *buildAdopter) atSafePoint(ctx context.Context, cfg *config.Config, leas
 		thread, generation = lease.thread, lease.generation
 	}
 	payload := adoptPayload{Config: a.cfgPath, Loop: a.loop, StateDir: a.stateDir, Mode: a.mode, LockFD: uint64(fd), From: a.from, FromSHA: from.SHA256, FromLabel: from.Label,
-		ExpectSHA: c.sha, OwnerThread: thread, OwnerGeneration: generation, ExpectedStateDir: a.expectedStateDir, ConfigArg: adoptConfigArg()}
+		ExpectSHA: c.sha, OwnerThread: thread, OwnerGeneration: generation, ExpectedStateDir: a.expectedStateDir, ConfigArg: adoptConfigArg(), JSONChecks: a.jsonChecks}
 	if adoptConfigArg() {
 		payload.DaemonStartedAt, payload.DaemonLastPassStartedAt, payload.DaemonLastPassAt = optionalTime(a.monitor.StartedAt()), optionalTime(a.monitor.LastPassStartedAt()), optionalTime(a.monitor.LastPassAt())
 		payload.DiskEpisode = a.disk.episode()
@@ -572,6 +574,9 @@ func (p adoptPayload) run(e env) int {
 	if p.Mode == "background" {
 		e.stdout, e.stderr = io.Discard, io.Discard
 	}
+	if p.Mode == "foreground" && !p.JSONChecks {
+		e = plainChecks(e)
+	}
 	returning := p.Returning != ""
 	cfg, err := config.Load(p.Config)
 	for deadline := time.Now().Add(adoptReturnConfigWait); err != nil && returning && time.Now().Before(deadline); {
@@ -631,6 +636,7 @@ func (p adoptPayload) run(e env) int {
 	}
 	defer daemonLock.Release()
 	a := newBuildAdopter(p.Config, p.StateDir, p.Mode, p.ExpectedStateDir, daemonLock)
+	a.jsonChecks = p.JSONChecks
 	if adoptConfigArg() {
 		a.diskSeed = p.DiskEpisode.watch()
 	}

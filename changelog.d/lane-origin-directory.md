@@ -1,1 +1,0 @@
-- With lane Git enabled, Looptender now reads `origin` from the correct repository even when its Git folder name ends in whitespace.

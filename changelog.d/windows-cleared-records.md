@@ -1,1 +1,0 @@
-- On Windows, a record Looptender clears (for example a usage limit that has passed, a deferral, an agent that reads again, or a named memory directory) now reads as absent. It used to read as unreadable from then on, which kept a warning up or refused a lane until a person cleared the leftover marker file.

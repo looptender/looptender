@@ -140,7 +140,7 @@ type savingsEstimate struct {
 var savingsSendKinds = state.ActivitySendKinds
 
 var savingsReasonTexts = map[string]string{
-	"idle_unchanged": "the session was idle and nothing had changed",
+	"idle_unchanged": "the session was idle and no commit or tracked-file change was seen (untracked files are not counted)",
 	"network_down":   "the network was down",
 	"unavailable":    "no reason was recorded",
 	"other":          "a reason outside the fixed vocabulary",

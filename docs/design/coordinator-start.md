@@ -47,7 +47,7 @@ The form has a free-text **Loop name** field (`setup-panel.tsx:701`).
 | First value | `bb-` and the thread ID, until the thread is read | `setup-panel.tsx:70`, `setup-contract.ts:230` |
 | Then | BB's own thread title, such as "Set up the notes repository" | `setup-panel.tsx:121`, `setup-contract.ts:244` |
 | When continuing a loop | The thread's title, unless it starts with "Continue from"; then the earlier loop's name | `setup-contract.ts:250` |
-| Loop ID | Made from whatever is in the name field. A trailing model or provider word is dropped. A taken ID gets the provider, then a number | `setup-contract.ts:261`, `:313`, `:334` |
+| Loop ID | Made from whatever is in the name field. A trailing model or provider word is dropped. A taken ID gets a number (before v0.7.0: the provider, then a number) | `setup-contract.ts:261`, `:313`, `:334` |
 | Checks | Printable, at most 80 characters, and an ID can be made from it | `setup-panel.tsx:159` |
 | Thread title | Not changed for a new loop. Only the **Continue existing** checklist can rename the thread | `setup-controller.ts:346`, `handoff-workflow-controller.ts:254` |
 
@@ -61,7 +61,7 @@ becomes the permanent ID `example-nots-coordinator`.
 | Way | Thread title | Loop name | Loop ID | Where the thread lands |
 | --- | --- | --- | --- | --- |
 | **Add to Looptender**, new loop | Unchanged | Typed, or BB's title | From the name, or typed in Options | Moved to the "Looptender" section once the setup is saved (`server.ts:828`) |
-| **Continue existing**, **Continue here** | Optional rename step | Inherited, or the thread's title | Earlier ID plus the provider, then a number (`setup-contract.ts:361`) | As above |
+| **Continue existing**, **Continue here** | Optional rename step | Inherited, or the thread's title | Earlier ID without a trailing provider, plus a number (before v0.7.0: plus the provider, then a number) (`setup-contract.ts:361`) | As above |
 | **New thread** screen switch | BB's title, made from the first message | Follows the BB title | Folder name plus 4 random characters (`new-thread-contract.ts:65`) | As above |
 | The agent's add tool | Unchanged | Follows the BB title | The agent's choice, or folder plus 4 characters (`agent-add.ts:60`) | As above |
 | Approved handoff, in the panel or Studio | Optional rename step afterwards | From the request, else inherited (`panel_handoff_approvals.go:656`) | From the request | **Not placed.** Only the plugin's own create step places a thread |
@@ -157,8 +157,11 @@ claim there are none. `init` still refuses a taken ID.
 
 **Why the ID has no provider.** A loop can move to another provider and its ID
 cannot change. An ID ending in `-codex` would be wrong after the first move.
-Today's code does add the provider to a successor's ID; that stops for
-coordinators.
+Until v0.7.0 the plugin added the provider to a successor's ID and to a new ID
+that was taken. From v0.7.0 no new ID holds a provider or a model: a taken ID
+gets a number, a successor whose earlier ID does not follow the rule gets
+`project-coordinator` again, and a provider's name stays only where it is part
+of the project's own name. IDs that exist are not changed.
 
 **When the provider changes.** A BB thread never changes provider, so its title
 stays right. A loop can, so in slice 3 Looptender stores the name without the

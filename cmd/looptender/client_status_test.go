@@ -320,3 +320,24 @@ func TestClientStatusCarriesTheTargetsProviderAndAMove(t *testing.T) {
 		t.Fatal("an ordinary hold reads as moved")
 	}
 }
+
+func TestClientStatusTextShowsTheShownNameAboveTheLoopID(t *testing.T) {
+	dir, entry := clientFixture(t)
+	text := func() string {
+		var out, errs bytes.Buffer
+		run(context.Background(), []string{"client", "status", "--directory", dir, "--id", entry.ID, "--offline"}, &out, &errs)
+		return out.String()
+	}
+	if plain := text(); !strings.Contains(plain, "\nloop: "+entry.Loop+"\n") || strings.Contains(plain, "\nname: ") {
+		t.Fatalf("a loop with no shown name goes by its ID alone: %s", plain)
+	}
+	if err := os.MkdirAll(entry.StateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.SaveDisplayName(entry.StateDir, "Example line of work", state.DisplayNameSet, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if named := text(); !strings.Contains(named, "\nname: Example line of work\nloop: "+entry.Loop+"\n") {
+		t.Fatalf("the shown name is missing above the loop ID: %s", named)
+	}
+}

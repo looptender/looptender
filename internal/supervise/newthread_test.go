@@ -758,3 +758,22 @@ func TestAnIdleUsageLimitWithRunningChildrenWaitsAndCreatesNoThread(t *testing.T
 		t.Fatalf("once the children finish the limit applies: %+v", res)
 	}
 }
+
+func TestANewThreadHandoffKeepsTheLoopIDAndNamesNoProvider(t *testing.T) {
+	w, _, f := newThreadWorld(t)
+	name, dir := w.cfg.Loop.Name, w.cfg.Loop.StateDir
+	res := mustThreadTick(t, w, f, t0)
+	if res.Action != "handoff" || len(f.spawned) != 1 || f.spawned[0].Provider != "claude-code" {
+		t.Fatalf("%+v spawned=%+v", res, f.spawned)
+	}
+	if w.cfg.Loop.Name != name || w.cfg.Loop.StateDir != dir {
+		t.Fatalf("the loop became %q in %q", w.cfg.Loop.Name, w.cfg.Loop.StateDir)
+	}
+	if st, err := state.Load(w.dir); err != nil || st.Target() != "claude-other" {
+		t.Fatalf("the loop's own state folder does not hold the handoff: %v", err)
+	}
+	title := f.spawned[0].Title
+	if !strings.HasPrefix(title, "keepgoing: "+name+" (continued, ") || strings.Contains(strings.ToLower(title), "claude") || strings.Contains(title, "example-model") {
+		t.Fatalf("title %q", title)
+	}
+}

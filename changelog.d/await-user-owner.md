@@ -1,1 +1,0 @@
-- After saving a question on an owned loop, `await-user` warns if it cannot verify the caller as the owner or cannot save or read back the withdrawal record. The checks for withdrawal and resume are unchanged.

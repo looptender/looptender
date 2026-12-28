@@ -116,7 +116,10 @@ internal/testexec           test-only installer for shell stand-in CLIs; see tes
 internal/testaccess         test-only privacy check and read-only folder that work on Windows too; see testing.md
 internal/testkill           test-only way to kill a process and recognise that it was killed, on Windows too; see testing.md
 internal/testnpm            test-only stand-in for a program npm installed, a `.cmd` file on Windows, and the check that every outside program is started through winbatch; see testing.md
+internal/testask            test-only stand-in for the provider program of an Ask turn: it reads Ask's tools through the turn's own server, starts a program that outlives it, and can load another tool or keep running
 internal/winbatch           how a batch file, a person's or one npm installed, is started on Windows, so that `cmd.exe` keeps the path and each argument in one piece and runs nothing else; refuses what cannot be passed; no effect elsewhere
+internal/proctree           starts a program so that everything it starts ends with it: on Windows a job the program joins before it runs; elsewhere a plain start
+internal/owneronly          a temporary folder only its owner, and on Windows the system and administrators, can open; and whether another account can change a file on Windows
 internal/scenario           test-only scenario suite that drives the built binary, and its stand-in for bb, claude and codex; see testing.md
 internal/daemoninfo         private loopback diagnostics and authenticated shutdown transport for a running daemon
 internal/netretry           retry only while the network is down
@@ -355,6 +358,7 @@ Runtime records live in `state_dir`, outside any repository. Managed service def
 | `check-executable.json` | the check | private path/build and executable identity, separate from status; written only when changed |
 | `state.json` | the tool | fingerprint, last progress, last send, re-prompt budget, active target, retry/recovery stall grace, last check decision/outcome and build label; latest returned automatic prompt provenance |
 | `network-wake.json` | the tool | present only while the [connectivity check is set aside for idle wakes](operations.md#idle-wakes-and-the-network): a version and the time; removed once the check passes; outside the state format, so an older build ignores it |
+| `network-seen.json` | the tool | present only while an outage is on record: a version and the time a check last found the network down, shown by `status` for [a held loop](operations.md#a-held-loop-and-a-recorded-outage); outside the state format, so an older build ignores it |
 | `admission.json` | the tool | active per-computer load deferral record (since, last check, level, threshold, reason); removed when load admits again |
 | `health.json` | the tool | probe evidence, the latest usage reading and its history per candidate |
 | `route-current.yaml` | the tool | for a loop that follows the [standard route list](routes.md): the template of the route it is on (never the loop's environment), so it can stay there if the list changes or cannot be read |

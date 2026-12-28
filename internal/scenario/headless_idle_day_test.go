@@ -90,7 +90,7 @@ func runHeadlessIdleDay(t *testing.T, cli string, day idleDay) {
 		sends = append(sends, s.Sent...)
 		if heldAt < 0 && s.Status.Control.AwaitingUser {
 			heldAt = i + 1
-			w.Check(s, "the hold names the idle rule", reasonHas(s, "idle wake(s) in a row changed nothing"))
+			w.Check(s, "the hold names the idle rule", reasonHas(s, "idle wake(s) in a row with no commit or tracked-file change seen"))
 		}
 	}
 	w.Check(s, "sends in the checked window at the default 5m interval", check(len(sends) == day.window, "sent %d turns in %d checks, want %d", len(sends), day.checks, day.window))
@@ -151,7 +151,7 @@ func runHeadlessMustWake(t *testing.T, cli string) {
 	s := tick(5 * time.Minute)
 	w.Check(s, "first wake carries the full goal", all(action(s, "wake"), sentExactly(s, Send{Kind: "turn", Thread: cli}), check(!strings.Contains(s.Sent[0].Message, shortGoal), "short goal on the first send")))
 	s = tick(5 * time.Minute)
-	w.Check(s, "the first wake changed nothing: the next check is spaced", all(action(s, "none"), reasonIs(s, "idle; previous idle wakes changed nothing looptender can see; next idle wake spaced"), nothingSent(s)))
+	w.Check(s, "the first wake changed nothing: the next check is spaced", all(action(s, "none"), reasonIs(s, decide.IdleSpacedReason), nothingSent(s)))
 	s = tick(5 * time.Minute)
 	w.Check(s, "after the wait: one wake into the exact saved session, with the one-line goal form", all(action(s, "wake"), sentExactly(s, resumed), sentContains(s, shortGoal)))
 	s = tick(5 * time.Minute)

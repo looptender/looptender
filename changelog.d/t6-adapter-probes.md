@@ -1,1 +1,0 @@
-- The local T6 mutation script can now test one reviewed fault in each of the process, Sessionpipe, BB and runner adapters. Select one with `--mutation-target`. The default remains the decision engine.

@@ -1,1 +1,0 @@
-- Openings from an older `looptender` command, such as one run by an older menu, land in Studio instead of the classic page.
