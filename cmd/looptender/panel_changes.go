@@ -117,7 +117,11 @@ func newPanelChanges(ctx context.Context, registryDir string, reader *dockReader
 }
 
 func (c *panelChanges) prepareValue(session string) string {
-	m := hmac.New(sha256.New, c.secret)
+	return panelFormValue(c.secret, session)
+}
+
+func panelFormValue(secret []byte, session string) string {
+	m := hmac.New(sha256.New, secret)
 	m.Write([]byte(panelPrepareContext + session))
 	return hex.EncodeToString(m.Sum(nil))
 }

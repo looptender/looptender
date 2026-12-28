@@ -10,11 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/proctree"
 	"github.com/looptender/looptender/internal/winbatch"
 )
 
@@ -22,7 +24,11 @@ const (
 	claudeServerName = "ask"
 	claudeMaxLine    = 4 << 20
 	claudeMaxOutput  = 16 << 20
+
+	claudeInstructionsName = "instructions.txt"
 )
+
+var claudeInstructionsInFile = runtime.GOOS == "windows"
 
 type Claude struct{}
 
@@ -61,7 +67,9 @@ func ClaudeArgv(t EngineTurn, mcpConfigPath string) []string {
 	if t.Effort != "" {
 		args = append(args, "--effort", t.Effort)
 	}
-	if t.SystemPrompt != "" {
+	if t.SystemPromptFile != "" {
+		args = append(args, "--system-prompt-file", t.SystemPromptFile)
+	} else if t.SystemPrompt != "" {
 		args = append(args, "--system-prompt", t.SystemPrompt)
 	}
 	return args
@@ -77,6 +85,12 @@ func (c Claude) Run(ctx context.Context, t EngineTurn) EngineResult {
 		return EngineResult{Outcome: Unknown, ErrorClass: "config", NotStarted: true}
 	}
 	defer os.Remove(cfgPath)
+	if claudeInstructionsInFile && t.SystemPrompt != "" {
+		t.SystemPromptFile = filepath.Join(t.Workdir, claudeInstructionsName)
+		if err := os.WriteFile(t.SystemPromptFile, []byte(t.SystemPrompt), 0o600); err != nil {
+			return EngineResult{Outcome: Unknown, ErrorClass: "config", NotStarted: true}
+		}
+	}
 	timeout := t.Timeout
 	if timeout <= 0 {
 		timeout = DefaultSeconds * time.Second
@@ -94,13 +108,15 @@ func (c Claude) Run(ctx context.Context, t EngineTurn) EngineResult {
 		return EngineResult{Outcome: Unknown, ErrorClass: "start", NotStarted: true}
 	}
 	winbatch.Quote(cmd)
-	if err := cmd.Start(); err != nil {
+	tree, err := proctree.Start(cmd)
+	if err != nil {
 		class := "start"
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 			class = "program"
 		}
 		return EngineResult{Outcome: Unavailable, ErrorClass: class, NotStarted: true}
 	}
+	defer tree.Close()
 	var (
 		all      bytes.Buffer
 		calls    int

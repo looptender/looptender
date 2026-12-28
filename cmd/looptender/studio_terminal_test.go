@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -53,7 +54,7 @@ func studioTerminalPost(t *testing.T, page, origin, rest string, cookie *http.Co
 	return resp.StatusCode, string(body)
 }
 
-func checkStudioTerminal(t *testing.T, address string) {
+func checkStudioTerminal(t *testing.T, address, noAsk string) (string, *http.Cookie) {
 	t.Helper()
 	target, cookie := panelRedeem(t, address)
 	origin := address[:strings.Index(address, "/open/")]
@@ -97,7 +98,7 @@ func checkStudioTerminal(t *testing.T, address string) {
 			t.Errorf("%s: %d", path, resp.StatusCode)
 		}
 	}
-	if resp, body := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(cookie)); resp.StatusCode != http.StatusOK || !strings.Contains(body, `"changes":"off"`) || !strings.Contains(body, studioTerminalNoAsk) {
+	if resp, body := dockRequest(t, http.MethodGet, page+studioAPIPrefix, withCookie(cookie)); resp.StatusCode != http.StatusOK || !strings.Contains(body, `"changes":"off"`) || (noAsk != "") != strings.Contains(body, "askUnavailableReason") || !strings.Contains(body, noAsk) || (noAsk == "") != strings.Contains(body, `"ask":{`) {
 		t.Errorf("Studio does not say what it cannot do: %d %s", resp.StatusCode, body)
 	}
 	if resp, body := dockRequest(t, http.MethodGet, page+studioScheduleAddOptions, withCookie(cookie)); strings.Contains(body, "Finder") {
@@ -107,14 +108,36 @@ func checkStudioTerminal(t *testing.T, address string) {
 		studioLoopsPrefix + "l0123456789ab/pause/prepare", studioLoopsPrefix + "l0123456789ab/resume/confirm",
 		studioAccountsPrefix + "connect/prepare", studioSettingsPath + "/confirm", studioApprovalsPath + "/confirm", studioAwayPath + "/confirm",
 		studioRoutesPath + "/confirm", studioScheduleAddPrepare, studioWorkPrefix + "new/confirm", studioWorkPrefix + "example/confirm",
-		studioSkillsPath + "/confirm", studioAskPath, studioMemoryImportsPrefix + "confirm",
+		studioSkillsPath + "/confirm", studioMemoryImportsPrefix + "confirm",
 	} {
 		if status, body := studioTerminalPost(t, page, origin, rest, cookie); status != http.StatusForbidden || !strings.Contains(body, studioTerminalRefusal) {
 			t.Errorf("POST %s: %d %q", rest, status, body)
 		}
 	}
+	for _, rest := range []string{studioAskPath, studioAskPrefix + "settings", studioAskPrefix + "clear"} {
+		if status, body := studioTerminalPost(t, page, origin, rest, cookie); status != http.StatusForbidden || !strings.Contains(body, "refused") {
+			t.Errorf("POST %s without the form value: %d %q", rest, status, body)
+		}
+	}
+	if resp, body := dockRequest(t, http.MethodGet, page+studioAskPrefix+"settings", withCookie(cookie)); (resp.StatusCode == http.StatusOK) != (noAsk == "") || !strings.Contains(body, noAsk) {
+		t.Errorf("Ask's settings: %d %s", resp.StatusCode, body)
+	}
 	if status, body := studioTerminalPost(t, page, origin, studioSettingsPath+"/confirm", nil); status != http.StatusForbidden || strings.Contains(body, studioTerminalRefusal) {
 		t.Errorf("POST without a session: %d %q", status, body)
+	}
+	return page, cookie
+}
+
+func studioTerminalStartedBy(t *testing.T, agent bool) {
+	t.Helper()
+	previous := studioTerminalAncestors
+	studioTerminalAncestors = func() bool { return agent }
+	t.Cleanup(func() { studioTerminalAncestors = previous })
+	for _, marker := range completionMarkers {
+		if value, set := os.LookupEnv(marker); set {
+			os.Unsetenv(marker)
+			t.Cleanup(func() { os.Setenv(marker, value) })
+		}
 	}
 }
 
@@ -124,6 +147,7 @@ func TestStudioTerminalServesReadOnlyUntilCancelled(t *testing.T) {
 	directory := dockScratch(t, root, dockNow)
 	runsClock(t, dockNow)
 	studioTerminalPlatform(t)
+	studioTerminalStartedBy(t, false)
 	before := treeDigest(t, root)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -131,10 +155,10 @@ func TestStudioTerminalServesReadOnlyUntilCancelled(t *testing.T) {
 	defer enter.Close()
 	out, errs, done := &dockBuffer{}, &dockBuffer{}, make(chan int, 1)
 	go func() {
-		o := panelOptions{registry: directory, idle: time.Hour, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, offline: true}
+		o := panelOptions{registry: directory, idle: time.Hour, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, offline: true, noOpen: true}
 		done <- studioInTerminal(env{ctx, out, errs}, "studio", o, studioOpenKey, input)
 	}()
-	checkStudioTerminal(t, studioTerminalAddressesPrinted(t, out, 1)[0])
+	checkStudioTerminal(t, studioTerminalAddressesPrinted(t, out, 1)[0], "")
 	if _, err := io.WriteString(enter, "\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +188,7 @@ func TestStudioTerminalStopsWhenUnused(t *testing.T) {
 	directory := dockScratch(t, t.TempDir(), dockNow)
 	studioTerminalPlatform(t)
 	out, errs := &dockBuffer{}, &dockBuffer{}
-	o := panelOptions{registry: directory, idle: 200 * time.Millisecond, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, offline: true}
+	o := panelOptions{registry: directory, idle: 200 * time.Millisecond, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, offline: true, noOpen: true}
 	if code := studioInTerminal(env{context.Background(), out, errs}, "studio", o, studioOpenKey, nil); code != exitOK || !strings.Contains(out.String(), "without use") || errs.String() != "" {
 		t.Fatalf("%d %s %s", code, out.String(), errs.String())
 	}

@@ -265,6 +265,33 @@ jobs:
             TestStudioTerminalStopsWhenUnused
             TestStudioTerminalRefusesWhatWindowsLacks
         run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^(TestStudioProgramOnWindows|TestStudioTerminalServesReadOnlyUntilCancelled|TestStudioTerminalStopsWhenUnused|TestStudioTerminalRefusesWhatWindowsLacks)$' -count=1
+      - name: Verify that Studio opens a browser and answers Ask on Windows
+        if: steps.scope.outputs.scope != 'docs'
+        env:
+          CI_GO_EXPECT_PASS: |
+            TestStudioProgramOpensAndAsksOnWindows
+            TestStudioTerminalWindowsSeesAnAgentThatHidItsMarker
+            TestStudioTerminalWindowsFindsTheDefaultHandler
+            TestStudioAskWindowsProgramAndEnvironment
+            TestStudioTerminalOpensTheBrowserWithoutShowingTheAddress
+            TestStudioTerminalStartsNoBrowserAndNoAskForAnAgent
+            TestStudioTerminalFallsBackToTheAddress
+        run: python scripts/ci-go-test-ran.py go test -v ./cmd/looptender -run '^(TestStudioProgramOpensAndAsksOnWindows|TestStudioTerminalWindowsSeesAnAgentThatHidItsMarker|TestStudioTerminalWindowsFindsTheDefaultHandler|TestStudioAskWindowsProgramAndEnvironment|TestStudioTerminalOpensTheBrowserWithoutShowingTheAddress|TestStudioTerminalStartsNoBrowserAndNoAskForAnAgent|TestStudioTerminalFallsBackToTheAddress)$' -count=1
+      - name: Verify that an Ask turn ends whole and keeps Ask's limits on Windows
+        if: steps.scope.outputs.scope != 'docs'
+        env:
+          CI_GO_EXPECT_PASS: |
+            TestWhatAProgramStartedEndsWithIt
+            TestAProgramEndsWhenItsOwnerIsKilled
+            TestAProgramThatDoesNotStartLeavesNothing
+            TestAFolderInASharedPlaceIsForItsOwner
+            TestAProgramOthersCanChangeIsSeen
+            TestAskNpmProgramAnswersWithEveryRestriction
+            TestAskNpmProgramIsStoppedWithEverythingItStarted
+            TestTwoStudiosAnswerOneQuestionAtATime
+            TestTwoStudiosShareTheDailyCap
+            TestReadOnlyStudioGetsNoProposal
+        run: python scripts/ci-go-test-ran.py go test -v ./internal/proctree ./internal/owneronly ./internal/ask -run '^(TestWhatAProgramStartedEndsWithIt|TestAProgramEndsWhenItsOwnerIsKilled|TestAProgramThatDoesNotStartLeavesNothing|TestAFolderInASharedPlaceIsForItsOwner|TestAProgramOthersCanChangeIsSeen|TestAskNpmProgramAnswersWithEveryRestriction|TestAskNpmProgramIsStoppedWithEverythingItStarted|TestTwoStudiosAnswerOneQuestionAtATime|TestTwoStudiosShareTheDailyCap|TestReadOnlyStudioGetsNoProposal)$' -count=1
       - name: Verify file privacy and the documented refusals on Windows
         if: steps.scope.outputs.scope != 'docs'
         run: python scripts/ci-go-test-ran.py go test -v ./internal/testaccess ./cmd/looptender -run '^(TestReadOnlyFolderRefusesNewRemovedAndRenamedFiles|TestPrivateAcceptsWhatAProgramCreatesForItself|TestPrivateRefusesAFileSharedOnItsOwnOnWindows|TestARecordIsOnlyAsPrivateAsItsFolderOnWindows|TestMemoryImportUnsupported|TestTurnAuditMemoryUnsupported|TestCoordinatorRenameUnsupported|TestInheritedBillingFixPerSystem)$' -count=1

@@ -110,6 +110,9 @@ func (a *studioAsk) info(person bool) *studioAskInfo {
 }
 
 func studioAskPerson(h *panelHandler, session string) bool {
+	if h.terminal != nil {
+		return h.terminal.caller == "" && h.studio != nil && h.studio.ask != nil && h.state.personSession(session)
+	}
 	return h.changes != nil && h.changes.isPersonCaller() && h.state.personSession(session)
 }
 
@@ -129,6 +132,9 @@ func studioAskError(w http.ResponseWriter, status int, text string) {
 }
 
 func studioAskRefusalText(h *panelHandler, session string) string {
+	if h != nil && h.terminal != nil {
+		return studioAskRefusal + "; " + h.terminal.askRefusal()
+	}
 	if reason := studioNonPersonReason(h, session); reason != "" {
 		return studioAskRefusal + "; " + reason
 	}
@@ -139,7 +145,7 @@ func studioAskRefusalText(h *panelHandler, session string) string {
 }
 
 func (a *studioAsk) serveGet(w http.ResponseWriter, r *http.Request, h *panelHandler, rest, session string) {
-	if a == nil {
+	if a == nil && h.terminal == nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -315,7 +321,13 @@ func (a *studioAsk) servePost(w http.ResponseWriter, r *http.Request, h *panelHa
 		http.Error(w, studioAskRefusalText(h, session), http.StatusForbidden)
 		return
 	}
-	if r.Header.Get(panelFormHeader) != h.changes.prepareValue(session) {
+	form := ""
+	if h.terminal != nil {
+		form = h.terminal.formValue(session)
+	} else {
+		form = h.changes.prepareValue(session)
+	}
+	if r.Header.Get(panelFormHeader) != form {
 		http.Error(w, studioAskRefusal, http.StatusForbidden)
 		return
 	}

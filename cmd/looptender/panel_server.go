@@ -371,7 +371,7 @@ type panelHandler struct {
 	changes *panelChanges
 	studio  *studioAPI
 
-	terminal bool
+	terminal *studioTerminal
 }
 
 func (h *panelHandler) allowOpening(r *http.Request) bool {
@@ -411,7 +411,7 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "refused", http.StatusForbidden)
 			return
 		}
-		if h.terminal {
+		if h.terminal != nil && (!isStudioAskPath(rest) || h.studio == nil || h.studio.ask == nil) {
 			h.state.touch()
 			http.Error(w, studioTerminalRefusal, http.StatusForbidden)
 			return

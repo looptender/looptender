@@ -22,7 +22,7 @@ func TestStudioProgramOnWindows(t *testing.T) {
 	}
 	before := treeDigest(t, root)
 	out, errs := &dockBuffer{}, &dockBuffer{}
-	cmd := exec.Command(program, "studio", "--read-only", "--offline", "--directory", directory)
+	cmd := exec.Command(program, "studio", "--read-only", "--offline", "--no-open", "--directory", directory)
 	cmd.Stdout, cmd.Stderr = out, errs
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
 	if err := cmd.Start(); err != nil {
@@ -43,7 +43,7 @@ func TestStudioProgramOnWindows(t *testing.T) {
 		}
 		address = studioTerminalOpening.FindString(out.String())
 	}
-	checkStudioTerminal(t, address)
+	checkStudioTerminal(t, address, "")
 	if err := windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(cmd.Process.Pid)); err != nil {
 		t.Fatalf("console event: %v", err)
 	}
