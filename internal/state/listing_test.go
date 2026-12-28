@@ -38,8 +38,13 @@ func TestSixHungListingsCompleteFromTheirRecordsAndBackOff(t *testing.T) {
 	}
 	var hang atomic.Bool
 	var calls atomic.Int32
-	swapListing(t, blockingListing(&hang, &calls), 2*time.Second)
-	swapListPhase(t, 200*time.Millisecond)
+	var lastEnded atomic.Int64
+	start := time.Now()
+	list := blockingListing(&hang, &calls)
+	swapListing(t, func(ctx context.Context, r string) ([]listedTree, error) {
+		defer func() { lastEnded.Store(int64(time.Since(start))) }()
+		return list(ctx, r)
+	}, listTimeout)
 	first, err := ReadProgress(context.Background(), repos, ReadPlan{})
 	if err != nil || len(first.Lists) != 6 {
 		t.Fatalf("%v %+v", err, first.Lists)
@@ -47,12 +52,13 @@ func TestSixHungListingsCompleteFromTheirRecordsAndBackOff(t *testing.T) {
 	rec := NextUnread(nil, first.Unread, time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC))
 	rec.Lists = first.Lists
 	hang.Store(true)
+	swapListPhase(t, 200*time.Millisecond)
 	var listings []int32
 	for check := 0; check < 9; check++ {
 		calls.Store(0)
-		began := time.Now()
+		began := time.Since(start)
 		r, err := ReadProgress(context.Background(), repos, rec.Plan())
-		took := time.Since(began)
+		took := time.Duration(lastEnded.Load()) - began
 		if err != nil {
 			t.Fatalf("check %d: hung listings failed the check despite recorded lists: %v", check, err)
 		}
@@ -95,13 +101,13 @@ func TestARepositoryWithoutARecordFailsWholeAndTheOthersKeepTheirBackoff(t *test
 	recorded, fresh := worktreesRepo(t, 1), worktreesRepo(t, 1)
 	var hang atomic.Bool
 	var calls atomic.Int32
-	swapListing(t, blockingListing(&hang, &calls), 2*time.Second)
-	swapListPhase(t, 200*time.Millisecond)
+	swapListing(t, blockingListing(&hang, &calls), listTimeout)
 	first, err := ReadProgress(context.Background(), []string{recorded}, ReadPlan{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	hang.Store(true)
+	swapListPhase(t, 200*time.Millisecond)
 	r, err := ReadProgress(context.Background(), []string{recorded, fresh}, ReadPlan{Lists: first.Lists})
 	var g *GitProgressError
 	if !errors.As(err, &g) || g.Code != GitListingTimedOut || g.Repository != 2 {
@@ -116,7 +122,7 @@ func TestAWorktreeRemovedDuringAListingOutageIsMissing(t *testing.T) {
 	repo := worktreesRepo(t, 2)
 	var hang atomic.Bool
 	var calls atomic.Int32
-	swapListing(t, blockingListing(&hang, &calls), 200*time.Millisecond)
+	swapListing(t, blockingListing(&hang, &calls), listTimeout)
 	first, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{})
 	if err != nil {
 		t.Fatal(err)
@@ -125,6 +131,7 @@ func TestAWorktreeRemovedDuringAListingOutageIsMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	hang.Store(true)
+	listTimeout = 200 * time.Millisecond
 	r, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{Lists: first.Lists})
 	if err != nil {
 		t.Fatal(err)

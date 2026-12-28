@@ -402,16 +402,27 @@ func TestFingerprintNamesTheFirstUnreadWorktreeInListOrder(t *testing.T) {
 func TestFingerprintTimeoutSaysReadingDidNotFinish(t *testing.T) {
 	repo := worktreesRepo(t, 3)
 	stuck := filepath.Join(filepath.Dir(repo), "lane-1")
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
+	listBeforeTheShortLimit(t, repo)
+	trees, err := Worktrees(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digests := map[string]string{}
+	for _, tree := range trees {
+		if digests[tree], err = treeDigest(context.Background(), tree); err != nil {
+			t.Fatal(err)
+		}
+	}
 	swapTreeDigest(t, 1, func(ctx context.Context, tree string) (string, error) {
 		if filepath.Base(tree) == filepath.Base(stuck) {
 			<-ctx.Done()
 			return "", ctx.Err()
 		}
-		return treeDigest(ctx, tree)
+		return digests[tree], nil
 	})
-	_, err := FingerprintContext(ctx, []string{repo})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, err = FingerprintContext(ctx, []string{repo})
 	place := placeIn(t, repo, stuck)
 	assertGitProgressError(t, err, GitReadingUnfinished, place, stuck)
 	u := ProgressUnavailableOf(err)
