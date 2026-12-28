@@ -239,7 +239,7 @@ func TestSavingsSpacedWakesFromTheirRecord(t *testing.T) {
 		}
 	}
 	got := describeSavings(&incident.Journal{}, parseSavingsSpaced([]byte(`{"idleSpacedDays":[{"day":"2026-11-16","counts":{"idle_unchanged":2}}]}`)), nil, nil, contextStatus{}, savingsNow)
-	if r := got.SpacedWakes.ByReason; len(r) != 1 || r[0].Text != "the session was idle and nothing had changed" {
+	if r := got.SpacedWakes.ByReason; len(r) != 1 || r[0].Text != "the session was idle and no commit or tracked-file change was seen (untracked files are not counted)" {
 		t.Fatalf("wording: %+v", r)
 	}
 	if *got.WithheldWakes.Total != 0 || got.Estimate.WithheldWakes != nil {

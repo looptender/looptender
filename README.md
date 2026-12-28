@@ -58,7 +58,7 @@ looptender init
 1. **Describe the goal.** Give the loop a name, a task and a way to verify it. For example, “Find the broken links in the guide, fix them and run the link checker.”
 2. **Choose the agent.** For BB, run `bb status` in the thread to find its ID. Setup writes a disabled configuration outside the checkout. Nothing starts yet.
 3. **Check the setup.** Review the task and configuration, then run the `doctor` command that setup prints. Fix any errors and read the warnings before you continue. A new Claude Code or Codex loop may need [permission to edit files](docs/setup.md#let-a-headless-agent-edit-files).
-4. **Start supervision.** Run the printed `start --foreground` command. Keep the quotes around the configuration path, especially on macOS.
+4. **Start supervision.** Run the printed `start --foreground` command. Copy the whole line, with any quotes or backslashes in the configuration path.
 
 In a second terminal, check your loop with `looptender status -c "/path/to/looptender.yaml"` using the path from setup. On macOS and Linux, `looptender panel` (and `looptender studio` from v0.6.0) opens **Looptender Studio**. On Windows, use `looptender dock` for a read-only view, or from v0.7.0 `looptender studio` for [read-only Studio](docs/windows.md#studio-on-windows).
 

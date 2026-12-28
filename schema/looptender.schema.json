@@ -267,17 +267,17 @@
               "properties": {
                 "first": {
                   "$ref": "#/$defs/duration",
-                  "description": "wait after one idle wake that changed nothing; default 10m, at least 1m"
+                  "description": "wait after one idle wake with no change seen (files Git does not track yet are not counted); default 10m, at least 1m"
                 },
                 "max": {
                   "$ref": "#/$defs/duration",
-                  "description": "cap of the wait, which doubles with each further unchanged wake; default 2h, at most 24h"
+                  "description": "cap of the wait, which doubles with each further such wake; default 2h, at most 24h"
                 },
                 "hold_after": {
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 1000,
-                  "description": "opt-in: hold for a person in place of the idle wake that would follow this many idle wakes in a row that changed nothing; needs progress.repositories; 0 or absent never holds"
+                  "description": "opt-in: hold for a person in place of the idle wake that would follow this many idle wakes in a row with no change seen (files Git does not track yet are not counted); needs progress.repositories; 0 or absent never holds"
                 }
               }
             }

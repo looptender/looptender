@@ -288,7 +288,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		return exitUsage
 	}
 	if o.agent == config.SessionpipeAdapter {
-		return setupSessionpipe(e, o, spSession, spEventsFile, input, visited, asJSON)
+		return setupSessionpipe(e, o, spSession, spEventsFile, input, visited, asJSON, lookPath)
 	}
 	if visited["session"] || visited["events-file"] {
 		e.errf("init: --session and --events-file apply only to --agent sessionpipe")
@@ -566,15 +566,13 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	if goal != nil {
 		printGoal(e, goal.Summary(), false)
 	}
-	fmt.Fprintln(e.stdout, "Created private setup. Review the task and configuration, then run diagnostics:")
-	fmt.Fprintf(e.stdout, "  %s doctor -c %s\n", initCommandPrefix(), commandQuote(cfgPath))
-	fmt.Fprintln(e.stdout, "Then explicitly start supervision:")
-	fmt.Fprintf(e.stdout, "  %s start --foreground -c %s\n", initCommandPrefix(), commandQuote(cfgPath))
+	sh := currentShell(lookPath)
+	printInitStep(e.stdout, "Created private setup. Review the task and configuration, then run diagnostics:", sh.command(cfgPath, "doctor"))
+	printInitStep(e.stdout, "Then explicitly start supervision:", sh.command(cfgPath, "start", "--foreground"))
 	fmt.Fprintln(e.stdout, "Or choose --background to keep the daemon running after this terminal closes. Start validates local setup and enables the loop; existing holds remain. No service is installed.")
 	if svc := serviceInstallCommand(cfgPath); svc != nil {
-		fmt.Fprintln(e.stdout, "Or, instead of start, keep checks running across restarts with a service the operating system restarts, the recommended way (see Services in the looptender documentation). A service does not enable the loop, so enable it first:")
-		fmt.Fprintf(e.stdout, "  %s enable -c %s\n", initCommandPrefix(), commandQuote(cfgPath))
-		fmt.Fprintf(e.stdout, "  %s service install -c %s\n", initCommandPrefix(), commandQuote(cfgPath))
+		printInitStep(e.stdout, "Or, instead of start, keep checks running across restarts with a service the operating system restarts, the recommended way (see Services in the looptender documentation). A service does not enable the loop, so enable it first:",
+			sh.command(cfgPath, "enable"), sh.command(cfgPath, "service", "install"))
 	}
 	return exitOK
 }

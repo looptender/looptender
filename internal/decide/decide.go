@@ -261,7 +261,9 @@ type IdleWait string
 
 const IdleUnchanged IdleWait = "idle_unchanged"
 
-const IdleSpacedReason = "idle; previous idle wakes changed nothing looptender can see; next idle wake spaced"
+const IdleSpacedReason = "idle; no commit or tracked-file change seen since the last idle wake (files Git does not track yet are not counted), so the next one is spaced"
+
+const EarlierIdleSpacedReason = "idle; previous idle wakes changed nothing looptender can see; next idle wake spaced"
 
 func IdleSpacingWait(first, max time.Duration, n int) time.Duration {
 	if n <= 0 || max <= 0 || first <= 0 {
@@ -280,7 +282,10 @@ func idleSpaced(in Input) bool {
 	return wait > 0 && s.SinceIdleWake >= 0 && s.SinceIdleWake < wait && !childErrorNoticeDue(in)
 }
 
-const IdleHoldReason = " idle wake(s) in a row changed nothing looptender watches (loop.progress.idle_spacing.hold_after); " +
+const IdleHoldReason = " idle wake(s) in a row with no commit or tracked-file change seen (files Git does not track yet are not counted; loop.progress.idle_spacing.hold_after); " +
+	"inspect the work, then resume: the session is woken again and the count starts over"
+
+const EarlierIdleHoldReason = " idle wake(s) in a row changed nothing looptender watches (loop.progress.idle_spacing.hold_after); " +
 	"inspect the work, then resume: the session is woken again and the count starts over"
 
 func idleHold(in Input) bool {
@@ -373,7 +378,13 @@ const TokenLimitReason = "loop token limit reached (counting all token classes i
 
 const CostLimitReason = "loop cost estimate limit reached (based on runner-reported cost estimates); raise loop.limits.max_cost_estimate or reset the loop before resuming"
 
-const SendReserveReason = "idle; the send allowance is nearly spent and the previous idle wake changed nothing looptender can see, so this idle wake is withheld to keep the last sends for useful wakes"
+const SendReserveReason = "idle; the send allowance is nearly spent and no commit or tracked-file change was seen after the previous idle wake (files Git does not track yet are not counted), so this idle wake is withheld to keep the last sends for useful wakes"
+
+const EarlierSendReserveReason = "idle; the send allowance is nearly spent and the previous idle wake changed nothing looptender can see, so this idle wake is withheld to keep the last sends for useful wakes"
+
+func WithheldForReserve(reason string) bool {
+	return reason == SendReserveReason || reason == EarlierSendReserveReason
+}
 
 const SessionLostReason = "the saved session cannot be used, so looptender cannot tell which conversation to continue and will not start a new one by itself; run looptender session reset to start a new conversation on purpose, then resume"
 

@@ -37,11 +37,11 @@ function continueLine(p: { loop: string; displayName?: string }): string {
   return `Create setup saves this setup and starts this loop. ${name} holds itself and is left as it is; it is archived after this loop's first completed check.`;
 }
 
-export const IDLE_SPACING_HELP_ON = "A wake that changed nothing is followed by a longer wait: 10 minutes, doubling to 50 minutes at most. The cap sits under an assumed one-hour prompt-cache lifetime; the saving is unmeasured.";
+export const IDLE_SPACING_HELP_ON = "A wake after which no commit or tracked-file change is seen is followed by a longer wait: 10 minutes, doubling to 50 minutes at most. Files Git does not track yet are not counted. The cap sits under an assumed one-hour prompt-cache lifetime; the saving is unmeasured.";
 export const IDLE_SPACING_HELP_OFF = "Left out: an idle thread is woken at every check.";
 export function idleSpacingReview(s: SetupPlan["idleSpacing"]): string {
   if (!s) return "Not written: this looptender does not set up idle spacing. An idle thread is woken at every check.";
-  if (s.written) return `Spaced when the last wake changed nothing: the next waits ${s.first ?? "a set time"}, doubling to ${s.max ?? "a set cap"} at most (progress.idle_spacing, no hold). The cap sits under an assumed one-hour prompt-cache lifetime; the saving is unmeasured. Clear "Space idle wakes that change nothing" to leave it out.`;
+  if (s.written) return `Spaced when no commit or tracked-file change is seen after the last wake (files Git does not track yet are not counted): the next waits ${s.first ?? "a set time"}, doubling to ${s.max ?? "a set cap"} at most (progress.idle_spacing, no hold). The cap sits under an assumed one-hour prompt-cache lifetime; the saving is unmeasured. Clear "Space idle wakes when no change is seen" to leave it out.`;
   if (s.reason === "declined") return "Not written, as chosen: an idle thread is woken at every check.";
   if (s.reason === "observed_session") return "Not written: looptender only observes this session and sends it nothing, so there is no idle wake to space.";
   return "Not written.";
@@ -811,8 +811,8 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
         <label className="choice" data-checked={withGoal} data-disabled={busy}><input type="checkbox" aria-label="Record a goal for this task" aria-describedby={`kgs-h-goal-${threadId}`} checked={withGoal} disabled={busy} onChange={e => { setWithGoal(e.target.checked); edit(); }} />
           <span className="t">Record a goal for this task</span>
           <span className="help" id={`kgs-h-goal-${threadId}`}>{withGoal ? "Saves task privately and shares goal revisions." : "Copies task into wake instructions without a goal."}</span></label>
-        <label className="choice" data-checked={spaceIdle} data-disabled={busy}><input type="checkbox" aria-label="Space idle wakes that change nothing" aria-describedby={`kgs-h-idle-${threadId}`} checked={spaceIdle} disabled={busy} onChange={e => { setSpaceIdle(e.target.checked); edit(); }} />
-          <span className="t">Space idle wakes that change nothing</span>
+        <label className="choice" data-checked={spaceIdle} data-disabled={busy}><input type="checkbox" aria-label="Space idle wakes when no change is seen" aria-describedby={`kgs-h-idle-${threadId}`} checked={spaceIdle} disabled={busy} onChange={e => { setSpaceIdle(e.target.checked); edit(); }} />
+          <span className="t">Space idle wakes when no change is seen</span>
           <span className="help" id={`kgs-h-idle-${threadId}`}>{spaceIdle ? IDLE_SPACING_HELP_ON : IDLE_SPACING_HELP_OFF}</span></label>
         {continuing && <label className="choice" data-checked={carryOver && !decisionsOn} data-disabled={busy || decisionsOn}><input type="checkbox" aria-label="Carry over the decisions record" aria-describedby={`kgs-h-carry-${threadId}`} checked={carryOver && !decisionsOn} disabled={busy || decisionsOn} onChange={e => { setCarryOver(e.target.checked); edit(); }} />
           <span className="t">Carry over the decisions record</span>

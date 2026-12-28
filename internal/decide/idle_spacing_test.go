@@ -237,7 +237,7 @@ func TestIdleHoldTable(t *testing.T) {
 }
 
 func TestIdleHoldReasonWording(t *testing.T) {
-	want := "3 idle wake(s) in a row changed nothing looptender watches (loop.progress.idle_spacing.hold_after); " +
+	want := "3 idle wake(s) in a row with no commit or tracked-file change seen (files Git does not track yet are not counted; loop.progress.idle_spacing.hold_after); " +
 		"inspect the work, then resume: the session is woken again and the count starts over"
 	if d := Decide(held()); d.Reason != want {
 		t.Fatalf("reason %q", d.Reason)
