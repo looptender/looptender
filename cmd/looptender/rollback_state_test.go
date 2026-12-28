@@ -54,32 +54,34 @@ func TestPreviousReleaseReadsTheStateThisBuildWrites(t *testing.T) {
 
 func rollbackThreadRequest(t *testing.T, binary string) {
 	for _, cmd := range []string{"complete", "await-user"} {
-		t.Run(cmd, func(t *testing.T) {
-			f, release := newRollbackFixture(t, binary)
-			stateDir := filepath.Join(f.dir, "state")
-			write(t, f.cfg, string(mustReadFile(t, f.cfg))+"  network: {check: \"off\"}\n", 0o600)
-			mustRunHere(t, "enable", "-c", f.cfg)
-			t.Setenv("BB_THREAD_ID", "thr_primary")
-			mustRunHere(t, cmd, "--request", "--via", "bb-plugin", "-c", f.cfg)
-			t.Setenv("BB_THREAD_ID", "")
-			path := filepath.Join(nativelane.RequestsDir(stateDir), cmd+".request")
-			if !strings.Contains(string(mustReadFile(t, path)), `"version":2`) {
-				t.Fatal("this build did not write a version 2 request")
-			}
-			code, out := release.run(t, f, "tick")
-			expectRelease(t, "a check with a version 2 "+cmd+" request", code, exitOK, out, `"action":"wake"`)
-			var ctl struct {
-				Completed    bool `json:"completed"`
-				AwaitingUser bool `json:"awaitingUser"`
-			}
-			if err := json.Unmarshal(mustReadFile(t, filepath.Join(stateDir, "control.json")), &ctl); err != nil || ctl.Completed || ctl.AwaitingUser {
-				t.Fatalf("previous release acted on a version 2 request: %+v %v", ctl, err)
-			}
-			_, err := os.Stat(path)
-			if kept := err == nil; kept != (previousReleaseTag == "v0.5.0") {
-				t.Fatalf("previous release kept the request: %t; v0.5.0 does not read it, and a release that knows version 1 refuses and removes it", kept)
-			}
-		})
+		for _, via := range []string{"bb-plugin", "bb-plugin-tool"} {
+			t.Run(cmd+" via "+via, func(t *testing.T) {
+				f, release := newRollbackFixture(t, binary)
+				stateDir := filepath.Join(f.dir, "state")
+				write(t, f.cfg, string(mustReadFile(t, f.cfg))+"  network: {check: \"off\"}\n", 0o600)
+				mustRunHere(t, "enable", "-c", f.cfg)
+				t.Setenv("BB_THREAD_ID", "thr_primary")
+				mustRunHere(t, cmd, "--request", "--via", via, "-c", f.cfg)
+				t.Setenv("BB_THREAD_ID", "")
+				path := filepath.Join(nativelane.RequestsDir(stateDir), cmd+".request")
+				if !strings.Contains(string(mustReadFile(t, path)), `"version":2`) || !strings.Contains(string(mustReadFile(t, path)), `"via":"`+via+`"`) {
+					t.Fatal("this build did not write a version 2 request that says how it was asked")
+				}
+				code, out := release.run(t, f, "tick")
+				expectRelease(t, "a check with a version 2 "+cmd+" request", code, exitOK, out, `"action":"wake"`)
+				var ctl struct {
+					Completed    bool `json:"completed"`
+					AwaitingUser bool `json:"awaitingUser"`
+				}
+				if err := json.Unmarshal(mustReadFile(t, filepath.Join(stateDir, "control.json")), &ctl); err != nil || ctl.Completed || ctl.AwaitingUser {
+					t.Fatalf("previous release acted on a version 2 request: %+v %v", ctl, err)
+				}
+				_, err := os.Stat(path)
+				if kept := err == nil; kept != (previousReleaseTag == "v0.5.0") {
+					t.Fatalf("previous release kept the request: %t; v0.5.0 does not read it, and a release that knows version 1 refuses and removes it", kept)
+				}
+			})
+		}
 	}
 }
 

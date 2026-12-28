@@ -157,7 +157,8 @@ export function limitWaitListingTag(d: StatusDetails | undefined): string {
 function requestTag(name: string, waiting: string, r: StatusDetails["completionRequest"]): string {
   if (!r || r.state === "applied") return "";
   if (r.state !== "pending") return `\t${name}=request unreadable (refused at the next check)`;
-  const asked = r.via === "bb-plugin" ? `; asked through the BB plugin as ${r.thread ? `thread ${r.thread}, which` : "a thread"} BB does not confirm` : "";
+  const asked = r.via === "bb-plugin" ? `; asked through the BB plugin as ${r.thread ? `thread ${r.thread}, which` : "a thread"} BB does not confirm`
+    : r.via === "bb-plugin-tool" ? `; asked, as the request says, through the BB plugin's tool${r.thread ? ` as thread ${r.thread}` : ""}, where BB supplies the thread; looptender did not check that` : "";
   return `\t${name}=${waiting} (${r.expiresAt ? `expires ${r.expiresAt}` : "expiry unavailable"}${asked})`;
 }
 

@@ -4,11 +4,14 @@ export const MAX_NOTE_BYTES = 8 << 10;
 export const REQUEST_THREAD = /^thr_[A-Za-z0-9_-]{1,128}$/;
 export const declarationSchema = z.enum(["complete", "await-user"]);
 export type Declaration = z.infer<typeof declarationSchema>;
+export const requestViaSchema = z.enum(["bb-plugin", "bb-plugin-tool"]);
+export type RequestVia = z.infer<typeof requestViaSchema>;
 
 export const threadRequestInput = z.object({
   bin: z.string().min(1).max(4096),
   configPath: z.string().min(1).max(4096),
   declaration: declarationSchema,
+  via: requestViaSchema,
   threadId: z.string().regex(REQUEST_THREAD),
   note: z.string().max(MAX_NOTE_BYTES),
 });

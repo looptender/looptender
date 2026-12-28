@@ -36,7 +36,9 @@ import { configuredProgram, execProgram } from "./executable.ts";
 import { createWakeHintForwarder, type WakeHintTarget } from "./wake-hint-forwarder.ts";
 import { wakeHintOnHost } from "./wake-hint-host.ts";
 import { threadRequestOnHost } from "./thread-request.ts";
-import { MAX_NOTE_BYTES, REQUEST_CALLER, REQUEST_CHECK, REQUEST_NO_LOOP, REQUEST_NO_THREAD, REQUEST_SEVERAL, REQUEST_THREAD, REQUEST_UNKNOWN, REQUEST_UNREADABLE, REQUEST_USAGE, declarationSchema, parseRequestNote, type Declaration, type ThreadRequestAnswer } from "./thread-request-contract.ts";
+import { AGENT_REQUEST_DESCRIPTION, AGENT_REQUEST_INSTRUCTIONS, AGENT_REQUEST_LOADING, AGENT_REQUEST_TOOL, agentRequestParams, agentRequestResult } from "./agent-request.ts";
+import { createLoopThreads } from "./loop-threads.ts";
+import { MAX_NOTE_BYTES, REQUEST_CALLER, REQUEST_CHECK, REQUEST_NO_LOOP, REQUEST_NO_THREAD, REQUEST_SEVERAL, REQUEST_THREAD, REQUEST_UNKNOWN, REQUEST_UNREADABLE, REQUEST_USAGE, declarationSchema, parseRequestNote, type Declaration, type RequestVia, type ThreadRequestAnswer } from "./thread-request-contract.ts";
 
 const agentRef = z.object({
   adapter: z.string(),
@@ -81,6 +83,8 @@ const statusSchema = z.object({
   timing: z.unknown().optional(), timingChanges: z.unknown().optional(),
   awaitRequest: z.unknown().optional(), completionRequest: z.unknown().optional(),
 });
+
+const currentThread = (s: z.infer<typeof statusSchema>) => (s.targetAgent ?? s.primaryAgent).bbThread;
 
 const loopSchema = z.object({
   details: detailsSchema.optional(),
@@ -340,6 +344,7 @@ export default async function plugin(bb: BbPluginApi) {
   const statusReads = createStatusReads();
   bb.onDispose(() => statusReads.dispose());
 
+  const loopThreads = createLoopThreads();
   const configured = async () => {
     const values = await settings.get();
     const { configs } = values;
@@ -347,6 +352,7 @@ export default async function plugin(bb: BbPluginApi) {
       .split("\n")
       .map((line) => line.trim())
       .filter((line) => line !== "" && !line.startsWith("#"));
+    loopThreads.configure(paths);
     return { bin: configuredProgram(values), paths };
   };
 
@@ -360,7 +366,7 @@ export default async function plugin(bb: BbPluginApi) {
   const LOCAL_LOOP_THREADS_TTL_MS = 30_000;
   const localLoopThreads = new Map<string, { threads: Set<string>; at: number }>();
   void settings.get().then(v => { agentAddOn = v.agentAdd === true; }, () => {});
-  settings.onChange(next => { agentAddOn = next.agentAdd === true; localLoopThreads.clear(); });
+  settings.onChange(next => { agentAddOn = next.agentAdd === true; localLoopThreads.clear(); void readLoopThreads(); });
   let agentAddCall: ((ctx: { threadId: string; projectId: string }, params: z.infer<typeof agentAddParams>) => Promise<{ outcome: string; text: string }>) | undefined;
   bb.agents.registerTool({
     name: AGENT_ADD_TOOL,
@@ -374,10 +380,26 @@ export default async function plugin(bb: BbPluginApi) {
       return { content: [{ type: "text", text: r.text }], ...(r.outcome === "refused" || r.outcome === "incomplete" ? { isError: true } : {}) };
     },
   });
+  let agentRequestCall: ((ctx: { threadId: string; signal: AbortSignal }, params: z.infer<typeof agentRequestParams>) => Promise<ThreadRequestAnswer>) | undefined;
+  bb.agents.registerTool({
+    name: AGENT_REQUEST_TOOL,
+    description: AGENT_REQUEST_DESCRIPTION,
+    instructions: AGENT_REQUEST_INSTRUCTIONS,
+    presentation: { label: { pending: "Asking Looptender", completed: "Looptender" } },
+    parameters: agentRequestParams,
+    async execute(params, ctx) {
+      return agentRequestResult(agentRequestCall ? await agentRequestCall(ctx, params) : { outcome: "refused", text: AGENT_REQUEST_LOADING });
+    },
+  });
   const continuity = registerContinuity(bb, (input, options) => host.call("continuityCheckV2", input, options),
     listener => host.experimental_onWorkerExit(({ hostId }) => listener(hostId)), undefined,
-    (request, options) => host.call("continuityAttemptStatus", request, options), () => agentAddOn ? [AGENT_ADD_TOOL] : []);
-  const records = async () => z.array(recordSchema).max(32).parse(await bb.storage.kv.get("setups.v1") ?? []);
+    (request, options) => host.call("continuityAttemptStatus", request, options), threadId => [...(agentAddOn ? [AGENT_ADD_TOOL] : []), ...(loopThreads.has(threadId) ? [AGENT_REQUEST_TOOL] : [])]);
+  const records = async () => {
+    const saved = z.array(recordSchema).max(32).parse(await bb.storage.kv.get("setups.v1") ?? []);
+    loopThreads.save(saved);
+    return saved;
+  };
+  const saveRecords = async (value: z.infer<typeof recordSchema>[]) => { await bb.storage.kv.set("setups.v1", value); loopThreads.save(value); };
   const hostCommand = (bin: string, record: z.infer<typeof recordSchema>, operation: "status" | "doctor" | "start" | "startChecks" | "pause" | "resume" | "stop", json?: true, readSignal?: AbortSignal) =>
     host.call("command", { bin, record, operation, ...(json ? { json } : {}) }, { hostId: record.hostId, signal: readSignal ?? AbortSignal.timeout(30_000) });
   const namingFacts = async (threadId: string, target: z.infer<typeof targetSchema>): Promise<NamingFacts> => {
@@ -447,6 +469,7 @@ export default async function plugin(bb: BbPluginApi) {
     if (parsed.data.primaryAgent.bbThread) threads.add(parsed.data.primaryAgent.bbThread);
     if (parsed.data.targetAgent?.bbThread) threads.add(parsed.data.targetAgent.bbThread);
     localLoopThreads.set(configPath, { threads, at: Date.now() });
+    loopThreads.seen(configPath, currentThread(parsed.data));
     return parsed.data;
   };
 
@@ -551,6 +574,7 @@ export default async function plugin(bb: BbPluginApi) {
           signal.throwIfAborted();
           if (result.code !== 0 && !(result.code === 1 && hasUnreadable(result.data))) throw new Error("status failed");
           const displayed = view(statusSchema.parse(result.data), record.configPath, threadId);
+          loopThreads.seen(record.id, displayed.details?.targetThread ?? undefined);
           if (move) { displayed.controlState = "move requires inspection"; displayed.note = `Move requested to ${move.destination.threadId}; check move status there before resuming.`; }
           return { ...displayed, referenceSource: record.registryId ? "registry_attachment" : "plugin_setup", ...(record.publication ? { publication: record.publication } : {}), ...(record.registryId ? { imported: true } : {}), managedId: record.id, managedThreadId: record.threadId, managedHostId: record.hostId };
         });
@@ -659,30 +683,50 @@ export default async function plugin(bb: BbPluginApi) {
       : { ok: false, message: `looptender ${action} exited ${result.code}` };
   };
 
-  const threadRequest = async (declaration: Declaration, args: string[], threadId: string | undefined, signal: AbortSignal | undefined) => {
-    const note = parseRequestNote(args);
-    if (note === null) return { exitCode: 2, stderr: REQUEST_USAGE };
-    if (threadId === undefined || !REQUEST_THREAD.test(threadId)) return { exitCode: 1, stderr: REQUEST_NO_THREAD };
-    if (Buffer.byteLength(note, "utf8") > MAX_NOTE_BYTES) return { exitCode: 1, stderr: `The note is longer than ${MAX_NOTE_BYTES} bytes, so nothing was requested.` };
+  const unloaded = new AbortController();
+  bb.onDispose(() => unloaded.abort());
+  const readLoopThreads = async () => {
+    try {
+      await records();
+      const { bin, paths } = await configured();
+      for (const path of paths) {
+        if (unloaded.signal.aborted) return;
+        try { await status(bin, path, AbortSignal.any([unloaded.signal, AbortSignal.timeout(5_000)])); } catch { }
+      }
+    } catch { }
+  };
+
+  const askForThread = async (via: RequestVia, declaration: Declaration, note: string, threadId: string | undefined, signal: AbortSignal | undefined): Promise<ThreadRequestAnswer> => {
+    const refused = (text: string): ThreadRequestAnswer => ({ outcome: "refused", text });
+    if (threadId === undefined || !REQUEST_THREAD.test(threadId)) return refused(REQUEST_NO_THREAD);
+    if (Buffer.byteLength(note, "utf8") > MAX_NOTE_BYTES) return refused(`The note is longer than ${MAX_NOTE_BYTES} bytes, so nothing was requested.`);
     const { loops, errors } = await allLoops(null);
-    if (errors.length) return { exitCode: 1, stderr: REQUEST_UNREADABLE };
+    if (errors.length) return refused(REQUEST_UNREADABLE);
     const mine = loops.filter(l => l.details?.targetThread === threadId);
-    if (mine.length > 1) return { exitCode: 1, stderr: REQUEST_SEVERAL };
+    if (mine.length > 1) return refused(REQUEST_SEVERAL);
     const loop = mine[0];
-    if (!loop) return { exitCode: 1, stderr: REQUEST_NO_LOOP };
+    if (!loop) return refused(REQUEST_NO_LOOP);
     const { bin } = await configured();
     const record = loop.managedId ? (await records()).find(r => r.id === loop.managedId && r.configPath === loop.configPath) : undefined;
-    if (loop.managedId && !record) return { exitCode: 1, stderr: REQUEST_UNREADABLE };
+    if (loop.managedId && !record) return refused(REQUEST_UNREADABLE);
     if (record) {
-      try { await verifyImported(bin, record); } catch { return { exitCode: 1, stderr: REQUEST_UNREADABLE }; }
+      try { await verifyImported(bin, record); } catch { return refused(REQUEST_UNREADABLE); }
     }
-    if (signal?.aborted) return { exitCode: 1, stderr: "BB dropped this command before anything was asked, so nothing was requested." };
-    const input = { bin, configPath: loop.configPath, declaration, threadId, note };
+    if (signal?.aborted) return refused("BB dropped this call before anything was asked, so nothing was requested.");
+    const input = { bin, configPath: loop.configPath, declaration, via, threadId, note };
     let answer: ThreadRequestAnswer;
     try {
       answer = record ? await host.call("threadRequest", input, { hostId: record.hostId, signal: AbortSignal.timeout(30_000) }) : await threadRequestOnHost(input);
     } catch { answer = { outcome: "unknown", text: REQUEST_UNKNOWN }; }
     if (answer.outcome !== "refused") bb.realtime.publish(CHANGED, { at: Date.now() });
+    return answer;
+  };
+  agentRequestCall = (ctx, params) => askForThread("bb-plugin-tool", params.request, params.note ?? "", ctx.threadId, ctx.signal);
+
+  const threadRequest = async (declaration: Declaration, args: string[], threadId: string | undefined, signal: AbortSignal | undefined) => {
+    const note = parseRequestNote(args);
+    if (note === null) return { exitCode: 2, stderr: REQUEST_USAGE };
+    const answer = await askForThread("bb-plugin", declaration, note, threadId, signal);
     if (answer.outcome === "requested") return { exitCode: 0, stdout: `${answer.text}\n${REQUEST_CHECK} ${REQUEST_CALLER}\n` };
     return { exitCode: 1, stderr: answer.text };
   };
@@ -744,7 +788,7 @@ export default async function plugin(bb: BbPluginApi) {
 
   const attachment = createAttachController({
     target: resolveTarget, binary: async () => (await configured()).bin, records,
-    save: async value => { await bb.storage.kv.set("setups.v1", value); },
+    save: saveRecords,
     list: async (bin, target) => (await host.call("attachment", { bin, target }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) })).candidates ?? [],
     inspect: async (bin, target, registryId) => {
       const r = await host.call("attachment", { bin, target, registryId }, { hostId: target.hostId, signal: AbortSignal.timeout(30_000) });
@@ -763,7 +807,7 @@ export default async function plugin(bb: BbPluginApi) {
     target: resolveTarget,
     binary: async () => (await configured()).bin,
     records,
-    save: async value => { await bb.storage.kv.set("setups.v1", value); },
+    save: saveRecords,
     guard: async threadId => {
       const result = await supervisionOf(threadId);
       if (result.state !== "none") throw result.message ? new SetupPolicyError(result.message) : new Error("Existing or unverified supervision");
@@ -883,7 +927,7 @@ export default async function plugin(bb: BbPluginApi) {
     target: resolveTarget,
     binary: async () => (await configured()).bin,
     records, intents,
-    save: async value => { await bb.storage.kv.set("setups.v1", value); },
+    save: saveRecords,
     saveIntents: async value => { await bb.storage.kv.set("moves.v1", value); },
     guard: async (threadId, record) => {
       const { paths } = await configured();
@@ -1207,7 +1251,7 @@ export default async function plugin(bb: BbPluginApi) {
       const now = await records();
       const kept = now.filter(r => gone.get(r.id) !== JSON.stringify(r));
       for (const r of results) if (r.outcome === "freed" && !now.some(n => n.id === r.record.id && gone.get(n.id) === JSON.stringify(n))) r.outcome = "kept: it changed while being checked";
-      if (kept.length !== now.length) { await bb.storage.kv.set("setups.v1", kept); publishChanged(); }
+      if (kept.length !== now.length) { await saveRecords(kept); publishChanged(); }
       left = kept.length;
     }
     const freed = results.filter(r => r.outcome === "freed").length;
@@ -1304,4 +1348,5 @@ export default async function plugin(bb: BbPluginApi) {
       return { exitCode: result.ok ? 0 : 1, stdout: `${result.message}\n`, ...(staleWarning ? { stderr: `${staleWarning}\n` } : {}) };
     },
   });
+  void readLoopThreads();
 }

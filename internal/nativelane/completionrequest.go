@@ -92,17 +92,17 @@ func RequestCompletion(stateDir, loop, note string, b CompletionBinding, now tim
 	return r, writeCompletion(stateDir, r)
 }
 
-func RequestThreadCompletion(stateDir, loop, note string, b CompletionBinding, now time.Time) (CompletionRequest, error) {
+func RequestThreadCompletion(stateDir, loop, via, note string, b CompletionBinding, now time.Time) (CompletionRequest, error) {
 	if !validAwaitNote(note) {
 		return CompletionRequest{}, ErrAwaitNote
 	}
-	if !b.validForThread() {
+	if !KnownThreadVia(via) || !b.validForThread() {
 		return CompletionRequest{}, errors.New("native lanes: incomplete completion request")
 	}
 	if err := readyRequestFolder(stateDir); err != nil {
 		return CompletionRequest{}, err
 	}
-	r := CompletionRequest{Version: ThreadRequestVersion, Loop: loop, RequestedAt: now.UTC(), Binding: b, Note: note, Via: ViaBBPlugin}
+	r := CompletionRequest{Version: ThreadRequestVersion, Loop: loop, RequestedAt: now.UTC(), Binding: b, Note: note, Via: via}
 	return r, writeCompletion(stateDir, threadCompletionRequest{Version: r.Version, Loop: r.Loop, RequestedAt: r.RequestedAt, Via: r.Via, Note: r.Note,
 		Binding: threadCompletionBinding{Thread: b.Thread.Thread, OwnerThread: b.Thread.OwnerThread, OwnerGeneration: b.Thread.OwnerGeneration,
 			ControlAt: b.ControlAt, Task: b.Task, GoalID: b.GoalID, GoalRevision: b.GoalRevision}})
@@ -133,7 +133,7 @@ func PendingCompletion(stateDir, loop string) (req *CompletionRequest, bad strin
 		out := CompletionRequest{Version: r.Version, Loop: r.Loop, RequestedAt: r.RequestedAt, Note: r.Note, Via: r.Via,
 			Binding: CompletionBinding{Thread: ThreadBinding{Thread: r.Binding.Thread, OwnerThread: r.Binding.OwnerThread, OwnerGeneration: r.Binding.OwnerGeneration},
 				ControlAt: r.Binding.ControlAt, Task: r.Binding.Task, GoalID: r.Binding.GoalID, GoalRevision: r.Binding.GoalRevision}}
-		if r.Loop != loop || r.Via != ViaBBPlugin || !out.Binding.validForThread() || !validAwaitNote(r.Note) {
+		if r.Loop != loop || !KnownThreadVia(r.Via) || !out.Binding.validForThread() || !validAwaitNote(r.Note) {
 			return nil, unusableRequest
 		}
 		return &out, ""

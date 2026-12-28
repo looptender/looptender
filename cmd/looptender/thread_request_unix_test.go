@@ -35,6 +35,7 @@ var threadGoal = control.GoalSpec{Title: threadGoalTitle, ObjectiveRefs: []strin
 type threadRequestFixture struct {
 	*fixture
 	stateDir string
+	via      string
 }
 
 func newThreadRequestFixture(t *testing.T) *threadRequestFixture {
@@ -43,7 +44,7 @@ func newThreadRequestFixture(t *testing.T) *threadRequestFixture {
 	previousAnswers, previousInput := stopDaemonAnswers, requestNoteStdin
 	stopDaemonAnswers = func(context.Context, string) bool { return true }
 	t.Cleanup(func() { stopDaemonAnswers, requestNoteStdin = previousAnswers, previousInput })
-	x := &threadRequestFixture{fixture: f, stateDir: filepath.Join(f.dir, "state")}
+	x := &threadRequestFixture{fixture: f, stateDir: filepath.Join(f.dir, "state"), via: "bb-plugin"}
 	x.save(control.File{Enabled: true, Ownership: &control.Ownership{ThreadID: "thr_primary", Generation: 3}})
 	return x
 }
@@ -69,7 +70,7 @@ func (x *threadRequestFixture) request(cmd, thread string) (int, string, string)
 	x.t.Setenv("BB_THREAD_ID", thread)
 	defer os.Setenv("BB_THREAD_ID", "")
 	requestNoteStdin = strings.NewReader(threadNote + "\n")
-	return x.run(cmd, "--request", "--via", "bb-plugin", "--note-stdin")
+	return x.run(cmd, "--request", "--via", x.via, "--note-stdin")
 }
 
 func (x *threadRequestFixture) ask(cmd string) {
@@ -759,5 +760,110 @@ func TestAStatusNamesNoThreadWhenTheRunLogDoesNot(t *testing.T) {
 	text, _, v := x.status()
 	if v == nil || v.State != "applied" || v.Thread != "" || !strings.Contains(text, "as a thread BB does not confirm") || strings.Contains(text, "thr_earlier") {
 		t.Fatalf("%+v\n%s", v, text)
+	}
+}
+
+func TestARequestThatNamesThePluginsToolSaysThatWasNotChecked(t *testing.T) {
+	const unchecked = "asked, as the request says, through the BB plugin's tool as thread thr_primary, where BB supplies the thread; looptender did not check that"
+	for cmd, operation := range map[string]string{"complete": "bb_plugin_tool_complete_requested", "await-user": "bb_plugin_tool_await-user_requested"} {
+		t.Run(cmd, func(t *testing.T) {
+			x := newThreadRequestFixture(t)
+			x.via = "bb-plugin-tool"
+			before := x.controls()
+			x.ask(cmd)
+			if !reflect.DeepEqual(before, x.controls()) {
+				t.Fatal("the request changed the control record by itself")
+			}
+			var saved struct {
+				Version int    `json:"version"`
+				Via     string `json:"via"`
+			}
+			if err := json.Unmarshal(mustReadFile(t, x.path(cmd)), &saved); err != nil || saved.Version != 2 || saved.Via != "bb-plugin-tool" {
+				t.Fatalf("%v %+v", err, saved)
+			}
+			view := func(state string) {
+				t.Helper()
+				text, v, completion := x.status()
+				if cmd == "complete" {
+					v = completion
+				}
+				if v == nil || v.State != state || v.Via != "bb-plugin-tool" || v.Thread != "thr_primary" || !strings.Contains(text, unchecked) || strings.Contains(text, "does not confirm") {
+					t.Fatalf("%s: %+v\n%s", state, v, text)
+				}
+			}
+			view("pending")
+			x.settle()
+			if f := x.controls(); f.Completed != (cmd == "complete") || f.AwaitingUser != (cmd == "await-user") || f.Note != threadNote {
+				t.Fatalf("%+v\n%s", f, x.log())
+			}
+			view("applied")
+			last := lastControlChange(x.stateDir)
+			if last == nil || last.ControlChange.Operation != operation || isRestrictiveHoldOp(operation) != (cmd == "await-user") {
+				t.Fatalf("history: %+v", last)
+			}
+			if text := describeIncident(*last); !strings.Contains(text, "asked, as the request says, through the BB plugin's tool, where BB supplies the thread; looptender did not check that (identity withheld)") || !strings.Contains(text, "request") || strings.Contains(text, "thr_primary") || strings.Contains(text, "does not confirm") {
+				t.Fatal(text)
+			}
+			if log := x.log(); !strings.Contains(log, `"via":"bb-plugin-tool"`) || !strings.Contains(log, `"thread":"thr_primary"`) || !strings.Contains(log, `"callerConfirmed":false`) {
+				t.Fatal(log)
+			}
+		})
+	}
+}
+
+func TestTheToolsRequestGetsNoMoreThanTheCommandsRequest(t *testing.T) {
+	x := newThreadRequestFixture(t)
+	x.via = "bb-plugin-tool"
+	clear := x.controls()
+	if code, _, errs := x.request("complete", "thr_other"); code != exitFailed || !strings.Contains(errs, completionThread.Error()) || x.waiting("complete") {
+		t.Fatal("a thread the loop does not run in asked", code, errs)
+	}
+	for name, tc := range map[string]struct {
+		set func(*control.File)
+		why string
+	}{
+		"stop":           {func(f *control.File) { f.Stop = true }, completionStopped.Error()},
+		"pause":          {func(f *control.File) { f.Paused = true }, completionPaused.Error()},
+		"hold":           {func(f *control.File) { f.AwaitingUser = true }, completionHeld.Error()},
+		"control change": {func(f *control.File) { f.Note = "example" }, completionControls.Error()},
+	} {
+		x.save(clear)
+		x.ask("complete")
+		f := x.controls()
+		tc.set(&f)
+		x.save(f)
+		x.settle()
+		x.refused("complete", tc.why)
+		if x.controls().Completed {
+			t.Fatal(name, "did not win over the tool's request")
+		}
+	}
+	for _, args := range [][]string{{"resume"}, {"stop"}, {"pause"}, {"enable"}} {
+		if code, _, _ := x.run(append(args, "--request", "--via", "bb-plugin-tool")...); code != exitUsage {
+			t.Fatal(args, code)
+		}
+	}
+}
+
+func TestACompletionReportThatNamesThePluginsToolSaysThatWasNotChecked(t *testing.T) {
+	x := newThreadRequestFixture(t)
+	x.via = "bb-plugin-tool"
+	reports := make(chan string, 4)
+	hook := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		reports <- string(b)
+	}))
+	defer hook.Close()
+	t.Setenv("KEEPGOING_WEBHOOK_URL", hook.URL)
+	write(t, x.cfg, strings.Replace(string(mustReadFile(t, x.cfg)), "await_user]", "await_user, complete]", 1), 0o600)
+	x.ask("complete")
+	x.settle()
+	select {
+	case report := <-reports:
+		if !strings.Contains(report, "thr_primary, where BB supplies the thread; looptender did not check that") || !strings.Contains(report, `"via":"bb-plugin-tool"`) || !strings.Contains(report, `"callerConfirmed":false`) || strings.Contains(report, threadNote) {
+			t.Fatal(report)
+		}
+	default:
+		t.Fatal("no report was sent")
 	}
 }

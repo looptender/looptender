@@ -8,7 +8,10 @@ import (
 const (
 	ThreadRequestVersion = 2
 	ViaBBPlugin          = "bb-plugin"
+	ViaBBPluginTool      = "bb-plugin-tool"
 )
+
+func KnownThreadVia(via string) bool { return via == ViaBBPlugin || via == ViaBBPluginTool }
 
 var requestThread = regexp.MustCompile(`^thr_[A-Za-z0-9_-]{1,128}$`)
 
