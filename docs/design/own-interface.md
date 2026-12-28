@@ -212,8 +212,8 @@ compare standard and per-loop route additions, loop detail and repository
 links on matched fixtures. They leave browser interaction, provider sign-in,
 installed builds, macOS menu and VoiceOver, and replacement and Undo on
 an active loop unverified. [Windows command tests](../testing.md#studio-commands-on-windows)
-cover offline listing and the refusal to open local Studio. Windows Studio
-support remains open.
+cover offline listing and, from v0.7.0, [read-only Studio](../windows.md#studio-on-windows).
+Changes from Studio on Windows remain open.
 
 ### Status on December 24, 2026
 
@@ -229,7 +229,7 @@ Nothing here was checked on an installed build. For the six items in [#1080](htt
 | Replace a loop's own build, and undo it | Done at the command line | A person's run on an active loop |
 | Add a route | Done for Claude Code and Codex on the standard list, and on a headless loop's own list. Both pages refuse a route that continues in a BB conversation; `looptender routes add` covers it | Clicks and a provider check on an installed build |
 | Open one account directly | Done | A click in the installed macOS menu |
-| A page on Windows | None in Studio, and not needed for v0.6.0 | Nothing for v0.6.0: [decided](#windows-keep-dock-or-wait-for-studio) that `dock` stays there until v0.7.0 |
+| A page on Windows | [Read-only Studio](../windows.md#studio-on-windows) from v0.7.0; none in v0.6.0 | Nothing for v0.6.0: [decided](#windows-keep-dock-or-wait-for-studio) that `dock` stays there until v0.7.0 |
 
 The removal is in source. On 2026-12-25 the owner accepted what it takes away: the
 ten [jobs with no replacement](#jobs-with-no-replacement), and the remaining Usage
@@ -247,8 +247,10 @@ page uses, and `expired.js`, which the expired-session page uses. `index.html`,
 not wait for Studio on Windows. `dock` stays there, read-only, until v0.7.0. The
 findings below come from reading the source; nothing was run on Windows for them.
 
-`looptender panel` and `looptender studio` refuse to open on Windows. Studio's
-page has no code tied to one operating system. The process that serves it needs:
+In v0.6.0 `looptender panel` and `looptender studio` refuse to open on Windows.
+v0.7.0 adds a [read-only Studio](../windows.md#studio-on-windows) that needs none
+of the first three points below. Studio's page has no code tied to one operating
+system. The full process, with changes, needs:
 
 - **Caller identity.** The panel cannot read which process opened a window on
   Windows, so it treats every window as opened by an agent. Resume, account,

@@ -1,1 +1,0 @@
-- Adopted the Studio `Remove…` account catalog action (`looptender-studio` `e6ae4948`), wiring the two-step prepare/confirm removal flow on the Accounts page to Studio API v2 `action: "remove"` with local person-only enforcement and end-to-end core + Studio test coverage.

@@ -1,1 +1,0 @@
-- **Lane request expiry.** The docs now say what a damaged `native-lanes/request-seen.json` does: the 24 hours from first sighting start again, and the date in the request still limits it. New tests show that it starts no lane twice and repeats no refusal. Behaviour is unchanged.

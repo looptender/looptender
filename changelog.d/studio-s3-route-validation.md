@@ -1,1 +1,0 @@
-- Studio checks the model, effort, limit label and position before you review a route. Model names such as `example-org/example-model` work on both the standard list and a loop’s own list. Effort and limit labels still reject slashes.

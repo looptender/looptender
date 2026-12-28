@@ -1,1 +1,0 @@
-- Adopted Studio **Connect account…** and **Pause polling…** UI updates (`looptender-studio` `a05ab086`), synced `docs/studio-api.schema.json`, populated `accounts.connectProviders` in `GET api/v2/snapshot`, and added real-core + real-Studio end-to-end coverage for new-account connection and local person-only enforcement.

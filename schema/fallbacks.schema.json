@@ -571,7 +571,7 @@
         "workdir",
         "definition"
       ],
-      "description": "an agent defined in configuration, run one turn per process; unreleased source",
+      "description": "an agent defined in configuration, run one turn per process",
       "properties": {
         "name": {
           "type": "string",

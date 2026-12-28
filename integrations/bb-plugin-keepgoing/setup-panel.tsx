@@ -508,7 +508,8 @@ export function SetupPanel({ threadId, call, handoffCall, onChanged, onClose, on
     configPath: selectedCandidate.configPath,
     label: selectedCandidate.displayName ?? selectedCandidate.loop,
   } : undefined);
-  const knownNames: NamedLoop[] = [...(sentLoop ? [sentLoop] : []), ...candidates];
+  const savedLoop: NamedLoop | undefined = result?.record && result.recordName ? { loop: result.record.loop, displayName: result.recordName } : undefined;
+  const knownNames: NamedLoop[] = [...(sentLoop ? [sentLoop] : []), ...(savedLoop ? [savedLoop] : []), ...candidates];
   const shownName = (id: string) => labelOf(knownNames.find(l => l.loop === id) ?? { loop: id }, knownNames);
   const continuityItems = continuityPointersSummary(result?.plan ?? latchedPlan, selectedCandidate, { decisionsOn, carryOver });
   const latchStepState: HandoffStepState = busy && (pending === "create" || pending === "start" || pending === "requestApproval" || pending === "approvalStatus")

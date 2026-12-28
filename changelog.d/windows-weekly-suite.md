@@ -1,1 +1,0 @@
-- The whole Go suite now has a weekly run on hosted Windows, which can also be started by hand. A failed test fails the run, and its summary gives the passed, failed and skipped counts and names the failed tests. It is not a required check. [Testing](docs/testing.md#full-suite-on-windows) says what it covers.

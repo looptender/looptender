@@ -946,3 +946,16 @@ test("the Continue form shows the guard's reason for every hold code, and an unk
     } finally { ui.unmount(); cleanup(); }
   }
 });
+
+test("a saved setup that is reopened shows the shown name, with the loop ID only in its details", async () => {
+  const ui = render(<SetupPanel threadId="thr_example" call={async () => ({ ok: true, record, recordName: "Example Notes · Coordinator", canStart: false, message: "Setup is saved." })} onChanged={() => {}} />);
+  try {
+    await ui.findByText("Setup is saved.");
+    assert.ok(ui.getAllByText("Example Notes · Coordinator").length > 0);
+    const outside = ui.container.cloneNode(true) as HTMLElement;
+    outside.querySelectorAll("details").forEach(d => d.remove());
+    assert.equal(outside.textContent!.includes(record.loop), false, outside.textContent!);
+    const id = [...ui.container.querySelectorAll("details dd")].find(e => e.textContent === record.loop);
+    assert.ok(id, "the loop ID stays in the details");
+  } finally { cleanup(); }
+});

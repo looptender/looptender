@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -25,6 +26,31 @@ const replyUsage = "usage: looptender reply (-c FILE | --loop NAME) [--resume]  
 const replyNotPerson = "a reply is a person's: it is accepted only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker in this process or any process that started it (a variable that is present counts, even empty); nothing stored"
 
 var replyStdin io.Reader = os.Stdin
+
+var replyStdinIsTerminal = stdinIsTerminal
+
+var replyGOOS = runtime.GOOS
+
+func replyFinishKeys(goos string) string {
+	if goos == "windows" {
+		return "press Enter, then Control-Z, then Enter"
+	}
+	return "press Enter, then Control-D"
+}
+
+func replyTypingHint(loop, goos string) string {
+	return fmt.Sprintf("Type the reply to loop %s. To finish, %s. Control-C cancels and stores nothing.", loop, replyFinishKeys(goos))
+}
+
+func replyTypedAdvice(err error, goos string) string {
+	switch {
+	case errors.Is(err, reply.ErrControl):
+		return fmt.Sprintf(". An arrow key, Escape or another editing key typed here puts a control character in the text: run the command again, type only the reply, and to finish, %s.", replyFinishKeys(goos))
+	case errors.Is(err, reply.ErrEmpty):
+		return fmt.Sprintf(". Nothing was typed before the end of input: run the command again, type the reply, and to finish, %s.", replyFinishKeys(goos))
+	}
+	return ""
+}
 
 var replyChain peerProcess = systemPeerProcess{}
 
@@ -213,9 +239,17 @@ func replyWhen(ctl control.File) string {
 }
 
 func replySendCmd(e env, cfg *config.Config, resume bool) int {
+	typed := replyStdinIsTerminal(replyStdin)
+	if typed {
+		e.errf("%s", replyTypingHint(cfg.Loop.Name, replyGOOS))
+	}
 	text, err := readReplyText(replyStdin)
 	if err != nil {
-		e.errf("reply refused: %v; nothing stored", err)
+		advice := ""
+		if typed {
+			advice = replyTypedAdvice(err, replyGOOS)
+		}
+		e.errf("reply refused: %v; nothing stored%s", err, advice)
 		return exitFailed
 	}
 	facts, err := loadReplyFacts(cfg)

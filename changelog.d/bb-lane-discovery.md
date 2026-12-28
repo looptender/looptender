@@ -1,1 +1,0 @@
-- Large BB loops check up to four lanes at once so the coordinator can verify more lanes before its wake deadline. Incomplete checks still block ordinary wakes.
