@@ -29,7 +29,7 @@ These protections need the terminal to report input waiting to be read and to di
 
 **Answers piped on stdin** (stdin is not a terminal) follow the full question list, in the same order as before, with the same defaults, so a script that answers every question keeps its meaning. Such a script gets no confirmation question. An answer that cannot be used (a blank task, a bad name, a project that is not a Git checkout with a commit, an agent that was not found, a blank BB thread or provider label, a BB thread ID given as the provider label) stops setup at that question, with nothing written, instead of being asked again, so later answers are never read as answers to the wrong question. `--non-interactive` with flags remains the way to script setup.
 
-The wizard shows the target, project, account directory when explicitly selected, quota groups, fallback order, operating limits, and future probe behavior. It does not run providers, test authentication, create accounts, alter permissions, enable supervision, or install a scheduler.
+The wizard shows the target, project, account directory when explicitly selected, quota groups, fallback order, operating limits, and future probe behavior. It does not run providers, test authentication, create accounts, alter permissions, enable supervision, or install a scheduler. For a BB thread the wizard asks BB for the thread's permission mode, and for a Claude Code thread in a sandboxed mode also for BB's sandbox setting (from v0.7.0), to say whether the agent can [mark the task complete](#let-the-agent-mark-the-task-complete).
 
 It writes `looptender.yaml` (a file an earlier release wrote under the earlier name is still read), `prompt.md`, and, if needed, `fallbacks.yaml` into a **new** directory beneath the OS user configuration directory:
 
@@ -149,17 +149,19 @@ Checked on 2026-12-25 with Claude Code 2.1.354 on macOS and a real small model: 
 - **`read-only`:** the agent cannot request it, because the request is a file too.
 - **No sandbox named:** Codex's own default applies, which is read-only unless its `config.toml` names another.
 
+**A BB thread.** `complete` and `await-user` are expected to work in BB's Full Access mode. In Accept Edits and Approve for me, BB runs Claude Code's commands in a sandbox by default, which is expected to refuse them, and nothing is recorded or requested. From v0.7.0 the setup wizard and `doctor` say so when BB reports the mode ([which modes, and what to do](operations.md#which-bb-permission-modes-let-a-thread-complete-its-loop)).
+
 A real Codex on macOS was checked in both sandboxes with a stand-in model. A live Codex turn, and Codex's sandboxes on Linux and Windows, were not.
 
 <a id="a-claude-code-bb-thread-may-be-refused"></a>
 
-**Claude Code on a BB thread (known limit in v0.6.0).** When the thread's permission mode is not Full Access, the agent may be unable to run `complete` or `await-user`. It was seen on 2026-12-26 with BB 0.52.0 in the `auto` mode, where `complete` was refused in both turns ([record](release-verification.md#first-supervised-loop-timed-2026-12-26)).
+**Claude Code on a BB thread (known limit since v0.6.0).** When the thread's permission mode is not Full Access, the agent may be unable to run `complete` or `await-user`. It was seen on 2026-12-26 with BB 0.52.0 in the `auto` mode, where `complete` was refused in both turns ([record](release-verification.md#first-supervised-loop-timed-2026-12-26)).
 
 - **Likely cause.** BB's documentation says that it runs Claude Code's shell commands in its sandbox by default in every mode but Full Access. Both commands write to the loop's state folder, outside the project. This was read from the source and the documentation, not proved with a sandbox test.
-- **Nothing is recorded.** The loop is neither complete nor held, and supervision continues within its limits. `complete` may say that the request "does not come from the loop's current Codex session". That text is wrong here: only Codex loops can leave a request instead. `await-user` says that permission was denied.
+- **Nothing is recorded.** The loop is neither complete nor held, and supervision continues within its limits. In v0.6.0 `complete` may say that the request "does not come from the loop's current Codex session". That text is wrong here: only Codex loops can leave a request instead. From v0.7.0 `complete` and `await-user` both say that permission was denied, that nothing was recorded or requested, and what a person can do.
 - **What a person can do.** Run the `complete` command from the loop's `prompt.md` in an ordinary terminal outside BB. It writes the state folder directly and does not need the thread. A loop with [assignment completion](assignments.md) also needs its review file. To hold the loop for a person instead, run `await-user` or `pause` there.
 
-A fix is planned after v0.6.0.
+v0.7.0 corrects the message and adds the warning before a loop starts. It does not make the commands work in a sandboxed thread, so the limit itself remains.
 
 If the agent cannot complete the loop, check the work and run `looptender complete` yourself, and set `--max-sends` or `--deadline` so the loop cannot run on. Do not make the state folder writable for the agent: it also holds the loop's stops, pauses and holds.
 

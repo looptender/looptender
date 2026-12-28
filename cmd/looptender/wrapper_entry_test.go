@@ -47,6 +47,8 @@ func TestMain(m *testing.M) {
 	productionStartFirstSessionByPerson = startFirstSessionByPerson
 	startFirstSessionByPerson = func() bool { return true }
 	studioRouteAddListModels = func(context.Context, string) ([]bbModel, error) { return nil, os.ErrNotExist }
+	productionInitBBPermission = initBBPermission
+	initBBPermission = func(context.Context, string, string) bbThreadPermission { return bbThreadPermission{} }
 	routerLiveStatus = func(context.Context) routerLive { return routerLive{} }
 	bbLoginSettings = func([]bbThreadRef, time.Time, bool) map[string]accountuse.BBSettings { return nil }
 	private := guard.Folder("keepgoing-test-user")
