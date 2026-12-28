@@ -130,9 +130,10 @@ directory alongside `accounts.json`):
   looptender accounts clear-restriction --provider claude-code
   ```
 
-  Then resume held loops with `looptender resume`. After v0.6.0, resuming does
-  not record the same refused turn again; a new refused turn is recorded and
-  holds the provider. See
+  Then resume held loops with `looptender resume`. In v0.6.0 the first clear does
+  not last, because resuming the refused loop records the same refused turn
+  again. From v0.7.0 it does not; a new refused turn is recorded and holds the
+  provider. See
   [a restriction holds the whole provider](operations.md#a-restriction-holds-the-whole-provider)
   and [private storage and caller boundaries](accounts.md#private-storage-and-caller-boundaries).
 

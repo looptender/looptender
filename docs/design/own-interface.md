@@ -247,6 +247,9 @@ page uses, and `expired.js`, which the expired-session page uses. `index.html`,
 not wait for Studio on Windows. `dock` stays there, read-only, until v0.7.0. The
 findings below come from reading the source; nothing was run on Windows for them.
 
+What is left of the old page, and the order for removing it in v0.7.0, is in
+[What is left of the old panel](old-panel-removal.md), accepted on 2026-12-27.
+
 In v0.6.0 `looptender panel` and `looptender studio` refuse to open on Windows.
 v0.7.0 adds a [Studio](../windows.md#studio-on-windows) that is read-only apart from
 Ask and needs none of the first three points below: it runs in the terminal, so
@@ -271,8 +274,8 @@ system. The full process, with changes, needs:
 | Keep `dock` on Windows | Small. The classic page's files and read-only API stay in the program, about 12,000 lines of page code, and still need fixes. Its write actions and `panel --classic` can still go on macOS and Linux. | The same read-only page as today |
 | Wait for Studio on Windows | Large: several pull requests, with caller identity and the private channel each needing a security review. S8 and v0.6.0 wait for them. A read-only Studio is smaller, because it can skip caller identity. | Studio, with some actions refused |
 
-**Decided:** keep `dock` on Windows for v0.6.0. Putting a read-only Studio there
-in v0.7.0 is still a recommendation. The v0.6.0 journey is on macOS and the
+**Decided:** keep `dock` on Windows for v0.6.0. A read-only Studio there in v0.7.0
+was a recommendation then, and was accepted on 2026-12-27. The v0.6.0 journey is on macOS and the
 [v0.7.0 journey](../roadmap.md#versions-up-to-10-working-plan) covers Windows, so waiting would
 hold the release for a platform it does not promise. The cost is that the old
 page is retired on macOS and Linux first, and its code is deleted later.
