@@ -11,7 +11,8 @@ which recall queries find nothing, which records are retrieved often and which
 never are. The usage log records this on the person's own machine, and
 `cortex usage report` summarizes it.
 
-It is off unless a person turns it on for a project.
+It is off until `cortex usage enable` is run for a project. The command does
+not check who runs it, so an agent with a shell can turn it on too.
 
 ## What is recorded
 
@@ -20,7 +21,7 @@ One line per observed event, in a private, versioned JSON Lines file:
 | Event | When | Fields kept |
 | --- | --- | --- |
 | `index_read` | The agent reads the project's `MEMORY.md`, or runs `cortex recall` with no query (the digest). | time, session key, host, how (`read`, `cli`, `mcp`) |
-| `recall` | The agent runs `cortex recall --query`, as a command or through the MCP tool. | the query text, the result count, the record IDs returned |
+| `recall` | The agent runs `cortex recall --query`, as a command or through the MCP tool. | the query text, the result count, the record IDs returned and the IDs of matching records the answer left out |
 | `open` | The agent reads a record file in the project's memory directory. | the record ID |
 | `due` | The agent runs `cortex due`, as a command or through the `cortex_due` MCP tool. | the obligation IDs listed, the count due, and whether it was a complete or partial `--at wake` listing |
 | `history_read` | The agent reads conversation history with `bb thread show`, `get`, `log`, `messages`, `output`, `search` or `history`. | nothing else |

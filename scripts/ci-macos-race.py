@@ -12,6 +12,7 @@ Usage:
 """
 import collections
 import glob
+import json
 import os
 from pathlib import Path
 import re
@@ -127,6 +128,11 @@ CMD_TEST_GLOBS = (
 )
 
 TEST_FUNC = re.compile(r'^func ((?:Test|Example|Fuzz)\w*)\(', re.M)
+
+COMMAND_PACKAGE = 'github.com/looptender/looptender/cmd/looptender'
+COMMAND_SHARES = 3
+COMMAND_SHARE_LIMIT = 480
+SLOWEST_SHOWN = 5
 
 
 def _eval_build_expr(expr, goos, *, cgo=True):
@@ -256,7 +262,7 @@ def verify_test2json_execution(log_path, expected_names):
     started, ended = [], []
     for line in log_path.read_text(errors='replace').splitlines():
         try:
-            ev = __import__('json').loads(line)
+            ev = json.loads(line)
         except ValueError:
             continue
         name = ev.get('Test', '')
@@ -269,6 +275,59 @@ def verify_test2json_execution(log_path, expected_names):
     want = collections.Counter(expected_names)
     if collections.Counter(started) != want or collections.Counter(ended) != want:
         raise ValueError(f'{log_path}: executed tests differ from expected macOS test inventory')
+
+
+def split_command_tests(names, shares=COMMAND_SHARES):
+    ordered = sorted(set(names))
+    return [ordered[i::shares] for i in range(shares)]
+
+
+def slowest_tests(log_path, count=SLOWEST_SHOWN):
+    elapsed = {}
+    for line in log_path.read_text(errors='replace').splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        name = ev.get('Test', '')
+        if name and '/' not in name and ev.get('Action') in ('pass', 'skip', 'fail'):
+            elapsed[name] = ev.get('Elapsed', 0)
+    return sorted(elapsed.items(), key=lambda item: (-item[1], item[0]))[:count]
+
+
+def describe_share(index, shares, tests, seconds, slowest, limit=COMMAND_SHARE_LIMIT):
+    names = ', '.join(f'{name} {took:.0f}s' for name, took in slowest)
+    return (f'cmd/looptender share {index + 1} of {shares}: {tests} tests in {seconds:.0f}s '
+            f'of its {limit}s limit ({100 * seconds / limit:.0f}%); slowest: {names}')
+
+
+def run_command_shares(root, binary, build, names, run=subprocess.run):
+    shares = split_command_tests(names)
+    for index, share in enumerate(shares):
+        if not share:
+            raise ValueError(f'cmd/looptender share {index + 1} of {len(shares)} has no tests')
+    lines = []
+    for index, share in enumerate(shares):
+        pattern = '^(' + '|'.join(re.escape(n) for n in share) + ')$'
+        log = build / f'command-macos-{index + 1}.jsonl'
+        print(f'::group::macOS cmd/looptender OS/service tests under -race, share {index + 1} of {len(shares)} ({len(share)} tests)', flush=True)
+        started = time.monotonic()
+        with open(log, 'w') as out:
+            proc = run(
+                ['go', 'tool', 'test2json', '-t', '-p', COMMAND_PACKAGE,
+                 binary, '-test.v=test2json', '-test.count=1', f'-test.timeout={COMMAND_SHARE_LIMIT}s', '-test.run=' + pattern],
+                cwd=root / 'cmd/looptender', stdout=out, stderr=subprocess.STDOUT)
+        seconds = time.monotonic() - started
+        if proc.returncode != 0:
+            print(log.read_text(errors='replace'), file=sys.stderr)
+            raise RuntimeError(f'macOS cmd/looptender targeted race suite failed in share {index + 1} of {len(shares)} '
+                               f'after {seconds:.0f}s of its {COMMAND_SHARE_LIMIT}s limit ({proc.returncode})')
+        verify_test2json_execution(log, share)
+        line = describe_share(index, len(shares), len(share), seconds, slowest_tests(log))
+        print(line, flush=True)
+        print('::endgroup::', flush=True)
+        lines.append(line)
+    return lines
 
 
 def run_suite(root=ROOT):
@@ -289,29 +348,21 @@ def run_suite(root=ROOT):
         print('::endgroup::', flush=True)
 
     cmd_names = collect_tests(root, CMD_TEST_GLOBS)
-    pattern = '^(' + '|'.join(re.escape(n) for n in cmd_names) + ')$'
-    print(f'::group::macOS cmd/looptender OS/service tests under -race ({len(cmd_names)} tests)', flush=True)
     with tempfile.TemporaryDirectory(prefix='ci-macos-race-') as build:
         binary = str(Path(build) / 'command.test')
-        log = Path(build) / 'command-macos.jsonl'
+        print('::group::Compile cmd/looptender tests under -race', flush=True)
+        compile_started = time.monotonic()
         subprocess.run(['go', 'test', '-race', '-c', '-o', binary, './cmd/looptender'], cwd=root, check=True)
-        with open(log, 'w') as out:
-            proc = subprocess.run(
-                ['go', 'tool', 'test2json', '-t', '-p', 'github.com/looptender/looptender/cmd/looptender',
-                 binary, '-test.v=test2json', '-test.count=1', '-test.timeout=480s', '-test.run=' + pattern],
-                cwd=root / 'cmd/looptender', stdout=out, stderr=subprocess.STDOUT)
-        if proc.returncode != 0:
-            print(log.read_text(errors='replace'), file=sys.stderr)
-            raise RuntimeError(f'macOS cmd/looptender targeted race suite failed ({proc.returncode})')
-        verify_test2json_execution(log, cmd_names)
-    print('::endgroup::', flush=True)
+        print(f'Compiled in {time.monotonic() - compile_started:.0f}s, before any share limit starts.', flush=True)
+        print('::endgroup::', flush=True)
+        share_lines = run_command_shares(root, binary, Path(build), cmd_names)
     elapsed = time.monotonic() - started
     msg = f'macOS targeted race suite passed ({len(PLATFORM_PACKAGES)} packages + {len(cmd_names)} cmd OS/service tests) in {elapsed:.0f}s.'
     print(msg, flush=True)
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
         with open(summary, 'a') as s:
-            s.write(msg + '\n\n')
+            s.write(msg + '\n\n' + ''.join(f'- {line}\n' for line in share_lines) + '\n')
 
 
 def main(argv):

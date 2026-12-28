@@ -2,6 +2,9 @@ package testhome_test
 
 import (
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -19,13 +22,160 @@ const (
 	childEnv     = "TESTHOME_CHILD"
 	unguardedEnv = "TESTHOME_UNGUARDED"
 	marker       = "fictional device accounts"
+	foldersEnv   = "TESTHOME_FOLDERS"
 )
 
 func TestMain(m *testing.M) {
 	if os.Getenv(unguardedEnv) != "" {
 		os.Exit(m.Run())
 	}
+	switch os.Getenv(foldersEnv) {
+	case "parent":
+		os.Exit(parentOfAKilledChild())
+	case "child":
+		testhome.Isolate().Folder("example-child-")
+		self, _ := os.FindProcess(os.Getpid())
+		_ = self.Kill()
+		select {}
+	}
 	testhome.Main(m)
+}
+
+func parentOfAKilledChild() int {
+	g := testhome.Isolate()
+	g.Folder("example-parent-")
+	child := exec.Command(os.Args[0])
+	child.Env = append(os.Environ(), foldersEnv+"=child")
+	if child.Run() == nil {
+		return g.Finish(3)
+	}
+	temp := os.TempDir()
+	beside, _ := filepath.Glob(filepath.Join(temp, "example-*"))
+	inside, _ := filepath.Glob(filepath.Join(temp, "*", "example-*"))
+	if len(beside) != 0 || len(inside) != 2 {
+		return g.Finish(4)
+	}
+	return g.Finish(0)
+}
+
+func TestAKilledChildLeavesNoFolder(t *testing.T) {
+	temp := t.TempDir()
+	c := exec.Command(os.Args[0])
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "LOOPTENDER_TEST_ISOLATED_HOME=") {
+			c.Env = append(c.Env, kv)
+		}
+	}
+	c.Env = append(c.Env, foldersEnv+"=parent", "TMPDIR="+temp, "TMP="+temp, "TEMP="+temp)
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Errorf("the child's folder is not inside its parent's: %v\n%s", err, out)
+	}
+	left, err := os.ReadDir(temp)
+	if err != nil || len(left) != 0 {
+		t.Errorf("left in the temporary folder: %v %v", left, err)
+	}
+}
+
+func TestFoldersMadeWithoutATestAreRemoved(t *testing.T) {
+	root, files, checked := filepath.Join("..", ".."), token.NewFileSet(), 0
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if name := d.Name(); path != root && (name == "node_modules" || name == "testdata" || strings.HasPrefix(name, ".")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		file, err := parser.ParseFile(files, path, nil, 0)
+		if err != nil {
+			return err
+		}
+		checked++
+		for _, at := range unownedFolders(file) {
+			t.Errorf("%s makes a file or folder in the shared temporary folder without a test to remove it; in TestMain use the Folder method of testhome.Isolate's guard, elsewhere pass the test and use t.TempDir", files.Position(at))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checked < 500 {
+		t.Fatalf("only %d test files were checked; the folder is not the module's", checked)
+	}
+}
+
+func TestUnownedFolders(t *testing.T) {
+	for source, want := range map[string]int{
+		`func TestMain(m *testing.M) { os.MkdirTemp("", "example") }`:            1,
+		`func TestMain(m *testing.M) { os.CreateTemp(os.TempDir(), "example") }`: 1,
+		`func helper() { func() { os.MkdirTemp("", "example") }() }`:             1,
+		`func TestMain(m *testing.M) { testhome.Isolate().Folder("example") }`:   0,
+		`func TestExample(t *testing.T) { os.MkdirTemp("", "example") }`:         0,
+		`func helper(t testing.TB) { os.MkdirTemp("", "example") }`:              0,
+		`func helper(dir string) { os.MkdirTemp(dir, "example") }`:               0,
+	} {
+		file, err := parser.ParseFile(token.NewFileSet(), "example_test.go", "package example\n"+source, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(unownedFolders(file)); got != want {
+			t.Errorf("%s: found %d, want %d", source, got, want)
+		}
+	}
+}
+
+func unownedFolders(file *ast.File) []token.Pos {
+	var found []token.Pos
+	for _, d := range file.Decls {
+		if f, ok := d.(*ast.FuncDecl); ok && takesATest(f.Type) {
+			continue
+		}
+		ast.Inspect(d, func(n ast.Node) bool {
+			if f, ok := n.(*ast.FuncLit); ok && takesATest(f.Type) {
+				return false
+			}
+			call, ok := n.(*ast.CallExpr)
+			if !ok || len(call.Args) != 2 || !selects(call.Fun, "os", "MkdirTemp") && !selects(call.Fun, "os", "CreateTemp") {
+				return true
+			}
+			literal, empty := call.Args[0].(*ast.BasicLit)
+			shared, temp := call.Args[0].(*ast.CallExpr)
+			if empty && literal.Value == `""` || temp && selects(shared.Fun, "os", "TempDir") {
+				found = append(found, call.Pos())
+			}
+			return true
+		})
+	}
+	return found
+}
+
+func takesATest(f *ast.FuncType) bool {
+	for _, p := range f.Params.List {
+		kind := p.Type
+		if pointer, ok := kind.(*ast.StarExpr); ok {
+			kind = pointer.X
+		}
+		for _, name := range []string{"T", "TB", "B", "F"} {
+			if selects(kind, "testing", name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func selects(e ast.Expr, pkg, name string) bool {
+	s, ok := e.(*ast.SelectorExpr)
+	if !ok || s.Sel.Name != name {
+		return false
+	}
+	x, ok := s.X.(*ast.Ident)
+	return ok && x.Name == pkg
 }
 
 func TestTheGuardKeepsATestOffTheDevice(t *testing.T) {

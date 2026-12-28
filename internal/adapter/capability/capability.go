@@ -166,6 +166,7 @@ const (
 	networkDoc    = "docs/operations.md#network-outages"
 	providers     = "docs/integrations.md#agent-providers"
 	waitingLive   = "docs/run-discovery.md#live-check-waiting-on"
+	limitMoveLive = "docs/live-account-journey.md#a-live-move-from-codex-to-claude-code-2026-12-25"
 	runsLive      = "docs/run-discovery.md#live-check"
 	fakeDecision  = "The decision is the same for every adapter and is tested with a fake adapter, not with this one."
 	contextDoc    = "docs/operations.md#supervision-context-in-sends"
@@ -285,7 +286,7 @@ var Matrix = []Behaviour{
 		Cells: merge(map[string]Cell{
 			"bb":          {Yes, Live, "A rate-limited primary handed off on a live loop.", []Ref{d(runsLive), t(superTest, "TestHandoffToFirstCandidatePassingExactProbe")}},
 			"claude":      {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestHandoffToFirstCandidatePassingExactProbe")}},
-			"codex":       {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestHandoffToFirstCandidatePassingExactProbe")}},
+			"codex":       {Yes, Live, "Live once on macOS: a weekly usage limit that was already reached before the loop's first turn moved it to Claude Code. A limit met during work has not been seen.", []Ref{d(limitMoveLive), t(superTest, "TestHandoffToFirstCandidatePassingExactProbe")}},
 			"cursor":      {Partial, Fixture, "With cursor.transport acp only: a rate limit (-32003 when initialize advertised quota or Grok's _x.ai/session_notification retry_state in that turn had error_type rate_limited, no reset time) hands off to a confirmed fallback; with none the loop gets one re-prompt and then holds for a person. A -32003 with neither is unknown and never hands off. The print transport refuses fallbacks. A real limit has not been captured.", []Ref{d("docs/cursor.md#the-acp-transport"), t("internal/supervise/unknown_reset_test.go", "TestALimitWithNoResetTimeHandsOffToAConfirmedFallback"), t("internal/config/cursor_test.go", "TestCursorLoopsTakeFallbacksOnlyThroughACP")}},
 			"antigravity": {Yes, Fixture, "From the usage reading, before a send: an idle Antigravity route whose fresh model-free /usage reading shows its model family spent is a rate_limit, so it waits for a near reset or hands off. A failed turn hands off only when ACP's Quota exceeded error (-32003) answered the prompt from an agent that advertised quota; any other failed turn never hands off, whatever the reading, so a limit reached mid-turn without -32003 holds once before the next reading. A stand-in ACP agent was used; a real spent window has not been captured.", []Ref{d("docs/antigravity.md#usage-limits"), t("internal/supervise/antigravity_runner_test.go", "TestAntigravityPrimaryAtASpentWindowBeforeASend"), t("internal/supervise/antigravity_runner_test.go", "TestAntigravityFailedTurnAtASpentWindowDoesNotHandOff"), t("internal/supervise/antigravity_runner_test.go", "TestAntigravityQuotaExceededTurnHandsOffToAConfirmedFallback"), t("internal/supervise/antigravity_runner_test.go", "TestAntigravityPrivateMinus32003WithoutQuotaDoesNotHandOff"), t("internal/supervise/antigravity_runner_test.go", "TestAntigravityPrimaryWithRoomDoesNotHandOff")}},
 			"process":     {Yes, Fixture, fakeDecision, []Ref{t(superTest, "TestHandoffToFirstCandidatePassingExactProbe")}},
@@ -293,7 +294,7 @@ var Matrix = []Behaviour{
 	{ID: "handoff_target", Title: "Handoff to it", What: "Be a fallback candidate that takes the work over after an exact probe.",
 		Cells: merge(map[string]Cell{
 			"bb":          {Yes, Live, "An existing thread; its model can be switched before the brief.", []Ref{d(runsLive), t(bbTest, "TestSendStopActivate")}},
-			"claude":      {Yes, Fixture, "Guided setup creates it; run only against stand-in CLIs.", []Ref{d("docs/fallbacks.md")}},
+			"claude":      {Yes, Live, "Live once on macOS: it took over from Codex at a usage limit and ran two turns. Guided setup creates it; that path was run only against stand-in CLIs.", []Ref{d(limitMoveLive), d("docs/fallbacks.md")}},
 			"codex":       {Yes, Fixture, "Guided setup creates it; run only against stand-in CLIs.", []Ref{d("docs/fallbacks.md")}},
 			"cursor":      {Partial, Fixture, "With cursor.transport acp only, written by hand, with its own GROK_HOME for another account; confirmed by the model-free grok probe. Guided setup does not create it. Run only against stand-in agents.", []Ref{d("docs/cursor.md#the-acp-transport"), t("internal/config/cursor_test.go", "TestCursorFallbacksNeedTheACPTransport"), t("internal/probe/grok_test.go", "TestGrokProbeIsModelFree")}},
 			"antigravity": {Yes, Fixture, "Written by hand with antigravity.model and the antigravity probe; the first handoff brief starts a new ACP conversation, and a later handoff to the same candidate resumes it. Guided setup does not create it. Run only against a stand-in ACP agent.", []Ref{d("docs/fallbacks.md#candidates"), t("internal/supervise/antigravity_runner_test.go", "TestAntigravityCandidateTakesOverInANewConversation")}},

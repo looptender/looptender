@@ -89,7 +89,8 @@ func TestJudgeFailsWhatTheRunMustNotShow(t *testing.T) {
 		{"no wake after the return", Idle, "the first check after the return acted", func(r *run) { r.checks[4].Action = "none" }},
 		{"a late wake", Idle, "it came within 3m0s", func(r *run) { r.checks[4].At = at(25) }},
 		{"a second wake", Idle, "the loop acted once", func(r *run) { r.checks[5].Action = "wake" }},
-		{"one send too many", FailedTurn, "the recovery counted 1 send(s)", func(r *run) { r.snapshots[2].SendsRecorded++ }},
+		{"one send too many", FailedTurn, "the recovery counted 1 send(s), and each later wake one", func(r *run) { r.snapshots[2].SendsRecorded++ }},
+		{"one send too many", Idle, "the recovery counted 1 send(s)", func(r *run) { r.snapshots[2].SendsRecorded++ }},
 		{"a lost reply", Idle, "the reply was kept during the cut", func(r *run) { r.snapshots[1].RepliesWaiting = 0 }},
 		{"a reply sent twice", Idle, "the reply went once", func(r *run) { r.snapshots[2].RepliesSent = 2 }},
 		{"a pause that lost", Pause, "nothing was sent after the network returned", func(r *run) { r.checks[5].Action = "reprompt" }},
@@ -109,6 +110,78 @@ func TestJudgeFailsWhatTheRunMustNotShow(t *testing.T) {
 			}
 			t.Fatalf("%q did not fail:\n%s", tc.expect, report.Text())
 		})
+	}
+}
+
+func since(seconds int) time.Time { return start.Add(time.Duration(seconds) * time.Second) }
+
+func shortRetriedTurn() *run {
+	r := &run{leg: Leg{Name: FailedTurn, Lanes: 2}, cuts: []Cut{{From: since(0), To: since(1113), By: "stop"}},
+		snapshots: []Snapshot{
+			{Step: Before, At: since(-2), Control: "enabled"},
+			{Step: During, At: since(1112), Control: "enabled", NetworkDown: true},
+			{Step: After, At: since(1423), Control: "enabled", SendsRecorded: 4},
+		}}
+	for _, seconds := range []int{117, 239, 361, 483, 605, 727, 849} {
+		r.checks = append(r.checks, Check{At: since(seconds), Action: "none", Cause: CauseOther, State: "active", Outcome: "succeeded"})
+	}
+	for _, seconds := range []int{971, 1101} {
+		r.checks = append(r.checks, Check{At: since(seconds), Action: "none", Cause: CauseNetworkDown, State: "error", Outcome: "succeeded"})
+	}
+	r.checks = append(r.checks,
+		Check{At: since(1172), Action: "reprompt", Cause: CauseOther, State: "error", Outcome: "succeeded", Restored: true},
+		Check{At: since(1295), Action: "wake", Cause: CauseOther, State: "idle", Outcome: "succeeded"},
+		Check{At: since(1418), Action: "wake", Cause: CauseOther, State: "idle", Outcome: "succeeded"})
+	return r
+}
+
+func TestJudgeAllowsWakesOfAnIdleThreadAfterTheRetry(t *testing.T) {
+	const (
+		once  = "the turn was retried once"
+		later = "any later action was a wake of an idle thread"
+		sends = "the recovery counted 2 send(s), and each later wake one"
+	)
+	for _, tc := range []struct {
+		name   string
+		change func(*run)
+		fails  []string
+	}{
+		{"the retried turn ended early and the idle thread was woken twice", func(*run) {}, nil},
+		{"a wake that was not counted as a send", func(r *run) { r.snapshots[2].SendsRecorded = 3 }, []string{sends}},
+		{"a send no check accounts for", func(r *run) { r.snapshots[2].SendsRecorded = 5 }, []string{sends}},
+		{"a second re-prompt", func(r *run) { r.checks[10].Action, r.checks[10].State = "reprompt", "error" }, []string{once, sends}},
+		{"no re-prompt", func(r *run) { r.checks[9].Action, r.checks[9].State = "wake", "idle" }, []string{"the first check after the return acted", once, sends}},
+		{"a wake of a thread that was working", func(r *run) { r.checks[11].State = "active" }, []string{later, sends}},
+		{"a wake of a thread in error", func(r *run) { r.checks[10].State = "error" }, []string{later, sends}},
+		{"a wake that failed", func(r *run) { r.checks[11].Outcome = "failed" }, []string{later, sends}},
+		{"a nudge", func(r *run) { r.checks[11].Action, r.checks[11].State = "nudge", "active" }, []string{later, sends}},
+		{"a handoff", func(r *run) { r.checks[10].Action = "handoff" }, []string{later, sends}},
+		{"a hold", func(r *run) { r.checks[11].Action = "await_user" }, []string{later, sends}},
+		{"a wake during the cut", func(r *run) { r.checks[8].Action, r.checks[8].State = "wake", "idle" }, []string{"no check acted during the cut"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := shortRetriedTurn()
+			tc.change(r)
+			report := r.judge(t)
+			var failed []string
+			for _, f := range report.Findings {
+				if !f.Pass {
+					failed = append(failed, f.Expect)
+				}
+			}
+			if report.Pass != (len(tc.fails) == 0) || strings.Join(failed, "\n") != strings.Join(tc.fails, "\n") {
+				t.Fatalf("failed %q, want %q:\n%s", failed, tc.fails, report.Text())
+			}
+		})
+	}
+}
+
+func TestJudgeKeepsTheIdleLegToOneWake(t *testing.T) {
+	r := passing(Idle)
+	r.checks[5].Action, r.checks[5].State = "wake", "idle"
+	r.snapshots[2].SendsRecorded++
+	if report := r.judge(t); report.Pass {
+		t.Fatalf("a second wake passed the idle leg:\n%s", report.Text())
 	}
 }
 

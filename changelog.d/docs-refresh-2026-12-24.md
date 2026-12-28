@@ -1,1 +1,0 @@
-- Docs: the roadmap, availability page and v0.6.0 plan match `main` after the 24 December merges. The privacy pages now say that away mode notices carry the computer's name on Slack, Discord, ntfy, Pushover and BB push, that `ci-wait` and `net-retry` make the connectivity check whatever a loop's `network` setting says, and what a paired phone can read and do with a lane.

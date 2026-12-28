@@ -74,7 +74,7 @@ func panelBrowser(ctx context.Context) (func(page string) []string, error) {
 		}
 		return func(page string) []string { return []string{"/usr/bin/open", "-a", app, page} }, nil
 	case "windows":
-		return nil, errors.New(panelUnsupported)
+		return nil, errors.New("Looptender does not open a browser on Windows yet")
 	}
 	id, err := panelLookup(ctx, "xdg-settings", "get", "default-web-browser")
 	if err != nil || !panelDesktopID.MatchString(id) {

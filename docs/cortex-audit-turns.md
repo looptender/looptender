@@ -60,6 +60,7 @@ model finds as proposals. It never writes a memory record.
    system's administrators) can read, next to that empty directory, through
    `--system-prompt-file`, which Claude Code has had since 1.0.55. Both are
    removed when the call ends, also when it fails or runs out of time. If the
+   removal keeps failing it is given up after a few tries, without a message, and if the
    audit itself is killed, they stay in the temporary directory; the file never
    holds excerpts. The model answers
    which turns hold a standing commitment or a correction, with a one-line
@@ -155,7 +156,7 @@ or from another scheduler, when you use several account directories.
 - Supervision never runs the audit. Model calls happen only when a person runs
   the command, or a schedule the person created and enabled runs it.
 - It sends turn excerpts, and for the memory check short excerpts of the
-  nearest memory records, to the model through the person's own Claude Code
+  nearest memory records with their file paths, to the model through the person's own Claude Code
   login. It reads transcripts, the memory records and their modification
   times locally, writes only under `.proposals/turn-audit/`, and changes no memory
   record, settings file or hook.

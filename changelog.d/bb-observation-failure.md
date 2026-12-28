@@ -1,1 +1,0 @@
-- `looptender adapter check --list` now distinguishes a failed BB status read from a failed turn. A failed read with healthy-looking output returns unknown state and a read error. Supervision behaviour is unchanged.

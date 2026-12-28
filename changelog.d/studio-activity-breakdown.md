@@ -1,1 +1,0 @@
-- Local Studio diagnostics group withheld wakes by reason and messages by kind. Studio, classic and `status` show unavailable activity counts when folded checks exceed the supported range.

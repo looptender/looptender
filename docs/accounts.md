@@ -860,8 +860,8 @@ says what it shows, with how old it is:
 - **A directory no saved account names.** Status and the map say so and give the command
   that saves it, to run in a BB thread:
   `looptender accounts add --label NAME --provider claude-code --selection explicit_directory --account-dir "$CLAUDE_CONFIG_DIR"`.
-- **Where it shows.** `status` (text and `routeAccount` in JSON); the panel's map, where
-  such a route hangs off that account with an **Observed** badge instead of
+- **Where it shows.** `status` (text and `routeAccount` in JSON); the old page's map (from v0.6.0 only in
+  `dock` on Windows), where such a route hangs off that account with an **Observed** badge instead of
   **Unassigned** (or **No saved account**), with the age in its description; and the
   line of a loop waiting on a usage limit in `panel list` and the menu: "A BB Claude
   thread was on the directory of Example studio 3 h ago (weekly limit (all models),
@@ -873,7 +873,7 @@ says what it shows, with how old it is:
   shown next to it as a mismatch. For example, `status` says "using the directory for
   Example B, but its route names Example A · unclear whose limits apply · login never
   checked". The directory alone cannot tell you whose limits apply. The JSON
-  `routeAccount` carries `configured` and `differs: true`. The panel's map shows
+  `routeAccount` carries `configured` and `differs: true`. The old page's map shows
   **Check mismatch** and Studio shows the explanation in the loop's `accountNote`.
   There is no mismatch warning if nothing was observed, the accounts match, or
   both entries have the same recorded login fingerprint. Status and the map describe
@@ -969,9 +969,10 @@ invalid: every loop that follows the list then has no other routes to hand off
 to, and the `routes` commands refuse to change it. Add `account`
 only after every build that reads the file knows it: the loop's supervisor
 (its daemon or service), the panel, the BB plugin's CLI and the menu's CLI,
-and for `routes.yaml` every loop that follows it. Check with the panel's
-Versions view, which lists each place a build runs and whether it is behind,
-and with `doctor`, whose `supervisor.live_version` check compares the running
+and for `routes.yaml` every loop that follows it. Check with
+[`looptender build list`](operations.md#list-the-builds-in-use) (from v0.6.0; before,
+the old page's Versions view), which lists each place a build runs and whether
+it is behind, and with `doctor`, whose `supervisor.live_version` check compares the running
 daemon's build with this one. Run `validate` with each of those builds if you
 are unsure.
 
@@ -1268,15 +1269,18 @@ Metadata operations preserve the actual inherited BB_THREAD_ID privately, as
 the recorded caller; it is not passed to the provider's status commands.
 They do not impersonate a person, drop the recorded caller identity, relax person-only
 standard-route edits or grant loop/control/build/answer authority. The browser
-receives only the allowlisted display projection: no private paths, raw CLI
+receives only the allowlisted display projection: no raw CLI
 output, environment values, context fingerprints, caller identity or revisions.
+With identifiers shown, it also receives an account's directory, up to a length limit;
+with them hidden, no private path.
 The catalog and selected CLI contexts must be configured explicitly; no home
 directory/account enumeration occurs.
 
 Panel startup caller/class, read-only defaults and reuse rules are unchanged.
-There is no browser mutation endpoint. Official-login orchestration, watched
-completion, secret capture, OAuth callbacks, notifications, paid tests and
-automatic route enrollment are outside this slice. #233 authority dependencies,
+This slice had no browser mutation endpoint. Since then, Studio's Accounts
+page can [connect](#connect-an-account-in-the-panel), remove and
+check accounts and change their usage updates. Secret capture, OAuth callbacks, paid tests and
+automatic route enrollment are still not built. #233 authority dependencies,
 Open at Login and website holds remain.
 
 ## Verification and remaining acceptance
@@ -1736,7 +1740,7 @@ What it does, in order:
    `config.toml`, so the login is kept in that directory's `auth.json`.
 2. It runs the provider's own sign-in in that directory (`claude auth login`,
    or Codex's sign-in). You finish it in your browser. looptender does not see,
-   ask for or copy the login. For Codex it prints the provider's sign-in
+   ask for or copy the login. It prints the provider's sign-in
    address in case no browser opens.
 3. It asks the provider's tool whether the sign-in worked.
 4. It adds the directory to the catalog under your label, as an
@@ -1755,8 +1759,9 @@ What it does, in order:
   - a label another account already uses
   - a shell that sets a provider's authentication variable (run it from a plain
     terminal);
-  - a provider executable it cannot admit. For Claude Code that is any build
-    other than the one this release was checked against; the message names it
+  - a provider executable it cannot admit. For Claude Code that is a program
+    without Anthropic's signature, or a version older than 2.1.326; any signed
+    later version is admitted, checked against this release or not. The message names it
     and says how to sign in yourself and use `accounts add` instead.
 - **Antigravity:** Looptender does not implement isolated Antigravity sign-in.
   Use the provider's own sign-in interface; changing its shared login may affect
@@ -1776,8 +1781,10 @@ What it does, in order:
   usage` commands with the new entry's exact ID and catalog directory. Run the
   login check when needed, then request usage separately; neither command is run
   by the printed guidance. A login check establishes only the structured login
-  evidence it reports. Usage can remain unavailable or old, and automatic usage
-  updates require their separate opt-in. No routes or holds are changed.
+  evidence it reports. Usage can remain unavailable or old. Automatic usage
+  updates need no opt-in: they are [on by default](#usage-kept-current-by-default)
+  until you pause them for the device or the account, and the result says so
+  and names the command that pauses them. No routes or holds are changed.
   If the card's status is `needs_review`, review the selection for the
   intended execution environment first. With the binding holding, a check
   recorded elsewhere (`attention` `context_changed`) clears with `accounts
@@ -1797,8 +1804,9 @@ What it does, in order:
   the sign-in has to reach the provider from your network. No token variable
   is passed.
 - **If no browser opens:** for Codex the command prints the provider's sign-in
-  address. For Claude Code it does not read the tool's output, so it tells you
-  at the start to press Ctrl-C after a minute. It then keeps the private
+  address. For Claude Code it reads the tool's output, up to 64 KiB, only to
+  find the sign-in address and print it, and keeps nothing else from it. It
+  also tells you at the start to press Ctrl-C after a minute. It then keeps the private
   directory and prints the two commands that finish by hand: the provider's
   sign-in in that directory, and `accounts add` for it.
 - **If the sign-in fails, is cancelled or takes longer than ten minutes:**

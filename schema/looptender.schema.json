@@ -1265,7 +1265,7 @@
         "session",
         "events_file"
       ],
-      "description": "an observed-only target read from a tier-0 sessionpipe file sink; never sent to, woken or stopped; unreleased source",
+      "description": "an observed-only target read from a tier-0 sessionpipe file sink; never sent to, woken or stopped",
       "properties": {
         "session": {
           "type": "string",
@@ -1302,7 +1302,7 @@
         "workdir",
         "definition"
       ],
-      "description": "an agent defined in configuration, run one turn per process; unreleased source",
+      "description": "an agent defined in configuration, run one turn per process",
       "properties": {
         "name": {
           "type": "string",
