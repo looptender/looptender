@@ -1,1 +1,0 @@
-- Fix: **Checkpoint & handoff** with a successor lane accepted a route the loop's lane provider or lane Git setting does not allow, and the lane start refused it only after the checkpoint was recorded. The review now refuses it, `confirm` checks again before recording, and `startsLane` on a loop's own routes takes these settings into account.

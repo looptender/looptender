@@ -738,7 +738,8 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   within, Claude Code; no other provider's accounts are covered), `accounts`
   (how many of that provider's accounts it switches between), `text` (what it covers and its order, what is missing to turn it
   on, or that turning it on also installs or repairs the router service) and `problems` (subscriptions the router cannot read,
-  or a router that is not answering). `accounts.providers` has one entry per
+  a router that is not answering, or a front that belongs to another router folder or does not say which
+  it serves). `accounts.providers` has one entry per
   provider: `switch` (`studio` where Studio can turn subscription switching on,
   Claude Code; `cli_only` where only `router on --codex-home` can, Codex;
   `none` elsewhere, and `none` for every provider on a build where router
@@ -1635,7 +1636,8 @@ Rules:
   the checkpoint packet digest, `<key>/<lane>`, and policy action
   `work-checkpoint` (`403` without a valid assertion). Every remote checkpoint
   attempt appends one metadata-only entry to `remote-audit.jsonl` with no
-  transcript prose, note prose, or secrets.
+  transcript prose, note prose, or secrets; repeated refusals are
+  [counted in one entry](studio-remote.md#devices-audit-and-turning-it-off).
 - **Stronger route confirmation (Work decision 6).** With `spawnSuccessor: true`
   the successor's route is compared with the parent loop's route, not the
   source lane's, by the same rule as [a new lane](#starting-a-lane-from-work).
@@ -2853,7 +2855,7 @@ requests alone while `changes` is `off`; every other `POST` is refused.
 | `GET api/v2/ask` | status: `state`, `route`, `today`, `perDay`, `resetsAt`, questions per account today, whether history is kept |
 | `GET api/v2/ask/settings` | the config (routes, caps, retention), every catalog account with whether Ask can answer on it, its models and weekly room, and a suggested route; `500` with an `error` when the accounts list cannot be read |
 | `POST api/v2/ask/settings` | `{"config": {...}}`; a person changes routes, caps or retention |
-| `POST api/v2/ask` | `{"question": "...", "conversation": "<id>"}` asks; `{"conversation": "<id>", "larger": "<exchange id>"}` reruns an answer on the next route. Returns `202` with `conversation` and `exchange` ids; `409` when Ask is off, `429` when it is answering or at its daily cap |
+| `POST api/v2/ask` | `{"question": "...", "conversation": "<id>"}` asks; `{"conversation": "<id>", "larger": "<exchange id>"}` reruns an answer on the next route. Returns `202` with `conversation` and `exchange` ids; `409` when Ask is off or cannot read its usage record, `429` when it is answering or at its daily cap |
 | `GET api/v2/ask/<conversation>` | the conversation as stored |
 | `GET api/v2/ask/<conversation>/events` | server-sent events: `conversation` first, then `exchange` when an answer finishes |
 | `POST api/v2/ask/<conversation>/stop` | stops the running turn |

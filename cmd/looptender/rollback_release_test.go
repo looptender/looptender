@@ -24,7 +24,7 @@ const (
 	rollbackRequiredEnv = "ROLLBACK_RELEASE_REQUIRED"
 )
 
-const previousReleaseTag = "v0.5.0"
+const previousReleaseTag = "v0.6.0"
 
 type previousReleaseOutcome struct {
 	command string
@@ -33,10 +33,10 @@ type previousReleaseOutcome struct {
 }
 
 var previousReleaseOutcomes = []previousReleaseOutcome{
-	{"tick", 1, []string{"control.json", "cannot unmarshal array"}},
+	{"tick", 1, []string{"control.json: invalid control record"}},
 	{"daemon", 1, []string{"ownership: control state unavailable"}},
 	{"pause", 0, []string{"restrictive freeze persisted"}},
-	{"stop", 1, []string{"control.json", "cannot unmarshal array"}},
+	{"stop", 1, []string{"control.json: invalid control record"}},
 	{"enable", 1, []string{"ownership: control state unavailable"}},
 	{"resume", 1, []string{"ownership: control state unavailable"}},
 	{"validate", 1, []string{"ownership: control state unavailable"}},

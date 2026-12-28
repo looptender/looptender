@@ -24,14 +24,15 @@ const (
 )
 
 var (
-	ErrOff        = errors.New("Ask is off · choose a route")
-	ErrBusy       = errors.New("Ask is answering another question")
-	ErrDailyCap   = errors.New("Ask's daily limit is reached; it resets at 00:00 UTC")
-	ErrQuestion   = errors.New("a question is 1 to 2000 characters")
-	ErrNoLarger   = errors.New("there is no larger model after this one in Ask's routes")
-	ErrClosed     = errors.New("Studio is stopping")
-	errDeviceLock = errors.New("Ask could not check that nothing else on this device is asking")
-	ErrNotRunning = errors.New("nothing is running in this conversation")
+	ErrOff             = errors.New("Ask is off · choose a route")
+	ErrBusy            = errors.New("Ask is answering another question")
+	ErrDailyCap        = errors.New("Ask's daily limit is reached; it resets at 00:00 UTC")
+	ErrQuestion        = errors.New("a question is 1 to 2000 characters")
+	ErrUsageUnreadable = errors.New("Ask cannot read its usage record, ask/usage.json, so it cannot count today's questions and answers none. Repair that file, or remove it to start the count again")
+	ErrNoLarger        = errors.New("there is no larger model after this one in Ask's routes")
+	ErrClosed          = errors.New("Studio is stopping")
+	errDeviceLock      = errors.New("Ask could not check that nothing else on this device is asking")
+	ErrNotRunning      = errors.New("nothing is running in this conversation")
 )
 
 type Account struct {
@@ -253,7 +254,10 @@ func (s *Service) Ask(question, convID, rerunOf string) (string, string, error) 
 	}()
 	now := s.now()
 	s.pruneLocked(cfg, now)
-	usage, _ := LoadUsage(s.dir)
+	usage, err := LoadUsage(s.dir)
+	if err != nil {
+		return "", "", ErrUsageUnreadable
+	}
 	if usage.QuestionsToday(now) >= cfg.Caps.PerDay {
 		return "", "", ErrDailyCap
 	}

@@ -1,1 +1,0 @@
-- The BB adapter now drains and discards `bb thread show` responses larger than 8 MiB. Oversized responses leave thread status unknown and cannot trigger a wake, retry or missing-thread decision.

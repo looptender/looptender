@@ -5,6 +5,7 @@ import { z } from "zod";
 import { attachHostInput, attachHostResult, registryEntry, type RecognizedLoop, type UnreadableLoop } from "./attach-contract.ts";
 import { execute, type Execute } from "./setup-host.ts";
 import { checkSchema } from "./status-details.ts";
+import { NAME_READS_MS, readWithin } from "./name-reads.ts";
 
 const listing = z.object({ schemaVersion: z.literal(1), operation: z.literal("list"), entries: z.array(registryEntry).max(128) });
 const agent = z.object({ adapter: z.literal("bb"), bbThread: z.string(), provider: z.string() });
@@ -101,7 +102,7 @@ async function digest(path: string) {
     return createHash("sha256").update(data.subarray(0, size)).digest("hex");
   } finally { await file.close(); }
 }
-export async function attachmentOnHost(raw: z.infer<typeof attachHostInput>, signal?: AbortSignal, run: Execute = execute): Promise<z.infer<typeof attachHostResult>> {
+export async function attachmentOnHost(raw: z.infer<typeof attachHostInput>, signal?: AbortSignal, run: Execute = execute, nameReadsMs = NAME_READS_MS): Promise<z.infer<typeof attachHostResult>> {
   const { bin, target, registryId, matchThread, excludeConfigPaths } = attachHostInput.parse(raw);
   const list = async () => {
     const r = await run(bin, ["registry", "list", "--private", "--json"], "", target.threadId, signal);
@@ -194,7 +195,17 @@ export async function attachmentOnHost(raw: z.infer<typeof attachHostInput>, sig
     return { ...(matched ? { matched } : {}), recognition: { recognized, complete: unreadable.length === 0, ...(unreadable.length ? { unreadable } : {}) } };
   }
   const entries = await list();
-  if (!registryId) return { candidates: entries.map(e => ({ registryId: e.id, loop: e.loop })) };
+  if (!registryId) {
+    const names = await readWithin(entries, async (entry, reading): Promise<{ displayName?: string; unreadable?: true }> => {
+      let parsed: ReturnType<typeof recognitionStatus.safeParse> | undefined;
+      try { parsed = recognitionStatus.safeParse((await run(bin, ["client", "status", "--id", entry.id, "--offline", "--json"], "", target.threadId, reading)).data); } catch { }
+      if (reading.aborted) return {};
+      if (!parsed?.success || parsed.data.registrationId !== entry.id || parsed.data.snapshot?.loop !== entry.loop) return { unreadable: true };
+      const dn = displayNameOf(parsed.data.snapshot.naming, entry.loop);
+      return dn ? { displayName: dn } : {};
+    }, { deadlineMs: nameReadsMs, ...(signal ? { signal } : {}) });
+    return { candidates: entries.map((e, at) => ({ registryId: e.id, loop: e.loop, ...names[at] })) };
+  }
   const entry = entries.find(e => e.id === registryId);
   if (!entry) throw bad();
   const project = await realpath(target.project);

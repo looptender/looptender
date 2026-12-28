@@ -1,1 +1,0 @@
-- Local Studio Work snapshots can now identify the same BB lane after its position, title or state changes. The optional display key leaves lane links and supervision unchanged.
