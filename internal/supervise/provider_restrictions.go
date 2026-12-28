@@ -6,6 +6,7 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/evidence"
 	"github.com/looptender/looptender/internal/health"
+	"github.com/looptender/looptender/internal/state"
 )
 
 func routeProvider(a config.Agent) string {
@@ -106,10 +107,17 @@ func (t *tick) recordProviderRestriction(agent config.Agent, obs decide.Observat
 		return
 	}
 	if obs.State != decide.Error || obs.ErrorClass != decide.ErrRestricted {
+		if obs.State != decide.Unknown {
+			t.noteRestrictionRecorded(nil)
+		}
 		return
 	}
 	prov := routeProvider(agent)
 	if prov == "" {
+		return
+	}
+	turn := errorTurnKey(obs.ErrorTurn)
+	if state.LoadRestrictionRecorded(t.loop.StateDir).SameTurn(t.res.Target, turn, t.st.LastSendAttemptAt) {
 		return
 	}
 	var ev *evidence.Detail
@@ -125,6 +133,14 @@ func (t *tick) recordProviderRestriction(agent config.Agent, obs decide.Observat
 		Account:    agent.Account,
 	}); err != nil {
 		t.warn("provider restriction for %s could not be fully recorded: %v", prov, err)
+		return
+	}
+	t.noteRestrictionRecorded(&state.RestrictionRecorded{Target: t.res.Target, Turn: turn, At: t.now})
+}
+
+func (t *tick) noteRestrictionRecorded(r *state.RestrictionRecorded) {
+	if err := state.SaveRestrictionRecorded(t.loop.StateDir, r); err != nil {
+		t.warn("which refused turn was recorded could not be saved, so a cleared restriction may be recorded again: %v", err)
 	}
 }
 

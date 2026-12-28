@@ -1,2 +1,0 @@
-- Tests: scenarios that watch `git` commands share one stand-in `git` that has already run once. On a busy Mac, the first run of a new copy per scenario could outlast the time a check gives Git, and the scenario stopped in setup.
-- Tests: a test that starts a headless turn or a lane waits for its runner process before its temporary folder is removed, so a runner that is still writing no longer fails the test with "directory not empty".

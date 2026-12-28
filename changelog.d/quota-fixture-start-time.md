@@ -1,1 +1,0 @@
-- The account quota tests that run JavaScript now time Node's start separately from the script: one minute to start, then the same five seconds for the script. A program that hangs still fails, and the failure says whether the start or the script was stopped. Tests only.

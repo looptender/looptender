@@ -186,9 +186,23 @@ func daemonOf(ctx context.Context) supervise.DaemonInfo {
 	return d
 }
 
+type networkSeenBackKey struct{}
+
+func withNetworkSeenBack(ctx context.Context, at time.Time) context.Context {
+	if at.IsZero() {
+		return ctx
+	}
+	return context.WithValue(ctx, networkSeenBackKey{}, at)
+}
+
+func networkSeenBackOf(ctx context.Context) time.Time {
+	at, _ := ctx.Value(networkSeenBackKey{}).(time.Time)
+	return at
+}
+
 func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	return supervise.Options{Version: version, DryRun: dryRun, Reporter: reporter(e, cfg), Routine: suppliedRoutine(e.ctx),
-		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
+		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), NetworkSeenBack: networkSeenBackOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
 		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
 		ProviderRestrictionsDir: providerRestrictionsDir()}
 }
@@ -261,8 +275,12 @@ func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, l
 		clearStartRefused(cfg.Loop.StateDir)
 		completeSuccession(e, cfg, time.Now())
 	}
-	out, _ := json.Marshal(res)
-	fmt.Fprintln(e.stdout, string(out))
+	if plain, ok := e.stdout.(*checkLines); ok {
+		plain.print(cfg, res, err, time.Now())
+	} else {
+		out, _ := json.Marshal(res)
+		fmt.Fprintln(e.stdout, string(out))
+	}
 	if err != nil {
 		e.errf("tick: %v", err)
 		if errors.Is(err, lock.ErrHeld) {
@@ -386,6 +404,7 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 	pointers := newRouterPointerWatch()
 	stopDone := ""
 	var configUnavailableSince *time.Time
+	var networkSeenBack time.Time
 	for {
 		loaded := false
 		if fresh, err := config.Load(cfgPath); err != nil {
@@ -410,7 +429,8 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 			pointers.check(e)
 		}
 		pass := e
-		pass.ctx = daemonPassContext(e.ctx, monitor)
+		pass.ctx = withNetworkSeenBack(daemonPassContext(e.ctx, monitor), networkSeenBack)
+		networkSeenBack = time.Time{}
 		stop := stopRequested(cfg.Loop.StateDir)
 		var code int
 		if stop && sig != stopDone && !dryRun && cfg.SourcesUnavailable() {
@@ -452,9 +472,11 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 		disk.check(e, cfg)
 		adopter.atSafePoint(e.ctx, cfg, lease)
 		monitor.SetAdoption(adopter.followMode(cfg))
-		if !waitForNext(e.ctx, cfg, sig, monitor, lease) {
+		next, back := waitForNextCheck(e.ctx, cfg, sig, monitor, lease)
+		if !next {
 			return exitOK
 		}
+		networkSeenBack = back
 	}
 }
 
@@ -475,15 +497,25 @@ func sleepContext(ctx context.Context, d time.Duration) bool {
 }
 
 func waitForNext(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, leases ...*ownerLease) bool {
-	return waitForNextWithPoll(ctx, cfg, sig, monitor, func(ctx context.Context) bool {
+	next, _ := waitForNextCheck(ctx, cfg, sig, monitor, leases...)
+	return next
+}
+
+func waitForNextCheck(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, leases ...*ownerLease) (bool, time.Time) {
+	return waitForNextSeeingNetwork(ctx, cfg, sig, monitor, func(ctx context.Context) bool {
 		return pollWake(ctx, cfg, leases...)
 	})
 }
 
 func waitForNextWithPoll(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, poll func(context.Context) bool) bool {
+	next, _ := waitForNextSeeingNetwork(ctx, cfg, sig, monitor, poll)
+	return next
+}
+
+func waitForNextSeeingNetwork(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, poll func(context.Context) bool) (bool, time.Time) {
 	if waitSignature(cfg.Loop.StateDir) != sig {
 		monitor.Update("waiting", nil)
-		return ctx.Err() == nil
+		return ctx.Err() == nil, time.Time{}
 	}
 	plan := planWait(cfg, time.Now())
 	monitor.Update("waiting", &plan.deadline)
@@ -493,25 +525,25 @@ func waitForNextWithPoll(ctx context.Context, cfg *config.Config, sig string, mo
 	for {
 		select {
 		case <-ctx.Done():
-			return false
+			return false, time.Time{}
 		case now := <-t.C:
 			if ctx.Err() != nil {
-				return false
+				return false, time.Time{}
 			}
 			if now.After(plan.deadline) || waitSignature(cfg.Loop.StateDir) != sig {
-				return true
+				return true, time.Time{}
 			}
 			if hints.check(now) {
-				return ctx.Err() == nil
+				return ctx.Err() == nil, time.Time{}
 			}
 			if plan.online != nil && !now.Before(plan.nextNetwork) {
 				plan.nextNetwork = now.Add(plan.networkEvery)
 				if networkBack(ctx, cfg, plan.online) {
-					return ctx.Err() == nil
+					return ctx.Err() == nil, time.Now().UTC()
 				}
 			}
 			if poll(ctx) || waitSignature(cfg.Loop.StateDir) != sig {
-				return ctx.Err() == nil
+				return ctx.Err() == nil, time.Time{}
 			}
 		}
 	}
@@ -618,6 +650,7 @@ func archiveSignature(stateDir string) string {
 }
 
 type statusOut struct {
+	NetworkSeenDownAt        *time.Time                 `json:"networkSeenDownAt,omitempty"`
 	CoordinatorStart         *coordinatorStart          `json:"coordinatorStart,omitempty"`
 	Replies                  *replyStatus               `json:"replies,omitempty"`
 	Claims                   []claimView                `json:"claims,omitempty"`
@@ -1235,6 +1268,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if a := out.Archived; a != nil && a.ContinuedIn != nil {
 		line := "continued in: loop " + a.ContinuedIn.Loop
+		if a.ContinuedIn.DisplayName != "" {
+			line = "continued in: " + a.ContinuedIn.DisplayName + " (loop " + a.ContinuedIn.Loop + ")"
+		}
 		if a.ContinuedIn.Thread != "" {
 			line += " (" + a.ContinuedIn.Thread + ")"
 		}
@@ -1305,7 +1341,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		} else {
 			fmt.Fprintf(w, "sends:     %d/%d attempts reserved; %d remaining (reached: %t)\n", *a.Used, a.Max, *a.Remaining, a.Reached)
 			if a.Holding {
-				fmt.Fprintf(w, "           holding back idle wakes that changed nothing: the last %d sends are kept for useful wakes\n", a.Reserve)
+				fmt.Fprintf(w, "           holding back idle wakes after no commit or tracked-file change was seen (files Git does not track yet are not counted): the last %d sends are kept for useful wakes\n", a.Reserve)
 			}
 			if line := sendWindowLine(a); line != "" {
 				fmt.Fprintf(w, "           %s\n", line)
@@ -1397,7 +1433,16 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		} else if !st.NetworkVerifiedAt.IsZero() {
 			reported = "provider last tested " + st.NetworkVerifiedAt.Format(time.RFC3339) + ", report not delivered yet"
 		}
-		fmt.Fprintf(w, "network:   down at the last connectivity check, failing since %s (%s); work that needs the network waits\n", st.NetworkDownSince.Format(time.RFC3339), reported)
+		if held := loopHeld(ctl, out.controlUnreadable); held != "" {
+			seen := st.NetworkDownSince
+			if out.NetworkSeenDownAt != nil {
+				seen = *out.NetworkSeenDownAt
+			}
+			fmt.Fprintf(w, "network:   down as of %s, the last check that looked (failing since %s; %s). This loop is %s, so its checks make no connectivity check: the line is cleared when the daemon sees the network back, or by the first check after the loop runs again\n",
+				seen.Format(time.RFC3339), st.NetworkDownSince.Format(time.RFC3339), reported, held)
+		} else {
+			fmt.Fprintf(w, "network:   down at the last connectivity check, failing since %s (%s); work that needs the network waits\n", st.NetworkDownSince.Format(time.RFC3339), reported)
+		}
 	}
 	if warning := cfg.Loop.NetworkCheckWarning(); warning != "" {
 		fmt.Fprintf(w, "network:   warning: %s\n", warning)
@@ -1473,7 +1518,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		fmt.Fprintf(w, "last nudge held back: %s (the turn looked hung; %d of %d nudges held back, not sent)\n", when(st.LastHeldNudgeAt), st.HeldNudges, st.Nudges)
 	}
 	if st.Reprompts > 0 {
-		fmt.Fprintf(w, "reprompts: %d (last %s)\n", st.Reprompts, when(st.LastRepromptAt))
+		fmt.Fprintf(w, "reprompts: %d in this error episode (last %s); not a total: the count starts over when the session is seen idle, or active with Git progress\n", st.Reprompts, when(st.LastRepromptAt))
 	}
 	if st.ResumeEpisodes > 0 {
 		fmt.Fprintf(w, "resumed episodes: %d (last %s); each resume of a held loop starts the re-prompt and nudge counts over\n", st.ResumeEpisodes, when(st.LastResumeEpisodeAt))
@@ -1645,6 +1690,9 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	if st.GoalCopy != nil && st.GoalCopy.Valid() {
 		out.PromptSend.GoalCopy = st.GoalCopy
 	}
+	if at := state.NetworkSeenDownAt(l.StateDir); !at.IsZero() && !st.NetworkDownSince.IsZero() {
+		out.NetworkSeenDownAt = &at
+	}
 	out.LimitWait = describeLimitWait(st.LimitWaitReport, l, loopHeld(ctl, out.controlUnreadable), now)
 	if u, others, err := state.LoadUsageLimits(l.StateDir); err == nil {
 		out.UsageLimit = describeUsageLimit(u, cfg, loopHeld(ctl, out.controlUnreadable), now)
@@ -1718,7 +1766,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 			out.SendAllowance.Reached = used >= l.Limits.MaxSends
 			out.SendAllowance.Reserve = decide.SendReserve(l.Limits.MaxSends)
 			out.SendAllowance.Window = describeSendWindow(l.StateDir, used)
-			out.SendAllowance.Holding = st.LastCheck != nil && st.LastCheck.Reason == decide.SendReserveReason
+			out.SendAllowance.Holding = st.LastCheck != nil && decide.WithheldForReserve(st.LastCheck.Reason)
 		}
 	}
 	if timeout := l.Limits.NoProgressTimeout.Duration; timeout > 0 {
@@ -2089,6 +2137,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 				return code
 			}
 		}
+		if name := deniedLockName(cfg.Loop.StateDir, err); name != "" && (cmd == "await-user" || cmd == "complete") {
+			return reportLockDenied(e, cmd, name)
+		}
 		if err != nil {
 			return ownershipError(e, err)
 		}
@@ -2258,15 +2309,13 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			if code, handled := requestAwaitUser(e, cfg, note); handled {
 				return code
 			}
-			e.errf("await-user request failed (permission denied opening the control lock). Check looptender status for this loop before assuming a hold or retrying. Report the failure to the person. Never grant write access to the state folder.")
-			return exitFailed
+			return reportLockDenied(e, cmd, "control lock")
 		}
 		if cmd == "complete" && controlLockOpenDenied(cfg.Loop.StateDir, err) {
 			if code, handled := requestCompletion(e, cfg, note); handled {
 				return code
 			}
-			e.errf("complete failed (permission denied opening the control lock), so the loop is not marked complete and nothing was requested. Check looptender status for this loop before retrying. Report the failure to the person. Never grant write access to the state folder.")
-			return exitFailed
+			return reportLockDenied(e, cmd, "control lock")
 		}
 		e.errf("%v", err)
 		if errors.Is(err, lock.ErrHeld) {

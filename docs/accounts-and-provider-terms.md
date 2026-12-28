@@ -8,9 +8,9 @@ multi-account routes or subscription switching. This page is reviewed at each
 release.
 
 **Release boundary:** the latest release is
-[v0.5.0](releases/v0.5.0.md). Several safeguards described below (provider-wide
+[v0.6.0](releases/v0.6.0.md). Several safeguards described below (provider-wide
 restriction holds, expanded Claude Code account categories, second-account
-confirmation and metered API routes) are **from v0.6.0** and
+confirmation and metered API routes) are **new in v0.6.0** and
 fixture-tested only. See [Availability](availability.md) and the
 [status summary](#release-status-and-open-items) below.
 
@@ -130,7 +130,9 @@ directory alongside `accounts.json`):
   looptender accounts clear-restriction --provider claude-code
   ```
 
-  Then resume held loops with `looptender resume`. See
+  Then resume held loops with `looptender resume`. After v0.6.0, resuming does
+  not record the same refused turn again; a new refused turn is recorded and
+  holds the provider. See
   [a restriction holds the whole provider](operations.md#a-restriction-holds-the-whole-provider)
   and [private storage and caller boundaries](accounts.md#private-storage-and-caller-boundaries).
 
@@ -205,7 +207,7 @@ threshold or its usage reading is old
 
 ## Release status and open items
 
-Items below distinguish what shipped in **v0.5.0**, what is merged in
+Items below distinguish what shipped in **v0.5.0**, what shipped in
 **v0.6.0**, and what remains **open** pending owner
 decisions or release review. See the [Provider terms roadmap](roadmap.md#provider-terms)
 for full tracking.

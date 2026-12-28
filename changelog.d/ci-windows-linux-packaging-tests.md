@@ -1,1 +1,0 @@
-- Run the offline Windows Scoop and Winget manifest rendering tests (`packaging/windows/render-manifests-test.py`) and the Linux `.deb` and RPM packaging tests (`packaging/linux/render-packages-test.py`) plus a native Ubuntu `dpkg-deb` smoke check in the `Other checks` job of `Checks`.

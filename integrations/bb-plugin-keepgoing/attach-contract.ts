@@ -19,7 +19,7 @@ export function attachmentEvidence(s: AttachmentState): string {
 }
 export const attachResult = z.object({
   ok: z.boolean(), message: z.string(), attached: z.boolean().optional(), ticket: z.string().optional(),
-  candidates: z.array(z.object({ registryId, loop: z.string() })).max(128).optional(),
+  candidates: z.array(z.object({ registryId, loop: z.string(), displayName: z.string().max(120).optional(), unreadable: z.literal(true).optional() })).max(128).optional(),
   record: recordSchema.optional(), state: attachmentState.optional(),
 });
 export type AttachResult = z.infer<typeof attachResult>;

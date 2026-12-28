@@ -38,9 +38,11 @@ type original struct {
 var device = map[string]original{}
 
 type Guard struct {
-	root string
-	home string
-	runs string
+	root    string
+	home    string
+	runs    string
+	shared  string
+	folders []string
 }
 
 func Main(m *testing.M) {
@@ -49,14 +51,14 @@ func Main(m *testing.M) {
 }
 
 func Isolate() *Guard {
-	if os.Getenv(markerEnv) != "" {
-		return &Guard{}
+	if parent := os.Getenv(markerEnv); parent != "" {
+		return &Guard{shared: parent}
 	}
 	root, err := os.MkdirTemp("", "looptender-test-home-")
 	if err != nil {
 		panic(err)
 	}
-	g := &Guard{root: root, home: filepath.Join(root, folderName), runs: filepath.Join(root, "programs.log")}
+	g := &Guard{root: root, shared: root, home: filepath.Join(root, folderName), runs: filepath.Join(root, "programs.log")}
 	if err := os.Mkdir(g.home, 0o700); err != nil {
 		panic(err)
 	}
@@ -76,14 +78,26 @@ func Isolate() *Guard {
 	} else {
 		replace("PATH", g.programs()+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
-	replace(markerEnv, "1")
+	replace(markerEnv, root)
 	if err := os.Chmod(g.home, 0o500); err != nil {
 		panic(err)
 	}
 	return g
 }
 
+func (g *Guard) Folder(prefix string) string {
+	dir, err := os.MkdirTemp(g.shared, prefix)
+	if err != nil {
+		panic(err)
+	}
+	g.folders = append(g.folders, dir)
+	return dir
+}
+
 func (g *Guard) Finish(code int) int {
+	for _, dir := range g.folders {
+		_ = os.RemoveAll(dir)
+	}
 	if g.root == "" {
 		return code
 	}

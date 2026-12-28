@@ -1,1 +1,0 @@
-- Classic Panel now excludes loops with missing check history from weekly activity totals. A recorded empty history still counts as zero activity.

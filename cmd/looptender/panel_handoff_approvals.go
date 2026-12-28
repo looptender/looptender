@@ -290,7 +290,7 @@ func (c *panelChanges) prepareHandoffRequest(session, id, action string) panelCh
 			add("Conversation takeover (bb.new_thread): off (no automatic new BB conversations).")
 		}
 		if req.Continue.NoIdleSpacing {
-			add("Idle wake spacing: off (checks do not back off after unchanged idle wakes).")
+			add("Idle wake spacing: off (checks do not back off after idle wakes with no change seen).")
 		} else {
 			add("Idle wake spacing: enabled (default).")
 		}
