@@ -328,17 +328,28 @@ export function providerSlugToken(meta?: ThreadSetupMeta): string | undefined {
   return capToken(meta.providerLabel ?? "") ?? capToken(meta.provider);
 }
 
-function titleToBaseSlug(title: string | null | undefined, threadId: string): string {
+function qualifierKey(raw: string): string {
+  return raw.toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+function namesProvider(text: string, meta?: ThreadSetupMeta): boolean {
+  if (QUALIFIER_WORD.test(text)) return true;
+  if (!meta) return false;
+  const key = qualifierKey(text);
+  return key !== "" && [meta.providerLabel ?? "", meta.provider, providerSlugToken(meta) ?? ""].some(known => qualifierKey(known) === key);
+}
+
+function titleToBaseSlug(title: string | null | undefined, threadId: string, meta?: ThreadSetupMeta): string {
   if (!title) return fallbackSlug(threadId);
   let cleaned = title.trim();
   for (;;) {
     const paren = cleaned.match(/\s*\(([^()]{1,60})\)\s*$/);
-    if (paren && QUALIFIER_WORD.test(paren[1]!)) {
+    if (paren && namesProvider(paren[1]!, meta)) {
       cleaned = cleaned.slice(0, paren.index).trim();
       continue;
     }
     const sep = cleaned.match(/\s+(?:·|—|-)\s+([^·—-]{1,60})$/);
-    if (sep && QUALIFIER_WORD.test(sep[1]!)) {
+    if (sep && namesProvider(sep[1]!, meta)) {
       cleaned = cleaned.slice(0, sep.index).trim();
       continue;
     }
@@ -355,18 +366,9 @@ export function slugFromTitle(
   existingLoops: string[] = [],
   threadMeta?: ThreadSetupMeta,
 ): string {
-  const base = titleToBaseSlug(title, threadId);
-  if (existingLoops.length === 0) return base;
+  const base = titleToBaseSlug(title, threadId, threadMeta);
   const taken = new Set(existingLoops);
   if (!taken.has(base)) return base;
-
-  const providerToken = providerSlugToken(threadMeta);
-  if (providerToken && base !== providerToken && !base.endsWith(`-${providerToken}`)) {
-    const withProvider = joinSlug(base, providerToken);
-    if (LOOP_SLUG.test(withProvider) && !taken.has(withProvider)) {
-      return withProvider;
-    }
-  }
   for (let n = 2; n < 102; n++) {
     const candidate = joinSlug(base, String(n));
     if (LOOP_SLUG.test(candidate) && !taken.has(candidate)) {
@@ -374,6 +376,17 @@ export function slugFromTitle(
     }
   }
   return fallbackSlug(threadId);
+}
+
+function withoutTrailingProvider(id: string, meta?: ThreadSetupMeta): string {
+  const own = providerSlugToken(meta);
+  let rest = id;
+  for (;;) {
+    let next = rest.replace(TRAILING_PROVIDER_OR_NUM, "");
+    if (own && next.endsWith(`-${own}`)) next = next.slice(0, -own.length - 1);
+    if (next === rest) return rest;
+    rest = next;
+  }
 }
 
 export function slugFromPredecessor(
@@ -384,28 +397,14 @@ export function slugFromPredecessor(
   const taken = new Set(existingLoops);
   let base = predecessor.loop;
   if (/^bb-thr[-_]/.test(base) && predecessor.displayName) {
-    const fromDisplay = slugFromTitle(predecessor.displayName, "");
+    const fromDisplay = slugFromTitle(predecessor.displayName, "", [], threadMeta);
     if (fromDisplay && fromDisplay !== "bb-" && !/^(?:bb-)?thr[-_]/.test(fromDisplay)) {
       base = fromDisplay;
     }
   }
   const numbered = base.match(/^(.*)-(\d+)$/);
-  const stripped = base.replace(TRAILING_PROVIDER_OR_NUM, "");
+  const stripped = withoutTrailingProvider(base, threadMeta);
   const stem = toSlug(stripped || base).slice(0, 56).replace(/-+$/g, "") || "loop";
-  const providerToken = providerSlugToken(threadMeta);
-  if (providerToken) {
-    const first = joinSlug(stem, providerToken);
-    if (LOOP_SLUG.test(first) && !taken.has(first) && first !== predecessor.loop) {
-      return first;
-    }
-    for (let n = 2; n < 102; n++) {
-      const candidate = joinSlug(stem, `${providerToken}-${n}`);
-      if (LOOP_SLUG.test(candidate) && !taken.has(candidate) && candidate !== predecessor.loop) {
-        return candidate;
-      }
-    }
-    return fallbackSlug(stem);
-  }
   let n = numbered ? Number(numbered[2]) + 1 : 2;
   for (let i = 0; i < 100; i++, n++) {
     const candidate = joinSlug(stem, String(n));
