@@ -1,1 +1,0 @@
-- Added `testdata/fixture-provenance.json`, `docs/fixture-provenance.md`, and `TestFixtureProvenance` in `internal/adapter/conformance/fixture_provenance_test.go` to record upstream source, version, capture date, capture method, and re-record procedures for checked-in fixture data files and fail on unlisted or stale entries.

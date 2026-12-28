@@ -84,11 +84,41 @@ Prompts, wakes and messages with line breaks are not affected: they are not
 arguments. This was tested on Windows Server 2022 with stand-in programs in the
 form npm installs, not with a real agent.
 
+## Studio on Windows
+
+From v0.7.0, `looptender studio` (or `looptender panel`) serves
+[Looptender Studio](dock.md) on Windows. It is read-only and runs in the
+terminal that started it:
+
+```powershell
+looptender studio
+```
+
+It opens no browser. Open the address it prints in a browser on the same
+computer. Each address works once, within 30 seconds; press Enter in the
+terminal for a new one. After that the page needs the session cookie the address
+gave your browser, and a request from another site or for another host name is
+refused, as on macOS and Linux.
+
+Press Ctrl-C to stop Studio. It also stops 30 minutes after the last page stops
+reading from it (`--idle` changes that). Stopping it leaves your loops running.
+
+Every change is refused in this Studio: pause, stop and resume, accounts, routes,
+settings, schedules, approvals, away mode, skill documents, starting lanes or
+coordinators, and [Ask](ask.md). Use `looptender` commands in a terminal instead,
+for example `looptender pause`. Usage reads you already turned on for an account
+still run while Studio is open; `--offline` turns them off for that run.
+
+Changes need checks that do not exist on Windows yet: who opened a session, a
+channel that other accounts on the computer cannot use, and the operating
+system's presence check.
+
 ## Not supported on Windows
 
 | What | What happens instead |
 | --- | --- |
-| Looptender Studio and `looptender panel` | They refuse to start. Use the read-only [`looptender dock`](dock.md). |
+| Changes from Looptender Studio, and Ask | Studio is [read-only](#studio-on-windows). `--allow-changes` starts nothing, and the page refuses every change. |
+| `status` and `stop` for `looptender studio` and `looptender panel` | They are refused: there is no background process. Press Ctrl-C in Studio's terminal. |
 | [Importing a conversation's context](cortex-import.md) into project memory | The request is refused and nothing is recorded. |
 | Comparing [turn audit](cortex-audit-turns.md) findings with project memory | The audit runs and says so. A finding already in memory is proposed again. |
 | Renaming a coordinator from the [names list](operations.md#one-name-per-line-of-work), and undoing it | The list gives the reason and offers no rename. Set a name with `looptender display-name`. |

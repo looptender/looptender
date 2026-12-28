@@ -11,6 +11,7 @@ function fixture() {
   const agent={adapter:"bb",bbThread:target.threadId,provider:target.provider};
   const state={controlState:"enabled",daemonState:"responsive",failedChecks:3,lastCheck:{at:"2030-01-01T00:00:00Z",target:"primary",action:"none",outcome:"failed"}};
   let fail=false;
+  let listGate:Promise<void>|undefined;
   const methods:string[]=[];
   const f=createFakePluginHost({pluginId:"attach-example",settings:{keepgoingPath:"keepgoing"},sdk:{
     threads:{get:async({threadId}:{threadId:string})=>makeThreadResponse({id:threadId,environmentId:target.environmentId,projectId:target.projectId,providerId:target.provider})},
@@ -21,12 +22,13 @@ function fixture() {
     if(method==="attachment"){
       const p=hostContract.attachment.input.parse(input);assert.deepEqual(p.target,target);
       if(fail)throw new Error("PRIVATE host output");
+      if(!p.registryId&&listGate)await listGate;
       return p.registryId?{snapshot:{entry,digest:"a".repeat(64),generation:8,state}}:{candidates:[{registryId:entry.id,loop:entry.loop}]};
     }
     const p=hostContract.command.input.parse(input);methods.push(p.operation);assert.equal(p.operation,"status");
     return {code:0,data:{loop:entry.loop,stateDir:entry.stateDir,target:"primary",primaryAgent:agent,targetAgent:agent,controlState:state.controlState,control:{},window:"always",state:{failedChecks:state.failedChecks,lastCheck:state.lastCheck},daemon:{state:"responsive"}}};
   }});
-  return {...f,target,entry,methods,fail:()=>{fail=true;}};
+  return {...f,target,entry,methods,fail:()=>{fail=true;},holdList:(gate:Promise<void>)=>{listGate=gate;}};
 }
 
 test("SDK attachment routes to exact host, serializes concurrent clients, preserves unrelated records and recovers identity after reload",async()=>{
@@ -64,5 +66,17 @@ test("manual configured-path duplicates are refused without editing settings or 
     await plugin(f.bb);await f.harness.behavior.setSettings({configs:f.entry.configPath});
     const r=attachResult.parse(await f.harness.behavior.callRpc("attachment",{action:"preview",threadId:f.target.threadId,registryId:f.entry.id}));
     assert.equal(r.ok,false);assert.match(r.message,/already listed in Loop configs/);assert.equal(await f.bb.storage.kv.get("setups.v1"),undefined);
+  }finally{await f.harness.lifecycle.dispose();}
+});
+
+test("a slow list of registered loops does not hold up the next request",async()=>{
+  const f=fixture();try{
+    await plugin(f.bb);
+    let release=()=>{};f.holdList(new Promise<void>(r=>{release=r;}));
+    let listed=false;
+    const list=f.harness.behavior.callRpc("attachment",{action:"list",threadId:f.target.threadId}).then(v=>{listed=true;return attachResult.parse(v);});
+    const preview=attachResult.parse(await f.harness.behavior.callRpc("attachment",{action:"preview",threadId:f.target.threadId,registryId:f.entry.id}));
+    assert.equal(preview.ok,true,preview.message);assert.equal(listed,false,"the preview answered while the list was still reading");
+    release();assert.deepEqual((await list).candidates,[{registryId:f.entry.id,loop:f.entry.loop}]);
   }finally{await f.harness.lifecycle.dispose();}
 });

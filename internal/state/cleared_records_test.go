@@ -27,6 +27,8 @@ func TestStateSnapshotClearedRecordsReadAsAbsent(t *testing.T) {
 		ModelStepName:         func(d string) error { return SaveModelStep(d, nil) },
 		ModelStepNoteName:     func(d string) error { return SaveModelStepNote(d, nil) },
 		ModelStepSettingName:  func(d string) error { return SaveModelStepSetting(d, nil) },
+
+		RestrictionRecordedName: func(d string) error { return SaveRestrictionRecorded(d, nil) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()

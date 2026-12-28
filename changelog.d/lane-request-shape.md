@@ -1,1 +1,0 @@
-- The supervisor refuses ambiguous lane request files, including duplicate fields and trailing JSON, while continuing to process other requests in the folder.

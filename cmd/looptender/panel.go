@@ -93,8 +93,6 @@ var (
 
 var panelSupported = func() bool { return runtime.GOOS != "windows" }
 
-const panelUnsupported = "looptender panel has not been verified on Windows yet, so it does not start there. Run looptender dock and open the address it prints."
-
 func panelSocketLimit() int {
 	switch runtime.GOOS {
 	case "darwin", "freebsd", "openbsd", "netbsd", "dragonfly":
@@ -595,7 +593,10 @@ terminal. Starting or closing Studio leaves supervision unchanged.
 (a running panel keeps its own).
 
 The old panel page is gone on macOS and Linux, and --classic is refused. To edit
-accounts or routes, run looptender studio --allow-changes from your own terminal.`
+accounts or routes, run looptender studio --allow-changes from your own terminal.
+
+On Windows, Studio is read-only and runs in this terminal until Ctrl-C: it
+prints an address to open, and status, stop and --allow-changes are refused.`
 
 const studioUsage = `Usage: looptender studio [--loop NAME [--work] | --account ID] [--studio-dir DIR] [--no-open] [--idle 30m] [--allow-changes] [--directory private-registry]
        looptender studio status [--json]
@@ -617,7 +618,10 @@ terminal. Starting or closing Studio leaves supervision unchanged.
 (a running one keeps its own).
 
 studio remote reaches Studio from your own devices over your tailnet with passkeys.
-The old panel page is gone on macOS and Linux, and --classic is refused.`
+The old panel page is gone on macOS and Linux, and --classic is refused.
+
+On Windows, Studio is read-only and runs in this terminal until Ctrl-C: it
+prints an address to open, and status, stop and --allow-changes are refused.`
 
 const panelFullModeNotice = "Pause, stop and resume each require review. To replace a loop's private build or undo that, run looptender build replace or looptender build undo from your own terminal."
 
@@ -713,9 +717,21 @@ func runPanelCommand(e env, args []string, name string) int {
 		e.errf("%s: invalid arguments; see %s --help", name, name)
 		return exitUsage
 	}
-	if !panelSupported() {
-		e.errf("%s: %s", name, panelUnsupported)
-		return exitFailed
+	inTerminal := !panelSupported()
+	if inTerminal {
+		refusal := ""
+		switch {
+		case *classic:
+			refusal = studioTerminalNoClassic
+		case *changes:
+			refusal = studioTerminalNoChanges
+		case *panelDir != "":
+			refusal = studioTerminalNoPanel
+		}
+		if refusal != "" {
+			e.errf("%s: %s", name, refusal)
+			return exitUsage
+		}
 	}
 	if *classic {
 		e.errf("%s: %s", name, panelClassicGone)
@@ -748,16 +764,19 @@ func runPanelCommand(e env, args []string, name string) int {
 		}
 		return exitUsage
 	}
-	if _, err := registryDirectory(*directory); err != nil {
+	_, err := registryDirectory(*directory)
+	if err != nil {
 		e.errf("%s: registry directory unavailable", name)
 		return exitUsage
 	}
-	dir, err := panelDirectory(*panelDir)
-	if err != nil {
-		e.errf("%s: %v", name, err)
-		return exitUsage
+	dir := ""
+	if !inTerminal {
+		if dir, err = panelDirectory(*panelDir); err != nil {
+			e.errf("%s: %v", name, err)
+			return exitUsage
+		}
 	}
-	if *panelDir == "" {
+	if *panelDir == "" && !inTerminal {
 		if legacy, running := panelLegacyRunning(); running {
 			presence, old := panelFind(e.ctx, legacy)
 			if presence != panelRunning || ((old.mode() > panelReadOnly || want > panelReadOnly) && !panelReuseAllowed(old)) {
@@ -788,6 +807,9 @@ func runPanelCommand(e env, args []string, name string) int {
 		key = studioOpeningKey(key)
 	}
 	opts := panelOptions{dir: dir, registry: *directory, idle: *idle, refresh: *refresh, staleAfter: *staleAfter, offline: *offline, changes: want == panelFullMode, controls: want == panelControlsMode, studioDir: *studioDir}
+	if inTerminal {
+		return studioInTerminal(e, name, opts, key, os.Stdin)
+	}
 	rec, started, restarted, takeover, err := panelOpenMode(e, opts, want)
 	if takeover != nil {
 		fmt.Fprintf(e.stdout, "Took over from the panel an agent started at %s: nothing was in flight, so it stopped and this one replaces it; a page open on it ends. Recorded in %s.\n", takeover.Replaced.StartedAt.Local().Format("15:04"), filepath.Join(dir, panelTakeoverName))
@@ -861,7 +883,7 @@ type panelStatus struct {
 
 func panelStatusCommand(e env, args []string) int {
 	if !panelSupported() {
-		e.errf("panel status: %s", panelUnsupported)
+		e.errf("panel status: %s", studioTerminalNoProcess)
 		return exitFailed
 	}
 	fs := flag.NewFlagSet("panel status", flag.ContinueOnError)
@@ -931,7 +953,7 @@ func panelStatusCommand(e env, args []string) int {
 
 func panelStopCommand(e env, args []string) int {
 	if !panelSupported() {
-		e.errf("panel stop: %s", panelUnsupported)
+		e.errf("panel stop: %s", studioTerminalNoProcess)
 		return exitFailed
 	}
 	fs := flag.NewFlagSet("panel stop", flag.ContinueOnError)

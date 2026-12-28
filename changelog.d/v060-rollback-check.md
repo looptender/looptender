@@ -1,0 +1,1 @@
+- **The rollback check in CI runs v0.6.0.** It checks that the published v0.6.0 reads the lanes record, accounts catalogs and skipped nudges this build writes, and refuses a frozen control. The [v0.6.0 release record](docs/release-verification.md#v060-release-and-package-evidence) covers the published archives and their signing record.

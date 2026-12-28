@@ -1,1 +1,0 @@
-- Add `looptender studio` top-level CLI entry (`studio`, `studio status`, `studio stop`, `studio list`) alongside `studio remote`, forcing Studio mode, preserving all caller-identity, person-only, socket-directory and permission guards, and keeping `looptender panel` as a compatible alias.

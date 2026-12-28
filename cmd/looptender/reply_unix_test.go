@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -492,5 +493,117 @@ func TestReplyToAnArchivedLoopIsRefused(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, reply.FileName)); !os.IsNotExist(err) {
 		t.Fatal("stored")
+	}
+}
+
+func withReplyTerminal(t *testing.T, terminal bool, goos string) {
+	t.Helper()
+	oldTerminal, oldGOOS := replyStdinIsTerminal, replyGOOS
+	replyStdinIsTerminal = func(io.Reader) bool { return terminal }
+	replyGOOS = goos
+	t.Cleanup(func() { replyStdinIsTerminal, replyGOOS = oldTerminal, oldGOOS })
+}
+
+func TestReplyTypedAtATerminalSaysHowToFinish(t *testing.T) {
+	f := newFixture(t)
+	dir := archiveFixtureDir(t, f)
+	if code, _, errs := f.run("enable"); code != exitOK {
+		t.Fatal(errs)
+	}
+	asPerson(t)
+	withReplyChain(t, false)
+	for goos, keys := range map[string]string{
+		"darwin":  "press Enter, then Control-D.",
+		"linux":   "press Enter, then Control-D.",
+		"windows": "press Enter, then Control-Z, then Enter.",
+	} {
+		withReplyTerminal(t, true, goos)
+		code, out, errs := f.reply(replyWords + "\n")
+		want := "Type the reply to loop example-loop. To finish, " + keys + " Control-C cancels and stores nothing.\n"
+		if code != exitOK || errs != want || strings.Contains(out, "Type the reply") || !strings.Contains(out, "queued for loop example-loop") {
+			t.Fatalf("%s: %d out=%q errs=%q", goos, code, out, errs)
+		}
+	}
+	withReplyTerminal(t, true, "linux")
+	for _, args := range [][]string{{"--list"}, {"--withdraw", "reply_00000000000000000000000000000000"}} {
+		if _, out, errs := f.reply("", args...); strings.Contains(out+errs, "Type the reply") {
+			t.Fatalf("%v read nothing but printed the hint: %q %q", args, out, errs)
+		}
+	}
+	if got := len(storedReplies(t, dir)); got != 3 {
+		t.Fatalf("stored %d replies, want 3", got)
+	}
+}
+
+func TestReplyPipedPrintsNoHint(t *testing.T) {
+	f := newFixture(t)
+	archiveFixtureDir(t, f)
+	if code, _, errs := f.run("enable"); code != exitOK {
+		t.Fatal(errs)
+	}
+	asPerson(t)
+	withReplyChain(t, false)
+	code, out, errs := f.reply(replyWords + "\n")
+	if code != exitOK || errs != "" || !strings.HasPrefix(out, "Reply reply_") {
+		t.Fatalf("piped: %d out=%q errs=%q", code, out, errs)
+	}
+	for text, want := range map[string]string{
+		"\n":          "reply refused: the reply is empty; nothing stored\n",
+		"a\x1b[2Jb\n": "reply refused: the reply contains a control character; only newline and tab are allowed; nothing stored\n",
+	} {
+		if code, out, errs := f.reply(text); code != exitFailed || out != "" || errs != want {
+			t.Fatalf("piped %q: %d out=%q errs=%q", text, code, out, errs)
+		}
+	}
+	pipeRead, pipeWrite, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pipeRead.Close()
+	defer pipeWrite.Close()
+	if stdinIsTerminal(pipeRead) || stdinIsTerminal(strings.NewReader("")) {
+		t.Fatal("a pipe or an in-memory reader was taken for a terminal")
+	}
+}
+
+func TestReplyTypedRefusalsSayWhatToDoNext(t *testing.T) {
+	f := newFixture(t)
+	dir := archiveFixtureDir(t, f)
+	if code, _, errs := f.run("enable"); code != exitOK {
+		t.Fatal(errs)
+	}
+	asPerson(t)
+	withReplyChain(t, false)
+	withReplyTerminal(t, true, "darwin")
+	for _, tc := range []struct {
+		name, text, refusal, advice string
+	}{
+		{"arrow key", "yes\x1b[A\n", "the reply contains a control character; only newline and tab are allowed; nothing stored", "An arrow key, Escape or another editing key typed here puts a control character in the text: run the command again, type only the reply, and to finish, press Enter, then Control-D."},
+		{"escape", "\x1byes\n", "the reply contains a control character; only newline and tab are allowed; nothing stored", "An arrow key, Escape"},
+		{"carriage return", "a\r\nb\n", "the reply contains a control character", "run the command again"},
+		{"end of input at once", "", "the reply is empty; nothing stored", "Nothing was typed before the end of input: run the command again, type the reply, and to finish, press Enter, then Control-D."},
+		{"only a line ending", "\n", "the reply is empty; nothing stored", "Nothing was typed"},
+		{"only spaces", "  \t \n", "the reply is empty; nothing stored", "Nothing was typed"},
+	} {
+		code, out, errs := f.reply(tc.text)
+		if code != exitFailed || out != "" || !strings.Contains(errs, "reply refused: "+tc.refusal) || !strings.Contains(errs, tc.advice) {
+			t.Fatalf("%s: %d out=%q errs=%q", tc.name, code, out, errs)
+		}
+	}
+	for _, tc := range []struct{ name, text, say string }{
+		{"too long", strings.Repeat("a", reply.MaxBytes+1), "longer than"},
+		{"zero-width space", "a\u200bb\n", "invisible formatting character"},
+	} {
+		code, out, errs := f.reply(tc.text)
+		if code != exitFailed || out != "" || !strings.Contains(errs, tc.say) || !strings.HasSuffix(errs, "; nothing stored\n") {
+			t.Fatalf("%s: %d out=%q errs=%q", tc.name, code, out, errs)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, reply.FileName)); !os.IsNotExist(err) {
+		t.Fatalf("a refused reply was stored: %v", err)
+	}
+	t.Setenv("BB_THREAD_ID", "thr_example")
+	if code, out, errs := f.reply(replyWords + "\n"); code != exitFailed || out != "" || !strings.Contains(errs, "a reply is a person's") || strings.Contains(errs, "Type the reply") {
+		t.Fatalf("agent session: %d out=%q errs=%q", code, out, errs)
 	}
 }

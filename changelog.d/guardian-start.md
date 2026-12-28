@@ -1,1 +1,0 @@
-- On macOS, the shared-paths guardian checks control and the deadline on both sides of worker startup. If the parent disappears during startup, the guardian gives the worker up to one second to join the group before sending its emergency signal.
