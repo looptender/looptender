@@ -1,6 +1,6 @@
 # How a sandboxed BB thread can finish its loop (design)
 
-Status: **accepted on 2026-12-27, as recommended on all six questions; slice 1 (the program) is built, slices 2 and 3 are not.** Until slice 2 the plugin has no command for this, so a BB thread cannot use it yet. It details option A of [#1575](https://github.com/looptender/looptender/pull/1575), read at fbf36a062. BB facts are from BB 0.52.0 and Claude Code 2.1.354 on macOS, read on 2026-12-26; the live check ran on 2026-12-27. Nothing here merges before the v0.6.0 tag.
+Status: **accepted on 2026-12-27, as recommended on all six questions; slices 1 (the program) and 2 (the commands) are built, slice 3 is not.** No live loop has been finished this way. It details option A of [#1575](https://github.com/looptender/looptender/pull/1575), read at fbf36a062. BB facts are from BB 0.52.0 and Claude Code 2.1.354 on macOS, read on 2026-12-26; the live check ran on 2026-12-27. Nothing here merges before the v0.6.0 tag.
 
 ## The problem
 
@@ -145,7 +145,7 @@ If the live check fails on macOS, the fallback is the request folder. A person a
 ## Slices
 
 1. **The program (built).** `--request`, the version 2 record, the binding, and the supervisor's decision, with no plugin change. See [how it behaves](../native-lanes.md#a-bb-threads-request-through-the-plugin).
-2. **The commands.** The two `bb looptender` commands, the pending request in `bb looptender status` and on the card, and the new wording in #1575's message.
+2. **The commands (built).** The two `bb looptender` commands, the pending request in `bb looptender status` and on the card, and the new wording in #1575's message. See [how to ask](../operations.md#ask-from-a-sandboxed-bb-thread).
 3. **The plugin tool.** One tool for both declarations, using slice 1, offered to threads that have a loop. Its records say BB supplied the thread.
 
 Each updates `docs/operations.md`, `docs/native-lanes.md` and the plugin's README. The live check, which came before slice 1, passed.

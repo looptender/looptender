@@ -149,7 +149,7 @@ Checked on 2026-12-25 with Claude Code 2.1.354 on macOS and a real small model: 
 - **`read-only`:** the agent cannot request it, because the request is a file too.
 - **No sandbox named:** Codex's own default applies, which is read-only unless its `config.toml` names another.
 
-**A BB thread.** `complete` and `await-user` are expected to work in BB's Full Access mode. In Accept Edits and Approve for me, BB runs Claude Code's commands in a sandbox by default, which is expected to refuse them, and nothing is recorded or requested. From v0.7.0 the setup wizard and `doctor` say so when BB reports the mode ([which modes, and what to do](operations.md#which-bb-permission-modes-let-a-thread-complete-its-loop)).
+**A BB thread.** `complete` and `await-user` are expected to work in BB's Full Access mode. In Accept Edits and Approve for me, BB runs Claude Code's commands in a sandbox by default, which is expected to refuse them, and nothing is recorded or requested. From v0.7.0 the agent can ask through the BB plugin instead, with [`bb looptender complete` or `bb looptender await-user`](operations.md#ask-from-a-sandboxed-bb-thread), and the loop's supervisor decides at its next check. That needs the loop in the plugin and a sandbox that lets the command reach BB: seen on macOS, not expected on Linux or Windows. No live loop has been finished this way. The setup wizard and `doctor` say so when BB reports the mode ([which modes, and what to do](operations.md#which-bb-permission-modes-let-a-thread-complete-its-loop)).
 
 A real Codex on macOS was checked in both sandboxes with a stand-in model. A live Codex turn, and Codex's sandboxes on Linux and Windows, were not.
 

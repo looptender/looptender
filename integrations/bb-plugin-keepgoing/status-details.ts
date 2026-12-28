@@ -39,7 +39,12 @@ export function goalLabel(goal: z.infer<typeof goalSummarySchema> | null | undef
   if (state === undefined) return "Goal: unavailable from this response";
   return state === "unavailable" ? "Goal: unavailable; inspect the goal record privately" : "Goal: not reported; no goal record or an older CLI";
 }
+export const requestSchema = z.object({
+  state: z.string().max(24), text: z.string().max(1000), expiresAt: z.string().max(40).optional(),
+  via: z.string().max(32).optional(), thread: z.string().max(140).optional(),
+});
 export const detailsSchema = z.object({
+  completionRequest: requestSchema.optional(), awaitRequest: requestSchema.optional(),
   goal: goalSummarySchema.nullable().optional(), goalState: goalStateSchema.optional(),
   failedChecks: z.number().int().nonnegative().optional(),
   failedSince: z.string().max(40).optional(),
@@ -147,6 +152,17 @@ export function limitWaitListingTag(d: StatusDetails | undefined): string {
   if (why) parts.push(why);
   if (wait.resetIn) parts.push(`resets in ${wait.resetIn}`);
   return parts.length > 0 ? `\tlimit=waiting (${parts.join("; ")})` : "\tlimit=waiting";
+}
+
+function requestTag(name: string, waiting: string, r: StatusDetails["completionRequest"]): string {
+  if (!r || r.state === "applied") return "";
+  if (r.state !== "pending") return `\t${name}=request unreadable (refused at the next check)`;
+  const asked = r.via === "bb-plugin" ? `; asked through the BB plugin as ${r.thread ? `thread ${r.thread}, which` : "a thread"} BB does not confirm` : "";
+  return `\t${name}=${waiting} (${r.expiresAt ? `expires ${r.expiresAt}` : "expiry unavailable"}${asked})`;
+}
+
+export function requestListingTags(d: StatusDetails | undefined): string {
+  return requestTag("completion", "requested, not recorded yet", d?.completionRequest) + requestTag("hold", "requested, not set yet", d?.awaitRequest);
 }
 
 export function dateLabel(value: string | null | undefined): string {
@@ -301,6 +317,8 @@ export function reasonLines(controlState: string, note: string | null, d: Status
   if (d?.unparsed?.length) out.push(unparsedLine(d.unparsed));
   if (controlState === "enabled" && d?.completed) out.push("Control status is inconsistent: enabled and completion declared.");
   if (isCheckFailing(controlState, d, imported)) out.push(checkFailureLine(d, refreshFailed));
+  if (d?.awaitRequest) out.push(`Request: ${d.awaitRequest.text}`);
+  if (d?.completionRequest) out.push(`Completion request: ${d.completionRequest.text}`);
   if (d?.sendRecord) out.push(`Send record: ${firstSentence(d.sendRecord)}`);
   if (d?.deadline?.reached === true) out.push(`Deadline reached (${dateLabel(d.deadline.at)}); review loop.limits.deadline before resuming`);
   if (d?.sends?.reached) out.push(`Send limit reached: ${sendsText(d.sends)}`);

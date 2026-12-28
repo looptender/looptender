@@ -3,16 +3,19 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/nativelane"
 )
 
 const (
 	bbCompletionDocs     = "See \"Which BB permission modes let a thread complete its loop\" in docs/operations.md."
-	bbCompletionPerson   = "A person can check the work and run `looptender complete` or `looptender await-user` from an ordinary terminal; set a send limit or a deadline so a finished loop cannot run on. Looptender changes no permission mode and no sandbox. Never grant write access to the state folder. " + bbCompletionDocs
+	bbCompletionPlugin   = "The agent can ask through the looptender BB plugin (v0.7.0 or later) with `bb looptender complete` or `bb looptender await-user`, where its sandbox lets it reach BB; the loop's supervisor decides at its next check. "
+	bbCompletionPerson   = bbCompletionPlugin + "A person can also check the work and run `looptender complete` or `looptender await-user` from an ordinary terminal; set a send limit or a deadline so a finished loop cannot run on. Looptender changes no permission mode and no sandbox. Never grant write access to the state folder. " + bbCompletionDocs
 	bbSandboxedProvider  = "claude-code"
 	bbSandboxSettingID   = "provider-claude-code"
 	initBBPermissionTime = 5 * time.Second
@@ -88,7 +91,7 @@ func bbCompletionOutlook(p bbThreadPermission, stateDir string) (status, message
 	case !*p.Sandbox:
 		return "unavailable", reported + ", with BB's Claude Code sandbox off. Claude Code's own approvals and sandbox settings then decide, and they were not read, so " + ask + ".", bbCompletionPerson
 	}
-	return "warning", reported + ", with BB's Claude Code sandbox on. That sandbox is expected to refuse the loop's state folder, so unless a command is approved to run outside it, the agent cannot mark the loop complete or ask for a person, and a finished loop keeps sending turns.", bbCompletionPerson
+	return "warning", reported + ", with BB's Claude Code sandbox on. That sandbox is expected to refuse the loop's state folder, so unless a command is approved to run outside it, the agent cannot run `looptender complete` or `looptender await-user` itself. If it does not ask through the BB plugin either, a finished loop keeps sending turns.", bbCompletionPerson
 }
 
 func doctorBBCompletion(r *doctorReport, id string, p bbThreadPermission, stateDir string, offline bool) {
@@ -143,10 +146,14 @@ func reportLockDenied(e env, cmd, name string) int {
 		why   = "A likely reason is a sandbox around this session's commands that refuses writes outside its own folders. "
 		never = " Never grant write access to the state folder."
 	)
+	plugin := ""
+	if transferThreadID.MatchString(os.Getenv("BB_THREAD_ID")) && os.Getenv(nativelane.EnvLaneID) == "" {
+		plugin = "From this BB thread, run bb looptender " + cmd + " [--note TEXT] instead: the looptender BB plugin (v0.7.0 or later) leaves a request, and the loop's supervisor decides it at its next check. If that does not work either: "
+	}
 	if cmd == "await-user" {
-		e.errf("await-user request failed (permission denied opening the %s), so no hold was recorded or requested. %sCheck looptender status for this loop before assuming a hold or retrying. Report the failure to the person and ask your question in this conversation; the person can run looptender await-user or looptender pause for this loop from an ordinary terminal.%s", name, why, never)
+		e.errf("await-user request failed (permission denied opening the %s), so no hold was recorded or requested. %s%sCheck looptender status for this loop before assuming a hold or retrying. Report the failure to the person and ask your question in this conversation; the person can run looptender await-user or looptender pause for this loop from an ordinary terminal.%s", name, why, plugin, never)
 	} else {
-		e.errf("complete failed (permission denied opening the %s), so the loop is not marked complete and nothing was requested. %sCheck looptender status for this loop before retrying. Report the failure to the person: they can check the work and run looptender complete for this loop from an ordinary terminal.%s", name, why, never)
+		e.errf("complete failed (permission denied opening the %s), so the loop is not marked complete and nothing was requested. %s%sCheck looptender status for this loop before retrying. Report the failure to the person: they can check the work and run looptender complete for this loop from an ordinary terminal.%s", name, why, plugin, never)
 	}
 	return exitFailed
 }

@@ -570,14 +570,15 @@ without this feature does not complete the loop from the file.
 
 ## A BB thread's request through the plugin
 
-From v0.7.0, the program only. The BB plugin has no command for it yet
-([the design](design/bb-thread-completion.md#slices), slice 2), so a BB thread
-cannot use this today. Fixture-tested on macOS and Linux; no live loop has been
-finished this way.
+From v0.7.0, with the BB plugin at v0.7.0 or later. The thread runs
+`bb looptender complete` or `bb looptender await-user`
+([how to ask, and the answers](operations.md#ask-from-a-sandboxed-bb-thread)).
+Fixture-tested on macOS and Linux; no live loop has been finished this way.
 
 A BB Claude Code thread's sandbox refuses the loop's state folder, and the
-request folder too. The plugin runs outside that sandbox, so it is to run this
-for the thread, with `BB_THREAD_ID` set to the calling thread:
+request folder too. The plugin runs outside that sandbox. It finds the one loop
+whose current route is the calling thread, and runs this on that loop's device,
+with `BB_THREAD_ID` set to the calling thread:
 
 ```sh
 looptender complete --request --via bb-plugin --note-stdin -c /private/example/looptender.yaml
@@ -602,7 +603,8 @@ these differences:
   assignment review for the thread that asked, when it asks and again when the
   supervisor decides.
 - **The note.** It is read from standard input with `--note-stdin`. `--note`
-  is refused with `--request`, so the text is never an argument.
+  is refused with `--request`, so the text is never an argument to
+  `looptender`. It is one to `bb`, where the agent types it.
 - **BB does not confirm the caller.** BB passes on the thread the call names
   without checking it, so another process can name that thread. This is a
   cooperative check. `status` (`via` and `thread` in JSON) and the `complete`

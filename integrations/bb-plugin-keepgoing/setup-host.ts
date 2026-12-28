@@ -25,11 +25,11 @@ export const execute: Execute = (bin, args, input, threadId, signal) => {
   });
 };
 
-function maskLine(raw: string): string {
+export function maskLine(raw: string, max = 200): string {
   let line = raw.replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]/g, " ").trim();
   const home = homedir();
   if (home.length > 1) line = line.split(home).join("~");
-  return line.length > 200 ? `${line.slice(0, 197)}...` : line;
+  return line.length > max ? `${line.slice(0, max - 3)}...` : line;
 }
 
 export function warningLines(stderr: string | undefined): string[] {
