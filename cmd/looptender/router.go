@@ -206,6 +206,10 @@ func routerStatusCommand(e env, args []string) int {
 	found := observeRouterPointers(e.ctx, dir)
 	out := readRouterStatus(dir)
 	out.FrontProblems = append(found.Silent, found.Problems...)
+	direct := len(out.FrontProblems) > 0 || (len(found.Foreign) > 0 && out.PointedCount > 0)
+	for _, f := range found.Foreign {
+		out.FrontProblems = append(out.FrontProblems, f.text())
+	}
 	problem, command := "", ""
 	if out.Directory == "private" {
 		out.Service = routerServiceRegistrationSummary(e.ctx, dir, false, routerStatusHost())
@@ -229,7 +233,7 @@ func routerStatusCommand(e env, args []string) int {
 	for _, p := range out.FrontProblems {
 		fmt.Fprintf(e.stdout, "  front: %s\n", p)
 	}
-	if len(out.FrontProblems) > 0 {
+	if direct {
 		fmt.Fprintf(e.stdout, "  %s\n", routerDirectNow)
 	}
 	for _, d := range out.direct {
@@ -414,9 +418,11 @@ func routerOnCommand(e env, args []string) int {
 			e.errf("router: not turned on, nothing changed: %s.", refusal)
 			return exitFailed
 		}
-		if !*allowUnstarted && !routerFrontAnswers(e.ctx, strings.TrimSuffix(p.FrontURL, routerCodexPrefix), filepath.Join(dir, routerFrontCertName)) {
-			e.errf("router: not turned on, nothing changed: the router service is installed but its front does not answer. Check it with `looptender router service status`.")
-			return exitFailed
+		if !*allowUnstarted {
+			if refusal := ownFrontRefusal(e.ctx, dir, strings.TrimSuffix(p.FrontURL, routerCodexPrefix)); refusal != "" {
+				e.errf("router: not turned on, nothing changed: %s.", refusal)
+				return exitFailed
+			}
 		}
 		*frontURL, *useTLS = p.FrontURL, true
 		settingsFiles = stringListFlag{p.Profile}
@@ -442,9 +448,11 @@ func routerOnCommand(e env, args []string) int {
 			e.errf("router: not turned on, nothing changed: %s.", refusal)
 			return exitFailed
 		}
-		if !*allowUnstarted && !routerFrontAnswers(e.ctx, p.FrontURL, filepath.Join(dir, routerFrontCertName)) {
-			e.errf("router: not turned on, nothing changed: the router service is installed but its front does not answer at %s. Check it with `looptender router service status`.", p.FrontURL)
-			return exitFailed
+		if !*allowUnstarted {
+			if refusal := ownFrontRefusal(e.ctx, dir, p.FrontURL); refusal != "" {
+				e.errf("router: not turned on, nothing changed: %s.", refusal)
+				return exitFailed
+			}
 		}
 		*frontURL, *useTLS = p.FrontURL, p.TLS
 		settingsFiles = stringListFlag{p.Settings}
@@ -642,6 +650,7 @@ func routerOffCommand(e env, args []string) int {
 	}
 
 	var failed int
+	var left []string
 	codexProfiles := 0
 	for path, entry := range ps.Entries {
 		if entry.Record.Kind == pointer.KindCodex {
@@ -652,6 +661,12 @@ func routerOffCommand(e env, args []string) int {
 			if errors.Is(err, pointer.ErrChanged) {
 				_ = ps.Clients.Rotate(entry.ClientID)
 				delete(ps.Entries, path)
+				if _, statErr := os.Lstat(entry.Path); statErr == nil {
+					left = append(left, entry.Path)
+					if entry.Record.Kind == pointer.KindCodex {
+						codexProfiles--
+					}
+				}
 				continue
 			}
 			failed++
@@ -682,6 +697,10 @@ func routerOffCommand(e env, args []string) int {
 		return exitFailed
 	}
 	fmt.Fprintln(e.stdout, "router: off")
+	sort.Strings(left)
+	for _, path := range left {
+		fmt.Fprintf(e.stdout, "Changed since the router wrote it, so left as it is: %s\nCheck that file yourself: it may still name the router's address.\n", path)
+	}
 	if codexProfiles > 0 {
 		fmt.Fprintf(e.stdout, "Codex launches that still pass -p %s no longer find its profile. Remove -p %s and %s from them, headless loops' extra_args and env included.\n", pointer.CodexProfile, pointer.CodexProfile, pointer.CodexTrustEnv)
 	}

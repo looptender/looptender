@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -20,9 +21,16 @@ const (
 	telegramRefreshBudget = 3 * time.Second
 	telegramCollectBudget = 500 * time.Millisecond
 	telegramReadBudget    = 400 * time.Millisecond
+	telegramOrderBudget   = 150 * time.Millisecond
 	telegramRefreshLimit  = 16
 	telegramHintSpacing   = time.Minute
 	telegramHintText      = "I only answer commands. Send /help for the list."
+)
+
+const (
+	telegramRankNeedsPerson = iota
+	telegramRankLive
+	telegramRankArchived
 )
 
 type telegramRefreshRuntime struct {
@@ -32,6 +40,7 @@ type telegramRefreshRuntime struct {
 	Binding  func(registry.Entry) bool
 	Read     func(context.Context, telegramPollConfig, registry.Entry, time.Time) telegram.LoopStatusItem
 	Describe func(registry.Entry) (project string, live bool)
+	Rank     func(registry.Entry, time.Time) int
 	next     time.Time
 	seen     []telegramRefreshSeen
 	cards    map[telegramCardPlace]int64
@@ -46,7 +55,37 @@ type telegramRefreshSeen struct {
 }
 
 func newTelegramRefreshRuntime() *telegramRefreshRuntime {
-	return &telegramRefreshRuntime{Clock: time.Now, Pairing: telegram.LoadPairing, Registry: registry.Load, Read: readTelegramStatusItem, Describe: describeTelegramLoop, Binding: func(e registry.Entry) bool { _, ok := clientConfig(e); return ok }}
+	return &telegramRefreshRuntime{Clock: time.Now, Pairing: telegram.LoadPairing, Registry: registry.Load, Read: readTelegramStatusItem, Describe: describeTelegramLoop, Rank: rankTelegramLoop, Binding: func(e registry.Entry) bool { _, ok := clientConfig(e); return ok }}
+}
+
+func rankTelegramLoop(entry registry.Entry, now time.Time) int {
+	ctl, err := control.Load(entry.StateDir)
+	if err != nil {
+		return telegramRankLive
+	}
+	if registrationArchived(entry.StateDir, ctl) {
+		return telegramRankArchived
+	}
+	if coordinatorStartOf(entry.Loop, entry.StateDir, ctl, now).unclear() {
+		return telegramRankNeedsPerson
+	}
+	if ctl.Gate().Enabled && ctl.AwaitingUser && !ctl.Stop && !ctl.Completed && waitOf(entry.StateDir, ctl) == nil {
+		return telegramRankNeedsPerson
+	}
+	return telegramRankLive
+}
+
+func (r *telegramRefreshRuntime) order(ctx context.Context, entries []registry.Entry, now time.Time) []registry.Entry {
+	start := r.Clock()
+	groups := make([][]registry.Entry, telegramRankArchived+1)
+	for _, e := range entries {
+		rank := telegramRankLive
+		if len(entries) > 1 && ctx.Err() == nil && r.Clock().Sub(start) < telegramOrderBudget {
+			rank = r.Rank(e, now)
+		}
+		groups[rank] = append(groups[rank], e)
+	}
+	return slices.Concat(groups...)
 }
 
 func describeTelegramLoop(entry registry.Entry) (string, bool) {
@@ -173,6 +212,8 @@ type telegramStatusSelection struct {
 	Picked  bool
 }
 
+func (s telegramStatusSelection) list() bool { return s.ID == "" && len(s.Entries) > 1 }
+
 func selectTelegramStatus(rec telegram.PairingRecord, f registry.File, err error, thread int64, want string) (telegramStatusSelection, bool) {
 	if thread == 0 && want != "" {
 		if err != nil {
@@ -253,7 +294,8 @@ func collectTelegramStatus(ctx context.Context, cfg telegramPollConfig, r *teleg
 	}
 	var items []telegram.LoopStatusItem
 	reason := "none"
-	for _, entry := range selection.Entries {
+	entries := r.order(ctx, selection.Entries, cfg.Now().UTC())
+	for _, entry := range entries {
 		if expired() {
 			return telegramStatusCard{}, false
 		}
@@ -285,7 +327,7 @@ func collectTelegramStatus(ctx context.Context, cfg telegramPollConfig, r *teleg
 	}
 	for i, item := range items {
 		if item.Outcome == "available" || item.Outcome == "partial" {
-			if expired() || !r.Binding(selection.Entries[i]) || expired() {
+			if expired() || !r.Binding(entries[i]) || expired() {
 				return telegramStatusCard{}, false
 			}
 		}
@@ -337,7 +379,7 @@ func formatTelegramStatusCard(device string, selection telegramStatusSelection, 
 	if expired {
 		footer += "\nControls expired; send /status for fresh controls."
 	}
-	reserve := utf8.RuneCountInString(header+footer) + 100
+	reserve := utf8.RuneCountInString(header+footer) + 250
 	var lines []string
 	var rows, picks [][]telegram.InlineKeyboardButton
 	var pickButtons []telegram.InlineKeyboardButton
@@ -364,7 +406,7 @@ func formatTelegramStatusCard(device string, selection telegramStatusSelection, 
 			continue
 		}
 		line := parts[1]
-		if len(items) > 1 {
+		if selection.list() {
 			line = fmt.Sprintf("%d. %s", len(lines)+1, strings.TrimPrefix(line, "- "))
 		}
 		if used+utf8.RuneCountInString(line)+1 > telegram.MaxMessageRunes {
@@ -373,11 +415,16 @@ func formatTelegramStatusCard(device string, selection telegramStatusSelection, 
 		}
 		used += utf8.RuneCountInString(line) + 1
 		lines = append(lines, line)
-		if markup == nil {
+		if !selection.list() {
+			if markup != nil {
+				rows = append(rows, markup.InlineKeyboard...)
+			}
+			if why := telegram.NoResumeText(item.NoResume); why != "" {
+				lines = append(lines, why+otherTelegramLoops(selection))
+			}
 			continue
 		}
-		if len(items) == 1 {
-			rows = append(rows, markup.InlineKeyboard...)
+		if markup == nil && (expired || item.Archived || item.Outcome == "unavailable" || telegram.NoResumeText(item.NoResume) == "") {
 			continue
 		}
 		if data := telegram.PickData(rec, item.RegistrationID); data != "" {
@@ -399,6 +446,16 @@ func formatTelegramStatusCard(device string, selection telegramStatusSelection, 
 	}
 	rows = append(rows, nav)
 	return telegramStatusCard{Text: header + "\n" + strings.Join(lines, "\n") + "\n" + footer, Markup: &telegram.InlineKeyboardMarkup{InlineKeyboard: rows}}
+}
+
+func otherTelegramLoops(s telegramStatusSelection) string {
+	switch {
+	case s.Picked:
+		return " Tap All loops to see the others."
+	case s.ID != "":
+		return " Send /status in the main chat to see all loops."
+	}
+	return ""
 }
 
 func telegramRefreshAck(ctx context.Context, cfg telegramPollConfig, id, text string) {

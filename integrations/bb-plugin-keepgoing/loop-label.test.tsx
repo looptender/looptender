@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { idBeside, labelOf } from "./loop-label.ts";
+import { idBeside, labelOf, tellApart } from "./loop-label.ts";
 import type { AttachableLoop, Recognition } from "./attach-contract.ts";
 import type { SetupPlan, SetupResult } from "./setup-contract.ts";
 
@@ -45,6 +45,11 @@ test("an ID stands beside a shown name only when a loop with another ID shows th
   assert.equal(idBeside(a, [a, { ...a }]), "", "the same ID twice tells nothing apart");
   assert.equal(labelOf({ loop: "Example" }, [a]), "Example");
   assert.equal(labelOf(a, [a, { loop: "Example" }]), "Example (example-a)");
+});
+
+test("labels that would read the same get what tells them apart, and the others are left alone", () => {
+  assert.deepEqual(tellApart(["a1", "a2", "b1"], x => x[0]!, x => x), ["a · a1", "a · a2", "b"]);
+  assert.deepEqual(tellApart([], String, String), []);
 });
 
 test("card and banner show only the shown name, with the ID on one selectable line in closed Details", async () => {

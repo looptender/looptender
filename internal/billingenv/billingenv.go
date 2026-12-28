@@ -1,6 +1,9 @@
 package billingenv
 
-import "strings"
+import (
+	"runtime"
+	"strings"
+)
 
 type Variable struct {
 	Name    string
@@ -39,6 +42,9 @@ func WithoutBilling(vars []Variable, environ []string) []string {
 	out := make([]string, 0, len(environ))
 	for _, kv := range environ {
 		name, _, _ := strings.Cut(kv, "=")
+		if runtime.GOOS == "windows" {
+			name = strings.ToUpper(name)
+		}
 		if !drop[name] {
 			out = append(out, kv)
 		}

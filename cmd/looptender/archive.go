@@ -29,12 +29,28 @@ func loopArchive(stateDir string, ctl control.File) (archived, lapsed *archiveVi
 	v := &archiveView{At: a.At, Note: a.Note, Hold: a.Hold, Unreadable: err != nil}
 	if c := a.ContinuedIn; c != nil {
 		at := c.At
-		v.ContinuedIn = &continuedRef{Loop: c.Loop, Thread: c.Thread, Key: refKey(c.RegistryID), At: &at}
+		v.ContinuedIn = &continuedRef{Loop: c.Loop, DisplayName: successorShownName(c), Thread: c.Thread, Key: refKey(c.RegistryID), At: &at}
 	}
 	if control.Archived(a, ctl) {
 		return v, nil
 	}
 	return nil, v
+}
+
+func successorShownName(c *control.LoopRef) string {
+	if c.Loop == "" || c.StateDir == "" {
+		return ""
+	}
+	name := ""
+	if cfg, err := config.Load(c.Config); c.Config != "" && err == nil && cfg.Loop.Name == c.Loop && samePath(cfg.Loop.StateDir, c.StateDir) {
+		name = namingForConfig(cfg).DisplayName
+	} else if coordinator, _, _ := recordedCoordinatorRole(c.StateDir); !coordinator {
+		name = namingOf(config.Loop{Name: c.Loop, StateDir: c.StateDir}, c.Thread, "").DisplayName
+	}
+	if name == c.Loop {
+		return ""
+	}
+	return name
 }
 
 func archivedRefusal(cfg *config.Config, cmd string, f control.File) error {

@@ -1438,14 +1438,14 @@ func TestPanelAndDockSayWhichCommandServesThePage(t *testing.T) {
 	}
 }
 
-func TestPanelRefusesWhereItIsUnverified(t *testing.T) {
+func TestPanelProcessRefusesWhereItIsUnverified(t *testing.T) {
 	previous := panelSupported
 	panelSupported = func() bool { return false }
 	t.Cleanup(func() { panelSupported = previous })
 	d, _ := dockFixtureReader(t)
-	for _, args := range [][]string{{}, {"--no-open"}, {"status"}, {"stop"}} {
+	for _, args := range [][]string{{"status"}, {"stop"}} {
 		var out, errs bytes.Buffer
-		if code := panelCommand(env{context.Background(), &out, &errs}, args); code != exitFailed || !strings.Contains(errs.String(), "has not been verified on Windows yet") || !strings.Contains(errs.String(), "looptender dock") || out.Len() != 0 {
+		if code := panelCommand(env{context.Background(), &out, &errs}, args); code != exitFailed || !strings.Contains(errs.String(), studioTerminalNoProcess) || out.Len() != 0 {
 			t.Fatalf("%v: %d %s", args, code, errs.String())
 		}
 	}

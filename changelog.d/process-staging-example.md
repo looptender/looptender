@@ -1,1 +1,0 @@
-- Added a checkout example for staging fictional process adapter cases. The adapter check listing points to the example. Configured checks still invoke only the status command.

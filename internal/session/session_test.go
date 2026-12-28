@@ -117,7 +117,6 @@ func TestAStuckHolderIsNamedWithWhatToDo(t *testing.T) {
 }
 
 func TestAClaimEndsWithItsProcess(t *testing.T) {
-	dir := t.TempDir()
 	id := Identity{Kind: "bb", ID: "thr_example_one"}
 	if os.Getenv("KEEPGOING_SESSION_HELPER") == "1" {
 		_, err := Take(os.Getenv("KEEPGOING_SESSION_HELPER_DIR"), id, Holder{Loop: "example-loop", PID: os.Getpid(), Until: time.Now().Add(time.Hour)})
@@ -128,6 +127,7 @@ func TestAClaimEndsWithItsProcess(t *testing.T) {
 		time.Sleep(time.Minute)
 		os.Exit(0)
 	}
+	dir := t.TempDir()
 	cmd := exec.Command(os.Args[0], "-test.run", "^TestAClaimEndsWithItsProcess$")
 	cmd.Env = append(os.Environ(), "KEEPGOING_SESSION_HELPER=1", "KEEPGOING_SESSION_HELPER_DIR="+dir)
 	out, err := cmd.StdoutPipe()

@@ -1,1 +1,0 @@
-- Headless runner loops (`claude`, `codex`, `custom`) now implement `adapter.TurnEndReader` (`LastTurnEndedAt`), recording the observed completion time of a finished turn so accepted idle wakes are labelled `warm` or `cold` against the configured assumed prompt-cache lifetime (`fromTimes`) instead of always `unknown` when per-turn token counts are absent.

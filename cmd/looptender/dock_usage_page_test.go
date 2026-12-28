@@ -122,7 +122,7 @@ func TestDockUsageLoopSentences(t *testing.T) {
 			s.ChecksSentNothing = usageCounts(usageReason("idle", 1))
 			s.WithheldWakes = usageCounts(usageReason("idle", 1))
 			s.Sends = savingsSends{Availability: "recorded", Total: usageInt(1), ByKind: []savingsKind{{"reprompt", 1}}, ContextBlocks: usageInt(1), ContextBytes: usageI64(1)}
-			s.SpacedWakes = usageCounts(savingsReason{Reason: "idle_unchanged", Count: 1, Text: "the session was idle and nothing had changed"})
+			s.SpacedWakes = usageCounts(savingsReason{Reason: "idle_unchanged", Count: 1, Text: "the session was idle and no commit or tracked-file change was seen (untracked files are not counted)"})
 			s.Estimate.WithheldWakes, s.Estimate.LowTokens, s.Estimate.HighTokens = usageInt(1), usageI64(8000), usageI64(150000)
 			return st
 		}, []string{
@@ -130,14 +130,14 @@ func TestDockUsageLoopSentences(t *testing.T) {
 			"1 wake withheld, all because the session was idle.",
 			"1 message sent: 1 re-prompt. It is a turn looptender added to the conversation.",
 			"1 check's messages carried the supervision context, 1 bytes in all.",
-			"1 wake spaced: at that check the session was idle and nothing had changed",
+			"1 wake spaced: at that check the session was idle and no commit or tracked-file change was seen (untracked files are not counted)",
 			"Token savings unavailable: context size and withheld checks do not measure token consumption or subscription allowance. Cache reuse and provider accounting are unknown.",
 		}, []string{"1 checks", "1 wakes", "1 messages"}, 4},
 		{"spaced recorded", func() *statusOut {
 			st := usageStatus()
 			st.Savings.SpacedWakes = usageCounts(savingsReason{Reason: "idle_unchanged", Count: 12})
 			return st
-		}, []string{"12 wakes spaced: at each of those checks the session was idle and nothing had changed, so looptender spaced its wakes out where a plain timer would have sent. They are not added to the withheld wakes or the estimate."}, nil, 4},
+		}, []string{"12 wakes spaced: at each of those checks the session was idle and no commit or tracked-file change was seen (untracked files are not counted), so looptender spaced its wakes out where a plain timer would have sent. They are not added to the withheld wakes or the estimate."}, nil, 4},
 		{"spaced recorded zero", func() *statusOut {
 			st := usageStatus()
 			st.Savings.SpacedWakes = usageCounts()

@@ -1,2 +1,0 @@
-- Read seven days of recorded activity across registered loops in local Studio, with separate warnings for missing check and session reset history.
-- Weekly activity counts include earlier checks grouped with a later check and keep recorded messages when a daily summary disagrees with the journal.
