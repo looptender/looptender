@@ -68,7 +68,7 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   cortex records --file FILE             Inspect optional memory records offline (private handoff/packet opt-in)
   cortex recall [--query TEXT] [--mcp]  Read the loop's memory directory, bounded and read-only (JSON, or an MCP tool)
   cortex check-turn                     Flag a turn with a standing commitment or the person's correction and no Cortex memory change (also a Claude Code Stop hook)
-  cortex hook print claude-code         Print one settings snippet with the check-turn Stop hook and the Cortex usage hook; writes nothing
+  cortex hook print claude-code         Print one settings snippet with the check-turn Stop hook and the Cortex usage hook (--route-account adds the route-account note hook); writes nothing
   cortex audit turns --since 24h        Review the day's unsaved commitments and corrections with a capped model call; writes proposals only
   cortex pack preview|apply             Show the built-in starter rules, or add the ones you choose to the project's AGENTS.md; never commits
   cortex init|status|link|unlink|manifest  Manage canonical project memory, opt-in Claude Code links, and metadata-only sync manifests (operator-only)
@@ -78,7 +78,7 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   runs                     Show recorded runs, sends and chat/session references offline; follow one with --id (text or --json)
   adapter check            Check one process status observation; no resume/stop or loop-state writes by this command
   model-step               Step the loop's conversation down a model at one model's weekly limit, and back after it resets (--models A,B, --off)
-  route-account note       Record which Claude directory this BB thread runs with, for a loop (display only)
+  route-account note       Record which Claude directory this BB thread runs with, for a loop (display only; --hook claude-code: as a Claude Code hook)
   usage-watch              Warn a loop's agent once before its account's weekly window runs out (--account ID, --off)
   timing preview           What usage-aware timing would have done, from recorded readings only; no probe, no write
   timeline                 Explain retained incident history offline; filter with --kind, --target, --since, --until (text or --json)

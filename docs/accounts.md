@@ -677,9 +677,10 @@ says what it shows, with how old it is:
   (`accounts check`), and whether that check found a different login than the one before.
 - **It is as old as it says.** BB applies the directory to each agent process when it
   starts, so what one process saw says nothing about a later one. Two sources, and both
-  carry their age on every surface:
+  carry their age on every surface (the first can also run as a hook):
   - `looptender route-account note -c CONFIG`, run in the loop's own BB Claude thread,
-    records what that thread runs with at that turn. This is the better source.
+    records what that thread runs with at that turn. This is the better source. From
+    v0.7.0 a [hook you add](#record-it-at-each-turn) can do the same at each turn.
   - A supervisor started from the loop's own BB Claude thread records the directory it was started
     with, **dated at the supervisor's start**. A process's environment does not change
     after it starts, so later checks do not make it newer: "seen 9 h ago, in the
@@ -702,7 +703,8 @@ says what it shows, with how old it is:
   entry it reads as no saved account, and the suggested command adds one with
   `--selection inherited` or `--selection explicit_directory`.
   A supervisor run as a service has BB's thread variables cleared, so it records
-  nothing; `route-account note` from the thread does.
+  nothing; `route-account note` from the thread does, typed or as the
+  [hook](#record-it-at-each-turn).
 - **Anything else that can choose the login records nothing.** A directory says which
   login Claude Code uses only when nothing else chooses one, so the check fails closed,
   by parts of names rather than a fixed list. For Claude Code, any `ANTHROPIC_*`
@@ -841,8 +843,8 @@ says what it shows, with how old it is:
   profile, are not read either.
   A plugin that adds variables through a helper of another name, or from code outside
   its folder, is not found. A supervisor started from another thread records nothing for
-  the loop (above), so such a loop depends on its own thread's note or on these
-  settings.
+  the loop (above), so such a loop depends on its own thread's note, typed or from the
+  hook, or on these settings.
 - **What is kept.** `route-account.json` in the loop's state directory: the provider, a
   digest of the directory under a random key kept in the same file, the time and the
   source. The path is not stored in plain text, and none appears in status, the panel or
@@ -880,6 +882,64 @@ says what it shows, with how old it is:
   the loop's current route, which may differ from its first one.
 - **What it does not do.** Nothing decides on it, nothing is switched, and no model provider is
   contacted; only BB's own list commands are run, when `accounts use` or Studio asks. Looptender has no control over which directory BB uses.
+
+### Record it at each turn
+
+From v0.7.0. A loop supervised by a service has nothing that records its thread's
+directory unless someone runs `route-account note` there. A Claude Code hook can do it at
+each turn. It is opt-in: print the settings and add them yourself, because looptender
+never writes to a harness's settings.
+
+```sh
+looptender cortex hook print claude-code --route-account
+```
+
+This adds one entry to the [Cortex snippet](cortex-check-turn.md#turning-it-on):
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "looptender route-account note --hook claude-code </dev/null >/dev/null 2>&1 || true",
+            "timeout": 5,
+            "async": true
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Put it in the `hooks` section of the user settings in the directory BB gives the
+project's threads, or in the project's `.claude/settings.local.json`. One entry serves
+every loop. If you want only this hook, copy only the `UserPromptSubmit` entry.
+
+- **What it records.** The same observation as `route-account note -c CONFIG`, by the
+  same rules and in the same file, shown in the same words ("in a BB thread's turn"). It
+  finds the loop from `BB_THREAD_ID` in looptender's own session records. The same
+  observation is written again only once it is ten minutes old, so the age shown can be
+  up to ten minutes more than the time since the last turn.
+- **When it records nothing.** No loop, or more than one, has recorded this thread
+  (a loop that used the thread earlier counts); the loop is not a BB loop on Claude Code,
+  or its configuration names another thread or state directory; something else can choose
+  the login; or a file it needs cannot be read or written. It says nothing in any of these
+  cases. To see why, run `looptender route-account note -c CONFIG` in the thread; when
+  that does record, the session records are the difference.
+- **What it does not do.** It prints nothing, always exits 0 and does not read the
+  prompt. It reads no credential and no transcript, runs no other program, makes no
+  network or model call, and switches nothing. No check, send, route choice, hold or
+  switch reads the record.
+- **To remove it,** delete the entry. The last observation reads "unknown" after a day.
+
+Tested with fixtures only. That Claude Code runs a settings-file hook in a thread BB
+drives, and that the hook sees `CLAUDECODE` there, has not been checked; if either is
+false, the hook records nothing and the line keeps reading "unknown". There is no hook
+for Codex threads.
 
 ### In use and next, on Studio's Accounts page
 

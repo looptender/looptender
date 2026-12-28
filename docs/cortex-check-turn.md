@@ -170,7 +170,13 @@ missing or older binary lets the tool call or the stop through.
 looptender cortex hook print claude-code
 looptender cortex hook print claude-code --slug example-service
 looptender cortex hook print claude-code -c /private/example-loop/looptender.yaml
+looptender cortex hook print claude-code --route-account
 ```
+
+From v0.7.0, `--route-account` adds a third hook, which is not a Cortex hook: at
+each prompt it records which Claude directory a BB loop's own thread runs with
+([accounts](accounts.md#record-it-at-each-turn)). Without the flag the snippet
+does not include it.
 
 With no registered project, the snippet is:
 

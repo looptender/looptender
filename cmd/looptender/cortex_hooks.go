@@ -28,6 +28,15 @@ func claudeCodeHookSettings(event, matcher, command string) map[string]any {
 	return map[string]any{"hooks": map[string]any{event: []any{entry}}}
 }
 
+func routeAccountHookSettings() map[string]any {
+	return map[string]any{"hooks": map[string]any{"UserPromptSubmit": []any{map[string]any{"hooks": []any{map[string]any{
+		"type":    "command",
+		"command": "looptender route-account note --hook " + routeAccountHookClaude + " </dev/null >/dev/null 2>&1 || true",
+		"timeout": 5,
+		"async":   true,
+	}}}}}}
+}
+
 func mergeClaudeCodeHookSettings(all ...map[string]any) map[string]any {
 	events := map[string]any{}
 	for _, settings := range all {
