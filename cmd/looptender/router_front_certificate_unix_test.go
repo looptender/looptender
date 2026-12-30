@@ -583,7 +583,11 @@ func TestASystemdInstallRestartsAFrontWhoseSetupChanged(t *testing.T) {
 		}
 		return n
 	}
-	if first, moved, again := restarts("--tls=false"), restarts(), restarts(); first != 0 || moved != 1 || again != 0 {
+	first, moved := restarts("--tls=false"), restarts()
+	if _, err := frontCertificate(dir, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if again := restarts(); first != 0 || moved != 1 || again != 0 {
 		t.Fatalf("restarts: first %d, moved to TLS %d, unchanged %d", first, moved, again)
 	}
 }

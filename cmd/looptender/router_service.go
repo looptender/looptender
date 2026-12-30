@@ -789,7 +789,7 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 			e.errf("router service: systemctl enable core failed (exit %d, err %v)", code, err)
 			return exitFailed
 		}
-		sameSocket := hadSocket && bytes.Equal(prevSocket, socketDef)
+		sameSocket, keyKept := hadSocket && bytes.Equal(prevSocket, socketDef), !rec.TLS || frontKeyKept(rec.Dir)
 		if socketDef != nil && !sameSocket {
 			_, _ = h.run(e.ctx, "stop", rec.socketLabel(), rec.FrontLabel)
 			if !routerPortComesFree(e.ctx, h, rec) {
@@ -813,7 +813,7 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 			e.errf("router service: systemctl enable front failed (exit %d, err %v)%s", code, err, routerServicesStopped)
 			return exitFailed
 		}
-		if hadFront && !bytes.Equal(prevFront, frontDef) && (socketDef == nil || sameSocket) {
+		if hadFront && (!bytes.Equal(prevFront, frontDef) || !keyKept) && (socketDef == nil || sameSocket) {
 			if code, err := h.run(e.ctx, "restart", rec.FrontLabel); err != nil || code != 0 {
 				routerServiceUnload(e.ctx, h, rec)
 				rollbackFiles()
@@ -827,15 +827,27 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 		}
 	}
 
+	holder := routerPortAfterInstall(e.ctx, h, rec)
+	if holder == portHeldByNobody || holder == portHeldByOther {
+		routerServiceUnload(e.ctx, h, rec)
+		rollbackFiles()
+		reason := "nobody has it open"
+		if holder == portHeldByOther {
+			reason = "another program has it open; stop that program"
+		}
+		e.errf("router service: not started: %s does not hold port %d for the front, which does not open it itself: %s%s", h.backend(), rec.Port, reason, routerServicesStopped)
+		return exitFailed
+	}
+
 	rep.Recorded = true
 	rep.Core.DefinitionPresent = true
 	rep.Front.DefinitionPresent = true
 	rep.Core.Registration = "loaded"
 	rep.Front.Registration = "loaded"
 	rep.Message = "Installed and started router core and front services."
-	if !routerPortHeld(e.ctx, h, rec) {
-		rep.PortHeld = portHeldByNobody
-		rep.Message += " But " + h.backend() + " does not hold port " + strconv.Itoa(rec.Port) + ", so the front cannot answer. Run the same command again in a minute, and check with `looptender router service status`."
+	if holder == portHeldUnknown {
+		rep.PortHeld = holder
+		rep.Message += " Whether " + h.backend() + " holds port " + strconv.Itoa(rec.Port) + " is unknown; check with `looptender router service status`."
 	}
 	return writeRouterServiceReport(e, rep, asJSON, exitOK)
 }
@@ -898,7 +910,7 @@ func routerServiceRemove(e env, h routerServiceHost, rec routerServiceRecord, re
 				return exitFailed
 			}
 		} else if socketReg == "unknown" {
-			e.errf("router service: socket registration unknown; files retained")
+			e.errf("router service: socket registration unknown; files retained. Run `systemctl --user daemon-reload` yourself, in Terminal, then the same command again; if it stays so, `systemctl --user status %s` shows the unit, and a change made to it with `systemctl edit` has to be undone first", routerSocketLabel(rec))
 			return exitFailed
 		}
 		if frontReg := routerServiceRegistration(e.ctx, h, rec, rec.FrontLabel, rec.FrontDefinition); frontReg == "loaded" {

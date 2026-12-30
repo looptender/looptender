@@ -61,21 +61,26 @@ func routerPortHolder(ctx context.Context, h routerServiceHost, rec routerServic
 	return portHeldUnknown
 }
 
-func routerPortHeld(ctx context.Context, h routerServiceHost, rec routerServiceRecord) bool {
+func routerPortAfterInstall(ctx context.Context, h routerServiceHost, rec routerServiceRecord) string {
 	if !rec.HeldPort || h.portFree == nil {
-		return true
+		return ""
 	}
 	for deadline := time.Now().Add(routerPortHeldWait); ; {
-		if rec.Backend == "systemd" && routerSocketState(ctx, h, rec).active == "active" ||
-			rec.Backend != "systemd" && !loopbackPortRefuses(rec.Port) {
-			return true
+		holder := routerPortHolder(ctx, h, rec, false, false)
+		if holder == portHeldByManager {
+			return holder
+		}
+		if holder == portHeldUnknown && rec.Backend == "launchd" {
+			return ""
+		}
+		if ctx.Err() != nil {
+			return portHeldUnknown
 		}
 		if time.Now().After(deadline) {
-			return false
+			return holder
 		}
 		select {
 		case <-ctx.Done():
-			return false
 		case <-time.After(routerPortPause):
 		}
 	}

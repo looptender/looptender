@@ -300,6 +300,11 @@ func publishFrontCertificate(dir string, cert tls.Certificate) error {
 	return writeFrontFile(dir, routerFrontCertName, want)
 }
 
+func frontKeyKept(dir string) bool {
+	_, err := readFrontFile(dir, routerFrontKeyName)
+	return err == nil
+}
+
 func readFrontFile(dir, name string) ([]byte, error) {
 	f, err := os.OpenFile(filepath.Join(dir, name), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {

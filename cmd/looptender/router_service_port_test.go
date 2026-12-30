@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -218,6 +219,9 @@ func TestSystemdHoldsThePortFromInstallToRemove(t *testing.T) {
 	if !strings.Contains(string(unit), "ListenStream=127.0.0.1:43123\n") || !strings.Contains(string(service), "Requires="+socket) || !strings.Contains(string(service), "--held-port") {
 		t.Errorf("units:\n%s\n%s", unit, service)
 	}
+	if _, err := frontCertificate(dir, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	if again := did(install...); strings.Contains(again, "stop") || strings.Contains(again, "restart") {
 		t.Errorf("an unchanged install interrupted the front: %s", again)
 	}
@@ -355,29 +359,53 @@ func TestStatusSaysWhoHoldsThePortOnlyWhenItCanTell(t *testing.T) {
 	}
 }
 
-func TestInstallSaysWhenNobodyHoldsThePort(t *testing.T) {
+func TestInstallEndsByWhoHoldsThePort(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "")
 	t.Setenv(control.SupervisedLoopVar, "")
 	before := routerPortHeldWait
 	routerPortHeldWait = 50 * time.Millisecond
 	t.Cleanup(func() { routerPortHeldWait = before })
-	closed, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := strconv.Itoa(closed.Addr().(*net.TCPAddr).Port)
-	closed.Close()
-	for platform, manager := range map[string]string{"darwin": "launchd", "linux": "systemd"} {
-		h, dir, _, _, _ := makeFakeRouterServiceHost(t, platform)
-		h.portFree = loopbackPortFree
-		h.query = func(context.Context, ...string) ([]byte, int, error) { return nil, 1, nil }
-		code, out, errs := runRouterServiceWithHost(h, "install", "--dir", dir, "--port", port, "--json")
-		var rep routerServiceReport
-		if err := json.Unmarshal([]byte(out), &rep); err != nil {
-			t.Fatalf("%s: %d %s %v", platform, code, errs, err)
+	for _, c := range []struct {
+		name, platform, socket string
+		taken                  bool
+		code                   int
+		says                   string
+	}{
+		{"nobody on a Mac", "darwin", "", false, exitFailed, "launchd does not hold port %s for the front, which does not open it itself: nobody has it open; both services are stopped"},
+		{"nobody on Linux", "linux", "inactive", false, exitFailed, "systemd does not hold port %s for the front, which does not open it itself: nobody has it open; both services are stopped"},
+		{"another program on Linux", "linux", "failed", true, exitFailed, "another program has it open; stop that program; both services are stopped"},
+		{"systemd cannot be asked", "linux", "", true, exitOK, "Whether systemd holds port %s is unknown; check with"},
+		{"systemd listens", "linux", "active", true, exitOK, "Installed and started router core and front services."},
+		{"something listens on a Mac", "darwin", "", true, exitOK, "Installed and started router core and front services."},
+	} {
+		ln, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
 		}
-		if rep.PortHeld != "nobody" || !strings.Contains(rep.Message, "But "+manager+" does not hold port "+port) {
-			t.Errorf("%s: %q %s", platform, rep.PortHeld, rep.Message)
+		port := strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
+		if !c.taken {
+			ln.Close()
+		}
+		h, dir, _, calls, _ := makeFakeRouterServiceHost(t, c.platform)
+		h.portFree = func(int) bool { return true }
+		h.query = func(_ context.Context, args ...string) ([]byte, int, error) {
+			unit := args[len(args)-1]
+			if c.socket == "" {
+				return nil, 1, nil
+			}
+			return []byte("Id=" + unit + "\nLoadState=loaded\nActiveState=" + c.socket + "\nUnitFileState=enabled\nFragmentPath=" + filepath.Join(h.definitionDir(), unit) + "\nDropInPaths=\n"), 0, nil
+		}
+		code, out, errs := runRouterServiceWithHost(h, "install", "--dir", dir, "--port", port)
+		ln.Close()
+		if want := strings.ReplaceAll(c.says, "%s", port); code != c.code || !strings.Contains(out+errs, want) {
+			t.Errorf("%s: %d %s%s, want %d %s", c.name, code, out, errs, c.code, want)
+		}
+		_, err = os.Lstat(filepath.Join(dir, routerServiceRecordName))
+		if left := err == nil; left != (c.code == exitOK) {
+			t.Errorf("%s: a record is left: %v", c.name, left)
+		}
+		if last := (*calls)[len(*calls)-1]; c.code != exitOK && last[0] != "bootout" && last[0] != "disable" {
+			t.Errorf("%s: the services were left loaded: %v", c.name, *calls)
 		}
 	}
 }
@@ -489,15 +517,69 @@ func TestInstallingAgainMakesAMissingKeyFileAgain(t *testing.T) {
 	}
 }
 
-func TestAProgramOnEveryAddressHoldsThePort(t *testing.T) {
+func TestOnAMacAProgramOnEveryAddressHoldsThePort(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only macOS lets another program open the port beside it")
+	}
 	for _, address := range []string{"0.0.0.0:0", "[::]:0"} {
-		ln, err := net.Listen("tcp", address)
-		if err != nil {
-			t.Skip(err)
+		t.Run(address, func(t *testing.T) {
+			ln, err := net.Listen("tcp", address)
+			if err != nil {
+				t.Skip(err)
+			}
+			defer ln.Close()
+			port := ln.Addr().(*net.TCPAddr).Port
+			if !loopbackPortOpens(port) {
+				t.Error("the port cannot be opened beside it, so this shows nothing")
+			}
+			if loopbackPortFree(port) {
+				t.Error("the port counts as free")
+			}
+		})
+	}
+}
+
+func TestInstallingAgainOnLinuxStartsAFrontWithoutItsKeyFileAgain(t *testing.T) {
+	t.Setenv("BB_THREAD_ID", "")
+	t.Setenv(control.SupervisedLoopVar, "")
+	h, dir, _, calls, _ := makeFakeRouterServiceHost(t, "linux")
+	install := func() (restarted bool) {
+		t.Helper()
+		*calls = nil
+		if code, _, errs := runRouterServiceWithHost(h, "install", "--dir", dir, "--port", "43123"); code != exitOK {
+			t.Fatalf("install: %d %s", code, errs)
 		}
-		if loopbackPortFree(ln.Addr().(*net.TCPAddr).Port) {
-			t.Errorf("%s: the port counts as free", address)
+		for _, c := range *calls {
+			restarted = restarted || c[0] == "restart" && strings.Contains(c[1], "router-front-")
 		}
-		ln.Close()
+		if restarted {
+			if _, err := frontCertificate(dir, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return restarted
+	}
+	install()
+	if _, err := frontCertificate(dir, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(dir, routerFrontKeyName)
+	if install() {
+		t.Error("a front that has its key file was restarted")
+	}
+	if err := os.Remove(key); err != nil {
+		t.Fatal(err)
+	}
+	if !install() || !frontKeyKept(dir) {
+		t.Error("without the key file the front was left running")
+	}
+	if err := os.Chmod(key, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !install() || !frontKeyKept(dir) {
+		t.Error("with a key file others can read the front was left running")
+	}
+	if install() {
+		t.Error("the front was restarted once more")
 	}
 }

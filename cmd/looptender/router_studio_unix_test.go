@@ -31,6 +31,7 @@ type fakeRouterLaunchd struct {
 	calls  []string
 	fail   map[string]int
 	silent map[string]bool
+	unheld bool
 	held   net.Listener
 }
 
@@ -143,6 +144,9 @@ func (f *fakeRouterLaunchd) run(_ context.Context, args ...string) (int, error) 
 		if f.silent[label] {
 			f.loaded[label] = &runningCommand{done: make(chan int, 1), cancel: func() {}}
 			f.loaded[label].done <- 0
+			if label == f.front && !f.unheld {
+				f.held, _ = net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(routerDefaultPort(f.host.uid)))
+			}
 			return 0, nil
 		}
 		switch label {
@@ -634,6 +638,18 @@ func TestStudioSwitchingSetupFailures(t *testing.T) {
 		r.fake.silent[r.fake.front] = true
 		res := r.turn(t, true)
 		if res.Outcome != "refused" || !strings.Contains(res.Text, "did not answer within") || !strings.Contains(res.Text, "nothing of it was left registered") {
+			t.Fatalf("%+v", res)
+		}
+		r.nothingLeft(t)
+	})
+	t.Run("a service whose port nobody holds is taken down again", func(t *testing.T) {
+		prev := routerPortHeldWait
+		routerPortHeldWait = 100 * time.Millisecond
+		t.Cleanup(func() { routerPortHeldWait = prev })
+		r := newStudioSwitchingRig(t)
+		r.fake.silent[r.fake.front], r.fake.unheld = true, true
+		res := r.turn(t, true)
+		if res.Outcome != "refused" || !strings.Contains(res.Text, "nobody has it open; nothing of it was left registered") {
 			t.Fatalf("%+v", res)
 		}
 		r.nothingLeft(t)
