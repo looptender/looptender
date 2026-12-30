@@ -561,6 +561,161 @@ class OfflineContractsTests(unittest.TestCase):
         self.assertEqual(res["status"], "unavailable")
 
 
+class SessionpipeProgramTests(unittest.TestCase):
+    RECORDED = "0.20.1"
+    NEWER = "0.20.2"
+    PASSED = {
+        "returncode": 0,
+        "stdout": "=== RUN   TestRealProgramExample\n--- PASS: TestRealProgramExample (0.01s)\nPASS\n",
+        "stderr": "",
+    }
+    FAILED = {
+        "returncode": 1,
+        "stdout": "--- FAIL: TestRealProgramExample (0.01s)\n    --- FAIL: TestRealProgramExample/devin (0.01s)\nFAIL\n",
+        "stderr": "",
+    }
+
+    def check(self, latest=RECORDED, installed=None, version=None, build=None, run=None, registry_error=None,
+              record='{Adapter: "sessionpipe", MinVersion: "0.18.0", Inspected: []string{"0.18.2", "0.20.1"}},'):
+        calls = []
+
+        def runner(argv, timeout=None, env=None, cwd=None):
+            calls.append({"argv": argv, "timeout": timeout, "env": env, "cwd": cwd})
+            if argv[0] == "go":
+                return build or {"returncode": 0, "stdout": "", "stderr": ""}
+            if argv[1:] == ["--version"]:
+                return version or {"returncode": 0, "stdout": f"{installed or latest}\n", "stderr": ""}
+            return run or self.PASSED
+
+        def opener(req, timeout=15):
+            self.assertEqual(req.full_url, "https://registry.npmjs.org/sessionpipe/latest")
+            if registry_error:
+                raise registry_error
+            return FakeHTTPResponse(200, {"version": latest})
+
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root, "tested_versions.go")
+            path.write_text("var AdapterTestedVersions = []TestedVersions{\n" + record + "\n}\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"GH_TOKEN": "fictional", "EXAMPLE_API_KEY": "fictional"}):
+                res = CANARY.check_sessionpipe_program(
+                    program="/fictional/bin/sessionpipe", tested_versions_path=path,
+                    timeout=9, build_timeout=90, opener=opener, runner=runner,
+                )
+        return res, calls
+
+    def test_the_recorded_version_with_passing_tests_is_ok(self):
+        res, calls = self.check()
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["details"]["installed"], self.RECORDED)
+        self.assertTrue(res["details"]["testsPassed"])
+        version, build, run = calls
+        self.assertEqual(version["argv"], ["/fictional/bin/sessionpipe", "--version"])
+        self.assertEqual(sorted(version["env"]), ["HOME", "PATH", "SESSIONPIPE_NO_UPDATE_CHECK"])
+        self.assertEqual(build["argv"][:3], ["go", "test", "-c"])
+        self.assertEqual(build["timeout"], 90)
+        self.assertEqual(run["argv"][0], build["argv"][4])
+        self.assertEqual(run["argv"][-2:], ["-test.run", CANARY.SESSIONPIPE_TESTS_PATTERN])
+        self.assertEqual(run["timeout"], 9)
+        self.assertEqual(run["cwd"], ROOT / CANARY.SESSIONPIPE_TESTS_PACKAGE)
+
+    def test_the_tests_get_the_program_must_not_skip_and_get_no_token(self):
+        _, calls = self.check()
+        env = calls[-1]["env"]
+        self.assertEqual(env[CANARY.SESSIONPIPE_PROGRAM_ENV], "/fictional/bin/sessionpipe")
+        self.assertEqual(env[CANARY.SESSIONPIPE_REQUIRED_ENV], "1")
+        self.assertNotIn("GH_TOKEN", env)
+        self.assertNotIn("EXAMPLE_API_KEY", env)
+
+    def test_the_pattern_and_the_variables_name_what_exists(self):
+        package = ROOT / CANARY.SESSIONPIPE_TESTS_PACKAGE
+        sources = "\n".join(p.read_text(encoding="utf-8") for p in package.glob("*_test.go"))
+        names = re.findall(r"^func (Test\w+)\(", sources, re.M)
+        self.assertGreaterEqual(len([n for n in names if re.search(CANARY.SESSIONPIPE_TESTS_PATTERN, n)]), 3)
+        helper = (ROOT / "internal/testsessionpipe/testsessionpipe.go").read_text(encoding="utf-8")
+        self.assertIn(f'"{CANARY.SESSIONPIPE_PROGRAM_ENV}"', helper)
+        self.assertIn(f'"{CANARY.SESSIONPIPE_REQUIRED_ENV}"', helper)
+
+    def test_the_real_record_names_an_inspected_sessionpipe_version(self):
+        record = CANARY.load_tested_versions()[CANARY.SESSIONPIPE_ADAPTER]
+        self.assertTrue(CANARY.newest_recorded(record["inspected"]))
+
+    def test_a_newer_version_that_passes_is_a_note_and_not_drift(self):
+        res, _ = self.check(latest=self.NEWER)
+        self.assertEqual(res["status"], "newer")
+        self.assertEqual(res["driftReasons"], [])
+        self.assertEqual(res["newerNotes"], [
+            "sessionpipe 0.20.2 is newer than recorded (newest recorded: 0.20.1);"
+            " the real-program tests passed against it; the record is unchanged"
+        ])
+        self.assertEqual(CANARY.compute_overall_status([res]), "ok")
+
+    def test_a_newer_version_that_fails_is_drift_and_names_the_tests(self):
+        res, _ = self.check(latest=self.NEWER, run=self.FAILED)
+        self.assertEqual(res["status"], "drift")
+        self.assertEqual(res["driftReasons"], [
+            "the real-program tests failed against sessionpipe 0.20.2 (exit 1): TestRealProgramExample"
+        ])
+        self.assertEqual(res["details"]["failedTests"], ["TestRealProgramExample", "TestRealProgramExample/devin"])
+        self.assertFalse(res["details"]["testsPassed"])
+
+    def test_the_recorded_version_that_fails_is_drift(self):
+        res, _ = self.check(run=self.FAILED)
+        self.assertEqual(res["status"], "drift")
+
+    def test_no_matched_test_is_drift(self):
+        res, _ = self.check(run={"returncode": 0, "stdout": "testing: warning: no tests to run\nPASS\n", "stderr": ""})
+        self.assertEqual(res["driftReasons"], ["the real-program tests matched no test against sessionpipe 0.20.1"])
+
+    def test_tests_that_ran_on_another_version_than_the_published_one_are_unavailable(self):
+        for latest in (self.RECORDED, self.NEWER):
+            with self.subTest(latest=latest):
+                res, _ = self.check(latest=latest, installed="0.18.2")
+                self.assertEqual(res["status"], "unavailable")
+                self.assertEqual(res["unavailableReasons"], [
+                    f"the real-program tests ran on sessionpipe 0.18.2, not the published {latest}"
+                ])
+
+    def test_an_older_unrecorded_version_is_drift(self):
+        res, _ = self.check(latest="0.19.0")
+        self.assertEqual(res["status"], "drift")
+        self.assertIn("not a recorded inspected version (0.18.2, 0.20.1)", res["driftReasons"][0])
+
+    def test_a_missing_program_is_unavailable_and_runs_nothing_else(self):
+        res, calls = self.check(version={"unavailable": "executable not found: /fictional/bin/sessionpipe"})
+        self.assertEqual(res["status"], "unavailable")
+        self.assertEqual(len(calls), 1)
+
+    def test_a_program_that_prints_no_version_is_drift(self):
+        res, calls = self.check(version={"returncode": 0, "stdout": "example\n", "stderr": ""})
+        self.assertEqual(res["driftReasons"], ["sessionpipe --version printed no version (exit 0)"])
+        self.assertEqual(len(calls), 1)
+
+    def test_a_registry_failure_is_unavailable_and_failing_tests_are_still_drift(self):
+        error = urllib.error.URLError("fictional outage")
+        res, calls = self.check(registry_error=error)
+        self.assertEqual(res["status"], "unavailable")
+        self.assertEqual(len(calls), 3)
+        res, _ = self.check(registry_error=error, run=self.FAILED)
+        self.assertEqual(res["status"], "drift")
+
+    def test_a_slow_build_or_run_is_unavailable(self):
+        res, _ = self.check(build={"unavailable": "command timed out after 90s"})
+        self.assertEqual(res["unavailableReasons"], ["building the real-program tests: command timed out after 90s"])
+        res, _ = self.check(run={"unavailable": "command timed out after 9s"})
+        self.assertEqual(res["unavailableReasons"], [
+            "the real-program tests against sessionpipe 0.20.1: command timed out after 9s"
+        ])
+
+    def test_a_broken_build_is_drift(self):
+        res, _ = self.check(build={"returncode": 1, "stdout": "", "stderr": "example"})
+        self.assertEqual(res["driftReasons"], ["the real-program tests did not build (exit 1)"])
+
+    def test_a_record_without_an_inspected_version_is_drift(self):
+        res, calls = self.check(record='{Adapter: "sessionpipe", MinVersion: "0.18.0"},')
+        self.assertEqual(res["driftReasons"], ["tested_versions.go records no inspected sessionpipe version"])
+        self.assertEqual(calls, [])
+
+
 class WholeRunTests(unittest.TestCase):
     RECORDED = "2.1.100"
     NEWER = "2.1.101"
@@ -575,7 +730,8 @@ class WholeRunTests(unittest.TestCase):
         }
 
     def run_canary(self, latest=NEWER, installed=None, help_text=None, contracts=None, acp=None,
-                   previous=None, open_issues=(), flags=("--check-cli-help", "--check-contracts"), sync=True):
+                   previous=None, open_issues=(), flags=("--check-cli-help", "--check-contracts"), sync=True,
+                   sessionpipe=None):
         tested = {
             "claude": {"exact": [self.RECORDED], "unpinned": False},
             "codex": {"exact": [], "unpinned": True},
@@ -605,6 +761,7 @@ class WholeRunTests(unittest.TestCase):
                 mock.patch.object(CANARY, "check_cli_help", lambda **_: CANARY.evaluate_cli_help(outputs)),
                 mock.patch.object(CANARY, "check_acp_schema", lambda **_: acp or CANARY.evaluate_acp_schema(make_valid_acp_schema())),
                 mock.patch.object(CANARY, "check_offline_contracts", lambda **_: json.loads(json.dumps(contracts))),
+                mock.patch.object(CANARY, "check_sessionpipe_program", lambda **_: json.loads(json.dumps(sessionpipe))),
                 mock.patch.object(CANARY, "sync_github_issue", lambda *a, **k: issue_opener(*a, **k, opener=transport)),
                 mock.patch.dict(os.environ, {"GH_TOKEN": "fictional"}),
                 mock.patch("sys.stdout", out),
@@ -628,6 +785,61 @@ class WholeRunTests(unittest.TestCase):
             " not tested (newest recorded: 2.1.100) |",
             summary,
         )
+
+    SESSIONPIPE_FLAGS = ("--check-cli-help", "--check-contracts", "--check-sessionpipe")
+
+    def sessionpipe_check(self, status, drift=(), unavailable=(), newer=()):
+        return {
+            "name": "sessionpipe_program", "status": status, "details": {"installed": "0.20.2"},
+            "driftReasons": list(drift), "unavailableReasons": list(unavailable), "newerNotes": list(newer),
+        }
+
+    def test_a_newer_sessionpipe_that_passes_opens_nothing_and_holds_nothing_open(self):
+        note = "sessionpipe 0.20.2 is newer than recorded (newest recorded: 0.20.1); the real-program tests passed against it; the record is unchanged"
+        check = self.sessionpipe_check("newer", newer=[note])
+        report, summary, transport = self.run_canary(flags=self.SESSIONPIPE_FLAGS, sessionpipe=check)
+        self.assertEqual(report["status"], "ok")
+        self.assertEqual([r["method"] for r in transport.requests], ["GET"])
+        self.assertIn(f"| `sessionpipe_program` | `newer` | {note} |", summary)
+        report, _, _ = self.run_canary(flags=self.SESSIONPIPE_FLAGS, sessionpipe=check, open_issues=[self.make_issue()])
+        self.assertEqual(report["issueSync"]["action"], "closed")
+
+    def test_a_passing_sessionpipe_is_named_in_the_summary(self):
+        _, summary, _ = self.run_canary(flags=self.SESSIONPIPE_FLAGS, sessionpipe=self.sessionpipe_check("ok"))
+        self.assertIn("| `sessionpipe_program` | `ok` | sessionpipe=0.20.2; the real-program tests passed against it |", summary)
+
+    def test_a_failing_sessionpipe_uses_the_one_canary_issue_and_nothing_else(self):
+        reason = "the real-program tests failed against sessionpipe 0.20.2 (exit 1): TestRealProgramExample"
+        check = self.sessionpipe_check("drift", drift=[reason])
+        report, _, transport = self.run_canary(flags=self.SESSIONPIPE_FLAGS, sessionpipe=check)
+        self.assertEqual(report["issueSync"]["action"], "opened")
+        writes = [r for r in transport.requests if r["method"] != "GET"]
+        self.assertEqual(
+            [(r["method"], r["url"].split("/repos/example/repo/")[1]) for r in writes],
+            [("POST", "labels"), ("POST", "issues")],
+        )
+        self.assertEqual(writes[1]["body"]["title"], CANARY.ISSUE_TITLE)
+        self.assertEqual(writes[1]["body"]["labels"], [CANARY.ISSUE_LABEL])
+        self.assertIn(reason, writes[1]["body"]["body"])
+        report, _, transport = self.run_canary(
+            flags=self.SESSIONPIPE_FLAGS, sessionpipe=check, open_issues=transport.open_issues)
+        self.assertEqual(report["issueSync"]["action"], "unchanged")
+        self.assertEqual([r["method"] for r in transport.requests], ["GET"])
+
+    def test_a_failing_sessionpipe_on_a_run_that_does_not_sync_sends_nothing(self):
+        check = self.sessionpipe_check("drift", drift=["the real-program tests failed against sessionpipe 0.20.2 (exit 1)"])
+        report, summary, transport = self.run_canary(flags=self.SESSIONPIPE_FLAGS, sessionpipe=check, sync=False)
+        self.assertEqual(report["status"], "drift")
+        self.assertNotIn("issueSync", report)
+        self.assertEqual(transport.requests, [])
+        self.assertIn("| `sessionpipe_program` | `drift` |", summary)
+
+    def test_an_unavailable_sessionpipe_leaves_the_issue_as_it_is(self):
+        check = self.sessionpipe_check("unavailable", unavailable=["sessionpipe --version: executable not found: sessionpipe"])
+        report, _, transport = self.run_canary(
+            flags=self.SESSIONPIPE_FLAGS, sessionpipe=check, open_issues=[self.make_issue()])
+        self.assertEqual(report["issueSync"]["action"], "deferred_unavailable")
+        self.assertEqual(transport.requests, [])
 
     def test_newer_version_with_passing_checks_does_not_hold_an_issue_open(self):
         report, _, transport = self.run_canary(open_issues=[self.make_issue()])
@@ -833,6 +1045,11 @@ class OfflineSelftestAndWorkflowTests(unittest.TestCase):
         )
         self.assertIn('--previous-report "$RUNNER_TEMP/previous/upstream-canary-report.json"', wf)
         self.assertIn("name: upstream-canary-report\n", wf)
+        self.assertIn(
+            'npm install --prefix "$RUNNER_TEMP/canary-sessionpipe" --ignore-scripts --no-audit --no-fund --no-save sessionpipe@latest',
+            wf,
+        )
+        self.assertIn('--check-sessionpipe\n            --sessionpipe-prefix "$RUNNER_TEMP/canary-sessionpipe"', wf)
 
 
 if __name__ == "__main__":

@@ -402,6 +402,11 @@ is not used by this target: parent ids for Antigravity subagents, more
 harnesses, an OTLP sink, an MCP door, skills, a Windows background service,
 and triggers that start a session from a receiver's notice or a clock.
 
+The [nightly canary](testing.md#the-published-sessionpipe-in-the-nightly-canary)
+runs the same file and wake tests against the newest published sessionpipe, so
+a release that breaks the observed path is reported the next morning. A newer
+version that passes is noted and is not thereby on record as inspected.
+
 The check starts no agent and delivers no wake: the payloads are fictional and
 no harness itself runs. A live session of any harness but Claude Code, a
 delivered wake, and sessionpipe's background service remain unverified.

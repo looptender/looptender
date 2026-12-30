@@ -29,6 +29,13 @@ NPM_PACKAGES = {
     "codex": "@openai/codex",
 }
 
+SESSIONPIPE_ADAPTER = "sessionpipe"
+SESSIONPIPE_PACKAGE = "sessionpipe"
+SESSIONPIPE_TESTS_PACKAGE = "internal/adapter/sessionpipe"
+SESSIONPIPE_TESTS_PATTERN = "^TestRealProgram"
+SESSIONPIPE_PROGRAM_ENV = "LOOPTENDER_SESSIONPIPE_PROGRAM"
+SESSIONPIPE_REQUIRED_ENV = "LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED"
+
 ACP_SCHEMA_URL = (
     "https://raw.githubusercontent.com/agentclientprotocol/registry/main/agent.schema.json"
 )
@@ -849,6 +856,146 @@ def check_offline_contracts(timeout=120, build_timeout=300, runner=run_bounded_c
     }
 
 
+def fetch_npm_latest(package, timeout=15, opener=None):
+    _, data = http_get_json(f"https://registry.npmjs.org/{package}/latest", timeout=timeout, opener=opener)
+    return str((data.get("version") if isinstance(data, dict) else "") or "").strip()
+
+
+def check_sessionpipe_program(
+    program="",
+    cli_prefix="",
+    tested_versions_path=TESTED_VERSIONS_PATH,
+    timeout=300,
+    build_timeout=300,
+    http_timeout=15,
+    opener=None,
+    runner=run_bounded_cmd,
+    cwd=ROOT,
+):
+    details = {"package": SESSIONPIPE_PACKAGE}
+    drift_reasons = []
+    unavailable_reasons = []
+    newer_notes = []
+
+    def result():
+        if drift_reasons:
+            status = "drift"
+        elif unavailable_reasons:
+            status = "unavailable"
+        elif newer_notes:
+            status = "newer"
+        else:
+            status = "ok"
+        return {
+            "name": "sessionpipe_program",
+            "status": status,
+            "details": details,
+            "newerNotes": newer_notes,
+            "driftReasons": drift_reasons,
+            "unavailableReasons": unavailable_reasons,
+        }
+
+    try:
+        record = load_tested_versions(tested_versions_path).get(SESSIONPIPE_ADAPTER)
+    except Exception as exc:
+        unavailable_reasons.append(f"failed to parse tested_versions.go: {exc}")
+        return result()
+    inspected = list((record or {}).get("inspected") or [])
+    details["recorded"] = inspected
+    newest = newest_recorded(inspected)
+    if not newest:
+        drift_reasons.append("tested_versions.go records no inspected sessionpipe version")
+        return result()
+
+    latest = ""
+    try:
+        latest = fetch_npm_latest(SESSIONPIPE_PACKAGE, timeout=http_timeout, opener=opener)
+        if not latest:
+            unavailable_reasons.append(f"{SESSIONPIPE_PACKAGE}: missing version in npm registry response")
+    except Exception as exc:
+        unavailable_reasons.append(f"{SESSIONPIPE_PACKAGE}: fetch failed: {exc}")
+    details["latest"] = latest
+
+    binary = resolve_cli_binary(program, cli_prefix, "sessionpipe")
+    if os.path.dirname(binary):
+        binary = os.path.abspath(binary)
+    passed = False
+    with tempfile.TemporaryDirectory(prefix="upstream-canary-", ignore_cleanup_errors=True) as scratch:
+        version_env = {
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": scratch,
+            "SESSIONPIPE_NO_UPDATE_CHECK": "1",
+        }
+        versioned = runner([binary, "--version"], timeout=http_timeout, env=version_env, cwd=scratch)
+        if versioned.get("unavailable"):
+            unavailable_reasons.append(f"sessionpipe --version: {versioned['unavailable']}")
+            return result()
+        found = re.search(r"\d+\.\d+\.\d+", versioned.get("stdout") or "")
+        if versioned["returncode"] != 0 or not found:
+            drift_reasons.append(f"sessionpipe --version printed no version (exit {versioned['returncode']})")
+            return result()
+        installed = found.group(0)
+        details["installed"] = installed
+
+        tests = str(Path(scratch) / "sessionpipe_program.test")
+        started = time.monotonic()
+        built = runner(["go", "test", "-c", "-o", tests, f"./{SESSIONPIPE_TESTS_PACKAGE}"], timeout=build_timeout, cwd=cwd)
+        details["buildSeconds"] = round(time.monotonic() - started, 1)
+        if built.get("unavailable"):
+            unavailable_reasons.append(f"building the real-program tests: {built['unavailable']}")
+        elif built["returncode"] != 0:
+            drift_reasons.append(f"the real-program tests did not build (exit {built['returncode']})")
+        else:
+            env = sanitize_env()
+            env[SESSIONPIPE_PROGRAM_ENV] = binary
+            env[SESSIONPIPE_REQUIRED_ENV] = "1"
+            started = time.monotonic()
+            ran = runner(
+                [tests, "-test.v", "-test.count=1", "-test.run", SESSIONPIPE_TESTS_PATTERN],
+                timeout=timeout,
+                env=env,
+                cwd=Path(cwd) / SESSIONPIPE_TESTS_PACKAGE,
+            )
+            details["runSeconds"] = round(time.monotonic() - started, 1)
+            if ran.get("unavailable"):
+                unavailable_reasons.append(f"the real-program tests against sessionpipe {installed}: {ran['unavailable']}")
+            elif ran["returncode"] != 0:
+                failed = re.findall(r"^\s*--- FAIL:\s+(\S+)", ran.get("stdout") or "", re.M)
+                details["failedTests"] = failed
+                top = [name for name in failed if "/" not in name]
+                named = f": {', '.join(top)}" if top else ""
+                drift_reasons.append(
+                    f"the real-program tests failed against sessionpipe {installed} (exit {ran['returncode']}){named}"
+                )
+            elif not re.search(r"^--- PASS:\s+", ran.get("stdout") or "", re.M):
+                drift_reasons.append(f"the real-program tests matched no test against sessionpipe {installed}")
+            else:
+                passed = True
+    details["testsPassed"] = passed
+
+    if not latest:
+        return result()
+    if latest in inspected:
+        if installed != latest:
+            unavailable_reasons.append(f"the real-program tests ran on sessionpipe {installed}, not the published {latest}")
+    elif newer_than_recorded(latest, inspected):
+        if installed != latest:
+            unavailable_reasons.append(f"the real-program tests ran on sessionpipe {installed}, not the published {latest}")
+        elif passed:
+            newer_notes.append(
+                f"sessionpipe {latest} is newer than recorded (newest recorded: {newest});"
+                " the real-program tests passed against it; the record is unchanged"
+            )
+        else:
+            newer_notes.append(f"sessionpipe {latest} is newer than recorded (newest recorded: {newest})")
+    else:
+        drift_reasons.append(
+            f"sessionpipe latest is {latest}, not a recorded inspected version ({', '.join(inspected)})"
+            " and not newer than all of them"
+        )
+    return result()
+
+
 def require_checks_of_newer_version(checks):
     by_name = {c.get("name"): c for c in checks}
     npm = by_name.get("npm_versions") or {}
@@ -958,6 +1105,9 @@ def render_summary_markdown(report):
                     if item.get("latest"):
                         parts.append(f"{adapter}={item['latest']}")
                 notes.append(", ".join(parts) if parts else "ok")
+            elif c["name"] == "sessionpipe_program":
+                d = c.get("details") or {}
+                notes.append(f"sessionpipe={d.get('installed')}; the real-program tests passed against it")
             elif c["name"] == "cli_help_flags":
                 bare = c.get("details", {}).get("claudeBareFlagPresent")
                 notes.append(f"all required flags listed or accepted (claude --bare present: {bare})")
@@ -978,7 +1128,7 @@ def render_issue_body(report):
         CANARY_MARKER,
         f"{FINGERPRINT_PREFIX}{fingerprint}{FINGERPRINT_SUFFIX}",
         "",
-        "The nightly zero-spend upstream canary found something to act on: drift in upstream CLI versions, runner flags, the ACP registry schema or the offline contracts, or a check that could not run twice in a row.",
+        "The nightly zero-spend upstream canary found something to act on: drift in upstream CLI versions, runner flags, the ACP registry schema, the offline contracts or the Sessionpipe program, or a check that could not run twice in a row.",
         "",
         render_summary_markdown(report),
         "This issue is managed automatically by `.github/workflows/upstream-canary.yml` and closes itself when no check needs action. A version that is only newer than the recorded ones does not keep it open.",
@@ -1216,6 +1366,10 @@ def build_arg_parser():
     parser.add_argument("--skip-acp-schema", action="store_true")
     parser.add_argument("--acp-schema-url", default=ACP_SCHEMA_URL)
     parser.add_argument("--check-contracts", action="store_true")
+    parser.add_argument("--check-sessionpipe", action="store_true")
+    parser.add_argument("--sessionpipe-bin", default="")
+    parser.add_argument("--sessionpipe-prefix", default="")
+    parser.add_argument("--sessionpipe-timeout", type=int, default=300)
     parser.add_argument("--timeout", type=int, default=15)
     parser.add_argument("--contract-timeout", type=int, default=120)
     parser.add_argument("--contract-build-timeout", type=int, default=300)
@@ -1252,6 +1406,14 @@ def main(argv=None):
         if args.check_contracts:
             checks.append(check_offline_contracts(
                 timeout=args.contract_timeout, build_timeout=args.contract_build_timeout
+            ))
+        if args.check_sessionpipe:
+            checks.append(check_sessionpipe_program(
+                program=args.sessionpipe_bin,
+                cli_prefix=args.sessionpipe_prefix,
+                timeout=args.sessionpipe_timeout,
+                build_timeout=args.contract_build_timeout,
+                http_timeout=args.timeout,
             ))
 
         require_checks_of_newer_version(checks)
