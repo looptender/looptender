@@ -72,6 +72,7 @@ var viewSettings = map[string]string{
 	"core.eol":               "eol",
 	"core.longpaths":         "longPaths",
 	"core.fscache":           "fsCache",
+	"core.sparsecheckout":    "sparseCheckout",
 }
 
 var viewPatternFiles = []struct{ key, setting, name string }{
@@ -248,6 +249,10 @@ func viewConfig(listing string) (string, error) {
 	return b.String(), nil
 }
 
+func viewIsSparse(config string) bool {
+	return strings.Contains(config, "\tsparseCheckout = ") && !strings.Contains(config, "\tsparseCheckout = false\n")
+}
+
 func (v *View) patternFiles(listing string, read Reader) ([]string, error) {
 	home, _ := os.UserHomeDir()
 	personal := os.Getenv("XDG_CONFIG_HOME")
@@ -321,7 +326,7 @@ func (v *View) fill(ctx context.Context, commit, config string, patterns []strin
 	if err != nil {
 		return err
 	}
-	if len(shared) == 0 {
+	if len(shared) == 0 && !viewIsSparse(config) {
 		settings := config
 		for _, name := range []string{"attributes", "personal-attributes"} {
 			attributes, err := os.ReadFile(filepath.Join(v.folder, "info", name))

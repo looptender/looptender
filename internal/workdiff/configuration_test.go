@@ -33,3 +33,15 @@ func TestAFreshWorktreeWithAContentFilterHasNoDiff(t *testing.T) {
 		t.Fatalf("dirty %t, files %+v, diff %q", res.Dirty, res.Files, res.Diff)
 	}
 }
+
+func TestASparseCheckoutShowsAnEditOutsideItsFolders(t *testing.T) {
+	s := gittest.SparseCheckout(t, "folders", false)
+	s.WriteOutside(t, "edited example\n")
+	res, err := Read(context.Background(), s.Tree, Options{AllowedRoot: filepath.Dir(s.Tree), CommandTimeout: time.Minute, TotalTimeout: 2 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Files) != 1 || res.Files[0].Path != "outside/one.txt" {
+		t.Fatalf("files %+v; want the edited one", res.Files)
+	}
+}
