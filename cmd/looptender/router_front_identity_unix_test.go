@@ -27,6 +27,7 @@ func (r *studioSwitchingRig) replaceFront(t *testing.T, start func(port string))
 	t.Helper()
 	r.fake.mu.Lock()
 	r.fake.loaded[r.fake.front].stop()
+	r.fake.release()
 	r.fake.mu.Unlock()
 	start(strconv.Itoa(routerDefaultPort(r.fake.host.uid)))
 }
