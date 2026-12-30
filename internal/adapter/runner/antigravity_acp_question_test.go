@@ -47,31 +47,30 @@ func acpDeclaredCapabilities(t *testing.T, g *AntigravityACPGate) string {
 	return string(init.Params.ClientCapabilities)
 }
 
-func TestACPGateDeclaresFormQuestionsOnlyForAntigravity(t *testing.T) {
+func TestACPGateDeclaresFormQuestionsForEveryProfile(t *testing.T) {
 	plain, err := NewAntigravityACPGate("")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := acpDeclaredCapabilities(t, plain); got != `{}` {
+		t.Fatalf("a gate with questions off declared %s", got)
 	}
 	generic, err := NewGenericACPGate("")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, g := range map[string]*AntigravityACPGate{"shared gate used by Grok Build": plain, "generic": generic} {
-		if got := acpDeclaredCapabilities(t, g); got != `{}` {
-			t.Fatalf("%s declared %s", name, got)
-		}
+	if got := acpDeclaredCapabilities(t, generic); got != `{"elicitation":{"form":{}}}` {
+		t.Fatalf("generic gate declared %s", got)
 	}
-	w := &acpExchangeWriter{}
-	_, _ = ExchangeAntigravityACP(context.Background(), strings.NewReader(""), w, "", t.TempDir(), "fictional task", func(context.Context, AntigravityACPCheckpoint) error { return nil })
 	var init struct {
 		Params struct {
 			ClientCapabilities json.RawMessage
 		}
 	}
-	if len(w.frames) != 1 || json.Unmarshal(w.frames[0], &init) != nil || string(init.Params.ClientCapabilities) != `{"elicitation":{"form":{}}}` {
-		t.Fatalf("antigravity handshake: %q", w.frames)
-	}
 	for name, exchange := range map[string]func(*acpExchangeWriter){
+		"antigravity": func(w *acpExchangeWriter) {
+			_, _ = ExchangeAntigravityACP(context.Background(), strings.NewReader(""), w, "", t.TempDir(), "fictional task", func(context.Context, AntigravityACPCheckpoint) error { return nil })
+		},
 		"generic": func(w *acpExchangeWriter) {
 			_, _ = ExchangeGenericACP(context.Background(), strings.NewReader(""), w, "", t.TempDir(), "fictional task", func(context.Context, AntigravityACPCheckpoint) error { return nil })
 		},
@@ -81,7 +80,7 @@ func TestACPGateDeclaresFormQuestionsOnlyForAntigravity(t *testing.T) {
 	} {
 		w := &acpExchangeWriter{}
 		exchange(w)
-		if len(w.frames) != 1 || json.Unmarshal(w.frames[0], &init) != nil || string(init.Params.ClientCapabilities) != `{}` {
+		if len(w.frames) != 1 || json.Unmarshal(w.frames[0], &init) != nil || string(init.Params.ClientCapabilities) != `{"elicitation":{"form":{}}}` {
 			t.Fatalf("%s handshake: %q", name, w.frames)
 		}
 	}

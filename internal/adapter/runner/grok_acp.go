@@ -60,6 +60,7 @@ func NewGrokACPGate(saved string, want GrokACPSettings) (*GrokACPGate, error) {
 	if want.Model != "" && !acpIdentifier(want.Model) {
 		return nil, errors.New("acp: invalid model setting")
 	}
+	inner.questions = true
 	return &GrokACPGate{inner: inner, want: want}, nil
 }
 

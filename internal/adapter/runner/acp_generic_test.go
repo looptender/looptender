@@ -225,6 +225,36 @@ func genericACPStandIn() {
 			case "refusal":
 				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "refusal"}})
 				os.Exit(0)
+			case "question":
+				send(map[string]any{
+					"id":     "question-1",
+					"method": "elicitation/create",
+					"params": map[string]any{
+						"sessionId":       session,
+						"mode":            "form",
+						"message":         "fictional question",
+						"requestedSchema": map[string]any{"type": "object", "properties": map[string]any{"answer": map[string]any{"type": "string"}}},
+					},
+				})
+				for {
+					nextLine, err := r.ReadBytes('\n')
+					if err != nil {
+						os.Exit(1)
+					}
+					var reply map[string]json.RawMessage
+					if json.Unmarshal(nextLine, &reply) != nil {
+						continue
+					}
+					var method string
+					if json.Unmarshal(reply["method"], &method) == nil && method != "" {
+						note(map[string]any{"method": method})
+					}
+					if string(reply["id"]) == `"question-1"` {
+						note(map[string]any{"questionReply": string(reply["result"])})
+						send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "cancelled"}})
+						os.Exit(0)
+					}
+				}
 			case "permission":
 				send(map[string]any{
 					"id":     "perm-1",

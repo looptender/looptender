@@ -71,7 +71,7 @@ func NewGenericACPGate(saved string) (*AntigravityACPGate, error) {
 	if saved != "" && !acpIdentifier(saved) {
 		return nil, errors.New("acp: invalid saved session identity")
 	}
-	return &AntigravityACPGate{phase: "new", saved: saved, permissions: map[string]bool{}, generic: true}, nil
+	return &AntigravityACPGate{phase: "new", saved: saved, permissions: map[string]bool{}, generic: true, questions: true}, nil
 }
 
 func NewAntigravityACPGate(saved string) (*AntigravityACPGate, error) {
