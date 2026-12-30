@@ -153,7 +153,7 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 			if cl := adapter.Classify(codes...); cl != decide.ErrUnknown && (!decide.Declined(out.Class) || cl != out.Class && adapter.Prefer(out.Class, cl) == cl) {
 				out.Class = cl
 				out.Evidence = cleaned
-			} else if cl == decide.ErrRestricted && decide.PlanOrBillingRefusal(out.Evidence) && !decide.PlanOrBillingRefusal(cleaned) {
+			} else if cl == decide.ErrRestricted && decide.WiderRestriction(out.Evidence, cleaned) {
 				out.Evidence = cleaned
 			}
 		default:

@@ -29,3 +29,15 @@ func TestLaterBillingErrorKeepsAnEarlierRestriction(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAccountOnHoldIsKeptOverAnAmbiguousRefusal(t *testing.T) {
+	for _, codes := range [][]string{{"account_on_hold", "permission_error"}, {"permission_error", "account_on_hold"}} {
+		var c Cursor
+		for i, code := range codes {
+			c.setError(&errorSignal{Evidence: evidence.Clean(evidence.Detail{Source: "bb_provider_error", Code: code}), Class: decide.ErrRestricted, Seq: int64(i + 1)})
+		}
+		if got := decide.NarrowRestriction(c.Error.Evidence, true, false); got != decide.NarrowRealRestriction {
+			t.Errorf("%v: %s, evidence %+v", codes, got, c.Error.Evidence)
+		}
+	}
+}
