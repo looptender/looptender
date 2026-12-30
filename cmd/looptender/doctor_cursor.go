@@ -29,7 +29,9 @@ func doctorGrokBinaryVersion(raw []byte) string {
 
 func doctorCursorGrokBinaryVersion(r *doctorReport, id, version string, listed []string) {
 	freshStart := " A turn this build fails before startup (exit 1, no output) is not followed by a new conversation unless the build is listed in cursor.fresh_start_versions."
-	if runner.CursorFreshStartVersion(version, listed) {
+	if !config.ValidCursorTurnVersion(version) {
+		freshStart = " Its version answer reported no build, so no version is recorded with a turn, nothing can be listed in cursor.fresh_start_versions, and a turn it fails before startup (exit 1, no output) is not followed by a new conversation."
+	} else if runner.CursorFreshStartVersion(version, listed) {
 		freshStart = " A turn this build fails before startup (exit 1, no output) may be followed by a new conversation."
 	}
 	r.add(id, "warning", "CLI version: "+version+"."+freshStart+" This executable is the Grok binary, not the agent CLI keepgoing's print-mode Grok Build support was inspected against, so its print-mode stream is unverified and its status command does not exist.", "Review docs/cursor.md: cursor.transport: acp with cli: grok is the transport built for this binary.")

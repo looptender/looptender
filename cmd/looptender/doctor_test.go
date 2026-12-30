@@ -445,7 +445,7 @@ func TestDoctorCursorLoginVersionAndUnavailableCapabilities(t *testing.T) {
 	}{
 		{"grok_binary", "grok 1.2.3 (0123456789ab) [stable]\n", "warning", "grok 1.2.3 (0123456789ab). A turn this build fails before startup (exit 1, no output) is not followed", "has no status command", nil},
 		{"grok_binary_observed_build", "grok 1.0.116 (d45bc0d81417) [stable]\n", "warning", "grok 1.0.116 (d45bc0d81417). A turn this build fails before startup (exit 1, no output) may be followed", "has no status command", nil},
-		{"grok_binary_bare", "grok 1.2.3\n", "warning", "grok 1.2.3. A turn this build fails before startup (exit 1, no output) is not followed", "has no status command", nil},
+		{"grok_binary_bare", "grok 1.2.3\n", "warning", "grok 1.2.3. Its version answer reported no build, so no version is recorded with a turn, nothing can be listed", "has no status command", nil},
 		{"unrecognized_version", "example-agent build 7\n", "unavailable", "unrecognized version format", "did not identify itself", nil},
 		{"two_version_lines", "grok 1.2.3\n2026.09.18-9a7762b\n", "unavailable", "unrecognized version format", "did not identify itself", nil},
 		{"version_failed", "", "unavailable", "version command failed", "did not identify itself", failed},
