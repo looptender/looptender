@@ -55,9 +55,12 @@ looptender lanes cleanup -c /private/example-loop/looptender.yaml            # d
 looptender lanes cleanup -c /private/example-loop/looptender.yaml --request  # ask a person
 ```
 
-The inventory and this command refuse a configuration that changed where the
-loop's agent may write; see
+The inventory, this command and the approval of a request refuse a
+configuration that changed in a folder the loop's agent may write, or whose
+record cannot be read; see
 [where the configuration may live](configuration.md#where-the-configuration-may-live).
+Nothing is removed then, and a filed request stays pending. It can still be
+rejected.
 
 Without `--request` the command is a dry run: it lists the reclaimable
 worktrees and caches, with sizes and the total, and changes nothing.
