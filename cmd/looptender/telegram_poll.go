@@ -684,7 +684,7 @@ func formatTelegramHoldOutcome(action string, r clientHoldReport, code int) (toa
 			return "Stopped", stopTurnEnded
 		}
 		if r.LeftBecause == configChangedReason {
-			return "Stop saved", stopChangedLine + " " + stopChangedEndIt
+			return "Stop saved", strings.Join(stopChangedTurn(r.TurnAsked, false), " ")
 		}
 		return "Stop saved", "Stop hold saved from Telegram and left to the loop's checks. Send /status to inspect."
 	}

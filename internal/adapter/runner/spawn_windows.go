@@ -44,6 +44,8 @@ func alive(pid int) bool {
 	return code == stillActive
 }
 
+func turnProcessesGone(pid int) bool { return pid > 0 && !alive(pid) }
+
 func ownedTerminator() (func() error, error) {
 	kernel := syscall.NewLazyDLL("kernel32.dll")
 	job, _, err := kernel.NewProc("CreateJobObjectW").Call(0, 0)

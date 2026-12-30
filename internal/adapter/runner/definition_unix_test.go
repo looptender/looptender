@@ -115,7 +115,13 @@ func TestDefinedAgentStop(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	undeclared, _ := exampleRunner(t, "sleep 5", func(c *config.Custom) { c.Definition.Capabilities.CanBeStopped = false })
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", "")
+	stateDir := t.TempDir()
+	undeclared, ok := New(exampleAgent(t, fakeCLI(t, "sleep 5"), stateDir, func(c *config.Custom) { c.Definition.Capabilities.CanBeStopped = false }), filepath.Join(stateDir, "targets", "example"))
+	if !ok {
+		t.Fatal("no runner for the example definition")
+	}
 	if err := undeclared.Send(context.Background(), "go", adapter.ModeAuto); err != nil {
 		t.Fatal(err)
 	}
@@ -123,8 +129,8 @@ func TestDefinedAgentStop(t *testing.T) {
 	if _, ok := undeclared.Stop(context.Background()).(adapter.ErrUnsupported); !ok {
 		t.Error("stopped an agent that does not declare it can be stopped")
 	}
-	if ended, err := undeclared.dir.StopOwnTurn(); ended || err != nil || undeclared.dir.OwnTurnRuns() {
-		t.Errorf("ended the turn of an agent that does not declare it can be stopped: %t %v", ended, err)
+	if _, runs := RunningLoopTurn(stateDir, "example"); runs {
+		t.Error("recorded the turn of an agent that does not declare it can be stopped")
 	}
 	if st, _ := undeclared.dir.Status(); st.Phase != Running {
 		t.Errorf("the turn was ended: %s", st.Phase)

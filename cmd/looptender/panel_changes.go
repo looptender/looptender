@@ -982,9 +982,9 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 		}
 		return panelResult{Outcome: outcome, Text: text}
 	case r.ControlSave == "confirmed" && action == "stop" && r.LeftBecause == configChangedReason:
-		text, outcome := stopChangedLine+" "+stopChangedEndIt, "partial"
+		text, outcome := strings.Join(stopChangedTurn(r.TurnAsked, r.TurnEnded), " "), "partial"
 		if r.TurnEnded {
-			text, outcome = stopTurnEnded, "done"
+			outcome = "done"
 		}
 		if r.Lanes != nil {
 			text, outcome = text+" "+stopChangedLanes, "partial"

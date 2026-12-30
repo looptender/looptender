@@ -248,17 +248,3 @@ func TestOwnedStopTerminatesDescendants(t *testing.T) {
 		t.Fatal("descendant survived owned cancellation")
 	}
 }
-
-func TestStopOwnTurnEndsOnlyARunningTurn(t *testing.T) {
-	if ended, err := Dir(t.TempDir()).StopOwnTurn(); ended || err != nil {
-		t.Errorf("no turn: %t %v", ended, err)
-	}
-	d := startStopFixture(t)
-	if ended, err := d.StopOwnTurn(); !ended || err != nil {
-		t.Fatalf("running: %t %v", ended, err)
-	}
-	waitFor(t, d, Crashed)
-	if ended, err := d.StopOwnTurn(); ended || err != nil {
-		t.Errorf("already ended: %t %v", ended, err)
-	}
-}

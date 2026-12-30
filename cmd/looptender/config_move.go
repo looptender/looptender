@@ -118,6 +118,9 @@ func moveConfig(cfg *config.Config, to, registryDir string) (configMoveOut, erro
 	record.addFolders(&writable)
 	writable.commons = nil
 	out.Changed = changed
+	if err := record.linkedElsewhere(cfg.Path()); err != nil {
+		return out, err
+	}
 	if p := writable.problem("the new folder", dir); p != "" {
 		return out, errors.New(p + ", so nothing would change; choose a folder the agent does not write")
 	}

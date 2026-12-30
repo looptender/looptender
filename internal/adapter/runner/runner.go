@@ -494,23 +494,23 @@ type notSpawned struct{ error }
 func (e notSpawned) Unwrap() error { return e.error }
 
 func (d Dir) start(argv []string, workdir, prompt string, env []string, acp string) (string, error) {
-	return d.startTurnGuarded(argv, workdir, prompt, env, acp, false, nil, "")
+	return d.startTurnGuarded(argv, workdir, prompt, env, acp, false, nil, "", true)
 }
 
 func (d Dir) startWithKey(argv []string, workdir, prompt string, env []string, acp, key string) (string, error) {
-	return d.startTurnGuarded(argv, workdir, prompt, env, acp, false, nil, key)
+	return d.startTurnGuarded(argv, workdir, prompt, env, acp, false, nil, key, true)
 }
 
 func (d Dir) StartWithPromptFile(argv []string, workdir, prompt string, env []string) error {
-	_, err := d.startTurnGuarded(argv, workdir, prompt, env, "", true, nil, "")
+	_, err := d.startTurnGuarded(argv, workdir, prompt, env, "", true, nil, "", true)
 	return err
 }
 
 func (d Dir) startTurn(argv []string, workdir, prompt string, env []string, acp string, emptyStdin bool) (string, error) {
-	return d.startTurnGuarded(argv, workdir, prompt, env, acp, emptyStdin, nil, "")
+	return d.startTurnGuarded(argv, workdir, prompt, env, acp, emptyStdin, nil, "", true)
 }
 
-func (d Dir) startTurnGuarded(argv []string, workdir, prompt string, env []string, acp string, emptyStdin bool, setup *lock.Lock, key string) (string, error) {
+func (d Dir) startTurnGuarded(argv []string, workdir, prompt string, env []string, acp string, emptyStdin bool, setup *lock.Lock, key string, stoppable bool) (string, error) {
 	if setup != nil {
 		defer setup.Release()
 	}
@@ -575,6 +575,9 @@ func (d Dir) startTurnGuarded(argv []string, workdir, prompt string, env []strin
 	if err := d.saveRecord(rec); err != nil {
 		return fail(errors.New("runner: the turn record could not be saved" + errnoText(err)))
 	}
+	if stoppable {
+		d.noteLoopTurn(key, pid, rec.StartedAt)
+	}
 	d.discardAside()
 	_ = setup.Release()
 	switch err := d.awaitWrapper(key, wrapperStartTimeout); err {
@@ -596,43 +599,6 @@ func (d Dir) Stop() error {
 		return err
 	}
 	return d.requestStop(st.Record.StopKey)
-}
-
-const notStoppableFile = "not-stoppable"
-
-func (d Dir) noteStoppable(stoppable bool) error {
-	if stoppable {
-		if err := os.Remove(d.path(notStoppableFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return errors.New("runner: the stop note could not be removed" + errnoText(err))
-		}
-		return nil
-	}
-	if err := os.MkdirAll(string(d), 0o700); err != nil {
-		return err
-	}
-	return snapshot.WriteFileAtomic(d.path(notStoppableFile), nil, 0o600, false)
-}
-
-func (d Dir) ownTurn() (string, bool, error) {
-	if _, err := os.Lstat(d.path(notStoppableFile)); !errors.Is(err, os.ErrNotExist) {
-		return "", false, err
-	}
-	st, err := d.statusWithOutputLimit(skipOutput)
-	return st.Record.StopKey, err == nil && st.Phase == Running && validStopID(st.Record.StopKey), err
-}
-
-func (d Dir) OwnTurnRuns() bool {
-	_, running, _ := d.ownTurn()
-	return running
-}
-
-func (d Dir) StopOwnTurn() (bool, error) {
-	key, running, err := d.ownTurn()
-	if err != nil || !running {
-		return false, err
-	}
-	err = d.requestStop(key)
-	return err == nil, err
 }
 
 const waitAdoptedFile = "wait-adopted"

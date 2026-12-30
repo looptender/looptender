@@ -94,22 +94,30 @@ func (s freezeSnapshot) unchanged() error {
 func freezeDigest(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }
 
 func parseControlFreeze(raw []byte, directory, directoryID, source string) error {
+	made, err := controlFreezeSource(raw, directory, directoryID)
+	if err == nil && made != source {
+		return errFreezeUnavailable
+	}
+	return err
+}
+
+func controlFreezeSource(raw []byte, directory, directoryID string) (string, error) {
 	var records []controlFreeze
 	if json.Unmarshal(raw, &records) != nil || len(records) != 1 {
-		return errFreezeUnavailable
+		return "", errFreezeUnavailable
 	}
 	r := records[0]
 	canonical, err := json.Marshal(records)
-	if err != nil || !bytes.Equal(canonical, raw) || r.Format != freezeFormat || r.Action != "pause" || r.Authority != "unknown" || len(r.Incident) != 32 || len(r.Caller) > 4096 || r.Directory != directory || r.DirectoryID != directoryID || r.OriginalID == "" || r.Source != source || len(r.Source) != 64 || r.Raw == nil || len(r.Raw) > freezeRawLimit || r.Length != len(r.Raw) || r.SHA256 != freezeDigest(r.Raw) || json.Valid(r.Raw) {
-		return errFreezeUnavailable
+	if err != nil || !bytes.Equal(canonical, raw) || r.Format != freezeFormat || r.Action != "pause" || r.Authority != "unknown" || len(r.Incident) != 32 || len(r.Caller) > 4096 || r.Directory != directory || r.DirectoryID != directoryID || r.OriginalID == "" || len(r.Source) != 64 || r.Raw == nil || len(r.Raw) > freezeRawLimit || r.Length != len(r.Raw) || r.SHA256 != freezeDigest(r.Raw) || json.Valid(r.Raw) {
+		return "", errFreezeUnavailable
 	}
 	if _, err := hex.DecodeString(r.Incident); err != nil {
-		return errFreezeUnavailable
+		return "", errFreezeUnavailable
 	}
 	if bytes.HasPrefix(bytes.TrimSpace(r.Raw), []byte("[")) {
-		return errFreezeUnavailable
+		return "", errFreezeUnavailable
 	}
-	return nil
+	return r.Source, nil
 }
 
 func freezeSourcesHold(cfg *config.Config) bool {
@@ -171,11 +179,16 @@ func pauseDamagedSnapshot(e env, cfg *config.Config, s freezeSnapshot, array boo
 	}
 	source := cfg.SourcesDigest()
 	if array {
-		if err := parseControlFreeze(s.raw, s.directory, freezeNativeID(s.dir), source); err != nil {
+		made, err := controlFreezeSource(s.raw, s.directory, freezeNativeID(s.dir))
+		if err != nil {
 			return fail(err)
 		}
 		if err := syncFreezeDirectory(s.directory); err != nil {
 			return fail(errFreezeUnavailable)
+		}
+		if made != source {
+			fmt.Fprintln(e.stdout, "pause: a restrictive freeze is already in place, made when the configuration was different; nothing was written. Nothing is sent while it stands. No repair or release is available; prior actions are not retracted.")
+			return true, exitOK
 		}
 	} else {
 		if json.Valid(s.raw) || len(source) != 64 || len(os.Getenv("BB_THREAD_ID")) > 4096 {
