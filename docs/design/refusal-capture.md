@@ -13,8 +13,11 @@ answer shows a field that tells a plan gap from a real restriction. One answer
 from Claude Code for an account whose plan does not include it would show:
 
 - whether the refusal comes at sign-in, before any turn, or as a failed turn;
-- the HTTP status and the values of `error`, `api_error_status` and
-  `api_error_type`, which Looptender does not read today;
+- the HTTP status and codes in the fields Looptender reads from a headless
+  result today: `api_error_status`, `api_error`, `terminal_reason`, `subtype`
+  and `stop_reason`;
+- the value of `api_error_type`, which it does not read, and of the streamed
+  `error` and rate-limit status, which its own headless turns do not ask for;
 - whether any of them differs from a bare 403.
 
 It would not show what a restricted person sees. **Never provoke a
@@ -54,10 +57,11 @@ About ten minutes, in an ordinary terminal, with `jq` installed.
    filter, never to the screen or a file:
 
    ```sh
+   cd "$HOME/refusal-capture/work"
    claude --version
    env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN CLAUDE_CONFIG_DIR="$HOME/refusal-capture/login" \
      claude -p 'Reply with the word ready.' --tools "" --no-session-persistence \
-     --output-format stream-json --verbose 2>/dev/null | jq -Rc -f ../keep.jq
+     --output-format stream-json --verbose 2>/dev/null | jq -Rc -f "$HOME/refusal-capture/keep.jq"
    ```
 
    It may take some minutes: against a stand-in endpoint, Claude Code retried a
@@ -78,15 +82,16 @@ def code:
   elif type == "number" or type == "boolean" or type == "null" then .
   else "(removed)" end;
 fromjson? | objects
-| select(.type == "result" or .error != null)
-| ({type, subtype, is_error, api_error_status, api_error_type, terminal_reason, error} | map_values(code))
+| select(.type == "result" or .type == "rate_limit_event" or .error != null)
+| ({type, subtype, is_error, api_error_status, api_error, api_error_type, terminal_reason, stop_reason, error,
+    rate_limit_status: (.rate_limit_info.status? // null)} | map_values(code))
   + {fields: (keys_unsorted | map(code) | sort)}
 ```
 
-It keeps the values of seven named fields, and only when they look like a code,
+It keeps the values of ten named fields, and only when they look like a code,
 a number or true/false. Of every other field it keeps the name alone, so a new
 field can be noticed without its content. Lines that are not JSON are dropped.
-It was tried once on an invented stream with planted addresses, tokens and
+It was tried on an invented stream with planted addresses, tokens and
 message text, and none came through. It has not met a real answer.
 
 ## What happens to the result
