@@ -135,6 +135,19 @@ smolvm machine exec --name example-machine -- as-user sh -c '
 
 A machine stop ends a lane's turn with the machine. The lane is then recorded as an error, the coordinator is told once, and the lane is not started again.
 
+## Sessionpipe in the machine
+
+A loop in the machine can [observe a session through sessionpipe](sessionpipe.md#observed-sessions-in) as it does on a computer. sessionpipe needs Node 20 or later, which Debian 12 does not package: install Node your own way, and add its download host and `registry.npmjs.org` to the machine's allow list while you install. Then, as the user:
+
+```sh
+smolvm machine exec --name example-machine -- as-user sh -c '
+  mkdir -p ~/sessionpipe-program && cd ~/sessionpipe-program
+  npm install --ignore-scripts --no-audit --no-fund sessionpipe@0.22.1
+  node_modules/.bin/sessionpipe install --claude-code --no-status-line'
+```
+
+`--ignore-scripts` keeps npm from running any package's install script. The test installed the same version from this repository's lockfile with `npm ci --ignore-scripts`; the `npm install` line above was not run. Put `sessionpipe` on the user's `PATH` (a link in `/usr/local/bin`, as root), then follow [Try it in five minutes](sessionpipe.md#try-it-in-five-minutes) through `as-user`: `looptender init --agent sessionpipe --session …`, the `sessionpipe sink add` line it prints, `doctor`, and `service install` in place of `start --foreground`. The loop checks every five minutes; `looptender tick` runs a check at once. Nothing here was run with a real agent: see [what was tested](#sessionpipe).
+
 ## Studio from your computer
 
 Studio in the machine listens on an address only the machine can reach, on a port that changes. To open it from your computer, create the machine with `--auto-ports` (or run `smolvm machine update --name example-machine --auto-ports` while it is stopped), then:
@@ -210,6 +223,23 @@ In the same third machine, with the same build. The stand-in played the coordina
 
 The scripts also have tests with a stand-in for smolvm, which run with the project's other tests. The test of `machine-init` runs on Linux only.
 
+### Sessionpipe
+
+One run on December 30, 2026, in one machine (`debian:12`, 2 CPUs, 2048 MB, Linux arm64) with smolvm 1.46.4, Node 22.12.0 from nodejs.org with its checksum checked, sessionpipe 0.22.1 installed from this repository's [lockfile](../internal/testsessionpipe/program/package-lock.json) with `npm ci --ignore-scripts`, and a development build of Looptender. No agent ran: a script read the hook commands sessionpipe had written to the user's Claude Code settings and ran each with a fictional payload for one fictional session, as Claude Code would.
+
+| Tried | Result |
+| --- | --- |
+| The [real-program tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home), built for Linux arm64 and run in the machine against that program | `TestRealProgramTierZeroFileReadsAsEachState`, `TestRealProgramRefusesAWakeWithNoService` and `TestDoctorReadsTheRealSessionpipeProgram` passed. The fourth test reads this repository's lockfile, which is not in the machine |
+| `sessionpipe install --claude-code` as the machine's user | Hooks written to the user's settings; `doctor` reported the hooks as current |
+| `init --agent sessionpipe`, the printed `sink add` line, `doctor` | Command, version 0.22.1, hooks, sink and pool `ok`; the events file a warning until the first event |
+| `doctor` after the first event | sessionpipe had created the events file readable by other users, inside the setup folder only the user can open. `doctor` warned about the file and named it as the step needing attention. Fixed: it now reports `ok` when the file's folder is open to its owner only, and it did in the machine with the new build |
+| `enable`, `service install`, then one hook event and one check at a time | Between turns, working, waiting on a person, between turns, working, "its last turn ended in error", then the ended session held the loop for a person as gone. Nothing was sent |
+| `resume` after a new session start | Between turns again |
+| The state folder searched for the fictional prompt, model and folder words | None kept |
+| `machine stop` and `start`, then a prompt event and a check | Service back by itself; the loop read "working" |
+
+Two things were left as they are: `init --agent sessionpipe` accepted `--interval 15s` and wrote no interval, without saying so; and for this loop, which sends nothing, `doctor` still warns about the connectivity check and about having a single route.
+
 ### Setting up, timed
 
 Three more runs on December 30, 2026, each from no machine, on the same Mac with smolvm 1.46.4 and the v0.6.0 `linux_arm64` archive. Each time is how long one command ran. Typing, downloading the archive and installing a real agent are not in them: the stand-in agent and an empty Git project went in with two commands that took a tenth of a second.
@@ -240,4 +270,5 @@ The image was already downloaded in the first run. The first turn started within
 - A user other than `looptender`, an Ubuntu image, an Intel computer, and Linux and Windows computers as the host.
 - A long run, a computer that sleeps, a branch, a checkpoint or a packed machine.
 - The interactive `init`, and the page Studio shows once the address is open.
+- With sessionpipe: a real agent's session, a harness other than Claude Code, a delivered wake, sessionpipe's background service, and the hooks run by Claude Code itself.
 - `set-up-loop` with `default`, with an agent other than `claude`, and with a build newer than v0.6.0.

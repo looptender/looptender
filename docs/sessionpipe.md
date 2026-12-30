@@ -360,7 +360,7 @@ run in setup order, and the last, `next`, names the first one that failed
 | `agent.<id>.send` | with `send: wake_only` only: asking is off in sessionpipe, or its background service is not running. It reads `sessionpipe ask status` and prints none of it |
 | `agent.<id>.sink` | no file sink writes the events file, or it sends above tier 0 (warning when it is paused) |
 | `agent.<id>.pool` | for `claude-code` only: `sessionpipe pool --json` shows the pool is on with its listener down (`error`, since pointed sessions get connection refused), or listening with all accounts limited, in error, or empty (`warning`). Counts and sanitized earliest reset only; no account labels, emails, UUIDs, paths or tokens are kept |
-| `agent.<id>.events_file` | the file is missing (a warning when the sink is set up and only no event was written yet) or not a regular file, or other users can write it (warning when they can read it). Windows reports the DACL check instead of mode bits |
+| `agent.<id>.events_file` | the file is missing (a warning when the sink is set up and only no event was written yet) or not a regular file, or other users can write it (warning when they can read it and its folder is not open to its owner only). Windows reports the DACL check instead of mode bits |
 | `agent.<id>.limits` | never: it says usage and error classes are not read |
 | `agent.<id>.next` | some step above needs attention: it repeats that step's fix |
 
@@ -392,6 +392,10 @@ kinds and sequence rule did not change (release notes and
 is not used by this target: parent ids for Antigravity subagents, more
 harnesses, an OTLP sink, an MCP door, skills, a Windows background service,
 and triggers that start a session from a receiver's notice or a clock.
+
+The same three tests, and a loop observing one fictional session as a systemd
+user service, were also run once inside a Linux arm64
+[smolvm machine](smolvm-inside.md#sessionpipe) on December 30, 2026.
 
 The check starts no agent and delivers no wake. Harnesses other than Claude
 Code, a delivered wake, and sessionpipe's background service remain unverified.

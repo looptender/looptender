@@ -136,18 +136,39 @@ func TestDoctorSessionpipeFilePrivacy(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix mode bits; Windows reports the DACL check instead")
 	}
-	file := filepath.Join(t.TempDir(), "events.jsonl")
-	for mode, want := range map[os.FileMode]string{0o600: "ok", 0o644: "warning", 0o664: "error", 0o602: "error"} {
+	for _, tc := range []struct {
+		folder, file os.FileMode
+		want, text   string
+	}{
+		{0o755, 0o600, "ok", "only its owner can read or write it"},
+		{0o700, 0o600, "ok", "only its owner can read or write it"},
+		{0o755, 0o644, "warning", "Other users can read"},
+		{0o750, 0o644, "warning", "Other users can read"},
+		{0o701, 0o644, "warning", "Other users can read"},
+		{0o700, 0o644, "ok", "its folder is open to its owner only"},
+		{0o700, 0o640, "ok", "its folder is open to its owner only"},
+		{0o755, 0o664, "error", "Other users can write"},
+		{0o700, 0o664, "error", "Other users can write"},
+		{0o700, 0o602, "error", "Other users can write"},
+	} {
+		folder := filepath.Join(t.TempDir(), "events")
+		if err := os.Mkdir(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(folder, "events.jsonl")
 		if err := os.WriteFile(file, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chmod(file, mode); err != nil {
+		if err := os.Chmod(file, tc.file); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(folder, tc.folder); err != nil {
 			t.Fatal(err)
 		}
 		var r doctorReport
 		doctorSessionpipeFile(&r, "f", file)
-		if len(r.Checks) != 1 || r.Checks[0].Status != want {
-			t.Errorf("mode %o: %+v, want %s", mode, r.Checks, want)
+		if len(r.Checks) != 1 || r.Checks[0].Status != tc.want || !strings.Contains(r.Checks[0].Message, tc.text) {
+			t.Errorf("folder %o, file %o: %+v, want %s with %q", tc.folder, tc.file, r.Checks, tc.want, tc.text)
 		}
 	}
 }
