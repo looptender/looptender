@@ -56,6 +56,8 @@ type configRecord struct {
 	Folders  []string       `json:"folders"`
 	MovedTo  string         `json:"movedTo,omitempty"`
 
+	StateFolder string `json:"stateFolder,omitempty"`
+
 	unreadable bool
 	gone       bool
 	closed     bool
@@ -145,11 +147,50 @@ const (
 	recordedDirUnloaded    = "The configuration cannot be loaded, so the loop's state folder on record is used: %s. Repair the file, or put your copy back, before moving it with looptender config move."
 	recordedDirRenamed     = "The configuration names another state folder, so the loop's state folder on record is used: %s. Put state_dir back before starting the loop from a moved copy, or it starts without what is saved here."
 	recordedRoutesUnloaded = "A route file of the configuration cannot be loaded. The state folder the configuration names is used: %s. Repair that file, or put your copy back."
+	recordedDirReplaced    = "The loop's state folder on record, %s, now leads to another folder, %s, so its own folder is used: %s. Put the path back before starting the loop."
+	recordedDirLost        = "the loop's state folder on record, %s, now leads to another folder, %s, and its own folder is no longer in its place. Nothing was written to that other folder. Put the loop's own folder back at that path, then run this again."
 	recordedDirRegistered  = " The loop registry names another state folder for this configuration, and nothing is saved there: %s."
 	recordedDirUncertain   = "Looptender's record of this loop's configuration cannot be read, so whether the loop used another state folder before is not known. "
 )
 
 func (r *configRecord) state(path string, cfg *config.Config) (loop, dir string, fromFile bool) {
+	loop, dir, fromFile = r.namedState(path, cfg)
+	dir, _ = r.ownFolder(dir)
+	return loop, dir, fromFile
+}
+
+func (r *configRecord) ownFolder(dir string) (own, leadsTo string) {
+	if r.unreadable || r.StateFolder == "" || filepath.Clean(dir) != filepath.Clean(r.StateDir) {
+		return dir, ""
+	}
+	at, err := canonicalFuturePath(dir)
+	if err == nil && at == r.StateFolder {
+		return dir, ""
+	}
+	if err != nil {
+		at = "a path that cannot be followed"
+	}
+	if real, err := canonicalFuturePath(r.StateFolder); err == nil && real == r.StateFolder {
+		if info, err := os.Stat(real); err == nil && info.IsDir() {
+			return real, at
+		}
+	}
+	return "", at
+}
+
+func lostStateFolder(path string, cfg *config.Config) string {
+	r := loadConfigRecord(path)
+	if r == nil {
+		return ""
+	}
+	_, dir, _ := r.namedState(path, cfg)
+	if own, at := r.ownFolder(dir); own == "" && at != "" {
+		return fmt.Sprintf(recordedDirLost, dir, at)
+	}
+	return ""
+}
+
+func (r *configRecord) namedState(path string, cfg *config.Config) (loop, dir string, fromFile bool) {
 	var sum string
 	if cfg != nil {
 		loop, dir, sum = cfg.Loop.Name, cfg.Loop.StateDir, cfg.SourceDigest()
@@ -171,7 +212,20 @@ func recordedStateConfig(path string, cfg *config.Config) (*config.Config, strin
 	if r == nil {
 		return nil, ""
 	}
-	loop, dir, fromFile := r.state(path, cfg)
+	loop, named, fromFile := r.namedState(path, cfg)
+	dir, leadsTo := r.ownFolder(named)
+	if dir == "" {
+		return nil, ""
+	}
+	if leadsTo != "" {
+		recorded := config.NotLoaded(path, loop, dir)
+		if cfg != nil {
+			own := *cfg
+			own.Loop.Name, own.Loop.StateDir = loop, dir
+			recorded = &own
+		}
+		return recorded, fmt.Sprintf(recordedDirReplaced, named, leadsTo, dir)
+	}
 	if r.unreadable {
 		if cfg != nil || !fromFile {
 			return nil, ""
@@ -225,6 +279,9 @@ func clientHoldConfig(entry registry.Entry) (*config.Config, bool) {
 		return nil, false
 	}
 	loop, recorded, _ := r.state(entry.ConfigPath, nil)
+	if recorded == "" {
+		return nil, false
+	}
 	if dir, err := canonicalFuturePath(recorded); err != nil || dir != entry.StateDir || loop != entry.Loop {
 		return nil, false
 	}
@@ -232,6 +289,10 @@ func clientHoldConfig(entry registry.Entry) (*config.Config, bool) {
 }
 
 func refuseOtherStateFolder(e env, cfg *config.Config, command string) bool {
+	if lost := lostStateFolder(cfg.Path(), cfg); lost != "" {
+		e.errf("%s refused: %s", command, lost)
+		return true
+	}
 	recorded, _ := recordedStateConfig(cfg.Path(), cfg)
 	if recorded == nil {
 		return false
@@ -447,7 +508,12 @@ func recordConfigLocation(e env, cfg *config.Config) {
 	}
 	stale := r != nil && (r.Loop != cfg.Loop.Name || !samePath(r.StateDir, cfg.Loop.StateDir))
 	if stale {
-		next.Loop, next.StateDir = cfg.Loop.Name, cfg.Loop.StateDir
+		next.Loop, next.StateDir, next.StateFolder = cfg.Loop.Name, cfg.Loop.StateDir, ""
+	}
+	if next.StateFolder == "" {
+		if folder, err := canonicalFuturePath(next.StateDir); err == nil {
+			next.StateFolder, stale = folder, stale || r != nil
+		}
 	}
 	for _, f := range locateConfig(cfg).writable {
 		if slices.ContainsFunc(r.used(cfg), func(x recordedFile) bool { return x.Role == f.Role }) {

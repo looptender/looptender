@@ -141,27 +141,38 @@ func sameFolder(folder *os.Root, at os.FileInfo) bool {
 	return err == nil && at.IsDir() && os.SameFile(info, at)
 }
 
-func (t LoopTurn) End(ctx context.Context) (asked, ended bool) {
+func LoopTurnsEnded(ctx context.Context, turns []LoopTurn) []bool {
+	ended, left := make([]bool, len(turns)), len(turns)
 	ctx, cancel := context.WithTimeout(ctx, loopTurnEndLimit)
 	defer cancel()
-	if ctx.Err() != nil || t.ask() != nil {
-		return false, false
-	}
 	tick := time.NewTicker(20 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		if turnProcessesGone(t.PID) {
-			return true, true
+		for i, t := range turns {
+			if !ended[i] && turnProcessesGone(t.PID) {
+				ended[i] = true
+				left--
+			}
+		}
+		if left == 0 {
+			return ended
 		}
 		select {
 		case <-ctx.Done():
-			return true, false
+			return ended
 		case <-tick.C:
 		}
 	}
 }
 
-func (t LoopTurn) ask() error {
+func (t LoopTurn) End(ctx context.Context) (asked, ended bool) {
+	if ctx.Err() != nil || t.Ask() != nil {
+		return false, false
+	}
+	return true, LoopTurnsEnded(ctx, []LoopTurn{t})[0]
+}
+
+func (t LoopTurn) Ask() error {
 	folder, err := t.open()
 	if err != nil {
 		return err
