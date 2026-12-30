@@ -767,6 +767,7 @@ type statusOut struct {
 	AgentPending             *agentPendingOut           `json:"agentPending,omitempty"`
 	GitProgress              *state.ProgressUnavailable `json:"gitProgress,omitempty"`
 	UnreadWorktrees          []unreadWorktreeOut        `json:"unreadWorktrees,omitempty"`
+	AgentReach               []agentReachProblem        `json:"agentReach,omitempty"`
 	DiskSpace                diskSpaceStatus            `json:"diskSpace"`
 	Host                     *hostStatus                `json:"host,omitempty"`
 	Admission                *state.Deferral            `json:"admission,omitempty"`
@@ -1510,6 +1511,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		for _, u := range out.UnreadWorktrees {
 			fmt.Fprintf(w, "git:       %s\n", u.line())
 		}
+		for _, p := range out.AgentReach {
+			fmt.Fprintf(w, "sandbox:   %s. %s.\n", p.Text, p.Fix)
+		}
 		fmt.Fprintf(w, "progress:  %s\n", when(st.LastProgressAt))
 		lastSent := st.LastSentAt
 		if lastSent.IsZero() && st.LastHeldNudgeAt.IsZero() {
@@ -1926,6 +1930,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.AgentPending = agentPendingOf(l.StateDir, st.LastCheck)
 	out.GitProgress = state.LoadProgressUnavailable(l.StateDir, st.CheckedAt)
 	out.UnreadWorktrees, _ = loadUnreadWorktrees(l.StateDir)
+	out.AgentReach = agentReachProblems(ctx, cfg)
 	out.DiskSpace = describeDiskSpace(l.StateDir)
 	h := readHost(context.Background())
 	out.Host = &h

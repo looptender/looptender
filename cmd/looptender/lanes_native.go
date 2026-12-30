@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/admission"
+	"github.com/looptender/looptender/internal/codexreach"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
@@ -261,6 +262,7 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 		fmt.Fprintln(w, "  Permissions     each route's own Claude Code settings")
 		fmt.Fprintln(w, "  A lane writes   what those settings allow; its handoff goes in its handoff folder")
 	}
+	lanesWriteGitFolderReview(w, cfg, git.On)
 	if provider == "codex" {
 		fmt.Fprintln(w, "  Started by      this loop's supervisor, when the coordinator asks; at once when you run lanes spawn")
 		fmt.Fprintf(w, "  Coordinator     also writes its lane request folder, %s, from its next new Codex session\n", nativelane.RequestsDir(cfg.Loop.StateDir))
@@ -373,6 +375,7 @@ func lanesSpawnCommand(e env, args []string) int {
 	req := nativelane.Request{
 		AllowedRepos: nativelane.LoopRepos(cfg),
 		OwnFolders:   cfg.Loop.LanesOwnFoldersOnly,
+		LoopAgents:   codexreach.Routes(cfg),
 		Agreement:    prompt.WorkingAgreementObserver(cfg.Loop.StateDir),
 		StateDir:     cfg.Loop.StateDir, Loop: cfg.Loop.Name, ID: *id, Route: *route, Agent: agent,
 		Repo: *repo, Base: *base, Branch: *branch, PromptFile: *promptFile, SpentUntil: spentUntil,

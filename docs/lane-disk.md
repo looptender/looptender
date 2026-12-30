@@ -83,12 +83,15 @@ branch:
   or git-ignored build output; neither the inventory nor Git counts them as
   changes. The branch and its commits stay in the repository. The worktree is
   removed through the loop's configured progress repository, not a path the
-  request names. Repository hooks, file-system monitors and content filters
-  are not used, so Git keeps a worktree with Git LFS files, or files of another
-  content filter, that were touched, or checked out in the last second of a
-  `git worktree add`, until a `git status` in it has refreshed its index. The
-  inventory can count no changes in such a worktree; the result says it was
-  kept. Git keeps a worktree with a checked-out submodule;
+  request names. Git hooks and file-system monitors are not used. The
+  person's content filters, such as Git LFS, run as in their own
+  `git worktree remove`, unless a filter's command names a file in the
+  repository or the worktree; then no filter runs, and Git may keep a worktree
+  whose filtered files were touched. A worktree is kept, with the reason, when
+  a Codex agent of the loop can write
+  [the repository's Git folder](native-lanes.md#git-folder-outside-the-sandbox);
+  here the folder of each of the loop's Codex threads counts as writable too.
+  Git keeps a worktree with a checked-out submodule;
 - a cache directory, after checking again that it is a real directory named
   `gocache`, `npm-cache` or `pip-cache` in a lane's thread storage.
 

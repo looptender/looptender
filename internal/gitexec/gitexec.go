@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/looptender/looptender/internal/winbatch"
@@ -80,10 +81,6 @@ func ProgressEnv(base []string) []string {
 	return append(append([]string(nil), base...), readOnlyEnv()...)
 }
 
-func ListFilters() []string {
-	return []string{"config", "--name-only", "-z", "--get-regexp", `^filter\.`}
-}
-
 func NoFilters(err error) bool {
 	var exit *exec.ExitError
 	return errors.As(err, &exit) && exit.ExitCode() == 1
@@ -94,7 +91,8 @@ var errFilterName = errors.New("a content filter has a name this build cannot tu
 func FiltersOff(listing string) ([]string, error) {
 	var off []string
 	seen := map[string]bool{}
-	for _, key := range strings.Split(listing, "\x00") {
+	for _, entry := range strings.Split(listing, "\x00") {
+		key, _, _ := strings.Cut(entry, "\n")
 		first, last := strings.Index(key, "."), strings.LastIndex(key, ".")
 		if first < 0 || first == last {
 			continue
@@ -109,4 +107,25 @@ func FiltersOff(listing string) ([]string, error) {
 		}
 	}
 	return off, nil
+}
+
+func FiltersUseFolder(listing, dir string) bool {
+	for _, entry := range strings.Split(listing, "\x00") {
+		_, command, _ := strings.Cut(entry, "\n")
+		for _, word := range strings.FieldsFunc(command, func(r rune) bool { return strings.ContainsRune(" \t\n\"';|&()<>`$=", r) }) {
+			if strings.HasPrefix(word, "./") || strings.HasPrefix(word, "../") {
+				return true
+			}
+			if !filepath.IsAbs(word) {
+				word = filepath.Join(dir, word)
+			}
+			if rel, err := filepath.Rel(dir, word); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				continue
+			}
+			if _, err := os.Lstat(word); err == nil {
+				return true
+			}
+		}
+	}
+	return false
 }

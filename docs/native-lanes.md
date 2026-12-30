@@ -292,6 +292,23 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   folders. Network fetch and push were blocked with network off.
 - With [lane Git](#git-for-codex-lanes), the generated profile
   sets the writable folders and network access for the lane instead.
+- <a id="git-folder-outside-the-sandbox"></a>**The repository's Git folder must
+  be outside what the loop's agent can write.** Codex's workspace sandbox
+  protects a Git folder only at the top of a writable folder. When the primary
+  or an enabled fallback is a Codex route with that sandbox, and the
+  repository, one of its worktrees or a Git settings file it uses is below
+  one of the route's writable folders (`codex.workdir`, `writable_roots`, or
+  a folder in `extra_args`), Looptender does not create the lane, nothing is
+  written, and the message names the file or folder and the writable folder.
+  The fix: make the repository itself the working folder or writable root, or
+  keep it outside them. Lanes with [their own Git](#git-for-codex-lanes) do
+  not use the repository's settings and are created; for them only the
+  person's own Git settings files must be outside those folders. A route that
+  sets no sandbox is treated as `workspace-write`. `init`, `lanes enable`,
+  `status` and `doctor` (`sandbox.git_folder`) say so ahead of time. The
+  check reads Looptender's configuration only: folders from Codex's own
+  `config.toml` or a permission profile, temporary folders, other loops and
+  the sandbox of a BB thread are not covered.
 - Grok Build, Antigravity and other ACP routes are refused as not supported
   yet.
 - `--branch` must be ASCII letters, digits, `-`, `_`, `.` and `/`, at most

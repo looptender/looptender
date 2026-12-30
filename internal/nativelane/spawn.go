@@ -16,6 +16,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/billing"
+	"github.com/looptender/looptender/internal/codexreach"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/prompt"
@@ -38,6 +39,7 @@ type Request struct {
 	ID           string
 	Route        string
 	Agent        config.Agent
+	LoopAgents   []config.Agent
 	Repo         string
 	Base         string
 	Branch       string
@@ -240,6 +242,9 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 		if _, dup := f.Find(r.ID); dup {
 			return false, fmt.Errorf("native lanes: lane %q already exists", r.ID)
 		}
+		if err := checkGitFolder(ctx, r, d, profile != nil); err != nil {
+			return false, err
+		}
 		if err := os.Mkdir(laneDir, 0o700); err != nil {
 			return false, fmt.Errorf("native lanes: lane directory: %w", err)
 		}
@@ -286,6 +291,23 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 		return false, nil
 	})
 	return lane, err
+}
+
+func checkGitFolder(ctx context.Context, r Request, d Deps, laneGit bool) error {
+	gitOut := d.GitOutput
+	if gitOut == nil {
+		gitOut = RunGitOutput
+	}
+	read := func(args ...string) (string, error) { return gitOut(ctx, r.Repo, args...) }
+	reach := codexreach.Of(r.LoopAgents...)
+	check := reach.Repository
+	if laneGit {
+		check = reach.PersonalSettings
+	}
+	if err := check(r.Repo, read); err != nil {
+		return fmt.Errorf("native lanes: %w", err)
+	}
+	return nil
 }
 
 func newNonce(d Deps) (string, error) {

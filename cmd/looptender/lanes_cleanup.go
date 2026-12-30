@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/codexreach"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/diskspace"
@@ -301,7 +302,12 @@ func runLaneCleanup(ctx context.Context, spec laneCleanupSpec, fresh laneDiskInv
 			o.Kept = append(o.Kept, fmt.Sprintf("worktree %s: its progress repository is not configured", w.Path))
 			continue
 		}
-		if err := removeTree(ctx, repo, w.Path); err != nil {
+		err := removeTree(ctx, repo, w.Path)
+		if exposed := (*codexreach.Exposure)(nil); errors.As(err, &exposed) {
+			o.Kept = append(o.Kept, fmt.Sprintf("worktree %s: %s. %s, or remove the worktree yourself", w.Path, exposed.Found(), exposed.Fix()))
+			continue
+		}
+		if err != nil {
 			o.Kept = append(o.Kept, fmt.Sprintf("worktree %s: git worktree remove refused it", w.Path))
 			continue
 		}
@@ -345,17 +351,34 @@ func realDirectoryUnder(root, p string) bool {
 	return err == nil && filepath.Clean(resolved) == filepath.Join(resolvedRoot, rel)
 }
 
-func gitWorktreeRemove(ctx context.Context, repo, path string) error {
+func cleanupReach(cfg *config.Config, inv transferInventory) codexreach.Set {
+	reach := codexreach.Of(codexreach.Routes(cfg)...)
+	for _, t := range append([]inventoryThread{inv.Target}, inv.Lanes...) {
+		if t.Provider == "codex" {
+			reach.AddFolder(t.Path)
+		}
+	}
+	return reach
+}
+
+func gitWorktreeRemove(ctx context.Context, reach codexreach.Set, repo, path string) error {
+	for _, dir := range []string{repo, path} {
+		if err := reach.Repository(dir, gitReader(ctx, dir)); err != nil {
+			return err
+		}
+	}
 	env := envvar.WithoutSupervisorSession(os.Environ())
-	list := gitexec.Progress(ctx, env, append([]string{"-C", path}, gitexec.ListFilters()...)...)
+	list := gitexec.Progress(ctx, env, "-C", path, "config", "-z", "--get-regexp", `^filter\.`)
 	list.WaitDelay = time.Second
 	listing, err := list.Output()
 	if err != nil && !gitexec.NoFilters(err) {
 		return err
 	}
-	filters, err := gitexec.FiltersOff(string(listing))
-	if err != nil {
-		return err
+	var filters []string
+	if gitexec.FiltersUseFolder(string(listing), path) || gitexec.FiltersUseFolder(string(listing), repo) {
+		if filters, err = gitexec.FiltersOff(string(listing)); err != nil {
+			return err
+		}
 	}
 	cmd := gitexec.Progress(ctx, env, append(filters, "-C", repo, "worktree", "remove", "--", path)...)
 	cmd.WaitDelay = time.Second
@@ -425,11 +448,14 @@ func (c *panelChanges) executeLaneCleanup(dir string, req handoffRequest, now ti
 	if run == nil {
 		run, listRun = doctorExec, doctorExecLimit(inventoryListLimit)
 	}
+	inv, fresh := readLaneDisk(ctx, cfg, "", "gh", req.LaneCleanup.ThreadStorage, 10*time.Second, run, listRun, false)
 	removeTree := c.laneRemove
 	if removeTree == nil {
-		removeTree = gitWorktreeRemove
+		reach := cleanupReach(cfg, inv)
+		removeTree = func(ctx context.Context, repo, path string) error {
+			return gitWorktreeRemove(ctx, reach, repo, path)
+		}
 	}
-	inv, fresh := readLaneDisk(ctx, cfg, "", "gh", req.LaneCleanup.ThreadStorage, 10*time.Second, run, listRun, false)
 	o := runLaneCleanup(ctx, *req.LaneCleanup, fresh, inventoryRepoPaths(inv), removeTree)
 	if err := resolveHandoffRequestWithRetry(dir, req.ID, req.Digest, handoffStatusApproved, "", "", "", now); err != nil {
 		o.Kept = append(o.Kept, "the request could not be marked approved; refresh the panel")
