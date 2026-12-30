@@ -123,7 +123,7 @@ func (t *tick) wakeFacts() prompt.WakeFacts {
 
 func (t *tick) laneNoticeText(d decide.Decision, text prompt.Message) (prompt.Message, []string) {
 	in := t.decisionInput
-	if d.Action != decide.Wake || len(t.nativeLanes.Unannounced) == 0 || in.LaneNoticeAttempts >= in.MaxLaneNotices {
+	if d.Action != decide.Wake || t.observedOnly() || len(t.nativeLanes.Unannounced) == 0 || in.LaneNoticeAttempts >= in.MaxLaneNotices {
 		return text, nil
 	}
 	lines := make([]string, 0, len(t.nativeLanes.Unannounced))
