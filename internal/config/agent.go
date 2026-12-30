@@ -175,6 +175,24 @@ func (c *Cursor) ACP() bool { return c != nil && c.Transport == CursorTransportA
 
 var CursorVersionPattern = regexp.MustCompile(`^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]{7,40}$`)
 
+var grokVersionLinePattern = regexp.MustCompile(`^(grok [0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})(?: \([0-9A-Za-z.,: -]{1,80}\))?(?: \[[a-z]{1,16}\])?$`)
+
+var grokTurnVersionPattern = regexp.MustCompile(`^grok [0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$`)
+
+func ValidCursorTurnVersion(v string) bool {
+	return CursorVersionPattern.MatchString(v) || grokTurnVersionPattern.MatchString(v)
+}
+
+func CursorTurnVersion(answer string) string {
+	if CursorVersionPattern.MatchString(answer) {
+		return answer
+	}
+	if m := grokVersionLinePattern.FindStringSubmatch(answer); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
 type Antigravity struct {
 	CLI     string            `yaml:"cli,omitempty"`
 	Workdir string            `yaml:"workdir"`
@@ -388,8 +406,8 @@ func (a Agent) validate(where string) []error {
 			add("cursor.fresh_start_versions: at most 16 versions")
 		}
 		for _, v := range a.Cursor.FreshStartVersions {
-			if !CursorVersionPattern.MatchString(v) {
-				add("cursor.fresh_start_versions: each entry must be a Grok Build (formerly Cursor) CLI version such as 2030.01.02-abcdef0")
+			if !ValidCursorTurnVersion(v) {
+				add("cursor.fresh_start_versions: each entry must be a Grok Build (formerly Cursor) CLI version such as 2030.01.02-abcdef0 or grok 1.2.3")
 				break
 			}
 		}

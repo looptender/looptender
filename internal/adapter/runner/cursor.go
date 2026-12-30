@@ -356,13 +356,15 @@ func (c *Cursor) turnVersion() string {
 		return ""
 	}
 	v := strings.TrimSuffix(string(b), "\n")
-	if !config.CursorVersionPattern.MatchString(v) {
+	if !config.ValidCursorTurnVersion(v) {
 		return ""
 	}
 	return v
 }
 
 var CursorInspectedVersions = map[string]bool{"2026.09.18-9a7762b": true}
+
+var cursorStartOrderObserved = map[string]bool{"grok 1.0.116": true}
 
 var errCursorNoSession = errors.New("cursor: previous turn has no verified session identity; refusing to start a new conversation")
 
@@ -377,7 +379,7 @@ func (c *Cursor) freshStartAllowed(st Status) error {
 		return errCursorNoSession
 	}
 	version := c.turnVersion()
-	if CursorInspectedVersions[version] {
+	if CursorInspectedVersions[version] || cursorStartOrderObserved[version] {
 		return nil
 	}
 	for _, v := range c.cfg.FreshStartVersions {
@@ -401,11 +403,7 @@ func (c *Cursor) version(ctx context.Context) string {
 	if err := cmd.Run(); err != nil || out.over {
 		return ""
 	}
-	v := strings.TrimSpace(out.buf.String())
-	if !config.CursorVersionPattern.MatchString(v) {
-		return ""
-	}
-	return v
+	return config.CursorTurnVersion(strings.TrimSpace(out.buf.String()))
 }
 
 func (c *Cursor) setTurnEndedAt(at time.Time) {
