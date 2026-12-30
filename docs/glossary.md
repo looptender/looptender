@@ -77,3 +77,5 @@ A name says what the work is, not how it started.
 - A conversation looptender creates when it hands off to a new one keeps the recognisable title described in [fallbacks](fallbacks.md).
 
 Rehearsal line, never merged.
+
+Second rehearsal line, never merged.
