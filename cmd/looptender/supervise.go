@@ -217,6 +217,9 @@ func checkExecutable() string {
 }
 
 func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, leases ...*ownerLease) int {
+	if code, stop := guardChangedConfig(e, cfg, dryRun, firstLease(leases)); stop {
+		return code
+	}
 	if !dryRun {
 		at := now
 		if at.IsZero() {
@@ -333,7 +336,7 @@ func daemonOwned(e env, cfg *config.Config, cfgPath string, dryRun, takeOver boo
 			return unwritableRefused(e, cfg.Loop.StateDir, cfg.Loop.Name, refusing, err)
 		}
 		if err := checkConfigLocation(e, cfg, refusing); err != nil {
-			return configLocationRefused(e, cfg.Loop.StateDir, cfg.Loop.Name, refusing, err)
+			return configLocationRefused(e, cfg, refusing, err)
 		}
 	}
 	defer markSupervised(cfg.Loop.StateDir)()
@@ -410,7 +413,17 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 	var networkSeenBack time.Time
 	for {
 		loaded := false
-		if fresh, err := config.Load(cfgPath); err != nil {
+		var record *configRecord
+		changed := false
+		fresh, err := config.Load(cfgPath)
+		if err != nil {
+			record, changed = configFileChanged(cfgPath)
+		} else {
+			record, changed = configChanged(fresh)
+		}
+		if changed {
+			monitor.Update("checking", nil)
+		} else if err != nil {
 			e.errf("config reload failed; retaining timing and diagnostics, provider work requires verified sources: %v", err)
 		} else if fresh.Loop.StateDir != cfg.Loop.StateDir {
 			e.errf("config reload changes state_dir; restart the daemon to apply it; retaining timing and diagnostics, skipping provider work")
@@ -436,7 +449,15 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 		networkSeenBack = time.Time{}
 		stop := stopRequested(cfg.Loop.StateDir)
 		var code int
-		if stop && sig != stopDone && !dryRun && cfg.SourcesUnavailable() {
+		if changed && dryRun {
+			e.errf("%s", configChangedNote)
+			code = exitSkipped
+		} else if changed {
+			code = holdChangedConfig(pass, record, lease)
+			if _, own := configChanged(cfg); stop && sig != stopDone && !own {
+				code = stopFromLastConfig(pass, cfg, lease, true)
+			}
+		} else if stop && sig != stopDone && !dryRun && cfg.SourcesUnavailable() {
 			code = stopFromLastConfig(pass, cfg, lease)
 		} else {
 			code = tickOnce(pass, cfg, time.Time{}, dryRun, false, lease)
@@ -454,6 +475,13 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 			e.errf("loop %s is archived (since %s); this daemon checks nothing more and exits. `looptender unarchive -c %s` lists it normally again and resumes nothing.", cfg.Loop.Name, a.At.UTC().Format(time.RFC3339), shellQuote(cfgPath))
 			_ = state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "daemon", Reason: "archived"})
 			return exitOK
+		}
+		if changed {
+			monitor.Update("waiting", nil)
+			if !sleepContext(e.ctx, cfg.Loop.Daemon.ControlPoll.Duration) {
+				return exitOK
+			}
+			continue
 		}
 		var reportDeferred bool
 		configUnavailableSince, reportDeferred = updateDaemonConfigurationDeferred(pass, cfg, loaded, dryRun, lease, configUnavailableSince)

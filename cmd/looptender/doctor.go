@@ -150,6 +150,10 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	r.Loop = cfg.Loop.Name
 	r.add("config", "ok", "Configuration and configured fallbacks validate.", "")
+	if _, changed := configChanged(cfg); changed {
+		doctorConfigLocation(&r, cfg)
+		return printDoctor(e, r, *asJSON)
+	}
 	if advice := laneRouteFoldersAdvice(cfg); advice != "" {
 		r.add("lanes.route_folders", "warning", strings.ToUpper(advice[:1])+advice[1:]+".", strings.ToUpper(laneRouteFoldersFix[:1])+laneRouteFoldersFix[1:]+".")
 	}

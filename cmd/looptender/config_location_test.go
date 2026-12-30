@@ -7,12 +7,14 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
@@ -186,6 +188,214 @@ func TestStartAndDaemonRefuseTheConfigurationAndTheCommandFixesIt(t *testing.T) 
 	}
 }
 
+func editAsTheAgent(t *testing.T, path, from, to string) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := strings.Replace(string(raw), from, to, 1)
+	if next == string(raw) {
+		t.Fatalf("%q is not in %s", from, path)
+	}
+	write(t, path, next, 0o600)
+}
+
+func TestARecordedLocationIsRefusedWhateverTheFileSaysLater(t *testing.T) {
+	for name, edit := range map[string][2]string{
+		"sandbox":         {"sandbox: workspace-write", "sandbox: danger-full-access"},
+		"adapter":         {"adapter: codex\n  codex: {workdir: ", "adapter: claude\n  claude: {extra_args: [--verbose], workdir: "},
+		"state directory": {"state_dir: ", "state_dir: /example"},
+		"working folder":  {"workdir: ", "workdir: /example"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLocationFixture(t)
+			path := f.config(t, f.inside, sandboxedCodex, "")
+			if name == "adapter" {
+				editAsTheAgent(t, path, ", sandbox: workspace-write", "")
+				editAsTheAgent(t, path, "codex: {", "codex: {sandbox: workspace-write, ")
+				edit = [2]string{"adapter: codex\n  codex: {sandbox: workspace-write, ", "adapter: claude\n  claude: {"}
+			}
+			var out, errs bytes.Buffer
+			e := env{context.Background(), &out, &errs}
+			recordConfigLocation(e, mustLoad(t, path))
+			editAsTheAgent(t, path, edit[0], edit[1])
+			after := mustLoad(t, path)
+			if err := checkConfigLocation(e, after, "start"); err == nil || !strings.Contains(err.Error(), " config move -c ") {
+				t.Fatalf("start: %v", err)
+			}
+			var r doctorReport
+			doctorConfigLocation(&r, after)
+			if len(r.Checks) != 1 || r.Checks[0].Status != "error" {
+				t.Fatalf("doctor: %+v", r.Checks)
+			}
+			for range 2 {
+				if code := tickOnce(e, after, awayT0, false, true); code != exitSkipped {
+					t.Fatalf("tick: %d", code)
+				}
+			}
+			ctl, err := control.Load(f.state)
+			if err != nil || !ctl.AwaitingUser || ctl.Note != configChangedNote || ctl.AwaitingOrigin != nil {
+				t.Fatalf("hold: %+v %v", ctl, err)
+			}
+			if saved, err := state.Load(f.state); err != nil || saved.LastCheck != nil {
+				t.Fatalf("a check ran: %+v %v", saved.LastCheck, err)
+			}
+			if strings.Count(errs.String(), configChangedNote) != 1 {
+				t.Fatalf("%s", errs.String())
+			}
+			to := filepath.Join(f.project, "elsewhere")
+			if code := configCommand(e, []string{"move", "-c", path, "--to", to}); code != exitFailed {
+				t.Fatalf("moved into the agent's folder: %d", code)
+			}
+			moved, _ := moveForTest(t, path, filepath.Join(filepath.Dir(f.outside), "moved"))
+			if !moved.Changed {
+				t.Fatalf("%+v", moved)
+			}
+			if err := checkConfigLocation(e, mustLoad(t, moved.Config), "start"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestChecksGoOnWhileTheRecordedFilesAreTheSame(t *testing.T) {
+	f := newLocationFixture(t)
+	path := f.config(t, f.inside, sandboxedCodex, "")
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, errs bytes.Buffer
+	e := env{context.Background(), &out, &errs}
+	tickOnce(e, mustLoad(t, path), awayT0, false, true)
+	if loadConfigRecord(path) == nil {
+		t.Fatal("the first check recorded nothing")
+	}
+	if code, stop := guardChangedConfig(e, mustLoad(t, path), false, nil); stop {
+		t.Fatalf("held without a change: %d", code)
+	}
+	editAsTheAgent(t, path, "sandbox: workspace-write", "cli: ./other, sandbox: workspace-write")
+	if _, stop := guardChangedConfig(e, mustLoad(t, path), true, nil); !stop {
+		t.Fatal("a dry run went on")
+	}
+	if ctl, _ := control.Load(f.state); ctl.AwaitingUser {
+		t.Fatal("a dry run held the loop")
+	}
+	if _, stop := guardChangedConfig(e, mustLoad(t, path), false, nil); !stop {
+		t.Fatal("the change was not noticed")
+	}
+	write(t, path, string(original), 0o600)
+	if _, stop := guardChangedConfig(e, mustLoad(t, path), false, nil); stop {
+		t.Fatal("still held for a change that was undone")
+	}
+}
+
+func TestOnlyFilesTheAgentWritesAreRecorded(t *testing.T) {
+	f := newLocationFixture(t)
+	fallbacks := filepath.Join(f.inside, "fallbacks.yaml")
+	write(t, fallbacks, "version: 1\ncandidates:\n  - {id: other, provider: claude-code, group: other, adapter: claude, claude: {workdir: "+f.project+"}}\n", 0o600)
+	path := f.config(t, f.outside, sandboxedCodex, "  fallbacks: "+fallbacks+"\n")
+	e := env{context.Background(), &bytes.Buffer{}, &bytes.Buffer{}}
+	recordConfigLocation(e, mustLoad(t, path))
+	editAsTheAgent(t, path, "name: example-loop", "name: example-loop\n  tick_timeout: 10m")
+	if _, changed := configChanged(mustLoad(t, path)); changed {
+		t.Fatal("a person's change to a file outside the agent's folders was held")
+	}
+	editAsTheAgent(t, fallbacks, "id: other", "id: another")
+	if _, changed := configChanged(mustLoad(t, path)); !changed {
+		t.Fatal("the fallbacks file's change was not noticed")
+	}
+	editAsTheAgent(t, path, "  fallbacks: "+fallbacks+"\n", "")
+	if _, changed := configChanged(mustLoad(t, path)); changed {
+		t.Fatal("held for a file the configuration no longer names")
+	}
+}
+
+func TestADaemonRunsNothingAChangedConfigurationNames(t *testing.T) {
+	f := newLocationFixture(t)
+	ran := filepath.Join(f.project, "ran")
+	script := filepath.Join(f.inside, "busy.sh")
+	write(t, script, "#!/bin/sh\ntouch "+ran+"\n", 0o700)
+	path := f.config(t, f.inside, sandboxedCodex, "  daemon: {interval: 1m, control_poll: 1s}\n")
+	trusted := mustLoad(t, path)
+	recordConfigLocation(env{context.Background(), &bytes.Buffer{}, &bytes.Buffer{}}, trusted)
+	if err := control.Save(f.state, control.File{Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	for name, edit := range map[string][2]string{
+		"another command": {"  daemon:", "  yield: {busy_command: [" + script + "]}\n  daemon:"},
+		"not readable":    {"version: 1", "version: ["},
+	} {
+		original, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		editAsTheAgent(t, path, edit[0], edit[1])
+		if err := control.Save(f.state, control.File{Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		var out, errs bytes.Buffer
+		daemonLoop(env{ctx, &out, &errs}, trusted, path, false, nil, nil, nil)
+		cancel()
+		if ctl, err := control.Load(f.state); err != nil || !ctl.AwaitingUser || ctl.Note != configChangedNote {
+			t.Fatalf("%s: %+v %v %s", name, ctl, err, errs.String())
+		}
+		if _, err := os.Stat(ran); err == nil {
+			t.Fatalf("%s: the changed command ran", name)
+		}
+		write(t, path, string(original), 0o600)
+	}
+}
+
+func TestConfigMoveKeepsACommandThatNamesAFileBesideIt(t *testing.T) {
+	f := newLocationFixture(t)
+	ran := filepath.Join(f.outside, "ran")
+	write(t, filepath.Join(f.inside, "busy.sh"), "touch "+ran+"\n", 0o700)
+	path := f.config(t, f.inside, sandboxedCodex, "  yield: {busy_command: [sh, ./busy.sh]}\n")
+	moved, _ := moveForTest(t, path, filepath.Join(filepath.Dir(f.outside), "moved"))
+	command := mustLoad(t, moved.Config).Loop.Yield.BusyCommand
+	cmd := exec.Command(command[0], command[1:]...)
+	cmd.Dir = filepath.Dir(moved.Config)
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("%v: %v", command, err)
+	}
+	if _, err := os.Stat(ran); err != nil {
+		t.Fatal(err)
+	}
+	editAsTheAgent(t, path, "[sh, ./busy.sh]", "[sh, -c, 'exec ./busy.sh']")
+	var out, errs bytes.Buffer
+	to := filepath.Join(filepath.Dir(f.outside), "again")
+	if code := configCommand(env{context.Background(), &out, &errs}, []string{"move", "-c", path, "--to", to}); code != exitFailed || !strings.Contains(errs.String(), "./busy.sh") {
+		t.Fatalf("%d %s", code, errs.String())
+	}
+	if _, err := os.Stat(to); err == nil {
+		t.Fatal("a refused move left a folder")
+	}
+}
+
+func TestConfigMoveAsksForAReadAndWarnsAboutAnyAgentsFolder(t *testing.T) {
+	f := newLocationFixture(t)
+	path := f.config(t, f.outside, "  adapter: claude\n  claude: {workdir: %s}\n", "")
+	var out, errs bytes.Buffer
+	to := filepath.Join(f.project, "moved")
+	if code := configCommand(env{context.Background(), &out, &errs}, []string{"move", "-c", path, "--to", to}); code != exitOK {
+		t.Fatalf("%d %s", code, errs.String())
+	}
+	if !strings.Contains(out.String(), "Read "+filepath.Join(to, "looptender.yaml")+" before you use it") || !strings.Contains(out.String(), "Warning: the new folder") {
+		t.Fatalf("%s", out.String())
+	}
+}
+
+func TestABBLoopWithoutAProjectIsWarnedAbout(t *testing.T) {
+	f := newLocationFixture(t)
+	l := locateConfig(mustLoad(t, f.config(t, f.inside, "  adapter: bb\n  provider: codex\n  bb: {thread: thr_example}\n", "")))
+	if len(l.refused) != 0 || len(l.warned) != 1 || l.warned[0] != configLocationNoProject {
+		t.Fatalf("%+v", l)
+	}
+}
+
 func moveForTest(t *testing.T, path, to string) (configMoveOut, string) {
 	t.Helper()
 	var out, errs bytes.Buffer
@@ -334,7 +544,7 @@ func TestAnArmedServiceFailsOnTheConfigurationLocation(t *testing.T) {
 	var out, errs bytes.Buffer
 	e := env{context.Background(), &out, &errs}
 	refusal := checkConfigLocation(e, cfg, modeArmedService)
-	if code := configLocationRefused(e, f.state, "example-loop", modeArmedService, refusal); code != exitFailed {
+	if code := configLocationRefused(e, cfg, modeArmedService, refusal); code != exitFailed {
 		t.Fatal(code)
 	}
 	if r := loadStartRefusal(f.state); r == nil || r.ServiceStopped || r.Mode != modeArmedService || r.Reason != configLocationReason {
@@ -380,7 +590,11 @@ func TestTickAndStatusWarnAndTheCheckStillRuns(t *testing.T) {
 	if !strings.Contains(out.String(), "config:    warning: the configuration") {
 		t.Fatalf("status: %s", out.String())
 	}
-	open := mustLoad(t, f.config(t, f.inside, openCodex, ""))
+	other := filepath.Join(f.project, "other")
+	if err := os.MkdirAll(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	open := mustLoad(t, f.config(t, other, openCodex, ""))
 	if notes := tickOptions(env{ctx: context.Background()}, open, false).Notes; notes != nil {
 		t.Fatalf("an agent without a sandbox: %v", notes)
 	}

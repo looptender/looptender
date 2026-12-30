@@ -127,6 +127,9 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 			return exitFailed
 		}
 		if err := checkConfigLocation(e, cfg, "service"); err != nil {
+			if !*dry {
+				recordConfigLocation(e, cfg)
+			}
 			_, recorded, readErr := readServicePlan(h, dir)
 			return refuseServiceConfigLocation(e, err, recorded && readErr == nil, *asJSON)
 		}

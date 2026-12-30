@@ -29,6 +29,8 @@ type configMoveOut struct {
 	RegistryUpdated  bool     `json:"registryUpdated"`
 	RegistryProblem  string   `json:"registryProblem,omitempty"`
 	NamesPrevious    []string `json:"namesPrevious,omitempty"`
+	Changed          bool     `json:"changedSinceRecorded,omitempty"`
+	Warning          string   `json:"warning,omitempty"`
 	ServiceInstalled bool     `json:"serviceInstalled"`
 }
 
@@ -79,6 +81,13 @@ func configCommand(e env, args []string) int {
 	for _, name := range out.Copied {
 		fmt.Fprintf(e.stdout, "  %s\n", name)
 	}
+	if out.Changed {
+		fmt.Fprintln(e.stdout, "The old file changed after looptender recorded it, and the copy holds that change.")
+	}
+	fmt.Fprintf(e.stdout, "Read %s before you use it: an agent may have edited the old file. Look at every program and command (cli, command, *_command), extra_args, env, and the sandbox and permission settings, there and in a copied fallbacks file.\n", out.Config)
+	if out.Warning != "" {
+		fmt.Fprintf(e.stdout, "Warning: %s. Another folder is safer.\n", out.Warning)
+	}
 	if out.RegistryUpdated {
 		fmt.Fprintln(e.stdout, "The loop registry now names the new file.")
 	}
@@ -105,8 +114,15 @@ func moveConfig(cfg *config.Config, to, registryDir string) (configMoveOut, erro
 		return out, fmt.Errorf("--to cannot be resolved: %w", err)
 	}
 	writable, _ := sandboxedFolders(cfg)
+	record, changed := configChanged(cfg)
+	record.addFolders(&writable)
+	writable.commons = nil
+	out.Changed = changed
 	if p := writable.problem("the new folder", dir); p != "" {
 		return out, errors.New(p + ", so nothing would change; choose a folder the agent does not write")
+	}
+	if p := agentWritableFolders(cfg).problem("the new folder", dir); p != "" {
+		out.Warning = p + "; an agent that may write there can change the configuration"
 	}
 	copies, named, err := planConfigCopies(cfg, dir, writable)
 	if err != nil {
@@ -141,7 +157,7 @@ func moveConfig(cfg *config.Config, to, registryDir string) (configMoveOut, erro
 		undo()
 		return out, err
 	}
-	changed, err := rebaseMovedConfig(registryDir, cfg.Path(), out.Config)
+	rebased, err := rebaseMovedConfig(registryDir, cfg.Path(), out.Config)
 	if errors.Is(err, lock.ErrHeld) {
 		undo()
 		return out, errors.New("the loop registry is in use; try again in a moment")
@@ -149,7 +165,7 @@ func moveConfig(cfg *config.Config, to, registryDir string) (configMoveOut, erro
 	if err != nil {
 		out.RegistryProblem = err.Error()
 	}
-	out.RegistryUpdated = changed > 0
+	out.RegistryUpdated = rebased > 0
 	if state, err := canonicalFuturePath(cfg.Loop.StateDir); err == nil {
 		_, out.ServiceInstalled, _ = readServicePlan(doctorServiceHostFn(), state)
 	}
@@ -232,9 +248,9 @@ func planConfigCopies(cfg *config.Config, dir string, writable serviceFolders) (
 		if err == nil {
 			switch c.from {
 			case path:
-				raw, err = config.AbsolutePaths(config.SourceConfig, raw, base, replace)
+				raw, err = config.AbsolutePaths(config.SourceConfig, raw, base, base, replace)
 			case fallbacks:
-				raw, err = config.AbsolutePaths(config.SourceFallbacks, raw, filepath.Dir(fallbacks), nil)
+				raw, err = config.AbsolutePaths(config.SourceFallbacks, raw, filepath.Dir(fallbacks), base, nil)
 			}
 		}
 		if err != nil {
@@ -284,7 +300,7 @@ func sameLoopMoved(before *config.Config, path string, copies []configCopy) erro
 	if err != nil {
 		return fmt.Errorf("the copy does not load: %w", err)
 	}
-	was := before.Loop
+	was, fallbacks := before.WithAbsoluteArguments()
 	for _, c := range copies[1:] {
 		for _, p := range []*string{&was.Fallbacks, &was.PromptFile} {
 			if *p == c.from {
@@ -292,7 +308,7 @@ func sameLoopMoved(before *config.Config, path string, copies []configCopy) erro
 			}
 		}
 	}
-	for _, pair := range [][2]any{{was, after.Loop}, {before.FallbackSet, after.FallbackSet}} {
+	for _, pair := range [][2]any{{was, after.Loop}, {fallbacks, after.FallbackSet}} {
 		a, err1 := yaml.Marshal(pair[0])
 		b, err2 := yaml.Marshal(pair[1])
 		if err1 != nil || err2 != nil || !bytes.Equal(a, b) {

@@ -16,11 +16,12 @@ import (
 )
 
 const (
-	configLocationReason = "config_location"
-	configLocationCheck  = "config.location"
-	configLocationNote   = "the configuration or a route file is in a folder this loop's sandboxed agent may write; the next start is refused, and looptender doctor gives the command to run"
-	configMoveFolders    = 9
-	configMoveChoice     = "DIR"
+	configLocationReason    = "config_location"
+	configLocationCheck     = "config.location"
+	configLocationNote      = "the configuration or a route file is in a folder this loop's sandboxed agent may write; the next start is refused, and looptender doctor gives the command to run"
+	configLocationNoProject = "this loop's configuration names no project folder, so looptender cannot tell whether the agent may write the configuration; add loop.progress.repositories: [/path/to/project]"
+	configMoveFolders       = 9
+	configMoveChoice        = "DIR"
 )
 
 type configLocation struct {
@@ -28,6 +29,8 @@ type configLocation struct {
 	warned   []string
 	commands []string
 	choose   bool
+	writable []recordedFile
+	changed  bool
 }
 
 type agentSandbox int
@@ -108,11 +111,34 @@ func locateConfig(cfg *config.Config) configLocation {
 	if path == "" {
 		return l
 	}
+	if cfg.Loop.BB != nil && len(nativelane.LoopRepos(cfg)) == 0 {
+		l.warned = append(l.warned, configLocationNoProject)
+	}
 	writable, unsure := sandboxedFolders(cfg)
-	if len(writable.folders) == 0 && len(unsure.folders) == 0 {
+	record, changed := configChanged(cfg)
+	l.changed = changed
+	recorded := map[string]bool{}
+	for _, f := range record.used(cfg) {
+		recorded[f.Role] = true
+	}
+	if len(recorded) > 0 {
+		record.addFolders(&writable)
+		writable.commons = nil
+	}
+	if len(writable.folders) == 0 && len(unsure.folders) == 0 && len(recorded) == 0 {
 		return l
 	}
-	own := []struct{ what, path string }{{"the configuration", path}, {"the fallbacks file", cfg.Loop.Fallbacks}}
+	problem := func(role, path string) string {
+		p := writable.problem(role, path)
+		if p == "" && recorded[role] {
+			p = fmt.Sprintf("%s %q was in a folder this loop's agent may write when looptender recorded it", role, path)
+		}
+		if p != "" {
+			l.writable = append(l.writable, recordedFile{Role: role, Path: path})
+		}
+		return p
+	}
+	own := []struct{ what, path string }{{configFileRole, path}, {fallbacksFileRole, cfg.Loop.Fallbacks}}
 	routes := ""
 	if cfg.Loop.FollowsStandard() {
 		routes, _ = config.StandardRoutesPath()
@@ -130,7 +156,7 @@ func locateConfig(cfg *config.Config) configLocation {
 		if f.path == "" {
 			continue
 		}
-		if p := writable.problem(f.what, f.path); p != "" {
+		if p := problem(f.what, f.path); p != "" {
 			held = append(held, p)
 		} else {
 			unsureText(f.what, f.path)
@@ -138,7 +164,7 @@ func locateConfig(cfg *config.Config) configLocation {
 	}
 	at := path
 	if len(held) > 0 {
-		if dir, usable := configMoveFolder(cfg.Loop.Name, writable); usable {
+		if dir, usable := configMoveFolder(cfg.Loop.Name, writable); usable || len(recorded) > 0 {
 			l.refused, l.choose = held, dir == ""
 			if l.choose {
 				dir = configMoveChoice
@@ -152,9 +178,9 @@ func locateConfig(cfg *config.Config) configLocation {
 		}
 	}
 	if routes != "" {
-		if p := writable.problem("the standard route list", routes); p == "" {
-			unsureText("the standard route list", routes)
-		} else if cfg.FallbackSet == nil || cfg.RouteList.Unreadable || len(held) > 0 && len(l.refused) == 0 {
+		if p := problem(routesFileRole, routes); p == "" {
+			unsureText(routesFileRole, routes)
+		} else if !recorded[routesFileRole] && (cfg.FallbackSet == nil || cfg.RouteList.Unreadable) || len(held) > 0 && len(l.refused) == 0 {
 			l.warned = append(l.warned, p)
 		} else {
 			l.refused = append(l.refused, p)
@@ -167,6 +193,9 @@ func locateConfig(cfg *config.Config) configLocation {
 		} else {
 			unsureText("the prompt file", prompt)
 		}
+	}
+	if len(l.refused) == 0 {
+		l.writable = nil
 	}
 	return l
 }
@@ -193,6 +222,9 @@ func configMoveFolder(loop string, writable serviceFolders) (dir string, usable 
 }
 
 func (l configLocation) found() string {
+	if l.changed {
+		return strings.Join(l.refused, "; ") + ". It changed since looptender recorded it, so no check runs anything it names"
+	}
 	return strings.Join(l.refused, "; ") + ". This loop's agent runs in a sandbox that may write there"
 }
 
@@ -228,12 +260,17 @@ func checkConfigLocation(e env, cfg *config.Config, mode string) error {
 		return &configLocationError{l}
 	}
 	for _, w := range l.warned {
+		if w == configLocationNoProject && mode == "service" {
+			continue
+		}
 		e.errf("%s: warning: %s", mode, w)
 	}
 	return nil
 }
 
-func configLocationRefused(e env, stateDir, loop, mode string, err error) int {
+func configLocationRefused(e env, cfg *config.Config, mode string, err error) int {
+	stateDir, loop := cfg.Loop.StateDir, cfg.Loop.Name
+	recordConfigLocation(e, cfg)
 	e.errf("%s refused, nothing changed: %v", mode, err)
 	r := startRefusal{Mode: mode, Reason: refusedConfigLocation}
 	if mode == "service" {
@@ -258,9 +295,17 @@ func refuseServiceConfigLocation(e env, err error, installed, asJSON bool) int {
 func doctorConfigLocation(r *doctorReport, cfg *config.Config) {
 	l := locateConfig(cfg)
 	if len(l.refused) > 0 {
+		if l.changed {
+			r.add(configLocationCheck, "error", l.found()+".", l.fix()+". Read the moved file before you use it, then resume the loop.")
+			return
+		}
 		r.add(configLocationCheck, "warning", l.found()+". A running daemon goes on; the next start is refused.", l.fix())
 	}
 	for i, w := range l.warned {
+		if w == configLocationNoProject {
+			r.add(fmt.Sprintf("%s.%d", configLocationCheck, i+1), "warning", strings.ToUpper(w[:1])+w[1:]+".", serviceNoProjectFix)
+			continue
+		}
 		r.add(fmt.Sprintf("%s.%d", configLocationCheck, i+1), "warning", strings.ToUpper(w[:1])+w[1:]+".", "Keep these files in a folder the agent does not write: looptender config move -c FILE --to DIR copies them.")
 	}
 }

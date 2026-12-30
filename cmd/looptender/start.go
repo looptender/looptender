@@ -151,6 +151,7 @@ func startResolved(e env, path string, background, allowShare bool, ready startR
 			return code
 		}
 		if err := checkConfigLocation(e, cfg, "start"); err != nil {
+			recordConfigLocation(e, cfg)
 			e.errf("start refused, nothing changed: %v", err)
 			if asJSON {
 				_ = json.NewEncoder(e.stdout).Encode(startJSON{SchemaVersion: 1, Outcome: "failed", ExitCode: exitFailed, Reason: configLocationReason})
@@ -283,7 +284,7 @@ func startForeground(e env, cfg *config.Config, path string, ready startReady, a
 	}
 	defer l.Release()
 	if err := checkConfigLocation(e, cfg, "start"); err != nil {
-		return configLocationRefused(e, cfg.Loop.StateDir, cfg.Loop.Name, "start", err)
+		return configLocationRefused(e, cfg, "start", err)
 	}
 	tick, err := lock.Acquire(cfg.Loop.StateDir)
 	if err != nil {
