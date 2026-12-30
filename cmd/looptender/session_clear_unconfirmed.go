@@ -77,8 +77,9 @@ func sessionClearUnconfirmed(e env, cfg *config.Config, target, note string, asJ
 		agent = c.Agent
 	}
 	generic := agent.Adapter == "acp" && agent.ACP != nil
-	if !generic && (agent.Adapter != "antigravity" || agent.Antigravity == nil) {
-		e.errf("session clear-unconfirmed applies to an Antigravity or generic ACP target; target %s is %s", target, agent.Adapter)
+	grok := agent.Adapter == "cursor" && agent.Cursor.ACP()
+	if !generic && !grok && (agent.Adapter != "antigravity" || agent.Antigravity == nil) {
+		e.errf("session clear-unconfirmed applies to an Antigravity or generic ACP target, or a Grok Build (formerly Cursor) target with cursor.transport: acp; target %s is %s", target, agent.Adapter)
 		return exitUsage
 	}
 	ctl, err := control.Load(cfg.Loop.StateDir)
@@ -91,10 +92,15 @@ func sessionClearUnconfirmed(e env, cfg *config.Config, target, note string, asJ
 	if generic {
 		a = runner.NewGenericACP(runner.AntigravityConfig{}, targetDir)
 	}
+	if grok {
+		a = runner.NewAntigravity(runner.AntigravityConfig{Profile: runner.ACPProfileGrok}, targetDir)
+	}
 	if err := a.ClearUnconfirmed(e.ctx); err != nil {
 		text := err.Error()
 		if rest, named := strings.CutPrefix(text, "antigravity: "); named && generic {
 			text = "acp: " + rest
+		} else if named && grok {
+			text = "grok: " + rest
 		}
 		e.errf("session clear-unconfirmed: %s", text)
 		return exitFailed
