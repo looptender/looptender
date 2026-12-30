@@ -1,8 +1,22 @@
 # Model and effort for a generic ACP route (design)
 
-Status: **proposed, needs a decision.** Nothing here is built. It adds two
+Status: **accepted 2026-12-30.** Nothing here is built yet. It adds two
 configuration keys and lets a generic ACP route set two of the agent's session
-options, so it waits for the owner. It changes no rule in AGENTS.md.
+options. It changes no rule in AGENTS.md.
+
+## Decided 2026-12-30
+
+The owner accepted the recommended answer to each of the five
+[questions](#questions-for-the-owner), relayed by the Looptender coordinator:
+
+1. **Keys:** `acp.model` and `acp.effort` are added, both optional.
+2. **Matching:** by category first (`model`, `thought_level`), then by the ids
+   `model` and `thought_level`.
+3. **Fail closed:** the turn fails before the prompt when the agent does not
+   offer the option or the value.
+4. **Nothing else:** every other option is refused, `mode` in particular.
+5. **Surfaces:** `model_policy`, `init` and `routes add` treat an ACP route
+   like other routes once the keys exist.
 
 ## The question
 
