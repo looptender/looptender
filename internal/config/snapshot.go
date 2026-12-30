@@ -184,3 +184,18 @@ func NotLoaded(path, loop, stateDir string) *Config {
 }
 
 func (c *Config) IsLoaded() bool { return !c.notLoaded }
+
+func MainFile(path string) (loop, stateDir, sum string, err error) {
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", "", "", err
+	}
+	cfg, err := parseResolvedConfig(path, raw)
+	if err != nil {
+		return "", "", "", err
+	}
+	return cfg.Loop.Name, cfg.Loop.StateDir, cfg.SourceDigest(), nil
+}

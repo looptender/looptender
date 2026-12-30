@@ -453,7 +453,14 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 			e.errf("%s", record.note())
 			code = exitSkipped
 		} else if changed {
-			code = holdChangedConfig(pass, record, cfg.Loop.StateDir, lease)
+			loop, dir, _ := record.state(cfgPath, fresh)
+			held := lease
+			if dir == "" {
+				loop, dir = cfg.Loop.Name, cfg.Loop.StateDir
+			} else if !samePath(dir, cfg.Loop.StateDir) {
+				held = nil
+			}
+			code = holdChangedConfig(pass, record, loop, dir, held)
 			if _, own := configChanged(cfg); stop && sig != stopDone && !own {
 				code = stopFromLastConfig(pass, cfg, lease, true)
 			}
