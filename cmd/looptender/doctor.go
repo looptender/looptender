@@ -179,6 +179,7 @@ func doctor(e env, args []string, run doctorRun) int {
 		r.add("session.directory", status, message, fix)
 	}
 	doctorFile(&r, "config.permissions", *path, false)
+	doctorConfigLocation(&r, cfg)
 	if cfg.Loop.Fallbacks != "" {
 		doctorFile(&r, "fallbacks.permissions", cfg.Loop.Fallbacks, false)
 	}

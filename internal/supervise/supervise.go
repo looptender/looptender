@@ -87,6 +87,7 @@ type Options struct {
 	InboxDir                string
 	MessagesDir             string
 	ProviderRestrictionsDir string
+	Notes                   []string
 }
 
 type ProbeNote struct {
@@ -432,6 +433,9 @@ func Tick(ctx context.Context, cfg *config.Config, opts Options) (Result, error)
 	}
 	if opts.RoutineIgnored {
 		t.warn("routine identity ignored: --routine takes source/routine or source/routine/invocation; this check ran without it")
+	}
+	for _, note := range opts.Notes {
+		t.warn("%s", note)
 	}
 	t.graphSync()
 	err := t.run()

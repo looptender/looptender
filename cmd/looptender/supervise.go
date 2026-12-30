@@ -204,7 +204,7 @@ func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	return supervise.Options{Version: version, DryRun: dryRun, Reporter: reporter(e, cfg), Routine: suppliedRoutine(e.ctx),
 		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), NetworkSeenBack: networkSeenBackOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
 		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
-		ProviderRestrictionsDir: providerRestrictionsDir()}
+		ProviderRestrictionsDir: providerRestrictionsDir(), Notes: configLocationNotes(cfg)}
 }
 
 var processExecutableImage = state.CaptureExecutableImage()
@@ -331,6 +331,9 @@ func daemonOwned(e env, cfg *config.Config, cfgPath string, dryRun, takeOver boo
 	if !dryRun {
 		if err := checkDaemonWritable(cfg); err != nil {
 			return unwritableRefused(e, cfg.Loop.StateDir, cfg.Loop.Name, refusing, err)
+		}
+		if err := checkConfigLocation(e, cfg, refusing); err != nil {
+			return configLocationRefused(e, cfg.Loop.StateDir, cfg.Loop.Name, refusing, err)
 		}
 	}
 	defer markSupervised(cfg.Loop.StateDir)()
@@ -665,6 +668,7 @@ type statusOut struct {
 	ModelStep                *modelStepView             `json:"modelStep,omitempty"`
 	ModelSwitch              *modelSwitchView           `json:"modelSwitch,omitempty"`
 	SharedWith               []string                   `json:"sharedWith,omitempty"`
+	ConfigLocation           []string                   `json:"configLocation,omitempty"`
 	AccountShare             *accountShareStatus        `json:"accountShare,omitempty"`
 	SessionClaim             string                     `json:"sessionClaim,omitempty"`
 	PromptSend               promptSendStatus           `json:"promptSend"`
@@ -957,6 +961,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}()
 	ctl, st := out.Control, out.State
 	out.SharedWith = sharedLoopWarnings(cfg, findOtherLoops(cfg))
+	out.ConfigLocation = locateConfig(cfg).warnings()
 	out.SessionClaim = sessionClaimText(cfg, now)
 	if out.Host != nil {
 		if lim := cachedBBConcurrency(cfg, st.Target(), now); lim != nil {
@@ -980,6 +985,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	printDevice(w, "device:    %s\n", out.Device)
 	for _, s := range out.SharedWith {
 		fmt.Fprintf(w, "shared:    %s\n", s)
+	}
+	for _, s := range out.ConfigLocation {
+		fmt.Fprintf(w, "config:    warning: %s\n", s)
 	}
 	if out.SessionClaim != "" {
 		fmt.Fprintf(w, "session:   %s\n", out.SessionClaim)
