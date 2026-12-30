@@ -177,6 +177,20 @@ func TestAStopFromTelegramSaysWhenTheTurnGoesOn(t *testing.T) {
 	}
 }
 
+func TestTheStatusCardIsSentForAnUnloadedConfiguration(t *testing.T) {
+	eachRecordedState(t, func(t *testing.T, f *fixture, dir, reg, key string) {
+		card, _ := realPickerFixture(t)
+		card.cfg.RegistryDir = reg
+		card.say(t, 30, "/status")
+		if len(card.sent) != 1 {
+			t.Fatalf("%d cards", len(card.sent))
+		}
+		if got := layoutLabels(card.sent[0].ReplyMarkup); got != "[Pause] [Stop] [Refresh]" {
+			t.Errorf("%s\n%s", got, card.sent[0].Text)
+		}
+	})
+}
+
 func TestAnUnloadedConfigurationOffersPauseAndStopAndNoResume(t *testing.T) {
 	eachRecordedState(t, func(t *testing.T, f *fixture, dir, reg, key string) {
 		if _, err := control.Update(dir, func(ctl *control.File) { ctl.AwaitingUser, ctl.BBTarget = true, "thr_moved" }); err != nil {
