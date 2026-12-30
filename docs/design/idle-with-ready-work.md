@@ -49,7 +49,7 @@ All of these must hold at the same check:
 6. For Looptender lanes, neither the running cap nor the daily cap is reached.
 7. The device is not overloaded.
 
-With no lane working, the ordinary idle wake applies as it does today.
+With no lane working, the ordinary idle wake applies as it does today. Since a decision of 2026-12-27 that wake can carry one line saying so: [tell a coordinator when it has no lanes running](no-lanes-running-line.md).
 
 ### What it costs
 

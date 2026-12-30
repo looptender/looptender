@@ -565,7 +565,7 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 	if err != nil || a.cfg.Workdir == "" {
 		return errors.New("antigravity: a working directory is required")
 	}
-	if _, err := acpOpenSessionFrame(session, workdir); err != nil {
+	if _, err := acpOpenSessionFrame(session, workdir, false); err != nil {
 		return errors.New("antigravity: the working directory cannot be sent")
 	}
 	promptSession := session

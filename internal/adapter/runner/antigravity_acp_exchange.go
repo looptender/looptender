@@ -45,7 +45,7 @@ func exchangeACPWithGate(ctx context.Context, g *AntigravityACPGate, r io.Reader
 	if ctx == nil || r == nil || w == nil || checkpoint == nil {
 		return fail("configuration")
 	}
-	if _, err := acpOpenSessionFrame(saved, cwd); err != nil {
+	if _, err := acpOpenSessionFrame(saved, cwd, false); err != nil {
 		return fail("configuration")
 	}
 	promptSession := saved

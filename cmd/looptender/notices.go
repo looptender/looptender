@@ -135,6 +135,9 @@ func noticesNaming(l dockLoop, name string, needs bool, now time.Time) []panelNo
 		}
 		add(n)
 	}
+	if n, ok := modelSwitchNotice(l, name, now); ok {
+		add(n)
+	}
 	if w := l.Waiting; w != nil && needs {
 		since := time.Time{}
 		if w.Since != nil {
