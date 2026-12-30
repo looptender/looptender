@@ -70,9 +70,9 @@ var viewSettings = map[string]string{
 	"core.fscache":           "fsCache",
 }
 
-var viewPatternFiles = map[string]string{
-	"core.excludesfile":   "excludesFile",
-	"core.attributesfile": "attributesFile",
+var viewPatternFiles = []struct{ key, setting, name string }{
+	{"core.attributesfile", "attributesFile", "attributes"},
+	{"core.excludesfile", "excludesFile", "ignore"},
 }
 
 func OpenView(ctx context.Context, dir string, read Reader) (*View, error) {
@@ -92,6 +92,10 @@ func OpenView(ctx context.Context, dir string, read Reader) (*View, error) {
 	if err != nil {
 		return nil, err
 	}
+	patterns, err := v.patternFiles(listing, read)
+	if err != nil {
+		return nil, err
+	}
 	parent, err := userdir.State(ViewsDirName)
 	if err != nil {
 		return nil, err
@@ -100,7 +104,7 @@ func OpenView(ctx context.Context, dir string, read Reader) (*View, error) {
 		return nil, err
 	}
 	clearAbandonedViews(parent, time.Now())
-	err = v.fill(ctx, commit, config)
+	err = v.fill(ctx, commit, config, patterns)
 	if err == nil {
 		err = v.settleFiltered(filterNames(listing), read)
 	}
@@ -206,7 +210,7 @@ func viewPaths(dir, out string) (*View, string, error) {
 
 func viewConfig(listing string) (string, error) {
 	values := map[string]string{}
-	patterns, format := map[string]string{}, "sha1"
+	format := "sha1"
 	for _, entry := range strings.Split(listing, "\x00") {
 		key, value, given := strings.Cut(entry, "\n")
 		if !given {
@@ -215,8 +219,6 @@ func viewConfig(listing string) (string, error) {
 		switch name, kept := viewSettings[key]; {
 		case kept && viewWord.MatchString(value):
 			values[name] = value
-		case viewPatternFiles[key] != "" && given:
-			patterns[viewPatternFiles[key]] = value
 		case key == "extensions.objectformat":
 			format = strings.ToLower(value)
 		}
@@ -234,24 +236,56 @@ func viewConfig(listing string) (string, error) {
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		b.WriteString("\t" + name + " = " + values[name] + "\n")
 	}
-	for _, name := range slices.Sorted(maps.Keys(patterns)) {
-		if patterns[name] != "" {
-			b.WriteString("\t" + name + " = \"" + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(patterns[name]) + "\"\n")
-		}
-	}
 	if version == "1" {
 		b.WriteString("[extensions]\n\tobjectFormat = " + format + "\n")
 	}
 	return b.String(), nil
 }
 
-func (v *View) fill(ctx context.Context, commit, config string) error {
+func (v *View) patternFiles(listing string, read Reader) ([]string, error) {
+	home, _ := os.UserHomeDir()
+	personal := os.Getenv("XDG_CONFIG_HOME")
+	if personal == "" && home != "" {
+		personal = filepath.Join(home, ".config")
+	}
+	var files []string
+	for _, f := range viewPatternFiles {
+		path := ""
+		switch {
+		case strings.HasPrefix(listing, f.key+"\n") || strings.Contains(listing, "\x00"+f.key+"\n"):
+			out, err := read(nil, "config", "-z", "--type=path", "--get", f.key)
+			if err != nil {
+				return nil, err
+			}
+			if path, _, _ = strings.Cut(out, "\x00"); path != "" && !filepath.IsAbs(path) {
+				path = filepath.Join(v.tree, path)
+			}
+		case personal != "":
+			path = filepath.Join(personal, "git", f.name)
+		}
+		files = append(files, path)
+	}
+	return files, nil
+}
+
+func (v *View) fill(ctx context.Context, commit, config string, patterns []string) error {
 	for _, name := range []string{"refs", "info"} {
 		if err := os.Mkdir(filepath.Join(v.folder, name), 0o700); err != nil {
 			return err
 		}
 	}
-	for name, body := range map[string]string{"HEAD": commit + "\n", "config": config} {
+	quoted := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
+	pointed := config + "[core]\n"
+	for i, f := range viewPatternFiles {
+		name := "personal-" + f.name
+		if patterns[i] != "" {
+			if err := v.copyPatterns(patterns[i], name); err != nil {
+				return err
+			}
+		}
+		pointed += "\t" + f.setting + " = \"" + quoted.Replace(filepath.Join(v.folder, "info", name)) + "\"\n"
+	}
+	for name, body := range map[string]string{"HEAD": commit + "\n", "config": pointed} {
 		if err := os.WriteFile(filepath.Join(v.folder, name), []byte(body), 0o600); err != nil {
 			return err
 		}
@@ -282,11 +316,15 @@ func (v *View) fill(ctx context.Context, commit, config string) error {
 		return err
 	}
 	if len(shared) == 0 {
-		attributes, err := os.ReadFile(filepath.Join(v.folder, "info", "attributes"))
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+		settings := config
+		for _, name := range []string{"attributes", "personal-attributes"} {
+			attributes, err := os.ReadFile(filepath.Join(v.folder, "info", name))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			settings += "\x00" + string(attributes)
 		}
-		v.kept = filepath.Join(filepath.Dir(v.folder), keptIndexName(v.index, config+"\x00"+string(attributes), info))
+		v.kept = filepath.Join(filepath.Dir(v.folder), keptIndexName(v.index, settings, info))
 		if v.copied, err = v.copy(v.kept, "index"); err == nil {
 			return nil
 		}
