@@ -249,16 +249,11 @@ func CheckLimitsFile(path string) (os.FileInfo, error) {
 }
 
 func (a *Adapter) observeLimits(o decide.Observation, events readState) decide.Observation {
-	a.limitsErr = nil
 	if a.limitsFile == "" {
 		return o
 	}
 	s, caughtUp, err := a.readLimits()
-	if err != nil {
-		a.limitsErr = err
-		return o
-	}
-	if !caughtUp {
+	if err != nil || !caughtUp {
 		return o
 	}
 	return withLimits(o, s, events.LastTurnAt, a.now())

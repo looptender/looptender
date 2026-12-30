@@ -75,8 +75,8 @@ func TestLimitsFileOthersCanReadIsNotRead(t *testing.T) {
 			t.Fatal(err)
 		}
 		o := f.observe(t0.Add(3 * time.Second))
-		if !errors.Is(f.a.limitsErr, ErrLimitsOpenToOthers) || o.ErrorClass != "unknown" {
-			t.Errorf("mode %o: the limits file was %v and the class %q, want it refused and the class unknown", mode, f.a.limitsErr, o.ErrorClass)
+		if !errors.Is(limitsRefusal(f.a), ErrLimitsOpenToOthers) || o.ErrorClass != "unknown" {
+			t.Errorf("mode %o: the limits file was %v and the class %q, want it refused and the class unknown", mode, limitsRefusal(f.a), o.ErrorClass)
 		}
 		if _, err := CheckLimitsFile(f.limits); !errors.Is(err, ErrLimitsOpenToOthers) {
 			t.Errorf("mode %o: CheckLimitsFile: %v", mode, err)
@@ -88,7 +88,7 @@ func TestLimitsFileOthersCanReadIsNotRead(t *testing.T) {
 	if err := os.Chmod(f.limits, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if o := f.observe(t0.Add(4 * time.Second)); f.a.limitsErr != nil || o.ErrorClass != "rate_limit" {
-		t.Fatalf("a private limits file: %v, class %q", f.a.limitsErr, o.ErrorClass)
+	if o := f.observe(t0.Add(4 * time.Second)); limitsRefusal(f.a) != nil || o.ErrorClass != "rate_limit" {
+		t.Fatalf("a private limits file: %v, class %q", limitsRefusal(f.a), o.ErrorClass)
 	}
 }

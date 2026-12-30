@@ -98,8 +98,8 @@ func TestRealProgramTierOneFileGivesTheLimitAndNothingElse(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: sessionpipe %s: %v", step, lab.Version, err)
 		}
-		if a.limitsErr != nil {
-			t.Fatalf("%s: sessionpipe %s: the limits file was not read: %v", step, lab.Version, a.limitsErr)
+		if err := limitsRefusal(a); err != nil {
+			t.Fatalf("%s: sessionpipe %s: the limits file was not read: %v", step, lab.Version, err)
 		}
 		return got
 	}

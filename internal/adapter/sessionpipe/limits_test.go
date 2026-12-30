@@ -154,7 +154,7 @@ func TestTierOneFileGivesTheClassOfTheErroredTurn(t *testing.T) {
 			f.both(tc.harness, "turn.ended", 7, at(5), map[string]any{"reason": "error"}, ended)
 			o := f.observe(at(6))
 			if o.State != decide.Error || o.ErrorClass != tc.want {
-				t.Fatalf("read as %s class %q (limits: %v), want error class %q", o.State, o.ErrorClass, f.a.limitsErr, tc.want)
+				t.Fatalf("read as %s class %q (limits: %v), want error class %q", o.State, o.ErrorClass, limitsRefusal(f.a), tc.want)
 			}
 			if o.IdleUsageLimit {
 				t.Error("an errored turn reads as an idle usage limit")
@@ -285,7 +285,7 @@ func TestIdleSessionAtASpentWindowReadsAsAtALimit(t *testing.T) {
 			{"id": "weekly", "used_percent": 100, "resets_at": secret},
 		}}))
 		if o := f.observe(at(5)); o.State != decide.Idle {
-			t.Fatalf("malformed windows: %+v (%v)", o, f.a.limitsErr)
+			t.Fatalf("malformed windows: %+v (%v)", o, limitsRefusal(f.a))
 		}
 		record, _ := os.ReadFile(filepath.Join(f.dir, LimitsStateFile))
 		if strings.Contains(string(record), secret) {
@@ -340,8 +340,8 @@ func TestLimitsFileAboveTierOneIsNotRead(t *testing.T) {
 				if o.State != decide.Error || o.ErrorClass != decide.ErrUnknown {
 					t.Fatalf("read %+v, want the tier-0 reading with class unknown", o)
 				}
-				if !errors.Is(f.a.limitsErr, ErrAboveTierOne) {
-					t.Fatalf("the limits file was %v, want ErrAboveTierOne", f.a.limitsErr)
+				if !errors.Is(limitsRefusal(f.a), ErrAboveTierOne) {
+					t.Fatalf("the limits file was %v, want ErrAboveTierOne", limitsRefusal(f.a))
 				}
 			}
 			if record, err := os.ReadFile(filepath.Join(f.dir, LimitsStateFile)); err == nil && strings.Contains(string(record), "rate_limit") {
@@ -389,13 +389,18 @@ func TestLimitsFileProblemsLeaveTheTierZeroReading(t *testing.T) {
 	if err := os.Remove(f.limits); err != nil {
 		t.Fatal(err)
 	}
-	if o := f.observe(t0.Add(time.Second)); o.State != decide.Idle || f.a.limitsErr == nil {
-		t.Fatalf("a missing limits file: %+v (%v)", o, f.a.limitsErr)
+	if o := f.observe(t0.Add(time.Second)); o.State != decide.Idle || limitsRefusal(f.a) == nil {
+		t.Fatalf("a missing limits file: %+v (%v)", o, limitsRefusal(f.a))
 	}
 	if err := os.Mkdir(f.limits, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if o := f.observe(t0.Add(2 * time.Second)); o.State != decide.Idle || !errors.Is(f.a.limitsErr, ErrLimitsNotRegular) {
-		t.Fatalf("a folder as the limits file: %+v (%v)", o, f.a.limitsErr)
+	if o := f.observe(t0.Add(2 * time.Second)); o.State != decide.Idle || !errors.Is(limitsRefusal(f.a), ErrLimitsNotRegular) {
+		t.Fatalf("a folder as the limits file: %+v (%v)", o, limitsRefusal(f.a))
 	}
+}
+
+func limitsRefusal(a *Adapter) error {
+	_, _, err := a.readLimits()
+	return err
 }

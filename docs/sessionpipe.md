@@ -451,7 +451,10 @@ loops on this device hold until a person clears it.
 
 When the limits file is missing, refused or not yet caught up, the loop reads
 exactly as a loop that did not opt in: tier-0 state, every error of class
-unknown. Doctor says which.
+unknown. Only doctor reports it, and only when a person runs it: a check keeps
+no record of why the limits file was not read, and `status`, Studio and the
+loop's history show nothing about it. Run doctor after opting in, and again
+when a loop that should read a limit reads unknown.
 
 **Limits of it.**
 

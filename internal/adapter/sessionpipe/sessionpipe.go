@@ -47,7 +47,6 @@ type Adapter struct {
 	ackWindow   time.Duration
 	extraEnv    []string
 	limitsFile  string
-	limitsErr   error
 }
 
 func New(c config.Sessionpipe, dir string) *Adapter {
