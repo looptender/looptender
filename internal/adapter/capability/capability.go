@@ -479,7 +479,7 @@ var (
 		"child_recovery":          {Missing, None, "No child conversations to recover.", nil},
 		"stop":                    {Yes, Fixture, "The owned worker stops its own process group; a saved PID never authorizes a signal. The adapter conformance suite checks it against a stand-in.", []Ref{t("internal/adapter/conformance/acp_generic_test.go", "TestGenericACPRunnerKeepsTheContract")}},
 		"stop_lanes":              {NA, None, "Not applicable: a headless ACP turn has no child conversations outside its own process.", nil},
-		"permissions":             {Yes, Fixture, "ACP gate cancels session/request_permission requests and saves a durable DeferredInteraction hold adopted via AdoptInteraction across restarts (stand-in fixtures).", []Ref{t("internal/adapter/runner/acp_generic_test.go", "TestGenericACPRunnerPermissionHoldAndAdopt"), t("internal/adapter/conformance/acp_generic_test.go", "TestGenericACPRunnerKeepsTheContract")}},
+		"permissions":             {Yes, Fixture, "ACP gate cancels session/request_permission requests, and questions sent as ACP forms (it declares form elicitation and answers cancel), and saves a durable DeferredInteraction hold adopted via AdoptInteraction across restarts (stand-in fixtures). No real agent has been seen sending a form.", []Ref{t("internal/adapter/runner/acp_generic_test.go", "TestGenericACPRunnerPermissionHoldAndAdopt"), t("internal/adapter/conformance/acp_generic_test.go", "TestGenericACPRunnerKeepsTheContract")}},
 	}
 )
 

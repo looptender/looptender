@@ -102,7 +102,7 @@ Registration and guided setup are implemented. Per-message turn bounds, cancel-d
 
 ### A question sent as a form
 
-For `adapter: antigravity` the gate declares `clientCapabilities.elicitation: {"form": {}}` in `initialize`. Antigravity's guide says a client that supports elicitation forms receives a question as a form instead of chat text. The Grok Build and generic ACP profiles declare nothing, as before.
+For `adapter: antigravity` the gate declares `clientCapabilities.elicitation: {"form": {}}` in `initialize`. Antigravity's guide says a client that supports elicitation forms receives a question as a form instead of chat text. The [generic ACP](configuration.md#generic-acp-agent) and [Grok Build ACP](cursor.md#the-acp-transport) profiles declare the same and follow the same rules.
 
 An `elicitation/create` request that carries an `id`, `mode: "form"` and the turn's own `sessionId`, received while the prompt is in flight, is treated exactly like a permission request: the [saved interaction hold](#saved-interaction-hold) is written first, `session/cancel` is sent once, and the request is answered `{"action": "cancel"}`. Looptender never answers `accept` or `decline` and never supplies content. Only the method, `id`, `mode` and `sessionId` are read; the question's text, schema and tool call are not read, stored or logged, so the saved records do not say whether a permission request or a question raised the hold, and status says "a permission request or a question".
 
