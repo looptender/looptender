@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -144,6 +145,9 @@ func lanesCleanupCommand(e env, args []string, run, listRun doctorRun, nowFn fun
 	if err != nil {
 		e.errf("lanes: configuration unavailable or invalid; inspect it privately")
 		return exitUsage
+	}
+	if refuseChangedConfig(e, cfg, "lanes cleanup") {
+		return exitFailed
 	}
 	a := cfg.Loop.Agent
 	if a.Adapter != "bb" || a.BB == nil || !transferThreadID.MatchString(a.BB.Thread) {
@@ -355,6 +359,20 @@ func gitWorktreeRemove(ctx context.Context, repo, path string) error {
 	return cmd.Run()
 }
 
+func limitChangedConfigCleanup(cfg *config.Config, spec *laneCleanupSpec) *panelResult {
+	record, changed := configChanged(cfg)
+	if !changed {
+		return nil
+	}
+	if cfg.Loop.BB != nil && cfg.Loop.BB.CLI != config.DefaultBBCLI {
+		return &panelResult{Outcome: "refused", Text: record.note() + " Nothing was removed."}
+	}
+	cfg.Loop.Progress.Repositories = slices.DeleteFunc(cfg.Loop.Progress.Repositories, func(repo string) bool {
+		return !slices.ContainsFunc(spec.Worktrees, func(w laneCleanupWorktree) bool { return w.Repository == repo })
+	})
+	return nil
+}
+
 func (c *panelChanges) prepareLaneCleanup(session, id, action string, req handoffRequest, now time.Time) panelChangeReply {
 	spec := req.LaneCleanup
 	label := req.Predecessor.Loop
@@ -371,8 +389,12 @@ func (c *panelChanges) prepareLaneCleanup(session, id, action string, req handof
 	}
 	add := func(s string) { p.Lines = append(p.Lines, txt(s)) }
 	if action != panelHandoffReject {
-		if _, _, refused := c.loadVerifiedHandoffPredecessor(req); refused != nil {
+		cfg, _, refused := c.loadVerifiedHandoffPredecessor(req)
+		if refused != nil {
 			return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "The loop this request names is not registered with that configuration and state directory. Nothing was removed."}}
+		}
+		if refused := limitChangedConfigCleanup(cfg, spec); refused != nil {
+			return panelChangeReply{Result: refused}
 		}
 	}
 	if action == panelHandoffReject {
@@ -412,6 +434,9 @@ func (c *panelChanges) executeLaneCleanup(dir string, req handoffRequest, now ti
 	}
 	if cfg.Loop.Agent.Adapter != "bb" || cfg.Loop.Agent.BB == nil {
 		return panelResult{Outcome: "refused", Text: "The loop's primary is no longer a BB thread. Nothing was removed."}
+	}
+	if refused := limitChangedConfigCleanup(cfg, req.LaneCleanup); refused != nil {
+		return *refused
 	}
 	run, listRun := c.laneRun, c.laneRun
 	if run == nil {

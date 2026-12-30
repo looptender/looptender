@@ -2201,6 +2201,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	}
 	var completionReview *completionSnapshot
 	if cmd == "complete" && cfg.Loop.AssignmentCompletion {
+		if refuseChangedConfig(e, cfg, cmd) {
+			return exitFailed
+		}
 		var err error
 		completionReview, err = prepareCompletion(e, cfg)
 		if err != nil {

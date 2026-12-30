@@ -55,6 +55,10 @@ looptender lanes cleanup -c /private/example-loop/looptender.yaml            # d
 looptender lanes cleanup -c /private/example-loop/looptender.yaml --request  # ask a person
 ```
 
+The inventory and this command refuse a configuration that changed where the
+loop's agent may write; see
+[where the configuration may live](configuration.md#where-the-configuration-may-live).
+
 Without `--request` the command is a dry run: it lists the reclaimable
 worktrees and caches, with sizes and the total, and changes nothing.
 
