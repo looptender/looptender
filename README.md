@@ -36,7 +36,7 @@ Put the unpacked executable on your `PATH`. Run `keepgoing version` to check for
 go install github.com/looptender/looptender/cmd/looptender@v0.6.0
 ```
 
-**Homebrew on macOS or Linux** · The tap can lag behind. If `looptender version` reports a release older than `v0.6.0`, use the [release archive](docs/install.md#release-archive) for setup.
+**Homebrew on macOS or Linux** · After a new release, the tap can lag behind. If `looptender version` reports a release older than `v0.6.0`, use the [release archive](docs/install.md#release-archive) for setup.
 
 ```sh
 brew install looptender/tap/looptender
