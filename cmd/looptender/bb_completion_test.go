@@ -57,7 +57,7 @@ func TestDoctorSaysWhetherABBThreadCanCompleteItsLoop(t *testing.T) {
 			if code != exitOK || got.Status != c.status || !strings.Contains(got.Message, c.want) || asked != c.asks {
 				t.Fatalf("exit %d, asked %t: %+v", code, asked, got)
 			}
-			if c.status != "ok" && (!strings.Contains(got.Fix, "docs/operations.md") || !strings.Contains(got.Fix, "Never grant write access to the state folder") || !strings.Contains(got.Fix, "`bb looptender complete` or `bb looptender await-user`")) {
+			if c.status != "ok" && (!strings.Contains(got.Fix, "docs/operations.md") || !strings.Contains(got.Fix, "Never grant write access to the state folder") || !strings.Contains(got.Fix, "looptender BB plugin (v0.8.0 or later) with `bb looptender complete` or `bb looptender await-user`")) {
 				t.Fatal(got.Fix)
 			}
 		})

@@ -569,7 +569,7 @@ v0.4.0 also saves the goal ID/revision for each new declaration and, with assign
 
 From v0.6.0, a headless Codex session whose sandbox denies the control lock [requests completion](native-lanes.md#a-codex-loop-says-it-is-finished) instead. The loop is not complete until the supervisor records it at its next check, and any hold, control change or changed goal before then refuses the request.
 
-From v0.7.0, `complete` and `await-user` also take `--request --via bb-plugin` or `--request --via bb-plugin-tool`, which leaves such a request [for a BB thread](native-lanes.md#a-bb-threads-request-through-the-plugin). The BB plugin runs it for a thread that uses [`bb looptender complete` or `bb looptender await-user`, or the plugin's tool](#ask-from-a-sandboxed-bb-thread).
+From v0.7.0, `complete` and `await-user` also take `--request --via bb-plugin` or `--request --via bb-plugin-tool`, which leaves such a request [for a BB thread](native-lanes.md#a-bb-threads-request-through-the-plugin). The BB plugin (v0.8.0 or later) runs it for a thread that uses [`bb looptender complete` or `bb looptender await-user`, or the plugin's tool](#ask-from-a-sandboxed-bb-thread).
 
 Any other agent whose sandbox denies the lock, a BB thread included, gets the failure: nothing is recorded or requested, and the loop goes on. The message says so and names a sandbox as a likely reason. To a BB thread it names the matching `bb looptender` command to run instead; otherwise, or if that does not work either, it asks the agent to tell the person.
 
@@ -609,7 +609,7 @@ Evidence: a macOS sandbox that denies writes outside one folder reproduced the r
 
 ### Ask from a sandboxed BB thread
 
-From v0.7.0, with the BB plugin and `looptender` both at v0.7.0 or later. The agent runs one of these inside the thread the loop runs in:
+Needs BB plugin v0.8.0 or later and `looptender` v0.7.0 or later. The released plugin v0.7.0 does not have it. The agent runs one of these inside the thread the loop runs in:
 
 ```sh
 bb looptender complete --note "Release notes are merged."

@@ -570,7 +570,7 @@ without this feature does not complete the loop from the file.
 
 ## A BB thread's request through the plugin
 
-From v0.7.0, with the BB plugin at v0.7.0 or later. The thread runs
+From v0.7.0, with the BB plugin at v0.8.0 or later. The thread runs
 `bb looptender complete` or `bb looptender await-user`
 ([how to ask, and the answers](operations.md#ask-from-a-sandboxed-bb-thread)),
 or its agent calls the plugin's tool, `looptender_ask_for_this_loop`.
