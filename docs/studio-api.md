@@ -1578,6 +1578,10 @@ Rules for `work/<key>/lanes/<lane>/diff`:
   bounded by subprocess timeouts (5 s per command, 10 s total), diff size
   (256 KiB and 2000 lines, setting `truncated: true` when cut), and file list
   count (200 files, setting `filesTruncated: true` and `omittedFiles` when cut).
+  Working files are compared through a short-lived private Git folder of
+  Looptender's own, so repository hooks, file-system monitors, content filters
+  and external diff settings are not used. A submodule's recorded commit is shown when it
+  changes; uncommitted changes inside a submodule are not.
 - **Symlink and path containment.** The lane's worktree path must stay inside
   the lane's own directory (`native-lanes/<lane>`), must not traverse a
   symlink, and must match `git rev-parse --show-toplevel`; containment
