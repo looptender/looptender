@@ -72,7 +72,7 @@ func (v *View) settleFiltered(filters map[string]bool, read Reader) error {
 
 func (v *View) unmoved(changed []string, run Reader) ([]string, error) {
 	const name = "index.compare"
-	if _, err := v.copy(v.index, name); err != nil {
+	if _, err := v.copy(v.index, name, maxIndexBytes); err != nil {
 		return nil, err
 	}
 	later := *v

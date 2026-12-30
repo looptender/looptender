@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/textfile"
 	"github.com/looptender/looptender/internal/userdir"
 	"github.com/looptender/looptender/internal/winbatch"
@@ -24,6 +25,8 @@ const (
 	ViewsDirName     = "git-reads"
 	viewPrefix       = "read-"
 	keptPrefix       = "index-"
+	viewLock         = "reading"
+	viewStarting     = time.Minute
 	viewAbandoned    = 24 * time.Hour
 	maxSharedIndexes = 64
 	maxIndexBytes    = 512 << 20
@@ -42,6 +45,7 @@ type View struct {
 	copied  time.Time
 
 	borrowed bool
+	reading  *lock.Lock
 }
 
 type Reader func(v *View, args ...string) (string, error)
@@ -68,6 +72,7 @@ var viewSettings = map[string]string{
 	"core.eol":               "eol",
 	"core.longpaths":         "longPaths",
 	"core.fscache":           "fsCache",
+	"core.sparsecheckout":    "sparseCheckout",
 }
 
 var viewPatternFiles = []struct{ key, setting, name string }{
@@ -124,6 +129,7 @@ func (v *View) makeFolder(parent string) error {
 			continue
 		}
 		if v.folder, err = os.MkdirTemp(parent, viewPrefix); err == nil {
+			v.reading, _ = lock.AcquireNamed(v.folder, viewLock)
 			return nil
 		}
 	}
@@ -134,6 +140,7 @@ func (v *View) Close() {
 	if !v.borrowed {
 		v.keepRefreshedIndex()
 	}
+	_ = v.reading.Release()
 	_ = os.RemoveAll(v.folder)
 	if v.borrowed {
 		parent := filepath.Dir(v.folder)
@@ -242,6 +249,10 @@ func viewConfig(listing string) (string, error) {
 	return b.String(), nil
 }
 
+func viewIsSparse(config string) bool {
+	return strings.Contains(config, "\tsparseCheckout = ") && !strings.Contains(config, "\tsparseCheckout = false\n")
+}
+
 func (v *View) patternFiles(listing string, read Reader) ([]string, error) {
 	home, _ := os.UserHomeDir()
 	personal := os.Getenv("XDG_CONFIG_HOME")
@@ -304,7 +315,7 @@ func (v *View) fill(ctx context.Context, commit, config string, patterns []strin
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if _, err := v.copy(path, filepath.Base(path)); err != nil && !errors.Is(err, textfile.ErrNotExist) {
+		if _, err := v.copy(path, filepath.Base(path), maxIndexBytes); err != nil && !errors.Is(err, textfile.ErrNotExist) {
 			return err
 		}
 	}
@@ -315,7 +326,7 @@ func (v *View) fill(ctx context.Context, commit, config string, patterns []strin
 	if err != nil {
 		return err
 	}
-	if len(shared) == 0 {
+	if len(shared) == 0 && !viewIsSparse(config) {
 		settings := config
 		for _, name := range []string{"attributes", "personal-attributes"} {
 			attributes, err := os.ReadFile(filepath.Join(v.folder, "info", name))
@@ -325,11 +336,11 @@ func (v *View) fill(ctx context.Context, commit, config string, patterns []strin
 			settings += "\x00" + string(attributes)
 		}
 		v.kept = filepath.Join(filepath.Dir(v.folder), keptIndexName(v.index, settings, info))
-		if v.copied, err = v.copy(v.kept, "index"); err == nil {
+		if v.copied, err = v.copy(v.kept, "index", maxIndexBytes); err == nil {
 			return nil
 		}
 	}
-	v.copied, err = v.copy(v.index, "index")
+	v.copied, err = v.copy(v.index, "index", maxIndexBytes)
 	return err
 }
 
@@ -341,20 +352,20 @@ func (v *View) copyPatterns(from, name string) error {
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
 		return nil
 	}
-	_, err = v.copy(path, filepath.Join("info", name))
-	if errors.Is(err, textfile.ErrOpen) {
+	_, err = v.copy(path, filepath.Join("info", name), maxPatternBytes)
+	if errors.Is(err, textfile.ErrOpen) || errors.Is(err, textfile.ErrTooLarge) {
 		return nil
 	}
 	return err
 }
 
-func (v *View) copy(from, name string) (time.Time, error) {
+func (v *View) copy(from, name string, limit int64) (time.Time, error) {
 	to := filepath.Join(v.folder, name)
 	out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return time.Time{}, err
 	}
-	info, err := textfile.CopyRegularNoFollow(out, from, maxIndexBytes)
+	info, err := textfile.CopyRegularNoFollow(out, from, limit)
 	if closed := out.Close(); err == nil {
 		err = closed
 	}
@@ -385,9 +396,23 @@ func clearAbandonedViews(parent string, now time.Time) {
 		return
 	}
 	for _, e := range entries {
-		ours := strings.HasPrefix(e.Name(), viewPrefix) || strings.HasPrefix(e.Name(), keptPrefix)
-		if info, err := e.Info(); err == nil && ours && now.Sub(info.ModTime()) > viewAbandoned {
-			_ = os.RemoveAll(filepath.Join(parent, e.Name()))
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		path, age := filepath.Join(parent, e.Name()), now.Sub(info.ModTime())
+		view := strings.HasPrefix(e.Name(), viewPrefix)
+		if (view || strings.HasPrefix(e.Name(), keptPrefix)) && age > viewAbandoned || view && age > viewStarting && readerGone(path) {
+			_ = os.RemoveAll(path)
 		}
 	}
+}
+
+func readerGone(folder string) bool {
+	file := filepath.Join(folder, viewLock+".lock")
+	if _, err := os.Lstat(file); err != nil {
+		return false
+	}
+	held, err := lock.HeldFile(file)
+	return err == nil && !held
 }

@@ -27,12 +27,12 @@ func TestViewPathsReadsWhatGitPrints(t *testing.T) {
 func TestViewConfigKeepsOnlyPlainSettings(t *testing.T) {
 	config, err := viewConfig(strings.Join([]string{
 		"core.filemode\nfalse", "core.autocrlf\ninput", "core.ignorecase", "core.eol\nlf\n[filter \"example\"]", "core.attributesfile\n~/attributes", "core.excludesfile\n~/a \"b\"\\c\nd",
-		"filter.example.clean\nexample", "core.fsmonitor\nexample", "core.hookspath\nexample", "include.path\nexample", "core.autocrlf\ntrue", "",
+		"filter.example.clean\nexample", "core.fsmonitor\nexample", "core.hookspath\nexample", "include.path\nexample", "core.autocrlf\ntrue", "core.sparsecheckout\ntrue", "",
 	}, "\x00"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"\tfileMode = false\n", "\tautocrlf = true\n", "\tignoreCase = true\n"} {
+	for _, want := range []string{"\tfileMode = false\n", "\tautocrlf = true\n", "\tignoreCase = true\n", "\tsparseCheckout = true\n"} {
 		if !strings.Contains(config, want) {
 			t.Errorf("config %q lacks %q", config, want)
 		}
