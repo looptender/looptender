@@ -51,6 +51,10 @@ type InPlaceSwitcher interface {
 	SwitchInPlace(ctx context.Context, want decide.InPlaceWant) decide.InPlaceVerdict
 }
 
+type ThreadOptionsReader interface {
+	ThreadOptions(ctx context.Context) decide.ThreadOptions
+}
+
 type ModelSetter interface {
 	SetModel(ctx context.Context, model string) error
 }
