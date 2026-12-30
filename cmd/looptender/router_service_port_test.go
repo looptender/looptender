@@ -45,7 +45,7 @@ func TestThePortStaysHeldWhileTheFrontIsDown(t *testing.T) {
 		ln.Close()
 		t.Fatal("another program could open the port while the front was down")
 	}
-	if held, says := r.portHeldBy(t); held != "service_manager" || !strings.Contains(says, "not answering on port") {
+	if held, says := r.portHeldBy(t); held != "unknown" || !strings.Contains(says, "not answering on port") || !strings.Contains(says, "Whether launchd holds port "+port+" is unknown") {
 		t.Errorf("with the front down: %q %s", held, says)
 	}
 	if out := newPointerChecker(true).check(t.Context(), r.h.routerDir); len(out.Silent) != 1 {
@@ -96,6 +96,7 @@ func TestAPortAnotherProgramHoldsIsNamedBeforeAnythingChanges(t *testing.T) {
 	for _, platform := range []string{"darwin", "linux"} {
 		h, dir, _, calls, _ := makeFakeRouterServiceHost(t, platform)
 		h.portFree = loopbackPortFree
+		h.query = func(context.Context, ...string) ([]byte, int, error) { return nil, 1, nil }
 		ln, err := net.Listen("tcp4", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
@@ -248,6 +249,23 @@ func TestSystemdHoldsThePortFromInstallToRemove(t *testing.T) {
 		t.Errorf("the socket unit stayed: %v", err)
 	}
 
+	if err := os.WriteFile(rec.socketDefinition(), unit, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	enabled[socket] = true
+	if _, out, _ := runRouterServiceWithHost(h, "status", "--dir", dir); !strings.Contains(out, "not installed. But systemd still has the socket unit "+socket) || !strings.Contains(out, "looptender router service remove --dir ") {
+		t.Errorf("status with a socket unit an earlier version left: %s", out)
+	}
+	h.portFree = func(int) bool { return false }
+	if code, _, errs := runRouterServiceWithHost(h, "install", "--dir", dir, "--port", "43123"); code != exitFailed || !strings.Contains(errs, "nothing changed: systemd still has the socket unit") {
+		t.Errorf("install over it: %d %s", code, errs)
+	}
+	h.portFree = nil
+	did("remove")
+	if _, err := os.Lstat(rec.socketDefinition()); !os.IsNotExist(err) || enabled[socket] {
+		t.Errorf("remove without a record left the socket unit: %v", err)
+	}
+
 	failing = "enable --now " + socket
 	if code, _, errs := runRouterServiceWithHost(h, "install", "--dir", dir, "--port", "43123"); code != exitFailed || !strings.Contains(errs, "systemd could not open port 43123") {
 		t.Errorf("a socket that does not start: %d %s", code, errs)
@@ -284,5 +302,202 @@ func TestAPersonMovesAFrontThatOpensThePortItself(t *testing.T) {
 	_ = r.reports(t)
 	if out := newPointerChecker(false).check(t.Context(), r.h.routerDir); out.Direct != 0 || r.fake.count("boot") != calls {
 		t.Fatalf("a report or the pointer check changed the service: %+v", out)
+	}
+}
+
+func TestStatusSaysWhoHoldsThePortOnlyWhenItCanTell(t *testing.T) {
+	stalling, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stalling.Close()
+	taken := stalling.Addr().(*net.TCPAddr).Port
+	closed, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	free := closed.Addr().(*net.TCPAddr).Port
+	closed.Close()
+	for _, c := range []struct {
+		name, platform, socket string
+		port                   int
+		held, own, handedOver  bool
+		want                   string
+	}{
+		{"systemd listens and the front is down", "linux", "active", taken, true, false, false, "service_manager"},
+		{"systemd listens and the front answers", "linux", "active", taken, true, true, true, "service_manager"},
+		{"another program listens instead of systemd", "linux", "inactive", taken, true, false, false, "other_program"},
+		{"another program listens after the socket unit failed", "linux", "failed", taken, true, false, false, "other_program"},
+		{"systemd cannot be asked", "linux", "", taken, true, false, false, "unknown"},
+		{"systemd does not listen", "linux", "inactive", free, true, false, false, "nobody"},
+		{"a program accepts and stalls on a Mac", "darwin", "", taken, true, false, false, "unknown"},
+		{"the front got the port from launchd", "darwin", "", taken, true, true, true, "service_manager"},
+		{"the front was started by hand and opened the port", "darwin", "", taken, true, true, false, "front"},
+		{"nothing listens on a Mac", "darwin", "", free, true, false, false, "nobody"},
+		{"a front of an earlier version", "darwin", "", taken, false, true, false, "front"},
+		{"an earlier version and no front", "darwin", "", taken, false, false, false, ""},
+	} {
+		h, dir, _, _, _ := makeFakeRouterServiceHost(t, c.platform)
+		rec, err := newRouterServiceRecord(h, dir, "", c.port, "", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec.HeldPort = c.held
+		h.query = func(_ context.Context, args ...string) ([]byte, int, error) {
+			if c.socket == "" {
+				return nil, 1, nil
+			}
+			return []byte("Id=" + args[len(args)-1] + "\nLoadState=loaded\nActiveState=" + c.socket + "\nUnitFileState=enabled\nFragmentPath=" + rec.socketDefinition() + "\nDropInPaths=\n"), 0, nil
+		}
+		if got := routerPortHolder(t.Context(), h, rec, c.own, c.handedOver); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestInstallSaysWhenNobodyHoldsThePort(t *testing.T) {
+	t.Setenv("BB_THREAD_ID", "")
+	t.Setenv(control.SupervisedLoopVar, "")
+	before := routerPortHeldWait
+	routerPortHeldWait = 50 * time.Millisecond
+	t.Cleanup(func() { routerPortHeldWait = before })
+	closed, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := strconv.Itoa(closed.Addr().(*net.TCPAddr).Port)
+	closed.Close()
+	for platform, manager := range map[string]string{"darwin": "launchd", "linux": "systemd"} {
+		h, dir, _, _, _ := makeFakeRouterServiceHost(t, platform)
+		h.portFree = loopbackPortFree
+		h.query = func(context.Context, ...string) ([]byte, int, error) { return nil, 1, nil }
+		code, out, errs := runRouterServiceWithHost(h, "install", "--dir", dir, "--port", port, "--json")
+		var rep routerServiceReport
+		if err := json.Unmarshal([]byte(out), &rep); err != nil {
+			t.Fatalf("%s: %d %s %v", platform, code, errs, err)
+		}
+		if rep.PortHeld != "nobody" || !strings.Contains(rep.Message, "But "+manager+" does not hold port "+port) {
+			t.Errorf("%s: %q %s", platform, rep.PortHeld, rep.Message)
+		}
+	}
+}
+
+func TestAnInstallThatStopsTheServicesSaysSo(t *testing.T) {
+	t.Setenv("BB_THREAD_ID", "")
+	t.Setenv(control.SupervisedLoopVar, "")
+	pause := routerBootstrapPause
+	routerBootstrapPause = time.Millisecond
+	t.Cleanup(func() { routerBootstrapPause = pause })
+	for _, c := range [][3]string{{"darwin", "bootstrap", "router.core."}, {"darwin", "bootstrap", "router.front."}, {"linux", "enable", "router-front-"}} {
+		h, dir, _, _, _ := makeFakeRouterServiceHost(t, c[0])
+		before := h.run
+		h.run = func(ctx context.Context, args ...string) (int, error) {
+			if last := args[len(args)-1]; args[0] == c[1] && strings.Contains(last, c[2]) && !strings.HasSuffix(last, ".socket") {
+				return 5, nil
+			}
+			return before(ctx, args...)
+		}
+		code, _, errs := runRouterServiceWithHost(h, "install", "--dir", dir, "--port", "43123")
+		if code != exitFailed || !strings.Contains(errs, "(exit 5, err <nil>); both services are stopped; run the same command again in a minute") {
+			t.Errorf("%v: %d %s", c, code, errs)
+		}
+	}
+}
+
+func TestTheReviewNamesWhatIsRegisteredAndWhoHoldsThePort(t *testing.T) {
+	for platform, says := range map[string][]string{
+		"darwin": {"two launchd jobs. They run /example/looptender", "launchd opens https://127.0.0.1:28501 for the front and holds the port"},
+		"linux":  {"two systemd user services, and a systemd socket unit for the port. They run /example/looptender", "systemd opens https://127.0.0.1:28501 for the front and holds the port"},
+	} {
+		h := routerServiceHost{platform: platform}
+		for need, first := range map[string]string{routerFixInstall: "First installs the router service: ", routerFixRepair: "First repairs the router service: "} {
+			got := h.reviewWords(need, "/example/looptender", "https://127.0.0.1:28501")
+			for _, want := range append([]string{first}, says...) {
+				if !strings.Contains(got, want) {
+					t.Errorf("%s %s: %q is not in %s", platform, need, want, got)
+				}
+			}
+		}
+	}
+}
+
+func TestTheFrontRefusesAPortOutOfRange(t *testing.T) {
+	for _, args := range [][]string{{"--port", "65537"}, {"--port", "-1"}, {"--held-port"}} {
+		code, _, errs := runRouterCLI(t, append([]string{"front", "--dir", t.TempDir()}, args...)...)
+		if code != exitUsage || !strings.Contains(errs, "--port must be a port number") {
+			t.Errorf("%v: %d %s", args, code, errs)
+		}
+	}
+}
+
+func TestACertificateCopyThatCannotBeComparedIsRefused(t *testing.T) {
+	r := newStudioSwitchingRig(t)
+	if res := r.turn(t, true); res.Outcome != "done" {
+		t.Fatalf("on: %+v", res)
+	}
+	target := frontTarget{url: "https://127.0.0.1:" + strconv.Itoa(routerDefaultPort(r.fake.host.uid)), trust: filepath.Join(r.h.routerDir, routerFrontCertName)}
+	key := filepath.Join(r.h.routerDir, routerFrontKeyName)
+	pair, err := os.ReadFile(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect := func(what string, want frontVerdict) {
+		t.Helper()
+		if got := checkFront(t.Context(), r.h.routerDir, target, ownFrontLimit); got != want {
+			t.Errorf("%s: %s, want %s", what, frontPortWords[got], frontPortWords[want])
+		}
+	}
+	expect("the same certificate", frontAnswers)
+	if err := os.Chmod(key, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	expect("a key file others can read", frontUnproven)
+	if err := os.Remove(key); err != nil {
+		t.Fatal(err)
+	}
+	expect("no key file", frontUnproven)
+	_, says := r.portHeldBy(t)
+	if !strings.Contains(says, "is missing, cannot be read, or can be read by others. Install the router service again, in Terminal, which makes the file again: looptender router service install") {
+		t.Errorf("status: %s", says)
+	}
+	if code, _, errs := runRouterCLI(t, "on", "--dir", r.h.routerDir); code != exitFailed {
+		t.Errorf("router on: %d %s", code, errs)
+	}
+	if out := newPointerChecker(false).check(t.Context(), r.h.routerDir); out.Direct != 1 {
+		t.Errorf("the pointer check left sessions pointed: %+v", out)
+	}
+	if err := os.WriteFile(key, pair, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	expect("the key file back", frontAnswers)
+}
+
+func TestInstallingAgainMakesAMissingKeyFileAgain(t *testing.T) {
+	r := newStudioSwitchingRig(t)
+	if res := r.turn(t, true); res.Outcome != "done" {
+		t.Fatalf("on: %+v", res)
+	}
+	if err := os.Remove(filepath.Join(r.h.routerDir, routerFrontKeyName)); err != nil {
+		t.Fatal(err)
+	}
+	port := strconv.Itoa(routerDefaultPort(r.fake.host.uid))
+	if code, _, errs := runRouterServiceWithHost(r.fake.host, "install", "--dir", r.h.routerDir, "--accounts", r.h.accountsDir, "--port", port); code != exitOK {
+		t.Fatalf("install: %d %s", code, errs)
+	}
+	if held, says := r.portHeldBy(t); held != "service_manager" || strings.Contains(says, "But") {
+		t.Errorf("status: %q %s", held, says)
+	}
+}
+
+func TestAProgramOnEveryAddressHoldsThePort(t *testing.T) {
+	for _, address := range []string{"0.0.0.0:0", "[::]:0"} {
+		ln, err := net.Listen("tcp", address)
+		if err != nil {
+			t.Skip(err)
+		}
+		if loopbackPortFree(ln.Addr().(*net.TCPAddr).Port) {
+			t.Errorf("%s: the port counts as free", address)
+		}
+		ln.Close()
 	}
 }

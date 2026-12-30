@@ -17,10 +17,75 @@ import (
 var (
 	routerPortWait  = 10 * time.Second
 	routerPortPause = 100 * time.Millisecond
+
+	routerPortHeldWait = 3 * time.Second
 )
 
+const (
+	portHeldByManager = "service_manager"
+	portHeldByFront   = "front"
+	portHeldByOther   = "other_program"
+	portHeldByNobody  = "nobody"
+	portHeldUnknown   = "unknown"
+
+	routerServicesStopped = "; both services are stopped; run the same command again in a minute"
+)
+
+func routerSocketState(ctx context.Context, h routerServiceHost, rec routerServiceRecord) systemdState {
+	return inspectSystemd(ctx, serviceHost{platform: h.platform, query: h.query}, servicePlan{Backend: "systemd", Label: routerSocketLabel(rec), Definition: rec.socketDefinition()})
+}
+
+func routerPortHolder(ctx context.Context, h routerServiceHost, rec routerServiceRecord, own, handedOver bool) string {
+	if !rec.HeldPort {
+		if own {
+			return portHeldByFront
+		}
+		return ""
+	}
+	socket := systemdState{}
+	if rec.Backend == "systemd" {
+		if socket = routerSocketState(ctx, h, rec); socket.registration == "loaded" && socket.active == "active" {
+			return portHeldByManager
+		}
+	}
+	switch {
+	case loopbackPortRefuses(rec.Port):
+		return portHeldByNobody
+	case own && !handedOver:
+		return portHeldByFront
+	case own && rec.Backend == "launchd":
+		return portHeldByManager
+	case !own && (socket.registration == "loaded" || socket.registration == "absent") && (socket.active == "inactive" || socket.active == "failed"):
+		return portHeldByOther
+	}
+	return portHeldUnknown
+}
+
+func routerPortHeld(ctx context.Context, h routerServiceHost, rec routerServiceRecord) bool {
+	if !rec.HeldPort || h.portFree == nil {
+		return true
+	}
+	for deadline := time.Now().Add(routerPortHeldWait); ; {
+		if rec.Backend == "systemd" && routerSocketState(ctx, h, rec).active == "active" ||
+			rec.Backend != "systemd" && !loopbackPortRefuses(rec.Port) {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(routerPortPause):
+		}
+	}
+}
+
 func loopbackPortFree(port int) bool {
-	return loopbackPortOpens(port) || runtime.GOOS == "darwin" && loopbackPortRefuses(port)
+	if runtime.GOOS == "darwin" {
+		return loopbackPortRefuses(port)
+	}
+	return loopbackPortOpens(port)
 }
 
 func loopbackPortRefuses(port int) bool {
@@ -74,7 +139,19 @@ func routerInstallPortProblem(ctx context.Context, h routerServiceHost, want rou
 	rec, recorded, err := readRouterServiceRecord(want.Dir)
 	ours := err == nil && recorded && rec.Port == want.Port && validateRouterServiceRecord(h, want.Dir, rec) == nil &&
 		routerServiceRegistration(ctx, h, rec, rec.FrontLabel, rec.FrontDefinition) != serviceAbsent
+	if !recorded {
+		if left := routerSocketLeft(ctx, h, want); left != "" {
+			return left
+		}
+	}
 	return routerPortProblem(ctx, want.Dir, rec, ours, want)
+}
+
+func routerSocketLeft(ctx context.Context, h routerServiceHost, rec routerServiceRecord) string {
+	if h.backend() != "systemd" || routerSocketRegistration(ctx, h, rec) != "loaded" {
+		return ""
+	}
+	return "systemd still has the socket unit " + routerSocketLabel(rec) + " of a router service that was removed by an earlier looptender, and holds its port with nobody serving it. Run this yourself, in Terminal: looptender router service remove --dir " + shellQuote(rec.Dir)
 }
 
 func routerPortComesFree(ctx context.Context, h routerServiceHost, rec routerServiceRecord) bool {

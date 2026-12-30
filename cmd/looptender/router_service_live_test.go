@@ -148,7 +148,7 @@ func (l liveRouter) holders(rep routerServiceReport) string {
 	} else {
 		parts = append(parts, "open: "+keep(l.output("lsof", "-nP", "-iTCP:"+strconv.Itoa(liveRouterPort)), "TCP"))
 	}
-	parts = append(parts, "processes: "+keep(l.output("ps", "-axww", "-o", "pid,ppid,stat,command"), "__router-(run|front)"))
+	parts = append(parts, "processes: "+keep(l.output("ps", "-axww", "-o", "pid,ppid,stat,command"), "looptender router (run|front) "))
 	return strings.Join(parts, "\n      ")
 }
 

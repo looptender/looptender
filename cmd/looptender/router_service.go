@@ -567,6 +567,9 @@ func routerServiceStatus(e env, h routerServiceHost, rec routerServiceRecord, re
 	switch {
 	case !rep.Core.DefinitionPresent && !rep.Front.DefinitionPresent && !recorded:
 		rep.Message = "Router services are not installed."
+		if left := routerSocketLeft(e.ctx, h, rec); left != "" {
+			rep.Message += " But " + left + "."
+		}
 	case state == serviceLoaded:
 		rep.Message = "Router core and front services are installed and loaded."
 	case problem != "":
@@ -575,22 +578,28 @@ func routerServiceStatus(e env, h routerServiceHost, rec routerServiceRecord, re
 		rep.Message = fmt.Sprintf("Router services state: core %s, front %s.", rep.Core.Registration, rep.Front.Registration)
 	}
 	if target, ok := routerServiceFront(rec); recorded && ok {
-		v := checkFront(e.ctx, rec.Dir, target, ownFrontLimit)
+		v, health := identifyFront(e.ctx, rec.Dir, target, ownFrontLimit)
 		rep.FrontPort = frontPortWords[v]
-		loaded := rep.Front.Registration == serviceLoaded
-		switch {
-		case rec.HeldPort && loaded && !portTaken(e.ctx, rec.Port):
-			rep.PortHeld = "nobody"
+		if !rec.HeldPort || rep.Front.Registration == serviceLoaded {
+			rep.PortHeld = routerPortHolder(e.ctx, h, rec, v == frontAnswers, health.Held)
+		}
+		switch rep.PortHeld {
+		case portHeldByNobody:
 			rep.Message += " But " + h.backend() + " does not hold port " + target.port() + " for the front, which does not open it itself. Run this yourself, in Terminal: " + routerServiceInstallCommand(rec) + "."
-		case rec.HeldPort && loaded && v != frontHeldByOther && v != frontOtherFolder:
-			rep.PortHeld = "service_manager"
-		case !rec.HeldPort && v == frontAnswers:
-			rep.PortHeld = "front"
+		case portHeldByOther:
+			rep.Message += " But " + h.backend() + " does not hold port " + target.port() + ": another program has it open. Stop that program, then run this yourself, in Terminal: " + routerServiceInstallCommand(rec) + "."
 		}
 		if advice, fix := foreignFrontAdvice(rec.Dir, target, v); advice != "" && v != frontPlain {
 			rep.Message += " But " + advice + ". " + fix + "."
-		} else if advice = frontProblem(target, v); advice != "" && state == serviceLoaded && rep.PortHeld != "nobody" {
+		} else if advice = frontProblem(target, v); advice != "" && state == serviceLoaded && rep.PortHeld != portHeldByNobody && rep.PortHeld != portHeldByOther {
 			rep.Message += " But " + advice + "."
+		}
+		if rep.PortHeld == portHeldUnknown {
+			rep.Message += " Whether " + h.backend() + " holds port " + target.port() + " is unknown"
+			if rec.Backend == "launchd" && v != frontAnswers {
+				rep.Message += ": only this router's own front can tell, when it answers with its certificate"
+			}
+			rep.Message += "."
 		}
 	}
 	if recorded && !rec.TLS {
@@ -747,18 +756,18 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 		}
 		if !routerPortComesFree(e.ctx, h, rec) {
 			rollbackFiles()
-			e.errf("router service: not started: port %d is still in use after the services were stopped, and launchd has to open it; both services are stopped; run the same command again in a minute", rec.Port)
+			e.errf("router service: not started: port %d is still in use after the services were stopped, and launchd has to open it. If it stays so, another program listens on it, perhaps on every address; stop that program%s", rec.Port, routerServicesStopped)
 			return exitFailed
 		}
 		if code, err := routerLaunchdBootstrap(e.ctx, h, rec, rec.CoreDefinition); err != nil || code != 0 {
 			rollbackFiles()
-			e.errf("router service: launchd bootstrap core failed (exit %d, err %v)", code, err)
+			e.errf("router service: launchd bootstrap core failed (exit %d, err %v)%s", code, err, routerServicesStopped)
 			return exitFailed
 		}
 		if code, err := routerLaunchdBootstrap(e.ctx, h, rec, rec.FrontDefinition); err != nil || code != 0 {
 			_, _ = h.run(e.ctx, "bootout", launchdLoginDomain(rec.UID)+"/"+rec.CoreLabel)
 			rollbackFiles()
-			e.errf("router service: launchd bootstrap front failed (exit %d, err %v)", code, err)
+			e.errf("router service: launchd bootstrap front failed (exit %d, err %v)%s", code, err, routerServicesStopped)
 			return exitFailed
 		}
 	} else {
@@ -786,7 +795,7 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 			if !routerPortComesFree(e.ctx, h, rec) {
 				routerServiceUnload(e.ctx, h, rec)
 				rollbackFiles()
-				e.errf("router service: not started: port %d is still in use after the front was stopped, and systemd has to open it; both services are stopped; run the same command again in a minute", rec.Port)
+				e.errf("router service: not started: port %d is still in use after the front was stopped, and systemd has to open it. If it stays so, another program listens on it, perhaps on every address; stop that program%s", rec.Port, routerServicesStopped)
 				return exitFailed
 			}
 		}
@@ -794,21 +803,21 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 			if code, err := h.run(e.ctx, "enable", "--now", rec.socketLabel()); err != nil || code != 0 {
 				routerServiceUnload(e.ctx, h, rec)
 				rollbackFiles()
-				e.errf("router service: systemctl enable socket failed (exit %d, err %v): systemd could not open port %d; both services are stopped", code, err, rec.Port)
+				e.errf("router service: systemctl enable socket failed (exit %d, err %v): systemd could not open port %d%s", code, err, rec.Port, routerServicesStopped)
 				return exitFailed
 			}
 		}
 		if code, err := h.run(e.ctx, "enable", "--now", rec.FrontLabel); err != nil || code != 0 {
 			routerServiceUnload(e.ctx, h, rec)
 			rollbackFiles()
-			e.errf("router service: systemctl enable front failed (exit %d, err %v)", code, err)
+			e.errf("router service: systemctl enable front failed (exit %d, err %v)%s", code, err, routerServicesStopped)
 			return exitFailed
 		}
 		if hadFront && !bytes.Equal(prevFront, frontDef) && (socketDef == nil || sameSocket) {
 			if code, err := h.run(e.ctx, "restart", rec.FrontLabel); err != nil || code != 0 {
 				routerServiceUnload(e.ctx, h, rec)
 				rollbackFiles()
-				e.errf("router service: systemctl restart front failed (exit %d, err %v); both services are stopped", code, err)
+				e.errf("router service: systemctl restart front failed (exit %d, err %v)%s", code, err, routerServicesStopped)
 				return exitFailed
 			}
 		}
@@ -824,6 +833,10 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 	rep.Core.Registration = "loaded"
 	rep.Front.Registration = "loaded"
 	rep.Message = "Installed and started router core and front services."
+	if !routerPortHeld(e.ctx, h, rec) {
+		rep.PortHeld = portHeldByNobody
+		rep.Message += " But " + h.backend() + " does not hold port " + strconv.Itoa(rec.Port) + ", so the front cannot answer. Run the same command again in a minute, and check with `looptender router service status`."
+	}
 	return writeRouterServiceReport(e, rep, asJSON, exitOK)
 }
 
@@ -1246,6 +1259,7 @@ func routerServiceApplyFix(ctx context.Context, h routerServiceHost, fix routerS
 		if msg == "" {
 			msg = "the service manager refused it"
 		}
+		msg = strings.TrimSuffix(msg, routerServicesStopped)
 		return msg + "; " + putBack(false)
 	}
 	wait := routerFixWait
@@ -1350,9 +1364,14 @@ func routerServiceUnload(ctx context.Context, h routerServiceHost, rec routerSer
 	_, _ = h.run(ctx, "disable", "--now", rec.CoreLabel)
 }
 
-func (h routerServiceHost) managerWords() string {
+func (h routerServiceHost) reviewWords(need, executable, address string) string {
+	units, holder := "two launchd jobs", "launchd"
 	if h.backend() == "systemd" {
-		return "systemd user services"
+		units, holder = "two systemd user services, and a systemd socket unit for the port", "systemd"
 	}
-	return "launchd jobs"
+	first := "First installs the router service: " + units + ". They run " + executable + ", start at login and keep running when BB or Studio quits. "
+	if need == routerFixRepair {
+		first = "First repairs the router service: registers it again as " + units + ". They run " + executable + ". "
+	}
+	return first + holder + " opens " + address + " for the front and holds the port also while the front restarts, so no other program can open it. The front answers only there, with a certificate made on this computer, and forwards to the provider's own address."
 }

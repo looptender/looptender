@@ -24,6 +24,9 @@ func Listen(port int) (net.Listener, error) {
 }
 
 func adopt(fds []int, port int) (net.Listener, error) {
+	if port < 1 || port > 65535 {
+		return nil, fmt.Errorf("%d is not a port", port)
+	}
 	files := make([]*os.File, len(fds))
 	for i, fd := range fds {
 		syscall.CloseOnExec(fd)
@@ -36,7 +39,7 @@ func adopt(fds []int, port int) (net.Listener, error) {
 	if len(fds) != 1 {
 		return nil, fmt.Errorf("the service manager handed over %d sockets, not one", len(fds))
 	}
-	if err := syscall.Listen(fds[0], syscall.SOMAXCONN); err != nil {
+	if !listening(fds[0]) {
 		return nil, errors.New("what the service manager handed over is not a listening socket")
 	}
 	ln, err := net.FileListener(files[0])

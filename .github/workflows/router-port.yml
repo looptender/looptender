@@ -4,6 +4,8 @@ on:
     paths:
       - 'cmd/looptender/router_service*.go'
       - 'cmd/looptender/router_processes_unix.go'
+      - 'cmd/looptender/router_front_identity_unix.go'
+      - 'cmd/looptender/router_pointer_check_unix.go'
       - 'internal/router/heldport/**'
       - '.github/workflows/router-port.yml'
   push:
@@ -11,6 +13,8 @@ on:
     paths:
       - 'cmd/looptender/router_service*.go'
       - 'cmd/looptender/router_processes_unix.go'
+      - 'cmd/looptender/router_front_identity_unix.go'
+      - 'cmd/looptender/router_pointer_check_unix.go'
       - 'internal/router/heldport/**'
       - '.github/workflows/router-port.yml'
 permissions:

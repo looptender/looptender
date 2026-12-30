@@ -107,6 +107,10 @@ func routerFrontCommand(e env, args []string) int {
 		e.errf("usage: __router-front --dir DIR [--port N] [--upstream URL] [--codex-upstream URL] [--tls] [--held-port]")
 		return exitUsage
 	}
+	if *port < 0 || *port > 65535 || *held && *port == 0 {
+		e.errf("front: --port must be a port number, and --held-port needs one")
+		return exitUsage
+	}
 	u, err := url.Parse(*upstream)
 	if err != nil {
 		e.errf("front: the upstream address cannot be read")
@@ -136,7 +140,7 @@ func routerFrontCommand(e env, args []string) int {
 		return id
 	}
 	mounts := []front.Mount{{Prefix: routerCodexPrefix, Profile: front.Codex(), Upstream: cu}}
-	f, err := front.New(front.Config{Upstream: u, Mounts: mounts, Port: ln.Addr().(*net.TCPAddr).Port, Client: clients.lookup, Folder: folder}, channel.NewClient(*dir))
+	f, err := front.New(front.Config{Upstream: u, Mounts: mounts, Port: ln.Addr().(*net.TCPAddr).Port, Client: clients.lookup, Folder: folder, Held: *held}, channel.NewClient(*dir))
 	if err != nil {
 		ln.Close()
 		e.errf("front: %v", err)
@@ -249,9 +253,15 @@ func (k *frontCertificateKeeper) copyAgain() error {
 	return publishFrontCertificate(k.dir, *k.held)
 }
 
-func ownCertificateCopy(trust string, copied []byte) bool {
+func certificateCopyVerdict(trust string, copied []byte) frontVerdict {
 	pair, err := readFrontFile(filepath.Dir(trust), routerFrontKeyName)
-	return err != nil || bytes.Equal(loopcert.CertificateIn(pair), copied)
+	switch {
+	case err != nil:
+		return frontUnproven
+	case !bytes.Equal(loopcert.CertificateIn(pair), copied):
+		return frontHeldByOther
+	}
+	return frontAnswers
 }
 
 func frontCertificate(dir string, now time.Time) (tls.Certificate, error) {

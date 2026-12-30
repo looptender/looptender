@@ -183,8 +183,10 @@ func TestTheFoldersOwnCertificateIdentifiesItsFront(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, d := range []string{dir, other} {
-		if err := os.WriteFile(filepath.Join(d, routerFrontCertName), pem, 0o600); err != nil {
-			t.Fatal(err)
+		for _, name := range []string{routerFrontCertName, routerFrontKeyName} {
+			if err := os.WriteFile(filepath.Join(d, name), pem, 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")

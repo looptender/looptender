@@ -27,13 +27,23 @@ var frontPortWords = map[frontVerdict]string{
 	frontOtherFolder:  "other_folder",
 	frontUnidentified: "unknown",
 	frontPlain:        "no_certificate",
+	frontUnproven:     "unproven",
 }
 
 func checkFront(ctx context.Context, dir string, t frontTarget, limit time.Duration) frontVerdict {
+	v, _ := identifyFront(ctx, dir, t, limit)
+	return v
+}
+
+func identifyFront(ctx context.Context, dir string, t frontTarget, limit time.Duration) (frontVerdict, front.Health) {
 	v, health := askFront(ctx, t, limit)
-	if v != frontAnswers {
-		return v
+	if v == frontAnswers {
+		v = ownFront(dir, t, health)
 	}
+	return v, health
+}
+
+func ownFront(dir string, t frontTarget, health front.Health) frontVerdict {
 	if !strings.HasPrefix(t.url, "https://") {
 		if own, err := channel.FolderIdentity(dir); err == nil && health.Folder != "" && health.Folder != own {
 			return frontOtherFolder
@@ -53,6 +63,12 @@ func foreignFrontAdvice(dir string, t frontTarget, v frontVerdict) (problem, fix
 			"Stop that router, with `looptender router service remove --dir` and its folder or by ending its `looptender router front`, or give this one a free port with `looptender router service install --port`, then turn switching on again"
 	case frontPlain:
 		return plainFrontAdvice(dir)
+	case frontUnproven:
+		install := "looptender router service install"
+		if rec, recorded, err := readRouterServiceRecord(dir); err == nil && recorded {
+			install = routerServiceInstallCommand(rec)
+		}
+		return unprovenFront(t), "Install the router service again, in Terminal, which makes the file again: " + install
 	case frontUnidentified:
 		restart := "restart that `looptender router front`"
 		if rec, recorded, err := readRouterServiceRecord(dir); err == nil && recorded {
@@ -66,6 +82,10 @@ func foreignFrontAdvice(dir string, t frontTarget, v frontVerdict) (problem, fix
 			"If an earlier looptender started it, it cannot say; " + restart
 	}
 	return "", ""
+}
+
+func unprovenFront(t frontTarget) string {
+	return "the front's certificate on port " + t.port() + " cannot be checked, because " + filepath.Join(filepath.Dir(t.trust), routerFrontKeyName) + " is missing, cannot be read, or can be read by others"
 }
 
 func plainFrontAdvice(dir string) (problem, fix string) {

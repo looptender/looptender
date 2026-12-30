@@ -40,6 +40,7 @@ const (
 	frontSilent = "silent"
 	frontOther  = "other"
 	frontNoTLS  = "no_tls"
+	frontNoKey  = "no_key"
 )
 
 var pointerClock = time.Now
@@ -54,6 +55,7 @@ const (
 	frontOtherFolder
 	frontUnidentified
 	frontPlain
+	frontUnproven
 )
 
 type frontTarget struct {
@@ -198,6 +200,8 @@ func (c pointerChecker) settle(ctx context.Context, dir string, verdicts map[fro
 			reason = frontOther
 		case frontPlain:
 			reason = frontNoTLS
+		case frontUnproven:
+			reason = frontNoKey
 		case frontNotAnswering:
 			s, had := before.Silent[t.key()]
 			if !had || now.Before(s.Last) || now.Sub(s.Last) > pointerSampleGap || s.Last.Before(s.Since) {
@@ -284,6 +288,8 @@ func frontProblem(t frontTarget, v frontVerdict) string {
 		return "the router's front is not answering on port " + t.port()
 	case frontHeldByOther:
 		return "port " + t.port() + " is held by another program, or serves a certificate that pointed sessions do not trust"
+	case frontUnproven:
+		return unprovenFront(t)
 	case frontUnknown:
 		return "whether the router's front answers on port " + t.port() + " could not be checked from here, so nothing was changed"
 	}
@@ -330,8 +336,8 @@ func askFront(ctx context.Context, t frontTarget, limit time.Duration) (frontVer
 		if err != nil || !roots.AppendCertsFromPEM(pem) {
 			return frontUnknown, health
 		}
-		if !ownCertificateCopy(t.trust, pem) {
-			return frontHeldByOther, health
+		if v := certificateCopyVerdict(t.trust, pem); v != frontAnswers {
+			return v, health
 		}
 		tr.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
 	}

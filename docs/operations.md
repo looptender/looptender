@@ -1347,6 +1347,15 @@ A candidate that fails stays refused until a different file is installed; the da
 
 ## Upgrading and rolling back
 
+<a id="router-service-going-back"></a>**The router service, before going back.** Before you restore a version that does not know the router's held port (v0.6.0 or earlier), run `looptender router off` and `looptender router service remove` with this version, then install the service again with the older one. On Linux, `remove` from an older version reports success but leaves the socket unit enabled, so systemd keeps the port and nothing answers on it. This version's `looptender router service status` says so, and its `remove` clears it. Without this version, clear it by hand, with the unit's name from the first command:
+
+```sh
+systemctl --user list-unit-files 'looptender-router-front-*.socket'
+systemctl --user disable --now looptender-router-front-<id>.socket
+rm "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/looptender-router-front-<id>.socket"
+systemctl --user daemon-reload
+```
+
 **Before every upgrade, stop supervision and copy the loop's state directory.** That copy is the only supported way back. Stop the daemon, service or scheduler first, with the build that is running ([`daemon-shutdown`](#shut-down-only-the-supervisor); up to v0.5.0 it refuses once the configuration was edited after the daemon started, so end that daemon through its terminal or service, or put the configuration back first), so nothing writes while you copy, and copy the whole directory named by `loop.state_dir`. The files that matter in it:
 
 | File | Why it matters |
