@@ -32,6 +32,10 @@ const configUnreadableNote = "Looptender's record of this loop's configuration c
 
 const configGoneNote = "The configuration or a route file this loop uses is gone, so nothing was run. To go on, put your copy back, then resume. A copy that differs from the file on record counts as a change; looptender status then prints how to move it."
 
+const configClosedNote = "The configuration or a route file this loop uses is there but cannot be read, so nothing was run. To go on, make it readable or put your copy back, then resume. A copy that differs from the file on record counts as a change; looptender status then prints how to move it."
+
+const configMoveLinked = "%s is a link to another loop's configuration, %s (loop %s), so moving it would move that loop's. Remove the link and put this loop's own file back, then run this again"
+
 type recordedFile struct {
 	Role    string `json:"role"`
 	Path    string `json:"path"`
@@ -54,6 +58,7 @@ type configRecord struct {
 
 	unreadable bool
 	gone       bool
+	closed     bool
 }
 
 var configRecordDir = func() (string, error) { return userdir.State("config-locations") }
@@ -111,13 +116,12 @@ func spelledOnDisk(path string) string {
 func loadConfigRecord(path string) *configRecord {
 	var broken *configRecord
 	for _, file := range configRecordPaths(path) {
-		raw, err := os.ReadFile(file)
+		r, err := readConfigRecord(file)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		var r configRecord
-		if err == nil && json.Unmarshal(raw, &r) == nil && r.Version == 1 && filepath.IsAbs(r.StateDir) && len(r.Files) > 0 {
-			return &r
+		if err == nil {
+			return r
 		}
 		broken = &configRecord{unreadable: true, Files: []recordedFile{{Role: configFileRole, Path: path}}}
 	}
@@ -130,6 +134,9 @@ func (r *configRecord) note() string {
 	}
 	if r.gone {
 		return configGoneNote
+	}
+	if r.closed {
+		return configClosedNote
 	}
 	return configChangedNote
 }
@@ -253,12 +260,75 @@ func (r *configRecord) save(path string) error {
 	return nil
 }
 
+func readConfigRecord(file string) (*configRecord, error) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	var r configRecord
+	if json.Unmarshal(raw, &r) != nil || r.Version != 1 || !filepath.IsAbs(r.StateDir) || len(r.Files) == 0 {
+		return nil, errors.New("not a record of a configuration")
+	}
+	return &r, nil
+}
+
+func (r *configRecord) linkedElsewhere(path string) error {
+	if r == nil || r.unreadable {
+		return nil
+	}
+	real, err := canonicalFuturePath(path)
+	if err != nil {
+		return err
+	}
+	for _, file := range configRecordPaths(path) {
+		if other, err := readConfigRecord(file); err == nil && (other.Loop != r.Loop || !samePath(other.StateDir, r.StateDir)) {
+			return fmt.Errorf(configMoveLinked, path, real, other.Loop)
+		}
+	}
+	dir, err := registryDirectory("")
+	if err != nil {
+		return nil
+	}
+	entries, err := registry.Load(dir)
+	if err != nil {
+		return nil
+	}
+	at := 0
+	var owner *registry.Entry
+	for i, entry := range entries.Entries {
+		if resolved, err := canonicalFuturePath(entry.ConfigPath); err != nil || resolved != real {
+			continue
+		}
+		at++
+		if entry.ConfigPath == real {
+			owner = &entries.Entries[i]
+		}
+	}
+	if owner != nil && (at > 1 || owner.Loop != r.Loop) {
+		return fmt.Errorf(configMoveLinked, path, real, owner.Loop)
+	}
+	return nil
+}
+
 func (r *configRecord) noteMove(from, to string) error {
 	if r == nil || r.unreadable {
 		return nil
 	}
-	r.MovedTo = to
-	return r.save(from)
+	for _, file := range configRecordPaths(from) {
+		noted, err := readConfigRecord(file)
+		if err != nil || noted.Loop != r.Loop || noted.StateDir != r.StateDir {
+			continue
+		}
+		noted.MovedTo = to
+		raw, err := json.Marshal(noted)
+		if err != nil {
+			return err
+		}
+		if err := snapshot.WriteFileAtomic(file, raw, 0o600, true); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r *configRecord) used(cfg *config.Config) []recordedFile {
@@ -314,9 +384,28 @@ func configFileChanged(path string) (*configRecord, bool) {
 			r.gone = true
 			return true
 		}
+		if err != nil && closedFile(f.Path) {
+			r.closed = !r.unreadable
+			return true
+		}
 		sum := sha256.Sum256(raw)
 		return err == nil && !f.holds(hex.EncodeToString(sum[:]))
 	})
+}
+
+func closedFile(path string) bool {
+	if _, err := os.Lstat(path); err != nil {
+		return errors.Is(err, os.ErrPermission)
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return true
+	}
+	f, err := os.Open(path)
+	if err == nil {
+		f.Close()
+	}
+	return errors.Is(err, os.ErrPermission)
 }
 
 func planRecordedConfigEdit(cfg *config.Config, after string) error {
