@@ -78,6 +78,8 @@ const (
 	stopChangedEndIt    = "To end a running turn, stop it where it runs, for example in BB."
 	stopChangedMove     = "Once you have moved the configuration (looptender status prints the command) and started the loop from the copy, a check carries out the saved stop."
 	stopChangedEarlier  = "A supervisor started before the change still has the earlier configuration and may end the turn at its next check."
+	stopChangedLanes    = "Its lanes are not stopped now either, for the same reason: they keep running until a check carries out the saved stop."
+	stopChangedOption   = "Stop It and Its Lanes saves the request for its lanes too, but for the same reason they keep running until a check carries out the saved stop."
 	stopChangedNotAsked = "How many of its lanes are running was not asked, for the same reason."
 )
 
@@ -94,7 +96,7 @@ func stopChoicesUnread(cfg *config.Config, lines []dockText) (*stopChoices, []do
 		return nil, out
 	}
 	c := &stopChoices{Options: []stopOption{{Label: "Stop the Conversation"}, {Label: "Stop It and Its Lanes", Lanes: true}}}
-	return c, append(out, txt(stopChangedNotAsked))
+	return c, replaceStopLines(out, false, []dockText{txt(stopChangedOption), txt(stopChangedNotAsked)})
 }
 
 const (

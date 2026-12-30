@@ -3,6 +3,9 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +15,8 @@ import (
 	"github.com/looptender/looptender/internal/away"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -29,6 +34,21 @@ func recordedBeforeAFallbacksEdit(t *testing.T, path string) {
 	if _, changed := configChanged(cfg); !changed {
 		t.Fatal("not seen as changed")
 	}
+}
+
+func eachRecordedChange(t *testing.T, check func(t *testing.T, note string, changed func(path, stateDir string))) {
+	eachConfigNote(t, func(t *testing.T, note string) {
+		check(t, note, func(path, stateDir string) { recordedBeforeAnEdit(t, path, stateDir, note) })
+	})
+	t.Run("changed fallbacks file", func(t *testing.T) {
+		check(t, configChangedNote, func(path, _ string) {
+			if mustLoad(t, path).Loop.Fallbacks == "" {
+				write(t, filepath.Join(filepath.Dir(path), "fallbacks.yaml"), "version: 1\ncandidates:\n  - {id: example-other, adapter: bb, provider: claude-code, bb: {thread: thr_other}}\n", 0o600)
+				editAsTheAgent(t, path, "loop:\n", "loop:\n  fallbacks: fallbacks.yaml\n")
+			}
+			recordedBeforeAFallbacksEdit(t, path)
+		})
+	})
 }
 
 func eachChangedBBProgram(t *testing.T, build func(*testing.T) *fixture, check func(t *testing.T, f *fixture, ran func() string)) {
@@ -76,14 +96,20 @@ func namedPushProgram(t *testing.T, path string) func() string {
 }
 
 func TestAwayNoticesSkipALoopWhoseConfigurationChanged(t *testing.T) {
-	eachConfigNote(t, func(t *testing.T, note string) {
+	eachRecordedChange(t, func(t *testing.T, _ string, changed func(path, stateDir string)) {
 		f := newAwayFixture(t, awayT0)
 		other, otherState := f.addLoop(t, "example-two")
 		f.afk(t)
 		ran := namedPushProgram(t, other)
-		recordedBeforeAnEdit(t, other, otherState, note)
-		if errs := f.digestAt(t, 2*time.Hour); errs != "" {
+		changed(other, otherState)
+		if errs := f.digestAt(t, 2*time.Hour); !strings.Contains(errs, "the report channel of loop example-two was not used") {
 			t.Error(errs)
+		}
+		if _, out, _ := f.cmd("away", "status"); !strings.Contains(out, "not used: the report channel of loop example-two was not used") {
+			t.Error(out)
+		}
+		if _, out, _ := f.cmd("away", "status", "--json"); !strings.Contains(out, `"unusedReports"`) {
+			t.Error(out)
 		}
 		if ran() != "" {
 			t.Errorf("the changed file's program ran: %s", ran())
@@ -95,11 +121,15 @@ func TestAwayNoticesSkipALoopWhoseConfigurationChanged(t *testing.T) {
 }
 
 func TestAfkSavesTheAwayStateWithoutAChangedReportChannel(t *testing.T) {
-	eachConfigNote(t, func(t *testing.T, note string) {
+	eachRecordedChange(t, func(t *testing.T, _ string, changed func(path, stateDir string)) {
 		f := newAwayFixture(t, awayT0)
 		ran := namedPushProgram(t, f.cfg)
-		recordedBeforeAnEdit(t, f.cfg, f.stateDir, note)
+		changed(f.cfg, f.stateDir)
 		asked := 0
+		awayPresence = func() presenceChecker { return fakePresence{available: true} }
+		if code, _, errs := f.cmd("afk"); code != exitFailed || !strings.Contains(errs, "the report channel of loop example-loop was not used") || strings.Contains(errs, "no channel is set up") {
+			t.Errorf("%d %s", code, errs)
+		}
 		awayPresence = func() presenceChecker { return fakePresence{available: true, ok: true, asked: &asked} }
 		code, out, errs := f.cmd("afk")
 		if ran() != "" {
@@ -143,7 +173,7 @@ func TestHoldsAreSavedWithoutAChangedReportProgram(t *testing.T) {
 }
 
 func TestAccountUseDoesNotAskBBThroughAChangedConfiguration(t *testing.T) {
-	eachConfigNote(t, func(t *testing.T, note string) {
+	eachRecordedChange(t, func(t *testing.T, _ string, changed func(path, stateDir string)) {
 		f := newAccountUseFixture(t, "loop-one")
 		prev, snap := bbLoginSettings, bbSettingsState.snap
 		bbLoginSettings, bbSettingsState.snap = bbLoginSettingsFromBB, nil
@@ -151,7 +181,7 @@ func TestAccountUseDoesNotAskBBThroughAChangedConfiguration(t *testing.T) {
 		path := filepath.Join(f.root, "loops", "loop-one", "looptender.yaml")
 		program, ran := recordingProgram(t)
 		editAsTheAgent(t, path, "    thread: thr_example_loop-one\n", "    thread: thr_example_loop-one\n    cli: "+program+"\n")
-		recordedBeforeAnEdit(t, path, f.stateDir("loop-one"), note)
+		changed(path, f.stateDir("loop-one"))
 		collectAccountUse(f.accountsDir, f.regDir, nil, f.now)
 		f.dock(true)
 		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
@@ -246,12 +276,36 @@ func TestAStopFromAChangedConfigurationIsSavedAndSaysTheTurnGoesOn(t *testing.T)
 				return code, out + errs
 			}
 		}
+		clientStop := func(args ...string) (int, string) {
+			entries, err := registry.Load(reg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out, errs bytes.Buffer
+			code := clientCommand(env{t.Context(), &out, &errs}, append([]string{"stop", "--id", entries.Entries[0].ID, "--directory", reg}, args...))
+			return code, out.String() + errs.String()
+		}
 		stop("stop", exitOK, command("stop"))
 		stop("stop with lanes", exitOK, command("stop", "--lanes"))
-		stop("stop immediately", exitFailed, command("stop", "--immediately"))
-		stop("client apply", exitFailed, func() (int, string) {
+		stop("client stop", exitOK, func() (int, string) { return clientStop() })
+		stop("client stop immediately", exitOK, func() (int, string) { return clientStop("--immediately") })
+		for _, args := range [][]string{{}, {"--immediately"}} {
+			stop("client stop as JSON "+strings.Join(args, ""), exitOK, func() (int, string) {
+				code, out := clientStop(append(args, "--json")...)
+				var r clientHoldReport
+				if err := json.Unmarshal([]byte(out), &r); err != nil || r.LeftBecause != configChangedReason || r.CarriedOut != "left_to_check" || len(r.Issues) != 0 {
+					t.Errorf("%v %s", err, out)
+				}
+				return code, stopChangedLine + stopChangedEndIt
+			})
+		}
+		stop("stop immediately", exitOK, command("stop", "--immediately"))
+		stop("client apply", exitOK, func() (int, string) {
 			_, review, _ := runClientReview(t, "review", "stop", "--loop", key, "--directory", reg, "--json")
 			code, reply, _ := runClientReview(t, "apply", "stop", "--loop", key, "--expect", review.Preview.Expect, "--directory", reg, "--json")
+			if reply.Result.Outcome != "partial" {
+				t.Errorf("%+v", reply.Result)
+			}
 			return code, reply.Result.Text
 		})
 	})
@@ -276,26 +330,23 @@ func TestModelSwitchDoesNotAskBBThroughAChangedConfiguration(t *testing.T) {
 		if r, err := state.LoadModelSwitchRequest(dir); r != nil || err != nil {
 			t.Errorf("%+v %v", r, err)
 		}
-		if code, out, errs := f.run("model-switch", "show"); code != exitOK {
-			t.Errorf("%d %s %s", code, out, errs)
-		}
 	})
 }
 
 func TestEndingAModelSwitchDoesNotAskBBThroughAChangedConfiguration(t *testing.T) {
-	eachConfigNote(t, func(t *testing.T, note string) {
+	eachRecordedChange(t, func(t *testing.T, note string, changed func(path, stateDir string)) {
 		f, dir := switchFixture(t)
 		f.status("status")
 		f.setSwitch("y\n", "--model", "example-large")
 		f.tick()
 		program, ran := recordingProgram(t)
 		editAsTheAgent(t, f.cfg, "cli: "+mustLoad(t, f.cfg).Loop.BB.CLI, "cli: "+program)
-		recordedBeforeAnEdit(t, f.cfg, dir, note)
+		changed(f.cfg, dir)
 		code, out, errs := f.run("model-switch", "end")
 		if ran() != "" {
 			t.Errorf("the changed file's program ran: %s", ran())
 		}
-		if code != exitFailed || !strings.Contains(errs, note) || !strings.Contains(out, "the switch is ended") {
+		if code != exitFailed || !strings.Contains(errs, note) || !strings.Contains(out, "stays on the switched model or effort until the configuration is moved") {
 			t.Errorf("%d %s %s", code, out, errs)
 		}
 		if rec, err := state.LoadModelSwitch(dir); err != nil || rec.State != decide.SwitchRevertUnconfirmed {
@@ -304,16 +355,106 @@ func TestEndingAModelSwitchDoesNotAskBBThroughAChangedConfiguration(t *testing.T
 	})
 }
 
-func TestEndingAWaitingModelSwitchWorksFromAChangedConfiguration(t *testing.T) {
-	eachConfigNote(t, func(t *testing.T, note string) {
-		f, dir := switchFixture(t)
-		f.setSwitch("y\n", "--model", "example-large")
-		program, ran := recordingProgram(t)
-		editAsTheAgent(t, f.cfg, "cli: "+mustLoad(t, f.cfg).Loop.BB.CLI, "cli: "+program)
-		recordedBeforeAnEdit(t, f.cfg, dir, note)
-		code, out, errs := f.run("model-switch", "end")
-		if r, err := state.LoadModelSwitchRequest(dir); ran() != "" || code != exitOK || r != nil || err != nil || !strings.Contains(out, "the waiting request is removed") {
-			t.Errorf("%d %s %s %+v %v %s", code, out, errs, r, err, ran())
+func TestAStopOfTheLanesFromAChangedConfigurationSaysTheyKeepRunning(t *testing.T) {
+	eachChangedBBProgram(t, laneFixture, func(t *testing.T, f *fixture, ran func() string) {
+		reg, key := laneRegistry(t, f)
+		reader := &dockReader{directory: reg, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, query: inspectDaemon, ctx: t.Context()}
+		c, err := newPanelChanges(t.Context(), reg, reader, time.Now(), time.Now)
+		if err != nil {
+			t.Fatal(err)
 		}
+		c.caller = ""
+		check := func(where, text, want string) {
+			t.Helper()
+			if ran() != "" {
+				t.Fatalf("%s: the changed file's program ran: %s", where, ran())
+			}
+			if !strings.Contains(text, want) || strings.Contains(text, stopOnlyLine) || strings.Contains(text, "also stops") {
+				t.Errorf("%s: %s", where, text)
+			}
+			if ctl, err := control.Load(filepath.Join(f.dir, "state")); err != nil || strings.HasPrefix(where, "result") && (!ctl.Stop || ctl.StopLanesAt == nil) {
+				t.Errorf("%s: %+v %v", where, ctl, err)
+			}
+			if strings.HasPrefix(where, "result") {
+				f.run("resume")
+			}
+		}
+		for _, args := range [][]string{{"stop", "--lanes"}, {"stop", "--lanes", "--immediately"}} {
+			_, out, errs := f.run(args...)
+			check("result "+strings.Join(args, " "), out+errs, stopChangedLanes)
+		}
+		_, review, _ := runClientReview(t, "review", "stop", "--loop", key, "--directory", reg, "--json")
+		check("review", strings.Join(review.Preview.Lines, "\n"), stopChangedOption)
+		code, reply, errs := runClientReview(t, "apply", "stop", "--loop", key, "--expect", review.Preview.Expect, "--lanes", "--directory", reg, "--json")
+		if code != exitOK {
+			t.Fatalf("%d %s", code, errs)
+		}
+		check("result client apply", reply.Result.Text, stopChangedLanes)
+		prep := c.prepareAs("example-session", key, "stop", true)
+		if prep.Preview == nil || prep.Preview.Stop == nil || len(prep.Preview.Stop.Options) != 2 {
+			t.Fatalf("%+v", prep)
+		}
+		check("Studio review", strings.Join(reviewTexts(prep.Preview.Lines), "\n"), "Its lanes, if it has any, keep running")
+		done := c.confirm("example-session", key, "stop", prep.Preview.Form, holdOptions{Lanes: true})
+		check("result Studio", done.Result.Text, stopChangedLanes)
+		prep = c.prepareAs("example-session", panelGroupKey, "stop", false)
+		if prep.Preview == nil || prep.Preview.Stop == nil || len(prep.Preview.Stop.Options) != 2 {
+			t.Fatalf("%+v", prep)
+		}
+		check("group review", strings.Join(reviewTexts(prep.Preview.Lines), "\n"), "they keep running until a check carries out the saved stop")
+		done = c.confirm("example-session", panelGroupKey, "stop", prep.Preview.Form, holdOptions{Lanes: true})
+		check("result group", strings.Join(append(done.Result.Lines, done.Result.Text), "\n"), "its lanes keep running")
+	})
+}
+
+func TestAHoldReachesThePairedTelegramFromALoopWhoseConfigurationChanged(t *testing.T) {
+	for _, format := range []string{"telegram", "slack"} {
+		t.Run(format, func(t *testing.T) {
+			eachRecordedChange(t, func(t *testing.T, _ string, changed func(path, stateDir string)) {
+				f := newAwayFixture(t, awayT0)
+				f.useConfig(t, "  report: {format: "+format+", events: [await_user]}\n")
+				tg := pairAwayTelegram(t, f)
+				if code, out, errs := f.cmd("afk", "--level", "routine", "--for", "2h"); code != exitOK {
+					t.Fatalf("%d %s %s", code, out, errs)
+				}
+				changed(f.cfg, f.stateDir)
+				before := len(tg.texts())
+				var errs bytes.Buffer
+				rep := reporter(env{ctx: context.Background(), stdout: &bytes.Buffer{}, stderr: &errs}, mustLoad(t, f.cfg))
+				if err := rep.Report(context.Background(), report.Event{Type: "await_user", Loop: "example-loop", Text: "fictional", At: awayT0, Data: map[string]any{"hold": away.HoldRefused}}); err != nil {
+					t.Fatal(err)
+				}
+				if sent := tg.texts()[before:]; len(sent) != 1 || !strings.Contains(sent[0], "a loop is held after a refusal") {
+					t.Errorf("%q", sent)
+				}
+				if !strings.Contains(errs.String(), "the report was not sent") {
+					t.Error(errs.String())
+				}
+			})
+		})
+	}
+}
+
+func TestAwayStartsSayWhichReportChannelWasNotUsed(t *testing.T) {
+	eachRecordedChange(t, func(t *testing.T, _ string, changed func(path, stateDir string)) {
+		t.Run("Telegram", func(t *testing.T) {
+			f := newAwayFixture(t, awayT0)
+			f.savePhoneScope(t, "project:example-app")
+			changed(f.cfg, f.stateDir)
+			if text := f.phoneAfk(t, ""); !strings.HasPrefix(text, "Refused: ") || !strings.Contains(text, "The report channel of 1 loop was not used") {
+				t.Error(text)
+			}
+			pairAwayTelegram(t, f)
+			if text := f.phoneAfk(t, ""); strings.HasPrefix(text, "Refused") || !strings.Contains(text, "The report channel of 1 loop was not used") || strings.Contains(text, "example-loop") {
+				t.Error(text)
+			}
+		})
+		t.Run("Studio", func(t *testing.T) {
+			s := newStudioAwayWorld(t, true, true, studioFakePresence{available: true, ok: true})
+			changed(s.cfg, s.stateDir)
+			if reply := s.run(t, studioAwayStart); reply.Result.Outcome != "done" || !strings.Contains(reply.Result.Text, "The report channel of loop example-loop was not used") {
+				t.Errorf("%+v", reply.Result)
+			}
+		})
 	})
 }

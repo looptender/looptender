@@ -979,7 +979,11 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 		}
 		return panelResult{Outcome: outcome, Text: text}
 	case r.ControlSave == "confirmed" && action == "stop" && r.LeftBecause == configChangedReason:
-		return panelResult{Outcome: "partial", Text: stopChangedLine + " " + stopChangedEndIt + " " + stopChangedMove}
+		text := stopChangedLine + " " + stopChangedEndIt
+		if r.Lanes != nil {
+			text += " " + stopChangedLanes
+		}
+		return panelResult{Outcome: "partial", Text: text + " " + stopChangedMove}
 	case r.ControlSave == "confirmed" && action == "stop" && r.LeftBecause != "":
 		text := "Stop requested: " + map[string]string{
 			"check_running":   "a check of this loop was running, so that check or the next one carries it out.",
