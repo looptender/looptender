@@ -1523,7 +1523,7 @@ unsafe/saved-session conflict fences are weakened.
 
 The [process example](adapters.md#staging-a-fictional-process-in-a-checkout) exercises the same cases with a test wrapper in the checkout. Its negative control substitutes ordinary idle for structured waiting on a fresh subject. Both the waiting case and the check of the declaration must reject the substitution. The CLI remains limited to checking status.
 
-[Sessionpipe observation](../internal/adapter/conformance/sessionpipe_test.go) runs four shared cases and checks the structured waiting declaration against private fictional tier-0 events. The negative control replaces permission attention with idle attention and requires the waiting case to fail. The observation fixture skips eleven other cases.
+[Sessionpipe observation](../internal/adapter/conformance/sessionpipe_test.go) runs five shared cases and checks the structured waiting and structured errors declarations against private fictional events. Four read tier-0 events only. The fifth, `structured-errors-only`, runs with a fictional tier-1 limits file beside the tier-0 file: a turn that ends with class `rate_limit` reads as rate_limit, and one whose class is a sentence about a limit, or `server_error`, reads as unknown. The negative control replaces permission attention with idle attention and requires the waiting case to fail. The observation fixture skips ten other cases.
 
 Run `go test ./internal/adapter/conformance -run '^TestSessionpipeWakeOnly' -count=1`
 for the separate opt-in `send-once` case. A fictional `sessionpipe ask` receives

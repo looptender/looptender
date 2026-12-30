@@ -265,7 +265,7 @@ Retries itself, fails over itself and schedules itself are vocabulary for agents
 | Antigravity | protocol session (ACP over stdio) | exact session (`session/resume`) | inside `session/prompt` | owned process | no · yes (permission hold) · no |
 | BB | host thread | the configured thread | stdin of `bb thread tell` | `bb thread stop` | yes · yes · yes |
 | Generic process | status commands | the resume command's | stdin | the stop command, if configured | yes · yes · no |
-| Sessionpipe | observed events | none | none (opt-in wake only) | none | no · yes · no |
+| Sessionpipe | observed events | none | none (opt-in wake only) | none | yes (opt-in tier-1 limits file only) · yes · yes (opt-in tier-1 limits file only) |
 | Agent defined in configuration | turn per process | as declared | as declared | as declared | as declared |
 
 Continuity is declared operation by operation, each `supported`, `unsupported` or `not-established`: same-session continuation, attaching to a conversation looptender did not start, explicit transfer (BB only), a structured successor link (BB's handoff into a new thread) and host coordination of lanes (BB only). A declaration grants nothing: controls, holds, budgets, ownership and every rule above still apply, and a refusal or restriction never moves work whatever a contract says. A session identity in a contract is never an owner; a non-BB coordinator's authority comes from its loop's local claim, not from its runner session.

@@ -20,8 +20,10 @@ import (
 )
 
 type sessionpipeRig struct {
-	file   string
-	events map[Situation]string
+	file    string
+	events  map[Situation]string
+	limits  string
+	classes map[Situation]string
 }
 
 func (r sessionpipeRig) Supports(s Situation) bool {
@@ -31,12 +33,17 @@ func (r sessionpipeRig) Supports(s Situation) bool {
 
 func (r sessionpipeRig) Sent() ([]Sent, error)                         { panic("observation only") }
 func (r sessionpipeRig) Settle(context.Context, adapter.Adapter) error { return nil }
-func (r sessionpipeRig) CodedClass() decide.ErrorClass                 { panic("no tier-0 error classes") }
+func (r sessionpipeRig) CodedClass() decide.ErrorClass                 { return decide.ErrRateLimit }
 func (r sessionpipeRig) ReportedSession() string                       { panic("no resume") }
 
 func (r sessionpipeRig) Stage(_ context.Context, _ adapter.Adapter, s Situation) error {
 	if !r.Supports(s) {
 		return fmt.Errorf("unsupported situation %q", s)
+	}
+	if lines, ok := r.classes[s]; ok {
+		if err := os.WriteFile(r.limits, []byte(lines), 0o600); err != nil {
+			return err
+		}
 	}
 	return os.WriteFile(r.file, []byte(r.events[s]), 0o600)
 }
@@ -45,15 +52,24 @@ func sessionpipeRun(t *testing.T, waitingKind string) *run {
 	return newSessionpipeRun(t, waitingKind, "")
 }
 
+func sessionpipeLimitsRun(t *testing.T) *run {
+	return buildSessionpipeRun(t, "permission", "", true)
+}
+
 func newSessionpipeRun(t *testing.T, waitingKind, cli string) *run {
+	return buildSessionpipeRun(t, waitingKind, cli, false)
+}
+
+func buildSessionpipeRun(t *testing.T, waitingKind, cli string, limits bool) *run {
 	t.Helper()
 	dir := t.TempDir()
 	const id = "12345678-1234-4123-8123-123456789abc"
 	at := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	event := func(seq int, typ, data string) string {
-		return fmt.Sprintf(`{"protocol":1,"tier":0,"id":"01JD000000000000000000000%d","type":%q,"time":%q,"harness":{"name":"claude-code","version":"2.1.0"},"session":{"id":%q,"seq":%d,"machine":"example-machine"},"privacy":{"rulesets":[],"pii":false},"data":%s}`+"\n",
-			seq, typ, at.Format("2006-01-02T15:04:05.000Z"), id, seq, data)
+	eventAt := func(tier, seq int, typ, data string) string {
+		return fmt.Sprintf(`{"protocol":1,"tier":%d,"id":"01JD000000000000000000000%d","type":%q,"time":%q,"harness":{"name":"claude-code","version":"2.1.0"},"session":{"id":%q,"seq":%d,"machine":"example-machine"},"privacy":{"rulesets":[],"pii":false},"data":%s}`+"\n",
+			tier, seq, typ, at.Add(time.Duration(seq)*time.Second).Format("2006-01-02T15:04:05.000Z"), id, seq, data)
 	}
+	event := func(seq int, typ, data string) string { return eventAt(0, seq, typ, data) }
 	idle := event(1, "session.started", `{"source":"startup"}`)
 	active := idle + event(2, "turn.started", `{"turn_id":"turn-1","submitted_by":"user"}`)
 	rig := sessionpipeRig{file: filepath.Join(dir, "events.jsonl"), events: map[Situation]string{
@@ -63,6 +79,34 @@ func newSessionpipeRun(t *testing.T, waitingKind, cli string) *run {
 		Garbage: "{broken\n",
 	}}
 	agent := config.Agent{Adapter: "sessionpipe", Sessionpipe: &config.Sessionpipe{Session: "claude-code:" + id, EventsFile: rig.file}}
+	if limits {
+		rig.limits = filepath.Join(dir, "limits.jsonl")
+		if err := os.WriteFile(rig.limits, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		agent.Sessionpipe.LimitsFile = rig.limits
+		rig.classes = map[Situation]string{}
+		zero, one := active, eventAt(1, 1, "session.started", `{"source":"startup"}`)+eventAt(1, 2, "turn.started", `{"turn_id":"turn-1","prompt_chars":40}`)
+		seq := 3
+		for _, failed := range []struct {
+			situation Situation
+			class     string
+		}{
+			{FailedCoded, "rate_limit"},
+			{FailedProse, "The usage limit was reached. Try again later."},
+			{FailedUnmapped, "server_error"},
+		} {
+			if failed.situation != FailedCoded {
+				zero += event(seq, "turn.started", `{"submitted_by":"user"}`)
+				one += eventAt(1, seq, "turn.started", `{"prompt_chars":40}`)
+				seq++
+			}
+			zero += event(seq, "turn.ended", `{"reason":"error"}`)
+			one += eventAt(1, seq, "turn.ended", fmt.Sprintf(`{"reason":"error","error":%q}`, failed.class))
+			seq++
+			rig.events[failed.situation], rig.classes[failed.situation] = zero, one
+		}
+	}
 	state := filepath.Join(dir, "state")
 	s := Subject{Name: agent.Adapter, Declared: declaredBy(t, agent.Adapter), Rig: rig, CallLimit: 2 * time.Second, StateDir: state}
 	if cli != "" {
@@ -107,6 +151,11 @@ func TestSessionpipeObservation(t *testing.T) {
 				t.Fatalf("%s: %v", c.id, err)
 			}
 			verdict[c.id] = Pass
+		case "structured-errors-only":
+			if err := c.run(sessionpipeLimitsRun(t)); err != nil {
+				t.Fatalf("%s: %v", c.id, err)
+			}
+			verdict[c.id] = Pass
 		default:
 			verdict[c.id] = Skipped
 		}
@@ -117,7 +166,7 @@ func TestSessionpipeObservation(t *testing.T) {
 	want := map[string]Outcome{
 		"one-state": Pass, "known-situations": Pass, "never-guess": Pass,
 		"waiting-on-person": Pass, "declared-matches": Pass,
-		"structured-errors-only": Skipped, "failed-is-not-healthy": Skipped,
+		"structured-errors-only": Pass, "failed-is-not-healthy": Skipped,
 		"send-once": Skipped, "send-while-working": Skipped, "observe-during-send": Skipped,
 		"state-unwritable": Skipped, "exact-resume": Skipped, "hang-is-cut": Skipped,
 		"stop-own-work": Skipped, "bounded-output": Skipped, "writes-stay-inside": Skipped,
