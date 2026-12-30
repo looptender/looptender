@@ -31,6 +31,7 @@ import (
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/telegram"
 	"gopkg.in/yaml.v3"
@@ -1394,7 +1395,7 @@ var studioCoordinatorLoopKeys = map[string][]string{
 }
 
 func studioCoordinatorRawProblem(path, report string) error {
-	raw, err := os.ReadFile(path)
+	raw, err := snapshot.ReadRegular(path)
 	if err != nil {
 		return err
 	}

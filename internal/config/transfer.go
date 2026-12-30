@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	snapfile "github.com/looptender/looptender/internal/snapshot"
 	"gopkg.in/yaml.v3"
 )
 
@@ -140,7 +141,7 @@ func (c *Config) sourceDoc() (*yaml.Node, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, bad
 	}
-	f, err := os.Open(c.source.path)
+	f, err := snapfile.OpenRegular(c.source.path)
 	if err != nil {
 		return nil, bad
 	}

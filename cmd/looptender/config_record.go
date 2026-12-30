@@ -440,7 +440,7 @@ func configFileChanged(path string) (*configRecord, bool) {
 		if f.Role == configFileRole {
 			f.Path = path
 		}
-		raw, err := os.ReadFile(f.Path)
+		raw, err := snapshot.ReadRegular(f.Path)
 		if errors.Is(err, os.ErrNotExist) {
 			r.gone = true
 			return true
@@ -462,7 +462,7 @@ func closedFile(path string) bool {
 	if err != nil || !info.Mode().IsRegular() {
 		return true
 	}
-	f, err := os.Open(path)
+	f, err := snapshot.OpenRegular(path)
 	if err == nil {
 		f.Close()
 	}

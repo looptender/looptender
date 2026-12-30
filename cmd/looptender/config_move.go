@@ -16,6 +16,7 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 const configUsage = "usage: looptender config move -c looptender.yaml --to DIR [--json]"
@@ -252,7 +253,7 @@ func planConfigCopies(cfg *config.Config, dir string, writable serviceFolders) (
 		if c.data != nil {
 			continue
 		}
-		raw, err := os.ReadFile(c.from)
+		raw, err := snapshot.ReadRegular(c.from)
 		if err == nil {
 			switch c.from {
 			case path:
