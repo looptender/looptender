@@ -764,7 +764,7 @@ Where only some hosts can be reached (a virtual machine or container with an all
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `check` | `on` | `off` disables the check; nothing is gated. Quote the value, since YAML reads bare `on` and `off` as booleans. |
-| `url` | none | An `http` or `https` URL with a host that answers a GET itself when the network is up. Any status counts except a redirect or `511`; redirects are not followed. With neither `url` nor `command`, the `LOOPTENDER_NET_PROBE` (a shell command line) and `LOOPTENDER_NET_PROBE_URL` [variables](#environment-variables) apply, then `https://api.github.com/zen`. |
+| `url` | none | An `http` or `https` URL with a host that answers a GET itself when the network is up. Any status counts except a redirect or `511`; redirects are not followed. Each check opens a new connection. With neither `url` nor `command`, the `LOOPTENDER_NET_PROBE` (a shell command line) and `LOOPTENDER_NET_PROBE_URL` [variables](#environment-variables) apply, then `https://api.github.com/zen`. |
 | `command` | none | An argv whose exit 0 means online. Set this or `url`, not both. |
 | `timeout` | `8s` | Between `1s` and `30s`. It applies to every kind of check. |
 | `verify_after` | `1h` | Once the check has failed this long, ask the provider directly with one probe and attempt a `network_wait` report; then again after twice as long each time, up to a week. If the probe passes or is refused with `rate_limit` or `overloaded`, the check is set aside for that outage. At least `1m`. |
