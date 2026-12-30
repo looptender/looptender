@@ -161,9 +161,65 @@ func TestGrokACPGateAuthenticatesOnlyWhenTheOpenSaysSignInIsNeeded(t *testing.T)
 		t.Fatalf("a refused sign-in: %+v %v", got, err)
 	}
 	two := strings.Replace(grokInit, `[{"id":"grok.com","name":"Example sign-in"}]`, `[{"id":"grok.com","name":"A"},{"id":"other","name":"B"}]`, 1)
-	got, err, written = grokExchange(t, "", optIn, two, opened)
-	if err == nil || got.SignInNeeded || strings.Contains(written, "authenticate") {
-		t.Fatalf("two sign-in methods are never chosen between, and are not a sign-in failure: %+v %v", got, err)
+	got, err, written = grokExchange(t, "", optIn, two, grokAuthNeeded, grokAuthOK, opened, grokPromptOK)
+	if err == nil || got.SignInNeeded || got.TurnReturned || strings.Join(methodsSent(t, written), ",") != "initialize,session/new" {
+		t.Fatalf("two sign-in methods are never chosen between, and are not a sign-in failure: %+v %v %q", got, err, written)
+	}
+}
+
+func grokInit116(methods, defaultMethod string) string {
+	return `{"jsonrpc":"2.0","id":"keepgoing-init","result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true,"embeddedContext":true},"mcpCapabilities":{"http":true,"sse":true},"sessionCapabilities":{"list":{},"resume":{},"close":{}},"auth":{},"_meta":{}},"authMethods":[` + methods + `],"_meta":{"agentVersion":"0.0.0-fictional","defaultAuthMethodId":` + defaultMethod + `,"modelState":{"currentModelId":"grok-example","availableModels":[{"modelId":"grok-example","name":"Example"}]}}}}`
+}
+
+func TestGrokACPGateFollowsTheLoginStatesOfGrok116(t *testing.T) {
+	const (
+		browser = `{"id":"grok.com","name":"Example sign-in","description":"Fictional"}`
+		cached  = `{"id":"cached_token","name":"Example cached sign-in","description":"Fictional"}`
+		tagged  = `{"id":"grok.com","name":"Example sign-in","description":"Fictional","_meta":{"external_provider":true}}`
+	)
+	opened := grokOpened(grokSession, "grok-example")
+	for _, tc := range []struct {
+		name   string
+		init   string
+		answer string
+		sent   string
+		turn   bool
+		signIn bool
+	}{
+		{"no login", grokInit116(browser, "null"), grokAuthNeeded, "initialize,session/new", false, true},
+		{"a token command and no login file", grokInit116(tagged, "null"), grokAuthNeeded, "initialize,session/new", false, true},
+		{"a token command and a login file", grokInit116(cached+","+tagged, `"cached_token"`), opened, "initialize,session/new,session/prompt", true, false},
+		{"a stored login file", grokInit116(cached+","+browser, `"cached_token"`), opened, "initialize,session/new,session/prompt", true, false},
+		{"several methods and sign-in needed", grokInit116(cached+","+browser, `"cached_token"`), grokAuthNeeded, "initialize,session/new", false, false},
+	} {
+		for _, want := range []GrokACPSettings{{Model: "grok-example"}, {Model: "grok-example", Authenticate: true}} {
+			if tc.signIn && want.Authenticate {
+				continue
+			}
+			frames := []string{tc.init, grokSetup, tc.answer, grokPromptOK}
+			if !tc.turn {
+				frames = []string{tc.init, grokSetup, tc.answer, grokAuthOK, opened, grokPromptOK}
+			}
+			got, err, written := grokExchange(t, "", want, frames...)
+			if got.TurnReturned != tc.turn || (err == nil) != tc.turn || got.SignInNeeded != tc.signIn || strings.Join(methodsSent(t, written), ",") != tc.sent {
+				t.Errorf("%s (authenticate %v): %+v err=%v sent=%v", tc.name, want.Authenticate, got, err, methodsSent(t, written))
+			}
+		}
+	}
+	for name, methods := range map[string]string{
+		"an empty id":                    cached + `,{"id":"","name":"B"}`,
+		"an id that is not a string":     cached + `,{"id":7,"name":"B"}`,
+		"a method that is not an object": cached + `,"grok.com"`,
+		"no id":                          cached + `,{"name":"B"}`,
+	} {
+		got, err, written := grokExchange(t, "", GrokACPSettings{}, grokInit116(methods, `"cached_token"`), opened, grokPromptOK)
+		if err == nil || got.TurnReturned || strings.Join(methodsSent(t, written), ",") != "initialize" {
+			t.Errorf("%s: %+v err=%v sent=%v", name, got, err, methodsSent(t, written))
+		}
+	}
+	many := strings.Repeat(cached+",", grokACPAuthMethodLimit) + browser
+	if got, err, _ := grokExchange(t, "", GrokACPSettings{}, grokInit116(many, `"cached_token"`), opened, grokPromptOK); err == nil || got.TurnReturned {
+		t.Errorf("more methods than the limit: %+v %v", got, err)
 	}
 }
 
