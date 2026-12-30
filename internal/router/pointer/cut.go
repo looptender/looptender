@@ -59,13 +59,20 @@ func onlyInserted(cuts []Cut) bool {
 	return true
 }
 
-func restore(settings []byte, rec Record) ([]byte, bool) {
+func within(cuts []Cut, size int) bool {
 	end := 0
-	for _, c := range rec.Inserted {
-		if c.At < end || c.Len < 0 || c.At+c.Len > len(settings) {
-			return nil, false
+	for _, c := range cuts {
+		if c.At < end || c.At > size || c.Len < 0 || c.Len > size-c.At {
+			return false
 		}
 		end = c.At + c.Len
+	}
+	return true
+}
+
+func restore(settings []byte, rec Record) ([]byte, bool) {
+	if !within(rec.Inserted, len(settings)) {
+		return nil, false
 	}
 	out := uncut(settings, 0, rec.Inserted)
 	return out, digest(out) == rec.OriginalDigest
@@ -84,11 +91,11 @@ func WithoutCopy(settings []byte, rec Record) Record {
 	if !rec.Unpointed {
 		_, at, err := env(settings)
 		if err != nil {
-			return next
+			return rec
 		}
 		headers, _, err := value(settings, at, KeyHeaders)
 		if err != nil {
-			return next
+			return rec
 		}
 		secret = secretIn(headers)
 	}
@@ -96,8 +103,8 @@ func WithoutCopy(settings []byte, rec Record) Record {
 	if err == nil && rec.Unpointed {
 		again, made, err = Unpoint(again, made)
 	}
-	if err != nil || !bytes.Equal(again, settings) {
-		return next
+	if err != nil || made.OriginalDigest == "" || !bytes.Equal(again, settings) {
+		return rec
 	}
 	next.Pointed, next.OriginalDigest, next.Inserted = made.Pointed, made.OriginalDigest, made.Inserted
 	return next

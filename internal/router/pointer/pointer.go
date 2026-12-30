@@ -313,7 +313,10 @@ func Unpoint(settings []byte, rec Record) ([]byte, Record, error) {
 		next.Written = digest(out)
 	default:
 		next.Pointed = digest(out)
-		if cuts := track(track(rec.Inserted, settings, base), base, out); rec.OriginalDigest != "" && onlyInserted(cuts) {
+		if rec.OriginalDigest == "" || !within(rec.Inserted, len(settings)) {
+			break
+		}
+		if cuts := track(track(rec.Inserted, settings, base), base, out); onlyInserted(cuts) {
 			next.OriginalDigest, next.Inserted = rec.OriginalDigest, cuts
 		}
 	}

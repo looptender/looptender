@@ -3,6 +3,7 @@ package pointer
 import (
 	"encoding/base64"
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 )
@@ -64,11 +65,20 @@ func TestARecordHoldsNoValueOfTheSettings(t *testing.T) {
 		}
 	}
 	for name, spoil := range map[string]func(*Record){
-		"another digest":       func(r *Record) { r.OriginalDigest = digest([]byte("other")) },
-		"a range past the end": func(r *Record) { r.Inserted = []Cut{{At: len(direct) - 1, Len: 9}} },
-		"ranges out of order":  func(r *Record) { r.Inserted = []Cut{{At: 9, Len: 9}, {At: 1, Len: 1}} },
-		"no ranges":            func(r *Record) { r.Inserted, r.OriginalDigest = nil, "" },
+		"another digest":         func(r *Record) { r.OriginalDigest = digest([]byte("other")) },
+		"a range past the end":   func(r *Record) { r.Inserted = []Cut{{At: len(direct) - 1, Len: 9}} },
+		"ranges out of order":    func(r *Record) { r.Inserted = []Cut{{At: 9, Len: 9}, {At: 1, Len: 1}} },
+		"a length past any file": func(r *Record) { r.Inserted = []Cut{{At: 3, Len: math.MaxInt}} },
+		"a negative place":       func(r *Record) { r.Inserted = []Cut{{At: -4, Len: 2}} },
+		"no ranges":              func(r *Record) { r.Inserted, r.OriginalDigest = nil, "" },
 	} {
+		early := rec
+		spoil(&early)
+		if again, next, err := Unpoint(pointed, early); err != nil || string(again) != string(direct) {
+			t.Errorf("%s, before Unpoint: %v\n%s", name, err, again)
+		} else if out, _, err := Remove(again, next); err != nil || string(out) != keyedSettings {
+			t.Errorf("%s, after Unpoint: %v\n%s", name, err, out)
+		}
 		bad := rec2
 		spoil(&bad)
 		out, absent, err := Remove(direct, bad)
@@ -111,5 +121,39 @@ func TestAnEarlierRecordStillRestores(t *testing.T) {
 	}
 	if out, _, err := Remove(direct, rec); err != nil || string(out) != keyedSettings {
 		t.Fatalf("after Unpoint: %v\n%s", err, out)
+	}
+}
+
+func TestAnEarlierRecordIsKeptWhenOnlyItsCopyRestoresTheFile(t *testing.T) {
+	for name, was := range map[string]string{
+		"a blank line between headers": `"X-Example: made-up-header\n\nX-Other: 1"`,
+		"an escaped letter":            `"X-Example: made-up-h\u00e9ader"`,
+		"an escaped slash":             `"X-Example: made-up\/header"`,
+	} {
+		original := strings.Replace(keyedSettings, `"X-Example: made-up-header"`, was, 1)
+		var headers string
+		if err := json.Unmarshal([]byte(was), &headers); err != nil {
+			t.Fatal(err)
+		}
+		written := string(quoted(strings.Join(append(withoutOurs(headers), headerLine(made.Secret)), "\n")))
+		pointed := strings.Replace(keyedPointed, `"X-Example: made-up-header\nX-Looptender-Client: made-up-client-secret"`, written, 1)
+		direct := strings.NewReplacer(made.BaseURL, ProviderURL, made.Secret, Unpointed).Replace(pointed)
+		for _, c := range []struct {
+			settings  string
+			unpointed bool
+		}{{pointed, false}, {direct, true}} {
+			next := WithoutCopy([]byte(c.settings), earlierRecord(t, original, c.settings, c.unpointed))
+			if out, absent, err := Remove([]byte(c.settings), next); err != nil || absent || string(out) != original {
+				t.Errorf("%s, unpointed %v: %v\n%s\nwant\n%s", name, c.unpointed, err, out, original)
+			}
+		}
+		out, rec, err := Point([]byte(original), made)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantNoCopy(t, name, rec)
+		if back, _, err := Remove(out, rec); err != nil || string(back) != original {
+			t.Errorf("%s, pointed by this build: %v\n%s", name, err, back)
+		}
 	}
 }
