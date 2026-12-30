@@ -220,6 +220,8 @@ type panelPreview struct {
 	Refused   string       `json:"refused"`
 	Stop      *stopChoices `json:"stop,omitempty"`
 
+	configChanged bool
+
 	LoopsAtLimit []studioReviewAtLimit `json:"loopsAtLimit,omitempty"`
 }
 
@@ -596,8 +598,10 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 	reach, stopNow := supervise.StopReachUnknown, false
 	if action == "stop" {
 		if cfg, ok := clientConfig(entry); ok {
-			reach = supervise.CurrentStopReach(cfg)
-			stopNow = studioStopsNow(cfg, reach)
+			if _, p.configChanged = configChanged(cfg); !p.configChanged {
+				reach = supervise.CurrentStopReach(cfg)
+				stopNow = studioStopsNow(cfg, reach)
+			}
 			p.Stop, p.Lines = stopChoicesFor(ctx, cfg, p.Lines)
 		}
 	}
@@ -974,6 +978,8 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 			text += " Its history could not record this change."
 		}
 		return panelResult{Outcome: outcome, Text: text}
+	case r.ControlSave == "confirmed" && action == "stop" && r.LeftBecause == configChangedReason:
+		return panelResult{Outcome: "partial", Text: stopChangedLine + " " + stopChangedEndIt + " " + stopChangedMove}
 	case r.ControlSave == "confirmed" && action == "stop" && r.LeftBecause != "":
 		text := "Stop requested: " + map[string]string{
 			"check_running":   "a check of this loop was running, so that check or the next one carries it out.",

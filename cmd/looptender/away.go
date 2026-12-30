@@ -160,6 +160,13 @@ func afkCommand(e env, args []string) int {
 		return exitFailed
 	}
 	r, extended, results, accepted := res.record, res.extended, res.results, res.accepted
+	for _, name := range awayUnusedReports(loops, *r) {
+		to := e.stdout
+		if *asJSON {
+			to = e.stderr
+		}
+		fmt.Fprintf(to, "notice: the report channel of loop %s was not used: its configuration changed or its record cannot be read; `looptender status` says what to do\n", name)
+	}
 	if !res.noChannel && !accepted {
 		fmt.Fprintln(e.stdout, "notice: no channel accepted the start notice, so nobody was told that away mode started")
 		for _, n := range results {

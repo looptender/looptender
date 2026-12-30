@@ -2453,7 +2453,7 @@ var retargetFind = func(ctx context.Context, cli string, p bb.Place, title strin
 	return bb.New(config.BB{CLI: cli}).FindByTitle(ctx, p, title)
 }
 
-func retargetRunsNamedBB(cfg *config.Config, id string) bool {
+func retargetUpdatesBB(cfg *config.Config, id string) bool {
 	agent := cfg.Loop.Agent
 	if c, ok := cfg.FallbackSet.Find(id); ok {
 		agent = c.Agent
@@ -2461,7 +2461,7 @@ func retargetRunsNamedBB(cfg *config.Config, id string) bool {
 	if rec, err := state.LoadModelSwitch(cfg.Loop.StateDir); err == nil {
 		agent = supervise.SwitchedAgent(id, agent, rec, time.Now())
 	}
-	return agent.Adapter == "bb" && agent.BB != nil && agent.BB.CLI != config.DefaultBBCLI && (agent.BB.Model != "" || agent.BB.Reasoning != "")
+	return agent.Adapter == "bb" && agent.BB != nil && (agent.BB.Model != "" || agent.BB.Reasoning != "")
 }
 
 func retarget(e env, cfg *config.Config, id, note string, discardPending bool) int {
@@ -2507,8 +2507,8 @@ func retarget(e env, cfg *config.Config, id, note string, discardPending bool) i
 		return exitUsage
 	}
 	record, changed := configChanged(cfg)
-	if changed && retargetRunsNamedBB(cfg, id) {
-		e.errf("retarget refused: %s Applying the model or effort of route %s runs the BB program the file names; the target is unchanged.", record.note(), id)
+	if changed && retargetUpdatesBB(cfg, id) {
+		e.errf("retarget refused: %s Applying the model or effort of route %s would update a BB thread from that file; the target is unchanged.", record.note(), id)
 		return exitFailed
 	}
 	if in := st.NewThreadIntent; in != nil {

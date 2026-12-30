@@ -42,6 +42,10 @@ func (r stopNowResult) failed(err error) bool {
 
 func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller string) (stopNowResult, error) {
 	r := stopNowResult{CarriedOut: "left_to_check"}
+	if record, changed := configChanged(cfg); changed {
+		r.Why = configChangedReason
+		return r, errors.New(record.note())
+	}
 	deadline := time.Now().Add(wait)
 	var l *lock.Lock
 	for {
@@ -70,11 +74,10 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 	defer l.Release()
 	if err := checkTransferSources(cfg, true); err != nil {
 		r.Why = "sources_changed"
+		if _, changed := configFileChanged(cfg.Path()); changed {
+			r.Why = configChangedReason
+		}
 		return r, err
-	}
-	if record, changed := configChanged(cfg); changed {
-		r.Why = "sources_changed"
-		return r, errors.New(record.note())
 	}
 	if !supervise.StopReachable(cfg) {
 		r.Why = "bb_not_found"
@@ -105,6 +108,13 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 
 func stopCmd(e env, cfg *config.Config, note string, lanes, dropQueued, now bool) int {
 	code := controlCmdLanes(e, cfg, "stop", note, lanes, dropQueued)
+	if _, changed := configChanged(cfg); changed && code == exitOK {
+		printStopNow(e.stdout, cfg, stopNowResult{CarriedOut: "left_to_check", Why: configChangedReason})
+		if now {
+			return exitFailed
+		}
+		return exitOK
+	}
 	if code != exitOK || !now {
 		if code == exitOK && lanes {
 			fmt.Fprintln(e.stdout, "the next check carries out the stop, and stops the lanes")
@@ -120,6 +130,9 @@ func stopCmd(e env, cfg *config.Config, note string, lanes, dropQueued, now bool
 	}
 	r, err := stopNow(e.ctx, cfg, stopNowWait, caller)
 	printStopNow(e.stdout, cfg, r)
+	if r.Why == configChangedReason {
+		return exitFailed
+	}
 	if r.failed(err) {
 		e.errf("stop saved, but not carried out now: %v; the next check carries it out", err)
 		return exitFailed
@@ -128,7 +141,11 @@ func stopCmd(e env, cfg *config.Config, note string, lanes, dropQueued, now bool
 }
 
 func printStopNow(w io.Writer, cfg *config.Config, r stopNowResult) {
-	if r.CarriedOut == "now" {
+	if r.Why == configChangedReason {
+		for _, line := range []string{stopChangedLine, stopChangedEndIt, stopChangedMove, stopChangedEarlier} {
+			fmt.Fprintln(w, line)
+		}
+	} else if r.CarriedOut == "now" {
 		fmt.Fprintf(w, "stop carried out now: %s (%s)\n", r.Action, r.Reason)
 	} else {
 		fmt.Fprintf(w, "stop saved and left to the loop's checks: %s\n", leftBecause(cfg, r.Why))

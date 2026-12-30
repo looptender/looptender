@@ -61,7 +61,7 @@ func TestRetargetDoesNotApplyAModelThroughAChangedConfigurationsProgram(t *testi
 		{"effort", ", reasoning: medium}", "claude-other-account", true, true},
 		{"neither", "}", "claude-other-account", true, false},
 		{"another route", withModel, "codex-main", true, false},
-		{"no program of its own", withModel, "claude-other-account", false, false},
+		{"no program of its own", withModel, "claude-other-account", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			eachConfigNote(t, func(t *testing.T, note string) {

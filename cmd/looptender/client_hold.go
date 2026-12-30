@@ -93,6 +93,8 @@ func clientHoldCommand(e env, args []string) int {
 			if r.Lanes != nil && r.Lanes.Result != nil {
 				fmt.Fprintln(e.stdout, describeLaneStop(*r.Lanes.Result))
 			}
+		case r.ControlSave == "confirmed" && r.LeftBecause == configChangedReason:
+			fmt.Fprintln(e.stdout, stopChangedLine, stopChangedEndIt, stopChangedMove, stopChangedEarlier)
 		case r.ControlSave == "confirmed" && r.LeftBecause != "":
 			fmt.Fprintf(e.stdout, "Stop saved and left to the loop's checks: %s.\n", r.LeftBecause)
 		case r.ControlSave == "confirmed":
@@ -230,6 +232,11 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 	}
 	if operation == "stop" && r.CarriedOut == "" {
 		r.CarriedOut = "left_to_check"
+		if stopCfg != nil {
+			if _, changed := configChanged(stopCfg); changed {
+				r.LeftBecause = configChangedReason
+			}
+		}
 		if opts.Lanes {
 			r.Lanes = &clientLanes{Requested: true}
 		}

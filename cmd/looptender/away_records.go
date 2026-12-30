@@ -116,6 +116,19 @@ func awayTelegramChannel() (awayChannel, bool) {
 	}}, true
 }
 
+func awayUnusedReports(loops []awayLoopRef, r away.Record) []string {
+	var names []string
+	for _, l := range loops {
+		if l.cfg == nil || l.cfg.Loop.Report == nil || awayChannelNames[l.cfg.Loop.Report.Format] == "" || !r.InScope(l.key, l.entry.Loop) {
+			continue
+		}
+		if _, changed := configChanged(l.cfg); changed {
+			names = append(names, l.entry.Loop)
+		}
+	}
+	return names
+}
+
 func awayChannels(loops []awayLoopRef, r away.Record) []awayChannel {
 	seen := map[string]bool{}
 	var out []awayChannel
@@ -125,6 +138,9 @@ func awayChannels(loops []awayLoopRef, r away.Record) []awayChannel {
 	}
 	for _, l := range loops {
 		if l.cfg == nil || l.cfg.Loop.Report == nil || !r.InScope(l.key, l.entry.Loop) {
+			continue
+		}
+		if _, changed := configChanged(l.cfg); changed {
 			continue
 		}
 		format := l.cfg.Loop.Report.Format

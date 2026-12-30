@@ -863,9 +863,25 @@ func splitPositional(args []string) ([]string, []string) {
 	return pos, args
 }
 
+type unsentReport struct {
+	e      env
+	events *config.Report
+	note   string
+}
+
+func (u unsentReport) Report(_ context.Context, ev report.Event) error {
+	if u.events.ReportsEvent(ev.Type) {
+		u.e.errf("warning: the report was not sent: %s", u.note)
+	}
+	return nil
+}
+
 func reporter(e env, cfg *config.Config) report.Reporter {
 	if cfg.Loop.Report == nil {
 		return awayBatched(report.Nop{}, cfg)
+	}
+	if record, changed := configChanged(cfg); changed {
+		return awayBatched(unsentReport{e: e, events: cfg.Loop.Report, note: record.note()}, cfg)
 	}
 	w, err := report.NewRecorded(*cfg.Loop.Report, cfg.Loop.StateDir)
 	if err != nil {

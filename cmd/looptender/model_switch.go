@@ -246,6 +246,9 @@ func modelSwitchSet(e env, cfg *config.Config, set state.ModelSwitchValues, leng
 		e.errf("model-switch set refused: the loop is archived or its archive record cannot be read; nothing changed")
 		return exitFailed
 	}
+	if refuseChangedConfig(e, cfg, "model-switch set") {
+		return exitFailed
+	}
 	r, err := reviewModelSwitch(e.ctx, cfg, set, length, modelSwitchNow())
 	if err != nil {
 		e.errf("model-switch set refused: %v; nothing changed", err)
@@ -298,7 +301,11 @@ func modelSwitchEnd(e env, cfg *config.Config) int {
 			return exitOK
 		}
 	}
-	rec, err := supervise.EndModelSwitch(e.ctx, cfg, supervise.EndModelSwitchOptions{Now: modelSwitchNow(), NewAdapter: factory.New, ProviderRestrictionsDir: providerRestrictionsDir(), Warn: e.errf})
+	build := factory.New
+	if record, changed := configChanged(cfg); changed {
+		build = func(config.Agent, string, string) (adapter.Adapter, error) { return nil, errors.New(record.note()) }
+	}
+	rec, err := supervise.EndModelSwitch(e.ctx, cfg, supervise.EndModelSwitchOptions{Now: modelSwitchNow(), NewAdapter: build, ProviderRestrictionsDir: providerRestrictionsDir(), Warn: e.errf})
 	if err != nil {
 		e.errf("model-switch end: %v", err)
 		if rec != nil && rec.State == decide.SwitchRevertUnconfirmed {
