@@ -280,7 +280,7 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 
 func lanesWriteLocalServices(w io.Writer, indent string) {
 	fmt.Fprintln(w, indent+"and the local services of your user on this computer, including this account's")
-	fmt.Fprintln(w, indent+"stored logins and Looptender's router when it is on")
+	fmt.Fprintln(w, indent+"stored logins and Looptender's own router")
 }
 
 func lanesWriteGitReview(w io.Writer, cfg *config.Config, git nativelane.GitOptions) {

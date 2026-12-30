@@ -43,7 +43,7 @@ Lanes for loop example-coordinator
   Sandbox         workspace-write, network as each route's Codex configuration sets it
   Network         where a route's configuration turns it on, lanes can reach any network address
                   and the local services of your user on this computer, including this account's
-                  stored logins and Looptender's router when it is on
+                  stored logins and Looptender's own router
   A lane writes   its worktree; its handoff folder; temporary folders (/tmp, $TMPDIR);
                   and any writable folders your own Codex configuration adds
   Your config     not read by Looptender: its writable roots, MCP servers, trusted projects
@@ -181,13 +181,13 @@ The review then shows the exact rules in place of the sandbox lines:
   lets lanes reach any network address; it is off by default. Network on is
   not limited to the internet: it also lets a lane reach the local services
   of your user on this computer, including this account's stored logins (on
-  macOS, the Keychain) and Looptender's router when it is on. The review says
+  macOS, the Keychain) and Looptender's own router. The review says
   so before you answer:
 
   ```text
   Network         on: lanes can reach any network address
                   and the local services of your user on this computer, including this account's
-                  stored logins and Looptender's router when it is on
+                  stored logins and Looptender's own router
   ```
 
   Without `--lane-git`, network is what each route's own Codex configuration

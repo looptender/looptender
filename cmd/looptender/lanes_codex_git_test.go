@@ -77,7 +77,7 @@ func TestCodexLanesWithLaneGit(t *testing.T) {
 	localServices := []string{
 		"lanes can reach any network address\n",
 		"the local services of your user on this computer, including this account's\n",
-		"stored logins and Looptender's router when it is on\n",
+		"stored logins and Looptender's own router\n",
 	}
 	if strings.Contains(out, "local services") {
 		t.Fatalf("review with network off names local services:\n%s", out)
