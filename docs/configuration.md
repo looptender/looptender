@@ -296,6 +296,20 @@ Protocol rules (verified against stand-in fixtures):
 
 <a id="sessionpipe-observed"></a>
 
+<a id="generic-acp-real-programs"></a>
+
+**Checked against a real program, without a sign-in.** On 2026-12-30 Looptender's generic ACP runner and its `acp` probe were run once each against Gemini CLI 0.70.0 started as `gemini --acp` on macOS, in an empty scratch home directory with the network denied: no sign-in, no key, and no prompt was sent. This is not an end-to-end check.
+
+| Step | The program answered | Looptender |
+| --- | --- | --- |
+| `initialize` | protocol version 1; `loadSession: true`; no `sessionCapabilities.resume`, no `quota`, no `auth`; `agentInfo` `gemini-cli` 0.70.0 | Accepted as an agent that reopens sessions with `session/load`. |
+| `session/new`, not signed in | `-32000` | The turn failed as `auth` (`source=acp, code=unauthenticated`), and no `session/prompt` was sent. |
+| `acp` probe | the same `initialize` answer | `unknown`, "quota capability not advertised": it can be a first route, but not a fallback candidate or a switch-back target. |
+
+One difference from the fixtures: asked by hand to `session/load` a session it does not have, that version answered `-32603` (internal error), not `-32002`. Looptender reads only the code, so a saved session that Gemini CLI has discarded would show as an `unknown` error, re-prompted up to `errors.max_reprompts` before a person is asked, instead of `SessionLost`. Looptender does not read the error's text to tell the two apart. That was seen without a sign-in and may differ with one.
+
+Not checked with any real program: a signed-in turn, the replay after `session/load`, permission requests, config options and limits.
+
 ## sessionpipe (observed, v0.3.0)
 
 An observed target: one agent session that [sessionpipe](sessionpipe.md#observed-sessions) reports, read from a tier-0 file sink. looptender never sends to, wakes, re-prompts or stops it.
