@@ -170,9 +170,15 @@ func TestStudioServesHolds(t *testing.T) {
 		!slices.Equal(p.Can, []string{"clear", "narrow"}) || p.NarrowBlocked != "" || !slices.Equal(p.Loops, []string{"example-follower"}) {
 		t.Errorf("provider hold = %+v", p)
 	}
-	if h.Scope != "account" || h.Account != gone || h.AccountLabel != "" || h.Signal != "billing_error" || h.SetBy != accounts.HoldSetBySignal ||
+	if h.Scope != "account" || h.Account == "" || h.AccountLabel != "an account no longer listed" || h.Signal != "billing_error" || h.SetBy != accounts.HoldSetBySignal ||
 		!slices.Equal(h.Can, []string{"clear"}) || len(h.Loops) != 0 {
 		t.Errorf("account hold = %+v", h)
+	}
+	if raw, err := json.Marshal(a); err != nil || strings.Contains(string(raw), gone) || strings.Contains(string(raw), w.account) {
+		t.Errorf("the snapshot carries a catalog id (%v): %s", err, raw)
+	}
+	if loose, _ := studioReadHolds(w.dir, nil, nil); len(loose) != 2 || loose[0].Account == w.account || loose[1].Account == gone || loose[1].Account == "" {
+		t.Errorf("without a catalog = %+v", loose)
 	}
 	for _, it := range a.Items {
 		if it.held != (it.ID == w.handle) {
@@ -264,7 +270,7 @@ func TestStudioHoldChangedAfterItsReview(t *testing.T) {
 	}
 	w := newStudioHoldsWorld(t, true)
 	w.hold(gone, dockNow.Add(-2*time.Hour))
-	pv := w.review(fmt.Sprintf(`{"action":"clear_account_hold","account":%q}`, gone))
+	pv := w.review(fmt.Sprintf(`{"action":"clear_account_hold","account":%q}`, w.served().Holds[0].Account))
 	if _, _, err := accounts.ClearAccountHold(w.dir, gone); err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +280,7 @@ func TestStudioHoldChangedAfterItsReview(t *testing.T) {
 	if w.records() != before {
 		t.Error("cleared a newer hold than the one reviewed")
 	}
-	pv = w.review(fmt.Sprintf(`{"action":"clear_account_hold","account":%q}`, gone))
+	pv = w.review(fmt.Sprintf(`{"action":"clear_account_hold","account":%q}`, w.served().Holds[0].Account))
 	w.outcome("confirm", pv.Form, `{"action":"clear_account_hold"}`, "done")
 }
 

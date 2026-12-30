@@ -659,8 +659,8 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   route ids. `accounts.holds` lists what a refusal holds on this device until
   a person clears it, and is absent when nothing is held: `scope` (`provider`
   or `account`), `provider`, `providerName`, `account` (the refused account's
-  handle, or its catalog id when it is no longer listed; absent when the route
-  stated none), `accountLabel`, `since`, `signal` (the structured code and
+  handle, never its catalog id; absent when the route stated none),
+  `accountLabel` (`an account no longer listed` once it has left the catalog), `since`, `signal` (the structured code and
   HTTP status), `severalRefused`, `setBy` (`signal` or `person`, account holds
   only), `loops` (active loops whose current route is held; archived and
   inactive loops are left out), `can` (`clear`, `narrow`) and `narrowBlocked`
