@@ -116,6 +116,40 @@ func (c *Cursor) observeCoordinated(ctx context.Context) (obs decide.Observation
 	return c.observeOwned(ctx)
 }
 
+func (c *Cursor) ResetSession() (bool, error) {
+	return c.resetCoordinated(context.Background())
+}
+
+func (c *Cursor) resetCoordinated(ctx context.Context) (had bool, ret error) {
+	io := c.coordinationIO()
+	busy := func(e error) (bool, error) {
+		if e == errCursorOperationBusy || e == admission.ErrBusy {
+			return false, ErrTurnRunning
+		}
+		return false, e
+	}
+	if e := c.observeAdmission(ctx, io); e != nil {
+		return busy(e)
+	}
+	o, e := io.operation()
+	if e != nil {
+		return busy(e)
+	}
+	defer func() {
+		if io.releaseOperation(o) != nil {
+			ret = errors.Join(ret, errCursorCleanup)
+		}
+	}()
+	s, e := io.query(ctx, string(c.dir))
+	if canceled := cursorContext(ctx, io.now(), time.Time{}); canceled != nil {
+		e = errors.Join(e, canceled)
+	}
+	if e = cursorQueryResult(s, e); e != nil {
+		return busy(e)
+	}
+	return c.resetOwned()
+}
+
 func (c *Cursor) sendCoordinated(ctx context.Context, prompt string, mode adapter.Mode) (ret error) {
 	io := c.coordinationIO()
 	deadline := io.now().Add(io.budget)

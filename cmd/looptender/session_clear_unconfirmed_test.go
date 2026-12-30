@@ -286,7 +286,7 @@ func TestSessionClearUnconfirmedAndResetGrokBuildACP(t *testing.T) {
 	}
 }
 
-func TestSessionResetAndClearUnconfirmedRefuseAPrintModeGrokBuildTarget(t *testing.T) {
+func TestSessionResetAcceptsAndClearUnconfirmedRefusesAPrintModeGrokBuildTarget(t *testing.T) {
 	dir := t.TempDir()
 	project := filepath.Join(dir, "project")
 	stateDir := filepath.Join(dir, "state")
@@ -300,13 +300,27 @@ func TestSessionResetAndClearUnconfirmedRefuseAPrintModeGrokBuildTarget(t *testi
 	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ command, text string }{
-		{"reset", "print-mode Grok Build"},
-		{"clear-unconfirmed", "cursor.transport: acp"},
-	} {
-		var out, errOut bytes.Buffer
-		if code := run(context.Background(), []string{"session", tc.command, "-c", cfgPath}, &out, &errOut); code != exitUsage || !strings.Contains(errOut.String(), tc.text) {
-			t.Fatalf("%s: code=%d err=%q", tc.command, code, errOut.String())
+	var out, errOut bytes.Buffer
+	if code := run(context.Background(), []string{"session", "clear-unconfirmed", "-c", cfgPath}, &out, &errOut); code != exitUsage || !strings.Contains(errOut.String(), "cursor.transport: acp") {
+		t.Fatalf("clear-unconfirmed: code=%d err=%q", code, errOut.String())
+	}
+	targetDir := filepath.Join(stateDir, "targets", "primary")
+	if err := os.MkdirAll(targetDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(targetDir, "session"), []byte("00000000-0000-4000-8000-0000000000c1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, had := range []bool{true, false} {
+		out.Reset()
+		errOut.Reset()
+		code := run(context.Background(), []string{"session", "reset", "--json", "-c", cfgPath}, &out, &errOut)
+		var report sessionResetReport
+		if code != exitOK || json.Unmarshal(out.Bytes(), &report) != nil || report.Target != "primary" || report.HadSession != had {
+			t.Fatalf("reset: code=%d out=%q err=%q", code, out.String(), errOut.String())
+		}
+		if _, err := os.Stat(filepath.Join(targetDir, "session")); !os.IsNotExist(err) {
+			t.Fatalf("the session is still saved: %v", err)
 		}
 	}
 }
