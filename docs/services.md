@@ -203,6 +203,8 @@ Links are followed, and every folder a link passes through is checked. The refus
 
 The same check applies when `start --background` in a BB thread hands the daemon to launchd or systemd, and to the review of a coordinator launch in Studio. A coordinator refused at the review does not count against the day's launches; one whose start is refused after you confirmed it does. When the loop's service is already installed, a refused install keeps it and says how to replace it. The BB plugin then goes on with that service if its daemon is running. An already installed service keeps running; `doctor` reports it as `service.search_path`, and a program the configuration names as `config.programs`, with or without a service. The check compares locations with the configuration. It does not read file permissions, what a script or interpreter runs, or a `PATH` set in a route's `env`.
 
+`looptender router service install`, and Studio when it installs or repairs the router's services, refuse a relative or empty `PATH` entry in the same way. The router belongs to no loop, so its `PATH` is not compared with any loop's folders. Router services that are already installed keep running and are not checked.
+
 A loop whose configuration names no project folder, such as a BB loop without `progress.repositories`, cannot be checked against its project. `service install` then installs and warns, and `doctor` warns too; add the project under `progress.repositories`. Windows records no service.
 
 ## Environment and lifecycle

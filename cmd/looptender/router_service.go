@@ -298,6 +298,10 @@ func routerServiceCommand(e env, args []string, h routerServiceHost) int {
 			e.errf("router service: current executable is unavailable; install a stable looptender binary first")
 			return exitFailed
 		}
+		if p := newServiceFolders().check(h.searchPath, h.executable); p.any() {
+			e.errf("router service: install refused, nothing changed: %s", p.text(append([]string{"router", "service", "install"}, withoutJSONFlag(rest)...)...))
+			return exitFailed
+		}
 		if *portFlag < 0 || *portFlag > 65535 {
 			e.errf("router service: invalid port %d", *portFlag)
 			return exitUsage
@@ -1003,6 +1007,8 @@ func routerServiceFixFor(ctx context.Context, h routerServiceHost, routerDir, ac
 	if fix.need != "" {
 		if p := routerExecutableProblem(h.executable); p != "" {
 			fix.problem = p
+		} else if p := newServiceFolders().check(h.searchPath, h.executable); p.any() {
+			fix.problem = "the router service would record the PATH this Studio runs with. " + p.found() + ". Stop Studio with `looptender studio stop`, then start it with this PATH: `" + p.command([]string{"studio"}) + "`"
 		}
 	}
 	if target, ok := routerServiceFront(fix.record); ok && probe && fix.problem == "" {
