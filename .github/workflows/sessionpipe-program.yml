@@ -130,6 +130,7 @@ jobs:
             exit 1
           fi
           grep -F 'a check that wakes a session through sessionpipe'"'"'s control service was not run' "$check"
+          grep -F 'a woken turn that fires its hooks was not run' "$check"
       - name: Control, the real program writing a tier-1 file, where the reader and doctor tests fail
         shell: bash
         env:
