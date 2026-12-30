@@ -269,6 +269,8 @@ A wake is not a decision, and neither is the task text it carries. An approval o
 
 Decide the model and the effort level as part of creating the lane, from the work in its handoff file, and record the choice in the ledger row. A lane does not inherit a sensible choice by default, and looptender does not route lanes: its [routes](glossary.md) apply to the loop's own conversation only. Since v0.4.0: for a BB loop that opts in with `bb.children.record_models`, `status` counts the direct lanes by the provider, model and effort each was [started with](operations.md#what-lanes-were-started-with), so a person can see whether this convention is being followed; nothing acts on it.
 
+`lanes spawn` refuses a Looptender lane whose route is outside the loop's [`model_policy.lanes`](configuration.md#model_policy) or above the [effort ceiling](native-lanes.md#spawn) (after v0.6.0). A BB lane is not checked.
+
 How to choose, also a convention that looptender does not enforce:
 
 - The coordinator runs on the strongest model among itself and its lanes, and chooses each lane's model by the task.
