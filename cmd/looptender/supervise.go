@@ -2500,12 +2500,21 @@ func retarget(e env, cfg *config.Config, id, note string, discardPending bool) i
 		if c, ok := cfg.FallbackSet.Find(in.Candidate); ok && c.BB != nil {
 			cli = c.BB.CLI
 		}
-		ids, err := retargetFind(e.ctx, cli, bb.Place{Project: in.Project, Environment: in.Environment}, in.Title)
+		record, changed := configChanged(cfg)
+		notAsked := changed && cli != config.DefaultBBCLI
+		var ids []string
+		err := errors.New("BB was not asked")
+		if !notAsked {
+			ids, err = retargetFind(e.ctx, cli, bb.Place{Project: in.Project, Environment: in.Environment}, in.Title)
+		}
 		const first = "Find it in BB and stop or archive it first: once discarded, keepgoing no longer knows about it, and a later handoff can start another conversation on the same task."
 		switch {
 		case err == nil && len(ids) == 1:
 		case !discardPending && err == nil && len(ids) == 0:
 			e.errf("no BB thread titled %q is listed, which does not prove none was created for the handoff: it may have been renamed or archived. No retarget performed. %s Then repeat with --discard-pending-thread.", in.Title, first)
+			return exitFailed
+		case !discardPending && notAsked:
+			e.errf("retarget refused: %s A BB thread titled %q may have been created for a handoff, and BB was not asked. If you want to go on without moving: %s Then repeat with --discard-pending-thread.", record.note(), in.Title, first)
 			return exitFailed
 		case !discardPending:
 			e.errf("a BB thread titled %q may have been created for a handoff, and BB could not say whether exactly one exists; no retarget performed. Check BB and try again. If it cannot be settled that way: %s Then repeat with --discard-pending-thread.", in.Title, first)
@@ -2519,6 +2528,9 @@ func retarget(e env, cfg *config.Config, id, note string, discardPending bool) i
 			st.NewThreads[in.Candidate] = state.CreatedThread{Thread: ids[0], Title: in.Title, CreatedAt: time.Now().UTC(), From: in.From, Continues: in.Continues}
 			fmt.Fprintf(e.stdout, "%s: found the BB thread created earlier for %s; it is now on record\n", cfg.Loop.Name, in.Candidate)
 		default:
+			if notAsked {
+				fmt.Fprintf(e.stdout, "%s: BB was not asked whether that thread exists, because the configuration changed or its record cannot be read\n", cfg.Loop.Name)
+			}
 			fmt.Fprintf(e.stdout, "%s: the pending creation of a BB thread titled %q is discarded and stays counted. keepgoing no longer knows about that thread: if it exists and was not stopped or archived, a later handoff can start another conversation on the same task\n", cfg.Loop.Name, in.Title)
 		}
 		st.NewThreadIntent = nil

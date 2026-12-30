@@ -1,0 +1,1 @@
+- `looptender retarget`, while the outcome of starting a new BB thread is unknown, no longer asks BB through the `bb.cli` of a configuration that changed in a folder the loop's agent may write, or whose record cannot be read. It refuses with the same message as checks; `--discard-pending-thread` goes on without asking BB and says so.
