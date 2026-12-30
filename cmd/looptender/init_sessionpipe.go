@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/userdir"
@@ -58,7 +59,8 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		e.errf("init: "+format, args...)
 		return exitUsage
 	}
-	for _, f := range []string{"task", "task-file", "with-goal", "thread", "provider", "account-dir", "account", "group", "model", "routes", "fallback", "new-thread-provider", "project", "display-name", "succeeds", "succeeds-via", "accept-predecessor-hold", "decisions-record", "create-decisions-record", "no-decisions-record", "no-memory", "memory-dir", "no-memory-dir"} {
+	for _, f := range []string{"task", "task-file", "with-goal", "thread", "provider", "account-dir", "account", "group", "model", "routes", "fallback", "new-thread-provider", "project", "display-name", "succeeds", "succeeds-via", "accept-predecessor-hold", "decisions-record", "create-decisions-record", "no-decisions-record", "no-memory", "memory-dir", "no-memory-dir",
+		"wake-every", "stall-after", "backoff", "max-nudges", "max-reprompts", "max-sends"} {
 		if visited[f] {
 			return fail("--%s does not apply to --agent sessionpipe: an observed session is sent nothing and has no routes", f)
 		}
@@ -137,6 +139,12 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	}
 	loop := map[string]any{"name": o.name, "state_dir": filepath.Join(o.directory, "state"), "adapter": config.SessionpipeAdapter,
 		"sessionpipe": map[string]any{"session": session, "events_file": eventsFile}}
+	if visited["interval"] {
+		if o.interval < 10*time.Second {
+			return fail("--interval must be at least 10s")
+		}
+		loop["daemon"] = config.Daemon{Interval: config.Duration{Duration: o.interval}}
+	}
 	if o.memory != nil {
 		loop["memory"] = o.memory
 	}
@@ -190,6 +198,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	fmt.Fprintf(e.stdout, "Loop: %s\nTarget: %s\nEvents file: %s\nConfiguration: %s\nState: %s\n", o.name, cfg.Loop.Agent.Describe(), eventsFile, cfgPath, cfg.Loop.StateDir)
 	fmt.Fprintln(e.stdout, sessionpipeObservedNotice)
 	fmt.Fprintln(e.stdout, observedIdleSpacing().Text)
+	fmt.Fprintf(e.stdout, "Checks: every %s (--interval sets it)\n", cfg.Loop.Daemon.Interval.Duration)
 	printInitMemory(e.stdout, o)
 	if o.dryRun {
 		fmt.Fprintln(e.stdout, "Dry run: no files written.")
