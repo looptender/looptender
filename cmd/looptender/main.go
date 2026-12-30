@@ -184,7 +184,7 @@ Control:
   session reset            Forget a headless target's saved session, so its next turn starts
                            a new conversation on purpose (--target NAME; default the active one)
   session clear-unconfirmed
-                           Clear an unconfirmed Antigravity turn record after a crash,
+                           Clear an unconfirmed Antigravity or generic ACP turn record after a crash,
                            preserving any saved session and holds (--target NAME)
   retarget <id|primary>    Point the loop at a fallback or back at the primary
                            (--discard-pending-thread: give up on an unsettled BB thread creation)

@@ -97,10 +97,6 @@ func sessionReset(e env, cfg *config.Config, target, note string, asJSON bool) i
 		e.errf("a turn is running on %s, or its turn state is busy; wait for it to end or stop it, then run this again", target)
 		return exitFailed
 	}
-	if errors.Is(err, runner.ErrAntigravityResetUnconfirmed) && agent.Adapter == "acp" {
-		e.errf("the last turn on %s has an unconfirmed start, and session clear-unconfirmed does not accept a generic ACP target yet; nothing was changed", target)
-		return exitFailed
-	}
 	if errors.Is(err, runner.ErrAntigravityResetUnconfirmed) {
 		e.errf("the last turn on %s has an unconfirmed start; run looptender session clear-unconfirmed first, then run this again", target)
 		return exitFailed

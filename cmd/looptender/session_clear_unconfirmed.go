@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
@@ -75,8 +76,9 @@ func sessionClearUnconfirmed(e env, cfg *config.Config, target, note string, asJ
 		}
 		agent = c.Agent
 	}
-	if agent.Adapter != "antigravity" || agent.Antigravity == nil {
-		e.errf("session clear-unconfirmed applies to an Antigravity target; target %s is %s", target, agent.Adapter)
+	generic := agent.Adapter == "acp" && agent.ACP != nil
+	if !generic && (agent.Adapter != "antigravity" || agent.Antigravity == nil) {
+		e.errf("session clear-unconfirmed applies to an Antigravity or generic ACP target; target %s is %s", target, agent.Adapter)
 		return exitUsage
 	}
 	ctl, err := control.Load(cfg.Loop.StateDir)
@@ -84,9 +86,17 @@ func sessionClearUnconfirmed(e env, cfg *config.Config, target, note string, asJ
 		e.errf("session clear-unconfirmed: controls unavailable; unconfirmed turn not cleared")
 		return exitFailed
 	}
-	a := runner.NewAntigravity(runner.AntigravityConfig{}, filepath.Join(cfg.Loop.StateDir, "targets", target))
+	targetDir := filepath.Join(cfg.Loop.StateDir, "targets", target)
+	a := runner.NewAntigravity(runner.AntigravityConfig{}, targetDir)
+	if generic {
+		a = runner.NewGenericACP(runner.AntigravityConfig{}, targetDir)
+	}
 	if err := a.ClearUnconfirmed(e.ctx); err != nil {
-		e.errf("session clear-unconfirmed: %v", err)
+		text := err.Error()
+		if rest, named := strings.CutPrefix(text, "antigravity: "); named && generic {
+			text = "acp: " + rest
+		}
+		e.errf("session clear-unconfirmed: %s", text)
 		return exitFailed
 	}
 

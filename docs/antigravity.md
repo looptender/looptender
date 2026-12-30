@@ -100,7 +100,7 @@ Registration and guided setup are implemented. Per-message turn bounds, cancel-d
 2. **Permission rules that apply without a request.** Existing rules can allow or deny a tool with no permission request. The absence of a request therefore proves nothing about what ran, and only a request can raise the hold.
 3. **Remaining installed checks.** macOS `agy 1.5.13` command, resume and stop evidence is recorded below. Live permission holds and manual same-session report completion are recorded below. Unattended recovery and installed Linux/Windows checks remain open. Native stand-in execution does not establish real provider behavior on those platforms.
 
-Unconfirmed-worker recovery is exposed through `looptender session clear-unconfirmed -c loop.yaml`. It preserves saved session and unadopted hold evidence; clearing uncertainty is not task completion or permission approval.
+Unconfirmed-worker recovery is exposed through `looptender session clear-unconfirmed -c loop.yaml`. The same command accepts a [generic ACP target](configuration.md#generic-acp-agent) (`adapter: acp`), which runs on this runner (unreleased; fixture-tested only); a Grok Build target is still refused. It preserves saved session and unadopted hold evidence; clearing uncertainty is not task completion or permission approval.
 
 ## Live CLI verification (`agy 1.5.13`, macOS arm64)
 
