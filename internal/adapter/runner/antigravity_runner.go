@@ -771,10 +771,7 @@ func (a *Antigravity) TellsTurnEnd() bool { return true }
 
 func (a *Antigravity) ConversationKey() (string, bool) {
 	session, err := a.dir.antigravitySession()
-	if err != nil {
-		return "", true
-	}
-	return session, true
+	return session, err == nil
 }
 
 func (a *Antigravity) setTurnEndedAt(at time.Time) {

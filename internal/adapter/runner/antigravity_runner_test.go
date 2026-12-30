@@ -403,7 +403,7 @@ func TestAntigravityConversationKeyIsTheSavedConversation(t *testing.T) {
 	if err := os.WriteFile(a.dir.path(antigravitySessionName), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if key, known := a.ConversationKey(); key != "" || !known {
+	if key, known := a.ConversationKey(); key != "" || known {
 		t.Fatalf("unreadable record: key=%q known=%v", key, known)
 	}
 }
