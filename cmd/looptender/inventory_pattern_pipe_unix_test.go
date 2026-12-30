@@ -3,7 +3,9 @@
 package main
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -42,5 +44,38 @@ func TestTransferInventoryNamesThePipeThatStopsACount(t *testing.T) {
 	code, r, _, _ := f.run(t, runner)
 	if code != exitFailed || r.Complete || !slices.ContainsFunc(r.Notes, func(note string) bool { return strings.Contains(note, `".gitattributes"`) }) {
 		t.Fatalf("%d, notes %q", code, r.Notes)
+	}
+}
+
+func TestStatusAndDoctorNameThePipeThatStopsAProgressRead(t *testing.T) {
+	f := newFixture(t)
+	repo := filepath.Join(f.dir, "project")
+	notes := filepath.Join(repo, "docs", "notes.txt")
+	if err := os.MkdirAll(filepath.Dir(notes), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, notes, "example\n", 0o600)
+	for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "example"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	write(t, notes, "altered\n", 0o600)
+	pipeIn(t, repo, "docs/.gitattributes")
+	schedulerConfig(t, f, fmt.Sprintf("  progress: {repositories: [%q], unread_worktree_checks: 1}\n", repo))
+	f.run("enable")
+	_, tick, _ := f.run("tick")
+	_, status, _ := f.run("status")
+	_, statusJSON, _ := f.run("status", "--json")
+	_, doctor, _ := f.run("doctor", "--offline")
+	for name, out := range map[string]string{"tick": tick, "status": status, "status --json": statusJSON, "doctor": doctor} {
+		if !strings.Contains(out, "named pipe in place of a .gitattributes file") {
+			t.Errorf("%s does not say why:\n%s", name, out)
+		}
+		if named := strings.Contains(out, "docs/.gitattributes"); named != (name == "status" || name == "doctor") {
+			t.Errorf("%s: pipe named %v", name, named)
+		}
 	}
 }

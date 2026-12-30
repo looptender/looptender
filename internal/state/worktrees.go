@@ -71,11 +71,10 @@ func ChangedCount(ctx context.Context, tree string) (int, error) {
 }
 
 func countStatus(ctx context.Context, tree, untracked string, patterns ...string) (int, error) {
-	ctx, stop := context.WithCancelCause(ctx)
-	defer stop(nil)
-	go stopAtPatternPipe(ctx, tree, patterns, stop)
+	ctx, stop := untilPatternPipe(ctx, tree, patterns...)
+	defer stop()
 	n, err := countChanges(ctx, tree, untracked)
-	if pipe := (*PatternPipe)(nil); err != nil && errors.As(context.Cause(ctx), &pipe) {
+	if pipe := patternPipeIn(ctx); err != nil && pipe != nil {
 		return 0, pipe
 	}
 	return n, err

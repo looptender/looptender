@@ -18,6 +18,7 @@ const (
 	GitRepositoryUnreadable    = "repository_unreadable"
 	GitWorktreeCommandFailed   = "worktree_git_failed"
 	GitFileMetadataUnavailable = "file_metadata_unavailable"
+	GitAttributesPipe          = "attributes_pipe"
 	GitTimedOut                = "timed_out"
 	GitReadingUnfinished       = "reading_unfinished"
 	GitListingTimedOut         = "listing_timed_out"
@@ -57,6 +58,7 @@ func (e *GitProgressError) Sentence() string {
 		GitRepositoryUnreadable:    "could not list its worktrees",
 		GitWorktreeCommandFailed:   "could not be read by git log, status or diff",
 		GitFileMetadataUnavailable: "has a changed file whose size and time could not be read",
+		GitAttributesPipe:          "has a named pipe in place of a .gitattributes file, which Git would wait on",
 		GitTimedOut:                "did not answer Git in time",
 		GitListingTimedOut:         "did not list its worktrees in time, and no earlier list of them is recorded",
 	}[e.Code]
@@ -92,6 +94,8 @@ func (e *GitProgressError) Fix() string {
 		return "Run `git status` and `git log -1` in that worktree to see why; a repository needs at least one commit"
 	case GitFileMetadataUnavailable:
 		return "Check the permissions of the changed files in that worktree"
+	case GitAttributesPipe:
+		return "Remove that pipe (`status` shows where it is) or put a regular file in its place"
 	case GitTimedOut:
 		return fmt.Sprintf("Check that the worktree's volume answers; a check gives one worktree %d seconds, plus up to %d for git to exit, within about a minute for every worktree together, and counts a worktree that does not answer as unchanged", int(treeTimeout/time.Second), int((gitWaitDelay+time.Second)/time.Second))
 	case GitListingTimedOut:
@@ -169,4 +173,4 @@ func LoadProgressUnavailable(dir string, checkedAt time.Time) *ProgressUnavailab
 }
 
 var knownGitProgressCode = map[string]bool{GitWorktreePrunablePresent: true, GitWorktreeUnreadable: true, GitRepositoryUnreadable: true,
-	GitWorktreeCommandFailed: true, GitFileMetadataUnavailable: true, GitTimedOut: true, GitReadingUnfinished: true, GitListingTimedOut: true}
+	GitWorktreeCommandFailed: true, GitFileMetadataUnavailable: true, GitAttributesPipe: true, GitTimedOut: true, GitReadingUnfinished: true, GitListingTimedOut: true}

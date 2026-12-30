@@ -1,1 +1,2 @@
 - `lanes inventory` and `transfer inventory` no longer wait out their time limit on a worktree where a named pipe takes the place of a `.gitignore` or `.gitattributes` file. They stop that count after about a second, report it as not counted, and name the pipe.
+- The progress check does the same for a named pipe in place of a `.gitattributes` file: after about a second it reports that worktree as unread and why, and `status` and `doctor` name the pipe. The other worktrees are read as usual.
