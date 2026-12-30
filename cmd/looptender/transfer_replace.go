@@ -84,6 +84,9 @@ func transferReplaceChildren(e env, args []string) int {
 		e.errf("transfer replace-children: configuration unavailable; inspect it privately")
 		return exitUsage
 	}
+	if refuseChangedConfig(e, cfg, "transfer replace-children") {
+		return exitFailed
+	}
 	if cfg.Loop.Adapter != "bb" || cfg.Loop.BB == nil || cfg.Loop.HasRouteList() {
 		return fail(errors.New("supported only for a single BB primary without fallbacks; a fallback uses bb.replace_blocked_children"))
 	}

@@ -1,0 +1,1 @@
+- `looptender open --launch`, opening a session from Studio, `fallbacks add` and the `transfer` commands that ask BB now refuse a configuration that changed in a folder the loop's agent may write, or whose record cannot be read, as checks already do. The message gives `looptender config move` as the way to go on.

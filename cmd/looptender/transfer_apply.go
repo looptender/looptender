@@ -135,6 +135,9 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 		e.errf("transfer: configuration unavailable; inspect it privately")
 		return exitUsage
 	}
+	if refuseChangedConfig(e, cfg, "transfer "+cmd) {
+		return exitFailed
+	}
 	if cfg.Loop.Adapter != "bb" || cfg.Loop.BB == nil || cfg.Loop.HasRouteList() {
 		return fail(errors.New("apply/recover support only a single BB primary without fallbacks"))
 	}
