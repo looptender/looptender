@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/snapshot"
@@ -43,6 +44,20 @@ func loopTurnPath(stateDir string) (real, file string, err error) {
 	}
 	sum := sha256.Sum256([]byte(real))
 	return real, filepath.Join(dir, hex.EncodeToString(sum[:])+".json"), nil
+}
+
+func IsLoopTurnNote(path string, dir bool) bool {
+	notes, err := loopTurnDir()
+	if err != nil {
+		return false
+	}
+	if dir {
+		rel, err := filepath.Rel(path, notes)
+		return err == nil && filepath.IsLocal(rel)
+	}
+	sum, isNote := strings.CutSuffix(filepath.Base(path), ".json")
+	raw, err := hex.DecodeString(sum)
+	return isNote && err == nil && len(raw) == sha256.Size && filepath.Dir(path) == notes
 }
 
 func (d Dir) noteLoopTurn(key string, pid int, at time.Time) {

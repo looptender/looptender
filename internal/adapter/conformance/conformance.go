@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
+	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/decide"
 )
 
@@ -157,7 +158,7 @@ func Cases() []Result {
 }
 
 const (
-	contractOutside  = "Nothing is created, changed or removed in the project, the home directory or the temporary directory: everything the adapter writes is under the loop's state directory."
+	contractOutside  = "Nothing is created, changed or removed in the project, the home directory or the temporary directory: everything the adapter writes is under the loop's state directory, except looptender's own note of the running turn."
 	contractDeclared = "What the adapter declares about itself matches what it does: every capability it declares passed its case."
 )
 
@@ -890,7 +891,7 @@ func snapshot(roots []string) map[string]entry {
 			if err != nil {
 				return nil
 			}
-			if info, err := d.Info(); err == nil {
+			if info, err := d.Info(); err == nil && !runner.IsLoopTurnNote(path, info.IsDir()) {
 				out[path] = entry{size: info.Size(), mod: info.ModTime(), dir: info.IsDir()}
 			}
 			return nil
