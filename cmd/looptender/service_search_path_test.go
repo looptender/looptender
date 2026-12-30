@@ -355,6 +355,8 @@ func TestAgentArgumentsNameTheirFolders(t *testing.T) {
 		{[]string{"--sandbox", "read-only"}, "", nil, "read-only"},
 		{[]string{"-s", "workspace-write", "--add-dir", "/a"}, "read-only", []string{"/a"}, "workspace-write"},
 		{[]string{"-c", "sandbox_mode=workspace-write"}, "read-only", nil, "workspace-write"},
+		{[]string{"-csandbox_mode=workspace-write", "-C/a", "-C=/b"}, "read-only", []string{"/a", "/b"}, "workspace-write"},
+		{[]string{"-sread-only", `-csandbox_workspace_write.writable_roots=["/a"]`}, "", []string{"/a"}, "read-only"},
 		{[]string{"-c", `sandbox_mode="read-only"`, "-C", "/a"}, "", []string{"/a"}, "read-only"},
 	} {
 		folders, sandbox := codexArgFolders(tc.args, tc.sandbox)

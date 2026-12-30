@@ -213,6 +213,9 @@ func codexArgFolders(args []string, sandbox string) (folders []string, effective
 	effective = sandbox
 	for i := 0; i < len(args); i++ {
 		name, value, joined := strings.Cut(args[i], "=")
+		if len(args[i]) > 2 && slices.Contains([]string{"-c", "-s", "-C"}, args[i][:2]) {
+			name, value, joined = args[i][:2], strings.TrimPrefix(args[i][2:], "="), true
+		}
 		switch name {
 		case "--add-dir", "--cd", "-C", "-s", "--sandbox", "-c", "--config":
 			if !joined && i+1 < len(args) {
