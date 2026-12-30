@@ -39,6 +39,7 @@ const (
 	RefusalOrUnknown       = "refusal_or_unknown"
 	OnFallbackByFailover   = "on_fallback_by_failover"
 	Retargeted             = "retargeted"
+	ModelSwitched          = "model_switched"
 	NotOnStep              = "not_on_step"
 	ResetPassed            = "reset_passed"
 	RunsOutSinceStepUp     = "runs_out_since_step_up"
@@ -82,6 +83,7 @@ type Input struct {
 	Current          string
 	MovedByFailover  bool
 	Retarget         *Retarget
+	ModelSwitch      bool
 	LastMove         *Move
 	LastStepUp       *Move
 	GaveUp           *Move
@@ -133,6 +135,8 @@ func Decide(in Input) Decision {
 	case in.Retarget != nil && (in.Retarget.ResetsAt == nil || in.Now.Before(*in.Retarget.ResetsAt)):
 		d.ResetsAt = in.Retarget.ResetsAt
 		return gate(Retargeted)
+	case in.ModelSwitch:
+		return gate(ModelSwitched)
 	case t.StepIndex(in.Current) < 0:
 		return gate(NotOnStep)
 	}
@@ -398,6 +402,8 @@ func (d Decision) Text(duration func(time.Duration) string) string {
 		return fmt.Sprintf("stay: the loop is on %s because the failover rules moved it there; timing does not move it off", d.Current)
 	case Retargeted:
 		return fmt.Sprintf("stay: a person moved the loop to %s; timing waits until the window resets", d.Current)
+	case ModelSwitched:
+		return fmt.Sprintf("stay: a person set a model for a while on %s; timing waits until that switch ends", d.Current)
 	case NotOnStep:
 		return fmt.Sprintf("stay: the loop is on %s, which is not one of the steps", d.Current)
 	case AtFloor:

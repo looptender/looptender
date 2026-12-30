@@ -663,6 +663,7 @@ type statusOut struct {
 	UsageWatch               *usageWatchView            `json:"usageWatch,omitempty"`
 	LaunchJob                *launchJob                 `json:"launchJob,omitempty"`
 	ModelStep                *modelStepView             `json:"modelStep,omitempty"`
+	ModelSwitch              *modelSwitchView           `json:"modelSwitch,omitempty"`
 	SharedWith               []string                   `json:"sharedWith,omitempty"`
 	AccountShare             *accountShareStatus        `json:"accountShare,omitempty"`
 	SessionClaim             string                     `json:"sessionClaim,omitempty"`
@@ -685,6 +686,7 @@ type statusOut struct {
 	Savings                  savingsStatus              `json:"savings"`
 	IdleSpacing              idleSpacingStatus          `json:"idleSpacing"`
 	WakeCache                *wakeCacheStatus           `json:"wakeCache,omitempty"`
+	LaneUse                  *laneUseStatus             `json:"laneUse,omitempty"`
 	LaneModels               *laneModelsStatus          `json:"laneModels,omitempty"`
 	ModelPolicy              *modelPolicyStatus         `json:"modelPolicy,omitempty"`
 	Refusals                 refusalStatus              `json:"refusals"`
@@ -1070,6 +1072,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	fmt.Fprintf(w, "progress flag: %s\n", noProgressText(out.NoProgress, loopHeld(out.Control, out.controlUnreadable)))
 	printUsageWatch(w, out.UsageWatch)
 	printModelStep(w, out.ModelStep)
+	printModelSwitch(w, out.ModelSwitch)
 	printUsageBurn(w, out.UsageBurn)
 	if j := out.LaunchJob; j != nil {
 		fmt.Fprintf(w, "daemon job: %s %s, since %s (end it with %s)\n", j.Kind, j.Label, j.Since.Format(time.RFC3339), launchStopCommand(j.Kind, j.Label, j.Target))
@@ -1469,6 +1472,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if line := admissionLine(out.Admission); line != "" {
 		fmt.Fprintf(w, "admission: %s\n", line)
 	}
+	if out.LaneUse != nil {
+		fmt.Fprintln(w, out.LaneUse.line())
+	}
 	if line := lanesStatusLine(cfg.Loop.StateDir); line != "" {
 		fmt.Fprintln(w, line)
 	}
@@ -1656,6 +1662,14 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.UsageWatch = describeUsageWatch(l.StateDir)
 	out.LaunchJob = readLaunchJob(l.StateDir)
 	out.ModelStep = describeModelStep(l.StateDir)
+	switchControl := ctl
+	if out.controlUnreadable {
+		switchControl = control.File{Enabled: true}
+	}
+	if v := describeModelSwitch(l.StateDir, switchControl, st.CheckedAt, now); v.recent(now) {
+		v.failing = st.LastCheck != nil && st.LastCheck.ObservedState == string(decide.Error)
+		out.ModelSwitch = v
+	}
 	if file := unreadableFile(out); file != "" {
 		out.NoProgress = noProgressView{Availability: "not_available", Reason: "record_unreadable", Text: "unavailable: " + file + " could not be read", Lines: []string{}}
 	}
@@ -1710,6 +1724,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.IdleSpacing = describeIdleSpacing(st, l.Progress, loadIdleRepeatRead(l.StateDir))
 	wakeCache, wakeCacheErr := state.LoadWakeCache(l.StateDir)
 	out.WakeCache = describeWakeCache(wakeCache, wakeCacheErr, l.Progress)
+	out.LaneUse = laneUseOf(l)
 	out.LaneModels = loadLaneModelsStatus(l.StateDir)
 	policyTarget := st.Target()
 	if out.stateUnreadable {
@@ -2477,6 +2492,11 @@ func retarget(e env, cfg *config.Config, id, note string, discardPending bool) i
 			e.errf("fallback candidate %q starts a new BB thread at a handoff and has none yet; retarget never creates a thread", id)
 			return exitUsage
 		}
+	}
+	if rec, err := state.LoadModelSwitch(cfg.Loop.StateDir); err != nil {
+		e.errf("retarget: %v; the route's own model is used", err)
+	} else {
+		agent = supervise.SwitchedAgent(id, agent, rec, time.Now())
 	}
 	if a, err := factory.New(agent, cfg.Loop.StateDir, id); err == nil {
 		if act, ok := a.(adapter.Activator); ok {

@@ -2,7 +2,7 @@
 
 Let an agent work inside its own virtual machine while Looptender, on your computer, keeps it going. Looptender wakes the agent when it is idle, leaves it alone while it works or the machine is paused, and holds for you when the machine is stopped or gone.
 
-[smolvm](https://github.com/smol-machines/smolvm) runs small Linux virtual machines. Nothing of Looptender goes inside: three short scripts connect the two through the [process adapter](configuration.md#process). There is no smolvm adapter, and Looptender never creates, starts, pauses or deletes a machine.
+[smolvm](https://github.com/smol-machines/smolvm) runs small Linux virtual machines. Nothing of Looptender goes inside: three short scripts connect the two through the [process adapter](configuration.md#process). There is no smolvm adapter, and Looptender never creates, starts, pauses or deletes a machine. To put Looptender in the machine as well, see [Run Looptender inside a smolvm machine](smolvm-inside.md).
 
 **What has been tried.** The published scripts passed one run in a real machine on one Mac on December 23, 2026, with a stand-in for Claude Code and no key. An earlier version of the scripts was tested the same day, partly with the real Claude Code. On December 24 a Claude subscription worked in a machine without Looptender, and the scripts ran the real Claude Code against a stand-in for its API. Later that day one loop ran the real Claude Code on a subscription for about seven and a half hours, through a 90 minute pause, with full permission in the machine: [one run](#a-real-agent-overnight), with two steps you take yourself, the [sign-in token](#use-a-claude-subscription) and the [permission choice](#run-without-permission-prompts). [What was tested](#what-was-tested) lists them all.
 
@@ -225,7 +225,7 @@ Option names were checked against smolvm v1.45.0: [credential substitution](http
 
 ## What was tested
 
-All runs but [one reported separately](#a-test-reported-separately) were on one Mac with Apple silicon, with one machine at a time. The first two were on December 23, 2026, and the rest on December 24. A separate check ran Looptender itself inside a machine, as a [systemd user service](services.md#linux-systemd-user-services).
+All runs but [one reported separately](#a-test-reported-separately) were on one Mac with Apple silicon, with one machine at a time. The first two were on December 23, 2026, and the rest on December 24. A separate check ran Looptender itself inside a machine, as a [systemd user service](services.md#linux-systemd-user-services); that setup now has [its own page](smolvm-inside.md).
 
 ### The published scripts
 

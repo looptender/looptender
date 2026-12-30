@@ -27,6 +27,7 @@ func (t *tick) startRequestedLanes(ctx context.Context) {
 		SpentUntil:   func(route string) (time.Time, error) { return nativelane.SpentUntil(t.loop.StateDir, route, t.now) },
 		AllowedRepos: nativelane.LoopRepos(t.cfg),
 		OwnFolders:   t.cfg.Loop.LanesOwnFoldersOnly,
+		Bounds:       func() config.LaneBounds { return config.ReadLaneBounds(t.cfg.Loop.ModelPolicy) },
 		Agreement:    func() prompt.WorkingAgreement { return prompt.WorkingAgreementObserver(t.loop.StateDir) },
 	})
 	if err != nil {

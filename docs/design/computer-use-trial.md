@@ -7,6 +7,10 @@ with no agent and no key, comes first. Nothing here is built, installed or run.
 No machine was created or started to write this page. The owner decided the
 direction on 2026-12-25.
 
+Moved on 2026-12-30: the trial waits until after v0.8.0, not v0.7.0
+([decided](roadmap-to-1-0-review.md#decided-2026-12-30)). Nothing else here
+changes.
+
 The owner's decision: one small computer-use trial, a Linux desktop inside a
 [smolvm](../smolvm.md) machine, with an agent testing Looptender's Studio in a
 browser there. Only allowed websites. No main account in the machine unless the

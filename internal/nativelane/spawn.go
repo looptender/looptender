@@ -46,6 +46,7 @@ type Request struct {
 	AllowedRepos []string
 	OwnFolders   bool
 	Agreement    prompt.WorkingAgreement
+	Bounds       config.LaneBounds
 }
 
 var ErrMetered = errors.New("native lanes: a lane does not run on a metered route; its spend would not count against the loop's ceilings")
@@ -179,6 +180,9 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	}
 	if r.Agent.BillingBasis() == billing.Metered {
 		return Lane{}, ErrMetered
+	}
+	if err := checkBounds(r); err != nil {
+		return Lane{}, err
 	}
 	prompt, err := resolvePrompt(r)
 	if err != nil {
