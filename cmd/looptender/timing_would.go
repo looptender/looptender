@@ -36,6 +36,7 @@ func timingWouldOf(cfg *config.Config, st state.File, ctl control.File, reg *hea
 		in.Timing.Steps = []string{timing.First}
 	}
 	in.TurnEnded = true
+	in.ModelSwitch = state.ModelSwitchClaims(cfg.Loop.StateDir, in.Current)
 	in.Held = !ctl.Enabled || ctl.Paused || ctl.Stop || ctl.AwaitingUser || ctl.Completed
 	in.RefusalOrUnknown = true
 	if c := st.LastCheck; c != nil {
