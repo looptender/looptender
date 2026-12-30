@@ -504,6 +504,15 @@ test("startServiceOnHost installs user service + enables on macOS/Linux, and fal
   assert.equal(failed.code, 1);
   assert.deepEqual(failSeen.map(a => a[0]), ["service"]);
 
+  const refusal = { schemaVersion: 1, outcome: "refused", reason: "service_path", message: "service install refused, nothing changed: PATH entry \"tools/bin\" is not an absolute path." };
+  const pathSeen: string[] = [];
+  const pathRefused = await startServiceOnHost({ bin: "keepgoing", record, enable: true, json: true }, undefined, async (_bin, args) => {
+    pathSeen.push(args[0]!);
+    return { code: 1, data: refusal, stderr: refusal.message };
+  });
+  assert.deepEqual(pathRefused, { code: 1, data: refusal });
+  assert.deepEqual(pathSeen, ["service"]);
+
   const checksSeen: string[][] = [];
   const checks = await startServiceOnHost({ bin: "keepgoing", record, enable: false }, undefined, async (_bin, args) => {
     checksSeen.push(args);

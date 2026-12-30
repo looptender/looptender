@@ -861,6 +861,9 @@ func (c *panelChanges) planStudioCoordinator(ctx context.Context, req studioCoor
 	if err := studioCoordinatorRuleFolders(append([]string{p.StateDir}, p.Writable...)); err != nil {
 		return p, err
 	}
+	if err := studioCoordinatorPathProblem(p); err != nil {
+		return p, err
+	}
 	p.Lanes = req.Lanes
 	if p.Lanes {
 		p.LaneSlots = min(studioCoordinatorLaneSlots, studioCoordinatorLaneMaxActive)
@@ -907,6 +910,23 @@ func studioCoordinatorDefaultRoot() (string, error) {
 		return "", err
 	}
 	return filepath.Join(filepath.Dir(projects), "coordinators"), nil
+}
+
+func studioCoordinatorPathProblem(p studioCoordinatorPlan) error {
+	folders := newServiceFolders()
+	folders.add(p.Repo, "the loop's project")
+	folders.add(nativelane.Dir(p.StateDir), "the loop's lane folders")
+	for _, dir := range p.Writable {
+		folders.add(dir, "a folder the loop's agent may write")
+	}
+	executable, err := launchExecutable()
+	if err != nil {
+		return err
+	}
+	if err := launchPathError(folders, executable); err != nil {
+		return coordinatorProblem("project", "The coordinator's supervisor would run with this Studio's PATH and program, and %v", err)
+	}
+	return nil
 }
 
 func studioCoordinatorRuleFolders(folders []string) error {

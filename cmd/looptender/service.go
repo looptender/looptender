@@ -126,6 +126,9 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 			e.errf("service: cannot resolve config file")
 			return exitFailed
 		}
+		if p := agentWritableFolders(cfg).check(h.searchPath, h.executable); p.any() {
+			return refuseServicePath(e, p, *asJSON)
+		}
 	}
 	for _, p := range []string{dir, h.definitionDir()} {
 		if err := serviceOutsideCheckout(p); err != nil {

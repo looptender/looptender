@@ -190,6 +190,17 @@ Installation **does not enable or resume the loop**. It preserves all control fl
 
 The plist invokes looptender directly with separate arguments, without a shell, task text, or credentials. The label hashes the canonical state directory. The service refuses startup if the config now resolves to another state directory; remove using the old state directory before reinstalling for a new one. Different configs sharing state cannot install competing managed services. An existing BB owner is respected during installation. The scheduled daemon runs without BB caller identity and uses the persistent owner claim; it cannot transfer ownership. The service may restart after an ownership change, using the new recorded owner and current controls.
 
+### Which PATH and executable a service may record
+
+`service install` records the shell's `PATH` and the looptender executable, and the supervisor uses both for as long as the service is installed. It therefore refuses, on macOS and Linux and in `--dry-run` too, and changes nothing, when:
+
+- a `PATH` entry is relative or empty (an empty entry means the current folder);
+- a `PATH` entry or the executable is inside the loop's project, another worktree of the same repository, a lane folder, or a folder a configured route's agent may write: its working folder, Codex `writable_roots`, `--add-dir` folders, Antigravity `add_dir`, and the temporary folders for a Codex route that is not read-only.
+
+Links are followed, and every folder a link passes through is checked. The refusal names each entry and the folder it is in. Take the entry out of `PATH` for that command, or install looptender in a folder the agent does not write, such as `~/.local/bin`, and run that copy. With `--json` the refusal is also printed as `outcome: "refused"`, `reason: "service_path"` and `message`; the BB plugin shows that message.
+
+The same check applies when `start --background` in a BB thread hands the daemon to launchd or systemd, and to the review of a coordinator launch in Studio. An already installed service keeps running; `doctor` reports it as `service.search_path`. The check compares locations with the configuration. It does not read file permissions, what a `PATH` folder contains, or the working folder of a BB thread that the configuration does not name. Windows records no service.
+
 ## Environment and lifecycle
 
 The generated definition captures only the installing shell's `PATH` and explicitly clears `BB_THREAD_ID`. It runs from the configuration directory. It does not copy the shell's credentials, webhook secrets, account variables, proxy settings, or other environment values. Provider commands must be available from that PATH or configured with absolute executable paths. Configure explicit account directories through the existing agent/probe environment settings; shell-only login selection is not automatically preserved. Reports whose required secret variables are unavailable may be disabled by the ordinary daemon. A successful registration does not establish login validity or provider access.
