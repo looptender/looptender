@@ -78,6 +78,7 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   runs                     Show recorded runs, sends and chat/session references offline; follow one with --id (text or --json)
   adapter check            Check one process status observation; no resume/stop or loop-state writes by this command
   model-step               Step the loop's conversation down a model at one model's weekly limit, and back after it resets (--models A,B, --off)
+  model-switch set|show|end  Set a model and effort on the loop's BB conversation for a while (--model, --effort, --for 12h), put back by itself; set and end are a person's
   route-account note       Record which Claude directory this BB thread runs with, for a loop (display only; --hook claude-code: as a Claude Code hook)
   usage-watch              Warn a loop's agent once before its account's weekly window runs out (--account ID, --off)
   timing preview           What usage-aware timing would have done, from recorded readings only; no probe, no write
@@ -416,6 +417,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return startChild(e, rest)
 	case "model-step":
 		return modelStepCommand(e, rest)
+	case "model-switch":
+		return modelSwitchCommand(e, rest)
 	case "route-account":
 		return routeAccountCommand(e, rest)
 	case "usage-rank":
