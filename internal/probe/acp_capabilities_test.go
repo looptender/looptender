@@ -2,6 +2,7 @@ package probe
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -45,7 +46,7 @@ func TestReadACPCapabilitiesSendsOnlyInitialize(t *testing.T) {
 			ACPCapabilities{ProtocolVersion: 1, LoadSession: true},
 		},
 		"both, with auth status": {
-			`{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{},"list":{}},"auth":{}}}`,
+			`{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{},"list":{}},"auth":{"status":{},"logout":{}}}}`,
 			ACPCapabilities{ProtocolVersion: 1, Resume: true, LoadSession: true, AuthStatus: true},
 		},
 		"neither": {
@@ -148,5 +149,55 @@ func TestACPProbeNeedsASessionCapability(t *testing.T) {
 				t.Fatalf("the agent received %q, want %q", b, tc.wantMethods)
 			}
 		})
+	}
+}
+
+func TestACPProbeAsksForSignInStatusOnlyWhenAdvertised(t *testing.T) {
+	for name, tc := range map[string]struct {
+		capabilities string
+		wantMethods  string
+	}{
+		"auth.status advertised":           {`"auth":{"status":{}}`, "initialize\nauth/status\nquota/status\n"},
+		"auth.status beside logout":        {`"auth":{"logout":{},"status":{}}`, "initialize\nauth/status\nquota/status\n"},
+		"auth with nothing in it":          {`"auth":{}`, "initialize\nquota/status\n"},
+		"auth with logout only":            {`"auth":{"logout":{}}`, "initialize\nquota/status\n"},
+		"auth.status null":                 {`"auth":{"status":null}`, "initialize\nquota/status\n"},
+		"auth.status true":                 {`"auth":{"status":true}`, "initialize\nquota/status\n"},
+		"auth as text":                     {`"auth":"status"`, "initialize\nquota/status\n"},
+		"a top-level authStatus marker":    {`"authStatus":{}`, "initialize\nquota/status\n"},
+		"an authStatus marker under _meta": {`"_meta":{"authStatus":{}}`, "initialize\nquota/status\n"},
+		"no auth capability":               {`"promptCapabilities":{}`, "initialize\nquota/status\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, log := acpProbeCandidate(t, "auth-ok-quota-ok", "", "")
+			c.ACP.Env["KEEPGOING_PROBE_ACP_INIT"] = `{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}},"quota":{},` + tc.capabilities + `}}`
+			res := Run(context.Background(), c, Exact, 10*time.Second)
+			if !res.OK {
+				t.Fatalf("probe = %+v, want ok", res)
+			}
+			b, _ := os.ReadFile(log)
+			if string(b) != tc.wantMethods {
+				t.Fatalf("the agent received %q, want %q", b, tc.wantMethods)
+			}
+		})
+	}
+}
+
+func TestReadACPCapabilitiesReadsSignInStatusFromAuthStatusOnly(t *testing.T) {
+	for capabilities, want := range map[string]bool{
+		`"auth":{"status":{}}`:      true,
+		`"auth":{}`:                 false,
+		`"auth":{"logout":{}}`:      false,
+		`"auth":{"status":null}`:    false,
+		`"authStatus":{}`:           false,
+		`"_meta":{"authStatus":{}}`: false,
+	} {
+		caps, err := acpCapabilitiesFromInitialize(map[string]json.RawMessage{
+			"protocolVersion":   json.RawMessage(`1`),
+			"agentCapabilities": json.RawMessage(`{"loadSession":true,` + capabilities + `}`),
+		})
+		if err != nil || caps.AuthStatus != want {
+			t.Fatalf("%s: AuthStatus = %v, err = %v", capabilities, caps.AuthStatus, err)
+		}
 	}
 }
