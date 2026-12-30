@@ -96,7 +96,7 @@ func runProbeACPStandIn() {
 				caps["quota"] = map[string]any{}
 			}
 			if strings.HasPrefix(mode, "auth-") {
-				caps["auth"] = map[string]any{}
+				caps["auth"] = map[string]any{"status": map[string]any{}}
 			}
 			send(map[string]any{
 				"id": req.ID,
