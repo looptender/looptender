@@ -1,0 +1,9 @@
+{
+  "name": "looptender-sessionpipe-program-check",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pins the Sessionpipe version the real-program compatibility tests run against.",
+  "dependencies": {
+    "sessionpipe": "0.22.1"
+  }
+}

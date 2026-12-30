@@ -1,0 +1,117 @@
+name: Sessionpipe program
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: &sessionpipe-program-paths
+      - internal/adapter/sessionpipe/**
+      - internal/adapter/capability/tested_versions.go
+      - internal/adapter/capability/tested_versions_test.go
+      - internal/testsessionpipe/**
+      - internal/winbatch/**
+      - cmd/looptender/doctor.go
+      - cmd/looptender/doctor_sessionpipe*.go
+      - go.mod
+      - go.sum
+      - scripts/ci-go-test-ran.py
+      - scripts/ci-go-mod-download.sh
+      - .github/workflows/sessionpipe-program.yml
+  push:
+    branches: [main]
+    paths: *sessionpipe-program-paths
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sessionpipe-program-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  observed:
+    name: Observed path against the pinned sessionpipe (${{ matrix.os }})
+    if: github.repository == 'looptender/looptender'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - name: Restore the Go caches saved on main
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/AppData/Local/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-1.27.5-
+      - name: Download the Go modules, retrying a broken download
+        shell: bash
+        run: bash scripts/ci-go-mod-download.sh
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Install the pinned sessionpipe from its lockfile, running no install script
+        shell: bash
+        run: |
+          set -euo pipefail
+          folder="$RUNNER_TEMP/sessionpipe-program"
+          mkdir -p "$folder"
+          cp internal/testsessionpipe/program/package.json internal/testsessionpipe/program/package-lock.json "$folder/"
+          (cd "$folder" && npm ci --ignore-scripts --no-audit --no-fund)
+          program="$folder/node_modules/.bin/sessionpipe"
+          if [ "$RUNNER_OS" = Windows ]; then
+            program="$(cygpath -w "$program.cmd")"
+          fi
+          test -f "$program"
+          echo "LOOPTENDER_SESSIONPIPE_PROGRAM=$program" >> "$GITHUB_ENV"
+      - name: Read a fictional session through the real program, check doctor and a refused wake, in a scratch home
+        shell: bash
+        env:
+          LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED: "1"
+          CI_GO_EXPECT_PASS: TestRealProgramTierZeroFileReadsAsEachState TestRealProgramRefusesAWakeWithNoService TestDoctorReadsTheRealSessionpipeProgram TestSessionpipeProgramPinIsTheNewestInspectedVersion
+          PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+        run: |
+          "$PYTHON" scripts/ci-go-test-ran.py go test -v -count=1 -timeout=10m ./internal/adapter/sessionpipe ./internal/adapter/capability ./cmd/looptender -run '^(TestRealProgram|TestDoctorReadsTheRealSessionpipeProgram$|TestSessionpipeProgramPinIsTheNewestInspectedVersion$)'
+      - name: Control, no program named, where the same tests fail instead of being skipped
+        shell: bash
+        env:
+          LOOPTENDER_SESSIONPIPE_PROGRAM: ""
+          LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED: "1"
+        run: |
+          set -uo pipefail
+          log="$RUNNER_TEMP/control-no-program.log"
+          if go test -count=1 -timeout=10m ./internal/adapter/sessionpipe -run '^TestRealProgram' > "$log" 2>&1; then
+            cat "$log"
+            echo "The control passed: a run with no sessionpipe program would go unnoticed."
+            exit 1
+          fi
+          grep -F 'names no sessionpipe program' "$log"
+      - name: Control, the real program writing a tier-1 file, where the reader and doctor tests fail
+        shell: bash
+        env:
+          LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED: "1"
+          LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER: "1"
+        run: |
+          set -uo pipefail
+          log="$RUNNER_TEMP/control-tier-one.log"
+          if go test -count=1 -timeout=10m ./internal/adapter/sessionpipe ./cmd/looptender -run '^(TestRealProgramTierZeroFileReadsAsEachState|TestDoctorReadsTheRealSessionpipeProgram)$' > "$log" 2>&1; then
+            cat "$log"
+            echo "The control passed: the tests did not notice a file above tier 0 from the real program."
+            exit 1
+          fi
+          grep -F 'above tier 0' "$log"
+          grep -F 'sends tier 1' "$log"
