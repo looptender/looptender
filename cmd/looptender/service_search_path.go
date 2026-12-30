@@ -84,7 +84,7 @@ func (p servicePathProblems) unfixable() bool {
 func (p servicePathProblems) first() string {
 	text := ""
 	if p.executable != "" {
-		text = "Install looptender in a folder the loop's agent does not write, as " + p.installed + ". "
+		text = "This takes two steps, in this order. 1. Install a looptender release in a folder the loop's agent does not write, as " + p.installed + ". 2. Run the command below with that copy. "
 	}
 	if len(p.missing) > 0 {
 		text += "The PATH below no longer finds " + strings.Join(p.missing, ", ") + "; install what this loop uses of these outside those folders first. "
@@ -181,7 +181,7 @@ func (f *serviceFolders) addRoute(a config.Agent) {
 	case a.Custom != nil:
 		workdir = a.Custom.Workdir
 	}
-	f.project = f.project || workdir != ""
+	f.project = f.project || filepath.IsAbs(workdir)
 	f.add(workdir, "the agent's working folder")
 	for _, d := range dirs {
 		if !filepath.IsAbs(d) {
@@ -227,18 +227,36 @@ func codexArgFolders(args []string, sandbox string) (folders []string, effective
 		case "--add-dir", "--cd", "-C":
 			folders = append(folders, value)
 		case "-s", "--sandbox":
-			effective = value
-		case "--full-auto", "--dangerously-bypass-approvals-and-sandbox", "--yolo":
-			effective = name
+			effective = widerSandbox(effective, value)
+		case "--full-auto", "--approve-for-me":
+			effective = widerSandbox(effective, config.CodexWorkspaceWrite)
+		case "--dangerously-bypass-approvals-and-sandbox", "--yolo":
+			effective = widerSandbox(effective, name)
 		case "-c", "--config":
 			roots, mode := codexSetting(value)
 			folders = append(folders, roots...)
-			if mode != "" {
-				effective = mode
-			}
+			effective = widerSandbox(effective, mode)
 		}
 	}
 	return folders, effective
+}
+
+func widerSandbox(a, b string) string {
+	rank := func(mode string) int {
+		switch mode {
+		case "":
+			return 0
+		case "read-only":
+			return 1
+		case config.CodexWorkspaceWrite:
+			return 2
+		}
+		return 3
+	}
+	if rank(b) > rank(a) {
+		return b
+	}
+	return a
 }
 
 func codexSetting(setting string) (roots []string, sandbox string) {

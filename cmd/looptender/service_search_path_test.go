@@ -130,7 +130,7 @@ func TestServiceInstallRefusesAnExecutableInsideTheProject(t *testing.T) {
 	for _, executable := range []string{built, link} {
 		f.host.executable = executable
 		code, _, errs := f.call(t, "install")
-		if code != exitFailed || !strings.Contains(errs, `the looptender executable "`+executable+`" is inside`) || !strings.Contains(errs, "Then run: ~/.local/bin/looptender service install -c "+f.f.cfg) || len(f.manager.calls) != 0 {
+		if code != exitFailed || !strings.Contains(errs, `the looptender executable "`+executable+`" is inside`) || !strings.Contains(errs, "1. Install a looptender release in a folder the loop's agent does not write, as ~/.local/bin/looptender. 2. Run the command below with that copy. Then run: ~/.local/bin/looptender service install -c "+f.f.cfg) || len(f.manager.calls) != 0 {
 			t.Fatalf("%s: %d %s %v", executable, code, errs, f.manager.calls)
 		}
 	}
@@ -147,6 +147,11 @@ func TestServiceInstallRefusalKeepsAnInstalledService(t *testing.T) {
 	}
 	if after := f.plan(t); after != before || !f.manager.loaded {
 		t.Fatalf("the installed service changed: %+v", after)
+	}
+	record := filepath.Join(f.cfg.Loop.StateDir, f.host.recordName())
+	write(t, record, "{}", 0o600)
+	if code, _, errs := f.call(t, "install"); code != exitFailed || strings.Contains(errs, "installed already") || !strings.Contains(errs, "refused, nothing changed") {
+		t.Fatalf("a record that cannot be read: %d %s", code, errs)
 	}
 }
 
@@ -340,6 +345,13 @@ func TestServicePathFixStaysOutsideAHomeFolderProject(t *testing.T) {
 	}
 }
 
+func TestARelativeWorkingFolderIsNotACheckedProject(t *testing.T) {
+	cfg := &config.Config{Loop: config.Loop{StateDir: t.TempDir(), Agent: config.Agent{Claude: &config.Claude{Workdir: "example-project"}}}}
+	if agentWritableFolders(cfg).project {
+		t.Fatal("a folder that was not checked counts as the project")
+	}
+}
+
 func TestAgentArgumentsNameTheirFolders(t *testing.T) {
 	if got := claudeArgFolders([]string{"-c", "--add-dir", "/a", "/b", "--verbose", "--add-dir=/c"}); !slices.Equal(got, []string{"/a", "/b", "/c"}) {
 		t.Errorf("claude: %v", got)
@@ -353,6 +365,8 @@ func TestAgentArgumentsNameTheirFolders(t *testing.T) {
 		{[]string{"-c", `sandbox_workspace_write.writable_roots=['/a', "/b"]`}, "read-only", []string{"/a", "/b"}, "read-only"},
 		{[]string{"--config=sandbox_workspace_write={writable_roots=['/a']}"}, "", []string{"/a"}, ""},
 		{[]string{"--sandbox", "read-only"}, "", nil, "read-only"},
+		{[]string{"-c", "sandbox_mode=read-only"}, "workspace-write", nil, "workspace-write"},
+		{[]string{"-s", "read-only", "--approve-for-me"}, "", nil, "workspace-write"},
 		{[]string{"-s", "workspace-write", "--add-dir", "/a"}, "read-only", []string{"/a"}, "workspace-write"},
 		{[]string{"-c", "sandbox_mode=workspace-write"}, "read-only", nil, "workspace-write"},
 		{[]string{"-csandbox_mode=workspace-write", "-C/a", "-C=/b"}, "read-only", []string{"/a", "/b"}, "workspace-write"},
@@ -477,6 +491,16 @@ func TestBackgroundStartHandedToTheServiceManagerRefusesAPathInsideTheProject(t 
 	if _, err := os.Stat(ran); err == nil {
 		t.Fatal("the service manager was called")
 	}
+	t.Setenv("PATH", "/usr/bin:/bin")
+	var warned bytes.Buffer
+	unnamed := &config.Config{Loop: config.Loop{Name: "example-loop", StateDir: t.TempDir()}}
+	startViaService(env{context.Background(), &bytes.Buffer{}, &warned}, "/usr/bin/true", filepath.Join(t.TempDir(), "looptender.yaml"), unnamed, false)
+	if !strings.Contains(warned.String(), serviceNoProject) {
+		t.Fatalf("no warning without a project folder: %s", warned.String())
+	}
+	_ = os.Remove(ran)
+	calls = 0
+	t.Setenv("PATH", filepath.Join(project, "bin")+":/usr/bin:/bin")
 	launchLookPath = func(string) (string, error) { return "", errors.New("not found") }
 	var out, errs bytes.Buffer
 	if code := startViaService(env{context.Background(), &out, &errs}, "/usr/bin/true", filepath.Join(t.TempDir(), "looptender.yaml"), cfg, false); code != exitOK || calls != 1 {
