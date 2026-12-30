@@ -15,7 +15,7 @@ func fileIdentity(f *os.File, _ os.FileInfo) string {
 	if err := syscall.GetFileInformationByHandle(syscall.Handle(f.Fd()), &d); err != nil {
 		return ""
 	}
-	return fmt.Sprintf("windows:%d:%d:%d", d.VolumeSerialNumber, d.FileIndexHigh, d.FileIndexLow)
+	return fmt.Sprintf("windows:%d", d.VolumeSerialNumber)
 }
 
 func othersCanWrite(string, os.FileInfo) (refused bool, known bool) { return false, false }
