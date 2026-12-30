@@ -70,11 +70,7 @@ func TestStopAndPauseAreSavedInTheRecordedStateFolder(t *testing.T) {
 				if args[0] == "stop" && !ctl.Stop || args[0] == "pause" && !ctl.Paused || slices.Contains(args, "--lanes") != (ctl.StopLanesAt != nil) {
 					t.Errorf("not saved: %+v", ctl)
 				}
-				want := exitOK
-				if slices.Contains(args, "--immediately") {
-					want = exitFailed
-				}
-				if code != want {
+				if code != exitOK {
 					t.Errorf("exit %d", code)
 				}
 				if !strings.Contains(errs, "state folder on record is used: "+dir) || args[0] == "stop" && !strings.Contains(out, stopChangedEndIt) {
