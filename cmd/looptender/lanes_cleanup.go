@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -299,6 +300,9 @@ func runLaneCleanup(ctx context.Context, spec laneCleanupSpec, fresh laneDiskInv
 		case f.Head != w.Head || f.Branch != w.Branch:
 			o.Kept = append(o.Kept, fmt.Sprintf("worktree %s: its commit or branch changed since the request", w.Path))
 			continue
+		case !sameThreads(f.Threads, w.Threads):
+			o.Kept = append(o.Kept, fmt.Sprintf("worktree %s: the lanes working in it changed since the request", w.Path))
+			continue
 		}
 		repo := repos[f.Repository]
 		if repo == "" {
@@ -330,6 +334,10 @@ func runLaneCleanup(ctx context.Context, spec laneCleanupSpec, fresh laneDiskInv
 		o.Caches++
 	}
 	return o
+}
+
+func sameThreads(a, b []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
 }
 
 func realDirectoryUnder(root, p string) bool {

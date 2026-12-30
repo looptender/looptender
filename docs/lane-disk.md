@@ -80,8 +80,8 @@ to eight worktrees (then how many more); it does not show cache paths.
 The loop the request names must be registered with that configuration and
 state directory, or the panel refuses it; the request's sizes must add up to
 its total. On approval the panel reads the lanes again, without sizes, and frees
-only the listed items that are still reclaimable, with the same commit and
-branch:
+only the listed items that are still reclaimable; a worktree also needs the
+same commit, branch and lanes working in it as in the request:
 
 - a worktree with `git worktree remove`, never with `--force`, so Git itself
   also refuses one with changed or untracked files or one that is locked. Git
