@@ -244,6 +244,8 @@ func collectTransferInventory(ctx context.Context, cfg *config.Config, base stri
 				qctx, qcancel := context.WithTimeout(ctx, timeoutValue)
 				if n, err := state.DirtyCount(qctx, t.Path); err == nil {
 					w.Dirty = &n
+				} else if pipe := (*state.PatternPipe)(nil); errors.As(err, &pipe) {
+					incomplete("A worktree's changed files could not be counted: " + pipe.Error() + ".")
 				} else {
 					incomplete("At least one worktree's changed files could not be counted.")
 				}

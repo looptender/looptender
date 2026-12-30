@@ -1,0 +1,1 @@
+- `lanes inventory` and `transfer inventory` no longer wait out their time limit on a worktree where a named pipe takes the place of a `.gitignore` or `.gitattributes` file. They stop that count after about a second, report it as not counted, and name the pipe.
