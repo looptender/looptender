@@ -356,7 +356,7 @@ func routerServiceArgs(rec routerServiceRecord) (coreArgs, frontArgs []string) {
 	if rec.AccountsDir != "" {
 		coreArgs = append(coreArgs, "--accounts", rec.AccountsDir)
 	}
-	frontArgs = []string{rec.Executable, "router", "front", "--dir", rec.Dir}
+	frontArgs = []string{rec.Executable, "router", "front", "--drain", "4s", "--dir", rec.Dir}
 	if rec.Port > 0 {
 		frontArgs = append(frontArgs, "--port", strconv.Itoa(rec.Port))
 	}
@@ -404,6 +404,7 @@ func routerServiceDefinitions(h routerServiceHost, rec routerServiceRecord) (cor
 		b.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n")
 		b.WriteString("<key>Label</key>")
 		str(label)
+		b.WriteString("<key>ExitTimeOut</key><integer>5</integer>\n")
 		b.WriteString("<key>ProgramArguments</key><array>\n")
 		for _, a := range args {
 			str(a)
