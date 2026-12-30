@@ -208,7 +208,18 @@ Checked on 2026-12-30 with `grok` 1.0.116 on macOS (arm64), in stand-in runs onl
 | Made-up login, stand-in answers the model request with 403 | The `system`/`init` and `user` records were already on stdout when the first model request (`POST /responses`) reached the stand-in. Then exit 1, no `result` record, the error on stderr |
 | Same, in a folder with a project `.grok/config.toml` that was never trusted | The same: the turn started and the model request was sent. The refusal the Cursor CLI gave in an untrusted folder was not seen |
 
-So on this version a turn that exited 1 having written nothing had not asked a model anything, which is what the fresh-start rule needs. Before this, looptender recorded no version for the Grok binary, so a first turn that failed while signed out could never be followed by a new conversation, and `cursor.fresh_start_versions` refused a Grok version. This is one version on one platform, observed, not read from source; the Grok binary updates itself, and a later version is refused until it is listed. Everything else about print mode against the Grok binary stays unverified.
+So on this version a turn that exited 1 having written nothing had not asked a model anything, which is what the fresh-start rule needs. Before this, looptender recorded no version for the Grok binary, so a first turn that failed while signed out could never be followed by a new conversation, and `cursor.fresh_start_versions` refused a Grok version. Everything else about print mode against the Grok binary stays unverified.
+
+**What the default rests on, and a newer version.** Allowing 1.0.116 without listing it rests on one observed stand-in run of each case above, on one platform, not on Grok's source. It stops helping as soon as the Grok binary updates itself: the version that counts is the one that ran the failed turn, and any other Grok version is refused until a person lists it. To opt a newer version in, check that it still writes its `system`/`init` record before it asks a model anything, then list the version as `grok --version` prints it, without the build details:
+
+```yaml
+  cursor:
+    cli: agent
+    workdir: ~/src/example-app
+    fresh_start_versions: ["grok 1.2.3"]
+```
+
+Then run `looptender resume` if the loop is held; the next re-prompt starts a conversation. A turn that already failed is judged by the version recorded with it, so listing a version also frees a loop that is stuck on a turn that version ran.
 
 <a id="grok-usage-on-1-0-106"></a>
 
