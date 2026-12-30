@@ -226,8 +226,32 @@ func (k *frontCertificateKeeper) watch(ctx context.Context) {
 			return
 		case <-tick.C:
 			_, _ = k.current()
+			_ = k.copyAgain()
 		}
 	}
+}
+
+func (k *frontCertificateKeeper) copyAgain() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.held == nil {
+		return nil
+	}
+	l, err := acquireNamedLock(k.dir, frontCertificateLock, 20)
+	if err != nil {
+		return err
+	}
+	defer l.Release()
+	pair, err := readFrontFile(k.dir, routerFrontKeyName)
+	if err != nil || !bytes.Equal(loopcert.CertificateIn(pair), loopcert.EncodeCertificate(*k.held)) {
+		return err
+	}
+	return publishFrontCertificate(k.dir, *k.held)
+}
+
+func ownCertificateCopy(trust string, copied []byte) bool {
+	pair, err := readFrontFile(filepath.Dir(trust), routerFrontKeyName)
+	return err != nil || bytes.Equal(loopcert.CertificateIn(pair), copied)
 }
 
 func frontCertificate(dir string, now time.Time) (tls.Certificate, error) {

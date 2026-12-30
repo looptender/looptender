@@ -145,7 +145,7 @@ func TestRouterServiceStatusSaysWhoAnswersOnThePort(t *testing.T) {
 	}
 	want("own", "installed and loaded.")
 	r.replaceFront(t, func(string) {})
-	want("not_answering", "not answering on port")
+	want("not_answering", "launchd does not hold port")
 	r.serveFront(t, "hello")(strconv.Itoa(routerDefaultPort(r.fake.host.uid)))
 	want("other_program", "held by another program")
 }
@@ -229,7 +229,7 @@ func TestASystemdRepairRestartsWhatIsRunning(t *testing.T) {
 		return run(ctx, args...)
 	}
 	routerServiceApplyFix(t.Context(), h, routerServiceFix{need: routerFixRepair, record: rec})
-	if len(calls) < 2 || calls[0] != "disable --now "+rec.FrontLabel || calls[1] != "disable --now "+rec.CoreLabel {
+	if len(calls) < 3 || calls[0] != "disable --now "+rec.socketLabel() || calls[1] != "disable --now "+rec.FrontLabel || calls[2] != "disable --now "+rec.CoreLabel {
 		t.Fatalf("a repair left the running units as they were: %v", calls)
 	}
 }

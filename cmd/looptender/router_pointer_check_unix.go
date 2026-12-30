@@ -330,6 +330,9 @@ func askFront(ctx context.Context, t frontTarget, limit time.Duration) (frontVer
 		if err != nil || !roots.AppendCertsFromPEM(pem) {
 			return frontUnknown, health
 		}
+		if !ownCertificateCopy(t.trust, pem) {
+			return frontHeldByOther, health
+		}
 		tr.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
 	}
 	limited, cancel := context.WithTimeout(ctx, limit)
