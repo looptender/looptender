@@ -83,6 +83,17 @@ func saveAt(stateDir string, f File, now time.Time) error {
 }
 
 func saveRet(stateDir string, f File, now time.Time) (File, error) {
+	f, raw, err := encodeControl(f, now)
+	if err != nil {
+		return f, err
+	}
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return f, err
+	}
+	return f, writeAtomic(filepath.Join(stateDir, FileName), raw, 0o600)
+}
+
+func encodeControl(f File, now time.Time) (File, []byte, error) {
 	if !now.After(f.UpdatedAt) {
 		now = f.UpdatedAt.Add(time.Nanosecond)
 	}
@@ -90,14 +101,11 @@ func saveRet(stateDir string, f File, now time.Time) (File, error) {
 	if !f.AwaitingUser {
 		f.AwaitingOrigin = nil
 	}
-	if err := os.MkdirAll(stateDir, 0o700); err != nil {
-		return f, err
-	}
 	b, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
-		return f, err
+		return f, nil, err
 	}
-	return f, writeAtomic(filepath.Join(stateDir, FileName), append(b, '\n'), 0o600)
+	return f, append(b, '\n'), nil
 }
 
 func (f File) Gate() decide.Control {

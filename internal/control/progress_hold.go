@@ -42,7 +42,14 @@ func progressHolds(dir string, through time.Time) []progressHold {
 	}
 	b, err := io.ReadAll(io.LimitReader(file, maxProgressHoldBytes+1))
 	var spans []progressHold
-	if err != nil || len(b) > maxProgressHoldBytes || json.Unmarshal(b, &spans) != nil || len(spans) > maxProgressHolds {
+	if err != nil || len(b) > maxProgressHoldBytes || json.Unmarshal(b, &spans) != nil {
+		return nil
+	}
+	return usableProgressHolds(spans, through)
+}
+
+func usableProgressHolds(spans []progressHold, through time.Time) []progressHold {
+	if len(spans) > maxProgressHolds {
 		return nil
 	}
 	var last time.Time
@@ -59,19 +66,26 @@ func progressHolds(dir string, through time.Time) []progressHold {
 }
 
 func (f File) recordProgressHold(dir string, until time.Time) {
-	if !f.holdsProgress() || !until.After(f.UpdatedAt) {
-		return
+	if b := f.nextProgressHolds(until, func(through time.Time) []progressHold { return progressHolds(dir, through) }); b != nil {
+		_ = writeAtomic(filepath.Join(dir, progressHoldsName), b, 0600)
 	}
-	spans := progressHolds(dir, f.UpdatedAt)
+}
+
+func (f File) nextProgressHolds(until time.Time, read func(time.Time) []progressHold) []byte {
+	if !f.holdsProgress() || !until.After(f.UpdatedAt) {
+		return nil
+	}
+	spans := read(f.UpdatedAt)
 	if n := len(spans); n > 0 && spans[n-1].Until.Equal(f.UpdatedAt) {
 		spans[n-1].Until = until
 	} else {
 		spans = append(spans, progressHold{From: f.UpdatedAt, Until: until})
 	}
 	b, err := json.Marshal(spans[max(0, len(spans)-maxProgressHolds):])
-	if err == nil {
-		_ = writeAtomic(filepath.Join(dir, progressHoldsName), append(b, '\n'), 0600)
+	if err != nil {
+		return nil
 	}
+	return append(b, '\n')
 }
 
 func (f File) ProgressHeld(dir string, since, until, now time.Time) time.Duration {

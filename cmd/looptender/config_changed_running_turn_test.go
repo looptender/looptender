@@ -505,6 +505,9 @@ func TestAHoldUsesTheLoopsOwnFolderWhenALinkToItWasChanged(t *testing.T) {
 func TestARecordLearnsTheStateFolderItLeadsTo(t *testing.T) {
 	f := newFixture(t)
 	dir := filepath.Join(f.dir, "state")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	recordedBeforeAnEdit(t, f.cfg, dir, configChangedNote)
 	recordAsLoaded(t, f.cfg)
 	recordConfigLocation(env{ctx: t.Context(), stdout: os.Stdout, stderr: os.Stderr}, mustLoad(t, f.cfg))
