@@ -47,7 +47,8 @@ need_demo() {
 supervisor_pid() {
   [ -s "$pidfile" ] || return 1
   pid=$(cat "$pidfile")
-  kill -0 "$pid" 2>/dev/null
+  kill -0 "$pid" 2>/dev/null || return 1
+  ps -p "$pid" -o args= | grep -qF "daemon -c $config"
 }
 
 start_supervisor() {
@@ -193,6 +194,11 @@ play() {
   notice
   echo "Supervisor stopped and the demo loop is stopped. The folder $root is kept; remove it with: $0 remove"
 }
+
+case $root in
+/*) ;;
+*) fail "DEMO_DIR must be an absolute path: $root" ;;
+esac
 
 case ${1:-} in
 start)
