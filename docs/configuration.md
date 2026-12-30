@@ -276,8 +276,22 @@ loop:
 | `command` | yes | Non-empty argv list whose first element is an explicit executable name or path. Looptender runs it directly with no shell wrapper and refuses empty arguments or control characters. |
 | `workdir` | yes | Working directory where the agent runs. Relative paths resolve against the configuration file. |
 | `env` | no | Extra environment variables for the agent process. Key-shaped secret variable names are refused. |
+| `model` | no | Unreleased; fixture-tested only. The model this route runs on: one of the values the agent offers for its model session option. See [Model and effort](#generic-acp-model-and-effort). Unset leaves the agent's own choice alone. |
+| `effort` | no | Unreleased; fixture-tested only. The same for the agent's thought level option. |
 
 `adapter: acp` supports `fallbacks`, `routes`, `switch_back`, and `adapter: acp` fallback candidates using the model-free `acp` probe (`probe.kind` defaults to `acp` and is required when fallbacks, routes, or switch-back are configured). `loop.switch_at` and `loop.timing` are not supported for `acp` loops.
+
+<a id="generic-acp-model-and-effort"></a>
+
+**Model and effort.** With `acp.model` or `acp.effort` set, Looptender sets that value through ACP each time it opens the session (`session/new`, `session/resume` and `session/load`), because an agent need not keep a value across a reopen:
+
+- It reads the `configOptions` the agent returns when the session opens and finds the option by ACP category, `model` or `thought_level`. Only when no option has that category does it take the option whose `id` is `model` or `thought_level`, and only if that option names no other category.
+- When the option's current value differs, it sends `session/set_config_option` and checks that the agent's answer shows the configured value. It sends nothing when the value is already set.
+- The turn fails as `unknown`, and **no prompt is sent**, when the agent returns no such option, does not list the configured value, refuses the change, or answers with another value. A `session/load` answered with `null` carries no options, so it fails the same way. The reason is not recorded: `status` shows the failure as `unknown` with no code of its own, so check the agent's option list when a turn fails right after you set `acp.model` or `acp.effort`.
+- A `config_option_update` during the turn that shows another model fails the turn.
+- Nothing else can be set. There is no key for an agent's `mode` or for any other option, and Looptender never sends `session/set_config_option` for one: a mode is often a permission setting, and that stays the person's own configuration of the agent.
+
+With neither key, Looptender reads no option and sends no `session/set_config_option`, as before. `init --agent acp` does not accept `--model` yet, and `model_policy` and `status` do not read these keys yet. Which categories and ids released ACP agents use for model and effort has not been checked against a real agent; the behaviour follows the ACP specification and is tested with stand-in agents only. The decision is recorded in the design note in [#1618](https://github.com/looptender/looptender/pull/1618).
 
 Setup and diagnostics:
 
@@ -293,9 +307,24 @@ Protocol rules (verified against stand-in fixtures):
 - **Auth (`-32000`), refusals (`stopReason: "refusal"`), and unclassified errors:** `-32000` classifies as `auth`; `stopReason: "refusal"` classifies as `refused` (distinct from limits); `-32603` and non-JSON noise stay `unknown`.
 - **Notifications Looptender does not handle:** a message with a method and no `id` that Looptender does not handle, such as `auth/status_update` or an agent's own `_`-prefixed notification, is ignored at any point in the turn, as ACP asks. Each must fit the 1 MiB frame limit. Before the prompt is sent, at most 256 are accepted and one more fails the turn as `unknown`; while the agent works on the prompt there is no count limit, as for `session/update`. Their content is never read or logged, so no sign-in state, limit or handoff comes from them. A request (with an `id`) Looptender does not handle, a malformed message, a `session/update` for another session, and a `quota/status_update` from an agent that did not advertise `quota` still fail the turn as `unknown`.
 - **Custom requests Looptender does not know:** ACP reserves method names that start with `_` for extensions. A request (a message with an `id`) for such a method is answered with the JSON-RPC error `-32601` (method not found), as ACP asks, and the turn goes on. The answer carries only the request's `id`, the code and the words "Method not found"; the request's parameters are never read, stored or logged. At most 16 are answered in a turn, and one more fails the turn as `unknown`. A custom notification (no `id`) is ignored as above and answered with nothing. Every other request Looptender does not know, including `fs/` and `terminal/` methods it never advertises, still fails the turn. A permission request is never answered this way: it holds for a person as below. The same rule applies to Antigravity and to Grok Build over ACP, which share the gate; a request in Grok Build's own `_x.ai/` namespace is the exception and [still fails the turn](cursor.md).
+- **`session/update` kinds Looptender does not know:** a `session/update` for the turn's session whose `sessionUpdate` kind is not one Looptender knows, such as a kind a newer agent adds, is counted and dropped. Its content is never read, stored or logged, and nothing is decided from it, so it cannot become a permission hold, a limit or a sign-in state. The kind must be a non-blank string of at most 256 bytes with no control characters. A turn accepts at most 16,384 such updates; one more fails the turn as `unknown`. Before the prompt is sent they also count toward the 256 `session/update` messages accepted during setup (a `session/load` replay has no setup count, only the 16,384). A missing or malformed kind, an update for another session, and a `session/update` sent as a request still fail the turn as `unknown`. The same rule applies to [Antigravity](antigravity.md) and to [Grok Build over ACP](cursor.md#the-acp-transport), which share this gate.
 - **Permission prompts and owned stop:** `session/request_permission` cancels the turn and saves a durable `DeferredInteraction` hold across restarts until adopted; `stop` sends `session/cancel` when a prompt is in flight, waits at most two seconds for the agent to exit, then terminates only Looptender's owned worker process group, whether or not the agent answered ([details](antigravity.md#detached-runner)).
 
 <a id="sessionpipe-observed"></a>
+
+<a id="generic-acp-real-programs"></a>
+
+**Checked against a real program, without a sign-in.** On 2026-12-30 Looptender's generic ACP runner and its `acp` probe were run once each against Gemini CLI 0.70.0 started as `gemini --acp` on macOS, in an empty scratch home directory with the network denied: no sign-in, no key, and no prompt was sent. This is not an end-to-end check.
+
+| Step | The program answered | Looptender |
+| --- | --- | --- |
+| `initialize` | protocol version 1; `loadSession: true`; no `sessionCapabilities.resume`, no `quota`, no `auth`; `agentInfo` `gemini-cli` 0.70.0 | Accepted as an agent that reopens sessions with `session/load`. |
+| `session/new`, not signed in | `-32000` | The turn failed as `auth` (`source=acp, code=unauthenticated`), and no `session/prompt` was sent. |
+| `acp` probe | the same `initialize` answer | `unknown`, "quota capability not advertised": it can be a first route, but not a fallback candidate or a switch-back target. |
+
+One difference from the fixtures: asked by hand to `session/load` a session it does not have, that version answered `-32603` (internal error), not `-32002`. Looptender reads only the code, so a saved session that Gemini CLI has discarded would show as an `unknown` error, re-prompted up to `errors.max_reprompts` before a person is asked, instead of `SessionLost`. Looptender does not read the error's text to tell the two apart. That was seen without a sign-in and may differ with one.
+
+Not checked with any real program: a signed-in turn, the replay after `session/load`, permission requests, config options and limits.
 
 ## sessionpipe (observed, v0.3.0)
 
