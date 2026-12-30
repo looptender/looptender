@@ -77,7 +77,8 @@ var AdapterTestedVersions = []TestedVersions{
 	{
 		Adapter:    "sessionpipe",
 		MinVersion: "0.18.0",
-		Note:       "Requires sessionpipe 0.18.0 or later for tier-0 event streams and hooks.",
+		Inspected:  []string{"0.18.2", "0.22.1"},
+		Note:       "Requires sessionpipe 0.18.0 or later for tier-0 event streams and hooks; the observed path was run against the sessionpipe program at 0.18.2 and 0.22.1.",
 	},
 	{
 		Adapter:  "custom",
