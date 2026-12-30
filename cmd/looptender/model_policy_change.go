@@ -20,40 +20,14 @@ func modelPolicyRefusalOf(whose string, p *config.ModelPolicy, outside []config.
 	if p == nil || len(outside) == 0 {
 		return nil
 	}
-	name := "revision " + p.Digest()
-	if p.Label != "" {
-		name = p.Label + ", " + name
-	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s model policy (%s) does not allow this change:", whose, name)
+	fmt.Fprintf(&b, "%s model policy (%s) does not allow this change:", whose, p.Name())
 	for _, r := range outside {
 		fmt.Fprintf(&b, "\n  - %s would run %s, which loop.model_policy.%s does not allow; it allows %s.",
-			policyRouteName(policyRouteView{ID: r.ID, Role: r.Role, Disabled: r.Disabled}), policyRunLabel(r.Provider, r.Model, r.Effort), r.Role, policyAllowedLabel(p.Entries(r.Role)))
+			policyRouteName(policyRouteView{ID: r.ID, Role: r.Role, Disabled: r.Disabled}), config.PolicyRunLabel(r.Provider, r.Model, r.Effort), r.Role, config.PolicyAllowedLabel(p.Entries(r.Role)))
 	}
 	b.WriteString("\n  Choose a model and effort the policy lists, or edit loop.model_policy first if this one is intended. Nothing was changed.")
 	return errors.New(b.String())
-}
-
-func policyRunLabel(provider, model, effort string) string {
-	or := func(s string) string {
-		if s == "" {
-			return "not stated"
-		}
-		return s
-	}
-	return fmt.Sprintf("%s, model %s, effort %s", provider, or(model), or(effort))
-}
-
-func policyAllowedLabel(entries []config.ModelAllow) string {
-	rows := make([]string, 0, len(entries))
-	for _, e := range entries {
-		eff := "any effort"
-		if len(e.Effort) > 0 {
-			eff = "effort " + strings.Join(e.Effort, " or ")
-		}
-		rows = append(rows, fmt.Sprintf("%s model %s (%s)", e.Provider, e.Model, eff))
-	}
-	return strings.Join(rows, "; ")
 }
 
 func readModelPolicyFile(path string) (*config.ModelPolicy, error) {

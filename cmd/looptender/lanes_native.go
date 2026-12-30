@@ -359,6 +359,7 @@ func lanesSpawnCommand(e env, args []string) int {
 		Agreement:    prompt.WorkingAgreementObserver(cfg.Loop.StateDir),
 		StateDir:     cfg.Loop.StateDir, Loop: cfg.Loop.Name, ID: *id, Route: *route, Agent: agent,
 		Repo: *repo, Base: *base, Branch: *branch, PromptFile: *promptFile, SpentUntil: spentUntil,
+		Bounds: config.ReadLaneBounds(cfg.Loop.ModelPolicy),
 	}
 	if lanesSpawnRequests(cfg) {
 		_, err := nativelane.RequestSpawn(req, lanesNativeDeps.Now())

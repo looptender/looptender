@@ -31,3 +31,14 @@ func (r *RouteRefusal) Unwrap() error { return r.err }
 func unsupportedRoute(a config.Agent) error {
 	return &RouteRefusal{Reason: RefusedUnsupported, err: fmt.Errorf("native lanes: route adapter %q (provider %q) is not supported yet; this build runs headless Claude Code and Codex lanes only", a.Adapter, RouteProvider(a))}
 }
+
+func checkBounds(r Request) error {
+	provider := r.Agent.Provider
+	if provider == "" {
+		provider = RouteProvider(r.Agent)
+	}
+	if err := r.Bounds.Check(r.Route, provider, r.Agent.Model(), r.Agent.Effort()); err != nil {
+		return fmt.Errorf("native lanes: %w", err)
+	}
+	return nil
+}
