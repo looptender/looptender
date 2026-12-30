@@ -114,7 +114,7 @@ func (t LoopTurn) open() (*os.Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	at, err := os.Lstat(t.StateDir)
+	at, err := snapshot.Lstat(t.StateDir)
 	if real, linkErr := filepath.EvalSymlinks(t.StateDir); err != nil || linkErr != nil || real != t.StateDir || !sameFolder(folder, at) {
 		folder.Close()
 		return nil, errMovedTurnFolder
