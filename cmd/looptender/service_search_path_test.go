@@ -521,6 +521,36 @@ func TestStudioCoordinatorReviewRefusesAPathInsideTheProject(t *testing.T) {
 	}
 }
 
+func TestStudioCoordinatorReviewRefusesAProgramInTheProject(t *testing.T) {
+	x := newCoordinatorLaunchTest(t)
+	inside, linked := filepath.Join(x.project, "bin"), filepath.Join(x.root, "linked")
+	for _, dir := range []string{inside, linked} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, filepath.Join(inside, "claude"), "#!/bin/sh\nexit 0\n", 0o700)
+	if err := os.Symlink(filepath.Join(inside, "claude"), filepath.Join(linked, "claude")); err != nil {
+		t.Fatal(err)
+	}
+	look := studioCoordinatorLookPath
+	for _, dir := range []string{inside, linked} {
+		studioCoordinatorLookPath = func(name string) (string, error) {
+			if name == "claude" {
+				return filepath.Join(dir, name), nil
+			}
+			return look(name)
+		}
+		rep := x.prepare(t, x.request())
+		if rep.Preview != nil || rep.Result == nil || !strings.Contains(rep.Result.Text, "the configured program \""+filepath.Join(dir, "claude")+"\" is inside") || strings.Contains(rep.Result.Text, "Set loop.") {
+			t.Fatalf("%s: %+v %+v", dir, rep.Preview, rep.Result)
+		}
+	}
+	if len(x.starts) != 0 || len(x.launches(t).Entries) != 0 {
+		t.Fatal("a refused review started or counted a launch")
+	}
+}
+
 func TestAProgramNamedInTheConfigurationIsChecked(t *testing.T) {
 	f, project := newServicePathFixture(t, false)
 	folder := func(dir string) string {
