@@ -418,6 +418,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			initRecordContextImport(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
 			initRecordCoordinatorBriefs(o, e.stderr)
 			initRecordAgreement(e, o, e.stderr)
+			warnInitNetworkCheck(e, initNetworkCheck(e.ctx, cfg.Loop, filepath.Join(o.directory, config.FileName)))
 		}
 		return printInitJSON(e, o, cfg, goal)
 	}
@@ -581,6 +582,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		printInitStep(e.stdout, "Or, instead of start, keep checks running across restarts with a service the operating system restarts, the recommended way (see Services in the looptender documentation). A service does not enable the loop, so enable it first:",
 			sh.command(cfgPath, "enable"), sh.command(cfgPath, "service", "install"))
 	}
+	warnInitNetworkCheck(e, initNetworkCheck(e.ctx, cfg.Loop, cfgPath))
 	return exitOK
 }
 
