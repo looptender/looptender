@@ -294,7 +294,8 @@ loop:
 - **What counts as sent.** Send waits 3 s.
   - **Refused within that time:** the refusal's code is kept, from a fixed set
     (`ask_off`, `folder`, `harness`, `loop`, `busy`, …; anything else counts as
-    `other`, and `no_daemon` means the service was not answering). The wake
+    `other`, and `no_daemon` means the service was not answering). Sessionpipe
+    0.22.1 refuses a wake to a session that is in use with `harness`. The wake
     counts as not sent, and none of sessionpipe's words are kept.
   - **Still running then:** the wake is a delivery under way.
   - **Failed without a refusal code:** whether it reached the session is
@@ -396,7 +397,7 @@ path was actually run against are 0.18.2 (the [first live run](testing.md#sessio
 and 0.22.1. `adapter check --json` lists them as `inspected`; a version from
 0.18.0 that is not listed was not run.
 
-For 0.22.1, [five tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
+For 0.22.1, [six tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
 run the sessionpipe program itself in a scratch home, on Linux and Windows in
 CI and on request anywhere:
 
@@ -413,7 +414,11 @@ CI and on request anywhere:
   service, asking on with the service running, the pool on with no account,
   and the pool on with the service stopped;
 - a wake it refuses because no background service runs is recorded as
-  `no_daemon`.
+  `no_daemon`;
+- a wake is [delivered through its control service](testing.md#a-wake-delivered-to-a-stand-in-agent)
+  to a fictional Codex session whose agent is a stand-in program, and the same
+  session written to a moment before is refused with `harness`. No provider
+  program runs.
 
 Between 0.18.6 and 0.22.1 the tier-0 event types, turn-end reasons, attention
 kinds and sequence rule did not change (release notes and

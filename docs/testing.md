@@ -2076,7 +2076,7 @@ Capability/documentation review covers README, configuration, adapter reference,
 
 ## Sessionpipe: the real program in a scratch home
 
-Five tests run the observed path against a real sessionpipe program instead of
+Six tests run the observed path against a real sessionpipe program instead of
 fixture files and a stand-in command. They are skipped unless
 `LOOPTENDER_SESSIONPIPE_PROGRAM` names a sessionpipe program:
 
@@ -2093,7 +2093,7 @@ Node and the system folders, so it finds no agent program. It runs
 `sessionpipe install --claude-code` and `sessionpipe sink add file:… --tier 0`
 there, then pipes fictional Claude Code hook payloads to the program's own hook
 for one fictional session. It installs no service, pairs nothing, has no
-receiver, and starts no agent. Only where
+receiver, and starts no agent; one test gives it a [stand-in agent program](#a-wake-delivered-to-a-stand-in-agent) of the repository's own. Only where
 `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` is also set does it run sessionpipe's
 control service, as a child process of the test (`control run`) in that
 scratch home, stopped by its process when the test ends ([below](#doctor-against-each-state-the-real-program-can-be-put-in)). The person's own sessionpipe configuration is
@@ -2104,10 +2104,11 @@ never read or written. Node must be on `PATH`.
 | [`TestRealProgramTierZeroFileReadsAsEachState`](../internal/adapter/sessionpipe/real_program_test.go) | Writes the tier-0 file for a start, a prompt, a permission notification, a stop, a second prompt, a failed stop and a session end | The reader reports idle, working, waiting on a person, idle, working, error of class unknown, then gone; its record keeps no folder, model, machine or prompt word |
 | [`TestRealProgramReadsEachHarnessItsFixturesCover`](../internal/adapter/sessionpipe/real_program_harness_test.go) | Writes the tier-0 file for one fictional session of each of nine more harnesses, from hook payloads in each harness's own shape | The reader reports each state in turn, per harness ([table below](#harness-payloads-and-where-their-shapes-come-from)); its record keeps no folder, model, machine or prompt word |
 | [`TestRealProgramRefusesAWakeWithNoService`](../internal/adapter/sessionpipe/real_program_test.go) | Answers `ask <harness>:<id> --quiet --text -` with no background service | The wake is recorded as refused with code `no_daemon`, and the next wake is held |
+| [`TestRealProgramDeliversAWakeToAStandInAgent`](../internal/adapter/sessionpipe/real_program_test.go) | Answers the same command with its control service running, for a session of a [stand-in agent program](#a-wake-delivered-to-a-stand-in-agent) | A session written to a moment ago: refused with code `harness`, no turn started, the next wake held. The same session once idle: the stand-in runs one turn that starts with the wake text, the wake is recorded as answered, and the next wake is not held |
 | [`TestDoctorReadsTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `--version`, `status --json`, `ask status` and `pool --json` | Doctor's version, hooks, sink, pool and send steps read them; the events file step changes once the first event is written; the program's version is the newest one the [tested-versions record](../internal/adapter/capability/tested_versions.go) names |
 | [`TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `ask status` and `pool --json` in each state it can be put in without an account | Doctor's send and pool steps name each state ([table below](#doctor-against-each-state-the-real-program-can-be-put-in)) |
 
-A sixth test needs no program:
+A seventh test needs no program:
 [`TestSessionpipeProgramPinIsTheNewestInspectedVersion`](../internal/adapter/capability/tested_versions_test.go)
 requires the [lockfile](../internal/testsessionpipe/program/package-lock.json)
 to pin exactly the newest inspected version on record, with an integrity hash
@@ -2115,16 +2116,16 @@ and no other package.
 
 The [Sessionpipe program workflow](../.github/workflows/sessionpipe-program.yml)
 installs that pinned version from the lockfile with `npm ci --ignore-scripts`
-and runs the six tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
+and runs the seven tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
 request or a push to `main` that changes the adapter, doctor's Sessionpipe
 checks, the tested-versions record, the helper or the workflow, and by hand. It
-is not a required check. A job fails unless all six tests pass by name, so a
+is not a required check. A job fails unless all seven tests pass by name, so a
 skipped test cannot pass it. Each run also carries three controls that must fail:
 
 | Control | Why it must fail |
 | --- | --- |
 | No program named, with `LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED` set | A run that lost its program would otherwise skip every test |
-| A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service |
+| A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service, and the delivered-wake test would be skipped |
 | The real program's sink added at tier 1 (`LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER=1`, a switch only the helper reads) | The reader must refuse a file above tier 0 from the real program, and doctor must report the sink's tier |
 
 **To move to a newer sessionpipe:** change the version in
@@ -2180,6 +2181,50 @@ What the run showed about the harnesses:
 - **Autopilot's session id is renamed.** Sessionpipe writes the `_` in
   Autopilot's own session id as `.`. `sessionpipe.session` takes the id as
   sessionpipe writes it, which is what `sessionpipe tail --tier 0 --json` shows.
+
+<a id="a-wake-delivered-to-a-stand-in-agent"></a>
+
+### A wake delivered to a stand-in agent
+
+`TestRealProgramDeliversAWakeToAStandInAgent` sends a wake the way a check
+does (`sessionpipe ask codex:<id> --quiet --text -`, through the adapter's own
+send) and has the real control service deliver it. No provider program runs
+and nothing leaves the computer:
+
+- **The agent is a stand-in.** The test builds
+  [`internal/testsessionpipe/standin`](../internal/testsessionpipe/standin/main.go),
+  a Go program that answers the three command lines sessionpipe 0.22.1 runs
+  for a Codex session: `--version`, `login status` and
+  `exec resume --json … -- <id> <prompt>`. For a turn it records the id and
+  the prompt in a file beside itself and prints three fictional result lines.
+  It opens no connection and reads no login.
+- **Sessionpipe is pointed at it** with its own `SESSIONPIPE_CODEX` setting,
+  in the environment of the control process the test starts.
+- **The session is a file.** A fictional rollout file in the scratch home's
+  `.codex/sessions` names the session's id and its folder, which
+  `ask on --no-service` allowed. That is how sessionpipe finds a Codex
+  session it did not start.
+
+| Case | How the test sets it up | What sessionpipe 0.22.1 does | What is checked |
+| --- | --- | --- | --- |
+| In use | The rollout file was written a moment ago | Refuses with code `harness` ("written to in the last 90 seconds"), and runs nothing | The send is not started, the record is refused with `harness`, the stand-in ran no turn, the next wake is held |
+| Idle | The rollout file was last written an hour ago | Runs the stand-in's `exec resume` with the wake text and returns its reply | The stand-in ran one turn for that id whose prompt starts with the wake text, the record is answered, the next wake is not held |
+
+**No `busy` code.** Sessionpipe 0.22.1 answers a wake to a session in use with
+`harness`, as above; its `ask` has no refusal named `busy`. Looptender keeps
+`busy` in its list of known codes, where it matches nothing in this version.
+The in-use case runs first: once sessionpipe has run a session's turn itself,
+it takes a recent write to that session's file as its own and delivers.
+
+Mutations that fail it: the wake text not passed to the command (the stand-in's
+prompt does not start with it), `harness` taken out of the known codes (the
+refusal is recorded as `other`), and the service variable missing where the
+program is required.
+
+Not covered: a Claude Code session or any harness but Codex as the stand-in,
+a session open in a window (sessionpipe's waiter, Stop and inbox deliveries),
+a second wake sent while a turn runs, and anything a real agent does with the
+text.
 
 <a id="doctor-against-each-state-the-real-program-can-be-put-in"></a>
 
