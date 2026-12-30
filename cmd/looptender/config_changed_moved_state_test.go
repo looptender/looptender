@@ -241,15 +241,16 @@ func TestAStopSaysWhenTheRegistryNamesAnotherStateFolder(t *testing.T) {
 	reg := t.TempDir()
 	t.Setenv(registryDirEnv, filepath.Join(reg, "registry"))
 	registered := filepath.Join(reg, "registered")
-	path, err := canonicalFuturePath(f.cfg)
-	if err != nil {
+	link := filepath.Join(reg, "link")
+	if err := os.Symlink(filepath.Dir(f.cfg), link); err != nil {
 		t.Fatal(err)
 	}
+	linked := filepath.Join(link, filepath.Base(f.cfg))
 	folder, err := canonicalFuturePath(registered)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registry.Add(filepath.Join(reg, "registry"), "example-loop", path, folder); err != nil {
+	if _, err := registry.Add(filepath.Join(reg, "registry"), "example-loop", linked, folder); err != nil {
 		t.Fatal(err)
 	}
 	write(t, f.cfg, "loop: [\n", 0o600)
