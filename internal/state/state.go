@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -685,16 +684,19 @@ func (f File) Target() string {
 	return f.ActiveTarget
 }
 
+const maxRecordBytes = 64 << 20
+
 func Load(stateDir string) (File, error) {
 	var f File
-	r, err := snapshot.OpenRecord(filepath.Join(stateDir, FileName))
+	path := filepath.Join(stateDir, FileName)
+	r, err := snapshot.OpenRecord(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return f, nil
 	}
 	if err != nil {
 		return f, err
 	}
-	b, err := io.ReadAll(r)
+	b, err := snapshot.ReadWithin(r, path, maxRecordBytes)
 	r.Close()
 	if err != nil {
 		return f, err

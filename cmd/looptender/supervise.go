@@ -2420,6 +2420,10 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			}
 			return reportLockDenied(e, cmd, "control lock")
 		}
+		if (cmd == "stop" || cmd == "pause") && (errors.Is(err, snapshot.ErrNotRegular) || errors.Is(err, snapshot.ErrTooLarge)) {
+			e.errf(controlUnusable, cmd, folder, err)
+			return exitFailed
+		}
 		e.errf("%v", err)
 		if errors.Is(err, lock.ErrHeld) {
 			return exitSkipped

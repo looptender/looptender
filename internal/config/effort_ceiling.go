@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	snapfile "github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
@@ -65,7 +66,7 @@ func CeilingDirection(from, to string) string {
 }
 
 func LoadEffortCeiling(path string) (EffortCeiling, error) {
-	f, err := os.Open(path)
+	f, err := snapfile.OpenRegular(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return EffortCeiling{Version: 1}, nil
 	}

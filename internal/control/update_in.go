@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"syscall"
 	"time"
@@ -77,7 +76,7 @@ func readIn(root *os.Root, name string, maxBytes int64) ([]byte, error) {
 		return nil, fmt.Errorf("%s must not be a symlink; use the original state directory", name)
 	}
 	if !at.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", name)
+		return nil, fmt.Errorf("%s: %w", name, snapshot.ErrNotRegular)
 	}
 	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -89,13 +88,9 @@ func readIn(root *os.Root, name string, maxBytes int64) ([]byte, error) {
 		return nil, fmt.Errorf("%s changed while it was opened", name)
 	}
 	if maxBytes <= 0 {
-		return io.ReadAll(file)
+		maxBytes = maxRecordBytes
 	}
-	raw, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
-	if err == nil && int64(len(raw)) > maxBytes {
-		err = fmt.Errorf("%s is too large", name)
-	}
-	return raw, err
+	return snapshot.ReadWithin(file, name, maxBytes)
 }
 
 func writeIn(root *os.Root, name string, data []byte) error {

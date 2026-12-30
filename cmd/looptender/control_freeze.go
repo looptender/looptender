@@ -124,12 +124,18 @@ func freezeSourcesHold(cfg *config.Config) bool {
 	return !cfg.IsLoaded() || cfg.CheckSources() == nil
 }
 
+const controlUnusable = "the %s was not saved in %s: %v. No check runs anything while that file cannot be read; a turn that is running goes on."
+
 func pauseDamagedControl(e env, cfg *config.Config) (bool, int) {
 	info, err := os.Lstat(filepath.Join(cfg.Loop.StateDir, control.FileName))
 	if errors.Is(err, os.ErrNotExist) {
 		return false, 0
 	}
 	if err != nil || !info.Mode().IsRegular() {
+		if err == nil && info.Mode()&os.ModeSymlink == 0 {
+			e.errf(controlUnusable, "pause", cfg.Loop.StateDir, fmt.Errorf("%s: %w", control.FileName, snapshot.ErrNotRegular))
+			return true, exitFailed
+		}
 		e.errf("control.json unreadable or not a regular file; pause unavailable")
 		return true, exitFailed
 	}

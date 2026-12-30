@@ -18,7 +18,10 @@ func Open(path string) (*os.File, error) {
 func OpenRecord(path string) (*os.File, error) {
 	retry, marked := recordRetryState(path)
 	f, err := openShared(path, "open", syscall.GENERIC_READ, syscall.FILE_ATTRIBUTE_NORMAL, retry)
-	return f, recordReadError(path, err, *marked)
+	if err != nil {
+		return nil, recordReadError(path, err, *marked)
+	}
+	return onDisk(f, path)
 }
 
 const fileReadAttributes = 0x80

@@ -455,7 +455,7 @@ func (r *configRecord) filesChanged(path string) bool {
 		if f.Role == configFileRole {
 			f.Path = path
 		}
-		raw, err := snapshot.ReadRegular(f.Path)
+		raw, err := snapshot.ReadRegular(f.Path, config.MaxFileBytes)
 		if errors.Is(err, os.ErrNotExist) {
 			r.gone = true
 			return true

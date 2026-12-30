@@ -456,11 +456,13 @@ var (
 	days           = map[string]bool{"Mon": true, "Tue": true, "Wed": true, "Thu": true, "Fri": true, "Sat": true, "Sun": true}
 )
 
+const MaxFileBytes = 4 << 20
+
 func Load(path string) (*Config, error) {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
-	raw, err := snapfile.ReadRegular(path)
+	raw, err := snapfile.ReadRegular(path, MaxFileBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -1264,7 +1266,7 @@ func (r *Report) ReportsEvent(event string) bool {
 }
 
 func readNonEmpty(path string) (string, error) {
-	b, err := snapfile.ReadRegular(path)
+	b, err := snapfile.ReadRegular(path, MaxFileBytes)
 	if err != nil {
 		return "", err
 	}

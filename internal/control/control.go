@@ -49,6 +49,8 @@ type OpenQuestion struct {
 	At   time.Time `json:"at"`
 }
 
+const maxRecordBytes = 64 << 20
+
 func Load(stateDir string) (File, error) {
 	var f File
 	reader, err := OpenSnapshot(stateDir)
@@ -59,7 +61,7 @@ func Load(stateDir string) (File, error) {
 		return f, err
 	}
 	defer reader.Close()
-	b, err := io.ReadAll(reader)
+	b, err := snapshot.ReadWithin(reader, filepath.Join(stateDir, FileName), maxRecordBytes)
 	if err != nil {
 		return f, err
 	}
