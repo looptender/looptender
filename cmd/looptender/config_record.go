@@ -80,7 +80,7 @@ func spelledOnDisk(path string) string {
 		return path
 	}
 	parent, name := spelledOnDisk(parent), filepath.Base(path)
-	info, err := os.Lstat(path)
+	info, err := snapshot.Lstat(path)
 	if err != nil {
 		return filepath.Join(parent, name)
 	}
@@ -94,7 +94,7 @@ func spelledOnDisk(path string) string {
 		return filepath.Join(parent, name)
 	}
 	for _, other := range names {
-		if x, err := os.Lstat(filepath.Join(parent, other)); err == nil && os.SameFile(x, info) {
+		if x, err := snapshot.Lstat(filepath.Join(parent, other)); err == nil && os.SameFile(x, info) {
 			return filepath.Join(parent, other)
 		}
 	}
