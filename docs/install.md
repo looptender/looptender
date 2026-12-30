@@ -52,7 +52,7 @@ If the version is older than `v0.6.0`, use the [release archive](#release-archiv
 
 The [Homebrew formula](https://github.com/looptender/homebrew-tap) installs a prebuilt `keepgoing` binary and provides `looptender` as a symlink to it. Consult the tap for its pinned release and checksums. Both names run the same released code. Installation and upgrade fixtures passed on macOS arm64; Intel macOS and Linux remain unverified. Existing installations need their tap receipt and command conflicts checked before changing packages; see the tap's [installation guidance](https://github.com/looptender/homebrew-tap#existing-installations).
 
-[CLI v0.6.0 and BB plugin v0.7.0](releases/v0.6.0.md) are released from one tag. The plugin has a separate [pinned installation path](../integrations/bb-plugin-keepgoing/README.md#install). Homebrew does not install it.
+[CLI v0.6.0 and BB plugin v0.7.0](releases/v0.6.0.md) are released from one tag. The plugin has a separate [pinned installation path](../integrations/bb-plugin-keepgoing/README.md#install). Homebrew does not install it. If you installed the plugin from a local path, [update it with a path install](../integrations/bb-plugin-keepgoing/README.md#install) of the new build, which keeps its settings: BB refuses the Git install until you remove the plugin, and removing it deletes them.
 
 ## Packaging tooling (source only)
 

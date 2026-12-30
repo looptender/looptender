@@ -57,7 +57,7 @@ The published files were then checked on 2026-12-27 (UTC), on macOS 26.4 arm64.
 
 **Installed on one device.** The owner reinstalled the published v0.6.0 on one Mac on 2026-12-30. The installed executable has the SHA-256 of the published macOS arm64 one above. This is an install, not live acceptance: no upgrade of saved state, service or loop was checked for this record.
 
-**Not run.** The upgrade from v0.5.0 and back with these published archives: it last ran on the [rehearsal archives](#v060-release-rehearsal) of `11950078`. The macOS amd64, Linux arm64 and Windows executables; Linux amd64 outside CI. The tagged BB plugin, an install from the merged Homebrew tap, Homebrew on Intel macOS and Linux, a service, and any live provider run. The live walkthroughs are tracked in [availability](availability.md) and [the roadmap](roadmap.md).
+**Not run.** The upgrade from v0.5.0 and back with these published archives: it last ran on the [rehearsal archives](#v060-release-rehearsal) of `11950078`. The macOS amd64, Linux arm64 and Windows executables; Linux amd64 outside CI. The tagged BB plugin: on 2026-12-30, on one Mac, BB refused the Git install because the plugin was [already installed from a local path](../integrations/bb-plugin-keepgoing/README.md#install). An install from the merged Homebrew tap, Homebrew on Intel macOS and Linux, a service, and any live provider run. The live walkthroughs are tracked in [availability](availability.md) and [the roadmap](roadmap.md).
 
 ## v0.6.0 release rehearsal
 
