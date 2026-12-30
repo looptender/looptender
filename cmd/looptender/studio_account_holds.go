@@ -2,6 +2,8 @@ package main
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -85,15 +87,19 @@ func studioReadHolds(dir string, catalog *accounts.File, loops []dockLoop) (out 
 	restrictions, rerr := accounts.LoadProviderRestrictions(dir)
 	holds, herr := accounts.LoadAccountHolds(dir)
 	name := func(h *studioAccountHold, id string) {
-		h.id, h.Account = id, id
-		if catalog == nil || id == "" {
+		if id == "" {
 			return
+		}
+		sum := sha256.Sum256([]byte("account-hold\n" + id))
+		h.id, h.Account, h.AccountLabel = id, hex.EncodeToString(sum[:16]), "an account no longer listed"
+		if catalog == nil {
+			return
+		}
+		if handle := catalog.Handle(id); handle != "" {
+			h.Account = handle
 		}
 		if e := accounts.Find(catalog, id); e != nil {
 			h.AccountLabel = e.Label
-			if handle := catalog.Handle(id); handle != "" {
-				h.Account = handle
-			}
 		}
 	}
 	waiting := func(held func(dockLoop) bool) []string {
