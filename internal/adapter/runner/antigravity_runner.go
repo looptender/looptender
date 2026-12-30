@@ -431,8 +431,8 @@ func (a *Antigravity) readView(sending bool, settled string) (antigravityView, e
 	}
 	v.reset = resetTurn == v.turn
 	if v.reset {
-		if session, err := a.dir.antigravitySession(); err != nil || session != "" {
-			return v, errAntigravityRecords
+		if _, err := os.Lstat(a.dir.path(antigravitySessionName)); !errors.Is(err, os.ErrNotExist) {
+			return v, errAntigravityResetIncomplete
 		}
 	} else if v.hasHold {
 		if err := a.dir.rememberAntigravitySession(v.hold.SessionID); err != nil {
