@@ -382,6 +382,7 @@ echo "$*" >>"$HOME/calls"
 if [ "$1" = init ] && [ "$STANDIN_INIT" != none ]; then
   mkdir -p "$HOME/.config/looptender/loops/example-loop"
   printf '%s\n' "$STANDIN_CONFIG" >"$HOME/.config/looptender/loops/example-loop/looptender.yaml"
+  chmod "$STANDIN_MODE" "$HOME/.config/looptender/loops/example-loop/looptender.yaml"
 fi
 case "$1 $2" in
 "$STANDIN_FAIL "* | "$STANDIN_FAIL")
@@ -479,6 +480,7 @@ func TestSmolvmSetUpLoop(t *testing.T) {
 				"STANDIN_CONFIG=" + tc.config,
 				"STANDIN_INIT=" + tc.config,
 				"STANDIN_FAIL=" + tc.fail,
+				"STANDIN_MODE=600",
 			}
 			out, err := cmd.CombinedOutput()
 			code := 0
@@ -521,6 +523,16 @@ func TestSmolvmSetUpLoop(t *testing.T) {
 			}
 			if string(got) != tc.wantConfig {
 				t.Errorf("configuration:\n%s\nwant:\n%s", got, tc.wantConfig)
+			}
+			if tc.existing {
+				return
+			}
+			info, err := os.Stat(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode := info.Mode().Perm(); mode != 0o600 {
+				t.Errorf("the configuration has mode %o after the run; init wrote it with 600", mode)
 			}
 		})
 	}
