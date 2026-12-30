@@ -370,7 +370,7 @@ func TestRouterEndToEndRoutedFailoverWithLoginReader(t *testing.T) {
 		ln.Close()
 		t.Fatal(err)
 	}
-	go f.ServeTLS(ln, cert)
+	go f.ServeTLS(ln, func() (*tls.Certificate, error) { return &cert, nil })
 	defer f.Stop(context.Background())
 
 	envMap := readPointedSettingsEnv(t, settingsPath)

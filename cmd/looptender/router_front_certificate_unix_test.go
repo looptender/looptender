@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/router/channel"
 	"github.com/looptender/looptender/internal/router/loopcert"
@@ -138,6 +139,163 @@ func TestTheFrontKeepsItsCertificateAcrossARestart(t *testing.T) {
 		if again := makeFrontCertificate(t, r.h.routerDir); string(again.Certificate[0]) != string(made.Certificate[0]) {
 			t.Errorf("%s: the new certificate was not kept", name)
 		}
+	}
+}
+
+func TestARunningFrontRenewsItsCertificateBeforeItEnds(t *testing.T) {
+	r := newStudioSwitchingRig(t)
+	if res := r.turn(t, true); res.Outcome != "done" {
+		t.Fatalf("on: %+v", res)
+	}
+	var ago atomic.Int64
+	ago.Store(int64(loopcert.Life + 24*time.Hour))
+	prev := frontClock
+	t.Cleanup(func() { frontClock = prev })
+	frontClock = func() time.Time { return time.Now().Add(-time.Duration(ago.Load())) }
+	for _, name := range []string{routerFrontCertName, routerFrontKeyName} {
+		if err := os.Remove(filepath.Join(r.h.routerDir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.replaceFront(t, func(port string) { r.h.startFront(port) })
+	first, _ := os.ReadFile(filepath.Join(r.h.routerDir, routerFrontCertName))
+	settings := filepath.Join(os.Getenv("HOME"), ".claude", "settings.json")
+	before, _ := os.ReadFile(settings)
+
+	ago.Store(int64(loopcert.Renew - 10*24*time.Hour))
+	target := frontTarget{url: readPointedSettingsEnv(t, settings)[pointer.KeyBaseURL], trust: filepath.Join(r.h.routerDir, routerFrontCertName)}
+	probeFront(t.Context(), target)
+	if now, _ := os.ReadFile(target.trust); string(now) == string(first) {
+		t.Error("the certificate was kept into its last days")
+	}
+	ago.Store(0)
+	if out := newPointerChecker(false).check(t.Context(), r.h.routerDir); out.Direct != 0 || out.Waiting || len(out.Problems) != 0 {
+		t.Errorf("the pointer check after the first certificate's end: %+v", out)
+	}
+	if v := probeFront(t.Context(), target); v != frontAnswers {
+		t.Errorf("the front answers with verdict %d", v)
+	}
+	if now, _ := os.ReadFile(settings); string(now) != string(before) {
+		t.Errorf("the settings changed: %s", now)
+	}
+}
+
+func TestAFrontThatCannotSaveANewCertificateKeepsTheOneItHas(t *testing.T) {
+	dir := shortRouterTestDir(t, "fk-")
+	now := time.Now()
+	k := &frontCertificateKeeper{dir: dir, now: func() time.Time { return now }}
+	first, err := k.current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := k.current(); err != nil || again != first {
+		t.Fatalf("not kept: %v", err)
+	}
+	now = now.Add(loopcert.Life - loopcert.Renew + time.Hour)
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := k.current(); err != nil || held != first {
+		t.Fatalf("a directory that is not closed: %v", err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := k.current(); err != nil || held != first {
+		t.Fatalf("the handshake that renews it: %v", err)
+	}
+	renewed, err := k.current()
+	if err != nil || renewed == first {
+		t.Fatalf("not renewed: %v", err)
+	}
+	if pem, _ := os.ReadFile(filepath.Join(dir, routerFrontCertName)); !x509.NewCertPool().AppendCertsFromPEM(pem) {
+		t.Error("the new certificate was not saved")
+	}
+}
+
+func TestSwitchingIsNotTurnedOnOverManagedSettings(t *testing.T) {
+	r := newStudioSwitchingRig(t)
+	managed := filepath.Join(t.TempDir(), "managed-settings.json")
+	prev := accounts.ClaudeManagedSettings
+	accounts.ClaudeManagedSettings = func() []string { return []string{managed} }
+	t.Cleanup(func() { accounts.ClaudeManagedSettings = prev })
+	put := func(path, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	extra := filepath.Join(filepath.Dir(managed), "managed-settings.d", "10-network.json")
+	settings := filepath.Join(os.Getenv("HOME"), ".claude", "settings.json")
+	for name, path := range map[string]string{pointer.KeyTrust: managed, pointer.KeyBaseURL: extra, pointer.KeyHeaders: extra} {
+		put(path, `{"env":{"`+name+`":"example-value"}}`)
+		says := path + " set " + name
+		if p := r.prepare(true); p.Result == nil || p.Result.Outcome != "refused" || !strings.Contains(p.Result.Text, says) {
+			t.Errorf("Studio with %s: %+v", name, p)
+		}
+		for _, args := range [][]string{{"on", "--dir", r.h.routerDir}, {"on", "--dir", r.h.routerDir, "--allow-unstarted", "--front-url", "https://127.0.0.1:43123", "--settings", settings}} {
+			if code, _, errs := runRouterCLI(t, args...); code != exitFailed || !strings.Contains(errs, says) || strings.Contains(errs, "example-value") {
+				t.Errorf("%v with %s: %d %s", args, name, code, errs)
+			}
+		}
+		if _, err := os.Lstat(settings); !os.IsNotExist(err) {
+			t.Fatalf("settings were written: %v", err)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(managed, `{"env":{"EXAMPLE":"1"},"model":"example"}`)
+	put(extra, "not json")
+	if res := r.turn(t, true); res.Outcome != "done" {
+		t.Errorf("managed settings without those names: %+v", res)
+	}
+}
+
+func TestSwitchingSaysWhenItReplacesACertificateFromTheEnvironment(t *testing.T) {
+	r := newStudioSwitchingRig(t)
+	prev := routerSwitchingEnviron
+	routerSwitchingEnviron = func() []string { return []string{"NODE_EXTRA_CA_CERTS=/etc/example/corporate.pem"} }
+	t.Cleanup(func() { routerSwitchingEnviron = prev })
+	const says = "NODE_EXTRA_CA_CERTS is set "
+	p := r.prepare(true)
+	if p.Preview == nil || !strings.Contains(fmt.Sprintf("%+v", *p.Preview), says+"where Studio runs") {
+		t.Fatalf("Studio's review: %+v", p)
+	}
+	if res := *r.confirm(p.Preview.Form).Result; res.Outcome != "done" {
+		t.Fatalf("on: %+v", res)
+	}
+	if res := r.turn(t, false); res.Outcome != "done" {
+		t.Fatalf("off: %+v", res)
+	}
+	if code, out, errs := runRouterCLI(t, "on", "--dir", r.h.routerDir); code != exitOK || strings.Count(out, says+"in this shell") != 1 || strings.Contains(out, "corporate.pem") {
+		t.Errorf("router on: %d %s %s", code, out, errs)
+	}
+}
+
+func TestRouterOnWritesOnlyAnAddressTheCertificateCovers(t *testing.T) {
+	r := newPointerRig(t)
+	if code, _, errs := runRouterCLI(t, "off", "--dir", r.dir); code != exitOK {
+		t.Fatalf("off: %d %s", code, errs)
+	}
+	on := func(address string) (int, string) {
+		code, _, errs := runRouterCLI(t, "on", "--allow-unstarted", "--dir", r.dir, "--front-url", address, "--settings", r.settings)
+		return code, errs
+	}
+	if code, errs := on("https://[::1]:43123"); code != exitUsage || !strings.Contains(errs, "covers 127.0.0.1 and localhost only") {
+		t.Errorf("another loopback address: %d %s", code, errs)
+	}
+	if got := r.text(); got != personSettings {
+		t.Fatalf("the settings changed: %s", got)
+	}
+	if code, errs := on("  https://127.0.0.1:43123/ "); code != exitOK {
+		t.Fatalf("spaces around it: %d %s", code, errs)
+	}
+	if got := settingsEnv(t, r.text())[pointer.KeyBaseURL]; got != "https://127.0.0.1:43123" {
+		t.Errorf("wrote %q", got)
 	}
 }
 
