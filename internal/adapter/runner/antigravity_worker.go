@@ -230,7 +230,7 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	case ACPProfileGrok:
 		_ = turnDir.saveGrokFacts(grokFacts{turn: spec.Turn, rateLimited: grok.RateLimited, resetsAt: grok.QuotaReset, signInNeeded: grok.SignInNeeded, modelMismatch: grok.ModelMismatch, refused: grok.Refused})
 	case ACPProfileGeneric:
-		_ = turnDir.saveGenericACPFacts(genericACPFacts{turn: spec.Turn, refused: result.Refused, authRequired: result.AuthRequired, sessionNotFound: result.SessionNotFound, quotaExceeded: result.QuotaExceeded, quotaResetsAt: result.QuotaResetsAt})
+		_ = turnDir.saveGenericACPFacts(genericACPFacts{turn: spec.Turn, refused: result.Refused, authRequired: result.AuthRequired, sessionNotFound: result.SessionNotFound, quotaExceeded: result.QuotaExceeded, quotaResetsAt: result.QuotaResetsAt, noSessionCapability: result.NoSessionCapability, unsupportedProtocolVersion: result.UnsupportedProtocolVersion})
 	default:
 		_ = turnDir.saveAntigravityFacts(antigravityFacts{turn: spec.Turn, model: result.Model, refused: result.Refused, modelBlocked: result.ModelBlocked, promptError: result.PromptError, errorCode: result.ErrorCode, endedAt: time.Now(), quotaExceeded: result.QuotaExceeded, quotaResetsAt: result.QuotaResetsAt})
 	}
