@@ -1,0 +1,1 @@
+- **CI's race tests have room before their time limits again.** They run in four partitions instead of three, `internal/supervise` is shared test by test like the scenario package, and the weights that balance the shares now count time spent in parallel subtests. No test was removed and no limit was raised ([details](docs/testing.md#race-margins)).

@@ -325,6 +325,9 @@ func requestSpawn(r Request, now time.Time, steps requestSteps) (SpawnRequest, e
 	if r.Agent.BillingBasis() == billing.Metered {
 		return SpawnRequest{}, ErrMetered
 	}
+	if err := checkBounds(r); err != nil {
+		return SpawnRequest{}, err
+	}
 	prompt, err := resolvePrompt(r)
 	if err != nil {
 		return SpawnRequest{}, err
@@ -413,6 +416,7 @@ type StartDeps struct {
 	AllowedRepos []string
 	OwnFolders   bool
 	Agreement    func() prompt.WorkingAgreement
+	Bounds       func() config.LaneBounds
 }
 
 type seenRecord struct {
@@ -513,8 +517,12 @@ func StartRequested(ctx context.Context, stateDir, loop string, resolve Resolver
 		if d.Agreement != nil {
 			agreement = d.Agreement()
 		}
+		var bounds config.LaneBounds
+		if d.Bounds != nil {
+			bounds = d.Bounds()
+		}
 		lane, err := Spawn(ctx, Request{StateDir: stateDir, Loop: loop, ID: req.ID, Route: req.Route, Agent: agent,
-			Repo: req.Repo, Base: req.Base, Branch: req.Branch, PromptText: req.Prompt, SpentUntil: spentUntil, OwnFolders: d.OwnFolders, Agreement: agreement}, deps)
+			Repo: req.Repo, Base: req.Base, Branch: req.Branch, PromptText: req.Prompt, SpentUntil: spentUntil, OwnFolders: d.OwnFolders, Agreement: agreement, Bounds: bounds}, deps)
 		switch {
 		case lane.ID != "":
 			_ = removeRequest(stateDir, req.ID+requestSuffix)
