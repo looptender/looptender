@@ -520,3 +520,117 @@ func TestStudioCoordinatorReviewRefusesAPathInsideTheProject(t *testing.T) {
 		t.Fatal("a refused review started or counted a launch")
 	}
 }
+
+func TestAProgramNamedInTheConfigurationIsChecked(t *testing.T) {
+	f, project := newServicePathFixture(t, false)
+	folder := func(dir string) string {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	inside, clean, linked := folder(filepath.Join(project, "bin")), folder(filepath.Join(f.f.dir, "clean")), folder(filepath.Join(f.f.dir, "linked"))
+	for _, name := range []string{"bb", "claude"} {
+		write(t, filepath.Join(inside, name), "#!/bin/sh\nexit 0\n", 0o700)
+		write(t, filepath.Join(clean, name), "#!/bin/sh\nexit 0\n", 0o700)
+		if err := os.Symlink(filepath.Join(inside, name), filepath.Join(linked, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := "version: 1\nloop:\n  name: example-loop\n  prompt: Continue.\n  state_dir: " + f.cfg.Loop.StateDir + "\n  progress: {repositories: [" + project + "]}\n"
+	routes := map[string]func(cli string) string{
+		"bb": func(cli string) string {
+			return "  adapter: bb\n  provider: claude-code\n  bb: {thread: thr_example, cli: " + cli + "}\n"
+		},
+		"claude": func(cli string) string {
+			return "  adapter: claude\n  claude: {workdir: " + project + ", cli: " + cli + "}\n"
+		},
+	}
+	cleanPath := clean + ":/usr/bin:/bin"
+	t.Setenv("PATH", cleanPath)
+	f.host.searchPath = cleanPath
+	for name, route := range routes {
+		for _, bad := range []string{filepath.Join(inside, name), filepath.Join(linked, name)} {
+			write(t, f.f.cfg, base+route(bad), 0o600)
+			cfg, err := config.Load(f.f.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fix := "Set loop." + name + ".cli to \"" + filepath.Join(clean, name) + "\"."
+			code, _, errs := f.call(t, "install")
+			if code != exitFailed || !strings.Contains(errs, "the configured program \""+bad+"\" is inside") || !strings.Contains(errs, fix) || len(f.manager.calls) != 0 {
+				t.Fatalf("%s: %d %s", bad, code, errs)
+			}
+			if err := launchPathError(agentWritableFolders(cfg), "/usr/bin/true", "start"); err == nil || !strings.Contains(err.Error(), fix) {
+				t.Fatalf("%s start: %v", bad, err)
+			}
+			var r doctorReport
+			doctorConfiguredPrograms(&r, cfg)
+			if len(r.Checks) != 1 || r.Checks[0].ID != "config.programs" || !strings.Contains(r.Checks[0].Fix, fix) {
+				t.Fatalf("%s doctor: %+v", bad, r.Checks)
+			}
+		}
+	}
+	fallback := filepath.Join(f.f.dir, "fallbacks.yaml")
+	write(t, fallback, "version: 1\ncandidates:\n  - {id: other, provider: claude-code, group: other, adapter: claude, claude: {workdir: "+project+", cli: "+filepath.Join(inside, "claude")+"}}\n", 0o600)
+	write(t, f.f.cfg, base+routes["bb"](filepath.Join(clean, "bb"))+"  fallbacks: fallbacks.yaml\n  network: {command: ["+filepath.Join(inside, "online")+"]}\n", 0o600)
+	code, _, errs := f.call(t, "install")
+	if code != exitFailed || !strings.Contains(errs, "Set claude.cli of route other to ") || !strings.Contains(errs, "Put online in a folder the loop's agent does not write, and set loop.network.command to its path there.") {
+		t.Fatalf("fallback and command: %d %s", code, errs)
+	}
+	write(t, f.f.cfg, base+routes["claude"](filepath.Join(clean, "claude")), 0o600)
+	if code, _, errs := f.call(t, "install"); code != exitOK {
+		t.Fatalf("a program outside the project: %d %s", code, errs)
+	}
+}
+
+func TestInitDoesNotWriteAProgramFromTheProject(t *testing.T) {
+	for _, agent := range []string{"bb", "claude"} {
+		for _, viaLink := range []bool{false, true} {
+			f := newSetupFixture(t)
+			folder := func(dir string) string {
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				return dir
+			}
+			inside, clean, linked := folder(filepath.Join(f.project, "bin")), folder(filepath.Join(t.TempDir(), "clean")), folder(filepath.Join(t.TempDir(), "linked"))
+			write(t, filepath.Join(inside, agent), "#!/bin/sh\nexit 0\n", 0o700)
+			write(t, filepath.Join(clean, agent), "#!/bin/sh\nexit 0\n", 0o700)
+			if err := os.Symlink(filepath.Join(inside, agent), filepath.Join(linked, agent)); err != nil {
+				t.Fatal(err)
+			}
+			first := inside
+			if viaLink {
+				first = linked
+			}
+			args := []string{"--non-interactive", "--name", "example-loop", "--agent", agent, "--project", f.project, "--directory", f.destination, "--task", "Fictional task"}
+			if agent == "bb" {
+				args = append(args, "--thread", "thr_example", "--provider", "claude-code")
+			}
+			t.Setenv("PATH", first+":"+clean+":/usr/bin:/bin")
+			var out, errs bytes.Buffer
+			code := setupLoop(env{context.Background(), &out, &errs}, args, strings.NewReader(""), exec.LookPath)
+			_, command, found := strings.Cut(errs.String(), servicePathFix+": PATH='")
+			if code != exitFailed || !strings.Contains(errs.String(), "init refused, no setup written") || !found {
+				t.Fatalf("%s, link %v: %d %s", agent, viaLink, code, errs.String())
+			}
+			if _, err := os.Stat(f.destination); err == nil {
+				t.Fatal("a setup was written")
+			}
+			fixed, _, _ := strings.Cut(command, "'")
+			t.Setenv("PATH", fixed)
+			errs.Reset()
+			if code := setupLoop(env{context.Background(), &out, &errs}, args, strings.NewReader(""), exec.LookPath); code != exitOK {
+				t.Fatalf("%s, link %v, corrected PATH: %d %s", agent, viaLink, code, errs.String())
+			}
+			cfg, err := config.Load(filepath.Join(f.destination, config.FileName))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p := configuredPrograms(cfg)[0]; p.path != filepath.Join(clean, agent) {
+				t.Fatalf("wrote %s", p.path)
+			}
+		}
+	}
+}

@@ -338,6 +338,13 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: %v", err)
 		return exitUsage
 	}
+	if problem := initProgramProblem(cfg, o.project, args); problem != "" {
+		e.errf("init refused, no setup written: %s", problem)
+		return exitFailed
+	}
+	if warning := initProgramWarning(cfg); warning != "" {
+		e.errf("init: warning: %s; service install will refuse it", warning)
+	}
 	if err := planInitDecisions(e, &o, cfg); err != nil {
 		e.errf("init: %v", err)
 		return exitUsage

@@ -74,6 +74,13 @@ each one and ends with the same command and a `PATH` that passes. Copy and run t
 PATH='/usr/local/bin:/usr/bin:/bin' /usr/local/bin/looptender service install -c /private/example-loop/looptender.yaml
 ```
 
+`init` writes the full path of the agent program it finds on `PATH` into the
+configuration. When that program is in the project, or is a link into it, `init`
+writes nothing and ends with the same command and a `PATH` that finds another
+copy. It only warns about a program in another folder the agent may write, such
+as a temporary folder; `service install` refuses that. For an existing loop the
+message names the setting to change, for example `loop.claude.cli`.
+
 The service keeps that `PATH`, so check that the agent's program is still found
 in it. If the looptender program itself is in such a folder, install it
 elsewhere first, for example in `~/.local/bin`. For a refused coordinator

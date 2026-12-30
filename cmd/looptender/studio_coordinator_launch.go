@@ -916,6 +916,7 @@ func studioCoordinatorPathProblem(p studioCoordinatorPlan) error {
 	claude := studioCoordinatorExpectedClaude(p)
 	folders := agentWritableFolders(&config.Config{Loop: config.Loop{StateDir: p.StateDir, Agent: config.Agent{Adapter: "claude", Claude: &claude}, Progress: config.Progress{Repositories: []string{p.Repo}}}})
 	folders.programs = append(folders.programs, "claude")
+	folders.unwritten = true
 	executable, err := launchExecutable()
 	if err != nil {
 		return err
