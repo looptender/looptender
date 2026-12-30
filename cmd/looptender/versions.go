@@ -13,7 +13,7 @@ import (
 const productName = "looptender"
 
 const (
-	bundledPluginVersion = "0.7.0"
+	bundledPluginVersion = "0.8.0"
 	bundledMenuVersion   = "0.4.0"
 )
 

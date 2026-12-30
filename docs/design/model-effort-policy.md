@@ -14,7 +14,9 @@ fictional fixtures and failing controls.
 - **In prose.** [Choosing each lane's model and effort](../coordinating-lanes.md#choose-each-lanes-model-and-effort-when-starting-it)
   is a convention: the coordinator runs on the strongest model of its set, a
   lane is never stronger than its coordinator, and the work decides the tier.
-  Briefs and a person's own rules files repeat it. looptender enforces none of it.
+  Briefs and a person's own rules files repeat it. looptender enforced none of it
+  when this was written; `lanes spawn` now
+  [checks the `lanes` entries](../native-lanes.md#spawn).
 - **In routes, for the loop's own conversation.** The first route and the
   [preferred routes](../routes.md) each name a model and effort. A person
   writes them; looptender moves between them only by the existing rules

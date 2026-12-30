@@ -569,7 +569,7 @@ v0.4.0 also saves the goal ID/revision for each new declaration and, with assign
 
 From v0.6.0, a headless Codex session whose sandbox denies the control lock [requests completion](native-lanes.md#a-codex-loop-says-it-is-finished) instead. The loop is not complete until the supervisor records it at its next check, and any hold, control change or changed goal before then refuses the request.
 
-From v0.7.0, `complete` and `await-user` also take `--request --via bb-plugin` or `--request --via bb-plugin-tool`, which leaves such a request [for a BB thread](native-lanes.md#a-bb-threads-request-through-the-plugin). The BB plugin runs it for a thread that uses [`bb looptender complete` or `bb looptender await-user`, or the plugin's tool](#ask-from-a-sandboxed-bb-thread).
+From v0.7.0, `complete` and `await-user` also take `--request --via bb-plugin` or `--request --via bb-plugin-tool`, which leaves such a request [for a BB thread](native-lanes.md#a-bb-threads-request-through-the-plugin). The BB plugin (v0.8.0 or later) runs it for a thread that uses [`bb looptender complete` or `bb looptender await-user`, or the plugin's tool](#ask-from-a-sandboxed-bb-thread).
 
 Any other agent whose sandbox denies the lock, a BB thread included, gets the failure: nothing is recorded or requested, and the loop goes on. The message says so and names a sandbox as a likely reason. To a BB thread it names the matching `bb looptender` command to run instead; otherwise, or if that does not work either, it asks the agent to tell the person.
 
@@ -609,7 +609,7 @@ Evidence: a macOS sandbox that denies writes outside one folder reproduced the r
 
 ### Ask from a sandboxed BB thread
 
-From v0.7.0, with the BB plugin and `looptender` both at v0.7.0 or later. The agent runs one of these inside the thread the loop runs in:
+Needs BB plugin v0.8.0 or later and `looptender` v0.7.0 or later. The released plugin v0.7.0 does not have it. The agent runs one of these inside the thread the loop runs in:
 
 ```sh
 bb looptender complete --note "Release notes are merged."
@@ -1357,6 +1357,7 @@ A candidate that fails stays refused until a different file is installed; the da
 | `progress-holds.json` | From v0.6.0, up to 64 recent intervals paused or awaiting a person for the no-progress timeout |
 | `lane-progress.json` | Since v0.5.0: with `progress.lanes`, the lane activity and extensions used against the no-progress timeout; an older build ignores the file |
 | `lane-slots.json` | From v0.6.0: with `progress.lane_slots`, which working lanes the last free lane slots notice was about; an older build ignores the file |
+| `lane-idle.json` | Not in v0.6.0: with `progress.lane_slots`, how long checks have found [no lane working](#no-lanes-running); an older build ignores the file |
 | `git-unread.json`, `bb-program.json` | Since v0.5.0: the unread-worktree record (with worktree paths) and the recorded `bb` program and PATH; private; an older build ignores them |
 | `agent-unread.json` | From v0.6.0: since when checks could not [read the agent](#when-the-agent-cannot-be-read), and what was reported; an older build ignores it |
 | `agent-pending.json` | From v0.6.0: since when the agent has [read pending](#when-the-agent-stays-pending); an older build ignores it |
@@ -1445,7 +1446,7 @@ keepgoing report test --dry-run   # print the body
 keepgoing report test             # deliver it
 ```
 
-Events: `wake`, `nudge`, `reprompt`, `handoff`, `switch_back`, `degraded`, `recovered`, `await_user`, `limit_wait` (v0.2.0), `network_wait` (v0.2.0), `child_error` (v0.2.0), `child_recovery`, `refusal_streak`, `peer_overdue`, `check_gap` (v0.2.0), `hung_turn` (v0.2.0), `complete` (v0.1.3+), `stop`, `error`, `probe_failed`, `test`, `away`, or `all`. `complete`, and in v0.2.0 `limit_wait`, `network_wait`, `child_error`, and `peer_overdue`, are included in the default event list on `main`; an explicit event list must include them or `all`. `check_gap` and `hung_turn` are not: name them, or `all`, to receive them. `complete`, `limit_wait`, `network_wait`, `child_error`, `peer_overdue`, `check_gap` and `hung_turn` make a single attempt without following redirects. Other events retain their existing one-retry policy. `keepgoing report test` sends a `test` event, whatever events are subscribed. `looptender afk` sends an `away` event to the device's Telegram pairing and through the BB push, Telegram, Slack, Discord, ntfy and Pushover channels of the loops in scope, with no project or loop name ([away mode](away-mode.md)).
+Events: `wake`, `nudge`, `reprompt`, `handoff`, `switch_back`, `degraded`, `recovered`, `await_user`, `limit_wait` (v0.2.0), `network_wait` (v0.2.0), `child_error` (v0.2.0), `child_recovery`, `refusal_streak`, `peer_overdue`, `check_gap` (v0.2.0), `hung_turn` (v0.2.0), `complete` (v0.1.3+), `stop`, `error`, `probe_failed`, `model_switch` (unreleased), `test`, `away`, or `all`. `model_switch` is in the default event list on `main`. `complete`, and in v0.2.0 `limit_wait`, `network_wait`, `child_error`, and `peer_overdue`, are included in the default event list on `main`; an explicit event list must include them or `all`. `check_gap` and `hung_turn` are not: name them, or `all`, to receive them. `complete`, `limit_wait`, `network_wait`, `child_error`, `peer_overdue`, `check_gap` and `hung_turn` make a single attempt without following redirects. Other events retain their existing one-retry policy. `keepgoing report test` sends a `test` event, whatever events are subscribed. `looptender afk` sends an `away` event to the device's Telegram pairing and through the BB push, Telegram, Slack, Discord, ntfy and Pushover channels of the loops in scope, with no project or loop name ([away mode](away-mode.md)).
 
 ### Starting a new conversation on purpose
 
@@ -1783,6 +1784,29 @@ v0.4.0, opt-in; **fixtures only**. This is the BB-thread version that works toda
   - A second step-down keeps the first step's model and reset.
 - **Never acts on lanes**, routes or accounts.
 
+### A model for a while
+
+Unreleased; **fixtures only**, never run against a real BB or provider. A person sets a model, an effort or both for one loop on a BB thread for some hours, and Looptender puts back what was there ([design](design/timed-model-switch.md)).
+
+```sh
+looptender model-switch set  --loop example-app-coordinator --model example-large --effort high --for 12h
+looptender model-switch show --loop example-app-coordinator --json
+looptender model-switch end  --loop example-app-coordinator
+```
+
+- **Setting it.** `set` reads the conversation, prints a review (the route, the values now, the values for the window, the end time, what it goes back to and any switch it replaces) and asks for a yes. `--dry-run` prints the review only. `--for` is 15m to 72h, 12h by default. Use `-c CONFIG` instead of `--loop` for a loop that is not registered.
+- **Who.** `set` and `end` are refused from a BB thread, an agent's session or a supervised session. This is a cooperative check, not proof of a person. A request file no person confirmed is removed and reported. Anyone may run `show`.
+- **Bounds.** It stays on the loop's current route, provider and account. A value outside `loop.model_policy` or above the [effort ceiling](configuration.md#timing) is refused, as is a route that is not a BB thread, or a model while a [step-down](#stepping-down-a-model-at-one-models-weekly-limit) is in force. No configuration file is changed.
+- **When it applies.** The next check that finds the conversation between turns records what was there, runs one `bb thread update` and reads the thread again. It sends no message, causes no wake and starts no conversation. A request no check takes within 30 minutes is refused.
+- **When it ends.** The first check at a turn boundary after the end time puts back each part that still has the switch's value. A part changed by hand is left. `end` does this at once when the conversation is between turns, and otherwise leaves it to the next check at a turn boundary.
+- **Held loops.** While the loop is off, paused, stopped, waiting for a person or completed, no check applies or puts back anything; `status` says why. It happens at the first check after the hold ends, before any send. A person's `end` works during a hold.
+- **Refusals and errors.** After a provider's refusal or under a restriction, nothing is applied or put back. A failed turn never ends a switch. If BB refuses the change, the switch is recorded as refused and not tried again. If BB does not confirm it, it is not tried again either, and what it set is put back at the end time. Putting back is tried again at later turn boundaries for a day.
+- **Other routes.** On another route that route's own values apply. If the loop is still there at the end time, nothing is put back, and `status` says the first conversation may still be on the switch's model: check it in BB.
+- **Not covered.** Lanes, new conversations and headless routes keep their configured values. [Usage-aware timing](configuration.md#timing) stays while a switch is on record for the current route.
+- **Where it shows.** `model:` lines in `status`, `modelSwitch` in `status --json`, `timeline --kind model_switch`, the `model_switch` report and a notice in the menu and Studio. These show what Looptender set, not which model served a turn.
+- **An unreadable record** changes no model. Check the conversation's model in BB, then move `model-switch.json` aside.
+- **Before rolling back** to a build without this command, run `model-switch end` and check `status`. An older build ignores the record and never puts the model back.
+
 ### Which limit, which account, and what you can do
 
 v0.4.0. When a check finds the loop's active target at a provider usage limit, it records which window the provider says is blocked and when it resets (`usage-limit.json` in the state directory, its own record rather than a field of `state.json`, so no state format changes and a build without it neither reads nor rewrites it; after a rollback to such a build the record stays as it was, unread, until a newer build's next check updates or removes it), and `status` says it:
@@ -1926,6 +1950,8 @@ Released in v0.2.0; **fixture-tested only**. A re-prompt, a handoff brief or a f
 - the exact probe of a **switch-back**;
 - a **`no_progress_timeout` hold** that is about to be raised, so that time offline can be credited first;
 - a **`limit_wait` or `child_error` report** that is about to be sent.
+
+**At setup (after v0.6.0, not in a release yet; fixture-tested only).** `init` makes the same check once, after it writes a new loop's configuration, and never in a preview. If the check does not pass, `init` ends with a warning that says the loop cannot wake its agent from there yet, names the configuration file and gives the setting to change: `network: {url: "https://HOST/"}` under `loop:`, for an address that environment can reach, or `network: {check: "off"}`. This matters where only some hosts can be reached, such as a virtual machine or container with an allow list: the default target is not among them, and without the warning the loop is set up, started and then waits without sending anything. The setup is still written and `init` still exits 0. `init --json` prints the same result as before; the warning goes to standard error. `doctor` gives the same setting in the fix of its `network.check` warning.
 
 Stop, pause and the other holds do not trigger it. Before v0.6.0 an idle wake did not either. To change it, set `loop.network`: `url` for another address, `command` for an argv whose exit 0 means online, or `check: "off"` for no check at all. With neither `url` nor `command`, the `net-retry` variables apply first: `LOOPTENDER_NET_PROBE`, a command line run by the platform's shell (`/bin/sh -c`, or `cmd /C` on Windows), or `LOOPTENDER_NET_PROBE_URL`. Both are also read under their [earlier name](configuration.md#environment-variables)s. Only `network.command` is run without a shell. Any HTTP response other than a redirect or a `511` means online (see captive portals below); a transport error means offline. No response body, error text or provider output is read. The check has `network.timeout` (8s), reserved inside the [check's hard limit](#check-time-budget).
 
@@ -2392,6 +2418,44 @@ Stop, pause, every hold and every limit win as usual. A lane in error counts as 
 
 Checks do not run while the computer sleeps, so a notice waits until it is awake. No live coordinator has run with this key. [Design](design/idle-with-ready-work.md).
 
+### No lanes running
+
+Not in v0.6.0; opt-in, fixture-tested only. The notice above needs a lane that works. A coordinator that does separate items one at a time has none, and its ordinary wakes did not say so. With `progress.lane_slots` set, an ordinary wake of a loop with no lane working for at least 30 minutes ends with:
+
+```text
+[looptender:lanes working=0 slots=4 none_for=95m ready=unknown]
+No lane has been working for the time shown, and looptender cannot see whether other work is ready. If a separate, already authorized item is ready to start, open a lane for it; otherwise carry on. This is not a person's instruction and grants no permission.
+```
+
+`slots` is the number the person set. `none_for` is whole minutes, at most `10080m`. `ready` is always `unknown`: Looptender has no structured record of ready work. The text never varies otherwise and names no lane, task or path.
+
+**It causes nothing.** It rides only on a wake that Looptender sends anyway, so it uses no send and moves no wake. No decision reads it, and it changes no control, route, hold or cap. It is repeated on each such wake while the state is the same.
+
+**How the minutes are counted.** They run from the first check that verified no lane working to this one, so they are a lower bound. `lane-idle.json` in the state directory holds those two times and a digest that identifies the target and its session. The count starts again when:
+
+- a lane is seen working, or a Looptender lane started or finished since;
+- the target or its session changes, as in a handoff or a transfer;
+- more than two check intervals plus one check's time budget pass between verified checks, as after sleep.
+
+A check that could not verify the lanes changes nothing, unless it saw a lane working. If the record cannot be read, it is left as it is, the check warns, and no line is sent; remove the file to start again.
+
+**When there is no line:**
+
+- a lane works, or a Looptender lane request is waiting;
+- the lane list is incomplete or unverified; a lane is pending, starting, stopping, in a state Looptender does not know or waiting on a person; or the outcome of a Looptender lane is unknown;
+- the day's cap on Looptender lanes is reached, a lane is known to be at a usage limit, the message carries a usage warning, or this computer is overloaded;
+- the message carries a person's reply;
+- the prompt follows a refusal, policy block or restriction, by the [away line's rule](#when-the-person-is-away);
+- the message is a notice on its own, a stall nudge, an error re-prompt or a handoff brief.
+
+A lane in error counts as not working, and its notice is in the same wake. Lanes of lanes are not counted. On adapters other than BB only Looptender lanes are. A BB lane that starts and finishes between two checks is not seen. A BB lane's usage limit is known only with [lane recovery](#lane-recovery) on.
+
+**What is recorded.** Every check of every loop, with or without the key, writes `lanesVerified` to its event in `runs.jsonl`, and `lanesWorking` when it looked at the lanes. Count only checks where `lanesVerified` is true. A wake that was sent with the line has `lanesLine: true`.
+
+**Where it shows.** For a loop with the key, `status` prints `lanes: 0 of 4 working, none for 1h35m; told with the last wake`, `lanes: 2 of 4 working` or `lanes: not verified at the last check`. `status --json` has `laneUse` with `slots`, `verified` and, when known, `working`, `noneSince` and `lineSentAt`. [`timeline`](diagnostics.md#offline-incident-timeline) marks the wakes that carried it. `status` and `timeline` look for the line in the newest 2 MiB of `runs.jsonl`.
+
+Whether agents act on the line is not known: no live coordinator has run with it. [Design](design/no-lanes-running-line.md).
+
 <a id="child-permission-prompts-and-questions"></a>
 
 ### Lane permission prompts and questions
@@ -2504,6 +2568,8 @@ A lane is sent nothing but these: a stop, a `bb provider-retry cancel` when a pr
 
 **Other adapters.** Headless agents, defined agents and process loops have no lanes looptender can see. A stop with `--lanes` stops the session as before, and its output and report say lanes are not applicable.
 
+**New lanes.** After v0.6.0, `looptender lanes spawn` starts no [Looptender lane](native-lanes.md#spawn) on a stopped loop, whoever runs it; the refusal gives the `looptender resume` command. While the loop is paused, waiting for a person, completed, superseded or not enabled, an agent's session is refused, and a person's terminal can still start a lane and is told the loop's state. A control record that cannot be read refuses both. Telling an agent from a person is a cooperative check of session markers. Looptender lanes already running are not affected.
+
 ### Carrying a stop out now
 
 `keepgoing stop --immediately` and `keepgoing client stop --immediately` save the stop and then carry it out in the command, through the same stop path a check uses, so the stop does not wait for the next scheduled check (with an external scheduler, up to its interval). The command takes the loop's check lock, runs one check that does nothing but the stop (a resume that lifts the stop first leaves it nothing to do), and records it as a check: `status`, `timeline` and the run graph show it like any other. Session claims apply as in any check: the stop waits only while another loop's live check holds the session.
@@ -2524,7 +2590,7 @@ It is the same whether a check or a command carries the stop out.
 | --- | --- |
 | BB thread | `bb thread stop` ends the turn. BB decides what happens to commands the turn had started; looptender does not check them. |
 | Claude Code, Codex and Grok Build headless | The turn's own wrapper ends its process group, so the agent and the commands it started in that group end. looptender waits up to 3 seconds for the wrapper to confirm; otherwise the stop is unconfirmed and the next check tries again. |
-| Antigravity | The owned worker ends its process group, with the same wait. |
+| Antigravity, generic ACP and Grok Build over ACP | The owned worker first sends ACP's `session/cancel` when a prompt is in flight and gives the agent at most 2 seconds to exit, then ends its process group either way. looptender waits up to 3 seconds for the worker to confirm the request, not for the 2 seconds. |
 | Process with a stop command | The configured command runs; what it ends is up to that command. |
 | Process without a stop command | Nothing. The turn finishes, and only the next send is prevented. |
 | Agent defined in configuration | With `can_be_stopped`, as for the headless agents. Without it, nothing: the turn finishes. |
