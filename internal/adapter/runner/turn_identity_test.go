@@ -229,7 +229,7 @@ func TestHeadlessNilIdentityPolicySendKeepsOpaqueResume(t *testing.T) {
 	h := &Headless{dir: dir, set: Settings{Workdir: c.cfg.Workdir, Env: c.cfg.Env}, spec: &Spec{
 		Name: "fictional-runner", Prompt: PromptStdin, Capabilities: Capabilities{Stoppable: true},
 		Read: func(Status) Reading { return Reading{Session: "custom/opaque café", Completed: true} },
-		Argv: func(_ Settings, session, _ string) []string { return c.args(session) },
+		Argv: func(_ Settings, session, _ string) []string { return c.args(session, "") },
 	}}
 	t.Cleanup(func() { _ = h.Stop(context.Background()) })
 	if err := h.Send(context.Background(), "fictional private prompt", adapter.ModeAuto); err != nil {

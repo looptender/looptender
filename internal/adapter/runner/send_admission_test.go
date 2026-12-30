@@ -284,7 +284,7 @@ func TestHeadlessSendNilPolicyCompatibility(t *testing.T) {
 			spec := &Spec{Name: "fictional", Prompt: PromptStdin, Capabilities: Capabilities{ExactResume: kind != "non-exact", Stoppable: true},
 				Read:         func(Status) Reading { return Reading{} },
 				ValidSession: func(id string) bool { return sessionIDPattern.MatchString(id) },
-				Argv:         func(_ Settings, id, _ string) []string { args++; return c.args(id) },
+				Argv:         func(_ Settings, id, _ string) []string { args++; return c.args(id, "") },
 			}
 			h := &Headless{spec: spec, dir: dir, set: Settings{Workdir: c.cfg.Workdir, Env: c.cfg.Env}}
 			t.Cleanup(func() { _ = h.Stop(context.Background()) })

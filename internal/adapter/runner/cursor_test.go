@@ -409,7 +409,11 @@ func TestCursorFreshStartNeedsExactShapeAndVerifiedVersion(t *testing.T) {
 				return
 			}
 			got := readCursorCapture(t, capture)
-			want := []string{"-p", "--output-format", "stream-json", "--model", "example-model"}
+			format := "stream-json"
+			if strings.HasPrefix(tc.current, "grok ") {
+				format = "streaming-messages-json"
+			}
+			want := []string{"-p", "--output-format", format, "--model", "example-model"}
 			if tc.resume {
 				want = append(want, "--resume="+cursorSession)
 			}

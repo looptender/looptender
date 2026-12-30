@@ -44,6 +44,7 @@ type CursorOutcome struct {
 	Success        bool
 	UnsafeSession  bool
 	ConnectionLost bool
+	Refused        bool
 }
 
 const cursorMaxOutput = 8 << 20
@@ -115,11 +116,14 @@ func ParseCursorEvents(stdout []byte) CursorOutcome {
 				var isError *bool
 				booleanOK := json.Unmarshal(fields["is_error"], &isError) == nil && isError != nil
 				out.Success = !terminal && cursorString(fields, "subtype", &subtype) && subtype == "success" && booleanOK && !*isError
+				var stop string
+				out.Refused = !terminal && cursorString(fields, "stop_reason", &stop) && stop == "refusal"
 				terminal = true
 			}
 		}
 	}
 	out.Success = out.Success && !malformed && !out.UnsafeSession
+	out.Refused = out.Refused && !malformed && !out.UnsafeSession
 	if out.UnsafeSession {
 		out.SessionID = ""
 		out.ConnectionLost = false
@@ -195,12 +199,18 @@ func cursorReading(st Status) Reading {
 	out := ParseCursorEvents(st.Stdout)
 	detail := runnerEvidence(st)
 	detail.Source = "cursor_events"
-	completed := st.Phase == Finished && st.ExitCodeKnown && st.ExitCode == 0 && out.Success
-	if !completed && out.ConnectionLost {
+	exited := st.Phase == Finished && st.ExitCodeKnown && st.ExitCode == 0
+	completed := exited && out.Success && !out.Refused
+	class := decide.ErrUnknown
+	switch {
+	case exited && out.Refused:
+		class = decide.ErrRefused
+		detail.Code = "refusal"
+	case !completed && out.ConnectionLost:
 		detail.Category = "connection_error"
 	}
 	return Reading{Session: out.SessionID, UnsafeSession: out.UnsafeSession,
-		Completed: completed, Class: decide.ErrUnknown, Evidence: evidence.Clean(detail)}
+		Completed: completed, Class: class, Evidence: evidence.Clean(detail)}
 }
 
 func (c *Cursor) remember(r Reading) (string, error) {
@@ -280,11 +290,17 @@ func (c *Cursor) observeOwned(ctx context.Context) (decide.Observation, error) {
 	if r.Completed {
 		return decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone, Evidence: r.Evidence}, nil
 	}
-	return decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, Evidence: r.Evidence}, nil
+	return decide.Observation{State: decide.Error, ErrorClass: r.Class, Evidence: r.Evidence}, nil
 }
 
-func (c *Cursor) args(session string) []string {
-	argv := []string{c.cfg.CLI, "-p", "--output-format", "stream-json"}
+const grokPrintFormat = "streaming-messages-json"
+
+func (c *Cursor) args(session, version string) []string {
+	format := "stream-json"
+	if strings.HasPrefix(version, "grok ") {
+		format = grokPrintFormat
+	}
+	argv := []string{c.cfg.CLI, "-p", "--output-format", format}
 	if c.cfg.Model != "" {
 		argv = append(argv, "--model", c.cfg.Model)
 	}
@@ -329,7 +345,7 @@ func (c *Cursor) sendOwned(ctx context.Context, prompt string, mode adapter.Mode
 	if err := removeCursorVersion(c.dir.path(cursorTurnVersionName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return adapter.ErrNotStarted{Reason: "cursor: previous launch version could not be cleared"}
 	}
-	if err := start(c.args(session), c.cfg.Workdir, prompt, envList(c.cfg.Env)); err != nil {
+	if err := start(c.args(session, version), c.cfg.Workdir, prompt, envList(c.cfg.Env)); err != nil {
 		var absent notSpawned
 		var none adapter.ErrNotStarted
 		if !errors.As(err, &absent) && errors.As(err, &none) {

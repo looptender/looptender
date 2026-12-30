@@ -46,7 +46,7 @@ The `cursor` block accepts `cli` (default `agent`), required `workdir`, optional
 
 ## Turns, identity and controls
 
-Each send launches `agent -p --output-format stream-json` through looptender's existing detached wrapper. Task text travels through private stdin, never command arguments. A configured model is passed explicitly. Later sends use only the saved session ID with `--resume=<id>`, never the latest conversation. A running turn cannot receive a second queued or steering prompt.
+Each send launches `agent -p --output-format stream-json` through looptender's existing detached wrapper; when the `--version` answer read just before the launch is the Grok binary's (a `grok X.Y.Z (build)` line), the format is `streaming-messages-json` instead, the one whose result record carries a stop reason ([a refused turn](#grok-print-mode-refusal)). Task text travels through private stdin, never command arguments. A configured model is passed explicitly. Later sends use only the saved session ID with `--resume=<id>`, never the latest conversation. A running turn cannot receive a second queued or steering prompt.
 
 Completion requires a valid initialization, a matching terminal success record with an explicit false `is_error`, and a known zero process exit. This is **turn completion**, not task completion: the loop continues until an explicit control hold or `keepgoing complete` stops further wakes. Message and tool payloads never establish lifecycle or error state.
 
@@ -176,7 +176,7 @@ Also unverified: whether Grok Build advertises ACP's `auth/status` (capability `
 
 looptender never adds `--force`, `--yolo`, `--approve-mcps`, or `--trust`. Grok Build's existing workspace trust, permissions and approval configuration still apply. Print mode can edit permitted workspace files and run permitted commands; it rejects actions that require interactive approval. Existing unrestricted settings can allow more actions. This adapter does not offer an interactive permission bridge or infer a permission wait from response prose. See [Grok Build's headless permissions](https://cursor.com/docs/cli/headless).
 
-In print mode, Grok Build documents failures that emit only a nonzero exit and stderr, potentially without terminal JSON. All print-mode failures therefore remain `unknown` ([the ACP transport](#the-acp-transport) classifies a rate limit, when Grok Build's own retry state or ACP's quota capability marks the `-32003`, and a refusal); quota, reset, authentication and network text are not classified. Unknown errors use looptender's bounded retry policy and never trigger failover. A print-mode loop cannot configure fallbacks or switch-back, and a print-mode fallback candidate is rejected; both are allowed [through ACP](#the-acp-transport). See [Grok Build's output schema](https://cursor.com/docs/cli/reference/output-format) and [what is missing for a probe](#why-cursor-is-not-a-fallback-candidate).
+In print mode, Grok Build documents failures that emit only a nonzero exit and stderr, potentially without terminal JSON. All print-mode failures therefore remain `unknown`, with one exception: a turn the Grok binary ends with stop reason `refusal` is [`refused`](#grok-print-mode-refusal). ([The ACP transport](#the-acp-transport) classifies a rate limit, when Grok Build's own retry state or ACP's quota capability marks the `-32003`, and a refusal.) Quota, reset, authentication and network text are not classified. Unknown errors use looptender's bounded retry policy and never trigger failover. A print-mode loop cannot configure fallbacks or switch-back, and a print-mode fallback candidate is rejected; both are allowed [through ACP](#the-acp-transport). See [Grok Build's output schema](https://cursor.com/docs/cli/reference/output-format) and [what is missing for a probe](#why-cursor-is-not-a-fallback-candidate).
 
 ## What the inspected CLI exposes
 
@@ -222,6 +222,23 @@ So on this version a turn that exited 1 having written nothing had not asked a m
 A version line with no build in that form records nothing, so the rule does not apply to it. `looptender doctor` prints the version and build to list. Then run `looptender resume` if the loop is held; the next re-prompt starts a conversation. A turn that already failed is judged by the version recorded with it, so listing a build also frees a loop that is stuck on a turn that build ran, provided a looptender with this rule started that turn; an earlier one recorded nothing for the Grok binary.
 
 **Not covered.** The stand-in exercised a signed-out start and a refused model request. Whether the Grok binary can exit 1 with nothing on stdout after it has contacted a provider on some other path (a session service that fails after accepting the prompt, a hook, a managed-settings check) was not exercised; if it can, the task would be given again in a new conversation. The version is read just before the launch, not by the launch itself, so a self-update between the two would record the older build for a turn the newer one ran.
+
+<a id="grok-print-mode-refusal"></a>
+
+### A refused print-mode turn in `grok` 1.0.116
+
+Same stand-in setup and date as [the start-order check](#grok-print-mode-start-order), with the stand-in answering the model request (`POST /responses`, a streamed reply). No real refusal was captured: the stand-in ended its reply as `incomplete` with reason `content_filter`, which is this note's guess at how a provider declines, and the Grok binary reported that as stop reason `refusal`. A reply made of a refusal content part alone was reported as an empty response (exit 1), not as a refusal.
+
+| Output format | A finished turn | The turn Grok reported as `refusal` |
+| --- | --- | --- |
+| `stream-json` | `system`/`init`, `user`, `assistant`, then `result` with `subtype: "success"`, `is_error: false`; exit 0 | The same records and exit code. Nothing tells the two apart |
+| `streaming-messages-json` | `system`/`init`, `assistant`, then `result` with `subtype: "success"`, `is_error: false`, `stop_reason: "end_turn"`; exit 0 | `result` with `subtype: "error_during_execution"`, `is_error: true`, `stop_reason: "refusal"`; exit 0. Grok's guide says such a turn reports `success`; this build did not |
+| `streaming-json` | `end` with `stopReason: "end_turn"`; exit 0 | `end` with `stopReason: "refusal"`; exit 0 |
+| `json` | Not run | One object printed over several lines; exit 0 |
+
+Every record of `streaming-messages-json` that looptender reads carries the session ID, and `--resume=<id>` in that format continued the same session (one run). So for the Grok binary looptender asks for that format and reads a refusal from one place only: `stop_reason` equal to `refusal` on the single result record of a well-formed stream whose process exited 0. The turn is then `refused`: it is continued in the same session with growing spacing, a person is asked after `refusal.ask_after` refusals in a row, and it never moves work ([operations](operations.md)). Whatever `subtype` and `is_error` say, a result with that stop reason is not a finished turn. A stop reason that is absent, not a string or any other value, a refusal mentioned only in message or error text, a second result record, or any other exit code leaves the turn `unknown` as before. With the agent CLI the format is unchanged, its result has no stop reason, and a refused turn there still looks finished.
+
+Not covered: a real refusal from the provider, which may arrive in another form than the stand-in's; whether Grok reports a policy block or an account restriction with this stop reason (looptender would then continue it as a refusal, which still never moves work); tool calls, retries and partial-message records in this format, which looptender skips but has not seen from the real binary; and looptender itself run against the real binary.
 
 <a id="grok-usage-on-1-0-106"></a>
 
