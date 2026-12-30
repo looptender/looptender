@@ -48,7 +48,7 @@ func sandboxOf(a config.Agent) agentSandbox {
 		case "read-only":
 			return sandboxNone
 		}
-		if a.Codex.Sandbox == config.CodexWorkspaceWrite {
+		if mode != "--yolo" && mode != "--dangerously-bypass-approvals-and-sandbox" && codexNamesWorkspaceWrite(*a.Codex) {
 			return sandboxUnknown
 		}
 	case a.Antigravity != nil && a.Antigravity.Sandbox:
@@ -57,6 +57,20 @@ func sandboxOf(a config.Agent) agentSandbox {
 		return sandboxUnknown
 	}
 	return sandboxNone
+}
+
+func codexNamesWorkspaceWrite(c config.Codex) bool {
+	if c.Sandbox == config.CodexWorkspaceWrite {
+		return true
+	}
+	for i := range c.ExtraArgs {
+		for _, args := range [][]string{c.ExtraArgs[i : i+1], c.ExtraArgs[i:min(i+2, len(c.ExtraArgs))]} {
+			if _, mode := codexArgFolders(args, ""); mode == config.CodexWorkspaceWrite {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func sandboxedFolders(cfg *config.Config) (writable, unsure serviceFolders) {

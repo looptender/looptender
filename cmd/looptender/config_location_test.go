@@ -88,6 +88,8 @@ func TestConfigurationInAFolderTheSandboxedAgentWrites(t *testing.T) {
 		{"read-only", f.inside, "  adapter: codex\n  codex: {workdir: %s, sandbox: read-only}\n", "", 0, 0},
 		{"sandbox not set", f.inside, "  adapter: codex\n  codex: {workdir: %s}\n", "", 0, 2},
 		{"two different settings", f.inside, "  adapter: codex\n  codex: {workdir: %s, sandbox: workspace-write, extra_args: [-c, sandbox_mode=danger-full-access]}\n", "", 0, 2},
+		{"two different arguments", f.inside, "  adapter: codex\n  codex: {workdir: %s, extra_args: [-s, danger-full-access, -c, sandbox_mode=workspace-write]}\n", "", 0, 2},
+		{"sandbox bypassed", f.inside, "  adapter: codex\n  codex: {workdir: %s, sandbox: workspace-write, extra_args: [--dangerously-bypass-approvals-and-sandbox]}\n", "", 0, 0},
 		{"claude", f.inside, "  adapter: claude\n  claude: {workdir: %s}\n", "", 0, 0},
 		{"bb thread", f.inside, "  adapter: bb\n  provider: codex\n  bb: {thread: thr_example}\n  progress: {repositories: [%s]}\n", "", 0, 2},
 	} {
