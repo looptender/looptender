@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,8 @@ const (
 	antigravityACPQuotaUpdateLimit = 256
 	acpIgnoredNotificationLimit    = 256
 	acpUnknownUpdateLimit          = 16384
+	acpUnknownKindNameLimit        = 16
+	acpUnknownKindNameBytes        = 32
 	acpSessionNotFoundCode         = -32002
 )
 
@@ -44,6 +47,8 @@ type AntigravityACPOutcome struct {
 	QuotaResetsAt   time.Time
 	AuthRequired    bool
 	SessionNotFound bool
+	UnknownKinds    []string
+	UnnamedKinds    bool
 }
 
 type AntigravityACPGate struct {
@@ -441,6 +446,30 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 	return nil, nil
 }
 
+func acpNameableKind(kind string) bool {
+	if kind == "" || len(kind) > acpUnknownKindNameBytes {
+		return false
+	}
+	for i := 0; i < len(kind); i++ {
+		c := kind[i]
+		if !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != '_' && c != '-' && c != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+func (g *AntigravityACPGate) noteUnknownKind(kind string) {
+	if slices.Contains(g.out.UnknownKinds, kind) {
+		return
+	}
+	if !acpNameableKind(kind) || len(g.out.UnknownKinds) >= acpUnknownKindNameLimit {
+		g.out.UnnamedKinds = true
+		return
+	}
+	g.out.UnknownKinds = append(g.out.UnknownKinds, kind)
+}
+
 func (g *AntigravityACPGate) replaying() bool {
 	return g.loadOnly && g.phase == "opening" && g.saved != ""
 }
@@ -529,6 +558,7 @@ func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id
 				return nil, g.fail()
 			}
 			g.unknown++
+			g.noteUnknownKind(kind)
 			return nil, nil
 		}
 	case "session/request_permission":
