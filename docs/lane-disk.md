@@ -26,7 +26,8 @@ A worktree is **reclaimable** only when all of these hold:
 - every thread working in it is an idle lane of this loop: not the loop's own
   thread, and not a lane that is active, starting, stopping or in error;
 - it is not the repository's main worktree, and it is not locked or missing;
-- `git status` shows no changed and no untracked files in it;
+- `git status` shows no changed and no untracked files in it (changes inside a
+  submodule are not counted);
 - its branch has no open pull request and has a merged or closed one;
 - its commit is that pull request's head, or is already in the comparison base,
   so nothing on it is unpushed.
@@ -82,7 +83,12 @@ branch:
   or git-ignored build output; neither the inventory nor Git counts them as
   changes. The branch and its commits stay in the repository. The worktree is
   removed through the loop's configured progress repository, not a path the
-  request names;
+  request names. Repository hooks, file-system monitors and content filters
+  are not used, so Git keeps a worktree with Git LFS files, or files of another
+  content filter, that were touched, or checked out in the last second of a
+  `git worktree add`, until a `git status` in it has refreshed its index. The
+  inventory can count no changes in such a worktree; the result says it was
+  kept. Git keeps a worktree with a checked-out submodule;
 - a cache directory, after checking again that it is a real directory named
   `gocache`, `npm-cache` or `pip-cache` in a lane's thread storage.
 
