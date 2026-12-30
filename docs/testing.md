@@ -2151,6 +2151,33 @@ skipped test cannot pass it. Each run also carries two controls that must fail:
 | No program named, with `LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED` set | A run that lost its program would otherwise skip every test |
 | The real program's sink added at tier 1 (`LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER=1`, a switch only the helper reads) | The reader must refuse a file above tier 0 from the real program, and doctor must report the sink's tier |
 
+### A session that ends and starts again
+
+[`TestRealProgramSessionThatEndsAndStartsAgain`](../cmd/looptender/doctor_sessionpipe_session_program_test.go)
+runs `enable`, `tick`, `status`, `doctor` and `resume` on an observed loop
+while the real program's hook writes one fictional session's events: a start,
+an end, a start with source `resume` under the same id, then a prompt. The
+workflow above runs it with the other real-program tests and requires it to
+pass by name.
+
+| Step | What is checked |
+| --- | --- |
+| Session started | The check reads idle; doctor's `session` check is ok, "reads between turns now" |
+| Session ended | Doctor warns that the next check holds the loop; the check holds it for a person |
+| Session started again, loop still held | The check reads nothing ("not observed") and `status` still says awaiting user; doctor warns that the session reads between turns while the loop is held |
+| A person's `resume`, then a prompt | The checks read idle, then working; doctor's `session` check is ok |
+| Every doctor run | The reader's record is the same bytes before and after |
+
+**Local run, 2026-12-30.** Passed on macOS arm64 against the sessionpipe 0.22.1
+npm package. Two controls were run by hand and failed as they should: with the
+doctor check not called, the test failed at the first `session` check; with the
+read keeping its place, it failed with "doctor changed the reader's record".
+
+**Not covered.** A real agent ending and continuing a session: the hook
+payloads are fictional. Whether each harness keeps the same session id when a
+session is opened again is the harness's behaviour and is not tested here. The
+hold is not lifted automatically.
+
 **To move to a newer sessionpipe:** change the version in
 [`package.json`](../internal/testsessionpipe/program/package.json), run
 `npm install --package-lock-only --ignore-scripts` in that folder, run the

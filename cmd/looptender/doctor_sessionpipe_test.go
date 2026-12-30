@@ -405,3 +405,48 @@ func TestSessionpipeWakeHoldRuntimeDisplayParity(t *testing.T) {
 		})
 	}
 }
+
+func TestDoctorSessionpipeSessionCheck(t *testing.T) {
+	const id = "8c132906-8c3f-4814-870a-afc3d05e1d2e"
+	now := time.Now().UTC()
+	event := func(typ string, seq int, data string) string {
+		return `{"protocol":1,"id":"01JD0000000000000000000000","type":"` + typ + `","time":"` + now.Format("2006-01-02T15:04:05.000Z") +
+			`","tier":0,"harness":{"name":"claude-code","version":"2.1.0"},"session":{"id":"` + id + `","seq":` + spItoa(seq) +
+			`,"machine":"example-machine"},"privacy":{"rulesets":[],"pii":false},"data":` + data + "}\n"
+	}
+	started, ended := event("session.started", 1, `{"source":"startup"}`), event("session.ended", 2, `{"reason":"other"}`)
+	again, working := event("session.started", 3, `{"source":"resume"}`), event("turn.started", 4, `{"turn_id":"turn-1","submitted_by":"user"}`)
+	for _, c := range []struct {
+		name          string
+		events        string
+		held          bool
+		status, words string
+	}{
+		{"no event yet", "", false, "unavailable", "state is unknown now"},
+		{"started", started, false, "ok", "reads between turns now"},
+		{"working", started + working, false, "ok", "reads working now"},
+		{"ended, not yet held", started + ended, false, "warning", "The next check holds the loop"},
+		{"ended and held", started + ended, true, "warning", "has not started again, and the loop is held"},
+		{"started again while held", started + ended + again, true, "warning", "reads between turns now, but the loop is held for a person"},
+		{"started again after a resume", started + ended + again, false, "ok", "reads between turns now"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, "events.jsonl")
+			if err := os.WriteFile(file, []byte(c.events), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var r doctorReport
+			doctorSessionpipeSession(t.Context(), &r, "agent.primary.session", filepath.Join(dir, "state"), config.Sessionpipe{Session: "claude-code:" + id, EventsFile: file}, c.held)
+			if len(r.Checks) != 1 || r.Checks[0].Status != c.status || !strings.Contains(r.Checks[0].Message, c.words) {
+				t.Fatalf("checks %+v, want one [%s] with %q", r.Checks, c.status, c.words)
+			}
+			if strings.Contains(r.Checks[0].Message+r.Checks[0].Fix, dir) {
+				t.Errorf("the check prints the events file's folder: %+v", r.Checks[0])
+			}
+			if _, err := os.Stat(filepath.Join(dir, "state")); !os.IsNotExist(err) {
+				t.Errorf("the check wrote under the state folder (stat error %v)", err)
+			}
+		})
+	}
+}

@@ -82,7 +82,7 @@ jobs:
         shell: bash
         env:
           LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED: "1"
-          CI_GO_EXPECT_PASS: TestRealProgramTierZeroFileReadsAsEachState TestRealProgramRefusesAWakeWithNoService TestDoctorReadsTheRealSessionpipeProgram TestSessionpipeProgramPinIsTheNewestInspectedVersion
+          CI_GO_EXPECT_PASS: TestRealProgramTierZeroFileReadsAsEachState TestRealProgramRefusesAWakeWithNoService TestDoctorReadsTheRealSessionpipeProgram TestRealProgramSessionThatEndsAndStartsAgain TestSessionpipeProgramPinIsTheNewestInspectedVersion
           PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
         run: |
           "$PYTHON" scripts/ci-go-test-ran.py go test -v -count=1 -timeout=10m ./internal/adapter/sessionpipe ./internal/adapter/capability ./cmd/looptender -run '^(TestRealProgram|TestDoctorReadsTheRealSessionpipeProgram$|TestSessionpipeProgramPinIsTheNewestInspectedVersion$)'
