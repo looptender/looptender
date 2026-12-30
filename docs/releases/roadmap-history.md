@@ -20,6 +20,16 @@ Every 0.x release is alpha. The version number says what a release promises as a
 
 ## Reconciliation snapshots
 
+### Reconciliation snapshot — 2026-12-30 (after the Homebrew update)
+
+Reconciled with main at `1bbbc5351` (the [#1585](https://github.com/looptender/looptender/pull/1585) merge), for the eight pull requests merged since the pass below and its own. No box in this file was checked or unchecked. The latest release is v0.6.0; everything below except the release follow-up is on main for v0.7.0 and in no release. It is tested with fixtures and stand-ins only, and nothing was run live.
+
+- **Release follow-up.** Homebrew's formula installs v0.6.0 ([tap PR #11](https://github.com/looptender/homebrew-tap/pull/11)), and one device ran the published v0.6.0 build ([record](../release-verification.md#v060-release-and-package-evidence)). Neither is live acceptance.
+- **Finishing a loop from a sandboxed BB thread.** The [accepted design](../design/bb-thread-completion.md) ([#1577](https://github.com/looptender/looptender/pull/1577)) is built in three parts: the program takes a [request bound to the thread](../native-lanes.md#a-bb-threads-request-through-the-plugin) and the loop's supervisor decides on it ([#1581](https://github.com/looptender/looptender/pull/1581)), the BB plugin gains [`bb looptender complete` and `await-user`](../operations.md#ask-from-a-sandboxed-bb-thread) ([#1588](https://github.com/looptender/looptender/pull/1588)), and an agent in the loop's thread gets a tool that asks the same ([#1590](https://github.com/looptender/looptender/pull/1590)). BB does not confirm which thread ran a command. No live loop has been finished this way, and on Linux and Windows the sandbox is expected to stop the commands.
+- **Accounts.** A plan or billing refusal [holds one account](../operations.md#a-plan-or-billing-refusal-holds-one-account) instead of the whole provider when its code is `billing_error` and the route states its account; every other restriction still holds the provider. Studio neither shows nor clears these holds, and no provider's real refusal has been captured ([#1585](https://github.com/looptender/looptender/pull/1585)). An opt-in Claude Code hook [records which account directory](../accounts.md#record-it-at-each-turn) a BB loop's thread runs with at each turn; it has not been seen in a live BB thread ([#1582](https://github.com/looptender/looptender/pull/1582)).
+- **Diagnostics.** `looptender timeline --checks` prints [one line per check](../diagnostics.md#one-line-per-check), the first of five stages of its [design](../design/check-lines.md) ([#1584](https://github.com/looptender/looptender/pull/1584)).
+- **Tests.** Short limits in the worktree tests no longer cover real Git reads, which had failed once on a slow runner ([#1593](https://github.com/looptender/looptender/pull/1593)).
+
 ### Reconciliation snapshot — 2026-12-28 (first pass after v0.6.0)
 
 Reconciled with main at `ae8a29027` (the [#1575](https://github.com/looptender/looptender/pull/1575) merge), for the 16 pull requests merged since the v0.6.0 tag. No box was checked or unchecked. The latest release is v0.6.0; everything below is on main for v0.7.0 and in no release. It is tested with fixtures and stand-ins only. This pass checked no installed build and ran nothing live.
@@ -73,7 +83,7 @@ Reconciled with main at `e8bfc754` (the [#1139](https://github.com/looptender/lo
 
 Two boxes left this section when it moved. The box for publishing CLI v0.4.0 was [closed as superseded](../roadmap.md#closed-without-building). The box for the tagged plugin installation is still open, under the roadmap's [release gates](../roadmap.md#release-gates).
 
-The [release record](../release-verification.md#v050-release-and-package-evidence) covers the published CLI v0.5.0 archives at `294eaddb`; the [preparation record](../release-verification.md#v050-release-preparation) covers the checks before the tag. The macOS menu app 0.3.0 is source only. See [remaining checks](v0.6.0-plan.md#8-what-v060-left-open) for Homebrew, the separate plugin install and live walkthroughs.
+The [release record](../release-verification.md#v060-release-and-package-evidence) covers the published CLI v0.6.0 archives at `2592a2ef`; the [rehearsal record](../release-verification.md#v060-release-rehearsal) covers the checks before the tag. The macOS menu app 0.4.0 is source only. See [remaining checks](v0.6.0-plan.md#8-what-v060-left-open) for Homebrew, the separate plugin install and live walkthroughs.
 
 - [x] Publish CLI v0.3.0 and BB plugin v0.4.0 source from one tag, and verify CLI package parity. All six published archives passed checksum and exact-inventory checks; the downloaded macOS arm64 executable passed both stand-in smoke scripts. Homebrew fresh, upgrade, alias and legacy-upgrade checks passed. See [v0.3.0 evidence](../release-verification.md#v030-release-and-package-evidence). Tagged plugin installation and live walkthroughs remain open.
 

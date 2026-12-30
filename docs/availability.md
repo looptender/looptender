@@ -221,7 +221,7 @@ Telegram pairing and outgoing test alerts do not start incoming polling. For `/s
 
 ### Installing a release
 
-The latest release is **[v0.6.0](releases/v0.6.0.md)**, and it is alpha. If you are [upgrading from v0.5.0](releases/v0.6.0.md#upgrading-from-v050), stop supervision and back up your loops and accounts first. Homebrew's formula can lag behind a release. Follow the README's [Install](../README.md#install) steps and check `looptender version`.
+The latest release is **[v0.6.0](releases/v0.6.0.md)**, and it is alpha. If you are [upgrading from v0.5.0](releases/v0.6.0.md#upgrading-from-v050), stop supervision and back up your loops and accounts first. Homebrew's formula names v0.6.0 since 2026-12-30; it can lag behind a new release. Follow the README's [Install](../README.md#install) steps and check `looptender version`.
 
 For macOS, Linux or Windows, download the archive for your platform and `checksums.txt` from the [v0.6.0 release page](https://github.com/looptender/looptender/releases/tag/v0.6.0). [Verify the SHA-256 checksum](releases/v0.6.0.md#check-your-download) before unpacking. The archives are not signed or notarized by Apple; v0.6.0 has a [signing record](release-signing.md#verifying-a-release) beside them. The [verification record](release-verification.md#v060-release-and-package-evidence) distinguishes package tests from installation checks. The BB plugin and macOS menu are separate installs.
 

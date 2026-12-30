@@ -4,13 +4,13 @@ How to install a release or a development build, and which name the executable h
 
 ## Packages
 
-**Check the version before setup.** The [quick start](../README.md#quick-start) covers v0.6.0. Homebrew can still provide an older release. For a new installation, use the v0.6.0 archive or the pinned Go command below to get that version.
+**Check the version before setup.** The [quick start](../README.md#quick-start) covers v0.6.0. The Homebrew formula installs v0.6.0 since 2026-12-30. The tap is updated after each release, so it can lag behind a new one; the release archive and the pinned Go command below always give the version they name.
 
 **Upgrading an existing installation?** Only v0.5.0 supports a direct upgrade to v0.6.0. Follow the [upgrade instructions](releases/v0.6.0.md#upgrading-from-v050) to stop supervision and back up your loops and accounts before replacing the executable. Saved state moves one way. For older releases, follow the [v0.5.0 upgrade notes](releases/v0.5.0.md#upgrading-from-v040) first.
 
 ### macOS version
 
-v0.6.0 needs **macOS 13 or newer**, and so do builds of `main`: they are built with Go 1.27, which no longer supports macOS 12. The menu app already needs macOS 13. On macOS 12, stay on v0.5.0.
+v0.6.0 needs **macOS 13 or newer**, and so do builds of `main`: they are built with Go 1.27, which no longer supports macOS 12. The menu app already needs macOS 13. On macOS 12, stay on v0.5.0. Homebrew's formula declares the same minimum.
 
 ### Release archive
 
@@ -52,7 +52,7 @@ If the version is older than `v0.6.0`, use the [release archive](#release-archiv
 
 The [Homebrew formula](https://github.com/looptender/homebrew-tap) installs a prebuilt `keepgoing` binary and provides `looptender` as a symlink to it. Consult the tap for its pinned release and checksums. Both names run the same released code. Installation and upgrade fixtures passed on macOS arm64; Intel macOS and Linux remain unverified. Existing installations need their tap receipt and command conflicts checked before changing packages; see the tap's [installation guidance](https://github.com/looptender/homebrew-tap#existing-installations).
 
-[CLI v0.6.0 and BB plugin v0.7.0](releases/v0.6.0.md) are released from one tag. The plugin has a separate [pinned installation path](../integrations/bb-plugin-keepgoing/README.md#install). Homebrew does not install it.
+[CLI v0.6.0 and BB plugin v0.7.0](releases/v0.6.0.md) are released from one tag. The plugin has a separate [pinned installation path](../integrations/bb-plugin-keepgoing/README.md#install). Homebrew does not install it. If you installed the plugin from a local path, [update it with a path install](../integrations/bb-plugin-keepgoing/README.md#install) of the new build, which keeps its settings: BB refuses the Git install until you remove the plugin, and removing it deletes them.
 
 ## Packaging tooling (source only)
 
