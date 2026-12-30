@@ -1,9 +1,7 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
-	"strings"
+	"context"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
@@ -11,46 +9,34 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-func recordedTurnDir(cfg *config.Config) (runner.Dir, bool) {
+func recordedTurn(cfg *config.Config) (runner.LoopTurn, bool) {
 	r := loadConfigRecord(cfg.Path())
 	if r == nil || r.unreadable {
-		return "", false
+		return runner.LoopTurn{}, false
 	}
 	_, stateDir, _ := r.state(cfg.Path(), cfg)
 	if !samePath(stateDir, cfg.Loop.StateDir) {
-		return "", false
+		return runner.LoopTurn{}, false
 	}
 	st, err := state.Load(stateDir)
 	if err != nil {
-		return "", false
+		return runner.LoopTurn{}, false
 	}
-	target := st.Target()
-	if target == "." || target == ".." || strings.ContainsAny(target, `/\:`) {
-		return "", false
-	}
-	targets := filepath.Join(stateDir, "targets")
-	dir := filepath.Join(targets, target)
-	for _, path := range []string{targets, dir} {
-		if info, err := os.Lstat(path); err != nil || !info.IsDir() {
-			return "", false
-		}
-	}
-	return runner.Dir(dir), true
+	return runner.RunningLoopTurn(stateDir, st.Target())
 }
 
 func recordedTurnRuns(cfg *config.Config) bool {
-	dir, ok := recordedTurnDir(cfg)
-	return ok && dir.OwnTurnRuns()
+	_, ok := recordedTurn(cfg)
+	return ok
 }
 
-func endRecordedTurn(cfg *config.Config) bool {
-	dir, ok := recordedTurnDir(cfg)
+func endRecordedTurn(ctx context.Context, cfg *config.Config) (asked, ended bool) {
+	turn, ok := recordedTurn(cfg)
 	if !ok {
-		return false
+		return false, false
 	}
 	if ctl, err := control.Load(cfg.Loop.StateDir); err != nil || !ctl.Stop {
-		return false
+		return false, false
 	}
-	ended, err := dir.StopOwnTurn()
-	return ended && err == nil
+	return turn.End(ctx)
 }

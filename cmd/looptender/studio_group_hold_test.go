@@ -128,6 +128,14 @@ func TestStudioGroupResultsNameEveryLoopThatWasNotStopped(t *testing.T) {
 	}
 }
 
+func nameAnotherLoop(t *testing.T, path string) {
+	t.Helper()
+	body := "version: 1\nloop:\n  name: example-another-loop\n  state_dir: " + filepath.Join(t.TempDir(), "state") + "\n  adapter: bb\n  provider: example\n  bb: {thread: thr_example, cli: nonexistent-provider-fixture}\n  prompt_file: task.txt\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestHoldingAllFromStudioNeverHidesALoopItLeftOut(t *testing.T) {
 	for _, action := range []string{"stop", "pause"} {
 		t.Run(action, func(t *testing.T) {
@@ -146,9 +154,7 @@ func TestHoldingAllFromStudioNeverHidesALoopItLeftOut(t *testing.T) {
 				t.Fatalf("%d loops can be held", len(open))
 			}
 			busy, broken, unconfigured, local := open[0], open[1], open[2], open[3]
-			if err := os.WriteFile(unconfigured.ConfigPath, []byte("not: [valid"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			nameAnotherLoop(t, unconfigured.ConfigPath)
 			if err := os.WriteFile(filepath.Join(local.StateDir, control.FileName), []byte(`["`+control.LocalControlTag+`",{}]`), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -303,9 +309,7 @@ func TestEveryRefusalOfAHoldIsForeseenByTheGroupReview(t *testing.T) {
 	}
 	setups := map[string]func(t *testing.T, e registry.Entry) func(){
 		"binding_unavailable": func(t *testing.T, e registry.Entry) func() {
-			if err := os.WriteFile(e.ConfigPath, []byte("not: [valid"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			nameAnotherLoop(t, e.ConfigPath)
 			return func() {}
 		},
 		"local_hold_unavailable": func(t *testing.T, e registry.Entry) func() {
@@ -391,9 +395,7 @@ func TestAGroupReviewCountsArchivedAndHeldLoopsBeforeTheirConfiguration(t *testi
 		t.Fatal(err)
 	}
 	for _, e := range []registry.Entry{archived, held} {
-		if err := os.WriteFile(e.ConfigPath, []byte("not: [valid"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		nameAnotherLoop(t, e.ConfigPath)
 	}
 	g, refused := panelGroupReview(context.Background(), d.directory, d, "stop", dockNow)
 	if refused != nil {
@@ -416,9 +418,7 @@ func TestAGroupReviewCountsArchivedAndHeldLoopsBeforeTheirConfiguration(t *testi
 		}
 	}
 	for _, e := range rest {
-		if err := os.WriteFile(e.ConfigPath, []byte("not: [valid"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		nameAnotherLoop(t, e.ConfigPath)
 	}
 	_, refused = panelGroupReview(context.Background(), d.directory, d, "stop", dockNow)
 	if refused == nil || refused.Retry || strings.Contains(refused.Text, "cannot be reviewed now") || !strings.Contains(refused.Text, "cannot be stopped from here until their configuration is readable and no local control record holds them") {

@@ -29,6 +29,7 @@ type stopNowResult struct {
 	Lanes      *state.LaneStop `json:"lanes,omitempty"`
 	Warnings   []string        `json:"warnings,omitempty"`
 	TurnEnded  bool            `json:"turnEnded,omitempty"`
+	TurnAsked  bool            `json:"turnAsked,omitempty"`
 }
 
 func (r stopNowResult) failed(err error) bool {
@@ -45,7 +46,7 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 	r := stopNowResult{CarriedOut: "left_to_check"}
 	if record, changed := configChanged(cfg); changed {
 		r.Why = configChangedReason
-		if r.TurnEnded = ctx.Err() == nil && endRecordedTurn(cfg); r.TurnEnded {
+		if r.TurnAsked, r.TurnEnded = endRecordedTurn(ctx, cfg); r.TurnEnded {
 			return r, nil
 		}
 		return r, errors.New(record.note())
@@ -139,22 +140,31 @@ func stopCmd(e env, cfg *config.Config, note string, lanes, dropQueued, now bool
 	return exitOK
 }
 
-func stopChangedLines(lanes, ended bool) []string {
-	if ended && lanes {
-		return []string{stopTurnEnded, stopChangedLanes, stopChangedMove}
+func stopChangedTurn(asked, ended bool) []string {
+	switch {
+	case ended:
+		return []string{stopTurnEnded}
+	case asked:
+		return []string{stopTurnAsked, stopChangedEndIt}
 	}
-	if ended {
-		return []string{stopTurnEnded, stopChangedMove}
-	}
+	return []string{stopChangedLine, stopChangedEndIt}
+}
+
+func stopChangedLines(lanes, asked, ended bool) []string {
+	lines := stopChangedTurn(asked, ended)
 	if lanes {
-		return []string{stopChangedLine, stopChangedEndIt, stopChangedLanes, stopChangedMove, stopChangedEarlier}
+		lines = append(lines, stopChangedLanes)
 	}
-	return []string{stopChangedLine, stopChangedEndIt, stopChangedMove, stopChangedEarlier}
+	lines = append(lines, stopChangedMove)
+	if !ended {
+		lines = append(lines, stopChangedEarlier)
+	}
+	return lines
 }
 
 func printStopNow(w io.Writer, cfg *config.Config, r stopNowResult, lanes bool) {
 	if r.Why == configChangedReason {
-		for _, line := range stopChangedLines(lanes, r.TurnEnded) {
+		for _, line := range stopChangedLines(lanes, r.TurnAsked, r.TurnEnded) {
 			fmt.Fprintln(w, line)
 		}
 	} else if r.CarriedOut == "now" {

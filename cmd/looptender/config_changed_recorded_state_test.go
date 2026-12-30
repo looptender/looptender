@@ -163,6 +163,10 @@ func TestHoldsSayWhereTheyGoWhenTheRecordCannotBeRead(t *testing.T) {
 				t.Errorf("%d %s %+v", code, errs, ctl)
 			}
 			editAsTheAgent(t, f.cfg, "loop:\n", "loop: [\n")
+			if code, _, errs := f.run(command); code != exitOK || !strings.Contains(errs, "is not known. ") || !strings.Contains(errs, "the loop registry names for it is used: ") || !strings.Contains(errs, dir) {
+				t.Errorf("%d %s", code, errs)
+			}
+			t.Setenv(registryDirEnv, filepath.Join(t.TempDir(), "registry"))
 			if code, _, errs := f.run(command); code != exitUsage || !strings.Contains(errs, "Nothing was saved") {
 				t.Errorf("%d %s", code, errs)
 			}
@@ -175,6 +179,20 @@ func TestAStopFromTelegramSaysWhenTheTurnGoesOn(t *testing.T) {
 	if !strings.Contains(text, "does not end a running turn") || strings.Contains(text, "left to the loop's checks") {
 		t.Error(text)
 	}
+}
+
+func TestTheStatusCardIsSentForAnUnloadedConfiguration(t *testing.T) {
+	eachRecordedState(t, func(t *testing.T, f *fixture, dir, reg, key string) {
+		card, _ := realPickerFixture(t)
+		card.cfg.RegistryDir = reg
+		card.say(t, 30, "/status")
+		if len(card.sent) != 1 {
+			t.Fatalf("%d cards", len(card.sent))
+		}
+		if got := layoutLabels(card.sent[0].ReplyMarkup); got != "[Pause] [Stop] [Refresh]" {
+			t.Errorf("%s\n%s", got, card.sent[0].Text)
+		}
+	})
 }
 
 func TestAnUnloadedConfigurationOffersPauseAndStopAndNoResume(t *testing.T) {
