@@ -9,6 +9,7 @@ import { setupOnHost, commandOnHost, startServiceOnHost, standardRoutesOnHost, c
 import { transferOnHost } from "./transfer-host.ts";
 import { attachmentOnHost } from "./attach-host.ts";
 import { checkWorktreesOnHost } from "./handoff-worktree-host.ts";
+import { privateGitStatus } from "./private-git-read.ts";
 import { setupDirectoryOnHost } from "./setup-presence-host.ts";
 import { threadRequestOnHost } from "./thread-request.ts";
 import { wakeHintOnHost } from "./wake-hint-host.ts";
@@ -51,7 +52,7 @@ export default experimental_defineHostEntry({
           ? startServiceOnHost({ bin: input.bin, record: input.record, enable: false }, context.signal)
           : commandOnHost({ ...input, operation: input.operation }, context.signal),
     standardRoutes: (input, context) => standardRoutesOnHost(input, context.signal),
-    checkWorktrees: (input, context) => checkWorktreesOnHost(input, context.signal),
+    checkWorktrees: (input, context) => checkWorktreesOnHost(input, context.signal, privateGitStatus(context.experimental_paths.dataDir)),
     setupDirectory: input => setupDirectoryOnHost(input.record.configPath),
     threadRequest: (input, context) => threadRequestOnHost(input, context.signal),
     wakeHint: (input, context) => wakeHintOnHost(input, context.signal),
