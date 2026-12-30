@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -133,13 +134,13 @@ func routerFrontCommand(e env, args []string) int {
 	serve := func() error { return f.Serve(ln) }
 	scheme := "http"
 	if *useTLS {
-		cert, err := frontCertificate(*dir, time.Now())
-		if err != nil {
+		kept := &frontCertificateKeeper{dir: *dir, now: frontClock}
+		if _, err := kept.current(); err != nil {
 			ln.Close()
 			e.errf("front: the loopback certificate could not be made, or written into a directory that is this user's alone")
 			return exitFailed
 		}
-		serve, scheme = func() error { return f.ServeTLS(ln, cert) }, "https"
+		serve, scheme = func() error { return f.ServeTLS(ln, kept.current) }, "https"
 		fmt.Fprintf(e.stdout, "front: its certificate is in %s\n", filepath.Join(*dir, routerFrontCertName))
 	}
 	fmt.Fprintf(e.stdout, "front: listening on %s://%s\n", scheme, ln.Addr())
@@ -157,6 +158,36 @@ func routerFrontCommand(e env, args []string) int {
 	c := f.Counts()
 	fmt.Fprintf(e.stdout, "front: stopped; waited for %d open requests, cut %d; decisions missed %d, not asked %d; handshakes %d, failed %d\n", open-cut, cut, c.Missed, c.Skipped, c.Handshakes, c.HandshakesFailed)
 	return exitOK
+}
+
+var frontClock = time.Now
+
+type frontCertificateKeeper struct {
+	dir  string
+	now  func() time.Time
+	mu   sync.Mutex
+	held *tls.Certificate
+}
+
+func (k *frontCertificateKeeper) current() (*tls.Certificate, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	now := k.now()
+	if k.held != nil && !loopcert.Due(*k.held, now) {
+		return k.held, nil
+	}
+	before := k.held
+	cert, err := frontCertificate(k.dir, now)
+	if err == nil {
+		k.held = &cert
+	}
+	if before != nil && now.Before(before.Leaf.NotAfter) {
+		return before, nil
+	}
+	if k.held == nil {
+		return nil, err
+	}
+	return k.held, nil
 }
 
 func frontCertificate(dir string, now time.Time) (tls.Certificate, error) {
@@ -203,17 +234,5 @@ func writeFrontFile(dir, name string, content []byte) error {
 	if _, err := channel.CheckDirectory(dir); err != nil {
 		return err
 	}
-	path := filepath.Join(dir, name)
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(content)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	return err
+	return writePrivateBytes(filepath.Join(dir, name), content)
 }

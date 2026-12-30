@@ -35,7 +35,7 @@ func routerSwitchingInputs(routerDir, accountsDir string) (string, routerOnInput
 	st, _ := readRouterState(dir)
 	ps, _ := readPointerState(dir)
 	userHome, _ := os.UserHomeDir()
-	return dir, routerOnInputs{Record: rec, Recorded: recorded, Catalog: cat, Set: st.Accounts, UserHome: userHome}, st, ps, defAcc
+	return dir, routerOnInputs{Record: rec, Recorded: recorded, Catalog: cat, Set: st.Accounts, UserHome: userHome, Managed: routerManagedRefusal()}, st, ps, defAcc
 }
 
 func routerSwitchingService(ctx context.Context, dir, defAcc string, in *routerOnInputs, probe bool) (routerServiceFix, bool) {
@@ -118,6 +118,9 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 		}
 		if refusal == "" {
 			out.Text += " Order: " + strings.Join(plan.Order, ", ") + "."
+		}
+		if in.Managed != "" {
+			out.Problems = append(out.Problems, "Account router: "+in.Managed+".")
 		}
 		found := observeRouterPointers(ctx, dir)
 		for _, p := range found.Problems {
@@ -227,6 +230,9 @@ func routerSwitchingPrepare(ctx context.Context, routerDir, accountsDir string, 
 		"A refusal, a policy block or an account restriction never moves a session.",
 		routerPlanTermsLine,
 	)
+	if note := routerTrustReplaced("where Studio runs", plan.Settings); note != "" {
+		lines = append(lines, note)
+	}
 	return lines, "", "", routerPlanKey(plan) + "\x00" + fix.key()
 }
 

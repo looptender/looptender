@@ -46,7 +46,11 @@ func New(now time.Time) (cert tls.Certificate, certPEM []byte, err error) {
 	if err != nil {
 		return tls.Certificate{}, nil, err
 	}
-	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), nil
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		return tls.Certificate{}, nil, err
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), nil
 }
 
 func EncodeKey(cert tls.Certificate) ([]byte, error) {
@@ -73,5 +77,10 @@ func Load(certPEM, keyPEM []byte, now time.Time) (tls.Certificate, error) {
 		now.Before(leaf.NotBefore) || now.Add(Renew).After(leaf.NotAfter) {
 		return tls.Certificate{}, ErrUnusable
 	}
+	cert.Leaf = leaf
 	return cert, nil
+}
+
+func Due(cert tls.Certificate, now time.Time) bool {
+	return cert.Leaf == nil || now.Add(Renew).After(cert.Leaf.NotAfter)
 }

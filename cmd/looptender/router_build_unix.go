@@ -767,6 +767,7 @@ type routerOnInputs struct {
 	Set       []string
 	ClaudeDir string
 	UserHome  string
+	Managed   string
 }
 
 type routerOnNeed struct {
@@ -788,6 +789,9 @@ func planRouterOnNeed(in routerOnInputs) (routerOnPlan, string, routerOnNeed) {
 	}
 	if !in.Record.TLS {
 		return routerOnPlan{}, "the router service was installed without TLS, and sessions are switched only through a front with its own certificate. Install it again with `" + routerServiceInstallCommand(in.Record) + "`, then run `looptender router on` again", routerOnNeed{}
+	}
+	if in.Managed != "" {
+		return routerOnPlan{}, in.Managed, routerOnNeed{}
 	}
 	if in.Catalog == nil {
 		return routerOnPlan{}, "the accounts catalog cannot be read. Check it with `looptender accounts list`", routerOnNeed{}

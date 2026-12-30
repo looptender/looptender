@@ -385,6 +385,13 @@ func routerOnCommand(e env, args []string) int {
 		return exitUsage
 	}
 
+	if *codexHome == "" {
+		if refusal := routerManagedRefusal(); refusal != "" {
+			e.errf("router: not turned on, nothing changed: %s.", refusal)
+			return exitFailed
+		}
+	}
+
 	dir, err := resolveRouterDir(*dirFlag)
 	if err != nil {
 		e.errf("router: cannot resolve state directory")
@@ -477,15 +484,20 @@ func routerOnCommand(e env, args []string) int {
 		_ = c.Close()
 	}
 
+	*frontURL = strings.TrimSuffix(strings.TrimSpace(*frontURL), "/")
 	if len(settingsFiles) > 0 && codexPlan == nil {
 		if err := validateLoopbackURL(*frontURL); err != nil {
 			e.errf("router: %v", err)
 			return exitUsage
 		}
+		if u, err := url.Parse(*frontURL); err != nil || u.Hostname() == "::1" {
+			e.errf("router: the front listens on 127.0.0.1, and its certificate covers 127.0.0.1 and localhost only; name one of those in --front-url")
+			return exitUsage
+		}
 	}
 	trustFile := ""
 	if len(settingsFiles) > 0 {
-		if !strings.HasPrefix(strings.TrimSpace(*frontURL), "https://") {
+		if !strings.HasPrefix(*frontURL, "https://") {
 			e.errf("router: sessions are pointed only at an https front, which has the certificate in the router directory; start it with `looptender router front --tls`")
 			return exitUsage
 		}
@@ -615,6 +627,11 @@ func routerOnCommand(e env, args []string) int {
 	fmt.Fprintf(e.stdout, "router: on (%d pointed)\n", len(ps.Entries))
 	if setNote != "" {
 		fmt.Fprintln(e.stdout, setNote)
+	}
+	if codexPlan == nil && len(settingsFiles) > 0 {
+		if note := routerTrustReplaced("in this shell", strings.Join(settingsFiles, ", ")); note != "" {
+			fmt.Fprintln(e.stdout, note)
+		}
 	}
 	if codexPlan != nil {
 		fmt.Fprintf(e.stdout, "Subscription switching is on for Codex sessions that use %s and start with its looptender profile and the router's certificate:\n", codexPlan.CodexHome)
