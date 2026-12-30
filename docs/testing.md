@@ -851,6 +851,14 @@ Eight causes were found behind intermittent failures. Six were reproduced on a m
 
 Reproduce before changing anything: repeat the one test with `-count`, then add the pressure that matches the suspected cause (CPU, filesystem writes, or many first executions of new files). Record the failure rate before and after, and name what was not reproduced. Raising a timeout is a fix only when the deadline is shown to be the sole defect.
 
+## Rehearsal with simulated events
+
+`TestDemoRunPlaysLimitWaitWakeAndRecovery` (`cmd/looptender`, not on Windows) builds the command and the scenario stand-in and runs [`examples/demo-run/demo.sh play`](demo-run.md) as a person would, with real time and a 10 second check interval, so it takes about a minute; `go test -short` skips it. It asserts from `status --json` and `timeline --json` only: the usage limit and its reset time while the loop waits, a check that read `rate_limit` with HTTP status 429 from the stand-in's result and sent nothing, no send before the reset, a re-prompt at the first check after it, a second supervisor start in between, a check that found the network down and sent nothing, and a wake after it. It also checks that the one loop registry written is inside the rehearsal's own folder and that `remove` deletes the folder. `TestDemoRunTouchesOnlyAFolderItCreated` shows that every command refuses a folder the rehearsal did not create and changes nothing in it.
+
+For this the stand-in (`internal/scenario/standin`) gained two things, both off unless their file is in its world folder: `limit.resets`, a time in Unix seconds, makes a headless turn in `limit` mode print Claude Code's rejected limit event with that reset before its 429 result, and answer normally once the time has passed; `tasks.txt` makes each normal turn record the next line as a finished step in `done.txt`.
+
+Controls, each run once by hand and not kept. With the stand-in built from `main`, no step is recorded and the first test fails at "the first step is finished". With only the limit event taken out, so that the 429 result carries no reset time, `status` shows no reset and the test fails at "Looptender records the limit".
+
 ## Slow test packages
 
 `internal/supervise` and `cmd/keepgoing` run thousands of checks in the test process, and each check saves several records. Every save flushed its file to the device before renaming it. On macOS that flush waits for the device: about 4 ms for a 2 KB record against 0.1 ms for the write and rename alone, measured on the development machine, and flushes from every process on the machine queue behind one another. So these packages spent most of their wall time waiting, not computing, and several copies running at once slowed each other almost linearly until Go's ten-minute package limit was reached. One test, `TestCheckEndsWithinItsHardLimitInEveryCombination`, used 99 seconds of wall time for 2.7 seconds of user CPU.
