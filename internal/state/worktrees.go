@@ -71,11 +71,12 @@ func ChangedCount(ctx context.Context, tree string) (int, error) {
 }
 
 func countStatus(ctx context.Context, tree, untracked string) (int, error) {
-	filters, err := filtersOff(ctx, tree)
+	view, err := openView(ctx, tree)
 	if err != nil {
 		return 0, err
 	}
-	out, err := gitStatus(ctx, tree, filters, untracked)
+	defer view.Close()
+	out, err := gitStatus(ctx, tree, view, untracked)
 	if err != nil || out == "" {
 		return 0, err
 	}

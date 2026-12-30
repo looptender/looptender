@@ -34,6 +34,17 @@ func TestProgressReadIgnoresRepositoryConfiguration(t *testing.T) {
 	c.RequireUnused(t)
 }
 
+func TestProgressReadIgnoresTheConfigurationOfANestedWorktree(t *testing.T) {
+	c := gittest.RepositoryWithItsOwnConfiguration(t)
+	c.Git(t, "worktree", "add", "-q", "--detach", filepath.Join(c.Repo, "work", "example-lane"), c.First)
+	c.Touch(t, c.Repo, filepath.Join(c.Repo, "work", "example-lane"))
+	read, err := ReadProgress(context.Background(), []string{c.Repo}, ReadPlan{})
+	if err != nil || len(read.Unread) != 0 {
+		t.Fatalf("read %+v, %v", read, err)
+	}
+	c.RequireUnused(t)
+}
+
 func TestChangesInsideASubmoduleAreNotProgressUntilCommitted(t *testing.T) {
 	c := gittest.RepositoryWithItsOwnConfiguration(t)
 	read := func() string {

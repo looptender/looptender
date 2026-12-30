@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -376,16 +375,17 @@ func treeDigest(ctx context.Context, tree string) (string, error) {
 		return "", fmt.Errorf("%s: git log: unexpected output", tree)
 	}
 	fmt.Fprintf(h, "%s\x00", commit)
-	filters, err := filtersOff(ctx, tree)
+	view, err := openView(ctx, tree)
 	if err != nil {
-		return "", fmt.Errorf("%s: git config: %w", tree, err)
+		return "", fmt.Errorf("%s: git folder: %w", tree, err)
 	}
-	status, err := gitStatus(ctx, tree, filters, "--untracked-files=no")
+	defer view.Close()
+	status, err := gitStatus(ctx, tree, view, "--untracked-files=no")
 	if err != nil {
 		return "", fmt.Errorf("%s: git status: %w", tree, err)
 	}
 	fmt.Fprintf(h, "%s\x00", status)
-	out, err := git(ctx, tree, append(filters, "diff", "--ignore-submodules=all", "--no-renames", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "HEAD")...)
+	out, err := gitView(ctx, tree, view, "diff", "--ignore-submodules=all", "--no-renames", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "HEAD")
 	if err != nil {
 		return "", fmt.Errorf("%s: git diff: %w", tree, err)
 	}
@@ -410,19 +410,16 @@ func treeDigest(ctx context.Context, tree string) (string, error) {
 	return committed + "." + dirty + "." + hex.EncodeToString(h.Sum(nil)[:16]), nil
 }
 
-func filtersOff(ctx context.Context, tree string) ([]string, error) {
-	listing, err := git(ctx, tree, gitexec.ListFilters()...)
-	if gitexec.NoFilters(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return gitexec.FiltersOff(listing)
+func openView(ctx context.Context, tree string) (*gitexec.View, error) {
+	return gitexec.OpenView(ctx, tree, func(args ...string) (string, error) { return git(ctx, tree, args...) })
 }
 
-func gitStatus(ctx context.Context, tree string, filters []string, untracked string) (string, error) {
-	return git(ctx, tree, append(slices.Clone(filters), "status", "--porcelain", "--ignore-submodules=all", "--no-renames", untracked)...)
+func gitStatus(ctx context.Context, tree string, view *gitexec.View, untracked string) (string, error) {
+	return gitView(ctx, tree, view, "status", "--porcelain", "--ignore-submodules=all", "--no-renames", untracked)
+}
+
+func gitView(ctx context.Context, tree string, view *gitexec.View, args ...string) (string, error) {
+	return runGit(ctx, tree, func(ctx context.Context, env []string) *exec.Cmd { return view.Command(ctx, env, args...) })
 }
 
 func digestParts(digest string) (committed int64, dirty bool, ok bool) {
@@ -749,6 +746,10 @@ func abandonGit(dir string, done <-chan error) {
 }
 
 func git(ctx context.Context, dir string, args ...string) (string, error) {
+	return runGit(ctx, dir, func(ctx context.Context, env []string) *exec.Cmd { return gitexec.Progress(ctx, env, args...) })
+}
+
+func runGit(ctx context.Context, dir string, command func(ctx context.Context, env []string) *exec.Cmd) (string, error) {
 	abandonedGit.Lock()
 	refused := abandonedGit.dirs[dir] > 0 || abandonedGit.total >= maxAbandonedGit
 	abandonedGit.Unlock()
@@ -757,7 +758,7 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	cmd := gitexec.Progress(ctx, envvar.WithoutSupervisorSession(os.Environ()), args...)
+	cmd := command(ctx, envvar.WithoutSupervisorSession(os.Environ()))
 	cmd.Dir = dir
 	cmd.WaitDelay = gitWaitDelay
 	gitProcessGroup(cmd)
