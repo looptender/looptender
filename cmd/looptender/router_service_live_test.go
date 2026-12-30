@@ -111,7 +111,8 @@ func (l liveRouter) comesUp(what string) {
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	l.t.Fatalf("%s: the front does not answer: %v", what, err)
+	rep, _, _ := l.service(os.Getenv("LIVE_ROUTER_BINARY"), "status")
+	l.t.Fatalf("%s: the front does not answer: %v\n      %s\n      %s", what, err, rep.Message, l.holders(rep))
 }
 
 func (l liveRouter) output(command ...string) string {
@@ -149,6 +150,21 @@ func (l liveRouter) holders(rep routerServiceReport) string {
 	}
 	parts = append(parts, "processes: "+keep(l.output("ps", "-axww", "-o", "pid,ppid,stat,command"), "__router-(run|front)"))
 	return strings.Join(parts, "\n      ")
+}
+
+func (l liveRouter) withPlainArguments(rep routerServiceReport) {
+	l.t.Helper()
+	for _, unit := range []string{rep.Core.Definition, rep.Front.Definition} {
+		b, err := os.ReadFile(unit)
+		if err != nil {
+			l.t.Fatal(err)
+		}
+		if err := os.WriteFile(unit, []byte(strings.ReplaceAll(string(b), `" ":`, `" "`)), 0o600); err != nil {
+			l.t.Fatal(err)
+		}
+	}
+	l.t.Logf("the earlier version with arguments it knows: %s %s",
+		l.output("systemctl", "--user", "daemon-reload"), l.output("systemctl", "--user", "restart", rep.Core.Label, rep.Front.Label))
 }
 
 func (l liveRouter) reinstall(binary, what string, rep routerServiceReport) {
@@ -237,11 +253,18 @@ func TestLiveServiceManagerHoldsThePort(t *testing.T) {
 
 	l.must(earlier, "install")
 	first := l.must(binary, "status")
-	for range 100 {
-		if portTaken(t.Context(), liveRouterPort) {
+	if runtime.GOOS == "linux" {
+		l.withPlainArguments(first)
+	}
+	opened := false
+	for range 300 {
+		if opened = portTaken(t.Context(), liveRouterPort); opened {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+	if !opened {
+		t.Fatalf("control: the earlier version's front never opened the port:\n      %s", l.holders(first))
 	}
 	if err := syscall.Kill(l.pid(first), syscall.SIGKILL); err != nil {
 		t.Fatal(err)
