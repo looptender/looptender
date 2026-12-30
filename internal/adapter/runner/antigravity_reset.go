@@ -13,6 +13,7 @@ const antigravityResetName = "acp-session-reset.json"
 
 var (
 	ErrAntigravityResetUnconfirmed = errors.New("antigravity: the last turn's start is unconfirmed; clear it first")
+	errAntigravityResetIncomplete  = errors.New("antigravity: a session reset on this target did not finish, so its saved conversation is still there; run looptender session reset again")
 	ErrAntigravityResetHeld        = errors.New("antigravity: a cancelled interaction is waiting for a person and no check has recorded it yet")
 )
 
@@ -70,7 +71,7 @@ func (a *Antigravity) ResetSession() (had bool, err error) {
 		if reset, err := a.dir.antigravityResetTurn(); err != nil {
 			return false, err
 		} else if reset == turn {
-			return false, a.forgetAntigravitySession()
+			return a.forgetAntigravitySession()
 		}
 	}
 	v, err := a.settledView(true)
@@ -86,22 +87,24 @@ func (a *Antigravity) ResetSession() (had bool, err error) {
 	if v.hasHold && v.hold.Deferred() {
 		return false, ErrAntigravityResetHeld
 	}
-	session, err := a.dir.antigravitySession()
-	if err != nil {
+	if _, err := a.dir.antigravitySession(); err != nil {
 		return false, err
 	}
-	if !v.hasTurn {
-		return false, nil
+	if v.hasTurn {
+		if err := a.dir.saveAntigravityReset(v.turn); err != nil {
+			return false, errors.New("antigravity: the reset could not be recorded; nothing was changed")
+		}
 	}
-	if err := a.dir.saveAntigravityReset(v.turn); err != nil {
-		return false, errors.New("antigravity: the reset could not be recorded; nothing was changed")
-	}
-	return session != "", a.forgetAntigravitySession()
+	return a.forgetAntigravitySession()
 }
 
-func (a *Antigravity) forgetAntigravitySession() error {
-	if err := removeAntigravitySession(a.dir.path(antigravitySessionName)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return errors.New("antigravity: the reset is recorded but the saved conversation could not be removed; run session reset again")
+func (a *Antigravity) forgetAntigravitySession() (removed bool, err error) {
+	err = removeAntigravitySession(a.dir.path(antigravitySessionName))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
 	}
-	return nil
+	if err != nil {
+		return false, errors.New("antigravity: the reset is recorded but the saved conversation could not be removed; run session reset again")
+	}
+	return true, nil
 }

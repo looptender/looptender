@@ -1488,7 +1488,9 @@ Besides the refusals above, it refuses and changes nothing:
 - while the last turn's start is unconfirmed (run [`session clear-unconfirmed`](antigravity.md#detached-runner) first);
 - while a permission request interrupted the last turn and no check has recorded that hold yet (the next check records it; then reset).
 
-If the record is written but the saved conversation cannot be removed, the command reports an incomplete reset; checks and sends on that target fail closed until `session reset` is run again and finishes it. A build older than this change ignores the record and restores the conversation from the last turn, as described above for headless targets.
+If the record is written but the saved conversation is not removed, because the removal failed or the command was interrupted between the two steps, the reset is unfinished: the command reports it when it can, and until `session reset` is run again every check and send on that target fails closed with an error that says to run it again. The second run finishes the removal and reports the conversation it removed (`hadSession: true`). A target with a saved conversation and no recorded turn is reset by removing the conversation alone.
+
+A build older than this change does not read `acp-session-reset.json`. Going back to an older build after a reset, before the new conversation's first turn has been recorded, may resume the old conversation: the older build restores it from the last turn's records.
 
 ## A wait that ends by itself
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/looptender/looptender/internal/adapter"
@@ -155,6 +156,54 @@ func TestAntigravityResetRefusals(t *testing.T) {
 	})
 }
 
+func antigravityTestResetIsUnfinished(t *testing.T, w *antigravityWorld) {
+	t.Helper()
+	obs, err := w.rebuilt().Observe(context.Background())
+	if !errors.Is(err, errAntigravityResetIncomplete) || !strings.Contains(err.Error(), "run looptender session reset again") || strings.Contains(err.Error(), "inspect the private target directory") || obs.State != decide.Unknown {
+		t.Fatalf("observe beside an unfinished reset: %+v %v", obs, err)
+	}
+	if err := w.rebuilt().Send(context.Background(), "must not be sent", adapter.ModeAuto); !errors.Is(err, errAntigravityResetIncomplete) {
+		t.Fatalf("send beside an unfinished reset: %v", err)
+	}
+	if len(w.named(t, "prompt")) != 1 {
+		t.Fatalf("a prompt was sent beside an unfinished reset: %v", w.events(t))
+	}
+}
+
+func TestAntigravityResetInterruptedBeforeRemovalSaysToRunItAgain(t *testing.T) {
+	w := newAntigravityWorld(t, "ok", false)
+	w.send(t, "fictional task")
+	waitFor(t, w.a.dir, Finished)
+	w.observe(t)
+	turn, ok, err := w.a.dir.antigravityTurn()
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	if err := w.a.dir.saveAntigravityReset(turn); err != nil {
+		t.Fatal(err)
+	}
+	antigravityTestResetIsUnfinished(t, w)
+	if had, err := w.rebuilt().ResetSession(); !had || err != nil || antigravityTestSaved(t, w) != "" {
+		t.Fatalf("the retry did not report the conversation it removed: %v %v", had, err)
+	}
+	if obs := w.observe(t); obs.State != decide.Idle {
+		t.Fatalf("%+v", obs)
+	}
+}
+
+func TestAntigravityResetRemovesAConversationSavedWithoutATurn(t *testing.T) {
+	w := newAntigravityWorld(t, "ok", false)
+	if err := w.a.dir.rememberAntigravitySession(antigravitySession); err != nil {
+		t.Fatal(err)
+	}
+	if had, err := w.rebuilt().ResetSession(); !had || err != nil || antigravityTestSaved(t, w) != "" {
+		t.Fatalf("%v %v", had, err)
+	}
+	if _, err := os.Lstat(w.a.dir.path(antigravityResetName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a reset with no turn left a record: %v", err)
+	}
+}
+
 func TestAntigravityResetThatCannotRemoveTheConversationFailsClosed(t *testing.T) {
 	w := newAntigravityWorld(t, "ok", false)
 	w.send(t, "fictional task")
@@ -165,15 +214,13 @@ func TestAntigravityResetThatCannotRemoveTheConversationFailsClosed(t *testing.T
 	if _, err := w.rebuilt().ResetSession(); err == nil {
 		t.Fatal("an incomplete reset was reported as done")
 	}
-	if obs, err := w.rebuilt().Observe(context.Background()); !errors.Is(err, errAntigravityRecords) || obs.State != decide.Unknown {
-		t.Fatalf("observe beside an incomplete reset: %+v %v", obs, err)
-	}
-	if err := w.rebuilt().Send(context.Background(), "must not be sent", adapter.ModeAuto); !errors.Is(err, errAntigravityRecords) {
-		t.Fatalf("send beside an incomplete reset: %v", err)
-	}
+	antigravityTestResetIsUnfinished(t, w)
 	removeAntigravitySession = os.Remove
-	if _, err := w.rebuilt().ResetSession(); err != nil || antigravityTestSaved(t, w) != "" {
-		t.Fatalf("finishing the reset: %v", err)
+	if had, err := w.rebuilt().ResetSession(); !had || err != nil || antigravityTestSaved(t, w) != "" {
+		t.Fatalf("finishing the reset: %v %v", had, err)
+	}
+	if had, err := w.rebuilt().ResetSession(); had || err != nil {
+		t.Fatalf("a reset with nothing left to remove: %v %v", had, err)
 	}
 	w.send(t, "fictional new start")
 	waitFor(t, w.a.dir, Finished)
