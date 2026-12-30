@@ -77,9 +77,9 @@ func (l liveRouter) pid(rep routerServiceReport) int {
 	return 0
 }
 
-func (l liveRouter) freeWithin(d time.Duration) bool {
+func (l liveRouter) freeWithin(d time.Duration, free func(int) bool) bool {
 	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
-		if loopbackPortFree(liveRouterPort) {
+		if free(liveRouterPort) {
 			return true
 		}
 	}
@@ -134,7 +134,7 @@ func (l liveRouter) holders(rep routerServiceReport) string {
 		}
 		return strings.Join(lines, "; ")
 	}
-	parts := []string{"port free: " + strconv.FormatBool(loopbackPortFree(liveRouterPort))}
+	parts := []string{"port can be opened: " + strconv.FormatBool(loopbackPortOpens(liveRouterPort))}
 	for _, label := range []string{rep.Front.Label, rep.Core.Label} {
 		if runtime.GOOS == "linux" {
 			parts = append(parts, label+": "+keep(l.output("systemctl", "--user", "show", "--property=ActiveState,SubState,MainPID", label), "="))
@@ -147,7 +147,7 @@ func (l liveRouter) holders(rep routerServiceReport) string {
 	} else {
 		parts = append(parts, "open: "+keep(l.output("lsof", "-nP", "-iTCP:"+strconv.Itoa(liveRouterPort)), "TCP"))
 	}
-	parts = append(parts, "processes: "+keep(l.output("ps", "-axo", "pid,ppid,stat,command"), "__router-(run|front)"))
+	parts = append(parts, "processes: "+keep(l.output("ps", "-axww", "-o", "pid,ppid,stat,command"), "__router-(run|front)"))
 	return strings.Join(parts, "\n      ")
 }
 
@@ -246,7 +246,7 @@ func TestLiveServiceManagerHoldsThePort(t *testing.T) {
 	if err := syscall.Kill(l.pid(first), syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
-	if !l.freeWithin(3 * time.Second) {
+	if !l.freeWithin(3*time.Second, loopbackPortOpens) {
 		t.Error("control: the port of a front that opens it itself was never free after the front was killed")
 	}
 
@@ -266,7 +266,7 @@ func TestLiveServiceManagerHoldsThePort(t *testing.T) {
 		}
 		waited := make(chan error, 1)
 		go func() { waited <- l.answers(75 * time.Second) }()
-		if l.freeWithin(3 * time.Second) {
+		if l.freeWithin(3*time.Second, loopbackPortOpens) {
 			t.Errorf("round %d: the port was free after the front was killed", round)
 		}
 		if err := <-waited; err != nil {
@@ -286,7 +286,7 @@ func TestLiveServiceManagerHoldsThePort(t *testing.T) {
 	} else {
 		defer waiting.Close()
 	}
-	if l.freeWithin(65 * time.Second) {
+	if l.freeWithin(65*time.Second, loopbackPortOpens) {
 		t.Error("the port was free while the front kept failing")
 	}
 	if err := os.Chmod(l.dir, 0o700); err != nil {
@@ -296,8 +296,11 @@ func TestLiveServiceManagerHoldsThePort(t *testing.T) {
 
 	l.reinstall(binary, "the same install again", rep)
 	l.comesUp("after the same install again")
+	if rep = l.must(binary, "status"); rep.PortHeld != "service_manager" || rep.FrontPort != "own" {
+		t.Errorf("status after the same install again: %+v", rep)
+	}
 	l.must(binary, "remove")
-	if !l.freeWithin(15 * time.Second) {
+	if !l.freeWithin(15*time.Second, loopbackPortFree) {
 		t.Error("the port stayed held after the service was removed")
 	}
 }

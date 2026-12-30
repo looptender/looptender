@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -118,9 +119,47 @@ func TestAPortAnotherProgramHoldsIsNamedBeforeAnythingChanges(t *testing.T) {
 	}
 }
 
-func TestInstallWaitsLongerForThePortThanAFrontMayTakeToStop(t *testing.T) {
-	if routerPortWait <= frontDrain {
-		t.Fatalf("install waits %v for a front that may take %v to stop", routerPortWait, frontDrain)
+func TestAHalfClosedConnectionIsNotAListenerOnThePort(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+	session, err := net.Dial("tcp4", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	front, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loopbackPortRefuses(port) || loopbackPortFree(port) {
+		t.Error("a port with a listener counts as free")
+	}
+	front.Close()
+	ln.Close()
+	if !loopbackPortRefuses(port) || !loopbackPortFree(port) {
+		t.Error("a port with only a half-closed connection does not count as free")
+	}
+}
+
+func TestAPortAProgramKeepsWithoutListeningIsNotFree(t *testing.T) {
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(fd)
+	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		t.Fatal(err)
+	}
+	name, err := syscall.Getsockname(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loopbackPortFree(name.(*syscall.SockaddrInet4).Port) {
+		t.Error("the port counts as free")
 	}
 }
 

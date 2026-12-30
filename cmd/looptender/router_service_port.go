@@ -4,19 +4,34 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
 var (
-	routerPortWait  = frontDrain + 10*time.Second
+	routerPortWait  = 10 * time.Second
 	routerPortPause = 100 * time.Millisecond
 )
 
 func loopbackPortFree(port int) bool {
+	return loopbackPortOpens(port) || runtime.GOOS == "darwin" && loopbackPortRefuses(port)
+}
+
+func loopbackPortRefuses(port int) bool {
+	c, err := net.DialTimeout("tcp4", "127.0.0.1:"+strconv.Itoa(port), time.Second)
+	if err == nil {
+		_ = c.Close()
+	}
+	return errors.Is(err, syscall.ECONNREFUSED)
+}
+
+func loopbackPortOpens(port int) bool {
 	ln, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(port))
 	if err != nil {
 		return false
