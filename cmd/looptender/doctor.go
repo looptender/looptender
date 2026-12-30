@@ -856,9 +856,13 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		return run(cmdCtx, resolved, args, env, workdir)
 	}
 	out, err := call("--version")
+	version := ""
+	if err == nil {
+		version = doctorAgentVersion(a.Adapter, out)
+	}
 	if err != nil {
 		r.add(prefix+".version", "unavailable", "CLI version command failed, timed out, or exceeded its output limit.", "Check the executable and supported --version interface; raw output is withheld.")
-	} else if v := doctorAgentVersion(a.Adapter, out); v != "" && a.Cursor != nil && !a.Cursor.ACP() {
+	} else if v := version; v != "" && a.Cursor != nil && !a.Cursor.ACP() {
 		doctorCursorVersion(r, prefix+".version", v)
 	} else if v != "" {
 		doctorAgentTestedVersion(r, prefix+".version", a, v)
@@ -895,6 +899,13 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 	} else if a.Codex != nil {
 		_, err := call("login", "status")
 		doctorCodexLogin(r, prefix+".login", err)
+	} else if a.Antigravity != nil {
+		if !doctorVersionAtLeast(version, antigravityLoginStatusSince) {
+			r.add(prefix+".login", "unavailable", "Login status was not queried: `agy login --status` is documented from agy "+antigravityLoginStatusSince+", and this CLI did not report that version or a later one.", antigravityLoginFix)
+		} else {
+			_, err := call("login", "--status")
+			doctorAntigravityLogin(r, prefix+".login", err)
+		}
 	}
 	return workspace, resolvedBBCLI, bbHostID, permission
 }

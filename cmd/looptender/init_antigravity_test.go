@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -212,5 +213,63 @@ func TestDoctorSaysWhatAntigravityFallbacksNeed(t *testing.T) {
 	}, "--offline")
 	if c := doctorCheckByID(t, report, "agent.primary.capabilities"); !strings.Contains(c.Message, "Fallbacks and switch-back need antigravity.model") || strings.Contains(c.Message, "are unavailable") {
 		t.Fatalf("capabilities = %+v", c)
+	}
+}
+
+func TestDoctorReadsAntigravityLoginFromTheExitStatus(t *testing.T) {
+	exit := func(code int) error {
+		err := exec.Command(os.Args[0], "-test.run=^$").Run()
+		if code == 0 {
+			return err
+		}
+		cmd := exec.Command(os.Args[0], "-test.run=^TestDoctorAntigravityExitHelper$")
+		cmd.Env = append(os.Environ(), "DOCTOR_AGY_EXIT="+strconv.Itoa(code))
+		return cmd.Run()
+	}
+	for name, tc := range map[string]struct {
+		version string
+		login   error
+		status  string
+		asked   bool
+		says    string
+	}{
+		"signed in":             {"1.6.5", exit(0), "ok", true, "reports signed in"},
+		"signed out":            {"1.6.5", exit(1), "warning", true, "reports signed out"},
+		"first version with it": {"1.5.28", exit(1), "warning", true, "reports signed out"},
+		"another exit":          {"1.6.5", exit(2), "unavailable", true, loginUnverified},
+		"timed out":             {"1.6.5", context.DeadlineExceeded, "unavailable", true, loginUnverified},
+		"earlier version":       {"1.5.13", exit(1), "unavailable", false, "was not queried"},
+		"unrecognized version":  {"fictional build", exit(1), "unavailable", false, "was not queried"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newDoctorFixture(t)
+			f.loop = map[string]any{
+				"name": "example-loop", "state_dir": f.state, "prompt": doctorPrivate, "adapter": "antigravity",
+				"antigravity": map[string]any{"cli": f.executable, "workdir": f.root},
+			}
+			f.save(t)
+			asked := false
+			_, report, _ := f.run(t, func(_ context.Context, _ string, args []string, _ map[string]string, _ string) ([]byte, error) {
+				switch strings.Join(args, " ") {
+				case "--version":
+					return []byte(tc.version + "\n"), nil
+				case "login --status":
+					asked = true
+					return []byte(doctorPrivate), tc.login
+				}
+				t.Errorf("doctor ran %v", args)
+				return nil, os.ErrInvalid
+			})
+			c := doctorCheckByID(t, report, "agent.primary.login")
+			if c.Status != tc.status || asked != tc.asked || !strings.Contains(c.Message, tc.says) || strings.Contains(c.Message+c.Fix, doctorPrivate) || (tc.status != "ok" && !strings.Contains(c.Fix, "agy login")) {
+				t.Fatalf("asked %v: %+v", asked, c)
+			}
+		})
+	}
+}
+
+func TestDoctorAntigravityExitHelper(t *testing.T) {
+	if code, err := strconv.Atoi(os.Getenv("DOCTOR_AGY_EXIT")); err == nil {
+		os.Exit(code)
 	}
 }
