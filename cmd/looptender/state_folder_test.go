@@ -166,6 +166,39 @@ func TestADaemonRunsNothingOnceTheStateFolderIsReplaced(t *testing.T) {
 	}
 }
 
+func TestDoctorPrintsHowToGoOnAfterALinkedStateFolderIsNamedItself(t *testing.T) {
+	r := newRunningTurn(t, state.Primary, codexStandIn)
+	r.kill(t)
+	t.Setenv(registryDirEnv, filepath.Join(t.TempDir(), "registry"))
+	link := filepath.Join(r.fixture.dir, "linked")
+	leadTo(t, link, r.dir)
+	nameStateDir(t, r.cfg, link)
+	recordedBeforeAnEdit(t, r.cfg, link, configChangedNote)
+	recordAsLoaded(t, r.cfg)
+	if code, text := r.stop("tick"); code != exitSkipped || !strings.Contains(text, stateFolderNote) {
+		t.Errorf("%d %s", code, text)
+	}
+	own, err := canonicalFuturePath(r.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nameStateDir(t, r.cfg, own)
+	if _, text := r.stop("doctor"); !strings.Contains(text, " config move -c ") {
+		t.Error(text)
+	}
+	to := filepath.Join(t.TempDir(), "moved")
+	if code, text := r.stop("config", "move", "--to", to); code != exitOK {
+		t.Fatalf("%d %s", code, text)
+	}
+	r.cfg = filepath.Join(to, filepath.Base(r.cfg))
+	if code, text := r.stop("tick"); code != exitOK {
+		t.Errorf("%d %s", code, text)
+	}
+	if code, text := r.stop("stop"); code != exitOK || !holdsOf(t, own).Stop {
+		t.Errorf("%d %s", code, text)
+	}
+}
+
 func TestAStartRefusesAReplacedStateFolder(t *testing.T) {
 	r := newRunningTurn(t, state.Primary, codexStandIn)
 	r.kill(t)

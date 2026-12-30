@@ -91,6 +91,8 @@ func clientHoldCommand(e env, args []string) int {
 			fmt.Fprintf(e.stdout, "issue: %s\n", issue)
 		}
 		switch {
+		case r.ControlSave == "not_attempted" && (r.TurnAsked || r.TurnEnded):
+			fmt.Fprintln(e.stdout, "The stop was not saved. "+turnWithoutControlLine(r.TurnAsked, r.TurnEnded))
 		case r.CarriedOut == "now":
 			fmt.Fprintln(e.stdout, "Stop carried out in this command.")
 			if r.Lanes != nil && r.Lanes.Result != nil {
@@ -127,7 +129,7 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 	if !opts.Lanes {
 		opts.DropQueued = false
 	}
-	var stopCfg *config.Config
+	var stopCfg, unusableCfg *config.Config
 	r := clientHoldReport{SchemaVersion: 1, RegistrationID: id, Operation: operation, ControlSave: "not_attempted", Issues: []string{}}
 	reject := errors.New("client hold rejected")
 	fail := func(issue string) error { r.Issues = append(r.Issues, issue); return reject }
@@ -172,6 +174,7 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		}
 		var initial control.File
 		if readTransferRecord(entry.StateDir, control.FileName, &initial) != nil {
+			unusableCfg = cfg
 			return fail("control_unavailable")
 		}
 		f, err := updateHoldFromAnnotated(entry.StateDir, operation, origin, func(f *control.File) error {
@@ -223,6 +226,9 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		}
 		return nil
 	})
+	if operation == "stop" && opts.Now && !opts.LeaveTurn && unusableCfg != nil {
+		r.TurnAsked, r.TurnEnded = endTurnWithoutControl(ctx, unusableCfg)
+	}
 	if err != nil {
 		if errors.Is(err, lock.ErrHeld) {
 			r.Issues = append(r.Issues, "busy")

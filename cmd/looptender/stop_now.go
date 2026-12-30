@@ -113,6 +113,14 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 
 func stopCmd(e env, cfg *config.Config, note string, lanes, dropQueued, now bool) int {
 	code := controlCmdLanes(e, cfg, "stop", note, lanes, dropQueued)
+	if folder, err := holdFolder(cfg); code == exitFailed && err == nil && controlUnreadableAsAFile(folder) {
+		if now {
+			e.errf("%s", turnWithoutControlLine(endTurnWithoutControl(e.ctx, cfg)))
+		} else {
+			e.errf("%s", controlUnusableTry)
+		}
+		return code
+	}
 	if _, changed := configChanged(cfg); changed && code == exitOK {
 		r, _ := stopNow(e.ctx, cfg, stopNowWait, "")
 		printStopNow(e.stdout, cfg, r, lanes)

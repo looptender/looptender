@@ -12,6 +12,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/state"
 )
 
 func placeSomethingElse(t *testing.T, kind, path string) {
@@ -192,6 +195,43 @@ func TestAFileFarOverTheLimitIsTreatedAsUnloadable(t *testing.T) {
 					t.Errorf("%d %s %+v", code, text, ctl)
 				}
 			})
+		}
+	}
+}
+
+func TestAnImmediateStopEndsTheTurnWhenTheControlFileIsNotAFile(t *testing.T) {
+	for _, kind := range []string{"named pipe", "folder"} {
+		for _, changed := range []bool{false, true} {
+			for _, command := range []string{"stop --immediately", "client stop --immediately", "stop", "pause", "client stop"} {
+				name := kind + " " + command
+				if changed {
+					name += " with a changed configuration"
+				}
+				t.Run(name, func(t *testing.T) {
+					r := newRunningTurn(t, state.Primary, codexStandIn)
+					if changed {
+						recordedBeforeAnEdit(t, r.cfg, r.dir, configChangedNote)
+					}
+					placeSomethingElse(t, kind, filepath.Join(r.dir, "control.json"))
+					args := strings.Fields(command)
+					if args[0] == "client" {
+						args = append(args, "--id", registeredID(t, r.reg), "--directory", r.reg, "--json")
+					}
+					code, text := answersInTime(t, r.fixture, args...)
+					if code != exitFailed {
+						t.Errorf("%d %s", code, text)
+					}
+					ends := strings.HasSuffix(command, "--immediately")
+					if running := r.phase(t) == runner.Running; running == ends {
+						t.Errorf("running %v: %s", running, text)
+					}
+					said := map[string]string{"stop --immediately": controlUnusableEnded, "client stop --immediately": `"turnEnded":true`, "stop": controlUnusableTry, "pause": controlUnusableGoesOn, "client stop": `"controlSave":"not_attempted"`}[command]
+					if !strings.Contains(text, said) || args[0] != "client" && !strings.Contains(text, "was not saved in ") {
+						t.Error(text)
+					}
+					r.kill(t)
+				})
+			}
 		}
 	}
 }
