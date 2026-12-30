@@ -2078,7 +2078,7 @@ Capability/documentation review covers README, configuration, adapter reference,
 
 ## Sessionpipe: the real program in a scratch home
 
-Three tests run the observed path against a real sessionpipe program instead of
+Four tests run the observed path against a real sessionpipe program instead of
 fixture files and a stand-in command. They are skipped unless
 `LOOPTENDER_SESSIONPIPE_PROGRAM` names a sessionpipe program:
 
@@ -2094,7 +2094,8 @@ scratch directory, file secrets, no update check, and a `PATH` that holds only
 Node and the system folders, so it finds no agent program. It runs
 `sessionpipe install --claude-code` and `sessionpipe sink add file:… --tier 0`
 there, then pipes fictional Claude Code hook payloads to the program's own hook
-for one fictional session. It installs no service, pairs nothing, has no
+for one fictional session, and in one test for a second one whose hooks run
+with `SESSIONPIPE_ASKED_BY` naming the first. It installs no service, pairs nothing, has no
 receiver, and starts no agent. The person's own sessionpipe configuration is
 never read or written. Node must be on `PATH`.
 
@@ -2102,9 +2103,10 @@ never read or written. Node must be on `PATH`.
 | --- | --- | --- |
 | [`TestRealProgramTierZeroFileReadsAsEachState`](../internal/adapter/sessionpipe/real_program_test.go) | Writes the tier-0 file for a start, a prompt, a permission notification, a stop, a second prompt, a failed stop and a session end | The reader reports idle, working, waiting on a person, idle, working, error of class unknown, then gone; its record keeps no folder, model, machine or prompt word |
 | [`TestRealProgramRefusesAWakeWithNoService`](../internal/adapter/sessionpipe/real_program_test.go) | Answers `ask <harness>:<id> --quiet --text -` with no background service | The wake is recorded as refused with code `no_daemon`, and the next wake is held |
+| [`TestRealProgramAskedSessionCountsAsChildWork`](../internal/adapter/sessionpipe/real_program_test.go) | Writes `delegated_by` on every tier-0 event of a second session whose hooks run with `SESSIONPIPE_ASKED_BY` naming the observed one: a start, a prompt, a permission notification, a stop, a second prompt and a session end | With [`children: observed`](sessionpipe.md#observed-children) the reader counts 0, 1, 1, 0, 1, then 0 working children while the observed session stays idle; a reader without the key counts none from the same file; the record keeps neither session id as written |
 | [`TestDoctorReadsTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `--version`, `status --json`, `ask status` and `pool --json` | Doctor's version, hooks, sink, pool and send steps read them; the events file step changes once the first event is written; the program's version is the newest one the [tested-versions record](../internal/adapter/capability/tested_versions.go) names |
 
-A fourth test needs no program:
+A fifth test needs no program:
 [`TestSessionpipeProgramPinIsTheNewestInspectedVersion`](../internal/adapter/capability/tested_versions_test.go)
 requires the [lockfile](../internal/testsessionpipe/program/package-lock.json)
 to pin exactly the newest inspected version on record, with an integrity hash
@@ -2112,10 +2114,10 @@ and no other package.
 
 The [Sessionpipe program workflow](../.github/workflows/sessionpipe-program.yml)
 installs that pinned version from the lockfile with `npm ci --ignore-scripts`
-and runs the four tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
+and runs the five tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
 request or a push to `main` that changes the adapter, doctor's Sessionpipe
 checks, the tested-versions record, the helper or the workflow, and by hand. It
-is not a required check. A job fails unless all four tests pass by name, so a
+is not a required check. A job fails unless all five tests pass by name, so a
 skipped test cannot pass it. Each run also carries two controls that must fail:
 
 | Control | Why it must fail |
@@ -2134,7 +2136,18 @@ sessionpipe 0.22.1 npm package. Two controls were run by hand: with the reader's
 `turn.ended` case renamed, the state test failed at "between turns"; with the
 sink at tier 1, the state test and the doctor test failed.
 
-**Not covered.** A delivered wake, which needs a provider turn. A refusal other
+**Local run, 2026-12-30, observed children.** On macOS arm64 the three
+`TestRealProgram` tests passed against the sessionpipe 0.22.1 npm package. Two
+controls were run by hand: with the reader's call that applies another
+session's event removed, and with the `delegated_by` comparison removed, the
+child test failed at "it works" with 0 working children.
+
+**Not covered.** A child named by `parent_id`: at 0.22.1 the program takes a
+parent from the harness's own session store (Antigravity's, OpenCode's) and not
+from the hook payload, and the helper stands in for no such store, so that
+shape is tested only [from upstream's conformance fixture](sessionpipe.md#observed-children).
+A session that sessionpipe's service itself started for an ask: the variable is
+set by the test. A delivered wake, which needs a provider turn. A refusal other
 than `no_daemon`. Sessionpipe's background service, pool states other than off,
 a receiver, and any harness but Claude Code's hook payloads. The payloads are
 fictional and written for the test: a harness may send fields they lack. macOS
