@@ -202,7 +202,7 @@ func registeredElsewhere(path, dir string) string {
 		return ""
 	}
 	for _, entry := range entries.Entries {
-		if entry.ConfigPath == path && !samePath(entry.StateDir, dir) {
+		if at, err := canonicalFuturePath(entry.ConfigPath); err == nil && at == path && !samePath(entry.StateDir, dir) {
 			return fmt.Sprintf(recordedDirRegistered, entry.StateDir)
 		}
 	}
