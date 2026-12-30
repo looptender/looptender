@@ -127,21 +127,28 @@ func TestSettingsFilesInTheSandboxsFoldersAreFound(t *testing.T) {
 
 func TestArgumentsNameTheirFoldersAndSandbox(t *testing.T) {
 	for _, tc := range []struct {
-		args    []string
-		sandbox string
-		folders []string
-		want    string
+		args       []string
+		configured string
+		folders    []string
+		widest     string
+		workspace  bool
 	}{
-		{[]string{"-c", `sandbox_workspace_write.writable_roots=['/a', "/b"]`}, "read-only", []string{"/a", "/b"}, "read-only"},
-		{[]string{"--config=sandbox_workspace_write={writable_roots=['/a']}"}, "", []string{"/a"}, ""},
-		{[]string{"--sandbox", "read-only"}, "", nil, "read-only"},
-		{[]string{"-s", "workspace-write", "--add-dir", "/a"}, "read-only", []string{"/a"}, "workspace-write"},
-		{[]string{"-c", "sandbox_mode=workspace-write"}, "read-only", nil, "workspace-write"},
-		{[]string{"-csandbox_mode=workspace-write", "-C/a", "-C=/b"}, "read-only", []string{"/a", "/b"}, "workspace-write"},
-		{[]string{"-sread-only", `-csandbox_workspace_write.writable_roots=["/a"]`}, "", []string{"/a"}, "read-only"},
+		{nil, "", nil, "", true},
+		{nil, "workspace-write", nil, "workspace-write", true},
+		{nil, "danger-full-access", nil, "danger-full-access", false},
+		{[]string{"-c", `sandbox_workspace_write.writable_roots=['/a', "/b"]`}, "read-only", []string{"/a", "/b"}, "read-only", false},
+		{[]string{"--config=sandbox_workspace_write={writable_roots=['/a']}"}, "", []string{"/a"}, "", true},
+		{[]string{"--sandbox", "read-only"}, "", nil, "read-only", false},
+		{[]string{"-s", "workspace-write", "--add-dir", "/a"}, "read-only", []string{"/a"}, "workspace-write", true},
+		{[]string{"-c", "sandbox_mode=workspace-write"}, "read-only", nil, "workspace-write", true},
+		{[]string{"-csandbox_mode=workspace-write", "-C/a", "-C=/b"}, "read-only", []string{"/a", "/b"}, "workspace-write", true},
+		{[]string{"-sread-only", `-csandbox_workspace_write.writable_roots=["/a"]`}, "", []string{"/a"}, "read-only", false},
+		{[]string{"-s", "read-only", "--approve-for-me"}, "", nil, "workspace-write", true},
+		{[]string{"-s", "danger-full-access", "-c", "sandbox_mode=workspace-write"}, "", nil, "danger-full-access", true},
+		{[]string{"--yolo"}, "workspace-write", nil, "--yolo", false},
 	} {
-		if folders, sandbox := Arguments(tc.args, tc.sandbox); !slices.Equal(folders, tc.folders) || sandbox != tc.want {
-			t.Errorf("%q: %v, %q", tc.args, folders, sandbox)
+		if got := Arguments(tc.args, tc.configured); !slices.Equal(got.Folders, tc.folders) || got.Widest != tc.widest || got.MayBeWorkspace != tc.workspace {
+			t.Errorf("%q with %q: %+v", tc.args, tc.configured, got)
 		}
 	}
 }

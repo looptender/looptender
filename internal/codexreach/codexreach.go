@@ -24,13 +24,13 @@ func Of(agents ...config.Agent) Set {
 		if a.Codex == nil {
 			continue
 		}
-		folders, sandbox := Arguments(a.Codex.ExtraArgs, a.Codex.Sandbox)
-		if sandbox != "" && sandbox != config.CodexWorkspaceWrite && sandbox != "--full-auto" {
+		sandbox := Arguments(a.Codex.ExtraArgs, a.Codex.Sandbox)
+		if !sandbox.MayBeWorkspace {
 			continue
 		}
-		s.Unset = s.Unset || sandbox == ""
+		s.Unset = s.Unset || sandbox.Widest == ""
 		s.add(a.Codex.Workdir)
-		for _, dir := range slices.Concat(folders, a.Codex.WritableRoots, a.Codex.AddDirs) {
+		for _, dir := range slices.Concat(sandbox.Folders, a.Codex.WritableRoots, a.Codex.AddDirs) {
 			if !filepath.IsAbs(dir) {
 				dir = filepath.Join(a.Codex.Workdir, dir)
 			}
@@ -246,8 +246,15 @@ func within(dir, path string) string {
 	return filepath.Join(dir, path)
 }
 
-func Arguments(args []string, sandbox string) (folders []string, effective string) {
-	effective = sandbox
+type Sandbox struct {
+	Folders        []string
+	Widest         string
+	MayBeWorkspace bool
+}
+
+func Arguments(args []string, configured string) Sandbox {
+	var folders []string
+	modes, bypassed := []string{configured}, false
 	for i := 0; i < len(args); i++ {
 		name, value, joined := strings.Cut(args[i], "=")
 		if len(args[i]) > 2 && slices.Contains([]string{"-c", "-s", "-C"}, args[i][:2]) {
@@ -264,18 +271,35 @@ func Arguments(args []string, sandbox string) (folders []string, effective strin
 		case "--add-dir", "--cd", "-C":
 			folders = append(folders, value)
 		case "-s", "--sandbox":
-			effective = value
-		case "--full-auto", "--dangerously-bypass-approvals-and-sandbox", "--yolo":
-			effective = name
+			modes = append(modes, value)
+		case "--full-auto", "--approve-for-me":
+			modes = append(modes, config.CodexWorkspaceWrite)
+		case "--dangerously-bypass-approvals-and-sandbox", "--yolo":
+			modes, bypassed = append(modes, name), true
 		case "-c", "--config":
 			roots, mode := codexSetting(value)
-			folders = append(folders, roots...)
-			if mode != "" {
-				effective = mode
-			}
+			folders, modes = append(folders, roots...), append(modes, mode)
 		}
 	}
-	return folders, effective
+	widest := ""
+	for _, mode := range modes {
+		if width(mode) > width(widest) {
+			widest = mode
+		}
+	}
+	return Sandbox{Folders: folders, Widest: widest, MayBeWorkspace: !bypassed && (widest == "" || slices.Contains(modes, config.CodexWorkspaceWrite))}
+}
+
+func width(mode string) int {
+	switch mode {
+	case "":
+		return 0
+	case "read-only":
+		return 1
+	case config.CodexWorkspaceWrite:
+		return 2
+	}
+	return 3
 }
 
 func codexSetting(setting string) (roots []string, sandbox string) {
