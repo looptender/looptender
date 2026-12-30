@@ -141,6 +141,31 @@ func TestTheFrontKeepsItsCertificateAcrossARestart(t *testing.T) {
 	}
 }
 
+func TestSwitchingSaysWhatToDoWhenTheSettingsNameAnotherCertificate(t *testing.T) {
+	r := newStudioSwitchingRig(t)
+	settings := filepath.Join(r.main.dir, "settings.json")
+	own := []byte("{\"env\":{\"NODE_EXTRA_CA_CERTS\":\"/etc/example/corporate.pem\"}}\n")
+	if err := os.WriteFile(settings, own, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const says = "Remove NODE_EXTRA_CA_CERTS from the env block"
+	if res := r.turn(t, true); res.Outcome != "refused" || !strings.Contains(res.Text, says) {
+		t.Errorf("Studio: %+v", res)
+	}
+	if code, _, errs := runRouterCLI(t, "on", "--dir", r.h.routerDir); code != exitFailed || !strings.Contains(errs, says) || strings.Contains(errs, "corporate.pem") {
+		t.Errorf("router on: %d %s", code, errs)
+	}
+	if now, _ := os.ReadFile(settings); string(now) != string(own) {
+		t.Errorf("the settings changed: %s", now)
+	}
+	if err := os.Remove(settings); err != nil {
+		t.Fatal(err)
+	}
+	if res := r.turn(t, true); res.Outcome != "done" {
+		t.Errorf("after the setting was removed: %+v", res)
+	}
+}
+
 func (r *studioSwitchingRig) installPlain(t *testing.T) {
 	t.Helper()
 	port := strconv.Itoa(routerDefaultPort(r.fake.host.uid))
