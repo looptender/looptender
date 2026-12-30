@@ -1,6 +1,9 @@
 package capability
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -120,5 +123,42 @@ func TestEvaluateTestedVersion(t *testing.T) {
 	acpVerdict := EvaluateTestedVersionRecord(CursorACPTestedVersions(), "1.0.106")
 	if acpVerdict.Status != TestedVersionUnpinned || !acpVerdict.Unpinned {
 		t.Fatalf("cursor ACP verdict = %+v, want unpinned", acpVerdict)
+	}
+}
+
+func TestSessionpipeProgramPinIsTheNewestInspectedVersion(t *testing.T) {
+	rec, ok := TestedVersionsFor("sessionpipe")
+	if !ok || len(rec.Inspected) == 0 {
+		t.Fatal("the sessionpipe entry names no inspected version")
+	}
+	newest := rec.Inspected[len(rec.Inspected)-1]
+	raw, err := os.ReadFile(filepath.Join("..", "..", "testsessionpipe", "program", "package-lock.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lock struct {
+		Packages map[string]struct {
+			Version      string            `json:"version"`
+			Integrity    string            `json:"integrity"`
+			Dependencies map[string]string `json:"dependencies"`
+		} `json:"packages"`
+	}
+	if err := json.Unmarshal(raw, &lock); err != nil {
+		t.Fatal(err)
+	}
+	if len(lock.Packages) != 2 {
+		t.Errorf("the lockfile names %d packages, want the check's own and sessionpipe alone", len(lock.Packages))
+	}
+	if asked := lock.Packages[""].Dependencies["sessionpipe"]; asked != newest {
+		t.Errorf("the real-program check asks for sessionpipe %q; the newest inspected version on record is %s", asked, newest)
+	}
+	pinned := lock.Packages["node_modules/sessionpipe"]
+	if pinned.Version != newest || !strings.HasPrefix(pinned.Integrity, "sha512-") {
+		t.Errorf("the lockfile pins sessionpipe %q with integrity %q; want %s with a sha512 integrity", pinned.Version, pinned.Integrity, newest)
+	}
+	for _, v := range rec.Inspected {
+		if got := EvaluateTestedVersionRecord(rec, v); got.Status != TestedVersionTested {
+			t.Errorf("inspected version %s evaluates as %s", v, got.Status)
+		}
 	}
 }

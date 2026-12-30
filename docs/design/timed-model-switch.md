@@ -1,13 +1,13 @@
 # A timed model switch that reverts by itself (design)
 
-Status: **accepted 2026-12-27, stage 1 in progress.** The owner accepted this
-design with the recommendation on each of the eight questions. Stage 1 adds the
-record, the effective route values and the pure decision
-(`internal/state/modelswitch.go`, `internal/config/modelswitch.go`,
-`internal/decide/modelswitch.go`). Nothing writes the record and no check reads
-it, so no loop's behaviour changes: the command, the Studio action, the status
-line and every model change described below are **not built**. What exists today
-is described for `main` at 8fbfe32f.
+Status: **accepted 2026-12-27, stages 1 and 2 built, fixtures only.** The owner
+accepted this design with the recommendation on each of the eight questions.
+Stage 1 added the record, the effective route values and the pure decision.
+Stage 2 adds `looptender model-switch set`, `show` and `end` for one loop on a
+BB thread ([how to use it](../operations.md#a-model-for-a-while)). Headless
+routes, Looptender lanes, Studio, several loops at once, the wake line and
+running BB lanes are **not built**. "What exists today" below describes `main`
+at 8fbfe32f, before either stage.
 
 Owner direction, 2026-12-25: a person should be able to set a model and effort
 for chosen loops for a number of hours, and Looptender should put everything
@@ -451,6 +451,29 @@ update at apply and revert, `status`, the event and the notice. Fixtures use a
 fake `bb`. Controls: a paused loop is neither applied to nor reverted; a hand
 change is not overwritten; a refused turn in between changes nothing; no send
 is reserved by any path.
+
+#### What stage 2 settled
+
+- **New threads keep the configured values.** A successor conversation and
+  replacement lanes are started with the route's own model and effort, not the
+  switch's. The review says that lanes are not changed.
+- **A part changed by hand is found at the next check at a turn boundary**, and
+  the switch stands down for that part then.
+- **`set` naming a model is refused while a model step-down is in force**,
+  because the "before" value would be the step-down's model.
+- **An effort is refused when the effort ceiling cannot be read.**
+- **A replacement BB refuses** ends the replacement and puts back what the
+  first switch changed.
+- **`end` works in any control state**, because it is the person's own action.
+  It changes the thread only at a turn boundary and never after a refusal or
+  under a restriction; otherwise it records the end and a check puts the
+  conversation back.
+- **Known gap.** When the switch ends while the loop is on another route,
+  nothing is put back (`ended_elsewhere`). If the route the switch was bound to
+  configures no `bb.model`, a later return to it leaves the conversation on the
+  switch's model. `status` and the notice say it may still be on it.
+- **Not built in this stage:** the line in the transfer preview that says a
+  switch is in force.
 
 ### Stage 3: headless routes and Looptender lanes
 
