@@ -1,6 +1,6 @@
 # A saved Antigravity conversation that will not open
 
-Status: design note, 2026-12-30. Nothing here is built. Two questions at the end.
+Status: accepted 2026-12-30 (coordinator decision #267); the answers are under Decisions. Nothing on this branch is built; the implementation is a separate pull request.
 
 [A conversation `agy` no longer has](antigravity-lost-conversation.md) covers one reason a saved conversation fails to resume: it is gone, `session/load` says so with `-32002`, and the loop holds at once. This note covers the other reasons: the conversation is still in `agy`'s store but cannot be opened.
 
@@ -25,16 +25,16 @@ Every failed `session/resume` of a signed-in client carried the same code and th
 
 Not run: a store locked by another running `agy`, a store written by a newer `agy` than the one reading it, a conversation that has had model turns and is then damaged, any of this on a real account, and Linux or Windows.
 
-## What happens today
+## What happened before this change
 
-With #1668, a failed resume is followed by one `session/load`. `-32002` holds as lost. Anything else, including `-32603`, ends the turn as `unknown`: the loop re-prompts under `errors.max_reprompts` with backoff, each attempt failing the same way without reaching the model, then holds for a person with the generic unknown reason. Nothing tells the person that the saved conversation is the problem, or that `session reset` is the way out.
+A failed resume is followed by one `session/load`. `-32002` holds as lost. Anything else, including `-32603`, ends the turn as `unknown`: the loop re-prompts under `errors.max_reprompts` with backoff, each attempt failing the same way without reaching the model, then holds for a person with the generic unknown reason. Nothing tells the person that the saved conversation is the problem, or that `session reset` is the way out.
 
 ## Proposal
 
 Record it and show it; decide nothing new from it.
 
 1. When the resume fails and the one `session/load` answers a JSON-RPC error other than `-32002` and `-32000`, the gate records one fact, "the saved conversation could not be opened". It takes the turn facts' existing optional slot, written only when true, as sign-in needed and lost conversation do, so earlier builds read every other record unchanged.
-2. The class stays `unknown`. The fact appears as evidence on the observation (`antigravity_acp`, `conversation_unopenable`), so `status`, Studio and the eventual hold say: the saved conversation could not be opened by resume or load; it may be damaged or temporarily unreadable; open it with `agy --conversation`, or start a new one with `looptender session reset`.
+2. The class stays `unknown`. The fact appears as evidence on the observation (`antigravity_acp`, `conversation_unopenable`), so `status` and Studio show that code beside the failure. The docs say what it means: the saved conversation could not be opened by resume or load; it may be damaged or temporarily unreadable; open it with `agy --conversation`, or start a new one with `looptender session reset`. No sentence is added to the interface; evidence is shown as its source and code, as for every other failure.
 3. Re-prompts stay. A permission error or a lock can pass, a re-prompt of this failure never reaches the model, and `errors.max_reprompts` already bounds it.
 4. It never hands off and never starts a new conversation by itself, as today.
 
@@ -50,7 +50,7 @@ A separate hold class was considered and rejected: the code cannot tell a damage
 
 Fixture only: the gate recording the fact for `-32603` and for another code after a failed resume, and not for `-32002`, `-32000`, a result or a missing load capability; the facts file keeping its earlier shape otherwise; the runner showing the evidence with class `unknown`; a supervisor test re-prompting, never handing off with a fallback configured, and holding when re-prompts run out.
 
-## Questions
+## Decisions
 
-1. Record and show the fact, class unchanged? Recommended: yes.
-2. Keep the re-prompts, or hold at once? Recommended: keep them.
+1. **Record and show the fact, class unchanged.** Yes.
+2. **Keep the re-prompts.** Yes: the code cannot tell a damaged file from one that is unreadable for a minute, and a re-prompt of this failure never reaches the model.
