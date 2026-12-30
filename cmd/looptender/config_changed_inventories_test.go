@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/control"
 )
 
 func recordedBeforeAnEdit(t *testing.T, path, stateDir, note string) {
@@ -83,56 +86,94 @@ func TestLaneDiskCommandsRefuseAChangedConfiguration(t *testing.T) {
 	}
 }
 
-func TestApprovedLaneCleanupDoesNotRunAChangedConfigurationsProgram(t *testing.T) {
-	eachConfigNote(t, func(t *testing.T, note string) {
-		f, panelDir := newCleanupFixture(t)
-		id := fileCleanup(t, f, panelDir)
-		c := cleanupPanel(f, t, panelDir)
-		c.laneRun = f.realBB(t)
-		prep := c.prepareHandoffRequest("example-session", id, panelHandoffApprove)
-		if prep.Preview == nil {
-			t.Fatalf("%+v", prep.Result)
-		}
-		program, ran := recordingProgram(t)
-		editAsTheAgent(t, f.config, "    thread: thr_target\n", "    thread: thr_target\n    cli: "+program+"\n")
-		recordedBeforeAnEdit(t, f.config, mustLoad(t, f.config).Loop.StateDir, note)
-		got := c.confirmHandoffRequest("example-session", id, panelHandoffApprove, prep.Preview.Form)
-		if ran() != "" {
-			t.Errorf("the changed file's program ran: %s", ran())
-		}
-		if got.Result == nil || got.Result.Outcome != "refused" || !strings.Contains(got.Result.Text, note) {
-			t.Errorf("confirm: %+v", got.Result)
-		}
-		if !exists(f.laneB) {
-			t.Error("removed a worktree")
-		}
-		if again := c.prepareHandoffRequest("example-session", id, panelHandoffApprove); again.Preview != nil || again.Result == nil || !strings.Contains(again.Result.Text, note) {
-			t.Errorf("prepare: %+v", again)
-		}
-		if reject := c.prepareHandoffRequest("example-session", id, panelHandoffReject); reject.Preview == nil {
-			t.Errorf("reject: %+v", reject.Result)
-		}
-	})
+func TestAChangedConfigurationRefusesACleanupApprovalAndAllowsReject(t *testing.T) {
+	for _, own := range []bool{true, false} {
+		t.Run(map[bool]string{true: "names a program", false: "names no program"}[own], func(t *testing.T) {
+			eachConfigNote(t, func(t *testing.T, note string) {
+				f, panelDir := newCleanupFixture(t)
+				id := fileCleanup(t, f, panelDir)
+				c := cleanupPanel(f, t, panelDir)
+				asked := 0
+				bb := f.realBB(t)
+				c.laneRun = func(ctx context.Context, cli string, args []string, env map[string]string, workdir string) ([]byte, error) {
+					asked++
+					return bb(ctx, cli, args, env, workdir)
+				}
+				prep := c.prepareHandoffRequest("example-session", id, panelHandoffApprove)
+				if prep.Preview == nil {
+					t.Fatalf("%+v", prep.Result)
+				}
+				program, ran := recordingProgram(t)
+				if own {
+					editAsTheAgent(t, f.config, "    thread: thr_target\n", "    thread: thr_target\n    cli: "+program+"\n")
+				} else {
+					editAsTheAgent(t, f.config, "thread: thr_target\n", "thread: thr_elsewhere\n")
+				}
+				recordedBeforeAnEdit(t, f.config, mustLoad(t, f.config).Loop.StateDir, note)
+				got := c.confirmHandoffRequest("example-session", id, panelHandoffApprove, prep.Preview.Form)
+				if ran() != "" || asked != 0 {
+					t.Errorf("BB was asked %d times: %s", asked, ran())
+				}
+				if got.Result == nil || got.Result.Outcome != "refused" || !strings.Contains(got.Result.Text, note) {
+					t.Errorf("confirm: %+v", got.Result)
+				}
+				if again := c.prepareHandoffRequest("example-session", id, panelHandoffApprove); again.Preview != nil || again.Result == nil || !strings.Contains(again.Result.Text, note) {
+					t.Errorf("prepare: %+v", again)
+				}
+				if _, st, _ := findHandoffRequest(panelDir, id, time.Now()); st != handoffStatusPending {
+					t.Errorf("request %s", st)
+				}
+				reject := c.prepareHandoffRequest("example-session", id, panelHandoffReject)
+				if reject.Preview == nil {
+					t.Fatalf("reject: %+v", reject.Result)
+				}
+				done := c.confirmHandoffRequest("example-session", id, panelHandoffReject, reject.Preview.Form)
+				if _, st, _ := findHandoffRequest(panelDir, id, time.Now()); st != handoffStatusRejected {
+					t.Errorf("reject: %+v, request %s", done.Result, st)
+				}
+				if !exists(f.laneB) || !exists(filepath.Join(f.storage, "thr_lane_b", "gocache")) {
+					t.Error("something was removed")
+				}
+			})
+		})
+	}
 }
 
-func TestApprovedLaneCleanupStaysUsableWithoutTheChangedConfigurationsProgram(t *testing.T) {
-	eachConfigNote(t, func(t *testing.T, note string) {
-		f, panelDir := newCleanupFixture(t)
-		id := fileCleanup(t, f, panelDir)
-		added := filepath.Join(f.root, "added-repo")
-		if err := os.MkdirAll(added, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		inventoryGit(t, added, "init", "-q")
-		inventoryGit(t, added, "commit", "-q", "--allow-empty", "-m", "base")
-		editAsTheAgent(t, f.config, "repositories: [", "repositories: ["+added+", ")
-		c := cleanupPanel(f, t, panelDir)
-		recordedBeforeAnEdit(t, f.config, mustLoad(t, f.config).Loop.StateDir, note)
-		got := approve(t, c, id)
-		if got.Result == nil || got.Result.Outcome != "done" || !strings.Contains(got.Result.Text, "1 worktrees and 2 caches") || exists(f.laneB) {
-			t.Fatalf("%+v", got.Result)
-		}
-	})
+func TestStudioDoesNotConfirmAMoveFromAChangedConfiguration(t *testing.T) {
+	for _, edited := range []bool{true, false} {
+		t.Run(map[bool]string{true: "edited after the review", false: "same file as reviewed"}[edited], func(t *testing.T) {
+			eachConfigNote(t, func(t *testing.T, note string) {
+				m := newStudioMoveToWorld(t, "bb", true)
+				_, prep := m.call(t, "prepare", studioMoveToCodex, m.form)
+				if prep.Preview == nil {
+					t.Fatalf("%+v", prep.Result)
+				}
+				program, ran := recordingProgram(t)
+				studioMoveToBB = runBBLookup
+				if edited {
+					editAsTheAgent(t, m.cfgPath, mustLoad(t, m.cfgPath).Loop.BB.CLI, program)
+				}
+				recordedBeforeAnEdit(t, m.cfgPath, m.stateDir, note)
+				before, err := os.ReadFile(m.cfgPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, done := m.call(t, "confirm", studioMoveToCodex, prep.Preview.Form)
+				if done.Result == nil || done.Result.Outcome == "done" || !edited && !strings.Contains(done.Result.Text, note) {
+					t.Errorf("confirm: %+v", done.Result)
+				}
+				if ran() != "" {
+					t.Errorf("the changed file's program ran: %s", ran())
+				}
+				if after, _ := os.ReadFile(m.cfgPath); string(after) != string(before) {
+					t.Error("the configuration was written")
+				}
+				if exists(filepath.Join(m.stateDir, control.MoveFileName)) || exists(filepath.Join(filepath.Dir(m.cfgPath), "fallbacks.yaml")) {
+					t.Error("a move or a route was recorded")
+				}
+			})
+		})
+	}
 }
 
 func TestStudioDoesNotListModelsFromAChangedConfiguration(t *testing.T) {
