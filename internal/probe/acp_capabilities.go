@@ -6,15 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
-	"os/exec"
-	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/looptender/looptender/internal/envvar"
-	"github.com/looptender/looptender/internal/winbatch"
 )
 
 var (
@@ -37,62 +30,17 @@ type ACPCapabilities struct {
 }
 
 func ReadACPCapabilities(ctx context.Context, command []string, extraEnv map[string]string, workdir string) (ACPCapabilities, error) {
-	if len(command) == 0 || strings.TrimSpace(command[0]) == "" {
-		return ACPCapabilities{}, ErrACPNotRunnable
-	}
-	env := envvar.WithoutSupervisorSession(os.Environ())
-	for k, v := range extraEnv {
-		env = append(env, k+"="+v)
-	}
-	cmd := exec.Command(command[0], command[1:]...)
-	configureACPProbeProcess(cmd)
-	cmd.Dir, cmd.Env = workdir, env
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return ACPCapabilities{}, ErrACPNotRunnable
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		_ = stdin.Close()
-		return ACPCapabilities{}, ErrACPNotRunnable
-	}
-	winbatch.Quote(cmd)
-	if err := cmd.Start(); err != nil {
-		_ = stdin.Close()
-		return ACPCapabilities{}, ErrACPNotRunnable
-	}
-	waited := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(waited)
-	}()
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-ctx.Done():
-			killACPProbeProcess(cmd)
-			_ = stdin.Close()
-		case <-done:
-		}
-	}()
-
-	caps, err := acpCapabilitiesFromStream(ctx, stdout, stdin)
-
-	close(done)
-	_ = stdin.Close()
-	go func() { _, _ = io.Copy(io.Discard, stdout) }()
-	exitTimer := time.NewTimer(acpProbeExitGrace)
-	select {
-	case <-waited:
-		exitTimer.Stop()
-	case <-exitTimer.C:
-		killACPProbeProcess(cmd)
-		<-waited
+	var caps ACPCapabilities
+	var streamErr error
+	if err := withACPProbeProcess(ctx, command, extraEnv, workdir, func(r io.Reader, w io.Writer) {
+		caps, streamErr = acpCapabilitiesFromStream(ctx, r, w)
+	}); err != nil {
+		return ACPCapabilities{}, err
 	}
 	if ctx.Err() != nil {
 		return ACPCapabilities{}, ErrACPTimedOut
 	}
-	return caps, err
+	return caps, streamErr
 }
 
 func acpCapabilitiesFromStream(ctx context.Context, r io.Reader, w io.Writer) (ACPCapabilities, error) {

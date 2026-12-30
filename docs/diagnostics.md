@@ -74,6 +74,32 @@ For a [generic ACP agent](configuration.md#generic-acp-agent) (`adapter: acp`), 
 
 The check is not run, and `agent.<target>.handshake` is `unavailable`, with `--offline` and from a session that carries a BB thread or supervisor marker (`BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP`): it starts the agent, so doctor runs it only for a person. That is a cooperative check, not proof of a person. It is also skipped when the executable or working directory check failed. No check or daemon runs it, and `start` inspects agents without starting them. It does not compare the agent's version with a minimum; none is enforced.
 
+<a id="acp-supervisor-checks"></a>
+
+### Supervisor checks that need no model (`--acp-checks`)
+
+Unreleased. `looptender doctor --acp-checks` goes one step further for each `adapter: acp` target whose capability check passed. It starts the agent a second time, sends `initialize`, then at most four more requests, and ends the process. None of them opens a session or sends a prompt: doctor never sends `session/new`, `session/prompt`, `authenticate` or `session/set_config_option`. Without the flag doctor behaves as described above.
+
+| Finding | What is sent | `ok` | `warning` |
+| --- | --- | --- | --- |
+| `agent.<target>.check_lost_session` | `session/resume` (or `session/load` when only that is advertised) for a fixed fictional session id, with `acp.workdir` and no MCP servers | the agent answered `-32002`: a session it has discarded holds the loop for a person with the lost-session reason | any other answer: such a session would show as an `unknown` error and be re-prompted up to `errors.max_reprompts` before a person is asked |
+| `agent.<target>.check_unknown_extension` | one request named `_looptender/check` with empty params | `-32601`, as ACP asks | any other answer; it does not affect a loop today |
+| `agent.<target>.check_auth_status` | `auth/status`, only when `agentCapabilities.auth.status` is advertised | a sign-in state was returned | an error or no state: a probe of this route cannot read the sign-in state |
+| `agent.<target>.check_quota_status` | `quota/status`, only when `agentCapabilities.quota` is advertised | a result, or `-32003` | another error: a probe of this route reports `unknown` |
+| `agent.<target>.check_framing` | nothing extra | every line the agent wrote was an ACP message within the 1 MiB limit | something else was written; the checks stop there |
+
+A request that is not advertised is not sent, and its finding is `unavailable` with the reason. So is a check the agent answered with `-32000` (sign-in required) and one left unanswered. `agent.<target>.checks` says how many requests were sent, or why the checks were not run. No finding here is ever an `error`, none changes doctor's exit code, and none changes a loop's routes, holds or controls: they tell a person what to expect. Looptender does not work around a deviating answer.
+
+Limits and refusals:
+
+- **A person runs it.** With the flag, doctor refuses to start from a session that carries a BB thread or supervisor marker (`BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP`) and says a person runs it from an ordinary terminal. That is a cooperative check, not proof of a person. It also refuses `--offline`. No check, daemon or `start` runs it.
+- **Bounded.** At most five requests including `initialize`, and at most five times `--timeout` in all (25 seconds by default). A request left unanswered ends the checks.
+- **What is read.** Whether each answer is a result or an error, the error code, and for `auth/status` only whether a state field is present. Message text and error data are not read, stored or shown, and nothing the agent answers is stored.
+- **Risk: a side effect in the agent.** Asking an agent to reopen a session it does not have is harmless by the protocol, but a program could create, write or log something when asked. That is why the checks are off unless a person asks for them. A signed-in agent may also contact its provider to answer `auth/status` or `quota/status`.
+- **They say nothing about turns.** What an agent does with a prompt, a permission request, a cancellation or a limit is not checked here.
+
+Run by hand on 2026-12-30 against two real programs, each in an empty scratch home with the network denied and no sign-in: Gemini CLI 0.70.0 (`gemini --acp`) answered the unknown session with `-32603` on `session/load`, and Grok Build 1.0.116 (`grok agent --no-leader stdio`, as `adapter: acp`) answered it with `-32603` on `session/resume`; both answered the unknown extension with `-32601`; neither advertises `auth.status` or `quota`, so those two were not asked. Three requests were sent to each.
+
 <a id="permission-to-edit-files-unreleased"></a>
 
 ## Permission to edit files
