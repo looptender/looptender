@@ -38,7 +38,7 @@ func acpPromptingGate(t *testing.T, generic bool) *AntigravityACPGate {
 	}
 	step(g.Initialize())
 	receive(`{"jsonrpc":"2.0","id":"keepgoing-init","result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}}`)
-	step(g.OpenSession("/example/project"))
+	step(g.OpenSession(t.TempDir()))
 	receive(`{"jsonrpc":"2.0","id":"keepgoing-open","result":{"sessionId":"` + acpFixtureSession + `","configOptions":[{"id":"model","currentValue":"example-model"}]}}`)
 	step(g.Prompt("fictional prompt"))
 	return g
