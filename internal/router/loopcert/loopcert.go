@@ -50,8 +50,14 @@ func New(now time.Time) (cert tls.Certificate, certPEM []byte, err error) {
 	if err != nil {
 		return tls.Certificate{}, nil, err
 	}
-	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), nil
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, encodeCertificate(der), nil
 }
+
+func encodeCertificate(der []byte) []byte {
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+func EncodeCertificate(cert tls.Certificate) []byte { return encodeCertificate(cert.Certificate[0]) }
 
 func EncodeKey(cert tls.Certificate) ([]byte, error) {
 	key, ok := cert.PrivateKey.(*ecdsa.PrivateKey)
@@ -81,6 +87,18 @@ func Load(certPEM, keyPEM []byte, now time.Time) (tls.Certificate, error) {
 	return cert, nil
 }
 
+func Valid(cert tls.Certificate, now time.Time) bool {
+	return cert.Leaf != nil && !now.Before(cert.Leaf.NotBefore) && now.Before(cert.Leaf.NotAfter)
+}
+
 func Due(cert tls.Certificate, now time.Time) bool {
-	return cert.Leaf == nil || now.Add(Renew).After(cert.Leaf.NotAfter)
+	return cert.Leaf == nil || now.Before(cert.Leaf.NotBefore) || now.Add(Renew).After(cert.Leaf.NotAfter)
+}
+
+func Parse(certPEM []byte) (*x509.Certificate, error) {
+	block, _ := pem.Decode(certPEM)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return nil, ErrUnusable
+	}
+	return x509.ParseCertificate(block.Bytes)
 }

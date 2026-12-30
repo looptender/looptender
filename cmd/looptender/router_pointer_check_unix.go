@@ -374,9 +374,13 @@ func failedProbe(ctx context.Context, err error, connected bool) frontVerdict {
 }
 
 func acquirePointerLock(dir string) (*lock.Lock, error) {
+	return acquireNamedLock(dir, pointerLockName, 100)
+}
+
+func acquireNamedLock(dir, name string, tries int) (*lock.Lock, error) {
 	for i := 0; ; i++ {
-		l, err := lock.AcquireNamed(dir, pointerLockName)
-		if err == nil || !errors.Is(err, lock.ErrHeld) || i == 100 {
+		l, err := lock.AcquireNamed(dir, name)
+		if err == nil || !errors.Is(err, lock.ErrHeld) || i == tries {
 			return l, err
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -398,6 +402,9 @@ func observeRouterPointers(ctx context.Context, flagDir string) pointerCheckResu
 	}
 	out := newPointerChecker(true).check(ctx, dir)
 	if f, ok := foreignServiceFront(ctx, dir); ok && !slices.Contains(out.Foreign, f) {
+		out.Foreign = append(out.Foreign, f)
+	}
+	if f, ok := frontCertificateNotRenewed(ctx, dir); ok {
 		out.Foreign = append(out.Foreign, f)
 	}
 	return out

@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"net"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/looptender/looptender/internal/router/channel"
 	"github.com/looptender/looptender/internal/router/front"
+	"github.com/looptender/looptender/internal/router/loopcert"
 )
 
 const ownFrontLimit = 2 * time.Second
@@ -125,6 +127,32 @@ func foreignServiceFront(ctx context.Context, dir string) (foreignFront, bool) {
 	}
 	problem, fix := foreignFrontAdvice(dir, target, v)
 	return foreignFront{problem, fix}, problem != ""
+}
+
+func frontCertificateNotRenewed(ctx context.Context, dir string) (foreignFront, bool) {
+	rec, recorded, err := readRouterServiceRecord(dir)
+	target, ok := routerServiceFront(rec)
+	if err != nil || !recorded || !ok || !rec.TLS {
+		return foreignFront{}, false
+	}
+	pem, err := os.ReadFile(target.trust)
+	if err != nil {
+		return foreignFront{}, false
+	}
+	leaf, err := loopcert.Parse(pem)
+	now := pointerClock()
+	if err != nil || !now.Add(loopcert.Renew).After(leaf.NotAfter) {
+		return foreignFront{}, false
+	}
+	ends := "ends on "
+	if now.After(leaf.NotAfter) {
+		ends = "ended on "
+	}
+	if v := checkFront(ctx, dir, target, pointerProbeLimit); v != frontAnswers && v != frontHeldByOther {
+		return foreignFront{}, false
+	}
+	return foreignFront{"the front's certificate " + ends + leaf.NotAfter.Local().Format("Jan 2 2006") + ", and the front has not renewed it",
+		"Sessions refuse the front once it has ended. Check that " + dir + " can be written and its disk has room; the front tries again every few minutes"}, true
 }
 
 func ownFrontRefusal(ctx context.Context, dir, frontURL string) string {
