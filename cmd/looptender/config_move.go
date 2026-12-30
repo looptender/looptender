@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/registry"
 )
@@ -25,6 +27,8 @@ type configMoveOut struct {
 	Previous         string   `json:"previous"`
 	Copied           []string `json:"copied"`
 	RegistryUpdated  bool     `json:"registryUpdated"`
+	RegistryProblem  string   `json:"registryProblem,omitempty"`
+	NamesPrevious    []string `json:"namesPrevious,omitempty"`
 	ServiceInstalled bool     `json:"serviceInstalled"`
 }
 
@@ -78,6 +82,13 @@ func configCommand(e env, args []string) int {
 	if out.RegistryUpdated {
 		fmt.Fprintln(e.stdout, "The loop registry now names the new file.")
 	}
+	if out.RegistryProblem != "" {
+		prefix := initCommandPrefix()
+		fmt.Fprintf(e.stdout, "The loop registry was not changed (%s). If it lists this loop, it still names the old file. Once the registry can be read, find the loop's ID with: %s registry list --private. Then run: %s registry remove --id ID, and: %s registry add -c %s\n", out.RegistryProblem, prefix, prefix, prefix, commandQuote(out.Config))
+	}
+	for _, name := range out.NamesPrevious {
+		fmt.Fprintf(e.stdout, "Change this by hand: %s names %s in text that is not rewritten. Where it means this loop's configuration, write %s.\n", name, filepath.Base(out.Previous), commandQuote(out.Config))
+	}
 	fmt.Fprintf(e.stdout, "Use this from now on: -c %s\n", commandQuote(out.Config))
 	fmt.Fprintf(e.stdout, "The old files were kept. A running daemon, scheduler entry or script uses %s until you change or restart it.\n", out.Previous)
 	if out.ServiceInstalled {
@@ -97,17 +108,14 @@ func moveConfig(cfg *config.Config, to, registryDir string) (configMoveOut, erro
 	if p := writable.problem("the new folder", dir); p != "" {
 		return out, errors.New(p + ", so nothing would change; choose a folder the agent does not write")
 	}
-	copies, err := planConfigCopies(cfg, dir, writable)
+	copies, named, err := planConfigCopies(cfg, dir, writable)
 	if err != nil {
 		return out, err
 	}
 	if err := cfg.CheckSources(); err != nil {
 		return out, err
 	}
-	registryDir, err = registryDirectory(registryDir)
-	if err != nil {
-		return out, err
-	}
+	out.NamesPrevious = named
 	_, statErr := os.Lstat(dir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return out, err
@@ -133,23 +141,34 @@ func moveConfig(cfg *config.Config, to, registryDir string) (configMoveOut, erro
 		undo()
 		return out, err
 	}
-	old, _ := os.Stat(cfg.Path())
-	changed, err := registry.Rebase(registryDir, func(p string) string {
-		info, err := os.Stat(p)
-		if p == cfg.Path() || err == nil && old != nil && os.SameFile(info, old) {
-			return out.Config
-		}
-		return p
-	}, false)
-	if err != nil {
+	changed, err := rebaseMovedConfig(registryDir, cfg.Path(), out.Config)
+	if errors.Is(err, lock.ErrHeld) {
 		undo()
-		return out, fmt.Errorf("the loop registry could not be updated: %w", err)
+		return out, errors.New("the loop registry is in use; try again in a moment")
+	}
+	if err != nil {
+		out.RegistryProblem = err.Error()
 	}
 	out.RegistryUpdated = changed > 0
 	if state, err := canonicalFuturePath(cfg.Loop.StateDir); err == nil {
 		_, out.ServiceInstalled, _ = readServicePlan(doctorServiceHostFn(), state)
 	}
 	return out, nil
+}
+
+func rebaseMovedConfig(registryDir, from, to string) (int, error) {
+	registryDir, err := registryDirectory(registryDir)
+	if err != nil {
+		return 0, err
+	}
+	old, _ := os.Stat(from)
+	return registry.Rebase(registryDir, func(p string) string {
+		info, err := os.Stat(p)
+		if p == from || err == nil && old != nil && os.SameFile(info, old) {
+			return to
+		}
+		return p
+	}, false)
 }
 
 func createPrivate(path string, data []byte, written *[]string) error {
@@ -162,34 +181,53 @@ func createPrivate(path string, data []byte, written *[]string) error {
 	return errors.Join(err, f.Sync(), f.Close())
 }
 
-func planConfigCopies(cfg *config.Config, dir string, writable serviceFolders) ([]configCopy, error) {
+func planConfigCopies(cfg *config.Config, dir string, writable serviceFolders) ([]configCopy, []string, error) {
 	path := cfg.Path()
 	base := filepath.Dir(path)
 	copies := []configCopy{{from: path, to: filepath.Join(dir, filepath.Base(path))}}
 	replace := map[string]string{}
-	add := func(key, what, file string) bool {
-		if file == "" || filepath.Dir(file) != base && writable.problem(what, file) == "" {
-			return false
-		}
+	beside := func(what, file string) bool {
+		return file != "" && (filepath.Dir(file) == base || writable.problem(what, file) != "")
+	}
+	add := func(key, file string, data []byte) string {
 		replace[key] = filepath.Base(file)
-		copies = append(copies, configCopy{from: file, to: filepath.Join(dir, filepath.Base(file))})
-		return true
+		c := configCopy{from: file, to: filepath.Join(dir, filepath.Base(file)), data: data}
+		copies = append(copies, c)
+		return c.to
 	}
 	fallbacks := cfg.Loop.Fallbacks
-	add("fallbacks", "the fallbacks file", fallbacks)
-	if file := cfg.Loop.PromptFile; add("prompt_file", "the prompt file", file) {
-		record := prompt.PolicyRecordPath(file)
-		if _, err := os.Lstat(record); err == nil {
-			copies = append(copies, configCopy{from: record, to: filepath.Join(dir, filepath.Base(record))})
+	if beside("the fallbacks file", fallbacks) {
+		add("fallbacks", fallbacks, nil)
+	}
+	var named []string
+	if file := cfg.Loop.PromptFile; file != "" {
+		with := beside("the prompt file", file)
+		moved, err := movePrompt(file, copies[0].to)
+		if err != nil && with {
+			return nil, nil, err
+		}
+		at := file
+		if with || moved.generated {
+			at = add("prompt_file", file, moved.text)
+			if moved.record != nil {
+				record := prompt.PolicyRecordPath(file)
+				copies = append(copies, configCopy{from: record, to: prompt.PolicyRecordPath(at), data: moved.record})
+			}
+		}
+		if strings.Contains(moved.byHand, filepath.Base(path)) {
+			named = append(named, at)
 		}
 	}
 	seen := map[string]bool{}
 	for i := range copies {
 		c := &copies[i]
 		if _, err := os.Lstat(c.to); !errors.Is(err, os.ErrNotExist) || seen[c.to] {
-			return nil, fmt.Errorf("%s is already there; choose another folder with --to", c.to)
+			return nil, nil, fmt.Errorf("%s is already there; choose another folder with --to", c.to)
 		}
 		seen[c.to] = true
+		if c.data != nil {
+			continue
+		}
 		raw, err := os.ReadFile(c.from)
 		if err == nil {
 			switch c.from {
@@ -200,11 +238,45 @@ func planConfigCopies(cfg *config.Config, dir string, writable serviceFolders) (
 			}
 		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		c.data = raw
+		if strings.Contains(string(raw), path) {
+			named = append(named, c.to)
+		}
 	}
-	return copies, nil
+	return copies, named, nil
+}
+
+type movedPrompt struct {
+	text, record []byte
+	byHand       string
+	generated    bool
+}
+
+func movePrompt(file, newConfig string) (movedPrompt, error) {
+	raw, err := config.ReadPromptFile(file)
+	if err != nil {
+		return movedPrompt{}, fmt.Errorf("the prompt file cannot be used (%s)", config.PromptFileProblem(err))
+	}
+	m := movedPrompt{text: raw, byHand: string(raw)}
+	if b, err := os.ReadFile(prompt.PolicyRecordPath(file)); err == nil {
+		m.record = b
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return movedPrompt{}, err
+	}
+	record, _ := prompt.LoadPolicyRecord(file)
+	text, newRecord, task, err := prompt.RelocatePolicy(raw, record, commandQuote(newConfig))
+	if err != nil {
+		return movedPrompt{}, fmt.Errorf("the prompt with the new path cannot be used (%s)", config.PromptFileProblem(err))
+	}
+	if text != nil {
+		m.text, m.byHand, m.generated = text, task, true
+		if newRecord != nil {
+			m.record = newRecord
+		}
+	}
+	return m, nil
 }
 
 func sameLoopMoved(before *config.Config, path string, copies []configCopy) error {

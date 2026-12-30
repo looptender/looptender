@@ -341,7 +341,7 @@ func (f serviceFolders) holding(location string) (string, bool) {
 	for dir := location; ; dir = filepath.Dir(dir) {
 		info, err := os.Stat(dir)
 		for _, folder := range f.folders {
-			if dir == folder.path || folder.info == nil && runtime.GOOS == "darwin" && strings.EqualFold(dir, folder.path) || err == nil && folder.info != nil && os.SameFile(info, folder.info) {
+			if dir == folder.path || folder.info == nil && (runtime.GOOS == "darwin" || runtime.GOOS == "windows") && strings.EqualFold(dir, folder.path) || err == nil && folder.info != nil && os.SameFile(info, folder.info) {
 				return fmt.Sprintf("%q, %s", folder.path, folder.role), true
 			}
 		}

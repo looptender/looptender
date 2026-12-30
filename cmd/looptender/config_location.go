@@ -20,12 +20,14 @@ const (
 	configLocationCheck  = "config.location"
 	configLocationNote   = "the configuration or a route file is in a folder this loop's sandboxed agent may write; the next start is refused, and looptender doctor gives the command to run"
 	configMoveFolders    = 9
+	configMoveChoice     = "DIR"
 )
 
 type configLocation struct {
 	refused  []string
 	warned   []string
 	commands []string
+	choose   bool
 }
 
 type agentSandbox int
@@ -136,8 +138,11 @@ func locateConfig(cfg *config.Config) configLocation {
 	}
 	at := path
 	if len(held) > 0 {
-		if dir := configMoveFolder(cfg.Loop.Name, writable); dir != "" {
-			l.refused = held
+		if dir, usable := configMoveFolder(cfg.Loop.Name, writable); usable {
+			l.refused, l.choose = held, dir == ""
+			if l.choose {
+				dir = configMoveChoice
+			}
 			l.commands = append(l.commands, fmt.Sprintf("%s config move -c %s --to %s", initCommandPrefix(), commandQuote(path), commandQuote(dir)))
 			at = filepath.Join(dir, filepath.Base(path))
 		} else {
@@ -166,21 +171,25 @@ func locateConfig(cfg *config.Config) configLocation {
 	return l
 }
 
-func configMoveFolder(loop string, writable serviceFolders) string {
+func configMoveFolder(loop string, writable serviceFolders) (dir string, usable bool) {
 	for i := 1; i <= configMoveFolders; i++ {
 		name := loop
 		if i > 1 {
 			name = fmt.Sprintf("%s-%d", loop, i)
 		}
 		dir, err := userdir.Config("loops", name)
-		if err != nil || writable.problem("", dir) != "" {
-			return ""
+		if err != nil {
+			return "", true
 		}
+		if writable.problem("", dir) != "" {
+			continue
+		}
+		usable = true
 		if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
-			return dir
+			return dir, true
 		}
 	}
-	return ""
+	return "", usable
 }
 
 func (l configLocation) found() string {
@@ -192,7 +201,11 @@ func (l configLocation) fix() string {
 	if runtime.GOOS == "windows" {
 		then = "; "
 	}
-	return "Run: " + strings.Join(l.commands, then)
+	fix := "Run: " + strings.Join(l.commands, then)
+	if l.choose {
+		fix += " (replace " + configMoveChoice + " with the full path of a new folder the agent does not write)"
+	}
+	return fix
 }
 
 func (l configLocation) text() string { return l.found() + ". " + l.fix() }

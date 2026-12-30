@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -182,6 +183,162 @@ func TestStartAndDaemonRefuseTheConfigurationAndTheCommandFixesIt(t *testing.T) 
 	}
 	if err := checkConfigLocation(run, after, "start"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func moveForTest(t *testing.T, path, to string) (configMoveOut, string) {
+	t.Helper()
+	var out, errs bytes.Buffer
+	if code := configCommand(env{context.Background(), &out, &errs}, []string{"move", "-c", path, "--to", to, "--json"}); code != exitOK {
+		t.Fatalf("move: %d %s", code, errs.String())
+	}
+	var moved configMoveOut
+	if err := json.Unmarshal(out.Bytes(), &moved); err != nil {
+		t.Fatal(err)
+	}
+	return moved, out.String()
+}
+
+func TestConfigMoveUpdatesAGeneratedPrompt(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		apart    bool
+		recorded bool
+		version  int
+		task     string
+		named    int
+	}{
+		{"beside the configuration", false, true, prompt.CurrentPolicyVersion(), "Continue the example task.", 0},
+		{"an earlier version", false, false, 1, "Continue the example task.", 0},
+		{"in another folder", true, true, prompt.CurrentPolicyVersion(), "Continue the example task.", 0},
+		{"a task naming the file", false, true, prompt.CurrentPolicyVersion(), "Read looptender.yaml first.", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLocationFixture(t)
+			path := f.config(t, f.inside, sandboxedCodex, "")
+			file := filepath.Join(f.inside, "prompt.md")
+			if tc.apart {
+				file = filepath.Join(f.outside, "prompt.md")
+				raw, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				write(t, path, strings.Replace(string(raw), "prompt_file: prompt.md", "prompt_file: "+file, 1), 0o600)
+			}
+			text := prompt.GeneratedPromptVersion(tc.version, "/example/looptender", commandQuote(path), tc.task)
+			write(t, file, text, 0o600)
+			if tc.recorded {
+				if err := prompt.RecordPolicy(file, []byte(text)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before, err := prompt.DescribePolicy(mustLoad(t, path).Loop)
+			if err != nil {
+				t.Fatal(err)
+			}
+			moved, _ := moveForTest(t, path, filepath.Join(filepath.Dir(f.outside), "moved"))
+			after := mustLoad(t, moved.Config)
+			policy, raw, err := prompt.ReadPolicy(after.Loop)
+			if err != nil || policy != before {
+				t.Fatalf("policy %+v, was %+v: %v", policy, before, err)
+			}
+			if want := prompt.GeneratedPromptVersion(tc.version, "/example/looptender", commandQuote(moved.Config), tc.task); string(raw) != want {
+				t.Fatalf("prompt: %s", raw)
+			}
+			if len(moved.NamesPrevious) != tc.named {
+				t.Fatalf("named: %v", moved.NamesPrevious)
+			}
+			if kept, err := os.ReadFile(file); err != nil || string(kept) != text {
+				t.Fatalf("the old prompt changed: %v", err)
+			}
+		})
+	}
+}
+
+func TestConfigMoveNamesTextThatStillMentionsTheOldFile(t *testing.T) {
+	f := newLocationFixture(t)
+	path := f.config(t, f.inside, sandboxedCodex, "")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, path, strings.Replace(string(raw), "sandbox: workspace-write", "sandbox: workspace-write, env: {EXAMPLE_FILE: "+path+"}", 1), 0o600)
+	own := "When finished, run looptender complete -c " + path + "\n"
+	write(t, filepath.Join(f.inside, "prompt.md"), own, 0o600)
+	to := filepath.Join(filepath.Dir(f.outside), "moved")
+	var out, errs bytes.Buffer
+	if code := configCommand(env{context.Background(), &out, &errs}, []string{"move", "-c", path, "--to", to}); code != exitOK {
+		t.Fatalf("%d %s", code, errs.String())
+	}
+	if strings.Count(out.String(), "Change this by hand: ") != 2 || !strings.Contains(out.String(), "by hand: "+filepath.Join(to, "prompt.md")) {
+		t.Fatalf("%s", out.String())
+	}
+	if kept, err := os.ReadFile(filepath.Join(to, "prompt.md")); err != nil || string(kept) != own {
+		t.Fatalf("%v %s", err, kept)
+	}
+}
+
+func TestConfigMoveWorksWithAnInvalidRegistryEntryOfAnotherLoop(t *testing.T) {
+	f := newLocationFixture(t)
+	path := f.config(t, f.inside, sandboxedCodex, "")
+	dir := os.Getenv(registryDirEnv)
+	if _, err := registry.Add(dir, "example-loop", path, f.state); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, registry.FileName)
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := strings.Replace(string(raw), "\"entries\": [", "\"entries\": [{\"id\": \"other\"},", 1)
+	if broken == string(raw) {
+		t.Fatal("the fixture did not change the registry")
+	}
+	write(t, file, broken, 0o600)
+	moved, _ := moveForTest(t, path, filepath.Join(filepath.Dir(f.outside), "moved"))
+	if moved.RegistryUpdated || moved.RegistryProblem == "" {
+		t.Fatalf("%+v", moved)
+	}
+	if l := locateConfig(mustLoad(t, moved.Config)); len(l.refused) != 0 {
+		t.Fatalf("%+v", l)
+	}
+	if kept, err := os.ReadFile(file); err != nil || string(kept) != broken {
+		t.Fatalf("the registry changed: %v", err)
+	}
+}
+
+func TestConfigurationIsStillRefusedWhenTheUsualFoldersAreTaken(t *testing.T) {
+	f := newLocationFixture(t)
+	cfg := mustLoad(t, f.config(t, f.inside, sandboxedCodex, ""))
+	for {
+		dir, usable := configMoveFolder("example-loop", serviceFolders{})
+		if !usable {
+			t.Fatal("no usable folder")
+		}
+		if dir == "" {
+			break
+		}
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := locateConfig(cfg)
+	if len(l.refused) != 1 || !strings.Contains(l.fix(), "--to 'DIR' (replace DIR with") || strings.Contains(strings.Join(l.warned, " "), "smaller working folder") {
+		t.Fatalf("%+v", l)
+	}
+}
+
+func TestAnArmedServiceFailsOnTheConfigurationLocation(t *testing.T) {
+	f := newLocationFixture(t)
+	cfg := mustLoad(t, f.config(t, f.inside, sandboxedCodex, ""))
+	var out, errs bytes.Buffer
+	e := env{context.Background(), &out, &errs}
+	refusal := checkConfigLocation(e, cfg, modeArmedService)
+	if code := configLocationRefused(e, f.state, "example-loop", modeArmedService, refusal); code != exitFailed {
+		t.Fatal(code)
+	}
+	if r := loadStartRefusal(f.state); r == nil || r.ServiceStopped || r.Mode != modeArmedService || r.Reason != configLocationReason {
+		t.Fatalf("%+v", r)
 	}
 }
 

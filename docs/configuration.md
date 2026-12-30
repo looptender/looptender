@@ -46,7 +46,7 @@ From v0.7.0. When a route's agent runs in a sandbox that may write some folders,
 | Antigravity with `sandbox: true` | its working folder and `add_dir` |
 | Codex lanes | the loop's lane folders |
 
-`service install`, `start` and a daemon that starts refuse such a location. The message ends with the command to run: `looptender config move`, or `looptender routes own` for the standard route list, which gives the loop its own copy. A daemon that is already running goes on, and `tick` still runs its check. Both note it in the run record, and `status` and `doctor` (`config.location`) warn.
+`service install`, `start` and a daemon that starts refuse such a location. The message ends with the command to run: `looptender config move`, or `looptender routes own` for the standard route list, which gives the loop its own copy. When the usual folders for the loop are all taken, the command says `--to DIR` and you choose the folder. A daemon that is already running goes on, and `tick` still runs its check. Both note it in the run record, and `status` and `doctor` (`config.location`) warn.
 
 It is only a warning when:
 
@@ -65,7 +65,9 @@ looptender config move -c /private/example-app/loop/looptender.yaml --to /privat
 
 This copies the configuration, and its fallbacks file, prompt file and prompt policy record when they are beside it or in a folder the sandboxed agent may write. Relative paths in the copies become absolute, so they still name the same files; comments are kept, but the layout of the YAML can change. The copy must read the same as the original, or nothing is changed. The state directory stays where it is.
 
-The loop registry then names the new file, and the command prints the new `-c` path. It changes no loop control, and it can be run from any terminal. The old files are kept. A running daemon, a service, a scheduler entry, a script or the BB plugin's `configs` setting uses the old path until you change it; for an installed service the command prints how to replace it. `--json` prints the result as one object.
+A generated prompt names the configuration in its `complete` and `await-user` commands. Its copy names the new file, keeps the task and its policy version, and still follows policy updates if it did before; such a prompt is copied wherever it is. Text you wrote is not rewritten: a prompt or task, or a command rule in `extra_args`, that names the old file is listed for you to change (`namesPrevious` in the JSON).
+
+The loop registry then names the new file. If the registry cannot be read or changed, for example because another loop's entry is invalid, the files are still copied and the command says how to correct the entry later (`registryProblem` in the JSON). The command prints the new `-c` path. It changes no loop control and can be run from any terminal. The old files are kept. A running daemon, a service, a scheduler entry, a script or the BB plugin's `configs` setting uses the old path until you change it; for an installed service the command prints how to replace it. `--json` prints the result as one object.
 
 ## loop
 

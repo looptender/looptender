@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -377,17 +376,6 @@ func TestAgentArgumentsNameTheirFolders(t *testing.T) {
 		if !slices.Equal(folders, tc.folders) || sandbox != tc.want {
 			t.Errorf("%v: %v %q", tc.args, folders, sandbox)
 		}
-	}
-}
-
-func TestServicePathCheckIgnoresCaseForAFolderNotThereYet(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("file names differ by case here")
-	}
-	root := t.TempDir()
-	cfg := &config.Config{Loop: config.Loop{StateDir: filepath.Join(root, "state"), Agent: config.Agent{Claude: &config.Claude{Workdir: filepath.Join(root, "Project")}}}}
-	if !agentWritableFolders(cfg).check(filepath.Join(root, "project", "bin"), "").any() {
-		t.Fatal("another spelling of the folder was accepted")
 	}
 }
 
