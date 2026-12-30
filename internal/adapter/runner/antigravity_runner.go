@@ -769,6 +769,14 @@ func (a *Antigravity) AdoptInteraction(ctx context.Context) error {
 
 func (a *Antigravity) TellsTurnEnd() bool { return true }
 
+func (a *Antigravity) ConversationKey() (string, bool) {
+	session, err := a.dir.antigravitySession()
+	if err != nil {
+		return "", true
+	}
+	return session, true
+}
+
 func (a *Antigravity) setTurnEndedAt(at time.Time) {
 	if at.IsZero() {
 		atomic.StoreInt64(&a.turnEndedNano, 0)

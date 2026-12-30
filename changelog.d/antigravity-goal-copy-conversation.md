@@ -1,0 +1,1 @@
+- With `loop.prompt_goal_on_change`, an Antigravity or ACP route now ties the full goal copy to its saved conversation: a send with no saved conversation carries the goal in full, where before it could carry only the one-line form until 12 short sends or 4 hours had passed. A context import is likewise refused when the conversation it was requested for is no longer the saved one.
