@@ -163,6 +163,10 @@ func TestHoldsSayWhereTheyGoWhenTheRecordCannotBeRead(t *testing.T) {
 				t.Errorf("%d %s %+v", code, errs, ctl)
 			}
 			editAsTheAgent(t, f.cfg, "loop:\n", "loop: [\n")
+			if code, _, errs := f.run(command); code != exitOK || !strings.Contains(errs, "is not known. ") || !strings.Contains(errs, "the loop registry names for it is used: ") || !strings.Contains(errs, dir) {
+				t.Errorf("%d %s", code, errs)
+			}
+			t.Setenv(registryDirEnv, filepath.Join(t.TempDir(), "registry"))
 			if code, _, errs := f.run(command); code != exitUsage || !strings.Contains(errs, "Nothing was saved") {
 				t.Errorf("%d %s", code, errs)
 			}
