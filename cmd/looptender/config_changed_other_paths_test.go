@@ -458,3 +458,44 @@ func TestAwayStartsSayWhichReportChannelWasNotUsed(t *testing.T) {
 		})
 	})
 }
+
+func TestTheHoldForAChangedConfigurationReachesThePairedTelegramOnce(t *testing.T) {
+	check := func(t *testing.T, scope string, change func(t *testing.T, f *awayFixture)) {
+		f := newAwayFixture(t, awayT0)
+		if code, out, errs := f.cmd("enable", "-c", f.cfg); code != exitOK {
+			t.Fatal(out, errs)
+		}
+		tg := pairAwayTelegram(t, f)
+		if code, out, errs := f.cmd("afk", "--level", "routine", "--for", "2h", "--scope", scope); code != exitOK {
+			t.Fatalf("%d %s %s", code, out, errs)
+		}
+		ran := namedPushProgram(t, f.cfg)
+		change(t, f)
+		before := len(tg.texts())
+		for range 2 {
+			f.cmd("tick", "-c", f.cfg)
+		}
+		if sent := tg.texts()[before:]; len(sent) != 1 || !strings.Contains(sent[0], "a loop is held because its configuration changed") || strings.Contains(sent[0], "example-loop") {
+			t.Errorf("%q", sent)
+		}
+		if ctl, err := control.Load(f.stateDir); err != nil || !ctl.AwaitingUser {
+			t.Errorf("%+v %v", ctl, err)
+		}
+		if ran() != "" {
+			t.Errorf("the changed file's program ran: %s", ran())
+		}
+	}
+	for _, scope := range []string{"all", "project:example-app"} {
+		t.Run(scope, func(t *testing.T) {
+			eachRecordedChange(t, func(t *testing.T, _ string, changed func(path, stateDir string)) {
+				check(t, scope, func(_ *testing.T, f *awayFixture) { changed(f.cfg, f.stateDir) })
+			})
+		})
+	}
+	t.Run("file that does not parse", func(t *testing.T) {
+		check(t, "all", func(t *testing.T, f *awayFixture) {
+			recordedBeforeAnEdit(t, f.cfg, f.stateDir, configChangedNote)
+			write(t, f.cfg, "loop: [\n", 0o600)
+		})
+	})
+}

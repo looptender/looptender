@@ -212,6 +212,8 @@ func awayNeedsCode(cfg *config.Config, e report.Event, r away.Record, loops []aw
 		return "spend"
 	case e.Data["hold"] == "send_limit":
 		return "send_limit"
+	case e.Data["hold"] == configChangedReason:
+		return configChangedReason
 	case awayAllHeld(r, loops, cfg.Loop.StateDir, e.Data["pendingInteraction"] == true):
 		return "all_held"
 	}

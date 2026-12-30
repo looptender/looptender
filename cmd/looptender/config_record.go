@@ -14,6 +14,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/userdir"
@@ -319,6 +320,8 @@ func holdChangedConfig(e env, r *configRecord, stateDir string, lease *ownerLeas
 	if held {
 		e.errf("%s", r.note())
 		_ = state.Append(stateDir, state.Event{Loop: r.Loop, Event: "control", Action: "await-user", Reason: configChangedReason})
+		self := &config.Config{Loop: config.Loop{Name: r.Loop, StateDir: stateDir}}
+		awayForward(e.ctx, self, report.Event{Type: "await_user", Loop: r.Loop, Text: r.note(), At: time.Now().UTC(), Data: map[string]any{"hold": configChangedReason}})
 	}
 	return exitSkipped
 }

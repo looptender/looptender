@@ -431,8 +431,10 @@ A digest is a short "So far" push of counts while you are away.
   `--json`), the start from Studio and the log of the check that sends a digest
   name the loop; a start from Telegram gives only the number. When it is the
   only loop in scope, no digest goes out at all, also not to Telegram, because
-  such a loop is not checked. Its hold still reaches a paired Telegram at once,
-  as below, also when the loop reports to Telegram itself.
+  such a loop is not checked. The hold itself goes to a paired Telegram at
+  once, as below, also when the loop reports to Telegram itself. Without a
+  pairing, or when you are not away, no notice of it is sent: `status`, Studio
+  and the log of the check show the hold.
 - **What a push carries.** The title "Looptender: so far" and a body such as
   "So far (Routine): 2 need you · 5 decided · 1 failed · 3 held · Device:
   example-device", built only from the level and four counts: what needs you
@@ -459,7 +461,8 @@ A digest is a short "So far" push of counts while you are away.
   (or whose own channel is not used because its configuration changed),
   with or without a report channel: "Away mode (Routine): a loop is held after
   a refusal or an account restriction", "… a loop is held over metered spend",
-  "… a loop reached its send limit", "… a loop finished" or "… every loop in
+  "… a loop reached its send limit", "… a loop is held because its configuration
+  changed or its record cannot be read", "… a loop finished" or "… every loop in
   scope is held". The text comes from a fixed list: no loop name, no reason
   and nothing of a refusal's content leave the device.
   "Every loop in scope is held" goes once for each held state: it goes again
