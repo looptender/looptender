@@ -48,37 +48,39 @@ class PartitionTests(unittest.TestCase):
 
     def test_every_package_but_the_command_package_runs_in_exactly_one_leg(self):
         packages = [race.MODULE + n for n in ['internal/incident', 'internal/supervise', 'internal/new', 'internal/other']]
-        for loads in ([0, 0, 0], [500, 0, 10]):
+        for loads in ([0] * race.PARTITIONS, [500, 0, 10] + [20] * (race.PARTITIONS - 3)):
             groups = race.package_groups(packages, loads)
             self.assertEqual(sorted(p for g in groups for p in g), sorted(packages))
-        self.assertTrue(all(len(g) <= 2 for g in race.package_groups(packages, [0, 0, 0])))
-        real = race.package_groups([race.MODULE + n for n in json.loads(race.WEIGHTS_FILE.read_text())['packages']], [330, 330, 330])
+        self.assertTrue(all(len(g) <= 2 for g in race.package_groups(packages, [0] * race.PARTITIONS)))
+        real = race.package_groups([race.MODULE + n for n in json.loads(race.WEIGHTS_FILE.read_text())['packages']], [330] * race.PARTITIONS)
         self.assertTrue(all(real), 'each leg should get a heavy package')
 
-    def test_the_scenario_package_is_split_test_by_test_and_runs_in_no_package_leg(self):
-        scenario = race.MODULE + 'internal/scenario'
-        self.assertEqual(race.SPLIT, (scenario,))
-        source = Path(__file__).resolve().parents[1] / 'internal/scenario'
-        names = sorted({m for f in source.glob('*_test.go')
-                        for m in re.findall(r'^func (Test\w+)\(\w+ \*testing\.T\)', f.read_text(), re.M)})
-        self.assertGreater(len(names), 30)
-        default, known = race.load_split_weights(scenario)
-        self.assertGreater(len(known), 10)
-        groups = race.partition(names, weights=(default, known))
-        self.assertEqual(sorted(n for g in groups for n in g), names)
-        loads = [sum(known.get(n, default) for n in g) for g in groups]
-        self.assertLess(max(loads) - min(loads), max(known.values()))
-        packages = [race.COMMAND, scenario, race.MODULE + 'internal/other']
+    def test_the_split_packages_run_test_by_test_and_in_no_package_leg(self):
+        scenario, supervise = (race.MODULE + n for n in ('internal/scenario', 'internal/supervise'))
+        self.assertEqual(race.SPLIT, (scenario, supervise))
+        for package in race.SPLIT:
+            with self.subTest(package=package):
+                source = Path(__file__).resolve().parents[1] / package.removeprefix(race.MODULE)
+                names = sorted({m for f in source.glob('*_test.go')
+                                for m in re.findall(r'^func (Test\w+)\(\w+ \*testing\.T\)', f.read_text(), re.M)})
+                self.assertGreater(len(names), 30)
+                default, known = race.load_split_weights(package)
+                self.assertGreater(len(known), 10)
+                groups = race.partition(names, weights=(default, known))
+                self.assertEqual(sorted(n for g in groups for n in g), names)
+                loads = [sum(known.get(n, default) for n in g) for g in groups]
+                self.assertLess(max(loads) - min(loads), max(known.values()))
+        packages = [race.COMMAND, *race.SPLIT, race.MODULE + 'internal/other']
         with mock.patch.object(race.subprocess, 'check_output', return_value='\n'.join(packages)), \
                 mock.patch.object(race, 'Job') as job, mock.patch.object(race, 'run_guarded'), \
                 mock.patch.object(race, 'summary'), tempfile.TemporaryDirectory() as temp:
             for index in range(race.PARTITIONS):
-                race.run_packages(Path(temp), Path(temp), index, [0, 0, 0])
+                race.run_packages(Path(temp), Path(temp), index, [0] * race.PARTITIONS)
             ran = [p for call in job.call_args_list for p in call.args[0][3:]]
         self.assertEqual(ran, [race.MODULE + 'internal/other'])
         with mock.patch.object(race.subprocess, 'check_output', return_value=race.COMMAND), \
                 tempfile.TemporaryDirectory() as temp, self.assertRaisesRegex(ValueError, 'internal/scenario'):
-            race.run_packages(Path(temp), Path(temp), 0, [0, 0, 0])
+            race.run_packages(Path(temp), Path(temp), 0, [0] * race.PARTITIONS)
 
     def test_weights_reads_command_and_scenario_logs_apart(self):
         def log(path, tests):
@@ -98,6 +100,24 @@ class PartitionTests(unittest.TestCase):
             other.write_text('')
             with self.assertRaises(ValueError):
                 race.weights([str(other)])
+
+    def test_time_spent_in_parallel_subtests_counts_toward_their_test(self):
+        events = [('run', 'TestCases', None), ('run', 'TestCases/setup', None), ('pass', 'TestCases/setup', 1.0),
+                  ('run', 'TestCases/a', None), ('pause', 'TestCases/a', None),
+                  ('run', 'TestCases/b', None), ('pause', 'TestCases/b', None),
+                  ('cont', 'TestCases/a', None), ('run', 'TestCases/a/deep', None), ('pause', 'TestCases/a/deep', None),
+                  ('cont', 'TestCases/b', None), ('pass', 'TestCases/a/deep', 4.0),
+                  ('pass', 'TestCases/a', 20.0), ('pass', 'TestCases/b', 30.0), ('pass', 'TestCases', 1.5)]
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp) / 'internal-scenario-0.jsonl'
+            log.write_text(''.join(json.dumps({'Action': a, 'Test': n, **({} if e is None else {'Elapsed': e})}) + '\n'
+                                   for a, n, e in events))
+            self.assertEqual(race.timings(log)[0], {'TestCases': 55.5})
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                race.weights([str(log)])
+            self.assertEqual(json.loads(out.getvalue())['split']['internal/scenario'], {'TestCases': 55.5})
+            self.assertIn('slowest finished: TestCases 55.5s', race.describe(log, 0, 4, 300, 60))
 
     def test_weights_refuses_a_log_that_failed_or_was_cut_short(self):
         passed = [{'Time': '2026-12-23T00:00:00Z', 'Action': 'run', 'Test': 'TestA'},
@@ -132,11 +152,11 @@ class PartitionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp, \
                 mock.patch.object(race, 'output_dir', return_value=Path(temp)), \
                 mock.patch.object(race.subprocess, 'run', side_effect=run), \
-                mock.patch.object(race.subprocess, 'check_output', return_value='TestA\nTestB\nTestC'), \
+                mock.patch.object(race.subprocess, 'check_output', return_value='\n'.join(f'Test{i}' for i in range(race.PARTITIONS))), \
                 mock.patch.object(race, 'Job', side_effect=job), mock.patch.object(race, 'summary'), \
                 mock.patch.object(race, 'run_guarded', side_effect=lambda jobs, wait: wait()), \
                 mock.patch.object(race, 'wait_jobs', side_effect=lambda jobs, deadline, overrun: deadlines.append(deadline)), \
-                mock.patch.object(race, 'run_split_partition', return_value=[0, 0, 0]), \
+                mock.patch.object(race, 'run_split_partition', return_value=[0] * race.PARTITIONS), \
                 mock.patch.object(race, 'run_packages'), \
                 mock.patch.object(race.time, 'monotonic', side_effect=lambda: clock[0]), \
                 contextlib.redirect_stdout(io.StringIO()):
@@ -164,7 +184,7 @@ class PartitionTests(unittest.TestCase):
             race.Job.call_args.args[2].write_text('')
             seen['message'] = overrun()
 
-        names = ['TestScenarioA', 'TestScenarioB', 'TestScenarioC']
+        names = [f'TestScenario{i}' for i in range(race.PARTITIONS)]
         with tempfile.TemporaryDirectory() as temp, \
                 mock.patch.object(race.subprocess, 'run'), \
                 mock.patch.object(race.subprocess, 'check_output', return_value='\n'.join(names)), \
