@@ -1,8 +1,19 @@
 # The router answers decisions only to its own front (design)
 
-Status: **proposed.** Nothing here is built. It hardens the front's port and
-the private channel described in [the account router](router.md). It changes no routing rule, no
-command a person runs and no permission.
+Status: **proposed, waiting for the owner's answer.** Nothing here is built.
+It hardens the front's port and the private channel described in
+[the account router](router.md). It changes no routing rule and no permission.
+
+## Question for the owner
+
+**Accept the in-memory signing key as designed, yes or no?** The front makes
+the key at each start, never writes the private half, and signs each request
+for a decision; the router answers no one else.
+
+Recommendation: **yes.** It puts no new secret on disk, and any failure leaves
+a request on the session's own login. The cost is that switching between
+subscriptions can pause for up to 24 hours during the upgrade that brings it.
+With no, the router keeps checking only that the caller is the same user.
 
 ## Today
 
