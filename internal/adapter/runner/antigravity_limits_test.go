@@ -685,6 +685,9 @@ func TestAntigravityRunnerHoldsALostConversationAndNeverStartsAnother(t *testing
 				if lost && (obs.Evidence.Source != "antigravity_acp" || obs.Evidence.Code != "not_found_error") {
 					t.Fatalf("turn %d evidence: %+v", turn, obs.Evidence)
 				}
+				if unopenable := obs.Evidence.Source == "antigravity_acp" && obs.Evidence.Code == "conversation_unopenable"; unopenable != (mode == "lost-load-error") {
+					t.Fatalf("turn %d evidence: %+v", turn, obs.Evidence)
+				}
 				loads := 0
 				if mode != "lost-no-load" {
 					loads = turn - 1
@@ -700,6 +703,95 @@ func TestAntigravityRunnerHoldsALostConversationAndNeverStartsAnother(t *testing
 				if session, err := w.a.dir.antigravitySession(); err != nil || session != antigravitySession {
 					t.Fatalf("saved conversation %q %v", session, err)
 				}
+			}
+		})
+	}
+}
+
+func TestAntigravityACPGateRecordsAConversationThatWillNotOpen(t *testing.T) {
+	const withLoad = `{"jsonrpc":"2.0","id":"keepgoing-init","result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{}}}}}`
+	loadError := func(code string) string {
+		return `{"jsonrpc":"2.0","id":"keepgoing-load","error":{"code":` + code + `,"message":"fictional: file is not a database"}}`
+	}
+	replay := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + acpFixtureSession + `","update":{"sessionUpdate":"user_message_chunk"}}}`
+	for name, tc := range map[string]struct {
+		after      []string
+		unopenable bool
+	}{
+		"internal error":           {[]string{loadError("-32603")}, true},
+		"another code":             {[]string{loadError("-32099")}, true},
+		"after a replay":           {[]string{replay, loadError("-32603")}, true},
+		"not found":                {[]string{loadError("-32002")}, false},
+		"sign-in needed":           {[]string{loadError("-32000")}, false},
+		"a code that is no number": {[]string{loadError(`"busy"`)}, false},
+		"load succeeds":            {[]string{`{"jsonrpc":"2.0","id":"keepgoing-load","result":{}}`}, false},
+		"another conversation":     {[]string{strings.Replace(replay, acpFixtureSession, "another-session", 1), loadError("-32603")}, false},
+		"no answer":                {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, err := NewAntigravityACPGate(acpFixtureSession)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.confirmLost = true
+			if _, err := g.Initialize(); err != nil {
+				t.Fatal(err)
+			}
+			acpTestReceive(t, g, withLoad)
+			if _, err := g.OpenSession(t.TempDir()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := g.Receive([]byte(`{"jsonrpc":"2.0","id":"keepgoing-open","error":{"code":-32603,"message":"fictional"}}`)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := g.ConfirmLost(); err != nil {
+				t.Fatal(err)
+			}
+			for _, frame := range tc.after {
+				if _, err := g.Receive([]byte(frame)); err != nil {
+					break
+				}
+			}
+			out := g.End()
+			if out.Unopenable != tc.unopenable || !out.Failed || out.TurnReturned || (out.Unopenable && (out.SessionNotFound || out.AuthRequired)) {
+				t.Fatalf("%+v", out)
+			}
+			if _, err := g.Prompt("fictional task"); err == nil {
+				t.Fatal("a prompt was encoded")
+			}
+		})
+	}
+}
+
+func TestAntigravityFactsRecordAnUnopenableConversationOnly(t *testing.T) {
+	ended := time.Now().Add(-time.Second)
+	d := Dir(t.TempDir())
+	if err := d.saveAntigravityFacts(antigravityFacts{turn: "fictional-turn", endedAt: ended, unopenable: true}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(d.path(antigravityFactsName))
+	if err != nil || !strings.Contains(string(raw), `"sessionUnopenable":true`) || strings.Contains(string(raw), "sessionNotFound") || strings.Contains(string(raw), "authRequired") {
+		t.Fatalf("%s %v", raw, err)
+	}
+	if f, ok := d.antigravityFacts("fictional-turn"); !ok || !f.unopenable || f.sessionNotFound || f.authRequired {
+		t.Fatalf("%+v %v", f, ok)
+	}
+	plain := Dir(t.TempDir())
+	if err := plain.saveAntigravityFacts(antigravityFacts{turn: "fictional-turn", endedAt: ended}); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(plain.path(antigravityFactsName)); err != nil || strings.Contains(string(raw), "sessionUnopenable") {
+		t.Fatalf("an ordinary turn changed shape: %s %v", raw, err)
+	}
+	for name, extra := range map[string]string{"false flag": `"sessionUnopenable":false`, "with not found": `"sessionUnopenable":true,"sessionNotFound":true`, "with sign-in": `"sessionUnopenable":true,"authRequired":true`} {
+		t.Run(name, func(t *testing.T) {
+			d := Dir(t.TempDir())
+			body := fmt.Sprintf(`{"version":1,"turn":"fictional-turn","model":"","refused":false,"modelBlocked":false,"promptError":false,"errorCode":0,"endedAtMs":%d,"quotaExceeded":false,"resetsAtMs":0,%s}`, ended.UnixMilli(), extra)
+			if err := os.WriteFile(d.path(antigravityFactsName), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if f, ok := d.antigravityFacts("fictional-turn"); ok {
+				t.Fatalf("%+v", f)
 			}
 		})
 	}

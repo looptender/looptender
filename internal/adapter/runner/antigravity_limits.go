@@ -36,6 +36,7 @@ type antigravityFacts struct {
 	quotaResetsAt         time.Time
 	authRequired          bool
 	sessionNotFound       bool
+	unopenable            bool
 }
 
 func (d Dir) saveAntigravityFacts(f antigravityFacts) error {
@@ -63,7 +64,8 @@ func (d Dir) saveAntigravityFacts(f antigravityFacts) error {
 		ResetsAtMs    int64  `json:"resetsAtMs"`
 		AuthRequired  bool   `json:"authRequired,omitempty"`
 		NotFound      bool   `json:"sessionNotFound,omitempty"`
-	}{1, f.turn, f.model, f.refused, f.modelBlocked, f.promptError, f.errorCode, f.endedAt.UnixMilli(), f.quotaExceeded, resets, f.authRequired, f.sessionNotFound && !f.authRequired})
+		Unopenable    bool   `json:"sessionUnopenable,omitempty"`
+	}{1, f.turn, f.model, f.refused, f.modelBlocked, f.promptError, f.errorCode, f.endedAt.UnixMilli(), f.quotaExceeded, resets, f.authRequired, f.sessionNotFound && !f.authRequired, f.unopenable && !f.authRequired && !f.sessionNotFound})
 	if err != nil {
 		return err
 	}
@@ -108,6 +110,10 @@ func (d Dir) antigravityFacts(turn string) (antigravityFacts, bool) {
 	var f antigravityFacts
 	if _, lost := fields["sessionNotFound"]; auth && lost {
 		if !acpFlag(fields, "sessionNotFound", &f.sessionNotFound) || !f.sessionNotFound {
+			return antigravityFacts{}, false
+		}
+	} else if _, shut := fields["sessionUnopenable"]; auth && shut {
+		if !acpFlag(fields, "sessionUnopenable", &f.unopenable) || !f.unopenable {
 			return antigravityFacts{}, false
 		}
 	} else if auth && (!acpFlag(fields, "authRequired", &f.authRequired) || !f.authRequired) {
@@ -216,6 +222,9 @@ func (a *Antigravity) classifyFailed(ctx context.Context, v antigravityView, fai
 		return failed
 	case facts.authRequired:
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "antigravity_acp", Code: "unauthenticated", ExitCode: exit})
+		return failed
+	case facts.unopenable:
+		failed.Evidence = evidence.Clean(evidence.Detail{Source: "antigravity_acp", Code: "conversation_unopenable", ExitCode: exit})
 		return failed
 	case !facts.promptError:
 		return failed
