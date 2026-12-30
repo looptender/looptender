@@ -352,8 +352,11 @@ func pendingSessionpipeWake(stateDir, target string, configured config.Sessionpi
 	since, pending := sessionpipe.PendingWake(dir, now)
 	if !pending {
 		if held, outcome, code, until := sessionpipe.WakeHold(dir, configured, now, interval); held {
-			return &sessionpipeWakeStatus{Held: true, Outcome: outcome, Code: code, Until: &until,
-				Text: sessionpipeWakeHeldText(outcome, code, until)}
+			status := &sessionpipeWakeStatus{Held: true, Outcome: outcome, Code: code, Text: sessionpipeWakeHeldText(outcome, code, until)}
+			if !until.IsZero() {
+				status.Until = &until
+			}
+			return status
 		}
 		return nil
 	}
@@ -367,6 +370,9 @@ func sessionpipeWakeRunningText(since time.Time, d time.Duration) string {
 }
 
 func sessionpipeWakeHeldText(outcome, code string, until time.Time) string {
+	if outcome == sessionpipe.WakeAnsweredByCopy {
+		return supervise.WakeCopyReason
+	}
 	return supervise.WakeHoldReason(outcome, code, until) + "; nothing is sent until then"
 }
 
@@ -375,6 +381,8 @@ func doctorSessionpipeWake(r *doctorReport, id, stateDir string, configured conf
 	switch {
 	case pw == nil:
 		r.add(id, "ok", "No wake is outstanding.", "")
+	case pw.Held && pw.Outcome == sessionpipe.WakeAnsweredByCopy:
+		r.add(id, "warning", "The next wake is held: "+pw.Text+".", "sessionpipe answers from a copy when a live process holds the idle session and nothing in the session takes the message, for Claude Code a session open in a window with no `sessionpipe wait` parked in it. The session itself did not get the wake. Use the session yourself, which lets wakes go on after its next turn, or run looptender resume for this loop; the next wake is answered by a copy again unless that changes.")
 	case pw.Held:
 		fix := "Look at why sessionpipe did not take it; a refusal's code says what to change in sessionpipe (ask_off: sessionpipe ask on; folder: sessionpipe control folders add; harness: the session is not one sessionpipe can reach)."
 		r.add(id, "warning", "The next wake is held: "+pw.Text+".", fix)

@@ -138,3 +138,82 @@ func TestRealProgramDeliversAWakeToAStandInAgent(t *testing.T) {
 		t.Errorf("after a delivered wake the next one is held (%s, %s), want it not held", outcome, code)
 	}
 }
+
+func TestRealProgramAnswersAWakeFromACopy(t *testing.T) {
+	standIn := testsessionpipe.BuildClaudeCodeStandIn(t)
+	lab := testsessionpipe.StartFor(t, testsessionpipe.Harness, testsessionpipe.SessionID)
+	if !lab.ServiceAllowed() {
+		if os.Getenv(testsessionpipe.RequiredEnv) != "" {
+			t.Fatalf("%s is set but %s is not, so a wake answered by a copy through sessionpipe's control service was not checked", testsessionpipe.RequiredEnv, testsessionpipe.ServiceEnv)
+		}
+		t.Skipf("set %s to run sessionpipe's control service in the scratch home and have it answer a wake from a copy", testsessionpipe.ServiceEnv)
+	}
+	standIn.Join(lab)
+	lab.Run("ask", "on", "--no-service")
+	lab.StartService()
+	target := config.Sessionpipe{Session: lab.Session, EventsFile: lab.EventsFile, Send: config.SessionpipeSendWakeOnly, CLI: lab.Program}
+	const wake = "Fictional wake: continue the example task"
+	forked := func(r testsessionpipe.Received) bool {
+		for _, arg := range r.Args {
+			if arg == "--fork-session" {
+				return true
+			}
+		}
+		return false
+	}
+
+	inPlace := t.TempDir()
+	a := New(target, inPlace)
+	a.ackWindow = time.Minute
+	if err := a.Send(t.Context(), wake, adapter.ModeAuto); err != nil {
+		t.Fatalf("a wake through sessionpipe %s to a session nothing holds ended as %v, want it delivered", lab.Version, err)
+	}
+	got := standIn.Received()
+	if len(got) != 1 || got[0].Thread != lab.ID || forked(got[0]) || !strings.HasPrefix(got[0].Prompt, wake) {
+		t.Fatalf("the stand-in agent received %+v, want one turn resumed in session %s itself that starts with the wake text", got, lab.ID)
+	}
+	if rec, ok := a.loadAsk(); !ok || rec.Outcome != "answered" {
+		t.Errorf("the record of a wake the session itself answered is %+v (read %v), want answered", rec, ok)
+	}
+	if held, outcome, _, _ := WakeHold(inPlace, target, time.Now(), time.Hour); held {
+		t.Errorf("after a wake the session itself answered the next one is held (%s), want it not held", outcome)
+	}
+
+	standIn.OpenInAWindow(lab)
+	dir := t.TempDir()
+	b := New(target, dir)
+	b.ackWindow = time.Minute
+	if err := b.Send(t.Context(), wake, adapter.ModeAuto); err != nil {
+		t.Fatalf("a wake through sessionpipe %s to an idle session a live process holds ended as %v, want it answered by a copy", lab.Version, err)
+	}
+	got = standIn.Received()
+	if len(got) != 2 || got[1].Thread != lab.ID || !forked(got[1]) || !strings.HasPrefix(got[1].Prompt, wake) {
+		t.Fatalf("the stand-in agent received %+v, want a second turn that copies session %s and starts with the wake text", got, lab.ID)
+	}
+	rec, ok := b.loadAsk()
+	if !ok || rec.Outcome != outcomeCopy || rec.Code != "" || rec.EndedAt.IsZero() {
+		t.Fatalf("the record of a wake sessionpipe %s answered from a copy is %+v (read %v), want answered by a copy", lab.Version, rec, ok)
+	}
+	record, err := os.ReadFile(b.askPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, private := range []string{testsessionpipe.StandInCopyID, "Fictional"} {
+		if strings.Contains(string(record), private) {
+			t.Errorf("the wake record keeps %q from sessionpipe %s's result: %s", private, lab.Version, record)
+		}
+	}
+	held, outcome, code, until := WakeHold(dir, target, time.Now().Add(72*time.Hour), time.Hour)
+	if !held || outcome != WakeAnsweredByCopy || code != "" || !until.IsZero() {
+		t.Errorf("three days after a copy answered, the next wake is held %v (%s, %s, until %s), want held as answered by a copy with no time", held, outcome, code, until)
+	}
+	if err := ReleaseCopyHold(dir); err != nil {
+		t.Fatal(err)
+	}
+	if held, outcome, _, _ := WakeHold(dir, target, time.Now(), time.Hour); held {
+		t.Errorf("after a release the next wake is still held (%s)", outcome)
+	}
+	if again := standIn.Received(); len(again) != 2 {
+		t.Errorf("the stand-in agent ran %d turns, want the two wakes and nothing sent to the copy", len(again))
+	}
+}

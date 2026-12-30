@@ -78,12 +78,12 @@ jobs:
           fi
           test -f "$program"
           echo "LOOPTENDER_SESSIONPIPE_PROGRAM=$program" >> "$GITHUB_ENV"
-      - name: Read a fictional session of each harness through the real program, check doctor, a refused wake and a delivered one, in a scratch home
+      - name: Read a fictional session of each harness through the real program, check doctor, a refused wake, a delivered one and one answered by a copy, in a scratch home
         shell: bash
         env:
           LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED: "1"
           LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE: "1"
-          CI_GO_EXPECT_PASS: TestRealProgramTierZeroFileReadsAsEachState TestRealProgramReadsEachHarnessItsFixturesCover TestRealProgramRefusesAWakeWithNoService TestRealProgramDeliversAWakeToAStandInAgent TestDoctorReadsTheRealSessionpipeProgram TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram TestSessionpipeProgramPinIsTheNewestInspectedVersion
+          CI_GO_EXPECT_PASS: TestRealProgramTierZeroFileReadsAsEachState TestRealProgramReadsEachHarnessItsFixturesCover TestRealProgramRefusesAWakeWithNoService TestRealProgramDeliversAWakeToAStandInAgent TestRealProgramAnswersAWakeFromACopy TestDoctorReadsTheRealSessionpipeProgram TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram TestSessionpipeProgramPinIsTheNewestInspectedVersion
           PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
         run: |
           "$PYTHON" scripts/ci-go-test-ran.py go test -v -count=1 -timeout=10m ./internal/adapter/sessionpipe ./internal/adapter/capability ./cmd/looptender -run '^(TestRealProgram|TestDoctorReadsTheRealSessionpipeProgram$|TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram$|TestSessionpipeProgramPinIsTheNewestInspectedVersion$)'
@@ -101,7 +101,7 @@ jobs:
             exit 1
           fi
           grep -F 'names no sessionpipe program' "$log"
-      - name: Control, the control service not allowed, where the doctor state test and the delivered-wake test fail instead of stopping early
+      - name: Control, the control service not allowed, where the doctor state test, the delivered-wake test and the copy test fail instead of stopping early
         shell: bash
         env:
           LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED: "1"
@@ -121,6 +121,13 @@ jobs:
             exit 1
           fi
           grep -F 'a wake delivered through sessionpipe'"'"'s control service was not checked' "$wake"
+          copy="$RUNNER_TEMP/control-no-service-copy.log"
+          if go test -count=1 -timeout=10m ./internal/adapter/sessionpipe -run '^TestRealProgramAnswersAWakeFromACopy$' > "$copy" 2>&1; then
+            cat "$copy"
+            echo "The control passed: a wake answered by a copy through the control service could be skipped unnoticed."
+            exit 1
+          fi
+          grep -F 'a wake answered by a copy through sessionpipe'"'"'s control service was not checked' "$copy"
       - name: Control, the real program writing a tier-1 file, where the reader and doctor tests fail
         shell: bash
         env:

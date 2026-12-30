@@ -59,6 +59,8 @@ func studioSessionpipeWakeOf(w *sessionpipeWakeStatus) *studioSessionpipeWake {
 		out := &studioSessionpipeWake{Held: true, Outcome: w.Outcome, Code: sessionpipe.KnownWakeCode(w.Code), Until: studioTimeOf(w.Until), Text: "the next wake is held"}
 		if out.Until != nil {
 			out.Text = sessionpipeWakeHeldText(out.Outcome, out.Code, *out.Until)
+		} else if out.Outcome == sessionpipe.WakeAnsweredByCopy {
+			out.Text = sessionpipeWakeHeldText(out.Outcome, out.Code, time.Time{})
 		}
 		return out
 	}

@@ -451,7 +451,8 @@ Rules:
     or last headless turn.
   - `sessionpipeWake`: `text`, and for a wake still being answered `since` and
     `forSeconds` in whole minutes, so a running wake changes the snapshot at
-    most once a minute; for a held one `held`, `outcome`, `code` and `until`. A
+    most once a minute; for a held one `held`, `outcome`, `code` and `until`
+    (a wake answered by a copy has `outcome: "copy"` and no `until`). A
     `code` Looptender does not know is sent as `other`
     ([one wake at a time](sessionpipe.md)).
 

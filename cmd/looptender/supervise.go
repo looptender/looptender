@@ -21,6 +21,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/adapter/factory"
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/claim"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -2052,6 +2053,9 @@ func resumeEpisode(stateDir string, episodeHold bool, at time.Time, maxBriefs in
 		st.SkipHandoffOnce = true
 	}
 	if err := runner.ReleaseGrokAuthLatches(stateDir); err != nil {
+		return err
+	}
+	if err := sessionpipe.ReleaseCopyHold(filepath.Join(stateDir, "targets", st.Target())); err != nil {
 		return err
 	}
 	if reflect.DeepEqual(before, st) {

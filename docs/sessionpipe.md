@@ -283,14 +283,67 @@ loop:
     does not guarantee downstream acceptance; encoded-request overflow remains
     unresolved. These are pinned CLI/transport constraints, not provider capacity.
 - **How it is delivered.** A wake runs
-  `sessionpipe ask <harness>:<id> --quiet --text -` with the prompt on stdin,
-  in its own process group. The environment it gets carries no
+  `sessionpipe ask <harness>:<id> --quiet --json --text -` with the prompt on
+  stdin, in its own process group. The environment it gets carries no
   `CLAUDE_CODE_SESSION_ID`, `CODEX_SESSION_ID` or `SESSIONPIPE_ASK_CHAIN`, so
   the wake is never treated as one session asking another.
-  - sessionpipe's background service delivers it the way the session allows: a
-    parked waiter, the next Stop, the session's inbox, or a headless resume.
-  - The command then waits for the agent's whole answer. looptender never reads
-    it: the command's standard output goes to the null device.
+  - The command then waits for the agent's whole answer and prints one result,
+    `{ask_id, session, reply, ms}`. looptender decodes `session` and nothing
+    else ([below](#a-wake-answered-by-a-copy)).
+- **Where it lands.** sessionpipe's background service picks the first way
+  the named session allows. Read from sessionpipe 0.22.1's specification and
+  source (`spec/CONTROL.md` §6 and §13, `packages/cli/src/control/route.ts`
+  and `daemon.ts` at tag v0.22.1); the last two rows were also
+  [run against the real program](testing.md#a-wake-answered-by-a-copy):
+
+  | The named session | The wake |
+  | --- | --- |
+  | Has a `sessionpipe wait` parked in it, or was started with `sessionpipe channel`, and is idle | Goes into the session itself |
+  | Is mid-turn | Lands at its next Stop. looptender sends no wake to a working session, so this happens only when a turn began after the check read idle |
+  | No live process holds it | A headless resume of the session, run by sessionpipe's service |
+  | Claude Code, idle, held by a live process (open in a window), nothing parked in it | **A copy of the session** that sessionpipe makes (`claude -p --resume <id> --fork-session`). The copy answers; the session itself gets nothing until, by sessionpipe's specification, it is told at its next prompt what the copy was asked and answered |
+  | Another harness, idle, in use | Refused. A Codex session written to in the last 90 seconds is refused with `harness` |
+
+  An ask never takes the session's own inbox, which an earlier version of
+  this page listed. Once a session has a copy, sessionpipe sends later
+  messages for it to that copy until the session itself is written to again,
+  and it caps how many copies it makes in a day (`copy_limit`).
+
+<a id="a-wake-answered-by-a-copy"></a>
+
+- **A wake answered by a copy.** looptender asks for one session and never
+  for a copy. When the command's result names another session than the one
+  the loop is configured for, the wake is recorded as answered by a copy:
+  - **What is read.** At most the first 1 KiB of the command's standard
+    output is held in memory, and only up to the end of the `session` value
+    is looked at. The reply is not decoded, kept, logged or shown, and
+    nothing is written to disk. A result with no `session`, with one that is
+    not `<harness>:<id>`, or cut off before it, records the wake as answered,
+    as before: a copy is recorded only from a session the result names.
+  - **What is kept.** The outcome `copy` and when the answer came. The copy's
+    ID is not kept anywhere, so nothing can be sent to it.
+  - **What it holds.** That loop gets no further wake until the session's
+    next turn event after the answer, read by the same rule as
+    [wake spacing](#what-it-reads), or until a person runs
+    `looptender resume` for the loop. Studio and the menu offer Resume only
+    for a loop with a hold of its own, where it releases this one as well.
+    The hold has no time limit. A resume the loop's own thread makes for
+    itself does not release it.
+  - **Where it shows.** Every check records "last wake answered by a copy:
+    …" and sends nothing. `status` prints it on its `wake:` line; its JSON
+    has `sessionpipeWake` with `held` and `outcome: "copy"` and no `until`,
+    as do the dock, the panel and Studio's snapshot. Doctor's `wake` check
+    warns and says what to change.
+  - **What to change.** Use the session yourself, or park a
+    `sessionpipe wait` in it as sessionpipe's documentation describes, so a
+    wake goes into the session. Until then every wake to that session is
+    answered by a copy, and after a release the next one is held again.
+  - **Limits.** The wake counts against `loop.limits.max_sends` like any
+    sent wake. A one-shot `tick` that exits before the answer comes records
+    no outcome, as before. Any other session ID in the result counts, so a
+    Codex session sessionpipe knows under two IDs and answers under the
+    other would be held as well; that was not seen. A build from before this
+    change does not know the outcome `copy` and does not hold on it.
 - **What counts as sent.** Send waits 3 s.
   - **Refused within that time:** the refusal's code is kept, from a fixed set
     (`ask_off`, `folder`, `harness`, `loop`, `busy`, …; anything else counts as
@@ -318,8 +371,8 @@ loop:
 - **One wake at a time.** While the previous wake's command is still running
   (that is, the agent is still answering), the next is not sent.
   - The record, `targets/<id>/sessionpipe-ask.json`, holds the process ID and
-    its start time, when the wake started, how it ended and the refusal code,
-    and no text. Non-regular, oversized, corrupt or future-dated records do not
+    its start time, when the wake started, how it ended, the refusal code and,
+    for a wake a copy answered, when the answer came, and no text or session ID. Non-regular, oversized, corrupt or future-dated records do not
     hold wakes pending. A process ID that now names another process does not count.
   - A check cancelled while an ask is in flight still waits in the background
     to record that ask's final outcome without overwriting any newer wake.
@@ -335,7 +388,9 @@ loop:
   sessionpipe's own `SESSIONPIPE_CONFIG`, `_STATE`, `_SOCKET` and `_DATA`, and
   what Windows needs to run a program. No token, no session identity and no
   test switch. Its standard error is read through a pipe: at most 4 KiB is
-  kept in memory, for the refusal code, and nothing is written to disk.
+  kept in memory, for the refusal code, and nothing is written to disk. Its
+  standard output is read the same way, 1 KiB at most, for the answering
+  session's ID.
 - **What you set up.** In sessionpipe: `sessionpipe ask on`, and the session's
   folder on `sessionpipe control folders`. looptender runs neither; doctor's
   `send` check says when asking is off or the service is not running.
@@ -397,7 +452,7 @@ path was actually run against are 0.18.2 (the [first live run](testing.md#sessio
 and 0.22.1. `adapter check --json` lists them as `inspected`; a version from
 0.18.0 that is not listed was not run.
 
-For 0.22.1, [six tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
+For 0.22.1, [seven tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
 run the sessionpipe program itself in a scratch home, on Linux and Windows in
 CI and on request anywhere:
 
@@ -418,7 +473,11 @@ CI and on request anywhere:
 - a wake is [delivered through its control service](testing.md#a-wake-delivered-to-a-stand-in-agent)
   to a fictional Codex session whose agent is a stand-in program, and the same
   session written to a moment before is refused with `harness`. No provider
-  program runs.
+  program runs;
+- a wake to a fictional Claude Code session that a live process holds is
+  [answered by a copy](testing.md#a-wake-answered-by-a-copy) the control
+  service makes with a stand-in program, and is recorded as answered by a
+  copy; the same session with nothing holding it answers in place.
 
 Between 0.18.6 and 0.22.1 the tier-0 event types, turn-end reasons, attention
 kinds and sequence rule did not change (release notes and

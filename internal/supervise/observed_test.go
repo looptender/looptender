@@ -273,3 +273,36 @@ func TestObservedWakeGateUsesSuppliedResolvedIdentity(t *testing.T) {
 		})
 	}
 }
+
+func TestAWakeAnsweredByACopySendsNoFurtherWakeUntilReleased(t *testing.T) {
+	w := newWorld(t, true, false)
+	w.cfg.Loop.Prompt = "Fictional wake text."
+	w.cfg.Loop.Agent = config.Agent{Adapter: config.SessionpipeAdapter, Provider: config.SessionpipeAdapter, Group: config.SessionpipeAdapter,
+		Sessionpipe: &config.Sessionpipe{Session: "claude-code:example", EventsFile: "/example/events.jsonl", Send: config.SessionpipeSendWakeOnly}}
+	target := filepath.Join(w.dir, "targets", "primary")
+	p := w.primary(decide.Observation{State: decide.Idle})
+	var now time.Time
+	p.onSend = func() {
+		_ = os.MkdirAll(target, 0o700)
+		b, _ := json.Marshal(map[string]any{"startedAt": now, "endedAt": now.Add(time.Minute), "outcome": sessionpipe.WakeAnsweredByCopy})
+		_ = os.WriteFile(filepath.Join(target, "sessionpipe-ask.json"), b, 0o600)
+	}
+	interval := w.cfg.Loop.Progress.MinWakeInterval.Duration
+	for i, at := range []time.Duration{0, 5 * time.Minute, interval + time.Minute, 5 * interval, 72 * time.Hour} {
+		now = t0.Add(at)
+		res := runTick(t, w, now)
+		if len(p.sent) != 1 {
+			t.Fatalf("check %d at +%s: %d wakes, want the one a copy answered and no more (%s: %q)", i, at, len(p.sent), res.Action, res.Reason)
+		}
+		if at > 0 && (res.Action != string(decide.None) || res.Reason != WakeCopyReason) {
+			t.Fatalf("check %d at +%s: %s %q, want nothing sent because a copy answered", i, at, res.Action, res.Reason)
+		}
+	}
+	if err := sessionpipe.ReleaseCopyHold(target); err != nil {
+		t.Fatal(err)
+	}
+	now = t0.Add(73 * time.Hour)
+	if res := runTick(t, w, now); len(p.sent) != 2 {
+		t.Fatalf("after a release: %d wakes, want a second (%s: %q)", len(p.sent), res.Action, res.Reason)
+	}
+}

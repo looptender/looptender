@@ -73,7 +73,12 @@ func (t *tick) observedWake() bool {
 	return t.observedOnly() && t.loop.Agent.WakesObserved()
 }
 
+const WakeCopyReason = "last wake answered by a copy: sessionpipe ran it in a copy of the session it made itself, not in the session; no further wake is sent until the session's next turn or a person resumes this loop, and nothing is ever sent to the copy"
+
 func WakeHoldReason(outcome, code string, until time.Time) string {
+	if outcome == sessionpipe.WakeAnsweredByCopy {
+		return WakeCopyReason
+	}
 	s := "last wake " + outcome
 	if code != "" {
 		s += ": " + code

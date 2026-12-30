@@ -19,7 +19,7 @@ func TestAWakeReachesAnNpmProgram(t *testing.T) {
 	for until := time.Now().Add(20 * time.Second); len(program.Calls(t)) == 0 && time.Now().Before(until); {
 		time.Sleep(50 * time.Millisecond)
 	}
-	want := []string{"ask", harness + ":" + session, "--quiet", "--text", "-"}
+	want := []string{"ask", harness + ":" + session, "--quiet", "--json", "--text", "-"}
 	if calls := program.Calls(t); len(calls) != 1 || !reflect.DeepEqual(calls[0].Args, want) || calls[0].Stdin != "go\nnow" {
 		t.Errorf("calls %q, want %q", calls, want)
 	}
