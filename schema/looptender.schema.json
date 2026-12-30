@@ -476,6 +476,9 @@
                   "network_wait",
                   "child_error",
                   "child_recovery",
+                  "model_switch",
+                  "peer_overdue",
+                  "away",
                   "test"
                 ]
               }
