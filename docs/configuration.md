@@ -83,16 +83,26 @@ A route without a sandbox, or with a read-only one, is not checked unless the lo
 
 #### A state folder that was replaced
 
-Looptender compares the real path of a loop's state folder with the one it knows before every check, before a start, and before it saves a stop or a pause. It knows the folder from the record described above, which keeps its real path, or else from the loop registry. When the path in `state_dir` leads to another folder:
+Looptender compares the real path of a loop's state folder with the one it knows before every check, before a start, and before it saves a stop or a pause. It knows the folder from the loop registry, when the entry names the real path of the folder that `state_dir` leads to, or else from the record described above, which keeps its real path. When the path in `state_dir` leads to another folder:
 
 - No check runs, also when the configuration is unchanged. A daemon keeps waiting and goes on by itself once the path leads to the loop's own folder again, if the loop is not held.
 - `start`, `service install` and a daemon that starts refuse.
 - If the loop's own folder is still at its real path, a stop, a pause and the hold for you are saved there. Otherwise nothing is saved, no turn is ended, and `stop`, `pause` and `status` exit 1 and say where the path leads. While you are away, Looptender sends one notice through its own paired Telegram channel.
 - Nothing is written to the folder the path leads to, because it may be another loop's.
 
-To go on, put the loop's own folder back at that path, then resume if the loop is held.
+- When the loop's own folder is not known and you are not away, no notice is sent. `status` says why the loop does not run.
 
-A link as `state_dir` itself is accepted only when the loop registry has the folder it leads to and the configuration has no record, or when a record already has its real path. Otherwise the loop runs nothing and saves nothing until `state_dir` names the folder itself. A link higher up in the path is accepted when the registry has the same folder. A record made by an earlier build learns the real path at the loop's next check, and only when `state_dir` is a real folder that matches the registry. If you moved the folder yourself, name the new place in `state_dir` and start the loop again. If the loop is registered, also remove its old entry with `looptender registry remove` and add it again; until then checks run, but no real path is learned.
+To go on, put the loop's own folder back at that path, then resume if the loop is held. If the folder that is there now is the loop's own, because you moved it or `state_dir` is a link, register it again. `stop`, `pause` and `status` print these commands with the loop's own ID and paths:
+
+```sh
+looptender registry remove --id ID
+looptender registry add -c /private/example-app/loop/looptender.yaml
+looptender resume -c /private/example-app/loop/looptender.yaml
+```
+
+If the configuration is on record, checks go on after that, but the next `start` still refuses it, because the agent may write the folder it is in. Move it with the `looptender config move` command that `doctor` prints, and start the loop from the copy.
+
+A link as `state_dir` itself is accepted when the loop registry has the real path of the folder it leads to, which is what `looptender registry add`, Studio and an approved handoff store, or when the record already has it. The record then learns it at the next check. An entry that names the link itself, as Studio's coordinator launch and an approved handoff stored it before, does not say which folder is the loop's own: such a loop runs nothing and saves nothing until it is registered again as above. A link higher up in the path is accepted when the registry has the same folder.
 
 On macOS and Linux a stop or a pause is written relative to the folder that was opened and compared, so a folder that is replaced at that moment does not receive it. On Windows it is written by path. A check does not have that protection: a folder replaced while a check is already running is seen at the next one.
 

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -153,9 +154,6 @@ const (
 	recordedDirUnloaded    = "The configuration cannot be loaded, so the loop's state folder on record is used: %s. Repair the file, or put your copy back, before moving it with looptender config move."
 	recordedDirRenamed     = "The configuration names another state folder, so the loop's state folder on record is used: %s. Put state_dir back before starting the loop from a moved copy, or it starts without what is saved here."
 	recordedRoutesUnloaded = "A route file of the configuration cannot be loaded. The state folder the configuration names is used: %s. Repair that file, or put your copy back."
-	recordedDirReplaced    = "The path of the loop's state folder, %s, now leads to another folder, %s, so its own folder is used: %s. No check runs anything until the path leads to it again. Put the loop's own folder back at that path, or name the folder itself in state_dir, before starting the loop."
-	recordedDirLost        = "the path of the loop's state folder, %s, leads to another folder, %s, and the loop's own folder is not in its place or not known. Nothing was written to that other folder. Put the loop's own folder back at that path, or name the folder itself in state_dir, then run this again."
-	stateFolderRefused     = "the path of the loop's state folder, %s, leads to another folder, %s, than the one looptender knows as its own. Put the loop's own folder back at that path, or name the folder itself in state_dir, then run this again."
 	recordedDirRegistered  = " The loop registry names another state folder for this configuration, and nothing is saved there: %s."
 	recordedDirUncertain   = "Looptender's record of this loop's configuration cannot be read, so whether the loop used another state folder before is not known. "
 )
@@ -185,7 +183,7 @@ func lostStateFolder(path string, cfg *config.Config) string {
 		dir = cfg.Loop.StateDir
 	}
 	if f := r.folder(path, dir); f.replaced() && f.own == "" {
-		return fmt.Sprintf(recordedDirLost, f.named, f.leadsTo)
+		return f.where() + ", and the loop's own folder is not in its place or not known. Nothing was written there. " + f.fix()
 	}
 	return ""
 }
@@ -226,7 +224,8 @@ func recordedStateConfig(path string, cfg *config.Config) (*config.Config, strin
 			own.Loop.Name, own.Loop.StateDir = loop, f.own
 			recorded = &own
 		}
-		return recorded, fmt.Sprintf(recordedDirReplaced, f.named, f.leadsTo, f.own)
+		where := f.where()
+		return recorded, strings.ToUpper(where[:1]) + where[1:] + ", so its own folder is used: " + f.own + ". No check runs anything until this is settled. " + f.fix()
 	}
 	if r.unrecorded {
 		return nil, ""
@@ -525,11 +524,9 @@ func recordConfigLocation(e env, cfg *config.Config) {
 	if stale {
 		next.Loop, next.StateDir, next.StateFolder = cfg.Loop.Name, cfg.Loop.StateDir, ""
 	}
-	if next.StateFolder == "" {
-		if _, err := os.Stat(next.StateDir); err == nil {
-			if f := stateFolderOf(cfg.Path(), &next, next.StateDir); f.known {
-				next.StateFolder, stale = f.own, stale || r != nil
-			}
+	if _, err := os.Stat(next.StateDir); err == nil {
+		if f := stateFolderOf(cfg.Path(), &next, next.StateDir); f.known && f.own != next.StateFolder {
+			next.StateFolder, stale = f.own, stale || r != nil
 		}
 	}
 	for _, f := range locateConfig(cfg).writable {
@@ -559,6 +556,8 @@ func holdChangedConfig(e env, r *configRecord, path, loop, stateDir string, leas
 	if stateDir == "" {
 		e.errf("%s", r.note())
 		if r.replaced {
+			f := r.folder(path, r.StateDir)
+			e.errf("%s. %s", f.where(), f.fix())
 			noticeLostStateFolder(e.ctx, path, loop)
 		}
 		return exitSkipped

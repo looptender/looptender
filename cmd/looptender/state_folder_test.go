@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -319,5 +320,189 @@ func TestAStopIsNeverSavedInAFolderThatTakesThePlaceOfTheLoopsOwn(t *testing.T) 
 	}
 	if saved > 0 && !holdsOf(t, own).Stop {
 		t.Error("a stop was reported as saved and is not in the loop's own folder")
+	}
+}
+
+func printedCommands(t *testing.T, text string) [][]string {
+	t.Helper()
+	var commands [][]string
+	for line := range strings.Lines(text) {
+		rest, ok := strings.CutPrefix(line, "  "+initCommandPrefix()+" ")
+		if !ok {
+			continue
+		}
+		out, err := exec.Command("/bin/sh", "-c", "printf '%s\\n' "+rest).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := strings.Split(strings.TrimSpace(string(out)), "\n")
+		if !slices.ContainsFunc(commands, func(c []string) bool { return slices.Equal(c, args) }) {
+			commands = append(commands, args)
+		}
+	}
+	return commands
+}
+
+func linkedLoop(t *testing.T, resolved bool) *runningTurn {
+	t.Helper()
+	r := newRunningTurn(t, state.Primary, codexStandIn)
+	r.kill(t)
+	link := filepath.Join(r.fixture.dir, "linked")
+	leadTo(t, link, r.dir)
+	nameStateDir(t, r.cfg, link)
+	r.reg = filepath.Join(t.TempDir(), "registry")
+	t.Setenv(registryDirEnv, r.reg)
+	if resolved {
+		if code, out, errs := registryRun(t, r.reg, "add", "-c", r.cfg); code != exitOK {
+			t.Fatal(out, errs)
+		}
+	} else if _, err := registry.Add(r.reg, "example-loop", r.cfg, link); err != nil {
+		t.Fatal(err)
+	}
+	recordedBeforeAnEdit(t, r.cfg, link, configChangedNote)
+	recordAsLoaded(t, r.cfg)
+	return r
+}
+
+func TestALinkedStateFolderAddedToTheRegistryRunsAndIsLearned(t *testing.T) {
+	r := linkedLoop(t, true)
+	if code, text := r.stop("tick"); code != exitOK || holdsOf(t, r.dir).AwaitingUser {
+		t.Fatalf("%d %s", code, text)
+	}
+	own, err := canonicalFuturePath(r.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := loadConfigRecord(r.cfg).StateFolder; got != own {
+		t.Errorf("learned %q, want %q", got, own)
+	}
+	if code, text := r.stop("stop"); code != exitOK || !holdsOf(t, r.dir).Stop {
+		t.Errorf("%d %s", code, text)
+	}
+}
+
+func TestThePrintedCommandsEndTheHoldOfALinkedStateFolder(t *testing.T) {
+	for _, recorded := range []bool{true, false} {
+		name := "with a record"
+		if !recorded {
+			name = "without a record"
+		}
+		t.Run(name, func(t *testing.T) {
+			r := linkedLoop(t, false)
+			if !recorded {
+				forgetRecord(t, r.cfg)
+			}
+			before := folderContents(t, r.dir)
+			for _, args := range [][]string{{"stop"}, {"stop", "--immediately"}, {"pause"}} {
+				code, text := r.stop(args...)
+				if code != exitFailed || !strings.Contains(text, "was not saved: the path of the loop's state folder") || !strings.Contains(text, "Nothing was written there") {
+					t.Errorf("%v: %d %s", args, code, text)
+				}
+			}
+			if folderContents(t, r.dir) != before {
+				t.Error("something was written")
+			}
+			_, text := r.stop("status")
+			commands := printedCommands(t, text)
+			if len(commands) != 3 {
+				t.Fatalf("%q in %s", commands, text)
+			}
+			if strings.Contains(text, "looptender config move") != recorded {
+				t.Errorf("config move is named: %v in %s", !recorded, text)
+			}
+			for _, args := range commands {
+				var out, errs bytes.Buffer
+				if code := run(t.Context(), args, &out, &errs); code != exitOK {
+					t.Fatalf("%q: %d %s %s", args, code, out.String(), errs.String())
+				}
+			}
+			if code, text := r.stop("tick"); code != exitOK || holdsOf(t, r.dir).AwaitingUser {
+				t.Errorf("%d %s", code, text)
+			}
+			if code, text := r.stop("stop"); code != exitOK || !holdsOf(t, r.dir).Stop {
+				t.Errorf("%d %s", code, text)
+			}
+			for _, command := range []string{"doctor", "status"} {
+				if _, text := r.stop(command); recorded && !strings.Contains(text, initCommandPrefix()+" config move -c "+commandQuote(r.cfg)) {
+					t.Errorf("%s does not print the config move command: %s", command, text)
+				}
+			}
+		})
+	}
+}
+
+func TestAStateFolderMessageNamesEachPathOnce(t *testing.T) {
+	r := newRunningTurn(t, state.Primary, codexStandIn)
+	r.kill(t)
+	recordedBeforeAnEdit(t, r.cfg, r.dir, configChangedNote)
+	recordAsLoaded(t, r.cfg)
+	recordsStateFolder(t, r, r.dir)
+	parent, err := canonicalFuturePath(r.fixture.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for named, leadsTo := range map[string]string{filepath.Join(parent, "a"): filepath.Join(parent, "a"), filepath.Join(parent, "b"): stateFolderUnfollowed} {
+		if where := (stateFolder{named: named, leadsTo: leadsTo}).where(); strings.Count(where, named) != 1 || strings.Contains(where, "leads to") {
+			t.Error(where)
+		}
+	}
+}
+
+func TestASaveNeverGoesByPathWhenTheFolderIsGoneForAMoment(t *testing.T) {
+	r, fresh := newRunningTurn(t, state.Primary, codexStandIn), freshLoopFolder(t)
+	r.kill(t)
+	own, err := canonicalFuturePath(r.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aside := setAside(t, own)
+	go func() {
+		time.Sleep(10 * time.Millisecond)
+		os.Symlink(fresh, own)
+	}()
+	if _, err := saveHoldIn(own, 1<<20, nil, func(f *control.File) error { f.Stop = true; return nil }); err == nil {
+		t.Error("the stop was reported as saved")
+	}
+	if holdsOf(t, fresh).Stop || holdsOf(t, aside).Stop {
+		t.Error("the stop was saved in another folder")
+	}
+}
+
+func TestStudioRegistersTheFolderAStateDirLeadsTo(t *testing.T) {
+	r := newRunningTurn(t, state.Primary, codexStandIn)
+	r.kill(t)
+	link := filepath.Join(r.fixture.dir, "linked")
+	leadTo(t, link, r.dir)
+	nameStateDir(t, r.cfg, link)
+	reg := filepath.Join(t.TempDir(), "registry")
+	if err := studioCoordinatorRegister(&panelChanges{registry: reg}, mustLoad(t, r.cfg), r.cfg); err != nil {
+		t.Fatal(err)
+	}
+	own, err := canonicalFuturePath(r.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := registry.Load(reg)
+	if err != nil || len(entries.Entries) != 1 || entries.Entries[0].StateDir != own {
+		t.Errorf("%+v %v, want %s", entries, err, own)
+	}
+}
+
+func TestTheFolderOnRecordIsKnownByItsRealPathToo(t *testing.T) {
+	r, fresh := newRunningTurn(t, state.Primary, codexStandIn), freshLoopFolder(t)
+	r.kill(t)
+	recordedBeforeAnEdit(t, r.cfg, r.dir, configChangedNote)
+	own := recordsStateFolder(t, r, r.dir)
+	setAside(t, own)
+	leadTo(t, own, fresh)
+	real, err := canonicalFuturePath(fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := loadConfigRecord(r.cfg).folder(r.cfg, own); f.own == real || !f.replaced() {
+		t.Errorf("%+v", f)
+	}
+	if inItsOwnParent(own, real) {
+		t.Error("a folder that is not a link was taken for another one")
 	}
 }
