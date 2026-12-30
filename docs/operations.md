@@ -1490,7 +1490,7 @@ Besides the refusals above, it refuses and changes nothing:
 
 If the record is written but the saved conversation is not removed, because the removal failed or the command was interrupted between the two steps, the reset is unfinished: the command reports it when it can, and until `session reset` is run again every check and send on that target fails closed with an error that says to run it again. The second run finishes the removal and reports the conversation it removed (`hadSession: true`). A target with a saved conversation and no recorded turn is reset by removing the conversation alone.
 
-After a reset, an [assignment review](assignments.md#review-a-selected-antigravity-runner-unreleased) of that target reports no observed conversation until the next turn, where before it would have named the discarded one.
+After a reset, an [assignment review](assignments.md#review-a-selected-antigravity-runner-unreleased) of that target reports no observed conversation until the next turn, where before it would have named the discarded one. While a reset is unfinished (its record is written and the conversation is still saved), or its record cannot be read, the assignment review and the permission history in `status` both report the turn's records as unavailable instead of showing a permission request they had recorded; finishing the reset brings the permission history back.
 
 A build older than this change does not read `acp-session-reset.json`. Going back to an older build after a reset, before the new conversation's first turn has been recorded, may resume the old conversation: the older build restores it from the last turn's records.
 
