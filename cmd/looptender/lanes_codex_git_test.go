@@ -74,6 +74,33 @@ func TestCodexLanesWithLaneGit(t *testing.T) {
 	if strings.Contains(out, "Sandbox         workspace-write") || code != exitFailed || recorded() {
 		t.Fatalf("review or answer: %d\n%s", code, out)
 	}
+	localServices := []string{
+		"lanes can reach any network address\n",
+		"the local services of your user on this computer, including this account's\n",
+		"stored logins and Looptender's router when it is on\n",
+	}
+	if strings.Contains(out, "local services") {
+		t.Fatalf("review with network off names local services:\n%s", out)
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--lane-git", "--lane-network", "on"}, "Network         on: lanes"},
+		{nil, "Network         where a route's configuration turns it on, lanes"},
+	} {
+		lanesEnableAnswer = strings.NewReader("n\n")
+		code, out, _ := cli(append(append([]string(nil), enable...), c.args...)...)
+		review, _, asked := strings.Cut(out, "Enable lanes for example-coordinator?")
+		for _, want := range append([]string{c.want}, localServices...) {
+			if !asked || !strings.Contains(review, want) {
+				t.Fatalf("%v: review before the question lacks %q:\n%s", c.args, want, out)
+			}
+		}
+		if code != exitFailed || recorded() {
+			t.Fatalf("%v: declined review: %d", c.args, code)
+		}
+	}
 	lanesEnableAnswer = strings.NewReader("y\n")
 	if code, out, errs := cli(append(append([]string(nil), enable...), "--lane-git")...); code != exitOK || !strings.Contains(out, "lane Git on, lane network off") {
 		t.Fatalf("enable: %d %s %s", code, out, errs)

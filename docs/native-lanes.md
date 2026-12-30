@@ -41,6 +41,9 @@ Lanes for loop example-coordinator
                   For a recommendation, run looptender lanes codex-profile --coordinator -c CONFIG
   Routes          primary (codex, example-model)
   Sandbox         workspace-write, network as each route's Codex configuration sets it
+  Network         where a route's configuration turns it on, lanes can reach any network address
+                  and the local services of your user on this computer, including this account's
+                  stored logins and Looptender's router when it is on
   A lane writes   its worktree; its handoff folder; temporary folders (/tmp, $TMPDIR);
                   and any writable folders your own Codex configuration adds
   Your config     not read by Looptender: its writable roots, MCP servers, trusted projects
@@ -175,7 +178,22 @@ The review then shows the exact rules in place of the sandbox lines:
 ```
 
 - Lane Git is for Codex lanes only. `--lane-network on` (with `--lane-git`)
-  lets lanes reach any network address; it is off by default. Enabling again
+  lets lanes reach any network address; it is off by default. Network on is
+  not limited to the internet: it also lets a lane reach the local services
+  of your user on this computer, including this account's stored logins (on
+  macOS, the Keychain) and Looptender's router when it is on. The review says
+  so before you answer:
+
+  ```text
+  Network         on: lanes can reach any network address
+                  and the local services of your user on this computer, including this account's
+                  stored logins and Looptender's router when it is on
+  ```
+
+  Without `--lane-git`, network is what each route's own Codex configuration
+  sets, and the same applies where it is on. Turn it on only for lanes you
+  would trust with those logins. Off does not hide login files: Codex's
+  sandbox lets a lane read files anywhere your user can. Enabling again
   without `--lane-git` turns it off for new lanes. Lanes already spawned keep
   their repository and profile.
 - At spawn Looptender refuses a shallow or partial source repository, a
