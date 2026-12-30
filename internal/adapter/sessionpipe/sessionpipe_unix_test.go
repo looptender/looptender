@@ -64,3 +64,31 @@ func TestObserveRefusesAFileOthersCanWrite(t *testing.T) {
 		t.Fatalf("a file only its owner can write: %v", err)
 	}
 }
+
+func TestLimitsFileOthersCanReadIsNotRead(t *testing.T) {
+	f := newLimitsFixture(t, harness)
+	f.both(harness, "session.started", 1, t0, nil, nil)
+	f.both(harness, "turn.started", 2, t0.Add(time.Second), nil, nil)
+	f.both(harness, "turn.ended", 3, t0.Add(2*time.Second), map[string]any{"reason": "error"}, map[string]any{"reason": "error", "error": "rate_limit"})
+	for _, mode := range []os.FileMode{0o644, 0o640, 0o604, 0o620, 0o602, 0o660} {
+		if err := os.Chmod(f.limits, mode); err != nil {
+			t.Fatal(err)
+		}
+		o := f.observe(t0.Add(3 * time.Second))
+		if !errors.Is(f.a.limitsErr, ErrLimitsOpenToOthers) || o.ErrorClass != "unknown" {
+			t.Errorf("mode %o: the limits file was %v and the class %q, want it refused and the class unknown", mode, f.a.limitsErr, o.ErrorClass)
+		}
+		if _, err := CheckLimitsFile(f.limits); !errors.Is(err, ErrLimitsOpenToOthers) {
+			t.Errorf("mode %o: CheckLimitsFile: %v", mode, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, LimitsStateFile)); !os.IsNotExist(err) {
+		t.Fatalf("a refused limits file left a record: %v", err)
+	}
+	if err := os.Chmod(f.limits, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if o := f.observe(t0.Add(4 * time.Second)); f.a.limitsErr != nil || o.ErrorClass != "rate_limit" {
+		t.Fatalf("a private limits file: %v, class %q", f.a.limitsErr, o.ErrorClass)
+	}
+}

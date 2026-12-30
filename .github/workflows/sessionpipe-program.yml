@@ -78,14 +78,14 @@ jobs:
           fi
           test -f "$program"
           echo "LOOPTENDER_SESSIONPIPE_PROGRAM=$program" >> "$GITHUB_ENV"
-      - name: Read a fictional session through the real program, check doctor and a refused wake, in a scratch home
+      - name: Read a fictional session through the real program, check doctor, a refused wake and the opt-in tier-1 limits file, in a scratch home
         shell: bash
         env:
           LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED: "1"
-          CI_GO_EXPECT_PASS: TestRealProgramTierZeroFileReadsAsEachState TestRealProgramRefusesAWakeWithNoService TestDoctorReadsTheRealSessionpipeProgram TestSessionpipeProgramPinIsTheNewestInspectedVersion
+          CI_GO_EXPECT_PASS: TestRealProgramTierZeroFileReadsAsEachState TestRealProgramRefusesAWakeWithNoService TestRealProgramTierOneFileGivesTheLimitAndNothingElse TestDoctorReadsTheRealSessionpipeProgram TestDoctorReadsTheRealTierOneSink TestSessionpipeProgramPinIsTheNewestInspectedVersion
           PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
         run: |
-          "$PYTHON" scripts/ci-go-test-ran.py go test -v -count=1 -timeout=10m ./internal/adapter/sessionpipe ./internal/adapter/capability ./cmd/looptender -run '^(TestRealProgram|TestDoctorReadsTheRealSessionpipeProgram$|TestSessionpipeProgramPinIsTheNewestInspectedVersion$)'
+          "$PYTHON" scripts/ci-go-test-ran.py go test -v -count=1 -timeout=10m ./internal/adapter/sessionpipe ./internal/adapter/capability ./cmd/looptender -run '^(TestRealProgram|TestDoctorReadsTheRealSessionpipeProgram$|TestDoctorReadsTheRealTierOneSink$|TestSessionpipeProgramPinIsTheNewestInspectedVersion$)'
       - name: Control, no program named, where the same tests fail instead of being skipped
         shell: bash
         env:
@@ -100,7 +100,7 @@ jobs:
             exit 1
           fi
           grep -F 'names no sessionpipe program' "$log"
-      - name: Control, the real program writing a tier-1 file, where the reader and doctor tests fail
+      - name: Control, the real program writing a tier-1 file where tier 0 is read, where the reader and doctor tests fail
         shell: bash
         env:
           LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED: "1"
@@ -115,3 +115,18 @@ jobs:
           fi
           grep -F 'above tier 0' "$log"
           grep -F 'sends tier 1' "$log"
+      - name: Control, the real program writing the opt-in limits file at tier 2, where the limits reader and doctor tests fail
+        shell: bash
+        env:
+          LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED: "1"
+          LOOPTENDER_SESSIONPIPE_PROGRAM_LIMITS_TIER: "2"
+        run: |
+          set -uo pipefail
+          log="$RUNNER_TEMP/control-limits-tier-two.log"
+          if go test -count=1 -timeout=10m ./internal/adapter/sessionpipe ./cmd/looptender -run '^(TestRealProgramTierOneFileGivesTheLimitAndNothingElse|TestDoctorReadsTheRealTierOneSink)$' > "$log" 2>&1; then
+            cat "$log"
+            echo "The control passed: the tests did not notice a limits file above tier 1 from the real program."
+            exit 1
+          fi
+          grep -F 'above tier 1' "$log"
+          grep -F 'sends tier 2' "$log"

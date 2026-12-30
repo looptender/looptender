@@ -11,7 +11,9 @@ The release has two separate sessionpipe integrations:
   observes one agent session that sessionpipe reports, from a tier-0 file sink
   the person adds. By default the session is observed, never woken.
   [Explicit `wake_only`](#waking-an-observed-session-opt-in) is separate;
-  observation alone never sends, re-prompts or stops it.
+  observation alone never sends, re-prompts or stops it. A loop may also opt
+  in to [reading limits from a second, tier-1 file](#limits-from-a-tier-1-file-opt-in);
+  nothing but the usage windows and a turn's error class is decoded from it.
 - **OUT, reporting:** opt-in reports to a receiver the person runs, described
   from [Setup](#setup) on. The report format is not a supervision adapter. It
   cannot observe, wake, send to, stop or own an agent session, answer a hold, or
@@ -118,7 +120,7 @@ lines of the one configured session and, of those, only these:
 | `session.started` | idle unless an unresolved permission, question or elicitation still waits on a person |
 | `turn.started`, `session.heartbeat` | active (a heartbeat arrives at most once a minute while a turn runs) |
 | `turn.ended` with reason `stop` or `interrupt` | idle, with the `background` count it reports |
-| `turn.ended` with reason `error`, `attention.needed` of kind `error` | error, of class unknown |
+| `turn.ended` with reason `error`, `attention.needed` of kind `error` | error, of class unknown (a loop that opted in to [limits](#limits-from-a-tier-1-file-opt-in) may read the turn's class) |
 | `attention.needed` of kind `permission`, `question` or `elicitation` | waiting on a person, until `attention.cleared` or the session's next turn event |
 | `attention.needed` of kind `idle` | idle |
 | `session.ended`, `session.forgotten` | gone: the loop holds for a person |
@@ -188,10 +190,13 @@ lines of the one configured session and, of those, only these:
   read saved records only and do not reobserve events or send commands. Identity
   association does not authenticate the sender or the directory-scoped ask's
   historical identity; the ordinary multi-sender limitation still applies.
-- **Tier 0 only.** Every line must say tier 0 and protocol 1. One that does not
-  makes the whole file unreadable for this loop until it is replaced: a higher
-  tier carries words and paths. A line over 64 KiB or that is not JSON is
-  skipped.
+- **Tier 0 only, in the events file.** Every line of the events file must say
+  tier 0 and protocol 1. One that does not makes the whole file unreadable for
+  this loop until it is replaced: a higher tier carries words and paths. A line
+  over 64 KiB or that is not JSON is skipped. This holds for every loop,
+  including one that opted in to [limits](#limits-from-a-tier-1-file-opt-in):
+  tier-1 lines are read only from the separate limits file, and only two things
+  are decoded from them.
 - **Only a regular file only you can write.** The path is checked before it is
   opened, following a link: a FIFO, device or directory is refused without
   being opened, so a check never waits on it, and on Unix the open does not
@@ -345,6 +350,126 @@ loop:
   Add `send: wake_only` only once every supervisor of the loop runs a build
   that has it; to go back, remove the line first.
 
+<a id="limits-from-a-tier-1-file-opt-in"></a>
+
+### Limits from a tier-1 file (opt-in)
+
+Tier 0 says that a turn ended in error, not why, and carries no usage. A
+person may opt in, per loop, to a second file sink at tier 1, kept separate
+from the tier-0 events file:
+
+```yaml
+loop:
+  adapter: sessionpipe
+  sessionpipe:
+    session: claude-code:8c132906-8c3f-4814-870a-afc3d05e1d2e
+    events_file: sessionpipe/events.jsonl
+    limits_file: sessionpipe/limits.jsonl
+```
+
+Create the file yourself first, private to your account, then add the sink
+once at this computer's terminal. sessionpipe creates a file sink's file
+readable by other users; it keeps the mode of a file that already exists.
+
+```sh
+install -m 600 /dev/null /absolute/path/to/sessionpipe/limits.jsonl
+sessionpipe sink add file:/absolute/path/to/sessionpipe/limits.jsonl --tier 1 --name looptender-limits
+```
+
+**What a tier-1 file holds.** For every session on this computer: tool names,
+changed file paths, error text, the words of permission requests and the start
+of what an ask asked, beside everything tier 0 has. That is the cost of this
+opt-in: those words are on disk in a file looptender opens.
+
+**What looptender decodes from it.** Of the configured session's lines, and
+nothing else:
+
+| Tier-1 field | Used for |
+| --- | --- |
+| `turn.ended` `data.error`, the harness's own class of an errored turn | Looked up in a fixed table (below). The string is compared and never kept; a class that is not in the table leaves nothing behind |
+| `limits.observed` `data.windows`: each window's `id`, `used_percent`, `resets_at` and `window_minutes` | Telling that a window is spent (100 percent or more) and when it resets |
+
+It also reads the envelope words the tier-0 reader reads (protocol, type, time,
+tier, harness name, session id and sequence) and a turn end's `reason`, to know
+which session and which turn a line belongs to. Every other field, including
+`plan`, `account_id`, tool names, paths, messages, prompts and the error text
+of a tool, is dropped unparsed: it is never decoded, kept, logged or shown.
+The reader's record, `targets/<id>/sessionpipe-limits.json` (owner-only),
+holds its position in the file, the mapped class of the last errored turn with
+that turn's time, and the last reading's windows.
+
+**The class table.** A class maps only for the harness that sends it, and only
+as written:
+
+| Harness | Class sessionpipe carries | Reads as |
+| --- | --- | --- |
+| Claude Code | `rate_limit` | rate_limit |
+| Claude Code | `authentication_failed` | auth |
+| Codex | `usage_limit_exceeded` | rate_limit |
+| Codex | `server_overloaded` | overloaded |
+| Codex | `unauthorized` | auth |
+| Codex | `cyber_policy` | restricted |
+
+Anything unlisted, any other harness, and a class that is not a plain string
+stay `unknown`, which triggers nothing. Claude Code reports no refusal or
+policy class in a turn's error, so a declined Claude Code turn still reads as
+unknown or as finished.
+
+**What a known limit changes.** An observed loop still has no fallbacks, routes
+or switch-back, so a limit never moves it. A limit gives two things:
+
+- *The wait and the reset time.* An errored turn of class rate_limit, with a
+  spent window whose reset is ahead, is recorded as a limit wait: the reason
+  reads "at a usage limit that resets in …". With no spent window in the session's last reading,
+  the reset time is unknown and the reason says so.
+- *No wake into a limit.* With `send: wake_only`, a session that is between
+  turns while its last reading shows a spent window is not woken until that
+  window's reset. A turn that ended well after the reading, or a later reading
+  with room, clears this.
+
+A reset more than 35 days ahead is not believed. When several windows are
+spent, the latest reset counts.
+
+**A declined turn holds for a person.** A class the table maps to restricted or
+refused holds the loop for a person at once. The session is not woken or
+re-prompted for it, and it is never read as a limit, whatever the usage windows
+say. After a person's resume a restricted turn is left alone until the session
+moves on. A restriction is recorded for the provider name `sessionpipe`, as any
+route's restriction is recorded for its provider, so other `wake_only` observed
+loops on this device hold until a person clears it.
+
+**What is refused.**
+
+- A limits file that says anything above tier 1, or another protocol, on any
+  line: it is not read until it is replaced. Tier 2 and 3 carry prompts and
+  replies.
+- On Unix, a limits file that group or other users can read or write: it is not
+  read, and [doctor](#doctor) reports an error, not a warning. On Windows mode
+  bits do not say who can read a file, so a check does not refuse one and
+  doctor reports the DACL check and cannot confirm the file is private.
+- The same path as `events_file`.
+
+When the limits file is missing, refused or not yet caught up, the loop reads
+exactly as a loop that did not opt in: tier-0 state, every error of class
+unknown. Doctor says which.
+
+**Limits of it.**
+
+- Only the configured session's own lines are used. sessionpipe writes a
+  Claude Code usage reading at most once a minute for each account folder,
+  under whichever session's status line produced it, and needs its status line
+  installed to produce any. A reading reported under another session is not
+  used, so a session can be at a limit with no reset time known.
+- Codex reports a failed turn only at the person's next prompt.
+- Claude Code's class words were run through the real sessionpipe program with
+  fictional hook events. No real limited turn of either harness has been
+  observed, and the Codex classes are fixture-tested only.
+- Usage windows are not recorded as usage readings, shown in Studio, or used
+  for planning.
+- A build from before this change refuses a configuration with `limits_file`,
+  as with `send`: add it only once every supervisor of the loop runs a build
+  that has it, and remove the line first to go back.
+
 ### Doctor
 
 `doctor` runs only `sessionpipe --version`, `sessionpipe status --json`, `sessionpipe ask status` (with `send: wake_only`), and `sessionpipe pool --json` (for `claude-code` targets), and prints none of their raw outputs, account names or emails, the events file's path, or anything in it. The checks
@@ -361,7 +486,8 @@ run in setup order, and the last, `next`, names the first one that failed
 | `agent.<id>.sink` | no file sink writes the events file, or it sends above tier 0 (warning when it is paused) |
 | `agent.<id>.pool` | for `claude-code` only: `sessionpipe pool --json` shows the pool is on with its listener down (`error`, since pointed sessions get connection refused), or listening with all accounts limited, in error, or empty (`warning`). Counts and sanitized earliest reset only; no account labels, emails, UUIDs, paths or tokens are kept |
 | `agent.<id>.events_file` | the file is missing (a warning when the sink is set up and only no event was written yet) or not a regular file, or other users can write it (warning when they can read it). Windows reports the DACL check instead of mode bits |
-| `agent.<id>.limits` | never: it says usage and error classes are not read |
+| `agent.<id>.limits_sink` | with `limits_file` only: no file sink writes the limits file, or it sends tier 0 (no limits) or above tier 1 (prompts and replies; refused). Warning when it is paused |
+| `agent.<id>.limits` | without `limits_file`, never: it says usage and error classes are not read. With it: the limits file is missing (a warning when the sink is set up), is not a regular file, or, on Unix, can be read or written by group or other users. That last one is an error, where the tier-0 events file gets a warning: looptender refuses the file. Windows reports the DACL check instead of mode bits and cannot confirm the file is private |
 | `agent.<id>.next` | some step above needs attention: it repeats that step's fix |
 
 Without the `sessionpipe` command, doctor warns and still checks the file.
@@ -376,7 +502,7 @@ path was actually run against are 0.18.2 (the [first live run](testing.md#sessio
 and 0.22.1. `adapter check --json` lists them as `inspected`; a version from
 0.18.0 that is not listed was not run.
 
-For 0.22.1, [three tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
+For 0.22.1, [five tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
 run the sessionpipe program itself in a scratch home, on Linux and Windows in
 CI and on request anywhere:
 
@@ -384,7 +510,13 @@ CI and on request anywhere:
   waiting on a person, error and gone;
 - doctor reads its `--version`, `status --json`, `ask status` and `pool --json`;
 - a wake it refuses because no background service runs is recorded as
-  `no_daemon`.
+  `no_daemon`;
+- with a second sink at tier 1, its `limits.observed` and `turn.ended` lines
+  read as an idle session at a spent window, an errored turn at a limit with
+  its reset time, and an errored turn of an unlisted class as unknown, while
+  the records keep no tool name, path, message or folder from that file;
+- doctor reads that tier-1 sink, and a limits file created private stays
+  private once sessionpipe writes to it.
 
 Between 0.18.6 and 0.22.1 the tier-0 event types, turn-end reasons, attention
 kinds and sequence rule did not change (release notes and
@@ -398,10 +530,12 @@ Code, a delivered wake, and sessionpipe's background service remain unverified.
 
 ### Not in this slice
 
-- **Error classes and usage.** sessionpipe sends a turn's error class and its
-  usage windows only at tier 1, which also carries tool names, file paths and
-  the attention message. So every error is unknown, and no limit or reset is
-  read. Reading them needs sessionpipe to offer those words or numbers at tier 0.
+- **Error classes and usage without the opt-in.** sessionpipe sends a turn's
+  error class and its usage windows only at tier 1, which also carries tool
+  names, file paths and the attention message. So for a loop that did not opt
+  in to [limits](#limits-from-a-tier-1-file-opt-in), every error is unknown and
+  no limit or reset is read. Reading them from tier 0 needs sessionpipe to
+  offer those words or numbers there.
 - **Nudges, re-prompts, stop and takeover.** Only the opt-in idle wake above
   is sent through the existing bounded ask path. This adapter exposes no
   cancel, queued nudge, re-prompt or account/session takeover. These are

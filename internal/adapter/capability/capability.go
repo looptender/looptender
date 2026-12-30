@@ -81,8 +81,8 @@ var Adapters = []Adapter{
 		Files:  []string{"internal/adapter/process/process.go"},
 		Inputs: []string{"AwaitingInput", "Background", "ErrorClass", "Evidence", "Gone", "Queued", "State"}},
 	{ID: "sessionpipe", Title: "Sessionpipe (observed)", Registered: true,
-		Files:  []string{"internal/adapter/sessionpipe/sessionpipe.go"},
-		Inputs: []string{"AwaitingInput", "Background", "ErrorClass", "ErrorTurn", "Evidence", "Gone", "State"}},
+		Files:  []string{"internal/adapter/sessionpipe/sessionpipe.go", "internal/adapter/sessionpipe/limits.go"},
+		Inputs: []string{"AwaitingInput", "Background", "ErrorClass", "ErrorTurn", "Evidence", "Gone", "IdleUsageLimit", "LimitWindow", "ResetUnknown", "ResetsAt", "State"}},
 	{ID: "custom", Title: "Agent defined in configuration", Registered: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/definition.go", "internal/adapter/runner/spec.go"},
 		Inputs: []string{"DeferredInteraction", "ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt"}},
@@ -424,11 +424,13 @@ var customCells = map[string]Cell{
 }
 
 const (
-	spTest     = "internal/adapter/sessionpipe/sessionpipe_test.go"
-	spDoc      = "docs/sessionpipe.md#observed-sessions"
-	spDecide   = "internal/decide/observed_test.go"
-	spConfig   = "internal/config/sessionpipe_test.go"
-	spObserved = "Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only)."
+	spTest       = "internal/adapter/sessionpipe/sessionpipe_test.go"
+	spDoc        = "docs/sessionpipe.md#observed-sessions"
+	spLimitsDoc  = "docs/sessionpipe.md#limits-from-a-tier-1-file-opt-in"
+	spLimitsTest = "internal/adapter/sessionpipe/limits_test.go"
+	spDecide     = "internal/decide/observed_test.go"
+	spConfig     = "internal/config/sessionpipe_test.go"
+	spObserved   = "Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only)."
 )
 
 var (
@@ -437,8 +439,8 @@ var (
 	sessionpipeCells = map[string]Cell{
 		"observe":          {Yes, Fixture, "A tier-0 sessionpipe file sink the person adds: the session's turn, heartbeat, attention and session events, from an allowlist of types and protocol words. A line above tier 0 makes the file unreadable until it is replaced. Silence past stale_after is unknown, never idle. Titles, folders and every other field are never kept.", []Ref{t(spTest, "TestObserveTierZeroLifecycle"), t(spTest, "TestObserveSilenceIsUnknown"), t(spTest, "TestObserveRefusesAboveTierZero"), t(spTest, "TestObserveKeepsNoText")}},
 		"turn_end":         {Missing, None, "Tier 0 gives no reason beyond stop, interrupt and error, so a refused turn can read as stopped.", nil},
-		"error_classes":    {Missing, Fixture, "Tier 0 says that a turn ended in error, not why, so every error is unknown. sessionpipe sends the class only at tier 1.", []Ref{t(spTest, "TestErrorTurnHasNoClass")}},
-		"restricted":       {Missing, None, "Tier 0 carries no error class.", nil},
+		"error_classes":    {Partial, Fixture, "Off unless a person opts in. Tier 0 says that a turn ended in error, not why, so every error is unknown. With `sessionpipe.limits_file`, a second, separate tier-1 file sink, the harness's own class of an errored turn is looked up in a fixed table per harness: Claude Code `rate_limit` and `authentication_failed`; Codex `usage_limit_exceeded`, `server_overloaded`, `unauthorized` and `cyber_policy`. Any other class, and any other harness, stays unknown. The session's own usage windows give the reset time; without a spent window the reset is unknown. A known limit gives the wait and the reset time and stops wakes into it; the loop still has no fallbacks. No other tier-1 field is decoded or kept. The Claude Code path is also run against the real program; the Codex classes are fixtures only.", []Ref{t(spTest, "TestErrorTurnHasNoClass"), t(spLimitsTest, "TestHarnessClassTable"), t(spLimitsTest, "TestTierOneFileGivesTheClassOfTheErroredTurn"), t(spLimitsTest, "TestIdleSessionAtASpentWindowReadsAsAtALimit"), t(spLimitsTest, "TestLimitsFileAboveTierOneIsNotRead"), t(spDecide, "TestObservedLimitWaitsAndDeclinedTurnsHold"), d(spLimitsDoc)}},
+		"restricted":       {Partial, Fixture, "Only with `sessionpipe.limits_file`. A class the table maps to restricted or refused holds the loop for a person at once: the session is never woken or re-prompted for it and it is never read as a limit, whatever the usage windows say. The table has one such class today, Codex `cyber_policy`; Claude Code reports none in a turn's error class, so a declined Claude Code turn still reads as unknown or as finished.", []Ref{t(spLimitsTest, "TestTierOneFileGivesTheClassOfTheErroredTurn"), t(spDecide, "TestObservedLimitWaitsAndDeclinedTurnsHold"), d(spLimitsDoc)}},
 		"reprompt":         {NA, None, spObserved + " An errored session is recorded and never re-prompted.", []Ref{t(spDecide, "TestObservedTargetIsNeverWoken")}},
 		"child_awareness":  {Partial, Fixture, "Only the count of background work a turn's end reports. Subagent events are tier 1 and are not read.", []Ref{t(spTest, "TestObserveTierZeroLifecycle")}},
 		"handoff_source":   spNoRoutes,
@@ -446,7 +448,7 @@ var (
 		"switch_back":      spNoRoutes,
 		"probes":           spNoRoutes,
 		"new_conversation": spNoRoutes,
-		"quota":            {Missing, None, "sessionpipe reports usage windows only at tier 1, which also carries words and paths, so none are read.", []Ref{d(spDoc)}},
+		"quota":            {Missing, None, "No usage reading is recorded. sessionpipe reports usage windows only at tier 1; with `sessionpipe.limits_file` the session's own windows are read only to tell that a window is spent and when it resets.", []Ref{d(spLimitsDoc)}},
 		"context":          {Missing, None, "sessionpipe reports no context window size.", nil},
 		"turn_usage":       {Missing, None, "sessionpipe reports no per-turn token counts at tier 0.", nil},
 		"stop":             {NA, None, "looptender never stops an observed session. A stop request ends checking; the session is not signalled.", []Ref{t(spDecide, "TestObservedTargetIsNeverWoken"), t(spTest, "TestSendAndStopAreUnsupported")}},

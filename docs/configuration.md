@@ -304,6 +304,7 @@ An observed target: one agent session that [sessionpipe](sessionpipe.md#observed
 | --- | --- | --- |
 | `session` | yes | The session as sessionpipe names it, `<harness>:<id>`, for example `claude-code:8c132906-8c3f-4814-870a-afc3d05e1d2e`. |
 | `events_file` | yes | The file given to `sessionpipe sink add file:PATH --tier 0`. A relative path resolves against the configuration file; give sessionpipe the same absolute path. |
+| `limits_file` | no | Opt-in: the file given to a second sink, `sessionpipe sink add file:PATH --tier 1`, kept separate from `events_file`. From it looptender decodes only the session's usage windows and the error class of an errored turn, and no other tier-1 field; see [limits from a tier-1 file](sessionpipe.md#limits-from-a-tier-1-file-opt-in). It must be a different file from `events_file`, and on Unix private to your account. Absent, the default, reads no limit. |
 | `stale_after` | no | How long the session may say nothing before its state reads unknown (default `10m`, between `2m` and `168h`). Silence is never idle. |
 | `cli` | no | The `sessionpipe` command, default `sessionpipe`. `doctor` runs it (`--version`, `status --json`, and with `send` also `ask status`), and a wake runs `ask`. Observing never does. |
 | `send` | no | `wake_only` opts in to [waking the session when it is idle](sessionpipe.md#waking-an-observed-session-opt-in), through `sessionpipe ask`, with the loop's prompt. Absent, the default, never sends. |

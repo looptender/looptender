@@ -37,11 +37,15 @@ func sessionpipeSinkCommand() string {
 }
 
 func doctorSessionpipe(ctx context.Context, r *doctorReport, prefix string, s *config.Sessionpipe, offline bool, timeout time.Duration, run doctorRun) {
-	r.add(prefix+".observed", "ok", observedNotice(s.Send == config.SessionpipeSendWakeOnly), "")
+	notice := observedNotice(s.Send == config.SessionpipeSendWakeOnly)
+	if s.LimitsFile != "" {
+		notice += " " + sessionpipeLimitsNotice
+	}
+	r.add(prefix+".observed", "ok", notice, "")
 	start := len(r.Checks)
 	sink := doctorSessionpipeTool(ctx, r, prefix, s, offline, timeout, run)
 	doctorSessionpipeFileStep(r, prefix+".events_file", s.EventsFile, sink)
-	r.add(prefix+".limits", "unavailable", "sessionpipe reports usage limits and error classes only at tier 1, which also carries words and paths, so this target reads neither: an errored turn is of class unknown and no usage is read.", "")
+	doctorSessionpipeLimits(r, prefix, s.LimitsFile)
 	doctorSessionpipeNext(r, prefix, start)
 }
 
@@ -108,7 +112,7 @@ func doctorSessionpipeTool(ctx context.Context, r *doctorReport, prefix string, 
 		r.add(prefix+".sink", "unavailable", "sessionpipe status --json failed, timed out, or exceeded its output limit.", "Run sessionpipe doctor; raw output is withheld.")
 		return sinkUnchecked
 	}
-	sink := doctorSessionpipeStatus(r, prefix, out, harness, s.EventsFile)
+	sink := doctorSessionpipeStatus(r, prefix, out, harness, s.EventsFile, s.LimitsFile)
 	if harness == "claude-code" {
 		poolOut, poolErr := call("pool", "--json")
 		doctorSessionpipePool(r, prefix+".pool", poolOut, poolErr, time.Now())
@@ -152,17 +156,40 @@ func doctorSessionpipeFile(r *doctorReport, id, path string) {
 	}
 }
 
-func doctorSessionpipeStatus(r *doctorReport, prefix string, raw []byte, harness, eventsFile string) sinkState {
+type sessionpipeSink struct {
+	URL     string          `json:"url"`
+	Tier    json.Number     `json:"tier"`
+	MaxTier *json.Number    `json:"max_tier"`
+	Paused  json.RawMessage `json:"paused"`
+}
+
+func (s sessionpipeSink) writes(path string) bool {
+	return strings.HasPrefix(s.URL, "file:") && sameSessionpipePath(strings.TrimPrefix(s.URL, "file:"), path)
+}
+
+func (s sessionpipeSink) tier() int {
+	tier, err := s.Tier.Float64()
+	if err != nil {
+		tier = 0
+	}
+	if s.MaxTier != nil {
+		if m, err := s.MaxTier.Float64(); err == nil && m < tier {
+			tier = m
+		}
+	}
+	return int(tier)
+}
+
+func (s sessionpipeSink) paused() bool {
+	return len(s.Paused) > 0 && string(s.Paused) != "null" && string(s.Paused) != "false"
+}
+
+func doctorSessionpipeStatus(r *doctorReport, prefix string, raw []byte, harness, eventsFile, limitsFile string) sinkState {
 	var st struct {
 		Harnesses map[string][]struct {
 			State string `json:"state"`
 		} `json:"harnesses"`
-		Sinks []struct {
-			URL     string          `json:"url"`
-			Tier    json.Number     `json:"tier"`
-			MaxTier *json.Number    `json:"max_tier"`
-			Paused  json.RawMessage `json:"paused"`
-		} `json:"sinks"`
+		Sinks []sessionpipeSink `json:"sinks"`
 	}
 	if len(raw) > 1<<20 || json.Unmarshal(raw, &st) != nil || st.Harnesses == nil {
 		r.add(prefix+".sink", "unavailable", "sessionpipe status --json returned an unrecognized shape; raw output is withheld.", "Run sessionpipe doctor.")
@@ -185,27 +212,21 @@ func doctorSessionpipeStatus(r *doctorReport, prefix string, raw []byte, harness
 	}
 	found := false
 	for _, s := range st.Sinks {
-		if !strings.HasPrefix(s.URL, "file:") || !sameSessionpipePath(strings.TrimPrefix(s.URL, "file:"), eventsFile) {
+		if !s.writes(eventsFile) {
 			continue
 		}
 		found = true
-		tier, err := s.Tier.Float64()
-		if err != nil {
-			tier = 0
-		}
-		if s.MaxTier != nil {
-			if m, err := s.MaxTier.Float64(); err == nil && m < tier {
-				tier = m
-			}
-		}
-		switch {
-		case int(tier) != 0:
-			r.add(prefix+".sink", "error", "The file sink writing the events file sends tier "+strconv.Itoa(int(tier))+", which carries words and paths. This target reads only tier 0 and refuses the file.", "Add it again at tier 0: "+sessionpipeSinkCommand()+", and remove the old file.")
-		case len(s.Paused) > 0 && string(s.Paused) != "null" && string(s.Paused) != "false":
+		switch tier := s.tier(); {
+		case tier != 0:
+			r.add(prefix+".sink", "error", "The file sink writing the events file sends tier "+strconv.Itoa(tier)+", which carries words and paths. This target reads only tier 0 from the events file and refuses it.", "Add it again at tier 0: "+sessionpipeSinkCommand()+", and remove the old file.")
+		case s.paused():
 			r.add(prefix+".sink", "warning", "The file sink writing the events file is paused, so the session will read as unknown.", "Resume the sink in sessionpipe; doctor changes nothing there.")
 		default:
 			r.add(prefix+".sink", "ok", "A tier-0 sessionpipe file sink writes the events file.", "")
 		}
+	}
+	if limitsFile != "" {
+		doctorSessionpipeLimitsSink(r, prefix+".limits_sink", st.Sinks, limitsFile)
 	}
 	if !found {
 		r.add(prefix+".sink", "error", "No sessionpipe file sink writes the events file, so the session will read as unknown.", "Add it once at this computer's terminal: run the sessionpipe sink add line that looptender init printed, or "+sessionpipeSinkCommand()+" with PATH the absolute path in sessionpipe.events_file.")

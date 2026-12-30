@@ -173,7 +173,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 			Session: session, EventsFile: eventsFile, ConfigPath: cfgPath, StateDir: cfg.Loop.StateDir, SinkCommand: sink,
 			IdleSpacing: observedIdleSpacing(),
 			Next:        []string{sink, doctorCmd, startCmd},
-			Limitations: []string{sessionpipeObservedNotice, "Setup runs no sessionpipe command and changes nothing in sessionpipe; the sink is yours to add.", "Error classes and usage limits are not read: sessionpipe sends them only above tier 0."}}
+			Limitations: []string{sessionpipeObservedNotice, "Setup runs no sessionpipe command and changes nothing in sessionpipe; the sink is yours to add.", "Error classes and usage limits are not read: sessionpipe sends them only above tier 0. A second, separate tier-1 file sink and sessionpipe.limits_file opt in; see docs/sessionpipe.md."}}
 		if o.memory != nil {
 			r.Limitations = append(r.Limitations, initMemoryPeriodicNotice)
 		}
