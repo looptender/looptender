@@ -21,7 +21,7 @@ The owner answered all twelve [questions](#9-questions-for-the-owner) on 2026-12
 6. **The computer-use trial:** yes. It moves to after v0.8.0. The Windows work stays as accepted.
 7. **ACP:** yes. Grok Build and Antigravity parity stop being goals of their own. The one named agent is chosen when the live turn is authorised.
 8. **Sessionpipe at 1.0:** yes. Observation, reporting with one live receiver check, and the opt-in wake proven once. Back stays held.
-9. **Restructure the roadmap:** yes, in one reviewed docs change.
+9. **Restructure the roadmap:** yes, in one reviewed docs change. That change is [the plan to 1.0](../roadmap.md#the-plan-to-10) in the roadmap; the line numbers in section 2 below are those from before it.
 10. **No Apple notarization at 1.0:** yes, and the promise says so.
 11. **Security and legal review:** yes to the independent lane that reviews the local security boundary. The lawyer's reading is not decided.
 12. **One live sitting per release:** yes.

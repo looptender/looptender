@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -103,6 +104,10 @@ func genericACPStandIn() {
 			})
 			push("after-initialize")
 		case "session/new":
+			if mode == "stall-open" {
+				time.Sleep(60 * time.Second)
+				os.Exit(0)
+			}
 			if mode == "auth-on-open" {
 				send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32000, "message": "authentication required"}})
 				os.Exit(1)
@@ -176,6 +181,45 @@ func genericACPStandIn() {
 				send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": session, "update": update}})
 			}
 			switch mode {
+			case "await-cancel", "ignore-cancel", "permission-on-cancel":
+				marker := os.Getenv("KEEPGOING_GENERIC_ACP_MARKER")
+				for {
+					nextLine, err := r.ReadBytes('\n')
+					if err != nil {
+						os.Exit(1)
+					}
+					var next struct {
+						Method string                     `json:"method"`
+						Params map[string]json.RawMessage `json:"params"`
+					}
+					if json.Unmarshal(nextLine, &next) != nil || next.Method != "session/cancel" {
+						continue
+					}
+					var sid string
+					_ = json.Unmarshal(next.Params["sessionId"], &sid)
+					note(map[string]any{"cancelled": sid})
+					break
+				}
+				switch mode {
+				case "await-cancel":
+					send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "cancelled"}})
+					_, _ = io.Copy(io.Discard, r)
+					_ = os.WriteFile(marker+".clean-exit", nil, 0o600)
+					os.Exit(0)
+				case "permission-on-cancel":
+					send(map[string]any{
+						"id":     "perm-late",
+						"method": "session/request_permission",
+						"params": map[string]any{
+							"sessionId": session,
+							"toolCall":  map[string]any{"toolCallId": "call-example-1"},
+							"options":   []any{map[string]any{"optionId": "allow", "name": "Allow once", "kind": "allow_once"}},
+						},
+					})
+				}
+				time.Sleep(3500 * time.Millisecond)
+				_ = os.WriteFile(marker+".survived", nil, 0o600)
+				os.Exit(0)
 			case "ok", "":
 				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "end_turn"}})
 				push("after-prompt")
