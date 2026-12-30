@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -151,6 +152,7 @@ func routerFrontCommand(e env, args []string) int {
 			return exitFailed
 		}
 		serve, scheme = func() error { return f.ServeTLS(ln, kept.current) }, "https"
+		go kept.watch(e.ctx)
 		fmt.Fprintf(e.stdout, "front: its certificate is in %s\n", filepath.Join(*dir, routerFrontCertName))
 	}
 	fmt.Fprintf(e.stdout, "front: listening on %s://%s\n", scheme, ln.Addr())
@@ -175,56 +177,93 @@ var (
 	heldPortListener = heldport.Listen
 )
 
+const (
+	frontCertificateLock = "front-certificate"
+	frontRenewEvery      = time.Hour
+	frontRenewPause      = 5 * time.Minute
+)
+
 type frontCertificateKeeper struct {
-	dir  string
-	now  func() time.Time
-	mu   sync.Mutex
-	held *tls.Certificate
+	dir   string
+	now   func() time.Time
+	mu    sync.Mutex
+	held  *tls.Certificate
+	tried time.Time
 }
 
 func (k *frontCertificateKeeper) current() (*tls.Certificate, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	now := k.now()
-	if k.held != nil && !loopcert.Due(*k.held, now) {
-		return k.held, nil
+	if k.held != nil {
+		since := now.Sub(k.tried)
+		if !loopcert.Due(*k.held, now) || !k.tried.IsZero() && since >= 0 && since < frontRenewPause {
+			return k.held, nil
+		}
 	}
 	before := k.held
 	cert, err := frontCertificate(k.dir, now)
-	if err == nil {
-		k.held = &cert
-	}
-	if before != nil && now.Before(before.Leaf.NotAfter) {
+	if err != nil {
+		k.tried = now
+		if before == nil {
+			return nil, err
+		}
 		return before, nil
 	}
-	if k.held == nil {
-		return nil, err
+	k.held, k.tried = &cert, time.Time{}
+	if before != nil && loopcert.Valid(*before, now) {
+		return before, nil
 	}
 	return k.held, nil
+}
+
+func (k *frontCertificateKeeper) watch(ctx context.Context) {
+	tick := time.NewTicker(frontRenewEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			_, _ = k.current()
+		}
+	}
 }
 
 func frontCertificate(dir string, now time.Time) (tls.Certificate, error) {
 	if _, err := channel.CheckDirectory(dir); err != nil {
 		return tls.Certificate{}, err
 	}
-	certPEM, certErr := readFrontFile(dir, routerFrontCertName)
-	keyPEM, keyErr := readFrontFile(dir, routerFrontKeyName)
-	if certErr == nil && keyErr == nil {
-		if cert, err := loopcert.Load(certPEM, keyPEM, now); err == nil {
-			return cert, nil
-		}
-	}
-	cert, certPEM, err := loopcert.New(now)
+	l, err := acquireNamedLock(dir, frontCertificateLock, 20)
 	if err != nil {
 		return tls.Certificate{}, err
 	}
-	if keyPEM, err = loopcert.EncodeKey(cert); err != nil {
+	defer l.Release()
+	if pair, err := readFrontFile(dir, routerFrontKeyName); err == nil {
+		if cert, err := loopcert.Load(pair, pair, now); err == nil {
+			return cert, publishFrontCertificate(dir, cert)
+		}
+	}
+	cert, _, err := loopcert.New(now)
+	if err != nil {
 		return tls.Certificate{}, err
 	}
-	if err := writeFrontFile(dir, routerFrontKeyName, keyPEM); err != nil {
+	keyPEM, err := loopcert.EncodeKey(cert)
+	if err != nil {
 		return tls.Certificate{}, err
 	}
-	return cert, writeFrontFile(dir, routerFrontCertName, certPEM)
+	if err := writeFrontFile(dir, routerFrontKeyName, append(keyPEM, loopcert.EncodeCertificate(cert)...)); err != nil {
+		return tls.Certificate{}, err
+	}
+	return cert, publishFrontCertificate(dir, cert)
+}
+
+func publishFrontCertificate(dir string, cert tls.Certificate) error {
+	want := loopcert.EncodeCertificate(cert)
+	if now, err := readFrontFile(dir, routerFrontCertName); err == nil && bytes.Equal(now, want) {
+		return nil
+	}
+	return writeFrontFile(dir, routerFrontCertName, want)
 }
 
 func readFrontFile(dir, name string) ([]byte, error) {
