@@ -28,9 +28,14 @@ const (
 const configUnreadableNote = "Looptender's record of this loop's configuration cannot be read, so whether the file changed is not known and nothing it names was run. Resuming alone holds the loop again. To go on, move the configuration with looptender config move (looptender status prints the full command), read the copy, start the loop from it, then resume."
 
 type recordedFile struct {
-	Role   string `json:"role"`
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
+	Role    string `json:"role"`
+	Path    string `json:"path"`
+	SHA256  string `json:"sha256"`
+	Planned string `json:"planned,omitempty"`
+}
+
+func (f recordedFile) holds(sum string) bool {
+	return sum == f.SHA256 || f.Planned != "" && sum == f.Planned
 }
 
 type configRecord struct {
@@ -170,7 +175,7 @@ func configChanged(cfg *config.Config) (*configRecord, bool) {
 	r := loadConfigRecord(cfg.Path())
 	return r, r != nil && r.unreadable || slices.ContainsFunc(r.used(cfg), func(f recordedFile) bool {
 		sum, ok := cfg.SourceSum(f.Path)
-		return ok && sum != f.SHA256
+		return ok && !f.holds(sum)
 	})
 }
 
@@ -185,8 +190,36 @@ func configFileChanged(path string) (*configRecord, bool) {
 		}
 		raw, err := os.ReadFile(f.Path)
 		sum := sha256.Sum256(raw)
-		return err == nil && f.SHA256 != hex.EncodeToString(sum[:])
+		return err == nil && !f.holds(hex.EncodeToString(sum[:]))
 	})
+}
+
+func planRecordedConfigEdit(cfg *config.Config, after string) error {
+	r, changed := configChanged(cfg)
+	if changed {
+		return errors.New("the configuration changed since it was recorded")
+	}
+	return r.updateConfigFile(cfg, func(f *recordedFile) { f.SHA256, f.Planned = cfg.SourceDigest(), after })
+}
+
+func settleRecordedConfigEdit(cfg *config.Config) error {
+	r, changed := configChanged(cfg)
+	if changed {
+		return errors.New("the configuration changed since it was recorded")
+	}
+	return r.updateConfigFile(cfg, func(f *recordedFile) { f.SHA256, f.Planned = cfg.SourceDigest(), "" })
+}
+
+func (r *configRecord) updateConfigFile(cfg *config.Config, set func(*recordedFile)) error {
+	if r == nil {
+		return nil
+	}
+	i := slices.IndexFunc(r.Files, func(f recordedFile) bool { return f.Role == configFileRole })
+	if i < 0 {
+		return nil
+	}
+	set(&r.Files[i])
+	return r.save(cfg.Path())
 }
 
 func recordConfigLocation(e env, cfg *config.Config) {

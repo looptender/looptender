@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/state"
 )
 
 func TestCommandsThatStartAProgramRefuseAChangedConfiguration(t *testing.T) {
@@ -34,7 +36,13 @@ func TestCommandsThatStartAProgramRefuseAChangedConfiguration(t *testing.T) {
 		{"transfer apply", []string{"transfer", "apply", "--from", "thr_example", "--thread", "thr_other"}, true},
 		{"transfer recover", []string{"transfer", "recover", "--id", move}, true},
 		{"transfer replace-children", []string{"transfer", "replace-children", "--dry-run"}, true},
-		{"transfer reconcile", []string{"transfer", "reconcile", "preview"}, true},
+		{"transfer reconcile preview", []string{"transfer", "reconcile", "preview"}, true},
+		{"transfer reconcile apply", []string{"transfer", "reconcile", "apply", "--digest", strings.Repeat("a", 64)}, true},
+		{"transfer reconcile show", []string{"transfer", "reconcile", "show"}, false},
+		{"transfer replace-children discard", []string{"transfer", "replace-children", "--discard-pending-successor"}, false},
+		{"fallbacks add non-interactive", []string{"fallbacks", "add", "--non-interactive", "--agent", "bb", "--new-thread", "--provider", "claude-code", "--model", "example-model"}, true},
+		{"fallbacks arm", []string{"fallbacks", "arm", "--provider", "claude-code", "--model", "example-model", "--yes"}, true},
+		{"fallbacks arm dry run", []string{"fallbacks", "arm", "--provider", "claude-code", "--model", "example-model", "--dry-run"}, true},
 		{"transfer supersede", []string{"transfer", "supersede", "--from", "thr_example", "--successor-thread", "thr_other"}, false},
 	} {
 		check := func(t *testing.T, note string) {
@@ -70,7 +78,7 @@ func TestCommandsThatStartAProgramRefuseAChangedConfiguration(t *testing.T) {
 				t.Fatal(err)
 			}
 			args := append(append([]string{}, tc.args...), "-c", path)
-			if tc.name == "transfer reconcile" {
+			if tc.name == "transfer reconcile preview" || tc.name == "transfer reconcile apply" {
 				args = append(append([]string{}, tc.args...), changedPredecessor(t, f, path)...)
 			}
 			if note == configUnreadableNote {
@@ -78,6 +86,12 @@ func TestCommandsThatStartAProgramRefuseAChangedConfiguration(t *testing.T) {
 					if _, err := os.Stat(record); err == nil {
 						write(t, record, "not a record", 0o600)
 					}
+				}
+			}
+			if tc.name == "transfer replace-children discard" {
+				pending := state.File{ChildSuccessors: &state.ChildSuccessors{Intent: &state.ChildSuccessorIntent{Title: "example-successor"}}}
+				if err := state.Save(f.state, pending); err != nil {
+					t.Fatal(err)
 				}
 			}
 			answers := filepath.Join(f.outside, "answers")
@@ -96,6 +110,12 @@ func TestCommandsThatStartAProgramRefuseAChangedConfiguration(t *testing.T) {
 			}
 			if refused := strings.Contains(errs.String(), note); refused != tc.refused || refused && code != exitFailed {
 				t.Errorf("%d %s", code, errs.String())
+			}
+			if tc.args[0] == "fallbacks" && (out.Len() != 0 || !strings.Contains(errs.String(), "fallbacks "+tc.args[1]+" refused: ")) {
+				t.Errorf("printed %q and %q", out.String(), errs.String())
+			}
+			if tc.name == "transfer replace-children discard" && (code != exitOK || !strings.Contains(out.String(), "Discarded the pending successor")) {
+				t.Errorf("%d %s", code, out.String())
 			}
 		}
 		t.Run(tc.name+"/changed file", func(t *testing.T) { check(t, configChangedNote) })
@@ -126,6 +146,116 @@ func changedPredecessor(t *testing.T, f locationFixture, path string) []string {
 	plan := filepath.Join(plans, "plan.json")
 	write(t, plan, `{"assignments":[{"id":"website","summary":"example","declaredState":"dormant","laneThread":"thr_lane"}]}`, 0o600)
 	return []string{"-c", dest, "--source-config", path, "--file", plan}
+}
+
+func recordAsRead(t *testing.T, path string) {
+	t.Helper()
+	dir, old := t.TempDir(), configRecordDir
+	configRecordDir = func() (string, error) { return dir, nil }
+	t.Cleanup(func() { configRecordDir = old })
+	addRecordAsRead(t, path)
+}
+
+func addRecordAsRead(t *testing.T, path string) {
+	t.Helper()
+	cfg := mustLoad(t, path)
+	record := configRecord{Version: 1, Loop: cfg.Loop.Name, StateDir: cfg.Loop.StateDir, Files: []recordedFile{{Role: configFileRole, Path: cfg.Path(), SHA256: cfg.SourceDigest()}}}
+	if err := record.save(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAnInterruptedTransferOfARecordedConfigurationCanBeRecovered(t *testing.T) {
+	for _, boundary := range []string{"none", "held", "state", "config"} {
+		t.Run(boundary, func(t *testing.T) {
+			path, dir := transferApplyFixture(t)
+			recordAsRead(t, path)
+			code, out := callTransferApply(t, path, func(step string) error {
+				if step == boundary {
+					return errors.New("fixture interruption")
+				}
+				return nil
+			}, "apply", "--from", "thr_source", "--thread", "thr_destination")
+			if boundary != "none" {
+				ctl, err := control.Load(dir)
+				if code != exitFailed || err != nil || ctl.PendingTransfer == nil {
+					t.Fatalf("%d %s", code, out)
+				}
+				code, out = callTransferApply(t, path, nil, "recover", "--id", ctl.PendingTransfer.ID)
+			}
+			cfg := mustLoad(t, path)
+			if code != exitOK || cfg.Loop.BB.Thread != "thr_destination" {
+				t.Fatalf("%d %s", code, out)
+			}
+			record, changed := configChanged(cfg)
+			if changed || record == nil || record.Files[0].SHA256 != cfg.SourceDigest() || record.Files[0].Planned != "" {
+				t.Fatalf("changed %v, record %+v", changed, record)
+			}
+			editAsTheAgent(t, path, "thr_destination", "thr_elsewhere")
+			if _, changed := configChanged(mustLoad(t, path)); !changed {
+				t.Fatal("a later edit is not noticed")
+			}
+		})
+	}
+}
+
+func TestAnEditDuringAnInterruptedTransferIsStillRefused(t *testing.T) {
+	path, dir := transferApplyFixture(t)
+	recordAsRead(t, path)
+	callTransferApply(t, path, func(step string) error {
+		if step == "config" {
+			return errors.New("fixture interruption")
+		}
+		return nil
+	}, "apply", "--from", "thr_source", "--thread", "thr_destination")
+	ctl, err := control.Load(dir)
+	if err != nil || ctl.PendingTransfer == nil {
+		t.Fatal("no pending transfer")
+	}
+	editAsTheAgent(t, path, "thr_destination", "thr_elsewhere")
+	if code, out := callTransferApply(t, path, nil, "recover", "--id", ctl.PendingTransfer.ID); code != exitFailed || !strings.Contains(out, configChangedNote) {
+		t.Fatalf("%d %s", code, out)
+	}
+}
+
+func TestReconcileChecksBothConfigurationsAndShowStaysUsable(t *testing.T) {
+	for _, successor := range []bool{true, false} {
+		t.Run(map[bool]string{true: "successor", false: "predecessor"}[successor], func(t *testing.T) {
+			t.Setenv("BB_THREAD_ID", "")
+			f := newReconcileFixture(t)
+			recordAsRead(t, f.dest)
+			addRecordAsRead(t, f.f.config)
+			code, preview, errs := f.command(t, "preview")
+			digest, _ := preview["digest"].(string)
+			if code != exitOK {
+				t.Fatalf("%d %s", code, errs)
+			}
+			if code, _, errs := f.command(t, "apply", "--digest", digest); code != exitOK {
+				t.Fatalf("%d %s", code, errs)
+			}
+			edited := f.f.config
+			if successor {
+				edited = f.dest
+			}
+			editAsTheAgent(t, edited, "version: 1\n", "version: 1\n\n")
+			calls, answer := 0, f.run
+			f.run = func(ctx context.Context, cli string, args []string, env map[string]string, dir string) ([]byte, error) {
+				calls++
+				return answer(ctx, cli, args, env, dir)
+			}
+			for _, args := range [][]string{{"preview"}, {"apply", "--digest", digest}} {
+				if code, _, errs := f.command(t, args[0], args[1:]...); code != exitFailed || !strings.Contains(errs, "transfer reconcile refused: "+configChangedNote) {
+					t.Errorf("%s: %d %s", args[0], code, errs)
+				}
+			}
+			if calls != 0 {
+				t.Errorf("BB was asked %d times", calls)
+			}
+			if code, _, errs := f.command(t, "show"); code != exitOK {
+				t.Errorf("show: %d %s", code, errs)
+			}
+		})
+	}
 }
 
 func TestStudioDoesNotOpenASessionFromAChangedConfiguration(t *testing.T) {

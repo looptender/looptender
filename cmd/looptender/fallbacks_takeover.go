@@ -48,6 +48,9 @@ func fallbacksArm(e env, args []string, input io.Reader, lookPath func(string) (
 		e.errf("fallbacks arm: configuration unavailable; inspect it privately")
 		return exitUsage
 	}
+	if refuseChangedConfig(e, cfg, "fallbacks arm") {
+		return exitFailed
+	}
 	switch {
 	case cfg.Loop.Adapter != "bb" || cfg.Loop.BB == nil:
 		e.errf("fallbacks arm: this loop is not a BB loop; a takeover starts a new BB conversation")
