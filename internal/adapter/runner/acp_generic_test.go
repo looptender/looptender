@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -73,8 +74,22 @@ func genericACPStandIn() {
 		switch f.Method {
 		case "initialize":
 			push("before-initialize-reply")
-			caps := map[string]any{
-				"sessionCapabilities": map[string]any{"resume": map[string]any{}},
+			caps := map[string]any{}
+			switch os.Getenv("KEEPGOING_GENERIC_ACP_SESSIONS") {
+			case "":
+				caps["sessionCapabilities"] = map[string]any{"resume": map[string]any{}}
+			case "both":
+				caps["sessionCapabilities"] = map[string]any{"resume": map[string]any{}}
+				caps["loadSession"] = true
+			case "load":
+				caps["loadSession"] = true
+			case "load-with-other-capabilities":
+				caps["sessionCapabilities"] = map[string]any{"list": map[string]any{}}
+				caps["loadSession"] = true
+			case "load-as-text":
+				caps["loadSession"] = "true"
+			case "load-false":
+				caps["loadSession"] = false
 			}
 			if quotaCap {
 				caps["quota"] = map[string]any{}
@@ -88,6 +103,10 @@ func genericACPStandIn() {
 			})
 			push("after-initialize")
 		case "session/new":
+			if mode == "stall-open" {
+				time.Sleep(60 * time.Second)
+				os.Exit(0)
+			}
 			if mode == "auth-on-open" {
 				send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32000, "message": "authentication required"}})
 				os.Exit(1)
@@ -104,9 +123,88 @@ func genericACPStandIn() {
 			}
 			session = sid
 			send(map[string]any{"id": f.ID, "result": map[string]any{}})
+		case "session/load":
+			var sid string
+			_ = json.Unmarshal(f.Params["sessionId"], &sid)
+			note(map[string]any{"loaded": sid})
+			if mode == "session-not-found" {
+				send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32002, "message": "session not found"}})
+				os.Exit(1)
+			}
+			session = sid
+			replayed := sid
+			if other := os.Getenv("KEEPGOING_GENERIC_ACP_REPLAY_SESSION"); other != "" {
+				replayed = other
+			}
+			count, _ := strconv.Atoi(os.Getenv("KEEPGOING_GENERIC_ACP_REPLAY"))
+			for i := 0; i < count; i++ {
+				kind := "user_message_chunk"
+				if i%2 == 1 {
+					kind = "agent_message_chunk"
+				}
+				send(map[string]any{"method": "session/update", "params": map[string]any{
+					"sessionId": replayed,
+					"update":    map[string]any{"sessionUpdate": kind, "content": map[string]any{"type": "text", "text": "fictional earlier message"}},
+				}})
+			}
+			if os.Getenv("KEEPGOING_GENERIC_ACP_REPLAY_PERMISSION") == "1" {
+				send(map[string]any{
+					"id":     "perm-replay",
+					"method": "session/request_permission",
+					"params": map[string]any{
+						"sessionId": sid,
+						"toolCall":  map[string]any{"toolCallId": "call-example-1"},
+						"options":   []any{map[string]any{"optionId": "allow", "name": "Allow once", "kind": "allow_once"}},
+					},
+				})
+			}
+			if os.Getenv("KEEPGOING_GENERIC_ACP_LOAD_RESULT") == "null" {
+				send(map[string]any{"id": f.ID, "result": nil})
+			} else {
+				send(map[string]any{"id": f.ID, "result": map[string]any{}})
+			}
 		case "session/prompt":
 			push("during-prompt")
 			switch mode {
+			case "await-cancel", "ignore-cancel", "permission-on-cancel":
+				marker := os.Getenv("KEEPGOING_GENERIC_ACP_MARKER")
+				for {
+					nextLine, err := r.ReadBytes('\n')
+					if err != nil {
+						os.Exit(1)
+					}
+					var next struct {
+						Method string                     `json:"method"`
+						Params map[string]json.RawMessage `json:"params"`
+					}
+					if json.Unmarshal(nextLine, &next) != nil || next.Method != "session/cancel" {
+						continue
+					}
+					var sid string
+					_ = json.Unmarshal(next.Params["sessionId"], &sid)
+					note(map[string]any{"cancelled": sid})
+					break
+				}
+				switch mode {
+				case "await-cancel":
+					send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "cancelled"}})
+					_, _ = io.Copy(io.Discard, r)
+					_ = os.WriteFile(marker+".clean-exit", nil, 0o600)
+					os.Exit(0)
+				case "permission-on-cancel":
+					send(map[string]any{
+						"id":     "perm-late",
+						"method": "session/request_permission",
+						"params": map[string]any{
+							"sessionId": session,
+							"toolCall":  map[string]any{"toolCallId": "call-example-1"},
+							"options":   []any{map[string]any{"optionId": "allow", "name": "Allow once", "kind": "allow_once"}},
+						},
+					})
+				}
+				time.Sleep(3500 * time.Millisecond)
+				_ = os.WriteFile(marker+".survived", nil, 0o600)
+				os.Exit(0)
 			case "ok", "":
 				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "end_turn"}})
 				push("after-prompt")
