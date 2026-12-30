@@ -3,8 +3,11 @@ package runner
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/decide"
@@ -126,4 +129,78 @@ func TestGenericACPResetRefusesAnUnrecordedPermissionInterruption(t *testing.T) 
 	if had, err := restarted.ResetSession(); !had || err != nil {
 		t.Fatalf("after adoption: %v %v", had, err)
 	}
+}
+
+func TestGenericACPResetRefusals(t *testing.T) {
+	t.Run("running turn", func(t *testing.T) {
+		root := t.TempDir()
+		targetDir := filepath.Join(root, "target")
+		a := newGenericACPTestRunner(t, targetDir, root, map[string]string{"KEEPGOING_GENERIC_ACP_MODE": "stall-open"})
+		if err := a.Send(context.Background(), "fictional task", adapter.ModeAuto); err != nil {
+			t.Fatal(err)
+		}
+		if had, err := newGenericACPTestRunner(t, targetDir, root, nil).ResetSession(); had || !errors.Is(err, ErrTurnRunning) {
+			t.Fatalf("%v %v", had, err)
+		}
+		deadline := time.Now().Add(40 * time.Second)
+		for {
+			obs, err := a.Observe(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if obs.State != decide.Active {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the stalled turn did not end")
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
+	t.Run("unconfirmed start", func(t *testing.T) {
+		a := newGenericACPTestRunner(t, filepath.Join(t.TempDir(), "target"), t.TempDir(), nil)
+		if err := os.MkdirAll(string(a.dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		turn, err := randomStopID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(string(a.dir.antigravityTurnDir(turn)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.dir.saveAntigravityTurn(turn); err != nil {
+			t.Fatal(err)
+		}
+		if had, err := a.ResetSession(); had || !errors.Is(err, ErrAntigravityResetUnconfirmed) {
+			t.Fatalf("%v %v", had, err)
+		}
+	})
+	t.Run("incomplete reset", func(t *testing.T) {
+		root := t.TempDir()
+		targetDir := filepath.Join(root, "target")
+		if _, obs := genericACPTestTurn(t, targetDir, root, "ok", filepath.Join(root, "turn1.jsonl"), "fictional task"); obs.State != decide.Idle {
+			t.Fatalf("first turn: %+v", obs)
+		}
+		removeAntigravitySession = func(string) error { return errors.New("fictional") }
+		t.Cleanup(func() { removeAntigravitySession = os.Remove })
+		_, err := newGenericACPTestRunner(t, targetDir, root, nil).ResetSession()
+		if err == nil || !strings.HasPrefix(err.Error(), "acp: ") || strings.Contains(err.Error(), "antigravity") {
+			t.Fatalf("an incomplete reset: %v", err)
+		}
+		after := newGenericACPTestRunner(t, targetDir, root, nil)
+		if _, err := after.Observe(context.Background()); !errors.Is(err, errAntigravityResetIncomplete) {
+			t.Fatalf("observe beside an unfinished reset: %v", err)
+		}
+		if err := after.Send(context.Background(), "must not be sent", adapter.ModeAuto); !errors.Is(err, errAntigravityResetIncomplete) {
+			t.Fatalf("send beside an unfinished reset: %v", err)
+		}
+		removeAntigravitySession = os.Remove
+		if had, err := newGenericACPTestRunner(t, targetDir, root, nil).ResetSession(); !had || err != nil {
+			t.Fatalf("finishing the reset: %v %v", had, err)
+		}
+		if saved, err := after.dir.antigravitySession(); err != nil || saved != "" {
+			t.Fatalf("after finishing: %q %v", saved, err)
+		}
+	})
 }

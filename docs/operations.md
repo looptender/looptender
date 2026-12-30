@@ -1492,7 +1492,7 @@ If the record is written but the saved conversation is not removed, because the 
 
 A build older than this change does not read `acp-session-reset.json`. Going back to an older build after a reset, before the new conversation's first turn has been recorded, may resume the old conversation: the older build restores it from the last turn's records.
 
-A [generic ACP target](configuration.md#generic-acp-agent) (`adapter: acp`) is reset by the same code, with the same records, refusals and failure behaviour (unreleased; fixture-tested with a stand-in agent only). It is the way out of the hold after the agent answered `session/resume` or `session/load` with `-32002`. It sends nothing to the agent, so the agent's own copy of the old session is neither closed nor deleted. A Grok Build target through ACP is still refused.
+A [generic ACP target](configuration.md#generic-acp-agent) (`adapter: acp`) is reset by the same code, with the same records, refusals and failure behaviour (unreleased; fixture-tested with a stand-in agent only). It is the way out of the hold after the agent answered `session/resume` or `session/load` with `-32002`. It sends nothing to the agent, so the agent's own copy of the old session is neither closed nor deleted. Its refusal and failure messages begin `acp:`. One difference: [`session clear-unconfirmed`](antigravity.md#detached-runner) does not accept a generic ACP target yet, so a reset refused for an unconfirmed start says so and there is no command that clears it. A Grok Build target through ACP is still refused.
 
 ## A wait that ends by itself
 

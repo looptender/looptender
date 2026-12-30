@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/snapshot"
@@ -54,6 +55,17 @@ func (d Dir) saveAntigravityReset(turn string) error {
 }
 
 func (a *Antigravity) ResetSession() (had bool, err error) {
+	had, err = a.resetSession()
+	if err == nil || a.cfg.Profile != ACPProfileGeneric || errors.Is(err, ErrTurnRunning) || errors.Is(err, ErrAntigravityResetUnconfirmed) || errors.Is(err, ErrAntigravityResetHeld) {
+		return had, err
+	}
+	if text, named := strings.CutPrefix(err.Error(), "antigravity: "); named {
+		return had, errors.New("acp: " + text)
+	}
+	return had, err
+}
+
+func (a *Antigravity) resetSession() (had bool, err error) {
 	if a.cfg.Profile != "" && a.cfg.Profile != ACPProfileGeneric {
 		return false, adapter.ErrUnsupported{Op: "session reset for this ACP profile"}
 	}
