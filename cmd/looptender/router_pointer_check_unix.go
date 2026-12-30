@@ -39,6 +39,7 @@ const (
 
 	frontSilent = "silent"
 	frontOther  = "other"
+	frontNoTLS  = "no_tls"
 )
 
 var pointerClock = time.Now
@@ -195,6 +196,8 @@ func (c pointerChecker) settle(ctx context.Context, dir string, verdicts map[fro
 		switch v {
 		case frontHeldByOther:
 			reason = frontOther
+		case frontPlain:
+			reason = frontNoTLS
 		case frontNotAnswering:
 			s, had := before.Silent[t.key()]
 			if !had || now.Before(s.Last) || now.Sub(s.Last) > pointerSampleGap || s.Last.Before(s.Since) {
@@ -308,6 +311,9 @@ func writePointerCheck(dir string, f pointerCheckFile) error {
 }
 
 func probeFront(ctx context.Context, t frontTarget) frontVerdict {
+	if strings.HasPrefix(t.url, "http://") {
+		return frontPlain
+	}
 	v, _ := askFront(ctx, t, pointerProbeLimit)
 	return v
 }

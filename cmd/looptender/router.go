@@ -256,6 +256,11 @@ func routerDirectLine(d pointerEntry) string {
 	if d.DirectReason == frontOther {
 		why = "the front's port was held by another program, or its certificate was not trusted"
 	}
+	next := "When the router answers again, run this yourself, in Terminal: "
+	if d.DirectReason == frontNoTLS {
+		why = "it was pointed at the router's front without TLS"
+		next = "Once the router service is installed with its certificate, run this yourself, in Terminal: "
+	}
 	when := ""
 	if d.DirectAt != nil {
 		when = " since " + d.DirectAt.Local().Format("Jan 2 15:04")
@@ -266,7 +271,7 @@ func routerDirectLine(d pointerEntry) string {
 	} else if home, err := os.UserHomeDir(); err != nil || filepath.Dir(d.Path) != filepath.Join(home, ".claude") {
 		again += " --claude-dir " + shellQuote(filepath.Dir(d.Path))
 	}
-	return d.Path + " goes to the provider" + when + ", because " + why + ". Its sessions are not switched. When the router answers again, run this yourself, in Terminal: " + again
+	return d.Path + " goes to the provider" + when + ", because " + why + ". Its sessions are not switched. " + next + again
 }
 
 func readRouterStatus(dir string) routerStatusOut {

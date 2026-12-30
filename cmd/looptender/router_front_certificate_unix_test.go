@@ -216,8 +216,8 @@ func TestAServiceWithoutTLSIsReportedAndAPersonMovesIt(t *testing.T) {
 	if !strings.Contains(fmt.Sprintf("%+v", offline.Checks), says) {
 		t.Errorf("offline doctor: %+v", offline.Checks)
 	}
-	if out := newPointerChecker(false).check(t.Context(), r.h.routerDir); out.Direct != 0 || out.Waiting {
-		t.Errorf("the pointer check acted on it: %+v", out)
+	if out := newPointerChecker(true).check(t.Context(), r.h.routerDir); out.Direct != 0 {
+		t.Errorf("a report changed the pointer: %+v", out)
 	}
 	calls := r.fake.count("boot")
 	if code, _, errs := runRouterServiceWithHost(r.fake.host, "install", "--dir", r.h.routerDir); code != exitFailed || !strings.Contains(errs, "`looptender router off` first") {
@@ -241,7 +241,26 @@ func TestAServiceWithoutTLSIsReportedAndAPersonMovesIt(t *testing.T) {
 	nowPointed, _ := os.ReadFile(settings)
 	nowRecord, _ := os.ReadFile(filepath.Join(r.h.routerDir, routerServiceRecordName))
 	if string(nowPointed) != string(pointed) || string(nowRecord) != string(record) || r.fake.count("boot") != calls {
-		t.Fatal("something was moved without a person")
+		t.Fatal("a report or a refused command changed something")
+	}
+
+	if out := newPointerChecker(false).check(t.Context(), r.h.routerDir); out.Direct != 1 || out.Waiting || len(out.Problems) != 0 {
+		t.Fatalf("the first pointer check: %+v", out)
+	}
+	if env := readPointedSettingsEnv(t, settings); env[pointer.KeyBaseURL] != pointer.ProviderURL || !strings.HasSuffix(env[pointer.KeyHeaders], pointer.SecretHeader+": "+pointer.Unpointed) {
+		t.Fatalf("after the first pointer check: %v", env)
+	}
+	nowRecord, _ = os.ReadFile(filepath.Join(r.h.routerDir, routerServiceRecordName))
+	if string(nowRecord) != string(record) || r.fake.count("boot") != calls {
+		t.Fatal("the pointer check changed the service")
+	}
+	for name, text := range r.reports(t) {
+		if strings.Count(text, says) != 1 {
+			t.Errorf("%s after the first pointer check: %s", name, text)
+		}
+	}
+	if _, out, _ := runRouterCLI(t, "status", "--dir", r.h.routerDir); !strings.Contains(out, "goes to the provider") || !strings.Contains(out, "at the router's front without TLS") {
+		t.Errorf("router status after the first pointer check: %s", out)
 	}
 
 	if res := r.turn(t, false); res.Outcome != "done" {
