@@ -83,7 +83,7 @@ func (a *Antigravity) classifyGenericACP(v antigravityView, failed decide.Observ
 	exit := failed.Evidence.ExitCode
 	switch {
 	case facts.sessionNotFound:
-		failed.SessionLost = true
+		failed.SessionLost = !v.reset
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "acp", Code: "not_found_error", ExitCode: exit})
 	case facts.refused:
 		failed.ErrorClass = decide.ErrRefused

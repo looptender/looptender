@@ -53,7 +53,7 @@ func (d Dir) saveAntigravityReset(turn string) error {
 }
 
 func (a *Antigravity) ResetSession() (had bool, err error) {
-	if a.cfg.Profile != "" {
+	if a.cfg.Profile != "" && a.cfg.Profile != ACPProfileGeneric {
 		return false, adapter.ErrUnsupported{Op: "session reset for this ACP profile"}
 	}
 	sending, err := a.holdSend()

@@ -290,3 +290,21 @@ func TestSessionResetAcceptsAnAntigravityTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionResetAcceptsAGenericACPTarget(t *testing.T) {
+	path, target := sessionResetFixture(t, func(text string) string {
+		return text[:strings.Index(text, "  adapter: custom")] + "  adapter: acp\n  acp:\n    command: [absent-example-acp-agent, --stdio]\n    workdir: .\n"
+	})
+	if err := os.RemoveAll(target); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := runKeepgoing("session", "reset", "-c", path, "--json", "--note", "fictional reason")
+	var report sessionResetReport
+	if code != exitOK || json.Unmarshal([]byte(out), &report) != nil || report.Type != "session_reset" || report.Target != "primary" || report.HadSession || report.By != "terminal" {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+	events, _ := os.ReadFile(filepath.Join(filepath.Dir(path), "state", "runs.jsonl"))
+	if !strings.Contains(string(events), `"event":"session_reset"`) || !strings.Contains(string(events), `"hadSession":false`) || !strings.Contains(string(events), "fictional reason") {
+		t.Fatalf("event log: %s", events)
+	}
+}
