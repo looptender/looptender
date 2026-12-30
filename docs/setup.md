@@ -66,9 +66,9 @@ No background reader, automatic splitting or input-file rewrite is performed.
 
 `service install`, a background start in a BB thread and Studio's coordinator
 launch refuse a `PATH` that has a relative or empty entry, or an entry in a
-folder the loop's agent may write, such as the project's own `bin`. Nothing is
-changed. The message names each entry and ends with the same command and a
-`PATH` without them. Copy and run that, for example:
+folder the loop's agent may write, such as the project's own `bin`, or a program
+such as `git` that is a link into one. Nothing is changed. The message names
+each one and ends with the same command and a `PATH` that passes. Copy and run that, for example:
 
 ```sh
 PATH='/usr/local/bin:/usr/bin:/bin' /usr/local/bin/looptender service install -c /private/example-loop/looptender.yaml

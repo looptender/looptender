@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/BurntSushi/toml"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
@@ -16,13 +19,11 @@ import (
 )
 
 const (
-	serviceMaxLinks      = 64
-	serviceGitFileBytes  = 4096
-	servicePathReason    = "service_path"
-	servicePathFix       = "Run it again with a PATH without the entries named here"
-	serviceExecutableFix = "Install looptender in a folder the loop's agent does not write, such as ~/.local/bin, and run that copy."
-	servicePathFallback  = "/usr/bin:/bin:/usr/sbin:/sbin"
-	serviceInstalledCopy = "~/.local/bin/looptender"
+	serviceMaxLinks     = 64
+	serviceGitFileBytes = 4096
+	servicePathReason   = "service_path"
+	servicePathFix      = "Run it again with this PATH"
+	serviceNoFolderFix  = "Every usual folder for programs is one this loop's agent may write. Name a smaller project folder in the configuration, then run the command again."
 )
 
 type serviceFolder struct {
@@ -32,22 +33,29 @@ type serviceFolder struct {
 }
 
 type serviceFolders struct {
-	folders []serviceFolder
-	commons []string
-	home    string
+	folders  []serviceFolder
+	commons  []string
+	home     string
+	programs []string
+	project  bool
 }
 
 type servicePathProblems struct {
 	entries    []string
+	programs   []string
+	missing    []string
 	kept       []string
 	executable string
 	program    string
+	installed  string
 }
 
-func (p servicePathProblems) any() bool { return len(p.entries) > 0 || p.executable != "" }
+func (p servicePathProblems) any() bool { return p.changesPath() || p.executable != "" }
+
+func (p servicePathProblems) changesPath() bool { return len(p.entries) > 0 || len(p.programs) > 0 }
 
 func (p servicePathProblems) found() string {
-	all := slices.Clone(p.entries)
+	all := append(slices.Clone(p.entries), p.programs...)
 	if p.executable != "" {
 		all = append(all, p.executable)
 	}
@@ -57,15 +65,11 @@ func (p servicePathProblems) found() string {
 func (p servicePathProblems) command(args []string) string {
 	program := shellQuote(p.program)
 	if p.executable != "" || p.program == "" {
-		program = serviceInstalledCopy
+		program = p.installed
 	}
 	words := []string{program}
-	if len(p.entries) > 0 {
-		kept := strings.Join(p.kept, string(filepath.ListSeparator))
-		if kept == "" {
-			kept = servicePathFallback
-		}
-		words = []string{"PATH=" + shellQuote(kept), program}
+	if p.changesPath() {
+		words = []string{"PATH=" + shellQuote(strings.Join(p.kept, string(filepath.ListSeparator))), program}
 	}
 	for _, a := range args {
 		words = append(words, shellQuote(a))
@@ -73,12 +77,27 @@ func (p servicePathProblems) command(args []string) string {
 	return strings.Join(words, " ")
 }
 
-func (p servicePathProblems) fix(args ...string) string {
+func (p servicePathProblems) unfixable() bool {
+	return p.executable != "" && p.installed == "" || p.changesPath() && len(p.kept) == 0
+}
+
+func (p servicePathProblems) first() string {
 	text := ""
 	if p.executable != "" {
-		text = serviceExecutableFix + " "
+		text = "Install looptender in a folder the loop's agent does not write, as " + p.installed + ". "
 	}
-	if len(p.entries) > 0 {
+	if len(p.missing) > 0 {
+		text += "The PATH below no longer finds " + strings.Join(p.missing, ", ") + "; install what this loop uses of these outside those folders first. "
+	}
+	return text
+}
+
+func (p servicePathProblems) fix(args ...string) string {
+	if p.unfixable() {
+		return serviceNoFolderFix
+	}
+	text := p.first()
+	if p.changesPath() {
 		text += servicePathFix + ": "
 	} else {
 		text += "Then run: "
@@ -87,6 +106,13 @@ func (p servicePathProblems) fix(args ...string) string {
 }
 
 func (p servicePathProblems) text(args ...string) string { return p.found() + ". " + p.fix(args...) }
+
+func (p servicePathProblems) replaceService(remove, install []string) string {
+	if p.unfixable() {
+		return serviceNoFolderFix
+	}
+	return p.first() + "To replace the installed service, run: " + p.command(remove) + " && " + p.command(install)
+}
 
 func withoutJSONFlag(args []string) []string {
 	var out []string
@@ -112,7 +138,9 @@ func newServiceFolders() serviceFolders {
 
 func agentWritableFolders(cfg *config.Config) serviceFolders {
 	f := newServiceFolders()
+	f.programs = servicePrograms(cfg)
 	for _, repo := range nativelane.LoopRepos(cfg) {
+		f.project = true
 		f.add(repo, "the loop's project")
 	}
 	f.add(nativelane.Dir(cfg.Loop.StateDir), "the loop's lane folders")
@@ -134,10 +162,11 @@ func (f *serviceFolders) addRoute(a config.Agent) {
 	var dirs []string
 	switch {
 	case a.Claude != nil:
-		workdir, dirs = a.Claude.Workdir, foldersInArgs(a.Claude.ExtraArgs)
+		workdir, dirs = a.Claude.Workdir, claudeArgFolders(a.Claude.ExtraArgs)
 	case a.Codex != nil:
-		workdir, dirs = a.Codex.Workdir, append(foldersInArgs(a.Codex.ExtraArgs), a.Codex.WritableRoots...)
-		if a.Codex.Sandbox != "read-only" {
+		extra, sandbox := codexArgFolders(a.Codex.ExtraArgs, a.Codex.Sandbox)
+		workdir, dirs = a.Codex.Workdir, append(extra, a.Codex.WritableRoots...)
+		if sandbox != "read-only" {
 			dirs = append(dirs, os.TempDir())
 			if runtime.GOOS != "windows" {
 				dirs = append(dirs, "/tmp")
@@ -152,6 +181,7 @@ func (f *serviceFolders) addRoute(a config.Agent) {
 	case a.Custom != nil:
 		workdir = a.Custom.Workdir
 	}
+	f.project = f.project || workdir != ""
 	f.add(workdir, "the agent's working folder")
 	for _, d := range dirs {
 		if !filepath.IsAbs(d) {
@@ -161,33 +191,67 @@ func (f *serviceFolders) addRoute(a config.Agent) {
 	}
 }
 
-func foldersInArgs(args []string) []string {
+func claudeArgFolders(args []string) []string {
 	var out []string
+	for i := 0; i < len(args); i++ {
+		if value, joined := strings.CutPrefix(args[i], "--add-dir="); joined {
+			out = append(out, value)
+			continue
+		}
+		if args[i] != "--add-dir" {
+			continue
+		}
+		for i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+			i++
+			out = append(out, args[i])
+		}
+	}
+	return out
+}
+
+func codexArgFolders(args []string, sandbox string) (folders []string, effective string) {
+	effective = sandbox
 	for i := 0; i < len(args); i++ {
 		name, value, joined := strings.Cut(args[i], "=")
 		switch name {
-		case "--add-dir", "--cd", "-C":
-			if joined {
-				out = append(out, value)
-				continue
-			}
-			for i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-				i++
-				out = append(out, args[i])
-			}
-		case "-c", "--config":
+		case "--add-dir", "--cd", "-C", "-s", "--sandbox", "-c", "--config":
 			if !joined && i+1 < len(args) {
 				i++
 				value = args[i]
 			}
-			key, list, _ := strings.Cut(value, "=")
-			var roots []string
-			if strings.TrimSpace(key) == "sandbox_workspace_write.writable_roots" && json.Unmarshal([]byte(list), &roots) == nil {
-				out = append(out, roots...)
+		}
+		switch name {
+		case "--add-dir", "--cd", "-C":
+			folders = append(folders, value)
+		case "-s", "--sandbox":
+			effective = value
+		case "--full-auto", "--dangerously-bypass-approvals-and-sandbox", "--yolo":
+			effective = name
+		case "-c", "--config":
+			roots, mode := codexSetting(value)
+			folders = append(folders, roots...)
+			if mode != "" {
+				effective = mode
 			}
 		}
 	}
-	return out
+	return folders, effective
+}
+
+func codexSetting(setting string) (roots []string, sandbox string) {
+	var doc struct {
+		Mode  string `toml:"sandbox_mode"`
+		Write struct {
+			Roots []string `toml:"writable_roots"`
+		} `toml:"sandbox_workspace_write"`
+	}
+	if _, err := toml.Decode(setting, &doc); err != nil {
+		if key, value, ok := strings.Cut(setting, "="); ok && strings.TrimSpace(key) == "sandbox_mode" {
+			return nil, strings.TrimSpace(value)
+		}
+		return nil, ""
+	}
+	return doc.Write.Roots, doc.Mode
 }
 
 func (f *serviceFolders) add(path, role string) {
@@ -243,7 +307,7 @@ func (f serviceFolders) holding(location string) (string, bool) {
 	for dir := location; ; dir = filepath.Dir(dir) {
 		info, err := os.Stat(dir)
 		for _, folder := range f.folders {
-			if dir == folder.path || err == nil && folder.info != nil && os.SameFile(info, folder.info) {
+			if dir == folder.path || folder.info == nil && runtime.GOOS == "darwin" && strings.EqualFold(dir, folder.path) || err == nil && folder.info != nil && os.SameFile(info, folder.info) {
 				return fmt.Sprintf("%q, %s", folder.path, folder.role), true
 			}
 		}
@@ -340,24 +404,165 @@ func (f serviceFolders) check(searchPath, executable string) servicePathProblems
 			add(entry, f.problem("PATH entry", entry))
 		}
 	}
+	before := slices.DeleteFunc(filepath.SplitList(searchPath), func(d string) bool { return !filepath.IsAbs(d) })
+	f.checkPrograms(&p)
+	if len(p.kept) == 0 {
+		p.kept = f.outside("/usr/bin", "/bin", "/usr/sbin", "/sbin")
+	}
+	for _, name := range f.programs {
+		if findOnPath(name, before) && !findOnPath(name, p.kept) {
+			p.missing = append(p.missing, name)
+		}
+	}
 	if filepath.IsAbs(executable) {
 		p.executable = f.problem("the looptender executable", executable)
 	}
+	if p.executable != "" || executable == "" {
+		p.installed = f.installFolder()
+	}
 	return p
 }
+
+func (f serviceFolders) outside(paths ...string) []string {
+	return slices.DeleteFunc(paths, func(path string) bool { return f.problem("", path) != "" })
+}
+
+func (f serviceFolders) installFolder() string {
+	if f.home != "" && len(f.outside(filepath.Join(f.home, ".local", "bin"))) > 0 {
+		return "~/.local/bin/looptender"
+	}
+	if other := f.outside("/usr/local/bin", "/opt/looptender/bin"); len(other) > 0 {
+		return filepath.Join(other[0], "looptender")
+	}
+	return ""
+}
+
+func (f serviceFolders) checkPrograms(p *servicePathProblems) {
+	flagged := func() (name, dir, text string) {
+		for _, name := range f.programs {
+			if dir, text := f.programProblem(name, p.kept); text != "" {
+				return name, dir, text
+			}
+		}
+		return "", "", ""
+	}
+	for _, name := range f.programs {
+		if _, text := f.programProblem(name, p.kept); text != "" {
+			p.programs = append(p.programs, text)
+		}
+	}
+	moved := map[string]bool{}
+	for name, dir, text := flagged(); text != ""; name, dir, text = flagged() {
+		rest := slices.DeleteFunc(slices.Clone(p.kept), func(d string) bool { return d == dir })
+		if _, elsewhere := f.programProblem(name, rest); elsewhere == "" && findOnPath(name, rest) && !moved[dir] {
+			moved[dir] = true
+			rest = append(rest, dir)
+		}
+		p.kept = rest
+	}
+}
+
+func (f serviceFolders) programProblem(name string, dirs []string) (dir, text string) {
+	for _, dir := range dirs {
+		path := filepath.Join(dir, name)
+		if _, err := os.Lstat(path); err != nil {
+			continue
+		}
+		for _, location := range pathLocations(path) {
+			if folder, held := f.holding(location); held {
+				return dir, fmt.Sprintf("the program %s is the link %q, which leads into %s", name, path, folder)
+			}
+		}
+		if _, err := exec.LookPath(path); err == nil {
+			return "", ""
+		}
+	}
+	return "", ""
+}
+
+func findOnPath(name string, dirs []string) bool {
+	return slices.ContainsFunc(dirs, func(dir string) bool {
+		_, err := exec.LookPath(filepath.Join(dir, name))
+		return err == nil
+	})
+}
+
+func servicePrograms(cfg *config.Config) []string {
+	names := []string{"git", "gh", "bb", "node", "python3"}
+	add := func(command ...string) {
+		if len(command) == 0 {
+			return
+		}
+		name := command[0]
+		if name != "" && !strings.ContainsAny(name, `/\`) && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	route := func(a config.Agent) {
+		switch {
+		case a.BB != nil:
+			add(a.BB.CLI)
+		case a.Claude != nil:
+			add(a.Claude.CLI)
+		case a.Codex != nil:
+			add(a.Codex.CLI)
+		case a.Cursor != nil:
+			add(a.Cursor.CLI)
+		case a.Antigravity != nil:
+			add(a.Antigravity.CLI)
+		case a.Sessionpipe != nil:
+			add(a.Sessionpipe.CLI)
+		case a.ACP != nil:
+			add(a.ACP.Command...)
+		case a.Process != nil:
+			add(a.Process.StatusCommand...)
+			add(a.Process.ResumeCommand...)
+			add(a.Process.StopCommand...)
+		case a.Custom != nil:
+			for _, argv := range []config.Argv{a.Custom.Definition.Start, a.Custom.Definition.Resume} {
+				if len(argv) > 0 {
+					add(argv[0].Parts...)
+				}
+			}
+		}
+	}
+	route(cfg.Loop.Agent)
+	if cfg.FallbackSet != nil {
+		for _, c := range cfg.FallbackSet.Candidates {
+			route(c.Agent)
+			add(c.ProbeCLI())
+			add(c.Probe.Command...)
+		}
+	}
+	if y := cfg.Loop.Yield; y != nil {
+		add(y.BusyCommand...)
+	}
+	add(cfg.Loop.Network.Command...)
+	return names
+}
+
+const (
+	serviceNoProject    = "This loop's configuration names no project folder, so PATH could not be checked against it."
+	serviceNoProjectFix = "Add the project to the configuration, as loop.progress.repositories: [/path/to/project], then check again."
+)
 
 type servicePathRefusal struct {
 	SchemaVersion int    `json:"schemaVersion"`
 	Outcome       string `json:"outcome"`
 	Reason        string `json:"reason"`
+	Installed     bool   `json:"installed,omitempty"`
 	Message       string `json:"message"`
 }
 
-func refuseServicePath(e env, p servicePathProblems, args []string, asJSON bool) int {
-	message := "service install refused, nothing changed: " + p.text(append([]string{"service", "install"}, withoutJSONFlag(args)...)...)
+func refuseServicePath(e env, p servicePathProblems, config string, installed bool, args []string, asJSON bool) int {
+	install := append([]string{"service", "install"}, withoutJSONFlag(args)...)
+	message := "service install refused, nothing changed: " + p.text(install...)
+	if installed {
+		message = "service install refused, nothing changed: this loop's service is installed already and was kept, and this PATH or program could not replace it: " + p.found() + ". " + p.replaceService([]string{"service", "remove", "-c", config}, install)
+	}
 	e.errf("%s", message)
 	if asJSON {
-		_ = json.NewEncoder(e.stdout).Encode(servicePathRefusal{SchemaVersion: 1, Outcome: "refused", Reason: servicePathReason, Message: message})
+		_ = json.NewEncoder(e.stdout).Encode(servicePathRefusal{SchemaVersion: 1, Outcome: "refused", Reason: servicePathReason, Installed: installed, Message: message})
 	}
 	return exitFailed
 }
@@ -387,15 +592,16 @@ func doctorServicePath(r *doctorReport, cfg *config.Config) {
 		r.add(id, "unavailable", "The user service's record could not be validated, so its PATH was not checked.", "Run looptender service status to inspect the recorded service.")
 		return
 	}
-	p := agentWritableFolders(cfg).check(plan.SearchPath, plan.Executable)
+	folders := agentWritableFolders(cfg)
+	p := folders.check(plan.SearchPath, plan.Executable)
+	if !p.any() && !folders.project {
+		r.add(id, "warning", serviceNoProject+" The installed service has no relative PATH entry and none in another folder configured for this loop's agent.", serviceNoProjectFix)
+		return
+	}
 	if !p.any() {
 		r.add(id, "ok", "The installed service's PATH and executable are outside the folders configured for this loop's agent.", "")
 		return
 	}
-	fix := ""
-	if p.executable != "" {
-		fix = serviceExecutableFix + " "
-	}
-	fix += "To replace the installed service, run: " + p.command([]string{"service", "remove", "-c", plan.Config}) + " && " + p.command([]string{"service", "install", "-c", plan.Config})
+	fix := p.replaceService([]string{"service", "remove", "-c", plan.Config}, []string{"service", "install", "-c", plan.Config})
 	r.add(id, "warning", "The installed service records a location this loop's agent may write, or a relative one: "+p.found()+".", fix)
 }

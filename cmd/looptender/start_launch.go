@@ -131,14 +131,6 @@ func startLaunched(e env, executable, path string, cfg *config.Config, allowShar
 	if !startHandsOffToService(e.ctx, os.Getenv) {
 		return 0, false
 	}
-	again := []string{"start", "--background", "-c", path}
-	if allowShare {
-		again = append(again, "--allow-second-loop")
-	}
-	if err := launchPathError(agentWritableFolders(cfg), executable, again...); err != nil {
-		e.errf("start refused, nothing changed: %v", err)
-		return exitFailed, true
-	}
 	dir, err := os.MkdirTemp(stateDir, ".launch-")
 	if err != nil {
 		return 0, false
@@ -169,6 +161,14 @@ func startLaunched(e env, executable, path string, cfg *config.Config, allowShar
 	plan, found := backgroundLaunch(runtime.GOOS, launchLookPath, label, child, os.Getuid(), stateDir)
 	if !found {
 		return 0, false
+	}
+	again := []string{"start", "--background", "-c", path}
+	if allowShare {
+		again = append(again, "--allow-second-loop")
+	}
+	if err := launchPathError(agentWritableFolders(cfg), executable, again...); err != nil {
+		e.errf("start refused, nothing changed: %v", err)
+		return exitFailed, true
 	}
 	for path, b := range plan.Files {
 		if os.WriteFile(path, b, 0o600) != nil {

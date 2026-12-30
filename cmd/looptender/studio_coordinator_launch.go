@@ -913,12 +913,9 @@ func studioCoordinatorDefaultRoot() (string, error) {
 }
 
 func studioCoordinatorPathProblem(p studioCoordinatorPlan) error {
-	folders := newServiceFolders()
-	folders.add(p.Repo, "the loop's project")
-	folders.add(nativelane.Dir(p.StateDir), "the loop's lane folders")
-	for _, dir := range p.Writable {
-		folders.add(dir, "a folder the loop's agent may write")
-	}
+	claude := studioCoordinatorExpectedClaude(p)
+	folders := agentWritableFolders(&config.Config{Loop: config.Loop{StateDir: p.StateDir, Agent: config.Agent{Adapter: "claude", Claude: &claude}, Progress: config.Progress{Repositories: []string{p.Repo}}}})
+	folders.programs = append(folders.programs, "claude")
 	executable, err := launchExecutable()
 	if err != nil {
 		return err

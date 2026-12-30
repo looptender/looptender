@@ -126,8 +126,13 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 			e.errf("service: cannot resolve config file")
 			return exitFailed
 		}
-		if p := agentWritableFolders(cfg).check(h.searchPath, h.executable); p.any() {
-			return refuseServicePath(e, p, args, *asJSON)
+		folders := agentWritableFolders(cfg)
+		if p := folders.check(h.searchPath, h.executable); p.any() {
+			_, installed, _ := readServicePlan(h, dir)
+			return refuseServicePath(e, p, path, installed, args, *asJSON)
+		}
+		if !folders.project {
+			e.errf("service: warning: %s %s", serviceNoProject, serviceNoProjectFix)
 		}
 	}
 	for _, p := range []string{dir, h.definitionDir()} {

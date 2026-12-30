@@ -158,7 +158,7 @@ const successionHoldText: Record<SuccessionHoldCode, string> = {
 };
 export const successionFreshLine = "Starts with its own limits and counters: send count, no-progress clock, re-prompts, nudges and refusals start at zero, and the deadline is this setup's. The earlier loop's holds and question stay on it and are not carried; a deadline or send limit reached there is not inherited.";
 export const refusedReportSchema = z.object({ schemaVersion: z.literal(1), outcome: z.literal("refused"), refusal: refusalSchema });
-export const servicePathRefusalSchema = z.object({ schemaVersion: z.literal(1), outcome: z.literal("refused"), reason: z.literal("service_path"), message: z.string().min(1) });
+export const servicePathRefusalSchema = z.object({ schemaVersion: z.literal(1), outcome: z.literal("refused"), reason: z.literal("service_path"), installed: z.boolean().optional(), message: z.string().min(1) });
 export function servicePathRefusal(data: unknown): string | undefined {
   const parsed = servicePathRefusalSchema.safeParse(data);
   if (!parsed.success) return undefined;

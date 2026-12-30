@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -129,7 +130,7 @@ func TestServiceInstallRefusesAnExecutableInsideTheProject(t *testing.T) {
 	for _, executable := range []string{built, link} {
 		f.host.executable = executable
 		code, _, errs := f.call(t, "install")
-		if code != exitFailed || !strings.Contains(errs, `the looptender executable "`+executable+`" is inside`) || !strings.Contains(errs, serviceExecutableFix+" Then run: ~/.local/bin/looptender service install -c "+f.f.cfg) || len(f.manager.calls) != 0 {
+		if code != exitFailed || !strings.Contains(errs, `the looptender executable "`+executable+`" is inside`) || !strings.Contains(errs, "Then run: ~/.local/bin/looptender service install -c "+f.f.cfg) || len(f.manager.calls) != 0 {
 			t.Fatalf("%s: %d %s %v", executable, code, errs, f.manager.calls)
 		}
 	}
@@ -141,11 +142,121 @@ func TestServiceInstallRefusalKeepsAnInstalledService(t *testing.T) {
 	before := f.plan(t)
 	f.host.searchPath = filepath.Join(project, "bin")
 	code, _, errs := f.call(t, "install")
-	if code != exitFailed || !strings.Contains(errs, "refused, nothing changed") || strings.Contains(errs, "already recorded") {
+	if code != exitFailed || !strings.Contains(errs, "installed already and was kept") || !strings.Contains(errs, " service remove -c ") || !strings.Contains(errs, " && PATH=") || strings.Contains(errs, "already recorded") {
 		t.Fatalf("%d %s", code, errs)
 	}
 	if after := f.plan(t); after != before || !f.manager.loaded {
 		t.Fatalf("the installed service changed: %+v", after)
+	}
+}
+
+func TestServiceInstallRefusesAProgramLinkedIntoTheProject(t *testing.T) {
+	f, project := newServicePathFixture(t, false)
+	folder := func(name string, programs ...string) string {
+		dir := filepath.Join(f.f.dir, name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range programs {
+			write(t, filepath.Join(dir, p), "#!/bin/sh\nexit 0\n", 0o700)
+		}
+		return dir
+	}
+	clean, linked := folder("clean", "git", "bb"), folder("linked", "other-tool")
+	target := filepath.Join(project, "tools", "git")
+	link := filepath.Join(linked, "git")
+	for _, tc := range []struct {
+		name, path, want, fixed, missing string
+		exists                           bool
+	}{
+		{"another copy", linked + ":" + clean, link, clean + ":" + linked, "", true},
+		{"no other copy", linked, link, "/usr/bin:/bin:/usr/sbin:/sbin", "", true},
+		{"target not there yet", linked + ":" + clean, link, clean + ":" + linked, "", false},
+		{"found first elsewhere", clean + ":" + linked, "", "", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_ = os.Remove(link)
+			_ = os.RemoveAll(filepath.Dir(target))
+			if tc.exists {
+				if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				write(t, target, "#!/bin/sh\nexit 0\n", 0o700)
+			}
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+			f.host.searchPath = tc.path
+			code, _, errs := f.call(t, "install", "--dry-run")
+			if tc.want == "" {
+				if code != exitOK {
+					t.Fatalf("%d %s", code, errs)
+				}
+				return
+			}
+			if code != exitFailed || !strings.Contains(errs, `the program git is the link "`+link+`", which leads into`) || !strings.Contains(errs, tc.missing) || !strings.Contains(errs, "PATH="+shellQuote(tc.fixed)+" ") {
+				t.Fatalf("%d %s", code, errs)
+			}
+			f.host.searchPath = tc.fixed
+			if code, _, errs := f.call(t, "install", "--dry-run"); code != exitOK {
+				t.Fatalf("suggested PATH: %d %s", code, errs)
+			}
+		})
+	}
+}
+
+func TestServiceProgramsCoverTheLoopsCommands(t *testing.T) {
+	route := func(a config.Agent) config.Candidate { return config.Candidate{Agent: a} }
+	cfg := &config.Config{
+		Loop: config.Loop{Agent: config.Agent{BB: &config.BB{CLI: "bb-example"}}, Yield: &config.Yield{BusyCommand: []string{"busy-example"}}},
+		FallbackSet: &config.Fallbacks{Candidates: []config.Candidate{
+			route(config.Agent{Claude: &config.Claude{CLI: "claude-example"}}),
+			route(config.Agent{Codex: &config.Codex{CLI: "codex-example"}}),
+			route(config.Agent{Cursor: &config.Cursor{CLI: "grok-example"}}),
+			route(config.Agent{Antigravity: &config.Antigravity{CLI: "agy-example"}}),
+			route(config.Agent{ACP: &config.ACPConfig{Command: []string{"acp-example", "serve"}}}),
+			route(config.Agent{Process: &config.Process{StatusCommand: []string{"status-example"}, ResumeCommand: []string{"/opt/example/resume"}}}),
+		}},
+	}
+	got := servicePrograms(cfg)
+	for _, name := range []string{"git", "gh", "bb-example", "busy-example", "claude-example", "codex-example", "grok-example", "agy-example", "acp-example", "status-example"} {
+		if !slices.Contains(got, name) {
+			t.Errorf("%s is not checked: %v", name, got)
+		}
+	}
+	if slices.Contains(got, "serve") || slices.Contains(got, "/opt/example/resume") {
+		t.Errorf("arguments and full paths are not looked up on PATH: %v", got)
+	}
+}
+
+func TestServiceInstallAndDoctorWarnWhenNoProjectFolderIsNamed(t *testing.T) {
+	f := newServiceFixture(t)
+	raw, err := os.ReadFile(f.f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(f.f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if agentWritableFolders(cfg).project {
+		t.Skipf("the fixture names a project folder: %s", raw)
+	}
+	code, _, errs := f.call(t, "install")
+	if code != exitOK || !strings.Contains(errs, serviceNoProject) || !strings.Contains(errs, serviceNoProjectFix) {
+		t.Fatalf("%d %s", code, errs)
+	}
+	old := doctorServiceHostFn
+	t.Cleanup(func() { doctorServiceHostFn = old })
+	doctorServiceHostFn = func() serviceHost { return f.host }
+	var r doctorReport
+	doctorServicePath(&r, cfg)
+	if len(r.Checks) != 1 || r.Checks[0].Status != "warning" || !strings.Contains(r.Checks[0].Message, serviceNoProject) || r.Checks[0].Fix != serviceNoProjectFix {
+		t.Fatalf("doctor: %+v", r.Checks)
+	}
+	named, _ := newServicePathFixture(t, false)
+	if code, _, errs := named.call(t, "install"); code != exitOK || strings.Contains(errs, serviceNoProject) {
+		t.Fatalf("a loop that names its project was warned: %d %s", code, errs)
 	}
 }
 
@@ -200,6 +311,67 @@ func TestServicePathCheckFollowsLinksAndCheckouts(t *testing.T) {
 		if got := folders.check(path, "").any(); got != refused {
 			t.Errorf("%s: refused %v, want %v", path, got, refused)
 		}
+	}
+}
+
+func TestServicePathFixStaysOutsideAHomeFolderProject(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	cfg := &config.Config{Loop: config.Loop{StateDir: filepath.Join(home, "state"), Agent: config.Agent{Claude: &config.Claude{CLI: "example-agent", Workdir: home}}}}
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(bin, "example-agent"), "#!/bin/sh\nexit 0\n", 0o700)
+	folders := agentWritableFolders(cfg)
+	p := folders.check(bin, filepath.Join(bin, "looptender"))
+	if text := p.text("service", "install"); strings.Contains(text, "~/") || !strings.Contains(text, "/usr/local/bin/looptender service install") || !strings.Contains(text, "no longer finds example-agent") {
+		t.Fatal(text)
+	}
+	if again := folders.check(strings.Join(p.kept, ":"), p.installed); again.any() {
+		t.Fatalf("the suggested command is refused: %s", again.found())
+	}
+	cfg.Loop.Agent.Claude.Workdir = "/"
+	if text := agentWritableFolders(cfg).check("/usr/bin", "/usr/bin/true").text("service", "install"); !strings.Contains(text, serviceNoFolderFix) || strings.Contains(text, "PATH=") {
+		t.Fatal(text)
+	}
+}
+
+func TestAgentArgumentsNameTheirFolders(t *testing.T) {
+	if got := claudeArgFolders([]string{"-c", "--add-dir", "/a", "/b", "--verbose", "--add-dir=/c"}); !slices.Equal(got, []string{"/a", "/b", "/c"}) {
+		t.Errorf("claude: %v", got)
+	}
+	for _, tc := range []struct {
+		args    []string
+		sandbox string
+		folders []string
+		want    string
+	}{
+		{[]string{"-c", `sandbox_workspace_write.writable_roots=['/a', "/b"]`}, "read-only", []string{"/a", "/b"}, "read-only"},
+		{[]string{"--config=sandbox_workspace_write={writable_roots=['/a']}"}, "", []string{"/a"}, ""},
+		{[]string{"--sandbox", "read-only"}, "", nil, "read-only"},
+		{[]string{"-s", "workspace-write", "--add-dir", "/a"}, "read-only", []string{"/a"}, "workspace-write"},
+		{[]string{"-c", "sandbox_mode=workspace-write"}, "read-only", nil, "workspace-write"},
+		{[]string{"-c", `sandbox_mode="read-only"`, "-C", "/a"}, "", []string{"/a"}, "read-only"},
+	} {
+		folders, sandbox := codexArgFolders(tc.args, tc.sandbox)
+		if !slices.Equal(folders, tc.folders) || sandbox != tc.want {
+			t.Errorf("%v: %v %q", tc.args, folders, sandbox)
+		}
+	}
+}
+
+func TestServicePathCheckIgnoresCaseForAFolderNotThereYet(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("file names differ by case here")
+	}
+	root := t.TempDir()
+	cfg := &config.Config{Loop: config.Loop{StateDir: filepath.Join(root, "state"), Agent: config.Agent{Claude: &config.Claude{Workdir: filepath.Join(root, "Project")}}}}
+	if !agentWritableFolders(cfg).check(filepath.Join(root, "project", "bin"), "").any() {
+		t.Fatal("another spelling of the folder was accepted")
 	}
 }
 
@@ -281,7 +453,10 @@ func TestBackgroundStartHandedToTheServiceManagerRefusesAPathInsideTheProject(t 
 	oldLook, oldDetached := launchLookPath, startDetached
 	t.Cleanup(func() { launchLookPath, startDetached = oldLook, oldDetached })
 	calls := 0
-	launchLookPath = func(string) (string, error) { calls++; return "", errors.New("not found") }
+	manager := filepath.Join(t.TempDir(), "manager")
+	ran := manager + ".ran"
+	write(t, manager, "#!/bin/sh\ntouch '"+ran+"'\nexit 1\n", 0o700)
+	launchLookPath = func(string) (string, error) { return manager, nil }
 	startDetached = func(env, string, string, bool) int { calls++; return exitOK }
 	cfg := &config.Config{Loop: config.Loop{Name: "example-loop", StateDir: t.TempDir(), Progress: config.Progress{Repositories: []string{project}}}}
 	for _, studio := range []bool{true, false} {
@@ -296,6 +471,14 @@ func TestBackgroundStartHandedToTheServiceManagerRefusesAPathInsideTheProject(t 
 		if code != exitFailed || calls != 0 || !strings.Contains(errs.String(), filepath.Join(project, "bin")) || !strings.Contains(errs.String(), "PATH='/usr/bin:/bin' /usr/bin/true start --background -c ") {
 			t.Fatalf("studio %v: %d, %d calls, %s", studio, code, calls, errs.String())
 		}
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Fatal("the service manager was called")
+	}
+	launchLookPath = func(string) (string, error) { return "", errors.New("not found") }
+	var out, errs bytes.Buffer
+	if code := startViaService(env{context.Background(), &out, &errs}, "/usr/bin/true", filepath.Join(t.TempDir(), "looptender.yaml"), cfg, false); code != exitOK || calls != 1 {
+		t.Fatalf("without a service manager: %d, %d calls, %s", code, calls, errs.String())
 	}
 }
 
