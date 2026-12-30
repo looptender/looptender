@@ -81,8 +81,8 @@ func TestRouterProcessesByHand(t *testing.T) {
 	if st, err := os.Lstat(filepath.Join(dir, routerFrontKeyName)); err != nil || !st.Mode().IsRegular() || st.Mode().Perm() != 0o600 {
 		t.Fatalf("the certificate's key: %v %v", st, err)
 	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 3 {
-		t.Fatalf("the directory holds %d files: the socket, the certificate and its key are all there should be", len(entries))
+	if entries, _ := os.ReadDir(dir); len(entries) != 4 {
+		t.Fatalf("the directory holds %d files: the socket, the certificate, its key and their empty lock are all there should be", len(entries))
 	}
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(certPEM)

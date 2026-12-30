@@ -14,7 +14,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -119,26 +121,80 @@ func TestTheFrontKeepsItsCertificateAcrossARestart(t *testing.T) {
 	answers("after the front restarted")
 
 	key, cert := filepath.Join(r.h.routerDir, routerFrontKeyName), filepath.Join(r.h.routerDir, routerFrontCertName)
-	for name, spoil := range map[string]func() error{
-		"a key others can read": func() error { return os.Chmod(key, 0o644) },
-		"no key":                func() error { return os.Remove(key) },
-		"a damaged certificate": func() error { return os.WriteFile(cert, []byte("not a certificate"), 0o600) },
+	first, _ := os.ReadFile(cert)
+	other, otherPEM, err := loopcert.New(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name  string
+		spoil func() error
+		kept  bool
+	}{
+		{"a damaged certificate", func() error { return os.WriteFile(cert, []byte("not a certificate"), 0o600) }, true},
+		{"no certificate", func() error { return os.Remove(cert) }, true},
+		{"the certificate of an earlier pair", func() error { return os.WriteFile(cert, otherPEM, 0o600) }, true},
+		{"a key others can read", func() error { return os.Chmod(key, 0o644) }, false},
+		{"no key", func() error { return os.Remove(key) }, false},
+		{"a damaged key", func() error { return os.WriteFile(key, []byte("not a key"), 0o600) }, false},
 	} {
-		before, _ := os.ReadFile(cert)
-		if err := spoil(); err != nil {
+		if err := c.spoil(); err != nil {
 			t.Fatal(err)
 		}
 		made := makeFrontCertificate(t, r.h.routerDir)
 		after, _ := os.ReadFile(cert)
-		if string(before) == string(after) {
-			t.Errorf("%s: the certificate was kept", name)
+		if (string(first) == string(after)) != c.kept || string(loopcert.EncodeCertificate(made)) != string(after) {
+			t.Errorf("%s: certificate kept %v", c.name, string(first) == string(after))
 		}
-		if st, err := os.Lstat(key); err != nil || st.Mode().Perm() != 0o600 {
-			t.Errorf("%s: key %v %v", name, st, err)
+		for _, path := range []string{key, cert} {
+			if st, err := os.Lstat(path); err != nil || st.Mode().Perm() != 0o600 {
+				t.Errorf("%s: %s %v %v", c.name, path, st, err)
+			}
 		}
 		if again := makeFrontCertificate(t, r.h.routerDir); string(again.Certificate[0]) != string(made.Certificate[0]) {
-			t.Errorf("%s: the new certificate was not kept", name)
+			t.Errorf("%s: the pair was not kept", c.name)
 		}
+		first = after
+	}
+	if b, _ := os.ReadFile(cert); strings.Contains(string(b), "PRIVATE KEY") || string(b) == string(loopcert.EncodeCertificate(other)) {
+		t.Error("the certificate file holds something else")
+	}
+}
+
+func TestFrontsStartedTogetherUseOnePair(t *testing.T) {
+	dir := shortRouterTestDir(t, "ft-")
+	var fronts sync.WaitGroup
+	made := make([]string, 8)
+	for i := range made {
+		fronts.Go(func() {
+			if cert, err := frontCertificate(dir, time.Now()); err == nil {
+				made[i] = string(loopcert.EncodeCertificate(cert))
+			}
+		})
+	}
+	fronts.Wait()
+	saved, _ := os.ReadFile(filepath.Join(dir, routerFrontCertName))
+	for i, pem := range made {
+		if pem != string(saved) || pem == "" {
+			t.Errorf("front %d serves another certificate than the saved one", i)
+		}
+	}
+}
+
+func TestACertificateFromAClockThatWasAheadIsReplaced(t *testing.T) {
+	now := time.Now()
+	k := &frontCertificateKeeper{dir: shortRouterTestDir(t, "fc-"), now: func() time.Time { return now }}
+	if _, err := k.current(); err != nil {
+		t.Fatal(err)
+	}
+	real := now
+	now = now.Add(2 * loopcert.Life)
+	if cert, err := k.current(); err != nil || !loopcert.Valid(*cert, now) {
+		t.Fatalf("with the clock ahead: %v", err)
+	}
+	now = real
+	if cert, err := k.current(); err != nil || !loopcert.Valid(*cert, now) {
+		t.Fatalf("after the clock came back: %v", err)
 	}
 }
 
@@ -201,15 +257,44 @@ func TestAFrontThatCannotSaveANewCertificateKeepsTheOneItHas(t *testing.T) {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if held, err := k.current(); err != nil || held != first {
+	saved := func() string {
+		b, _ := os.ReadFile(filepath.Join(dir, routerFrontCertName))
+		return string(b)
+	}
+	before := saved()
+	if held, err := k.current(); err != nil || held != first || saved() != before {
+		t.Fatalf("tried again at once: %v", err)
+	}
+	now = now.Add(frontRenewPause)
+	if held, err := k.current(); err != nil || held != first || saved() == before {
 		t.Fatalf("the handshake that renews it: %v", err)
 	}
 	renewed, err := k.current()
-	if err != nil || renewed == first {
+	if err != nil || renewed == first || string(loopcert.EncodeCertificate(*renewed)) != saved() {
 		t.Fatalf("not renewed: %v", err)
 	}
-	if pem, _ := os.ReadFile(filepath.Join(dir, routerFrontCertName)); !x509.NewCertPool().AppendCertsFromPEM(pem) {
-		t.Error("the new certificate was not saved")
+}
+
+func TestReportsSayWhenTheCertificateWasNotRenewed(t *testing.T) {
+	r := newStudioSwitchingRig(t)
+	if res := r.turn(t, true); res.Outcome != "done" {
+		t.Fatalf("on: %+v", res)
+	}
+	const says = "and the front has not renewed it"
+	for name, text := range r.reports(t) {
+		if strings.Contains(text, says) {
+			t.Errorf("%s at first: %s", name, text)
+		}
+	}
+	prev := pointerClock
+	t.Cleanup(func() { pointerClock = prev })
+	for ends, ahead := range map[string]time.Duration{"certificate ends on ": loopcert.Life - 24*time.Hour, "certificate ended on ": loopcert.Life + 24*time.Hour} {
+		pointerClock = func() time.Time { return time.Now().Add(ahead) }
+		for name, text := range r.reports(t) {
+			if name != "router service status" && (strings.Count(text, says) != 1 || !strings.Contains(text, ends)) {
+				t.Errorf("%s: %s", name, text)
+			}
+		}
 	}
 }
 
@@ -248,10 +333,39 @@ func TestSwitchingIsNotTurnedOnOverManagedSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := syscall.Mkfifo(extra, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if refusal := routerManagedRefusal(); refusal != "" {
+		t.Errorf("a pipe among the managed settings: %s", refusal)
+	}
+	if err := os.Remove(extra); err != nil {
+		t.Fatal(err)
+	}
 	put(managed, `{"env":{"EXAMPLE":"1"},"model":"example"}`)
 	put(extra, "not json")
 	if res := r.turn(t, true); res.Outcome != "done" {
 		t.Errorf("managed settings without those names: %+v", res)
+	}
+	put(extra, `{"env":{"NODE_EXTRA_CA_CERTS":"example-value"}}`)
+	if res := r.turn(t, false); res.Outcome != "done" {
+		t.Errorf("Studio's off with managed settings that refuse on: %+v", res)
+	}
+	if _, err := os.Lstat(settings); !os.IsNotExist(err) {
+		t.Errorf("settings after Studio's off: %v", err)
+	}
+	if err := os.Remove(extra); err != nil {
+		t.Fatal(err)
+	}
+	if res := r.turn(t, true); res.Outcome != "done" {
+		t.Fatalf("on again: %+v", res)
+	}
+	put(extra, `{"env":{"NODE_EXTRA_CA_CERTS":"example-value"}}`)
+	if code, _, errs := runRouterCLI(t, "off", "--dir", r.h.routerDir); code != exitOK {
+		t.Errorf("router off with managed settings that refuse on: %d %s", code, errs)
+	}
+	if _, err := os.Lstat(settings); !os.IsNotExist(err) {
+		t.Errorf("settings after router off: %v", err)
 	}
 }
 
