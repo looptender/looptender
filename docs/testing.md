@@ -1641,7 +1641,22 @@ Two required-check workflows produce the six checks on a pull request. The separ
 
 <a id="race-margins"></a>
 
-**Race partition margins.** Pending the measuring run.
+**Race partition margins.** With three partitions, a race job reached a time limit four times in three days with no failed test: the job limit in runs [52202262401](https://github.com/looptender/looptender/actions/runs/52202262401) and [52311435605](https://github.com/looptender/looptender/actions/runs/52311435605) (the second after a 695-second checkout), and the scenario share's 300 seconds in [52413728358](https://github.com/looptender/looptender/actions/runs/52413728358) and [52655897314](https://github.com/looptender/looptender/actions/runs/52655897314). Seconds over the 62 run attempts of 2026-12-27 to 2026-12-30 (pull requests and the merge queue), median and worst of the shares that passed:
+
+| Stage | Limit | Partition 0 | Partition 1 | Partition 2 |
+| --- | --- | --- | --- | --- |
+| Whole job | 1800 | 1094, 1482 | 968, 1340 | 973, 1331 |
+| Command share | 600 | 442, 520 | 433, 515 | 425, 519 |
+| Scenario share | 300 | 215, 296 | 122, 168 | 103, 161 |
+| Other packages | 600 each | 139, 427 | 127, 424 | 136, 433 |
+
+There were three causes. The weights read only a test's own `Elapsed`, which leaves out its parallel subtests, so 51 scenario tests that do most of the package's work counted as 0.25 seconds and share 0 got more than half of it (a median of 901 of about 1660 seconds of test time). `internal/supervise` ran whole in one partition: its median was 282 seconds and its worst 386, so the partition that got it was the slowest. The command shares were already even, and only more partitions make them shorter.
+
+So the weights now count parallel subtests, `internal/supervise` is shared test by test, and there are four partitions. Refreshing the weights alone would have fixed only the scenario share. Raising the limits would have made a real hang take longer to stop and left the jobs as slow. The cost is one more Ubuntu runner per run. The time limits did not change. The scenario and supervise tests that take longest try many combinations or run the built command through real timeouts; they are slow by design, and none was removed or shortened.
+
+In [run 52666566868](https://github.com/looptender/looptender/actions/runs/52666566868), the first with this change, the four jobs took 701, 965, 929 and 784 seconds of 1800, the command shares 266 to 378 of 600, the scenario shares 96 to 136 of 300, the supervise shares 32 to 89 of 300, and the other packages 57 to 122. That is one run, on which the runners may have been fast or slow; the table above shows how far runs differ. A throwaway branch then hung one stage in each partition ([run 52666580307](https://github.com/looptender/looptender/actions/runs/52666580307)): the command, scenario and supervise hangs stopped at their own 600, 300 and 300 seconds and the hung ordinary packages at `go test`'s 10 minutes, so the job limit was never what stopped them. The command, supervise and package failures named a hung test. The scenario failure did not: it lists five of the tests still running, and most of that package's tests start together, so look in `internal-scenario-N.jsonl` for the tests that never ended. The jobs ended after 13.6, 14.1, 15.0 and 22.1 minutes, all inside the 30-minute limit.
+
+The weights of 2026-12-30 for the command and scenario tests and the packages come from merge queue runs 52392191401, 52397669746, 52397729204, 52397802452, 52403097943, 52405483172, 52405486235, 52405567527, 52651807136 and 52655504443. The supervise weights come from run 52666566868 alone, the first to log its tests one by one.
 
 **Compiling the command before the budget starts.** Some command tests build the command themselves with a plain `go build`, and two build it with `-trimpath -buildvcs=false`. Go caches the two forms apart, and neither shares compiled packages with the race build, so the first test in each partition to need one paid for a cold compile inside the 600 seconds. The daily cache holds the plain form, so that cost appeared only when no cache was found (35 to 85 seconds in the first such test of each partition in runs 51209381431 and 51238253368); it never holds the `-trimpath` form. `scripts/ci-race.py` now builds the command both ways once, without the race detector, before the budget starts, and prints how long each took; together they took 76 to 109 seconds in run 51255095084, which found the daily cache. The tests still run their own builds, which find the packages already compiled. The compile still counts toward the job's 30-minute limit. `ci-race-test.py` fails if a command test builds the command with other flags than these two forms.
 
