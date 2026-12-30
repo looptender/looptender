@@ -11,8 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"time"
 
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/userdir"
 	"gopkg.in/yaml.v3"
@@ -29,6 +32,26 @@ func sessionpipeLoopName(session string) string {
 	}
 	sum := sha256.Sum256([]byte(id))
 	return "observed-session-" + hex.EncodeToString(sum[:4])
+}
+
+func printSessionpipePicker(w io.Writer, eventsFile string, now time.Time) []sessionpipe.Listed {
+	l, err := sessionpipe.List(eventsFile, now)
+	if err != nil {
+		fmt.Fprintf(w, "No sessions are listed: %v.\n", err)
+		return nil
+	}
+	if len(l.Sessions) == 0 {
+		fmt.Fprintln(w, "No sessions are listed: the events file holds no session event yet.")
+		return nil
+	}
+	fmt.Fprintln(w, "Sessions in the events file (ids, states and times only; titles and folders are not read):")
+	for i, s := range l.Sessions {
+		fmt.Fprintf(w, "  %2d. %s  %s  last seen %s\n", i+1, s.Session, s.State, s.LastSeen.Format("2006-01-02 15:04Z"))
+	}
+	if l.Partial {
+		fmt.Fprintf(w, "The list is partial: it shows the newest %d sessions at most, from the end of the file.\n", sessionpipe.MaxListed)
+	}
+	return l.Sessions
 }
 
 type initSessionpipeReport struct {
@@ -81,8 +104,26 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 			return nil
 		}
 		fmt.Fprintln(e.stdout, "An observed sessionpipe session: looptender reads its tier-0 events and never sends to, wakes or stops it.")
-		if err := ask("session", "Session, as <harness>:<id> (session.id in `sessionpipe tail --tier 0 --json`)", "", &session); err != nil {
+		var listed []sessionpipe.Listed
+		if !visited["session"] {
+			if visited["events-file"] {
+				listed = printSessionpipePicker(e.stdout, eventsFile, time.Now())
+			} else {
+				fmt.Fprintln(e.stdout, "To pick the session from a list, run this again with --events-file <the tier-0 file sessionpipe already writes>.")
+			}
+		}
+		label := "Session, as <harness>:<id> (session.id in `sessionpipe tail --tier 0 --json`)"
+		if len(listed) > 0 {
+			label = "Session, a number above or <harness>:<id>"
+		}
+		if err := ask("session", label, "", &session); err != nil {
 			return fail("%v", err)
+		}
+		if n, err := strconv.Atoi(session); err == nil && len(listed) > 0 {
+			if n < 1 || n > len(listed) {
+				return fail("there is no session %d in the list; nothing was created", n)
+			}
+			session = listed[n-1].Session
 		}
 		if err := ask("name", "Loop name", sessionpipeLoopName(session), &o.name); err != nil {
 			return fail("%v", err)

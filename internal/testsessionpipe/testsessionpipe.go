@@ -25,7 +25,9 @@ const (
 	SinkTierEnv   = "LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER"
 	LimitsTierEnv = "LOOPTENDER_SESSIONPIPE_PROGRAM_LIMITS_TIER"
 	Harness       = "claude-code"
+	AskedByEnv    = "SESSIONPIPE_ASKED_BY"
 	SessionID     = "12345678-1234-4123-8123-123456789abc"
+	AskedID       = "87654321-4321-4123-8123-cba987654321"
 	Prompt        = "Fictional prompt: list the example files"
 	Folder        = "example-project"
 )
@@ -217,9 +219,14 @@ func (l *Lab) must(args ...string) {
 
 func (l *Lab) Hook(event string, extra map[string]any) {
 	l.t.Helper()
+	l.HookFor(SessionID, "", event, extra)
+}
+
+func (l *Lab) HookFor(session, askedBy, event string, extra map[string]any) {
+	l.t.Helper()
 	payload := map[string]any{
-		"session_id":      SessionID,
-		"transcript_path": filepath.Join(filepath.Dir(l.work), "transcripts", SessionID+".jsonl"),
+		"session_id":      session,
+		"transcript_path": filepath.Join(filepath.Dir(l.work), "transcripts", session+".jsonl"),
 		"cwd":             l.work,
 		"hook_event_name": event,
 	}
@@ -233,6 +240,9 @@ func (l *Lab) Hook(event string, extra map[string]any) {
 	ctx, cancel := context.WithTimeout(l.t.Context(), time.Minute)
 	defer cancel()
 	cmd := l.command(ctx, l.node, []string{l.hook, Harness, event})
+	if askedBy != "" {
+		cmd.Env = append(append([]string(nil), l.env...), AskedByEnv+"="+askedBy)
+	}
 	cmd.Stdin = bytes.NewReader(body)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		l.t.Fatalf("sessionpipe hook %s: %v\n%s", event, err, out)
@@ -256,7 +266,7 @@ func (l *Lab) AddLimitsSink() string {
 	return l.LimitsFile
 }
 
-func (l *Lab) types(file string) []string {
+func (l *Lab) types(file, session string) []string {
 	f, err := os.Open(file)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -275,7 +285,7 @@ func (l *Lab) types(file string) []string {
 				ID string `json:"id"`
 			} `json:"session"`
 		}
-		if json.Unmarshal(lines.Bytes(), &e) == nil && e.Session.ID == SessionID {
+		if json.Unmarshal(lines.Bytes(), &e) == nil && e.Session.ID == session {
 			types = append(types, e.Type)
 		}
 	}
@@ -284,22 +294,27 @@ func (l *Lab) types(file string) []string {
 
 func (l *Lab) WaitFor(eventType string, count int) {
 	l.t.Helper()
-	l.waitIn(l.EventsFile, "tier-0", eventType, count)
+	l.WaitForSession(SessionID, eventType, count)
+}
+
+func (l *Lab) WaitForSession(session, eventType string, count int) {
+	l.t.Helper()
+	l.waitIn(l.EventsFile, "tier-0", session, eventType, count)
 	if l.LimitsFile != "" {
-		l.waitIn(l.LimitsFile, "limits", eventType, count)
+		l.waitIn(l.LimitsFile, "limits", session, eventType, count)
 	}
 }
 
 func (l *Lab) WaitForLimits(eventType string, count int) {
 	l.t.Helper()
-	l.waitIn(l.LimitsFile, "limits", eventType, count)
+	l.waitIn(l.LimitsFile, "limits", SessionID, eventType, count)
 }
 
-func (l *Lab) waitIn(file, name, eventType string, count int) {
+func (l *Lab) waitIn(file, name, session, eventType string, count int) {
 	l.t.Helper()
 	var seen []string
 	for until := time.Now().Add(time.Minute); time.Now().Before(until); time.Sleep(100 * time.Millisecond) {
-		seen = l.types(file)
+		seen = l.types(file, session)
 		n := 0
 		for _, typ := range seen {
 			if typ == eventType {

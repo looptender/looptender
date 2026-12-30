@@ -199,9 +199,12 @@ type Sessionpipe struct {
 	StaleAfter Duration `yaml:"stale_after,omitempty"`
 	CLI        string   `yaml:"cli,omitempty"`
 	Send       string   `yaml:"send,omitempty"`
+	Children   string   `yaml:"children,omitempty"`
 }
 
 const SessionpipeSendWakeOnly = "wake_only"
+
+const SessionpipeChildrenObserved = "observed"
 
 func (a Agent) WakesObserved() bool {
 	return a.Sessionpipe != nil && a.Sessionpipe.Send == SessionpipeSendWakeOnly
@@ -469,6 +472,9 @@ func (a Agent) validate(where string) []error {
 		}
 		if s := a.Sessionpipe.Send; s != "" && s != SessionpipeSendWakeOnly {
 			add("sessionpipe.send must be %s or absent (absent never sends)", SessionpipeSendWakeOnly)
+		}
+		if s := a.Sessionpipe.Children; s != "" && s != SessionpipeChildrenObserved {
+			add("sessionpipe.children must be %s or absent (absent reads no other session)", SessionpipeChildrenObserved)
 		}
 	case a.Adapter == "claude" && a.Claude != nil:
 		if a.Claude.Workdir == "" {

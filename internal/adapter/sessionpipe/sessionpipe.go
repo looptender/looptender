@@ -44,6 +44,7 @@ type Adapter struct {
 	now         func() time.Time
 	cli         string
 	wake        bool
+	children    bool
 	ackWindow   time.Duration
 	extraEnv    []string
 	limitsFile  string
@@ -60,7 +61,8 @@ func New(c config.Sessionpipe, dir string) *Adapter {
 		cli = "sessionpipe"
 	}
 	return &Adapter{harness: harness, id: id, file: c.EventsFile, staleAfter: stale, dir: dir, now: time.Now,
-		cli: cli, wake: c.Send == config.SessionpipeSendWakeOnly, limitsFile: c.LimitsFile}
+		cli: cli, wake: c.Send == config.SessionpipeSendWakeOnly, children: c.Children == config.SessionpipeChildrenObserved,
+		limitsFile: c.LimitsFile}
 }
 
 func (a *Adapter) CheckAt(t time.Time) { a.now = func() time.Time { return t } }
@@ -94,6 +96,7 @@ type readState struct {
 	AttentionOverflow bool      `json:"attentionOverflow,omitempty"`
 	TurnID            string    `json:"turnId,omitempty"`
 	Skipped           int       `json:"skipped,omitempty"`
+	childSet
 }
 
 const readStateVersion = 4
@@ -112,17 +115,24 @@ func (s *readState) rewind() {
 }
 
 func (a *Adapter) load() readState {
-	fresh := readState{Version: readStateVersion, Binding: a.binding()}
+	fresh := readState{Version: a.stateVersion(), Binding: a.binding()}
 	b, err := os.ReadFile(a.statePath())
 	if errors.Is(err, os.ErrNotExist) {
 		return fresh
 	}
 	var s readState
 	if err != nil || json.Unmarshal(b, &s) != nil || s.Offset < 0 ||
-		s.Version < 2 || s.Version > readStateVersion || (s.Version == readStateVersion && s.Binding == "") ||
-		s.LastSeq < 0 || s.LastSeq > (1<<53)-1 || len(s.Attention) > maxAttentions {
+		s.Version < 2 || s.Version > childStateVersion || (s.Version >= readStateVersion && s.Binding == "") ||
+		s.LastSeq < 0 || s.LastSeq > (1<<53)-1 || len(s.Attention) > maxAttentions ||
+		len(s.Children) > maxChildren || (s.Version < childStateVersion && (len(s.Children) > 0 || s.ChildOverflow)) {
 		fresh.invalid = true
 		return fresh
+	}
+	for _, c := range s.Children {
+		if !c.valid() {
+			fresh.invalid = true
+			return fresh
+		}
 	}
 	if s.Binding != "" {
 		decoded, err := hex.DecodeString(s.Binding)
@@ -139,6 +149,10 @@ func (a *Adapter) load() readState {
 		fresh.HasSeq, fresh.LastSeq = s.HasSeq, s.LastSeq
 		return fresh
 	}
+	if !a.children {
+		s.Children, s.ChildOverflow = nil, false
+	}
+	s.Version = a.stateVersion()
 	return s
 }
 
@@ -146,7 +160,7 @@ func (a *Adapter) save(s readState) error {
 	if s.invalid {
 		return errors.New("the sessionpipe reader record is invalid")
 	}
-	if s.Version == readStateVersion {
+	if s.Version >= readStateVersion {
 		s.Binding = a.binding()
 	}
 	if err := os.MkdirAll(a.dir, 0o700); err != nil {
@@ -197,6 +211,7 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	replaced := s.Offset > size || size < s.Size || (s.FileID != "" && id != "" && id != s.FileID) || !a.samePrefix(f, s)
 	if replaced {
 		s.AttentionOverflow = s.AttentionOverflow || s.Seen || s.HasSeq
+		s.ChildOverflow = s.ChildOverflow || len(s.Children) > 0
 		s.rewind()
 	}
 	caughtUp, rerr := a.read(f, size, &s)
@@ -302,8 +317,10 @@ type event struct {
 		Name string `json:"name"`
 	} `json:"harness"`
 	Session struct {
-		ID  string `json:"id"`
-		Seq *int64 `json:"seq"`
+		ID          string          `json:"id"`
+		Seq         *int64          `json:"seq"`
+		ParentID    json.RawMessage `json:"parent_id"`
+		DelegatedBy json.RawMessage `json:"delegated_by"`
 	} `json:"session"`
 	Data struct {
 		Reason      string `json:"reason"`
@@ -343,6 +360,9 @@ func (a *Adapter) apply(line []byte, s *readState) error {
 		return ErrNotTierZero
 	}
 	if e.Harness.Name != a.harness || e.Session.ID != a.id {
+		if a.children {
+			a.applyChild(e, s)
+		}
 		return nil
 	}
 	if e.Session.Seq == nil || *e.Session.Seq < 0 || *e.Session.Seq > (1<<53)-1 {
@@ -467,6 +487,9 @@ func (a *Adapter) observation(s readState, caughtUp bool) decide.Observation {
 		return o
 	}
 	o.Background = s.Background
+	if a.children {
+		o.ActiveChildren, o.ChildrenUnverified = a.childWork(s)
+	}
 	switch {
 	case len(s.Attention) > 0:
 		o.State, o.AwaitingInput = decide.Active, true

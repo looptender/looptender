@@ -1940,7 +1940,7 @@ Since v0.5.0. **On by default.** While this computer is busy, every loop on it d
 
 Released in v0.2.0; **fixture-tested only**. A re-prompt, a handoff brief or a fallback probe sent while the network is down fails and still spends its allowance. In one observed outage two of three allowed re-prompts went into a dead network; a third failure would have ended in a hold with the network back minutes later. looptender now checks connectivity first.
 
-**What looptender sends, by default.** One HTTP `GET https://api.github.com/zen`, with Go's standard `User-Agent` and no loop name, host name, thread ID, token or other identifier. looptender contacted no host by itself before this change. It is sent only when one of the following is about to happen, at most once per check, and never in a dry run:
+**What looptender sends, by default.** One HTTP `GET https://api.github.com/zen`, with Go's standard `User-Agent` and no loop name, host name, thread ID, token or other identifier. looptender contacted no host by itself before this change. Each check opens a connection of its own and closes it, so a check never passes on a connection opened before the network changed (after v0.6.0, not in a release yet; up to v0.6.0 a daemon that checked more often than every 90 seconds reused the connection, and went on waking the agent after the check's host was cut off). It is sent only when one of the following is about to happen, at most once per check, and never in a dry run:
 
 - a **wake** of an idle session (from v0.6.0; [how a wake waits](#idle-wakes-and-the-network));
 - an error **re-prompt**, a **handoff**, or an **awaiting-user hold for a session in error** (a spent re-prompt cap, an auth error, or a [refused or restricted turn](#a-refused-or-restricted-turn)). While the check fails, that hold is not raised either: the loop waits for connectivity and holds on the first check after it returns;
@@ -1950,6 +1950,8 @@ Released in v0.2.0; **fixture-tested only**. A re-prompt, a handoff brief or a f
 - the exact probe of a **switch-back**;
 - a **`no_progress_timeout` hold** that is about to be raised, so that time offline can be credited first;
 - a **`limit_wait` or `child_error` report** that is about to be sent.
+
+**At setup (after v0.6.0, not in a release yet; fixture-tested only).** `init` makes the same check once, after it writes a new loop's configuration, and never in a preview. If the check does not pass, `init` ends with a warning that says the loop cannot wake its agent from there yet, names the configuration file and gives the setting to change: `network: {url: "https://HOST/"}` under `loop:`, for an address that environment can reach, or `network: {check: "off"}`. This matters where only some hosts can be reached, such as a virtual machine or container with an allow list: the default target is not among them, and without the warning the loop is set up, started and then waits without sending anything. The setup is still written and `init` still exits 0. `init --json` prints the same result as before; the warning goes to standard error. `doctor` gives the same setting in the fix of its `network.check` warning.
 
 Stop, pause and the other holds do not trigger it. Before v0.6.0 an idle wake did not either. To change it, set `loop.network`: `url` for another address, `command` for an argv whose exit 0 means online, or `check: "off"` for no check at all. With neither `url` nor `command`, the `net-retry` variables apply first: `LOOPTENDER_NET_PROBE`, a command line run by the platform's shell (`/bin/sh -c`, or `cmd /C` on Windows), or `LOOPTENDER_NET_PROBE_URL`. Both are also read under their [earlier name](configuration.md#environment-variables)s. Only `network.command` is run without a shell. Any HTTP response other than a redirect or a `511` means online (see captive portals below); a transport error means offline. No response body, error text or provider output is read. The check has `network.timeout` (8s), reserved inside the [check's hard limit](#check-time-budget).
 
@@ -2566,6 +2568,8 @@ A lane is sent nothing but these: a stop, a `bb provider-retry cancel` when a pr
 
 **Other adapters.** Headless agents, defined agents and process loops have no lanes looptender can see. A stop with `--lanes` stops the session as before, and its output and report say lanes are not applicable.
 
+**New lanes.** After v0.6.0, `looptender lanes spawn` starts no [Looptender lane](native-lanes.md#spawn) on a stopped loop, whoever runs it; the refusal gives the `looptender resume` command. While the loop is paused, waiting for a person, completed, superseded or not enabled, an agent's session is refused, and a person's terminal can still start a lane and is told the loop's state. A control record that cannot be read refuses both. Telling an agent from a person is a cooperative check of session markers. Looptender lanes already running are not affected.
+
 ### Carrying a stop out now
 
 `keepgoing stop --immediately` and `keepgoing client stop --immediately` save the stop and then carry it out in the command, through the same stop path a check uses, so the stop does not wait for the next scheduled check (with an external scheduler, up to its interval). The command takes the loop's check lock, runs one check that does nothing but the stop (a resume that lifts the stop first leaves it nothing to do), and records it as a check: `status`, `timeline` and the run graph show it like any other. Session claims apply as in any check: the stop waits only while another loop's live check holds the session.
@@ -2586,7 +2590,7 @@ It is the same whether a check or a command carries the stop out.
 | --- | --- |
 | BB thread | `bb thread stop` ends the turn. BB decides what happens to commands the turn had started; looptender does not check them. |
 | Claude Code, Codex and Grok Build headless | The turn's own wrapper ends its process group, so the agent and the commands it started in that group end. looptender waits up to 3 seconds for the wrapper to confirm; otherwise the stop is unconfirmed and the next check tries again. |
-| Antigravity | The owned worker ends its process group, with the same wait. |
+| Antigravity, generic ACP and Grok Build over ACP | The owned worker first sends ACP's `session/cancel` when a prompt is in flight and gives the agent at most 2 seconds to exit, then ends its process group either way. looptender waits up to 3 seconds for the worker to confirm the request, not for the 2 seconds. |
 | Process with a stop command | The configured command runs; what it ends is up to that command. |
 | Process without a stop command | Nothing. The turn finishes, and only the next send is prevented. |
 | Agent defined in configuration | With `can_be_stopped`, as for the headless agents. Without it, nothing: the turn finishes. |

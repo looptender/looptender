@@ -429,7 +429,15 @@ The [Windows full suite workflow](../.github/workflows/windows-suite.yml) runs
 every Go package on hosted `windows-2022` (x64, no race detector) on Sundays and
 by hand. It is not a required check, and does not run on pull requests or in the
 merge queue, so a new Windows failure can reach `main` and is then seen in the
-next run. The required Windows jobs still run only named tests.
+next run. The required Windows jobs still run only named tests, and a few
+packages whole. One of those is the Sessionpipe reader's
+(`internal/adapter/sessionpipe`), under the race detector: its fixture event
+files and stand-in command cover the file identity Windows gives (volume and
+file index), a replaced and a rotated events file, the tier-0 refusal,
+attention, and the wake's refusals. Before, those jobs ran only the package's
+`.cmd` program test, so a Windows-only fault in the reader could pass every
+required check. The [real-program check](#sessionpipe-the-real-program-in-a-scratch-home)
+on Windows is a separate workflow and is not required.
 
 - **Four jobs.** `cmd/looptender`, `internal/scenario` and `internal/supervise`
   have a job each. The `packages` job runs every other package, one at a time, so
@@ -842,6 +850,14 @@ Eight causes were found behind intermittent failures. Six were reproduced on a m
 - **A production budget that times the test host's filesystem.** A Cursor send reserves admission and takes the operation lock under a one-second budget, and that budget covers the file calls as well as any wait for another observer. A test fixture makes a new target directory, so every send there creates the admission and operation lock files, and on a busy hosted Windows runner those calls can take more than a second. Which call stalled, and why (on-access scanning of a new file is one candidate), was not measured. The send then ends as a no-start, `cursor: sender admission did not complete: context deadline exceeded`: `TestCursorConformanceInitializedFailureResumesExactly` failed this way in run 49074827645, and `TestCursorSendAdmissionRejectsBeforeVersion/exit` in run 49164406939. In production that is the documented outcome ([operation ownership](cursor.md#operation-ownership-unreleased)): nothing starts, the send is refunded and the next check tries again, and only a target's first send creates those files. Test binaries that send through Cursor call `runner.SetCursorAdmissionBudgetForTest(time.Hour)` in `TestMain`, longer than any test timeout, so only a hang fails them. The tests of the budget itself still use the one-second production value, with a clock they control or a lock they hold. `TestCursorTestAdmissionOutlastsSlowFilesystem` fails without the call. The scenario suite runs a built binary and keeps the production budget.
 
 Reproduce before changing anything: repeat the one test with `-count`, then add the pressure that matches the suspected cause (CPU, filesystem writes, or many first executions of new files). Record the failure rate before and after, and name what was not reproduced. Raising a timeout is a fix only when the deadline is shown to be the sole defect.
+
+## Rehearsal with simulated events
+
+`TestDemoRunPlaysLimitWaitWakeAndRecovery` (`cmd/looptender`, not on Windows) builds the command and the scenario stand-in and runs [`examples/demo-run/demo.sh play`](demo-run.md) as a person would, with real time and a 10 second check interval, so it takes about a minute; `go test -short` skips it. It asserts from `status --json` and `timeline --json` only: the usage limit and its reset time while the loop waits, a check that read `rate_limit` with HTTP status 429 from the stand-in's result and sent nothing, no send before the reset, a re-prompt at the first check after it, a second supervisor start in between, a check that found the network down and sent nothing, and a wake after it. It also checks that the one loop registry written is inside the rehearsal's own folder and that `remove` deletes the folder. `TestDemoRunTouchesOnlyAFolderItCreated` shows that every command refuses a folder the rehearsal did not create and changes nothing in it.
+
+For this the stand-in (`internal/scenario/standin`) gained two things, both off unless their file is in its world folder: `limit.resets`, a time in Unix seconds, makes a headless turn in `limit` mode print Claude Code's rejected limit event with that reset before its 429 result, and answer normally once the time has passed; `tasks.txt` makes each normal turn record the next line as a finished step in `done.txt`.
+
+Controls, each run once by hand and not kept. With the stand-in built from `main`, no step is recorded and the first test fails at "the first step is finished". With only the limit event taken out, so that the 429 result carries no reset time, `status` shows no reset and the test fails at "Looptender records the limit".
 
 ## Slow test packages
 
@@ -1852,6 +1868,8 @@ The [saved interaction hold](antigravity.md#saved-interaction-hold) has runner, 
 
 `go test ./internal/adapter/runner -run 'TestGenericACPRunner(Loads|Prefers|LoadOf|LoadReplay|Refuses)|TestACPGateLoads'` covers a [generic ACP agent](configuration.md#generic-acp-agent) that keeps sessions through `session/load`. The stand-in advertises `loadSession` without `session/resume`: the second turn must send `session/load` with the saved ID, accept an empty or `null` result and a 600-message replay, and prompt once. A discarded session (`-32002`) must report `SessionLost` with no `session/new`; a replayed message for another session or a permission request during the replay must fail as `unknown` before any prompt. An agent that advertises both gets `session/resume`, one that advertises neither (or `loadSession` as text or `false`) receives `initialize` and nothing else, and the Antigravity gate still requires `session/resume`. `TestGenericACPRunnerKeepsTheContract` runs the whole adapter contract once per way of reopening a session. Fictional messages only; no real ACP agent is run.
 
+`go test ./internal/adapter/runner -run TestGenericACPRunnerStop` covers stopping an ACP turn. A stand-in that answers `session/cancel` receives exactly one, for the turn's session, and exits by itself before the two-second drain ends. One that ignores the cancel, and one that answers it with a permission request, are ended with the process group about two seconds after the stop, record no permission hold and do not outlive the stop; `Stop` itself returns within a second. A stop before the prompt is sent sends no `session/cancel` and ends the turn at once. Fictional messages only.
+
 ## Panel build replacement security review (phase 2a)
 
 This rebuild follows the rejected development implementation at `8c280f2` (based on `d390a41`). Independent follow-up code and fixture review of `495a05c` closed the four blocking findings below; that review is not live install acceptance. No scheduler, provider, installed binary, daemon or service is changed by the validation below.
@@ -2096,7 +2114,7 @@ Capability/documentation review covers README, configuration, adapter reference,
 
 ## Sessionpipe: the real program in a scratch home
 
-Three tests run the observed path against a real sessionpipe program instead of
+Six tests run the observed path against a real sessionpipe program instead of
 fixture files and a stand-in command. They are skipped unless
 `LOOPTENDER_SESSIONPIPE_PROGRAM` names a sessionpipe program:
 
@@ -2112,7 +2130,8 @@ scratch directory, file secrets, no update check, and a `PATH` that holds only
 Node and the system folders, so it finds no agent program. It runs
 `sessionpipe install --claude-code` and `sessionpipe sink add file:… --tier 0`
 there, then pipes fictional Claude Code hook payloads to the program's own hook
-for one fictional session. It installs no service, pairs nothing, has no
+for one fictional session, and in one test for a second one whose hooks run
+with `SESSIONPIPE_ASKED_BY` naming the first. It installs no service, pairs nothing, has no
 receiver, and starts no agent. The person's own sessionpipe configuration is
 never read or written. Node must be on `PATH`.
 
@@ -2120,11 +2139,12 @@ never read or written. Node must be on `PATH`.
 | --- | --- | --- |
 | [`TestRealProgramTierZeroFileReadsAsEachState`](../internal/adapter/sessionpipe/real_program_test.go) | Writes the tier-0 file for a start, a prompt, a permission notification, a stop, a second prompt, a failed stop and a session end | The reader reports idle, working, waiting on a person, idle, working, error of class unknown, then gone; its record keeps no folder, model, machine or prompt word |
 | [`TestRealProgramRefusesAWakeWithNoService`](../internal/adapter/sessionpipe/real_program_test.go) | Answers `ask <harness>:<id> --quiet --text -` with no background service | The wake is recorded as refused with code `no_daemon`, and the next wake is held |
+| [`TestRealProgramAskedSessionCountsAsChildWork`](../internal/adapter/sessionpipe/real_program_test.go) | Writes `delegated_by` on every tier-0 event of a second session whose hooks run with `SESSIONPIPE_ASKED_BY` naming the observed one: a start, a prompt, a permission notification, a stop, a second prompt and a session end | With [`children: observed`](sessionpipe.md#observed-children) the reader counts 0, 1, 1, 0, 1, then 0 working children while the observed session stays idle; a reader without the key counts none from the same file; the record keeps neither session id as written |
 | [`TestDoctorReadsTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `--version`, `status --json`, `ask status` and `pool --json` | Doctor's version, hooks, sink, pool and send steps read them; the events file step changes once the first event is written; the program's version is the newest one the [tested-versions record](../internal/adapter/capability/tested_versions.go) names |
 | [`TestRealProgramTierOneFileGivesTheLimitAndNothingElse`](../internal/adapter/sessionpipe/real_program_test.go) | With a second sink at tier 1 on a file created private: writes both files for a turn with a tool call and a permission notification that ends well, a status-line usage reading with the five-hour window spent, a turn that fails with `rate_limit`, and a turn that fails with `server_error` | The reader reports idle, then an idle usage limit with the reading's reset time, then an errored turn of class rate_limit with that reset, then class unknown with no reset. The tier-1 file holds the tool name, the permission words and the folder; neither record keeps them, and the state folder holds only the two records |
 | [`TestDoctorReadsTheRealTierOneSink`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `status --json` with both sinks, then appends to the limits file | Doctor's sink step still reads the tier-0 sink, its limits sink step reads the tier-1 one, and off Windows the limits file is private before and after the program writes to it |
 
-A sixth test needs no program:
+A seventh test needs no program:
 [`TestSessionpipeProgramPinIsTheNewestInspectedVersion`](../internal/adapter/capability/tested_versions_test.go)
 requires the [lockfile](../internal/testsessionpipe/program/package-lock.json)
 to pin exactly the newest inspected version on record, with an integrity hash
@@ -2132,10 +2152,10 @@ and no other package.
 
 The [Sessionpipe program workflow](../.github/workflows/sessionpipe-program.yml)
 installs that pinned version from the lockfile with `npm ci --ignore-scripts`
-and runs the six tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
+and runs the seven tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
 request or a push to `main` that changes the adapter, doctor's Sessionpipe
 checks, the tested-versions record, the helper or the workflow, and by hand. It
-is not a required check. A job fails unless all six tests pass by name, so a
+is not a required check. A job fails unless all seven tests pass by name, so a
 skipped test cannot pass it. Each run also carries three controls that must fail:
 
 | Control | Why it must fail |
@@ -2158,7 +2178,18 @@ tests passed the same day against the same package; with the limits sink at
 tier 2 both failed, the reader's with "above tier 1" and doctor's with "sends
 tier 2".
 
-**Not covered.** A delivered wake, which needs a provider turn. A refusal other
+**Local run, 2026-12-30, observed children.** On macOS arm64 the three
+`TestRealProgram` tests passed against the sessionpipe 0.22.1 npm package. Two
+controls were run by hand: with the reader's call that applies another
+session's event removed, and with the `delegated_by` comparison removed, the
+child test failed at "it works" with 0 working children.
+
+**Not covered.** A child named by `parent_id`: at 0.22.1 the program takes a
+parent from the harness's own session store (Antigravity's, OpenCode's) and not
+from the hook payload, and the helper stands in for no such store, so that
+shape is tested only [from upstream's conformance fixture](sessionpipe.md#observed-children).
+A session that sessionpipe's service itself started for an ask: the variable is
+set by the test. A delivered wake, which needs a provider turn. A refusal other
 than `no_daemon`. Sessionpipe's background service, pool states other than off,
 a receiver, and any harness but Claude Code's hook payloads. The payloads are
 fictional and written for the test: a harness may send fields they lack. macOS

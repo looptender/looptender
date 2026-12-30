@@ -171,3 +171,56 @@ func TestRealProgramTierOneFileGivesTheLimitAndNothingElse(t *testing.T) {
 		t.Errorf("the reader keeps %d files, want its two records only", len(entries))
 	}
 }
+
+func TestRealProgramAskedSessionCountsAsChildWork(t *testing.T) {
+	lab := testsessionpipe.Start(t)
+	dir := t.TempDir()
+	a := New(config.Sessionpipe{Session: lab.Session, EventsFile: lab.EventsFile, Children: config.SessionpipeChildrenObserved}, dir)
+	unread := New(config.Sessionpipe{Session: lab.Session, EventsFile: lab.EventsFile}, t.TempDir())
+	prompt := map[string]any{"prompt": testsessionpipe.Prompt, "permission_mode": "default"}
+	stop := map[string]any{"stop_hook_active": false, "last_assistant_message": "Fictional answer."}
+	lab.Step("SessionStart", map[string]any{"source": "startup"}, "session.started", 1)
+	lab.Step("UserPromptSubmit", prompt, "turn.started", 1)
+	lab.Step("Stop", stop, "turn.ended", 1)
+	steps := []struct {
+		name      string
+		event     string
+		extra     map[string]any
+		eventType string
+		working   int
+	}{
+		{"an asked session starts", "SessionStart", map[string]any{"source": "startup"}, "session.started", 0},
+		{"it works", "UserPromptSubmit", prompt, "turn.started", 1},
+		{"it waits on a person", "Notification", map[string]any{"notification_type": "permission_prompt", "message": "Fictional permission request"}, "attention.needed", 1},
+		{"it answers", "Stop", stop, "turn.ended", 0},
+		{"it works again", "UserPromptSubmit", prompt, "turn.started", 1},
+		{"it ends", "SessionEnd", map[string]any{"reason": "other"}, "session.ended", 0},
+	}
+	seen := map[string]int{}
+	for _, step := range steps {
+		seen[step.eventType]++
+		lab.HookFor(testsessionpipe.AskedID, lab.Session, step.event, step.extra)
+		lab.WaitForSession(testsessionpipe.AskedID, step.eventType, seen[step.eventType])
+		got, err := a.Observe(t.Context())
+		if err != nil {
+			t.Fatalf("%s: sessionpipe %s: %v", step.name, lab.Version, err)
+		}
+		if got.State != decide.Idle || got.ActiveChildren != step.working || got.ChildrenUnverified {
+			t.Fatalf("%s: sessionpipe %s read as state %q with %d working children, unverified %v; want idle with %d, verified",
+				step.name, lab.Version, got.State, got.ActiveChildren, got.ChildrenUnverified, step.working)
+		}
+		plain, err := unread.Observe(t.Context())
+		if err != nil || plain.State != decide.Idle || plain.ActiveChildren != 0 || plain.ChildrenUnverified {
+			t.Fatalf("%s: without sessionpipe.children the same file read as %+v (%v), want idle with no child work", step.name, plain, err)
+		}
+	}
+	record, err := os.ReadFile(filepath.Join(dir, ReadStateFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, private := range []string{testsessionpipe.AskedID, testsessionpipe.SessionID, testsessionpipe.Folder, "Fictional", "example-machine"} {
+		if strings.Contains(string(record), private) {
+			t.Errorf("the reader's record keeps %q from sessionpipe %s's file", private, lab.Version)
+		}
+	}
+}
