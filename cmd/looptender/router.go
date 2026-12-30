@@ -359,8 +359,8 @@ func routerOnCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("router on", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
 	dirFlag := fs.String("dir", "", "the router's private directory")
-	frontURL := fs.String("front-url", "", "loopback URL of the running front (for example http://127.0.0.1:PORT)")
-	useTLS := fs.Bool("tls", false, "include front-cert.pem from the router directory in pointed settings")
+	frontURL := fs.String("front-url", "", "loopback URL of the running front (for example https://127.0.0.1:PORT)")
+	useTLS := fs.Bool("tls", false, "accepted for earlier scripts: pointed settings always name front-cert.pem from the router directory")
 	allowUnstarted := fs.Bool("allow-unstarted", false, "enable even when the router socket is not currently answering")
 	accountsFlag := fs.String("accounts", "", "accounts catalog whose Claude Code subscriptions form the router's set when none is chosen yet (default: the service's, else the default catalog)")
 	claudeDir := fs.String("claude-dir", "", "Claude Code directory whose sessions are switched (default ~/.claude; BB's Claude threads are covered when BB's CLAUDE_CONFIG_DIR is unset or is that folder)")
@@ -424,7 +424,7 @@ func routerOnCommand(e env, args []string) int {
 				return exitFailed
 			}
 		}
-		*frontURL, *useTLS = p.FrontURL, true
+		*frontURL = p.FrontURL
 		settingsFiles = stringListFlag{p.Profile}
 		codexPlan = &p
 	} else if len(settingsFiles) == 0 && *frontURL == "" {
@@ -454,7 +454,7 @@ func routerOnCommand(e env, args []string) int {
 				return exitFailed
 			}
 		}
-		*frontURL, *useTLS = p.FrontURL, p.TLS
+		*frontURL = p.FrontURL
 		settingsFiles = stringListFlag{p.Settings}
 		plan = &p
 	}
@@ -479,7 +479,11 @@ func routerOnCommand(e env, args []string) int {
 		}
 	}
 	trustFile := ""
-	if *useTLS {
+	if len(settingsFiles) > 0 {
+		if !strings.HasPrefix(strings.TrimSpace(*frontURL), "https://") {
+			e.errf("router: sessions are pointed only at an https front, which has the certificate in the router directory; start it with `looptender router front --tls`")
+			return exitUsage
+		}
 		trustFile = filepath.Join(dir, routerFrontCertName)
 		if st, err := os.Lstat(trustFile); err != nil || !st.Mode().IsRegular() {
 			e.errf("router: front certificate %s not found", trustFile)
@@ -499,6 +503,18 @@ func routerOnCommand(e env, args []string) int {
 	if err != nil {
 		e.errf("router: cannot read pointer state: %v", err)
 		return exitFailed
+	}
+
+	for _, file := range settingsFiles {
+		absPath, err := filepath.Abs(file)
+		if err != nil {
+			e.errf("router: invalid settings path")
+			return exitFailed
+		}
+		if was, ok := ps.Entries[absPath]; ok && !was.Record.Unpointed && (was.Record.BaseURL != *frontURL || was.Record.TrustFile != trustFile) {
+			e.errf("router: not turned on, nothing changed: %s is still pointed at %s, not at %s with its certificate. Run `looptender router off` first, then this again", absPath, was.Record.BaseURL, *frontURL)
+			return exitFailed
+		}
 	}
 
 	var applied []pointerEntry

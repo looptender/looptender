@@ -4,8 +4,11 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -19,7 +22,10 @@ import (
 	"github.com/looptender/looptender/internal/router/loopcert"
 )
 
-const routerFrontCertName = "front-cert.pem"
+const (
+	routerFrontCertName = "front-cert.pem"
+	routerFrontKeyName  = "front-key.pem"
+)
 
 const (
 	routerCodexPrefix   = "/codex"
@@ -91,7 +97,7 @@ func routerFrontCommand(e env, args []string) int {
 	port := fs.Int("port", 0, "loopback port to listen on; 0 picks a free one")
 	upstream := fs.String("upstream", "https://api.anthropic.com", "the address Claude Code requests are forwarded to")
 	codexUpstream := fs.String("codex-upstream", routerCodexUpstream, "the address Codex requests under "+routerCodexPrefix+" are forwarded to")
-	useTLS := fs.Bool("tls", false, "serve TLS with a new loopback certificate, written to the directory")
+	useTLS := fs.Bool("tls", false, "serve TLS with the loopback certificate kept in the directory, made there when it is missing or near its end")
 	drain := fs.Duration("drain", 20*time.Second, "how long open requests may finish at a stop")
 	if fs.Parse(args) != nil || fs.NArg() != 0 || *dir == "" {
 		e.errf("usage: __router-front --dir DIR [--port N] [--upstream URL] [--codex-upstream URL] [--tls]")
@@ -127,17 +133,14 @@ func routerFrontCommand(e env, args []string) int {
 	serve := func() error { return f.Serve(ln) }
 	scheme := "http"
 	if *useTLS {
-		cert, certPEM, err := loopcert.New(time.Now())
-		if err == nil {
-			err = writeFrontCertificate(*dir, certPEM)
-		}
+		cert, err := frontCertificate(*dir, time.Now())
 		if err != nil {
 			ln.Close()
 			e.errf("front: the loopback certificate could not be made, or written into a directory that is this user's alone")
 			return exitFailed
 		}
 		serve, scheme = func() error { return f.ServeTLS(ln, cert) }, "https"
-		fmt.Fprintf(e.stdout, "front: its certificate (no key) is in %s\n", filepath.Join(*dir, routerFrontCertName))
+		fmt.Fprintf(e.stdout, "front: its certificate is in %s\n", filepath.Join(*dir, routerFrontCertName))
 	}
 	fmt.Fprintf(e.stdout, "front: listening on %s://%s\n", scheme, ln.Addr())
 	done := make(chan error, 1)
@@ -156,11 +159,51 @@ func routerFrontCommand(e env, args []string) int {
 	return exitOK
 }
 
-func writeFrontCertificate(dir string, certPEM []byte) error {
+func frontCertificate(dir string, now time.Time) (tls.Certificate, error) {
+	if _, err := channel.CheckDirectory(dir); err != nil {
+		return tls.Certificate{}, err
+	}
+	certPEM, certErr := readFrontFile(dir, routerFrontCertName)
+	keyPEM, keyErr := readFrontFile(dir, routerFrontKeyName)
+	if certErr == nil && keyErr == nil {
+		if cert, err := loopcert.Load(certPEM, keyPEM, now); err == nil {
+			return cert, nil
+		}
+	}
+	cert, certPEM, err := loopcert.New(now)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	if keyPEM, err = loopcert.EncodeKey(cert); err != nil {
+		return tls.Certificate{}, err
+	}
+	if err := writeFrontFile(dir, routerFrontKeyName, keyPEM); err != nil {
+		return tls.Certificate{}, err
+	}
+	return cert, writeFrontFile(dir, routerFrontCertName, certPEM)
+}
+
+func readFrontFile(dir, name string) ([]byte, error) {
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Mode().Perm()&0o077 != 0 {
+		return nil, errors.New("not a private regular file")
+	}
+	return io.ReadAll(io.LimitReader(f, 64<<10))
+}
+
+func writeFrontFile(dir, name string, content []byte) error {
 	if _, err := channel.CheckDirectory(dir); err != nil {
 		return err
 	}
-	path := filepath.Join(dir, routerFrontCertName)
+	path := filepath.Join(dir, name)
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -168,7 +211,7 @@ func writeFrontCertificate(dir string, certPEM []byte) error {
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(certPEM)
+	_, err = f.Write(content)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

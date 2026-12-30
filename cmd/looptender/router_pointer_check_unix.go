@@ -52,6 +52,7 @@ const (
 	frontHeldByOther
 	frontOtherFolder
 	frontUnidentified
+	frontPlain
 )
 
 type frontTarget struct {
@@ -356,7 +357,7 @@ func failedProbe(ctx context.Context, err error, connected bool) frontVerdict {
 	switch {
 	case ctx.Err() != nil:
 		return frontUnknown
-	case errors.As(err, &cert), errors.As(err, &record):
+	case errors.As(err, &cert), errors.As(err, &record), errors.Is(err, http.ErrSchemeMismatch):
 		return frontHeldByOther
 	case connected, errors.Is(err, syscall.ECONNREFUSED):
 		return frontNotAnswering

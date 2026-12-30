@@ -317,7 +317,8 @@ func TestRouterEndToEndRoutedFailoverWithLoginReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
-	frontURL := fmt.Sprintf("http://127.0.0.1:%d", port)
+	frontURL := fmt.Sprintf("https://127.0.0.1:%d", port)
+	cert := makeFrontCertificate(t, routerDir)
 
 	settingsDir := filepath.Join(t.TempDir(), "claude-settings")
 	if err := os.MkdirAll(settingsDir, 0o700); err != nil {
@@ -369,7 +370,7 @@ func TestRouterEndToEndRoutedFailoverWithLoginReader(t *testing.T) {
 		ln.Close()
 		t.Fatal(err)
 	}
-	go f.Serve(ln)
+	go f.ServeTLS(ln, cert)
 	defer f.Stop(context.Background())
 
 	envMap := readPointedSettingsEnv(t, settingsPath)
@@ -382,7 +383,7 @@ func TestRouterEndToEndRoutedFailoverWithLoginReader(t *testing.T) {
 	}
 	req.Header.Set("Authorization", "Bearer "+ownToken)
 	req.Header.Set(pointer.SecretHeader, secret)
-	resp, err := (&http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 10 * time.Second}).Do(req)
+	resp, err := trustingClient(t, envMap[pointer.KeyTrust]).Do(req)
 	if err != nil {
 		t.Fatalf("routed request failed: %v", err)
 	}

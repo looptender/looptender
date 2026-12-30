@@ -1,0 +1,308 @@
+//go:build darwin || linux
+
+package main
+
+import (
+	"crypto/tls"
+	"crypto/x509"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/router/channel"
+	"github.com/looptender/looptender/internal/router/loopcert"
+	"github.com/looptender/looptender/internal/router/pointer"
+)
+
+func TestPointedSessionsAcceptOnlyTheFrontWithThisFoldersCertificate(t *testing.T) {
+	for _, withTLS := range []bool{false, true} {
+		t.Run(fmt.Sprintf("tls %v", withTLS), func(t *testing.T) {
+			r := newStudioSwitchingRig(t)
+			if res := r.turn(t, true); res.Outcome != "done" {
+				t.Fatalf("on: %+v", res)
+			}
+			env := readPointedSettingsEnv(t, filepath.Join(r.main.dir, "settings.json"))
+			folder, err := channel.FolderIdentity(r.h.routerDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var logins atomic.Int64
+			r.replaceFront(t, func(port string) {
+				ln, err := net.Listen("tcp4", "127.0.0.1:"+port)
+				if err != nil {
+					t.Fatal(err)
+				}
+				srv := &http.Server{ErrorLog: log.New(io.Discard, "", 0), Handler: http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+					if q.Header.Get("Authorization") != "" {
+						logins.Add(1)
+					}
+					fmt.Fprintf(w, `{"front":1,"open":0,"folder":%q}`, folder)
+				})}
+				t.Cleanup(func() { srv.Close() })
+				if !withTLS {
+					go srv.Serve(ln)
+					return
+				}
+				cert, _, err := loopcert.New(time.Now())
+				if err != nil {
+					t.Fatal(err)
+				}
+				srv.TLSConfig = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+				go srv.ServeTLS(ln, "", "")
+			})
+
+			roots := x509.NewCertPool()
+			if pem, err := os.ReadFile(env[pointer.KeyTrust]); err == nil {
+				roots.AppendCertsFromPEM(pem)
+			}
+			session := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{RootCAs: roots}}}
+			req, err := http.NewRequest(http.MethodPost, env[pointer.KeyBaseURL]+"/v1/messages", strings.NewReader("{}"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Authorization", "Bearer "+r.main.token)
+			if resp, err := session.Do(req); err == nil {
+				resp.Body.Close()
+				t.Error("a pointed session took it for its front")
+			}
+			if n := logins.Load(); n != 0 {
+				t.Errorf("it received %d requests with a login", n)
+			}
+
+			port := strconv.Itoa(routerDefaultPort(r.fake.host.uid))
+			for _, scheme := range []string{"http", "https"} {
+				if ownFrontRefusal(t.Context(), r.h.routerDir, scheme+"://127.0.0.1:"+port) == "" {
+					t.Errorf("accepted as this folder's front over %s", scheme)
+				}
+			}
+			if res := r.turn(t, false); res.Outcome != "done" {
+				t.Fatalf("off: %+v", res)
+			}
+			if p := r.prepare(true); p.Result == nil || p.Result.Outcome != "refused" {
+				t.Errorf("Studio offers to turn on over it: %+v", p)
+			}
+			if code, _, _ := runRouterCLI(t, "on", "--dir", r.h.routerDir); code != exitFailed {
+				t.Errorf("router on over it: %d", code)
+			}
+		})
+	}
+}
+
+func TestTheFrontKeepsItsCertificateAcrossARestart(t *testing.T) {
+	r := newStudioSwitchingRig(t)
+	if res := r.turn(t, true); res.Outcome != "done" {
+		t.Fatalf("on: %+v", res)
+	}
+	env := readPointedSettingsEnv(t, filepath.Join(r.main.dir, "settings.json"))
+	running := trustingClient(t, env[pointer.KeyTrust])
+	answers := func(what string) {
+		t.Helper()
+		resp, err := running.Get(env[pointer.KeyBaseURL] + "/looptender/front")
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		resp.Body.Close()
+	}
+	answers("at first")
+	r.replaceFront(t, func(port string) { r.h.startFront(port) })
+	answers("after the front restarted")
+
+	key, cert := filepath.Join(r.h.routerDir, routerFrontKeyName), filepath.Join(r.h.routerDir, routerFrontCertName)
+	for name, spoil := range map[string]func() error{
+		"a key others can read": func() error { return os.Chmod(key, 0o644) },
+		"no key":                func() error { return os.Remove(key) },
+		"a damaged certificate": func() error { return os.WriteFile(cert, []byte("not a certificate"), 0o600) },
+	} {
+		before, _ := os.ReadFile(cert)
+		if err := spoil(); err != nil {
+			t.Fatal(err)
+		}
+		made := makeFrontCertificate(t, r.h.routerDir)
+		after, _ := os.ReadFile(cert)
+		if string(before) == string(after) {
+			t.Errorf("%s: the certificate was kept", name)
+		}
+		if st, err := os.Lstat(key); err != nil || st.Mode().Perm() != 0o600 {
+			t.Errorf("%s: key %v %v", name, st, err)
+		}
+		if again := makeFrontCertificate(t, r.h.routerDir); string(again.Certificate[0]) != string(made.Certificate[0]) {
+			t.Errorf("%s: the new certificate was not kept", name)
+		}
+	}
+}
+
+func (r *studioSwitchingRig) installPlain(t *testing.T) {
+	t.Helper()
+	port := strconv.Itoa(routerDefaultPort(r.fake.host.uid))
+	if code, _, errs := runRouterServiceWithHost(r.fake.host, "install", "--dir", r.h.routerDir, "--accounts", r.h.accountsDir, "--port", port, "--tls=false"); code != exitOK {
+		t.Fatalf("install: %d %s", code, errs)
+	}
+}
+
+func (r *studioSwitchingRig) pointPlain(t *testing.T, settings string) {
+	t.Helper()
+	ps, err := readPointerState(r.h.routerDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := clientIDForPath(settings)
+	secret, err := ps.Clients.Issue(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := pointer.PointFile(settings, pointer.Pointer{BaseURL: "http://127.0.0.1:" + strconv.Itoa(routerDefaultPort(r.fake.host.uid)), Secret: secret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps.Entries[settings] = pointerEntry{ClientID: id, Path: settings, OriginalMode: 0o600, Record: rec}
+	if err := writePrivateJSON(filepath.Join(r.h.routerDir, pointerStateFileName), ps); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePrivateJSON(filepath.Join(r.h.routerDir, routerStateFileName), routerStateFile{Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAServiceWithoutTLSIsReportedAndAPersonMovesIt(t *testing.T) {
+	r := newStudioSwitchingRig(t)
+	settings := filepath.Join(os.Getenv("HOME"), ".claude", "settings.json")
+	r.installPlain(t)
+	r.pointPlain(t, settings)
+	pointed, _ := os.ReadFile(settings)
+	record, _ := os.ReadFile(filepath.Join(r.h.routerDir, routerServiceRecordName))
+	const says = "set up without TLS"
+	for name, text := range r.reports(t) {
+		if strings.Count(text, says) != 1 || !strings.Contains(text, "looptender router off; looptender router service install") {
+			t.Errorf("%s does not say it once, with the way to move: %s", name, text)
+		}
+	}
+	var offline doctorReport
+	doctorRouter(t.Context(), &offline, r.h.routerDir, true)
+	if !strings.Contains(fmt.Sprintf("%+v", offline.Checks), says) {
+		t.Errorf("offline doctor: %+v", offline.Checks)
+	}
+	if out := newPointerChecker(false).check(t.Context(), r.h.routerDir); out.Direct != 0 || out.Waiting {
+		t.Errorf("the pointer check acted on it: %+v", out)
+	}
+	calls := r.fake.count("boot")
+	if code, _, errs := runRouterServiceWithHost(r.fake.host, "install", "--dir", r.h.routerDir); code != exitFailed || !strings.Contains(errs, "`looptender router off` first") {
+		t.Errorf("install while sessions are pointed without TLS: %d %s", code, errs)
+	}
+	withTLS, _, err := readRouterServiceRecord(r.h.routerDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withTLS.TLS = true
+	if err := writePrivateJSON(filepath.Join(r.h.routerDir, routerServiceRecordName), withTLS); err != nil {
+		t.Fatal(err)
+	}
+	makeFrontCertificate(t, r.h.routerDir)
+	if code, out, errs := runRouterCLI(t, "on", "--allow-unstarted", "--dir", r.h.routerDir); code != exitFailed || !strings.Contains(errs, "is still pointed at http://127.0.0.1") {
+		t.Errorf("router on while the settings name another address: %d %s %s", code, out, errs)
+	}
+	if err := os.WriteFile(filepath.Join(r.h.routerDir, routerServiceRecordName), record, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nowPointed, _ := os.ReadFile(settings)
+	nowRecord, _ := os.ReadFile(filepath.Join(r.h.routerDir, routerServiceRecordName))
+	if string(nowPointed) != string(pointed) || string(nowRecord) != string(record) || r.fake.count("boot") != calls {
+		t.Fatal("something was moved without a person")
+	}
+
+	if res := r.turn(t, false); res.Outcome != "done" {
+		t.Fatalf("off: %+v", res)
+	}
+	if code, _, errs := runRouterCLI(t, "on", "--dir", r.h.routerDir); code != exitFailed || !strings.Contains(errs, "installed without TLS") {
+		t.Errorf("router on over a service without TLS: %d %s", code, errs)
+	}
+	p := r.prepare(true)
+	if p.Preview == nil {
+		t.Fatalf("prepare: %+v", p.Result)
+	}
+	if text := strings.Join(dockLineTexts(p.Preview.Lines), " "); !strings.Contains(text, "First repairs the router service") || !strings.Contains(text, "https://127.0.0.1") || !strings.Contains(text, "a certificate made on this computer") {
+		t.Fatalf("review: %s", text)
+	}
+	if c := r.confirm(p.Preview.Form); c.Result.Outcome != "done" {
+		t.Fatalf("confirm: %+v", c.Result)
+	}
+	if rec, _, err := readRouterServiceRecord(r.h.routerDir); err != nil || !rec.TLS {
+		t.Fatalf("record: %+v %v", rec, err)
+	}
+	env := readPointedSettingsEnv(t, settings)
+	if code, _ := sendTurn(t, env[pointer.KeyBaseURL], extractClientSecret(t, env[pointer.KeyHeaders]), r.main.token, r.main.account, "13131313-2222-4333-8444-555555555555"); code != http.StatusOK || !strings.HasPrefix(env[pointer.KeyBaseURL], "https://") {
+		t.Fatalf("a turn after the move: %d %s", code, env[pointer.KeyBaseURL])
+	}
+	for name, text := range r.reports(t) {
+		if strings.Contains(text, says) {
+			t.Errorf("%s after the move: %s", name, text)
+		}
+	}
+}
+
+func TestASystemdInstallRestartsAFrontWhoseSetupChanged(t *testing.T) {
+	t.Setenv("BB_THREAD_ID", "")
+	t.Setenv(control.SupervisedLoopVar, "")
+	h, dir, _, calls, _ := makeFakeRouterServiceHost(t, "linux")
+	restarts := func(args ...string) int {
+		t.Helper()
+		*calls = nil
+		if code, _, errs := runRouterServiceWithHost(h, append([]string{"install", "--dir", dir}, args...)...); code != exitOK {
+			t.Fatalf("install: %d %s", code, errs)
+		}
+		n := 0
+		for _, c := range *calls {
+			if c[0] == "restart" {
+				n++
+			}
+		}
+		return n
+	}
+	if first, moved, again := restarts("--tls=false"), restarts(), restarts(); first != 0 || moved != 1 || again != 0 {
+		t.Fatalf("restarts: first %d, moved to TLS %d, unchanged %d", first, moved, again)
+	}
+}
+
+func TestRemovingTheServiceRemovesItsKeyOnceNothingIsPointed(t *testing.T) {
+	r := newStudioSwitchingRig(t)
+	if res := r.turn(t, true); res.Outcome != "done" {
+		t.Fatalf("on: %+v", res)
+	}
+	present := func() (n int) {
+		for _, name := range []string{routerFrontKeyName, routerFrontCertName} {
+			if _, err := os.Lstat(filepath.Join(r.h.routerDir, name)); err == nil {
+				n++
+			}
+		}
+		return n
+	}
+	remove := func() {
+		t.Helper()
+		if code, _, errs := runRouterServiceWithHost(r.fake.host, "remove", "--dir", r.h.routerDir); code != exitOK {
+			t.Fatalf("remove: %d %s", code, errs)
+		}
+	}
+	remove()
+	if present() != 2 {
+		t.Error("removed while sessions are pointed at the front")
+	}
+	if res := r.turn(t, false); res.Outcome != "done" {
+		t.Fatalf("off: %+v", res)
+	}
+	if present() != 2 {
+		t.Error("turning switching off removed the certificate a running front serves")
+	}
+	remove()
+	if present() != 0 {
+		t.Error("the key or the certificate stayed")
+	}
+}
