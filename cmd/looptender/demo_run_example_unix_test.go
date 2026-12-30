@@ -91,9 +91,9 @@ func demoRunJSON(t *testing.T, path string, v any) {
 	}
 }
 
-func TestDemoRunPlaysLimitHoldWakeAndRecovery(t *testing.T) {
+func TestDemoRunPlaysLimitWaitWakeAndRecovery(t *testing.T) {
 	if testing.Short() {
-		t.Skip("plays the whole demo, about a minute")
+		t.Skip("plays the whole rehearsal, about a minute")
 	}
 	goBin, err := exec.LookPath("go")
 	if err != nil {
@@ -102,12 +102,15 @@ func TestDemoRunPlaysLimitHoldWakeAndRecovery(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not on PATH")
 	}
-	bin := filepath.Join(t.TempDir(), "looptender")
-	if out, err := exec.Command(goBin, "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
+	built := t.TempDir()
+	bin, standIn := filepath.Join(built, "looptender"), filepath.Join(built, "claude")
+	for out, pkg := range map[string]string{bin: ".", standIn: "../../internal/scenario/standin"} {
+		if b, err := exec.Command(goBin, "build", "-o", out, pkg).CombinedOutput(); err != nil {
+			t.Fatalf("build %s: %v\n%s", pkg, err, b)
+		}
 	}
 	folder := demoRunFolder(t)
-	env := []string{"LOOPTENDER_BIN=" + bin, "DEMO_STEP_SECONDS=1"}
+	env := []string{"LOOPTENDER_BIN=" + bin, "DEMO_STAND_IN=" + standIn, "DEMO_STEP_SECONDS=1"}
 	t.Cleanup(func() { demoRun(t, folder, env, "remove") })
 
 	out, code := demoRun(t, folder, env, "play")
@@ -115,8 +118,8 @@ func TestDemoRunPlaysLimitHoldWakeAndRecovery(t *testing.T) {
 		supervisor, _ := os.ReadFile(filepath.Join(folder, "supervisor.log"))
 		t.Fatalf("play: exit %d\n%s\nsupervisor log:\n%s", code, out, supervisor)
 	}
-	if !strings.Contains(out, "SIMULATED: the agent is a stand-in script and every event is simulated.") {
-		t.Errorf("the output does not say the run is simulated:\n%s", out)
+	if !strings.Contains(out, "REHEARSAL: the agent is a stand-in program and every event is simulated.") {
+		t.Errorf("the output does not say the run is a rehearsal:\n%s", out)
 	}
 
 	var held demoRunStatus
@@ -155,7 +158,7 @@ func TestDemoRunPlaysLimitHoldWakeAndRecovery(t *testing.T) {
 		c := e.Incident
 		for _, kind := range e.Kinds {
 			if kind == "handoff" || kind == "switch_back" || kind == "retarget" {
-				t.Errorf("%s: a %s is on record; the demo has one route", e.At.Format(time.RFC3339), kind)
+				t.Errorf("%s: a %s is on record; the rehearsal has one route", e.At.Format(time.RFC3339), kind)
 			}
 		}
 		if c.Kind == "daemon_start" {
@@ -211,7 +214,7 @@ func TestDemoRunPlaysLimitHoldWakeAndRecovery(t *testing.T) {
 		t.Errorf("network cut seen at %s, work resumed at %s", cutSeen, resumed)
 	}
 
-	done, err := os.ReadFile(filepath.Join(folder, "project", "done.txt"))
+	done, err := os.ReadFile(filepath.Join(folder, "world", "done.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,14 +230,14 @@ func TestDemoRunPlaysLimitHoldWakeAndRecovery(t *testing.T) {
 		return nil
 	})
 	if registries != 1 {
-		t.Errorf("%d loop registries inside the demo's own home folder, want 1", registries)
+		t.Errorf("%d loop registries inside the rehearsal's own home folder, want 1", registries)
 	}
 
 	if out, code := demoRun(t, folder, env, "remove"); code != 0 {
 		t.Fatalf("remove: exit %d: %s", code, out)
 	}
 	if _, err := os.Stat(folder); !os.IsNotExist(err) {
-		t.Errorf("the demo folder is still there after remove: %v", err)
+		t.Errorf("the rehearsal folder is still there after remove: %v", err)
 	}
 }
 
@@ -247,11 +250,11 @@ func TestDemoRunTouchesOnlyAFolderItCreated(t *testing.T) {
 	if err := os.WriteFile(kept, []byte("fictional notes\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env := []string{"LOOPTENDER_BIN=/usr/bin/true"}
+	env := []string{"LOOPTENDER_BIN=/usr/bin/true", "DEMO_STAND_IN=/usr/bin/true"}
 	for _, command := range []string{"start", "play", "remove", "status", "limit", "kill-supervisor", "stop"} {
 		out, code := demoRun(t, folder, env, command)
 		if code == 0 {
-			t.Errorf("%s: exit 0 in a folder the demo did not create: %s", command, out)
+			t.Errorf("%s: exit 0 in a folder the rehearsal did not create: %s", command, out)
 		}
 		if _, err := os.Stat(kept); err != nil {
 			t.Fatalf("%s: %v", command, err)
