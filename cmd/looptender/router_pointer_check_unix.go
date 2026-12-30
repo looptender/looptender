@@ -19,6 +19,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -348,8 +349,12 @@ func queryFront(ctx context.Context, t frontTarget, limit time.Duration) (frontV
 	}
 	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	connected := false
-	limited = httptrace.WithClientTrace(limited, &httptrace.ClientTrace{ConnectDone: func(_, _ string, err error) { connected = connected || err == nil }})
+	var connected atomic.Bool
+	limited = httptrace.WithClientTrace(limited, &httptrace.ClientTrace{ConnectDone: func(_, _ string, err error) {
+		if err == nil {
+			connected.Store(true)
+		}
+	}})
 	req, err := http.NewRequestWithContext(limited, http.MethodGet, t.url+front.HealthPath, nil)
 	if err != nil {
 		return frontUnknown, health, nil
@@ -357,12 +362,12 @@ func queryFront(ctx context.Context, t frontTarget, limit time.Duration) (frontV
 	client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
-		return failedProbe(ctx, err, connected), health, err
+		return failedProbe(ctx, err, connected.Load()), health, err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if err != nil {
-		return failedProbe(ctx, err, connected), health, err
+		return failedProbe(ctx, err, connected.Load()), health, err
 	}
 	if resp.StatusCode == http.StatusOK && json.Unmarshal(raw, &health) == nil && health.Front > 0 {
 		return frontAnswers, health, nil
