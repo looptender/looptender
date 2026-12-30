@@ -4,8 +4,9 @@ Status: **accepted on 27 December 2026, in progress.** The owner accepted this
 page with its recommendations on questions 1 to 7. Question 8, a live capture,
 is left for later and is the owner's to start. Steps 1 and 2 of the
 [order of work](#order-of-work) are built and fixture-tested only. Of step 3,
-a person can narrow a hold from a terminal; the Studio part is not started, and
-neither is step 4. [As built](#as-built) lists what the build settled. The
+a person can show, narrow and clear a hold in Studio or from a terminal, also
+fixture-tested only; the single notice per hold is not built. Step 4 is not
+started. [As built](#as-built) lists what the build settled. The
 source references are for `main` at `8fbfe32f7`, before the build.
 
 Owner decision, 25 December 2026: "One account refused by a provider for a
@@ -282,6 +283,11 @@ by hand and resume.
   review showed. A pure function, `decide.NarrowRestriction`, decides whether it
   is offered. It is refused after `account_on_hold`, a policy block, or a second
   refused account, because each says the refusal may be about the person.
+- **Studio reviews what it changes.** A review is bound to the exact record it
+  showed. If that record changed before the person confirmed, nothing changes
+  and Studio asks for a new review. While account switching is off, a held
+  account is left out of the page's "next account"; while it is on, "next" stays
+  the router's own answer.
 - **A restriction remembers wider refusals.** While a restriction stood, a later
   refusal's account and evidence were dropped. The record now keeps that another
   route was refused, and `account_on_hold` replaces less certain evidence.

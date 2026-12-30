@@ -90,6 +90,8 @@ type dockReport struct {
 	accountCanReauth           map[string]bool
 	accountLogins              map[string]*accounts.LoginView
 	accountSignInChecks        map[string]*studioSignInCheck
+	accountHolds               []studioAccountHold
+	accountHoldsUnread         bool
 	accountUpdating            map[string]dockAccountUpdating
 	routerSwitching            *studioSwitching
 	telegramNotices            []panelNotice
@@ -217,6 +219,8 @@ type dockLoop struct {
 	move              *studioLoopMove
 	repoSlug          string
 	contextLimit      *studioLoopLimit
+	heldProvider      string
+	heldAccount       string
 }
 
 type dockCortexView struct {
@@ -1326,6 +1330,12 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			}
 		}
 		l.contextLimit = studioContextLimitOf(st)
+		if p := st.ProviderRestriction; p != nil && p.Active {
+			l.heldProvider = p.Provider
+		}
+		if h := st.AccountHold; h != nil && h.Active {
+			l.heldAccount = h.Account
+		}
 	}
 	if snap != nil && st == nil && len(l.Issues) < dockMaxIssues {
 		l.Issues = append(l.Issues, "Its full status could not be read; some details are unknown.")
