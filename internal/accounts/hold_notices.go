@@ -18,6 +18,8 @@ const (
 	holdNoticesSchema = 1
 	holdNoticesLock   = "hold-notices"
 	maxHoldNotices    = 256
+
+	HoldNoticeFor = time.Hour
 )
 
 type HoldNotice struct {
@@ -25,6 +27,7 @@ type HoldNotice struct {
 	Channel  string    `json:"channel"`
 	SentAt   time.Time `json:"sentAt"`
 	Expected []string  `json:"expected"`
+	Told     []string  `json:"told"`
 }
 
 type holdNoticesFile struct {
@@ -74,11 +77,27 @@ func updateHoldNotices(dir string, change func(*holdNoticesFile) bool) error {
 	return control.WritePrivateFile(filepath.Join(dir, HoldNoticesFileName), append(raw, '\n'))
 }
 
-func RecordHoldNotice(dir string, n HoldNotice, standing []string) error {
+func RecordHoldNotice(dir string, n HoldNotice, loop string, standing []string) error {
 	return updateHoldNotices(dir, func(f *holdNoticesFile) bool {
+		n.Told = []string{loop}
 		f.Notices = slices.DeleteFunc(f.Notices, func(old HoldNotice) bool {
-			return !slices.Contains(standing, old.Hold) || old.Hold == n.Hold && old.Channel == n.Channel
+			if old.Hold != n.Hold || old.Channel != n.Channel {
+				return !slices.Contains(standing, old.Hold)
+			}
+			for _, id := range old.Told {
+				if !slices.Contains(n.Told, id) {
+					n.Told = append(n.Told, id)
+				}
+			}
+			return true
 		})
+		expected := []string{}
+		for _, id := range n.Expected {
+			if !slices.Contains(n.Told, id) {
+				expected = append(expected, id)
+			}
+		}
+		n.Expected = expected
 		f.Notices = append(f.Notices, n)
 		if extra := len(f.Notices) - maxHoldNotices; extra > 0 {
 			f.Notices = slices.Delete(f.Notices, 0, extra)
@@ -87,16 +106,19 @@ func RecordHoldNotice(dir string, n HoldNotice, standing []string) error {
 	})
 }
 
-func TakeHoldNotice(dir, hold, channel, loop string) (told bool, err error) {
+func TakeHoldNotice(dir, hold, channel, loop string, now, resumed time.Time) (told bool, err error) {
 	err = updateHoldNotices(dir, func(f *holdNoticesFile) bool {
 		for i, n := range f.Notices {
 			if n.Hold != hold || n.Channel != channel {
 				continue
 			}
-			if at := slices.Index(n.Expected, loop); at >= 0 {
-				f.Notices[i].Expected = slices.Delete(n.Expected, at, at+1)
-				told = true
+			at := slices.Index(n.Expected, loop)
+			if at < 0 || n.SentAt.After(now) || now.Sub(n.SentAt) >= HoldNoticeFor || !resumed.Before(n.SentAt) {
+				continue
 			}
+			f.Notices[i].Expected = slices.Delete(n.Expected, at, at+1)
+			f.Notices[i].Told = append(n.Told, loop)
+			told = true
 		}
 		return told
 	})

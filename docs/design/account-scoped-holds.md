@@ -289,7 +289,8 @@ by hand and resume.
   account is left out of the page's "next account"; while it is on, "next" stays
   the router's own answer.
 - **One notice, only where it can be shared.** The first loop to report a hold
-  names the other loops it covers, and each of those skips its own report once.
+  names the other loops it covers that report to the same place, and each of
+  those skips its own report once, within an hour.
   Only the `standard`, `text` and `telegram` formats carry the names, so on every
   other format each loop still reports for itself. Whenever it is not certain
   that the person was told, a loop reports: a duplicate is better than silence.

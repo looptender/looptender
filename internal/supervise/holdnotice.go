@@ -19,6 +19,7 @@ import (
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/telegram"
+	"github.com/looptender/looptender/internal/userdir"
 )
 
 const maxHoldNoticeLoops = 12
@@ -77,25 +78,31 @@ func (h standingHold) covers(a config.Agent) bool {
 }
 
 func sharedChannel(r *config.Report) string {
-	if !r.ReportsEvent("await_user") || r.Delivery != "" || r.BBPush != nil {
+	if !r.ReportsEvent("await_user") || r.Delivery != "" || r.BBPush != nil || r.URLEnv == "" || r.SecretEnv == "" {
 		return ""
 	}
+	paired := ""
 	switch r.Format {
-	case "", "standard", "text":
+	case "standard", "text":
 		if r.SecretFile == "" {
 			return ""
 		}
 	case "telegram":
+		dir, err := userdir.State()
+		if err != nil {
+			return ""
+		}
+		paired = dir
 	default:
 		return ""
 	}
-	for _, name := range []string{r.URLEnv, r.SecretEnv, r.UserEnv, telegram.ChatIDEnv} {
+	for _, name := range []string{r.URLEnv, r.SecretEnv, r.UserEnv, telegram.ChatIDEnv, telegram.TokenEnv, telegram.APIURLEnv, envvar.WebhookURL.Name(), envvar.WebhookSecret.Name()} {
 		old, _ := envvar.LegacyOf(name)
 		if name != "" && os.Getenv(name) != "" || old != "" && os.Getenv(old) != "" {
 			return ""
 		}
 	}
-	raw, _ := json.Marshal([]string{r.Format, r.Scheme, r.URLEnv, r.SecretEnv, r.UserEnv, r.SecretFile})
+	raw, _ := json.Marshal([]string{r.Format, r.Scheme, r.URLEnv, r.SecretEnv, r.UserEnv, r.SecretFile, paired})
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
@@ -143,7 +150,7 @@ func (t *tick) alreadyTold(n *holdNotice) bool {
 	if n == nil {
 		return false
 	}
-	told, err := accounts.TakeHoldNotice(t.opts.ProviderRestrictionsDir, n.hold.id, n.channel, n.self)
+	told, err := accounts.TakeHoldNotice(t.opts.ProviderRestrictionsDir, n.hold.id, n.channel, n.self, t.now, t.personResumed())
 	if err != nil {
 		t.warn("whether another loop already reported this hold could not be read or saved, so this loop reports it too: %v", err)
 	}
@@ -162,7 +169,7 @@ func (t *tick) findWaiting(n *holdNotice) {
 		if t.ctx.Err() != nil || t.left() < 2*minReportTime {
 			return
 		}
-		waits, holding := loopWaitsOn(e, n.hold)
+		waits, holding := loopWaitsOn(e, n.hold, n.channel)
 		switch {
 		case !waits:
 			continue
@@ -177,9 +184,9 @@ func (t *tick) findWaiting(n *holdNotice) {
 	slices.Sort(n.named)
 }
 
-func loopWaitsOn(e registry.Entry, h standingHold) (waits, holding bool) {
+func loopWaitsOn(e registry.Entry, h standingHold, channel string) (waits, holding bool) {
 	cfg, ok := loadPeerConfig(e)
-	if !ok {
+	if !ok || sharedChannel(cfg.Loop.Report) != channel {
 		return false, false
 	}
 	arch, err := control.LoadArchive(e.StateDir)
@@ -227,10 +234,10 @@ func (n *holdNotice) describe(text string, data map[string]any) string {
 }
 
 func (t *tick) noteHoldNotice(n *holdNotice) {
-	if n == nil || len(n.expected) == 0 {
+	if n == nil {
 		return
 	}
-	if err := accounts.RecordHoldNotice(t.opts.ProviderRestrictionsDir, accounts.HoldNotice{Hold: n.hold.id, Channel: n.channel, SentAt: t.now.UTC(), Expected: n.expected}, n.standing); err != nil {
+	if err := accounts.RecordHoldNotice(t.opts.ProviderRestrictionsDir, accounts.HoldNotice{Hold: n.hold.id, Channel: n.channel, SentAt: t.now.UTC(), Expected: n.expected}, n.self, n.standing); err != nil {
 		t.warn("that this hold was reported could not be saved, so the other loops it holds report it too: %v", err)
 	}
 }

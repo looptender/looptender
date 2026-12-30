@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -20,27 +21,41 @@ import (
 )
 
 type holdFleet struct {
-	t    *testing.T
-	dir  string
-	reg  string
-	away bool
+	t     *testing.T
+	dir   string
+	reg   string
+	away  bool
+	paths map[string]string
 }
 
 func newHoldFleet(t *testing.T) *holdFleet {
-	for _, name := range []string{"KEEPGOING_REPORT_URL", "LOOPTENDER_REPORT_URL", "LOOPTENDER_TELEGRAM_CHAT_ID"} {
+	for _, name := range []string{"EXAMPLE_URL", "LOOPTENDER_WEBHOOK_URL", "KEEPGOING_WEBHOOK_URL", "LOOPTENDER_WEBHOOK_SECRET", "KEEPGOING_WEBHOOK_SECRET", "LOOPTENDER_TELEGRAM_CHAT_ID", "LOOPTENDER_TELEGRAM_BOT_TOKEN", "LOOPTENDER_TELEGRAM_API_URL"} {
 		t.Setenv(name, "")
 	}
-	return &holdFleet{t: t, dir: holdsDir(t), reg: filepath.Join(t.TempDir(), "registry")}
+	return &holdFleet{t: t, dir: holdsDir(t), reg: filepath.Join(t.TempDir(), "registry"), paths: map[string]string{}}
 }
 
 func (f *holdFleet) enroll(w *world) *world {
 	f.t.Helper()
 	loop := &w.cfg.Loop
-	loop.Report = &config.Report{Events: []string{"await_user"}, Format: "standard", Scheme: "standard-webhooks", URLEnv: "LOOPTENDER_REPORT_URL", SecretEnv: "LOOPTENDER_REPORT_SECRET", SecretFile: "/example/report.env"}
-	dir := f.t.TempDir()
-	path := filepath.Join(dir, config.FileName)
-	raw, err := yaml.Marshal(map[string]any{"version": 1, "loop": map[string]any{"name": loop.Name, "state_dir": loop.StateDir, "adapter": "bb", "provider": loop.Provider,
-		"account": loop.Account, "prompt": "Keep going.", "bb": map[string]any{"cli": "bb", "thread": "thr_example_" + loop.Name}}})
+	loop.Report = &config.Report{Events: []string{"await_user"}, Format: "standard", Scheme: "standard-webhooks", URLEnv: "EXAMPLE_URL", SecretEnv: "EXAMPLE_SECRET", SecretFile: "/example/report.env"}
+	path := filepath.Join(f.t.TempDir(), config.FileName)
+	f.write(w, path)
+	if _, err := registry.Add(f.reg, loop.Name, path, loop.StateDir); err != nil {
+		f.t.Fatal(err)
+	}
+	return w
+}
+
+func (f *holdFleet) write(w *world, path string) {
+	f.t.Helper()
+	loop := w.cfg.Loop
+	doc := map[string]any{"name": loop.Name, "state_dir": loop.StateDir, "adapter": "bb", "provider": loop.Provider, "account": loop.Account, "prompt": "Keep going.",
+		"bb": map[string]any{"cli": "bb", "thread": "thr_example_" + loop.Name}}
+	if loop.Report != nil {
+		doc["report"] = loop.Report
+	}
+	raw, err := yaml.Marshal(map[string]any{"version": 1, "loop": doc})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -50,10 +65,13 @@ func (f *holdFleet) enroll(w *world) *world {
 	if _, err := config.Load(path); err != nil {
 		f.t.Fatal(err)
 	}
-	if _, err := registry.Add(f.reg, loop.Name, path, loop.StateDir); err != nil {
-		f.t.Fatal(err)
-	}
-	return w
+	f.paths[loop.Name] = path
+}
+
+func (f *holdFleet) report(w *world, change func(*config.Report)) {
+	f.t.Helper()
+	change(w.cfg.Loop.Report)
+	f.write(w, f.paths[w.cfg.Loop.Name])
 }
 
 func (f *holdFleet) idle(name, account string) *world {
@@ -184,20 +202,20 @@ func TestAHoldNobodyWasToldAboutIsStillReported(t *testing.T) {
 			f.away = true
 			return nil
 		},
-		"another secret file": func(_ *testing.T, _ *holdFleet, _, second *world) report.Reporter {
-			second.cfg.Loop.Report.SecretFile = "/example/other.env"
-			return nil
-		},
-		"no secret file": func(_ *testing.T, _ *holdFleet, first, second *world) report.Reporter {
-			first.cfg.Loop.Report.SecretFile, second.cfg.Loop.Report.SecretFile = "", ""
+		"no secret file": func(_ *testing.T, f *holdFleet, first, second *world) report.Reporter {
+			for _, w := range []*world{first, second} {
+				f.report(w, func(r *config.Report) { r.SecretFile = "" })
+			}
 			return nil
 		},
 		"the destination comes from the environment": func(t *testing.T, _ *holdFleet, _, _ *world) report.Reporter {
-			t.Setenv("LOOPTENDER_REPORT_URL", "https://hooks.example.com/one")
+			t.Setenv("EXAMPLE_URL", "https://hooks.example.com/one")
 			return nil
 		},
-		"the format carries no names": func(_ *testing.T, _ *holdFleet, first, second *world) report.Reporter {
-			first.cfg.Loop.Report.Format, second.cfg.Loop.Report.Format = "ntfy", "ntfy"
+		"the format carries no names": func(_ *testing.T, f *holdFleet, first, second *world) report.Reporter {
+			for _, w := range []*world{first, second} {
+				f.report(w, func(r *config.Report) { r.Format, r.Scheme = "ntfy", "bearer" })
+			}
 			return nil
 		},
 		"the first loop does not report holds": func(_ *testing.T, _ *holdFleet, first, _ *world) report.Reporter {
@@ -225,3 +243,144 @@ func TestAHoldNobodyWasToldAboutIsStillReported(t *testing.T) {
 		})
 	}
 }
+
+func TestANoticeNamesOnlyLoopsThatReportToTheSamePlace(t *testing.T) {
+	telegram := func(r *config.Report) {
+		r.Format, r.Scheme, r.URLEnv, r.SecretEnv, r.SecretFile = "telegram", "telegram-bot", "LOOPTENDER_TELEGRAM_API_URL", "LOOPTENDER_TELEGRAM_BOT_TOKEN", ""
+	}
+	same := func(*config.Report) {}
+	for name, c := range map[string]struct {
+		first, second func(*config.Report)
+		none, holding bool
+		named         bool
+	}{
+		"the same secret file":              {first: same, second: same, named: true},
+		"the same paired Telegram chat":     {first: telegram, second: telegram, named: true},
+		"another secret file":               {first: same, second: func(r *config.Report) { r.SecretFile = "/example/other.env" }},
+		"another secret file, held already": {first: same, second: func(r *config.Report) { r.SecretFile = "/example/other.env" }, holding: true},
+		"another address in the same file":  {first: same, second: func(r *config.Report) { r.URLEnv = "EXAMPLE_OTHER_URL" }},
+		"ntfy":                              {first: same, second: func(r *config.Report) { r.Format, r.Scheme = "ntfy", "bearer" }},
+		"Telegram beside a webhook":         {first: same, second: telegram},
+		"Telegram with a file of its own": {first: telegram, second: func(r *config.Report) {
+			telegram(r)
+			r.SecretFile = "/example/telegram.env"
+		}},
+		"holds are not reported": {first: same, second: func(r *config.Report) { r.Events = []string{"error"} }},
+		"no report at all":       {first: same, none: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newHoldFleet(t)
+			first, _ := refusedWorld(t, "orchard-export", northAccount, onHold)
+			f.enroll(first)
+			f.report(first, c.first)
+			second := f.idle("orchard-site", northAccount)
+			if c.none {
+				second.cfg.Loop.Report = nil
+				f.write(second, f.paths["orchard-site"])
+			} else {
+				f.report(second, c.second)
+			}
+			if c.holding {
+				if _, err := control.Update(second.cfg.Loop.StateDir, func(ctl *control.File) { ctl.AwaitingUser, ctl.Note = true, decide.ProviderRestrictedReason }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.held(first, 0, 1)
+			e := first.reports[len(first.reports)-1]
+			if _, listed := e.Data["waitingLoops"]; listed != c.named || strings.Contains(e.Text, "orchard-site") != c.named {
+				t.Fatalf("named = %v, want %v: %q %v", listed, c.named, e.Text, e.Data)
+			}
+			if c.holding {
+				f.resume(second)
+			}
+			want := 1
+			if c.named {
+				want = 0
+			}
+			f.held(second, 1, want)
+		})
+	}
+}
+
+func TestADestinationFromTheEnvironmentIsNeverShared(t *testing.T) {
+	newHoldFleet(t)
+	webhook := &config.Report{Events: []string{"await_user"}, Format: "standard", Scheme: "standard-webhooks", URLEnv: "EXAMPLE_URL", SecretEnv: "EXAMPLE_SECRET", SecretFile: "/example/report.env"}
+	chat := &config.Report{Events: []string{"await_user"}, Format: "telegram", Scheme: "telegram-bot", URLEnv: "EXAMPLE_API", SecretEnv: "EXAMPLE_TOKEN"}
+	if sharedChannel(webhook) == "" || sharedChannel(chat) == "" {
+		t.Fatal("a plain destination is not shared")
+	}
+	for r, names := range map[*config.Report][]string{
+		webhook: {"EXAMPLE_URL", "EXAMPLE_SECRET", "LOOPTENDER_WEBHOOK_URL", "KEEPGOING_WEBHOOK_URL"},
+		chat:    {"EXAMPLE_API", "EXAMPLE_TOKEN", "LOOPTENDER_TELEGRAM_BOT_TOKEN", "LOOPTENDER_TELEGRAM_API_URL", "LOOPTENDER_TELEGRAM_CHAT_ID"},
+	} {
+		for _, name := range names {
+			t.Run(r.Format+" "+name, func(t *testing.T) {
+				t.Setenv(name, "https://hooks.example.com/one")
+				if sharedChannel(r) != "" {
+					t.Error("shared")
+				}
+			})
+		}
+		for _, clear := range []func(*config.Report){func(r *config.Report) { r.URLEnv = "" }, func(r *config.Report) { r.SecretEnv = "" }} {
+			unnamed := *r
+			clear(&unnamed)
+			if sharedChannel(&unnamed) != "" {
+				t.Errorf("%s: a report without a variable name is shared: %+v", r.Format, unnamed)
+			}
+		}
+	}
+}
+
+func TestTelegramPairedInAnotherStateFolderIsAnotherPlace(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the state folder does not follow HOME")
+	}
+	newHoldFleet(t)
+	chat := &config.Report{Events: []string{"await_user"}, Format: "telegram", Scheme: "telegram-bot", URLEnv: "EXAMPLE_API", SecretEnv: "EXAMPLE_TOKEN"}
+	t.Setenv("XDG_STATE_HOME", "")
+	t.Setenv("HOME", t.TempDir())
+	before := sharedChannel(chat)
+	t.Setenv("HOME", t.TempDir())
+	if after := sharedChannel(chat); before == "" || after == before {
+		t.Fatalf("before %q after %q", before, after)
+	}
+}
+
+func TestANamedLoopThatHoldsMuchLaterReports(t *testing.T) {
+	f := newHoldFleet(t)
+	export, _ := refusedWorld(t, "orchard-export", northAccount, onHold)
+	f.enroll(export)
+	site := f.idle("orchard-site", northAccount)
+	f.held(export, 0, 1)
+	f.held(site, 60*24*21, 1)
+}
+
+func TestANamedLoopThatAPersonResumedReports(t *testing.T) {
+	f := newHoldFleet(t)
+	export, _ := refusedWorld(t, "orchard-export", northAccount, onHold)
+	f.enroll(export)
+	site := f.idle("orchard-site", northAccount)
+	f.held(export, 0, 1)
+	personResumes(t, site, t0.Add(time.Minute))
+	f.held(site, 2, 1)
+}
+
+func TestLoopsThatReportAtOnceReportAgainAfterAResume(t *testing.T) {
+	f := newHoldFleet(t)
+	holdNorth(t, f.dir)
+	docs, site := f.idle("orchard-docs", northAccount), f.idle("orchard-site", northAccount)
+	f.tick(docs, 0, reporterFunc(func(ctx context.Context, e report.Event) error {
+		if e.Type == "await_user" {
+			f.held(site, 0, 1)
+		}
+		return docs.Report(ctx, e)
+	}))
+	for i, w := range []*world{docs, site} {
+		f.resume(w)
+		f.held(w, i+1, 2)
+	}
+}
+
+type reporterFunc func(context.Context, report.Event) error
+
+func (r reporterFunc) Report(ctx context.Context, e report.Event) error { return r(ctx, e) }
