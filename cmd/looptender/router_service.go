@@ -375,8 +375,9 @@ func routerServiceDefinitions(h routerServiceHost, rec routerServiceRecord) (cor
 		render := func(desc string, args []string, after string) []byte {
 			q := make([]string, len(args))
 			for i, s := range args {
-				q[i] = systemdQuote(":" + s)
+				q[i] = systemdQuote(s)
 			}
+			q[0] = systemdQuote(":" + args[0])
 			var b strings.Builder
 			b.WriteString("[Unit]\nDescription=" + desc + "\n")
 			if after != "" {
