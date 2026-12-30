@@ -1,6 +1,6 @@
 # A conversation Antigravity no longer has
 
-Status: design, 2026-12-30. Nothing here is built. Two pull requests are proposed; the open questions at the end are the coordinator's to answer first.
+Status: design, accepted 2026-12-30. The coordinator, deciding for lanes on the owner's delegation, answered the three questions at the end as recommended. It is built in two pull requests: detection first, then `session reset`. This page does not say either has landed.
 
 An Antigravity loop continues one saved conversation. When `agy` can no longer open it (deleted with `agy conversations clean`, a moved home folder, a conversation saved by the App or IDE), every turn fails as `unknown`: the loop re-prompts up to `errors.max_reprompts`, then holds with "error persisted after re-prompts". Nothing tells the person the conversation is gone, and the only repair is deleting state files by hand. Headless Claude Code and Codex, and the generic ACP adapter, already hold with the [lost-session reason](../operations.md#starting-a-new-conversation-on-purpose) instead.
 
@@ -25,7 +25,7 @@ Not checked: a real login, a conversation removed with `agy conversations clean`
 3. **Open every turn with `session/load`.** Rejected: it replays the whole history on every turn, against the gate's pre-prompt bounds, to learn something needed only after a failure.
 4. **Treat `-32603` on resume as lost.** Rejected: `-32603` is the general internal error. The same code answers an ordinary failed turn, and only its prose differs, which is never read.
 
-## Decisions proposed
+## Decisions
 
 1. **Detection is one extra request, sent only after a failed resume.** It applies to the Antigravity profile, when a saved conversation exists, the resume was answered with an error other than `-32000` (authentication required), and no permission request was seen. The gate requires `agentCapabilities.loadSession: true` or `sessionCapabilities.load` before sending it; without either, nothing is sent and the turn is `unknown` as today.
 2. **Only `-32002` answering that `session/load` counts.** The turn is then recorded as lost in `acp-turn-facts.json` (written only for such a turn, so earlier builds read every other record as before) and observed with `SessionLost`, evidence `antigravity_acp` / `not_found_error`. The decision engine already holds at once for a person on `SessionLost`, with no re-prompt and no handoff.
@@ -50,8 +50,8 @@ Fixtures only, with the stand-in ACP agent the runner tests already use:
 
 Each new test is shown failing without its change.
 
-## Open questions
+## Questions, answered 2026-12-30
 
-1. Is one extra `session/load` after a failed resume acceptable, given that it makes `agy` read the conversation from disk and replay it when it does exist? Recommended: yes; it follows a failure, sends nothing to a model, and the replay is discarded within the gate's bounds.
-2. Should `session reset` for an Antigravity target be part of this work, or wait for a shared rule covering generic ACP and Grok Build targets? Recommended: build it for Antigravity now, shaped so the other ACP profiles can adopt it; without it the hold names a command that refuses.
-3. When the load succeeds after the resume failed, should a later change continue the turn on the loaded conversation? Recommended: no for now; hold as `unknown` and gather real evidence of when that happens first.
+1. Is one extra `session/load` after a failed resume acceptable, given that it makes `agy` read the conversation from disk and replay it when it does exist? **Yes.** It follows a failure, sends nothing to a model, and the replay is discarded within the gate's bounds.
+2. Should `session reset` for an Antigravity target be part of this work, or wait for a shared rule covering generic ACP and Grok Build targets? **Part of this work**, with exactly the existing reset's rules: who may run it, what it discards, and nothing sent by the reset itself. The same gap for generic ACP targets goes to the ACP track.
+3. When the load succeeds after the resume failed, should the turn continue on the loaded conversation? **No.** It stays `unknown`.
