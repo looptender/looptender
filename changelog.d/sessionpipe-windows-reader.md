@@ -1,0 +1,1 @@
+- The required Windows checks now run the Sessionpipe reader's whole test package, under the race detector, against its fixture event files and a stand-in command. Before, they ran one test from that package, so a Windows-only fault in the reader could pass every required check.
