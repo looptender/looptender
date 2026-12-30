@@ -2422,6 +2422,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 		if (cmd == "stop" || cmd == "pause") && (errors.Is(err, snapshot.ErrNotRegular) || errors.Is(err, snapshot.ErrTooLarge)) {
 			e.errf(controlUnusable, cmd, folder, err)
+			if cmd == "pause" {
+				e.errf("%s", controlUnusableGoesOn)
+			}
 			return exitFailed
 		}
 		e.errf("%v", err)

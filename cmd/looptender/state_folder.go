@@ -20,7 +20,7 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-const stateFolderNote = "The path of this loop's state folder does not lead to the folder looptender knows as its own, so nothing was run. Resuming alone holds the loop again. To go on, put the loop's own folder back at that path, then resume. If you moved the folder yourself, or state_dir is a link, name the folder itself in state_dir, start the loop again, then resume."
+const stateFolderNote = "The path of this loop's state folder does not lead to the folder looptender knows as its own, so nothing was run. Resuming alone holds the loop again. To go on, put the loop's own folder back at that path, then resume. If you moved the folder yourself, or state_dir is a link, name the folder itself in state_dir, move the configuration with looptender config move if looptender doctor then prints that command, start the loop again, then resume."
 
 const stateFolderUnfollowed = "a path that cannot be followed"
 
