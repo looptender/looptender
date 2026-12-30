@@ -54,6 +54,9 @@ func runSuperviseAntigravityStandIn() {
 			continue
 		}
 		switch msg.Method {
+		case "session/load":
+			appendLog(map[string]any{"op": "session/load"})
+			writeFrame(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": -32002, "message": "fictional usage limit reached 429"}})
 		case "initialize":
 			result := map[string]any{
 				"protocolVersion": 1,
@@ -65,6 +68,9 @@ func runSuperviseAntigravityStandIn() {
 			}
 			if mode == "quota_exceeded" || mode == "quota_far" {
 				result["agentCapabilities"].(map[string]any)["quota"] = map[string]any{}
+			}
+			if mode == "lost" {
+				result["agentCapabilities"].(map[string]any)["loadSession"] = true
 			}
 			if needsAuth {
 				result["authMethods"] = []any{map[string]any{"id": "example.com", "name": "Example sign-in"}}
@@ -96,6 +102,10 @@ func runSuperviseAntigravityStandIn() {
 			}
 			_ = json.Unmarshal(msg.Params, &p)
 			appendLog(map[string]any{"op": "session/resume", "sessionId": p.SessionID})
+			if mode == "lost" {
+				writeFrame(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": -32603, "message": "fictional usage limit reached 429"}})
+				continue
+			}
 			writeFrame(map[string]any{
 				"jsonrpc": "2.0",
 				"id":      msg.ID,
@@ -554,6 +564,48 @@ func TestAntigravityPrivateMinus32003WithoutQuotaDoesNotHandOff(t *testing.T) {
 		}
 	}
 	w.waitNotRunning(t)
+}
+
+func TestAntigravityLostConversationHoldsAtOnceAndDoesNotHandOff(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.probeOK["claude-other"], w.probeOK["codex-main"] = true, true
+	w.setMode(t, "ok")
+	at := time.Now().UTC().Truncate(time.Second)
+	if res, err := w.tick(t, at); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 1: %+v %v", res, err)
+	}
+	if obs := w.waitNotRunning(t); obs.State != decide.Idle {
+		t.Fatalf("first turn: %+v", obs)
+	}
+	w.setMode(t, "lost")
+	if res, err := w.tick(t, at.Add(time.Hour)); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 2: %+v %v", res, err)
+	}
+	obs := w.waitNotRunning(t)
+	if !obs.SessionLost || obs.ErrorClass != decide.ErrUnknown || obs.Evidence.Code != "not_found_error" {
+		t.Fatalf("a conversation the agent no longer has was not reported lost: %+v", obs)
+	}
+	res, err := w.tick(t, at.Add(time.Hour+time.Minute))
+	if err != nil || res.Action != string(decide.AwaitUser) || res.Reason != decide.SessionLostReason || res.Target != "primary" {
+		t.Fatalf("tick 3 did not hold for a person at once: %+v %v", res, err)
+	}
+	res, err = w.tick(t, at.Add(time.Hour+2*time.Minute))
+	if err != nil || res.Action == string(decide.Handoff) || res.Action == string(decide.Reprompt) || res.Action == string(decide.Wake) || res.Target != "primary" {
+		t.Fatalf("tick 4 acted on a lost conversation: %+v %v", res, err)
+	}
+	ctl, err := control.Load(w.cfg.Loop.StateDir)
+	if err != nil || !ctl.AwaitingUser {
+		t.Fatalf("hold: %+v %v", ctl, err)
+	}
+	for id, fb := range w.adapters {
+		if id != "primary" && fb != nil && len(fb.sent) != 0 {
+			t.Fatalf("%s received a brief", id)
+		}
+	}
+	raw, _ := os.ReadFile(filepath.Join(w.fixtureDir, "log.jsonl"))
+	if n := strings.Count(string(raw), `"op":"session/new"`); n != 1 || strings.Count(string(raw), `"op":"session/load"`) != 1 || strings.Count(string(raw), `"op":"session/prompt"`) != 1 {
+		t.Fatalf("the agent was asked more than one load, a second prompt or a new conversation: %s", raw)
+	}
 }
 
 func TestAntigravitySignedOutTurnDoesNotHandOff(t *testing.T) {

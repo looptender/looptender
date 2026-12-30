@@ -117,6 +117,9 @@ func antigravityStandIn() {
 			if strings.HasPrefix(mode, "quota-") {
 				capabilities["quota"] = map[string]any{}
 			}
+			if strings.HasPrefix(mode, "lost") && mode != "lost-no-load" {
+				capabilities["loadSession"] = true
+			}
 			send(map[string]any{"id": f.ID, "result": map[string]any{"protocolVersion": 1, "agentCapabilities": capabilities}})
 		case "session/new":
 			note(map[string]any{"event": "new", "cwd": text(f.Params["cwd"])})
@@ -134,7 +137,22 @@ func antigravityStandIn() {
 			}
 		case "session/resume":
 			note(map[string]any{"event": "resume", "session": text(f.Params["sessionId"])})
+			if strings.HasPrefix(mode, "lost") {
+				send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32603, "message": "fictional usage limit reached 429"}})
+				continue
+			}
 			send(map[string]any{"id": f.ID, "result": map[string]any{"configOptions": options()}})
+		case "session/load":
+			note(map[string]any{"event": "load", "session": text(f.Params["sessionId"])})
+			switch mode {
+			case "lost":
+				send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32002, "message": "fictional usage limit reached 429"}})
+			case "lost-load-error":
+				send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32603, "message": "Session not found"}})
+			default:
+				send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": text(f.Params["sessionId"]), "update": map[string]any{"sessionUpdate": "user_message_chunk"}}})
+				send(map[string]any{"id": f.ID, "result": map[string]any{"configOptions": options()}})
+			}
 		case "session/prompt":
 			var parts []struct{ Text string }
 			_ = json.Unmarshal(f.Params["prompt"], &parts)
