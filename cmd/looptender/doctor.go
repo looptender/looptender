@@ -385,7 +385,9 @@ func doctor(e env, args []string, run doctorRun) int {
 			if c.Disabled {
 				continue
 			}
-			enabledCandidates++
+			if cfg.Loop.Agent.Group == "" || c.Group != cfg.Loop.Agent.Group {
+				enabledCandidates++
+			}
 			checkAgent(c.ID, c.Agent)
 			doctorACPFallbackUse(&r, c.ID, 0)
 			defaultLogins = append(defaultLogins, loopRoute{c.ID, c.Agent})

@@ -123,8 +123,8 @@ func doctorACPFallbackUse(r *doctorReport, id string, candidates int) {
 	fix := "Use an agent, version or argument that advertises agentCapabilities.quota."
 	switch {
 	case id != state.Primary:
-		r.insertAfter(quota, doctorCheck{"agent." + id + ".fallback_use", "warning", "This fallback candidate is never chosen: without the quota capability its acp probe reports unknown, and unknown never selects a route.", fix + " Until then the candidate has no effect."})
+		r.insertAfter(quota, doctorCheck{"agent." + id + ".fallback_use", "warning", "This fallback candidate is never chosen automatically: without the quota capability its acp probe reports unknown, and unknown never selects a route. A person can still move the loop to it.", fix + ""})
 	case candidates > 0:
-		r.insertAfter(quota, doctorCheck{"agent." + id + ".fallback_use", "warning", fmt.Sprintf("This loop has %d enabled fallback candidate(s), but its first route recognizes no usage limit, so the loop never hands off to them at a limit and never switches back.", candidates), fix + " Until then a limit on this route is an unknown error."})
+		r.insertAfter(quota, doctorCheck{"agent." + id + ".fallback_use", "warning", fmt.Sprintf("This loop has %d enabled fallback candidate(s) outside this route's quota group, but its first route recognizes no usage limit, so the loop never hands off to them at a limit and never switches back.", candidates), fix + " Until then a limit on this route is an unknown error."})
 	}
 }

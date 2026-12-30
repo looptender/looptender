@@ -318,53 +318,61 @@ func TestDoctorACPSaysWhatAMissingQuotaCapabilityMeansForFallbacks(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	const first, second = "agent.primary.fallback_use", "agent.example-second.fallback_use"
 	for name, tc := range map[string]struct {
-		quota, candidate   bool
-		primary, fallback  string
-		fallbackUseAbsent  []string
-		fallbackUsePresent []string
+		firstQuota, secondQuota bool
+		secondGroup             string
+		present, absent         []string
 	}{
-		"no quota, one candidate": {quota: false, candidate: true, primary: "1 enabled fallback candidate", fallback: "never chosen", fallbackUsePresent: []string{"agent.primary.fallback_use", "agent.example-second.fallback_use"}},
-		"no quota, no candidate":  {quota: false, candidate: false, fallbackUseAbsent: []string{"agent.primary.fallback_use"}},
-		"quota, one candidate":    {quota: true, candidate: true, fallbackUseAbsent: []string{"agent.primary.fallback_use", "agent.example-second.fallback_use"}},
-		"quota, no candidate":     {quota: true, candidate: false, fallbackUseAbsent: []string{"agent.primary.fallback_use"}},
+		"neither has quota":                    {false, false, "example-second", []string{first, second}, nil},
+		"only the first route lacks quota":     {false, true, "example-second", []string{first}, []string{second}},
+		"only the candidate lacks quota":       {true, false, "example-second", []string{second}, []string{first}},
+		"both have quota":                      {true, true, "example-second", nil, []string{first, second}},
+		"no candidate":                         {false, false, "", nil, []string{first}},
+		"candidate in the first route's group": {false, true, "example-first", nil, []string{first, second}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			project := t.TempDir()
 			f := acpDoctorFixture(t, []string{self, "--stdio"}, project, nil)
-			if tc.candidate {
+			f.loop["group"] = "example-first"
+			if tc.secondGroup != "" {
 				fallbacks := filepath.Join(f.root, "fallbacks.yaml")
-				putProgram(t, fallbacks, "version: 1\ncandidates:\n  - id: example-second\n    provider: example\n    group: example-second\n    adapter: acp\n    acp: {command: ["+self+", --stdio], workdir: "+project+"}\n")
+				putProgram(t, fallbacks, "version: 1\ncandidates:\n  - id: example-second\n    provider: example\n    group: "+tc.secondGroup+"\n    adapter: acp\n    acp: {command: ["+self+", --second], workdir: "+project+"}\n")
 				f.loop["fallbacks"] = fallbacks
-				f.loop["group"] = "example-first"
-				f.save(t)
 			}
-			stubDoctorACPCapabilities(t, probe.ACPCapabilities{ProtocolVersion: 1, Resume: true, Quota: tc.quota}, nil)
+			f.save(t)
+			previous := doctorACPCapabilities
+			doctorACPCapabilities = func(_ context.Context, command []string, _ map[string]string, _ string) (probe.ACPCapabilities, error) {
+				quota := tc.firstQuota
+				if command[len(command)-1] == "--second" {
+					quota = tc.secondQuota
+				}
+				return probe.ACPCapabilities{ProtocolVersion: 1, Resume: true, Quota: quota}, nil
+			}
+			t.Cleanup(func() { doctorACPCapabilities = previous })
 			code, report, raw := f.run(t, successfulDoctorRun)
 			if code != 0 {
 				t.Fatalf("doctor exited %d: %s", code, raw)
 			}
-			for _, id := range tc.fallbackUseAbsent {
+			for _, id := range tc.absent {
 				for _, c := range report.Checks {
 					if c.ID == id {
 						t.Fatalf("%s reported without cause: %+v", id, c)
 					}
 				}
 			}
-			for _, id := range tc.fallbackUsePresent {
+			for _, id := range tc.present {
 				c := doctorCheckByID(t, report, id)
-				want := tc.fallback
-				if id == "agent.primary.fallback_use" {
-					want = tc.primary
+				want := "never chosen automatically"
+				if id == first {
+					want = "1 enabled fallback candidate"
 				}
 				if c.Status != "warning" || !strings.Contains(c.Message, want) || !strings.Contains(c.Fix, "agentCapabilities.quota") {
 					t.Fatalf("%s = %+v", id, c)
 				}
-			}
-			if tc.candidate && !tc.quota {
 				for i, c := range report.Checks {
-					if c.ID == "agent.example-second.quota" && report.Checks[i+1].ID != "agent.example-second.fallback_use" {
-						t.Fatalf("fallback_use does not follow the quota finding: %s", report.Checks[i+1].ID)
+					if c.ID == id && report.Checks[i-1].ID != strings.TrimSuffix(id, "fallback_use")+"quota" {
+						t.Fatalf("%s follows %s, not the quota finding", id, report.Checks[i-1].ID)
 					}
 				}
 			}
