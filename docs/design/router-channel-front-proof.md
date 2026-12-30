@@ -18,10 +18,9 @@ The router answers `decide` and `report` only to a caller that proves it is
 the front serving this folder.
 
 At each start the front makes a new signing key pair. It keeps the private
-key in memory only and writes the public key to `front-key.pem` in the
-router's folder, the way it writes `front-cert.pem` today. It does this
-with or without `--tls`, and does not reuse the certificate's key: TLS is
-optional at `router service install`, and each key keeps one purpose. Then:
+key in memory only and writes the public key to `front-decisions.pub` in the
+router's folder, the way it writes `front-cert.pem` today. It does this with
+or without `--tls`. Then:
 
 1. The front opens a connection and says it wants to ask for a decision.
 2. The router sends 32 random bytes, new for every connection.
@@ -37,11 +36,30 @@ detail, and is counted in the router's status. The user id check stays.
 carry no login, and the commands that send `retry` and `lift` keep their own
 checks for a person.
 
+### Not the certificate's key
+
+The certificate proves the front to sessions; this key proves the front to
+the router. They stay separate because they need different lifetimes. A
+running session trusts one certificate, so that certificate and its key have
+to outlast a front restart, which means keeping the key in a file. Nothing
+outside the router reads the decision key, so it can be new at every start
+and never be written. The router never accepts a signature by the
+certificate's key.
+
+A certificate key kept in a file is as private as that file. What limits its
+use is that a program must also hold the front's port, which it can do only
+while the front is not running. Letting launchd or systemd hold the listening
+socket, choice D in [the router design](router.md), leaves no such gap while
+the service is loaded. It is not built. This note recommends it as its own
+change, after the proof: it also keeps connections waiting through a front
+restart instead of refusing them.
+
 ## Why this proof
 
 | Option | For | Against |
 | --- | --- | --- |
 | **The front signs with a key it holds in memory (recommended)** | No secret on disk, a new key at every start, the same code on macOS and Linux, standard library only | One more public file in the folder, and a new protocol number |
+| The front signs with its certificate's key | No second key | That key has to be kept in a file, so the proof is only as private as the file |
 | A shared secret in a file | Small change | It is only as private as the file: any process of the user that can read files can read it. It also has to be written, rotated and cleaned up |
 | A secret in the keychain | No file | macOS only in practice, can prompt, and is open to other programs of the same user |
 | Look up which process is calling and check that it holds the front's port | No secret at all | A different system interface on each platform, and a process number can be reused between the look-up and the answer |
@@ -75,6 +93,7 @@ should say so in one line.
 
 ## Tests
 
+- A signature by the certificate's key is refused.
 - The front's own request is decided; the same request without a signature,
   with another key's signature, or with a signature made for an earlier
   connection is refused, and the handler is never called.
@@ -94,3 +113,4 @@ built; its named pipe can use the same proof.
    line and the tests, in one pull request.
 2. The private channel row in [the router's security review](router.md#security-review-of-the-local-listener)
    and the upgrade note in `docs/operations.md`, in the same pull request.
+3. Separately, the listening socket held by launchd and systemd (choice D).
