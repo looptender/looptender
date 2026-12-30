@@ -1,6 +1,6 @@
 # Supervisor checks on an ACP agent that need no model
 
-Status: proposal, 2026-12-30. Nothing here is built. Four questions at the end need a decision.
+Status: accepted 2026-12-30 (coordinator decision #271, deciding for lanes on the owner's delegation): yes to all four questions as recommended, with the limits under [Decided](#decided-2026-12-30). This page does not say it has been built.
 
 The [ACP adoption and conformance design](acp-adoption-and-conformance.md) lists eight supervisor-grade checks, to be contributed upstream as a profile of `agentclientprotocol/acp-tck`. That profile drives an agent through whole turns. This note is about the smaller part a person can run locally against the agent they configured, before a loop depends on it, without a prompt, a session or a model request.
 
@@ -56,3 +56,14 @@ Fixtures only, with the stand-in ACP agent: each check with a conforming and a d
 2. **Is `session/load` or `session/resume` with a fictional id acceptable among them?** Recommended: yes, only when the method is advertised, only with the flag. It is the one check that found a real deviation.
 3. **A flag on `doctor`, or a separate command?** Recommended: the flag. The checks need the same configuration, the same person-only rule and the same report.
 4. **Should a deviating answer ever be more than a `warning`?** Recommended: no. An agent that fails a check can still be a first route; the finding says what to expect.
+
+## Decided 2026-12-30
+
+All four answers are yes, as recommended: the flag on `doctor` may send requests beyond `initialize`; a `session/load` or `session/resume` for a fictional id is among them, only when advertised; it is a flag and not a separate command; a deviating answer is never more than a `warning`. Added limits:
+
+- Never `session/new`, `session/prompt` or `authenticate`.
+- The flag is refused from a session carrying a BB thread or supervisor marker (the usual cooperative check), with a message saying a person runs it from an ordinary terminal.
+- The checks are bounded in time and in the number of requests.
+- The docs name the risk that an agent may have a side effect on an unknown session id.
+- A finding never changes a loop's routes, holds or controls.
+- It is tested with stand-in agents. The real Gemini CLI and Grok Build programs are run only in the loopback sandbox, signed out.
