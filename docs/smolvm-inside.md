@@ -109,6 +109,23 @@ Here the agent's turn is a process the daemon started in the machine, so what ha
 - **A machine stop ends the turn.** After the start, Looptender sees a turn that did not finish, which it treats as any [failed turn](configuration.md#errors): it prompts again in the same conversation, at once the first time. A second failure in a row waits for `errors.backoff` (10 minutes by default) first, and after `errors.max_reprompts` in a row (3 by default) the loop holds for you. A turn that finishes clears the count. Look at the project before you rely on it: a turn cut off part-way can leave a change half done.
 - **`looptender stop` ends the turn too,** within 8 seconds in the test, and leaves the machine running. The loop stayed stopped across a machine stop and start. `looptender resume` then prompts again as after a failed turn.
 
+## Lanes
+
+[Looptender lanes](native-lanes.md) work in the machine as they do on a computer: a person enables them for the loop, and each lane gets a new branch and a worktree under the loop's state folder, in the machine.
+
+```sh
+smolvm machine exec --name example-machine -- as-user sh -c '
+  config=~/.config/looptender/loops/example-machine-loop/looptender.yaml
+  looptender lanes enable -c "$config" --max-active 2 --max-per-day 6 --yes
+  looptender lanes spawn -c "$config" --id docs --route primary \
+    --repo ~/project --base main --branch lt/docs --prompt-file ~/briefs/docs.md
+  looptender lanes list -c "$config"'
+```
+
+`lanes enable` prints its review of what a lane may write. `--yes` skips its question; leave it out and add `-it` after `exec` to be asked. Looptender refuses `lanes enable` from an agent's own session, but that check relies on the session's environment, and in one machine as one user nothing else stands between the agent and the command: see [what the agent can reach](#what-the-agent-can-reach).
+
+A machine stop ends a lane's turn with the machine. The lane is then recorded as an error, the coordinator is told once, and the lane is not started again.
+
 ## Studio from your computer
 
 Studio in the machine listens on an address only the machine can reach, on a port that changes. To open it from your computer, create the machine with `--auto-ports` (or run `smolvm machine update --name example-machine --auto-ports` while it is stopped), then:
@@ -134,7 +151,7 @@ A second run needs no network when the packages are already there. Until the res
 
 A machine protects the rest of your computer. In this shape it does not protect Looptender from the agent:
 
-- **Looptender's own files.** The agent runs as the same user as Looptender, so it can change the loop's configuration, limits and records, and run Looptender's commands. Limits, pause and stop are not out of its reach, as they are when [Looptender stays on your computer](smolvm.md#run-without-permission-prompts).
+- **Looptender's own files.** The agent runs as the same user as Looptender, so it can change the loop's configuration, limits and records, and run Looptender's commands. The ones that are a person's, such as `lanes enable` and `resume`, are refused from an agent's session only by a check of that session's environment, which the agent can change. Limits, pause and stop are not out of its reach, as they are when [Looptender stays on your computer](smolvm.md#run-without-permission-prompts).
 - **What stays yours.** The allow list, the key or token, and `smolvm machine stop`, `pause` and `delete` are on your computer. The agent cannot change them.
 - **The project, the allowed hosts and the key in use.** As in [the other setup](smolvm.md#run-without-permission-prompts).
 
@@ -170,12 +187,25 @@ A second run the same day, in a third machine prepared the same way, with a deve
 | `looptender resume`, then `machine stop` 25 seconds into the turn | After the start: "backing off after error", the second failed turn in a row; nothing sent at once |
 | The same loop after the backoff | One re-prompt 10 minutes after the failure, in the same conversation; the turn finished and the next check sent an ordinary wake |
 
+### Lanes
+
+In the same third machine, with the same build. The stand-in played the coordinator and the lanes: as a lane it wrote one file and committed it in its worktree.
+
+| Tried | Result |
+| --- | --- |
+| `lanes enable --max-active 2 --max-per-day 6 --yes` through `as-user` | Review printed; lanes enabled on the coordinator's provider |
+| `lanes spawn` on the primary route | Lane running at once in a new worktree on a new branch, with its lane ID and handoff path; its commit was on the branch afterwards |
+| A lane that wrote no handoff | `no_handoff`; counted as finished; record written |
+| A lane that wrote a valid handoff, twice | `settled (complete)`; the coordinator's next wake had one line naming the lane and its outcome |
+| `machine stop` 20 seconds into a lane's turn, then start | The lane was `error (unknown)` and announced; it was not started again; the coordinator carried on |
+
 The scripts also have tests with a stand-in for smolvm, which run with the project's other tests. The test of `machine-init` runs on Linux only.
 
 ### Not tested
 
 - A real agent, a key or a subscription, and `--credential` with a turn Looptender starts in the machine.
-- Lanes, reports, schedules and Cortex in the machine, and a network outage long enough for a `network_wait` report.
+- Codex lanes, lane Git, a lane the coordinator requests through its request folder, lane records with a signature, and the caps being reached.
+- Reports, schedules and Cortex in the machine, and a network outage long enough for a `network_wait` report.
 - A real agent's turn across a pause, a machine stop or `looptender stop`, and a machine that is killed and not stopped.
 - A user other than `looptender`, an Ubuntu image, an Intel computer, and Linux and Windows computers as the host.
 - A long run, a computer that sleeps, a branch, a checkpoint or a packed machine.
