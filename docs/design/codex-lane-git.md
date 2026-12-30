@@ -295,8 +295,8 @@ reads the lane's refs and objects; it reads no hook, and the lane cannot
 write the lane repository's config.
 
 `lanes enable --lane-network on` lets lanes reach the network, shown in the
-review as "lanes can reach any network address and the local services of your
-user on this computer, including this account's stored logins and
+review as "lanes can reach any network address and may reach the local services of
+your user on this computer, including this account's stored logins and
 Looptender's own router". Codex's per-domain rules
 (`network.domains`) did not restrict a direct connection under
 `codex sandbox` in this probe, so a domain allow-list is not offered until

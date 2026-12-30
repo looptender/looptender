@@ -79,7 +79,7 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 	var laneNetwork *string
 	if enable {
 		laneGit = fs.Bool("lane-git", false, "give each Codex lane its own repository and a permission profile that lets it commit there")
-		laneNetwork = fs.String("lane-network", "off", "with --lane-git: on lets lanes reach any network address and this computer's local services, including your stored logins")
+		laneNetwork = fs.String("lane-network", "off", "with --lane-git: on lets lanes reach any network address, and may let them reach this computer's local services, including your stored logins")
 	}
 	cfg, code := lanesNativeParse(e, name, fs, path, args)
 	if code >= 0 {
@@ -262,6 +262,8 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 	} else {
 		fmt.Fprintln(w, "  Permissions     each route's own Claude Code settings")
 		fmt.Fprintln(w, "  A lane writes   what those settings allow; its handoff goes in its handoff folder")
+		fmt.Fprintln(w, "  Network         Looptender adds no limit: unless those settings do, lanes can reach any network address")
+		lanesWriteLocalServices(w, "                  ")
 	}
 	if provider == "codex" {
 		fmt.Fprintln(w, "  Started by      this loop's supervisor, when the coordinator asks; at once when you run lanes spawn")
@@ -279,7 +281,7 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 }
 
 func lanesWriteLocalServices(w io.Writer, indent string) {
-	fmt.Fprintln(w, indent+"and the local services of your user on this computer, including this account's")
+	fmt.Fprintln(w, indent+"and may reach the local services of your user on this computer, including this account's")
 	fmt.Fprintln(w, indent+"stored logins and Looptender's own router")
 }
 
