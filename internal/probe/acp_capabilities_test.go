@@ -117,3 +117,36 @@ func TestReadACPCapabilitiesFailsClosed(t *testing.T) {
 		t.Fatalf("empty command: %v", err)
 	}
 }
+
+func TestACPProbeNeedsASessionCapability(t *testing.T) {
+	for name, tc := range map[string]struct {
+		init        string
+		wantOK      bool
+		wantDetail  string
+		wantMethods string
+	}{
+		"resume":                 {`{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}},"quota":{}}}`, true, "", "initialize\nquota/status\n"},
+		"load only":              {`{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"quota":{}}}`, true, "", "initialize\nquota/status\n"},
+		"neither":                {`{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"list":{}},"quota":{}}}`, false, "acp initialize: no session capability advertised", "initialize\n"},
+		"neither, sign-in known": {`{"protocolVersion":1,"agentCapabilities":{"auth":{},"quota":{}}}`, false, "acp initialize: no session capability advertised", "initialize\n"},
+		"capabilities as text":   {`{"protocolVersion":1,"agentCapabilities":{"loadSession":"true","sessionCapabilities":{"resume":true},"quota":{}}}`, false, "acp initialize: no session capability advertised", "initialize\n"},
+		"no capabilities":        {`{"protocolVersion":1}`, false, "acp initialize: missing agentCapabilities", "initialize\n"},
+		"another version":        {`{"protocolVersion":2,"agentCapabilities":{"loadSession":true,"quota":{}}}`, false, "acp initialize: unsupported protocolVersion", "initialize\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, log := acpProbeCandidate(t, "healthy", "", "")
+			c.ACP.Env["KEEPGOING_PROBE_ACP_INIT"] = tc.init
+			res := Run(context.Background(), c, Exact, 10*time.Second)
+			if res.OK != tc.wantOK || (!tc.wantOK && res.Detail != tc.wantDetail) {
+				t.Fatalf("probe = %+v, want ok=%t detail %q", res, tc.wantOK, tc.wantDetail)
+			}
+			if !tc.wantOK && res.ErrorClass != "unknown" {
+				t.Fatalf("class = %q, want unknown so the candidate is never taken for a limit", res.ErrorClass)
+			}
+			b, _ := os.ReadFile(log)
+			if string(b) != tc.wantMethods {
+				t.Fatalf("the agent received %q, want %q", b, tc.wantMethods)
+			}
+		})
+	}
+}
