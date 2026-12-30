@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedDate": "2026-12-27",
+  "updatedDate": "2026-12-30",
   "releaseReference": "v0.6.0",
   "tiers": [
     {
@@ -38,7 +38,7 @@
       "name": "macOS arm64",
       "tier": "tier-2",
       "ciCoverage": "Other checks (macos-26) race suite for macOS packages, cgo-free release smoke, setup/memory/recovery smoke scripts, Swift menu tests",
-      "installAndService": "Homebrew formula for v0.5.0 merged 2026-12-23 (tap #10, a12b85c1), and the tap's CI on that commit passed five package jobs on hosted macOS arm64 runners (fresh install, old name, upgrades from v0.2.0 and v0.3.0, and from the earlier owner's v0.2.0 package); a fresh install and an upgrade from the merged tap on a real Mac unverified; LaunchAgent service/reboot unverified live",
+      "installAndService": "Homebrew formula for v0.6.0 merged 2026-12-30 (tap #11, 5a35d712), and its pull request's CI passed six package jobs on hosted macOS arm64 runners (fresh install, old name, upgrades from v0.2.0, v0.3.0 and v0.5.0, and from the earlier owner's v0.2.0 package; package receipts and commands only); the published v0.6.0 was reinstalled on one Mac on 2026-12-30, not live acceptance; a fresh install and an upgrade from the merged tap on a real Mac unverified; LaunchAgent service/reboot unverified live",
       "lastLiveRunDate": "2026-12-26",
       "liveEvidenceLink": "docs/release-verification.md#first-supervised-loop-timed-2026-12-26",
       "liveEvidenceLabel": "Partial live runs (latest: first setup, 2026-12-26)",
@@ -325,8 +325,8 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "v0.6.0 at 2592a2ef, Go 1.27.5, ubuntu-24.04 CI",
-      "verificationBoundary": "Native Linux race CI with fixture event files and stand-in sessionpipe CLI only; no live observed session or receiver run on Linux."
+      "versionsTested": "v0.6.0 at 2592a2ef, Go 1.27.5, ubuntu-24.04 CI; sessionpipe 0.22.1 (pinned program check)",
+      "verificationBoundary": "Native Linux race CI with fixture event files and a stand-in sessionpipe CLI. A separate workflow runs the pinned sessionpipe 0.22.1 program in a scratch home on ubuntu-24.04: fictional hook events through its tier-0 file sink to the reader, doctor against its own output, and a wake refused with no service. No live observed session, delivered wake or receiver run on Linux."
     },
     {
       "platformId": "linux-x86_64",
@@ -445,8 +445,8 @@
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "v0.6.0 at 2592a2ef, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI runs Sessionpipe report gate, explicit resume, and ACL diagnostic fixtures; live observed session on Windows unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. A weekly workflow for it was added on 2026-12-25 and passed when started from a temporary branch; it is not a required check, and its schedule has not fired yet."
+      "versionsTested": "v0.6.0 at 2592a2ef, Go 1.27.5, windows-2022 scoped CI; sessionpipe 0.22.1 (pinned program check)",
+      "verificationBoundary": "Scoped Windows CI runs Sessionpipe report gate, explicit resume, and ACL diagnostic fixtures, and the reader's whole fixture package under the race detector (fixture event files and a stand-in sessionpipe command). A separate workflow runs the pinned sessionpipe 0.22.1 program in a scratch home on windows-2022: fictional hook events through its tier-0 file sink to the reader, doctor against its own output, and a wake refused with no service. Live observed session and delivered wake on Windows unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. A weekly workflow for it was added on 2026-12-25 and passed when started from a temporary branch; it is not a required check, and its schedule has not fired yet."
     },
     {
       "platformId": "windows-11-x64",

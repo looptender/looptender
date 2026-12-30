@@ -311,6 +311,23 @@ func lanesSpawnCaller(cfg *config.Config) error {
 	return nil
 }
 
+func lanesSpawnControl(cfg *config.Config) (string, error) {
+	ctl, err := control.Load(cfg.Loop.StateDir)
+	if err != nil {
+		return "", fmt.Errorf("the loop's control record cannot be read: %w", err)
+	}
+	if decide.ControlAdmitsLanes(ctl.Gate()) {
+		return "", nil
+	}
+	if fromAgentSession() {
+		return "", fmt.Errorf("the loop's control state is %q, and an agent's session cannot start lanes in that state", ctl.Summary())
+	}
+	if ctl.Stop {
+		return "", fmt.Errorf("the loop is stopped; to resume it, run looptender resume -c %s", cfg.Path())
+	}
+	return fmt.Sprintf("the loop's control state is %q; the lane started because a person ran this command", ctl.Summary()), nil
+}
+
 func lanesSpawnRequests(cfg *config.Config) bool {
 	if !ownSession(cfg) {
 		return false
@@ -359,6 +376,7 @@ func lanesSpawnCommand(e env, args []string) int {
 		Agreement:    prompt.WorkingAgreementObserver(cfg.Loop.StateDir),
 		StateDir:     cfg.Loop.StateDir, Loop: cfg.Loop.Name, ID: *id, Route: *route, Agent: agent,
 		Repo: *repo, Base: *base, Branch: *branch, PromptFile: *promptFile, SpentUntil: spentUntil,
+		Bounds: config.ReadLaneBounds(cfg.Loop.ModelPolicy),
 	}
 	if lanesSpawnRequests(cfg) {
 		_, err := nativelane.RequestSpawn(req, lanesNativeDeps.Now())
@@ -373,6 +391,11 @@ func lanesSpawnCommand(e env, args []string) int {
 		fmt.Fprintf(e.stdout, "lane %s requested on route %s, branch %s; the loop's supervisor starts it at its next check\n", *id, *route, *branch)
 		return exitOK
 	}
+	controlNote, err := lanesSpawnControl(cfg)
+	if err != nil {
+		e.errf("lanes spawn refused, nothing started: %v", err)
+		return exitFailed
+	}
 	lane, err := nativelane.Spawn(context.Background(), req, lanesNativeDeps)
 	switch {
 	case errors.Is(err, nativelane.ErrCap), errors.Is(err, nativelane.ErrWindowSpent):
@@ -384,6 +407,9 @@ func lanesSpawnCommand(e env, args []string) int {
 	}
 	fmt.Fprintf(e.stdout, "lane %s %s on route %s, branch %s\n", lane.ID, lane.State, lane.Route, lane.Branch)
 	fmt.Fprintf(e.stdout, "see it in: %s\n", lanesStudioPlace(lanesStudioName(cfg), lane.ID))
+	if controlNote != "" {
+		fmt.Fprintln(e.stdout, controlNote)
+	}
 	return exitOK
 }
 

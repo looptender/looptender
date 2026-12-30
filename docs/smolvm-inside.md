@@ -36,6 +36,7 @@ It took 19 seconds in the test. In the machine it:
 - sets the machine's host name to the machine's name, which is the [device](glossary.md) name Looptender shows;
 - copies the executable to `/usr/local/bin/looptender`, checks the copy against the original by SHA-256, and runs its `version`;
 - installs `as-user`, which runs a command as that user with the user's systemd session;
+- installs `machine-init`, which starts systemd and shuts it down when the machine stops;
 - starts systemd and turns on [lingering](services.md#boot-time-start-detection-and-system-unit-template) for the user, so the user's services start with the machine.
 
 It refuses a machine that is not running and a user named `root`. It needs a Debian or Ubuntu image.
@@ -96,11 +97,19 @@ Any answer but a redirect counts as up. If that host stops answering, the loop w
 
 ## Stop, start and pause
 
-- **Stop and start.** The service comes back with the machine, with no login, and the loop's state is kept. In the test it was answering 15 seconds after `machine start`, and nothing was sent twice. `machine stop` took about 10 seconds and ended the daemon without a clean shutdown.
+- **Stop and start.** `machine stop` shuts systemd down in the machine, so Looptender's service is stopped and not killed, and the stop took half a second in the test. The service comes back with the machine, with no login, and the loop's state is kept. In the test it was answering 15 seconds after `machine start`, and nothing was sent twice. A machine prepared before this was added still takes about 10 seconds to stop and kills the daemon: run `prepare.sh` again, then stop and start it once.
 - **Pause and resume.** The machine's clock was right at once after a 100 second pause. The next check ran one check interval after the resume, not at once.
 - **Nothing starts the machine again** after your computer restarts. Start it yourself.
 
 The loop's state is in the user's home folder in the machine, on the machine's own disk. Deleting the machine deletes it.
+
+### In the middle of a turn
+
+Here the agent's turn is a process the daemon started in the machine, so what happens to the machine happens to the turn.
+
+- **A pause keeps the turn.** It carries on after the resume, and nothing is sent twice. A program in the machine that was waiting on a timer can find the time already passed: the stand-in's 90 second wait ended at the resume.
+- **A machine stop ends the turn.** After the start, Looptender sees a turn that did not finish, which it treats as any [failed turn](configuration.md#errors): it prompts again in the same conversation, at once the first time. A second failure in a row waits for `errors.backoff` (10 minutes by default) first, and after `errors.max_reprompts` in a row (3 by default) the loop holds for you. A turn that finishes clears the count. Look at the project before you rely on it: a turn cut off part-way can leave a change half done.
+- **`looptender stop` ends the turn too,** within 8 seconds in the test, and leaves the machine running. The loop stayed stopped across a machine stop and start. `looptender resume` then prompts again as after a failed turn.
 
 ## Studio from your computer
 
@@ -150,13 +159,26 @@ One run on December 30, 2026: one Mac with Apple silicon, smolvm 1.46.4, one mac
 | The other direction, `main` to v0.6.0, in the earlier machine by hand | Daemon back on v0.6.0 and healthy |
 | Studio with `--read-only`, machine with `--auto-ports` | The printed address answered from the Mac |
 
-The scripts also have tests with a stand-in for smolvm, which run with the project's other tests.
+### In the middle of a turn
+
+A second run the same day, in a third machine prepared the same way, with a development build from after v0.6.0 (`7b9ce6f7a252`). The stand-in's turn took 90 seconds, the check interval was 20 seconds, and idle spacing was off so that turns followed each other.
+
+| Tried | Result |
+| --- | --- |
+| Pause for 64 seconds, 52 seconds into a turn | The turn finished at the resume and the next one started; one send for each; nothing sent twice |
+| `machine stop` 31 seconds into a turn, with the earlier `machine-init` | Stop took 10 seconds; no daemon stop on record. After the start, one re-prompt at once, with `--resume` and the same conversation |
+| `looptender stop` 21 seconds into a turn | The turn's process was gone within 8 seconds; nothing sent in the next minute, nor after a machine stop and start |
+| `machine stop` with the `machine-init` published here | Half a second; the journal shows systemd powering off, and Looptender recorded a daemon stop |
+| `looptender resume`, then `machine stop` 25 seconds into the turn | After the start: "backing off after error", the second failed turn in a row; nothing sent at once |
+| The same loop after the backoff | One re-prompt 10 minutes after the failure, in the same conversation; the turn finished and the next check sent an ordinary wake |
+
+The scripts also have tests with a stand-in for smolvm, which run with the project's other tests. The test of `machine-init` runs on Linux only.
 
 ### Not tested
 
 - A real agent, a key or a subscription, and `--credential` with a turn Looptender starts in the machine.
 - Lanes, reports, schedules and Cortex in the machine, and a network outage long enough for a `network_wait` report.
-- A stop or a pause in the middle of a turn.
+- A real agent's turn across a pause, a machine stop or `looptender stop`, and a machine that is killed and not stopped.
 - A user other than `looptender`, an Ubuntu image, an Intel computer, and Linux and Windows computers as the host.
 - A long run, a computer that sleeps, a branch, a checkpoint or a packed machine.
 - The interactive `init`, and the page Studio shows once the address is open.

@@ -233,6 +233,16 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   `adapter: codex`). The route's account, model, effort, permission mode,
   budget and environment are used as configured. Only its working directory
   becomes the lane's worktree.
+- After v0.6.0: a route whose model or effort is outside the loop's
+  [`model_policy.lanes`](configuration.md#model_policy), or whose effort is
+  above the owner's [effort ceiling](configuration.md#timing) or not on its
+  scale, is refused with exit 1 before anything is created. The message names
+  the rule. A ceiling file that cannot be read refuses every lane. With neither
+  set, nothing changes. What is compared is the route's configured provider,
+  model and effort: one the route does not state is not refused, and neither is
+  an effort set in a way Looptender does not read, such as `--effort` in a
+  Claude Code route's `extra_args`. A lane a person starts from Studio (New
+  lane, or a checkpoint's successor lane) is not checked against either.
 - From v0.6.0, for a Claude Code route:
   - Without `loop.lanes_own_folders_only: true`, nothing changes: the
     route's `extra_args`, including every `--add-dir` and every allow rule,
@@ -335,6 +345,25 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   per-day cap for 24 hours. Do not edit `lanes.json` by hand.
 - Only the loop's own session (or a person) may spawn for a loop. A lane
   cannot spawn lanes.
+- After v0.6.0: just before it starts a lane, `lanes spawn` reads the loop's
+  control record. What it does depends on who runs it. A session that carries
+  a BB thread or supervised-loop marker counts as an agent's; this is a
+  cooperative check, not proof of a person.
+
+  | Control record | An agent's session | A person's terminal |
+  | --- | --- | --- |
+  | Enabled, nothing set | starts | starts |
+  | Stopped | refused | refused; the message gives the `looptender resume` command |
+  | Paused, awaiting a person, completed, superseded or not enabled | refused | starts, and prints one line with the loop's state |
+  | Cannot be read | refused | refused |
+
+  A refusal exits 1 and creates nothing. The agent's column uses the same
+  control conditions as the supervisor's start of a
+  [requested lane](#a-codex-coordinator-requests-the-supervisor-starts). A
+  request itself can still be written while the loop is paused or held; it
+  waits. Studio's New lane and a checkpoint's successor lane are refused in
+  every state but the first, for a person too. A lane that is already running
+  is not affected.
 
 ## A Codex coordinator requests, the supervisor starts
 
@@ -346,7 +375,8 @@ provider, not the coordinator: when the loop's lanes run on Codex and
 loop's BB thread), it starts nothing.
 
 - **The request.** The command checks everything spawn checks (enabled, lane
-  provider, the route's profile, the caps, the spent window, the brief) and
+  provider, the route's profile, the model policy and effort ceiling, the caps,
+  the spent window, the brief) and
   that the repository is one of the loop's own (`loop.progress.repositories`,
   or the primary route's working directory when none is listed, the rule
   Studio's launch uses). It writes one request with the brief in it to
@@ -408,8 +438,9 @@ loop's BB thread), it starts nothing.
   was incomplete. Inspect the folder for abandoned temporary files and
   verify the pending list while still stopped before resuming.
 - **Refusals.** A request that cannot start (expired, another repository, a
-  route no longer configured, a cap, a spent window, a usage-limit record that
-  cannot be read, a failed
+  route no longer configured, a route outside the model policy or effort
+  ceiling as they stand at the start, a cap, a spent window, a usage-limit
+  record that cannot be read, a failed
   `git worktree add`, or an unreadable request file) is refused on its own,
   without blocking the others, and is never retried. `lanes list` shows
   pending requests with their expiry and refusals with the reason; refusals
@@ -422,7 +453,8 @@ loop's BB thread), it starts nothing.
   idleness while they wait or run; it is still woken when a lane finishes.
 - A person at a terminal starts the lane at once. When a loop's lanes run on
   Claude Code, `lanes spawn` takes the direct path, whatever its coordinator's
-  provider.
+  provider. The direct path [reads the control record](#spawn) just before
+  the start (after v0.6.0).
 
 <a id="the-request-folder-of-a-codex-loop-unreleased"></a>
 
@@ -570,7 +602,7 @@ without this feature does not complete the loop from the file.
 
 ## A BB thread's request through the plugin
 
-From v0.7.0, with the BB plugin at v0.7.0 or later. The thread runs
+From v0.7.0, with the BB plugin at v0.8.0 or later. The thread runs
 `bb looptender complete` or `bb looptender await-user`
 ([how to ask, and the answers](operations.md#ask-from-a-sandboxed-bb-thread)),
 or its agent calls the plugin's tool, `looptender_ask_for_this_loop`.

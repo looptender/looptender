@@ -150,6 +150,10 @@ func checkLinesOf(events []timelineEntry, inputs bool) []checkLine {
 			lines = append(lines, incidentCheckLine(e, *e.Incident, inputs))
 		case e.Delivery != nil:
 			lines = append(lines, deliveryCheckLine(e, *e.Delivery))
+		case e.ModelSwitch != nil:
+			lines = append(lines, checkLine{At: e.At.UTC(), Source: e.Source, Sequence: e.Sequence, Build: "unavailable",
+				Did:  checkDid{Kind: "model_switch", Operation: string(e.ModelSwitch.State), Reason: e.ModelSwitch.Reason},
+				Rule: checkRule{Engine: ruleNotACheck, Evaluations: []checkEvaluation{}}})
 		}
 	}
 	return lines
@@ -371,6 +375,8 @@ func (l checkLine) didText() string {
 		return text
 	case "notification":
 		return "notification"
+	case "model_switch":
+		return strings.Join(appendFlag([]string{"model switch " + strings.ReplaceAll(d.Operation, "_", " ")}, d.Reason != "", strings.ReplaceAll(d.Reason, "_", " ")), ", ")
 	}
 	return "record kind unavailable"
 }

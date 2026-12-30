@@ -8,8 +8,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 const smolvmInsideExamples = "../../examples/smolvm-inside"
@@ -299,13 +302,73 @@ func TestSmolvmAsUserEntersTheUserSession(t *testing.T) {
 	}
 }
 
-func TestSmolvmMachineInitStartsSystemdInItsOwnNamespace(t *testing.T) {
-	published, err := os.ReadFile(filepath.Join(smolvmInsideExamples, "machine-init.sh"))
-	if err != nil {
+func TestSmolvmMachineInitPowersSystemdOffWhenTheMachineStops(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("machine-init.sh sends a Linux real-time signal")
+	}
+	work, bin := t.TempDir(), t.TempDir()
+	manager := exec.Command("sleep", "60")
+	if err := manager.Start(); err != nil {
 		t.Fatal(err)
 	}
-	const want = "#!/bin/sh\nexec unshare --pid --fork --mount-proc /lib/systemd/systemd\n"
-	if string(published) != want {
-		t.Errorf("machine-init.sh is %q, want %q", published, want)
+	managerDone := make(chan error, 1)
+	go func() { managerDone <- manager.Wait() }()
+	t.Cleanup(func() { manager.Process.Kill() })
+	pid := strconv.Itoa(manager.Process.Pid)
+	started := filepath.Join(work, "unshare")
+	for path, text := range map[string]string{
+		filepath.Join(bin, "pgrep"):   "#!/bin/sh\necho " + pid + "\n",
+		filepath.Join(bin, "unshare"): "#!/bin/sh\necho \"$*\" >" + started + "\nwhile kill -0 " + pid + " 2>/dev/null; do sleep 0.1; done\n",
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	machineInit := exec.Command("sh", filepath.Join(smolvmInsideExamples, "machine-init.sh"))
+	machineInit.Env = []string{"PATH=" + bin + ":/usr/bin:/bin"}
+	if err := machineInit.Start(); err != nil {
+		t.Fatal(err)
+	}
+	initDone := make(chan error, 1)
+	go func() { initDone <- machineInit.Wait() }()
+	t.Cleanup(func() { machineInit.Process.Kill() })
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if args, err := os.ReadFile(started); err == nil && len(args) > 0 {
+			if got := strings.TrimSpace(string(args)); got != "--pid --fork --mount-proc /lib/systemd/systemd" {
+				t.Fatalf("unshare was given %q", got)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("machine-init.sh did not start systemd")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	select {
+	case err := <-initDone:
+		t.Fatalf("machine-init.sh ended while systemd ran: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := machineInit.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-managerDone:
+		exit, ok := err.(*exec.ExitError)
+		if !ok {
+			t.Fatalf("systemd's stand-in ended with %v", err)
+		}
+		status, ok := exit.Sys().(syscall.WaitStatus)
+		if !ok || !status.Signaled() || int(status.Signal()) != 38 {
+			t.Fatalf("systemd's stand-in ended with %v, want signal 38 (SIGRTMIN+4, power off)", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("systemd's stand-in was not told to power off")
+	}
+	select {
+	case <-initDone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("machine-init.sh did not end after systemd did")
 	}
 }
