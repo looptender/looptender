@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -375,12 +376,16 @@ func treeDigest(ctx context.Context, tree string) (string, error) {
 		return "", fmt.Errorf("%s: git log: unexpected output", tree)
 	}
 	fmt.Fprintf(h, "%s\x00", commit)
-	status, err := git(ctx, tree, "status", "--porcelain", "--untracked-files=no")
+	filters, err := filtersOff(ctx, tree)
+	if err != nil {
+		return "", fmt.Errorf("%s: git config: %w", tree, err)
+	}
+	status, err := gitStatus(ctx, tree, filters, "--untracked-files=no")
 	if err != nil {
 		return "", fmt.Errorf("%s: git status: %w", tree, err)
 	}
 	fmt.Fprintf(h, "%s\x00", status)
-	out, err := git(ctx, tree, "diff", "--name-only", "-z", "HEAD")
+	out, err := git(ctx, tree, append(filters, "diff", "--ignore-submodules=all", "--no-renames", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "HEAD")...)
 	if err != nil {
 		return "", fmt.Errorf("%s: git diff: %w", tree, err)
 	}
@@ -403,6 +408,21 @@ func treeDigest(ctx context.Context, tree string) (string, error) {
 		fmt.Fprintf(h, "%s:%d:%d\x00", name, info.Size(), info.ModTime().UnixNano())
 	}
 	return committed + "." + dirty + "." + hex.EncodeToString(h.Sum(nil)[:16]), nil
+}
+
+func filtersOff(ctx context.Context, tree string) ([]string, error) {
+	listing, err := git(ctx, tree, gitexec.ListFilters()...)
+	if gitexec.NoFilters(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return gitexec.FiltersOff(listing)
+}
+
+func gitStatus(ctx context.Context, tree string, filters []string, untracked string) (string, error) {
+	return git(ctx, tree, append(slices.Clone(filters), "status", "--porcelain", "--ignore-submodules=all", "--no-renames", untracked)...)
 }
 
 func digestParts(digest string) (committed int64, dirty bool, ok bool) {

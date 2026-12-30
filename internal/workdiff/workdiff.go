@@ -9,12 +9,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/winbatch"
 )
 
@@ -231,11 +233,9 @@ func (w *cappedCancelWriter) Write(p []byte) (int, error) {
 func runGitBounded(ctx context.Context, gitBin, dir string, timeout time.Duration, maxBytes int, args ...string) ([]byte, bool, error) {
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	fullArgs := make([]string, 0, len(args)+5)
-	fullArgs = append(fullArgs, "--no-optional-locks", "-c", "core.quotepath=false", "-C", dir)
-	fullArgs = append(fullArgs, args...)
-	cmd := exec.CommandContext(cctx, gitBin, fullArgs...)
-	cmd.Env = sanitizedGitEnv()
+	fullArgs := append([]string{"--no-optional-locks", "-c", "core.quotepath=false", "-C", dir}, args...)
+	cmd := exec.CommandContext(cctx, gitBin, gitexec.IsolatedArgs(fullArgs...)...)
+	cmd.Env = gitexec.ProgressEnv(sanitizedGitEnv())
 	cmd.WaitDelay = 200 * time.Millisecond
 	out := &cappedCancelWriter{limit: maxBytes, cancel: cancel}
 	var stderr bytes.Buffer
@@ -326,9 +326,24 @@ func Read(ctx context.Context, worktree string, opts Options) (Result, error) {
 		}
 	}
 
+	listing, listTrunc, ferr := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, gitexec.ListFilters()...)
+	if listTrunc || (ferr != nil && !gitexec.NoFilters(ferr)) {
+		return Result{}, ErrUnavailable
+	}
+	filters, ferr := gitexec.FiltersOff(string(listing))
+	if ferr != nil {
+		return Result{}, ErrUnavailable
+	}
+	tree := func(command string, args ...string) []string {
+		return append(append(slices.Clone(filters), command, "--ignore-submodules=dirty", "--no-renames"), args...)
+	}
+	diff := func(args ...string) []string {
+		return tree("diff", append([]string{"--submodule=short", "--no-ext-diff", "--no-textconv", "--no-color"}, args...)...)
+	}
+
 	var untracked []string
 	var metaTruncated bool
-	if stBytes, stTrunc, serr := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, "status", "--porcelain=v1", "--untracked-files=normal"); serr == nil || stTrunc {
+	if stBytes, stTrunc, serr := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, tree("status", "--porcelain=v1", "--untracked-files=normal")...); serr == nil || stTrunc {
 		res.StagedFiles, res.UnstagedFiles, res.UntrackedFiles, untracked = parsePorcelainStatus(string(stBytes))
 		res.Dirty = res.StagedFiles > 0 || res.UnstagedFiles > 0 || res.UntrackedFiles > 0
 		if stTrunc {
@@ -336,8 +351,8 @@ func Read(ctx context.Context, worktree string, opts Options) (Result, error) {
 		}
 	}
 
-	numstatBytes, numTrunc, _ := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--numstat", diffTarget)
-	nameStatusBytes, nsTrunc, _ := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--name-status", diffTarget)
+	numstatBytes, numTrunc, _ := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, diff("--numstat", diffTarget)...)
+	nameStatusBytes, nsTrunc, _ := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, diff("--name-status", diffTarget)...)
 	files := mergeFileStats(string(numstatBytes), string(nameStatusBytes), untracked)
 	if len(files) > opts.MaxFiles {
 		res.OmittedFiles = len(files) - opts.MaxFiles
@@ -349,7 +364,7 @@ func Read(ctx context.Context, worktree string, opts Options) (Result, error) {
 	}
 	res.Files = files
 
-	diffBytes, diffByteTrunc, derr := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, opts.MaxDiffBytes, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--patch", "--unified=3", diffTarget)
+	diffBytes, diffByteTrunc, derr := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, opts.MaxDiffBytes, diff("--patch", "--unified=3", diffTarget)...)
 	if derr != nil && !diffByteTrunc {
 		return Result{}, ErrUnavailable
 	}
