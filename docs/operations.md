@@ -1457,7 +1457,7 @@ looptender session reset -c /private/example-loop/looptender.yaml
 looptender session reset --target example-fallback -c /private/example-loop/looptender.yaml
 ```
 
-`session reset` forgets the saved session of a headless target (Claude Code, Codex, or an agent defined in configuration with `exact_resume`), so that its next turn starts a new conversation. Without `--target` it acts on the active target. It is the way out when a saved session cannot be used, and it can also be used to leave a conversation behind deliberately. The agent's context in the old conversation is not carried over; the conversation itself is not deleted or touched.
+`session reset` forgets the saved session of a headless target (Claude Code, Codex, an agent defined in configuration with `exact_resume`, or, unreleased, an [Antigravity target](#resetting-an-antigravity-target)), so that its next turn starts a new conversation. Without `--target` it acts on the active target. It is the way out when a saved session cannot be used, and it can also be used to leave a conversation behind deliberately. The agent's context in the old conversation is not carried over; the conversation itself is not deleted or touched.
 
 It sends nothing, starts nothing and clears no hold: if the loop is held, run `looptender resume` afterwards. The turn that reported the old session cannot bring it back. The next turn's session is saved and continued as usual. Older binaries do not honor the reset marker and can restore the old session from its completed turn; do not downgrade between reset and the first completed turn of the new conversation. Reset does not change the protocol 3 upgrade requirements for running wrappers.
 
@@ -1466,7 +1466,7 @@ It refuses, and changes nothing:
 - while a turn is running on that target (wait for it, or `looptender stop` and let a check stop it);
 - while a check is running (exit code 75; try again);
 - from a BB thread that does not own the loop, as for the other control commands;
-- for a BB thread or process target, whose conversation looptender does not own; for a Grok Build target, whose runner keeps its own session rule; and for a defined agent without `exact_resume`, whose every turn already starts a new conversation.
+- for a BB thread or process target, whose conversation looptender does not own; for a Grok Build or generic ACP target, whose runner keeps its own session rule; and for a defined agent without `exact_resume`, whose every turn already starts a new conversation.
 
 Reset owns the existing exclusive turn lock from its status sample through fence publication and session deletion, including before the first turn. Observe rechecks the sampled generation before saving a reported session. Send retains the same guard through session-derived arguments and setup, releasing it at the protocol 3 handoff before waiting for its wrapper. Contention refuses reset without waiting; a short competing observation may make the target appear busy. Provider limit queries happen outside these guards. Ordinary same-loop CLI commands also serialize under the tick lock; these runner guards do not authorize another loop or caller to reset the target.
 
@@ -1475,6 +1475,20 @@ The per-turn fence is a bounded, canonical regular record: malformed, oversized,
 If recording history fails after the session is reset, the command reports failure and says the reset already happened; inspect before retrying. An unavailable reset marker prevents observation or sending from treating the old result as a fresh session.
 
 The reset is recorded. `runs.jsonl` gets a `session_reset` event with the target, whether a session was saved, the `--note` text, and who ran it: `by` is `thread` with the BB thread ID, or `terminal` when no thread identity was present. `timeline` shows it in words (`session reset by a BB thread` or `session reset from a terminal or scheduler`) without any identity or session identifier, and keeps it among the records of who had the loop. A build older than this change shows that record's operation as `unavailable`. `--json` prints a `session_reset` object with `target`, `hadSession`, `by` and the holds still in force.
+
+#### Resetting an Antigravity target
+
+Unreleased; fixture-tested with a stand-in agent only. The same command, with the same callers, record and holds, forgets an Antigravity target's saved conversation. It is the way out of the [lost-conversation hold](antigravity.md#a-conversation-agy-no-longer-has). It sends nothing to `agy`, starts nothing, and deletes nothing in Antigravity's own store.
+
+The paragraphs above about the turn lock and the per-turn fence describe the headless runner. An Antigravity target keeps its own records instead: reset holds the target's send lock, writes `acp-session-reset.json` naming the last turn, then removes `acp-session.json`. That record is what stops a later check from restoring the conversation from the last turn's own records; the next turn opens with `session/new`, and its conversation is saved and resumed as usual. After a reset, the turn that found the conversation missing is an ordinary `unknown` failure, so `looptender resume` leads to a new prompt in a new conversation.
+
+Besides the refusals above, it refuses and changes nothing:
+
+- while a send to that target is starting or its turn is running;
+- while the last turn's start is unconfirmed (run [`session clear-unconfirmed`](antigravity.md#detached-runner) first);
+- while a permission request interrupted the last turn and no check has recorded that hold yet (the next check records it; then reset).
+
+If the record is written but the saved conversation cannot be removed, the command reports an incomplete reset; checks and sends on that target fail closed until `session reset` is run again and finishes it. A build older than this change ignores the record and restores the conversation from the last turn, as described above for headless targets.
 
 ## A wait that ends by itself
 

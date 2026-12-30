@@ -211,7 +211,7 @@ func (a *Antigravity) classifyFailed(ctx context.Context, v antigravityView, fai
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "antigravity_acp", Code: "model_not_allowed", ExitCode: exit})
 		return failed
 	case facts.sessionNotFound:
-		failed.SessionLost = true
+		failed.SessionLost = !v.reset
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "antigravity_acp", Code: "not_found_error", ExitCode: exit})
 		return failed
 	case facts.authRequired:

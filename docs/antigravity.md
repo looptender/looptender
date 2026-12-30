@@ -166,7 +166,7 @@ A saved conversation is opened with `session/resume`. `agy 1.6.5` answers a resu
 
 - **Only `-32002` answering that load is a lost conversation.** The worker records it in `acp-turn-facts.json`, and the turn is observed as a lost session with evidence `antigravity_acp` / `not_found_error`. The loop holds for a person at once with the [lost-session reason](operations.md#starting-a-new-conversation-on-purpose): no re-prompt, no handoff, no usage reading.
 - **Anything else changes nothing.** A load that succeeds, fails with another code, replays more than 256 updates or names another conversation, a permission request meanwhile, or an agent that does not advertise loading leaves the turn the `unknown` failure it was. A conversation that loads after its resume failed is not continued: no prompt is sent on it.
-- **Nothing new is started.** The load reaches no model and creates nothing, the saved conversation stays saved, and `session/new` is never sent in its place. `looptender session reset` does not accept an Antigravity target yet, so starting a new conversation on purpose is the next change; until it lands the saved conversation can only be cleared by hand.
+- **Nothing new is started.** The load reaches no model and creates nothing, the saved conversation stays saved, and `session/new` is never sent in its place. A person starts a new conversation on purpose with [`looptender session reset`](operations.md#resetting-an-antigravity-target), then `looptender resume`.
 
 The fact is written only for such a turn, so every other turn record reads the same on an earlier build. Fixture-tested with a stand-in agent; the two error codes were seen from `agy 1.6.5` in a sandboxed stand-in run, and a conversation removed with `agy conversations clean` was not tried.
 
@@ -237,6 +237,7 @@ After building and installing `looptender` from `main` (for example `go install 
 5. **Debugging turn state on disk** (under `<state_dir>/targets/primary/`):
    - `acp-turn.json` — current turn identity.
    - `acp-session.json` — exact opaque conversation ID written once on the first prompt reservation.
+   - `acp-session-reset.json` — the turn whose conversation a person forgot with `session reset`; present only after one.
    - `acp-turns/<turn>/` — per-turn records (current and immediately preceding turn are retained; older turn directories are pruned automatically):
      - `acp-pending.json` — stop key recorded before worker spawn.
      - `acp-started.json` / `acp-not-started.json` / `acp-cleared.json` — worker confirmation/recovery records.
@@ -251,7 +252,7 @@ After building and installing `looptender` from `main` (for example `go install 
 - Complete the remaining installed scratch-project checks (live tool permission hold + `looptender resume`) and test on Linux and Windows.
 - Resolve chat-only questions without ACP elicitation (currently indistinguishable from a returned `end_turn`) and permission rules that allow/deny without emitting a request.
 - Fallbacks both ways and switch-back run only against stand-in agents and CLIs; no real handoff to or from Antigravity has been observed. Existing graphical IDE-chat attachment remains a separate investigation.
-- A conversation `agy` no longer has [holds as a lost session](#a-conversation-agy-no-longer-has) (fixture-tested), but `session reset` still refuses an Antigravity target; the [design](design/antigravity-lost-conversation.md) covers it and it is not built.
+- A conversation `agy` no longer has [holds as a lost session](#a-conversation-agy-no-longer-has), and [`session reset`](operations.md#resetting-an-antigravity-target) starts a new one on purpose: fixture-tested only; a conversation removed with `agy conversations clean` has not been tried.
 - A second Antigravity login on one device is not supported: `agy` keeps one login in the system keyring and offers no way to choose one per launch.
 
 ## Verification
@@ -273,6 +274,8 @@ After building and installing `looptender` from `main` (for example `go install 
 `go test -race ./internal/adapter/runner -run '^TestAntigravity(ACPGateRecordsSignInNeeded|RunnerShowsSignInNeededAndNeverMoves|FactsKeepTheEarlierShapeUnlessSignInIsNeeded)$'` and `go test -race ./internal/supervise -run '^TestAntigravitySignedOutTurnDoesNotHandOff$'` cover the sign-in evidence: `-32000` at session setup and at the prompt, other codes and a held permission left alone, no usage reading, no handoff with a confirmed fallback, and a turn record that keeps its earlier shape otherwise.
 
 `go test -race ./internal/adapter/runner -run '^TestAntigravity(ACPGateConfirmsALostConversationWithOneLoad|RunnerHoldsALostConversationAndNeverStartsAnother|FactsRecordALostConversationOnly)$'` and `go test -race ./internal/supervise -run '^TestAntigravityLostConversationHoldsAtOnceAndDoesNotHandOff$'` cover the lost conversation: one `session/load` after a failed resume, `-32002` alone as lost, every other answer left `unknown`, no prompt, no new conversation, an immediate hold and no handoff with confirmed fallbacks.
+
+`go test -race ./internal/adapter/runner -run '^TestAntigravityReset'` and `go test ./cmd/looptender -run '^TestSessionResetAcceptsAnAntigravityTarget$'` cover `session reset` for an Antigravity target: a new conversation on the next send, nothing sent by the reset, checks that do not restore the old one, the lost-conversation hold cleared, each refusal, and an incomplete reset that fails closed until it is finished.
 
 `go test ./internal/probe -run '^TestAntigravity'` runs the model-free probe against stand-in `agy` scripts (Unix only), and `go test -race ./internal/supervise -run '^TestAntigravity(PrimaryAtASpentWindow|PrimaryWithRoom|CandidateTakesOver)'` keeps an Antigravity primary after a prompt error whether or not its family's window is spent, and hands off to an Antigravity candidate in a new conversation, through supervisor ticks with a stand-in ACP agent.
 

@@ -1,6 +1,6 @@
 # A conversation Antigravity no longer has
 
-Status: design, accepted 2026-12-30. The coordinator, deciding for lanes on the owner's delegation, answered the three questions at the end as recommended. It is built in two pull requests: detection first ([what the adapter does](../antigravity.md#a-conversation-agy-no-longer-has)), then `session reset`, which is not built.
+Status: design, accepted 2026-12-30. The coordinator, deciding for lanes on the owner's delegation, answered the three questions at the end as recommended. It is built in two pull requests: detection first ([what the adapter does](../antigravity.md#a-conversation-agy-no-longer-has)), then [`session reset`](../operations.md#resetting-an-antigravity-target).
 
 An Antigravity loop continues one saved conversation. When `agy` can no longer open it (deleted with `agy conversations clean`, a moved home folder, a conversation saved by the App or IDE), every turn fails as `unknown`: the loop re-prompts up to `errors.max_reprompts`, then holds with "error persisted after re-prompts". Nothing tells the person the conversation is gone, and the only repair is deleting state files by hand. Headless Claude Code and Codex, and the generic ACP adapter, already hold with the [lost-session reason](../operations.md#starting-a-new-conversation-on-purpose) instead.
 

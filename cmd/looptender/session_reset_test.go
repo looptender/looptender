@@ -265,3 +265,28 @@ func TestSessionResetReportsPartialDiagnosticFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionResetAcceptsAnAntigravityTarget(t *testing.T) {
+	path, target := sessionResetFixture(t, func(text string) string {
+		return text[:strings.Index(text, "  adapter: custom")] + "  adapter: antigravity\n  antigravity:\n    cli: absent-example-agy\n    workdir: .\n    model: gemini-4-carbon\n"
+	})
+	if err := os.RemoveAll(target); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := runKeepgoing("session", "reset", "-c", path, "--json", "--note", "fictional reason")
+	var report sessionResetReport
+	if code != exitOK || json.Unmarshal([]byte(out), &report) != nil || report.Type != "session_reset" || report.Target != "primary" || report.HadSession || report.By != "terminal" {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+	events, _ := os.ReadFile(filepath.Join(filepath.Dir(path), "state", "runs.jsonl"))
+	if !strings.Contains(string(events), `"event":"session_reset"`) || !strings.Contains(string(events), `"hadSession":false`) || !strings.Contains(string(events), "fictional reason") {
+		t.Fatalf("event log: %s", events)
+	}
+	if entries, err := os.ReadDir(target); err == nil {
+		for _, entry := range entries {
+			if !strings.HasSuffix(entry.Name(), ".lock") {
+				t.Fatalf("a reset before any turn left %s", entry.Name())
+			}
+		}
+	}
+}

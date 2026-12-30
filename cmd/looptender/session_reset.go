@@ -67,8 +67,12 @@ func sessionReset(e env, cfg *config.Config, target, note string, asJSON bool) i
 		}
 		agent = c.Agent
 	}
-	h, ok := runner.New(agent, filepath.Join(cfg.Loop.StateDir, "targets", target))
+	targetDir := filepath.Join(cfg.Loop.StateDir, "targets", target)
+	var resetter interface{ ResetSession() (bool, error) }
+	h, ok := runner.New(agent, targetDir)
 	switch {
+	case agent.Adapter == "antigravity" && agent.Antigravity != nil:
+		resetter = runner.NewAntigravity(runner.AntigravityConfig{}, targetDir)
 	case agent.Adapter == "cursor":
 		e.errf("session reset is not available for a Grok Build (formerly Cursor) target yet: its runner keeps its own session rule")
 		return exitUsage
@@ -78,15 +82,25 @@ func sessionReset(e env, cfg *config.Config, target, note string, asJSON bool) i
 	case !h.Spec().Capabilities.ExactResume:
 		e.errf("target %s does not continue a session: every turn already starts a new conversation", target)
 		return exitUsage
+	default:
+		resetter = h
 	}
 	ctl, err := control.Load(cfg.Loop.StateDir)
 	if err != nil {
 		e.errf("session reset: controls unavailable; no session reset")
 		return exitFailed
 	}
-	had, err := h.ResetSession()
+	had, err := resetter.ResetSession()
 	if errors.Is(err, runner.ErrTurnRunning) {
 		e.errf("a turn is running on %s, or its turn state is busy; wait for it to end or stop it, then run this again", target)
+		return exitFailed
+	}
+	if errors.Is(err, runner.ErrAntigravityResetUnconfirmed) {
+		e.errf("the last turn on %s has an unconfirmed start; run looptender session clear-unconfirmed first, then run this again", target)
+		return exitFailed
+	}
+	if errors.Is(err, runner.ErrAntigravityResetHeld) {
+		e.errf("a permission request interrupted the last turn on %s and no check has recorded that hold yet; wait for the next check to record it, then run this again", target)
 		return exitFailed
 	}
 	if err != nil {
