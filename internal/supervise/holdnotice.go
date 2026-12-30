@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/evidence"
+	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/telegram"
@@ -77,11 +79,19 @@ func (h standingHold) covers(a config.Agent) bool {
 	return routeProvider(a) == h.provider
 }
 
+func fileVersion(path string) (string, bool) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", false
+	}
+	return fmt.Sprint(info.ModTime().UnixNano(), info.Size()), true
+}
+
 func sharedChannel(r *config.Report) string {
 	if !r.ReportsEvent("await_user") || r.Delivery != "" || r.BBPush != nil || r.URLEnv == "" || r.SecretEnv == "" {
 		return ""
 	}
-	paired := ""
+	var place []string
 	switch r.Format {
 	case "standard", "text":
 		if r.SecretFile == "" {
@@ -92,7 +102,12 @@ func sharedChannel(r *config.Report) string {
 		if err != nil {
 			return ""
 		}
-		paired = dir
+		rec, _, err := telegram.LoadPairing(dir)
+		if err != nil {
+			return ""
+		}
+		token, _ := fileVersion(filepath.Join(dir, telegram.TokenFile))
+		place = append(place, dir, token, fmt.Sprint(rec.BotID, rec.AllowedChatID), rec.PairedAt.UTC().Format(time.RFC3339Nano))
 	default:
 		return ""
 	}
@@ -102,7 +117,14 @@ func sharedChannel(r *config.Report) string {
 			return ""
 		}
 	}
-	raw, _ := json.Marshal([]string{r.Format, r.Scheme, r.URLEnv, r.SecretEnv, r.UserEnv, r.SecretFile, paired})
+	if r.SecretFile != "" {
+		version, ok := fileVersion(r.SecretFile)
+		if !ok {
+			return ""
+		}
+		place = append(place, version)
+	}
+	raw, _ := json.Marshal(append([]string{r.Format, r.Scheme, r.URLEnv, r.SecretEnv, r.UserEnv, r.SecretFile}, place...))
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
@@ -150,7 +172,12 @@ func (t *tick) alreadyTold(n *holdNotice) bool {
 	if n == nil {
 		return false
 	}
-	told, err := accounts.TakeHoldNotice(t.opts.ProviderRestrictionsDir, n.hold.id, n.channel, n.self, t.now, t.personResumed())
+	journal, err := incident.Load(t.loop.StateDir)
+	if err != nil {
+		t.warn("when a person last resumed this loop could not be read, so it reports this hold even if another loop did: %v", err)
+		return false
+	}
+	told, err := accounts.TakeHoldNotice(t.opts.ProviderRestrictionsDir, n.hold.id, n.channel, n.self, t.now, journal.LastPersonResume())
 	if err != nil {
 		t.warn("whether another loop already reported this hold could not be read or saved, so this loop reports it too: %v", err)
 	}
