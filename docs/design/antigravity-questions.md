@@ -35,7 +35,7 @@ Treat a question exactly as a permission request is treated today: a structured 
 
 ## Risk
 
-Declaring a capability changes what `agy` sends. If `agy` sent a form in a shape or at a moment this design does not expect, turns that return today would end as `unknown` and hold. That fails closed, and it would show on the first turn, but it cannot be ruled out without one turn on a real account.
+Declaring a capability changes what `agy` sends. If `agy` sent a form in a shape or at a moment this design does not expect, turns that return today would end as `unknown`: re-prompted under `errors.max_reprompts`, then held for a person, never handed off. That fails closed, and it would show on the first turn, but it cannot be ruled out without one turn on a real account.
 
 ## Tests
 
@@ -43,7 +43,7 @@ Fixtures only, with the stand-in ACP agent: the declared capability per profile;
 
 ## Decisions
 
-1. **Declared by default** for the Antigravity profile, with no switch. Leaving it off keeps the silent re-wake, and the failure mode of on is a hold.
+1. **Declared by default** for the Antigravity profile, with no switch. Leaving it off keeps the silent re-wake, and the failure mode of on is an `unknown` turn, which is re-prompted and then held.
 2. **Landed fixture-tested.** The docs say no real question has been seen. A live check is one fictional turn on a real Antigravity account and is the owner's to allow.
 3. **The saved record does not tell a question from a permission request.** Recording it was wanted only if it needed no state format change. It does: the hold records are read strictly, and a build without the field reports a record carrying one as unavailable ([`TestHistoricalPermissionMalformedRecordsUnavailable`](../../cmd/looptender/historical_permission_test.go)). So it is left out, and status says "a permission request or a question".
 4. **Generic ACP and Grok Build over ACP** are left to the ACP track, with this page as the starting point.

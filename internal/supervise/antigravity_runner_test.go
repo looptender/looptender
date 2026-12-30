@@ -154,14 +154,18 @@ func runSuperviseAntigravityStandIn() {
 					}
 				}
 				return
-			case "question":
+			case "question", "question_url":
+				form := "form"
+				if mode == "question_url" {
+					form = "url"
+				}
 				writeFrame(map[string]any{
 					"jsonrpc": "2.0",
 					"id":      "question-1",
 					"method":  "elicitation/create",
 					"params": map[string]any{
 						"sessionId": superviseAGYSession,
-						"mode":      "form",
+						"mode":      form,
 						"message":   "fictional question",
 					},
 				})
@@ -487,6 +491,37 @@ func TestAntigravityTypedQuestionHoldsForAPersonAndDoesNotHandOff(t *testing.T) 
 	}
 	if fb := w.adapters["fallback"]; fb != nil && len(fb.sent) != 0 {
 		t.Fatalf("fallback received %d sends after a question", len(fb.sent))
+	}
+}
+
+func TestAntigravityQuestionItCannotHoldIsUnknownAndDoesNotHandOff(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.setMode(t, "question_url")
+	t0 := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+
+	if res, err := w.tick(t, t0); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 1: res=%+v err=%v", res, err)
+	}
+	if obs := w.waitNotRunning(t); obs.ErrorClass != decide.ErrUnknown || obs.DeferredInteraction {
+		t.Fatalf("after the turn: %+v", obs)
+	}
+	for i := 1; i <= 4; i++ {
+		res, err := w.tick(t, t0.Add(time.Duration(i)*20*time.Minute))
+		if err != nil || res.Action == string(decide.Handoff) || res.Target != "primary" {
+			t.Fatalf("tick %d: res=%+v err=%v", i+1, res, err)
+		}
+		w.waitNotRunning(t)
+	}
+	for _, e := range w.readLog(t) {
+		if e["op"] == "question-reply" {
+			t.Fatalf("answered a question it does not support: %v", e)
+		}
+	}
+	if fb := w.adapters["fallback"]; fb != nil && len(fb.sent) != 0 {
+		t.Fatalf("fallback received %d sends", len(fb.sent))
+	}
+	if ctl, err := control.Load(w.dir); err != nil || !ctl.AwaitingUser {
+		t.Fatalf("after the re-prompts ran out the loop did not hold: %+v err=%v", ctl, err)
 	}
 }
 
