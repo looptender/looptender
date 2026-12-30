@@ -22,7 +22,7 @@ const (
 	fallbacksFileRole   = "the fallbacks file"
 	routesFileRole      = "the standard route list"
 	configChangedReason = "config_changed"
-	configChangedNote   = "The configuration or a route file changed in a folder this loop's agent may write, so nothing it names was run. Run looptender status for the command that moves it, read the moved file, then resume."
+	configChangedNote   = "The configuration or a route file changed in a folder this loop's agent may write, so nothing it names was run. Your own edit counts too, and resuming alone holds the loop again. To go on, move it with looptender config move (looptender status prints the full command), read the copy, start the loop from it, then resume."
 )
 
 type recordedFile struct {

@@ -224,6 +224,11 @@ func TestARecordedLocationIsRefusedWhateverTheFileSaysLater(t *testing.T) {
 			if err := checkConfigLocation(e, after, "start"); err == nil || !strings.Contains(err.Error(), " config move -c ") {
 				t.Fatalf("start: %v", err)
 			}
+			for _, text := range []string{configChangedNote, locateConfig(after).text()} {
+				if !strings.Contains(text, "Your own edit counts too") || !strings.Contains(text, "config move") {
+					t.Fatalf("%s", text)
+				}
+			}
 			var r doctorReport
 			doctorConfigLocation(&r, after)
 			if len(r.Checks) != 1 || r.Checks[0].Status != "error" {

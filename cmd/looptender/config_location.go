@@ -223,7 +223,7 @@ func configMoveFolder(loop string, writable serviceFolders) (dir string, usable 
 
 func (l configLocation) found() string {
 	if l.changed {
-		return strings.Join(l.refused, "; ") + ". It changed since looptender recorded it, so no check runs anything it names"
+		return strings.Join(l.refused, "; ") + ". It changed since looptender recorded it, so no check runs anything it names. Your own edit counts too; moving it is the way to go on"
 	}
 	return strings.Join(l.refused, "; ") + ". This loop's agent runs in a sandbox that may write there"
 }
