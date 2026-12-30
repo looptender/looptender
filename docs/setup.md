@@ -62,6 +62,24 @@ import explicitly. These checks are not a universal file-I/O deadline or an
 immutable snapshot against another process editing a regular file in place.
 No background reader, automatic splitting or input-file rewrite is performed.
 
+### Refused because of PATH
+
+`service install`, a background start in a BB thread and Studio's coordinator
+launch refuse a `PATH` that has a relative or empty entry, or an entry in a
+folder the loop's agent may write, such as the project's own `bin`. Nothing is
+changed. The message names each entry and ends with the same command and a
+`PATH` without them. Copy and run that, for example:
+
+```sh
+PATH='/usr/local/bin:/usr/bin:/bin' /usr/local/bin/looptender service install -c /private/example-loop/looptender.yaml
+```
+
+The service keeps that `PATH`, so check that the agent's program is still found
+in it. If the looptender program itself is in such a folder, install it
+elsewhere first, for example in `~/.local/bin`. For a refused coordinator
+launch, stop Studio and start it with the command shown. See
+[what a service may record](services.md#which-path-and-executable-a-service-may-record).
+
 ### When BB does not confirm the thread
 
 Setup tells these apart by whether `bb` started, its exit code and the error code in its JSON answer. It never prints `bb`'s own output.

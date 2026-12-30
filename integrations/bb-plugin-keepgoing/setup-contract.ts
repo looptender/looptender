@@ -163,7 +163,7 @@ export function servicePathRefusal(data: unknown): string | undefined {
   const parsed = servicePathRefusalSchema.safeParse(data);
   if (!parsed.success) return undefined;
   const line = parsed.data.message.replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]/g, " ").trim();
-  return line.length > 1200 ? `${line.slice(0, 1197)}...` : line;
+  return line.length > 16000 ? "looptender refused this service because of a PATH entry or its own location, and its message is too long to show here. Run looptender service install in a terminal to see it." : line;
 }
 export function refusalMessage(r: Refusal, command: "init" | "start"): string {
   if (r.code === "predecessor_held") {

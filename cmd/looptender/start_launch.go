@@ -131,7 +131,11 @@ func startLaunched(e env, executable, path string, cfg *config.Config, allowShar
 	if !startHandsOffToService(e.ctx, os.Getenv) {
 		return 0, false
 	}
-	if err := launchPathError(agentWritableFolders(cfg), executable); err != nil {
+	again := []string{"start", "--background", "-c", path}
+	if allowShare {
+		again = append(again, "--allow-second-loop")
+	}
+	if err := launchPathError(agentWritableFolders(cfg), executable, again...); err != nil {
 		e.errf("start refused, nothing changed: %v", err)
 		return exitFailed, true
 	}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -86,6 +87,34 @@ func TestServiceInstallRefusesPathEntriesInsideTheProject(t *testing.T) {
 	}
 }
 
+func TestServiceInstallRefusalGivesACommandThatWorks(t *testing.T) {
+	f, project := newServicePathFixture(t, false)
+	kept := filepath.Join(f.f.dir, "it's a folder")
+	if err := os.Mkdir(kept, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(f.f.dir, "example looptender")
+	write(t, program, "#!/bin/sh\nprintf '%s\\n' \"$PATH\" \"$@\"\n", 0o700)
+	f.host.executable = program
+	f.host.searchPath = strings.Join([]string{filepath.Join(project, "bin"), kept, "", "/usr/bin", "tools", "/bin"}, ":")
+	code, _, errs := f.call(t, "install", "--json", "--max-starts", "3", "--start-window", "10m")
+	_, command, found := strings.Cut(errs, servicePathFix+": ")
+	if code != exitFailed || !found {
+		t.Fatalf("%d %s", code, errs)
+	}
+	out, err := exec.Command("/bin/sh", "-c", command).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s\n%s", err, out, command)
+	}
+	want := []string{kept + ":/usr/bin:/bin", "service", "install", "-c", f.f.cfg, "--max-starts", "3", "--start-window", "10m"}
+	got := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	f.host.searchPath = got[0]
+	f.installed(t)
+}
+
 func TestServiceInstallRefusesAnExecutableInsideTheProject(t *testing.T) {
 	f, project := newServicePathFixture(t, false)
 	built := filepath.Join(project, "bin", "looptender")
@@ -100,7 +129,7 @@ func TestServiceInstallRefusesAnExecutableInsideTheProject(t *testing.T) {
 	for _, executable := range []string{built, link} {
 		f.host.executable = executable
 		code, _, errs := f.call(t, "install")
-		if code != exitFailed || !strings.Contains(errs, `the looptender executable "`+executable+`" is inside`) || !strings.Contains(errs, serviceExecutableFix) || len(f.manager.calls) != 0 {
+		if code != exitFailed || !strings.Contains(errs, `the looptender executable "`+executable+`" is inside`) || !strings.Contains(errs, serviceExecutableFix+" Then run: ~/.local/bin/looptender service install -c "+f.f.cfg) || len(f.manager.calls) != 0 {
 			t.Fatalf("%s: %d %s %v", executable, code, errs, f.manager.calls)
 		}
 	}
@@ -240,7 +269,7 @@ func TestDoctorReportsAnInstalledServicePathInsideTheProject(t *testing.T) {
 	}
 	write(t, filepath.Join(plan.StateDir, f.host.recordName()), string(record), 0o600)
 	c := check()
-	if c == nil || c.Status != "warning" || !strings.Contains(c.Message, inside) || !strings.Contains(c.Message, `"tools" is not an absolute path`) || !strings.Contains(c.Fix, reinstallService) {
+	if c == nil || c.Status != "warning" || !strings.Contains(c.Message, inside) || !strings.Contains(c.Message, `"tools" is not an absolute path`) || !strings.Contains(c.Fix, "PATH=/usr/bin "+plan.Executable+" service remove -c "+plan.Config+" && PATH=/usr/bin "+plan.Executable+" service install -c "+plan.Config) {
 		t.Fatalf("recorded entries: %+v", c)
 	}
 }
@@ -264,7 +293,7 @@ func TestBackgroundStartHandedToTheServiceManagerRefusesAPathInsideTheProject(t 
 		}
 		var out, errs bytes.Buffer
 		code := startViaService(env{ctx, &out, &errs}, "/usr/bin/true", filepath.Join(t.TempDir(), "looptender.yaml"), cfg, false)
-		if code != exitFailed || calls != 0 || !strings.Contains(errs.String(), filepath.Join(project, "bin")) {
+		if code != exitFailed || calls != 0 || !strings.Contains(errs.String(), filepath.Join(project, "bin")) || !strings.Contains(errs.String(), "PATH='/usr/bin:/bin' /usr/bin/true start --background -c ") {
 			t.Fatalf("studio %v: %d, %d calls, %s", studio, code, calls, errs.String())
 		}
 	}
@@ -275,7 +304,7 @@ func TestStudioCoordinatorReviewRefusesAPathInsideTheProject(t *testing.T) {
 	inside := filepath.Join(x.project, "bin")
 	t.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+inside)
 	rep := x.prepare(t, x.request())
-	if rep.Preview != nil || rep.Result == nil || !strings.Contains(rep.Result.Text, inside) {
+	if rep.Preview != nil || rep.Result == nil || !strings.Contains(rep.Result.Text, inside) || !strings.Contains(rep.Result.Text, " studio") || strings.Count(rep.Result.Text, inside) != 1 {
 		t.Fatalf("prepare: %+v %+v", rep.Preview, rep.Result)
 	}
 	if len(x.starts) != 0 || len(x.launches(t).Entries) != 0 {

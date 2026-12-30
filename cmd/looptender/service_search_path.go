@@ -19,8 +19,10 @@ const (
 	serviceMaxLinks      = 64
 	serviceGitFileBytes  = 4096
 	servicePathReason    = "service_path"
-	servicePathFix       = "Take each PATH entry named here out of PATH, or make it an absolute folder outside those, then run the command again."
-	serviceExecutableFix = "Install looptender in a folder the loop's agent does not write, such as ~/.local/bin, and run the command with that copy."
+	servicePathFix       = "Run it again with a PATH without the entries named here"
+	serviceExecutableFix = "Install looptender in a folder the loop's agent does not write, such as ~/.local/bin, and run that copy."
+	servicePathFallback  = "/usr/bin:/bin:/usr/sbin:/sbin"
+	serviceInstalledCopy = "~/.local/bin/looptender"
 )
 
 type serviceFolder struct {
@@ -37,7 +39,9 @@ type serviceFolders struct {
 
 type servicePathProblems struct {
 	entries    []string
+	kept       []string
 	executable string
+	program    string
 }
 
 func (p servicePathProblems) any() bool { return len(p.entries) > 0 || p.executable != "" }
@@ -50,18 +54,50 @@ func (p servicePathProblems) found() string {
 	return strings.Join(all, "; ")
 }
 
-func (p servicePathProblems) fix() string {
-	var all []string
+func (p servicePathProblems) command(args []string) string {
+	program := shellQuote(p.program)
+	if p.executable != "" || p.program == "" {
+		program = serviceInstalledCopy
+	}
+	words := []string{program}
 	if len(p.entries) > 0 {
-		all = append(all, servicePathFix)
+		kept := strings.Join(p.kept, string(filepath.ListSeparator))
+		if kept == "" {
+			kept = servicePathFallback
+		}
+		words = []string{"PATH=" + shellQuote(kept), program}
 	}
-	if p.executable != "" {
-		all = append(all, serviceExecutableFix)
+	for _, a := range args {
+		words = append(words, shellQuote(a))
 	}
-	return strings.Join(all, " ")
+	return strings.Join(words, " ")
 }
 
-func (p servicePathProblems) text() string { return p.found() + ". " + p.fix() }
+func (p servicePathProblems) fix(args ...string) string {
+	text := ""
+	if p.executable != "" {
+		text = serviceExecutableFix + " "
+	}
+	if len(p.entries) > 0 {
+		text += servicePathFix + ": "
+	} else {
+		text += "Then run: "
+	}
+	return text + p.command(args)
+}
+
+func (p servicePathProblems) text(args ...string) string { return p.found() + ". " + p.fix(args...) }
+
+func withoutJSONFlag(args []string) []string {
+	var out []string
+	for _, a := range args {
+		if name, _, _ := strings.Cut(strings.TrimLeft(a, "-"), "="); strings.HasPrefix(a, "-") && name == "json" {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
 
 func newServiceFolders() serviceFolders {
 	home, err := os.UserHomeDir()
@@ -285,20 +321,23 @@ func (f serviceFolders) problem(what, path string) string {
 }
 
 func (f serviceFolders) check(searchPath, executable string) servicePathProblems {
-	var p servicePathProblems
-	add := func(text string) {
-		if text != "" && !slices.Contains(p.entries, text) {
+	p := servicePathProblems{program: executable}
+	add := func(entry, text string) {
+		switch {
+		case text == "":
+			p.kept = append(p.kept, entry)
+		case !slices.Contains(p.entries, text):
 			p.entries = append(p.entries, text)
 		}
 	}
 	for _, entry := range filepath.SplitList(searchPath) {
 		switch {
 		case entry == "":
-			add("PATH has an empty entry, which means the current folder")
+			add(entry, "PATH has an empty entry, which means the current folder")
 		case !filepath.IsAbs(entry):
-			add(fmt.Sprintf("PATH entry %q is not an absolute path", entry))
+			add(entry, fmt.Sprintf("PATH entry %q is not an absolute path", entry))
 		default:
-			add(f.problem("PATH entry", entry))
+			add(entry, f.problem("PATH entry", entry))
 		}
 	}
 	if filepath.IsAbs(executable) {
@@ -314,8 +353,8 @@ type servicePathRefusal struct {
 	Message       string `json:"message"`
 }
 
-func refuseServicePath(e env, p servicePathProblems, asJSON bool) int {
-	message := "service install refused, nothing changed: " + p.text()
+func refuseServicePath(e env, p servicePathProblems, args []string, asJSON bool) int {
+	message := "service install refused, nothing changed: " + p.text(append([]string{"service", "install"}, withoutJSONFlag(args)...)...)
 	e.errf("%s", message)
 	if asJSON {
 		_ = json.NewEncoder(e.stdout).Encode(servicePathRefusal{SchemaVersion: 1, Outcome: "refused", Reason: servicePathReason, Message: message})
@@ -323,12 +362,12 @@ func refuseServicePath(e env, p servicePathProblems, asJSON bool) int {
 	return exitFailed
 }
 
-func launchPathError(folders serviceFolders, executable string) error {
+func launchPathError(folders serviceFolders, executable string, args ...string) error {
 	if runtime.GOOS == "windows" {
 		return nil
 	}
 	if p := folders.check(os.Getenv("PATH"), executable); p.any() {
-		return errors.New(p.text())
+		return errors.New(p.text(args...))
 	}
 	return nil
 }
@@ -353,5 +392,10 @@ func doctorServicePath(r *doctorReport, cfg *config.Config) {
 		r.add(id, "ok", "The installed service's PATH and executable are outside the folders configured for this loop's agent.", "")
 		return
 	}
-	r.add(id, "warning", "The installed service records a location this loop's agent may write, or a relative one: "+p.found()+".", p.fix()+" To replace the installed service: "+reinstallService+".")
+	fix := ""
+	if p.executable != "" {
+		fix = serviceExecutableFix + " "
+	}
+	fix += "To replace the installed service, run: " + p.command([]string{"service", "remove", "-c", plan.Config}) + " && " + p.command([]string{"service", "install", "-c", plan.Config})
+	r.add(id, "warning", "The installed service records a location this loop's agent may write, or a relative one: "+p.found()+".", fix)
 }

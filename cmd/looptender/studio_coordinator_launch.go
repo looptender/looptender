@@ -923,8 +923,8 @@ func studioCoordinatorPathProblem(p studioCoordinatorPlan) error {
 	if err != nil {
 		return err
 	}
-	if err := launchPathError(folders, executable); err != nil {
-		return coordinatorProblem("project", "The coordinator's supervisor would run with this Studio's PATH and program, and %v", err)
+	if err := launchPathError(folders, executable, "studio"); err != nil {
+		return coordinatorProblem("project", "The coordinator's supervisor would run with this Studio's PATH and program. Stop Studio with looptender studio stop, then start it as shown here: %v", err)
 	}
 	return nil
 }

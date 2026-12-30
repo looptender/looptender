@@ -127,7 +127,7 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 			return exitFailed
 		}
 		if p := agentWritableFolders(cfg).check(h.searchPath, h.executable); p.any() {
-			return refuseServicePath(e, p, *asJSON)
+			return refuseServicePath(e, p, args, *asJSON)
 		}
 	}
 	for _, p := range []string{dir, h.definitionDir()} {
