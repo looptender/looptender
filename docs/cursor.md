@@ -146,6 +146,8 @@ The three checks the design note sets before this transport is relied on are **n
 2. **A first live turn and resume** on a real login.
 3. **`authenticate` is safe with a stored grok.com login.** It is unknown whether `authenticate` with a grok.com login (as opposed to the external-token login used in the research) completes on its own or starts a browser or device sign-in. That is why it is off unless a person turns it on.
 
+With `loop.prompt_goal_on_change`, the session saved for this transport (hashed) is what [ties a full goal copy to a conversation](goals.md#sending-an-unchanged-goal-once): a send with no saved session carries the goal in full. Print mode cannot say, and relies on the other rules.
+
 Also unverified: whether Grok Build advertises ACP's `auth/status` (capability `auth.status`), a read-only request for the sign-in state. If it does, a later change could let the probe ask it instead of leaving a needed sign-in for a turn to find; today nothing sends `auth/status`.
 
 ```yaml
