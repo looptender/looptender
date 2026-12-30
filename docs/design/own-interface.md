@@ -276,7 +276,7 @@ system. The full process, with changes, needs:
 
 **Decided:** keep `dock` on Windows for v0.6.0. A read-only Studio there in v0.7.0
 was a recommendation then, and was accepted on 2026-12-27. The v0.6.0 journey is on macOS and the
-[v0.7.0 journey](../roadmap.md#versions-up-to-10-working-plan) covers Windows, so waiting would
+[v0.7.0 journey](../releases/v0.5.0-plan.md#6-versions-up-to-10-working-plan) covers Windows, so waiting would
 hold the release for a platform it does not promise. The cost is that the old
 page is retired on macOS and Linux first, and its code is deleted later.
 

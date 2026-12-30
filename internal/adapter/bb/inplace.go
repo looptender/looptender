@@ -24,7 +24,7 @@ type optionsResponse struct {
 	} `json:"executionOptions"`
 }
 
-func (a *Adapter) threadOptions(ctx context.Context) decide.ThreadOptions {
+func (a *Adapter) ThreadOptions(ctx context.Context) decide.ThreadOptions {
 	out, err := a.showThread(ctx, a.cfg.Thread)
 	if err != nil {
 		return decide.ThreadOptions{}
@@ -52,7 +52,7 @@ func (a *Adapter) threadOptions(ctx context.Context) decide.ThreadOptions {
 }
 
 func (a *Adapter) SwitchInPlace(ctx context.Context, want decide.InPlaceWant) decide.InPlaceVerdict {
-	before := a.threadOptions(ctx)
+	before := a.ThreadOptions(ctx)
 	if v := decide.InPlaceBefore(want, before); v != decide.InPlaceReady {
 		return v
 	}
@@ -65,7 +65,10 @@ func (a *Adapter) SwitchInPlace(ctx context.Context, want decide.InPlaceWant) de
 	}
 	out, _ := a.run(ctx, "", args...)
 	_, refused := envelopeError(out)
-	return decide.InPlaceAfter(want, before, refused, a.threadOptions(ctx))
+	return decide.InPlaceAfter(want, before, refused, a.ThreadOptions(ctx))
 }
 
-var _ adapter.InPlaceSwitcher = (*Adapter)(nil)
+var (
+	_ adapter.InPlaceSwitcher     = (*Adapter)(nil)
+	_ adapter.ThreadOptionsReader = (*Adapter)(nil)
+)
