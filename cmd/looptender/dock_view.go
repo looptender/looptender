@@ -1698,6 +1698,9 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			l.State, l.Phrase, l.PickerState = "archived", "Archived", "Archived"
 			l.Detail = "Archived " + archiveSince(a) + ". It needs nobody and no daemon checks it; looptender unarchive lists it normally again and resumes nothing."
 			l.Can, l.AlsoWaiting, l.Waiting = []string{"unarchive"}, "", nil
+			if slices.Contains(in.Client.Issues, "binding_unavailable") {
+				l.Can = []string{}
+			}
 			need = nil
 		}
 	}

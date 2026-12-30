@@ -240,7 +240,7 @@ func clientControl(entry registry.Entry, cfg *config.Config) (control.File, stri
 		return ctl, clientControlUnavailable
 	case ctl.PendingTransfer != nil:
 		return ctl, "transfer_pending"
-	case ctl.BBTarget != "" && (cfg.Loop.BB == nil || ctl.BBTarget != cfg.Loop.BB.Thread || !transferThreadID.MatchString(ctl.BBTarget)):
+	case ctl.BBTarget != "" && cfg.IsLoaded() && (cfg.Loop.BB == nil || ctl.BBTarget != cfg.Loop.BB.Thread || !transferThreadID.MatchString(ctl.BBTarget)):
 		return ctl, "target_binding_mismatch"
 	}
 	return ctl, ""

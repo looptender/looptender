@@ -146,6 +146,9 @@ func recordedStateConfig(path string, cfg *config.Config) (*config.Config, strin
 	}
 	recorded := *cfg
 	recorded.Loop.StateDir = r.StateDir
+	if r.Loop != "" {
+		recorded.Loop.Name = r.Loop
+	}
 	return &recorded, fmt.Sprintf(recordedDirRenamed, r.StateDir)
 }
 

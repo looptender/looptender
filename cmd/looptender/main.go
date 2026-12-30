@@ -672,6 +672,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			if err != nil {
 				e.errf("config: %v", err)
 			}
+			if req, local := configuredLocalHold(recorded, map[string]string{"stop": "stop", "pause": "paused"}[cmd]); hold && local && req.check == nil {
+				e.errf("the %s was not saved: the controls of this loop are a local control record in its state folder on record (%s), which takes a hold only with the configuration it was made for. Put your copy of the file back and run %s again. To end a running turn, stop it where it runs.", cmd, recorded.Loop.StateDir, cmd)
+				return exitFailed
+			}
 			e.errf("%s", why)
 			cfg, err = recorded, nil
 		} else if r := loadConfigRecord(*f.cfgPath); r != nil && r.unreadable && hold {
