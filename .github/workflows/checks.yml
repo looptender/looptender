@@ -727,6 +727,8 @@ jobs:
         working-directory: .
         run: bash scripts/ci-go-mod-download.sh
       - name: Run one disjoint partition of the command package, and a share of the other packages, under the race detector
+        env:
+          HANG_PART: ${{ matrix.part }}
         run: python3 -u scripts/ci-race.py command ${{ matrix.part }}
         if: steps.scope.outputs.scope != 'docs' || matrix.os == 'ubuntu-24.04'
       - name: Retain this partition's inventory and logs
