@@ -30,20 +30,19 @@ type AntigravityACPSettings struct {
 }
 
 type AntigravityACPOutcome struct {
-	SessionID         string
-	NeedsUser         bool
-	TurnReturned      bool
-	Failed            bool
-	Refused           bool
-	Model             string
-	ModelBlocked      bool
-	PromptError       bool
-	ErrorCode         int
-	QuotaExceeded     bool
-	QuotaResetsAt     time.Time
-	AuthRequired      bool
-	SessionNotFound   bool
-	OptionUnavailable bool
+	SessionID       string
+	NeedsUser       bool
+	TurnReturned    bool
+	Failed          bool
+	Refused         bool
+	Model           string
+	ModelBlocked    bool
+	PromptError     bool
+	ErrorCode       int
+	QuotaExceeded   bool
+	QuotaResetsAt   time.Time
+	AuthRequired    bool
+	SessionNotFound bool
 }
 
 type AntigravityACPGate struct {
