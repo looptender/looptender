@@ -755,6 +755,9 @@ type Event struct {
 	Error         string           `json:"error,omitempty"`
 	ErrorEvidence *evidence.Detail `json:"errorEvidence,omitempty"`
 	Outcome       string           `json:"outcome,omitempty"`
+	LanesWorking  *int             `json:"lanesWorking,omitempty"`
+	LanesVerified *bool            `json:"lanesVerified,omitempty"`
+	LanesLine     bool             `json:"lanesLine,omitempty"`
 	Extra         map[string]any   `json:"extra,omitempty"`
 }
 

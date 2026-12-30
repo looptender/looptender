@@ -21,6 +21,8 @@ bb plugin config keepgoing set looptenderPath /absolute/path/to/looptender
 
 Confirm BB's displayed source/tag before installation. The repository collection selects this package; BB installs production dependencies and builds its server/app/host entries. It needs Git and network access, but not a separate global npm install. The command does not install the looptender CLI, configure a loop or start supervision. New UI-created loops need no manual `configs` entry. Existing managed installs use `bb plugin outdated` and `bb plugin update`; a pinned tag remains pinned, so inspect the recorded source and update policy rather than expecting it to follow new tags. Local path development installs use the path/build workflow below. No live Git installation or installed-plugin acceptance is claimed yet.
 
+**Already installed from a local path?** Update with [a path install of the new build](#after-installing-a-new-build), which keeps the plugin's settings. BB refuses the Git command above while the path install is there. On one Mac, on 2026-12-30, it answered `plugin id "keepgoing" is already installed from path:…; remove it first`. Changing to the Git install therefore needs `bb plugin remove keepgoing` first, and that deletes the plugin's settings, secrets, stored files and schedules (`bb plugin remove --help`). The Git install after a remove has not been tried.
+
 For a local source build:
 
 ```sh

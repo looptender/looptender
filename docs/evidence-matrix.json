@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedDate": "2026-12-27",
+  "updatedDate": "2026-12-30",
   "releaseReference": "v0.6.0",
   "tiers": [
     {
@@ -38,7 +38,7 @@
       "name": "macOS arm64",
       "tier": "tier-2",
       "ciCoverage": "Other checks (macos-26) race suite for macOS packages, cgo-free release smoke, setup/memory/recovery smoke scripts, Swift menu tests",
-      "installAndService": "Homebrew formula for v0.5.0 merged 2026-12-23 (tap #10, a12b85c1), and the tap's CI on that commit passed five package jobs on hosted macOS arm64 runners (fresh install, old name, upgrades from v0.2.0 and v0.3.0, and from the earlier owner's v0.2.0 package); a fresh install and an upgrade from the merged tap on a real Mac unverified; LaunchAgent service/reboot unverified live",
+      "installAndService": "Homebrew formula for v0.6.0 merged 2026-12-30 (tap #11, 5a35d712), and its pull request's CI passed six package jobs on hosted macOS arm64 runners (fresh install, old name, upgrades from v0.2.0, v0.3.0 and v0.5.0, and from the earlier owner's v0.2.0 package; package receipts and commands only); the published v0.6.0 was reinstalled on one Mac on 2026-12-30, not live acceptance; a fresh install and an upgrade from the merged tap on a real Mac unverified; LaunchAgent service/reboot unverified live",
       "lastLiveRunDate": "2026-12-26",
       "liveEvidenceLink": "docs/release-verification.md#first-supervised-loop-timed-2026-12-26",
       "liveEvidenceLabel": "Partial live runs (latest: first setup, 2026-12-26)",

@@ -139,6 +139,7 @@ type Result struct {
 	ChildErrorNote          bool             `json:"childErrorNote,omitempty"`
 	LanesLimited            int              `json:"lanesLimited,omitempty"`
 	LoopMessages            int              `json:"loopMessages,omitempty"`
+	LanesLine               bool             `json:"lanesLine,omitempty"`
 	ChildErrorNoticeStopped bool             `json:"childErrorNoticeStopped,omitempty"`
 	Handoff                 *HandoffNote     `json:"handoff,omitempty"`
 	OwnerMovedTo            string           `json:"ownerMovedTo,omitempty"`
@@ -177,6 +178,7 @@ type tick struct {
 	metered           *meteredState
 	nativeLanes       nativelane.Summary
 	laneSlotsSet      string
+	lanes             laneCount
 	carried           []reply.Reply
 	repliesDueAtStart int
 	messages          messageCarry
@@ -855,6 +857,7 @@ func (t *tick) run() error {
 		res.State, res.Reason, res.Window = string(decide.Unknown), "could not verify state; no action taken", "not checked"
 		return t.record(err)
 	}
+	t.countLanes(obs, target, agent)
 	obs = t.spendClass(target, obs)
 	t.settleSpend(a, target, obs)
 	res.State = string(obs.State)
@@ -1118,6 +1121,7 @@ func (t *tick) run() error {
 		}
 		in.Obs, in.AssignmentReady, in.LaneSlots = obs, 0, decide.LaneSlots{}
 		t.incidentObservation = incident.Observed(obs, agent.Adapter, false)
+		t.countLanes(obs, target, agent)
 	}
 	if reviewProgress {
 		t.observeLaneProgress(obs, target, agent)
@@ -1406,6 +1410,7 @@ func (t *tick) stop(target string, agent config.Agent, gate decide.Control) erro
 		t.finishLaneStop(parentNotObserved)
 		return t.record(err)
 	}
+	t.countLanes(obs, target, agent)
 	res.State = string(obs.State)
 	if obs.State == decide.Error {
 		res.ErrorClass = string(obs.ErrorClass)
@@ -2360,6 +2365,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		if d.Action == decide.Reprompt {
 			t.res.Recovery = string(decide.RecoverByPrompt)
 		}
+		text = t.withLanesLine(d, text, usageCarried)
 		text = t.carryMessages(text)
 		text.Text = reply.Compose(t.carried, text.Text)
 		err = t.send(a, text, mode, t.res.Target, string(d.Action))
@@ -2374,6 +2380,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		t.childNoticeSent(childErrors, err)
 		t.laneNoticeSent(laneIDs, err)
 		t.usageWarningSent(usageCarried, err)
+		t.res.LanesLine = t.lanes.carried && err == nil
 		if d.HostOverloadWake && err == nil {
 			t.hostEp().OverloadToldAt = t.now
 			t.saveHostEpisode()
@@ -2650,6 +2657,7 @@ func (t *tick) record(actErr error) error {
 		t.res.Action, t.res.Reason, actErr = string(decide.None), claimed.reason(), nil
 	}
 	t.settleMoveAtEnd()
+	t.settleLaneIdle()
 	t.st.LimitResetsAt = t.limitResetsAt
 	if t.st.LastSendAttemptAt.After(t.wakeAtStart) && !t.heldNudge {
 		t.st.LastSentAt = t.st.LastSendAttemptAt
@@ -2731,6 +2739,7 @@ func (t *tick) record(actErr error) error {
 	}
 	t.graphClose()
 	ev := state.Event{At: t.now, Loop: t.loop.Name, Event: "tick", Action: t.res.Action, Reason: t.res.Reason, State: t.res.State, Target: t.res.Target, ErrorEvidence: t.res.ErrorEvidence, Outcome: outcome}
+	t.noteLanes(&ev)
 	extra := map[string]any{}
 	if actErr != nil {
 		ev.Error = actErr.Error()
