@@ -186,9 +186,9 @@ func rebaseMovedConfig(registryDir, from, to string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	old, _ := os.Stat(from)
+	old, _ := snapshot.Stat(from)
 	return registry.Rebase(registryDir, func(p string) string {
-		info, err := os.Stat(p)
+		info, err := snapshot.Stat(p)
 		if p == from || err == nil && old != nil && os.SameFile(info, old) {
 			return to
 		}
