@@ -44,7 +44,7 @@ Only a matching prompt response with `end_turn` and no latched interaction marks
 
 Incoming and encoded frames are capped at 1 MiB, permission requests at 64, pre-prompt updates at 256, pre-prompt quota snapshots and ignored notifications at 256 each, and post-cancel drain frames of any kind at 1024; streaming updates, quota snapshots and ignored notifications during an active turn are bounded per message rather than across the whole turn. IDs have a 256-byte bound and reject control characters and lossy Unicode escapes. Permission options are bounded and validated, but never selected. The gate consumes complete frames; the internal exchange below bounds framing before calling it. Other transports must apply the same read bounds. It is not a general ACP client and does not act on extensions or accept replay streams.
 
-General unattended acceptance remains open. The registered [detached runner](#detached-runner) connects the exchange to private stdin/stdout with bounded setup, write, cancel-drain and exit limits, send/session reconciliation and turn rollover on top of the saved hold. The remaining permission and question limitations follow. Structured [elicitation](https://agentclientprotocol.com/protocol/v1/elicitation) needs a real user handoff; the gate advertises none. Modes where questions fall back to chat must refuse unattended setup until a typed alternative exists. No transcript parser, automatic permission grant or invented event can fill that gap.
+General unattended acceptance remains open. The registered [detached runner](#detached-runner) connects the exchange to private stdin/stdout with bounded setup, write, cancel-drain and exit limits, send/session reconciliation and turn rollover on top of the saved hold. The remaining permission and question limitations follow. Structured [elicitation](https://agentclientprotocol.com/protocol/v1/elicitation) needs a real user handoff: for Antigravity the gate declares form support and [holds on a typed question](#a-question-sent-as-a-form), answering nothing. A question that still arrives only as chat text cannot be seen. No transcript parser, automatic permission grant or invented event can fill that gap.
 
 ## Internal stream exchange
 
@@ -96,9 +96,19 @@ Time limits: observing, sending and stopping inside a check do bounded file work
 
 Registration and guided setup are implemented. Per-message turn bounds, cancel-drain timeouts, process-group/job termination, unconfirmed-worker recovery, retention limits and write deadlines have fixture coverage. Registration does not close these remaining acceptance gaps:
 
-1. **Questions asked in chat.** The gate advertises no elicitation, so an agent that needs an answer may ask in its message text and end the turn normally. That is indistinguishable from a returned turn, and a loop would wake it again instead of holding for a person. No typed evidence for this exists, and message text is never read.
+1. **Questions asked in chat.** A question sent as an ACP form [holds the loop](#a-question-sent-as-a-form), but no real `agy` has been seen sending one: that needs a model turn on a real account. An agent that asks in its message text and ends the turn normally is still indistinguishable from a returned turn, and a loop would wake it again instead of holding for a person. Message text is never read.
 2. **Permission rules that apply without a request.** Existing rules can allow or deny a tool with no permission request. The absence of a request therefore proves nothing about what ran, and only a request can raise the hold.
 3. **Remaining installed checks.** macOS `agy 1.5.13` command, resume and stop evidence is recorded below. Live permission holds and manual same-session report completion are recorded below. Unattended recovery and installed Linux/Windows checks remain open. Native stand-in execution does not establish real provider behavior on those platforms.
+
+### A question sent as a form
+
+For `adapter: antigravity` the gate declares `clientCapabilities.elicitation: {"form": {}}` in `initialize`. Antigravity's guide says a client that supports elicitation forms receives a question as a form instead of chat text. The Grok Build and generic ACP profiles declare nothing, as before.
+
+An `elicitation/create` request that carries an `id`, `mode: "form"` and the turn's own `sessionId`, received while the prompt is in flight, is treated exactly like a permission request: the [saved interaction hold](#saved-interaction-hold) is written first, `session/cancel` is sent once, and the request is answered `{"action": "cancel"}`. Looptender never answers `accept` or `decline` and never supplies content. Only the method, `id`, `mode` and `sessionId` are read; the question's text, schema and tool call are not read, stored or logged, so the saved records do not say whether a permission request or a question raised the hold, and status says "a permission request or a question".
+
+Anything else ends the turn as `unknown`: URL mode or another mode, a request with no session (`requestId`), another session, a request outside the prompt, a repeated `id`, or more than 64 permission requests and questions in one turn. The hold and its recovery are unchanged: a person opens the conversation with `agy --conversation`, answers there, and resumes the loop. Nothing hands off.
+
+Tested only against stand-in ACP agents ([`TestAntigravityACPGateHoldsOnATypedQuestion`](../internal/adapter/runner/antigravity_acp_question_test.go), [`TestAntigravityRunnerHoldsATypedQuestionAcrossRestarts`](../internal/adapter/runner/antigravity_runner_test.go), [`TestAntigravityTypedQuestionHoldsForAPersonAndDoesNotHandOff`](../internal/supervise/antigravity_runner_test.go)). A sandboxed `agy 1.6.5` with a fictional key accepted the declared capability in `initialize` and `session/new`; whether and when it sends a form has not been seen. If it sent one in a shape this gate does not expect, the turn would end as `unknown` and hold.
 
 Unconfirmed-worker recovery is exposed through `looptender session clear-unconfirmed -c loop.yaml`. It preserves saved session and unadopted hold evidence; clearing uncertainty is not task completion or permission approval.
 
@@ -250,7 +260,7 @@ After building and installing `looptender` from `main` (for example `go install 
 ## Remaining acceptance gates
 
 - Complete the remaining installed scratch-project checks (live tool permission hold + `looptender resume`) and test on Linux and Windows.
-- Resolve chat-only questions without ACP elicitation (currently indistinguishable from a returned `end_turn`) and permission rules that allow/deny without emitting a request. A [design](design/antigravity-questions.md) proposes declaring ACP form support and holding on a typed question; nothing is built.
+- Confirm on a real account that `agy` sends a question as an ACP form to a client that declares form support ([design](design/antigravity-questions.md); built and fixture-tested only), and resolve questions asked only in message text and permission rules that allow/deny without emitting a request.
 - Fallbacks both ways and switch-back run only against stand-in agents and CLIs; no real handoff to or from Antigravity has been observed. Existing graphical IDE-chat attachment remains a separate investigation.
 - A conversation `agy` no longer has [holds as a lost session](#a-conversation-agy-no-longer-has), and [`session reset`](operations.md#resetting-an-antigravity-target) starts a new one on purpose: fixture-tested only; a conversation removed with `agy conversations clean` has not been tried.
 - A second Antigravity login on one device is not supported: `agy` keeps one login in the system keyring and offers no way to choose one per launch.

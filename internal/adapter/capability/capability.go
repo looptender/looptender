@@ -384,7 +384,7 @@ var Matrix = []Behaviour{
 			"codex":   {Missing, None, "The sandbox setting is passed to the CLI. No typed permission state is read.", []Ref{d("docs/configuration.md")}},
 			"cursor":  {Missing, None, "No force or approval flag is added, and print mode has no typed permission-wait signal. A rejection has not been observed live.", []Ref{d("docs/cursor.md")}},
 			"process": {Yes, Fixture, "awaitingInput in the status JSON.", []Ref{t(processTest, "TestObserveAwaitingInput")}},
-		}, map[string]Cell{"antigravity": {Yes, Fixture, "ACP gate cancels permission requests and saves a durable DeferredInteraction hold, reported once its worker exits (stand-in fixtures). Chat-only questions without ACP elicitation and silent permission rules remain open.", []Ref{d("docs/antigravity.md")}}})},
+		}, map[string]Cell{"antigravity": {Yes, Fixture, "ACP gate cancels permission requests, and questions sent as ACP forms (it declares form elicitation and answers cancel), and saves a durable DeferredInteraction hold, reported once its worker exits (stand-in fixtures). A real agy has not been seen sending a form. Questions asked only in message text and silent permission rules remain open.", []Ref{d("docs/antigravity.md")}}})},
 }
 
 const (

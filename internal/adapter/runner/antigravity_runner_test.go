@@ -113,6 +113,9 @@ func antigravityStandIn() {
 				time.Sleep(60 * time.Second)
 				os.Exit(0)
 			}
+			if mode == "question" {
+				note(map[string]any{"event": "client", "capabilities": string(f.Params["clientCapabilities"])})
+			}
 			capabilities := map[string]any{"sessionCapabilities": map[string]any{"resume": map[string]any{}}}
 			if strings.HasPrefix(mode, "quota-") {
 				capabilities["quota"] = map[string]any{}
@@ -196,6 +199,25 @@ func antigravityStandIn() {
 				} else {
 					send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "cancelled"}})
 				}
+			case "question":
+				send(map[string]any{"id": 8, "method": "elicitation/create", "params": map[string]any{
+					"sessionId": session, "mode": "form", "message": "fictional question",
+					"requestedSchema": map[string]any{"type": "object", "properties": map[string]any{"answer": map[string]string{"type": "string"}}}}})
+				cancelled, replied := false, ""
+				for !cancelled || replied == "" {
+					g, ok := read()
+					if !ok {
+						os.Exit(5)
+					}
+					if g.Method == "session/cancel" {
+						cancelled = true
+						note(map[string]any{"event": "cancel", "needsUserOnDisk": onDisk(antigravityACPNeedsUserName)})
+					} else if string(g.ID) == "8" {
+						replied = string(g.Result)
+					}
+				}
+				note(map[string]any{"event": "question-reply", "result": replied})
+				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "end_turn"}})
 			case "max_tokens", "max_turn_requests", "cancelled":
 				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": mode}})
 			case "refusal":
@@ -452,6 +474,39 @@ func TestAntigravityRunnerHoldsACancelledInteractionAcrossRestarts(t *testing.T)
 	waitFor(t, w.a.dir, Finished)
 	if obs := w.observe(t); !obs.DeferredInteraction {
 		t.Fatalf("second interaction was not held: %+v", obs)
+	}
+}
+
+func TestAntigravityRunnerHoldsATypedQuestionAcrossRestarts(t *testing.T) {
+	w := newAntigravityWorld(t, "question", false)
+	w.send(t, "fictional task that needs an answer")
+	waitFor(t, w.a.dir, Finished)
+	if client := w.await(t, "client", 1)[0]["capabilities"]; client != `{"elicitation":{"form":{}}}` {
+		t.Fatalf("declared capabilities %v", client)
+	}
+	if cancel := w.await(t, "cancel", 1)[0]; cancel["needsUserOnDisk"] != float64(1) {
+		t.Fatalf("cancellation left before the hold was saved: %v", cancel)
+	}
+	if reply := w.await(t, "question-reply", 1)[0]["result"]; reply != `{"action":"cancel"}` {
+		t.Fatalf("question reply %v", reply)
+	}
+	for i := 0; i < 3; i++ {
+		obs := w.observe(t)
+		if !obs.DeferredInteraction || obs.State == decide.Idle || obs.State == decide.Active || obs.ErrorClass != decide.ErrUnknown {
+			t.Fatalf("restart %d: %+v", i, obs)
+		}
+		if err := w.rebuilt().Send(context.Background(), "must not be sent", adapter.ModeAuto); err == nil {
+			t.Fatal("a held target accepted a send")
+		}
+	}
+	if len(w.named(t, "prompt")) != 1 {
+		t.Fatalf("prompts: %v", w.events(t))
+	}
+	for _, name := range []string{antigravityACPNeedsUserName, antigravityACPReservedName} {
+		raw, err := os.ReadFile(filepath.Join(string(w.a.dir), antigravityTurnsDir, w.turns(t)[0], name))
+		if err != nil || strings.Contains(string(raw), "question") || strings.Contains(string(raw), "answer") {
+			t.Fatalf("%s: %v %s", name, err, raw)
+		}
 	}
 }
 

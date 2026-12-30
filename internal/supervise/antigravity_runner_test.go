@@ -154,6 +154,36 @@ func runSuperviseAntigravityStandIn() {
 					}
 				}
 				return
+			case "question":
+				writeFrame(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      "question-1",
+					"method":  "elicitation/create",
+					"params": map[string]any{
+						"sessionId": superviseAGYSession,
+						"mode":      "form",
+						"message":   "fictional question",
+					},
+				})
+				for sc.Scan() {
+					var next struct {
+						ID     any `json:"id"`
+						Result struct {
+							Action string `json:"action"`
+						} `json:"result"`
+					}
+					_ = json.Unmarshal(sc.Bytes(), &next)
+					if next.ID == "question-1" {
+						appendLog(map[string]any{"op": "question-reply", "action": next.Result.Action})
+						writeFrame(map[string]any{
+							"jsonrpc": "2.0",
+							"id":      msg.ID,
+							"result":  map[string]any{"stopReason": "end_turn"},
+						})
+						return
+					}
+				}
+				return
 			case "prompt_error":
 				writeFrame(map[string]any{
 					"jsonrpc": "2.0",
@@ -414,6 +444,49 @@ func TestAntigravityRunnerSupervisePermissionHoldAndResume(t *testing.T) {
 	obs4 := w.waitNotRunning(t)
 	if obs4.State != decide.Idle || obs4.DeferredInteraction {
 		t.Fatalf("after resumed turn: obs=%+v", obs4)
+	}
+}
+
+func TestAntigravityTypedQuestionHoldsForAPersonAndDoesNotHandOff(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.setMode(t, "question")
+	t0 := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+
+	if res, err := w.tick(t, t0); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 1: res=%+v err=%v", res, err)
+	}
+	if obs := w.waitNotRunning(t); !obs.DeferredInteraction || obs.State == decide.Idle {
+		t.Fatalf("a question that ended with end_turn must not look returned: %+v", obs)
+	}
+	replies := 0
+	for _, e := range w.readLog(t) {
+		if e["op"] == "question-reply" {
+			replies++
+			if e["action"] != "cancel" {
+				t.Fatalf("question answered with %v", e["action"])
+			}
+		}
+	}
+	if replies != 1 {
+		t.Fatalf("question replies=%d", replies)
+	}
+
+	res2, err := w.tick(t, t0.Add(10*time.Minute))
+	if err != nil || res2.Action != string(decide.AwaitUser) || res2.Reason != decide.DeferredInteractionReason || res2.Target != "primary" {
+		t.Fatalf("tick 2: res=%+v err=%v", res2, err)
+	}
+	if ctl, err := control.Load(w.dir); err != nil || !ctl.AwaitingUser {
+		t.Fatalf("control after hold: %+v err=%v", ctl, err)
+	}
+	before := len(w.readLog(t))
+	if res, err := w.tick(t, t0.Add(20*time.Minute)); err != nil || res.Action != string(decide.None) {
+		t.Fatalf("tick 3 while held: res=%+v err=%v", res, err)
+	}
+	if got := len(w.readLog(t)); got != before {
+		t.Fatalf("sent while held: log grew from %d to %d", before, got)
+	}
+	if fb := w.adapters["fallback"]; fb != nil && len(fb.sent) != 0 {
+		t.Fatalf("fallback received %d sends after a question", len(fb.sent))
 	}
 }
 

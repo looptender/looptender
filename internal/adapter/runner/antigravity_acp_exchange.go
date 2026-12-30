@@ -24,6 +24,7 @@ func ExchangeAntigravityACPWith(ctx context.Context, r io.Reader, w io.Writer, s
 		return AntigravityACPOutcome{Failed: true}, errors.New("acp: exchange configuration failed")
 	}
 	g.confirmLost = true
+	g.questions = true
 	return exchangeACPWithGate(ctx, g, r, w, saved, cwd, prompt, checkpoint)
 }
 
