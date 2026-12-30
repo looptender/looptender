@@ -20,7 +20,7 @@ const ceilingUsage = "usage: looptender effort-ceiling show [--json]\n" +
 
 const ceilingPersonOnly = "only a person from an ordinary terminal outside BB, with no BB thread or supervised loop among its parent processes, can raise or clear the effort ceiling; lowering it is allowed for any caller"
 
-const ceilingRule = "owner effort ceiling (" + config.EffortCeilingFileName + ")"
+const ceilingRule = config.EffortCeilingRule
 
 type ceilingOut struct {
 	SchemaVersion int                 `json:"schemaVersion"`

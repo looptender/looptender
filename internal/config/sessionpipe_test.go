@@ -143,6 +143,50 @@ func TestSessionpipeSendWakeOnly(t *testing.T) {
 	}
 }
 
+func TestSessionpipeChildrenObserved(t *testing.T) {
+	children := strings.Replace(sessionpipeLoop, "    events_file: sessionpipe/events.jsonl\n", "    events_file: sessionpipe/events.jsonl\n    children: observed\n", 1)
+	for _, tc := range []struct {
+		name, body, want string
+		observed         bool
+	}{
+		{"absent", sessionpipeLoop, "", false},
+		{"observed needs no prompt", children, "", true},
+		{"observed with wake_only", strings.Replace(children, "children: observed\n", "children: observed\n    send: wake_only\n", 1) + "  prompt: Fictional wake text.\n", "", true},
+		{"another value", strings.Replace(children, "children: observed", "children: adopted", 1), "sessionpipe.children must be observed or absent", false},
+		{"a boolean", strings.Replace(children, "children: observed", "children: true", 1), "sessionpipe.children must be observed or absent", false},
+	} {
+		cfg, err := loadText(t, tc.body)
+		if tc.want != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("%s: got %v, want an error containing %q", tc.name, err, tc.want)
+			}
+			continue
+		}
+		if err != nil || (cfg.Loop.Agent.Sessionpipe.Children == SessionpipeChildrenObserved) != tc.observed {
+			t.Errorf("%s: %v, children %q, want observed %v", tc.name, err, cfg.Loop.Agent.Sessionpipe.Children, tc.observed)
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join("..", "..", "schema", "looptender.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Defs struct {
+			Sessionpipe struct {
+				Properties map[string]struct {
+					Enum []string `json:"enum"`
+				} `json:"properties"`
+			} `json:"sessionpipe"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Defs.Sessionpipe.Properties["children"].Enum; len(got) != 1 || got[0] != SessionpipeChildrenObserved {
+		t.Fatalf("looptender.schema.json allows sessionpipe.children %q, want only %q", got, SessionpipeChildrenObserved)
+	}
+}
+
 func TestSessionpipePendingReportConfiguration(t *testing.T) {
 	for _, tc := range []struct {
 		format, delivery string
