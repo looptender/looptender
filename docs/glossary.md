@@ -75,3 +75,5 @@ A name says what the work is, not how it started.
 - Any other loop: `project · goal`, for example `example-app · release prep`.
 - A lane: `project · topic`.
 - A conversation looptender creates when it hands off to a new one keeps the recognisable title described in [fallbacks](fallbacks.md).
+
+Rehearsal line, never merged.
