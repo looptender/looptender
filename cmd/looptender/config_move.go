@@ -16,6 +16,7 @@ import (
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 const configUsage = "usage: looptender config move -c looptender.yaml --to DIR [--json]"
@@ -185,9 +186,9 @@ func rebaseMovedConfig(registryDir, from, to string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	old, _ := os.Stat(from)
+	old, _ := snapshot.Stat(from)
 	return registry.Rebase(registryDir, func(p string) string {
-		info, err := os.Stat(p)
+		info, err := snapshot.Stat(p)
 		if p == from || err == nil && old != nil && os.SameFile(info, old) {
 			return to
 		}
