@@ -20,3 +20,15 @@ func TestReadIgnoresRepositoryConfiguration(t *testing.T) {
 		t.Fatalf("dirty %t, diff %q", res.Dirty, res.Diff)
 	}
 }
+
+func TestAFreshWorktreeWithAContentFilterHasNoDiff(t *testing.T) {
+	f := gittest.FreshWorktreeWithAContentFilter(t)
+	res, err := Read(context.Background(), f.Tree, Options{AllowedRoot: filepath.Dir(f.Tree)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.RequireFilterUnused(t)
+	if res.Dirty || len(res.Files) != 0 || res.Diff != "" {
+		t.Fatalf("dirty %t, files %+v, diff %q", res.Dirty, res.Files, res.Diff)
+	}
+}

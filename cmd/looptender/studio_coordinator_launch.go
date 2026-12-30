@@ -556,7 +556,12 @@ func studioCoordinatorRepo(ctx context.Context, p string) (string, error) {
 }
 
 func studioCoordinatorStatus(ctx context.Context, repo string) (string, error) {
-	view, err := gitexec.OpenView(ctx, repo, func(args ...string) (string, error) { return studioCoordinatorGit(ctx, repo, args...) })
+	view, err := gitexec.OpenView(ctx, repo, func(v *gitexec.View, args ...string) (string, error) {
+		if v != nil {
+			return studioCoordinatorViewGit(ctx, v, repo, args...)
+		}
+		return studioCoordinatorGit(ctx, repo, args...)
+	})
 	if err != nil {
 		return "", err
 	}

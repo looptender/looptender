@@ -27,6 +27,7 @@ const (
 	viewAbandoned    = 24 * time.Hour
 	maxSharedIndexes = 64
 	maxIndexBytes    = 512 << 20
+	maxPatternBytes  = 100 << 20
 )
 
 type View struct {
@@ -34,13 +35,16 @@ type View struct {
 	tree    string
 	objects string
 	index   string
+	exclude string
+	attrs   string
 	kept    string
+	compare string
 	copied  time.Time
 
 	borrowed bool
 }
 
-type Reader func(args ...string) (string, error)
+type Reader func(v *View, args ...string) (string, error)
 
 var (
 	errViewPaths  = errors.New("git reported unexpected paths for this working tree")
@@ -66,8 +70,13 @@ var viewSettings = map[string]string{
 	"core.fscache":           "fsCache",
 }
 
+var viewPatternFiles = map[string]string{
+	"core.excludesfile":   "excludesFile",
+	"core.attributesfile": "attributesFile",
+}
+
 func OpenView(ctx context.Context, dir string, read Reader) (*View, error) {
-	out, err := read("rev-parse", "--git-path", "objects", "--git-path", "index", "--show-toplevel", "HEAD")
+	out, err := read(nil, "rev-parse", "--git-path", "objects", "--git-path", "index", "--git-path", "info/exclude", "--git-path", "info/attributes", "--show-toplevel", "HEAD")
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +84,7 @@ func OpenView(ctx context.Context, dir string, read Reader) (*View, error) {
 	if err != nil {
 		return nil, err
 	}
-	listing, err := read("config", "--list", "-z")
+	listing, err := read(nil, "config", "--list", "-z")
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +100,12 @@ func OpenView(ctx context.Context, dir string, read Reader) (*View, error) {
 		return nil, err
 	}
 	clearAbandonedViews(parent, time.Now())
-	if err := v.fill(ctx, commit, config); err != nil {
+	err = v.fill(ctx, commit, config)
+	if err == nil {
+		err = v.settleFiltered(filterNames(listing), read)
+	}
+	if err != nil {
+		v.kept = ""
 		v.Close()
 		return nil, err
 	}
@@ -148,7 +162,11 @@ func keptIndexName(index, config string, info os.FileInfo) string {
 }
 
 func (v *View) Env(base []string) []string {
-	return append(IsolatedEnv(base), "GIT_DIR="+v.folder, "GIT_WORK_TREE="+v.tree, "GIT_OBJECT_DIRECTORY="+v.objects, "GIT_OPTIONAL_LOCKS=1")
+	env := append(IsolatedEnv(base), "GIT_DIR="+v.folder, "GIT_WORK_TREE="+v.tree, "GIT_OBJECT_DIRECTORY="+v.objects, "GIT_OPTIONAL_LOCKS=1")
+	if v.compare != "" {
+		env = append(env, "GIT_INDEX_FILE="+v.compare)
+	}
+	return env
 }
 
 func (v *View) Command(ctx context.Context, base []string, args ...string) *exec.Cmd {
@@ -160,10 +178,17 @@ func (v *View) Command(ctx context.Context, base []string, args ...string) *exec
 
 func viewPaths(dir, out string) (*View, string, error) {
 	out = strings.TrimRight(strings.ReplaceAll(out, "\r\n", "\n"), "\n")
-	objects, rest, ok := strings.Cut(out, "objects\n")
-	index, rest, found := strings.Cut(rest, "index\n")
+	var paths []string
+	rest := out
+	for _, name := range []string{"objects", "index", "info/exclude", "info/attributes"} {
+		before, after, ok := strings.Cut(rest, name+"\n")
+		if !ok {
+			return nil, "", errViewPaths
+		}
+		paths, rest = append(paths, before+name), after
+	}
 	end := strings.LastIndex(rest, "\n")
-	if !ok || !found || end <= 0 || !viewCommit.MatchString(rest[end+1:]) {
+	if end <= 0 || !viewCommit.MatchString(rest[end+1:]) {
 		return nil, "", errViewPaths
 	}
 	dir, err := filepath.Abs(dir)
@@ -176,12 +201,12 @@ func viewPaths(dir, out string) (*View, string, error) {
 		}
 		return filepath.Join(dir, path)
 	}
-	return &View{tree: from(rest[:end]), objects: from(objects + "objects"), index: from(index + "index")}, rest[end+1:], nil
+	return &View{tree: from(rest[:end]), objects: from(paths[0]), index: from(paths[1]), exclude: from(paths[2]), attrs: from(paths[3])}, rest[end+1:], nil
 }
 
 func viewConfig(listing string) (string, error) {
 	values := map[string]string{}
-	excludes, format := "", "sha1"
+	patterns, format := map[string]string{}, "sha1"
 	for _, entry := range strings.Split(listing, "\x00") {
 		key, value, given := strings.Cut(entry, "\n")
 		if !given {
@@ -190,8 +215,8 @@ func viewConfig(listing string) (string, error) {
 		switch name, kept := viewSettings[key]; {
 		case kept && viewWord.MatchString(value):
 			values[name] = value
-		case key == "core.excludesfile" && given:
-			excludes = value
+		case viewPatternFiles[key] != "" && given:
+			patterns[viewPatternFiles[key]] = value
 		case key == "extensions.objectformat":
 			format = strings.ToLower(value)
 		}
@@ -209,8 +234,10 @@ func viewConfig(listing string) (string, error) {
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		b.WriteString("\t" + name + " = " + values[name] + "\n")
 	}
-	if excludes != "" {
-		b.WriteString("\texcludesFile = \"" + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(excludes) + "\"\n")
+	for _, name := range slices.Sorted(maps.Keys(patterns)) {
+		if patterns[name] != "" {
+			b.WriteString("\t" + name + " = \"" + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(patterns[name]) + "\"\n")
+		}
 	}
 	if version == "1" {
 		b.WriteString("[extensions]\n\tobjectFormat = " + format + "\n")
@@ -219,13 +246,21 @@ func viewConfig(listing string) (string, error) {
 }
 
 func (v *View) fill(ctx context.Context, commit, config string) error {
-	if err := os.Mkdir(filepath.Join(v.folder, "refs"), 0o700); err != nil {
-		return err
+	for _, name := range []string{"refs", "info"} {
+		if err := os.Mkdir(filepath.Join(v.folder, name), 0o700); err != nil {
+			return err
+		}
 	}
 	for name, body := range map[string]string{"HEAD": commit + "\n", "config": config} {
 		if err := os.WriteFile(filepath.Join(v.folder, name), []byte(body), 0o600); err != nil {
 			return err
 		}
+	}
+	if err := v.copyPatterns(v.exclude, "exclude"); err != nil {
+		return err
+	}
+	if err := v.copyPatterns(v.attrs, "attributes"); err != nil {
+		return err
 	}
 	shared, err := filepath.Glob(filepath.Join(viewGlobEscape(filepath.Dir(v.index)), "sharedindex.*"))
 	if err != nil || len(shared) > maxSharedIndexes {
@@ -247,12 +282,31 @@ func (v *View) fill(ctx context.Context, commit, config string) error {
 		return err
 	}
 	if len(shared) == 0 {
-		v.kept = filepath.Join(filepath.Dir(v.folder), keptIndexName(v.index, config, info))
+		attributes, err := os.ReadFile(filepath.Join(v.folder, "info", "attributes"))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		v.kept = filepath.Join(filepath.Dir(v.folder), keptIndexName(v.index, config+"\x00"+string(attributes), info))
 		if v.copied, err = v.copy(v.kept, "index"); err == nil {
 			return nil
 		}
 	}
 	v.copied, err = v.copy(v.index, "index")
+	return err
+}
+
+func (v *View) copyPatterns(from, name string) error {
+	path, err := filepath.EvalSymlinks(from)
+	if err != nil {
+		return nil
+	}
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	_, err = v.copy(path, filepath.Join("info", name))
+	if errors.Is(err, textfile.ErrOpen) {
+		return nil
+	}
 	return err
 }
 
