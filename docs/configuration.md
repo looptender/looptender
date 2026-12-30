@@ -306,7 +306,18 @@ Protocol rules (verified against stand-in fixtures):
 | `session/new`, not signed in | `-32000` | The turn failed as `auth` (`source=acp, code=unauthenticated`), and no `session/prompt` was sent. |
 | `acp` probe | the same `initialize` answer | `unknown`, "quota capability not advertised": it can be a first route, but not a fallback candidate or a switch-back target. |
 
-One difference from the fixtures: asked by hand to `session/load` a session it does not have, that version answered `-32603` (internal error), not `-32002`. Looptender reads only the code, so a saved session that Gemini CLI has discarded would show as an `unknown` error, re-prompted up to `errors.max_reprompts` before a person is asked, instead of `SessionLost`. Looptender does not read the error's text to tell the two apart. That was seen without a sign-in and may differ with one.
+One difference from the fixtures: asked by hand to `session/load` a session it does not have, that version answered `-32603` (internal error), not `-32002`. Looptender reads only the code, so a saved session that Gemini CLI has discarded would show as an `unknown` error, re-prompted up to `errors.max_reprompts` before a person is asked, instead of `SessionLost`. Looptender does not read the error's text to tell the two apart. The answer is the same signed in, and on Gemini CLI 0.74.1 and a 0.76.0 nightly on macOS, Ubuntu and Windows; it is reported upstream as [google-gemini/gemini-cli issue 31186](https://github.com/google-gemini/gemini-cli/issues/31186). Looptender adds no workaround for it.
+
+The same check was run on 2026-12-30 against a second program, Grok Build 1.0.116 started as `grok agent --no-leader stdio`, configured as `adapter: acp` and not through [Grok Build's own route](cursor.md): an empty scratch home, the network denied, no sign-in, no key, and no prompt sent.
+
+| Step | The program answered | Looptender |
+| --- | --- | --- |
+| `initialize` | protocol version 1; `loadSession: true`; `sessionCapabilities` with `resume`, `list` and `close`; `auth: {}` with no `status`; no `quota`; no `agentInfo` | Accepted as an agent that reopens sessions with `session/resume`. |
+| notifications before the session | several `_x.ai/session/setup` and `_x.ai/mcp/servers_updated` | Ignored, as custom notifications are. |
+| `session/new`, not signed in | `-32000` | The turn failed as `auth` (`source=acp, code=unauthenticated`), and no `session/prompt` was sent. |
+| `acp` probe | the same `initialize` answer | `unknown`, "quota capability not advertised": it can be a first route, but not a fallback candidate or a switch-back target. |
+
+That program advertises an `auth` capability without `auth.status` and answers `auth/status` with `-32601`, which ACP allows: a client may call `auth/status` only when `agentCapabilities.auth.status` is advertised.
 
 Not checked with any real program: a signed-in turn, the replay after `session/load`, permission requests, config options and limits.
 
