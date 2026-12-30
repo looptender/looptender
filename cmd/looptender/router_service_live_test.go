@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/testhome"
 )
 
 const liveRouterPort = 28987
@@ -117,6 +119,7 @@ func TestLiveServiceManagerHoldsThePort(t *testing.T) {
 	if os.Getenv("GITHUB_ACTIONS") != "true" || os.Getenv("RUNNER_ENVIRONMENT") != "github-hosted" || binary == "" || earlier == "" {
 		t.Skip("runs only on a hosted runner, with the binaries named")
 	}
+	testhome.UseDevice(t)
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatal(err)
