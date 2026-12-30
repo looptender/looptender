@@ -420,7 +420,7 @@ Both commands exited 1 and left the damaged bytes unchanged. Neither Stop
 nor Pause took effect. The three `KNOWN FAILURE` markers on Pause track
 only the missing Windows freeze. The [direct helper test](#damaged-control-freeze-fixtures-v040)
 runs in a separate job. The full suite also runs weekly on
-[Linux ARM](#native-linux-arm-run), and a weekly run is set up on
+[Linux ARM](#native-linux-arm-run), and weekly on
 [Windows](#full-suite-on-windows). A full macOS scenario run remains open.
 
 ### Full suite on Windows
@@ -478,8 +478,9 @@ ended early. `TestFaultDamagedLanesRecord` and `TestFaultDamagedUsageLimit` star
 the same way. The harness now waits, for up to 30 seconds, for a lane's turn to end
 before it compares.
 
-**Not proven yet:** the weekly trigger. GitHub runs a schedule only from the file on
-`main`, so it is unproven until it first fires.
+**The weekly trigger works.** The first scheduled run, [run 52104403131](https://github.com/looptender/looptender/actions/runs/52104403131)
+(2026-12-27, `main` at `b3c58ddd0`), passed: 5,760 of 6,043 top-level tests passed,
+283 were skipped and none failed. The slowest job took 15 min 28 s.
 
 **The runs before it.** Temporary workflows ran the suite first, in 21 parallel
 jobs. In the last of them no test failed. Green jobs do not show that: they
@@ -1630,6 +1631,8 @@ It neither restores nor saves a cache. The Go caches of the other workflows are 
 The counts are top-level tests. The skipped tests are subprocess helpers, tests for another platform or a case-insensitive disk, and tests that need an input this run does not give them: jsdom or TypeScript, the previous release, a Traceweave checkout, a browser fixture or a live provider.
 
 **Control.** [Run 51611617810](https://github.com/looptender/looptender/actions/runs/51611617810) had one deliberately failing test in `internal/decide` and one in `internal/scenario`. `Tests (packages)` and `Tests (scenario)` failed, each naming its broken test; the other two jobs passed.
+
+**First scheduled run.** [Run 52088089277](https://github.com/looptender/looptender/actions/runs/52088089277) (2026-12-27, `main` at `b3c58ddd0`) passed all four jobs: 7,697 top-level tests passed, 48 were skipped and none failed, and the three smoke scripts passed.
 
 These are fixtures and stand-ins on a hosted machine, not a live check, so they support [Tier 2](evidence.md#how-support-tiers-work) at most. The race detector, the BB plugin tests and the rollback check do not run on ARM. No device, service, reboot or provider was tested.
 
