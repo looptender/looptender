@@ -2453,6 +2453,17 @@ var retargetFind = func(ctx context.Context, cli string, p bb.Place, title strin
 	return bb.New(config.BB{CLI: cli}).FindByTitle(ctx, p, title)
 }
 
+func retargetRunsNamedBB(cfg *config.Config, id string) bool {
+	agent := cfg.Loop.Agent
+	if c, ok := cfg.FallbackSet.Find(id); ok {
+		agent = c.Agent
+	}
+	if rec, err := state.LoadModelSwitch(cfg.Loop.StateDir); err == nil {
+		agent = supervise.SwitchedAgent(id, agent, rec, time.Now())
+	}
+	return agent.Adapter == "bb" && agent.BB != nil && agent.BB.CLI != config.DefaultBBCLI && (agent.BB.Model != "" || agent.BB.Reasoning != "")
+}
+
 func retarget(e env, cfg *config.Config, id, note string, discardPending bool) int {
 	if id != state.Primary {
 		c, ok := cfg.FallbackSet.Find(id)
@@ -2495,12 +2506,16 @@ func retarget(e env, cfg *config.Config, id, note string, discardPending bool) i
 		e.errf("--discard-pending-thread: this loop has no BB thread creation with an unknown outcome")
 		return exitUsage
 	}
+	record, changed := configChanged(cfg)
+	if changed && retargetRunsNamedBB(cfg, id) {
+		e.errf("retarget refused: %s Applying the model or effort of route %s runs the BB program the file names; the target is unchanged.", record.note(), id)
+		return exitFailed
+	}
 	if in := st.NewThreadIntent; in != nil {
 		cli := config.DefaultBBCLI
 		if c, ok := cfg.FallbackSet.Find(in.Candidate); ok && c.BB != nil {
 			cli = c.BB.CLI
 		}
-		record, changed := configChanged(cfg)
 		notAsked := changed && cli != config.DefaultBBCLI
 		var ids []string
 		err := errors.New("BB was not asked")

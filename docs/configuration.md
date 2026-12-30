@@ -62,7 +62,7 @@ What this does not cover:
 - BB threads are only warned about, and nothing is recorded for them.
 - A script beside the configuration, such as one that `busy_command` runs, and the prompt file can still be edited while the configuration stays the same. Keep them outside the agent's folders too.
 - On macOS the user state directory and the usual configuration folder have the same parent (`~/Library/Application Support/looptender`). An agent that may write that parent may write the record as well, and gets only the warning.
-- Other commands, such as `assignment show` and `transfer supersede`, read the file as it is. `retarget` does too, and applies a BB route's model or effort through that route's `bb.cli`. While the outcome of starting a new thread is unknown, it does not ask BB through a changed file's `bb.cli`: it refuses, or with `--discard-pending-thread` goes on without asking.
+- Other commands, such as `assignment show` and `transfer supersede`, read the file as it is. `retarget` does too, but runs no `bb.cli` that a changed file names: it refuses a route whose model or effort it would apply that way. While the outcome of starting a new thread is unknown it refuses to ask BB that way, or with `--discard-pending-thread` goes on without asking.
 
 It is only a warning when:
 
