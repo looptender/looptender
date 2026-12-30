@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -33,6 +34,10 @@ const (
 	SwitchBeforeObserved   = "observed"
 
 	maxModelSwitchBytes = 8 << 10
+
+	ModelSwitchChangesName  = "model-switch-changes.json"
+	ModelSwitchChangesLimit = 20
+	ModelSwitchShownFor     = 24 * time.Hour
 )
 
 var modelSwitchID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -46,6 +51,12 @@ func (v ModelSwitchValues) valid() bool {
 	return (v.Model != "" || v.Effort != "") &&
 		(v.Model == "" || modelName.MatchString(v.Model)) &&
 		(v.Effort == "" || laneModelEffort.MatchString(v.Effort))
+}
+
+func (v ModelSwitchValues) Valid() bool { return v.valid() }
+
+func (v ModelSwitchValues) Words() string {
+	return strings.TrimSpace(v.Model + " " + v.Effort)
 }
 
 type ModelSwitchBefore struct {
@@ -167,6 +178,17 @@ func (s ModelSwitch) Decision() decide.SwitchRecord {
 	return r
 }
 
+func (s ModelSwitch) BeforeWords() string {
+	var v ModelSwitchValues
+	if s.BeforeModel != nil && !s.ModelStoodDown {
+		v.Model = s.BeforeModel.Value
+	}
+	if s.BeforeEffort != nil && !s.EffortStoodDown {
+		v.Effort = s.BeforeEffort.Value
+	}
+	return v.Words()
+}
+
 func (s ModelSwitch) Window() *config.SwitchWindow {
 	if s.State != decide.SwitchInForce && s.State != decide.SwitchApplyUnconfirmed {
 		return nil
@@ -181,10 +203,87 @@ func (s ModelSwitch) Window() *config.SwitchWindow {
 	return w
 }
 
+func (r ModelSwitchRequest) Pending() ModelSwitch {
+	return ModelSwitch{ModelSwitchTerms: r.ModelSwitchTerms, State: decide.SwitchPending}
+}
+
+func (s ModelSwitch) ReplacedBy(r ModelSwitchRequest) ModelSwitch {
+	next := r.Pending()
+	d := decide.ReplaceSwitch(s.Decision(), r.Decision())
+	next.Set = ModelSwitchValues{Model: d.Model.Set, Effort: d.Effort.Set}
+	next.ReplacedModel, next.ReplacedEffort = d.Model.Replaced, d.Effort.Replaced
+	if next.ReplacedModel != "" {
+		next.BeforeModel = s.BeforeModel
+	}
+	if next.ReplacedEffort != "" {
+		next.BeforeEffort = s.BeforeEffort
+	}
+	return next
+}
+
+func EncodeModelSwitchRequest(r ModelSwitchRequest) ([]byte, error) {
+	if !r.valid() {
+		return nil, fmt.Errorf("%s: not a valid model switch request", ModelSwitchRequestName)
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		return nil, err
+	}
+	return append(b, '\n'), nil
+}
+
+func SaveModelSwitch(stateDir string, s ModelSwitch) error {
+	if !s.valid() {
+		return fmt.Errorf("%s: not a valid model switch", ModelSwitchName)
+	}
+	return saveSmallRecord(stateDir, ModelSwitchName, s)
+}
+
+func ModelSwitchClaims(stateDir, route string) bool {
+	s, err := LoadModelSwitch(stateDir)
+	return err != nil || s != nil && s.State.Live() && s.Route == route
+}
+
+type ModelSwitchChange struct {
+	At     time.Time          `json:"at"`
+	ID     string             `json:"id,omitempty"`
+	State  decide.SwitchState `json:"state"`
+	Reason string             `json:"reason,omitempty"`
+	Route  string             `json:"route,omitempty"`
+	Model  string             `json:"model,omitempty"`
+	Effort string             `json:"effort,omitempty"`
+	EndsAt time.Time          `json:"endsAt,omitzero"`
+	By     string             `json:"by,omitempty"`
+}
+
+type ModelSwitchChanges struct {
+	Version int                 `json:"version"`
+	Changes []ModelSwitchChange `json:"changes"`
+}
+
+func LoadModelSwitchChanges(stateDir string) ([]ModelSwitchChange, error) {
+	var c ModelSwitchChanges
+	raw, err := loadModelSwitchFile(stateDir, ModelSwitchChangesName, &c)
+	if err != nil || raw == nil {
+		return nil, err
+	}
+	if c.Version != ModelSwitchVersion || len(c.Changes) > ModelSwitchChangesLimit {
+		return nil, fmt.Errorf("%s: not a list of model switch changes", ModelSwitchChangesName)
+	}
+	return c.Changes, nil
+}
+
+func RecordModelSwitchChange(stateDir string, change ModelSwitchChange) error {
+	changes, _ := LoadModelSwitchChanges(stateDir)
+	changes = append(changes, change)
+	changes = changes[max(0, len(changes)-ModelSwitchChangesLimit):]
+	return saveSmallRecord(stateDir, ModelSwitchChangesName, ModelSwitchChanges{Version: ModelSwitchVersion, Changes: changes})
+}
+
 func LoadModelSwitch(stateDir string) (*ModelSwitch, error) {
 	var s ModelSwitch
-	found, err := loadModelSwitchFile(stateDir, ModelSwitchName, &s)
-	if err != nil || !found {
+	raw, err := loadModelSwitchFile(stateDir, ModelSwitchName, &s)
+	if err != nil || raw == nil {
 		return nil, err
 	}
 	if !s.valid() {
@@ -194,48 +293,53 @@ func LoadModelSwitch(stateDir string) (*ModelSwitch, error) {
 }
 
 func LoadModelSwitchRequest(stateDir string) (*ModelSwitchRequest, error) {
-	var r ModelSwitchRequest
-	found, err := loadModelSwitchFile(stateDir, ModelSwitchRequestName, &r)
-	if err != nil || !found {
-		return nil, err
-	}
-	if !r.valid() {
-		return nil, fmt.Errorf("%s: not a valid model switch request", ModelSwitchRequestName)
-	}
-	return &r, nil
+	r, _, err := ReadModelSwitchRequest(stateDir)
+	return r, err
 }
 
-func loadModelSwitchFile(stateDir, name string, v any) (bool, error) {
+func ReadModelSwitchRequest(stateDir string) (*ModelSwitchRequest, []byte, error) {
+	var r ModelSwitchRequest
+	raw, err := loadModelSwitchFile(stateDir, ModelSwitchRequestName, &r)
+	if err != nil || raw == nil {
+		return nil, raw, err
+	}
+	if !r.valid() {
+		return nil, raw, fmt.Errorf("%s: not a valid model switch request", ModelSwitchRequestName)
+	}
+	return &r, raw, nil
+}
+
+func loadModelSwitchFile(stateDir, name string, v any) ([]byte, error) {
 	path := filepath.Join(stateDir, name)
 	info, err := snapshot.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("%s: %w", name, err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	if !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) || !ownedByUser(info, false) {
-		return false, fmt.Errorf("%s: not a private regular file of this user", name)
+		return nil, fmt.Errorf("%s: not a private regular file of this user", name)
 	}
 	f, err := snapshot.OpenRecord(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("%s: %w", name, err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	b, err := io.ReadAll(io.LimitReader(f, maxModelSwitchBytes+1))
 	f.Close()
 	if err != nil {
-		return false, fmt.Errorf("%s: %w", name, err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	if len(b) > maxModelSwitchBytes {
-		return false, fmt.Errorf("%s: too large", name)
+		return nil, fmt.Errorf("%s: too large", name)
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
 	if d.Decode(v) != nil || d.Decode(new(any)) != io.EOF {
-		return false, fmt.Errorf("%s: not readable", name)
+		return b, fmt.Errorf("%s: not readable", name)
 	}
-	return true, nil
+	return b, nil
 }

@@ -569,6 +569,10 @@ The panel owns `build-replacements/<key>/build-update.json` and its `upgrade-bac
 
 `internal/timing.Decide` consumes recorded facts and returns an action, stable rule and reason code, and display facts. It performs no IO and keeps no state. `status` calls it assuming the next turn boundary; the supervisor applies it only when the engine wakes a verified idle session, before that wake, without another move. Disabled supervision, holds, errors, missing/unrecognized/refusal/unknown observations, other moves and failover-selected routes gate the decision. Only recorded idle/active observations can reach a next-boundary move preview; pending, stopping and awaiting-input observations remain gated. The panel and timeline read the recorded timing cause and stable decision codes.
 
+## Timed model switch
+
+`decide.ModelSwitch` is pure: it judges the record, the controls, the time, the loop's route and the thread's reported options. `internal/supervise/modelswitch.go` runs its verdict before a route repair, a model step-down and any send, through the BB adapter's verified `SwitchInPlace` (read, update, read again), and rereads the controls just before the update. The record is saved before each update. `internal/control` keeps a grant outside the state directory that binds a person's confirmation to the exact request bytes. `config.EffectiveAgent` supplies the switch's values wherever an adapter is built for that route. See the [design](design/timed-model-switch.md).
+
 ## Context window reset preview
 
 The [context efficiency proposal](design/context-efficiency.md) defines a manual

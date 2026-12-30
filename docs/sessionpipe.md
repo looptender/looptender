@@ -367,6 +367,35 @@ run in setup order, and the last, `next`, names the first one that failed
 Without the `sessionpipe` command, doctor warns and still checks the file.
 `--offline` runs nothing.
 
+<a id="checked-against-the-real-program"></a>
+
+### Checked against the real program
+
+The oldest sessionpipe this target reads is 0.18.0. The versions the observed
+path was actually run against are 0.18.2 (the [first live run](testing.md#sessionpipe-observed-sessions-first-live-run-2026-11-24))
+and 0.22.1. `adapter check --json` lists them as `inspected`; a version from
+0.18.0 that is not listed was not run.
+
+For 0.22.1, [three tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
+run the sessionpipe program itself in a scratch home, on Linux and Windows in
+CI and on request anywhere:
+
+- its tier-0 file for one fictional Claude Code session reads as idle, working,
+  waiting on a person, error and gone;
+- doctor reads its `--version`, `status --json`, `ask status` and `pool --json`;
+- a wake it refuses because no background service runs is recorded as
+  `no_daemon`.
+
+Between 0.18.6 and 0.22.1 the tier-0 event types, turn-end reasons, attention
+kinds and sequence rule did not change (release notes and
+`proto/sessionpipe/v1/events.proto`, read 2026-12-30). What 0.19 to 0.22 added
+is not used by this target: parent ids for Antigravity subagents, more
+harnesses, an OTLP sink, an MCP door, skills, a Windows background service,
+and triggers that start a session from a receiver's notice or a clock.
+
+The check starts no agent and delivers no wake. Harnesses other than Claude
+Code, a delivered wake, and sessionpipe's background service remain unverified.
+
 <a id="opening-an-observed-session"></a>
 
 ### Opening an observed session
@@ -423,7 +452,9 @@ read either: a link taken from a file another program writes is not launched.
 - **Live acceptance.** Observing was run once against one real headless Claude
   Code session in an isolated lab ([evidence](testing.md#sessionpipe-observed-sessions-first-live-run-2026-11-24)):
   started, working and ended read as expected, and doctor's steps matched.
-  No wake has been delivered to a real session yet. Everything else is
+  No wake has been delivered to a real session yet. The
+  [real-program check](#checked-against-the-real-program) runs sessionpipe
+  itself with fictional hook events and no agent. Everything else is
   tested with fixture files and a stand-in for the sessionpipe command.
 - **A headless `claude -p` session cannot be woken.** It ends with its turn:
   it sends `session.ended` in the same second as `turn.ended`, so it reads as
@@ -731,7 +762,7 @@ BACK remains held, and this fictional evidence does not complete Sessionpipe acc
 | Acknowledgements | Only 202; accepted+duplicates exactly the sent event count, zero rejected, valid tier; duplicate acknowledgement accepted | Invalid/oversized/missing/rejected/mismatched responses remain unverified; no automatic resend or cursor advance. |
 | Restart / concurrency | Fresh CLI processes retain identity and sequences; private two-sequence reservation under nonwaiting delivery lock; separate nonwaiting report gate serializes sends/resume; rejected/corrupt state refuses send | Contention can lose a best-effort report. Default mode has no replay/outbox/indefinite retry or crash-before-POST recovery; pending mode adds only bounded explicit replay. Neither promises power-loss consistency. |
 | Evidence | Native macOS fictional Go receivers, race tests, optional built-core schema/data/privacy demo; [source-built GUI 0.8.12 fictional receiver/UI fixtures](#fictional-gui-receiverui-evidence-2026-11-27) with private inspected screenshots | Completion/stop declarations remain filtered from the board despite accepted receipts and direct-page visibility. [Current GUI issue drafts](sessionpipe-gui-issues.md) distinguish sender lifecycle correction from remaining reducer, board and control-copy gaps. No installed/live receiver, physical-phone/native-app/WebKit, notification repetition or full upstream conformance certification. |
-| IN | [Observed sessions](#observed-sessions): one session from a person-added tier-0 file sink, allowlisted types and words; [opt-in idle wakes](#waking-an-observed-session-opt-in) through `sessionpipe ask` | No error classes or usage (tier 1 only); no stop, nudge, re-prompt or takeover; observing checked live once, no wake delivered live yet. |
+| IN | [Observed sessions](#observed-sessions): one session from a person-added tier-0 file sink, allowlisted types and words; [opt-in idle wakes](#waking-an-observed-session-opt-in) through `sessionpipe ask`; [the sessionpipe 0.22.1 program](#checked-against-the-real-program) run with fictional hook events on Linux and Windows | No error classes or usage (tier 1 only); no stop, nudge, re-prompt or takeover; observing checked live once, no wake delivered live yet. |
 | BACK | None exposed; #233 remains held | Explicit authorization is still held. Current signed harness controls and GUI plugins do not grant looptender hold authority; recheck upstream before any future proposal. |
 
 ## Repeatable local demo and upstream documentation preparation

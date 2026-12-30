@@ -318,6 +318,8 @@ type tick struct {
 	moveSettled              bool
 	moveNotIssued            bool
 	moveGrantExpired         bool
+	switchRec                *state.ModelSwitch
+	switchUnread             bool
 	providerRestrictions     accounts.ProviderRestrictionsFile
 	providerRestrictionsErr  error
 	providerRestrictedName   string
@@ -676,6 +678,7 @@ func (t *tick) run() error {
 	}
 	t.keepCurrentRoute()
 	t.loadMetered()
+	t.loadModelSwitch()
 	target, agent := t.resolveActive()
 	res.Target = target
 	t.incidentTarget = target
@@ -859,6 +862,8 @@ func (t *tick) run() error {
 	t.settleSpend(a, target, obs)
 	res.State = string(obs.State)
 	t.refreshBBConcurrency(a)
+	t.loadProviderRestrictions()
+	t.modelSwitch(a, target, agent, obs)
 	t.reapplyRoute(target, obs)
 	t.noteRouteList()
 	t.sessionRecovered = obs.State == decide.Active || obs.State == decide.Idle
@@ -913,7 +918,6 @@ func (t *tick) run() error {
 		return t.record(err)
 	}
 
-	t.loadProviderRestrictions()
 	var summary health.Summary
 	handoffFirst := false
 	if t.fb != nil {
@@ -1731,6 +1735,7 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 			note.Skipped = append(note.Skipped, id+": its session claim is unsafe ("+err.Error()+")")
 			continue
 		}
+		c.Agent = t.switchedAgent(c.ID, c.Agent)
 		ta, err := t.newAdapter(c.Agent, t.loop.StateDir, c.ID)
 		if err != nil {
 			t.warn("handoff to %s: %v", id, err)
@@ -2118,6 +2123,7 @@ func (t *tick) switchBack(from string) (bool, error) {
 		t.switchBackDeferred = true
 		return false, nil
 	}
+	toAgent = t.switchedAgent(to, toAgent)
 	pa, err := t.newAdapter(toAgent, t.loop.StateDir, to)
 	if err != nil {
 		t.rejectSwitchBack(from, to)
@@ -3204,7 +3210,7 @@ func (t *tick) newAdapter(a config.Agent, stateDir, target string) (adapter.Adap
 	if !t.opts.DryRun && !t.opts.StopOnly {
 		a = coordinatorRequestFolder(a, stateDir)
 	}
-	ad, err := t.opts.NewAdapter(a, stateDir, target)
+	ad, err := t.opts.NewAdapter(t.switchedAgent(target, a), stateDir, target)
 	if c, ok := ad.(adapter.CheckTimer); ok && err == nil {
 		c.CheckAt(t.now)
 	}
