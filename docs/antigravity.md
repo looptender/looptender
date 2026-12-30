@@ -223,6 +223,7 @@ After building and installing `looptender` from `main` (for example `go install 
 - Complete the remaining installed scratch-project checks (live tool permission hold + `looptender resume`) and test on Linux and Windows.
 - Resolve chat-only questions without ACP elicitation (currently indistinguishable from a returned `end_turn`) and permission rules that allow/deny without emitting a request.
 - Fallbacks both ways and switch-back run only against stand-in agents and CLIs; no real handoff to or from Antigravity has been observed. Existing graphical IDE-chat attachment remains a separate investigation.
+- Antigravity lanes are refused by `lanes spawn`; a [design note](design/antigravity-lanes.md) checks the decided design against `agy 1.6.5` and lists what is open. Nothing is built.
 - A second Antigravity login on one device is not supported: `agy` keeps one login in the system keyring and offers no way to choose one per launch.
 
 ## Verification
