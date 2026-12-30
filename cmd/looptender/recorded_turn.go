@@ -13,10 +13,14 @@ import (
 
 func recordedTurnDir(cfg *config.Config) (runner.Dir, bool) {
 	r := loadConfigRecord(cfg.Path())
-	if r == nil || r.unreadable || !samePath(r.StateDir, cfg.Loop.StateDir) {
+	if r == nil || r.unreadable {
 		return "", false
 	}
-	st, err := state.Load(r.StateDir)
+	_, stateDir, _ := r.state(cfg.Path(), cfg)
+	if !samePath(stateDir, cfg.Loop.StateDir) {
+		return "", false
+	}
+	st, err := state.Load(stateDir)
 	if err != nil {
 		return "", false
 	}
@@ -24,7 +28,7 @@ func recordedTurnDir(cfg *config.Config) (runner.Dir, bool) {
 	if target == "." || target == ".." || strings.ContainsAny(target, `/\:`) {
 		return "", false
 	}
-	targets := filepath.Join(r.StateDir, "targets")
+	targets := filepath.Join(stateDir, "targets")
 	dir := filepath.Join(targets, target)
 	for _, path := range []string{targets, dir} {
 		if info, err := os.Lstat(path); err != nil || !info.IsDir() {

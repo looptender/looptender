@@ -114,6 +114,9 @@ func TestAStopEndsTheRunningTurnOfAHeadlessLoopWhoseConfigurationChanged(t *test
 				}
 			})
 		},
+		"route file after a moved state folder": func(t *testing.T, r *runningTurn) {
+			write(t, recordOnlyFallbacks(t, r.fixture, filepath.Join(r.fixture.dir, "earlier"), "earlier"), "[", 0o600)
+		},
 		"file that does not parse": func(t *testing.T, r *runningTurn) { write(t, r.cfg, "loop: [\n", 0o600) },
 	}
 	for how, stop := range stops {
