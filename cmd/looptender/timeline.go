@@ -18,6 +18,7 @@ import (
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/supervise"
 )
 
 type timelineReport struct {
@@ -72,7 +73,7 @@ type timelineTier struct {
 	PrunedThrough *time.Time `json:"prunedThrough,omitempty"`
 }
 
-var timelineKindNames = []string{"daemon_start", "daemon_stop", "check_refused", "check", "dry_run", "wake", "nudge", "reprompt", "handoff", "switch_back", "return", "timing_move", "timing_repair", "retarget", "ownership", "probe", "hold", "stop", "limit_wait", "limit_wait_report", "turn_retry", "child_retry", "route_list", "route_change", "refusal", "collapsed", "control", "notification"}
+var timelineKindNames = []string{"daemon_start", "daemon_stop", "check_refused", "check", "dry_run", "wake", "nudge", "reprompt", "handoff", "switch_back", "return", "timing_move", "timing_repair", "retarget", "ownership", "probe", "hold", "stop", "limit_wait", "limit_wait_report", "turn_retry", "child_retry", "route_list", "route_change", "refusal", "collapsed", "control", "notification", "model_switch"}
 
 var timelineMoveKinds = []string{"handoff", "switch_back", "return", "timing_move", "retarget", "ownership"}
 
@@ -101,6 +102,8 @@ type timelineEntry struct {
 	LanesLine   bool             `json:"lanesLine,omitempty"`
 	Incident    *incident.Record `json:"incident,omitempty"`
 	Delivery    *report.Delivery `json:"delivery,omitempty"`
+
+	ModelSwitch *state.ModelSwitchChange `json:"modelSwitch,omitempty"`
 }
 
 type timelineRef struct {
@@ -298,6 +301,9 @@ func (f timelineFilter) matches(e timelineEntry) bool {
 	}
 	if f.TargetKey == "" {
 		return true
+	}
+	if c := e.ModelSwitch; c != nil {
+		return incident.TargetKey(c.Route) == f.TargetKey
 	}
 	if e.Incident == nil || e.Incident.Kind == "control" {
 		return false
@@ -513,6 +519,14 @@ func readTimeline(dir string, now time.Time, stale time.Duration, limit int, fil
 		if !report.DeliveryAccepted(d) {
 			r.Summary.NotificationWarnings++
 		}
+	}
+	switches, serr := state.LoadModelSwitchChanges(dir)
+	if serr != nil || len(switches) > 0 {
+		r.Sources = append(r.Sources, timelineSource{Source: state.ModelSwitchChangesName, Availability: historyAvailability(serr, len(switches)), SchemaVersion: state.ModelSwitchVersion, Retained: len(switches)})
+	}
+	for i, c := range switches {
+		r.Events = append(r.Events, timelineEntry{At: c.At, TimeBasis: "model_switch_recorded_at", Source: state.ModelSwitchChangesName, Sequence: uint64(i + 1), Freshness: timelineFreshness(c.At, now, stale),
+			Description: supervise.ModelSwitchChangeText(c) + "; set for " + timelineTarget(incident.TargetKey(c.Route)) + "; it records what Looptender set, not which model served a turn", Kinds: []string{"model_switch"}, ModelSwitch: &c})
 	}
 	sort.SliceStable(r.Events, func(i, j int) bool {
 		a, b := r.Events[i], r.Events[j]
