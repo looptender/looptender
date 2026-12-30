@@ -41,7 +41,7 @@ if [ "$check" != default ]; then
   else
     setting="url: $check"
   fi
-  awk -v setting="$setting" '
+  edited=$(awk -v setting="$setting" '
     { print }
     /^loop:[[:space:]]*$/ && !added {
       if ((getline following) > 0) {
@@ -55,11 +55,8 @@ if [ "$check" != default ]; then
       }
     }
     END { if (!added) exit 1 }
-  ' "$config" >"$config.new" || {
-    rm -f "$config.new"
-    fail "found no loop: section in $config"
-  }
-  mv "$config.new" "$config"
+  ' "$config") || fail "found no loop: section in $config"
+  printf '%s\n' "$edited" >"$config"
 fi
 
 finish="then run enable and service install yourself with -c $config"
