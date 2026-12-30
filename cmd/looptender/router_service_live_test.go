@@ -114,6 +114,92 @@ func (l liveRouter) comesUp(what string) {
 	l.t.Fatalf("%s: the front does not answer: %v", what, err)
 }
 
+func (l liveRouter) output(command ...string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, command[0], command[1:]...).CombinedOutput()
+	if err != nil {
+		return strings.TrimSpace(string(out)) + " (" + err.Error() + ")"
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func (l liveRouter) holders(rep routerServiceReport) string {
+	keep := func(out, pattern string) string {
+		var lines []string
+		for _, line := range strings.Split(out, "\n") {
+			if regexp.MustCompile(pattern).MatchString(line) {
+				lines = append(lines, strings.Join(strings.Fields(line), " "))
+			}
+		}
+		return strings.Join(lines, "; ")
+	}
+	parts := []string{"port free: " + strconv.FormatBool(loopbackPortFree(liveRouterPort))}
+	for _, label := range []string{rep.Front.Label, rep.Core.Label} {
+		if runtime.GOOS == "linux" {
+			parts = append(parts, label+": "+keep(l.output("systemctl", "--user", "show", "--property=ActiveState,SubState,MainPID", label), "="))
+			continue
+		}
+		parts = append(parts, label+": "+keep(l.output("launchctl", "print", "gui/"+strconv.Itoa(os.Getuid())+"/"+label), `^\t(state|pid|active count|last exit code|exit timeout) = |Could not find|exit status`))
+	}
+	if runtime.GOOS == "linux" {
+		parts = append(parts, "listening: "+keep(l.output("ss", "-Hltnp"), ":"+strconv.Itoa(liveRouterPort)))
+	} else {
+		parts = append(parts, "open: "+keep(l.output("lsof", "-nP", "-iTCP:"+strconv.Itoa(liveRouterPort)), "TCP"))
+	}
+	parts = append(parts, "processes: "+keep(l.output("ps", "-axo", "pid,ppid,stat,command"), "__router-(run|front)"))
+	return strings.Join(parts, "\n      ")
+}
+
+func (l liveRouter) reinstall(binary, what string, rep routerServiceReport) {
+	l.t.Helper()
+	l.t.Logf("%s, before:\n      %s", what, l.holders(rep))
+	type result struct {
+		errs string
+		err  error
+	}
+	start, done := time.Now(), make(chan result, 1)
+	go func() {
+		_, errs, err := l.service(binary, "install")
+		done <- result{errs, err}
+	}()
+	last := ""
+	watch := func() {
+		if now := l.holders(rep); now != last {
+			last = now
+			l.t.Logf("%s, after %.1fs:\n      %s", what, time.Since(start).Seconds(), now)
+		}
+	}
+	var got result
+	for running := true; running; {
+		select {
+		case got = <-done:
+			running = false
+		case <-time.After(500 * time.Millisecond):
+			watch()
+		}
+	}
+	l.t.Logf("%s: install ended after %.1fs", what, time.Since(start).Seconds())
+	if got.err == nil {
+		return
+	}
+	l.t.Errorf("%s: %v %s", what, got.err, got.errs)
+	for range 20 {
+		watch()
+		time.Sleep(time.Second)
+	}
+	if runtime.GOOS == "darwin" {
+		for _, label := range []string{rep.Front.Label, rep.Core.Label} {
+			l.t.Logf("%s, unloading %s: %s", what, label, l.output("launchctl", "bootout", "gui/"+strconv.Itoa(os.Getuid())+"/"+label))
+		}
+	}
+	for range 20 {
+		watch()
+		time.Sleep(time.Second)
+	}
+	l.must(binary, "install")
+}
+
 func TestLiveServiceManagerHoldsThePort(t *testing.T) {
 	binary, earlier := os.Getenv("LIVE_ROUTER_BINARY"), os.Getenv("LIVE_ROUTER_EARLIER_BINARY")
 	if os.Getenv("GITHUB_ACTIONS") != "true" || os.Getenv("RUNNER_ENVIRONMENT") != "github-hosted" || binary == "" || earlier == "" {
@@ -171,6 +257,9 @@ func TestLiveServiceManagerHoldsThePort(t *testing.T) {
 		t.Errorf("status: %+v", rep)
 	}
 
+	l.reinstall(binary, "the same install at once", rep)
+	l.comesUp("after the same install at once")
+
 	for round := range 2 {
 		if err := syscall.Kill(l.pid(rep), syscall.SIGKILL); err != nil {
 			t.Fatal(err)
@@ -205,7 +294,7 @@ func TestLiveServiceManagerHoldsThePort(t *testing.T) {
 	}
 	l.comesUp("after the front kept failing")
 
-	l.must(binary, "install")
+	l.reinstall(binary, "the same install again", rep)
 	l.comesUp("after the same install again")
 	l.must(binary, "remove")
 	if !l.freeWithin(15 * time.Second) {

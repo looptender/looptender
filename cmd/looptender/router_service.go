@@ -746,7 +746,7 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 		}
 		if !routerPortComesFree(e.ctx, h, rec) {
 			rollbackFiles()
-			e.errf("router service: not started: port %d is still in use after the services were stopped, and launchd has to open it; run the same command again in a minute", rec.Port)
+			e.errf("router service: not started: port %d is still in use after the services were stopped, and launchd has to open it; both services are stopped; run the same command again in a minute", rec.Port)
 			return exitFailed
 		}
 		if code, err := routerLaunchdBootstrap(e.ctx, h, rec, rec.CoreDefinition); err != nil || code != 0 {

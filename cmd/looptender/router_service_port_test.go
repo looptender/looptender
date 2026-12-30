@@ -118,6 +118,12 @@ func TestAPortAnotherProgramHoldsIsNamedBeforeAnythingChanges(t *testing.T) {
 	}
 }
 
+func TestInstallWaitsLongerForThePortThanAFrontMayTakeToStop(t *testing.T) {
+	if routerPortWait <= frontDrain {
+		t.Fatalf("install waits %v for a front that may take %v to stop", routerPortWait, frontDrain)
+	}
+}
+
 func TestSystemdHoldsThePortFromInstallToRemove(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "")
 	t.Setenv(control.SupervisedLoopVar, "")

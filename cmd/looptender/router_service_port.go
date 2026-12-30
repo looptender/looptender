@@ -12,7 +12,7 @@ import (
 )
 
 var (
-	routerPortWait  = 10 * time.Second
+	routerPortWait  = frontDrain + 10*time.Second
 	routerPortPause = 100 * time.Millisecond
 )
 

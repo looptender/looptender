@@ -102,7 +102,7 @@ func routerFrontCommand(e env, args []string) int {
 	codexUpstream := fs.String("codex-upstream", routerCodexUpstream, "the address Codex requests under "+routerCodexPrefix+" are forwarded to")
 	useTLS := fs.Bool("tls", false, "serve TLS with the loopback certificate kept in the directory, made there when it is missing or near its end")
 	held := fs.Bool("held-port", false, "take the listening socket launchd or systemd holds for the port, and never open it here")
-	drain := fs.Duration("drain", 20*time.Second, "how long open requests may finish at a stop")
+	drain := fs.Duration("drain", frontDrain, "how long open requests may finish at a stop")
 	if fs.Parse(args) != nil || fs.NArg() != 0 || *dir == "" {
 		e.errf("usage: __router-front --dir DIR [--port N] [--upstream URL] [--codex-upstream URL] [--tls] [--held-port]")
 		return exitUsage
@@ -178,6 +178,7 @@ var (
 )
 
 const (
+	frontDrain           = 20 * time.Second
 	frontCertificateLock = "front-certificate"
 	frontRenewEvery      = time.Hour
 	frontRenewPause      = 5 * time.Minute
