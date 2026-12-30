@@ -87,6 +87,7 @@ These are the checks a release waits for. The journeys above say which release n
 - [ ] **Upgrade and go back with published archives.** On a device with real loops, upgrade from the previous release, then restore the copy taken before. Journey 6. Not run for v0.6.0.
 - [ ] **Uninstall, verified.** One run of the [documented steps](install.md#uninstall), with what was left behind written down. Journey 7.
 - [ ] **A security review of the local boundary.** An independent lane reviews the router's credential read, Studio's loopback page, service install, lane permission profiles and request folders. Findings are fixed or accepted in writing. For v0.9.0.
+  - Reviewed on 2026-12-30 ([review](security/local-boundary-review-2026-12.md)). Open until every finding, including those reported privately, is fixed or accepted.
 - [ ] **A policy for saved state.** Which versions' state is read, for how long, and what a format change does to a running loop. For v0.9.0.
 
 #### Evidence and platforms
