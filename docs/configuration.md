@@ -760,7 +760,7 @@ loop:
 
 The connectivity check made before an idle wake (from v0.6.0), an error re-prompt, a handoff, a stall nudge and fallback probes, among the situations listed under network outages. See [network outages](operations.md#network-outages).
 
-Where only some hosts can be reached (a virtual machine or container with an allow list, a filtering proxy), the default target usually cannot be, and the loop waits without sending anything. Set `url` to a host that can be reached, such as your provider's API host. After v0.6.0, `init` [says so at setup](operations.md#network-outages) when the check does not pass.
+Where only some hosts can be reached (a virtual machine or container with an allow list, a filtering proxy), the default target usually cannot be, and the loop waits without sending anything. Set `url` to a host that can be reached, such as your provider's API host. `init --network-url URL` writes it for a new loop, and `init --no-network-check` writes `check: "off"` (both after v0.6.0, not in a release yet). After v0.6.0, `init` [says so at setup](operations.md#network-outages) when the check does not pass.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
