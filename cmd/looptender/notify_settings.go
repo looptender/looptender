@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/snapshot"
 	"io"
 	"os"
 	"path/filepath"
@@ -56,8 +57,8 @@ func notifyRead(dir, name string, into any) bool {
 	if dir == "" {
 		return false
 	}
-	b, err := os.ReadFile(filepath.Join(dir, name))
-	return err == nil && len(b) <= 64<<10 && json.Unmarshal(b, into) == nil
+	b, err := snapshot.ReadRegular(filepath.Join(dir, name), 64<<10)
+	return err == nil && json.Unmarshal(b, into) == nil
 }
 
 func notifyWrite(dir, name string, v any) error {

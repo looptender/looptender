@@ -111,6 +111,9 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 		}
 		dir = cfg.Loop.StateDir
 	}
+	if op == "install" && refuseReplacedStateFolder(e, cfg, "service install") {
+		return exitFailed
+	}
 	dir, err = canonicalFuturePath(dir)
 	if err != nil {
 		e.errf("service: cannot resolve state directory")

@@ -73,7 +73,7 @@ func LoadFallbacks(path string) (*Fallbacks, error) {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
-	raw, err := snapfile.ReadRegular(path)
+	raw, err := snapfile.ReadRegular(path, MaxFileBytes)
 	if err != nil {
 		return nil, err
 	}

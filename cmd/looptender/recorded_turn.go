@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -44,6 +46,45 @@ func askRecordedTurn(cfg *config.Config) (runner.LoopTurn, bool) {
 		return runner.LoopTurn{}, false
 	}
 	return turn, turn.Ask() == nil
+}
+
+const (
+	controlUnusableGoesOn = "A turn that is running goes on."
+	controlUnusableEnded  = "The turn that was running was ended with its process group, from looptender's own note of it."
+	controlUnusableAsked  = "The turn that was running was asked to end, from looptender's own note of it, but looptender did not see it end."
+	controlUnusableTry    = "A turn that is running goes on. To end a headless agent's turn, run stop --immediately; otherwise stop it where it runs, for example in BB."
+	controlUnusableNoTurn = "Looptender has no note of a running turn it can end. If one is running, stop it where it runs, for example in BB."
+)
+
+func controlUnreadableAsAFile(stateDir string) bool {
+	_, err := control.Load(stateDir)
+	return errors.Is(err, snapshot.ErrNotRegular) || errors.Is(err, snapshot.ErrTooLarge)
+}
+
+func endTurnWithoutControl(ctx context.Context, cfg *config.Config) (asked, ended bool) {
+	folder, err := holdFolder(cfg)
+	if err != nil || ctx.Err() != nil || !controlUnreadableAsAFile(folder) {
+		return false, false
+	}
+	st, err := state.Load(folder)
+	if err != nil {
+		return false, false
+	}
+	turn, ok := runner.RunningLoopTurn(folder, st.Target())
+	if !ok || turn.Ask() != nil {
+		return false, false
+	}
+	return true, runner.LoopTurnsEnded(ctx, []runner.LoopTurn{turn})[0]
+}
+
+func turnWithoutControlLine(asked, ended bool) string {
+	switch {
+	case ended:
+		return controlUnusableEnded
+	case asked:
+		return controlUnusableAsked + " " + stopChangedEndIt
+	}
+	return controlUnusableNoTurn
 }
 
 func endRecordedTurn(ctx context.Context, cfg *config.Config) (asked, ended bool) {

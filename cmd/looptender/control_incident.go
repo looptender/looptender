@@ -26,6 +26,14 @@ func updateControlFrom(dir, operation, origin string, fn func(*control.File) err
 }
 
 func updateControlFromAnnotated(dir, operation, origin string, fn func(*control.File) error, annotate func(control.File, *incident.ControlChange), routine ...rd.RoutineRef) (control.File, error) {
+	return updateControlWith(dir, operation, origin, false, fn, annotate, routine...)
+}
+
+func updateHoldFromAnnotated(dir, operation, origin string, fn func(*control.File) error, annotate func(control.File, *incident.ControlChange), routine ...rd.RoutineRef) (control.File, error) {
+	return updateControlWith(dir, operation, origin, true, fn, annotate, routine...)
+}
+
+func updateControlWith(dir, operation, origin string, hold bool, fn func(*control.File) error, annotate func(control.File, *incident.ControlChange), routine ...rd.RoutineRef) (control.File, error) {
 	recorded := operation
 	if controlOrigins[origin] {
 		recorded = origin + "_" + operation
@@ -40,6 +48,14 @@ func updateControlFromAnnotated(dir, operation, origin string, fn func(*control.
 	if operation == "pause" && origin == "" {
 		update = func(dir string, fn func(*control.File) error) (control.File, error) {
 			return control.UpdateCheckedValidated(dir, freezeWireLimit, validateOrdinaryPauseRecord, fn)
+		}
+	}
+	if hold {
+		update = func(dir string, fn func(*control.File) error) (control.File, error) {
+			if operation == "pause" && origin == "" {
+				return saveHoldIn(dir, freezeWireLimit, validateOrdinaryPauseRecord, fn)
+			}
+			return saveHoldIn(dir, 0, nil, fn)
 		}
 	}
 	f, err := update(dir, func(f *control.File) error {
@@ -61,6 +77,9 @@ func updateControlFromAnnotated(dir, operation, origin string, fn func(*control.
 	})
 	if err != nil {
 		return f, err
+	}
+	if hold && !folderInPlace(dir) {
+		return f, errControlHistory
 	}
 	if !f.Paused {
 		removeOpenMarker(dir)

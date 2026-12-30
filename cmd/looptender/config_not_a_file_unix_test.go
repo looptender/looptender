@@ -12,6 +12,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/state"
 )
 
 func placeSomethingElse(t *testing.T, kind, path string) {
@@ -114,6 +117,119 @@ func TestAConfigurationThatIsNotAFileIsTreatedAsUnloadable(t *testing.T) {
 					if stops := strings.Contains(command, "stop") && !strings.Contains(command, "review"); ctl.Stop != stops || ctl.Paused != (command == "pause") {
 						t.Errorf("%s %+v", text, ctl)
 					}
+				})
+			}
+		}
+	}
+}
+
+func TestARecordThatIsNotAFileDoesNotKeepACommandWaiting(t *testing.T) {
+	for _, kind := range []string{"named pipe", "device", "folder"} {
+		for _, name := range []string{"control.json", "state.json"} {
+			for _, command := range []string{"stop", "stop --immediately", "pause", "status", "tick", "client stop", "client review stop --all"} {
+				t.Run(kind+" "+name+" "+command, func(t *testing.T) {
+					f := laneFixture(t)
+					dir := filepath.Join(f.dir, "state")
+					reg, _ := laneRegistry(t, f)
+					f.run("enable")
+					f.tick()
+					placeSomethingElse(t, kind, filepath.Join(dir, name))
+					args := strings.Fields(command)
+					switch command {
+					case "client stop":
+						args = append(args, "--id", registeredID(t, reg), "--directory", reg, "--json")
+					case "client review stop --all":
+						args = append(args, "--directory", reg, "--json")
+					}
+					code, text := answersInTime(t, f, args...)
+					holds := command == "stop" || command == "stop --immediately" || command == "pause" || command == "client stop"
+					if name == "state.json" {
+						ctl := holdsOf(t, dir)
+						if holds && !ctl.Stop && !ctl.Paused || !holds && (ctl.Stop || ctl.Paused) {
+							t.Errorf("%d %s %+v", code, text, ctl)
+						}
+						if command == "tick" && code == exitOK {
+							t.Errorf("a check went on: %s", text)
+						}
+						return
+					}
+					if code != exitFailed {
+						t.Errorf("%d %s", code, text)
+					}
+					if kind != "device" && holds && command != "client stop" && (!strings.Contains(text, "was not saved in ") || !strings.Contains(text, "put a regular file back at this path")) {
+						t.Error(text)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestAFileFarOverTheLimitIsTreatedAsUnloadable(t *testing.T) {
+	for _, name := range []string{"configuration", "fallbacks", "control.json", "state.json"} {
+		for _, command := range []string{"stop", "tick"} {
+			t.Run(name+" "+command, func(t *testing.T) {
+				f := laneFixture(t)
+				dir := filepath.Join(f.dir, "state")
+				laneRegistry(t, f)
+				f.run("enable")
+				f.tick()
+				recordedBeforeAnEdit(t, f.cfg, dir, configChangedNote)
+				at := map[string]string{"configuration": f.cfg, "fallbacks": filepath.Join(f.dir, "fallbacks.yaml")}[name]
+				if at == "" {
+					at = filepath.Join(dir, name)
+					recordAsLoaded(t, f.cfg)
+				}
+				if err := os.Truncate(at, 64<<30); err != nil {
+					t.Skip(err)
+				}
+				code, text := answersInTime(t, f, command)
+				if name == "control.json" {
+					if code != exitFailed || !strings.Contains(text, "too large to be read") {
+						t.Errorf("%d %s", code, text)
+					}
+					return
+				}
+				ctl := holdsOf(t, dir)
+				if command == "stop" && (code != exitOK || !ctl.Stop) || command == "tick" && code == exitOK {
+					t.Errorf("%d %s %+v", code, text, ctl)
+				}
+			})
+		}
+	}
+}
+
+func TestAnImmediateStopEndsTheTurnWhenTheControlFileIsNotAFile(t *testing.T) {
+	for _, kind := range []string{"named pipe", "folder"} {
+		for _, changed := range []bool{false, true} {
+			for _, command := range []string{"stop --immediately", "client stop --immediately", "stop", "pause", "client stop"} {
+				name := kind + " " + command
+				if changed {
+					name += " with a changed configuration"
+				}
+				t.Run(name, func(t *testing.T) {
+					r := newRunningTurn(t, state.Primary, codexStandIn)
+					if changed {
+						recordedBeforeAnEdit(t, r.cfg, r.dir, configChangedNote)
+					}
+					placeSomethingElse(t, kind, filepath.Join(r.dir, "control.json"))
+					args := strings.Fields(command)
+					if args[0] == "client" {
+						args = append(args, "--id", registeredID(t, r.reg), "--directory", r.reg, "--json")
+					}
+					code, text := answersInTime(t, r.fixture, args...)
+					if code != exitFailed {
+						t.Errorf("%d %s", code, text)
+					}
+					ends := strings.HasSuffix(command, "--immediately")
+					if running := r.phase(t) == runner.Running; running == ends {
+						t.Errorf("running %v: %s", running, text)
+					}
+					said := map[string]string{"stop --immediately": controlUnusableEnded, "client stop --immediately": `"turnEnded":true`, "stop": controlUnusableTry, "pause": controlUnusableGoesOn, "client stop": `"controlSave":"not_attempted"`}[command]
+					if !strings.Contains(text, said) || args[0] != "client" && !strings.Contains(text, "was not saved in ") {
+						t.Error(text)
+					}
+					r.kill(t)
 				})
 			}
 		}
