@@ -1,0 +1,1 @@
+- Design proposed, nothing built: [the router answers decisions only to its own front](docs/design/router-channel-front-proof.md). The front proves itself on the private channel with a signing key it makes at each start and keeps in memory; any failure leaves a request on the session's own login, as when the router is not running.
