@@ -1,1 +1,0 @@
-- **CI no longer runs the full Checks workflow on a pull request stacked on another branch.** It starts once the pull request targets `main` and is pushed to or reopened. Every merge still needs the full run in the merge queue ([details](docs/testing.md#stacked-pull-requests)).

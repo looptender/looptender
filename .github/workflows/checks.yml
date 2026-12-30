@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
@@ -48,6 +47,7 @@ jobs:
       run_swift: ${{ steps.plan.outputs.run_swift }}
       run_smoke: ${{ steps.plan.outputs.run_smoke }}
       run_macos_race: ${{ steps.plan.outputs.run_macos_race }}
+      light: ${{ steps.plan.outputs.light }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -754,7 +754,7 @@ jobs:
         run: bash scripts/ci-timeout-note.sh
 
   go:
-    name: "${{ inputs.base && 'Scope preview - ' || '' }}Build and test (${{ matrix.os }})"
+    name: "${{ inputs.base && 'Scope preview - ' || needs.plan.outputs.light == 'true' && 'Draft light run - ' || '' }}Build and test (${{ matrix.os }})"
     strategy:
       fail-fast: false
       matrix:
