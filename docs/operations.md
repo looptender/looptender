@@ -2568,6 +2568,8 @@ A lane is sent nothing but these: a stop, a `bb provider-retry cancel` when a pr
 
 **Other adapters.** Headless agents, defined agents and process loops have no lanes looptender can see. A stop with `--lanes` stops the session as before, and its output and report say lanes are not applicable.
 
+**New lanes.** After v0.6.0, `looptender lanes spawn` starts no [Looptender lane](native-lanes.md#spawn) on a stopped loop, whoever runs it; the refusal gives the `looptender resume` command. While the loop is paused, waiting for a person, completed, superseded or not enabled, an agent's session is refused, and a person's terminal can still start a lane and is told the loop's state. A control record that cannot be read refuses both. Telling an agent from a person is a cooperative check of session markers. Looptender lanes already running are not affected.
+
 ### Carrying a stop out now
 
 `keepgoing stop --immediately` and `keepgoing client stop --immediately` save the stop and then carry it out in the command, through the same stop path a check uses, so the stop does not wait for the next scheduled check (with an external scheduler, up to its interval). The command takes the loop's check lock, runs one check that does nothing but the stop (a resume that lifts the stop first leaves it nothing to do), and records it as a check: `status`, `timeline` and the run graph show it like any other. Session claims apply as in any check: the stop waits only while another loop's live check holds the session.
