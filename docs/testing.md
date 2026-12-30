@@ -429,7 +429,15 @@ The [Windows full suite workflow](../.github/workflows/windows-suite.yml) runs
 every Go package on hosted `windows-2022` (x64, no race detector) on Sundays and
 by hand. It is not a required check, and does not run on pull requests or in the
 merge queue, so a new Windows failure can reach `main` and is then seen in the
-next run. The required Windows jobs still run only named tests.
+next run. The required Windows jobs still run only named tests, and a few
+packages whole. One of those is the Sessionpipe reader's
+(`internal/adapter/sessionpipe`), under the race detector: its fixture event
+files and stand-in command cover the file identity Windows gives (volume and
+file index), a replaced and a rotated events file, the tier-0 refusal,
+attention, and the wake's refusals. Before, those jobs ran only the package's
+`.cmd` program test, so a Windows-only fault in the reader could pass every
+required check. The [real-program check](#sessionpipe-the-real-program-in-a-scratch-home)
+on Windows is a separate workflow and is not required.
 
 - **Four jobs.** `cmd/looptender`, `internal/scenario` and `internal/supervise`
   have a job each. The `packages` job runs every other package, one at a time, so
