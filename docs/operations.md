@@ -1731,6 +1731,16 @@ It is refused, and the provider stays held, when:
 
 A later refused turn is judged afresh: unless it is a plain `billing_error`, it holds the whole provider again, including a turn that was already running on the held account when the hold was narrowed.
 
+#### One notice for every loop a hold covers
+
+**From v0.7.0, fixture-tested only.** When a provider or account hold is first reported, that `await_user` report also names the other loops whose current route it covers (`waitingLoops`, at most 12, then `moreWaitingLoops`). Each named loop still holds on its next check, but sends no `await_user` report of its own for that hold.
+
+- **Who is named:** registered, enabled loops on this device that are not paused, stopped, completed, archived or held for another reason. A loop that is not named reports for itself.
+- **Which channels share a notice:** loops whose `report` uses the same `standard` or `text` webhook from the same `secret_file`, or Telegram. The other formats send the loop and the event without the names, so each loop reports for itself there. So does a loop whose destination comes from an environment variable, because Looptender cannot tell that it is the same one. With Telegram topics on, the notice goes to the topic of the loop that sent it.
+- **Told again:** a loop resumed before the hold is cleared reports when it holds again. So does the next loop to hold after the refusal gets wider, for example when a second account is refused, and after a hold is cleared and set again.
+- **When in doubt, a loop reports:** if the first report failed, the record is busy or damaged, or [away mode](away-mode.md) is on, which has its own notices, every loop reports as before.
+- **The record:** `hold-notices.json` (`0600`) in the accounts directory keeps a digest of the hold and of the channel's settings, the time, and the registration IDs of the loops still expected. It holds no name, address, secret or path. Nothing reads it to decide a hold, wake, route or control.
+
 #### A plan or billing refusal holds one account
 
 **From v0.7.0, fixture-tested only.** No provider's real answer has been captured. A plan or billing refusal is still `restricted`: the loop that saw it holds at once, it is never a limit, and it never causes a handoff, a retry or a probe. What changes is how far the hold reaches.

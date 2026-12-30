@@ -5,8 +5,8 @@ page with its recommendations on questions 1 to 7. Question 8, a live capture,
 is left for later and is the owner's to start. Steps 1 and 2 of the
 [order of work](#order-of-work) are built and fixture-tested only. Of step 3,
 a person can show, narrow and clear a hold in Studio or from a terminal, also
-fixture-tested only; the single notice per hold is not built. Step 4 is not
-started. [As built](#as-built) lists what the build settled. The
+fixture-tested only, and one notice covers the loops a hold reaches. Step 4 is
+not started. [As built](#as-built) lists what the build settled. The
 source references are for `main` at `8fbfe32f7`, before the build.
 
 Owner decision, 25 December 2026: "One account refused by a provider for a
@@ -288,6 +288,12 @@ by hand and resume.
   and Studio asks for a new review. While account switching is off, a held
   account is left out of the page's "next account"; while it is on, "next" stays
   the router's own answer.
+- **One notice, only where it can be shared.** The first loop to report a hold
+  names the other loops it covers, and each of those skips its own report once.
+  Only the `standard`, `text` and `telegram` formats carry the names, so on every
+  other format each loop still reports for itself. Whenever it is not certain
+  that the person was told, a loop reports: a duplicate is better than silence.
+  [What is shared](../operations.md#one-notice-for-every-loop-a-hold-covers).
 - **A restriction remembers wider refusals.** While a restriction stood, a later
   refusal's account and evidence were dropped. The record now keeps that another
   route was refused, and `account_on_hold` replaces less certain evidence.
