@@ -170,6 +170,8 @@ func agentWritableFolders(cfg *config.Config) serviceFolders {
 	return f
 }
 
+var sharedTemporaryFolder = "/tmp"
+
 func (f *serviceFolders) addRoute(a config.Agent) {
 	const role = "a folder the loop's agent may write"
 	var workdir string
@@ -183,7 +185,7 @@ func (f *serviceFolders) addRoute(a config.Agent) {
 		if sandbox != "read-only" {
 			dirs = append(dirs, os.TempDir())
 			if runtime.GOOS != "windows" {
-				dirs = append(dirs, "/tmp")
+				dirs = append(dirs, sharedTemporaryFolder)
 			}
 		}
 	case a.Cursor != nil:
