@@ -3160,6 +3160,8 @@ Pause; it records the unchanged caller as provenance without granting ownership.
 Windows and other platforms explicitly refuse this freeze without changing the
 record. Their damaged-control Pause acceptance remains open.
 
+The freeze works the same when a [recorded configuration](configuration.md#where-the-configuration-may-live) can no longer be loaded: it goes to the state folder on record.
+
 Pause waits at most two seconds to drain the existing tick lock, then takes the
 control lock without waiting. A busy/refused drain does not acknowledge Pause.
 After checking the exact bytes, native file/directory identity and loaded source

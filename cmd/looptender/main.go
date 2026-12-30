@@ -555,6 +555,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 				e.errf("config: %v", err)
 				return nil, false
 			}
+			if refuseOtherStateFolder(e, cfg, cmd) {
+				return nil, false
+			}
 			return cfg, true
 		})
 	}
@@ -714,6 +717,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 				return exitUsage
 			}
 			return localHoldResult(e, req)
+		}
+	}
+	switch cmd {
+	case "resume", "await-user", "complete", "enable", "disable", "archive", "unarchive", "display-name", "wait", "retarget", "session reset", "session clear-unconfirmed", "report flush", "report resume":
+		if refuseOtherStateFolder(e, cfg, cmd) {
+			return exitFailed
 		}
 	}
 	switch cmd {

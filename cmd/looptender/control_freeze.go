@@ -112,6 +112,10 @@ func parseControlFreeze(raw []byte, directory, directoryID, source string) error
 	return nil
 }
 
+func freezeSourcesHold(cfg *config.Config) bool {
+	return !cfg.IsLoaded() || cfg.CheckSources() == nil
+}
+
 func pauseDamagedControl(e env, cfg *config.Config) (bool, int) {
 	info, err := os.Lstat(filepath.Join(cfg.Loop.StateDir, control.FileName))
 	if errors.Is(err, os.ErrNotExist) {
@@ -157,7 +161,7 @@ func pauseDamagedSnapshot(e env, cfg *config.Config, s freezeSnapshot, array boo
 	}
 	defer ctl.Release()
 	verify := func() error {
-		if cfg.CheckSources() != nil {
+		if !freezeSourcesHold(cfg) {
 			return errFreezeUnavailable
 		}
 		return s.unchanged()
@@ -191,7 +195,7 @@ func pauseDamagedSnapshot(e env, cfg *config.Config, s freezeSnapshot, array boo
 			return fail(err)
 		}
 	}
-	if err := cfg.CheckSources(); err != nil {
+	if !freezeSourcesHold(cfg) {
 		return fail(errFreezeUnavailable)
 	}
 	fmt.Fprintln(e.stdout, "pause: restrictive freeze persisted; original control evidence retained, owner and holds unknown. No repair or release is available; prior actions are not retracted.")
@@ -266,7 +270,7 @@ func controlFreezeDiagnostic(cfg *config.Config) (string, string) {
 		return "local_control", "Supervision is unavailable for this local claim. Preserve the record. On macOS or Linux, control stop with the canonical runtime and expected incarnation can save a restrictive hold."
 	}
 	problem := "unsupported_control"
-	if cfg.CheckSources() == nil && parseControlFreeze(s.raw, s.directory, freezeNativeID(s.dir), cfg.SourcesDigest()) == nil {
+	if freezeSourcesHold(cfg) && parseControlFreeze(s.raw, s.directory, freezeNativeID(s.dir), cfg.SourcesDigest()) == nil {
 		problem = "frozen_control"
 	}
 	return problem, "Control and ownership remain unavailable. Preserve this record and its evidence. No supported repair, release or resume exists; do not restore a copy, remove or replace control.json. Previously accepted actions are not retracted."

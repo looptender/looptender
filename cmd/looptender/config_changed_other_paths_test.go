@@ -492,6 +492,14 @@ func TestTheHoldForAChangedConfigurationReachesThePairedTelegramOnce(t *testing.
 			})
 		})
 	}
+	t.Run("deleted file", func(t *testing.T) {
+		check(t, "all", func(t *testing.T, f *awayFixture) {
+			recordedBeforeAnEdit(t, f.cfg, f.stateDir, configChangedNote)
+			if err := os.Remove(f.cfg); err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
 	t.Run("file that does not parse", func(t *testing.T) {
 		check(t, "all", func(t *testing.T, f *awayFixture) {
 			recordedBeforeAnEdit(t, f.cfg, f.stateDir, configChangedNote)
