@@ -339,7 +339,7 @@ var Matrix = []Behaviour{
 				[]Ref{t("internal/scenario/prompt_context_test.go", "TestScenarioPromptContextHeadless"), t("internal/supervise/promptcontext_test.go", "TestPromptContextAfterASessionReset"), d(contextDoc)}},
 			"codex": {Yes, Fixture, "As for Claude Code, through the same runner. The scenario runs with Claude Code's stand-in only.",
 				[]Ref{t("internal/supervise/promptcontext_test.go", "TestPromptContextAfterASessionReset"), d(contextDoc)}},
-			"cursor": {Yes, Fixture, "Last in the prompt the Grok Build (formerly Cursor) runner sends. `session reset` is not available for Grok Build and looptender cannot see a new Grok Build conversation, so only the events above send it again. " + fakeDecision,
+			"cursor": {Yes, Fixture, "Last in the prompt the Grok Build (formerly Cursor) runner sends. `session reset` is available only with cursor.transport acp, not in print mode, and looptender cannot see a new Grok Build conversation, so only the events above send it again. " + fakeDecision,
 				[]Ref{t("internal/supervise/promptcontext_test.go", "TestPromptContextResendRules"), d(contextDoc)}},
 			"process": {Yes, Fixture, "Last on the resume command's standard input, after the prompt. The status, stop and probe commands never receive it. looptender cannot see which conversation the command reaches, so a new one there does not send it again; a pause and resume does.",
 				[]Ref{t("internal/supervise/promptcontext_process_unix_test.go", "TestPromptContextOnAProcessStandIn"), d(contextDoc)}},
