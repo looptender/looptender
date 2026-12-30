@@ -30,6 +30,7 @@ type clientHoldReport struct {
 	Lanes          *clientLanes    `json:"lanes,omitempty"`
 	CarriedOut     string          `json:"carriedOut,omitempty"`
 	LeftBecause    string          `json:"leftBecause,omitempty"`
+	TurnEnded      bool            `json:"turnEnded,omitempty"`
 	Warnings       []string        `json:"warnings,omitempty"`
 	stop           stopNowResult
 	stopErr        error
@@ -43,6 +44,7 @@ type clientLanes struct {
 type holdOptions struct {
 	Lanes, Now   bool
 	DropQueued   bool
+	LeaveTurn    bool
 	CallerThread string
 }
 
@@ -94,7 +96,7 @@ func clientHoldCommand(e env, args []string) int {
 				fmt.Fprintln(e.stdout, describeLaneStop(*r.Lanes.Result))
 			}
 		case r.ControlSave == "confirmed" && r.LeftBecause == configChangedReason:
-			for _, line := range stopChangedLines(r.Lanes != nil) {
+			for _, line := range stopChangedLines(r.Lanes != nil, r.TurnEnded) {
 				fmt.Fprintln(e.stdout, line)
 			}
 		case r.ControlSave == "confirmed" && r.LeftBecause != "":
@@ -237,15 +239,19 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		if stopCfg != nil {
 			if _, changed := configChanged(stopCfg); changed {
 				r.LeftBecause = configChangedReason
+				if r.ControlSave == "confirmed" && !opts.LeaveTurn {
+					now, _ := stopNow(ctx, stopCfg, stopNowWait, opts.CallerThread)
+					r.TurnEnded = now.TurnEnded
+				}
 			}
 		}
 		if opts.Lanes {
 			r.Lanes = &clientLanes{Requested: true}
 		}
 	}
-	if operation == "stop" && opts.Now && stopCfg != nil && r.ControlSave == "confirmed" {
+	if operation == "stop" && opts.Now && stopCfg != nil && r.ControlSave == "confirmed" && r.LeftBecause != configChangedReason {
 		now, err := stopNow(ctx, stopCfg, stopNowWait, opts.CallerThread)
-		r.CarriedOut, r.LeftBecause = now.CarriedOut, now.Why
+		r.CarriedOut, r.LeftBecause, r.TurnEnded = now.CarriedOut, now.Why, now.TurnEnded
 		r.stop, r.stopErr = now, err
 		for _, w := range now.Warnings {
 			if c := stopWarningCode(w); !slices.Contains(r.Warnings, c) {

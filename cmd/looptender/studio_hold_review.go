@@ -37,6 +37,9 @@ func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach super
 			txt(stopChangedLine + " " + stopChangedEndIt),
 			txt("Nothing is sent until you resume it. " + studioStopLanes(p.Stop, l.dockLoop)),
 		}
+		if p.endsTurn {
+			p.Lines[0] = txt(stopTurnEnds)
+		}
 		details = append(details, txt(stopChangedMove), txt(stopChangedEarlier))
 	case p.Action == "stop":
 		p.Lines = []dockText{

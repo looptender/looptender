@@ -84,8 +84,12 @@ func studioGroupHoldReview(p panelPreview, items []panelGroupItem, summary strin
 		if alone > 0 {
 			when += fmt.Sprintf(" No supervisor is answering for %d of them, so the next check may not come.", alone)
 		}
-		if unended > 0 {
-			line := panelGroupUnendedLine(unended)
+		ends := panelGroupEndsLine(items)
+		if unended > 0 || ends != "" {
+			line := ends
+			if unended > 0 {
+				line = strings.TrimSpace(ends + " " + panelGroupUnendedLine(unended))
+			}
 			if fits == 0 {
 				when = line
 			} else {
@@ -140,6 +144,8 @@ func studioGroupItemLine(it panelGroupItem, action string) string {
 		name += " (" + it.loop.Phrase + ")"
 	}
 	switch {
+	case it.endsTurn:
+		return name + panelGroupEndsReview
 	case it.configChanged:
 		return name + panelGroupUnendedReview
 	case it.loop.Observed || it.reach == supervise.StopOnlyChecks:

@@ -35,6 +35,7 @@ type panelGroupItem struct {
 	reach         supervise.StopReach
 	cutsNow       bool
 	configChanged bool
+	endsTurn      bool
 }
 
 func (it panelGroupItem) lanes() bool {
@@ -208,10 +209,25 @@ func panelGroupUnendedLine(n int) string {
 	return fmt.Sprintf("A running turn of %d %s is not ended, because the configuration changed or its record cannot be read. Stop it where it runs, for example in BB.", n, plural(n, "loop", "loops"))
 }
 
+const panelGroupEndsReview = " will be stopped: the turn that is running now is ended when you confirm, from looptender's own records, because its configuration changed."
+
+func panelGroupEndsLine(items []panelGroupItem) string {
+	n := 0
+	for _, it := range items {
+		if it.Fits && it.endsTurn {
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("The running turn of %d %s whose configuration changed is ended when you confirm, from looptender's own records.", n, plural(n, "loop", "loops"))
+}
+
 func panelGroupUnended(items []panelGroupItem) int {
 	n := 0
 	for _, it := range items {
-		if it.Fits && it.configChanged {
+		if it.Fits && it.configChanged && !it.endsTurn {
 			n++
 		}
 	}
@@ -225,6 +241,8 @@ func panelGroupItemLine(it panelGroupItem, phrase, action string) string {
 		name += " (" + phrase + ")"
 	}
 	switch {
+	case it.Fits && action == "stop" && it.endsTurn:
+		return name + panelGroupEndsReview
 	case it.Fits && action == "stop" && it.configChanged:
 		return name + panelGroupUnendedReview
 	case it.Fits && action == "stop" && it.stop != nil && it.stop.Lanes != nil && *it.stop.Lanes > 0:
@@ -278,6 +296,7 @@ func panelGroupStopChoices(ctx context.Context, entries []registry.Entry, items 
 			defer func() { <-slots }()
 			it.stop, _ = stopChoicesFor(ctx, cfg, nil)
 			if _, it.configChanged = configChanged(cfg); it.configChanged {
+				it.endsTurn = recordedTurnRuns(cfg)
 				return
 			}
 			it.reach = supervise.CurrentStopReach(cfg)
@@ -313,9 +332,15 @@ func panelGroupStopReview(items []panelGroupItem) (*stopChoices, []string) {
 	}
 	var lines []string
 	unended := panelGroupUnended(items)
-	timed := fits - unended
+	ends := panelGroupEndsLine(items)
+	timed := 0
+	for _, it := range items {
+		if it.Fits && !it.configChanged {
+			timed++
+		}
+	}
 	switch {
-	case timed == 0 && unended > 0:
+	case timed == 0 && fits > 0:
 	case now == timed:
 		lines = append(lines, "Each stop is carried out when you confirm, as a check does it; this review cannot confirm that the sessions stopped. If a check of a loop is running then, that check or the next one does it.")
 	case now == 0:
@@ -325,6 +350,9 @@ func panelGroupStopReview(items []panelGroupItem) (*stopChoices, []string) {
 	}
 	if unended > 0 {
 		lines = append(lines, panelGroupUnendedLine(unended))
+	}
+	if ends != "" {
+		lines = append(lines, ends)
 	}
 	var c *stopChoices
 	if now > 0 || withLanes+changedLanes > 0 {
@@ -422,12 +450,15 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 			opts := holdOptions{}
 			if action == "stop" {
 				loop.lanes = lanes && t.Lanes
-				opts = holdOptions{Lanes: loop.lanes}
+				opts = holdOptions{Lanes: loop.lanes, LeaveTurn: true}
 			}
 			r := panelApply(ctx, registryDir, entry.ID, action, origin, caller, t.Digest, opts)
 			res = panelOutcome(action, r)
 			if r.ControlSave == "confirmed" && r.LeftBecause == configChangedReason {
 				loop.unended, res.Outcome = true, "done"
+				if cfg, ok := clientHoldConfig(entry); ok {
+					carry = append(carry, later{len(out.Loops), cfg})
+				}
 			}
 			if !loop.unended && action == "stop" && res.Outcome == "done" && t.Now {
 				if cfg, ok := clientConfig(entry); ok {
@@ -446,7 +477,7 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 	for _, c := range carry {
 		r, err := panelGroupStopNow(ctx, c.cfg, stopNowWait, caller)
 		l := &out.Loops[c.i]
-		l.now, l.why, l.laneR, l.unended = r.CarriedOut == "now", r.Why, r.Lanes, r.Why == configChangedReason
+		l.now, l.why, l.laneR, l.unended = r.CarriedOut == "now" || r.TurnEnded, r.Why, r.Lanes, r.Why == configChangedReason && !r.TurnEnded
 		switch {
 		case err != nil && l.now:
 			l.now, l.unsure, l.Outcome = false, true, "uncertain"

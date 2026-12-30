@@ -188,7 +188,7 @@ func productionServiceBudgetIO() serviceBudgetIO {
 		stop: func(e env, cfg *config.Config) int {
 			r, err := stopNow(e.ctx, cfg, stopNowWait, "")
 			printStopNow(e.stdout, cfg, r, false)
-			if r.failed(err) || r.Why == configChangedReason {
+			if r.failed(err) || r.Why == configChangedReason && !r.TurnEnded {
 				return exitFailed
 			}
 			return exitOK

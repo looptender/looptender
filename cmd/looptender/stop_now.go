@@ -28,6 +28,7 @@ type stopNowResult struct {
 	Recorded   bool            `json:"recorded,omitempty"`
 	Lanes      *state.LaneStop `json:"lanes,omitempty"`
 	Warnings   []string        `json:"warnings,omitempty"`
+	TurnEnded  bool            `json:"turnEnded,omitempty"`
 }
 
 func (r stopNowResult) failed(err error) bool {
@@ -44,6 +45,9 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 	r := stopNowResult{CarriedOut: "left_to_check"}
 	if record, changed := configChanged(cfg); changed {
 		r.Why = configChangedReason
+		if r.TurnEnded = ctx.Err() == nil && endRecordedTurn(cfg); r.TurnEnded {
+			return r, nil
+		}
 		return r, errors.New(record.note())
 	}
 	deadline := time.Now().Add(wait)
@@ -109,7 +113,8 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 func stopCmd(e env, cfg *config.Config, note string, lanes, dropQueued, now bool) int {
 	code := controlCmdLanes(e, cfg, "stop", note, lanes, dropQueued)
 	if _, changed := configChanged(cfg); changed && code == exitOK {
-		printStopNow(e.stdout, cfg, stopNowResult{CarriedOut: "left_to_check", Why: configChangedReason}, lanes)
+		r, _ := stopNow(e.ctx, cfg, stopNowWait, "")
+		printStopNow(e.stdout, cfg, r, lanes)
 		return exitOK
 	}
 	if code != exitOK || !now {
@@ -134,7 +139,13 @@ func stopCmd(e env, cfg *config.Config, note string, lanes, dropQueued, now bool
 	return exitOK
 }
 
-func stopChangedLines(lanes bool) []string {
+func stopChangedLines(lanes, ended bool) []string {
+	if ended && lanes {
+		return []string{stopTurnEnded, stopChangedLanes, stopChangedMove}
+	}
+	if ended {
+		return []string{stopTurnEnded, stopChangedMove}
+	}
 	if lanes {
 		return []string{stopChangedLine, stopChangedEndIt, stopChangedLanes, stopChangedMove, stopChangedEarlier}
 	}
@@ -143,7 +154,7 @@ func stopChangedLines(lanes bool) []string {
 
 func printStopNow(w io.Writer, cfg *config.Config, r stopNowResult, lanes bool) {
 	if r.Why == configChangedReason {
-		for _, line := range stopChangedLines(lanes) {
+		for _, line := range stopChangedLines(lanes, r.TurnEnded) {
 			fmt.Fprintln(w, line)
 		}
 	} else if r.CarriedOut == "now" {

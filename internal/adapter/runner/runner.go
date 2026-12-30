@@ -598,6 +598,43 @@ func (d Dir) Stop() error {
 	return d.requestStop(st.Record.StopKey)
 }
 
+const notStoppableFile = "not-stoppable"
+
+func (d Dir) noteStoppable(stoppable bool) error {
+	if stoppable {
+		if err := os.Remove(d.path(notStoppableFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return errors.New("runner: the stop note could not be removed" + errnoText(err))
+		}
+		return nil
+	}
+	if err := os.MkdirAll(string(d), 0o700); err != nil {
+		return err
+	}
+	return snapshot.WriteFileAtomic(d.path(notStoppableFile), nil, 0o600, false)
+}
+
+func (d Dir) ownTurn() (string, bool, error) {
+	if _, err := os.Lstat(d.path(notStoppableFile)); !errors.Is(err, os.ErrNotExist) {
+		return "", false, err
+	}
+	st, err := d.statusWithOutputLimit(skipOutput)
+	return st.Record.StopKey, err == nil && st.Phase == Running && validStopID(st.Record.StopKey), err
+}
+
+func (d Dir) OwnTurnRuns() bool {
+	_, running, _ := d.ownTurn()
+	return running
+}
+
+func (d Dir) StopOwnTurn() (bool, error) {
+	key, running, err := d.ownTurn()
+	if err != nil || !running {
+		return false, err
+	}
+	err = d.requestStop(key)
+	return err == nil, err
+}
+
 const waitAdoptedFile = "wait-adopted"
 
 func waitKey(rec Record) string {

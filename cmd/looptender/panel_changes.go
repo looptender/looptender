@@ -221,6 +221,7 @@ type panelPreview struct {
 	Stop      *stopChoices `json:"stop,omitempty"`
 
 	configChanged bool
+	endsTurn      bool
 
 	LoopsAtLimit []studioReviewAtLimit `json:"loopsAtLimit,omitempty"`
 }
@@ -598,7 +599,9 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 	reach, stopNow := supervise.StopReachUnknown, false
 	if action == "stop" {
 		if cfg, ok := clientHoldConfig(entry); ok {
-			if _, p.configChanged = configChanged(cfg); !p.configChanged {
+			_, p.configChanged = configChanged(cfg)
+			p.endsTurn = p.configChanged && recordedTurnRuns(cfg)
+			if !p.configChanged {
 				reach = supervise.CurrentStopReach(cfg)
 				stopNow = studioStopsNow(cfg, reach)
 			}
@@ -979,11 +982,14 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 		}
 		return panelResult{Outcome: outcome, Text: text}
 	case r.ControlSave == "confirmed" && action == "stop" && r.LeftBecause == configChangedReason:
-		text := stopChangedLine + " " + stopChangedEndIt
-		if r.Lanes != nil {
-			text += " " + stopChangedLanes
+		text, outcome := stopChangedLine+" "+stopChangedEndIt, "partial"
+		if r.TurnEnded {
+			text, outcome = stopTurnEnded, "done"
 		}
-		return panelResult{Outcome: "partial", Text: text + " " + stopChangedMove}
+		if r.Lanes != nil {
+			text, outcome = text+" "+stopChangedLanes, "partial"
+		}
+		return panelResult{Outcome: outcome, Text: text + " " + stopChangedMove}
 	case r.ControlSave == "confirmed" && action == "stop" && r.LeftBecause != "":
 		text := "Stop requested: " + map[string]string{
 			"check_running":   "a check of this loop was running, so that check or the next one carries it out.",
