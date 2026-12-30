@@ -172,6 +172,7 @@ type dockLoop struct {
 	Identifiers       *dockIdentifiers       `json:"identifiers,omitempty"`
 	NoProgress        *noProgressView        `json:"noProgress,omitempty"`
 	ModelStep         *modelStepView         `json:"-"`
+	ModelSwitch       *modelSwitchView       `json:"-"`
 	UsageBurn         *usageBurnView         `json:"usageBurn,omitempty"`
 	MigrationReview   dockMigrationReview    `json:"migrationReview"`
 	Assignments       dockAssignments        `json:"assignments"`
@@ -1626,6 +1627,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		np.Text = noProgressText(np, loopHeld(st.Control, st.controlUnreadable))
 		l.NoProgress = &np
 		l.ModelStep = st.ModelStep
+		l.ModelSwitch = st.ModelSwitch
 		l.UsageBurn = st.UsageBurn
 		if r := st.Refusals; r.Total > 0 || r.Question != "" {
 			l.Refusals = &r
