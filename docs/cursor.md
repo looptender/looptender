@@ -146,7 +146,7 @@ The three checks the design note sets before this transport is relied on are **n
 2. **A first live turn and resume** on a real login.
 3. **`authenticate` is safe with a stored grok.com login.** It is unknown whether `authenticate` with a grok.com login (as opposed to the external-token login used in the research) completes on its own or starts a browser or device sign-in. That is why it is off unless a person turns it on.
 
-Also unverified: whether Grok Build advertises ACP's `auth/status` (capability `auth.status`), a read-only request for the sign-in state. If it does, a later change could let the probe ask it instead of leaving a needed sign-in for a turn to find; today nothing sends `auth/status`.
+Grok Build 1.0.116 does not advertise ACP's `auth/status` (capability `auth.status`), a read-only request for the sign-in state: checked on 2026-12-30 without a sign-in, it advertised `auth: {}` and answered `auth/status` with `-32601`. Other versions, and a signed-in run, are unverified. If a version advertises it, a later change could let the probe ask it instead of leaving a needed sign-in for a turn to find; today the `grok` probe does not send `auth/status`.
 
 ```yaml
   adapter: cursor
