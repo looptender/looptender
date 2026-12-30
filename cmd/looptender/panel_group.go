@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/registry"
@@ -442,6 +443,11 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 		cfg *config.Config
 	}
 	var carry []later
+	type askedTurn struct {
+		i    int
+		turn runner.LoopTurn
+	}
+	var asks []askedTurn
 	for _, t := range targets {
 		name := names[t.Key]
 		var res panelResult
@@ -462,8 +468,12 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 			res = panelOutcome(action, r)
 			if r.ControlSave == "confirmed" && r.LeftBecause == configChangedReason {
 				loop.unended, res.Outcome = true, "done"
+				loop.why = configChangedReason
 				if cfg, ok := clientHoldConfig(entry); ok {
-					carry = append(carry, later{len(out.Loops), cfg})
+					if turn, asked := askRecordedTurn(cfg); asked {
+						loop.asked = true
+						asks = append(asks, askedTurn{len(out.Loops), turn})
+					}
 				}
 			}
 			if !loop.unended && action == "stop" && res.Outcome == "done" && t.Now {
@@ -491,6 +501,14 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 		case l.why == "cancelled":
 			l.missed = true
 		}
+	}
+	turns := make([]runner.LoopTurn, len(asks))
+	for i, a := range asks {
+		turns[i] = a.turn
+	}
+	for i, ended := range runner.LoopTurnsEnded(ctx, turns) {
+		l := &out.Loops[asks[i].i]
+		l.now, l.ended, l.unended = ended, ended, !ended
 	}
 	for i := range out.Loops {
 		l := &out.Loops[i]

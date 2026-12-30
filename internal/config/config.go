@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	snapfile "github.com/looptender/looptender/internal/snapshot"
 	"gopkg.in/yaml.v3"
 
 	"github.com/looptender/looptender/internal/decide"
@@ -459,7 +460,7 @@ func Load(path string) (*Config, error) {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := snapfile.ReadRegular(path)
 	if err != nil {
 		return nil, err
 	}
@@ -1263,7 +1264,7 @@ func (r *Report) ReportsEvent(event string) bool {
 }
 
 func readNonEmpty(path string) (string, error) {
-	b, err := os.ReadFile(path)
+	b, err := snapfile.ReadRegular(path)
 	if err != nil {
 		return "", err
 	}
