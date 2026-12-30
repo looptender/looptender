@@ -865,7 +865,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 	if err != nil {
 		r.add(prefix+".version", "unavailable", "CLI version command failed, timed out, or exceeded its output limit.", "Check the executable and supported --version interface; raw output is withheld.")
 	} else if grokBinary != "" {
-		doctorCursorGrokBinaryVersion(r, prefix+".version", grokBinary)
+		doctorCursorGrokBinaryVersion(r, prefix+".version", grokBinary, a.Cursor.FreshStartVersions)
 	} else if v := doctorAgentVersion(a.Adapter, out); v != "" && printCursor {
 		doctorCursorVersion(r, prefix+".version", v)
 	} else if v != "" {

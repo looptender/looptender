@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/config"
 )
 
 func doctorCursorVersion(r *doctorReport, id, version string) {
@@ -20,11 +21,18 @@ func doctorGrokBinaryVersion(raw []byte) string {
 	if !grokVersionPattern.MatchString(line) {
 		return ""
 	}
-	return strings.Fields(line)[1]
+	if v := config.CursorTurnVersion(line); v != "" {
+		return v
+	}
+	return strings.Join(strings.Fields(line)[:2], " ")
 }
 
-func doctorCursorGrokBinaryVersion(r *doctorReport, id, version string) {
-	r.add(id, "warning", "CLI version: grok "+version+". This executable is the Grok binary, not the agent CLI keepgoing's print-mode Grok Build support was inspected against, so its print-mode stream is unverified and its status command does not exist.", "Review docs/cursor.md: cursor.transport: acp with cli: grok is the transport built for this binary.")
+func doctorCursorGrokBinaryVersion(r *doctorReport, id, version string, listed []string) {
+	freshStart := " A turn this build fails before startup (exit 1, no output) is not followed by a new conversation unless the build is listed in cursor.fresh_start_versions."
+	if runner.CursorFreshStartVersion(version, listed) {
+		freshStart = " A turn this build fails before startup (exit 1, no output) may be followed by a new conversation."
+	}
+	r.add(id, "warning", "CLI version: "+version+"."+freshStart+" This executable is the Grok binary, not the agent CLI keepgoing's print-mode Grok Build support was inspected against, so its print-mode stream is unverified and its status command does not exist.", "Review docs/cursor.md: cursor.transport: acp with cli: grok is the transport built for this binary.")
 }
 
 func doctorCursorModels(configured string) string {

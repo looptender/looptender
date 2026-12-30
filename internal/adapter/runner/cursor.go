@@ -364,7 +364,22 @@ func (c *Cursor) turnVersion() string {
 
 var CursorInspectedVersions = map[string]bool{"2026.09.18-9a7762b": true}
 
-var cursorStartOrderObserved = map[string]bool{"grok 1.0.116": true}
+var cursorStartOrderObserved = map[string]bool{"grok 1.0.116 (d45bc0d81417)": true}
+
+func CursorFreshStartVersion(version string, listed []string) bool {
+	if version == "" {
+		return false
+	}
+	if CursorInspectedVersions[version] || cursorStartOrderObserved[version] {
+		return true
+	}
+	for _, v := range listed {
+		if v == version {
+			return true
+		}
+	}
+	return false
+}
 
 var errCursorNoSession = errors.New("cursor: previous turn has no verified session identity; refusing to start a new conversation")
 
@@ -378,14 +393,8 @@ func (c *Cursor) freshStartAllowed(st Status) error {
 	if info, err := os.Lstat(c.dir.path("stdout")); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
 		return errCursorNoSession
 	}
-	version := c.turnVersion()
-	if CursorInspectedVersions[version] || cursorStartOrderObserved[version] {
+	if CursorFreshStartVersion(c.turnVersion(), c.cfg.FreshStartVersions) {
 		return nil
-	}
-	for _, v := range c.cfg.FreshStartVersions {
-		if version != "" && v == version {
-			return nil
-		}
 	}
 	return errors.New("cursor: the previous turn exited with an error before writing any output, but the CLI version that ran it was not recorded or is not a version whose start order has been verified, so a new conversation is refused; see docs/cursor.md before listing the version in cursor.fresh_start_versions")
 }

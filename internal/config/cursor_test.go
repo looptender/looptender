@@ -130,8 +130,9 @@ func TestCursorFreshStartVersionsAreValidated(t *testing.T) {
 		{"absent", "", true},
 		{"one", "    fresh_start_versions: [\"2030.01.02-abcdef0\"]\n", true},
 		{"two", "    fresh_start_versions: [\"2030.01.02-abcdef0\", \"2031.12.31-0123456789abcdef\"]\n", true},
-		{"grok", "    fresh_start_versions: [\"grok 1.2.3\", \"2030.01.02-abcdef0\"]\n", true},
+		{"grok", "    fresh_start_versions: [\"grok 1.2.3 (0123456789ab)\", \"2030.01.02-abcdef0\"]\n", true},
 		{"grok_whole_line", "    fresh_start_versions: [\"grok 1.2.3 (0123456789ab) [stable]\"]\n", false},
+		{"grok_without_build", "    fresh_start_versions: [\"grok 1.2.3\"]\n", false},
 		{"grok_without_name", "    fresh_start_versions: [\"1.2.3\"]\n", false},
 		{"prose", "    fresh_start_versions: [\"latest\"]\n", false},
 		{"prefix_only", "    fresh_start_versions: [\"2030.01.02\"]\n", false},
@@ -248,5 +249,29 @@ func TestCursorGrokHomeIsAbsolute(t *testing.T) {
 	}
 	if got := cfg.Loop.Cursor.Env["GROK_HOME"]; got != filepath.Join(home, "example", "grok-b") {
 		t.Fatalf("GROK_HOME %q", got)
+	}
+}
+
+func TestCursorTurnVersionKeepsTheGrokBuild(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		answer []byte
+		want   string
+	}{
+		{"grok_1_0_116_with_channel", []byte{0x67, 0x72, 0x6f, 0x6b, 0x20, 0x31, 0x2e, 0x30, 0x2e, 0x31, 0x31, 0x36, 0x20, 0x28, 0x64, 0x34, 0x35, 0x62, 0x63, 0x30, 0x64, 0x38, 0x31, 0x34, 0x31, 0x37, 0x29, 0x20, 0x5b, 0x73, 0x74, 0x61, 0x62, 0x6c, 0x65, 0x5d, 0x0a}, "grok 1.0.116 (d45bc0d81417)"},
+		{"grok_1_0_116_without_channel", []byte{0x67, 0x72, 0x6f, 0x6b, 0x20, 0x31, 0x2e, 0x30, 0x2e, 0x31, 0x31, 0x36, 0x20, 0x28, 0x64, 0x34, 0x35, 0x62, 0x63, 0x30, 0x64, 0x38, 0x31, 0x34, 0x31, 0x37, 0x29, 0x0a}, "grok 1.0.116 (d45bc0d81417)"},
+		{"agent_cli", []byte("2026.09.18-9a7762b\n"), "2026.09.18-9a7762b"},
+		{"grok_without_build", []byte("grok 1.0.116\n"), ""},
+		{"grok_build_not_hex", []byte("grok 1.0.116 (nightly build)\n"), ""},
+		{"grok_two_lines", []byte("grok 1.0.116 (d45bc0d81417)\ngrok 1.0.117 (0123456789ab)\n"), ""},
+		{"prose", []byte("latest\n"), ""},
+		{"empty", nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := CursorTurnVersion(strings.TrimSpace(string(tc.answer)))
+			if got != tc.want || (got != "" && !ValidCursorTurnVersion(got)) {
+				t.Fatalf("version %q", got)
+			}
+		})
 	}
 }
