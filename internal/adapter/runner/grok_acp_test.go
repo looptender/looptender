@@ -211,6 +211,7 @@ func TestGrokACPGateFollowsTheLoginStatesOfGrok116(t *testing.T) {
 		"an id that is not a string":     cached + `,{"id":7,"name":"B"}`,
 		"a method that is not an object": cached + `,"grok.com"`,
 		"no id":                          cached + `,{"name":"B"}`,
+		"a malformed entry first":        `{"id":7,"name":"B"},` + cached,
 	} {
 		got, err, written := grokExchange(t, "", GrokACPSettings{}, grokInit116(methods, `"cached_token"`), opened, grokPromptOK)
 		if err == nil || got.TurnReturned || strings.Join(methodsSent(t, written), ",") != "initialize" {
@@ -218,8 +219,29 @@ func TestGrokACPGateFollowsTheLoginStatesOfGrok116(t *testing.T) {
 		}
 	}
 	many := strings.Repeat(cached+",", grokACPAuthMethodLimit) + browser
-	if got, err, _ := grokExchange(t, "", GrokACPSettings{}, grokInit116(many, `"cached_token"`), opened, grokPromptOK); err == nil || got.TurnReturned {
-		t.Errorf("more methods than the limit: %+v %v", got, err)
+	if got, err, written := grokExchange(t, "", GrokACPSettings{}, grokInit116(many, `"cached_token"`), opened, grokPromptOK); err == nil || got.TurnReturned || strings.Join(methodsSent(t, written), ",") != "initialize" {
+		t.Errorf("more methods than the limit: %+v err=%v sent=%v", got, err, methodsSent(t, written))
+	}
+	limit := strings.Repeat(cached+",", grokACPAuthMethodLimit-1) + browser
+	if got, err, written := grokExchange(t, "", GrokACPSettings{}, grokInit116(limit, `"cached_token"`), opened, grokPromptOK); err != nil || !got.TurnReturned || strings.Join(methodsSent(t, written), ",") != "initialize,session/new,session/prompt" {
+		t.Errorf("as many methods as the limit: %+v err=%v sent=%v", got, err, methodsSent(t, written))
+	}
+	several := grokInit116(cached+","+browser, `"cached_token"`)
+	for _, want := range []GrokACPSettings{{}, {Authenticate: true}} {
+		for _, code := range []string{"-32001", "-32002", "-32603"} {
+			other := strings.Replace(grokAuthNeeded, "-32000", code, 1)
+			if got, err, written := grokExchange(t, "", want, several, other, grokAuthOK, opened, grokPromptOK); err == nil || got.TurnReturned || got.SignInNeeded || strings.Join(methodsSent(t, written), ",") != "initialize,session/new" {
+				t.Errorf("several methods and open error %s (authenticate %v): %+v err=%v sent=%v", code, want.Authenticate, got, err, methodsSent(t, written))
+			}
+		}
+		got, err, written := grokExchange(t, grokSession, want, several, opened, grokPromptOK)
+		if err != nil || !got.TurnReturned || got.SessionID != grokSession || strings.Join(methodsSent(t, written), ",") != "initialize,session/resume,session/prompt" {
+			t.Errorf("several methods on resume (authenticate %v): %+v err=%v sent=%v", want.Authenticate, got, err, methodsSent(t, written))
+		}
+		got, err, written = grokExchange(t, grokSession, want, several, grokAuthNeeded, grokAuthOK, opened, grokPromptOK)
+		if err == nil || got.TurnReturned || got.SignInNeeded || strings.Join(methodsSent(t, written), ",") != "initialize,session/resume" {
+			t.Errorf("several methods and sign-in needed on resume (authenticate %v): %+v err=%v sent=%v", want.Authenticate, got, err, methodsSent(t, written))
+		}
 	}
 }
 
