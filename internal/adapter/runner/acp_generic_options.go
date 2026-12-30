@@ -112,12 +112,6 @@ func acpOptionByID(options []acpGenericOption, id string) (acpGenericOption, boo
 	return acpGenericOption{}, false
 }
 
-func (g *AntigravityACPGate) unavailable() error {
-	err := g.fail()
-	g.out.OptionUnavailable = true
-	return err
-}
-
 func (g *AntigravityACPGate) resolveGenericOptions(payload map[string]json.RawMessage) error {
 	options, ok := acpGenericOptions(payload)
 	if !ok {
@@ -126,7 +120,7 @@ func (g *AntigravityACPGate) resolveGenericOptions(payload map[string]json.RawMe
 	for i, want := range g.genericWants {
 		o, found := acpFindOption(options, want.category)
 		if !found || !o.offered[want.value] {
-			return g.unavailable()
+			return g.fail()
 		}
 		g.genericWants[i].id = o.id
 		if o.current != want.value {
@@ -147,7 +141,7 @@ func (g *AntigravityACPGate) settleGenericOption(payload map[string]json.RawMess
 		return g.fail()
 	}
 	if o, found := acpOptionByID(options, g.pending[0][0]); !found || o.current != g.pending[0][1] {
-		return g.unavailable()
+		return g.fail()
 	}
 	g.pending = g.pending[1:]
 	if len(g.pending) > 0 {
@@ -156,7 +150,7 @@ func (g *AntigravityACPGate) settleGenericOption(payload map[string]json.RawMess
 	}
 	for _, want := range g.genericWants {
 		if o, found := acpOptionByID(options, want.id); !found || o.current != want.value {
-			return g.unavailable()
+			return g.fail()
 		}
 	}
 	g.phase = "ready"
@@ -176,7 +170,7 @@ func (g *AntigravityACPGate) genericModelUpdate(update map[string]json.RawMessag
 			continue
 		}
 		if o, found := acpOptionByID(options, want.id); found && o.current != want.value {
-			return g.unavailable()
+			return g.fail()
 		}
 	}
 	return nil
