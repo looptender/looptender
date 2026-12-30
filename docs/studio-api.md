@@ -1964,7 +1964,12 @@ What the review shows, and what the launch is limited to:
   configuration may carry no key beyond a fixed list. A difference starts
   nothing.
 - **Lanes, messages and reports.** With `lanes`, lanes are turned on for the
-  new loop with 2 running and 6 a day. `talksTo` lists live coordinators the
+  new loop with 2 running and 6 a day. The review then says that Looptender
+  adds no network limit to them: unless the route's own Claude Code settings
+  do, lanes can reach any network address, and may reach the local services
+  of the person's user, including the account's stored logins and
+  Looptender's own router. A launch starts Claude Code lanes only, so the
+  review has no Codex wording. `talksTo` lists live coordinators the
   new one may message, and that may message it, both directions recorded as
   allowed by a person. A coordinator that is stopped, completed, archived or
   superseded is not live; each peer is checked again, by key, name and loop,
