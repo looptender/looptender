@@ -1,6 +1,6 @@
 # A computer-use trial in a smolvm Linux desktop (design)
 
-Status: **accepted by the owner on 2026-12-27, for v0.7.0**, every
+Status: **accepted by the owner on 2026-12-27, now for after v0.8.0**, every
 [question](#questions-for-the-owner) as recommended. The caps are 2 USD a run
 and 30 USD in total, with the existing key. [Stage 0](#a-staged-plan), a desktop
 with no agent and no key, comes first. Nothing here is built, installed or run.
