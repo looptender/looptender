@@ -14,8 +14,10 @@ a running loop. Source references are for `main` at `65a8292ff`, 30 December
   It runs, and drops what it does not know. The only way back is a copy a
   person made by hand.
 - **One gap matters before v0.7.0.** `main` and v0.6.0 declare the same state
-  format, so a running daemon would move back to v0.6.0 by itself, and v0.6.0
-  ignores account holds ([gap 1](#gaps)).
+  format, so a running daemon moves back to v0.6.0 by itself, and v0.6.0
+  ignores account holds. A loop already waiting for a person keeps waiting,
+  but once resumed it sends on the held account
+  ([shown with the release](#moving-back-to-v060-with-an-account-held)).
 - **Proposed:** each release reads the state of the two minor releases before
   it, a build refuses state newer than it knows, and going back means restoring
   a copy.
@@ -29,7 +31,7 @@ a running loop. Source references are for `main` at `65a8292ff`, 30 December
 | 3 | What does going back guarantee? | **To either of those two releases, from a copy that release's own state was in.** Without the copy, nothing is promised. | Promising a return without the copy means no format may ever change what an older build ignores. |
 | 4 | What does a build do with state newer than it knows? | **Refuse before it acts:** no send, no move, no write except question 5's, exit 1, and a message naming the build that wrote it. | As today: it runs and drops fields. A lost field can be a hold or a count of sends. |
 | 5 | Do `pause` and `stop` still work on newer state? | **Yes.** They change only their own fields and keep every field they do not know. Every other control command refuses. | Refusing them too is simpler, but breaks "stop and pause win" when a person most needs it. |
-| 6 | Must v0.7.0 raise the state format, so that no daemon moves back to v0.6.0 by itself? | **Yes, before the v0.7.0 tag.** It is a small change ([order of work](#order-of-work), step 1). | Moving the install's link back to v0.6.0 silently ends account holds. The release notes would have to say so. |
+| 6 | Must v0.7.0 raise the state format, so that no daemon moves back to v0.6.0 by itself? | **Yes, before the v0.7.0 tag.** It is a small change ([order of work](#order-of-work), step 1). | Moving the install's link back to v0.6.0 takes the daemon with it, and a resumed loop then sends on a held account. The release notes would have to say so. |
 | 7 | Who makes the copy? | **A command a person runs** that copies the whole [set](#what-the-copy-must-hold) and refuses while a supervisor runs. Restoring stays a documented manual step. For v0.9.0. | Documentation only: nothing to build, but the person must find each loop's files and both per-user directories by hand, and today's list omits some. |
 | 8 | Does the promise cover builds made from `main` between releases? | **No, published releases only.** A development build may be left behind by the next one. | Covering them freezes every format the day it merges. |
 
@@ -126,11 +128,39 @@ and `model-switch-changes.json`.
 | --- | --- | --- |
 | Old state, new build | `TestScenarioUpgradeFromEachRelease` (v0.1.0 to v0.1.5), `TestScenarioUpgradeFromV040`, `TestScenarioUpgradeFromV050`, `TestScenarioAccountsCatalogFromV050`: committed state that each release's own binary wrote | v0.2.0, v0.3.0 and v0.6.0 have no committed state |
 | New state, previous release | The `Rollback to the previous release` job runs the published Linux v0.6.0 against a frozen control, `lanes.json` at version 2, the catalog at 4 and 5, skipped nudges and a version 2 request | One release back only; Linux amd64 only; no account hold, schedule, claim or lanes version 3 |
+| `main` and back to v0.6.0, account held | The published macOS arm64 v0.6.0, run by hand once ([below](#moving-back-to-v060-with-an-account-held)) | Not in CI; a hold a real refusal set; a fallback on the held account; a service |
 | Newer files, simulated | `TestScenarioFilesFromANewerBuild`: a newer journal and an unknown graph record | Every other record |
 | Whole journey and back | v0.5.0 to `main` with published archives and stand-ins, 107 checks on macOS arm64 and Linux amd64 ([record](../release-verification.md#v050-to-main-upgrade-and-rollback)) | A real device, a service, Windows, a lane still running, Studio, Cortex, schedules, the router |
 
 All of this is fixture evidence. No live loop's upgrade and return is on
 record.
+
+### Moving back to v0.6.0 with an account held
+
+Run on 30 December 2026 on macOS arm64, in a scratch home, with fictional
+loops, a stand-in for `bb` and no service. The new build was `main` at
+`65a8292ff`. The old one was the binary from the published
+`keepgoing_0.6.0_darwin_arm64.tar.gz`, whose SHA-256 matched the release's
+`checksums.txt`. The hold was written by hand in the file's own format; `main`
+showed it in `status` and acted on it.
+
+Four loops named the held account, each with its own daemon started from
+`main`. For two of them the install's link was then moved to v0.6.0. The other
+two stayed on `main` as controls. Then all four were resumed.
+
+| Loop | On `main` | Link moved to v0.6.0 | After `resume` |
+| --- | --- | --- | --- |
+| Active | Held for a person: "account held" | Daemon adopted v0.6.0; still waiting; 0 sends | **Sent on each of its 3 checks** |
+| Paused | Paused | Daemon adopted v0.6.0; still paused; 0 sends | **Sent on each of its 3 checks** |
+| Active, control | Held for a person: "account held" | Not moved | Held again; 0 sends |
+| Paused, control | Paused | Not moved | Held; 0 sends |
+
+- Both daemons moved by themselves, in the same process, and recorded
+  `adopted`.
+- The first loop kept waiting because `main` had already written that into
+  `control.json`, which v0.6.0 reads. The account hold itself had no effect.
+- v0.6.0's `status` did not mention the hold. `account-holds.json` was
+  unchanged, byte for byte.
 
 ## Gaps
 
@@ -140,10 +170,13 @@ Ordered by what they can cost.
    a daemon accepts an equal number (`TestAdoptionAcceptsThisOrANewerStateFormat`).
    If the install's link is moved back, the daemon follows, provided v0.6.0's
    `validate` accepts the configuration. v0.6.0 does not read
-   `account-holds.json`, so those holds stop holding.
+   `account-holds.json`: a loop already waiting for a person keeps waiting,
+   but a resumed one sends on the held account
+   ([shown with the release](#moving-back-to-v060-with-an-account-held)).
    [Operations](../operations.md#a-running-daemon-moves-to-the-installed-build)
    says going back is never automatic; that is true only when the number
-   differs. Read from source, not run with the archive.
+   differs. From source only: v0.6.0 also no longer skips a fallback on a held
+   account.
 2. **An older build started by hand, by a service or by a scheduler does not
    notice newer state.** It checks, may send, and rewrites `state.json` and
    `control.json` without the fields it does not know.
