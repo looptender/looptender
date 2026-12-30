@@ -76,6 +76,54 @@ anything to that session.
 To undo it, remove the sink with `sessionpipe sink remove looptender` and
 delete the setup directory.
 
+<a id="watching-it-from-a-terminal"></a>
+
+### Watching it from a terminal
+
+`looptender status -c …` already shows what a person watching one observed
+session wants; there is no separate watch command. Three of its lines:
+
+| Line | What it says |
+| --- | --- |
+| `summary:` (the first line) | the loop's control and the session's state at the last check: `working`, `between turns` or `waiting on a person`, then why nothing was sent |
+| `wake:` | only with [idle wakes](#waking-an-observed-session-opt-in), and only while a wake is being delivered or the next one is held after a refusal: since when, or the refusal's code and when the next attempt may be made |
+| `last send attempt:` | when the last wake was attempted, or `never` |
+
+To keep them on screen, run status again every few seconds. On macOS or Linux:
+
+```sh
+while :; do
+  clear
+  looptender status -c ~/path/to/looptender.yaml | grep -E '^(summary|wake|last send attempt):'
+  sleep 5
+done
+```
+
+On Linux, `watch -n 5 "looptender status -c ~/path/to/looptender.yaml | grep -E '^(summary|wake|last send attempt):'"`
+does the same. In PowerShell:
+
+```powershell
+while ($true) {
+  Clear-Host
+  looptender status -c $HOME\path\to\looptender.yaml | Select-String '^(summary|wake|last send attempt):'
+  Start-Sleep -Seconds 5
+}
+```
+
+- **It is as fresh as the last check.** Status reads what the supervisor
+  saved; it does not read the events file itself. With `start --foreground`
+  running, the state changes at the next check, every 5 minutes by default.
+  `loop.daemon.interval` sets that, down to `10s`. On a loop with idle wakes,
+  a shorter interval also makes checks that may wake come more often, so keep
+  [`progress.idle_spacing`](configuration.md#spacing-idle-wakes-that-changed-nothing)
+  set there.
+- **When checks stop, it says so.** The first line turns to
+  `no recent check; inspect the supervisor and its scheduler` instead of
+  repeating an old state.
+- **It runs nothing in sessionpipe and sends nothing.**
+- For a script, `status --json` has `sessionpipeWake` while a wake is
+  outstanding or held, and `targetAgent.observed`.
+
 ### Set up an observed session by hand
 
 Requires sessionpipe 0.18.0 or later with its hooks installed for the agent
