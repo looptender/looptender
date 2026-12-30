@@ -2076,14 +2076,14 @@ Capability/documentation review covers README, configuration, adapter reference,
 
 ## Sessionpipe: the real program in a scratch home
 
-Four tests run the observed path against a real sessionpipe program instead of
+Five tests run the observed path against a real sessionpipe program instead of
 fixture files and a stand-in command. They are skipped unless
 `LOOPTENDER_SESSIONPIPE_PROGRAM` names a sessionpipe program:
 
 ```sh
 LOOPTENDER_SESSIONPIPE_PROGRAM="$(command -v sessionpipe)" \
   go test ./internal/adapter/sessionpipe ./cmd/looptender \
-  -run '^(TestRealProgram|TestDoctorReadsTheRealSessionpipeProgram$)' -count=1 -v
+  -run '^(TestRealProgram|TestDoctorRead.*TheRealSessionpipeProgram$)' -count=1 -v
 ```
 
 The [helper](../internal/testsessionpipe/testsessionpipe.go) gives the program a
@@ -2093,7 +2093,10 @@ Node and the system folders, so it finds no agent program. It runs
 `sessionpipe install --claude-code` and `sessionpipe sink add file:… --tier 0`
 there, then pipes fictional Claude Code hook payloads to the program's own hook
 for one fictional session. It installs no service, pairs nothing, has no
-receiver, and starts no agent. The person's own sessionpipe configuration is
+receiver, and starts no agent. Only where
+`LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` is also set does it run sessionpipe's
+control service, as a child process of the test (`control run`) in that
+scratch home, stopped by its process when the test ends ([below](#doctor-against-each-state-the-real-program-can-be-put-in)). The person's own sessionpipe configuration is
 never read or written. Node must be on `PATH`.
 
 | Test | What the real program does | What is checked |
@@ -2102,8 +2105,9 @@ never read or written. Node must be on `PATH`.
 | [`TestRealProgramReadsEachHarnessItsFixturesCover`](../internal/adapter/sessionpipe/real_program_harness_test.go) | Writes the tier-0 file for one fictional session of each of nine more harnesses, from hook payloads in each harness's own shape | The reader reports each state in turn, per harness ([table below](#harness-payloads-and-where-their-shapes-come-from)); its record keeps no folder, model, machine or prompt word |
 | [`TestRealProgramRefusesAWakeWithNoService`](../internal/adapter/sessionpipe/real_program_test.go) | Answers `ask <harness>:<id> --quiet --text -` with no background service | The wake is recorded as refused with code `no_daemon`, and the next wake is held |
 | [`TestDoctorReadsTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `--version`, `status --json`, `ask status` and `pool --json` | Doctor's version, hooks, sink, pool and send steps read them; the events file step changes once the first event is written; the program's version is the newest one the [tested-versions record](../internal/adapter/capability/tested_versions.go) names |
+| [`TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `ask status` and `pool --json` in each state it can be put in without an account | Doctor's send and pool steps name each state ([table below](#doctor-against-each-state-the-real-program-can-be-put-in)) |
 
-A fifth test needs no program:
+A sixth test needs no program:
 [`TestSessionpipeProgramPinIsTheNewestInspectedVersion`](../internal/adapter/capability/tested_versions_test.go)
 requires the [lockfile](../internal/testsessionpipe/program/package-lock.json)
 to pin exactly the newest inspected version on record, with an integrity hash
@@ -2111,15 +2115,16 @@ and no other package.
 
 The [Sessionpipe program workflow](../.github/workflows/sessionpipe-program.yml)
 installs that pinned version from the lockfile with `npm ci --ignore-scripts`
-and runs the five tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
+and runs the six tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
 request or a push to `main` that changes the adapter, doctor's Sessionpipe
 checks, the tested-versions record, the helper or the workflow, and by hand. It
-is not a required check. A job fails unless all five tests pass by name, so a
-skipped test cannot pass it. Each run also carries two controls that must fail:
+is not a required check. A job fails unless all six tests pass by name, so a
+skipped test cannot pass it. Each run also carries three controls that must fail:
 
 | Control | Why it must fail |
 | --- | --- |
 | No program named, with `LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED` set | A run that lost its program would otherwise skip every test |
+| A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service |
 | The real program's sink added at tier 1 (`LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER=1`, a switch only the helper reads) | The reader must refuse a file above tier 0 from the real program, and doctor must report the sink's tier |
 
 **To move to a newer sessionpipe:** change the version in
@@ -2176,8 +2181,42 @@ What the run showed about the harnesses:
   Autopilot's own session id as `.`. `sessionpipe.session` takes the id as
   sessionpipe writes it, which is what `sessionpipe tail --tier 0 --json` shows.
 
+<a id="doctor-against-each-state-the-real-program-can-be-put-in"></a>
+
+### Doctor against each state the real program can be put in
+
+`TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram` moves the real
+program through these states and runs doctor's steps in each:
+
+| State | How the test reaches it | `send` step | `pool` step |
+| --- | --- | --- | --- |
+| A new home | Nothing | error: asking is off | ok: pool is off |
+| Asking on, no service | `sessionpipe ask on --no-service` | error: background service is not running | ok: pool is off |
+| Asking on, service running | `sessionpipe control run` as a child process | ok: wakes are on | ok: pool is off |
+| Pool on, no account | `sessionpipe pool on`, which the running service answers | ok: wakes are on | warning: listening, no enabled accounts |
+| Pool on, service stopped | The child process is ended | error: background service is not running | error: its listener is down |
+
+The last three need the control service, and run only where
+`LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` is set: the service looks for agent
+programs in the computer's usual folders, outside `PATH`, and would read
+`claude --help` if it found one, so it is not started on a person's machine by
+default. CI sets the variable. When the program is required and the variable is
+missing, the test fails.
+
+The test never runs `sessionpipe ask on` without `--no-service`, `pool on`
+while no service answers, or `ask off`, and neither should a hand run: in
+sessionpipe 0.22.1 the first two install a user service, and `ask off` removes
+the user service when no receiver is paired. A user service belongs to the
+account, not to the scratch home. `pool on` writes its settings block into the scratch home's
+`.claude/settings.json` and opens a listener on a loopback port for as long as
+the child process lives.
+
+Not reachable without an account or a sandbox, so still covered by fixture
+pages only: a pool with ready, limited or failing accounts, and a service that
+cannot be reached through a sandbox.
+
 **Not covered.** A delivered wake, which needs a provider turn. A refusal other
-than `no_daemon`. Sessionpipe's background service, pool states other than off
+than `no_daemon`. Sessionpipe installed as a service, a pool with accounts
 and a receiver. The payloads are fictional and written for the test from the
 shapes above: a real harness may send fields or orders they lack, and no
 harness itself was run. Doctor is checked with Claude Code's hooks only. macOS
