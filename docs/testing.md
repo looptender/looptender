@@ -827,6 +827,20 @@ after [the steps to move to a newer sessionpipe](#sessionpipe-the-real-program-i
 Doctor is not part of the nightly run, since its test requires the pinned
 version.
 
+On 2026-12-30 two manual runs showed both outcomes, with sessionpipe 0.22.1
+published and on record. Neither ran from `main`, so neither could write to the
+issue, and none was opened or changed.
+
+| Run | Commit | `sessionpipe_program` | Overall |
+| --- | --- | --- | --- |
+| [Passing](https://github.com/looptender/looptender/actions/runs/52667047746) | `dfe7d1ed1`, the change | `ok`: installed 0.22.1, tests passed in 13.0 s | `ok` |
+| [Control](https://github.com/looptender/looptender/actions/runs/52667093477) | `2a0ded164`, the change with the reader ignoring `turn.ended`, on a branch since deleted | `drift`: "the real-program tests failed against sessionpipe 0.22.1 (exit 1): TestRealProgramReadsEachHarnessItsFixturesCover, TestRealProgramTierZeroFileReadsAsEachState" | `drift` |
+
+The job itself succeeded both times: the canary reports drift in its summary
+and its issue and does not fail the run. A scheduled run, a version newer than
+the record, and the issue write for a Sessionpipe failure have not been seen on
+GitHub; the last two are covered by the canary's unit tests only.
+
 **Manual runs.** A manual run writes to the issue only from `main` and only with
 `sync_issue` ticked. On any other branch it never does, and it cannot cancel a run
 on `main`.
