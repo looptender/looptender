@@ -32,12 +32,12 @@ func TestViewConfigKeepsOnlyPlainSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"\tfileMode = false\n", "\tautocrlf = true\n", "\tignoreCase = true\n", "\tattributesFile = \"~/attributes\"\n", `	excludesFile = "~/a \"b\"\\c\nd"` + "\n"} {
+	for _, want := range []string{"\tfileMode = false\n", "\tautocrlf = true\n", "\tignoreCase = true\n"} {
 		if !strings.Contains(config, want) {
 			t.Errorf("config %q lacks %q", config, want)
 		}
 	}
-	for _, unwanted := range []string{"filter", "fsmonitor", "hooks", "include", "eol", "extensions"} {
+	for _, unwanted := range []string{"excludes", "attributes", "filter", "fsmonitor", "hooks", "include", "eol", "extensions"} {
 		if strings.Contains(strings.ToLower(config), unwanted) {
 			t.Errorf("config %q carries %s", config, unwanted)
 		}

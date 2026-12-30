@@ -136,6 +136,26 @@ func TestReadThroughAPrivateFolderMatchesTheRepository(t *testing.T) {
 			run(repo, nil, "config", "core.attributesFile", filepath.ToSlash(file))
 			return repo
 		},
+		"excludes file": func(t *testing.T, repo string, run func(string, []string, ...string)) string {
+			if err := os.WriteFile(filepath.Join(repo, "example patterns"), []byte("loose.txt\nexample*\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			run(repo, nil, "config", "core.excludesFile", "example patterns")
+			return repo
+		},
+		"personal patterns": func(t *testing.T, repo string, _ func(string, []string, ...string)) string {
+			dir := t.TempDir()
+			t.Setenv("XDG_CONFIG_HOME", dir)
+			if err := os.Mkdir(filepath.Join(dir, "git"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for name, body := range map[string]string{"ignore": "loose.txt\n", "attributes": "*.txt eol=crlf\n"} {
+				if err := os.WriteFile(filepath.Join(dir, "git", name), []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return repo
+		},
 		"shared objects": func(_ *testing.T, repo string, run func(string, []string, ...string)) string {
 			tree := filepath.Join(filepath.Dir(repo), "shared")
 			run(repo, nil, "clone", "-q", "--shared", repo, tree)

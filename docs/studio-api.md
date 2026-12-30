@@ -1931,7 +1931,10 @@ What the review shows, and what the launch is limited to:
   a folder that does not exist, the file-system monitor, submodule recursion,
   signature display, automatic maintenance and the pager off, so no filter,
   hook or external driver can run; a file a filter such as Git LFS would have
-  expanded is left as its pointer. The coordinator works in a detached
+  expanded is left as its pointer. An edit made in the same second Git last
+  recorded the file, and that keeps its size, can be missed by the clean
+  check: the launch then starts from the base commit and the edit stays where
+  it is, in the project's checkout. The coordinator works in a detached
   worktree of that commit at
   `~/.config/looptender/coordinators/<loop>/worktree`, beside the loop's
   setup folder `…/<loop>/setup`. These sit under `~/.config` (or
