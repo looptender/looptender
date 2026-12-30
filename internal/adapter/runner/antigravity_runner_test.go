@@ -199,9 +199,13 @@ func antigravityStandIn() {
 				} else {
 					send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "cancelled"}})
 				}
-			case "question":
+			case "question", "question-url":
+				form := "form"
+				if mode == "question-url" {
+					form = "url"
+				}
 				send(map[string]any{"id": 8, "method": "elicitation/create", "params": map[string]any{
-					"sessionId": session, "mode": "form", "message": "fictional question",
+					"sessionId": session, "mode": form, "message": "fictional question",
 					"requestedSchema": map[string]any{"type": "object", "properties": map[string]any{"answer": map[string]string{"type": "string"}}}}})
 				cancelled, replied := false, ""
 				for !cancelled || replied == "" {
@@ -507,6 +511,19 @@ func TestAntigravityRunnerHoldsATypedQuestionAcrossRestarts(t *testing.T) {
 		if err != nil || strings.Contains(string(raw), "question") || strings.Contains(string(raw), "answer") {
 			t.Fatalf("%s: %v %s", name, err, raw)
 		}
+	}
+}
+
+func TestAntigravityRunnerEndsAQuestionItCannotHoldAsUnknown(t *testing.T) {
+	w := newAntigravityWorld(t, "question-url", false)
+	w.send(t, "fictional task that needs an answer")
+	waitFor(t, w.a.dir, Finished)
+	obs := w.observe(t)
+	if !unknownError(obs) || obs.DeferredInteraction || obs.State == decide.Idle {
+		t.Fatalf("observation %+v", obs)
+	}
+	if len(w.named(t, "cancel")) != 0 || len(w.named(t, "question-reply")) != 0 {
+		t.Fatalf("answered a question it does not support: %v", w.events(t))
 	}
 }
 
