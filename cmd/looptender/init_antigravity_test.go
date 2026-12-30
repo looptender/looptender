@@ -233,13 +233,14 @@ func TestDoctorReadsAntigravityLoginFromTheExitStatus(t *testing.T) {
 		asked   bool
 		says    string
 	}{
-		"signed in":             {"1.6.5", exit(0), "ok", true, "reports signed in"},
-		"signed out":            {"1.6.5", exit(1), "warning", true, "reports signed out"},
-		"first version with it": {"1.5.28", exit(1), "warning", true, "reports signed out"},
-		"another exit":          {"1.6.5", exit(2), "unavailable", true, loginUnverified},
-		"timed out":             {"1.6.5", context.DeadlineExceeded, "unavailable", true, loginUnverified},
-		"earlier version":       {"1.5.13", exit(1), "unavailable", false, "was not queried"},
-		"unrecognized version":  {"fictional build", exit(1), "unavailable", false, "was not queried"},
+		"signed in, the output agy 1.6.5 prints": {"1.6.5\n", exit(0), "ok", true, "reports signed in"},
+		"signed out":                             {"1.6.5\n", exit(1), "warning", true, "reports signed out"},
+		"first version with it":                  {"1.5.28\n", exit(1), "warning", true, "reports signed out"},
+		"another exit":                           {"1.6.5\n", exit(2), "unavailable", true, loginUnverified},
+		"timed out":                              {"1.6.5\n", context.DeadlineExceeded, "unavailable", true, loginUnverified},
+		"earlier version":                        {"1.5.13\n", exit(1), "unavailable", false, "was not queried"},
+		"a prefixed version is not recognized":   {"agy 1.6.5\n", exit(1), "unavailable", false, "was not queried"},
+		"unrecognized version":                   {"fictional build\n", exit(1), "unavailable", false, "was not queried"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newDoctorFixture(t)
@@ -252,7 +253,7 @@ func TestDoctorReadsAntigravityLoginFromTheExitStatus(t *testing.T) {
 			_, report, _ := f.run(t, func(_ context.Context, _ string, args []string, _ map[string]string, _ string) ([]byte, error) {
 				switch strings.Join(args, " ") {
 				case "--version":
-					return []byte(tc.version + "\n"), nil
+					return []byte(tc.version), nil
 				case "login --status":
 					asked = true
 					return []byte(doctorPrivate), tc.login
