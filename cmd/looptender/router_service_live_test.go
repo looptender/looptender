@@ -61,9 +61,14 @@ func (l liveRouter) must(binary string, args ...string) routerServiceReport {
 
 func (l liveRouter) pid(rep routerServiceReport) int {
 	l.t.Helper()
-	command, pattern := []string{"launchctl", "print", "gui/" + strconv.Itoa(os.Getuid()) + "/" + rep.Front.Label}, `(?m)^\s*pid = (\d+)$`
+	return l.pidOf(rep.Front.Label)
+}
+
+func (l liveRouter) pidOf(label string) int {
+	l.t.Helper()
+	command, pattern := []string{"launchctl", "print", "gui/" + strconv.Itoa(os.Getuid()) + "/" + label}, `(?m)^\s*pid = (\d+)$`
 	if runtime.GOOS == "linux" {
-		command, pattern = []string{"systemctl", "--user", "show", "--property=MainPID", rep.Front.Label}, `(?m)^MainPID=([1-9]\d*)$`
+		command, pattern = []string{"systemctl", "--user", "show", "--property=MainPID", label}, `(?m)^MainPID=([1-9]\d*)$`
 	}
 	for range 400 {
 		out, _ := exec.Command(command[0], command[1:]...).Output()
@@ -73,8 +78,61 @@ func (l liveRouter) pid(rep routerServiceReport) int {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	l.t.Fatal("the front's service has no process")
+	l.t.Fatalf("%s has no process", label)
 	return 0
+}
+
+func (l liveRouter) runs(binary, what string, rep routerServiceReport) string {
+	l.t.Helper()
+	want, state := serviceBinaryDigest(l.t.Context(), binary)
+	if state != "available" {
+		l.t.Fatalf("%s: %s", binary, state)
+	}
+	var pids []string
+	for _, label := range []string{rep.Core.Label, rep.Front.Label} {
+		pid := l.pidOf(label)
+		image := linuxProcessProgram(pid)
+		path, _ := os.Readlink(image)
+		got, state := serviceBinaryDigest(l.t.Context(), image)
+		if state != "available" || got != want {
+			l.t.Errorf("%s: %s, process %d, runs %s (%s), which is not the program of %s", what, label, pid, path, state, binary)
+		}
+		pids = append(pids, strconv.Itoa(pid))
+	}
+	l.t.Logf("%s: router and front are processes %s", what, strings.Join(pids, " and "))
+	return strings.Join(pids, " ")
+}
+
+func (l liveRouter) replacedAtTheSamePath(binary, base string, rep routerServiceReport) {
+	l.t.Helper()
+	program := filepath.Join(base, "bin", "looptender")
+	if err := os.Mkdir(filepath.Dir(program), 0o700); err != nil {
+		l.t.Fatal(err)
+	}
+	content, err := os.ReadFile(binary)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	before := ""
+	for _, version := range []string{"one", "two"} {
+		if err := os.WriteFile(program+".new", append(content, version...), 0o700); err != nil {
+			l.t.Fatal(err)
+		}
+		if err := os.Rename(program+".new", program); err != nil {
+			l.t.Fatal(err)
+		}
+		l.must(program, "install")
+		l.comesUp("version " + version + " at one path")
+		now := l.runs(program, "version "+version+" at one path", rep)
+		if now == before {
+			l.t.Errorf("version %s: the same processes run", version)
+		}
+		before = now
+	}
+	l.must(program, "install")
+	if now := l.runs(program, "the same version at one path", rep); now != before {
+		l.t.Errorf("an install that changes nothing started them again: %s, then %s", before, now)
+	}
 }
 
 func (l liveRouter) freeWithin(d time.Duration, free func(int) bool) bool {
@@ -280,8 +338,18 @@ func TestLiveServiceManagerHoldsThePort(t *testing.T) {
 		t.Errorf("status: %+v", rep)
 	}
 
+	running := ""
+	if runtime.GOOS == "linux" {
+		running = l.runs(binary, "over an earlier version", rep)
+	}
+
 	l.reinstall(binary, "the same install at once", rep)
 	l.comesUp("after the same install at once")
+	if runtime.GOOS == "linux" {
+		if now := l.runs(binary, "after the same install at once", rep); now != running {
+			t.Errorf("an install that changes nothing started them again: %s, then %s", running, now)
+		}
+	}
 
 	for round := range 2 {
 		if err := syscall.Kill(l.pid(rep), syscall.SIGKILL); err != nil {
@@ -321,6 +389,9 @@ func TestLiveServiceManagerHoldsThePort(t *testing.T) {
 	l.comesUp("after the same install again")
 	if rep = l.must(binary, "status"); rep.PortHeld != "service_manager" || rep.FrontPort != "own" {
 		t.Errorf("status after the same install again: %+v", rep)
+	}
+	if runtime.GOOS == "linux" {
+		l.replacedAtTheSamePath(binary, base, rep)
 	}
 	l.must(binary, "remove")
 	if !l.freeWithin(15*time.Second, loopbackPortFree) {
