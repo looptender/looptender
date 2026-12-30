@@ -432,6 +432,10 @@ func observedReason(o Observation) string {
 		s = "working"
 	case o.State == Idle && o.Background > 0:
 		s = "between turns, with background work running"
+	case o.State == Idle && o.ActiveChildren > 0:
+		s = "between turns, with child work running"
+	case o.State == Idle && o.ChildrenUnverified:
+		s = "between turns, with child work unverified"
 	case o.State == Idle:
 		s = "between turns"
 	default:
