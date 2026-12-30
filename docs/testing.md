@@ -2107,6 +2107,7 @@ never read or written. Node must be on `PATH`.
 | [`TestRealProgramDeliversAWakeToAStandInAgent`](../internal/adapter/sessionpipe/real_program_test.go) | Answers the same command with its control service running, for a session of a [stand-in agent program](#a-wake-delivered-to-a-stand-in-agent) | A session written to a moment ago: refused with code `harness`, no turn started, the next wake held. The same session once idle: the stand-in runs one turn that starts with the wake text, the wake is recorded as answered, and the next wake is not held |
 | [`TestRealProgramHoldsASecondWakeWhileTheFirstIsAnswered`](../internal/adapter/sessionpipe/real_program_test.go) | Delivers a wake to the stand-in agent, which is kept answering | While the first wake is answered its record says delivering and a second wake is not started, so the stand-in gets one turn; once it answers, the record says answered and nothing is pending ([below](#a-second-wake-while-the-first-is-answered)) |
 | [`TestACheckWakesAnIdleSessionThroughTheRealSessionpipeProgram`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers the wake one `tick` of a waking loop sends, to the stand-in agent | The whole path from a check to the agent ([below](#a-check-that-wakes-a-session-end-to-end)) |
+| [`TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers that wake to a stand-in agent that fires the session's own hooks, and writes their events | Working during the turn, then gone and held ([below](#a-woken-turn-that-fires-the-sessions-own-hooks)) |
 | [`TestDoctorReadsTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `--version`, `status --json`, `ask status` and `pool --json` | Doctor's version, hooks, sink, pool and send steps read them; the events file step changes once the first event is written; the program's version is the newest one the [tested-versions record](../internal/adapter/capability/tested_versions.go) names |
 | [`TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `ask status` and `pool --json` in each state it can be put in without an account | Doctor's send and pool steps name each state ([table below](#doctor-against-each-state-the-real-program-can-be-put-in)) |
 
@@ -2269,9 +2270,35 @@ and its control service delivers to the stand-in agent.
 Mutations that fail it: `status` printing no `wake:` line, and the service
 variable missing where the program is required.
 
-Not covered: the session's own events during the woken turn (the stand-in
-fires no hooks, so the tier-0 file still reads idle), a daemon instead of
-`tick`, and idle spacing between wakes.
+Not covered: a daemon instead of `tick`, and idle spacing between wakes. In
+this test the stand-in fires no hooks, so the tier-0 file still reads idle;
+the [next test](#a-woken-turn-that-fires-the-sessions-own-hooks) covers the
+session's own events during the woken turn.
+
+<a id="a-woken-turn-that-fires-the-sessions-own-hooks"></a>
+
+### A woken turn that fires the session's own hooks
+
+`TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded` is the same loop, with
+the stand-in agent told to run sessionpipe's own hook program during its turn,
+in the order sessionpipe's recorded `codex exec` payloads have: `SessionStart`
+with source `resume`, `UserPromptSubmit`, then, once it answers, `Stop` and
+`SessionEnd`. The real program writes each to the tier-0 file.
+
+| Step | What is checked |
+| --- | --- |
+| One `tick`, the session idle | The check wakes it; the stand-in runs one turn |
+| A `tick` while the stand-in answers | The check reads working and sends nothing |
+| The stand-in answers and its session ends | The next `tick` holds the loop for a person, "target gone", and sends nothing |
+| A person's `resume`, the session not started again | The next `tick` holds the loop again; the stand-in has still run one turn |
+
+So a session whose woken turn ends the session takes one wake. The hook
+payloads are fictional and the order is taken from recordings of `codex exec`,
+not of `codex exec resume`; one real Codex turn woken through sessionpipe
+would confirm it, and none was run.
+
+Mutation that fails it: the stand-in told to fire no hooks (no second
+`session.started` is written).
 
 <a id="doctor-against-each-state-the-real-program-can-be-put-in"></a>
 
