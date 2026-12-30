@@ -1712,6 +1712,25 @@ When the loop is on a fallback and the primary's switch-back probe is refused or
 - **Visibility:** `looptender status` prints a `provider:` line and `status --json` includes `providerRestriction` whenever the active route's provider is restricted or `provider-restrictions.json` is unreadable.
 - **Which account was refused (from v0.7.0):** when the refused route states its `account`, the record keeps it. The `provider:` line adds `refused on account <name>`, `providerRestriction` gains `account` and `accountLabel`, and the `await_user` report of every loop it holds carries the account's catalog ID as `account`. The account is kept in `account-holds.json`, not in `provider-restrictions.json`, because an earlier release refuses a file with a field it does not know. A route that states no account names none. The hold still covers the whole provider.
 
+#### Holding only the refused account
+
+**From v0.7.0, fixture-tested only.** Most refusals carry no field that says whether they are about one account's plan or about the person: a bare HTTP 403, `permission_error`, `permission_denied`, `forbidden` and `oauth_org_not_allowed` can be either. They hold the whole provider. After reading the provider's message in the refused session, a person can replace that hold with a hold on the refused account alone, from an ordinary terminal outside BB and supervised sessions:
+
+1. `looptender accounts narrow-restriction --provider <provider>` shows the account, the structured signal and the command that applies it. It changes nothing.
+2. The same command with `--account <id>` applies it, only if that is still the refused account.
+3. `looptender resume` for the held loops on other accounts.
+
+The account is then held [as for a plan or billing refusal](#a-plan-or-billing-refusal-holds-one-account): its loops hold for a person, never move by themselves, and `accounts clear-hold` clears it. `status` says a person narrowed it. No setting, agent or timer narrows a hold.
+
+It is refused, and the provider stays held, when:
+
+- a restricted turn seen while the restriction stood also carried `account_on_hold` or a policy block;
+- a second account, or a route that states no account, was also refused while the restriction stood (`status` then says `and at least one other route`);
+- the refused route stated no `account`;
+- either record cannot be read.
+
+A later refused turn is judged afresh: unless it is a plain `billing_error`, it holds the whole provider again, including a turn that was already running on the held account when the hold was narrowed.
+
 #### A plan or billing refusal holds one account
 
 **From v0.7.0, fixture-tested only.** No provider's real answer has been captured. A plan or billing refusal is still `restricted`: the loop that saw it holds at once, it is never a limit, and it never causes a handoff, a retry or a probe. What changes is how far the hold reaches.
@@ -1723,7 +1742,7 @@ The hold covers one account, instead of the whole provider, only when all of the
 - nothing else on that turn names a wider restriction or a policy block, such as HTTP 403 or `account_on_hold`;
 - the code was not mapped by a person's own [agent definition](configuration.md).
 
-Everything else that is `restricted` holds the whole provider, as above. To let a plan or billing refusal hold one account, state the `account` on the route.
+Everything else that is `restricted` holds the whole provider, as above, until a person clears it or [holds only the refused account](#holding-only-the-refused-account). To let a plan or billing refusal hold one account, state the `account` on the route.
 
 - **Held:** the loop that saw the refusal, and on their next check all loops whose current route states the same account. They hold for a person (`await_user`, reason `account held: the provider refused it for a plan or billing reason`, `hold: account_held` in the report) and send nothing. They do not move to their other routes, even healthy ones; `retarget` is a move a person makes.
 - **Skipped:** routes that state the held account, as fallback candidates, for switch-back, for scheduled probes and for a person's move.
