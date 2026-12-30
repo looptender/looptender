@@ -138,3 +138,62 @@ func TestRealProgramDeliversAWakeToAStandInAgent(t *testing.T) {
 		t.Errorf("after a delivered wake the next one is held (%s, %s), want it not held", outcome, code)
 	}
 }
+
+func TestRealProgramHoldsASecondWakeWhileTheFirstIsAnswered(t *testing.T) {
+	standIn := testsessionpipe.BuildStandIn(t)
+	lab := testsessionpipe.StartFor(t, testsessionpipe.StandInHarness, testsessionpipe.SessionID)
+	if !lab.ServiceAllowed() {
+		if os.Getenv(testsessionpipe.RequiredEnv) != "" {
+			t.Fatalf("%s is set but %s is not, so a wake sent while another is answered was not checked", testsessionpipe.RequiredEnv, testsessionpipe.ServiceEnv)
+		}
+		t.Skipf("set %s to run sessionpipe's control service in the scratch home and deliver a wake through it", testsessionpipe.ServiceEnv)
+	}
+	standIn.Join(lab)
+	lab.Run("ask", "on", "--no-service")
+	lab.StartService()
+	target := config.Sessionpipe{Session: lab.Session, EventsFile: lab.EventsFile, Send: config.SessionpipeSendWakeOnly, CLI: lab.Program}
+	dir := t.TempDir()
+	release := standIn.Hold()
+
+	a := New(target, dir)
+	a.ackWindow = 2 * time.Second
+	if err := a.Send(t.Context(), "Fictional first wake", adapter.ModeAuto); err != nil {
+		t.Fatalf("the first wake through sessionpipe %s ended as %v, want it under way", lab.Version, err)
+	}
+	standIn.WaitForTurns(1)
+	if _, pending := PendingWake(dir, time.Now()); !pending {
+		t.Fatalf("while the stand-in agent is still answering, the first wake is not pending")
+	}
+	if rec, ok := a.loadAsk(); !ok || rec.Outcome != "delivering" {
+		t.Fatalf("while the stand-in agent is still answering, the wake's record is %+v (read %v), want delivering", rec, ok)
+	}
+
+	b := New(target, dir)
+	b.ackWindow = 2 * time.Second
+	err := b.Send(t.Context(), "Fictional second wake", adapter.ModeAuto)
+	var held adapter.ErrNotStarted
+	if !errors.As(err, &held) || !strings.Contains(held.Reason, "previous wake") {
+		t.Fatalf("a second wake while the first is answered ended as %v, want it not started because of the previous wake", err)
+	}
+	time.Sleep(time.Second)
+	if got := standIn.Received(); len(got) != 1 || !strings.HasPrefix(got[0].Prompt, "Fictional first wake") {
+		t.Fatalf("the stand-in agent received %+v, want only the first wake", got)
+	}
+
+	release()
+	for until := time.Now().Add(time.Minute); ; time.Sleep(100 * time.Millisecond) {
+		rec, ok := a.loadAsk()
+		if ok && rec.Outcome == "answered" {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatalf("a minute after the stand-in agent answered, the wake's record is %+v (read %v), want answered", rec, ok)
+		}
+	}
+	if _, pending := PendingWake(dir, time.Now()); pending {
+		t.Errorf("after the answer the wake is still pending")
+	}
+	if got := standIn.Received(); len(got) != 1 {
+		t.Errorf("the stand-in agent ran %d turns, want one", len(got))
+	}
+}

@@ -83,7 +83,7 @@ jobs:
         env:
           LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED: "1"
           LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE: "1"
-          CI_GO_EXPECT_PASS: TestRealProgramTierZeroFileReadsAsEachState TestRealProgramReadsEachHarnessItsFixturesCover TestRealProgramRefusesAWakeWithNoService TestRealProgramDeliversAWakeToAStandInAgent TestDoctorReadsTheRealSessionpipeProgram TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram TestSessionpipeProgramPinIsTheNewestInspectedVersion
+          CI_GO_EXPECT_PASS: TestRealProgramTierZeroFileReadsAsEachState TestRealProgramReadsEachHarnessItsFixturesCover TestRealProgramRefusesAWakeWithNoService TestRealProgramDeliversAWakeToAStandInAgent TestRealProgramHoldsASecondWakeWhileTheFirstIsAnswered TestDoctorReadsTheRealSessionpipeProgram TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram TestSessionpipeProgramPinIsTheNewestInspectedVersion
           PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
         run: |
           "$PYTHON" scripts/ci-go-test-ran.py go test -v -count=1 -timeout=10m ./internal/adapter/sessionpipe ./internal/adapter/capability ./cmd/looptender -run '^(TestRealProgram|TestDoctorReadsTheRealSessionpipeProgram$|TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram$|TestSessionpipeProgramPinIsTheNewestInspectedVersion$)'
@@ -115,12 +115,13 @@ jobs:
           fi
           grep -F 'the states that need sessionpipe'"'"'s control service were not checked' "$log"
           wake="$RUNNER_TEMP/control-no-service-wake.log"
-          if go test -count=1 -timeout=10m ./internal/adapter/sessionpipe -run '^TestRealProgramDeliversAWakeToAStandInAgent$' > "$wake" 2>&1; then
+          if go test -count=1 -timeout=10m ./internal/adapter/sessionpipe -run '^(TestRealProgramDeliversAWakeToAStandInAgent|TestRealProgramHoldsASecondWakeWhileTheFirstIsAnswered)$' > "$wake" 2>&1; then
             cat "$wake"
             echo "The control passed: a wake delivered through the control service could be skipped unnoticed."
             exit 1
           fi
           grep -F 'a wake delivered through sessionpipe'"'"'s control service was not checked' "$wake"
+          grep -F 'a wake sent while another is answered was not checked' "$wake"
       - name: Control, the real program writing a tier-1 file, where the reader and doctor tests fail
         shell: bash
         env:
