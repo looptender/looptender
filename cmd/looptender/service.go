@@ -135,6 +135,7 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 			_, recorded, err := readServicePlan(h, dir)
 			return refuseServicePath(e, p, path, recorded && err == nil, args, *asJSON)
 		}
+		folders.warnArguments(e, "service", cfg)
 		if !folders.project {
 			e.errf("service: warning: %s %s", serviceNoProject, serviceNoProjectFix)
 		}

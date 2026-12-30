@@ -185,7 +185,7 @@ Nothing is reported, sent, held or moved because of it, and no decision reads it
 
 ### When the configuration file is unavailable
 
-Stop a loop and its daemon or service before renaming or moving its configuration file. Update the service or scheduler's path before starting supervision again.
+Stop a loop and its daemon or service before renaming or moving its configuration file. To move it to another folder, use [`looptender config move`](configuration.md#moving-a-configuration), which copies it and keeps the old file. Update the service or scheduler's path before starting supervision again.
 
 A running daemon retains its last successfully loaded configuration. If a source file is absent, unreadable or no longer a regular file, it may use that configuration **only to carry out a saved stop**. It cannot observe for an ordinary check, send a continue, probe a route or hand off from it. At least one previously present source must be unavailable, and every other readable source must still match the saved snapshot. A changed readable primary cannot qualify because its old fallback file disappeared. A readable file with invalid content, including one over the size limit, does not qualify. Eligibility is checked again under the tick lock immediately before using the retained configuration; a restored source requires a normal reload. The tick lock, ownership lease, transfer binding and shared session claim still apply. A session reused by hand without another loop claiming it can therefore be stopped; the daemon cannot discover a new target in a file it cannot read.
 

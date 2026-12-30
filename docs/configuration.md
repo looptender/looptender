@@ -36,6 +36,37 @@ loop:
   daemon: {interval: 5m, control_poll: 2s}
 ```
 
+### Where the configuration may live
+
+From v0.7.0. When a route's agent runs in a sandbox that may write some folders, the loop's configuration must be outside them. This covers the configuration file, its fallbacks file and, for a loop that follows it, the standard route list. `init` already puts them in your user configuration directory.
+
+| Route | Folders that count |
+| --- | --- |
+| Codex with `sandbox: workspace-write`, also when `extra_args` sets it | its working folder, `writable_roots`, `--add-dir` and `--cd` folders, and the temporary folders (`$TMPDIR` and `/tmp`) |
+| Antigravity with `sandbox: true` | its working folder and `add_dir` |
+| Codex lanes | the loop's lane folders |
+
+`service install`, `start` and a daemon that starts refuse such a location. The message ends with the command to run: `looptender config move`, or `looptender routes own` for the standard route list, which gives the loop its own copy. A daemon that is already running goes on, and `tick` still runs its check. Both note it in the run record, and `status` and `doctor` (`config.location`) warn.
+
+It is only a warning when:
+
+- the file is the prompt file;
+- the configuration does not say whether the agent may write there: a Codex route with no `sandbox` or with settings that disagree, or a BB thread whose project holds the file;
+- the agent may write every usual folder for these files, for example when its working folder is your home folder. Name a smaller working folder;
+- the standard route list gives this loop no route to copy.
+
+A route without a sandbox, or with a read-only one, is not checked. A sandbox mode or folders that Codex gets from a profile (`--profile` or `-p`), a permission profile or its own `config.toml` are not seen. Links are followed. The check compares locations; it does not read file permissions.
+
+### Moving a configuration
+
+```sh
+looptender config move -c /private/example-app/loop/looptender.yaml --to /private/example-loops/example-app
+```
+
+This copies the configuration, and its fallbacks file, prompt file and prompt policy record when they are beside it or in a folder the sandboxed agent may write. Relative paths in the copies become absolute, so they still name the same files; comments are kept, but the layout of the YAML can change. The copy must read the same as the original, or nothing is changed. The state directory stays where it is.
+
+The loop registry then names the new file, and the command prints the new `-c` path. It changes no loop control, and it can be run from any terminal. The old files are kept. A running daemon, a service, a scheduler entry, a script or the BB plugin's `configs` setting uses the old path until you change it; for an installed service the command prints how to replace it. `--json` prints the result as one object.
+
 ## loop
 
 | Field | Required | Meaning |

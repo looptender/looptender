@@ -664,3 +664,47 @@ func TestInitDoesNotWriteAProgramFromTheProject(t *testing.T) {
 		}
 	}
 }
+
+func TestConfiguredCommandsAndTheirArguments(t *testing.T) {
+	f, project := newServicePathFixture(t, false)
+	inside, beside := filepath.Join(project, "bin"), filepath.Join(f.f.dir, "bin")
+	for _, dir := range []string{inside, beside} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(dir, "tool"), "#!/bin/sh\nexit 0\n", 0o700)
+	}
+	raw, err := os.ReadFile(f.f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused, warned := "the configured program", "warning: the file"
+	for _, tc := range []struct{ command, want string }{
+		{"[./example-project/bin/tool]", refused},
+		{"[example-project/bin/tool]", refused},
+		{"[./bin/tool]", ""},
+		{"[bin/tool]", ""},
+		{"[sh, " + inside + "/tool]", warned},
+		{"[sh, example-project/bin/tool]", warned},
+		{"[sh, " + beside + "/tool]", ""},
+		{"[sh, " + inside + "/not-there]", ""},
+		{"[sh, " + project + "]", ""},
+	} {
+		for _, key := range []string{"network: {command: ", "yield: {busy_command: "} {
+			write(t, f.f.cfg, strings.Replace(string(raw), "\nloop:\n", "\nloop:\n  "+key+tc.command+"}\n", 1), 0o600)
+			code, _, errs := f.call(t, "install", "--dry-run")
+			if (code == exitFailed) != (tc.want == refused) || !strings.Contains(errs, tc.want) || tc.want == "" && errs != "" {
+				t.Errorf("%s%s: %d %s", key, tc.command, code, errs)
+			}
+			cfg, err := config.Load(f.f.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var r doctorReport
+			doctorConfiguredPrograms(&r, cfg)
+			if want := map[string]int{refused: 1, warned: 1}[tc.want]; len(r.Checks) != want || want == 1 && r.Checks[0].Status != "warning" {
+				t.Errorf("doctor %s%s: %+v", key, tc.command, r.Checks)
+			}
+		}
+	}
+}

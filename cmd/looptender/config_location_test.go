@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/registry"
@@ -43,6 +44,12 @@ func newLocationFixture(t *testing.T) locationFixture {
 			t.Fatal(err)
 		}
 	}
+	programs := filepath.Join(home, "programs")
+	if err := os.MkdirAll(programs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(programs, "codex"), "#!/bin/sh\nexit 1\n", 0o700)
+	t.Setenv("PATH", programs+":/usr/bin:/bin")
 	return f
 }
 
@@ -119,7 +126,9 @@ func TestStartAndDaemonRefuseTheConfigurationAndTheCommandFixesIt(t *testing.T) 
 	}
 	e := func() (env, *bytes.Buffer, *bytes.Buffer) {
 		var out, errs bytes.Buffer
-		return env{context.Background(), &out, &errs}, &out, &errs
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		t.Cleanup(cancel)
+		return env{ctx, &out, &errs}, &out, &errs
 	}
 	for _, background := range []bool{false, true} {
 		run, _, errs := e()
