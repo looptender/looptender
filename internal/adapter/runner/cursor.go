@@ -244,6 +244,8 @@ var publishCursorVersion = func(path string, b []byte) error {
 	return snapshot.WriteFileAtomic(path, b, 0o600, false)
 }
 
+var errCursorResetIncomplete = errors.New("cursor: a session reset on this target did not finish, so its saved conversation is still there; run looptender session reset again")
+
 func (c *Cursor) resetOwned() (bool, error) {
 	st, err := c.dir.statusWithOutputLimit(c.spec.MaxOutput)
 	if err != nil {
@@ -262,7 +264,14 @@ func (c *Cursor) sessionReset(st Status) (bool, error) {
 	if st.Phase == NeverRun || st.Phase == Running {
 		return false, nil
 	}
-	return c.dir.sessionWasReset(st.Record)
+	reset, err := c.dir.sessionWasReset(st.Record)
+	if err != nil || !reset {
+		return false, err
+	}
+	if _, err := os.Lstat(c.dir.path("session")); !errors.Is(err, os.ErrNotExist) {
+		return false, errCursorResetIncomplete
+	}
+	return true, nil
 }
 
 func (c *Cursor) Observe(ctx context.Context) (decide.Observation, error) {
@@ -342,6 +351,9 @@ func (c *Cursor) sendOwned(ctx context.Context, prompt string, mode adapter.Mode
 		return notSpawned{err}
 	}
 	reset, err := c.sessionReset(st)
+	if errors.Is(err, errCursorResetIncomplete) {
+		return adapter.ErrNotStarted{Reason: err.Error()}
+	}
 	if err != nil {
 		return err
 	}

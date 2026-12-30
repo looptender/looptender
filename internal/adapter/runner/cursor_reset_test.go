@@ -142,3 +142,54 @@ func TestCursorResetRefusesWhileATurnRuns(t *testing.T) {
 		t.Fatalf("saved session %q %v", saved, err)
 	}
 }
+
+func TestCursorResetThatCouldNotRemoveTheSessionIsRefusedUntilItIsRunAgain(t *testing.T) {
+	ctx := context.Background()
+	c, capture, _ := cursorFixture(t, cursorSuccess, "0", false)
+	rebuilt := func() *Cursor { return NewCursor(c.cfg, string(c.dir)) }
+	if err := c.Send(ctx, "fictional task", adapter.ModeAuto); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, c.dir, Finished)
+	if obs, err := rebuilt().Observe(ctx); err != nil || obs.State != decide.Idle {
+		t.Fatalf("first turn: %+v %v", obs, err)
+	}
+	if err := os.Remove(capture); err != nil {
+		t.Fatal(err)
+	}
+	original := removeResetSession
+	t.Cleanup(func() { removeResetSession = original })
+	removeResetSession = func(string) error { return os.ErrPermission }
+	if _, err := rebuilt().ResetSession(); err == nil {
+		t.Fatal("a reset that removed nothing reported success")
+	}
+	if saved, err := c.dir.InspectSession(); err != nil || saved != cursorSession {
+		t.Fatalf("saved session %q %v", saved, err)
+	}
+	for i := 0; i < 2; i++ {
+		if obs, err := rebuilt().Observe(ctx); !errors.Is(err, errCursorResetIncomplete) || obs.State != decide.Unknown || obs.ErrorClass != decide.ErrUnknown {
+			t.Fatalf("check on an unfinished reset: %+v %v", obs, err)
+		}
+		var notStarted adapter.ErrNotStarted
+		if err := rebuilt().Send(ctx, "fictional new start", adapter.ModeAuto); !errors.As(err, &notStarted) || notStarted.Reason != errCursorResetIncomplete.Error() {
+			t.Fatalf("send on an unfinished reset: %v", err)
+		}
+		if _, err := os.Stat(capture); !os.IsNotExist(err) {
+			t.Fatal("a turn started on an unfinished reset")
+		}
+	}
+	removeResetSession = original
+	if had, err := rebuilt().ResetSession(); !had || err != nil {
+		t.Fatalf("second reset: %v %v", had, err)
+	}
+	if obs, err := rebuilt().Observe(ctx); err != nil || obs.State != decide.Idle {
+		t.Fatalf("check after the finished reset: %+v %v", obs, err)
+	}
+	if err := rebuilt().Send(ctx, "fictional new start", adapter.ModeAuto); err != nil {
+		t.Fatal(err)
+	}
+	if got := readCursorCapture(t, capture).Args; !reflect.DeepEqual(got, cursorTestArgs(false)) {
+		t.Fatalf("the turn after the finished reset resumed a session: %q", got)
+	}
+	waitFor(t, c.dir, Finished)
+}
