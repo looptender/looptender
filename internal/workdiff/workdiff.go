@@ -329,7 +329,11 @@ func Read(ctx context.Context, worktree string, opts Options) (Result, error) {
 		}
 	}
 
-	view, err := gitexec.OpenView(tctx, resolvedWT, func(args ...string) (string, error) {
+	view, err := gitexec.OpenView(tctx, resolvedWT, func(v *gitexec.View, args ...string) (string, error) {
+		if v != nil {
+			out, _, err := runGitWith(tctx, v.Env, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, args...)
+			return string(out), err
+		}
 		out, truncated, err := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, args...)
 		if err == nil && truncated {
 			err = ErrUnavailable

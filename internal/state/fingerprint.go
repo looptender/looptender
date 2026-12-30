@@ -411,7 +411,12 @@ func treeDigest(ctx context.Context, tree string) (string, error) {
 }
 
 func openView(ctx context.Context, tree string) (*gitexec.View, error) {
-	return gitexec.OpenView(ctx, tree, func(args ...string) (string, error) { return git(ctx, tree, args...) })
+	return gitexec.OpenView(ctx, tree, func(v *gitexec.View, args ...string) (string, error) {
+		if v != nil {
+			return gitView(ctx, tree, v, args...)
+		}
+		return git(ctx, tree, args...)
+	})
 }
 
 func gitStatus(ctx context.Context, tree string, view *gitexec.View, untracked string) (string, error) {

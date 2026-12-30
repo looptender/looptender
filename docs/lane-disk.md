@@ -84,8 +84,11 @@ branch:
   changes. The branch and its commits stay in the repository. The worktree is
   removed through the loop's configured progress repository, not a path the
   request names. Repository hooks, file-system monitors and content filters
-  are not used, so a touched Git LFS file may count as changed and keep its
-  worktree. Git keeps a worktree with a checked-out submodule;
+  are not used, so Git keeps a worktree with Git LFS files, or files of another
+  content filter, that were touched, or checked out in the last second of a
+  `git worktree add`, until a `git status` in it has refreshed its index. The
+  inventory can count no changes in such a worktree; the result says it was
+  kept. Git keeps a worktree with a checked-out submodule;
 - a cache directory, after checking again that it is a real directory named
   `gocache`, `npm-cache` or `pip-cache` in a lane's thread storage.
 

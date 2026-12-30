@@ -1580,8 +1580,11 @@ Rules for `work/<key>/lanes/<lane>/diff`:
   count (200 files, setting `filesTruncated: true` and `omittedFiles` when cut).
   Working files are compared through a short-lived private Git folder of
   Looptender's own, so repository hooks, file-system monitors, content filters
-  and external diff settings are not used. A submodule's recorded commit is shown when it
-  changes; uncommitted changes inside a submodule are not.
+  and external diff settings are not used. A filtered file (Git LFS, for
+  example) is shown as changed only when its size or time differs from what
+  Git recorded at checkout; its diff then shows the file's content, not the
+  filter's result. A submodule's recorded commit is shown when it changes;
+  uncommitted changes inside a submodule are not.
 - **Symlink and path containment.** The lane's worktree path must stay inside
   the lane's own directory (`native-lanes/<lane>`), must not traverse a
   symlink, and must match `git rev-parse --show-toplevel`; containment

@@ -75,6 +75,17 @@ func TestReadingProgressWritesNothingInTheRepository(t *testing.T) {
 	}
 }
 
+func writeInfo(t *testing.T, repo, name, body string) {
+	t.Helper()
+	dir := filepath.Join(repo, ".git", "info")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestReadThroughAPrivateFolderMatchesTheRepository(t *testing.T) {
 	kinds := map[string]func(t *testing.T, repo string, run func(string, []string, ...string)) string{
 		"plain": func(_ *testing.T, repo string, _ func(string, []string, ...string)) string { return repo },
@@ -95,6 +106,35 @@ func TestReadThroughAPrivateFolderMatchesTheRepository(t *testing.T) {
 			run(repo, nil, "worktree", "add", "-q", "-b", "example-lane", tree)
 			run(tree, nil, "update-index", "--split-index")
 			return tree
+		},
+		"own excludes": func(t *testing.T, repo string, _ func(string, []string, ...string)) string {
+			writeInfo(t, repo, "exclude", "loose.txt\n")
+			return repo
+		},
+		"linked excludes": func(t *testing.T, repo string, _ func(string, []string, ...string)) string {
+			target, link := filepath.Join(filepath.Dir(repo), "patterns"), filepath.Join(repo, ".git", "info", "exclude")
+			if err := os.WriteFile(target, []byte("loose.txt\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_ = os.Remove(link)
+			if err := os.Symlink(target, link); err != nil {
+				t.Skip("symbolic links are not available")
+			}
+			return repo
+		},
+		"own attributes": func(t *testing.T, repo string, run func(string, []string, ...string)) string {
+			tree := filepath.Join(filepath.Dir(repo), "example-lane")
+			run(repo, nil, "worktree", "add", "-q", "--detach", tree)
+			writeInfo(t, repo, "attributes", "*.txt eol=crlf\n")
+			return tree
+		},
+		"attributes file": func(t *testing.T, repo string, run func(string, []string, ...string)) string {
+			file := filepath.Join(filepath.Dir(repo), "attributes")
+			if err := os.WriteFile(file, []byte("*.txt eol=crlf\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			run(repo, nil, "config", "core.attributesFile", filepath.ToSlash(file))
+			return repo
 		},
 		"shared objects": func(_ *testing.T, repo string, run func(string, []string, ...string)) string {
 			tree := filepath.Join(filepath.Dir(repo), "shared")
