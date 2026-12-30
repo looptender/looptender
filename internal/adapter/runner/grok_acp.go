@@ -278,7 +278,7 @@ func ExchangeGrokACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, 
 	if ctx == nil || r == nil || w == nil || checkpoint == nil {
 		return fail("configuration")
 	}
-	if _, err := acpOpenSessionFrame(saved, cwd); err != nil {
+	if _, err := acpOpenSessionFrame(saved, cwd, false); err != nil {
 		return fail("configuration")
 	}
 	promptSession := saved

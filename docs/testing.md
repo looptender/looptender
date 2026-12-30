@@ -1832,6 +1832,8 @@ The registered [detached runner](antigravity.md#detached-runner) has native fixt
 
 The [saved interaction hold](antigravity.md#saved-interaction-hold) has runner, decision and supervisor fixtures. A fictional permission exchange checks the on-disk records from its writer before the prompt and cancellation frames. Reconstructed readers then verify that a restarted exchange cannot reserve a second prompt, and that every refusal leaves file names and bytes unchanged and echoes no content, path or identity. Concurrent reservations admit one prompt, evidence without its own reservation is refused while another identity reserves, and saves succeed while readers hold every existing record open. No fixture places a reader between a record's publication and the removal of its temporary name; on Windows that window is reached only by chance in the concurrent cases, which tolerate a leftover temporary file there and fail on one elsewhere. Supervisor ticks rebuild a stand-in adapter over the real records each time: the awaiting-user hold is saved before the progress fingerprint in the default configuration, repeated restarts neither observe nor send, an explicit resume is not held again once adopted, and a simulated adoption failure costs one more resume instead of losing the hold. Stop, pause, dry runs, an unsaved hold and holds owned by other rules are table cases. The runner cases, including the open-reader and concurrency fixtures, run in the native Windows runner job as well as the macOS/Linux suite; the supervisor cases run on macOS/Linux only, and the unsaved-hold case needs symlinks. Not exercised: a registered adapter, an ACP subprocess, a killed process, power loss or a failed sync, filesystems without hard links, a configured no-progress timeout or yield ending the tick before observation, turn rollover, question handoff or any live provider.
 
+`go test ./internal/adapter/runner -run 'TestGenericACPRunner(Loads|Prefers|LoadOf|LoadReplay|Refuses)|TestACPGateLoads'` covers a [generic ACP agent](configuration.md#generic-acp-agent) that keeps sessions through `session/load`. The stand-in advertises `loadSession` without `session/resume`: the second turn must send `session/load` with the saved ID, accept an empty or `null` result and a 600-message replay, and prompt once. A discarded session (`-32002`) must report `SessionLost` with no `session/new`; a replayed message for another session or a permission request during the replay must fail as `unknown` before any prompt. An agent that advertises both gets `session/resume`, one that advertises neither (or `loadSession` as text or `false`) receives `initialize` and nothing else, and the Antigravity gate still requires `session/resume`. `TestGenericACPRunnerKeepsTheContract` runs the whole adapter contract once per way of reopening a session. Fictional messages only; no real ACP agent is run.
+
 ## Panel build replacement security review (phase 2a)
 
 This rebuild follows the rejected development implementation at `8c280f2` (based on `d390a41`). Independent follow-up code and fixture review of `495a05c` closed the four blocking findings below; that review is not live install acceptance. No scheduler, provider, installed binary, daemon or service is changed by the validation below.
@@ -2073,6 +2075,70 @@ installed receiver or live acceptance evidence.
 `internal/report/sessionpipe_test.go` uses fictional loopback receivers shaped from the published v1 discovery/event/acknowledgement examples. It checks private payload allowlists, identity and sequences across fresh reporter instances, concurrent reservation exclusion, corrupt state, uncertain acknowledgements and transport refusal. Configuration fixtures require explicit bearer auth. Missing/null required-state-field regressions first reproduced sequence reuse and a POST on the initial implementation; strict loading now leaves the corrupt bytes unchanged and attempts no POST. A full Tick fixture reproduces repeated uncertain claim-episode delivery before the caller fix, then verifies one attempt with unsent/retry-stopped persistence across fresh reporters, receiver recovery and a distinct new episode. Independent per-check error reports remain new events. A real ordinary webhook 503 fixture retains its existing within-call and across-check retries; an accepted Sessionpipe POST with failed history publication also forbids retry. Existing decision tests retain their semantics. Cross-compilation is separate from native execution; no live receiver, GUI/phone, provider, account, installation, power-loss or upstream conformance acceptance is claimed.
 
 Capability/documentation review covers README, configuration, adapter reference, architecture, Sessionpipe setup, canonical schema and compatibility reference, roadmap and changelog. The OUT feature remains source-only and partial. The standalone 401/restart regression reproduces four network calls on base `c26dfa3` where only the initial discovery/POST pair is allowed; the new implementation refuses the second call. Authentication-pause regressions additionally cover POST-401 persistence across fresh reporters and credential changes, explicit resume without replay, identity/sequence continuity, pending/corrupt gate refusal (including duplicate and incorrectly cased members) without network or evidence replacement, contention with an in-flight request, and distinct 403/429/503 outcomes. Command fixtures check foreign caller/check-lock refusal and unchanged loop holds. A migration fixture refuses while the new report lock is held. Lifecycle review: no subprocess, installer, OS integration or stop mechanism is added; private sequence publication reuses snapshot primitives and the existing migration-fenced delivery lock. The separate nonwaiting Sessionpipe send/resume lock is migration-fenced; bounded network I/O holds it, while delivery-history writes still use their separate short lock. The Windows storage/control job explicitly selects Sessionpipe report and resume fixtures; portable resume tests use absent fictional executables and never start a provider. Native fixture execution and compilation must be recorded separately. No changes to loop authority or the pure engine are implied.
+
+## Sessionpipe: the real program in a scratch home
+
+Three tests run the observed path against a real sessionpipe program instead of
+fixture files and a stand-in command. They are skipped unless
+`LOOPTENDER_SESSIONPIPE_PROGRAM` names a sessionpipe program:
+
+```sh
+LOOPTENDER_SESSIONPIPE_PROGRAM="$(command -v sessionpipe)" \
+  go test ./internal/adapter/sessionpipe ./cmd/looptender \
+  -run '^(TestRealProgram|TestDoctorReadsTheRealSessionpipeProgram$)' -count=1 -v
+```
+
+The [helper](../internal/testsessionpipe/testsessionpipe.go) gives the program a
+home, configuration, state, data, socket and temporary folder of its own under a
+scratch directory, file secrets, no update check, and a `PATH` that holds only
+Node and the system folders, so it finds no agent program. It runs
+`sessionpipe install --claude-code` and `sessionpipe sink add file:… --tier 0`
+there, then pipes fictional Claude Code hook payloads to the program's own hook
+for one fictional session. It installs no service, pairs nothing, has no
+receiver, and starts no agent. The person's own sessionpipe configuration is
+never read or written. Node must be on `PATH`.
+
+| Test | What the real program does | What is checked |
+| --- | --- | --- |
+| [`TestRealProgramTierZeroFileReadsAsEachState`](../internal/adapter/sessionpipe/real_program_test.go) | Writes the tier-0 file for a start, a prompt, a permission notification, a stop, a second prompt, a failed stop and a session end | The reader reports idle, working, waiting on a person, idle, working, error of class unknown, then gone; its record keeps no folder, model, machine or prompt word |
+| [`TestRealProgramRefusesAWakeWithNoService`](../internal/adapter/sessionpipe/real_program_test.go) | Answers `ask <harness>:<id> --quiet --text -` with no background service | The wake is recorded as refused with code `no_daemon`, and the next wake is held |
+| [`TestDoctorReadsTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `--version`, `status --json`, `ask status` and `pool --json` | Doctor's version, hooks, sink, pool and send steps read them; the events file step changes once the first event is written; the program's version is the newest one the [tested-versions record](../internal/adapter/capability/tested_versions.go) names |
+
+A fourth test needs no program:
+[`TestSessionpipeProgramPinIsTheNewestInspectedVersion`](../internal/adapter/capability/tested_versions_test.go)
+requires the [lockfile](../internal/testsessionpipe/program/package-lock.json)
+to pin exactly the newest inspected version on record, with an integrity hash
+and no other package.
+
+The [Sessionpipe program workflow](../.github/workflows/sessionpipe-program.yml)
+installs that pinned version from the lockfile with `npm ci --ignore-scripts`
+and runs the four tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
+request or a push to `main` that changes the adapter, doctor's Sessionpipe
+checks, the tested-versions record, the helper or the workflow, and by hand. It
+is not a required check. A job fails unless all four tests pass by name, so a
+skipped test cannot pass it. Each run also carries two controls that must fail:
+
+| Control | Why it must fail |
+| --- | --- |
+| No program named, with `LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED` set | A run that lost its program would otherwise skip every test |
+| The real program's sink added at tier 1 (`LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER=1`, a switch only the helper reads) | The reader must refuse a file above tier 0 from the real program, and doctor must report the sink's tier |
+
+**To move to a newer sessionpipe:** change the version in
+[`package.json`](../internal/testsessionpipe/program/package.json), run
+`npm install --package-lock-only --ignore-scripts` in that folder, run the
+tests against that version, and add it to `Inspected` in the tested-versions
+record. The record is not changed on a version the tests did not pass against.
+
+**Local run, 2026-12-30.** On macOS arm64 all three tests passed against the
+sessionpipe 0.22.1 npm package. Two controls were run by hand: with the reader's
+`turn.ended` case renamed, the state test failed at "between turns"; with the
+sink at tier 1, the state test and the doctor test failed.
+
+**Not covered.** A delivered wake, which needs a provider turn. A refusal other
+than `no_daemon`. Sessionpipe's background service, pool states other than off,
+a receiver, and any harness but Claude Code's hook payloads. The payloads are
+fictional and written for the test: a harness may send fields they lack. macOS
+is not in the workflow. This is not sessionpipe conformance certification.
 
 ## Sessionpipe observed sessions: first live run (2026-11-24)
 
