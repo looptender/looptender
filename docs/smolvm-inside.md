@@ -116,13 +116,13 @@ Here the agent's turn is a process the daemon started in the machine, so what ha
 ```sh
 smolvm machine exec --name example-machine -- as-user sh -c '
   config=~/.config/looptender/loops/example-machine-loop/looptender.yaml
-  looptender lanes enable -c "$config" --max-active 2 --max-per-day 6
+  looptender lanes enable -c "$config" --max-active 2 --max-per-day 6 --yes
   looptender lanes spawn -c "$config" --id docs --route primary \
     --repo ~/project --base main --branch lt/docs --prompt-file ~/briefs/docs.md
   looptender lanes list -c "$config"'
 ```
 
-`lanes enable` prints its review and asks before it writes; add `-it` after `exec` to answer it, or `--yes` in a script you run. `as-user` carries no marker of a supervised session, so `lanes enable` is not refused there. The agent in the machine can run it too: see [what the agent can reach](#what-the-agent-can-reach).
+`lanes enable` prints its review of what a lane may write. `--yes` skips its question; leave it out and add `-it` after `exec` to be asked. Looptender refuses `lanes enable` from an agent's own session, but that check relies on the session's environment, and in one machine as one user nothing else stands between the agent and the command: see [what the agent can reach](#what-the-agent-can-reach).
 
 A machine stop ends a lane's turn with the machine. The lane is then recorded as an error, the coordinator is told once, and the lane is not started again.
 
@@ -151,7 +151,7 @@ A second run needs no network when the packages are already there. Until the res
 
 A machine protects the rest of your computer. In this shape it does not protect Looptender from the agent:
 
-- **Looptender's own files.** The agent runs as the same user as Looptender, so it can change the loop's configuration, limits and records, and run Looptender's commands, including the ones that are a person's on a computer, such as `lanes enable` and `resume`. Limits, pause and stop are not out of its reach, as they are when [Looptender stays on your computer](smolvm.md#run-without-permission-prompts).
+- **Looptender's own files.** The agent runs as the same user as Looptender, so it can change the loop's configuration, limits and records, and run Looptender's commands. The ones that are a person's, such as `lanes enable` and `resume`, are refused from an agent's session only by a check of that session's environment, which the agent can change. Limits, pause and stop are not out of its reach, as they are when [Looptender stays on your computer](smolvm.md#run-without-permission-prompts).
 - **What stays yours.** The allow list, the key or token, and `smolvm machine stop`, `pause` and `delete` are on your computer. The agent cannot change them.
 - **The project, the allowed hosts and the key in use.** As in [the other setup](smolvm.md#run-without-permission-prompts).
 
