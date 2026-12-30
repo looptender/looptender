@@ -1,8 +1,10 @@
 # How far a Sessionpipe-observed loop can match a BB loop (design)
 
-Status: **proposed 2026-12-30. Nothing here is built, and nothing is decided.**
-It answers the owner's question of 2026-12-30, "Why no lanes in sessionpipe
-etc like bb parity", and ends with [questions for the owner](#6-questions-for-the-owner).
+Status: **accepted 2026-12-30. Nothing here is built.** The owner accepted
+every recommended answer ([decided](#decided-2026-12-30)). The page below is
+the proposal as it was put, answering the owner's question of 2026-12-30,
+"Why no lanes in sessionpipe etc like bb parity"; where it says nothing is
+decided, the last section now records the decision.
 
 ## The short answer
 
@@ -434,3 +436,37 @@ delivered to a real session, which has never happened.
 - Whether an observed Claude Code session whose shell runs in a sandbox can
   write the lanes record was not checked.
 - Windows and Linux differences in Sessionpipe's service were not looked at.
+
+## Decided (2026-12-30)
+
+The owner answered all ten [questions](#6-questions-for-the-owner) on
+2026-12-30: "As recommended".
+
+1. **A wake answered by a copy:** a. Looptender notices it, holds wakes for
+   that loop and tells the person.
+2. **The AGENTS.md sentence about the copy:** yes, in principle. The pull
+   request that edits AGENTS.md shows it to the owner again.
+3. **Observed children:** yes. `parent_id` and `delegated_by` are read from
+   the tier-0 file as digests, read-only.
+4. **Looptender lanes for an observed coordinator:** yes, on lane routes the
+   person configures for that loop, Claude Code coordinators first.
+5. **How a finished lane reaches an observed coordinator:** a. `lanes wait`
+   only, and nothing is sent. The finished-lane wake for a `wake_only` loop
+   is taken up after a wake has been delivered to a real session.
+6. **Lanes through Sessionpipe's triggers or ask-starts:** no.
+7. **Limits:** both. Ask upstream for tier 0, and read tier 1 through an
+   allowlist as an opt-in per loop until upstream offers tier 0. An upstream
+   post still needs the owner's approval for that post, as the
+   [limits table](#limits) says.
+8. **A nudge during a turn:** no for now. It is asked again once a wake has
+   been delivered to a real session.
+9. **Fallback from an observed session to a headless route:** yes, once
+   limits are read, on its own design page.
+10. **Stop, cancel and permission answers through Sessionpipe's signed
+    controls:** they stay held (#233).
+
+For the [stages](#5-staged-order) this means stages 1, 2 and 3 and the
+tier-1 half of stage 5 may be built; stages 4 and 6 wait as answers 5 and 8
+say; stage 7 starts with its own design page. The AGENTS.md sentence proposed
+for stage 5 was not one of the questions, so the pull request that edits
+AGENTS.md shows it to the owner.
