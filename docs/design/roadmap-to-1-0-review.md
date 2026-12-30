@@ -1,6 +1,6 @@
 # The roadmap to 1.0, reviewed (design)
 
-Status: **proposal, not decided. Nothing here is built, and this page changes no roadmap text.** Written on 2026-12-30 against `main` at `1bbbc5351`, three days after v0.6.0 was published. It asks the owner twelve questions, each with a recommendation and what it costs. Every 0.x release stays alpha whatever is decided here.
+Status: **accepted by the owner on 2026-12-30: all twelve questions, two with an adjustment ([decided](#decided-2026-12-30)). Nothing here is built, and this page changes no roadmap text.** Written on 2026-12-30 against `main` at `1bbbc5351`, three days after v0.6.0 was published. It asked the owner twelve questions, each with a recommendation and what it costs. Every 0.x release stays alpha.
 
 Two marks are used throughout:
 
@@ -8,6 +8,25 @@ Two marks are used throughout:
 - **[inferred]**: my reading or estimate. Treat it as an opinion to test.
 
 Nothing in this review was run live. No loop, account, route, schedule or installed build was touched.
+
+## Decided (2026-12-30)
+
+The owner answered all twelve [questions](#9-questions-for-the-owner) on 2026-12-30, relayed by the Looptender coordinator. Ten are as recommended. Questions 5 and 11 carry an adjustment. The rest of this page is kept as it was written, so where it says "recommend", read these answers.
+
+1. **The definition of 1.0:** yes. The journeys in section 1, live on macOS arm64 and Linux, for headless Claude Code and Codex; everything else preview.
+2. **The contained journey:** yes, split as in section 8. Looptender and a headless agent unattended inside a Linux machine, with no BB, is a defining journey. Sessionpipe is its read-only window.
+3. **Linux x86_64:** decided at the freeze. Until then the default is the honest label, "tested in CI only".
+4. **Four releases:** yes. v0.7.0, v0.8.0, v0.9.0 as the freeze, v1.0.0.
+5. **No new feature track:** yes, with a change. Until v0.8.0 exits, no new feature track starts outside the three priorities (Sessionpipe, ACP, Looptender inside a machine) and the designs already accepted. The stop list in section 4 otherwise stands.
+6. **The computer-use trial:** yes. It moves to after v0.8.0. The Windows work stays as accepted.
+7. **ACP:** yes. Grok Build and Antigravity parity stop being goals of their own. The one named agent is chosen when the live turn is authorised.
+8. **Sessionpipe at 1.0:** yes. Observation, reporting with one live receiver check, and the opt-in wake proven once. Back stays held.
+9. **Restructure the roadmap:** yes, in one reviewed docs change.
+10. **No Apple notarization at 1.0:** yes, and the promise says so.
+11. **Security and legal review:** yes to the independent lane that reviews the local security boundary. The lawyer's reading is not decided.
+12. **One live sitting per release:** yes.
+
+No date is published for any release. These answers approve no tag, install, spend, sign-in or live run; each of those is still asked for separately.
 
 ## Summary
 
