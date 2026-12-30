@@ -312,3 +312,62 @@ func TestDoctorACPDoesNotStartTheAgentUnlessAPersonRunsItOnline(t *testing.T) {
 		})
 	}
 }
+
+func TestDoctorACPSaysWhatAMissingQuotaCapabilityMeansForFallbacks(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		quota, candidate   bool
+		primary, fallback  string
+		fallbackUseAbsent  []string
+		fallbackUsePresent []string
+	}{
+		"no quota, one candidate": {quota: false, candidate: true, primary: "1 enabled fallback candidate", fallback: "never chosen", fallbackUsePresent: []string{"agent.primary.fallback_use", "agent.example-second.fallback_use"}},
+		"no quota, no candidate":  {quota: false, candidate: false, fallbackUseAbsent: []string{"agent.primary.fallback_use"}},
+		"quota, one candidate":    {quota: true, candidate: true, fallbackUseAbsent: []string{"agent.primary.fallback_use", "agent.example-second.fallback_use"}},
+		"quota, no candidate":     {quota: true, candidate: false, fallbackUseAbsent: []string{"agent.primary.fallback_use"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			project := t.TempDir()
+			f := acpDoctorFixture(t, []string{self, "--stdio"}, project, nil)
+			if tc.candidate {
+				fallbacks := filepath.Join(f.root, "fallbacks.yaml")
+				putProgram(t, fallbacks, "version: 1\ncandidates:\n  - id: example-second\n    provider: example\n    group: example-second\n    adapter: acp\n    acp: {command: ["+self+", --stdio], workdir: "+project+"}\n")
+				f.loop["fallbacks"] = fallbacks
+				f.loop["group"] = "example-first"
+				f.save(t)
+			}
+			stubDoctorACPCapabilities(t, probe.ACPCapabilities{ProtocolVersion: 1, Resume: true, Quota: tc.quota}, nil)
+			code, report, raw := f.run(t, successfulDoctorRun)
+			if code != 0 {
+				t.Fatalf("doctor exited %d: %s", code, raw)
+			}
+			for _, id := range tc.fallbackUseAbsent {
+				for _, c := range report.Checks {
+					if c.ID == id {
+						t.Fatalf("%s reported without cause: %+v", id, c)
+					}
+				}
+			}
+			for _, id := range tc.fallbackUsePresent {
+				c := doctorCheckByID(t, report, id)
+				want := tc.fallback
+				if id == "agent.primary.fallback_use" {
+					want = tc.primary
+				}
+				if c.Status != "warning" || !strings.Contains(c.Message, want) || !strings.Contains(c.Fix, "agentCapabilities.quota") {
+					t.Fatalf("%s = %+v", id, c)
+				}
+			}
+			if tc.candidate && !tc.quota {
+				for i, c := range report.Checks {
+					if c.ID == "agent.example-second.quota" && report.Checks[i+1].ID != "agent.example-second.fallback_use" {
+						t.Fatalf("fallback_use does not follow the quota finding: %s", report.Checks[i+1].ID)
+					}
+				}
+			}
+		})
+	}
+}

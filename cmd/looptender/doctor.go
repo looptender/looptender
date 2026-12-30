@@ -379,15 +379,19 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	checkAgent("primary", cfg.Loop.Agent)
 	defaultLogins := []loopRoute{{"primary", cfg.Loop.Agent}}
+	enabledCandidates := 0
 	if fb := currentRoutes(cfg); fb != nil {
 		for _, c := range fb.Candidates {
 			if c.Disabled {
 				continue
 			}
+			enabledCandidates++
 			checkAgent(c.ID, c.Agent)
+			doctorACPFallbackUse(&r, c.ID, 0)
 			defaultLogins = append(defaultLogins, loopRoute{c.ID, c.Agent})
 		}
 	}
+	doctorACPFallbackUse(&r, state.Primary, enabledCandidates)
 	if r.Archived == nil {
 		doctorDefaultLogins(&r, defaultLogins, d)
 	}
