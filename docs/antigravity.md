@@ -250,7 +250,7 @@ After building and installing `looptender` from `main` (for example `go install 
 ## Remaining acceptance gates
 
 - Complete the remaining installed scratch-project checks (live tool permission hold + `looptender resume`) and test on Linux and Windows.
-- Resolve chat-only questions without ACP elicitation (currently indistinguishable from a returned `end_turn`) and permission rules that allow/deny without emitting a request.
+- Resolve chat-only questions without ACP elicitation (currently indistinguishable from a returned `end_turn`) and permission rules that allow/deny without emitting a request. A [design](design/antigravity-questions.md) proposes declaring ACP form support and holding on a typed question; nothing is built.
 - Fallbacks both ways and switch-back run only against stand-in agents and CLIs; no real handoff to or from Antigravity has been observed. Existing graphical IDE-chat attachment remains a separate investigation.
 - A conversation `agy` no longer has [holds as a lost session](#a-conversation-agy-no-longer-has), and [`session reset`](operations.md#resetting-an-antigravity-target) starts a new one on purpose: fixture-tested only; a conversation removed with `agy conversations clean` has not been tried.
 - A second Antigravity login on one device is not supported: `agy` keeps one login in the system keyring and offers no way to choose one per launch.
