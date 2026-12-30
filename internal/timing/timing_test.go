@@ -87,6 +87,7 @@ func decideRows() []decideRow {
 			at := h(2)
 			in.Retarget = &Retarget{At: h(-1), ResetsAt: &at}
 		}), Stay, "", RuleGate, Retargeted},
+		{"a person set a model for a while", with(func(in *Input) { nearWeek(in); in.ModelSwitch = true }), Stay, "", RuleGate, ModelSwitched},
 		{"a person moved it, no reset known", with(func(in *Input) { nearWeek(in); in.Retarget = &Retarget{At: h(-1)} }), Stay, "", RuleGate, Retargeted},
 		{"a person moved it, that reset passed", with(func(in *Input) {
 			nearWeek(in)

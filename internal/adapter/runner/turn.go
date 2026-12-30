@@ -60,6 +60,7 @@ func MaybeRunTurn() {
 		os.Exit(2)
 	}
 	stopAll := func() error {
+		cancelOwnedChild()
 		killOwnedChild()
 		return terminate()
 	}
@@ -194,8 +195,9 @@ var afterPublish, onDecline func()
 var drainStopWatcher func() bool
 
 var (
-	ownedChildMu   sync.Mutex
-	ownedChildKill func()
+	ownedChildMu     sync.Mutex
+	ownedChildKill   func()
+	ownedChildCancel func()
 )
 
 func registerOwnedChildTerminator(fn func()) func() {
@@ -206,6 +208,21 @@ func registerOwnedChildTerminator(fn func()) func() {
 		ownedChildMu.Lock()
 		ownedChildKill = nil
 		ownedChildMu.Unlock()
+	}
+}
+
+func registerOwnedChildCanceller(fn func()) {
+	ownedChildMu.Lock()
+	ownedChildCancel = fn
+	ownedChildMu.Unlock()
+}
+
+func cancelOwnedChild() {
+	ownedChildMu.Lock()
+	fn := ownedChildCancel
+	ownedChildMu.Unlock()
+	if fn != nil {
+		fn()
 	}
 }
 
