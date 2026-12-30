@@ -1006,7 +1006,7 @@ func studioCoordinatorLines(p studioCoordinatorPlan, today int) []dockText {
 	}
 	lanes := "Lanes: off."
 	if p.Lanes {
-		lanes = fmt.Sprintf("Lanes: on, on the same route; at most %d running, %d a day. When it is idle with fewer than %d working, it is told once that lane slots are free.", studioCoordinatorLaneMaxActive, studioCoordinatorLaneMaxPerDay, p.LaneSlots)
+		lanes = fmt.Sprintf("Lanes: on, on the same route; at most %d running, %d a day. When it is idle with fewer than %d working, it is told once that lane slots are free. A wake says so when none has been working for 30 minutes.", studioCoordinatorLaneMaxActive, studioCoordinatorLaneMaxPerDay, p.LaneSlots)
 	}
 	talks := "Talks to: no other coordinator."
 	if len(p.Peers) > 0 {

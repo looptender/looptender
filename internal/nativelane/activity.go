@@ -20,3 +20,24 @@ func SettledTime(ended, spawned, now time.Time) time.Time {
 	}
 	return ended.UTC()
 }
+
+func LastChange(f File) (at time.Time) {
+	for _, l := range f.Lanes {
+		if l.SpawnedAt.After(at) {
+			at = l.SpawnedAt
+		}
+		if l.SettledAt != nil && l.SettledAt.After(at) {
+			at = *l.SettledAt
+		}
+	}
+	return at
+}
+
+func OutcomesKnown(f File) bool {
+	for _, l := range f.Lanes {
+		if l.State != Running && !l.Finished() {
+			return false
+		}
+	}
+	return true
+}
