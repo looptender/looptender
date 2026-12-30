@@ -102,10 +102,13 @@ Point the check at a host the machine may reach, for example your provider's. `s
 
 Any answer but a redirect counts as up. If that host stops answering, the loop waits and sends nothing until it answers again, as in any [network outage](operations.md#network-outages). Or add `api.github.com` to the allow list, or turn the check off with `check: "off"`. See [network](configuration.md#network). Set it before you install the service, or restart the service afterwards.
 
+**A cut network, with the loop running.** When the check's host stops being reachable, the loop reads "network down; waiting for connectivity" at its next check and sends nothing. A turn that was running and needed the network fails, and its re-prompt waits with everything else. The loop keeps waiting across a machine stop and start, and smolvm keeps the allow list as you left it. When the host is back, the next check sends: 10 seconds later in the test. Looptender v0.6.0 and earlier can miss the cut while they check more often than every 90 seconds, because the check reused a connection it had open: in the test such a loop sent 11 more wakes in three minutes. That is fixed after v0.6.0, not in a release yet; with v0.6.0, use a check `command` that connects afresh, such as `curl`.
+
 ## Stop, start and pause
 
 - **Stop and start.** `machine stop` shuts systemd down in the machine, so Looptender's service is stopped and not killed, and the stop took half a second in the test. The service comes back with the machine, with no login, and the loop's state is kept. In the test it was answering 15 seconds after `machine start`, and nothing was sent twice. A machine prepared before this was added still takes about 10 seconds to stop and kills the daemon: run `prepare.sh` again, then stop and start it once.
 - **Pause and resume.** The machine's clock was right at once after a 100 second pause. The next check ran one check interval after the resume, not at once.
+- **A machine that is killed.** When the machine's process was killed and not stopped, smolvm showed it as stopped and `machine start` brought the service back as after a stop. Looptender's own records were whole, and its count of sends was kept. What a program in the machine wrote in the last seconds before the kill was lost: the stand-in's log had lost the lines written around the kill.
 - **Nothing starts the machine again** after your computer restarts. Start it yourself.
 
 The loop's state is in the user's home folder in the machine, on the machine's own disk. Deleting the machine deletes it.
@@ -240,6 +243,20 @@ One run on December 30, 2026, in one machine (`debian:12`, 2 CPUs, 2048 MB, Linu
 
 Two things were left as they are: `init --agent sessionpipe` accepted `--interval 15s` and wrote no interval, without saying so; and for this loop, which sends nothing, `doctor` still warns about the connectivity check and about having a single route.
 
+### A network cut, a restart and a kill with the loop running
+
+One run on December 30, 2026, in one machine (`debian:12`, 2 CPUs, 2048 MB) with smolvm 1.46.4, set up with `set-up-loop`, check interval 30 seconds, idle spacing off, the check pointed at `deb.debian.org`. Two builds of `main` after v0.6.0: one before the connectivity check opened a connection of its own each time, one with that change. Two stand-ins for `claude`: one that only waits, and one that also asks `deb.debian.org` at the end of its turn and fails when it cannot. The cut was `smolvm machine update --remove-allow-host deb.debian.org` on the running machine, and the restore `--allow-host`.
+
+| Tried | Result |
+| --- | --- |
+| Earlier build, wakes flowing every 15 seconds or so, the host cut for three minutes | 11 more wakes sent; status stayed "enabled; idle". `doctor` and `curl`, each a new process, failed at once |
+| Earlier build, the host cut during a turn that needs the network | The turn failed; a re-prompt was sent 14 seconds into the cut and failed too; the loop then waited `errors.backoff`, and one re-prompt after it finished the turn |
+| Later build, wakes flowing, the host cut for three minutes | "network down; waiting for connectivity" 10 seconds after the cut; nothing sent; two turns had finished 30 seconds after the restore |
+| Later build, the host cut during a turn that needs the network | The turn failed when it asked the host; "network down" at that check, and no re-prompt while the cut lasted, three and a half minutes |
+| `machine stop` and `start` while still cut | A daemon stop and start recorded; the allow list unchanged; "network down", nothing sent for 80 seconds |
+| The host restored | The re-prompt went 10 seconds later, in the same conversation; the turn finished, and the next wake followed |
+| The machine's process killed with `kill -9`, 20 seconds into a turn, then `machine start` | smolvm showed the machine stopped; service active and `boot start: ok`; one re-prompt, whose turn had finished 41 seconds after the start, and the next wake followed; the count of sends kept; `git fsck` of the project clean; the stand-in's log had lost the lines written around the kill |
+
 ### Setting up, timed
 
 Three more runs on December 30, 2026, each from no machine, on the same Mac with smolvm 1.46.4 and the v0.6.0 `linux_arm64` archive. Each time is how long one command ran. Typing, downloading the archive and installing a real agent are not in them: the stand-in agent and an empty Git project went in with two commands that took a tenth of a second.
@@ -266,7 +283,8 @@ The image was already downloaded in the first run. The first turn started within
 - A real agent, a key or a subscription, and `--credential` with a turn Looptender starts in the machine.
 - Codex lanes, lane Git, a lane the coordinator requests through its request folder, lane records with a signature, and the caps being reached.
 - Reports, schedules and Cortex in the machine, and a network outage long enough for a `network_wait` report.
-- A real agent's turn across a pause, a machine stop or `looptender stop`, and a machine that is killed and not stopped.
+- A real agent's turn across a pause, a machine stop, a kill, a network cut or `looptender stop`.
+- A cut that takes away every host, a cut longer than four minutes, and your computer's own network going away.
 - A user other than `looptender`, an Ubuntu image, an Intel computer, and Linux and Windows computers as the host.
 - A long run, a computer that sleeps, a branch, a checkpoint or a packed machine.
 - The interactive `init`, and the page Studio shows once the address is open.
