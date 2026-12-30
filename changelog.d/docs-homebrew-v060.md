@@ -1,0 +1,1 @@
+- Docs: Homebrew's formula installs v0.6.0 ([tap PR #11](https://github.com/looptender/homebrew-tap/pull/11)), and the install guide, release record and evidence page say so. The roadmap lists the work merged since the last pass.

@@ -4,13 +4,13 @@ How to install a release or a development build, and which name the executable h
 
 ## Packages
 
-**Check the version before setup.** The [quick start](../README.md#quick-start) covers v0.6.0. Homebrew can still provide an older release. For a new installation, use the v0.6.0 archive or the pinned Go command below to get that version.
+**Check the version before setup.** The [quick start](../README.md#quick-start) covers v0.6.0. The Homebrew formula installs v0.6.0 since 2026-12-30. The tap is updated after each release, so it can lag behind a new one; the release archive and the pinned Go command below always give the version they name.
 
 **Upgrading an existing installation?** Only v0.5.0 supports a direct upgrade to v0.6.0. Follow the [upgrade instructions](releases/v0.6.0.md#upgrading-from-v050) to stop supervision and back up your loops and accounts before replacing the executable. Saved state moves one way. For older releases, follow the [v0.5.0 upgrade notes](releases/v0.5.0.md#upgrading-from-v040) first.
 
 ### macOS version
 
-v0.6.0 needs **macOS 13 or newer**, and so do builds of `main`: they are built with Go 1.27, which no longer supports macOS 12. The menu app already needs macOS 13. On macOS 12, stay on v0.5.0.
+v0.6.0 needs **macOS 13 or newer**, and so do builds of `main`: they are built with Go 1.27, which no longer supports macOS 12. The menu app already needs macOS 13. On macOS 12, stay on v0.5.0. Homebrew's formula declares the same minimum.
 
 ### Release archive
 

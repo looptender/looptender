@@ -53,7 +53,11 @@ The published files were then checked on 2026-12-27 (UTC), on macOS 26.4 arm64.
 
 **Rollback check in CI.** It now runs the published Linux amd64 v0.6.0 ([what it pins](testing.md#damaged-control-freeze-fixtures-v040)). It [passed at `bf9ac16a`](https://github.com/looptender/looptender/actions/runs/52141246351/job/161231229692). As a control, a throwaway branch ran the same tests against v0.5.0, and [both failed](https://github.com/looptender/looptender/actions/runs/52142512554/job/161234518289): v0.5.0 words its refusal of the frozen control differently, refuses the lanes record and the catalog, and drops the skipped nudges.
 
-**Not run.** The upgrade from v0.5.0 and back with these published archives: it last ran on the [rehearsal archives](#v060-release-rehearsal) of `11950078`. The macOS amd64, Linux arm64 and Windows executables; Linux amd64 outside CI. An install or a reinstall from the tag, the tagged BB plugin, Homebrew (the formula still names v0.5.0), a service, and any live provider run. The live walkthroughs are tracked in [availability](availability.md) and [the roadmap](roadmap.md).
+**Homebrew.** [Tap PR #11](https://github.com/looptender/homebrew-tap/pull/11) merged on 2026-12-30T01:13:47Z (`5a35d712`). The formula on the tap's `main` names v0.6.0 and needs macOS 13 on macOS, and its four URLs and SHA-256 values match the table above. The pull request's six macOS arm64 package jobs (`fresh`, `alias`, `upgrade`, `upgrade-v03`, `upgrade-v05`, `legacy-upgrade`) passed on head `a0438436` in [run 52268043183](https://github.com/looptender/homebrew-tap/actions/runs/52268043183). They check package receipts and commands only, not an upgrade of saved state. No install from the merged tap was run for this record.
+
+**Installed on one device.** The owner reinstalled the published v0.6.0 on one Mac on 2026-12-30. The installed executable has the SHA-256 of the published macOS arm64 one above. This is an install, not live acceptance: no upgrade of saved state, service or loop was checked for this record.
+
+**Not run.** The upgrade from v0.5.0 and back with these published archives: it last ran on the [rehearsal archives](#v060-release-rehearsal) of `11950078`. The macOS amd64, Linux arm64 and Windows executables; Linux amd64 outside CI. The tagged BB plugin, an install from the merged Homebrew tap, Homebrew on Intel macOS and Linux, a service, and any live provider run. The live walkthroughs are tracked in [availability](availability.md) and [the roadmap](roadmap.md).
 
 ## v0.6.0 release rehearsal
 
