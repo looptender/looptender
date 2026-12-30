@@ -245,6 +245,10 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 		if err := checkGitFolder(ctx, r, d, profile != nil); err != nil {
 			return false, err
 		}
+		from, err := laneSource(ctx, r, d, profile != nil)
+		if err != nil {
+			return false, err
+		}
 		if err := os.Mkdir(laneDir, 0o700); err != nil {
 			return false, fmt.Errorf("native lanes: lane directory: %w", err)
 		}
@@ -256,7 +260,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 			return false, err
 		}
 		if profile != nil {
-			if err := createLaneRepository(ctx, d, r, laneDir, worktree); err != nil {
+			if err := createLaneRepository(ctx, d, r, from, laneDir, worktree); err != nil {
 				_ = os.RemoveAll(filepath.Join(laneDir, LaneGitDirName))
 				_ = os.RemoveAll(worktree)
 				_ = os.Remove(filepath.Join(laneDir, PromptName))
@@ -264,7 +268,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 				_ = os.Remove(laneDir)
 				return false, err
 			}
-		} else if err := d.Git(ctx, r.Repo, "worktree", "add", "-b", r.Branch, "--", worktree, r.Base); err != nil {
+		} else if err := d.Git(ctx, from.repo, append(from.args, "worktree", "add", "-b", r.Branch, "--", worktree, from.base)...); err != nil {
 			_ = os.Remove(filepath.Join(laneDir, PromptName))
 			_ = os.Remove(OutDir(r.StateDir, r.ID))
 			_ = os.Remove(laneDir)
@@ -324,7 +328,8 @@ func newNonce(d Deps) (string, error) {
 	return n, nil
 }
 
-func createLaneRepository(ctx context.Context, d Deps, r Request, laneDir, worktree string) error {
+func createLaneRepository(ctx context.Context, d Deps, r Request, from source, laneDir, worktree string) error {
+	r.Repo, r.Base = from.repo, from.base
 	gitOut := d.GitOutput
 	if gitOut == nil {
 		gitOut = RunGitOutput
@@ -377,7 +382,7 @@ func createLaneRepository(ctx context.Context, d Deps, r Request, laneDir, workt
 	if err != nil {
 		return fmt.Errorf("native lanes: setting the lane's origin: %w", err)
 	}
-	if err := d.Git(ctx, worktree, "switch", "--quiet", "--no-guess", "-c", r.Branch, base); err != nil {
+	if err := d.Git(ctx, worktree, append(from.args, "switch", "--quiet", "--no-guess", "-c", r.Branch, base)...); err != nil {
 		return fmt.Errorf("native lanes: creating the lane's branch: %w", err)
 	}
 	return nil

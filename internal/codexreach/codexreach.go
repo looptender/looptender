@@ -76,7 +76,7 @@ func (s Set) Holding(path string) (string, bool) {
 	}
 	for _, root := range s.roots {
 		for _, p := range paths {
-			if writable(root, p) {
+			if s.writable(root, p) {
 				return root, true
 			}
 		}
@@ -84,14 +84,17 @@ func (s Set) Holding(path string) (string, bool) {
 	return "", false
 }
 
-func writable(root, path string) bool {
-	protected := filepath.Join(root, ".git")
-	if info, err := os.Lstat(protected); err != nil || info.Mode()&os.ModeSymlink != 0 {
-		protected = ""
+func (s Set) writable(root, path string) bool {
+	var protected []string
+	for _, r := range s.roots {
+		folder := filepath.Join(r, ".git")
+		if info, err := os.Lstat(folder); err == nil && info.Mode()&os.ModeSymlink == 0 {
+			protected = append(protected, folder)
+		}
 	}
 	for dir := path; ; dir = filepath.Dir(dir) {
 		switch {
-		case protected != "" && same(dir, protected):
+		case slices.ContainsFunc(protected, func(folder string) bool { return !same(folder, root) && same(dir, folder) }):
 			return false
 		case same(dir, root):
 			return true

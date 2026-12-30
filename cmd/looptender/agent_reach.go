@@ -15,11 +15,12 @@ import (
 )
 
 const (
-	agentReachGit      = "git_folder"
-	agentReachState    = "state_folder"
-	agentReachUnread   = "git_unread"
-	agentReachTimeout  = 5 * time.Second
-	agentReachStateFix = "Name a smaller codex.workdir or codex.writable_roots that does not contain it"
+	agentReachGit          = "git_folder"
+	agentReachState        = "state_folder"
+	agentReachUnread       = "git_unread"
+	agentReachTimeout      = 5 * time.Second
+	agentReachStateFix     = "Name a smaller codex.workdir or codex.writable_roots that does not contain it"
+	agentReachLoopStateFix = "Put loop.state_dir outside the folders the agent can write, or name a smaller codex.workdir or codex.writable_roots"
 )
 
 type agentReachProblem struct {
@@ -61,14 +62,14 @@ func agentReachProblems(ctx context.Context, cfg *config.Config) []agentReachPro
 func agentStateProblems(reach codexreach.Set, stateDir string) []agentReachProblem {
 	var out []agentReachProblem
 	shared, _ := userdir.State()
-	for _, dir := range []struct{ path, name string }{{shared, "Looptender's state directory"}, {stateDir, "this loop's state directory"}} {
+	for _, dir := range []struct{ path, name, fix string }{{shared, "Looptender's state directory", agentReachStateFix}, {stateDir, "this loop's state directory", agentReachLoopStateFix}} {
 		root, ok := reach.Holding(dir.path)
 		if !ok {
 			continue
 		}
 		out = append(out, agentReachProblem{Kind: agentReachState, Path: dir.path, Folder: root,
 			Text: fmt.Sprintf("the loop's Codex agent can write %s, %q: it is inside %q, a folder its sandbox can write, so the agent can change stops, holds, records and what a progress check reads%s", dir.name, dir.path, root, reach.Assumption()),
-			Fix:  agentReachStateFix})
+			Fix:  dir.fix})
 		if shared != "" && pathWithin(filepath.Clean(shared), filepath.Clean(stateDir)) {
 			break
 		}
@@ -81,12 +82,13 @@ func refuseAgentWritingState(cfg *config.Config) error {
 	if reach.Unset {
 		return nil
 	}
-	shared, err := userdir.State()
-	if err != nil {
-		return nil
+	if shared, err := userdir.State(); err == nil {
+		if root, ok := reach.Holding(shared); ok {
+			return fmt.Errorf("the Codex agent could write Looptender's state directory, %q: it is inside %q, a folder its sandbox can write, so the agent could change its own stops, holds and records. %s", shared, root, agentReachStateFix)
+		}
 	}
-	if root, ok := reach.Holding(shared); ok {
-		return fmt.Errorf("the Codex agent could write Looptender's state directory, %q: it is inside %q, a folder its sandbox can write, so the agent could change its own stops, holds and records. %s", shared, root, agentReachStateFix)
+	if root, ok := reach.Holding(cfg.Loop.StateDir); ok {
+		return fmt.Errorf("the Codex agent could write this loop's state directory, %q: it is inside %q, a folder its sandbox can write, so the agent could change the loop's stops, holds and records. %s", cfg.Loop.StateDir, root, agentReachLoopStateFix)
 	}
 	return nil
 }

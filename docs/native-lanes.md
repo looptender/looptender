@@ -301,14 +301,38 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   a folder in `extra_args`), Looptender does not create the lane, nothing is
   written, and the message names the file or folder and the writable folder.
   The fix: make the repository itself the working folder or writable root, or
-  keep it outside them. Lanes with [their own Git](#git-for-codex-lanes) do
+  keep it outside them. A repository that is one of them is protected even
+  when a folder above it is writable too; a second repository below that
+  folder is not. Lanes with [their own Git](#git-for-codex-lanes) do
   not use the repository's settings and are created; for them only the
   person's own Git settings files must be outside those folders. A route that
   sets no sandbox is treated as `workspace-write`. `init`, `lanes enable`,
   `status` and `doctor` (`sandbox.git_folder`) say so ahead of time. The
-  check reads Looptender's configuration only: folders from Codex's own
-  `config.toml` or a permission profile, temporary folders, other loops and
-  the sandbox of a BB thread are not covered.
+  check reads Looptender's configuration only. **Not protected:** a
+  repository below a folder that Codex can write for another reason, such as
+  `writable_roots` in Codex's own `config.toml`, a permission profile, or the
+  temporary folders (`/tmp` and `$TMPDIR`, which Codex's workspace sandbox
+  leaves writable by default). Looptender does not see those folders and gives
+  no warning. Keep the loop's repositories out of them. The folders of other
+  loops and of a BB thread are not checked here either.
+- A lane started from a linked worktree is created from the repository that
+  worktree belongs to, at the commit `--base` names in the worktree. The
+  worktree's own settings (`config.worktree`), a sparse checkout among them,
+  do not carry over. A worktree whose Git folder names another shared Git
+  folder (`commondir`) is refused.
+- <a id="content-filters-that-stand-alone"></a>**Content filters must stand
+  alone.** Checking out the lane's files runs the content filters they use,
+  such as Git LFS. Looptender lets a filter run only when its program is an
+  absolute path, or a name found on `PATH`, outside the repository and every
+  folder the loop's agent can write, and its arguments name no file there.
+  A program that runs code from other files does not count: shells, `make`,
+  `env`, `python`, `node` and other interpreters, package runners and version
+  manager shims. Nor does a command with shell syntax such as pipes, variables
+  or redirections. When the lane's files use a filter that does not pass, the
+  lane is refused before anything is created, and the message names the
+  setting and the fix. A filter no file uses does not matter. Looptender knows
+  such programs by name only: do not use a filter program that loads code from
+  the folder it runs in under another name.
 - Grok Build, Antigravity and other ACP routes are refused as not supported
   yet.
 - `--branch` must be ASCII letters, digits, `-`, `_`, `.` and `/`, at most
@@ -324,9 +348,9 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   lane's own (above). Looptender never commits, pushes, merges or deletes
   anything there. The Git commands it runs to create the lane run no hooks,
   so a `post-checkout` hook that prepares a new worktree does not run: put
-  that step in the lane's brief. Checkout filters from the person's own Git
-  configuration, such as Git LFS, do run, so filtered files are checked out
-  as usual.
+  that step in the lane's brief. Checkout filters such as Git LFS do run, when they
+  [stand alone](#content-filters-that-stand-alone), so filtered files are
+  checked out as usual.
 - The session is given `LOOPTENDER_LANE_ID` and `LOOPTENDER_LANE_HANDOFF`.
   The lane writes its [handoff document](assignments.md#lane-document-coordinator-import-acknowledgement)
   to that path, with `declaredBy` set to its lane ID. The path is in the

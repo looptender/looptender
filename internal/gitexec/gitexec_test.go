@@ -79,21 +79,3 @@ func TestIsolatedCommandTurnsOffDriversOverEveryConfigFile(t *testing.T) {
 		}
 	}
 }
-
-func TestFiltersOffCoversEveryListedFilterOnce(t *testing.T) {
-	off, err := FiltersOff("filter.example.clean\x00filter.example.process\x00filter.other.name.smudge\x00filter.clean\x00")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"filter.example.clean=", "filter.example.smudge=", "filter.example.process=", "filter.example.required=false", "filter.other.name.clean="} {
-		if !slices.Contains(off, want) {
-			t.Fatalf("%v lacks %s", off, want)
-		}
-	}
-	if len(off) != 16 {
-		t.Fatalf("args %v", off)
-	}
-	if off, err := FiltersOff("filter.a=b.clean\x00"); err == nil {
-		t.Fatalf("a name that cannot be turned off gave %v", off)
-	}
-}

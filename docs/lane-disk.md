@@ -83,15 +83,23 @@ branch:
   or git-ignored build output; neither the inventory nor Git counts them as
   changes. The branch and its commits stay in the repository. The worktree is
   removed through the loop's configured progress repository, not a path the
-  request names. Git hooks and file-system monitors are not used. The
-  person's content filters, such as Git LFS, run as in their own
-  `git worktree remove`, unless a filter's command names a file in the
-  repository or the worktree; then no filter runs, and Git may keep a worktree
-  whose filtered files were touched. A worktree is kept, with the reason, when
-  a Codex agent of the loop can write
-  [the repository's Git folder](native-lanes.md#git-folder-outside-the-sandbox);
-  here the folder of each of the loop's Codex threads counts as writable too.
-  Git keeps a worktree with a checked-out submodule;
+  request names. Git hooks and file-system monitors are not used. Of the
+  content filters, only those in the person's own global or system Git
+  settings, such as Git LFS after `git lfs install`, run, and only when they
+  [stand alone](native-lanes.md#content-filters-that-stand-alone). A filter set
+  only in the repository is turned off, so Git may keep a worktree whose
+  filtered files were touched or just checked out. A worktree is kept, with
+  the reason, when:
+
+  - Git needs a personal filter that does not stand alone;
+  - its Git folder names another shared Git folder than the repository's
+    (`commondir`);
+  - it has [settings of its own](https://git-scm.com/docs/git-worktree#_configuration_file)
+    (`config.worktree`) other than those for a sparse checkout;
+  - a Codex agent of the loop can write
+    [the repository's Git folder](native-lanes.md#git-folder-outside-the-sandbox);
+    here the folder of each of the loop's Codex threads counts as writable too;
+  - it has a checked-out submodule, which Git itself refuses to remove;
 - a cache directory, after checking again that it is a real directory named
   `gocache`, `npm-cache` or `pip-cache` in a lane's thread storage.
 

@@ -108,8 +108,15 @@ func TestAnAgentThatCanWriteTheStateDirectoryIsRefusedAtSetupAndReported(t *test
 		t.Fatalf("doctor %+v", c)
 	}
 	cfg.Loop.Agent.Codex.WritableRoots, cfg.Loop.Agent.Codex.Workdir, cfg.Loop.StateDir = nil, repo, filepath.Join(repo, "state")
-	if c := reachChecks(cfg)["sandbox.state_folder"]; c.Status != "warning" || !strings.Contains(c.Message, cfg.Loop.StateDir) {
+	if c := reachChecks(cfg)["sandbox.state_folder"]; c.Status != "warning" || !strings.Contains(c.Message, cfg.Loop.StateDir) || !strings.Contains(c.Fix, "loop.state_dir") {
 		t.Fatalf("doctor on the loop's own state %+v", c)
+	}
+	if err := refuseAgentWritingState(cfg); err != nil {
+		t.Fatalf("a sandbox that is not set only warns: %v", err)
+	}
+	cfg.Loop.Agent.Codex.Sandbox = config.CodexWorkspaceWrite
+	if err := refuseAgentWritingState(cfg); err == nil || !strings.Contains(err.Error(), cfg.Loop.StateDir) || !strings.Contains(err.Error(), "loop.state_dir") {
+		t.Fatalf("the loop's own state: %v", err)
 	}
 	cfg.Loop.Agent.Codex.Sandbox = "read-only"
 	if got := reachChecks(cfg); len(got) != 0 {
