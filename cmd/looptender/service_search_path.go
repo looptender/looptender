@@ -15,6 +15,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/textfile"
 )
 
@@ -298,7 +299,7 @@ func (f *serviceFolders) add(path, role string) {
 	if slices.ContainsFunc(f.folders, func(x serviceFolder) bool { return x.path == real }) {
 		return
 	}
-	info, _ := os.Stat(real)
+	info, _ := snapshot.Stat(real)
 	f.folders = append(f.folders, serviceFolder{path: real, info: info, role: role})
 	for dir := real; dir != filepath.Dir(dir) && dir != f.home; dir = filepath.Dir(dir) {
 		if common := gitCommonFolder(dir); common != "" {
@@ -338,7 +339,7 @@ func absoluteFrom(base, path string) string {
 
 func (f serviceFolders) holding(location string) (string, bool) {
 	for dir := location; ; dir = filepath.Dir(dir) {
-		info, err := os.Stat(dir)
+		info, err := snapshot.Stat(dir)
 		for _, folder := range f.folders {
 			if dir == folder.path || folder.info == nil && runtime.GOOS == "darwin" && strings.EqualFold(dir, folder.path) || err == nil && folder.info != nil && os.SameFile(info, folder.info) {
 				return fmt.Sprintf("%q, %s", folder.path, folder.role), true
@@ -359,8 +360,8 @@ func sameFolder(a, b string) bool {
 	if a == b {
 		return true
 	}
-	x, err1 := os.Stat(a)
-	y, err2 := os.Stat(b)
+	x, err1 := snapshot.Stat(a)
+	y, err2 := snapshot.Stat(b)
 	return err1 == nil && err2 == nil && os.SameFile(x, y)
 }
 
