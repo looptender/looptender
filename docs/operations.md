@@ -2524,7 +2524,7 @@ It is the same whether a check or a command carries the stop out.
 | --- | --- |
 | BB thread | `bb thread stop` ends the turn. BB decides what happens to commands the turn had started; looptender does not check them. |
 | Claude Code, Codex and Grok Build headless | The turn's own wrapper ends its process group, so the agent and the commands it started in that group end. looptender waits up to 3 seconds for the wrapper to confirm; otherwise the stop is unconfirmed and the next check tries again. |
-| Antigravity | The owned worker ends its process group, with the same wait. |
+| Antigravity, generic ACP and Grok Build over ACP | The owned worker first sends ACP's `session/cancel` when a prompt is in flight and gives the agent at most 2 seconds to exit, then ends its process group either way. looptender waits up to 3 seconds for the worker to confirm the request, not for the 2 seconds. |
 | Process with a stop command | The configured command runs; what it ends is up to that command. |
 | Process without a stop command | Nothing. The turn finishes, and only the next send is prevented. |
 | Agent defined in configuration | With `can_be_stopped`, as for the headless agents. Without it, nothing: the turn finishes. |
