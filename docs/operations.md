@@ -3170,8 +3170,9 @@ it over the canonical record, and syncs the containing directory before reportin
 success. No missing-file/default-control intermediate is published. A failure
 can leave either the damaged original or a published freeze with unconfirmed
 durability; it never restores a permissive record. A repeated Pause accepts only
-the same strictly validated incident and bindings, without rewriting or nesting
-its evidence. Ordinary output contains neither the raw bytes nor their private
+the same strictly validated incident and folder, without rewriting or nesting
+its evidence. When the configuration is not the one the freeze was made with, it
+says so and still exits 0, because the freeze is in place. Ordinary output contains neither the raw bytes nor their private
 identities. Valid JSON with unsupported schema, permission/read errors, ordinary
 Pause write/history errors and nonregular inputs are not repaired or frozen.
 Ordinary records must use exact schema tag spelling recursively: duplicate keys,
