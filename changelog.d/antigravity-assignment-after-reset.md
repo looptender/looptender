@@ -1,0 +1,1 @@
+- After `looptender session reset` on an Antigravity target, an assignment review no longer names the conversation the reset discarded: the observation is unavailable until the next turn reserves its prompt in the new conversation.

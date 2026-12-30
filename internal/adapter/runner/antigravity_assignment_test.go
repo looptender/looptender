@@ -35,6 +35,48 @@ func TestAntigravityAssignmentFromV1Checkpoint(t *testing.T) {
 	}
 }
 
+func TestAntigravityAssignmentIsNotShownForAConversationAResetDiscarded(t *testing.T) {
+	d, td, turn, _ := inspectionFixture(t)
+	stream := acpExchangeStream(false, acpPermission(`1`, acpFixtureSession), acpResult("cancelled"))
+	result, err := ExchangeAntigravityACP(context.Background(), strings.NewReader(stream), &acpExchangeWriter{}, "", string(d), "example", td.AntigravityACPHoldCheckpoint(turn))
+	if err != nil || !result.NeedsUser {
+		t.Fatal("fixture turn did not hold", err)
+	}
+	if err := td.saveAntigravityOutcome(antigravityOutcome{turn: turn, session: result.SessionID, needsUser: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.InspectAntigravityAssignment(); err != nil || got.Session != result.SessionID {
+		t.Fatalf("before a reset: %+v %v", got, err)
+	}
+	if err := d.saveAntigravityReset(strings.Repeat("c", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.InspectAntigravityAssignment(); err != nil || got.Session != result.SessionID {
+		t.Fatalf("a reset of an earlier turn hid the conversation: %+v %v", got, err)
+	}
+	if err := d.saveAntigravityReset(turn); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.InspectAntigravityAssignment(); err == nil || got.Session != "" {
+		t.Fatalf("a discarded conversation is still shown: %+v %v", got, err)
+	}
+	if observed, err := d.InspectAntigravityPermission(result.SessionID); err != nil || !observed {
+		t.Fatalf("permission history changed with the reset: %v %v", observed, err)
+	}
+	if err := d.rememberAntigravitySession(result.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.InspectAntigravityPermission(result.SessionID); err == nil {
+		t.Fatal("a reset that left the saved conversation behind was read as consistent")
+	}
+	if err := os.WriteFile(d.path(antigravityResetName), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.InspectAntigravityAssignment(); err == nil {
+		t.Fatal("an unreadable reset record was ignored")
+	}
+}
+
 func inspectionFixture(t *testing.T) (Dir, Dir, string, string) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
