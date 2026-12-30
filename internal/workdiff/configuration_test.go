@@ -5,13 +5,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/gittest"
 )
 
 func TestReadIgnoresRepositoryConfiguration(t *testing.T) {
 	c := gittest.RepositoryWithItsOwnConfiguration(t)
-	res, err := Read(context.Background(), c.Repo, Options{AllowedRoot: filepath.Dir(c.Repo), BaseRef: c.First})
+	res, err := Read(context.Background(), c.Repo, Options{AllowedRoot: filepath.Dir(c.Repo), BaseRef: c.First, CommandTimeout: time.Minute, TotalTimeout: 2 * time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +24,7 @@ func TestReadIgnoresRepositoryConfiguration(t *testing.T) {
 
 func TestAFreshWorktreeWithAContentFilterHasNoDiff(t *testing.T) {
 	f := gittest.FreshWorktreeWithAContentFilter(t)
-	res, err := Read(context.Background(), f.Tree, Options{AllowedRoot: filepath.Dir(f.Tree)})
+	res, err := Read(context.Background(), f.Tree, Options{AllowedRoot: filepath.Dir(f.Tree), CommandTimeout: time.Minute, TotalTimeout: 2 * time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
