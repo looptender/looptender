@@ -205,9 +205,10 @@ The review then shows the exact rules in place of the sandbox lines:
   folder.
 - `--shared` depends on the person's repository keeping the base's objects;
   a `git gc --prune` there after the base becomes unreachable would break the
-  lane's repository. The repository's own hooks do not run in the lane;
-  hooks from a global `core.hooksPath` in the person's Git configuration
-  still do, as for any Git command the person runs.
+  lane's repository. The repository's own hooks do not run in the lane.
+  A global `core.hooksPath` in the person's Git configuration does not apply
+  to the Git commands Looptender runs to create the lane; it still applies to
+  the ones the lane's agent runs.
 - Turning lane Git on, or spawning a lane with it, writes the lanes record as
   version 3. Builds before this one cannot read it: restore `lanes.json` from
   a backup before rolling back, as for version 2.
@@ -304,7 +305,11 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
 - The worktree is `<state_dir>/native-lanes/<id>/worktree`, on a new branch
   made with `git worktree add -b`, or with lane Git a repository of the
   lane's own (above). Looptender never commits, pushes, merges or deletes
-  anything there.
+  anything there. The Git commands it runs to create the lane run no hooks,
+  so a `post-checkout` hook that prepares a new worktree does not run: put
+  that step in the lane's brief. Checkout filters from the person's own Git
+  configuration, such as Git LFS, do run, so filtered files are checked out
+  as usual.
 - The session is given `LOOPTENDER_LANE_ID` and `LOOPTENDER_LANE_HANDOFF`.
   The lane writes its [handoff document](assignments.md#lane-document-coordinator-import-acknowledgement)
   to that path, with `declaredBy` set to its lane ID. The path is in the
