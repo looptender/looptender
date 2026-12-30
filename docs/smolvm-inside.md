@@ -244,6 +244,10 @@ A fourth run the same day, in one machine prepared the same way, with a build of
 | `machine stop` before the next slot and `start` two and a half minutes after it | The executor's unit and the loop's service back by themselves; the missed slot ran once, one second after the start; `succeeded exit 0` |
 | `cortex init`, `link`, `note append`, `index line add`, `check` and `pack preview`, on fictional notes | Worked; `link` skipped until `~/.claude` existed; the memory, its link and its journal were there after the stop and start |
 
+### An Ubuntu image and another user
+
+A fifth machine the same day: `ubuntu:24.04` (Ubuntu 24.04.5, arm64), with `ports.ubuntu.com` on the allow list for its packages and as the connectivity check's host, and `prepare.sh` given the user name `example-user`. The image already has a user `ubuntu`, so `example-user` got the next user number. `prepare.sh`, `init`, `doctor`, `enable` and `service install` worked as on Debian, the stand-in's first turn ran, and after `machine stop` and `start` the service was back by itself with nothing sent twice.
+
 ### Not tested
 
 - A real agent, a key or a subscription, and `--credential` with a turn Looptender starts in the machine.
@@ -252,6 +256,6 @@ A fourth run the same day, in one machine prepared the same way, with a build of
 - A Codex schedule, a command schedule, a schedule added from Studio, and a real agent in a scheduled session.
 - A loop bound to its Cortex memory, `cortex pack apply`, import, recall and the turn audit in the machine.
 - A real agent's turn across a pause, a machine stop or `looptender stop`, and a machine that is killed and not stopped.
-- A user other than `looptender`, an Ubuntu image, an Intel computer, and Linux and Windows computers as the host.
+- Two users in one machine, an Ubuntu release other than 24.04, an Intel computer, and Linux and Windows computers as the host.
 - A long run, a computer that sleeps, a branch, a checkpoint or a packed machine.
 - The interactive `init`, and the page Studio shows once the address is open.
