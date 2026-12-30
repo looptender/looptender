@@ -174,7 +174,7 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		if readTransferRecord(entry.StateDir, control.FileName, &initial) != nil {
 			return fail("control_unavailable")
 		}
-		f, err := updateControlFrom(entry.StateDir, operation, origin, func(f *control.File) error {
+		f, err := updateHoldFromAnnotated(entry.StateDir, operation, origin, func(f *control.File) error {
 			if ctx.Err() != nil {
 				return fail("cancelled")
 			}
@@ -204,8 +204,9 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 			}
 			r.ControlSave = "unconfirmed"
 			return nil
-		})
-		if err == nil || errors.Is(err, errControlHistory) {
+		}, nil)
+		inPlace := folderInPlace(entry.StateDir)
+		if inPlace && (err == nil || errors.Is(err, errControlHistory)) {
 			recordRegistration(entry.StateDir, entry.ID)
 		}
 		if err != nil && !errors.Is(err, errControlHistory) {
@@ -217,7 +218,7 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		if errors.Is(err, errControlHistory) {
 			r.Issues = append(r.Issues, "incident_history_unavailable")
 		}
-		if state.Append(entry.StateDir, state.Event{Loop: entry.Loop, Event: "control", Action: operation, Reason: f.Summary()}) != nil {
+		if !inPlace || state.Append(entry.StateDir, state.Event{Loop: entry.Loop, Event: "control", Action: operation, Reason: f.Summary()}) != nil {
 			r.Issues = append(r.Issues, "run_history_unavailable")
 		}
 		return nil

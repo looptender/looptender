@@ -305,6 +305,12 @@ func daemon(e env, cfg *config.Config, cfgPath string, dryRun bool, takeOver ...
 }
 
 func daemonAs(e env, cfg *config.Config, cfgPath string, dryRun, takeOver bool, mode, expectedStateDir string) int {
+	if refuseReplacedStateFolder(e, cfg, mode) {
+		if !dryRun {
+			guardChangedConfig(e, cfg, false, nil)
+		}
+		return exitFailed
+	}
 	if err := checkTransferSources(cfg, false); err != nil {
 		return refusedStart(e, cfg.Loop.StateDir, cfg.Loop.Name, mode, err)
 	}
@@ -378,6 +384,9 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 	monitor.SetAdoption(adopter.followMode(cfg))
 	adopter.watch(monitor)
 	defer func() {
+		if _, replaced := replacedStateFolder(cfg, loadConfigRecord(cfg.Path())); replaced {
+			return
+		}
 		stopped := state.Event{Loop: cfg.Loop.Name, Event: "daemon", Reason: "stopped"}
 		if s := stopSignal(); s != "" {
 			stopped.Extra = map[string]any{"signal": s}
@@ -421,6 +430,19 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 		} else {
 			record, changed = configChanged(fresh)
 		}
+		if changed && record.replaced {
+			loop, dir, _ := record.state(cfgPath, fresh)
+			if dryRun {
+				e.errf("%s", record.note())
+			} else {
+				holdChangedConfig(e, record, cfgPath, loop, dir, nil)
+			}
+			monitor.Update("waiting", nil)
+			if !sleepContext(e.ctx, cfg.Loop.Daemon.ControlPoll.Duration) {
+				return exitOK
+			}
+			continue
+		}
 		if changed {
 			monitor.Update("checking", nil)
 		} else if err != nil {
@@ -452,9 +474,6 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 		if changed && dryRun {
 			e.errf("%s", record.note())
 			code = exitSkipped
-		} else if lost := lostStateFolder(cfgPath, fresh); changed && lost != "" {
-			e.errf("no check was run: %s", lost)
-			code = exitSkipped
 		} else if changed {
 			loop, dir, _ := record.state(cfgPath, fresh)
 			held := lease
@@ -463,7 +482,7 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 			} else if !samePath(dir, cfg.Loop.StateDir) {
 				held = nil
 			}
-			code = holdChangedConfig(pass, record, loop, dir, held)
+			code = holdChangedConfig(pass, record, cfgPath, loop, dir, held)
 			if _, own := configChanged(cfg); stop && sig != stopDone && !own {
 				code = stopFromLastConfig(pass, cfg, lease, true)
 			}
@@ -2269,7 +2288,16 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			daemonBefore = &snap
 		}
 	}
-	f, err := updateControlAnnotated(cfg.Loop.StateDir, cmd, func(f *control.File) error {
+	updateControl, folder := updateControlFromAnnotated, cfg.Loop.StateDir
+	if cmd == "stop" || cmd == "pause" {
+		own, err := holdFolder(cfg)
+		if err != nil {
+			e.errf("the %s was not saved: %v", cmd, err)
+			return exitFailed
+		}
+		updateControl, folder = updateHoldFromAnnotated, own
+	}
+	f, err := updateControl(folder, cmd, "", func(f *control.File) error {
 		newEpisode, openQuestion, settledBriefs, endedQuestion, renewal = false, false, nil, "", ""
 		bbPushAwaitTransition, selfResumed = false, ""
 		before = *f
@@ -2392,11 +2420,19 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			}
 			return reportLockDenied(e, cmd, "control lock")
 		}
+		if (cmd == "stop" || cmd == "pause") && (errors.Is(err, snapshot.ErrNotRegular) || errors.Is(err, snapshot.ErrTooLarge)) {
+			e.errf(controlUnusable, cmd, folder, err)
+			return exitFailed
+		}
 		e.errf("%v", err)
 		if errors.Is(err, lock.ErrHeld) {
 			return exitSkipped
 		}
 		return exitFailed
+	}
+	if (cmd == "stop" || cmd == "pause") && !folderInPlace(folder) {
+		e.errf("warning: the loop's state folder was replaced just after the %s was saved in it, so it is not in the loop's history", cmd)
+		return exitOK
 	}
 	recordQuestionEnded(cfg.Loop.StateDir, endedQuestion)
 	if cmd == "await-user" {
@@ -2643,6 +2679,10 @@ func classifyRecord(dir, file string, err error) unreadableRecord {
 	var pathErr *fs.PathError
 	var sysErr *os.SyscallError
 	switch {
+	case errors.Is(err, snapshot.ErrNotRegular):
+		r.Problem = "not_a_file"
+	case errors.Is(err, snapshot.ErrTooLarge):
+		r.Problem = "too_large"
 	case errors.As(err, &pathErr) || errors.As(err, &sysErr):
 		r.Problem = "cannot_open"
 		if info, lerr := snapshot.Lstat(filepath.Join(dir, file)); lerr == nil && !info.Mode().IsRegular() {
@@ -2662,7 +2702,7 @@ func classifyRecord(dir, file string, err error) unreadableRecord {
 }
 
 func (r unreadableRecord) damaged() bool {
-	return r.Problem == "not_json" || r.Problem == "wrong_shape"
+	return r.Problem == "not_json" || r.Problem == "wrong_shape" || r.Problem == "too_large"
 }
 
 func (r unreadableRecord) describe() string {
@@ -2673,6 +2713,7 @@ func (r unreadableRecord) describe() string {
 		"not_json":            "its content is not JSON",
 		"wrong_shape":         "its content is JSON of the wrong shape",
 		"not_a_file":          "it is not a regular file",
+		"too_large":           "it is far larger than the record can be",
 		"cannot_open":         "it could not be opened",
 	}[r.Problem]
 	if r.Offset != nil {

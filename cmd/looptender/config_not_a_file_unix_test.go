@@ -119,3 +119,79 @@ func TestAConfigurationThatIsNotAFileIsTreatedAsUnloadable(t *testing.T) {
 		}
 	}
 }
+
+func TestARecordThatIsNotAFileDoesNotKeepACommandWaiting(t *testing.T) {
+	for _, kind := range []string{"named pipe", "device", "folder"} {
+		for _, name := range []string{"control.json", "state.json"} {
+			for _, command := range []string{"stop", "stop --immediately", "pause", "status", "tick", "client stop", "client review stop --all"} {
+				t.Run(kind+" "+name+" "+command, func(t *testing.T) {
+					f := laneFixture(t)
+					dir := filepath.Join(f.dir, "state")
+					reg, _ := laneRegistry(t, f)
+					f.run("enable")
+					f.tick()
+					placeSomethingElse(t, kind, filepath.Join(dir, name))
+					args := strings.Fields(command)
+					switch command {
+					case "client stop":
+						args = append(args, "--id", registeredID(t, reg), "--directory", reg, "--json")
+					case "client review stop --all":
+						args = append(args, "--directory", reg, "--json")
+					}
+					code, text := answersInTime(t, f, args...)
+					holds := command == "stop" || command == "stop --immediately" || command == "pause" || command == "client stop"
+					if name == "state.json" {
+						ctl := holdsOf(t, dir)
+						if holds && !ctl.Stop && !ctl.Paused || !holds && (ctl.Stop || ctl.Paused) {
+							t.Errorf("%d %s %+v", code, text, ctl)
+						}
+						if command == "tick" && code == exitOK {
+							t.Errorf("a check went on: %s", text)
+						}
+						return
+					}
+					if code != exitFailed {
+						t.Errorf("%d %s", code, text)
+					}
+					if kind != "device" && holds && command != "client stop" && (!strings.Contains(text, "was not saved in ") || !strings.Contains(text, "put a regular file back at this path")) {
+						t.Error(text)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestAFileFarOverTheLimitIsTreatedAsUnloadable(t *testing.T) {
+	for _, name := range []string{"configuration", "fallbacks", "control.json", "state.json"} {
+		for _, command := range []string{"stop", "tick"} {
+			t.Run(name+" "+command, func(t *testing.T) {
+				f := laneFixture(t)
+				dir := filepath.Join(f.dir, "state")
+				laneRegistry(t, f)
+				f.run("enable")
+				f.tick()
+				recordedBeforeAnEdit(t, f.cfg, dir, configChangedNote)
+				at := map[string]string{"configuration": f.cfg, "fallbacks": filepath.Join(f.dir, "fallbacks.yaml")}[name]
+				if at == "" {
+					at = filepath.Join(dir, name)
+					recordAsLoaded(t, f.cfg)
+				}
+				if err := os.Truncate(at, 64<<30); err != nil {
+					t.Skip(err)
+				}
+				code, text := answersInTime(t, f, command)
+				if name == "control.json" {
+					if code != exitFailed || !strings.Contains(text, "too large to be read") {
+						t.Errorf("%d %s", code, text)
+					}
+					return
+				}
+				ctl := holdsOf(t, dir)
+				if command == "stop" && (code != exitOK || !ctl.Stop) || command == "tick" && code == exitOK {
+					t.Errorf("%d %s %+v", code, text, ctl)
+				}
+			})
+		}
+	}
+}

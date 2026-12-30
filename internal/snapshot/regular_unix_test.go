@@ -19,7 +19,7 @@ func TestReadRegularDoesNotWaitForAPipeOrADevice(t *testing.T) {
 	for _, path := range []string{pipe, "/dev/zero"} {
 		done := make(chan error, 1)
 		go func() {
-			_, err := ReadRegular(path)
+			_, err := ReadRegular(path, 64)
 			done <- err
 		}()
 		select {
@@ -31,9 +31,23 @@ func TestReadRegularDoesNotWaitForAPipeOrADevice(t *testing.T) {
 			t.Fatalf("%s: no answer", path)
 		}
 	}
+}
+
+func TestAFileReplacedByAPipeJustBeforeItIsOpenedIsNotWaitedFor(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(path, []byte("example"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	opened := make(chan error, 1)
 	go func() {
-		f, err := openWithoutWaiting(pipe)
+		f, err := openRegularAfter(path, func() {
+			if err := os.Remove(path); err != nil {
+				t.Error(err)
+			}
+			if err := syscall.Mkfifo(path, 0o600); err != nil {
+				t.Error(err)
+			}
+		})
 		if err == nil {
 			f.Close()
 		}
@@ -41,10 +55,30 @@ func TestReadRegularDoesNotWaitForAPipeOrADevice(t *testing.T) {
 	}()
 	select {
 	case err := <-opened:
-		if err != nil && !errors.Is(err, os.ErrPermission) {
+		if !errors.Is(err, ErrNotRegular) {
 			t.Error(err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("opening the pipe waited for a writer")
+	}
+}
+
+func TestARecordIsNotReadFromAPipe(t *testing.T) {
+	pipe := filepath.Join(t.TempDir(), "record.json")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	read := make(chan error, 1)
+	go func() {
+		_, err := ReadRecord(pipe)
+		read <- err
+	}()
+	select {
+	case err := <-read:
+		if !errors.Is(err, ErrNotRegular) {
+			t.Error(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("reading the pipe waited for a writer")
 	}
 }

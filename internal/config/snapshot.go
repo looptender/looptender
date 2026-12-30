@@ -25,7 +25,7 @@ func snapshotFile(path string) sourceSnapshot {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
 		return sourceSnapshot{path: path, absent: true}
 	}
-	raw, err := snapfile.ReadRegular(path)
+	raw, err := snapfile.ReadRegular(path, MaxFileBytes)
 	if err != nil {
 		return sourceSnapshot{path: path, absent: true}
 	}
@@ -189,7 +189,7 @@ func MainFile(path string) (loop, stateDir, sum string, err error) {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
-	raw, err := snapfile.ReadRegular(path)
+	raw, err := snapfile.ReadRegular(path, MaxFileBytes)
 	if err != nil {
 		return "", "", "", err
 	}

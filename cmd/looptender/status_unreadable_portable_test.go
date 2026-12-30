@@ -42,6 +42,10 @@ func unreadableStatus(t *testing.T, file, how string) (statusOut, map[string]jso
 		field := map[string]string{control.FileName: "updatedAt", state.FileName: "checkedAt"}[file]
 		value := map[string]string{"time_string": `"2026-11-14 11:40:00"`, "time_number": `1763120400`, "time_object": `{"at":1}`}[how]
 		err = os.WriteFile(path, []byte(`{"`+field+`":`+value+`}`), 0o600)
+	case "too_large":
+		if err = os.Truncate(path, 1<<40); err != nil {
+			t.Skip(err)
+		}
 	case "not_a_file":
 		if err = os.Remove(path); err == nil {
 			err = os.Mkdir(path, 0o700)
@@ -67,7 +71,7 @@ func unreadableStatus(t *testing.T, file, how string) (statusOut, map[string]jso
 
 func TestStatusClassifiesAnUnreadableRecord(t *testing.T) {
 	for _, file := range []string{control.FileName, state.FileName} {
-		for _, how := range []string{"not_json", "wrong_shape", "time_string", "time_number", "time_object", "not_a_file"} {
+		for _, how := range []string{"not_json", "wrong_shape", "time_string", "time_number", "time_object", "too_large", "not_a_file"} {
 			t.Run(file+"/"+how, func(t *testing.T) {
 				out, _ := unreadableStatus(t, file, how)
 				u := out.Unreadable[0]

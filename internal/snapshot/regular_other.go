@@ -1,7 +1,12 @@
-//go:build !unix
+//go:build !unix && !windows
 
 package snapshot
 
 import "os"
 
-func openWithoutWaiting(path string) (*os.File, error) { return Open(path) }
+func refusedBeforeOpening(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.Mode().IsRegular()
+}
+
+func openWithoutWaiting(path string) (*os.File, error) { return os.Open(path) }
