@@ -57,6 +57,35 @@ anything to that session.
    file defaults to `sessionpipe-events.jsonl` inside that directory, which
    only you can read. Pass `--events-file PATH` to choose another, and
    `--non-interactive` (with `--json` for a script) to be asked nothing.
+
+
+   **Picking from a list (from v0.7.0).** When a tier-0 file sink already
+   writes a file, pass it and leave `--session` out:
+
+   ```sh
+   looptender init --agent sessionpipe --events-file PATH
+   ```
+
+   Setup then lists the sessions in that file, newest first, and takes the
+   number of one or a typed `<harness>:<id>`:
+
+   ```text
+   Sessions in the events file (ids, states and times only; titles and folders are not read):
+      1. claude-code:0aaaaaaa-1111-4222-8333-444444444444  working  last seen 2026-01-01 12:04Z
+      2. codex:fictional-example  idle  last seen 2026-01-01 12:01Z
+   ```
+
+   Each row is the session as sessionpipe names it, one of `working`, `idle`,
+   `waiting on a person`, `error`, `ended` or `quiet` (no event within ten
+   minutes, or a state that cannot be told), and the time of its last event.
+   The list comes from the same reader and the same fields as supervision:
+   titles, folders, branches, models and machine names are never decoded. It
+   shows at most 50 sessions, from the last 4 MiB of the file, and says when
+   it is partial. Setup lists nothing, and says why, when the file holds a
+   line above tier 0 or of another protocol, is not a regular file, or can be
+   written by other users; a typed session is still accepted then, and
+   `doctor` reports the file. Nothing is listed with `--non-interactive`, and
+   setup still runs no sessionpipe command.
 3. **Add the sink.** Run the `sessionpipe sink add file:… --tier 0 --name looptender`
    line that init printed, exactly as printed, once, at the computer's own
    terminal. looptender never runs it: it changes sessionpipe's configuration,
