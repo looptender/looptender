@@ -325,19 +325,24 @@ func probeFront(ctx context.Context, t frontTarget) frontVerdict {
 }
 
 func askFront(ctx context.Context, t frontTarget, limit time.Duration) (frontVerdict, front.Health) {
+	v, health, _ := queryFront(ctx, t, limit)
+	return v, health
+}
+
+func queryFront(ctx context.Context, t frontTarget, limit time.Duration) (frontVerdict, front.Health, error) {
 	var health front.Health
 	if validateLoopbackURL(t.url) != nil {
-		return frontUnknown, health
+		return frontUnknown, health, nil
 	}
 	tr := &http.Transport{Proxy: nil, DisableKeepAlives: true}
 	if strings.HasPrefix(t.url, "https://") {
 		pem, err := os.ReadFile(t.trust)
 		roots := x509.NewCertPool()
 		if err != nil || !roots.AppendCertsFromPEM(pem) {
-			return frontUnknown, health
+			return frontUnknown, health, nil
 		}
 		if v := certificateCopyVerdict(t.trust, pem); v != frontAnswers {
-			return v, health
+			return v, health, nil
 		}
 		tr.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
 	}
@@ -347,22 +352,22 @@ func askFront(ctx context.Context, t frontTarget, limit time.Duration) (frontVer
 	limited = httptrace.WithClientTrace(limited, &httptrace.ClientTrace{ConnectDone: func(_, _ string, err error) { connected = connected || err == nil }})
 	req, err := http.NewRequestWithContext(limited, http.MethodGet, t.url+front.HealthPath, nil)
 	if err != nil {
-		return frontUnknown, health
+		return frontUnknown, health, nil
 	}
 	client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
-		return failedProbe(ctx, err, connected), health
+		return failedProbe(ctx, err, connected), health, err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if err != nil {
-		return failedProbe(ctx, err, connected), health
+		return failedProbe(ctx, err, connected), health, err
 	}
 	if resp.StatusCode == http.StatusOK && json.Unmarshal(raw, &health) == nil && health.Front > 0 {
-		return frontAnswers, health
+		return frontAnswers, health, nil
 	}
-	return frontHeldByOther, health
+	return frontHeldByOther, health, nil
 }
 
 func failedProbe(ctx context.Context, err error, connected bool) frontVerdict {

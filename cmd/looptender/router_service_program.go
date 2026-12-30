@@ -4,9 +4,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -14,6 +17,8 @@ var (
 	routerFrontIdleWait  = 30 * time.Second
 	routerFrontIdlePause = time.Second
 )
+
+const routerRestartLimit = 30 * time.Second
 
 const (
 	programNotRunning = "not_running"
@@ -67,27 +72,36 @@ func routerRunningProgram(ctx context.Context, h routerServiceHost, rec routerSe
 	return programUnknown
 }
 
+func routerSystemctlLimit(args []string) time.Duration {
+	if len(args) > 0 && args[0] == "restart" {
+		return routerRestartLimit
+	}
+	return systemctlLimit
+}
+
 func routerFrontIdle(e env, rec routerServiceRecord) (idle bool, open int64) {
 	target, ok := routerServiceFront(rec)
 	if !ok {
 		return false, 0
 	}
-	silent, told := true, false
-	for deadline := time.Now().Add(routerFrontIdleWait); ; {
-		verdict, health := askFront(e.ctx, target, ownFrontLimit)
-		if verdict == frontAnswers && health.Open == 0 {
-			return true, 0
+	absent, told := true, false
+	for start := time.Now(); ; {
+		verdict, health, err := queryFront(e.ctx, target, ownFrontLimit)
+		if verdict == frontAnswers {
+			if open = health.Open; open == 0 {
+				return true, 0
+			}
 		}
-		silent, open = silent && verdict == frontNotAnswering, health.Open
+		absent = absent && (errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET))
 		if e.ctx.Err() != nil {
 			return false, open
 		}
-		if !time.Now().Before(deadline) {
-			return silent, open
+		if time.Since(start) >= routerFrontIdleWait {
+			return absent, open
 		}
-		if !told && open > 0 {
+		if !told {
 			told = true
-			e.errf("router service: waiting up to %s for the front's open requests to finish (%d open)", routerFrontIdleWait, open)
+			e.errf("router service: waiting up to %s to restart the front when no request is open through it", routerFrontIdleWait)
 		}
 		select {
 		case <-e.ctx.Done():
@@ -96,14 +110,32 @@ func routerFrontIdle(e env, rec routerServiceRecord) (idle bool, open int64) {
 	}
 }
 
-func routerProgramUnread(name, label string) string {
-	return fmt.Sprintf(" Whether the running %s is the installed version could not be checked; `systemctl --user restart %s` starts it again.", name, label)
+func routerRestartCommand(rec routerServiceRecord, labels ...string) string {
+	command := "`systemctl --user restart " + strings.Join(labels, " ") + "`"
+	if slices.Contains(labels, rec.FrontLabel) {
+		return command + ", which cuts requests open through the front; their sessions have to send them again"
+	}
+	return command
+}
+
+func routerProgramUnread(rec routerServiceRecord, label string) string {
+	name := "router"
+	if label == rec.FrontLabel {
+		name = "front"
+	}
+	return " Whether the running " + name + " is the installed version could not be checked, so it was left running. To start it again, run " + routerRestartCommand(rec, label) + "."
 }
 
 func routerFrontLeft(rec routerServiceRecord, open int64) string {
 	why := "it did not say whether requests are open"
 	if open > 0 {
-		why = "requests are still open through it (" + strconv.FormatInt(open, 10) + ")"
+		why = "requests are still open through it (" + strconv.FormatInt(open, 10) + " when it last answered)"
 	}
-	return " The front still runs the version it was started with, because " + why + ". It keeps working; to replace it, run `" + routerServiceInstallCommand(rec) + "` again when no session is working."
+	return " The front still runs the version it was started with, because " + why + ". It keeps working. To replace it, run `" + routerServiceInstallCommand(rec) +
+		"` again when no session is working. If a request never ends, run " + routerRestartCommand(rec, rec.FrontLabel) + "."
+}
+
+func routerRestartUnconfirmed(rec routerServiceRecord, labels []string) string {
+	return fmt.Sprintf("installed, but systemd did not confirm the restart of %s within %s. Nothing was stopped or put back, and the front's port stays held: until it is back, sessions wait or use their own login. Look with `looptender router service status`; if the router does not answer in a minute, run %s",
+		strings.Join(labels, " and "), routerRestartLimit, routerRestartCommand(rec, labels...))
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -30,6 +31,9 @@ type linuxRouterRig struct {
 	pids    map[string]int
 	images  string
 	failing string
+	silent  string
+	mainPID func(string) string
+	answer  atomic.Pointer[http.HandlerFunc]
 	open    atomic.Int64
 	asked   atomic.Int64
 	port    string
@@ -62,6 +66,9 @@ func newLinuxRouterRig(t *testing.T) *linuxRouterRig {
 		if r.failing != "" && strings.HasPrefix(strings.Join(args, " "), r.failing) {
 			return 1, nil
 		}
+		if r.silent != "" && strings.HasPrefix(strings.Join(args, " "), r.silent) {
+			return -1, errors.New("systemctl timed out or cancelled")
+		}
 		switch args[0] {
 		case "enable":
 			if r.pids[args[2]] == 0 {
@@ -78,6 +85,9 @@ func newLinuxRouterRig(t *testing.T) *linuxRouterRig {
 	}
 	h.query = func(_ context.Context, args ...string) ([]byte, int, error) {
 		if args[1] == "--property=MainPID" {
+			if r.mainPID != nil {
+				return []byte(r.mainPID(args[2])), 0, nil
+			}
 			return []byte("MainPID=" + strconv.Itoa(r.pids[args[2]]) + "\n"), 0, nil
 		}
 		return nil, 1, nil
@@ -100,8 +110,12 @@ func newLinuxRouterRig(t *testing.T) *linuxRouterRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.asked.Add(1)
+		if answer := r.answer.Load(); answer != nil {
+			(*answer)(w, req)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(front.Health{Front: front.Protocol, Open: r.open.Load()})
 	}))
 	s.Listener.Close()
@@ -185,7 +199,13 @@ func TestAFrontWithOpenRequestsIsReplacedOnlyOnceItIsIdle(t *testing.T) {
 	if code != exitOK || r.restarted() != "router" {
 		t.Errorf("busy: %d restarted %q", code, r.restarted())
 	}
-	if !strings.Contains(says, "requests are still open through it (2)") || !strings.Contains(says, "run `looptender router service install --dir ") {
+	if strings.Count(says, "waiting up to ") != 1 {
+		t.Errorf("the wait is not named once: %s", says)
+	}
+	if !strings.Contains(says, "`systemctl --user restart "+r.rec.FrontLabel+"`, which cuts requests open through the front") {
+		t.Errorf("no way to restart it anyway: %s", says)
+	}
+	if !strings.Contains(says, "requests are still open through it (2 when it last answered)") || !strings.Contains(says, "run `looptender router service install --dir ") {
 		t.Errorf("busy: %s", says)
 	}
 	routerFrontIdleWait = 20 * time.Second
@@ -212,7 +232,7 @@ func TestAFrontThatCannotBeAskedIsLeftRunning(t *testing.T) {
 	}
 }
 
-func TestAFrontThatNeverAnswersIsReplaced(t *testing.T) {
+func TestAFrontThatIsNotThereIsReplaced(t *testing.T) {
 	r := newLinuxRouterRig(t)
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -242,10 +262,8 @@ func TestARunningProgramThatCannotBeReadIsLeftAndNamed(t *testing.T) {
 	if code != exitOK || r.restarted() != "" {
 		t.Errorf("%d restarted %q", code, r.restarted())
 	}
-	for _, label := range []string{r.rec.CoreLabel, r.rec.FrontLabel} {
-		if !strings.Contains(says, "`systemctl --user restart "+label+"`") {
-			t.Errorf("%s is not named: %s", label, says)
-		}
+	if !strings.Contains(says, "`systemctl --user restart "+r.rec.CoreLabel+"`.") || !strings.Contains(says, "`systemctl --user restart "+r.rec.FrontLabel+"`, which cuts requests open through the front") {
+		t.Errorf("the commands are not named: %s", says)
 	}
 }
 
@@ -266,5 +284,177 @@ func TestARouterThatDoesNotRestartFailsTheInstall(t *testing.T) {
 	}
 	if after, err := os.ReadFile(r.rec.CoreDefinition); err != nil || string(after) != string(before) {
 		t.Errorf("the earlier unit was not put back: %v", err)
+	}
+}
+
+func (r *linuxRouterRig) answers(h http.HandlerFunc) {
+	r.answer.Store(&h)
+}
+
+func TestAFrontThatIsSlowToAnswerIsLeftRunning(t *testing.T) {
+	r := newLinuxRouterRig(t)
+	r.answers(func(_ http.ResponseWriter, req *http.Request) { <-req.Context().Done() })
+	r.newVersion()
+	if code, says := r.install(); code != exitOK || r.restarted() != "router" || !strings.Contains(says, "did not say whether requests are open") {
+		t.Errorf("slow on every ask: %d restarted %q %s", code, r.restarted(), says)
+	}
+	asked := r.asked.Load()
+	r.answers(func(w http.ResponseWriter, req *http.Request) {
+		if r.asked.Load() > asked+1 {
+			<-req.Context().Done()
+			return
+		}
+		_ = json.NewEncoder(w).Encode(front.Health{Front: front.Protocol, Open: 3})
+	})
+	if code, says := r.install(); code != exitOK || r.restarted() != "" || !strings.Contains(says, "(3 when it last answered)") {
+		t.Errorf("slow after one answer: %d restarted %q %s", code, r.restarted(), says)
+	}
+}
+
+func TestAFrontThatResetsEveryConnectionIsReplaced(t *testing.T) {
+	r := newLinuxRouterRig(t)
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Read(make([]byte, 1))
+			_ = c.(*net.TCPConn).SetLinger(0)
+			_ = c.Close()
+		}
+	}()
+	r.port = strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
+	if code, says := r.install(); code != exitOK {
+		t.Fatalf("%d %s", code, says)
+	}
+	r.newVersion()
+	if code, says := r.install(); code != exitOK || r.restarted() != "router front" {
+		t.Errorf("%d restarted %q %s", code, r.restarted(), says)
+	}
+}
+
+func TestTheRunningProgramIsReadFromOneProcess(t *testing.T) {
+	r := newLinuxRouterRig(t)
+	label := r.rec.CoreLabel
+	old := r.pids[label]
+	r.newVersion()
+	next := old + 1000
+	b, err := os.ReadFile(r.h.executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.image(next), b, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	reads := 0
+	for _, c := range []struct {
+		name, want string
+		pid        func(string) string
+	}{
+		{"the same process", programDifferent, func(string) string { return "MainPID=" + strconv.Itoa(old) }},
+		{"replaced while it is read", programInstalled, func(string) string {
+			if reads++; reads == 1 {
+				return "MainPID=" + strconv.Itoa(old)
+			}
+			return "MainPID=" + strconv.Itoa(next)
+		}},
+		{"replaced every time", programUnknown, func(string) string {
+			reads++
+			return "MainPID=" + strconv.Itoa(old+1000*(reads%2))
+		}},
+		{"no process", programNotRunning, func(string) string { return "MainPID=0\n" }},
+		{"no number", programUnknown, func(string) string { return "MainPID=\n" }},
+		{"another property", programUnknown, func(string) string { return "ExecMainPID=" + strconv.Itoa(old) }},
+		{"nothing", programUnknown, func(string) string { return "" }},
+		{"below zero", programUnknown, func(string) string { return "MainPID=-1" }},
+	} {
+		reads, r.mainPID = 0, c.pid
+		if got := routerRunningProgram(t.Context(), r.h, r.rec, label); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+	for name, query := range map[string]func(context.Context, ...string) ([]byte, int, error){
+		"an error":  func(context.Context, ...string) ([]byte, int, error) { return nil, -1, errors.New("timed out") },
+		"exit code": func(context.Context, ...string) ([]byte, int, error) { return []byte("MainPID=0"), 1, nil },
+	} {
+		h := r.h
+		h.query = query
+		if got := routerRunningProgram(t.Context(), h, r.rec, label); got != programUnknown {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}
+
+func TestARestartSystemdDoesNotConfirmLeavesThePortHeld(t *testing.T) {
+	r := newLinuxRouterRig(t)
+	r.newVersion()
+	r.silent = "restart " + r.rec.CoreLabel
+	code, says := r.install()
+	if code != exitFailed || !strings.Contains(says, "did not confirm the restart of "+r.rec.CoreLabel+" within 30s") || !strings.Contains(says, "run `systemctl --user restart "+r.rec.CoreLabel+"`") {
+		t.Errorf("router: %d %s", code, says)
+	}
+	if strings.Contains(says, r.rec.FrontLabel) || r.restarted() != "router" {
+		t.Errorf("router: restarted %q %s", r.restarted(), says)
+	}
+	kept := func(what string) {
+		t.Helper()
+		for _, c := range *r.calls {
+			if c[0] == "disable" || c[0] == "stop" {
+				t.Errorf("%s: %v", what, c)
+			}
+		}
+		for _, path := range []string{r.rec.CoreDefinition, r.rec.FrontDefinition, r.rec.socketDefinition(), filepath.Join(r.dir, routerServiceRecordName)} {
+			if _, err := os.Lstat(path); err != nil {
+				t.Errorf("%s: %v", what, err)
+			}
+		}
+		if r.pids[r.rec.FrontLabel] == 0 {
+			t.Errorf("%s: no front", what)
+		}
+	}
+	kept("router")
+	r.silent = "restart " + r.rec.FrontLabel
+	code, says = r.install("--upstream", "https://example.com")
+	if code != exitFailed || !strings.Contains(says, "did not confirm the restart of "+r.rec.FrontLabel) || !strings.Contains(says, "which cuts requests open through the front") || r.restarted() != "front router" {
+		t.Errorf("front: %d restarted %q %s", code, r.restarted(), says)
+	}
+	kept("front")
+}
+
+func TestARestartMayTakeLongerThanTheServicesTakeToStop(t *testing.T) {
+	r := newLinuxRouterRig(t)
+	for _, path := range []string{r.rec.CoreDefinition, r.rec.FrontDefinition} {
+		unit, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, rest, _ := strings.Cut(string(unit), "\nTimeoutStopSec=")
+		line, _, _ := strings.Cut(rest, "\n")
+		stop, err := time.ParseDuration(line)
+		if err != nil || stop <= 0 {
+			t.Fatalf("%s: %q %v", path, line, err)
+		}
+		if limit := routerSystemctlLimit([]string{"restart", "example.service"}); limit < 2*stop+5*time.Second {
+			t.Errorf("%s stops within %s, and its restart is given %s", path, stop, limit)
+		}
+	}
+}
+
+func TestStudioStopsAPartlyLoadedServiceBeforeItInstalls(t *testing.T) {
+	r := newLinuxRouterRig(t)
+	r.newVersion()
+	prev := routerFixWait
+	routerFixWait = time.Millisecond
+	t.Cleanup(func() { routerFixWait = prev })
+	*r.calls = nil
+	says := routerServiceApplyFix(t.Context(), r.h, routerServiceFix{need: routerFixRepair, record: r.rec})
+	if r.restarted() != "" || len(r.pids) != 0 || !strings.Contains(says, "nothing of it was left registered") {
+		t.Errorf("restarted %q, running %v: %s", r.restarted(), r.pids, says)
 	}
 }

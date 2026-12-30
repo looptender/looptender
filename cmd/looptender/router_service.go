@@ -61,7 +61,7 @@ func localRouterServiceHost() routerServiceHost {
 	if h.platform == "linux" {
 		h.program = linuxProcessProgram
 		h.run = func(ctx context.Context, args ...string) (int, error) {
-			_, code, err := systemctlQuery(ctx, args...)
+			_, code, err := systemctlWithin(ctx, routerSystemctlLimit(args), args...)
 			return code, err
 		}
 	}
@@ -749,7 +749,7 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 		return exitFailed
 	}
 
-	left := ""
+	left, unconfirmed := "", []string(nil)
 	if rec.Backend == "launchd" {
 		routerServiceUnload(e.ctx, h, rec)
 		if !routerBackgroundUnloaded(e.ctx, h, rec) {
@@ -799,16 +799,6 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 			e.errf("router service: systemctl enable core failed (exit %d, err %v)", code, err)
 			return exitFailed
 		}
-		if coreProgram == programDifferent || coreProgram != programNotRunning && !bytes.Equal(prevCore, coreDef) {
-			if code, err := h.run(e.ctx, "restart", rec.CoreLabel); err != nil || code != 0 {
-				routerServiceUnload(e.ctx, h, rec)
-				rollbackFiles()
-				e.errf("router service: systemctl restart core failed (exit %d, err %v)%s", code, err, routerServicesStopped)
-				return exitFailed
-			}
-		} else if coreProgram == programUnknown {
-			left += routerProgramUnread("router", rec.CoreLabel)
-		}
 		sameSocket, keyKept := hadSocket && bytes.Equal(prevSocket, socketDef), !rec.TLS || frontKeyKept(rec.Dir)
 		if socketDef != nil && !sameSocket {
 			_, _ = h.run(e.ctx, "stop", rec.socketLabel(), rec.FrontLabel)
@@ -833,22 +823,43 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 			e.errf("router service: systemctl enable front failed (exit %d, err %v)%s", code, err, routerServicesStopped)
 			return exitFailed
 		}
-		stopped := socketDef != nil && !sameSocket
-		replace := hadFront && !stopped && (!bytes.Equal(prevFront, frontDef) || !keyKept)
-		if !replace && !stopped && frontProgram == programDifferent {
-			idle, open := routerFrontIdle(e, rec)
-			if replace = idle; !idle {
-				left += routerFrontLeft(rec, open)
+		restart := func(label, name string) bool {
+			code, err := h.run(e.ctx, "restart", label)
+			if err != nil {
+				unconfirmed = append(unconfirmed, label)
+				return true
 			}
-		} else if !replace && !stopped && frontProgram == programUnknown {
-			left += routerProgramUnread("front", rec.FrontLabel)
-		}
-		if replace {
-			if code, err := h.run(e.ctx, "restart", rec.FrontLabel); err != nil || code != 0 {
+			if code != 0 {
 				routerServiceUnload(e.ctx, h, rec)
 				rollbackFiles()
-				e.errf("router service: systemctl restart front failed (exit %d, err %v)%s", code, err, routerServicesStopped)
+				e.errf("router service: systemctl restart %s failed (exit %d)%s", name, code, routerServicesStopped)
+			}
+			return code == 0
+		}
+		stopped := socketDef != nil && !sameSocket
+		replaced := hadFront && !stopped && (!bytes.Equal(prevFront, frontDef) || !keyKept)
+		if replaced && !restart(rec.FrontLabel, "front") {
+			return exitFailed
+		}
+		if coreProgram == programDifferent || coreProgram != programNotRunning && !bytes.Equal(prevCore, coreDef) {
+			if !restart(rec.CoreLabel, "core") {
 				return exitFailed
+			}
+		} else if coreProgram == programUnknown {
+			left += routerProgramUnread(rec, rec.CoreLabel)
+		}
+		if !replaced && !stopped && len(unconfirmed) == 0 {
+			switch frontProgram {
+			case programDifferent:
+				if idle, open := routerFrontIdle(e, rec); idle {
+					if !restart(rec.FrontLabel, "front") {
+						return exitFailed
+					}
+				} else if routerRunningProgram(e.ctx, h, rec, rec.FrontLabel) != programInstalled {
+					left += routerFrontLeft(rec, open)
+				}
+			case programUnknown:
+				left += routerProgramUnread(rec, rec.FrontLabel)
 			}
 		}
 		if h.linger != nil {
@@ -866,6 +877,11 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 			reason = "another program has it open; stop that program"
 		}
 		e.errf("router service: not started: %s does not hold port %d for the front, which does not open it itself: %s%s", h.backend(), rec.Port, reason, routerServicesStopped)
+		return exitFailed
+	}
+
+	if len(unconfirmed) != 0 {
+		e.errf("router service: %s", routerRestartUnconfirmed(rec, unconfirmed))
 		return exitFailed
 	}
 
@@ -1289,7 +1305,7 @@ func routerServiceApplyFix(ctx context.Context, h routerServiceHost, fix routerS
 		}
 		return "the previous service could not be registered again; run `looptender router service status`"
 	}
-	if wasLoaded && rec.Backend == "systemd" {
+	if was != serviceAbsent && rec.Backend == "systemd" {
 		routerServiceUnload(ctx, h, rec)
 	}
 	args := []string{"install", "--dir", rec.Dir, "--port", strconv.Itoa(rec.Port)}
