@@ -142,3 +142,35 @@ func TestAConfigurationThatNamesAnotherThreadOffersPauseAndStop(t *testing.T) {
 		}
 	}
 }
+
+func TestAHoldDoesNotFollowALinkInPlaceOfTheRegisteredStateFolder(t *testing.T) {
+	for name, edit := range unloadable() {
+		for _, args := range [][]string{{"stop"}, {"stop", "--immediately"}, {"pause"}, {"client", "stop"}, {"client", "pause"}} {
+			t.Run(strings.Join(args, " ")+" "+name, func(t *testing.T) {
+				f := laneFixture(t)
+				reg, id := registeredByDefault(t, f)
+				other := filepath.Join(t.TempDir(), "other-loop")
+				if err := control.Save(other, control.File{Enabled: true}); err != nil {
+					t.Fatal(err)
+				}
+				edit(t, f)
+				state := filepath.Join(f.dir, "state")
+				if err := os.Rename(state, state+"-moved"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(other, state); err != nil {
+					t.Fatal(err)
+				}
+				code := exitOK
+				if args[0] == "client" {
+					_, code = applyClientHold(context.Background(), reg, id, args[1])
+				} else {
+					code, _, _ = f.run(args...)
+				}
+				if ctl := holdsOf(t, other); code == exitOK || ctl.Stop || ctl.Paused {
+					t.Errorf("%d %+v", code, ctl)
+				}
+			})
+		}
+	}
+}

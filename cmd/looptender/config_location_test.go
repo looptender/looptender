@@ -39,6 +39,9 @@ func newLocationFixture(t *testing.T) locationFixture {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("TMPDIR", filepath.Join(root, "temporary"))
+	shared := sharedTemporaryFolder
+	sharedTemporaryFolder = filepath.Join(root, "shared")
+	t.Cleanup(func() { sharedTemporaryFolder = shared })
 	t.Setenv(registryDirEnv, filepath.Join(home, "registry"))
 	f := locationFixture{project: filepath.Join(root, "example-project"), state: filepath.Join(home, "state"), outside: filepath.Join(home, "loop")}
 	f.inside = filepath.Join(f.project, "loop")

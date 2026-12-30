@@ -671,6 +671,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			cfg = nil
 		}
+		if lost := lostStateFolder(*f.cfgPath, cfg); lost != "" {
+			if hold {
+				e.errf("the %s was not saved: %s To end a running turn, stop it where it runs.", cmd, lost)
+			} else {
+				e.errf("status: %s", lost)
+			}
+			return exitFailed
+		}
 		if recorded, why := recordedStateConfig(*f.cfgPath, cfg); recorded != nil {
 			if err != nil {
 				e.errf("config: %v", err)

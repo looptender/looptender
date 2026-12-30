@@ -135,7 +135,7 @@ func shutdownConfigProof(path string) daemoninfo.ShutdownProof {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
 		return proof
 	}
-	if raw, err := snapshot.ReadFile(path); err == nil {
+	if raw, err := snapshot.ReadRegular(path); err == nil {
 		sum := sha256.Sum256(raw)
 		proof.Source = hex.EncodeToString(sum[:])
 	}

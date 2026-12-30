@@ -401,3 +401,184 @@ func TestStoppingEveryLoopKeepsToItsTime(t *testing.T) {
 		t.Errorf("%+v after %s", got, time.Since(began))
 	}
 }
+
+func recordsStateFolder(t *testing.T, r *runningTurn, stateDir string) string {
+	t.Helper()
+	own, err := canonicalFuturePath(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := loadConfigRecord(r.cfg)
+	record.StateDir, record.StateFolder = stateDir, own
+	if err := record.save(r.cfg); err != nil {
+		t.Fatal(err)
+	}
+	return own
+}
+
+func leadTo(t *testing.T, path, target string) {
+	t.Helper()
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAHoldIsNotSavedInTheFolderAnotherLoopKeepsItsStateIn(t *testing.T) {
+	for _, unchanged := range []bool{false, true} {
+		for how, hold := range map[string]func(t *testing.T, r *runningTurn) (int, string){
+			"stop":             func(t *testing.T, r *runningTurn) (int, string) { return r.stop("stop") },
+			"stop immediately": func(t *testing.T, r *runningTurn) (int, string) { return r.stop("stop", "--immediately") },
+			"pause":            func(t *testing.T, r *runningTurn) (int, string) { return r.stop("pause") },
+			"client": func(t *testing.T, r *runningTurn) (int, string) {
+				rep, code := applyClientHold(t.Context(), r.reg, registeredID(t, r.reg), "stop")
+				if rep.ControlSave == "confirmed" || rep.TurnAsked {
+					t.Errorf("%+v", rep)
+				}
+				return code, "was not saved"
+			},
+			"every loop": func(t *testing.T, r *runningTurn) (int, string) {
+				if g := r.stopEveryLoop(t, false); g.Outcome == "done" || g.saved() {
+					t.Errorf("%+v", g)
+				}
+				return exitFailed, "was not saved"
+			},
+		} {
+			name := how
+			if unchanged {
+				name += " with the file as it was"
+			}
+			t.Run(name, func(t *testing.T) {
+				r, other := newRunningTurn(t, state.Primary, codexStandIn), newRunningTurn(t, state.Primary, codexStandIn)
+				r.kill(t)
+				recordedBeforeAnEdit(t, r.cfg, r.dir, configChangedNote)
+				recordsStateFolder(t, r, r.dir)
+				if unchanged {
+					recordAsLoaded(t, r.cfg)
+				}
+				if err := os.Rename(r.dir, r.dir+"-aside"); err != nil {
+					t.Fatal(err)
+				}
+				leadTo(t, r.dir, other.dir)
+				code, text := hold(t, r)
+				if code == exitOK || !strings.Contains(text, "was not saved") {
+					t.Errorf("%d %s", code, text)
+				}
+				if ctl := holdsOf(t, other.dir); ctl.Stop || ctl.Paused {
+					t.Errorf("the hold went to the other loop: %+v", ctl)
+				}
+				if exists(filepath.Join(string(other.turn), "stop-request.json")) || other.phase(t) != runner.Running {
+					t.Error("the other loop's turn was asked to stop")
+				}
+			})
+		}
+	}
+}
+
+func recordAsLoaded(t *testing.T, path string) {
+	t.Helper()
+	record := loadConfigRecord(path)
+	record.Files[0].SHA256 = mustLoad(t, path).SourceDigest()
+	if err := record.save(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAHoldUsesTheLoopsOwnFolderWhenALinkToItWasChanged(t *testing.T) {
+	r, other := newRunningTurn(t, state.Primary, codexStandIn), newRunningTurn(t, state.Primary, codexStandIn)
+	link := filepath.Join(r.fixture.dir, "linked")
+	leadTo(t, link, r.dir)
+	nameStateDir(t, r.cfg, link)
+	recordedBeforeAnEdit(t, r.cfg, link, configChangedNote)
+	recordsStateFolder(t, r, link)
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	leadTo(t, link, other.dir)
+	if code, text := r.stop("stop"); code != exitOK || !strings.Contains(text, stopTurnEnded) || !strings.Contains(text, "so its own folder is used") {
+		t.Errorf("%d %s", code, text)
+	}
+	if !holdsOf(t, r.dir).Stop || holdsOf(t, other.dir).Stop || other.phase(t) != runner.Running {
+		t.Error("the stop did not go to the loop's own folder alone")
+	}
+}
+
+func TestARecordLearnsTheStateFolderItLeadsTo(t *testing.T) {
+	f := newFixture(t)
+	dir := filepath.Join(f.dir, "state")
+	recordedBeforeAnEdit(t, f.cfg, dir, configChangedNote)
+	recordAsLoaded(t, f.cfg)
+	recordConfigLocation(env{ctx: t.Context(), stdout: os.Stdout, stderr: os.Stderr}, mustLoad(t, f.cfg))
+	want, err := canonicalFuturePath(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := loadConfigRecord(f.cfg); r.StateFolder != want {
+		t.Errorf("%q, want %q", r.StateFolder, want)
+	}
+}
+
+func TestRetargetingForgetsTheTurnOfTheEarlierRoute(t *testing.T) {
+	r := newRunningTurn(t, state.Primary, codexStandIn)
+	write(t, filepath.Join(r.fixture.dir, "fallbacks.yaml"), "version: 1\ncandidates:\n  - {id: second, adapter: bb, provider: claude-code, bb: {thread: thr_other}}\n", 0o600)
+	if mustLoad(t, r.cfg).Loop.Fallbacks == "" {
+		editAsTheAgent(t, r.cfg, "loop:\n", "loop:\n  fallbacks: fallbacks.yaml\n")
+	}
+	if _, ok := runner.RunningLoopTurn(r.dir, state.Primary); !ok {
+		t.Fatal("the running turn is not on record")
+	}
+	if code, out, errs := r.run("retarget", "second"); code != exitOK {
+		t.Fatalf("%d %s%s", code, out, errs)
+	}
+	if _, ok := runner.RunningLoopTurn(r.dir, state.Primary); ok {
+		t.Error("the turn of the earlier route is still on record")
+	}
+}
+
+func TestStoppingEveryLoopAsksEveryTurnBeforeItWaits(t *testing.T) {
+	for name, limit := range map[string]time.Duration{"little time": 300 * time.Millisecond, "its own limit": time.Minute} {
+		t.Run(name, func(t *testing.T) {
+			var turns []*runningTurn
+			for range 3 {
+				turns = append(turns, newRunningTurnOf(t, state.Primary, codexStandIn, slowStandIn))
+			}
+			first := turns[0]
+			recordedBeforeAnEdit(t, first.cfg, first.dir, configChangedNote)
+			for i, r := range turns {
+				r.kill(t)
+				if i == 0 {
+					continue
+				}
+				if code, out, errs := registryRun(t, first.reg, "add", "-c", r.cfg); code != exitOK {
+					t.Fatal(out, errs)
+				}
+				record := configRecord{Version: 1, Loop: "example-loop", StateDir: r.dir, Files: []recordedFile{{Role: configFileRole, Path: r.cfg, SHA256: "earlier"}}}
+				if err := record.save(r.cfg); err != nil {
+					t.Fatal(err)
+				}
+			}
+			entries, err := registry.Load(first.reg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var targets []panelGroupTarget
+			for _, entry := range entries.Entries {
+				targets = append(targets, panelGroupTarget{Key: dockKey(entry.ID), Digest: controlDigest(holdsOf(t, entry.StateDir))})
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), limit)
+			defer cancel()
+			began := time.Now()
+			g := panelGroupApply(ctx, first.reg, "stop", "", "", targets, map[string]string{}, false)
+			if took := time.Since(began); took > 6*time.Second {
+				t.Errorf("took %s", took)
+			}
+			if g.Outcome != "partial" || !strings.Contains(g.Text, panelGroupAskedLine(3)) {
+				t.Errorf("%+v", g)
+			}
+			for _, r := range turns {
+				if !exists(filepath.Join(string(r.turn), "stop-request.json")) {
+					t.Error("a turn was not asked")
+				}
+			}
+		})
+	}
+}

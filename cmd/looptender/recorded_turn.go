@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
@@ -22,7 +23,11 @@ func recordedTurn(cfg *config.Config) (runner.LoopTurn, bool) {
 	if err != nil {
 		return runner.LoopTurn{}, false
 	}
-	return runner.RunningLoopTurn(stateDir, st.Target())
+	turn, ok := runner.RunningLoopTurn(stateDir, st.Target())
+	if ok && r.StateFolder != "" && filepath.Clean(stateDir) == filepath.Clean(r.StateDir) && turn.StateDir != r.StateFolder {
+		return runner.LoopTurn{}, false
+	}
+	return turn, ok
 }
 
 func recordedTurnRuns(cfg *config.Config) bool {
@@ -30,13 +35,21 @@ func recordedTurnRuns(cfg *config.Config) bool {
 	return ok
 }
 
-func endRecordedTurn(ctx context.Context, cfg *config.Config) (asked, ended bool) {
+func askRecordedTurn(cfg *config.Config) (runner.LoopTurn, bool) {
 	turn, ok := recordedTurn(cfg)
 	if !ok {
-		return false, false
+		return runner.LoopTurn{}, false
 	}
 	if ctl, err := control.Load(cfg.Loop.StateDir); err != nil || !ctl.Stop {
+		return runner.LoopTurn{}, false
+	}
+	return turn, turn.Ask() == nil
+}
+
+func endRecordedTurn(ctx context.Context, cfg *config.Config) (asked, ended bool) {
+	if ctx.Err() != nil {
 		return false, false
 	}
-	return turn.End(ctx)
+	turn, ok := askRecordedTurn(cfg)
+	return ok, ok && runner.LoopTurnsEnded(ctx, []runner.LoopTurn{turn})[0]
 }

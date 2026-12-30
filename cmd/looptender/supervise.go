@@ -452,6 +452,9 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 		if changed && dryRun {
 			e.errf("%s", record.note())
 			code = exitSkipped
+		} else if lost := lostStateFolder(cfgPath, fresh); changed && lost != "" {
+			e.errf("no check was run: %s", lost)
+			code = exitSkipped
 		} else if changed {
 			loop, dir, _ := record.state(cfgPath, fresh)
 			held := lease
@@ -2612,6 +2615,7 @@ func retarget(e env, cfg *config.Config, id, note string, discardPending bool) i
 		e.errf("%v", err)
 		return exitFailed
 	}
+	runner.ForgetLoopTurnExcept(cfg.Loop.StateDir, id)
 	state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "retarget", Reason: note, Target: id, Extra: map[string]any{"from": from}})
 	fmt.Fprintf(e.stdout, "%s: target %s (was %s)\n", cfg.Loop.Name, id, from)
 	if from == id {
