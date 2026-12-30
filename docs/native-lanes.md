@@ -349,6 +349,27 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
 - Only the loop's own session (or a person) may spawn for a loop. A lane
   cannot spawn lanes. For an observed loop the own session is told by
   [its session ID](#lanes-for-an-observed-coordinator).
+- After v0.6.0: just before it starts a lane, `lanes spawn` reads the loop's
+  control record. What it does depends on who runs it. A session that carries
+  a BB thread or supervised-loop marker counts as an agent's, and so does an
+  observed loop's own session, told by
+  [its session ID](#lanes-for-an-observed-coordinator); this is a
+  cooperative check, not proof of a person.
+
+  | Control record | An agent's session | A person's terminal |
+  | --- | --- | --- |
+  | Enabled, nothing set | starts | starts |
+  | Stopped | refused | refused; the message gives the `looptender resume` command |
+  | Paused, awaiting a person, completed, superseded or not enabled | refused | starts, and prints one line with the loop's state |
+  | Cannot be read | refused | refused |
+
+  A refusal exits 1 and creates nothing. The agent's column uses the same
+  control conditions as the supervisor's start of a
+  [requested lane](#a-codex-coordinator-requests-the-supervisor-starts). A
+  request itself can still be written while the loop is paused or held; it
+  waits. Studio's New lane and a checkpoint's successor lane are refused in
+  every state but the first, for a person too. A lane that is already running
+  is not affected.
 
 ## A Codex coordinator requests, the supervisor starts
 
@@ -438,7 +459,8 @@ loop's BB thread), it starts nothing.
   idleness while they wait or run; it is still woken when a lane finishes.
 - A person at a terminal starts the lane at once. When a loop's lanes run on
   Claude Code, `lanes spawn` takes the direct path, whatever its coordinator's
-  provider.
+  provider. The direct path [reads the control record](#spawn) just before
+  the start (after v0.6.0).
 
 <a id="the-request-folder-of-a-codex-loop-unreleased"></a>
 
@@ -651,8 +673,9 @@ set this way.
 
 ## Lanes for an observed coordinator
 
-From v0.7.0. Decided in the Sessionpipe parity design (pull request #1624,
-answers 4, 5 and 6). Tested with stand-in agents only: no real observed
+From v0.7.0. Decided in the
+[Sessionpipe parity design](design/sessionpipe-parity.md#decided-2026-12-30)
+(answers 4, 5 and 6). Tested with stand-in agents only: no real observed
 session has started a lane.
 
 A loop that observes a session through [Sessionpipe](sessionpipe.md) has no
@@ -723,18 +746,20 @@ loop:
   Any process can set the variable, so this is a cooperative check, like the
   supervisor marker and the BB thread ID. Looptender reads only that
   variable, never the session or its transcript.
-- **Stop and pause win.** From the loop's own session, `lanes spawn` reads
-  the loop's control record just before the start and refuses when the loop
-  is not enabled, stopped, paused, waiting for a person or completed, or when
-  the record cannot be read. These are the conditions a
-  [lane request](#a-codex-coordinator-requests-the-supervisor-starts) is held
-  to. A person's own terminal is not checked here.
+- **Stop and pause win.** The loop's own session is an agent's session for
+  the [control record read](#spawn) just before a start: it is refused when
+  the loop is not enabled, stopped, paused, waiting for a person, completed
+  or superseded, or when the record cannot be read. A person's terminal
+  follows the person's column there: refused on a stopped loop, started with
+  the loop's state printed otherwise.
 - **Codex lane routes.** When the lane provider is Codex, `lanes spawn` in
   the loop's own session starts nothing and writes a request, and the loop's
   supervisor starts it under the rules for
   [requests](#a-codex-coordinator-requests-the-supervisor-starts). The
   observed session needs its own permission to write
-  `<state_dir>/native-lanes/requests`; Looptender does not add it.
+  `<state_dir>/native-lanes/requests`; Looptender does not add it. As for
+  any request, it can be written while the loop is paused or held and waits;
+  the supervisor reads the control record before it starts anything.
 - **Unknown outcome and limits.** Unchanged: a start that cannot be confirmed
   is an `unknown` lane that holds its slot, counts toward both caps and is
   never started again; a lane at a usage limit, a refusal, a policy block or

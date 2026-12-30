@@ -30,34 +30,41 @@ func TestObservedCallerOf(t *testing.T) {
 	}
 }
 
-func TestObservedLaneStartFollowsTheControlRecord(t *testing.T) {
-	open := decide.Control{Enabled: true}
-	gates := map[string]struct {
-		gate    decide.Control
-		loadErr error
-		admits  bool
+func TestLanesSpawnControlDecisionForEachCaller(t *testing.T) {
+	const starts, startsWithNote, refuses = "starts", "starts with a note", "refuses"
+	const cfg = "/example/observed.yaml"
+	for name, tc := range map[string]struct {
+		gate          decide.Control
+		loadErr       error
+		agent, person string
 	}{
-		"enabled":            {open, nil, true},
-		"not enabled":        {decide.Control{}, nil, false},
-		"stopped":            {decide.Control{Enabled: true, Stop: true}, nil, false},
-		"paused":             {decide.Control{Enabled: true, Paused: true}, nil, false},
-		"waiting for person": {decide.Control{Enabled: true, AwaitingUser: true}, nil, false},
-		"completed":          {decide.Control{Enabled: true, Completed: true}, nil, false},
-		"unreadable":         {open, errors.New("fictional read failure"), false},
-	}
-	for name, g := range gates {
-		for caller, want := range map[observedCaller]bool{
-			observedCallerNotObserved:  true,
-			observedCallerPerson:       true,
-			observedCallerOwnSession:   g.admits,
-			observedCallerOtherSession: false,
-		} {
-			err := observedLaneStart(caller, g.gate, name, g.loadErr)
-			if (err == nil) != want {
-				t.Errorf("%s, caller %d: %v, want admitted %v", name, caller, err, want)
+		"enabled":              {decide.Control{Enabled: true}, nil, starts, starts},
+		"stopped":              {decide.Control{Enabled: true, Stop: true}, nil, refuses, refuses},
+		"stopped and paused":   {decide.Control{Enabled: true, Stop: true, Paused: true}, nil, refuses, refuses},
+		"stopped and disabled": {decide.Control{Stop: true}, nil, refuses, refuses},
+		"paused":               {decide.Control{Enabled: true, Paused: true}, nil, refuses, startsWithNote},
+		"awaiting a person":    {decide.Control{Enabled: true, AwaitingUser: true}, nil, refuses, startsWithNote},
+		"completed":            {decide.Control{Enabled: true, Completed: true}, nil, refuses, startsWithNote},
+		"not enabled":          {decide.Control{}, nil, refuses, startsWithNote},
+		"unreadable":           {decide.Control{Enabled: true}, errors.New("fictional read failure"), refuses, refuses},
+	} {
+		for caller, want := range map[bool]string{true: tc.agent, false: tc.person} {
+			note, err := lanesSpawnControlDecision(caller, tc.gate, name, tc.loadErr, cfg)
+			got := starts
+			switch {
+			case err != nil:
+				got = refuses
+			case note != "":
+				got = startsWithNote
 			}
-			if caller == observedCallerOwnSession && err != nil && g.loadErr == nil && !strings.Contains(err.Error(), name) {
-				t.Errorf("%s: the refusal does not name the control state: %v", name, err)
+			if got != want {
+				t.Errorf("%s, agent %v: %s (%q, %v), want %s", name, caller, got, note, err, want)
+			}
+			if got == startsWithNote && !strings.Contains(note, name) {
+				t.Errorf("%s: the note does not name the state: %q", name, note)
+			}
+			if got == refuses && !caller && tc.loadErr == nil && !strings.Contains(err.Error(), "looptender resume -c "+cfg) {
+				t.Errorf("%s: a person's refusal does not name the resume command: %v", name, err)
 			}
 		}
 	}

@@ -759,6 +759,8 @@ loop:
 
 The connectivity check made before an idle wake (from v0.6.0), an error re-prompt, a handoff, a stall nudge and fallback probes, among the situations listed under network outages. See [network outages](operations.md#network-outages).
 
+Where only some hosts can be reached (a virtual machine or container with an allow list, a filtering proxy), the default target usually cannot be, and the loop waits without sending anything. Set `url` to a host that can be reached, such as your provider's API host. After v0.6.0, `init` [says so at setup](operations.md#network-outages) when the check does not pass.
+
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `check` | `on` | `off` disables the check; nothing is gated. Quote the value, since YAML reads bare `on` and `off` as booleans. |

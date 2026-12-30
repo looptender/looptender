@@ -132,6 +132,13 @@ func TestObservedCoordinatorLanesEndToEnd(t *testing.T) {
 		if code, _, errs := cli(spawn("docs", "lane-docs")...); code != exitFailed || !strings.Contains(errs, "cannot start lanes in that state") {
 			t.Fatalf("spawn from the own session after %s: %d %s", control, code, errs)
 		}
+		if control == "stop" {
+			t.Setenv(claudeCodeSessionVar, "")
+			if code, _, errs := cli(spawn("docs", "lane-docs")...); code != exitFailed || !strings.Contains(errs, "looptender resume -c "+cfg) {
+				t.Fatalf("spawn from a person's terminal on a stopped loop: %d %s", code, errs)
+			}
+			t.Setenv(claudeCodeSessionVar, observedOwnSession)
+		}
 		if code, out, errs := cli("resume", "-c", cfg); code != exitOK {
 			t.Fatalf("resume after %s: %d %s %s", control, code, out, errs)
 		}
@@ -191,6 +198,22 @@ func TestObservedCoordinatorLanesEndToEnd(t *testing.T) {
 		t.Fatalf("wait for an unknown lane: %d %s", code, errs)
 	}
 
+	if code, out, errs := cli("pause", "-c", cfg); code != exitOK {
+		t.Fatalf("pause: %d %s %s", code, out, errs)
+	}
+	t.Setenv(claudeCodeSessionVar, "")
+	if code, out, errs := cli(spawn("person", "lane-docs")...); code != exitOK || !strings.Contains(out, "lane person running on route lane-docs") ||
+		!strings.Contains(out, `the loop's control state is "paused"; the lane started because a person ran this command`) {
+		t.Fatalf("spawn from a person's terminal on a paused loop: %d %s %s", code, out, errs)
+	}
+	t.Setenv(claudeCodeSessionVar, observedOwnSession)
+	waitUntil(t, "the person's lane to end", func() bool {
+		st, err := runner.Dir(nativelane.TurnDir(stateDir, "person")).Status()
+		return err == nil && st.Phase == runner.Finished
+	})
+	if code, out, errs := cli("resume", "-c", cfg); code != exitOK {
+		t.Fatalf("resume: %d %s %s", code, out, errs)
+	}
 	for range 2 {
 		if code, out, errs := cli("tick", "-c", cfg); code != exitOK {
 			t.Fatalf("tick: %d %s %s", code, out, errs)
@@ -255,17 +278,20 @@ func TestAnObservedCoordinatorRequestsACodexLaneAndTheSupervisorStartsIt(t *test
 		t.Fatalf("enable: %d %s %s", code, out, errs)
 	}
 	t.Setenv(claudeCodeSessionVar, observedOwnSession)
-	if code, _, errs := cli(spawn...); code != exitFailed || !strings.Contains(errs, "control state") || checkedPendingCount(t, stateDir) != 0 {
-		t.Fatalf("a request before the loop is enabled: %d %s", code, errs)
-	}
-	if code, out, errs := cli("enable", "-c", cfg); code != exitOK {
-		t.Fatalf("enable loop: %d %s %s", code, out, errs)
+	for _, step := range []string{"enable", "pause"} {
+		if code, out, errs := cli(step, "-c", cfg); code != exitOK {
+			t.Fatalf("%s: %d %s %s", step, code, out, errs)
+		}
 	}
 	if code, out, errs := cli(spawn...); code != exitOK || !strings.Contains(out, "lane docs requested on route lane-codex") {
 		t.Fatalf("request: %d %s %s", code, out, errs)
 	}
-	if _, err := os.Stat(nativelane.LaneDir(stateDir, "docs")); err == nil {
-		t.Fatal("the observed session's command created the lane")
+	cli("tick", "-c", cfg)
+	if _, err := os.Stat(nativelane.LaneDir(stateDir, "docs")); err == nil || checkedPendingCount(t, stateDir) != 1 {
+		t.Fatal("a paused loop's check started the requested lane")
+	}
+	if code, out, errs := cli("resume", "-c", cfg); code != exitOK {
+		t.Fatalf("resume: %d %s %s", code, out, errs)
 	}
 	if code, _, errs := cli("lanes", "wait", "-c", cfg, "--timeout", "100ms"); code != ciwait.ExitTimeout {
 		t.Fatalf("wait for a requested lane: %d %s", code, errs)
