@@ -31,6 +31,7 @@ type configLocation struct {
 	choose   bool
 	writable []recordedFile
 	changed  bool
+	unread   bool
 }
 
 type agentSandbox int
@@ -116,7 +117,7 @@ func locateConfig(cfg *config.Config) configLocation {
 	}
 	writable, unsure := sandboxedFolders(cfg)
 	record, changed := configChanged(cfg)
-	l.changed = changed
+	l.changed, l.unread = changed, record != nil && record.unreadable
 	recorded := map[string]bool{}
 	for _, f := range record.used(cfg) {
 		recorded[f.Role] = true
@@ -130,7 +131,9 @@ func locateConfig(cfg *config.Config) configLocation {
 	}
 	problem := func(role, path string) string {
 		p := writable.problem(role, path)
-		if p == "" && recorded[role] {
+		if p == "" && recorded[role] && record.unreadable {
+			p = fmt.Sprintf("looptender's record of %s %q cannot be read", role, path)
+		} else if p == "" && recorded[role] {
 			p = fmt.Sprintf("%s %q was in a folder this loop's agent may write when looptender recorded it", role, path)
 		}
 		if p != "" {
@@ -222,6 +225,9 @@ func configMoveFolder(loop string, writable serviceFolders) (dir string, usable 
 }
 
 func (l configLocation) found() string {
+	if l.unread {
+		return strings.Join(l.refused, "; ") + ". Whether it changed is not known, so no check runs anything it names; moving it is the way to go on"
+	}
 	if l.changed {
 		return strings.Join(l.refused, "; ") + ". It changed since looptender recorded it, so no check runs anything it names. Your own edit counts too; moving it is the way to go on"
 	}

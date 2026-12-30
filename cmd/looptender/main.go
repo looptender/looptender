@@ -665,6 +665,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	cfg, err := config.Load(*f.cfgPath)
 	if err != nil {
 		e.errf("config: %v", err)
+		if cmd == "tick" {
+			if code, held := holdUnloadedConfig(e, *f.cfgPath, *f.dryRun); held {
+				return code
+			}
+		}
 		return exitUsage
 	}
 	now := time.Now()
@@ -804,6 +809,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if len(positional) != 0 {
 			e.errf("fallbacks check: use --id to select a candidate; positional arguments are not accepted")
 			return exitUsage
+		}
+		if refuseChangedConfig(e, cfg, cmd) {
+			return exitFailed
 		}
 		return fallbacksCheck(e, cfg, now, *f.id, *f.exact, *f.asJSON, *f.dryRun)
 	case "fallbacks list":

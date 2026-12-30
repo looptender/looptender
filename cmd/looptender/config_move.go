@@ -82,7 +82,7 @@ func configCommand(e env, args []string) int {
 		fmt.Fprintf(e.stdout, "  %s\n", name)
 	}
 	if out.Changed {
-		fmt.Fprintln(e.stdout, "The old file changed after looptender recorded it, and the copy holds that change.")
+		fmt.Fprintln(e.stdout, "The old file changed after looptender recorded it, or that record cannot be read. The copy holds the file as it is now.")
 	}
 	fmt.Fprintf(e.stdout, "Read %s before you use it: an agent may have edited the old file. Look at every program and command (cli, command, *_command), extra_args, env, and the sandbox and permission settings, there and in a copied fallbacks file.\n", out.Config)
 	if out.Warning != "" {

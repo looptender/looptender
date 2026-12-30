@@ -401,6 +401,129 @@ func TestABBLoopWithoutAProjectIsWarnedAbout(t *testing.T) {
 	}
 }
 
+func TestCommandsRefuseAChangedConfiguration(t *testing.T) {
+	f := newLocationFixture(t)
+	ran := filepath.Join(f.outside, "ran")
+	program := filepath.Join(f.inside, "claude")
+	write(t, program, "#!/bin/sh\ntouch "+ran+"\n", 0o700)
+	fallbacks := filepath.Join(f.inside, "fallbacks.yaml")
+	write(t, fallbacks, "version: 1\ncandidates:\n  - {id: other, provider: claude-code, group: other, adapter: claude, claude: {workdir: "+f.project+"}}\n", 0o600)
+	path := f.config(t, f.inside, sandboxedCodex, "  fallbacks: fallbacks.yaml\n")
+	if _, err := registry.Add(os.Getenv(registryDirEnv), "example-loop", path, f.state); err != nil {
+		t.Fatal(err)
+	}
+	var out, errs bytes.Buffer
+	recordConfigLocation(env{context.Background(), &out, &errs}, mustLoad(t, path))
+	editAsTheAgent(t, fallbacks, "claude: {workdir", "claude: {cli: "+program+", workdir")
+	brief := filepath.Join(f.outside, "brief.md")
+	write(t, brief, "Example.\n", 0o600)
+	for _, args := range [][]string{
+		{"fallbacks", "check", "-c", path},
+		{"routes", "check", "--loop", "example-loop"},
+		{"lanes", "spawn", "-c", path, "--id", "example", "--route", "other", "--repo", f.project, "--base", "main", "--branch", "example", "--prompt-file", brief},
+		{"adapter", "check", "-c", path},
+	} {
+		errs.Reset()
+		if code := run(context.Background(), args, &out, &errs); code != exitFailed || !strings.Contains(errs.String(), configChangedNote) {
+			t.Errorf("%v: %d %s", args, code, errs.String())
+		}
+	}
+	if _, reason := studioWorkParentHoldReason(mustLoad(t, path), awayT0); reason != configChangedNote {
+		t.Errorf("a lane from Studio: %q", reason)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Fatal("the changed program ran")
+	}
+}
+
+func TestATickHoldsAChangedConfigurationItCannotLoad(t *testing.T) {
+	f := newLocationFixture(t)
+	path := f.config(t, f.inside, sandboxedCodex, "")
+	var out, errs bytes.Buffer
+	recordConfigLocation(env{context.Background(), &out, &errs}, mustLoad(t, path))
+	editAsTheAgent(t, path, "version: 1", "version: [")
+	if code := run(context.Background(), []string{"tick", "-c", path, "--dry-run"}, &out, &errs); code != exitSkipped {
+		t.Fatalf("dry run: %d %s", code, errs.String())
+	}
+	if ctl, _ := control.Load(f.state); ctl.AwaitingUser {
+		t.Fatal("a dry run held the loop")
+	}
+	if code := run(context.Background(), []string{"tick", "-c", path}, &out, &errs); code != exitSkipped {
+		t.Fatalf("tick: %d %s", code, errs.String())
+	}
+	if ctl, err := control.Load(f.state); err != nil || !ctl.AwaitingUser || ctl.Note != configChangedNote {
+		t.Fatalf("%+v %v", ctl, err)
+	}
+	unrecorded := filepath.Join(f.outside, "looptender.yaml")
+	write(t, unrecorded, "version: [\n", 0o600)
+	if code := run(context.Background(), []string{"tick", "-c", unrecorded}, &out, &errs); code != exitUsage {
+		t.Fatalf("a file without a record: %d", code)
+	}
+}
+
+func TestARecordThatCannotBeReadHoldsTheLoop(t *testing.T) {
+	for name, text := range map[string]string{"empty": "", "damaged": "{", "another version": `{"version":2}`} {
+		t.Run(name, func(t *testing.T) {
+			f := newLocationFixture(t)
+			path := f.config(t, f.inside, sandboxedCodex, "")
+			var out, errs bytes.Buffer
+			e := env{context.Background(), &out, &errs}
+			recordConfigLocation(e, mustLoad(t, path))
+			for _, file := range configRecordPaths(path) {
+				write(t, file, text, 0o600)
+			}
+			if code := tickOnce(e, mustLoad(t, path), awayT0, false, true); code != exitSkipped {
+				t.Fatalf("tick: %d", code)
+			}
+			if ctl, err := control.Load(f.state); err != nil || !ctl.AwaitingUser || ctl.Note != configUnreadableNote {
+				t.Fatalf("%+v %v", ctl, err)
+			}
+			for _, file := range configRecordPaths(path) {
+				if raw, err := os.ReadFile(file); err != nil || string(raw) != text {
+					t.Fatalf("the record was replaced: %s %v", raw, err)
+				}
+			}
+			if err := checkConfigLocation(e, mustLoad(t, path), "start"); err == nil {
+				t.Fatal("start was accepted")
+			}
+			moved, _ := moveForTest(t, path, filepath.Join(filepath.Dir(f.outside), "moved"))
+			if err := checkConfigLocation(e, mustLoad(t, moved.Config), "start"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestTheRecordIsFoundInAnyLetterCase(t *testing.T) {
+	f := newLocationFixture(t)
+	path := f.config(t, f.inside, sandboxedCodex, "")
+	other := filepath.Join(f.project, "LOOP", "Looptender.YAML")
+	if _, err := os.Stat(other); err != nil {
+		t.Skip("file names differ by case here")
+	}
+	for _, names := range [][2]string{{path, other}, {other, path}} {
+		var out, errs bytes.Buffer
+		e := env{context.Background(), &out, &errs}
+		recordConfigLocation(e, mustLoad(t, names[0]))
+		original, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		editAsTheAgent(t, path, "sandbox: workspace-write", "sandbox: danger-full-access")
+		if code := tickOnce(e, mustLoad(t, names[1]), awayT0, false, true); code != exitSkipped {
+			t.Fatalf("%v: %d", names, code)
+		}
+		write(t, path, string(original), 0o600)
+		dir, err := configRecordDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func moveForTest(t *testing.T, path, to string) (configMoveOut, string) {
 	t.Helper()
 	var out, errs bytes.Buffer

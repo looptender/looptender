@@ -25,6 +25,8 @@ const (
 	configChangedNote   = "The configuration or a route file changed in a folder this loop's agent may write, so nothing it names was run. Your own edit counts too, and resuming alone holds the loop again. To go on, move it with looptender config move (looptender status prints the full command), read the copy, start the loop from it, then resume."
 )
 
+const configUnreadableNote = "Looptender's record of this loop's configuration cannot be read, so whether the file changed is not known and nothing it names was run. Resuming alone holds the loop again. To go on, move the configuration with looptender config move (looptender status prints the full command), read the copy, start the loop from it, then resume."
+
 type recordedFile struct {
 	Role   string `json:"role"`
 	Path   string `json:"path"`
@@ -38,6 +40,8 @@ type configRecord struct {
 	At       time.Time      `json:"at"`
 	Files    []recordedFile `json:"files"`
 	Folders  []string       `json:"folders"`
+
+	unreadable bool
 }
 
 var configRecordDir = func() (string, error) { return userdir.State("config-locations") }
@@ -47,9 +51,16 @@ func configRecordPaths(path string) []string {
 	if err != nil || path == "" {
 		return nil
 	}
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
 	names := []string{filepath.Clean(path)}
-	if real, err := canonicalFuturePath(path); err == nil && real != names[0] {
-		names = append(names, real)
+	if real, err := canonicalFuturePath(path); err == nil {
+		for _, name := range []string{real, spelledOnDisk(real)} {
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
 	}
 	for i, name := range names {
 		sum := sha256.Sum256([]byte(name))
@@ -58,15 +69,54 @@ func configRecordPaths(path string) []string {
 	return names
 }
 
+func spelledOnDisk(path string) string {
+	parent := filepath.Dir(path)
+	if parent == path {
+		return path
+	}
+	parent, name := spelledOnDisk(parent), filepath.Base(path)
+	info, err := os.Lstat(path)
+	if err != nil {
+		return filepath.Join(parent, name)
+	}
+	dir, err := os.Open(parent)
+	if err != nil {
+		return filepath.Join(parent, name)
+	}
+	defer dir.Close()
+	names, _ := dir.Readdirnames(-1)
+	if slices.Contains(names, name) {
+		return filepath.Join(parent, name)
+	}
+	for _, other := range names {
+		if x, err := os.Lstat(filepath.Join(parent, other)); err == nil && os.SameFile(x, info) {
+			return filepath.Join(parent, other)
+		}
+	}
+	return filepath.Join(parent, name)
+}
+
 func loadConfigRecord(path string) *configRecord {
+	var broken *configRecord
 	for _, file := range configRecordPaths(path) {
 		raw, err := os.ReadFile(file)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		var r configRecord
 		if err == nil && json.Unmarshal(raw, &r) == nil && r.Version == 1 && filepath.IsAbs(r.StateDir) && len(r.Files) > 0 {
 			return &r
 		}
+		broken = &configRecord{unreadable: true, Files: []recordedFile{{Role: configFileRole, Path: path}}}
 	}
-	return nil
+	return broken
+}
+
+func (r *configRecord) note() string {
+	if r.unreadable {
+		return configUnreadableNote
+	}
+	return configChangedNote
 }
 
 func (r *configRecord) save(path string) error {
@@ -118,7 +168,7 @@ func (r *configRecord) addFolders(f *serviceFolders) {
 
 func configChanged(cfg *config.Config) (*configRecord, bool) {
 	r := loadConfigRecord(cfg.Path())
-	return r, slices.ContainsFunc(r.used(cfg), func(f recordedFile) bool {
+	return r, r != nil && r.unreadable || slices.ContainsFunc(r.used(cfg), func(f recordedFile) bool {
 		sum, ok := cfg.SourceSum(f.Path)
 		return ok && sum != f.SHA256
 	})
@@ -129,13 +179,13 @@ func configFileChanged(path string) (*configRecord, bool) {
 	if r == nil {
 		return nil, false
 	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return r, false
-	}
-	sum := sha256.Sum256(raw)
-	return r, slices.ContainsFunc(r.Files, func(f recordedFile) bool {
-		return f.Role == configFileRole && f.SHA256 != hex.EncodeToString(sum[:])
+	return r, r.unreadable || slices.ContainsFunc(r.Files, func(f recordedFile) bool {
+		if f.Role == configFileRole {
+			f.Path = path
+		}
+		raw, err := os.ReadFile(f.Path)
+		sum := sha256.Sum256(raw)
+		return err == nil && f.SHA256 != hex.EncodeToString(sum[:])
 	})
 }
 
@@ -172,25 +222,32 @@ func recordConfigLocation(e env, cfg *config.Config) {
 	}
 }
 
-func holdChangedConfig(e env, r *configRecord, lease *ownerLease) int {
-	if _, archived := archivedNow(r.StateDir); archived {
+func holdChangedConfig(e env, r *configRecord, stateDir string, lease *ownerLease) int {
+	if r.StateDir != "" {
+		stateDir = r.StateDir
+	}
+	if stateDir == "" {
+		e.errf("%s", r.note())
+		return exitSkipped
+	}
+	if _, archived := archivedNow(stateDir); archived {
 		return exitOK
 	}
-	if err := checkOwnership(r.StateDir, lease); err != nil {
+	if err := checkOwnership(stateDir, lease); err != nil {
 		return ownershipError(e, err)
 	}
 	held := false
-	if _, err := control.Update(r.StateDir, func(f *control.File) {
+	if _, err := control.Update(stateDir, func(f *control.File) {
 		if held = !f.AwaitingUser; held {
-			f.AwaitingUser, f.Note, f.AwaitingOrigin = true, configChangedNote, nil
+			f.AwaitingUser, f.Note, f.AwaitingOrigin = true, r.note(), nil
 		}
 	}); err != nil {
 		e.errf("the configuration changed in a folder this loop's agent may write; nothing was run, and the hold could not be saved: %v", err)
 		return exitFailed
 	}
 	if held {
-		e.errf("%s", configChangedNote)
-		_ = state.Append(r.StateDir, state.Event{Loop: r.Loop, Event: "control", Action: "await-user", Reason: configChangedReason})
+		e.errf("%s", r.note())
+		_ = state.Append(stateDir, state.Event{Loop: r.Loop, Event: "control", Action: "await-user", Reason: configChangedReason})
 	}
 	return exitSkipped
 }
@@ -199,12 +256,32 @@ func guardChangedConfig(e env, cfg *config.Config, dryRun bool, lease *ownerLeas
 	r, changed := configChanged(cfg)
 	switch {
 	case changed && dryRun:
-		e.errf("%s", configChangedNote)
+		e.errf("%s", r.note())
 		return exitSkipped, true
 	case changed:
-		return holdChangedConfig(e, r, lease), true
+		return holdChangedConfig(e, r, cfg.Loop.StateDir, lease), true
 	case !dryRun:
 		recordConfigLocation(e, cfg)
 	}
 	return exitOK, false
+}
+
+func refuseChangedConfig(e env, cfg *config.Config, command string) bool {
+	r, changed := configChanged(cfg)
+	if changed {
+		e.errf("%s refused: %s", command, r.note())
+	}
+	return changed
+}
+
+func holdUnloadedConfig(e env, path string, dryRun bool) (int, bool) {
+	r, changed := configFileChanged(path)
+	if !changed {
+		return 0, false
+	}
+	if dryRun {
+		e.errf("%s", r.note())
+		return exitSkipped, true
+	}
+	return holdChangedConfig(e, r, "", nil), true
 }

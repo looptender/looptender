@@ -450,10 +450,10 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 		stop := stopRequested(cfg.Loop.StateDir)
 		var code int
 		if changed && dryRun {
-			e.errf("%s", configChangedNote)
+			e.errf("%s", record.note())
 			code = exitSkipped
 		} else if changed {
-			code = holdChangedConfig(pass, record, lease)
+			code = holdChangedConfig(pass, record, cfg.Loop.StateDir, lease)
 			if _, own := configChanged(cfg); stop && sig != stopDone && !own {
 				code = stopFromLastConfig(pass, cfg, lease, true)
 			}
