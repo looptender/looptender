@@ -1,0 +1,1 @@
+- While away with a project scope, a loop whose configuration changed in a folder its agent may write, or does not load, now counts as in scope for the notices that push at once, digests and the counts of `away status` and `back`. Before, an edit to its `repositories` could leave its hold unreported. Such a loop may be reported although it belongs to another project.

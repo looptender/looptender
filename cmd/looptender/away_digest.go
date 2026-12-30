@@ -111,7 +111,7 @@ func awayForward(parent context.Context, cfg *config.Config, e report.Event) {
 		return
 	}
 	loops, err := awayLoops("")
-	if err != nil || !awaySelfInScope(cfg, *r, loops) {
+	if err != nil || !awayReportsSelf(cfg, *r, loops) {
 		return
 	}
 	code := awayNeedsCode(cfg, e, *r, loops)
@@ -257,6 +257,15 @@ func awaySelfInScope(cfg *config.Config, r away.Record, loops []awayLoopRef) boo
 	return r.InScope(key, cfg.Loop.Name)
 }
 
+func awayReportsSelf(cfg *config.Config, r away.Record, loops []awayLoopRef) bool {
+	for _, l := range loops {
+		if filepath.Clean(l.entry.StateDir) == filepath.Clean(cfg.Loop.StateDir) {
+			return awayReports(r, l)
+		}
+	}
+	return awaySelfInScope(cfg, r, loops)
+}
+
 func awayAllHeld(r away.Record, loops []awayLoopRef, self string, selfWaits bool) bool {
 	scoped := awayInScope(r, loops)
 	if len(scoped) == 0 {
@@ -286,7 +295,7 @@ func awayHoldNotice(cfg *config.Config, e report.Event, now time.Time) bool {
 		return false
 	}
 	loops, err := awayLoops("")
-	if err != nil || !awaySelfInScope(cfg, *r, loops) {
+	if err != nil || !awayReportsSelf(cfg, *r, loops) {
 		return false
 	}
 	ctl, err := control.Load(cfg.Loop.StateDir)
@@ -328,7 +337,7 @@ func awayDigestTick(e env, cfg *config.Config) {
 		e.errf("warning: away digest not sent: the loop registry could not be read: %v", err)
 		return
 	}
-	if !awaySelfInScope(cfg, *r, loops) {
+	if !awayReportsSelf(cfg, *r, loops) {
 		return
 	}
 	var claimed *away.Record

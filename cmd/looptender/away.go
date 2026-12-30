@@ -63,6 +63,7 @@ type awayLoopRef struct {
 	project string
 	repo    string
 	key     string
+	unsure  bool
 }
 
 func afkCommand(e env, args []string) int {
@@ -712,11 +713,12 @@ func awayLoops(directory string) ([]awayLoopRef, error) {
 		}
 		cfg, err := config.Load(entry.ConfigPath)
 		if err != nil {
-			out = append(out, awayLoopRef{entry: entry})
+			out = append(out, awayLoopRef{entry: entry, unsure: true})
 			continue
 		}
 		ref := awayLoopRef{entry: entry, cfg: cfg}
 		ref.project, ref.repo, ref.key = awayProjectOf(cfg.Loop)
+		_, ref.unsure = configChanged(cfg)
 		out = append(out, ref)
 	}
 	return out, nil
@@ -867,6 +869,10 @@ func awayCheckScopes(scopes []string, loops []awayLoopRef, known []away.Project)
 		}
 	}
 	return projects, nil
+}
+
+func awayReports(r away.Record, l awayLoopRef) bool {
+	return r.InScope(l.key, l.entry.Loop) || l.unsure && r.ScopesProject()
 }
 
 func awayInScope(r away.Record, loops []awayLoopRef) []awayLoopRef {

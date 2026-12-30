@@ -120,7 +120,7 @@ func awayTelegramChannel() (awayChannel, bool) {
 func awayUnusedReports(loops []awayLoopRef, r away.Record) []string {
 	var names []string
 	for _, l := range loops {
-		if l.cfg == nil || l.cfg.Loop.Report == nil || awayChannelNames[l.cfg.Loop.Report.Format] == "" || !r.InScope(l.key, l.entry.Loop) {
+		if l.cfg == nil || l.cfg.Loop.Report == nil || awayChannelNames[l.cfg.Loop.Report.Format] == "" || !awayReports(r, l) {
 			continue
 		}
 		if _, changed := configChanged(l.cfg); changed {
@@ -342,7 +342,7 @@ func awayBuildSummary(ctx context.Context, r away.Record, directory string, now 
 	loops := []away.Loop{}
 	journals := map[string]bool{}
 	for _, l := range refs {
-		if !r.InScope(l.key, l.entry.Loop) && (l.cfg != nil || !r.ScopesProject()) {
+		if !awayReports(r, l) {
 			continue
 		}
 		if ctx.Err() != nil {
@@ -365,15 +365,17 @@ func awayBuildSummary(ctx context.Context, r away.Record, directory string, now 
 
 func awayApprovals(refs []awayLoopRef, r away.Record) int {
 	n := 0
-	for _, l := range awayInScope(r, refs) {
-		n += len(pendingEnrollRequests(l.entry.StateDir))
+	for _, l := range refs {
+		if awayReports(r, l) {
+			n += len(pendingEnrollRequests(l.entry.StateDir))
+		}
 	}
 	return n
 }
 
 func awayReadLoop(l awayLoopRef, since time.Time, journals map[string]bool) away.Loop {
 	out := away.Loop{Key: dockKey(l.entry.ID), Name: l.entry.Loop, Project: l.project, ProjectKey: l.key}
-	out.ConfigUnread = l.cfg == nil
+	out.ConfigUnread, out.ConfigChanged = l.cfg == nil, l.cfg != nil && l.unsure
 	ctl, err := control.Load(l.entry.StateDir)
 	out.ControlUnread = err != nil
 	if err == nil {
@@ -403,7 +405,7 @@ func awayReadLoop(l awayLoopRef, since time.Time, journals map[string]bool) away
 			out.Lanes = append(out.Lanes, row)
 		}
 	}
-	if l.repo != "" && !journals[l.key] {
+	if l.repo != "" && !l.unsure && !journals[l.key] {
 		journals[l.key] = true
 		var read bool
 		out.Decisions, read = awayReadDecisions(l.repo, since)
