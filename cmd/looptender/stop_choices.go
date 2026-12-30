@@ -76,6 +76,7 @@ func stopChoicesFor(ctx context.Context, cfg *config.Config, lines []dockText) (
 const (
 	stopTurnEnds        = "Its configuration changed. Confirming ends the turn that is running now, from looptender's own records and without using the file. The stop is saved and nothing more is sent."
 	stopTurnEnded       = "Its configuration changed. The stop is saved and nothing more is sent. The turn that was running was ended, from looptender's own records and without using the file."
+	stopTurnAsked       = "Its configuration changed. The stop is saved and nothing more is sent. The turn that was running was asked to end, from looptender's own records and without using the file, but looptender did not see it end."
 	stopChangedLine     = "Its configuration changed or its record cannot be read, so looptender does not end a running turn from it. The stop is saved and nothing more is sent."
 	stopChangedEndIt    = "To end a running turn, stop it where it runs, for example in BB."
 	stopChangedMove     = "Once you have moved the configuration (looptender status prints the command) and started the loop from the copy, a check carries out the saved stop."

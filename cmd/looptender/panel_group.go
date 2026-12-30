@@ -209,6 +209,10 @@ func panelGroupUnendedLine(n int) string {
 	return fmt.Sprintf("A running turn of %d %s is not ended, because the configuration changed or its record cannot be read. Stop it where it runs, for example in BB.", n, plural(n, "loop", "loops"))
 }
 
+func panelGroupAskedLine(n int) string {
+	return fmt.Sprintf("The running turn of %d %s was asked to end, but looptender did not see it end. Stop it where it runs, for example in BB.", n, plural(n, "loop", "loops"))
+}
+
 const panelGroupEndsReview = " will be stopped: the turn that is running now is ended when you confirm, from looptender's own records, because its configuration changed."
 
 func panelGroupEndsLine(items []panelGroupItem) string {
@@ -416,6 +420,8 @@ type panelLoopTo struct {
 	unsure  bool
 	missed  bool
 	unended bool
+	ended   bool
+	asked   bool
 }
 
 func (g panelGroupResult) saved() bool {
@@ -478,6 +484,7 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 		r, err := panelGroupStopNow(ctx, c.cfg, stopNowWait, caller)
 		l := &out.Loops[c.i]
 		l.now, l.why, l.laneR, l.unended = r.CarriedOut == "now" || r.TurnEnded, r.Why, r.Lanes, r.Why == configChangedReason && !r.TurnEnded
+		l.ended, l.asked = r.TurnEnded, r.TurnAsked
 		switch {
 		case err != nil && l.now:
 			l.now, l.unsure, l.Outcome = false, true, "uncertain"
@@ -500,8 +507,11 @@ func panelGroupLoopText(name, action string, res panelResult, l panelLoopTo) str
 		}
 		if l.unended {
 			what := "a running turn is not ended"
+			if l.asked {
+				what = "its running turn was asked to end and was not seen to end"
+			}
 			if l.lanes {
-				what = "a running turn is not ended and its lanes keep running"
+				what += " and its lanes keep running"
 			}
 			return name + own + ": stop saved, so nothing more is sent, but " + what + "; its configuration changed or its record cannot be read."
 		}
@@ -547,6 +557,9 @@ func panelGroupLaneText(l panelLoopTo) string {
 	if !l.lanes {
 		return ""
 	}
+	if l.ended {
+		return "; its lanes are not stopped now and keep running until a check carries out the saved stop, because its configuration changed"
+	}
 	r := l.laneR
 	if r == nil {
 		return "; its lanes were not reached, and its next check goes on"
@@ -584,7 +597,7 @@ func panelGroupLanesComplete(l panelLoopTo) bool {
 
 func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 	counts := map[string]int{}
-	now, requested, short, unended := 0, 0, 0, 0
+	now, requested, short, unended, asked, lanesLeft := 0, 0, 0, 0, 0, 0
 	for _, l := range out.Loops {
 		counts[l.Outcome]++
 		if l.Outcome == "done" && action == "stop" {
@@ -593,11 +606,17 @@ func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 				now++
 			case l.unended:
 				unended++
+				if l.asked {
+					asked++
+				}
 			default:
 				requested++
 			}
 			if !panelGroupLanesComplete(l) || l.missed {
 				short++
+				if l.ended {
+					lanesLeft++
+				}
 			}
 		}
 	}
@@ -636,8 +655,11 @@ func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 			parts = append(parts, fmt.Sprintf("%d with the stop saved", unended))
 		}
 		out.Text = fmt.Sprintf("Of %d %s: %s.", n, plural(n, "loop", "loops"), panelJoin(append(parts, failures...)))
-		if unended > 0 {
-			out.Text += " " + panelGroupUnendedLine(unended)
+		if unended > asked {
+			out.Text += " " + panelGroupUnendedLine(unended-asked)
+		}
+		if asked > 0 {
+			out.Text += " " + panelGroupAskedLine(asked)
 		}
 	case done == n:
 		out.Text = fmt.Sprintf("%s %d %s.", verb, n, plural(n, "loop", "loops"))
@@ -653,7 +675,10 @@ func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 	if missed > 0 {
 		out.Text += fmt.Sprintf(" %d %s not stopped in time here; %s next check stops %s.", missed, plural(missed, "was", "were"), plural(missed, "its", "their"), plural(missed, "it", "them"))
 	}
-	if lanes := short - missed; lanes > 0 {
+	if lanesLeft > 0 {
+		out.Text += fmt.Sprintf(" The lanes of %d of them keep running until a check carries out the saved stop, because %s configuration changed.", lanesLeft, plural(lanesLeft, "its", "their"))
+	}
+	if lanes := short - missed - lanesLeft; lanes > 0 {
 		out.Text += fmt.Sprintf(" Not every lane was reached for %d of them; %s next check goes on.", lanes, plural(lanes, "its", "their"))
 	}
 	switch {

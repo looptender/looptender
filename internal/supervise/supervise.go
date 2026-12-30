@@ -19,6 +19,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/adapter/factory"
+	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -2712,6 +2713,9 @@ func (t *tick) record(actErr error) error {
 	t.saveRouteRecord()
 	if err := state.Save(t.loop.StateDir, t.st); err != nil {
 		return errors.Join(actErr, err)
+	}
+	if !t.opts.DryRun {
+		runner.ForgetLoopTurnExcept(t.loop.StateDir, t.st.Target())
 	}
 	if err := state.SaveErrorEvidence(t.loop.StateDir, t.now, t.res.ErrorEvidence); err != nil {
 		t.warn("structured error evidence could not be recorded: %v", err)
