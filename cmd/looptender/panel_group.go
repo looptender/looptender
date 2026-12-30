@@ -288,7 +288,7 @@ func panelGroupStopChoices(ctx context.Context, entries []registry.Entry, items 
 }
 
 func panelGroupStopReview(items []panelGroupItem) (*stopChoices, []string) {
-	fits, now, withLanes, counted, lanes, queued, atLeast := 0, 0, 0, 0, 0, 0, false
+	fits, now, withLanes, changedLanes, counted, lanes, queued, atLeast := 0, 0, 0, 0, 0, 0, 0, false
 	for _, it := range items {
 		if !it.Fits {
 			continue
@@ -297,7 +297,9 @@ func panelGroupStopReview(items []panelGroupItem) (*stopChoices, []string) {
 		if it.now() {
 			now++
 		}
-		if it.lanes() {
+		if it.lanes() && it.configChanged {
+			changedLanes++
+		} else if it.lanes() {
 			withLanes++
 			if it.stop.Lanes != nil {
 				counted++
@@ -325,11 +327,13 @@ func panelGroupStopReview(items []panelGroupItem) (*stopChoices, []string) {
 		lines = append(lines, panelGroupUnendedLine(unended))
 	}
 	var c *stopChoices
-	if now > 0 || withLanes > 0 {
+	if now > 0 || withLanes+changedLanes > 0 {
 		c = &stopChoices{Immediately: now > 0, Options: []stopOption{{Label: "Stop the Conversations", Lanes: false}}}
 	}
-	if withLanes > 0 {
+	if withLanes+changedLanes > 0 {
 		c.Options = append(c.Options, stopOption{Label: "Stop Them and Their Lanes", Lanes: true})
+	}
+	if withLanes > 0 {
 		line := fmt.Sprintf("Stop Them and Their Lanes also stops the lanes of the %d %s that %s them", withLanes, plural(withLanes, "loop", "loops"), plural(withLanes, "has", "have"))
 		if withLanes == fits {
 			line = "Stop Them and Their Lanes also stops each loop's lanes"
@@ -346,12 +350,15 @@ func panelGroupStopReview(items []panelGroupItem) (*stopChoices, []string) {
 		default:
 			line += fmt.Sprintf(": %d%s running now in the %d whose lanes could be counted.", lanes, more, counted)
 		}
-		if withLanes < fits {
+		if withLanes+changedLanes < fits {
 			line += " The others stop their conversation alone."
 		}
 		lines = append(lines, line, "Each loop's lanes are stopped as its own stop would: 3 levels down, 50 threads in all, leaving another loop's lanes to it.")
-	} else {
+	} else if changedLanes == 0 {
 		lines = append(lines, "This stops each conversation only: no loop here has lanes looptender can stop.")
+	}
+	if changedLanes > 0 {
+		lines = append(lines, fmt.Sprintf("For the %d %s whose configuration changed or whose record cannot be read, Stop Them and Their Lanes saves the request for the lanes too, but they keep running until a check carries out the saved stop.", changedLanes, plural(changedLanes, "loop", "loops")))
 	}
 	if queued > 0 {
 		lines = append(lines, fmt.Sprintf("%d %s queued in lanes that have not started. Stopping the lanes keeps them, and BB may run them; to delete them, stop each loop on its own.", queued, plural(queued, "message is", "messages are")))
@@ -381,6 +388,15 @@ type panelLoopTo struct {
 	unsure  bool
 	missed  bool
 	unended bool
+}
+
+func (g panelGroupResult) saved() bool {
+	for _, l := range g.Loops {
+		if l.Outcome != "done" {
+			return false
+		}
+	}
+	return len(g.Loops) > 0
 }
 
 var panelGroupStopNow = stopNow
@@ -452,7 +468,11 @@ func panelGroupLoopText(name, action string, res panelResult, l panelLoopTo) str
 			own = " (the loop of this conversation, stopped last)"
 		}
 		if l.unended {
-			return name + own + ": stop saved, so nothing more is sent, but a running turn is not ended; its configuration changed or its record cannot be read."
+			what := "a running turn is not ended"
+			if l.lanes {
+				what = "a running turn is not ended and its lanes keep running"
+			}
+			return name + own + ": stop saved, so nothing more is sent, but " + what + "; its configuration changed or its record cannot be read."
 		}
 		if l.now {
 			return name + own + ": stopped now" + panelGroupLaneText(l) + "."

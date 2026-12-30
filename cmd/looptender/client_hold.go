@@ -94,7 +94,9 @@ func clientHoldCommand(e env, args []string) int {
 				fmt.Fprintln(e.stdout, describeLaneStop(*r.Lanes.Result))
 			}
 		case r.ControlSave == "confirmed" && r.LeftBecause == configChangedReason:
-			fmt.Fprintln(e.stdout, stopChangedLine, stopChangedEndIt, stopChangedMove, stopChangedEarlier)
+			for _, line := range stopChangedLines(r.Lanes != nil) {
+				fmt.Fprintln(e.stdout, line)
+			}
 		case r.ControlSave == "confirmed" && r.LeftBecause != "":
 			fmt.Fprintf(e.stdout, "Stop saved and left to the loop's checks: %s.\n", r.LeftBecause)
 		case r.ControlSave == "confirmed":

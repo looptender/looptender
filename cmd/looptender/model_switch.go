@@ -302,13 +302,18 @@ func modelSwitchEnd(e env, cfg *config.Config) int {
 		}
 	}
 	build := factory.New
-	if record, changed := configChanged(cfg); changed {
+	record, changed := configChanged(cfg)
+	if changed {
 		build = func(config.Agent, string, string) (adapter.Adapter, error) { return nil, errors.New(record.note()) }
 	}
 	rec, err := supervise.EndModelSwitch(e.ctx, cfg, supervise.EndModelSwitchOptions{Now: modelSwitchNow(), NewAdapter: build, ProviderRestrictionsDir: providerRestrictionsDir(), Warn: e.errf})
 	if err != nil {
 		e.errf("model-switch end: %v", err)
-		if rec != nil && rec.State == decide.SwitchRevertUnconfirmed {
+		switch {
+		case rec == nil || rec.State != decide.SwitchRevertUnconfirmed:
+		case changed:
+			fmt.Fprintf(e.stdout, "%s: the switch is ended, but the conversation stays on the switched model or effort until the configuration is moved; after that a check puts it back at its next turn boundary\n", cfg.Loop.Name)
+		default:
 			fmt.Fprintf(e.stdout, "%s: the switch is ended; a check puts the conversation back at its next turn boundary\n", cfg.Loop.Name)
 		}
 		return exitFailed

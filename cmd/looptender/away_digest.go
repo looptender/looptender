@@ -85,7 +85,7 @@ func (b awayBatching) Report(ctx context.Context, e report.Event) error {
 		return nil
 	}
 	err := b.inner.Report(ctx, e)
-	if b.cfg.Loop.Report == nil || b.cfg.Loop.Report.Format != "telegram" {
+	if _, unsent := b.inner.(unsentReport); unsent || b.cfg.Loop.Report == nil || b.cfg.Loop.Report.Format != "telegram" {
 		awayForward(ctx, b.cfg, e)
 	}
 	return err
@@ -362,6 +362,9 @@ func awayDigestTick(e env, cfg *config.Config) {
 		n.NeedsYou, n.Decided, n.Failed, n.Unread = s.Counts.NeedsYou, s.Counts.Decided, s.Counts.Failed, s.UnreadLoops
 	} else {
 		e.errf("warning: the away digest carries no counts: the summary could not be read within %s", awaySummaryLimit)
+	}
+	for _, name := range awayUnusedReports(loops, *claimed) {
+		e.errf("warning: away digest: %s", awayUnusedLine(name))
 	}
 	_, accepted := awayNotify(e.ctx, awayChannels(loops, *claimed), n)
 	if !flush && !n.Unknown {
