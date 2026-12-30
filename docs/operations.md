@@ -3255,25 +3255,40 @@ these records; no installed daemon, live provider or release rollout is claimed.
 
 ## BB successor thread titles
 
-When an opted-in `bb.new_thread` handoff creates a coordinator, the BB adapter
-reads only that coordinator's explicitly continued source with `bb thread show
-<source> --json`. Existing blocked-lane replacement uses the same naming step
-for each eligible lane it is already about to replace. No naming pass discovers
-or creates additional conversations.
+A thread that an opted-in `bb.new_thread` handoff creates is titled
+`<name> · continued <token>`, for example
+`Example Notes · Coordinator (Claude Code) · continued 0a1b2c3d`. The name is
+the first of these that exists:
 
-A useful `thread.title` becomes `From “<source title>” · keepgoing: <loop>
-(continued, <token>)`; lane successors retain `lane` in the loop-based suffix.
-If the title is absent or generic continuation scaffolding, the adapter tries
-`thread.titleFallback`. Empty, malformed, mismatched or unavailable metadata
-keeps the loop-based title. Only these structured display fields are read for
-naming: no messages, transcript text, task files or title-generation service.
-A display title never decides whether to wake, hold, retry or hand off.
+1. the loop's shown name, when a person set it or it was inherited from an
+   earlier loop's set name;
+2. the title of the thread being continued, read with `bb thread show <source>
+   --json` (`thread.title`, then `thread.titleFallback`);
+3. the loop's recorded shown name, and without one its ID.
 
-The quoted name describes the source, including any model label someone put
-there. The successor's provider, model, effort and permissions still come from
-the configured route, not from its title. Source names are bounded to 120 Unicode
-characters and control characters are rejected. A later handoff carries the
-quoted task name forward without nesting the generated wrapper.
+The provider the loop leaves is not carried over. A name that follows the
+[coordinator rule](glossary.md#names) is written with the provider of the new
+thread. Any other name loses a provider or model at its end, such as "(Codex)",
+and gains none. A provider that is part of a project's own name stays. An ID
+used for want of any name is used as it is, with any provider an old ID holds.
+
+A successor lane is titled the same way from the title of the lane it replaces,
+or, without a usable one, `<loop's shown name> · lane · continued <token>`. No
+naming pass discovers or creates additional conversations.
+
+Generic scaffolding such as `Continue from ...`, and empty, malformed,
+mismatched or unavailable metadata, is not used as a name. Only these structured
+display fields are read for naming: no messages, transcript text, task files or
+title-generation service. A display title never decides whether to wake, hold,
+retry or hand off.
+
+The successor's provider, model, effort and permissions come from the
+configured route, not from its title. Source names are bounded to 120 Unicode
+characters and control characters are rejected. A later handoff uses the name
+without the earlier ending, so endings do not add up. Where a loop is shown by
+its thread's title, the ending is left out too. Through v0.6.0 the title was
+`From “<source title>” · keepgoing: <loop ID> (continued, <token>)`; it is read
+the same way, and such a loop is shown by its source title.
 
 The exact final title and random recovery token are saved in the existing
 creation intent before spawn. Uncertain creation continues to use that saved
