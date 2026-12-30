@@ -90,7 +90,7 @@ Point the check at a host the machine may reach, for example your provider's. Ad
         url: https://api.anthropic.com/
 ```
 
-Any answer but a redirect counts as up. Or add `api.github.com` to the allow list, or turn the check off with `check: "off"`. See [network](configuration.md#network). Set it before you install the service, or restart the service afterwards.
+Any answer but a redirect counts as up. If that host stops answering, the loop waits and sends nothing until it answers again, as in any [network outage](operations.md#network-outages). Or add `api.github.com` to the allow list, or turn the check off with `check: "off"`. See [network](configuration.md#network). Set it before you install the service, or restart the service afterwards.
 
 ## Stop, start and pause
 
@@ -141,6 +141,7 @@ One run on December 30, 2026: one Mac with Apple silicon, smolvm 1.46.4, one mac
 | `init` without questions, `doctor`, `enable`, `service install`, `service status` | Worked; `boot start: ok`, `service health: ok`, binding verified; device shown as the machine's name |
 | The default connectivity check, in an earlier machine without the script | "network down; waiting for connectivity"; nothing sent |
 | The check pointed at an allowed host | One turn started; the next idle wake was spaced |
+| The check's host taken off the allow list while the machine ran, for four minutes, then put back (`main` build) | "network down; waiting for connectivity" at the next wake that was due, nothing sent; a turn started within 50 seconds of the host coming back |
 | `machine stop` and `start` with the service installed, three times across two machines | Service back by itself; sends kept; nothing sent twice |
 | Pause for 100 seconds, in the earlier machine | Clock right at once; next check one interval after the resume |
 | `prepare.sh` again with the `main` build, with `deb.debian.org` off the allow list, then a service restart | Daemon moved to the `main` build; sends kept |
@@ -152,7 +153,7 @@ The scripts also have tests with a stand-in for smolvm, which run with the proje
 ### Not tested
 
 - A real agent, a key or a subscription, and `--credential` with a turn Looptender starts in the machine.
-- Lanes, reports, schedules and Cortex in the machine.
+- Lanes, reports, schedules and Cortex in the machine, and a network outage long enough for a `network_wait` report.
 - A stop or a pause in the middle of a turn.
 - A user other than `looptender`, an Ubuntu image, an Intel computer, and Linux and Windows computers as the host.
 - A long run, a computer that sleeps, a branch, a checkpoint or a packed machine.
