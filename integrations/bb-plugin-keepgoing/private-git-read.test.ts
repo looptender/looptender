@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, truncate, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { promisify } from "node:util";
 import { checkWorktreesOnHost } from "./handoff-worktree-host.ts";
-import { privateGitConfig, privateGitStatus } from "./private-git-read.ts";
+import { copyPatterns, PATTERNS_MAX_BYTES, privateGitConfig, privateGitStatus } from "./private-git-read.ts";
 
 const exec = promisify(execFile);
 const git = (repo: string, ...args: string[]) =>
@@ -127,8 +127,62 @@ test("the worktree check follows an ignore file the settings name", async t => {
   assert.equal((await read()).status, "clean");
 });
 
+for (const [layout, args] of Object.entries({
+  folders: ["--cone", "--no-sparse-index", "inside"],
+  patterns: ["--no-cone", "--no-sparse-index", "/inside/"],
+  "a sparse index": ["--cone", "--sparse-index", "inside"],
+})) {
+  test(`a sparse checkout by ${layout} is dirty when a file outside it is present and edited`, async t => {
+    const { root, repo, read } = await example(t);
+    for (const folder of ["inside", "outside"]) {
+      await mkdir(join(repo, folder));
+      await writeFile(join(repo, folder, "one.txt"), "example\n");
+    }
+    await git(repo, "add", ".");
+    await git(repo, "commit", "-qm", "add two folders");
+    const lane = join(root, "example lane");
+    await git(repo, "worktree", "add", "-q", "--detach", lane);
+    for (const tree of [repo, lane]) {
+      await git(tree, "sparse-checkout", "set", ...args);
+      const outside = join(tree, "outside", "one.txt");
+      await assert.rejects(lstat(outside), { code: "ENOENT" });
+      assert.equal((await read(tree)).status, "clean");
+      await mkdir(join(tree, "outside"), { recursive: true });
+      await writeFile(outside, "example\n");
+      assert.equal((await read(tree)).status, "clean");
+      await writeFile(outside, "edited example\n");
+      assert.deepEqual(await read(tree), { path: tree, status: "dirty", changedFiles: 1 });
+      await rm(outside);
+      assert.equal((await read(tree)).status, "clean");
+    }
+  });
+}
+
+test("a pattern file is copied up to its own limit", async t => {
+  const { root } = await example(t);
+  for (const [name, size] of [["within", PATTERNS_MAX_BYTES], ["over", PATTERNS_MAX_BYTES + 1]] as const) {
+    await writeFile(join(root, name), "");
+    await truncate(join(root, name), size);
+    await copyPatterns(join(root, name), join(root, `${name}-copy`));
+  }
+  assert.equal((await stat(join(root, "within-copy"))).size, PATTERNS_MAX_BYTES);
+  await assert.rejects(lstat(join(root, "over-copy")), { code: "ENOENT" });
+});
+
+test("a folder left by an earlier read is removed after ten minutes", async t => {
+  const { data, read } = await example(t);
+  const left = join(data, "git-reads", "read-left"), recent = join(data, "git-reads", "read-recent");
+  for (const [folder, minutes] of [[left, 11], [recent, 9]] as const) {
+    await mkdir(folder, { recursive: true });
+    const at = new Date(Date.now() - minutes * 60_000);
+    await utimes(folder, at, at);
+  }
+  assert.equal((await read()).status, "clean");
+  assert.deepEqual(await readdir(join(data, "git-reads")), ["read-recent"]);
+});
+
 test("the private settings keep only plain values", () => {
-  const config = privateGitConfig(["core.filemode\nfalse", "core.eol\nlf\n[filter \"example\"]", "core.excludesfile\n~/a \"b\"", "filter.example.clean\nexample", "core.fsmonitor\nexample", "include.path\nexample", ""].join("\0"));
-  assert.equal(config, '[core]\nrepositoryformatversion = 0\nbare = false\nfileMode = false\n');
+  const config = privateGitConfig(["core.filemode\nfalse", "core.eol\nlf\n[filter \"example\"]", "core.excludesfile\n~/a \"b\"", "filter.example.clean\nexample", "core.fsmonitor\nexample", "include.path\nexample", "core.sparsecheckout\ntrue", ""].join("\0"));
+  assert.equal(config, '[core]\nrepositoryformatversion = 0\nbare = false\nfileMode = false\nsparseCheckout = true\n');
   assert.throws(() => privateGitConfig("extensions.objectformat\nexample\0"));
 });

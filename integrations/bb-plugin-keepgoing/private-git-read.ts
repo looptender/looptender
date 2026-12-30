@@ -10,9 +10,10 @@ export type GitStatusRun = (path: string, signal?: AbortSignal) => Promise<GitSt
 const TIMEOUT_MS = 10_000;
 const TEXT_MAX_BUFFER = 1024 * 1024;
 const LISTING_MAX_BUFFER = 256 * 1024 * 1024;
-const FILE_MAX_BYTES = 512 * 1024 * 1024;
+const INDEX_MAX_BYTES = 512 * 1024 * 1024;
+export const PATTERNS_MAX_BYTES = 100 * 1024 * 1024;
 const MAX_SHARED_INDEXES = 64;
-const ABANDONED_MS = 24 * 60 * 60 * 1000;
+const ABANDONED_MS = 10 * 60 * 1000;
 const FOLDER_PREFIX = "read-";
 const COMMIT = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 
@@ -26,6 +27,7 @@ const PLAIN_SETTINGS = new Map([
   ["core.autocrlf", "autocrlf"],
   ["core.eol", "eol"],
   ["core.longpaths", "longPaths"],
+  ["core.sparsecheckout", "sparseCheckout"],
 ]);
 const PATTERN_FILES = [
   { key: "core.excludesfile", setting: "excludesFile", name: "ignore" },
@@ -71,7 +73,7 @@ export function privateGitConfig(listing: string): string {
   return lines.join("\n") + "\n";
 }
 
-async function copyRegular(from: string, to: string): Promise<boolean> {
+async function copyRegular(from: string, to: string, limit = INDEX_MAX_BYTES): Promise<boolean> {
   let source;
   try {
     source = await open(from, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
@@ -81,7 +83,7 @@ async function copyRegular(from: string, to: string): Promise<boolean> {
   }
   try {
     const info = await source.stat();
-    if (!info.isFile() || info.size > FILE_MAX_BYTES) throw new GitReadFailed();
+    if (!info.isFile() || info.size > limit) throw new GitReadFailed();
     await writeFile(to, await source.readFile(), { mode: 0o600, flag: "wx" });
     const target = await open(to, "r+");
     try {
@@ -95,9 +97,9 @@ async function copyRegular(from: string, to: string): Promise<boolean> {
   }
 }
 
-async function copyPatterns(from: string, to: string): Promise<void> {
+export async function copyPatterns(from: string, to: string): Promise<void> {
   try {
-    await copyRegular(await realpath(from), to);
+    await copyRegular(await realpath(from), to, PATTERNS_MAX_BYTES);
   } catch {
     return;
   }
