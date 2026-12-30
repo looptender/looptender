@@ -678,6 +678,9 @@ func formatTelegramHoldOutcome(action string, r clientHoldReport, code int) (toa
 		if action == telegram.ActionPause {
 			return "Paused", "Pause hold saved from Telegram. Provider action is not confirmed; send /status to inspect."
 		}
+		if r.LeftBecause == configChangedReason {
+			return "Stop saved", stopChangedLine + " " + stopChangedEndIt
+		}
 		return "Stop saved", "Stop hold saved from Telegram and left to the loop's checks. Send /status to inspect."
 	}
 	for _, issue := range r.Issues {

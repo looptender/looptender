@@ -267,7 +267,7 @@ func panelGroupStopChoices(ctx context.Context, entries []registry.Entry, items 
 		if !items[i].Fits {
 			continue
 		}
-		cfg, ok := clientConfig(byID[items[i].ID])
+		cfg, ok := clientHoldConfig(byID[items[i].ID])
 		if !ok {
 			continue
 		}
@@ -649,12 +649,12 @@ func panelGroupRetryNote(cannot, fixed int) string {
 }
 
 func panelGroupConfigured(e registry.Entry, _ string) bool {
-	_, ok := clientConfig(e)
+	_, ok := clientHoldConfig(e)
 	return ok
 }
 
 func panelGroupLocal(e registry.Entry, action string) bool {
-	cfg, ok := clientConfig(e)
+	cfg, ok := clientHoldConfig(e)
 	if !ok {
 		return false
 	}

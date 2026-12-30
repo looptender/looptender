@@ -681,6 +681,7 @@ func archiveSignature(stateDir string) string {
 }
 
 type statusOut struct {
+	ConfigNotLoaded          bool                       `json:"configNotLoaded,omitempty"`
 	NetworkSeenDownAt        *time.Time                 `json:"networkSeenDownAt,omitempty"`
 	CoordinatorStart         *coordinatorStart          `json:"coordinatorStart,omitempty"`
 	Replies                  *replyStatus               `json:"replies,omitempty"`
@@ -1002,6 +1003,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		out.AccountShare = statusAccountShare(cfg, st, now)
 	}
 	out.Device = deviceName()
+	out.ConfigNotLoaded = !cfg.IsLoaded()
 	if asJSON {
 		b, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Fprintln(e.stdout, string(b))
@@ -1016,6 +1018,15 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	for _, s := range out.ConfigLocation {
 		fmt.Fprintf(w, "config:    warning: %s\n", s)
+	}
+	if out.ConfigNotLoaded {
+		fmt.Fprintf(w, "control:   %s\n", out.ControlState)
+		if ctl.Note != "" {
+			fmt.Fprintf(w, "note:      %s\n", ctl.Note)
+		}
+		fmt.Fprintf(w, "state dir: %s\n", out.StateDir)
+		fmt.Fprintln(w, "not shown: the routes, limits and other settings, because the configuration cannot be loaded")
+		return code
 	}
 	if out.SessionClaim != "" {
 		fmt.Fprintf(w, "session:   %s\n", out.SessionClaim)

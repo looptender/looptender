@@ -1295,6 +1295,9 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		if snap.Archived == nil {
 			l.Can = append(l.Can, "archive")
 		}
+		if slices.Contains(in.Client.Issues, "binding_unavailable") {
+			l.Can = slices.DeleteFunc(l.Can, func(a string) bool { return a != "pause" && a != "stop" })
+		}
 	}
 	if identifiers {
 		l.Identifiers = &dockIdentifiers{RegistrationID: in.Entry.ID}

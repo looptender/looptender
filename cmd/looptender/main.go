@@ -663,6 +663,27 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	cfg, err := config.Load(*f.cfgPath)
+	hold := cmd == "stop" || cmd == "pause"
+	if hold || cmd == "status" {
+		if err != nil {
+			cfg = nil
+		}
+		if recorded, why := recordedStateConfig(*f.cfgPath, cfg); recorded != nil {
+			if err != nil {
+				e.errf("config: %v", err)
+			}
+			e.errf("%s", why)
+			cfg, err = recorded, nil
+		} else if r := loadConfigRecord(*f.cfgPath); r != nil && r.unreadable && hold {
+			if err == nil {
+				e.errf(recordedDirUncertain+"This %s goes to the one the configuration names now, and nowhere else: %s", cmd, cfg.Loop.StateDir)
+			} else {
+				e.errf(recordedDirUncertain+"Nothing was saved, because the configuration cannot be loaded either. Repair the file and run %s again. To end a running turn, stop it where it runs, for example in BB.", cmd)
+			}
+		} else if err != nil && hold {
+			e.errf("the %s was not saved", cmd)
+		}
+	}
 	if err != nil {
 		e.errf("config: %v", err)
 		if cmd == "tick" {

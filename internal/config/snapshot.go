@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 
 	snapfile "github.com/looptender/looptender/internal/snapshot"
@@ -172,3 +173,14 @@ func (c *Config) CheckSourceBytes(configRaw, fallbackRaw []byte) error {
 	}
 	return nil
 }
+
+func NotLoaded(path, loop, stateDir string) *Config {
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	c := &Config{notLoaded: true, source: sourceSnapshot{path: path, absent: true}}
+	c.Loop.Name, c.Loop.StateDir = loop, stateDir
+	return c
+}
+
+func (c *Config) IsLoaded() bool { return !c.notLoaded }

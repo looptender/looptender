@@ -597,7 +597,7 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 	p.Key, p.ExpiresAt = key, expires
 	reach, stopNow := supervise.StopReachUnknown, false
 	if action == "stop" {
-		if cfg, ok := clientConfig(entry); ok {
+		if cfg, ok := clientHoldConfig(entry); ok {
 			if _, p.configChanged = configChanged(cfg); !p.configChanged {
 				reach = supervise.CurrentStopReach(cfg)
 				stopNow = studioStopsNow(cfg, reach)

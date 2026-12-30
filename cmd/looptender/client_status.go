@@ -276,7 +276,7 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 	if !ok {
 		return unavailable("registration_unavailable")
 	}
-	cfg, ok := clientConfig(entry)
+	cfg, ok := clientHoldConfig(entry)
 	if !ok {
 		return unavailable("binding_unavailable")
 	}
@@ -287,6 +287,9 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 	r.Snapshot = s
 	r.Outcome = "available"
 	issue := func(code string) { r.Issues = append(r.Issues, code); r.Outcome = "partial" }
+	if !cfg.IsLoaded() {
+		issue("binding_unavailable")
+	}
 	ctl, controlIssue := clientControl(entry, cfg)
 	controlOK := controlIssue == ""
 	if controlIssue == clientControlUnavailable {
@@ -319,7 +322,9 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 		s.ActivityAt = loopActivityAt(st, now)
 		var agent config.Agent
 		configured := false
-		if st.Target() == state.Primary {
+		if !cfg.IsLoaded() {
+			agent = config.Agent{}
+		} else if st.Target() == state.Primary {
 			agent = cfg.Loop.Agent
 			configured = true
 		} else if c, ok := effectiveRoutes(cfg, st).Find(st.Target()); ok && !c.Disabled {
@@ -425,8 +430,8 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 	if !ok || current != entry {
 		return unavailable("registration_changed")
 	}
-	fresh, ok := clientConfig(entry)
-	if !ok || cfg.CheckSources() != nil || fresh.CheckSources() != nil {
+	fresh, ok := clientHoldConfig(entry)
+	if !ok || fresh.IsLoaded() != cfg.IsLoaded() || cfg.IsLoaded() && (cfg.CheckSources() != nil || fresh.CheckSources() != nil) {
 		return unavailable("binding_changed")
 	}
 	return r

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/userdir"
@@ -124,6 +126,42 @@ func (r *configRecord) note() string {
 	return configChangedNote
 }
 
+const (
+	recordedDirUnloaded  = "The configuration cannot be loaded, so the loop's state folder on record is used: %s. Repair the file, or put your copy back, before moving it with looptender config move."
+	recordedDirRenamed   = "The configuration names another state folder, so the loop's state folder on record is used: %s. Put state_dir back before starting the loop from a moved copy, or it starts without what is saved here."
+	recordedDirUncertain = "Looptender's record of this loop's configuration cannot be read, so whether the loop used another state folder before is not known. "
+)
+
+func recordedStateConfig(path string, cfg *config.Config) (*config.Config, string) {
+	r := loadConfigRecord(path)
+	if r == nil || r.unreadable {
+		return nil, ""
+	}
+	if cfg == nil {
+		return config.NotLoaded(path, r.Loop, r.StateDir), fmt.Sprintf(recordedDirUnloaded, r.StateDir)
+	}
+	if _, changed := configChanged(cfg); !changed || samePath(r.StateDir, cfg.Loop.StateDir) {
+		return nil, ""
+	}
+	recorded := *cfg
+	recorded.Loop.StateDir = r.StateDir
+	return &recorded, fmt.Sprintf(recordedDirRenamed, r.StateDir)
+}
+
+func clientHoldConfig(entry registry.Entry) (*config.Config, bool) {
+	if cfg, ok := clientConfig(entry); ok {
+		return cfg, true
+	}
+	r := loadConfigRecord(entry.ConfigPath)
+	if r == nil || r.unreadable || r.Loop != entry.Loop {
+		return nil, false
+	}
+	if dir, err := canonicalFuturePath(r.StateDir); err != nil || dir != entry.StateDir {
+		return nil, false
+	}
+	return config.NotLoaded(entry.ConfigPath, entry.Loop, entry.StateDir), true
+}
+
 func (r *configRecord) save(path string) error {
 	raw, err := json.Marshal(r)
 	if err != nil {
@@ -173,7 +211,7 @@ func (r *configRecord) addFolders(f *serviceFolders) {
 
 func configChanged(cfg *config.Config) (*configRecord, bool) {
 	r := loadConfigRecord(cfg.Path())
-	return r, r != nil && r.unreadable || slices.ContainsFunc(r.used(cfg), func(f recordedFile) bool {
+	return r, r != nil && (r.unreadable || !cfg.IsLoaded()) || slices.ContainsFunc(r.used(cfg), func(f recordedFile) bool {
 		sum, ok := cfg.SourceSum(f.Path)
 		return ok && !f.holds(sum)
 	})

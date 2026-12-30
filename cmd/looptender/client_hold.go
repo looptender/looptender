@@ -138,7 +138,7 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		if ctx.Err() != nil {
 			return fail("cancelled")
 		}
-		cfg, ok := clientConfig(entry)
+		cfg, ok := clientHoldConfig(entry)
 		if !ok {
 			return fail("binding_unavailable")
 		}
@@ -177,8 +177,8 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 			if !ok || current != entry {
 				return fail("registration_changed")
 			}
-			fresh, ok := clientConfig(entry)
-			if !ok || cfg.CheckSources() != nil || fresh.CheckSources() != nil {
+			fresh, ok := clientHoldConfig(entry)
+			if !ok || cfg.IsLoaded() && (!fresh.IsLoaded() || cfg.CheckSources() != nil || fresh.CheckSources() != nil) {
 				return fail("binding_changed")
 			}
 			var checked control.File
