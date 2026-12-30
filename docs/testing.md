@@ -685,6 +685,7 @@ it. "Fixed" means damage was read as nothing recorded before this change.
 | `permission-gaps.json` (`TestDamagedPermissionGapsAreShownAndKept`) | every prompt reached the phone | `away status` says a prompt may be waiting; prompts are still sent; bytes kept | fixed: nothing was shown and the file was replaced |
 | `metered-approvals.json` (`TestDamagedMeteredApprovalsStartNoMeteredTurn`) | no metered route is approved | the same, and `approve` and `withdraw` fail; bytes kept | already safe |
 | `model-step.json`, `model-step-setting.json` (`TestADamagedModelStepRecordChangesNoModel`) | no step in force; step-down off | no model is changed either way; the check names the file; bytes kept until a person runs `model-step` again | already safe |
+| `model-switch.json` (`TestADamagedModelSwitchRecordChangesNoModel`) | no switch | no model is changed, timing stays, and the check and `status` name the file; bytes kept until a person moves it aside | new record |
 | `wait.json` (`TestADamagedWaitRecordKeepsTheHold`) | an ordinary hold for a person | the same: the wait does not end by itself and a person resumes it; bytes kept | already safe |
 | `admission.json` (`TestADamagedDeferralRecordDecidesNothing`) | no deferral shown | decides nothing: each check reads the load itself, then replaces or removes the file; the time the deferral began is lost | display only |
 | `turned-away.json` (`TestADamagedTurnedAwayRecordReadsAsNone`) | no check was turned away | read as missing, so `status` can blame the scheduler for a hung check; the next turned-away check replaces it | display only |
@@ -709,11 +710,11 @@ of the tests found none.
 
 | Record | Covered elsewhere | No damage test found |
 | --- | --- | --- |
-| Controls and holds | `archive.json`, `assignments.json`, `goal.json`, `own-question.json`, `person-threads.json`, `move-request.json`, `provider-restrictions.json`, `account-holds.json`, `restriction-recorded.json`, session and project claims | `await-user.request` (only its size limit) |
+| Controls and holds | `archive.json`, `assignments.json`, `goal.json`, `own-question.json`, `person-threads.json`, `move-request.json`, `model-switch-request.json`, `provider-restrictions.json`, `account-holds.json`, `restriction-recorded.json`, session and project claims | `await-user.request` (only its size limit) |
 | What a person or another loop left | `replies.json`, `pairs.json`, the away state (`state.json` in the away folder), `queue.jsonl` | `loop-messages.json`, `forwards-unrecorded.json`, `inbox.jsonl` |
 | Sends, turns and spend | `turn-episode.json`, `hung-stop.json`, `send-window.json`, `spend.json`, `idle-repeat.json`, `git-progress.json`, `git-unread.json`, the headless session ID | `model-step-note.json`, `usage-watch.json` and its setting, `agreement-sent.json`, `host-episode.json` |
 | Lanes | `bb-successor-lanes.json`, `lane-models.json`, `lane-idle.json`, `lane-progress.json`, `lane-slots.json`, `lane-titles.json`, `request-seen.json` | `spawn.json`, `bb-lanes.json` |
-| Kept mainly for display | `activity-rollup.json`, `probe-history.json`, `usage-ledger.json`, `wake-cache.json`, `error-evidence.json`, `unrecognized-shapes.json`, `route-account.json` | |
+| Kept mainly for display | `activity-rollup.json`, `probe-history.json`, `usage-ledger.json`, `wake-cache.json`, `error-evidence.json`, `unrecognized-shapes.json`, `route-account.json`, `model-switch-changes.json` | |
 | Schedule executor | the standard route list | |
 
 One of these is known to read damage as absence. A damaged
