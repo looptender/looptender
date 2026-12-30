@@ -28,6 +28,12 @@ func standInGenericACP(dir string, situation Situation, args []string, generatio
 	}
 	resumedSession := ""
 	currentSession := standInSession
+	capabilities := map[string]any{"quota": map[string]any{}}
+	if os.Getenv(envACPSessions) == "load" {
+		capabilities["loadSession"] = true
+	} else {
+		capabilities["sessionCapabilities"] = map[string]any{"resume": map[string]any{}}
+	}
 	for sc.Scan() {
 		var msg struct {
 			ID     any             `json:"id"`
@@ -43,13 +49,8 @@ func standInGenericACP(dir string, situation Situation, args []string, generatio
 				"jsonrpc": "2.0",
 				"id":      msg.ID,
 				"result": map[string]any{
-					"protocolVersion": 1,
-					"agentCapabilities": map[string]any{
-						"sessionCapabilities": map[string]any{
-							"resume": map[string]any{},
-						},
-						"quota": map[string]any{},
-					},
+					"protocolVersion":   1,
+					"agentCapabilities": capabilities,
 				},
 			})
 		case "session/new":
@@ -69,6 +70,28 @@ func standInGenericACP(dir string, situation Situation, args []string, generatio
 				"jsonrpc": "2.0",
 				"id":      msg.ID,
 				"result":  map[string]any{},
+			})
+		case "session/load":
+			var p struct {
+				SessionID string `json:"sessionId"`
+			}
+			_ = json.Unmarshal(msg.Params, &p)
+			resumedSession = p.SessionID
+			currentSession = p.SessionID
+			for _, kind := range []string{"user_message_chunk", "agent_message_chunk"} {
+				writeFrame(map[string]any{
+					"jsonrpc": "2.0",
+					"method":  "session/update",
+					"params": map[string]any{
+						"sessionId": p.SessionID,
+						"update":    map[string]any{"sessionUpdate": kind, "content": map[string]any{"type": "text", "text": "fictional earlier message"}},
+					},
+				})
+			}
+			writeFrame(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      msg.ID,
+				"result":  nil,
 			})
 		case "session/prompt":
 			var p struct {
@@ -170,6 +193,11 @@ func standInGenericACP(dir string, situation Situation, args []string, generatio
 
 func genericACPSubject(t *testing.T) Subject {
 	t.Helper()
+	return genericACPSubjectWith(t, "")
+}
+
+func genericACPSubjectWith(t *testing.T, sessions string) Subject {
+	t.Helper()
 	root := t.TempDir()
 	r := &rig{dir: filepath.Join(root, "stand-in"), stateDir: filepath.Join(root, "state"), turns: true}
 	project, home, temp := filepath.Join(root, "project"), filepath.Join(root, "home"), filepath.Join(root, "tmp")
@@ -189,6 +217,9 @@ func genericACPSubject(t *testing.T) Subject {
 		t.Setenv(name, temp)
 	}
 	env := map[string]string{envPart: "acp", envDir: r.dir, "GORACE": "atexit_sleep_ms=0"}
+	if sessions != "" {
+		env[envACPSessions] = sessions
+	}
 	r.supports = map[Situation]bool{
 		Idle: true, Active: true, Waiting: true, FailedCoded: true, FailedProse: true, Garbage: true, Hanging: true,
 		Oversized: true, ExitNonZero: true, FailedUnmapped: true, FailedStderr: true, Crashed: true,
@@ -214,23 +245,29 @@ func genericACPSubject(t *testing.T) Subject {
 	}
 }
 
+const envACPSessions = "LOOPTENDER_EXAMPLE_ACP_SESSIONS"
+
 func TestGenericACPRunnerKeepsTheContract(t *testing.T) {
-	results := Run(context.Background(), genericACPSubject(t), Options{
-		Fresh: func() (Subject, error) { return genericACPSubject(t), nil },
-	})
-	seen := map[string]bool{}
-	for _, r := range results {
-		seen[r.ID] = true
-		switch r.Outcome {
-		case Fail:
-			t.Errorf("acp: %s\n  contract: %s\n  %s", r.ID, r.Contract, r.Detail)
-		case Skipped:
-			t.Logf("skipped [acp] %s: %s", r.ID, r.Detail)
-		}
-	}
-	for _, c := range Cases() {
-		if !seen[c.ID] {
-			t.Errorf("acp: case %s produced no result", c.ID)
-		}
+	for name, sessions := range map[string]string{"session/resume": "", "session/load": "load"} {
+		t.Run(name, func(t *testing.T) {
+			results := Run(context.Background(), genericACPSubjectWith(t, sessions), Options{
+				Fresh: func() (Subject, error) { return genericACPSubjectWith(t, sessions), nil },
+			})
+			seen := map[string]bool{}
+			for _, r := range results {
+				seen[r.ID] = true
+				switch r.Outcome {
+				case Fail:
+					t.Errorf("acp: %s\n  contract: %s\n  %s", r.ID, r.Contract, r.Detail)
+				case Skipped:
+					t.Logf("skipped [acp] %s: %s", r.ID, r.Detail)
+				}
+			}
+			for _, c := range Cases() {
+				if !seen[c.ID] {
+					t.Errorf("acp: case %s produced no result", c.ID)
+				}
+			}
+		})
 	}
 }
