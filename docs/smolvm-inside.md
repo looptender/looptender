@@ -64,10 +64,11 @@ Or without questions, for a headless Claude Code loop:
 ```sh
 smolvm machine exec --name example-machine -- as-user looptender init \
   --agent claude --non-interactive --name example-machine-loop \
-  --project /home/looptender/project --task "Continue the example task."
+  --project /home/looptender/project --task "Continue the example task." \
+  --network-url https://api.anthropic.com/
 ```
 
-`init` prints the path of the configuration and the next commands. The project must be a Git repository with at least one commit. Then set the [connectivity check](#the-connectivity-check), and start the service:
+`init` prints the path of the configuration and the next commands. The project must be a Git repository with at least one commit. `--network-url` sets the [connectivity check](#the-connectivity-check) in a build after v0.6.0; with v0.6.0, leave it out and set the check by hand. Then start the service:
 
 ```sh
 smolvm machine exec --name example-machine -- as-user sh -c '
@@ -84,7 +85,7 @@ smolvm machine exec --name example-machine -- as-user sh -c '
 
 **Without this step the loop sends nothing.** Before a wake, Looptender checks that the network is up by asking `https://api.github.com/zen`. A machine with an allow list cannot reach it, so the loop waits at "network down; waiting for connectivity". `doctor` names this as a `network.check` warning.
 
-Point the check at a host the machine may reach, for example your provider's. Add this under `loop:` in the configuration, in the machine:
+Point the check at a host the machine may reach, for example your provider's. In a build after v0.6.0, `init --network-url https://api.anthropic.com/` writes it, and `init --no-network-check` turns the check off. With v0.6.0, or for a loop that exists, add this under `loop:` in the configuration, in the machine:
 
 ```yaml
     network:
@@ -155,6 +156,7 @@ One run on December 30, 2026: one Mac with Apple silicon, smolvm 1.46.4, one mac
 | Pause for 100 seconds, in the earlier machine | Clock right at once; next check one interval after the resume |
 | `prepare.sh` again with the `main` build, with `deb.debian.org` off the allow list, then a service restart | Daemon moved to the `main` build; sends kept |
 | The other direction, `main` to v0.6.0, in the earlier machine by hand | Daemon back on v0.6.0 and healthy |
+| A later build of `main`, in another machine with the same allow list: `init --network-url` naming an allowed host, then `doctor`, `enable`, `service install` | The setting written, the configuration still readable by its owner only, `network.check` `ok`; the stand-in's first turn finished 6 seconds after the service was installed, with no edit of the configuration. `--no-network-check` wrote `check: "off"` and `doctor` reported the check off. With neither, and with an address off the allow list, `init` warned that the loop cannot wake its agent |
 | Studio with `--read-only`, machine with `--auto-ports` | The printed address answered from the Mac |
 
 ### In the middle of a turn
