@@ -1,7 +1,7 @@
 # The router answers decisions only to its own front (design)
 
-Status: **proposed.** Nothing here is built. It hardens the private channel
-described in [the account router](router.md). It changes no routing rule, no
+Status: **proposed.** Nothing here is built. It hardens the front's port and
+the private channel described in [the account router](router.md). It changes no routing rule, no
 command a person runs and no permission.
 
 ## Today
@@ -46,13 +46,72 @@ outside the router reads the decision key, so it can be new at every start
 and never be written. The router never accepts a signature by the
 certificate's key.
 
-A certificate key kept in a file is as private as that file. What limits its
-use is that a program must also hold the front's port, which it can do only
-while the front is not running. Letting launchd or systemd hold the listening
-socket, choice D in [the router design](router.md), leaves no such gap while
-the service is loaded. It is not built. This note recommends it as its own
-change, after the proof: it also keeps connections waiting through a front
-restart instead of refusing them.
+A certificate key kept in a file is as private as that file. A program that
+uses it must also hold the front's port, which it can do only while the front
+is not running. The next section closes that gap while the service is loaded.
+
+## The service manager holds the port
+
+Choice D in [the router design](router.md) says launchd or systemd holds the
+front's listening socket. The service definitions do not do that today: the
+front opens the port itself, so the port is free whenever the front is down.
+This is a separate change from the proof and comes first.
+
+**Behaviour**
+
+- The service manager opens `127.0.0.1:<port>` when the service is loaded and
+  keeps it open while the front restarts. New connections wait for the next
+  front instead of being refused.
+- The front uses the socket it was given, after checking that it is a
+  listening TCP socket on exactly the loopback address and port it was
+  started for. If the service definition promises a socket and none arrives,
+  or it is a different one, the front exits with an error. It never opens the
+  port itself in that case, so a broken setup is visible.
+- Started by hand, outside a service, the front opens the port itself as
+  today.
+- `router service status` says whether the service manager or the front holds
+  the port.
+
+**Linux.** A `.socket` user unit with `ListenStream=127.0.0.1:<port>`, and the
+front's service requiring it. The front reads `LISTEN_PID` and `LISTEN_FDS`
+and takes file descriptor 3; this needs the standard library only. Reaching a
+start limit can put the socket unit in a failed state, which frees the port,
+so the limits of both units have to be set and tested together.
+
+**macOS.** A `Sockets` entry in the front's launchd job. A job normally
+collects its socket with `launch_activate_socket`, a system library call, and
+the release build is made without cgo. Two ways to try, in this order:
+
+1. launchd's `inetdCompatibility` with `Wait` true, which hands the listening
+   socket over as standard input and needs no library call. Whether it works
+   together with `KeepAlive` and `RunAtLoad` is not verified.
+2. Calling `launch_activate_socket` without cgo, as the Go runtime calls other
+   system functions. It needs a small assembly stub for each architecture.
+
+If neither holds in a release-style build, macOS keeps today's behaviour and
+the documentation says so.
+
+**Moving an installed service.** `router service install` stops the front,
+loads the socket, then starts the front, at the idle moment described in R5.
+The port is free for that short step. If another program holds the port, the
+install fails and names the port. Removing the service releases it.
+
+**What it does not cover.** The port is free before the service is loaded,
+after it is removed or unloaded, and after a logout where the service does not
+outlive one. Any program of the same user that may control its services can
+unload it.
+
+**Tests**
+
+- With the front killed, a second program cannot open the port, and a
+  connection made meanwhile is answered by the next front.
+- The front refuses a missing socket, a socket on another port and one that
+  is not on loopback.
+- A front that fails repeatedly leaves the port held on both systems.
+- Install over a running front from an earlier build, and remove.
+
+The service cases need a real launchd and a real systemd, so they run on
+hosted runners or a disposable machine, never against an installed service.
 
 ## Why this proof
 
@@ -109,8 +168,10 @@ built; its named pipe can use the same proof.
 
 ## Order of work
 
-1. The proof in the channel and the front, the protocol number, the status
-   line and the tests, in one pull request.
-2. The private channel row in [the router's security review](router.md#security-review-of-the-local-listener)
-   and the upgrade note in `docs/operations.md`, in the same pull request.
-3. Separately, the listening socket held by launchd and systemd (choice D).
+1. The service manager holds the port, with `router service status`, the
+   install step, the tests, and the matching text in `docs/design/router.md`
+   and `docs/operations.md`.
+2. The proof in the channel and the front, the protocol number, the status
+   line and the tests, with the private channel row in
+   [the router's security review](router.md#security-review-of-the-local-listener)
+   and the upgrade note in `docs/operations.md`.
