@@ -78,7 +78,7 @@ const (
 	stopTurnEnded       = "Its configuration changed. The stop is saved and nothing more is sent. The turn that was running was ended, from looptender's own records and without using the file."
 	stopChangedLine     = "Its configuration changed or its record cannot be read, so looptender does not end a running turn from it. The stop is saved and nothing more is sent."
 	stopChangedEndIt    = "To end a running turn, stop it where it runs, for example in BB."
-	stopChangedMove     = "Once you have moved the configuration (looptender status prints the command) and started the loop from the copy, a check carries out the saved stop."
+	stopChangedMove     = "A check carries out the saved stop once your own copy of the file is back, or once you have moved the configuration (looptender status prints the command when it has to be moved) and started the loop from the copy."
 	stopChangedEarlier  = "A supervisor started before the change still has the earlier configuration and may end the turn at its next check."
 	stopChangedLanes    = "Its lanes are not stopped now: they keep running until a check carries out the saved stop, because its configuration changed or its record cannot be read."
 	stopChangedOption   = "Stop It and Its Lanes saves the request for its lanes too, but they keep running until a check carries out the saved stop, because its configuration changed or its record cannot be read."

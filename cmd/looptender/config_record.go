@@ -30,6 +30,8 @@ const (
 
 const configUnreadableNote = "Looptender's record of this loop's configuration cannot be read, so whether the file changed is not known and nothing it names was run. Resuming alone holds the loop again. To go on, move the configuration with looptender config move (looptender status prints the full command), read the copy, start the loop from it, then resume."
 
+const configUnloadedNote = "The configuration cannot be loaded, so nothing it names was run. Repair the file, or put your copy back."
+
 const configGoneNote = "The configuration or a route file this loop uses is gone, so nothing was run. To go on, put your copy back, then resume. A copy that differs from the file on record counts as a change; looptender status then prints how to move it."
 
 type recordedFile struct {
@@ -54,6 +56,7 @@ type configRecord struct {
 
 	unreadable bool
 	gone       bool
+	unloaded   bool
 }
 
 var configRecordDir = func() (string, error) { return userdir.State("config-locations") }
@@ -128,6 +131,9 @@ func (r *configRecord) note() string {
 	if r.unreadable {
 		return configUnreadableNote
 	}
+	if r.unloaded {
+		return configUnloadedNote
+	}
 	if r.gone {
 		return configGoneNote
 	}
@@ -138,6 +144,7 @@ const (
 	recordedDirUnloaded    = "The configuration cannot be loaded, so the loop's state folder on record is used: %s. Repair the file, or put your copy back, before moving it with looptender config move."
 	recordedDirRenamed     = "The configuration names another state folder, so the loop's state folder on record is used: %s. Put state_dir back before starting the loop from a moved copy, or it starts without what is saved here."
 	recordedRoutesUnloaded = "A route file of the configuration cannot be loaded. The state folder the configuration names is used: %s. Repair that file, or put your copy back."
+	registeredDirUnloaded  = "The configuration cannot be loaded, so the state folder the loop registry names for it is used: %s. Repair the file, or put your copy back."
 	recordedDirRegistered  = " The loop registry names another state folder for this configuration, and nothing is saved there: %s."
 	recordedDirUncertain   = "Looptender's record of this loop's configuration cannot be read, so whether the loop used another state folder before is not known. "
 )
@@ -161,16 +168,13 @@ func (r *configRecord) mainFileHolds(sum string) bool {
 
 func recordedStateConfig(path string, cfg *config.Config) (*config.Config, string) {
 	r := loadConfigRecord(path)
-	if r == nil {
-		return nil, ""
-	}
-	loop, dir, fromFile := r.state(path, cfg)
-	if r.unreadable {
-		if cfg != nil || !fromFile {
+	if r == nil || r.unreadable {
+		if cfg != nil {
 			return nil, ""
 		}
-		return config.NotLoaded(path, loop, dir), recordedDirUncertain + fmt.Sprintf(recordedRoutesUnloaded, dir)
+		return unrecordedStateConfig(path, r != nil)
 	}
+	loop, dir, fromFile := r.state(path, cfg)
 	if cfg == nil {
 		if fromFile {
 			return config.NotLoaded(path, loop, dir), fmt.Sprintf(recordedRoutesUnloaded, dir)
@@ -188,23 +192,52 @@ func recordedStateConfig(path string, cfg *config.Config) (*config.Config, strin
 	return &recorded, fmt.Sprintf(recordedDirRenamed, dir) + registeredElsewhere(path, dir)
 }
 
-func registeredElsewhere(path, dir string) string {
+func unrecordedStateConfig(path string, uncertain bool) (*config.Config, string) {
+	why := ""
+	if uncertain {
+		why = recordedDirUncertain
+	}
+	if loop, dir, _, err := config.MainFile(path); err == nil {
+		return config.NotLoaded(path, loop, dir), why + fmt.Sprintf(recordedRoutesUnloaded, dir)
+	}
+	entry, ok := registeredEntry(path)
+	if !ok || !isFolder(entry.StateDir) {
+		return nil, ""
+	}
+	return config.NotLoaded(path, entry.Loop, entry.StateDir), why + fmt.Sprintf(registeredDirUnloaded, entry.StateDir)
+}
+
+func isFolder(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func registeredEntry(path string) (registry.Entry, bool) {
 	reg, err := registryDirectory("")
 	if err != nil {
-		return ""
+		return registry.Entry{}, false
 	}
 	path, err = canonicalFuturePath(path)
 	if err != nil {
-		return ""
+		return registry.Entry{}, false
 	}
 	entries, err := registry.Load(reg)
 	if err != nil {
-		return ""
+		return registry.Entry{}, false
 	}
-	for _, entry := range entries.Entries {
-		if entry.ConfigPath == path && !samePath(entry.StateDir, dir) {
-			return fmt.Sprintf(recordedDirRegistered, entry.StateDir)
-		}
+	i := slices.IndexFunc(entries.Entries, func(entry registry.Entry) bool {
+		at, err := canonicalFuturePath(entry.ConfigPath)
+		return err == nil && at == path
+	})
+	if i < 0 {
+		return registry.Entry{}, false
+	}
+	return entries.Entries[i], true
+}
+
+func registeredElsewhere(path, dir string) string {
+	if entry, ok := registeredEntry(path); ok && !samePath(entry.StateDir, dir) {
+		return fmt.Sprintf(recordedDirRegistered, entry.StateDir)
 	}
 	return ""
 }
@@ -214,10 +247,14 @@ func clientHoldConfig(entry registry.Entry) (*config.Config, bool) {
 		return cfg, true
 	}
 	r := loadConfigRecord(entry.ConfigPath)
-	if r == nil || r.unreadable {
+	loop, recorded := entry.Loop, entry.StateDir
+	if r != nil && !r.unreadable {
+		loop, recorded, _ = r.state(entry.ConfigPath, nil)
+	} else if name, dir, _, err := config.MainFile(entry.ConfigPath); err == nil {
+		loop, recorded = name, dir
+	} else if !isFolder(entry.StateDir) {
 		return nil, false
 	}
-	loop, recorded, _ := r.state(entry.ConfigPath, nil)
 	if dir, err := canonicalFuturePath(recorded); err != nil || dir != entry.StateDir || loop != entry.Loop {
 		return nil, false
 	}
@@ -290,6 +327,9 @@ func (r *configRecord) addFolders(f *serviceFolders) {
 
 func configChanged(cfg *config.Config) (*configRecord, bool) {
 	r := loadConfigRecord(cfg.Path())
+	if r == nil && !cfg.IsLoaded() {
+		return &configRecord{unloaded: true}, true
+	}
 	return r, r != nil && (r.unreadable || !cfg.IsLoaded()) || slices.ContainsFunc(r.used(cfg), func(f recordedFile) bool {
 		sum, ok := cfg.SourceSum(f.Path)
 		return ok && !f.holds(sum)

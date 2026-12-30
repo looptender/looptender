@@ -150,7 +150,7 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		if operation == "pause" {
 			gate = "paused"
 		}
-		if req, local := configuredLocalHold(cfg, gate); local {
+		if req, local := configuredLocalHold(cfg, gate, entry); local {
 			if opts.Now || opts.Lanes || opts.DropQueued || origin != "" || expect != "" || req.check == nil {
 				return fail("local_hold_unavailable")
 			}

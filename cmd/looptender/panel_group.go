@@ -710,7 +710,7 @@ func panelGroupLocal(e registry.Entry, action string) bool {
 		return false
 	}
 	gate := map[string]string{"pause": "paused", "stop": "stop"}[action]
-	_, local := configuredLocalHold(cfg, gate)
+	_, local := configuredLocalHold(cfg, gate, e)
 	return local
 }
 

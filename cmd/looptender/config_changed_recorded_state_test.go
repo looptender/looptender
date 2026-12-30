@@ -227,6 +227,7 @@ func TestAHoldSaysItWasNotSavedWithALocalControlRecord(t *testing.T) {
 			f := localFixtureAt(t)
 			recordedBeforeAnEdit(t, f.cfg, mustLoad(t, f.cfg).Loop.StateDir, configChangedNote)
 			write(t, f.cfg, "loop: [\n", 0o600)
+			write(t, filepath.Join(f.runtime, control.FileName), string(f.wire[:len(f.wire)-1]), 0o600)
 			var out, errs bytes.Buffer
 			code := run(context.Background(), []string{command, "-c", f.cfg}, &out, &errs)
 			if code != exitFailed || !strings.Contains(errs.String(), "the "+command+" was not saved") || strings.Contains(errs.String(), "on record is used") {

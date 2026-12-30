@@ -242,17 +242,16 @@ func TestLocalControlConfiguredSourceChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, ok := configuredLocalHold(cfg, "paused")
+	req, ok := configuredLocalHold(cfg, "paused", registry.Entry{})
 	if !ok || req.check == nil {
 		t.Fatal("missing fixture binding")
 	}
 	err = saveLocalHold(context.Background(), req, func() { write(t, f.cfg, "# replaced", 0600) })
-	if !errors.Is(err, control.ErrLocalControl) {
-		t.Fatal("changed source admitted", err)
+	if err != nil {
+		t.Fatal("a hold was refused because the file changed", err)
 	}
-	data, err := os.ReadFile(filepath.Join(f.runtime, control.FileName))
-	if err != nil || !bytes.Equal(data, f.wire) {
-		t.Fatal("changed control")
+	if gates := localGates(t, f); !gates.Paused || gates.Stop {
+		t.Fatalf("%+v", gates)
 	}
 }
 
@@ -262,7 +261,7 @@ func TestLocalControlConfiguredIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, ok := configuredLocalHold(cfg, "paused")
+	req, ok := configuredLocalHold(cfg, "paused", registry.Entry{})
 	if !ok || req.check == nil {
 		t.Fatal("missing fixture binding")
 	}

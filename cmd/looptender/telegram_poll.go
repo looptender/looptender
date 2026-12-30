@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -654,7 +653,7 @@ func readTelegramStatusItem(ctx context.Context, cfg telegramPollConfig, entry r
 				item.CanPause = true
 			}
 		}
-		if !slices.Contains(st.Issues, "binding_unavailable") {
+		if !holdsOnly(st.Issues) {
 			item.NoResume = telegramNoResume(ctl, item.Archived)
 		}
 		item.CanResume = item.NoResume == ""

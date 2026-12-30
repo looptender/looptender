@@ -78,7 +78,7 @@ func TestClientHoldMissingControlStaysDisabled(t *testing.T) {
 }
 
 func TestClientHoldRefusalsDoNotChangeControls(t *testing.T) {
-	for _, scenario := range []string{"removed", "renamed", "runtime_changed", "config_missing", "control_null", "control_corrupt", "control_large", "cancelled", "registry_busy", "control_busy"} {
+	for _, scenario := range []string{"removed", "renamed", "runtime_changed", "control_null", "control_corrupt", "control_large", "cancelled", "registry_busy", "control_busy"} {
 		t.Run(scenario, func(t *testing.T) {
 			dir, entry := clientFixture(t)
 			if err := control.Save(entry.StateDir, control.File{Enabled: true, Note: "PRIVATE"}); err != nil {
@@ -103,10 +103,6 @@ func TestClientHoldRefusalsDoNotChangeControls(t *testing.T) {
 					old, next = "state_dir: state", "state_dir: other"
 				}
 				if err := os.WriteFile(entry.ConfigPath, []byte(strings.Replace(string(b), old, next, 1)), 0600); err != nil {
-					t.Fatal(err)
-				}
-			case "config_missing":
-				if err := os.Remove(entry.ConfigPath); err != nil {
 					t.Fatal(err)
 				}
 			case "control_null", "control_corrupt", "control_large":

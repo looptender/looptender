@@ -231,7 +231,10 @@ func clientConfig(entry registry.Entry) (*config.Config, bool) {
 	return cfg, true
 }
 
-const clientControlUnavailable = "control_unavailable"
+const (
+	clientControlUnavailable = "control_unavailable"
+	clientTargetMismatch     = "target_binding_mismatch"
+)
 
 func clientControl(entry registry.Entry, cfg *config.Config) (control.File, string) {
 	var ctl control.File
@@ -241,7 +244,7 @@ func clientControl(entry registry.Entry, cfg *config.Config) (control.File, stri
 	case ctl.PendingTransfer != nil:
 		return ctl, "transfer_pending"
 	case ctl.BBTarget != "" && cfg.IsLoaded() && (cfg.Loop.BB == nil || ctl.BBTarget != cfg.Loop.BB.Thread || !transferThreadID.MatchString(ctl.BBTarget)):
-		return ctl, "target_binding_mismatch"
+		return ctl, clientTargetMismatch
 	}
 	return ctl, ""
 }
@@ -291,6 +294,11 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 		issue("binding_unavailable")
 	}
 	ctl, controlIssue := clientControl(entry, cfg)
+	loaded := cfg
+	if controlIssue == clientTargetMismatch {
+		issue(controlIssue)
+		cfg, controlIssue = config.NotLoaded(entry.ConfigPath, entry.Loop, entry.StateDir), ""
+	}
 	controlOK := controlIssue == ""
 	if controlIssue == clientControlUnavailable {
 		issue(controlIssue)
@@ -431,7 +439,7 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 		return unavailable("registration_changed")
 	}
 	fresh, ok := clientHoldConfig(entry)
-	if !ok || fresh.IsLoaded() != cfg.IsLoaded() || cfg.IsLoaded() && (cfg.CheckSources() != nil || fresh.CheckSources() != nil) {
+	if !ok || fresh.IsLoaded() != loaded.IsLoaded() || loaded.IsLoaded() && (loaded.CheckSources() != nil || fresh.CheckSources() != nil) {
 		return unavailable("binding_changed")
 	}
 	return r
