@@ -99,6 +99,8 @@ func doctorACPHandshake(ctx context.Context, r *doctorReport, prefix string, com
 	default:
 		r.add(prefix+".sessions", "error", "The agent advertises neither session/resume nor loadSession, so Looptender cannot continue a conversation with it: every turn fails as unknown after initialize, before a session is opened.", "Use an agent, version or argument that advertises agentCapabilities.sessionCapabilities.resume or agentCapabilities.loadSession.")
 	}
+	versionStatus, versionMessage, versionFix := acpVersionFinding(caps.AgentName, caps.AgentVersion)
+	r.add(prefix+".minimum_version", versionStatus, versionMessage, versionFix)
 	if caps.Quota {
 		r.add(prefix+".quota", "ok", "The agent advertises the ACP quota capability, so -32003 answering a prompt is recognized as a usage limit.", "")
 	} else {
