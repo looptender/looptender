@@ -54,6 +54,7 @@ func genericACPStandIn() {
 	}
 	r := bufio.NewReaderSize(os.Stdin, 2<<20)
 	session := genericACPSession
+	options := newGenericACPStandInOptions()
 	for {
 		line, err := r.ReadBytes('\n')
 		if err != nil {
@@ -106,7 +107,7 @@ func genericACPStandIn() {
 				send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32000, "message": "authentication required"}})
 				os.Exit(1)
 			}
-			send(map[string]any{"id": f.ID, "result": map[string]any{"sessionId": session}})
+			send(map[string]any{"id": f.ID, "result": options.opened(map[string]any{"sessionId": session})})
 			push("after-open")
 		case "session/resume":
 			var sid string
@@ -117,7 +118,18 @@ func genericACPStandIn() {
 				os.Exit(1)
 			}
 			session = sid
-			send(map[string]any{"id": f.ID, "result": map[string]any{}})
+			send(map[string]any{"id": f.ID, "result": options.opened(map[string]any{})})
+		case "session/set_config_option":
+			var id, value string
+			_ = json.Unmarshal(f.Params["configId"], &id)
+			_ = json.Unmarshal(f.Params["value"], &value)
+			note(map[string]any{"set": id, "value": value})
+			if options.fault == "refuse-set" {
+				send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32602, "message": "invalid params"}})
+				continue
+			}
+			options.set(id, value)
+			send(map[string]any{"id": f.ID, "result": options.opened(map[string]any{})})
 		case "session/load":
 			var sid string
 			_ = json.Unmarshal(f.Params["sessionId"], &sid)
@@ -156,10 +168,13 @@ func genericACPStandIn() {
 			if os.Getenv("KEEPGOING_GENERIC_ACP_LOAD_RESULT") == "null" {
 				send(map[string]any{"id": f.ID, "result": nil})
 			} else {
-				send(map[string]any{"id": f.ID, "result": map[string]any{}})
+				send(map[string]any{"id": f.ID, "result": options.opened(map[string]any{})})
 			}
 		case "session/prompt":
 			push("during-prompt")
+			if update := options.drift(); update != nil {
+				send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": session, "update": update}})
+			}
 			switch mode {
 			case "ok", "":
 				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "end_turn"}})

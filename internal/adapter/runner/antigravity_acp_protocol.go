@@ -30,19 +30,20 @@ type AntigravityACPSettings struct {
 }
 
 type AntigravityACPOutcome struct {
-	SessionID       string
-	NeedsUser       bool
-	TurnReturned    bool
-	Failed          bool
-	Refused         bool
-	Model           string
-	ModelBlocked    bool
-	PromptError     bool
-	ErrorCode       int
-	QuotaExceeded   bool
-	QuotaResetsAt   time.Time
-	AuthRequired    bool
-	SessionNotFound bool
+	SessionID         string
+	NeedsUser         bool
+	TurnReturned      bool
+	Failed            bool
+	Refused           bool
+	Model             string
+	ModelBlocked      bool
+	PromptError       bool
+	ErrorCode         int
+	QuotaExceeded     bool
+	QuotaResetsAt     time.Time
+	AuthRequired      bool
+	SessionNotFound   bool
+	OptionUnavailable bool
 }
 
 type AntigravityACPGate struct {
@@ -60,13 +61,28 @@ type AntigravityACPGate struct {
 	ignored      int
 	generic      bool
 	loadOnly     bool
+	genericWants []acpGenericWant
 }
 
 func NewGenericACPGate(saved string) (*AntigravityACPGate, error) {
+	return NewGenericACPGateWith(saved, GenericACPSettings{})
+}
+
+func NewGenericACPGateWith(saved string, want GenericACPSettings) (*AntigravityACPGate, error) {
 	if saved != "" && !acpIdentifier(saved) {
 		return nil, errors.New("acp: invalid saved session identity")
 	}
-	return &AntigravityACPGate{phase: "new", saved: saved, permissions: map[string]bool{}, generic: true}, nil
+	if !want.check() {
+		return nil, errors.New("acp: invalid model or effort setting")
+	}
+	g := &AntigravityACPGate{phase: "new", saved: saved, permissions: map[string]bool{}, generic: true}
+	if want.Model != "" {
+		g.genericWants = append(g.genericWants, acpGenericWant{category: "model", value: want.Model})
+	}
+	if want.Effort != "" {
+		g.genericWants = append(g.genericWants, acpGenericWant{category: "thought_level", value: want.Effort})
+	}
+	return g, nil
 }
 
 func NewAntigravityACPGate(saved string) (*AntigravityACPGate, error) {
@@ -400,7 +416,13 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		}
 		if g.generic {
 			g.out.SessionID = session
-			g.phase = "ready"
+			if len(g.genericWants) == 0 {
+				g.phase = "ready"
+				break
+			}
+			if err := g.resolveGenericOptions(payload); err != nil {
+				return nil, err
+			}
 			break
 		}
 		options, ok := acpConfigOptions(payload)
@@ -412,6 +434,12 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 			return nil, err
 		}
 	case "setting":
+		if g.generic {
+			if err := g.settleGenericOption(payload); err != nil {
+				return nil, err
+			}
+			break
+		}
 		options, ok := acpConfigOptions(payload)
 		if !ok || len(g.pending) == 0 || options[g.pending[0][0]] != g.pending[0][1] {
 			return nil, g.fail()
@@ -515,7 +543,7 @@ func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id
 		}
 		if kind == "config_option_update" {
 			if g.generic {
-				return nil, nil
+				return nil, g.genericModelUpdate(update)
 			}
 			return nil, g.modelUpdate(update)
 		}

@@ -276,8 +276,22 @@ loop:
 | `command` | yes | Non-empty argv list whose first element is an explicit executable name or path. Looptender runs it directly with no shell wrapper and refuses empty arguments or control characters. |
 | `workdir` | yes | Working directory where the agent runs. Relative paths resolve against the configuration file. |
 | `env` | no | Extra environment variables for the agent process. Key-shaped secret variable names are refused. |
+| `model` | no | Unreleased; fixture-tested only. The model this route runs on: one of the values the agent offers for its model session option. See [Model and effort](#generic-acp-model-and-effort). Unset leaves the agent's own choice alone. |
+| `effort` | no | Unreleased; fixture-tested only. The same for the agent's thought level option. |
 
 `adapter: acp` supports `fallbacks`, `routes`, `switch_back`, and `adapter: acp` fallback candidates using the model-free `acp` probe (`probe.kind` defaults to `acp` and is required when fallbacks, routes, or switch-back are configured). `loop.switch_at` and `loop.timing` are not supported for `acp` loops.
+
+<a id="generic-acp-model-and-effort"></a>
+
+**Model and effort.** With `acp.model` or `acp.effort` set, Looptender sets that value through ACP each time it opens the session (`session/new`, `session/resume` and `session/load`), because an agent need not keep a value across a reopen:
+
+- It reads the `configOptions` the agent returns when the session opens and finds the option by ACP category, `model` or `thought_level`. Only when no option has that category does it take the option whose `id` is `model` or `thought_level`, and only if that option names no other category.
+- When the option's current value differs, it sends `session/set_config_option` and checks that the agent's answer shows the configured value. It sends nothing when the value is already set.
+- The turn fails as `unknown`, and **no prompt is sent**, when the agent returns no such option, does not list the configured value, refuses the change, or answers with another value. A `session/load` answered with `null` carries no options, so it fails the same way.
+- A `config_option_update` during the turn that shows another model fails the turn.
+- Nothing else can be set. There is no key for an agent's `mode` or for any other option, and Looptender never sends `session/set_config_option` for one: a mode is often a permission setting, and that stays the person's own configuration of the agent.
+
+With neither key, Looptender reads no option and sends no `session/set_config_option`, as before. `init --agent acp` does not accept `--model` yet, and `model_policy` and `status` do not read these keys yet. Which categories and ids released ACP agents use for model and effort has not been checked against a real agent; the behaviour follows the ACP specification and is tested with stand-in agents only. The decision is recorded in the design note in [#1618](https://github.com/looptender/looptender/pull/1618).
 
 Setup and diagnostics:
 
