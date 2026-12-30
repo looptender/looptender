@@ -1446,7 +1446,7 @@ keepgoing report test --dry-run   # print the body
 keepgoing report test             # deliver it
 ```
 
-Events: `wake`, `nudge`, `reprompt`, `handoff`, `switch_back`, `degraded`, `recovered`, `await_user`, `limit_wait` (v0.2.0), `network_wait` (v0.2.0), `child_error` (v0.2.0), `child_recovery`, `refusal_streak`, `peer_overdue`, `check_gap` (v0.2.0), `hung_turn` (v0.2.0), `complete` (v0.1.3+), `stop`, `error`, `probe_failed`, `test`, `away`, or `all`. `complete`, and in v0.2.0 `limit_wait`, `network_wait`, `child_error`, and `peer_overdue`, are included in the default event list on `main`; an explicit event list must include them or `all`. `check_gap` and `hung_turn` are not: name them, or `all`, to receive them. `complete`, `limit_wait`, `network_wait`, `child_error`, `peer_overdue`, `check_gap` and `hung_turn` make a single attempt without following redirects. Other events retain their existing one-retry policy. `keepgoing report test` sends a `test` event, whatever events are subscribed. `looptender afk` sends an `away` event to the device's Telegram pairing and through the BB push, Telegram, Slack, Discord, ntfy and Pushover channels of the loops in scope, with no project or loop name ([away mode](away-mode.md)).
+Events: `wake`, `nudge`, `reprompt`, `handoff`, `switch_back`, `degraded`, `recovered`, `await_user`, `limit_wait` (v0.2.0), `network_wait` (v0.2.0), `child_error` (v0.2.0), `child_recovery`, `refusal_streak`, `peer_overdue`, `check_gap` (v0.2.0), `hung_turn` (v0.2.0), `complete` (v0.1.3+), `stop`, `error`, `probe_failed`, `model_switch` (unreleased), `test`, `away`, or `all`. `model_switch` is in the default event list on `main`. `complete`, and in v0.2.0 `limit_wait`, `network_wait`, `child_error`, and `peer_overdue`, are included in the default event list on `main`; an explicit event list must include them or `all`. `check_gap` and `hung_turn` are not: name them, or `all`, to receive them. `complete`, `limit_wait`, `network_wait`, `child_error`, `peer_overdue`, `check_gap` and `hung_turn` make a single attempt without following redirects. Other events retain their existing one-retry policy. `keepgoing report test` sends a `test` event, whatever events are subscribed. `looptender afk` sends an `away` event to the device's Telegram pairing and through the BB push, Telegram, Slack, Discord, ntfy and Pushover channels of the loops in scope, with no project or loop name ([away mode](away-mode.md)).
 
 ### Starting a new conversation on purpose
 
@@ -1783,6 +1783,29 @@ v0.4.0, opt-in; **fixtures only**. This is the BB-thread version that works toda
   - **On another model, or step-down off:** it stands down. The model is left as it is; the record, `status` and a `model_step` notice say the conversation stays on that model. The next step-down or `model-step --off` clears it. The notice lapses after a day.
   - A second step-down keeps the first step's model and reset.
 - **Never acts on lanes**, routes or accounts.
+
+### A model for a while
+
+Unreleased; **fixtures only**, never run against a real BB or provider. A person sets a model, an effort or both for one loop on a BB thread for some hours, and Looptender puts back what was there ([design](design/timed-model-switch.md)).
+
+```sh
+looptender model-switch set  --loop example-app-coordinator --model example-large --effort high --for 12h
+looptender model-switch show --loop example-app-coordinator --json
+looptender model-switch end  --loop example-app-coordinator
+```
+
+- **Setting it.** `set` reads the conversation, prints a review (the route, the values now, the values for the window, the end time, what it goes back to and any switch it replaces) and asks for a yes. `--dry-run` prints the review only. `--for` is 15m to 72h, 12h by default. Use `-c CONFIG` instead of `--loop` for a loop that is not registered.
+- **Who.** `set` and `end` are refused from a BB thread, an agent's session or a supervised session. This is a cooperative check, not proof of a person. A request file no person confirmed is removed and reported. Anyone may run `show`.
+- **Bounds.** It stays on the loop's current route, provider and account. A value outside `loop.model_policy` or above the [effort ceiling](configuration.md#timing) is refused, as is a route that is not a BB thread, or a model while a [step-down](#stepping-down-a-model-at-one-models-weekly-limit) is in force. No configuration file is changed.
+- **When it applies.** The next check that finds the conversation between turns records what was there, runs one `bb thread update` and reads the thread again. It sends no message, causes no wake and starts no conversation. A request no check takes within 30 minutes is refused.
+- **When it ends.** The first check at a turn boundary after the end time puts back each part that still has the switch's value. A part changed by hand is left. `end` does this at once when the conversation is between turns, and otherwise leaves it to the next check at a turn boundary.
+- **Held loops.** While the loop is off, paused, stopped, waiting for a person or completed, no check applies or puts back anything; `status` says why. It happens at the first check after the hold ends, before any send. A person's `end` works during a hold.
+- **Refusals and errors.** After a provider's refusal or under a restriction, nothing is applied or put back. A failed turn never ends a switch. If BB refuses the change, the switch is recorded as refused and not tried again. If BB does not confirm it, it is not tried again either, and what it set is put back at the end time. Putting back is tried again at later turn boundaries for a day.
+- **Other routes.** On another route that route's own values apply. If the loop is still there at the end time, nothing is put back, and `status` says the first conversation may still be on the switch's model: check it in BB.
+- **Not covered.** Lanes, new conversations and headless routes keep their configured values. [Usage-aware timing](configuration.md#timing) stays while a switch is on record for the current route.
+- **Where it shows.** `model:` lines in `status`, `modelSwitch` in `status --json`, `timeline --kind model_switch`, the `model_switch` report and a notice in the menu and Studio. These show what Looptender set, not which model served a turn.
+- **An unreadable record** changes no model. Check the conversation's model in BB, then move `model-switch.json` aside.
+- **Before rolling back** to a build without this command, run `model-switch end` and check `status`. An older build ignores the record and never puts the model back.
 
 ### Which limit, which account, and what you can do
 
@@ -2563,7 +2586,7 @@ It is the same whether a check or a command carries the stop out.
 | --- | --- |
 | BB thread | `bb thread stop` ends the turn. BB decides what happens to commands the turn had started; looptender does not check them. |
 | Claude Code, Codex and Grok Build headless | The turn's own wrapper ends its process group, so the agent and the commands it started in that group end. looptender waits up to 3 seconds for the wrapper to confirm; otherwise the stop is unconfirmed and the next check tries again. |
-| Antigravity | The owned worker ends its process group, with the same wait. |
+| Antigravity, generic ACP and Grok Build over ACP | The owned worker first sends ACP's `session/cancel` when a prompt is in flight and gives the agent at most 2 seconds to exit, then ends its process group either way. looptender waits up to 3 seconds for the worker to confirm the request, not for the 2 seconds. |
 | Process with a stop command | The configured command runs; what it ends is up to that command. |
 | Process without a stop command | Nothing. The turn finishes, and only the next send is prevented. |
 | Agent defined in configuration | With `can_be_stopped`, as for the headless agents. Without it, nothing: the turn finishes. |
