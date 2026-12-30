@@ -45,15 +45,19 @@ func moveGrantPath(stateDir string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	abs, err := filepath.Abs(stateDir)
-	if err != nil {
+	path, _, err := grantPath(dir, stateDir)
+	return dir, path, err
+}
+
+func grantPath(dir, stateDir string) (path, abs string, err error) {
+	if abs, err = filepath.Abs(stateDir); err != nil {
 		return "", "", err
 	}
 	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
 		abs = resolved
 	}
 	sum := sha256.Sum256([]byte(abs))
-	return dir, filepath.Join(dir, hex.EncodeToString(sum[:16])+".json"), nil
+	return filepath.Join(dir, hex.EncodeToString(sum[:16])+".json"), abs, nil
 }
 
 func privateGrantDir(dir string, create bool) error {

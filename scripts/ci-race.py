@@ -14,8 +14,8 @@ import time
 
 MODULE = 'github.com/looptender/looptender/'
 COMMAND = MODULE + 'cmd/looptender'
-SPLIT = (MODULE + 'internal/scenario',)
-PARTITIONS = 3
+SPLIT = (MODULE + 'internal/scenario', MODULE + 'internal/supervise')
+PARTITIONS = 4
 BUDGET = 600
 SPLIT_BUDGET = 300
 COMMAND_BUILDS = ((), ('-trimpath', '-buildvcs=false'))
@@ -112,19 +112,28 @@ def timings(path, now=None):
     """Finished top-level tests with their seconds, and those still running.
 
     A running test has been going since its "run" event, up to now (the time of
-    the last event in the log when no clock is given, for a finished log).
+    the last event in the log when no clock is given, for a finished log). Go
+    leaves the time of parallel subtests out of their parent's, so a finished
+    test counts its own seconds plus those of every parallel subtest below it.
     """
     finished, running, last = {}, {}, None
+    parallel, below = set(), collections.Counter()
     for event in read_events(path):
         last = event.get('Time', last)
         name = event.get('Test', '')
-        if not name or '/' in name:
+        if not name:
+            continue
+        if '/' in name:
+            if event['Action'] == 'pause':
+                parallel.add(name)
+            elif event['Action'] in ('pass', 'fail', 'skip') and name in parallel:
+                below[name.split('/')[0]] += event.get('Elapsed', 0.0)
             continue
         if event['Action'] == 'run':
             running[name] = event.get('Time')
         elif event['Action'] in ('pass', 'fail', 'skip'):
             running.pop(name, None)
-            finished[name] = event.get('Elapsed', 0.0)
+            finished[name] = event.get('Elapsed', 0.0) + below[name]
     end = now or last
     open_for = {n: seconds_between(t, end) for n, t in running.items() if t and end}
     return finished, open_for
