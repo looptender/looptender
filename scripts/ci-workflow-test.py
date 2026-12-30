@@ -377,7 +377,24 @@ def validate_later_tries(text):
     assert f'          NAME_PREFIX: {PREVIEW}\n' in gate and '          GH_TOKEN: ${{ github.token }}\n' in gate, 'the gate must be able to ask about each try'
 
 
+TRIGGERS = '''on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+'''
+
+
+def validate_triggers(text):
+    assert text.count(TRIGGERS) == 1, 'Checks must run on every pull request into main, every queued merge and manual requests, and on no pull request into another branch'
+
+
 def validate(text):
+    validate_triggers(text)
     validate_later_tries(text)
     validate_go_caches(text)
     validate_continue_on_error(text)
@@ -832,6 +849,23 @@ class WorkflowTests(unittest.TestCase):
                          ('synchronize, reopened, ready_for_review]', 'synchronize, reopened]')):
             with self.subTest(old=old[:40]), self.assertRaises(AssertionError):
                 validate(WORKFLOW.replace(old, new, 1))
+
+    def test_a_trigger_that_misses_main_or_the_queue_or_takes_stacked_pull_requests_is_rejected(self):
+        validate_triggers(WORKFLOW)
+        pull_request = '  pull_request:\n    branches: [main]\n'
+        queue = '  merge_group:\n    types: [checks_requested]\n'
+        for name, old, new in (
+            ('stacked', pull_request, '  pull_request:\n'),
+            ('another base', pull_request, '  pull_request:\n    branches: [release]\n'),
+            ('main ignored', pull_request, '  pull_request:\n    branches-ignore: [main]\n'),
+            ('paths', pull_request, pull_request + "    paths: ['cmd/**']\n"),
+            ('no queue', queue, ''),
+            ('queue narrowed', queue, queue + '    branches: [release]\n'),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(WORKFLOW.count(old), 1)
+                with self.assertRaises(AssertionError):
+                    validate_triggers(WORKFLOW.replace(old, new, 1))
 
     def test_a_matrix_without_fail_fast_false_is_rejected(self):
         for job in ('race', 'checks'):
