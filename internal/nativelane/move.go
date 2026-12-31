@@ -1,0 +1,211 @@
+package nativelane
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/decide"
+)
+
+const MaxMovesPerCheck = 5
+
+type PendingMove struct {
+	Turn     time.Time `json:"turn"`
+	To       string    `json:"to"`
+	Settings string    `json:"settings"`
+}
+
+type Limit struct {
+	Turn      time.Time  `json:"turn"`
+	Opus      bool       `json:"opus,omitempty"`
+	Sonnet    bool       `json:"sonnet,omitempty"`
+	ResetsAt  *time.Time `json:"resetsAt,omitempty"`
+	AllModels bool       `json:"allModels,omitempty"`
+}
+
+type Move struct {
+	Turn      time.Time  `json:"turn"`
+	Opus      bool       `json:"opus,omitempty"`
+	Sonnet    bool       `json:"sonnet,omitempty"`
+	FromModel string     `json:"fromModel"`
+	From      string     `json:"from"`
+	To        string     `json:"to"`
+	At        time.Time  `json:"at"`
+	ResetsAt  *time.Time `json:"resetsAt,omitempty"`
+	Effort    string     `json:"effort"`
+}
+
+func (l Lane) lastStart() time.Time {
+	if len(l.Moves) == 0 {
+		return l.SpawnedAt
+	}
+	return l.Moves[len(l.Moves)-1].At
+}
+
+func (l Lane) validMoves() bool {
+	if l.MoveSettings == "" {
+		return l.Limit == nil && len(l.Moves) == 0 && l.PendingMove == nil
+	}
+	digest, err := hex.DecodeString(l.MoveSettings)
+	if err != nil || len(digest) != sha256.Size || l.LaneRepository() || l.SpawnedAt.IsZero() || l.Route == "" || l.Backend != BackendHeadless || l.SessionHome != SessionHomeRoute && l.SessionHome != SessionHomeDefault {
+		return false
+	}
+	if l.Limit != nil && (l.State != Errored || l.ErrorClass != string(decide.ErrRateLimit) || l.SettledAt == nil || !l.freshTurn(l.Limit.Turn) || l.SettledAt.Before(l.Limit.Turn) || l.SessionID == "") {
+		return false
+	}
+	if pending := l.PendingMove; pending != nil {
+		sum, err := hex.DecodeString(pending.Settings)
+		if err != nil || len(sum) != sha256.Size || l.Limit == nil || !pending.Turn.Equal(l.Limit.Turn) || pending.To == "" || l.Tried(pending.To) {
+			return false
+		}
+	}
+	if len(l.Moves) > 0 {
+		if l.SessionID == "" || l.State != Running && l.State != Unknown && !l.Finished() {
+			return false
+		}
+		if !l.Finished() && (l.SettledAt != nil || l.ErrorClass != "" || l.Outcome != "" || l.AnnouncedAt != nil || l.NoticeAttempts != 0) {
+			return false
+		}
+		if l.Finished() && (l.SettledAt == nil || l.SettledAt.Before(l.lastStart())) {
+			return false
+		}
+	}
+	levels := config.RouteEfforts(RouteProvider(config.Agent{Adapter: l.Adapter}))
+	seen := map[string]bool{}
+	route := l.Route
+	for i := len(l.Moves) - 1; i >= 0; i-- {
+		m := l.Moves[i]
+		if m.FromModel == "" || m.From == "" || m.To == "" || m.To != route || seen[route] || !slices.Contains(levels, m.Effort) {
+			return false
+		}
+		if m.Turn.Before(l.SpawnedAt) || m.At.Before(m.Turn) || m.ResetsAt != nil && !m.ResetsAt.After(m.At) {
+			return false
+		}
+		if i > 0 {
+			prior := l.Moves[i-1]
+			if !m.Turn.After(prior.Turn) || m.Turn.Before(prior.At) || decide.EffortRaised(prior.Effort, m.Effort) {
+				return false
+			}
+		}
+		seen[route] = true
+		route = m.From
+	}
+	return !seen[route]
+}
+
+func (l Lane) Tried(route string) bool {
+	return l.Route == route || slices.ContainsFunc(l.Moves, func(m Move) bool { return m.From == route })
+}
+
+func moveSettings(a config.Agent) string {
+	b, err := json.Marshal(a)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func (f File) CanMove(l Lane, now time.Time, moved int) bool {
+	if !f.Enabled || ValidCaps(f.MaxActive, f.MaxPerDay) != nil || moved < 0 || moved >= MaxMovesPerCheck || ActiveOrUnknown(f) >= f.MaxActive || SpawnedSince(f, now.Add(-24*time.Hour)) >= f.MaxPerDay {
+		return false
+	}
+	return l.validMoves() && l.Backend == BackendHeadless && l.State == Errored && l.ErrorClass == string(decide.ErrRateLimit) &&
+		l.Limit != nil && !l.Limit.AllModels && (l.Limit.ResetsAt == nil || l.Limit.ResetsAt.After(now)) &&
+		l.SettledAt != nil && !l.SettledAt.After(now) && l.AnnouncedAt == nil && l.NoticeAttempts == 0 &&
+		l.MoveSettings != "" && !l.LaneRepository() && sessionIDPattern.MatchString(l.SessionID) &&
+		(l.SessionHome == SessionHomeDefault || l.SessionHome == SessionHomeRoute)
+}
+
+type MovePlan struct {
+	Lane  Lane
+	Agent config.Agent
+}
+
+func (f File) PlanMove(l Lane, from config.Agent, to Request, setting string, now time.Time, moved int) (MovePlan, bool) {
+	if setting != config.LanesSame || !f.CanMove(l, now, moved) || to.Route == "" || l.Tried(to.Route) ||
+		l.Loop != to.Loop || l.ID != to.ID || l.Worktree != filepath.Join(LaneDir(to.StateDir, l.ID), worktreeName) ||
+		l.Adapter != from.Adapter || from.Adapter != to.Agent.Adapter || from.Account != to.Agent.Account ||
+		from.Provider != "" && from.Provider != RouteProvider(from) || from.BillingBasis().API() || to.Agent.BillingBasis().API() || from.Model() == "" || to.Agent.Model() == "" ||
+		decide.SameModel(from.Model(), to.Agent.Model()) || CheckRoute(from, f.Provider()) != nil || CheckRoute(to.Agent, f.Provider()) != nil {
+		return MovePlan{}, false
+	}
+	handoff := HandoffPath(to.StateDir, l.ID)
+	old, err := LaneAgentWith(from, l.Worktree, handoff, l.ID, to.OwnFolders)
+	if err != nil || moveSettings(old) != l.MoveSettings {
+		return MovePlan{}, false
+	}
+	next, err := LaneAgentWith(to.Agent, l.Worktree, handoff, l.ID, to.OwnFolders)
+	if err != nil {
+		return MovePlan{}, false
+	}
+	settings := moveSettings(next)
+	if settings == "" || l.Limit.Covers(next.Model()) || l.PendingMove != nil && (l.PendingMove.To != to.Route || l.PendingMove.Settings != settings) {
+		return MovePlan{}, false
+	}
+	effort := old.Effort()
+	if len(l.Moves) > 0 {
+		effort = l.Moves[len(l.Moves)-1].Effort
+	}
+	levels := config.RouteEfforts(f.Provider())
+	if !slices.Contains(levels, effort) || !old.EffortReadable() || !next.EffortReadable() || next.Effort() != "" && !slices.Contains(levels, next.Effort()) {
+		return MovePlan{}, false
+	}
+	effort = decide.LaneEffort(effort, next.Effort())
+	next, ok := next.WithEffort(effort)
+	if !ok || !compatibleSettings(old, next) {
+		return MovePlan{}, false
+	}
+	to.Agent = next
+	if checkBounds(to) != nil {
+		return MovePlan{}, false
+	}
+	m := Move{Turn: l.Limit.Turn, Opus: l.Limit.Opus, Sonnet: l.Limit.Sonnet, FromModel: old.Model(), From: l.Route, To: to.Route, At: now.UTC(), ResetsAt: l.Limit.ResetsAt, Effort: effort}
+	l.Moves = append(slices.Clone(l.Moves), m)
+	l.Route, l.MoveSettings, l.State = to.Route, settings, Unknown
+	l.PendingMove = nil
+	l.Limit, l.SettledAt, l.ErrorClass, l.Outcome = nil, nil, "", ""
+	return MovePlan{Lane: l, Agent: next}, true
+}
+
+func compatibleSettings(old, next config.Agent) bool {
+	if old.Provider != next.Provider {
+		return false
+	}
+	if old.Adapter == "codex" {
+		old, ok := old.WithEffort(next.Effort())
+		if !ok {
+			return false
+		}
+		a, b := *old.Codex, *next.Codex
+		a.Model = b.Model
+		return reflect.DeepEqual(a, b) && slices.Equal(a.ExtraArgs, config.CodexEffortArgs(next.Effort()))
+	}
+	a, b := *old.Claude, *next.Claude
+	a.Model, a.Effort = b.Model, b.Effort
+	if a.PermissionMode != b.PermissionMode {
+		modes := []string{"plan", "acceptEdits", "auto", "bypassPermissions"}
+		if slices.Index(modes, b.PermissionMode) < 0 || slices.Index(modes, b.PermissionMode) > slices.Index(modes, a.PermissionMode) {
+			return false
+		}
+		a.PermissionMode = b.PermissionMode
+	}
+	for _, arg := range b.ExtraArgs {
+		name, _, _ := strings.Cut(arg, "=")
+		switch name {
+		case "--effort", "--model", "--permission-mode", "--resume", "-r", "--continue", "-c", "--fork-session", "--session-id", "--dangerously-skip-permissions":
+			return false
+		}
+	}
+	if !slices.Equal(a.ExtraArgs, b.ExtraArgs) && slices.Equal(withoutClaudeAddDirs(a.ExtraArgs), b.ExtraArgs) {
+		a.ExtraArgs = b.ExtraArgs
+	}
+	return reflect.DeepEqual(a, b)
+}

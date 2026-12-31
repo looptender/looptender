@@ -91,6 +91,52 @@ parent loop name and config path, route id, adapter, repository, base,
 branch, worktree path, spawned-at time, state, the handoff outcome once read,
 announced-at time and notice attempts. It holds no prompt text and no output.
 
+### Reserving a move at a usage limit
+
+Unreleased. This part defines the decision and the local record. No check
+calls it to move a lane yet. A lane at a limit still holds.
+
+Only a finished turn with a structured `rate_limit` and a known session
+can qualify. The coordinator can be at a usage limit in the same check.
+The decision uses the coordinator's order and checks for the later steps,
+leaving out models already at a limit and steps this lane has tried. The
+chosen step must say `lanes: same`. A different agent or login leaves the
+lane held. A lane with its own Codex permission profile also holds.
+
+Version 4 of `native-lanes/lanes.json` adds four optional fields.
+
+- `moveSettings` is a digest of the route settings as applied to the lane.
+  A changed route, missing digest or login folder inherited from the
+  environment leaves the lane held. The digest checks configuration only.
+  It cannot detect a person changing the login inside the same folder.
+- `limit` identifies a failed turn by the runner's start time within this
+  session and records any reset, model family or whole-login limit. Only a
+  direct limit on the Claude Code result or Codex failed turn qualifies.
+  A blocked window alone cannot turn an unknown or network error into a move.
+- `pendingMove` binds that failure to a step and its settings before the
+  handoff is archived. Recovery checks the same turn, step, settings,
+  controls and limits again. No slot or daily start has been charged yet.
+- `moves` records each reservation in order, with both route IDs, the model
+  left behind, the time, the reset if known and the effort for the next turn.
+  A different failed turn is required for another move. The lane keeps
+  its ID, branch, worktree, session and every tried step for its lifetime. Each reservation uses
+  a running slot and counts against the rolling 24-hour lane cap. The limit
+  is five per check. The loop's send count stays unchanged.
+
+Under the lanes lock, the reservation saves any old handoff as
+`out/handoff.before-move-N.json`. It links the file there before removing
+the old name. If both names exist, the move holds and keeps both files.
+If interrupted after removal but before saving the record, the next
+reservation can proceed with the earlier result still in the archive.
+The record then changes the route and sets the lane to `unknown` in one
+write. An interruption after that write leaves the slot taken and the
+lane held, even if no turn started. No check retries it.
+
+Records without these fields keep their existing version. The previous
+reader rejects unknown fields and checks the version against the contents,
+so it refuses version 4 on read and cannot rewrite it. The separate
+installed state format stays at 18. See [rollback](../native-lanes.md#enable-with-caps).
+
 ### Assignment model
 
 The lane writes the same handoff document as any other lane

@@ -17,3 +17,16 @@ func StartRequestedLanes(d Decision, obs Observation, inWindow bool, now time.Ti
 func ControlAdmitsLanes(c Control) bool {
 	return c.Enabled && !c.Stop && !c.Paused && !c.AwaitingUser && !c.Completed
 }
+
+func NativeLaneMoveAllowed(c Control, coordinator Observation) bool {
+	if !ControlAdmitsLanes(c) || coordinator.Gone || coordinator.SessionLost || coordinator.AwaitingInput || coordinator.DeferredInteraction || len(coordinator.AwaitingChildren) > 0 || coordinator.ChildrenUnverified || Declined(coordinator.ErrorClass) {
+		return false
+	}
+	switch coordinator.State {
+	case Idle, Active:
+		return true
+	case Error:
+		return coordinator.ErrorClass == ErrRateLimit
+	}
+	return false
+}

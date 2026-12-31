@@ -20,6 +20,7 @@ import (
 )
 
 type Turn struct {
+	Limit   *Limit
 	Read    bool
 	Running bool
 	Clean   bool
@@ -96,7 +97,23 @@ func readTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver) Tu
 	case decide.Idle:
 		return Turn{Read: true, Clean: true, EndedAt: ended}
 	case decide.Error:
-		return Turn{Read: true, Class: obs.ErrorClass, EndedAt: ended}
+		turn := Turn{Read: true, Class: obs.ErrorClass, EndedAt: ended}
+		if l.MoveSettings != "" && obs.ErrorClass == decide.ErrRateLimit && !obs.SessionLost && !obs.DeferredInteraction {
+			session, _ := runner.Dir(TurnDir(stateDir, l.ID)).InspectSession()
+			if l.SessionID != "" && session != l.SessionID {
+				return turn
+			}
+			turn.Limit = turnLimit(st, l.Adapter, session)
+			if turn.Limit == nil || !l.freshTurn(turn.Limit.Turn) {
+				turn.Limit = nil
+				return turn
+			}
+			turn.Limit.AllModels = turn.Limit.AllModels || obs.LimitWindow.AllModels()
+			if !obs.ResetsAt.IsZero() {
+				turn.Limit.ResetsAt = &obs.ResetsAt
+			}
+		}
+		return turn
 	}
 	return Turn{}
 }
@@ -209,6 +226,8 @@ func Settle(ctx context.Context, stateDir string, resolve Resolver, now time.Tim
 		return Summary{Exists: exists}, err
 	}
 	type read struct {
+		moves                          int
+		limit                          *Limit
 		state, outcome, class, session string
 		at                             time.Time
 	}
@@ -221,17 +240,18 @@ func Settle(ctx context.Context, stateDir string, resolve Resolver, now time.Tim
 		state, outcome, class := Classify(turn, readHandoff(stateDir, l.ID))
 		if state != Running {
 			session, _ := runner.Dir(TurnDir(stateDir, l.ID)).InspectSession()
-			reads[l.ID] = read{state, outcome, class, session, SettledTime(turn.EndedAt, l.SpawnedAt, now)}
+			reads[l.ID] = read{len(l.Moves), turn.Limit, state, outcome, class, session, SettledTime(turn.EndedAt, l.lastStart(), now)}
 		}
 	}
 	apply := func(f *File) bool {
 		changed := false
 		for i := range f.Lanes {
 			r, ok := reads[f.Lanes[i].ID]
-			if !ok || f.Lanes[i].State != Running {
+			if !ok || f.Lanes[i].State != Running || len(f.Lanes[i].Moves) != r.moves {
 				continue
 			}
 			at := r.at
+			f.Lanes[i].Limit = r.limit
 			f.Lanes[i].State, f.Lanes[i].Outcome, f.Lanes[i].ErrorClass, f.Lanes[i].SettledAt = r.state, r.outcome, r.class, &at
 			if r.session != "" {
 				f.Lanes[i].SessionID = r.session

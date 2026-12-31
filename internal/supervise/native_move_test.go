@@ -1,0 +1,76 @@
+package supervise
+
+import (
+	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/health"
+	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/probe"
+	"github.com/looptender/looptender/internal/state"
+)
+
+func TestNativeLaneUsesCoordinatorOrderAndSkipsLimitedModels(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	x := tick{now: now, fb: &config.Fallbacks{}, reg: &health.Registry{Candidates: map[string]*health.Entry{}}}
+	x.cfg = &config.Config{FallbackSet: x.fb}
+	x.ctl.Enabled = true
+	x.loop.Errors.FailoverOn = []string{"rate_limit"}
+	x.loop.Errors.MaxReprompts = 3
+	x.loop.SwitchBack.RetryEvery.Duration = time.Hour
+	agent := func(model string) config.Agent {
+		return config.Agent{Adapter: "claude", Claude: &config.Claude{Model: model}}
+	}
+	x.loop.Agent = agent("first")
+	for _, id := range []string{"second", "third", "fourth"} {
+		x.fb.Candidates = append(x.fb.Candidates, config.Candidate{ID: id, Agent: agent(id)})
+		x.reg.Record(id, probe.Result{OK: true, At: now})
+	}
+	x.st.ExactCut = map[string]int{"second": 1}
+	lane := nativelane.Lane{Route: state.Primary}
+	check := func(want string, limited []string) {
+		t.Helper()
+		got, ok := x.nativeLaneStep(lane, state.Primary, decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit}, limited)
+		if got.ID != want || ok != (want != "") {
+			t.Fatalf("got %q %t, want %q", got.ID, ok, want)
+		}
+	}
+	summary := health.Evaluate(x.fb, x.reg, now, state.Primary, "")
+	if id := x.firstUnskipped(state.Primary, summary, string(decide.ErrRateLimit)); id != "third" {
+		t.Fatalf("coordinator picked %q", id)
+	}
+	check("third", nil)
+	if step, ok := x.nativeLaneStep(lane, "third", decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit}, nil); !ok || step.ID != "fourth" {
+		t.Errorf("coordinator limit: %q", step.ID)
+	}
+	f := nativelane.File{Lanes: []nativelane.Lane{{Route: "third", Limit: &nativelane.Limit{}, SettledAt: &now}}}
+	limited, ok := x.limitedLaneModels(f, []state.UsageLimit{{Target: "fourth", ResetsAt: now.Add(time.Hour)}})
+	if !ok {
+		t.Fatal("model limit held whole login")
+	}
+	check("second", limited)
+	f.Lanes[0].Moves = []nativelane.Move{{FromModel: "second", At: now}}
+	limited, _ = x.limitedLaneModels(f, nil)
+	check("fourth", limited)
+	f.Lanes[0].Limit.AllModels = true
+	if _, ok := x.limitedLaneModels(f, nil); ok {
+		t.Fatal("login limit ignored")
+	}
+	lane.Route = "third"
+	check("fourth", nil)
+	lane.Route = "unlisted"
+	check("", nil)
+	lane.Route = state.Primary
+	listed := *x.fb
+	listed.Candidates = x.fb.Candidates[:1]
+	x.cfg.FallbackSet = &listed
+	check("second", nil)
+	lane.Route = "third"
+	check("", nil)
+	lane.Route = state.Primary
+	x.cfg.FallbackSet = x.fb
+	x.ctl.Paused = true
+	check("", nil)
+}
