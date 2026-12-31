@@ -1070,7 +1070,7 @@ An unfamiliar error always gets a re-prompt of its own, also when other errors i
 
 | Answer | How | What happens |
 | --- | --- | --- |
-| Treat it as a limit once | The `looptender resume --as-limit QUESTION` command `status` prints, from a person's ordinary terminal outside BB | The next check handles that one error as a usage limit, with every ordinary gate: it moves only for a loop whose `errors.failover_on` has `rate_limit`, only to a route already configured, and creates no new BB thread. With [model step-down](#stepping-down-a-model-at-one-models-weekly-limit) on, a weaker model on the same account comes first, unless the full window covers every model. With nothing to go to, the loop waits for the reset the question showed, if it looked like a limit. Offered only when one of these could help |
+| Treat it as a limit once | The `looptender resume --as-limit QUESTION` command `status` prints, from a person's ordinary terminal outside BB. The local Studio API takes the same answer from a person's session ([contract](studio-api.md#changes)); a remote session cannot give it | The next check handles that one error as a usage limit, with every ordinary gate: it moves only for a loop whose `errors.failover_on` has `rate_limit`, only to a route already configured, and creates no new BB thread. With [model step-down](#stepping-down-a-model-at-one-models-weekly-limit) on, a weaker model on the same account comes first, unless the full window covers every model. With nothing to go to, the loop waits for the reset the question showed, if it looked like a limit. Offered only when one of these could help |
 | Try again | `looptender resume`, or Resume in Studio | A new round of re-prompts |
 | Leave it held | Do nothing | Nothing is sent or moved |
 

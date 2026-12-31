@@ -81,6 +81,7 @@ type panelForm struct {
 	expires                        time.Time
 	stop                           *stopChoices
 	stopNow                        bool
+	asLimit                        string
 	group                          []panelGroupTarget
 	names                          map[string]string
 	reviewed                       []panelGroupItem
@@ -148,6 +149,7 @@ type panelChangeRequest struct {
 	Lanes       bool   `json:"lanes,omitempty"`
 	Immediately bool   `json:"immediately,omitempty"`
 	DropQueued  bool   `json:"dropQueued,omitempty"`
+	AsLimit     string `json:"asLimit,omitempty"`
 }
 
 func panelReadAction(body io.Reader) (panelChangeRequest, bool) {
@@ -175,6 +177,12 @@ func panelReadAction(body io.Reader) (panelChangeRequest, bool) {
 				return req, false
 			}
 			req.Action = s
+		case "asLimit":
+			s, ok := v.(string)
+			if !ok || !control.QuestionIDPattern.MatchString(s) {
+				return req, false
+			}
+			req.AsLimit = s
 		case "lanes", "immediately", "dropQueued":
 			b, ok := v.(bool)
 			if !ok {
@@ -235,6 +243,7 @@ type panelResult struct {
 	Outcome string                     `json:"outcome"`
 	Text    string                     `json:"text"`
 	Retry   bool                       `json:"retry,omitempty"`
+	Code    string                     `json:"code,omitempty"`
 	Lines   []string                   `json:"lines,omitempty"`
 	Choices []routerDefaultLoginChoice `json:"choices,omitempty"`
 }
@@ -400,7 +409,7 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 		return
 	}
 	req, ok := panelReadAction(http.MaxBytesReader(w, r.Body, panelMaxBody))
-	if !ok || req.Action == panelAccountUsageEnable || req.Action == panelAccountUsageDisable || req.Action == panelAccountQuotaAction || req.Action == panelAccountSelectionAction || req.Action == panelAccountCheckAction || req.Action == panelAccountRemoveAction || (step == "prepare" && (req.Lanes || req.Immediately || req.DropQueued)) || (key == panelGroupKey && panelBuildActions[req.Action] != "") || (c.controlsOnly && panelBuildActions[req.Action] != "") {
+	if !ok || req.Action == panelAccountUsageEnable || req.Action == panelAccountUsageDisable || req.Action == panelAccountQuotaAction || req.Action == panelAccountSelectionAction || req.Action == panelAccountCheckAction || req.Action == panelAccountRemoveAction || (req.AsLimit != "" && (step != "prepare" || req.Action != "resume" || key == panelGroupKey)) || (step == "prepare" && (req.Lanes || req.Immediately || req.DropQueued)) || (key == panelGroupKey && panelBuildActions[req.Action] != "") || (c.controlsOnly && panelBuildActions[req.Action] != "") {
 		http.Error(w, "refused", http.StatusBadRequest)
 		return
 	}
@@ -421,7 +430,7 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 			http.Error(w, "refused", http.StatusForbidden)
 			return
 		}
-		reply = c.prepareAs(session, key, action, wantsStudioReview(r))
+		reply = c.prepareAnswering(session, key, action, wantsStudioReview(r), req.AsLimit)
 	} else {
 		reply = c.confirm(session, key, action, value, holdOptions{Lanes: req.Lanes, Now: req.Immediately, DropQueued: req.DropQueued})
 	}
@@ -452,6 +461,10 @@ func (c *panelChanges) prepare(session, key string, action string) panelChangeRe
 }
 
 func (c *panelChanges) prepareAs(session, key, action string, studioReview bool) panelChangeReply {
+	return c.prepareAnswering(session, key, action, studioReview, "")
+}
+
+func (c *panelChanges) prepareAnswering(session, key, action string, studioReview bool, asLimit string) panelChangeReply {
 	ctx, cancel := context.WithTimeout(c.ctx, panelChangeTimeout)
 	defer cancel()
 	if key == panelGroupKey {
@@ -464,7 +477,12 @@ func (c *panelChanges) prepareAs(session, key, action string, studioReview bool)
 	if refused != nil {
 		return panelChangeReply{Result: refused}
 	}
-	form := panelForm{session: session, key: key, action: action, id: r.entry.ID, loop: r.loop, digest: r.digest, expires: r.preview.ExpiresAt, stop: r.preview.Stop}
+	if asLimit != "" {
+		if refused := asLimitReview(&r, asLimit, c.now().UTC()); refused != nil {
+			return panelChangeReply{Result: refused}
+		}
+	}
+	form := panelForm{asLimit: asLimit, session: session, key: key, action: action, id: r.entry.ID, loop: r.loop, digest: r.digest, expires: r.preview.ExpiresAt, stop: r.preview.Stop}
 	value, err := panelRandom(32)
 	if err != nil {
 		return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "A review could not be prepared. Nothing was changed."}}
@@ -670,20 +688,23 @@ func (c *panelChanges) confirm(session, key, action, value string, opts holdOpti
 		g = studioGroupResult(action, g, f.reviewed)
 		return panelChangeReply{Result: &panelResult{Outcome: g.Outcome, Text: g.Text, Retry: g.Retry, Lines: g.Lines}}
 	}
-	opts.Now = opts.Now || f.stopNow
+	opts.Now, opts.AsLimit = opts.Now || f.stopNow, f.asLimit
 	r := panelApply(ctx, c.registry, f.id, action, panelChangeOrigin, c.caller, f.digest, opts)
 	c.reader.forget()
 	res := studioHoldOutcome(action, r, f.stopNow)
+	if f.asLimit != "" && res.Outcome == "done" {
+		res.Text = strings.Replace(res.Text, "the next check decides what to send.", "the next check treats that error as a usage limit, once.", 1)
+	}
 	return panelChangeReply{Result: &res}
 }
 
 func panelApply(ctx context.Context, registryDir, id, action, origin, caller, expect string, opts holdOptions) clientHoldReport {
 	if action == "resume" {
-		prepared, _ := clientResume(ctx, registryDir, id, "prepare-resume", "", false, caller, origin, expect, time.Now, nil, false)
+		prepared, _ := clientResumeAnswering(ctx, registryDir, id, "prepare-resume", "", false, caller, origin, expect, time.Now, nil, false, opts.AsLimit)
 		if prepared.Ticket == "" {
 			return prepared.clientHoldReport
 		}
-		done, _ := clientResume(ctx, registryDir, id, "resume", prepared.Ticket, false, caller, origin, expect, time.Now, nil, true)
+		done, _ := clientResumeAnswering(ctx, registryDir, id, "resume", prepared.Ticket, false, caller, origin, expect, time.Now, nil, true, opts.AsLimit)
 		return done.clientHoldReport
 	}
 	if action == "archive" || action == "unarchive" {
@@ -1006,6 +1027,11 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 	case has("observation_changed"), has("ticket_unavailable_or_expired"):
 		return panelResult{Outcome: "review_again", Text: "The loop changed since you reviewed it, or the review expired. Nothing was changed. Review it again.", Retry: true}
 	}
+	for _, code := range []string{issueQuestionChanged, issueNotOffered} {
+		if has(code) {
+			return asLimitRefused(code)
+		}
+	}
 	why := "It could not be done."
 	if len(r.Issues) > 0 {
 		switch code := r.Issues[0]; code {
@@ -1017,6 +1043,8 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 			why = "Its time limit without Git progress could not be renewed."
 		case "supervised_session":
 			why = panelSupervisedSession
+		case issueAnswerUnsaved:
+			why = "The answer could not be saved, so the loop is still waiting for you."
 		case "archived":
 			why = "The loop is archived. Unarchive it first with looptender unarchive; unarchiving resumes nothing."
 		case "already_archived":
@@ -1071,7 +1099,7 @@ func (c *panelChanges) serveStudioLoopArchive(w http.ResponseWriter, r *http.Req
 		return
 	}
 	req, ok := panelReadAction(http.MaxBytesReader(w, r.Body, panelMaxBody))
-	if !ok || !studioArchiveAction[req.Action] {
+	if !ok || req.AsLimit != "" || !studioArchiveAction[req.Action] {
 		http.Error(w, "refused", http.StatusBadRequest)
 		return
 	}

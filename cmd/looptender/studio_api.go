@@ -165,6 +165,7 @@ type studioLoop struct {
 	RouteMode      string                `json:"routeMode,omitempty"`
 	RouteCan       []string              `json:"routeCan,omitempty"`
 	AtLimit        *studioAtLimit        `json:"atLimit,omitempty"`
+	UnknownError   *studioUnknownError   `json:"unknownError,omitempty"`
 	MoveTo         []studioMoveTarget    `json:"moveTo,omitempty"`
 	MoveToProvider bool                  `json:"moveToProvider,omitempty"`
 	PersonMoves    *studioPersonMoves    `json:"personMoves,omitempty"`
@@ -607,6 +608,9 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		}
 		if !row.Archived && !row.Inactive {
 			row.AtLimit = studioAtLimitOf(l.atLimit, r.routerSwitching, r.Identifiers)
+		}
+		if row.NeedsYou {
+			row.UnknownError = l.unknownError.shown(r.Identifiers)
 		}
 		row.setMove(l.move, r.Identifiers)
 		if u := l.UsageBurn; u != nil {

@@ -16,6 +16,22 @@ const asLimitNotPerson = "treating an error as a limit is a person's step: it is
 
 var errNotAsLimit = errors.New("there is no open question about an unknown error that offers it")
 
+const (
+	issueQuestionChanged = "question_changed"
+	issueNotOffered      = "as_limit_not_offered"
+	issueAnswerUnsaved   = "as_limit_unsaved"
+)
+
+func asLimitIssue(f control.File, question string) string {
+	switch q := f.Question; {
+	case q == nil || q.Kind != control.QuestionUnknownError || q.ID != question:
+		return issueQuestionChanged
+	case !q.Offers(control.AnswerAsLimit):
+		return issueNotOffered
+	}
+	return ""
+}
+
 const unknownErrorNotPerson = "an open question about an error Looptender does not know is a person's to answer: resume it from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker in this process or any process that started it, or from Studio"
 
 func unknownErrorResume(f control.File, byPerson func() bool) error {

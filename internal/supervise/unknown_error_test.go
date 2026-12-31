@@ -426,6 +426,9 @@ func TestAnAnswerStepsTheModelDown(t *testing.T) {
 			if q.Offers(control.AnswerAsLimit) != c.answer {
 				t.Fatalf("%+v", q.Options)
 			}
+			if to := q.Said("step_to"); (to == mediumModel) != c.steps || (q.Said("step_from") == largeModel) != c.steps {
+				t.Fatalf("the question names the wrong step: %+v", q.Evidence)
+			}
 			if !c.answer {
 				return
 			}

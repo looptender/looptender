@@ -214,6 +214,7 @@ type dockLoop struct {
 	nativeLanes       int
 	nativeUnsure      bool
 	atLimit           *atLimitFacts
+	unknownError      *studioUnknownError
 	move              *studioLoopMove
 	repoSlug          string
 	contextLimit      *studioLoopLimit
@@ -1601,6 +1602,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	use := dockUse(l, st)
 	l.Lanes = dockLaneList(in.Runs, in.RunsKnown, identifiers, use.Target != "", in.LaneTitles, now)
 	l.atLimit = in.AtLimit
+	l.unknownError = studioUnknownErrorOf(st, dockRouteNamesOf(in.Chain))
 	l.Chain = dockHandoffChain(in.Chain, use, dockTestingOf(dockNoteState(l), st, in.Chain), l.Fallbacks, now, identifiers)
 	l.RouteAccount = dockCurrentRouteAccount(l.Chain.Entries)
 	l.Away = dockAwayOf(st, in.Chain, l.Chain.Entries, in.Timeline, now)

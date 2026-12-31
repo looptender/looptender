@@ -193,6 +193,10 @@ func clientResumeBinding(entry registry.Entry, cfg *config.Config, caller string
 }
 
 func clientResume(ctx context.Context, directory, id, operation, ticket string, private bool, caller, origin, expect string, now func() time.Time, afterConsume func() error, renewSends bool) (clientResumeReport, int) {
+	return clientResumeAnswering(ctx, directory, id, operation, ticket, private, caller, origin, expect, now, afterConsume, renewSends, "")
+}
+
+func clientResumeAnswering(ctx context.Context, directory, id, operation, ticket string, private bool, caller, origin, expect string, now func() time.Time, afterConsume func() error, renewSends bool, asLimit string) (clientResumeReport, int) {
 	r := clientResumeReport{clientHoldReport: clientHoldReport{SchemaVersion: 1, RegistrationID: id, Operation: operation, ControlSave: "not_attempted", Issues: []string{}}}
 	reject := errors.New("client resume rejected")
 	fail := func(code string) error { r.Issues = append(r.Issues, code); return reject }
@@ -244,6 +248,9 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			if unknownErrorResume(checked, clientResumeByPerson(origin, caller)) != nil {
 				return fail("supervised_session")
 			}
+			if issue := asLimitRefusal(checked, asLimit, origin); issue != "" {
+				return fail(issue)
+			}
 			if resumeDeadlineRefusal(cfg, now().UTC()) != nil {
 				return fail("deadline_reached")
 			}
@@ -293,6 +300,9 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			if unknownErrorResume(checked, clientResumeByPerson(origin, caller)) != nil {
 				return fail("supervised_session")
 			}
+			if issue := asLimitRefusal(checked, asLimit, origin); issue != "" {
+				return fail(issue)
+			}
 			if expect != "" && !expectDigestMatches(controlDigest(checked), expect) {
 				return fail("observation_changed")
 			}
@@ -338,6 +348,9 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			}
 			if r.progressRenewal, err = renewProgressLimit(cfg, *f, clientResumeByPerson(origin, caller), at); err != nil {
 				return fail("progress_limit_unrenewed")
+			}
+			if asLimit != "" && answerAsLimit(entry.StateDir, *f, asLimit, at) != nil {
+				return fail(issueAnswerUnsaved)
 			}
 			if f.Question != nil {
 				endedQuestion = f.Question.ID

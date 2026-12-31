@@ -424,6 +424,14 @@ Rules:
     as distinct from a person's resume: `by` (`owner_thread`), `hold`
     (`transfer` or `owner_request`), `generation`, `at`, `text`, and `thread`
     only with identifiers. Omitted when it never has.
+  - `unknownError` (unreleased): the open question about an
+    [error Looptender does not know](operations.md#an-error-looptender-does-not-know),
+    only while the loop waits for a person. `question` (its id), `raisedAt`,
+    `routeText` and `usageText` (words for a person), `looksLikeALimit` and
+    `answers` (`as_limit`, `try_again`, `leave_held`), with optional
+    `category`, `code`, `httpStatus`, `exitCode`, `usageNotRead`,
+    `usedPercent` and `resetsAt`, all from structured fields. `route` and
+    `usageWindow` are ids, sent only with identifiers.
   - `repository`: local `?identifiers=1` and local embedded Studio only
     (`path`, optional `paths` when multiple repositories are tracked, and
     optional GitHub `url` when `pr_backlog.repo` is configured as a valid
@@ -566,8 +574,22 @@ warnings of a route change, a held occurrence when enabling a schedule, a way
 to open a session that nobody has tried, "Account identity is not verified"
 when reviewing an account selection, and route-reference or incomplete-registry
 warnings when removing an account from the catalog. `Result` has `outcome` (`done`, `refused`, `review_again`,
-`succeeded`, `failed`, `unavailable`, `uncertain`), `text`, and `retry` when a
-fresh review may succeed.
+`succeeded`, `failed`, `unavailable`, `uncertain`), `text`, `retry` when a
+fresh review may succeed, and `code` for the refusals this document names.
+
+**Treat an error as a limit (unreleased).** While a loop's `unknownError.answers`
+has `as_limit`, `prepare` also takes
+`{"action": "resume", "asLimit": "<unknownError.question>"}`. The first line of
+the review says what the next check does when that is known: it steps down to a
+named model, moves to a named route, or waits for a reset at a time. Otherwise
+one line names all three. The next lines say that the error counts as a limit
+once and that no new BB thread is created. `confirm` takes `{"action":
+"resume"}` as usual; the question stays with the form, and `asLimit` there is
+refused with `400`. If the question was closed or replaced, at `prepare` or
+`confirm`, `result.outcome` is `refused` and `result.code` is
+`question_changed`; if it does not offer this answer, `as_limit_not_offered`.
+Nothing is changed in either case. It follows the rules for `resume` below, and
+a remote session cannot send it (`400`).
 
 Stop and pause reviews from `api/v2` have exactly two `lines`, so that they are
 in view on a short phone screen: what a stop does to a running turn and that
