@@ -11,7 +11,7 @@ import (
 
 func TestLimitsProviderLaneRuleNeedsAPersonAndItsOwnStep(t *testing.T) {
 	w := newLimitsTestWorld(t, limitsTestDefault)
-	w.add(t, limitsTestLoop{name: "example-cedar", agent: limitsTestClaudeHeadless, control: limitsOn()})
+	w.add(t, limitsTestLoop{name: "example-cedar", agent: limitsTestClaudeHeadless, control: limitsOn(), extra: "  errors:\n    failover_on: [rate_limit]\n"})
 	w.add(t, limitsTestLoop{name: "example-birch", control: limitsOn()})
 	step, err := parseLimitsStep("codex:gpt-5.3-codex:medium,permission=accept-edits,lanes=new-provider", nil)
 	if err != nil || step.NativeLanes != config.LanesNewProvider || step.Lanes != nil {
@@ -42,7 +42,7 @@ func TestLimitsProviderLaneRuleNeedsAPersonAndItsOwnStep(t *testing.T) {
 	}
 	check := func(text string) {
 		t.Helper()
-		for _, want := range []string{"future", "Codex", "account", "original task", "unfinished work", "worktree", "handoff folder", "editing files only", "medium effort", "Limits", "Also applies", "cannot start"} {
+		for _, want := range []string{"future", "Codex", "account", "original task", "unfinished work", "worktree", "handoff folder", "editing files only", "medium effort", "Limits", "Also applies"} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("missing %q in %s", want, text)
 			}
@@ -72,7 +72,7 @@ func TestLimitsProviderLaneRuleNeedsAPersonAndItsOwnStep(t *testing.T) {
 	}
 	shown := data.Loops[0].Steps[0]
 	plan := shown.Lanes
-	if plan.Text != "At a limit, future lanes go on in a new Codex session, without asking you each time." || len(plan.Rows) != 7 || plan.Notice != providerLaneNotice {
+	if plan.Text != "At a limit, future lanes go on in a new Codex session, without asking you each time." || len(plan.Rows) != 7 || plan.Notice != "" || plan.What != "new-provider" {
 		t.Fatal(plan)
 	}
 	if plan.Rows[0].Label != "Account" || plan.Rows[0].Value != shown.AccountLabel {
@@ -86,7 +86,7 @@ func TestLimitsProviderLaneRuleNeedsAPersonAndItsOwnStep(t *testing.T) {
 	}
 	out.Reset()
 	writeNativeMoveStatus(&out, cfg)
-	if !strings.Contains(out.String(), "Rule only. At a limit, future lanes go on in a new Codex session on its usual account using gpt-5.3-codex, without asking you each time.") || strings.Contains(out.String(), "original task") {
+	if !strings.Contains(out.String(), "At a limit, future lanes go on in a new Codex session on its usual account using gpt-5.3-codex, without asking you each time.") || strings.Contains(out.String(), "original task") {
 		t.Fatal(out.String())
 	}
 	req.Steps[0].NativeLanes = config.LanesStay

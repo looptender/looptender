@@ -3328,7 +3328,7 @@ func (t *tick) observe(a adapter.Adapter) (decide.Observation, error) {
 	observe := a.Observe
 	if scoped, ok := a.(interface {
 		ObserveForLaneMoves(context.Context) (decide.Observation, error)
-	}); ok && t.cfg != nil && t.cfg.FallbackSet.MovesNativeLanes() && !t.opts.StopOnly {
+	}); ok && t.cfg != nil && t.cfg.FallbackSet.AllowsNativeMoves() && !t.opts.StopOnly {
 		observe = scoped.ObserveForLaneMoves
 	}
 	obs, err := observe(ctx)

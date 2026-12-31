@@ -113,7 +113,7 @@ func (f File) WithRecentLimits(dir string, resolve Resolver, now time.Time) File
 		if ok && a.Adapter == l.Adapter && l.MoveLogin != "" && MoveLogin(a) == l.MoveLogin {
 			model = a.Model()
 		}
-		turn := runner.Dir(TurnDir(dir, l.ID))
+		turn := runner.Dir(l.currentTurn(dir))
 		st, err := turn.Status()
 		if err != nil || st.Phase != runner.Finished || !l.freshTurn(st.Record.StartedAt) {
 			continue

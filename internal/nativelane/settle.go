@@ -77,7 +77,7 @@ func readTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver) Tu
 }
 
 func inspectTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver, collect bool) Turn {
-	st, err := runner.Dir(TurnDir(stateDir, l.ID)).Status()
+	st, err := runner.Dir(l.currentTurn(stateDir)).Status()
 	if err != nil || st.Phase == runner.NeverRun {
 		return Turn{}
 	}
@@ -86,13 +86,13 @@ func inspectTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver,
 	}
 	route, found := resolve(l.Route)
 	agent := observeAgent(route, found, l, HandoffPath(stateDir, l.ID))
-	h, ok := runner.New(agent, TurnDir(stateDir, l.ID))
+	h, ok := runner.New(agent, l.currentTurn(stateDir))
 	if !ok {
 		return Turn{}
 	}
 	sameLogin := found && route.Adapter == l.Adapter && l.MoveLogin != "" && MoveLogin(route) == l.MoveLogin
 	observe := h.Observe
-	if !sameLogin {
+	if !sameLogin || l.ProviderChange() != nil {
 		observe = h.ObserveRecordedTurn
 	} else if collect {
 		observe = h.ObserveForLaneMoves
@@ -101,7 +101,7 @@ func inspectTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver,
 	if err != nil {
 		return Turn{}
 	}
-	ended, _ := runner.Dir(TurnDir(stateDir, l.ID)).FinishedAt()
+	ended, _ := runner.Dir(l.currentTurn(stateDir)).FinishedAt()
 	switch obs.State {
 	case decide.Active:
 		return Turn{Read: true, Running: true}
@@ -110,7 +110,7 @@ func inspectTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver,
 	case decide.Error:
 		turn := Turn{Read: true, Class: obs.ErrorClass, EndedAt: ended}
 		if collect && obs.ErrorClass == decide.ErrRateLimit && !obs.SessionLost && !obs.DeferredInteraction {
-			session, _ := runner.Dir(TurnDir(stateDir, l.ID)).InspectSession()
+			session, _ := runner.Dir(l.currentTurn(stateDir)).InspectSession()
 			if l.SessionID != "" && session != l.SessionID {
 				return turn
 			}
@@ -123,7 +123,7 @@ func inspectTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver,
 				turn.Limit = nil
 				return turn
 			}
-			if sameLogin && l.Adapter == "claude" && l.MoveSettings != "" && model != "" && turn.Limit.AllModels && !obs.LimitWindow.Known() {
+			if sameLogin && l.Adapter == "claude" && l.ProviderChange() == nil && l.MoveSettings != "" && model != "" && turn.Limit.AllModels && !obs.LimitWindow.Known() {
 				turn.Limit.Scope = ScopePending
 			}
 			turn.Limit.AllModels = !sameLogin || obs.MoveLoginBlocked || turn.Limit.AllModels || obs.LimitWindow.AllModels()
@@ -261,7 +261,7 @@ func SettleWithLimitEvidence(ctx context.Context, stateDir string, resolve Resol
 		turn := inspectTurn(ctx, stateDir, l, resolve, collect || l.MoveSettings != "")
 		state, outcome, class := Classify(turn, readHandoff(stateDir, l.ID))
 		if state != Running {
-			session, _ := runner.Dir(TurnDir(stateDir, l.ID)).InspectSession()
+			session, _ := runner.Dir(l.currentTurn(stateDir)).InspectSession()
 			reads[l.ID] = read{len(l.Moves), turn.Limit, state, outcome, class, session, SettledTime(turn.EndedAt, l.lastStart(), now)}
 		}
 	}
@@ -273,7 +273,7 @@ func SettleWithLimitEvidence(ctx context.Context, stateDir string, resolve Resol
 				continue
 			}
 			at := r.at
-			if r.limit != nil && f.Lanes[i].MoveSettings == "" {
+			if r.limit != nil && (f.Lanes[i].MoveSettings == "" || f.Lanes[i].ProviderChange() != nil) {
 				r.limit.Final = true
 			}
 			f.Lanes[i].Limit = r.limit
@@ -303,7 +303,7 @@ func SettleWithLimitEvidence(ctx context.Context, stateDir string, resolve Resol
 	if write {
 		ready := File{}
 		for _, l := range f.Lanes {
-			if l.Limit == nil || l.Limit.Final || l.Limit.AllModels && l.Limit.Scope == "" || l.AnnouncedAt != nil || l.NoticeAttempts > 0 {
+			if l.Limit == nil || l.Limit.Final || l.Limit.AllModels && l.Limit.Scope == "" && l.ProviderRule == nil || l.AnnouncedAt != nil || l.NoticeAttempts > 0 {
 				ready.Lanes = append(ready.Lanes, l)
 			}
 		}
@@ -366,6 +366,12 @@ func NoticeLine(l Lane, configPath string) string {
 		what = "turn ended in error (" + l.ErrorClass + ")"
 		if l.Limit != nil && l.Limit.Scope != "" {
 			what = "Claude usage limit, held without resuming"
+		}
+	}
+	if change := l.ProviderChange(); change != nil {
+		what += fmt.Sprintf(" on %s after moving from %s", l.Adapter, change.FromAdapter)
+		if l.Limit != nil {
+			what += ", held at another usage limit"
 		}
 	}
 	return fmt.Sprintf("Looptender lane %s: %s. Details: looptender lanes show -c %s %s", l.ID, what, configPath, l.ID)

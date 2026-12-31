@@ -93,9 +93,13 @@ func MoveAtLimit(ctx context.Context, expected Lane, from config.Agent, to Reque
 	if err := resume(ctx, plan, to.StateDir, guard); err != nil {
 		return true, err
 	}
-	err = update(to.StateDir, func(f *File) (bool, error) {
+	return true, confirmMove(to.StateDir, plan.Lane)
+}
+
+func confirmMove(dir string, reserved Lane) error {
+	return update(dir, func(f *File) (bool, error) {
 		for i, l := range f.Lanes {
-			if reflect.DeepEqual(l, plan.Lane) {
+			if reflect.DeepEqual(l, reserved) {
 				f.Lanes[i].State = Running
 				f.Lanes[i].Moves[len(l.Moves)-1].Started = true
 				return true, nil
@@ -103,7 +107,6 @@ func MoveAtLimit(ctx context.Context, expected Lane, from config.Agent, to Reque
 		}
 		return false, ErrMoveHeld
 	})
-	return true, err
 }
 
 func MoveSettingsChanged(cfg *config.Config, l Lane) bool {

@@ -103,8 +103,8 @@ Only a finished turn with a structured `rate_limit` and a known session
 can qualify. The coordinator can be at a usage limit in the same check.
 The decision uses the coordinator's order and checks for the later steps,
 leaving out models already at a limit and steps this lane has tried. The
-chosen step must say `lanes: same`. A different agent or login leaves the
-lane held. A lane with its own Codex permission profile also holds.
+chosen step must say `lanes: same` for a resume. A different agent
+requires the separate rule below. A login change alone holds. A lane with its own Codex permission profile also holds.
 
 Version 4 of `native-lanes/lanes.json` adds five optional fields.
 
@@ -191,7 +191,26 @@ The decision uses the current list and checks a step against its saved
 digest. It checks the source session and finished turn again, verifies
 the original task and proposes a pending step tied to that session and
 turn. A pending step for another provider cannot authorize a resume.
-No check in this build commits that proposal or launches a new session.
+Before archiving a handoff, the check saves the pending step and the
+archive name. Recovery can still choose again before a start is charged.
+Under the lane lock the check validates the proposal again and reserves
+the start as `unknown`. This writes version 7. Version 6 refuses the
+new move fields. The reservation saves the source adapter, login digest,
+session ID and limit scope. Earlier moves count against that same source
+login. The destination becomes the lane's route and gets a fresh turn
+folder, `provider-turn`. The old turn folder stays intact.
+
+Immediately before launch the runner checks the reservation and repeats
+the decision with the charged slot and daily start accounted for once.
+The worktree must still match the Git link recorded at spawn. The original
+task must still match its digest. The old runner must still show the same
+finished failure and no stop request. The control record is read again.
+Only a confirmed launch changes the reservation to `running`. A crash or
+unknown outcome leaves the charge in place and permits no retry.
+
+Settlement reads the destination turn, keeps the original lane ID and
+writes one final result. A limit on this session is final. The usual
+finished-lane notice includes both providers.
 
 ### Assignment model
 

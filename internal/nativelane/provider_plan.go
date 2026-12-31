@@ -50,12 +50,20 @@ func (f File) PlanProviderMove(l Lane, cfg *config.Config, step string, bounds c
 	}
 	turn := runner.Dir(TurnDir(dir, l.ID))
 	st, err := turn.Status()
-	if err != nil || turn.ResetPending() {
+	if err != nil || turn.ResetPending() || turn.LaneStopRequested() {
 		return hold, false
 	}
 	session, err := turn.InspectSession()
 	limit := turnLimit(st, l.Adapter, session, from.Model())
 	if err != nil || session != l.SessionID || limit == nil || !limit.Turn.Equal(pending.Turn) {
+		return hold, false
+	}
+	spec, ok := runner.SpecFor(l.Adapter)
+	if !ok {
+		return hold, false
+	}
+	read := spec.Read(st)
+	if read.UnsafeSession || read.Session != session || read.Completed || read.Waiting || read.Class != decide.ErrRateLimit {
 		return hold, false
 	}
 	if _, ok := l.originalTask(dir); !ok {

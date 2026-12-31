@@ -498,3 +498,28 @@ func TestHeadlessLimitScopeAndConflictingTurn(t *testing.T) {
 		})
 	}
 }
+
+func TestFreshLaneRequiresEmptyTurnAndLastCheck(t *testing.T) {
+	dir := t.TempDir()
+	cli := fakeCLI(t, `echo "$@" > args
+cat > input`)
+	h := NewClaude(config.Claude{CLI: cli, Workdir: dir, Model: "example"}, filepath.Join(dir, "turn"))
+	calls := 0
+	if err := h.StartFreshLane(t.Context(), "example", func() bool { calls++; return false }); err == nil || calls != 1 {
+		t.Fatal(err, calls)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "args")); !os.IsNotExist(err) {
+		t.Fatal("started before permission")
+	}
+	allow := func() bool { return true }
+	if err := h.StartFreshLane(t.Context(), "original task", allow); err != nil {
+		t.Fatal(err)
+	}
+	waitPhase(t, h.dir, Finished)
+	if b, err := os.ReadFile(filepath.Join(dir, "args")); err != nil || strings.Contains(string(b), "resume") {
+		t.Fatal("resumed", err)
+	}
+	if err := h.StartFreshLane(t.Context(), "again", allow); err == nil {
+		t.Fatal("reused turn")
+	}
+}

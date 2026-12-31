@@ -2,6 +2,7 @@ package supervise
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,6 +18,19 @@ import (
 )
 
 func TestProviderLaneUsesCurrentCoordinatorOrderWithoutStarting(t *testing.T) {
+	checkProviderStep(t, "blocked")
+}
+
+func TestProviderLaneStartsOnceFromTheCurrentList(t *testing.T) {
+	for _, why := range []string{"ready", "changed", "login", "paused", "lane stop", "other lane"} {
+		t.Run(why, func(t *testing.T) { checkProviderStep(t, why) })
+	}
+}
+
+func checkProviderStep(t *testing.T, why string) {
+	prior := LaneStartAdmitted
+	t.Cleanup(func() { LaneStartAdmitted = prior })
+	LaneStartAdmitted = func() bool { return true }
 	clearLoginOverrides(t)
 	ceiling := config.EffortCeilingPath
 	t.Cleanup(func() { config.EffortCeilingPath = ceiling })
@@ -46,7 +60,13 @@ func TestProviderLaneUsesCurrentCoordinatorOrderWithoutStarting(t *testing.T) {
 	}
 	r := nativelane.Request{StateDir: dir, Loop: x.loop.Name, ID: "docs", Route: state.Primary, Agent: x.loop.Agent, MoveRoutes: x.fb, Repo: t.TempDir(), Branch: "example-docs", Base: "main", PromptText: "Check the example."}
 	starts := 0
-	deps := nativelane.Deps{Now: func() time.Time { return now.Add(-time.Hour) }, Git: func(context.Context, string, ...string) error { return nil }, Start: func(_ context.Context, _ config.Agent, path, _ string) error {
+	deps := nativelane.Deps{Now: func() time.Time { return now.Add(-time.Hour) }, Git: func(_ context.Context, _ string, args ...string) error {
+		work := args[len(args)-2]
+		if err := os.Mkdir(work, 0700); err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(work, ".git"), []byte("gitdir: "+filepath.Join(dir, "git-example")), 0600)
+	}, Start: func(_ context.Context, _ config.Agent, path, _ string) error {
 		starts++
 		if err := os.MkdirAll(path, 0700); err != nil {
 			return err
@@ -68,7 +88,11 @@ func TestProviderLaneUsesCurrentCoordinatorOrderWithoutStarting(t *testing.T) {
 	lane := x.nativeLanes.Unannounced[0]
 	check := func(want string) {
 		t.Helper()
-		plan, ok := x.providerLanePlan(lane, state.Primary, obs, 0)
+		f, _, err := nativelane.Load(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, ok := x.planProviderStep(f, lane, state.Primary, obs, 0, nil)
 		if ok != (want != "") || plan.Pending.To != want {
 			t.Fatalf("picked %q want %q", plan.Pending.To, want)
 		}
@@ -85,6 +109,78 @@ func TestProviderLaneUsesCurrentCoordinatorOrderWithoutStarting(t *testing.T) {
 	x.fb.Candidates[1].Group = "first"
 	check("second")
 	x.fb.Candidates[1].Group = "third"
+	if why != "blocked" {
+		x.st.ExactCut = nil
+		attempts := 0
+		first := x.fb.Candidates[0]
+		start := func(_ context.Context, a config.Agent, path, prompt string, guard func() bool) error {
+			attempts++
+			if a.Model() != first.Model() || path == nativelane.TurnDir(dir, lane.ID) {
+				t.Fatal("wrong step")
+			}
+			switch why {
+			case "changed":
+				x.fb.Candidates[0].Disabled = true
+			case "login":
+				if err := state.SaveUsageLimit(dir, &state.UsageLimit{Provider: "codex", Target: first.ID, MoveLogin: nativelane.MoveLogin(a), Window: decide.LimitWindow{Key: "five_hour"}, ResetsAt: now.Add(time.Hour)}); err != nil {
+					t.Fatal(err)
+				}
+			case "paused":
+				if err := control.Save(dir, control.File{Enabled: true, Paused: true}); err != nil {
+					t.Fatal(err)
+				}
+			case "lane stop":
+				if err := os.WriteFile(filepath.Join(nativelane.TurnDir(dir, lane.ID), "stop-request.json"), []byte("{}"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "other lane":
+				other := nativelane.Lane{ID: "notes", Loop: r.Loop, Route: first.ID, Adapter: "codex", MoveLogin: nativelane.MoveLogin(a), State: nativelane.Running, SpawnedAt: now.Add(-25 * time.Hour)}
+				f, _, err := nativelane.Load(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.MaxActive = 2
+				f.Lanes = append(f.Lanes, other)
+				raw, err := json.Marshal(f)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, nativelane.RecordFile), raw, 0600); err != nil {
+					t.Fatal(err)
+				}
+				otherTurn := nativelane.TurnDir(dir, other.ID)
+				if err := os.MkdirAll(otherTurn, 0700); err != nil {
+					t.Fatal(err)
+				}
+				for name, body := range map[string]string{"run.json": `{"startedAt":"2030-01-03T11:59:00Z"}`, "exit": "1", "stdout": `{"type":"thread.started","thread_id":"00000000-0000-4000-8000-000000000009"}
+{"type":"turn.failed","error":{"code":"usage_limit_reached"}}`} {
+					if err := os.WriteFile(filepath.Join(otherTurn, name), []byte(body), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if !guard() {
+				return nativelane.ErrMoveHeld
+			}
+			starts++
+			return nil
+		}
+		expected := nativelane.Unknown
+		if why == "ready" {
+			expected = nativelane.Running
+		}
+		for range 2 {
+			x.moveNativeLanesWith(obs, state.Primary, decide.Decision{Action: decide.Wake}, true, nil, start)
+		}
+		stored, _, err := nativelane.Load(dir)
+		if err != nil || attempts != 1 || (starts == 2) != (why == "ready") || stored.Lanes[0].State != expected || len(stored.Lanes[0].Moves) != 1 {
+			t.Fatal(err, attempts, starts, stored.Lanes)
+		}
+		if _, open := x.limitedLaneModels(stored, nil, lane); open {
+			t.Fatal("lost the original login limit")
+		}
+		return
+	}
 	if err := state.SaveUsageLimit(dir, &state.UsageLimit{Provider: "codex", Target: "second", MoveLogin: nativelane.MoveLogin(x.fb.Candidates[0].Agent), Window: decide.LimitWindow{Key: "five_hour"}, ResetsAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}

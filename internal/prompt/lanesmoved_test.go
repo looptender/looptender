@@ -16,3 +16,10 @@ func TestLanesMovedLineIsFixedText(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestNativeProviderMoveNamesLaneAndBothRoutes(t *testing.T) {
+	got := WithNativeProviderMoved(Message{Text: "Check the example."}, "docs", "claude", "codex", "example-first", "example-next").Text
+	if !strings.Contains(got, "lane=docs from=claude/example-first to=codex/example-next") || !strings.Contains(got, "A new session") || strings.Contains(got, "resumed") {
+		t.Fatal(got)
+	}
+}

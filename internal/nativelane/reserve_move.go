@@ -79,27 +79,11 @@ func reserveMove(expected Lane, from config.Agent, to Request, setting string, n
 					return false, ErrMoveHeld
 				}
 			}
-			if l.PendingMove == nil {
-				if info, err := os.Lstat(HandoffPath(to.StateDir, l.ID)); err == nil {
-					if !info.Mode().IsRegular() {
-						return false, ErrMoveHeld
-					}
-					name := archiveName(len(l.Moves))
-					if prior, err := os.Lstat(filepath.Join(OutDir(to.StateDir, l.ID), name)); !errors.Is(err, fs.ErrNotExist) && (err != nil || !os.SameFile(info, prior)) {
-						return false, ErrMoveHeld
-					}
-					limited := *l.Limit
-					limited.Archive = name
-					f.Lanes[i].Limit = &limited
-					plan.Lane.Moves[len(l.Moves)].Archive = name
-				} else if !errors.Is(err, fs.ErrNotExist) {
-					return false, err
-				}
-				f.Lanes[i].PendingMove = &PendingMove{Turn: l.Limit.Turn, To: to.Route, Settings: plan.Lane.MoveSettings}
-				if err := save(to.StateDir, *f); err != nil {
-					return false, err
-				}
+			pending := PendingMove{Turn: l.Limit.Turn, To: to.Route, Settings: plan.Lane.MoveSettings}
+			if err := f.prepareMove(to.StateDir, i, pending); err != nil {
+				return false, err
 			}
+			plan.Lane.Moves[len(l.Moves)].Archive = f.Lanes[i].Limit.Archive
 			if err := archive(to.StateDir, l); err != nil {
 				return false, err
 			}
@@ -159,4 +143,30 @@ func ClearPendingMove(dir string, expected Lane) error {
 		}
 		return false, ErrMoveHeld
 	})
+}
+
+func (f *File) prepareMove(dir string, i int, pending PendingMove) error {
+	l := f.Lanes[i]
+	if l.PendingMove != nil {
+		if *l.PendingMove != pending {
+			return ErrMoveHeld
+		}
+		return nil
+	}
+	if info, err := os.Lstat(HandoffPath(dir, l.ID)); err == nil {
+		if !info.Mode().IsRegular() {
+			return ErrMoveHeld
+		}
+		name := archiveName(len(l.Moves))
+		if prior, err := os.Lstat(filepath.Join(OutDir(dir, l.ID), name)); !errors.Is(err, fs.ErrNotExist) && (err != nil || !os.SameFile(info, prior)) {
+			return ErrMoveHeld
+		}
+		limited := *l.Limit
+		limited.Archive = name
+		f.Lanes[i].Limit = &limited
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	f.Lanes[i].PendingMove = &pending
+	return save(dir, *f)
 }

@@ -32,6 +32,10 @@ func (t *tick) nativeMoveLimits(f nativelane.File, lane nativelane.Lane, scopes 
 }
 
 func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.Decision, inWindow bool, resume nativelane.ResumeTurn) decide.Observation {
+	return t.moveNativeLanesWith(obs, target, d, inWindow, resume, nativelane.StartProviderSession)
+}
+
+func (t *tick) moveNativeLanesWith(obs decide.Observation, target string, d decide.Decision, inWindow bool, resume nativelane.ResumeTurn, start nativelane.ProviderStart) decide.Observation {
 	if t.opts.DryRun || len(t.nativeLanes.Unannounced) == 0 {
 		return obs
 	}
@@ -49,7 +53,7 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 	if t.cfg.RouteList.Unreadable || t.cfg.RouteList.Invalid != "" || t.cfg.RouteList.ProfileMissing() || t.cfg.CheckSources() != nil {
 		return obs
 	}
-	if !t.cfg.FallbackSet.MovesNativeLanes() || !slices.Contains(t.loop.Errors.FailoverOn, string(decide.ErrRateLimit)) {
+	if !t.cfg.FallbackSet.AllowsNativeMoves() || !slices.Contains(t.loop.Errors.FailoverOn, string(decide.ErrRateLimit)) {
 		held = t.nativeLanes.Unannounced
 		return obs
 	}
@@ -57,7 +61,10 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 		return obs
 	}
 	resolve := nativelane.RouteResolver(t.cfg)
-	scopes := t.claudeLaneScopes(waiting)
+	var scopes laneScopes
+	if t.cfg.FallbackSet.MovesNativeLanes() {
+		scopes = t.claudeLaneScopes(waiting)
+	}
 	moved := 0
 	for _, l := range t.nativeLanes.Unannounced {
 		if l.Limit == nil || l.Limit.Final || l.Loop != t.loop.Name {
@@ -70,7 +77,7 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 		if scope != nil {
 			l = scope.Lane
 		}
-		if moved >= nativelane.MaxMovesPerCheck || l.Limit.Scope != "" && scope == nil {
+		if moved >= nativelane.MaxMovesPerCheck {
 			held = append(held, l)
 			continue
 		}
@@ -82,7 +89,26 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 			obs.ChildrenUnverified = true
 			break
 		}
-		if !f.CanMove(scope.Apply(l, t.opts.Clock()), t.opts.Clock(), moved) {
+		if l.ProviderRule != nil {
+			if stored, ok := f.Find(l.ID); ok && stored.Limit != nil && stored.Limit.Turn.Equal(l.Limit.Turn) && stored.SessionID == l.SessionID {
+				l = stored
+			}
+			if handled, charged, err := t.tryProviderMove(f, l, target, obs, moved, scopes, start); handled {
+				if charged {
+					moved++
+					if err != nil {
+						t.warn("lane %s: the new session could not be confirmed and will not be retried", l.ID)
+					}
+				} else if errors.Is(err, nativelane.ErrMoveHeld) {
+					held = append(held, l)
+				} else if err != nil {
+					waiting[l.ID] = true
+					t.warn("lane %s: could not reserve the new session", l.ID)
+				}
+				continue
+			}
+		}
+		if l.Limit.Scope != "" && scope == nil || !f.CanMove(scope.Apply(l, t.opts.Clock()), t.opts.Clock(), moved) {
 			held = append(held, l)
 			continue
 		}
@@ -172,7 +198,11 @@ func (t *tick) nativeMovesText(d decide.Decision, m prompt.Message) (prompt.Mess
 			if move.ResetsAt != nil {
 				reset = *move.ResetsAt
 			}
-			m = prompt.WithNativeLaneMoved(m, move.FromModel, move.ToModel, reset)
+			if move.Provider != nil {
+				m = prompt.WithNativeProviderMoved(m, l.ID, move.Provider.FromAdapter, l.Adapter, move.FromModel, move.ToModel)
+			} else {
+				m = prompt.WithNativeLaneMoved(m, move.FromModel, move.ToModel, reset)
+			}
 			notices = append(notices, nativelane.MoveNotice{ID: l.ID, Move: move})
 			if len(notices) == 3 {
 				return m, notices

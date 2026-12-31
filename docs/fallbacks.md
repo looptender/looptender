@@ -695,8 +695,9 @@ the same configured login and agent can resume the session.
 A person can put `lanes: new-provider` on a headless Claude Code or
 Codex step in a coordinator's own fallback file. This is a separate rule
 for [a new session on the other provider](native-lanes.md#reviewing-a-provider-change).
-It is off by default. This build records the rule and starts no new
-session for it.
+It is off by default. A lane that reaches a usage limit can continue
+its original task in the same worktree on that step's account. A second
+limit holds the lane. A change of login alone never starts a session.
 
 The following rules cover BB lanes.
 

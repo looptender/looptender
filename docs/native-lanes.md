@@ -52,8 +52,8 @@ Lanes for loop example-coordinator
   Coordinator     also writes its lane request folder, /private/example/state/native-lanes/requests, from its next new Codex session
   Requests        wait through pauses and holds; refused unstarted after 24h0m0s, and when the loop is stopped
   Caps            2 running, 12 a day
-  Never           another provider, sandbox bypass, approval flags
-  Usage limits    A lane at a limit is held. For now, lanes do not yet move to another provider.
+  Never           sandbox bypass, approval flags
+  Usage limits    A lane at a limit is held.
 Enable lanes for example-coordinator? [y/N]
 ```
 
@@ -828,18 +828,18 @@ A send the agent did not accept is tried again at later wakes, up to
 Unreleased and off by default. Before starting lanes, put `lanes: same`
 on a headless destination in the loop's fallback file or standard list.
 Leave `rate_limit` in `errors.failover_on`. The review at `lanes enable`
-explains the caps and the same-login rule. Lanes do not yet move to
-another provider. A Codex lane with its own permission profile holds
+explains the caps and the same-login rule. A [separate rule](#reviewing-a-provider-change)
+allows a new session on the other provider. A Codex lane with its own permission profile holds
 until keeping that profile on resume has been verified.
 
 When the lane's own finished turn reports a usage limit, a check can
 resume the same session on a different model, even if the coordinator
 also reached a limit. The check uses the coordinator's choice among
 later available steps, skipping limited models and steps the lane
-already tried. If that choice does not allow moves, uses another agent
-or login, is metered, or would expand access, the lane holds. A limit
+already tried. For a resume, the step must allow the move, use the same agent and login,
+be unmetered and keep or narrow the lane’s access. A limit
 on the whole login stops moves on it. Unknown and network errors never
-qualify. Effort can only stay the same or fall.
+qualify. On a resume, effort can only stay the same or fall.
 
 The branch, worktree and unfinished changes stay in place. The old
 handoff, if any, stays in `out/handoff.before-move-N.json`. The fixed
@@ -905,7 +905,7 @@ while the lane file contains this reading history.
 
 ### Reviewing a provider change
 
-Unreleased. **This build records the rule but cannot start the new session.**
+Unreleased and off by default.
 A person can choose `lanes: new-provider` for a headless step on the other
 provider in a loop's own fallback list. With `limits set`, add
 `lanes=new-provider` to that step, for example
@@ -916,12 +916,12 @@ offer this rule. A BB thread or supervised session cannot use
 `limits set` to grant it.
 
 Approval covers future tasks without another prompt per task. The new
-session would receive the original task and read unfinished work in the
-same worktree. No transcript would be sent. Check the destination account,
+session receives the original task and reads unfinished work in the
+same worktree. It receives no transcript. Check the destination account,
 model, effort, permission, folders and caps in the review. Its own account
 settings can also allow tools, network access and writable folders.
 Looptender adds only the worktree and handoff folder. Codex also has
-temporary folders. Each move would use one running slot and one daily
+temporary folders. Each move uses one running slot and one daily
 start, at most five moves in a check and each step once per lane.
 
 The decision uses the lower permission of the lane and the destination,
@@ -937,6 +937,25 @@ subject to the loop's lane rules and the current ceiling. A metered
 route, a provider endpoint override or a Codex lane with its own
 permission profile rules out the move. A change of account on the same
 provider is outside this rule. Earlier lanes without a saved rule hold.
+
+Only the lane's own finished turn can trigger the change. A limit on
+the entire source login can still allow a step on the other provider.
+Looptender checks the current list, the destination login and its limits,
+the original task, the worktree, the caps and the loop controls again
+just before starting. A stop request for the lane also prevents a start.
+The old session is left alone. The new one uses the same branch and
+handoff folder. It gets the usual handoff instructions.
+
+A reservation counts even if the check is interrupted before the start.
+An unknown outcome holds the lane and is never retried. Check `status`
+for the source and destination providers and models. The next ordinary
+wake can tell the coordinator about a confirmed move. When the lane
+finishes, the coordinator gets the usual lane result with both providers.
+A usage limit on the second provider ends the attempt. The lane holds,
+with no further automatic move or return after a reset.
+
+The first reservation for a new provider writes lane file version 7.
+Earlier builds refuse it. A lane with only the saved rule uses version 6.
 
 <a id="records-unreleased"></a>
 

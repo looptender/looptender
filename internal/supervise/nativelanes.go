@@ -100,7 +100,7 @@ func (t *tick) observeNativeLanes(ctx context.Context, obs decide.Observation) d
 			obs.ChildrenUnverified = true
 		}
 	}
-	s, err := nativelane.SettleWithLimitEvidence(ctx, t.loop.StateDir, nativelane.RouteResolver(t.cfg), t.now, !t.opts.DryRun, t.cfg != nil && t.cfg.FallbackSet.MovesNativeLanes())
+	s, err := nativelane.SettleWithLimitEvidence(ctx, t.loop.StateDir, nativelane.RouteResolver(t.cfg), t.now, !t.opts.DryRun, t.cfg != nil && t.cfg.FallbackSet.AllowsNativeMoves())
 	if err != nil {
 		t.warn("the loop's Looptender lanes could not be read; child work is unverified: %v", err)
 		obs.ChildrenUnverified = true

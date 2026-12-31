@@ -111,10 +111,10 @@ func (t *tick) limitedLaneModels(f nativelane.File, limits []state.UsageLimit, s
 		return at.Add(t.loop.SwitchBack.RetryEvery.Duration).After(t.now)
 	}
 	for _, l := range f.Lanes {
-		if l.Adapter != "" && nativelane.RouteProvider(config.Agent{Adapter: l.Adapter}) != provider || l.MoveLogin != "" && login != "" && l.MoveLogin != login {
-			continue
+		matches := func(adapter, id string) bool {
+			return (adapter == "" || nativelane.RouteProvider(config.Agent{Adapter: adapter}) == provider) && (id == "" || login == "" || id == login)
 		}
-		if l.Limit != nil && l.SettledAt != nil && active(*l.SettledAt, l.Limit.ResetsAt) {
+		if matches(l.Adapter, l.MoveLogin) && l.Limit != nil && l.SettledAt != nil && active(*l.SettledAt, l.Limit.ResetsAt) {
 			if l.Limit.AllModels {
 				return nil, false
 			}
@@ -125,8 +125,15 @@ func (t *tick) limitedLaneModels(f nativelane.File, limits []state.UsageLimit, s
 				models = append(models, a.Model())
 			}
 		}
+		adapter, id := l.Adapter, l.MoveLogin
+		if p := l.ProviderChange(); p != nil {
+			adapter, id = p.FromAdapter, p.FromLogin
+		}
 		for _, m := range l.Moves {
-			if active(m.At, m.ResetsAt) {
+			if matches(adapter, id) && active(m.At, m.ResetsAt) {
+				if m.Provider != nil && m.Provider.AllModels {
+					return nil, false
+				}
 				addFamily(nativelane.Limit{Families: m.Families})
 				models = append(models, m.FromModel)
 			}

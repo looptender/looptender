@@ -277,7 +277,7 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 		}
 	}
 	fmt.Fprintf(w, "  Caps            %d running, %d a day\n", maxActive, maxPerDay)
-	fmt.Fprintln(w, "  Never           another provider, sandbox bypass, approval flags")
+	fmt.Fprintln(w, "  Never           sandbox bypass, approval flags")
 	fmt.Fprintln(w, "  Usage limits   ", nativeLimitReview(cfg))
 	if cfg.FallbackSet != nil {
 		for _, c := range cfg.FallbackSet.Candidates {

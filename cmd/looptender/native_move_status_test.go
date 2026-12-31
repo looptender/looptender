@@ -23,7 +23,7 @@ func TestNativeMoveReviewAndChangedSettings(t *testing.T) {
 	var out bytes.Buffer
 	lanesWriteReview(&out, cfg, "claude-code", true, nil, 1, 2, nativelane.GitOptions{})
 	for _, s := range []string{out.String(), limitsStepLanes(cfg.Loop, step, limitsKindHeadless, "claude-code", 0, 0).Text} {
-		if !strings.Contains(s, lanesNotToOtherProviders) || !strings.Contains(s, "same agent and login") || !strings.Contains(s, "usage updates on in Accounts") {
+		if strings.Contains(s, lanesNotToOtherProviders) || !strings.Contains(s, "same agent and login") || !strings.Contains(s, "usage updates on in Accounts") {
 			t.Fatal(s)
 		}
 	}
@@ -104,5 +104,20 @@ func TestClaudeLaneStatusShowsRetryAndFinalHold(t *testing.T) {
 	writeNativeMoves(&out, cfg, l)
 	if !strings.Contains(out.String(), "held at a Claude limit") || strings.Contains(out.String(), "one check left") {
 		t.Fatal(out.String())
+	}
+}
+
+func TestNativeProviderMoveStatusKeepsBothProviders(t *testing.T) {
+	l := nativelane.Lane{ID: "docs", Adapter: "codex", Moves: []nativelane.Move{{Provider: &nativelane.ProviderChange{FromAdapter: "claude"}, FromModel: "example-first", ToModel: "example-next"}}}
+	for _, want := range []string{"start unknown, held without retry", "new session", "held at another limit"} {
+		var out bytes.Buffer
+		writeNativeMoves(&out, &config.Config{}, l)
+		if !strings.Contains(out.String(), "claude example-first to codex example-next") || !strings.Contains(out.String(), want) {
+			t.Fatal(out.String())
+		}
+		if l.Moves[0].Started {
+			l.Limit = &nativelane.Limit{Final: true}
+		}
+		l.Moves[0].Started = true
 	}
 }

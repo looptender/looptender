@@ -18,8 +18,6 @@ type providerLaneRow struct {
 	Value string `json:"value"`
 }
 
-const providerLaneNotice = "This build records the rule but cannot start the new session."
-
 func providerLaneReview(l config.Loop, c config.Candidate, account string) limitPlanStepLanes {
 	caps := "set when you enable lanes"
 	if l.StateDir != "" {
@@ -27,7 +25,12 @@ func providerLaneReview(l config.Loop, c config.Candidate, account string) limit
 			caps = providerLaneCaps(f.MaxActive, f.MaxPerDay)
 		}
 	}
-	return providerLaneTerms(c, account, caps)
+	review := providerLaneTerms(c, account, caps)
+	if !slices.Contains(l.Errors.FailoverOn, "rate_limit") {
+		review.What = "stay"
+		review.Notice = "Off because errors.failover_on omits rate_limit."
+	}
+	return review
 }
 
 func providerLaneCaps(active, daily int) string {
@@ -68,8 +71,12 @@ func providerLaneTerms(c config.Candidate, account, caps string) limitPlanStepLa
 			permission += ". Claude lanes on auto hold because Codex has no auto setting."
 		}
 	}
+	what := "new-provider"
+	if c.Disabled {
+		what = "stay"
+	}
 	return limitPlanStepLanes{
-		What: "stay",
+		What: what,
 		Text: providerLaneLead(c, ""),
 		Rows: []providerLaneRow{
 			{"Account", account},
@@ -80,7 +87,6 @@ func providerLaneTerms(c config.Candidate, account, caps string) limitPlanStepLa
 			{"Also applies", "that account's own tools, network and folders"},
 			{"Limits", caps},
 		},
-		Notice: providerLaneNotice,
 	}
 }
 

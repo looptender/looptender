@@ -370,3 +370,14 @@ func (f *Fallbacks) MovesNativeLanes() bool {
 	}
 	return false
 }
+
+func (f *Fallbacks) AllowsNativeMoves() bool {
+	if f != nil {
+		for _, c := range f.Candidates {
+			if !c.Disabled && c.Lanes == LanesNewProvider {
+				return true
+			}
+		}
+	}
+	return f.MovesNativeLanes()
+}

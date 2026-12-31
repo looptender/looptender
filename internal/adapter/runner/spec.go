@@ -472,6 +472,15 @@ func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) e
 	return h.sendTurn(ctx, prompt, mode, "", time.Time{}, nil)
 }
 
+func (h *Headless) StartFreshLane(ctx context.Context, prompt string, allowed func() bool) error {
+	if allowed == nil {
+		return errors.New("runner: missing lane start check")
+	}
+	return h.sendTurn(ctx, prompt, adapter.ModeAuto, "", time.Time{}, func([]string) bool {
+		return allowed() && !h.dir.LaneStopRequested()
+	})
+}
+
 func (h *Headless) ResumeLimited(ctx context.Context, prompt, session string, turn time.Time, allowed func([]string) bool) error {
 	if allowed == nil || session == "" || turn.IsZero() {
 		return errors.New("runner: missing lane resume details")
@@ -501,6 +510,12 @@ func (h *Headless) sendTurn(ctx context.Context, prompt string, mode adapter.Mod
 	reset, err := h.dir.sessionWasReset(st.Record)
 	if err != nil {
 		return err
+	}
+	if expected == "" && allowed != nil {
+		id, err := h.dir.InspectSession()
+		if err != nil || id != "" || st.Phase != NeverRun || reset || h.dir.LaneStopRequested() {
+			return errors.New("runner: the lane needs a fresh turn folder")
+		}
 	}
 	var windows []string
 	if expected != "" {
@@ -533,7 +548,7 @@ func (h *Headless) sendTurn(ctx context.Context, prompt string, mode adapter.Mod
 	if err := admitSendIdentity(h.spec, st, sendIdentity{session: session, lost: lost, reset: reset}); err != nil {
 		return err
 	}
-	if expected != "" && session != expected {
+	if allowed != nil && session != expected {
 		return errors.New("runner: lane session changed")
 	}
 	argv := h.spec.Argv(h.set, session, h.dir.path("prompt"))
@@ -559,7 +574,7 @@ func (h *Headless) sendTurn(ctx context.Context, prompt string, mode adapter.Mod
 		h.dir.noteCumulativeResume(session, key)
 	}
 	var canStart func() bool
-	if expected != "" {
+	if allowed != nil {
 		canStart = func() bool { return ctx.Err() == nil && allowed(windows) }
 	}
 	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, key, canStart)

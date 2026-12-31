@@ -2,6 +2,7 @@ package nativelane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -52,7 +53,15 @@ func providerFixtureMode(t *testing.T, reverse bool, mode string) (File, Lane, *
 	r.Agent = a
 	r.MoveRoutes = &config.Fallbacks{Candidates: []config.Candidate{{ID: "next", Lanes: config.LanesNewProvider, Agent: b}}}
 	fake := &fakeSpawn{}
-	l, err := Spawn(t.Context(), r, fake.deps(now.Add(-time.Hour)))
+	deps := fake.deps(now.Add(-time.Hour))
+	deps.Git = func(_ context.Context, _ string, args ...string) error {
+		work := args[len(args)-2]
+		if err := os.Mkdir(work, 0700); err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(work, ".git"), []byte("gitdir: "+filepath.Join(dir, "git-example")), 0600)
+	}
+	l, err := Spawn(t.Context(), r, deps)
 	if err != nil || len(fake.started) != 1 {
 		t.Fatal("spawn", err)
 	}

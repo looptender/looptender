@@ -34,19 +34,41 @@ type Limit struct {
 	AllModels bool       `json:"allModels,omitempty"`
 }
 
+type ProviderChange struct {
+	FromAdapter string `json:"fromAdapter"`
+	FromLogin   string `json:"fromLogin"`
+	FromSession string `json:"fromSession"`
+	AllModels   bool   `json:"allModels,omitempty"`
+}
+
+func (l Lane) ProviderChange() *ProviderChange {
+	if len(l.Moves) == 0 {
+		return nil
+	}
+	return l.Moves[len(l.Moves)-1].Provider
+}
+
+func (l Lane) currentTurn(dir string) string {
+	if l.ProviderChange() != nil {
+		return filepath.Join(LaneDir(dir, l.ID), "provider-turn")
+	}
+	return TurnDir(dir, l.ID)
+}
+
 type Move struct {
-	Archive   string     `json:"archive,omitempty"`
-	ToModel   string     `json:"toModel"`
-	Started   bool       `json:"started,omitempty"`
-	Told      bool       `json:"told,omitempty"`
-	Turn      time.Time  `json:"turn"`
-	Families  []string   `json:"families,omitempty"`
-	FromModel string     `json:"fromModel"`
-	From      string     `json:"from"`
-	To        string     `json:"to"`
-	At        time.Time  `json:"at"`
-	ResetsAt  *time.Time `json:"resetsAt,omitempty"`
-	Effort    string     `json:"effort"`
+	Provider  *ProviderChange `json:"provider,omitempty"`
+	Archive   string          `json:"archive,omitempty"`
+	ToModel   string          `json:"toModel"`
+	Started   bool            `json:"started,omitempty"`
+	Told      bool            `json:"told,omitempty"`
+	Turn      time.Time       `json:"turn"`
+	Families  []string        `json:"families,omitempty"`
+	FromModel string          `json:"fromModel"`
+	From      string          `json:"from"`
+	To        string          `json:"to"`
+	At        time.Time       `json:"at"`
+	ResetsAt  *time.Time      `json:"resetsAt,omitempty"`
+	Effort    string          `json:"effort"`
 }
 
 func (l Lane) lastStart() time.Time {
@@ -94,7 +116,7 @@ func (l Lane) validMoves() bool {
 		}
 	}
 	if len(l.Moves) > 0 {
-		if l.SessionID == "" || l.State != Running && l.State != Unknown && !l.Finished() {
+		if l.SessionID == "" && l.ProviderChange() == nil || l.State != Running && l.State != Unknown && !l.Finished() {
 			return false
 		}
 		if !l.Finished() && (l.SettledAt != nil || l.ErrorClass != "" || l.Outcome != "" || l.AnnouncedAt != nil || l.NoticeAttempts != 0) {
@@ -118,9 +140,17 @@ func (l Lane) validMoves() bool {
 		if m.Turn.Before(l.SpawnedAt) || m.At.Before(m.Turn) || m.ResetsAt != nil && !m.ResetsAt.After(m.At) {
 			return false
 		}
+		if p := m.Provider; p != nil {
+			if i != len(l.Moves)-1 || l.ProviderRule == nil || l.ProviderRule.Steps[m.To] == "" || l.PendingMove != nil || l.Limit != nil && !l.Limit.Final ||
+				!validRuleDigest(p.FromLogin) || !sessionIDPattern.MatchString(p.FromSession) || !l.Finished() && l.SessionID != "" ||
+				!(p.FromAdapter == "claude" && l.Adapter == "codex" || p.FromAdapter == "codex" && l.Adapter == "claude") {
+				return false
+			}
+			levels = config.RouteEfforts(RouteProvider(config.Agent{Adapter: p.FromAdapter}))
+		}
 		if i > 0 {
 			prior := l.Moves[i-1]
-			if m.FromModel != prior.ToModel || !m.Turn.After(prior.Turn) || m.Turn.Before(prior.At) || decide.EffortRaised(prior.Effort, m.Effort) {
+			if m.FromModel != prior.ToModel || !m.Turn.After(prior.Turn) || m.Turn.Before(prior.At) || m.Provider == nil && decide.EffortRaised(prior.Effort, m.Effort) {
 				return false
 			}
 		}
@@ -142,7 +172,7 @@ func (f File) canMove(l Lane, now time.Time, moved int, otherProvider bool) bool
 	if !f.Enabled || ValidCaps(f.MaxActive, f.MaxPerDay) != nil || moved < 0 || moved >= MaxMovesPerCheck || ActiveOrUnknown(f) >= f.MaxActive || SpawnedSince(f, now.Add(-24*time.Hour)) >= f.MaxPerDay {
 		return false
 	}
-	return l.validMoves() && l.Backend == BackendHeadless && l.State == Errored && l.ErrorClass == string(decide.ErrRateLimit) &&
+	return l.ProviderChange() == nil && l.validMoves() && l.Backend == BackendHeadless && l.State == Errored && l.ErrorClass == string(decide.ErrRateLimit) &&
 		l.Limit != nil && !l.Limit.Final && (otherProvider || !l.Limit.AllModels) && (l.Limit.ResetsAt == nil || l.Limit.ResetsAt.After(now)) &&
 		l.SettledAt != nil && !l.SettledAt.After(now) && l.AnnouncedAt == nil && l.NoticeAttempts == 0 &&
 		l.MoveSettings != "" && !l.LaneRepository() && sessionIDPattern.MatchString(l.SessionID) &&
