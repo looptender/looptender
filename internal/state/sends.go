@@ -147,7 +147,7 @@ func SettleIntoEpisode(dir string, f *File) error {
 			f.SendsRecorded = max(f.SendsRecorded, p.Seq)
 			continue
 		}
-		agentSend := p.Action != "stop" && !strings.HasPrefix(p.Action, "stop:") && p.Action != "new_thread" && !strings.HasPrefix(p.Action, "report:")
+		agentSend := p.Action != LaneMoveAction && p.Action != "stop" && !strings.HasPrefix(p.Action, "stop:") && p.Action != "new_thread" && !strings.HasPrefix(p.Action, "report:")
 		if agentSend && p.At.After(f.LastSendAttemptAt) {
 			f.LastSendAttemptAt = p.At
 		}
@@ -157,6 +157,8 @@ func SettleIntoEpisode(dir string, f *File) error {
 }
 
 const LaneRetryAction = "child_retry"
+
+const LaneMoveAction = "child_model_move"
 
 func trimPending(p []SendIntent, limit int) []SendIntent {
 	drop := func(match func(SendIntent) bool) {

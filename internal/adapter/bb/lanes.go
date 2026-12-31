@@ -336,7 +336,7 @@ func (a *Adapter) inspectLane(ctx context.Context, id string, parked func(queued
 		return f
 	}
 	blocked, resetsAt, window := c.limitReading()
-	f.ClassKnown, f.Class, f.ResetsAt, f.Window = true, decide.ErrUnknown, resetsAt, window
+	f.ClassKnown, f.Class, f.ResetsAt, f.Window, f.TurnModel = true, decide.ErrUnknown, resetsAt, window, c.Model
 	sig := signals{class: decide.ErrUnknown, ok: true, blocked: blocked, resetsAt: resetsAt, lastEventAt: c.LastEventAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey}
 	if c.Error != nil {
 		sig.hasError, sig.class, sig.willRetry, sig.retryAt = true, c.Error.Class, c.Error.WillRetry, c.Error.At

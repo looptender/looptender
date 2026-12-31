@@ -1103,6 +1103,8 @@ func (w *limitsPlanWorld) readiness(x limitPlanFacts, row limitPlanRow, s limitP
 
 func limitsStepLanes(c config.Candidate, kind, now string, life, used int) limitPlanStepLanes {
 	switch {
+	case kind == limitsKindSame && c.BB.MovesLanes():
+		return limitPlanStepLanes{What: "stay", Text: "Lanes stay in their own conversations. One that stops at a limit on a model above this step changes to this model, keeps its permission and is told to continue."}
 	case kind == limitsKindSame:
 		return limitPlanStepLanes{What: "stay", Text: "Lanes stay where they are, each on its own model and permission."}
 	case kind != limitsKindNew:

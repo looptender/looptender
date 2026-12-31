@@ -122,7 +122,10 @@ review. You can also [ask for it in your own words](ask.md#setting-fallbacks-by-
   so when that is more than the list had. Another provider
   needs a new conversation, and saving allows that for the coordinator.
 - A headless step works in a session of its own, starting from a brief.
-- At a step in the same conversation, lanes stay where they are. When the
+- At a step in the same conversation, lanes stay where they are, and one that
+  stopped at the limit goes on there only with
+  [`lanes: same`](#move-lanes-at-a-limit-too), which is set in the file and kept
+  by `limits set`. When the
   coordinator moves to another provider in a new conversation, lanes the limit
   stopped continue in new lanes, on the step's model or the one you give, and
   come on top of the new conversations; on the same provider they move under it
@@ -676,11 +679,50 @@ It then runs one `bb thread update <thread> --json --model <m> --reasoning-level
 | `provider_differs`, `execution_options_unreadable`, `in_place_refused` (BB refused the update and the thread is unchanged) | Updates nothing more; the candidate rejected the takeover and is skipped as a [rejected takeover brief](operations.md#rejected-takeover-briefs). |
 | `in_place_unknown` (the update may or may not have taken effect: the thread could not be read again, it shows another model or reasoning level than asked, a changed model or reasoning level the candidate does not set, another provider or permission mode, or a turn started) | Sends nothing, does not try another candidate and never retries. The loop holds for a person, with the reason saying how to check the thread: if it is on the candidate's model, `looptender retarget <id>` then `looptender resume`; otherwise `looptender resume`, and the loop stays where it was. |
 
-**What it never does.** A switch in place changes only the model and reasoning level of the thread the loop already supervises. It never changes the provider, the account or the permission mode, creates no conversation, does not count toward `loop.limits.max_new_threads`, and moves no lanes, since the conversation is the same.
+**What it never does.** A switch in place changes only the model and reasoning level of the thread the loop already supervises. It never changes the provider, the account or the permission mode, creates no conversation, does not count toward `loop.limits.max_new_threads`, and moves no lanes to another conversation, since the conversation is the same. Lanes keep their own model unless a step says [`lanes: same`](#move-lanes-at-a-limit-too).
 
 **When the brief cannot be sent** after a move that leaves the loop's own thread or the thread the loop was on running the new route's model, while the loop still records the route it was on, the loop holds for a person instead of trying another route, and the hold stays on later checks until a person acts. It holds when the check switched the loop's own thread (from the primary, from a fallback on the same thread, or from a fallback on another thread), when it switched the thread the loop was on, and when the thread the loop was on was already on the new route's model. It does not hold when the check entered the loop's thread from another thread and found it already on the new route's model, since nothing changed, or when the only thread switched is a fallback's thread that is neither of those two. The reason says which happened (`switched` only when the check changed the model) and how to continue: `looptender retarget <id>` and `looptender resume` to go on with the new route, or set the thread's model back in BB and `looptender resume` to stay. This applies with or without `switch_in_place`, to every route that sets a model or reasoning level. A send whose outcome is unknown is held as a brief that [may have been delivered](operations.md#a-send-recorded-before-it-is-made), as before.
 
 **When no candidate on the loop's thread opts in,** same-thread fallbacks behave as before: the handoff runs `bb thread update` and sends the brief without reading the thread first or afterwards; only a failed send holds, as above.
+
+### Move lanes at a limit too
+
+Unreleased; offline fixtures only, never run against a real BB thread or a real limit. **Off by default.** A lane is a conversation of its own, so changing the loop's model leaves a lane that stopped at the same limit where it is. With `lanes: same` on a step, Looptender changes that lane to the step's model as well, in the lane's own conversation, and tells it once to continue:
+
+```yaml
+candidates:
+  - id: same-thread-small
+    adapter: bb
+    provider: claude-code
+    group: small-model-limit
+    bb: {thread: thr_example123, switch_in_place: true, model: example-small-model, reasoning: low, lanes: same}
+```
+
+In a [route list](routes.md) it is `lanes: same` on a route with `enter: same_conversation`. `lanes: stay`, or leaving it out, changes nothing. It is set per step, so lanes can follow to one model and not to the next. It needs `rate_limit` in `errors.failover_on` and the loop's own `bb.model`.
+
+**Which model comes next.** The first later step in the same list that says `lanes: same`, runs another model in another `group`, and is ready: its last check passed, it is not resting or at a recorded limit, and it is not metered. The search starts at the model the lane's last turn ran on, so a lane on a later step does not go back up. A lane moves whether or not the coordinator is at a limit itself.
+
+**What the lane keeps.** Its conversation, folders, provider, login and permission. Its effort is the lower of its own and the step's, never higher. Looptender reads the thread again after the change; if the provider, permission or effort is not as expected, it changes the model back and sends nothing.
+
+**What the lane is told.** One fixed message, "Please continue." Nothing from the lane's messages is read. The coordinator is not woken for it: its next ordinary wake says once how many lanes moved, from which model to which, and the reset.
+
+**When a lane is left alone.** `status` gives the reason and a count:
+
+- It did not stop at a usage limit. A refusal, a policy block, a restriction and an unknown error never move a lane.
+- BB has its own retry queued on it, or a message is queued. Looptender cancels neither, so a lane that BB plans to retry waits for BB.
+- The whole login is at its limit, so another model on it would not help. **Lanes do not yet move to another provider or login.**
+- Its limit has reset, or resets within `errors.wait_if_reset_within`.
+- It waits for a person, something still runs on it, or its model was changed after its last turn.
+- Its model is not on the list, or no later step is ready.
+- No check saw it working since this was turned on, or another loop supervises it.
+
+**Limits on moving.** At most `bb.children.max_per_check` lanes (default 5) are looked at in one check and `bb.children.max_per_episode` (default 20) moved in one day. Each step is tried once per lane in 24 hours. Each message counts toward `limits.max_sends`, with the same part kept back for the coordinator as for [lane recovery](operations.md#lane-recovery). `bb.children.retry_errored` is not needed, and lane recovery still never retries a lane at a limit.
+
+**Stop and pause win.** The loop's controls are read before the change and again before the message. If a person stopped or paused the loop in between, the lane gets its earlier model back, is told nothing, and the message is not counted.
+
+**When something goes wrong.** Each step is recorded before it is taken. After a crash between the change and the message, the next check finds the lane on the new model and tells it once. If it is not known whether the message arrived, it is never sent again: the lane is left alone and `status` says to look at it in BB. The same holds for a lane whose model could not be put back.
+
+**Going back up.** A lane stays on the model it moved to, also after the reset and when the loop returns to its first route.
 
 ### Open owner decisions
 

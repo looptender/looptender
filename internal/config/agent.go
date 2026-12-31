@@ -33,6 +33,7 @@ type BB struct {
 	Thread                 string      `yaml:"thread,omitempty"`
 	NewThread              bool        `yaml:"new_thread,omitempty"`
 	SwitchInPlace          bool        `yaml:"switch_in_place,omitempty"`
+	Lanes                  string      `yaml:"lanes,omitempty"`
 	Project                string      `yaml:"project,omitempty"`
 	Environment            string      `yaml:"environment,omitempty"`
 	PermissionMode         string      `yaml:"permission_mode,omitempty"`
@@ -82,6 +83,17 @@ func (b *BB) LanesPerEpisode() int {
 		return DefaultLanesPerEpisode
 	}
 	return b.Children.MaxPerEpisode
+}
+
+const (
+	LanesStay = "stay"
+	LanesSame = "same"
+)
+
+func validLanes(v string) bool { return v == "" || v == LanesStay || v == LanesSame }
+
+func (b *BB) MovesLanes() bool {
+	return b != nil && b.SwitchInPlace && b.Model != "" && b.Lanes == LanesSame
 }
 
 const DefaultNewThreadPermission = "accept-edits"
@@ -336,6 +348,14 @@ func (a Agent) validate(where string) []error {
 			add("bb.switch_in_place and bb.new_thread cannot both be set: a switch in place changes the model of an existing thread and creates no conversation")
 		case a.BB.SwitchInPlace && a.BB.Model == "" && a.BB.Reasoning == "":
 			add("bb.switch_in_place needs bb.model or bb.reasoning: a switch in place changes only those")
+		}
+		switch {
+		case !validLanes(a.BB.Lanes):
+			add("bb.lanes must be %s or %s", LanesStay, LanesSame)
+		case a.BB.Lanes != "" && !a.BB.SwitchInPlace:
+			add("bb.lanes needs bb.switch_in_place: it says what lanes do at a step that changes the model in the same conversation")
+		case a.BB.Lanes == LanesSame && a.BB.Model == "":
+			add("bb.lanes: %s needs bb.model: a lane that stopped at a usage limit moves to that model", LanesSame)
 		}
 		if a.BB.ChildReasoning != "" && a.BB.ChildModel == "" {
 			add("bb.child_reasoning needs bb.child_model")

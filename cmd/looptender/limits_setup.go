@@ -825,8 +825,15 @@ func (c *limitsLoopChange) switchInPlace(list []config.Candidate, added map[stri
 		why := hinders(x)
 		bb := *x.BB
 		bb.SwitchInPlace = why == ""
+		lanes := x.BB.MovesLanes()
+		if !bb.SwitchInPlace {
+			bb.Lanes = ""
+		}
 		if why != "" && !added[x.ID] {
 			c.forced = append(c.forced, fmt.Sprintf("Step %d no longer waits for the turn to end to change the model, because %s.", c.number(i)+1, why))
+			if lanes {
+				c.forced = append(c.forced, fmt.Sprintf("Lanes that stop at a limit no longer move to step %d.", c.number(i)+1))
+			}
 		}
 		list[i].BB = &bb
 	}

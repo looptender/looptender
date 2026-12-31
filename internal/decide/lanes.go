@@ -16,6 +16,7 @@ type LaneFacts struct {
 	Retrying        bool
 	ResetsAt        time.Time
 	Window          LimitWindow
+	TurnModel       string
 }
 
 type LaneVerdict string

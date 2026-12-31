@@ -84,6 +84,17 @@ type LaneRecoverer interface {
 	ForgetLanes()
 }
 
+type LaneSession interface {
+	ModelSetter
+	ThreadOptionsReader
+	Send(ctx context.Context, prompt string, mode Mode) error
+}
+
+type LaneMover interface {
+	InspectParkedLane(ctx context.Context, id string, released bool) (decide.LaneFacts, OwnRetry, error)
+	LaneSession(id string) (LaneSession, bool)
+}
+
 type SignalExitReporter interface {
 	SignalExits() int
 }

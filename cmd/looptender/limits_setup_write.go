@@ -558,11 +558,11 @@ func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops [
 				moved = s.routeOnAnotherAccount(current, change.steps, i, kind, used)
 			}
 			if moved >= 0 {
-				rt.Probe, rt.SwitchAt = config.RouteProbe{Model: current.Routes[moved].Probe.Model}, current.Routes[moved].SwitchAt
+				rt.Probe, rt.SwitchAt, rt.Lanes = config.RouteProbe{Model: current.Routes[moved].Probe.Model}, current.Routes[moved].SwitchAt, current.Routes[moved].Lanes
 			}
 			if at >= 0 {
 				old := current.Routes[at]
-				rt.ID, rt.Group, rt.Billing, rt.Probe, rt.SwitchAt = old.ID, old.Group, old.Billing, old.Probe, old.SwitchAt
+				rt.ID, rt.Group, rt.Billing, rt.Probe, rt.SwitchAt, rt.Lanes = old.ID, old.Group, old.Billing, old.Probe, old.SwitchAt, old.Lanes
 				if step.Account == "" {
 					rt.Account, rt.AccountDir = old.Account, old.AccountDir
 				}
@@ -577,6 +577,9 @@ func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops [
 				if rt.Group = shared[model]; rt.Group == "" {
 					rt.Group = limitsFreeGroup(step, account, groups)
 				}
+			}
+			if kind != limitsKindSame {
+				rt.Lanes = ""
 			}
 			groups[rt.Group], shared[model] = true, rt.Group
 			if step.SwitchAt != nil {

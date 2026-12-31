@@ -688,6 +688,7 @@ type statusOut struct {
 	WakeCache                *wakeCacheStatus           `json:"wakeCache,omitempty"`
 	LaneUse                  *laneUseStatus             `json:"laneUse,omitempty"`
 	LaneModels               *laneModelsStatus          `json:"laneModels,omitempty"`
+	LaneMoves                *laneMovesStatus           `json:"laneMoves,omitempty"`
 	ModelPolicy              *modelPolicyStatus         `json:"modelPolicy,omitempty"`
 	Refusals                 refusalStatus              `json:"refusals"`
 	Lanes                    lanesStatus                `json:"laneRecovery"`
@@ -1109,6 +1110,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if !out.stateUnreadable {
 		printLanes(w, out.Lanes)
 		printLaneModels(w, out.LaneModels)
+		printLaneMoves(w, out.LaneMoves)
 		printChildReport(w, out.ChildErrorReport, loopHeld(out.Control, out.controlUnreadable))
 	}
 	printModelPolicy(w, out.ModelPolicy)
@@ -1727,6 +1729,8 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.WakeCache = describeWakeCache(wakeCache, wakeCacheErr, l.Progress)
 	out.LaneUse = laneUseOf(l)
 	out.LaneModels = loadLaneModelsStatus(l.StateDir)
+	laneMoves, laneMovesErr := state.LoadLaneMoves(l.StateDir)
+	out.LaneMoves = describeLaneMoves(l, currentRoutes(cfg), laneMoves, laneMovesErr, now)
 	policyTarget := st.Target()
 	if out.stateUnreadable {
 		policyTarget = ""

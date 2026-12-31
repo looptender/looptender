@@ -53,6 +53,7 @@ type Route struct {
 	Account        string     `yaml:"account,omitempty"`
 	Billing        string     `yaml:"billing,omitempty"`
 	Enter          string     `yaml:"enter"`
+	Lanes          string     `yaml:"lanes,omitempty"`
 	PermissionMode string     `yaml:"permission_mode,omitempty"`
 	ChildModel     string     `yaml:"child_model,omitempty"`
 	ChildReasoning string     `yaml:"child_reasoning,omitempty"`
@@ -343,6 +344,9 @@ func (r *Routes) Validate() error {
 		if rt.Enter != EnterNewConversation && (rt.ChildModel != "" || rt.ChildReasoning != "") {
 			add("%schild_model and child_reasoning apply only to a %s route", where, EnterNewConversation)
 		}
+		if !validLanes(rt.Lanes) || rt.Lanes != "" && rt.Enter != EnterSameConversation {
+			add("%slanes is %s or %s, and applies only to a %s route", where, LanesStay, LanesSame, EnterSameConversation)
+		}
 		if rt.ChildReasoning != "" && rt.ChildModel == "" {
 			add("%schild_reasoning needs child_model", where)
 		}
@@ -482,8 +486,20 @@ func (r *Routes) Resolve(l Loop) (*Fallbacks, []RouteSkip) {
 	if len(fb.Candidates) == 0 {
 		return nil, skipped
 	}
+	fb.keepLanesWithoutTheWayBack(l)
 	fb.applyDefaults()
 	return fb, skipped
+}
+
+func (fb *Fallbacks) keepLanesWithoutTheWayBack(l Loop) {
+	if l.checkInPlace(fb) == nil {
+		return
+	}
+	for i := range fb.Candidates {
+		if b := fb.Candidates[i].BB; b != nil && b.SwitchInPlace {
+			b.SwitchInPlace, b.Lanes = false, ""
+		}
+	}
 }
 
 const (
@@ -525,6 +541,9 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 			}
 			c.Adapter = "bb"
 			c.BB = &BB{Thread: l.BB.Thread, CLI: l.BB.CLI, Model: rt.Model, Reasoning: rt.Effort}
+			if rt.Lanes == LanesSame {
+				c.BB.SwitchInPlace, c.BB.Lanes = true, rt.Lanes
+			}
 		case EnterNewConversation:
 			if !l.AllowsNewConversation() {
 				return Candidate{}, RouteSkipNewConversation
@@ -626,7 +645,7 @@ func RouteOf(l Loop, c Candidate) (Route, bool) {
 	case c.BB != nil && c.BB.NewThread:
 		rt.Enter, rt.Model, rt.Effort, rt.PermissionMode = EnterNewConversation, c.BB.Model, c.BB.Reasoning, c.BB.PermissionMode
 	case c.BB != nil:
-		rt.Enter, rt.Model, rt.Effort = EnterSameConversation, c.BB.Model, c.BB.Reasoning
+		rt.Enter, rt.Model, rt.Effort, rt.Lanes = EnterSameConversation, c.BB.Model, c.BB.Reasoning, c.BB.Lanes
 	case c.Claude != nil:
 		rt.Enter, rt.Model, rt.Effort, rt.AccountDir = EnterHeadless, c.Claude.Model, c.Claude.Effort, account(c.Claude.Env)
 	case c.Codex != nil:

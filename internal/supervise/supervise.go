@@ -132,6 +132,7 @@ type Result struct {
 	Recovery                string           `json:"recovery,omitempty"`
 	ModelStep               string           `json:"modelStep,omitempty"`
 	Lanes                   *state.LaneCheck `json:"lanes,omitempty"`
+	LaneMoves               *LaneMovesNote   `json:"laneMoves,omitempty"`
 	LaneStop                *state.LaneStop  `json:"laneStop,omitempty"`
 	ErroredChildren         int              `json:"erroredChildren,omitempty"`
 	ErroredChildrenPartial  bool             `json:"erroredChildrenPartial,omitempty"`
@@ -230,6 +231,9 @@ type tick struct {
 	incidentTimingCause      string
 	lanesRetried             int
 	lanesAtLimit             int
+	limitedLanes             map[string]decide.LaneFacts
+	lanesMoved               map[string]bool
+	laneMoves                *laneMoves
 	lanesLimitUntil          time.Time
 	lanesLimitWindow         decide.LimitWindow
 	laneRecoveryOn           bool
@@ -1147,6 +1151,7 @@ func (t *tick) run() error {
 	if len(obs.AwaitingChildren) > 0 {
 		return t.childInput(a, gate, obs)
 	}
+	t.moveLanes(a, agent, obs, decide.Decide(in), inWindow, summary)
 	unannounced = t.lanesNotInRecovery(unannounced)
 	t.childNoticeKept, t.childNoticeNew = kept, unannounced
 	if !t.opts.DryRun {
@@ -2382,6 +2387,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			t.res.Recovery = string(decide.RecoverByPrompt)
 		}
 		text = t.withLanesLine(d, text, usageCarried)
+		text, movedTold := t.lanesMovedText(d, text)
 		text = t.carryMessages(text)
 		text.Text = reply.Compose(t.carried, text.Text)
 		err = t.send(a, text, mode, t.res.Target, string(d.Action))
@@ -2394,6 +2400,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			return t.startRefused(refused.Reason)
 		}
 		t.childNoticeSent(childErrors, err)
+		t.lanesMovedSent(movedTold, err)
 		t.laneNoticeSent(laneIDs, err)
 		t.usageWarningSent(usageCarried, err)
 		t.res.LanesLine = t.lanes.carried && err == nil
@@ -2844,7 +2851,7 @@ func (t *tick) reserveSend(action, target string, key ...string) (int64, error) 
 	if t.admission.Defer && !notSend && !t.overloadNotice {
 		return 0, fmt.Errorf("%w: %s", ErrDeferredByLoad, t.admission.Reason)
 	}
-	if !notSend && action != laneRetryAction && action != laneStopAction && action != childSuccessorAction {
+	if !notSend && action != laneRetryAction && action != state.LaneMoveAction && action != laneStopAction && action != childSuccessorAction {
 		if pc := PersonClaimOf(t.loop.StateDir, t.now); pc != decide.PersonClaimNone {
 			return 0, personClaimError{claim: pc}
 		}
@@ -3087,7 +3094,7 @@ func (t *tick) countUnrecordedSends() error {
 				t.st.LastSendAttemptAt = p.At
 			}
 		case "handoff", "switch_back":
-		case "new_thread", childSuccessorAction:
+		case "new_thread", childSuccessorAction, state.LaneMoveAction:
 			agentSend = false
 		case laneRetryAction:
 			agentSend = false

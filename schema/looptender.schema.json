@@ -951,6 +951,7 @@
           "const": false,
           "description": "fallback candidates only; it says how the loop moves to that candidate"
         },
+        "lanes": false,
         "project": false,
         "environment": false,
         "permission_mode": false,

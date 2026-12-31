@@ -151,6 +151,13 @@
           ],
           "description": "for a new_conversation route"
         },
+        "lanes": {
+          "enum": [
+            "stay",
+            "same"
+          ],
+          "description": "for a same_conversation route: what direct lanes do when they stop at a usage limit on a model above this step: stay (the default) or same, which moves such a lane to this model in its own conversation and tells it to continue. It applies only in a loop that names its first model, and its effort when a route of the list names one; otherwise lanes stay."
+        },
         "child_model": {
           "type": "string",
           "description": "for a new_conversation route: model of the lanes that continue there; default the route's model"

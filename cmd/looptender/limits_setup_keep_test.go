@@ -204,6 +204,37 @@ func TestLimitsChangeLeavesHowOtherStepsChangeTheModel(t *testing.T) {
 	}
 }
 
+func TestLimitsSetupKeepsWhetherLanesMoveWithAStep(t *testing.T) {
+	own := strings.Replace(limitsTestInPlace, "switch_in_place: true", "switch_in_place: true, lanes: same", 1)
+	for effort, want := range map[string]string{"low": config.LanesSame, "": ""} {
+		w := newLimitsTestWorld(t, limitsTestDefault)
+		w.add(t, limitsTestLoop{name: "example-one", own: own, control: limitsOn()})
+		r := limitsMustReview(t, w.setup(limitsSetupRequest{Loops: []string{w.key("example-one")}, Change: &limitsSetupChange{Op: limitsAddLast, Steps: []limitsSetupStep{{Provider: "claude-code", Model: "claude-fable-5-2", Effort: effort}}}}))
+		if said := slices.Contains(r.preview().Loops[0].Changes, "Lanes that stop at a limit no longer move to step 1."); said != (want == "") {
+			t.Errorf("effort %q: %q", effort, r.preview().Loops[0].Changes)
+		}
+		limitsTestSaved(t, r)
+		if got := w.reload(t, "example-one").FallbackSet.Candidates[0].BB.Lanes; got != want {
+			t.Errorf("effort %q: lanes %q, want %q", effort, got, want)
+		}
+	}
+}
+
+func TestLimitsDefaultListKeepsLanesOnlyInTheSameConversation(t *testing.T) {
+	for kind, want := range map[string]string{limitsKindSame: config.LanesSame, limitsKindNew: ""} {
+		w := newLimitsTestWorld(t, strings.Replace(limitsTestDefault, "enter: same_conversation\n", "enter: same_conversation\n    lanes: same\n", 1))
+		steps := []limitsSetupStep{{Provider: "claude-code", Model: "claude-sonnet-5-5", Effort: "low", Kind: kind}, {Provider: "codex", Model: "gpt-5.3-codex", Effort: "medium"}}
+		limitsTestSaved(t, limitsMustReview(t, w.setup(limitsSetupRequest{Default: true, Steps: steps}, "claude", "codex")))
+		saved, err := config.LoadRoutes(filepath.Join(w.root, "routes.yaml"))
+		if err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
+		if got := saved.Routes[0]; got.Enter != kind || got.Lanes != want {
+			t.Errorf("%s: %+v", kind, got)
+		}
+	}
+}
+
 func TestLimitsReviewNamesWhoElseUsesASharedList(t *testing.T) {
 	steps := []limitsSetupStep{{Provider: "claude-code", Model: "claude-haiku-5-5", Effort: "low"}}
 	w := newLimitsTestWorld(t, limitsTestDefault)

@@ -352,6 +352,11 @@
           "type": "boolean",
           "description": "with thread set to the loop's own thread (loop.bb.thread): move the loop to and from this candidate by changing only that thread's model and reasoning level, at a turn boundary, verified from the thread's executionOptions; an unverified switch holds the loop for a person and is never retried. Opt-in; creates no conversation and never changes provider, account or permission mode. Needs model or reasoning."
         },
+        "lanes": {
+          "enum": ["stay", "same"],
+          "default": "stay",
+          "description": "with switch_in_place: what direct lanes do when they stop at a usage limit on a model above this step: stay (the default) or same, which moves such a lane to this model in its own conversation and tells it to continue. same needs model. Opt-in; same provider and login only."
+        },
         "new_thread": {
           "type": "boolean",
           "description": "instead of thread: at handoff, create a new BB thread on this candidate's provider and model. Opt-in; the only case in which keepgoing creates a thread. Requires provider."
