@@ -903,6 +903,12 @@ func panelPreviewOf(action string, l panelLoop, ctl control.File, expires, now t
 	case "resume":
 		after := ctl
 		e := clearForResume(&after)
+		asked := ctl.AwaitingUser && ctl.Question != nil && ctl.Question.Kind == control.QuestionUnknownError
+		if asked {
+			p.Title, p.Confirm = "Let "+l.Name+" try again?", "Try again"
+			add("Ends the wait for your answer.")
+			e.AwaitingUser, e.Note = false, false
+		}
 		holds := []string{}
 		for _, x := range []struct {
 			on   bool
@@ -912,7 +918,9 @@ func panelPreviewOf(action string, l panelLoop, ctl control.File, expires, now t
 				holds = append(holds, x.word)
 			}
 		}
-		if len(holds) == 0 {
+		if asked && len(holds) == 0 {
+			holds = nil
+		} else if len(holds) == 0 {
 			add("No hold is recorded, so resume clears none.")
 		} else {
 			add("Resume clears: " + panelJoin(holds) + ".")
@@ -1027,12 +1035,12 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 	case has("observation_changed"), has("ticket_unavailable_or_expired"):
 		return panelResult{Outcome: "review_again", Text: "The loop changed since you reviewed it, or the review expired. Nothing was changed. Review it again.", Retry: true}
 	}
-	for _, code := range []string{issueQuestionChanged, issueNotOffered} {
+	for _, code := range []string{issueQuestionChanged, issueNotOffered, issueWindowReset} {
 		if has(code) {
 			return asLimitRefused(code)
 		}
 	}
-	why := "It could not be done."
+	why, said := "It could not be done.", ""
 	if len(r.Issues) > 0 {
 		switch code := r.Issues[0]; code {
 		case "deadline_reached":
@@ -1044,7 +1052,7 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 		case "supervised_session":
 			why = panelSupervisedSession
 		case issueAnswerUnsaved:
-			why = "The answer could not be saved, so the loop is still waiting for you."
+			why, said = "The answer could not be saved, so the loop is still waiting for you.", code
 		case "archived":
 			why = "The loop is archived. Unarchive it first with looptender unarchive; unarchiving resumes nothing."
 		case "already_archived":
@@ -1065,7 +1073,7 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 			}
 		}
 	}
-	return panelResult{Outcome: "refused", Text: why + " Nothing was changed."}
+	return panelResult{Outcome: "refused", Code: said, Text: why + " Nothing was changed."}
 }
 
 func (d *dockReader) forget() {

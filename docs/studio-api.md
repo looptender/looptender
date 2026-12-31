@@ -429,9 +429,11 @@ Rules:
     only while the loop waits for a person. `question` (its id), `raisedAt`,
     `routeText` and `usageText` (words for a person), `looksLikeALimit` and
     `answers` (`as_limit`, `try_again`, `leave_held`), with optional
-    `category`, `code`, `httpStatus`, `exitCode`, `usageNotRead`,
-    `usedPercent` and `resetsAt`, all from structured fields. `route` and
-    `usageWindow` are ids, sent only with identifiers.
+    `httpStatus`, `exitCode`, `usageNotRead`,
+    `usedPercent` and `resetsAt`, all from structured fields. `route`,
+    `usageWindow`, `category` and `code` are sent only with identifiers.
+    `as_limit` is left out once the shown reset has passed, and always for a
+    remote session and in the cloud snapshot, which cannot give that answer.
   - `repository`: local `?identifiers=1` and local embedded Studio only
     (`path`, optional `paths` when multiple repositories are tracked, and
     optional GitHub `url` when `pr_backlog.repo` is configured as a valid
@@ -581,14 +583,20 @@ fresh review may succeed, and `code` for the refusals this document names.
 has `as_limit`, `prepare` also takes
 `{"action": "resume", "asLimit": "<unknownError.question>"}`. The first line of
 the review says what the next check does when that is known: it steps down to a
-named model, moves to a named route, or waits for a reset at a time. Otherwise
-one line names all three. The next lines say that the error counts as a limit
+named model, moves to a named route (with its account, and "billed per use" for
+a metered one), or waits for a reset, sent as a time part. Otherwise one line
+names these and the fourth outcome: it tries again on the same route. The same
+line starts with the stop or pause the answer also ends, and says when
+supervision is off and nothing happens until it is enabled. The next lines say that the error counts as a limit
 once and that no new BB thread is created. `confirm` takes `{"action":
 "resume"}` as usual; the question stays with the form, and `asLimit` there is
 refused with `400`. If the question was closed or replaced, at `prepare` or
 `confirm`, `result.outcome` is `refused` and `result.code` is
-`question_changed`; if it does not offer this answer, `as_limit_not_offered`.
-Nothing is changed in either case. It follows the rules for `resume` below, and
+`question_changed`; if it does not offer this answer, `as_limit_not_offered`;
+if the reset it showed has passed, `window_reset`; if the answer could not be
+saved, `as_limit_unsaved`. Nothing is changed in any of these cases. While this
+question is open, the review of a plain `resume` is titled and confirmed as
+"Try again". It follows the rules for `resume` below, and
 a remote session cannot send it (`400`).
 
 Stop and pause reviews from `api/v2` have exactly two `lines`, so that they are

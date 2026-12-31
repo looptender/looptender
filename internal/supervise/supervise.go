@@ -2451,7 +2451,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			evidence = t.questionEvidence(kind, usage)
 		}
 		if usage != nil {
-			evidence = append(evidence, t.stepDownEvidence(a, usage)...)
+			evidence = append(evidence, t.stepDownEvidence(a)...)
 		}
 		var raised, superseded string
 		if _, err := control.Update(loop.StateDir, func(f *control.File) {

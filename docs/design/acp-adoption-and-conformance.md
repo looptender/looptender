@@ -114,7 +114,7 @@ Delivery follows a strict three-phase sequence: **Supervisor-Grade Conformance â
 3. **ACP v1 + v2 capability and version negotiation:**
    - Start with `protocolVersion: 1` (already implemented in `antigravity_acp_protocol.go`) and follow [DR8](../roadmap.md#upstream-drift): check advertised `agentCapabilities` (`quota`, `sessionCapabilities.resume`, `auth/status`, and v2 `session/resume` + `replayFrom` / `idempotency-keys` when available) rather than hardcoding version heuristics.
 4. **Fail-closed defaults:**
-   - Unclassified **`-32603`** errors and omitted optional error/quota metadata map to `decide.ErrorUnknown` and **never trigger failover** ([DR7](../roadmap.md#upstream-drift)).
+   - Unclassified **`-32603`** errors and omitted optional error/quota metadata map to `decide.ErrorUnknown` and **never trigger failover by themselves** ([DR7](../roadmap.md#upstream-drift)).
    - A discarded session returning **`-32002`** on `session/resume` **fails closed and holds for a person** â€” never silently minting a fresh conversation via `session/new`.
    - Refusals (`stopReason: "refusal"` or future typed policy-refusal / account-restriction error codes from PR `#2755`) always obey P8: stay on the current route and hold/escalate to a person, never route around.
 

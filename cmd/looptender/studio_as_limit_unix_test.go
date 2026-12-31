@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -187,10 +189,10 @@ func TestStudioServesTheOpenQuestion(t *testing.T) {
 		return nil
 	}
 	masked, full := row(false), row(true)
-	if masked == nil || masked.Question != q.ID || masked.Route != "" || masked.UsageWindow != "" || masked.RouteText == "" || !strings.HasPrefix(masked.UsageText, "100% used in the weekly window") || !masked.LooksLikeALimit || len(masked.Answers) != 3 {
+	if masked == nil || masked.Question != q.ID || masked.Route != "" || masked.Code != "" || masked.Category != "" || masked.UsageWindow != "" || masked.RouteText == "" || !strings.HasPrefix(masked.UsageText, "100% used in the weekly window") || !masked.LooksLikeALimit || len(masked.Answers) != 3 {
 		t.Fatalf("%+v", masked)
 	}
-	if full == nil || full.Route != "primary" || full.UsageWindow != "seven_day" {
+	if full == nil || full.Route != "primary" || full.Code != "example_new_code" || full.UsageWindow != "seven_day" {
 		t.Fatalf("%+v", full)
 	}
 	if body, _ := json.Marshal(masked); strings.Contains(string(body), `"route"`) || strings.Contains(string(body), "seven_day") {
@@ -218,23 +220,31 @@ func TestTheReviewSaysWhatHappensNow(t *testing.T) {
 	}
 	limit := map[string]string{"route": "primary", "looks_like_a_limit": "true", "usage_resets_at": reset}
 	step := map[string]string{"route": "primary", "step_from": "claude-opus-example", "step_to": "claude-sonnet-example"}
+	full := map[string]string{"route": "primary", "step_from": "claude-opus-example", "step_to": "claude-sonnet-example", "looks_like_a_limit": "true", "usage_all_models": "true", "usage_resets_at": reset}
+	past := map[string]string{"route": "primary", "step_from": "claude-opus-example", "step_to": "claude-sonnet-example", "looks_like_a_limit": "true", "usage_all_models": "true", "usage_resets_at": now.Add(-time.Hour).Format(time.RFC3339)}
+	metered := decide.LimitRoute{ID: "codex-metered", Provider: "codex", Model: "gpt-example"}
 	for name, c := range map[string]struct {
 		said   map[string]string
 		at     *atLimitFacts
 		models []string
 		want   string
 	}{
-		"steps down":           {step, with(ready), []string{"claude-opus-example", "claude-sonnet-example"}, "steps down from claude-opus-example to claude-sonnet-example, on the same account."},
-		"the order changed":    {step, with(ready), []string{"claude-opus-example", "claude-haiku-example", "claude-sonnet-example"}, asLimitAnyEffect},
-		"step-down is off now": {step, with(ready), nil, asLimitAnyEffect},
-		"moves":                {limit, with(ready), nil, "moves the loop to Codex · gpt-example, if that route passes its check."},
-		"moves with no reset":  {map[string]string{"route": "primary"}, with(ready), nil, "moves the loop to Codex · gpt-example"},
-		"the reset is near":    {limit, with(func(f *decide.LimitFacts) { ready(f); f.WaitIfResetWithin = 72 * time.Hour }), nil, "waits for the limit to reset at " + reset},
-		"handoff is off":       {limit, with(func(f *decide.LimitFacts) { ready(f); f.FailoverOn = nil }), nil, "waits for the limit to reset at " + reset},
-		"no other route":       {limit, with(func(*decide.LimitFacts) {}), nil, "waits for the limit to reset at " + reset},
+		"steps down":                   {step, with(ready), []string{"claude-opus-example", "claude-sonnet-example"}, "steps down from claude-opus-example to claude-sonnet-example, on the same account."},
+		"the order changed":            {step, with(ready), []string{"claude-opus-example", "claude-haiku-example", "claude-sonnet-example"}, asLimitAnyEffect},
+		"step-down is off now":         {step, with(ready), nil, asLimitAnyEffect},
+		"a full window for all models": {full, with(ready), []string{"claude-opus-example", "claude-sonnet-example"}, "moves the loop to gpt-example on team-b"},
+		"that window has reset":        {past, with(ready), []string{"claude-opus-example", "claude-sonnet-example"}, "steps down from claude-opus-example to claude-sonnet-example"},
+		"moves":                        {limit, with(ready), nil, "moves the loop to gpt-example on team-b, if that route passes its check."},
+		"moves with no reset":          {map[string]string{"route": "primary"}, with(ready), nil, "moves the loop to gpt-example on team-b"},
+		"moves to a metered route": {limit, with(func(f *decide.LimitFacts) {
+			f.Routes, f.Healthy, f.Meets = []decide.LimitRoute{metered}, []string{"codex-metered"}, true
+		}), nil, "moves the loop to gpt-example on team-paid (billed per use), if"},
+		"the reset is near": {limit, with(func(f *decide.LimitFacts) { ready(f); f.WaitIfResetWithin = 72 * time.Hour }), nil, "waits for the limit to reset at "},
+		"handoff is off":    {limit, with(func(f *decide.LimitFacts) { ready(f); f.FailoverOn = nil }), nil, "waits for the limit to reset at "},
+		"no other route":    {limit, with(func(*decide.LimitFacts) {}), nil, "waits for the limit to reset at "},
 		"only a new BB thread": {limit, with(func(f *decide.LimitFacts) {
 			f.Routes, f.Healthy, f.Meets = []decide.LimitRoute{thread}, []string{"claude-a"}, true
-		}), nil, "waits for the limit to reset at " + reset},
+		}), nil, "waits for the limit to reset at "},
 		"no route passed its check": {limit, with(func(f *decide.LimitFacts) { ready(f); f.Healthy, f.Meets = nil, false }), nil, asLimitAnyEffect},
 		"no reset and no route":     {map[string]string{"route": "primary"}, with(func(*decide.LimitFacts) {}), nil, asLimitAnyEffect},
 		"facts cannot be read":      {limit, nil, nil, asLimitAnyEffect},
@@ -251,10 +261,135 @@ func TestTheReviewSaysWhatHappensNow(t *testing.T) {
 			for k, v := range c.said {
 				q.Evidence = append(q.Evidence, control.Evidence{Key: k, Value: v})
 			}
-			cfg := &config.Config{Loop: config.Loop{StateDir: dir}}
-			if got := asLimitEffect(cfg, c.at, q, now); !strings.Contains(got, c.want) {
+			cfg := &config.Config{Loop: config.Loop{StateDir: dir}, FallbackSet: &config.Fallbacks{Candidates: []config.Candidate{
+				{ID: "codex-b", Agent: config.Agent{Adapter: "codex", Provider: "codex", Group: "team-b", Codex: &config.Codex{Model: "gpt-example"}}},
+				{ID: "codex-metered", Agent: config.Agent{Adapter: "codex", Provider: "codex", Group: "team-paid", Billing: "metered", Codex: &config.Codex{Model: "gpt-example"}}}}}}
+			effect := asLimitEffect(cfg, c.at, q, now)
+			for _, p := range effect {
+				if strings.Contains(p.T, reset) {
+					t.Fatal("the time is inside the text")
+				}
+			}
+			if got := effect.render(now); !strings.Contains(got, c.want) {
 				t.Fatalf("%q lacks %q", got, c.want)
 			}
 		})
+	}
+}
+
+func TestTheReviewSaysWhatTheAnswerEndsAndWhenNothingHappens(t *testing.T) {
+	x := newAsLimitWorld(t)
+	q := askUnknownError(t, x.held.StateDir, "").Question.ID
+	first := func() string {
+		t.Helper()
+		_, reply := x.send(t, x.person, "prepare", "", asLimitBody(q))
+		if reply.Preview == nil {
+			t.Fatalf("%+v", reply.Result)
+		}
+		return reply.Preview.Lines[0].render(time.Now())
+	}
+	for want, set := range map[string]func(*control.File){
+		"This also ends the stop. ":  func(c *control.File) { c.Stop, c.Paused, c.Enabled = true, false, true },
+		"This also ends the pause. ": func(c *control.File) { c.Stop, c.Paused, c.Enabled = false, true, true },
+		"Supervision is off for this loop, so nothing happens until it is enabled.": func(c *control.File) { c.Stop, c.Paused, c.Enabled = false, false, false },
+	} {
+		setControl(t, x.held.StateDir, set)
+		if got := first(); !strings.HasPrefix(got, want) || !strings.Contains(got, "next check") {
+			t.Errorf("%q does not start with %q", got, want)
+		}
+	}
+}
+
+func TestAnAnswerThatCannotBeSavedChangesNothing(t *testing.T) {
+	x := newAsLimitWorld(t)
+	dir := x.held.StateDir
+	q := askUnknownError(t, dir, "").Question.ID
+	st, err := state.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Reprompts, st.Nudges = 3, 2
+	if err := state.Save(dir, st); err != nil {
+		t.Fatal(err)
+	}
+	_, reply := x.send(t, x.person, "prepare", "", asLimitBody(q))
+	if reply.Preview == nil {
+		t.Fatalf("%+v", reply.Result)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, state.LimitAnswerName, "example"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, done := x.send(t, x.person, "confirm", reply.Preview.Form, `{"action":"resume"}`)
+	if done.Result == nil || done.Result.Outcome != "refused" || done.Result.Code != "as_limit_unsaved" || !strings.Contains(done.Result.Text, "Nothing was changed") {
+		t.Fatalf("%+v", done.Result)
+	}
+	after, err := state.Load(dir)
+	if err != nil || after.Reprompts != 3 || after.Nudges != 2 || !loadControl(t, dir).AwaitingUser {
+		t.Fatalf("the counts started over: %+v %v", after, err)
+	}
+}
+
+func TestAnAnswerIsDroppedWhenTheResumeAfterItFails(t *testing.T) {
+	x := newAsLimitWorld(t)
+	dir := x.held.StateDir
+	q := askUnknownError(t, dir, "").Question.ID
+	prepared, _ := clientResumeAnswering(context.Background(), x.reader.directory, x.held.ID, "prepare-resume", "", false, "", panelChangeOrigin, "", time.Now, nil, false, q)
+	if prepared.Ticket == "" {
+		t.Fatalf("%+v", prepared)
+	}
+	spoil := func() error {
+		if err := os.Remove(filepath.Join(dir, state.UnfamiliarTryName)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return os.MkdirAll(filepath.Join(dir, state.SendsName), 0o700)
+	}
+	if done, code := clientResumeAnswering(context.Background(), x.reader.directory, x.held.ID, "resume", prepared.Ticket, false, "", panelChangeOrigin, "", time.Now, spoil, true, q); code == exitOK {
+		t.Fatalf("%+v", done)
+	}
+	x.unanswered(t, "a resume that failed after the answer")
+}
+
+func TestAPassedResetIsRefusedInStudioAndNotOfferedElsewhere(t *testing.T) {
+	x := newAsLimitWorld(t)
+	q := askUnknownError(t, x.held.StateDir, "").Question.ID
+	_, reply := x.send(t, x.person, "prepare", "", asLimitBody(q))
+	if reply.Preview == nil {
+		t.Fatalf("%+v", reply.Result)
+	}
+	remote, err := x.h.studio.snapshot(t.Context())
+	if err != nil || strings.Contains(string(remote), "as_limit") || !strings.Contains(string(remote), "try_again") {
+		t.Fatalf("a remote session is offered an answer it cannot give: %v", err)
+	}
+	cloud, err := cloudSnapshotJSON(x.reader.read(t.Context(), false))
+	if err != nil || strings.Contains(string(cloud), "as_limit") || strings.Contains(string(cloud), "example_new_code") {
+		t.Fatalf("the cloud snapshot holds the code or an answer it cannot give: %v", err)
+	}
+	setControl(t, x.held.StateDir, func(c *control.File) {
+		for i, e := range c.Question.Evidence {
+			if e.Key == "usage_resets_at" {
+				c.Question.Evidence[i].Value = time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+			}
+		}
+	})
+	if _, reply := x.send(t, x.person, "prepare", "", asLimitBody(q)); reply.Preview != nil || reply.Result.Code != "window_reset" {
+		t.Fatalf("%+v", reply.Result)
+	}
+	x.unanswered(t, "after the reset")
+}
+
+func TestAPlainResumeOfTheQuestionReadsAsTryAgain(t *testing.T) {
+	x := newAsLimitWorld(t)
+	askUnknownError(t, x.held.StateDir, "")
+	_, reply := x.send(t, x.person, "prepare", "", `{"action":"resume"}`)
+	if reply.Preview == nil || reply.Preview.Confirm != "Try again" {
+		t.Fatalf("%+v", reply)
+	}
+	said, _ := json.Marshal(reply.Preview.Lines)
+	if !strings.Contains(string(said), "Ends the wait for your answer.") || strings.Contains(string(said), "Resume clears") || strings.Contains(string(said), "await-user-only") {
+		t.Fatalf("%s", said)
+	}
+	setControl(t, x.held.StateDir, func(c *control.File) { c.Question = nil })
+	if _, reply := x.send(t, x.person, "prepare", "", `{"action":"resume"}`); reply.Preview == nil || reply.Preview.Confirm == "Try again" {
+		t.Fatalf("%+v", reply)
 	}
 }

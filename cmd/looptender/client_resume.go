@@ -248,7 +248,7 @@ func clientResumeAnswering(ctx context.Context, directory, id, operation, ticket
 			if unknownErrorResume(checked, clientResumeByPerson(origin, caller)) != nil {
 				return fail("supervised_session")
 			}
-			if issue := asLimitRefusal(checked, asLimit, origin); issue != "" {
+			if issue := asLimitRefusal(checked, asLimit, origin, now().UTC()); issue != "" {
 				return fail(issue)
 			}
 			if resumeDeadlineRefusal(cfg, now().UTC()) != nil {
@@ -300,7 +300,7 @@ func clientResumeAnswering(ctx context.Context, directory, id, operation, ticket
 			if unknownErrorResume(checked, clientResumeByPerson(origin, caller)) != nil {
 				return fail("supervised_session")
 			}
-			if issue := asLimitRefusal(checked, asLimit, origin); issue != "" {
+			if issue := asLimitRefusal(checked, asLimit, origin, now().UTC()); issue != "" {
 				return fail(issue)
 			}
 			if expect != "" && !expectDigestMatches(controlDigest(checked), expect) {
@@ -340,6 +340,18 @@ func clientResumeAnswering(ctx context.Context, directory, id, operation, ticket
 			if a, aerr := control.LoadArchive(entry.StateDir); (a != nil || aerr != nil) && !f.Supervising() {
 				return fail("archived")
 			}
+			if settleLimitAnswer(entry.StateDir, *f, asLimit, at) != nil {
+				if asLimit != "" {
+					return fail(issueAnswerUnsaved)
+				}
+				return fail("new_episode_unconfirmed")
+			}
+			answered := asLimit != ""
+			defer func() {
+				if answered {
+					_ = state.DropLimitAnswer(entry.StateDir)
+				}
+			}()
 			if resumeEpisode(entry.StateDir, f.EpisodeHold, at, cfg.Loop.Errors.MaxReprompts, f.BriefHold...) != nil {
 				return fail("new_episode_unconfirmed")
 			}
@@ -349,13 +361,10 @@ func clientResumeAnswering(ctx context.Context, directory, id, operation, ticket
 			if r.progressRenewal, err = renewProgressLimit(cfg, *f, clientResumeByPerson(origin, caller), at); err != nil {
 				return fail("progress_limit_unrenewed")
 			}
-			if asLimit != "" && answerAsLimit(entry.StateDir, *f, asLimit, at) != nil {
-				return fail(issueAnswerUnsaved)
-			}
 			if f.Question != nil {
 				endedQuestion = f.Question.ID
 			}
-			newEpisode = clearForResume(f).NewEpisode
+			newEpisode, answered = clearForResume(f).NewEpisode, false
 			r.ControlSave = "unconfirmed"
 			return nil
 		}, func(f control.File, c *incident.ControlChange) {

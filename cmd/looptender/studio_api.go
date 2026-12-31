@@ -855,6 +855,8 @@ func studioWindowsOf(windows []accountuse.WindowUse, reported bool) []studioWind
 	return out
 }
 
+type studioSnapshotKind struct{ identifiers, remote bool }
+
 type studioSnapshotCached struct {
 	at   time.Time
 	body []byte
@@ -880,12 +882,12 @@ type studioAPI struct {
 	touch           func()
 
 	mu      sync.Mutex
-	cache   map[bool]studioSnapshotCached
+	cache   map[studioSnapshotKind]studioSnapshotCached
 	streams int
 }
 
 func newStudioAPI(reader *dockReader, refresh time.Duration, dir string) (*studioAPI, error) {
-	s := &studioAPI{reader: reader, refresh: refresh, dir: dir, skills: newStudioSkillSource(reader), schedules: newStudioScheduleSource(), cache: map[bool]studioSnapshotCached{}}
+	s := &studioAPI{reader: reader, refresh: refresh, dir: dir, skills: newStudioSkillSource(reader), schedules: newStudioScheduleSource(), cache: map[studioSnapshotKind]studioSnapshotCached{}}
 	if dir != "" {
 		root, err := os.OpenRoot(dir)
 		if err != nil {
@@ -907,21 +909,26 @@ func (s *studioAPI) forget() {
 		return
 	}
 	s.mu.Lock()
-	s.cache = map[bool]studioSnapshotCached{}
+	s.cache = map[studioSnapshotKind]studioSnapshotCached{}
 	s.mu.Unlock()
 }
 
 func (s *studioAPI) snapshot(ctx context.Context) ([]byte, error) {
-	return s.snapshotFor(ctx, false)
+	return s.snapshotOf(ctx, studioSnapshotKind{remote: true})
 }
 
 func (s *studioAPI) snapshotFor(ctx context.Context, identifiers bool) ([]byte, error) {
+	return s.snapshotOf(ctx, studioSnapshotKind{identifiers: identifiers})
+}
+
+func (s *studioAPI) snapshotOf(ctx context.Context, kind studioSnapshotKind) ([]byte, error) {
+	identifiers := kind.identifiers
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.cache == nil {
-		s.cache = map[bool]studioSnapshotCached{}
+		s.cache = map[studioSnapshotKind]studioSnapshotCached{}
 	}
-	if c, ok := s.cache[identifiers]; ok && c.body != nil && time.Since(c.at) < studioCacheFor {
+	if c, ok := s.cache[kind]; ok && c.body != nil && time.Since(c.at) < studioCacheFor {
 		return c.body, nil
 	}
 	rctx, cancel := context.WithTimeout(ctx, dockReadTimeout)
@@ -932,6 +939,9 @@ func (s *studioAPI) snapshotFor(ctx context.Context, identifiers bool) ([]byte, 
 	}
 	var buf bytes.Buffer
 	snap := buildStudioSnapshot(report, dockBuildLabel(version))
+	if kind.remote {
+		snap = withoutAsLimit(snap)
+	}
 	snap.Work = buildStudioWork(report, readStudioNativeLanes(s.reader.directory))
 	snap.Away = studioAwaySnapshot(identifiers)
 	if identifiers {
@@ -944,7 +954,7 @@ func (s *studioAPI) snapshotFor(ctx context.Context, identifiers bool) ([]byte, 
 		return nil, errors.New("studio snapshot exceeds its bound")
 	}
 	body := buf.Bytes()
-	s.cache[identifiers] = studioSnapshotCached{at: time.Now(), body: body}
+	s.cache[kind] = studioSnapshotCached{at: time.Now(), body: body}
 	return body, nil
 }
 
