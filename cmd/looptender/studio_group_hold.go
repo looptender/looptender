@@ -95,7 +95,9 @@ func studioGroupHoldReview(p panelPreview, items []panelGroupItem, summary strin
 			} else {
 				when += " " + line
 			}
-			details = append(details, txt(stopChangedMove), txt(stopChangedEarlier))
+			if slices.ContainsFunc(items, func(it panelGroupItem) bool { return it.Fits && it.configChanged && !it.targetChanged }) {
+				details = append(details, txt(stopChangedMove), txt(stopChangedEarlier))
+			}
 		}
 		p.Lines = []dockText{
 			txt(first + when + " This review cannot confirm that the sessions stopped."),
@@ -146,6 +148,8 @@ func studioGroupItemLine(it panelGroupItem, action string) string {
 	switch {
 	case it.endsTurn:
 		return name + panelGroupEndsReview
+	case it.targetChanged:
+		return name + panelGroupTargetReview
 	case it.configChanged:
 		return name + panelGroupUnendedReview
 	case it.loop.Observed || it.reach == supervise.StopOnlyChecks:

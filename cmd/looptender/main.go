@@ -697,6 +697,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 				e.errf("the controls of this loop are a local control record in its state folder on record (%s), which cannot be read or was made for another configuration.", recorded.Loop.StateDir)
 				return saveOutside()
 			}
+			if dir, apart := registeredApartFrom(recorded); hold && apart {
+				e.errf(registeredApart, recorded.Loop.StateDir, dir)
+				return saveOutside()
+			}
 			e.errf("%s", why)
 			cfg, err = recorded, nil
 		} else if r := loadConfigRecord(*f.cfgPath); r != nil && r.unreadable && hold {
@@ -737,7 +741,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			if *f.note != "" || *f.dryRun || *f.lanes || *f.dropQueued || *f.immediately || len(positional) != 0 {
 				return exitUsage
 			}
-			if code := localHoldResult(e, req); code == exitOK || !holdOutsideControls(e, cfg.Path(), cfg, cmd, "", false, false) {
+			also := alsoHoldOutside(e, cfg, cmd, "", false, false)
+			if code := localHoldResult(e, req); code == exitOK && !also {
+				return exitFailed
+			} else if code == exitOK || !holdOutsideControls(e, cfg.Path(), cfg, cmd, "", false, false) {
 				return code
 			}
 			fmt.Fprintf(e.stdout, "%s saved\n", cmd)
@@ -749,6 +756,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if refuseOtherStateFolder(e, cfg, cmd) {
 			return exitFailed
 		}
+	}
+	also := !hold || alsoHoldOutside(e, cfg, cmd, *f.note, *f.lanes, *f.dropQueued)
+	saved := func(code int) int {
+		if code == exitOK && !also {
+			return exitFailed
+		}
+		return code
 	}
 	switch cmd {
 	case "validate":
@@ -793,7 +807,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return code
 	case "stop":
-		return stopCmd(e, cfg, *f.note, *f.lanes, *f.dropQueued, *f.immediately)
+		return saved(stopCmd(e, cfg, *f.note, *f.lanes, *f.dropQueued, *f.immediately))
 	case "archive":
 		if len(positional) != 0 || (*f.succeededBy != "" && *f.note != "") {
 			e.errf("usage: looptender archive [-c looptender.yaml] [--note TEXT | --succeeded-by NEW_CONFIG] [--json]")
@@ -841,7 +855,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if *f.awaitOnly {
 			return awaitOnlyResume(e, cfg, *f.note, *f.holdSince)
 		}
-		return controlCmd(e, cfg, cmd, *f.note, *f.takeOver, *f.keepStop)
+		return saved(controlCmd(e, cfg, cmd, *f.note, *f.takeOver, *f.keepStop))
 	case "session reset":
 		if *f.dryRun {
 			e.errf("session reset does not support --dry-run; no session reset")

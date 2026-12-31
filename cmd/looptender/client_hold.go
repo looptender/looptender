@@ -23,6 +23,7 @@ import (
 
 const (
 	controlLockIssue = "control_lock_not_a_file"
+	outsideSaveIssue = "outside_save_failed"
 	controlLockFix   = "Something other than a file is in place of control.lock in the loop's state folder, and looptender could not move it aside. Remove it, then try again: looptender makes a new one."
 )
 
@@ -41,6 +42,8 @@ type clientHoldReport struct {
 	Warnings       []string        `json:"warnings,omitempty"`
 	stop           stopNowResult
 	stopErr        error
+	alsoOutside    string
+	outsideErr     error
 	command        string
 }
 
@@ -112,10 +115,19 @@ func clientHoldCommand(e env, args []string) int {
 			for _, line := range stopChangedLines(r.Lanes != nil, r.TurnAsked, r.TurnEnded) {
 				fmt.Fprintln(e.stdout, line)
 			}
+		case r.ControlSave == "confirmed" && r.LeftBecause == targetChangedReason:
+			fmt.Fprintln(e.stdout, stopTargetLine)
+			fmt.Fprintln(e.stdout, stopTargetEndIt)
 		case r.ControlSave == "confirmed" && r.LeftBecause != "":
 			fmt.Fprintf(e.stdout, "Stop saved and left to the loop's checks: %s.\n", r.LeftBecause)
 		case r.ControlSave == "confirmed":
 			fmt.Fprintln(e.stdout, "Hold saved; provider action is not confirmed. Inspect status before another action.")
+		}
+		if r.alsoOutside != "" {
+			fmt.Fprintf(e.stdout, registeredOnlyText+"\n", r.Operation, r.alsoOutside)
+		}
+		if r.outsideErr != nil {
+			fmt.Fprintf(e.stdout, registeredOnlyLost+"\n", r.Operation, r.outsideErr)
 		}
 		for _, w := range r.Warnings {
 			fmt.Fprintf(e.stdout, "warning: %s\n", stopWarningWords(w))
@@ -256,6 +268,14 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 			r.Issues = append(r.Issues, "stop_now_failed")
 		}
 	}
+	if err == nil && onlyRegistered(boundCfg) {
+		add := savedOutside(operation, "", opts.Lanes, opts.DropQueued)
+		add.Loop = bound.Loop
+		if _, r.alsoOutside, r.outsideErr = saveHoldForLater(ctx, bound.ConfigPath, add); r.outsideErr != nil {
+			r.ControlSave, r.alsoOutside = "unconfirmed", ""
+			r.Issues = append(r.Issues, outsideSaveIssue)
+		}
+	}
 	if err != nil && operation == "stop" && opts.Now && !opts.LeaveTurn && unusableCfg != nil {
 		r.TurnAsked, r.TurnEnded = endTurnWithoutControl(ctx, unusableCfg)
 	}
@@ -283,11 +303,17 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 				}
 			}
 		}
+		if r.LeftBecause == "" && stopCfg != nil && targetChanged(stopCfg) {
+			r.CarriedOut, r.LeftBecause = "saved_only", targetChangedReason
+			if opts.Now {
+				r.Issues = append(r.Issues, "stop_now_failed")
+			}
+		}
 		if opts.Lanes {
 			r.Lanes = &clientLanes{Requested: true}
 		}
 	}
-	if operation == "stop" && opts.Now && stopCfg != nil && r.ControlSave == "confirmed" && r.LeftBecause != configChangedReason {
+	if operation == "stop" && opts.Now && stopCfg != nil && r.ControlSave == "confirmed" && r.LeftBecause != configChangedReason && r.LeftBecause != targetChangedReason {
 		now, err := stopNow(ctx, stopCfg, stopNowWait, opts.CallerThread)
 		r.CarriedOut, r.LeftBecause, r.TurnAsked, r.TurnEnded = now.CarriedOut, now.Why, now.TurnAsked, now.TurnEnded
 		r.stop, r.stopErr = now, err

@@ -678,18 +678,26 @@ func telegramNoResume(ctl control.File, archived bool) string {
 func formatTelegramHoldOutcome(action string, r clientHoldReport, code int) (toast, summary string) {
 	if r.ControlSave == "confirmed" {
 		if action == telegram.ActionPause {
-			return "Paused", "Pause hold saved from Telegram. Provider action is not confirmed; send /status to inspect."
+			return "Paused", "Pause hold saved from Telegram. Provider action is not confirmed; send /status to inspect." + savedOutsideToo(r)
 		}
 		if r.TurnEnded {
-			return "Stopped", stopTurnEnded
+			return "Stopped", stopTurnEnded + savedOutsideToo(r)
 		}
 		if r.LeftBecause == configChangedReason {
-			return "Stop saved", strings.Join(stopChangedTurn(r.TurnAsked, false), " ")
+			return "Stop saved", strings.Join(stopChangedTurn(r.TurnAsked, false), " ") + savedOutsideToo(r)
+		}
+		if r.LeftBecause == targetChangedReason {
+			return "Stop saved", stopTargetLine + " " + stopTargetEndIt
+		}
+		if r.CarriedOut == "saved_only" {
+			return "Stop saved", stopLocalSaved + savedOutsideToo(r)
 		}
 		return "Stop saved", "Stop hold saved from Telegram and left to the loop's checks. Send /status to inspect."
 	}
 	for _, issue := range r.Issues {
 		switch issue {
+		case outsideSaveIssue:
+			return "Check the loop", "Hold saved in the state folder the loop registry names, but not outside it as well. Check the loop on the computer once its configuration loads."
 		case "observation_changed":
 			return "State changed; send /status", "Hold refused because loop controls changed since this status message was sent. Send /status to review fresh controls."
 		case "busy":

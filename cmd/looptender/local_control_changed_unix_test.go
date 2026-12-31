@@ -222,3 +222,77 @@ func TestASavedHoldLeavesTheLocalControlRecordOfAnotherConfiguration(t *testing.
 		t.Errorf("the record changed: %s %v", now, err)
 	}
 }
+
+func otherLocalLoop(t *testing.T) (a, b localFixture, reg string) {
+	t.Helper()
+	ownWritableHome(t)
+	a, b = localFixtureAt(t), localFixtureAt(t)
+	reg = filepath.Join(t.TempDir(), "registry")
+	t.Setenv(registryDirEnv, reg)
+	if _, err := registry.Add(reg, "other-loop", b.cfg, b.runtime); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.Add(reg, "example-loop", a.cfg, a.runtime); err != nil {
+		t.Fatal(err)
+	}
+	return a, b, reg
+}
+
+func TestAHoldWithALocalControlRecordStaysWithTheLoopWhoseFileBecameALink(t *testing.T) {
+	for _, recorded := range []bool{true, false} {
+		for _, command := range []string{"stop", "pause", "client stop", "client pause"} {
+			name := command
+			if recorded {
+				name += " on record"
+			}
+			t.Run(name, func(t *testing.T) {
+				a, b, reg := otherLocalLoop(t)
+				if recorded {
+					recordedBeforeAnEdit(t, a.cfg, a.runtime, configChangedNote)
+				}
+				if err := os.Rename(a.cfg, a.cfg+".own"); err != nil {
+					t.Fatal(err)
+				}
+				leadTo(t, a.cfg, b.cfg)
+				operation, client := strings.CutPrefix(command, "client ")
+				if client {
+					entries, err := registry.Load(reg)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if r, code := applyClientHold(context.Background(), reg, entries.Entries[1].ID, operation); code != exitOK || r.ControlSave != "confirmed" {
+						t.Errorf("%d %+v", code, r)
+					}
+				} else {
+					localInvoke(t, exitOK, operation, "-c", a.cfg)
+				}
+				if raw, err := os.ReadFile(filepath.Join(b.runtime, control.FileName)); err != nil || !bytes.Equal(raw, b.wire) {
+					t.Errorf("the other loop's control record was changed: %v", err)
+				}
+				if got := localGates(t, a); !keptOutside(t, a.cfg) && got.Stop != (operation == "stop") && got.Paused != (operation == "pause") {
+					t.Errorf("not saved: %+v", got)
+				}
+			})
+		}
+	}
+}
+
+func TestALocalControlRecordOfAnotherFolderIsNotMatchedByTheRegistration(t *testing.T) {
+	a, b := localFixtureAt(t), localFixtureAt(t)
+	write(t, filepath.Join(a.runtime, control.FileName), strings.ReplaceAll(string(a.wire), a.cfg, b.cfg), 0o600)
+	cfg := mustLoad(t, a.cfg)
+	for _, c := range []struct {
+		entry registry.Entry
+		want  bool
+	}{
+		{registry.Entry{ConfigPath: a.cfg, StateDir: a.runtime}, true},
+		{registry.Entry{ConfigPath: a.cfg, StateDir: b.runtime}, false},
+		{registry.Entry{ConfigPath: b.cfg, StateDir: a.runtime}, false},
+		{registry.Entry{}, false},
+	} {
+		req, local := configuredLocalHold(cfg, "stop", c.entry)
+		if !local || (req.check != nil) != c.want {
+			t.Errorf("%+v: %v %v", c.entry, local, req.check != nil)
+		}
+	}
+}

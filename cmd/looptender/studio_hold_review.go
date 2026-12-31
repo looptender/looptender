@@ -41,6 +41,8 @@ func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach super
 			p.Lines[0] = txt(stopTurnEnds)
 		}
 		details = append(details, txt(stopChangedMove), txt(stopChangedEarlier))
+	case p.Action == "stop" && p.targetChanged:
+		p.Lines = []dockText{txt(stopTargetLine), txt(stopTargetEndIt)}
 	case p.Action == "stop":
 		p.Lines = []dockText{
 			txt(studioStopEffect(reach, l.dockLoop, stopNow, now)),
