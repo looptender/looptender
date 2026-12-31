@@ -185,6 +185,14 @@ the setup (below); `tick` and `daemon` then supervise it like any loop.
 `looptender init --agent sessionpipe` writes the same configuration for you
 and prints the sink line with your path.
 
+`--interval` sets how often it checks (`loop.daemon.interval`, `10s` at the
+least); setup prints the interval it wrote. Before this change the flag was
+accepted and dropped, so the loop checked every 5 minutes whatever it was
+given. The flags that only shape sends (`--wake-every`, `--stall-after`,
+`--backoff`, `--max-nudges`, `--max-reprompts`, `--max-sends`) are refused,
+as `--task` is, instead of being dropped: setup writes a loop that sends
+nothing.
+
 ### What it reads
 
 The sink writes every session's events on this computer. looptender keeps the
@@ -513,6 +521,12 @@ loop:
 `doctor` runs only `sessionpipe --version`, `sessionpipe status --json`, `sessionpipe ask status` (with `send: wake_only`), and `sessionpipe pool --json` (for `claude-code` targets), and prints none of their raw outputs, account names or emails, the events file's path, or anything in it. The checks
 run in setup order, and the last, `next`, names the first one that failed
 (an error before a warning) with its next step, or says every check passed:
+
+Two of doctor's general checks do not apply to an observed loop and no longer
+warn on one. `routes.single` is left out: an observed loop has no routes and
+can have none. `network.check` passes without making the request on a loop
+that sends nothing, and says it was not tested; with `send: wake_only` the
+check is made as on any loop, since a wake waits for it.
 
 | Check | Fails when |
 | --- | --- |
