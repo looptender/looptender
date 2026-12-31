@@ -162,6 +162,18 @@ func startLaunched(e env, executable, path string, cfg *config.Config, allowShar
 	if !found {
 		return 0, false
 	}
+	again := []string{"start", "--background", "-c", path}
+	if allowShare {
+		again = append(again, "--allow-second-loop")
+	}
+	folders := agentWritableFolders(cfg)
+	if err := launchPathError(folders, executable, again...); err != nil {
+		e.errf("start refused, nothing changed: %v", err)
+		return exitFailed, true
+	}
+	if !folders.project {
+		e.errf("start: warning: %s %s", serviceNoProject, serviceNoProjectFix)
+	}
 	for path, b := range plan.Files {
 		if os.WriteFile(path, b, 0o600) != nil {
 			removeLaunchFiles(plan)

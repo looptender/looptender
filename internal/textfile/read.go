@@ -42,6 +42,34 @@ func ReadPrivateRegularNoFollow(path string, maxBytes int64) ([]byte, os.FileInf
 	return readRegularInfoChecked(path, maxBytes, openRegularNoFollow, &privateReadChecks{os.Lstat, os.SameFile})
 }
 
+func CopyRegularNoFollow(to io.Writer, path string, maxBytes int64) (info os.FileInfo, err error) {
+	if maxBytes <= 0 {
+		return nil, ErrInvalidLimit
+	}
+	f, err := openRegularNoFollow(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err = f.Stat()
+	switch {
+	case err != nil || info == nil:
+		return nil, ErrStat
+	case !info.Mode().IsRegular():
+		return nil, ErrNotRegular
+	case info.Size() > maxBytes:
+		return nil, ErrTooLarge
+	}
+	n, err := io.Copy(to, io.LimitReader(f, maxBytes))
+	if err != nil {
+		return nil, ErrRead
+	}
+	if n != info.Size() {
+		return nil, ErrChanged
+	}
+	return info, nil
+}
+
 type privateReadChecks struct {
 	lstat    func(string) (os.FileInfo, error)
 	sameFile func(os.FileInfo, os.FileInfo) bool
