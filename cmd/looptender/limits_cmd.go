@@ -297,6 +297,9 @@ func limitsWhen(now, at time.Time) string {
 
 func limitsRouteText(r limitPlanRoute, now time.Time) string {
 	parts := []string{firstNonEmptyText(r.words(), "a step with no name"), "runs in: " + r.RunsIn.Text}
+	if r.Effort == "" && r.EffortText != "" {
+		parts = append(parts, r.EffortText)
+	}
 	switch r.AccountLabel {
 	case limitsAccountChosenBB:
 		parts = append(parts, "account chosen by BB")

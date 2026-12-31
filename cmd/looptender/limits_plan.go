@@ -137,6 +137,7 @@ type limitPlanRoute struct {
 	Model          string           `json:"model,omitempty"`
 	ModelName      string           `json:"modelName,omitempty"`
 	Effort         string           `json:"effort,omitempty"`
+	EffortText     string           `json:"effortText,omitempty"`
 	AccountLabel   string           `json:"accountLabel"`
 	AccountBy      string           `json:"accountBy"`
 	AccountHandle  string           `json:"accountHandle,omitempty"`
@@ -618,6 +619,10 @@ func (w *limitsPlanWorld) route(x limitPlanFacts, c config.Candidate, own config
 		}
 	}
 	r := limitPlanRoute{RunsIn: limitsPlaceOf(c.Agent), Provider: c.Provider, ProviderName: studioProviderName(c.Provider), Model: clip(c.Model(), dockMaxText), ModelName: limitsModelName(clip(c.Model(), dockMaxText)), Effort: dockEffort(c.Agent)}
+	r.EffortText = r.Effort
+	if r.Effort == "" && c.Process == nil && c.Sessionpipe == nil {
+		r.EffortText = "its default effort"
+	}
 	card := ""
 	r.AccountLabel, r.AccountBy, card = w.account(x, c.Agent, current)
 	if w.opts.identifiers && card != "" && w.catalog != nil {
@@ -1161,12 +1166,37 @@ func (w *limitsPlanWorld) history(x limitPlanFacts) (string, []limitPlanEvent) {
 	return "known", out
 }
 
-func limitsLoopSummary(x limitPlanFacts, l limitPlanLoop) string {
-	from := limitsWords(l.Now.ProviderName)
-	if from == "" {
-		from = "usage"
+var limitsPassedOverWhy = map[string]string{
+	limitsGapNeverChecked: "never checked",
+	limitsGapCheckFailed:  "its last check failed",
+	limitsGapCheckOld:     "its last check is too old",
+	limitsGapAccountHeld:  "its account is on hold",
+	limitsGapCapSpent:     "no new conversations are left",
+	limitsReasonSpacing:   "too soon after the last new conversation",
+}
+
+func limitsPassedOver(steps []limitPlanStep, next int) string {
+	var out []string
+	for _, s := range steps {
+		if s.Rank < next && !s.Ready {
+			out = append(out, fmt.Sprintf("step %d is skipped (%s)", s.Rank, firstNonEmptyText(limitsPassedOverWhy[s.Reason.Code], "not ready")))
+		}
 	}
-	head := "At a " + from + " limit: "
+	if len(out) == 0 {
+		return ""
+	}
+	return strings.Join(out, ", ") + ", and "
+}
+
+func limitsLimitOwner(r limitPlanRoute) string {
+	if studioCanonicalProvider(r.Provider) == "claude-code" {
+		return observedProviderName("claude-code")
+	}
+	return firstNonEmptyText(r.ProviderName, "usage")
+}
+
+func limitsLoopSummary(x limitPlanFacts, l limitPlanLoop) string {
+	head := "At a " + limitsWords(limitsLimitOwner(l.Now.limitPlanRoute), "limit: ")
 	if config.ObservedOnly(x.cfg.Loop.Adapter) {
 		return head + "nothing moves. Looptender can see this session but cannot move it."
 	}
@@ -1184,7 +1214,7 @@ func limitsLoopSummary(x limitPlanFacts, l limitPlanLoop) string {
 				continue
 			}
 			where := map[string]string{limitsKindSame: "in the same conversation", limitsKindNew: "in a new conversation", limitsKindOther: "in another existing conversation", limitsKindHeadless: "in a session of its own, starting from a brief", limitsKindCommand: "through its command"}[s.Kind]
-			text := head + s.words() + " takes over " + where + ". " + s.Reason.Text
+			text := head + limitsPassedOver(l.Steps, s.Rank) + s.words() + " takes over " + where + ". " + s.Reason.Text
 			if x.next.Why == decide.AtLimitWhyHandoffOff {
 				text += " It moves only early; at the limit itself moving on is off."
 			}
