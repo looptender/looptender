@@ -108,7 +108,7 @@ type noParents struct{}
 func (noParents) parent(int) (int, int, error)  { return 0, os.Getuid(), nil }
 func (noParents) environ(int) ([]string, error) { return nil, nil }
 
-func newCursorJourney(t *testing.T) *cursorJourney {
+func fromAPersonsTerminal(t *testing.T) {
 	t.Helper()
 	for _, name := range completionMarkers {
 		t.Setenv(name, "unset-by-test")
@@ -117,6 +117,11 @@ func newCursorJourney(t *testing.T) *cursorJourney {
 	old := replyChain
 	replyChain = noParents{}
 	t.Cleanup(func() { replyChain = old })
+}
+
+func newCursorJourney(t *testing.T) *cursorJourney {
+	t.Helper()
+	fromAPersonsTerminal(t)
 	root := filepath.Join(t.TempDir(), "café-项目")
 	if err := os.Mkdir(root, 0700); err != nil {
 		t.Fatal(err)
