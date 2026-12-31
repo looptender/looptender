@@ -2309,7 +2309,7 @@ func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued
 	if cmd == "stop" || cmd == "pause" {
 		own, err := holdFolder(cfg)
 		if err != nil {
-			e.errf("the %s was not saved: %v", cmd, err)
+			e.errf("%s", holdRefusal(err))
 			return exitFailed
 		}
 		updateControl, folder = updateHoldFromAnnotated, own
@@ -2437,7 +2437,11 @@ func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued
 			}
 			return reportLockDenied(e, cmd, "control lock")
 		}
-		e.errf("%v", err)
+		if cmd == "stop" || cmd == "pause" {
+			e.errf("%s", holdRefusal(err))
+		} else {
+			e.errf("%v", err)
+		}
 		if errors.Is(err, lock.ErrHeld) {
 			return exitSkipped
 		}
