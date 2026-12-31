@@ -91,7 +91,7 @@ Background mode survives the launching terminal closing. It does not install a u
 
 ### The account router's service
 
-Subscription switching at a limit runs as two background processes of the same looptender binary, the router and its front, registered with launchd (macOS) or systemd (Linux) as user services, separate from any loop's service. Turning the "Switch subscriptions at a limit" switch on in Studio installs them the first time, and repairs them when they are broken, as a step of the same person-confirmed review; `looptender router service install` does the same from a terminal. The service manager owns them, so they keep running when BB or Studio quits or restarts. On macOS they end at logout and are set up to start again at the next login; a restart with this setup has not been checked on a real Mac. While the front is not running, sessions pointed at it get "connection refused". After 30 seconds of that, a running supervisor or the menu points those settings back at the provider, so sessions go direct on their own login and are not switched until a person turns switching on again; with neither running, run `looptender router off` to send them direct ([the pointer check](design/router.md#the-pointer-check-as-built)). `looptender router status` and `doctor` only report: they say which it is, name `looptender router off`, and give the command that loads the services again when the service is not loaded. They also say when the front on this router's port belongs to another router folder, or when that is unknown, for example until a front from before an upgrade restarts ([whose front answers](design/router.md#whose-front-answers-on-the-port)). `looptender install` never registers them. Turning the switch off leaves them installed and idle; `looptender router service status` shows them and `looptender router service remove` takes them away. [Turning it on](design/router.md#turning-it-on-as-built).
+Subscription switching at a limit runs as two background processes of the same looptender binary, the router and its front, registered with launchd (macOS) or systemd (Linux) as user services, separate from any loop's service. Turning the "Switch subscriptions at a limit" switch on in Studio installs them the first time, and repairs them when they are broken, as a step of the same person-confirmed review; `looptender router service install` does the same from a terminal. The service manager owns them, so they keep running when BB or Studio quits or restarts. On macOS they end at logout and are set up to start again at the next login; a restart with this setup has not been checked on a real Mac. While the front is not running, sessions pointed at it get "connection refused". After 30 seconds of that, a running supervisor or the menu points those settings back at the provider, so sessions go direct on their own login and are not switched until a person turns switching on again; with neither running, run `looptender router off` to send them direct ([the pointer check](design/router.md#the-pointer-check-as-built)). `looptender router status` and `doctor` only report: they say which it is, name `looptender router off`, and give the command that loads the services again when the service is not loaded. The front proves itself with a certificate made on this device and kept in the router's folder, and pointed sessions refuse any other. The same commands say when the service was set up without TLS, and a running supervisor or the menu points settings that still use it back at the provider; turn switching off and on again in Studio to set it up with its certificate, or run `looptender router off`, `looptender router service install` and `looptender router on`. If a session that was already running then reports a dropped connection and names `ANTHROPIC_BASE_URL`, try its turn again once switching is on, or restart it. `router status` and `doctor` also say when the port is held by something else ([whose front answers](design/router.md#whose-front-answers-on-the-port)). `looptender install` never registers them. Turning the switch off leaves them installed and idle; `looptender router service status` shows them and `looptender router service remove` takes them away. [Turning it on](design/router.md#turning-it-on-as-built).
 
 ### A start from a sandboxed agent shell is refused
 
@@ -185,7 +185,7 @@ Nothing is reported, sent, held or moved because of it, and no decision reads it
 
 ### When the configuration file is unavailable
 
-Stop a loop and its daemon or service before renaming or moving its configuration file. Update the service or scheduler's path before starting supervision again.
+Stop a loop and its daemon or service before renaming or moving its configuration file. To move it to another folder, use [`looptender config move`](configuration.md#moving-a-configuration), which copies it and keeps the old file. Update the service or scheduler's path before starting supervision again.
 
 A running daemon retains its last successfully loaded configuration. If a source file is absent, unreadable or no longer a regular file, it may use that configuration **only to carry out a saved stop**. It cannot observe for an ordinary check, send a continue, probe a route or hand off from it. At least one previously present source must be unavailable, and every other readable source must still match the saved snapshot. A changed readable primary cannot qualify because its old fallback file disappeared. A readable file with invalid content, including one over the size limit, does not qualify. Eligibility is checked again under the tick lock immediately before using the retained configuration; a restored source requires a normal reload. The tick lock, ownership lease, transfer binding and shared session claim still apply. A session reused by hand without another loop claiming it can therefore be stopped; the daemon cannot discover a new target in a file it cannot read.
 
@@ -1477,6 +1477,7 @@ It refuses, and changes nothing:
 - while a turn is running on that target (wait for it, or `looptender stop` and let a check stop it);
 - while a check is running (exit code 75; try again);
 - from a BB thread that does not own the loop, as for the other control commands;
+- from the loop's own supervised session (a process the loop's supervisor started, which carries its marker) and from the BB thread the loop is supervising, with exit code 2: a session reset is a person's step. Any other caller is allowed and recorded. This is a cooperative check, as for clearing a hold, not proof of a person;
 - for a BB thread or process target, whose conversation looptender does not own; for a Grok Build target, whose runner keeps its own session rule; and for a defined agent without `exact_resume`, whose every turn already starts a new conversation.
 
 Reset owns the existing exclusive turn lock from its status sample through fence publication and session deletion, including before the first turn. Observe rechecks the sampled generation before saving a reported session. Send retains the same guard through session-derived arguments and setup, releasing it at the protocol 3 handoff before waiting for its wrapper. Contention refuses reset without waiting; a short competing observation may make the target appear busy. Provider limit queries happen outside these guards. Ordinary same-loop CLI commands also serialize under the tick lock; these runner guards do not authorize another loop or caller to reset the target.
@@ -3303,25 +3304,40 @@ these records; no installed daemon, live provider or release rollout is claimed.
 
 ## BB successor thread titles
 
-When an opted-in `bb.new_thread` handoff creates a coordinator, the BB adapter
-reads only that coordinator's explicitly continued source with `bb thread show
-<source> --json`. Existing blocked-lane replacement uses the same naming step
-for each eligible lane it is already about to replace. No naming pass discovers
-or creates additional conversations.
+A thread that an opted-in `bb.new_thread` handoff creates is titled
+`<name> · continued <token>`, for example
+`Example Notes · Coordinator (Claude Code) · continued 0a1b2c3d`. The name is
+the first of these that exists:
 
-A useful `thread.title` becomes `From “<source title>” · keepgoing: <loop>
-(continued, <token>)`; lane successors retain `lane` in the loop-based suffix.
-If the title is absent or generic continuation scaffolding, the adapter tries
-`thread.titleFallback`. Empty, malformed, mismatched or unavailable metadata
-keeps the loop-based title. Only these structured display fields are read for
-naming: no messages, transcript text, task files or title-generation service.
-A display title never decides whether to wake, hold, retry or hand off.
+1. the loop's shown name, when a person set it or it was inherited from an
+   earlier loop's set name;
+2. the title of the thread being continued, read with `bb thread show <source>
+   --json` (`thread.title`, then `thread.titleFallback`);
+3. the loop's recorded shown name, and without one its ID.
 
-The quoted name describes the source, including any model label someone put
-there. The successor's provider, model, effort and permissions still come from
-the configured route, not from its title. Source names are bounded to 120 Unicode
-characters and control characters are rejected. A later handoff carries the
-quoted task name forward without nesting the generated wrapper.
+The provider the loop leaves is not carried over. A name that follows the
+[coordinator rule](glossary.md#names) is written with the provider of the new
+thread. Any other name loses a provider or model at its end, such as "(Codex)",
+and gains none. A provider that is part of a project's own name stays. An ID
+used for want of any name is used as it is, with any provider an old ID holds.
+
+A successor lane is titled the same way from the title of the lane it replaces,
+or, without a usable one, `<loop's shown name> · lane · continued <token>`. No
+naming pass discovers or creates additional conversations.
+
+Generic scaffolding such as `Continue from ...`, and empty, malformed,
+mismatched or unavailable metadata, is not used as a name. Only these structured
+display fields are read for naming: no messages, transcript text, task files or
+title-generation service. A display title never decides whether to wake, hold,
+retry or hand off.
+
+The successor's provider, model, effort and permissions come from the
+configured route, not from its title. Source names are bounded to 120 Unicode
+characters and control characters are rejected. A later handoff uses the name
+without the earlier ending, so endings do not add up. Where a loop is shown by
+its thread's title, the ending is left out too. Through v0.6.0 the title was
+`From “<source title>” · keepgoing: <loop ID> (continued, <token>)`; it is read
+the same way, and such a loop is shown by its source title.
 
 The exact final title and random recovery token are saved in the existing
 creation intent before spawn. Uncertain creation continues to use that saved

@@ -81,6 +81,8 @@ smolvm machine exec --name example-machine -- as-user sh -c '
 
 `service status` should show `boot start: ok` and `service health: ok`.
 
+To give the machine a graphical desktop that an agent can use and you can watch and record, see [A desktop in a smolvm machine](smolvm-desktop.md).
+
 ## The connectivity check
 
 **Without this step the loop sends nothing.** Before a wake, Looptender checks that the network is up by asking `https://api.github.com/zen`. A machine with an allow list cannot reach it, so the loop waits at "network down; waiting for connectivity". `doctor` names this as a `network.check` warning.

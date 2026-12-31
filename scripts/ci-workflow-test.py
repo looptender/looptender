@@ -352,6 +352,7 @@ def validate_swift_cache_save(text):
 
 LATER_TRIES = (('checks', 'checks-second', 'second'), ('checks-second', 'checks-third', 'third'))
 PREVIEW = "${{ inputs.base && 'Scope preview - ' || '' }}"
+GATE_NAME = '''    name: "${{ inputs.base && 'Scope preview - ' || needs.plan.outputs.light == 'true' && 'Draft light run - ' || '' }}Build and test (${{ matrix.os }})"\n'''
 READ_ONLY = '    permissions:\n      contents: read\n      actions: read\n'
 
 
@@ -435,6 +436,8 @@ def validate(text):
     assert gate and 'if: ${{ !cancelled() }}' in gate[1], 'the required name must gate on every job'
     assert 'fail-fast: false' in gate[1], 'a failing gate must not cancel the other'
     assert 'Build and test (${{ matrix.os }})' in gate[1], 'branch protection requires this name'
+    assert GATE_NAME in gate[1], 'a light run must report its gates under another name than the required ones'
+    assert '      light: ${{ steps.plan.outputs.light }}\n' in text, 'the gate names need the plan to say whether the run is light'
     systems = re.search(r'^        os: \[([^\]]+)\]$', gate[1], re.M)
     assert systems and GATE.GATES == tuple(f'Build and test ({system})' for system in systems[1].split(', ')), 'ci-gate.py GATES must be the names of the gate jobs'
     assert f'    name: {GATE.PLAN}\n' in dict(workflow_jobs(text))['plan'], 'ci-gate.py PLAN must be the name of the plan job'
@@ -832,6 +835,15 @@ class WorkflowTests(unittest.TestCase):
                          ('synchronize, reopened, ready_for_review]', 'synchronize, reopened]')):
             with self.subTest(old=old[:40]), self.assertRaises(AssertionError):
                 validate(WORKFLOW.replace(old, new, 1))
+
+    def test_a_light_run_that_reports_the_required_names_is_rejected(self):
+        for old, new in (("needs.plan.outputs.light == 'true' && 'Draft light run - ' || ", ''),
+                         ("needs.plan.outputs.light == 'true'", "needs.plan.outputs.light == 'false'"),
+                         ('      light: ${{ steps.plan.outputs.light }}\n', '')):
+            with self.subTest(old=old[:40]):
+                self.assertEqual(WORKFLOW.count(old), 1)
+                with self.assertRaises(AssertionError):
+                    validate(WORKFLOW.replace(old, new, 1))
 
     def test_a_matrix_without_fail_fast_false_is_rejected(self):
         for job in ('race', 'checks'):

@@ -362,6 +362,9 @@ func lanesSpawnCommand(e env, args []string) int {
 		e.errf("usage: looptender lanes spawn -c CONFIG --id ID --route ROUTE --repo DIR --base REF --branch NAME --prompt-file FILE")
 		return exitUsage
 	}
+	if refuseChangedConfig(e, cfg, "lanes spawn") {
+		return exitFailed
+	}
 	if err := lanesSpawnCaller(cfg); err != nil {
 		e.errf("lanes spawn refused, nothing started: %v", err)
 		return exitFailed

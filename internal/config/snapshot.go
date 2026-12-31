@@ -94,6 +94,15 @@ func (c *Config) SourcesUnavailable() bool {
 	return unavailable
 }
 
+func (c *Config) SourceSum(path string) (string, bool) {
+	for _, s := range []sourceSnapshot{c.source, fallbackSource(c), c.routesSource} {
+		if s.path != "" && s.path == path && !s.absent {
+			return fmt.Sprintf("%x", s.sum), true
+		}
+	}
+	return "", false
+}
+
 func (c *Config) Path() string { return c.source.path }
 
 func (c *Config) SourcesDigest() string {
