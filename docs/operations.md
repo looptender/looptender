@@ -1466,6 +1466,7 @@ It refuses, and changes nothing:
 - while a turn is running on that target (wait for it, or `looptender stop` and let a check stop it);
 - while a check is running (exit code 75; try again);
 - from a BB thread that does not own the loop, as for the other control commands;
+- from the loop's own supervised session (a process the loop's supervisor started, which carries its marker) and from the BB thread the loop is supervising, with exit code 2: a session reset is a person's step. Any other caller is allowed and recorded. This is a cooperative check, as for clearing a hold, not proof of a person;
 - for a BB thread or process target, whose conversation looptender does not own; for a Grok Build target, whose runner keeps its own session rule; and for a defined agent without `exact_resume`, whose every turn already starts a new conversation.
 
 Reset owns the existing exclusive turn lock from its status sample through fence publication and session deletion, including before the first turn. Observe rechecks the sampled generation before saving a reported session. Send retains the same guard through session-derived arguments and setup, releasing it at the protocol 3 handoff before waiting for its wrapper. Contention refuses reset without waiting; a short competing observation may make the target appear busy. Provider limit queries happen outside these guards. Ordinary same-loop CLI commands also serialize under the tick lock; these runner guards do not authorize another loop or caller to reset the target.
