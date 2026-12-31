@@ -80,19 +80,15 @@ func (l Lane) freshTurn(at time.Time) bool {
 	return !at.IsZero() && !at.Before(l.lastStart()) && (len(l.Moves) == 0 || at.After(l.Moves[len(l.Moves)-1].Turn))
 }
 
-func UsageLimitFor(u state.UsageLimit, login string, resolve Resolver) (Limit, bool) {
-	source, model := u.MoveLogin, u.MoveModel
-	if resolve != nil {
-		if a, ok := resolve(u.Target); ok {
-			if source == "" {
-				source = MoveLogin(a)
-			}
-			if model == "" {
-				model = a.Model()
-			}
-		}
+func UsageLimitFor(u state.UsageLimit, provider, login string) (Limit, bool) {
+	if u.Provider != "" && provider != "" && u.Provider != provider || u.MoveLogin != "" && login != "" && u.MoveLogin != login {
+		return Limit{}, false
 	}
-	return WindowLimit(u.Window, model), source == "" || login == "" || login == source
+	scope := WindowLimit(u.Window, u.MoveModel)
+	if scope.Model == "" && len(scope.Families) == 0 {
+		scope.AllModels = true
+	}
+	return scope, true
 }
 
 func (f File) WithRecentLimits(dir string, resolve Resolver, now time.Time) File {
@@ -102,8 +98,9 @@ func (f File) WithRecentLimits(dir string, resolve Resolver, now time.Time) File
 			continue
 		}
 		a, ok := resolve(l.Route)
-		if !ok || a.Adapter != l.Adapter {
-			continue
+		var model string
+		if ok && a.Adapter == l.Adapter && l.MoveLogin != "" && MoveLogin(a) == l.MoveLogin {
+			model = a.Model()
 		}
 		turn := runner.Dir(TurnDir(dir, l.ID))
 		st, err := turn.Status()
@@ -119,7 +116,7 @@ func (f File) WithRecentLimits(dir string, resolve Resolver, now time.Time) File
 				id = spec.Read(st).Session
 			}
 		}
-		limit := turnLimit(st, l.Adapter, id, a.Model())
+		limit := turnLimit(st, l.Adapter, id, model)
 		if limit == nil {
 			continue
 		}
@@ -130,8 +127,8 @@ func (f File) WithRecentLimits(dir string, resolve Resolver, now time.Time) File
 		if l.SettledAt == nil {
 			f.Lanes[i].SettledAt = &now
 		}
-		if l.MoveLogin == "" {
-			f.Lanes[i].MoveLogin = MoveLogin(a)
+		if l.State == Running || model == "" || l.Adapter == "codex" {
+			limit.AllModels = true
 		}
 	}
 	return f

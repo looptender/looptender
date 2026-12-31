@@ -110,10 +110,12 @@ Version 4 of `native-lanes/lanes.json` adds five optional fields.
 
 - `moveSettings` is a digest of the route settings as applied to the lane.
   It includes the home folder and environment names. It excludes credential
-  values. A login, billing or endpoint override that the route does not set
-  rules out the move at spawn and again at resume.
-  A changed route, missing digest or login folder inherited from the
-  environment leaves the lane held. The digest checks configuration only.
+  values and their hashes. An endpoint for the provider in the route or
+  loop environment rules out a move, even if both steps set it. An
+  inherited login or billing override outside the route also rules it out.
+  The digest detects changes to names and folders. It cannot detect a
+  change to another environment value under the same name. A missing
+  digest or inherited login folder leaves the lane held.
   A build that adds a field to these settings can change the digest too.
   In that case waiting lanes hold. It cannot detect a person changing the login inside the same folder.
 - `limit` identifies a failed turn by the runner's start time within this

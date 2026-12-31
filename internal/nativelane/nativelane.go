@@ -121,7 +121,7 @@ func (f File) Provider() string {
 
 func (f File) recordVersion() int {
 	for _, l := range f.Lanes {
-		if l.MoveSettings != "" || l.Limit != nil || len(l.Moves) > 0 {
+		if l.MoveLogin != "" || l.MoveSettings != "" || l.Limit != nil || len(l.Moves) > 0 {
 			return VersionWithMoves
 		}
 	}

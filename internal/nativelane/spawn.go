@@ -35,7 +35,6 @@ var ErrDisabled = errors.New("native lanes: not enabled for this loop; a person 
 type Request struct {
 	RecordMoveSettings bool
 	MoveClock          func() time.Time
-	ResolveMoveRoute   Resolver
 	StateDir           string
 	Loop               string
 	ID                 string

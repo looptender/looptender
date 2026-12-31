@@ -68,7 +68,7 @@ func reserveMove(expected Lane, from config.Agent, to Request, setting string, n
 				if !u.ResetsAt.After(now) {
 					continue
 				}
-				blocked, applies := UsageLimitFor(u, l.MoveLogin, to.ResolveMoveRoute)
+				blocked, applies := UsageLimitFor(u, RouteProvider(from), l.MoveLogin)
 				if applies && (u.Target == to.Route || blocked.Covers(plan.Agent.Model()) || decide.SameModel(blocked.Model, plan.Agent.Model())) {
 					return false, ErrMoveHeld
 				}
