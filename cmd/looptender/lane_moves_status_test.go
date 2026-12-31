@@ -147,6 +147,37 @@ func TestStatusKeepsLanesForAPersonWhateverElseIsTrue(t *testing.T) {
 	}
 }
 
+func TestStatusSaysUntilWhenLanesWaitForTheWholeLogin(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	l := config.Loop{Agent: config.Agent{Adapter: "bb", Provider: "claude-code", BB: &config.BB{Thread: "thr_example", Model: "example-large"}}, Errors: config.ErrorRules{FailoverOn: []string{"rate_limit"}},
+		SwitchBack: config.SwitchBack{RetryEvery: config.Duration{Duration: 30 * time.Minute}}}
+	fb := &config.Fallbacks{Candidates: []config.Candidate{{ID: "small", Agent: config.Agent{Adapter: "bb", Provider: "claude-code", BB: &config.BB{Thread: "thr_example", SwitchInPlace: true, Model: "example-small", Lanes: config.LanesSame}}}}}
+	limit := state.LoginLimit{Provider: "claude-code", Window: decide.LimitWindow{Key: "five_hour"}, SeenAt: now.Add(-10 * time.Minute)}
+	known, other := limit, limit
+	known.ResetsAt, other.Provider = now.Add(2*time.Hour), "example-other"
+	for name, c := range map[string]struct {
+		limit state.LoginLimit
+		at    time.Time
+		want  string
+	}{
+		"a reset":          {known, now, "lanes wait until 2030-01-01T14:00:00Z (its reset), because the whole claude-code login is at its 5-hour limit, as a lane's log showed at 2030-01-01T11:50:00Z; sooner if a newer turn on it finishes"},
+		"no reset":         {limit, now, "lanes wait until 2030-01-01T12:20:00Z (no reset was reported, so lanes are tried again then)"},
+		"past its reset":   {known, now.Add(2 * time.Hour), ""},
+		"another provider": {other, now, ""},
+	} {
+		rec := &state.LaneMoves{Logins: []state.LoginLimit{c.limit}}
+		var out bytes.Buffer
+		s := describeLaneMoves(l, fb, rec, nil, c.at)
+		printLaneMoves(&out, s)
+		if (len(s.LoginLimits) == 1) != (c.want != "") || !strings.Contains(out.String(), c.want) || strings.Contains(out.String(), "lanes wait until") != (c.want != "") {
+			t.Errorf("%s: %+v\n%s", name, s.LoginLimits, out.String())
+		}
+		if describeLaneMoves(l, &config.Fallbacks{}, rec, nil, c.at) != nil {
+			t.Errorf("%s: shown with moves off", name)
+		}
+	}
+}
+
 func TestThePlanSaysThatLanesMoveWithTheStep(t *testing.T) {
 	l := config.Loop{Agent: config.Agent{Adapter: "bb", Provider: "claude-code", BB: &config.BB{Thread: "thr_example", Model: "example-large"}}, Errors: config.ErrorRules{FailoverOn: []string{"rate_limit"}}}
 	c := config.Candidate{ID: "small", Agent: config.Agent{Adapter: "bb", Provider: "claude-code", BB: &config.BB{Thread: "thr_example", SwitchInPlace: true, Model: "example-small", Lanes: config.LanesSame}}}

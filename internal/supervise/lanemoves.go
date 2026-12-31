@@ -175,7 +175,12 @@ func (t *tick) moveLanes(a adapter.Adapter, agent config.Agent, obs decide.Obser
 		due = nil
 	}
 	due = due[:min(len(due), t.loop.BB.LanesPerCheck())]
-	for _, l := range t.readLanes(m, due, ids) {
+	t.loginStillLimited(m, key, obs, len(due) > 0)
+	read := t.readLanes(m, due, ids)
+	if !t.saveLaneMoves() {
+		return
+	}
+	for _, l := range read {
 		if t.left() < laneActMargin {
 			m.note.Waiting = "time"
 			break
@@ -205,6 +210,39 @@ func (t *tick) moveLanes(a adapter.Adapter, agent config.Agent, obs decide.Obser
 	if m.note.Moved+m.note.Failed+m.note.Unknown+len(m.note.Stays) > 0 || m.note.Waiting != "" {
 		t.res.LaneMoves = m.note
 	}
+}
+
+func (t *tick) loginStillLimited(m *laneMoves, key []byte, obs decide.Observation, wanted bool) {
+	rec, provider := m.rec, t.loop.Provider
+	rec.EndLoginLimits(t.now, t.returnPolicy().RetryEvery)
+	m.worked(t, m.mover.SessionWorkedAt())
+	if !wanted {
+		return
+	}
+	reported := map[string]bool{}
+	for _, l := range rec.LoginLimits(provider, t.now, t.returnPolicy().RetryEvery) {
+		reported[l.Lane] = true
+	}
+	for _, id := range obs.HealthyChildren {
+		if !reported[state.LaneHash(key, id)] || t.left() < laneMoveMargin+laneTimeout {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(t.ctx, min(laneTimeout, t.left()))
+		m.worked(t, m.mover.LaneWorkedAt(ctx, id))
+		cancel()
+	}
+}
+
+func (m *laneMoves) worked(t *tick, at time.Time) {
+	if !at.After(t.now) {
+		m.rec.NoteLoginWorks(t.loop.Provider, at)
+	}
+}
+
+func (m *laneMoves) limits(t *tick) decide.SpentModels {
+	s := m.spent
+	s.All = s.All || len(m.rec.LoginLimits(t.loop.Provider, t.now, t.returnPolicy().RetryEvery)) > 0
+	return s
 }
 
 type laneRead struct {
@@ -248,7 +286,7 @@ func (t *tick) readLane(m *laneMoves, hash, id string) laneRead {
 		return r
 	}
 	t.noteLimitedLane(id, p.Facts)
-	m.fold(t, p)
+	m.fold(t, hash, p)
 	session, ok := m.mover.LaneSession(id)
 	if !ok {
 		r.stays = decide.LaneStayUnread
@@ -257,9 +295,20 @@ func (t *tick) readLane(m *laneMoves, hash, id string) laneRead {
 	return r
 }
 
-func (m *laneMoves) fold(t *tick, p decide.ParkedLane) {
-	if p.Options.Provider != "" && p.Options.Provider == t.loop.Provider {
-		m.spent = m.spent.With(p.Blocked, t.now)
+func (m *laneMoves) fold(t *tick, hash string, p decide.ParkedLane) {
+	if p.Options.Provider == "" || p.Options.Provider != t.loop.Provider {
+		return
+	}
+	m.worked(t, p.WorkedAt)
+	for _, b := range p.Blocked {
+		if !b.Window.AllModels() {
+			m.spent = m.spent.With([]decide.BlockedLimit{b}, t.now)
+			continue
+		}
+		if b.At.IsZero() || b.At.After(t.now) {
+			b.At = t.now
+		}
+		m.rec.NoteLoginLimit(state.LoginLimit{Provider: t.loop.Provider, Window: b.Window, ResetsAt: b.ResetsAt, SeenAt: b.At, Lane: hash})
 	}
 }
 
@@ -386,7 +435,7 @@ func (t *tick) moveLane(m *laneMoves, r laneRead) (stays decide.LaneStay, goOn b
 	if why := decide.LaneStaysAtLimit(p, t.loop.Provider, t.now, t.loop.Errors.WaitIfResetWithin.Duration); why != "" {
 		return why, true
 	}
-	if m.spent.All {
+	if m.limits(t).All {
 		return decide.LaneStayAccountLimit, true
 	}
 	return w.start()
@@ -405,7 +454,7 @@ func (w *laneMoving) start() (decide.LaneStay, bool) {
 	if !state.PlainModelName(o.Model) {
 		return decide.LaneStayModelUnread, true
 	}
-	step, why := decide.NextLaneStep(m.readySteps(t), o.Model, m.spent, func(id string) bool { return !old.Tried[id].IsZero() })
+	step, why := decide.NextLaneStep(m.readySteps(t), o.Model, m.limits(t), func(id string) bool { return !old.Tried[id].IsZero() })
 	if why != "" {
 		return why, true
 	}
@@ -490,7 +539,7 @@ func (w *laneMoving) stillWanted() bool {
 	if !state.SendReserved(t.loop.StateDir, l.Seq, t.savedSends) || decide.LaneLimitPasses(w.seen.Facts, t.now, t.loop.Errors.WaitIfResetWithin.Duration) != "" {
 		return false
 	}
-	s, stands := decide.LaneStepStands(w.m.readySteps(t), l.From, l.Step, w.m.spent)
+	s, stands := decide.LaneStepStands(w.m.readySteps(t), l.From, l.Step, w.m.limits(t))
 	return stands && s.Model == l.To && !decide.EffortRaised(decide.LaneEffort(l.Effort, s.Effort), firstEffort(l.Asked, l.Ceiling))
 }
 
@@ -561,7 +610,7 @@ func (w *laneMoving) look() bool {
 		p = decide.ParkedLane{}
 	}
 	w.seen = p
-	w.m.fold(w.t, p)
+	w.m.fold(w.t, w.hash, p)
 	return err == nil && p.Options.Read && p.Options.OptionsKnown
 }
 
