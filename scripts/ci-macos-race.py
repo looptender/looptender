@@ -47,6 +47,7 @@ PLATFORM_PACKAGES = (
     './internal/testexec',
     './internal/router/channel',
     './internal/router/core',
+    './internal/router/heldport',
     './internal/router/login',
     './internal/telegram',
     './internal/adapter/sessionpipe',
