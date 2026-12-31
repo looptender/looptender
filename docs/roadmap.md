@@ -88,6 +88,7 @@ These are the checks a release waits for. The journeys above say which release n
 - [ ] **Uninstall, verified.** One run of the [documented steps](install.md#uninstall), with what was left behind written down. Journey 7.
 - [ ] **A security review of the local boundary.** An independent lane reviews the router's credential read, Studio's loopback page, service install, lane permission profiles and request folders. Findings are fixed or accepted in writing. For v0.9.0.
 - [ ] **A policy for saved state.** Which versions' state is read, for how long, and what a format change does to a running loop. For v0.9.0.
+  - Design accepted by the owner on 2026-12-31, as recommended on all eight questions: [a policy for saved state](design/saved-state-policy.md). Nothing is built.
 
 #### Evidence and platforms
 
