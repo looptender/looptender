@@ -1949,7 +1949,7 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 	}
 	if st != nil && st.UnknownError != nil && (hold == nil || !hold.Marked) {
 		n.Waiting, n.By = "asked", "check"
-		n.Reason = "Looptender does not recognise this error. " + st.UnknownError.usage()
+		n.Reason = unknownErrorReason + " " + st.UnknownError.usage()
 		n.Action = "Run looptender status to see what the error said. Resume tries again."
 		if slices.Contains(st.UnknownError.Answers, control.AnswerAsLimit) {
 			if peerChainReadable {

@@ -873,6 +873,13 @@ func panelLoopNow(ctx context.Context, reader *dockReader, dir string, entry reg
 	return panelLoop{dockLoop: l}
 }
 
+const (
+	resumeAnswerLine       = "Ends the wait for your answer."
+	resumeNewEpisodeLine   = "The hold was raised because re-prompts or nudges were spent, so resume starts a new error episode: those counts start over. Loop-wide limits are unchanged."
+	resumeSendsNothingLine = "Resume does not turn supervision on or start a turn; the next check decides what to send."
+	resumeTicketLine       = "Confirming prepares this resume's own ticket, so a resume another client prepared and has not used yet can no longer be used."
+)
+
 func panelPreviewOf(action string, l panelLoop, ctl control.File, expires, now time.Time) panelPreview {
 	label := panelActions[action]
 	if l.Observed && (action == "pause" || action == "resume") {
@@ -906,7 +913,7 @@ func panelPreviewOf(action string, l panelLoop, ctl control.File, expires, now t
 		asked := ctl.AwaitingUser && ctl.Question != nil && ctl.Question.Kind == control.QuestionUnknownError
 		if asked {
 			p.Title, p.Confirm = "Let "+l.Name+" try again?", "Try again"
-			add("Ends the wait for your answer.")
+			add(resumeAnswerLine)
 			e.AwaitingUser, e.Note = false, false
 		}
 		holds := []string{}
@@ -932,7 +939,7 @@ func panelPreviewOf(action string, l panelLoop, ctl control.File, expires, now t
 			add("It also removes the record of the question that was open for a person when the loop was marked finished.")
 		}
 		if e.NewEpisode {
-			add("The hold was raised because re-prompts or nudges were spent, so resume starts a new error episode: those counts start over. Loop-wide limits are unchanged.")
+			add(resumeNewEpisodeLine)
 		}
 		switch {
 		case l.Observed && !l.ObservedWakes:
@@ -940,7 +947,7 @@ func panelPreviewOf(action string, l panelLoop, ctl control.File, expires, now t
 		case l.Observed && l.ObservedWakes:
 			add("Resume continues checking and idle wakes; nothing is sent by resuming, and the next check decides whether the idle session should be woken.")
 		default:
-			add("Resume does not turn supervision on or start a turn; the next check decides what to send.")
+			add(resumeSendsNothingLine)
 		}
 		if !ctl.Enabled {
 			add("Supervision is off for this loop, and resume does not turn it on.")
@@ -964,7 +971,7 @@ func panelPreviewOf(action string, l panelLoop, ctl control.File, expires, now t
 		} else if n.Detail != "" {
 			add("Next check: unknown; " + strings.TrimSuffix(n.Detail, ".") + ".")
 		}
-		add("Confirming prepares this resume's own ticket, so a resume another client prepared and has not used yet can no longer be used.")
+		add(resumeTicketLine)
 	case "archive":
 		if ctl.Supervising() {
 			add("Archiving pauses supervision first, then moves this loop into the archived list. No files or records are deleted.")

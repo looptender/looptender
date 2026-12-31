@@ -611,6 +611,9 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		}
 		if row.NeedsYou {
 			row.UnknownError = l.unknownError.shown(r.Identifiers)
+			if w := l.Waiting; row.UnknownError != nil && w != nil && strings.HasPrefix(w.Reason, unknownErrorReason) {
+				row.Reason = unknownErrorReason
+			}
 		}
 		row.setMove(l.move, r.Identifiers)
 		if u := l.UsageBurn; u != nil {

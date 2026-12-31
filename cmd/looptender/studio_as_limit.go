@@ -19,6 +19,8 @@ type studioUnknownError struct {
 	UsageText   string `json:"usageText"`
 }
 
+const unknownErrorReason = "Looptender does not recognise this error."
+
 func studioUnknownErrorOf(st *statusOut, names dockRouteNames) *studioUnknownError {
 	if st == nil || st.UnknownError == nil || !st.Control.AwaitingUser {
 		return nil
@@ -112,7 +114,15 @@ func asLimitReview(r *panelReviewed, question string, now time.Time) *panelResul
 	}
 	for _, p := range []*panelPreview{&r.preview, &r.studio} {
 		p.Title, p.Confirm = "Treat the error of "+r.loop+" as a limit?", "Treat it as a limit"
-		p.Lines = append([]dockText{effect, txt("It counts as a usage limit once, for this error only."), txt("It creates no new BB thread.")}, p.Lines...)
+		once := "It counts as a usage limit once, for this error only."
+		rest := slices.DeleteFunc(p.Lines, func(line dockText) bool {
+			said := line.render(now)
+			if said == resumeNewEpisodeLine {
+				once += " The counts of re-prompts and nudges start over."
+			}
+			return slices.Contains([]string{resumeAnswerLine, resumeNewEpisodeLine, resumeSendsNothingLine, resumeTicketLine}, said)
+		})
+		p.Lines = append([]dockText{effect, txt(once), txt("It creates no new BB thread.")}, rest...)
 	}
 	return nil
 }

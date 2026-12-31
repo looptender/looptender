@@ -138,7 +138,7 @@ func TestTryAgainWorksWhereParentProcessesCannotBeRead(t *testing.T) {
 	asPerson(t)
 	withReplyChain(t, true)
 	before := askUnknownError(t, dir, "")
-	if code, _, errs := f.run("resume", "--as-limit", before.Question.ID); code != exitFailed || !strings.Contains(errs, "not available on this system") || strings.Contains(errs, "ordinary terminal") {
+	if code, _, errs := f.run("resume", "--as-limit", before.Question.ID); code != exitFailed || !strings.Contains(errs, "not available on this system") || strings.Contains(errs, "ordinary terminal") || strings.Contains(errs, "Studio") {
 		t.Fatalf("%d %s", code, errs)
 	}
 	if _, out, _ := f.run("status"); strings.Contains(out, "--as-limit") || !strings.Contains(out, "not available on this system") {

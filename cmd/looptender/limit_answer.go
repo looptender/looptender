@@ -45,7 +45,7 @@ var peerChainReadable = runtime.GOOS == "darwin" || runtime.GOOS == "linux"
 
 var passUnreadableParents = runtime.GOOS == "linux"
 
-const asLimitNotHere = "it is not available on this system, because Looptender cannot tell here which processes started a command, so not whether a person or an agent did; Treat it as a limit in Studio is the same step"
+const asLimitNotHere = "it is not available on this system, because Looptender cannot tell here which processes started a command, so not whether a person or an agent did"
 
 func answerByPerson() bool {
 	return enrollByPerson() && (!peerChainReadable || !peerChainMarked(replyChain, os.Getpid(), os.Getuid(), passUnreadableParents))

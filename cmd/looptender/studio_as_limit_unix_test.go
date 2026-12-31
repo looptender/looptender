@@ -91,6 +91,14 @@ func TestStudioTreatsAnErrorAsALimit(t *testing.T) {
 			t.Errorf("the review lacks %q: %s", want, said)
 		}
 	}
+	for _, not := range []string{"error episode", "does not turn supervision on", "own ticket", "Ends the wait"} {
+		if strings.Contains(string(said), not) {
+			t.Errorf("the review still has %q: %s", not, said)
+		}
+	}
+	if !strings.Contains(string(said), "The counts of re-prompts and nudges start over.") {
+		t.Errorf("the review does not say that the counts start over: %s", said)
+	}
 	x.unanswered(t, "a review")
 	code, reply = x.send(t, x.person, "confirm", reply.Preview.Form, `{"action":"resume"}`)
 	if code != 200 || reply.Result == nil || reply.Result.Outcome != "done" || !strings.Contains(reply.Result.Text, "as a usage limit, once") {
@@ -178,11 +186,13 @@ func TestARemoteSessionCannotTreatAnErrorAsALimit(t *testing.T) {
 func TestStudioServesTheOpenQuestion(t *testing.T) {
 	x := newAsLimitWorld(t)
 	q := askUnknownError(t, x.held.StateDir, "").Question
+	reason := ""
 	row := func(identifiers bool) *studioUnknownError {
 		t.Helper()
 		x.reader.forget()
 		for _, l := range buildStudioSnapshot(x.reader.read(context.Background(), identifiers), "v0").Loops {
 			if l.Key == dockKey(x.held.ID) {
+				reason = l.Reason
 				return l.UnknownError
 			}
 		}
@@ -191,6 +201,9 @@ func TestStudioServesTheOpenQuestion(t *testing.T) {
 	masked, full := row(false), row(true)
 	if masked == nil || masked.Question != q.ID || masked.Route != "" || masked.Code != "" || masked.Category != "" || masked.UsageWindow != "" || masked.RouteText == "" || !strings.HasPrefix(masked.UsageText, "100% used in the weekly window") || !masked.LooksLikeALimit || len(masked.Answers) != 3 {
 		t.Fatalf("%+v", masked)
+	}
+	if reason != "Looptender does not recognise this error." {
+		t.Fatalf("the reason repeats the block: %q", reason)
 	}
 	if full == nil || full.Route != "primary" || full.Code != "example_new_code" || full.UsageWindow != "seven_day" {
 		t.Fatalf("%+v", full)

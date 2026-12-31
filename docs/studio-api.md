@@ -587,8 +587,11 @@ named model, moves to a named route (with its account, and "billed per use" for
 a metered one), or waits for a reset, sent as a time part. Otherwise one line
 names these and the fourth outcome: it tries again on the same route. The same
 line starts with the stop or pause the answer also ends, and says when
-supervision is off and nothing happens until it is enabled. The next lines say that the error counts as a limit
-once and that no new BB thread is created. `confirm` takes `{"action":
+supervision is off and nothing happens until it is enabled. The next lines say that
+the error counts as a limit once, that the counts of re-prompts and nudges start
+over, and that no new BB thread is created; the general lines about resuming are
+left out here. The loop's `reason` is one sentence while `unknownError` is sent,
+which has the usage. `confirm` takes `{"action":
 "resume"}` as usual; the question stays with the form, and `asLimit` there is
 refused with `400`. If the question was closed or replaced, at `prepare` or
 `confirm`, `result.outcome` is `refused` and `result.code` is
