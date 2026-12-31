@@ -421,8 +421,9 @@ Quoted from AGENTS.md, with what each means here.
   [quoted wording](studio-new-coordinator.md#the-proposal) is unchanged here and
   still shown to the owner before it is applied.
 - "It never creates a conversation otherwise, and never stops, archives,
-  re-parents or messages the conversation it leaves." Looptender
-  itself still does none of these. In the plugin, a person can already tick
+  re-parents or messages the conversation it leaves", with one exception since
+  2026-12-31: BB's own queued retry, before a move at a usage limit. Looptender
+  itself still does nothing else of this. In the plugin, a person can already tick
   **Continue existing**'s steps that rename the earlier thread "(retired)" or
   archive it; that stays, and the list of existing names adds another tick.
   AGENTS.md does not mention titles or sections; the plugin's README does, and
