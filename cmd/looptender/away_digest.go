@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -115,7 +116,7 @@ func awayForward(parent context.Context, cfg *config.Config, e report.Event) {
 		return
 	}
 	code := awayNeedsCode(cfg, e, *r, loops)
-	if code == "" {
+	if code == "" || code == "all_held" && !awaySelfInScope(cfg, *r, loops) {
 		return
 	}
 	print := ""
@@ -263,7 +264,9 @@ func awayReportsSelf(cfg *config.Config, r away.Record, loops []awayLoopRef) boo
 			return awayReports(r, l)
 		}
 	}
-	return awaySelfInScope(cfg, r, loops)
+	return awaySelfInScope(cfg, r, loops) || slices.ContainsFunc(loops, func(l awayLoopRef) bool {
+		return l.entry.Loop == cfg.Loop.Name && awayReports(r, l)
+	})
 }
 
 func awayAllHeld(r away.Record, loops []awayLoopRef, self string, selfWaits bool) bool {
@@ -295,7 +298,7 @@ func awayHoldNotice(cfg *config.Config, e report.Event, now time.Time) bool {
 		return false
 	}
 	loops, err := awayLoops("")
-	if err != nil || !awayReportsSelf(cfg, *r, loops) {
+	if err != nil || !awaySelfInScope(cfg, *r, loops) {
 		return false
 	}
 	ctl, err := control.Load(cfg.Loop.StateDir)

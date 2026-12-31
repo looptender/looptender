@@ -718,7 +718,9 @@ func awayLoops(directory string) ([]awayLoopRef, error) {
 		}
 		ref := awayLoopRef{entry: entry, cfg: cfg}
 		ref.project, ref.repo, ref.key = awayProjectOf(cfg.Loop)
-		_, ref.unsure = configChanged(cfg)
+		if record, changed := configChanged(cfg); changed {
+			ref.unsure = record.edited
+		}
 		out = append(out, ref)
 	}
 	return out, nil
