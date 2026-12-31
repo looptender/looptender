@@ -421,7 +421,10 @@ func TestACheckStartsNothingWhenTheControlLockCannotBeMovedAside(t *testing.T) {
 	if started() != before {
 		t.Error("the check went on")
 	}
-	if code, text := r.stop("stop"); code != exitFailed || !strings.Contains(text, "control.lock") {
+	if code, text := r.stop("stop"); code != exitOK || !strings.Contains(text, "saved outside them") {
+		t.Errorf("%d %s", code, text)
+	}
+	if code, text := r.stop("tick"); code != exitFailed || !strings.Contains(text, at+" is a pipe, not a file") {
 		t.Errorf("%d %s", code, text)
 	}
 }

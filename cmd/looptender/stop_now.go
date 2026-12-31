@@ -96,7 +96,7 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 		}
 		rep = w
 	}
-	opts := supervise.Options{Version: version, Reporter: rep, StopOnly: true, CallerThread: caller}
+	opts := supervise.Options{Version: version, Reporter: rep, StopOnly: true, CallerThread: caller, SavedHold: overlaySavedHold(cfg)}
 	if deadline, ok := ctx.Deadline(); ok {
 		opts.Deadline = deadline.Add(-2 * time.Second)
 	}
@@ -106,6 +106,12 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 	if errors.As(err, &claimed) {
 		r.Why = "session_claimed"
 		return r, err
+	}
+	if err != nil && !res.Recorded {
+		if _, ended := endRecordedTurn(ctx, cfg); ended {
+			r.CarriedOut, r.Action, r.Reason, r.TurnAsked, r.TurnEnded = "now", "stop", "stop requested", true, true
+			return r, nil
+		}
 	}
 	r.CarriedOut, r.Action, r.Reason, r.Recorded, r.Lanes = "now", res.Action, res.Reason, res.Recorded, res.LaneStop
 	return r, err

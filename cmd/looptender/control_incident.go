@@ -6,6 +6,7 @@ import (
 
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/incident"
+	"github.com/looptender/looptender/internal/lock"
 	rd "github.com/looptender/looptender/internal/rundiscovery"
 )
 
@@ -33,6 +34,17 @@ func updateHoldFromAnnotated(dir, operation, origin string, fn func(*control.Fil
 	return updateControlWith(dir, operation, origin, true, fn, annotate, routine...)
 }
 
+const busyControlsWait = 2 * time.Second
+
+func whileControlsAreBusy(save func() (control.File, error)) (control.File, error) {
+	for until := time.Now().Add(busyControlsWait); ; time.Sleep(20 * time.Millisecond) {
+		f, err := save()
+		if !errors.Is(err, lock.ErrHeld) || time.Now().After(until) {
+			return f, err
+		}
+	}
+}
+
 func updateControlWith(dir, operation, origin string, hold bool, fn func(*control.File) error, annotate func(control.File, *incident.ControlChange), routine ...rd.RoutineRef) (control.File, error) {
 	recorded := operation
 	if controlOrigins[origin] {
@@ -52,10 +64,12 @@ func updateControlWith(dir, operation, origin string, hold bool, fn func(*contro
 	}
 	if hold {
 		update = func(dir string, fn func(*control.File) error) (control.File, error) {
-			if operation == "pause" && origin == "" {
-				return saveHoldIn(dir, freezeWireLimit, validateOrdinaryPauseRecord, fn)
-			}
-			return saveHoldIn(dir, 0, nil, fn)
+			return whileControlsAreBusy(func() (control.File, error) {
+				if operation == "pause" && origin == "" {
+					return saveHoldIn(dir, freezeWireLimit, validateOrdinaryPauseRecord, fn)
+				}
+				return saveHoldIn(dir, 0, nil, fn)
+			})
 		}
 	}
 	f, err := update(dir, func(f *control.File) error {

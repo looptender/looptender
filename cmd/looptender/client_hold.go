@@ -140,11 +140,17 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		r.Issues = append(r.Issues, "registry_unavailable")
 		return r, exitFailed
 	}
+	var bound registry.Entry
+	var boundCfg *config.Config
 	err = registry.WithEntry(dir, id, func(entry registry.Entry) error {
 		if ctx.Err() != nil {
 			return fail("cancelled")
 		}
+		bound = entry
 		cfg, ok := clientHoldConfig(entry)
+		if ok {
+			boundCfg = cfg
+		}
 		if !ok {
 			if origin == "" && expect == "" && clientHoldWithoutFolder(ctx, entry, &r, opts) {
 				return nil
@@ -166,7 +172,7 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 				return ok && current == entry && entry.StateDir == req.runtime && check(o)
 			}
 			r.ControlSave = "unconfirmed"
-			if err := saveLocalHold(ctx, req, nil); err != nil {
+			if _, err := whileControlsAreBusy(func() (control.File, error) { return control.File{}, saveLocalHold(ctx, req, nil) }); err != nil {
 				return err
 			}
 			r.ControlSave = "confirmed"
@@ -228,6 +234,12 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		}
 		return nil
 	})
+	if err != nil && clientHoldOutsideControls(ctx, bound, &r, opts, origin == "" && expect == "", errors.Is(err, reject)) {
+		err, stopCfg = nil, boundCfg
+		if opts.Now && stopCfg == nil {
+			r.Issues = append(r.Issues, "stop_now_failed")
+		}
+	}
 	if err != nil {
 		if errors.Is(err, lock.ErrHeld) {
 			r.Issues = append(r.Issues, "busy")

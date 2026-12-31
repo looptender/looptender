@@ -120,6 +120,13 @@ func registryCommand(e env, args []string) int {
 		}
 		recordRegistrationInExistingGraph(entry.StateDir, entry.ID)
 		output.Entries = append(output.Entries, registrySummary{ID: entry.ID, Loop: entry.Loop})
+		notes, err := savedHoldNotes(path, cfg.Loop.Name)
+		if err != nil {
+			notes = []string{err.Error()}
+		}
+		for _, note := range notes {
+			e.errf("note: %s.", note)
+		}
 	case "remove":
 		if err := registry.Remove(dir, *id); err != nil {
 			return fail(err)

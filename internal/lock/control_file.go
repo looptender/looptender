@@ -21,7 +21,7 @@ const (
 
 var ErrControlNotAFile = errors.New(controlFile + " is not a file and cannot be moved aside")
 
-var renameControlAside = moveControlUnlessFile
+var renameControlAside = (*os.Root).Rename
 
 func FailControlAsideForTest(err error) (restore func()) {
 	if !testing.Testing() {
@@ -80,6 +80,18 @@ func AcquireControl(root *os.Root) (*Lock, error) {
 	return nil, failed(errors.New("it keeps being replaced"))
 }
 
+func (l *Lock) InPlace(stateDir string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.f != nil && isControlFile(l.f, func() (os.FileInfo, error) { return os.Lstat(filepath.Join(stateDir, controlFile)) })
+}
+
+func (l *Lock) InPlaceIn(root *os.Root) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.f != nil && controlIs(root, l.f)
+}
+
 func ControlUsable(stateDir string) error {
 	at, err := os.Lstat(filepath.Join(stateDir, controlFile))
 	if err != nil || at.Mode().IsRegular() {
@@ -110,7 +122,11 @@ func controlIsNotAFile(root *os.Root) bool {
 }
 
 func controlIs(root *os.Root, f *os.File) bool {
-	at, err := root.Lstat(controlFile)
+	return isControlFile(f, func() (os.FileInfo, error) { return root.Lstat(controlFile) })
+}
+
+func isControlFile(f *os.File, inPlace func() (os.FileInfo, error)) bool {
+	at, err := inPlace()
 	if err != nil || !at.Mode().IsRegular() {
 		return false
 	}
