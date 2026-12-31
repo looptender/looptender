@@ -54,6 +54,8 @@ type Route struct {
 	Billing        string     `yaml:"billing,omitempty"`
 	Enter          string     `yaml:"enter"`
 	PermissionMode string     `yaml:"permission_mode,omitempty"`
+	ChildModel     string     `yaml:"child_model,omitempty"`
+	ChildReasoning string     `yaml:"child_reasoning,omitempty"`
 	AccountDir     string     `yaml:"account_dir,omitempty"`
 	Probe          RouteProbe `yaml:"probe,omitempty"`
 	SwitchAt       float64    `yaml:"switch_at,omitempty"`
@@ -66,8 +68,9 @@ type RouteProbe struct {
 }
 
 type RouteSkip struct {
-	ID     string
-	Reason string
+	ID        string
+	Reason    string
+	Candidate *Candidate `json:"-"`
 }
 
 type RouteStatus struct {
@@ -337,6 +340,15 @@ func (r *Routes) Validate() error {
 		if rt.PermissionMode != "" && (rt.Enter != EnterNewConversation || !contains(routePermissionModes, rt.PermissionMode)) {
 			add("%spermission_mode is accept-edits, auto or full, and applies only to a %s route", where, EnterNewConversation)
 		}
+		if rt.Enter != EnterNewConversation && (rt.ChildModel != "" || rt.ChildReasoning != "") {
+			add("%schild_model and child_reasoning apply only to a %s route", where, EnterNewConversation)
+		}
+		if rt.ChildReasoning != "" && rt.ChildModel == "" {
+			add("%schild_reasoning needs child_model", where)
+		}
+		if routeText(rt.ChildModel) || routeText(rt.ChildReasoning) {
+			add("%schild_model and child_reasoning must be plain names", where)
+		}
 		if len(rt.AccountDir) > maxRoutePath || len(rt.Probe.AccountDir) > maxRoutePath {
 			add("%saccount_dir and probe.account_dir are at most %d bytes", where, maxRoutePath)
 		}
@@ -475,9 +487,12 @@ func (r *Routes) Resolve(l Loop) (*Fallbacks, []RouteSkip) {
 }
 
 const (
-	RouteSkipOff       = "switched off in the standard list"
-	RouteSkipSameGroup = "draws on the same usage limit as this loop's first route"
-	RouteSkipNotListed = "named by the profile but not in the standard list"
+	RouteSkipOff             = "switched off in the standard list"
+	RouteSkipSameGroup       = "draws on the same usage limit as this loop's first route"
+	RouteSkipNotListed       = "named by the profile but not in the standard list"
+	RouteSkipOwnModel        = "the model this loop's conversation already uses"
+	RouteSkipOwnAgent        = "the agent, model and account this loop already uses"
+	RouteSkipNewConversation = "starts a new conversation, which this loop does not allow (loop.routes_allow)"
 )
 
 func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidate, string) {
@@ -506,16 +521,16 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 				return Candidate{}, "another provider than this loop's conversation; a conversation has one provider"
 			}
 			if strings.EqualFold(rt.Model, l.BB.Model) {
-				return Candidate{}, "the model this loop's conversation already uses"
+				return Candidate{}, RouteSkipOwnModel
 			}
 			c.Adapter = "bb"
 			c.BB = &BB{Thread: l.BB.Thread, CLI: l.BB.CLI, Model: rt.Model, Reasoning: rt.Effort}
 		case EnterNewConversation:
 			if !l.AllowsNewConversation() {
-				return Candidate{}, "starts a new conversation, which this loop does not allow (loop.routes_allow)"
+				return Candidate{}, RouteSkipNewConversation
 			}
 			c.Adapter = "bb"
-			c.BB = &BB{NewThread: true, CLI: l.BB.CLI, Model: rt.Model, Reasoning: rt.Effort, PermissionMode: rt.PermissionMode}
+			c.BB = &BB{NewThread: true, CLI: l.BB.CLI, Model: rt.Model, Reasoning: rt.Effort, PermissionMode: rt.PermissionMode, ChildModel: rt.ChildModel, ChildReasoning: rt.ChildReasoning}
 		}
 	case l.Adapter == "claude" && l.Claude != nil, l.Adapter == "codex" && l.Codex != nil:
 		if rt.Enter != EnterHeadless {
@@ -549,7 +564,7 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 				c.Codex.WritableRoots, c.Codex.NetworkAccess = append([]string(nil), l.Codex.WritableRoots...), l.Codex.NetworkAccess
 				c.Codex.ExtraArgs = append([]string(nil), l.Codex.ExtraArgs...)
 				if rt.AccountDir == "" && strings.EqualFold(rt.Model, l.Codex.Model) {
-					return Candidate{}, "the agent, model and account this loop already uses"
+					return Candidate{}, RouteSkipOwnAgent
 				}
 			}
 			if rt.Effort != "" {
@@ -562,7 +577,7 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 				c.Claude.CLI, c.Claude.PermissionMode, c.Claude.MaxBudgetUSD = l.Claude.CLI, l.Claude.PermissionMode, l.Claude.MaxBudgetUSD
 				c.Claude.ExtraArgs = append([]string(nil), l.Claude.ExtraArgs...)
 				if rt.AccountDir == "" && strings.EqualFold(rt.Model, l.Claude.Model) {
-					return Candidate{}, "the agent, model and account this loop already uses"
+					return Candidate{}, RouteSkipOwnAgent
 				}
 			}
 		}
@@ -622,6 +637,9 @@ func RouteOf(l Loop, c Candidate) (Route, bool) {
 		}
 	default:
 		return Route{}, false
+	}
+	if c.BB != nil {
+		rt.ChildModel, rt.ChildReasoning = c.BB.ChildModel, c.BB.ChildReasoning
 	}
 	return rt, true
 }
