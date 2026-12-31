@@ -559,7 +559,9 @@ default, loops, accounts}`:
   other?, permission?, steps}`. `can: false` comes with the reason in `text`.
 - `steps[]`: a step as `prepare` takes it, with `modelName`, `providerName` and
   `accountLabel`. Every step is listed, switched-off ones too. A step has a
-  `permission` only when it differs from the coordinator's.
+  `permission` only when it differs from the coordinator's. A step of the
+  default list always has its `kind`, and the same model is listed once for each
+  kind; send it back with the step. A follower lists only the steps it can use.
 - `accounts[]`: `{account?, label, provider, providerName, models: [{id, name,
   efforts}]}`. A provider with no saved account has one entry without
   `account`. Models come from BB when it is installed, and from Codex's own
@@ -570,24 +572,36 @@ With `identifiers=1` it adds account handles, asks BB for each conversation's
 current permission and lists models. Without it, those are left out.
 
 `POST api/v2/limits/prepare`, with the `X-Keepgoing-Form` header, takes
-`{loops, steps, default?}`, or `{loops, useDefault: true}` to give coordinators
-the default list again. A step is `{provider, model, effort?, account?, kind?,
+`{loops, steps, default?}`, or `{loops, change, default?}` for one change to
+each one's own list, or `{loops, useDefault: true}` to give coordinators
+the default list again. `change` is `{op: add_first|add_last|add_before|remove,
+steps, before?}`, with `before: {provider, model?}` for `add_before`. A model
+that is already in a list is moved, not added twice; every other step stays as
+it is. A step is `{provider, model, effort?, account?, kind?,
 permission?, lanes?, switchAt?, off?}`. `lanes` is `{keep: true}` or `{model,
 effort?}`; left out, lanes follow where they can. A step without `permission`
 gets the one the coordinator has now; a headless step already in the list whose
-own settings match none of the three keeps them. The answer is `{schemaVersion,
+own settings match none of the three keeps them. `account` left out keeps the
+step's account, and `usual` means the coordinator's own. A step of the default
+list without `kind` keeps the one it has there; when it is there in more than
+one, the request is refused. Coordinators that share one list file are refused
+unless all of them are in `loops` and get the same steps. The answer is `{schemaVersion,
 confirmation?, expiresAt?, preview}`:
 
 - `lead`: the list, when it ends up the same for everyone.
 - `steps[]`: `{provider, providerName, modelName, effort?, accountLabel?, off?}`
-  in order. Show the provider of each one.
+  in order. Show the provider of each one. Empty when a `change` gives
+  coordinators different lists.
 - `loops[]`: `{key, title, change: changed|same|refused, before, after, text,
-  other?}`. `other: true` is a loop that is not a coordinator. They come last;
+  changes, other?}`. `changes` has one sentence for each change of a step's
+  account, permission, kind, lanes, moving on early or lost effort. It is always
+  there, may be empty, and `text` does not repeat it. `other: true` is a loop that is not a coordinator. They come last;
   list them under their own heading.
 - `notes`: what holds for every coordinator, such as where lanes stay.
 - `allows[]`: `{code, title, text}`, what saving allows. `new_conversation`,
   `full_permission` and `auto_permission`.
-- `default`: `{change, text, followers, loops}`, always there, so a page can
+- `default`: `{change, before, after, changes, text, followers, loops}`, always
+  there, so a page can
   offer to change that list too. It is saved only with `default: true`.
 - `can`: whether there is something to save. Without it there is no
   `confirmation`.
@@ -601,7 +615,8 @@ how many requests checking would send.
 `POST api/v2/limits/check/prepare` takes `{loops}` and answers `{confirmation,
 loops, requests, text}`. `check/confirm` sends one small real request for each
 step and returns a result for each coordinator: `passed`, `failed` or
-`unknown`.
+`unknown`. When the steps are no longer the ones that were counted it sends
+nothing and answers 409 `changed`.
 
 An error is `{error, code}`; 422 `refused` has a sentence a person can act on.
 

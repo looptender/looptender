@@ -628,7 +628,7 @@ func planStandardChange(req routeChangeRequest, path string, apply bool) (*stand
 				Routes  []config.Route `yaml:"routes"`
 			}{1, want})
 		default:
-			edited, err = limitsReplaceList(raw, "routes", want, cur.Routes)
+			edited, err = limitsReplaceList(raw, "routes", want, cur.Routes, func(rt config.Route) string { return rt.ID })
 		}
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, refuseRoute("edit_by_hand", "%s", byHand)

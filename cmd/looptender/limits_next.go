@@ -31,6 +31,8 @@ var limitsStops = map[supervise.LimitStop]limitsStop{
 	supervise.LimitStopBudget:           {decide.AtLimitHolds, limitsGapAllowance, "It has reached its token or cost ceiling, so it holds for a person and nothing moves.", "edit_config", "Raise loop.limits.max_tokens or loop.limits.max_cost_estimate, then resume it."},
 	supervise.LimitStopPersonClaim:      {decide.AtLimitHeld, limitsGapPersonHere, "A person is working in this session, so nothing moves until they release it or their time in it ends.", "none", "Release the session when you are done with it."},
 	supervise.LimitStopClaimUnusable:    {decide.AtLimitHolds, limitsGapPersonHere, "The record of a person working in this session cannot be used, so it holds for a person and nothing moves.", "settle", "Release the session from a terminal, then resume the loop."},
+	supervise.LimitStopNoProgress:       {decide.AtLimitHolds, limitsGapAllowance, "At its last check nothing had changed in its repositories for longer than its no-progress limit. Unless something has changed since, it holds for a person and nothing moves.", "resume", "Resume it in Studio to give it a new allowance."},
+	supervise.LimitStopProgressUnknown:  {decide.AtLimitStopped, limitsGapAllowance, "Its record of progress cannot be used, so nothing moves.", "inspect", "Check that progress.json in its state folder can be read and that this computer's clock is right."},
 	supervise.LimitStopNewThreadPending: {kind: decide.AtLimitHolds, text: "It holds for a person, because an earlier new conversation is unconfirmed."},
 	supervise.LimitStopProvider:         {decide.AtLimitHolds, limitsGapCurrentHeld, "The provider it runs on now restricted this device's use of it, so it holds for a person and nothing moves. This is not a limit.", "review_account", "Review the restriction on the Accounts page."},
 	supervise.LimitStopAccount:          {decide.AtLimitHolds, limitsGapCurrentHeld, "The account it runs on now is on hold, so it holds for a person and nothing moves. This is not a limit.", "review_account", "Review the hold on the Accounts page."},
@@ -94,6 +96,7 @@ func limitsNext(x limitPlanFacts, r decide.AtLimit, can limitPlanAbilities, stal
 		return decide.AtLimit{Kind: kind, Why: why, Router: r.Router}
 	}
 	early := map[string]string{decide.AtLimitEarlySwitchAt: "quota_threshold", decide.AtLimitEarlyReserve: "personal_reserve"}[r.Early]
+	movesEarly := early != "" && o.EarlyNext[early] != "" && o.Decision.LimitWait != decide.WaitResetSoon
 	switch {
 	case o.Stop == supervise.LimitStopControl:
 		return r
@@ -103,10 +106,12 @@ func limitsNext(x limitPlanFacts, r decide.AtLimit, can limitPlanAbilities, stal
 		return at("unknown", limitsGapNotChecking)
 	case o.Stop != "":
 		return at(limitsStops[o.Stop].kind, string(o.Stop))
+	case o.SkipOnce && (o.Decision.Action == decide.Handoff || movesEarly):
+		return at(decide.AtLimitWaits, limitsWhySkipOnce)
 	case o.Next != "":
 		r.Kind, r.Why, r.Route = decide.AtLimitNext, "", decide.LimitRoute{ID: o.Next}
 		return r
-	case early != "" && o.EarlyNext[early] != "" && o.Decision.LimitWait != decide.WaitResetSoon:
+	case movesEarly:
 		r.Kind, r.Why, r.Route = decide.AtLimitNext, decide.AtLimitWhyHandoffOff, decide.LimitRoute{ID: o.EarlyNext[early]}
 		return r
 	case can.SeesLimit == limitsAbilityNo:
@@ -194,6 +199,8 @@ func limitsOutcomeText(x limitPlanFacts, l limitPlanLoop, now time.Time) string 
 		return "it holds for a person, because every step that could take over is paid by use and held back."
 	case decide.AtLimitWhyNewThreadCap:
 		return "it holds for a person, because its new conversations are used up."
+	case limitsWhySkipOnce:
+		return "nothing moves at its next check, because a person resumed it after a message that may have been delivered. After that check it can move again."
 	case limitsWhyResetSoon:
 		return "it waits, because this limit resets in " + dockSpan(x.reset.Sub(now)) + "."
 	}

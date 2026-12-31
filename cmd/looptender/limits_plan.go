@@ -78,6 +78,7 @@ const (
 	limitsGapRefusal       = "refusal_open"
 	limitsGapAllowance     = "allowance_spent"
 	limitsWhyResetSoon     = "reset_soon"
+	limitsWhySkipOnce      = "skip_once"
 	limitsWhySpend         = "spend"
 	limitsPlanTime         = 20 * time.Second
 	limitsAccountChosenBB  = "chosen by BB"
@@ -92,6 +93,8 @@ var limitsGapCodes = []string{
 	limitsGapAccountHeld, limitsGapPayPerUse, limitsGapSameLimit, limitsGapNotAllowed, limitsGapNotUsable, limitsGapCheckFailed, limitsGapNeverChecked, limitsGapCheckOld, limitsGapOneAccount, limitsGapLanes,
 }
 
+const limitsBasisText = "This is what is known now. The check at the limit decides: it tries a step once more before moving to it, and goes on to the next one if that fails."
+
 type limitsPlan struct {
 	SchemaVersion int             `json:"schemaVersion"`
 	ReadAt        time.Time       `json:"readAt"`
@@ -100,6 +103,7 @@ type limitsPlan struct {
 	Complete      bool            `json:"complete"`
 	Problem       string          `json:"problem,omitempty"`
 	Summary       string          `json:"summary"`
+	Basis         string          `json:"basis"`
 	NotShown      limitsNotShown  `json:"notShown"`
 	Loops         []limitPlanLoop `json:"loops"`
 }
@@ -337,7 +341,7 @@ func buildLimitsPlan(ctx context.Context, o limitsPlanOptions) (limitsPlan, erro
 	}
 	ctx, cancel := context.WithTimeout(ctx, limitsPlanTime)
 	defer cancel()
-	out := limitsPlan{SchemaVersion: limitsPlanSchemaVersion, ReadAt: o.now, Identifiers: o.identifiers, Complete: true, NotShown: limitsNotShown{Loops: []limitsNotRead{}}, Loops: []limitPlanLoop{}}
+	out := limitsPlan{SchemaVersion: limitsPlanSchemaVersion, ReadAt: o.now, Identifiers: o.identifiers, Complete: true, Basis: limitsBasisText, NotShown: limitsNotShown{Loops: []limitsNotRead{}}, Loops: []limitPlanLoop{}}
 	dir, err := registryDirectory(o.directory)
 	if err != nil {
 		return out, err
@@ -927,7 +931,7 @@ func (w *limitsPlanWorld) steps(x limitPlanFacts) ([]limitPlanStep, []limitPlanS
 		if w.opts.identifiers {
 			s.RouteID = c.ID
 		}
-		s.Lanes = limitsStepLanes(x, c, s.Kind)
+		s.Lanes = limitsStepLanes(c, s.Kind, x.cur.Provider, x.cfg.Loop.Limits.MaxChildSuccessors, x.st.ChildSuccessorsCreated)
 		s.Check = w.check(x, c, row.skipped)
 		s.blocked = x.outlook.Skipped[c.ID].Reason
 		s.Reason = w.readiness(x, row, s)
@@ -1087,13 +1091,15 @@ func (w *limitsPlanWorld) readiness(x limitPlanFacts, row limitPlanRow, s limitP
 		return limitPlanLine{limitsReasonPassed, "Paid by use, so it is not checked on a schedule. Nothing moves to it now."}
 	case x.next.Kind != decide.AtLimitNext:
 		return limitPlanLine{limitsReasonPassed, "Its last check passed " + dockAgo(now, *s.Check.At) + ", but nothing moves to it now."}
+	case x.st.ExactCut[c.ID] > 0 && x.next.Route.ID != c.ID:
+		return limitPlanLine{limitsReasonReady, "Ready, but its last check was cut short, so a step whose check was not is tried first."}
 	case !x.reg.Healthy(c.ID, now, ttl):
 		return limitPlanLine{limitsReasonMetered, "Ready. It is paid by use, so it is not checked on a schedule."}
 	}
 	return limitPlanLine{limitsReasonReady, "Ready; checked " + dockAgo(now, *s.Check.At) + "."}
 }
 
-func limitsStepLanes(x limitPlanFacts, c config.Candidate, kind string) limitPlanStepLanes {
+func limitsStepLanes(c config.Candidate, kind, now string, life, used int) limitPlanStepLanes {
 	switch {
 	case kind == limitsKindSame:
 		return limitPlanStepLanes{What: "stay", Text: "Lanes stay where they are, each on its own model and permission."}
@@ -1101,12 +1107,12 @@ func limitsStepLanes(x limitPlanFacts, c config.Candidate, kind string) limitPla
 		return limitPlanStepLanes{What: "stay", Text: "Lanes are not moved; one that reaches a limit holds for a person."}
 	case !c.BB.ChildrenFollow():
 		return limitPlanStepLanes{What: "stay", Text: "Lanes stay with the earlier conversation."}
-	case c.Provider == x.cur.Provider || !c.BB.ReplacesChildren():
+	case c.Provider == now || !c.BB.ReplacesChildren():
 		return limitPlanStepLanes{What: "follow", Follow: true, Text: "Lanes are moved under the new conversation and keep their own model and permission."}
 	}
 	model, effort := c.BB.SuccessorModel()
 	permission := c.BB.SuccessorPermission()
-	atOnce, life, used := config.ChildSuccessorsPerRun, x.cfg.Loop.Limits.MaxChildSuccessors, x.st.ChildSuccessorsCreated
+	atOnce := config.ChildSuccessorsPerRun
 	l := limitPlanStepLanes{What: "replaced", Model: clip(model, dockMaxText), Effort: clip(effort, 40), Permission: permission, AtOnce: &atOnce, OverLife: &life, Used: &used,
 		Follow: true, OwnModel: c.BB.ChildModel != ""}
 	l.Text = fmt.Sprintf("Lanes stopped by the limit continue in new lanes on %s, with at most %s permission and never more than the lane had: up to %d for each move, and %d over the loop's life (%d used).",
@@ -1265,7 +1271,11 @@ var limitsPassedOverWhy = map[string]string{
 func limitsPassedOver(steps []limitPlanStep, next int) string {
 	var out []string
 	for _, s := range steps {
-		if s.Rank < next && !s.Ready {
+		switch {
+		case s.Rank >= next:
+		case s.Ready:
+			out = append(out, fmt.Sprintf("step %d is tried later (its last check was cut short)", s.Rank))
+		default:
 			out = append(out, fmt.Sprintf("step %d is skipped (%s)", s.Rank, firstNonEmptyText(limitsPassedOverWhy[s.Reason.Code], "not ready")))
 		}
 	}

@@ -12,7 +12,6 @@ import (
 
 	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
-	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
 )
 
@@ -28,16 +27,22 @@ type limitsReview struct {
 	standard *routeChangeRequest
 	defaults *limitsDefaultChange
 	check    []string
+	print    string
+	sent     string
 }
 
 type limitsDefaultChange struct {
 	Change    string   `json:"change"`
+	Before    string   `json:"before"`
+	After     string   `json:"after"`
 	Text      string   `json:"text"`
+	Changes   []string `json:"changes"`
 	Followers []string `json:"followers"`
 
 	Loops []*limitsLoopChange `json:"loops"`
 
 	notes []string
+	steps []limitsPlanned
 }
 
 type limitsPreview struct {
@@ -96,7 +101,7 @@ func (s *limitsSetup) review(source string) (*limitsReview, error) {
 		}
 		chosen = append(chosen, entries[at])
 	}
-	if len(s.req.Steps) > 0 && slices.ContainsFunc(s.req.Steps, func(x limitsSetupStep) bool { return x.Permission == "" }) {
+	if s.req.Change != nil || slices.ContainsFunc(s.req.Steps, func(x limitsSetupStep) bool { return x.Permission == "" }) {
 		var known []*limitsLoopChange
 		for _, e := range entries {
 			if cfg, ok := clientConfig(e); ok && cfg.Loop.Adapter == "bb" && (slices.Contains(chosen, e) || cfg.Loop.FollowsStandard()) {
@@ -113,7 +118,7 @@ func (s *limitsSetup) review(source string) (*limitsReview, error) {
 		case err != nil && s.req.Default:
 			return nil, err
 		case err != nil:
-			change = &limitsDefaultChange{Change: limitsRefused, Text: err.Error(), Followers: []string{}, Loops: []*limitsLoopChange{}}
+			change = &limitsDefaultChange{Change: limitsRefused, Text: err.Error(), Changes: []string{}, Followers: []string{}, Loops: []*limitsLoopChange{}}
 		}
 		r.defaults = change
 		if s.req.Default && change.Change != limitsRefused {
@@ -125,11 +130,13 @@ func (s *limitsSetup) review(source string) (*limitsReview, error) {
 	for _, entry := range chosen {
 		r.loops = append(r.loops, s.loop(entry))
 	}
+	r.checkShared(entries)
+	r.print = r.followersPrint()
 	return r, nil
 }
 
 func (r *limitsReview) preview() limitsPreview {
-	p := limitsPreview{Notes: []string{}, Steps: r.setup.reviewed(), Loops: []*limitsLoopChange{}, Allows: []limitsAllow{}, Default: r.defaults}
+	p := limitsPreview{Notes: []string{}, Steps: []limitsReviewStep{}, Loops: []*limitsLoopChange{}, Allows: []limitsAllow{}, Default: r.defaults}
 	for _, other := range []bool{false, true} {
 		for _, c := range r.loops {
 			if c.Other == other {
@@ -185,31 +192,38 @@ func (r *limitsReview) preview() limitsPreview {
 		}
 		c.Text = strings.Join(text, " ")
 	}
-	if len(planned) == 0 && r.standard != nil {
-		var words []string
-		for _, step := range r.setup.req.Steps {
-			words = append(words, step.words())
-		}
-		p.Lead = strings.Join(words, ", then ")
+	s := r.setup
+	switch {
+	case len(planned) == 0 && r.defaults != nil && r.defaults.Change != limitsRefused && s.req.Default:
+		p.Lead = r.defaults.After
+		p.Steps = s.reviewed(r.defaults.steps)
+	case s.req.Change == nil:
+		steps, _ := s.planned(nil)
+		p.Steps = s.reviewed(steps)
+	case p.Lead != "" && len(planned) > 0:
+		p.Steps = s.reviewed(planned[0].steps)
 	}
 	return p
 }
 
-func (s *limitsSetup) reviewed() []limitsReviewStep {
+func (s *limitsSetup) reviewed(steps []limitsPlanned) []limitsReviewStep {
 	var list limitsSetupList
 	if s.req.UseDefault {
 		s.readDefault(&list, false)
 	}
-	for _, step := range s.req.Steps {
+	for _, p := range steps {
 		id := ""
-		if account, err := s.account(step); err == nil && account != nil {
+		if account, err := s.account(p.step); err == nil && account != nil {
 			id = account.ID
 		}
-		list.Steps = append(list.Steps, s.shown(step, id, false))
+		list.Steps = append(list.Steps, s.shown(p.step, id, false))
 	}
 	out := []limitsReviewStep{}
 	for _, x := range list.Steps {
-		out = append(out, limitsReviewStep{Provider: x.Provider, ProviderName: x.ProviderName, ModelName: firstNonEmptyText(x.ModelName, x.Model), Effort: x.Effort, AccountLabel: x.AccountLabel, Off: x.Off})
+		row := limitsReviewStep{Provider: x.Provider, ProviderName: x.ProviderName, ModelName: firstNonEmptyText(x.ModelName, x.Model), Effort: x.Effort, AccountLabel: x.AccountLabel, Off: x.Off}
+		if !slices.Contains(out, row) {
+			out = append(out, row)
+		}
 	}
 	return out
 }
@@ -226,6 +240,7 @@ func limitsAllows(changes []*limitsLoopChange) []limitsAllow {
 	var providers, stays []string
 	more := map[string][]string{}
 	least, most := 0, 0
+	leastLanes, mostLanes := 0, 0
 	for _, c := range changes {
 		for _, name := range c.grants.conversations {
 			if !slices.Contains(providers, name) {
@@ -238,6 +253,12 @@ func limitsAllows(changes []*limitsLoopChange) []limitsAllow {
 			}
 			most = max(most, n)
 		}
+		if n := c.grants.mostLanes; n > 0 {
+			if leastLanes == 0 || n < leastLanes {
+				leastLanes = n
+			}
+			mostLanes = max(mostLanes, n)
+		}
 		name := limitsShortTitle(c.Title)
 		if c.grants.fullStays && !slices.Contains(c.grants.more, limitsPermissionFull) {
 			stays = append(stays, name)
@@ -247,11 +268,11 @@ func limitsAllows(changes []*limitsLoopChange) []limitsAllow {
 		}
 	}
 	if len(providers) > 0 {
-		atMost := fmt.Sprintf("%d", most)
-		if least != most {
-			atMost = fmt.Sprintf("%d to %d", least, most)
+		text := "At most " + limitsBetween(least, most) + " per coordinator, an hour apart."
+		if mostLanes > 0 {
+			text += fmt.Sprintf(" New lanes come on top: at most %d for each move and %s per coordinator in all, not spaced.", config.ChildSuccessorsPerRun, limitsBetween(leastLanes, mostLanes))
 		}
-		out = append(out, limitsAllow{Code: "new_conversation", Title: "Starts new conversations on " + limitsNamesLine(providers) + ".", Text: "At most " + atMost + " per coordinator, an hour apart."})
+		out = append(out, limitsAllow{Code: "new_conversation", Title: "Starts new conversations on " + limitsNamesLine(providers) + ".", Text: text})
 	}
 	const full = "any file, any command, without asking."
 	if len(stays) > 0 {
@@ -264,6 +285,13 @@ func limitsAllows(changes []*limitsLoopChange) []limitsAllow {
 		out = append(out, limitsAllow{Code: "auto_permission", Title: "Auto permission, more than now, for " + limitsNamesLine(names) + ":", Text: "commands run without asking unless a safety check stops them."})
 	}
 	return out
+}
+
+func limitsBetween(least, most int) string {
+	if least == most {
+		return fmt.Sprintf("%d", most)
+	}
+	return fmt.Sprintf("%d to %d", least, most)
 }
 
 func limitsShortTitle(title string) string { return strings.TrimSuffix(title, " · Coordinator") }
@@ -287,7 +315,11 @@ func (r *limitsReview) planDefault(entries, chosen []registry.Entry, source stri
 	if text := limitsDefaultFixed(current); text != "" {
 		return nil, nil, errors.New(text)
 	}
-	out := &limitsDefaultChange{Change: limitsChanged, Followers: []string{}, Loops: []*limitsLoopChange{}}
+	planned, err := s.defaultPlanned(current)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := &limitsDefaultChange{Change: limitsChanged, Changes: []string{}, Followers: []string{}, Loops: []*limitsLoopChange{}, steps: planned}
 	var reached, followers []*limitsLoopChange
 	for _, e := range entries {
 		c, ok := s.base(e)
@@ -310,6 +342,17 @@ func (r *limitsReview) planDefault(entries, chosen []registry.Entry, source stri
 	if err != nil {
 		return nil, nil, err
 	}
+	var before, after []limitsView
+	for i, rt := range current.Routes {
+		before = append(before, limitsRouteView(rt, i))
+	}
+	for _, rt := range routes {
+		view := limitsRouteView(rt, steps[rt.ID])
+		view.kept = planned[steps[rt.ID]].same
+		after = append(after, view)
+	}
+	out.Before, out.After = s.lines(before, after)
+	out.Changes = s.differences(before, after, func(i int) limitsSetupStep { return planned[i].step })
 	next := &config.Routes{Version: 1, Redundancy: current.Redundancy, Probe: current.Probe, Routes: routes, Profiles: current.Profiles}
 	blocked := ""
 	names := []string{}
@@ -323,7 +366,8 @@ func (r *limitsReview) planDefault(entries, chosen []registry.Entry, source stri
 		if fb == nil {
 			fb = &config.Fallbacks{}
 		}
-		c.After = limitsListLine(fb)
+		c.steps = planned
+		c.Before, c.After = s.lines(c.views(c.candidates(), nil), c.views(fb.Candidates, func(i int) int { return steps[fb.Candidates[i].ID] }))
 		if text := c.leavesOut(fb.Candidates); text != "" {
 			c.refuse(text)
 			blocked = firstNonEmptyText(blocked, limitsShortTitle(c.Title)+" follows this list. "+text)
@@ -423,13 +467,19 @@ func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops [
 	}
 	var out []config.Route
 	used, steps, shared := map[string]bool{}, map[string]int{}, map[string]string{}
-	for i, step := range s.req.Steps {
+	for _, p := range change.steps {
+		used[p.from] = p.from != ""
+	}
+	for i, p := range change.steps {
+		step := p.step
+		if at := slices.IndexFunc(current.Routes, func(old config.Route) bool { return p.same && old.ID == p.from }); at >= 0 {
+			used[p.from], steps[p.from] = true, i
+			out = append(out, current.Routes[at])
+			continue
+		}
 		account, err := s.account(step)
 		if err != nil {
 			return nil, nil, fmt.Errorf("Step %d, %s: %w.", i+1, step.words(), err)
-		}
-		if l := step.Lanes; l != nil && l.Permission != "" {
-			return nil, nil, fmt.Errorf("Step %d: the default list cannot hold a permission for lanes. Set it on each coordinator.", i+1)
 		}
 		kinds := []string{}
 		for _, c := range loops {
@@ -437,8 +487,11 @@ func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops [
 				kinds = append(kinds, kind)
 			}
 		}
+		if step.Kind != "" {
+			kinds = []string{step.Kind}
+		}
 		if len(kinds) == 0 {
-			kinds = []string{s.defaultKind(step)}
+			kinds = []string{s.defaultKind(step, change.steps[0].step.Provider)}
 		}
 		if slices.Contains(kinds, limitsKindSame) && slices.Contains(kinds, limitsKindNew) {
 			return nil, nil, fmt.Errorf("Step %d would carry on the same conversation for some coordinators and start a new one for others, which one default list cannot say. Set these steps on each coordinator.", i+1)
@@ -454,12 +507,15 @@ func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops [
 				}
 			}
 			at := slices.IndexFunc(current.Routes, func(old config.Route) bool {
-				return !used[old.ID] && old.Enter == rt.Enter && old.Provider == rt.Provider && strings.EqualFold(old.Model, rt.Model) && (account == nil || old.Account == rt.Account)
+				if p.from != "" {
+					return old.ID == p.from
+				}
+				return !used[old.ID] && old.Enter == rt.Enter && old.Provider == rt.Provider && strings.EqualFold(old.Model, rt.Model) && limitsOnAccount(old.Account, step, account, "")
 			})
 			if at >= 0 {
 				old := current.Routes[at]
 				rt.ID, rt.Group, rt.Billing, rt.Probe, rt.SwitchAt = old.ID, old.Group, old.Billing, old.Probe, old.SwitchAt
-				if account == nil {
+				if step.Account == "" {
 					rt.Account, rt.AccountDir = old.Account, old.AccountDir
 				}
 			} else {
@@ -548,14 +604,14 @@ func (s *limitsSetup) freeRouteID(base string, current *config.Routes, used, pas
 	return "", errors.New("No free name is left for a step of the default list.")
 }
 
-func (s *limitsSetup) defaultKind(step limitsSetupStep) string {
+func (s *limitsSetup) defaultKind(step limitsSetupStep, first string) string {
 	if step.Kind != "" {
 		return step.Kind
 	}
 	if _, err := s.lookPath("bb"); err != nil {
 		return limitsKindHeadless
 	}
-	if step.Provider == s.req.Steps[0].Provider {
+	if step.Provider == first {
 		return limitsKindSame
 	}
 	return limitsKindNew
@@ -563,11 +619,11 @@ func (s *limitsSetup) defaultKind(step limitsSetupStep) string {
 
 func (r *limitsReview) current(source string) bool {
 	again, err := newLimitsSetupAgain(r.setup).review(source)
-	if err != nil || len(again.loops) != len(r.loops) || r.standard == nil && r.setup.req.Default && again.defaults.Change != r.defaults.Change || (again.standard == nil) != (r.standard == nil) || r.standard != nil && again.standard.expect != r.standard.expect {
+	if err != nil || len(again.loops) != len(r.loops) || r.standard == nil && r.setup.req.Default && again.defaults.Change != r.defaults.Change || (again.standard == nil) != (r.standard == nil) || again.print != r.print || r.standard != nil && again.standard.expect != r.standard.expect {
 		return false
 	}
 	for i, c := range r.loops {
-		if again.loops[i].Change != c.Change || again.loops[i].expect != c.expect {
+		if !c.stillReviewed(again.loops[i], false) {
 			return false
 		}
 	}
@@ -578,75 +634,6 @@ func newLimitsSetupAgain(s *limitsSetup) *limitsSetup {
 	next := *s
 	next.defaults, next.permissions = nil, nil
 	return &next
-}
-
-func (r *limitsReview) save(source string) ([]limitsResult, bool) {
-	if !r.current(source) {
-		return nil, false
-	}
-	out := []limitsResult{}
-	if r.standard != nil {
-		done, _ := panelRouteChange(*r.standard, true)
-		switch done.Outcome {
-		case "changed":
-			out = append(out, limitsResult{Title: "Default list", Outcome: limitsSaved, Text: "Saved."})
-		case "unchanged":
-			out = append(out, limitsResult{Title: "Default list", Outcome: limitsUnchanged, Text: "It already had these steps."})
-		default:
-			out = append(out, limitsResult{Title: "Default list", Outcome: limitsRefused, Text: "It could not be saved, so nothing else was saved either. Review again."})
-			for _, c := range r.loops {
-				out = append(out, limitsResult{Key: c.Key, Title: c.Title, Outcome: limitsRefused, Text: "Not saved, because the default list could not be saved."})
-			}
-			return out, true
-		}
-	}
-	for _, c := range r.loops {
-		res := r.setup.save(c)
-		res.Key, res.Title = c.Key, c.Title
-		if res.Outcome == limitsSaved || res.Outcome == limitsUnchanged && c.Change == limitsSame {
-			r.check = append(r.check, c.Key)
-		}
-		out = append(out, res)
-	}
-	return out, true
-}
-
-func (s *limitsSetup) save(c *limitsLoopChange) limitsResult {
-	switch c.Change {
-	case limitsRefused:
-		return limitsResult{Outcome: limitsRefused, Text: c.Text}
-	case limitsSame:
-		return limitsResult{Outcome: limitsUnchanged, Text: "It already had these steps."}
-	}
-	refused := func(text string) limitsResult { return limitsResult{Outcome: limitsRefused, Text: text} }
-	held, err := fallbackAddTickLock(c.cfg.Loop.StateDir)
-	if errors.Is(err, lock.ErrHeld) {
-		return refused("A check of it is running. Nothing was saved for it; try again in a moment.")
-	}
-	if err != nil {
-		return refused("It could not be locked, so nothing was saved for it.")
-	}
-	defer held.Release()
-	entries, err := s.entries()
-	if err != nil || !slices.Contains(entries, c.entry) {
-		return refused("Its registration changed since the review. Nothing was saved for it.")
-	}
-	if again := s.loop(c.entry); again.Change != c.Change || again.expect != c.expect {
-		return refused("It changed since the review. Nothing was saved for it; review it again.")
-	}
-	if text, outcome := limitsWrite(c); outcome != limitsSaved {
-		return limitsResult{Outcome: outcome, Text: text}
-	}
-	text := "Saved."
-	for _, id := range c.removed {
-		if clearFallbackLeftovers(c.cfg, id) != nil {
-			text = "Saved, but old check results of a step that was taken out could not be cleared."
-		}
-	}
-	if recordRouteChange(c.cfg.Loop.StateDir, "ladder", "", s.caller) != nil {
-		text += " The change could not be added to its history."
-	}
-	return limitsResult{Outcome: limitsSaved, Text: text}
 }
 
 func limitsWrite(c *limitsLoopChange) (string, string) {

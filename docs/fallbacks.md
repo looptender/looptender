@@ -25,15 +25,25 @@ other agents, and a mix of them. `bb` does not need to be installed.
 - "Same conversation" changes the model in the conversation it is in. A
   headless step works in a session of its own, starting from a brief.
 - A session Looptender only watches cannot be moved, and the text says so.
-- What it says comes from the rules a check uses. A step is "ready" only when it
-  would really take over: not when the last new conversation was started less
-  than an hour ago, its account is on hold, nobody approved its spending, or
-  nothing would move at all. Then the text says why: outside its working hours,
+- What it says comes from the rules a check uses. A step is "ready" only when,
+  as far as is known now, it would take over: not when the last new conversation
+  was started less than an hour ago, its account is on hold, nobody approved its
+  spending, or nothing would move at all. Then the text says why: outside its working hours,
   a person is in the session, a refusal is still open, its account is on hold,
-  its messages or budget are used up, or its checks have stopped.
-- Some things only the check itself can tell, and the plan does not promise
-  them: one more small request to the step just before the move, whether another
-  loop is using that conversation, the network, and how busy the computer is.
+  its messages or budget are used up, its no-progress limit is reached, or its
+  checks have stopped.
+- It shows what is known now; the check at the limit decides, and the output
+  and its `basis` field say so. Only the check itself can tell these: whether
+  the step answers one more small request just before the move (if not, the next
+  step is tried), whether its repositories changed since the last check, whether
+  another loop is using that conversation, the network, and how busy the
+  computer is.
+- A check has a time budget, `loop.tick_timeout`. When it runs out before a step
+  has answered, the move waits for the next check, and a step whose request was
+  cut short is tried after the others.
+- A step paid by use also needs an agent whose turn can be capped and whose
+  spending can be read. The check finds that out when it starts the turn, and
+  does not use the step otherwise.
 - With no reset time and no step ready, a coordinator does not wait for the
   reset. It is asked to go on again and then holds for a person. Grok Build
   never gives one.
@@ -56,9 +66,10 @@ output. The JSON shape is in
 This sets every step, in order, for one or more coordinators, headless or in
 BB. The list you give replaces the one they have. It shows the provider of each
 step, loops that are not coordinators under their own heading, and each one
-before and after, says what still stops it and what saving allows, and asks
-before it saves. Studio does the same through its own review. You can also
-[ask for it in your own words](ask.md#setting-fallbacks-by-asking).
+before and after, names every other change (account, permission, lanes, how a
+step starts, moving on early, a lost effort), says what still stops it and what
+saving allows, and asks before it saves. Studio does the same through its own
+review. You can also [ask for it in your own words](ask.md#setting-fallbacks-by-asking).
 
     looptender limits set --loop example-atlas \
       --step claude-code:claude-opus-5-6:medium \
@@ -69,21 +80,36 @@ before it saves. Studio does the same through its own review. You can also
 - A step gets the permission the coordinator has now. Name another with
   `permission=`. The review says when that is more than the step had. A
   headless step with permission settings of its own that are none of the three
-  keeps them. If the current one cannot be read, a step that needs it is
+  keeps them. A permission that the step's own `extra_args` override is refused,
+  and the argument is named. If the current one cannot be read, a step that needs it is
   refused until you choose. The default list holds one permission for each
   step, so it is refused there when its coordinators differ.
 - The same conversation keeps its provider and permission. Another provider
   needs a new conversation, and saving allows that for the coordinator.
 - A headless step works in a session of its own, starting from a brief.
-- Lanes follow a step that starts a new conversation. On every other step they
-  stay on their own model for now, and the review says so.
+- At a step in the same conversation, lanes stay where they are. When the
+  coordinator moves to another provider in a new conversation, lanes the limit
+  stopped continue in new lanes, on the step's model or the one you give, and
+  come on top of the new conversations; on the same provider they move under it
+  as they are. At a headless step lanes are not moved. The review says which,
+  with the counts.
+- Coordinators whose files name the same list are changed together or not at
+  all: choose all of them.
+- A coordinator on the default list that gets steps of its own, even the same
+  ones, has a list of its own from then on. Those lists are saved before the
+  default list. When one of them cannot be saved, the default list is not
+  saved either, because that coordinator would get its steps.
 - A step the coordinator already runs stays in the list and is passed over. The
   same model twice on one account is refused.
 - Two models never share a usage-limit label unless you wrote it so yourself.
+- A new step that would be paid by use, like the coordinator itself, is
+  refused; add it with `looptender routes add`.
 - A list with a step that is paid by use, on another tool, or in another
   existing conversation is changed in its own file, not here.
 - An agent may run it for its own loop only, never for the default list, and
-  never to give a step more permission than it or the coordinator has now.
+  never to give a step more permission than it or the coordinator has now. A
+  step whose own settings are none of the three counts as having less.
+- Comments in a list stay with their step.
 - It changes nothing for a loop it cannot check, and saves nothing for a loop
   that changed after the review.
 

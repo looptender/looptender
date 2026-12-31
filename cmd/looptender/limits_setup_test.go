@@ -83,7 +83,7 @@ func TestLimitsSetupSavesAWholeListForConversationsAndHeadless(t *testing.T) {
 	if want := "Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium"; p.Lead != want || p.Loops[0].Before != "No fallbacks" || !p.Can {
 		t.Fatalf("preview = %+v, loop %+v", p, p.Loops[0])
 	}
-	if len(p.Allows) != 1 || p.Allows[0].Code != "new_conversation" || p.Allows[0].Title != "Starts new conversations on Codex." || p.Allows[0].Text != "At most 3 per coordinator, an hour apart." {
+	if len(p.Allows) != 1 || p.Allows[0].Code != "new_conversation" || p.Allows[0].Title != "Starts new conversations on Codex." || p.Allows[0].Text != "At most 3 per coordinator, an hour apart. New lanes come on top: at most 5 for each move and 10 per coordinator in all, not spaced." {
 		t.Fatalf("allows = %+v", p.Allows)
 	}
 	results, ok := r.save("test")
@@ -279,7 +279,9 @@ func TestLimitsSetupSaysWhatStillStopsIt(t *testing.T) {
 	if !strings.Contains(p.Loops[0].Text, "on hold") || !strings.Contains(p.Loops[1].Text, "turns on moving") {
 		t.Fatalf("texts = %q / %q", p.Loops[0].Text, p.Loops[1].Text)
 	}
-	if !slices.ContainsFunc(p.Notes, func(n string) bool { return strings.Contains(n, "lanes stay on their own model") }) || !slices.ContainsFunc(p.Notes, func(n string) bool {
+	if !slices.ContainsFunc(p.Notes, func(n string) bool {
+		return n == "Step 1: lanes stay where they are, each on its own model and permission."
+	}) || !slices.ContainsFunc(p.Notes, func(n string) bool {
 		return strings.Contains(n, "Whether Sonnet 5.5 has a usage limit of its own is not known")
 	}) {
 		t.Fatalf("notes = %q", p.Notes)
@@ -668,8 +670,8 @@ func TestLimitsSetupSaysWhenAStepGetsMorePermissionThanItHad(t *testing.T) {
 	w.permission = limitsPermissionFull
 	w.add(t, limitsTestLoop{name: "example-one", own: limitsTestOwn, control: limitsOn()})
 	p := limitsMustReview(t, w.setup(limitsSetupRequest{Loops: []string{w.key("example-one")}, Steps: []limitsSetupStep{{Provider: "codex", Model: "gpt-5.3-codex", Effort: "medium"}}})).preview()
-	if want := "Step 1 gets the permission it has now, full. It was set to editing files only."; !strings.Contains(p.Loops[0].Text, want) || !strings.HasPrefix(p.Loops[0].Text, "Had Codex GPT-5.3-Codex medium.") {
-		t.Fatalf("text = %q", p.Loops[0].Text)
+	if want := "Step 1 gets the permission it has now, full. It was set to editing files only."; !slices.Equal(p.Loops[0].Changes, []string{want, "Step 1 gives lanes another permission: at most full. It was editing files only.", "Step 1 puts lanes on the step's own model. It was Codex GPT-5.3-Codex-Mini low."}) || !strings.HasPrefix(p.Loops[0].Text, "Had Codex GPT-5.3-Codex medium.") {
+		t.Fatalf("text = %q, changes %q", p.Loops[0].Text, p.Loops[0].Changes)
 	}
 	if len(p.Allows) != 2 || p.Allows[1].Title != "Full permission, more than now, for example-one:" {
 		t.Fatalf("allows = %+v", p.Allows)
@@ -762,7 +764,7 @@ func TestLimitsSetupDefaultListAlone(t *testing.T) {
 	if !p.Can || p.Default.Text != "example-api and example-site follow this list." || len(p.Default.Loops) != 2 || len(p.Loops) != 0 || p.Lead != "Haiku 5.5 low, then Codex GPT-5.3-Codex high" {
 		t.Fatalf("preview = %+v, default %+v", p, p.Default)
 	}
-	if c := p.Default.Loops[0]; c.Change != limitsChanged || c.Before != "Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium" || c.Text != "Had Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium. Step 2 gets the permission it has now, full. It was set to editing files only." {
+	if c := p.Default.Loops[0]; c.Change != limitsChanged || c.Before != "Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium" || c.Text != "Had Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium." || !slices.Equal(c.Changes, []string{"Step 2 gets the permission it has now, full. It was set to editing files only."}) {
 		t.Fatalf("follower = %+v %q %q", c.Change, c.Before, c.Text)
 	}
 	if len(p.Allows) != 2 || p.Allows[1].Title != "Full permission, more than now, for example-api and example-site:" {
