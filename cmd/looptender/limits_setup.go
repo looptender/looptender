@@ -174,6 +174,7 @@ type limitsLoopChange struct {
 	steps      []limitsPlanned
 	moved      map[string]string
 	numbers    []int
+	left       []config.Candidate
 	forced     []string
 	onDefault  bool
 	listed     int
@@ -328,7 +329,7 @@ func (s *limitsSetup) loop(entry registry.Entry) *limitsLoopChange {
 			return c.refuse(err.Error())
 		}
 		list = fb.Candidates
-		if text := c.defaultAllowsMore(list); text != "" {
+		if text := s.defaultAllowsMore(c, list); text != "" {
 			return c.refuse(text)
 		}
 	} else {
@@ -426,6 +427,7 @@ func (s *limitsSetup) candidates(c *limitsLoopChange) ([]config.Candidate, error
 		}
 		c.own = append(c.own, limitsNotUsedSaid(p.at, p.step, limitsSkippedWhy(l, p.step.Provider, p.step.Kind, "")))
 	}
+	c.left = c.leaving(planned, func(step limitsSetupStep) (string, error) { return s.kind(l, step) })
 	used := map[string]bool{}
 	for _, p := range planned {
 		used[p.from] = p.from != ""
@@ -466,10 +468,20 @@ func (s *limitsSetup) candidates(c *limitsLoopChange) ([]config.Candidate, error
 		}
 		if at >= 0 && kind == limitsKindHeadless && step.Permission == "" && limitsPermissionWord(existing[at].Agent) == "" {
 			c.own = append(c.own, fmt.Sprintf("Step %d keeps its own permission settings. Choose a permission to change them.", n))
-		} else if mode, lanes, err = s.stepPermission(c, n, step, kind, old); err != nil {
+		} else if mode, lanes, err = s.stepPermission(c, n, step, kind, old, moved); err != nil {
 			return nil, fail(err)
 		}
-		agent, err := s.agent(c.cfg, step, kind, account, mode, lanes)
+		if old == nil && step.Permission != "" && kind != limitsKindSame && s.agentAsks() && s.picksMore(c, step, kind) {
+			c.raises = true
+		}
+		if had := limitsHad(l, c.candidates()); old == nil && kind == limitsKindSame && (had.unread || had.step != "" && config.PermissionRank(had.step) < config.PermissionRank(s.permissionNow(c))) {
+			c.own = append(c.own, strings.TrimSuffix(fmt.Sprintf("Step %d runs with the coordinator's own permission, %s", n, limitsPermissionSaid[s.permissionNow(c)]), ", ")+".")
+		}
+		cfg := c.cfg
+		if old == nil && kind == limitsKindHeadless {
+			cfg = c.withoutUnlistedArgs(n, step.Provider)
+		}
+		agent, err := s.agent(cfg, step, kind, account, mode, lanes)
 		if err != nil {
 			return nil, fail(err)
 		}
@@ -487,6 +499,9 @@ func (s *limitsSetup) candidates(c *limitsLoopChange) ([]config.Candidate, error
 			next.Probe.Kind, _ = bbProbeKind(step.Provider)
 			if config.PermissionRank(mode) >= 0 && config.PermissionRank(mode) < 2 && !slices.ContainsFunc(c.own, func(text string) bool { return strings.HasPrefix(text, fmt.Sprintf("Step %d gets ", n)) }) {
 				c.notes = append(c.notes, limitsNewPermission(n, mode))
+			}
+			if open := limitsOpenArgs(next.Agent); len(open) > 0 && mode != limitsPermissionFull {
+				c.own = append(c.own, fmt.Sprintf("Step %d also gets %s from the coordinator's extra_args, which may allow more.", n, limitsArgsSaid(open)))
 			}
 		}
 		if at < 0 || moved {
@@ -532,14 +547,19 @@ func (s *limitsSetup) candidates(c *limitsLoopChange) ([]config.Candidate, error
 	return list, nil
 }
 
-func (c *limitsLoopChange) defaultAllowsMore(list []config.Candidate) string {
+func (s *limitsSetup) defaultAllowsMore(c *limitsLoopChange, list []config.Candidate) string {
 	l := c.cfg.Loop
-	if l.FollowsStandard() || len(c.candidates()) == 0 {
+	if l.FollowsStandard() {
 		return ""
 	}
 	for i, x := range list {
 		if limitsKind(x.Agent, l.Agent) == limitsKindSame {
 			continue
+		}
+		if word, now := limitsPermissionWord(x.Agent), s.permissionNow(c); word != "" && now == "" && config.PermissionRank(word) > 0 {
+			return fmt.Sprintf("Step %d of the default list has a permission, %s, that cannot be compared with what the coordinator has now. Give it these steps as a list of its own, and choose the permission there.", i+1, limitsPermissionText(x.Agent))
+		} else if now != "" && config.PermissionRank(word) > config.PermissionRank(now) {
+			return fmt.Sprintf("Step %d of the default list has more permission than the coordinator has now: %s. Give it these steps as a list of its own, and choose the permission there.", i+1, limitsPermissionText(x.Agent))
 		}
 		old := slices.DeleteFunc(slices.Clone(c.candidates()), func(o config.Candidate) bool {
 			return limitsKind(o.Agent, l.Agent) != limitsKind(x.Agent, l.Agent) || o.Provider != x.Provider || !strings.EqualFold(o.Model(), x.Model())
@@ -548,6 +568,9 @@ func (c *limitsLoopChange) defaultAllowsMore(list []config.Candidate) string {
 			old = c.candidates()
 		}
 		had := limitsHad(l, old)
+		if len(old) == 0 {
+			continue
+		}
 		word := limitsPermissionWord(x.Agent)
 		if had.unread || word == "" && had.step != "" {
 			return fmt.Sprintf("Step %d of the default list has a permission that cannot be compared with its own list. Give it these steps as a list of its own, and choose the permission there.", i+1)
@@ -680,7 +703,10 @@ func limitsFixedPermission(a config.Agent) string {
 func limitsKeepStep(old config.Candidate, built config.Agent, step limitsSetupStep, accountGiven bool, mode string) config.Candidate {
 	next := old
 	if accountGiven && next.Account != built.Account {
-		next.Account, next.Billing = built.Account, built.Billing
+		next.Account = built.Account
+		if built.Billing != "" {
+			next.Billing = built.Billing
+		}
 	}
 	switch {
 	case old.BB != nil:

@@ -310,7 +310,7 @@ func limitsAllows(changes []*limitsLoopChange) []limitsAllow {
 	}
 	const full = "any file, any command, without asking."
 	if len(stays) > 0 {
-		out = append(out, limitsAllow{Code: "full_permission", Title: "Full permission stays for " + limitsNamesLine(stays) + ":", Text: full})
+		out = append(out, limitsAllow{Code: "full_permission", Title: "Full permission for " + limitsNamesLine(stays) + ":", Text: full})
 	}
 	if names := more[limitsPermissionFull]; len(names) > 0 {
 		out = append(out, limitsAllow{Code: "full_permission", Title: "Full permission, more than now, for " + limitsNamesLine(names) + ":", Text: full})
@@ -592,7 +592,9 @@ func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops [
 			switch kind {
 			case limitsKindNew:
 				had := max(at, moved)
-				if rt.PermissionMode, err = s.defaultPermission(i, step, loops, change, limitsRoutesHad(current, had), had >= 0); err != nil {
+				if at >= 0 && step.Permission == "" {
+					rt.PermissionMode = s.defaultKeeps(i, step, loops, change, current.Routes[at])
+				} else if rt.PermissionMode, err = s.defaultPermission(i, step, loops, change, limitsRoutesHad(current, had), had >= 0); err != nil {
 					return nil, nil, err
 				}
 			case limitsKindHeadless:
@@ -634,6 +636,19 @@ func limitsRoutesHad(current *config.Routes, at int) string {
 		}
 	}
 	return had
+}
+
+func (s *limitsSetup) defaultKeeps(i int, step limitsSetupStep, loops []*limitsLoopChange, change *limitsDefaultChange, old config.Route) string {
+	word := firstNonEmptyText(old.PermissionMode, config.DefaultNewThreadPermission)
+	for _, c := range loops {
+		if kind, err := s.kind(c.cfg.Loop, step); err != nil || kind != limitsKindNew {
+			continue
+		}
+		if now := s.permissionNow(c); config.PermissionRank(now) > config.PermissionRank(word) {
+			change.notes = append(change.notes, fmt.Sprintf("Step %d gets %s, as the default list had. %s has %s now.", i+1, limitsPermissionSaid[word], limitsShortTitle(c.Title), limitsPermissionSaid[now]))
+		}
+	}
+	return old.PermissionMode
 }
 
 func (s *limitsSetup) defaultPermission(i int, step limitsSetupStep, loops []*limitsLoopChange, change *limitsDefaultChange, had string, saved bool) (string, error) {
