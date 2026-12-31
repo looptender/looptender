@@ -722,7 +722,7 @@ func panelLoopAddContext(p *fallbackAddPlan, a accounts.Entry) bool {
 		return false
 	}
 	left, e1 := canonicalFuturePath(cli)
-	right, e2 := canonicalFuturePath(a.CLI)
+	right, e2 := canonicalFuturePath(accounts.ProgramPath(a))
 	project, e3 := canonicalFuturePath(workdir)
 	selected, e4 := canonicalFuturePath(a.Workdir)
 	return e1 == nil && e2 == nil && e3 == nil && e4 == nil && left == right && project == selected

@@ -393,6 +393,8 @@ func accountCheckRun(ctx context.Context, dir, id, caller string, run accountRun
 		return "", accounts.ErrChanged
 	}
 	effective := getEnv()
+	program := accounts.ProgramPath(selected)
+	before, _ := os.Stat(program)
 	fingerprint := ""
 	o := accounts.Observation{Revision: selected.Revision, Context: selected.Context, At: now, Auth: "unavailable", Caller: caller}
 	bound, accepted := accounts.Bound(f, selected, effective)
@@ -413,7 +415,7 @@ func accountCheckRun(ctx context.Context, dir, id, caller string, run accountRun
 		call := func(args ...string) ([]byte, error) {
 			c, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
-			return run(c, accounts.ProgramPath(selected), args, effective, selected.Workdir)
+			return run(c, program, args, effective, selected.Workdir)
 		}
 		raw, callErr := call("--version")
 		adapter := "claude"
@@ -463,6 +465,9 @@ func accountCheckRun(ctx context.Context, dir, id, caller string, run accountRun
 			if now, ok := accounts.Bound(*latest, *e, getEnv()); !accountContextExists(*e) || !ok || now != o.Context {
 				return accounts.ErrChanged
 			}
+			if before != nil && !accountProgramUnchanged(*e, program, before) {
+				return accounts.ErrChanged
+			}
 		}
 		if o.Context != e.Context {
 			e.Context = o.Context
@@ -482,6 +487,11 @@ func accountCheckRun(ctx context.Context, dir, id, caller string, run accountRun
 		_ = accounts.RecordLogin(dir, id, fingerprint, now)
 	}
 	return executable, err
+}
+
+func accountProgramUnchanged(e accounts.Entry, program string, before os.FileInfo) bool {
+	after, err := os.Stat(program)
+	return err == nil && accounts.ProgramPath(e) == program && os.SameFile(before, after) && before.Size() == after.Size() && before.ModTime().Equal(after.ModTime()) && before.Mode() == after.Mode()
 }
 
 func claudeLoginIdentity(raw []byte) string {

@@ -142,18 +142,71 @@ func TestCodexReadIsNotPublishedWhenTheReleaseChangesUnderIt(t *testing.T) {
 	c := newCodexInstall(t, t.TempDir())
 	c.update(t, "0.173.0", "#!/bin/sh\n")
 	dir, e := c.selection(t, c.launcher)
-	run := func(context.Context, string, string, []string, string) ([]byte, error) {
+	first, ran := c.program("0.173.0"), ""
+	run := func(_ context.Context, _, cli string, _ []string, _ string) ([]byte, error) {
+		ran = cli
 		c.update(t, "0.177.4", "#!/bin/sh\nexit 0\n")
 		return []byte(codexLauncherReply), nil
 	}
 	if _, err := accountQuotaRefresh(context.Background(), dir, e.ID, nil, run, os.Environ(), time.Now); !errors.Is(err, accounts.ErrChanged) {
 		t.Fatalf("a read across an update was published: %v", err)
 	}
+	if ran != first {
+		t.Fatalf("read %q, want %q", ran, first)
+	}
+}
+
+func TestSignInCheckUsesOneProgram(t *testing.T) {
+	codex := newCodexInstall(t, t.TempDir())
+	claude := newClaudeInstall(t)
+	for _, tc := range []struct {
+		name    string
+		first   string
+		update  func()
+		catalog func() (string, accounts.Entry)
+	}{
+		{"codex", codex.update(t, "0.173.0", "#!/bin/sh\n"), func() { codex.update(t, "0.177.4", "#!/bin/sh\nexit 0\n") }, func() (string, accounts.Entry) { return codex.selection(t, codex.launcher) }},
+		{"claude", claude.update(t, "2.1.334", "#!/bin/sh\n"), func() { claude.update(t, "2.1.341", "#!/bin/sh\nexit 0\n") }, func() (string, accounts.Entry) { return claude.selection(t, claude.launcher) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, e := tc.catalog()
+			var ran []string
+			run := func(_ context.Context, cli string, args, _ []string, _ string) ([]byte, error) {
+				ran = append(ran, cli)
+				if args[0] != "--version" {
+					return nil, errors.New("fixture")
+				}
+				tc.update()
+				if tc.name == "codex" {
+					return []byte("codex-cli 0.173.0\n"), nil
+				}
+				return []byte("2.1.334 (Claude Code)\n"), nil
+			}
+			if err := accountCheck(context.Background(), dir, e.ID, "thr_example_actual", run, time.Now().UTC()); !errors.Is(err, accounts.ErrChanged) {
+				t.Fatalf("a check across an update was saved: %v", err)
+			}
+			if len(ran) < 2 {
+				t.Fatalf("ran %q", ran)
+			}
+			for _, cli := range ran {
+				if cli != tc.first {
+					t.Fatalf("ran %q, want only %q", ran, tc.first)
+				}
+			}
+		})
+	}
 }
 
 func TestAccountsAddKeepsTheStandaloneCodexLauncher(t *testing.T) {
 	c := newCodexInstall(t, t.TempDir())
 	target := c.update(t, "0.177.4", "#!/bin/sh\n")
+	straight := filepath.Join(c.root, "own-bin", "codex")
+	if err := os.MkdirAll(filepath.Dir(straight), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, straight); err != nil {
+		t.Fatal(err)
+	}
 	packaged := filepath.Join(c.root, "npm", "lib", "codex.js")
 	linked := filepath.Join(c.root, "npm", "bin", "codex")
 	for _, d := range []string{filepath.Dir(packaged), filepath.Dir(linked)} {
@@ -165,7 +218,7 @@ func TestAccountsAddKeepsTheStandaloneCodexLauncher(t *testing.T) {
 	if err := os.Symlink(packaged, linked); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ provider, cli, want string }{{"codex", c.launcher, c.launcher}, {"codex", target, target}, {"codex", linked, packaged}, {"claude-code", c.launcher, target}} {
+	for _, tc := range []struct{ provider, cli, want string }{{"codex", c.launcher, c.launcher}, {"codex", target, target}, {"codex", linked, packaged}, {"codex", straight, target}, {"claude-code", c.launcher, target}} {
 		dir := filepath.Join(t.TempDir(), "accounts")
 		var out, errs bytes.Buffer
 		code := accountsCommand(env{ctx: context.Background(), stdout: &out, stderr: &errs}, []string{"add", "--directory", dir, "--provider", tc.provider, "--label", "Example", "--cli", tc.cli, "--workdir", c.root}, nil)
@@ -224,8 +277,27 @@ func TestStudioUseCurrentCodexRepointsOnlyTheProgram(t *testing.T) {
 	if got := studioPost(t, w, studioAccountsPrefix+"confirm", `{"action":"use_current_program"}`, stale.Preview.Form); got.Result == nil || got.Result.Outcome != "review_again" || !strings.HasPrefix(got.Result.Text, "Codex changed") {
 		t.Fatalf("confirm after an update: %+v", got.Result)
 	}
+	stale = studioPost(t, w, studioAccountsPrefix+"prepare", body, info.Form)
+	if stale.Preview == nil {
+		t.Fatalf("prepare: %+v", stale.Result)
+	}
+	if err := os.Remove(c.program("0.177.4")); err != nil {
+		t.Fatal(err)
+	}
+	c.update(t, "0.177.4", "#!/bin/sh\nexit 1\n")
+	if got := studioPost(t, w, studioAccountsPrefix+"confirm", `{"action":"use_current_program"}`, stale.Preview.Form); got.Result == nil || got.Result.Outcome != "review_again" || checks.Load() != 0 {
+		t.Fatalf("confirm after the program was replaced: %+v", got.Result)
+	}
+	if f, _ := accounts.Load(acctDir); accounts.Find(&f, before.ID).CLI != gone {
+		t.Fatal("a refused confirm changed the selection")
+	}
 	prep := studioPost(t, w, studioAccountsPrefix+"prepare", body, info.Form)
 	raw, _ := json.Marshal(prep)
+	for _, shown := range []string{"~/.codex/packages/standalone/releases/0.177.4-aarch64-apple-darwin/bin/codex", "~/.local/bin/codex"} {
+		if !strings.Contains(string(raw), shown) {
+			t.Fatalf("preview does not show %s: %s", shown, raw)
+		}
+	}
 	if prep.Preview == nil || !strings.HasPrefix(prep.Preview.Title, "Use current Codex for ") || prep.Preview.Confirm != "Use current Codex" || !strings.Contains(string(raw), "now 0.177.4") || !strings.Contains(string(raw), "does not check its signature") {
 		t.Fatalf("prepare: %s", raw)
 	}
@@ -259,7 +331,7 @@ func TestStudioUseCurrentCodexNeedsTheStandaloneLauncher(t *testing.T) {
 		t.Fatal(rec.Body)
 	}
 	got := studioPost(t, w, studioAccountsPrefix+"prepare", fmt.Sprintf(`{"action":"use_current_program","account":%q}`, handle), info.Form)
-	if got.Preview != nil || got.Result == nil || got.Result.Outcome != "refused" || !strings.Contains(got.Result.Text, "~/.local/bin/codex") {
+	if got.Preview != nil || got.Result == nil || got.Result.Outcome != "refused" || !strings.Contains(got.Result.Text, "accounts update --cli") {
 		t.Fatalf("offered without a launcher: %+v", got)
 	}
 	for _, c := range []struct {
@@ -267,7 +339,7 @@ func TestStudioUseCurrentCodexNeedsTheStandaloneLauncher(t *testing.T) {
 		action, fix string
 	}{
 		{dockLauncher{version: "0.177.4", supported: true}, studioActionAccountUseLauncher, ""},
-		{dockLauncher{}, "", "~/.local/bin/codex"},
+		{dockLauncher{}, "", "accounts update --cli"},
 	} {
 		action, fix := studioFixFor("off", "program_missing", accounts.Status{}, studioFixContext{provider: "codex", launcherVersion: c.launcher.version, launcherSupported: c.launcher.supported})
 		if action != c.action || !strings.Contains(fix, c.fix) {

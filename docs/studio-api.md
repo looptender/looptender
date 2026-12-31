@@ -886,9 +886,10 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   - `{"action": "use_current_program", "account": "<handle>"}` — strictly
     local person-only, Claude Code and Codex only. For Codex, `prepare` finds
     the standalone launcher (a `codex` link on this Studio's `PATH`, or
-    `~/.local/bin/codex`, that ends at a release in
-    `packages/standalone/releases`) and checks no signature or minimum
-    version; the rest is the same. For Claude Code, it finds the
+    `~/.local/bin/codex`, that goes through `current` in
+    `.codex/packages/standalone`) and checks no signature or minimum
+    version, and the preview shows where the program and launcher are; the
+    rest is the same. For Claude Code, it finds the
     launcher (a `claude` link on this Studio's `PATH`, or
     `~/.local/bin/claude`) and offers it only when the build it names is one
     the usage reader would run: a supported version carrying Anthropic's code
@@ -896,8 +897,9 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     names a versioned file in the standard layout follows the launcher on its
     own and is not `program_missing`, so this is for a program outside that
     layout.
-    The preview is path-free: the old program's version, whether it is still
-    installed, and the launcher's current version. `confirm`
+    `confirm` uses the program the review named, or asks for a new review.
+    For Claude Code the preview is path-free: the old program's version,
+    whether it is still installed, and the launcher's current version. `confirm`
     (`{"action": "use_current_program"}`) makes the same change as
     `looptender accounts update --cli` with the launcher, pinned to the
     reviewed revision: provider, label, mode, account directory and working

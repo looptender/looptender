@@ -43,7 +43,7 @@ func studioLauncherVersion(provider, target string) string {
 	return filepath.Base(target)
 }
 
-type studioSignatureKey struct {
+type studioProgramKey struct {
 	path   string
 	id     state.FileIdentity
 	ctimed int64
@@ -51,8 +51,26 @@ type studioSignatureKey struct {
 
 var studioLauncherSignatures = struct {
 	sync.Mutex
-	signed map[studioSignatureKey]bool
-}{signed: map[studioSignatureKey]bool{}}
+	signed map[studioProgramKey]bool
+}{signed: map[studioProgramKey]bool{}}
+
+func studioProgramAt(target string) (studioProgramKey, bool) {
+	info, err := os.Stat(target)
+	if err != nil || !info.Mode().IsRegular() {
+		return studioProgramKey{}, false
+	}
+	id, ok := state.IdentityOf(info)
+	return studioProgramKey{path: target, id: id, ctimed: studioFileChangeTime(info)}, ok
+}
+
+func studioShownPath(env []string, path string) string {
+	if home := envValue(env, "HOME"); filepath.IsAbs(home) {
+		if rel, err := filepath.Rel(home, path); err == nil && filepath.IsLocal(rel) {
+			return filepath.Join("~", rel)
+		}
+	}
+	return path
+}
 
 func studioLauncherSigned(ctx context.Context, target string) (bool, bool) {
 	info, err := os.Stat(target)
@@ -67,7 +85,7 @@ func studioLauncherSigned(ctx context.Context, target string) (bool, bool) {
 		}
 		return err == nil, true
 	}
-	key := studioSignatureKey{path: target, id: id, ctimed: studioFileChangeTime(info)}
+	key := studioProgramKey{path: target, id: id, ctimed: studioFileChangeTime(info)}
 	studioLauncherSignatures.Lock()
 	signed, known := studioLauncherSignatures.signed[key]
 	studioLauncherSignatures.Unlock()
@@ -95,6 +113,16 @@ type studioLauncherReview struct {
 	revision string
 	launcher string
 	version  string
+	program  studioProgramKey
+}
+
+func (r studioLauncherReview) unchanged(env []string) bool {
+	launcher, target, ok := studioLauncher(r.provider, env)
+	if !ok || launcher != r.launcher {
+		return false
+	}
+	program, ok := studioProgramAt(target)
+	return ok && program == r.program
 }
 
 func envValue(env []string, key string) string {
@@ -149,9 +177,9 @@ func studioCodexLauncherOffer(env []string) dockLauncher {
 
 func studioNoLauncher(provider string) string {
 	if provider == "codex" {
-		return "No standalone Codex launcher was found on PATH or at ~/.local/bin/codex. Install Codex with its standalone installer"
+		return "No standalone Codex launcher was found on PATH or at ~/.local/bin/codex. Select the current program with looptender accounts update --cli."
 	}
-	return "No Claude Code launcher was found on PATH or at ~/.local/bin/claude. Install or update Claude Code"
+	return "No Claude Code launcher was found on PATH or at ~/.local/bin/claude. Install or update Claude Code, then try again."
 }
 
 func studioClaudeLauncherOffer(ctx context.Context, env []string) dockLauncher {
@@ -206,7 +234,7 @@ func (c *panelChanges) prepareStudioLauncher(session, accountID, handle string, 
 	}
 	launcher, target, found := studioLauncher(entry.Provider, c.quotaEnv)
 	if !found {
-		return studioAccountRefused(studioNoLauncher(entry.Provider) + ", then try again. Nothing was changed.")
+		return studioAccountRefused(studioNoLauncher(entry.Provider) + " Nothing was changed.")
 	}
 	if refusal := studioLauncherRefusal(c.ctx, entry.Provider, target); refusal != "" {
 		return studioAccountRefused(refusal)
@@ -223,28 +251,36 @@ func (c *panelChanges) prepareStudioLauncher(session, accountID, handle string, 
 			return studioAccountRefused("The selection's working directory or account directory no longer exists, so only the program cannot be changed. Update the selection with looptender accounts update. Nothing was changed.")
 		}
 	}
+	program, ok := studioProgramAt(target)
+	if !ok {
+		return studioAccountRefused("The current " + product + " program could not be read. Nothing was changed.")
+	}
 	value, err := panelRandom(32)
 	if err != nil {
 		return studioAccountRefused("A review could not be created. Nothing was changed.")
 	}
 	old := studioProgramName(entry)
-	if accounts.ProgramMissing(entry) {
+	if _, err := os.Lstat(entry.CLI); err == nil && accounts.ProgramMissing(entry) {
+		old += ", which no longer goes to the standalone Codex"
+	} else if accounts.ProgramMissing(entry) {
 		old += ", no longer installed"
 	}
 	expires := c.now().UTC().Add(panelHoldFormTTL)
 	review := &panelStudioAccountReview{action: studioActionAccountUseLauncher, who: c.studioAccountWho(session), accountID: accountID, accountLabel: entry.Label,
-		launcher: &studioLauncherReview{provider: entry.Provider, revision: entry.Revision, launcher: launcher, version: version}}
+		launcher: &studioLauncherReview{provider: entry.Provider, revision: entry.Revision, launcher: launcher, version: version, program: program}}
 	c.keep(value, panelForm{session: session, key: "studio-accounts", action: studioActionAccountUseLauncher, expires: expires, studioAccounts: review})
 	build, check := "Claude Code "+version+" carries Anthropic's code signature and is a version the usage reader supports. Each read checks the signature again before it runs.", "claude auth status"
+	now := "the " + product + " launcher, now " + version
 	follows := "Later Claude Code updates are followed on their own while the reader supports them."
 	if entry.Provider == "codex" {
-		build, check = "Codex "+version+" is the version the standalone Codex installer points at. Reads run it as installed; Looptender does not check its signature.", "codex login status"
-		follows = "Later Codex updates are followed on their own."
+		build, check = "Reads and the sign-in check run this program as installed; Looptender does not check its signature.", "codex login status"
+		now = "Codex " + version + " at " + studioShownPath(c.quotaEnv, target) + ", through the launcher " + studioShownPath(c.quotaEnv, launcher)
+		follows = "Later updates of this standalone Codex are followed on their own."
 	}
 	return panelChangeReply{Preview: &panelPreview{Action: studioActionAccountUseLauncher, Key: handle,
 		Title:   "Use current " + product + " for " + entry.Label + "?",
 		Summary: "Point " + entry.Label + " at the " + product + " launcher, now " + version + ", and check its sign-in once.",
-		Lines:   []dockText{txt("Program: " + old + " → the " + product + " launcher, now " + version + ".")},
+		Lines:   []dockText{txt("Program: " + old + " → " + now + ".")},
 		Details: []dockText{
 			txt(build),
 			txt("Provider, label, mode, account directory and working directory stay as they are. " + follows),
@@ -260,11 +296,10 @@ func (c *panelChanges) confirmStudioLauncher(review *panelStudioAccountReview) p
 		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This review expired or was already used. Review again; nothing was changed.", Retry: true}}
 	}
 	product, _ := studioLauncherName(r.provider)
-	launcher, target, ok := studioLauncher(r.provider, c.quotaEnv)
-	if !ok || launcher != r.launcher || studioLauncherVersion(r.provider, target) != r.version {
+	if !r.unchanged(c.quotaEnv) {
 		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: product + " changed since this review. Review again; nothing was changed.", Retry: true}}
 	}
-	if refusal := studioLauncherRefusal(c.ctx, r.provider, target); refusal != "" {
+	if refusal := studioLauncherRefusal(c.ctx, r.provider, r.program.path); refusal != "" {
 		return studioAccountRefused(refusal)
 	}
 	dir, err := accountsDirectory(c.reader.accountsDir)
@@ -283,7 +318,7 @@ func (c *panelChanges) confirmStudioLauncher(review *panelStudioAccountReview) p
 			return c.ctx.Err()
 		}
 		old := accounts.Find(f, review.accountID)
-		if old == nil || old.Revision != r.revision || old.Provider != r.provider {
+		if old == nil || old.Revision != r.revision || old.Provider != r.provider || !r.unchanged(c.quotaEnv) {
 			return accounts.ErrChanged
 		}
 		selected := accounts.Entry{Label: old.Label, Provider: old.Provider, Mode: old.Mode, CLI: r.launcher, Workdir: old.Workdir, Directory: old.Directory}
@@ -299,6 +334,9 @@ func (c *panelChanges) confirmStudioLauncher(review *panelStudioAccountReview) p
 	}
 	c.reader.forget()
 	text := review.accountLabel + " now follows the " + product + " launcher (" + r.version + ")."
+	if !r.unchanged(c.quotaEnv) {
+		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: text + " " + product + " changed since the review, so its sign-in was not checked; use Check sign-in on its row."}}
+	}
 	check := c.runAccountCheck(review.accountID)
 	if check.Result != nil && check.Result.Outcome == "done" {
 		text += " Sign-in checked; usage updates start on their own while the menu or a panel is running."

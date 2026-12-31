@@ -16,7 +16,28 @@ func ClaudeLauncherTarget(path string) (string, bool) {
 
 func CodexLauncherTarget(path string) (string, bool) {
 	target, ok := launcherTarget(path, "codex")
-	if !ok || CodexReleaseVersion(target) == "" {
+	if !ok {
+		return "", false
+	}
+	next, err := os.Readlink(path)
+	if err != nil {
+		return "", false
+	}
+	if !filepath.IsAbs(next) {
+		next = filepath.Join(filepath.Dir(path), next)
+	}
+	current := filepath.Dir(filepath.Dir(filepath.Clean(next)))
+	if filepath.Clean(next) != filepath.Join(current, "bin", "codex") || filepath.Base(current) != "current" {
+		return "", false
+	}
+	if info, err := os.Lstat(current); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return "", false
+	}
+	install, err := filepath.EvalSymlinks(filepath.Dir(current))
+	if err != nil || filepath.Base(filepath.Dir(filepath.Dir(install))) != ".codex" {
+		return "", false
+	}
+	if standalone, _ := codexStandalone(target); standalone != install {
 		return "", false
 	}
 	return target, true
@@ -118,4 +139,16 @@ func ProgramPath(e Entry) string {
 		return target
 	}
 	return e.CLI
+}
+
+func codexLauncherLeft(e Entry) bool {
+	if e.Provider != "codex" {
+		return false
+	}
+	info, err := os.Lstat(e.CLI)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return false
+	}
+	_, ok := CodexLauncherTarget(e.CLI)
+	return !ok
 }

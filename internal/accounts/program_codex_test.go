@@ -142,18 +142,60 @@ func TestCodexLauncherTargetIsNarrow(t *testing.T) {
 		}
 		return path
 	}
+	lookalike := filepath.Join(c.home, "other", "packages", "standalone")
+	c.release(t, filepath.Join(lookalike, "releases", "0.177.4"))
+	link(filepath.Join(lookalike, "current"), filepath.Join(lookalike, "releases", "0.177.4"))
 	packaged := c.release(t, filepath.Join(c.home, "node_modules", "example-codex"))
 	for name, path := range map[string]string{
-		"a release itself":       current,
-		"another name":           link(filepath.Join(bin, "codex-beta"), current),
-		"through a linked bin":   filepath.Join(link(filepath.Join(c.home, "linked-bin"), bin), "codex"),
-		"through current":        filepath.Join(c.standalone, "current", "bin", "codex"),
-		"a package manager's":    link(filepath.Join(c.home, "npm", "bin", "codex"), packaged),
-		"a link that is missing": filepath.Join(c.home, "absent", "codex"),
+		"a release itself":          current,
+		"another name":              link(filepath.Join(bin, "codex-beta"), current),
+		"through a linked bin":      filepath.Join(link(filepath.Join(c.home, "linked-bin"), bin), "codex"),
+		"through current":           filepath.Join(c.standalone, "current", "bin", "codex"),
+		"straight to a release":     link(filepath.Join(c.home, "own-bin", "codex"), current),
+		"another link to a release": link(filepath.Join(c.home, "stable-bin", "codex"), filepath.Join(link(filepath.Join(c.standalone, "stable"), filepath.Dir(filepath.Dir(current))), "bin", "codex")),
+		"another install":           link(filepath.Join(c.home, "other-bin", "codex"), filepath.Join(lookalike, "current", "bin", "codex")),
+		"a package manager's":       link(filepath.Join(c.home, "npm", "bin", "codex"), packaged),
+		"a link that is missing":    filepath.Join(c.home, "absent", "codex"),
 	} {
 		if got, ok := CodexLauncherTarget(path); ok {
 			t.Errorf("%s treated as the launcher: %q", name, got)
 		}
+	}
+}
+
+func TestCodexLauncherMayBeARelativeLink(t *testing.T) {
+	c := installedCodex(t)
+	current := c.update(t, "0.177.4-aarch64-apple-darwin")
+	if err := os.Remove(c.launcher); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../.codex/packages/standalone/current/bin/codex", c.launcher); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := CodexLauncherTarget(c.launcher); !ok || got != current {
+		t.Fatalf("launcher target %q %v", got, ok)
+	}
+}
+
+func TestCodexLauncherThatLeftTheInstallNeedsANewSelection(t *testing.T) {
+	c := installedCodex(t)
+	c.update(t, "0.177.4-aarch64-apple-darwin")
+	e := Entry{Provider: "codex", CLI: c.launcher}
+	if ProgramMissing(e) {
+		t.Fatal("a followed launcher reported missing")
+	}
+	packaged := c.release(t, filepath.Join(c.home, "node_modules", "example-codex"))
+	if err := os.Remove(c.launcher); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(packaged, c.launcher); err != nil {
+		t.Fatal(err)
+	}
+	if !ProgramMissing(e) {
+		t.Fatal("a launcher that left the install was not reported")
+	}
+	if ProgramMissing(Entry{Provider: "codex", CLI: packaged}) {
+		t.Fatal("a program recorded by its own path was reported")
 	}
 }
 
@@ -176,7 +218,7 @@ func TestCodexReleaseVersion(t *testing.T) {
 
 func TestCodexProgramMissingStatusNamesTheLauncher(t *testing.T) {
 	s := cardStatus(Card{Provider: "codex", ProgramMissing: true})
-	if s.State != StatusProgramMissing || !strings.Contains(s.Text, "Codex") || !strings.Contains(s.ActionText, "~/.local/bin/codex") {
+	if s.State != StatusProgramMissing || !strings.Contains(s.Text, "Codex") || !strings.Contains(s.ActionText, "accounts update") {
 		t.Fatalf("status = %+v", s)
 	}
 }

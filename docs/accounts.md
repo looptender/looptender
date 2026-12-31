@@ -1146,24 +1146,28 @@ points `~/.codex/packages/standalone/current` at the newest one, with
 follows it the way it follows Claude Code:
 
 - A selection that names the launcher itself (a symbolic link named `codex`, in a
-  directory not reached through a link, that ends at a release in that layout) is
-  resolved at each check, review and read. `accounts add` and `accounts update`
+  directory not reached through a link, that goes to
+  `…/.codex/packages/standalone/current/bin/codex`) is resolved at each check,
+  review and read. `accounts add` and `accounts update`
   keep such a launcher as given.
 - A selection that names a release, `…/packages/standalone/releases/<version>/bin/codex`,
   follows `current` from the same `standalone` directory, but only once the recorded
   program no longer exists and only to a release in the same `releases` directory. A
   release that is still installed stays pinned. Nothing is rewritten: the selection
   keeps its recorded path, and so its binding.
-- Any other path is used as recorded. That includes a Codex from npm or Homebrew:
-  their links are resolved when the account is added, as before.
+- Any other path is used as recorded. Other links, such as those of npm or
+  Homebrew or one straight to a release, are resolved when the account is added.
+- If a recorded launcher later goes somewhere else, the account says its program is
+  missing. Select the current program with `looptender accounts update`.
 
 An update counts as a changed program, as for Claude Code. looptender does not check
 Codex's signature: sign-in checks and quota reads run the release as installed.
 
 In Studio, a Codex row whose program is missing offers **Use current Codex…** when a
 standalone launcher is on the search path or in `~/.local/bin`. It makes the same
-reviewed change as **Use current Claude Code…**, without the signature and version
-conditions.
+change as **Use current Claude Code…**, without the signature and version
+conditions. The review names the program it will use, and confirm uses that one.
+Without such a launcher, the row says to use `looptender accounts update --cli`.
 
 
 Context binding includes provider, canonical executable (or the Claude Code
@@ -2130,7 +2134,9 @@ One reason names the program, because a review cannot fix it:
   ahead of any review). A Claude Code selection in the standard installed layout
   follows the launcher instead (see [following the Claude Code launcher](#following-the-claude-code-launcher)),
   so this appears only when no launcher names a build; the fix is an explicit
-  `looptender accounts update` that selects the launcher.
+  `looptender accounts update` that selects the launcher. A Codex selection
+  [follows the standalone Codex](#following-the-standalone-codex) in the same way;
+  the reason also appears when its launcher no longer goes there.
 
 `looptender accounts list` run from an agent session (Claude Code, BB or another
 harness) sees that session's own `CLAUDE_` and other variables, which are part of the

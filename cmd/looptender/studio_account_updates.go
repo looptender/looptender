@@ -175,7 +175,10 @@ func studioFixFor(state, reason string, status accounts.Status, fc studioFixCont
 		if fc.launcherVersion != "" {
 			return "", "The installed Claude Code (" + fc.launcherVersion + ") is older than the usage reader supports. Update Claude Code, then use the fix here."
 		}
-		return "", studioNoLauncher(fc.provider) + ", then use the fix here."
+		if fc.provider == "codex" {
+			return "", "Select the provider's current program with looptender accounts update --cli."
+		}
+		return "", "No Claude Code launcher was found on PATH or at ~/.local/bin/claude. Install or update Claude Code, then use the fix here."
 	case reason == usageDefaultNoGrok:
 		return "", "Install Grok Build's grok command on the PATH of the computer running Looptender; updates then start on their own."
 	case reason == usageDefaultNeedsReview || status.Action == panelAccountSelectionAction:
