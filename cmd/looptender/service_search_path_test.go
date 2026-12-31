@@ -355,28 +355,6 @@ func TestAgentArgumentsNameTheirFolders(t *testing.T) {
 	if got := claudeArgFolders([]string{"-c", "--add-dir", "/a", "/b", "--verbose", "--add-dir=/c"}); !slices.Equal(got, []string{"/a", "/b", "/c"}) {
 		t.Errorf("claude: %v", got)
 	}
-	for _, tc := range []struct {
-		args    []string
-		sandbox string
-		folders []string
-		want    string
-	}{
-		{[]string{"-c", `sandbox_workspace_write.writable_roots=['/a', "/b"]`}, "read-only", []string{"/a", "/b"}, "read-only"},
-		{[]string{"--config=sandbox_workspace_write={writable_roots=['/a']}"}, "", []string{"/a"}, ""},
-		{[]string{"--sandbox", "read-only"}, "", nil, "read-only"},
-		{[]string{"-c", "sandbox_mode=read-only"}, "workspace-write", nil, "workspace-write"},
-		{[]string{"-s", "read-only", "--approve-for-me"}, "", nil, "workspace-write"},
-		{[]string{"-s", "workspace-write", "--add-dir", "/a"}, "read-only", []string{"/a"}, "workspace-write"},
-		{[]string{"-c", "sandbox_mode=workspace-write"}, "read-only", nil, "workspace-write"},
-		{[]string{"-csandbox_mode=workspace-write", "-C/a", "-C=/b"}, "read-only", []string{"/a", "/b"}, "workspace-write"},
-		{[]string{"-sread-only", `-csandbox_workspace_write.writable_roots=["/a"]`}, "", []string{"/a"}, "read-only"},
-		{[]string{"-c", `sandbox_mode="read-only"`, "-C", "/a"}, "", []string{"/a"}, "read-only"},
-	} {
-		folders, sandbox := codexArgFolders(tc.args, tc.sandbox)
-		if !slices.Equal(folders, tc.folders) || sandbox != tc.want {
-			t.Errorf("%v: %v %q", tc.args, folders, sandbox)
-		}
-	}
 }
 
 func TestAgentWritableFoldersCoverEveryRoute(t *testing.T) {

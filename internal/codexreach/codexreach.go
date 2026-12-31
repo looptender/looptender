@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -14,9 +15,12 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
+var SharedTemporaryFolder = "/tmp"
+
 type Set struct {
-	roots []string
-	Unset bool
+	roots     []string
+	sandboxed bool
+	Unset     bool
 }
 
 func Of(agents ...config.Agent) Set {
@@ -29,7 +33,7 @@ func Of(agents ...config.Agent) Set {
 		if !sandbox.MayBeWorkspace {
 			continue
 		}
-		s.Unset = s.Unset || sandbox.Widest == ""
+		s.sandboxed, s.Unset = true, s.Unset || sandbox.Widest == ""
 		s.add(a.Codex.Workdir)
 		for _, dir := range slices.Concat(sandbox.Folders, a.Codex.WritableRoots, a.Codex.AddDirs) {
 			if !filepath.IsAbs(dir) {
@@ -53,7 +57,29 @@ func Routes(cfg *config.Config) []config.Agent {
 	return agents
 }
 
-func (s *Set) AddFolder(dir string) { s.add(dir) }
+func (s *Set) AddFolder(dir string) {
+	s.sandboxed = true
+	s.add(dir)
+}
+
+func TemporaryFolders() []string {
+	folders := []string{os.TempDir()}
+	if runtime.GOOS != "windows" {
+		folders = append(folders, SharedTemporaryFolder)
+	}
+	return folders
+}
+
+func (s Set) WithTemporaryFolders() Set {
+	if !s.sandboxed {
+		return s
+	}
+	s.roots = slices.Clone(s.roots)
+	for _, dir := range TemporaryFolders() {
+		s.add(dir)
+	}
+	return s
+}
 
 func (s *Set) add(dir string) {
 	if !filepath.IsAbs(dir) {
@@ -137,15 +163,11 @@ func (e *Exposure) Error() string { return e.Found() + ". " + e.Fix() }
 
 const assumed = " (codex.sandbox is not set, so Looptender assumes workspace-write; set it to read-only if that is what the agent has)"
 
-func (s Set) Assumption() string {
-	if s.Unset {
-		return assumed
-	}
-	return ""
-}
-
 func (e *Exposure) Found() string {
-	note := Set{Unset: e.Unset}.Assumption()
+	note := ""
+	if e.Unset {
+		note = assumed
+	}
 	if e.Settings {
 		return fmt.Sprintf("the loop's Codex agent can write a Git settings file this repository uses, %q: it is inside %q, a folder its sandbox can write%s", e.Path, e.Root, note)
 	}

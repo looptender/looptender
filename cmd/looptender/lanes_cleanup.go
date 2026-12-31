@@ -413,7 +413,7 @@ func gitWorktreeRemove(ctx context.Context, reach codexreach.Set, repo, path str
 	if err != nil {
 		return err
 	}
-	places := gitexec.Places{Folders: []string{repo, main.Folder, path}, Writable: reach.Holding, Programs: gitexec.ProgramFolders(programs)}
+	places := gitexec.Places{Folders: []string{repo, main.Folder, path}, Writable: reach.WithTemporaryFolders().Holding, Programs: gitexec.ProgramFolders(programs)}
 	if filepath.Base(main.Folder) == ".git" {
 		places.Folders = append(places.Folders, filepath.Dir(main.Folder))
 	}

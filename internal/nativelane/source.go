@@ -71,7 +71,7 @@ func laneFilters(ctx context.Context, r Request, s source, shared gitexec.Shared
 	}
 	places := gitexec.Places{
 		Folders:  []string{r.Repo, shared.Folder},
-		Writable: codexreach.Of(r.LoopAgents...).Holding,
+		Writable: codexreach.Of(r.LoopAgents...).WithTemporaryFolders().Holding,
 		Programs: gitexec.ProgramFolders(programs),
 		InTree: func(words []string) bool {
 			out, err := gitOut(ctx, s.repo, append([]string{"ls-tree", "-z", "--name-only", "--full-tree", s.base, "--"}, words...)...)

@@ -115,6 +115,7 @@ internal/lock/admission     fixed-file Cursor sender reservation/nonmutating que
 internal/snapshot           read-only opens and atomic replacement that do not block each other on Windows; `Lstat` and `Stat` that read a file's identity at once, for every check that a file or folder was not replaced; used for the records in the state directory that one command replaces while another reads; also where the records a check saves (state, the send ledger, controls, the incident and delivery journals) are flushed to the device before they are published, which only a test binary can turn off
 internal/shellline          commands printed for a person that set or clear environment variables: POSIX shell text, or PowerShell on Windows
 internal/testexec           test-only installer for shell stand-in CLIs; see testing.md
+internal/testtemp           test-only: moves the temporary folders a Codex sandbox may write away from the test's own files
 internal/testaccess         test-only privacy check and read-only folder that work on Windows too; see testing.md
 internal/testkill           test-only way to kill a process and recognise that it was killed, on Windows too; see testing.md
 internal/testnpm            test-only stand-in for a program npm installed, a `.cmd` file on Windows, and the check that every outside program is started through winbatch; see testing.md

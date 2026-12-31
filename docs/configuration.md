@@ -73,6 +73,16 @@ It is only a warning when:
 
 A BB thread's loop that names no project in `progress.repositories` cannot be checked; `status`, `start` and `doctor` say so.
 
+### A state directory the agent can write
+
+From v0.7.0, the folders in the [table above](#where-the-configuration-may-live) also count for the loop's `state_dir` and for Looptender's per-user state directory, because an agent that can write one of them can change its own stops, holds and records.
+
+- `init` refuses a loop whose Codex route has `sandbox: workspace-write`, or whose Antigravity route has `sandbox: true`, when one of these directories is in a folder that route may write. For Codex that includes the temporary folders.
+- `status` and `doctor` (`sandbox.state_folder`) warn about it for an existing loop, with the folder and the fix. The loop keeps running, and `start` does not refuse it.
+- When the configuration does not say whether the agent may write there, `init`, `status` and `doctor` only warn: a Codex route with no `sandbox` or with settings that disagree, or a BB thread whose project holds the directory.
+
+The temporary folders count even when Codex's own settings leave them out of its sandbox.
+
 A route without a sandbox, or with a read-only one, is not checked unless the location was recorded earlier. A sandbox mode or folders that Codex gets from a profile (`--profile` or `-p`), a permission profile or its own `config.toml` are not seen. Symbolic links are followed. A hard link is not seen: a configuration outside the agent's folders that is the same file as one inside them passes. The check compares locations; it does not read file permissions.
 
 ### Moving a configuration
@@ -94,7 +104,7 @@ The loop registry then names the new file. If the registry cannot be read or cha
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `name` | yes | Lowercase letters, digits, and hyphens. It appears in every event and report. It is the loop's ID and is never changed after setup. From v0.7.0 the ID that setup proposes holds the project and the role only, never a provider or a model ([names](glossary.md#names)); a name you type is used as typed. |
-| `state_dir` | yes | Where control, state, health, log, lock, and turn files live. Keep it outside any repository. |
+| `state_dir` | yes | Where control, state, health, log, lock, and turn files live. Keep it outside any repository, and outside every folder a sandboxed agent of the loop may write: [`init` refuses such a folder](#a-state-directory-the-agent-can-write). |
 | `adapter` | yes | `bb`, `process`, `claude`, `codex`, or (v0.2.0) `cursor` or `custom` ([an agent defined in configuration](#an-agent-defined-in-configuration)), with the matching block below. Since v0.3.0: `sessionpipe`, an [observed target](#sessionpipe-observed) that is never woken, and `antigravity`. From v0.6.0: `acp`, a [generic stdio ACP agent](#generic-acp-agent). |
 | `provider`, `group` | no | `group` defaults to `provider`, then to `primary`. Set `group` so a limit on this account skips fallbacks that share it. |
 | `account` | no | The [accounts catalog](accounts.md#say-which-account-a-route-uses) ID of the account you state this route uses. Your statement only: never set or derived by looptender, and it changes nothing about how the loop runs. `validate` and `doctor` compare it with the catalog. A fallback in `fallbacks.yaml` and a route in the standard list take the same field. |
@@ -261,7 +271,7 @@ looptender runs `codex exec --json` itself, one turn per send. Later turns resum
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `workdir` | required | Where the agent runs. With `sandbox: workspace-write`, `init` refuses a folder that contains Looptender's per-user state directory, such as the home folder, or the loop's own `state_dir`, and [a lane needs](native-lanes.md#git-folder-outside-the-sandbox) the repository to be this folder or outside it. The same holds for `writable_roots`. |
+| `workdir` | required | Where the agent runs. With `sandbox: workspace-write`, `init` refuses a folder that contains Looptender's per-user state directory, such as the home folder, or the loop's own `state_dir` ([more](#a-state-directory-the-agent-can-write)), and [a lane needs](native-lanes.md#git-folder-outside-the-sandbox) the repository to be this folder or outside it. The same holds for `writable_roots`. |
 | `cli` | `codex` | Path to the executable. |
 | `model` | none | Passed as `-m`. |
 | `sandbox` | none | Passed as `-s` on the first turn, and as a `sandbox_mode` override on resumed turns. |

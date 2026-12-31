@@ -11,8 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/codexreach"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/gitexec"
+	"github.com/looptender/looptender/internal/testtemp"
 )
 
 type sourceRig struct {
@@ -21,6 +23,7 @@ type sourceRig struct {
 
 func newSourceRig(t *testing.T, laneGit bool) sourceRig {
 	t.Helper()
+	testtemp.Elsewhere(t)
 	dir := canonicalTemp(t)
 	repo, _ := personRepo(t, dir, false)
 	s := sourceRig{repo: repo, tree: filepath.Join(dir, "thread"), own: filepath.Join(repo, ".git", "worktrees", "thread"),
@@ -159,6 +162,31 @@ func TestAFilterNoFileUsesDoesNotStopALane(t *testing.T) {
 		}
 		if b, err := os.ReadFile(filepath.Join(lane.Worktree, "notes.txt")); err != nil || string(b) != "STORED\n" {
 			t.Fatalf("checked-out file %q, %v", b, err)
+		}
+	})
+}
+
+func TestAFilterInATemporaryFolderStopsALane(t *testing.T) {
+	eachLaneKind(t, func(t *testing.T, laneGit bool) {
+		s := newSourceRig(t, laneGit)
+		for _, tc := range []struct {
+			folder  string
+			refused bool
+		}{{os.TempDir(), true}, {codexreach.SharedTemporaryFolder, true}, {filepath.Join(filepath.Dir(s.repo), "programs"), false}} {
+			filter := filepath.Join(tc.folder, "example-filter")
+			s.write(t, filter, "#!/bin/sh\nexec tr a-z A-Z\n")
+			runGitT(t, s.repo, "config", "--file", s.global, "filter.example.smudge", filter)
+			lane, err := s.spawn(t, s.repo)
+			if tc.refused {
+				s.requireRefused(t, err, "filter.example.smudge")
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b, err := os.ReadFile(filepath.Join(lane.Worktree, "notes.txt")); err != nil || string(b) != "STORED\n" {
+				t.Fatalf("checked-out file %q, %v", b, err)
+			}
 		}
 	})
 }

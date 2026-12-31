@@ -11,8 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/BurntSushi/toml"
-
+	"github.com/looptender/looptender/internal/codexreach"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/snapshot"
@@ -170,23 +169,20 @@ func agentWritableFolders(cfg *config.Config) serviceFolders {
 	return f
 }
 
-var sharedTemporaryFolder = "/tmp"
+const temporaryFolderRole = "a temporary folder the loop's agent may write"
 
 func (f *serviceFolders) addRoute(a config.Agent) {
 	const role = "a folder the loop's agent may write"
 	var workdir string
-	var dirs []string
+	var dirs, temporary []string
 	switch {
 	case a.Claude != nil:
 		workdir, dirs = a.Claude.Workdir, claudeArgFolders(a.Claude.ExtraArgs)
 	case a.Codex != nil:
-		extra, sandbox := codexArgFolders(a.Codex.ExtraArgs, a.Codex.Sandbox)
-		workdir, dirs = a.Codex.Workdir, append(extra, a.Codex.WritableRoots...)
-		if sandbox != "read-only" {
-			dirs = append(dirs, os.TempDir())
-			if runtime.GOOS != "windows" {
-				dirs = append(dirs, sharedTemporaryFolder)
-			}
+		sandbox := codexreach.Arguments(a.Codex.ExtraArgs, a.Codex.Sandbox)
+		workdir, dirs = a.Codex.Workdir, append(sandbox.Folders, a.Codex.WritableRoots...)
+		if sandbox.Widest != "read-only" {
+			temporary = codexreach.TemporaryFolders()
 		}
 	case a.Cursor != nil:
 		workdir = a.Cursor.Workdir
@@ -204,6 +200,9 @@ func (f *serviceFolders) addRoute(a config.Agent) {
 			d = filepath.Join(workdir, d)
 		}
 		f.add(d, role)
+	}
+	for _, d := range temporary {
+		f.add(d, temporaryFolderRole)
 	}
 }
 
@@ -223,72 +222,6 @@ func claudeArgFolders(args []string) []string {
 		}
 	}
 	return out
-}
-
-func codexArgFolders(args []string, sandbox string) (folders []string, effective string) {
-	effective = sandbox
-	for i := 0; i < len(args); i++ {
-		name, value, joined := strings.Cut(args[i], "=")
-		if len(args[i]) > 2 && slices.Contains([]string{"-c", "-s", "-C"}, args[i][:2]) {
-			name, value, joined = args[i][:2], strings.TrimPrefix(args[i][2:], "="), true
-		}
-		switch name {
-		case "--add-dir", "--cd", "-C", "-s", "--sandbox", "-c", "--config":
-			if !joined && i+1 < len(args) {
-				i++
-				value = args[i]
-			}
-		}
-		switch name {
-		case "--add-dir", "--cd", "-C":
-			folders = append(folders, value)
-		case "-s", "--sandbox":
-			effective = widerSandbox(effective, value)
-		case "--full-auto", "--approve-for-me":
-			effective = widerSandbox(effective, config.CodexWorkspaceWrite)
-		case "--dangerously-bypass-approvals-and-sandbox", "--yolo":
-			effective = widerSandbox(effective, name)
-		case "-c", "--config":
-			roots, mode := codexSetting(value)
-			folders = append(folders, roots...)
-			effective = widerSandbox(effective, mode)
-		}
-	}
-	return folders, effective
-}
-
-func widerSandbox(a, b string) string {
-	rank := func(mode string) int {
-		switch mode {
-		case "":
-			return 0
-		case "read-only":
-			return 1
-		case config.CodexWorkspaceWrite:
-			return 2
-		}
-		return 3
-	}
-	if rank(b) > rank(a) {
-		return b
-	}
-	return a
-}
-
-func codexSetting(setting string) (roots []string, sandbox string) {
-	var doc struct {
-		Mode  string `toml:"sandbox_mode"`
-		Write struct {
-			Roots []string `toml:"writable_roots"`
-		} `toml:"sandbox_workspace_write"`
-	}
-	if _, err := toml.Decode(setting, &doc); err != nil {
-		if key, value, ok := strings.Cut(setting, "="); ok && strings.TrimSpace(key) == "sandbox_mode" {
-			return nil, strings.TrimSpace(value)
-		}
-		return nil, ""
-	}
-	return doc.Write.Roots, doc.Mode
 }
 
 func (f *serviceFolders) add(path, role string) {
@@ -341,20 +274,37 @@ func absoluteFrom(base, path string) string {
 }
 
 func (f serviceFolders) holding(location string) (string, bool) {
+	path, role, held := f.holder(location)
+	if !held {
+		return "", false
+	}
+	return fmt.Sprintf("%q, %s", path, role), true
+}
+
+func (f serviceFolders) place(path string) (folder, role string, held bool) {
+	for _, location := range pathLocations(path) {
+		if folder, role, held = f.holder(location); held {
+			return folder, role, true
+		}
+	}
+	return "", "", false
+}
+
+func (f serviceFolders) holder(location string) (path, role string, held bool) {
 	for dir := location; ; dir = filepath.Dir(dir) {
 		info, err := snapshot.Stat(dir)
 		for _, folder := range f.folders {
 			if dir == folder.path || folder.info == nil && (runtime.GOOS == "darwin" || runtime.GOOS == "windows") && strings.EqualFold(dir, folder.path) || err == nil && folder.info != nil && os.SameFile(info, folder.info) {
-				return fmt.Sprintf("%q, %s", folder.path, folder.role), true
+				return folder.path, folder.role, true
 			}
 		}
 		if len(f.commons) > 0 {
 			if common := gitCommonFolder(dir); common != "" && slices.ContainsFunc(f.commons, func(c string) bool { return sameFolder(c, common) }) {
-				return fmt.Sprintf("%q, a checkout of the loop's project", dir), true
+				return dir, "a checkout of the loop's project", true
 			}
 		}
 		if dir == filepath.Dir(dir) {
-			return "", false
+			return "", "", false
 		}
 	}
 }
@@ -413,10 +363,8 @@ func pathLocations(path string) []string {
 }
 
 func (f serviceFolders) problem(what, path string) string {
-	for _, location := range pathLocations(path) {
-		if folder, held := f.holding(location); held {
-			return fmt.Sprintf("%s %q is inside %s", what, path, folder)
-		}
+	if folder, role, held := f.place(path); held {
+		return fmt.Sprintf("%s %q is inside %q, %s", what, path, folder, role)
 	}
 	return ""
 }

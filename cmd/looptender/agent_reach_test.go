@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/testtemp"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
@@ -18,6 +19,7 @@ func agentReachConfig(t *testing.T, sandbox string) (cfg *config.Config, work, r
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
+	testtemp.Elsewhere(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +96,7 @@ func TestAnAgentThatCanWriteTheStateDirectoryIsRefusedAtSetupAndReported(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := refuseAgentWritingState(cfg); err == nil || !strings.Contains(err.Error(), shared) || !strings.Contains(err.Error(), "codex.writable_roots") {
+	if err := refuseAgentWritingState(cfg); err == nil || !strings.Contains(err.Error(), shared) || !strings.Contains(err.Error(), "writable folder") {
 		t.Fatalf("got %v", err)
 	}
 	if c := reachChecks(cfg)["sandbox.state_folder"]; c.Status != "warning" || !strings.Contains(c.Message, shared) {
@@ -104,7 +106,7 @@ func TestAnAgentThatCanWriteTheStateDirectoryIsRefusedAtSetupAndReported(t *test
 	if err := refuseAgentWritingState(cfg); err != nil {
 		t.Fatalf("a sandbox that is not set only warns: %v", err)
 	}
-	if c := reachChecks(cfg)["sandbox.state_folder"]; c.Status != "warning" || !strings.Contains(c.Message, "codex.sandbox is not set") {
+	if c := reachChecks(cfg)["sandbox.state_folder"]; c.Status != "warning" || !strings.Contains(c.Message, "does not say whether") {
 		t.Fatalf("doctor %+v", c)
 	}
 	cfg.Loop.Agent.Codex.WritableRoots, cfg.Loop.Agent.Codex.Workdir, cfg.Loop.StateDir = nil, repo, filepath.Join(repo, "state")
@@ -121,5 +123,52 @@ func TestAnAgentThatCanWriteTheStateDirectoryIsRefusedAtSetupAndReported(t *test
 	cfg.Loop.Agent.Codex.Sandbox = "read-only"
 	if got := reachChecks(cfg); len(got) != 0 {
 		t.Fatalf("a read-only sandbox: %+v", got)
+	}
+}
+
+func TestTheStateDirectoryIsCheckedForEverySandbox(t *testing.T) {
+	cfg, _, repo := agentReachConfig(t, "")
+	outside := cfg.Loop.StateDir
+	inside := filepath.Join(repo, "state")
+	temporary := filepath.Join(os.TempDir(), "example-state")
+	codex := func(sandbox string) config.Agent {
+		return config.Agent{Adapter: "codex", Codex: &config.Codex{Workdir: repo, Sandbox: sandbox}}
+	}
+	antigravity := func(sandbox bool) config.Agent {
+		return config.Agent{Adapter: "antigravity", Antigravity: &config.Antigravity{Workdir: repo, Sandbox: sandbox}}
+	}
+	bb := config.Agent{Adapter: "bb", Provider: "codex", BB: &config.BB{Thread: "thr_example"}}
+	for _, tc := range []struct {
+		name    string
+		agent   config.Agent
+		state   string
+		status  string
+		refused bool
+		fix     string
+	}{
+		{"workspace-write in the project", codex(config.CodexWorkspaceWrite), inside, "warning", true, "outside the folders"},
+		{"workspace-write in a temporary folder", codex(config.CodexWorkspaceWrite), temporary, "warning", true, "outside the temporary folders"},
+		{"workspace-write outside", codex(config.CodexWorkspaceWrite), outside, "ok", false, ""},
+		{"not set in the project", codex(""), inside, "warning", false, "outside the folders"},
+		{"not set in a temporary folder", codex(""), temporary, "warning", false, "outside the temporary folders"},
+		{"read-only in the project", codex("read-only"), inside, "", false, ""},
+		{"no sandbox in the project", codex("danger-full-access"), inside, "", false, ""},
+		{"Antigravity's sandbox in the project", antigravity(true), inside, "warning", true, "outside the folders"},
+		{"Antigravity's sandbox outside", antigravity(true), outside, "ok", false, ""},
+		{"Antigravity without a sandbox", antigravity(false), inside, "", false, ""},
+		{"BB thread in the project", bb, inside, "warning", false, "outside the folders"},
+		{"BB thread outside", bb, outside, "", false, ""},
+	} {
+		cfg.Loop.Agent, cfg.Loop.StateDir = tc.agent, tc.state
+		c := reachChecks(cfg)["sandbox.state_folder"]
+		if c.Status != tc.status || !strings.Contains(c.Fix, tc.fix) || tc.status == "warning" && !strings.Contains(c.Message, tc.state) {
+			t.Errorf("%s: doctor %+v", tc.name, c)
+		}
+		if unsure := strings.Contains(c.Message, "does not say whether"); unsure != (tc.status == "warning" && !tc.refused) {
+			t.Errorf("%s: %q", tc.name, c.Message)
+		}
+		if err := refuseAgentWritingState(cfg); (err != nil) != tc.refused || tc.refused && !strings.Contains(err.Error(), tc.fix) {
+			t.Errorf("%s: setup %v", tc.name, err)
+		}
 	}
 }
