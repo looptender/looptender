@@ -43,29 +43,50 @@ func limitsSameFile(a, b string) bool {
 	return err == nil && os.SameFile(one, two)
 }
 
-func limitsListUsers(entries []registry.Entry, list string, except string) (keys, names []string) {
+func limitsListUsers(entries []registry.Entry, list string, except string) (keys, names, archived []string) {
 	for _, e := range entries {
 		cfg, ok := clientConfig(e)
 		if !ok || dockKey(e.ID) == except || !limitsSameFile(limitsRealPath(cfg.Loop.Fallbacks), list) {
 			continue
 		}
+		name := limitsShortTitle(namingForConfig(cfg).DisplayName)
 		if ctl, err := control.Load(e.StateDir); err == nil {
-			if archived, _ := loopArchive(e.StateDir, ctl); archived != nil || ctl.SupersededBy != "" {
+			if old, _ := loopArchive(e.StateDir, ctl); old != nil || ctl.SupersededBy != "" {
+				archived = append(archived, name)
 				continue
 			}
 		}
-		keys, names = append(keys, dockKey(e.ID)), append(names, limitsShortTitle(namingForConfig(cfg).DisplayName))
+		keys, names = append(keys, dockKey(e.ID)), append(names, name)
 	}
-	return keys, names
+	return keys, names, archived
+}
+
+func limitsUnread(entries []registry.Entry) []string {
+	names := []string{}
+	for _, e := range entries {
+		if _, ok := clientConfig(e); ok {
+			continue
+		}
+		if _, err := os.Lstat(e.ConfigPath); !errors.Is(err, os.ErrNotExist) {
+			names = append(names, e.Loop)
+		}
+	}
+	return names
 }
 
 func (r *limitsReview) checkShared(entries []registry.Entry) {
-	refused := map[*limitsLoopChange]string{}
+	refused, unread := map[*limitsLoopChange]string{}, limitsUnread(entries)
 	for _, c := range r.loops {
 		if c.Change == limitsRefused || c.create || c.listYAML == nil {
 			continue
 		}
-		keys, names := limitsListUsers(entries, limitsRealPath(c.listPath), c.Key)
+		keys, names, archived := limitsListUsers(entries, limitsRealPath(c.listPath), c.Key)
+		if len(archived) > 0 {
+			c.own = append(c.own, limitsNamesLine(archived)+" is archived or carried on elsewhere and uses the same list, so it changes too.")
+		}
+		if len(unread) > 0 {
+			c.own = append(c.own, limitsNamesLine(unread)+" could not be read and may use the same list, so this may change it too.")
+		}
 		if len(keys) == 0 {
 			continue
 		}

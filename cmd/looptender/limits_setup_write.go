@@ -62,6 +62,7 @@ type limitsReviewStep struct {
 	Effort       string `json:"effort,omitempty"`
 	AccountLabel string `json:"accountLabel,omitempty"`
 	Off          bool   `json:"off,omitempty"`
+	Starts       string `json:"starts,omitempty"`
 }
 
 type limitsResult struct {
@@ -130,9 +131,26 @@ func (s *limitsSetup) review(source string) (*limitsReview, error) {
 	for _, entry := range chosen {
 		r.loops = append(r.loops, s.loop(entry))
 	}
+	if kept := r.withoutOwnList(); len(kept) > 0 && r.standard != nil && r.defaults.Change == limitsChanged {
+		r.defaults.Change, r.defaults.Text = limitsRefused, "It would not be saved, because "+limitsNamesLine(kept)+" would get these steps too and cannot get a list of its own now. Leave it out here if it should follow the default list."
+		r.standard, s.defaults, r.loops = nil, nil, nil
+		for _, entry := range chosen {
+			r.loops = append(r.loops, s.loop(entry))
+		}
+	}
 	r.checkShared(entries)
 	r.print = r.followersPrint()
 	return r, nil
+}
+
+func (r *limitsReview) withoutOwnList() []string {
+	names := []string{}
+	for _, c := range r.loops {
+		if c.Change == limitsRefused && c.cfg != nil && c.cfg.Loop.FollowsStandard() {
+			names = append(names, limitsShortTitle(c.Title))
+		}
+	}
+	return names
 }
 
 func (r *limitsReview) preview() limitsPreview {
@@ -221,6 +239,11 @@ func (s *limitsSetup) reviewed(steps []limitsPlanned) []limitsReviewStep {
 	out := []limitsReviewStep{}
 	for _, x := range list.Steps {
 		row := limitsReviewStep{Provider: x.Provider, ProviderName: x.ProviderName, ModelName: firstNonEmptyText(x.ModelName, x.Model), Effort: x.Effort, AccountLabel: x.AccountLabel, Off: x.Off}
+		if slices.ContainsFunc(list.Steps, func(o limitsShownStep) bool {
+			return o.Kind != x.Kind && o.Provider == x.Provider && strings.EqualFold(o.Model, x.Model) && o.AccountLabel == x.AccountLabel
+		}) {
+			row.Starts = limitsKindStarts[x.Kind]
+		}
 		if !slices.Contains(out, row) {
 			out = append(out, row)
 		}
@@ -337,6 +360,9 @@ func (r *limitsReview) planDefault(entries, chosen []registry.Entry, source stri
 			c.follows = true
 			followers = append(followers, c)
 		}
+	}
+	if unread := limitsUnread(entries); len(unread) > 0 {
+		out.notes = append(out.notes, limitsNamesLine(unread)+" could not be read and may follow the default list, so this may change it too.")
 	}
 	routes, steps, err := s.defaultRoutes(path, current, reached, out)
 	if err != nil {
@@ -512,6 +538,13 @@ func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops [
 				}
 				return !used[old.ID] && old.Enter == rt.Enter && old.Provider == rt.Provider && strings.EqualFold(old.Model, rt.Model) && limitsOnAccount(old.Account, step, account, "")
 			})
+			moved := -1
+			if at < 0 && step.Account != "" {
+				moved = s.routeOnAnotherAccount(current, change.steps, i, kind, used)
+			}
+			if moved >= 0 {
+				rt.Probe, rt.SwitchAt = config.RouteProbe{Model: current.Routes[moved].Probe.Model}, current.Routes[moved].SwitchAt
+			}
 			if at >= 0 {
 				old := current.Routes[at]
 				rt.ID, rt.Group, rt.Billing, rt.Probe, rt.SwitchAt = old.ID, old.Group, old.Billing, old.Probe, old.SwitchAt
@@ -522,6 +555,9 @@ func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops [
 				base := fallbackAddSlug(firstNonEmptyText(limitsModelName(step.Model), step.Model) + "-" + map[string]string{limitsKindSame: "same", limitsKindNew: "new", limitsKindHeadless: "headless"}[kind])
 				if rt.ID, err = s.freeRouteID(base, current, used, past); err != nil {
 					return nil, nil, err
+				}
+				if moved >= 0 && !s.madeLabel(current.Routes[moved].Group, step) {
+					shared[model] = current.Routes[moved].Group
 				}
 				if rt.Group = shared[model]; rt.Group == "" {
 					rt.Group = limitsFreeGroup(step, account, groups)
@@ -540,7 +576,8 @@ func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops [
 			}
 			switch kind {
 			case limitsKindNew:
-				if rt.PermissionMode, err = s.defaultPermission(i, step, loops, change, limitsRoutesHad(current, at), at >= 0); err != nil {
+				had := max(at, moved)
+				if rt.PermissionMode, err = s.defaultPermission(i, step, loops, change, limitsRoutesHad(current, had), had >= 0); err != nil {
 					return nil, nil, err
 				}
 			case limitsKindHeadless:
@@ -549,11 +586,28 @@ func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops [
 					change.notes = append(change.notes, fmt.Sprintf("Step %d: the default list cannot hold a permission for another program, so a headless coordinator needs a list of its own for it.", i+1))
 				}
 			}
+			if moved >= 0 {
+				used[current.Routes[moved].ID] = true
+			}
 			used[rt.ID], steps[rt.ID] = true, i
 			out = append(out, rt)
 		}
 	}
 	return out, steps, nil
+}
+
+func (s *limitsSetup) routeOnAnotherAccount(current *config.Routes, planned []limitsPlanned, i int, kind string, used map[string]bool) int {
+	step, free := planned[i].step, []int{}
+	for at, old := range current.Routes {
+		if used[old.ID] || old.Enter != kind || old.Provider != step.Provider || !strings.EqualFold(old.Model, step.Model) || s.stepClaimed(planned, i, old.Account, "", func(o limitsSetupStep) bool { return o.Kind == "" || o.Kind == kind }) {
+			continue
+		}
+		free = append(free, at)
+	}
+	if len(free) == 1 {
+		return free[0]
+	}
+	return -1
 }
 
 func limitsRoutesHad(current *config.Routes, at int) string {
@@ -652,7 +706,7 @@ func (r *limitsReview) current(source string) bool {
 
 func newLimitsSetupAgain(s *limitsSetup) *limitsSetup {
 	next := *s
-	next.defaults, next.permissions = nil, nil
+	next.defaults, next.permissions, next.newFiles = nil, nil, nil
 	return &next
 }
 

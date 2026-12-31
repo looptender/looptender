@@ -109,6 +109,20 @@ review. You can also [ask for it in your own words](ask.md#setting-fallbacks-by-
 - A step the coordinator already runs stays in the list and is passed over. The
   same model twice on one account is refused.
 - Two models never share a usage-limit label unless you wrote it so yourself.
+- Giving a step another account changes the account and nothing else: its
+  spending limit, arguments, other variables, early switch and a label you
+  wrote stay. When the label is the one the coordinator runs on, the step gets
+  one of its own, and the review says so. When the list has the model on more
+  than one account and it is not clear which step is meant, it is refused.
+- A new step that may only edit files, or that gets auto permission, is named
+  in the review.
+- Adding a step leaves the others as they are. When a new step without an
+  effort means that another one can no longer wait for the turn to end before
+  it changes the model, the review names that step and the reason.
+- An archived coordinator that uses the same list, and one whose configuration
+  cannot be read, are named in the review, because the change may reach them.
+- When a coordinator on the default list cannot get a list of its own, the
+  review already says that the default list would not be saved.
 - A new step that would be paid by use, like the coordinator itself, is
   refused; add it with `looptender routes add`.
 - A list with a step that is paid by use, on another tool, or in another

@@ -92,7 +92,7 @@ func TestLimitsChangeAppliesToEachCoordinatorsOwnList(t *testing.T) {
 	if p.Loops[0].After != "Sonnet 5.5 high, then Codex GPT-5.3-Codex, then Haiku 5.5 low" || p.Loops[1].After != "Sonnet 5.5 medium, then Codex GPT-5.3-Codex, then Haiku 5.5 low" || p.Lead != "" || len(p.Steps) != 0 {
 		t.Fatalf("two lists = %q / %q, lead %q", p.Loops[0].After, p.Loops[1].After, p.Lead)
 	}
-	if d := p.Default; d.Before != "Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium" || d.After != d.Before+", then Haiku 5.5 low" || d.Change != limitsChanged {
+	if d := p.Default; d.Before != "Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium" || d.After != d.Before+", then Haiku 5.5 low in a session of its own, then Haiku 5.5 low in the same conversation" || d.Change != limitsChanged {
 		t.Fatalf("default = %+v", d)
 	}
 	for _, req := range []limitsSetupRequest{

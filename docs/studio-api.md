@@ -593,12 +593,14 @@ unless all of them are in `loops` and get the same steps. The answer is `{schema
 confirmation?, expiresAt?, preview}`:
 
 - `lead`: the list, when it ends up the same for everyone.
-- `steps[]`: `{provider, providerName, modelName, effort?, accountLabel?, off?}`
-  in order. Show the provider of each one. Empty when a `change` gives
+- `steps[]`: `{provider, providerName, modelName, effort?, accountLabel?, off?,
+  starts?}` in order. `starts` is there when the same model is in the list in
+  more than one way, such as "in a new conversation"; show it on the row. Show the provider of each one. Empty when a `change` gives
   coordinators different lists.
 - `loops[]`: `{key, title, change: changed|same|refused, before, after, text,
   changes, other?}`. `changes` has one sentence for each change of a step's
-  account, permission, kind, lanes, moving on early or lost effort. It is always
+  account, permission, kind, lanes, moving on early, lost effort or how it
+  changes the model, and one for the account a new step was given. It is always
   there, may be empty, and `text` does not repeat it. `other: true` is a loop that is not a coordinator. They come last;
   list them under their own heading.
 - `notes`: what holds for every coordinator, such as where lanes stay.

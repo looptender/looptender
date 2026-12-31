@@ -28,6 +28,12 @@ var limitsKindSaid = map[string][2]string{
 	limitsKindHeadless: {"works in a session of its own", "worked in a session of its own"},
 }
 
+var limitsKindStarts = map[string]string{
+	limitsKindSame:     "in the same conversation",
+	limitsKindNew:      "in a new conversation",
+	limitsKindHeadless: "in a session of its own",
+}
+
 func limitsPermissionText(a config.Agent) string {
 	if said := limitsPermissionSaid[limitsPermissionWord(a)]; said != "" {
 		return said
@@ -107,6 +113,11 @@ func (s *limitsSetup) lines(before, after []limitsView) (string, string) {
 			if len(used[v.provider]) > 1 {
 				words += " on " + s.accountSaid(v.account)
 			}
+			if slices.ContainsFunc(list, func(o limitsView) bool {
+				return o.kind != v.kind && o.provider == v.provider && strings.EqualFold(o.model, v.model) && o.effort == v.effort && o.account == v.account
+			}) {
+				words += " " + limitsKindStarts[v.kind]
+			}
 			if v.off {
 				words += " (off)"
 			}
@@ -154,6 +165,9 @@ func (s *limitsSetup) differences(before, after []limitsView, wants func(int) li
 		early := "moves on early, at " + limitsSharesOf(now.switchAt) + " used."
 		old := limitsPair(before, after, i)
 		if old == nil {
+			if wants(now.step).Account != "" && now.account != "" {
+				say("uses %s.", s.accountSaid(now.account))
+			}
 			if limitsMovesEarly(now.switchAt) {
 				say("%s", early)
 			}

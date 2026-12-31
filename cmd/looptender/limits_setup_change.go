@@ -185,6 +185,11 @@ func (s *limitsSetup) defaultPlanned(current *config.Routes) ([]limitsPlanned, e
 		if len(kinds) > 1 {
 			return nil, fmt.Errorf("Step %d, %s, is in the default list more than once, and each one starts in another way. Say which one is meant.", i+1, step.words())
 		}
+		if len(kinds) == 0 && step.Account != "" {
+			anyAccount := *step
+			anyAccount.Account = ""
+			kinds = limitsSavedKinds(saved, anyAccount)
+		}
 		if len(kinds) == 1 {
 			step.Kind = kinds[0]
 		}
