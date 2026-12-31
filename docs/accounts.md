@@ -1155,16 +1155,24 @@ follows it the way it follows Claude Code:
   program no longer exists and only to a release in the same `releases` directory. A
   release that is still installed stays pinned. Nothing is rewritten: the selection
   keeps its recorded path, and so its binding.
-- Any other path is used as recorded. Other links, such as those of npm or
-  Homebrew or one straight to a release, are resolved when the account is added.
+- Any other path is used as recorded. Other links, such as npm's or one straight to
+  a release, are resolved when the account is added.
 - If a recorded launcher later goes somewhere else, the account says its program is
   missing. Select the current program with `looptender accounts update`.
 
 An update counts as a changed program, as for Claude Code. looptender does not check
 Codex's signature: sign-in checks and quota reads run the release as installed.
 
+Codex installed as a Homebrew cask is followed in the same way, in Homebrew's
+default prefixes only (`/opt/homebrew`, `/usr/local` and
+`/home/linuxbrew/.linuxbrew`). Homebrew links `<prefix>/bin/codex` to
+`<prefix>/Caskroom/codex/<version>/bin/codex`, points the link at the new version on
+an upgrade and removes the old folder. That link is kept as the launcher, and a
+selection that names a version which is gone follows the link of the same prefix. A
+version that is still installed stays pinned.
+
 In Studio, a Codex row whose program is missing offers **Use current Codex…** when a
-standalone launcher is on the search path or in `~/.local/bin`. It makes the same
+launcher is found on the search path, in `~/.local/bin` or in Homebrew's prefixes. It makes the same
 change as **Use current Claude Code…**, without the signature and version
 conditions. The review names the program it will use, and confirm uses that one.
 Without such a launcher, the row says to use `looptender accounts update --cli`.

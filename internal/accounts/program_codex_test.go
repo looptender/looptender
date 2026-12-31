@@ -199,6 +199,112 @@ func TestCodexLauncherThatLeftTheInstallNeedsANewSelection(t *testing.T) {
 	}
 }
 
+func brewedCodex(t *testing.T) (prefix string, upgrade func(string) string) {
+	t.Helper()
+	c := installedCodex(t)
+	prefix = filepath.Join(c.home, "homebrew")
+	useHomebrew(t, prefix)
+	link := filepath.Join(prefix, "bin", "codex")
+	if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return prefix, func(version string) string {
+		t.Helper()
+		path := c.release(t, filepath.Join(prefix, "Caskroom", "codex", version))
+		_ = os.Remove(link)
+		if err := os.Symlink(path, link); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+}
+
+func useHomebrew(t *testing.T, prefixes ...string) {
+	t.Helper()
+	old := HomebrewPrefixes
+	HomebrewPrefixes = prefixes
+	t.Cleanup(func() { HomebrewPrefixes = old })
+}
+
+func TestProgramPathFollowsTheHomebrewCodex(t *testing.T) {
+	prefix, upgrade := brewedCodex(t)
+	link := filepath.Join(prefix, "bin", "codex")
+	older := upgrade("0.173.0")
+	current := upgrade("0.180.0")
+	gone := filepath.Join(prefix, "Caskroom", "codex", "0.163.0", "bin", "codex")
+	otherCask := filepath.Join(prefix, "Caskroom", "example", "0.163.0", "bin", "codex")
+	otherFile := filepath.Join(prefix, "Caskroom", "codex", "0.163.0", "codex-aarch64-apple-darwin")
+	for name, tc := range map[string]struct{ cli, want string }{
+		"link":                         {link, current},
+		"removed version":              {gone, current},
+		"older version still there":    {older, older},
+		"another cask":                 {otherCask, otherCask},
+		"another file of that version": {otherFile, otherFile},
+	} {
+		if got := ProgramPath(Entry{Provider: "codex", CLI: tc.cli}); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+	if got := CodexReleaseVersion(current); got != "0.180.0" {
+		t.Errorf("version %q", got)
+	}
+	if ProgramMissing(Entry{Provider: "codex", CLI: gone}) {
+		t.Error("a removed version reported missing while another is linked")
+	}
+	own := filepath.Join(filepath.Dir(prefix), "own-bin", "codex")
+	if err := os.MkdirAll(filepath.Dir(own), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, to := range map[string]string{"a person's link to a version": current, "a person's link to the link": link} {
+		if err := os.Symlink(to, own); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := CodexLauncherTarget(own); ok {
+			t.Errorf("%s treated as the launcher: %q", name, got)
+		}
+		if err := os.Remove(own); err != nil {
+			t.Fatal(err)
+		}
+	}
+	useHomebrew(t, filepath.Join(prefix, "elsewhere"))
+	if got := ProgramPath(Entry{Provider: "codex", CLI: gone}); got != gone {
+		t.Errorf("followed outside Homebrew's prefixes: %q", got)
+	}
+	if got, ok := CodexLauncherTarget(link); ok {
+		t.Errorf("a link outside Homebrew's prefixes treated as the launcher: %q", got)
+	}
+}
+
+func TestHomebrewCodexIsFollowedOnlyThroughItsOwnLink(t *testing.T) {
+	prefix, upgrade := brewedCodex(t)
+	upgrade("0.180.0")
+	link := filepath.Join(prefix, "bin", "codex")
+	gone := Entry{Provider: "codex", CLI: filepath.Join(prefix, "Caskroom", "codex", "0.163.0", "bin", "codex")}
+	other := filepath.Join(filepath.Dir(prefix), "second")
+	useHomebrew(t, prefix, other)
+	c := codexInstall{}
+	second := c.release(t, filepath.Join(other, "Caskroom", "codex", "0.180.0"))
+	packaged := c.release(t, filepath.Join(prefix, "lib", "node_modules", "example-codex"))
+	alias := filepath.Join(prefix, "Caskroom", "codex", "alias")
+	if err := os.Symlink(filepath.Join(prefix, "Caskroom", "codex", "0.180.0"), alias); err != nil {
+		t.Fatal(err)
+	}
+	for name, to := range map[string]string{"through another link": filepath.Join(alias, "bin", "codex"), "another prefix": second, "npm in the same prefix": packaged, "a missing version": filepath.Join(prefix, "Caskroom", "codex", "0.181.0", "bin", "codex")} {
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(to, link); err != nil {
+			t.Fatal(err)
+		}
+		if got := ProgramPath(gone); got != gone.CLI || !ProgramMissing(gone) {
+			t.Errorf("%s: followed to %q", name, got)
+		}
+		if !ProgramMissing(Entry{Provider: "codex", CLI: link}) {
+			t.Errorf("%s: the recorded link was not reported", name)
+		}
+	}
+}
+
 func TestCodexReleaseVersion(t *testing.T) {
 	for release, want := range map[string]string{
 		"0.177.4-aarch64-apple-darwin":         "0.177.4",

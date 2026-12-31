@@ -286,7 +286,7 @@ Rules:
   Accounts `action` that fixes it or, where Studio has none, `fix`: one
   sentence saying what the person does. Actions are `use_current_program`
   (a missing Claude Code or Codex program; for Codex, offered when a
-  standalone Codex launcher is found, with no signature or version check;
+  standalone or Homebrew Codex launcher is found, with no signature or version check;
   for Claude Code, offered only when the installed launcher
   names a version the usage reader supports that carries Anthropic's code
   signature; the signature is checked once per build, keyed by the file's
@@ -887,7 +887,8 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     local person-only, Claude Code and Codex only. For Codex, `prepare` finds
     the standalone launcher (a `codex` link on this Studio's `PATH`, or
     `~/.local/bin/codex`, that goes through `current` in
-    `.codex/packages/standalone`) and checks no signature or minimum
+    `.codex/packages/standalone`, or Homebrew's own `bin/codex` link to its
+    cask, in its default prefixes) and checks no signature or minimum
     version, and the preview shows where the program and launcher are; the
     rest is the same. For Claude Code, it finds the
     launcher (a `claude` link on this Studio's `PATH`, or

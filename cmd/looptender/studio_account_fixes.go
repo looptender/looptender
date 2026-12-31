@@ -149,6 +149,11 @@ func studioLauncher(provider string, env []string) (launcher, target string, ok 
 	if home := envValue(env, "HOME"); filepath.IsAbs(home) {
 		candidates = append(candidates, filepath.Join(home, ".local", "bin", command))
 	}
+	if provider == "codex" {
+		for _, prefix := range accounts.HomebrewPrefixes {
+			candidates = append(candidates, filepath.Join(prefix, "bin", command))
+		}
+	}
 	for _, path := range candidates {
 		target, isLauncher := accounts.LauncherTarget(provider, path)
 		if !isLauncher {
@@ -177,7 +182,7 @@ func studioCodexLauncherOffer(env []string) dockLauncher {
 
 func studioNoLauncher(provider string) string {
 	if provider == "codex" {
-		return "No standalone Codex launcher was found on PATH or at ~/.local/bin/codex. Select the current program with looptender accounts update --cli."
+		return "No standalone or Homebrew Codex launcher was found. Select the current program with looptender accounts update --cli."
 	}
 	return "No Claude Code launcher was found on PATH or at ~/.local/bin/claude. Install or update Claude Code, then try again."
 }
@@ -261,7 +266,7 @@ func (c *panelChanges) prepareStudioLauncher(session, accountID, handle string, 
 	}
 	old := studioProgramName(entry)
 	if _, err := os.Lstat(entry.CLI); err == nil && accounts.ProgramMissing(entry) {
-		old += ", which no longer goes to the standalone Codex"
+		old += ", which now goes somewhere else"
 	} else if accounts.ProgramMissing(entry) {
 		old += ", no longer installed"
 	}
@@ -275,7 +280,7 @@ func (c *panelChanges) prepareStudioLauncher(session, accountID, handle string, 
 	if entry.Provider == "codex" {
 		build, check = "Reads and the sign-in check run this program as installed; Looptender does not check its signature.", "codex login status"
 		now = "Codex " + version + " at " + studioShownPath(c.quotaEnv, target) + ", through the launcher " + studioShownPath(c.quotaEnv, launcher)
-		follows = "Later updates of this standalone Codex are followed on their own."
+		follows = "Later updates of this Codex are followed on their own."
 	}
 	return panelChangeReply{Preview: &panelPreview{Action: studioActionAccountUseLauncher, Key: handle,
 		Title:   "Use current " + product + " for " + entry.Label + "?",

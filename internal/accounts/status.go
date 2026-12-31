@@ -73,7 +73,7 @@ func cardStatus(c Card) Status {
 			s.ActionText = "Select the launcher (~/.local/bin/claude) with looptender accounts update, keeping the other fields, then check again; the launcher follows later updates. A review cannot fix this."
 		}
 		if c.Provider == "codex" {
-			s.Text = "The selected Codex program no longer exists, or its launcher no longer goes to the standalone Codex."
+			s.Text = "The selected Codex program no longer exists, or its launcher now goes somewhere else."
 			s.ActionText = "Select the current codex with looptender accounts update, keeping the other fields, then check again. A review cannot fix this."
 		}
 		return s

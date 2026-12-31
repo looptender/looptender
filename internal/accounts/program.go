@@ -6,9 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 )
 
 var codexRelease = regexp.MustCompile(`^([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)(?:-(?:aarch64|x86_64)-[0-9A-Za-z_-]+)?$`)
+
+var HomebrewPrefixes = []string{"/opt/homebrew", "/usr/local", "/home/linuxbrew/.linuxbrew"}
 
 func ClaudeLauncherTarget(path string) (string, bool) {
 	return launcherTarget(path, "claude")
@@ -25,6 +28,9 @@ func CodexLauncherTarget(path string) (string, bool) {
 	}
 	if !filepath.IsAbs(next) {
 		next = filepath.Join(filepath.Dir(path), next)
+	}
+	if prefix, _ := codexHomebrew(target); prefix != "" {
+		return target, path == filepath.Join(prefix, "bin", "codex") && filepath.Clean(next) == target
 	}
 	current := filepath.Dir(filepath.Dir(filepath.Clean(next)))
 	if filepath.Clean(next) != filepath.Join(current, "bin", "codex") || filepath.Base(current) != "current" {
@@ -54,8 +60,23 @@ func LauncherTarget(provider, path string) (string, bool) {
 }
 
 func CodexReleaseVersion(path string) string {
-	_, version := codexStandalone(path)
+	if _, version := codexStandalone(path); version != "" {
+		return version
+	}
+	_, version := codexHomebrew(path)
 	return version
+}
+
+func codexHomebrew(path string) (prefix, version string) {
+	bin := filepath.Dir(path)
+	release := filepath.Dir(bin)
+	cask := filepath.Dir(release)
+	prefix = filepath.Dir(filepath.Dir(cask))
+	match := codexRelease.FindStringSubmatch(filepath.Base(release))
+	if match == nil || path != filepath.Join(prefix, "Caskroom", "codex", filepath.Base(release), "bin", "codex") || !slices.Contains(HomebrewPrefixes, prefix) {
+		return "", ""
+	}
+	return prefix, match[1]
 }
 
 func codexStandalone(path string) (standalone, version string) {
@@ -108,11 +129,19 @@ func claudeInstalledLauncher(path string) (string, bool) {
 
 func codexInstalledRelease(path string) (string, bool) {
 	standalone, _ := codexStandalone(path)
-	if standalone == "" {
+	prefix, _ := codexHomebrew(path)
+	if standalone == "" && prefix == "" {
 		return "", false
 	}
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 		return "", false
+	}
+	if prefix != "" {
+		target, ok := CodexLauncherTarget(filepath.Join(prefix, "bin", "codex"))
+		if found, _ := codexHomebrew(target); !ok || found != prefix {
+			return "", false
+		}
+		return target, true
 	}
 	target, err := filepath.EvalSymlinks(filepath.Join(standalone, "current", "bin", "codex"))
 	if err != nil {
