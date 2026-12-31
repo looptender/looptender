@@ -1414,6 +1414,11 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			if out.Lanes.Enabled {
 				does = "keepgoing does not message them, and stops them only for stop --lanes; lane recovery is on and may ask BB to retry a failed turn (see lane recovery above)"
 			}
+			if out.LaneMoves != nil {
+				does = strings.Replace(does, "does not retry or message them", "does not otherwise retry or message them", 1)
+				does = strings.Replace(does, "does not message them", "does not otherwise message them", 1)
+				does += "; a lane at a usage limit may be moved and told to continue (see lanes at a limit above)"
+			}
 			fmt.Fprintf(w, "children:  %s direct child thread(s) in error at that check (historical); %s\n", count, does)
 		}
 		if c.ChildErrorNoticeStopped {
@@ -1730,7 +1735,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.LaneUse = laneUseOf(l)
 	out.LaneModels = loadLaneModelsStatus(l.StateDir)
 	laneMoves, laneMovesErr := state.LoadLaneMoves(l.StateDir)
-	out.LaneMoves = describeLaneMoves(l, currentRoutes(cfg), laneMoves, laneMovesErr, now)
+	out.LaneMoves = describeLaneMoves(l, cfg.FallbackSet, laneMoves, laneMovesErr, now)
 	policyTarget := st.Target()
 	if out.stateUnreadable {
 		policyTarget = ""

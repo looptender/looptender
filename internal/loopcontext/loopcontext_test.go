@@ -306,6 +306,11 @@ func TestBuild(t *testing.T) {
 				t.Fatalf("lane text %q", l.Text)
 			}
 		}},
+		{"lanes move at a limit", func(in *Input) { in.MovesLanes = true }, func(t *testing.T, v View) {
+			if v.Lanes.Supervised || !reflect.DeepEqual(v.Lanes.Text, []string{laneMovesOn, laneRetryOff, laneStop}) || strings.Contains(laneMovesOn, "does not message") {
+				t.Fatalf("lanes %+v", v.Lanes)
+			}
+		}},
 		{"an operating window", func(in *Input) {
 			in.Window = Window{Set: true, Inside: false, Text: "outside window (example)"}
 		}, func(t *testing.T, v View) {
