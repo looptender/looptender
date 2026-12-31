@@ -70,6 +70,9 @@ func limitsAbilitiesOf(a config.Agent) limitPlanAbilities {
 }
 
 func limitsSaysReset(adapter string) string {
+	if adapter == "cursor" {
+		return limitsAbilityNo
+	}
 	i := slices.IndexFunc(capability.Adapters, func(x capability.Adapter) bool { return x.ID == adapter })
 	if i < 0 || !slices.Contains(capability.Adapters[i].Inputs, "ResetsAt") {
 		return limitsAbilityNo

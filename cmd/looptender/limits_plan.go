@@ -20,6 +20,7 @@ import (
 	"github.com/looptender/looptender/internal/probe"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/supervise"
 )
 
 const (
@@ -32,16 +33,17 @@ const (
 	limitsKindHeadless = "headless"
 	limitsKindCommand  = "command"
 
-	limitsStateWorking = "working"
-	limitsStateIdle    = "idle"
-	limitsStateLimit   = "waiting"
-	limitsStateHeld    = "held"
-	limitsStatePaused  = "paused"
-	limitsStateStopped = "stopped"
-	limitsStateOff     = "off"
-	limitsStateDone    = "completed"
-	limitsStateUnknown = "unknown"
-	limitsStateWatched = "watched"
+	limitsStateWorking  = "working"
+	limitsStateIdle     = "idle"
+	limitsStateLimit    = "waiting"
+	limitsStateHeld     = "held"
+	limitsStatePaused   = "paused"
+	limitsStateStopped  = "stopped"
+	limitsStateOff      = "off"
+	limitsStateDone     = "completed"
+	limitsStateUnknown  = "unknown"
+	limitsStateWatched  = "watched"
+	limitsStateArchived = "archived"
 
 	limitsGapNoFallback    = "no_fallback"
 	limitsGapNeverChecked  = "never_checked"
@@ -66,6 +68,18 @@ const (
 	limitsReasonOff        = "switched_off"
 	limitsReasonSpacing    = "too_soon"
 	limitsReasonMetered    = "metered_not_checked"
+	limitsReasonPassed     = "passed"
+	limitsReasonRejected   = "not_taken_last_time"
+	limitsGapPayPerUse     = "pay_per_use_blocked"
+	limitsGapNotChecking   = "not_checking"
+	limitsGapPersonHere    = "person_in_session"
+	limitsGapHours         = "outside_hours"
+	limitsGapCurrentHeld   = "current_account_held"
+	limitsGapRefusal       = "refusal_open"
+	limitsGapAllowance     = "allowance_spent"
+	limitsWhyResetSoon     = "reset_soon"
+	limitsWhySpend         = "spend"
+	limitsPlanTime         = 20 * time.Second
 	limitsAccountChosenBB  = "chosen by BB"
 	limitsUnchangedByMove  = "unchanged"
 	limitsPermissionBBSets = "set in BB"
@@ -74,8 +88,8 @@ const (
 var limitsSkippedCodes = []string{limitsReasonCurrent, limitsReasonOff, limitsGapSameLimit, limitsGapNotUsable, limitsGapNotAllowed}
 
 var limitsGapCodes = []string{
-	limitsGapUnreadable, limitsGapWatched, limitsGapHeld, limitsGapUnconfirmed, limitsGapNoFallback, limitsGapMovingOff, limitsGapNotSeen, limitsGapCapSpent, limitsGapTooFewReady,
-	limitsGapAccountHeld, limitsGapSameLimit, limitsGapNotAllowed, limitsGapNotUsable, limitsGapCheckFailed, limitsGapNeverChecked, limitsGapCheckOld, limitsGapOneAccount, limitsGapLanes,
+	limitsGapUnreadable, limitsGapWatched, limitsGapHeld, limitsGapNotChecking, limitsGapCurrentHeld, limitsGapRefusal, limitsGapAllowance, limitsGapPersonHere, limitsGapHours, limitsGapUnconfirmed, limitsGapNoFallback, limitsGapMovingOff, limitsGapNotSeen, limitsGapCapSpent, limitsGapTooFewReady,
+	limitsGapAccountHeld, limitsGapPayPerUse, limitsGapSameLimit, limitsGapNotAllowed, limitsGapNotUsable, limitsGapCheckFailed, limitsGapNeverChecked, limitsGapCheckOld, limitsGapOneAccount, limitsGapLanes,
 }
 
 type limitsPlan struct {
@@ -97,9 +111,17 @@ type limitsDefault struct {
 }
 
 type limitsNotShown struct {
-	Archived  int `json:"archived"`
-	Off       int `json:"off"`
-	Completed int `json:"completed"`
+	Archived  int             `json:"archived"`
+	Off       int             `json:"off"`
+	Completed int             `json:"completed"`
+	Loops     []limitsNotRead `json:"loops"`
+}
+
+type limitsNotRead struct {
+	Key   string `json:"key"`
+	Name  string `json:"name"`
+	Title string `json:"title"`
+	State string `json:"state"`
 }
 
 type limitPlanLoop struct {
@@ -114,6 +136,7 @@ type limitPlanLoop struct {
 	CheckedAt    *time.Time         `json:"checkedAt,omitempty"`
 	Summary      string             `json:"summary"`
 	Outcome      string             `json:"outcome"`
+	Switching    bool               `json:"subscriptionSwitching,omitempty"`
 	Role         string             `json:"role,omitempty"`
 	RunsIn       limitPlanPlace     `json:"runsIn"`
 	List         string             `json:"list"`
@@ -188,6 +211,7 @@ type limitPlanStep struct {
 	Reason  limitPlanLine      `json:"reason"`
 	Next    bool               `json:"next"`
 	Note    string             `json:"note,omitempty"`
+	blocked string
 }
 
 type limitPlanStepLanes struct {
@@ -269,6 +293,7 @@ type limitPlanAction struct {
 type limitsPlanOptions struct {
 	directory   string
 	accountsDir string
+	routerDir   string
 	loop        string
 	identifiers bool
 	now         time.Time
@@ -285,6 +310,7 @@ type limitsPlanWorld struct {
 	restrictErr  error
 	validated    map[string]*config.Config
 	entries      []registry.Entry
+	switching    *studioSwitching
 }
 
 type limitPlanFacts struct {
@@ -296,8 +322,12 @@ type limitPlanFacts struct {
 	fb      *config.Fallbacks
 	at      *atLimitFacts
 	next    decide.AtLimit
+	outlook supervise.LimitOutlook
+	checks  state.Schedule
+	reset   *time.Time
 	target  string
 	cur     config.Candidate
+	here    config.Agent
 	working *int
 }
 
@@ -305,7 +335,9 @@ func buildLimitsPlan(ctx context.Context, o limitsPlanOptions) (limitsPlan, erro
 	if o.staleAfter <= 0 {
 		o.staleAfter = defaultStaleAfter
 	}
-	out := limitsPlan{SchemaVersion: limitsPlanSchemaVersion, ReadAt: o.now, Identifiers: o.identifiers, Complete: true, Loops: []limitPlanLoop{}}
+	ctx, cancel := context.WithTimeout(ctx, limitsPlanTime)
+	defer cancel()
+	out := limitsPlan{SchemaVersion: limitsPlanSchemaVersion, ReadAt: o.now, Identifiers: o.identifiers, Complete: true, NotShown: limitsNotShown{Loops: []limitsNotRead{}}, Loops: []limitPlanLoop{}}
 	dir, err := registryDirectory(o.directory)
 	if err != nil {
 		return out, err
@@ -321,19 +353,20 @@ func buildLimitsPlan(ctx context.Context, o limitsPlanOptions) (limitsPlan, erro
 			out.Complete, out.Problem = false, "Reading stopped before every coordinator was read."
 			break
 		}
+		hidden := w.hidden(entry)
+		if hidden == "" && limitsFollowsDefault(w.validated[entry.ID]) {
+			out.Default.Followers++
+		}
 		if o.loop != "" && entry.Loop != o.loop {
 			continue
 		}
-		loop, skipped := w.loop(entry)
-		if o.loop == "" && skipped != nil {
-			skipped(&out.NotShown)
+		if o.loop == "" && hidden != "" {
+			out.NotShown.add(w.notRead(entry, hidden))
 			continue
 		}
+		loop := w.loop(ctx, entry)
 		if loop.State == limitsStateUnknown && loop.Now == nil {
 			out.Complete = false
-		}
-		if loop.List == limitsListDefault {
-			out.Default.Followers++
 		}
 		out.Loops = append(out.Loops, loop)
 	}
@@ -361,6 +394,7 @@ func newLimitsPlanWorld(o limitsPlanOptions, entries []registry.Entry) *limitsPl
 		w.holds, w.holdsErr = accounts.LoadAccountHolds(dir)
 		w.restrictions, w.restrictErr = accounts.LoadProviderRestrictions(dir)
 	}
+	w.switching = routerSwitchingRecorded(o.routerDir, o.accountsDir)
 	for _, e := range entries {
 		cfg, _ := clientConfig(e)
 		w.validated[e.ID] = cfg
@@ -392,63 +426,91 @@ func limitsUnreadableLoop(entry registry.Entry, text string) limitPlanLoop {
 		Gaps: []limitPlanGap{{Code: limitsGapUnreadable, Text: text, Action: limitPlanAction{Code: "inspect", Label: "Find out what is wrong with its files.", Command: "looptender registry list --private"}}}}
 }
 
-func (w *limitsPlanWorld) loop(entry registry.Entry) (limitPlanLoop, func(*limitsNotShown)) {
-	var ctl control.File
+func (n *limitsNotShown) add(l limitsNotRead) {
+	switch l.State {
+	case limitsStateArchived:
+		n.Archived++
+	case limitsStateDone:
+		n.Completed++
+	default:
+		n.Off++
+	}
+	n.Loops = append(n.Loops, l)
+}
+
+func (w *limitsPlanWorld) notRead(entry registry.Entry, state string) limitsNotRead {
+	out := limitsNotRead{Key: dockKey(entry.ID), Name: entry.Loop, Title: entry.Loop, State: state}
+	if cfg := w.validated[entry.ID]; cfg != nil {
+		out.Title = namingForConfig(cfg).DisplayName
+	}
+	return out
+}
+
+func (w *limitsPlanWorld) hidden(entry registry.Entry) string {
 	if c, err := control.Load(entry.StateDir); err == nil {
-		ctl = c
 		if archived, _ := loopArchive(entry.StateDir, c); archived != nil {
-			return limitsUnreadableLoop(entry, "This loop is archived."), func(n *limitsNotShown) { n.Archived++ }
+			return limitsStateArchived
 		}
 	}
 	cfg := w.validated[entry.ID]
 	if cfg == nil {
-		return limitsUnreadableLoop(entry, "This loop's configuration cannot be read."), nil
+		return ""
+	}
+	ctl, issue := clientControl(entry, cfg)
+	switch {
+	case issue != "":
+		return ""
+	case ctl.SupersededBy != "":
+		return limitsStateArchived
+	case ctl.Stop, ctl.AwaitingUser && !ctl.Completed:
+		return ""
+	case ctl.Completed:
+		return limitsStateDone
+	case !ctl.Enabled:
+		return limitsStateOff
+	}
+	return ""
+}
+
+func limitsFollowsDefault(cfg *config.Config) bool {
+	if cfg == nil {
+		return false
+	}
+	list, _ := limitsListOf(cfg, false)
+	return list == limitsListDefault
+}
+
+func (w *limitsPlanWorld) loop(ctx context.Context, entry registry.Entry) limitPlanLoop {
+	if c, err := control.Load(entry.StateDir); err == nil {
+		if archived, _ := loopArchive(entry.StateDir, c); archived != nil {
+			return limitsUnreadableLoop(entry, "This loop is archived.")
+		}
+	}
+	cfg := w.validated[entry.ID]
+	if cfg == nil {
+		return limitsUnreadableLoop(entry, "This loop's configuration cannot be read.")
 	}
 	ctl, issue := clientControl(entry, cfg)
 	if issue != "" {
-		return limitsUnreadableLoop(entry, "This loop's control record cannot be read, or it is being moved."), nil
+		return limitsUnreadableLoop(entry, "This loop's control record cannot be read, or it is being moved.")
 	}
 	st, err := state.Load(cfg.Loop.StateDir)
 	if err != nil {
-		return limitsUnreadableLoop(entry, "This loop's saved state cannot be read."), nil
+		return limitsUnreadableLoop(entry, "This loop's saved state cannot be read.")
 	}
 	reg, err := health.Load(cfg.Loop.StateDir)
 	if err != nil {
-		return limitsUnreadableLoop(entry, "This loop's saved checks cannot be read."), nil
+		return limitsUnreadableLoop(entry, "This loop's saved checks cannot be read.")
 	}
-	x := limitPlanFacts{entry: entry, cfg: cfg, ctl: ctl, st: st, reg: reg, fb: effectiveRoutes(cfg, st), target: st.Target(), cur: cfg.Loop.PrimaryCandidate()}
-	if c, ok := x.fb.Find(x.target); ok {
-		x.cur = c
-	}
+	x := limitPlanFacts{entry: entry, cfg: cfg, ctl: ctl, st: st, reg: reg, fb: effectiveRoutes(cfg, st)}
 	if x.at = atLimitFactsOf(cfg, reg, clientControlsOf(ctl), w.opts.now); x.at == nil {
-		return limitsUnreadableLoop(entry, "This loop's saved state cannot be read."), nil
+		return limitsUnreadableLoop(entry, "This loop's saved state cannot be read.")
 	}
-	x.next = decide.NextAtLimit(w.withUnusable(x))
+	if err := w.look(ctx, &x); err != nil {
+		return limitsUnreadableLoop(entry, "This loop's working hours cannot be read.")
+	}
 	x.working = w.workingLanes(entry)
-	loop := w.describe(x)
-	switch {
-	case ctl.SupersededBy != "":
-		return loop, func(n *limitsNotShown) { n.Archived++ }
-	case ctl.Stop, ctl.AwaitingUser && !ctl.Completed:
-		return loop, nil
-	case ctl.Completed:
-		return loop, func(n *limitsNotShown) { n.Completed++ }
-	case !ctl.Enabled:
-		return loop, func(n *limitsNotShown) { n.Off++ }
-	}
-	return loop, nil
-}
-
-func (w *limitsPlanWorld) withUnusable(x limitPlanFacts) decide.LimitFacts {
-	f := x.at.facts
-	f.Healthy = slices.DeleteFunc(slices.Clone(f.Healthy), func(id string) bool {
-		c, ok := x.fb.Find(id)
-		return !ok || w.accountHeld(c.Agent) != ""
-	})
-	if len(f.Healthy) == 0 {
-		f.Meets = false
-	}
-	return f
+	return w.describe(x)
 }
 
 func (w *limitsPlanWorld) accountHeld(a config.Agent) string {
@@ -490,12 +552,13 @@ func (w *limitsPlanWorld) describe(x limitPlanFacts) limitPlanLoop {
 	if w.opts.identifiers && x.ctl.Note != "" && out.StateSince != nil {
 		out.Note, _ = dockMaskNote(x.ctl.Note)
 	}
-	current := &limitPlanNow{limitPlanRoute: w.route(x, x.cur, x.cfg.Loop.Agent, true), FirstRoute: x.target == state.Primary, Can: limitsAbilitiesOf(x.cur.Agent)}
+	current := &limitPlanNow{limitPlanRoute: w.route(x, x.cur, x.here, true), FirstRoute: x.target == state.Primary, Can: limitsAbilitiesOf(x.cur.Agent)}
 	if w.opts.identifiers {
 		current.RouteID = x.target
 	}
 	out.Now, out.RunsIn, out.Role = current, current.RunsIn, limitsRole(x.cfg.Loop.StateDir)
 	out.Steps, out.Skipped = w.steps(x)
+	out.Switching = x.next.Router
 	out.Triggers = limitsTriggers(x)
 	out.Return = limitsReturn(x)
 	out.Caps = limitsCaps(x, out.Steps)
@@ -503,8 +566,8 @@ func (w *limitsPlanWorld) describe(x limitPlanFacts) limitPlanLoop {
 		out.Lanes = limitsLaneWork(x.working)
 	}
 	out.HistoryState, out.History = w.history(x)
-	out.Gaps = limitsGaps(x, out)
-	out.Summary = limitsLoopSummary(x, out)
+	out.Gaps = limitsGaps(x, out, w.opts.now)
+	out.Summary = limitsLoopSummary(x, out, w.opts.now)
 	return out
 }
 
@@ -641,7 +704,7 @@ func (w *limitsPlanWorld) account(x limitPlanFacts, a config.Agent, current bool
 		}
 		return "a saved account whose name cannot be read", "stated", ""
 	}
-	same := x.cfg.Loop.Agent.BB != nil && a.BB != nil && a.BB.Thread != "" && a.BB.Thread == x.cfg.Loop.Agent.BB.Thread
+	same := x.here.BB != nil && a.BB != nil && a.BB.Thread != "" && a.BB.Thread == x.here.BB.Thread
 	if observedProvider(a) && (current || same) {
 		rec, err := state.LoadRouteAccount(x.cfg.Loop.StateDir)
 		if o := observeRouteAccount(a.Provider, rec, err, w.catalog, w.logins, w.opts.now); o.known() {
@@ -788,6 +851,11 @@ func limitsRows(x limitPlanFacts) []limitPlanRow {
 			rows = append(rows, limitPlanRow{candidate: c})
 		}
 	}
+	for _, s := range x.cfg.RouteList.Skipped {
+		if s.Candidate != nil {
+			rows = append(rows, limitPlanRow{candidate: *s.Candidate, skipped: s.Reason})
+		}
+	}
 	return rows
 }
 
@@ -852,7 +920,7 @@ func limitsKind(a, own config.Agent) string {
 
 func (w *limitsPlanWorld) steps(x limitPlanFacts) ([]limitPlanStep, []limitPlanSkipped) {
 	out, skipped := []limitPlanStep{}, []limitPlanSkipped{}
-	own, before := x.cfg.Loop.Agent, x.cur.Agent
+	own, before := x.here, x.here
 	for _, row := range limitsRows(x) {
 		c := row.candidate
 		s := limitPlanStep{Rank: len(out) + 1, Kind: limitsKind(c.Agent, own), limitPlanRoute: w.route(x, c, own, c.ID == x.target)}
@@ -861,12 +929,13 @@ func (w *limitsPlanWorld) steps(x limitPlanFacts) ([]limitPlanStep, []limitPlanS
 		}
 		s.Lanes = limitsStepLanes(x, c, s.Kind)
 		s.Check = w.check(x, c, row.skipped)
+		s.blocked = x.outlook.Skipped[c.ID].Reason
 		s.Reason = w.readiness(x, row, s)
-		if slices.Contains(limitsSkippedCodes, s.Reason.Code) {
+		if row.skipped != "" || slices.Contains(limitsSkippedCodes, s.Reason.Code) {
 			skipped = append(skipped, limitPlanSkipped{limitPlanRoute: s.limitPlanRoute, RouteID: s.RouteID, Code: s.Reason.Code, Text: s.Reason.Text})
 			continue
 		}
-		s.Ready = s.Reason.Code == limitsReasonReady || s.Reason.Code == limitsReasonMetered
+		s.Ready = slices.Contains([]string{limitsReasonReady, limitsReasonMetered}, s.Reason.Code)
 		s.Next = x.next.Kind == decide.AtLimitNext && x.next.Route.ID == c.ID
 		s.After = limitsAfter(before, c.Agent)
 		if s.Kind == limitsKindSame {
@@ -919,7 +988,7 @@ func (w *limitsPlanWorld) check(x limitPlanFacts, c config.Candidate, skipped st
 	if x.fb == nil || skipped != "" || c.Disabled || x.fb.Probe.Disabled || c.ID == x.target || !clientControlsOf(x.ctl).running() {
 		return out
 	}
-	if x.cur.Group != "" && c.Group == x.cur.Group {
+	if !x.outlook.Checked[c.ID] {
 		return out
 	}
 	due := now
@@ -974,6 +1043,11 @@ func (w *limitsPlanWorld) readiness(x limitPlanFacts, row limitPlanRow, s limitP
 		return limitPlanLine{limitsReasonCurrent, "This coordinator already runs it."}
 	case row.skipped == config.RouteSkipNewConversation:
 		return limitPlanLine{limitsGapNotAllowed, "It starts a new conversation, and this coordinator is not allowed to start one."}
+	case strings.HasPrefix(row.skipped, "metered"):
+		text, _ := limitsPayPerUse(row.skipped)
+		return limitPlanLine{limitsGapPayPerUse, text}
+	case strings.HasPrefix(row.skipped, config.BillingMismatch):
+		return limitPlanLine{limitsGapNotUsable, "What the step says about how its account is paid does not match that account."}
 	case row.skipped != "":
 		return limitPlanLine{limitsGapNotUsable, "This coordinator cannot use it: " + row.skipped + "."}
 	case c.ID == x.target:
@@ -983,6 +1057,11 @@ func (w *limitsPlanWorld) readiness(x limitPlanFacts, row limitPlanRow, s limitP
 	}
 	if why := w.accountHeld(c.Agent); why != "" {
 		return limitPlanLine{limitsGapAccountHeld, why}
+	}
+	skip, skips := x.outlook.Skipped[c.ID]
+	if skips && (skip.Block == supervise.RouteBlockUnapproved || skip.Block == supervise.RouteBlockMetered) {
+		text, _ := limitsPayPerUse(skip.Reason)
+		return limitPlanLine{limitsGapPayPerUse, text}
 	}
 	ttl := x.fb.Probe.TTL.Duration
 	if !x.reg.Available(c, now, ttl) {
@@ -994,19 +1073,22 @@ func (w *limitsPlanWorld) readiness(x limitPlanFacts, row limitPlanRow, s limitP
 		}
 		return limitPlanLine{limitsGapCheckOld, "Its last check passed " + dockAgo(now, *s.Check.At) + ", and a check counts for " + dockDuration(ttl) + "."}
 	}
-	if s.Kind == limitsKindNew {
-		if x.st.NewThreadIntent != nil {
-			return limitPlanLine{limitsGapUnconfirmed, "An earlier new conversation has not been confirmed."}
-		}
-		if x.st.NewThreadsCreated >= x.cfg.Loop.Limits.MaxNewThreads {
-			return limitPlanLine{limitsGapCapSpent, "This coordinator has used all its new conversations."}
-		}
-		if last := x.st.LastNewThreadAt; !last.IsZero() && now.Sub(last) < config.MinNewThreadInterval {
-			return limitPlanLine{limitsReasonSpacing, "The last new conversation was started " + dockAgo(now, last) + "; the next can start in " + dockSpan(config.MinNewThreadInterval-now.Sub(last)) + "."}
-		}
-	}
-	if !x.reg.Healthy(c.ID, now, ttl) {
-		return limitPlanLine{limitsReasonMetered, "Paid by use, so it is not checked on a schedule; it can still be held by its spending limit."}
+	switch {
+	case skips && skip.Block == supervise.RouteBlockBrief:
+		return limitPlanLine{limitsReasonRejected, "It did not take over when it was last tried, so it is left out for now."}
+	case skips && skip.Block == supervise.RouteBlockNewThread && x.st.NewThreadIntent != nil:
+		return limitPlanLine{limitsGapUnconfirmed, "An earlier new conversation has not been confirmed."}
+	case skips && skip.Block == supervise.RouteBlockNewThread && skip.Reason == string(decide.NewThreadTooSoon):
+		last := x.st.LastNewThreadAt
+		return limitPlanLine{limitsReasonSpacing, "The last new conversation was started " + dockAgo(now, last) + "; the next can start in " + dockSpan(config.MinNewThreadInterval-now.Sub(last)) + "."}
+	case skips && skip.Block == supervise.RouteBlockNewThread:
+		return limitPlanLine{limitsGapCapSpent, "This coordinator has used all its new conversations."}
+	case x.next.Kind != decide.AtLimitNext && s.Check.At == nil:
+		return limitPlanLine{limitsReasonPassed, "Paid by use, so it is not checked on a schedule. Nothing moves to it now."}
+	case x.next.Kind != decide.AtLimitNext:
+		return limitPlanLine{limitsReasonPassed, "Its last check passed " + dockAgo(now, *s.Check.At) + ", but nothing moves to it now."}
+	case !x.reg.Healthy(c.ID, now, ttl):
+		return limitPlanLine{limitsReasonMetered, "Ready. It is paid by use, so it is not checked on a schedule."}
 	}
 	return limitPlanLine{limitsReasonReady, "Ready; checked " + dockAgo(now, *s.Check.At) + "."}
 }
@@ -1059,19 +1141,22 @@ func limitsTriggers(x limitPlanFacts) limitPlanTriggers {
 		}
 	}
 	if moves && e.WaitIfResetWithin.Duration > 0 {
-		out.Stays = append(out.Stays, limitPlanLine{"reset_soon", "A limit that resets within " + dockDuration(e.WaitIfResetWithin.Duration) + ": it waits, because a move costs more than the wait."})
+		out.Stays = append(out.Stays, limitPlanLine{"reset_soon", "A limit that resets within " + dockDuration(e.WaitIfResetWithin.Duration) + ": it waits for that reset."})
 	}
 	place := limitsPlaceOf(x.cur.Agent).said
 	switch can := limitsAbilitiesOf(x.cur.Agent); {
 	case can.SeesLimit == limitsAbilityNo:
 		out.Stays = append(out.Stays, limitPlanLine{limitsGapNotSeen, place + " does not tell Looptender that a limit was reached, so it cannot move for one."})
 	case can.SaysReset == limitsAbilityNo:
-		out.Stays = append(out.Stays, limitPlanLine{"reset_unknown", place + " does not say when a limit resets."})
-	case can.SaysReset == limitsAbilitySometimes:
-		out.Stays = append(out.Stays, limitPlanLine{"reset_unknown", place + " does not always say when a limit resets."})
+		out.Stays = append(out.Stays, limitPlanLine{"reset_unknown", place + " does not say when a limit resets. With no step ready it is asked to go on again, and then holds for a person."})
+	default:
+		out.Stays = append(out.Stays, limitPlanLine{"reset_unknown", "A limit that comes with no reset time, when no step is ready: it is asked to go on again, and then holds for a person."})
 	}
 	if x.cur.BB != nil {
-		out.Stays = append(out.Stays, limitPlanLine{"provider_retry", "A turn that BB or the provider is still retrying by itself: it waits for that retry first."})
+		out.Stays = append(out.Stays, limitPlanLine{"provider_retry", "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry."})
+	}
+	if x.next.Router {
+		out.Stays = append(out.Stays, limitPlanLine{"subscription_switching", limitsSwitchingText})
 	}
 	return limitPlanTriggers{Moves: out.Moves, Stays: append(out.Stays,
 		limitPlanLine{"refusal", "A refusal, a policy block or an account restriction: that is not a limit, and it never moves anything."},
@@ -1173,6 +1258,8 @@ var limitsPassedOverWhy = map[string]string{
 	limitsGapAccountHeld:  "its account is on hold",
 	limitsGapCapSpent:     "no new conversations are left",
 	limitsReasonSpacing:   "too soon after the last new conversation",
+	limitsGapPayPerUse:    "paid by use, and held back",
+	limitsReasonRejected:  "it did not take over last time",
 }
 
 func limitsPassedOver(steps []limitPlanStep, next int) string {
@@ -1193,39 +1280,4 @@ func limitsLimitOwner(r limitPlanRoute) string {
 		return observedProviderName("claude-code")
 	}
 	return firstNonEmptyText(r.ProviderName, "usage")
-}
-
-func limitsLoopSummary(x limitPlanFacts, l limitPlanLoop) string {
-	head := "At a " + limitsWords(limitsLimitOwner(l.Now.limitPlanRoute), "limit: ")
-	if config.ObservedOnly(x.cfg.Loop.Adapter) {
-		return head + "nothing moves. Looptender can see this session but cannot move it."
-	}
-	switch x.next.Kind {
-	case decide.AtLimitStopped, decide.AtLimitHeld:
-		return head + "nothing moves. " + l.StateText
-	case decide.AtLimitHolds:
-		if x.next.Why == decide.AtLimitWhyNewThreadOpen {
-			return head + "it holds for a person, because an earlier new conversation is unconfirmed."
-		}
-		return head + "it holds for a person, because its new conversations are used up."
-	case decide.AtLimitNext:
-		for _, s := range l.Steps {
-			if !s.Next {
-				continue
-			}
-			where := map[string]string{limitsKindSame: "in the same conversation", limitsKindNew: "in a new conversation", limitsKindOther: "in another existing conversation", limitsKindHeadless: "in a session of its own, starting from a brief", limitsKindCommand: "through its command"}[s.Kind]
-			text := head + limitsPassedOver(l.Steps, s.Rank) + s.words() + " takes over " + where + ". " + s.Reason.Text
-			if x.next.Why == decide.AtLimitWhyHandoffOff {
-				text += " It moves only early; at the limit itself moving on is off."
-			}
-			return text
-		}
-	}
-	if len(l.Steps) == 0 && len(l.Skipped) == 0 {
-		return head + "it waits for the reset. No fallbacks are set up."
-	}
-	if x.next.Why == decide.AtLimitWhyHandoffOff {
-		return head + "it waits for the reset, because moving on is switched off."
-	}
-	return head + "it waits for the reset, because none of its fallbacks can take over now."
 }
