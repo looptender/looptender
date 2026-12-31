@@ -759,7 +759,7 @@ func (w *World) invariants(s *Step) {
 		w.Failf(s, "runs records %d send attempts; the agents received %d", got, w.sendsTotal)
 	}
 	for _, c := range s.Calls {
-		plugin := len(c) == 4 && c[0] == "provider-retry" && (c[1] == "explain" || c[1] == "status" || c[1] == "cancel") && c[3] == "--json"
+		plugin := len(c) == 4 && c[0] == "provider-retry" && (c[1] == "explain" || c[1] == "status") && c[3] == "--json"
 		providers := (len(c) == 3 && c[0] == "provider" && c[1] == "list" && c[2] == "--json") || (len(c) == 4 && c[0] == "provider" && c[1] == "models" && c[3] == "--json")
 		concurrency := len(c) == 3 && c[0] == "concurrency-limit" && c[1] == "status" && c[2] == "--json"
 		if !plugin && !providers && !concurrency && (len(c) < 2 || c[0] != "thread") {
@@ -858,6 +858,7 @@ type Thread struct {
 	events     []map[string]any
 	children   []string
 	queued     int
+	failedTurn map[string]any
 	OnSend     func(th *Thread, m Send)
 }
 
@@ -933,6 +934,9 @@ func (th *Thread) Set(status string) {
 	if th.Parent != "" || th.queued > 0 {
 		t["queuedMessageCount"] = th.queued
 	}
+	if th.failedTurn != nil && status == "error" {
+		t["failedTurn"] = th.failedTurn
+	}
 	if th.Provider != "" {
 		t["providerId"] = th.Provider
 	}
@@ -949,8 +953,22 @@ func (th *Thread) Queue(n int) {
 }
 
 func (th *Thread) QueueOwnRetry(at time.Time) {
-	th.w.writeJSON(th.ID+".retries", map[string]any{"retries": []any{map[string]any{"threadId": th.ID, "queuedMessageId": "qm_example1", "sendAt": at.UnixMilli()}}})
-	th.w.writeJSON(th.ID+".retry-pending", true)
+	th.QueueRetry(at, func(row, failed map[string]any) {})
+}
+
+func (th *Thread) QueueRetry(at time.Time, change func(row, failed map[string]any)) {
+	request := "creq_example_" + th.ID
+	row := map[string]any{"id": "qm_example1", "threadId": th.ID, "state": "scheduled", "sendAt": at.UnixMilli(), "waitingOn": map[string]any{"kind": "time"},
+		"payload": map[string]any{"kind": "retry", "retryOfTurnRequestId": request, "attempt": 2, "reason": "Rate limited"}}
+	failed := map[string]any{"turnRequestId": request, "inputAccepted": true, "retryQueued": true}
+	change(row, failed)
+	th.failedTurn = failed
+	th.w.writeJSON(th.ID+".queue", []any{row})
+	th.w.writeJSON(th.ID+".retries", map[string]any{"retries": []any{map[string]any{"id": row["id"], "threadId": th.ID, "sendAt": row["sendAt"]}}})
+	th.w.writeJSON(th.ID+".retry-decision", map[string]any{"threadId": th.ID, "diagnostic": map[string]any{
+		"requestId": request, "observedAt": th.w.Now.UnixMilli(), "availability": map[string]any{"kind": "not-routed"},
+		"decision": map[string]any{"kind": "retry", "reason": "Rate limited", "sendAt": at.UnixMilli()},
+	}})
 	th.Queue(th.queued + 1)
 }
 

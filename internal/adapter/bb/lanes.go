@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -266,19 +267,20 @@ func (a *Adapter) InspectLane(ctx context.Context, id string) decide.LaneFacts {
 	return a.inspectLane(ctx, id, nil)
 }
 
-func (a *Adapter) InspectParkedLane(ctx context.Context, id string, released bool) (decide.LaneFacts, adapter.ProviderRetries, error) {
-	var retries adapter.ProviderRetries
+func (a *Adapter) InspectParkedLane(ctx context.Context, id string, released bool) (decide.LaneFacts, adapter.OwnRetry, error) {
+	var own adapter.OwnRetry
 	var failed error
 	f := a.inspectLane(ctx, id, func(queued int) bool {
-		if queued == 0 {
-			return released
+		if queued != 1 {
+			return queued == 0 && released
 		}
-		if retries, failed = a.pendingRetries(ctx, id); noRetryPlugin(failed) {
+		own, failed = a.readOwnRetry(ctx, id)
+		if errors.As(failed, new(adapter.ErrUnsupported)) {
 			failed = nil
 		}
-		return failed == nil && retries.Count == queued
+		return failed == nil && own.Only()
 	})
-	return f, retries, failed
+	return f, own, failed
 }
 
 func (a *Adapter) inspectLane(ctx context.Context, id string, parked func(queued int) bool) decide.LaneFacts {

@@ -1325,7 +1325,11 @@ catalog ID of the account that was refused, when the refused route stated one,
 and the time of the restriction it belongs to. An entry whose time does not
 match the recorded restriction is ignored, so a restriction that an earlier
 release recorded never takes an older account. Clearing the restriction removes
-its entry.
+its entry. `several` marks that another account, or a route that states none,
+was refused while the restriction stood. A person may replace the restriction
+with a hold on the one refused account, with
+[`looptender accounts narrow-restriction`](operations.md#holding-only-the-refused-account);
+the hold is saved before the restriction is removed.
 
 The same file keeps holds on single accounts, for refusals about
 [one account's plan or billing](operations.md#a-plan-or-billing-refusal-holds-one-account):

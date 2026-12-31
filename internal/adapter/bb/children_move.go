@@ -44,7 +44,10 @@ func (c Children) ListChildren(ctx context.Context, parent string) ([]ListedChil
 	if err != nil || len(listed) != childPageSize {
 		return listed, err
 	}
-	return c.listChildren(ctx, parent, "--limit", strconv.Itoa(MaxListedChildren))
+	if all, err := c.listChildren(ctx, parent, "--limit", strconv.Itoa(MaxListedChildren)); err == nil {
+		return all, nil
+	}
+	return listed, ctx.Err()
 }
 
 func (c Children) listChildren(ctx context.Context, parent string, limit ...string) ([]ListedChild, error) {
