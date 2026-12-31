@@ -19,11 +19,28 @@ const (
 	studioActionAccountCheck       = "check_sign_in"
 )
 
-type dockClaudeLauncher struct {
+type dockLauncher struct {
 	version   string
 	supported bool
 	unsigned  bool
 	unchecked bool
+}
+
+func studioLauncherName(provider string) (product, command string) {
+	switch provider {
+	case "claude-code":
+		return "Claude Code", "claude"
+	case "codex":
+		return "Codex", "codex"
+	}
+	return "", ""
+}
+
+func studioLauncherVersion(provider, target string) string {
+	if provider == "codex" {
+		return accounts.CodexReleaseVersion(target)
+	}
+	return filepath.Base(target)
 }
 
 type studioSignatureKey struct {
@@ -74,6 +91,7 @@ func studioLauncherSigned(ctx context.Context, target string) (bool, bool) {
 }
 
 type studioLauncherReview struct {
+	provider string
 	revision string
 	launcher string
 	version  string
@@ -89,18 +107,22 @@ func envValue(env []string, key string) string {
 	return value
 }
 
-func studioClaudeLauncher(env []string) (launcher, target string, ok bool) {
+func studioLauncher(provider string, env []string) (launcher, target string, ok bool) {
+	_, command := studioLauncherName(provider)
+	if command == "" {
+		return "", "", false
+	}
 	var candidates []string
 	for _, dir := range filepath.SplitList(envValue(env, "PATH")) {
 		if filepath.IsAbs(dir) {
-			candidates = append(candidates, filepath.Join(dir, "claude"))
+			candidates = append(candidates, filepath.Join(dir, command))
 		}
 	}
 	if home := envValue(env, "HOME"); filepath.IsAbs(home) {
-		candidates = append(candidates, filepath.Join(home, ".local", "bin", "claude"))
+		candidates = append(candidates, filepath.Join(home, ".local", "bin", command))
 	}
 	for _, path := range candidates {
-		target, isLauncher := accounts.ClaudeLauncherTarget(path)
+		target, isLauncher := accounts.LauncherTarget(provider, path)
 		if !isLauncher {
 			continue
 		}
@@ -113,12 +135,31 @@ func studioClaudeLauncher(env []string) (launcher, target string, ok bool) {
 	return "", "", false
 }
 
-func studioClaudeLauncherOffer(ctx context.Context, env []string) dockClaudeLauncher {
-	_, target, ok := studioClaudeLauncher(env)
+func studioLauncherOffers(ctx context.Context, env []string) map[string]dockLauncher {
+	return map[string]dockLauncher{"claude-code": studioClaudeLauncherOffer(ctx, env), "codex": studioCodexLauncherOffer(env)}
+}
+
+func studioCodexLauncherOffer(env []string) dockLauncher {
+	_, target, ok := studioLauncher("codex", env)
 	if !ok {
-		return dockClaudeLauncher{}
+		return dockLauncher{}
 	}
-	l := dockClaudeLauncher{version: filepath.Base(target)}
+	return dockLauncher{version: studioLauncherVersion("codex", target), supported: true}
+}
+
+func studioNoLauncher(provider string) string {
+	if provider == "codex" {
+		return "No standalone Codex launcher was found on PATH or at ~/.local/bin/codex. Install Codex with its standalone installer"
+	}
+	return "No Claude Code launcher was found on PATH or at ~/.local/bin/claude. Install or update Claude Code"
+}
+
+func studioClaudeLauncherOffer(ctx context.Context, env []string) dockLauncher {
+	_, target, ok := studioLauncher("claude-code", env)
+	if !ok {
+		return dockLauncher{}
+	}
+	l := dockLauncher{version: filepath.Base(target)}
 	if !accountClaudeVersionSupported(l.version) {
 		return l
 	}
@@ -134,15 +175,20 @@ func studioProgramName(e accounts.Entry) string {
 	if e.Provider == "claude-code" && accountClaudeVersionPattern.MatchString(name) {
 		return "Claude Code " + name
 	}
-	if e.Provider == "claude-code" {
-		if target, ok := accounts.ClaudeLauncherTarget(e.CLI); ok {
-			return "the Claude Code launcher (now " + filepath.Base(target) + ")"
-		}
+	if version := accounts.CodexReleaseVersion(e.CLI); e.Provider == "codex" && version != "" {
+		return "Codex " + version
+	}
+	if target, ok := accounts.LauncherTarget(e.Provider, e.CLI); ok {
+		product, _ := studioLauncherName(e.Provider)
+		return "the " + product + " launcher (now " + studioLauncherVersion(e.Provider, target) + ")"
 	}
 	return name
 }
 
-func studioClaudeLauncherRefusal(ctx context.Context, target string) string {
+func studioLauncherRefusal(ctx context.Context, provider, target string) string {
+	if provider != "claude-code" {
+		return ""
+	}
 	version := filepath.Base(target)
 	if !accountClaudeVersionSupported(version) {
 		return "The installed Claude Code (" + version + ") is older than the usage reader supports (" + accountClaudeQuotaMinimumVersion + " or later), so it is not offered. Update Claude Code, then try again. Nothing was changed."
@@ -154,19 +200,20 @@ func studioClaudeLauncherRefusal(ctx context.Context, target string) string {
 }
 
 func (c *panelChanges) prepareStudioLauncher(session, accountID, handle string, entry accounts.Entry) panelChangeReply {
-	if entry.Provider != "claude-code" || entry.Mode == "externally_managed" {
-		return studioAccountRefused("Only a Claude Code selection can follow the Claude Code launcher. Nothing was changed.")
+	product, _ := studioLauncherName(entry.Provider)
+	if product == "" || entry.Mode == "externally_managed" {
+		return studioAccountRefused("Only a Claude Code or Codex selection can follow its launcher. Nothing was changed.")
 	}
-	launcher, target, found := studioClaudeLauncher(c.quotaEnv)
+	launcher, target, found := studioLauncher(entry.Provider, c.quotaEnv)
 	if !found {
-		return studioAccountRefused("No Claude Code launcher was found on this Studio's PATH or at ~/.local/bin/claude. Install or update Claude Code, then try again. Nothing was changed.")
+		return studioAccountRefused(studioNoLauncher(entry.Provider) + ", then try again. Nothing was changed.")
 	}
-	if refusal := studioClaudeLauncherRefusal(c.ctx, target); refusal != "" {
+	if refusal := studioLauncherRefusal(c.ctx, entry.Provider, target); refusal != "" {
 		return studioAccountRefused(refusal)
 	}
-	version := filepath.Base(target)
+	version := studioLauncherVersion(entry.Provider, target)
 	if entry.CLI == launcher {
-		return panelChangeReply{Result: &panelResult{Outcome: "unchanged", Text: entry.Label + " already follows the Claude Code launcher. Nothing was changed."}}
+		return panelChangeReply{Result: &panelResult{Outcome: "unchanged", Text: entry.Label + " already follows the " + product + " launcher. Nothing was changed."}}
 	}
 	for _, dir := range []string{entry.Workdir, entry.Directory} {
 		if dir == "" && entry.Mode != "explicit_directory" {
@@ -186,19 +233,25 @@ func (c *panelChanges) prepareStudioLauncher(session, accountID, handle string, 
 	}
 	expires := c.now().UTC().Add(panelHoldFormTTL)
 	review := &panelStudioAccountReview{action: studioActionAccountUseLauncher, who: c.studioAccountWho(session), accountID: accountID, accountLabel: entry.Label,
-		launcher: &studioLauncherReview{revision: entry.Revision, launcher: launcher, version: version}}
+		launcher: &studioLauncherReview{provider: entry.Provider, revision: entry.Revision, launcher: launcher, version: version}}
 	c.keep(value, panelForm{session: session, key: "studio-accounts", action: studioActionAccountUseLauncher, expires: expires, studioAccounts: review})
+	build, check := "Claude Code "+version+" carries Anthropic's code signature and is a version the usage reader supports. Each read checks the signature again before it runs.", "claude auth status"
+	follows := "Later Claude Code updates are followed on their own while the reader supports them."
+	if entry.Provider == "codex" {
+		build, check = "Codex "+version+" is the version the standalone Codex installer points at. Reads run it as installed; Looptender does not check its signature.", "codex login status"
+		follows = "Later Codex updates are followed on their own."
+	}
 	return panelChangeReply{Preview: &panelPreview{Action: studioActionAccountUseLauncher, Key: handle,
-		Title:   "Use current Claude Code for " + entry.Label + "?",
-		Summary: "Point " + entry.Label + " at the Claude Code launcher, now " + version + ", and check its sign-in once.",
-		Lines:   []dockText{txt("Program: " + old + " → the Claude Code launcher, now " + version + ".")},
+		Title:   "Use current " + product + " for " + entry.Label + "?",
+		Summary: "Point " + entry.Label + " at the " + product + " launcher, now " + version + ", and check its sign-in once.",
+		Lines:   []dockText{txt("Program: " + old + " → the " + product + " launcher, now " + version + ".")},
 		Details: []dockText{
-			txt("Claude Code " + version + " carries Anthropic's code signature and is a version the usage reader supports. Each read checks the signature again before it runs."),
-			txt("Provider, label, mode, account directory and working directory stay as they are. Later Claude Code updates are followed on their own while the reader supports them."),
-			txt("Creates a new selection revision bound to this Studio's environment, the same change as looptender accounts update --cli. Then runs the sign-in check once (claude auth status) so usage updates can start."),
+			txt(build),
+			txt("Provider, label, mode, account directory and working directory stay as they are. " + follows),
+			txt("Creates a new selection revision bound to this Studio's environment, the same change as looptender accounts update --cli. Then runs the sign-in check once (" + check + ") so usage updates can start."),
 			txt("No login, credential read or model request. Quota is not refreshed here."),
 		},
-		Confirm: "Use current Claude Code", Form: value, ExpiresAt: expires}}
+		Confirm: "Use current " + product, Form: value, ExpiresAt: expires}}
 }
 
 func (c *panelChanges) confirmStudioLauncher(review *panelStudioAccountReview) panelChangeReply {
@@ -206,11 +259,12 @@ func (c *panelChanges) confirmStudioLauncher(review *panelStudioAccountReview) p
 	if r == nil {
 		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This review expired or was already used. Review again; nothing was changed.", Retry: true}}
 	}
-	launcher, target, ok := studioClaudeLauncher(c.quotaEnv)
-	if !ok || launcher != r.launcher || filepath.Base(target) != r.version {
-		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "Claude Code changed since this review. Review again; nothing was changed.", Retry: true}}
+	product, _ := studioLauncherName(r.provider)
+	launcher, target, ok := studioLauncher(r.provider, c.quotaEnv)
+	if !ok || launcher != r.launcher || studioLauncherVersion(r.provider, target) != r.version {
+		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: product + " changed since this review. Review again; nothing was changed.", Retry: true}}
 	}
-	if refusal := studioClaudeLauncherRefusal(c.ctx, target); refusal != "" {
+	if refusal := studioLauncherRefusal(c.ctx, r.provider, target); refusal != "" {
 		return studioAccountRefused(refusal)
 	}
 	dir, err := accountsDirectory(c.reader.accountsDir)
@@ -229,7 +283,7 @@ func (c *panelChanges) confirmStudioLauncher(review *panelStudioAccountReview) p
 			return c.ctx.Err()
 		}
 		old := accounts.Find(f, review.accountID)
-		if old == nil || old.Revision != r.revision || old.Provider != "claude-code" {
+		if old == nil || old.Revision != r.revision || old.Provider != r.provider {
 			return accounts.ErrChanged
 		}
 		selected := accounts.Entry{Label: old.Label, Provider: old.Provider, Mode: old.Mode, CLI: r.launcher, Workdir: old.Workdir, Directory: old.Directory}
@@ -244,7 +298,7 @@ func (c *panelChanges) confirmStudioLauncher(review *panelStudioAccountReview) p
 		return studioAccountRefused("The selection could not be updated. Nothing was changed.")
 	}
 	c.reader.forget()
-	text := review.accountLabel + " now follows the Claude Code launcher (" + r.version + ")."
+	text := review.accountLabel + " now follows the " + product + " launcher (" + r.version + ")."
 	check := c.runAccountCheck(review.accountID)
 	if check.Result != nil && check.Result.Outcome == "done" {
 		text += " Sign-in checked; usage updates start on their own while the menu or a panel is running."

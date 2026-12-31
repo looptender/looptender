@@ -184,7 +184,7 @@ func accountsCommand(e env, args []string, run accountRun) int {
 				return exitFailed
 			}
 			selected.CLI, err = filepath.Abs(resolved)
-			if _, launcher := accounts.ClaudeLauncherTarget(selected.CLI); err == nil && !(launcher && *provider == "claude-code") {
+			if _, launcher := accounts.LauncherTarget(*provider, selected.CLI); err == nil && !launcher {
 				selected.CLI, err = filepath.EvalSymlinks(selected.CLI)
 			}
 			if err != nil {

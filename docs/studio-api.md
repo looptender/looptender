@@ -285,7 +285,9 @@ Rules:
   `menu and panel closed`), the full sentence in `text`, and either the
   Accounts `action` that fixes it or, where Studio has none, `fix`: one
   sentence saying what the person does. Actions are `use_current_program`
-  (a missing Claude Code program, offered only when the installed launcher
+  (a missing Claude Code or Codex program; for Codex, offered when a
+  standalone Codex launcher is found, with no signature or version check;
+  for Claude Code, offered only when the installed launcher
   names a version the usage reader supports that carries Anthropic's code
   signature; the signature is checked once per build, keyed by the file's
   path, device, inode, size and modification and change times, and while
@@ -882,7 +884,11 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     not fix `program_missing`: when the selected program is gone, `prepare` is
     refused; use `use_current_program`.
   - `{"action": "use_current_program", "account": "<handle>"}` — strictly
-    local person-only, Claude Code only. `prepare` finds the Claude Code
+    local person-only, Claude Code and Codex only. For Codex, `prepare` finds
+    the standalone launcher (a `codex` link on this Studio's `PATH`, or
+    `~/.local/bin/codex`, that ends at a release in
+    `packages/standalone/releases`) and checks no signature or minimum
+    version; the rest is the same. For Claude Code, it finds the
     launcher (a `claude` link on this Studio's `PATH`, or
     `~/.local/bin/claude`) and offers it only when the build it names is one
     the usage reader would run: a supported version carrying Anthropic's code

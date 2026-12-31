@@ -1136,9 +1136,38 @@ Sign-in through looptender (`accounts connect` and the panel's Connect) follows
 the launcher the same way and runs only a signature-verified private copy; see
 below.
 
+### Following the standalone Codex
+
+**From v0.7.0, fixture-tested only.** The standalone Codex installs each version in
+its own folder (for example
+`~/.codex/packages/standalone/releases/0.177.4-aarch64-apple-darwin/bin/codex`),
+points `~/.codex/packages/standalone/current` at the newest one, with
+`~/.local/bin/codex` going through it, and removes older folders. looptender
+follows it the way it follows Claude Code:
+
+- A selection that names the launcher itself (a symbolic link named `codex`, in a
+  directory not reached through a link, that ends at a release in that layout) is
+  resolved at each check, review and read. `accounts add` and `accounts update`
+  keep such a launcher as given.
+- A selection that names a release, `…/packages/standalone/releases/<version>/bin/codex`,
+  follows `current` from the same `standalone` directory, but only once the recorded
+  program no longer exists and only to a release in the same `releases` directory. A
+  release that is still installed stays pinned. Nothing is rewritten: the selection
+  keeps its recorded path, and so its binding.
+- Any other path is used as recorded. That includes a Codex from npm or Homebrew:
+  their links are resolved when the account is added, as before.
+
+An update counts as a changed program, as for Claude Code. looptender does not check
+Codex's signature: sign-in checks and quota reads run the release as installed.
+
+In Studio, a Codex row whose program is missing offers **Use current Codex…** when a
+standalone launcher is on the search path or in `~/.local/bin`. It makes the same
+reviewed change as **Use current Claude Code…**, without the signature and version
+conditions.
+
 
 Context binding includes provider, canonical executable (or the Claude Code
-launcher, below) and working directory,
+or Codex launcher, above) and working directory,
 selection mode/account directory, home/config locations and the environment
 variables that can select the selected provider's login. Values are
 fingerprinted with a per-catalog keyed digest, never copied into storage.
