@@ -55,8 +55,8 @@ func (l Lane) lastStart() time.Time {
 }
 
 func (l Lane) validMoves() bool {
-	if l.MoveSettings == "" {
-		return l.MoveLogin == "" && l.Limit == nil && len(l.Moves) == 0 && l.PendingMove == nil
+	if l.MoveSettings == "" && l.Limit == nil {
+		return l.MoveLogin == "" && len(l.Moves) == 0 && l.PendingMove == nil
 	}
 	login, err := hex.DecodeString(l.MoveLogin)
 	if err != nil || len(login) != sha256.Size {
@@ -66,11 +66,14 @@ func (l Lane) validMoves() bool {
 		return false
 	}
 	digest, err := hex.DecodeString(l.MoveSettings)
-	if err != nil || len(digest) != sha256.Size || l.LaneRepository() || l.SpawnedAt.IsZero() || l.Route == "" || l.Backend != BackendHeadless || l.SessionHome != SessionHomeRoute && l.SessionHome != SessionHomeDefault {
+	if l.MoveSettings != "" && (err != nil || len(digest) != sha256.Size || l.LaneRepository()) || l.SpawnedAt.IsZero() || l.Route == "" || l.Backend != BackendHeadless || l.SessionHome != SessionHomeRoute && l.SessionHome != SessionHomeDefault {
 		return false
 	}
 	if l.Limit != nil && (!validFamilies(l.Limit.Families, l.Limit.Model) || l.State != Errored || l.ErrorClass != string(decide.ErrRateLimit) || l.SettledAt == nil || !l.freshTurn(l.Limit.Turn) || l.SettledAt.Before(l.Limit.Turn) || l.SessionID == "") {
 		return false
+	}
+	if l.MoveSettings == "" {
+		return l.Limit.Final && l.Limit.Archive == "" && l.PendingMove == nil && len(l.Moves) == 0
 	}
 	if pending := l.PendingMove; pending != nil {
 		sum, err := hex.DecodeString(pending.Settings)
