@@ -1,6 +1,6 @@
 # Keep working at a limit of any kind (design)
 
-Status: **proposal, waiting for the owner's decision.** Nothing on this page is built. Every answer under [Questions for the owner](#questions-for-the-owner) is a recommendation until the owner decides.
+Status: **partly decided.** On 2026-12-31 the owner answered yes to questions 1 and 2, corrected how the list works ([The person's list](#the-persons-list)) and approved [four more safeguards](#four-more-safeguards). Questions 3 to 6 are open, and nothing that depends on them is built. What is built is in open pull requests, not merged, and tested with fixtures only.
 
 Owner direction, 2026-12-31: "It needs to be smarter than this when it hits a limit of any kind we need to build in safeguards for even things we can't predict." The limit may come from any provider that sets arbitrary limits.
 
@@ -22,9 +22,23 @@ A coordinator reached one model's weekly limit. The account still had room for o
 
 All but one of these came from needing to know something about the limit, or from a setting nobody was asked about.
 
+## The person's list
+
+Owner, 2026-12-31: "users need to be able to configure the model fallbacks within a provider not just because i said it".
+
+- The list belongs to the person. It has any number of steps, in their order, and may hold several models of one provider before another provider. One person's order of two Claude models and then Codex is only an example.
+- No model name and no fixed number of steps appears in code or on a screen.
+- At a limit the loop goes to the first step that passes its exact check. The limit's name does not choose the step. A limit on the whole login makes every check on that login fail, so those steps are passed over. A limit on one model does not.
+- Going back up follows the same list, one or more steps at a time. The first route is a step too: when a later step runs out, it is tried again.
+- **It works without BB.** A headless step has a session of its own, so another model there starts a fresh session with a brief. Going back up resumes that step's earlier session. A session Looptender only watches cannot be moved.
+
+Some checks cannot tell a limit on one model from a limit on the login: Grok Build's makes no model request, an ACP agent may report no quota, and Antigravity's `/usage` answers by model family. There the step is tried. If its turn ends at a limit too, the loop moves on and leaves that step alone for a while.
+
+**Resuming one session on another model, headless.** Both command lines document it: `claude --resume <session> --model <model>` and `codex exec resume -m <model> <session>`. A step on the same login and folder could therefore keep its session instead of starting fresh. This was read from their help texts only, not tried, and is not built.
+
 ## The rule
 
-A **choice** is one model on one route. The person's list gives the order: the models listed for the current route, then the other routes in preferred order.
+A **choice** is one model on one route. The person's list gives the order.
 
 1. **A turn ends at a structured limit.** The choice it ran on is marked limited. No other choice is, because Looptender does not know how far the limit reaches.
 2. **Try the next choice not marked limited.** On the same route this changes the model in the same conversation. On another route it is today's handoff, with today's checks: a confirmed route, and a new conversation only where the person allowed one.
@@ -126,7 +140,7 @@ A per-feature limit is the weak case: another model may fail the same way. It co
 
 ## Lanes
 
-**BB lanes.** Recommended: the supervisor moves them, if the person allowed it.
+**BB lanes.** Decided: yes. The supervisor moves them, if the person allowed it. This is next to be built.
 
 - One permission, given with the list: "Also move this loop's lanes at a limit." It covers direct lanes only, on the same account, and only from a listed model to a listed model. A lane on a model outside the list was a deliberate choice and is left alone.
 - The lane's model is changed and one fixed message, "Please continue.", is sent. BB runs a retry on the old model, so a retry cannot do this. It would be the first message Looptender sends a lane.
@@ -151,6 +165,15 @@ Then the person is told once, and again after a day, on the channel the loop alr
 
 It runs in the supervisor, so it cannot report a dead supervisor. The menu's existing notice covers that.
 
+## Four more safeguards
+
+Approved by the owner on 2026-12-31, after asking what happens if a provider suddenly changes its errors. One pull request each, after lanes. All four work with and without BB, and none needs a change to `AGENTS.md`.
+
+1. **A second signal.** A turn ends in an error Looptender does not know. It takes one fresh usage reading for that route, without a model request, where the provider has one (Codex, Claude, Antigravity and Grok Build). At most one reading per error, and no more than one an hour. A window at 100% with a reset ahead is attached as evidence. The error stays `unknown` and nothing moves, because other work on the login may have used the window up.
+2. **A question with the move prepared.** That case, and an unknown error that has used up its re-prompts, asks the person: "Codex stopped with an error Looptender does not know. Its usage shows nothing left. Move to Claude?" It uses today's question, notice and person's move, with their caps and checks. The move is confirmed in Studio, because only a person's move there may start a new conversation; a notice links to it. No answer means nothing moves. A refusal, policy block, restriction or sign-in problem never gets this question.
+3. **A record of the unknown error.** Its type, code, status, and the provider app with its version go into the loop's own local record, counted by kind, 50 kinds at most. Each value must look like a code; anything else is stored as "not a code". **The error's free text is not kept**, because it can hold prompts, paths or keys. The person sees the fields, a count, when it was first and last seen, and one line on where to copy the full message in the provider's own app.
+4. **A changed format.** Looptender compares the names and types of the fields each app sends with those it expects, never the values. When an app sends a shape it does not know, or stops sending a field Looptender relies on, `doctor`, the menu and Studio say so once per app version. It extends today's record of unrecognised shapes and the version checks, and makes no request of its own.
+
 ## Before the limit
 
 `bb settings usage --json` gives one model's weekly window beside the all-models one. When the current model is at 95% or more and the next listed model is below it, the loop moves at the next turn boundary instead of after a failed turn. A reading older than an hour is ignored, and a provider with no reading simply reaches the limit and follows the rule above. The same reading lets a limited choice be skipped without a try. A reading alone never marks a choice as usable.
@@ -174,13 +197,28 @@ Each is the owner's decision. This page changes none of them.
 
 | Where | Today | Needed for |
 | --- | --- | --- |
+| `AGENTS.md`, fifth case | "never stops, archives, re-parents or messages the conversation it leaves" | cancelling the retry BB queued by itself before a handoff. Proposed addition: "except that just before a handoff, or before a lane is replaced, at a structured usage limit, it may cancel the retry BB itself queued on that conversation or lane, never a message a person queued" |
+| `AGENTS.md`, new sentence | nothing on lanes changing model | moving a BB lane. Proposed: "At a structured usage limit, and only where a person turned it on for that step of the loop's list, Looptender may change the model of the loop's own direct BB lanes that stopped at a limit to that step's model, on the same provider and login, and send each one fixed message to continue: once per lane and step, at most five lanes per check, each a counted send. It leaves alone a lane with a question open, a message a person queued, or a model that is not on the list, and never raises effort or changes a permission" |
 | `AGENTS.md`, third case (`lanes spawn`) | "a lane at a usage limit holds and is never moved to another route, account or provider" | continuing a Looptender lane on another listed model. A route includes its model, so even that is excluded today |
 | `docs/architecture.md`, "Rules that do not bend" | "Lanes are acted on in two cases only" | moving a BB lane: a third case, by the person's opt-in |
 | `docs/operations.md`, lane recovery | never messages a lane or changes its model | the same |
 
-No change is needed for a loop's own conversation, for the last safeguard or for the early move. The sentences on refusals, `unknown`, structured sources, metered use and new conversations stay as they are.
+No change is needed for a model change in a loop's own conversation, for the last safeguard, for the four more safeguards or for the early move. The sentences on refusals, `unknown`, structured sources, metered use and new conversations stay as they are.
 
 ## Order of work
+
+Open pull requests, in the order they build on each other:
+
+| Part | Pull request |
+| --- | --- |
+| The last safeguard, first version | #1719 |
+| A limit that names no model, and a step-down that goes on with the new model | #1716, #1717 |
+| A limit with no reset reported | #1720 |
+| Past BB's own queued retry, for the loop and for its lanes | #1723, #1725 |
+| Working lanes move first | #1728 |
+| The person's list, down and back up, on BB and headless | #1729 |
+
+Next: BB lanes, then the four more safeguards in the order above. The full plan:
 
 1. **The last safeguard.** It depends on nothing else here and covers what the rest misses.
 2. **The rule** as a pure decision with its record and table tests, including the made-up provider.
@@ -204,9 +242,9 @@ No change is needed for a loop's own conversation, for the last safeguard or for
 
 ## Questions for the owner
 
-1. **Turn it on for new loops, by one question in setup?** Recommended: yes, and ask existing loops once.
-2. **May the supervisor move BB lanes at a limit, including one fixed message?** Recommended: yes, as a separate tick, on the same account only.
-3. **When everything is limited for over a day, try the most preferred once a day?** Recommended: yes. It costs one short turn a day and catches a limit that lifts early.
-4. **May a Looptender lane continue on another listed model?** Recommended: yes, same account only, after BB lanes have worked. This changes `AGENTS.md`.
-5. **How soon should you hear?** Recommended: after 2 hours without a completed turn, and at once when nothing usable is left, however long the wait, except a wait under ten minutes.
-6. **Move before the limit at 95%?** Recommended: yes, for loops that have a list.
+1. **Turn it on for new loops, by one question in setup?** **Decided 2026-12-31: yes.** Setup asks for the person's fallback models, and existing loops are asked once.
+2. **May the supervisor move BB lanes at a limit, including one fixed message?** **Decided 2026-12-31: yes**, on the same account first.
+3. *Open.* **When everything is limited for over a day, try the most preferred once a day?** Recommended: yes. It costs one short turn a day and catches a limit that lifts early.
+4. *Open.* **May a Looptender lane continue on another listed model?** Recommended: yes, same account only, after BB lanes have worked. This changes `AGENTS.md`.
+5. *Open.* **How soon should you hear?** Recommended: after 2 hours without a completed turn, and at once when nothing usable is left, however long the wait, except a wait under ten minutes.
+6. *Open.* **Move before the limit at 95%?** Recommended: yes, for loops that have a list.
