@@ -1,0 +1,1 @@
+- The [rehearsal](docs/demo-run.md) waits until the check that saw the simulated limit is on record before it shows the status and kills the supervisor. On a slow computer it could show the limit beside the previous check's result, or kill the supervisor before that check was recorded. The simulated reset is now counted from the stand-in's answer, not from the cue.
