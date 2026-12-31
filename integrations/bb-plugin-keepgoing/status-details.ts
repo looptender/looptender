@@ -144,6 +144,8 @@ const LIMIT_WAIT_LISTING_WHY: Record<string, string> = {
   limit_refusal_unrecovered: "unrecovered refusal",
 };
 
+const NO_RESET_WAIT = "Long limit wait: no reset was reported and no other route can take over yet; the loop tries again from time to time";
+
 export function limitWaitListingTag(d: StatusDetails | undefined): string {
   const wait = d?.limitWait;
   if (!wait || wait.state === "none" || wait.resetPassed || wait.held) return "";
@@ -328,6 +330,7 @@ export function reasonLines(controlState: string, note: string | null, d: Status
   if (wait && wait.state !== "none" && !wait.resetPassed) {
     out.push(wait.held
       ? `Long limit wait recorded before the loop was held (${wait.held}); it may be out of date`
+      : !wait.resetsAt ? NO_RESET_WAIT
       : `Long limit wait: no handoff possible; resets ${dateLabel(wait.resetsAt)}${wait.resetIn ? ` (in ${wait.resetIn})` : ""}; the loop sends nothing until then${resetAfterDeadline(d) ? `; ${AFTER_DEADLINE}` : ""}`);
   }
   if (d?.schedule?.overdue) out.push(`Needs you: ${d.schedule.message ?? "no check has run for longer than usual"}`);
@@ -390,7 +393,8 @@ export function diagnosticLines(d: StatusDetails | undefined, target: string, su
       : wait.state === "report_failed" ? "the report failed (delivery not confirmed)"
       : wait.reportConfigured === false ? "nobody was told: no report section when it was recorded"
       : wait.reportConfigured === true ? "nobody was told: limit_wait was not in report.events" : "no report was sent";
-    lines.push(`Long limit wait: no handoff possible (${why[wait.reason ?? ""] ?? "reason not recorded"}); resets ${dateLabel(wait.resetsAt)}${wait.resetIn ? ` (in ${wait.resetIn})` : ""}; ${told}. The loop is not held and sends nothing until then.${resetAfterDeadline(d) ? ` ${AFTER_DEADLINE[0]!.toUpperCase()}${AFTER_DEADLINE.slice(1)}.` : ""}`);
+    if (!wait.resetsAt) lines.push(`${NO_RESET_WAIT}; ${told}. The loop is not held.`);
+    else lines.push(`Long limit wait: no handoff possible (${why[wait.reason ?? ""] ?? "reason not recorded"}); resets ${dateLabel(wait.resetsAt)}${wait.resetIn ? ` (in ${wait.resetIn})` : ""}; ${told}. The loop is not held and sends nothing until then.${resetAfterDeadline(d) ? ` ${AFTER_DEADLINE[0]!.toUpperCase()}${AFTER_DEADLINE.slice(1)}.` : ""}`);
   }
   for (const u of d.unreadable ?? []) lines.push(`Unreadable record: ${unreadableHead(u)}. ${u.remedy}`);
   if (d.sendRecord) lines.push(`Send record: ${d.sendRecord}`);

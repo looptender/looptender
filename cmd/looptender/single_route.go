@@ -81,6 +81,16 @@ func doctorRoutes(r *doctorReport, cfg *config.Config, cfgPath string, st state.
 	if s.State == "none" || s.ResetPassed {
 		return
 	}
+	if s.ResetsAt == nil {
+		level, text := "warning", fmt.Sprintf("Long limit wait: %s has been at a provider limit with no reported reset since the check of %s, and no other route can take over yet. The loop is not held: it keeps checking its routes and tries this one again from time to time. %s", s.Target, s.Since.UTC().Format(time.RFC3339), limitWaitTold(s))
+		fix := limitWaitWayOut
+		if held != "" {
+			level, fix = "ok", ""
+			text = fmt.Sprintf("A long limit wait was recorded before the hold (%s): %s was at a provider limit with no reported reset since the check of %s. This may be out of date.", held, s.Target, s.Since.UTC().Format(time.RFC3339))
+		}
+		r.add("limit_wait", level, text, fix)
+		return
+	}
 	if held != "" {
 		msg := fmt.Sprintf("A long limit wait was recorded before the hold (%s): %s was waiting on a provider limit at the check of %s, with the reset reported for %s, in about %s. The loop is held (%s), so this may be out of date.", held, s.Target, s.DetectedAt.UTC().Format(time.RFC3339), s.ResetsAt.UTC().Format(time.RFC3339), s.ResetIn, held)
 		if s.ResetAfterDeadline {

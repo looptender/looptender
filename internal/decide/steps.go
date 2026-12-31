@@ -45,6 +45,33 @@ func FirstStepDue(p ReturnPolicy, onRouteSince time.Time, r ReturnRoute, now tim
 
 const StepLaterReason = "no other step of the list can take over yet; the next one is checked again later"
 
+const StepTryReason = "no other step of the list can take over yet; trying the current one again"
+
+type StepWait struct {
+	Target string    `json:"target"`
+	Since  time.Time `json:"since"`
+	Tries  int       `json:"tries,omitempty"`
+	LastAt time.Time `json:"lastAt,omitzero"`
+}
+
+func (w StepWait) TryDue(p ReturnPolicy, resetsAt, now time.Time) bool {
+	last := w.Since
+	if w.LastAt.After(last) {
+		last = w.LastAt
+	}
+	return StepRecheckDue(p, StepChecks{LastAt: last, ResetsAt: resetsAt, Failed: w.Tries + 1}, now)
+}
+
+func LimitWaitOver(o Observation) bool {
+	switch o.State {
+	case Idle:
+		return !o.IdleUsageLimit
+	case Error:
+		return o.ErrorClass != ErrRateLimit
+	}
+	return false
+}
+
 const StepRestingReason = "left at a limit a short time ago"
 
 const LimitLeaveMemory = 24 * time.Hour
@@ -53,11 +80,12 @@ type LimitLeave struct {
 	At       time.Time `json:"at"`
 	ResetsAt time.Time `json:"resetsAt,omitzero"`
 	Times    int       `json:"times"`
+	Route    string    `json:"route,omitempty"`
 }
 
-func (l LimitLeave) Again(at, resetsAt time.Time) LimitLeave {
-	next := LimitLeave{At: at, ResetsAt: resetsAt, Times: 1}
-	if !l.At.IsZero() && at.Sub(l.At) < LimitLeaveMemory {
+func (l LimitLeave) Again(at, resetsAt time.Time, route string) LimitLeave {
+	next := LimitLeave{At: at, ResetsAt: resetsAt, Times: 1, Route: route}
+	if l.Route == route && !l.At.IsZero() && at.Sub(l.At) < LimitLeaveMemory {
 		next.Times += l.Times
 	}
 	return next

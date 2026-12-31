@@ -1,6 +1,10 @@
 package supervise
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
+
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/health"
@@ -18,7 +22,7 @@ func (t *tick) returnPolicy() decide.ReturnPolicy {
 
 func (t *tick) limitNeedsAStep(in decide.Input) bool {
 	held := !in.Control.Enabled || in.Control.Stop || in.Control.Paused || in.Control.AwaitingUser || in.Control.Completed
-	if t.fb == nil || t.reg == nil || t.opts.DryRun || !in.InWindow || t.admission.Defer || t.st.SkipHandoffOnce ||
+	if t.fb == nil || t.reg == nil || !in.InWindow || t.st.SkipHandoffOnce ||
 		in.ProviderRestricted || in.AccountHeld || in.AccountHoldsUnreadable || held {
 		return false
 	}
@@ -57,7 +61,8 @@ func (t *tick) recheckSteps(target, group string, summary health.Summary) health
 }
 
 func (t *tick) stepRested(id string) bool {
-	return decide.StepRested(t.returnPolicy(), t.st.LimitLeaves[id], t.now)
+	l := t.st.LimitLeaves[id]
+	return l.Route != t.routeIdentity(id) || decide.StepRested(t.returnPolicy(), l, t.now)
 }
 
 func (t *tick) stepReady(c config.Candidate) bool {
@@ -76,7 +81,7 @@ func (t *tick) anyStepReady(summary health.Summary) bool {
 }
 
 func (t *tick) aStepComesLater(target, group string) bool {
-	if t.firstStepPossible(target, group) && t.routesAbove(target)[0].Skip == "" {
+	if t.firstStepComesBack(target, group) {
 		return true
 	}
 	for _, c := range t.fb.Candidates {
@@ -125,4 +130,61 @@ func (t *tick) firstStepDue(target, group string) bool {
 		return false
 	}
 	return decide.FirstStepDue(p, t.st.LastHandoffAt, t.routesAbove(target)[0], t.now)
+}
+
+func (t *tick) firstStepComesBack(target, group string) bool {
+	if !t.firstStepPossible(target, group) {
+		return false
+	}
+	first := t.routesAbove(target)[0]
+	if first.Skip != "" {
+		return false
+	}
+	if !t.stepRested(state.Primary) || first.ResetsAt.After(t.now) {
+		return true
+	}
+	e := t.reg.Candidates[state.Primary]
+	return e == nil || e.Last == nil || e.Last.At.Before(t.st.LastHandoffAt) || e.Last.OK || e.Last.ErrorClass == string(decide.ErrRateLimit)
+}
+
+func (t *tick) routeIdentity(id string) string {
+	c := t.loop.PrimaryCandidate()
+	if id != state.Primary {
+		found, ok := config.Candidate{}, false
+		if t.fb != nil {
+			found, ok = t.fb.Find(id)
+		}
+		if !ok {
+			return ""
+		}
+		c = found
+	}
+	sum := sha256.Sum256([]byte(strings.Join([]string{c.Adapter, c.Provider, c.Account, c.Model()}, "\x00")))
+	return hex.EncodeToString(sum[:8])
+}
+
+func (t *tick) noteStepWait(target string, obs decide.Observation) {
+	w := t.st.StepWait
+	switch {
+	case t.opts.DryRun:
+	case t.res.Target != target || decide.LimitWaitOver(obs):
+		t.st.StepWait = nil
+	case t.stepWait && (w == nil || w.Target != target):
+		t.st.StepWait = &decide.StepWait{Target: target, Since: t.now}
+	}
+}
+
+func (t *tick) noteStepTry() {
+	if w := t.st.StepWait; w != nil {
+		w.Tries++
+		w.LastAt = t.now
+	}
+}
+
+func (t *tick) stepTry(target string, obs decide.Observation) (waiting, due bool) {
+	w := t.st.StepWait
+	if w == nil || w.Target != target {
+		return false, false
+	}
+	return true, w.TryDue(t.returnPolicy(), obs.ResetsAt, t.now)
 }

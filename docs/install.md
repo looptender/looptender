@@ -30,7 +30,7 @@ The Go command above installs the released v0.6.0 source as `looptender`; `@main
 
 **Before using `@main` with existing loops**, stop supervision and back up
 each loop’s state directory and the accounts directory. `main` declares
-state format 17. v0.6.0 (format 12) ignores
+state format 18. v0.6.0 (format 12) ignores
 [account holds](operations.md#a-plan-or-billing-refusal-holds-one-account)
 and drops what a later format added.
 A running daemon refuses to adopt a build with a lower format. To [roll back](operations.md#upgrading-and-rolling-back),

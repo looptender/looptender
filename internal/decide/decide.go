@@ -320,6 +320,8 @@ type Failover struct {
 	Eligible          bool
 	Available         bool
 	StepLater         bool
+	StepWaiting       bool
+	StepTryDue        bool
 	ResetIn           time.Duration
 	WaitIfResetWithin time.Duration
 }
@@ -356,6 +358,7 @@ type Decision struct {
 	Action              Action
 	Reason              string
 	LimitWait           LimitWait
+	StepWait            bool
 	ChildErrorWake      bool
 	LaneSettledWake     bool
 	UsageWarningWake    bool
@@ -889,8 +892,11 @@ func decideError(in Input) Decision {
 	if o.ErrorClass == ErrRateLimit && f.ResetIn > 0 {
 		return limitWait(WaitFailoverDisabled, "limit resets in "+f.ResetIn.Round(time.Minute).String()+"; failover disabled; waiting")
 	}
-	if o.ErrorClass == ErrRateLimit && f.Eligible && f.StepLater && !StoppedByTurnCap(o) && (in.Reprompts >= in.MaxReprompts || o.ResetUnknown && in.Reprompts >= 1) {
-		return none(StepLaterReason)
+	if o.ErrorClass == ErrRateLimit && f.Eligible && f.StepLater && !StoppedByTurnCap(o) && (f.StepWaiting || in.Reprompts >= in.MaxReprompts || o.ResetUnknown && in.Reprompts >= 1) {
+		if f.StepTryDue {
+			return Decision{Action: Reprompt, Reason: StepTryReason, StepWait: true}
+		}
+		return Decision{Action: None, Reason: StepLaterReason, LimitWait: WaitNoFallback, StepWait: true}
 	}
 	if o.ErrorClass == ErrRateLimit && o.ResetUnknown && in.Reprompts >= 1 {
 		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: UnknownResetHoldReason}

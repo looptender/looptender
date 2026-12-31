@@ -89,16 +89,16 @@ func TestAStepRestsLongerEachTimeItIsLeftAtALimit(t *testing.T) {
 	var l LimitLeave
 	at := now
 	for i, rest := range []time.Duration{30 * time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour, 4 * time.Hour} {
-		l = l.Again(at, time.Time{})
+		l = l.Again(at, time.Time{}, "")
 		if l.Times != i+1 || StepRested(p, l, at.Add(rest-time.Second)) || !StepRested(p, l, at.Add(rest)) {
 			t.Fatalf("leave %d does not rest for %s: %+v", i+1, rest, l)
 		}
 		at = at.Add(rest)
 	}
-	if l = l.Again(at.Add(LimitLeaveMemory), time.Time{}); l.Times != 1 {
+	if l = l.Again(at.Add(LimitLeaveMemory), time.Time{}, ""); l.Times != 1 {
 		t.Fatalf("a leave a day later counts from %d", l.Times)
 	}
-	if l = (LimitLeave{Times: 4}).Again(now, now.Add(time.Hour)); StepRested(p, l, now.Add(time.Minute)) || !StepRested(p, l, now.Add(time.Hour)) {
+	if l = (LimitLeave{Times: 4}).Again(now, now.Add(time.Hour), ""); StepRested(p, l, now.Add(time.Minute)) || !StepRested(p, l, now.Add(time.Hour)) {
 		t.Fatal("a step is usable again at the reset it reported")
 	}
 }

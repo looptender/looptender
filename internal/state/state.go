@@ -97,6 +97,7 @@ type File struct {
 	SwitchBackRejected       int                          `json:"switchBackRejected,omitempty"`
 	Returns                  map[string]ReturnRecord      `json:"returns,omitempty"`
 	LimitLeaves              map[string]decide.LimitLeave `json:"limitLeaves,omitempty"`
+	StepWait                 *decide.StepWait             `json:"stepWait,omitempty"`
 	ReturnProbes             []time.Time                  `json:"returnProbes,omitempty"`
 	DeclineHeldTarget        string                       `json:"declineHeldTarget,omitempty"`
 	DeclineHeldAt            time.Time                    `json:"declineHeldAt,omitempty"`
@@ -248,6 +249,7 @@ type LimitWaitReport struct {
 	Target        string    `json:"target"`
 	ResetsAt      time.Time `json:"resetsAt"`
 	DetectedAt    time.Time `json:"detectedAt"`
+	Since         time.Time `json:"since,omitzero"`
 	Outcome       string    `json:"outcome"`
 	Reason        string    `json:"reason,omitempty"`
 	ReportSection string    `json:"reportSection,omitempty"`
@@ -569,8 +571,8 @@ func (f *File) NoteLeftRoute(id string, at, resetsAt time.Time) {
 	f.Returns[id] = ReturnRecord{LeftAt: at, ResetsAt: resetsAt}
 }
 
-func (f *File) NoteLimitLeave(id string, at, resetsAt time.Time) {
-	kept := map[string]decide.LimitLeave{id: f.LimitLeaves[id].Again(at, resetsAt)}
+func (f *File) NoteLimitLeave(id, route string, at, resetsAt time.Time) {
+	kept := map[string]decide.LimitLeave{id: f.LimitLeaves[id].Again(at, resetsAt, route)}
 	for other, l := range f.LimitLeaves {
 		if other != id && at.Sub(l.At) < decide.LimitLeaveMemory {
 			kept[other] = l
@@ -635,6 +637,7 @@ func (f *File) ClearBriefs() {
 
 func (f *File) RetryRepaired() {
 	f.ChildErrorNoticeAttempts = 0
+	f.LimitLeaves, f.StepWait = nil, nil
 	f.ClearBriefs()
 	for id, r := range f.Returns {
 		r.Rejected, r.Declined = 0, false

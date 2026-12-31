@@ -215,6 +215,7 @@ type tick struct {
 	incidentControl          *incident.Controls
 	incidentProbes           incident.Probes
 	incidentLimitWait        decide.LimitWait
+	stepWait                 bool
 	idleFactsAfterWake       string
 	idleRepeat               *state.IdleRepeatRecord
 	idleRepeatAfterWake      string
@@ -1098,13 +1099,16 @@ func (t *tick) run() error {
 	refusals := t.gaugeRefusals(obs)
 	in.RefusalStreak, in.RefusalAskAfter = refusals.Streak, loop.Refusal.AskAfterCount()
 	if t.limitNeedsAStep(in) {
-		summary = t.recheckSteps(target, agent.Group, summary)
-		t.firstStep = t.firstStepDue(target, agent.Group)
-		in.Failover.Available = summary.Meets || t.firstStep
-		in.Failover.StepLater = t.aStepComesLater(target, agent.Group)
-		if in.MeteredMove = t.meteredMove(summary); t.firstStep {
-			in.MeteredMove = nil
+		if !t.opts.DryRun && !t.admission.Defer {
+			summary = t.recheckSteps(target, agent.Group, summary)
+			t.firstStep = t.firstStepDue(target, agent.Group)
+			in.Failover.Available = summary.Meets || t.firstStep
+			if in.MeteredMove = t.meteredMove(summary); t.firstStep {
+				in.MeteredMove = nil
+			}
 		}
+		in.Failover.StepLater = t.aStepComesLater(target, agent.Group)
+		in.Failover.StepWaiting, in.Failover.StepTryDue = t.stepTry(target, obs)
 	}
 	if obs.State == decide.Error && obs.ErrorClass == decide.ErrRefused {
 		in.SinceRefusal = refusals.Since(t.now)
@@ -1294,7 +1298,7 @@ func (t *tick) run() error {
 			left = state.Primary
 		}
 		if moved && err == nil && !t.opts.DryRun && handoffReason == string(decide.ErrRateLimit) {
-			t.st.NoteLimitLeave(left, t.now, obs.ResetsAt)
+			t.st.NoteLimitLeave(left, t.routeIdentity(left), t.now, obs.ResetsAt)
 		}
 		if moved && !toFirst && err == nil && !t.opts.DryRun {
 			resets := obs.ResetsAt
@@ -1414,6 +1418,7 @@ func (t *tick) run() error {
 	if res.Action == string(d.Action) {
 		t.noteIdleSpacing(t.decisionInput, d)
 	}
+	t.noteStepWait(target, obs)
 	t.reportLongLimitWait(target, obs)
 	t.reportChildErrors(target, obs)
 	t.scanPeers()
@@ -1687,6 +1692,10 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 				note.Skipped = append(note.Skipped, id+": "+g.Reason)
 				continue
 			}
+			if reason != personMoveReason && !t.stepRested(id) {
+				note.Skipped = append(note.Skipped, id+": "+decide.StepRestingReason)
+				continue
+			}
 			if reason == "personal_reserve" {
 				if why := t.reserveTargetSkip(from, c, nil, false); why != "" {
 					note.Skipped = append(note.Skipped, id+": "+why)
@@ -1728,7 +1737,7 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 			note.Skipped = append(note.Skipped, id+": "+g.Reason)
 			continue
 		}
-		if reason == string(decide.ErrRateLimit) && !t.stepRested(id) {
+		if reason != personMoveReason && !t.stepRested(id) {
 			note.Skipped = append(note.Skipped, id+": "+decide.StepRestingReason)
 			continue
 		}
@@ -2024,10 +2033,16 @@ func (t *tick) switchBackReady(target string) bool {
 		t.warn("switch-back stopped: a more preferred route rejected switch-back briefs, or the provider refused or restricted its probe (count %d); staying on %s until resume, retarget or the next handoff", t.st.SwitchBackRejected, target)
 		return false
 	}
+	routes := t.routesAbove(target)
+	for i := range routes {
+		if routes[i].Skip == "" && !t.stepRested(routes[i].ID) {
+			routes[i].Skip = decide.StepRestingReason
+		}
+	}
 	c := decide.ChooseReturn(decide.ReturnInput{
 		Now: t.now, OnRouteSince: t.st.LastHandoffAt,
 		ProbesLastDay: t.st.ReturnProbesInDay(t.now),
-		Routes:        t.routesAbove(target),
+		Routes:        routes,
 		Policy:        t.returnPolicy(),
 	})
 	if c.Capped {
@@ -2318,6 +2333,9 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 	}
 	switch d.Action {
 	case decide.Wake, decide.Nudge, decide.Reprompt:
+		if d.StepWait {
+			t.noteStepTry()
+		}
 		reserved := false
 		if r, ok := a.(adapter.TurnRetrier); ok && decide.RecoverBy(d, t.decisionInput.Obs, true) == decide.RecoverByTurnRetry {
 			done, err := t.retryTurn(a, r, d)
