@@ -96,3 +96,18 @@ func TestModelStepStandDownNoticeLapses(t *testing.T) {
 		t.Fatalf("not lapsed: %+v", got)
 	}
 }
+
+func TestAModelThatCouldNotBeSetBackIsSaid(t *testing.T) {
+	at := time.Date(2026, 3, 6, 9, 0, 0, 0, time.UTC)
+	step := state.ModelStep{From: "claude-opus-example", To: "claude-sonnet-example", ResetsAt: at.Add(time.Hour), At: at, SetBackError: "the loop was paused"}
+	view := &modelStepView{InForce: &step}
+	got := noticesNaming(dockLoop{Key: "lexample", Name: "example-loop", ModelStep: view}, "example-loop", false, at)
+	if len(got) != 1 || got[0].Severity != sevNormal || got[0].Group != noticeModelStep+".not_set_back" || !strings.Contains(got[0].Text, "it could not be set back") {
+		t.Fatalf("%+v", got)
+	}
+	var b strings.Builder
+	printModelStep(&b, view)
+	if !strings.Contains(b.String(), "the loop was paused, and the model could not be set back") {
+		t.Fatal(b.String())
+	}
+}
