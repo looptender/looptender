@@ -684,3 +684,20 @@ func TestRetryChecksBackgroundAgentsAgainstDiscovery(t *testing.T) {
 		})
 	}
 }
+
+func TestALaneIsNotLimitedByAReadingOfTheModelItLeft(t *testing.T) {
+	start := now.Add(-20 * time.Minute)
+	requested := func(model string) string {
+		return fmt.Sprintf(`{"type":"client/turn/requested","data":{"requestId":"creq_example","execution":{"model":%q}}}`, model)
+	}
+	blocked := fmt.Sprintf(`{"type":"provider/rateLimits/updated","data":{"rateLimits":{"status":"blocked","windows":[{"providerKey":"seven_day_example","status":"blocked","resetsAtMs":%d}]}}}`, now.Add(9*time.Hour).UnixMilli())
+	for model, want := range map[string]decide.ErrorClass{"claude-example-large": decide.ErrRateLimit, "claude-example-small": decide.ErrNetwork} {
+		a, w := newLane(t)
+		w.log = `[` + strings.Join([]string{at(requested("claude-example-large"), start), at(turnStarted, start), at(blocked, start.Add(time.Minute)),
+			at(requested(model), start.Add(2*time.Minute)), at(turnStarted, start.Add(2*time.Minute)),
+			at(providerError("network", nil, "network", false), start.Add(3*time.Minute)), at(turnFailed, start.Add(3*time.Minute))}, ",") + `]`
+		if f := a.InspectLane(context.Background(), laneID); f.Class != want || f.ResetsAt.IsZero() != (want == decide.ErrNetwork) {
+			t.Errorf("%s: %+v", model, f)
+		}
+	}
+}
