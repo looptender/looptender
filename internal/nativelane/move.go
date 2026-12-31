@@ -12,6 +12,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/state"
 )
 
 const MaxMovesPerCheck = 5
@@ -30,6 +31,9 @@ type Limit struct {
 }
 
 type Move struct {
+	ToModel   string     `json:"toModel"`
+	Started   bool       `json:"started,omitempty"`
+	Told      bool       `json:"told,omitempty"`
 	Turn      time.Time  `json:"turn"`
 	Families  []string   `json:"families,omitempty"`
 	FromModel string     `json:"fromModel"`
@@ -80,6 +84,9 @@ func (l Lane) validMoves() bool {
 	route := l.Route
 	for i := len(l.Moves) - 1; i >= 0; i-- {
 		m := l.Moves[i]
+		if decide.SameModel(m.FromModel, m.ToModel) || !state.PlainModelName(m.ToModel) || !state.PlainModelName(m.FromModel) || m.Told && !m.Started || m.Started != (i < len(l.Moves)-1 || l.State != Unknown) {
+			return false
+		}
 		if !validFamilies(m.Families) || m.FromModel == "" || m.From == "" || m.To == "" || m.To != route || seen[route] || !slices.Contains(levels, m.Effort) {
 			return false
 		}
@@ -88,7 +95,7 @@ func (l Lane) validMoves() bool {
 		}
 		if i > 0 {
 			prior := l.Moves[i-1]
-			if !m.Turn.After(prior.Turn) || m.Turn.Before(prior.At) || decide.EffortRaised(prior.Effort, m.Effort) {
+			if m.FromModel != prior.ToModel || !m.Turn.After(prior.Turn) || m.Turn.Before(prior.At) || decide.EffortRaised(prior.Effort, m.Effort) {
 				return false
 			}
 		}
@@ -131,7 +138,7 @@ func (f File) PlanMove(l Lane, from config.Agent, to Request, setting string, no
 	if setting != config.LanesSame || !f.CanMove(l, now, moved) || to.Route == "" || l.Tried(to.Route) ||
 		l.Loop != to.Loop || l.ID != to.ID || l.Worktree != filepath.Join(LaneDir(to.StateDir, l.ID), worktreeName) ||
 		l.Adapter != from.Adapter || from.Adapter != to.Agent.Adapter || from.Account != to.Agent.Account ||
-		from.Provider != "" && from.Provider != RouteProvider(from) || from.BillingBasis().API() || to.Agent.BillingBasis().API() || from.Model() == "" || to.Agent.Model() == "" ||
+		from.Provider != "" && from.Provider != RouteProvider(from) || from.BillingBasis().API() || to.Agent.BillingBasis().API() || !state.PlainModelName(from.Model()) || !state.PlainModelName(to.Agent.Model()) ||
 		decide.SameModel(from.Model(), to.Agent.Model()) || CheckRoute(from, f.Provider()) != nil || CheckRoute(to.Agent, f.Provider()) != nil {
 		return MovePlan{}, false
 	}
@@ -150,7 +157,11 @@ func (f File) PlanMove(l Lane, from config.Agent, to Request, setting string, no
 	}
 	effort := old.Effort()
 	if len(l.Moves) > 0 {
-		effort = l.Moves[len(l.Moves)-1].Effort
+		prior := l.Moves[len(l.Moves)-1]
+		if prior.ToModel != old.Model() {
+			return MovePlan{}, false
+		}
+		effort = prior.Effort
 	}
 	levels := config.RouteEfforts(f.Provider())
 	if !slices.Contains(levels, effort) || !old.EffortReadable() || !next.EffortReadable() || next.Effort() != "" && !slices.Contains(levels, next.Effort()) {
@@ -165,7 +176,7 @@ func (f File) PlanMove(l Lane, from config.Agent, to Request, setting string, no
 	if checkBounds(to) != nil {
 		return MovePlan{}, false
 	}
-	m := Move{Turn: l.Limit.Turn, Families: slices.Clone(l.Limit.Families), FromModel: old.Model(), From: l.Route, To: to.Route, At: now.UTC(), ResetsAt: l.Limit.ResetsAt, Effort: effort}
+	m := Move{ToModel: next.Model(), Turn: l.Limit.Turn, Families: slices.Clone(l.Limit.Families), FromModel: old.Model(), From: l.Route, To: to.Route, At: now.UTC(), ResetsAt: l.Limit.ResetsAt, Effort: effort}
 	l.Moves = append(slices.Clone(l.Moves), m)
 	l.Route, l.MoveSettings, l.State = to.Route, settings, Unknown
 	l.PendingMove = nil

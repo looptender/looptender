@@ -264,8 +264,8 @@ func TestMoveRefusesChangedSessionAndPreservesBothHandoffs(t *testing.T) {
 
 func TestMoveHistoryMustBeContinuousAndNeverReturn(t *testing.T) {
 	f, l, _, r, now := moveFixture(t)
-	first := Move{From: "primary", FromModel: "one", To: "second", Turn: l.SpawnedAt.Add(time.Minute), At: now.Add(-30 * time.Minute), Effort: "low"}
-	back := Move{From: "second", FromModel: "two", To: "primary", Turn: now.Add(-20 * time.Minute), At: now.Add(-10 * time.Minute), Effort: "low"}
+	first := Move{ToModel: "two", Started: true, From: "primary", FromModel: "one", To: "second", Turn: l.SpawnedAt.Add(time.Minute), At: now.Add(-30 * time.Minute), Effort: "low"}
+	back := Move{ToModel: "one", Started: true, From: "second", FromModel: "two", To: "primary", Turn: now.Add(-20 * time.Minute), At: now.Add(-10 * time.Minute), Effort: "low"}
 	l.Limit.Turn = now.Add(-2 * time.Minute)
 	for _, moves := range [][]Move{{first}, {first, back}} {
 		l.Moves = moves
@@ -518,6 +518,7 @@ func TestSecondMoveRequiresNewFailedTurn(t *testing.T) {
 	}
 	f.MaxPerDay = 4
 	f.Lanes[0].State = Running
+	f.Lanes[0].Moves[0].Started = true
 	if err := save(r.StateDir, f); err != nil {
 		t.Fatal(err)
 	}

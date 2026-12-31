@@ -117,8 +117,8 @@ Version 4 of `native-lanes/lanes.json` adds four optional fields.
 - `pendingMove` binds that failure to a step and its settings before the
   handoff is archived. Recovery checks the same turn, step, settings,
   controls and limits again. No slot or daily start has been charged yet.
-- `moves` records each reservation in order, with both route IDs, the model
-  left behind, the time, the reset if known and the effort for the next turn.
+- `moves` records each reservation in order, with both route IDs and models,
+  whether the turn started and the coordinator was told, the time, the reset if known and the effort for the next turn.
   A different failed turn is required for another move. The lane keeps
   its ID, branch, worktree, session and every tried step for its lifetime.
   Each reservation uses

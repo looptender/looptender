@@ -339,13 +339,13 @@ func (r *Routes) Validate() error {
 			add("%senter must be %s, %s or %s", where, EnterSameConversation, EnterNewConversation, EnterHeadless)
 		}
 		if rt.PermissionMode != "" && (rt.Enter != EnterNewConversation || !contains(routePermissionModes, rt.PermissionMode)) {
-			add("%spermission_mode is accept-edits, auto or full, and applies only to a %s route or a headless route", where, EnterNewConversation)
+			add("%spermission_mode is accept-edits, auto or full, and applies only to a %s route", where, EnterNewConversation)
 		}
 		if rt.Enter != EnterNewConversation && (rt.ChildModel != "" || rt.ChildReasoning != "") {
 			add("%schild_model and child_reasoning apply only to a %s route", where, EnterNewConversation)
 		}
 		if !validLanes(rt.Lanes) || rt.Lanes != "" && rt.Enter != EnterSameConversation && rt.Enter != EnterHeadless {
-			add("%slanes is %s or %s, and applies only to a %s route", where, LanesStay, LanesSame, EnterSameConversation)
+			add("%slanes is %s or %s, and applies only to a %s route or a headless route", where, LanesStay, LanesSame, EnterSameConversation)
 		}
 		if rt.ChildReasoning != "" && rt.ChildModel == "" {
 			add("%schild_reasoning needs child_model", where)
