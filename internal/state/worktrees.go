@@ -63,23 +63,22 @@ func ListWorktrees(ctx context.Context, repo string) ([]Worktree, error) {
 }
 
 func DirtyCount(ctx context.Context, tree string) (int, error) {
-	out, err := git(ctx, tree, "status", "--porcelain", "--untracked-files=no")
-	if err != nil {
-		return 0, err
-	}
-	if out == "" {
-		return 0, nil
-	}
-	return len(strings.Split(out, "\n")), nil
+	return countStatus(ctx, tree, "--untracked-files=no")
 }
 
 func ChangedCount(ctx context.Context, tree string) (int, error) {
-	out, err := git(ctx, tree, "status", "--porcelain", "--untracked-files=normal")
+	return countStatus(ctx, tree, "--untracked-files=normal")
+}
+
+func countStatus(ctx context.Context, tree, untracked string) (int, error) {
+	view, err := openView(ctx, tree)
 	if err != nil {
 		return 0, err
 	}
-	if out == "" {
-		return 0, nil
+	defer view.Close()
+	out, err := gitStatus(ctx, tree, view, untracked)
+	if err != nil || out == "" {
+		return 0, err
 	}
 	return len(strings.Split(out, "\n")), nil
 }

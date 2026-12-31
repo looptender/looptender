@@ -773,14 +773,14 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     person-only. `prepare` is refused when the core runs inside a BB thread or
     a supervised session, and so is `confirm` when turning on. `prepare` lists
     what changes and changes nothing: turning on first installs or repairs the
-    router service when it is missing, broken, does not answer or runs a
+    router service when it is missing, broken, set up without TLS, does not answer or runs a
     replaced binary (naming install or repair, the executable, the loopback
     address and the accounts catalog), then points the Claude Code settings at
     the local router; turning off points them back at the provider's own
     address and leaves the service installed. `prepare` is refused when
     switching is already in that state, cannot be turned on, the recorded
-    service has its own upstream or TLS setting, or the core is a build inside
-    a Git checkout or Go's build cache. `confirm` asks for a review again when
+    service has its own upstream, the port is held by another program, or the
+    core is a build inside a Git checkout or Go's build cache. `confirm` asks for a review again when
     any value it would act on changed since `prepare`: the subscriptions, their
     order, the settings file, install or repair, the executable, the port or
     the catalog. A setup that fails or does not answer is taken down again, and
@@ -1605,6 +1605,13 @@ Rules for `work/<key>/lanes/<lane>/diff`:
   bounded by subprocess timeouts (5 s per command, 10 s total), diff size
   (256 KiB and 2000 lines, setting `truncated: true` when cut), and file list
   count (200 files, setting `filesTruncated: true` and `omittedFiles` when cut).
+  Working files are compared through a short-lived private Git folder of
+  Looptender's own, so repository hooks, file-system monitors, content filters
+  and external diff settings are not used. A filtered file (Git LFS, for
+  example) is shown as changed only when its size or time differs from what
+  Git recorded at checkout; its diff then shows the file's content, not the
+  filter's result. A submodule's recorded commit is shown when it changes;
+  uncommitted changes inside a submodule are not.
 - **Symlink and path containment.** The lane's worktree path must stay inside
   the lane's own directory (`native-lanes/<lane>`), must not traverse a
   symlink, and must match `git rev-parse --show-toplevel`; containment
@@ -1951,7 +1958,10 @@ What the review shows, and what the launch is limited to:
   a folder that does not exist, the file-system monitor, submodule recursion,
   signature display, automatic maintenance and the pager off, so no filter,
   hook or external driver can run; a file a filter such as Git LFS would have
-  expanded is left as its pointer. The coordinator works in a detached
+  expanded is left as its pointer. An edit made in the same second Git last
+  recorded the file, and that keeps its size, can be missed by the clean
+  check: the launch then starts from the base commit and the edit stays where
+  it is, in the project's checkout. The coordinator works in a detached
   worktree of that commit at
   `~/.config/looptender/coordinators/<loop>/worktree`, beside the loop's
   setup folder `…/<loop>/setup`. These sit under `~/.config` (or
@@ -1991,7 +2001,12 @@ What the review shows, and what the launch is limited to:
   configuration may carry no key beyond a fixed list. A difference starts
   nothing.
 - **Lanes, messages and reports.** With `lanes`, lanes are turned on for the
-  new loop with 2 running and 6 a day. `talksTo` lists live coordinators the
+  new loop with 2 running and 6 a day. The review then says that Looptender
+  adds no network limit to them: unless the route's own Claude Code settings
+  do, lanes can reach any network address, and may reach the local services
+  of the person's user, including the account's stored logins and
+  Looptender's own router. A launch starts Claude Code lanes only, so the
+  review has no Codex wording. `talksTo` lists live coordinators the
   new one may message, and that may message it, both directions recorded as
   allowed by a person. A coordinator that is stopped, completed, archived or
   superseded is not live; each peer is checked again, by key, name and loop,

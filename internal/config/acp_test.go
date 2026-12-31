@@ -151,6 +151,26 @@ func TestACPConfigValidation(t *testing.T) {
 			want: "acp.env[\"EXAMPLE_VAR\"] must be valid UTF-8 with no control characters",
 		},
 		{
+			name: "model with a space",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n    model: \"example model\"\n", ""),
+			want: "acp.model must be one value the agent offers for its model option",
+		},
+		{
+			name: "effort with a control character",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n    effort: \"high\\n\"\n", ""),
+			want: "acp.effort must be one value the agent offers for its thought level option",
+		},
+		{
+			name: "mode is not a setting",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n    mode: auto\n", ""),
+			want: "field mode not found",
+		},
+		{
+			name: "free-form options are not a setting",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n    options:\n      example: value\n", ""),
+			want: "field options not found",
+		},
+		{
 			name: "unknown field under acp",
 			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n    shell: true\n", ""),
 			want: "field shell not found",

@@ -158,6 +158,13 @@ const successionHoldText: Record<SuccessionHoldCode, string> = {
 };
 export const successionFreshLine = "Starts with its own limits and counters: send count, no-progress clock, re-prompts, nudges and refusals start at zero, and the deadline is this setup's. The earlier loop's holds and question stay on it and are not carried; a deadline or send limit reached there is not inherited.";
 export const refusedReportSchema = z.object({ schemaVersion: z.literal(1), outcome: z.literal("refused"), refusal: refusalSchema });
+export const servicePathRefusalSchema = z.object({ schemaVersion: z.literal(1), outcome: z.literal("refused"), reason: z.enum(["service_path", "config_location"]), installed: z.boolean().optional(), message: z.string().min(1) });
+export function servicePathRefusal(data: unknown): string | undefined {
+  const parsed = servicePathRefusalSchema.safeParse(data);
+  if (!parsed.success) return undefined;
+  const line = parsed.data.message.replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]/g, " ").trim();
+  return line.length > 16000 ? "looptender refused this service because of a PATH entry or its own location, and its message is too long to show here. Run looptender service install in a terminal to see it." : line;
+}
 export function refusalMessage(r: Refusal, command: "init" | "start"): string {
   if (r.code === "predecessor_held") {
     const hold = r.successionHold;
@@ -214,6 +221,7 @@ export const setupResult = z.object({
   record: recordSchema.optional(), recordName: z.string().max(120).optional(), goal: goalSummarySchema.nullable().optional(), goalState: goalStateSchema.optional(), checks: z.array(checkSchema).optional(), canStart: z.boolean().optional(),
   started: z.boolean().optional(),
   refused: refusalSchema.optional(),
+  serviceRefused: z.literal(true).optional(),
   standardRoutes: z.literal(true).optional(),
   task: taskTextSchema.optional(),
   conversation: conversationSchema.optional(),
