@@ -305,6 +305,8 @@ type tick struct {
 	stBeforeRecords          state.File
 	quietFailure             bool
 	agentRead                *agentRead
+	quietObs                 *decide.Observation
+	personClaimed            bool
 	observeSpent             time.Duration
 	lateReports              int
 	lateProbed               bool
@@ -730,6 +732,7 @@ func (t *tick) run() error {
 		if pc == decide.PersonClaimHeld {
 			t.noticeLongClaim()
 		}
+		t.personClaimed = true
 		d := t.decide("person_claim", decide.Input{Control: gate, PersonClaim: pc})
 		res.Action, res.Reason = string(d.Action), d.Reason
 		res.State, res.Window = "not observed", "not checked"
@@ -862,6 +865,7 @@ func (t *tick) run() error {
 	}
 	t.countLanes(obs, target, agent)
 	obs = t.spendClass(target, obs)
+	t.quietObs = &obs
 	t.settleSpend(a, target, obs)
 	res.State = string(obs.State)
 	t.refreshBBConcurrency(a)
@@ -2621,6 +2625,7 @@ func (t *tick) record(actErr error) error {
 	}
 	t.settleAgentRead()
 	t.settleAgentPending()
+	t.settleQuietLoop(actErr)
 	t.noteCheckGap()
 	state.NoteScheduleGap(&t.st, t.schedule, t.now)
 	reportGap := t.markCheckGap()

@@ -135,6 +135,11 @@ func noticesNaming(l dockLoop, name string, needs bool, now time.Time) []panelNo
 		}
 		add(n)
 	}
+	if q := l.QuietLoop; q != nil && !needs {
+		add(panelNotice{Kind: noticeNeedsYou, Severity: sevHigh, Since: q.Since, ID: noticeID(noticeNeedsYou, l.Key, q.Since, "quiet"),
+			Text: name + " has finished no turn since " + noticeTime(q.Since.In(now.Location())) + ": " + q.words + ". " + q.action, Group: noticeNeedsYou + ".quiet",
+			GroupText: "{n} loops have finished no turn for hours.", EndText: name + " is finishing turns again."})
+	}
 	if n, ok := modelSwitchNotice(l, name, now); ok {
 		add(n)
 	}
