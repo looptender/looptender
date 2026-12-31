@@ -126,6 +126,7 @@ func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, er
 	if err := checkLimitsRequest(t.setup.req); err != nil {
 		return out, ask.SetupRefusal("Nothing was set up. " + err.Error())
 	}
+	t.missing()
 	same, moves := false, false
 	if out.Default {
 		before, after, _ := t.applied(t.defaultSteps())
@@ -170,7 +171,13 @@ func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, er
 		return out, ask.SetupRefusal("Nothing was set up. " + problem)
 	}
 	if same && !moves && problem == "" {
-		return out, ask.SetupRefusal(limitsAskAlready)
+		text := limitsAskAlready
+		for _, d := range t.form.Doubts {
+			if d.About == ask.SetupAboutOp && d.Text != "" {
+				text += " " + d.Text
+			}
+		}
+		return out, ask.SetupRefusal(text)
 	}
 	if t.change != nil {
 		out.ChangeText = t.changeText()
@@ -188,7 +195,6 @@ func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, er
 		out.Steps = append(out.Steps, shown)
 	}
 	t.runsNow()
-	t.missing()
 	t.guesses()
 	out.Guessed = t.form.Guessed
 	out.Note = strings.Join(slices.Concat(t.unsure, t.notes, form.Notes, form.Elsewhere()), " ")
@@ -473,7 +479,7 @@ func (t *limitsAskTurn) resolve() (*ask.SetupQuestion, error) {
 		}
 		own = m
 		if lanes.Negated {
-			return &ask.SetupQuestion{About: ask.SetupAboutLanes, Lead: "You said “not” before " + m.Name + ", and I read it as the model for lanes.", Text: "What should lanes run on?", Choices: []ask.SetupChoice{
+			return &ask.SetupQuestion{About: ask.SetupAboutModel, Lead: "You said “not” before " + m.Name + ", and I read it as the model for lanes.", Text: "What should lanes run on?", Choices: []ask.SetupChoice{
 				{Label: m.Name, Say: "Use " + m.Name + " for lanes"},
 				{Label: "The same as the step", Say: "Lanes go along on the step's own model"},
 				{Label: "Lanes stay", Say: "Leave the lanes alone"},
@@ -879,7 +885,7 @@ func (t *limitsAskTurn) missing() {
 	if t.form.Lanes != nil {
 		covered = append(covered, ask.SetupWords(t.form.Lanes.Model)...)
 	}
-	said := []string{}
+	said, last := []string{}, -2
 	for i, w := range words {
 		number := strings.Contains(w, ".")
 		provider := ask.SetupProvider(w) != ""
@@ -893,17 +899,19 @@ func (t *limitsAskTurn) missing() {
 		if provider && (i == 0 || !slices.Contains([]string{"then", "and", "to", "or", "also"}, words[i-1])) || t.apart(words, before, i) {
 			continue
 		}
-		name := w
-		if !number && i+1 < len(words) && strings.Contains(words[i+1], ".") {
-			name += " " + words[i+1]
+		if last == i-1 {
+			said[len(said)-1] += " " + w
+		} else {
+			said = append(said, w)
 		}
-		if name = "“" + name + "”"; !slices.Contains(said, name) && !(number && len(said) > 0 && strings.HasSuffix(said[len(said)-1], " "+w+"”")) {
-			said = append(said, name)
-		}
+		last = i
+	}
+	for i, name := range said {
+		said[i] = "“" + name + "”"
 	}
 	if len(said) > 0 {
 		t.guess(ask.SetupAboutOp)
-		t.unsure = append(t.unsure, "You also said "+limitsNamesLine(said)+", which is not in these steps, so check them.")
+		t.form.Doubts = append(t.form.Doubts, ask.SetupDoubt{About: ask.SetupAboutOp, Text: "You also said " + limitsNamesLine(said) + ". No step here has that, so check the steps."})
 	}
 }
 

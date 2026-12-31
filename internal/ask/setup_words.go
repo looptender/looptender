@@ -321,7 +321,7 @@ func setupMeansEveryone(words []string) bool {
 }
 
 func (t setupTalk) nobody(f *SetupForm) {
-	if t.last == nil {
+	if t.last == nil || t.asked != nil && t.asked.About == SetupAboutCoordinator {
 		return
 	}
 	words, who, was := t.latest(), &f.Coordinators, t.last.Coordinators
@@ -362,7 +362,7 @@ func (t setupTalk) asks() bool {
 	for len(words) > 0 && slices.Contains([]string{"and", "so", "ok", "but", "tell", "show", "me", "explain", "hey", "hi"}, words[0]) {
 		words = words[1:]
 	}
-	if len(words) < 3 || !slices.Contains([]string{"what", "where", "which", "how", "who", "why", "when"}, words[0]) {
+	if len(words) < 3 || !setupAny(words, []string{"happen", "happens", "happened", "limit", "limits", "out"}) || !slices.Contains([]string{"what", "where", "which", "how", "who", "why", "when"}, words[0]) {
 		return false
 	}
 	for i, w := range words[1:min(len(words), 5)] {

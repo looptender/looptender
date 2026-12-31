@@ -134,10 +134,16 @@ The model only copies your words into a small form. Looptender does the rest:
 - **Shown as a guess: the rest.** When your words leave open which coordinators,
   what to do with the list, which step an effort is for, or what happens to
   lanes, the answer shows what it understood, says that it is a guess, and you
-  change it in the ticks, in the review or with another question. Only when no
+  change it in the ticks, in the review or with another question. The same goes
+  for an answer that does not match your words: another order, a model or a
+  coordinator you named that is missing, "last" shown as first, or lanes left
+  alone when you named them. One sentence says what to check. Only when no
   guess makes sense, such as taking a model out that you never said to take out,
-  does it ask. Only this question and the last answer count here, not older
+  or a step on a model you said "not" or "don't" about, does it ask. An effort
+  you did not say is left out, and the answer says so. Only this question and the last answer count here, not older
   questions. One slip in an effort ("meduim") is put right and shown.
+- **A question stays a question.** "What happens when Example API hits a limit?"
+  is answered from the [limits plan](fallbacks.md#set-the-whole-list-at-once); nothing is set up.
 - **When it cannot be used.** A request without a model is answered with the part
   that was missing and one wording that works.
 - **The whole list, or one change.** "Go to Opus, then Codex" is a new list, and
@@ -166,7 +172,9 @@ The model only copies your words into a small form. Looptender does the rest:
   this order, the answer is "This is already the order.", with nothing to save.
   When only some do, it says so next to them.
 - **Follow-ups.** "Leave Example API out" or "high on lanes" changes the last
-  form. Every answer that changes it is checked again. Ticks you changed in the
+  form. Every answer that changes it is checked again. When your words name no
+  coordinator, such as "make it high", the ticks stay as they were; "everyone"
+  ticks everyone. Ticks you changed in the
   last answer stay as you left them, also when you leave one more out or ask a
   larger model; a request about other named coordinators starts afresh.
 
@@ -175,9 +183,11 @@ Claude names are matched against models used on this device and the ones Ask
 offers, and the answer says that Check now will tell whether one works.
 
 A step's permission, its account and switching early are chosen in Studio's
-fallbacks editor. A step gets the permission the coordinator has now,
-but never more than the list it replaces allowed; the same goes for its lanes,
-and the review says when it is lower. The answer says for each step what happens to lanes, in the same words as
+fallbacks editor. A step that stays keeps its permission. A new one gets the
+permission the coordinator has now, but never more than the list it replaces
+allowed; the same goes for its lanes, and the review says when it is lower. When
+a new step needs a permission chosen, the coordinator's row says so and points to
+the editor. The answer says for each step what happens to lanes, in the same words as
 the [limits plan](fallbacks.md#set-the-whole-list-at-once).
 
 In a terminal, use

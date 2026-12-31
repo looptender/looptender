@@ -3025,7 +3025,7 @@ and `parts` with it; an answer has `setup` or `prepare`, never both.
 | `steps` | in order, each shown with its provider: `provider`, `providerName`, `model`, `modelName`, `effort`, `lanes` (`text`, and `keep` or `model` and `effort`), and `kind` when the default list has the model in more than one; send it on. Empty for the other four `op`s |
 | `changeText`, `change` | for those four: one sentence, and the `change` to pass to `prepare` as it is |
 | `default` | true when they asked about new coordinators: prepare with `loops: []` and `default: true` |
-| `guessed` | what the person's words left open and Looptender filled in: `coordinator`, `op`, `effort` or `lanes`. Mark those parts as a guess; `note` starts with a sentence for each. Absent when nothing was |
+| `guessed` | what the person's words left open and Looptender filled in: `coordinator`, `op` (what to do with the list, its order and its steps), `effort` or `lanes`, also when the form does not match the words. Mark those parts as a guess; `note` starts with a sentence for each. Absent when nothing was |
 | `note` | what else to know, in one line |
 | `question` | instead of `pick` and `steps`, which are then empty: `about` (`coordinator`, `model`, `effort` or `op`), `lead` (also the answer's text), `text`, and `choices` of `label`, `note` and `say`, the text to send as the next question |
 | `form` | the person's own words the answer was made from; a follow-up starts from it |
@@ -3033,7 +3033,8 @@ and `parts` with it; an answer has `setup` or `prepare`, never both.
 A follow-up question can carry `ticked`, the keys ticked on the last answer.
 They count, also with `larger`, while the question is about the same
 coordinators as the last answer that had ticks. An answer that only asked a
-question does not count as one. Coordinators the new question leaves out or puts
+question does not count as one. They also stay when the new question names no
+coordinator, and "everyone" ticks everyone. Coordinators the new question leaves out or puts
 back are applied after them.
 
 To review it, send the ticked keys and the steps, or `change` instead of

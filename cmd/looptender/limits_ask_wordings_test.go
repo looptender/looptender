@@ -144,3 +144,104 @@ func TestAskSaysWhyNoTickedCoordinatorCanTakeAChange(t *testing.T) {
 		t.Fatalf("answer = %+v %+v", a.Parts, a.Setup)
 	}
 }
+
+func TestAskMarksAFormThatContradictsTheWords(t *testing.T) {
+	const (
+		opus    = `{"model":"opus 5.6","effort":"med"}`
+		astra   = `{"model":"codex 6.3 astra","effort":"med"}`
+		haiku   = `{"model":"haiku 5.5","effort":"low"}`
+		short   = `{"model":"haiku"}`
+		active  = `{"which":"active"}`
+		api     = `{"which":"named","names":["example-api"]}`
+		order   = "Your words name these steps in another order, so check the order."
+		adds    = "I took this as adding to the list, not as a new list."
+		apart   = "You named example-site, and this does not tick it, so check the ticks."
+		last    = "Your words say last, and this puts it first, so check the order."
+		asksNot = "asks op: You said “not” before Opus 5.6, and I read it as a step."
+	)
+	form := func(op, who, steps, rest string) string {
+		return `{"setup":"fallbacks","op":"` + op + `","coordinators":` + who + `,"steps":[` + steps + `]` + rest + `}`
+	}
+	for _, tc := range []struct{ typed, form, want, says string }{
+		{"active coordinators go to opus 5.6 med then codex 6.3 astra med", form("replace", active, astra+","+opus, ""), "Codex GPT-6.3-Astra medium, then Opus 5.6 medium | guessed op", order},
+		{"active coordinators go to opus 5.6 med then codex 6.3 astra med", form("replace", active, opus, ""), "Opus 5.6 medium | guessed op", "You also said “codex 6.3 astra”. No step here has that, so check the steps."},
+		{"example-api and example-site go to opus 5.6 med", form("replace", api, opus, ""), "example-api only, Opus 5.6 medium | guessed coordinator", apart},
+		{"put haiku 5.5 low last for our coordinators", form("add_first", active, haiku, ""), "Puts Haiku 5.5 low first. | guessed op", last},
+		{"put haiku last for our coordinators", form("replace", active, short, ""), "Adds Haiku 5.5 as the last step. | guessed op", adds},
+		{"our coordinators also get haiku", form("replace", active, short, ""), "Adds Haiku 5.5 as the last step. | guessed op", adds},
+		{"haiku as an extra step for our coordinators", form("replace", active, short, ""), "Adds Haiku 5.5 as the last step. | guessed op", adds},
+		{"move sonnet after codex for our coordinators", form("add_before", active, `{"model":"sonnet"}`, `,"before":{"model":"codex"}`), "nothing: This is already the order. You said “after”, and this may be the other way round, so check the order.", ""},
+		{"active coordinators go to opus 5.6 med, lanes too", form("replace", active, opus, `,"lanes":{"which":"keep"}`), "Opus 5.6 medium, lanes keep | guessed lanes", "You named lanes, and this leaves them where they are"},
+		{"example-api next goes to opus 5.6 med", form("replace", `{"which":"new"}`, opus, ""), "default list, Opus 5.6 medium | guessed coordinator", "You named example-api, and this does not tick it, so check the ticks."},
+		{"dont use opus 5.6 for example-api", form("replace", api, opus, ""), asksNot, ""},
+
+		{"if claude runs out go to codex 6.3 astra med", form("remove", active, astra, ""), "Codex GPT-6.3-Astra medium | guessed coordinator op", "I took this as a new list, not as taking a step out."},
+		{"don't move example-api to opus 5.6", form("replace", api, opus, ""), asksNot, ""},
+		{"active coordinators never go to opus 5.6 med, then codex 6.3 astra med", form("replace", active, opus+","+astra, ""), asksNot, ""},
+		{"move codex after sonnet for our coordinators", form("add_before", active, `{"model":"codex"}`, `,"before":{"model":"sonnet"}`), "Puts Codex GPT-5.3-Codex before Sonnet 5.5. | guessed op", "You said “after”, and this may be the other way round, so check the order."},
+		{"put haiku 5.5 low first for our coordinators", form("add_last", active, haiku, ""), "Adds Haiku 5.5 low as the last step. | guessed op", "Your words say first, and this puts it last, so check the order."},
+		{"put sonnet before codex for our coordinators", form("add_before", active, `{"model":"codex"}`, `,"before":{"model":"sonnet"}`), "Puts Codex GPT-5.3-Codex before Sonnet 5.5. | guessed op", "You said “before”"},
+		{"active coordinators go to opus 5.6 extra high", form("replace", active, `{"model":"opus 5.6","effort":"extra high"}`, ""), "Opus 5.6 xhigh", ""},
+		{"active coordinators go to opus 5.6 med instead of sonnet", form("replace", active, opus, ""), "Opus 5.6 medium", ""},
+		{"when sonnet 5.5 hits the limit our coordinators go to opus 5.6 med", form("replace", active, opus, ""), "Opus 5.6 medium", ""},
+		{"our coordinators on sonnet 5.5 go to opus 5.6 med", form("replace", active, opus, ""), "Opus 5.6 medium", ""},
+		{"don't wait, move our coordinators to opus 5.6 med", form("replace", active, opus, ""), "Opus 5.6 medium", ""},
+		{"our coordinators should not use codex but go to opus 5.6 med", form("replace", active, opus, ""), "Opus 5.6 medium", ""},
+		{"active coordinators go to opus 5.6", form("replace", active, `{"model":"opus 5.6","effort":"high"}`, ""), "Opus 5.6", "I left out the effort “high”, because you did not say it."},
+	} {
+		w := newLimitsAskWorld(t, "claude", "codex")
+		for _, name := range []string{"example-api", "example-site"} {
+			w.add(t, limitsTestLoop{name: name, agent: limitsAskAgent("claude", "claude-fable-5-2"), own: limitsTestHeadlessSteps, control: limitsOn()})
+		}
+		a := w.says(t, tc.typed, tc.form)
+		if got := limitsAskOutcome(a); got != tc.want {
+			t.Errorf("%q\n got %s\nwant %s", tc.typed, got, tc.want)
+			continue
+		}
+		if a.Setup == nil {
+			continue
+		}
+		if q := a.Setup.Question; q != nil && len(q.Choices) < 2 {
+			t.Errorf("%q: choices = %+v", tc.typed, q.Choices)
+		}
+		if a.Setup.Question == nil && (!strings.Contains(a.Setup.Note, tc.says) || len(a.Setup.Guessed) > 0 && a.Setup.Note == "") {
+			t.Errorf("%q: note = %q, want %q", tc.typed, a.Setup.Note, tc.says)
+		}
+	}
+}
+
+func TestAskAnswersAQuestionWithoutASetup(t *testing.T) {
+	const form = `{"setup":"fallbacks","op":"replace","coordinators":{"which":"named","names":["example-api"]},"steps":[{"model":"opus 5.6"}]}`
+	w := limitsAskThree(t)
+	a := w.says(t, "what happens when example-api hits a limit on opus 5.6?", form)
+	if a.Setup != nil || !strings.HasPrefix(a.Parts[0].T, "example-api: ") || strings.Contains(a.Parts[0].T, "example-site") || !strings.HasSuffix(a.Parts[0].T, limitsBasisText) {
+		t.Fatalf("answer = %+v %+v", a.Parts, a.Setup)
+	}
+	if a = w.says(t, "can you move example-api to opus 5.6?", form); a.Setup == nil {
+		t.Fatalf("a request that is a question = %+v", a.Parts)
+	}
+}
+
+func TestAskPointsToTheEditorWhenAStepNeedsAPermission(t *testing.T) {
+	const says = "A new step needs a permission here. Choose it in Studio's fallbacks editor."
+	full := strings.Replace(limitsTestClaudeHeadless, "acceptEdits", "bypassPermissions", 1)
+	for name, tt := range map[string]struct {
+		own, model string
+		want       bool
+	}{
+		"nothing readable": {limitsTestCodexSteps("account: \"\""), "haiku 5.5", true},
+		"plan leaves":      {limitsTestThree, "haiku 5.5", true},
+		"readable":         {limitsTestHeadlessSteps, "haiku 5.5", false},
+	} {
+		w := newLimitsAskWorld(t, "claude", "codex")
+		w.add(t, limitsTestLoop{name: "example-api", agent: full, own: strings.Replace(tt.own, ", account: \"\"", "", 1), control: limitsOn()})
+		a := w.says(t, "our coordinators go to "+tt.model, `{"setup":"fallbacks","op":"replace","coordinators":{"which":"active"},"steps":[{"model":"`+tt.model+`"}]}`)
+		if a.Setup == nil || a.Setup.Question != nil {
+			t.Fatalf("%s: %+v %+v", name, a.Parts, a.Setup)
+		}
+		c := limitsMustReview(t, w.setup(limitsAskRequest(t, a.Setup), "claude", "codex")).preview().Loops[0]
+		if got := strings.Contains(a.Setup.Pick[0].Text, says); got != tt.want || (c.Change == limitsRefused) != tt.want {
+			t.Errorf("%s: row %q, review %s %q", name, a.Setup.Pick[0].Text, c.Change, c.Text)
+		}
+	}
+}

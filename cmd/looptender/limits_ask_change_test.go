@@ -213,6 +213,37 @@ func TestAskKeepsTheTicksAPersonChanged(t *testing.T) {
 	limitsAskTicks(t, w.saysTicked(t, "leave example-docs out", "", form, "example-api", "example-docs"), "example-api")
 }
 
+func TestAskKeepsTheTicksWhenTheWordsNameNobody(t *testing.T) {
+	const form = `{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[{"model":"opus 5.6","effort":"low"}]}`
+	named := strings.Replace(form, `"active"`, `"named","names":["example-api","example-docs","example-site"]`, 1)
+	for name, tt := range map[string]struct {
+		says, form string
+		want       []string
+	}{
+		"another which":     {"make it high", strings.Replace(form, "low", "high", 1), []string{"example-site"}},
+		"names instead":     {"make it high", strings.Replace(named, "low", "high", 1), []string{"example-site"}},
+		"everything":        {"make it high", strings.Replace(strings.Replace(form, "low", "high", 1), "active", "all", 1), []string{"example-site"}},
+		"new ones":          {"make it high", strings.Replace(strings.Replace(form, "low", "high", 1), "active", "new", 1), []string{"example-site"}},
+		"everyone":          {"actually everyone", form, []string{"example-api", "example-docs", "example-site"}},
+		"everyone, by name": {"actually everyone", strings.Replace(form, `"active"`, `"named","names":["example-site"]`, 1), []string{"example-api", "example-docs", "example-site"}},
+		"left out, by name": {"leave example-site out and keep it low", strings.Replace(named, `,"example-site"`, "", 1), nil},
+	} {
+		w := limitsAskThree(t)
+		limitsAskTicks(t, w.says(t, "active ones go to opus 5.6 low", form), "example-api", "example-docs", "example-site")
+		a := w.saysTicked(t, tt.says, "", tt.form, "example-site")
+		if a.Setup == nil || a.Setup.Default {
+			t.Fatalf("%s: %+v %+v", name, a.Parts, a.Setup)
+		}
+		ticked, _, _ := limitsAskPicks(a.Setup)
+		if slices.Sort(ticked); !slices.Equal(ticked, tt.want) {
+			t.Errorf("%s: ticked = %q, want %q", name, ticked, tt.want)
+		}
+	}
+	w := limitsAskThree(t)
+	w.says(t, "active ones go to opus 5.6 low", form)
+	limitsAskTicks(t, w.saysTicked(t, "leave example-api out", "", strings.Replace(named, `"example-api",`, "", 1), "example-api", "example-docs"), "example-docs")
+}
+
 func TestAskTakesNoTicksFromAnotherRequest(t *testing.T) {
 	named := func(name, model string) string {
 		return `{"setup":"fallbacks","coordinators":{"which":"named","names":["` + name + `"]},"steps":[{"model":"` + model + `"}]}`
