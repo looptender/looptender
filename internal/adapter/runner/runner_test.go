@@ -85,12 +85,23 @@ func TestClaudeTurnLifecycle(t *testing.T) {
 	}
 }
 
+func claudeWeeklyLimit(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("testdata/claude-weekly-limit.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(b))
+}
+
 func TestClaudeErrorClassification(t *testing.T) {
+	weekly := claudeWeeklyLimit(t)
 	for _, tc := range []struct {
 		out  string
 		exit string
 		want decide.ErrorClass
 	}{
+		{weekly, "0", decide.ErrRateLimit},
 		{claudeLimited, "1", decide.ErrRateLimit},
 		{claudeProseOnly, "1", decide.ErrUnknown},
 		{claudeForbidden, "1", decide.ErrRestricted},
@@ -106,6 +117,9 @@ func TestClaudeErrorClassification(t *testing.T) {
 		}
 		waitPhase(t, c.dir, Finished)
 		obs, _ := c.Observe(context.Background())
+		if tc.out == weekly && (obs.ResetsAt.Unix() != 1900000000 || !obs.TurnCompletedAt.IsZero()) {
+			t.Errorf("weekly reset or completion %+v", obs)
+		}
 		if obs.State != decide.Error || obs.ErrorClass != tc.want {
 			t.Errorf("%s: %+v want %s", tc.out[:20], obs, tc.want)
 		}

@@ -27,7 +27,7 @@ func (t tick) nativeLaneStep(l nativelane.Lane, observedTarget string, coordinat
 	current, observed := t.routeAgent(observedTarget)
 	if (coordinator.State == decide.Error || coordinator.IdleUsageLimit) && (!observed || nativelane.MoveLogin(current) == nativelane.MoveLogin(from)) {
 		scope := nativelane.MoveScope(coordinator.LimitWindow, coordinator.MoveWindows, coordinator.MoveLoginBlocked, current.Model())
-		if scope.AllModels {
+		if scope.AllModels || from.Adapter == "claude" && len(coordinator.MoveWindows) == 0 && coordinator.LimitWindow.Key == "" && coordinator.LimitWindow.Reason == "" {
 			return config.Candidate{}, false
 		}
 		limited = slices.Clone(limited)

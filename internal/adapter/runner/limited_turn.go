@@ -26,7 +26,9 @@ func rejectedClaudeWindows(line []byte) ([]string, bool) {
 	var keys []string
 	add := func(key, status string) {
 		if strings.EqualFold(strings.TrimSpace(status), "rejected") {
-			keys = append(keys, strings.ToLower(strings.TrimSpace(key)))
+			if key = strings.ToLower(strings.TrimSpace(key)); key != "" {
+				keys = append(keys, key)
+			}
 		}
 	}
 	add(ev.Info.Key, ev.Info.Status)
@@ -63,14 +65,36 @@ func codexLimitFailure(line []byte) bool {
 	return ParseCodexEvents(line).Class == decide.ErrRateLimit
 }
 
-func claudeLimitFailure(r ClaudeResult) bool {
-	if r.APIErrorStatus != nil && !onlyLimitCauses(fmt.Sprint(r.APIErrorStatus)) {
+func claudeLimitEvent(line []byte) bool {
+	var ev struct {
+		ClaudeResult
+		APIErrorType string `json:"api_error_type"`
+		Error        string `json:"error"`
+		Message      struct {
+			StopReason string `json:"stop_reason"`
+		} `json:"message"`
+	}
+	if json.Unmarshal(line, &ev) != nil {
 		return false
 	}
-	if r.Subtype != "error_during_execution" && !onlyLimitCauses(r.Subtype) {
+	if ev.APIErrorStatus != nil && !onlyLimitCauses(fmt.Sprint(ev.APIErrorStatus)) {
 		return false
 	}
-	return r.IsError && r.Class() == decide.ErrRateLimit && onlyLimitCauses(r.APIError, r.TerminalReason, r.StopReason)
+	if ev.TerminalReason != "api_error" && !onlyLimitCauses(ev.TerminalReason) {
+		return false
+	}
+	for _, stop := range []string{ev.StopReason, ev.Message.StopReason} {
+		if stop != "stop_sequence" && !onlyLimitCauses(stop) {
+			return false
+		}
+	}
+	if !onlyLimitCauses(ev.Error, ev.APIError, ev.APIErrorType) {
+		return false
+	}
+	if ev.Type == "assistant" {
+		return true
+	}
+	return ev.IsError && ev.Class() == decide.ErrRateLimit && (ev.Subtype == "error_during_execution" || ev.Subtype == "success" || onlyLimitCauses(ev.Subtype))
 }
 
 func LimitedTurnWindows(st Status, agent, session string) ([]string, bool) {
@@ -95,19 +119,18 @@ func LimitedTurnWindows(st Status, agent, session string) ([]string, bool) {
 		switch agent {
 		case "claude":
 			switch event.Type {
-			case "result":
-				var result ClaudeResult
-				if json.Unmarshal(line, &result) != nil || result.SessionID != session || !claudeLimitFailure(result) || len(event.Error) > 0 && string(event.Error) != "null" {
+			case "result", "assistant":
+				if !claudeLimitEvent(line) || event.Type == "result" && event.Session != session {
 					return nil, false
 				}
-				terminal = true
+				terminal = event.Type == "result"
 			case "rate_limit_event":
 				windows, ok := rejectedClaudeWindows(line)
 				if !ok {
 					return nil, false
 				}
 				keys = append(keys, windows...)
-			case "system", "user", "assistant", "stream_event":
+			case "system", "user", "stream_event":
 				if len(event.Error) > 0 && string(event.Error) != "null" {
 					return nil, false
 				}

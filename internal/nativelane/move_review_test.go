@@ -16,6 +16,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/router/pointer"
+	"github.com/looptender/looptender/internal/state"
 )
 
 func TestMoveCannotInheritLoginOrBilling(t *testing.T) {
@@ -59,7 +60,7 @@ func TestContradictoryMoveEvidence(t *testing.T) {
 		strings.Replace(result, `"api_error_status":429,`, "", 1) + "\n" + `{"type":"other","api_error_status":429}`,
 		result + "\n" + result,
 		strings.Replace(result, `"api_error_status":429`, `"api_error_status":429,"api_error":"connection_error"`, 1),
-		strings.Replace(result, "error_during_execution", "success", 1),
+		strings.Replace(result, `"is_error":true`, `"is_error":false`, 1),
 	} {
 		if err := os.WriteFile(p, []byte(stream), 0600); err != nil {
 			t.Fatal(err)
@@ -99,7 +100,7 @@ func TestMoveScopeFromUnlistedFamily(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, key := range []string{"seven_day_iris", "five_hour", "seven_day_other"} {
-		b := strings.Replace(string(raw), `"status":"rejected"`, `"status":" rejected ","rateLimitType":" `+key+` "`, 1)
+		b := strings.Replace(string(raw), `"status":"rejected","rateLimitType":"seven_day_first"`, `"status":" rejected ","rateLimitType":" `+key+` "`, 1)
 		if err := os.WriteFile(path, []byte(b), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -376,5 +377,104 @@ func TestMoveRecentLimitKeepsOriginalLoginUntilSettled(t *testing.T) {
 		if got.Lanes[0].Limit == nil || !got.Lanes[0].Limit.AllModels || got.Lanes[0].MoveLogin != login || f.Lanes[0].Limit != nil {
 			t.Fatal("lost scope or assigned current login")
 		}
+	}
+}
+
+func weeklyClaudeTurn(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("../adapter/runner/testdata/claude-weekly-limit.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func TestMoveClaudeWeeklyScope(t *testing.T) {
+	weekly := weeklyClaudeTurn(t)
+	lines := strings.Split(weekly, "\n")
+	for _, tc := range []struct {
+		name, body string
+		all        bool
+	}{
+		{"weekly", weekly, true},
+		{"result only", lines[2], true},
+		{"unnamed", strings.ReplaceAll(weekly, `"seven_day"`, `""`), true},
+		{"family", strings.ReplaceAll(weekly, `"seven_day"`, `"seven_day_first"`), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, l, a, r, now := moveFixture(t)
+			path := filepath.Join(TurnDir(r.StateDir, l.ID), "stdout")
+			if err := os.WriteFile(path, []byte(tc.body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := ReserveMove(l, a, r, config.LanesSame, now, 0)
+			if (err == nil) == tc.all {
+				t.Errorf("reservation with all=%t: %v", tc.all, err)
+			}
+			l.State, l.ErrorClass, l.Limit, l.SettledAt, l.SessionID = Running, "", nil, nil, ""
+			f.Lanes[0] = l
+			if err := save(r.StateDir, f); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Settle(t.Context(), r.StateDir, func(string) (config.Agent, bool) { return a, true }, now, true); err != nil {
+				t.Fatal(err)
+			}
+			got, _, err := Load(r.StateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			limit := got.Lanes[0].Limit
+			if limit == nil || limit.AllModels != tc.all || got.CanMove(got.Lanes[0], now, 0) == tc.all {
+				t.Fatalf("wrong scope %+v", limit)
+			}
+			if tc.name == "result only" {
+				if limit.ResetsAt != nil {
+					t.Error("invented reset")
+				}
+			} else if limit.ResetsAt == nil || limit.ResetsAt.Unix() != 1900000000 {
+				t.Error("lost reset")
+			}
+		})
+	}
+}
+
+func TestMoveClaudeEveryCauseMustAgree(t *testing.T) {
+	_, l, _, r, _ := moveFixture(t)
+	st, err := runner.Dir(TurnDir(r.StateDir, l.ID)).Status()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(weeklyClaudeTurn(t), "\n")
+	for _, tc := range []struct {
+		line     int
+		from, to string
+	}{
+		{1, `"error":"rate_limit"`, `"error":"connection_error"`},
+		{1, "usage_limit_reached", "authentication_error"},
+		{1, "rate_limit_error", "billing_error"},
+		{1, "429", "503"},
+		{1, "stop_sequence", "refusal"},
+		{2, "rate_limit_error", "connection_error"},
+		{2, "usage_limit_reached", "refusal"},
+		{2, "stop_sequence", "end_turn"},
+		{2, `"terminal_reason":"api_error"`, `"terminal_reason":"completed"`},
+		{2, "true", "false"},
+	} {
+		copyLines := append([]string(nil), lines...)
+		copyLines[tc.line] = strings.Replace(copyLines[tc.line], tc.from, tc.to, 1)
+		if copyLines[tc.line] == lines[tc.line] {
+			t.Fatal("missing fixture field", tc)
+		}
+		st.Stdout = []byte(strings.Join(copyLines, "\n"))
+		if turnLimit(st, "claude", l.SessionID, "first") != nil {
+			t.Error("accepted conflicting cause", tc)
+		}
+	}
+}
+
+func TestMoveClaudeSavedLimitWithoutWindowHoldsLogin(t *testing.T) {
+	limit, applies := UsageLimitFor(state.UsageLimit{Provider: "claude-code", MoveModel: "first"}, "claude-code", "")
+	if !applies || !limit.AllModels {
+		t.Fatal("missing window treated as a model limit")
 	}
 }

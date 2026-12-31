@@ -45,7 +45,7 @@ func moveFixture(t *testing.T) (File, Lane, config.Agent, Request, time.Time) {
 	}
 	for name, body := range map[string]string{
 		"run.json": `{"startedAt":"2030-01-03T11:01:00Z"}`, "exit": "0",
-		"stdout":  `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1900000000}}` + "\n" + `{"type":"result","subtype":"error_during_execution","api_error_status":429,"is_error":true,"session_id":"00000000-0000-4000-8000-000000000001"}`,
+		"stdout":  `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"seven_day_first","resetsAt":1900000000}}` + "\n" + `{"type":"result","subtype":"error_during_execution","api_error_status":429,"is_error":true,"session_id":"00000000-0000-4000-8000-000000000001"}`,
 		"session": "00000000-0000-4000-8000-000000000001",
 	} {
 		if err := os.WriteFile(filepath.Join(turn, name), []byte(body), 0600); err != nil {

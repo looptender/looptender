@@ -21,7 +21,7 @@ func turnLimit(st runner.Status, adapter, session string, models ...string) *Lim
 	if !ok {
 		return nil
 	}
-	l := &Limit{Turn: st.Record.StartedAt.UTC()}
+	l := &Limit{Turn: st.Record.StartedAt.UTC(), AllModels: adapter == "claude" && len(keys) == 0}
 	if len(models) > 0 {
 		l.Model = models[0]
 	}
@@ -96,7 +96,7 @@ func UsageLimitFor(u state.UsageLimit, provider, login string) (Limit, bool) {
 		return Limit{}, false
 	}
 	scope := MoveScope(u.Window, u.MoveWindows, u.MoveLoginBlocked, u.MoveModel)
-	if scope.Model == "" && len(scope.Families) == 0 {
+	if provider == "claude-code" && len(u.MoveWindows) == 0 && u.Window.Key == "" && u.Window.Reason == "" || scope.Model == "" && len(scope.Families) == 0 {
 		scope.AllModels = true
 	}
 	return scope, true
