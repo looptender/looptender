@@ -117,7 +117,7 @@ func TestLimitsSetupWorksWithoutBB(t *testing.T) {
 	w.add(t, limitsTestLoop{name: "example-watched", agent: limitsTestWatched, control: limitsOn()})
 	r := limitsMustReview(t, w.setup(limitsSetupRequest{Loops: []string{w.key("example-cedar"), w.key("example-watched")}, Steps: limitsTestStepsHeadless()}, "claude", "codex"))
 	p := r.preview()
-	if p.Loops[0].Change != limitsChanged || p.Loops[1].Change != limitsRefused || p.Loops[1].Text != limitsWatchedText {
+	if p.Loops[0].Change != limitsChanged || p.Loops[1].Change != limitsRefused || p.Loops[1].Text != limitsWatchedText+" Change its model in the tool it runs in." {
 		t.Fatalf("loops = %+v %+v", p.Loops[0], p.Loops[1])
 	}
 	if said := strings.Join(p.Notes, " ") + p.Loops[0].Text; strings.Contains(said, "BB") || strings.Contains(said, "same conversation") || !strings.Contains(said, "a session of its own, starting from a brief") {
@@ -138,7 +138,7 @@ func TestLimitsSetupKeepsAStepItAlreadyRuns(t *testing.T) {
 	opus := []limitsSetupStep{{Provider: "claude-code", Model: "claude-opus-5-5", Effort: "medium"}, limitsTestSteps()[1]}
 	r := limitsMustReview(t, w.setup(limitsSetupRequest{Loops: []string{w.key("example-first")}, Steps: opus}, "claude", "codex"))
 	c := r.preview().Loops[0]
-	if want := "Had no fallbacks. Already on Opus 5.5, so next is Codex."; c.Change != limitsChanged || c.Text != want || !strings.HasPrefix(c.After, "Opus 5.5 medium, then") {
+	if want := "Had no fallbacks. Already on Opus 5.5, so next is Codex. The permission chosen for step 2 also covers its lanes: at most editing files only."; c.Change != limitsChanged || c.Text != want || !strings.HasPrefix(c.After, "Opus 5.5 medium, then") {
 		t.Fatalf("loop = %+v", c)
 	}
 	if _, ok := r.save("test"); !ok {
@@ -679,7 +679,7 @@ func TestLimitsSetupSaysWhenAStepGetsMorePermissionThanItHad(t *testing.T) {
 	}
 	s := w.setup(limitsSetupRequest{Loops: []string{w.key("example-one")}, Steps: steps})
 	s.within = w.stateDir("example-one")
-	if c := limitsMustReview(t, s).preview().Loops[0]; c.Change != limitsRefused || !strings.Contains(c.Text, "more permission than it or the coordinator has now") {
+	if c := limitsMustReview(t, s).preview().Loops[0]; c.Change != limitsRefused || !strings.Contains(c.Text, "more permission, network access or folders than it or the coordinator has now") {
 		t.Fatalf("an agent raised a step: %+v %s", c.Change, c.Text)
 	}
 }
@@ -878,7 +878,7 @@ func TestLimitsSetupRead(t *testing.T) {
 	if l := loops["example-cedar"]; l.List != "none" || !l.Can || l.Permission != limitsPermissionEdit {
 		t.Fatalf("headless = %+v", l)
 	}
-	if l := loops["example-watched"]; l.Can || l.Text != limitsWatchedText {
+	if l := loops["example-watched"]; l.Can || l.Text != limitsWatchedText+" Change its model in the tool it runs in." {
 		t.Fatalf("watched = %+v", l)
 	}
 	for _, a := range doc.Accounts {

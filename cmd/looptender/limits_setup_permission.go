@@ -43,7 +43,7 @@ func limitsPermissionWord(a config.Agent) string {
 		}) {
 			return limitsPermissionFull
 		}
-		return map[string]string{config.CodexWorkspaceWrite: limitsPermissionEdit, "danger-full-access": limitsPermissionFull}[a.Codex.Sandbox]
+		return map[string]string{config.CodexWorkspaceWrite: limitsPermissionEdit, "danger-full-access": limitsPermissionFull}[limitsCodexSandbox(*a.Codex)]
 	}
 	return ""
 }
@@ -119,8 +119,15 @@ func limitsHad(l config.Loop, list []config.Candidate) limitsHadPermission {
 }
 
 func (s *limitsSetup) stepPermission(c *limitsLoopChange, n int, step limitsSetupStep, kind string, old *config.Candidate) (mode, lanes string, err error) {
-	if mode, err = s.usualPermission(c, step, kind); err != nil || kind == limitsKindSame || step.Permission != "" {
+	if mode, err = s.usualPermission(c, step, kind); err != nil || kind == limitsKindSame {
 		return mode, mode, err
+	}
+	if step.Permission != "" {
+		lanes = mode
+		if old != nil && limitsPermissionWord(old.Agent) == mode {
+			lanes = limitsLower(mode, limitsHad(c.cfg.Loop, []config.Candidate{*old}).lanes)
+		}
+		return mode, lanes, nil
 	}
 	list := c.candidates()
 	if old != nil {
@@ -149,7 +156,7 @@ func (s *limitsSetup) stepPermission(c *limitsLoopChange, n int, step limitsSetu
 func (s *limitsSetup) usualPermission(c *limitsLoopChange, step limitsSetupStep, kind string) (string, error) {
 	if kind == limitsKindSame {
 		if step.Permission != "" && step.Permission != s.permissionNow(c) {
-			return "", errors.New("the same conversation keeps the permission it has now, so another one cannot be given to it")
+			return "", errors.New("the same conversation keeps the permission it has now, so another one cannot be given to it. Leave the permission out, or start a new conversation for this step")
 		}
 		return "", nil
 	}

@@ -36,7 +36,7 @@ func TestLimitsSetupAnotherAccountKeepsTheRestOfAStep(t *testing.T) {
 	}{
 		"another account":    {1, "medium", "Step 1 now uses Example two. It used Example one.", 1},
 		"the usual one":      {-1, "medium", "Step 1 now uses its usual account. It used Example one.", -1},
-		"the same by name":  {0, "high", "", 0},
+		"the same by name":   {0, "high", "", 0},
 		"another and effort": {1, "high", "Step 1 now uses Example two. It used Example one.", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
