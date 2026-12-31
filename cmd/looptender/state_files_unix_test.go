@@ -170,7 +170,7 @@ func TestAHoldNamesALockFileThatCannotBeMovedAsideAndWorksOnceItIsRemoved(t *tes
 		restore := lock.FailControlAsideForTest(errors.New("refused for this test"))
 		placePipe(t, at)
 		code, text := answersInTime(t, f, command)
-		if code != exitOK || !keptOutside(t, f.cfg) || !strings.Contains(text, "the "+command+" was not saved in ") || !strings.Contains(text, "control.lock cannot be moved aside") || !strings.Contains(text, "Remove what is there") {
+		if code != exitOK || !keptOutside(t, f.cfg) || !strings.Contains(text, "the loop's controls in ") || strings.Contains(text, "was not saved") || !strings.Contains(text, "control.lock cannot be moved aside") || !strings.Contains(text, "Remove what is there") {
 			t.Errorf("%d %s", code, text)
 		}
 		if ctl := holdsOf(t, dir); ctl.Stop || ctl.Paused {

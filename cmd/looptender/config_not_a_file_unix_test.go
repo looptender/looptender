@@ -157,7 +157,7 @@ func TestARecordThatIsNotAFileDoesNotKeepACommandWaiting(t *testing.T) {
 					if (holds && command != "stop --immediately") != (code == exitOK) || holds != keptOutside(t, f.cfg) {
 						t.Errorf("%d %s", code, text)
 					}
-					if kind != "device" && holds && command != "client stop" && (!strings.Contains(text, "was not saved in ") || !strings.Contains(text, "put a regular file back at this path")) {
+					if kind != "device" && holds && command != "client stop" && (!strings.Contains(text, "the loop's controls in ") || strings.Contains(text, "was not saved") || !strings.Contains(text, "put a regular file back at this path")) {
 						t.Error(text)
 					}
 				})
@@ -229,7 +229,7 @@ func TestAnImmediateStopEndsTheTurnWhenTheControlFileIsNotAFile(t *testing.T) {
 						t.Errorf("running %v: %s", running, text)
 					}
 					said := map[string]string{"stop --immediately": "was ended with its process group", "client stop --immediately": `"turnEnded":true`, "stop": "saved outside them", "pause": controlUnusableGoesOn, "client stop": `"controlSave":"confirmed"`}[command]
-					if !strings.Contains(text, said) || args[0] != "client" && !strings.Contains(text, "was not saved in ") {
+					if !strings.Contains(text, said) || args[0] != "client" && !strings.Contains(text, "the loop's controls in ") || strings.Contains(text, "was not saved") {
 						t.Error(text)
 					}
 					r.kill(t)
