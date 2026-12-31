@@ -18,6 +18,8 @@ const UsageLimitFileName = "usage-limit.json"
 const maxUsageLimitBytes = 16 << 10
 
 type UsageLimit struct {
+	MoveLogin  string             `json:"moveLogin,omitempty"`
+	MoveModel  string             `json:"moveModel,omitempty"`
 	Target     string             `json:"target"`
 	Provider   string             `json:"provider,omitempty"`
 	Window     decide.LimitWindow `json:"window,omitempty"`

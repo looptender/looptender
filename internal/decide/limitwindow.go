@@ -32,20 +32,7 @@ func CleanLimitWindow(key, label, reason string) LimitWindow {
 
 func (w LimitWindow) Known() bool { return w.Key != "" || w.Label != "" || w.Reason != "" }
 
-var modelWindows = map[string]string{
-	"seven_day_opus":   "opus",
-	"seven_day_sonnet": "sonnet",
-	"seven_day_fable":  "fable",
-}
-
-func KnownLimitFamily(name string) bool {
-	for _, family := range modelWindows {
-		if name == family {
-			return true
-		}
-	}
-	return false
-}
+var modelWindows = map[string]string{"seven_day_opus": "opus", "seven_day_sonnet": "sonnet"}
 
 var accountWindows = map[string]bool{"five_hour": true, "seven_day": true, "primary": true, "secondary": true}
 

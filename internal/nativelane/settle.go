@@ -103,7 +103,7 @@ func readTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver) Tu
 			if l.SessionID != "" && session != l.SessionID {
 				return turn
 			}
-			turn.Limit = turnLimit(st, l.Adapter, session)
+			turn.Limit = turnLimit(st, l.Adapter, session, route.Model())
 			if turn.Limit == nil || !l.freshTurn(turn.Limit.Turn) {
 				turn.Limit = nil
 				return turn

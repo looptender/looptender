@@ -33,22 +33,24 @@ var ErrWindowUnknown = errors.New("native lanes: " + state.UsageLimitFileName + 
 var ErrDisabled = errors.New("native lanes: not enabled for this loop; a person runs `looptender lanes enable`")
 
 type Request struct {
-	MoveRoutes   *config.Fallbacks
-	StateDir     string
-	Loop         string
-	ID           string
-	Route        string
-	Agent        config.Agent
-	Repo         string
-	Base         string
-	Branch       string
-	PromptFile   string
-	PromptText   string
-	SpentUntil   time.Time
-	AllowedRepos []string
-	OwnFolders   bool
-	Agreement    prompt.WorkingAgreement
-	Bounds       config.LaneBounds
+	RecordMoveSettings bool
+	MoveClock          func() time.Time
+	ResolveMoveRoute   Resolver
+	StateDir           string
+	Loop               string
+	ID                 string
+	Route              string
+	Agent              config.Agent
+	Repo               string
+	Base               string
+	Branch             string
+	PromptFile         string
+	PromptText         string
+	SpentUntil         time.Time
+	AllowedRepos       []string
+	OwnFolders         bool
+	Agreement          prompt.WorkingAgreement
+	Bounds             config.LaneBounds
 }
 
 var ErrMetered = errors.New("native lanes: a lane does not run on a metered route; its spend would not count against the loop's ceilings")
@@ -213,8 +215,14 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 		getenv = os.Getenv
 	}
 	lane.SessionHome = SessionHomeOf(r.Agent, getenv)
-	if r.MoveRoutes.MovesNativeLanes() && lane.SessionHome != SessionHomeEnvironment {
-		lane.MoveSettings = moveSettings(agent)
+	if r.RecordMoveSettings && lane.SessionHome != SessionHomeEnvironment {
+		lane.MoveSettings = settingsAtSpawn(agent, getenv)
+		if lane.MoveSettings != "" {
+			lane.MoveLogin = loginOf(agent, getenv)
+			if lane.MoveLogin == "" {
+				lane.MoveSettings = ""
+			}
+		}
 	}
 	err = update(r.StateDir, func(f *File) (bool, error) {
 		var profile []string
@@ -224,7 +232,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 			}
 		}
 		if f.LaneGit && f.Enabled {
-			lane.MoveSettings = ""
+			lane.MoveSettings, lane.MoveLogin = "", ""
 			nonce, err := newNonce(d)
 			if err != nil {
 				return false, fmt.Errorf("native lanes: the lane's permission profile: %w", err)

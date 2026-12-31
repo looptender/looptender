@@ -29,7 +29,7 @@ func TestMoveCannotInheritLoginOrBilling(t *testing.T) {
 			if err := Enable(dir, 1, 2, RouteProvider(req.Agent)); err != nil {
 				t.Fatal(err)
 			}
-			req.MoveRoutes = &config.Fallbacks{Candidates: []config.Candidate{{ID: "next", Lanes: config.LanesSame, Agent: req.Agent}}}
+			req.RecordMoveSettings = true
 			t.Setenv(name, "fictional")
 			got, err := Spawn(context.Background(), req, (&fakeSpawn{}).deps(time.Now()))
 			if err != nil || got.MoveSettings != "" {
@@ -56,6 +56,7 @@ func TestContradictoryMoveEvidence(t *testing.T) {
 		strings.Replace(result, `"api_error_status":429`, `"stop_reason":"refusal"`, 1) + "\n" + result,
 		strings.Replace(result, `"api_error_status":429,`, "", 1) + "\n" + `{"type":"other","api_error_status":429}`,
 		result + "\n" + result,
+		strings.Replace(result, "error_during_execution", "success", 1),
 	} {
 		if err := os.WriteFile(p, []byte(stream), 0600); err != nil {
 			t.Fatal(err)
@@ -186,5 +187,27 @@ func TestMoveHistoryRejectsOnlyBrokenLinkOrTriedStep(t *testing.T) {
 func TestMoveFamilyDoesNotChangeSharedWindow(t *testing.T) {
 	if (decide.LimitWindow{Key: "seven_day_fable"}).Model() != "" {
 		t.Fatal("changed shared window classification")
+	}
+}
+
+func TestMoveReservationSamplesClockUnderLock(t *testing.T) {
+	_, l, a, r, now := moveFixture(t)
+	r.MoveClock = func() time.Time { return now.Add(10 * time.Second) }
+	if _, err := ReserveMove(l, a, r, config.LanesSame, now, 0); err != nil {
+		t.Fatal(err)
+	}
+	restoreMoveFolder(t, r.StateDir)
+	f, _, err := Load(r.StateDir)
+	if err != nil || SpawnedSince(f, now.Add(5*time.Second)) != 1 || SpawnedSince(f, now.Add(10*time.Second)) != 0 {
+		t.Fatal("wrong reservation time", err)
+	}
+}
+
+func TestMoveSettingsExcludeEnvironmentValues(t *testing.T) {
+	a := config.Agent{Adapter: "claude", Claude: &config.Claude{Env: map[string]string{"ANTHROPIC_AUTH_TOKEN": "fictional-first"}}}
+	before := moveSettings(a)
+	a.Claude.Env["ANTHROPIC_AUTH_TOKEN"] = "fictional-second"
+	if before == "" || before != moveSettings(a) {
+		t.Fatal("credential value used in digest")
 	}
 }

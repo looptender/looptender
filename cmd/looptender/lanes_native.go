@@ -381,7 +381,6 @@ func lanesSpawnCommand(e env, args []string) int {
 		return exitFailed
 	}
 	req := nativelane.Request{
-		MoveRoutes:   cfg.FallbackSet,
 		AllowedRepos: nativelane.LoopRepos(cfg),
 		OwnFolders:   cfg.Loop.LanesOwnFoldersOnly,
 		Agreement:    prompt.WorkingAgreementObserver(cfg.Loop.StateDir),

@@ -344,8 +344,8 @@ func (r *Routes) Validate() error {
 		if rt.Enter != EnterNewConversation && (rt.ChildModel != "" || rt.ChildReasoning != "") {
 			add("%schild_model and child_reasoning apply only to a %s route", where, EnterNewConversation)
 		}
-		if !validLanes(rt.Lanes) || rt.Lanes != "" && rt.Enter != EnterSameConversation && rt.Enter != EnterHeadless {
-			add("%slanes is %s or %s, and applies only to a %s route or a headless route", where, LanesStay, LanesSame, EnterSameConversation)
+		if !validLanes(rt.Lanes) || rt.Lanes != "" && rt.Enter != EnterSameConversation {
+			add("%slanes is %s or %s, and applies only to a %s route", where, LanesStay, LanesSame, EnterSameConversation)
 		}
 		if rt.ChildReasoning != "" && rt.ChildModel == "" {
 			add("%schild_reasoning needs child_model", where)
@@ -355,9 +355,6 @@ func (r *Routes) Validate() error {
 		}
 		if len(rt.AccountDir) > maxRoutePath || len(rt.Probe.AccountDir) > maxRoutePath {
 			add("%saccount_dir and probe.account_dir are at most %d bytes", where, maxRoutePath)
-		}
-		if rt.Lanes == LanesSame && billing.Of(rt.Billing).API() {
-			add("%slanes: same needs a subscription model", where)
 		}
 		if rt.AccountDir != "" && (rt.Enter != EnterHeadless || !filepath.IsAbs(rt.AccountDir)) {
 			add("%saccount_dir must be an absolute path and applies only to a %s route", where, EnterHeadless)
@@ -558,7 +555,6 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 		if rt.Enter != EnterHeadless {
 			return Candidate{}, "a conversation route; this loop supervises a headless agent"
 		}
-		c.Lanes = rt.Lanes
 		var workdir string
 		var loopEnv map[string]string
 		if l.Claude != nil {
@@ -622,7 +618,7 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 }
 
 func RouteOf(l Loop, c Candidate) (Route, bool) {
-	rt := Route{Lanes: c.Lanes, ID: c.ID, Provider: c.Provider, Group: c.Group, Account: c.Account, Billing: c.Billing, Probe: RouteProbe{Model: c.Probe.Model}}
+	rt := Route{ID: c.ID, Provider: c.Provider, Group: c.Group, Account: c.Account, Billing: c.Billing, Probe: RouteProbe{Model: c.Probe.Model}}
 	if len(c.Probe.Env) > 1 {
 		return Route{}, false
 	}
@@ -668,9 +664,6 @@ func RouteOf(l Loop, c Candidate) (Route, bool) {
 }
 
 func ResolveSaved(l Loop, rt Route, policy *Fallbacks) (Candidate, bool) {
-	if rt.Enter == EnterHeadless {
-		rt.Lanes = ""
-	}
 	rt.Disabled = false
 	one := &Routes{Version: 1, Routes: []Route{rt}}
 	one.applyDefaults()

@@ -3,7 +3,6 @@ package nativelane
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -24,6 +23,9 @@ type PendingMove struct {
 }
 
 type Limit struct {
+	Final     bool       `json:"final,omitempty"`
+	Model     string     `json:"model,omitempty"`
+	Archive   string     `json:"archive,omitempty"`
 	Turn      time.Time  `json:"turn"`
 	Families  []string   `json:"families,omitempty"`
 	ResetsAt  *time.Time `json:"resetsAt,omitempty"`
@@ -31,6 +33,7 @@ type Limit struct {
 }
 
 type Move struct {
+	Archive   string     `json:"archive,omitempty"`
 	ToModel   string     `json:"toModel"`
 	Started   bool       `json:"started,omitempty"`
 	Told      bool       `json:"told,omitempty"`
@@ -53,13 +56,20 @@ func (l Lane) lastStart() time.Time {
 
 func (l Lane) validMoves() bool {
 	if l.MoveSettings == "" {
-		return l.Limit == nil && len(l.Moves) == 0 && l.PendingMove == nil
+		return l.MoveLogin == "" && l.Limit == nil && len(l.Moves) == 0 && l.PendingMove == nil
+	}
+	login, err := hex.DecodeString(l.MoveLogin)
+	if err != nil || len(login) != sha256.Size {
+		return false
+	}
+	if l.Limit != nil && (l.Limit.Archive != "" && l.Limit.Archive != archiveName(len(l.Moves)) || l.Limit.Final && l.PendingMove != nil) {
+		return false
 	}
 	digest, err := hex.DecodeString(l.MoveSettings)
 	if err != nil || len(digest) != sha256.Size || l.LaneRepository() || l.SpawnedAt.IsZero() || l.Route == "" || l.Backend != BackendHeadless || l.SessionHome != SessionHomeRoute && l.SessionHome != SessionHomeDefault {
 		return false
 	}
-	if l.Limit != nil && (!validFamilies(l.Limit.Families) || l.State != Errored || l.ErrorClass != string(decide.ErrRateLimit) || l.SettledAt == nil || !l.freshTurn(l.Limit.Turn) || l.SettledAt.Before(l.Limit.Turn) || l.SessionID == "") {
+	if l.Limit != nil && (!validFamilies(l.Limit.Families, l.Limit.Model) || l.State != Errored || l.ErrorClass != string(decide.ErrRateLimit) || l.SettledAt == nil || !l.freshTurn(l.Limit.Turn) || l.SettledAt.Before(l.Limit.Turn) || l.SessionID == "") {
 		return false
 	}
 	if pending := l.PendingMove; pending != nil {
@@ -84,10 +94,10 @@ func (l Lane) validMoves() bool {
 	route := l.Route
 	for i := len(l.Moves) - 1; i >= 0; i-- {
 		m := l.Moves[i]
-		if decide.SameModel(m.FromModel, m.ToModel) || !state.PlainModelName(m.ToModel) || !state.PlainModelName(m.FromModel) || m.Told && !m.Started || m.Started != (i < len(l.Moves)-1 || l.State != Unknown) {
+		if m.Archive != "" && m.Archive != archiveName(i) || decide.SameModel(m.FromModel, m.ToModel) || !state.PlainModelName(m.ToModel) || !state.PlainModelName(m.FromModel) || m.Told && !m.Started || m.Started != (i < len(l.Moves)-1 || l.State != Unknown) {
 			return false
 		}
-		if !validFamilies(m.Families) || m.FromModel == "" || m.From == "" || m.To == "" || m.To != route || seen[route] || !slices.Contains(levels, m.Effort) {
+		if !validFamilies(m.Families, m.FromModel) || m.FromModel == "" || m.From == "" || m.To == "" || m.To != route || seen[route] || !slices.Contains(levels, m.Effort) {
 			return false
 		}
 		if m.Turn.Before(l.SpawnedAt) || m.At.Before(m.Turn) || m.ResetsAt != nil && !m.ResetsAt.After(m.At) {
@@ -109,21 +119,12 @@ func (l Lane) Tried(route string) bool {
 	return l.Route == route || slices.ContainsFunc(l.Moves, func(m Move) bool { return m.From == route })
 }
 
-func moveSettings(a config.Agent) string {
-	b, err := json.Marshal(a)
-	if err != nil {
-		return ""
-	}
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
-}
-
 func (f File) CanMove(l Lane, now time.Time, moved int) bool {
 	if !f.Enabled || ValidCaps(f.MaxActive, f.MaxPerDay) != nil || moved < 0 || moved >= MaxMovesPerCheck || ActiveOrUnknown(f) >= f.MaxActive || SpawnedSince(f, now.Add(-24*time.Hour)) >= f.MaxPerDay {
 		return false
 	}
 	return l.validMoves() && l.Backend == BackendHeadless && l.State == Errored && l.ErrorClass == string(decide.ErrRateLimit) &&
-		l.Limit != nil && !l.Limit.AllModels && (l.Limit.ResetsAt == nil || l.Limit.ResetsAt.After(now)) &&
+		l.Limit != nil && !l.Limit.Final && !l.Limit.AllModels && (l.Limit.ResetsAt == nil || l.Limit.ResetsAt.After(now)) &&
 		l.SettledAt != nil && !l.SettledAt.After(now) && l.AnnouncedAt == nil && l.NoticeAttempts == 0 &&
 		l.MoveSettings != "" && !l.LaneRepository() && sessionIDPattern.MatchString(l.SessionID) &&
 		(l.SessionHome == SessionHomeDefault || l.SessionHome == SessionHomeRoute)
@@ -135,7 +136,7 @@ type MovePlan struct {
 }
 
 func (f File) PlanMove(l Lane, from config.Agent, to Request, setting string, now time.Time, moved int) (MovePlan, bool) {
-	if setting != config.LanesSame || !f.CanMove(l, now, moved) || to.Route == "" || l.Tried(to.Route) ||
+	if l.Limit != nil && l.Limit.Model != "" && from.Model() != l.Limit.Model || setting != config.LanesSame || !f.CanMove(l, now, moved) || to.Route == "" || l.Tried(to.Route) ||
 		l.Loop != to.Loop || l.ID != to.ID || l.Worktree != filepath.Join(LaneDir(to.StateDir, l.ID), worktreeName) ||
 		l.Adapter != from.Adapter || from.Adapter != to.Agent.Adapter || from.Account != to.Agent.Account ||
 		from.Provider != "" && from.Provider != RouteProvider(from) || from.BillingBasis().API() || to.Agent.BillingBasis().API() || !state.PlainModelName(from.Model()) || !state.PlainModelName(to.Agent.Model()) ||
@@ -144,7 +145,7 @@ func (f File) PlanMove(l Lane, from config.Agent, to Request, setting string, no
 	}
 	handoff := HandoffPath(to.StateDir, l.ID)
 	old, err := LaneAgentWith(from, l.Worktree, handoff, l.ID, to.OwnFolders)
-	if err != nil || moveSettings(old) != l.MoveSettings {
+	if err != nil || MoveLogin(old) != l.MoveLogin || moveSettings(old) != l.MoveSettings {
 		return MovePlan{}, false
 	}
 	next, err := LaneAgentWith(to.Agent, l.Worktree, handoff, l.ID, to.OwnFolders)
@@ -152,7 +153,7 @@ func (f File) PlanMove(l Lane, from config.Agent, to Request, setting string, no
 		return MovePlan{}, false
 	}
 	settings := moveSettings(next)
-	if settings == "" || l.Limit.Covers(next.Model()) || l.PendingMove != nil && (l.PendingMove.To != to.Route || l.PendingMove.Settings != settings) {
+	if settings == "" || MoveLogin(next) != l.MoveLogin || l.Limit.Covers(next.Model()) || l.PendingMove != nil && (l.PendingMove.To != to.Route || l.PendingMove.Settings != settings) {
 		return MovePlan{}, false
 	}
 	effort := old.Effort()
@@ -176,7 +177,7 @@ func (f File) PlanMove(l Lane, from config.Agent, to Request, setting string, no
 	if checkBounds(to) != nil {
 		return MovePlan{}, false
 	}
-	m := Move{ToModel: next.Model(), Turn: l.Limit.Turn, Families: slices.Clone(l.Limit.Families), FromModel: old.Model(), From: l.Route, To: to.Route, At: now.UTC(), ResetsAt: l.Limit.ResetsAt, Effort: effort}
+	m := Move{Archive: l.Limit.Archive, ToModel: next.Model(), Turn: l.Limit.Turn, Families: slices.Clone(l.Limit.Families), FromModel: old.Model(), From: l.Route, To: to.Route, At: now.UTC(), ResetsAt: l.Limit.ResetsAt, Effort: effort}
 	l.Moves = append(slices.Clone(l.Moves), m)
 	l.Route, l.MoveSettings, l.State = to.Route, settings, Unknown
 	l.PendingMove = nil
