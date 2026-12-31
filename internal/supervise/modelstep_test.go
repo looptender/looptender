@@ -20,19 +20,22 @@ type steppingAdapter struct {
 	*retryingAdapter
 	models  []string
 	setErr  error
-	pending int
+	queue   adapter.OwnRetry
+	readErr error
+	gone    bool
 	cancels int
 	order   []string
 }
 
-func (s *steppingAdapter) CancelProviderRetry(context.Context) (bool, error) {
+func (s *steppingAdapter) OwnRetry(context.Context) (adapter.OwnRetry, error) {
+	s.order = append(s.order, "read")
+	return s.queue, s.readErr
+}
+
+func (s *steppingAdapter) CancelOwnRetry(_ context.Context, read adapter.OwnRetry) (bool, error) {
 	s.cancels++
 	s.order = append(s.order, "cancel")
-	if s.pending == 0 {
-		return false, nil
-	}
-	s.pending--
-	return true, nil
+	return !s.gone && read == s.queue, nil
 }
 
 func (s *steppingAdapter) Send(ctx context.Context, text string, mode adapter.Mode) error {
@@ -150,27 +153,37 @@ func TestModelStepOnlyForAModelWindowItCanLeave(t *testing.T) {
 func TestModelStepContinuesWithAMessageAndNotARetryOfTheOldModelsTurn(t *testing.T) {
 	reset := t0.Add(30 * time.Hour)
 	for name, c := range map[string]struct {
-		queued, pending int
-		order           string
+		queue   adapter.OwnRetry
+		readErr error
+		gone    bool
+		order   string
 	}{
-		"nothing queued":            {0, 0, "model send"},
-		"BB queued its own retry":   {1, 1, "model cancel cancel send"},
-		"only a person's message":   {1, 0, "model cancel send"},
-		"more retries than allowed": {9, 9, "model cancel cancel cancel send"},
+		"nothing queued":              {adapter.OwnRetry{}, nil, false, "model send"},
+		"BB queued its own retry":     {adapter.OwnRetry{Owner: decide.RetryOwn, ID: "qm_example1", Queued: 1}, nil, false, "read model cancel send"},
+		"it went away meanwhile":      {adapter.OwnRetry{Owner: decide.RetryOwn, ID: "qm_example1", Queued: 1}, nil, true, "read model cancel send"},
+		"only a person's message":     {adapter.OwnRetry{Owner: decide.RetryAbsent, Queued: 1}, nil, false, "read model send"},
+		"a person's message too":      {adapter.OwnRetry{Owner: decide.RetryOwn, ID: "qm_example1", Queued: 2}, nil, false, "read"},
+		"a message never delivered":   {adapter.OwnRetry{Owner: decide.RetryUndelivered, Queued: 1}, nil, false, "read"},
+		"a retry a person scheduled":  {adapter.OwnRetry{Owner: decide.RetryUnproven, Queued: 1}, nil, false, "read"},
+		"the queue could not be read": {adapter.OwnRetry{Owner: decide.RetryUnproven, Queued: 1}, errors.New("fictional"), false, "read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			obs := modelLimit("seven_day_opus", reset)
-			obs.Queued = c.queued
+			obs.Queued = c.queue.Queued
 			w, s := steppingWorld(t, obs)
-			s.pending = c.pending
+			s.queue, s.readErr, s.gone = c.queue, c.readErr, c.gone
 			w.cfg.Loop.Limits.MaxSends = 5
 			if err := state.SaveModelStepSetting(w.dir, &state.ModelStepSetting{Models: []string{"claude-opus-example", "claude-sonnet-example"}, SetAt: t0}); err != nil {
 				t.Fatal(err)
 			}
 			res := stepTick(t, w, s, t0)
 			sends, err := state.LoadSends(w.dir)
-			if got := strings.Join(s.order, " "); got != c.order || s.retries != 0 || err != nil || sends != 1 || res.Recovery != string(decide.RecoverByPrompt) {
+			waits := c.order == "read"
+			if got := strings.Join(s.order, " "); got != c.order || s.retries != 0 || err != nil || (sends == 0) != waits || waits != (res.ModelStep == "") || !waits && res.Recovery != string(decide.RecoverByPrompt) {
 				t.Fatalf("order %q retries %d sends %d %v %+v", got, s.retries, sends, err, res)
+			}
+			if rec, err := state.LoadModelStep(w.dir); err != nil || (rec == nil) != waits {
+				t.Fatalf("record %+v %v", rec, err)
 			}
 		})
 	}

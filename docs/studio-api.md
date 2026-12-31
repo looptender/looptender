@@ -1578,6 +1578,13 @@ Rules for `work/<key>/lanes/<lane>/diff`:
   bounded by subprocess timeouts (5 s per command, 10 s total), diff size
   (256 KiB and 2000 lines, setting `truncated: true` when cut), and file list
   count (200 files, setting `filesTruncated: true` and `omittedFiles` when cut).
+  Working files are compared through a short-lived private Git folder of
+  Looptender's own, so repository hooks, file-system monitors, content filters
+  and external diff settings are not used. A filtered file (Git LFS, for
+  example) is shown as changed only when its size or time differs from what
+  Git recorded at checkout; its diff then shows the file's content, not the
+  filter's result. A submodule's recorded commit is shown when it changes;
+  uncommitted changes inside a submodule are not.
 - **Symlink and path containment.** The lane's worktree path must stay inside
   the lane's own directory (`native-lanes/<lane>`), must not traverse a
   symlink, and must match `git rev-parse --show-toplevel`; containment
@@ -1924,7 +1931,10 @@ What the review shows, and what the launch is limited to:
   a folder that does not exist, the file-system monitor, submodule recursion,
   signature display, automatic maintenance and the pager off, so no filter,
   hook or external driver can run; a file a filter such as Git LFS would have
-  expanded is left as its pointer. The coordinator works in a detached
+  expanded is left as its pointer. An edit made in the same second Git last
+  recorded the file, and that keeps its size, can be missed by the clean
+  check: the launch then starts from the base commit and the edit stays where
+  it is, in the project's checkout. The coordinator works in a detached
   worktree of that commit at
   `~/.config/looptender/coordinators/<loop>/worktree`, beside the loop's
   setup folder `…/<loop>/setup`. These sit under `~/.config` (or
