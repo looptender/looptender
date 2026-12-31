@@ -25,6 +25,8 @@ const ProviderURL = "https://api.anthropic.com"
 
 var ErrForeign = errors.New("the settings already send this session somewhere else")
 
+var ErrOwnTrust = fmt.Errorf("%w: they already set %s, which has room for one certificate file, and switching needs it for the router's own. Remove %s from the env block of that file by hand, then turn switching on again; you can put it back after turning switching off", ErrForeign, KeyTrust, KeyTrust)
+
 var ErrChanged = errors.New("the pointer in the settings is not the one that was written")
 
 var ErrSettings = errors.New("the settings are not a JSON object")
@@ -149,7 +151,9 @@ func Point(settings []byte, p Pointer) ([]byte, Record, error) {
 	for _, key := range []string{KeyBaseURL, KeyFirstParty, KeyTrust} {
 		if _, there, err := value(out, at, key); err != nil {
 			return nil, Record{}, err
-		} else if there && (key != KeyTrust || p.TrustFile != "") {
+		} else if there && key == KeyTrust && p.TrustFile != "" {
+			return nil, Record{}, ErrOwnTrust
+		} else if there && key != KeyTrust {
 			return nil, Record{}, fmt.Errorf("%w: %s is already set", ErrForeign, key)
 		}
 	}

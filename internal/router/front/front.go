@@ -210,14 +210,17 @@ func (f *Front) Serve(ln net.Listener) error {
 	return nil
 }
 
-func (f *Front) ServeTLS(ln net.Listener, cert tls.Certificate) error {
+func (f *Front) ServeTLS(ln net.Listener, cert func() (*tls.Certificate, error)) error {
 	return f.Serve(&handshaking{
 		Listener: ln,
 		front:    f,
-		config:   &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
-		ready:    make(chan net.Conn),
-		done:     make(chan struct{}),
-		slots:    make(chan struct{}, maxHandshakes),
+		config: &tls.Config{
+			GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return cert() },
+			MinVersion:     tls.VersionTLS12,
+		},
+		ready: make(chan net.Conn),
+		done:  make(chan struct{}),
+		slots: make(chan struct{}, maxHandshakes),
 	})
 }
 

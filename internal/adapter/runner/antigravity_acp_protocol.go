@@ -31,19 +31,21 @@ type AntigravityACPSettings struct {
 }
 
 type AntigravityACPOutcome struct {
-	SessionID       string
-	NeedsUser       bool
-	TurnReturned    bool
-	Failed          bool
-	Refused         bool
-	Model           string
-	ModelBlocked    bool
-	PromptError     bool
-	ErrorCode       int
-	QuotaExceeded   bool
-	QuotaResetsAt   time.Time
-	AuthRequired    bool
-	SessionNotFound bool
+	SessionID                  string
+	NeedsUser                  bool
+	TurnReturned               bool
+	Failed                     bool
+	Refused                    bool
+	Model                      string
+	ModelBlocked               bool
+	PromptError                bool
+	ErrorCode                  int
+	QuotaExceeded              bool
+	QuotaResetsAt              time.Time
+	AuthRequired               bool
+	SessionNotFound            bool
+	NoSessionCapability        bool
+	UnsupportedProtocolVersion bool
 }
 
 type AntigravityACPGate struct {
@@ -361,6 +363,8 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 					}
 				}
 			}
+		} else if ok, code := acpErrorCode(fields["error"]); ok && code == acpAuthRequiredCode && len(g.permissions) == 0 && g.phase != "cancelling" {
+			g.out.AuthRequired = true
 		} else if g.phase == "prompting" && len(g.permissions) == 0 {
 			g.out.PromptError, g.out.ErrorCode = acpErrorCode(fields["error"])
 			if g.quota && g.out.PromptError && g.out.ErrorCode == acpQuotaExceededCode {
@@ -383,7 +387,11 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 	switch g.phase {
 	case "initializing":
 		var version int
-		if json.Unmarshal(payload["protocolVersion"], &version) != nil || version != 1 {
+		if json.Unmarshal(payload["protocolVersion"], &version) != nil {
+			return nil, g.fail()
+		}
+		if version != 1 {
+			g.out.UnsupportedProtocolVersion = true
 			return nil, g.fail()
 		}
 		capabilities, err := cursorObject(payload["agentCapabilities"])
@@ -401,6 +409,7 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		}
 		g.loadOnly = g.generic && !resume && string(capabilities["loadSession"]) == "true"
 		if !resume && !g.loadOnly {
+			g.out.NoSessionCapability = true
 			return nil, g.fail()
 		}
 		_, err = cursorObject(capabilities["quota"])

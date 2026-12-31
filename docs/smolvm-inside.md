@@ -64,10 +64,11 @@ Or without questions, for a headless Claude Code loop:
 ```sh
 smolvm machine exec --name example-machine -- as-user looptender init \
   --agent claude --non-interactive --name example-machine-loop \
-  --project /home/looptender/project --task "Continue the example task."
+  --project /home/looptender/project --task "Continue the example task." \
+  --network-url https://api.anthropic.com/
 ```
 
-`init` prints the path of the configuration and the next commands. The project must be a Git repository with at least one commit. Then set the [connectivity check](#the-connectivity-check), and start the service:
+`init` prints the path of the configuration and the next commands. The project must be a Git repository with at least one commit. `--network-url` sets the [connectivity check](#the-connectivity-check) in a build after v0.6.0; with v0.6.0, leave it out and set the check by hand. Then start the service:
 
 ```sh
 smolvm machine exec --name example-machine -- as-user sh -c '
@@ -80,11 +81,13 @@ smolvm machine exec --name example-machine -- as-user sh -c '
 
 `service status` should show `boot start: ok` and `service health: ok`.
 
+To give the machine a graphical desktop that an agent can use and you can watch and record, see [A desktop in a smolvm machine](smolvm-desktop.md).
+
 ## The connectivity check
 
 **Without this step the loop sends nothing.** Before a wake, Looptender checks that the network is up by asking `https://api.github.com/zen`. A machine with an allow list cannot reach it, so the loop waits at "network down; waiting for connectivity". `doctor` names this as a `network.check` warning.
 
-Point the check at a host the machine may reach, for example your provider's. Add this under `loop:` in the configuration, in the machine:
+Point the check at a host the machine may reach, for example your provider's. In a build after v0.6.0, `init --network-url https://api.anthropic.com/` writes it, and `init --no-network-check` turns the check off. With v0.6.0, or for a loop that exists, add this under `loop:` in the configuration, in the machine:
 
 ```yaml
     network:
@@ -108,6 +111,23 @@ Here the agent's turn is a process the daemon started in the machine, so what ha
 - **A pause keeps the turn.** It carries on after the resume, and nothing is sent twice. A program in the machine that was waiting on a timer can find the time already passed: the stand-in's 90 second wait ended at the resume.
 - **A machine stop ends the turn.** After the start, Looptender sees a turn that did not finish, which it treats as any [failed turn](configuration.md#errors): it prompts again in the same conversation, at once the first time. A second failure in a row waits for `errors.backoff` (10 minutes by default) first, and after `errors.max_reprompts` in a row (3 by default) the loop holds for you. A turn that finishes clears the count. Look at the project before you rely on it: a turn cut off part-way can leave a change half done.
 - **`looptender stop` ends the turn too,** within 8 seconds in the test, and leaves the machine running. The loop stayed stopped across a machine stop and start. `looptender resume` then prompts again as after a failed turn.
+
+## Lanes
+
+[Looptender lanes](native-lanes.md) work in the machine as they do on a computer: a person enables them for the loop, and each lane gets a new branch and a worktree under the loop's state folder, in the machine.
+
+```sh
+smolvm machine exec --name example-machine -- as-user sh -c '
+  config=~/.config/looptender/loops/example-machine-loop/looptender.yaml
+  looptender lanes enable -c "$config" --max-active 2 --max-per-day 6 --yes
+  looptender lanes spawn -c "$config" --id docs --route primary \
+    --repo ~/project --base main --branch lt/docs --prompt-file ~/briefs/docs.md
+  looptender lanes list -c "$config"'
+```
+
+`lanes enable` prints its review of what a lane may write. `--yes` skips its question; leave it out and add `-it` after `exec` to be asked. Looptender refuses `lanes enable` from an agent's own session, but that check relies on the session's environment, and in one machine as one user nothing else stands between the agent and the command: see [what the agent can reach](#what-the-agent-can-reach).
+
+A machine stop ends a lane's turn with the machine. The lane is then recorded as an error, the coordinator is told once, and the lane is not started again.
 
 ## Studio from your computer
 
@@ -134,7 +154,7 @@ A second run needs no network when the packages are already there. Until the res
 
 A machine protects the rest of your computer. In this shape it does not protect Looptender from the agent:
 
-- **Looptender's own files.** The agent runs as the same user as Looptender, so it can change the loop's configuration, limits and records, and run Looptender's commands. Limits, pause and stop are not out of its reach, as they are when [Looptender stays on your computer](smolvm.md#run-without-permission-prompts).
+- **Looptender's own files.** The agent runs as the same user as Looptender, so it can change the loop's configuration, limits and records, and run Looptender's commands. The ones that are a person's, such as `lanes enable` and `resume`, are refused from an agent's session only by a check of that session's environment, which the agent can change. Limits, pause and stop are not out of its reach, as they are when [Looptender stays on your computer](smolvm.md#run-without-permission-prompts).
 - **What stays yours.** The allow list, the key or token, and `smolvm machine stop`, `pause` and `delete` are on your computer. The agent cannot change them.
 - **The project, the allowed hosts and the key in use.** As in [the other setup](smolvm.md#run-without-permission-prompts).
 
@@ -155,6 +175,7 @@ One run on December 30, 2026: one Mac with Apple silicon, smolvm 1.46.4, one mac
 | Pause for 100 seconds, in the earlier machine | Clock right at once; next check one interval after the resume |
 | `prepare.sh` again with the `main` build, with `deb.debian.org` off the allow list, then a service restart | Daemon moved to the `main` build; sends kept |
 | The other direction, `main` to v0.6.0, in the earlier machine by hand | Daemon back on v0.6.0 and healthy |
+| A later build of `main`, in another machine with the same allow list: `init --network-url` naming an allowed host, then `doctor`, `enable`, `service install` | The setting written, the configuration still readable by its owner only, `network.check` `ok`; the stand-in's first turn finished 6 seconds after the service was installed, with no edit of the configuration. `--no-network-check` wrote `check: "off"` and `doctor` reported the check off. With neither, and with an address off the allow list, `init` warned that the loop cannot wake its agent |
 | Studio with `--read-only`, machine with `--auto-ports` | The printed address answered from the Mac |
 
 ### In the middle of a turn
@@ -170,12 +191,25 @@ A second run the same day, in a third machine prepared the same way, with a deve
 | `looptender resume`, then `machine stop` 25 seconds into the turn | After the start: "backing off after error", the second failed turn in a row; nothing sent at once |
 | The same loop after the backoff | One re-prompt 10 minutes after the failure, in the same conversation; the turn finished and the next check sent an ordinary wake |
 
+### Lanes
+
+In the same third machine, with the same build. The stand-in played the coordinator and the lanes: as a lane it wrote one file and committed it in its worktree.
+
+| Tried | Result |
+| --- | --- |
+| `lanes enable --max-active 2 --max-per-day 6 --yes` through `as-user` | Review printed; lanes enabled on the coordinator's provider |
+| `lanes spawn` on the primary route | Lane running at once in a new worktree on a new branch, with its lane ID and handoff path; its commit was on the branch afterwards |
+| A lane that wrote no handoff | `no_handoff`; counted as finished; record written |
+| A lane that wrote a valid handoff, twice | `settled (complete)`; the coordinator's next wake had one line naming the lane and its outcome |
+| `machine stop` 20 seconds into a lane's turn, then start | The lane was `error (unknown)` and announced; it was not started again; the coordinator carried on |
+
 The scripts also have tests with a stand-in for smolvm, which run with the project's other tests. The test of `machine-init` runs on Linux only.
 
 ### Not tested
 
 - A real agent, a key or a subscription, and `--credential` with a turn Looptender starts in the machine.
-- Lanes, reports, schedules and Cortex in the machine, and a network outage long enough for a `network_wait` report.
+- Codex lanes, lane Git, a lane the coordinator requests through its request folder, lane records with a signature, and the caps being reached.
+- Reports, schedules and Cortex in the machine, and a network outage long enough for a `network_wait` report.
 - A real agent's turn across a pause, a machine stop or `looptender stop`, and a machine that is killed and not stopped.
 - A user other than `looptender`, an Ubuntu image, an Intel computer, and Linux and Windows computers as the host.
 - A long run, a computer that sleeps, a branch, a checkpoint or a packed machine.

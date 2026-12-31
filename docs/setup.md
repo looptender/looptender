@@ -62,6 +62,31 @@ import explicitly. These checks are not a universal file-I/O deadline or an
 immutable snapshot against another process editing a regular file in place.
 No background reader, automatic splitting or input-file rewrite is performed.
 
+### Refused because of PATH
+
+`service install`, a background start in a BB thread and Studio's coordinator
+launch refuse a `PATH` that has a relative or empty entry, or an entry in a
+folder the loop's agent may write, such as the project's own `bin`, or a program
+such as `git` that is a link into one. Nothing is changed. The message names
+each one and ends with the same command and a `PATH` that passes. Copy and run that, for example:
+
+```sh
+PATH='/usr/local/bin:/usr/bin:/bin' /usr/local/bin/looptender service install -c /private/example-loop/looptender.yaml
+```
+
+`init` writes the full path of the agent program it finds on `PATH` into the
+configuration. When that program is in the project, or is a link into it, `init`
+writes nothing and ends with the same command and a `PATH` that finds another
+copy. It only warns about a program in another folder the agent may write, such
+as a temporary folder; `service install` refuses that. For an existing loop the
+message names the setting to change, for example `loop.claude.cli`.
+
+The service keeps that `PATH`, so check that the agent's program is still found
+in it. If the looptender program itself is in such a folder, install it
+elsewhere first, for example in `~/.local/bin`. For a refused coordinator
+launch, stop Studio and start it with the command shown. See
+[what a service may record](services.md#which-path-and-executable-a-service-may-record).
+
 ### When BB does not confirm the thread
 
 Setup tells these apart by whether `bb` started, its exit code and the error code in its JSON answer. It never prints `bb`'s own output.
@@ -287,6 +312,13 @@ A native lane never gets the coordinator's writable folders. The profile writes 
 - The 50-minute cap is setup's choice, not the key's default: `idle_spacing: {}` still means `first: 10m`, `max: 2h`. The cap is kept under an assumed one-hour prompt-cache lifetime, so a spaced wake starts its turn while the provider probably still holds the conversation's cache. That lifetime is an assumption and the saving is unmeasured.
 - `--no-idle-spacing` leaves the key out; the loop is then woken at every eligible check, as every loop was before. Removing the key from the file later does the same. `hold_after` is never written by setup.
 - It is left out, with the reason stated, where it could do nothing: an observed session (`--agent sessionpipe`), which looptender never wakes.
+
+**The connectivity check in a new setup (after v0.6.0, not in a release yet).** By default `init` writes no [`network`](configuration.md#network) setting, so the loop asks the default address before a wake. Two options write one into the new configuration, for a machine or network that cannot reach the default, such as a virtual machine or a container with an allow list:
+
+- `--network-url URL` writes `network: {url: URL}`: an `http` or `https` address with a host, which that environment can reach and which answers a GET itself.
+- `--no-network-check` writes `network: {check: "off"}`: wakes are then attempted whatever the network is doing.
+
+They exclude each other, and `init` refuses both for an observed session (`--agent sessionpipe`), which is sent nothing. `init` prints one "Connectivity check:" line saying what it wrote. Its [check at setup](operations.md#network-outages) then asks the address you gave, once, and warns if it does not answer; with `--no-network-check` it asks nothing. The interactive questions do not ask for either.
 
 The key itself shipped in v0.3.0. A supervisor from v0.3.0 or later loads a file written this way; a build from before v0.3.0 refuses a configuration that has the key, so do not run a loop set up by this build under an older binary (remove the key first, or set up with `--no-idle-spacing`).
 

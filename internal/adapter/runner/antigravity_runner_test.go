@@ -123,6 +123,10 @@ func antigravityStandIn() {
 			if mode == "slow-setup" {
 				awaitRelease()
 			}
+			if mode == "signed-out" {
+				send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32000, "message": "fictional usage limit reached 429"}})
+				continue
+			}
 			send(map[string]any{"id": f.ID, "result": map[string]any{"sessionId": antigravitySession, "configOptions": options()}})
 			if mode == "block-prompt" {
 				time.Sleep(60 * time.Second)
@@ -178,6 +182,8 @@ func antigravityStandIn() {
 				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": mode}})
 			case "refusal":
 				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "refusal"}})
+			case "signed-out-prompt":
+				send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32000, "message": "fictional usage limit reached 429"}})
 			case "prompt-error":
 				send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32603, "message": "fictional quota exhausted 429"}})
 			case "private-32003":
@@ -386,6 +392,25 @@ func TestAntigravityRunnerTwoTurnsResumeExactlyOnThisPlatform(t *testing.T) {
 	}
 	if len(w.turns(t)) != 2 || len(w.named(t, "prompt")) != 2 {
 		t.Fatalf("turns %v", w.turns(t))
+	}
+}
+
+func TestAntigravityConversationKeyIsTheSavedConversation(t *testing.T) {
+	a := NewAntigravity(AntigravityConfig{}, t.TempDir())
+	if key, known := a.ConversationKey(); key != "" || !known {
+		t.Fatalf("before any turn: key=%q known=%v", key, known)
+	}
+	if err := a.dir.rememberAntigravitySession(antigravitySession); err != nil {
+		t.Fatal(err)
+	}
+	if key, known := a.ConversationKey(); key != antigravitySession || !known {
+		t.Fatalf("saved conversation: key=%q known=%v", key, known)
+	}
+	if err := os.WriteFile(a.dir.path(antigravitySessionName), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if key, known := a.ConversationKey(); key != "" || known {
+		t.Fatalf("unreadable record: key=%q known=%v", key, known)
 	}
 }
 

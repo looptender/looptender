@@ -17,6 +17,8 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/prompt"
+	"github.com/looptender/looptender/internal/state"
 )
 
 const superviseAGYSession = "session-example/supervise-1"
@@ -170,6 +172,13 @@ func runSuperviseAntigravityStandIn() {
 					"jsonrpc": "2.0",
 					"id":      msg.ID,
 					"error":   map[string]any{"code": -32003, "message": "fictional account suspended", "data": map[string]any{"resetsAt": time.Now().Add(3 * time.Hour).UTC().Format(time.RFC3339)}},
+				})
+				return
+			case "signed_out":
+				writeFrame(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      msg.ID,
+					"error":   map[string]any{"code": -32000, "message": "fictional usage limit reached 429"},
 				})
 				return
 			case "refusal_prose":
@@ -351,6 +360,49 @@ func TestAntigravityRunnerSuperviseTwoTurnsExactResume(t *testing.T) {
 	}
 	if loadedSession != superviseAGYSession {
 		t.Fatalf("resumed session=%q want %q", loadedSession, superviseAGYSession)
+	}
+}
+
+func TestAntigravityGoalCopyIsTiedToTheSavedConversation(t *testing.T) {
+	w := newAGYSuperviseWorld(t, false)
+	w.setMode(t, "ok")
+	w.cfg.Loop.PromptGoal, w.cfg.Loop.PromptGoalOnChange = true, true
+	spec := control.GoalSpec{Title: "fictional-goal-title", ObjectiveRefs: []string{"o"}, AcceptanceRefs: []string{"a"}}
+	if _, err := control.WriteGoal(w.dir, w.cfg.Loop.Name, "", spec, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	for i, want := range []string{prompt.GoalFull, prompt.GoalShort, prompt.GoalShort} {
+		if res, err := w.tick(t, at.Add(time.Duration(i)*10*time.Minute)); err != nil || res.Action != string(decide.Wake) {
+			t.Fatalf("tick %d: res=%+v err=%v", i+1, res, err)
+		}
+		w.waitNotRunning(t)
+		st, err := state.Load(w.dir)
+		if err != nil || st.LastPromptSend == nil || st.LastPromptSend.GoalForm != want {
+			t.Fatalf("send %d: %+v err=%v, want goal form %s", i+1, st.LastPromptSend, err, want)
+		}
+		wantConversation := ""
+		if i > 0 {
+			wantConversation = prompt.ConversationHash(superviseAGYSession)
+		}
+		if st.GoalCopy == nil || st.GoalCopy.Conversation != wantConversation {
+			t.Fatalf("send %d: goal copy=%+v, want conversation %q", i+1, st.GoalCopy, wantConversation)
+		}
+	}
+	if err := os.Remove(filepath.Join(w.targetDir, "acp-session.json")); err != nil {
+		t.Fatal(err)
+	}
+	if key, known := w.newRunner(t).ConversationKey(); key != "" || !known {
+		t.Fatalf("no saved conversation: key=%q known=%v", key, known)
+	}
+	st, err := state.Load(w.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form, reason := prompt.ChooseGoalForm(prompt.GoalFacts{Last: st.GoalCopy, Target: "primary", ConversationKnown: true,
+		GoalID: st.GoalCopy.GoalID, GoalRevision: st.GoalCopy.GoalRevision, Now: at.Add(30 * time.Minute)})
+	if form != prompt.GoalFull || reason != prompt.GoalReasonNewConversation {
+		t.Fatalf("after the saved conversation is gone: form=%s reason=%s", form, reason)
 	}
 }
 
@@ -536,6 +588,30 @@ func TestAntigravityPrivateMinus32003WithoutQuotaDoesNotHandOff(t *testing.T) {
 	obs := w.waitNotRunning(t)
 	if obs.ErrorClass != decide.ErrUnknown || !obs.ResetsAt.IsZero() || obs.ResetUnknown {
 		t.Fatalf("-32003 from an agent that did not advertise quota was read as a limit: %+v", obs)
+	}
+	res, err := w.tick(t, at.Add(time.Minute))
+	if err != nil || res.Action == string(decide.Handoff) || res.Target != "primary" {
+		t.Fatalf("tick 2 moved the work: %+v %v", res, err)
+	}
+	for id, fb := range w.adapters {
+		if id != "primary" && fb != nil && len(fb.sent) != 0 {
+			t.Fatalf("%s received a brief", id)
+		}
+	}
+	w.waitNotRunning(t)
+}
+
+func TestAntigravitySignedOutTurnDoesNotHandOff(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.probeOK["claude-other"], w.probeOK["codex-main"] = true, true
+	w.setMode(t, "signed_out")
+	at := time.Now().UTC().Truncate(time.Second)
+	if res, err := w.tick(t, at); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 1: %+v %v", res, err)
+	}
+	obs := w.waitNotRunning(t)
+	if obs.ErrorClass != decide.ErrUnknown || obs.Evidence.Source != "antigravity_acp" || obs.Evidence.Code != "unauthenticated" || !obs.ResetsAt.IsZero() || obs.ResetUnknown {
+		t.Fatalf("a sign-in error was not shown as unknown with its evidence: %+v", obs)
 	}
 	res, err := w.tick(t, at.Add(time.Minute))
 	if err != nil || res.Action == string(decide.Handoff) || res.Target != "primary" {
