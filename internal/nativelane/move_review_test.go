@@ -316,3 +316,21 @@ func TestMoveIdentityAloneNeverGrantsPermission(t *testing.T) {
 		}
 	}
 }
+
+func TestMoveRecentLimitKeepsOriginalLoginUntilSettled(t *testing.T) {
+	f, l, _, r, now := moveFixture(t)
+	l.State, l.Limit, l.ErrorClass, l.SettledAt = Running, nil, "", nil
+	for _, login := range []string{l.MoveLogin, ""} {
+		l.MoveLogin = login
+		f.Lanes[0] = l
+		current := config.Agent{Adapter: "claude", Claude: &config.Claude{Env: map[string]string{"CLAUDE_CONFIG_DIR": "/example/other"}}}
+		got := f.WithRecentLimits(t.TempDir(), func(string) (config.Agent, bool) { return current, true }, now)
+		if got.Lanes[0].Limit != nil {
+			t.Fatal("missing turn counted")
+		}
+		got = f.WithRecentLimits(r.StateDir, func(string) (config.Agent, bool) { return current, true }, now)
+		if got.Lanes[0].Limit == nil || !got.Lanes[0].Limit.AllModels || got.Lanes[0].MoveLogin != login || f.Lanes[0].Limit != nil {
+			t.Fatal("lost scope or assigned current login")
+		}
+	}
+}
