@@ -164,7 +164,7 @@ type LaneStopper interface {
 	LaneRoot() string
 	LaneChildren(ctx context.Context, parent string, max int) (kids []LaneInfo, notChecked int, err error)
 	StopLane(ctx context.Context, id string) error
-	CancelLaneRetry(ctx context.Context, id string) (cancelled bool, err error)
+	CancelLaneRetry(ctx context.Context, id string) (decide.RetryOwner, error)
 	DeleteLaneQueue(ctx context.Context, id string) (deleted int, err error)
 }
 
