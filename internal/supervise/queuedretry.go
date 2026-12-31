@@ -25,7 +25,7 @@ func (t *tick) onlyRetryQueued(a adapter.Adapter, in decide.Input) bool {
 	case err != nil:
 		t.warn("what BB has queued could not be read, so the loop waits for it: %v", err)
 		return false
-	case own.Owner == decide.RetryUndelivered:
+	case own.Owner.NeverDelivered():
 		t.warn("a message that was never delivered is queued on the conversation; it is kept, and the loop waits for it")
 		return false
 	case !own.Only() || !decide.RetryFarEnough(in.Failover, own.SendAt.Sub(t.now)):
@@ -50,7 +50,7 @@ func (t *tick) undeliveredQueued(a adapter.Adapter) (undelivered, unread bool) {
 	if errors.As(err, new(adapter.ErrUnsupported)) {
 		return false, false
 	}
-	return err == nil && own.Owner == decide.RetryUndelivered, err != nil
+	return err == nil && own.Owner.NeverDelivered(), err != nil
 }
 
 func (t *tick) releaseAttempts(id string) decide.BriefAttempts {

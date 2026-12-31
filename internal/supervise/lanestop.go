@@ -132,6 +132,11 @@ func (t *tick) stopLanes(a adapter.Adapter) {
 				rec.RetriesCancelled++
 			case err == nil && owner == decide.RetryUndelivered:
 				rec.UndeliveredKept++
+			case err == nil && owner == decide.RetrySuperseded:
+				rec.SupersededKept++
+			case err == nil && owner == decide.RetryAbsent:
+				rec.OtherQueuedKept++
+			case err == nil && owner == decide.RetryGone:
 			case errors.As(err, new(adapter.ErrUnsupported)):
 				rec.QueuedNotCancelled++
 				if !warnedCancel {
@@ -416,10 +421,16 @@ func (t *tick) reportLaneStop(rec *state.LaneStop) {
 			text += " [" + strings.Join(classes, ", ") + "]"
 		}
 		if rec.QueuedNotCancelled > 0 {
-			text += fmt.Sprintf("; %d queued retry(s) were not cancelled", rec.QueuedNotCancelled)
+			text += fmt.Sprintf("; %d queued retry(s) were not cancelled; "+LaneMayStartAgain, rec.QueuedNotCancelled)
 		}
 		if rec.UndeliveredKept > 0 {
-			text += fmt.Sprintf("; %d message(s) that were never delivered were kept", rec.UndeliveredKept)
+			text += fmt.Sprintf("; %d message(s) that were never delivered were kept; "+LaneMayStartAgain, rec.UndeliveredKept)
+		}
+		if rec.SupersededKept > 0 {
+			text += fmt.Sprintf("; %d message(s) that were never delivered were kept; "+BBNeverSendsIt, rec.SupersededKept)
+		}
+		if rec.OtherQueuedKept > 0 {
+			text += fmt.Sprintf("; %d stopped lane(s) still have messages queued that are not retries; BB may run them", rec.OtherQueuedKept)
 		}
 		if rec.ListingsUnread > 0 {
 			text += fmt.Sprintf("; %d listing(s) could not be read in %d checks, so nothing below them was checked", rec.ListingsUnread, state.LaneStopListingTries)
@@ -427,10 +438,15 @@ func (t *tick) reportLaneStop(rec *state.LaneStop) {
 	}
 	lanes := map[string]any{"outcome": rec.Outcome, "stopped": rec.Stopped, "alreadyIdle": rec.AlreadyIdle, "otherLoop": rec.OtherLoop,
 		"failed": rec.Failed, "notChecked": rec.NotChecked, "notCheckedAtLeast": rec.NotCheckedAtLeast,
-		"retriesCancelled": rec.RetriesCancelled, "queuedNotCancelled": rec.QueuedNotCancelled, "undeliveredKept": rec.UndeliveredKept, "dequeued": rec.Dequeued, "queuedDeleted": rec.QueuedDeleted, "notStarted": rec.NotStarted, "queuedKept": rec.QueuedKept}
+		"retriesCancelled": rec.RetriesCancelled, "queuedNotCancelled": rec.QueuedNotCancelled, "undeliveredKept": rec.UndeliveredKept, "supersededKept": rec.SupersededKept, "otherQueuedKept": rec.OtherQueuedKept, "dequeued": rec.Dequeued, "queuedDeleted": rec.QueuedDeleted, "notStarted": rec.NotStarted, "queuedKept": rec.QueuedKept}
 	lanes["listingsUnread"] = rec.ListingsUnread
 	t.report("stop", text, map[string]any{"target": t.res.Target, "parent": rec.Parent, "lanes": lanes})
 }
+
+const (
+	LaneMayStartAgain = "BB may still send them at their time, which starts the lane again; delete them in BB to prevent that"
+	BBNeverSendsIt    = "a newer turn overtook them, so BB never sends them by itself; send or delete them in BB"
+)
 
 type LaneCount struct {
 	Applicable  bool

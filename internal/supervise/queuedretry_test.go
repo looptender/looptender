@@ -387,6 +387,7 @@ func TestAMessageNeverDeliveredEndsInAHoldWithoutAReset(t *testing.T) {
 		held     time.Duration
 	}{
 		"never delivered":               {decide.RetryUndelivered, 1, true, -1, patience},
+		"overtaken by a newer turn":     {decide.RetrySuperseded, 1, true, -1, patience},
 		"never delivered, no fallback":  {decide.RetryUndelivered, 1, false, -1, patience},
 		"never delivered, and another":  {decide.RetryUndelivered, 2, true, -1, patience},
 		"one check could not read it":   {decide.RetryUndelivered, 1, true, 30 * time.Minute, patience + 10*time.Minute},

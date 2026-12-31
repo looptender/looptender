@@ -27,22 +27,28 @@ const (
 	RetryAbsent      RetryOwner = "absent"
 	RetryOwn         RetryOwner = "own"
 	RetryUndelivered RetryOwner = "undelivered"
+	RetrySuperseded  RetryOwner = "superseded"
+	RetryGone        RetryOwner = "gone"
 	RetryUnproven    RetryOwner = "unproven"
 )
 
+func (o RetryOwner) NeverDelivered() bool { return o == RetryUndelivered || o == RetrySuperseded }
+
 func OwnRetry(e RetryEvidence) (RetryOwner, QueuedRow) {
 	var retries []QueuedRow
-	undelivered := false
+	superseded := false
 	for _, r := range e.Rows {
 		if r.Retry {
 			retries = append(retries, r)
-			undelivered = undelivered || r.WaitingOn == "superseded"
+			superseded = superseded || r.WaitingOn == "superseded"
 		}
 	}
 	switch {
 	case len(retries) == 0:
 		return RetryAbsent, QueuedRow{}
-	case undelivered || e.AcceptanceKnown && !e.InputAccepted:
+	case superseded && len(retries) == 1:
+		return RetrySuperseded, QueuedRow{}
+	case superseded || e.AcceptanceKnown && !e.InputAccepted:
 		return RetryUndelivered, QueuedRow{}
 	case len(retries) > 1 || !e.AcceptanceKnown:
 		return RetryUnproven, QueuedRow{}
