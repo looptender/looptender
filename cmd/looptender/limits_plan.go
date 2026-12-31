@@ -931,7 +931,7 @@ func (w *limitsPlanWorld) steps(x limitPlanFacts) ([]limitPlanStep, []limitPlanS
 		if w.opts.identifiers {
 			s.RouteID = c.ID
 		}
-		s.Lanes = limitsStepLanes(x, c, s.Kind)
+		s.Lanes = limitsStepLanes(c, s.Kind, x.cur.Provider, x.cfg.Loop.Limits.MaxChildSuccessors, x.st.ChildSuccessorsCreated)
 		s.Check = w.check(x, c, row.skipped)
 		s.blocked = x.outlook.Skipped[c.ID].Reason
 		s.Reason = w.readiness(x, row, s)
@@ -1099,7 +1099,7 @@ func (w *limitsPlanWorld) readiness(x limitPlanFacts, row limitPlanRow, s limitP
 	return limitPlanLine{limitsReasonReady, "Ready; checked " + dockAgo(now, *s.Check.At) + "."}
 }
 
-func limitsStepLanes(x limitPlanFacts, c config.Candidate, kind string) limitPlanStepLanes {
+func limitsStepLanes(c config.Candidate, kind, now string, life, used int) limitPlanStepLanes {
 	switch {
 	case kind == limitsKindSame:
 		return limitPlanStepLanes{What: "stay", Text: "Lanes stay where they are, each on its own model and permission."}
@@ -1107,12 +1107,12 @@ func limitsStepLanes(x limitPlanFacts, c config.Candidate, kind string) limitPla
 		return limitPlanStepLanes{What: "stay", Text: "Lanes are not moved; one that reaches a limit holds for a person."}
 	case !c.BB.ChildrenFollow():
 		return limitPlanStepLanes{What: "stay", Text: "Lanes stay with the earlier conversation."}
-	case c.Provider == x.cur.Provider || !c.BB.ReplacesChildren():
+	case c.Provider == now || !c.BB.ReplacesChildren():
 		return limitPlanStepLanes{What: "follow", Follow: true, Text: "Lanes are moved under the new conversation and keep their own model and permission."}
 	}
 	model, effort := c.BB.SuccessorModel()
 	permission := c.BB.SuccessorPermission()
-	atOnce, life, used := config.ChildSuccessorsPerRun, x.cfg.Loop.Limits.MaxChildSuccessors, x.st.ChildSuccessorsCreated
+	atOnce := config.ChildSuccessorsPerRun
 	l := limitPlanStepLanes{What: "replaced", Model: clip(model, dockMaxText), Effort: clip(effort, 40), Permission: permission, AtOnce: &atOnce, OverLife: &life, Used: &used,
 		Follow: true, OwnModel: c.BB.ChildModel != ""}
 	l.Text = fmt.Sprintf("Lanes stopped by the limit continue in new lanes on %s, with at most %s permission and never more than the lane had: up to %d for each move, and %d over the loop's life (%d used).",

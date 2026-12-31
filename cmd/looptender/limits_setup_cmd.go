@@ -241,15 +241,22 @@ func printLimitsPreview(w io.Writer, p limitsPreview, asDefault bool) {
 		default:
 			fmt.Fprintf(w, "\n  Before: %s\n  After:  %s", c.Before, c.After)
 		}
+		for _, change := range c.Changes {
+			fmt.Fprintf(w, "\n  %s", change)
+		}
 		if c.Text != "" {
 			fmt.Fprintf(w, "\n  %s", c.Text)
 		}
 		fmt.Fprintln(w)
 	}
 	if asDefault {
-		fmt.Fprintf(w, "\nDefault list\n  %s\n", p.Default.Text)
+		fmt.Fprintf(w, "\nDefault list\n  Before: %s\n  After:  %s\n", p.Default.Before, p.Default.After)
+		for _, change := range p.Default.Changes {
+			fmt.Fprintf(w, "  %s\n", change)
+		}
+		fmt.Fprintf(w, "  %s\n", p.Default.Text)
 		for _, c := range p.Default.Loops {
-			fmt.Fprintf(w, "  %s: %s\n", c.Title, c.Text)
+			fmt.Fprintf(w, "  %s: %s\n", c.Title, strings.Join(append([]string{c.Text}, c.Changes...), " "))
 		}
 	}
 	if len(p.Notes) > 0 {

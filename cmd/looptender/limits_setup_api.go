@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
@@ -54,6 +55,8 @@ type limitsCheck struct {
 	Loops         []string   `json:"loops"`
 	Requests      int        `json:"requests"`
 	Text          string     `json:"text"`
+
+	print string
 }
 
 func limitsError(w http.ResponseWriter, status int, code, text string) {
@@ -207,15 +210,27 @@ func limitsCheckLoops(registryDir string, keys []string) []limitsCheckLoop {
 	return out
 }
 
+func limitsCheckPrint(loops []limitsCheckLoop) string {
+	h := sha256.New()
+	for _, x := range loops {
+		if len(x.steps) > 0 {
+			steps, _ := json.Marshal(x.steps)
+			fmt.Fprintf(h, "%s\x00%s\x00", x.entry.ID, steps)
+		}
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
 func limitsCheckOf(registryDir string, keys []string) limitsCheck {
 	out := limitsCheck{Loops: []string{}}
-	provider := ""
-	for _, x := range limitsCheckLoops(registryDir, keys) {
+	provider, loops := "", limitsCheckLoops(registryDir, keys)
+	for _, x := range loops {
 		if len(x.steps) > 0 {
 			out.Loops, out.Requests = append(out.Loops, dockKey(x.entry.ID)), out.Requests+len(x.steps)
 			provider = studioProviderName(x.steps[0].Provider)
 		}
 	}
+	out.print = limitsCheckPrint(loops)
 	out.Text = fmt.Sprintf("Sends %d small real requests, one for each step. It uses a little of those accounts' usage.", out.Requests)
 	if out.Requests == 1 {
 		out.Text = "Sends 1 small real request to " + provider + ". It uses a little of that account's usage."
@@ -230,7 +245,7 @@ func (c *panelChanges) prepareLimitsCheck(w http.ResponseWriter, session string,
 		return
 	}
 	var ok bool
-	if out.Confirmation, out.ExpiresAt, ok = c.keepLimits(session, limitsFormCheck, &limitsReview{check: out.Loops}); !ok {
+	if out.Confirmation, out.ExpiresAt, ok = c.keepLimits(session, limitsFormCheck, &limitsReview{check: out.Loops, sent: out.print}); !ok {
 		limitsError(w, http.StatusServiceUnavailable, "unavailable", "A review could not be created. Nothing was sent.")
 		return
 	}
@@ -240,6 +255,10 @@ func (c *panelChanges) prepareLimitsCheck(w http.ResponseWriter, session string,
 
 func (c *panelChanges) confirmLimitsCheck(w http.ResponseWriter, review *limitsReview) {
 	loops := limitsCheckLoops(c.registry, review.check)
+	if limitsCheckPrint(loops) != review.sent {
+		limitsError(w, http.StatusConflict, "changed", "The steps changed since this review. Nothing was sent; review the check again.")
+		return
+	}
 	longest := time.Duration(0)
 	for _, x := range loops {
 		if x.cfg != nil && x.cfg.FallbackSet != nil {

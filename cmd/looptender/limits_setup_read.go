@@ -253,7 +253,7 @@ func (s *limitsSetup) read(ctx context.Context, o limitsPlanOptions, identifiers
 			case c.cfg.Loop.FollowsStandard():
 				row.List = "default"
 				if picked, ok := routes.forLoop(c.cfg.Loop); ok {
-					row.Steps = s.shownRoutes(picked, identifiers)
+					row.Steps = s.shownRoutes(limitsRoutesFor(c.cfg.Loop, picked), identifiers)
 				}
 			case c.cfg.Loop.Fallbacks != "":
 				row.List = "own"
@@ -318,23 +318,29 @@ func limitsShare(v float64) *float64 {
 }
 
 func (s *limitsSetup) shownRoutes(routes *config.Routes, identifiers bool) []limitsShownStep {
-	out, seen := []limitsShownStep{}, map[string]int{}
+	out := []limitsShownStep{}
 	for _, rt := range routes.Routes {
-		key := strings.ToLower(strings.Join([]string{rt.Provider, rt.Model, rt.Account}, "\x00"))
-		at, again := seen[key]
-		if !again {
-			at = len(out)
-			seen[key] = at
-			out = append(out, s.shown(limitsSetupStep{Provider: rt.Provider, Model: rt.Model, Effort: rt.Effort, Off: rt.Disabled, SwitchAt: limitsShare(rt.SwitchAt)}, rt.Account, identifiers))
-		}
+		step := limitsSetupStep{Provider: rt.Provider, Model: rt.Model, Effort: rt.Effort, Kind: rt.Enter, Off: rt.Disabled, SwitchAt: limitsShare(rt.SwitchAt)}
 		if rt.Enter == config.EnterNewConversation {
-			out[at].Permission = firstNonEmptyText(rt.PermissionMode, config.DefaultNewThreadPermission)
+			step.Permission = firstNonEmptyText(rt.PermissionMode, config.DefaultNewThreadPermission)
 			if rt.ChildModel != "" {
-				out[at].Lanes = &limitsSetupLanes{Model: rt.ChildModel, Effort: rt.ChildReasoning}
+				step.Lanes = &limitsSetupLanes{Model: rt.ChildModel, Effort: rt.ChildReasoning}
 			}
 		}
+		out = append(out, s.shown(step, rt.Account, identifiers))
 	}
 	return out
+}
+
+func limitsRoutesFor(l config.Loop, routes *config.Routes) *config.Routes {
+	out := *routes
+	out.Routes = slices.DeleteFunc(slices.Clone(routes.Routes), func(rt config.Route) bool {
+		if l.BB == nil {
+			return rt.Enter != config.EnterHeadless
+		}
+		return rt.Enter == config.EnterHeadless || rt.Enter == config.EnterSameConversation && rt.Provider != l.Provider
+	})
+	return &out
 }
 
 func (s *limitsSetup) shownCandidate(c *limitsLoopChange, x config.Candidate, now string, identifiers bool) limitsShownStep {

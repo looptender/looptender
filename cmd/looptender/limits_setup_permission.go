@@ -48,11 +48,18 @@ func limitsPermissionWord(a config.Agent) string {
 	return ""
 }
 
+func (c *limitsLoopChange) thread() string {
+	if c.active.BB.Thread == "" && c.active.BB.NewThread {
+		return c.st.NewThreads[c.active.ID].Thread
+	}
+	return c.active.BB.Thread
+}
+
 func (s *limitsSetup) permissionNow(c *limitsLoopChange) string {
 	if c.active.BB == nil {
 		return limitsPermissionWord(c.active.Agent)
 	}
-	thread := c.active.BB.Thread
+	thread := c.thread()
 	if word, ok := s.permissions[thread]; ok {
 		return word
 	}
@@ -95,14 +102,14 @@ func (s *limitsSetup) readPermissions(loops []*limitsLoopChange) {
 	type read struct{ thread, word string }
 	threads := map[string]string{}
 	for _, c := range loops {
-		if c.active.BB == nil || c.active.BB.Thread == "" {
+		if c.active.BB == nil || c.thread() == "" {
 			continue
 		}
-		if _, known := s.permissions[c.active.BB.Thread]; known {
+		if _, known := s.permissions[c.thread()]; known {
 			continue
 		}
 		if cli, err := bbCLI(c.cfg, s.lookPath); err == nil {
-			threads[c.active.BB.Thread] = cli
+			threads[c.thread()] = cli
 		}
 	}
 	done, slots := make(chan read, len(threads)), make(chan struct{}, limitsCheckAtOnce)
