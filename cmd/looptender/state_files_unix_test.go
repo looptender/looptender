@@ -243,12 +243,3 @@ func TestARecordFarOverTheLimitIsNotRead(t *testing.T) {
 		})
 	}
 }
-
-func keptOutside(t *testing.T, path string) bool {
-	t.Helper()
-	h, _, err := loadSavedHold(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return h != nil && (h.Stop || h.Paused)
-}
