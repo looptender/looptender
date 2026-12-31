@@ -16,7 +16,7 @@ var errProviderUsageUnavailable = errors.New("usage_unavailable")
 
 var usageProviders = map[string]string{"claude-code": "claude-code", "codex": "codex", "cursor": "acp-grok"}
 
-func (a *Adapter) ProviderUsage(ctx context.Context, provider string) ([]decide.UsageWindow, error) {
+func (a *Adapter) ProviderUsage(ctx context.Context, provider, model string) ([]decide.UsageWindow, error) {
 	name := usageProviders[provider]
 	if name == "" {
 		return nil, errors.New("unsupported_provider")
@@ -28,14 +28,15 @@ func (a *Adapter) ProviderUsage(ctx context.Context, provider string) ([]decide.
 	if err != nil || len(out) > maxProviderUsageOutput {
 		return nil, errProviderUsageUnavailable
 	}
-	return parseProviderUsage(out, name)
+	return parseProviderUsage(out, name, model)
 }
 
-func parseProviderUsage(out []byte, name string) ([]decide.UsageWindow, error) {
+func parseProviderUsage(out []byte, name, model string) ([]decide.UsageWindow, error) {
 	var body map[string]json.RawMessage
 	var usage struct {
 		Windows []struct {
 			Label       string    `json:"label"`
+			Model       string    `json:"model"`
 			UsedPercent *float64  `json:"usedPercent"`
 			ResetsAt    time.Time `json:"resetsAt"`
 		} `json:"windows"`
@@ -49,7 +50,14 @@ func parseProviderUsage(out []byte, name string) ([]decide.UsageWindow, error) {
 		if label == "" || w.UsedPercent == nil || math.IsNaN(*w.UsedPercent) || *w.UsedPercent < 0 || *w.UsedPercent > 100 || w.ResetsAt.IsZero() {
 			continue
 		}
-		windows = append(windows, decide.UsageWindow{Name: label, Model: decide.ModelInWindowName(label), UsedPercent: *w.UsedPercent, ResetsAt: w.ResetsAt.UTC()})
+		applies, all := decide.WindowCovers(label, model)
+		if w.Model != "" {
+			applies, all = decide.WindowCovers(w.Model, model)
+		}
+		if !applies {
+			continue
+		}
+		windows = append(windows, decide.UsageWindow{Name: label, AllModels: all, UsedPercent: *w.UsedPercent, ResetsAt: w.ResetsAt.UTC()})
 	}
 	if len(windows) == 0 {
 		return nil, errors.New("no_windows")

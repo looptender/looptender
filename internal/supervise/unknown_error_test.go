@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
@@ -41,6 +42,9 @@ func (u *routeUsageFake) tick(t *testing.T, w *world, now time.Time) Result {
 func unfamiliarWorld(t *testing.T) (*world, *fakeAdapter) {
 	t.Helper()
 	w, p := declinedWorld(t, decide.ErrUnknown)
+	if err := state.SaveUnfamiliarTry(w.dir, decide.UnfamiliarTry{Target: state.Primary, Error: errorTurnKey("\x00example_new_code"), Since: t0.Add(-time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
 	w.cfg.Loop.Errors.MaxReprompts = 3
 	p.obs.ErrorTurn = "thr_example/turn-1"
 	p.obs.Unfamiliar = decide.UnfamiliarError{Code: "example_new_code"}
@@ -135,7 +139,7 @@ func TestTheQuestionOffersALimitOnlyWhenThatCouldHelp(t *testing.T) {
 }
 
 func TestUsageAfterAnErrorIsReadAtMostOnceAnHour(t *testing.T) {
-	w, _ := unfamiliarWorld(t)
+	w, p := unfamiliarWorld(t)
 	u := &routeUsageFake{windows: []decide.UsageWindow{{Name: "five_hour", UsedPercent: 20, ResetsAt: t0.Add(48 * time.Hour)}}}
 	ask := func(at time.Time) {
 		t.Helper()
@@ -145,6 +149,9 @@ func TestUsageAfterAnErrorIsReadAtMostOnceAnHour(t *testing.T) {
 		}
 		f.Reprompts = 1
 		if err := state.Save(w.dir, f); err != nil {
+			t.Fatal(err)
+		}
+		if err := state.SaveUnfamiliarTry(w.dir, decide.UnfamiliarTry{Target: state.Primary, Error: errorTurnKey("\x00example_new_code"), Since: t0.Add(-time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		resume(t, w)
@@ -161,9 +168,14 @@ func TestUsageAfterAnErrorIsReadAtMostOnceAnHour(t *testing.T) {
 	if u.reads != 2 {
 		t.Fatalf("reads=%d", u.reads)
 	}
+	p.obs.TurnModel = "claude-example-small"
+	ask(t0.Add(62 * time.Minute))
+	if u.reads != 3 {
+		t.Fatalf("another model's reading was shown: reads=%d", u.reads)
+	}
 	u.off = true
 	ask(t0.Add(3 * time.Hour))
-	if u.reads != 2 || openQuestion(t, w).Said("usage_not_read") != "usage_reads_off" {
+	if u.reads != 3 || openQuestion(t, w).Said("usage_not_read") != "usage_reads_off" {
 		t.Fatalf("reads=%d %+v", u.reads, openQuestion(t, w))
 	}
 }
@@ -174,7 +186,7 @@ func answerLimit(t *testing.T, w *world, at time.Time) {
 	if q == nil {
 		t.Fatal("no question")
 	}
-	if err := state.SaveLimitAnswer(w.dir, state.LimitAnswer{Question: q.ID, Target: q.Said("route"), Turn: q.Said("error_turn"), At: at}); err != nil {
+	if err := state.SaveLimitAnswer(w.dir, state.LimitAnswer{Question: q.ID, Target: q.Said("route"), Turn: q.Said("error_turn"), At: at, Error: state.ErrorSaid{Category: q.Said("error_category"), Code: q.Said("error_code"), HTTPStatus: q.Said("http_status"), ExitCode: q.Said("exit_code")}}); err != nil {
 		t.Fatal(err)
 	}
 	resume(t, w)
@@ -201,7 +213,12 @@ func TestAnAnswerNeverCoversAnythingElse(t *testing.T) {
 		return func(w *world, _ *fakeAdapter) { _, _ = control.Update(w.dir, set) }
 	}
 	for name, change := range map[string]func(*world, *fakeAdapter){
-		"another turn":  func(_ *world, p *fakeAdapter) { p.obs.ErrorTurn = "thr_example/turn-2" },
+		"another turn":     func(_ *world, p *fakeAdapter) { p.obs.ErrorTurn = "thr_example/turn-2" },
+		"another code":     func(_ *world, p *fakeAdapter) { p.obs.Unfamiliar.Code = "disk_full" },
+		"another category": func(_ *world, p *fakeAdapter) { p.obs.Unfamiliar.Category = "example-new" },
+		"another status": func(_ *world, p *fakeAdapter) {
+			p.obs.Evidence = evidence.Clean(evidence.Detail{Source: "bb_provider_error", Code: "example_new_code", HTTPStatus: evidence.Number(400)})
+		},
 		"a refusal":     func(_ *world, p *fakeAdapter) { p.obs.ErrorClass = decide.ErrRefused },
 		"a restriction": func(_ *world, p *fakeAdapter) { p.obs.ErrorClass = decide.ErrRestricted },
 		"a pause":       gate(func(f *control.File) { f.Paused = true }),
@@ -247,5 +264,198 @@ func TestDamagedUnknownErrorRecordsMoveNothingAndAreKept(t *testing.T) {
 		if b, err := os.ReadFile(filepath.Join(w.dir, name)); err != nil || string(b) != "{damaged" {
 			t.Errorf("%s was replaced: %q %v", name, b, err)
 		}
+	}
+}
+
+func TestTheOneTryWaitsOutTheSpacingAndIsTheErrorsOwn(t *testing.T) {
+	w, p := unfamiliarWorld(t)
+	if err := state.DropUnfamiliarTry(w.dir); err != nil {
+		t.Fatal(err)
+	}
+	u := &routeUsageFake{}
+	named, code := p.obs, p.obs.Unfamiliar
+	p.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrNetwork, ErrorTurn: "thr_example/turn-0"}
+	w.cfg.Loop.Errors.FailoverOn = nil
+	for i := range 3 {
+		if res := u.tick(t, w, t0.Add(time.Duration(i)*time.Hour)); res.Action != "reprompt" {
+			t.Fatalf("network try %d: %+v", i+1, res)
+		}
+	}
+	p.obs = named
+	at := t0.Add(5 * time.Hour)
+	if res := u.tick(t, w, at); res.Action != "none" || len(p.sent) != 3 {
+		t.Fatalf("sent at once: %+v", res)
+	}
+	p.obs.Unfamiliar = decide.UnfamiliarError{Code: adapter.CodeNotRead}
+	if res := u.tick(t, w, at.Add(9*time.Minute)); res.Action != "none" || len(p.sent) != 3 {
+		t.Fatalf("before the spacing: %+v", res)
+	}
+	p.obs.Unfamiliar = code
+	if res := u.tick(t, w, at.Add(10*time.Minute)); res.Action != "reprompt" || len(p.sent) != 4 {
+		t.Fatalf("no try of its own: %+v", res)
+	}
+	if b, err := os.ReadFile(filepath.Join(w.dir, state.UnfamiliarTryName)); err != nil || strings.Contains(string(b), "example_new_code") {
+		t.Fatalf("the code was kept: %s %v", b, err)
+	}
+	if res := u.tick(t, w, at.Add(time.Hour)); res.Action != "await_user" || len(p.sent) != 4 {
+		t.Fatalf("%+v", res)
+	}
+	resume(t, w)
+	p.obs = decide.Observation{State: decide.Idle}
+	u.tick(t, w, at.Add(2*time.Hour))
+	if rec, err := state.LoadUnfamiliarTry(w.dir); rec != nil || err != nil {
+		t.Fatalf("the record outlived the episode: %+v %v", rec, err)
+	}
+}
+
+func TestADamagedTryRecordCountsEveryReprompt(t *testing.T) {
+	w, p := unfamiliarWorld(t)
+	path := filepath.Join(w.dir, state.UnfamiliarTryName)
+	if err := os.WriteFile(path, []byte("{damaged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u := &routeUsageFake{}
+	if res := u.tick(t, w, t0); res.Action != "reprompt" || len(res.Warnings) == 0 {
+		t.Fatalf("%+v", res)
+	}
+	if res := u.tick(t, w, t0.Add(time.Hour)); res.Action != "await_user" || len(p.sent) != 1 {
+		t.Fatalf("%+v", res)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "{damaged" {
+		t.Fatalf("%q %v", b, err)
+	}
+}
+
+func TestAnAnswerWithNothingToGoToWaitsForTheShownReset(t *testing.T) {
+	w, p := unfamiliarWorld(t)
+	w.cfg.Loop.Errors.FailoverOn = nil
+	u := &routeUsageFake{}
+	u.tick(t, w, t0)
+	u.tick(t, w, t0.Add(time.Hour))
+	reset := t0.Add(5 * time.Hour)
+	q := openQuestion(t, w)
+	a := state.LimitAnswer{Question: q.ID, Target: q.Said("route"), Turn: q.Said("error_turn"), At: t0.Add(2 * time.Hour), ResetsAt: reset, Window: "five_hour", AllModels: true, Error: state.ErrorSaid{Code: "example_new_code", HTTPStatus: "429"}}
+	if err := state.SaveLimitAnswer(w.dir, a); err != nil {
+		t.Fatal(err)
+	}
+	resume(t, w)
+	f, _ := state.Load(w.dir)
+	f.Reprompts, f.LastRepromptAt = 0, time.Time{}
+	if err := state.Save(w.dir, f); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.StartUnfamiliarTryOver(w.dir); err != nil {
+		t.Fatal(err)
+	}
+	res := u.tick(t, w, t0.Add(3*time.Hour))
+	if res.Action != "none" || !res.LimitAnswered || res.ResetsAt == nil || !res.ResetsAt.Equal(reset) || len(p.sent) != 1 {
+		t.Fatalf("%+v", res)
+	}
+	if latest, others, err := state.LoadUsageLimits(w.dir); latest != nil || len(others) != 0 || err != nil {
+		t.Fatalf("a person's answer was recorded as a limit the provider reported: %+v %+v %v", latest, others, err)
+	}
+	res = u.tick(t, w, reset)
+	if res.LimitAnswered || res.Action != "reprompt" || len(p.sent) != 2 {
+		t.Fatalf("at the reset: %+v", res)
+	}
+	if left, err := state.LoadLimitAnswer(w.dir); left != nil || err != nil {
+		t.Fatalf("%+v %v", left, err)
+	}
+}
+
+func TestTheAnswerIsNotOfferedForANewThreadOnly(t *testing.T) {
+	w, _ := unfamiliarWorld(t)
+	u := &routeUsageFake{}
+	w.cfg.FallbackSet.Candidates = []config.Candidate{{ID: "example-new", Agent: config.Agent{Adapter: "bb", BB: &config.BB{NewThread: true}}}}
+	u.tick(t, w, t0)
+	u.tick(t, w, t0.Add(time.Hour))
+	if q := openQuestion(t, w); q == nil || answers(q) != "try_again,leave_held" {
+		t.Fatalf("%+v", q)
+	}
+}
+
+func TestAMeteredRouteIsNotRead(t *testing.T) {
+	w, _ := unfamiliarWorld(t)
+	u := &routeUsageFake{windows: []decide.UsageWindow{{Name: "five_hour", UsedPercent: 100, ResetsAt: t0.Add(5 * time.Hour)}}}
+	x := &tick{ctx: t.Context(), loop: w.cfg.Loop, now: t0, opts: Options{UsageReadsOff: func(string) bool { return false }, RouteUsage: func(context.Context, config.Agent, string) ([]decide.UsageWindow, error) {
+		u.reads++
+		return u.windows, nil
+	}}}
+	if _, err := x.routeUsage(nil, config.Agent{Adapter: "claude", Billing: "metered", Claude: &config.Claude{}}, ""); err == nil || err.Error() != "metered_route" || u.reads != 0 {
+		t.Fatalf("%v reads=%d", err, u.reads)
+	}
+}
+
+func TestAnAnswerStepsTheModelDown(t *testing.T) {
+	reset := t0.Add(48 * time.Hour)
+	for name, c := range map[string]struct {
+		answer  bool
+		model   string
+		window  decide.UsageWindow
+		noReset bool
+		steps   bool
+	}{
+		"below 99%":                       {true, largeModel, decide.UsageWindow{Name: "five_hour", AllModels: true, UsedPercent: 40, ResetsAt: reset}, true, true},
+		"this model's window is full":     {true, largeModel, decide.UsageWindow{Name: "seven_day_example", UsedPercent: 100, ResetsAt: reset}, false, true},
+		"a window for all models is full": {true, largeModel, decide.UsageWindow{Name: "Weekly limit", AllModels: true, UsedPercent: 100, ResetsAt: reset}, false, false},
+		"no weaker model":                 {false, smallModel, decide.UsageWindow{Name: "five_hour", AllModels: true, UsedPercent: 40, ResetsAt: reset}, true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, s := noResetWorld(t, true)
+			s.obs = decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, TurnModel: c.model, ErrorTurn: "turn-1", Unfamiliar: decide.UnfamiliarError{Code: "example_new_code"}}
+			tick := func(now time.Time) Result {
+				t.Helper()
+				o := w.opts(now)
+				o.NewAdapter = func(config.Agent, string, string) (adapter.Adapter, error) { return s, nil }
+				o.UsageReadsOff = func(string) bool { return false }
+				o.RouteUsage = func(context.Context, config.Agent, string) ([]decide.UsageWindow, error) {
+					return []decide.UsageWindow{c.window}, nil
+				}
+				res, err := Tick(context.Background(), w.cfg, o)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return res
+			}
+			tick(t0)
+			tick(t0.Add(10 * time.Minute))
+			if res := tick(t0.Add(time.Hour)); res.Action != "await_user" || len(s.sent)+s.retries != 1 || len(s.models) != 0 {
+				t.Fatalf("%+v", res)
+			}
+			q := openQuestion(t, w)
+			if q.Offers(control.AnswerAsLimit) != c.answer {
+				t.Fatalf("%+v", q.Options)
+			}
+			if !c.answer {
+				return
+			}
+			a := state.LimitAnswer{Question: q.ID, Target: q.Said("route"), Turn: q.Said("error_turn"), At: t0.Add(2 * time.Hour), Error: state.ErrorSaid{Code: "example_new_code"}}
+			if !c.noReset {
+				a.ResetsAt, a.Window, a.AllModels = reset, q.Said("usage_window"), q.Said("usage_all_models") == "true"
+			}
+			if err := state.SaveLimitAnswer(w.dir, a); err != nil {
+				t.Fatal(err)
+			}
+			resume(t, w)
+			at := t0.Add(2*time.Hour + time.Minute)
+			res := tick(at)
+			if !c.steps {
+				if res.Action != "none" || len(s.models) != 0 || len(s.sent)+s.retries != 1 {
+					t.Fatalf("%+v %v", res, s.models)
+				}
+				return
+			}
+			if res.ModelStep != "stepped_down" || len(s.models) != 1 || s.models[0] != mediumModel || len(s.sent) != 1 || s.retries != 1 {
+				t.Fatalf("%+v %v", res, s.models)
+			}
+			rec, err := state.LoadModelStep(w.dir)
+			if err != nil || rec == nil || rec.NoReset != c.noReset || !c.noReset && !rec.ResetsAt.Equal(reset) {
+				t.Fatalf("%+v %v", rec, err)
+			}
+			tick(at.Add(time.Minute))
+			if left, err := state.LoadLimitAnswer(w.dir); left != nil || err != nil {
+				t.Fatalf("the answer outlived the step: %+v %v", left, err)
+			}
+		})
 	}
 }

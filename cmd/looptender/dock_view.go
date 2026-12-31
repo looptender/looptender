@@ -1950,7 +1950,7 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 		n.Reason = "The last turn ended with an error Looptender does not know. " + st.UnknownError.usage()
 		n.Action = "Run looptender status to see what the error said. Resume tries again."
 		if slices.Contains(st.UnknownError.Answers, control.AnswerAsLimit) {
-			n.Action += " looptender resume --as-limit, from an ordinary terminal, treats it as a usage limit once."
+			n.Action += " The resume --as-limit command that status prints, run from an ordinary terminal, treats it as a usage limit once."
 		}
 	}
 	if hold != nil && !hold.At.IsZero() {

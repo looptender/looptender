@@ -16,15 +16,28 @@ const asLimitNotPerson = "treating an error as a limit is a person's step: it is
 
 var errNotAsLimit = errors.New("there is no open question about an unknown error that offers it")
 
-func answerAsLimit(stateDir string, f control.File, at time.Time) error {
+const unknownErrorNotPerson = "an open question about an error Looptender does not know is a person's to answer: resume it from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker in this process or any process that started it, or from Studio"
+
+func unknownErrorResume(f control.File, byPerson func() bool) error {
+	if f.Question != nil && f.Question.Kind == control.QuestionUnknownError && !byPerson() {
+		return errors.New(unknownErrorNotPerson)
+	}
+	return nil
+}
+
+func answerAsLimit(stateDir string, f control.File, question string, at time.Time) error {
 	q := f.Question
 	if q == nil || q.Kind != control.QuestionUnknownError || !q.Offers(control.AnswerAsLimit) {
 		return errNotAsLimit
 	}
-	a := state.LimitAnswer{Question: q.ID, Target: q.Said("route"), Turn: q.Said("error_turn"), At: at}
+	if q.ID != question {
+		return fmt.Errorf("the open question is %s, not %s; run looptender status and read it again", q.ID, question)
+	}
+	a := state.LimitAnswer{Question: q.ID, Target: q.Said("route"), Turn: q.Said("error_turn"), At: at,
+		Error: state.ErrorSaid{Category: q.Said("error_category"), Code: q.Said("error_code"), HTTPStatus: q.Said("http_status"), ExitCode: q.Said("exit_code")}}
 	if q.Said("looks_like_a_limit") == "true" {
 		if reset, err := time.Parse(time.RFC3339, q.Said("usage_resets_at")); err == nil && reset.After(at) {
-			a.ResetsAt = reset
+			a.ResetsAt, a.Window, a.AllModels = reset, q.Said("usage_window"), q.Said("usage_all_models") == "true"
 		}
 	}
 	return state.SaveLimitAnswer(stateDir, a)
@@ -100,7 +113,7 @@ func (s unknownErrorStatus) lines(config string) []string {
 	for _, a := range s.Answers {
 		switch a {
 		case control.AnswerAsLimit:
-			out = append(out, "treat it as a limit once: looptender resume --as-limit -c "+config)
+			out = append(out, "treat it as a limit once: looptender resume --as-limit "+s.Question+" -c "+config)
 		case control.AnswerTryAgain:
 			out = append(out, "try again: looptender resume -c "+config)
 		case control.AnswerLeaveHeld:

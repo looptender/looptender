@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -37,18 +38,18 @@ func TestResumeAsLimitRecordsOneAnswerAndPlainResumeDropsIt(t *testing.T) {
 	f, dir := awaitOnlyFixture(t)
 	asPerson(t)
 	withReplyChain(t, false)
-	askUnknownError(t, dir, "")
+	question := askUnknownError(t, dir, "").Question.ID
 	_, out, _ := f.run("status")
-	for _, want := range []string{"does not know the error that ended the last turn on primary", "code example_new_code", "100% used in the seven_day window", "It looks like a limit", "resume --as-limit -c ", "leave it held"} {
+	for _, want := range []string{"does not know the error that ended the last turn on primary", "code example_new_code", "100% used in the seven_day window", "It looks like a limit", "resume --as-limit " + question + " -c ", "leave it held"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("status lacks %q: %s", want, out)
 		}
 	}
-	if code, out, errs := f.run("resume", "--as-limit"); code != exitOK || !strings.Contains(out, "as a usage limit, once") {
+	if code, out, errs := f.run("resume", "--as-limit", question); code != exitOK || !strings.Contains(out, "as a usage limit, once") {
 		t.Fatalf("%d %s %s", code, out, errs)
 	}
 	a, err := state.LoadLimitAnswer(dir)
-	if err != nil || a == nil || a.Target != "primary" || a.Turn != "0011223344556677" || !a.ResetsAt.After(time.Now()) {
+	if err != nil || a == nil || a.Target != "primary" || a.Turn != "0011223344556677" || !a.ResetsAt.After(time.Now()) || a.Error != (state.ErrorSaid{Code: "example_new_code"}) || a.Window != "seven_day" {
 		t.Fatalf("%+v %v", a, err)
 	}
 	if c := loadControl(t, dir); c.AwaitingUser || c.Question != nil {
@@ -67,7 +68,7 @@ func TestResumeAsLimitIsRefused(t *testing.T) {
 	before := askUnknownError(t, dir, "")
 	refused := func(name string) {
 		t.Helper()
-		code, out, errs := f.run("resume", "--as-limit")
+		code, out, errs := f.run("resume", "--as-limit", before.Question.ID)
 		if code != exitFailed || strings.Contains(out, "once") {
 			t.Fatalf("%s: %d %s %s", name, code, out, errs)
 		}
@@ -81,6 +82,27 @@ func TestResumeAsLimitIsRefused(t *testing.T) {
 		withReplyChain(t, false)
 		t.Setenv(marker, "thr_example_owner")
 		refused(marker)
+		for _, args := range [][]string{{"resume"}, {"resume", "--keep-stop"}} {
+			if code, _, errs := f.run(args...); code != exitFailed || !strings.Contains(errs, "refused") {
+				t.Fatalf("%s: %v answered the question: %d %s", marker, args, code, errs)
+			}
+			unchanged(t, dir, before)
+		}
+	}
+	for name, owner := range map[string]string{"no recorded owner": "", "the owner, on another route": "thr_example_owner"} {
+		before = setControl(t, dir, func(c *control.File) {
+			c.Ownership = nil
+			if owner != "" {
+				c.Ownership = &control.Ownership{ThreadID: owner, Generation: 1}
+			}
+		})
+		asPerson(t)
+		withReplyChain(t, false)
+		t.Setenv("BB_THREAD_ID", "thr_example_owner")
+		if code, _, errs := f.run("resume"); code != exitFailed || !strings.Contains(errs, "a person's to answer") {
+			t.Fatalf("%s: %d %s", name, code, errs)
+		}
+		unchanged(t, dir, before)
 	}
 	asPerson(t)
 	withReplyChain(t, true)
@@ -88,11 +110,40 @@ func TestResumeAsLimitIsRefused(t *testing.T) {
 	withReplyChain(t, false)
 	before = askUnknownError(t, dir, "as_limit")
 	refused("a question that does not offer it")
+	before = askUnknownError(t, dir, "")
+	if code, _, errs := f.run("resume", "--as-limit", "q_00000000000000000000000000000000"); code != exitFailed || !strings.Contains(errs, before.Question.ID) {
+		t.Fatalf("an answer to another question: %d %s", code, errs)
+	}
+	unchanged(t, dir, before)
+	if code, _, _ := f.run("resume", "--as-limit", "yes"); code != exitUsage {
+		t.Fatalf("an answer without a question: %d", code)
+	}
+	id := before.Question.ID
 	before = setControl(t, dir, func(c *control.File) { c.Question = nil })
-	refused("no question")
-	if code, _, _ := f.run("pause", "--as-limit"); code != exitUsage {
+	if code, _, _ := f.run("resume", "--as-limit", id); code != exitFailed {
+		t.Fatalf("no question: %d", code)
+	}
+	unchanged(t, dir, before)
+	if code, _, _ := f.run("pause", "--as-limit", id); code != exitUsage {
 		t.Fatalf("pause took --as-limit: %d", code)
 	}
+}
+
+func TestARegisteredClientInAThreadCannotAnswerTheQuestion(t *testing.T) {
+	f := newResumeFixture(t)
+	withReplyChain(t, false)
+	before := askUnknownError(t, f.entry.StateDir, "")
+	if r, code := f.call("prepare-resume", "", false, nil); code == exitOK || r.Ticket != "" || !slices.Contains(r.Issues, "supervised_session") {
+		t.Fatalf("%d %+v", code, r)
+	}
+	before = setControl(t, f.entry.StateDir, func(c *control.File) { c.Question = nil })
+	ticket := f.prepare(t).Ticket
+	unchanged(t, f.entry.StateDir, before)
+	before = askUnknownError(t, f.entry.StateDir, "")
+	if _, code := f.call("resume", ticket, false, nil); code == exitOK {
+		t.Fatal("a ticket from before the question answered it")
+	}
+	unchanged(t, f.entry.StateDir, before)
 }
 
 func TestAgentUsageReadsTheRoutesOwnSignIn(t *testing.T) {
@@ -115,7 +166,7 @@ func TestAgentUsageReadsTheRoutesOwnSignIn(t *testing.T) {
 	if reason != "" || provider != "codex codex" || dir != "/example/codex" {
 		t.Fatalf("%s %s %s", reason, provider, dir)
 	}
-	if w := usageWindowsOf(details); len(w) != 1 || w[0].UsedPercent != 100 || w[0].ResetsAt.IsZero() {
+	if w := usageWindowsOf(details, "gpt-6-astra"); len(w) != 1 || !w[0].AllModels || w[0].UsedPercent != 100 || w[0].ResetsAt.IsZero() {
 		t.Fatalf("%+v", w)
 	}
 	if _, reason := agentUsage(t.Context(), config.Agent{Adapter: "process"}, read); reason != "unsupported_provider" {
@@ -126,8 +177,20 @@ func TestAgentUsageReadsTheRoutesOwnSignIn(t *testing.T) {
 func TestUsageWindowsLeaveOutAppsAndNameModels(t *testing.T) {
 	reset := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	meter := []accounts.QuotaMeter{{Name: "primary", UsedPercent: 100, ResetsAt: &reset}}
-	got := usageWindowsOf(&accounts.QuotaDetails{Buckets: []accounts.QuotaBucket{{Key: "seven_day_oauth_apps", Windows: meter}, {Key: "seven_day_opus", Windows: meter}, {Key: "five_hour", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 3}}}}})
-	if b, _ := json.Marshal(got); len(got) != 1 || got[0].Model != "opus" {
+	got := usageWindowsOf(&accounts.QuotaDetails{Buckets: []accounts.QuotaBucket{{Key: "seven_day_oauth_apps", Windows: meter}, {Key: "seven_day_opus", Windows: meter}, {Key: "five_hour", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 3}}}}}, "claude-opus-example")
+	if b, _ := json.Marshal(got); len(got) != 1 || got[0].Name != "seven_day_opus" || got[0].AllModels {
 		t.Fatalf("%s", b)
+	}
+	antigravity := &accounts.QuotaDetails{Buckets: []accounts.QuotaBucket{{Key: "gemini-weekly", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 12, ResetsAt: &reset}}}, {Key: "3p-weekly", Windows: meter}}}
+	for model, want := range map[string]string{"gemini-4-pro": "gemini-weekly", "claude-sonnet-example": "3p-weekly", "gpt-oss-example": "3p-weekly", "": ""} {
+		got := usageWindowsOf(antigravity, model)
+		if want == "" && len(got) == 0 || len(got) == 1 && got[0].Name == want && !got[0].AllModels {
+			continue
+		}
+		t.Errorf("%q: %+v", model, got)
+	}
+	codex := &accounts.QuotaDetails{Buckets: []accounts.QuotaBucket{{Key: "codex", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 12, ResetsAt: &reset}}}, {Key: "codex_example_small", Windows: meter}}}
+	if got := usageWindowsOf(codex, "gpt-6-astra"); len(got) != 1 || got[0].UsedPercent != 12 {
+		t.Errorf("another Codex model's limit was read: %+v", got)
 	}
 }

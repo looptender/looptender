@@ -332,6 +332,7 @@ type tick struct {
 	accountHoldsErr          error
 	refusedAccount           string
 	limitAnswered            bool
+	answerForAllModels       bool
 }
 
 func (t *tick) warn(format string, a ...any) {
@@ -1008,6 +1009,7 @@ func (t *tick) run() error {
 		t.st.HandoffBriefs = nil
 		t.st.ClearDeferrals()
 		t.endTurnEpisode()
+		t.endUnfamiliarTry()
 	}
 	if obs.State == decide.Error {
 		t.turnWorked(obs)
@@ -1052,6 +1054,7 @@ func (t *tick) run() error {
 		ObservedWake:    t.observedWake(),
 	}
 	in.MeteredTurn, in.MeteredMove = t.meteredGate(target), t.meteredMove(summary)
+	in.UnfamiliarTried, in.UnfamiliarFor = t.unfamiliarTry(target, obs)
 	in.SpendAcknowledged = t.spendAcknowledged(a, obs)
 	in.AssignmentReady = t.assignmentObservation(a, obs)
 	in.UsageWarning = t.usageWatchObservation()
@@ -1159,7 +1162,7 @@ func (t *tick) run() error {
 	in.UnannouncedLanes, in.LaneNoticeAttempts, in.MaxLaneNotices = len(t.nativeLanes.Unannounced), t.nativeLanes.NoticeAttempts, loop.Errors.MaxReprompts
 	t.decisionInput = in
 	d := t.decide("normal", in)
-	if d.Action == decide.AwaitUser && obs.State == decide.Error && !decide.Declined(obs.ErrorClass) && in.Reprompts >= decide.RepromptLimit(obs, in.MaxReprompts) && t.st.UnconfirmedReprompts > 0 {
+	if d.Action == decide.AwaitUser && obs.State == decide.Error && !decide.Declined(obs.ErrorClass) && decide.RepromptsSpent(in) && t.st.UnconfirmedReprompts > 0 {
 		if decide.StoppedByTurnCap(obs) {
 			d.Reason += fmt.Sprintf("; %d re-prompts were recorded but could not be confirmed as sent", t.st.UnconfirmedReprompts)
 		} else {
@@ -2455,7 +2458,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 				t.warn("the question for this hold could not be raised: %v", err)
 				return
 			}
-			if usage != nil && !t.limitAnswerHelps(usage) {
+			if usage != nil && !t.limitAnswerHelps(a, usage) {
 				q.Options = slices.DeleteFunc(q.Options, func(o control.Option) bool { return o.ID == control.AnswerAsLimit })
 			}
 			if f.Question != nil {

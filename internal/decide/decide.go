@@ -142,6 +142,8 @@ type Input struct {
 
 	Reprompts         int
 	MaxReprompts      int
+	UnfamiliarTried   bool
+	UnfamiliarFor     time.Duration
 	SinceLastReprompt time.Duration
 	Backoff           time.Duration
 	BackoffKept       bool
@@ -882,7 +884,7 @@ func decideError(in Input) Decision {
 	if o.ErrorClass == ErrAuth {
 		return Decision{Action: AwaitUser, Reason: "auth error"}
 	}
-	if in.Reprompts >= RepromptLimit(o, in.MaxReprompts) {
+	if RepromptsSpent(in) {
 		if StoppedByTurnCap(o) {
 			return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: turnCapHoldReason(in)}
 		}
@@ -891,7 +893,7 @@ func decideError(in Input) Decision {
 	if o.ErrorClass == ErrRateLimit && in.NoResetWait > 0 {
 		return none(NoResetWaitReason)
 	}
-	if (in.Reprompts > 0 || in.BackoffKept) && in.SinceLastReprompt < in.Backoff {
+	if (in.Reprompts > 0 || in.BackoffKept) && in.SinceLastReprompt < in.Backoff || HasItsOwnReprompt(o) && in.UnfamiliarFor < in.Backoff {
 		return none("backing off after error")
 	}
 	if StoppedByTurnCap(o) {
