@@ -56,8 +56,20 @@ func limitsSharesOf(at float64) string {
 
 func limitsMovesEarly(at float64) bool { return at > 0 && at < 1 }
 
+func limitsWrittenEffort(a config.Agent) string {
+	effort := ""
+	if a.Codex != nil {
+		for _, arg := range limitsReadArgs(a.Codex.ExtraArgs, false) {
+			if key, value := arg.setting(); key == "model_reasoning_effort" {
+				effort = strings.Trim(value, `"' `)
+			}
+		}
+	}
+	return effort
+}
+
 func limitsViewOf(l config.Loop, x config.Candidate, step int) limitsView {
-	v := limitsView{id: x.ID, provider: x.Provider, model: x.Model(), effort: x.Agent.Effort(), account: x.Account, kind: limitsKind(x.Agent, l.Agent), switchAt: x.SwitchAt, off: x.Disabled, step: step}
+	v := limitsView{id: x.ID, provider: x.Provider, model: x.Model(), effort: firstNonEmptyText(x.Agent.Effort(), limitsWrittenEffort(x.Agent)), account: x.Account, kind: limitsKind(x.Agent, l.Agent), switchAt: x.SwitchAt, off: x.Disabled, step: step}
 	if v.kind != limitsKindSame {
 		v.permission = limitsPermissionText(x.Agent)
 	}

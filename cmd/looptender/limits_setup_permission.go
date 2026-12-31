@@ -123,6 +123,52 @@ func limitsOnlyReads(a config.Agent) bool {
 	return a.Claude != nil && claudePermissionMode(*a.Claude) == "plan" || a.Codex != nil && limitsPermissionWord(a) == "" && limitsCodexSandbox(*a.Codex) == "read-only"
 }
 
+func limitsLeavesNarrower(left []config.Candidate, own config.Agent) string {
+	for _, x := range left {
+		if limitsOnlyReads(x.Agent) && !limitsSettingsOf(x.Agent, own) {
+			return "a step that leaves the list may only read, so choose a permission for this step"
+		}
+	}
+	for _, x := range left {
+		if !limitsKeepsToolLimits(x.Agent, own) {
+			return "a step that leaves the list may not use every tool, so choose a permission for this step"
+		}
+	}
+	return ""
+}
+
+func limitsToolLimits(a config.Agent) (banned []string, only [][]string) {
+	if a.Claude == nil {
+		return nil, nil
+	}
+	for _, arg := range limitsReadArgs(a.Claude.ExtraArgs, true) {
+		tools := []string{}
+		for _, value := range arg.values {
+			for _, tool := range strings.Split(value, ",") {
+				if tool = strings.TrimSpace(tool); tool != "" {
+					tools = append(tools, tool)
+				}
+			}
+		}
+		switch arg.name {
+		case "--disallowedTools":
+			banned = append(banned, tools...)
+		case "--tools":
+			only = append(only, tools)
+		}
+	}
+	return banned, only
+}
+
+func limitsKeepsToolLimits(had, now config.Agent) bool {
+	banned, only := limitsToolLimits(had)
+	nowBanned, nowOnly := limitsToolLimits(now)
+	if slices.ContainsFunc(banned, func(tool string) bool { return !slices.Contains(nowBanned, tool) }) {
+		return false
+	}
+	return len(only) == 0 || len(nowOnly) > 0 && !slices.ContainsFunc(nowOnly[len(nowOnly)-1], func(tool string) bool { return !slices.Contains(only[len(only)-1], tool) })
+}
+
 func (c *limitsLoopChange) leaving(planned []limitsPlanned, kindOf func(limitsSetupStep) (string, error)) []config.Candidate {
 	return slices.DeleteFunc(slices.Clone(c.candidates()), func(x config.Candidate) bool {
 		return slices.ContainsFunc(planned, func(p limitsPlanned) bool {
@@ -164,11 +210,12 @@ func (s *limitsSetup) stepPermission(c *limitsLoopChange, n int, step limitsSetu
 		list = []config.Candidate{*old}
 	}
 	had := limitsHad(c.cfg.Loop, list)
+	if old == nil {
+		if why := limitsLeavesNarrower(c.left, c.cfg.Loop.Agent); why != "" {
+			return "", "", errors.New(why)
+		}
+	}
 	switch {
-	case old == nil && slices.ContainsFunc(c.left, func(x config.Candidate) bool {
-		return limitsOnlyReads(x.Agent) && !limitsSettingsOf(x.Agent, c.cfg.Loop.Agent)
-	}):
-		return "", "", errors.New("a step that leaves the list may only read, so choose a permission for this step")
 	case had.unread:
 		return "", "", errors.New("the permission of the steps in its list could not be read, so choose one for this step")
 	case mode == "" && had.step != "":

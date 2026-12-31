@@ -396,6 +396,29 @@ func (s *limitsSetup) stepReach(c *limitsLoopChange, n int, step limitsSetupStep
 	return next, nil
 }
 
+func (c *limitsLoopChange) saysReach(n int, a config.Agent) {
+	r := limitsReachOf(a)
+	if r.everywhere {
+		return
+	}
+	has := []string{}
+	if r.network {
+		has = append(has, "network access")
+	}
+	if len(r.folders) > 0 {
+		has = append(has, limitsFoldersSaid(r.folders))
+	}
+	less := func(said string) bool {
+		return strings.HasPrefix(said, fmt.Sprintf("Step %d gets no network access", n)) || strings.HasPrefix(said, fmt.Sprintf("Step %d gets none of the coordinator's extra folders", n))
+	}
+	switch {
+	case len(has) > 0:
+		c.own = append(c.own, fmt.Sprintf("Step %d has %s. Change that with looptender limits set.", n, strings.Join(has, " and ")))
+	case slices.ContainsFunc(slices.Concat(c.own, c.notes), less):
+		c.own = append(c.own, fmt.Sprintf("Change network access and extra folders of step %d with looptender limits set.", n))
+	}
+}
+
 func limitsMoreThan(list, coordinator bool) string {
 	if list && coordinator {
 		return "the list it had allowed"
