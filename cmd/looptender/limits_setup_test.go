@@ -669,14 +669,15 @@ func TestLimitsSetupSaysWhenAStepGetsMorePermissionThanItHad(t *testing.T) {
 	w := newLimitsTestWorld(t, limitsTestDefault)
 	w.permission = limitsPermissionFull
 	w.add(t, limitsTestLoop{name: "example-one", own: limitsTestOwn, control: limitsOn()})
-	p := limitsMustReview(t, w.setup(limitsSetupRequest{Loops: []string{w.key("example-one")}, Steps: []limitsSetupStep{{Provider: "codex", Model: "gpt-5.3-codex", Effort: "medium"}}})).preview()
-	if want := "Step 1 gets the permission it has now, full. It was set to editing files only."; !slices.Equal(p.Loops[0].Changes, []string{want, "Step 1 gives lanes another permission: at most full. It was editing files only.", "Step 1 puts lanes on the step's own model. It was Codex GPT-5.3-Codex-Mini low."}) || !strings.HasPrefix(p.Loops[0].Text, "Had Codex GPT-5.3-Codex medium.") {
+	steps := []limitsSetupStep{{Provider: "codex", Model: "gpt-5.3-codex", Effort: "medium", Permission: limitsPermissionFull}}
+	p := limitsMustReview(t, w.setup(limitsSetupRequest{Loops: []string{w.key("example-one")}, Steps: steps})).preview()
+	if want := "Step 1 gets another permission: full. It was editing files only."; !slices.Equal(p.Loops[0].Changes, []string{want, "Step 1 gives lanes another permission: at most full. It was editing files only.", "Step 1 puts lanes on the step's own model. It was Codex GPT-5.3-Codex-Mini low."}) || !strings.HasPrefix(p.Loops[0].Text, "Had Codex GPT-5.3-Codex medium.") {
 		t.Fatalf("text = %q, changes %q", p.Loops[0].Text, p.Loops[0].Changes)
 	}
 	if len(p.Allows) != 2 || p.Allows[1].Title != "Full permission, more than now, for example-one:" {
 		t.Fatalf("allows = %+v", p.Allows)
 	}
-	s := w.setup(limitsSetupRequest{Loops: []string{w.key("example-one")}, Steps: []limitsSetupStep{{Provider: "codex", Model: "gpt-5.3-codex", Effort: "medium"}}})
+	s := w.setup(limitsSetupRequest{Loops: []string{w.key("example-one")}, Steps: steps})
 	s.within = w.stateDir("example-one")
 	if c := limitsMustReview(t, s).preview().Loops[0]; c.Change != limitsRefused || !strings.Contains(c.Text, "more permission than it or the coordinator has now") {
 		t.Fatalf("an agent raised a step: %+v %s", c.Change, c.Text)
@@ -764,18 +765,19 @@ func TestLimitsSetupDefaultListAlone(t *testing.T) {
 	if !p.Can || p.Default.Text != "example-api and example-site follow this list." || len(p.Default.Loops) != 2 || len(p.Loops) != 0 || p.Lead != "Haiku 5.5 low, then Codex GPT-5.3-Codex high" {
 		t.Fatalf("preview = %+v, default %+v", p, p.Default)
 	}
-	if c := p.Default.Loops[0]; c.Change != limitsChanged || c.Before != "Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium" || c.Text != "Had Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium." || !slices.Equal(c.Changes, []string{"Step 2 gets the permission it has now, full. It was set to editing files only."}) {
+	if c := p.Default.Loops[0]; c.Change != limitsChanged || c.Before != "Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium" || c.Text != "Had Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium." || len(c.Changes) != 0 {
 		t.Fatalf("follower = %+v %q %q", c.Change, c.Before, c.Text)
 	}
-	if len(p.Allows) != 2 || p.Allows[1].Title != "Full permission, more than now, for example-api and example-site:" {
-		t.Fatalf("allows = %+v", p.Allows)
+	if len(p.Allows) != 1 || !strings.Contains(p.Default.Text+strings.Join(p.Notes, " "), "Step 2 gets editing files only, as the default list had. example-site has full now.") {
+		t.Fatalf("allows = %+v, notes %q, text %q", p.Allows, p.Notes, p.Default.Text)
 	}
 	if got, ok := r.save("test"); !ok || len(got) != 1 || got[0].Outcome != limitsSaved {
 		t.Fatalf("results = %+v", got)
 	}
-	if x := w.reload(t, "example-api").FallbackSet.Candidates[1]; x.BB.NewThreadPermission() != limitsPermissionFull {
+	if x := w.reload(t, "example-api").FallbackSet.Candidates[1]; x.BB.NewThreadPermission() != limitsPermissionEdit {
 		t.Fatalf("permission = %+v", x.BB)
 	}
+	limitsTestDefaultAllows(t, w, limitsPermissionFull)
 	s = w.setup(req)
 	first := true
 	s.threadPermission = func(_, thread string) string {

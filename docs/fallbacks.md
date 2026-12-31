@@ -77,8 +77,15 @@ review. You can also [ask for it in your own words](ask.md#setting-fallbacks-by-
 
 - `--default` also makes it the default list. `--use-default` gives a
   coordinator the default list again; its own file stays, unused.
-- A step gets the permission the coordinator has now. Name another with
-  `permission=`. The review says when that is more than the step had. A
+- A step without `permission=` gets the permission the coordinator has now, but
+  never more than the list it replaces allowed: a step that was in the list
+  keeps to its own permission, a new one to the lowest in the list, and lanes
+  to what lanes had. The review says when that is lower than the coordinator
+  has now. Without a list, a step gets what the coordinator has now. More is
+  saved only when you choose it with `permission=`, which also covers the lanes
+  of that step, and the review names it. The default list follows the same
+  rule, and `--use-default` is refused when the default list allows more than
+  the coordinator's own list did. A
   headless step with permission settings of its own that are none of the three
   keeps them. A permission that the step's own `extra_args` override is refused,
   and the argument is named. If the current one cannot be read, a step that needs it is

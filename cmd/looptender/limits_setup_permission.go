@@ -74,7 +74,79 @@ func (s *limitsSetup) permissionNow(c *limitsLoopChange) string {
 	return word
 }
 
-func (s *limitsSetup) stepPermission(c *limitsLoopChange, step limitsSetupStep, kind string) (string, error) {
+func limitsLower(a, b string) string {
+	if config.PermissionRank(b) >= 0 && config.PermissionRank(b) < config.PermissionRank(a) {
+		return b
+	}
+	return a
+}
+
+func limitsSettingsOf(a, own config.Agent) bool {
+	switch {
+	case a.Claude != nil && own.Claude != nil:
+		return a.Claude.PermissionMode == own.Claude.PermissionMode && slices.Equal(a.Claude.ExtraArgs, own.Claude.ExtraArgs)
+	case a.Codex != nil && own.Codex != nil:
+		return a.Codex.Sandbox == own.Codex.Sandbox && slices.Equal(a.Codex.ExtraArgs, own.Codex.ExtraArgs)
+	}
+	return false
+}
+
+type limitsHadPermission struct {
+	step, lanes string
+	unread      bool
+}
+
+func limitsHad(l config.Loop, list []config.Candidate) limitsHadPermission {
+	had := limitsHadPermission{}
+	for _, x := range list {
+		if limitsKind(x.Agent, l.Agent) == limitsKindSame {
+			continue
+		}
+		if word := limitsPermissionWord(x.Agent); word == "" {
+			had.unread = had.unread || !limitsSettingsOf(x.Agent, l.Agent)
+		} else if had.step == "" {
+			had.step = word
+		} else {
+			had.step = limitsLower(had.step, word)
+		}
+		if x.BB != nil && x.BB.NewThread && x.BB.ReplacesChildren() {
+			word := x.BB.SuccessorPermission()
+			had.lanes = limitsLower(firstNonEmptyText(had.lanes, word), word)
+		}
+	}
+	had.unread = had.unread && had.step != limitsPermissionEdit
+	return had
+}
+
+func (s *limitsSetup) stepPermission(c *limitsLoopChange, n int, step limitsSetupStep, kind string, old *config.Candidate) (mode, lanes string, err error) {
+	if mode, err = s.usualPermission(c, step, kind); err != nil || kind == limitsKindSame || step.Permission != "" {
+		return mode, mode, err
+	}
+	list := c.candidates()
+	if old != nil {
+		list = []config.Candidate{*old}
+	}
+	had := limitsHad(c.cfg.Loop, list)
+	switch {
+	case had.unread:
+		return "", "", errors.New("the permission the steps it replaces had could not be read, so choose one for this step")
+	case mode == "" && had.step != "":
+		return "", "", errors.New("the permission the coordinator has now could not be compared with the list it had, so choose one for this step")
+	case mode == "":
+		return "", "", nil
+	}
+	usual := mode
+	mode = limitsLower(mode, had.step)
+	if adapter, _ := bbProbeKind(step.Provider); mode == limitsPermissionAuto && kind == limitsKindHeadless && adapter == "codex" {
+		mode = limitsPermissionEdit
+	}
+	if mode != usual {
+		c.own = append(c.own, fmt.Sprintf("Step %d gets %s, as in the list it had. The coordinator has %s now.", n, limitsPermissionSaid[mode], limitsPermissionSaid[s.permissionNow(c)]))
+	}
+	return mode, limitsLower(mode, had.lanes), nil
+}
+
+func (s *limitsSetup) usualPermission(c *limitsLoopChange, step limitsSetupStep, kind string) (string, error) {
 	if kind == limitsKindSame {
 		if step.Permission != "" && step.Permission != s.permissionNow(c) {
 			return "", errors.New("the same conversation keeps the permission it has now, so another one cannot be given to it")

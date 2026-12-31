@@ -580,7 +580,11 @@ that is already in a list is moved, not added twice; every other step stays as
 it is. A step is `{provider, model, effort?, account?, kind?,
 permission?, lanes?, switchAt?, off?}`. `lanes` is `{keep: true}` or `{model,
 effort?}`; left out, lanes follow where they can. A step without `permission`
-gets the one the coordinator has now; a headless step already in the list whose
+gets the one the coordinator has now, but never more than the list it replaces
+allowed (its own permission when it was in the list, the lowest in the list when
+it is new; the same for lanes). `text` says when that is lower than now. More is
+saved only with `permission`, which also covers that step's lanes. `useDefault`
+is refused when the default list allows more. A headless step already in the list whose
 own settings match none of the three keeps them. `account` left out keeps the
 step's account, and `usual` means the coordinator's own. A step of the default
 list without `kind` keeps the one it has there; when it is there in more than

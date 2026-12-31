@@ -540,7 +540,7 @@ func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops [
 			}
 			switch kind {
 			case limitsKindNew:
-				if rt.PermissionMode, err = s.defaultPermission(i, step, loops, change); err != nil {
+				if rt.PermissionMode, err = s.defaultPermission(i, step, loops, change, limitsRoutesHad(current, at), at >= 0); err != nil {
 					return nil, nil, err
 				}
 			case limitsKindHeadless:
@@ -556,11 +556,22 @@ func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops [
 	return out, steps, nil
 }
 
-func (s *limitsSetup) defaultPermission(i int, step limitsSetupStep, loops []*limitsLoopChange, change *limitsDefaultChange) (string, error) {
+func limitsRoutesHad(current *config.Routes, at int) string {
+	had := ""
+	for i, rt := range current.Routes {
+		if rt.Enter == config.EnterNewConversation && (at < 0 || i == at) {
+			word := firstNonEmptyText(rt.PermissionMode, config.DefaultNewThreadPermission)
+			had = limitsLower(firstNonEmptyText(had, word), word)
+		}
+	}
+	return had
+}
+
+func (s *limitsSetup) defaultPermission(i int, step limitsSetupStep, loops []*limitsLoopChange, change *limitsDefaultChange, had string, saved bool) (string, error) {
 	if step.Permission != "" {
 		return step.Permission, nil
 	}
-	word, name := "", ""
+	word, name, lower := "", "", ""
 	for _, c := range loops {
 		if kind, err := s.kind(c.cfg.Loop, step); err != nil || kind != limitsKindNew {
 			continue
@@ -569,10 +580,19 @@ func (s *limitsSetup) defaultPermission(i int, step limitsSetupStep, loops []*li
 		switch {
 		case now == "":
 			return "", fmt.Errorf("Step %d: the permission %s has now could not be read, so choose one for this step.", i+1, limitsShortTitle(c.Title))
-		case word != "" && word != now:
+		case word != "" && word != limitsLower(now, had):
 			return "", fmt.Errorf("Step %d: %s and %s have different permissions now, and the default list holds one. Choose one for this step.", i+1, name, limitsShortTitle(c.Title))
 		}
-		word, name = now, limitsShortTitle(c.Title)
+		word, name = limitsLower(now, had), limitsShortTitle(c.Title)
+		if word != now {
+			lower = fmt.Sprintf("Step %d gets %s, as the default list had. %s has %s now.", i+1, limitsPermissionSaid[word], name, limitsPermissionSaid[now])
+		}
+	}
+	if lower != "" {
+		change.notes = append(change.notes, lower)
+	}
+	if word == "" && saved && config.PermissionRank(had) > 0 {
+		word = had
 	}
 	if word == "" {
 		change.notes = append(change.notes, fmt.Sprintf("Step %d may only edit files, until you choose another permission for it.", i+1))
