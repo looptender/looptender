@@ -27,7 +27,9 @@ A worktree is **reclaimable** only when all of these hold:
   thread, and not a lane that is active, starting, stopping or in error;
 - it is not the repository's main worktree, and it is not locked or missing;
 - `git status` shows no changed and no untracked files in it (changes inside a
-  submodule are not counted);
+  submodule are not counted). A named pipe in place of a `.gitignore` or
+  `.gitattributes` file would keep Git waiting: a count still running after
+  one second looks for one, stops, and the reason names it;
 - its branch has no open pull request and has a merged or closed one;
 - its commit is that pull request's head, or is already in the comparison base,
   so nothing on it is unpushed.

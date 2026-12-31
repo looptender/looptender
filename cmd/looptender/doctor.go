@@ -150,6 +150,10 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	r.Loop = cfg.Loop.Name
 	r.add("config", "ok", "Configuration and configured fallbacks validate.", "")
+	if _, changed := configChanged(cfg); changed {
+		doctorConfigLocation(&r, cfg)
+		return printDoctor(e, r, *asJSON)
+	}
 	if advice := laneRouteFoldersAdvice(cfg); advice != "" {
 		r.add("lanes.route_folders", "warning", strings.ToUpper(advice[:1])+advice[1:]+".", strings.ToUpper(laneRouteFoldersFix[:1])+laneRouteFoldersFix[1:]+".")
 	}
@@ -179,6 +183,7 @@ func doctor(e env, args []string, run doctorRun) int {
 		r.add("session.directory", status, message, fix)
 	}
 	doctorFile(&r, "config.permissions", *path, false)
+	doctorConfigLocation(&r, cfg)
 	if cfg.Loop.Fallbacks != "" {
 		doctorFile(&r, "fallbacks.permissions", cfg.Loop.Fallbacks, false)
 	}
@@ -418,6 +423,8 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	r.add("scheduler", schedulerStatus, d.Message, "Service installation and external schedulers are not verified; a responding daemon can still be waiting on a stuck check.")
 	doctorServiceBootStart(e.ctx, &r, cfg.Loop.StateDir, *offline)
+	doctorServicePath(&r, cfg)
+	doctorConfiguredPrograms(&r, cfg)
 	r.add("supervisor.live_version", buildStatus, "Live daemon build comparison: "+d.BinaryComparison+".", "A different build label does not establish which is newer; empty and dev labels cannot identify a build.")
 	if b := describeBuildAdoption(cfg.Loop.StateDir, d, time.Now()); b != nil {
 		status, fix := "ok", ""
@@ -452,6 +459,7 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	doctorFailedChecks(&r, st, stateErr == nil)
 	doctorAgentPending(&r, cfg.Loop.StateDir, st.LastCheck)
+	doctorReportChannel(&r, cfg.Loop.Report)
 	doctorUnreadWorktrees(&r, cfg.Loop)
 	doctorDaemonClaims(&r, st, stateErr == nil, d)
 	held := loopHeld(ctl, ctlErr != nil)
@@ -868,7 +876,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 	if err != nil {
 		r.add(prefix+".version", "unavailable", "CLI version command failed, timed out, or exceeded its output limit.", "Check the executable and supported --version interface; raw output is withheld.")
 	} else if grokBinary != "" {
-		doctorCursorGrokBinaryVersion(r, prefix+".version", grokBinary)
+		doctorCursorGrokBinaryVersion(r, prefix+".version", grokBinary, a.Cursor.FreshStartVersions)
 	} else if v := doctorAgentVersion(a.Adapter, out); v != "" && printCursor {
 		doctorCursorVersion(r, prefix+".version", v)
 	} else if v != "" {

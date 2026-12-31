@@ -55,7 +55,8 @@ func TestRouterServiceComesBackAfterARestart(t *testing.T) {
 	if err := os.WriteFile(settings, []byte(`{}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, errs := runRouterCLI(t, "on", "--allow-unstarted", "--dir", dir, "--front-url", "http://127.0.0.1:43123", "--settings", settings); code != exitOK {
+	makeFrontCertificate(t, dir)
+	if code, _, errs := runRouterCLI(t, "on", "--allow-unstarted", "--dir", dir, "--front-url", "https://127.0.0.1:43123", "--settings", settings); code != exitOK {
 		t.Fatalf("on: %d %s", code, errs)
 	}
 	t.Cleanup(func() { _, _, _ = runRouterCLI(t, "off", "--dir", dir) })

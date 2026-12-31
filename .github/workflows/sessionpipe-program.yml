@@ -82,10 +82,11 @@ jobs:
         shell: bash
         env:
           LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED: "1"
-          CI_GO_EXPECT_PASS: TestRealProgramTierZeroFileReadsAsEachState TestRealProgramReadsEachHarnessItsFixturesCover TestRealProgramRefusesAWakeWithNoService TestRealProgramAskedSessionCountsAsChildWork TestDoctorReadsTheRealSessionpipeProgram TestSessionpipeProgramPinIsTheNewestInspectedVersion
+          LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE: "1"
+          CI_GO_EXPECT_PASS: TestRealProgramTierZeroFileReadsAsEachState TestRealProgramReadsEachHarnessItsFixturesCover TestRealProgramRefusesAWakeWithNoService TestRealProgramAskedSessionCountsAsChildWork TestDoctorReadsTheRealSessionpipeProgram TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram TestSessionpipeProgramPinIsTheNewestInspectedVersion
           PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
         run: |
-          "$PYTHON" scripts/ci-go-test-ran.py go test -v -count=1 -timeout=10m ./internal/adapter/sessionpipe ./internal/adapter/capability ./cmd/looptender -run '^(TestRealProgram|TestDoctorReadsTheRealSessionpipeProgram$|TestSessionpipeProgramPinIsTheNewestInspectedVersion$)'
+          "$PYTHON" scripts/ci-go-test-ran.py go test -v -count=1 -timeout=10m ./internal/adapter/sessionpipe ./internal/adapter/capability ./cmd/looptender -run '^(TestRealProgram|TestDoctorReadsTheRealSessionpipeProgram$|TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram$|TestSessionpipeProgramPinIsTheNewestInspectedVersion$)'
       - name: Control, no program named, where the same tests fail instead of being skipped
         shell: bash
         env:
@@ -100,6 +101,19 @@ jobs:
             exit 1
           fi
           grep -F 'names no sessionpipe program' "$log"
+      - name: Control, the control service not allowed, where the doctor state test fails instead of stopping early
+        shell: bash
+        env:
+          LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED: "1"
+        run: |
+          set -uo pipefail
+          log="$RUNNER_TEMP/control-no-service.log"
+          if go test -count=1 -timeout=10m ./cmd/looptender -run '^TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram$' > "$log" 2>&1; then
+            cat "$log"
+            echo "The control passed: the states that need the control service could be skipped unnoticed."
+            exit 1
+          fi
+          grep -F 'the states that need sessionpipe'"'"'s control service were not checked' "$log"
       - name: Control, the real program writing a tier-1 file, where the reader and doctor tests fail
         shell: bash
         env:

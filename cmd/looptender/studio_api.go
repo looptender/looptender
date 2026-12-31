@@ -1047,6 +1047,8 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 			changes = h.changes
 		}
 		changes.serveStudioScheduleAddOptions(w, r, session)
+	case rest == studioLimitsPlanPath:
+		s.serveLimitsPlan(w, r, true)
 	case rest == studioRoutesPath:
 		s.serveRoutes(w, r, true)
 	case rest == studioRoutesPreviewPath:

@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -87,6 +86,7 @@ type Options struct {
 	InboxDir                string
 	MessagesDir             string
 	ProviderRestrictionsDir string
+	Notes                   []string
 }
 
 type ProbeNote struct {
@@ -307,6 +307,8 @@ type tick struct {
 	noResetWait              time.Duration
 	stepBeforeHandoff        func() (bool, error)
 	agentRead                *agentRead
+	quietObs                 *decide.Observation
+	personClaimed            bool
 	observeSpent             time.Duration
 	lateReports              int
 	lateProbed               bool
@@ -434,6 +436,9 @@ func Tick(ctx context.Context, cfg *config.Config, opts Options) (Result, error)
 	}
 	if opts.RoutineIgnored {
 		t.warn("routine identity ignored: --routine takes source/routine or source/routine/invocation; this check ran without it")
+	}
+	for _, note := range opts.Notes {
+		t.warn("%s", note)
 	}
 	t.graphSync()
 	err := t.run()
@@ -729,6 +734,7 @@ func (t *tick) run() error {
 		if pc == decide.PersonClaimHeld {
 			t.noticeLongClaim()
 		}
+		t.personClaimed = true
 		d := t.decide("person_claim", decide.Input{Control: gate, PersonClaim: pc})
 		res.Action, res.Reason = string(d.Action), d.Reason
 		res.State, res.Window = "not observed", "not checked"
@@ -861,6 +867,7 @@ func (t *tick) run() error {
 	}
 	t.countLanes(obs, target, agent)
 	obs = t.spendClass(target, obs)
+	t.quietObs = &obs
 	t.settleSpend(a, target, obs)
 	res.State = string(obs.State)
 	t.refreshBBConcurrency(a)
@@ -1010,14 +1017,7 @@ func (t *tick) run() error {
 	} else if t.st.QueueDeferrals > 0 && !t.st.LastQueueDeferral.IsZero() {
 		sinceWake = min(sinceWake, t.now.Sub(t.st.LastQueueDeferral))
 	}
-	failover := decide.Failover{
-		Eligible:          contains(loop.Errors.FailoverOn, string(obs.ErrorClass)),
-		Available:         t.fb != nil && summary.Meets,
-		WaitIfResetWithin: loop.Errors.WaitIfResetWithin.Duration,
-	}
-	if obs.ResetsAt.After(t.now) {
-		failover.ResetIn = obs.ResetsAt.Sub(t.now)
-	}
+	failover := t.failoverInput(obs, summary)
 	qsInput, qsResetsAt := t.quotaSwitchInput(target)
 	prInput, prResetsAt := t.personalReserveInput(target, obs, gate)
 	qhInput := t.quotaHoldInput(target)
@@ -1071,17 +1071,14 @@ func (t *tick) run() error {
 	if restricted {
 		t.refusedAccount = agent.Account
 	}
-	in.ProviderRestrictionUnreadable = t.providerRestrictionsErr != nil
+	in = t.withStandingHolds(in, agent)
 	currentProv := routeProvider(agent)
-	in.ProviderRestricted = t.providerRestrictionsErr == nil && t.providerRestricted(currentProv)
 	if in.ProviderRestricted {
 		t.providerRestrictedName = currentProv
 		if r, ok := accounts.ProviderRestrictionFor(t.providerRestrictions, currentProv); ok {
 			t.refusedAccount = r.Account
 		}
 	}
-	in.AccountHoldsUnreadable = t.accountHoldsErr != nil
-	in.AccountHeld = t.accountHoldsErr == nil && t.accountHeld(agent)
 	if in.AccountHeld {
 		t.refusedAccount = agent.Account
 	}
@@ -1254,9 +1251,9 @@ func (t *tick) run() error {
 		setBy := t.st.TargetSetBy
 		handoffReason := string(obs.ErrorClass)
 		if d.QuotaSwitch {
-			handoffReason = "quota_threshold"
+			handoffReason = quotaThresholdReason
 		} else if d.ReserveSwitch {
-			handoffReason = "personal_reserve"
+			handoffReason = personalReserveReason
 		}
 		if personMoved {
 			handoffReason = personMoveReason
@@ -1554,7 +1551,7 @@ func (t *tick) scheduledProbes(active, activeGroup string) (ran int) {
 		return 0
 	}
 	for _, c := range t.fb.Candidates {
-		if c.ID == active || (activeGroup != "" && c.Group == activeGroup) || probeSpends(c) || t.routeHold(c.Agent) != "" {
+		if !t.scheduledProbeApplies(c, active, activeGroup) {
 			continue
 		}
 		due, _ := t.reg.Due(c, t.fb.Probe, t.now)
@@ -1636,32 +1633,12 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 	t.res.Handoff = note
 	if t.opts.DryRun {
 		for _, id := range summary.Healthy {
-			if v := decide.BriefGate(t.handoffBriefs(id), t.now, t.loop.Errors.MaxReprompts, t.loop.Errors.Backoff.Duration); v != decide.BriefAllowed {
-				note.Skipped = append(note.Skipped, id+": "+string(v))
-				continue
-			}
 			c, _ := t.fb.Find(id)
-			if why := t.routeHold(c.Agent); why != "" {
-				note.Skipped = append(note.Skipped, id+": "+why)
+			if skip := t.handoffSkip(from, c, reason, false); skip.why != "" {
+				note.Skipped = append(note.Skipped, id+": "+skip.why)
 				continue
 			}
-			if g := t.meteredGate(id); g != nil && g.Hold {
-				note.Skipped = append(note.Skipped, id+": "+g.Reason)
-				continue
-			}
-			if reason == "personal_reserve" {
-				if why := t.reserveTargetSkip(from, c, nil, false); why != "" {
-					note.Skipped = append(note.Skipped, id+": "+why)
-					continue
-				}
-			}
-			if isNewThread(c) {
-				if why := t.newThreadGate(c, reason); why != "" {
-					note.Skipped = append(note.Skipped, id+": "+why)
-					continue
-				}
-				note.WouldCreateThread = true
-			}
+			note.WouldCreateThread = isNewThread(c)
 			note.To = id
 			return true, nil
 		}
@@ -1671,33 +1648,13 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 		t.newThreadUnresolved = true
 		return false, nil
 	}
-	order := append([]string(nil), summary.Healthy...)
-	sort.SliceStable(order, func(i, j int) bool { return t.st.ExactCut[order[i]] < t.st.ExactCut[order[j]] })
-	for _, id := range order {
+	for _, id := range t.handoffOrder(summary) {
 		if err := t.sendAllowance(); err != nil {
 			return false, err
 		}
-		if v := decide.BriefGate(t.handoffBriefs(id), t.now, t.loop.Errors.MaxReprompts, t.loop.Errors.Backoff.Duration); v != decide.BriefAllowed {
-			note.Skipped = append(note.Skipped, id+": "+string(v))
-			continue
-		}
 		c, _ := t.fb.Find(id)
-		if why := t.routeHold(c.Agent); why != "" {
-			note.Skipped = append(note.Skipped, id+": "+why)
-			continue
-		}
-		if g := t.meteredGate(id); g != nil && g.Hold {
-			note.Skipped = append(note.Skipped, id+": "+g.Reason)
-			continue
-		}
-		if reason == "personal_reserve" {
-			if why := t.reserveTargetSkip(from, c, nil, metered(c.Agent)); why != "" {
-				note.Skipped = append(note.Skipped, id+": "+why)
-				continue
-			}
-		}
-		if why := t.newThreadGate(c, reason); why != "" {
-			note.Skipped = append(note.Skipped, id+": "+why)
+		if skip := t.handoffSkip(from, c, reason, metered(c.Agent)); skip.why != "" {
+			note.Skipped = append(note.Skipped, id+": "+skip.why)
 			continue
 		}
 		brief, err := handoff.ComposeBrief(t.loop, handoff.Facts{Loop: t.loop.Name, At: t.now, From: t.label(from), To: id + " (" + c.Describe() + ")", Reason: reason, Children: childrenLeft(obs, fromAgent, c),
@@ -1832,7 +1789,7 @@ func (t *tick) confirmTarget(id, from, reason string, c config.Candidate, note *
 	if !r.OK {
 		return true, false
 	}
-	if reason == "personal_reserve" {
+	if reason == personalReserveReason {
 		if why := t.reserveTargetSkip(from, c, r.Usage, true); why != "" {
 			note.Skipped = append(note.Skipped, id+": "+why)
 			return true, false
@@ -2617,13 +2574,17 @@ func (t *tick) wakeDisplayName(a adapter.Adapter) string {
 			thread = key
 		}
 	}
+	label, _ := t.shownName(thread)
+	return label
+}
+
+func (t *tick) shownName(thread string) (label, source string) {
 	name, nameErr := state.LoadDisplayName(t.loop.StateDir)
 	var title *state.ThreadTitle
 	if thread != "" {
 		title, _ = state.LoadThreadTitle(t.loop.StateDir)
 	}
-	label, _ := displayname.Resolve(t.loop.Name, thread, name, nameErr, title)
-	return label
+	return displayname.Resolve(t.loop.Name, thread, name, nameErr, title)
 }
 
 func conversationKey(a adapter.Adapter) (string, bool) {
@@ -2671,6 +2632,7 @@ func (t *tick) record(actErr error) error {
 	}
 	t.settleAgentRead()
 	t.settleAgentPending()
+	t.settleQuietLoop(actErr)
 	t.noteCheckGap()
 	state.NoteScheduleGap(&t.st, t.schedule, t.now)
 	reportGap := t.markCheckGap()
@@ -3175,13 +3137,13 @@ func (t *tick) sendAllowanceFailure(err error) error {
 	return t.act(nil, d)
 }
 
-func (t *tick) observeProgress() (state.Progress, error) {
+func (t *tick) savedProgress() (*state.Progress, error) {
 	previous, err := state.LoadProgress(t.loop.StateDir)
 	if err != nil {
-		return state.Progress{}, err
+		return nil, err
 	}
 	if previous != nil && t.now.Before(previous.ObservedAt) {
-		return state.Progress{}, state.ErrProgressLedger
+		return nil, state.ErrProgressLedger
 	}
 	t.progressExisted = previous != nil
 	if previous != nil {
@@ -3192,6 +3154,14 @@ func (t *tick) observeProgress() (state.Progress, error) {
 		previous.ChangedAt = previous.ChangedAt.Add(missed)
 		previous.Held += held
 		t.progressCounted = elapsed - missed - held
+	}
+	return previous, nil
+}
+
+func (t *tick) observeProgress() (state.Progress, error) {
+	previous, err := t.savedProgress()
+	if err != nil {
+		return state.Progress{}, err
 	}
 	repositories := state.ProgressRepositories(t.loop.Progress.Repositories)
 	carried := ""
