@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"strings"
+	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
@@ -63,6 +64,20 @@ func (t *tick) recheckSteps(target, group string, summary health.Summary) health
 func (t *tick) stepRested(id string) bool {
 	l := t.st.LimitLeaves[id]
 	return l.Route != t.routeIdentity(id) || decide.StepRested(t.returnPolicy(), l, t.now)
+}
+
+func (t *tick) restingSteps() map[string]bool {
+	resting := map[string]bool{}
+	for id := range t.st.LimitLeaves {
+		if id != state.Primary && !t.stepRested(id) {
+			resting[id] = true
+		}
+	}
+	return resting
+}
+
+func RestingSteps(cfg *config.Config, st state.File, now time.Time) map[string]bool {
+	return (&tick{loop: cfg.Loop, fb: cfg.FallbackSet, st: st, now: now}).restingSteps()
 }
 
 func (t *tick) stepReady(c config.Candidate) bool {

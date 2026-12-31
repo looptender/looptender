@@ -56,7 +56,7 @@ type ThreadOptionsReader interface {
 }
 
 type ModelSetter interface {
-	SetModel(ctx context.Context, model string) error
+	SetModel(ctx context.Context, model, effort string) error
 }
 
 type OwnRetry struct {

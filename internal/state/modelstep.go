@@ -55,6 +55,10 @@ type ModelStep struct {
 	ResetsAt     time.Time `json:"resetsAt"`
 	At           time.Time `json:"at"`
 	NoReset      bool      `json:"noReset,omitempty"`
+	Effort       string    `json:"effort,omitempty"`
+	EffortAfter  string    `json:"effortAfter,omitempty"`
+	Unsent       bool      `json:"unsent,omitempty"`
+	SetBackError string    `json:"setBackError,omitempty"`
 	Failed       bool      `json:"failed,omitempty"`
 	Failure      string    `json:"failure,omitempty"`
 	StoodDown    bool      `json:"stoodDown,omitempty"`

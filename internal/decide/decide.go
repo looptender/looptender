@@ -109,14 +109,15 @@ type Input struct {
 	MaxTokens              int64
 	MaxCostEstimate        float64
 
-	UnchangedFor    time.Duration
-	ProgressTracked bool
-	RetrySilentFor  time.Duration
-	QueuedErrorFor  time.Duration
-	UndeliveredKept bool
-	SinceWake       time.Duration
-	StallAfter      time.Duration
-	MinWakeInterval time.Duration
+	UnchangedFor     time.Duration
+	ProgressTracked  bool
+	RetrySilentFor   time.Duration
+	QueuedErrorFor   time.Duration
+	UndeliveredKept  bool
+	UnidentifiedKept bool
+	SinceWake        time.Duration
+	StallAfter       time.Duration
+	MinWakeInterval  time.Duration
 
 	Failover Failover
 
@@ -745,14 +746,17 @@ func limitOutranksRetry(in Input) bool {
 }
 
 const (
-	QueuedErrorHoldReason = "messages queued after error were not dispatched"
-	UndeliveredHoldAdvice = "one of them was never delivered: send or delete it in BB, or move the loop from Studio"
+	QueuedErrorHoldReason  = "messages queued after error were not dispatched"
+	UndeliveredHoldAdvice  = "one of them was never delivered: send or delete it in BB, or move the loop from Studio"
+	UnidentifiedHoldAdvice = "looptender cannot tell what one of them waits for: look at it in BB, then send or delete it, or move the loop from Studio"
 )
 
 func queuedErrorHoldReason(in Input) string {
 	reason := QueuedErrorHoldReason + " for " + in.QueuedErrorFor.Truncate(time.Minute).String()
 	if in.UndeliveredKept {
 		reason += "; " + UndeliveredHoldAdvice
+	} else if in.UnidentifiedKept {
+		reason += "; " + UnidentifiedHoldAdvice
 	}
 	return reason
 }

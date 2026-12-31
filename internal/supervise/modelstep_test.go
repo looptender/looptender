@@ -44,7 +44,7 @@ func (s *steppingAdapter) Send(ctx context.Context, text string, mode adapter.Mo
 	return s.retryingAdapter.Send(ctx, text, mode)
 }
 
-func (s *steppingAdapter) SetModel(_ context.Context, m string) error {
+func (s *steppingAdapter) SetModel(_ context.Context, m, _ string) error {
 	s.models = append(s.models, m)
 	s.did("model")
 	return s.setErr

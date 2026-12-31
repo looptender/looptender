@@ -312,6 +312,7 @@ type tick struct {
 	retryReleased            bool
 	retryKept                string
 	undeliveredKept          bool
+	unidentifiedKept         bool
 	stepBeforeHandoff        func() (bool, error)
 	agentRead                *agentRead
 	observeSpent             time.Duration
@@ -1135,7 +1136,7 @@ func (t *tick) run() error {
 	}
 	in.UnannouncedErroredChildren = len(unannounced)
 	in.ChildErrorNoticeAttempts, in.MaxChildErrorNotices = t.st.ChildErrorNoticeAttempts, loop.Errors.MaxReprompts
-	in.UndeliveredKept = t.undeliveredKept
+	in.UndeliveredKept, in.UnidentifiedKept = t.undeliveredKept, t.unidentifiedKept
 	in.OnlyRetryQueued = t.onlyRetryQueued(a, in)
 	review := t.recoverLanes(a, agent, obs, decide.Decide(in), inWindow)
 	if review.unverified {
@@ -1299,7 +1300,7 @@ func (t *tick) run() error {
 			left = state.Primary
 		}
 		if moved && err == nil && !t.opts.DryRun && handoffReason == string(decide.ErrRateLimit) {
-			t.st.NoteLimitLeave(left, t.routeIdentity(left), t.now, obs.ResetsAt)
+			t.st.NoteLimitLeave(target, t.routeIdentity(target), t.now, obs.ResetsAt)
 		}
 		if moved && !toFirst && err == nil && !t.opts.DryRun {
 			resets := obs.ResetsAt

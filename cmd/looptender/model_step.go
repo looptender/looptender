@@ -151,6 +151,8 @@ func printModelStep(w io.Writer, v *modelStepView) {
 		fmt.Fprintf(w, "  not moved back from %s to %s after %s: %s; it stays on the model it is on\n", s.To, s.From, s.ResetsAt.Format(time.RFC3339), why)
 	} else if s != nil && s.Failed {
 		fmt.Fprintf(w, "  could not step down from %s to %s (%s): %s; not tried again until %s\n", s.From, s.To, s.Window, s.Failure, s.ResetsAt.Format(time.RFC3339))
+	} else if s != nil && s.SetBackError != "" {
+		fmt.Fprintf(w, "  on %s instead of %s (%s): %s, and the model could not be set back; steps back after %s, between turns, if it is still on %s\n", s.To, s.From, s.Window, s.SetBackError, s.ResetsAt.Format(time.RFC3339), s.To)
 	} else if s != nil && s.NoReset {
 		fmt.Fprintf(w, "  stepped down from %s to %s (%s); tries %s again after %s, between turns, if it is still on %s\n", s.From, s.To, s.Window, s.From, s.ResetsAt.Format(time.RFC3339), s.To)
 	} else if s != nil {
