@@ -32,7 +32,7 @@ func TestNativeLaneUsesCoordinatorOrderAndSkipsLimitedModels(t *testing.T) {
 	lane := nativelane.Lane{Route: state.Primary}
 	check := func(want string, limited []string) {
 		t.Helper()
-		got, ok := x.nativeLaneStep(lane, state.Primary, decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit}, limited)
+		got, ok := x.nativeLaneStep(lane, state.Primary, decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit, LimitWindow: decide.LimitWindow{Key: "seven_day_first"}}, limited)
 		if got.ID != want || ok != (want != "") {
 			t.Fatalf("got %q %t, want %q", got.ID, ok, want)
 		}
@@ -42,7 +42,10 @@ func TestNativeLaneUsesCoordinatorOrderAndSkipsLimitedModels(t *testing.T) {
 		t.Fatalf("coordinator picked %q", id)
 	}
 	check("third", nil)
-	if step, ok := x.nativeLaneStep(lane, "third", decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit}, nil); !ok || step.ID != "fourth" {
+	if _, ok := x.nativeLaneStep(lane, state.Primary, decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit}, nil); ok {
+		t.Error("Claude coordinator with no window allowed a move")
+	}
+	if step, ok := x.nativeLaneStep(lane, "third", decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit, LimitWindow: decide.LimitWindow{Key: "seven_day_first"}}, nil); !ok || step.ID != "fourth" {
 		t.Errorf("coordinator limit: %q", step.ID)
 	}
 	f := nativelane.File{Lanes: []nativelane.Lane{{Route: "third", Limit: &nativelane.Limit{}, SettledAt: &now}}}
