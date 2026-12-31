@@ -113,6 +113,7 @@ type Input struct {
 	ProgressTracked bool
 	RetrySilentFor  time.Duration
 	QueuedErrorFor  time.Duration
+	UndeliveredKept bool
 	SinceWake       time.Duration
 	StallAfter      time.Duration
 	MinWakeInterval time.Duration
@@ -739,7 +740,18 @@ func limitOutranksRetry(in Input) bool {
 	return o.State == Error && o.ErrorClass == ErrRateLimit && (o.Queued == 0 || in.OnlyRetryQueued && QueuedRetryInTheWay(in)) && f.ResetIn > 0
 }
 
-const QueuedErrorHoldReason = "messages queued after error were not dispatched"
+const (
+	QueuedErrorHoldReason = "messages queued after error were not dispatched"
+	UndeliveredHoldAdvice = "one of them was never delivered: send or delete it in BB, or move the loop from Studio"
+)
+
+func queuedErrorHoldReason(in Input) string {
+	reason := QueuedErrorHoldReason + " for " + in.QueuedErrorFor.Truncate(time.Minute).String()
+	if in.UndeliveredKept {
+		reason += "; " + UndeliveredHoldAdvice
+	}
+	return reason
+}
 
 func SilentRetryPatience(stallAfter, minWakeInterval time.Duration, maxNudges int) time.Duration {
 	return addSat(stallAfter, mulSat(minWakeInterval, max(maxNudges, 1)))
@@ -825,7 +837,7 @@ func decideError(in Input) Decision {
 			if in.NetworkDown {
 				return none(NetworkDownReason)
 			}
-			return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: QueuedErrorHoldReason + " for " + in.QueuedErrorFor.Truncate(time.Minute).String()}
+			return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: queuedErrorHoldReason(in)}
 		}
 		return none("messages already queued after error")
 	}

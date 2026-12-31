@@ -376,3 +376,50 @@ func TestRunningShortOfTimeIsNotAFailedInspection(t *testing.T) {
 		})
 	}
 }
+
+func TestAMessageNeverDeliveredEndsInAHoldWithoutAReset(t *testing.T) {
+	patience := decide.SilentRetryPatience(30*time.Minute, time.Hour, 0)
+	for name, c := range map[string]struct {
+		owner    decide.RetryOwner
+		queued   int
+		fallback bool
+		unread   time.Duration
+		held     time.Duration
+	}{
+		"never delivered":               {decide.RetryUndelivered, 1, true, -1, patience},
+		"never delivered, no fallback":  {decide.RetryUndelivered, 1, false, -1, patience},
+		"never delivered, and another":  {decide.RetryUndelivered, 2, true, -1, patience},
+		"one check could not read it":   {decide.RetryUndelivered, 1, true, 30 * time.Minute, patience + 10*time.Minute},
+		"a retry that cannot be proven": {decide.RetryUnproven, 1, true, -1, 0},
+		"a person's message":            {decide.RetryAbsent, 1, true, -1, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, q := queuedOwnRetry(t)
+			if !c.fallback {
+				w.probeOK = map[string]bool{}
+			}
+			q.obs.ResetsAt, q.obs.Queued = time.Time{}, c.queued
+			q.own = adapter.OwnRetry{Owner: c.owner, Queued: c.queued}
+			var held time.Duration
+			for d := time.Duration(0); d <= 7*24*time.Hour && held == 0; d += 10 * time.Minute {
+				q.readErr = nil
+				if d == c.unread {
+					q.readErr = errors.New("fictional")
+				}
+				res, err := Tick(context.Background(), w.cfg, w.queuedOpts(q, t0.Add(d)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if res.Action == "await_user" {
+					held = d
+					if !strings.Contains(res.Reason, decide.UndeliveredHoldAdvice) {
+						t.Fatal(res.Reason)
+					}
+				}
+			}
+			if held != c.held || q.cancels != 0 || len(q.sent) != 0 {
+				t.Fatalf("held after %s, want %s; cancels %d, sent %d", held, c.held, q.cancels, len(q.sent))
+			}
+		})
+	}
+}
