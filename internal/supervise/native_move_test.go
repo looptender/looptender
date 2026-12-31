@@ -84,8 +84,19 @@ func TestNativeLaneLimitDoesNotCrossLogins(t *testing.T) {
 	x := tick{now: now, fb: &config.Fallbacks{Candidates: []config.Candidate{{ID: "same", Agent: source}, {ID: "other", Agent: agent("/example/right")}}}}
 	x.cfg = &config.Config{FallbackSet: x.fb}
 	x.loop.Agent = source
+	for _, target := range []string{"other", "removed"} {
+		u := state.UsageLimit{Provider: "claude-code", Target: target, ResetsAt: now.Add(time.Hour), Window: decide.LimitWindow{Key: "five_hour"}}
+		for _, a := range []config.Agent{source, agent("/example/right"), {Adapter: "codex", Codex: &config.Codex{}}} {
+			x.loop.Agent = a
+			_, ok := x.limitedLaneModels(nativelane.File{}, []state.UsageLimit{u})
+			if ok != (a.Adapter == "codex") {
+				t.Errorf("old limit on %s misapplied to %s", target, a.Adapter)
+			}
+		}
+	}
+	x.loop.Agent = source
 	for _, id := range []string{"same", "other"} {
-		_, ok := x.limitedLaneModels(nativelane.File{}, []state.UsageLimit{{Target: id, ResetsAt: now.Add(time.Hour), Window: decide.LimitWindow{Key: "five_hour"}}})
+		_, ok := x.limitedLaneModels(nativelane.File{}, []state.UsageLimit{{Target: id, MoveLogin: nativelane.MoveLogin(map[string]config.Agent{"same": source, "other": agent("/example/right")}[id]), ResetsAt: now.Add(time.Hour), Window: decide.LimitWindow{Key: "five_hour"}}})
 		if ok != (id == "other") {
 			t.Errorf("scope for %s", id)
 		}
