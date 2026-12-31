@@ -228,6 +228,25 @@ A version line with no build in that form records nothing, so the rule does not 
 
 **Not covered.** The stand-in exercised a signed-out start and a refused model request. Whether the Grok binary can exit 1 with nothing on stdout after it has contacted a provider on some other path (a session service that fails after accepting the prompt, a hook, a managed-settings check) was not exercised; if it can, the task would be given again in a new conversation. The version is read just before the launch, not by the launch itself, so a self-update between the two would record the older build for a turn the newer one ran.
 
+<a id="grok-print-mode-refusal"></a>
+
+### A refused print-mode turn in `grok` 1.0.116
+
+**A refused print-mode turn looks finished.** Refusals for Grok Build are read over [`cursor.transport: acp`](#the-acp-transport) only. Print mode has no refusal class, for the agent CLI or for the Grok binary, and this section records why.
+
+Same stand-in setup, build and date as [the start-order check](#grok-print-mode-start-order), with the stand-in answering the model request (`POST /responses`) with a streamed reply. No real refusal was captured: the stand-in ended its reply as `incomplete` with reason `content_filter`, which is this note's guess at how a provider declines, and the Grok binary reported that as stop reason `refusal`. A reply made only of a refusal content part was reported as an empty response (exit 1), not as a refusal.
+
+| Output format | A finished turn | The turn Grok reported as `refusal` |
+| --- | --- | --- |
+| `stream-json`, the format looptender uses | `system`/`init`, `user`, `assistant`, then `result` with `subtype: "success"`, `is_error: false`; exit 0 | The same records and exit code. Nothing structured tells the two apart |
+| `streaming-messages-json` | `system`/`init`, `assistant`, then `result` with `subtype: "success"`, `is_error: false`, `stop_reason: "end_turn"`; exit 0 | `result` with `subtype: "error_during_execution"`, `is_error: true`, `stop_reason: "refusal"`; exit 0. Grok's guide says such a turn reports `success`; this build did not |
+| `streaming-json` | `end` with `stopReason: "end_turn"`; exit 0 | `end` with `stopReason: "refusal"`; exit 0. No record names the session before the end |
+| `json` | Not run | One object printed over several lines; exit 0 |
+
+So the stop reason exists, but only in formats looptender does not use. Switching the Grok binary to `streaming-messages-json` was tried and dropped (decided 2026-12-30): in that format the two premises of the fresh-start rule do not hold, as [the repeat runs](#grok-print-mode-start-order) show. A signed-out turn writes an `init` record with an empty `session_id` and an error `result`, so stdout is not empty and the loop could not start again; and with the stand-in answering 403 the `init` record was written only after the model request had been sent. Reading the refusal would have undone the recovery from a failed first turn.
+
+What this means for a print-mode loop: a turn the model or provider declined is an ordinary completed turn to looptender. The loop wakes it again on its usual schedule; the refusal rule (growing spacing, then a question for a person after `refusal.ask_after`) does not apply, and since print mode has no fallbacks nothing is moved either way. A loop that needs refusals recognised uses `cursor.transport: acp`.
+
 <a id="grok-usage-on-1-0-106"></a>
 
 ### The usage command in `grok` 1.0.106
