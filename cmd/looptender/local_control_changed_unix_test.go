@@ -163,3 +163,67 @@ func TestAHoldIsSavedWithALocalControlRecordAfterAConfigurationMove(t *testing.T
 		t.Error("not saved")
 	}
 }
+
+func TestASavedHoldReachesALocalControlRecordOnceItsFolderIsKnown(t *testing.T) {
+	for name, edit := range map[string]func(t *testing.T, path string){
+		"unchanged":      func(*testing.T, string) {},
+		"does not parse": localEdits()["does not parse"],
+	} {
+		t.Run(name, func(t *testing.T) {
+			ownWritableHome(t)
+			f := localFixtureAt(t)
+			before := localGates(t, f)
+			recordedBeforeAnEdit(t, f.cfg, f.runtime, configChangedNote)
+			recordAsLoaded(t, f.cfg)
+			aside := setAside(t, f.runtime)
+			leadTo(t, f.runtime, freshLoopFolder(t))
+			for _, command := range []string{"stop", "pause"} {
+				localInvoke(t, exitOK, command, "-c", f.cfg)
+			}
+			if err := os.Remove(f.runtime); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(aside, f.runtime); err != nil {
+				t.Fatal(err)
+			}
+			if localGates(t, f).Stop {
+				t.Fatal("saved before the folder was known")
+			}
+			edit(t, f.cfg)
+			var out, errs bytes.Buffer
+			run(context.Background(), []string{"tick", "-c", f.cfg}, &out, &errs)
+			got := localGates(t, f)
+			if !got.Stop || !got.Paused || got.AwaitingUser != before.AwaitingUser || got.Completed != before.Completed || got.Enabled != before.Enabled {
+				t.Errorf("%+v %s%s", got, &out, &errs)
+			}
+			if h, _, err := loadSavedHold(f.cfg); err != nil || h == nil || !h.Settled {
+				t.Errorf("%+v %v", h, err)
+			}
+		})
+	}
+}
+
+func TestASavedHoldLeavesTheLocalControlRecordOfAnotherConfiguration(t *testing.T) {
+	ownWritableHome(t)
+	f := localFixtureAt(t)
+	second := filepath.Join(filepath.Dir(f.cfg), "second.yaml")
+	if _, _, err := saveHoldForLater(context.Background(), second, savedHold{Stop: true}); err != nil {
+		t.Fatal(err)
+	}
+	h, _, err := loadSavedHold(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := moveHoldIntoControls(context.Background(), second, f.runtime, nil, h); err == nil {
+		t.Error("moved")
+	}
+	if now, err := os.ReadFile(filepath.Join(f.runtime, control.FileName)); err != nil || !bytes.Equal(now, f.wire) {
+		t.Errorf("the record changed: %s %v", now, err)
+	}
+}
+
+func ownWritableHome(t *testing.T) {
+	t.Helper()
+	t.Setenv("HOME", filepath.Join(t.TempDir(), "own-home"))
+	t.Setenv("XDG_STATE_HOME", "")
+}

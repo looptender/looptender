@@ -63,7 +63,7 @@ func controlUnusableAsAFile(stateDir string) bool {
 }
 
 func controlLockIsNotAFile(stateDir string) bool {
-	info, err := snapshot.Stat(filepath.Join(stateDir, lock.Control+".lock"))
+	info, err := snapshot.Lstat(filepath.Join(stateDir, lock.Control+".lock"))
 	return err == nil && !info.Mode().IsRegular()
 }
 

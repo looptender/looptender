@@ -564,6 +564,9 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 	if !ok {
 		return panelReviewed{}, &panelResult{Outcome: "refused", Text: "This loop is no longer registered. Nothing was changed."}
 	}
+	if command := holdCommandWithoutFolder(entry, action); command != "" {
+		return panelReviewed{}, &panelResult{Outcome: "refused", Text: "Nothing was changed: " + holdWithoutFolderText(command)}
+	}
 	ctl, why := panelReadControl(entry.StateDir)
 	if why != "" {
 		return panelReviewed{}, &panelResult{Outcome: "refused", Text: why, Retry: true}
@@ -1021,6 +1024,9 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 		return panelResult{Outcome: "refused", Text: "looptender is in the middle of a check on this loop. Nothing was changed.", Retry: true}
 	case has("observation_changed"), has("ticket_unavailable_or_expired"):
 		return panelResult{Outcome: "review_again", Text: "The loop changed since you reviewed it, or the review expired. Nothing was changed. Review it again.", Retry: true}
+	}
+	if r.command != "" {
+		return panelResult{Outcome: "refused", Text: "Nothing was changed: " + holdWithoutFolderText(r.command)}
 	}
 	why := "It could not be done."
 	if len(r.Issues) > 0 {

@@ -220,6 +220,9 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 		if checkHoldClearer(cfg, caller) != nil {
 			return fail("supervised_session")
 		}
+		if operation == "prepare-resume" && settleSavedHold(ctx, entry.ConfigPath, cfg) != nil {
+			return fail("control_unavailable")
+		}
 		binding := func() (string, control.File, error) {
 			current, ok := clientEntry(dir, id)
 			if !ok || current != entry {
@@ -348,6 +351,7 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 		if err == nil || errors.Is(err, errControlHistory) {
 			recordRegistration(entry.StateDir, entry.ID)
 			recordQuestionEnded(entry.StateDir, endedQuestion)
+			forgetSettledHold(ctx, entry.ConfigPath)
 		}
 		if err != nil && !errors.Is(err, errControlHistory) {
 			return err

@@ -23,7 +23,7 @@ import (
 
 const (
 	controlLockIssue = "control_lock_not_a_file"
-	controlLockFix   = "Something other than a file is in place of control.lock in the loop's state folder. Remove it, then try again: looptender makes a new one."
+	controlLockFix   = "Something other than a file is in place of control.lock in the loop's state folder, and looptender could not move it aside. Remove it, then try again: looptender makes a new one."
 )
 
 type clientHoldReport struct {
@@ -41,6 +41,7 @@ type clientHoldReport struct {
 	Warnings       []string        `json:"warnings,omitempty"`
 	stop           stopNowResult
 	stopErr        error
+	command        string
 }
 
 type clientLanes struct {
@@ -156,6 +157,10 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		}
 		cfg, ok := clientHoldConfig(entry)
 		if !ok {
+			if origin == "" && expect == "" && clientHoldWithoutFolder(ctx, entry, &r, opts) {
+				return nil
+			}
+			r.command = holdCommandWithoutFolder(entry, operation)
 			return fail("binding_unavailable")
 		}
 		gate := "stop"

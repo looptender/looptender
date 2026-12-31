@@ -299,6 +299,13 @@ func refuseServiceConfigLocation(e env, err error, installed, asJSON bool) int {
 }
 
 func doctorConfigLocation(r *doctorReport, cfg *config.Config) {
+	if f, replaced := replacedStateFolder(cfg, loadConfigRecord(cfg.Path())); replaced {
+		where := f.where()
+		r.add(stateFolderCheck, "error", strings.ToUpper(where[:1])+where[1:]+". No check runs anything until this is settled.", f.fix())
+	}
+	if _, file, err := loadSavedHold(cfg.Path()); err != nil && file != "" {
+		r.add(savedHoldCheck, "error", savedHoldUnreadable(cfg.Path(), file, err)+".", "Look at the file, then save the stop again or delete the file.")
+	}
 	l := locateConfig(cfg)
 	if len(l.refused) > 0 {
 		if l.changed {

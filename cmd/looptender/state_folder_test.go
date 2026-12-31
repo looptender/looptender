@@ -225,7 +225,7 @@ func TestAStartRefusesAReplacedStateFolder(t *testing.T) {
 	}
 }
 
-func TestAHoldWithoutARecordIsNotSavedThroughALink(t *testing.T) {
+func TestAHoldWithoutARecordIsSavedOutsideAFolderReachedThroughALink(t *testing.T) {
 	for _, registered := range []bool{true, false} {
 		for _, args := range [][]string{{"stop"}, {"stop", "--immediately"}, {"pause"}} {
 			name := strings.Join(args, " ") + " of a registered loop"
@@ -249,8 +249,15 @@ func TestAHoldWithoutARecordIsNotSavedThroughALink(t *testing.T) {
 				forgetRecord(t, r.cfg)
 				setAside(t, r.dir)
 				leadTo(t, r.dir, other.dir)
-				if code, text := r.stop(args...); code != exitFailed || !strings.Contains(text, "was not saved: the path of the loop's state folder") {
+				want := exitOK
+				if len(args) > 1 {
+					want = exitFailed
+				}
+				if code, text := r.stop(args...); code != want || !strings.Contains(text, "is saved outside it") || !strings.Contains(text, "the path of the loop's state folder") {
 					t.Errorf("%d %s", code, text)
+				}
+				if h, _, err := loadSavedHold(r.cfg); err != nil || h == nil || h.Stop != (args[0] == "stop") || h.Paused != (args[0] == "pause") {
+					t.Errorf("%+v %v", h, err)
 				}
 				if ctl := holdsOf(t, other.dir); ctl.Stop || ctl.Paused {
 					t.Errorf("the hold went to the other loop: %+v", ctl)
@@ -263,7 +270,7 @@ func TestAHoldWithoutARecordIsNotSavedThroughALink(t *testing.T) {
 	}
 }
 
-func TestALoopRegisteredThroughAnotherSpellingOfItsFolderIsNotHeld(t *testing.T) {
+func TestALoopRegisteredThroughALinkIsHeldUntilItIsRegisteredAgain(t *testing.T) {
 	r := newRunningTurn(t, state.Primary, codexStandIn)
 	r.kill(t)
 	real, err := canonicalFuturePath(r.fixture.dir)
@@ -280,8 +287,13 @@ func TestALoopRegisteredThroughAnotherSpellingOfItsFolderIsNotHeld(t *testing.T)
 	t.Setenv(registryDirEnv, reg)
 	recordedBeforeAnEdit(t, r.cfg, filepath.Join(through, "state"), configChangedNote)
 	forgetRecord(t, r.cfg)
-	if _, replaced := replacedStateFolder(mustLoad(t, r.cfg), nil); replaced {
-		t.Error("a folder reached through a linked parent counts as replaced")
+	code, text := r.stop("tick")
+	if code != exitSkipped || !strings.Contains(text, "goes through a link, "+through) && !strings.Contains(text, "goes through a link, /private"+through) {
+		t.Fatalf("%d %s", code, text)
+	}
+	runPrinted(t, text)
+	if code, text := r.stop("tick"); code != exitOK || holdsOf(t, r.dir).AwaitingUser {
+		t.Errorf("%d %s", code, text)
 	}
 	if code, text := r.stop("stop"); code != exitOK || !holdsOf(t, r.dir).Stop {
 		t.Errorf("%d %s", code, text)
@@ -428,7 +440,7 @@ func TestThePrintedCommandsEndTheHoldOfALinkedStateFolder(t *testing.T) {
 			before := folderContents(t, r.dir)
 			for _, args := range [][]string{{"stop"}, {"stop", "--immediately"}, {"pause"}} {
 				code, text := r.stop(args...)
-				if code != exitFailed || !strings.Contains(text, "was not saved: the path of the loop's state folder") || !strings.Contains(text, "Nothing was written there") {
+				if want := map[bool]int{true: exitFailed, false: exitOK}[len(args) > 1]; code != want || !strings.Contains(text, "is saved outside it") || !strings.Contains(text, "Nothing was written there") {
 					t.Errorf("%v: %d %s", args, code, text)
 				}
 			}
@@ -450,6 +462,12 @@ func TestThePrintedCommandsEndTheHoldOfALinkedStateFolder(t *testing.T) {
 				}
 			}
 			if code, text := r.stop("tick"); code != exitOK || holdsOf(t, r.dir).AwaitingUser {
+				t.Errorf("%d %s", code, text)
+			}
+			if ctl := holdsOf(t, r.dir); !ctl.Stop || !ctl.Paused {
+				t.Errorf("the saved stop and pause are not in the loop's controls: %+v", ctl)
+			}
+			if code, text := r.stop("resume"); code != exitOK || !holdsOf(t, r.dir).Supervising() {
 				t.Errorf("%d %s", code, text)
 			}
 			if code, text := r.stop("stop"); code != exitOK || !holdsOf(t, r.dir).Stop {

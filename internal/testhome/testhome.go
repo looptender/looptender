@@ -85,6 +85,10 @@ func Isolate() *Guard {
 	return g
 }
 
+func (g *Guard) DefaultHome() string { return g.Shared(folderName) }
+
+func (g *Guard) Shared(name string) string { return filepath.Join(g.shared, name) }
+
 func (g *Guard) Folder(prefix string) string {
 	dir, err := os.MkdirTemp(g.shared, prefix)
 	if err != nil {

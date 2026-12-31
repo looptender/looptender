@@ -4,18 +4,21 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -96,7 +99,7 @@ func TestNoPipeInTheStateFolderKeepsACommandWaiting(t *testing.T) {
 			} else {
 				_, text = answersInTime(t, f, command)
 			}
-			if name == control.FileName || name == "control.lock" || command == "tick" || command == "status" {
+			if name == control.FileName || command == "tick" || command == "status" {
 				continue
 			}
 			if ctl := holdsOf(t, dir); !ctl.Stop && !ctl.Paused {
@@ -128,8 +131,8 @@ func TestAnImmediateStopEndsTheTurnWhenOneOfItsFilesIsAPipe(t *testing.T) {
 				}
 				_, text := answersInTime(t, r.fixture, args...)
 				waitUntil(t, "the turn to end", func() bool { return syscall.Kill(-st.Record.PID, 0) == syscall.ESRCH })
-				if saved := holdsOf(t, r.dir).Stop; saved == (name == "control.lock") {
-					t.Errorf("saved %v: %s", saved, text)
+				if !holdsOf(t, r.dir).Stop {
+					t.Errorf("not saved: %s", text)
 				}
 				if err := os.Remove(at); err != nil {
 					t.Fatal(err)
@@ -142,16 +145,17 @@ func TestAnImmediateStopEndsTheTurnWhenOneOfItsFilesIsAPipe(t *testing.T) {
 	}
 }
 
-func TestAHoldNamesALockFileThatIsNotAFileAndWorksOnceItIsRemoved(t *testing.T) {
+func TestAHoldNamesALockFileThatCannotBeMovedAsideAndWorksOnceItIsRemoved(t *testing.T) {
 	f := newFixture(t)
 	reg, _ := laneRegistry(t, f)
 	dir := filepath.Join(f.dir, "state")
 	f.run("enable")
 	at := filepath.Join(dir, "control.lock")
 	for _, command := range []string{"stop", "pause"} {
+		restore := lock.FailControlAsideForTest(errors.New("refused for this test"))
 		placePipe(t, at)
 		code, text := answersInTime(t, f, command)
-		if code != exitFailed || !strings.Contains(text, "the "+command+" was not saved in ") || !strings.Contains(text, "control.lock: this lock file is not a regular file; remove it and run this again") {
+		if code != exitFailed || !strings.Contains(text, "the "+command+" was not saved in ") || !strings.Contains(text, "control.lock cannot be moved aside") || !strings.Contains(text, "Remove it and run this again") {
 			t.Errorf("%d %s", code, text)
 		}
 		if ctl := holdsOf(t, dir); ctl.Stop || ctl.Paused {
@@ -160,6 +164,7 @@ func TestAHoldNamesALockFileThatIsNotAFileAndWorksOnceItIsRemoved(t *testing.T) 
 		if code, text := answersInTime(t, f, "client", command, "--id", registeredID(t, reg), "--directory", reg); code != exitFailed || !strings.Contains(text, controlLockIssue) || !strings.Contains(text, controlLockFix) {
 			t.Errorf("%d %s", code, text)
 		}
+		restore()
 		if err := os.Remove(at); err != nil {
 			t.Fatal(err)
 		}
@@ -193,9 +198,9 @@ func TestStoppingEveryLoopGoesOnPastALoopThatDoesNotAnswer(t *testing.T) {
 	hold := make(chan struct{})
 	t.Cleanup(func() { close(hold); panelGroupSave, panelGroupStepWait = save, limit })
 	panelGroupStepWait = 300 * time.Millisecond
-	saves := 0
+	var saves atomic.Int32
 	panelGroupSave = func(ctx context.Context, registryDir, id, action, origin, caller, expect string, opts holdOptions) clientHoldReport {
-		if saves++; saves == 1 {
+		if saves.Add(1) == 1 {
 			<-hold
 			return clientHoldReport{}
 		}

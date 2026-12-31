@@ -30,6 +30,12 @@ type Lock struct {
 func Acquire(stateDir string) (*Lock, error) { return AcquireNamed(stateDir, Tick) }
 
 func AcquireNamed(stateDir, name string) (*Lock, error) {
+	if name == Control {
+		if err := os.MkdirAll(stateDir, 0o700); err != nil {
+			return nil, err
+		}
+		return acquireControlIn(stateDir)
+	}
 	l, err := acquireNamed(stateDir, name, lockFile)
 	if err == nil && name == Daemon {
 		l.initializeDiagnostic(stateDir)

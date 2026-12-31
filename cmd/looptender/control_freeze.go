@@ -126,7 +126,7 @@ func freezeSourcesHold(cfg *config.Config) bool {
 
 const (
 	controlUnusable     = "the %s was not saved in %s: %v. No check runs anything while that file cannot be read."
-	controlLockUnusable = "the %s was not saved in %s: %v. Checks go on until it is saved."
+	controlLockUnusable = "the %s was not saved in %s: %v. Remove it and run this again: looptender makes a new one. No check starts anything while it is there."
 )
 
 func pauseDamagedControl(e env, cfg *config.Config) (bool, int) {
