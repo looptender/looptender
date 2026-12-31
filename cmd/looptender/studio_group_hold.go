@@ -36,7 +36,7 @@ func studioLeftOutWhy(items []panelGroupItem) string {
 		counts[it.why]++
 	}
 	var parts []string
-	for _, w := range []struct{ why, words string }{{"busy", "mid-check"}, {"unreadable", "unreadable"}, {"config", "with no readable configuration"}, {"local", "under local control"}} {
+	for _, w := range []struct{ why, words string }{{"busy", "mid-check"}, {"unreadable", "unreadable"}, {"config", "with no readable configuration"}, {"folder", "whose state folder is not known"}, {"local", "under local control"}} {
 		if n := counts[w.why]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", n, w.words))
 		}
@@ -218,6 +218,10 @@ func studioGroupResult(action string, g panelGroupResult, reviewed []panelGroupI
 		}[it.why]
 		if why == "" {
 			why = "its control record could not be read"
+		}
+		if it.why == "folder" {
+			lines = append(lines, it.Name+": left out, not "+panelDone[action]+"; "+holdWithoutFolderText(it.command))
+			continue
 		}
 		lines = append(lines, it.Name+": left out, not "+panelDone[action]+"; "+why+".")
 	}

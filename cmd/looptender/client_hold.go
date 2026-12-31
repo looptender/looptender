@@ -17,7 +17,13 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
+)
+
+const (
+	controlLockIssue = "control_lock_not_a_file"
+	controlLockFix   = "Something other than a file is in place of control.lock in the loop's state folder, and looptender could not move it aside. Remove it, then try again: looptender makes a new one."
 )
 
 type clientHoldReport struct {
@@ -35,6 +41,7 @@ type clientHoldReport struct {
 	Warnings       []string        `json:"warnings,omitempty"`
 	stop           stopNowResult
 	stopErr        error
+	command        string
 }
 
 type clientLanes struct {
@@ -89,6 +96,9 @@ func clientHoldCommand(e env, args []string) int {
 		fmt.Fprintf(e.stdout, "Registration %s: %s control save %s\n", r.RegistrationID, r.Operation, r.ControlSave)
 		for _, issue := range r.Issues {
 			fmt.Fprintf(e.stdout, "issue: %s\n", issue)
+			if issue == controlLockIssue {
+				fmt.Fprintln(e.stdout, controlLockFix)
+			}
 		}
 		switch {
 		case r.ControlSave == "not_attempted" && (r.TurnAsked || r.TurnEnded):
@@ -147,6 +157,10 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		}
 		cfg, ok := clientHoldConfig(entry)
 		if !ok {
+			if origin == "" && expect == "" && clientHoldWithoutFolder(ctx, entry, &r, opts) {
+				return nil
+			}
+			r.command = holdCommandWithoutFolder(entry, operation)
 			return fail("binding_unavailable")
 		}
 		gate := "stop"
@@ -211,6 +225,10 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		inPlace := folderInPlace(entry.StateDir)
 		if inPlace && (err == nil || errors.Is(err, errControlHistory)) {
 			recordRegistration(entry.StateDir, entry.ID)
+		}
+		if errors.Is(err, snapshot.ErrNotRegular) && controlLockIsNotAFile(entry.StateDir) {
+			unusableCfg = cfg
+			return fail(controlLockIssue)
 		}
 		if err != nil && !errors.Is(err, errControlHistory) {
 			return err

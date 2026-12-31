@@ -105,7 +105,14 @@ func TestLocalControlCommand(t *testing.T) {
 		if err := os.Symlink(target+".retained", target); err != nil {
 			t.Fatal(err)
 		}
-		localInvoke(t, exitFailed, args...)
+		if name == "control.lock" {
+			localInvoke(t, exitOK, args...)
+			if info, err := os.Lstat(target); err != nil || !info.Mode().IsRegular() {
+				t.Fatal("the lock was not made fresh", err)
+			}
+		} else {
+			localInvoke(t, exitFailed, args...)
+		}
 		if err := os.Remove(target); err != nil {
 			t.Fatal(err)
 		}

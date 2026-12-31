@@ -75,7 +75,7 @@ func recordTelegramPollerBuild(dir string, now time.Time) func() {
 }
 
 func readTelegramPollerBuild(dir string) (telegramPollerBuild, bool) {
-	b, err := os.ReadFile(filepath.Join(dir, telegramPollerBuildFile))
+	b, err := snapshot.ReadFile(filepath.Join(dir, telegramPollerBuildFile))
 	if err != nil || len(b) > 4096 {
 		return telegramPollerBuild{}, false
 	}
@@ -115,7 +115,7 @@ func telegramPollerRestart(dir string) string {
 	if err != nil {
 		return ""
 	}
-	body, err := os.ReadFile(plan.File)
+	body, err := snapshot.ReadFile(plan.File)
 	if err != nil {
 		return ""
 	}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/looptender/looptender/internal/snapshot"
@@ -21,6 +22,23 @@ const (
 )
 
 var loopTurnDir = func() (string, error) { return userdir.State("running-turns") }
+
+func SetLoopTurnDirForTest(defaultHome, dir string) {
+	if !testing.Testing() {
+		panic("runner: SetLoopTurnDirForTest called outside a test binary")
+	}
+	find := loopTurnDir
+	loopTurnDir = func() (string, error) {
+		usual, err := find()
+		if err != nil {
+			return "", err
+		}
+		if rel, err := filepath.Rel(defaultHome, usual); err != nil || !filepath.IsLocal(rel) {
+			return usual, nil
+		}
+		return dir, nil
+	}
+}
 
 type LoopTurn struct {
 	Version  int       `json:"version"`

@@ -115,7 +115,7 @@ func (d Dir) record() (Record, error) {
 func (d Dir) saveRecord(rec Record) error {
 	b, _ := json.Marshal(rec)
 	tmp := d.path("run.json.tmp")
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+	if err := snapshot.WriteRegular(tmp, append(b, '\n'), 0o600); err != nil {
 		os.Remove(tmp)
 		return err
 	}
@@ -130,7 +130,7 @@ func (d Dir) wrapperStarted(key string) bool {
 	if _, err := os.Stat(d.path("exit")); err == nil {
 		return true
 	}
-	b, err := os.ReadFile(d.path(startedName))
+	b, err := snapshot.ReadFile(d.path(startedName))
 	return err == nil && string(b) == key
 }
 
@@ -256,7 +256,7 @@ func (d Dir) sampleStatusRetained(limit int64, owned *lock.Lock, retained **lock
 	}
 
 	finished := func() (bool, error) {
-		code, err := os.ReadFile(d.path("exit"))
+		code, err := snapshot.ReadFile(d.path("exit"))
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil
 		}
@@ -320,7 +320,7 @@ func (d Dir) sampleStatusRetained(limit int64, owned *lock.Lock, retained **lock
 }
 
 func (d Dir) Session() string {
-	b, _ := os.ReadFile(d.path("session"))
+	b, _ := snapshot.ReadFile(d.path("session"))
 	return strings.TrimSpace(string(b))
 }
 
@@ -608,7 +608,7 @@ func waitKey(rec Record) string {
 }
 
 func (d Dir) waitAdopted(rec Record) bool {
-	b, err := os.ReadFile(d.path(waitAdoptedFile))
+	b, err := snapshot.ReadFile(d.path(waitAdoptedFile))
 	return err == nil && strings.TrimSpace(string(b)) == waitKey(rec)
 }
 
@@ -633,7 +633,12 @@ func (d Dir) readOutput(limit int64) ([]byte, error) {
 		return nil, nil
 	}
 	if limit == 0 {
-		b, _ := os.ReadFile(d.path("stdout"))
+		f, err := snapshot.Open(d.path("stdout"))
+		if err != nil {
+			return nil, nil
+		}
+		defer f.Close()
+		b, _ := io.ReadAll(f)
 		return b, nil
 	}
 	info, err := os.Lstat(d.path("stdout"))
@@ -643,7 +648,7 @@ func (d Dir) readOutput(limit int64) ([]byte, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("runner: turn output is not an accessible regular file")
 	}
-	f, err := os.Open(d.path("stdout"))
+	f, err := snapshot.Open(d.path("stdout"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

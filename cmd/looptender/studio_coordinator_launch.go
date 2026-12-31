@@ -1291,7 +1291,11 @@ func studioCoordinatorRegister(c *panelChanges, cfg *config.Config, cfgPath stri
 	if err != nil {
 		return err
 	}
-	_, err = registry.Add(dir, cfg.Loop.Name, cfgPath, cfg.Loop.StateDir)
+	stateDir, err := canonicalFuturePath(cfg.Loop.StateDir)
+	if err != nil {
+		return err
+	}
+	_, err = registry.Add(dir, cfg.Loop.Name, cfgPath, stateDir)
 	return err
 }
 

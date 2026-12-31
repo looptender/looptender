@@ -8,6 +8,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -56,14 +57,26 @@ const (
 	controlUnusableNoTurn = "Looptender has no note of a running turn it can end. If one is running, stop it where it runs, for example in BB."
 )
 
-func controlUnreadableAsAFile(stateDir string) bool {
+func controlUnusableAsAFile(stateDir string) bool {
 	_, err := control.Load(stateDir)
-	return errors.Is(err, snapshot.ErrNotRegular) || errors.Is(err, snapshot.ErrTooLarge)
+	return errors.Is(err, snapshot.ErrNotRegular) || errors.Is(err, snapshot.ErrTooLarge) || controlLockIsNotAFile(stateDir)
+}
+
+func controlLockIsNotAFile(stateDir string) bool {
+	info, err := snapshot.Lstat(filepath.Join(stateDir, lock.Control+".lock"))
+	return err == nil && !info.Mode().IsRegular()
 }
 
 func endTurnWithoutControl(ctx context.Context, cfg *config.Config) (asked, ended bool) {
 	folder, err := holdFolder(cfg)
-	if err != nil || ctx.Err() != nil || !controlUnreadableAsAFile(folder) {
+	if err != nil || !controlUnusableAsAFile(folder) {
+		return false, false
+	}
+	return endNotedTurn(ctx, folder)
+}
+
+func endNotedTurn(ctx context.Context, folder string) (asked, ended bool) {
+	if ctx.Err() != nil {
 		return false, false
 	}
 	st, err := state.Load(folder)

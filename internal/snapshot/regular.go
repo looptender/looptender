@@ -12,6 +12,8 @@ var (
 	ErrTooLarge   = errors.New("too large to be read; put the right file back at this path")
 )
 
+const MaxRecordBytes = 64 << 20
+
 func OpenRegular(path string) (*os.File, error) { return openRegularAfter(path, func() {}) }
 
 func openRegularAfter(path string, looked func()) (*os.File, error) {
@@ -27,6 +29,32 @@ func openRegularAfter(path string, looked func()) (*os.File, error) {
 		return nil, err
 	}
 	return checkedRegular(f, path)
+}
+
+func OpenRegularFile(path string, flag int, perm os.FileMode) (*os.File, error) {
+	if refusedBeforeOpening(path) {
+		return nil, notRegular(path)
+	}
+	f, err := openFileWithoutWaiting(path, flag, perm)
+	if err != nil {
+		if info, statErr := os.Stat(path); statErr == nil && !info.Mode().IsRegular() {
+			return nil, notRegular(path)
+		}
+		return nil, err
+	}
+	return checkedRegular(f, path)
+}
+
+func WriteRegular(path string, data []byte, perm os.FileMode) error {
+	f, err := OpenRegularFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if closed := f.Close(); err == nil {
+		err = closed
+	}
+	return err
 }
 
 func checkedRegular(f *os.File, path string) (*os.File, error) {

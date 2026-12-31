@@ -26,6 +26,7 @@ import (
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/session"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/userdir"
 	"gopkg.in/yaml.v3"
 )
@@ -66,7 +67,7 @@ var migrateLockWait = 3 * time.Second
 
 var migrateLockNames = func() map[string]bool {
 	names := map[string]bool{admission.Name: true}
-	for _, n := range []string{lock.Tick, lock.Daemon, lock.Control, lock.Service, lock.Launch, lock.CursorOperation, "turn", "acp-send", panelOpenLock, panelServerLock, notifyMenuLock, handoffRequestLock, cortexProjectsLock, "routes", registry.LockName, inbox.LockName, loopmsg.LockName, "incident", "delivery", report.SessionpipeLock, "graph", clientsLock, "telegram", telegramPollLock, claim.LockName, away.LockName, nativelane.RequestLockName} {
+	for _, n := range []string{lock.Tick, lock.Daemon, lock.Control, lock.Service, lock.Launch, lock.CursorOperation, "turn", "acp-send", panelOpenLock, panelServerLock, notifyMenuLock, handoffRequestLock, cortexProjectsLock, "routes", registry.LockName, inbox.LockName, loopmsg.LockName, "incident", "delivery", report.SessionpipeLock, "graph", clientsLock, "telegram", telegramPollLock, claim.LockName, away.LockName, nativelane.RequestLockName, savedHoldsLock} {
 		names[n+".lock"] = true
 	}
 	return names
@@ -730,7 +731,7 @@ func migrateNamesCurrent(places, todo []userdir.Place) []migrateRefusal {
 		if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
 			continue
 		}
-		raw, err := os.ReadFile(path)
+		raw, err := snapshot.ReadFile(path)
 		if err != nil {
 			continue
 		}

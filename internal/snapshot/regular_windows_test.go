@@ -19,6 +19,8 @@ func TestANamedPipeIsRefusedOnWindows(t *testing.T) {
 	for how, read := range map[string]func() error{
 		"a configuration": func() error { _, err := ReadRegular(path, 64); return err },
 		"a record":        func() error { _, err := ReadRecord(path); return err },
+		"an append":       func() error { return AppendLine(path, []byte("{}"), 0o600) },
+		"a write":         func() error { return WriteRegular(path, []byte("{}"), 0o600) },
 	} {
 		pipe, err := windows.CreateNamedPipe(name, windows.PIPE_ACCESS_DUPLEX, windows.PIPE_TYPE_BYTE|windows.PIPE_WAIT, windows.PIPE_UNLIMITED_INSTANCES, 64, 64, 0, nil)
 		if err != nil {
