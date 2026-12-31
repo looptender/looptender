@@ -13,6 +13,12 @@ func RetryFarEnough(f Failover, retryIn time.Duration) bool {
 	return f.ResetIn > f.WaitIfResetWithin || f.ResetIn <= 0 && retryIn > f.WaitIfResetWithin
 }
 
+func LaneRetryInTheWay(f LaneFacts, retries int, resetIn, retryIn, waitIfResetWithin time.Duration) bool {
+	return f.Verified && f.InputKnown && !f.WaitingOnPerson && f.ClassKnown && f.Class == ErrRateLimit &&
+		f.Queued > 0 && f.Queued == retries &&
+		RetryFarEnough(Failover{ResetIn: resetIn, WaitIfResetWithin: waitIfResetWithin}, retryIn)
+}
+
 type RetryRelease string
 
 const (

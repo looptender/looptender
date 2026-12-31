@@ -295,6 +295,7 @@ type ChildSuccessors struct {
 	SkippedLife     int                       `json:"skippedLife,omitempty"`
 	Done            bool                      `json:"done,omitempty"`
 	InspectFailures map[string]int            `json:"inspectFailures,omitempty"`
+	RetryReleased   map[string]bool           `json:"retryReleased,omitempty"`
 }
 
 const MaxSuccessorInspectFailures = 3

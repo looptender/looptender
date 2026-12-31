@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
+	"github.com/looptender/looptender/internal/decide"
 )
 
 func (a *Adapter) LaneRoot() string { return a.cfg.Thread }
@@ -103,6 +105,16 @@ func (a *Adapter) CancelLaneRetry(ctx context.Context, id string) (bool, error) 
 		return false, &adapter.LaneStopError{Class: "not_a_lane", Err: errors.New("bb: refused a thread that is not a lane")}
 	}
 	return a.cancelRetry(ctx, id)
+}
+
+func (a *Adapter) LaneOptions(ctx context.Context, id string) decide.ThreadOptions {
+	info, _ := a.showLane(ctx, id, a.cfg.Thread)
+	return decide.ThreadOptions{Read: info.Verified, State: adapter.ParseState(info.Status), Queued: info.Queued}
+}
+
+func noRetryPlugin(err error) bool {
+	var e *adapter.LaneStopError
+	return errors.As(err, &e) && slices.Contains([]string{"unknown_command", "unknown_plugin_command", "command_not_found"}, e.Class)
 }
 
 func (a *Adapter) CancelProviderRetry(ctx context.Context) (bool, error) {

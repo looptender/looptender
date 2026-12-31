@@ -3,6 +3,7 @@ package supervise
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/decide"
@@ -33,7 +34,7 @@ func (t *tick) releaseQueuedRetry() bool {
 	if r == nil {
 		return true
 	}
-	t.retryKept = t.cancelQueuedRetries(r, t.queuedRetries)
+	t.retryKept, _ = cancelQueuedRetries(t.ctx, t.left, t.queuedRetries, r.CancelProviderRetry, r.ThreadOptions)
 	if t.retryKept != "" {
 		return false
 	}
@@ -41,27 +42,28 @@ func (t *tick) releaseQueuedRetry() bool {
 	return true
 }
 
-func (t *tick) cancelQueuedRetries(r adapter.ProviderRetryReleaser, n int) string {
+func cancelQueuedRetries(parent context.Context, left func() time.Duration, n int, cancelRetry func(context.Context) (bool, error), read func(context.Context) decide.ThreadOptions) (string, decide.RetryRelease) {
 	for range n {
-		ctx, cancel := context.WithTimeout(t.ctx, min(turnRetryTimeout, t.left()))
-		cancelled, err := r.CancelProviderRetry(ctx)
+		ctx, cancel := context.WithTimeout(parent, min(turnRetryTimeout, left()))
+		cancelled, err := cancelRetry(ctx)
 		cancel()
 		if err != nil {
-			return fmt.Sprintf("BB's own queued retry was not confirmed as cancelled (%v)", err)
+			return fmt.Sprintf("BB's own queued retry was not confirmed as cancelled (%v)", err), decide.RetryUnconfirmed
 		}
 		if !cancelled {
-			return "BB's own queued retry was no longer there to cancel, so it may have started"
+			return "BB's own queued retry was no longer there to cancel, so it may have started", decide.RetryUnconfirmed
 		}
 	}
-	ctx, cancel := context.WithTimeout(t.ctx, min(turnRetryTimeout, t.left()))
+	ctx, cancel := context.WithTimeout(parent, min(turnRetryTimeout, left()))
 	defer cancel()
-	switch decide.RetryReleasedNow(r.ThreadOptions(ctx)) {
+	after := decide.RetryReleasedNow(read(ctx))
+	switch after {
 	case decide.RetryReleased:
-		return ""
+		return "", after
 	case decide.RetryTurnRunning:
-		return "BB's own queued retry was cancelled, but the conversation is running a turn"
+		return "BB's own queued retry was cancelled, but the conversation is running a turn", after
 	case decide.RetryMessageWaiting:
-		return "BB's own queued retry was cancelled, but another message is queued on the conversation"
+		return "BB's own queued retry was cancelled, but another message is queued on the conversation", after
 	}
-	return "BB's own queued retry was cancelled, but the conversation could not be read afterwards"
+	return "BB's own queued retry was cancelled, but the conversation could not be read afterwards", after
 }

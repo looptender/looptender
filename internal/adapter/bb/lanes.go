@@ -263,6 +263,25 @@ func (a *Adapter) scanLane(ctx context.Context, id string) (Cursor, bool) {
 }
 
 func (a *Adapter) InspectLane(ctx context.Context, id string) decide.LaneFacts {
+	return a.inspectLane(ctx, id, nil)
+}
+
+func (a *Adapter) InspectParkedLane(ctx context.Context, id string, released bool) (decide.LaneFacts, adapter.ProviderRetries, error) {
+	var retries adapter.ProviderRetries
+	var failed error
+	f := a.inspectLane(ctx, id, func(queued int) bool {
+		if queued == 0 {
+			return released
+		}
+		if retries, failed = a.pendingRetries(ctx, id); noRetryPlugin(failed) {
+			failed = nil
+		}
+		return failed == nil && retries.Count == queued
+	})
+	return f, retries, failed
+}
+
+func (a *Adapter) inspectLane(ctx context.Context, id string, parked func(queued int) bool) decide.LaneFacts {
 	var f decide.LaneFacts
 	if !childIDPattern.MatchString(id) || id == a.cfg.Thread {
 		return f
@@ -294,7 +313,7 @@ func (a *Adapter) InspectLane(ctx context.Context, id string) decide.LaneFacts {
 	f.Queued = *t.Queued
 	f.Verified = true
 	f.Errored = t.Status == "error"
-	if !f.Errored || f.Queued > 0 {
+	if (!f.Errored || f.Queued > 0) && (parked == nil || !f.Errored && t.Status != "idle" || !parked(f.Queued)) {
 		return f
 	}
 	pending, unknown := a.childPending(ctx, id)

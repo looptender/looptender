@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
+	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
@@ -120,5 +121,136 @@ func TestBBsRetryIsKeptWhenNoFallbackPassesItsCheck(t *testing.T) {
 	res, err := Tick(context.Background(), w.cfg, o)
 	if err != nil || q.cancels != 0 || res.Handoff == nil || res.Handoff.To != "" {
 		t.Fatalf("%v cancels %d %+v", err, q.cancels, res)
+	}
+}
+
+type parkedSuccessors struct {
+	*fakeSuccessors
+	parked  map[string]parkedLane
+	cancel  func(id string) (bool, error)
+	after   decide.ThreadOptions
+	cancels []string
+}
+
+type parkedLane struct {
+	facts   decide.LaneFacts
+	retries adapter.ProviderRetries
+	err     error
+}
+
+func (p *parkedSuccessors) InspectParkedLane(_ context.Context, id string, released bool) (decide.LaneFacts, adapter.ProviderRetries, error) {
+	l, ok := p.parked[id]
+	if !ok {
+		return p.facts[id], adapter.ProviderRetries{}, nil
+	}
+	if l.facts.Queued == 0 && !l.facts.Errored && !released {
+		return decide.LaneFacts{Verified: true}, l.retries, l.err
+	}
+	return l.facts, l.retries, l.err
+}
+
+func (p *parkedSuccessors) CancelLaneRetry(_ context.Context, id string) (bool, error) {
+	p.cancels = append(p.cancels, id)
+	return p.cancel(id)
+}
+
+func (p *parkedSuccessors) LaneOptions(context.Context, string) decide.ThreadOptions { return p.after }
+
+func TestALaneIsReplacedOnlyAfterItsQueuedRetryIsConfirmedCancelled(t *testing.T) {
+	yes := func(string) (bool, error) { return true, nil }
+	quiet := decide.ThreadOptions{Read: true, State: decide.Idle}
+	lane := func(errored bool, queued int, reset time.Duration) decide.LaneFacts {
+		f := limitedLane
+		f.Errored, f.Queued, f.Retrying = errored, queued, true
+		if reset > 0 {
+			f.ResetsAt = t0.Add(reset)
+		}
+		return f
+	}
+	retry := func(n int, in time.Duration) adapter.ProviderRetries {
+		return adapter.ProviderRetries{Count: n, NextAt: t0.Add(in)}
+	}
+	other := lane(true, 1, 3*time.Hour)
+	other.Class = decide.ErrUnknown
+	for name, c := range map[string]struct {
+		lane              parkedLane
+		cancel            func(string) (bool, error)
+		after             decide.ThreadOptions
+		cancels, replaced int
+		done              bool
+	}{
+		"in error":                       {parkedLane{lane(true, 1, 3*time.Hour), retry(1, 3*time.Hour), nil}, yes, quiet, 1, 1, true},
+		"listed as idle":                 {parkedLane{lane(false, 1, 3*time.Hour), retry(1, 3*time.Hour), nil}, yes, quiet, 1, 1, true},
+		"no reset, a late retry":         {parkedLane{lane(true, 1, 0), retry(1, 3*time.Hour), nil}, yes, quiet, 1, 1, true},
+		"no reset, a retry soon":         {parkedLane{lane(true, 1, 0), retry(1, time.Minute), nil}, yes, quiet, 0, 0, true},
+		"the reset is near":              {parkedLane{lane(true, 1, 10*time.Minute), retry(1, 10*time.Minute), nil}, yes, quiet, 0, 0, true},
+		"a person's message too":         {parkedLane{lane(true, 2, 3*time.Hour), retry(1, 3*time.Hour), nil}, yes, quiet, 0, 0, true},
+		"not a usage limit":              {parkedLane{other, retry(1, 3*time.Hour), nil}, yes, quiet, 0, 0, true},
+		"the retries cannot be read":     {parkedLane{lane(true, 1, 3*time.Hour), adapter.ProviderRetries{}, errors.New("fictional")}, yes, quiet, 0, 0, false},
+		"the cancel is refused":          {parkedLane{lane(true, 1, 3*time.Hour), retry(1, 3*time.Hour), nil}, func(string) (bool, error) { return false, errors.New("fictional refusal") }, quiet, 1, 0, false},
+		"nothing left to cancel":         {parkedLane{lane(true, 1, 3*time.Hour), retry(1, 3*time.Hour), nil}, func(string) (bool, error) { return false, nil }, quiet, 1, 0, false},
+		"a turn started meanwhile":       {parkedLane{lane(true, 1, 3*time.Hour), retry(1, 3*time.Hour), nil}, yes, decide.ThreadOptions{Read: true, State: decide.Active}, 1, 0, false},
+		"a person's message, meanwhile":  {parkedLane{lane(true, 1, 3*time.Hour), retry(1, 3*time.Hour), nil}, yes, decide.ThreadOptions{Read: true, State: decide.Error, Queued: 1}, 1, 0, false},
+		"the lane is unreadable at last": {parkedLane{lane(true, 1, 3*time.Hour), retry(1, 3*time.Hour), nil}, yes, decide.ThreadOptions{}, 1, 0, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, f, s := successorWorld(t, 1, 0)
+			p := &parkedSuccessors{fakeSuccessors: s, parked: map[string]parkedLane{"thr_child_00": c.lane}, cancel: c.cancel, after: c.after}
+			res := parkedTicks(t, w, f, p, 1)
+			st, err := state.Load(w.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := st.ChildSuccessors
+			if len(p.cancels) != c.cancels || len(s.successors) != c.replaced || r == nil || r.Done != c.done || r.Created != c.replaced || st.ChildSuccessorsCreated != c.replaced || r.Intent != nil {
+				t.Fatalf("cancels %v successors %d record %+v result %+v", p.cancels, len(s.successors), r, res.Successors)
+			}
+		})
+	}
+}
+
+func parkedTicks(t *testing.T, w *world, f *fakeThreads, p *parkedSuccessors, after int) Result {
+	t.Helper()
+	var res Result
+	for i := range after + 1 {
+		opts := w.opts(t0.Add(time.Duration(i) * time.Minute))
+		opts.Threads = func(string) ThreadCreator { return f }
+		opts.Successors = func(string, string) ChildSuccessorMaker { return p }
+		var err error
+		if res, err = Tick(context.Background(), w.cfg, opts); err != nil {
+			t.Fatal(err)
+		}
+		w.adapters["claude-other"] = &fakeAdapter{obs: decide.Observation{State: decide.Idle}}
+	}
+	return res
+}
+
+func TestALaneWhoseRetryWasCancelledIsStillReplacedAfterARefusedSpawn(t *testing.T) {
+	w, f, s := successorWorld(t, 1, 0)
+	facts := limitedLane
+	facts.Errored, facts.Queued, facts.ResetsAt = false, 1, t0.Add(3*time.Hour)
+	p := &parkedSuccessors{fakeSuccessors: s, after: decide.ThreadOptions{Read: true, State: decide.Idle}}
+	p.parked = map[string]parkedLane{"thr_child_00": {facts, adapter.ProviderRetries{Count: 1, NextAt: t0.Add(3 * time.Hour)}, nil}}
+	p.cancel = func(id string) (bool, error) {
+		facts.Queued = 0
+		p.parked[id] = parkedLane{facts: facts}
+		return true, nil
+	}
+	s.spawnErr = bb.ErrSpawnRefused
+	parkedTicks(t, w, f, p, 1)
+	st, _ := state.Load(w.dir)
+	if len(p.cancels) != 1 || !st.ChildSuccessors.RetryReleased["thr_child_00"] || len(st.ChildSuccessors.Replaced) != 0 || st.ChildSuccessors.Done {
+		t.Fatalf("%v %+v", p.cancels, st.ChildSuccessors)
+	}
+	s.spawnErr = nil
+	opts := w.opts(t0.Add(2 * time.Minute))
+	opts.Threads = func(string) ThreadCreator { return f }
+	opts.Successors = func(string, string) ChildSuccessorMaker { return p }
+	if _, err := Tick(context.Background(), w.cfg, opts); err != nil {
+		t.Fatal(err)
+	}
+	st, _ = state.Load(w.dir)
+	if len(p.cancels) != 1 || len(st.ChildSuccessors.Replaced) != 1 {
+		t.Fatalf("%v %+v", p.cancels, st.ChildSuccessors)
 	}
 }
