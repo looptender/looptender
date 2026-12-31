@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/incident"
@@ -18,6 +19,7 @@ import (
 var adoptSchemaRoots = []reflect.Type{
 	reflect.TypeOf(control.LocalOwner{}), reflect.TypeOf(state.File{}), reflect.TypeOf(control.File{}), reflect.TypeOf(incident.Journal{}),
 	reflect.TypeOf(state.Ledger{}), reflect.TypeOf(health.Registry{}), reflect.TypeOf(report.DeliveryHistory{}), reflect.TypeOf(control.Goal{}),
+	reflect.TypeOf(accounts.AccountHoldsFile{}),
 }
 
 var adoptSchemaFingerprints = map[int]string{
@@ -33,6 +35,7 @@ var adoptSchemaFingerprints = map[int]string{
 	10: "c980303d8c8ed338608f2428426cfa8e94b99d208d3e583c49562abef0350291",
 	11: "6e50a7d2014b9f95985ba199c701114f03b8402e9ae22e8d870dbea16a6f8ca8",
 	12: "29785242af3e4a63b4e8eb16675e45123a3b3ab35b2b534d4bb85a0b2a9c25d0",
+	13: "8226c56af9ab8819da8c394e53a11d01f73561b386e9900309a8f4f63d7cb4d3",
 }
 
 func schemaFingerprint(roots ...reflect.Type) (string, []string) {
@@ -88,7 +91,7 @@ func schemaFingerprint(roots ...reflect.Type) (string, []string) {
 func TestAdoptStateFormatFollowsTheSchemas(t *testing.T) {
 	got, fields := schemaFingerprint(adoptSchemaRoots...)
 	if want := adoptSchemaFingerprints[adoptStateFormat]; got != want {
-		t.Fatalf("a record a build rewrites in the state directory changed (%d fields). An earlier build would drop what it does not know, "+
+		t.Fatalf("a record the state format follows changed (%d fields). An earlier build would drop what it does not know, "+
 			"so raise adoptStateFormat in adopt_build.go and record this fingerprint for it in adoptSchemaFingerprints: %q", len(fields), got)
 	}
 	seen := map[string]int{}

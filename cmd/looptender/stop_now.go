@@ -72,6 +72,10 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 		r.Why = "sources_changed"
 		return r, err
 	}
+	if record, changed := configChanged(cfg); changed {
+		r.Why = "sources_changed"
+		return r, errors.New(record.note())
+	}
 	if !supervise.StopReachable(cfg) {
 		r.Why = "bb_not_found"
 		return r, nil

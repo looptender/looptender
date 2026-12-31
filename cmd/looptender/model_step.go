@@ -136,7 +136,7 @@ func printModelStep(w io.Writer, v *modelStepView) {
 	case v.Unreadable:
 		fmt.Fprintf(w, "model step-down: off: %s cannot be read; set it again with model-step\n", state.ModelStepSettingName)
 	case len(v.Models) > 0:
-		fmt.Fprintf(w, "model step-down: on, through %s, at a limit on one model's weekly window\n", strings.Join(v.Models, ", "))
+		fmt.Fprintf(w, "model step-down: on, through %s, at a limit that leaves the account's other models\n", strings.Join(v.Models, ", "))
 	default:
 		fmt.Fprintln(w, "model step-down: off")
 	}
