@@ -26,10 +26,9 @@ type laneMovesStatus struct {
 }
 
 type laneMovedCount struct {
-	From  string    `json:"from"`
-	To    string    `json:"to"`
-	Lanes int       `json:"lanes"`
-	At    time.Time `json:"lastAt"`
+	From  string `json:"from"`
+	On    string `json:"on"`
+	Lanes int    `json:"lanes"`
 }
 
 type laneStayedCount struct {
@@ -88,7 +87,7 @@ func describeLaneMoves(l config.Loop, fb *config.Fallbacks, rec *state.LaneMoves
 	if now.Sub(rec.DayStart) < 24*time.Hour {
 		out.Today = rec.DayMoves
 	}
-	moved, stays := map[[2]string]laneMovedCount{}, map[decide.LaneStay]int{}
+	moved, stays := map[laneMovedCount]int{}, map[decide.LaneStay]int{}
 	for _, m := range rec.Lanes {
 		switch {
 		case m.Stays != "":
@@ -102,21 +101,16 @@ func describeLaneMoves(l config.Loop, fb *config.Fallbacks, rec *state.LaneMoves
 		case m.Unsettled():
 			out.Unsettled++
 		}
-		if m.Phase == state.LaneMoveMoved {
-			k := [2]string{m.From, m.To}
-			c := moved[k]
-			c.From, c.To, c.Lanes = m.From, m.To, c.Lanes+1
-			if m.At.After(c.At) {
-				c.At = m.At
-			}
-			moved[k] = c
+		if m.On != "" && m.Phase != state.LaneMoveNotSetBack {
+			moved[laneMovedCount{From: m.Was, On: m.On}]++
 		}
 	}
-	for _, c := range moved {
+	for c, n := range moved {
+		c.Lanes = n
 		out.Moved = append(out.Moved, c)
 	}
 	sort.Slice(out.Moved, func(i, j int) bool {
-		return out.Moved[i].From+"\x00"+out.Moved[i].To < out.Moved[j].From+"\x00"+out.Moved[j].To
+		return out.Moved[i].On+"\x00"+out.Moved[i].From < out.Moved[j].On+"\x00"+out.Moved[j].From
 	})
 	for why, n := range stays {
 		text, known := laneStayWords[why]
@@ -143,7 +137,7 @@ func printLaneMoves(w io.Writer, s *laneMovesStatus) {
 		return
 	}
 	for _, m := range s.Moved {
-		fmt.Fprintf(w, "  moved: %d from %s to %s, last at %s\n", m.Lanes, m.From, m.To, when(m.At))
+		fmt.Fprintf(w, "  moved: %d now on %s, from %s, staying there after the reset\n", m.Lanes, m.On, m.From)
 	}
 	if s.Failed > 0 {
 		fmt.Fprintf(w, "  not moved: %d, because the model could not be changed or the lane could not be told to continue; its model is as it was\n", s.Failed)

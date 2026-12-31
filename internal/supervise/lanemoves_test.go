@@ -199,7 +199,7 @@ func TestALaneAtALimitMovesToTheNextModelAndGoesOn(t *testing.T) {
 	}
 	l.facts.TurnModel = laneTiny
 	m.tick(t, t0.Add(4*time.Hour))
-	if len(l.sent) != 2 || m.record(t, "thr_lane").Stays != decide.LaneStayLastStep {
+	if len(l.sent) != 2 || m.record(t, "thr_lane").Stays != decide.LaneStayLastStep || m.record(t, "thr_lane").On != laneTiny {
 		t.Fatalf("past the last step: %+v %+v", l, m.record(t, "thr_lane"))
 	}
 }
@@ -369,6 +369,9 @@ func TestALaneThatChangesInAnotherWayIsNotToldToContinue(t *testing.T) {
 		}
 	}
 	m.tick(t, t0)
+	if m.record(t, "thr_lane").On != "" {
+		t.Fatal("a lane that was set back is on record as moved")
+	}
 	if len(l.sent) != 0 || l.options.Model != laneLarge || m.record(t, "thr_lane").Phase != state.LaneMoveFailed {
 		t.Fatalf("%+v %+v", l, m.record(t, "thr_lane"))
 	}

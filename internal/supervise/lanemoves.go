@@ -226,7 +226,7 @@ func (t *tick) followLanes(rec *state.LaneMoves, key []byte, obs decide.Observat
 			case l.Phase == state.LaneMoveSending && working[h]:
 				l.Phase = state.LaneMoveMoved
 			case working[h] && l.Phase != state.LaneMoveMoved, l.Phase == state.LaneMoveChanging:
-				l = state.LaneMove{Tried: l.Tried, LookedAt: l.LookedAt}
+				l = l.Reset()
 			}
 		}
 		if l.Phase == state.LaneMoveSending {
@@ -299,7 +299,11 @@ func (t *tick) moveLane(m *laneMoves, hash, id string) (stays decide.LaneStay, g
 		if decide.SameModel(now.Model, l.From) {
 			delete(l.Tried, l.Step)
 		}
-		l = state.LaneMove{Tried: l.Tried}
+		l = l.Reset()
+		rec.Lanes[hash] = l
+	}
+	if l.On != "" && !decide.SameModel(now.Model, l.On) {
+		l.On, l.Was = "", ""
 		rec.Lanes[hash] = l
 	}
 	if !decide.SameModel(now.Model, facts.TurnModel) {
@@ -335,7 +339,7 @@ func (t *tick) moveLane(m *laneMoves, hash, id string) (stays decide.LaneStay, g
 	}
 	l.Tried[step.ID] = t.now
 	l = state.LaneMove{Phase: state.LaneMoveChanging, Step: step.ID, From: now.Model, To: step.Model, Effort: now.Reasoning, Permission: now.Permission,
-		At: t.now, ResetsAt: facts.ResetsAt, Tried: l.Tried, LookedAt: t.now}
+		At: t.now, ResetsAt: facts.ResetsAt, Tried: l.Tried, LookedAt: t.now, On: l.On, Was: l.Was}
 	rec.Lanes[hash] = l
 	if rec.DayStart.IsZero() {
 		rec.DayStart = t.now
@@ -374,14 +378,16 @@ func (t *tick) refundLaneMove(seq int64) {
 
 func (t *tick) tellMovedLane(m *laneMoves, hash, id string, session adapter.LaneSession, before decide.ThreadOptions, seq int64) (decide.LaneStay, bool) {
 	l := m.rec.Lanes[hash]
+	on, was := l.On, l.Was
 	undo := func(phase state.LaneMovePhase) {
 		t.refundLaneMove(seq)
+		l.On, l.Was = on, was
 		if left := t.trySetBack(session, state.ModelSetBack{Model: l.From, Effort: l.Effort, On: l.To}); left != nil {
 			phase = state.LaneMoveNotSetBack
 		}
 		if l.Phase = phase; phase == "" {
 			delete(l.Tried, l.Step)
-			l = state.LaneMove{Tried: l.Tried}
+			l = l.Reset()
 		} else {
 			m.note.Failed++
 		}
@@ -407,7 +413,7 @@ func (t *tick) tellMovedLane(m *laneMoves, hash, id string, session adapter.Lane
 		m.note.Waiting = "control"
 		return "", false
 	}
-	l.Phase = state.LaneMoveSending
+	l.Phase, l.On, l.Was = state.LaneMoveSending, l.To, l.From
 	m.rec.Lanes[hash] = l
 	if !t.saveLaneMoves() {
 		undo(state.LaneMoveFailed)

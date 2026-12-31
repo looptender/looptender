@@ -53,6 +53,8 @@ type LaneMove struct {
 	Step       string               `json:"step,omitempty"`
 	From       string               `json:"from,omitempty"`
 	To         string               `json:"to,omitempty"`
+	On         string               `json:"on,omitempty"`
+	Was        string               `json:"was,omitempty"`
 	Effort     string               `json:"effort,omitempty"`
 	Permission string               `json:"permission,omitempty"`
 	At         time.Time            `json:"at,omitzero"`
@@ -73,7 +75,7 @@ func (m LaneMove) valid() bool {
 	default:
 		return false
 	}
-	for _, v := range []string{m.From, m.To} {
+	for _, v := range []string{m.From, m.To, m.On, m.Was} {
 		if v != "" && !PlainModelName(v) {
 			return false
 		}
@@ -82,6 +84,10 @@ func (m LaneMove) valid() bool {
 		return false
 	}
 	return len(m.Tried) <= maxLaneMoveTried
+}
+
+func (m LaneMove) Reset() LaneMove {
+	return LaneMove{Tried: m.Tried, LookedAt: m.LookedAt, On: m.On, Was: m.Was}
 }
 
 func PlainModelName(s string) bool { return laneMoveModel.MatchString(s) }

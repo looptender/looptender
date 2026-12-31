@@ -19,7 +19,7 @@ func TestLaneMovesRoundTripAndDamageIsNotAbsence(t *testing.T) {
 	at := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
 	key := strings.Repeat("ab", 12)
 	in := &LaneMoves{Seen: map[string]time.Time{key: at}, DayStart: at, DayMoves: 2, Lanes: map[string]LaneMove{key: {
-		Phase: LaneMoveMoved, Step: "small", From: "example-large[1m]", To: "example-small", Effort: "high", Permission: "accept-edits", At: at, ResetsAt: at.Add(time.Hour),
+		Phase: LaneMoveMoved, Step: "small", From: "example-large[1m]", To: "example-small", On: "example-small", Was: "example-large[1m]", Effort: "high", Permission: "accept-edits", At: at, ResetsAt: at.Add(time.Hour),
 		Tried: map[string]time.Time{"small": at}, Stays: decide.LaneStayQueued, LookedAt: at}}}
 	if err := SaveLaneMoves(dir, in); err != nil {
 		t.Fatal(err)

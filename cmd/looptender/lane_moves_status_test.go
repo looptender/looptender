@@ -23,17 +23,19 @@ func TestStatusSaysWhatHappensToLanesAtALimit(t *testing.T) {
 		t.Fatal("said without being turned on")
 	}
 	rec := &state.LaneMoves{DayStart: now.Add(-time.Hour), DayMoves: 2, Lanes: map[string]state.LaneMove{
-		"a": {Phase: state.LaneMoveMoved, Step: "small", From: "example-large", To: "example-small", At: now},
+		"a": {Phase: state.LaneMoveMoved, Step: "small", From: "example-large", To: "example-small", On: "example-small", Was: "example-large", At: now},
 		"b": {Stays: decide.LaneStayOwnRetry},
 		"c": {Stays: decide.LaneStayOwnRetry},
 		"d": {Phase: state.LaneMoveUnknown},
+		"e": {Phase: state.LaneMoveFailed, On: "example-small", Was: "example-large", From: "example-small", To: "example-tiny"},
+		"f": {Phase: state.LaneMoveNotSetBack, On: "example-small", Was: "example-large", From: "example-small", To: "example-tiny"},
 	}}
 	for name, c := range map[string]struct {
 		rec  *state.LaneMoves
 		err  error
 		want []string
 	}{
-		"a record": {rec, nil, []string{"moves down this loop's list to example-small", "same provider and login", "lanes do not yet move to another provider", "moved: 1 from example-large to example-small",
+		"a record": {rec, nil, []string{"moves down this loop's list to example-small", "same provider and login", "lanes do not yet move to another provider", "moved: 2 now on example-small, from example-large, staying there after the reset",
 			"left alone: 2 (BB has its own retry queued on it)", "left alone: 1 (its model was changed, and it is not known whether", "2 of at most 20 moves used"}},
 		"nothing yet":      {nil, nil, []string{"no lane has been looked at yet"}},
 		"a damaged record": {nil, errors.New("example"), []string{"no lane is moved: the record (lane-moves.json) cannot be read"}},

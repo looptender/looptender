@@ -722,7 +722,7 @@ In a [route list](routes.md) it is `lanes: same` on a route with `enter: same_co
 
 **When something goes wrong.** Each step is recorded before it is taken. After a crash between the change and the message, the next check finds the lane on the new model and tells it once. If it is not known whether the message arrived, it is never sent again: the lane is left alone and `status` says to look at it in BB. The same holds for a lane whose model could not be put back.
 
-**Going back up.** A lane stays on the model it moved to, also after the reset and when the loop returns to its first route.
+**No way back up.** A lane stays on the model it moved to, also after the reset and when the loop returns to its first route: another change of model would cost it its cached context. `status` names the model Looptender put each moved lane on. To change it back, set the lane's model in BB; Looptender notices that when the lane next stops at a limit.
 
 ### Open owner decisions
 
