@@ -27,6 +27,7 @@ const (
 )
 
 type laneWorld struct {
+	queue                                            string
 	show, interactions, log, explain, pending, retry string
 	calls                                            []string
 }
@@ -62,6 +63,8 @@ func newLane(t *testing.T) (*Adapter, *laneWorld) {
 			out = w.interactions
 		case args[0] == "thread" && args[1] == "log":
 			return pageLog(w.log, args), nil
+		case args[0] == "thread" && args[1] == "queue" && args[2] == "list":
+			out = w.queue
 		case args[0] == "provider-retry" && args[1] == "explain":
 			out = w.explain
 		case args[0] == "provider-retry" && args[1] == "status":

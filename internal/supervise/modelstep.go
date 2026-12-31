@@ -74,7 +74,11 @@ func (t *tick) modelStep(a adapter.Adapter, target string, obs decide.Observatio
 	if rec != nil {
 		step.From, step.ResetsAt, step.NoReset = rec.From, rec.ResetsAt, rec.NoReset
 	}
-	return t.applyModelStep(a, ms, obs, step, w.Words())
+	own, ok := t.queueForStep(a, obs)
+	if !ok {
+		return false, nil
+	}
+	return t.applyModelStep(a, ms, obs, step, w.Words(), own)
 }
 
 func nextModel(setting *state.ModelStepSetting, rec *state.ModelStep, blocked string) (from, to string, inForce *state.ModelStep) {
@@ -88,7 +92,7 @@ func nextModel(setting *state.ModelStepSetting, rec *state.ModelStep, blocked st
 	return setting.Models[i], setting.Models[i+1], rec
 }
 
-func (t *tick) applyModelStep(a adapter.Adapter, ms adapter.ModelSetter, obs decide.Observation, step state.ModelStep, limit string) (bool, error) {
+func (t *tick) applyModelStep(a adapter.Adapter, ms adapter.ModelSetter, obs decide.Observation, step state.ModelStep, limit string, own *adapter.OwnRetry) (bool, error) {
 	dir := t.loop.StateDir
 	if err := state.SaveModelStep(dir, &step); err != nil {
 		t.warn("the model step-down could not be recorded, so the model was not changed: %v", err)
@@ -117,7 +121,7 @@ func (t *tick) applyModelStep(a adapter.Adapter, ms adapter.ModelSetter, obs dec
 	}
 	t.saveModelStepNote(fmt.Sprintf("[keepgoing:model-step to=%s from=%s resets=%s]\nlooptender notice: this conversation now runs on %s instead of %s, on the same account, because %s reached a usage limit (%s). %s",
 		step.To, step.From, resetField(step), step.To, step.From, step.From, limit, back))
-	t.cancelProviderRetry(a, obs)
+	t.cancelOwnRetry(a, own)
 	d := decide.Decision{Action: decide.Reprompt, Reason: fmt.Sprintf("%s reached; stepped down to %s on the same account, %s", limit, step.To, until)}
 	t.res.Action, t.res.Reason = string(d.Action), d.Reason
 	t.decisionInput = decide.Input{Obs: obs}
@@ -131,24 +135,41 @@ func resetField(s state.ModelStep) string {
 	return s.ResetsAt.Format(time.RFC3339)
 }
 
-const maxProviderRetries = 3
+func (t *tick) queueForStep(a adapter.Adapter, obs decide.Observation) (own *adapter.OwnRetry, ok bool) {
+	c, can := a.(adapter.ProviderRetryCanceller)
+	if !can || obs.Queued == 0 {
+		return nil, true
+	}
+	ctx, cancel := context.WithTimeout(t.ctx, min(turnRetryTimeout, t.left()))
+	defer cancel()
+	r, err := c.OwnRetry(ctx)
+	switch {
+	case err != nil:
+		t.warn("model step-down waits: what is queued on the conversation could not be read: %v", err)
+		return nil, false
+	case r.Owner == decide.RetryAbsent:
+		return nil, true
+	case r.Only():
+		return &r, true
+	case r.Owner == decide.RetryUndelivered:
+		t.warn("model step-down waits: a message that was never delivered is queued on the conversation, and is kept")
+	default:
+		t.warn("model step-down waits: a retry is queued on the conversation that is not certainly BB's own and the only thing queued, so it is kept")
+	}
+	return nil, false
+}
 
-func (t *tick) cancelProviderRetry(a adapter.Adapter, obs decide.Observation) {
+func (t *tick) cancelOwnRetry(a adapter.Adapter, own *adapter.OwnRetry) {
 	c, ok := a.(adapter.ProviderRetryCanceller)
-	if !ok || obs.Queued == 0 {
+	if !ok || own == nil {
 		return
 	}
-	for range maxProviderRetries {
-		ctx, cancel := context.WithTimeout(t.ctx, min(turnRetryTimeout, t.left()))
-		cancelled, err := c.CancelProviderRetry(ctx)
-		cancel()
-		if err != nil {
-			t.warn("model step-down: BB's own pending retry on the earlier model could not be cancelled: %v", err)
-			return
-		}
-		if !cancelled {
-			return
-		}
+	ctx, cancel := context.WithTimeout(t.ctx, min(turnRetryTimeout, t.left()))
+	defer cancel()
+	if cancelled, err := c.CancelOwnRetry(ctx, *own); err != nil {
+		t.warn("model step-down: BB's own pending retry on the earlier model could not be cancelled: %v", err)
+	} else if !cancelled {
+		t.warn("model step-down: BB's own pending retry was no longer the only thing queued, so nothing was cancelled")
 	}
 }
 

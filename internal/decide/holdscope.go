@@ -19,6 +19,8 @@ const (
 	AccountHoldsUnreadableReason = "account-holds.json could not be read, so nothing is sent to the session; inspect or fix it from a terminal, then resume"
 )
 
+const accountOnHold = "account_on_hold"
+
 func DeclinedCode(code string) ErrorClass {
 	switch strings.ToLower(strings.TrimSpace(code)) {
 	case "403", "restricted", "permission_denied", "permission_error", "forbidden", "oauth_org_not_allowed", "account_on_hold", "billing_error":
@@ -52,7 +54,51 @@ func RestrictionScope(class ErrorClass, d evidence.Detail, accountStated bool) H
 	return HoldProvider
 }
 
+type NarrowVerdict string
+
+const (
+	NarrowAllowed         NarrowVerdict = "allowed"
+	NarrowNoAccount       NarrowVerdict = "no_account"
+	NarrowSeveralAccounts NarrowVerdict = "several_accounts"
+	NarrowRealRestriction NarrowVerdict = "real_restriction"
+)
+
+func NarrowRestriction(d evidence.Detail, accountStated, severalRefused bool) NarrowVerdict {
+	switch {
+	case realRestriction(evidence.Clean(d)):
+		return NarrowRealRestriction
+	case severalRefused:
+		return NarrowSeveralAccounts
+	case !accountStated:
+		return NarrowNoAccount
+	}
+	return NarrowAllowed
+}
+
+func realRestriction(d evidence.Detail) bool {
+	return d.Code == accountOnHold || d.Category == accountOnHold || DeclinedCode(d.Code) == ErrRefused || DeclinedCode(d.Category) == ErrRefused
+}
+
+func WiderRestriction(current, next evidence.Detail) bool {
+	return restrictionWidth(next) > restrictionWidth(current)
+}
+
+func restrictionWidth(d evidence.Detail) int {
+	switch {
+	case realRestriction(evidence.Clean(d)):
+		return 2
+	case PlanOrBillingRefusal(d):
+		return 0
+	}
+	return 1
+}
+
 func WidestRestrictionCode(current string, others ...string) string {
+	for _, code := range others {
+		if evidence.Code(code) == accountOnHold {
+			return code
+		}
+	}
 	if !planOrBillingCode(evidence.Code(current)) {
 		return current
 	}
