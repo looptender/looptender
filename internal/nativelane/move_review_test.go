@@ -293,3 +293,26 @@ func TestMoveEndpointsAndRouterSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestMoveIdentityAloneNeverGrantsPermission(t *testing.T) {
+	f, l, a, r, now := moveFixture(t)
+	l.MoveSettings = ""
+	l.Limit = nil
+	l.State, l.ErrorClass, l.SettledAt = Running, "", nil
+	f.Lanes[0] = l
+	if err := save(r.StateDir, f); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := Load(r.StateDir)
+	if err != nil || got.Version != VersionWithMoves || got.Lanes[0].MoveLogin != MoveLogin(a) {
+		t.Fatal("lost original login", err)
+	}
+	l.State, l.ErrorClass, l.SettledAt = Errored, string(decide.ErrRateLimit), &now
+	l.Limit = &Limit{Final: true, Turn: l.SpawnedAt.Add(time.Minute)}
+	for _, login := range []string{l.MoveLogin, ""} {
+		l.MoveLogin = login
+		if !l.validMoves() || f.CanMove(l, now, 0) {
+			t.Fatal("evidence needs no authority")
+		}
+	}
+}
