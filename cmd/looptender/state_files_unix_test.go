@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -193,9 +194,9 @@ func TestStoppingEveryLoopGoesOnPastALoopThatDoesNotAnswer(t *testing.T) {
 	hold := make(chan struct{})
 	t.Cleanup(func() { close(hold); panelGroupSave, panelGroupStepWait = save, limit })
 	panelGroupStepWait = 300 * time.Millisecond
-	saves := 0
+	var saves atomic.Int32
 	panelGroupSave = func(ctx context.Context, registryDir, id, action, origin, caller, expect string, opts holdOptions) clientHoldReport {
-		if saves++; saves == 1 {
+		if saves.Add(1) == 1 {
 			<-hold
 			return clientHoldReport{}
 		}

@@ -460,7 +460,7 @@ func withinLimit[T any](ctx context.Context, limit time.Duration, step func(cont
 }
 
 func panelGroupApply(ctx context.Context, registryDir, action, origin, caller string, targets []panelGroupTarget, names map[string]string, lanes bool) panelGroupResult {
-	out := panelGroupResult{}
+	out, save, endNow := panelGroupResult{}, panelGroupSave, panelGroupStopNow
 	type later struct {
 		i   int
 		cfg *config.Config
@@ -488,7 +488,7 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 				opts = holdOptions{Lanes: loop.lanes, LeaveTurn: true}
 			}
 			r, answered := withinLimit(ctx, panelGroupStepWait, func(ctx context.Context) clientHoldReport {
-				return panelGroupSave(ctx, registryDir, entry.ID, action, origin, caller, t.Digest, opts)
+				return save(ctx, registryDir, entry.ID, action, origin, caller, t.Digest, opts)
 			})
 			res = panelOutcome(action, r)
 			if !answered {
@@ -524,7 +524,7 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 			err error
 		}
 		got, answered := withinLimit(ctx, 2*stopNowWait, func(ctx context.Context) stopped {
-			r, err := panelGroupStopNow(ctx, c.cfg, stopNowWait, caller)
+			r, err := endNow(ctx, c.cfg, stopNowWait, caller)
 			return stopped{r, err}
 		})
 		r, err := got.r, got.err
