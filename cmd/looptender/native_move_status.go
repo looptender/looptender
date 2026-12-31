@@ -35,7 +35,8 @@ func writeNativeMoveStatus(w io.Writer, cfg *config.Config) {
 	if cfg.FallbackSet != nil {
 		for _, c := range cfg.FallbackSet.Candidates {
 			if c.Lanes == config.LanesNewProvider {
-				fmt.Fprintf(w, "  %s  %s\n", c.ID, providerLaneReview(cfg.Loop, c, ""))
+				detail := fmt.Sprintf(" on %s using %s", providerLaneAccount(c, ""), c.Model())
+				fmt.Fprintf(w, "  %s  Rule only. %s\n", c.ID, providerLaneLead(c, detail))
 			}
 		}
 	}

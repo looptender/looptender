@@ -1012,7 +1012,9 @@ func (s *limitsSetup) describe(c *limitsLoopChange, list []config.Candidate, ste
 	c.Changes = append(s.differences(before, after, c.wants), c.forced...)
 	for i, x := range list {
 		if x.Lanes == config.LanesNewProvider {
-			c.Changes = append(c.Changes, fmt.Sprintf("Step %d. %s", step(i)+1, providerLaneReview(l, x, s.accountSaid(x.Account))))
+			lines := providerLaneReview(l, x, providerLaneAccount(x, s.accountSaid(x.Account))).lines()
+			lines[0] = fmt.Sprintf("Step %d. %s", step(i)+1, lines[0])
+			c.Changes = append(c.Changes, lines...)
 		}
 	}
 	own := func(format string, a ...any) { c.own = append(c.own, fmt.Sprintf(format, a...)) }

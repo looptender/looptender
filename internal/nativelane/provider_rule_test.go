@@ -17,6 +17,11 @@ import (
 
 func providerFixture(t *testing.T, reverse bool) (File, Lane, *config.Config, time.Time) {
 	t.Helper()
+	return providerFixtureMode(t, reverse, "acceptEdits")
+}
+
+func providerFixtureMode(t *testing.T, reverse bool, mode string) (File, Lane, *config.Config, time.Time) {
+	t.Helper()
 	dir := t.TempDir()
 	now := time.Date(2030, 1, 3, 12, 0, 0, 0, time.UTC)
 	for _, provider := range []string{"claude-code", "codex"} {
@@ -27,7 +32,7 @@ func providerFixture(t *testing.T, reverse bool) (File, Lane, *config.Config, ti
 	if err := control.Save(dir, control.File{Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	a := config.Agent{Adapter: "claude", Provider: "claude-code", Group: "one", Claude: &config.Claude{Model: "claude-example", PermissionMode: "acceptEdits", Effort: "low", Env: map[string]string{"CLAUDE_CONFIG_DIR": filepath.Join(dir, "first")}}}
+	a := config.Agent{Adapter: "claude", Provider: "claude-code", Group: "one", Claude: &config.Claude{Model: "claude-example", PermissionMode: mode, Effort: "low", Env: map[string]string{"CLAUDE_CONFIG_DIR": filepath.Join(dir, "first")}}}
 	b := config.Agent{Adapter: "codex", Provider: "codex", Group: "two", Codex: &config.Codex{Model: "codex-example", Sandbox: config.CodexWorkspaceWrite, RouteEffort: "high", Env: map[string]string{"CODEX_HOME": filepath.Join(dir, "second")}}}
 	session := "00000000-0000-4000-8000-000000000001"
 	output := strings.Split(weeklyClaudeTurn(t), "\n")[2]
@@ -48,11 +53,8 @@ func providerFixture(t *testing.T, reverse bool) (File, Lane, *config.Config, ti
 	r.MoveRoutes = &config.Fallbacks{Candidates: []config.Candidate{{ID: "next", Lanes: config.LanesNewProvider, Agent: b}}}
 	fake := &fakeSpawn{}
 	l, err := Spawn(t.Context(), r, fake.deps(now.Add(-time.Hour)))
-	if err != nil || l.ProviderRule == nil || len(fake.started) != 1 {
+	if err != nil || len(fake.started) != 1 {
 		t.Fatal("spawn", err)
-	}
-	if task, ok := l.originalTask(dir); !ok || task != "Fictional brief: update the example docs page.\n" {
-		t.Fatal("the original task was not preserved")
 	}
 	turn := TurnDir(dir, l.ID)
 	if err := os.MkdirAll(turn, 0700); err != nil {
@@ -64,11 +66,11 @@ func providerFixture(t *testing.T, reverse bool) (File, Lane, *config.Config, ti
 		}
 	}
 	f, _, err := Load(dir)
-	if err != nil || f.Version != VersionWithProviderRule {
+	if err != nil || mode != "auto" && (l.ProviderRule == nil || f.Version != VersionWithProviderRule) {
 		t.Fatal("provider rule version", err)
 	}
 	l.SessionID, l.State, l.ErrorClass, l.SettledAt = session, Errored, string(decide.ErrRateLimit), &now
-	l.Limit = &Limit{Turn: now.Add(-59 * time.Minute), Model: a.Model(), AllModels: true}
+	l.Limit = &Limit{Turn: now.Add(-59 * time.Minute), Model: a.Model(), AllModels: true, Final: l.MoveSettings == ""}
 	f.Lanes[0] = l
 	if err := save(dir, f); err != nil {
 		t.Fatal(err)
@@ -81,6 +83,9 @@ func TestProviderLanePlanBindsFailurePermissionAndTask(t *testing.T) {
 	for _, reverse := range []bool{false, true} {
 		f, l, cfg, now := providerFixture(t, reverse)
 		dir := cfg.Loop.StateDir
+		if task, ok := l.originalTask(dir); !ok || task != "Fictional brief: update the example docs page.\n" {
+			t.Fatal("the original task was not preserved")
+		}
 		path := filepath.Join(dir, RecordFile)
 		before, err := os.ReadFile(path)
 		if err != nil {
@@ -178,5 +183,15 @@ func TestProviderLaneRuleHoldsOnChange(t *testing.T) {
 				t.Fatal("planned after change")
 			}
 		})
+	}
+}
+
+func TestProviderLaneClaudeAutoHoldsOnCodexFull(t *testing.T) {
+	f, l, cfg, now := providerFixtureMode(t, false, "auto")
+	if l.ProviderRule != nil || cfg.FallbackSet.Candidates[0].Codex.Sandbox != "danger-full-access" {
+		t.Fatal("Claude auto must not grant a Codex full step")
+	}
+	if _, ok := f.PlanProviderMove(l, cfg, "next", config.LaneBounds{}, now, 0); ok {
+		t.Fatal("Codex has no auto permission")
 	}
 }

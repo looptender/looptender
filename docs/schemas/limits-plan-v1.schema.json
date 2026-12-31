@@ -755,6 +755,21 @@
         "used": {
           "type": "integer"
         },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "value"],
+            "properties": {
+              "label": {"type": "string"},
+              "value": {"type": "string"}
+            }
+          }
+        },
+        "notice": {
+          "type": "string"
+        },
         "ownModel": {
           "type": "boolean"
         },

@@ -926,7 +926,13 @@ start, at most five moves in a check and each step once per lane.
 
 The decision uses the lower permission of the lane and the destination,
 with the same comparison as the coordinator. Settings that cannot be
-compared hold. The destination uses the effort chosen for that step,
+compared hold. For example, a Claude lane on `auto` holds at a Codex
+step with full permission. The lower permission is `auto`, and Codex
+has no such setting. The review flags this when you set up the step.
+`status` lists the destination account and model for each rule. See
+`limits plan` for the full review.
+
+The destination uses the effort chosen for that step,
 subject to the loop's lane rules and the current ceiling. A metered
 route, a provider endpoint override or a Codex lane with its own
 permission profile rules out the move. A change of account on the same
