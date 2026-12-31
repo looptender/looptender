@@ -542,6 +542,9 @@ func doctorTickBudget(r *doctorReport, l config.Loop) {
 func doctorNetworkCheck(ctx context.Context, r *doctorReport, l config.Loop, st state.File, offline bool, cfgPath string) {
 	timeout := l.NetworkCheckTimeout()
 	switch {
+	case config.ObservedOnly(l.Adapter) && !l.Agent.WakesObserved():
+		r.add("network.check", "ok", "This loop only observes its session and sends it nothing, so it never makes the connectivity check; it was not tested.", "")
+		return
 	case !l.Network.Enabled():
 		r.add("network.check", "ok", "The connectivity check is off; wakes, re-prompts, handoffs and probes are attempted whatever the network is doing.", "")
 		return

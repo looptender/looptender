@@ -1,6 +1,6 @@
 # One refused account must not hold every loop of its provider (design)
 
-Status: **accepted on 27 December 2026, in progress.** The owner accepted this
+Status: **accepted on 27 December 2026, partly built ([#1585](https://github.com/looptender/looptender/pull/1585)).** The owner accepted this
 page with its recommendations on questions 1 to 7. Question 8, a live capture,
 is left for later and is the owner's to start. Steps 1 and 2 of the
 [order of work](#order-of-work) are built and fixture-tested only; steps 3 and
