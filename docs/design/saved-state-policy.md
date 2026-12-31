@@ -1,6 +1,7 @@
 # A policy for saved state (design)
 
-Status: **proposed, needs the owner.** Nothing here is built or decided. The
+Status: **accepted by the owner on 31 December 2026, as recommended on all
+eight questions ([decided](#decided-2026-12-31)). Nothing here is built.** The
 [roadmap](../roadmap.md#release-gates) asks for this policy as a v0.9.0 gate:
 which versions' state is read, for how long, and what a format change does to
 a running loop. Source references are for `main` at `65a8292ff`, 30 December
@@ -18,13 +19,15 @@ a running loop. Source references are for `main` at `65a8292ff`, 30 December
   ignores account holds. A loop already waiting for a person keeps waiting,
   but once resumed it sends on the held account
   ([shown with the release](#moving-back-to-v060-with-an-account-held)).
-- **Proposed:** each release reads the state of the two minor releases before
+- **Accepted:** each release reads the state of the two minor releases before
   it, a build refuses state newer than it knows, and going back means restoring
   a copy.
 
-## Decisions for the owner
+## Decisions
 
-| # | Question | Recommendation | Otherwise |
+The questions as they were put. Each recommendation is now the decision.
+
+| # | Question | Recommendation, accepted | Otherwise |
 | --- | --- | --- | --- |
 | 1 | Which releases' state must a new release read before 1.0? | **The two minor releases before it.** v0.9.0 reads v0.7 and v0.8. Older state goes through a release in between. This matches the roadmap's "tested from the last two minors". | Only the previous release, as v0.6.0's notes say today: less to test, but anyone who skips a release must install twice. |
 | 2 | And from 1.0? | **Every 1.x reads the state of every earlier 1.x, and of v0.8 and v0.9.** A reader is removed only in a new major version. | A rolling window after 1.0 is cheaper to keep, but a loop left alone for a year may not open. |
@@ -35,10 +38,30 @@ a running loop. Source references are for `main` at `65a8292ff`, 30 December
 | 7 | Who makes the copy? | **A command a person runs** that copies the whole [set](#what-the-copy-must-hold) and refuses while a supervisor runs. Restoring stays a documented manual step. For v0.9.0. | Documentation only: nothing to build, but the person must find each loop's files and both per-user directories by hand, and today's list omits some. |
 | 8 | Does the promise cover builds made from `main` between releases? | **No, published releases only.** A development build may be left behind by the next one. | Covering them freezes every format the day it merges. |
 
-Questions 3, 4 and 5 belong together. Question 6 can be answered alone, and
-first.
+Questions 3, 4 and 5 belong together. Question 6 comes first, before the
+v0.7.0 tag.
 
-## The proposed rule
+### Decided 2026-12-31
+
+The owner said yes to every question as recommended ("do as you recommend is
+ok").
+
+| # | Decided |
+| --- | --- |
+| 1 | Before 1.0, a release reads the state of the two minor releases before it |
+| 2 | From 1.0, every 1.x reads every earlier 1.x, v0.8 and v0.9 |
+| 3 | Going back is promised to either of those two releases, from a copy only |
+| 4 | A build that meets newer state refuses before it acts |
+| 5 | `pause` and `stop` still work on newer state, and keep fields they do not know |
+| 6 | The state format rises before the v0.7.0 tag |
+| 7 | A command a person runs makes the copy, for v0.9.0. Restoring stays a manual step |
+| 8 | The promise covers published releases, not builds from `main` between them |
+
+**A later question, asked separately and answered the same day, also yes as
+recommended:** the away record may hold an optional list of loops, fixed when
+away mode starts.
+
+## The rule
 
 **Reading older state.** A release reads state written by the releases in
 questions 1 and 2. It upgrades a record the first time it writes it, whole or
@@ -205,7 +228,7 @@ Ordered by what they can cost.
 
 ## Order of work
 
-After the decisions, each step is its own pull request.
+Each step is its own pull request. None has started.
 
 1. **Before v0.7.0 (question 6).** Add `account-holds.json` to the records the
    format follows, which raises it to 13. Show that a running daemon refuses
