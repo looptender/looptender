@@ -520,7 +520,8 @@ thread set up another way, create the section once with
 `bb thread update thr_coordinator_example --section <section id>`, taking
 the id from `bb thread section list`. looptender itself does none of this for
 the conversation it leaves: it never modifies, messages, archives or moves
-that thread. Archiving stays a person's action, or a coordinator's by
+that thread, except that a handoff at a usage limit may first cancel
+[the retry BB itself queued](operations.md#stale-retry-notices) there. Archiving stays a person's action, or a coordinator's by
 convention.
 
 ## Callbacks that outlive a handoff
