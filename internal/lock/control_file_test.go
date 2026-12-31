@@ -110,6 +110,32 @@ func TestAskingWhetherTheControlLockIsUsableCreatesNothing(t *testing.T) {
 	}
 }
 
+func TestAFolderThatCannotBeWrittenIsReportedAsDenied(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write anywhere")
+	}
+	for _, kind := range []string{"", "pipe"} {
+		dir := t.TempDir()
+		if kind != "" {
+			putAtControlLock(t, kind, dir)
+		}
+		if err := os.Chmod(dir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		_, err := AcquireNamed(dir, Control)
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if !errors.Is(err, os.ErrPermission) || kind != "" && !errors.Is(err, ErrControlNotAFile) {
+			t.Errorf("%q: %v", kind, err)
+		}
+		var at *os.PathError
+		if kind == "" && (!errors.As(err, &at) || at.Op != "open" || at.Path != filepath.Join(dir, controlFile)) {
+			t.Errorf("%v", err)
+		}
+	}
+}
+
 func TestOneHolderAtATimeWhileTheControlLockIsReplaced(t *testing.T) {
 	dir := t.TempDir()
 	var held, both, taken atomic.Int32
