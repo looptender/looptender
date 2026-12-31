@@ -7,36 +7,79 @@ import (
 
 func TestALaneStaysUnlessItStoppedAtALimitAnotherModelHelpsWith(t *testing.T) {
 	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
-	base := LaneFacts{Verified: true, Errored: true, InputKnown: true, ClassKnown: true, Class: ErrRateLimit, ResetsAt: now.Add(48 * time.Hour), Window: LimitWindow{Key: "seven_day_opus"}}
 	for name, c := range map[string]struct {
-		edit func(*LaneFacts)
-		own  bool
+		edit func(*ParkedLane)
 		want LaneStay
 	}{
-		"a limit of one model":              {func(*LaneFacts) {}, false, ""},
-		"a limit with no reset time":        {func(f *LaneFacts) { f.ResetsAt, f.Window = time.Time{}, LimitWindow{} }, false, ""},
-		"not verified":                      {func(f *LaneFacts) { f.Verified = false }, false, LaneStayUnread},
-		"working":                           {func(f *LaneFacts) { f.Errored = false }, false, LaneStayNotAtLimit},
-		"BB's own retry is queued":          {func(f *LaneFacts) { f.Queued = 1 }, true, LaneStayOwnRetry},
-		"a message is queued":               {func(f *LaneFacts) { f.Queued = 1 }, false, LaneStayQueued},
-		"a message beside BB's own retry":   {func(f *LaneFacts) { f.Queued = 2 }, false, LaneStayQueued},
-		"it asks a person":                  {func(f *LaneFacts) { f.WaitingOnPerson = true }, false, LaneStayPerson},
-		"whether it asks is not known":      {func(f *LaneFacts) { f.InputKnown = false }, false, LaneStayUnread},
-		"its log could not be read":         {func(f *LaneFacts) { f.ClassKnown = false }, false, LaneStayUnread},
-		"a refusal":                         {func(f *LaneFacts) { f.Class = ErrRefused }, false, LaneStayNotAtLimit},
-		"a restriction":                     {func(f *LaneFacts) { f.Class = ErrRestricted }, false, LaneStayNotAtLimit},
-		"an unknown error":                  {func(f *LaneFacts) { f.Class = ErrUnknown }, false, LaneStayNotAtLimit},
-		"the provider is still retrying":    {func(f *LaneFacts) { f.Retrying = true }, false, LaneStayRetrying},
-		"the reset has passed":              {func(f *LaneFacts) { f.ResetsAt = now }, false, LaneStayResetPassed},
-		"the reset is near":                 {func(f *LaneFacts) { f.ResetsAt = now.Add(20 * time.Minute) }, false, LaneStayResetSoon},
-		"a limit of the whole login":        {func(f *LaneFacts) { f.Window = LimitWindow{Key: "seven_day"} }, false, LaneStayAccountLimit},
-		"a five-hour limit, all of a login": {func(f *LaneFacts) { f.Window = LimitWindow{Key: "five_hour"} }, false, LaneStayAccountLimit},
+		"a limit of one model":         {func(*ParkedLane) {}, ""},
+		"a limit with no reset time":   {func(p *ParkedLane) { p.Facts.ResetsAt, p.Blocked = time.Time{}, nil }, ""},
+		"not verified":                 {func(p *ParkedLane) { p.Facts.Verified = false }, LaneStayUnread},
+		"working":                      {func(p *ParkedLane) { p.Facts.Errored = false }, LaneStayNotAtLimit},
+		"BB's own retry is queued":     {func(p *ParkedLane) { p.Facts.Queued, p.OnlyOwnRetry = 1, true }, LaneStayOwnRetry},
+		"a message is queued":          {func(p *ParkedLane) { p.Facts.Queued = 1 }, LaneStayQueued},
+		"a message queued since":       {func(p *ParkedLane) { p.Options.Queued = 1 }, LaneStayBusy},
+		"it asks a person":             {func(p *ParkedLane) { p.Facts.WaitingOnPerson = true }, LaneStayPerson},
+		"whether it asks is not known": {func(p *ParkedLane) { p.Facts.InputKnown = false }, LaneStayUnread},
+		"its log could not be read":    {func(p *ParkedLane) { p.Facts.ClassKnown = false }, LaneStayUnread},
+		"its counts are not shown":     {func(p *ParkedLane) { p.Counted = false }, LaneStayUnread},
+		"its options are not shown":    {func(p *ParkedLane) { p.Options.OptionsKnown = false }, LaneStayUnread},
+		"the failed turn is not known": {func(p *ParkedLane) { p.Failure.Turn = FailedTurn{} }, LaneStayTurnUnread},
+		"a refusal":                    {func(p *ParkedLane) { p.Failure.Class = ErrRefused }, LaneStayNotAtLimit},
+		"a restriction":                {func(p *ParkedLane) { p.Failure.Class = ErrRestricted }, LaneStayNotAtLimit},
+		"an unknown error":             {func(p *ParkedLane) { p.Failure.Class = ErrUnknown }, LaneStayNotAtLimit},
+		"a network error":              {func(p *ParkedLane) { p.Failure.Class = ErrNetwork }, LaneStayNotAtLimit},
+		"the provider still retries":   {func(p *ParkedLane) { p.Facts.Retrying = true }, LaneStayRetrying},
+		"a background agent runs":      {func(p *ParkedLane) { p.Options.Background = 1 }, LaneStayBusy},
+		"another provider":             {func(p *ParkedLane) { p.Options.Provider = "example-other" }, LaneStayOtherProvider},
+		"no provider":                  {func(p *ParkedLane) { p.Options.Provider = "" }, LaneStayProvider},
+		"the reset has passed":         {func(p *ParkedLane) { p.Facts.ResetsAt = now }, LaneStayResetPassed},
+		"the reset is near":            {func(p *ParkedLane) { p.Facts.ResetsAt = now.Add(20 * time.Minute) }, LaneStayResetSoon},
+		"a limit of the whole login": {func(p *ParkedLane) {
+			p.Blocked = append(p.Blocked, BlockedLimit{Window: LimitWindow{Key: "five_hour"}, ResetsAt: now.Add(time.Hour)})
+		}, LaneStayAccountLimit},
+		"a limit of the whole login that has reset": {func(p *ParkedLane) {
+			p.Blocked = append(p.Blocked, BlockedLimit{Window: LimitWindow{Key: "five_hour"}, ResetsAt: now})
+		}, ""},
+		"another model now":           {func(p *ParkedLane) { p.Options.Model = "example-small" }, LaneStayModelChanged},
+		"another variant now":         {func(p *ParkedLane) { p.Options.Model = "example-large[1m]" }, LaneStayModelChanged},
+		"another effort now":          {func(p *ParkedLane) { p.Options.Reasoning = "high" }, LaneStayModelChanged},
+		"no effort now":               {func(p *ParkedLane) { p.Options.Reasoning = "" }, LaneStayEffortUnread},
+		"no effort on the turn":       {func(p *ParkedLane) { p.Failure.Effort = "" }, LaneStayEffortUnread},
+		"no model on the failed turn": {func(p *ParkedLane) { p.Failure.Model = "" }, LaneStayModelUnread},
 	} {
-		f := base
-		c.edit(&f)
-		if got := LaneStaysAtLimit(f, c.own, now, 30*time.Minute); got != c.want {
+		p := ParkedLane{
+			Facts:   LaneFacts{Verified: true, Errored: true, InputKnown: true, ClassKnown: true, Class: ErrRateLimit, ResetsAt: now.Add(48 * time.Hour)},
+			Options: ThreadOptions{Read: true, OptionsKnown: true, State: Error, Provider: "example", Model: "example-large", Reasoning: "medium"},
+			Counted: true,
+			Failure: LaneFailure{Turn: FailedTurn{Request: "example", Start: 2, Error: 4}, Class: ErrRateLimit, Model: "example-large", Effort: "medium"},
+			Blocked: []BlockedLimit{{Window: LimitWindow{Key: "seven_day_opus"}, ResetsAt: now.Add(48 * time.Hour)}},
+		}
+		c.edit(&p)
+		if got := LaneStaysAtLimit(p, "example", now, 30*time.Minute); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
+		if c.want != "" && !c.want.Known() {
+			t.Errorf("%s: %q is not a known reason", name, c.want)
+		}
+	}
+	if got := LaneParked(ParkedLane{Facts: LaneFacts{Verified: true, Errored: true, InputKnown: true, ClassKnown: true}, Counted: true, Options: ThreadOptions{Read: true, OptionsKnown: true, State: Error, Provider: "example"},
+		Failure: LaneFailure{Turn: FailedTurn{Request: "example", Start: 2, Error: 4}, Class: ErrRateLimit}}, ""); got != LaneStayProvider {
+		t.Errorf("a loop with no provider: %q", got)
+	}
+}
+
+func TestOnlyAnotherVerifiedTurnIsAnotherFailure(t *testing.T) {
+	turn := FailedTurn{Request: "example", Start: 2, Error: 4}
+	for _, c := range []struct {
+		other FailedTurn
+		same  bool
+	}{{turn, true}, {FailedTurn{"example", 2, 6}, true}, {FailedTurn{"example", 7, 9}, false}, {FailedTurn{"another", 2, 4}, false}, {FailedTurn{}, false}, {FailedTurn{"example", 2, 0}, false}} {
+		if turn.SameTurn(c.other) != c.same {
+			t.Errorf("%+v", c.other)
+		}
+	}
+	if (FailedTurn{}).SameTurn(FailedTurn{}) {
+		t.Error("two unknown turns are not one turn")
 	}
 }
 
@@ -53,6 +96,13 @@ func TestTheNextLaneStepIsTheFirstReadyOneFurtherDown(t *testing.T) {
 		return s
 	}
 	never := func(string) bool { return false }
+	family := []LaneStep{{ID: "primary", Model: "claude-opus-example"}, {ID: "older", Model: "claude-opus-example-older", MovesLanes: true, Ready: true}, {ID: "other", Model: "claude-sonnet-example", MovesLanes: true, Ready: true}}
+	if got, stay := NextLaneStep(family, "claude-opus-example", SpentModels{Families: []string{"opus"}}, never); got.ID != "other" || stay != "" {
+		t.Errorf("past the family that is blocked: %q %q", got.ID, stay)
+	}
+	if got, stay := NextLaneStep(family, "claude-opus-example", SpentModels{All: true}, never); got.ID != "" || stay != LaneStayStepsNotReady {
+		t.Errorf("with every model blocked: %q %q", got.ID, stay)
+	}
 	for name, c := range map[string]struct {
 		steps []LaneStep
 		model string
@@ -74,7 +124,7 @@ func TestTheNextLaneStepIsTheFirstReadyOneFurtherDown(t *testing.T) {
 		"all were tried":                 {steps(nil), "example-large", func(string) bool { return true }, "", LaneStayTried},
 		"none moves lanes":               {steps(func(s []LaneStep) { s[1].MovesLanes, s[2].MovesLanes = false, false }), "example-large", never, "", LaneStayLastStep},
 	} {
-		got, stay := NextLaneStep(c.steps, c.model, c.tried)
+		got, stay := NextLaneStep(c.steps, c.model, SpentModels{}, c.tried)
 		if got.ID != c.want || stay != c.stay {
 			t.Errorf("%s: %q %q, want %q %q", name, got.ID, stay, c.want, c.stay)
 		}

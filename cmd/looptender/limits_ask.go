@@ -1039,7 +1039,7 @@ func (t *limitsAskTurn) lanes(s limitsSetupStep) string {
 		if err != nil {
 			continue
 		}
-		lanes := limitsStepLanes(config.Candidate{Agent: config.Agent{Provider: s.Provider, BB: &bb}}, kind, x.base.active.Provider, 0, 0)
+		lanes := limitsStepLanes(x.base.cfg.Loop, config.Candidate{Agent: config.Agent{Provider: s.Provider, BB: &bb}}, kind, x.base.active.Provider, 0, 0)
 		text := lanes.Text
 		if lanes.What == "replaced" {
 			text = "Lanes stopped by the limit continue in new lanes on " + limitsShortWords(s.Provider, lanes.Model, lanes.Effort) + "."

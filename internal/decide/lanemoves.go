@@ -1,6 +1,7 @@
 package decide
 
 import (
+	"slices"
 	"strings"
 	"time"
 )
@@ -32,7 +33,78 @@ const (
 	LaneStayNotSeen       LaneStay = "not_seen_working"
 	LaneStayUnknown       LaneStay = "unknown_outcome"
 	LaneStayNotSetBack    LaneStay = "not_set_back"
+	LaneStayTurnUnread    LaneStay = "turn_unread"
+	LaneStayProvider      LaneStay = "provider_unknown"
+	LaneStayMoved         LaneStay = "already_moved"
+	LaneStayEffortUnread  LaneStay = "effort_unread"
 )
+
+func (s LaneStay) Known() bool {
+	switch s {
+	case LaneStayUnread, LaneStayNotAtLimit, LaneStayOwnRetry, LaneStayQueued, LaneStayPerson, LaneStayRetrying, LaneStayResetPassed, LaneStayResetSoon,
+		LaneStayAccountLimit, LaneStayBusy, LaneStayOtherProvider, LaneStayModelUnread, LaneStayModelChanged, LaneStayNotListed, LaneStayLastStep,
+		LaneStayStepsNotReady, LaneStayTried, LaneStayDayCap, LaneStaySendAllowance, LaneStayOtherLoop, LaneStayReplaced, LaneStayNotSeen, LaneStayUnknown,
+		LaneStayNotSetBack, LaneStayTurnUnread, LaneStayProvider, LaneStayMoved, LaneStayEffortUnread:
+		return true
+	}
+	return false
+}
+
+type FailedTurn struct {
+	Request string `json:"request,omitempty"`
+	Start   int64  `json:"start,omitempty"`
+	Error   int64  `json:"error,omitempty"`
+}
+
+func (t FailedTurn) Known() bool { return t.Request != "" && t.Start > 0 && t.Error > t.Start }
+
+func (t FailedTurn) SameTurn(o FailedTurn) bool {
+	return t.Known() && o.Known() && t.Request == o.Request && t.Start == o.Start
+}
+
+type LaneFailure struct {
+	Turn   FailedTurn
+	Class  ErrorClass
+	Model  string
+	Effort string
+}
+
+type BlockedLimit struct {
+	Window   LimitWindow
+	ResetsAt time.Time
+}
+
+type ParkedLane struct {
+	Facts        LaneFacts
+	OnlyOwnRetry bool
+	Options      ThreadOptions
+	Counted      bool
+	Failure      LaneFailure
+	Blocked      []BlockedLimit
+}
+
+type SpentModels struct {
+	All      bool
+	Families []string
+}
+
+func (s SpentModels) With(blocked []BlockedLimit, now time.Time) SpentModels {
+	s.Families = slices.Clone(s.Families)
+	for _, b := range blocked {
+		if !b.ResetsAt.IsZero() && !b.ResetsAt.After(now) {
+			continue
+		}
+		s.All = s.All || b.Window.AllModels()
+		if f := b.Window.Model(); f != "" && !slices.Contains(s.Families, f) {
+			s.Families = append(s.Families, f)
+		}
+	}
+	return s
+}
+
+func (s SpentModels) Covers(model string) bool {
+	return s.All || slices.ContainsFunc(s.Families, func(f string) bool { return strings.Contains(strings.ToLower(model), f) })
+}
 
 func LaneQueueStays(queued int, onlyOwnRetry bool) LaneStay {
 	switch {
@@ -44,31 +116,66 @@ func LaneQueueStays(queued int, onlyOwnRetry bool) LaneStay {
 	return ""
 }
 
-func LaneStaysAtLimit(f LaneFacts, onlyOwnRetry bool, now time.Time, waitIfResetWithin time.Duration) LaneStay {
+func LaneParked(p ParkedLane, provider string) LaneStay {
+	f := p.Facts
 	if !f.Verified {
 		return LaneStayUnread
 	}
 	if !f.Errored {
 		return LaneStayNotAtLimit
 	}
-	if why := LaneQueueStays(f.Queued, onlyOwnRetry); why != "" {
+	if why := LaneQueueStays(f.Queued, p.OnlyOwnRetry); why != "" {
 		return why
 	}
-	switch {
+	switch o := p.Options; {
 	case f.WaitingOnPerson:
 		return LaneStayPerson
-	case !f.InputKnown, !f.ClassKnown:
+	case !f.InputKnown, !f.ClassKnown, !p.Counted, !o.Read, !o.OptionsKnown:
 		return LaneStayUnread
-	case f.Class != ErrRateLimit:
+	case !p.Failure.Turn.Known():
+		return LaneStayTurnUnread
+	case p.Failure.Class != ErrRateLimit:
 		return LaneStayNotAtLimit
 	case f.Retrying:
 		return LaneStayRetrying
-	case !f.ResetsAt.IsZero() && !f.ResetsAt.After(now):
+	case o.State != Error, o.Queued != 0, o.Background != 0:
+		return LaneStayBusy
+	case provider == "" || o.Provider == "":
+		return LaneStayProvider
+	case o.Provider != provider:
+		return LaneStayOtherProvider
+	}
+	return ""
+}
+
+func LaneLimitPasses(f LaneFacts, now time.Time, waitIfResetWithin time.Duration) LaneStay {
+	switch {
+	case f.ResetsAt.IsZero():
+	case !f.ResetsAt.After(now):
 		return LaneStayResetPassed
-	case f.Window.AllModels():
-		return LaneStayAccountLimit
-	case !f.ResetsAt.IsZero() && f.ResetsAt.Sub(now) <= waitIfResetWithin:
+	case f.ResetsAt.Sub(now) <= waitIfResetWithin:
 		return LaneStayResetSoon
+	}
+	return ""
+}
+
+func LaneStaysAtLimit(p ParkedLane, provider string, now time.Time, waitIfResetWithin time.Duration) LaneStay {
+	if why := LaneParked(p, provider); why != "" {
+		return why
+	}
+	if (SpentModels{}).With(p.Blocked, now).All {
+		return LaneStayAccountLimit
+	}
+	if why := LaneLimitPasses(p.Facts, now, waitIfResetWithin); why != "" {
+		return why
+	}
+	switch o, f := p.Options, p.Failure; {
+	case o.Model == "" || f.Model == "":
+		return LaneStayModelUnread
+	case o.Reasoning == "" || f.Effort == "":
+		return LaneStayEffortUnread
+	case o.Model != f.Model || o.Reasoning != f.Effort:
+		return LaneStayModelChanged
 	}
 	return ""
 }
@@ -82,7 +189,7 @@ type LaneStep struct {
 	Ready      bool
 }
 
-func NextLaneStep(steps []LaneStep, model string, tried func(id string) bool) (LaneStep, LaneStay) {
+func NextLaneStep(steps []LaneStep, model string, spent SpentModels, tried func(id string) bool) (LaneStep, LaneStay) {
 	at := -1
 	for i, s := range steps {
 		if s.Model != "" && SameModel(s.Model, model) {
@@ -97,7 +204,7 @@ func NextLaneStep(steps []LaneStep, model string, tried func(id string) bool) (L
 	for _, s := range steps[at+1:] {
 		switch {
 		case !s.MovesLanes || s.Model == "" || SameModel(s.Model, model) || s.Group != "" && s.Group == steps[at].Group:
-		case !s.Ready:
+		case !s.Ready || spent.Covers(s.Model):
 			why = LaneStayStepsNotReady
 		case tried(s.ID):
 			if why == LaneStayLastStep {

@@ -67,6 +67,9 @@ type Cursor struct {
 	FallbackSeq      int64              `json:"fallbackSeq,omitempty"`
 	OpenTools        map[string]bool    `json:"openTools,omitempty"`
 	ToolsUncertain   bool               `json:"toolsUncertain,omitempty"`
+	LastTurn         *loggedTurn        `json:"lastTurn,omitempty"`
+	NextRequest      *loggedRequest     `json:"nextRequest,omitempty"`
+	BlockedWindows   []sharedLimit      `json:"blockedWindows,omitempty"`
 }
 
 var (
@@ -193,6 +196,7 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 		}
 		c.ChildOutcomeSeq = e.Seq
 	}
+	c.logTurn(e)
 	switch {
 	case e.Type == "client/turn/requested":
 		c.TurnSeq = e.Seq
@@ -306,6 +310,7 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 	case e.Type == "provider/rateLimits/updated":
 		c.Blocked, c.ResetsAt, c.Window, c.SharedLimit = rateLimits(e.Data)
 		c.LimitModel, c.LimitSeq = "", e.Seq
+		c.BlockedWindows = blockedWindows(e.Data)
 		if c.Blocked {
 			c.LimitModel = c.Model
 		}
