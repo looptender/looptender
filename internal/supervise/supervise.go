@@ -307,6 +307,8 @@ type tick struct {
 	gap                      *state.Gap
 	stBeforeRecords          state.File
 	quietFailure             bool
+	noResetWait              time.Duration
+	stepBeforeHandoff        func() (bool, error)
 	agentRead                *agentRead
 	observeSpent             time.Duration
 	lateReports              int
@@ -1041,7 +1043,7 @@ func (t *tick) run() error {
 		Failover: failover,
 		Nudges:   t.st.Nudges, HeldNudges: t.st.HeldNudges, QueueDeferrals: t.st.QueueDeferrals, MaxNudges: loop.Progress.MaxNudges,
 		Reprompts: t.st.Reprompts, MaxReprompts: loop.Errors.MaxReprompts, BackoffKept: t.st.Reprompts == 0 && !t.st.LastRepromptAt.IsZero(),
-		SinceLastReprompt: sinceReprompt, Backoff: loop.Errors.Backoff.Duration,
+		SinceLastReprompt: sinceReprompt, Backoff: loop.Errors.Backoff.Duration, NoResetWait: t.noResetWait,
 		SwitchBackReady: t.switchBackReady(target),
 		QuotaSwitch:     qsInput,
 		PersonalReserve: prInput,
@@ -1203,6 +1205,11 @@ func (t *tick) run() error {
 	if personMoved && d.Action != decide.Handoff {
 		t.settleMove("refused", "gate_changed", "the move to "+t.move.Route+" was dropped: "+d.Reason)
 		personMoved = false
+	}
+	if !personMoved && !t.opts.DryRun && decide.StepBeforeHandoff(d, obs, t.stepBeforeHandoff != nil) {
+		if done, err := t.stepBeforeHandoff(); done {
+			return t.record(err)
+		}
 	}
 	handoffAttempted := d.Action == decide.Handoff
 	res.Action, res.Reason = string(d.Action), d.Reason

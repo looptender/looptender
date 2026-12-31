@@ -60,7 +60,9 @@ type Observation struct {
 	RetryUnverified     bool
 	ResetsAt            time.Time
 	ResetUnknown        bool
+	NoResetLimit        bool
 	LimitWindow         LimitWindow
+	LimitModel          string
 	IdleUsageLimit      bool
 	TurnModel           string
 	AwaitingInput       bool
@@ -143,6 +145,7 @@ type Input struct {
 	SinceLastReprompt time.Duration
 	Backoff           time.Duration
 	BackoffKept       bool
+	NoResetWait       time.Duration
 
 	NetworkDown bool
 	HungTurn    bool
@@ -813,6 +816,8 @@ func RefusalSpacing(streak int) time.Duration {
 	return 10 * time.Minute
 }
 
+func handoffReason(o Observation) string { return "error: " + string(o.ErrorClass) }
+
 func decideError(in Input) Decision {
 	o, f := in.Obs, in.Failover
 	if o.Queued > 0 {
@@ -862,7 +867,7 @@ func decideError(in Input) Decision {
 			if in.HandoffDeferred {
 				return none(HandoffDeferredReason)
 			}
-			return Decision{Action: Handoff, Reason: "error: " + string(o.ErrorClass)}
+			return Decision{Action: Handoff, Reason: handoffReason(o)}
 		}
 		if f.ResetIn > 0 {
 			return limitWait(WaitNoFallback, "limit resets in "+f.ResetIn.Round(time.Minute).String()+"; no confirmed fallback")
@@ -882,6 +887,9 @@ func decideError(in Input) Decision {
 			return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: turnCapHoldReason(in)}
 		}
 		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: ErrorPersistedReason}
+	}
+	if o.ErrorClass == ErrRateLimit && in.NoResetWait > 0 {
+		return none(NoResetWaitReason)
 	}
 	if (in.Reprompts > 0 || in.BackoffKept) && in.SinceLastReprompt < in.Backoff {
 		return none("backing off after error")

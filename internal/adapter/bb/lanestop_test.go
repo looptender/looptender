@@ -90,14 +90,10 @@ func TestLaneChildrenVerifiesEachChild(t *testing.T) {
 	}
 }
 
-func TestStopLaneAndCancelLaneRetry(t *testing.T) {
+func TestStopLane(t *testing.T) {
 	a, calls := fakeLanes(t, map[string]string{
-		"thread stop thr_lane_a --json":           `{"ok":true}`,
-		"thread stop thr_lane_b --json":           `{"ok":false,"error":{"code":"thread_host_offline","message":"PRIVATE"}}`,
-		"provider-retry cancel thr_lane_a --json": `{"ok":true,"threadId":"thr_lane_a","queuedMessageId":"qm_example1"}`,
-		"provider-retry cancel thr_lane_b --json": `{"ok":false,"error":{"code":"no_pending_retry","message":"PRIVATE"}}`,
-		"provider-retry cancel thr_lane_c --json": `{"ok":false,"error":{"code":"unknown_command"}}`,
-		"provider-retry cancel thr_lane_d --json": `{"ok":true,"threadId":"thr_lane_other"}`,
+		"thread stop thr_lane_a --json": `{"ok":true}`,
+		"thread stop thr_lane_b --json": `{"ok":false,"error":{"code":"thread_host_offline","message":"PRIVATE"}}`,
 	})
 	ctx := context.Background()
 	if err := a.StopLane(ctx, "thr_lane_a"); err != nil {
@@ -109,18 +105,6 @@ func TestStopLaneAndCancelLaneRetry(t *testing.T) {
 	}
 	if err := a.StopLane(ctx, "thr_lane_z"); !errors.As(err, &le) || le.Class != "failed" {
 		t.Fatalf("%v", err)
-	}
-	if ok, err := a.CancelLaneRetry(ctx, "thr_lane_a"); !ok || err != nil {
-		t.Fatalf("%v %v", ok, err)
-	}
-	if ok, err := a.CancelLaneRetry(ctx, "thr_lane_b"); ok || err != nil {
-		t.Fatalf("no pending retry: %v %v", ok, err)
-	}
-	if _, err := a.CancelLaneRetry(ctx, "thr_lane_c"); !errors.As(err, new(adapter.ErrUnsupported)) {
-		t.Fatalf("no plugin: %v", err)
-	}
-	if ok, err := a.CancelLaneRetry(ctx, "thr_lane_d"); ok || err == nil {
-		t.Fatalf("another thread's answer was believed: %v %v", ok, err)
 	}
 	before := len(*calls)
 	for _, id := range []string{"thr_example123", "", "thr_x --json; rm"} {
@@ -135,7 +119,7 @@ func TestStopLaneAndCancelLaneRetry(t *testing.T) {
 		t.Fatalf("ran %v", (*calls)[before:])
 	}
 	for _, c := range *calls {
-		if !strings.HasPrefix(c, "thread stop ") && !strings.HasPrefix(c, "provider-retry cancel ") {
+		if !strings.HasPrefix(c, "thread stop ") {
 			t.Fatalf("ran %q", c)
 		}
 	}

@@ -60,6 +60,20 @@ type ModelSetter interface {
 	SetModel(ctx context.Context, model string) error
 }
 
+type OwnRetry struct {
+	Owner  decide.RetryOwner
+	ID     string
+	SendAt time.Time
+	Queued int
+}
+
+func (r OwnRetry) Only() bool { return r.Owner == decide.RetryOwn && r.Queued == 1 }
+
+type ProviderRetryCanceller interface {
+	OwnRetry(ctx context.Context) (OwnRetry, error)
+	CancelOwnRetry(ctx context.Context, read OwnRetry) (cancelled bool, err error)
+}
+
 type LaneRecoverer interface {
 	InspectLane(ctx context.Context, id string) decide.LaneFacts
 	RetryLane(ctx context.Context, id string) (TurnRetry, error)
@@ -161,7 +175,7 @@ type LaneStopper interface {
 	LaneRoot() string
 	LaneChildren(ctx context.Context, parent string, max int) (kids []LaneInfo, notChecked int, err error)
 	StopLane(ctx context.Context, id string) error
-	CancelLaneRetry(ctx context.Context, id string) (cancelled bool, err error)
+	CancelLaneRetry(ctx context.Context, id string) (decide.RetryOwner, error)
 	DeleteLaneQueue(ctx context.Context, id string) (deleted int, err error)
 }
 
