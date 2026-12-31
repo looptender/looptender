@@ -327,6 +327,10 @@
         "effort": {
           "type": "string"
         },
+        "effortText": {
+          "type": "string",
+          "description": "The effort to show: the level, or that none is set. Absent where Looptender does not know it."
+        },
         "accountLabel": {
           "type": "string"
         },
@@ -534,6 +538,10 @@
         "effort": {
           "type": "string"
         },
+        "effortText": {
+          "type": "string",
+          "description": "The effort to show: the level, or that none is set. Absent where Looptender does not know it."
+        },
         "accountLabel": {
           "type": "string"
         },
@@ -631,6 +639,10 @@
         },
         "effort": {
           "type": "string"
+        },
+        "effortText": {
+          "type": "string",
+          "description": "The effort to show: the level, or that none is set. Absent where Looptender does not know it."
         },
         "accountLabel": {
           "type": "string"

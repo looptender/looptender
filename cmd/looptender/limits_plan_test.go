@@ -382,7 +382,7 @@ func TestLimitsPlanSkipsWhatItAlreadyRuns(t *testing.T) {
 	if len(l.Gaps) != 0 || l.List != limitsListDefault {
 		t.Fatalf("list %s gaps %+v", l.List, l.Gaps)
 	}
-	if want := "At a Claude Code limit: Claude Code Sonnet 5.5 medium takes over in the same conversation. Ready; checked 20 min ago."; l.Summary != want {
+	if want := "At a Claude limit: Claude Code Sonnet 5.5 medium takes over in the same conversation. Ready; checked 20 min ago."; l.Summary != want {
 		t.Fatalf("summary = %q, want %q", l.Summary, want)
 	}
 }
@@ -712,6 +712,22 @@ func TestLimitsPlanHeadless(t *testing.T) {
 	}
 	if strings.Contains(l.Summary, "same conversation") || !strings.Contains(l.Summary, "a session of its own") {
 		t.Fatalf("summary = %q", l.Summary)
+	}
+}
+
+func TestLimitsPlanSaysWhichStepsAreSkipped(t *testing.T) {
+	w := newLimitsTestWorld(t, limitsTestDefault)
+	l := w.one(t, limitsTestLoop{name: "example-inlet", own: limitsTestMixed, control: limitsOn(), health: w.passed("codex-headless")})
+	if want := "At a Claude limit: step 1 is skipped (never checked), and Codex GPT-5.3-Codex takes over in a session of its own, starting from a brief. Ready; checked 20 min ago."; l.Summary != want {
+		t.Fatalf("summary = %q, want %q", l.Summary, want)
+	}
+	if first, second := l.Steps[0], l.Steps[1]; first.EffortText != "medium" || second.Effort != "" || second.EffortText != "its default effort" {
+		t.Fatalf("efforts = %+v", l.Steps)
+	}
+	for _, code := range []string{limitsGapNeverChecked, limitsGapCheckFailed, limitsGapCheckOld, limitsGapAccountHeld, limitsGapCapSpent, limitsReasonSpacing} {
+		if limitsPassedOverWhy[code] == "" {
+			t.Errorf("no words for a step skipped as %s", code)
+		}
 	}
 }
 
