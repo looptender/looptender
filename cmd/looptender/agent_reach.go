@@ -64,18 +64,25 @@ type stateReach struct {
 	loop, sure               bool
 }
 
-func (r stateReach) fix() string {
-	where := "outside the folders the agent can write, or name a smaller working or writable folder for the agent"
+func (r stateReach) place() string {
 	if r.role == temporaryFolderRole {
-		where = "outside the temporary folders"
+		return "outside the temporary folders"
 	}
+	return "outside the folders the agent can write"
+}
+
+func (r stateReach) setupFix() string {
 	if r.loop {
-		return "Put loop.state_dir " + where
+		return "Put loop.state_dir " + r.place() + ", or change the sandbox or the folders of the agent's route"
 	}
-	if r.role == temporaryFolderRole {
-		return "Use a home folder, or an XDG_STATE_HOME, " + where
+	return "Use a home folder, or an XDG_STATE_HOME, " + r.place() + ", or change the sandbox or the folders of the agent's route"
+}
+
+func (r stateReach) loopFix() string {
+	if r.loop {
+		return "Looptender cannot move a state directory. Set up the loop again with loop.state_dir " + r.place() + ", or change the agent's route in the configuration so that its sandbox cannot write there"
 	}
-	return "Name a smaller working or writable folder for the agent that does not contain it"
+	return "Looptender cannot move this directory. Change the agent's route in the configuration so that its sandbox cannot write there, or set up the loop again with a home folder, or an XDG_STATE_HOME, " + r.place()
 }
 
 func agentStateReach(cfg *config.Config) []stateReach {
@@ -107,7 +114,7 @@ func agentStateProblems(cfg *config.Config) []agentReachProblem {
 		if !r.sure {
 			text = fmt.Sprintf("the loop's agent may be able to write %s, %q: it is inside %q, %s, and the configuration does not say whether the agent may write there. If it may, %s", r.name, r.path, r.folder, r.role, stateReachMeans)
 		}
-		out = append(out, agentReachProblem{Kind: agentReachState, Path: r.path, Folder: r.folder, Text: text, Fix: r.fix()})
+		out = append(out, agentReachProblem{Kind: agentReachState, Path: r.path, Folder: r.folder, Text: text, Fix: r.loopFix()})
 	}
 	return out
 }
@@ -115,7 +122,7 @@ func agentStateProblems(cfg *config.Config) []agentReachProblem {
 func refuseAgentWritingState(cfg *config.Config) error {
 	for _, r := range agentStateReach(cfg) {
 		if r.sure {
-			return fmt.Errorf("the agent's sandbox could write %s, %q: it is inside %q, %s, so the agent could change its own stops, holds and records. %s", r.name, r.path, r.folder, r.role, r.fix())
+			return fmt.Errorf("the agent's sandbox could write %s, %q: it is inside %q, %s, so the agent could change its own stops, holds and records. %s", r.name, r.path, r.folder, r.role, r.setupFix())
 		}
 	}
 	return nil

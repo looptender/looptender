@@ -96,7 +96,7 @@ func TestAnAgentThatCanWriteTheStateDirectoryIsRefusedAtSetupAndReported(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := refuseAgentWritingState(cfg); err == nil || !strings.Contains(err.Error(), shared) || !strings.Contains(err.Error(), "writable folder") {
+	if err := refuseAgentWritingState(cfg); err == nil || !strings.Contains(err.Error(), shared) || !strings.Contains(err.Error(), "XDG_STATE_HOME") {
 		t.Fatalf("got %v", err)
 	}
 	if c := reachChecks(cfg)["sandbox.state_folder"]; c.Status != "warning" || !strings.Contains(c.Message, shared) {
@@ -161,7 +161,7 @@ func TestTheStateDirectoryIsCheckedForEverySandbox(t *testing.T) {
 	} {
 		cfg.Loop.Agent, cfg.Loop.StateDir = tc.agent, tc.state
 		c := reachChecks(cfg)["sandbox.state_folder"]
-		if c.Status != tc.status || !strings.Contains(c.Fix, tc.fix) || tc.status == "warning" && !strings.Contains(c.Message, tc.state) {
+		if c.Status != tc.status || !strings.Contains(c.Fix, tc.fix) || tc.status == "warning" && (!strings.Contains(c.Message, tc.state) || !strings.Contains(c.Fix, "Set up the loop again")) {
 			t.Errorf("%s: doctor %+v", tc.name, c)
 		}
 		if unsure := strings.Contains(c.Message, "does not say whether"); unsure != (tc.status == "warning" && !tc.refused) {

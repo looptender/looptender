@@ -78,7 +78,7 @@ A BB thread's loop that names no project in `progress.repositories` cannot be ch
 From v0.7.0, the folders in the [table above](#where-the-configuration-may-live) also count for the loop's `state_dir` and for Looptender's per-user state directory, because an agent that can write one of them can change its own stops, holds and records.
 
 - `init` refuses a loop whose Codex route has `sandbox: workspace-write`, or whose Antigravity route has `sandbox: true`, when one of these directories is in a folder that route may write. For Codex that includes the temporary folders.
-- `status` and `doctor` (`sandbox.state_folder`) warn about it for an existing loop, with the folder and the fix. The loop keeps running, and `start` does not refuse it.
+- `status` and `doctor` (`sandbox.state_folder`) warn about it for an existing loop, with the folder and what to do. The loop keeps running, and `start` does not refuse it. Looptender has no command that moves a state directory: set up the loop again with a `state_dir` elsewhere, or change the route so that its sandbox cannot write there.
 - When the configuration does not say whether the agent may write there, `init`, `status` and `doctor` only warn: a Codex route with no `sandbox` or with settings that disagree, or a BB thread whose project holds the directory.
 
 The temporary folders count even when Codex's own settings leave them out of its sandbox.
