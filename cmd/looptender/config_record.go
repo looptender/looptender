@@ -14,6 +14,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/snapshot"
@@ -65,6 +66,7 @@ type configRecord struct {
 	edited     bool
 	gone       bool
 	closed     bool
+	loaded     *config.Config
 }
 
 var configRecordDir = func() (string, error) { return userdir.State("config-locations") }
@@ -292,7 +294,7 @@ func refuseOtherStateFolder(e env, cfg *config.Config, command string) bool {
 	}
 	recorded, _ := recordedStateConfig(cfg.Path(), cfg)
 	if recorded == nil {
-		return false
+		return refuseUnsettledHold(e, cfg, command)
 	}
 	e.errf("%s refused: the configuration names another state folder than the one on record (%s), and nothing was written to either. %s", command, recorded.Loop.StateDir, configChangedNote)
 	return true
@@ -558,7 +560,7 @@ func holdChangedConfig(e env, r *configRecord, path, loop, stateDir string, leas
 		if r.replaced {
 			f := r.folder(path, r.StateDir)
 			e.errf("%s. %s", f.where(), f.fix())
-			noticeLostStateFolder(e.ctx, path, loop)
+			noticeLostStateFolder(e.ctx, path, loop, r.loaded)
 		}
 		return exitSkipped
 	}
@@ -597,6 +599,12 @@ func holdChangedConfig(e env, r *configRecord, path, loop, stateDir string, leas
 }
 
 func guardChangedConfig(e env, cfg *config.Config, dryRun bool, lease *ownerLease) (int, bool) {
+	if !dryRun {
+		if err := settleSavedHold(e.ctx, cfg.Path(), cfg); err != nil {
+			e.errf("nothing was run: %v", err)
+			return exitFailed, true
+		}
+	}
 	r, changed := configChanged(cfg)
 	switch {
 	case changed && dryRun:
@@ -604,6 +612,9 @@ func guardChangedConfig(e env, cfg *config.Config, dryRun bool, lease *ownerLeas
 		return exitSkipped, true
 	case changed:
 		loop, dir, _ := r.state(cfg.Path(), cfg)
+		if !r.edited {
+			r.loaded = cfg
+		}
 		return holdChangedConfig(e, r, cfg.Path(), loop, dir, lease), true
 	case !dryRun:
 		recordConfigLocation(e, cfg)
@@ -613,11 +624,18 @@ func guardChangedConfig(e env, cfg *config.Config, dryRun bool, lease *ownerLeas
 			}
 		}
 		forgetStateFolderNotice(cfg.Path())
+		if err := lock.ControlUsable(cfg.Loop.StateDir); err != nil {
+			e.errf("nothing was run: the loop's controls cannot be saved: %v. Move it away by hand", err)
+			return exitFailed, true
+		}
 	}
 	return exitOK, false
 }
 
 func refuseChangedConfig(e env, cfg *config.Config, command string) bool {
+	if refuseUnsettledHold(e, cfg, command) {
+		return true
+	}
 	r, changed := configChanged(cfg)
 	if changed {
 		e.errf("%s refused: %s", command, r.note())
@@ -633,6 +651,10 @@ func holdUnloadedConfig(e env, path string, dryRun bool) (int, bool) {
 	if dryRun {
 		e.errf("%s", r.note())
 		return exitSkipped, true
+	}
+	if err := settleSavedHold(e.ctx, path, nil); err != nil {
+		e.errf("nothing was run: %v", err)
+		return exitFailed, true
 	}
 	loop, dir, _ := r.state(path, nil)
 	if _, err := os.Stat(dir); dir != "" && errors.Is(err, os.ErrNotExist) {

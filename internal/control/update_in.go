@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"syscall"
 	"time"
 
@@ -18,20 +17,8 @@ import (
 )
 
 func UpdateHoldIn(root *os.Root, maxBytes int64, validate func([]byte) error, fn func(*File) error) (File, error) {
-	name := lock.Control + ".lock"
-	held, err := root.OpenFile(name, os.O_CREATE|os.O_RDWR|syscall.O_NONBLOCK, 0o600)
-	if at, statErr := root.Stat(name); statErr == nil && !at.Mode().IsRegular() {
-		if err == nil {
-			held.Close()
-		}
-		return File{}, lock.NotAFile(filepath.Join(root.Name(), name))
-	}
+	l, err := lock.AcquireControl(root)
 	if err != nil {
-		return File{}, err
-	}
-	l, err := lock.HoldOpen(held)
-	if err != nil {
-		held.Close()
 		return File{}, err
 	}
 	defer l.Release()

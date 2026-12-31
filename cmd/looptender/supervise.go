@@ -2252,13 +2252,17 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 	}
 	var completionDeclaredAt time.Time
+	var saved *savedHold
+	if cmd == "resume" {
+		saved = keptBySavedHold(cfg.Path())
+	}
 	fn := map[string]func(*control.File){
 		"enable":  func(f *control.File) { f.Enabled = true },
 		"disable": func(f *control.File) { f.Enabled = false },
 		"pause":   func(f *control.File) { f.Paused = true },
 		"resume": func(f *control.File) {
-			keep := len(takeOver) > 1 && takeOver[1] && f.Stop
-			f.Paused, f.Stop, f.AwaitingUser, f.Completed = false, keep, false, false
+			keep := len(takeOver) > 1 && takeOver[1] && f.Stop || saved != nil && saved.Stop && f.Stop
+			f.Paused, f.Stop, f.AwaitingUser, f.Completed = saved != nil && saved.Paused && f.Paused, keep, false, false
 			f.EpisodeHold, f.OpenQuestion, f.BriefHold = false, nil, nil
 			f.Question = nil
 			if !f.Stop {
@@ -2437,6 +2441,11 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 		return exitFailed
 	}
+	if cmd == "stop" {
+		if err := setUnreadableHoldAside(e.ctx, cfg.Path()); err != nil {
+			e.errf("warning: %v", err)
+		}
+	}
 	if (cmd == "stop" || cmd == "pause") && !folderInPlace(folder) {
 		e.errf("warning: the loop's state folder was replaced just after the %s was saved in it, so it is not in the loop's history", cmd)
 		return exitOK
@@ -2444,6 +2453,14 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	recordQuestionEnded(cfg.Loop.StateDir, endedQuestion)
 	if cmd == "await-user" {
 		noteOwnQuestion(e, cfg, before, f, note)
+	}
+	if saved != nil && selfResumed == "" {
+		if err := forgetSavedHold(e.ctx, cfg.Path()); err != nil {
+			e.errf("warning: the note of the saved %s could not be removed, so the next resume keeps it too: %v", saved.words(), err)
+		}
+		if f.Stop || f.Paused {
+			fmt.Fprintf(e.stdout, "the hold is ended, and the %s saved while the loop's folder was not known is kept: nothing runs. To lift it, resume again\n", saved.words())
+		}
 	}
 	action := cmd
 	if selfResumed != "" {
