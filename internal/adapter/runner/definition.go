@@ -279,7 +279,9 @@ func definedErrorClass(d config.Definition, result map[string]any, code int, cod
 		if v, ok := fieldCode(result, e.HTTPStatusField); ok {
 			if n, err := strconv.Atoi(v); err == nil && n >= 100 && n <= 599 {
 				detail.HTTPStatus = evidence.Number(n)
-				byStatus = adapter.ClassifyCode(v)
+				if byStatus = adapter.ClassifyCode(v); byCode == decide.ErrUnknown && adapter.UnprovenLimitStatus(v, detail.Code) {
+					byStatus = decide.ErrUnknown
+				}
 			}
 		}
 	}
