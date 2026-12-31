@@ -58,6 +58,7 @@ func placePipe(t *testing.T, at string) {
 }
 
 func TestNoPipeInTheStateFolderKeepsACommandWaiting(t *testing.T) {
+	ownWritableHome(t)
 	f := newFixture(t)
 	reg, key := laneRegistry(t, f)
 	dir := filepath.Join(f.dir, "state")
@@ -75,6 +76,10 @@ func TestNoPipeInTheStateFolderKeepsACommandWaiting(t *testing.T) {
 	}
 	kept := filepath.Join(t.TempDir(), "kept")
 	copyFolder(t, dir, kept)
+	saved, err := savedHoldFile(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	r := &runningTurn{fixture: f, dir: dir, reg: reg, key: key}
 	for _, name := range names {
 		for _, command := range []string{"stop", "pause", "tick", "status", "every loop"} {
@@ -82,6 +87,9 @@ func TestNoPipeInTheStateFolderKeepsACommandWaiting(t *testing.T) {
 				continue
 			}
 			if err := os.RemoveAll(dir); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.RemoveAll(filepath.Dir(saved)); err != nil {
 				t.Fatal(err)
 			}
 			copyFolder(t, kept, dir)
@@ -99,7 +107,13 @@ func TestNoPipeInTheStateFolderKeepsACommandWaiting(t *testing.T) {
 			} else {
 				_, text = answersInTime(t, f, command)
 			}
-			if name == control.FileName || command == "tick" || command == "status" {
+			if command == "tick" || command == "status" {
+				continue
+			}
+			if name == control.FileName {
+				if !keptOutside(t, f.cfg) {
+					t.Errorf("%s: %s was not saved outside the controls: %s", name, command, text)
+				}
 				continue
 			}
 			if ctl := holdsOf(t, dir); !ctl.Stop && !ctl.Paused {
