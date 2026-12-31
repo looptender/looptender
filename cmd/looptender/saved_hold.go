@@ -412,3 +412,21 @@ func reportLostStateFolder(ctx context.Context, cfg *config.Config) {
 	}
 	_ = w.Report(ctx, report.Event{Type: "await_user", Loop: cfg.Loop.Name, Text: stateFolderNote, At: time.Now().UTC(), Data: map[string]any{"hold": configChangedReason}})
 }
+
+func holdCommandWithoutFolder(entry registry.Entry, action string) string {
+	if action != "stop" && action != "pause" {
+		return ""
+	}
+	cfg, err := config.Load(entry.ConfigPath)
+	if err != nil {
+		cfg = nil
+	}
+	if lostStateFolder(entry.ConfigPath, cfg) == "" {
+		return ""
+	}
+	return initCommandPrefix() + " " + action + " -c " + commandQuote(entry.ConfigPath)
+}
+
+func holdWithoutFolderText(command string) string {
+	return "looptender does not know which folder holds this loop's state. To save it from a terminal, run: " + command
+}

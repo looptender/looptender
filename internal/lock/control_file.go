@@ -21,7 +21,7 @@ const (
 
 var ErrControlNotAFile = errors.New(controlFile + " is not a file and cannot be moved aside")
 
-var renameControlAside = (*os.Root).Rename
+var renameControlAside = moveControlUnlessFile
 
 func FailControlAsideForTest(err error) (restore func()) {
 	if !testing.Testing() {

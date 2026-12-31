@@ -425,3 +425,48 @@ func TestACheckStartsNothingWhenTheControlLockCannotBeMovedAside(t *testing.T) {
 		t.Errorf("%d %s", code, text)
 	}
 }
+
+func TestStudioGivesTheCommandThatSavesAStopWhenTheFolderIsNotKnown(t *testing.T) {
+	r := linkedLoop(t, false)
+	r.key = dockKey(registeredID(t, r.reg))
+	c := r.studio(t)
+	for _, action := range []string{"stop", "pause"} {
+		want := initCommandPrefix() + " " + action + " -c " + commandQuote(r.cfg)
+		for _, key := range []string{r.key, panelGroupKey} {
+			got := c.prepareAs("example-session", key, action, true)
+			if got.Preview != nil || got.Result == nil || got.Result.Outcome != "refused" || !strings.HasSuffix(got.Result.Text, want) {
+				t.Errorf("%s %s: %+v", action, key, got.Result)
+			}
+		}
+		if got := panelOutcome(action, panelApply(t.Context(), r.reg, registeredID(t, r.reg), action, "studio", "", "example", holdOptions{})); got.Outcome != "refused" || !strings.HasSuffix(got.Text, want) {
+			t.Errorf("%s: %+v", action, got)
+		}
+	}
+	if h, _, err := loadSavedHold(r.cfg); h != nil || err != nil {
+		t.Fatalf("%+v %v", h, err)
+	}
+	_, text := r.stop("status")
+	if !strings.Contains(text, "not known") {
+		t.Errorf("%s", text)
+	}
+}
+
+func TestStopAllNamesTheLoopItLeavesOutAndItsCommand(t *testing.T) {
+	r := linkedLoop(t, false)
+	other := newRunningTurn(t, state.Primary, codexStandIn)
+	other.kill(t)
+	t.Setenv(registryDirEnv, r.reg)
+	if code, out, errs := registryRun(t, r.reg, "add", "-c", other.cfg); code != exitOK {
+		t.Fatal(out, errs)
+	}
+	c := r.studio(t)
+	prep := c.prepareAs("example-session", panelGroupKey, "stop", true)
+	if prep.Preview == nil {
+		t.Fatalf("%+v", prep.Result)
+	}
+	done := c.confirm("example-session", panelGroupKey, "stop", prep.Preview.Form, holdOptions{})
+	want := initCommandPrefix() + " stop -c " + commandQuote(r.cfg)
+	if done.Result == nil || done.Result.Outcome != "partial" || !strings.Contains(strings.Join(done.Result.Lines, "\n"), want) || !holdsOf(t, other.dir).Stop {
+		t.Errorf("%+v", done.Result)
+	}
+}

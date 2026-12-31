@@ -11,6 +11,8 @@ import (
 
 const controlOpenFlags = syscall.O_NONBLOCK
 
+func moveControlUnlessFile(root *os.Root, from, to string) error { return root.Rename(from, to) }
+
 func oneControlMover(root *os.Root) (func(), error) {
 	dir, err := root.Open(".")
 	if err != nil {
