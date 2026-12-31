@@ -1157,6 +1157,8 @@ follows it the way it follows Claude Code:
   keeps its recorded path, and so its binding.
 - Any other path is used as recorded. Other links, such as npm's or one straight to
   a release, are resolved when the account is added.
+- With a custom `CODEX_HOME`, the launcher is not kept: the release it names is
+  recorded, and is followed as above once it is gone.
 - If a recorded launcher later goes somewhere else, the account says its program is
   missing. Select the current program with `looptender accounts update`.
 

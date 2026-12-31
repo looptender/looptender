@@ -16,6 +16,7 @@ import (
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/userdir"
 	"github.com/looptender/looptender/internal/winbatch"
 )
@@ -394,7 +395,7 @@ func accountCheckRun(ctx context.Context, dir, id, caller string, run accountRun
 	}
 	effective := getEnv()
 	program := accounts.ProgramPath(selected)
-	before, _ := os.Stat(program)
+	before, _ := snapshot.Stat(program)
 	fingerprint := ""
 	o := accounts.Observation{Revision: selected.Revision, Context: selected.Context, At: now, Auth: "unavailable", Caller: caller}
 	bound, accepted := accounts.Bound(f, selected, effective)
@@ -490,7 +491,7 @@ func accountCheckRun(ctx context.Context, dir, id, caller string, run accountRun
 }
 
 func accountProgramUnchanged(e accounts.Entry, program string, before os.FileInfo) bool {
-	after, err := os.Stat(program)
+	after, err := snapshot.Stat(program)
 	return err == nil && accounts.ProgramPath(e) == program && os.SameFile(before, after) && before.Size() == after.Size() && before.ModTime().Equal(after.ModTime()) && before.Mode() == after.Mode()
 }
 
