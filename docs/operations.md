@@ -1364,6 +1364,7 @@ A candidate that fails stays refused until a different file is installed; the da
 | `network-wake.json` | From v0.6.0: when the connectivity check was [set aside for idle wakes](#idle-wakes-and-the-network); removed once the check passes; an older build ignores it |
 | `network-seen.json` | From v0.7.0: while an outage is on record: when a check last found the network down, shown by `status` for [a held loop](#a-held-loop-and-a-recorded-outage); removed when the outage record is cleared; an older build ignores it |
 | `restriction-recorded.json` | From v0.7.0: which refused turn this loop recorded as a [provider restriction](#a-restriction-holds-the-whole-provider); an older build ignores it |
+| `model-limit.json` | Unreleased: with [model step-down](#a-limit-with-no-reported-reset), the usage limits seen with no reported reset and when the stronger model is tried again; an older build ignores it |
 | `health.json` | fallback probe evidence |
 | `targets/` | each target's saved session ID, the BB log cursor and headless turn files |
 | `incidents.json`, `deliveries.json`, `runs.jsonl`, `graph.json` | history and run references; diagnostic, but an older build stops on the journal (below) |
@@ -1775,6 +1776,13 @@ v0.4.0, opt-in; **fixtures only**. This is the BB-thread version that works toda
   - **The step:** if a weaker model follows it, the step is recorded first (`model-step.json`), then the conversation's model is changed (`bb thread update --model`: the same thread, account, settings and hooks). Only then is a send reserved and an ordinary re-prompt sent, which BB runs on the new model. The check makes no other decision.
   - **Why a message:** v0.6.0 and earlier used `bb thread retry` here. BB (seen in 0.52.0) runs a retry on the failed turn's own model, so the turn failed at the same limit again. If BB has queued its own retry of that turn for the reset time, it is cancelled first with `bb provider-retry cancel`: it would run on the old model, and while it is queued no wake is sent. Messages a person queued are left alone.
   - **Takeover:** at such a limit the step-down runs before any takeover.
+- <a id="a-limit-with-no-reported-reset"></a>**When no reset is reported.** Unreleased; **fixtures only**. BB can report a turn that failed at a usage limit with no window, reset or model. The same setting covers it:
+  - **What counts:** the turn's own structured error is a rate limit, and its limit event, if it sent one, names neither a reset nor a window that covers every model. The limited model is the one that turn was requested with. A refusal, a restriction, an overloaded provider and an unknown error never count.
+  - **One ordinary re-prompt first.** It waits `errors.backoff` (10 minutes) from the first such failure, so a limit counted per minute can pass. If a turn on the same model that failed after that wait hits such a limit too, the loop steps down. Any other error, or a turn that works, starts the count again. A retry BB runs by itself before the wait ends does not count as the second failure.
+  - **A confirmed fallback** still takes over at the first failure, as before; it does not wait for this.
+  - **Trying the stronger model again:** 5 minutes after the step, at the first check between turns. If its next turn hits such a limit again, the loop steps down at once and the next try comes after 15 minutes, then 45 minutes, 2 hours and every 6 hours. A turn that works on the stronger model ends this. A reading that another window is `allowed` does not.
+  - **The re-prompt count** (`errors.max_reprompts`) starts again on the new model. If the last model in the order is at such a limit too, it runs out there and the loop holds for a person.
+  - **The record:** the failures and the tries are kept in `model-limit.json`. `status`, the notice and the agent's line say that no reset was reported.
 - **When the change fails** (a model not available to that provider, BB refusing it), no send is spent. The failure is recorded and shown in `status`, and a `model_step` notice says so. It is not tried again until that window resets; the usual limit handling goes on.
 - **Telling people and the agent.**
   - A step down produces a `model_step` notice (info) for the menu and the panel, which ends when the step does.

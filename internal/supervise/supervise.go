@@ -304,6 +304,7 @@ type tick struct {
 	gap                      *state.Gap
 	stBeforeRecords          state.File
 	quietFailure             bool
+	noResetWait              time.Duration
 	agentRead                *agentRead
 	observeSpent             time.Duration
 	lateReports              int
@@ -1034,7 +1035,7 @@ func (t *tick) run() error {
 		Failover: failover,
 		Nudges:   t.st.Nudges, HeldNudges: t.st.HeldNudges, QueueDeferrals: t.st.QueueDeferrals, MaxNudges: loop.Progress.MaxNudges,
 		Reprompts: t.st.Reprompts, MaxReprompts: loop.Errors.MaxReprompts, BackoffKept: t.st.Reprompts == 0 && !t.st.LastRepromptAt.IsZero(),
-		SinceLastReprompt: sinceReprompt, Backoff: loop.Errors.Backoff.Duration,
+		SinceLastReprompt: sinceReprompt, Backoff: loop.Errors.Backoff.Duration, NoResetWait: t.noResetWait,
 		SwitchBackReady: t.switchBackReady(target),
 		QuotaSwitch:     qsInput,
 		PersonalReserve: prInput,

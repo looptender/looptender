@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
@@ -35,16 +36,20 @@ func (t *tick) modelStep(a adapter.Adapter, target string, obs decide.Observatio
 		return false, nil
 	}
 	ms, canSet := a.(adapter.ModelSetter)
+	limit := t.loadModelLimit(obs)
 	if rec != nil && !t.now.Before(rec.ResetsAt) {
 		if rec.Failed {
 			t.clearModelStep()
 			rec = nil
 		} else if obs.State == decide.Idle && canSet {
-			return false, t.stepBack(ms, *rec, obs, setting)
+			return false, t.stepBack(ms, *rec, obs, setting, limit)
 		}
 	}
 	if setting == nil || !canSet || !inWindow {
 		return false, nil
+	}
+	if obs.NoResetLimit && !obs.Retrying {
+		return t.noResetStep(a, ms, obs, setting, rec, limit)
 	}
 	w := obs.LimitWindow
 	if obs.State != decide.Error || obs.ErrorClass != decide.ErrRateLimit || !obs.ResetsAt.After(t.now) || w.AllModels() {
@@ -61,53 +66,69 @@ func (t *tick) modelStep(a adapter.Adapter, target string, obs decide.Observatio
 			return false, nil
 		}
 	}
-	i := -1
-	for n, m := range setting.Models {
-		if blocked != "" && state.ModelFamily(m) == blocked {
-			i = n
-			break
-		}
+	from, to, rec := nextModel(setting, rec, blocked)
+	if to == "" {
+		return false, nil
 	}
+	step := state.ModelStep{From: from, To: to, Window: cmp.Or(w.Key, w.Words()), ResetsAt: obs.ResetsAt.UTC(), At: t.now}
+	if rec != nil {
+		step.From, step.ResetsAt, step.NoReset = rec.From, rec.ResetsAt, rec.NoReset
+	}
+	return t.applyModelStep(a, ms, obs, step, w.Words())
+}
+
+func nextModel(setting *state.ModelStepSetting, rec *state.ModelStep, blocked string) (from, to string, inForce *state.ModelStep) {
+	i := slices.IndexFunc(setting.Models, func(m string) bool { return state.ModelFamily(m) == blocked })
 	if rec != nil && rec.StoodDown {
 		rec = nil
 	}
-	switch {
-	case rec != nil && rec.Failed:
-		return false, nil
-	case rec != nil && (i < 0 || setting.Models[i] != rec.To):
-		return false, nil
-	case i < 0 || i+1 >= len(setting.Models):
-		return false, nil
+	if i < 0 || i+1 >= len(setting.Models) || rec != nil && (rec.Failed || setting.Models[i] != rec.To) {
+		return "", "", rec
 	}
-	next := setting.Models[i+1]
-	step := state.ModelStep{From: setting.Models[i], To: next, Window: cmp.Or(w.Key, w.Words()), ResetsAt: obs.ResetsAt.UTC(), At: t.now}
-	if rec != nil {
-		step.From, step.ResetsAt = rec.From, rec.ResetsAt
-	}
+	return setting.Models[i], setting.Models[i+1], rec
+}
+
+func (t *tick) applyModelStep(a adapter.Adapter, ms adapter.ModelSetter, obs decide.Observation, step state.ModelStep, limit string) (bool, error) {
+	dir := t.loop.StateDir
 	if err := state.SaveModelStep(dir, &step); err != nil {
 		t.warn("the model step-down could not be recorded, so the model was not changed: %v", err)
 		return false, nil
 	}
 	ctx, cancel := context.WithTimeout(t.ctx, min(modelStepTimeout, t.left()))
-	err = ms.SetModel(ctx, next)
+	err := ms.SetModel(ctx, step.To)
 	cancel()
 	if err != nil {
 		step.Failed, step.Failure = true, "the model could not be changed"
 		if serr := state.SaveModelStep(dir, &step); serr != nil {
 			t.warn("the failed model step-down could not be recorded: %v", serr)
 		}
-		t.warn("model step-down to %s failed: %v; not tried again until the window resets", next, err)
+		t.warn("model step-down to %s failed: %v; not tried again until %s", step.To, err, step.ResetsAt.Format(time.RFC3339))
 		t.res.ModelStep = "step_failed"
 		return false, nil
 	}
 	t.res.ModelStep = "stepped_down"
-	t.saveModelStepNote(fmt.Sprintf("[keepgoing:model-step to=%s from=%s resets=%s]\nlooptender notice: this conversation now runs on %s instead of %s, on the same account, because %s reached a usage limit (%s). It moves back to %s after that limit resets at %s.",
-		next, step.From, step.ResetsAt.Format(time.RFC3339), next, step.From, step.From, w.Words(), step.From, step.ResetsAt.Format(time.RFC3339)))
+	if step.NoReset {
+		t.st.Reprompts = 0
+	}
+	at := step.ResetsAt.Format(time.RFC3339)
+	back, until := fmt.Sprintf("It moves back to %s after that limit resets at %s.", step.From, at), "until it resets"
+	if step.NoReset {
+		back, until = fmt.Sprintf("No reset was reported, so looptender tries %s again after %s.", step.From, at), "no reset reported; "+step.From+" is tried again after "+at
+	}
+	t.saveModelStepNote(fmt.Sprintf("[keepgoing:model-step to=%s from=%s resets=%s]\nlooptender notice: this conversation now runs on %s instead of %s, on the same account, because %s reached a usage limit (%s). %s",
+		step.To, step.From, resetField(step), step.To, step.From, step.From, limit, back))
 	t.cancelProviderRetry(a, obs)
-	d := decide.Decision{Action: decide.Reprompt, Reason: fmt.Sprintf("%s reached; stepped down to %s on the same account, until it resets", w.Words(), next)}
+	d := decide.Decision{Action: decide.Reprompt, Reason: fmt.Sprintf("%s reached; stepped down to %s on the same account, %s", limit, step.To, until)}
 	t.res.Action, t.res.Reason = string(d.Action), d.Reason
 	t.decisionInput = decide.Input{Obs: obs}
 	return true, t.act(a, d)
+}
+
+func resetField(s state.ModelStep) string {
+	if s.NoReset {
+		return "unknown"
+	}
+	return s.ResetsAt.Format(time.RFC3339)
 }
 
 const maxProviderRetries = 3
@@ -131,7 +152,7 @@ func (t *tick) cancelProviderRetry(a adapter.Adapter, obs decide.Observation) {
 	}
 }
 
-func (t *tick) stepBack(ms adapter.ModelSetter, rec state.ModelStep, obs decide.Observation, setting *state.ModelStepSetting) error {
+func (t *tick) stepBack(ms adapter.ModelSetter, rec state.ModelStep, obs decide.Observation, setting *state.ModelStepSetting, limit state.ModelLimit) error {
 	now := state.ModelFamily(obs.TurnModel)
 	if rec.StoodDown {
 		if now != "" && now == state.ModelFamily(rec.From) {
@@ -173,7 +194,15 @@ func (t *tick) stepBack(ms adapter.ModelSetter, rec state.ModelStep, obs decide.
 	}
 	t.clearModelStep()
 	t.res.ModelStep = "stepped_back"
-	t.saveModelStepNote(fmt.Sprintf("[keepgoing:model-step to=%s from=%s]\nlooptender notice: this conversation is back on %s: the usage limit that moved it to %s has reset.", rec.From, rec.To, rec.From, rec.To))
+	why := "the usage limit that moved it to " + rec.To + " has reset"
+	if rec.NoReset {
+		why = "it is tried again after a usage limit that reported no reset"
+		if l := limit.Ladder; l != nil && l.Model == state.ModelFamily(rec.From) {
+			l.BackAt = t.now
+			t.saveModelLimit(limit)
+		}
+	}
+	t.saveModelStepNote(fmt.Sprintf("[keepgoing:model-step to=%s from=%s]\nlooptender notice: this conversation is back on %s: %s.", rec.From, rec.To, rec.From, why))
 	return nil
 }
 

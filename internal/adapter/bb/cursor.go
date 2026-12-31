@@ -49,6 +49,7 @@ type Cursor struct {
 	Window           decide.LimitWindow `json:"window,omitempty"`
 	Model            string             `json:"model,omitempty"`
 	LimitModel       string             `json:"limitModel,omitempty"`
+	LimitSeq         int64              `json:"limitSeq,omitempty"`
 	Pending          map[string]string  `json:"pending,omitempty"`
 	LastEventAt      time.Time          `json:"lastEventAt,omitempty"`
 	TurnEndedAt      time.Time          `json:"turnEndedAt,omitempty"`
@@ -298,7 +299,7 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 		}
 	case e.Type == "provider/rateLimits/updated":
 		c.Blocked, c.ResetsAt, c.Window = rateLimits(e.Data)
-		c.LimitModel = ""
+		c.LimitModel, c.LimitSeq = "", e.Seq
 		if c.Blocked {
 			c.LimitModel = c.Model
 		}

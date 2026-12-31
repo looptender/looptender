@@ -59,6 +59,7 @@ type Observation struct {
 	RetryUnverified     bool
 	ResetsAt            time.Time
 	ResetUnknown        bool
+	NoResetLimit        bool
 	LimitWindow         LimitWindow
 	LimitModel          string
 	IdleUsageLimit      bool
@@ -143,6 +144,7 @@ type Input struct {
 	SinceLastReprompt time.Duration
 	Backoff           time.Duration
 	BackoffKept       bool
+	NoResetWait       time.Duration
 
 	NetworkDown bool
 	HungTurn    bool
@@ -882,6 +884,9 @@ func decideError(in Input) Decision {
 			return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: turnCapHoldReason(in)}
 		}
 		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: "error persisted after re-prompts"}
+	}
+	if o.ErrorClass == ErrRateLimit && in.NoResetWait > 0 {
+		return none(NoResetWaitReason)
 	}
 	if (in.Reprompts > 0 || in.BackoffKept) && in.SinceLastReprompt < in.Backoff {
 		return none("backing off after error")
