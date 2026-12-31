@@ -720,7 +720,9 @@ custom and ambiguous legacy inheritance remain pinned. No control, archive,
 creation or lifecycle policy changes with display naming. `loop-role.json`,
 written by `init --role coordinator`, records the role and, for a name that
 follows the coordinator rule, its project and number. Display code alone reads
-it (`internal/displayname.WithRole`, a source test holds that): while
+it (`internal/displayname.WithRole` and the limits plan, a source test holds
+that). The limits plan shows the role and lists other loops last; the role
+never decides what a loop does at a limit. While
 `display-name.json` still holds that rule's name for that project and number,
 the name is shown with the provider of the route the loop is on now. A missing,
 unreadable or unknown-version role record reads as "role unknown" and leaves

@@ -560,7 +560,7 @@ func (w *limitsPlanWorld) describe(x limitPlanFacts) limitPlanLoop {
 	if w.opts.identifiers {
 		current.RouteID = x.target
 	}
-	out.Now, out.RunsIn, out.Role = current, current.RunsIn, limitsRole(x.cfg.Loop.StateDir)
+	out.Now, out.RunsIn, out.Role = current, current.RunsIn, limitsRole(x.entry.StateDir)
 	out.Steps, out.Skipped = w.steps(x)
 	out.Switching = x.next.Router
 	out.Triggers = limitsTriggers(x)
