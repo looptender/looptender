@@ -24,16 +24,14 @@ type PendingMove struct {
 
 type Limit struct {
 	Turn      time.Time  `json:"turn"`
-	Opus      bool       `json:"opus,omitempty"`
-	Sonnet    bool       `json:"sonnet,omitempty"`
+	Families  []string   `json:"families,omitempty"`
 	ResetsAt  *time.Time `json:"resetsAt,omitempty"`
 	AllModels bool       `json:"allModels,omitempty"`
 }
 
 type Move struct {
 	Turn      time.Time  `json:"turn"`
-	Opus      bool       `json:"opus,omitempty"`
-	Sonnet    bool       `json:"sonnet,omitempty"`
+	Families  []string   `json:"families,omitempty"`
 	FromModel string     `json:"fromModel"`
 	From      string     `json:"from"`
 	To        string     `json:"to"`
@@ -57,7 +55,7 @@ func (l Lane) validMoves() bool {
 	if err != nil || len(digest) != sha256.Size || l.LaneRepository() || l.SpawnedAt.IsZero() || l.Route == "" || l.Backend != BackendHeadless || l.SessionHome != SessionHomeRoute && l.SessionHome != SessionHomeDefault {
 		return false
 	}
-	if l.Limit != nil && (l.State != Errored || l.ErrorClass != string(decide.ErrRateLimit) || l.SettledAt == nil || !l.freshTurn(l.Limit.Turn) || l.SettledAt.Before(l.Limit.Turn) || l.SessionID == "") {
+	if l.Limit != nil && (!validFamilies(l.Limit.Families) || l.State != Errored || l.ErrorClass != string(decide.ErrRateLimit) || l.SettledAt == nil || !l.freshTurn(l.Limit.Turn) || l.SettledAt.Before(l.Limit.Turn) || l.SessionID == "") {
 		return false
 	}
 	if pending := l.PendingMove; pending != nil {
@@ -82,7 +80,7 @@ func (l Lane) validMoves() bool {
 	route := l.Route
 	for i := len(l.Moves) - 1; i >= 0; i-- {
 		m := l.Moves[i]
-		if m.FromModel == "" || m.From == "" || m.To == "" || m.To != route || seen[route] || !slices.Contains(levels, m.Effort) {
+		if !validFamilies(m.Families) || m.FromModel == "" || m.From == "" || m.To == "" || m.To != route || seen[route] || !slices.Contains(levels, m.Effort) {
 			return false
 		}
 		if m.Turn.Before(l.SpawnedAt) || m.At.Before(m.Turn) || m.ResetsAt != nil && !m.ResetsAt.After(m.At) {
@@ -167,7 +165,7 @@ func (f File) PlanMove(l Lane, from config.Agent, to Request, setting string, no
 	if checkBounds(to) != nil {
 		return MovePlan{}, false
 	}
-	m := Move{Turn: l.Limit.Turn, Opus: l.Limit.Opus, Sonnet: l.Limit.Sonnet, FromModel: old.Model(), From: l.Route, To: to.Route, At: now.UTC(), ResetsAt: l.Limit.ResetsAt, Effort: effort}
+	m := Move{Turn: l.Limit.Turn, Families: slices.Clone(l.Limit.Families), FromModel: old.Model(), From: l.Route, To: to.Route, At: now.UTC(), ResetsAt: l.Limit.ResetsAt, Effort: effort}
 	l.Moves = append(slices.Clone(l.Moves), m)
 	l.Route, l.MoveSettings, l.State = to.Route, settings, Unknown
 	l.PendingMove = nil
@@ -176,7 +174,7 @@ func (f File) PlanMove(l Lane, from config.Agent, to Request, setting string, no
 }
 
 func compatibleSettings(old, next config.Agent) bool {
-	if old.Provider != next.Provider {
+	if RouteProvider(old) != RouteProvider(next) || next.Provider != "" && next.Provider != RouteProvider(next) {
 		return false
 	}
 	if old.Adapter == "codex" {

@@ -3,6 +3,7 @@ package nativelane
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -90,13 +91,32 @@ func turnLimit(st runner.Status, adapter, session string) *Limit {
 func (l *Limit) block(key string) {
 	w := decide.LimitWindow{Key: strings.TrimSpace(key)}
 	l.AllModels = l.AllModels || w.AllModels()
-	l.Opus = l.Opus || w.Model() == "opus"
-	l.Sonnet = l.Sonnet || w.Model() == "sonnet"
+	if family := w.Model(); family != "" && !slices.Contains(l.Families, family) {
+		l.Families = append(l.Families, family)
+		slices.Sort(l.Families)
+	}
+}
+
+func validFamilies(names []string) bool {
+	for i, name := range names {
+		if !decide.KnownLimitFamily(name) || i > 0 && names[i-1] >= name {
+			return false
+		}
+	}
+	return true
+}
+
+func WindowLimit(w decide.LimitWindow) Limit {
+	l := Limit{AllModels: w.AllModels()}
+	if family := w.Model(); family != "" {
+		l.Families = []string{family}
+	}
+	return l
 }
 
 func (l Limit) Covers(model string) bool {
 	model = strings.ToLower(model)
-	return l.AllModels || l.Opus && strings.Contains(model, "opus") || l.Sonnet && strings.Contains(model, "sonnet")
+	return l.AllModels || slices.ContainsFunc(l.Families, func(name string) bool { return strings.Contains(model, name) })
 }
 
 func (l Lane) freshTurn(at time.Time) bool {

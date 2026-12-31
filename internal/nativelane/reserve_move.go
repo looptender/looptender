@@ -64,7 +64,7 @@ func reserveMove(expected Lane, from config.Agent, to Request, setting string, n
 				if !u.ResetsAt.After(now) {
 					continue
 				}
-				blocked := Limit{AllModels: u.Window.AllModels(), Opus: u.Window.Model() == "opus", Sonnet: u.Window.Model() == "sonnet"}
+				blocked := WindowLimit(u.Window)
 				if u.Target == to.Route || blocked.Covers(plan.Agent.Model()) {
 					return false, ErrMoveHeld
 				}
@@ -111,7 +111,25 @@ func archiveHandoff(dir string, l Lane) error {
 		return ErrMoveHeld
 	}
 	if err := root.Link(handoffName, name); err != nil {
-		return err
+		if !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+		prior, err := root.Lstat(name)
+		if err != nil || !os.SameFile(info, prior) {
+			return ErrMoveHeld
+		}
 	}
 	return root.Remove(handoffName)
+}
+
+func ClearPendingMove(dir string, expected Lane) error {
+	return update(dir, func(f *File) (bool, error) {
+		for i, l := range f.Lanes {
+			if l.PendingMove != nil && reflect.DeepEqual(l, expected) {
+				f.Lanes[i].PendingMove = nil
+				return true, nil
+			}
+		}
+		return false, ErrMoveHeld
+	})
 }

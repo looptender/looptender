@@ -28,7 +28,7 @@ func (t tick) nativeLaneStep(l nativelane.Lane, observedTarget string, coordinat
 		if coordinator.LimitWindow.AllModels() {
 			return config.Candidate{}, false
 		}
-		scope := nativelane.Limit{Opus: coordinator.LimitWindow.Model() == "opus", Sonnet: coordinator.LimitWindow.Model() == "sonnet"}
+		scope := nativelane.WindowLimit(coordinator.LimitWindow)
 		limited = slices.Clone(limited)
 		for _, c := range t.fb.Candidates {
 			if scope.Covers(c.Model()) {
@@ -57,7 +57,7 @@ func (t tick) nativeLaneStep(l nativelane.Lane, observedTarget string, coordinat
 	}
 	summary := t.filterRestrictedSummary(health.Evaluate(&fb, t.reg, t.now, l.Route, from.Group))
 	id := t.firstUnskipped(l.Route, summary, string(decide.ErrRateLimit))
-	if id == "" || l.PendingMove != nil && l.PendingMove.To != id {
+	if id == "" {
 		return config.Candidate{}, false
 	}
 	return t.fb.Find(id)
@@ -82,7 +82,7 @@ func (t *tick) limitedLaneModels(f nativelane.File, limits []state.UsageLimit) (
 		if u.Window.AllModels() {
 			return nil, false
 		}
-		addFamily(nativelane.Limit{Opus: u.Window.Model() == "opus", Sonnet: u.Window.Model() == "sonnet"})
+		addFamily(nativelane.WindowLimit(u.Window))
 		if a, ok := t.routeAgent(u.Target); ok {
 			models = append(models, a.Model())
 		}
@@ -105,7 +105,7 @@ func (t *tick) limitedLaneModels(f nativelane.File, limits []state.UsageLimit) (
 		}
 		for _, m := range l.Moves {
 			if active(m.At, m.ResetsAt) {
-				addFamily(nativelane.Limit{Opus: m.Opus, Sonnet: m.Sonnet})
+				addFamily(nativelane.Limit{Families: m.Families})
 				models = append(models, m.FromModel)
 			}
 		}

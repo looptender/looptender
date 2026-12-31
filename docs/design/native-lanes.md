@@ -108,7 +108,8 @@ Version 4 of `native-lanes/lanes.json` adds four optional fields.
 - `moveSettings` is a digest of the route settings as applied to the lane.
   A changed route, missing digest or login folder inherited from the
   environment leaves the lane held. The digest checks configuration only.
-  It cannot detect a person changing the login inside the same folder.
+  A build that adds a field to these settings can change the digest too.
+  In that case waiting lanes hold. It cannot detect a person changing the login inside the same folder.
 - `limit` identifies a failed turn by the runner's start time within this
   session and records any reset, model family or whole-login limit. Only a
   direct limit on the Claude Code result or Codex failed turn qualifies.
@@ -119,15 +120,19 @@ Version 4 of `native-lanes/lanes.json` adds four optional fields.
 - `moves` records each reservation in order, with both route IDs, the model
   left behind, the time, the reset if known and the effort for the next turn.
   A different failed turn is required for another move. The lane keeps
-  its ID, branch, worktree, session and every tried step for its lifetime. Each reservation uses
+  its ID, branch, worktree, session and every tried step for its lifetime.
+  Each reservation uses
   a running slot and counts against the rolling 24-hour lane cap. The limit
   is five per check. The loop's send count stays unchanged.
 
 Under the lanes lock, the reservation saves any old handoff as
 `out/handoff.before-move-N.json`. It links the file there before removing
-the old name. If both names exist, the move holds and keeps both files.
+the old name. If both names refer to one file, recovery finishes removing the old name.
+If they name different files, the lane holds and keeps both.
 If interrupted after removal but before saving the record, the next
 reservation can proceed with the earlier result still in the archive.
+When the pending step no longer qualifies, it can be cleared before a
+new decision. The old handoff stays archived.
 The record then changes the route and sets the lane to `unknown` in one
 write. An interruption after that write leaves the slot taken and the
 lane held, even if no turn started. No check retries it.

@@ -281,6 +281,9 @@ func TestMoveHistoryMustBeContinuousAndNeverReturn(t *testing.T) {
 		if err := os.WriteFile(path, raw, 0600); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := ReserveMove(l, r.Agent, r, config.LanesSame, now, 0); !errors.Is(err, ErrRecord) {
+			t.Fatalf("accepted damaged record %v", err)
+		}
 		if err := Disable(r.StateDir); !errors.Is(err, ErrRecord) {
 			t.Fatalf("rewrote invalid history %v", err)
 		}
@@ -389,5 +392,160 @@ func TestMoveRequiresTheFailedTurnsOwnLimit(t *testing.T) {
 	l.Moves = []Move{{Turn: l.Limit.Turn, At: now}}
 	if l.freshTurn(l.Limit.Turn) || !l.freshTurn(now.Add(time.Second)) {
 		t.Fatal("failed turn reused or new turn refused")
+	}
+}
+
+func TestMoveRecoversLinkedHandoffAndCanChooseAgain(t *testing.T) {
+	_, l, a, r, now := moveFixture(t)
+	p := HandoffPath(r.StateDir, l.ID)
+	archive := filepath.Join(filepath.Dir(p), "handoff.before-move-1.json")
+	if err := os.WriteFile(p, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stop := errors.New("interrupted")
+	_, err := reserveMove(l, a, r, config.LanesSame, now, 0, func(string, Lane) error {
+		if err := os.Link(p, archive); err != nil {
+			t.Fatal(err)
+		}
+		return stop
+	})
+	if !errors.Is(err, stop) {
+		t.Fatal(err)
+	}
+	snapshot := filepath.Join(t.TempDir(), "snapshot")
+	if err := os.Rename(r.StateDir, snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(snapshot, r.StateDir); err != nil {
+		t.Fatal(err)
+	}
+	f, _, err := Load(r.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l = f.Lanes[0]
+	if err := ClearPendingMove(r.StateDir, l); err != nil {
+		t.Fatal(err)
+	}
+	l.PendingMove = nil
+	r.Route, r.Agent.Claude.Model = "third", "third"
+	plan, err := ReserveMove(l, a, r, config.LanesSame, now, 0)
+	if err != nil || plan.Lane.Route != "third" || len(plan.Lane.Moves) != 1 {
+		t.Fatalf("new step %+v %v", plan.Lane, err)
+	}
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatal("earlier name kept")
+	}
+	if b, err := os.ReadFile(archive); err != nil || string(b) != "keep" {
+		t.Fatal("archive lost")
+	}
+}
+
+func TestMoveFamiliesAndUnlistedWindow(t *testing.T) {
+	f, l, a, r, now := moveFixture(t)
+	l.Limit.block("seven_day_unlisted")
+	if len(l.Limit.Families) != 0 {
+		t.Fatal("invented a family")
+	}
+	if _, ok := f.PlanMove(l, a, r, config.LanesSame, now, 0); !ok {
+		t.Fatal("unlisted window blocked another model")
+	}
+	r.Agent.Claude.Model = a.Model()
+	if _, ok := f.PlanMove(l, a, r, config.LanesSame, now, 0); ok {
+		t.Fatal("unlisted window allowed failed model")
+	}
+	l.Limit.block("seven_day_fable")
+	l.Limit.block("seven_day_opus")
+	l.Limit.block("seven_day_fable")
+	r.Agent.Claude.Model = "example-fable"
+	if len(l.Limit.Families) != 2 || !l.validMoves() || !l.Limit.Covers("example-opus") || !l.Limit.Covers("example-fable") || l.Limit.Covers("example-sonnet") {
+		t.Fatalf("%+v", l.Limit)
+	}
+	if _, ok := f.PlanMove(l, a, r, config.LanesSame, now, 0); ok {
+		t.Fatal("blocked family chosen")
+	}
+	l.Limit.Families = []string{"unlisted"}
+	f.Lanes[0] = l
+	raw, err := json.Marshal(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(Dir(r.StateDir), fileName), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Load(r.StateDir); !errors.Is(err, ErrRecord) {
+		t.Fatal("unknown family accepted")
+	}
+}
+
+func TestOlderWindowDoesNotMoveNetworkOrUnknownFailure(t *testing.T) {
+	for _, code := range []string{"connection_error", "unclassified"} {
+		f, l, a, r, now := moveFixture(t)
+		if err := state.SaveUsageLimit(r.StateDir, &state.UsageLimit{Target: l.Route, ObservedAt: l.SpawnedAt, ResetsAt: now.Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+		l.State, l.ErrorClass, l.Limit, l.SettledAt = Running, "", nil, nil
+		f.Lanes[0] = l
+		if err := save(r.StateDir, f); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(TurnDir(r.StateDir, l.ID), "stdout")
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(strings.Replace(string(b), `"api_error_status":429`, `"api_error":"`+code+`"`, 1)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Settle(context.Background(), r.StateDir, func(string) (config.Agent, bool) { return a, true }, now, true); err != nil {
+			t.Fatal(err)
+		}
+		f, _, err = Load(r.StateDir)
+		if err != nil || f.Lanes[0].State != Errored || f.Lanes[0].Limit != nil || f.CanMove(f.Lanes[0], now, 0) {
+			t.Fatalf("%s: %+v %v", code, f, err)
+		}
+	}
+}
+
+func TestSecondMoveRequiresNewFailedTurn(t *testing.T) {
+	_, l, a, r, now := moveFixture(t)
+	if _, err := ReserveMove(l, a, r, config.LanesSame, now, 0); err != nil {
+		t.Fatal(err)
+	}
+	f, _, err := Load(r.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.MaxPerDay = 4
+	f.Lanes[0].State = Running
+	if err := save(r.StateDir, f); err != nil {
+		t.Fatal(err)
+	}
+	for _, fresh := range []bool{false, true} {
+		if fresh {
+			if err := os.WriteFile(filepath.Join(TurnDir(r.StateDir, l.ID), "run.json"), []byte(`{"startedAt":"2030-01-03T12:01:00Z"}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := Settle(context.Background(), r.StateDir, func(string) (config.Agent, bool) { return r.Agent, true }, now.Add(2*time.Minute), true); err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := Load(r.StateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := r
+		model := *r.Agent.Claude
+		model.Model = "third"
+		next.Route, next.Agent.Claude = "third", &model
+		plan, ok := got.PlanMove(got.Lanes[0], r.Agent, next, config.LanesSame, now.Add(3*time.Minute), 1)
+		if ok != fresh || ok && (len(plan.Lane.Moves) != 2 || plan.Agent.Effort() != "medium") {
+			t.Fatalf("fresh %t plan %+v", fresh, plan)
+		}
+		if !fresh {
+			if err := save(r.StateDir, f); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
