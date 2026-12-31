@@ -1947,10 +1947,12 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 	}
 	if st != nil && st.UnknownError != nil && (hold == nil || !hold.Marked) {
 		n.Waiting, n.By = "asked", "check"
-		n.Reason = "The last turn ended with an error Looptender does not know. " + st.UnknownError.usage()
+		n.Reason = "Looptender does not recognise this error. " + st.UnknownError.usage()
 		n.Action = "Run looptender status to see what the error said. Resume tries again."
 		if slices.Contains(st.UnknownError.Answers, control.AnswerAsLimit) {
-			n.Action += " The resume --as-limit command that status prints, run from an ordinary terminal, treats it as a usage limit once."
+			if peerChainReadable {
+				n.Action += " The resume --as-limit command that status prints, run from an ordinary terminal, treats it as a usage limit once."
+			}
 		}
 	}
 	if hold != nil && !hold.At.IsZero() {

@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -40,7 +41,7 @@ func TestResumeAsLimitRecordsOneAnswerAndPlainResumeDropsIt(t *testing.T) {
 	withReplyChain(t, false)
 	question := askUnknownError(t, dir, "").Question.ID
 	_, out, _ := f.run("status")
-	for _, want := range []string{"does not know the error that ended the last turn on primary", "code example_new_code", "100% used in the seven_day window", "It looks like a limit", "resume --as-limit " + question + " -c ", "leave it held"} {
+	for _, want := range []string{"does not recognise the error that ended the last turn on primary", "code example_new_code", "100% used in the seven_day window", "It looks like a limit", "resume --as-limit " + question + " -c ", "leave it held"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("status lacks %q: %s", want, out)
 		}
@@ -137,8 +138,11 @@ func TestTryAgainWorksWhereParentProcessesCannotBeRead(t *testing.T) {
 	asPerson(t)
 	withReplyChain(t, true)
 	before := askUnknownError(t, dir, "")
-	if code, _, errs := f.run("resume", "--as-limit", before.Question.ID); code != exitFailed {
+	if code, _, errs := f.run("resume", "--as-limit", before.Question.ID); code != exitFailed || !strings.Contains(errs, "not available on this system") || strings.Contains(errs, "ordinary terminal") {
 		t.Fatalf("%d %s", code, errs)
+	}
+	if _, out, _ := f.run("status"); strings.Contains(out, "--as-limit") || !strings.Contains(out, "not available on this system") {
+		t.Fatalf("status offers a command that is always refused: %s", out)
 	}
 	unchanged(t, dir, before)
 	for _, marker := range completionMarkers {
@@ -220,5 +224,78 @@ func TestUsageWindowsLeaveOutAppsAndNameModels(t *testing.T) {
 	codex := &accounts.QuotaDetails{Buckets: []accounts.QuotaBucket{{Key: "codex", Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: 12, ResetsAt: &reset}}}, {Key: "codex_example_small", Windows: meter}}}
 	if got := usageWindowsOf(codex, "gpt-6-astra"); len(got) != 1 || got[0].UsedPercent != 12 {
 		t.Errorf("another Codex model's limit was read: %+v", got)
+	}
+}
+
+func TestAnAnswerAfterTheShownResetIsRefused(t *testing.T) {
+	f, dir := awaitOnlyFixture(t)
+	asPerson(t)
+	withReplyChain(t, false)
+	askUnknownError(t, dir, "")
+	before := setControl(t, dir, func(c *control.File) {
+		for i, e := range c.Question.Evidence {
+			if e.Key == "usage_resets_at" {
+				c.Question.Evidence[i].Value = time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+			}
+		}
+	})
+	if _, out, _ := f.run("status"); strings.Contains(out, "--as-limit") {
+		t.Fatalf("still offered: %s", out)
+	}
+	if code, _, errs := f.run("resume", "--as-limit", before.Question.ID); code != exitFailed || !strings.Contains(errs, "that window has reset; resume tries again") {
+		t.Fatalf("%d %s", code, errs)
+	}
+	unchanged(t, dir, before)
+	if a, err := state.LoadLimitAnswer(dir); a != nil || err != nil {
+		t.Fatalf("%+v %v", a, err)
+	}
+}
+
+func TestTheAnswerNamesTheStopOrPauseItEnds(t *testing.T) {
+	for ends, set := range map[string]func(*control.File){
+		"the stop": func(c *control.File) { c.Stop = true }, "the pause": func(c *control.File) { c.Paused = true },
+		"the stop and the pause": func(c *control.File) { c.Stop, c.Paused = true, true },
+	} {
+		f, dir := awaitOnlyFixture(t)
+		asPerson(t)
+		withReplyChain(t, false)
+		q := askUnknownError(t, dir, "").Question.ID
+		setControl(t, dir, func(c *control.File) { c.Stop, c.Paused = false, false; set(c) })
+		code, out, errs := f.run("resume", "--as-limit", q)
+		first, _, _ := strings.Cut(out, "\n")
+		if code != exitOK || !strings.HasSuffix(first, "this answer also ends "+ends) {
+			t.Fatalf("%s: %d %q %s", ends, code, out, errs)
+		}
+	}
+}
+
+type unreadableParents struct {
+	env map[int][]string
+}
+
+func (u unreadableParents) parent(pid int) (int, int, error) {
+	return map[int]int{40: 30, 30: 20, 20: 1}[pid], 1000, nil
+}
+
+func (u unreadableParents) environ(pid int) ([]string, error) {
+	if env, ok := u.env[pid]; ok {
+		return env, nil
+	}
+	return nil, errors.New("permission denied")
+}
+
+func TestAnUnreadableParentIsPassedOverOnlyOnLinux(t *testing.T) {
+	plain, marked := []string{"HOME=/example"}, []string{"BB_THREAD_ID=thr_example"}
+	for name, c := range map[string]struct {
+		env          map[int][]string
+		pass, marked bool
+	}{
+		"the top one, on Linux":            {map[int][]string{40: plain, 30: plain}, true, false},
+		"the top one, elsewhere":           {map[int][]string{40: plain, 30: plain}, false, true},
+		"one between, with a marker above": {map[int][]string{40: plain, 20: marked}, true, true},
+	} {
+		if got := peerChainMarked(unreadableParents{c.env}, 40, 1000, c.pass); got != c.marked {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }

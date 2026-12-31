@@ -531,7 +531,7 @@ Unless a row says otherwise, none of these is fixed. Each needs a decision or is
 | `known-situations` | An idle agent reads as idle and a working agent as active. |
 | `never-guess` | Output that is not the agent's status format reads as unknown, never as idle, active or a specific error class. |
 | `waiting-on-person` | An agent blocked on a person is reported as awaiting input, or, when its turn ended waiting on one, as an interaction for a person, so the supervisor holds and does not send to it. |
-| `structured-errors-only` | A failure is classified from a machine-readable code. Prose on standard output or standard error, even prose that names a limit, is `unknown`, and so is a code that maps to no class. Neither can cause a handoff. |
+| `structured-errors-only` | A failure is classified from a machine-readable code. Prose on standard output or standard error, even prose that names a limit, is `unknown`, and so is a code that maps to no class. Neither can cause a handoff by itself. |
 | `failed-is-not-healthy` | A failed status read by the BB or process adapter with healthy-looking output returns unknown with a read error and no other facts. A turn with a failed exit or missing result reports error of class unknown. A structured rate-limit rejection overrides apparent success. |
 | `send-once` | One send delivers the prompt exactly once, unchanged, on standard input or in a file only the owner can read, never in a command's arguments or environment. Reading status again or restarting the supervisor does not deliver it again. |
 | `send-while-working` | A send while the agent is working is refused or reaches that same agent. It never starts a second agent beside the first. |
@@ -577,7 +577,7 @@ Each subject's declarations (exact resume, can be stopped, structured errors, st
 
 What the kit does not check:
 
-- It checks an adapter, not a check. That a session awaiting input is never sent to and that an unknown failure never causes a handoff are decided in `internal/decide`; that a check ends inside its time limit, in `internal/supervise`; the offline scenario, in `internal/scenario`.
+- It checks an adapter, not a check. That a session awaiting input is never sent to and that an unknown failure never causes a handoff by itself are decided in `internal/decide`; that a check ends inside its time limit, in `internal/supervise`; the offline scenario, in `internal/scenario`.
 - `writes-stay-inside` watches the project, the home directory and the temporary directory. A write to some other absolute path is not seen.
 - `state-unwritable` and the file-mode part of `send-once` do not run on Windows or as root.
 - A send that times out is not exercised.
