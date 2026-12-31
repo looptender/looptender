@@ -2396,6 +2396,14 @@ intermediate; this is not power-loss/filesystem hardware testing.
 
 The first three parts fail with v0.5.0, which refuses or drops this state ([what it does](release-verification.md#v050-to-main-upgrade-and-rollback)). When a later build raises one of these formats, the part fails: pin what v0.6.0 then does, and say in the release notes what going back needs.
 
+`TestPreviousReleaseAndThisBuildHandOver` runs in the same job, with a stand-in `bb`, no service, and an executable of this build beside v0.6.0 behind a link that the test moves, as an install does:
+
+- **Upgrade.** A v0.6.0 daemon with a loop held for a person moves to this build in the same process. The hold and its note are kept and nothing is sent.
+- **No move back by itself.** A daemon on this build, with an account hold in place, refuses v0.6.0 because its state format is lower. After `resume` the loop is held again, nothing is sent and `account-holds.json` is unchanged. With the format still at 12 the daemon adopts v0.6.0 and this part fails.
+- **Going back from a copy.** With the state and accounts directories copied under v0.6.0, a check and a `resume` on this build, and the copy restored, v0.6.0 supervises the loop with its hold and note and sends nothing.
+
+To run it on a Mac, set `ROLLBACK_RELEASE_BINARY` to a read-only copy of the published v0.6.0 executable for that Mac; the test builds this checkout itself.
+
 This test replaced the old-reader fixtures (`TestFrozen*`, run with `FROZEN_CONTROL_READER` against v0.2.0 and source f35a0a94). Those builds predate the freeze, a rollback can no longer reach them, and the fixtures never had a valid isolated run, so they and their harness were removed.
 
 A freeze neither saves an ordinary Pause nor stops the target, its lanes or the
