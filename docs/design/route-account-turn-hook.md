@@ -1,10 +1,10 @@
 # Recording a BB route's account directory at each turn (design)
 
 Status: **accepted by the owner on 27 December 2026, as recommended on all six
-questions; first pull request in progress.** That pull request is
-[stage 1](#stage-1-the-hook-mode-and-the-snippet-flag), fixture-tested only.
+questions; stage 1 built.** [Stage 1](#stage-1-the-hook-mode-and-the-snippet-flag)
+merged in [#1582](https://github.com/looptender/looptender/pull/1582), fixture-tested only.
 Stage 2, the live check, has not been run. No record format or AGENTS.md
-sentence changes. Nothing here merges before the v0.6.0 tag.
+sentence changes.
 
 The question, from the roadmap's "Say which account a BB loop's route is really
 on": an observation of the Claude directory a BB thread runs with is made only
