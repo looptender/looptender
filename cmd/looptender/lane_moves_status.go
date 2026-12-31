@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -88,7 +90,7 @@ var laneStayWords = map[decide.LaneStay]string{
 	decide.LaneStayNotSetBack:    "something else changed on it while its model was being changed, so it was left as it was and not told to continue; look at it in BB",
 }
 
-const laneForPersonUntil = "; shown until the lane moves again, or for a day after it is gone"
+const laneForPersonUntil = "; shown until a day after the lane works again or is gone"
 
 var laneForPersonWords = map[decide.LaneStay]string{
 	decide.LaneStayUnknown:    "it is not known whether it was told to continue, and it is never told twice; open it in BB, and if it has not gone on, tell it to continue yourself",
@@ -97,7 +99,8 @@ var laneForPersonWords = map[decide.LaneStay]string{
 
 func describeLaneMoves(l config.Loop, fb *config.Fallbacks, rec *state.LaneMoves, err error, now time.Time) *laneMovesStatus {
 	on := supervise.MovesLanes(l, fb)
-	if !on && err == nil && !rec.Unsettled() && !rec.ForPerson() {
+	owed := func(m state.LaneMove) bool { return m.Unsettled() || m.ShownToPerson(now) }
+	if !on && err == nil && (rec == nil || !slices.ContainsFunc(slices.Collect(maps.Values(rec.Lanes)), owed)) {
 		return nil
 	}
 	if !on {
@@ -123,17 +126,16 @@ func describeLaneMoves(l config.Loop, fb *config.Fallbacks, rec *state.LaneMoves
 	left, person := map[laneLeftCount]int{}, map[laneForPerson]int{}
 	moved, stays := map[laneMovedCount]int{}, map[decide.LaneStay]int{}
 	for _, m := range rec.Lanes {
-		waits := decide.LaneStay("")
+		waits, model := decide.LaneStayUnknown, m.On
 		switch m.Phase {
 		case state.LaneMoveSending:
-			waits = decide.LaneStayUnknown
-			person[laneForPerson{Reason: string(waits), On: m.To}]++
-		case state.LaneMoveUnknown:
-			waits = decide.LaneStayUnknown
-			person[laneForPerson{Reason: string(waits), On: m.On}]++
+			model = m.To
 		case state.LaneMoveNotSetBack:
-			waits = decide.LaneStayNotSetBack
-			person[laneForPerson{Reason: string(waits), On: m.Left}]++
+			waits, model = decide.LaneStayNotSetBack, m.Left
+		}
+		shown := m.ShownToPerson(now)
+		if shown {
+			person[laneForPerson{Reason: string(waits), On: model}]++
 		}
 		switch {
 		case m.Phase == state.LaneMoveSending:
@@ -144,7 +146,7 @@ func describeLaneMoves(l config.Loop, fb *config.Fallbacks, rec *state.LaneMoves
 				model = m.Shown.Model
 			}
 			left[laneLeftCount{On: model, Finishes: l.BB != nil && l.BB.Model != "", Unread: m.Stays == decide.LaneStayUnread}]++
-		case !on || m.Stays == waits && waits != "":
+		case !on || shown && m.Stays == waits:
 		case m.Stays != "":
 			stays[m.Stays]++
 		case m.Phase == state.LaneMoveFailed:

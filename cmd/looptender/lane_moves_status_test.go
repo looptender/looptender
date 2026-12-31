@@ -89,10 +89,10 @@ func TestStatusKeepsLanesForAPersonWhateverElseIsTrue(t *testing.T) {
 			} {
 				m.Stays = stays
 				out, s := shown(fb, l, &state.LaneMoves{Lanes: map[string]state.LaneMove{"a": m}}, nil)
-				if !strings.Contains(out, "look at it in BB: 1 left on example-small; ") || !strings.Contains(out, "tell it to continue yourself") || !strings.Contains(out, "; shown until the lane moves again, or for a day after it is gone\n") {
+				if !strings.Contains(out, "look at it in BB: 1 left on example-small; ") || !strings.Contains(out, "tell it to continue yourself") || !strings.Contains(out, "; shown until a day after the lane works again or is gone\n") {
 					t.Errorf("on %v, %s, %q: %s", on, reason, stays, out)
 				}
-				if s.On != on || len(s.ForPerson) != 1 || s.ForPerson[0].Reason != reason || s.ForPerson[0].Lanes != 1 || s.ForPerson[0].On != "example-small" || !strings.HasSuffix(s.ForPerson[0].Text, "; shown until the lane moves again, or for a day after it is gone") {
+				if s.On != on || len(s.ForPerson) != 1 || s.ForPerson[0].Reason != reason || s.ForPerson[0].Lanes != 1 || s.ForPerson[0].On != "example-small" || !strings.HasSuffix(s.ForPerson[0].Text, "; shown until a day after the lane works again or is gone") {
 					t.Errorf("on %v, %s, %q: %+v", on, reason, stays, s)
 				}
 			}
@@ -114,6 +114,32 @@ func TestStatusKeepsLanesForAPersonWhateverElseIsTrue(t *testing.T) {
 	bare.BB = &config.BB{Thread: "thr_example"}
 	if out, _ := shown(&config.Fallbacks{}, bare, &state.LaneMoves{Lanes: map[string]state.LaneMove{"a": {Phase: state.LaneMoveChanging}}}, nil); !strings.Contains(out, "no check finishes it") {
 		t.Errorf("no model on record: %s", out)
+	}
+	for name, x := range map[string]struct {
+		worked, gone time.Duration
+		shown        bool
+	}{
+		"works since an hour":      {worked: time.Hour, shown: true},
+		"works since a day":        {worked: 24 * time.Hour},
+		"gone for an hour":         {gone: time.Hour, shown: true},
+		"gone for a day":           {gone: 24 * time.Hour},
+		"never seen working since": {shown: true},
+	} {
+		m := state.LaneMove{Phase: state.LaneMoveUnknown, On: "example-small", Was: "example-large", Stays: decide.LaneStayUnknown}
+		if x.worked > 0 {
+			m.WorkedAt = now.Add(-x.worked)
+		}
+		if x.gone > 0 {
+			m.GoneAt = now.Add(-x.gone)
+		}
+		rec := &state.LaneMoves{Lanes: map[string]state.LaneMove{"a": m}}
+		out, s := shown(&config.Fallbacks{Candidates: []config.Candidate{small}}, l, rec, nil)
+		if strings.Contains(out, "look at it in BB: 1") != x.shown || (len(s.ForPerson) == 1) != x.shown || (len(s.LeftAlone) == 1) == x.shown {
+			t.Errorf("%s: %s", name, out)
+		}
+		if (describeLaneMoves(l, &config.Fallbacks{}, rec, nil, now) != nil) != x.shown {
+			t.Errorf("%s: with moves off", name)
+		}
 	}
 	settled := &state.LaneMoves{Lanes: map[string]state.LaneMove{"a": {Phase: state.LaneMoveMoved, On: "example-small", Was: "example-large"}}}
 	if describeLaneMoves(l, &config.Fallbacks{}, settled, nil, now) != nil || describeLaneMoves(l, &config.Fallbacks{}, nil, nil, now) != nil {

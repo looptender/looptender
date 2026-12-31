@@ -77,6 +77,7 @@ func TestALaneMovesRecordThatContradictsItselfIsNotWrittenOrRead(t *testing.T) {
 		"moved to another model":      lane(func(m *LaneMove) { m.On = "example-other" }),
 		"told before it moved":        lane(func(m *LaneMove) { m.Phase, m.Told = LaneMoveChanging, true }),
 		"no phase but a step":         lane(func(m *LaneMove) { m.Phase = "" }),
+		"works again but moved":       lane(func(m *LaneMove) { m.WorkedAt = at }),
 		"no options read":             lane(func(m *LaneMove) { m.Shown = LaneOptions{} }),
 		"options of a third model":    lane(func(m *LaneMove) { m.Shown.Model = "example-other" }),
 		"a change open once it moved": lane(func(m *LaneMove) { m.Updating = true }),

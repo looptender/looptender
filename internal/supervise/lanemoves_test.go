@@ -818,9 +818,38 @@ func TestAnUncertainMessageStaysOnRecordWhileTheLaneIsMissing(t *testing.T) {
 		t.Fatalf("%+v %v", l, w.saved(t))
 	}
 	l.parent = "thr_other"
-	w.tick(t, t0.Add(24*time.Hour+30*time.Minute))
+	missing := t0.Add(48 * time.Hour)
+	w.ticks(t, missing, 23*time.Hour, 2)
 	if w.record(t, "thr_lane", "phase") != "unknown" {
-		t.Fatalf("one listing without it ended the record: %v", w.saved(t))
+		t.Fatalf("less than a day without it ended the record: %v", w.saved(t))
+	}
+	w.tick(t, missing.Add(24*time.Hour))
+	if w.record(t, "thr_lane", "phase") != "" {
+		t.Fatalf("a day without it did not: %v", w.saved(t))
+	}
+}
+
+func TestAnUncertainMessageIsNotRepeatedAfterTheLaneWorkedAgain(t *testing.T) {
+	for _, status := range []string{"active", "idle"} {
+		w := newBBWorld(t, "thr_lane")
+		l := w.lane("thr_lane")
+		l.tellErr = errors.New("example")
+		w.tick(t, t0)
+		if w.record(t, "thr_lane", "workedAt") != "" {
+			t.Fatalf("%s: already said to work: %v", status, w.saved(t))
+		}
+		l.status, l.tellErr = status, nil
+		first := t0.Add(15 * time.Minute)
+		w.tick(t, first)
+		w.tick(t, first.Add(26*time.Hour))
+		if at := w.record(t, "thr_lane", "workedAt"); at != first.Format(time.RFC3339) || w.record(t, "thr_lane", "phase") != "unknown" {
+			t.Fatalf("%s: %q %v", status, at, w.saved(t))
+		}
+		l.status = "error"
+		w.ticks(t, first.Add(27*time.Hour), 11*time.Minute, 3)
+		if len(l.sent) != 1 || len(l.set) != 1 {
+			t.Fatalf("%s: %+v %v", status, l, w.saved(t))
+		}
 	}
 }
 

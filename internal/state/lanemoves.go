@@ -23,6 +23,7 @@ const (
 	maxLaneMoveBytes  = 128 << 10
 	maxLaneMoveTried  = 40
 	LaneTriedStepsFor = 24 * time.Hour
+	LaneShownFor      = 24 * time.Hour
 )
 
 var ErrLaneMoves = errors.New("lane moves unavailable")
@@ -78,6 +79,8 @@ type LaneMove struct {
 	Tried      map[string]time.Time `json:"tried,omitempty"`
 	Stays      decide.LaneStay      `json:"stays,omitempty"`
 	LookedAt   time.Time            `json:"lookedAt,omitzero"`
+	WorkedAt   time.Time            `json:"workedAt,omitzero"`
+	GoneAt     time.Time            `json:"goneAt,omitzero"`
 }
 
 func (m LaneMove) Unsettled() bool {
@@ -88,6 +91,10 @@ func (m LaneMove) ForPerson() bool {
 	return m.Phase == LaneMoveSending || m.Phase == LaneMoveUnknown || m.Phase == LaneMoveNotSetBack
 }
 
+func (m LaneMove) ShownToPerson(now time.Time) bool {
+	return m.ForPerson() && (m.WorkedAt.IsZero() || now.Sub(m.WorkedAt) < LaneShownFor) && (m.GoneAt.IsZero() || now.Sub(m.GoneAt) < LaneShownFor)
+}
+
 func (m LaneMove) valid() bool {
 	for _, v := range []string{m.From, m.To, m.On, m.Was, m.Left} {
 		if v != "" && !PlainModelName(v) {
@@ -95,6 +102,9 @@ func (m LaneMove) valid() bool {
 		}
 	}
 	if m.Stays != "" && !m.Stays.Known() || (m.On == "") != (m.Was == "") || len(m.Tried) > maxLaneMoveTried || m.Undos < 0 || !m.ResetsAt.IsZero() && m.Phase == "" {
+		return false
+	}
+	if !m.WorkedAt.IsZero() && !m.ForPerson() {
 		return false
 	}
 	for step, at := range m.Tried {

@@ -264,12 +264,16 @@ func (m *laneMoves) fold(t *tick, p decide.ParkedLane) {
 }
 
 func (t *tick) followLanes(rec *state.LaneMoves, key []byte, obs decide.Observation, errored map[string]string) {
-	working, listed := map[string]bool{}, map[string]bool{}
+	working, well, listed := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, id := range obs.ActiveChildIDs {
 		h := state.LaneHash(key, id)
-		working[h], listed[h], rec.Seen[h] = true, true, t.now
+		working[h], well[h], listed[h], rec.Seen[h] = true, true, true, t.now
 	}
 	for _, id := range obs.HealthyChildren {
+		h := state.LaneHash(key, id)
+		well[h], listed[h] = true, true
+	}
+	for _, id := range obs.AwaitingChildren {
 		listed[state.LaneHash(key, id)] = true
 	}
 	gone := func(h string) bool {
@@ -291,7 +295,14 @@ func (t *tick) followLanes(rec *state.LaneMoves, key []byte, obs decide.Observat
 				delete(l.Tried, step)
 			}
 		}
-		if gone(h) && len(l.Tried) == 0 && t.now.Sub(l.At) >= state.LaneTriedStepsFor && t.now.Sub(l.LookedAt) >= state.LaneTriedStepsFor {
+		_, failed := errored[h]
+		switch {
+		case failed || listed[h]:
+			l.GoneAt = time.Time{}
+		case gone(h) && l.GoneAt.IsZero():
+			l.GoneAt = t.now
+		}
+		if gone(h) && len(l.Tried) == 0 && t.now.Sub(l.GoneAt) >= state.LaneShownFor {
 			delete(rec.Lanes, h)
 			continue
 		}
@@ -299,11 +310,14 @@ func (t *tick) followLanes(rec *state.LaneMoves, key []byte, obs decide.Observat
 			l.Phase, l.On, l.Was = state.LaneMoveUnknown, l.To, l.From
 			t.warn("a lane was given another model, and it is not known whether it was told to continue; it is left alone")
 		}
-		if _, failed := errored[h]; !failed && listed[h] {
+		if !failed && listed[h] {
 			l.Stays = ""
 			if l.Unsettled() && working[h] {
 				l.Phase, l.On, l.Was, l.Left, l.Updating = state.LaneMoveNotSetBack, "", "", "", false
 				t.warn("a lane started working while its model was being changed; it is left as it is")
+			}
+			if well[h] && l.ForPerson() && l.WorkedAt.IsZero() {
+				l.WorkedAt = t.now
 			}
 		}
 		rec.Lanes[h] = l
