@@ -260,6 +260,62 @@ func TestASavedStopHoldsALoopOfTheSameNameAtAnotherPath(t *testing.T) {
 	}
 }
 
+func TestASavedStopThatCannotBeReadHoldsTheLoopsItMayBeFor(t *testing.T) {
+	r, _ := loopBelowALink(t)
+	if code, text := r.stop("stop"); code != exitOK {
+		t.Fatalf("%d %s", code, text)
+	}
+	_, file, err := loadSavedHold(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, other := copyOfLoop(t, r, "example-loop"), copyOfLoop(t, r, "example-other")
+	for _, at := range []*runningTurn{moved, other} {
+		if code, out, errs := registryRun(t, r.reg, "add", "-c", at.cfg); code != exitOK {
+			t.Fatal(out, errs)
+		}
+	}
+	refused := func(at *runningTurn, args ...string) {
+		t.Helper()
+		if code, text := at.stop(args...); code != exitFailed || !strings.Contains(text, file) || !strings.Contains(text, "it may be for this loop") {
+			t.Errorf("%v: %d %s", args, code, text)
+		}
+	}
+	before := startsOf(t, moved) + startsOf(t, other)
+	for _, content := range []string{"{\"version\":1}", "", "{"} {
+		write(t, file, content, 0o600)
+		refused(moved, "tick")
+	}
+	for _, args := range [][]string{{"resume"}, {"enable"}, {"start"}, {"status"}} {
+		refused(moved, args...)
+	}
+	refused(other, "tick")
+	if _, text := moved.stop("doctor"); !strings.Contains(text, file) {
+		t.Error(text)
+	}
+	if startsOf(t, moved)+startsOf(t, other) != before {
+		t.Error("started")
+	}
+	if code, out, errs := registryRun(t, r.reg, "add", "-c", r.cfg); code != exitOK {
+		t.Fatal(out, errs)
+	}
+	refused(moved, "tick")
+	if _, _, err := holdsFor(other.cfg, "example-other"); err != nil {
+		t.Errorf("the file of a registered loop holds one of another name: %v", err)
+	}
+	_, text := moved.stop("tick")
+	at := strings.Index(text, "mv ")
+	if at < 0 {
+		t.Fatal(text)
+	}
+	if out, err := exec.Command("sh", "-c", strings.TrimSpace(strings.SplitN(text[at:], "\n", 2)[0])).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if found, _, err := holdsFor(moved.cfg, "example-loop"); err != nil || len(found) != 0 {
+		t.Errorf("still held after the printed command: %+v %v", found, err)
+	}
+}
+
 func TestASavedStopLeavesALoopOfAnotherNameAlone(t *testing.T) {
 	r, _ := loopBelowALink(t)
 	r.stop("stop")

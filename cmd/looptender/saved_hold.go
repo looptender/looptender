@@ -140,6 +140,36 @@ func readSavedHold(file string) (*savedHold, error) {
 	return &h, nil
 }
 
+type unreadableHold struct {
+	file string
+	err  error
+}
+
+func (u unreadableHold) Error() string { return u.err.Error() }
+
+func (u unreadableHold) Unwrap() error { return u.err }
+
+func holdOfAnotherLoop(file, loop string) bool {
+	reg, err := registryDirectory("")
+	if err != nil {
+		return false
+	}
+	entries, err := registry.Load(reg)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(entries.Entries, func(entry registry.Entry) bool {
+		if entry.Loop == loop {
+			return false
+		}
+		if _, err := os.Stat(entry.ConfigPath); err != nil {
+			return false
+		}
+		at, err := savedHoldFile(entry.ConfigPath)
+		return err == nil && at == file
+	})
+}
+
 func holdsFor(path, loop string) ([]foundHold, string, error) {
 	h, file, err := loadSavedHold(path)
 	if err != nil || file == "" {
@@ -168,7 +198,13 @@ func holdsFor(path, loop string) ([]foundHold, string, error) {
 			continue
 		}
 		h, err := readSavedHold(at)
-		if err != nil || h == nil || h.Loop != loop || h.Config == key {
+		if err != nil {
+			if holdOfAnotherLoop(at, loop) {
+				continue
+			}
+			return nil, file, unreadableHold{at, err}
+		}
+		if h == nil || h.Loop != loop || h.Config == key {
 			continue
 		}
 		if f := (foundHold{h, at, key}); !f.lifted() {
@@ -336,6 +372,11 @@ func saveHoldForLater(ctx context.Context, path string, add savedHold) (*savedHo
 func savedHoldUnreadable(path, file string, err error) string {
 	if at := savedHoldsBlocked(file); at != "" {
 		return "the stops and pauses saved outside the loops' own state folders cannot be read, and nothing starts until they can: " + at
+	}
+	var other unreadableHold
+	if errors.As(err, &other) {
+		aside := map[bool]string{true: "move ", false: "mv "}[runtime.GOOS == "windows"]
+		return fmt.Sprintf("a stop or pause saved outside a loop's state folder cannot be read, and it may be for this loop: %s (%v). Nothing starts while the file is there. Look at it, then move it away: %s%s %s", other.file, other.err, aside, commandQuote(other.file), commandQuote(other.file+".aside"))
 	}
 	return fmt.Sprintf("the stop or pause saved for this loop outside its state folder cannot be read: %s (%v). Nothing starts while the file is there. Run %s stop -c %s to save a stop again, or delete the file if this loop should run", file, err, initCommandPrefix(), commandQuote(path))
 }
