@@ -303,8 +303,13 @@ func doctorConfigLocation(r *doctorReport, cfg *config.Config) {
 		where := f.where()
 		r.add(stateFolderCheck, "error", strings.ToUpper(where[:1])+where[1:]+". No check runs anything until this is settled.", f.fix())
 	}
-	if _, file, err := loadSavedHold(cfg.Path()); err != nil && file != "" {
-		r.add(savedHoldCheck, "error", savedHoldUnreadable(cfg.Path(), file, err)+".", "Look at the file, then save the stop again or delete the file.")
+	notes, err := savedHoldNotes(cfg.Path(), cfg.Loop.Name)
+	if err != nil {
+		text := err.Error()
+		r.add(savedHoldCheck, "error", strings.ToUpper(text[:1])+text[1:]+".", "Look at what is there before you move or delete it.")
+	}
+	for i, note := range notes {
+		r.add(fmt.Sprintf("%s.%d", savedHoldCheck, i+1), "warning", strings.ToUpper(note[:1])+note[1:]+".", "Resume the loop if it should run.")
 	}
 	l := locateConfig(cfg)
 	if len(l.refused) > 0 {

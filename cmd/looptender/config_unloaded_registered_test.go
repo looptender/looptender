@@ -104,11 +104,12 @@ func TestAnUnloadedConfigurationTakesOnlyHolds(t *testing.T) {
 	}
 }
 
-func TestAnUnloadedConfigurationNobodyRegisteredIsRefused(t *testing.T) {
+func TestAHoldForAnUnloadedConfigurationNobodyRegisteredIsSavedOutside(t *testing.T) {
+	ownWritableHome(t)
 	f := laneFixture(t)
 	t.Setenv(registryDirEnv, filepath.Join(t.TempDir(), "registry"))
 	write(t, f.cfg, "loop: [\n", 0o600)
-	if code, _, errs := f.run("stop"); code != exitUsage || !strings.Contains(errs, "the stop was not saved") || holdsOf(t, filepath.Join(f.dir, "state")).Stop {
+	if code, _, errs := f.run("stop"); code != exitOK || !keptOutside(t, f.cfg) || !strings.Contains(errs, "saved outside them") || holdsOf(t, filepath.Join(f.dir, "state")).Stop {
 		t.Errorf("%d %s", code, errs)
 	}
 }
@@ -147,6 +148,7 @@ func TestAHoldDoesNotFollowALinkInPlaceOfTheRegisteredStateFolder(t *testing.T) 
 	for name, edit := range unloadable() {
 		for _, args := range [][]string{{"stop"}, {"stop", "--immediately"}, {"pause"}, {"client", "stop"}, {"client", "pause"}} {
 			t.Run(strings.Join(args, " ")+" "+name, func(t *testing.T) {
+				ownWritableHome(t)
 				f := laneFixture(t)
 				reg, id := registeredByDefault(t, f)
 				other := filepath.Join(t.TempDir(), "other-loop")
@@ -167,7 +169,7 @@ func TestAHoldDoesNotFollowALinkInPlaceOfTheRegisteredStateFolder(t *testing.T) 
 				} else {
 					code, _, _ = f.run(args...)
 				}
-				if ctl := holdsOf(t, other); code == exitOK || ctl.Stop || ctl.Paused {
+				if ctl := holdsOf(t, other); !keptOutside(t, f.cfg) || (code == exitOK) != !slices.Contains(args, "--immediately") || ctl.Stop || ctl.Paused {
 					t.Errorf("%d %+v", code, ctl)
 				}
 			})

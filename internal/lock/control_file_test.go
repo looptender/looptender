@@ -140,10 +140,10 @@ func TestOneHolderAtATimeWhileTheControlLockIsReplaced(t *testing.T) {
 	dir := t.TempDir()
 	var held, both, taken atomic.Int32
 	var workers sync.WaitGroup
-	until := time.Now().Add(1500 * time.Millisecond)
+	var done atomic.Bool
 	for range 4 {
 		workers.Go(func() {
-			for time.Now().Before(until) {
+			for !done.Load() {
 				l, err := AcquireNamed(dir, Control)
 				if err != nil {
 					continue
@@ -158,7 +158,8 @@ func TestOneHolderAtATimeWhileTheControlLockIsReplaced(t *testing.T) {
 			}
 		})
 	}
-	for time.Now().Before(until) {
+	started := time.Now()
+	for replaced := 0; replaced < 20 && time.Since(started) < 30*time.Second; {
 		if l, err := AcquireNamed(dir, Control); err == nil {
 			if held.Load() != 0 {
 				both.Add(1)
@@ -166,9 +167,11 @@ func TestOneHolderAtATimeWhileTheControlLockIsReplaced(t *testing.T) {
 			_ = os.Remove(filepath.Join(dir, controlFile))
 			_ = os.Symlink("elsewhere", filepath.Join(dir, controlFile))
 			l.Release()
+			replaced++
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
+	done.Store(true)
 	workers.Wait()
 	if both.Load() != 0 || taken.Load() == 0 || len(movedAside(t, dir)) == 0 {
 		t.Errorf("two holders %d times, %d taken, %d moved aside", both.Load(), taken.Load(), len(movedAside(t, dir)))

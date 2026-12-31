@@ -20,6 +20,7 @@ import (
 )
 
 func TestControlFreezeDamagedPause(t *testing.T) {
+	ownWritableHome(t)
 	for _, raw := range [][]byte{{}, []byte(`{"enabled":true,"ownership":`), {0, 1, '{'}} {
 		t.Run(freezeDigest(raw)[:8], func(t *testing.T) {
 			f := newFixture(t)
@@ -54,7 +55,9 @@ func TestControlFreezeDamagedPause(t *testing.T) {
 				t.Fatal("repeat rewrote evidence")
 			}
 			for _, cmd := range []string{"enable", "resume", "stop", "tick", "validate", "daemon"} {
-				if code, _, _ := f.run(cmd); code == 0 {
+				if cmd == "stop" {
+					holdIsSavedOutside(t, f, cmd)
+				} else if code, _, _ := f.run(cmd); code == 0 {
 					t.Fatalf("%s accepted frozen authority", cmd)
 				}
 				after, _ := os.ReadFile(path)
@@ -70,6 +73,7 @@ func TestControlFreezeDamagedPause(t *testing.T) {
 }
 
 func TestControlFreezeLocksAndHistory(t *testing.T) {
+	ownWritableHome(t)
 	for _, kind := range []string{"tick", "control", "history"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newFixture(t)
@@ -97,9 +101,7 @@ func TestControlFreezeLocksAndHistory(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer held.Release()
-			if code, _, _ := f.run("pause"); code == 0 {
-				t.Fatal("pause without drain/lock")
-			}
+			holdIsSavedOutside(t, f, "pause")
 			after, _ := os.ReadFile(path)
 			if !bytes.Equal(raw, after) {
 				t.Fatal("busy evidence replaced")
@@ -156,6 +158,7 @@ func TestControlFreezePublicationFailures(t *testing.T) {
 }
 
 func TestControlFreezeIdentityAndStrictEnvelope(t *testing.T) {
+	ownWritableHome(t)
 	for _, change := range []string{"bytes", "file", "directory"} {
 		t.Run(change, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "state")
@@ -211,9 +214,7 @@ func TestControlFreezeIdentityAndStrictEnvelope(t *testing.T) {
 				wire, _ = json.Marshal(r)
 			}
 			os.WriteFile(path, wire, 0600)
-			if code, _, _ := f.run("pause"); code == 0 {
-				t.Fatal("invalid envelope accepted")
-			}
+			holdIsSavedOutside(t, f, "pause")
 			after, _ := os.ReadFile(path)
 			if !bytes.Equal(after, wire) {
 				t.Fatal("invalid envelope replaced")
@@ -223,6 +224,7 @@ func TestControlFreezeIdentityAndStrictEnvelope(t *testing.T) {
 }
 
 func TestControlFreezeUnsafeInputs(t *testing.T) {
+	ownWritableHome(t)
 	for _, kind := range []string{"symlink", "fifo", "oversized", "unreadable", "schema", "array", "null", "duplicate", "unknown"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newFixture(t)
@@ -265,9 +267,7 @@ func TestControlFreezeUnsafeInputs(t *testing.T) {
 				raw = []byte(`[]`)
 				os.WriteFile(path, raw, 0600)
 			}
-			if code, _, _ := f.run("pause"); code == 0 {
-				t.Fatal("unsafe input accepted")
-			}
+			holdIsSavedOutside(t, f, "pause")
 			if kind != "fifo" && kind != "symlink" {
 				os.Chmod(path, 0600)
 				after, _ := os.ReadFile(path)
@@ -381,6 +381,7 @@ func TestControlFreezeRecheckAfterPreflight(t *testing.T) {
 }
 
 func TestControlFreezeExactOrdinaryKeys(t *testing.T) {
+	ownWritableHome(t)
 	for _, raw := range []string{
 		`{"enabled":true,"stop":true,"ſtop":false}`,
 		`{"enabled":true,"ownership":{"threadId":"thr_owner","generation":7},"ownerſhip":{"threadId":"thr_other","generation":1}}`,
@@ -400,9 +401,7 @@ func TestControlFreezeExactOrdinaryKeys(t *testing.T) {
 			if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
 				t.Fatal(err)
 			}
-			if code, _, _ := f.run("pause"); code == 0 {
-				t.Fatal("ambiguous/invalid ordinary record accepted")
-			}
+			holdIsSavedOutside(t, f, "pause")
 			after, err := os.ReadFile(path)
 			if err != nil || !bytes.Equal(after, []byte(raw)) {
 				t.Fatal("ordinary evidence normalized")

@@ -9,7 +9,6 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/config"
-	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/report"
@@ -239,7 +238,7 @@ func endLaneEpisode(rec *state.LaneRecovery) {
 }
 
 func (t *tick) lanesStillAllowed() bool {
-	ctl, err := control.Load(t.loop.StateDir)
+	ctl, err := t.loadControl()
 	if err != nil {
 		return false
 	}
