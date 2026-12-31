@@ -125,8 +125,8 @@ func freezeSourcesHold(cfg *config.Config) bool {
 }
 
 const (
-	controlUnusable     = "the %s was not saved in %s: %v. No check runs anything while that file cannot be read."
-	controlLockUnusable = "the %s was not saved in %s: %v. Remove what is there: looptender makes a new one. No check starts anything while it is there."
+	controlUnusable     = "the loop's controls in %s cannot be used: %v. No check runs anything while that file cannot be read."
+	controlLockUnusable = "the loop's controls in %s cannot be used: %v. Remove what is there: looptender makes a new one. No check starts anything while it is there."
 )
 
 func pauseDamagedControl(e env, cfg *config.Config) (bool, int) {
@@ -136,16 +136,16 @@ func pauseDamagedControl(e env, cfg *config.Config) (bool, int) {
 	}
 	if err != nil || !info.Mode().IsRegular() {
 		if err == nil && info.Mode()&os.ModeSymlink == 0 {
-			e.errf(controlUnusable, "pause", cfg.Loop.StateDir, fmt.Errorf("%s: %w", control.FileName, snapshot.ErrNotRegular))
+			e.errf(controlUnusable, cfg.Loop.StateDir, fmt.Errorf("%s: %w", control.FileName, snapshot.ErrNotRegular))
 			e.errf("%s", controlUnusableGoesOn)
 			return true, exitFailed
 		}
-		e.errf("control.json unreadable or not a regular file; pause unavailable")
+		e.errf("control.json is unreadable or not a regular file")
 		return true, exitFailed
 	}
 	s, err := readFreezeSnapshot(cfg.Loop.StateDir)
 	if err != nil {
-		e.errf("control.json safe read unavailable; pause not acknowledged")
+		e.errf("control.json cannot be read safely")
 		return true, exitFailed
 	}
 	array := bytes.HasPrefix(bytes.TrimSpace(s.raw), []byte("["))
@@ -162,14 +162,14 @@ func pauseDamagedControl(e env, cfg *config.Config) (bool, int) {
 func pauseDamagedSnapshot(e env, cfg *config.Config, s freezeSnapshot, array bool) (bool, int) {
 	fail := func(err error) (bool, int) { e.errf("%v", err); return true, exitFailed }
 	if !freezeSupported() {
-		return fail(errors.New("control.json freeze unsupported on this platform; evidence unchanged; Pause not acknowledged"))
+		return fail(errors.New("control.json cannot be used and is left unchanged: a restrictive freeze is unsupported on this platform"))
 	}
 	if len(s.raw) > freezeWireLimit || (!array && len(s.raw) > freezeRawLimit) {
 		return fail(errFreezeUnavailable)
 	}
 	tick, err := acquireWithin(e.ctx, cfg.Loop.StateDir, 2*time.Second)
 	if err != nil {
-		e.errf("pause freeze not acknowledged: check drain unavailable; prior effects may be unknown")
+		e.errf("control.json cannot be used and is left unchanged: a check is still running, and what it did may be unknown")
 		return true, exitSkipped
 	}
 	defer tick.Release()

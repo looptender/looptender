@@ -628,7 +628,7 @@ func holdOutsideControls(e env, path string, cfg *config.Config, cmd, note strin
 	add.Loop = heldLoopName(path, cfg)
 	_, file, err := saveHoldForLater(e.ctx, path, add)
 	if err != nil {
-		e.errf("the %s was not saved outside the loop's controls either: %v. To end a running turn, stop it where it runs.", cmd, err)
+		e.errf("the %s was not saved, neither in the loop's own controls nor outside them: %v. To end a running turn, stop it where it runs.", cmd, err)
 		return false
 	}
 	e.errf("the %s could not be saved in the loop's own controls, so it is saved outside them, in %s. Every check reads it before it starts anything, and moves it into the loop's controls as soon as they can be written.", cmd, file)

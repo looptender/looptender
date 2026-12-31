@@ -410,15 +410,16 @@ these three journeys with stand-ins. A skipped or missing test fails the step.
 
 The other two steps select [damaged-record scenarios](#fault-injection-t3).
 [Windows access diagnostics (processes)](https://github.com/looptender/looptender/actions/runs/50606416798/job/156152679761)
-ran and passed all eight refusal cases on `0316b779`.
+ran and passed all eight cases on `0316b779`, when both commands still refused.
 
 - Stop (#1352) runs all five cases of `TestFaultStopDamagedControl`.
 - Pause (#1355) runs only the empty, truncated and garbage `control.json`
   cases of `TestFaultDamagedRecord`.
 
-Both commands exited 1 and left the damaged bytes unchanged. Neither Stop
-nor Pause took effect. The three `KNOWN FAILURE` markers on Pause track
-only the missing Windows freeze. The [direct helper test](#damaged-control-freeze-fixtures-v040)
+Since v0.7.0 both commands exit 0, leave the damaged bytes unchanged and save
+the hold [outside the controls](configuration.md#holds-saved-outside-the-controls).
+The cases require that a check then starts nothing and names the hold, and that
+the hold is in the controls after a check with a healthy record. The [direct helper test](#damaged-control-freeze-fixtures-v040)
 runs in a separate job. The full suite also runs weekly on
 [Linux ARM](#native-linux-arm-run), and a weekly run is set up on
 [Windows](#full-suite-on-windows). A full macOS scenario run remains open.
@@ -617,7 +618,7 @@ In-process, `snapshot.InjectWriteFaults` (test binaries only) makes chosen write
 
 | Record | The check | `status` | `pause` |
 | --- | --- | --- | --- |
-| `control.json` | exits 1, sends nothing, names the file | exits 1, names the file and what to do, and prints what it can | exits 0 and persists a restrictive freeze on macOS and Linux. Elsewhere the success assertion is a known failure |
+| `control.json` | exits 1, sends nothing, names the file | exits 1, names the file and what to do, and prints what it can | exits 0. On macOS and Linux it persists a restrictive freeze; elsewhere it saves the pause outside the controls |
 | `state.json` | exits 1, sends nothing, names the file | exits 1, names the file and what to do, and prints what it can | works |
 | `sends.json`, `progress.json`, `health.json` | exits 0 with outcome `failed`, sends nothing, names the file | works | works |
 | `incidents.json` | does its work, then exits 1: `incident history unavailable` (documented in [diagnostics](diagnostics.md)) | works | saves the change, warns, exits 1 |
@@ -626,21 +627,30 @@ In-process, `snapshot.InjectWriteFaults` (test binaries only) makes chosen write
 On macOS and Linux, `pause` preserves the exact damaged bytes in a private
 [freeze](operations.md#damaged-control-pause-freeze) with unknown authority.
 Repeating it leaves the freeze byte-identical. Both `status` and `doctor --offline`
-exit nonzero and report no supported repair, release or resume. The historical
-marker `stop with a damaged control.json, unassigned` applies only to the
-missing ability to pause on other platforms. An unexpected success fails
-the test. On those platforms the test also requires exit 1, empty stdout
-and exactly one stderr line, `control.json freeze unsupported on this platform; evidence unchanged; Pause not acknowledged`.
-It must reread the original damaged bytes even for the empty file.
+exit nonzero and report no supported repair, release or resume.
+
+On other platforms there is no freeze, and `pause` is saved
+[outside the controls](configuration.md#holds-saved-outside-the-controls).
+There the test requires all of these:
+
+- `pause` exits 0 and prints that the pause is saved. Its stderr has one line
+  with the reason and one that says where the pause is, and nothing in it says
+  that the pause was not saved.
+- The damaged bytes are unchanged, also for the empty file.
+- The next check exits 1, sends nothing and names the saved pause.
+- Once a healthy `control.json` is back, the next check moves the pause into it
+  and sends nothing, and the check after that still sends nothing.
+
 This scenario never calls `stop`.
 
 **Stop before any freeze.** In v0.6.0 (#1349),
 [`TestFaultStopDamagedControl`](../internal/scenario/fault_test.go) runs the
 built binary's `stop` directly on an empty file, truncated JSON, two garbage
-inputs and a record with an invalid timestamp. It requires exit 1, empty stdout and only
-`control.json: invalid control record` on stderr. The original bytes, BB call
-log and send record stay unchanged. The fixture observes no send, provider
-probe, connectivity check or report.
+inputs and a record with an invalid timestamp. Since v0.7.0 it requires exit 0,
+`control.json: invalid control record` on stderr and one line that says where the
+stop is saved. The original bytes, BB call log and send record stay unchanged.
+The fixture observes no send, provider probe, connectivity check or report. It
+then makes the same checks as for a pause above, on every platform.
 
 The [legacy control decoder](../internal/control/local_wire.go) replaces
 JSON decoding errors with fixed text. It retains the syntax or type error
