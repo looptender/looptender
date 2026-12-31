@@ -68,8 +68,9 @@ type RouteProbe struct {
 }
 
 type RouteSkip struct {
-	ID     string
-	Reason string
+	ID        string
+	Reason    string
+	Candidate *Candidate `json:"-"`
 }
 
 type RouteStatus struct {

@@ -12,7 +12,15 @@
   "notShown": {
     "archived": 0,
     "off": 0,
-    "completed": 1
+    "completed": 1,
+    "loops": [
+      {
+        "key": "l917c0c1f9687",
+        "name": "example-grove",
+        "title": "example-grove",
+        "state": "completed"
+      }
+    ]
   },
   "loops": [
     {
@@ -177,11 +185,15 @@
         "stays": [
           {
             "code": "reset_soon",
-            "text": "A limit that resets within 30 min: it waits, because a move costs more than the wait."
+            "text": "A limit that resets within 30 min: it waits for that reset."
+          },
+          {
+            "code": "reset_unknown",
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again, and then holds for a person."
           },
           {
             "code": "provider_retry",
-            "text": "A turn that BB or the provider is still retrying by itself: it waits for that retry first."
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry."
           },
           {
             "code": "refusal",
@@ -319,11 +331,15 @@
         "stays": [
           {
             "code": "reset_soon",
-            "text": "A limit that resets within 30 min: it waits, because a move costs more than the wait."
+            "text": "A limit that resets within 30 min: it waits for that reset."
+          },
+          {
+            "code": "reset_unknown",
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again, and then holds for a person."
           },
           {
             "code": "provider_retry",
-            "text": "A turn that BB or the provider is still retrying by itself: it waits for that retry first."
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry."
           },
           {
             "code": "refusal",
@@ -370,7 +386,7 @@
       "gaps": [
         {
           "code": "no_fallback",
-          "text": "No fallbacks are set up, so at a limit it waits for the reset.",
+          "text": "No fallbacks are set up, so at a limit nothing takes over.",
           "action": {
             "code": "add_step",
             "label": "Add a step that draws on another limit.",
@@ -417,11 +433,15 @@
         "stays": [
           {
             "code": "reset_soon",
-            "text": "A limit that resets within 30 min: it waits, because a move costs more than the wait."
+            "text": "A limit that resets within 30 min: it waits for that reset."
+          },
+          {
+            "code": "reset_unknown",
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again, and then holds for a person."
           },
           {
             "code": "provider_retry",
-            "text": "A turn that BB or the provider is still retrying by itself: it waits for that retry first."
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry."
           },
           {
             "code": "refusal",
@@ -450,7 +470,7 @@
       "state": "waiting",
       "stateText": "Waiting for a usage limit that resets in 3 h.",
       "checkedAt": "2026-12-09T09:58:00Z",
-      "summary": "At a Claude limit: it waits for the reset, because none of its fallbacks can take over now.",
+      "summary": "At a Claude limit: it waits for the reset, because none of its fallbacks was ready at the last check. A check that is due now runs first and can change that.",
       "outcome": "waits",
       "runsIn": {
         "code": "bb_thread",
@@ -562,11 +582,15 @@
         "stays": [
           {
             "code": "reset_soon",
-            "text": "A limit that resets within 30 min: it waits, because a move costs more than the wait."
+            "text": "A limit that resets within 30 min: it waits for that reset."
+          },
+          {
+            "code": "reset_unknown",
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again, and then holds for a person."
           },
           {
             "code": "provider_retry",
-            "text": "A turn that BB or the provider is still retrying by itself: it waits for that retry first."
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry."
           },
           {
             "code": "refusal",
@@ -680,10 +704,10 @@
             "at": "2026-12-09T09:40:00Z",
             "text": "Passed 20 min ago."
           },
-          "ready": true,
+          "ready": false,
           "reason": {
-            "code": "ready",
-            "text": "Ready; checked 20 min ago."
+            "code": "passed",
+            "text": "Its last check passed 20 min ago, but nothing moves to it now."
           },
           "next": false,
           "note": "The same conversation stays on the same account, so this helps only when the limit is one model's and not the whole account's."
@@ -725,10 +749,10 @@
             "at": "2026-12-09T09:40:00Z",
             "text": "Passed 20 min ago."
           },
-          "ready": true,
+          "ready": false,
           "reason": {
-            "code": "ready",
-            "text": "Ready; checked 20 min ago."
+            "code": "passed",
+            "text": "Its last check passed 20 min ago, but nothing moves to it now."
           },
           "next": false
         }
@@ -744,11 +768,15 @@
         "stays": [
           {
             "code": "reset_soon",
-            "text": "A limit that resets within 30 min: it waits, because a move costs more than the wait."
+            "text": "A limit that resets within 30 min: it waits for that reset."
+          },
+          {
+            "code": "reset_unknown",
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again, and then holds for a person."
           },
           {
             "code": "provider_retry",
-            "text": "A turn that BB or the provider is still retrying by itself: it waits for that retry first."
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry."
           },
           {
             "code": "refusal",
@@ -898,11 +926,15 @@
         "stays": [
           {
             "code": "reset_soon",
-            "text": "A limit that resets within 30 min: it waits, because a move costs more than the wait."
+            "text": "A limit that resets within 30 min: it waits for that reset."
+          },
+          {
+            "code": "reset_unknown",
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again, and then holds for a person."
           },
           {
             "code": "provider_retry",
-            "text": "A turn that BB or the provider is still retrying by itself: it waits for that retry first."
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry."
           },
           {
             "code": "refusal",
@@ -966,7 +998,7 @@
         "firstRoute": true,
         "can": {
           "seesLimit": "yes",
-          "saysReset": "no",
+          "saysReset": "yes",
           "showsUsage": "yes",
           "movesAway": "yes",
           "takesOver": "yes",
@@ -1066,11 +1098,11 @@
         "stays": [
           {
             "code": "reset_soon",
-            "text": "A limit that resets within 30 min: it waits, because a move costs more than the wait."
+            "text": "A limit that resets within 30 min: it waits for that reset."
           },
           {
             "code": "reset_unknown",
-            "text": "Headless Claude Code does not say when a limit resets."
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again, and then holds for a person."
           },
           {
             "code": "refusal",
@@ -1238,11 +1270,15 @@
         "stays": [
           {
             "code": "reset_soon",
-            "text": "A limit that resets within 30 min: it waits, because a move costs more than the wait."
+            "text": "A limit that resets within 30 min: it waits for that reset."
+          },
+          {
+            "code": "reset_unknown",
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again, and then holds for a person."
           },
           {
             "code": "provider_retry",
-            "text": "A turn that BB or the provider is still retrying by itself: it waits for that retry first."
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry."
           },
           {
             "code": "refusal",

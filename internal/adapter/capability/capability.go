@@ -63,7 +63,7 @@ var Adapters = []Adapter{
 			"ErrorTurn", "ErrorTurnOutput", "Gone", "HealthyChildren", "LimitWindow", "ModelFallback", "Queued", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "State", "Title", "Turn", "TurnCompletedAt", "TurnModel", "TurnUnknown", "Turns"}},
 	{ID: "claude", Title: "Claude Code headless", Registered: true, SessionEvidence: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/claude.go", "internal/adapter/runner/spec.go"},
-		Inputs: []string{"ErrorClass", "Evidence", "SessionLost", "State", "TurnCompletedAt"}},
+		Inputs: []string{"ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt"}},
 	{ID: "codex", Title: "Codex headless", Registered: true, SessionEvidence: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/codex.go", "internal/adapter/runner/spec.go"},
 		Inputs: []string{"ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt"}},

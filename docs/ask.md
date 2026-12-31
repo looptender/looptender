@@ -65,7 +65,8 @@ The turn gets exactly one tool server, Ask's own, and nothing else:
 
 Ask "what are our fallbacks?" and it answers from
 [`limits_plan`](fallbacks.md#see-what-happens-when-a-limit-hits), the same
-record the command prints and Studio shows.
+record the command prints and Studio shows. Ask for a coordinator that is off,
+completed or archived by name and it says so.
 
 `memory_index` also carries the `MEMORY.md` line that links to the shared
 owner rules, as `sharedRules` (`{title, line}`), and `record` marks a record

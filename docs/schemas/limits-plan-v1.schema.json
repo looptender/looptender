@@ -67,7 +67,8 @@
       "required": [
         "archived",
         "off",
-        "completed"
+        "completed",
+        "loops"
       ],
       "properties": {
         "archived": {
@@ -78,6 +79,13 @@
         },
         "completed": {
           "type": "integer"
+        },
+        "loops": {
+          "type": "array",
+          "description": "The same loops by name, so a loop that is off, completed or archived is not taken for one that does not exist.",
+          "items": {
+            "$ref": "#/$defs/notShownLoop"
+          }
         }
       }
     },
@@ -195,7 +203,7 @@
             "stopped",
             "unknown"
           ],
-          "description": "What happens at a limit now. next: a step takes over. waits: it waits for the reset. holds: it would hold for a person. held, stopped: it is held or stopped already."
+          "description": "What happens at a limit now, worked out by the rules a check uses. next: a step takes over. waits: it waits for the reset, or for its working hours. holds: it would hold for a person. held, stopped: nothing moves until a person or a restarted supervisor changes that. unknown: it cannot be told."
         },
         "role": {
           "type": "string",
@@ -292,6 +300,10 @@
             "$ref": "#/$defs/event"
           },
           "description": "Newest first."
+        },
+        "subscriptionSwitching": {
+          "type": "boolean",
+          "description": "Subscription switching is on for the sign-in it uses, so another Claude subscription with room is used before anything here happens. Absent when it is not."
         }
       }
     },
@@ -595,10 +607,12 @@
           "$ref": "#/$defs/check"
         },
         "ready": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "It would take over now if the steps before it did not. False whenever nothing would move, also when its own last check passed."
         },
         "reason": {
-          "$ref": "#/$defs/line"
+          "$ref": "#/$defs/line",
+          "description": "Codes: ready, metered_not_checked (both ready), passed (its check passed but nothing moves now), too_soon, not_taken_last_time, or a gap code."
         },
         "next": {
           "type": "boolean",
@@ -911,6 +925,12 @@
         "unreadable",
         "watched",
         "held",
+        "not_checking",
+        "current_account_held",
+        "refusal_open",
+        "allowance_spent",
+        "person_in_session",
+        "outside_hours",
         "conversation_unconfirmed",
         "no_fallback",
         "moving_off",
@@ -918,6 +938,7 @@
         "cap_spent",
         "too_few_ready",
         "account_held",
+        "pay_per_use_blocked",
         "same_limit",
         "new_conversation_not_allowed",
         "not_usable_here",
@@ -975,7 +996,8 @@
             "switch_on",
             "allow_new_conversation",
             "check_now",
-            "review_account"
+            "review_account",
+            "approve_spend"
           ]
         },
         "label": {
@@ -983,6 +1005,35 @@
         },
         "command": {
           "type": "string"
+        }
+      }
+    },
+    "notShownLoop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "name",
+        "title",
+        "state"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "off",
+            "completed",
+            "archived"
+          ]
         }
       }
     }

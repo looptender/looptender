@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
@@ -46,7 +47,7 @@ func limitsWaitWhy(cause string) string {
 	return "the reason is not in the record"
 }
 
-func limitsGaps(x limitPlanFacts, l limitPlanLoop) []limitPlanGap {
+func limitsGaps(x limitPlanFacts, l limitPlanLoop, now time.Time) []limitPlanGap {
 	out := []limitPlanGap{}
 	name := x.entry.Loop
 	standard := x.cfg.Loop.FollowsStandard()
@@ -55,6 +56,14 @@ func limitsGaps(x limitPlanFacts, l limitPlanLoop) []limitPlanGap {
 	}
 	if limitsHeldState(l.State) {
 		add(limitsGapHeld, 0, l.StateText, "resume", "Resume it in Studio when it should carry on.", "")
+	}
+	if x.next.Why == limitsGapNotChecking {
+		s := limitsNotCheckingStop
+		text := limitsNotCheckingText(x, now)
+		add(s.gap, 0, strings.ToUpper(text[:1])+text[1:], s.do, s.action, "")
+	}
+	if s := limitsStops[x.outlook.Stop]; s.gap != "" {
+		add(s.gap, 0, s.text, s.do, s.action, "")
 	}
 	if x.st.NewThreadIntent != nil {
 		add(limitsGapUnconfirmed, 0, "A new conversation was asked for and has not been confirmed, so nothing else moves.", "settle", "Look for that conversation in BB, then resume the loop so it looks again.", "")
@@ -68,12 +77,12 @@ func limitsGaps(x limitPlanFacts, l limitPlanLoop) []limitPlanGap {
 		addCommand = "looptender routes add"
 	}
 	if len(l.Steps) == 0 {
-		text := "No fallbacks are set up, so at a limit it waits for the reset."
+		text := "No fallbacks are set up, so at a limit nothing takes over."
 		switch {
 		case x.cfg.RouteList.Unreadable:
-			text = "The default fallbacks cannot be read, so at a limit it waits for the reset."
+			text = "The default fallbacks cannot be read, so at a limit nothing takes over."
 		case len(l.Skipped) > 0:
-			text = "None of its fallbacks can take over, so at a limit it waits for the reset."
+			text = "None of its fallbacks can be used, so at a limit nothing takes over."
 		}
 		if x.cfg.RouteList.Unreadable {
 			add(limitsGapNoFallback, 0, text, "repair_list", "Repair the default fallbacks.", "looptender routes check")
@@ -94,13 +103,16 @@ func limitsGaps(x limitPlanFacts, l limitPlanLoop) []limitPlanGap {
 	if l.Caps != nil && l.Caps.NewConversations.Used >= l.Caps.NewConversations.Max {
 		add(limitsGapCapSpent, 0, fmt.Sprintf("All %d new conversations this coordinator may start are used.", l.Caps.NewConversations.Max), "edit_config", "Raise limits.max_new_threads in the loop's configuration, or add a step that needs no new conversation.", "")
 	}
-	if x.next.Kind == decide.AtLimitWaits && x.next.Why == decide.AtLimitWhyTooFewReady && slices.ContainsFunc(l.Steps, func(s limitPlanStep) bool { return s.Ready }) {
-		add(limitsGapTooFewReady, 0, "A step is ready, but these fallbacks ask for more ready steps than there are before anything moves.", "check_now", "Check the other steps, or lower redundancy.min_healthy.", limitsCheckCommand(name))
+	if x.next.Why == decide.AtLimitWhyTooFewReady && slices.ContainsFunc(l.Steps, func(s limitPlanStep) bool { return s.Reason.Code == limitsReasonPassed }) {
+		add(limitsGapTooFewReady, 0, "A step passed its check, but these fallbacks ask for more ready steps than there are before anything moves.", "check_now", "Check the other steps, or lower redundancy.min_healthy.", limitsCheckCommand(name))
 	}
 	for _, s := range l.Steps {
 		label := fmt.Sprintf("Step %d (%s): ", s.Rank, s.words())
 		text := label + limitsLowerFirst(s.Reason.Text)
 		switch s.Reason.Code {
+		case limitsGapPayPerUse:
+			_, a := limitsPayPerUse(s.blocked)
+			add(s.Reason.Code, s.Rank, text, a.Code, a.Label, a.Command)
 		case limitsGapAccountHeld:
 			add(s.Reason.Code, s.Rank, text, "review_account", "Review the hold on the Accounts page.", "")
 		case limitsGapCheckFailed:
@@ -119,6 +131,9 @@ func limitsGaps(x limitPlanFacts, l limitPlanLoop) []limitPlanGap {
 			continue
 		}
 		switch k.Code {
+		case limitsGapPayPerUse:
+			_, a := limitsPayPerUse(decide.MeteredNotAllowed)
+			add(k.Code, 0, text, a.Code, a.Label, a.Command)
 		case limitsGapNotAllowed:
 			add(k.Code, 0, text, "allow_new_conversation", "Add new_conversation to loop.routes_allow in its configuration, if it may.", "")
 		case limitsGapSameLimit:
