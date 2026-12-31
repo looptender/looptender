@@ -45,6 +45,14 @@ type studioAskReader struct{ api *studioAPI }
 func (r studioAskReader) Snapshot(ctx context.Context) (json.RawMessage, error) {
 	return r.api.snapshot(ctx)
 }
+func (r studioAskReader) LimitsPlan(ctx context.Context) (json.RawMessage, error) {
+	d := r.api.reader
+	p, err := buildLimitsPlan(ctx, limitsPlanOptions{directory: d.directory, accountsDir: d.accountsDir, routerDir: d.routerDir, now: d.clock(), staleAfter: d.staleAfter})
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(p)
+}
 func (r studioAskReader) MemoryIndex(ctx context.Context) (json.RawMessage, error) {
 	return r.api.memory.MemoryIndex(ctx)
 }
@@ -72,6 +80,7 @@ func newStudioAsk(api *studioAPI, accountsDir, panelDir string, now func() time.
 	a := &studioAsk{accountsDir: accountsDir}
 	a.resolve = a.account
 	a.svc = ask.NewService(ask.AskDir(filepath.Dir(panelDir)), studioAskEngines, studioAskReader{api: api}, a.resolve, exe, now)
+	a.svc.WithSetup(newLimitsAsk(api, now).plan)
 	a.svc.Prune()
 	return a
 }
@@ -309,6 +318,7 @@ type studioAskRequest struct {
 	Question     string      `json:"question"`
 	Conversation string      `json:"conversation"`
 	Larger       string      `json:"larger"`
+	Ticked       []string    `json:"ticked"`
 	Config       *ask.Config `json:"config"`
 }
 
@@ -346,7 +356,7 @@ func (a *studioAsk) servePost(w http.ResponseWriter, r *http.Request, h *panelHa
 	tail := strings.TrimPrefix(strings.TrimPrefix(rest, studioAskPath), "/")
 	switch {
 	case tail == "":
-		conv, ex, err := a.svc.Ask(req.Question, req.Conversation, req.Larger)
+		conv, ex, err := a.svc.AskTicked(req.Question, req.Conversation, req.Larger, req.Ticked)
 		if err != nil {
 			studioAskJSON(w, studioAskStatus(err), map[string]string{"error": err.Error()})
 			return

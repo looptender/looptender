@@ -39,6 +39,7 @@ var promptKinds = []promptKind{
 	{"Reprompt SpendAcknowledgedReason", Decision{Action: Reprompt, Reason: SpendAcknowledgedReason}, Error, ErrSpend, true},
 	{`Reprompt "error: " + string(classOrUnknown(o.ErrorClass))`, Decision{Action: Reprompt, Reason: "error: overloaded"}, Error, ErrOverloaded, true},
 	{`Reprompt fmt.Sprintf("%s reached; stepped down to %s on the same account, %s", limit, step.To, until)`, Decision{Action: Reprompt, Reason: "a usage limit reached; stepped down to claude-sample-medium on the same account, until it resets"}, Error, ErrRateLimit, false},
+	{"Reprompt StepTryReason", Decision{Action: Reprompt, Reason: StepTryReason}, Error, ErrRateLimit, true},
 	{"Reprompt TurnCapReason", Decision{Action: Reprompt, Reason: TurnCapReason}, Error, ErrUnknown, true},
 	{"Handoff handoffReason(o)", Decision{Action: Handoff, Reason: "error: rate_limit"}, Error, ErrRateLimit, true},
 	{"Handoff reason", Decision{Action: Handoff, Reason: "quota"}, Idle, "", true},

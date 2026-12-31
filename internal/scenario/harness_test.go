@@ -948,6 +948,19 @@ func (th *Thread) Set(status string) {
 	th.w.writeJSON(th.ID+".show", map[string]any{"thread": t, "environment": env})
 }
 
+func (th *Thread) RunsModel(model string) {
+	th.w.writeJSON(th.ID+".options", map[string]string{"model": model, "reasoningLevel": "medium", "permissionMode": "accept-edits"})
+}
+
+func (th *Thread) Model() string {
+	var options map[string]string
+	b, err := os.ReadFile(filepath.Join(th.w.world, th.ID+".options"))
+	if err != nil || json.Unmarshal(b, &options) != nil {
+		th.w.t.Fatalf("%s has no model on record: %v", th.ID, err)
+	}
+	return options["model"]
+}
+
 func (th *Thread) Queue(n int) {
 	th.queued = n
 	th.Set(th.status)

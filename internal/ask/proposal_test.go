@@ -305,6 +305,9 @@ func (proposalReader) MemoryIndex(context.Context) (json.RawMessage, error) {
 func (proposalReader) MemoryRecall(_ context.Context, q string) (json.RawMessage, error) {
 	return json.Marshal(map[string]string{"query": q})
 }
+func (proposalReader) LimitsPlan(context.Context) (json.RawMessage, error) {
+	return json.RawMessage(`{}`), nil
+}
 func (proposalReader) MemoryDue(context.Context) (json.RawMessage, error) {
 	return json.RawMessage(`{"due":[]}`), nil
 }
@@ -406,7 +409,7 @@ func TestServiceFailsClosedOnSnapshotErrorForProposal(t *testing.T) {
 }
 
 func TestProposalToolListRemainsStrictlyReadOnly(t *testing.T) {
-	want := []string{"snapshot", "loop", "lanes", "memory_index", "cortex_recall", "cortex_due", "decisions", "record"}
+	want := []string{"snapshot", "loop", "lanes", "limits_plan", "memory_index", "cortex_recall", "cortex_due", "decisions", "record"}
 	if got := ToolNames(); !slices.Equal(got, want) {
 		t.Fatalf("ToolNames() = %v, want %v", got, want)
 	}
