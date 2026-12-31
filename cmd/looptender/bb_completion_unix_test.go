@@ -75,8 +75,8 @@ func TestADeniedLockInABBThreadIsExplainedWithoutCodex(t *testing.T) {
 						t.Errorf("missing %q in %q", want, errs)
 					}
 				}
-				if !strings.Contains(errs, "run bb looptender "+cmd+" [--note TEXT] instead") {
-					t.Errorf("the plugin's command is not named in %q", errs)
+				if !strings.Contains(errs, "run bb looptender "+cmd+" [--note TEXT] instead: the looptender BB plugin (v0.8.0 or later)") {
+					t.Errorf("the plugin's command and version are not named in %q", errs)
 				}
 				if after, err := os.ReadFile(record); err != nil || !bytes.Equal(before, after) {
 					t.Fatal("control record changed", err)

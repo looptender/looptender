@@ -149,7 +149,7 @@ Checked on 2026-12-25 with Claude Code 2.1.354 on macOS and a real small model: 
 - **`read-only`:** the agent cannot request it, because the request is a file too.
 - **No sandbox named:** Codex's own default applies, which is read-only unless its `config.toml` names another.
 
-**A BB thread.** `complete` and `await-user` are expected to work in BB's Full Access mode. In Accept Edits and Approve for me, BB runs Claude Code's commands in a sandbox by default, which is expected to refuse them, and nothing is recorded or requested. From v0.7.0 the agent can ask through the BB plugin instead, with [`bb looptender complete` or `bb looptender await-user`](operations.md#ask-from-a-sandboxed-bb-thread), and the loop's supervisor decides at its next check. That needs the loop in the plugin and a sandbox that lets the command reach BB: seen on macOS, not expected on Linux or Windows. No live loop has been finished this way. The setup wizard and `doctor` say so when BB reports the mode ([which modes, and what to do](operations.md#which-bb-permission-modes-let-a-thread-complete-its-loop)).
+**A BB thread.** `complete` and `await-user` are expected to work in BB's Full Access mode. In Accept Edits and Approve for me, BB runs Claude Code's commands in a sandbox by default, which is expected to refuse them, and nothing is recorded or requested. From v0.7.0, with BB plugin v0.8.0 or later, the agent can ask through the plugin instead, with [`bb looptender complete` or `bb looptender await-user`](operations.md#ask-from-a-sandboxed-bb-thread), and the loop's supervisor decides at its next check. That needs the loop in the plugin and a sandbox that lets the command reach BB: seen on macOS, not expected on Linux or Windows. No live loop has been finished this way. The setup wizard and `doctor` say so when BB reports the mode ([which modes, and what to do](operations.md#which-bb-permission-modes-let-a-thread-complete-its-loop)).
 
 A real Codex on macOS was checked in both sandboxes with a stand-in model. A live Codex turn, and Codex's sandboxes on Linux and Windows, were not.
 
@@ -246,7 +246,7 @@ In v0.1.3 or newer, optional `--no-progress-timeout 2h` holds after two hours wi
 
 **Lane progress (since v0.5.0, opt-in).** `init --lane-progress` writes `progress.lanes: true`, for a coordinator whose lanes do the work: lane activity may then extend `--no-progress-timeout` a bounded number of times without Git progress ([lane progress](design/lane-progress.md)). Without the flag the key is not written. A loop set up with `--succeeds`, including a handoff successor, carries the continued loop's `lanes` and `lane_extensions` and nothing else; the flag can still turn it on. The setup result's `limits.laneProgress` says whether it was written. A build from before this key refuses a configuration that has it.
 
-**Lane slots (from v0.6.0, opt-in).** `init --lane-slots 4` writes `progress.lane_slots`, the number of lanes a coordinator is expected to keep busy (2 to 50). An idle coordinator with fewer lanes working is then told once per change in its working lanes ([free lane slots](operations.md#free-lane-slots)). Without the flag the key is not written. `--succeeds` carries the continued loop's number unless the flag gives another.
+**Lane slots (from v0.6.0, opt-in).** `init --lane-slots 4` writes `progress.lane_slots`, the number of lanes a coordinator is expected to keep busy (2 to 50). An idle coordinator with fewer lanes working is then told once per change in its working lanes ([free lane slots](operations.md#free-lane-slots)), and in its ordinary wakes when none has been working for 30 minutes ([no lanes running](operations.md#no-lanes-running), not in v0.6.0). Without the flag the key is not written. `--succeeds` carries the continued loop's number unless the flag gives another.
 
 **Reports (from v0.6.0).** `--report telegram` writes `loop.report` with `format: telegram`, so the loop's reports go to the Telegram chat paired on this device (see [Telegram](telegram.md)) from its first turn. `--report off`, the default, writes no report block. Any other value is refused before anything is written.
 
@@ -287,6 +287,13 @@ A native lane never gets the coordinator's writable folders. The profile writes 
 - The 50-minute cap is setup's choice, not the key's default: `idle_spacing: {}` still means `first: 10m`, `max: 2h`. The cap is kept under an assumed one-hour prompt-cache lifetime, so a spaced wake starts its turn while the provider probably still holds the conversation's cache. That lifetime is an assumption and the saving is unmeasured.
 - `--no-idle-spacing` leaves the key out; the loop is then woken at every eligible check, as every loop was before. Removing the key from the file later does the same. `hold_after` is never written by setup.
 - It is left out, with the reason stated, where it could do nothing: an observed session (`--agent sessionpipe`), which looptender never wakes.
+
+**The connectivity check in a new setup (after v0.6.0, not in a release yet).** By default `init` writes no [`network`](configuration.md#network) setting, so the loop asks the default address before a wake. Two options write one into the new configuration, for a machine or network that cannot reach the default, such as a virtual machine or a container with an allow list:
+
+- `--network-url URL` writes `network: {url: URL}`: an `http` or `https` address with a host, which that environment can reach and which answers a GET itself.
+- `--no-network-check` writes `network: {check: "off"}`: wakes are then attempted whatever the network is doing.
+
+They exclude each other, and `init` refuses both for an observed session (`--agent sessionpipe`), which is sent nothing. `init` prints one "Connectivity check:" line saying what it wrote. Its [check at setup](operations.md#network-outages) then asks the address you gave, once, and warns if it does not answer; with `--no-network-check` it asks nothing. The interactive questions do not ask for either.
 
 The key itself shipped in v0.3.0. A supervisor from v0.3.0 or later loads a file written this way; a build from before v0.3.0 refuses a configuration that has the key, so do not run a loop set up by this build under an older binary (remove the key first, or set up with `--no-idle-spacing`).
 

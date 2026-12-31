@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/looptender/looptender/internal/winbatch"
@@ -31,19 +32,56 @@ type antigravityTurnSpec struct {
 	SignedIn    bool   `json:"signedIn,omitempty"`
 }
 
+const acpStopDrain = 2 * time.Second
+
 type antigravityPipeWriter struct {
-	w       *os.File
-	timeout time.Duration
-	onTrip  func()
+	w        *os.File
+	timeout  time.Duration
+	onTrip   func()
+	mu       sync.Mutex
+	armed    string
+	prompted string
 }
 
 func (p *antigravityPipeWriter) Write(b []byte) (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	_ = p.w.SetWriteDeadline(time.Now().Add(p.timeout))
 	timer := time.AfterFunc(p.timeout, p.onTrip)
 	n, err := p.w.Write(b)
 	timer.Stop()
 	_ = p.w.SetWriteDeadline(time.Time{})
+	if p.armed != "" && err == nil && n == len(b) {
+		p.prompted, p.armed = p.armed, ""
+	}
 	return n, err
+}
+
+func (p *antigravityPipeWriter) armPrompt(session string) {
+	p.mu.Lock()
+	p.armed = session
+	p.mu.Unlock()
+}
+
+func (p *antigravityPipeWriter) cancelPrompt(deadline time.Time) bool {
+	for !p.mu.TryLock() {
+		if !time.Now().Before(deadline) {
+			return false
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	defer p.mu.Unlock()
+	if p.prompted == "" {
+		return false
+	}
+	frame, err := acpRequest("", "session/cancel", map[string]string{"sessionId": p.prompted})
+	if err != nil {
+		return false
+	}
+	_ = p.w.SetWriteDeadline(deadline)
+	n, err := p.w.Write(frame)
+	_ = p.w.SetWriteDeadline(time.Time{})
+	return err == nil && n == len(frame)
 }
 
 func runAntigravityACPTurn(dir string, argv []string, raw string) int {
@@ -141,12 +179,14 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 		_, _ = io.Copy(&limitedWriter{w: stderr, left: antigravityStderrLimit}, errRead)
 	}()
 	waited := make(chan error, 1)
+	agentGone := make(chan struct{})
 	go func() {
 		waitErr := cmd.Wait()
 		unregister()
 		tree.MarkReaped()
 		tree.Close()
 		waited <- waitErr
+		close(agentGone)
 	}()
 
 	abortAgent := func() {
@@ -187,9 +227,37 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 			abortAgent()
 		}
 	}()
+	writer := &antigravityPipeWriter{
+		w:       toAgent,
+		timeout: time.Duration(spec.WriteMs) * time.Millisecond,
+		onTrip:  abortAgent,
+	}
+	var stopping atomic.Bool
+	registerOwnedChildCanceller(func() {
+		stopping.Store(true)
+		select {
+		case <-exchangeDone:
+			return
+		default:
+		}
+		deadline := time.Now().Add(min(acpStopDrain, time.Duration(spec.CancelMs)*time.Millisecond))
+		if !writer.cancelPrompt(deadline) {
+			return
+		}
+		timer := time.NewTimer(time.Until(deadline))
+		defer timer.Stop()
+		select {
+		case <-agentGone:
+		case <-timer.C:
+		}
+	})
 	hold := turnDir.AntigravityACPHoldCheckpoint(spec.Turn)
 	checkpoint := func(ctx context.Context, c AntigravityACPCheckpoint) error {
+		if stopping.Load() {
+			return errAntigravityRecords
+		}
 		if c.BeforePrompt {
+			writer.armPrompt(c.SessionID)
 			setupOnce.Do(func() { close(setupDone) })
 			if !current() {
 				return errAntigravityRecords
@@ -200,11 +268,6 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 			cancelOnce.Do(func() { close(cancelStart) })
 		}
 		return err
-	}
-	writer := &antigravityPipeWriter{
-		w:       toAgent,
-		timeout: time.Duration(spec.WriteMs) * time.Millisecond,
-		onTrip:  abortAgent,
 	}
 	var result AntigravityACPOutcome
 	var exErr error
@@ -220,6 +283,9 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	}
 	close(exchangeDone)
 	timers.Wait()
+	if stopping.Load() {
+		result, grok, exErr = AntigravityACPOutcome{SessionID: result.SessionID, Failed: true}, GrokACPOutcome{}, errAntigravityRecords
+	}
 	out.session, out.needsUser = result.SessionID, result.NeedsUser
 	out.returned = exErr == nil && result.TurnReturned && !result.NeedsUser && !result.Failed
 	out.failed = exErr != nil || result.Failed
@@ -232,7 +298,7 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	case ACPProfileGeneric:
 		_ = turnDir.saveGenericACPFacts(genericACPFacts{turn: spec.Turn, refused: result.Refused, authRequired: result.AuthRequired, sessionNotFound: result.SessionNotFound, quotaExceeded: result.QuotaExceeded, quotaResetsAt: result.QuotaResetsAt})
 	default:
-		_ = turnDir.saveAntigravityFacts(antigravityFacts{turn: spec.Turn, model: result.Model, refused: result.Refused, modelBlocked: result.ModelBlocked, promptError: result.PromptError, errorCode: result.ErrorCode, endedAt: time.Now(), quotaExceeded: result.QuotaExceeded, quotaResetsAt: result.QuotaResetsAt})
+		_ = turnDir.saveAntigravityFacts(antigravityFacts{turn: spec.Turn, model: result.Model, refused: result.Refused, modelBlocked: result.ModelBlocked, promptError: result.PromptError, errorCode: result.ErrorCode, endedAt: time.Now(), quotaExceeded: result.QuotaExceeded, quotaResetsAt: result.QuotaResetsAt, authRequired: result.AuthRequired})
 	}
 	saveErr := turnDir.saveAntigravityOutcome(out)
 

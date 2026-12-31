@@ -35,6 +35,7 @@ SESSIONPIPE_TESTS_PACKAGE = "internal/adapter/sessionpipe"
 SESSIONPIPE_TESTS_PATTERN = "^TestRealProgram"
 SESSIONPIPE_PROGRAM_ENV = "LOOPTENDER_SESSIONPIPE_PROGRAM"
 SESSIONPIPE_REQUIRED_ENV = "LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED"
+SESSIONPIPE_SERVICE_ENV = "LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE"
 
 ACP_SCHEMA_URL = (
     "https://raw.githubusercontent.com/agentclientprotocol/registry/main/agent.schema.json"
@@ -949,6 +950,7 @@ def check_sessionpipe_program(
             env = sanitize_env()
             env[SESSIONPIPE_PROGRAM_ENV] = binary
             env[SESSIONPIPE_REQUIRED_ENV] = "1"
+            env[SESSIONPIPE_SERVICE_ENV] = "1"
             started = time.monotonic()
             ran = runner(
                 [tests, "-test.v", "-test.count=1", "-test.run", SESSIONPIPE_TESTS_PATTERN],

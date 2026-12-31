@@ -200,7 +200,7 @@ def _flags(scope='full', run_race=True, run_checks=True, run_bb_plugin=True,
 def plan(event, draft, passed_merge_group, changed_files=None, action='', passed_pull_request=None):
     """Return (os, duplicate, reason, checks_os, flags).
 
-    os is for the 3-partition Go race suite (always Ubuntu; macOS runs its
+    os is for the 4-partition Go race suite (always Ubuntu; macOS runs its
     targeted darwin/unix race suite inside Other checks). checks_os is for
     "Other checks".
     """

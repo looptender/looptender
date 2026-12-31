@@ -57,6 +57,35 @@ anything to that session.
    file defaults to `sessionpipe-events.jsonl` inside that directory, which
    only you can read. Pass `--events-file PATH` to choose another, and
    `--non-interactive` (with `--json` for a script) to be asked nothing.
+
+
+   **Picking from a list (from v0.7.0).** When a tier-0 file sink already
+   writes a file, pass it and leave `--session` out:
+
+   ```sh
+   looptender init --agent sessionpipe --events-file PATH
+   ```
+
+   Setup then lists the sessions in that file, newest first, and takes the
+   number of one or a typed `<harness>:<id>`:
+
+   ```text
+   Sessions in the events file (ids, states and times only; titles and folders are not read):
+      1. claude-code:0aaaaaaa-1111-4222-8333-444444444444  working  last seen 2026-01-01 12:04Z
+      2. codex:fictional-example  idle  last seen 2026-01-01 12:01Z
+   ```
+
+   Each row is the session as sessionpipe names it, one of `working`, `idle`,
+   `waiting on a person`, `error`, `ended` or `quiet` (no event within ten
+   minutes, or a state that cannot be told), and the time of its last event.
+   The list comes from the same reader and the same fields as supervision:
+   titles, folders, branches, models and machine names are never decoded. It
+   shows at most 50 sessions, from the last 4 MiB of the file, and says when
+   it is partial. Setup lists nothing, and says why, when the file holds a
+   line above tier 0 or of another protocol, is not a regular file, or can be
+   written by other users; a typed session is still accepted then, and
+   `doctor` reports the file. Nothing is listed with `--non-interactive`, and
+   setup still runs no sessionpipe command.
 3. **Add the sink.** Run the `sessionpipe sink add file:… --tier 0 --name looptender`
    line that init printed, exactly as printed, once, at the computer's own
    terminal. looptender never runs it: it changes sessionpipe's configuration,
@@ -75,6 +104,54 @@ anything to that session.
 
 To undo it, remove the sink with `sessionpipe sink remove looptender` and
 delete the setup directory.
+
+<a id="watching-it-from-a-terminal"></a>
+
+### Watching it from a terminal
+
+`looptender status -c …` already shows what a person watching one observed
+session wants; there is no separate watch command. Three of its lines:
+
+| Line | What it says |
+| --- | --- |
+| `summary:` (the first line) | the loop's control and the session's state at the last check: `working`, `between turns` or `waiting on a person`, then why nothing was sent |
+| `wake:` | only with [idle wakes](#waking-an-observed-session-opt-in), and only while a wake is being delivered or the next one is held after a refusal: since when, or the refusal's code and when the next attempt may be made |
+| `last send attempt:` | when the last wake was attempted, or `never` |
+
+To keep them on screen, run status again every few seconds. On macOS or Linux:
+
+```sh
+while :; do
+  clear
+  looptender status -c ~/path/to/looptender.yaml | grep -E '^(summary|wake|last send attempt):'
+  sleep 5
+done
+```
+
+On Linux, `watch -n 5 "looptender status -c ~/path/to/looptender.yaml | grep -E '^(summary|wake|last send attempt):'"`
+does the same. In PowerShell:
+
+```powershell
+while ($true) {
+  Clear-Host
+  looptender status -c $HOME\path\to\looptender.yaml | Select-String '^(summary|wake|last send attempt):'
+  Start-Sleep -Seconds 5
+}
+```
+
+- **It is as fresh as the last check.** Status reads what the supervisor
+  saved; it does not read the events file itself. With `start --foreground`
+  running, the state changes at the next check, every 5 minutes by default.
+  `loop.daemon.interval` sets that, down to `10s`. On a loop with idle wakes,
+  a shorter interval also makes checks that may wake come more often, so keep
+  [`progress.idle_spacing`](configuration.md#spacing-idle-wakes-that-changed-nothing)
+  set there.
+- **When checks stop, it says so.** The first line turns to
+  `no recent check; inspect the supervisor and its scheduler` instead of
+  repeating an old state.
+- **It runs nothing in sessionpipe and sends nothing.**
+- For a script, `status --json` has `sessionpipeWake` while a wake is
+  outstanding or held, and `targetAgent.observed`.
 
 ### Set up an observed session by hand
 
@@ -107,6 +184,14 @@ There is no `prompt`: nothing is ever sent. `doctor -c looptender.yaml` checks
 the setup (below); `tick` and `daemon` then supervise it like any loop.
 `looptender init --agent sessionpipe` writes the same configuration for you
 and prints the sink line with your path.
+
+`--interval` sets how often it checks (`loop.daemon.interval`, `10s` at the
+least); setup prints the interval it wrote. Before this change the flag was
+accepted and dropped, so the loop checked every 5 minutes whatever it was
+given. The flags that only shape sends (`--wake-every`, `--stall-after`,
+`--backoff`, `--max-nudges`, `--max-reprompts`, `--max-sends`) are refused,
+as `--task` is, instead of being dropped: setup writes a loop that sends
+nothing.
 
 ### What it reads
 
@@ -149,6 +234,9 @@ lines of the one configured session and, of those, only these:
   The session's title (by default the first prompt, cut short), folder,
   repository, branch, model, account and every other key are never decoded,
   stored, logged or shown. Unknown and extension event types are ignored.
+  With [`children: observed`](#observed-children), two more session keys,
+  `parent_id` and `delegated_by`, are compared with the configured session and
+  never stored.
 - **Sequence validity (v0.4.0).** A newly read event must have a session
   sequence that is a nonnegative JSON integer no larger than `2^53 - 1`.
   Missing/null, negative, fractional, string and out-of-range sequences are
@@ -172,7 +260,10 @@ lines of the one configured session and, of those, only these:
   sequence is only a conservative migration barrier. Migration stays unknown even
   with complete parseable retained history. Malformed/unrecognized state fails
   unknown without rewriting it. Older binaries lose this protection; returning
-  from their cursors sets uncertainty again. State deletion, arbitrary rollback
+  from their cursors sets uncertainty again. A loop with
+  [`children: observed`](#observed-children) writes schema 5, which is schema 4
+  plus the child set; a loop without the key still writes schema 4, and reads
+  either without setting uncertainty. State deletion, arbitrary rollback
   and hostile mutation are not covered. Do not delete state or change identities
   as recovery: a supported continuity/recovery contract remains future work.
 - **Ordering limitation.** Sessionpipe sequences are monotonic per sender, not
@@ -349,11 +440,97 @@ loop:
   Add `send: wake_only` only once every supervisor of the loop runs a build
   that has it; to go back, remove the line first.
 
+<a id="observed-children"></a>
+
+### Observed children (opt-in, v0.7.0)
+
+A loop may opt in to counting the sessions the observed session's own harness
+spawned for it:
+
+```yaml
+loop:
+  adapter: sessionpipe
+  sessionpipe:
+    session: opencode:ses-parent-1
+    events_file: /home/example/.local/state/looptender-sessionpipe/events.jsonl
+    children: observed
+```
+
+- **What counts as a child.** A session in the same tier-0 file whose events
+  name the observed session in one of two session keys:
+  - `parent_id` equal to the observed session's id, on an event of the same
+    harness: a subagent that is a session of its own, such as an Antigravity
+    subagent or `/swarm` worker, or an OpenCode child session.
+  - `delegated_by` equal to the observed session as `<harness>:<id>`: a
+    session that sessionpipe's own service started or resumed to answer the
+    observed session's `sessionpipe ask`. It may be of another harness.
+
+  Only direct children count. `launched_by` and `triggered_by` are not read.
+- **How a child reads.** By the [same events](#what-it-reads) as the observed
+  session. A child is working while it is in a turn, reports background work,
+  waits on a person, or has shown no event yet that settles it. It is settled
+  after a turn that ended (`stop`, `interrupt` or `error`), an idle or error
+  attention, or the end of its session.
+- **What it changes.** Working children are child work, as a BB loop's working
+  lanes are:
+  - `status` gives "between turns, with child work running" as the reason, and
+    a loop with [`send: wake_only`](#waking-an-observed-session-opt-in) is not
+    woken while a child works ("child work running").
+  - A working child that has said nothing for `stale_after` makes child work
+    unverified, never none: the reason says so ("between turns, with child
+    work unverified", or "child status unverified" for a loop that opted in to
+    wakes) and the loop is not woken.
+  - `timeline --checks` counts them with its existing words, "lane active"
+    and "lane list incomplete".
+- **Nothing is adopted, sent or created.** A child is never woken, stopped,
+  messaged, retried or recorded as a Looptender lane, and it gets no
+  child-error notice or report. An errored child is settled and nothing more.
+  Looptender runs no sessionpipe command to learn about children.
+- **Bounded.** At most 16 children are tracked. When a new one appears, the
+  settled child heard from longest ago is dropped. If all 16 are working, the
+  new one is not tracked and child work is unverified from then on; so is it
+  after the file was replaced, rotated or truncated. No event clears that.
+- **Starting over.** Remove the key, let one check run, and add it again: the
+  child set is forgotten, and tracking starts with the events read after that.
+  This is also the way out when a child ended without saying so (some
+  harnesses never send `session.ended`), which otherwise stays unverified.
+- **What is kept.** In the reader's record, for each child: a short digest of
+  its harness and id, its last sequence number and event time, one state word,
+  whether background work was reported, and digests of its unanswered
+  attention ids. No id as written, and none of the child's other keys.
+- **Limits.**
+  - Claude Code and Codex report subagents as tier-1 events inside the parent
+    session, not as sessions of their own. For them the `background` count is
+    still all there is; `delegated_by` works for any harness.
+  - Tracking starts when the key is turned on. A child already working then is
+    first seen at its next event.
+  - The [ordering limitation](#what-it-reads) applies to each child as it does
+    to the observed session.
+  - `delegated_by` is [checked against the real program](#checked-against-the-real-program).
+    `parent_id` is tested only with the shape of sessionpipe's own conformance
+    fixture at v0.22.1 (`conformance/tiers/opencode.json`, the
+    `session-created-fork` case): at that version the program takes a parent
+    from the harness's own session store, which the check does not stand in
+    for. No real Antigravity or OpenCode session has been observed.
+- **Before you opt in: earlier builds refuse the key and the record.**
+  `sessionpipe.children` is a new configuration key, and configuration is read
+  strictly, so an earlier looptender refuses a configuration that has it and
+  stops checking that loop. With the key, the reader's record is schema 5,
+  which an earlier build cannot interpret: the loop then reads unknown. To go
+  back, remove the key and let this build run one check first, which writes
+  schema 4 again.
+
 ### Doctor
 
 `doctor` runs only `sessionpipe --version`, `sessionpipe status --json`, `sessionpipe ask status` (with `send: wake_only`), and `sessionpipe pool --json` (for `claude-code` targets), and prints none of their raw outputs, account names or emails, the events file's path, or anything in it. The checks
 run in setup order, and the last, `next`, names the first one that failed
 (an error before a warning) with its next step, or says every check passed:
+
+Two of doctor's general checks do not apply to an observed loop and no longer
+warn on one. `routes.single` is left out: an observed loop has no routes and
+can have none. `network.check` passes without making the request on a loop
+that sends nothing, and says it was not tested; with `send: wake_only` the
+check is made as on any loop, since a wake waits for it.
 
 | Check | Fails when |
 | --- | --- |
@@ -391,25 +568,32 @@ CI and on request anywhere:
   [shaped as sessionpipe's own conformance fixtures](testing.md#harness-payloads-and-where-their-shapes-come-from),
   as far as those fixtures go: Antigravity never reports a session's end, and
   neither Antigravity nor Cursor has a fixture for waiting on a person;
+- a second fictional session whose hooks run with `SESSIONPIPE_ASKED_BY` naming
+  the first carries `delegated_by` in that file and counts as
+  [child work](#observed-children) while it works or waits on a person, and
+  not once it answered or ended;
 - doctor reads its `--version`, `status --json`, `ask status` and `pool --json`;
 - a wake it refuses because no background service runs is recorded as
   `no_daemon`.
 
 Between 0.18.6 and 0.22.1 the tier-0 event types, turn-end reasons, attention
 kinds and sequence rule did not change (release notes and
-`proto/sessionpipe/v1/events.proto`, read 2026-12-30). What 0.19 to 0.22 added
-is not used by this target: parent ids for Antigravity subagents, more
-harnesses, an OTLP sink, an MCP door, skills, a Windows background service,
-and triggers that start a session from a receiver's notice or a clock.
+`proto/sessionpipe/v1/events.proto`, read 2026-12-30). Of what 0.19 to 0.22
+added, this target uses only the parent ids for Antigravity subagents, and only
+with [`children: observed`](#observed-children). It does not use the added
+harnesses, the OTLP sink, the MCP door, skills, the Windows background service,
+or triggers that start a session from a receiver's notice or a clock.
 
 The [nightly canary](testing.md#the-published-sessionpipe-in-the-nightly-canary)
 runs the same file and wake tests against the newest published sessionpipe, so
 a release that breaks the observed path is reported the next morning. A newer
 version that passes is noted and is not thereby on record as inspected.
 
-The check starts no agent and delivers no wake: the payloads are fictional and
-no harness itself runs. A live session of any harness but Claude Code, a
-delivered wake, and sessionpipe's background service remain unverified.
+The check runs no real agent: the payloads are fictional, no harness itself
+runs, and any wake goes only to a stand-in program the test makes. A live
+session of any harness but Claude Code, a child named by `parent_id`, a wake
+delivered to a real agent, and sessionpipe installed as a background service
+remain unverified.
 
 ### Not in this slice
 
@@ -422,7 +606,8 @@ delivered wake, and sessionpipe's background service remain unverified.
   cancel, queued nudge, re-prompt or account/session takeover. These are
   implementation and authorization limits, not a claim that current upstream
   lacks related control capabilities.
-- **Children, context window and per-turn usage.**
+- **Child identities and states, context window and per-turn usage.** Children
+  are only counted, and only with [`children: observed`](#observed-children).
 - **Fallbacks, routes, switch-back and timing**, which configuration refuses.
 - **Live acceptance.** Observing was run once against one real headless Claude
   Code session in an isolated lab ([evidence](testing.md#sessionpipe-observed-sessions-first-live-run-2026-11-24)):

@@ -2,6 +2,7 @@ package gitexec
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -29,7 +30,11 @@ func Env(base []string) []string {
 			out = append(out, kv)
 		}
 	}
-	return append(out, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL="+NoProtocol)
+	return append(out, readOnlyEnv()...)
+}
+
+func readOnlyEnv() []string {
+	return []string{"GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=" + NoProtocol}
 }
 
 func IsolatedEnv(base []string) []string {
@@ -65,8 +70,43 @@ func Progress(ctx context.Context, base []string, args ...string) *exec.Cmd {
 	if Isolating(ctx) {
 		return Isolated(ctx, base, args...)
 	}
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Env = append(append([]string(nil), base...), "GIT_OPTIONAL_LOCKS=0")
+	cmd := exec.CommandContext(ctx, "git", IsolatedArgs(args...)...)
+	cmd.Env = ProgressEnv(base)
 	winbatch.Quote(cmd)
 	return cmd
+}
+
+func ProgressEnv(base []string) []string {
+	return append(append([]string(nil), base...), readOnlyEnv()...)
+}
+
+func ListFilters() []string {
+	return []string{"config", "--name-only", "-z", "--get-regexp", `^filter\.`}
+}
+
+func NoFilters(err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == 1
+}
+
+var errFilterName = errors.New("a content filter has a name this build cannot turn off")
+
+func FiltersOff(listing string) ([]string, error) {
+	var off []string
+	seen := map[string]bool{}
+	for _, key := range strings.Split(listing, "\x00") {
+		first, last := strings.Index(key, "."), strings.LastIndex(key, ".")
+		if first < 0 || first == last {
+			continue
+		}
+		filter := key[:last]
+		if strings.ContainsAny(filter, "=\n") {
+			return nil, errFilterName
+		}
+		if !seen[filter] {
+			seen[filter] = true
+			off = append(off, "-c", filter+".clean=", "-c", filter+".smudge=", "-c", filter+".process=", "-c", filter+".required=false")
+		}
+	}
+	return off, nil
 }

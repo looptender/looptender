@@ -623,6 +623,7 @@ class SessionpipeProgramTests(unittest.TestCase):
         env = calls[-1]["env"]
         self.assertEqual(env[CANARY.SESSIONPIPE_PROGRAM_ENV], "/fictional/bin/sessionpipe")
         self.assertEqual(env[CANARY.SESSIONPIPE_REQUIRED_ENV], "1")
+        self.assertEqual(env["LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE"], "1")
         self.assertNotIn("GH_TOKEN", env)
         self.assertNotIn("EXAMPLE_API_KEY", env)
 

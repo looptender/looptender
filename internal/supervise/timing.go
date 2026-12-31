@@ -103,6 +103,7 @@ func (t *tick) buildTimingInput(obs decide.Observation, gate decide.Control, bou
 	in.RefusalOrUnknown = obs.State == decide.Unknown
 	in.TurnEnded = boundary
 	in.OtherMove = t.resolvedMove
+	in.ModelSwitch = state.ModelSwitchClaims(t.loop.StateDir, in.Current)
 	return in
 }
 
