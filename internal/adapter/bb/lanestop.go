@@ -102,16 +102,28 @@ func (a *Adapter) CancelLaneRetry(ctx context.Context, id string) (decide.RetryO
 	if !childIDPattern.MatchString(id) || id == a.cfg.Thread {
 		return decide.RetryUnproven, &adapter.LaneStopError{Class: "not_a_lane", Err: errors.New("bb: refused a thread that is not a lane")}
 	}
-	owner, row, _, err := a.ownRetry(ctx, id)
+	owner, row, queued, err := a.ownRetry(ctx, id)
+	if err == nil && queued == 0 {
+		return decide.RetryGone, nil
+	}
 	if err != nil || owner != decide.RetryOwn {
 		return owner, err
+	}
+	there, same, _, err := a.queuedStill(ctx, id, row)
+	switch {
+	case err != nil:
+		return decide.RetryUnproven, err
+	case !there:
+		return decide.RetryGone, nil
+	case !same:
+		return decide.RetryUnproven, nil
 	}
 	deleted, err := a.deleteQueued(ctx, id, row.ID)
 	switch {
 	case err != nil:
 		return decide.RetryUnproven, err
 	case !deleted:
-		return decide.RetryAbsent, nil
+		return decide.RetryGone, nil
 	}
 	return decide.RetryOwn, nil
 }

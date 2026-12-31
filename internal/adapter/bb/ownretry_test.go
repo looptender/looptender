@@ -38,9 +38,11 @@ func TestOnlyBBsOwnRetryIsCancelledInALane(t *testing.T) {
 	}{
 		"BB's own retry":               {"[" + ownRow + "]", accepted, decided, decide.RetryOwn, false},
 		"beside a person's message":    {"[" + personRow + "," + ownRow + "]", accepted, decided, decide.RetryOwn, false},
-		"nothing queued":               {"[]", accepted, decided, decide.RetryAbsent, false},
+		"only a person's message":      {"[" + personRow + "]", accepted, decided, decide.RetryAbsent, false},
+		"nothing queued":               {"[]", accepted, decided, decide.RetryGone, false},
+		"another thread's decision":    {"[" + ownRow + "]", accepted, strings.Replace(decided, "thr_lane_a", "thr_other", 1), decide.RetryUnproven, false},
 		"never accepted":               {"[" + ownRow + "]", neverTaken, decided, decide.RetryUndelivered, false},
-		"superseded":                   {"[" + overtakenRow + "]", accepted, decided, decide.RetryUndelivered, false},
+		"superseded":                   {"[" + overtakenRow + "]", accepted, decided, decide.RetrySuperseded, false},
 		"scheduled by a person":        {"[" + personal + "]", accepted, decided, decide.RetryUnproven, false},
 		"moved by a person":            {"[" + moved + "]", accepted, decided, decide.RetryUnproven, false},
 		"no failed turn reported":      {"[" + ownRow + "]", "", decided, decide.RetryUnproven, false},
@@ -73,7 +75,8 @@ func TestARetryThatIsGoneOrRefusedIsNotReportedCancelled(t *testing.T) {
 		owner decide.RetryOwner
 		fails bool
 	}{
-		`{"ok":false,"error":{"code":"queued_message_not_found"}}`:                {decide.RetryAbsent, false},
+		`{"ok":false,"error":{"code":"queued_message_not_found"}}`:                {decide.RetryGone, false},
+		`{"ok":false,"error":{"code":"invalid_request"}}`:                         {decide.RetryUnproven, true},
 		`{"ok":false,"error":{"code":"thread_host_offline","message":"PRIVATE"}}`: {decide.RetryUnproven, true},
 	} {
 		answers := retryAnswers("["+ownRow+"]", accepted, decided)
@@ -83,5 +86,57 @@ func TestARetryThatIsGoneOrRefusedIsNotReportedCancelled(t *testing.T) {
 		if got != want.owner || (err != nil) != want.fails || err != nil && strings.Contains(err.Error(), "PRIVATE") {
 			t.Errorf("%s: %s %v", answer, got, err)
 		}
+	}
+}
+
+func TestTheQueueIsReadAgainRightBeforeAndAfterTheDelete(t *testing.T) {
+	moved := strings.Replace(ownRow, "1795000000000", "1795003600000", 1)
+	const list, remove = "thread queue list thr_lane_a --json", "thread queue delete thr_lane_a qm_example1 --json"
+	for name, c := range map[string]struct {
+		second, third string
+		refused       bool
+		want          decide.RetryOwner
+		fails         bool
+		deletes       int
+	}{
+		"unchanged":                         {"[" + ownRow + "]", "", false, decide.RetryOwn, false, 1},
+		"a person moved it meanwhile":       {"[" + moved + "]", "", false, decide.RetryUnproven, false, 0},
+		"it is already being sent":          {"[" + strings.Replace(ownRow, "scheduled", "claimed", 1) + "]", "", false, decide.RetryUnproven, false, 0},
+		"BB sent it meanwhile":              {"[]", "", false, decide.RetryGone, false, 0},
+		"the second reading fails":          {`{"not":"rows"}`, "", false, decide.RetryUnproven, true, 0},
+		"gone when the delete is refused":   {"[" + ownRow + "]", "[]", true, decide.RetryGone, false, 1},
+		"there after a refused delete":      {"[" + ownRow + "]", "[" + ownRow + "]", true, decide.RetryUnproven, true, 1},
+		"unreadable after a refused delete": {"[" + ownRow + "]", `{"not":"rows"}`, true, decide.RetryUnproven, true, 1},
+	} {
+		answers := retryAnswers("["+ownRow+"]", accepted, decided)
+		if c.refused {
+			answers[remove] = `{"ok":false,"error":{"code":"invalid_request","message":"PRIVATE"}}`
+		}
+		a, calls := fakeLanes(t, answers)
+		run, lists := a.run, 0
+		a.run = func(ctx context.Context, stdin string, args ...string) ([]byte, error) {
+			if strings.Join(args, " ") == list {
+				lists++
+				answers[list] = []string{"[" + ownRow + "]", c.second, c.third}[lists-1]
+			}
+			return run(ctx, stdin, args...)
+		}
+		got, err := a.CancelLaneRetry(context.Background(), "thr_lane_a")
+		if got != c.want || (err != nil) != c.fails || err != nil && strings.Contains(err.Error(), "PRIVATE") {
+			t.Errorf("%s: %s %v", name, got, err)
+		}
+		n := len(*calls)
+		if deletes := strings.Count(strings.Join(*calls, "\n"), "queue delete"); deletes != c.deletes || deletes == 1 && !c.refused && ((*calls)[n-1] != remove || (*calls)[n-2] != list) {
+			t.Errorf("%s: ran\n%s", name, strings.Join(*calls, "\n"))
+		}
+	}
+}
+
+func TestAnotherThreadsFailedTurnProvesNothing(t *testing.T) {
+	answers := retryAnswers("["+ownRow+"]", accepted, decided)
+	answers["thread show thr_lane_a --json"] = show("thr_other", "thr_example123", "error", accepted)
+	a, calls := fakeLanes(t, answers)
+	if got, err := a.CancelLaneRetry(context.Background(), "thr_lane_a"); got != decide.RetryUnproven || err != nil || strings.Contains(strings.Join(*calls, "\n"), "queue delete") {
+		t.Fatalf("%s %v %v", got, err, *calls)
 	}
 }
