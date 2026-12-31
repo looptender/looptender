@@ -348,17 +348,59 @@ func TestARestEndsWithResumeOrAnotherAccount(t *testing.T) {
 }
 
 func TestAnOverloadedComputerDoesNotTurnTheWaitIntoAHold(t *testing.T) {
-	w, last := lastStepWorld(t)
-	for i := range 12 {
-		setHost(t, true, map[bool]float64{true: 150, false: 4}[i == 10])
-		probes, sent := len(w.probes), len(last.sent)
-		runTick(t, w, t0.Add(time.Duration(i)*30*time.Minute))
-		if heldForAPerson(t, w) {
-			t.Fatalf("check %d held the loop", i)
+	run := func(overloaded int) (busy []int) {
+		w, last := lastStepWorld(t)
+		for i := range 12 {
+			setHost(t, true, map[bool]float64{true: 150, false: 4}[i == overloaded])
+			probes, sent := len(w.probes), len(last.sent)
+			runTick(t, w, t0.Add(time.Duration(i)*30*time.Minute))
+			if heldForAPerson(t, w) {
+				t.Fatalf("overloaded at %d: check %d held the loop", overloaded, i)
+			}
+			if len(w.probes) > probes {
+				busy = append(busy, i)
+			}
+			if i == overloaded && (len(w.probes) != probes || len(last.sent) != sent) {
+				t.Fatalf("overloaded at %d: work was started: %v, %d sends", overloaded, w.probes[probes:], len(last.sent)-sent)
+			}
 		}
-		if i == 10 && (len(w.probes) != probes || len(last.sent) > sent+1) {
-			t.Fatalf("work was started on an overloaded computer: %v", w.probes[probes:])
-		}
+		return busy
+	}
+	busy := run(-1)
+	if len(busy) < 2 {
+		t.Fatalf("steps are checked only at %v, so this shows too little", busy)
+	}
+	for _, i := range append(busy, 10) {
+		run(i)
+	}
+}
+
+func TestAnotherErrorDuringTheWaitGetsItsOwnReprompts(t *testing.T) {
+	for class, held := range map[decide.ErrorClass]bool{decide.ErrOverloaded: false, decide.ErrNetwork: false, decide.ErrUnknown: false, decide.ErrAuth: true} {
+		t.Run(string(class), func(t *testing.T) {
+			w, last := lastStepWorld(t)
+			for i := range 20 {
+				runTick(t, w, t0.Add(time.Duration(i)*30*time.Minute))
+			}
+			if heldForAPerson(t, w) || loadState(t, w).StepWait == nil {
+				t.Fatal("the loop does not wait")
+			}
+			last.obs = decide.Observation{State: decide.Error, ErrorClass: class}
+			at, sent := t0.Add(10*time.Hour), len(last.sent)
+			runTick(t, w, at)
+			if heldForAPerson(t, w) != held {
+				t.Fatalf("held: %v", !held)
+			}
+			if held {
+				return
+			}
+			for i := 1; i < 12 && !heldForAPerson(t, w); i++ {
+				runTick(t, w, at.Add(time.Duration(i)*30*time.Minute))
+			}
+			if got := len(last.sent) - sent; !heldForAPerson(t, w) || got != w.cfg.Loop.Errors.MaxReprompts {
+				t.Fatalf("%d re-prompts for the new error, held %v", got, heldForAPerson(t, w))
+			}
+		})
 	}
 }
 

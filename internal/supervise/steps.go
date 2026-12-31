@@ -174,6 +174,12 @@ func (t *tick) noteStepWait(target string, obs decide.Observation) {
 	}
 }
 
+func (t *tick) anotherErrorDuringTheWait(target string, obs decide.Observation) {
+	if w := t.st.StepWait; w != nil && w.Target == target && obs.State == decide.Error && obs.ErrorClass != decide.ErrRateLimit && !decide.Declined(obs.ErrorClass) {
+		t.st.Reprompts = 0
+	}
+}
+
 func (t *tick) noteStepTry() {
 	if w := t.st.StepWait; w != nil {
 		w.Tries++

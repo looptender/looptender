@@ -1017,6 +1017,7 @@ func (t *tick) run() error {
 	} else if t.st.QueueDeferrals > 0 && !t.st.LastQueueDeferral.IsZero() {
 		sinceWake = min(sinceWake, t.now.Sub(t.st.LastQueueDeferral))
 	}
+	t.anotherErrorDuringTheWait(target, obs)
 	failover := decide.Failover{
 		Eligible:          contains(loop.Errors.FailoverOn, string(obs.ErrorClass)),
 		Available:         t.fb != nil && summary.Meets,
