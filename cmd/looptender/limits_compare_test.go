@@ -64,7 +64,7 @@ type limitsChecked struct {
 	kind  decide.AtLimitKind
 }
 
-func (w *limitsTestWorld) check(t *testing.T, name string, l limitPlanLoop, turn decide.Observation) limitsChecked {
+func (w *limitsTestWorld) check(t *testing.T, name string, l limitPlanLoop, turn decide.Observation, fails ...string) limitsChecked {
 	t.Helper()
 	cfg := *w.cfgs[name]
 	turn.State, turn.ErrorClass = decide.Error, decide.ErrRateLimit
@@ -83,7 +83,10 @@ func (w *limitsTestWorld) check(t *testing.T, name string, l limitPlanLoop, turn
 				}
 				return made[target], nil
 			},
-			Probe: func(context.Context, config.Candidate, probe.Tier, time.Duration) probe.Result {
+			Probe: func(_ context.Context, c config.Candidate, _ probe.Tier, _ time.Duration) probe.Result {
+				if slices.Contains(fails, c.ID) {
+					return probe.Result{ErrorClass: "rate_limit"}
+				}
 				return probe.Result{OK: true}
 			},
 			Online:      func(context.Context) bool { return true },
@@ -208,7 +211,18 @@ func limitsCompareCases() []limitsCase {
 	controls := func(f func(*control.File)) func(*limitsTestWorld, *limitsTestLoop) {
 		return func(_ *limitsTestWorld, l *limitsTestLoop) { f(&l.control) }
 	}
+	quiet := func(changed time.Duration) func(*testing.T, *limitsTestWorld, string) {
+		return func(t *testing.T, w *limitsTestWorld, name string) {
+			limitsWriteJSON(t, filepath.Join(w.stateDir(name), state.ProgressName), state.Progress{Version: 1, Sources: state.ProgressSources(w.cfgs[name].Loop.Progress.Repositories),
+				Fingerprint: "example", ChangedAt: w.now.Add(-changed), ObservedAt: w.now.Add(-2 * time.Minute)})
+		}
+	}
+	hour := func(w *limitsTestWorld, l *limitsTestLoop) {
+		l.extra += "  limits:\n    no_progress_timeout: 1h\n  progress:\n    repositories: [" + w.project + "]\n"
+	}
 	cases := []limitsCase{
+		{name: "BB: the first step's last check was cut short", bb: true, want: decide.AtLimitNext, next: "codex-other", says: "step 1 is tried later (its last check was cut short), and Codex",
+			change: func(_ *limitsTestWorld, l *limitsTestLoop) { l.state.ExactCut = map[string]int{"codex-new": 1} }},
 		{name: "BB: the last new conversation was too recent", bb: true, next: "codex-other", want: decide.AtLimitNext, says: "too soon after the last new conversation",
 			change: func(w *limitsTestWorld, l *limitsTestLoop) {
 				l.state.NewThreadsCreated, l.state.LastNewThreadAt = 1, w.now.Add(-20*time.Minute)
@@ -266,6 +280,8 @@ func limitsCompareCases() []limitsCase {
 			l.Used = &one
 			limitsWriteJSON(t, filepath.Join(w.stateDir(name), state.SendsName), l)
 		}},
+		{name: "no progress for too long", want: decide.AtLimitHolds, gap: limitsGapAllowance, says: "longer than its no-progress limit", change: hour, after: quiet(5 * time.Hour)},
+		{name: "a person resumed it after an unconfirmed message", want: decide.AtLimitWaits, says: "nothing moves at its next check", change: func(_ *limitsTestWorld, l *limitsTestLoop) { l.state.SkipHandoffOnce = true }},
 		{name: "the limit resets soon", want: decide.AtLimitWaits, says: "this limit resets in 12 min", change: extra("  errors:\n    wait_if_reset_within: 30m\n"),
 			after: func(t *testing.T, w *limitsTestWorld, name string) {
 				if err := state.SaveUsageLimit(w.stateDir(name), &state.UsageLimit{Target: state.Primary, ResetsAt: w.now.Add(12 * time.Minute), ObservedAt: w.now.Add(-time.Minute)}); err != nil {
@@ -339,6 +355,77 @@ func TestLimitsPlanSaysWhatACheckDoes(t *testing.T) {
 			}
 			if limitsDisagree(free, check) == "" {
 				t.Fatalf("a plan that leaves the fact out passes the comparison too, so this case tests nothing: %s", free.Summary)
+			}
+		})
+	}
+}
+
+func TestLimitsPlanWithinItsNoProgressLimit(t *testing.T) {
+	w := newLimitsTestWorld(t, limitsTestDefault)
+	for _, tt := range []struct {
+		name string
+		p    *state.Progress
+		raw  string
+		want decide.AtLimitKind
+	}{
+		{"example-recent", &state.Progress{ChangedAt: w.now.Add(-30 * time.Minute)}, "", decide.AtLimitNext},
+		{"example-renewed", &state.Progress{ChangedAt: w.now.Add(-5 * time.Hour), Held: 270 * time.Minute}, "", decide.AtLimitNext},
+		{"example-first", nil, "", decide.AtLimitNext},
+		{"example-broken", nil, "{", decide.AtLimitStopped},
+	} {
+		w.add(t, limitsTestLoop{name: tt.name, own: limitsCompareBB, control: limitsOn(), health: w.passed("codex-new", "codex-other"),
+			extra: "  limits:\n    no_progress_timeout: 1h\n  progress:\n    repositories: [" + w.project + "]\n"})
+		path := filepath.Join(w.stateDir(tt.name), state.ProgressName)
+		if tt.p != nil {
+			tt.p.Version, tt.p.Sources, tt.p.Fingerprint, tt.p.ObservedAt = 1, state.ProgressSources([]string{w.project}), "example", w.now.Add(-2*time.Minute)
+			limitsWriteJSON(t, path, tt.p)
+		} else if tt.raw != "" {
+			if err := os.WriteFile(path, []byte(tt.raw), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		l := w.plan(t, true, tt.name).Loops[0]
+		if l.Outcome != string(tt.want) {
+			t.Errorf("%s: %s %q", tt.name, l.Outcome, l.Summary)
+		}
+		if tt.want == decide.AtLimitStopped {
+			if !slices.Contains(limitsCodes(l), limitsGapAllowance) {
+				t.Errorf("%s: gaps %v", tt.name, limitsCodes(l))
+			}
+		} else if why := limitsDisagree(l, w.check(t, tt.name, l, decide.Observation{})); why != "" {
+			t.Errorf("%s: %s", tt.name, why)
+		}
+	}
+}
+
+func TestLimitsPlanWhenAStepFailsItsLastCheck(t *testing.T) {
+	for _, tt := range []struct {
+		name, agent, own, first, second string
+	}{
+		{"BB", "", limitsCompareBB, "codex-new", "codex-other"},
+		{"headless", limitsTestClaudeHeadless, limitsTestHeadlessSteps, "claude-medium", "codex-headless"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newLimitsTestWorld(t, limitsTestDefault)
+			loop := limitsTestLoop{name: "example-fails", agent: tt.agent, own: tt.own, control: limitsOn(), health: w.passed(tt.first, tt.second)}
+			w.add(t, loop)
+			p := w.plan(t, true, "example-fails")
+			got := w.check(t, "example-fails", p.Loops[0], decide.Observation{}, tt.first)
+			if why := limitsDisagree(p.Loops[0], limitsChecked{moved: tt.first, kind: decide.AtLimitNext}); why != "" {
+				t.Fatal(why)
+			}
+			if got.moved != tt.second {
+				t.Fatalf("the check moved to %q, want %q", got.moved, tt.second)
+			}
+			if !strings.Contains(p.Basis, "The check at the limit decides") || !strings.Contains(p.Basis, "goes on to the next one if that fails") {
+				t.Fatalf("basis = %q", p.Basis)
+			}
+			loop.name = "example-failed"
+			loop.health = w.passed(tt.second)
+			loop.health[tt.first] = w.checked(-20*time.Minute, false, "rate_limit")
+			w.add(t, loop)
+			if why := limitsDisagree(w.plan(t, true, "example-failed").Loops[0], got); why != "" {
+				t.Fatalf("with the failure recorded: %s", why)
 			}
 		})
 	}

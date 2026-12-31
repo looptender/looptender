@@ -132,6 +132,9 @@ func printLimitsPlan(w io.Writer, p limitsPlan, full bool) {
 	if len(left) > 0 {
 		fmt.Fprintf(w, "\nNot listed: %s. Name one with --loop to see it.\n", strings.Join(left, ", "))
 	}
+	if len(p.Loops) > 0 {
+		fmt.Fprintf(w, "\n%s\n", p.Basis)
+	}
 }
 
 func printLimitsTitle(w io.Writer, l limitPlanLoop) {

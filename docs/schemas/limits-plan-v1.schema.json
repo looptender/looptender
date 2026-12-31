@@ -12,6 +12,7 @@
     "default",
     "complete",
     "summary",
+    "basis",
     "notShown",
     "loops"
   ],
@@ -60,6 +61,10 @@
     },
     "summary": {
       "type": "string"
+    },
+    "basis": {
+      "type": "string",
+      "description": "One sentence for a person: this is what is known now, and the check at the limit decides. Show it with the plan."
     },
     "notShown": {
       "type": "object",
@@ -203,7 +208,7 @@
             "stopped",
             "unknown"
           ],
-          "description": "What happens at a limit now, worked out by the rules a check uses. next: a step takes over. waits: it waits for the reset, or for its working hours. holds: it would hold for a person. held, stopped: nothing moves until a person or a restarted supervisor changes that. unknown: it cannot be told."
+          "description": "What happens at a limit, as far as is known now, worked out by the rules a check uses. next: a step takes over. waits: it waits for the reset, for its working hours, or for one check to pass when a person resumed it after a message that may have been delivered. holds: it would hold for a person. held, stopped: nothing moves until a person or a restarted supervisor changes that. unknown: it cannot be told."
         },
         "role": {
           "type": "string",
@@ -608,7 +613,7 @@
         },
         "ready": {
           "type": "boolean",
-          "description": "It would take over now if the steps before it did not. False whenever nothing would move, also when its own last check passed."
+          "description": "As far as is known now, it would take over if the steps tried before it did not. The check at the limit decides. False whenever nothing would move, also when its own last check passed."
         },
         "reason": {
           "$ref": "#/$defs/line",
@@ -616,7 +621,7 @@
         },
         "next": {
           "type": "boolean",
-          "description": "The step that would take over now."
+          "description": "The step that would take over, as far as is known now. The check at the limit decides."
         },
         "note": {
           "type": "string"

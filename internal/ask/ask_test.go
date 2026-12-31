@@ -32,7 +32,7 @@ func (fixtureReader) MemoryRecall(_ context.Context, q string) (json.RawMessage,
 	return json.Marshal(map[string]string{"query": q})
 }
 func (fixtureReader) LimitsPlan(context.Context) (json.RawMessage, error) {
-	return json.RawMessage(`{"schemaVersion":1,"summary":"2 coordinators","loops":[{"key":"k1","name":"example-docs","title":"Example docs","gaps":[]},{"key":"k2","name":"example-api","title":"Example API","gaps":[{"code":"no_fallback"}]}],"notShown":{"archived":0,"off":1,"completed":0,"loops":[{"key":"k3","name":"example-site","title":"Example site","state":"off"}]}}`), nil
+	return json.RawMessage(`{"schemaVersion":1,"summary":"2 coordinators","basis":"The check at the limit decides.","loops":[{"key":"k1","name":"example-docs","title":"Example docs","gaps":[]},{"key":"k2","name":"example-api","title":"Example API","gaps":[{"code":"no_fallback"}]}],"notShown":{"archived":0,"off":1,"completed":0,"loops":[{"key":"k3","name":"example-site","title":"Example site","state":"off"}]}}`), nil
 }
 func (fixtureReader) MemoryDue(context.Context) (json.RawMessage, error) {
 	return json.RawMessage(`{"due":[]}`), nil
@@ -549,8 +549,12 @@ func TestLimitsPlanToolPutsWhatNeedsFixingFirst(t *testing.T) {
 	if got, _ := read(""); !slices.Equal(got, []string{"example-api", "example-docs"}) {
 		t.Fatalf("order = %v", got)
 	}
-	if got, _ := read("Example docs"); !slices.Equal(got, []string{"example-docs"}) {
+	got, text := read("Example docs")
+	if !slices.Equal(got, []string{"example-docs"}) {
 		t.Fatalf("one loop = %v", got)
+	}
+	if !strings.Contains(text, "The check at the limit decides.") || !strings.Contains(SystemPrompt(8), "from its basis field") {
+		t.Fatalf("Ask is not told that the check decides: %s", text)
 	}
 	if _, text := read("example-absent"); !strings.Contains(text, `"found":false`) {
 		t.Fatalf("absent loop = %s", text)

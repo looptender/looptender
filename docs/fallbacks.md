@@ -25,15 +25,25 @@ other agents, and a mix of them. `bb` does not need to be installed.
 - "Same conversation" changes the model in the conversation it is in. A
   headless step works in a session of its own, starting from a brief.
 - A session Looptender only watches cannot be moved, and the text says so.
-- What it says comes from the rules a check uses. A step is "ready" only when it
-  would really take over: not when the last new conversation was started less
-  than an hour ago, its account is on hold, nobody approved its spending, or
-  nothing would move at all. Then the text says why: outside its working hours,
+- What it says comes from the rules a check uses. A step is "ready" only when,
+  as far as is known now, it would take over: not when the last new conversation
+  was started less than an hour ago, its account is on hold, nobody approved its
+  spending, or nothing would move at all. Then the text says why: outside its working hours,
   a person is in the session, a refusal is still open, its account is on hold,
-  its messages or budget are used up, or its checks have stopped.
-- Some things only the check itself can tell, and the plan does not promise
-  them: one more small request to the step just before the move, whether another
-  loop is using that conversation, the network, and how busy the computer is.
+  its messages or budget are used up, its no-progress limit is reached, or its
+  checks have stopped.
+- It shows what is known now; the check at the limit decides, and the output
+  and its `basis` field say so. Only the check itself can tell these: whether
+  the step answers one more small request just before the move (if not, the next
+  step is tried), whether its repositories changed since the last check, whether
+  another loop is using that conversation, the network, and how busy the
+  computer is.
+- A check has a time budget, `loop.tick_timeout`. When it runs out before a step
+  has answered, the move waits for the next check, and a step whose request was
+  cut short is tried after the others.
+- A step paid by use also needs an agent whose turn can be capped and whose
+  spending can be read. The check finds that out when it starts the turn, and
+  does not use the step otherwise.
 - With no reset time and no step ready, a coordinator does not wait for the
   reset. It is asked to go on again and then holds for a person. Grok Build
   never gives one.
