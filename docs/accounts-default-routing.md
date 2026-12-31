@@ -55,7 +55,7 @@ This design preserves every rule in `AGENTS.md` and [architecture](architecture.
 - **Person-only live changes.** Changing the default account order or lowering any personal reserve requires a person (`Info.person: true` and `--allow-changes` in Studio, or an ordinary terminal outside BB; BB threads are refused with `agent_identity`) through a two-step `prepare` / `confirm` preview. Stop and pause still win over every routing or reserve action on the next check.
 - **Avoids the 50-child transfer cap and shared-worktree hazards.**
   - Live `transfer apply` moves a single-primary BB loop by re-parenting direct child lanes (capped at 50 live children per transfer, 5 s per update, 3 min total; [transfer](transfer.md#child-threads-move-with-the-loop)) and refuses loops with `fallbacks` or `routes: standard`. Routine account rotation through `routes: standard` handoff and `timing` steps does not run `transfer apply` and does not re-parent lanes, so a coordinator with >50 live lanes never hits the 50-child transfer ceiling.
-  - Consistent with `AGENTS.md`, a reserve step-off or handoff never stops, archives, re-parents, or messages the conversation it leaves, and never touches its checkout or managed worktree. In-flight lanes finish safely without a retired environment removing a shared worktree underneath them.
+  - Consistent with `AGENTS.md`, a reserve step-off or handoff never stops, archives, re-parents, or messages the conversation it leaves (at a usage limit a handoff may first cancel [the retry BB itself queued](operations.md#stale-retry-notices) there), and never touches its checkout or managed worktree. In-flight lanes finish safely without a retired environment removing a shared worktree underneath them.
 
 ## Decisions (approved 2026-12-07)
 
