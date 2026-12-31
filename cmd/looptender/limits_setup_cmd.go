@@ -216,7 +216,22 @@ func printLimitsPreview(w io.Writer, p limitsPreview, asDefault bool) {
 	if p.Lead != "" {
 		fmt.Fprintf(w, "When a limit hits: %s\n", p.Lead)
 	}
+	for i, step := range p.Steps {
+		fmt.Fprintf(w, "  Step %d: %s", i+1, limitsWords(step.ModelName, step.Effort, "on", step.ProviderName))
+		if step.AccountLabel != "" {
+			fmt.Fprintf(w, ", %s", step.AccountLabel)
+		}
+		if step.Off {
+			fmt.Fprint(w, " (off)")
+		}
+		fmt.Fprintln(w)
+	}
+	others := false
 	for _, c := range p.Loops {
+		if c.Other && !others {
+			others = true
+			fmt.Fprintln(w, "\nLoops that are not coordinators")
+		}
 		fmt.Fprintf(w, "\n%s", c.Title)
 		switch c.Change {
 		case limitsRefused:

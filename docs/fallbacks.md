@@ -54,7 +54,8 @@ output. The JSON shape is in
     looptender limits set --loop NAME --use-default
 
 This sets every step, in order, for one or more coordinators, headless or in
-BB. The list you give replaces the one they have. It shows each coordinator
+BB. The list you give replaces the one they have. It shows the provider of each
+step, loops that are not coordinators under their own heading, and each one
 before and after, says what still stops it and what saving allows, and asks
 before it saves. Studio does the same through its own review.
 
@@ -64,8 +65,10 @@ before it saves. Studio does the same through its own review.
 
 - `--default` also makes it the default list. `--use-default` gives a
   coordinator the default list again; its own file stays, unused.
-- A step keeps the permission the coordinator has now. Name another with
-  `permission=`. If the current one cannot be read, a step that needs it is
+- A step gets the permission the coordinator has now. Name another with
+  `permission=`. The review says when that is more than the step had. A
+  headless step with permission settings of its own that are none of the three
+  keeps them. If the current one cannot be read, a step that needs it is
   refused until you choose. The default list holds one permission for each
   step, so it is refused there when its coordinators differ.
 - The same conversation keeps its provider and permission. Another provider
@@ -79,7 +82,7 @@ before it saves. Studio does the same through its own review.
 - A list with a step that is paid by use, on another tool, or in another
   existing conversation is changed in its own file, not here.
 - An agent may run it for its own loop only, never for the default list, and
-  never to give a step more permission than the coordinator has now.
+  never to give a step more permission than it or the coordinator has now.
 - It changes nothing for a loop it cannot check, and saves nothing for a loop
   that changed after the review.
 
