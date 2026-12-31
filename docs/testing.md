@@ -858,6 +858,8 @@ Reproduce before changing anything: repeat the one test with `-count`, then add 
 
 A check saves what it saw in steps: the usage limit first, then `state.json`, then its line in the journal that `timeline` reads. `play` therefore waits until the check that saw the limit is in the journal before it reads `status` or kills the supervisor. Waiting for the limit in `status` alone let it catch a check halfway, with the limit shown beside the previous check's result.
 
+`demo.sh` also turns [load admission](operations.md#load-admission) off in the rehearsal's own home folder. With the default, a computer at 2 or more per core defers the re-prompt after the reset, so the first check after it does nothing and the test fails on a busy machine. The test checks in the supervisor's log that no check could defer for load, so it fails without the setting on an idle machine too.
+
 For this the stand-in (`internal/scenario/standin`) gained two things, both off unless their file is in its world folder: `limit.resets`, a time in Unix seconds, makes a headless turn in `limit` mode print Claude Code's rejected limit event with that reset before its 429 result, and answer normally once the time has passed (`limit.lasts`, a duration such as `30s`, sets that time at the first limited answer, so a slow check does not use up the wait); `tasks.txt` makes each normal turn record the next line as a finished step in `done.txt`.
 
 Controls, each run once by hand and not kept. With the stand-in built from `main`, no step is recorded and the first test fails at "the first step is finished". With only the limit event taken out, so that the 429 result carries no reset time, `status` shows no reset and the test fails at the wait for the limit.
