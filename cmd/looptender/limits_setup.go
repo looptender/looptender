@@ -16,10 +16,12 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/session"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -30,6 +32,8 @@ const (
 	limitsSame    = "same"
 	limitsRefused = "refused"
 
+	limitsNoList = "No fallbacks"
+
 	limitsPermissionEdit = "accept-edits"
 	limitsPermissionAuto = "auto"
 	limitsPermissionFull = "full"
@@ -39,6 +43,8 @@ type limitsSetupRequest struct {
 	Loops   []string          `json:"loops"`
 	Steps   []limitsSetupStep `json:"steps"`
 	Default bool              `json:"default,omitempty"`
+
+	UseDefault bool `json:"useDefault,omitempty"`
 }
 
 type limitsSetupStep struct {
@@ -50,6 +56,7 @@ type limitsSetupStep struct {
 	Lanes      *limitsSetupLanes `json:"lanes,omitempty"`
 	Permission string            `json:"permission,omitempty"`
 	Off        bool              `json:"off,omitempty"`
+	SwitchAt   *float64          `json:"switchAt,omitempty"`
 }
 
 type limitsSetupLanes struct {
@@ -59,8 +66,14 @@ type limitsSetupLanes struct {
 	Permission string `json:"permission,omitempty"`
 }
 
-func (s limitsSetupStep) words() string {
-	return limitsWords(studioProviderName(s.Provider), firstNonEmptyText(limitsModelName(s.Model), s.Model), s.Effort)
+func (s limitsSetupStep) words() string { return limitsShortWords(s.Provider, s.Model, s.Effort) }
+
+func limitsShortWords(provider, model, effort string) string {
+	name := limitsModelName(model)
+	if provider == "claude-code" && name != "" {
+		return limitsWords(name, effort)
+	}
+	return limitsWords(studioProviderName(provider), firstNonEmptyText(name, model, "a model that is not recorded"), effort)
 }
 
 func checkLimitsRequest(r limitsSetupRequest) error {
@@ -70,7 +83,10 @@ func checkLimitsRequest(r limitsSetupRequest) error {
 	if len(r.Loops) > studioRoutesMaxLoops {
 		return fmt.Errorf("Choose at most %d coordinators at a time.", studioRoutesMaxLoops)
 	}
-	if len(r.Steps) == 0 {
+	if r.UseDefault && (r.Default || len(r.Steps) > 0) {
+		return errors.New("A coordinator either uses the default list or gets steps, not both.")
+	}
+	if len(r.Steps) == 0 && !r.UseDefault {
 		return errors.New("Add at least one step.")
 	}
 	if len(r.Steps) > limitsMaxSteps {
@@ -100,6 +116,9 @@ func checkLimitsRequest(r limitsSetupRequest) error {
 		}
 		if !slices.Contains([]string{"", limitsPermissionEdit, limitsPermissionAuto, limitsPermissionFull}, s.Permission) {
 			return fmt.Errorf("Step %d: the permission is not known.", n)
+		}
+		if at := s.SwitchAt; at != nil && !(*at >= 0 && *at <= 1) {
+			return fmt.Errorf("Step %d: switching early takes a share between 0 and 1.", n)
 		}
 		if l := s.Lanes; l != nil {
 			if l.Keep && (l.Model != "" || l.Effort != "" || l.Permission != "") || l.Model == "" && l.Effort != "" || len(l.Model) > 128 || fallbackAddModelName("model", l.Model) != nil {
@@ -137,7 +156,10 @@ type limitsLoopChange struct {
 
 	entry      registry.Entry
 	cfg        *config.Config
-	allows     []limitsAllow
+	st         state.File
+	ctl        control.File
+	active     config.Candidate
+	grants     limitsGrants
 	notes      []string
 	own        []string
 	configYAML []byte
@@ -146,16 +168,28 @@ type limitsLoopChange struct {
 	create     bool
 	removed    []string
 	expect     string
+	follows    bool
+}
+
+type limitsGrants struct {
+	conversations []string
+	mostThreads   int
+	fullStays     bool
+	more          []string
 }
 
 type limitsSetup struct {
 	registry string
 	caller   string
+	within   string
 	lookPath func(string) (string, error)
 	now      time.Time
 	req      limitsSetupRequest
 	catalog  *accounts.File
 	defaults *config.Routes
+
+	threadPermission func(cli, thread string) string
+	permissions      map[string]string
 }
 
 func (s *limitsSetup) account(step limitsSetupStep) (*accounts.Entry, error) {
@@ -179,21 +213,23 @@ func (s *limitsSetup) account(step limitsSetupStep) (*accounts.Entry, error) {
 	return nil, errors.New("its account is not known on this device")
 }
 
+func (s *limitsSetup) agentAsks() bool { return s.caller != "" || s.within != "" }
+
 func (s *limitsSetup) refused(entry registry.Entry, text string) *limitsLoopChange {
 	return &limitsLoopChange{Key: dockKey(entry.ID), Title: entry.Loop, Change: limitsRefused, Text: text, entry: entry}
 }
 
-func (s *limitsSetup) loop(entry registry.Entry) *limitsLoopChange {
+func (s *limitsSetup) base(entry registry.Entry) (*limitsLoopChange, bool) {
 	cfg, ok := clientConfig(entry)
 	if !ok {
-		return s.refused(entry, "Its configuration cannot be read.")
+		return s.refused(entry, "Its configuration cannot be read."), false
 	}
 	l := cfg.Loop
 	c := s.refused(entry, "")
 	c.cfg, c.Title = cfg, namingForConfig(cfg).DisplayName
-	refuse := func(text string) *limitsLoopChange {
-		c.Change, c.Text = limitsRefused, text
-		return c
+	refuse := func(text string) (*limitsLoopChange, bool) { return c.refuse(text), false }
+	if s.within != "" && session.CleanPath(s.within) != session.CleanPath(l.StateDir) {
+		return refuse("An agent can change only its own fallbacks. A person changes these, in Studio or a terminal.")
 	}
 	if config.ObservedOnly(l.Adapter) {
 		return refuse(limitsWatchedText)
@@ -218,31 +254,81 @@ func (s *limitsSetup) loop(entry registry.Entry) *limitsLoopChange {
 	if err != nil {
 		return refuse("Its saved state cannot be read, so what it runs now is unknown.")
 	}
-	c.Before = limitsListLine(cfg.FallbackSet)
-	active := l.PrimaryCandidate()
+	c.st, c.ctl, c.Before, c.active = st, ctl, limitsListLine(cfg.FallbackSet), l.PrimaryCandidate()
 	if st.Target() != state.Primary {
 		found, ok := effectiveRoutes(cfg, st).Find(st.Target())
 		if !ok {
 			return refuse("What it runs now is not in its list. Move it back first.")
 		}
-		active = found
+		c.active = found
 	}
-	list, steps, err := s.candidates(c, active)
-	if err != nil {
-		return refuse(err.Error())
+	if cfg.FallbackSet != nil {
+		for _, x := range cfg.FallbackSet.Candidates {
+			if x.Provider != "claude-code" && x.Provider != "codex" || x.BB == nil && x.Claude == nil && x.Codex == nil {
+				return refuse("Its list has a step on " + limitsPlaceOf(x.Agent).said + ", which can only be changed in its own file.")
+			}
+			if limitsKind(x.Agent, l.Agent) == limitsKindOther {
+				return refuse("Its list has a step in another conversation that already exists, which can only be changed in its own file.")
+			}
+			if x.BillingBasis() == billing.Metered {
+				return refuse("Its list has a step that is paid by use, which can only be changed with looptender routes.")
+			}
+		}
+	}
+	return c, true
+}
+
+func (c *limitsLoopChange) refuse(text string) *limitsLoopChange {
+	c.Change, c.Text = limitsRefused, text
+	return c
+}
+
+func (s *limitsSetup) loop(entry registry.Entry) *limitsLoopChange {
+	c, ok := s.base(entry)
+	if !ok {
+		return c
+	}
+	var list []config.Candidate
+	if s.req.UseDefault {
+		fb, err := s.defaultFor(c)
+		if err != nil {
+			return c.refuse(err.Error())
+		}
+		list = fb.Candidates
+	} else {
+		built, err := s.candidates(c)
+		if err != nil {
+			return c.refuse(err.Error())
+		}
+		list = built
 	}
 	c.After = limitsListLine(&config.Fallbacks{Candidates: list})
-	if active.ID != state.Primary && !slices.ContainsFunc(list, func(x config.Candidate) bool { return x.ID == active.ID && !x.Disabled }) {
-		return refuse("It runs " + limitsAgentWords(active.Agent) + " now, which the new list leaves out. Keep that step, or move the coordinator first.")
+	if text := c.leavesOut(list); text != "" {
+		return c.refuse(text)
 	}
-	if err := modelPolicyRefusal(l.ModelPolicy, policyNewlyOutside(l.ModelPolicy, cfg.FallbackSet, &config.Fallbacks{Candidates: list})); err != nil {
-		return refuse("Its own rules allow only certain models, and a step is outside them.")
+	policy := c.cfg.Loop.ModelPolicy
+	if err := modelPolicyRefusal(policy, policyNewlyOutside(policy, c.cfg.FallbackSet, &config.Fallbacks{Candidates: list})); err != nil {
+		return c.refuse("Its own rules allow only certain models, and a step is outside them.")
 	}
-	s.describe(c, active, list, steps, ctl)
-	if err := s.files(c, list, st.Target()); err != nil {
-		return refuse(err.Error())
+	s.describe(c, list, func(i int) int { return i })
+	if s.agentAsks() && len(c.grants.more) > 0 {
+		return c.refuse("A step would get more permission than the coordinator has now, which only a person can allow.")
+	}
+	save := s.files
+	if s.req.UseDefault {
+		save = s.followFiles
+	}
+	if err := save(c, list); err != nil {
+		return c.refuse(err.Error())
 	}
 	return c
+}
+
+func (c *limitsLoopChange) leavesOut(list []config.Candidate) string {
+	if c.active.ID == state.Primary || slices.ContainsFunc(list, func(x config.Candidate) bool { return x.ID == c.active.ID && !x.Disabled }) {
+		return ""
+	}
+	return "It runs " + limitsAgentWords(c.active.Agent) + " now, which the new list leaves out. Keep that step, or move the coordinator first."
 }
 
 func (s *limitsSetup) kind(l config.Loop, step limitsSetupStep) (string, error) {
@@ -266,13 +352,8 @@ func (s *limitsSetup) kind(l config.Loop, step limitsSetupStep) (string, error) 
 	return limitsKindNew, nil
 }
 
-type limitsBuiltStep struct {
-	step limitsSetupStep
-	kind string
-}
-
-func (s *limitsSetup) candidates(c *limitsLoopChange, active config.Candidate) ([]config.Candidate, []limitsBuiltStep, error) {
-	l := c.cfg.Loop
+func (s *limitsSetup) candidates(c *limitsLoopChange) ([]config.Candidate, error) {
+	l, active := c.cfg.Loop, c.active
 	var existing []config.Candidate
 	if c.cfg.FallbackSet != nil {
 		existing = slices.Clone(c.cfg.FallbackSet.Candidates)
@@ -285,64 +366,69 @@ func (s *limitsSetup) candidates(c *limitsLoopChange, active config.Candidate) (
 		ids[x.ID], groups[x.Group] = true, true
 	}
 	used := map[string]bool{}
-	list, steps := []config.Candidate{}, []limitsBuiltStep{}
+	list := []config.Candidate{}
 	for i, step := range s.req.Steps {
 		fail := func(err error) error { return fmt.Errorf("Step %d, %s: %w.", i+1, step.words(), err) }
 		kind, err := s.kind(l, step)
 		if err != nil {
-			return nil, nil, fail(err)
+			return nil, fail(err)
 		}
 		account, err := s.account(step)
 		if err != nil {
-			return nil, nil, fail(err)
+			return nil, fail(err)
 		}
-		agent, err := s.agent(c.cfg, step, kind, account)
+		mode, err := s.stepPermission(c, step, kind)
 		if err != nil {
-			return nil, nil, fail(err)
+			return nil, fail(err)
+		}
+		agent, err := s.agent(c.cfg, step, kind, account, mode)
+		if err != nil {
+			return nil, fail(err)
 		}
 		next := config.Candidate{Agent: agent}
 		if at := slices.IndexFunc(existing, func(x config.Candidate) bool {
 			return !used[x.ID] && limitsKind(x.Agent, l.Agent) == kind && x.Provider == step.Provider && strings.EqualFold(x.Model(), step.Model) && (account == nil || x.Account == account.ID)
 		}); at >= 0 {
-			next = limitsKeepStep(existing[at], agent, step, account != nil)
+			old := existing[at]
+			next = limitsKeepStep(old, agent, step, account != nil, mode)
+			if was, now := limitsPermissionWord(old.Agent), limitsPermissionWord(next.Agent); step.Permission == "" && was != "" && config.PermissionRank(now) > config.PermissionRank(was) {
+				c.own = append(c.own, fmt.Sprintf("Step %d gets the permission it has now, %s. It was set to %s.", i+1, limitsPermissionSaid[now], limitsPermissionSaid[was]))
+			}
 		} else {
 			next.ID = limitsFreeID(c.cfg, ids, fallbackAddSlug(firstNonEmptyText(limitsModelName(step.Model), step.Model)))
 			next.Group = limitsStepGroup(l, step, kind, account, groups)
 			next.Probe.Kind, _ = bbProbeKind(step.Provider)
 			ids[next.ID], groups[next.Group] = true, true
 		}
-		if kind == limitsKindHeadless && l.Adapter != next.Adapter && limitsHeadlessPermissionOf(next.Agent) == "" {
-			return nil, nil, fmt.Errorf("Step %d runs headless %s, which does not take over the coordinator's permission. Choose one for it: edit files in the project, or full access.", i+1, studioProviderName(step.Provider))
+		if step.SwitchAt != nil {
+			next.SwitchAt = *step.SwitchAt
 		}
 		next.Disabled = step.Off
 		if r, ok := config.CheckAccountBilling(next.Agent); ok && r.Refused() {
-			return nil, nil, fail(errors.New("its account's folder holds an API key, so it would be paid by use"))
+			return nil, fail(errors.New("its account's folder holds an API key, so it would be paid by use"))
 		}
 		used[next.ID] = true
-		list, steps = append(list, next), append(steps, limitsBuiltStep{step: step, kind: kind})
+		list = append(list, next)
 	}
 	limitsSwitchInPlace(l, list)
-	return list, steps, nil
+	return list, nil
 }
 
-func limitsKeepStep(old config.Candidate, built config.Agent, step limitsSetupStep, accountGiven bool) config.Candidate {
+func limitsKeepStep(old config.Candidate, built config.Agent, step limitsSetupStep, accountGiven bool, mode string) config.Candidate {
 	next := old
 	switch {
 	case old.BB != nil:
 		bb := *old.BB
 		bb.Reasoning, bb.ChildModel, bb.ChildReasoning = built.BB.Reasoning, built.BB.ChildModel, built.BB.ChildReasoning
-		bb.ReplaceBlockedChildren = built.BB.ReplaceBlockedChildren
-		if built.BB.ChildPermissionMode != "" {
-			bb.ChildPermissionMode = built.BB.ChildPermissionMode
-		}
-		if step.Permission != "" {
-			bb.PermissionMode = built.BB.PermissionMode
+		bb.PermissionMode, bb.ChildPermissionMode, bb.ReplaceBlockedChildren = built.BB.PermissionMode, built.BB.ChildPermissionMode, built.BB.ReplaceBlockedChildren
+		if old.BB.NewThread && old.BB.NewThreadPermission() == mode && (step.Lanes == nil || step.Lanes.Permission == "") {
+			bb.PermissionMode, bb.ChildPermissionMode = old.BB.PermissionMode, old.BB.ChildPermissionMode
 		}
 		next.BB = &bb
 	case old.Claude != nil:
 		claude := *old.Claude
 		claude.Effort = step.Effort
-		if step.Permission != "" {
+		if mode != "" && mode != limitsPermissionWord(old.Agent) {
 			claude.PermissionMode = built.Claude.PermissionMode
 		}
 		if accountGiven {
@@ -351,7 +437,7 @@ func limitsKeepStep(old config.Candidate, built config.Agent, step limitsSetupSt
 		next.Claude = &claude
 	case old.Codex != nil:
 		codex := *old.Codex
-		if step.Permission != "" {
+		if mode != "" && mode != limitsPermissionWord(old.Agent) {
 			codex.Sandbox = built.Codex.Sandbox
 		}
 		if accountGiven {
@@ -386,6 +472,10 @@ func limitsStepGroup(l config.Loop, step limitsSetupStep, kind string, account *
 	if limitsRunsStep(l.Agent, step, kind, account, l.Agent) {
 		return l.Group
 	}
+	return limitsFreeGroup(step, account, taken)
+}
+
+func limitsFreeGroup(step limitsSetupStep, account *accounts.Entry, taken map[string]bool) string {
 	base := fallbackAddSlug(step.Model)
 	if account != nil {
 		base = fallbackAddSlug(account.Label + "-" + step.Model)
@@ -426,9 +516,9 @@ func limitsSwitchInPlace(l config.Loop, list []config.Candidate) {
 	}
 }
 
-func (s *limitsSetup) agent(cfg *config.Config, step limitsSetupStep, kind string, account *accounts.Entry) (config.Agent, error) {
+func (s *limitsSetup) agent(cfg *config.Config, step limitsSetupStep, kind string, account *accounts.Entry, mode string) (config.Agent, error) {
 	if kind == limitsKindHeadless {
-		return s.headlessAgent(cfg, step, account)
+		return s.headlessAgent(cfg, step, account, mode)
 	}
 	if step.Effort != "" && bbReasoningLevel(step.Effort) != nil {
 		return config.Agent{}, fmt.Errorf("BB does not know the effort %s", step.Effort)
@@ -441,25 +531,16 @@ func (s *limitsSetup) agent(cfg *config.Config, step limitsSetupStep, kind strin
 	a := config.Agent{Adapter: "bb", Provider: step.Provider, BB: &config.BB{CLI: cli, Model: step.Model, Reasoning: step.Effort}}
 	if kind == limitsKindSame {
 		a.BB.Thread = l.BB.Thread
-		if step.Permission != "" {
-			return config.Agent{}, errors.New("the same conversation keeps its permission, so leave the permission out")
-		}
 	} else {
-		a.BB.NewThread, a.BB.PermissionMode = true, step.Permission
-	}
-	switch lanes := step.Lanes; {
-	case lanes != nil && lanes.Keep:
-		if kind == limitsKindNew {
+		a.BB.NewThread, a.BB.PermissionMode, a.BB.ChildPermissionMode = true, mode, mode
+		switch lanes := step.Lanes; {
+		case lanes != nil && lanes.Keep:
 			replace := false
-			a.BB.ReplaceBlockedChildren = &replace
+			a.BB.ReplaceBlockedChildren, a.BB.ChildPermissionMode = &replace, ""
+		case lanes != nil:
+			a.BB.ChildModel, a.BB.ChildReasoning = lanes.Model, lanes.Effort
+			a.BB.ChildPermissionMode = firstNonEmptyText(lanes.Permission, mode)
 		}
-	case lanes != nil && lanes.Model != "":
-		a.BB.ChildModel, a.BB.ChildReasoning, a.BB.ChildPermissionMode = lanes.Model, lanes.Effort, lanes.Permission
-	case kind == limitsKindSame:
-		a.BB.ChildModel, a.BB.ChildReasoning = step.Model, step.Effort
-	}
-	if lanes := step.Lanes; lanes != nil && lanes.Permission != "" {
-		a.BB.ChildPermissionMode = lanes.Permission
 	}
 	if err := setupCheckAccount(&a, account); err != nil {
 		return config.Agent{}, errors.New("that account does not fit it")
@@ -467,7 +548,7 @@ func (s *limitsSetup) agent(cfg *config.Config, step limitsSetupStep, kind strin
 	return a, nil
 }
 
-func (s *limitsSetup) headlessAgent(cfg *config.Config, step limitsSetupStep, account *accounts.Entry) (config.Agent, error) {
+func (s *limitsSetup) headlessAgent(cfg *config.Config, step limitsSetupStep, account *accounts.Entry, word string) (config.Agent, error) {
 	l := cfg.Loop
 	adapter, _ := bbProbeKind(step.Provider)
 	var a config.Agent
@@ -523,8 +604,8 @@ func (s *limitsSetup) headlessAgent(cfg *config.Config, step limitsSetupStep, ac
 			return a, errors.New("that account does not fit it")
 		}
 	}
-	if step.Permission != "" {
-		mode, ok := limitsHeadlessPermission(adapter, step.Permission)
+	if word != "" && word != limitsPermissionWord(a) {
+		mode, ok := limitsHeadlessPermission(adapter, word)
 		if !ok {
 			return a, fmt.Errorf("headless %s has no such permission", studioProviderName(step.Provider))
 		}
@@ -562,7 +643,7 @@ func limitsHeadlessPermissionOf(a config.Agent) string {
 }
 
 func limitsAgentWords(a config.Agent) string {
-	return limitsWords(studioProviderName(a.Provider), limitsModelWords(a), a.Effort())
+	return limitsShortWords(a.Provider, a.Model(), a.Effort())
 }
 
 func limitsModelWords(a config.Agent) string {
@@ -571,7 +652,7 @@ func limitsModelWords(a config.Agent) string {
 
 func limitsListLine(fb *config.Fallbacks) string {
 	if fb == nil || len(fb.Candidates) == 0 {
-		return "No fallbacks"
+		return limitsNoList
 	}
 	parts := []string{}
 	for _, c := range fb.Candidates {
@@ -584,74 +665,131 @@ func limitsListLine(fb *config.Fallbacks) string {
 	return strings.Join(parts, ", then ")
 }
 
-func (s *limitsSetup) describe(c *limitsLoopChange, active config.Candidate, list []config.Candidate, steps []limitsBuiltStep, ctl control.File) {
-	l := c.cfg.Loop
+func (s *limitsSetup) describe(c *limitsLoopChange, list []config.Candidate, step func(int) int) {
+	l, active := c.cfg.Loop, c.active
 	own := func(format string, a ...any) { c.own = append(c.own, fmt.Sprintf(format, a...)) }
 	note := func(format string, a ...any) { c.notes = append(c.notes, fmt.Sprintf(format, a...)) }
-	already, next := false, ""
+	had := "Had " + c.Before + "."
+	if c.Before == limitsNoList {
+		had = "Had no fallbacks."
+	}
+	already, next, last := false, "", -1
 	for i, x := range list {
 		if x.Disabled {
 			continue
 		}
-		if x.ID == active.ID || limitsRunsStep(active.Agent, steps[i].step, steps[i].kind, nil, l.Agent) {
+		last = i
+		if x.ID == active.ID || limitsSameRun(x.Agent, active.Agent) {
 			already = true
 		} else if next == "" && x.Group != active.Group {
 			next = limitsAgentWords(x.Agent)
+			if x.Provider != active.Provider {
+				next = studioProviderName(x.Provider)
+			}
 		}
 	}
+	first := []string{had}
 	switch {
 	case next == "":
-		own("Nothing in this list can take over from %s, which it runs now.", limitsModelWords(active.Agent))
+		first = append(first, fmt.Sprintf("Nothing in this list can take over from %s, which it runs now.", limitsModelWords(active.Agent)))
 	case already:
-		own("Already on %s, so next is %s.", limitsModelWords(active.Agent), next)
+		first = append(first, fmt.Sprintf("Already on %s, so next is %s.", limitsModelWords(active.Agent), next))
 	}
+	c.own = append(first, c.own...)
 	switch {
-	case ctl.Stop:
+	case c.ctl.Stop:
 		own("It is stopped, so it will not move until someone resumes it.")
-	case ctl.AwaitingUser:
+	case c.ctl.AwaitingUser:
 		own("It is on hold, so it will not move until someone resumes it.")
-	case ctl.Paused:
+	case c.ctl.Paused:
 		own("It is paused, so it will not move until someone resumes it.")
 	}
-	if !slices.Contains(l.Errors.FailoverOn, string(decide.ErrRateLimit)) {
+	switch moves := slices.Contains(l.Errors.FailoverOn, string(decide.ErrRateLimit)); {
+	case moves:
+	case c.follows:
+		own("Moving at a usage limit is off for it, so it will not move.")
+	default:
 		own("This also turns on moving at a usage limit, which is off for it now.")
 	}
-	if l.BB != nil && l.BB.Model == "" && slices.ContainsFunc(steps, func(b limitsBuiltStep) bool { return b.kind == limitsKindSame }) {
+	if l.BB != nil && l.BB.Model == "" && slices.ContainsFunc(list, func(x config.Candidate) bool { return limitsKind(x.Agent, l.Agent) == limitsKindSame }) {
 		own("Which model it runs first is not recorded, so going back will not change the model by itself.")
 	}
+	runs := ""
 	for i, x := range list {
-		n, b := i+1, steps[i]
-		lanesWanted := b.step.Lanes == nil || !b.step.Lanes.Keep
-		switch b.kind {
-		case limitsKindSame:
-			if lanesWanted {
-				note("Step %d: lanes stay on their own model at this step for now. Your choice for them is saved, and starts to work when Looptender can move them.", n)
+		if x.Disabled {
+			continue
+		}
+		at, kind := step(i), limitsKind(x.Agent, l.Agent)
+		n := at + 1
+		if !limitsSameRun(x.Agent, active.Agent) && x.Provider == active.Provider && x.Account == active.Account && !limitsOtherFolder(x.Agent, active.Agent) {
+			then := "the next step takes over"
+			if i == last {
+				then = "nothing takes over"
 			}
-			if limitsRunsStep(l.Agent, b.step, b.kind, nil, l.Agent) {
-				break
+			note("Step %d stays on the same account. Whether %s has a usage limit of its own is not known; if it is stopped too, %s.", n, limitsModelWords(x.Agent), then)
+		}
+		wants := limitsSetupStep{}
+		if at < len(s.req.Steps) {
+			wants = s.req.Steps[at]
+		}
+		if kind == limitsKindHeadless {
+			note("Step %d works in a session of its own, starting from a brief.", n)
+		}
+		switch {
+		case kind == limitsKindNew && !x.BB.ReplacesChildren():
+			note("Step %d: lanes keep their own model.", n)
+		case kind == limitsKindNew && x.BB.ChildModel != "":
+			note("Step %d: lanes go to %s.", n, limitsShortWords(x.Provider, x.BB.ChildModel, x.BB.ChildReasoning))
+		case kind == limitsKindNew:
+			note("Step %d: lanes go to it too.", n)
+		case wants.Lanes != nil && wants.Lanes.Model != "":
+			note("Step %d: lanes stay on their own model at this step for now, so %s is not saved for them.", n, limitsShortWords(x.Provider, wants.Lanes.Model, wants.Lanes.Effort))
+		case wants.Lanes == nil || !wants.Lanes.Keep:
+			note("Step %d: lanes stay on their own model at this step for now.", n)
+		}
+		if kind == limitsKindSame {
+			continue
+		}
+		if kind == limitsKindNew {
+			if name := studioProviderName(x.Provider); !slices.Contains(c.grants.conversations, name) {
+				c.grants.conversations = append(c.grants.conversations, name)
 			}
-			note("Step %d stays on the same account. It is not known whether %s has a usage limit of its own; if it is stopped too, the next step takes over.", n, limitsModelWords(x.Agent))
-		case limitsKindNew:
-			c.allows = append(c.allows, limitsAllow{Code: "new_conversation", Title: c.Title, Text: fmt.Sprintf("May start a new conversation on %s when a limit hits: at most %d, and one an hour.", limitsAgentWords(x.Agent), l.Limits.MaxNewThreads)})
-			if x.BB.NewThreadPermission() == limitsPermissionFull {
-				c.allows = append(c.allows, limitsAllow{Code: "full_permission", Title: c.Title, Text: fmt.Sprintf("Step %d gets full permission.", n)})
-			}
-			if model, effort := x.BB.SuccessorModel(); x.BB.ReplacesChildren() {
-				note("Step %d: lanes stopped by the limit carry on in new lanes on %s, with at most %s permission.", n, limitsWords(firstNonEmptyText(limitsModelName(model), model), effort), x.BB.SuccessorPermission())
-			} else {
-				note("Step %d: lanes keep their own model.", n)
-			}
-		case limitsKindHeadless:
-			note("Step %d works in a session of its own, starting from a brief, with permission %s.", n, firstNonEmptyText(limitsHeadlessPermissionOf(x.Agent), "left to the program"))
-			if lanesWanted {
-				note("Step %d: lanes stay on their own model at this step for now, and one that reaches a limit waits for a person.", n)
-			}
-			if mode := limitsHeadlessPermissionOf(x.Agent); mode == "bypassPermissions" || mode == "danger-full-access" {
-				c.allows = append(c.allows, limitsAllow{Code: "full_permission", Title: c.Title, Text: fmt.Sprintf("Step %d gets full permission.", n)})
-			}
+			c.grants.mostThreads = l.Limits.MaxNewThreads
+		}
+		word := limitsPermissionWord(x.Agent)
+		if config.PermissionRank(word) < 1 {
+			continue
+		}
+		if runs == "" {
+			runs = firstNonEmptyText(s.permissionNow(c), "unknown")
+		}
+		switch {
+		case config.PermissionRank(runs) >= config.PermissionRank(word):
+			c.grants.fullStays = c.grants.fullStays || word == limitsPermissionFull
+		case !slices.Contains(c.grants.more, word):
+			c.grants.more = append(c.grants.more, word)
 		}
 	}
 	c.Text = strings.Join(c.own, " ")
+}
+
+func limitsSameRun(a, b config.Agent) bool {
+	return studioCanonicalProvider(a.Provider) == studioCanonicalProvider(b.Provider) && strings.EqualFold(a.Model(), b.Model()) && a.Account == b.Account && !limitsOtherFolder(a, b)
+}
+
+func limitsOtherFolder(a, b config.Agent) bool {
+	folder := func(x config.Agent) (string, bool) {
+		switch {
+		case x.Claude != nil:
+			return x.Claude.Env[fallbackAddAccountKey("claude")], true
+		case x.Codex != nil:
+			return x.Codex.Env[fallbackAddAccountKey("codex")], true
+		}
+		return "", false
+	}
+	one, ok := folder(a)
+	two, both := folder(b)
+	return ok && both && one != two
 }
 
 func limitsSameCandidates(a, b []config.Candidate) bool {
@@ -667,7 +805,7 @@ func limitsSameCandidates(a, b []config.Candidate) bool {
 	return reflect.DeepEqual(plain(a), plain(b))
 }
 
-func (s *limitsSetup) files(c *limitsLoopChange, list []config.Candidate, target string) error {
+func (s *limitsSetup) files(c *limitsLoopChange, list []config.Candidate) error {
 	cfg, l := c.cfg, c.cfg.Loop
 	raw, err := fallbackAddReadFile(cfg.Path())
 	if err != nil {
@@ -675,7 +813,6 @@ func (s *limitsSetup) files(c *limitsLoopChange, list []config.Candidate, target
 	}
 	byHand := errors.New("Its configuration file is written in a way that cannot be changed here. Change it by hand.")
 	moves := slices.Contains(l.Errors.FailoverOn, string(decide.ErrRateLimit))
-	classes := append(slices.Clone(l.Errors.FailoverOn), string(decide.ErrRateLimit))
 	c.Change = limitsChanged
 	next, file := raw, ""
 	var listRaw []byte
@@ -733,24 +870,82 @@ func (s *limitsSetup) files(c *limitsLoopChange, list []config.Candidate, target
 			return byHand
 		}
 	}
-	if !moves {
+	return s.seal(c, raw, listRaw, next)
+}
+
+func (s *limitsSetup) followFiles(c *limitsLoopChange, list []config.Candidate) error {
+	cfg, l := c.cfg, c.cfg.Loop
+	raw, err := fallbackAddReadFile(cfg.Path())
+	if err != nil {
+		return errors.New("Its configuration cannot be read.")
+	}
+	byHand := errors.New("Its configuration file is written in a way that cannot be changed here. Change it by hand.")
+	next := raw
+	c.Change = limitsSame
+	if l.RouteProfile != "" {
+		return errors.New("It uses a saved order of the default list. Change that order on the Routes page.")
+	}
+	if !l.FollowsStandard() {
+		if c.active.ID != state.Primary {
+			return errors.New("It is not on its first model now. Move it back first, then give it the default list.")
+		}
+		edited, ok := setLoopRoutes(raw, true, "")
+		if !ok {
+			return byHand
+		}
+		next, c.Change = edited, limitsChanged
+		c.own = append(c.own, "It uses the default list from now on, and changes with it.")
+		if l.Fallbacks != "" {
+			c.own = append(c.own, "Its own list stays on this device, unused.")
+		}
+		if cfg.FallbackSet != nil {
+			for _, x := range cfg.FallbackSet.Candidates {
+				if !slices.ContainsFunc(list, func(y config.Candidate) bool { return y.ID == x.ID }) {
+					c.removed = append(c.removed, x.ID)
+				}
+			}
+		}
+		for _, x := range list {
+			if left, err := findFallbackLeftovers(cfg, x.ID); err != nil {
+				return errors.New("Its saved checks cannot be read.")
+			} else if left.any() && !slices.Contains(c.removed, x.ID) {
+				c.removed = append(c.removed, x.ID)
+			}
+		}
+	}
+	if !l.AllowsNewConversation() && slices.ContainsFunc(list, func(x config.Candidate) bool { return x.BB != nil && x.BB.NewThread }) {
+		if next, err = limitsAllowNewConversation(next); err != nil {
+			return byHand
+		}
+		c.Change = limitsChanged
+	}
+	if !slices.Contains(l.Errors.FailoverOn, string(decide.ErrRateLimit)) {
+		c.Change = limitsChanged
+	}
+	return s.seal(c, raw, nil, next)
+}
+
+func (s *limitsSetup) seal(c *limitsLoopChange, raw, listRaw, next []byte) error {
+	classes := c.cfg.Loop.Errors.FailoverOn
+	if !slices.Contains(classes, string(decide.ErrRateLimit)) {
+		classes = append(slices.Clone(classes), string(decide.ErrRateLimit))
 		if edited, ok := setInlineFailoverOn(next, classes); ok {
 			next = edited
-		} else if next, err = editLoopYAML(next, false, &classes); err != nil {
-			return byHand
+		} else if edited, err := editLoopYAML(next, false, &classes); err == nil {
+			next = edited
+		} else {
+			return errors.New("Its configuration file is written in a way that cannot be changed here. Change it by hand.")
 		}
 	}
 	if string(next) != string(raw) {
 		c.configYAML = next
 	}
 	c.Text = strings.Join(c.own, " ")
-	if err := limitsWouldLoad(cfg, next, c.listYAML); err != nil {
+	if err := limitsWouldLoad(c.cfg, next, c.listYAML); err != nil {
 		return err
 	}
-	h := sha256.New()
-	material, _ := json.Marshal([]any{"limits_setup/1", c.entry, target, raw, listRaw, c.listYAML, c.configYAML, c.listPath, c.create, c.removed, c.Change})
-	h.Write(material)
-	c.expect = fmt.Sprintf("%x", h.Sum(nil))
+	material, _ := json.Marshal([]any{"limits_setup/1", c.entry, c.st.Target(), raw, listRaw, c.listYAML, c.configYAML, c.listPath, c.create, c.removed, c.Change, fmt.Sprintf("%+v", c.grants)})
+	c.expect = fmt.Sprintf("%x", sha256.Sum256(material))
 	return nil
 }
 
@@ -778,7 +973,7 @@ func limitsOtherThanFirst(l config.Loop, list []config.Candidate) []config.Candi
 
 func limitsSameSteps(a, b []config.Candidate) bool {
 	return slices.EqualFunc(a, b, func(x, y config.Candidate) bool {
-		if x.Adapter != y.Adapter || x.Provider != y.Provider || !strings.EqualFold(x.Model(), y.Model()) || x.Agent.Effort() != y.Agent.Effort() || x.Account != y.Account || limitsHeadlessPermissionOf(x.Agent) != limitsHeadlessPermissionOf(y.Agent) {
+		if x.Adapter != y.Adapter || x.Provider != y.Provider || !strings.EqualFold(x.Model(), y.Model()) || x.Agent.Effort() != y.Agent.Effort() || x.Account != y.Account || x.SwitchAt != y.SwitchAt || limitsHeadlessPermissionOf(x.Agent) != limitsHeadlessPermissionOf(y.Agent) {
 			return false
 		}
 		if x.BB == nil {
@@ -786,7 +981,7 @@ func limitsSameSteps(a, b []config.Candidate) bool {
 		}
 		m1, e1 := x.BB.SuccessorModel()
 		m2, e2 := y.BB.SuccessorModel()
-		return x.BB.NewThread == y.BB.NewThread && x.BB.NewThreadPermission() == y.BB.NewThreadPermission() && x.BB.ReplacesChildren() == y.BB.ReplacesChildren() && m1 == m2 && e1 == e2 && x.BB.SuccessorPermission() == y.BB.SuccessorPermission()
+		return x.BB.NewThread == y.BB.NewThread && x.BB.NewThreadPermission() == y.BB.NewThreadPermission() && x.BB.ReplacesChildren() == y.BB.ReplacesChildren() && m1 == m2 && e1 == e2
 	})
 }
 

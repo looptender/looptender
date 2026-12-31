@@ -48,6 +48,41 @@ other agents, and a mix of them. `bb` does not need to be installed.
 output. The JSON shape is in
 [`limits-plan-v1.schema.json`](schemas/limits-plan-v1.schema.json).
 
+## Set the whole list at once
+
+    looptender limits set --loop NAME --step STEP --step STEP ...
+    looptender limits set --loop NAME --use-default
+
+This sets every step, in order, for one or more coordinators, headless or in
+BB. The list you give replaces the one they have. It shows each coordinator
+before and after, says what still stops it and what saving allows, and asks
+before it saves. Studio does the same through its own review.
+
+    looptender limits set --loop example-atlas \
+      --step claude-code:claude-opus-5-6:medium \
+      --step codex:gpt-6.3-astra:medium
+
+- `--default` also makes it the default list. `--use-default` gives a
+  coordinator the default list again; its own file stays, unused.
+- A step keeps the permission the coordinator has now. Name another with
+  `permission=`. If the current one cannot be read, a step that needs it is
+  refused until you choose. The default list holds one permission for each
+  step, so it is refused there when its coordinators differ.
+- The same conversation keeps its provider and permission. Another provider
+  needs a new conversation, and saving allows that for the coordinator.
+- A headless step works in a session of its own, starting from a brief.
+- Lanes follow a step that starts a new conversation. On every other step they
+  stay on their own model for now, and the review says so.
+- A step the coordinator already runs stays in the list and is passed over. The
+  same model twice on one account is refused.
+- Two models never share a usage-limit label unless you wrote it so yourself.
+- A list with a step that is paid by use, on another tool, or in another
+  existing conversation is changed in its own file, not here.
+- An agent may run it for its own loop only, never for the default list, and
+  never to give a step more permission than the coordinator has now.
+- It changes nothing for a loop it cannot check, and saves nothing for a loop
+  that changed after the review.
+
 ## Add a fallback with guided setup
 
 Released in v0.2.0; v0.1.5 does not include this command. For an existing loop:

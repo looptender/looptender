@@ -9,13 +9,16 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
 )
 
 const limitsSetUsage = `usage: looptender limits set (--loop NAME ... | --default) --step STEP ... [--yes | --dry-run] [--json]
+       looptender limits set --loop NAME ... --use-default [--yes | --dry-run] [--json]
 
 Set the whole list of fallbacks, in order, for one or more coordinators. The
 list you give replaces the one they have: leave a step out to remove it, change
@@ -23,6 +26,7 @@ the order to reorder. It shows the change and asks before it saves.
 
   --loop NAME      a coordinator, by its loop name; repeat for several
   --default        also make this the default list
+  --use-default    give the coordinator the default list again
   --step STEP      PROVIDER:MODEL[:EFFORT][,OPTION...]; repeat, in order
   --lanes WHAT     same (the default), keep, or MODEL[:EFFORT], for every step
   --yes            save without asking
@@ -31,10 +35,11 @@ the order to reorder. It shows the change and asks before it saves.
   --directory DIR  another private loop registry
 
 PROVIDER is claude-code or codex. Options of a step:
-  permission=accept-edits|auto|full   what it may do
+  permission=accept-edits|auto|full   what it may do; what it has now if left out
   lanes=same|keep|MODEL[/EFFORT]      this step's lanes
   account=HANDLE                      a saved account
   kind=same_conversation|new_conversation|headless
+  switch-at=SHARE                     move before the limit, such as 0.8
   off                                 keep the step, switched off
 
 Example:
@@ -72,6 +77,12 @@ func parseLimitsStep(value string, lanes *limitsSetupLanes) (limitsSetupStep, er
 		switch name {
 		case "off":
 			step.Off = true
+		case "switch-at":
+			at, err := strconv.ParseFloat(v, 64)
+			if err != nil {
+				return limitsSetupStep{}, errors.New("--step: switch-at takes a share between 0 and 1, such as 0.8")
+			}
+			step.SwitchAt = &at
 		case "permission":
 			step.Permission = v
 		case "account":
@@ -93,7 +104,7 @@ func limitsSetCommand(e env, args []string, input io.Reader) int {
 	var loops, steps limitsFlagList
 	fs.Var(&loops, "loop", "")
 	fs.Var(&steps, "step", "")
-	asDefault, lanes := fs.Bool("default", false, ""), fs.String("lanes", "same", "")
+	asDefault, useDefault, lanes := fs.Bool("default", false, ""), fs.Bool("use-default", false, ""), fs.String("lanes", "same", "")
 	yes, dry, asJSON, dir := fs.Bool("yes", false, ""), fs.Bool("dry-run", false, ""), fs.Bool("json", false, ""), fs.String("directory", "", "")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		if errors.Is(err, flag.ErrHelp) {
@@ -103,7 +114,7 @@ func limitsSetCommand(e env, args []string, input io.Reader) int {
 		fmt.Fprint(e.stderr, limitsSetUsage)
 		return exitUsage
 	}
-	if len(loops) == 0 && !*asDefault || len(steps) == 0 || *yes && *dry || *asJSON && !*yes && !*dry {
+	if len(loops) == 0 && !*asDefault || (len(steps) == 0) != *useDefault || *yes && *dry || *asJSON && !*yes && !*dry {
 		fmt.Fprint(e.stderr, limitsSetUsage)
 		return exitUsage
 	}
@@ -119,7 +130,7 @@ func limitsSetCommand(e env, args []string, input io.Reader) int {
 	if err != nil {
 		return refused("The list of coordinators cannot be read.")
 	}
-	req := limitsSetupRequest{Default: *asDefault}
+	req := limitsSetupRequest{Default: *asDefault, UseDefault: *useDefault}
 	for _, name := range loops {
 		at := slices.IndexFunc(f.Entries, func(x registry.Entry) bool { return x.Loop == name })
 		if at < 0 {
@@ -135,7 +146,9 @@ func limitsSetCommand(e env, args []string, input io.Reader) int {
 		}
 		req.Steps = append(req.Steps, step)
 	}
-	review, err := newLimitsSetup(*dir, usageWatchAccountsDir, os.Getenv("BB_THREAD_ID"), req, limitsClock().UTC()).review("cli")
+	setup := newLimitsSetup(*dir, usageWatchAccountsDir, os.Getenv("BB_THREAD_ID"), req, limitsClock().UTC())
+	setup.within = firstNonEmptyText(os.Getenv(control.SupervisedLoopVar), os.Getenv("KEEPGOING_SUPERVISED_LOOP"))
+	review, err := setup.review("cli")
 	if err != nil {
 		return refused(err.Error())
 	}
@@ -144,7 +157,7 @@ func limitsSetCommand(e env, args []string, input io.Reader) int {
 		return limitsPrintJSON(e, limitsPrepared{SchemaVersion: 1, Preview: preview}, exitOK)
 	}
 	if !*asJSON {
-		printLimitsPreview(e.stdout, preview)
+		printLimitsPreview(e.stdout, preview, *asDefault)
 	}
 	switch {
 	case *dry:
@@ -199,7 +212,7 @@ func limitsPrintJSON(e env, v any, code int) int {
 	return code
 }
 
-func printLimitsPreview(w io.Writer, p limitsPreview) {
+func printLimitsPreview(w io.Writer, p limitsPreview, asDefault bool) {
 	if p.Lead != "" {
 		fmt.Fprintf(w, "When a limit hits: %s\n", p.Lead)
 	}
@@ -218,8 +231,11 @@ func printLimitsPreview(w io.Writer, p limitsPreview) {
 		}
 		fmt.Fprintln(w)
 	}
-	if p.Default != nil {
+	if asDefault {
 		fmt.Fprintf(w, "\nDefault list\n  %s\n", p.Default.Text)
+		for _, c := range p.Default.Loops {
+			fmt.Fprintf(w, "  %s: %s\n", c.Title, c.Text)
+		}
 	}
 	if len(p.Notes) > 0 {
 		fmt.Fprintln(w)
@@ -231,6 +247,6 @@ func printLimitsPreview(w io.Writer, p limitsPreview) {
 		fmt.Fprintln(w, "\nSaving this allows:")
 	}
 	for _, a := range p.Allows {
-		fmt.Fprintf(w, "  %s: %s\n", a.Title, a.Text)
+		fmt.Fprintf(w, "  %s %s\n", a.Title, a.Text)
 	}
 }

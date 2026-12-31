@@ -22,6 +22,9 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/snapshot` | `Snapshot` |
 | `/s/<segment>/api/v2/activity` | [Device activity](#device-activity) on request in local Studio |
 | `/s/<segment>/api/v2/limits/plan` | what each coordinator does when a limit hits ([below](#when-a-limit-hits)) |
+| `/s/<segment>/api/v2/limits/setup` | the lists, accounts and models for changing fallbacks, for a person's local session ([below](#setting-fallbacks)) |
+| `/s/<segment>/api/v2/limits/prepare`, `/confirm` | `POST`: review a whole list of fallbacks for one or more coordinators, then save it once |
+| `/s/<segment>/api/v2/limits/check/prepare`, `/confirm` | `POST`: say how many small real requests checking the steps sends, then send them once |
 | `/s/<segment>/api/v2/events` | server-sent events (below) |
 | `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a loop change (`pause`, `stop`, `resume`, `archive`/`ignore`, `unarchive`/`unignore`, `follow_standard`, `own`, `move`, `open_pause`, `open_session`, `open_hand_back`), or a bulk change on `<key> = all` (`pause`, `stop`); returns a review |
 | `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed loop or bulk (`all`) change, once |
@@ -542,6 +545,60 @@ Unknown usage is left out, never sent as 0. With `identifiers=1`, local Studio
 also gets step ids, the default list's revision, account handles, the project
 and a hold's note. Remote Studio serves the same path and never gets any of
 those, whatever it asks for. A thread id or a path is never in it.
+
+### Setting fallbacks
+
+Only a person's local Studio session can use these. A BB thread, a supervised
+session and a read-only Studio get 403; remote Studio does not serve them.
+
+`GET api/v2/limits/setup` returns `{schemaVersion, readAt, identifiers,
+default, loops, accounts}`:
+
+- `default`: `{state: ok|missing|unreadable, can, text?, steps}`.
+- `loops[]`: `{key, title, stateText, list: default|own|none, can, text?,
+  permission?, steps}`. `can: false` comes with the reason in `text`.
+- `steps[]`: a step as `prepare` takes it, with `modelName`, `providerName` and
+  `accountLabel`. Every step is listed, switched-off ones too. A step has a
+  `permission` only when it differs from the coordinator's.
+- `accounts[]`: `{account?, label, provider, providerName, models: [{id, name,
+  efforts}]}`. A provider with no saved account has one entry without
+  `account`. Models come from BB when it is installed, and from Codex's own
+  list otherwise. Claude Code has no such list, so without BB these are the
+  models used on this device and the ones Ask offers.
+
+With `identifiers=1` it adds account handles, asks BB for each conversation's
+current permission and lists models. Without it, those are left out.
+
+`POST api/v2/limits/prepare`, with the `X-Keepgoing-Form` header, takes
+`{loops, steps, default?}`, or `{loops, useDefault: true}` to give coordinators
+the default list again. A step is `{provider, model, effort?, account?, kind?,
+permission?, lanes?, switchAt?, off?}`. `lanes` is `{keep: true}` or `{model,
+effort?}`; left out, lanes follow where they can. A step without `permission`
+keeps the one the coordinator has now. The answer is `{schemaVersion,
+confirmation?, expiresAt?, preview}`:
+
+- `lead`: the list, when it ends up the same for everyone.
+- `loops[]`: `{key, title, change: changed|same|refused, before, after, text}`.
+- `notes`: what holds for every coordinator, such as where lanes stay.
+- `allows[]`: `{code, title, text}`, what saving allows. `new_conversation`,
+  `full_permission` and `auto_permission`.
+- `default`: `{change, text, followers, loops}`, always there, so a page can
+  offer to change that list too. It is saved only with `default: true`.
+- `can`: whether there is something to save. Without it there is no
+  `confirmation`.
+
+`POST api/v2/limits/confirm` takes `{confirmation}` once and returns
+`{results: [{key?, title, outcome: saved|unchanged|refused|unknown, text}],
+summary, check?}`. A coordinator that changed since the review stops the whole
+save with 409 `changed`; a used or old review is 409 `expired`. `check` says
+how many requests checking would send.
+
+`POST api/v2/limits/check/prepare` takes `{loops}` and answers `{confirmation,
+loops, requests, text}`. `check/confirm` sends one small real request for each
+step and returns a result for each coordinator: `passed`, `failed` or
+`unknown`.
+
+An error is `{error, code}`; 422 `refused` has a sentence a person can act on.
 
 ## Events
 

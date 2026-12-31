@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
@@ -25,8 +26,7 @@ type limitsReview struct {
 	setup    *limitsSetup
 	loops    []*limitsLoopChange
 	standard *routeChangeRequest
-	reach    []routeChangeLoop
-	defaults limitsDefaultChange
+	defaults *limitsDefaultChange
 	check    []string
 }
 
@@ -34,6 +34,10 @@ type limitsDefaultChange struct {
 	Change    string   `json:"change"`
 	Text      string   `json:"text"`
 	Followers []string `json:"followers"`
+
+	Loops []*limitsLoopChange `json:"loops"`
+
+	notes []string
 }
 
 type limitsPreview struct {
@@ -53,7 +57,7 @@ type limitsResult struct {
 }
 
 func newLimitsSetup(registryDir, accountsDir, caller string, req limitsSetupRequest, now time.Time) *limitsSetup {
-	return &limitsSetup{registry: registryDir, caller: caller, lookPath: exec.LookPath, now: now, req: req, catalog: routeAccountCatalog(accountsDir)}
+	return &limitsSetup{registry: registryDir, caller: caller, lookPath: exec.LookPath, now: now, req: req, catalog: routeAccountCatalog(accountsDir), threadPermission: limitsReadPermission}
 }
 
 func (s *limitsSetup) entries() ([]registry.Entry, error) {
@@ -82,9 +86,30 @@ func (s *limitsSetup) review(source string) (*limitsReview, error) {
 		}
 		chosen = append(chosen, entries[at])
 	}
-	if s.req.Default {
-		if err := r.planDefault(entries, chosen, source); err != nil {
+	if len(s.req.Steps) > 0 && slices.ContainsFunc(s.req.Steps, func(x limitsSetupStep) bool { return x.Permission == "" }) {
+		var known []*limitsLoopChange
+		for _, e := range entries {
+			if cfg, ok := clientConfig(e); ok && cfg.Loop.Adapter == "bb" && (slices.Contains(chosen, e) || cfg.Loop.FollowsStandard()) {
+				if c, _ := s.base(e); c.active.ID != "" {
+					known = append(known, c)
+				}
+			}
+		}
+		s.readPermissions(known)
+	}
+	if !s.req.UseDefault && (s.req.Default || !s.agentAsks()) {
+		change, routes, err := r.planDefault(entries, chosen, source)
+		switch {
+		case err != nil && s.req.Default:
 			return nil, err
+		case err != nil:
+			change = &limitsDefaultChange{Change: limitsRefused, Text: err.Error(), Followers: []string{}, Loops: []*limitsLoopChange{}}
+		}
+		r.defaults = change
+		if s.req.Default && change.Change != limitsRefused {
+			s.defaults = routes
+		} else {
+			r.standard = nil
 		}
 	}
 	for _, entry := range chosen {
@@ -94,24 +119,42 @@ func (s *limitsSetup) review(source string) (*limitsReview, error) {
 }
 
 func (r *limitsReview) preview() limitsPreview {
-	p := limitsPreview{Notes: []string{}, Loops: r.loops, Allows: []limitsAllow{}}
+	p := limitsPreview{Notes: []string{}, Loops: r.loops, Allows: []limitsAllow{}, Default: r.defaults}
 	if p.Loops == nil {
 		p.Loops = []*limitsLoopChange{}
 	}
-	var planned []*limitsLoopChange
+	var planned, granted []*limitsLoopChange
 	for _, c := range r.loops {
 		if c.Change != limitsRefused {
 			planned = append(planned, c)
 		}
 		if c.Change == limitsChanged {
 			p.Can = true
-			p.Allows = append(p.Allows, c.allows...)
+			granted = append(granted, c)
 		}
 	}
-	shared := func(note string) bool {
-		return !slices.ContainsFunc(planned, func(c *limitsLoopChange) bool { return !slices.Contains(c.notes, note) })
+	if r.standard != nil {
+		p.Notes = append(p.Notes, r.defaults.notes...)
+		p.Can = p.Can || r.defaults.Change == limitsChanged
+		for _, c := range r.defaults.Loops {
+			if c.Change == limitsChanged {
+				granted = append(granted, c)
+			}
+		}
 	}
-	for i, c := range planned {
+	noted := planned
+	if len(noted) == 0 && r.standard != nil {
+		for _, c := range r.defaults.Loops {
+			if c.Change != limitsRefused {
+				noted = append(noted, c)
+			}
+		}
+	}
+	p.Allows = limitsAllows(granted)
+	shared := func(note string) bool {
+		return !slices.ContainsFunc(noted, func(c *limitsLoopChange) bool { return !slices.Contains(c.notes, note) })
+	}
+	for i, c := range noted {
 		if i == 0 {
 			p.Lead = c.After
 		} else if c.After != p.Lead {
@@ -128,104 +171,236 @@ func (r *limitsReview) preview() limitsPreview {
 		}
 		c.Text = strings.Join(text, " ")
 	}
-	if r.standard != nil || r.defaults.Change != "" {
-		p.Default = &r.defaults
-		p.Can = p.Can || r.defaults.Change == limitsChanged
-		if p.Lead == "" && len(planned) == 0 {
-			var words []string
-			for _, step := range r.setup.req.Steps {
-				words = append(words, step.words())
-			}
-			p.Lead = strings.Join(words, ", then ")
+	if len(planned) == 0 && r.standard != nil {
+		var words []string
+		for _, step := range r.setup.req.Steps {
+			words = append(words, step.words())
 		}
+		p.Lead = strings.Join(words, ", then ")
 	}
 	return p
 }
 
-func (r *limitsReview) planDefault(entries, chosen []registry.Entry, source string) error {
+func limitsNamesLine(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+func limitsAllows(changes []*limitsLoopChange) []limitsAllow {
+	out := []limitsAllow{}
+	var providers, stays []string
+	more := map[string][]string{}
+	least, most := 0, 0
+	for _, c := range changes {
+		for _, name := range c.grants.conversations {
+			if !slices.Contains(providers, name) {
+				providers = append(providers, name)
+			}
+		}
+		if n := c.grants.mostThreads; len(c.grants.conversations) > 0 {
+			if least == 0 || n < least {
+				least = n
+			}
+			most = max(most, n)
+		}
+		name := limitsShortTitle(c.Title)
+		if c.grants.fullStays && !slices.Contains(c.grants.more, limitsPermissionFull) {
+			stays = append(stays, name)
+		}
+		for _, word := range c.grants.more {
+			more[word] = append(more[word], name)
+		}
+	}
+	if len(providers) > 0 {
+		atMost := fmt.Sprintf("%d", most)
+		if least != most {
+			atMost = fmt.Sprintf("%d to %d", least, most)
+		}
+		out = append(out, limitsAllow{Code: "new_conversation", Title: "Starts new conversations on " + limitsNamesLine(providers) + ".", Text: "At most " + atMost + " per coordinator, an hour apart."})
+	}
+	const full = "any file, any command, without asking."
+	if len(stays) > 0 {
+		out = append(out, limitsAllow{Code: "full_permission", Title: "Full permission stays for " + limitsNamesLine(stays) + ":", Text: full})
+	}
+	if names := more[limitsPermissionFull]; len(names) > 0 {
+		out = append(out, limitsAllow{Code: "full_permission", Title: "Full permission, more than now, for " + limitsNamesLine(names) + ":", Text: full})
+	}
+	if names := more[limitsPermissionAuto]; len(names) > 0 {
+		out = append(out, limitsAllow{Code: "auto_permission", Title: "Auto permission, more than now, for " + limitsNamesLine(names) + ":", Text: "commands run without asking unless a safety check stops them."})
+	}
+	return out
+}
+
+func limitsShortTitle(title string) string { return strings.TrimSuffix(title, " · Coordinator") }
+
+func (r *limitsReview) planDefault(entries, chosen []registry.Entry, source string) (*limitsDefaultChange, *config.Routes, error) {
 	s := r.setup
-	if s.caller != "" {
-		return errors.New("Only a person can change the default list.")
+	if s.agentAsks() {
+		return nil, nil, errors.New("Only a person can change the default list.")
 	}
 	path, err := config.StandardRoutesPath()
 	if err != nil {
-		return errors.New("The default list cannot be used here.")
+		return nil, nil, errors.New("The default list cannot be used here.")
 	}
 	current, err := config.LoadRoutes(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return errors.New("The default list cannot be read. Check it with looptender routes check.")
+		return nil, nil, errors.New("The default list cannot be read. Check it with looptender routes check.")
 	}
 	if current == nil {
 		current = &config.Routes{Version: 1}
 	}
-	var loops []config.Loop
+	if text := limitsDefaultFixed(current); text != "" {
+		return nil, nil, errors.New(text)
+	}
+	out := &limitsDefaultChange{Change: limitsChanged, Followers: []string{}, Loops: []*limitsLoopChange{}}
+	var reached, followers []*limitsLoopChange
 	for _, e := range entries {
-		cfg, ok := clientConfig(e)
-		if ok && (cfg.Loop.FollowsStandard() || slices.Contains(chosen, e)) && slices.Contains([]string{"bb", "claude", "codex"}, cfg.Loop.Adapter) {
-			loops = append(loops, cfg.Loop)
+		c, ok := s.base(e)
+		picked := slices.Contains(chosen, e)
+		if c.cfg == nil || !c.cfg.Loop.FollowsStandard() && !picked || !slices.Contains([]string{"bb", "claude", "codex"}, c.cfg.Loop.Adapter) {
+			continue
+		}
+		if archived, _ := loopArchive(c.cfg.Loop.StateDir, c.ctl); !ok && (archived != nil || c.ctl.SupersededBy != "") {
+			continue
+		}
+		if ok {
+			reached = append(reached, c)
+		}
+		if !picked {
+			c.follows = true
+			followers = append(followers, c)
 		}
 	}
-	routes, err := s.defaultRoutes(path, current, loops)
+	routes, steps, err := s.defaultRoutes(path, current, reached, out)
 	if err != nil {
-		return err
+		return nil, nil, err
+	}
+	next := &config.Routes{Version: 1, Redundancy: current.Redundancy, Probe: current.Probe, Routes: routes, Profiles: current.Profiles}
+	blocked := ""
+	names := []string{}
+	for _, c := range followers {
+		out.Followers, out.Loops = append(out.Followers, c.Title), append(out.Loops, c)
+		names = append(names, limitsShortTitle(c.Title))
+		if c.Text != "" {
+			continue
+		}
+		fb, _ := next.Resolve(c.cfg.Loop)
+		if fb == nil {
+			fb = &config.Fallbacks{}
+		}
+		c.After = limitsListLine(fb)
+		if text := c.leavesOut(fb.Candidates); text != "" {
+			c.refuse(text)
+			blocked = firstNonEmptyText(blocked, limitsShortTitle(c.Title)+" follows this list. "+text)
+			continue
+		}
+		c.Change = limitsChanged
+		if limitsSameCandidates(fb.Candidates, c.candidates()) {
+			c.Change = limitsSame
+		}
+		s.describe(c, fb.Candidates, func(i int) int { return steps[fb.Candidates[i].ID] })
+	}
+	if blocked != "" {
+		out.Change, out.Text = limitsRefused, blocked
+		return out, nil, nil
 	}
 	req := routeChangeRequest{op: "steps", routes: routes, source: source, registry: s.registry, now: s.now}
-	out, _ := panelRouteChange(req, false)
-	r.defaults = limitsDefaultChange{Change: limitsChanged, Followers: []string{}}
-	for _, l := range out.Loops {
-		if l.Problem == "" {
-			r.defaults.Followers = append(r.defaults.Followers, limitsTitle(l.entry))
-		}
-	}
+	done, _ := panelRouteChange(req, false)
+	verb := map[bool]string{true: "follows", false: "follow"}[len(names) == 1]
 	switch {
-	case out.Outcome == "unchanged":
-		r.defaults.Change, r.defaults.Text = limitsSame, "The default list already has these steps."
-	case out.Outcome != "preview":
-		text := "The default list cannot be changed here."
-		if out.Refusal != nil && out.Refusal.Code == "in_profile" {
-			text = out.Refusal.Text
+	case done.Outcome == "unchanged":
+		out.Change, out.Text = limitsSame, "The default list already has these steps."
+	case done.Outcome != "preview":
+		if done.Refusal != nil && done.Refusal.Code == "in_profile" {
+			return nil, nil, errors.New(done.Refusal.Text)
 		}
-		return errors.New(text)
+		if done.Refusal != nil && done.Refusal.Code == "model_policy" {
+			return nil, nil, errors.New("A coordinator on the default list allows only certain models, and a step is outside them.")
+		}
+		return nil, nil, errors.New("The default list cannot be changed here.")
+	case len(names) == 0 && len(chosen) == 0:
+		out.Text = "New coordinators that use the default list get these steps."
+	case len(chosen) == 0:
+		out.Text = limitsNamesLine(names) + " " + verb + " this list."
+	case len(names) == 0:
+		out.Text = "Changes the default list."
 	default:
-		req.expect = out.Expect
-		r.standard, r.reach = &req, out.Loops
-		r.defaults.Text = "New coordinators that use the default list get these steps."
-		if n := len(r.defaults.Followers); n > 0 {
-			r.defaults.Text += fmt.Sprintf(" %s on the default list now, and changes too.", dockPlural(n, "coordinator is", "coordinators are"))
-		}
-		if slices.ContainsFunc(routes, func(rt config.Route) bool { return rt.Enter == config.EnterHeadless }) {
-			r.defaults.Text += " The default list cannot hold a permission for a headless step, so a coordinator that moves to another program there needs a list of its own."
-		}
+		out.Text = "Changes the default list, which " + limitsNamesLine(names) + " also " + verb + "."
 	}
-	s.defaults = &config.Routes{Version: 1, Redundancy: current.Redundancy, Probe: current.Probe, Routes: routes, Profiles: current.Profiles}
-	return nil
+	if done.Outcome == "preview" {
+		req.expect = done.Expect
+		r.standard = &req
+	}
+	return out, next, nil
 }
 
-func limitsTitle(entry registry.Entry) string {
-	if cfg, ok := clientConfig(entry); ok {
-		return namingForConfig(cfg).DisplayName
+func (c *limitsLoopChange) candidates() []config.Candidate {
+	if c.cfg.FallbackSet == nil {
+		return nil
 	}
-	return entry.Loop
+	return c.cfg.FallbackSet.Candidates
 }
 
-func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops []config.Loop) ([]config.Route, error) {
+func limitsDefaultFixed(routes *config.Routes) string {
+	for _, rt := range routes.Routes {
+		if billing.Of(rt.Billing) == billing.Metered {
+			return "The default list has a step that is paid by use, which can only be changed with looptender routes."
+		}
+	}
+	return ""
+}
+
+func (s *limitsSetup) defaultFor(c *limitsLoopChange) (*config.Fallbacks, error) {
+	path, err := config.StandardRoutesPath()
+	if err != nil {
+		return nil, errors.New("The default list cannot be used here.")
+	}
+	routes, err := config.LoadRoutes(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, errors.New("There is no default list yet.")
+	}
+	if err != nil {
+		return nil, errors.New("The default list cannot be read. Check it with looptender routes check.")
+	}
+	l := c.cfg.Loop
+	l.Fallbacks, l.Routes, l.RouteProfile = "", config.RoutesStandard, ""
+	if !l.AllowsNewConversation() {
+		l.RoutesAllow = []string{config.EnterNewConversation}
+	}
+	fb, _ := routes.Resolve(l)
+	if fb == nil {
+		return nil, errors.New("No step of the default list fits it, so it would have no fallbacks.")
+	}
+	return fb, nil
+}
+
+func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops []*limitsLoopChange, change *limitsDefaultChange) ([]config.Route, map[string]int, error) {
 	past, _, err := routeHistoryIDs(filepath.Dir(path))
 	if err != nil {
-		return nil, errors.New("The default list's own history cannot be read, so it is not changed.")
+		return nil, nil, errors.New("The default list's own history cannot be read, so it is not changed.")
+	}
+	groups := map[string]bool{}
+	for _, rt := range current.Routes {
+		groups[rt.Group] = true
+	}
+	for _, c := range loops {
+		groups[c.cfg.Loop.Group] = true
 	}
 	var out []config.Route
-	used := map[string]bool{}
+	used, steps, shared := map[string]bool{}, map[string]int{}, map[string]string{}
 	for i, step := range s.req.Steps {
 		account, err := s.account(step)
 		if err != nil {
-			return nil, fmt.Errorf("Step %d, %s: %w.", i+1, step.words(), err)
+			return nil, nil, fmt.Errorf("Step %d, %s: %w.", i+1, step.words(), err)
 		}
 		if l := step.Lanes; l != nil && l.Permission != "" {
-			return nil, fmt.Errorf("Step %d: the default list cannot hold a permission for lanes. Set it on each coordinator.", i+1)
+			return nil, nil, fmt.Errorf("Step %d: the default list cannot hold a permission for lanes. Set it on each coordinator.", i+1)
 		}
 		kinds := []string{}
-		for _, l := range loops {
-			if kind, err := s.kind(l, step); err == nil && !slices.Contains(kinds, kind) {
+		for _, c := range loops {
+			if kind, err := s.kind(c.cfg.Loop, step); err == nil && !slices.Contains(kinds, kind) {
 				kinds = append(kinds, kind)
 			}
 		}
@@ -233,29 +408,16 @@ func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops [
 			kinds = []string{s.defaultKind(step)}
 		}
 		if slices.Contains(kinds, limitsKindSame) && slices.Contains(kinds, limitsKindNew) {
-			return nil, fmt.Errorf("Step %d would carry on the same conversation for some coordinators and start a new one for others, which one default list cannot say. Set these steps on each coordinator.", i+1)
+			return nil, nil, fmt.Errorf("Step %d would carry on the same conversation for some coordinators and start a new one for others, which one default list cannot say. Set these steps on each coordinator.", i+1)
 		}
 		slices.Sort(kinds)
+		model := strings.ToLower(step.Provider + "\x00" + step.Model + "\x00" + step.Account)
 		for _, kind := range kinds {
-			rt := config.Route{Provider: step.Provider, Model: step.Model, Effort: step.Effort, Group: fallbackAddSlug(step.Model), Enter: kind, Disabled: step.Off}
+			rt := config.Route{Provider: step.Provider, Model: step.Model, Effort: step.Effort, Enter: kind, Disabled: step.Off}
 			if account != nil {
-				rt.Account, rt.Group = account.ID, fallbackAddSlug(account.Label+"-"+step.Model)
+				rt.Account = account.ID
 				if kind == limitsKindHeadless {
 					rt.AccountDir = setupAccountDir(account, "")
-				}
-			}
-			if kind == limitsKindNew {
-				rt.PermissionMode = step.Permission
-			}
-			if kind != limitsKindHeadless {
-				lanes := step.Lanes
-				switch {
-				case lanes != nil && lanes.Keep && kind == limitsKindNew:
-					return nil, fmt.Errorf("Step %d: the default list cannot say that lanes keep their own model there. Set it on each coordinator.", i+1)
-				case lanes != nil && lanes.Model != "":
-					rt.ChildModel, rt.ChildReasoning = lanes.Model, lanes.Effort
-				case lanes == nil && kind == limitsKindSame:
-					rt.ChildModel, rt.ChildReasoning = step.Model, step.Effort
 				}
 			}
 			at := slices.IndexFunc(current.Routes, func(old config.Route) bool {
@@ -267,20 +429,70 @@ func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops [
 				if account == nil {
 					rt.Account, rt.AccountDir = old.Account, old.AccountDir
 				}
-				if step.Permission == "" {
-					rt.PermissionMode = old.PermissionMode
-				}
 			} else {
 				base := fallbackAddSlug(firstNonEmptyText(limitsModelName(step.Model), step.Model) + "-" + map[string]string{limitsKindSame: "same", limitsKindNew: "new", limitsKindHeadless: "headless"}[kind])
 				if rt.ID, err = s.freeRouteID(base, current, used, past); err != nil {
-					return nil, err
+					return nil, nil, err
+				}
+				if rt.Group = shared[model]; rt.Group == "" {
+					rt.Group = limitsFreeGroup(step, account, groups)
 				}
 			}
-			used[rt.ID] = true
+			groups[rt.Group], shared[model] = true, rt.Group
+			if step.SwitchAt != nil {
+				rt.SwitchAt = *step.SwitchAt
+			}
+			switch lanes := step.Lanes; {
+			case kind != limitsKindNew || lanes == nil:
+			case lanes.Keep:
+				return nil, nil, fmt.Errorf("Step %d: the default list cannot say that lanes keep their own model there. Set it on each coordinator.", i+1)
+			default:
+				rt.ChildModel, rt.ChildReasoning = lanes.Model, lanes.Effort
+			}
+			switch kind {
+			case limitsKindNew:
+				if rt.PermissionMode, err = s.defaultPermission(i, step, loops, change); err != nil {
+					return nil, nil, err
+				}
+			case limitsKindHeadless:
+				adapter, _ := bbProbeKind(step.Provider)
+				if slices.ContainsFunc(loops, func(c *limitsLoopChange) bool { return c.cfg.Loop.BB == nil && c.cfg.Loop.Adapter != adapter }) {
+					change.notes = append(change.notes, fmt.Sprintf("Step %d: the default list cannot hold a permission for another program, so a headless coordinator needs a list of its own for it.", i+1))
+				}
+			}
+			used[rt.ID], steps[rt.ID] = true, i
 			out = append(out, rt)
 		}
 	}
-	return out, nil
+	return out, steps, nil
+}
+
+func (s *limitsSetup) defaultPermission(i int, step limitsSetupStep, loops []*limitsLoopChange, change *limitsDefaultChange) (string, error) {
+	if step.Permission != "" {
+		return step.Permission, nil
+	}
+	word, name := "", ""
+	for _, c := range loops {
+		if kind, err := s.kind(c.cfg.Loop, step); err != nil || kind != limitsKindNew {
+			continue
+		}
+		now := s.permissionNow(c)
+		switch {
+		case now == "":
+			return "", fmt.Errorf("Step %d: the permission %s has now could not be read, so choose one for this step.", i+1, limitsShortTitle(c.Title))
+		case word != "" && word != now:
+			return "", fmt.Errorf("Step %d: %s and %s have different permissions now, and the default list holds one. Choose one for this step.", i+1, name, limitsShortTitle(c.Title))
+		}
+		word, name = now, limitsShortTitle(c.Title)
+	}
+	if word == "" {
+		change.notes = append(change.notes, fmt.Sprintf("Step %d may only edit files, until you choose another permission for it.", i+1))
+		return limitsPermissionEdit, nil
+	}
+	if config.PermissionRank(word) > 0 {
+		change.notes = append(change.notes, fmt.Sprintf("Step %d: lanes on the default list may only edit files there.", i+1))
+	}
+	return word, nil
 }
 
 func (s *limitsSetup) freeRouteID(base string, current *config.Routes, used, past map[string]bool) (string, error) {
@@ -318,7 +530,7 @@ func (s *limitsSetup) defaultKind(step limitsSetupStep) string {
 
 func (r *limitsReview) current(source string) bool {
 	again, err := newLimitsSetupAgain(r.setup).review(source)
-	if err != nil || len(again.loops) != len(r.loops) || (again.standard == nil) != (r.standard == nil) || r.standard != nil && again.standard.expect != r.standard.expect {
+	if err != nil || len(again.loops) != len(r.loops) || r.standard == nil && r.setup.req.Default && again.defaults.Change != r.defaults.Change || (again.standard == nil) != (r.standard == nil) || r.standard != nil && again.standard.expect != r.standard.expect {
 		return false
 	}
 	for i, c := range r.loops {
@@ -331,7 +543,7 @@ func (r *limitsReview) current(source string) bool {
 
 func newLimitsSetupAgain(s *limitsSetup) *limitsSetup {
 	next := *s
-	next.defaults = nil
+	next.defaults, next.permissions = nil, nil
 	return &next
 }
 

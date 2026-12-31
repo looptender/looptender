@@ -340,8 +340,8 @@ func (r *Routes) Validate() error {
 		if rt.PermissionMode != "" && (rt.Enter != EnterNewConversation || !contains(routePermissionModes, rt.PermissionMode)) {
 			add("%spermission_mode is accept-edits, auto or full, and applies only to a %s route", where, EnterNewConversation)
 		}
-		if rt.Enter == EnterHeadless && (rt.ChildModel != "" || rt.ChildReasoning != "") {
-			add("%schild_model and child_reasoning apply only to a conversation route", where)
+		if rt.Enter != EnterNewConversation && (rt.ChildModel != "" || rt.ChildReasoning != "") {
+			add("%schild_model and child_reasoning apply only to a %s route", where, EnterNewConversation)
 		}
 		if rt.ChildReasoning != "" && rt.ChildModel == "" {
 			add("%schild_reasoning needs child_model", where)
@@ -524,7 +524,7 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 				return Candidate{}, RouteSkipOwnModel
 			}
 			c.Adapter = "bb"
-			c.BB = &BB{Thread: l.BB.Thread, CLI: l.BB.CLI, Model: rt.Model, Reasoning: rt.Effort, ChildModel: rt.ChildModel, ChildReasoning: rt.ChildReasoning}
+			c.BB = &BB{Thread: l.BB.Thread, CLI: l.BB.CLI, Model: rt.Model, Reasoning: rt.Effort}
 		case EnterNewConversation:
 			if !l.AllowsNewConversation() {
 				return Candidate{}, RouteSkipNewConversation

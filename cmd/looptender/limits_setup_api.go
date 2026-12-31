@@ -21,11 +21,12 @@ import (
 )
 
 const (
-	studioLimitsPrefix = "api/v2/limits/"
-	limitsFormSetup    = "studio-limits"
-	limitsFormCheck    = "studio-limits-check"
-	limitsMaxBody      = 64 << 10
-	limitsCheckAtOnce  = 4
+	studioLimitsPrefix    = "api/v2/limits/"
+	studioLimitsSetupPath = studioLimitsPrefix + "setup"
+	limitsFormSetup       = "studio-limits"
+	limitsFormCheck       = "studio-limits-check"
+	limitsMaxBody         = 64 << 10
+	limitsCheckAtOnce     = 4
 )
 
 type limitsConfirmation struct {
@@ -208,12 +209,17 @@ func limitsCheckLoops(registryDir string, keys []string) []limitsCheckLoop {
 
 func limitsCheckOf(registryDir string, keys []string) limitsCheck {
 	out := limitsCheck{Loops: []string{}}
+	provider := ""
 	for _, x := range limitsCheckLoops(registryDir, keys) {
 		if len(x.steps) > 0 {
 			out.Loops, out.Requests = append(out.Loops, dockKey(x.entry.ID)), out.Requests+len(x.steps)
+			provider = studioProviderName(x.steps[0].Provider)
 		}
 	}
-	out.Text = fmt.Sprintf("Sends %s, one for each step of each coordinator. It uses a little of those accounts' usage.", dockPlural(out.Requests, "small real request", "small real requests"))
+	out.Text = fmt.Sprintf("Sends %d small real requests, one for each step. It uses a little of those accounts' usage.", out.Requests)
+	if out.Requests == 1 {
+		out.Text = "Sends 1 small real request to " + provider + ". It uses a little of that account's usage."
+	}
 	return out
 }
 

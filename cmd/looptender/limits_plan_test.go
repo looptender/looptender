@@ -97,7 +97,9 @@ type limitsTestWorld struct {
 	*atLimitWorld
 	registry string
 	entries  []registry.Entry
-	cfgs     map[string]*config.Config
+
+	permission string
+	cfgs       map[string]*config.Config
 }
 
 func newLimitsTestWorld(t *testing.T, defaults string) *limitsTestWorld {
@@ -647,7 +649,7 @@ func TestLimitsCommand(t *testing.T) {
 	if code, _, _ = call("plan", "--loop", "example-absent", "--directory", w.registry); code != exitUsage {
 		t.Fatalf("an unknown loop = %d", code)
 	}
-	for _, args := range [][]string{{}, {"set"}, {"plan", "extra"}, {"plan", "--unknown"}} {
+	for _, args := range [][]string{{}, {"check"}, {"plan", "extra"}, {"plan", "--unknown"}} {
 		if code, _, errs = call(args...); code != exitUsage || !strings.Contains(errs, "usage: looptender limits plan") {
 			t.Errorf("%v = %d %s", args, code, errs)
 		}

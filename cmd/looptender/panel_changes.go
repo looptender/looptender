@@ -73,6 +73,7 @@ type panelChanges struct {
 	scheduleRoutes  schedule.RouteLookup
 	scheduleAdding  sync.Mutex
 	scheduleSave    func(schedule.Store, schedule.Schedule) error
+	limitModels     limitsModelLists
 }
 
 type panelForm struct {
