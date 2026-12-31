@@ -582,12 +582,12 @@ func TestLimitsSetupKeepsThePermissionACoordinatorHasNow(t *testing.T) {
 	}{
 		"edit files":              {"", limitsPermissionEdit, codex, limitsPermissionEdit, ""},
 		"auto":                    {"", limitsPermissionAuto, codex, limitsPermissionAuto, ""},
-		"full":                    {"", limitsPermissionFull, codex, limitsPermissionFull, "Full permission stays for example-one:"},
+		"full":                    {"", limitsPermissionFull, codex, limitsPermissionFull, "Full permission for example-one:"},
 		"less was asked":          {"", limitsPermissionFull, asked(limitsPermissionEdit), limitsPermissionEdit, ""},
 		"full was asked":          {"", limitsPermissionEdit, asked(limitsPermissionFull), limitsPermissionFull, "Full permission, more than now, for example-one:"},
 		"auto was asked":          {"", limitsPermissionEdit, asked(limitsPermissionAuto), limitsPermissionAuto, "Auto permission, more than now, for example-one:"},
 		"headless edit files":     {limitsTestClaudeHeadless, "", codex, limitsPermissionEdit, ""},
-		"headless full":           {full, "", codex, limitsPermissionFull, "Full permission stays for example-one:"},
+		"headless full":           {full, "", codex, limitsPermissionFull, "Full permission for example-one:"},
 		"headless auto into less": {auto, "", codex, limitsPermissionEdit, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -778,7 +778,8 @@ func TestLimitsSetupDefaultListAlone(t *testing.T) {
 		t.Fatalf("permission = %+v", x.BB)
 	}
 	limitsTestDefaultAllows(t, w, limitsPermissionFull)
-	s = w.setup(req)
+	added := limitsSetupStep{Provider: "codex", Model: "gpt-6.3-astra", Effort: "medium"}
+	s = w.setup(limitsSetupRequest{Default: true, Steps: append(slices.Clone(steps), added)})
 	first := true
 	s.threadPermission = func(_, thread string) string {
 		return map[bool]string{true: limitsPermissionEdit, false: limitsPermissionFull}[strings.Contains(thread, "api") == first]

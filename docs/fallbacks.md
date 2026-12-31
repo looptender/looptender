@@ -58,6 +58,9 @@ other agents, and a mix of them. `bb` does not need to be installed.
 output. The JSON shape is in
 [`limits-plan-v1.schema.json`](schemas/limits-plan-v1.schema.json).
 
+The record shows whether a loop is a coordinator (`role`). That is shown only,
+and never decides what a loop does at a limit.
+
 ## Set the whole list at once
 
     looptender limits set --loop NAME --step STEP --step STEP ...
@@ -78,14 +81,19 @@ review. You can also [ask for it in your own words](ask.md#setting-fallbacks-by-
 - `--default` also makes it the default list. `--use-default` gives a
   coordinator the default list again; its own file stays, unused.
 - A step without `permission=` gets the permission the coordinator has now, but
-  never more than the list it replaces allowed: a step that was in the list
-  keeps to its own permission, a new one to the lowest in the list, and lanes
-  to what lanes had. The review says when that is lower than the coordinator
-  has now. Without a list, a step gets what the coordinator has now. More is
-  saved only when you choose it with `permission=`, which also covers the lanes
-  of that step, and the review names it. The default list follows the same
-  rule, and `--use-default` is refused when the default list allows more than
-  the coordinator's own list did. A
+  never more than the list it replaces allowed. The same model on the same
+  account, started the same way, is the same step and keeps the permission it
+  has, also when its effort changes. A new step gets at most the lowest in the
+  list, and its lanes at most what lanes had. The review says when that is lower
+  than the coordinator has now. Without a list, a step gets what the coordinator
+  has now. More is saved only when you choose it with `permission=`, which also
+  covers the lanes of that step. Full permission is always named in the review.
+  The default list follows the same rule. `--use-default` is refused when the
+  default list allows more than the coordinator has now or than its own list
+  did; give it those steps as a list of its own instead.
+- When a step that may only read (Claude Code `plan`, Codex `read-only`) leaves
+  the list, a new step is refused until you choose its permission, unless the
+  coordinator has that setting itself. A
   headless step with permission settings of its own that are none of the three
   keeps them. A permission that the step's own `extra_args` override is refused,
   and the argument is named. If the current one cannot be read, a step that needs it is
@@ -100,13 +108,17 @@ review. You can also [ask for it in your own words](ask.md#setting-fallbacks-by-
   step that was in the list keeps its own; without a list a step gets what the
   coordinator has. The review says when a step ends up with less than the
   coordinator. `network=on|off` and `folders=coordinator|none` choose for one
-  step. Settings in `extra_args` count too. When those name a settings file or a
-  profile that the list it had did not, the step is refused until you choose the
-  coordinator's folders for it. The default list cannot hold either, and
+  step. Settings in `extra_args` count too. The default list cannot hold either, and
   `--use-default` is refused when it would open more than its own list did.
+- A new headless step gets the coordinator's `extra_args`, except those that may
+  allow more than the list it had, such as `--allowedTools`, a settings
+  file or a profile, and those
+  Looptender does not know. The review names what is left out. Add it to the
+  list's file yourself if the step needs it.
 - When a coordinator does not get a step of the default list, its row names the
   step and says why.
-- The same conversation keeps its provider and permission. Another provider
+- The same conversation keeps its provider and permission, and the review says
+  so when that is more than the list had. Another provider
   needs a new conversation, and saving allows that for the coordinator.
 - A headless step works in a session of its own, starting from a brief.
 - At a step in the same conversation, lanes stay where they are. When the

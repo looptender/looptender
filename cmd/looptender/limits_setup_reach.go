@@ -18,38 +18,147 @@ const (
 
 type limitsArg struct {
 	name     string
+	flag     string
 	values   []string
 	from, to int
 }
 
-var limitsArgNames = map[string]string{"--config": "-c", "--sandbox": "-s", "--profile": "-p", "--add-dir": "--add-dir", "--settings": "--settings", "-c": "-c", "-s": "-s", "-p": "-p"}
+const limitsArgMany = 2
+
+var (
+	limitsArgNames = map[string]string{"--config": "-c", "--sandbox": "-s", "--profile": "-p", "--allowed-tools": "--allowedTools", "--disallowed-tools": "--disallowedTools", "--model": "--model", "-m": "--model"}
+
+	limitsClaudeArgs = map[string]int{
+		"--verbose": 0, "--no-chrome": 0, "--no-session-persistence": 0, "--include-partial-messages": 0, "--include-hook-events": 0, "--disable-slash-commands": 0,
+		"--strict-mcp-config": 0, "--restricted": 0, "--forward-subagent-text": 0, "--exclude-dynamic-system-prompt-sections": 0, "--dangerously-skip-permissions": 0,
+		"--append-system-prompt": 1, "--append-system-prompt-file": 1, "--system-prompt": 1, "--system-prompt-file": 1, "--model": 1, "--fallback-model": 1, "--effort": 1,
+		"--max-budget-usd": 1, "--max-turns": 1, "--output-format": 1, "--input-format": 1, "--json-schema": 1, "--name": 1, "--autocompact": 1, "--permission-mode": 1,
+		"--disallowedTools": limitsArgMany, "--tools": limitsArgMany, "--add-dir": limitsArgMany,
+	}
+	limitsCodexArgs = map[string]int{
+		"--json": 0, "--skip-git-repo-check": 0, "--ephemeral": 0, "--strict-config": 0, "--full-auto": 0, "--yolo": 0, "--dangerously-bypass-approvals-and-sandbox": 0,
+		"--model": 1, "--color": 1, "--output-schema": 1, "-s": 1, "-c": 1, "--add-dir": 1,
+	}
+	limitsCodexSettings = []string{"model", "model_reasoning_effort", "model_reasoning_summary", "model_verbosity", "sandbox_mode", limitsNetworkSetting, limitsFoldersSetting}
+)
 
 func limitsReadArgs(args []string, claude bool) []limitsArg {
+	known := limitsCodexArgs
+	if claude {
+		known = limitsClaudeArgs
+	}
 	out := []limitsArg{}
-	for i := 0; i < len(args); i++ {
+	for i := 0; i < len(args); {
 		item, arg := limitsArg{from: i}, args[i]
 		name, value, joined := strings.Cut(arg, "=")
-		switch {
-		case !claude && len(arg) > 2 && slices.Contains([]string{"-c", "-s", "-p"}, arg[:2]):
-			item.name, item.values = arg[:2], []string{strings.TrimPrefix(arg[2:], "=")}
-		case limitsArgNames[name] == "" || claude && strings.HasPrefix(limitsArgNames[name], "-") && !strings.HasPrefix(limitsArgNames[name], "--"):
-			continue
-		case joined:
-			item.name, item.values = limitsArgNames[name], []string{value}
-		case claude && name == "--add-dir":
-			item.name = name
-			for i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-				i++
-				item.values = append(item.values, args[i])
-			}
-		case i+1 < len(args):
-			i++
-			item.name, item.values = limitsArgNames[name], []string{args[i]}
+		if !claude && len(arg) > 2 && slices.Contains([]string{"-c", "-s", "-p", "-m"}, arg[:2]) {
+			name, value, joined = arg[:2], strings.TrimPrefix(arg[2:], "="), true
 		}
-		item.to = i + 1
+		item.flag, item.name = name, name
+		if same := limitsArgNames[name]; same != "" && !(claude && strings.HasPrefix(name, "--") && !strings.HasPrefix(same, "--")) && !(claude && len(name) == 2) {
+			item.name = same
+		}
+		most, ok := known[item.name]
+		if !ok {
+			most = limitsArgMany
+		}
+		i++
+		switch {
+		case arg == "--":
+			i = len(args)
+		case joined:
+			item.values = []string{value}
+		case most == 1 && i < len(args):
+			item.values = []string{args[i]}
+			i++
+		case most == limitsArgMany:
+			for i < len(args) && !strings.HasPrefix(args[i], "-") {
+				item.values = append(item.values, args[i])
+				i++
+			}
+		}
+		item.to = i
 		out = append(out, item)
 	}
 	return out
+}
+
+func (a limitsArg) opens(claude bool) bool {
+	known := limitsCodexArgs
+	if claude {
+		known = limitsClaudeArgs
+	}
+	if _, ok := known[a.name]; !ok {
+		return true
+	}
+	key, value := a.setting()
+	if a.name != "-c" {
+		return false
+	}
+	return !slices.Contains(limitsCodexSettings, key) || key == limitsFoldersSetting && json.Unmarshal([]byte(value), &[]string{}) != nil
+}
+
+func (a limitsArg) said() string {
+	if key, _ := a.setting(); key != "" {
+		return bbLabel(key, 60)
+	}
+	return bbLabel(a.flag, 40)
+}
+
+func (a limitsArg) same(b limitsArg) bool {
+	return a.name == b.name && slices.Equal(a.values, b.values)
+}
+
+func limitsOpenArgs(a config.Agent) []limitsArg {
+	args, claude := []string{}, a.Claude != nil
+	switch {
+	case claude:
+		args = a.Claude.ExtraArgs
+	case a.Codex != nil:
+		args = a.Codex.ExtraArgs
+	}
+	return slices.DeleteFunc(limitsReadArgs(args, claude), func(arg limitsArg) bool { return !arg.opens(claude) })
+}
+
+func limitsUnlistedArgs(a config.Agent, list []config.Candidate) []limitsArg {
+	same := slices.DeleteFunc(slices.Clone(list), func(x config.Candidate) bool { return x.Adapter != a.Adapter })
+	if len(list) == 0 {
+		return nil
+	}
+	return slices.DeleteFunc(limitsOpenArgs(a), func(arg limitsArg) bool {
+		return len(same) > 0 && !slices.ContainsFunc(same, func(x config.Candidate) bool { return !slices.ContainsFunc(limitsOpenArgs(x.Agent), arg.same) })
+	})
+}
+
+func limitsArgsSaid(args []limitsArg) string {
+	names := []string{}
+	for _, arg := range args {
+		if said := arg.said(); !slices.Contains(names, said) {
+			names = append(names, said)
+		}
+	}
+	return limitsNamesLine(names)
+}
+
+func (c *limitsLoopChange) withoutUnlistedArgs(n int, provider string) *config.Config {
+	own := c.cfg.Loop.Agent
+	left := limitsUnlistedArgs(own, c.candidates())
+	if adapter, _ := bbProbeKind(provider); len(left) == 0 || own.Adapter != adapter {
+		return c.cfg
+	}
+	drop := func(arg limitsArg) bool { return slices.ContainsFunc(left, arg.same) }
+	cfg := *c.cfg
+	if own.Claude != nil {
+		claude := *own.Claude
+		claude.ExtraArgs = limitsWithoutArgs(claude.ExtraArgs, true, drop)
+		cfg.Loop.Claude = &claude
+	} else {
+		codex := *own.Codex
+		codex.ExtraArgs = limitsWithoutArgs(codex.ExtraArgs, false, drop)
+		cfg.Loop.Codex = &codex
+	}
+	c.own = append(c.own, fmt.Sprintf("Step %d leaves out %s from the coordinator's extra_args, because it may allow more than the list it had.", n, limitsArgsSaid(left)))
+	return &cfg
 }
 
 func (a limitsArg) setting() (key, value string) {
@@ -85,7 +194,6 @@ type limitsReach struct {
 	networkKnown bool
 	everywhere   bool
 	folders      []string
-	unread       []string
 }
 
 const (
@@ -101,8 +209,6 @@ func limitsReachOf(a config.Agent) limitsReach {
 		for _, arg := range limitsReadArgs(a.Claude.ExtraArgs, true) {
 			if arg.name == "--add-dir" {
 				r.folders = append(r.folders, arg.values...)
-			} else {
-				r.unread = append(r.unread, arg.name+" "+strings.Join(arg.values, " "))
 			}
 		}
 	case a.Codex != nil:
@@ -120,10 +226,8 @@ func limitsReachOf(a config.Agent) limitsReach {
 			case key == limitsFoldersSetting:
 				roots = nil
 				if json.Unmarshal([]byte(value), &roots) != nil {
-					r.unread = append(r.unread, "-c "+arg.values[0])
+					roots = nil
 				}
-			case arg.name == "-p", key == "profile", key == "default_permissions", key == "sandbox_workspace_write", strings.HasPrefix(key, "permissions"), strings.HasPrefix(key, "profiles"):
-				r.unread = append(r.unread, arg.name+" "+strings.Join(arg.values, " "))
 			}
 		}
 		r.folders = append(roots, added...)
@@ -248,18 +352,8 @@ func (s *limitsSetup) stepReach(c *limitsLoopChange, n int, step limitsSetupStep
 	case found:
 		allowed = limitsLessReach(now, had)
 	}
-	built := limitsReachOf(a)
 	if old != nil && limitsHeadlessPermissionOf(old.Agent) == limitsHeadlessPermissionOf(a) {
 		allowed = had
-	}
-	unread := ""
-	if old == nil && len(built.unread) > 0 && slices.ContainsFunc(list, func(x config.Candidate) bool {
-		return (x.Claude != nil || x.Codex != nil) && !slices.Equal(limitsReachOf(x.Agent).unread, built.unread)
-	}) {
-		unread, _, _ = strings.Cut(built.unread[0], " ")
-		if step.Folders != limitsFoldersCoordinator {
-			return a, fmt.Errorf("the coordinator's extra_args have %s, which may open folders or the network that the list it had did not. Choose the coordinator's folders for this step, or change the list itself", unread)
-		}
 	}
 	want, err := limitsReachPicked(c, step, a, now, allowed)
 	if err != nil {
@@ -279,7 +373,7 @@ func (s *limitsSetup) stepReach(c *limitsLoopChange, n int, step limitsSetupStep
 	if !allowed.networkKnown {
 		more = more || got.network
 	}
-	c.raises = c.raises || more || unread != ""
+	c.raises = c.raises || more
 	switch {
 	case next.Codex == nil:
 	case now.network && !got.network:
@@ -296,7 +390,7 @@ func (s *limitsSetup) stepReach(c *limitsLoopChange, n int, step limitsSetupStep
 		own("Step %d gets none of the coordinator's extra folders%s.", n, as)
 	case len(kept) < len(now.folders):
 		own("Step %d gets %d of the coordinator's %d extra folders%s.", n, len(kept), len(now.folders), as)
-	case unread != "" || slices.ContainsFunc(got.folders, func(f string) bool { return !allowed.holds(f) }):
+	case slices.ContainsFunc(got.folders, func(f string) bool { return !allowed.holds(f) }):
 		own("Step %d gets the coordinator's extra folders, more than the list it had allowed.", n)
 	}
 	return next, nil
@@ -353,17 +447,15 @@ func limitsDefaultReaches(x config.Candidate, old []config.Candidate) string {
 		return "network access"
 	case slices.ContainsFunc(got.folders, func(f string) bool { return !had.holds(f) }):
 		return "extra folders"
-	case len(got.unread) > 0 && slices.ContainsFunc(old, func(o config.Candidate) bool {
-		return (o.Claude != nil || o.Codex != nil) && !slices.Equal(limitsReachOf(o.Agent).unread, got.unread)
-	}):
-		return "settings from the coordinator's extra_args"
+	case len(limitsUnlistedArgs(x.Agent, old)) > 0:
+		return limitsArgsSaid(limitsUnlistedArgs(x.Agent, old)) + " from the coordinator's extra_args"
 	}
 	return ""
 }
 
 func limitsSameReach(a, b config.Agent) bool {
 	one, two := limitsReachOf(a), limitsReachOf(b)
-	return one.network == two.network && one.covers(two) && two.covers(one)
+	return one.network == two.network && one.covers(two) && two.covers(one) && slices.EqualFunc(limitsOpenArgs(a), limitsOpenArgs(b), limitsArg.same)
 }
 
 func limitsDefaultNoReach(n int) string {

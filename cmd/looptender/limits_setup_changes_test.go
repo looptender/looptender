@@ -190,6 +190,22 @@ func TestLimitsReviewNamesAnAccountThatChanges(t *testing.T) {
 	}
 }
 
+func TestLimitsSetupKeepsTheBillingOfAStepOnAnotherAccount(t *testing.T) {
+	w := newLimitsTestWorld(t, limitsTestDefault)
+	catalog, entries := limitsTestCatalog(w)
+	own := strings.Replace(limitsTestHeadlessSteps, "    group: claude-sonnet\n", "    group: claude-sonnet\n    billing: subscription\n    account: "+entries[0].ID+"\n", 1)
+	own = strings.Replace(own, "effort: medium,", "effort: medium, env: {CLAUDE_CONFIG_DIR: "+entries[0].Directory+"},", 1)
+	w.add(t, limitsTestLoop{name: "example-cedar", agent: limitsTestClaudeHeadless, own: own, control: limitsOn()})
+	for _, account := range []string{catalog.Handle(entries[1].ID), limitsUsualAccount} {
+		s := w.setup(limitsSetupRequest{Loops: []string{w.key("example-cedar")}, Steps: []limitsSetupStep{{Provider: "claude-code", Model: "claude-sonnet-5-5", Effort: "medium", Account: account}}}, "claude", "codex")
+		s.catalog = catalog
+		limitsTestSaved(t, limitsMustReview(t, s))
+		if x := w.reload(t, "example-cedar").FallbackSet.Candidates[0]; x.Billing != "subscription" {
+			t.Errorf("billing on %s = %q", account, x.Billing)
+		}
+	}
+}
+
 func TestLimitsSetupAgentsCannotRaiseAStepWithoutAPermissionWord(t *testing.T) {
 	sonnet := limitsSetupStep{Provider: "claude-code", Model: "claude-sonnet-5-5", Effort: "low"}
 	review := func(agent bool, permission string) (*limitsTestWorld, *limitsReview) {

@@ -60,7 +60,7 @@ func TestLimitsSetupNeverGivesAStepMoreThanTheListItReplaces(t *testing.T) {
 		}
 	}
 	for _, a := range p.Allows {
-		if a.Code == "full_permission" && a.Title != "Full permission stays for example-none:" {
+		if a.Code == "full_permission" && a.Title != "Full permission for example-none:" {
 			t.Errorf("allows = %+v", a)
 		}
 	}
@@ -97,7 +97,8 @@ func TestLimitsSetupTakesTheLowestPermissionOfTheListItReplaces(t *testing.T) {
 	}{
 		"a step it had keeps its own":   {limitsPermissionFull, known, limitsPermissionFull},
 		"a new one takes the lowest":    {limitsPermissionFull, added, limitsPermissionAuto},
-		"never more than it has now":    {limitsPermissionEdit, known, limitsPermissionEdit},
+		"also when there is less now":   {limitsPermissionEdit, known, limitsPermissionFull},
+		"a new one never gets more":     {limitsPermissionEdit, added, limitsPermissionEdit},
 		"more only when a person chose": {limitsPermissionFull, chosen, limitsPermissionFull},
 	} {
 		w := newLimitsTestWorld(t, limitsTestDefault)
@@ -146,7 +147,7 @@ func TestLimitsSetupHeadlessStepsKeepTheLimitOfTheirList(t *testing.T) {
 	onlyPlan := limitsTestThree[:strings.Index(limitsTestThree, "  - id: codex\n")]
 	for name, tt := range map[string]struct{ agent, own, want, refuse string }{
 		"full now, a list that edits files": {full, limitsTestHeadlessSteps, "acceptEdits", ""},
-		"a list that cannot be read":        {full, onlyPlan, "", "the permission the steps it replaces had could not be read"},
+		"a list that cannot be read":        {full, onlyPlan, "", "a step that leaves the list may only read, so choose a permission for this step"},
 		"both the same setting":             {plan, onlyPlan, "plan", ""},
 		"its own cannot be compared":        {plan, limitsTestHeadlessSteps, "", "could not be compared with the list it had"},
 	} {
@@ -174,7 +175,7 @@ func TestLimitsSetupDefaultListKeepsItsPermission(t *testing.T) {
 		want       string
 	}{
 		"never more than it had":     {limitsPermissionEdit, limitsPermissionFull, true, limitsPermissionEdit},
-		"never more than there is":   {limitsPermissionFull, limitsPermissionAuto, true, limitsPermissionAuto},
+		"a saved step keeps its own": {limitsPermissionFull, limitsPermissionAuto, true, limitsPermissionFull},
 		"as it was without a reader": {limitsPermissionAuto, limitsPermissionFull, false, limitsPermissionAuto},
 	} {
 		w := newLimitsTestWorld(t, strings.Replace(limitsTestDefault, "permission_mode: accept-edits", "permission_mode: "+tt.saved, 1))

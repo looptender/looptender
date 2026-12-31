@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/bb"
@@ -84,9 +85,9 @@ func limitsLower(a, b string) string {
 func limitsSettingsOf(a, own config.Agent) bool {
 	switch {
 	case a.Claude != nil && own.Claude != nil:
-		return a.Claude.PermissionMode == own.Claude.PermissionMode && slices.Equal(a.Claude.ExtraArgs, own.Claude.ExtraArgs)
+		return claudePermissionMode(*a.Claude) == claudePermissionMode(*own.Claude)
 	case a.Codex != nil && own.Codex != nil:
-		return a.Codex.Sandbox == own.Codex.Sandbox && slices.Equal(a.Codex.ExtraArgs, own.Codex.ExtraArgs)
+		return limitsCodexSandbox(*a.Codex) == limitsCodexSandbox(*own.Codex)
 	}
 	return false
 }
@@ -118,7 +119,36 @@ func limitsHad(l config.Loop, list []config.Candidate) limitsHadPermission {
 	return had
 }
 
-func (s *limitsSetup) stepPermission(c *limitsLoopChange, n int, step limitsSetupStep, kind string, old *config.Candidate) (mode, lanes string, err error) {
+func limitsOnlyReads(a config.Agent) bool {
+	return a.Claude != nil && claudePermissionMode(*a.Claude) == "plan" || a.Codex != nil && limitsPermissionWord(a) == "" && limitsCodexSandbox(*a.Codex) == "read-only"
+}
+
+func (c *limitsLoopChange) leaving(planned []limitsPlanned, kindOf func(limitsSetupStep) (string, error)) []config.Candidate {
+	return slices.DeleteFunc(slices.Clone(c.candidates()), func(x config.Candidate) bool {
+		return slices.ContainsFunc(planned, func(p limitsPlanned) bool {
+			kind, err := kindOf(p.step)
+			return p.from == x.ID || p.from == "" && err == nil && kind == limitsKind(x.Agent, c.cfg.Loop.Agent) && p.step.Provider == x.Provider && strings.EqualFold(p.step.Model, x.Model())
+		})
+	})
+}
+
+func (s *limitsSetup) picksMore(c *limitsLoopChange, step limitsSetupStep, kind string) bool {
+	picked, own, notes := step.Permission, slices.Clone(c.own), slices.Clone(c.notes)
+	step.Permission = ""
+	most, _, err := s.stepPermission(c, 0, step, kind, nil, false)
+	c.own, c.notes = own, notes
+	return err != nil || config.PermissionRank(picked) > config.PermissionRank(most)
+}
+
+func (s *limitsSetup) stepPermission(c *limitsLoopChange, n int, step limitsSetupStep, kind string, old *config.Candidate, moved bool) (mode, lanes string, err error) {
+	if old != nil && !moved && step.Permission == "" && kind != limitsKindSame {
+		if mode = limitsPermissionWord(old.Agent); mode != "" {
+			if now := s.permissionNow(c); config.PermissionRank(now) > config.PermissionRank(mode) {
+				c.own = append(c.own, fmt.Sprintf("Step %d gets %s, as in the list it had. The coordinator has %s now.", n, limitsPermissionSaid[mode], limitsPermissionSaid[now]))
+			}
+			return mode, limitsLower(mode, limitsHad(c.cfg.Loop, []config.Candidate{*old}).lanes), nil
+		}
+	}
 	if mode, err = s.usualPermission(c, step, kind); err != nil || kind == limitsKindSame {
 		return mode, mode, err
 	}
@@ -135,8 +165,12 @@ func (s *limitsSetup) stepPermission(c *limitsLoopChange, n int, step limitsSetu
 	}
 	had := limitsHad(c.cfg.Loop, list)
 	switch {
+	case old == nil && slices.ContainsFunc(c.left, func(x config.Candidate) bool {
+		return limitsOnlyReads(x.Agent) && !limitsSettingsOf(x.Agent, c.cfg.Loop.Agent)
+	}):
+		return "", "", errors.New("a step that leaves the list may only read, so choose a permission for this step")
 	case had.unread:
-		return "", "", errors.New("the permission the steps it replaces had could not be read, so choose one for this step")
+		return "", "", errors.New("the permission of the steps in its list could not be read, so choose one for this step")
 	case mode == "" && had.step != "":
 		return "", "", errors.New("the permission the coordinator has now could not be compared with the list it had, so choose one for this step")
 	case mode == "":
