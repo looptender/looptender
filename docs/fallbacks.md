@@ -446,6 +446,10 @@ The candidate then receives a brief and becomes the active target. If `loop.hand
 
 In v0.2.0, a candidate that passes its exact probe but then rejects the takeover (its adapter cannot be built, its model cannot be applied, or the brief send fails) is skipped for `errors.backoff`, and for the rest of the error episode after `errors.max_reprompts` rejections. Other candidates keep their own counts. See [rejected takeover briefs](operations.md#rejected-takeover-briefs).
 
+### What counts as a usage limit
+
+Unreleased; offline fixtures only. A limit is read only from structured fields: a known limit code, the agent's own rate-limit category, a blocked limit window, or HTTP 429. Some providers also send 429 for a spent budget, so a 429 beside a code looptender does not know counts only with one of the other signs. Without one the error is `unknown`: it gets the ordinary re-prompts, then the loop holds for a person, and it never moves to another route. A 429 with no code, or with one that says nothing (`unknown`, `api_error`), still counts.
+
 ## Switch in place on the same thread
 
 **Since v0.5.0; offline fixtures with a fake `bb` only, nothing live.** BB 0.38.0 and later can change a thread's model and reasoning level in place: `bb thread update <id> --model <m> --reasoning-level <l>` is sticky and applies from the thread's next turn, within the thread's own provider, and `bb thread show <id> --json` reports what the next turn will use under `executionOptions`. A BB loop therefore has two ways to move to another route BB can run:

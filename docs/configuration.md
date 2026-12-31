@@ -391,7 +391,7 @@ failover (primary, defined agent example-agent): exit code 75 is treated as a ne
 failover (primary, defined agent example-agent): a result whose error.code is "quota_exceeded" is treated as a rate limit and will move work to a fallback
 ```
 
-`keepgoing validate` prints one such line per mapping, for the primary and for each defined fallback, and `doctor` reports them as `agent.<target>.failover` with a warning. Read them when you write a definition. Note that `http_status_field` uses looptender's own table: 429 is a rate limit, 401 an authentication failure, 403 a restriction, 503 and 529 an overloaded provider. A 403 therefore never moves work, whatever `failover_on` lists.
+`keepgoing validate` prints one such line per mapping, for the primary and for each defined fallback, and `doctor` reports them as `agent.<target>.failover` with a warning. Read them when you write a definition. Note that `http_status_field` uses looptender's own table: 429 is a rate limit, 401 an authentication failure, 403 a restriction, 503 and 529 an overloaded provider. A 429 beside a code that neither `classes` nor looptender knows is `unknown` instead, because some providers also send 429 for a spent budget ([more](fallbacks.md#what-counts-as-a-usage-limit)). A 403 therefore never moves work, whatever `failover_on` lists.
 
 ### After a turn that waited on a person
 
