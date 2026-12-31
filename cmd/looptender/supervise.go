@@ -2267,7 +2267,7 @@ func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued
 	var completionDeclaredAt time.Time
 	var saved *savedHold
 	if cmd == "resume" {
-		saved = keptBySavedHold(cfg.Path(), cfg.Loop.Name)
+		saved = keptBySavedHold(cfg.Path(), cfg)
 	}
 	fn := map[string]func(*control.File){
 		"enable":  func(f *control.File) { f.Enabled = true },
@@ -2473,7 +2473,7 @@ func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued
 		noteOwnQuestion(e, cfg, before, f, note)
 	}
 	if saved != nil && selfResumed == "" {
-		if err := liftSavedHolds(e.ctx, cfg.Path(), cfg.Loop.Name); err != nil {
+		if err := liftSavedHolds(e.ctx, cfg.Path(), cfg); err != nil {
 			e.errf("warning: the note of the saved %s could not be removed, so the next resume keeps it too: %v", saved.words(), err)
 		}
 		if f.Stop || f.Paused {

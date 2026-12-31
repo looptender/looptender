@@ -303,7 +303,7 @@ func doctorConfigLocation(r *doctorReport, cfg *config.Config) {
 		where := f.where()
 		r.add(stateFolderCheck, "error", strings.ToUpper(where[:1])+where[1:]+". No check runs anything until this is settled.", f.fix())
 	}
-	notes, err := savedHoldNotes(cfg.Path(), cfg.Loop.Name)
+	notes, err := savedHoldNotes(cfg.Path(), cfg)
 	if err != nil {
 		text := err.Error()
 		r.add(savedHoldCheck, "error", strings.ToUpper(text[:1])+text[1:]+".", "Look at what is there before you move or delete it.")

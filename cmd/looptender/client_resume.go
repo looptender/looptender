@@ -351,7 +351,7 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 		if err == nil || errors.Is(err, errControlHistory) {
 			recordRegistration(entry.StateDir, entry.ID)
 			recordQuestionEnded(entry.StateDir, endedQuestion)
-			_ = liftSavedHolds(ctx, entry.ConfigPath, entry.Loop)
+			_ = liftSavedHolds(ctx, entry.ConfigPath, cfg)
 		}
 		if err != nil && !errors.Is(err, errControlHistory) {
 			return err

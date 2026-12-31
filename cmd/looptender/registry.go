@@ -120,7 +120,7 @@ func registryCommand(e env, args []string) int {
 		}
 		recordRegistrationInExistingGraph(entry.StateDir, entry.ID)
 		output.Entries = append(output.Entries, registrySummary{ID: entry.ID, Loop: entry.Loop})
-		notes, err := savedHoldNotes(path, cfg.Loop.Name)
+		notes, err := savedHoldNotes(path, cfg)
 		if err != nil {
 			notes = []string{err.Error()}
 		}

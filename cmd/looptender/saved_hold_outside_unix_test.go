@@ -300,7 +300,7 @@ func TestASavedStopThatCannotBeReadHoldsTheLoopsItMayBeFor(t *testing.T) {
 		t.Fatal(out, errs)
 	}
 	refused(moved, "tick")
-	if _, _, err := holdsFor(other.cfg, "example-other"); err != nil {
+	if _, _, err := holdsFor(other.cfg, mustLoad(t, other.cfg)); err != nil {
 		t.Errorf("the file of a registered loop holds one of another name: %v", err)
 	}
 	_, text := moved.stop("tick")
@@ -311,8 +311,131 @@ func TestASavedStopThatCannotBeReadHoldsTheLoopsItMayBeFor(t *testing.T) {
 	if out, err := exec.Command("sh", "-c", strings.TrimSpace(strings.SplitN(text[at:], "\n", 2)[0])).CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
-	if found, _, err := holdsFor(moved.cfg, "example-loop"); err != nil || len(found) != 0 {
+	if found, _, err := holdsFor(moved.cfg, mustLoad(t, moved.cfg)); err != nil || len(found) != 0 {
 		t.Errorf("still held after the printed command: %+v %v", found, err)
+	}
+}
+
+func stoppedOutside(t *testing.T, r *runningTurn) {
+	t.Helper()
+	open := shutControls(t, r.dir, "locked by another process")
+	code, text := r.stop("stop")
+	open()
+	if h, _, err := loadSavedHold(r.cfg); code != exitOK || err != nil || h == nil || !h.Stop {
+		t.Fatalf("%d %s %+v %v", code, text, h, err)
+	}
+}
+
+func TestASavedStopHoldsACopyThatChecksAfterTheFirstPathWasResumed(t *testing.T) {
+	for _, first := range []string{"settled", "resumed"} {
+		t.Run(first, func(t *testing.T) {
+			r := newRunningTurn(t, state.Primary, codexStandIn)
+			r.kill(t)
+			stoppedOutside(t, r)
+			moved := copyOfLoop(t, r, "example-loop")
+			if code, text := r.stop("tick"); code != exitOK || !holdsOf(t, r.dir).Stop {
+				t.Fatalf("%d %s", code, text)
+			}
+			if first == "resumed" {
+				if code, text := r.stop("resume"); code != exitOK || !holdsOf(t, r.dir).Supervising() {
+					t.Fatalf("%d %s", code, text)
+				}
+				if found, _, err := holdsFor(r.cfg, mustLoad(t, r.cfg)); err != nil || len(found) != 0 {
+					t.Errorf("the resumed loop is still held: %+v %v", found, err)
+				}
+			}
+			before := startsOf(t, moved)
+			if code, text := moved.stop("tick"); code != exitOK || !holdsOf(t, moved.dir).Stop || startsOf(t, moved) != before {
+				t.Errorf("%d %s", code, text)
+			}
+			if code, text := moved.stop("resume"); code != exitOK || !holdsOf(t, moved.dir).Supervising() {
+				t.Errorf("%d %s", code, text)
+			}
+			if err := overlaySavedHold(mustLoad(t, moved.cfg))(&control.File{}); err != nil {
+				t.Error(err)
+			}
+			if stopIsSaved(mustLoad(t, moved.cfg)) {
+				t.Error("held again after its resume")
+			}
+		})
+	}
+}
+
+func movedLoop(t *testing.T, r *runningTurn, name string) *runningTurn {
+	t.Helper()
+	root, err := canonicalFuturePath(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	to := filepath.Join(root, "project")
+	if err := os.Rename(filepath.Dir(r.cfg), to); err != nil {
+		t.Fatal(err)
+	}
+	again, beside := *r, *r.fixture
+	again.fixture = &beside
+	again.cfg = filepath.Join(to, filepath.Base(r.cfg))
+	again.dir = filepath.Join(to, filepath.Base(r.dir))
+	raw, err := os.ReadFile(again.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, again.cfg, strings.Replace(string(raw), "name: example-loop", "name: "+name, 1), 0o600)
+	nameStateDir(t, again.cfg, again.dir)
+	return &again
+}
+
+func TestASavedStopHoldsALoopThatWasMovedAndRenamed(t *testing.T) {
+	r := newRunningTurn(t, state.Primary, codexStandIn)
+	r.kill(t)
+	if filepath.Dir(r.dir) != filepath.Dir(r.cfg) {
+		t.Fatalf("%s is not beside %s", r.dir, r.cfg)
+	}
+	stoppedOutside(t, r)
+	moved := movedLoop(t, r, "example-renamed")
+	if _, text := moved.stop("status"); !strings.Contains(text, "whose loop was named example-loop and had the same state folder") {
+		t.Error(text)
+	}
+	before := startsOf(t, moved)
+	if code, text := moved.stop("tick"); !holdsOf(t, moved.dir).Stop || startsOf(t, moved) != before {
+		t.Errorf("%d %s", code, text)
+	}
+}
+
+func TestALoopMovedAfterItsResumeIsNotHeldAgain(t *testing.T) {
+	r := newRunningTurn(t, state.Primary, codexStandIn)
+	r.kill(t)
+	stoppedOutside(t, r)
+	r.stop("tick")
+	if code, text := r.stop("resume"); code != exitOK {
+		t.Fatalf("%d %s", code, text)
+	}
+	moved := movedLoop(t, r, "example-loop")
+	if found, _, err := holdsFor(moved.cfg, mustLoad(t, moved.cfg)); err != nil || len(found) != 0 {
+		t.Errorf("%+v %v", found, err)
+	}
+}
+
+func TestAClientStopIsKeptUnderTheNameTheConfigurationHasNow(t *testing.T) {
+	r := newRunningTurn(t, state.Primary, codexStandIn)
+	r.kill(t)
+	raw, err := os.ReadFile(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, r.cfg, strings.Replace(string(raw), "name: example-loop", "name: example-renamed", 1), 0o600)
+	open := shutControls(t, r.dir, "locked by another process")
+	code, out, text := runArgs("client", "stop", "--id", registeredID(t, r.reg), "--directory", r.reg, "--json")
+	text += out
+	open()
+	h, _, err := loadSavedHold(r.cfg)
+	if err != nil || h == nil || !h.named("example-renamed") || !h.named("example-loop") {
+		t.Fatalf("%d %s %+v %v", code, text, h, err)
+	}
+	for _, name := range []string{"example-loop", "example-renamed"} {
+		at := copyOfLoop(t, r, name)
+		if found, _, err := holdsFor(at.cfg, mustLoad(t, at.cfg)); err != nil || len(found) != 1 {
+			t.Errorf("%s: %+v %v", name, found, err)
+		}
 	}
 }
 
@@ -320,7 +443,7 @@ func TestASavedStopLeavesALoopOfAnotherNameAlone(t *testing.T) {
 	r, _ := loopBelowALink(t)
 	r.stop("stop")
 	other := copyOfLoop(t, r, "example-other")
-	if found, _, err := holdsFor(other.cfg, "example-other"); err != nil || len(found) != 0 {
+	if found, _, err := holdsFor(other.cfg, mustLoad(t, other.cfg)); err != nil || len(found) != 0 {
 		t.Errorf("%+v %v", found, err)
 	}
 	if other.stop("tick"); holdsOf(t, other.dir).Stop {
