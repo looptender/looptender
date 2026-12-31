@@ -38,19 +38,8 @@ func (t *tick) recordUnknownError(a adapter.Adapter, agent config.Agent, target 
 }
 
 func unknownErrorKind(agent config.Agent, obs decide.Observation) state.UnknownErrorKind {
-	known := func(name string) string {
-		if name == "unavailable" {
-			return ""
-		}
-		return name
-	}
-	k := state.UnknownErrorKind{App: agent.Adapter, Provider: routeProvider(agent), Type: obs.Unfamiliar.Category, Code: obs.Unfamiliar.Code, ExitCode: obs.Evidence.ExitCode}
-	if k.Type == "" {
-		k.Type = known(obs.Evidence.Category)
-	}
-	if k.Code == "" {
-		k.Code = known(obs.Evidence.Code)
-	}
+	said := errorSaid(obs)
+	k := state.UnknownErrorKind{App: agent.Adapter, Provider: routeProvider(agent), Type: said.Category, Code: said.Code, ExitCode: obs.Evidence.ExitCode}
 	if obs.Evidence.HTTPStatus != nil {
 		k.HTTPStatus = *obs.Evidence.HTTPStatus
 	}
