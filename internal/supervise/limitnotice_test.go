@@ -36,7 +36,7 @@ func TestAPersonIsToldAtOnceWhenNoRouteIsLeft(t *testing.T) {
 		t.Fatalf("%d notices, %s, %d sends", len(got), w.reportTypes(), len(p.sent))
 	}
 	reset := t0.Add(3 * time.Hour)
-	for _, want := range []string{"at a usage limit and no other route can take over", "off for this error", "to reset in about 3h0m0s (" + reset.UTC().Format("2006-01-02 15:04") + " UTC) and tries again then"} {
+	for _, want := range []string{"at a usage limit and no other route can take over", "off for this error", "to reset in about 3 hours (" + reset.UTC().Format("2006-01-02 15:04") + " UTC) and tries again then"} {
 		if !strings.Contains(got[0].Text, want) {
 			t.Errorf("%q lacks %q", got[0].Text, want)
 		}
@@ -69,7 +69,7 @@ func TestAWaitWithNoResetIsToldAtItsStartAndAgainAfterTheLongerWait(t *testing.T
 	since := long[0].Data["waitingSince"].(time.Time)
 	next := start[0].Data["tryAgainAt"].(time.Time)
 	if !start[0].At.Equal(since) || !next.Equal(since.Add(30*time.Minute)) || start[0].Data["resetsAt"] != nil ||
-		!strings.Contains(start[0].Text, "reported no reset time") || !strings.Contains(start[0].Text, "in about 30m0s") || !strings.Contains(start[0].Text, "no other route is ready") {
+		!strings.Contains(start[0].Text, "reported no reset time") || !strings.Contains(start[0].Text, "in about 30 minutes (") || !strings.Contains(start[0].Text, "no other route is ready") {
 		t.Fatalf("since %s: %+v", since, start[0])
 	}
 }
@@ -181,5 +181,34 @@ func TestNoStartNoticeWhenItMayNotOrCannotBeTold(t *testing.T) {
 	}
 	if n, err := state.LoadLimitNotice(w.dir); n != nil || err != nil {
 		t.Fatalf("a dry run saved %+v %v", n, err)
+	}
+}
+
+func TestAWaitIsToldInHoursAndMinutes(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		3 * time.Hour:                   "3 hours",
+		30 * time.Minute:                "30 minutes",
+		2*time.Hour + 15*time.Minute:    "2 hours 15 minutes",
+		time.Hour:                       "1 hour",
+		time.Hour + time.Minute:         "1 hour 1 minute",
+		time.Minute:                     "1 minute",
+		10 * time.Second:                "1 minute",
+		59*time.Minute + 40*time.Second: "1 hour",
+		50 * time.Hour:                  "50 hours",
+	} {
+		if got := spanWords(d); got != want {
+			t.Errorf("%s: %q, want %q", d, got, want)
+		}
+	}
+}
+
+func TestAWaitWithNoKnownTimeNamesNone(t *testing.T) {
+	w, _ := limitWaitWorld(t, 3*time.Hour)
+	tk := &tick{loop: w.cfg.Loop, now: t0}
+	text, data := tk.limitWaitBegan(state.Primary, decide.WaitFailoverDisabled, decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit})
+	_, reset := data["resetsAt"]
+	_, again := data["tryAgainAt"]
+	if reset || again || strings.Contains(text, "0001") || strings.Contains(text, "in about") || !strings.Contains(text, "The provider reported no reset time. Looptender waits for the limit to end and tries again then.") {
+		t.Fatalf("%q %+v", text, data)
 	}
 }

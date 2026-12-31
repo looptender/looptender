@@ -2,6 +2,7 @@ package supervise
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -88,16 +89,39 @@ func (t *tick) limitWaitBegan(target string, kind decide.LimitWait, obs decide.O
 	tryAt := obs.ResetsAt
 	if w := t.st.StepWait; t.stepWait && w != nil {
 		tryAt = w.NextTry(t.returnPolicy())
-		text += fmt.Sprintf("The provider reported no reset time. Looptender tries this route again in about %s (%s), then less often, and checks the other routes too.", tryAt.Sub(t.now).Round(time.Minute), clockUTC(tryAt))
+		text += fmt.Sprintf("The provider reported no reset time. Looptender tries this route again in about %s (%s), then less often, and checks the other routes too.", spanWords(tryAt.Sub(t.now)), clockUTC(tryAt))
 	} else {
-		data["resetsAt"] = tryAt.UTC()
-		text += fmt.Sprintf("Looptender waits for the limit to reset in about %s (%s) and tries again then.", tryAt.Sub(t.now).Round(time.Minute), clockUTC(tryAt))
+		if tryAt.IsZero() {
+			text += "The provider reported no reset time. Looptender waits for the limit to end and tries again then."
+		} else {
+			data["resetsAt"] = tryAt.UTC()
+			text += fmt.Sprintf("Looptender waits for the limit to reset in about %s (%s) and tries again then.", spanWords(tryAt.Sub(t.now)), clockUTC(tryAt))
+		}
 		if cause == decide.WaitNoFallback && other {
 			text += " If another route is ready before that, the loop moves to it."
 		}
 	}
-	data["tryAgainAt"] = tryAt.UTC()
+	if !tryAt.IsZero() {
+		data["tryAgainAt"] = tryAt.UTC()
+	}
 	return text + " You need not do anything.", data
+}
+
+func spanWords(d time.Duration) string {
+	minutes := max(int(d.Round(time.Minute)/time.Minute), 1)
+	words := []string{}
+	for _, part := range []struct {
+		n    int
+		unit string
+	}{{minutes / 60, "hour"}, {minutes % 60, "minute"}} {
+		switch {
+		case part.n == 1:
+			words = append(words, "1 "+part.unit)
+		case part.n > 1:
+			words = append(words, fmt.Sprintf("%d %ss", part.n, part.unit))
+		}
+	}
+	return strings.Join(words, " ")
 }
 
 func clockUTC(at time.Time) string { return at.UTC().Format("2006-01-02 15:04 UTC") }
