@@ -3117,13 +3117,13 @@ func (t *tick) sendAllowanceFailure(err error) error {
 	return t.act(nil, d)
 }
 
-func (t *tick) observeProgress() (state.Progress, error) {
+func (t *tick) savedProgress() (*state.Progress, error) {
 	previous, err := state.LoadProgress(t.loop.StateDir)
 	if err != nil {
-		return state.Progress{}, err
+		return nil, err
 	}
 	if previous != nil && t.now.Before(previous.ObservedAt) {
-		return state.Progress{}, state.ErrProgressLedger
+		return nil, state.ErrProgressLedger
 	}
 	t.progressExisted = previous != nil
 	if previous != nil {
@@ -3134,6 +3134,14 @@ func (t *tick) observeProgress() (state.Progress, error) {
 		previous.ChangedAt = previous.ChangedAt.Add(missed)
 		previous.Held += held
 		t.progressCounted = elapsed - missed - held
+	}
+	return previous, nil
+}
+
+func (t *tick) observeProgress() (state.Progress, error) {
+	previous, err := t.savedProgress()
+	if err != nil {
+		return state.Progress{}, err
 	}
 	repositories := state.ProgressRepositories(t.loop.Progress.Repositories)
 	carried := ""

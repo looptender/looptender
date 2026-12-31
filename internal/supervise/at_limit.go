@@ -23,6 +23,8 @@ const (
 	LimitStopPersonClaim      LimitStop = "person_claim"
 	LimitStopClaimUnusable    LimitStop = "person_claim_unusable"
 	LimitStopSendLimit        LimitStop = "send_limit"
+	LimitStopNoProgress       LimitStop = "no_progress"
+	LimitStopProgressUnknown  LimitStop = "progress_unreadable"
 	LimitStopNewThreadPending LimitStop = "new_thread_pending"
 	LimitStopBudget           LimitStop = "budget"
 	LimitStopProvider         LimitStop = "provider_restricted"
@@ -71,6 +73,7 @@ type LimitOutlook struct {
 	Skipped     map[string]RouteSkip
 	Healthy     []string
 	Meets       bool
+	SkipOnce    bool
 	Checked     map[string]bool
 	NothingMove decide.Decision
 }
@@ -141,7 +144,7 @@ func AtLimit(ctx context.Context, cfg *config.Config, ctl control.File, st state
 	target, agent := t.resolveActive()
 	t.res.Target = target
 	gate := ctl.Gate()
-	out := LimitOutlook{Target: target, Agent: agent, EarlyNext: map[string]string{}, Skipped: map[string]RouteSkip{}, Checked: map[string]bool{}}
+	out := LimitOutlook{Target: target, Agent: agent, SkipOnce: st.SkipHandoffOnce, EarlyNext: map[string]string{}, Skipped: map[string]RouteSkip{}, Checked: map[string]bool{}}
 	in := decide.Input{Obs: obs, Control: gate, InWindow: true, MaxReprompts: t.loop.Errors.MaxReprompts,
 		MaxTokens: t.loop.Limits.MaxTokens, MaxCostEstimate: t.loop.Limits.MaxCostEstimate}
 	if l, ok := state.LoadUsageLedger(t.loop.StateDir); ok {
@@ -175,7 +178,7 @@ func AtLimit(ctx context.Context, cfg *config.Config, ctl control.File, st state
 	in.Failover = t.failoverInput(obs, summary)
 	in.MeteredTurn, in.MeteredMove = t.meteredGate(target), t.meteredMove(summary)
 
-	if out.Stop, out.Decision = t.limitGate(in); out.Stop != "" {
+	if out.Stop, out.Decision = t.limitGate(in, target, agent); out.Stop != "" {
 		return out, nil
 	}
 	out.Decision = t.decide("at_limit", in)
@@ -217,7 +220,7 @@ func (t *tick) firstUnskipped(from string, summary health.Summary, reason string
 	return ""
 }
 
-func (t *tick) limitGate(in decide.Input) (LimitStop, decide.Decision) {
+func (t *tick) limitGate(in decide.Input, target string, agent config.Agent) (LimitStop, decide.Decision) {
 	c := in.Control
 	if c.Stop || !c.Enabled || c.Paused || c.AwaitingUser || c.Completed {
 		return LimitStopControl, t.decide("at_limit", in)
@@ -236,10 +239,38 @@ func (t *tick) limitGate(in decide.Input) (LimitStop, decide.Decision) {
 		in.SendLimitReached = errors.Is(err, state.ErrSendLimit)
 		return LimitStopSendLimit, t.decide("at_limit", in)
 	}
+	reached, err := t.savedNoProgress(target, agent)
+	if err != nil {
+		return LimitStopProgressUnknown, decide.Decision{Action: decide.None}
+	}
+	if reached {
+		in.NoProgressReached, in.LanesTracked = true, t.loop.Progress.Lanes
+		return LimitStopNoProgress, t.decide("at_limit", in)
+	}
 	if t.st.NewThreadIntent != nil {
 		return LimitStopNewThreadPending, decide.Decision{Action: decide.AwaitUser, Reason: unsettledReason(t.st.NewThreadIntent)}
 	}
 	return "", decide.Decision{}
+}
+
+func (t *tick) savedNoProgress(target string, agent config.Agent) (bool, error) {
+	timeout := t.loop.Limits.NoProgressTimeout.Duration
+	if timeout <= 0 {
+		return false, nil
+	}
+	p, err := t.savedProgress()
+	if err != nil || p == nil || !p.Reached(t.now, timeout) {
+		return false, err
+	}
+	if !t.loop.Progress.Lanes {
+		return true, nil
+	}
+	lp, err := state.LoadLaneProgress(t.loop.StateDir)
+	if err != nil || lp == nil || !lp.Fresh(t.laneFreshness(target, agent)) {
+		return true, nil
+	}
+	_, extended := t.extendForLanes(*p, *lp, timeout)
+	return !extended, nil
 }
 
 func limitStopOf(in decide.Input, d decide.Decision) LimitStop {

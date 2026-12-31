@@ -78,6 +78,7 @@ const (
 	limitsGapRefusal       = "refusal_open"
 	limitsGapAllowance     = "allowance_spent"
 	limitsWhyResetSoon     = "reset_soon"
+	limitsWhySkipOnce      = "skip_once"
 	limitsWhySpend         = "spend"
 	limitsPlanTime         = 20 * time.Second
 	limitsAccountChosenBB  = "chosen by BB"
@@ -92,6 +93,8 @@ var limitsGapCodes = []string{
 	limitsGapAccountHeld, limitsGapPayPerUse, limitsGapSameLimit, limitsGapNotAllowed, limitsGapNotUsable, limitsGapCheckFailed, limitsGapNeverChecked, limitsGapCheckOld, limitsGapOneAccount, limitsGapLanes,
 }
 
+const limitsBasisText = "This is what is known now. The check at the limit decides: it tries a step once more before moving to it, and goes on to the next one if that fails."
+
 type limitsPlan struct {
 	SchemaVersion int             `json:"schemaVersion"`
 	ReadAt        time.Time       `json:"readAt"`
@@ -100,6 +103,7 @@ type limitsPlan struct {
 	Complete      bool            `json:"complete"`
 	Problem       string          `json:"problem,omitempty"`
 	Summary       string          `json:"summary"`
+	Basis         string          `json:"basis"`
 	NotShown      limitsNotShown  `json:"notShown"`
 	Loops         []limitPlanLoop `json:"loops"`
 }
@@ -337,7 +341,7 @@ func buildLimitsPlan(ctx context.Context, o limitsPlanOptions) (limitsPlan, erro
 	}
 	ctx, cancel := context.WithTimeout(ctx, limitsPlanTime)
 	defer cancel()
-	out := limitsPlan{SchemaVersion: limitsPlanSchemaVersion, ReadAt: o.now, Identifiers: o.identifiers, Complete: true, NotShown: limitsNotShown{Loops: []limitsNotRead{}}, Loops: []limitPlanLoop{}}
+	out := limitsPlan{SchemaVersion: limitsPlanSchemaVersion, ReadAt: o.now, Identifiers: o.identifiers, Complete: true, Basis: limitsBasisText, NotShown: limitsNotShown{Loops: []limitsNotRead{}}, Loops: []limitPlanLoop{}}
 	dir, err := registryDirectory(o.directory)
 	if err != nil {
 		return out, err
@@ -1087,6 +1091,8 @@ func (w *limitsPlanWorld) readiness(x limitPlanFacts, row limitPlanRow, s limitP
 		return limitPlanLine{limitsReasonPassed, "Paid by use, so it is not checked on a schedule. Nothing moves to it now."}
 	case x.next.Kind != decide.AtLimitNext:
 		return limitPlanLine{limitsReasonPassed, "Its last check passed " + dockAgo(now, *s.Check.At) + ", but nothing moves to it now."}
+	case x.st.ExactCut[c.ID] > 0 && x.next.Route.ID != c.ID:
+		return limitPlanLine{limitsReasonReady, "Ready, but its last check was cut short, so a step whose check was not is tried first."}
 	case !x.reg.Healthy(c.ID, now, ttl):
 		return limitPlanLine{limitsReasonMetered, "Ready. It is paid by use, so it is not checked on a schedule."}
 	}
@@ -1265,7 +1271,11 @@ var limitsPassedOverWhy = map[string]string{
 func limitsPassedOver(steps []limitPlanStep, next int) string {
 	var out []string
 	for _, s := range steps {
-		if s.Rank < next && !s.Ready {
+		switch {
+		case s.Rank >= next:
+		case s.Ready:
+			out = append(out, fmt.Sprintf("step %d is tried later (its last check was cut short)", s.Rank))
+		default:
 			out = append(out, fmt.Sprintf("step %d is skipped (%s)", s.Rank, firstNonEmptyText(limitsPassedOverWhy[s.Reason.Code], "not ready")))
 		}
 	}

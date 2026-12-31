@@ -9,6 +9,7 @@
   },
   "complete": true,
   "summary": "9 coordinators; 4 would carry on at a limit now, and 6 have something to fix or know.",
+  "basis": "This is what is known now. The check at the limit decides: it tries a step once more before moving to it, and goes on to the next one if that fails.",
   "notShown": {
     "archived": 0,
     "off": 0,
