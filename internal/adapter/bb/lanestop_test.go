@@ -92,8 +92,8 @@ func TestLaneChildrenVerifiesEachChild(t *testing.T) {
 
 func TestStopLane(t *testing.T) {
 	a, calls := fakeLanes(t, map[string]string{
-		"thread stop thr_lane_a --json":           `{"ok":true}`,
-		"thread stop thr_lane_b --json":           `{"ok":false,"error":{"code":"thread_host_offline","message":"PRIVATE"}}`,
+		"thread stop thr_lane_a --json": `{"ok":true}`,
+		"thread stop thr_lane_b --json": `{"ok":false,"error":{"code":"thread_host_offline","message":"PRIVATE"}}`,
 	})
 	ctx := context.Background()
 	if err := a.StopLane(ctx, "thr_lane_a"); err != nil {
