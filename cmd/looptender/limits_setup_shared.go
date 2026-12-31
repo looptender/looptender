@@ -175,7 +175,7 @@ func (s *limitsSetup) saveTogether(group []*limitsLoopChange, defaultSaved bool)
 			return all(limitsRefused, "A check of "+it+" is running. Nothing was saved for "+it+"; try again in a moment.")
 		}
 		if err != nil {
-			return all(limitsRefused, "It could not be locked, so nothing was saved for "+it+".")
+			return all(limitsRefused, "It could not be locked, so nothing was saved for "+it+". Check it with looptender doctor, then try again.")
 		}
 		defer held.Release()
 	}
@@ -196,7 +196,7 @@ func (s *limitsSetup) saveTogether(group []*limitsLoopChange, defaultSaved bool)
 		}
 		if text, outcome := limitsWrite(&change); outcome != limitsSaved {
 			if i == 0 && len(group) > 1 && outcome == limitsRefused {
-				return all(limitsRefused, "The shared list could not be written. Nothing was saved for "+it+".")
+				return all(limitsRefused, "The shared list could not be written. Nothing was saved for "+it+". Check that its file can be written, then review again.")
 			}
 			if i > 0 {
 				outcome, text = limitsUnknown, "Its steps were saved with the shared list, but moving at a usage limit could not be turned on. Look at it before trying again."
@@ -302,7 +302,7 @@ func (r *limitsReview) save(source string) ([]limitsResult, bool) {
 	for _, c := range r.loops {
 		res, done := results[c]
 		if !done {
-			res = limitsResult{Outcome: limitsRefused, Text: "Not saved, because the default list could not be saved."}
+			res = limitsResult{Outcome: limitsRefused, Text: "Not saved, because the default list could not be saved. Review again."}
 			if c.Change == limitsRefused {
 				res.Text = c.Text
 			}

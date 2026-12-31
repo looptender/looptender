@@ -210,7 +210,7 @@ func (c *panelChanges) serveLimitsSetupRead(w http.ResponseWriter, r *http.Reque
 	}
 	out, err := s.read(r.Context(), limitsPlanOptions{directory: c.registry, accountsDir: accountsDir, routerDir: routerDir, now: s.now, staleAfter: stale}, identifiers, &c.limitModels)
 	if err != nil {
-		limitsError(w, http.StatusServiceUnavailable, "unavailable", "The fallbacks cannot be read now.")
+		limitsError(w, http.StatusServiceUnavailable, "unavailable", "The fallbacks cannot be read now. Try again in a moment.")
 		return
 	}
 	studioAskJSON(w, http.StatusOK, out)
