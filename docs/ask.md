@@ -130,19 +130,31 @@ The model only copies your words into a small form. Looptender does the rest:
   you typed in this conversation, a choice Looptender offered, or part of the
   last form. Otherwise the whole form is dropped and the answer says so. Text
   from a loop's title, a memory record or a report cannot fill it.
+- **The whole list, or one change.** "Go to Opus, then Codex" is a new list, and
+  the answer names every step that goes. "Add Haiku as the last step", "use
+  Sonnet before Codex" and "take Codex out" change the list each coordinator has
+  now; its other steps stay as they are, and the answer shows the list each one
+  ends up with.
 - **Which coordinators.** "Active" ticks those that are working, idle or
   waiting for a limit. Held, paused, stopped and unknown ones are listed and
   not ticked, and the reason is next to them. A session Looptender only
   watches cannot be ticked. "All coordinators" means the
   same. "All", "all loops" or "everything" also ticks loops that are not
-  coordinators; those are always listed under their own heading.
+  coordinators; those are always listed under their own heading. Each of these
+  counts only when you typed a word for it. "New coordinators" means the default
+  list, and the answer names who is on it already, because they change too. When
+  you say to leave one out and the form misses it, the form is dropped.
 - **Which model.** A name counts when exactly one model here has every word
-  and number you typed. When several or none fit, the answer asks, with the
-  real choices. It also asks about an effort the model does not list.
+  and number you typed, also those right beside the name: "6.3 Astra" is never
+  taken for 6.2. When several or none fit, the answer asks, with the
+  real choices. It also asks about an effort the model does not list. An effort
+  counts only when it is typed near its model, for all steps, or as a short
+  follow-up.
 - **Already there.** A coordinator that runs a step now keeps it: "Already on
   Opus 5.6, so next is Codex."
 - **Follow-ups.** "Leave Example API out" or "high on lanes" changes the last
-  form. Every answer that changes it is checked again.
+  form. Every answer that changes it is checked again. Ticks you changed in the
+  last answer stay as you left them.
 
 It works without BB. Codex lists its own models. Claude Code does not, so
 Claude names are matched against models used on this device and the ones Ask
@@ -150,8 +162,8 @@ offers, and the answer says that Check now will tell whether one works.
 
 A step's permission, its account and switching early are chosen in Studio's
 fallbacks editor. New conversations keep the permission the coordinator has
-now. Lanes go along where a step starts a new conversation. At other steps
-they stay on their own model for now, and the answer says so for each step.
+now. The answer says for each step what happens to lanes, in the same words as
+the [limits plan](fallbacks.md#set-the-whole-list-at-once).
 
 In a terminal, use
 [`looptender limits set`](fallbacks.md#set-the-whole-list-at-once). On Windows an answer cannot carry this

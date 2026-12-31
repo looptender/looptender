@@ -18,6 +18,7 @@ import (
 
 const (
 	limitsAskSentence = "hey if our active coordinators (make sure to clarify which ones) hit usage limits on claude fable 5.2 go to opus 5.6 med if claude usage is hit go to codex 6.3 astra med on coordinators and lanes"
+	limitsAskHeadless = "Lanes are not moved; one that reaches a limit holds for a person."
 	limitsAskForm     = `{"setup":"fallbacks","coordinators":{"which":"active"},"now":"claude fable 5.2","steps":[{"model":"opus 5.6","effort":"med"},{"model":"codex 6.3 astra","provider":"codex","effort":"med"}],"lanes":{"which":"same"}}`
 )
 
@@ -107,13 +108,18 @@ func limitsAskPicks(s *ask.Setup) (ticked, apart []string, texts map[string]stri
 func limitsAskRequest(t *testing.T, s *ask.Setup) limitsSetupRequest {
 	t.Helper()
 	req := limitsSetupRequest{Default: s.Default}
+	if s.Change != nil {
+		if err := json.Unmarshal(s.Change, &req.Change); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, p := range s.Pick {
 		if p.Ticked {
 			req.Loops = append(req.Loops, p.Key)
 		}
 	}
 	for _, x := range s.Steps {
-		step := limitsSetupStep{Provider: x.Provider, Model: x.Model, Effort: x.Effort}
+		step := limitsSetupStep{Provider: x.Provider, Model: x.Model, Effort: x.Effort, Kind: x.Kind}
 		if x.Lanes.Keep || x.Lanes.Model != "" {
 			step.Lanes = &limitsSetupLanes{Keep: x.Lanes.Keep, Model: x.Lanes.Model, Effort: x.Lanes.Effort}
 		}
@@ -142,11 +148,11 @@ func TestAskSetsUpTheOwnersSentence(t *testing.T) {
 		onPath   []string
 		adapters [4]string
 		watched  bool
-		lanes    string
+		lanes    [2]string
 	}{
-		{"headless only, no bb", []string{"claude", "codex"}, [4]string{"claude", "claude", "claude", "claude"}, false, "Lanes stay on their own model at this step for now."},
-		{"conversations and headless", []string{"bb", "claude", "codex"}, [4]string{"bb", "claude", "bb", "bb"}, false, "Lanes go to it too. Where no new conversation starts, they stay on their own model for now."},
-		{"with a watched session", []string{"bb", "claude", "codex"}, [4]string{"bb", "bb", "bb", "claude"}, true, "Lanes go to it too."},
+		{"headless only, no bb", []string{"claude", "codex"}, [4]string{"claude", "claude", "claude", "claude"}, false, [2]string{limitsAskHeadless, limitsAskHeadless}},
+		{"conversations and headless", []string{"bb", "claude", "codex"}, [4]string{"bb", "claude", "bb", "bb"}, false, [2]string{"In the same conversation, lanes stay where they are, each on its own model and permission. In a headless session, lanes are not moved; one that reaches a limit holds for a person.", "In a new conversation, lanes stopped by the limit continue in new lanes on Codex GPT-6.3-Astra medium. In a headless session, lanes are not moved; one that reaches a limit holds for a person."}},
+		{"with a watched session", []string{"bb", "claude", "codex"}, [4]string{"bb", "bb", "bb", "claude"}, true, [2]string{"Lanes stay where they are, each on its own model and permission.", "Lanes stopped by the limit continue in new lanes on Codex GPT-6.3-Astra medium."}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newLimitsAskWorld(t, tc.onPath...)
@@ -181,7 +187,7 @@ func TestAskSetsUpTheOwnersSentence(t *testing.T) {
 				t.Fatalf("note = %q", a.Setup.Note)
 			}
 			steps := a.Setup.Steps
-			if len(steps) != 2 || steps[0].Model != "claude-opus-5-6" || steps[0].Effort != "medium" || steps[1].Model != "gpt-6.3-astra" || steps[1].Provider != "codex" || steps[1].Effort != "medium" || steps[1].Lanes.Text != tc.lanes || steps[0].Lanes.Text != "Lanes stay on their own model at this step for now." {
+			if len(steps) != 2 || steps[0].Model != "claude-opus-5-6" || steps[0].Effort != "medium" || steps[1].Model != "gpt-6.3-astra" || steps[1].Provider != "codex" || steps[1].Effort != "medium" || steps[0].Lanes.Text != tc.lanes[0] || steps[1].Lanes.Text != tc.lanes[1] {
 				t.Fatalf("steps = %+v", steps)
 			}
 			if w.files(t) != before {
@@ -282,6 +288,7 @@ func TestAskSetupTicksOtherLoopsOnlyForEverything(t *testing.T) {
 	for question, want := range map[string][]string{
 		"all loops go to opus 5.6":        {"example-atlas", "example-task"},
 		"all coordinators go to opus 5.6": {"example-atlas"},
+		"active ones go to opus 5.6":      {"example-atlas"},
 	} {
 		w := newLimitsAskWorld(t, "claude", "codex")
 		w.add(t, limitsTestLoop{name: "example-atlas", agent: limitsAskAgent("claude", "claude-fable-5-2"), control: limitsOn()})
@@ -289,7 +296,8 @@ func TestAskSetupTicksOtherLoopsOnlyForEverything(t *testing.T) {
 		if err := state.SaveLoopRole(w.stateDir("example-task"), state.LoopRole{Role: state.RoleTask}, w.now); err != nil {
 			t.Fatal(err)
 		}
-		a := w.says(t, question, `{"setup":"fallbacks","coordinators":{"which":"all"},"steps":[{"model":"opus 5.6"}]}`)
+		which := map[bool]string{true: "active", false: "all"}[strings.HasPrefix(question, "active")]
+		a := w.says(t, question, `{"setup":"fallbacks","coordinators":{"which":"`+which+`"},"steps":[{"model":"opus 5.6"}]}`)
 		if a.Setup == nil || a.Setup.Steps[0].ProviderName != "Claude Code" {
 			t.Fatalf("%q = %+v", question, a)
 		}

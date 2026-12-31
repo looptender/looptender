@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"strings"
 	"unicode"
@@ -24,6 +25,12 @@ const (
 	SetupLanesKeep = "keep"
 	SetupLanesOwn  = "own"
 
+	SetupReplace   = "replace"
+	SetupAddFirst  = "add_first"
+	SetupAddLast   = "add_last"
+	SetupAddBefore = "add_before"
+	SetupRemove    = "remove"
+
 	SetupAboutCoordinator = "coordinator"
 	SetupAboutModel       = "model"
 	SetupAboutEffort      = "effort"
@@ -40,11 +47,16 @@ const (
 
 type SetupForm struct {
 	Setup        string      `json:"setup"`
+	Op           string      `json:"op"`
 	Coordinators SetupWho    `json:"coordinators"`
 	Now          string      `json:"now,omitempty"`
 	Steps        []SetupStep `json:"steps"`
+	Before       *SetupStep  `json:"before,omitempty"`
 	Lanes        *SetupLanes `json:"lanes,omitempty"`
 	Also         []string    `json:"also,omitempty"`
+
+	Ticked []string `json:"-"`
+	Added  bool     `json:"-"`
 }
 
 type SetupWho struct {
@@ -57,28 +69,38 @@ type SetupStep struct {
 	Model    string `json:"model"`
 	Provider string `json:"provider,omitempty"`
 	Effort   string `json:"effort,omitempty"`
+
+	Beside []string `json:"-"`
 }
 
 type SetupLanes struct {
 	Which  string `json:"which"`
 	Model  string `json:"model,omitempty"`
 	Effort string `json:"effort,omitempty"`
+
+	Beside []string `json:"-"`
 }
 
 type Setup struct {
-	Kind     string           `json:"kind"`
-	Pick     []SetupPick      `json:"pick"`
-	Steps    []SetupShownStep `json:"steps"`
-	Default  bool             `json:"default,omitempty"`
-	Note     string           `json:"note,omitempty"`
-	Question *SetupQuestion   `json:"question,omitempty"`
-	Form     SetupForm        `json:"form"`
+	Kind    string           `json:"kind"`
+	Op      string           `json:"op"`
+	Pick    []SetupPick      `json:"pick"`
+	Steps   []SetupShownStep `json:"steps"`
+	Default bool             `json:"default,omitempty"`
+
+	ChangeText string          `json:"changeText,omitempty"`
+	Change     json.RawMessage `json:"change,omitempty"`
+
+	Note     string         `json:"note,omitempty"`
+	Question *SetupQuestion `json:"question,omitempty"`
+	Form     SetupForm      `json:"form"`
 }
 
 type SetupPick struct {
 	Key    string `json:"key"`
 	Title  string `json:"title"`
 	Text   string `json:"text"`
+	After  string `json:"after,omitempty"`
 	Other  bool   `json:"other,omitempty"`
 	Ticked bool   `json:"ticked"`
 	Can    bool   `json:"can"`
@@ -90,6 +112,7 @@ type SetupShownStep struct {
 	Model        string          `json:"model"`
 	ModelName    string          `json:"modelName"`
 	Effort       string          `json:"effort,omitempty"`
+	Kind         string          `json:"kind,omitempty"`
 	Lanes        SetupShownLanes `json:"lanes"`
 }
 
@@ -165,17 +188,7 @@ func SetupWords(text string) []string {
 	return out
 }
 
-func SetupHasWords(all, some []string) bool {
-	if len(some) == 0 || len(some) > len(all) {
-		return false
-	}
-	for i := 0; i+len(some) <= len(all); i++ {
-		if slices.Equal(all[i:i+len(some)], some) {
-			return true
-		}
-	}
-	return false
-}
+func SetupHasWords(all, some []string) bool { return len(setupPlaces(all, some)) > 0 }
 
 var setupEfforts = map[string]string{
 	"minimal": "minimal", "min": "minimal", "low": "low", "med": "medium", "medium": "medium", "mid": "medium",
@@ -202,6 +215,8 @@ func setupMeans(words []string, table map[string]string, want string) bool {
 }
 
 type setupTalk struct {
+	texts  []string
+	ticked []string
 	typed  [][]string
 	named  [][]string
 	last   *SetupForm
@@ -216,7 +231,7 @@ func setupTalkOf(c Conversation, question string) setupTalk {
 		words := SetupWords(text)
 		t.named = append(t.named, words)
 		if !slices.Contains(offered, text) {
-			t.typed = append(t.typed, words)
+			t.typed, t.texts = append(t.typed, words), append(t.texts, text)
 		}
 	}
 	for _, e := range c.Exchanges {
@@ -273,6 +288,9 @@ func setupModelsOf(f SetupForm) []string {
 	for _, s := range f.Steps {
 		out = append(out, s.Model)
 	}
+	if f.Before != nil {
+		out = append(out, f.Before.Model)
+	}
 	if f.Lanes != nil {
 		out = append(out, f.Lanes.Model)
 	}
@@ -289,19 +307,6 @@ func (t setupTalk) model(text string) bool {
 
 func (t setupTalk) name(text string) bool {
 	return t.said(text, t.named) || t.before(text, setupNamesOf)
-}
-
-func (t setupTalk) effort(text string) bool {
-	level := SetupEffort(text)
-	if level == "" {
-		return t.said(text, t.typed)
-	}
-	for _, words := range slices.Concat(t.typed, t.models) {
-		if setupMeans(words, setupEfforts, level) {
-			return true
-		}
-	}
-	return t.last != nil && (slices.ContainsFunc(t.last.Steps, func(s SetupStep) bool { return SetupEffort(s.Effort) == level }) || t.last.Lanes != nil && SetupEffort(t.last.Lanes.Effort) == level)
 }
 
 func (t setupTalk) provider(text string) bool {
@@ -352,8 +357,11 @@ func readSetupForm(raw json.RawMessage, talk setupTalk) (SetupForm, bool) {
 	if d.Decode(&f) != nil || d.Decode(new(any)) != io.EOF || !setupShape(f) {
 		return SetupForm{}, false
 	}
-	if f.Coordinators.Which == SetupAll && !talk.everything() {
-		f.Coordinators.Which = SetupActive
+	if f.Op == "" {
+		f.Op = SetupReplace
+	}
+	if !talk.who(&f.Coordinators) || !talk.op(f) || f.Op != SetupRemove && talk.leavesOut(f.Coordinators) {
+		return SetupForm{}, false
 	}
 	for _, name := range setupNamesOf(f) {
 		if !talk.name(name) {
@@ -363,17 +371,38 @@ func readSetupForm(raw json.RawMessage, talk setupTalk) (SetupForm, bool) {
 	if f.Now != "" && !talk.model(f.Now) {
 		return SetupForm{}, false
 	}
+	used := []string{}
+	for _, text := range setupModelsOf(f) {
+		used = append(used, SetupWords(text)...)
+	}
+	steps := []*SetupStep{}
 	for i := range f.Steps {
-		s := &f.Steps[i]
-		if !talk.model(s.Model) || s.Effort != "" && !talk.effort(s.Effort) {
+		steps = append(steps, &f.Steps[i])
+	}
+	if f.Before != nil {
+		steps = append(steps, f.Before)
+	}
+	for _, s := range steps {
+		if s.Model != "" && !talk.model(s.Model) || s.Effort != "" && !talk.effortFor(s.Effort, s.Model, false) {
 			return SetupForm{}, false
 		}
 		if s.Provider != "" && !talk.provider(s.Provider) {
 			s.Provider = ""
 		}
+		if s.Model+s.Provider == "" {
+			return SetupForm{}, false
+		}
+		s.Model, s.Beside = talk.whole(s.Model, used)
 	}
-	if l := f.Lanes; l != nil && (l.Model != "" && !talk.model(l.Model) || l.Effort != "" && !talk.effort(l.Effort)) {
-		return SetupForm{}, false
+	if l := f.Lanes; l != nil {
+		if l.Model != "" && !talk.model(l.Model) || l.Effort != "" && !talk.effortFor(l.Effort, l.Model, true) {
+			return SetupForm{}, false
+		}
+		l.Model, l.Beside = talk.whole(l.Model, used)
+	}
+	f.Added = talk.latest(setupAddWords)
+	if talk.last != nil && reflect.DeepEqual(talk.last.Coordinators, f.Coordinators) {
+		f.Ticked = talk.ticked
 	}
 	return f, true
 }
@@ -384,6 +413,12 @@ func setupShape(f SetupForm) bool {
 		return false
 	}
 	if (who.Which == SetupNamed) != (len(who.Names) > 0) || who.Which == SetupNew && len(who.Except) > 0 || len(setupNamesOf(f)) > setupMostNames {
+		return false
+	}
+	if !slices.Contains([]string{"", SetupReplace, SetupAddFirst, SetupAddLast, SetupAddBefore, SetupRemove}, f.Op) || (f.Op == SetupAddBefore) != (f.Before != nil) || f.Op == SetupRemove && f.Lanes != nil {
+		return false
+	}
+	if f.Before != nil && f.Before.Effort != "" || slices.ContainsFunc(f.Steps, func(s SetupStep) bool { return len(SetupWords(s.Model)) == 0 || f.Op == SetupRemove && s.Effort != "" }) {
 		return false
 	}
 	if len(f.Steps) == 0 || len(f.Steps) > setupMostSteps || len(f.Also) > len(setupAlso) {
@@ -397,6 +432,9 @@ func setupShape(f SetupForm) bool {
 	texts := slices.Concat(setupNamesOf(f), setupModelsOf(f))
 	for _, s := range f.Steps {
 		texts = append(texts, s.Provider, s.Effort)
+	}
+	if f.Before != nil {
+		texts = append(texts, f.Before.Provider)
 	}
 	if l := f.Lanes; l != nil {
 		texts = append(texts, l.Effort)
@@ -445,10 +483,10 @@ func (s *Service) answerSetup(ctx context.Context, a *Answer, text string, talk 
 		say(setupUnavailable)
 		return
 	}
-	planned.Kind, planned.Form = SetupFallbacks, form
+	planned.Kind, planned.Op, planned.Form = SetupFallbacks, form.Op, form
 	a.Setup = &planned
 	if planned.Question != nil {
-		planned.Pick, planned.Steps = []SetupPick{}, []SetupShownStep{}
+		planned.Pick, planned.Steps, planned.Change, planned.ChangeText = []SetupPick{}, []SetupShownStep{}, nil, ""
 		say(planned.Question.Lead)
 		return
 	}

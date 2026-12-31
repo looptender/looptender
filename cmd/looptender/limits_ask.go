@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -9,6 +10,9 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/ask"
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/registry"
 )
 
 const limitsAskChoices = 8
@@ -54,6 +58,10 @@ type limitsAskTurn struct {
 	models []limitsAskModel
 	steps  []limitsSetupStep
 	notes  []string
+
+	change   *limitsSetupChange
+	defaults *config.Routes
+	inLists  []limitsAskModel
 }
 
 func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, error) {
@@ -85,6 +93,7 @@ func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, er
 		return out, err
 	}
 	routes := t.setup.readDefault(&limitsSetupList{}, false)
+	t.defaults = routes.Routes
 	providers := []string{"claude-code", "codex"}
 	lists := make([][]limitsOfferedModel, len(providers))
 	var wait sync.WaitGroup
@@ -101,17 +110,56 @@ func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, er
 			t.models = append(t.models, limitsAskModel{m, provider})
 		}
 	}
+	t.listed(out.Default)
 	if out.Question, err = t.resolve(); out.Question != nil || err != nil {
 		return out, err
 	}
-	if err := checkLimitsRequest(limitsSetupRequest{Default: true, Steps: t.steps}); err != nil {
+	t.setup.req = limitsSetupRequest{Default: true, Steps: t.steps, Change: t.change}
+	if t.change != nil {
+		t.setup.req.Steps = nil
+	}
+	if err := checkLimitsRequest(t.setup.req); err != nil {
 		return out, ask.SetupRefusal("Nothing was set up. " + err.Error())
 	}
-	for _, x := range t.loops {
-		out.Pick = append(out.Pick, ask.SetupPick{Key: x.Key, Title: x.Title, Text: t.says(x), Other: x.base.Other, Ticked: x.ticked, Can: x.can})
+	if out.Default {
+		if err := t.newDefault(entries); err != nil {
+			return out, ask.SetupRefusal("Nothing was set up. " + err.Error())
+		}
 	}
-	for _, s := range t.steps {
-		shown := ask.SetupShownStep{Provider: s.Provider, ProviderName: studioProviderName(s.Provider), Model: s.Model, ModelName: t.name(s), Effort: s.Effort}
+	problem, possible := "", out.Default
+	for _, x := range t.loops {
+		pick := ask.SetupPick{Key: x.Key, Title: x.Title, Other: x.base.Other, Ticked: x.ticked, Can: x.can}
+		before, after, err := t.lists(x)
+		switch {
+		case !x.can:
+			pick.Text = t.says(x, nil)
+		case err != nil:
+			pick.Text, pick.Can, pick.Ticked = err.Error(), false, false
+			if x.ticked && problem == "" {
+				problem = limitsShortTitle(x.Title) + ": " + err.Error()
+			}
+		default:
+			pick.After = limitsAskList(after)
+			pick.Text = t.says(x, after)
+			if gone := limitsAskGone(before, after); len(gone) > 0 {
+				pick.Text += " This takes out " + limitsNamesLine(gone) + "."
+			}
+			possible = possible || x.ticked
+		}
+		out.Pick = append(out.Pick, pick)
+	}
+	if problem != "" && !possible {
+		return out, ask.SetupRefusal("Nothing was set up. " + problem)
+	}
+	if t.change != nil {
+		out.ChangeText = t.changeText()
+		if out.Change, err = json.Marshal(t.change); err != nil {
+			return out, err
+		}
+		t.steps = nil
+	}
+	for _, s := range t.shownKinds(out.Default) {
+		shown := ask.SetupShownStep{Provider: s.Provider, ProviderName: studioProviderName(s.Provider), Model: s.Model, ModelName: t.name(s), Effort: s.Effort, Kind: s.Kind}
 		if s.Lanes != nil {
 			shown.Lanes = ask.SetupShownLanes{Keep: s.Lanes.Keep, Model: s.Lanes.Model, Effort: s.Lanes.Effort}
 		}
@@ -157,6 +205,11 @@ func (t *limitsAskTurn) choose(off []limitsNotRead) (*ask.SetupQuestion, error) 
 			return question, err
 		}
 		x.ticked = false
+	}
+	if t.form.Ticked != nil {
+		for _, x := range t.loops {
+			x.ticked = x.can && slices.Contains(t.form.Ticked, x.Key)
+		}
 	}
 	return nil, nil
 }
@@ -224,8 +277,17 @@ func limitsAskHasAll(all, some []string) bool {
 func (t *limitsAskTurn) resolve() (*ask.SetupQuestion, error) {
 	efforts := make([]string, len(t.form.Steps))
 	found := make([]limitsAskModel, len(t.form.Steps))
+	op := t.form.Op
+	where := map[string]int{ask.SetupRemove: limitsAskOnlyLists, ask.SetupAddBefore: limitsAskListsFirst}[op]
+	if (op == ask.SetupAddFirst || op == ask.SetupAddLast) && !t.form.Added {
+		where = limitsAskListsFirst
+	}
 	for i, step := range t.form.Steps {
-		m, question, err := t.model(step.Model, step.Provider, fmt.Sprintf("Which model for step %d?", i+1))
+		which := fmt.Sprintf("Which model for step %d?", i+1)
+		if op != "" && op != ask.SetupReplace {
+			which = "Which model?"
+		}
+		m, question, err := t.model(step.Model, step.Provider, which, step.Beside, where)
 		if question != nil || err != nil {
 			return question, err
 		}
@@ -234,7 +296,7 @@ func (t *limitsAskTurn) resolve() (*ask.SetupQuestion, error) {
 	own := limitsAskModel{}
 	lanes := t.form.Lanes
 	if lanes != nil && lanes.Model != "" {
-		m, question, err := t.model(lanes.Model, "", "Which model for lanes?")
+		m, question, err := t.model(lanes.Model, "", "Which model for lanes?", lanes.Beside, 0)
 		if question != nil || err != nil {
 			return question, err
 		}
@@ -249,7 +311,7 @@ func (t *limitsAskTurn) resolve() (*ask.SetupQuestion, error) {
 	}
 	for i, m := range found {
 		s := limitsSetupStep{Provider: m.provider, Model: m.ID, Effort: efforts[i]}
-		if !m.listed {
+		if !m.listed && op != ask.SetupRemove {
 			t.note("%s is not in a list %s gives out here. Check now will tell whether it works.", m.Name, studioProviderName(m.provider))
 		}
 		switch {
@@ -271,7 +333,169 @@ func (t *limitsAskTurn) resolve() (*ask.SetupQuestion, error) {
 		}
 		t.steps = append(t.steps, s)
 	}
+	if op == "" || op == ask.SetupReplace {
+		return nil, nil
+	}
+	t.change = &limitsSetupChange{Op: op, Steps: t.steps}
+	if b := t.form.Before; b != nil {
+		place := limitsSetupPlace{Provider: ask.SetupProvider(firstNonEmptyText(b.Model, b.Provider))}
+		if place.Provider == "" {
+			m, question, err := t.model(b.Model, b.Provider, "Before which step?", b.Beside, limitsAskOnlyLists)
+			if question != nil || err != nil {
+				return question, err
+			}
+			place = limitsSetupPlace{Provider: m.provider, Model: m.ID}
+		}
+		t.change.Before = &place
+	}
 	return nil, nil
+}
+
+const (
+	limitsAskListsFirst = 1
+	limitsAskOnlyLists  = 2
+)
+
+func (t *limitsAskTurn) listed(asDefault bool) {
+	steps := []limitsHave{}
+	if asDefault {
+		steps = t.defaultSteps()
+	}
+	for _, x := range t.loops {
+		if x.ticked {
+			steps = append(steps, t.setup.have(x.base)...)
+		}
+	}
+	for _, h := range steps {
+		at := slices.IndexFunc(t.models, func(m limitsAskModel) bool {
+			return m.provider == h.step.Provider && strings.EqualFold(m.ID, h.step.Model)
+		})
+		m := limitsAskModel{limitsOfferedModel{ID: h.step.Model, Name: firstNonEmptyText(limitsModelName(h.step.Model), h.step.Model)}, h.step.Provider}
+		if at >= 0 {
+			m = t.models[at]
+		}
+		if !slices.ContainsFunc(t.inLists, func(o limitsAskModel) bool { return o.provider == m.provider && o.ID == m.ID }) {
+			t.inLists = append(t.inLists, m)
+		}
+	}
+}
+
+func (t *limitsAskTurn) defaultSteps() []limitsHave {
+	out := []limitsHave{}
+	if t.defaults != nil {
+		for _, step := range t.setup.shownRoutes(t.defaults, true) {
+			out = append(out, limitsHave{step: step.limitsSetupStep})
+		}
+	}
+	return out
+}
+
+func (t *limitsAskTurn) lists(x *limitsAskLoop) (before, after []limitsSetupStep, err error) {
+	if !x.can {
+		return nil, nil, nil
+	}
+	return t.applied(t.setup.have(x.base))
+}
+
+func (t *limitsAskTurn) applied(have []limitsHave) (before, after []limitsSetupStep, err error) {
+	for _, h := range have {
+		before = append(before, h.step)
+	}
+	planned, err := t.setup.planned(func() []limitsHave { return have })
+	for _, p := range planned {
+		after = append(after, p.step)
+	}
+	return before, after, err
+}
+
+func (t *limitsAskTurn) newDefault(entries []registry.Entry) error {
+	before, after, err := t.applied(t.defaultSteps())
+	if err != nil {
+		return err
+	}
+	if len(before) > 0 {
+		t.note("The default list is %s now. It becomes %s.", limitsAskList(before), limitsAskList(after))
+	}
+	names := []string{}
+	for _, e := range entries {
+		if cfg, ok := clientConfig(e); ok && cfg.Loop.FollowsStandard() {
+			if ctl, err := control.Load(e.StateDir); err == nil {
+				if archived, _ := loopArchive(e.StateDir, ctl); archived != nil || ctl.SupersededBy != "" {
+					continue
+				}
+			}
+			names = append(names, limitsShortTitle(namingForConfig(cfg).DisplayName))
+		}
+	}
+	if len(names) > 0 {
+		t.note("%s already on the default list, so this changes %s too.", limitsNamesLine(names)+map[bool]string{true: " is", false: " are"}[len(names) == 1], map[bool]string{true: "it", false: "them"}[len(names) == 1])
+	}
+	return nil
+}
+
+func limitsAskWords(s limitsSetupStep) string {
+	words := s.words()
+	if s.Off {
+		words += " (off)"
+	}
+	return words
+}
+
+func limitsAskList(steps []limitsSetupStep) string {
+	words := []string{}
+	for _, s := range steps {
+		if w := limitsAskWords(s); !slices.Contains(words, w) {
+			words = append(words, w)
+		}
+	}
+	return strings.Join(words, ", then ")
+}
+
+func limitsAskGone(before, after []limitsSetupStep) []string {
+	out := []string{}
+	for _, b := range before {
+		if words := limitsAskWords(b); !slices.Contains(out, words) && !slices.ContainsFunc(after, func(a limitsSetupStep) bool { return a.Provider == b.Provider && strings.EqualFold(a.Model, b.Model) }) {
+			out = append(out, words)
+		}
+	}
+	return out
+}
+
+func (t *limitsAskTurn) changeText() string {
+	names := []string{}
+	for _, s := range t.change.Steps {
+		names = append(names, s.words())
+	}
+	what := limitsNamesLine(names)
+	step := map[bool]string{true: "step", false: "steps"}[len(names) == 1]
+	switch t.change.Op {
+	case limitsRemove:
+		return "Takes out " + what + "."
+	case limitsAddFirst:
+		return "Puts " + what + " first."
+	case limitsAddBefore:
+		return "Puts " + what + " before " + t.change.Before.words() + "."
+	}
+	return "Adds " + what + " as the last " + step + "."
+}
+
+func (t *limitsAskTurn) shownKinds(asDefault bool) []limitsSetupStep {
+	if !asDefault {
+		return t.steps
+	}
+	out := []limitsSetupStep{}
+	for _, s := range t.steps {
+		kinds := limitsSavedKinds(t.defaultSteps(), s)
+		if len(kinds) < 2 {
+			out = append(out, s)
+			continue
+		}
+		for _, kind := range kinds {
+			s.Kind = kind
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func (t *limitsAskTurn) note(format string, a ...any) {
@@ -314,8 +538,11 @@ func limitsAskMatch(models []limitsAskModel, words []string) []limitsAskModel {
 	return nil
 }
 
-func (t *limitsAskTurn) model(text, provider, which string) (limitsAskModel, *ask.SetupQuestion, error) {
+func (t *limitsAskTurn) model(text, provider, which string, beside []string, where int) (limitsAskModel, *ask.SetupQuestion, error) {
 	models := t.models
+	if where == limitsAskOnlyLists {
+		models = t.inLists
+	}
 	if provider != "" {
 		id := ask.SetupProvider(provider)
 		if id == "" {
@@ -325,8 +552,23 @@ func (t *limitsAskTurn) model(text, provider, which string) (limitsAskModel, *as
 	}
 	words := ask.SetupWords(text)
 	found := limitsAskMatch(models, words)
+	if where == limitsAskListsFirst && len(found) > 1 {
+		held := slices.DeleteFunc(slices.Clone(found), func(m limitsAskModel) bool {
+			return !slices.ContainsFunc(t.inLists, func(o limitsAskModel) bool { return o.provider == m.provider && o.ID == m.ID })
+		})
+		if len(held) == 1 {
+			found = held
+		}
+	}
 	if len(found) == 1 {
-		return found[0], nil, nil
+		more := slices.DeleteFunc(slices.Clone(beside), func(w string) bool { return !limitsAskNames(t.models, found[0], w) })
+		if len(more) == 0 {
+			return found[0], nil, nil
+		}
+		text, words, found = text+" "+strings.Join(more, " "), append(words, more...), nil
+	}
+	if len(found) == 0 && where == limitsAskOnlyLists {
+		return limitsAskModel{}, nil, ask.SetupRefusal(fmt.Sprintf("Nothing was set up, because no list here has “%s”.", bbLabel(text, 60)))
 	}
 	q := &ask.SetupQuestion{About: ask.SetupAboutModel, Lead: fmt.Sprintf("%d models fit “%s”.", len(found), bbLabel(text, 60)), Text: which}
 	if len(found) == 0 {
@@ -356,6 +598,13 @@ func (t *limitsAskTurn) model(text, provider, which string) (limitsAskModel, *as
 	return limitsAskModel{}, q, nil
 }
 
+func limitsAskNames(models []limitsAskModel, m limitsAskModel, word string) bool {
+	if slices.Contains(m.words(), word) || slices.Contains(limitsAskProviderWords, word) {
+		return false
+	}
+	return slices.ContainsFunc(models, func(o limitsAskModel) bool { return slices.Contains(ask.SetupWords(o.Name), word) })
+}
+
 func (t *limitsAskTurn) effort(m limitsAskModel, text, lanes string) (string, *ask.SetupQuestion) {
 	if text == "" {
 		return "", nil
@@ -379,7 +628,7 @@ func (t *limitsAskTurn) runs(x *limitsAskLoop, s limitsSetupStep) bool {
 	return x.Now != nil && studioCanonicalProvider(x.Now.Provider) == s.Provider && strings.EqualFold(x.Now.Model, s.Model)
 }
 
-func (t *limitsAskTurn) says(x *limitsAskLoop) string {
+func (t *limitsAskTurn) says(x *limitsAskLoop, steps []limitsSetupStep) string {
 	if !x.can {
 		return firstNonEmptyText(x.base.Text, x.StateText)
 	}
@@ -396,17 +645,17 @@ func (t *limitsAskTurn) says(x *limitsAskLoop) string {
 	case limitsStateLimit:
 		out = append(out, "It is on "+on+".")
 	}
-	if !slices.ContainsFunc(t.steps, func(s limitsSetupStep) bool { return t.runs(x, s) }) {
+	if !slices.ContainsFunc(steps, func(s limitsSetupStep) bool { return t.runs(x, s) }) {
 		return strings.Join(out, " ")
 	}
 	name := firstNonEmptyText(x.Now.ModelName, x.Now.Model)
-	next := slices.IndexFunc(t.steps, func(s limitsSetupStep) bool { return !t.runs(x, s) })
+	next := slices.IndexFunc(steps, func(s limitsSetupStep) bool { return !t.runs(x, s) })
 	if next < 0 {
 		return strings.Join(append(out, fmt.Sprintf("Already on %s, so nothing in this list can take over from it.", name)), " ")
 	}
-	to := t.steps[next].words()
-	if t.steps[next].Provider != studioCanonicalProvider(x.Now.Provider) {
-		to = studioProviderName(t.steps[next].Provider)
+	to := steps[next].words()
+	if steps[next].Provider != studioCanonicalProvider(x.Now.Provider) {
+		to = studioProviderName(steps[next].Provider)
 	}
 	return strings.Join(append(out, fmt.Sprintf("Already on %s, so next is %s.", name, to)), " ")
 }
@@ -433,37 +682,42 @@ func (t *limitsAskTurn) runsNow() {
 }
 
 func (t *limitsAskTurn) lanes(s limitsSetupStep) string {
-	const stay = "Lanes stay on their own model at this step for now."
-	goes := "Lanes go to it too."
-	switch {
-	case s.Lanes != nil && s.Lanes.Keep:
-		return "Lanes keep their own model."
-	case s.Lanes != nil:
-		goes = "Lanes go to " + limitsShortWords(s.Provider, s.Lanes.Model, s.Lanes.Effort) + "."
-	}
-	with, without := 0, 0
-	count := func(kind string) {
-		if kind == limitsKindNew {
-			with++
-		} else {
-			without++
+	bb := config.BB{NewThread: true, Model: s.Model, Reasoning: s.Effort}
+	if s.Lanes != nil {
+		bb.ChildModel, bb.ChildReasoning = s.Lanes.Model, s.Lanes.Effort
+		if s.Lanes.Keep {
+			replace := false
+			bb.ReplaceBlockedChildren = &replace
 		}
 	}
+	said := [][2]string{}
 	for _, x := range t.loops {
-		if x.ticked {
-			if kind, err := t.setup.kind(x.base.cfg.Loop, s); err == nil {
-				count(kind)
-			}
+		if !x.ticked {
+			continue
+		}
+		kind, err := t.setup.kind(x.base.cfg.Loop, s)
+		if err != nil {
+			continue
+		}
+		lanes := limitsStepLanes(config.Candidate{Agent: config.Agent{Provider: s.Provider, BB: &bb}}, kind, x.base.active.Provider, 0, 0)
+		text := lanes.Text
+		if lanes.What == "replaced" {
+			text = "Lanes stopped by the limit continue in new lanes on " + limitsShortWords(s.Provider, lanes.Model, lanes.Effort) + "."
+		}
+		if at := [2]string{map[string]string{limitsKindSame: "In the same conversation", limitsKindNew: "In a new conversation", limitsKindHeadless: "In a headless session"}[kind], text}; !slices.Contains(said, at) {
+			said = append(said, at)
 		}
 	}
-	if with+without == 0 {
+	switch len(said) {
+	case 0:
 		return "Lanes go along only where a new conversation starts."
+	case 1:
+		return said[0][1]
 	}
-	switch {
-	case without == 0:
-		return goes
-	case with == 0:
-		return stay
+	slices.SortFunc(said, func(a, b [2]string) int { return strings.Compare(b[0]+b[1], a[0]+a[1]) })
+	parts := []string{}
+	for _, at := range said {
+		parts = append(parts, at[0]+", "+limitsLowerFirst(at[1]))
 	}
-	return goes + " Where no new conversation starts, they stay on their own model for now."
+	return strings.Join(parts, " ")
 }

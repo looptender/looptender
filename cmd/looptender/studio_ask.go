@@ -318,6 +318,7 @@ type studioAskRequest struct {
 	Question     string      `json:"question"`
 	Conversation string      `json:"conversation"`
 	Larger       string      `json:"larger"`
+	Ticked       []string    `json:"ticked"`
 	Config       *ask.Config `json:"config"`
 }
 
@@ -355,7 +356,7 @@ func (a *studioAsk) servePost(w http.ResponseWriter, r *http.Request, h *panelHa
 	tail := strings.TrimPrefix(strings.TrimPrefix(rest, studioAskPath), "/")
 	switch {
 	case tail == "":
-		conv, ex, err := a.svc.Ask(req.Question, req.Conversation, req.Larger)
+		conv, ex, err := a.svc.AskTicked(req.Question, req.Conversation, req.Larger, req.Ticked)
 		if err != nil {
 			studioAskJSON(w, studioAskStatus(err), map[string]string{"error": err.Error()})
 			return

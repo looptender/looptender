@@ -35,7 +35,8 @@ func TestSetupWords(t *testing.T) {
 
 func TestSetupFormShape(t *testing.T) {
 	const typed = "active coordinators except example docs: opus 5.6 med then codex 6.3 astra med, haiku 5.5 low for lanes, and full permission"
-	talk := setupTalkOf(Conversation{}, typed)
+	leaves := setupTalkOf(Conversation{}, typed)
+	talk := setupTalkOf(Conversation{}, strings.Replace(typed, " except example docs", "", 1))
 	step := `"steps":[{"model":"opus 5.6"}]`
 	for name, tc := range map[string]struct {
 		form string
@@ -62,7 +63,11 @@ func TestSetupFormShape(t *testing.T) {
 		"another thing elsewhere":  {`{"setup":"fallbacks","coordinators":{"which":"active"},` + step + `,"also":["delete"]}`, false},
 		"not an object":            {`"fallbacks"`, false},
 	} {
-		if _, ok := readSetupForm([]byte(tc.form), talk); ok != tc.ok {
+		said := talk
+		if strings.Contains(tc.form, "example docs") {
+			said = leaves
+		}
+		if _, ok := readSetupForm([]byte(tc.form), said); ok != tc.ok {
 			t.Errorf("%s: accepted %v", name, ok)
 		}
 	}
@@ -158,5 +163,17 @@ func TestSetupFollowUpStartsFromTheLastValidForm(t *testing.T) {
 	}
 	if strings.Contains(f.engine.seen[0].Prompt, "last valid") {
 		t.Fatal("a first question carries a form")
+	}
+}
+
+func TestSetupNeverStandsBesideAnotherProposal(t *testing.T) {
+	f := newFixture(t, []Route{haiku})
+	f.svc.WithSetup(func(context.Context, SetupForm) (Setup, error) {
+		return Setup{Change: []byte(`{}`), ChangeText: "x"}, nil
+	})
+	a := Answer{Prepare: &Proposal{Kind: "loop", Action: "pause", Key: "k1"}}
+	f.svc.answerSetup(context.Background(), &a, `{"setup":`+setupTestForm+`}`, setupTalkOf(Conversation{}, "active ones to opus 5.6 med"))
+	if a.Prepare != nil || a.Setup == nil || a.Setup.Op != SetupReplace {
+		t.Fatalf("answer = %+v", a)
 	}
 }
