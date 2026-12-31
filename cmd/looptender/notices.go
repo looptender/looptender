@@ -101,6 +101,21 @@ func noticesOf(l dockLoop, needs bool, now time.Time) []panelNotice {
 	return out
 }
 
+func stepNoticeOnAnotherRoute(n panelNotice, s *state.ModelStep, name string) panelNotice {
+	n.Group += ".other_route"
+	switch {
+	case s.Failed:
+		n.Text = name + " could not step down a model at a usage limit and is on another route now."
+	case s.SetBack != nil:
+		n.Text = name + " is on another route. After a failed change of model its first conversation " + s.SetBack.LeftOn() + ". Looptender sets it back to " + state.ModelAt(s.SetBack.Model, s.SetBack.Effort) + " when the loop returns to it."
+		n.GroupText = "{n} loops are on another route, and their first conversation was left on another model."
+	default:
+		n.Text = name + " is on another route. Its first conversation was left on a weaker model and goes back to its stronger one when the loop has returned to it, after " + noticeTime(s.ResetsAt) + "."
+		n.GroupText = "{n} loops are on another route, and their first conversation was left on a weaker model."
+	}
+	return n
+}
+
 func noticesNaming(l dockLoop, name string, needs bool, now time.Time) []panelNotice {
 	var out []panelNotice
 	mid := noticeMid(name)
@@ -147,6 +162,9 @@ func noticesNaming(l dockLoop, name string, needs bool, now time.Time) []panelNo
 			if s.NoReset {
 				n.Text = name + " could not step down a model at a usage limit that reported no reset; it is not tried again before " + noticeTime(s.ResetsAt) + "."
 			}
+		}
+		if v.OtherRoute && !s.StoodDown {
+			n = stepNoticeOnAnotherRoute(n, s, name)
 		}
 		add(n)
 	}

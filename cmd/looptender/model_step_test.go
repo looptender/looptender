@@ -130,3 +130,50 @@ func TestAFailedStepThatCouldNotBeSetBackSaysWhatRuns(t *testing.T) {
 		}
 	}
 }
+
+func TestAStepIsNotSaidToRunOnAnotherRoute(t *testing.T) {
+	at := time.Date(2026, 3, 6, 9, 0, 0, 0, time.UTC)
+	base := state.ModelStep{From: "claude-opus-example", To: "claude-sonnet-example", ResetsAt: at.Add(time.Hour), At: at}
+	for name, c := range map[string]struct {
+		edit func(*state.ModelStep)
+		want string
+	}{
+		"a step in force": {func(*state.ModelStep) {}, "was left on "},
+		"no reset":        {func(s *state.ModelStep) { s.NoReset = true }, "was left on "},
+		"not set back":    {func(s *state.ModelStep) { s.SetBackError = "the loop was paused" }, "was left on "},
+		"a set-back that failed": {func(s *state.ModelStep) {
+			s.SetBackError = "the change failed"
+			s.SetBack = &state.ModelSetBack{Model: "claude-opus-example", Effort: "low", On: "claude-sonnet-example", OnEffort: "high", LastAt: at}
+		}, "first conversation was left on claude-sonnet-example at effort high"},
+		"a set-back that could not be read": {func(s *state.ModelStep) {
+			s.SetBackError = "the change failed"
+			s.SetBack = &state.ModelSetBack{Model: "claude-opus-example", On: "claude-sonnet-example", Unread: true, LastAt: at}
+		}, "first conversation may have been left on claude-sonnet-example"},
+		"a failed step": {func(s *state.ModelStep) { s.Failed, s.Failure = true, "refused" }, "could not step down"},
+	} {
+		step := base
+		c.edit(&step)
+		dir := t.TempDir()
+		if err := state.SaveModelStep(dir, &step); err != nil {
+			t.Fatal(err)
+		}
+		if v := describeModelStep(dir); v == nil || v.OtherRoute {
+			t.Fatalf("%s: on the first route: %+v", name, v)
+		}
+		if err := state.Save(dir, state.File{ActiveTarget: "claude-other"}); err != nil {
+			t.Fatal(err)
+		}
+		view := describeModelStep(dir)
+		got := noticesNaming(dockLoop{Key: "lexample", Name: "example-loop", ModelStep: view}, "example-loop", false, at)
+		if len(got) != 1 {
+			t.Fatalf("%s: %+v", name, got)
+		}
+		var b strings.Builder
+		printModelStep(&b, view)
+		for _, said := range []string{got[0].Text, b.String()} {
+			if !strings.Contains(said, c.want) || !strings.Contains(said, "on another route") || strings.Contains(said, "runs on") || strings.Contains(said, "waits for the reset") {
+				t.Errorf("%s: %q", name, said)
+			}
+		}
+	}
+}

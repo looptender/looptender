@@ -93,6 +93,13 @@ func (b ModelSetBack) RunsOn() string {
 	return "it runs on " + ModelAt(b.On, b.OnEffort)
 }
 
+func (b ModelSetBack) LeftOn() string {
+	if b.Unread {
+		return "may have been left on " + b.On + ": what it was left on could not be read"
+	}
+	return "was left on " + ModelAt(b.On, b.OnEffort)
+}
+
 func (b ModelSetBack) ChangedSince(model, effort string) bool {
 	if model == "" || model == b.Model && effort == b.Effort {
 		return model != ""
