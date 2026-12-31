@@ -216,6 +216,7 @@ func TestIncidentJourneyBBRetryHoldResumeRecovery(t *testing.T) {
 
 func TestIncidentJourneyBBInterruptedCommandRecovery(t *testing.T) {
 	f := newFixture(t)
+	fromAPersonsTerminal(t)
 	journeyConfig(t, f, fmt.Sprintf("  adapter: bb\n  bb: {thread: thr_primary, cli: %q}", filepath.Join(f.dir, "bin", "bb")), 1)
 	show := filepath.Join(f.bbDir, "thr_primary.show")
 	log := filepath.Join(f.bbDir, "thr_primary.log")
