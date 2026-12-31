@@ -44,7 +44,7 @@ func TestMain(m *testing.M) {
 		os.Exit(standIn(part, os.Getenv(envDir), os.Args[1:]))
 	}
 	guard := testhome.Isolate()
-	runner.SetLoopTurnDirForTest(filepath.Join(guard.Folder("keepgoing-running-turns-"), "running-turns"))
+	runner.SetLoopTurnDirForTest(guard.DefaultHome(), guard.Shared("running-turns"))
 	os.Exit(guard.Finish(m.Run()))
 }
 
