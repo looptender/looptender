@@ -60,6 +60,11 @@ func (t *tick) stepWithoutReset(a adapter.Adapter, ms adapter.ModelSetter, obs d
 	if !ok {
 		return false, nil
 	}
+	if why := t.steppedInMeanwhile(); why != "" {
+		t.warn("model step-down waits: %s; the model was not changed", why)
+		return false, nil
+	}
+	before := limit
 	step := state.ModelStep{From: from, To: to, Window: noResetLimitWords, ResetsAt: t.now.Add(decide.NoResetRetryAfter(tries)).UTC(), At: t.now, NoReset: true}
 	limit.Strike = nil
 	if rec != nil {
@@ -76,7 +81,13 @@ func (t *tick) stepWithoutReset(a adapter.Adapter, ms adapter.ModelSetter, obs d
 	if !t.saveModelLimit(limit) {
 		return false, nil
 	}
-	return t.applyModelStep(a, ms, obs, step, noResetLimitWords, own)
+	return t.applyModelStep(a, ms, obs, step, noResetLimitWords, own, func(why string) bool {
+		undone := t.undoModelStep(ms, from, rec, why)
+		if undone {
+			t.saveModelLimit(before)
+		}
+		return undone
+	})
 }
 
 func (t *tick) saveModelLimit(l state.ModelLimit) bool {

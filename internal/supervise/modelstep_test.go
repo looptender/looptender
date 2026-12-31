@@ -25,16 +25,17 @@ type steppingAdapter struct {
 	gone    bool
 	cancels int
 	order   []string
+	onStep  func(what string)
 }
 
 func (s *steppingAdapter) OwnRetry(context.Context) (adapter.OwnRetry, error) {
-	s.order = append(s.order, "read")
+	s.did("read")
 	return s.queue, s.readErr
 }
 
 func (s *steppingAdapter) CancelOwnRetry(_ context.Context, read adapter.OwnRetry) (bool, error) {
 	s.cancels++
-	s.order = append(s.order, "cancel")
+	s.did("cancel")
 	return !s.gone && read == s.queue, nil
 }
 
@@ -45,8 +46,15 @@ func (s *steppingAdapter) Send(ctx context.Context, text string, mode adapter.Mo
 
 func (s *steppingAdapter) SetModel(_ context.Context, m string) error {
 	s.models = append(s.models, m)
-	s.order = append(s.order, "model")
+	s.did("model")
 	return s.setErr
+}
+
+func (s *steppingAdapter) did(what string) {
+	s.order = append(s.order, what)
+	if s.onStep != nil {
+		s.onStep(what)
+	}
 }
 
 func steppingWorld(t *testing.T, obs decide.Observation) (*world, *steppingAdapter) {
@@ -184,6 +192,62 @@ func TestModelStepContinuesWithAMessageAndNotARetryOfTheOldModelsTurn(t *testing
 			}
 			if rec, err := state.LoadModelStep(w.dir); err != nil || (rec == nil) != waits {
 				t.Fatalf("record %+v %v", rec, err)
+			}
+		})
+	}
+}
+
+func TestModelStepLeavesTheSessionToAPersonWhoStepsIn(t *testing.T) {
+	models := []string{"claude-opus-example", "claude-sonnet-example"}
+	controls := func(change func(*control.File)) func(*testing.T, *world) {
+		return func(t *testing.T, w *world) {
+			if _, err := control.Update(w.dir, change); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	claimed := func(t *testing.T, w *world) { setClaim(t, w.dir, t0, t0.Add(time.Hour)) }
+	paused := controls(func(f *control.File) { f.Paused = true })
+	for name, c := range map[string]struct {
+		at     string
+		step   func(*testing.T, *world)
+		setErr bool
+		order  string
+		kept   bool
+	}{
+		"claimed before the model changes":   {"read", claimed, false, "read", false},
+		"paused before the model changes":    {"read", paused, false, "read", false},
+		"claimed before the cancel":          {"model", claimed, false, "read model model", false},
+		"paused before the cancel":           {"model", paused, false, "read model model", false},
+		"claimed, and it cannot be set back": {"model", claimed, true, "read model model", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			obs := modelLimit("seven_day_opus", t0.Add(30*time.Hour))
+			obs.Queued = 1
+			w, s := steppingWorld(t, obs)
+			s.queue = adapter.OwnRetry{Owner: decide.RetryOwn, ID: "qm_example1", Queued: 1}
+			if err := state.SaveModelStepSetting(w.dir, &state.ModelStepSetting{Models: models, SetAt: t0}); err != nil {
+				t.Fatal(err)
+			}
+			done := false
+			s.onStep = func(what string) {
+				if what == c.at && !done {
+					done = true
+					c.step(t, w)
+				} else if what == "model" && c.setErr {
+					s.setErr = errors.New("fictional")
+				}
+			}
+			res := stepTick(t, w, s, t0)
+			sends, err := state.LoadSends(w.dir)
+			if got := strings.Join(s.order, " "); got != c.order || s.cancels != 0 || sends != 0 || err != nil {
+				t.Fatalf("order %q cancels %d sends %d %v %+v", got, s.cancels, sends, err, res)
+			}
+			if n := len(s.models); n == 2 && s.models[1] != models[0] {
+				t.Fatalf("set back to %v", s.models)
+			}
+			if rec, err := state.LoadModelStep(w.dir); err != nil || (rec != nil) != c.kept || (res.ModelStep != "") != c.kept {
+				t.Fatalf("record %+v %v %q", rec, err, res.ModelStep)
 			}
 		})
 	}
