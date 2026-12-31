@@ -533,6 +533,11 @@ fictional [example](examples/limits-plan.json). It is its own schema, not part
 of `studio-api.schema.json`.
 
 Reading it checks nothing with a provider, sends nothing and writes nothing.
+What moves next, and whether anything moves, comes from the code a check runs
+(`supervise.AtLimit`), so spacing, holds, spending ceilings, working hours, a
+person in the session and an open refusal count here as they do there. `ready`
+is true only for a step that would take over if the steps before it did not.
+Loops that are off, completed or archived are named in `notShown.loops`.
 Unknown usage is left out, never sent as 0. With `identifiers=1`, local Studio
 also gets step ids, the default list's revision, account handles, the project
 and a hold's note. Remote Studio serves the same path and never gets any of

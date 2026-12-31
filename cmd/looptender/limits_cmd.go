@@ -16,6 +16,8 @@ import (
 
 var limitsClock = time.Now
 
+const limitsOldReading = 30 * time.Minute
+
 var limitsKindText = map[string]string{limitsKindSame: "same conversation", limitsKindNew: "new conversation", limitsKindOther: "another existing conversation", limitsKindHeadless: "a session of its own", limitsKindCommand: "command"}
 
 const studioLimitsPlanPath = "api/v2/limits/plan"
@@ -92,7 +94,7 @@ func (s *studioAPI) serveLimitsPlan(w http.ResponseWriter, r *http.Request, loca
 }
 
 func (s *studioAPI) limitsPlan(r *http.Request, identifiers bool) (limitsPlan, error) {
-	return buildLimitsPlan(r.Context(), limitsPlanOptions{directory: s.reader.directory, accountsDir: s.reader.accountsDir, identifiers: identifiers, now: s.reader.clock(), staleAfter: s.reader.staleAfter})
+	return buildLimitsPlan(r.Context(), limitsPlanOptions{directory: s.reader.directory, accountsDir: s.reader.accountsDir, routerDir: s.reader.routerDir, identifiers: identifiers, now: s.reader.clock(), staleAfter: s.reader.staleAfter})
 }
 
 func printLimitsPlan(w io.Writer, p limitsPlan, full bool) {
@@ -317,7 +319,7 @@ func limitsRouteText(r limitPlanRoute, now time.Time) string {
 		if u.Next && len(r.Limits) > 1 {
 			text += ", closest to stopping it"
 		}
-		if u.ReadAt != nil {
+		if u.ReadAt != nil && now.Sub(*u.ReadAt) <= limitsOldReading {
 			text += " (read " + dockAgo(now, *u.ReadAt) + ")"
 		}
 		parts = append(parts, text)
@@ -334,6 +336,9 @@ func limitsLimitText(u limitPlanLimit, now time.Time) string {
 		text += fmt.Sprintf("%d%% used", *u.UsedPercent)
 	default:
 		text += "usage unknown"
+	}
+	if u.ReadAt != nil && now.Sub(*u.ReadAt) > limitsOldReading {
+		text += " when read " + dockAgo(now, *u.ReadAt)
 	}
 	if u.ResetsAt != nil {
 		text += ", resets " + limitsWhen(now, *u.ResetsAt)

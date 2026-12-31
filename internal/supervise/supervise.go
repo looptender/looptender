@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -1008,14 +1007,7 @@ func (t *tick) run() error {
 	} else if t.st.QueueDeferrals > 0 && !t.st.LastQueueDeferral.IsZero() {
 		sinceWake = min(sinceWake, t.now.Sub(t.st.LastQueueDeferral))
 	}
-	failover := decide.Failover{
-		Eligible:          contains(loop.Errors.FailoverOn, string(obs.ErrorClass)),
-		Available:         t.fb != nil && summary.Meets,
-		WaitIfResetWithin: loop.Errors.WaitIfResetWithin.Duration,
-	}
-	if obs.ResetsAt.After(t.now) {
-		failover.ResetIn = obs.ResetsAt.Sub(t.now)
-	}
+	failover := t.failoverInput(obs, summary)
 	qsInput, qsResetsAt := t.quotaSwitchInput(target)
 	prInput, prResetsAt := t.personalReserveInput(target, obs, gate)
 	qhInput := t.quotaHoldInput(target)
@@ -1069,17 +1061,14 @@ func (t *tick) run() error {
 	if restricted {
 		t.refusedAccount = agent.Account
 	}
-	in.ProviderRestrictionUnreadable = t.providerRestrictionsErr != nil
+	in = t.withStandingHolds(in, agent)
 	currentProv := routeProvider(agent)
-	in.ProviderRestricted = t.providerRestrictionsErr == nil && t.providerRestricted(currentProv)
 	if in.ProviderRestricted {
 		t.providerRestrictedName = currentProv
 		if r, ok := accounts.ProviderRestrictionFor(t.providerRestrictions, currentProv); ok {
 			t.refusedAccount = r.Account
 		}
 	}
-	in.AccountHoldsUnreadable = t.accountHoldsErr != nil
-	in.AccountHeld = t.accountHoldsErr == nil && t.accountHeld(agent)
 	if in.AccountHeld {
 		t.refusedAccount = agent.Account
 	}
@@ -1247,9 +1236,9 @@ func (t *tick) run() error {
 		setBy := t.st.TargetSetBy
 		handoffReason := string(obs.ErrorClass)
 		if d.QuotaSwitch {
-			handoffReason = "quota_threshold"
+			handoffReason = quotaThresholdReason
 		} else if d.ReserveSwitch {
-			handoffReason = "personal_reserve"
+			handoffReason = personalReserveReason
 		}
 		if personMoved {
 			handoffReason = personMoveReason
@@ -1547,7 +1536,7 @@ func (t *tick) scheduledProbes(active, activeGroup string) (ran int) {
 		return 0
 	}
 	for _, c := range t.fb.Candidates {
-		if c.ID == active || (activeGroup != "" && c.Group == activeGroup) || probeSpends(c) || t.routeHold(c.Agent) != "" {
+		if !t.scheduledProbeApplies(c, active, activeGroup) {
 			continue
 		}
 		due, _ := t.reg.Due(c, t.fb.Probe, t.now)
@@ -1629,32 +1618,12 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 	t.res.Handoff = note
 	if t.opts.DryRun {
 		for _, id := range summary.Healthy {
-			if v := decide.BriefGate(t.handoffBriefs(id), t.now, t.loop.Errors.MaxReprompts, t.loop.Errors.Backoff.Duration); v != decide.BriefAllowed {
-				note.Skipped = append(note.Skipped, id+": "+string(v))
-				continue
-			}
 			c, _ := t.fb.Find(id)
-			if why := t.routeHold(c.Agent); why != "" {
-				note.Skipped = append(note.Skipped, id+": "+why)
+			if skip := t.handoffSkip(from, c, reason, false); skip.why != "" {
+				note.Skipped = append(note.Skipped, id+": "+skip.why)
 				continue
 			}
-			if g := t.meteredGate(id); g != nil && g.Hold {
-				note.Skipped = append(note.Skipped, id+": "+g.Reason)
-				continue
-			}
-			if reason == "personal_reserve" {
-				if why := t.reserveTargetSkip(from, c, nil, false); why != "" {
-					note.Skipped = append(note.Skipped, id+": "+why)
-					continue
-				}
-			}
-			if isNewThread(c) {
-				if why := t.newThreadGate(c, reason); why != "" {
-					note.Skipped = append(note.Skipped, id+": "+why)
-					continue
-				}
-				note.WouldCreateThread = true
-			}
+			note.WouldCreateThread = isNewThread(c)
 			note.To = id
 			return true, nil
 		}
@@ -1664,33 +1633,13 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 		t.newThreadUnresolved = true
 		return false, nil
 	}
-	order := append([]string(nil), summary.Healthy...)
-	sort.SliceStable(order, func(i, j int) bool { return t.st.ExactCut[order[i]] < t.st.ExactCut[order[j]] })
-	for _, id := range order {
+	for _, id := range t.handoffOrder(summary) {
 		if err := t.sendAllowance(); err != nil {
 			return false, err
 		}
-		if v := decide.BriefGate(t.handoffBriefs(id), t.now, t.loop.Errors.MaxReprompts, t.loop.Errors.Backoff.Duration); v != decide.BriefAllowed {
-			note.Skipped = append(note.Skipped, id+": "+string(v))
-			continue
-		}
 		c, _ := t.fb.Find(id)
-		if why := t.routeHold(c.Agent); why != "" {
-			note.Skipped = append(note.Skipped, id+": "+why)
-			continue
-		}
-		if g := t.meteredGate(id); g != nil && g.Hold {
-			note.Skipped = append(note.Skipped, id+": "+g.Reason)
-			continue
-		}
-		if reason == "personal_reserve" {
-			if why := t.reserveTargetSkip(from, c, nil, metered(c.Agent)); why != "" {
-				note.Skipped = append(note.Skipped, id+": "+why)
-				continue
-			}
-		}
-		if why := t.newThreadGate(c, reason); why != "" {
-			note.Skipped = append(note.Skipped, id+": "+why)
+		if skip := t.handoffSkip(from, c, reason, metered(c.Agent)); skip.why != "" {
+			note.Skipped = append(note.Skipped, id+": "+skip.why)
 			continue
 		}
 		brief, err := handoff.ComposeBrief(t.loop, handoff.Facts{Loop: t.loop.Name, At: t.now, From: t.label(from), To: id + " (" + c.Describe() + ")", Reason: reason, Children: childrenLeft(obs, fromAgent, c),
@@ -1825,7 +1774,7 @@ func (t *tick) confirmTarget(id, from, reason string, c config.Candidate, note *
 	if !r.OK {
 		return true, false
 	}
-	if reason == "personal_reserve" {
+	if reason == personalReserveReason {
 		if why := t.reserveTargetSkip(from, c, r.Usage, true); why != "" {
 			note.Skipped = append(note.Skipped, id+": "+why)
 			return true, false

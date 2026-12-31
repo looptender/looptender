@@ -319,7 +319,10 @@ func TestLimitsPlanGaps(t *testing.T) {
 			}
 		})
 	}
-	tested := []string{limitsGapLanes}
+	tested := []string{limitsGapLanes, limitsGapNotChecking}
+	for _, c := range limitsCompareCases() {
+		tested = append(tested, c.gap)
+	}
 	for _, tt := range tests {
 		tested = append(tested, tt.code)
 	}
@@ -345,7 +348,7 @@ func TestLimitsPlanMoreLanesThanCanMove(t *testing.T) {
 	loop := func(working int, used int) []string {
 		x := limitPlanFacts{entry: w.entries[0], cfg: cfg, working: &working}
 		life := cfg.Loop.Limits.MaxChildSuccessors
-		return limitsCodes(limitPlanLoop{Gaps: limitsGaps(x, limitPlanLoop{State: limitsStateWorking, Steps: []limitPlanStep{{Rank: 1, Kind: limitsKindNew, Ready: true, Reason: limitPlanLine{limitsReasonReady, ""}, Lanes: limitPlanStepLanes{What: "replaced", OverLife: &life, Used: &used}}}})})
+		return limitsCodes(limitPlanLoop{Gaps: limitsGaps(x, limitPlanLoop{State: limitsStateWorking, Steps: []limitPlanStep{{Rank: 1, Kind: limitsKindNew, Ready: true, Reason: limitPlanLine{limitsReasonReady, ""}, Lanes: limitPlanStepLanes{What: "replaced", OverLife: &life, Used: &used}}}}, w.now)})
 	}
 	if got := loop(seven, 0); !slices.Contains(got, limitsGapLanes) {
 		t.Fatalf("7 lanes with room for 5: %v", got)
@@ -631,7 +634,7 @@ func TestLimitsCommand(t *testing.T) {
 		}
 	}
 	code, out, _ = call("plan", "--loop", "example-harbor", "--directory", w.registry)
-	for _, want := range []string{"runs in: Claude Code, headless", "It works in a session of its own, starting from a brief.", "It does not move on:", "A refusal, a policy block or an account restriction", "Headless Claude Code does not say when a limit resets."} {
+	for _, want := range []string{"runs in: Claude Code, headless", "It works in a session of its own, starting from a brief.", "It does not move on:", "A refusal, a policy block or an account restriction", "A limit that comes with no reset time, when no step is ready"} {
 		if code != exitOK || !strings.Contains(out, want) {
 			t.Errorf("one loop's text has no %q\n%s", want, out)
 		}
@@ -738,7 +741,7 @@ func TestLimitsPlacesCoverEveryAdapter(t *testing.T) {
 			t.Errorf("adapter %s has no place", a.ID)
 		}
 	}
-	for adapter, want := range map[string][2]string{"claude": {limitsAbilityYes, limitsAbilityNo}, "codex": {limitsAbilityYes, limitsAbilityYes}, "acp": {limitsAbilitySometimes, limitsAbilitySometimes}, "sessionpipe": {limitsAbilityNo, limitsAbilityNo}, "cursor": {limitsAbilityNo, limitsAbilityNo}} {
+	for adapter, want := range map[string][2]string{"claude": {limitsAbilityYes, limitsAbilityYes}, "codex": {limitsAbilityYes, limitsAbilityYes}, "acp": {limitsAbilitySometimes, limitsAbilitySometimes}, "sessionpipe": {limitsAbilityNo, limitsAbilityNo}, "cursor": {limitsAbilityNo, limitsAbilityNo}} {
 		got := limitsAbilitiesOf(config.Agent{Adapter: adapter})
 		if got.SeesLimit != want[0] || got.SaysReset != want[1] {
 			t.Errorf("%s = %+v, want %v", adapter, got, want)
