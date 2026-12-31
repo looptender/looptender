@@ -91,8 +91,12 @@ func stopAtPatternPipe(ctx context.Context, tree string, names []string, stop co
 }
 
 func findPatternPipe(ctx context.Context, tree string, names []string) string {
+	root, err := filepath.EvalSymlinks(tree)
+	if err != nil {
+		return ""
+	}
 	found := ""
-	_ = filepath.WalkDir(tree, func(path string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		switch {
 		case ctx.Err() != nil:
 			return filepath.SkipAll
@@ -102,11 +106,11 @@ func findPatternPipe(ctx context.Context, tree string, names []string) string {
 			if d.Name() == ".git" {
 				return filepath.SkipDir
 			}
-			if _, err := os.Lstat(filepath.Join(path, ".git")); err == nil && path != tree {
+			if _, err := os.Lstat(filepath.Join(path, ".git")); err == nil && path != root {
 				return filepath.SkipDir
 			}
 		case d.Type()&fs.ModeNamedPipe != 0 && slices.Contains(names, d.Name()):
-			if rel, err := filepath.Rel(tree, path); err == nil {
+			if rel, err := filepath.Rel(root, path); err == nil {
 				found = filepath.ToSlash(rel)
 			}
 			return filepath.SkipAll

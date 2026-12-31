@@ -23,7 +23,6 @@ func TestAPipeWhereGitExpectsPatternsStopsTheCount(t *testing.T) {
 		"ignore file beside tracked files": {pipe: "docs/.gitignore", stopsUntracked: true, tracked: 1},
 		"ignore file in a new folder":      {pipe: "new/deep/.gitignore", stopsUntracked: true, tracked: 1},
 		"attributes beside a changed file": {pipe: "docs/.gitattributes", stopsTracked: true, stopsUntracked: true},
-		"ignore file in an ignored folder": {pipe: "ignored/.gitignore", tracked: 1, changed: 2},
 		"another repository's ignore file": {pipe: "other/.gitignore", tracked: 1, changed: 3},
 		"a pipe with another name":         {pipe: "docs/example-pipe", tracked: 1, changed: 2},
 	} {
@@ -65,6 +64,71 @@ func TestAPipeWhereGitExpectsPatternsStopsTheCount(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestThePipeSearchFollowsItsNamesAndSkipsOtherRepositories(t *testing.T) {
+	names := []string{".gitattributes", ".gitignore"}
+	for name, tc := range map[string]struct {
+		pipe   string
+		file   string
+		folder string
+		names  []string
+		linked bool
+		want   string
+	}{
+		"at the top":                       {pipe: ".gitignore", want: ".gitignore"},
+		"in a folder":                      {pipe: "docs/deep/.gitattributes", want: "docs/deep/.gitattributes"},
+		"in an ignored folder":             {pipe: "ignored/.gitignore", file: ".gitignore", want: "ignored/.gitignore"},
+		"in a linked worktree":             {pipe: "docs/.gitignore", file: ".git", want: "docs/.gitignore"},
+		"through a link to the worktree":   {pipe: "docs/.gitignore", linked: true, want: "docs/.gitignore"},
+		"a name that is not asked for":     {pipe: "docs/.gitignore", names: []string{".gitattributes"}},
+		"a pipe with another name":         {pipe: "docs/example-pipe"},
+		"in the Git folder":                {pipe: ".git/info/.gitignore"},
+		"in another repository":            {pipe: "other/docs/.gitignore", folder: "other/.git"},
+		"in another repository's worktree": {pipe: "other/docs/.gitignore", file: "other/.git"},
+		"a regular file with that name":    {file: "docs/.gitignore"},
+		"a folder with that name":          {folder: "docs/.gitignore"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tree := filepath.Join(t.TempDir(), "example")
+			for _, folder := range []string{tc.folder, filepath.Dir(tc.pipe)} {
+				if err := os.MkdirAll(filepath.Join(tree, folder), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.file != "" {
+				writeIn(t, tree, tc.file, "ignored/\n")
+			}
+			if tc.pipe != "" {
+				if err := syscall.Mkfifo(filepath.Join(tree, tc.pipe), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.linked {
+				link := filepath.Join(t.TempDir(), "link")
+				if err := os.Symlink(tree, link); err != nil {
+					t.Fatal(err)
+				}
+				tree = link
+			}
+			if tc.names == nil {
+				tc.names = names
+			}
+			if got := findPatternPipe(context.Background(), tree, tc.names); got != tc.want {
+				t.Fatalf("found %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAProgressReadDoesNotOpenTheMailmap(t *testing.T) {
+	repo, _ := gitRepo(t)
+	if err := syscall.Mkfifo(filepath.Join(repo, ".mailmap"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{}); err != nil || len(r.Unread) != 0 {
+		t.Fatalf("%+v, %v", r.Unread, err)
 	}
 }
 
