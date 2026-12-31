@@ -376,7 +376,7 @@ func TestResumeLimitedBindsTheFailureToItsSession(t *testing.T) {
 	for _, agent := range []string{"claude", "codex"} {
 		t.Run(agent, func(t *testing.T) {
 			dir := t.TempDir()
-			out := claudeLimited
+			out := `{"type":"rate_limit_event","rate_limit_info":{"rateLimitType":"seven_day_first","status":"rejected"}}` + "\n" + claudeLimited
 			if agent == "codex" {
 				out = `{"type":"thread.started","thread_id":"` + session + `"}` + "\n" + `{"type":"turn.failed","error":{"code":"usage_limit_reached"}}`
 			}
@@ -449,6 +449,13 @@ func TestHeadlessLimitScopeAndConflictingTurn(t *testing.T) {
 				t.Errorf("scope %+v %v", obs, err)
 			}
 			if kind == "claude" {
+				if err := os.WriteFile(filepath.Join(dir, "stdout"), []byte(claudeLimited), 0600); err != nil {
+					t.Fatal(err)
+				}
+				scoped, err := h.ObserveForLaneMoves(t.Context())
+				if err != nil || !scoped.MoveLoginBlocked {
+					t.Error("missing window did not hold the login")
+				}
 				opus := `{"type":"rate_limit_event","rate_limit_info":{"rateLimitType":"seven_day_opus","status":"rejected"}}` + "\n"
 				sonnet := strings.Replace(opus, "opus", "sonnet", 1)
 				for _, events := range []string{opus + sonnet, sonnet + opus} {

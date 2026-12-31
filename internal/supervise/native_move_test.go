@@ -149,7 +149,8 @@ func checkNativeRecovery(t *testing.T, scenario string) {
 		}
 		for name, body := range map[string]string{
 			"run.json": `{"startedAt":"2030-01-03T11:01:00Z"}`, "exit": "0", "session": "00000000-0000-4000-8000-000000000001",
-			"stdout": `{"type":"result","subtype":"error_during_execution","api_error_status":429,"is_error":true,"session_id":"00000000-0000-4000-8000-000000000001"}`,
+			"stdout": `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"seven_day_first"}}
+{"type":"result","subtype":"error_during_execution","api_error_status":429,"is_error":true,"session_id":"00000000-0000-4000-8000-000000000001"}`,
 		} {
 			if codex && name == "stdout" {
 				body = nativeCodexFailure
@@ -214,7 +215,7 @@ func checkNativeRecovery(t *testing.T, scenario string) {
 		t.Setenv("ANTHROPIC_BASE_URL", "https://api.example.com")
 	}
 
-	obs := x.observeNativeLanes(ctx, decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit})
+	obs := x.observeNativeLanes(ctx, decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit, LimitWindow: decide.LimitWindow{Key: "seven_day_first"}})
 	starts := 0
 	obs = x.moveNativeLanes(obs, state.Primary, decide.Decision{Action: decide.Handoff}, true, func(_ context.Context, p nativelane.MovePlan, _ string, allowed func() bool) error {
 		if scenario == "lower" || scenario == "unreadable" {

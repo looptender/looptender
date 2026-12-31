@@ -651,7 +651,12 @@ func TestMoveStartsOnceAndChecksControlAtStart(t *testing.T) {
 }
 
 func TestMoveRechecksTurnScopeAtStart(t *testing.T) {
-	for _, key := range []string{"five_hour", "seven_day_first", "seven_day_other"} {
+	data, err := os.ReadFile("../adapter/runner/testdata/claude-weekly-limit.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	weekly := strings.TrimSpace(string(data))
+	for _, key := range []string{"seven_day", "five_hour", "seven_day_first", "seven_day_other", "result"} {
 		_, l, from, r, now := moveFixture(t)
 		r.Agent.Claude.Model = "first-small"
 		plan, err := ReserveMove(l, from, r, config.LanesSame, now, 0)
@@ -659,11 +664,10 @@ func TestMoveRechecksTurnScopeAtStart(t *testing.T) {
 			t.Fatal(err)
 		}
 		path := filepath.Join(TurnDir(r.StateDir, l.ID), "stdout")
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
+		body := strings.ReplaceAll(weekly, `"seven_day"`, `"`+key+`"`)
+		if key == "result" {
+			body = strings.Split(weekly, "\n")[2]
 		}
-		body := strings.Replace(string(b), `"status":"rejected"`, `"status":"rejected","rateLimitType":"`+key+`"`, 1)
 		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}
