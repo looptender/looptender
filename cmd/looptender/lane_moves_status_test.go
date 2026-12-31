@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -14,7 +15,7 @@ import (
 
 func TestStatusSaysWhatHappensToLanesAtALimit(t *testing.T) {
 	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
-	l := config.Loop{Agent: config.Agent{Adapter: "bb", Provider: "claude-code", BB: &config.BB{Thread: "thr_example", Model: "example-large"}}, Errors: config.ErrorRules{FailoverOn: []string{"rate_limit"}}}
+	l := config.Loop{Agent: config.Agent{Adapter: "bb", Provider: "claude-code", BB: &config.BB{Thread: "thr_example", Model: "example-large"}}, Errors: config.ErrorRules{FailoverOn: []string{"rate_limit"}, Backoff: config.Duration{Duration: 10 * time.Minute}}}
 	step := func(lanes string) *config.Fallbacks {
 		return &config.Fallbacks{Candidates: []config.Candidate{{ID: "small", Agent: config.Agent{Adapter: "bb", Provider: "claude-code",
 			BB: &config.BB{Thread: "thr_example", SwitchInPlace: true, Model: "example-small", Lanes: lanes}}}}}
@@ -26,11 +27,12 @@ func TestStatusSaysWhatHappensToLanesAtALimit(t *testing.T) {
 		"a": {Phase: state.LaneMoveMoved, Step: "small", From: "example-large", To: "example-small", On: "example-small", Was: "example-large", At: now},
 		"b": {Stays: decide.LaneStayOwnRetry},
 		"c": {Stays: decide.LaneStayOwnRetry},
-		"d": {Phase: state.LaneMoveUnknown},
+		"d": {Phase: state.LaneMoveUnknown, On: "example-small", Was: "example-large", Stays: decide.LaneStayNotSeen},
 		"e": {Phase: state.LaneMoveFailed, On: "example-small", Was: "example-large", From: "example-small", To: "example-tiny"},
 		"f": {Phase: state.LaneMoveNotSetBack, On: "example-small", Was: "example-large", From: "example-small", To: "example-tiny", Left: "example-chosen"},
 		"g": {Phase: state.LaneMoveChanging, From: "example-large", To: "example-small", Left: "example-small"},
 		"h": {Phase: state.LaneMoveUndoing, From: "example-large", To: "example-small"},
+		"i": {Phase: state.LaneMoveChanging, From: "example-large", To: "example-tiny", Left: "example-tiny", Stays: decide.LaneStayUnread},
 	}}
 	for name, c := range map[string]struct {
 		rec  *state.LaneMoves
@@ -38,8 +40,8 @@ func TestStatusSaysWhatHappensToLanesAtALimit(t *testing.T) {
 		want []string
 	}{
 		"a record": {rec, nil, []string{"moves down this loop's list to example-small", "same provider and login", "lanes do not yet move to another provider", "as last recorded, not read from BB now", "moved: 2 put on example-small, from example-large, staying there after the reset",
-			"left alone: 2 (BB has its own retry queued on it)", "left alone: 1 (its model was changed, and it is not known whether", "left on example-small: 1, not told to continue; the next check that may act finishes the move or sets the lane back",
-			"left on example-chosen: 1, not told to continue; look at it in BB", "left on a model that could not be read: 1, not told to continue", "2 of at most 20 moves used"}},
+			"left alone: 2 (BB has its own retry queued on it)", "left alone: 1 (it was not seen working since this was turned on)", "left on example-small: 1, not told to continue; the next check that may act finishes the move or sets the lane back",
+			"look at it in BB: 1 left on example-chosen; something else changed on it", "left on a model that could not be read: 1, not told to continue", "look at it in BB: 1 left on example-small; it is not known whether it was told to continue", "left on example-tiny: 1, not told to continue; the last check could not read it, so it is tried again no sooner than 10m0s later and other lanes go first", "2 of at most 20 moves used"}},
 		"nothing yet":      {nil, nil, []string{"no lane has been looked at yet"}},
 		"a damaged record": {nil, errors.New("example"), []string{"no lane is moved: the record (lane-moves.json) cannot be read, contradicts itself or is not this build's; it is kept"}},
 	} {
@@ -61,6 +63,61 @@ func TestStatusSaysWhatHappensToLanesAtALimit(t *testing.T) {
 	}
 	if len(laneStayWords) != 28 {
 		t.Errorf("%d reasons have words, and 28 are checked here", len(laneStayWords))
+	}
+}
+
+func TestStatusKeepsLanesForAPersonWhateverElseIsTrue(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	l := config.Loop{Agent: config.Agent{Adapter: "bb", Provider: "claude-code", BB: &config.BB{Thread: "thr_example", Model: "example-large"}}, Errors: config.ErrorRules{FailoverOn: []string{"rate_limit"}, Backoff: config.Duration{Duration: 10 * time.Minute}}}
+	small := config.Candidate{ID: "small", Agent: config.Agent{Adapter: "bb", Provider: "claude-code", BB: &config.BB{Thread: "thr_example", SwitchInPlace: true, Model: "example-small", Lanes: config.LanesSame}}}
+	shown := func(fb *config.Fallbacks, l config.Loop, rec *state.LaneMoves, err error) (string, *laneMovesStatus) {
+		var out bytes.Buffer
+		s := describeLaneMoves(l, fb, rec, err, now)
+		printLaneMoves(&out, s)
+		raw, jerr := json.Marshal(s)
+		back := &laneMovesStatus{}
+		if jerr != nil || json.Unmarshal(raw, back) != nil {
+			t.Fatal(jerr)
+		}
+		return out.String(), back
+	}
+	for on, fb := range map[bool]*config.Fallbacks{true: {Candidates: []config.Candidate{small}}, false: {}} {
+		for _, stays := range []decide.LaneStay{"", decide.LaneStayNotSeen, decide.LaneStayUnread, decide.LaneStayQueued, decide.LaneStayUnknown, decide.LaneStayNotSetBack} {
+			for reason, m := range map[string]state.LaneMove{
+				"unknown_outcome": {Phase: state.LaneMoveUnknown, From: "example-large", To: "example-small", On: "example-small", Was: "example-large"},
+				"not_set_back":    {Phase: state.LaneMoveNotSetBack, From: "example-large", To: "example-small", Left: "example-small"},
+			} {
+				m.Stays = stays
+				out, s := shown(fb, l, &state.LaneMoves{Lanes: map[string]state.LaneMove{"a": m}}, nil)
+				if !strings.Contains(out, "look at it in BB: 1 left on example-small; ") || !strings.Contains(out, "tell it to continue yourself") {
+					t.Errorf("on %v, %s, %q: %s", on, reason, stays, out)
+				}
+				if s.On != on || len(s.ForPerson) != 1 || s.ForPerson[0].Reason != reason || s.ForPerson[0].Lanes != 1 || s.ForPerson[0].On != "example-small" || s.ForPerson[0].Text == "" {
+					t.Errorf("on %v, %s, %q: %+v", on, reason, stays, s)
+				}
+			}
+		}
+		waits := &state.LaneMoves{Lanes: map[string]state.LaneMove{"a": {Phase: state.LaneMoveChanging, Shown: state.LaneOptions{Model: "example-small", Effort: "medium"}, Stays: decide.LaneStayUnread}}}
+		out, s := shown(fb, l, waits, nil)
+		if !strings.Contains(out, "left on example-small: 1, not told to continue; the last check could not read it") || !strings.Contains(out, "two more tries, look at it in BB") || strings.Contains(out, "the next check that may act") {
+			t.Errorf("on %v: %s", on, out)
+		}
+		if len(s.LeftOn) != 1 || !s.LeftOn[0].Unread || !s.LeftOn[0].Finishes {
+			t.Errorf("on %v: %+v", on, s)
+		}
+	}
+	out, _ := shown(&config.Fallbacks{}, l, nil, errors.New("example"))
+	if !strings.Contains(out, "moving lanes is off, and the record of earlier moves (lane-moves.json) cannot be read") {
+		t.Errorf("a damaged record with moves off: %s", out)
+	}
+	bare := l
+	bare.BB = &config.BB{Thread: "thr_example"}
+	if out, _ := shown(&config.Fallbacks{}, bare, &state.LaneMoves{Lanes: map[string]state.LaneMove{"a": {Phase: state.LaneMoveChanging}}}, nil); !strings.Contains(out, "no check finishes it") {
+		t.Errorf("no model on record: %s", out)
+	}
+	settled := &state.LaneMoves{Lanes: map[string]state.LaneMove{"a": {Phase: state.LaneMoveMoved, On: "example-small", Was: "example-large"}}}
+	if describeLaneMoves(l, &config.Fallbacks{}, settled, nil, now) != nil || describeLaneMoves(l, &config.Fallbacks{}, nil, nil, now) != nil {
+		t.Error("a finished move is shown with moves off")
 	}
 }
 
