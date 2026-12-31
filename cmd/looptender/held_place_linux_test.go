@@ -35,5 +35,7 @@ func TestAFileNumberUsedAgainIsAnotherPlace(t *testing.T) {
 			return
 		}
 	}
-	t.Skip("the file number was not used again")
+	if _, last := number(); afterDisk(afterDisk(last)) == afterDisk(afterDisk(id)) {
+		t.Errorf("%q and %q were made at different times", id, last)
+	}
 }
