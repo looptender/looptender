@@ -108,7 +108,7 @@ func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, er
 		return out, ask.SetupRefusal("Nothing was set up. " + err.Error())
 	}
 	for _, x := range t.loops {
-		out.Pick = append(out.Pick, ask.SetupPick{Key: x.Key, Title: x.Title, Text: t.says(x), Ticked: x.ticked, Can: x.can})
+		out.Pick = append(out.Pick, ask.SetupPick{Key: x.Key, Title: x.Title, Text: t.says(x), Other: x.base.Other, Ticked: x.ticked, Can: x.can})
 	}
 	for _, s := range t.steps {
 		shown := ask.SetupShownStep{Provider: s.Provider, ProviderName: studioProviderName(s.Provider), Model: s.Model, ModelName: t.name(s), Effort: s.Effort}
@@ -137,7 +137,7 @@ func (t *limitsAskTurn) choose(off []limitsNotRead) (*ask.SetupQuestion, error) 
 	case ask.SetupActive, ask.SetupAll:
 		for _, x := range t.loops {
 			working := slices.Contains([]string{limitsStateWorking, limitsStateIdle, limitsStateLimit}, x.State)
-			x.ticked = x.can && working && (who.Which == ask.SetupAll || x.Role != "other")
+			x.ticked = x.can && working && (who.Which == ask.SetupAll || !x.base.Other)
 		}
 	case ask.SetupNamed:
 		for _, name := range who.Names {
@@ -395,9 +395,6 @@ func (t *limitsAskTurn) says(x *limitsAskLoop) string {
 		out[0] = "Idle, on " + on + "."
 	case limitsStateLimit:
 		out = append(out, "It is on "+on+".")
-	}
-	if x.Role == "other" {
-		out = append(out, "Not a coordinator.")
 	}
 	if !slices.ContainsFunc(t.steps, func(s limitsSetupStep) bool { return t.runs(x, s) }) {
 		return strings.Join(out, " ")

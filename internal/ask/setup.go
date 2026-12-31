@@ -79,6 +79,7 @@ type SetupPick struct {
 	Key    string `json:"key"`
 	Title  string `json:"title"`
 	Text   string `json:"text"`
+	Other  bool   `json:"other,omitempty"`
 	Ticked bool   `json:"ticked"`
 	Can    bool   `json:"can"`
 }
@@ -316,12 +317,43 @@ func (t setupTalk) provider(text string) bool {
 	return false
 }
 
+func (t setupTalk) everything() bool {
+	if t.last != nil && t.last.Coordinators.Which == SetupAll {
+		return true
+	}
+	return slices.ContainsFunc(t.typed, setupMeansEverything)
+}
+
+func setupMeansEverything(words []string) bool {
+	between := []string{"of", "the", "our", "my", "these", "those", "active", "running", "working", "supervised"}
+	after := []string{"loop", "loops", "them", "go", "goes", "going", "should", "move", "moves", "switch", "use", "get", "to", "on", "if", "when", "hit", "hits"}
+	for i, w := range words {
+		if w == "everything" {
+			return true
+		}
+		if w != "all" && w != "every" && w != "each" {
+			continue
+		}
+		next := i + 1
+		for next < len(words) && slices.Contains(between, words[next]) {
+			next++
+		}
+		if next == len(words) && w == "all" || next < len(words) && slices.Contains(after, words[next]) {
+			return true
+		}
+	}
+	return false
+}
+
 func readSetupForm(raw json.RawMessage, talk setupTalk) (SetupForm, bool) {
 	var f SetupForm
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if d.Decode(&f) != nil || d.Decode(new(any)) != io.EOF || !setupShape(f) {
 		return SetupForm{}, false
+	}
+	if f.Coordinators.Which == SetupAll && !talk.everything() {
+		f.Coordinators.Which = SetupActive
 	}
 	for _, name := range setupNamesOf(f) {
 		if !talk.name(name) {

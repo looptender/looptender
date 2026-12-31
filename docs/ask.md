@@ -132,7 +132,9 @@ The model only copies your words into a small form. Looptender does the rest:
 - **Which coordinators.** "Active" ticks those that are working, idle or
   waiting for a limit. Held, paused, stopped and unknown ones are listed and
   not ticked, and the reason is next to them. A session Looptender only
-  watches cannot be ticked. "All" also ticks loops that are not coordinators.
+  watches cannot be ticked. "All coordinators" means the
+  same. "All", "all loops" or "everything" also ticks loops that are not
+  coordinators; those are always listed under their own heading.
 - **Which model.** A name counts when exactly one model here has every word
   and number you typed. When several or none fit, the answer asks, with the
   real choices. It also asks about an effort the model does not list.

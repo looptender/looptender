@@ -278,6 +278,33 @@ func TestAskSetupAsksInsteadOfGuessing(t *testing.T) {
 	}
 }
 
+func TestAskSetupTicksOtherLoopsOnlyForEverything(t *testing.T) {
+	for question, want := range map[string][]string{
+		"all loops go to opus 5.6":        {"example-atlas", "example-task"},
+		"all coordinators go to opus 5.6": {"example-atlas"},
+	} {
+		w := newLimitsAskWorld(t, "claude", "codex")
+		w.add(t, limitsTestLoop{name: "example-atlas", agent: limitsAskAgent("claude", "claude-fable-5-2"), control: limitsOn()})
+		w.add(t, limitsTestLoop{name: "example-task", agent: limitsAskAgent("claude", "claude-fable-5-2"), control: limitsOn()})
+		if err := state.SaveLoopRole(w.stateDir("example-task"), state.LoopRole{Role: state.RoleTask}, w.now); err != nil {
+			t.Fatal(err)
+		}
+		a := w.says(t, question, `{"setup":"fallbacks","coordinators":{"which":"all"},"steps":[{"model":"opus 5.6"}]}`)
+		if a.Setup == nil || a.Setup.Steps[0].ProviderName != "Claude Code" {
+			t.Fatalf("%q = %+v", question, a)
+		}
+		ticked, _, _ := limitsAskPicks(a.Setup)
+		if slices.Sort(ticked); !slices.Equal(ticked, want) {
+			t.Errorf("%q ticks %v", question, ticked)
+		}
+		for _, p := range a.Setup.Pick {
+			if p.Other != (p.Title == "example-task") {
+				t.Errorf("%s: other = %v", p.Title, p.Other)
+			}
+		}
+	}
+}
+
 func TestAskSetupIgnoresWordsFromATitle(t *testing.T) {
 	const name = "example-go-to-codex-high"
 	w := newLimitsAskWorld(t, "claude", "codex")

@@ -2984,8 +2984,8 @@ and `parts` with it; an answer has `setup` or `prepare`, never both.
 | Field | What |
 | --- | --- |
 | `kind` | `fallbacks` |
-| `pick` | every coordinator the [limits plan](#when-a-limit-hits) lists: `key`, `title`, `text`, `ticked`, `can` (false: it cannot be ticked, and `text` says why) |
-| `steps` | in order: `provider`, `providerName`, `model`, `modelName`, `effort`, `lanes` (`text`, and `keep` or `model` and `effort`) |
+| `pick` | every coordinator the [limits plan](#when-a-limit-hits) lists: `key`, `title`, `text`, `ticked`, `can` (false: it cannot be ticked, and `text` says why), and `other: true` for a loop that is not a coordinator, to list under its own heading |
+| `steps` | in order, each shown with its provider: `provider`, `providerName`, `model`, `modelName`, `effort`, `lanes` (`text`, and `keep` or `model` and `effort`) |
 | `default` | true when they asked about new coordinators: prepare with `loops: []` and `default: true` |
 | `note` | what else to know, in one line |
 | `question` | instead of `pick` and `steps`, which are then empty: `about` (`coordinator`, `model` or `effort`), `lead` (also the answer's text), `text`, and `choices` of `label`, `note` and `say`, the text to send as the next question |

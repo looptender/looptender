@@ -72,6 +72,33 @@ func TestSetupFormShape(t *testing.T) {
 	}
 }
 
+func TestSetupAllMeansEverythingOnlyWhenSaid(t *testing.T) {
+	const form = `{"setup":"fallbacks","coordinators":{"which":"all"},"steps":[{"model":"opus 5.6"}]}`
+	for text, want := range map[string]string{
+		"all go to opus 5.6":                                       SetupAll,
+		"all loops to opus 5.6":                                    SetupAll,
+		"every active loop to opus 5.6":                            SetupAll,
+		"move everything to opus 5.6":                              SetupAll,
+		"opus 5.6 for all":                                         SetupAll,
+		"all of them to opus 5.6":                                  SetupAll,
+		"all coordinators go to opus 5.6":                          SetupActive,
+		"all of our active coordinators go to opus 5.6":            SetupActive,
+		"our coordinators go to opus 5.6":                          SetupActive,
+		"every coordinator to opus 5.6":                            SetupActive,
+		"if claude is all used up our coordinators go to opus 5.6": SetupActive,
+	} {
+		f, ok := readSetupForm([]byte(form), setupTalkOf(Conversation{}, text))
+		if !ok || f.Coordinators.Which != want {
+			t.Errorf("%q = %q %v, want %q", text, f.Coordinators.Which, ok, want)
+		}
+	}
+	talk := setupTalkOf(Conversation{}, "opus 5.6 high for them")
+	talk.last = &SetupForm{Coordinators: SetupWho{Which: SetupAll}}
+	if f, ok := readSetupForm([]byte(form), talk); !ok || f.Coordinators.Which != SetupAll {
+		t.Errorf("a follow-up lost everything: %+v %v", f, ok)
+	}
+}
+
 func TestSetupAnswerIsWrittenByLooptender(t *testing.T) {
 	f := newFixture(t, []Route{haiku}, setupTestAnswer(setupTestForm))
 	planned := 0
