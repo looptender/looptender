@@ -21,6 +21,7 @@ browser session opened through `looptender panel` can reach:
 | `/s/<segment>/api/v2/` | `Info` |
 | `/s/<segment>/api/v2/snapshot` | `Snapshot` |
 | `/s/<segment>/api/v2/activity` | [Device activity](#device-activity) on request in local Studio |
+| `/s/<segment>/api/v2/limits/plan` | what each coordinator does when a limit hits ([below](#when-a-limit-hits)) |
 | `/s/<segment>/api/v2/events` | server-sent events (below) |
 | `/s/<segment>/api/v2/loops/<key>/prepare` | `POST`: prepare a loop change (`pause`, `stop`, `resume`, `archive`/`ignore`, `unarchive`/`unignore`, `follow_standard`, `own`, `move`, `open_pause`, `open_session`, `open_hand_back`), or a bulk change on `<key> = all` (`pause`, `stop`); returns a review |
 | `/s/<segment>/api/v2/loops/<key>/confirm` | `POST`: carry out a reviewed loop or bulk (`all`) change, once |
@@ -519,6 +520,23 @@ Rules:
   `no_handoff` or `failed`); it is the only rule for de-emphasising a row.
   Surfaces may hide stale lanes behind a filter, but still count them and say
   how many are hidden.
+
+## When a limit hits
+
+`GET api/v2/limits/plan` serves the record that
+[`looptender limits plan --json`](fallbacks.md#see-what-happens-when-a-limit-hits)
+prints: for each coordinator what it runs now, its fallbacks in order, whether
+each step is ready, what moves it and what does not, the caps, the last moves,
+and what to fix. The shape is
+[`limits-plan-v1.schema.json`](schemas/limits-plan-v1.schema.json), with a
+fictional [example](examples/limits-plan.json). It is its own schema, not part
+of `studio-api.schema.json`.
+
+Reading it checks nothing with a provider, sends nothing and writes nothing.
+Unknown usage is left out, never sent as 0. With `identifiers=1`, local Studio
+also gets step ids, the default list's revision, account handles, the project
+and a hold's note. Remote Studio serves the same path and never gets any of
+those, whatever it asks for. A thread id or a path is never in it.
 
 ## Events
 

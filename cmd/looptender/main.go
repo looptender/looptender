@@ -198,6 +198,8 @@ Fallbacks:
   fallbacks check          Probe candidates now (--dry-run previews; --id ID, --exact)
   fallbacks list           Show recorded health and the redundancy picture
                            Every fallbacks command takes --loop NAME in place of -c
+  limits plan              What each coordinator does when a limit hits: what it runs now, its fallbacks in order,
+                           whether each is ready, and what to fix; reads saved records only (--loop NAME, --json)
   routes list              Show the standard route list and each registered loop's routes
   routes add|move|remove|off|on
                            Change the standard route list (a person only), or with
@@ -343,6 +345,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return accountsCommand(e, rest, accountExec)
 	case "routes":
 		return routesCommand(e, rest)
+	case "limits":
+		return limitsCommand(e, rest)
 	case "successor":
 		return successorCommand(e, rest)
 	case "handoff-request":
