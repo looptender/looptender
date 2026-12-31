@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"time"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 const (
@@ -104,7 +106,7 @@ func within(name string, v, max int) error {
 }
 
 func LoadConfig(dir string) (Config, error) {
-	b, err := os.ReadFile(filepath.Join(dir, configName))
+	b, err := snapshot.ReadFile(filepath.Join(dir, configName))
 	if errors.Is(err, os.ErrNotExist) {
 		return DefaultConfig(), nil
 	}

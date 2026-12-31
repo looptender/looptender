@@ -319,7 +319,7 @@ func (r *configRecord) save(path string) error {
 }
 
 func readConfigRecord(file string) (*configRecord, error) {
-	raw, err := os.ReadFile(file)
+	raw, err := snapshot.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}

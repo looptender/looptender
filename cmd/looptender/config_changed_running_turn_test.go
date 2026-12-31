@@ -249,6 +249,9 @@ func (r *runningTurn) kill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if st.Record.PID <= 1 {
+		return
+	}
 	t.Cleanup(func() { _ = syscall.Kill(-st.Record.PID, syscall.SIGKILL) })
 }
 

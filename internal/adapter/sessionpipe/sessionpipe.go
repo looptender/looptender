@@ -112,7 +112,7 @@ func (s *readState) rewind() {
 
 func (a *Adapter) load() readState {
 	fresh := readState{Version: readStateVersion, Binding: a.binding()}
-	b, err := os.ReadFile(a.statePath())
+	b, err := snapshot.ReadFile(a.statePath())
 	if errors.Is(err, os.ErrNotExist) {
 		return fresh
 	}

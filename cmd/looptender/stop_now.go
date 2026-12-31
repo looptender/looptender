@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/session"
@@ -61,6 +63,7 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 		}
 		if !errors.Is(err, lock.ErrHeld) {
 			r.Why = "lock_unavailable"
+			r.TurnAsked, r.TurnEnded = endNotedTurn(ctx, cfg.Loop.StateDir)
 			return r, err
 		}
 		if ctx.Err() != nil {
@@ -108,12 +111,21 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 		return r, err
 	}
 	r.CarriedOut, r.Action, r.Reason, r.Recorded, r.Lanes = "now", res.Action, res.Reason, res.Recorded, res.LaneStop
+	if res.State == string(decide.Unknown) {
+		r.TurnAsked, r.TurnEnded = endNotedTurn(ctx, cfg.Loop.StateDir)
+	}
 	return r, err
+}
+
+func stopIsSaved(folder string) bool {
+	ctl, err := control.Load(folder)
+	return err == nil && ctl.Stop
 }
 
 func stopCmd(e env, cfg *config.Config, note string, lanes, dropQueued, now bool) int {
 	code := controlCmdLanes(e, cfg, "stop", note, lanes, dropQueued)
-	if folder, err := holdFolder(cfg); code == exitFailed && err == nil && controlUnreadableAsAFile(folder) {
+	folder, folderErr := holdFolder(cfg)
+	if code == exitFailed && folderErr == nil && controlUnusableAsAFile(folder) {
 		if now {
 			e.errf("%s", turnWithoutControlLine(endTurnWithoutControl(e.ctx, cfg)))
 		} else {
@@ -121,12 +133,13 @@ func stopCmd(e env, cfg *config.Config, note string, lanes, dropQueued, now bool
 		}
 		return code
 	}
-	if _, changed := configChanged(cfg); changed && code == exitOK {
+	saved := code == exitOK || code == exitFailed && folderErr == nil && stopIsSaved(folder)
+	if _, changed := configChanged(cfg); changed && saved {
 		r, _ := stopNow(e.ctx, cfg, stopNowWait, "")
 		printStopNow(e.stdout, cfg, r, lanes)
-		return exitOK
+		return code
 	}
-	if code != exitOK || !now {
+	if !saved || !now {
 		if code == exitOK && lanes {
 			fmt.Fprintln(e.stdout, "the next check carries out the stop, and stops the lanes")
 			if dropQueued {
@@ -145,7 +158,7 @@ func stopCmd(e env, cfg *config.Config, note string, lanes, dropQueued, now bool
 		e.errf("stop saved, but not carried out now: %v; the next check carries it out", err)
 		return exitFailed
 	}
-	return exitOK
+	return code
 }
 
 func stopChangedTurn(asked, ended bool) []string {
@@ -179,6 +192,9 @@ func printStopNow(w io.Writer, cfg *config.Config, r stopNowResult, lanes bool) 
 		fmt.Fprintf(w, "stop carried out now: %s (%s)\n", r.Action, r.Reason)
 	} else {
 		fmt.Fprintf(w, "stop saved and left to the loop's checks: %s\n", leftBecause(cfg, r.Why))
+	}
+	if r.Why != configChangedReason && r.TurnAsked {
+		fmt.Fprintln(w, turnWithoutControlLine(r.TurnAsked, r.TurnEnded))
 	}
 	if l := r.Lanes; l != nil {
 		fmt.Fprintln(w, describeLaneStop(*l))

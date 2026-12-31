@@ -13,5 +13,9 @@ func refusedBeforeOpening(path string) bool {
 }
 
 func openWithoutWaiting(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOCTTY, 0)
+	return openFileWithoutWaiting(path, os.O_RDONLY, 0)
+}
+
+func openFileWithoutWaiting(path string, flag int, perm os.FileMode) (*os.File, error) {
+	return os.OpenFile(path, flag|syscall.O_NONBLOCK|syscall.O_NOCTTY, perm)
 }

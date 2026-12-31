@@ -58,7 +58,16 @@ A `tick` that cannot read a changed file as a configuration holds the loop too, 
 
 The configuration, the fallbacks file, the routes file, the prompt file and the handoff file must be regular files, or links to regular files. Anything else is refused at once, without waiting for it, so a configuration cannot be passed through a named pipe or a shell's `<(...)`. A configuration, fallbacks or handoff file over 4 MiB is treated as one that cannot be loaded, without being read; the prompt file has the same limit and a routes file has 1 MiB. The error says to put a regular file, or the right file, back.
 
-Looptender's own records, such as `control.json` and `state.json` in the state folder, are read the same way; those two may be up to 64 MiB. When `state.json` is not a regular file, `stop` and `pause` are still saved, in `control.json`, and no check goes on. When `control.json` itself is not a regular file, there is no place to save them: `stop` and `pause` say that nothing was saved and exit 1, `client stop` reports `control_unavailable`, and Stop All leaves that loop out. Looptender does not put a new file in its place, because the goal, the owner and the caps are in the old one. No check runs anything until you put the file back. A turn that is already running goes on, except with `stop --immediately` (also `client stop --immediately`): that still ends a headless agent's turn, from the note in `running-turns/`, and says so.
+Every file in a loop's state folder and its turn folders is opened the same way, also to append to it or to lock it, and a record may be up to 64 MiB. Something else in place of one never keeps a command waiting:
+
+- `state.json`: `stop` and `pause` are still saved, in `control.json`, and no check goes on.
+- `runs.jsonl` or the incident history: `stop` and `pause` are still saved, `stop --immediately` still carries the stop out, and the command says what could not be written and exits 1.
+- `control.json`: there is no place to save a stop or a pause. `stop` and `pause` say that nothing was saved and exit 1, `client stop` reports `control_unavailable`, and Stop All leaves that loop out. Looptender does not put a new file in its place, because the goal, the owner and the caps are in the old one. No check runs anything until you put the file back. A daemon that is running ends, and does not start again by itself when the file is back unless a service manager starts it: run `looptender start`.
+- `control.lock`: nothing is saved either, and `client stop` reports `control_lock_not_a_file`. Checks go on until a stop is saved. Remove it and run the command again; looptender makes a new one. The other lock files say the same.
+
+A turn that is already running goes on, except with `stop --immediately` (also `client stop --immediately`): that still ends a headless agent's turn from the note in `running-turns/`, and says so, also when `control.json`, a lock file or the turn's own records cannot be used. The one exception is `state.json`, because it says which route the turn is on: then the turn goes on until you put the file back or stop it where it runs.
+
+Stop All gives each loop five seconds to save its stop. A loop that has not answered by then is reported as not confirmed, and the others are still stopped.
 
 On Windows a pipe or a device is recognised after it is opened, by the type of the handle, before anything is read from it. Looptender's tests there cover a named pipe for the reader, not each command.
 

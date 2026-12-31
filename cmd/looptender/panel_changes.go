@@ -1045,6 +1045,8 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 			why = "A review could not be prepared."
 		case "cancelled":
 			why = "The request was cut off before anything was saved."
+		case controlLockIssue:
+			why = controlLockFix
 		case "control_or_registration_unavailable":
 			why = "Its control record or registration could not be read."
 		default:
