@@ -815,6 +815,8 @@ func RefusalSpacing(streak int) time.Duration {
 	return 10 * time.Minute
 }
 
+func handoffReason(o Observation) string { return "error: " + string(o.ErrorClass) }
+
 func decideError(in Input) Decision {
 	o, f := in.Obs, in.Failover
 	if o.Queued > 0 {
@@ -864,7 +866,7 @@ func decideError(in Input) Decision {
 			if in.HandoffDeferred {
 				return none(HandoffDeferredReason)
 			}
-			return Decision{Action: Handoff, Reason: "error: " + string(o.ErrorClass)}
+			return Decision{Action: Handoff, Reason: handoffReason(o)}
 		}
 		if f.ResetIn > 0 {
 			return limitWait(WaitNoFallback, "limit resets in "+f.ResetIn.Round(time.Minute).String()+"; no confirmed fallback")

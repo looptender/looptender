@@ -59,3 +59,40 @@ func TestOnlyALimitWaitsForANoResetBackoff(t *testing.T) {
 		t.Errorf("a confirmed fallback waited: %+v", d)
 	}
 }
+
+func TestAnotherModelComesBeforeAnotherRoute(t *testing.T) {
+	noReset := Observation{State: Error, ErrorClass: ErrRateLimit, NoResetLimit: true}
+	marked := func(class ErrorClass) Observation {
+		o := noReset
+		o.ErrorClass, o.NoResetLimit = class, class == ErrRateLimit
+		return o
+	}
+	for name, c := range map[string]struct {
+		obs             Observation
+		weaker, fall    bool
+		action          Action
+		stepsBeforeMove bool
+	}{
+		"step-down on, fallback ready":             {noReset, true, true, Handoff, true},
+		"step-down on, last model, fallback ready": {noReset, false, true, Handoff, false},
+		"step-down off, fallback ready":            {noReset, false, true, Handoff, false},
+		"step-down on, no fallback":                {noReset, true, false, None, false},
+		"control: overloaded, fallback ready":      {marked(ErrOverloaded), true, true, Handoff, false},
+		"control: unknown, fallback ready":         {marked(ErrUnknown), true, true, Reprompt, false},
+		"control: a restriction, fallback ready":   {marked(ErrRestricted), true, true, AwaitUser, false},
+	} {
+		in := Input{Obs: c.obs, MaxReprompts: 3, Backoff: 10 * time.Minute, Failover: Failover{Eligible: true, Available: c.fall}}
+		if c.weaker {
+			in.NoResetWait = in.Backoff
+		}
+		d := decideError(in)
+		if d.Action != c.action || StepBeforeHandoff(d, c.obs, c.weaker) != c.stepsBeforeMove {
+			t.Errorf("%s: %+v", name, d)
+		}
+	}
+	for _, d := range []Decision{{Action: Handoff, Reason: "a person moved the loop"}, {Action: Handoff, Reason: "quota", QuotaSwitch: true}, {Action: Reprompt, Reason: "error: rate_limit"}} {
+		if StepBeforeHandoff(d, noReset, true) {
+			t.Errorf("%+v became a step", d)
+		}
+	}
+}

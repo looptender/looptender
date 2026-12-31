@@ -30,3 +30,7 @@ var noResetRetries = []time.Duration{5 * time.Minute, 15 * time.Minute, 45 * tim
 func NoResetRetryAfter(tries int) time.Duration {
 	return noResetRetries[min(max(tries, 0), len(noResetRetries)-1)]
 }
+
+func StepBeforeHandoff(d Decision, o Observation, weakerModel bool) bool {
+	return weakerModel && o.NoResetLimit && d.Action == Handoff && d.Reason == handoffReason(o)
+}

@@ -305,6 +305,7 @@ type tick struct {
 	stBeforeRecords          state.File
 	quietFailure             bool
 	noResetWait              time.Duration
+	stepBeforeHandoff        func() (bool, error)
 	agentRead                *agentRead
 	observeSpent             time.Duration
 	lateReports              int
@@ -1197,6 +1198,11 @@ func (t *tick) run() error {
 	if personMoved && d.Action != decide.Handoff {
 		t.settleMove("refused", "gate_changed", "the move to "+t.move.Route+" was dropped: "+d.Reason)
 		personMoved = false
+	}
+	if !personMoved && !t.opts.DryRun && decide.StepBeforeHandoff(d, obs, t.stepBeforeHandoff != nil) {
+		if done, err := t.stepBeforeHandoff(); done {
+			return t.record(err)
+		}
 	}
 	handoffAttempted := d.Action == decide.Handoff
 	res.Action, res.Reason = string(d.Action), d.Reason

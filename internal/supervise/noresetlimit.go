@@ -48,21 +48,26 @@ func (t *tick) noResetStep(a adapter.Adapter, ms adapter.ModelSetter, obs decide
 		if !again {
 			limit.Strike, t.noResetWait = &strike, wait
 			t.saveModelLimit(limit)
+			t.stepBeforeHandoff = func() (bool, error) { return t.stepWithoutReset(a, ms, obs, from, to, rec, limit, 0) }
 			return false, nil
 		}
 	}
+	return t.stepWithoutReset(a, ms, obs, from, to, rec, limit, tries)
+}
+
+func (t *tick) stepWithoutReset(a adapter.Adapter, ms adapter.ModelSetter, obs decide.Observation, from, to string, rec *state.ModelStep, limit state.ModelLimit, tries int) (bool, error) {
 	step := state.ModelStep{From: from, To: to, Window: noResetLimitWords, ResetsAt: t.now.Add(decide.NoResetRetryAfter(tries)).UTC(), At: t.now, NoReset: true}
 	limit.Strike = nil
 	if rec != nil {
 		step.From = rec.From
-		if l != nil && l.Model == state.ModelFamily(rec.From) {
+		if l := limit.Ladder; l != nil && l.Model == state.ModelFamily(rec.From) {
 			step.ResetsAt = t.now.Add(decide.NoResetRetryAfter(l.Tries)).UTC()
 		}
 		if rec.ResetsAt.After(t.now) {
 			step.ResetsAt, step.NoReset = rec.ResetsAt, rec.NoReset
 		}
 	} else {
-		limit.Ladder = &state.ModelLadder{Model: model, Tries: tries}
+		limit.Ladder = &state.ModelLadder{Model: state.ModelFamily(from), Tries: tries}
 	}
 	if !t.saveModelLimit(limit) {
 		return false, nil

@@ -1,13 +1,17 @@
 package supervise
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -193,5 +197,78 @@ func TestADamagedModelLimitRecordStartsAgain(t *testing.T) {
 	l, err := state.LoadModelLimit(w.dir)
 	if err != nil || l.Strike == nil || !l.Strike.At.Equal(t0) || len(s.models) != 0 || !strings.Contains(strings.Join(res.Warnings, " "), "starts again") {
 		t.Fatalf("%+v %v %+v", l, err, res)
+	}
+}
+
+func TestAWeakerModelIsTriedBeforeAReadyFallback(t *testing.T) {
+	order := []string{largeModel, mediumModel, smallModel}
+	for name, c := range map[string]struct {
+		models []string
+		at     string
+		setErr error
+		steps  bool
+	}{
+		"step-down on, fallback ready":             {order, largeModel, nil, true},
+		"step-down on, last model, fallback ready": {order, smallModel, nil, false},
+		"step-down off, fallback ready":            {nil, largeModel, nil, false},
+		"the model cannot be changed":              {order, largeModel, errors.New("fictional refusal"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, p := declinedWorld(t, decide.ErrRateLimit)
+			p.obs = noReset(c.at, "turn-1")
+			s := &steppingAdapter{retryingAdapter: &retryingAdapter{fakeAdapter: p}, setErr: c.setErr}
+			if c.models != nil {
+				if err := state.SaveModelStepSetting(w.dir, &state.ModelStepSetting{Models: c.models, SetAt: t0}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			o := w.opts(t0)
+			other := o.NewAdapter
+			o.NewAdapter = func(a config.Agent, dir, target string) (adapter.Adapter, error) {
+				if target == state.Primary {
+					return s, nil
+				}
+				return other(a, dir, target)
+			}
+			res, err := Tick(context.Background(), w.cfg, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.steps {
+				if res.ModelStep != "stepped_down" || res.Handoff != nil || len(p.sent) != 1 || strings.Join(s.models, ",") != mediumModel {
+					t.Fatalf("%+v %v", res, s.models)
+				}
+				touched(t, w)
+				return
+			}
+			if res.Handoff == nil || res.Handoff.To != "claude-other" || res.ModelStep == "stepped_down" {
+				t.Fatalf("%+v", res)
+			}
+		})
+	}
+}
+
+func TestTheMessagesAreBoundedWhenEveryModelIsAtALimit(t *testing.T) {
+	for name, c := range map[string]struct{ maxSends, want int }{
+		"three models, two re-prompts": {100, 5},
+		"a lower send allowance":       {3, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, s := noResetWorld(t, true)
+			w.cfg.Loop.Limits.MaxSends = int64(c.maxSends)
+			model := largeModel
+			for m := 0; m <= 3*24*60; m += 5 {
+				if len(s.models) > 0 {
+					model = s.models[len(s.models)-1]
+				}
+				s.obs = noReset(model, "turn-"+string(rune('a'+len(s.sent))))
+				stepTick(t, w, s, t0.Add(time.Duration(m)*time.Minute))
+			}
+			sends, err := state.LoadSends(w.dir)
+			ctl, cerr := control.Load(w.dir)
+			if len(s.sent) != c.want || sends != int64(c.want) || len(s.models) > 2 || err != nil || cerr != nil || !ctl.AwaitingUser {
+				t.Fatalf("sent %d, counted %d, models %v, control %+v, %v %v", len(s.sent), sends, s.models, ctl, err, cerr)
+			}
+		})
 	}
 }
