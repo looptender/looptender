@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"strings"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
 )
@@ -12,6 +13,18 @@ func doctorCursorVersion(r *doctorReport, id, version string) {
 		return
 	}
 	r.add(id, "warning", "CLI version: "+version+". This is not a version keepgoing's Grok Build support was inspected against, so its status and stream formats are unverified.", "Review docs/cursor.md for the inspected versions before unattended use.")
+}
+
+func doctorGrokBinaryVersion(raw []byte) string {
+	line := strings.TrimSpace(string(raw))
+	if !grokVersionPattern.MatchString(line) {
+		return ""
+	}
+	return strings.Fields(line)[1]
+}
+
+func doctorCursorGrokBinaryVersion(r *doctorReport, id, version string) {
+	r.add(id, "warning", "CLI version: grok "+version+". This executable is the Grok binary, not the agent CLI keepgoing's print-mode Grok Build support was inspected against, so its print-mode stream is unverified and its status command does not exist.", "Review docs/cursor.md: cursor.transport: acp with cli: grok is the transport built for this binary.")
 }
 
 func doctorCursorModels(configured string) string {

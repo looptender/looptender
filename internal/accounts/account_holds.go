@@ -24,6 +24,7 @@ const (
 type RestrictedAccount struct {
 	Account    string    `json:"account"`
 	RecordedAt time.Time `json:"recordedAt"`
+	Several    bool      `json:"several,omitempty"`
 }
 
 const (
@@ -196,7 +197,7 @@ func nameRestrictedAccounts(dir string, f ProviderRestrictionsFile) {
 	}
 	for provider, r := range f.Restrictions {
 		if a, ok := holds.RestrictedAccounts[provider]; ok && a.RecordedAt.Equal(r.RecordedAt) {
-			r.Account = a.Account
+			r.Account, r.Several = a.Account, a.Several
 			f.Restrictions[provider] = r
 		}
 	}
@@ -213,7 +214,7 @@ func saveRestrictedAccount(dir string, r ProviderRestriction) error {
 	if f.RestrictedAccounts == nil {
 		f.RestrictedAccounts = map[string]RestrictedAccount{}
 	}
-	f.RestrictedAccounts[r.Provider] = RestrictedAccount{Account: r.Account, RecordedAt: r.RecordedAt}
+	f.RestrictedAccounts[r.Provider] = RestrictedAccount{Account: r.Account, RecordedAt: r.RecordedAt, Several: r.Several}
 	return saveAccountHolds(dir, f)
 }
 
