@@ -1,9 +1,11 @@
 package supervise
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -23,7 +25,7 @@ const limitAnswerNoConversation = "limit_answer_starts_no_conversation"
 type RouteUsageFunc func(ctx context.Context, agent config.Agent, model string) ([]decide.UsageWindow, error)
 
 type providerUsageReader interface {
-	ProviderUsage(ctx context.Context, provider string) ([]decide.UsageWindow, error)
+	ProviderUsage(ctx context.Context, provider, model string) ([]decide.UsageWindow, error)
 }
 
 var usageReason = regexp.MustCompile(`^[a-z_]{1,40}$`)
@@ -37,7 +39,11 @@ func (t *tick) answeredLimit(target string, obs decide.Observation) decide.Obser
 	if a == nil {
 		return obs
 	}
-	switch decide.ReadLimitAnswer(obs, decide.LimitAnswer{SameTarget: a.Target == target, SameTurn: a.Turn == errorTurnKey(obs.ErrorTurn), At: a.At, ResetsAt: a.ResetsAt, LastSendAt: t.st.LastSendAttemptAt}, t.now) {
+	said := errorSaid(obs)
+	if said.Code == adapter.CodeNotRead && a.Error.Code != adapter.CodeNotRead && a.Turn != "" {
+		said = a.Error
+	}
+	switch decide.ReadLimitAnswer(obs, decide.LimitAnswer{SameTarget: a.Target == target, SameTurn: a.Turn == errorTurnKey(obs.ErrorTurn), SameError: a.Error == said, At: a.At, ResetsAt: a.ResetsAt, LastSendAt: t.st.LastSendAttemptAt}, t.now) {
 	case decide.LimitAnswerWaits:
 		return obs
 	case decide.LimitAnswerOver:
@@ -51,9 +57,72 @@ func (t *tick) answeredLimit(target string, obs decide.Observation) decide.Obser
 	t.limitAnswered, t.res.LimitAnswered = true, true
 	obs.ErrorClass = decide.ErrRateLimit
 	if a.ResetsAt.After(t.now) {
-		obs.ResetsAt = a.ResetsAt
+		obs.ResetsAt, obs.LimitModel, obs.LimitWindow = a.ResetsAt, obs.TurnModel, decide.CleanLimitWindow(a.Window, a.Window, "")
+		t.answerForAllModels = a.AllModels
+	} else {
+		obs.NoResetLimit = true
 	}
 	return obs
+}
+
+func errorSaid(obs decide.Observation) state.ErrorSaid {
+	shown := func(v string) string {
+		if v == "unavailable" {
+			return ""
+		}
+		return v
+	}
+	number := func(n *int) string {
+		if n == nil {
+			return ""
+		}
+		return strconv.Itoa(*n)
+	}
+	return state.ErrorSaid{Category: cmp.Or(obs.Unfamiliar.Category, shown(obs.Evidence.Category)), Code: cmp.Or(obs.Unfamiliar.Code, shown(obs.Evidence.Code)),
+		HTTPStatus: number(obs.Evidence.HTTPStatus), ExitCode: number(obs.Evidence.ExitCode)}
+}
+
+func (t *tick) endUnfamiliarTry() {
+	if t.opts.DryRun {
+		return
+	}
+	if err := state.DropUnfamiliarTry(t.loop.StateDir); err != nil {
+		t.warn("the record of re-prompts after unfamiliar errors could not be removed: %v", err)
+	}
+}
+
+func (t *tick) unfamiliarTry(target string, obs decide.Observation) (tried bool, since time.Duration) {
+	dir := t.loop.StateDir
+	last, err := state.LoadUnfamiliarTry(dir)
+	if err != nil {
+		t.warn("the record of re-prompts after unfamiliar errors could not be read, so every re-prompt of this episode counts: %v", err)
+		return t.st.Reprompts > 0, t.loop.Errors.Backoff.Duration
+	}
+	if t.limitAnswered || obs.State != decide.Error {
+		return false, 0
+	}
+	if t.res.NewEpisode != "" {
+		last = nil
+	}
+	name := ""
+	if decide.HasItsOwnReprompt(obs) {
+		if obs.Unfamiliar.Code == adapter.CodeNotRead && last != nil && last.Target == target && last.Error != "" {
+			name = last.Error
+		} else {
+			name = errorTurnKey(obs.Unfamiliar.Category + "\x00" + obs.Unfamiliar.Code)
+		}
+	}
+	if name == "" && last == nil {
+		return false, 0
+	}
+	next := decide.NextUnfamiliarTry(last, target, name, t.st.Reprompts, t.now.UTC())
+	if !t.opts.DryRun && (last == nil || !reflect.DeepEqual(*last, next)) {
+		if err := state.SaveUnfamiliarTry(dir, next); err != nil {
+			t.warn("the record of re-prompts after unfamiliar errors could not be saved, so every re-prompt of this episode counts: %v", err)
+			return t.st.Reprompts > 0, t.loop.Errors.Backoff.Duration
+		}
+	}
+	return name != "" && next.Spent(t.loop.Errors.MaxReprompts), t.now.Sub(next.Since)
 }
 
 func (t *tick) usageAfterError(a adapter.Adapter, agent config.Agent) *state.UsageAfterError {
@@ -63,17 +132,21 @@ func (t *tick) usageAfterError(a adapter.Adapter, agent config.Agent) *state.Usa
 		t.warn("the last usage reading after an error could not be read, so none is taken: %v", err)
 		return &state.UsageAfterError{Target: t.res.Target, At: t.now.UTC(), NotRead: "record_unreadable"}
 	}
-	if last != nil && last.Target == t.res.Target && !last.At.After(t.now) && t.now.Sub(last.At) < decide.UsageAfterErrorSpacing {
+	model := t.decisionInput.Obs.TurnModel
+	if model == "" {
+		model = agent.Model()
+	}
+	if last != nil && last.Target == t.res.Target && last.Model == model && !last.At.After(t.now) && t.now.Sub(last.At) < decide.UsageAfterErrorSpacing {
 		return last
 	}
-	rec := state.UsageAfterError{Target: t.res.Target, At: t.now.UTC()}
-	windows, model, err := t.routeUsage(a, agent)
+	rec := state.UsageAfterError{Target: t.res.Target, Model: model, At: t.now.UTC()}
+	windows, err := t.routeUsage(a, agent, model)
 	if err != nil {
 		rec.NotRead = usageNotRead(err)
-	} else if w, ok := decide.HighestUsage(windows, model, t.now); !ok {
+	} else if w, ok := decide.HighestUsage(windows, t.now); !ok {
 		rec.NotRead = "no_windows"
 	} else {
-		rec.Window, rec.UsedPercent, rec.ResetsAt = w.Name, w.UsedPercent, w.ResetsAt.UTC()
+		rec.Window, rec.AllModels, rec.UsedPercent, rec.ResetsAt = w.Name, w.AllModels, w.UsedPercent, w.ResetsAt.UTC()
 	}
 	if err := state.SaveUsageAfterError(dir, rec); err != nil {
 		t.warn("the usage reading after an error could not be recorded: %v", err)
@@ -91,29 +164,23 @@ func usageNotRead(err error) string {
 	return "usage_unavailable"
 }
 
-func (t *tick) routeUsage(a adapter.Adapter, agent config.Agent) ([]decide.UsageWindow, string, error) {
-	model := t.decisionInput.Obs.TurnModel
-	if model == "" {
-		model = agent.Model()
-	}
+func (t *tick) routeUsage(a adapter.Adapter, agent config.Agent, model string) ([]decide.UsageWindow, error) {
 	switch {
 	case agent.BillingBasis().API():
-		return nil, model, errors.New("metered_route")
+		return nil, errors.New("metered_route")
 	case t.opts.UsageReadsOff == nil || t.opts.RouteUsage == nil:
-		return nil, model, errors.New("no_usage_reader")
+		return nil, errors.New("no_usage_reader")
 	case t.opts.UsageReadsOff(agent.Account):
-		return nil, model, errors.New("usage_reads_off")
+		return nil, errors.New("usage_reads_off")
 	case t.left() < usageAfterErrorTime+5*time.Second:
-		return nil, model, errors.New("no_time_left")
+		return nil, errors.New("no_time_left")
 	}
 	ctx, cancel := context.WithTimeout(t.ctx, usageAfterErrorTime)
 	defer cancel()
 	if r, ok := a.(providerUsageReader); ok && agent.Account == "" {
-		windows, err := r.ProviderUsage(ctx, routeProvider(agent))
-		return windows, model, err
+		return r.ProviderUsage(ctx, routeProvider(agent), model)
 	}
-	windows, err := t.opts.RouteUsage(ctx, agent, model)
-	return windows, model, err
+	return t.opts.RouteUsage(ctx, agent, model)
 }
 
 func (t *tick) unknownErrorEvidence(u *state.UsageAfterError) []control.Evidence {
@@ -121,31 +188,24 @@ func (t *tick) unknownErrorEvidence(u *state.UsageAfterError) []control.Evidence
 	ts := func(at time.Time) string { return at.UTC().Format(time.RFC3339) }
 	out := []control.Evidence{{Key: "route", Type: "route", Value: t.res.Target}, {Key: "error_class", Type: "class", Value: string(decide.ErrUnknown)}, {Key: "last_at", Type: "time", Value: ts(t.now)}}
 	add := func(key, kind, value string) {
-		if value != "" && value != "unavailable" {
+		if value != "" {
 			out = append(out, control.Evidence{Key: key, Type: kind, Value: value})
 		}
 	}
-	category, code := obs.Unfamiliar.Category, obs.Unfamiliar.Code
-	if category == "" {
-		category = obs.Evidence.Category
-	}
-	if code == "" {
-		code = obs.Evidence.Code
-	}
-	add("error_category", "code", category)
-	add("error_code", "code", code)
-	if obs.Evidence.HTTPStatus != nil {
-		add("http_status", "count", strconv.Itoa(*obs.Evidence.HTTPStatus))
-	}
-	if obs.Evidence.ExitCode != nil {
-		add("exit_code", "count", strconv.Itoa(*obs.Evidence.ExitCode))
-	}
+	said := errorSaid(obs)
+	add("error_category", "code", said.Category)
+	add("error_code", "code", said.Code)
+	add("http_status", "count", said.HTTPStatus)
+	add("exit_code", "count", said.ExitCode)
 	add("error_turn", "id", errorTurnKey(obs.ErrorTurn))
 	if u.NotRead != "" {
 		add("usage_not_read", "code", u.NotRead)
 		return out
 	}
 	add("usage_window", "text", u.Window)
+	if u.AllModels {
+		add("usage_all_models", "flag", "true")
+	}
 	add("usage_percent", "percent", strconv.FormatFloat(u.UsedPercent, 'f', -1, 64))
 	add("usage_resets_at", "time", ts(u.ResetsAt))
 	add("usage_read_at", "time", ts(u.At))
@@ -155,14 +215,32 @@ func (t *tick) unknownErrorEvidence(u *state.UsageAfterError) []control.Evidence
 	return out
 }
 
-func (t *tick) limitAnswerHelps(u *state.UsageAfterError) bool {
-	if u.NotRead == "" && decide.LooksLikeALimit(u.UsedPercent, u.ResetsAt, t.now) {
+func (t *tick) limitAnswerHelps(a adapter.Adapter, u *state.UsageAfterError) bool {
+	if u.NotRead == "" && decide.LooksLikeALimit(u.UsedPercent, u.ResetsAt, t.now) || t.canStepDown(a) {
 		return true
 	}
 	if t.fb == nil || !contains(t.loop.Errors.FailoverOn, string(decide.ErrRateLimit)) {
 		return false
 	}
 	return slices.ContainsFunc(t.fb.Candidates, func(c config.Candidate) bool { return c.ID != t.res.Target && !isNewThread(c) })
+}
+
+func (t *tick) canStepDown(a adapter.Adapter) bool {
+	obs := t.decisionInput.Obs
+	model := state.ModelFamily(obs.TurnModel)
+	if _, ok := a.(adapter.ModelSetter); !ok || t.res.Target != state.Primary || model == "" || obs.ErrorTurn == "" {
+		return false
+	}
+	setting, err := state.LoadModelStepSetting(t.loop.StateDir)
+	if err != nil || setting == nil {
+		return false
+	}
+	rec, err := state.LoadModelStep(t.loop.StateDir)
+	if err != nil {
+		return false
+	}
+	_, to, _ := nextModel(setting, rec, model)
+	return to != ""
 }
 
 func (t *tick) unknownErrorText(u *state.UsageAfterError) string {

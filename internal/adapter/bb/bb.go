@@ -207,9 +207,10 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 		}
 	}
 	if obs.ErrorClass == decide.ErrRateLimit && sig.resetsAt.After(a.now()) {
-		obs.ResetsAt, obs.LimitWindow = sig.resetsAt, sig.window
+		obs.ResetsAt, obs.LimitWindow, obs.LimitModel = sig.resetsAt, sig.window, sig.limitModel
 	}
 	obs.TurnModel = sig.model
+	obs.NoResetLimit = obs.State == decide.Error && obs.ErrorClass == decide.ErrRateLimit && obs.ResetsAt.IsZero() && sig.limitWithoutReset()
 	return obs, nil
 }
 
@@ -253,6 +254,9 @@ type signals struct {
 	blocked          bool
 	resetsAt         time.Time
 	window           decide.LimitWindow
+	limitModel       string
+	limitSeq         int64
+	turnSeq          int64
 	model            string
 	pending          bool
 	ok               bool
@@ -268,9 +272,17 @@ type signals struct {
 	completedNotices int64
 }
 
+func (s signals) limitWithoutReset() bool {
+	if !s.ok || !s.hasError || s.class != decide.ErrRateLimit || s.turnStartSeq == 0 || s.turnSeq != s.turnStartSeq {
+		return false
+	}
+	reported := s.blocked && s.limitSeq >= s.turnStartSeq
+	return !reported || s.resetsAt.IsZero() && !s.window.AllModels()
+}
+
 func (a *Adapter) signals(ctx context.Context) signals {
 	c, ok := a.scan(ctx)
-	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnCompletedAt: c.TurnCompletedAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey,
+	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, limitModel: c.LimitModel, limitSeq: c.LimitSeq, turnSeq: c.TurnSeq, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnCompletedAt: c.TurnCompletedAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey,
 		turnStartSeq: c.TurnStartSeq, turnOutput: c.TurnStartSeq > 0 && c.OutputTurnSeq == c.TurnStartSeq, toolsRunning: c.ToolsUncertain || len(c.OpenTools) > 0, fallbackSeq: c.FallbackSeq, childOutcome: c.ChildOutcomeSeq,
 		turnRequests: c.TurnRequests, turnStarts: c.TurnStarts, completedNotices: c.CompletedNotices}
 	if c.CompletedNotices > 0 {

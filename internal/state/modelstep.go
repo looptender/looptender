@@ -54,6 +54,7 @@ type ModelStep struct {
 	Window       string    `json:"window"`
 	ResetsAt     time.Time `json:"resetsAt"`
 	At           time.Time `json:"at"`
+	NoReset      bool      `json:"noReset,omitempty"`
 	Failed       bool      `json:"failed,omitempty"`
 	Failure      string    `json:"failure,omitempty"`
 	StoodDown    bool      `json:"stoodDown,omitempty"`

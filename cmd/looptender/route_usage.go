@@ -38,13 +38,13 @@ func tickRouteUsage(ctx context.Context, agent config.Agent, model string) ([]de
 			}
 			return nil, errors.New("usage_unavailable")
 		}
-		return usageWindowsOf(v.Details), nil
+		return usageWindowsOf(v.Details, model), nil
 	}
 	details, reason := agentUsage(ctx, agent, usageWatchQuotaRead)
 	if reason != "" {
 		return nil, errors.New(reason)
 	}
-	return usageWindowsOf(details), nil
+	return usageWindowsOf(details, model), nil
 }
 
 func agentUsage(ctx context.Context, agent config.Agent, read accountQuotaRun) (*accounts.QuotaDetails, string) {
@@ -100,13 +100,17 @@ func agentUsage(ctx context.Context, agent config.Agent, read accountQuotaRun) (
 	return accountQuotaDetailsParse(raw, err)
 }
 
-func usageWindowsOf(d *accounts.QuotaDetails) []decide.UsageWindow {
+func usageWindowsOf(d *accounts.QuotaDetails, model string) []decide.UsageWindow {
 	var out []decide.UsageWindow
 	if d == nil {
 		return out
 	}
 	for _, b := range d.Buckets {
-		if b.Key == "seven_day_oauth_apps" {
+		applies, all := decide.WindowCovers(b.Key, model)
+		if family := antigravityBucketFamily(b.Key); family != "" {
+			applies, all = family == antigravityModelFamily(model), false
+		}
+		if !applies {
 			continue
 		}
 		for _, w := range b.Windows {
@@ -117,7 +121,7 @@ func usageWindowsOf(d *accounts.QuotaDetails) []decide.UsageWindow {
 			if len(b.Windows) > 1 {
 				name += " " + w.Name
 			}
-			out = append(out, decide.UsageWindow{Name: name, Model: decide.ModelInWindowName(b.Key), UsedPercent: w.UsedPercent, ResetsAt: *w.ResetsAt})
+			out = append(out, decide.UsageWindow{Name: name, AllModels: all, UsedPercent: w.UsedPercent, ResetsAt: *w.ResetsAt})
 		}
 	}
 	return out

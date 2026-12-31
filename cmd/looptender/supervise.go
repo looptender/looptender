@@ -2051,6 +2051,9 @@ func resumeEpisode(stateDir string, episodeHold bool, at time.Time, maxBriefs in
 	before := st
 
 	if episodeHold {
+		if err := state.StartUnfamiliarTryOver(stateDir); err != nil {
+			return err
+		}
 		if err := state.SettleIntoEpisode(stateDir, &st); err != nil {
 			return err
 		}
@@ -2259,6 +2262,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 				}
 				return err
 			}
+			if err := unknownErrorResume(*f, replyByPerson); err != nil {
+				return fmt.Errorf("resume refused: %w; nothing changed", err)
+			}
 			holdErr := checkHoldClearer(cfg, os.Getenv("BB_THREAD_ID"))
 			if holdErr != nil {
 				hold, err := control.DecideSelfResume(control.SelfResumeRequest{Caller: caller, Control: *f, EarlierTransferHold: earlierTransferHold(cfg.Loop.StateDir, *f)})
@@ -2284,8 +2290,8 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			if renewal, err = renewProgressLimit(cfg, *f, replyByPerson, time.Now().UTC()); err != nil {
 				return fmt.Errorf("resume refused: %w; the loop is still %s", err, f.Summary())
 			}
-			if e.ctx.Value(asLimitKey{}) != nil {
-				if err := answerAsLimit(cfg.Loop.StateDir, *f, time.Now().UTC()); err != nil {
+			if question, ok := e.ctx.Value(asLimitKey{}).(string); ok {
+				if err := answerAsLimit(cfg.Loop.StateDir, *f, question, time.Now().UTC()); err != nil {
 					return fmt.Errorf("resume --as-limit refused: %w; the loop is still %s", err, f.Summary())
 				}
 			}
@@ -2409,7 +2415,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		fmt.Fprintln(e.stdout, renewal)
 	}
 	if cmd == "resume" && e.ctx.Value(asLimitKey{}) != nil {
-		fmt.Fprintln(e.stdout, "the next check treats that error as a usage limit, once; it starts no new conversation for it")
+		fmt.Fprintln(e.stdout, "the next check treats that error as a usage limit, once; it creates no new BB thread for it")
 	}
 	if cmd == "resume" && newEpisode {
 		fmt.Fprintln(e.stdout, "a new error episode starts: the re-prompt and nudge counts start over; loop-wide limits are unchanged")

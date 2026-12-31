@@ -121,7 +121,11 @@ func noticesNaming(l dockLoop, name string, needs bool, now time.Time) []panelNo
 	if v := l.ModelStep; v != nil && v.InForce != nil && !(v.InForce.StoodDown && now.Sub(v.InForce.StoodDownAt) > state.StoodDownShown) {
 		s := v.InForce
 		n := panelNotice{Kind: noticeModelStep, Severity: sevInfo, Since: s.At, ID: noticeID(noticeModelStep, l.Key, s.At, ""), Group: noticeModelStep + ".down",
-			Text: name + " runs on a weaker model until a one-model weekly limit resets " + noticeTime(s.ResetsAt) + ".", GroupText: "{n} loops run on a weaker model until a one-model weekly limit resets."}
+			Text: name + " runs on a weaker model until a usage limit resets " + noticeTime(s.ResetsAt) + ".", GroupText: "{n} loops run on a weaker model until a usage limit resets."}
+		if s.NoReset {
+			n.Text, n.Group = name+" runs on a weaker model after a usage limit that reported no reset. Its stronger model is tried again "+noticeTime(s.ResetsAt)+".", noticeModelStep+".down_no_reset"
+			n.GroupText = "{n} loops run on a weaker model after a usage limit that reported no reset."
+		}
 		switch {
 		case s.StoodDown:
 			n.Severity, n.Group, n.ID = sevNormal, noticeModelStep+".stayed", noticeID(noticeModelStep, l.Key, s.At, "stayed")
@@ -131,7 +135,10 @@ func noticesNaming(l dockLoop, name string, needs bool, now time.Time) []panelNo
 			}
 		case s.Failed:
 			n.Severity, n.Group, n.ID = sevNormal, noticeModelStep+".failed", noticeID(noticeModelStep, l.Key, s.At, "failed")
-			n.Text, n.GroupText = name+" could not step down a model at a one-model weekly limit; it waits for the reset "+noticeTime(s.ResetsAt)+".", "{n} loops could not step down a model at a one-model weekly limit."
+			n.Text, n.GroupText = name+" could not step down a model at a usage limit; it waits for the reset "+noticeTime(s.ResetsAt)+".", "{n} loops could not step down a model at a usage limit."
+			if s.NoReset {
+				n.Text = name + " could not step down a model at a usage limit that reported no reset; it is not tried again before " + noticeTime(s.ResetsAt) + "."
+			}
 		}
 		add(n)
 	}

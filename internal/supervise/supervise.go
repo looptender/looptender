@@ -308,6 +308,8 @@ type tick struct {
 	gap                      *state.Gap
 	stBeforeRecords          state.File
 	quietFailure             bool
+	noResetWait              time.Duration
+	stepBeforeHandoff        func() (bool, error)
 	agentRead                *agentRead
 	observeSpent             time.Duration
 	lateReports              int
@@ -331,6 +333,7 @@ type tick struct {
 	accountHoldsErr          error
 	refusedAccount           string
 	limitAnswered            bool
+	answerForAllModels       bool
 }
 
 func (t *tick) warn(format string, a ...any) {
@@ -1007,6 +1010,7 @@ func (t *tick) run() error {
 		t.st.HandoffBriefs = nil
 		t.st.ClearDeferrals()
 		t.endTurnEpisode()
+		t.endUnfamiliarTry()
 	}
 	if obs.State == decide.Error {
 		t.turnWorked(obs)
@@ -1043,7 +1047,7 @@ func (t *tick) run() error {
 		Failover: failover,
 		Nudges:   t.st.Nudges, HeldNudges: t.st.HeldNudges, QueueDeferrals: t.st.QueueDeferrals, MaxNudges: loop.Progress.MaxNudges,
 		Reprompts: t.st.Reprompts, MaxReprompts: loop.Errors.MaxReprompts, BackoffKept: t.st.Reprompts == 0 && !t.st.LastRepromptAt.IsZero(),
-		SinceLastReprompt: sinceReprompt, Backoff: loop.Errors.Backoff.Duration,
+		SinceLastReprompt: sinceReprompt, Backoff: loop.Errors.Backoff.Duration, NoResetWait: t.noResetWait,
 		SwitchBackReady: t.switchBackReady(target),
 		QuotaSwitch:     qsInput,
 		PersonalReserve: prInput,
@@ -1052,6 +1056,7 @@ func (t *tick) run() error {
 		ObservedWake:    t.observedWake(),
 	}
 	in.MeteredTurn, in.MeteredMove = t.meteredGate(target), t.meteredMove(summary)
+	in.UnfamiliarTried, in.UnfamiliarFor = t.unfamiliarTry(target, obs)
 	in.SpendAcknowledged = t.spendAcknowledged(a, obs)
 	in.AssignmentReady = t.assignmentObservation(a, obs)
 	in.UsageWarning = t.usageWatchObservation()
@@ -1159,7 +1164,7 @@ func (t *tick) run() error {
 	in.UnannouncedLanes, in.LaneNoticeAttempts, in.MaxLaneNotices = len(t.nativeLanes.Unannounced), t.nativeLanes.NoticeAttempts, loop.Errors.MaxReprompts
 	t.decisionInput = in
 	d := t.decide("normal", in)
-	if d.Action == decide.AwaitUser && obs.State == decide.Error && !decide.Declined(obs.ErrorClass) && in.Reprompts >= decide.RepromptLimit(obs, in.MaxReprompts) && t.st.UnconfirmedReprompts > 0 {
+	if d.Action == decide.AwaitUser && obs.State == decide.Error && !decide.Declined(obs.ErrorClass) && decide.RepromptsSpent(in) && t.st.UnconfirmedReprompts > 0 {
 		if decide.StoppedByTurnCap(obs) {
 			d.Reason += fmt.Sprintf("; %d re-prompts were recorded but could not be confirmed as sent", t.st.UnconfirmedReprompts)
 		} else {
@@ -1205,6 +1210,11 @@ func (t *tick) run() error {
 	if personMoved && d.Action != decide.Handoff {
 		t.settleMove("refused", "gate_changed", "the move to "+t.move.Route+" was dropped: "+d.Reason)
 		personMoved = false
+	}
+	if !personMoved && !t.opts.DryRun && decide.StepBeforeHandoff(d, obs, t.stepBeforeHandoff != nil) {
+		if done, err := t.stepBeforeHandoff(); done {
+			return t.record(err)
+		}
 	}
 	handoffAttempted := d.Action == decide.Handoff
 	res.Action, res.Reason = string(d.Action), d.Reason
@@ -2450,7 +2460,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 				t.warn("the question for this hold could not be raised: %v", err)
 				return
 			}
-			if usage != nil && !t.limitAnswerHelps(usage) {
+			if usage != nil && !t.limitAnswerHelps(a, usage) {
 				q.Options = slices.DeleteFunc(q.Options, func(o control.Option) bool { return o.ID == control.AnswerAsLimit })
 			}
 			if f.Question != nil {

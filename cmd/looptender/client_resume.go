@@ -241,6 +241,9 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			if err != nil {
 				return fail("resume_evidence_unavailable")
 			}
+			if unknownErrorResume(checked, clientResumeByPerson(origin, caller)) != nil {
+				return fail("supervised_session")
+			}
 			if resumeDeadlineRefusal(cfg, now().UTC()) != nil {
 				return fail("deadline_reached")
 			}
@@ -286,6 +289,9 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			current, checked, err := binding()
 			if err != nil || !reflect.DeepEqual(checked, *f) {
 				return fail("resume_evidence_unavailable")
+			}
+			if unknownErrorResume(checked, clientResumeByPerson(origin, caller)) != nil {
+				return fail("supervised_session")
 			}
 			if expect != "" && !expectDigestMatches(controlDigest(checked), expect) {
 				return fail("observation_changed")
