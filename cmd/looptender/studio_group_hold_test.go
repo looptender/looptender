@@ -331,6 +331,7 @@ func TestEveryRefusalOfAHoldIsForeseenByTheGroupReview(t *testing.T) {
 	for code, why := range foreseen {
 		for _, action := range []string{"stop", "pause"} {
 			t.Run(code+"/"+action, func(t *testing.T) {
+				ownWritableHome(t)
 				_, d := newStudioWorld(t, "")
 				f, err := registry.Load(d.directory)
 				if err != nil {
@@ -355,6 +356,12 @@ func TestEveryRefusalOfAHoldIsForeseenByTheGroupReview(t *testing.T) {
 					}
 				}
 				r, _ := applyClientHoldWith(context.Background(), d.directory, e.ID, action, panelChangeOrigin, "", holdOptions{})
+				if code == "busy" {
+					if r.ControlSave != "confirmed" || !keptOutside(t, e.ConfigPath) {
+						t.Errorf("confirm: %+v, want the %s saved outside the controls", r, action)
+					}
+					return
+				}
 				if r.ControlSave == "confirmed" || !slices.Contains(r.Issues, code) {
 					t.Errorf("confirm: %+v, want %q", r, code)
 				}
