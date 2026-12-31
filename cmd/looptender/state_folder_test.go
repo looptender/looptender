@@ -160,7 +160,11 @@ func TestADaemonRunsNothingOnceTheStateFolderIsReplaced(t *testing.T) {
 	}()
 	end := func() {
 		cancel()
-		<-done
+		select {
+		case <-done:
+		case <-time.After(20 * time.Second):
+			t.Fatal("the daemon did not end")
+		}
 	}
 	defer end()
 	within := func(what string, ok func() bool) {

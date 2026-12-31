@@ -660,6 +660,7 @@ func readTelegramStatusItem(ctx context.Context, cfg telegramPollConfig, entry r
 	}
 	if ctx.Err() == nil && st.holdsAnyway() {
 		item.CanStop, item.CanPause = !st.stopOutside, !st.pauseOutside && !item.Archived
+		item.Stop, item.Paused = st.stopOutside, st.pauseOutside
 	}
 	return item
 }

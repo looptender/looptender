@@ -594,13 +594,22 @@ loops on confirming as well as BB loops.
 
 The earlier panel (`api/v1`), the menu and the CLI keep their own wording.
 
+A stop or pause that a loop's own controls cannot take is
+[saved outside them](configuration.md#holds-saved-outside-the-controls), for one
+loop and for `all`: when a check holds the controls, when they or the
+configuration cannot be read, or when looptender does not know the loop's state
+folder. The review says so and why. For one loop `result.outcome` is `done`; for `all` it
+is `partial` when a running turn was not ended. Such a loop
+has `pause` and `stop` in `can` until that hold is saved, and its `reason` then
+says which one is. A page needs no change for this: it shows `lines`, `details`,
+`can` and `reason` as sent.
+
 A review of `all` says first, in the same two lines, how many loops are left
-out and why: "mid-check" when looptender was checking the loop, "unreadable"
-when its control record could not be read, "with no readable configuration",
-and "under local control" when a local control record holds it, which only its
-own coordinator changes. They are named first in `details` and again in
-`result.lines`, `result.text` repeats the count, and `result.outcome` is then
-`partial`, never `done`. Loops already held or archived are not counted as left
+out: those "under local control", which only their own coordinator changes. They
+are named first in `details` and again in `result.lines`, `result.text` repeats
+the count, and `result.outcome` is then `partial`, never `done`. Loops whose
+hold is saved outside their controls are named next in `details`, however many
+there are. Loops already held or archived are not counted as left
 out. An observed loop is described as no longer checked, never as stopped.
 Queued lane messages that BB may still run are in the second line, and the
 first says when no supervisor is answering, because the next check may then not

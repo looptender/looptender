@@ -44,6 +44,7 @@ type savedHold struct {
 	Note        string     `json:"note,omitempty"`
 	At          time.Time  `json:"at"`
 	Settled     bool       `json:"settled,omitempty"`
+	In          string     `json:"in,omitempty"`
 	Loop        string     `json:"loop,omitempty"`
 	Names       []string   `json:"names,omitempty"`
 	Places      []string   `json:"places,omitempty"`
@@ -54,12 +55,13 @@ type savedHold struct {
 
 type heldPath struct {
 	Config string `json:"config"`
+	In     string `json:"in,omitempty"`
 	Lifted bool   `json:"lifted,omitempty"`
 }
 
 type foundHold struct {
 	*savedHold
-	file, key string
+	file, key, in string
 }
 
 func (f foundHold) own() bool { return f.Config == f.key }
@@ -70,10 +72,13 @@ func (f foundHold) place() int {
 
 func (f foundHold) settled() bool {
 	if f.own() {
-		return f.Settled
+		return f.Settled && f.here(f.In)
 	}
-	return f.place() >= 0
+	i := f.place()
+	return i >= 0 && f.here(f.Elsewhere[i].In)
 }
+
+func (f foundHold) here(in string) bool { return in == "" || f.in == "" || in == f.in }
 
 func (f foundHold) lifted() bool {
 	if f.own() {
@@ -89,6 +94,19 @@ func (h *savedHold) named(loop string) bool {
 
 func (h *savedHold) shares(places []string) bool {
 	return slices.ContainsFunc(h.Places, func(at string) bool { return slices.Contains(places, at) })
+}
+
+func heldIn(path string, cfg *config.Config) string {
+	own := ownFolderNow(path, cfg)
+	if own == "" {
+		return ""
+	}
+	if info, err := os.Stat(own); err == nil {
+		if id := freezeNativeID(info); id != "" {
+			return id
+		}
+	}
+	return own
 }
 
 func heldPlaces(path string, cfg *config.Config) []string {
@@ -209,9 +227,10 @@ func holdsFor(path string, cfg *config.Config) ([]foundHold, string, error) {
 		return nil, "", err
 	}
 	var found []foundHold
+	in := heldIn(path, cfg)
 	if h != nil {
 		h.Config = key
-		if f := (foundHold{h, file, key}); !f.lifted() {
+		if f := (foundHold{h, file, key, in}); !f.lifted() {
 			found = append(found, f)
 		}
 	}
@@ -239,7 +258,7 @@ func holdsFor(path string, cfg *config.Config) ([]foundHold, string, error) {
 		if h == nil || h.Config == key || !h.named(loop) && !h.shares(places) || h.Lifted && h.shares(places) {
 			continue
 		}
-		if f := (foundHold{h, at, key}); !f.lifted() {
+		if f := (foundHold{h, at, key, in}); !f.lifted() {
 			found = append(found, f)
 		}
 	}
@@ -386,7 +405,7 @@ func saveHoldForLater(ctx context.Context, path string, add savedHold) (*savedHo
 	if h == nil || h.Lifted {
 		h = &savedHold{}
 	}
-	h.Version, h.Config, h.At, h.Settled = 1, key, time.Now().UTC(), false
+	h.Version, h.Config, h.At, h.Settled, h.In = 1, key, time.Now().UTC(), false, ""
 	h.Stop, h.Paused = h.Stop || add.Stop, h.Paused || add.Paused
 	h.KeepOnce, h.Elsewhere = h.KeepOnce || add.KeepOnce, nil
 	if add.Loop != "" {
@@ -469,9 +488,9 @@ func settleSavedHold(ctx context.Context, path string, cfg *config.Config) error
 			return fmt.Errorf("the saved %s could not be moved into the loop's controls, so nothing starts: %w", f.words(), controlsError(own, err))
 		}
 		if f.own() {
-			f.Settled = true
+			f.Settled, f.In = true, f.in
 		} else {
-			f.Elsewhere = append(f.Elsewhere, heldPath{Config: f.key})
+			f.Elsewhere = append(slices.DeleteFunc(f.Elsewhere, func(p heldPath) bool { return p.Config == f.key }), heldPath{Config: f.key, In: f.in})
 		}
 		if err := writeSavedHold(f.file, f.savedHold); err != nil {
 			return err
@@ -656,7 +675,7 @@ func carrySavedHold(ctx context.Context, from, to string) error {
 	if err := writeSavedHold(next, &moved); err != nil || !h.Settled || next == file {
 		return err
 	}
-	h.Elsewhere = append(slices.DeleteFunc(h.Elsewhere, func(p heldPath) bool { return p.Config == key }), heldPath{Config: key, Lifted: h.Lifted})
+	h.Elsewhere = append(slices.DeleteFunc(h.Elsewhere, func(p heldPath) bool { return p.Config == key }), heldPath{Config: key, In: h.In, Lifted: h.Lifted})
 	return writeSavedHold(file, h)
 }
 
@@ -866,6 +885,26 @@ func outsideHolds(entry registry.Entry) (stop, paused bool) {
 		}
 	}
 	return stop, paused
+}
+
+func heldDetail(r clientStatusReport) string {
+	held := heldWords(r.stopOutside, r.pauseOutside)
+	if held == "" {
+		return ""
+	}
+	return " A " + held + " is saved outside its own controls, so nothing starts."
+}
+
+func heldWords(stop, paused bool) string {
+	switch {
+	case stop && paused:
+		return "stop and a pause"
+	case stop:
+		return "stop"
+	case paused:
+		return "pause"
+	}
+	return ""
 }
 
 func heldOutside(entry registry.Entry, action string) bool {

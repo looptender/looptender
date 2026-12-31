@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/telegram"
 )
 
 func shutControls(t *testing.T, dir, how string) (open func()) {
@@ -532,5 +534,90 @@ func TestACheckReadsAHoldSavedAfterItsControls(t *testing.T) {
 	}
 	if !stopIsSaved(cfg) || !stopIsSaved(config.NotLoaded(r.cfg, cfg.Loop.Name, r.dir)) {
 		t.Error("the saved stop is not seen")
+	}
+}
+
+func unreadableForAHold(t *testing.T, r *runningTurn, how string) (open func()) {
+	t.Helper()
+	switch how {
+	case "a folder that is not known":
+		aside := setAside(t, r.dir)
+		leadTo(t, r.dir, freshLoopFolder(t))
+		return func() {
+			if err := errors.Join(os.Remove(r.dir), os.Rename(aside, r.dir)); err != nil {
+				t.Error(err)
+			}
+		}
+	case "a configuration that names another loop":
+		good, err := os.ReadFile(r.cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		forgetRecord(t, r.cfg)
+		nameAnotherLoop(t, r.cfg)
+		return func() { write(t, r.cfg, string(good), 0o600) }
+	}
+	return shutControls(t, r.dir, how)
+}
+
+func TestStudioAndTelegramSaveAHoldTheControlsCannotTake(t *testing.T) {
+	for _, how := range []string{"a folder that is not known", "a configuration that names another loop", "a record that is not JSON"} {
+		for _, action := range []string{"stop", "pause"} {
+			for _, from := range []string{"Studio", "Telegram"} {
+				t.Run(from+" "+action+" "+how, func(t *testing.T) {
+					ownWritableHome(t)
+					r := newRunningTurn(t, state.Primary, codexStandIn)
+					r.kill(t)
+					recordedBeforeAnEdit(t, r.cfg, r.dir, configChangedNote)
+					recordsStateFolder(t, r, r.dir)
+					recordAsLoaded(t, r.cfg)
+					before := startsOf(t, r)
+					open := unreadableForAHold(t, r, how)
+					id := registeredID(t, r.reg)
+					entry, _ := clientEntry(r.reg, id)
+					card := func() telegram.LoopStatusItem {
+						return readTelegramStatusItem(t.Context(), telegramPollConfig{RegistryDir: r.reg, DaemonQuery: inspectDaemon}, entry, time.Now())
+					}
+					shown := func() dockLoop {
+						reader := &dockReader{directory: r.reg, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, query: inspectDaemon, ctx: t.Context()}
+						return reader.read(t.Context(), false).Loops[0]
+					}
+					if item, loop := card(), shown(); !item.CanStop || !item.CanPause || !slices.Contains(loop.Can, "stop") || !slices.Contains(loop.Can, "pause") {
+						t.Errorf("not offered: %+v %q", item, loop.Can)
+					}
+					if from == "Studio" {
+						c := r.studio(t)
+						prep := c.prepareAs("example-session", dockKey(id), action, true)
+						if prep.Preview == nil || !strings.Contains(strings.Join(reviewTexts(prep.Preview.Lines), "\n"), "is saved outside the loop's own controls") {
+							t.Fatalf("%+v %+v", prep.Preview, prep.Result)
+						}
+						done := c.confirm("example-session", dockKey(id), action, prep.Preview.Form, holdOptions{})
+						if done.Result == nil || done.Result.Outcome != "done" || !strings.Contains(done.Result.Text, "saved outside the loop's own controls") {
+							t.Fatalf("%+v", done.Result)
+						}
+					} else {
+						rep, code := applyClientHoldFrom(t.Context(), r.reg, id, action, "telegram", "")
+						if toast, text := formatTelegramHoldOutcome(action, rep, code); !strings.HasSuffix(toast, " saved") || !strings.Contains(text, "saved outside the loop's own controls") {
+							t.Fatalf("%s: %s", toast, text)
+						}
+					}
+					item, loop := card(), shown()
+					if item.Stop != (action == "stop") || item.Paused != (action == "pause") || item.CanStop == item.Stop || item.CanPause == item.Paused {
+						t.Errorf("%+v", item)
+					}
+					if slices.Contains(loop.Can, action) || !strings.Contains(loop.Detail, "A "+action+" is saved outside its own controls") || loop.Waiting == nil || !strings.Contains(loop.Waiting.Reason, "A "+action+" is saved outside its own controls") {
+						t.Errorf("%q %s %+v", loop.Can, loop.Detail, loop.Waiting)
+					}
+					if code, text := r.stop("tick"); code == exitOK && how != "a configuration that names another loop" {
+						t.Errorf("%d %s", code, text)
+					}
+					open()
+					r.stop("tick")
+					if ctl := holdsOf(t, r.dir); ctl.Stop != (action == "stop") || ctl.Paused != (action == "pause") || startsOf(t, r) != before {
+						t.Errorf("%+v, starts %d, before %d", ctl, startsOf(t, r), before)
+					}
+				})
+			}
+		}
 	}
 }

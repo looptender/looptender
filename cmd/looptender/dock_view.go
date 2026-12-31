@@ -1450,10 +1450,14 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	switch {
 	case snap == nil:
 		l.State, l.Phrase, l.Detail = "unknown", "Can't be read", "looptender could not read this loop, so nothing about it is shown."
+		l.Detail += heldDetail(in.Client)
 		need = dockUnreadable(in.Client.Issues)
+		need.Reason += heldDetail(in.Client)
 	case snap.Controls == nil:
 		l.State, l.Phrase, l.Detail = "unknown", "Unknown", "Its control record could not be read, so whether it is on, held or stopped is unknown."
+		l.Detail += heldDetail(in.Client)
 		need = dockUnreadable([]string{"control_unavailable"})
+		need.Reason += heldDetail(in.Client)
 	default:
 		word := dockControlWord(snap)
 		if word == "awaiting user" && snap.Controls.Completed {
