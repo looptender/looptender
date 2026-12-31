@@ -1,6 +1,8 @@
 package supervise
 
 import (
+	"errors"
+	"slices"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -10,7 +12,7 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-func (t *tick) nativeMoveLimits(f nativelane.File) ([]string, bool) {
+func (t *tick) nativeMoveLimits(f nativelane.File, login string) ([]string, bool) {
 	latest, others, err := state.LoadUsageLimits(t.loop.StateDir)
 	if err != nil {
 		return nil, false
@@ -18,34 +20,42 @@ func (t *tick) nativeMoveLimits(f nativelane.File) ([]string, bool) {
 	if latest != nil {
 		others = append(others, *latest)
 	}
-	return t.limitedLaneModels(f, others)
+	f = f.WithRecentLimits(t.loop.StateDir, nativelane.RouteResolver(t.cfg), t.opts.Clock())
+	return t.limitedLaneModels(f, others, login)
 }
 
 func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.Decision, inWindow bool, resume nativelane.ResumeTurn) decide.Observation {
-	if t.opts.DryRun || !inWindow || t.admission.Defer || len(t.nativeLanes.Unannounced) == 0 ||
-		!decide.NativeLaneMoveAllowed(t.ctl.Gate(), obs) || !decide.LanesAllowed(d.Action, obs.State, inWindow, obs.AwaitingInput) && d.Action != decide.Handoff {
+	if t.opts.DryRun || len(t.nativeLanes.Unannounced) == 0 {
 		return obs
 	}
 	dir := t.loop.StateDir
-	if !t.cfg.FallbackSet.MovesNativeLanes() {
-		if !t.cfg.RouteList.Unreadable && t.cfg.RouteList.Invalid == "" && !t.cfg.RouteList.ProfileMissing() && t.cfg.CheckSources() == nil {
-			for _, l := range t.nativeLanes.Unannounced {
-				if l.PendingMove != nil && l.Loop == t.loop.Name {
-					if err := nativelane.ClearPendingMove(dir, l); err != nil {
-						t.warn("lane %s: could not clear the pending step", l.ID)
-					}
-				}
-			}
+	var held []nativelane.Lane
+	defer func() {
+		if err := nativelane.FinalizeLimits(t.ctx, dir, held, t.now); err != nil {
+			t.warn("could not save final lane results: %v", err)
 		}
+	}()
+	if t.cfg.RouteList.Unreadable || t.cfg.RouteList.Invalid != "" || t.cfg.RouteList.ProfileMissing() || t.cfg.CheckSources() != nil {
+		return obs
+	}
+	if !t.cfg.FallbackSet.MovesNativeLanes() || !slices.Contains(t.loop.Errors.FailoverOn, string(decide.ErrRateLimit)) {
+		held = t.nativeLanes.Unannounced
+		return obs
+	}
+	if !inWindow || t.admission.Defer || !decide.NativeLaneMoveAllowed(t.ctl.Gate(), obs) || !decide.LanesAllowed(d.Action, obs.State, inWindow, obs.AwaitingInput) && d.Action != decide.Handoff {
 		return obs
 	}
 	resolve := nativelane.RouteResolver(t.cfg)
 	moved := 0
 	for _, l := range t.nativeLanes.Unannounced {
-		if l.Limit == nil || l.Loop != t.loop.Name {
+		if l.Limit == nil || l.Limit.Final || l.Loop != t.loop.Name {
 			continue
 		}
-		if t.cfg.RouteList.Unreadable || t.cfg.RouteList.Invalid != "" || t.cfg.RouteList.ProfileMissing() || moved >= nativelane.MaxMovesPerCheck || t.left() < time.Second || t.networkDown() || t.ctx.Err() != nil || t.cfg.CheckSources() != nil || !t.controlAdmitsLanes() || !t.claimAdmitsLanes() {
+		if moved >= nativelane.MaxMovesPerCheck {
+			held = append(held, l)
+			continue
+		}
+		if t.left() < time.Second || t.networkDown() || t.ctx.Err() != nil || t.cfg.CheckSources() != nil || !t.controlAdmitsLanes() || !t.claimAdmitsLanes() {
 			break
 		}
 		f, _, err := nativelane.Load(dir)
@@ -53,18 +63,20 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 			obs.ChildrenUnverified = true
 			break
 		}
-		if !f.CanMove(l, t.now, moved) {
+		if !f.CanMove(l, t.opts.Clock(), moved) {
+			held = append(held, l)
 			continue
 		}
-		limited, ok := t.nativeMoveLimits(f)
+		limited, ok := t.nativeMoveLimits(f, l.MoveLogin)
 		if !ok {
-			break
+			held = append(held, l)
+			continue
 		}
 		from, listed := resolve(l.Route)
 		step, ready := t.nativeLaneStep(l, target, obs, limited)
-		req := nativelane.Request{StateDir: dir, Loop: l.Loop, ID: l.ID, Route: step.ID, Agent: step.Agent, OwnFolders: t.loop.LanesOwnFoldersOnly, Bounds: config.ReadLaneBounds(t.loop.ModelPolicy)}
+		req := nativelane.Request{MoveClock: t.opts.Clock, ResolveMoveRoute: t.routeAgent, StateDir: dir, Loop: l.Loop, ID: l.ID, Route: step.ID, Agent: step.Agent, OwnFolders: t.loop.LanesOwnFoldersOnly, Bounds: config.ReadLaneBounds(t.loop.ModelPolicy)}
 		if l.PendingMove != nil {
-			if _, matches := f.PlanMove(l, from, req, step.Lanes, t.now, moved); !matches {
+			if _, matches := f.PlanMove(l, from, req, step.Lanes, t.opts.Clock(), moved); !matches {
 				if err := nativelane.ClearPendingMove(dir, l); err != nil {
 					continue
 				}
@@ -72,6 +84,7 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 			}
 		}
 		if !ready || !listed || step.Lanes != config.LanesSame {
+			held = append(held, l)
 			continue
 		}
 		allowed := func() bool {
@@ -83,7 +96,7 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 			if err != nil {
 				return false
 			}
-			blocked, ok := t.nativeMoveLimits(current)
+			blocked, ok := t.nativeMoveLimits(current, l.MoveLogin)
 			if !ok {
 				return false
 			}
@@ -93,6 +106,8 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 		charged, err := nativelane.MoveAtLimit(t.ctx, l, from, req, step.Lanes, t.now, moved, allowed, resume)
 		if charged {
 			moved++
+		} else if errors.Is(err, nativelane.ErrMoveHeld) {
+			held = append(held, l)
 		}
 		if err != nil && charged {
 			t.warn("lane %s: the move could not be confirmed and will not be retried", l.ID)
@@ -131,7 +146,7 @@ func (t *tick) nativeMovesText(d decide.Decision, m prompt.Message) (prompt.Mess
 			if move.ResetsAt != nil {
 				reset = *move.ResetsAt
 			}
-			m = prompt.WithLanesMoved(m, 1, move.FromModel, move.ToModel, reset)
+			m = prompt.WithNativeLaneMoved(m, move.FromModel, move.ToModel, reset)
 			notices = append(notices, nativelane.MoveNotice{ID: l.ID, Move: move})
 			if len(notices) == 3 {
 				return m, notices

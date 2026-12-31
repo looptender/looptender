@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"reflect"
 	"time"
 
@@ -28,8 +29,11 @@ func reserveMove(expected Lane, from config.Agent, to Request, setting string, n
 			if l.ID != expected.ID {
 				continue
 			}
-			if !reflect.DeepEqual(l, expected) {
+			if !reflect.DeepEqual(l, expected) || RecordStatus(to.StateDir, l.ID).Reason != WritePending {
 				return false, ErrMoveHeld
+			}
+			if to.MoveClock != nil {
+				now = to.MoveClock().UTC()
 			}
 			var ok bool
 			plan, ok = f.PlanMove(l, from, to, setting, now, moved)
@@ -45,7 +49,7 @@ func reserveMove(expected Lane, from config.Agent, to Request, setting string, n
 			if err != nil || session != l.SessionID || SessionHomeOf(from, os.Getenv) != l.SessionHome {
 				return false, ErrMoveHeld
 			}
-			limit := turnLimit(st, l.Adapter, session)
+			limit := turnLimit(st, l.Adapter, session, from.Model())
 			if limit == nil || !limit.Turn.Equal(l.Limit.Turn) || limit.Covers(plan.Agent.Model()) {
 				return false, ErrMoveHeld
 			}
@@ -64,12 +68,27 @@ func reserveMove(expected Lane, from config.Agent, to Request, setting string, n
 				if !u.ResetsAt.After(now) {
 					continue
 				}
-				blocked := WindowLimit(u.Window)
-				if u.Target == to.Route || blocked.Covers(plan.Agent.Model()) {
+				blocked, applies := UsageLimitFor(u, l.MoveLogin, to.ResolveMoveRoute)
+				if applies && (u.Target == to.Route || blocked.Covers(plan.Agent.Model()) || decide.SameModel(blocked.Model, plan.Agent.Model())) {
 					return false, ErrMoveHeld
 				}
 			}
 			if l.PendingMove == nil {
+				if info, err := os.Lstat(HandoffPath(to.StateDir, l.ID)); err == nil {
+					if !info.Mode().IsRegular() {
+						return false, ErrMoveHeld
+					}
+					name := archiveName(len(l.Moves))
+					if prior, err := os.Lstat(filepath.Join(OutDir(to.StateDir, l.ID), name)); !errors.Is(err, fs.ErrNotExist) && (err != nil || !os.SameFile(info, prior)) {
+						return false, ErrMoveHeld
+					}
+					limited := *l.Limit
+					limited.Archive = name
+					f.Lanes[i].Limit = &limited
+					plan.Lane.Moves[len(l.Moves)-1].Archive = name
+				} else if !errors.Is(err, fs.ErrNotExist) {
+					return false, err
+				}
 				f.Lanes[i].PendingMove = &PendingMove{Turn: l.Limit.Turn, To: to.Route, Settings: plan.Lane.MoveSettings}
 				if err := save(to.StateDir, *f); err != nil {
 					return false, err
@@ -89,6 +108,8 @@ func reserveMove(expected Lane, from config.Agent, to Request, setting string, n
 	return plan, nil
 }
 
+func archiveName(prior int) string { return fmt.Sprintf("handoff.before-move-%d.json", prior+1) }
+
 func archiveHandoff(dir string, l Lane) error {
 	if _, err := os.Lstat(LegacyHandoffPath(dir, l.ID)); !errors.Is(err, fs.ErrNotExist) {
 		return ErrMoveHeld
@@ -102,7 +123,7 @@ func archiveHandoff(dir string, l Lane) error {
 		return err
 	}
 	defer root.Close()
-	name := fmt.Sprintf("handoff.before-move-%d.json", len(l.Moves)+1)
+	name := archiveName(len(l.Moves))
 	info, err := root.Lstat(handoffName)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil

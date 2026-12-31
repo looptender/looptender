@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -345,7 +346,15 @@ var ErrTurnRunning = errors.New("a turn is running or its state is busy")
 
 var errSessionLost = errors.New("the saved session is not usable; refusing to start a new conversation in its place")
 
-func (h *Headless) Observe(ctx context.Context) (obs decide.Observation, err error) {
+func (h *Headless) Observe(ctx context.Context) (decide.Observation, error) {
+	return h.observeTurn(ctx, false)
+}
+
+func (h *Headless) ObserveForLaneMoves(ctx context.Context) (decide.Observation, error) {
+	return h.observeTurn(ctx, true)
+}
+
+func (h *Headless) observeTurn(ctx context.Context, scope bool) (obs decide.Observation, err error) {
 	h.setTurnEndedAt(time.Time{})
 	h.setUnrecognizedShapes(nil)
 	h.setCredentialSource("")
@@ -424,8 +433,39 @@ func (h *Headless) Observe(ctx context.Context) (obs decide.Observation, err err
 	if r.Class == decide.ErrRateLimit && r.ResetsAt != nil && !r.ResetsAt.IsZero() {
 		obs.ResetsAt = r.ResetsAt.UTC()
 	}
-	if l := h.spec.Limits; l != nil && obs.ErrorClass == decide.ErrUnknown && !sessionLost {
+	if scope && obs.ErrorClass == decide.ErrRateLimit && h.spec.Name == "claude" {
+		keys, ok := LimitedTurnWindows(st, h.spec.Name, r.Session)
+		if ok {
+			for _, key := range keys {
+				window := decide.CleanLimitWindow(key, "", "")
+				if window.AllModels() {
+					obs.LimitWindow = window
+					break
+				}
+				if !obs.LimitWindow.Known() || window.Model() != "" || strings.HasPrefix(window.Key, "seven_day_") {
+					obs.LimitWindow = window
+				}
+			}
+		}
+	}
+	if l := h.spec.Limits; l != nil && (obs.ErrorClass == decide.ErrUnknown || scope && obs.ErrorClass == decide.ErrRateLimit) && !sessionLost {
 		if limits, err := l.Read(ctx, h.set.CLI, envList(h.set.Env)); err == nil && limits.Blocked {
+			if scope {
+				for _, window := range limits.Windows {
+					if window.UsedPercent >= 100 {
+						obs.LimitWindow = decide.CleanLimitWindow(window.Name, "", "")
+						if obs.LimitWindow.AllModels() {
+							break
+						}
+					}
+				}
+			}
+			if obs.ErrorClass != decide.ErrUnknown {
+				if !limits.ResetsAt.IsZero() {
+					obs.ResetsAt = limits.ResetsAt
+				}
+				return obs, nil
+			}
 			obs.ErrorClass, obs.ResetsAt = decide.ErrRateLimit, limits.ResetsAt
 			obs.Evidence = evidence.Clean(evidence.Detail{Source: l.EvidenceSource, Code: l.EvidenceCode, ExitCode: runnerEvidence(st).ExitCode})
 		}
@@ -472,12 +512,17 @@ func (h *Headless) sendTurn(ctx context.Context, prompt string, mode adapter.Mod
 		return err
 	}
 	if expected != "" {
+		st, err = h.dir.sampleStatus(h.spec.MaxOutput, guard)
+		if err != nil {
+			return err
+		}
 		current, err := h.dir.InspectSession()
 		if err != nil || current != expected || st.Phase != Finished || !st.Record.StartedAt.Equal(turn) || unread || reset || !st.ExitCodeKnown || st.Record.Abandoned || st.Incomplete {
 			return errors.New("runner: the lane turn or session changed")
 		}
+		_, strict := LimitedTurnWindows(st, h.spec.Name, expected)
 		reading, ok := readStoppedTurn(h.spec, st)
-		if !ok || reading.Completed || reading.Session != expected || reading.Class != decide.ErrRateLimit {
+		if !strict || !ok || reading.Completed || reading.Session != expected || reading.Class != decide.ErrRateLimit {
 			return errors.New("runner: no matching usage limit on the failed turn")
 		}
 	}

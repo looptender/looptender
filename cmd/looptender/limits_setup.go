@@ -1064,7 +1064,7 @@ func (s *limitsSetup) describe(c *limitsLoopChange, list []config.Candidate, ste
 		if kind == limitsKindHeadless {
 			note("Step %d works in a session of its own, starting from a brief.", n)
 		}
-		lanes := limitsStepLanes(x, kind, active.Provider, l.Limits.MaxChildSuccessors, c.st.ChildSuccessorsCreated)
+		lanes := limitsStepLanes(x, kind, active.Provider, l.Limits.MaxChildSuccessors, c.st.ChildSuccessorsCreated, l.Errors.FailoverOn...)
 		note("Step %d: %s", n, limitsLowerFirst(lanes.Text))
 		if kind != limitsKindNew && wants.Lanes != nil && wants.Lanes.Model != "" {
 			note("Step %d: %s is not saved for lanes, because they stay on their own model there.", n, limitsShortWords(x.Provider, wants.Lanes.Model, wants.Lanes.Effort))

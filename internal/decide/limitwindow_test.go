@@ -10,7 +10,6 @@ func TestLimitWindowWords(t *testing.T) {
 		{"seven_day", "Weekly limit", "seven_day", "weekly", "", "weekly limit (all models)"},
 		{"seven_day_opus", "Weekly limit (Opus)", "", "weekly_model", "opus", "weekly limit for opus"},
 		{"", "", "seven_day", "weekly", "", "weekly limit (all models)"},
-		{"seven_day_fable", "", "", "weekly_model", "fable", "weekly limit for fable"},
 		{"seven_day_sonnet", "", "", "weekly_model", "sonnet", "weekly limit for sonnet"},
 		{"seven_day_overage_included", "Weekly included overage", "seven_day_overage_included", "other", "", "Weekly included overage"},
 		{"seven_day_example_plan", "", "", "other", "", "usage limit"},

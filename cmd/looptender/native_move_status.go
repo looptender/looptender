@@ -3,17 +3,25 @@ package main
 import (
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
 )
 
-const nativeMoveReview = "At a usage limit a lane may resume its session on a step with lanes: same, with the same agent and login. Each move uses a lane slot and a daily start. Codex lanes with their own permission profile hold. For now, " + lanesNotToOtherProviders + "."
+const nativeMoveReview = "At a usage limit a lane may resume its session on a step with lanes: same, with the same agent and login. Each move uses a lane slot and a daily start. At most five lanes move per check. Each step is tried once per lane. Codex lanes with their own permission profile hold. For now, " + lanesNotToOtherProviders + "."
+
+func nativeStepReview(failover []string) string {
+	if !slices.Contains(failover, "rate_limit") {
+		return "Lane moves are configured but off because errors.failover_on omits rate_limit. For now, " + lanesNotToOtherProviders + "."
+	}
+	return nativeMoveReview
+}
 
 func nativeLimitReview(cfg *config.Config) string {
 	if cfg.FallbackSet.MovesNativeLanes() {
-		return nativeMoveReview
+		return nativeStepReview(cfg.Loop.Errors.FailoverOn)
 	}
 	return "A lane at a limit is held. For now, " + lanesNotToOtherProviders + "."
 }

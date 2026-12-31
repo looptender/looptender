@@ -24,11 +24,12 @@ func (t tick) nativeLaneStep(l nativelane.Lane, observedTarget string, coordinat
 	if !ok || t.routeHold(from) != "" {
 		return config.Candidate{}, false
 	}
-	if coordinator.State == decide.Error || coordinator.IdleUsageLimit {
+	current, observed := t.routeAgent(observedTarget)
+	if (coordinator.State == decide.Error || coordinator.IdleUsageLimit) && (!observed || nativelane.MoveLogin(current) == nativelane.MoveLogin(from)) {
 		if coordinator.LimitWindow.AllModels() {
 			return config.Candidate{}, false
 		}
-		scope := nativelane.WindowLimit(coordinator.LimitWindow)
+		scope := nativelane.WindowLimit(coordinator.LimitWindow, current.Model())
 		limited = slices.Clone(limited)
 		for _, c := range t.fb.Candidates {
 			if scope.Covers(c.Model()) {
@@ -63,7 +64,11 @@ func (t tick) nativeLaneStep(l nativelane.Lane, observedTarget string, coordinat
 	return t.fb.Find(id)
 }
 
-func (t *tick) limitedLaneModels(f nativelane.File, limits []state.UsageLimit) ([]string, bool) {
+func (t *tick) limitedLaneModels(f nativelane.File, limits []state.UsageLimit, logins ...string) ([]string, bool) {
+	login := nativelane.MoveLogin(t.loop.Agent)
+	if len(logins) > 0 {
+		login = logins[0]
+	}
 	var models []string
 	addFamily := func(limit nativelane.Limit) {
 		if t.cfg == nil || t.cfg.FallbackSet == nil {
@@ -79,12 +84,16 @@ func (t *tick) limitedLaneModels(f nativelane.File, limits []state.UsageLimit) (
 		if !u.ResetsAt.After(t.now) {
 			continue
 		}
-		if u.Window.AllModels() {
+		scope, applies := nativelane.UsageLimitFor(u, login, t.routeAgent)
+		if !applies {
+			continue
+		}
+		if scope.AllModels {
 			return nil, false
 		}
-		addFamily(nativelane.WindowLimit(u.Window))
-		if a, ok := t.routeAgent(u.Target); ok {
-			models = append(models, a.Model())
+		addFamily(scope)
+		if scope.Model != "" {
+			models = append(models, scope.Model)
 		}
 	}
 	active := func(at time.Time, reset *time.Time) bool {
@@ -94,12 +103,17 @@ func (t *tick) limitedLaneModels(f nativelane.File, limits []state.UsageLimit) (
 		return at.Add(t.loop.SwitchBack.RetryEvery.Duration).After(t.now)
 	}
 	for _, l := range f.Lanes {
+		if l.MoveLogin != "" && login != "" && l.MoveLogin != login {
+			continue
+		}
 		if l.Limit != nil && l.SettledAt != nil && active(*l.SettledAt, l.Limit.ResetsAt) {
 			if l.Limit.AllModels {
 				return nil, false
 			}
 			addFamily(*l.Limit)
-			if a, ok := t.routeAgent(l.Route); ok {
+			if l.Limit.Model != "" {
+				models = append(models, l.Limit.Model)
+			} else if a, ok := t.routeAgent(l.Route); ok {
 				models = append(models, a.Model())
 			}
 		}

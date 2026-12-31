@@ -378,7 +378,7 @@ func TestResumeLimitedBindsTheFailureToItsSession(t *testing.T) {
 			dir := t.TempDir()
 			out := claudeLimited
 			if agent == "codex" {
-				out = strings.Replace(codexFailedCoded, `"t"`, `"`+session+`"`, 1)
+				out = `{"type":"thread.started","thread_id":"` + session + `"}` + "\n" + `{"type":"turn.failed","error":{"code":"usage_limit_reached"}}`
 			}
 			cli := fakeCLI(t, `echo "$@" >> args
 cat > input
@@ -444,7 +444,7 @@ func TestHeadlessLimitScopeAndConflictingTurn(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			obs, err := h.Observe(context.Background())
+			obs, err := h.ObserveForLaneMoves(context.Background())
 			if err != nil || obs.ErrorClass != decide.ErrRateLimit || !obs.LimitWindow.AllModels() {
 				t.Errorf("scope %+v %v", obs, err)
 			}

@@ -106,9 +106,15 @@ leaving out models already at a limit and steps this lane has tried. The
 chosen step must say `lanes: same`. A different agent or login leaves the
 lane held. A lane with its own Codex permission profile also holds.
 
-Version 4 of `native-lanes/lanes.json` adds four optional fields.
+Version 4 of `native-lanes/lanes.json` adds five optional fields.
+
+- `moveLogin` identifies the provider and login folder for comparing limits.
+  A limited lane can rule out a model even when it cannot itself move.
 
 - `moveSettings` is a digest of the route settings as applied to the lane.
+  It includes the home folder and environment names. It excludes credential
+  values. A login, billing or endpoint override that the route does not set
+  rules out the move at spawn and again at resume.
   A changed route, missing digest or login folder inherited from the
   environment leaves the lane held. The digest checks configuration only.
   A build that adds a field to these settings can change the digest too.
@@ -116,6 +122,9 @@ Version 4 of `native-lanes/lanes.json` adds four optional fields.
 - `limit` identifies a failed turn by the runner's start time within this
   session and records any reset, model family or whole-login limit. Only a
   direct limit on the Claude Code result or Codex failed turn qualifies.
+  The reader requires one session and one terminal failure. For an unfamiliar
+  `seven_day_` window the suffix counts as a family only when it occurs in
+  the failed model name. Other unfamiliar windows cover the failed model.
   A blocked window alone cannot turn an unknown or network error into a move.
 - `pendingMove` binds that failure to a step and its settings before the
   handoff is archived. Recovery checks the same turn, step, settings,
@@ -135,7 +144,10 @@ If they name different files, the lane holds and keeps both.
 If interrupted after removal but before saving the record, the next
 reservation can proceed with the earlier result still in the archive.
 When the pending step no longer qualifies, it can be cleared before a
-new decision. The old handoff stays archived.
+new decision. The old handoff stays archived. The failed turn names the
+archive so the final record can digest that result if the move is abandoned.
+A lane with a final record can never move. The reservation reads the clock
+under the lane lock.
 The record then changes the route and sets the lane to `unknown` in one
 write. An interruption after that write leaves the slot taken and the
 lane held, even if no turn started. No check retries it.

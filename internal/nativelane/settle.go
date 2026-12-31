@@ -86,7 +86,11 @@ func readTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver) Tu
 	if !ok {
 		return Turn{}
 	}
-	obs, err := h.Observe(ctx)
+	observe := h.Observe
+	if l.MoveSettings != "" {
+		observe = h.ObserveForLaneMoves
+	}
+	obs, err := observe(ctx)
 	if err != nil {
 		return Turn{}
 	}
@@ -103,7 +107,7 @@ func readTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver) Tu
 			if l.SessionID != "" && session != l.SessionID {
 				return turn
 			}
-			turn.Limit = turnLimit(st, l.Adapter, session)
+			turn.Limit = turnLimit(st, l.Adapter, session, route.Model())
 			if turn.Limit == nil || !l.freshTurn(turn.Limit.Turn) {
 				turn.Limit = nil
 				return turn
@@ -278,7 +282,7 @@ func Settle(ctx context.Context, stateDir string, resolve Resolver, now time.Tim
 	if write {
 		ready := File{}
 		for _, l := range f.Lanes {
-			if l.Limit == nil || l.AnnouncedAt != nil || l.NoticeAttempts > 0 {
+			if l.Limit == nil || l.Limit.Final || l.Limit.AllModels || l.AnnouncedAt != nil || l.NoticeAttempts > 0 {
 				ready.Lanes = append(ready.Lanes, l)
 			}
 		}

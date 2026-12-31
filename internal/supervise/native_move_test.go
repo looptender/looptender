@@ -345,3 +345,20 @@ fi
 		}
 	}
 }
+
+func TestNativeLaneLimitDoesNotCrossLogins(t *testing.T) {
+	now := time.Now()
+	agent := func(folder string) config.Agent {
+		return config.Agent{Adapter: "claude", Claude: &config.Claude{Model: "first", Env: map[string]string{"CLAUDE_CONFIG_DIR": folder}}}
+	}
+	source := agent("/example/left")
+	x := tick{now: now, fb: &config.Fallbacks{Candidates: []config.Candidate{{ID: "same", Agent: source}, {ID: "other", Agent: agent("/example/right")}}}}
+	x.cfg = &config.Config{FallbackSet: x.fb}
+	x.loop.Agent = source
+	for _, id := range []string{"same", "other"} {
+		_, ok := x.limitedLaneModels(nativelane.File{}, []state.UsageLimit{{Target: id, ResetsAt: now.Add(time.Hour), Window: decide.LimitWindow{Key: "five_hour"}}})
+		if ok != (id == "other") {
+			t.Errorf("scope for %s", id)
+		}
+	}
+}

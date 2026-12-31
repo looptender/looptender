@@ -2,6 +2,7 @@ package nativelane
 
 import (
 	"context"
+	"path/filepath"
 	"reflect"
 	"time"
 
@@ -20,7 +21,17 @@ func ResumeHeadless(ctx context.Context, plan MovePlan, dir string, allowed func
 	if len(l.Moves) == 0 || l.State != Unknown || l.Moves[len(l.Moves)-1].Started {
 		return ErrMoveHeld
 	}
-	h, ok := runner.New(plan.Agent, TurnDir(dir, l.ID))
+	a := plan.Agent
+	if a.Codex != nil {
+		c := *a.Codex
+		folder := filepath.Dir(HandoffPath(dir, l.ID))
+		if len(c.AddDirs) != 1 || c.AddDirs[0] != folder || l.LaneRepository() {
+			return ErrMoveHeld
+		}
+		c.WritableRoots = []string{folder}
+		a.Codex = &c
+	}
+	h, ok := runner.New(a, TurnDir(dir, l.ID))
 	if !ok {
 		return ErrMoveHeld
 	}
@@ -37,6 +48,19 @@ func MoveAtLimit(ctx context.Context, expected Lane, from config.Agent, to Reque
 	}
 	guard := func() bool {
 		if ctx.Err() != nil || !allowed() {
+			return false
+		}
+		configured, err := LaneAgentWith(to.Agent, expected.Worktree, HandoffPath(to.StateDir, to.ID), to.ID, to.OwnFolders)
+		if err != nil || moveSettings(configured) != plan.Lane.MoveSettings || MoveLogin(configured) != plan.Lane.MoveLogin {
+			return false
+		}
+		if to.MoveClock != nil {
+			now = to.MoveClock().UTC()
+		}
+		effective := to
+		effective.Agent = plan.Agent
+		effective.Bounds = config.ReadLaneBounds(to.Bounds.Policy)
+		if checkBounds(effective) != nil || RecordStatus(to.StateDir, expected.ID).Reason != WritePending {
 			return false
 		}
 		f, _, err := Load(to.StateDir)
@@ -101,4 +125,33 @@ func MovesTold(dir string, notices []MoveNotice) error {
 		}
 		return changed, nil
 	})
+}
+
+func FinalizeLimits(ctx context.Context, dir string, lanes []Lane, now time.Time) error {
+	turns := map[string]time.Time{}
+	for _, l := range lanes {
+		if l.Limit != nil && !l.Limit.Final {
+			turns[l.ID] = l.Limit.Turn
+		}
+	}
+	if len(turns) == 0 {
+		return nil
+	}
+	var ready File
+	err := update(dir, func(f *File) (bool, error) {
+		for i := range f.Lanes {
+			l := &f.Lanes[i]
+			if l.Limit == nil || l.Limit.Final || !turns[l.ID].Equal(l.Limit.Turn) {
+				continue
+			}
+			l.PendingMove = nil
+			l.Limit.Final = true
+			ready.Lanes = append(ready.Lanes, *l)
+		}
+		return len(ready.Lanes) > 0, nil
+	})
+	if err == nil && len(ready.Lanes) > 0 {
+		recordFinished(ctx, dir, ready, now)
+	}
+	return err
 }

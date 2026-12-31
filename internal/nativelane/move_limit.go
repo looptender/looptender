@@ -1,114 +1,71 @@
 package nativelane
 
 import (
-	"bytes"
-	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/state"
 )
 
-func turnLimit(st runner.Status, adapter, session string) *Limit {
-	if st.Phase != runner.Finished || st.Incomplete || st.Record.Abandoned || !st.ExitCodeKnown || st.Record.StartedAt.IsZero() || !sessionIDPattern.MatchString(session) {
+var familyName = regexp.MustCompile(`^[a-z0-9]{1,30}$`)
+
+func turnLimit(st runner.Status, adapter, session string, models ...string) *Limit {
+	if !sessionIDPattern.MatchString(session) {
 		return nil
 	}
-	limit := &Limit{Turn: st.Record.StartedAt.UTC()}
-	switch adapter {
-	case "claude":
-		result, ok := runner.ParseClaudeResult(st.Stdout)
-		if !ok || result.SessionID != session || result.Class() != decide.ErrRateLimit {
-			return nil
-		}
-		for _, line := range bytes.Split(st.Stdout, []byte("\n")) {
-			if len(bytes.TrimSpace(line)) == 0 {
-				continue
-			}
-			var event struct {
-				Type string `json:"type"`
-				Info struct {
-					Key     string `json:"rateLimitType"`
-					Status  string `json:"status"`
-					Windows map[string]struct {
-						Status string `json:"status"`
-					} `json:"unifiedWindows"`
-				} `json:"rate_limit_info"`
-			}
-			if json.Unmarshal(line, &event) != nil {
-				return nil
-			}
-			if event.Type != "rate_limit_event" {
-				continue
-			}
-			if event.Info.Status == "rejected" {
-				limit.block(event.Info.Key)
-			}
-			for key, w := range event.Info.Windows {
-				if w.Status == "rejected" {
-					limit.block(key)
-				}
-			}
-		}
-	case "codex":
-		events := runner.ParseCodexEvents(st.Stdout)
-		if events.ThreadID != session || !events.Failed || events.Completed || events.Class != decide.ErrRateLimit {
-			return nil
-		}
-		failed := false
-		for _, line := range bytes.Split(st.Stdout, []byte("\n")) {
-			if len(bytes.TrimSpace(line)) == 0 {
-				continue
-			}
-			var event struct {
-				Type string `json:"type"`
-			}
-			if json.Unmarshal(line, &event) != nil {
-				return nil
-			}
-			switch event.Type {
-			case "turn.failed", "error":
-				if failed || runner.ParseCodexEvents(line).Class != decide.ErrRateLimit {
-					return nil
-				}
-				failed = event.Type == "turn.failed"
-			case "turn.started":
-				if failed {
-					return nil
-				}
-			}
-		}
-		if !failed {
-			return nil
-		}
-	default:
+	keys, ok := runner.LimitedTurnWindows(st, adapter, session)
+	if !ok {
 		return nil
 	}
-	return limit
+	l := &Limit{Turn: st.Record.StartedAt.UTC()}
+	if len(models) > 0 {
+		l.Model = models[0]
+	}
+	for _, key := range keys {
+		l.block(key)
+	}
+	return l
+}
+
+func familyOf(w decide.LimitWindow, model string) string {
+	if name := w.Model(); name != "" {
+		return name
+	}
+	key, ok := strings.CutPrefix(w.Key, "seven_day_")
+	if ok && familyName.MatchString(key) && strings.Contains(strings.ToLower(model), key) {
+		return key
+	}
+	return ""
 }
 
 func (l *Limit) block(key string) {
-	w := decide.LimitWindow{Key: strings.TrimSpace(key)}
+	w := decide.LimitWindow{Key: key}
 	l.AllModels = l.AllModels || w.AllModels()
-	if family := w.Model(); family != "" && !slices.Contains(l.Families, family) {
+	if family := familyOf(w, l.Model); family != "" && !slices.Contains(l.Families, family) {
 		l.Families = append(l.Families, family)
 		slices.Sort(l.Families)
 	}
 }
 
-func validFamilies(names []string) bool {
+func validFamilies(names []string, model string) bool {
 	for i, name := range names {
-		if !decide.KnownLimitFamily(name) || i > 0 && names[i-1] >= name {
+		if familyOf(decide.LimitWindow{Key: "seven_day_" + name}, model) != name || name == "" || i > 0 && names[i-1] >= name {
 			return false
 		}
 	}
 	return true
 }
 
-func WindowLimit(w decide.LimitWindow) Limit {
+func WindowLimit(w decide.LimitWindow, models ...string) Limit {
 	l := Limit{AllModels: w.AllModels()}
-	if family := w.Model(); family != "" {
+	if len(models) > 0 {
+		l.Model = models[0]
+	}
+	if family := familyOf(w, l.Model); family != "" {
 		l.Families = []string{family}
 	}
 	return l
@@ -121,4 +78,61 @@ func (l Limit) Covers(model string) bool {
 
 func (l Lane) freshTurn(at time.Time) bool {
 	return !at.IsZero() && !at.Before(l.lastStart()) && (len(l.Moves) == 0 || at.After(l.Moves[len(l.Moves)-1].Turn))
+}
+
+func UsageLimitFor(u state.UsageLimit, login string, resolve Resolver) (Limit, bool) {
+	source, model := u.MoveLogin, u.MoveModel
+	if resolve != nil {
+		if a, ok := resolve(u.Target); ok {
+			if source == "" {
+				source = MoveLogin(a)
+			}
+			if model == "" {
+				model = a.Model()
+			}
+		}
+	}
+	return WindowLimit(u.Window, model), source == "" || login == "" || login == source
+}
+
+func (f File) WithRecentLimits(dir string, resolve Resolver, now time.Time) File {
+	f.Lanes = slices.Clone(f.Lanes)
+	for i, l := range f.Lanes {
+		if l.Limit != nil || l.State != Running && (l.State != Errored || l.ErrorClass != string(decide.ErrRateLimit)) {
+			continue
+		}
+		a, ok := resolve(l.Route)
+		if !ok || a.Adapter != l.Adapter {
+			continue
+		}
+		turn := runner.Dir(TurnDir(dir, l.ID))
+		st, err := turn.Status()
+		if err != nil || st.Phase != runner.Finished || !l.freshTurn(st.Record.StartedAt) {
+			continue
+		}
+		id, err := turn.InspectSession()
+		if err != nil || l.SessionID != "" && id != l.SessionID {
+			continue
+		}
+		if id == "" {
+			if spec, ok := runner.SpecFor(l.Adapter); ok {
+				id = spec.Read(st).Session
+			}
+		}
+		limit := turnLimit(st, l.Adapter, id, a.Model())
+		if limit == nil {
+			continue
+		}
+		if spec, ok := runner.SpecFor(l.Adapter); ok {
+			limit.ResetsAt = spec.Read(st).ResetsAt
+		}
+		f.Lanes[i].Limit = limit
+		if l.SettledAt == nil {
+			f.Lanes[i].SettledAt = &now
+		}
+		if l.MoveLogin == "" {
+			f.Lanes[i].MoveLogin = MoveLogin(a)
+		}
+	}
+	return f
 }

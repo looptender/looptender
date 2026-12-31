@@ -823,8 +823,6 @@ Looptender lane docs: settled, outcome complete. Details: looptender lanes show 
 A send the agent did not accept is tried again at later wakes, up to
 `loop.errors.max_reprompts` times.
 
-<a id="records-unreleased"></a>
-
 ## Moving at a usage limit
 
 Unreleased and off by default. Before starting lanes, put `lanes: same`
@@ -849,6 +847,11 @@ message asks the lane to check what is done, continue the task and
 write the handoff. The lane stays on the new step after reset.
 Each move takes a running slot and one start in the last 24 hours.
 It leaves `max_sends` unchanged. At most five lanes move per check.
+Each step is tried once per lane. Looptender reads the loop's control
+record and the current effort ceiling again just before the start.
+A pause does not end a turn that already started. Before another start,
+the check looks for turns that have just finished. A limit on the same
+login counts even when the lane reporting it cannot move.
 An unknown start counts and holds indefinitely, even after later activity.
 
 Use `status` or `lanes show` to see moves. A different route configuration,
@@ -856,16 +859,26 @@ including new agent settings added by an update, can leave a waiting lane
 held. Both commands say when the saved settings no longer match. The
 check compares the configured login and folder. It cannot detect a login
 replaced inside the same folder. Lanes started before opt-in or with an
-inherited login folder hold. Older builds refuse the [version 4 lane
+inherited login folder hold. An inherited login, billing or endpoint
+override outside the route also rules out a move, as does a change of
+home folder. The record compares names and folders and stores no key or
+token or digest of either. Older builds refuse the [version 4 lane
 record](design/native-lanes.md#reserving-a-move-at-a-usage-limit).
 A real limit and a live resume remain unverified.
+
+<a id="records-unreleased"></a>
 
 ## Records
 
 From v0.6.0.
 
 When a lane has settled (`settled`, `no_handoff` or `error`), the next
-writing check writes one record of what the lane produced. A record is
+writing check writes one record of what the lane produced. For a lane at a
+limit, the result becomes final when a move is ruled out or the resumed
+lane finishes. This does not wait for a coordinator wake. If a pending
+move is abandoned, the failed turn keeps its archived handoff. The
+record uses that file for the handoff digest and `lanes show` gives its
+path. A lane with a final record cannot move again. A record is
 unsigned unless a person created this device's signing key and turned
 signing on for the loop ([signing](#signing-a-record)). Nothing is
 sent anywhere. The design is in

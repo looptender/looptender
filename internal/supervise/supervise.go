@@ -3317,7 +3317,13 @@ func (t *tick) observe(a adapter.Adapter) (decide.Observation, error) {
 	if k, ok := a.(adapter.SignalExitReporter); ok {
 		signals, before = k, k.SignalExits()
 	}
-	obs, err := a.Observe(ctx)
+	observe := a.Observe
+	if scoped, ok := a.(interface {
+		ObserveForLaneMoves(context.Context) (decide.Observation, error)
+	}); ok && t.cfg != nil && t.cfg.FallbackSet.MovesNativeLanes() && !t.opts.StopOnly {
+		observe = scoped.ObserveForLaneMoves
+	}
+	obs, err := observe(ctx)
 	if signals != nil {
 		if n := signals.SignalExits() - before; n > 0 {
 			t.warn("%d provider command(s) during this observation terminated by a Unix signal outside the adapter timeout/cancellation; signal source and cause are unknown; affected reads remain unverified", n)

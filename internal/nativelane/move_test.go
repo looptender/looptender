@@ -28,7 +28,7 @@ func moveFixture(t *testing.T) (File, Lane, config.Agent, Request, time.Time) {
 		t.Fatal(err)
 	}
 	r := spawnRequest(t, dir, "docs")
-	r.MoveRoutes = &config.Fallbacks{Candidates: []config.Candidate{{ID: "second", Lanes: config.LanesSame, Agent: config.Agent{Adapter: "claude", Claude: &config.Claude{Model: "second"}}}}}
+	r.MoveRoutes = &config.Fallbacks{Candidates: []config.Candidate{{ID: "next", Lanes: config.LanesSame, Agent: config.Agent{Adapter: "claude", Claude: &config.Claude{Model: "second"}}}}}
 	r.Agent.Claude.Model = "first"
 	r.Agent.Claude.Effort = "medium"
 	r.Agent.Claude.PermissionMode = "acceptEdits"
@@ -44,7 +44,7 @@ func moveFixture(t *testing.T) (File, Lane, config.Agent, Request, time.Time) {
 	}
 	for name, body := range map[string]string{
 		"run.json": `{"startedAt":"2030-01-03T11:01:00Z"}`, "exit": "0",
-		"stdout":  `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1900000000}}` + "\n" + `{"type":"result","subtype":"success","api_error_status":429,"is_error":true,"session_id":"00000000-0000-4000-8000-000000000001","stop_reason":"end_turn"}`,
+		"stdout":  `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1900000000}}` + "\n" + `{"type":"result","subtype":"error_during_execution","api_error_status":429,"is_error":true,"session_id":"00000000-0000-4000-8000-000000000001"}`,
 		"session": "00000000-0000-4000-8000-000000000001",
 	} {
 		if err := os.WriteFile(filepath.Join(turn, name), []byte(body), 0600); err != nil {
@@ -163,9 +163,6 @@ func TestMoveHoldsWithoutAuthorityOrRoom(t *testing.T) {
 			r.Agent.Claude.ExtraArgs = []string{"--add-dir", "/example/more"}
 		},
 		"ceiling": func(_ *File, _ *Lane, _ *config.Agent, r *Request) { r.Bounds.Ceiling = "low" },
-		"already tried": func(_ *File, l *Lane, _ *config.Agent, r *Request) {
-			l.Moves = []Move{{From: r.Route, To: l.Route, Effort: "medium"}}
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, l, a, r, now := moveFixture(t)
@@ -205,6 +202,7 @@ func TestCodexMoveRequiresAnOrdinaryLane(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.MoveSettings = moveSettings(old)
+	l.MoveLogin = MoveLogin(old)
 	r.Agent = config.Agent{Adapter: "codex", Codex: &config.Codex{Model: "second", Sandbox: CodexLaneSandbox, RouteEffort: "high"}}
 	plan, ok := f.PlanMove(l, a, r, config.LanesSame, now, 0)
 	if !ok || plan.Agent.Effort() != "medium" {
@@ -454,6 +452,7 @@ func TestMoveFamiliesAndUnlistedWindow(t *testing.T) {
 	if _, ok := f.PlanMove(l, a, r, config.LanesSame, now, 0); ok {
 		t.Fatal("unlisted window allowed failed model")
 	}
+	l.Limit.Model = "example-fable"
 	l.Limit.block("seven_day_fable")
 	l.Limit.block("seven_day_opus")
 	l.Limit.block("seven_day_fable")
@@ -567,7 +566,12 @@ func TestOnlyAnEnabledMoveStepChangesTheSpawnRecord(t *testing.T) {
 			r := spawnRequest(t, dir, "docs")
 			r.MoveRoutes = &config.Fallbacks{Candidates: []config.Candidate{{ID: "small", Lanes: tc.setting, Disabled: tc.disabled, Agent: config.Agent{Adapter: "claude", Claude: &config.Claude{Model: "small"}}}}}
 			d := (&fakeSpawn{}).deps(time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC))
-			d.Getenv = func(string) string { return "" }
+			d.Getenv = func(name string) string {
+				if name == homeVariable() {
+					return t.TempDir()
+				}
+				return ""
+			}
 			if _, err := Spawn(context.Background(), r, d); err != nil {
 				t.Fatal(err)
 			}

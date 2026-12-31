@@ -931,7 +931,7 @@ func (w *limitsPlanWorld) steps(x limitPlanFacts) ([]limitPlanStep, []limitPlanS
 		if w.opts.identifiers {
 			s.RouteID = c.ID
 		}
-		s.Lanes = limitsStepLanes(c, s.Kind, x.cur.Provider, x.cfg.Loop.Limits.MaxChildSuccessors, x.st.ChildSuccessorsCreated)
+		s.Lanes = limitsStepLanes(c, s.Kind, x.cur.Provider, x.cfg.Loop.Limits.MaxChildSuccessors, x.st.ChildSuccessorsCreated, x.cfg.Loop.Errors.FailoverOn...)
 		s.Check = w.check(x, c, row.skipped)
 		s.blocked = x.outlook.Skipped[c.ID].Reason
 		s.Reason = w.readiness(x, row, s)
@@ -1101,10 +1101,10 @@ func (w *limitsPlanWorld) readiness(x limitPlanFacts, row limitPlanRow, s limitP
 	return limitPlanLine{limitsReasonReady, "Ready; checked " + dockAgo(now, *s.Check.At) + "."}
 }
 
-func limitsStepLanes(c config.Candidate, kind, now string, life, used int) limitPlanStepLanes {
+func limitsStepLanes(c config.Candidate, kind, now string, life, used int, failover ...string) limitPlanStepLanes {
 	switch {
 	case kind == limitsKindHeadless && !c.Disabled && c.Lanes == config.LanesSame:
-		return limitPlanStepLanes{What: "stay", Text: nativeMoveReview}
+		return limitPlanStepLanes{What: "stay", Text: nativeStepReview(failover)}
 	case kind == limitsKindSame && c.BB.MovesLanes():
 		return limitPlanStepLanes{What: "stay", Text: "Lanes stay in their own conversations. One that stops at a limit on a model above this step changes to this model, keeps its permission and is told to continue."}
 	case kind == limitsKindSame:

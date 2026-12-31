@@ -66,6 +66,7 @@ func (f File) HasReservedLane() bool {
 }
 
 type Lane struct {
+	MoveLogin      string       `json:"moveLogin,omitempty"`
 	PendingMove    *PendingMove `json:"pendingMove,omitempty"`
 	MoveSettings   string       `json:"moveSettings,omitempty"`
 	Limit          *Limit       `json:"limit,omitempty"`
@@ -162,6 +163,15 @@ func LegacyHandoffPath(stateDir, id string) string {
 }
 
 func HandoffFor(stateDir, id string) string {
+	if f, exists, err := Load(stateDir); err == nil && exists {
+		if l, ok := f.Find(id); ok && l.Limit != nil && l.Limit.Archive != "" {
+			path := filepath.Join(OutDir(stateDir, id), l.Limit.Archive)
+			if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+				return path
+			}
+		}
+	}
+
 	if _, err := os.Lstat(LegacyHandoffPath(stateDir, id)); err == nil {
 		if _, err := os.Lstat(HandoffPath(stateDir, id)); errors.Is(err, fs.ErrNotExist) {
 			return LegacyHandoffPath(stateDir, id)
