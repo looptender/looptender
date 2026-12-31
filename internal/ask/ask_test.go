@@ -31,6 +31,9 @@ func (r fixtureReader) MemoryIndex(context.Context) (json.RawMessage, error) {
 func (fixtureReader) MemoryRecall(_ context.Context, q string) (json.RawMessage, error) {
 	return json.Marshal(map[string]string{"query": q})
 }
+func (fixtureReader) LimitsPlan(context.Context) (json.RawMessage, error) {
+	return json.RawMessage(`{"schemaVersion":1,"summary":"2 coordinators","loops":[{"key":"k1","name":"example-docs","title":"Example docs","gaps":[]},{"key":"k2","name":"example-api","title":"Example API","gaps":[{"code":"no_fallback"}]}]}`), nil
+}
 func (fixtureReader) MemoryDue(context.Context) (json.RawMessage, error) {
 	return json.RawMessage(`{"due":[]}`), nil
 }
@@ -263,7 +266,7 @@ func TestUnavailableSourceIsReportedNotZero(t *testing.T) {
 }
 
 func TestToolListIsOnlyAsksReadOnlyTools(t *testing.T) {
-	want := []string{"snapshot", "loop", "lanes", "memory_index", "cortex_recall", "cortex_due", "decisions", "record"}
+	want := []string{"snapshot", "loop", "lanes", "limits_plan", "memory_index", "cortex_recall", "cortex_due", "decisions", "record"}
 	if got := ToolNames(); !slices.Equal(got, want) {
 		t.Fatalf("tools = %v", got)
 	}
@@ -519,5 +522,37 @@ func TestStatusPrunesOldHistoryDaily(t *testing.T) {
 	f.svc.Status()
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a transcript older than 30 days survived a status read: %v", err)
+	}
+}
+
+func TestLimitsPlanToolPutsWhatNeedsFixingFirst(t *testing.T) {
+	tb := NewToolbox(fixtureReader{}, 8, nil)
+	read := func(loop string) (names []string, text string) {
+		r := tb.call(context.Background(), "limits_plan", map[string]string{"loop": loop})
+		if r.isErr {
+			t.Fatalf("limits_plan = %+v", r)
+		}
+		var got struct {
+			Source string
+			Data   struct {
+				Loops []struct{ Name string }
+			}
+		}
+		if err := json.Unmarshal([]byte(r.text), &got); err != nil || got.Source != "limits plan" {
+			t.Fatalf("result = %s %v", r.text, err)
+		}
+		for _, l := range got.Data.Loops {
+			names = append(names, l.Name)
+		}
+		return names, r.text
+	}
+	if got, _ := read(""); !slices.Equal(got, []string{"example-api", "example-docs"}) {
+		t.Fatalf("order = %v", got)
+	}
+	if got, _ := read("Example docs"); !slices.Equal(got, []string{"example-docs"}) {
+		t.Fatalf("one loop = %v", got)
+	}
+	if _, text := read("example-absent"); !strings.Contains(text, `"found":false`) {
+		t.Fatalf("absent loop = %s", text)
 	}
 }

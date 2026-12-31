@@ -729,3 +729,18 @@ func TestLimitsPlacesCoverEveryAdapter(t *testing.T) {
 		}
 	}
 }
+
+func TestAskReadsTheLimitsPlanWithoutIdentifiers(t *testing.T) {
+	w := limitsFixtureWorld(t)
+	r := studioAskReader{api: &studioAPI{reader: &dockReader{directory: w.registry, accountsDir: filepath.Join(w.root, "accounts"), staleAfter: defaultStaleAfter}}}
+	raw, err := r.LimitsPlan(context.Background())
+	var p limitsPlan
+	if err != nil || json.Unmarshal(raw, &p) != nil || p.Identifiers || len(p.Loops) != 9 {
+		t.Fatalf("Ask's record = %v %s", err, raw)
+	}
+	for _, private := range []string{`"codex-new"`, "Choose the fictional release date", "thr_", w.root} {
+		if bytes.Contains(raw, []byte(private)) {
+			t.Errorf("Ask was given %s", private)
+		}
+	}
+}

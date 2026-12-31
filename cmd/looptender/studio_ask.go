@@ -45,6 +45,14 @@ type studioAskReader struct{ api *studioAPI }
 func (r studioAskReader) Snapshot(ctx context.Context) (json.RawMessage, error) {
 	return r.api.snapshot(ctx)
 }
+func (r studioAskReader) LimitsPlan(ctx context.Context) (json.RawMessage, error) {
+	d := r.api.reader
+	p, err := buildLimitsPlan(ctx, limitsPlanOptions{directory: d.directory, accountsDir: d.accountsDir, now: d.clock(), staleAfter: d.staleAfter})
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(p)
+}
 func (r studioAskReader) MemoryIndex(ctx context.Context) (json.RawMessage, error) {
 	return r.api.memory.MemoryIndex(ctx)
 }

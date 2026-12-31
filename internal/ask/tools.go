@@ -26,6 +26,7 @@ var (
 
 type Reader interface {
 	Snapshot(ctx context.Context) (json.RawMessage, error)
+	LimitsPlan(ctx context.Context) (json.RawMessage, error)
 	MemoryIndex(ctx context.Context) (json.RawMessage, error)
 	MemoryRecall(ctx context.Context, query string) (json.RawMessage, error)
 	MemoryDue(ctx context.Context) (json.RawMessage, error)
@@ -51,6 +52,7 @@ var askTools = []tool{
 	{name: "snapshot", description: "Studio's live snapshot: summary, what needs the person, loops, accounts with usage windows and burn."},
 	{name: "loop", description: "One loop from the snapshot, by key or display name.", args: map[string]any{"key": strArg("loop key or name")}, required: []string{"key"}},
 	{name: "lanes", description: "A loop's lanes: BB lanes by count and state, and Looptender lanes with state and outcome when the snapshot carries them.", args: map[string]any{"key": strArg("loop key or name")}, required: []string{"key"}},
+	{name: "limits_plan", description: "What each coordinator does when a usage limit hits: what it runs now and where, its fallbacks step by step, whether each step is ready, and what to fix. Coordinators with something to fix come first. Name one to read only that one.", args: map[string]any{"loop": strArg("optional loop key or name")}},
 	{name: "memory_index", description: "The Cortex memory index (MEMORY.md) and its notes."},
 	{name: "cortex_recall", description: "Search Cortex memory, best match first.", args: map[string]any{"query": strArg("terms to look for")}, required: []string{"query"}},
 	{name: "cortex_due", description: "Cortex obligations that are due or upcoming."},
@@ -168,6 +170,13 @@ func (t *Toolbox) read(ctx context.Context, name string, args map[string]string)
 		}
 		out, err := loopFrom(b, args["key"], name == "lanes")
 		return out, "snapshot", err
+	case "limits_plan":
+		b, err := t.reader.LimitsPlan(ctx)
+		if err != nil {
+			return nil, "limits plan", err
+		}
+		out, err := limitsFrom(b, args["loop"])
+		return out, "limits plan", err
 	case "memory_index":
 		b, err := t.reader.MemoryIndex(ctx)
 		return b, "MEMORY.md", err
@@ -218,6 +227,46 @@ func loopFrom(snapshot json.RawMessage, key string, lanesOnly bool) (json.RawMes
 		return json.Marshal(out)
 	}
 	return json.Marshal(map[string]any{"found": false, "key": key})
+}
+
+func limitsFrom(plan json.RawMessage, key string) (json.RawMessage, error) {
+	var p map[string]json.RawMessage
+	var loops []json.RawMessage
+	if err := json.Unmarshal(plan, &p); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(p["loops"], &loops); err != nil {
+		return nil, err
+	}
+	key = strings.TrimSpace(key)
+	var fix, fine []json.RawMessage
+	for _, raw := range loops {
+		var l struct {
+			Key, Name, Title string
+			Gaps             []json.RawMessage
+		}
+		if err := json.Unmarshal(raw, &l); err != nil {
+			return nil, err
+		}
+		if key != "" && l.Key != key && !strings.EqualFold(l.Name, key) && !strings.EqualFold(l.Title, key) {
+			continue
+		}
+		if len(l.Gaps) > 0 {
+			fix = append(fix, raw)
+		} else {
+			fine = append(fine, raw)
+		}
+	}
+	ordered := append(append([]json.RawMessage{}, fix...), fine...)
+	if key != "" && len(ordered) == 0 {
+		return json.Marshal(map[string]any{"found": false, "loop": key})
+	}
+	b, err := json.Marshal(ordered)
+	if err != nil {
+		return nil, err
+	}
+	p["loops"] = b
+	return json.Marshal(p)
 }
 
 func workFor(work json.RawMessage, key string) json.RawMessage {

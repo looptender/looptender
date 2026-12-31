@@ -56,11 +56,16 @@ The turn gets exactly one tool server, Ask's own, and nothing else:
 | `snapshot` | Studio's snapshot | `snapshot` |
 | `loop` | one loop from the snapshot | `snapshot` |
 | `lanes` | a loop's lanes from the snapshot (BB lanes by count and state; Looptender lanes when the snapshot carries them) | `snapshot` |
+| `limits_plan` | `api/v2/limits/plan`, coordinators with something to fix first; one loop by name | `limits plan` |
 | `memory_index` | `api/v2/memory/index` | `MEMORY.md` |
 | `cortex_recall` | `api/v2/memory/recall` | `cortex recall` |
 | `cortex_due` | `api/v2/memory/due` | `cortex due` |
 | `decisions` | `api/v2/memory/decisions` | `decisions` |
 | `record` | `api/v2/memory/record/<id>` | `record <id>` |
+
+Ask "what are our fallbacks?" and it answers from
+[`limits_plan`](fallbacks.md#see-what-happens-when-a-limit-hits), the same
+record the command prints and Studio shows.
 
 `memory_index` also carries the `MEMORY.md` line that links to the shared
 owner rules, as `sharedRules` (`{title, line}`), and `record` marks a record
@@ -140,8 +145,8 @@ nothing to the provider and does not move to the next route.
   does, with `--no-session-persistence` so the provider keeps no session. A
   follow-up in the same conversation also sends up to six of its earlier
   answered questions with their answers, each answer cut to 1,500 bytes;
-  nothing else leaves the device. Ask's snapshot tools read Studio's snapshot
-  with identifiers withheld (so lane titles, native lane route names and the
+  nothing else leaves the device. Ask's snapshot tools and `limits_plan` read
+  Studio's documents with identifiers withheld (so lane titles, native lane route names and the
   routes of a person's move are not sent to Ask; a move shows only whether one
   is waiting and its outcome as a fixed sentence; from v0.6.0, a loop's
   [history and wake](studio-api.md#snapshot) and the lane disk total are in it,
