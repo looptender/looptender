@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
-	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/report"
@@ -99,7 +98,7 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 		}
 		rep = w
 	}
-	opts := supervise.Options{Version: version, Reporter: rep, StopOnly: true, CallerThread: caller}
+	opts := supervise.Options{Version: version, Reporter: rep, StopOnly: true, CallerThread: caller, SavedHold: overlaySavedHold(cfg)}
 	if deadline, ok := ctx.Deadline(); ok {
 		opts.Deadline = deadline.Add(-2 * time.Second)
 	}
@@ -110,16 +109,17 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 		r.Why = "session_claimed"
 		return r, err
 	}
+	if err != nil && !res.Recorded {
+		if _, ended := endRecordedTurn(ctx, cfg); ended {
+			r.CarriedOut, r.Action, r.Reason, r.TurnAsked, r.TurnEnded = "now", "stop", "stop requested", true, true
+			return r, nil
+		}
+	}
 	r.CarriedOut, r.Action, r.Reason, r.Recorded, r.Lanes = "now", res.Action, res.Reason, res.Recorded, res.LaneStop
 	if res.State == string(decide.Unknown) {
 		r.TurnAsked, r.TurnEnded = endNotedTurn(ctx, cfg.Loop.StateDir)
 	}
 	return r, err
-}
-
-func stopIsSaved(folder string) bool {
-	ctl, err := control.Load(folder)
-	return err == nil && ctl.Stop
 }
 
 func stopCmd(e env, cfg *config.Config, note string, lanes, dropQueued, now bool) int {
@@ -133,7 +133,7 @@ func stopCmd(e env, cfg *config.Config, note string, lanes, dropQueued, now bool
 		}
 		return code
 	}
-	saved := code == exitOK || code == exitFailed && folderErr == nil && stopIsSaved(folder)
+	saved := code == exitOK || code == exitFailed && folderErr == nil && stopIsSaved(cfg)
 	if _, changed := configChanged(cfg); changed && saved {
 		r, _ := stopNow(e.ctx, cfg, stopNowWait, "")
 		printStopNow(e.stdout, cfg, r, lanes)

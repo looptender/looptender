@@ -43,7 +43,7 @@ func askRecordedTurn(cfg *config.Config) (runner.LoopTurn, bool) {
 	if !ok {
 		return runner.LoopTurn{}, false
 	}
-	if ctl, err := control.Load(cfg.Loop.StateDir); err != nil || !ctl.Stop {
+	if !stopIsSaved(cfg) {
 		return runner.LoopTurn{}, false
 	}
 	return turn, turn.Ask() == nil

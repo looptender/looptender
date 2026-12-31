@@ -150,11 +150,19 @@ func looseLink(config, dir string) (loose string, shared bool) {
 	of := ownLinks(config)
 	links := ownLinks(dir)
 	for _, link := range links {
-		if !slices.Contains(of, link) {
+		if !slices.ContainsFunc(of, func(shared string) bool { return shared == link || sameEntry(shared, link) }) {
 			return link, false
 		}
 	}
 	return "", len(links) > 0
+}
+
+func isSameFolder(a, b string) bool { return a == b || sameEntry(a, b) }
+
+func sameEntry(a, b string) bool {
+	at, err := snapshot.Lstat(a)
+	other, otherErr := snapshot.Lstat(b)
+	return err == nil && otherErr == nil && os.SameFile(at, other)
 }
 
 func stateFolderOf(path string, r *configRecord, dir string) stateFolder {
@@ -172,15 +180,15 @@ func stateFolderOf(path string, r *configRecord, dir string) stateFolder {
 	}
 	entry, registered := registeredEntry(path)
 	f.registered, f.recorded = entry.ID, r != nil && len(r.Files) > 0
-	if registered && err == nil && at == entry.StateDir && folderInPlace(at) {
-		f.own, f.known = at, true
+	if registered && err == nil && isSameFolder(at, entry.StateDir) && folderInPlace(entry.StateDir) {
+		f.own, f.known = entry.StateDir, true
 		return f
 	}
 	loose, shared := looseLink(path, dir)
 	f.link = loose
 	if r != nil && r.StateFolder != "" {
-		if err == nil && at == r.StateFolder {
-			f.own, f.known = at, true
+		if err == nil && isSameFolder(at, r.StateFolder) {
+			f.own, f.known = r.StateFolder, true
 			return f
 		}
 		if named := filepath.Clean(dir); named == filepath.Clean(r.StateDir) || named == r.StateFolder {
@@ -243,7 +251,7 @@ func registeredEntry(path string) (registry.Entry, bool) {
 	}
 	i := slices.IndexFunc(entries.Entries, func(entry registry.Entry) bool {
 		at, err := canonicalFuturePath(entry.ConfigPath)
-		return err == nil && at == path
+		return err == nil && (at == path || isSameFolder(at, path) && spelledOnDisk(at) == spelledOnDisk(path))
 	})
 	if i < 0 {
 		return registry.Entry{}, false

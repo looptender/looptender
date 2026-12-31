@@ -293,6 +293,7 @@ func TestPanelReviewsSayWhenAConversationOwnsTheLoop(t *testing.T) {
 }
 
 func TestPanelChangesRetainCallerAndRetryNothing(t *testing.T) {
+	ownWritableHome(t)
 	d, _ := dockFixtureReader(t)
 	t.Setenv("BB_THREAD_ID", "thr_example_owner")
 	now := time.Now()
@@ -339,8 +340,11 @@ func TestPanelChangesRetainCallerAndRetryNothing(t *testing.T) {
 	}
 	r := c.confirm("session-a", key, "pause", p.Preview.Form, holdOptions{})
 	_ = lk.Release()
-	if r.Result == nil || r.Result.Outcome != "refused" || !r.Result.Retry || r.Result.Text != "looptender is in the middle of a check on this loop. Nothing was changed." || controlOf(t, held).Paused {
+	if r.Result == nil || r.Result.Outcome != "done" || controlOf(t, held).Paused {
 		t.Fatalf("%+v", r.Result)
+	}
+	if h, _, err := loadSavedHold(held.ConfigPath); err != nil || h == nil || !h.Paused {
+		t.Fatalf("%+v %v", h, err)
 	}
 	if r := c.confirm("session-a", key, "pause", p.Preview.Form, holdOptions{}); r.Result == nil || r.Result.Outcome != "review_again" || controlOf(t, held).Paused {
 		t.Fatalf("%+v", r.Result)

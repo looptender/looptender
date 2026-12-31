@@ -204,7 +204,7 @@ func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	return supervise.Options{Version: version, DryRun: dryRun, Reporter: reporter(e, cfg), Routine: suppliedRoutine(e.ctx),
 		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), NetworkSeenBack: networkSeenBackOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
 		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
-		ProviderRestrictionsDir: providerRestrictionsDir(), Notes: configLocationNotes(cfg)}
+		ProviderRestrictionsDir: providerRestrictionsDir(), Notes: configLocationNotes(cfg), SavedHold: overlaySavedHold(cfg)}
 }
 
 var processExecutableImage = state.CaptureExecutableImage()
@@ -2200,6 +2200,19 @@ func controlCmd(e env, cfg *config.Config, cmd, note string, takeOver ...bool) i
 }
 
 func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQueued bool, takeOver ...bool) int {
+	saved := false
+	code := controlCmdIn(e, cfg, cmd, note, lanes, dropQueued, &saved, takeOver...)
+	if code == exitOK || saved || cmd != "stop" && cmd != "pause" {
+		return code
+	}
+	if !holdOutsideControls(e, cfg.Path(), cfg, cmd, note, lanes, dropQueued) {
+		return code
+	}
+	fmt.Fprintf(e.stdout, "%s: %s saved\n", cfg.Loop.Name, cmd)
+	return exitOK
+}
+
+func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued bool, holdSaved *bool, takeOver ...bool) int {
 	if cmd == "pause" {
 		if handled, code := pauseDamagedControl(e, cfg); handled {
 			return code
@@ -2254,7 +2267,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	var completionDeclaredAt time.Time
 	var saved *savedHold
 	if cmd == "resume" {
-		saved = keptBySavedHold(cfg.Path())
+		saved = keptBySavedHold(cfg.Path(), cfg.Loop.Name)
 	}
 	fn := map[string]func(*control.File){
 		"enable":  func(f *control.File) { f.Enabled = true },
@@ -2441,6 +2454,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 		return exitFailed
 	}
+	*holdSaved = true
 	if cmd == "stop" {
 		if err := setUnreadableHoldAside(e.ctx, cfg.Path()); err != nil {
 			e.errf("warning: %v", err)
@@ -2455,11 +2469,11 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		noteOwnQuestion(e, cfg, before, f, note)
 	}
 	if saved != nil && selfResumed == "" {
-		if err := forgetSavedHold(e.ctx, cfg.Path()); err != nil {
+		if err := liftSavedHolds(e.ctx, cfg.Path(), cfg.Loop.Name); err != nil {
 			e.errf("warning: the note of the saved %s could not be removed, so the next resume keeps it too: %v", saved.words(), err)
 		}
 		if f.Stop || f.Paused {
-			fmt.Fprintf(e.stdout, "the hold is ended, and the %s saved while the loop's folder was not known is kept: nothing runs. To lift it, resume again\n", saved.words())
+			fmt.Fprintf(e.stdout, "the hold is ended, and the %s saved outside the loop's folder is kept: nothing runs. To lift it, resume again\n", saved.words())
 		}
 	}
 	action := cmd

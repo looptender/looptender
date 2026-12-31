@@ -3163,7 +3163,9 @@ record. Their damaged-control Pause acceptance remains open.
 The freeze works the same when a [recorded configuration](configuration.md#where-the-configuration-may-live) can no longer be loaded: it goes to the state folder on record.
 
 Pause waits at most two seconds to drain the existing tick lock, then takes the
-control lock without waiting. A busy/refused drain does not acknowledge Pause.
+control lock without waiting. A busy/refused drain does not acknowledge Pause
+in the record: the pause is then [saved outside the controls](configuration.md#holds-saved-outside-the-controls),
+and the damaged record keeps the loop from starting anything.
 After checking the exact bytes, native file/directory identity and loaded source
 bindings again, it writes private staging, syncs and closes it, atomically renames
 it over the canonical record, and syncs the containing directory before reporting

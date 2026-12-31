@@ -146,6 +146,7 @@ func TestAnImmediateStopEndsTheTurnWhenOneOfItsFilesIsAPipe(t *testing.T) {
 }
 
 func TestAHoldNamesALockFileThatCannotBeMovedAsideAndWorksOnceItIsRemoved(t *testing.T) {
+	ownWritableHome(t)
 	f := newFixture(t)
 	reg, _ := laneRegistry(t, f)
 	dir := filepath.Join(f.dir, "state")
@@ -155,13 +156,13 @@ func TestAHoldNamesALockFileThatCannotBeMovedAsideAndWorksOnceItIsRemoved(t *tes
 		restore := lock.FailControlAsideForTest(errors.New("refused for this test"))
 		placePipe(t, at)
 		code, text := answersInTime(t, f, command)
-		if code != exitFailed || !strings.Contains(text, "the "+command+" was not saved in ") || !strings.Contains(text, "control.lock cannot be moved aside") || !strings.Contains(text, "Remove it and run this again") {
+		if code != exitOK || !keptOutside(t, f.cfg) || !strings.Contains(text, "the "+command+" was not saved in ") || !strings.Contains(text, "control.lock cannot be moved aside") || !strings.Contains(text, "Remove what is there") {
 			t.Errorf("%d %s", code, text)
 		}
 		if ctl := holdsOf(t, dir); ctl.Stop || ctl.Paused {
 			t.Errorf("%+v", ctl)
 		}
-		if code, text := answersInTime(t, f, "client", command, "--id", registeredID(t, reg), "--directory", reg); code != exitFailed || !strings.Contains(text, controlLockIssue) || !strings.Contains(text, controlLockFix) {
+		if code, text := answersInTime(t, f, "client", command, "--id", registeredID(t, reg), "--directory", reg); code != exitOK || !strings.Contains(text, "control save confirmed") {
 			t.Errorf("%d %s", code, text)
 		}
 		restore()
@@ -241,4 +242,13 @@ func TestARecordFarOverTheLimitIsNotRead(t *testing.T) {
 			}
 		})
 	}
+}
+
+func keptOutside(t *testing.T, path string) bool {
+	t.Helper()
+	h, _, err := loadSavedHold(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h != nil && (h.Stop || h.Paused)
 }

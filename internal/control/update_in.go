@@ -17,6 +17,10 @@ import (
 )
 
 func UpdateHoldIn(root *os.Root, maxBytes int64, validate func([]byte) error, fn func(*File) error) (File, error) {
+	return whileLockIsReplaced(func() (File, error) { return updateHoldOnce(root, maxBytes, validate, fn) })
+}
+
+func updateHoldOnce(root *os.Root, maxBytes int64, validate func([]byte) error, fn func(*File) error) (File, error) {
 	l, err := lock.AcquireControl(root)
 	if err != nil {
 		return File{}, err
@@ -53,13 +57,22 @@ func UpdateHoldIn(root *os.Root, maxBytes int64, validate func([]byte) error, fn
 		}
 		return parseProgressHolds(raw, through)
 	}); spans != nil {
-		_ = writeIn(root, progressHoldsName, spans)
+		_ = writeIn(root, progressHoldsName, spans, nil)
 	}
 	f, raw, err = encodeControl(f, now)
 	if err != nil {
 		return f, err
 	}
-	return f, writeIn(root, FileName, raw)
+	inPlace := func() error {
+		if !l.InPlaceIn(root) {
+			return errLockReplaced
+		}
+		return nil
+	}
+	if err := writeIn(root, FileName, raw, inPlace); err != nil {
+		return f, err
+	}
+	return f, inPlace()
 }
 
 func readIn(root *os.Root, name string, maxBytes int64) ([]byte, error) {
@@ -88,7 +101,7 @@ func readIn(root *os.Root, name string, maxBytes int64) ([]byte, error) {
 	return snapshot.ReadWithin(file, name, maxBytes)
 }
 
-func writeIn(root *os.Root, name string, data []byte) error {
+func writeIn(root *os.Root, name string, data []byte, when func() error) error {
 	var suffix [8]byte
 	if _, err := rand.Read(suffix[:]); err != nil {
 		return err
@@ -111,6 +124,11 @@ func writeIn(root *os.Root, name string, data []byte) error {
 	}
 	if err != nil {
 		return err
+	}
+	if when != nil {
+		if err := when(); err != nil {
+			return err
+		}
 	}
 	return root.Rename(staged, name)
 }

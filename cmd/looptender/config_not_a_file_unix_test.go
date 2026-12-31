@@ -128,6 +128,7 @@ func TestARecordThatIsNotAFileDoesNotKeepACommandWaiting(t *testing.T) {
 		for _, name := range []string{"control.json", "state.json"} {
 			for _, command := range []string{"stop", "stop --immediately", "pause", "status", "tick", "client stop", "client review stop --all"} {
 				t.Run(kind+" "+name+" "+command, func(t *testing.T) {
+					ownWritableHome(t)
 					f := laneFixture(t)
 					dir := filepath.Join(f.dir, "state")
 					reg, _ := laneRegistry(t, f)
@@ -153,7 +154,7 @@ func TestARecordThatIsNotAFileDoesNotKeepACommandWaiting(t *testing.T) {
 						}
 						return
 					}
-					if code != exitFailed {
+					if holds != (code == exitOK) || holds != keptOutside(t, f.cfg) {
 						t.Errorf("%d %s", code, text)
 					}
 					if kind != "device" && holds && command != "client stop" && (!strings.Contains(text, "was not saved in ") || !strings.Contains(text, "put a regular file back at this path")) {
@@ -169,6 +170,7 @@ func TestAFileFarOverTheLimitIsTreatedAsUnloadable(t *testing.T) {
 	for _, name := range []string{"configuration", "fallbacks", "control.json", "state.json"} {
 		for _, command := range []string{"stop", "tick"} {
 			t.Run(name+" "+command, func(t *testing.T) {
+				ownWritableHome(t)
 				f := laneFixture(t)
 				dir := filepath.Join(f.dir, "state")
 				laneRegistry(t, f)
@@ -185,7 +187,7 @@ func TestAFileFarOverTheLimitIsTreatedAsUnloadable(t *testing.T) {
 				}
 				code, text := answersInTime(t, f, command)
 				if name == "control.json" {
-					if code != exitFailed || !strings.Contains(text, "too large to be read") {
+					if (code == exitOK) != (command == "stop") || keptOutside(t, f.cfg) != (command == "stop") || !strings.Contains(text, "too large to be read") {
 						t.Errorf("%d %s", code, text)
 					}
 					return
@@ -208,6 +210,7 @@ func TestAnImmediateStopEndsTheTurnWhenTheControlFileIsNotAFile(t *testing.T) {
 					name += " with a changed configuration"
 				}
 				t.Run(name, func(t *testing.T) {
+					ownWritableHome(t)
 					r := newRunningTurn(t, state.Primary, codexStandIn)
 					if changed {
 						recordedBeforeAnEdit(t, r.cfg, r.dir, configChangedNote)
@@ -218,14 +221,14 @@ func TestAnImmediateStopEndsTheTurnWhenTheControlFileIsNotAFile(t *testing.T) {
 						args = append(args, "--id", registeredID(t, r.reg), "--directory", r.reg, "--json")
 					}
 					code, text := answersInTime(t, r.fixture, args...)
-					if code != exitFailed {
+					if code != exitOK || !keptOutside(t, r.cfg) {
 						t.Errorf("%d %s", code, text)
 					}
 					ends := strings.HasSuffix(command, "--immediately")
 					if running := r.phase(t) == runner.Running; running == ends {
 						t.Errorf("running %v: %s", running, text)
 					}
-					said := map[string]string{"stop --immediately": controlUnusableEnded, "client stop --immediately": `"turnEnded":true`, "stop": controlUnusableTry, "pause": controlUnusableGoesOn, "client stop": `"controlSave":"not_attempted"`}[command]
+					said := map[string]string{"stop --immediately": "was ended with its process group", "client stop --immediately": `"turnEnded":true`, "stop": "saved outside them", "pause": controlUnusableGoesOn, "client stop": `"controlSave":"confirmed"`}[command]
 					if !strings.Contains(text, said) || args[0] != "client" && !strings.Contains(text, "was not saved in ") {
 						t.Error(text)
 					}

@@ -667,6 +667,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	cfg, err := config.Load(*f.cfgPath)
 	hold := cmd == "stop" || cmd == "pause"
+	saveOutside := func() int {
+		if *f.dryRun || len(positional) != 0 {
+			return exitUsage
+		}
+		return holdUnreadableConfig(e, *f.cfgPath, cmd, *f.note, *f.lanes, *f.dropQueued, *f.immediately)
+	}
 	if hold || cmd == "status" {
 		if err != nil {
 			cfg = nil
@@ -679,7 +685,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 				return holdWithoutFolder(e, *f.cfgPath, cmd, *f.note, lost, *f.lanes, *f.dropQueued, *f.immediately)
 			}
 			e.errf("status: %s", lost)
-			savedHoldStatus(e, *f.cfgPath)
+			savedHoldStatus(e, *f.cfgPath, cfg)
 			return exitFailed
 		}
 		if recorded, why := recordedStateConfig(*f.cfgPath, cfg); recorded != nil {
@@ -687,8 +693,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 				e.errf("config: %v", err)
 			}
 			if req, local := configuredLocalHold(recorded, map[string]string{"stop": "stop", "pause": "paused"}[cmd]); hold && local && req.check == nil {
-				e.errf("the %s was not saved: the controls of this loop are a local control record in its state folder on record (%s), which takes a hold only with the configuration it was made for. Put your copy of the file back and run %s again. To end a running turn, stop it where it runs.", cmd, recorded.Loop.StateDir, cmd)
-				return exitFailed
+				e.errf("the controls of this loop are a local control record in its state folder on record (%s), which takes a %s only with the configuration it was made for. Put your copy of the file back.", recorded.Loop.StateDir, cmd)
+				return saveOutside()
 			}
 			e.errf("%s", why)
 			cfg, err = recorded, nil
@@ -696,10 +702,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			if err == nil {
 				e.errf(recordedDirUncertain+"This %s goes to the one the configuration names now, and nowhere else: %s", cmd, cfg.Loop.StateDir)
 			} else {
-				e.errf(recordedDirUncertain+"Nothing was saved, because the configuration cannot be loaded either. Repair the file and run %s again. To end a running turn, stop it where it runs, for example in BB.", cmd)
+				e.errf(recordedDirUncertain + "The configuration cannot be loaded either.")
+				return saveOutside()
 			}
 		} else if err != nil && hold {
-			e.errf("the %s was not saved", cmd)
+			e.errf("config: %v", err)
+			return saveOutside()
 		}
 	}
 	if err != nil {
@@ -727,7 +735,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			if *f.note != "" || *f.dryRun || *f.lanes || *f.dropQueued || *f.immediately || len(positional) != 0 {
 				return exitUsage
 			}
-			return localHoldResult(e, req)
+			if code := localHoldResult(e, req); code == exitOK || !holdOutsideControls(e, cfg.Path(), cfg, cmd, "", false, false) {
+				return code
+			}
+			fmt.Fprintf(e.stdout, "%s saved\n", cmd)
+			return exitOK
 		}
 	}
 	switch cmd {
@@ -752,7 +764,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			e.errf("status: stale-after must be positive")
 			return exitUsage
 		}
-		readable := savedHoldStatus(e, *f.cfgPath)
+		readable := savedHoldStatus(e, *f.cfgPath, cfg)
 		code := status(e, cfg, now, *f.asJSON, *f.staleAfter)
 		if !readable && code == exitOK {
 			code = exitFailed

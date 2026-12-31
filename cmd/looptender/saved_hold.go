@@ -11,6 +11,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
+	"syscall"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -41,6 +44,37 @@ type savedHold struct {
 	Note        string     `json:"note,omitempty"`
 	At          time.Time  `json:"at"`
 	Settled     bool       `json:"settled,omitempty"`
+	Loop        string     `json:"loop,omitempty"`
+	KeepOnce    bool       `json:"keepOnce,omitempty"`
+	Elsewhere   []heldPath `json:"elsewhere,omitempty"`
+}
+
+type heldPath struct {
+	Config string `json:"config"`
+	Lifted bool   `json:"lifted,omitempty"`
+}
+
+type foundHold struct {
+	*savedHold
+	file, key string
+}
+
+func (f foundHold) own() bool { return f.Config == f.key }
+
+func (f foundHold) place() int {
+	return slices.IndexFunc(f.Elsewhere, func(p heldPath) bool { return p.Config == f.key })
+}
+
+func (f foundHold) settled() bool {
+	if f.own() {
+		return f.Settled
+	}
+	return f.place() >= 0
+}
+
+func (f foundHold) lifted() bool {
+	i := f.place()
+	return !f.own() && (i >= 0 && f.Elsewhere[i].Lifted || i < 0 && f.Settled)
 }
 
 func (h *savedHold) words() string {
@@ -85,20 +119,160 @@ func loadSavedHold(path string) (*savedHold, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	h, err := readSavedHold(file)
+	return h, file, err
+}
+
+func readSavedHold(file string) (*savedHold, error) {
 	if _, err := snapshot.Lstat(file); errors.Is(err, os.ErrNotExist) {
-		return nil, file, nil
+		return nil, nil
 	}
 	raw, _, err := textfile.ReadRegularNoFollow(file, savedHoldLimit)
 	if err != nil {
-		return nil, file, err
+		return nil, err
 	}
 	var h savedHold
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if d.Decode(&h) != nil || h.Version != 1 || !h.Stop && !h.Paused {
-		return nil, file, errors.New("it does not hold a saved stop or pause")
+		return nil, errors.New("it does not hold a saved stop or pause")
 	}
-	return &h, file, nil
+	return &h, nil
+}
+
+func holdsFor(path, loop string) ([]foundHold, string, error) {
+	h, file, err := loadSavedHold(path)
+	if err != nil || file == "" {
+		return nil, file, err
+	}
+	key, err := savedHoldKey(path)
+	if err != nil {
+		return nil, "", err
+	}
+	var found []foundHold
+	if h != nil {
+		h.Config = key
+		found = append(found, foundHold{h, file, key})
+	}
+	if loop == "" {
+		return found, file, nil
+	}
+	dir := filepath.Dir(file)
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, file, err
+	}
+	for _, entry := range entries {
+		at := filepath.Join(dir, entry.Name())
+		if at == file || filepath.Ext(at) != ".json" {
+			continue
+		}
+		h, err := readSavedHold(at)
+		if err != nil || h == nil || h.Loop != loop || h.Config == key {
+			continue
+		}
+		if f := (foundHold{h, at, key}); !f.lifted() {
+			found = append(found, f)
+		}
+	}
+	return found, file, nil
+}
+
+func heldLoopName(path string, cfg *config.Config) string {
+	if cfg != nil && cfg.Loop.Name != "" {
+		return cfg.Loop.Name
+	}
+	if r := loadConfigRecord(path); r != nil && !r.unreadable && r.Loop != "" {
+		return r.Loop
+	}
+	if entry, ok := registeredEntry(path); ok {
+		return entry.Loop
+	}
+	name, _, _, _ := config.MainFile(path)
+	return name
+}
+
+func blockedPlace(path string, folder bool) string {
+	aside := "mv " + commandQuote(path) + " " + commandQuote(path+".aside")
+	open := "chmod 700 " + commandQuote(path)
+	if !folder {
+		open = "chmod 600 " + commandQuote(path)
+	}
+	if runtime.GOOS == "windows" {
+		aside = "move " + commandQuote(path) + " " + commandQuote(path+".aside")
+		open = "icacls " + commandQuote(path) + " /reset"
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return ""
+	}
+	want := "a file"
+	if folder {
+		want = "a folder"
+		if at, err := os.Stat(path); err == nil {
+			info = at
+		}
+	}
+	if info.IsDir() != folder || !folder && !info.Mode().IsRegular() {
+		return fmt.Sprintf("%s is %s, not %s. Look at it, then move it away: %s", path, kindOfPlace(info), want, aside)
+	}
+	if folder {
+		_, err = os.ReadDir(path)
+	} else {
+		var f *os.File
+		if f, err = os.OpenFile(path, os.O_RDWR, 0); err == nil {
+			f.Close()
+		}
+	}
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, syscall.EPERM) {
+		open = map[string]string{"linux": "chattr -i "}[runtime.GOOS] + commandQuote(path)
+		if runtime.GOOS != "linux" {
+			open = "chflags nouchg " + commandQuote(path)
+		}
+	}
+	return fmt.Sprintf("%s cannot be opened (%v). To allow it again: %s", path, errors.Unwrap(err), open)
+}
+
+func kindOfPlace(info os.FileInfo) string {
+	switch mode := info.Mode(); {
+	case mode.IsDir():
+		return "a folder"
+	case mode.IsRegular():
+		return "a file"
+	case mode&os.ModeSymlink != 0:
+		return "a link"
+	case mode&os.ModeNamedPipe != 0:
+		return "a pipe"
+	}
+	return "neither a file nor a folder"
+}
+
+func savedHoldsBlocked(file string) string {
+	dir := filepath.Dir(file)
+	if at := blockedPlace(dir, true); at != "" {
+		return at
+	}
+	return blockedPlace(filepath.Join(dir, savedHoldsLock+".lock"), false)
+}
+
+func savedHoldsError(file string, err error) error {
+	if at := savedHoldsBlocked(file); err != nil && at != "" {
+		return errors.New(at)
+	}
+	return err
+}
+
+func controlsError(dir string, err error) error {
+	if at := blockedPlace(filepath.Join(dir, lock.Control+".lock"), false); err != nil && at != "" {
+		return errors.New(at)
+	}
+	if errors.Is(err, lock.ErrHeld) {
+		return fmt.Errorf("another process keeps %s locked, and the next check tries again", filepath.Join(dir, lock.Control+".lock"))
+	}
+	return err
 }
 
 func writeSavedHold(file string, h *savedHold) error {
@@ -131,7 +305,7 @@ func saveHoldForLater(ctx context.Context, path string, add savedHold) (*savedHo
 	}
 	l, err := holdSavedHolds(ctx, file)
 	if err != nil {
-		return nil, file, err
+		return nil, file, savedHoldsError(file, err)
 	}
 	defer l.Release()
 	h, _, err := loadSavedHold(path)
@@ -146,6 +320,10 @@ func saveHoldForLater(ctx context.Context, path string, add savedHold) (*savedHo
 	}
 	h.Version, h.Config, h.At, h.Settled = 1, key, time.Now().UTC(), false
 	h.Stop, h.Paused = h.Stop || add.Stop, h.Paused || add.Paused
+	h.KeepOnce, h.Elsewhere = h.KeepOnce || add.KeepOnce, nil
+	if add.Loop != "" {
+		h.Loop = add.Loop
+	}
 	if add.StopLanesAt != nil {
 		h.StopLanesAt, h.DropQueued = add.StopLanesAt, add.DropQueued
 	}
@@ -156,7 +334,10 @@ func saveHoldForLater(ctx context.Context, path string, add savedHold) (*savedHo
 }
 
 func savedHoldUnreadable(path, file string, err error) string {
-	return fmt.Sprintf("the stop or pause saved for this loop while its state folder was not known cannot be read: %s (%v). Nothing starts while the file is there. Run %s stop -c %s to save a stop again, or delete the file if this loop should run", file, err, initCommandPrefix(), commandQuote(path))
+	if at := savedHoldsBlocked(file); at != "" {
+		return "the stops and pauses saved outside the loops' own state folders cannot be read, and nothing starts until they can: " + at
+	}
+	return fmt.Sprintf("the stop or pause saved for this loop outside its state folder cannot be read: %s (%v). Nothing starts while the file is there. Run %s stop -c %s to save a stop again, or delete the file if this loop should run", file, err, initCommandPrefix(), commandQuote(path))
 }
 
 func ownFolderNow(path string, cfg *config.Config) string {
@@ -179,14 +360,15 @@ func ownFolderNow(path string, cfg *config.Config) string {
 }
 
 func settleSavedHold(ctx context.Context, path string, cfg *config.Config) error {
-	h, file, err := loadSavedHold(path)
+	loop := heldLoopName(path, cfg)
+	found, file, err := holdsFor(path, loop)
 	if err != nil && file == "" {
 		return nil
 	}
 	if err != nil {
 		return errors.New(savedHoldUnreadable(path, file, err))
 	}
-	if h == nil || h.Settled {
+	if !slices.ContainsFunc(found, func(f foundHold) bool { return !f.settled() }) {
 		return nil
 	}
 	own := ownFolderNow(path, cfg)
@@ -195,20 +377,63 @@ func settleSavedHold(ctx context.Context, path string, cfg *config.Config) error
 	}
 	l, err := holdSavedHolds(ctx, file)
 	if err != nil {
-		return fmt.Errorf("the saved %s could not be moved into the loop's controls: %w", h.words(), err)
+		return fmt.Errorf("a stop or pause saved outside the loop's state folder could not be moved into its controls: %w", savedHoldsError(file, err))
 	}
 	defer l.Release()
-	if h, _, err = loadSavedHold(path); err != nil {
+	if found, _, err = holdsFor(path, loop); err != nil {
 		return errors.New(savedHoldUnreadable(path, file, err))
 	}
-	if h == nil || h.Settled {
+	for _, f := range found {
+		if f.settled() {
+			continue
+		}
+		if err := moveHoldIntoControls(ctx, own, cfg, f.savedHold); err != nil {
+			return fmt.Errorf("the saved %s could not be moved into the loop's controls, so nothing starts: %w", f.words(), controlsError(own, err))
+		}
+		if f.own() {
+			f.Settled = true
+		} else {
+			f.Elsewhere = append(f.Elsewhere, heldPath{Config: f.key})
+		}
+		if err := writeSavedHold(f.file, f.savedHold); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func overlaySavedHold(cfg *config.Config) func(*control.File) error {
+	path, loop := cfg.Path(), cfg.Loop.Name
+	return func(f *control.File) error {
+		found, file, err := holdsFor(path, loop)
+		if err != nil && file == "" {
+			return nil
+		}
+		if err != nil {
+			return errors.New(savedHoldUnreadable(path, file, err))
+		}
+		for _, h := range found {
+			if !h.settled() {
+				h.apply(f)
+			}
+		}
 		return nil
 	}
-	if err := moveHoldIntoControls(ctx, own, cfg, h); err != nil {
-		return fmt.Errorf("the saved %s could not be moved into the loop's controls, so nothing starts: %w", h.words(), err)
+}
+
+func stopIsSaved(cfg *config.Config) bool {
+	f, err := control.Load(cfg.Loop.StateDir)
+	if err == nil && f.Stop {
+		return true
 	}
-	h.Settled = true
-	return writeSavedHold(file, h)
+	var held control.File
+	return overlaySavedHold(cfg)(&held) == nil && held.Stop
+}
+
+func carryOutSavedStop(e env, cfg *config.Config) {
+	if stopIsSaved(cfg) {
+		_, _ = stopNow(e.ctx, cfg, 0, "")
+	}
 }
 
 func moveHoldIntoControls(ctx context.Context, own string, cfg *config.Config, h *savedHold) error {
@@ -257,33 +482,51 @@ func refuseUnsettledHold(e env, cfg *config.Config, command string) bool {
 	return err != nil
 }
 
-func keptBySavedHold(path string) *savedHold {
-	if h, _, err := loadSavedHold(path); err == nil && h != nil {
-		return h
-	}
-	return nil
-}
-
-func forgetSavedHold(ctx context.Context, path string) error {
-	file, err := savedHoldFile(path)
+func keptBySavedHold(path, loop string) *savedHold {
+	found, _, err := holdsFor(path, loop)
 	if err != nil {
 		return nil
 	}
-	if _, err := snapshot.Lstat(file); errors.Is(err, os.ErrNotExist) {
+	var kept *savedHold
+	for _, f := range found {
+		if !f.settled() {
+			continue
+		}
+		if kept == nil {
+			kept = &savedHold{}
+		}
+		if f.KeepOnce {
+			kept.Stop, kept.Paused = kept.Stop || f.Stop, kept.Paused || f.Paused
+		}
+	}
+	return kept
+}
+
+func liftSavedHolds(ctx context.Context, path, loop string) error {
+	found, file, err := holdsFor(path, loop)
+	if err != nil || len(found) == 0 {
 		return nil
 	}
 	l, err := holdSavedHolds(ctx, file)
 	if err != nil {
-		return err
+		return savedHoldsError(file, err)
 	}
 	defer l.Release()
-	return os.Remove(file)
-}
-
-func forgetSettledHold(ctx context.Context, path string) {
-	if h := keptBySavedHold(path); h != nil && h.Settled {
-		_ = forgetSavedHold(ctx, path)
+	if found, _, err = holdsFor(path, loop); err != nil {
+		return err
 	}
+	for _, f := range found {
+		switch {
+		case !f.settled():
+			continue
+		case f.own():
+			err = errors.Join(err, os.Remove(f.file))
+		default:
+			f.Elsewhere[f.place()].Lifted = true
+			err = errors.Join(err, writeSavedHold(f.file, f.savedHold))
+		}
+	}
+	return err
 }
 
 func setUnreadableHoldAside(ctx context.Context, path string) error {
@@ -332,29 +575,87 @@ func carrySavedHold(ctx context.Context, from, to string) error {
 	}
 	defer l.Release()
 	moved := *h
-	moved.Config = key
+	moved.Config, moved.Elsewhere = key, nil
 	return writeSavedHold(next, &moved)
 }
 
-func savedHoldStatus(e env, path string) bool {
-	h, file, err := loadSavedHold(path)
-	switch {
-	case err != nil && file != "":
-		e.errf("status: %s.", savedHoldUnreadable(path, file, err))
-		return false
-	case h == nil || h.Settled:
-		return true
+func savedHoldNotes(path, loop string) ([]string, error) {
+	found, file, err := holdsFor(path, loop)
+	if err != nil && file != "" {
+		return nil, errors.New(savedHoldUnreadable(path, file, err))
 	}
-	e.errf("status: a %s is saved for this loop (%s). It is moved into the loop's controls before anything can start.", h.words(), file)
-	return true
+	resume := initCommandPrefix() + " resume -c " + commandQuote(path)
+	var notes []string
+	for _, f := range found {
+		from := "saved for this loop"
+		if !f.own() {
+			from = fmt.Sprintf("saved for %s, a configuration whose loop has the same name, %s, so it holds this loop too", f.Config, f.Loop)
+		}
+		lift := "To lift it: " + resume
+		if f.KeepOnce {
+			lift += " (run it twice: the first one ends other holds and keeps this one)"
+		}
+		at := f.At.UTC().Format(time.RFC3339)
+		if f.settled() {
+			notes = append(notes, fmt.Sprintf("the %s in this loop's controls was %s on %s (%s). %s", f.words(), from, at, f.file, lift))
+			continue
+		}
+		notes = append(notes, fmt.Sprintf("a %s is %s, on %s (%s). It is moved into the loop's controls before anything can start. %s", f.words(), from, at, f.file, lift))
+	}
+	return notes, nil
 }
 
-func holdWithoutFolder(e env, path, cmd, note, lost string, lanes, dropQueued, now bool) int {
+func savedHoldStatus(e env, path string, cfg *config.Config) bool {
+	notes, err := savedHoldNotes(path, heldLoopName(path, cfg))
+	if err != nil {
+		e.errf("status: %v.", err)
+	}
+	for _, note := range notes {
+		e.errf("status: %s.", note)
+	}
+	return err == nil
+}
+
+func savedOutside(cmd, note string, lanes, dropQueued bool) savedHold {
 	add := savedHold{Stop: cmd == "stop", Paused: cmd == "pause", Note: note}
 	if lanes {
 		at := time.Now().UTC()
 		add.StopLanesAt, add.DropQueued = &at, dropQueued
 	}
+	return add
+}
+
+func holdOutsideControls(e env, path string, cfg *config.Config, cmd, note string, lanes, dropQueued bool) bool {
+	add := savedOutside(cmd, note, lanes, dropQueued)
+	add.Loop = heldLoopName(path, cfg)
+	_, file, err := saveHoldForLater(e.ctx, path, add)
+	if err != nil {
+		e.errf("the %s was not saved outside the loop's controls either: %v. To end a running turn, stop it where it runs.", cmd, err)
+		return false
+	}
+	e.errf("the %s could not be saved in the loop's own controls, so it is saved outside them, in %s. Every check reads it before it starts anything, and moves it into the loop's controls as soon as they can be written.", cmd, file)
+	return true
+}
+
+func holdUnreadableConfig(e env, path, cmd, note string, lanes, dropQueued, now bool) int {
+	_, registered := registeredEntry(path)
+	if _, err := os.Stat(path); err != nil && !registered && loadConfigRecord(path) == nil {
+		return exitUsage
+	}
+	if !holdOutsideControls(e, path, nil, cmd, note, lanes, dropQueued) {
+		return exitFailed
+	}
+	if now {
+		e.errf("the running turn was not ended: stop it where it runs.")
+		return exitFailed
+	}
+	fmt.Fprintf(e.stdout, "%s saved; a turn that is running goes on\n", cmd)
+	return exitOK
+}
+
+func holdWithoutFolder(e env, path, cmd, note, lost string, lanes, dropQueued, now bool) int {
+	add := savedOutside(cmd, note, lanes, dropQueued)
+	add.Loop, add.KeepOnce = heldLoopName(path, nil), true
 	h, file, err := saveHoldForLater(e.ctx, path, add)
 	if err != nil {
 		e.errf("the %s was not saved: %v. %s To end a running turn, stop it where it runs.", cmd, err, lost)
@@ -379,11 +680,8 @@ func clientHoldWithoutFolder(ctx context.Context, entry registry.Entry, r *clien
 	if lostStateFolder(entry.ConfigPath, cfg) == "" {
 		return false
 	}
-	add := savedHold{Stop: r.Operation == "stop", Paused: r.Operation == "pause"}
-	if opts.Lanes {
-		at := time.Now().UTC()
-		add.StopLanesAt, add.DropQueued = &at, opts.DropQueued
-	}
+	add := savedOutside(r.Operation, "", opts.Lanes, opts.DropQueued)
+	add.Loop, add.KeepOnce = entry.Loop, true
 	r.ControlSave = "unconfirmed"
 	if _, _, err := saveHoldForLater(ctx, entry.ConfigPath, add); err != nil {
 		return false
@@ -397,6 +695,30 @@ func clientHoldWithoutFolder(ctx context.Context, entry registry.Entry, r *clien
 		if opts.Lanes {
 			r.Lanes = &clientLanes{Requested: true}
 		}
+	}
+	return true
+}
+
+const savedOutsideReason = "saved_outside_controls"
+
+func clientHoldOutsideControls(ctx context.Context, entry registry.Entry, r *clientHoldReport, opts holdOptions, plain, refused bool) bool {
+	if entry.ID == "" || ctx.Err() != nil || r.ControlSave == "confirmed" {
+		return false
+	}
+	if refused && !slices.Equal(r.Issues, []string{controlLockIssue}) {
+		cannotBeSaved := []string{"binding_unavailable", "binding_changed", "control_unavailable"}
+		if !plain || len(r.Issues) != 1 || !slices.Contains(cannotBeSaved, r.Issues[0]) {
+			return false
+		}
+	}
+	add := savedOutside(r.Operation, "", opts.Lanes, opts.DropQueued)
+	add.Loop = entry.Loop
+	if _, _, err := saveHoldForLater(ctx, entry.ConfigPath, add); err != nil {
+		return false
+	}
+	r.ControlSave, r.Issues = "confirmed", []string{}
+	if r.Operation == "stop" {
+		r.LeftBecause = savedOutsideReason
 	}
 	return true
 }

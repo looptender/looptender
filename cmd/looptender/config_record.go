@@ -579,7 +579,8 @@ func holdChangedConfig(e env, r *configRecord, path, loop, stateDir string, leas
 	}
 	if err == nil {
 		_, err = saveHoldIn(folder, 0, nil, func(f *control.File) error {
-			if held = !f.AwaitingUser; held {
+			if !f.AwaitingUser {
+				held = true
 				f.AwaitingUser, f.Note, f.AwaitingOrigin = true, r.note(), nil
 			}
 			return nil
@@ -602,6 +603,7 @@ func guardChangedConfig(e env, cfg *config.Config, dryRun bool, lease *ownerLeas
 	if !dryRun {
 		if err := settleSavedHold(e.ctx, cfg.Path(), cfg); err != nil {
 			e.errf("nothing was run: %v", err)
+			carryOutSavedStop(e, cfg)
 			return exitFailed, true
 		}
 	}
