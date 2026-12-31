@@ -259,7 +259,7 @@ func TestProgramPathFollowsTheHomebrewCodex(t *testing.T) {
 		if err := os.Symlink(to, own); err != nil {
 			t.Fatal(err)
 		}
-		if got, ok := CodexLauncherTarget(own); ok {
+		if got, ok := CodexLauncherTarget(own); ok || got != "" {
 			t.Errorf("%s treated as the launcher: %q", name, got)
 		}
 		if err := os.Remove(own); err != nil {

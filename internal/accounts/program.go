@@ -30,7 +30,10 @@ func CodexLauncherTarget(path string) (string, bool) {
 		next = filepath.Join(filepath.Dir(path), next)
 	}
 	if prefix, _ := codexHomebrew(target); prefix != "" {
-		return target, path == filepath.Join(prefix, "bin", "codex") && filepath.Clean(next) == target
+		if path != filepath.Join(prefix, "bin", "codex") || filepath.Clean(next) != target {
+			return "", false
+		}
+		return target, true
 	}
 	current := filepath.Dir(filepath.Dir(filepath.Clean(next)))
 	if filepath.Clean(next) != filepath.Join(current, "bin", "codex") || filepath.Base(current) != "current" {
