@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"time"
 
@@ -18,7 +19,12 @@ var errNotAsLimit = errors.New("there is no open question about an unknown error
 
 const unknownErrorNotPerson = "an open question about an error Looptender does not know is a person's to answer: resume it from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker in this process or any process that started it, or from Studio"
 
+var peerChainReadable = runtime.GOOS == "darwin" || runtime.GOOS == "linux"
+
 func unknownErrorResume(f control.File, byPerson func() bool) error {
+	if !peerChainReadable {
+		byPerson = enrollByPerson
+	}
 	if f.Question != nil && f.Question.Kind == control.QuestionUnknownError && !byPerson() {
 		return errors.New(unknownErrorNotPerson)
 	}
