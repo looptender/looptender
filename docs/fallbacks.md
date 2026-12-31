@@ -446,6 +446,31 @@ The candidate then receives a brief and becomes the active target. If `loop.hand
 
 In v0.2.0, a candidate that passes its exact probe but then rejects the takeover (its adapter cannot be built, its model cannot be applied, or the brief send fails) is skipped for `errors.backoff`, and for the rest of the error episode after `errors.max_reprompts` rejections. Other candidates keep their own counts. See [rejected takeover briefs](operations.md#rejected-takeover-briefs).
 
+### The list, from top to bottom
+
+Unreleased; offline fixtures only. The first route and the fallbacks, in the order written, are one list of any length. Several steps may run models of one provider, on one login, before a step on another provider. At a usage limit the loop goes to the first step that passes its exact check. The name of the limit does not matter:
+
+- A limit on one model leaves the other models of that login usable, so the next one passes its check.
+- A limit on the whole login makes the check of every step on that login fail, so the loop goes past them.
+
+**Steps on one login need groups of their own.** Steps that share a `group` are never moved between, because the group says they draw on one limit. Give each model its own group when it may have its own limit. `doctor` names steps that run different models in one group (`routes.shared_limit`).
+
+**Steps that failed a check are checked again.** When a loop is at a limit and no step is confirmed, a step whose last check failed is checked again after `switch_back.retry_every` (30 minutes), doubling up to `switch_back.retry_max` (4 hours), or once the reset it reported has passed. A step whose check was refused or restricted is not checked again this way. Metered steps get no check, as before.
+
+**The first route is a step too.** When a later step reaches a limit, the loop also checks its first route, no sooner than `retry_every` after it left it, with the same spacing and within `max_probes_per_day`. This is part of handoff on a limit, so it works with `switch_back` off; `switch_back` decides only whether a loop that is *not* at a limit goes back up.
+
+**What each check can see:**
+
+| Check | Tells a limit on one model from a limit on the login? | What the loop does |
+|---|---|---|
+| `claude`, `codex` | Yes: it asks that model for a one-word answer | Goes to the first step that answers |
+| `antigravity` | By model family, from `/usage`; it cannot tell two models of one family apart | Passes over a family that is spent |
+| `grok` | No: it makes no model request | Tries the step. If its turn also ends at a limit, the loop moves on, and does not come back to a step it left at a limit for `retry_every` |
+| `acp` | Only what the agent reports as its quota | As for `grok` when it reports none |
+| `command` or an agent you defined | Whatever that command reports | As for `grok` |
+
+**Headless steps.** Each headless step keeps a session of its own. Going to another model starts a fresh session with a brief, also on the same login, and going back up resumes that step's earlier session. On a BB thread with `switch_in_place` the conversation stays the same.
+
 ## Switch in place on the same thread
 
 **Since v0.5.0; offline fixtures with a fake `bb` only, nothing live.** BB 0.38.0 and later can change a thread's model and reasoning level in place: `bb thread update <id> --model <m> --reasoning-level <l>` is sticky and applies from the thread's next turn, within the thread's own provider, and `bb thread show <id> --json` reports what the next turn will use under `executionOptions`. A BB loop therefore has two ways to move to another route BB can run:

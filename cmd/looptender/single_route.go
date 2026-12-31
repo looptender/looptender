@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -37,9 +38,38 @@ func singleRouteWarning(cfg *config.Config) string {
 	return fmt.Sprintf("This loop has a single route: %s. Any provider usage limit stops its work for the limit's full length, which can be days for a weekly limit: it waits and sends nothing until the limit lifts.%s", why, told)
 }
 
+func sharedLimitWarning(cfg *config.Config) string {
+	if cfg.FallbackSet == nil {
+		return ""
+	}
+	first := cfg.Loop.PrimaryCandidate()
+	seen := map[string]config.Candidate{first.Group: first}
+	var pairs []string
+	for _, c := range cfg.FallbackSet.Candidates {
+		if c.Disabled || c.Group == "" {
+			continue
+		}
+		earlier, shared := seen[c.Group]
+		if !shared {
+			seen[c.Group] = c
+			continue
+		}
+		if c.Model() != earlier.Model() && c.Provider == earlier.Provider {
+			pairs = append(pairs, fmt.Sprintf("%s and %s (%s)", earlier.ID, c.ID, c.Group))
+		}
+	}
+	if len(pairs) == 0 {
+		return ""
+	}
+	return "These routes run different models but share a limit group, so at a limit on one the loop never moves to the other: " + strings.Join(pairs, "; ") + "."
+}
+
 func doctorRoutes(r *doctorReport, cfg *config.Config, cfgPath string, st state.File, stateReadable bool, held string, now time.Time) {
 	if w := singleRouteWarning(cfg); w != "" && held != "completed" && held != "disabled" && held != "archived" {
 		r.add("routes.single", "warning", w, singleRouteFix(cfg, cfgPath))
+	}
+	if w := sharedLimitWarning(cfg); w != "" {
+		r.add("routes.shared_limit", "warning", w, "Give each route whose model may have a limit of its own its own group. The check before a move still tells whether that model can run.")
 	}
 	for _, p := range successorPlans(cfg) {
 		r.add("routes.successors."+p.Candidate, "warning", p.Text(), "Leave it on to have blocked lanes continued on the new provider, or set bb.replace_blocked_children: false.")

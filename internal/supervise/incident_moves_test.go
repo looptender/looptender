@@ -133,7 +133,7 @@ func TestIncidentKeepsAFailedHandoffAttemptOutOfTheCollapsedWait(t *testing.T) {
 		t.Helper()
 		reg := &health.Registry{Candidates: map[string]*health.Entry{}}
 		for _, id := range candidates {
-			reg.Record(id, probe.Result{At: at, Tier: probe.Scheduled, OK: ok, ErrorClass: "auth"})
+			reg.Record(id, probe.Result{At: at, Tier: probe.Scheduled, OK: ok, ErrorClass: "restricted"})
 		}
 		if err := reg.Save(w.dir); err != nil {
 			t.Fatal(err)

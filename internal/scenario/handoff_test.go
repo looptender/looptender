@@ -1,6 +1,7 @@
 package scenario
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"testing"
@@ -293,7 +294,7 @@ func notProbed(s *Step, model string) error {
 }
 
 func modelOf(probe []string) string {
-	if m := flagOf(probe, "--model"); m != "" {
+	if m := cmp.Or(flagOf(probe, "--model"), flagOf(probe, "-m")); m != "" {
 		return m
 	}
 	return cliDefault

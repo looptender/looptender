@@ -268,6 +268,7 @@ type tick struct {
 	inPlaceHold              string
 	inPlaceWaiting           bool
 	inPlaceUnsent            decide.UnsentHold
+	firstStep                bool
 	returnTo                 string
 	budgetWarned             bool
 	networkChecked           bool
@@ -1094,6 +1095,14 @@ func (t *tick) run() error {
 	}
 	refusals := t.gaugeRefusals(obs)
 	in.RefusalStreak, in.RefusalAskAfter = refusals.Streak, loop.Refusal.AskAfterCount()
+	if t.limitNeedsAStep(in) {
+		summary = t.recheckSteps(target, agent.Group, summary)
+		t.firstStep = t.firstStepDue(target, agent.Group)
+		in.Failover.Available = summary.Meets || t.firstStep
+		if in.MeteredMove = t.meteredMove(summary); t.firstStep {
+			in.MeteredMove = nil
+		}
+	}
 	if obs.State == decide.Error && obs.ErrorClass == decide.ErrRefused {
 		in.SinceRefusal = refusals.Since(t.now)
 	}
@@ -1265,8 +1274,18 @@ func (t *tick) run() error {
 		if personMoved {
 			handoffReason = personMoveReason
 		}
-		moved, err := t.handoff(target, agent, obs, summary, handoffReason)
-		if moved && err == nil && !t.opts.DryRun {
+		toFirst, err := false, error(nil)
+		if t.firstStep && !personMoved {
+			t.returnTo = state.Primary
+			if toFirst, err = t.switchBack(target); !toFirst {
+				in.MeteredMove = t.meteredMove(summary)
+			}
+		}
+		moved := toFirst
+		if !moved && err == nil && t.inPlaceHold == "" && t.retryKept == "" && (summary.Meets || personMoved || !t.firstStep) {
+			moved, err = t.handoff(target, agent, obs, summary, handoffReason)
+		}
+		if moved && !toFirst && err == nil && !t.opts.DryRun {
 			left, resets := target, obs.ResetsAt
 			if d.QuotaSwitch && qsResetsAt != nil {
 				resets = *qsResetsAt
@@ -1701,6 +1720,10 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 			note.Skipped = append(note.Skipped, id+": "+g.Reason)
 			continue
 		}
+		if reason == string(decide.ErrRateLimit) && !decide.CheckSeesLimits(c.Probe.Kind) && !decide.StepRested(t.returnPolicy(), t.returnRoute(id), t.now) {
+			note.Skipped = append(note.Skipped, id+": "+decide.StepRestingReason)
+			continue
+		}
 		if reason == "personal_reserve" {
 			if why := t.reserveTargetSkip(from, c, nil, metered(c.Agent)); why != "" {
 				note.Skipped = append(note.Skipped, id+": "+why)
@@ -1994,10 +2017,7 @@ func (t *tick) switchBackReady(target string) bool {
 		Now: t.now, OnRouteSince: t.st.LastHandoffAt,
 		ProbesLastDay: t.st.ReturnProbesInDay(t.now),
 		Routes:        t.routesAbove(target),
-		Policy: decide.ReturnPolicy{
-			MinAfter: sb.MinAfter.Duration, RetryEvery: sb.RetryEvery.Duration, RetryMax: sb.RetryMax.Duration,
-			MinOnRoute: sb.MinOnRoute.Duration, MaxProbesPerDay: sb.MaxProbesPerDay, Early: sb.Early,
-		},
+		Policy:        t.returnPolicy(),
 	})
 	if c.Capped {
 		t.warn("switch-back waits: %s (%d in 24 hours); staying on %s", c.Reason, sb.MaxProbesPerDay, target)
@@ -2124,6 +2144,9 @@ func (t *tick) switchBack(from string) (bool, error) {
 	if t.switchBackBlockedByProbeReserve(to, c, r.Usage) {
 		t.switchBackReserveBlocked = true
 		t.warn("switch-back waits: %s is still within its personal usage reserve +5%% hysteresis; staying on %s", to, from)
+		return false, nil
+	}
+	if !t.releaseQueuedRetry() {
 		return false, nil
 	}
 	brief, err := handoff.ComposeBrief(t.loop, handoff.Facts{Loop: t.loop.Name, At: t.now, From: t.label(from), To: toLabel, SwitchBack: true, ToFallback: to != state.Primary,
