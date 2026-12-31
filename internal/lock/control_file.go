@@ -85,7 +85,7 @@ func AcquireControl(root *os.Root) (*Lock, error) {
 func (l *Lock) InPlace(stateDir string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.f != nil && isControlFile(l.f, func() (os.FileInfo, error) { return os.Lstat(filepath.Join(stateDir, controlFile)) })
+	return l.f != nil && isControlFile(l.f, func() (os.FileInfo, error) { return snapshot.Lstat(filepath.Join(stateDir, controlFile)) })
 }
 
 func (l *Lock) InPlaceIn(root *os.Root) bool {
