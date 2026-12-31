@@ -219,8 +219,10 @@ func TestAskAnswersAQuestionWithoutASetup(t *testing.T) {
 	if a.Setup != nil || !strings.HasPrefix(a.Parts[0].T, "example-api: ") || strings.Contains(a.Parts[0].T, "example-site") || !strings.HasSuffix(a.Parts[0].T, limitsBasisText) {
 		t.Fatalf("answer = %+v %+v", a.Parts, a.Setup)
 	}
-	if a = w.says(t, "can you move example-api to opus 5.6?", form); a.Setup == nil {
-		t.Fatalf("a request that is a question = %+v", a.Parts)
+	for _, request := range []string{"can you move example-api to opus 5.6?", "how do I move example-api to opus 5.6 at a limit?"} {
+		if a = w.says(t, request, form); a.Setup == nil {
+			t.Fatalf("%s: a request that is a question = %+v", request, a.Parts)
+		}
 	}
 }
 
