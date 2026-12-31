@@ -63,10 +63,10 @@ var Adapters = []Adapter{
 			"ErrorTurn", "ErrorTurnOutput", "Gone", "HealthyChildren", "LimitModel", "LimitWindow", "ModelFallback", "NoResetLimit", "Queued", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "State", "Title", "Turn", "TurnCompletedAt", "TurnModel", "TurnUnknown", "Turns"}},
 	{ID: "claude", Title: "Claude Code headless", Registered: true, SessionEvidence: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/claude.go", "internal/adapter/runner/spec.go"},
-		Inputs: []string{"ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt"}},
+		Inputs: []string{"ErrorClass", "Evidence", "LimitWindow", "MoveLoginBlocked", "MoveWindows", "ResetsAt", "SessionLost", "State", "TurnCompletedAt"}},
 	{ID: "codex", Title: "Codex headless", Registered: true, SessionEvidence: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/codex.go", "internal/adapter/runner/spec.go"},
-		Inputs: []string{"ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt"}},
+		Inputs: []string{"ErrorClass", "Evidence", "LimitWindow", "MoveLoginBlocked", "ResetsAt", "SessionLost", "State", "TurnCompletedAt"}},
 	{ID: "cursor", Title: "Grok Build (formerly Cursor) headless or ACP", Registered: true, SessionEvidence: true,
 		Files:  []string{"internal/adapter/runner/cursor.go", "internal/adapter/runner/grok_acp.go"},
 		Inputs: []string{"ErrorClass", "Evidence", "ResetUnknown", "ResetsAt", "State"}},
@@ -89,7 +89,7 @@ var Adapters = []Adapter{
 }
 
 var ObservationFields = []string{"ActiveChildIDs", "ActiveChildren", "AwaitingChildren", "AwaitingInput", "Background", "ChildOutcome", "ChildTitles", "ChildrenUnverified", "DeferredInteraction", "DirectChildren", "ErrorClass",
-	"ErrorTurn", "ErrorTurnOutput", "ErroredChildren", "Evidence", "Gone", "HealthyChildren", "IdleUsageLimit", "LimitModel", "LimitWindow", "ModelFallback", "NoResetLimit", "Queued", "ResetUnknown", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "SessionLost", "State", "Title", "Turn", "TurnCompletedAt", "TurnModel", "TurnUnknown", "Turns"}
+	"ErrorTurn", "ErrorTurnOutput", "ErroredChildren", "Evidence", "Gone", "HealthyChildren", "IdleUsageLimit", "LimitModel", "LimitWindow", "ModelFallback", "MoveLoginBlocked", "MoveWindows", "NoResetLimit", "Queued", "ResetUnknown", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "SessionLost", "State", "Title", "Turn", "TurnCompletedAt", "TurnModel", "TurnUnknown", "Turns"}
 
 type ProviderEvidence struct {
 	ClaudeCode, Codex Evidence

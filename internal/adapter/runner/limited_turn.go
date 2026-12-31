@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/looptender/looptender/internal/adapter"
@@ -166,4 +167,48 @@ func LimitedTurnWindows(st Status, agent, session string) ([]string, bool) {
 		}
 	}
 	return keys, terminal
+}
+
+func claudeMoveScope(obs *decide.Observation, st Status, session string) {
+	keys, ok := LimitedTurnWindows(st, "claude", session)
+	if ok {
+		sort.Strings(keys)
+		for _, key := range keys {
+			window := decide.CleanLimitWindow(key, "", "")
+			if !window.Known() {
+				continue
+			}
+			if window.AllModels() {
+				obs.LimitWindow = window
+				obs.MoveWindows = nil
+				break
+			}
+			if len(obs.MoveWindows) == 0 || obs.MoveWindows[len(obs.MoveWindows)-1] != key {
+				obs.MoveWindows = append(obs.MoveWindows, key)
+			}
+			if !obs.LimitWindow.Known() || window.Model() != "" || strings.HasPrefix(window.Key, "seven_day_") {
+				obs.LimitWindow = window
+			}
+		}
+	}
+	obs.MoveLoginBlocked = !obs.LimitWindow.Known()
+}
+
+func codexMoveScope(obs *decide.Observation, limits Limits, err error) {
+	if err != nil {
+		obs.MoveLoginBlocked = obs.ErrorClass == decide.ErrRateLimit
+		return
+	}
+	if !limits.Blocked {
+		return
+	}
+	obs.MoveLoginBlocked = true
+	for _, window := range limits.Windows {
+		if window.UsedPercent >= 100 {
+			obs.LimitWindow = decide.CleanLimitWindow(window.Name, "", "")
+			if obs.LimitWindow.AllModels() {
+				return
+			}
+		}
+	}
 }

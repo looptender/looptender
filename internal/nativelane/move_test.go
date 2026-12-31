@@ -656,9 +656,9 @@ func TestMoveRechecksTurnScopeAtStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	weekly := strings.TrimSpace(string(data))
-	for _, key := range []string{"seven_day", "five_hour", "seven_day_first", "seven_day_other", "result"} {
+	for _, key := range []string{"seven_day", "five_hour", "seven_day_sonnet", "seven_day_other", "result"} {
 		_, l, from, r, now := moveFixture(t)
-		r.Agent.Claude.Model = "first-small"
+		r.Agent.Claude.Model = "sonnet-small"
 		plan, err := ReserveMove(l, from, r, config.LanesSame, now, 0)
 		if err != nil {
 			t.Fatal(err)

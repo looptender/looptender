@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -150,6 +149,12 @@ type ProbeVerdict struct {
 
 func (s *Spec) ObservationInputs() []string {
 	in := []string{"ErrorClass", "Evidence", "State"}
+	switch s.Name {
+	case "claude":
+		in = append(in, "LimitWindow", "MoveLoginBlocked", "MoveWindows")
+	case "codex":
+		in = append(in, "LimitWindow", "MoveLoginBlocked")
+	}
 	if s.Capabilities.StructuredWaiting {
 		in = append(in, "DeferredInteraction")
 	}
@@ -438,45 +443,14 @@ func (h *Headless) observeTurn(ctx context.Context, scope, lookup bool) (obs dec
 		obs.ResetsAt = r.ResetsAt.UTC()
 	}
 	if scope && obs.ErrorClass == decide.ErrRateLimit && h.spec.Name == "claude" {
-		keys, ok := LimitedTurnWindows(st, h.spec.Name, r.Session)
-		if ok {
-			sort.Strings(keys)
-			for _, key := range keys {
-				window := decide.CleanLimitWindow(key, "", "")
-				if !window.Known() {
-					continue
-				}
-				if window.AllModels() {
-					obs.LimitWindow = window
-					obs.MoveWindows = nil
-					break
-				}
-				if len(obs.MoveWindows) == 0 || obs.MoveWindows[len(obs.MoveWindows)-1] != key {
-					obs.MoveWindows = append(obs.MoveWindows, key)
-				}
-				if !obs.LimitWindow.Known() || window.Model() != "" || strings.HasPrefix(window.Key, "seven_day_") {
-					obs.LimitWindow = window
-				}
-			}
-		}
+		claudeMoveScope(&obs, st, r.Session)
 	}
 	if l := h.spec.Limits; lookup && l != nil && (obs.ErrorClass == decide.ErrUnknown || scope && obs.ErrorClass == decide.ErrRateLimit) && !sessionLost {
 		limits, err := l.Read(ctx, h.set.CLI, envList(h.set.Env))
-		if scope && err != nil && obs.ErrorClass == decide.ErrRateLimit {
-			obs.MoveLoginBlocked = true
+		if scope {
+			codexMoveScope(&obs, limits, err)
 		}
 		if err == nil && limits.Blocked {
-			if scope {
-				obs.MoveLoginBlocked = true
-				for _, window := range limits.Windows {
-					if window.UsedPercent >= 100 {
-						obs.LimitWindow = decide.CleanLimitWindow(window.Name, "", "")
-						if obs.LimitWindow.AllModels() {
-							break
-						}
-					}
-				}
-			}
 			if obs.ErrorClass != decide.ErrUnknown {
 				if !limits.ResetsAt.IsZero() {
 					obs.ResetsAt = limits.ResetsAt
@@ -541,7 +515,7 @@ func (h *Headless) sendTurn(ctx context.Context, prompt string, mode adapter.Mod
 		var strict bool
 		windows, strict = LimitedTurnWindows(st, h.spec.Name, expected)
 		reading, ok := readStoppedTurn(h.spec, st)
-		if !strict || !ok || reading.Completed || reading.Session != expected || reading.Class != decide.ErrRateLimit {
+		if !strict || h.spec.Name == "claude" && len(windows) == 0 || !ok || reading.Completed || reading.Session != expected || reading.Class != decide.ErrRateLimit {
 			return errors.New("runner: no matching usage limit on the failed turn")
 		}
 	}

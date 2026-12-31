@@ -876,7 +876,11 @@ permission to move. The record stores no key or token or digest of either.
 A limit with no saved login counts for every login of the saved provider.
 Older builds refuse the [version 4 lane
 record](design/native-lanes.md#reserving-a-move-at-a-usage-limit).
-A real limit and a live resume remain unverified.
+Claude Code 2.1.337 reported a weekly limit for all models and its reset
+with `--output-format stream-json --verbose`. Looptender requests
+`--output-format json` for turns. A result alone does not establish
+which window is blocked. Without a named rejected window, a Claude
+limit holds the whole login. A live lane resume remains unverified.
 
 <a id="records-unreleased"></a>
 
