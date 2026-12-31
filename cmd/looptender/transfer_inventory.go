@@ -23,6 +23,8 @@ const (
 	inventoryListLimit    = 1 << 20
 )
 
+var inventoryQueryTimeout = 5 * time.Second
+
 type inventoryThread struct {
 	Thread      string `json:"thread"`
 	Available   bool   `json:"available"`
@@ -91,7 +93,7 @@ func transferInventoryCommand(e env, args []string, run, listRun doctorRun) int 
 	path := fs.String("c", "", configFlagHelp("configuration path"))
 	asJSON := fs.Bool("json", false, "versioned inventory")
 	base := fs.String("base", "", "local reference to compare worktrees with (default: each repository's origin/HEAD); never fetched")
-	timeout := fs.Duration("timeout", 5*time.Second, "timeout per read-only BB or Git query (at most 30s)")
+	timeout := fs.Duration("timeout", inventoryQueryTimeout, "timeout per read-only BB or Git query (at most 30s)")
 	if err := fs.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fs.SetOutput(e.stdout)
