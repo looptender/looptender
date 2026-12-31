@@ -581,15 +581,20 @@ it is. A step is `{provider, model, effort?, account?, kind?,
 permission?, network?, folders?, lanes?, switchAt?, off?}`. `lanes` is `{keep: true}` or `{model,
 effort?}`; left out, lanes follow where they can. A step without `permission`
 gets the one the coordinator has now, but never more than the list it replaces
-allowed (its own permission when it was in the list, the lowest in the list when
-it is new; the same for lanes). `text` says when that is lower than now. More is
+allowed (the lowest in the list when it is new; the same for lanes). The same
+model on the same account and kind is the same step and keeps its permission,
+also when its effort changes. A new step is refused until a permission is chosen
+when a step that may only read leaves the list. `text` says when that is lower than now. More is
 saved only with `permission`, which also covers that step's lanes, and `text`
 says so. `network` (true or false, headless Codex only) and `folders`
 (`coordinator` or `none`, headless only) choose network access and extra folders
 for a step; left out, the same rule holds for them, and `text` says when a step
 gets less than the coordinator. Neither can be sent with `default: true`, and
 the setup read does not list them. `useDefault`
-is refused when the default list allows more. A headless step already in the list whose
+is refused when the default list allows more than the coordinator has now or than
+its own list did. A new headless step gets the coordinator's `extra_args` except
+those that may allow more than the list had or that Looptender does not know;
+`text` names them. A headless step already in the list whose
 own settings match none of the three keeps them. `account` left out keeps the
 step's account, and `usual` means the coordinator's own. A step of the default
 list without `kind` keeps the one it has there; when it is there in more than
@@ -604,8 +609,9 @@ confirmation?, expiresAt?, preview}`:
   coordinators different lists.
 - `loops[]`: `{key, title, change: changed|same|refused, before, after, text,
   changes, other?}`. `changes` has one sentence for each change of a step's
-  account, permission, kind, lanes, moving on early, lost effort or how it
-  changes the model, and one for the account a new step was given. It is always
+  account, permission, kind, lanes or moving on early, for an effort it loses
+  and for a change in how it switches the model, and one for the account a new
+  step was given. It is always
   there, may be empty, and `text` does not repeat it. `other: true` is a loop that is not a coordinator. They come last;
   list them under their own heading.
 - `notes`: what holds for every coordinator, such as where lanes stay. With

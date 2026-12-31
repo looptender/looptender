@@ -110,7 +110,7 @@ func TestLimitsSetupWritesOwnListsBeforeTheDefault(t *testing.T) {
 	}
 	got, ok := r.save("test")
 	_ = held.Release()
-	if !ok || got[0].Outcome != limitsRefused || !strings.Contains(got[0].Text, "example-order would get these steps too") || got[1].Outcome != limitsRefused || got[2].Outcome != limitsRefused || got[2].Text != "Not saved, because the default list could not be saved." || routes(w) != before {
+	if !ok || got[0].Outcome != limitsRefused || !strings.Contains(got[0].Text, "example-order would get these steps too") || got[1].Outcome != limitsRefused || got[2].Outcome != limitsRefused || got[2].Text != "Not saved, because the default list could not be saved. Review again." || routes(w) != before {
 		t.Fatalf("a follower without its own list = %+v", got)
 	}
 

@@ -460,7 +460,7 @@ func TestLimitsSetupTheDefaultNeverGivesMoreThanTheCoordinatorHas(t *testing.T) 
 	full := strings.Replace(limitsTestDefault, "permission_mode: accept-edits", "permission_mode: full", 1)
 	for name, tt := range map[string]struct{ own, now, want string }{
 		"no list":                {"", limitsPermissionEdit, "Step 2 of the default list has more permission than the coordinator has now: full. Give it these steps as a list of its own, and choose the permission there."},
-		"only same-conversation": {limitsTestOwnSame, limitsPermissionAuto, "more permission than the coordinator has now: full"},
+		"only same-conversation": {strings.ReplaceAll(limitsTestOwnSame, "example_moved", "example_one"), limitsPermissionAuto, "more permission than the coordinator has now: full"},
 		"a list with full":       {limitsTestOwnWith("full", "full"), limitsPermissionEdit, "more permission than the coordinator has now: full"},
 		"as much":                {"", limitsPermissionFull, ""},
 	} {
@@ -497,7 +497,7 @@ func TestLimitsSetupTheSameStepKeepsItsPermissionEitherWay(t *testing.T) {
 func TestLimitsReviewSaysAStepRunsWithTheCoordinatorsPermission(t *testing.T) {
 	const says = "Step 1 runs with the coordinator's own permission, full."
 	haiku := limitsSetupStep{Provider: "claude-code", Model: "claude-haiku-5-5", Effort: "low"}
-	for own, want := range map[string]bool{limitsTestOwn: true, limitsTestOwnWith("full", "full"): false, limitsTestOwnSame: false} {
+	for own, want := range map[string]bool{limitsTestOwn: true, limitsTestOwnWith("full", "full"): false, strings.ReplaceAll(limitsTestOwnSame, "example_moved", "example_one"): false} {
 		w := newLimitsTestWorld(t, limitsTestDefault)
 		w.permission = limitsPermissionFull
 		w.add(t, limitsTestLoop{name: "example-one", own: own, control: limitsOn()})
@@ -508,10 +508,23 @@ func TestLimitsReviewSaysAStepRunsWithTheCoordinatorsPermission(t *testing.T) {
 }
 
 func TestLimitsReviewShowsAnEffortOfAHeadlessCodexStep(t *testing.T) {
-	w := newLimitsTestWorld(t, limitsTestDefault)
-	w.add(t, limitsTestLoop{name: "example-cedar", agent: limitsTestCodexHeadless, own: limitsTestCodexSteps("sandbox: workspace-write"), control: limitsOn()})
-	c := limitsMustReview(t, w.setup(limitsSetupRequest{Loops: []string{w.key("example-cedar")}, Steps: []limitsSetupStep{{Provider: "codex", Model: "gpt-5.0-codex", Effort: "high"}}}, "codex")).preview().Loops[0]
-	if c.Before == c.After || !strings.HasSuffix(c.After, " high") {
-		t.Fatalf("before %q, after %q, changes %q", c.Before, c.After, c.Changes)
+	step := []limitsSetupStep{{Provider: "codex", Model: "gpt-5.0-codex", Effort: "high"}}
+	for name, tt := range map[string]struct {
+		agent, set string
+		req        limitsSetupRequest
+	}{
+		"none before":     {limitsTestCodexHeadless, "sandbox: workspace-write", limitsSetupRequest{Steps: step}},
+		"another before":  {limitsTestCodexHeadless, "sandbox: workspace-write, extra_args: [-c, model_reasoning_effort=low]", limitsSetupRequest{Steps: step}},
+		"one change":      {limitsTestCodexHeadless, "sandbox: workspace-write", limitsSetupRequest{Change: &limitsSetupChange{Op: limitsAddLast, Steps: step}}},
+		"another program": {limitsTestClaudeHeadless, "sandbox: workspace-write", limitsSetupRequest{Steps: step}},
+		"no sandbox":      {limitsTestCodexHeadless, "account: \"\"", limitsSetupRequest{Steps: step}},
+	} {
+		w := newLimitsTestWorld(t, limitsTestDefault)
+		w.add(t, limitsTestLoop{name: "example-cedar", agent: tt.agent, own: strings.Replace(limitsTestCodexSteps(tt.set), ", account: \"\"", "", 1), control: limitsOn()})
+		tt.req.Loops = []string{w.key("example-cedar")}
+		c := limitsMustReview(t, w.setup(tt.req, "claude", "codex")).preview().Loops[0]
+		if c.Change != limitsChanged || c.Before == c.After || !strings.HasSuffix(c.After, " high") {
+			t.Errorf("%s: %s, before %q, after %q, changes %q, text %q", name, c.Change, c.Before, c.After, c.Changes, c.Text)
+		}
 	}
 }
