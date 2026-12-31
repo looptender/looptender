@@ -54,6 +54,8 @@ type Route struct {
 	Billing        string     `yaml:"billing,omitempty"`
 	Enter          string     `yaml:"enter"`
 	PermissionMode string     `yaml:"permission_mode,omitempty"`
+	ChildModel     string     `yaml:"child_model,omitempty"`
+	ChildReasoning string     `yaml:"child_reasoning,omitempty"`
 	AccountDir     string     `yaml:"account_dir,omitempty"`
 	Probe          RouteProbe `yaml:"probe,omitempty"`
 	SwitchAt       float64    `yaml:"switch_at,omitempty"`
@@ -337,6 +339,15 @@ func (r *Routes) Validate() error {
 		if rt.PermissionMode != "" && (rt.Enter != EnterNewConversation || !contains(routePermissionModes, rt.PermissionMode)) {
 			add("%spermission_mode is accept-edits, auto or full, and applies only to a %s route", where, EnterNewConversation)
 		}
+		if rt.Enter == EnterHeadless && (rt.ChildModel != "" || rt.ChildReasoning != "") {
+			add("%schild_model and child_reasoning apply only to a conversation route", where)
+		}
+		if rt.ChildReasoning != "" && rt.ChildModel == "" {
+			add("%schild_reasoning needs child_model", where)
+		}
+		if routeText(rt.ChildModel) || routeText(rt.ChildReasoning) {
+			add("%schild_model and child_reasoning must be plain names", where)
+		}
 		if len(rt.AccountDir) > maxRoutePath || len(rt.Probe.AccountDir) > maxRoutePath {
 			add("%saccount_dir and probe.account_dir are at most %d bytes", where, maxRoutePath)
 		}
@@ -512,13 +523,13 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 				return Candidate{}, RouteSkipOwnModel
 			}
 			c.Adapter = "bb"
-			c.BB = &BB{Thread: l.BB.Thread, CLI: l.BB.CLI, Model: rt.Model, Reasoning: rt.Effort}
+			c.BB = &BB{Thread: l.BB.Thread, CLI: l.BB.CLI, Model: rt.Model, Reasoning: rt.Effort, ChildModel: rt.ChildModel, ChildReasoning: rt.ChildReasoning}
 		case EnterNewConversation:
 			if !l.AllowsNewConversation() {
 				return Candidate{}, RouteSkipNewConversation
 			}
 			c.Adapter = "bb"
-			c.BB = &BB{NewThread: true, CLI: l.BB.CLI, Model: rt.Model, Reasoning: rt.Effort, PermissionMode: rt.PermissionMode}
+			c.BB = &BB{NewThread: true, CLI: l.BB.CLI, Model: rt.Model, Reasoning: rt.Effort, PermissionMode: rt.PermissionMode, ChildModel: rt.ChildModel, ChildReasoning: rt.ChildReasoning}
 		}
 	case l.Adapter == "claude" && l.Claude != nil, l.Adapter == "codex" && l.Codex != nil:
 		if rt.Enter != EnterHeadless {
@@ -625,6 +636,9 @@ func RouteOf(l Loop, c Candidate) (Route, bool) {
 		}
 	default:
 		return Route{}, false
+	}
+	if c.BB != nil {
+		rt.ChildModel, rt.ChildReasoning = c.BB.ChildModel, c.BB.ChildReasoning
 	}
 	return rt, true
 }

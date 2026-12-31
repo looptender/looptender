@@ -106,6 +106,7 @@ type panelForm struct {
 	studioScheduleAdd              *panelStudioScheduleAddReview
 	studioRoutes                   *panelStudioRouteReview
 	studioMemoryImport             *panelStudioMemoryImportReview
+	studioLimits                   *limitsReview
 }
 
 func newPanelChanges(ctx context.Context, registryDir string, reader *dockReader, since time.Time, now func() time.Time) (*panelChanges, error) {
@@ -291,9 +292,9 @@ func (c *panelChanges) nonPersonSessionReason(session string) string {
 
 func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, session string) {
 	if c.controlsOnly {
-		for _, p := range []string{panelRoutesPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioLoopMovePrefix, studioLoopOpenPrefix, studioLoopArchivePrefix, studioSchedulesPrefix, studioSettingsPrefix, studioApprovalsPrefix, studioRoutesPrefix, studioMemoryImportsPrefix} {
+		for _, p := range []string{panelRoutesPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioLoopMovePrefix, studioLoopOpenPrefix, studioLoopArchivePrefix, studioSchedulesPrefix, studioSettingsPrefix, studioApprovalsPrefix, studioRoutesPrefix, studioMemoryImportsPrefix, studioLimitsPrefix} {
 			if strings.HasPrefix(rest, p) {
-				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioLoopMovePrefix) || strings.HasPrefix(rest, studioLoopOpenPrefix) || strings.HasPrefix(rest, studioLoopArchivePrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioSettingsPrefix) || strings.HasPrefix(rest, studioApprovalsPrefix) || strings.HasPrefix(rest, studioRoutesPrefix) || strings.HasPrefix(rest, studioMemoryImportsPrefix) {
+				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioLoopMovePrefix) || strings.HasPrefix(rest, studioLoopOpenPrefix) || strings.HasPrefix(rest, studioLoopArchivePrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioSettingsPrefix) || strings.HasPrefix(rest, studioApprovalsPrefix) || strings.HasPrefix(rest, studioRoutesPrefix) || strings.HasPrefix(rest, studioMemoryImportsPrefix) || strings.HasPrefix(rest, studioLimitsPrefix) {
 					if !c.isPersonStudioSession(session) {
 						reason := c.nonPersonSessionReason(session)
 						if reason == "" {
@@ -368,6 +369,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 	}
 	if strings.HasPrefix(rest, studioRoutesPrefix) {
 		c.serveStudioRoutes(w, r, rest, session)
+		return
+	}
+	if strings.HasPrefix(rest, studioLimitsPrefix) {
+		c.serveStudioLimits(w, r, rest, session)
 		return
 	}
 	if isStudioNamesChangePath(rest) {

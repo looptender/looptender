@@ -326,8 +326,8 @@ func (a Agent) validate(where string) []error {
 			add("bb.new_thread needs provider: the new thread is created on that BB provider")
 		case !a.BB.NewThread && a.BB.Thread == "":
 			add("bb.thread is required (or bb.new_thread for a fallback that starts a new thread at handoff)")
-		case !a.BB.NewThread && (a.BB.Project != "" || a.BB.Environment != "" || a.BB.PermissionMode != "" || a.BB.MoveChildren != nil || a.BB.ReplaceBlockedChildren != nil || a.BB.ChildModel != "" || a.BB.ChildReasoning != "" || a.BB.ChildPermissionMode != ""):
-			add("bb.project, bb.environment, bb.permission_mode, bb.move_children, bb.replace_blocked_children and bb.child_* apply only with bb.new_thread")
+		case !a.BB.NewThread && (a.BB.Project != "" || a.BB.Environment != "" || a.BB.PermissionMode != "" || a.BB.MoveChildren != nil || a.BB.ReplaceBlockedChildren != nil):
+			add("bb.project, bb.environment, bb.permission_mode, bb.move_children and bb.replace_blocked_children apply only with bb.new_thread")
 		case a.BB.NewThread && a.BB.PermissionMode != "" && a.BB.PermissionMode != "accept-edits" && a.BB.PermissionMode != "auto" && a.BB.PermissionMode != "full":
 			add("bb.permission_mode must be accept-edits, auto or full")
 		}

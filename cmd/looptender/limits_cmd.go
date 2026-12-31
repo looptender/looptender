@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -30,12 +31,17 @@ provider, sends nothing and changes nothing.
   --json           the same record as JSON
   --private        add project names, step IDs, account handles and hold notes
   --directory DIR  another private loop registry
+
+Change the fallbacks: looptender limits set --help
 `
 
 func limitsCommand(e env, args []string) int {
 	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") {
 		fmt.Fprint(e.stdout, limitsUsage)
 		return exitOK
+	}
+	if len(args) > 0 && args[0] == "set" {
+		return limitsSetCommand(e, args[1:], os.Stdin)
 	}
 	if len(args) == 0 || args[0] != "plan" {
 		fmt.Fprint(e.stderr, limitsUsage)
