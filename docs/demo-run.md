@@ -41,7 +41,7 @@ examples/demo-run/demo.sh watch
 
 | Command | What it does |
 | --- | --- |
-| `limit [SECONDS]` | The stand-in answers its turns with a simulated usage limit until that many seconds have passed (90 without a number). |
+| `limit [SECONDS]` | The stand-in answers its turns with a simulated usage limit until that many seconds have passed since the first such answer (90 without a number). |
 | `network-cut`, `network-back` | Makes the rehearsal's connectivity check fail, and pass again. Your real network is not touched. |
 | `kill-supervisor`, `restart-supervisor` | Kills the supervisor process the rehearsal started, and starts it again. |
 | `status`, `status --json` | Looptender's own [`status`](operations.md#understanding-recorded-status). |
@@ -62,6 +62,7 @@ Everything the rehearsal creates is in one folder: `looptender-demo-run` in your
 - **No service.** The supervisor is a background process the rehearsal starts and records. `kill-supervisor`, `stop` and `remove` end that process and no other. Nothing starts it again after a restart of your computer.
 - **No network.** The stand-in makes no connection. The connectivity check is a local command that looks for a cue file, so Looptender contacts nothing either. No port is opened.
 - **Nothing added to a prompt, no permission changed.** The loop is set up by [`init`](setup.md) with its defaults. The stand-in keeps each prompt Looptender sends it in `world/sends.jsonl` in the rehearsal folder, as it does for the tests, and does nothing else with it.
+- **One setting of its own.** On a busy computer Looptender [defers new work](operations.md#load-admission), so the stand-in would sit idle and the rehearsal would stall. The rehearsal turns that off in its own home folder (`defer_at: off` in `admission.yaml`). Your own setting is not read or changed.
 - **Removal.** `remove` deletes the rehearsal folder, and only a folder the rehearsal created: `start` refuses a folder that already exists, and `remove` refuses one without the rehearsal's marker file.
 
 ## How the events are simulated

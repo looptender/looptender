@@ -180,3 +180,39 @@ func TestAttentionSurvivesSessionStart(t *testing.T) {
 		}
 	}
 }
+
+func TestAttentionAndTurnIdsAreOpaque(t *testing.T) {
+	const marked = "call_fictional#0001"
+	for _, id := range []string{marked, "fictional/id+with=signs~and|marks", strings.Repeat("a", 128)} {
+		f := newFixture(t)
+		f.append(line("session.started", 1, t0, nil),
+			line("turn.started", 2, t0, map[string]any{"turn_id": id}),
+			line("attention.needed", 3, t0, map[string]any{"attention_id": id, "kind": "permission"}))
+		if o := f.observe(t0); !o.AwaitingInput {
+			t.Fatalf("a permission request with id %q does not read as waiting on a person: %+v", id, o)
+		}
+		saved, err := os.ReadFile(f.a.statePath())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(saved), id) {
+			t.Fatalf("the reader's record keeps the id as written: %s", saved)
+		}
+		f.append(line("attention.cleared", 4, t0, map[string]any{"attention_id": id, "how": "answered"}))
+		if o := f.observe(t0); o.AwaitingInput || o.State != decide.Active {
+			t.Fatalf("clearing id %q left %+v", id, o)
+		}
+		f.append(line("turn.ended", 5, t0, map[string]any{"turn_id": id, "reason": "error"}))
+		if o := f.observe(t0); o.State != decide.Error || o.ErrorTurn == "" || o.ErrorTurn == id {
+			t.Fatalf("an errored turn with id %q reads %+v", id, o)
+		}
+	}
+	for _, id := range []string{"", strings.Repeat("a", 129), "fictional id with spaces", "fictional-é", "fictional\ttab"} {
+		f := newFixture(t)
+		f.append(line("session.started", 1, t0, nil),
+			line("attention.needed", 2, t0, map[string]any{"attention_id": id, "kind": "permission"}))
+		if o := f.observe(t0); o.AwaitingInput {
+			t.Fatalf("attention id %q is not a bounded id without spaces, and was taken: %+v", id, o)
+		}
+	}
+}

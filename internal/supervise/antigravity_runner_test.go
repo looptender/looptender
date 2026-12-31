@@ -174,6 +174,13 @@ func runSuperviseAntigravityStandIn() {
 					"error":   map[string]any{"code": -32003, "message": "fictional account suspended", "data": map[string]any{"resetsAt": time.Now().Add(3 * time.Hour).UTC().Format(time.RFC3339)}},
 				})
 				return
+			case "signed_out":
+				writeFrame(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      msg.ID,
+					"error":   map[string]any{"code": -32000, "message": "fictional usage limit reached 429"},
+				})
+				return
 			case "refusal_prose":
 				_, _ = os.Stderr.WriteString("rate limit 429 quota exceeded retry after 60s\n")
 				writeFrame(map[string]any{
@@ -581,6 +588,30 @@ func TestAntigravityPrivateMinus32003WithoutQuotaDoesNotHandOff(t *testing.T) {
 	obs := w.waitNotRunning(t)
 	if obs.ErrorClass != decide.ErrUnknown || !obs.ResetsAt.IsZero() || obs.ResetUnknown {
 		t.Fatalf("-32003 from an agent that did not advertise quota was read as a limit: %+v", obs)
+	}
+	res, err := w.tick(t, at.Add(time.Minute))
+	if err != nil || res.Action == string(decide.Handoff) || res.Target != "primary" {
+		t.Fatalf("tick 2 moved the work: %+v %v", res, err)
+	}
+	for id, fb := range w.adapters {
+		if id != "primary" && fb != nil && len(fb.sent) != 0 {
+			t.Fatalf("%s received a brief", id)
+		}
+	}
+	w.waitNotRunning(t)
+}
+
+func TestAntigravitySignedOutTurnDoesNotHandOff(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.probeOK["claude-other"], w.probeOK["codex-main"] = true, true
+	w.setMode(t, "signed_out")
+	at := time.Now().UTC().Truncate(time.Second)
+	if res, err := w.tick(t, at); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 1: %+v %v", res, err)
+	}
+	obs := w.waitNotRunning(t)
+	if obs.ErrorClass != decide.ErrUnknown || obs.Evidence.Source != "antigravity_acp" || obs.Evidence.Code != "unauthenticated" || !obs.ResetsAt.IsZero() || obs.ResetUnknown {
+		t.Fatalf("a sign-in error was not shown as unknown with its evidence: %+v", obs)
 	}
 	res, err := w.tick(t, at.Add(time.Minute))
 	if err != nil || res.Action == string(decide.Handoff) || res.Target != "primary" {
