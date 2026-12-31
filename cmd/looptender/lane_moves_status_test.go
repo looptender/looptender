@@ -89,10 +89,10 @@ func TestStatusKeepsLanesForAPersonWhateverElseIsTrue(t *testing.T) {
 			} {
 				m.Stays = stays
 				out, s := shown(fb, l, &state.LaneMoves{Lanes: map[string]state.LaneMove{"a": m}}, nil)
-				if !strings.Contains(out, "look at it in BB: 1 left on example-small; ") || !strings.Contains(out, "tell it to continue yourself") {
+				if !strings.Contains(out, "look at it in BB: 1 left on example-small; ") || !strings.Contains(out, "tell it to continue yourself") || !strings.Contains(out, "; shown until the lane moves again, or for a day after it is gone\n") {
 					t.Errorf("on %v, %s, %q: %s", on, reason, stays, out)
 				}
-				if s.On != on || len(s.ForPerson) != 1 || s.ForPerson[0].Reason != reason || s.ForPerson[0].Lanes != 1 || s.ForPerson[0].On != "example-small" || s.ForPerson[0].Text == "" {
+				if s.On != on || len(s.ForPerson) != 1 || s.ForPerson[0].Reason != reason || s.ForPerson[0].Lanes != 1 || s.ForPerson[0].On != "example-small" || !strings.HasSuffix(s.ForPerson[0].Text, "; shown until the lane moves again, or for a day after it is gone") {
 					t.Errorf("on %v, %s, %q: %+v", on, reason, stays, s)
 				}
 			}

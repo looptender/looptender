@@ -88,6 +88,8 @@ var laneStayWords = map[decide.LaneStay]string{
 	decide.LaneStayNotSetBack:    "something else changed on it while its model was being changed, so it was left as it was and not told to continue; look at it in BB",
 }
 
+const laneForPersonUntil = "; shown until the lane moves again, or for a day after it is gone"
+
 var laneForPersonWords = map[decide.LaneStay]string{
 	decide.LaneStayUnknown:    "it is not known whether it was told to continue, and it is never told twice; open it in BB, and if it has not gone on, tell it to continue yourself",
 	decide.LaneStayNotSetBack: "something else changed on it while its model was being changed, so it was not told to continue; open it in BB, check its model, and tell it to continue yourself if it should",
@@ -153,7 +155,7 @@ func describeLaneMoves(l config.Loop, fb *config.Fallbacks, rec *state.LaneMoves
 		}
 	}
 	for p, n := range person {
-		p.Text, p.Lanes = laneForPersonWords[decide.LaneStay(p.Reason)], n
+		p.Text, p.Lanes = laneForPersonWords[decide.LaneStay(p.Reason)]+laneForPersonUntil, n
 		out.ForPerson = append(out.ForPerson, p)
 	}
 	sort.Slice(out.ForPerson, func(i, j int) bool {
