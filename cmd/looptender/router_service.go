@@ -123,6 +123,7 @@ type routerServiceReport struct {
 	Lingering *bool                   `json:"lingering,omitempty"`
 	Core      routerServiceUnitStatus `json:"core"`
 	Front     routerServiceUnitStatus `json:"front"`
+	TLS       bool                    `json:"tls"`
 	Message   string                  `json:"message"`
 }
 
@@ -240,7 +241,7 @@ func routerServiceCommand(e env, args []string, h routerServiceHost) int {
 	accountsFlag := fs.String("accounts", "", "install: optional accounts catalog directory")
 	portFlag := fs.Int("port", routerDefaultPort(h.uid), "install: loopback port for the front (0 lets the front pick one, which a pointer cannot follow)")
 	upstreamFlag := fs.String("upstream", "", "install: upstream provider URL")
-	tlsFlag := fs.Bool("tls", false, "install: serve TLS on the front with a loopback certificate")
+	tlsFlag := fs.Bool("tls", true, "install: serve the front with this router folder's own loopback certificate, which `looptender router on` needs")
 	dryRun := fs.Bool("dry-run", false, "install/remove: preview changes without writing files or calling the service manager")
 	asJSON := fs.Bool("json", false, "print structured output")
 	if err := fs.Parse(rest); err != nil {
@@ -253,9 +254,9 @@ func routerServiceCommand(e env, args []string, h routerServiceHost) int {
 		e.errf("router service: unexpected positional arguments")
 		return exitUsage
 	}
-	portSet := false
-	fs.Visit(func(f *flag.Flag) { portSet = portSet || f.Name == "port" })
-	if op != "install" && (*accountsFlag != "" || portSet || *upstreamFlag != "" || *tlsFlag) {
+	portSet, tlsSet := false, false
+	fs.Visit(func(f *flag.Flag) { portSet, tlsSet = portSet || f.Name == "port", tlsSet || f.Name == "tls" })
+	if op != "install" && (*accountsFlag != "" || portSet || *upstreamFlag != "" || tlsSet) {
 		e.errf("router service: --accounts, --port, --upstream, and --tls are only valid for install")
 		return exitUsage
 	}
@@ -356,7 +357,7 @@ func routerServiceArgs(rec routerServiceRecord) (coreArgs, frontArgs []string) {
 	if rec.AccountsDir != "" {
 		coreArgs = append(coreArgs, "--accounts", rec.AccountsDir)
 	}
-	frontArgs = []string{rec.Executable, "router", "front", "--dir", rec.Dir}
+	frontArgs = []string{rec.Executable, "router", "front", "--drain", "4s", "--dir", rec.Dir}
 	if rec.Port > 0 {
 		frontArgs = append(frontArgs, "--port", strconv.Itoa(rec.Port))
 	}
@@ -404,6 +405,7 @@ func routerServiceDefinitions(h routerServiceHost, rec routerServiceRecord) (cor
 		b.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n")
 		b.WriteString("<key>Label</key>")
 		str(label)
+		b.WriteString("<key>ExitTimeOut</key><integer>5</integer>\n")
 		b.WriteString("<key>ProgramArguments</key><array>\n")
 		for _, a := range args {
 			str(a)
@@ -453,9 +455,6 @@ func routerServiceInstallCommand(rec routerServiceRecord) string {
 	}
 	if rec.Upstream != "" {
 		cmd += " --upstream " + shellQuote(rec.Upstream)
-	}
-	if rec.TLS {
-		cmd += " --tls"
 	}
 	return cmd
 }
@@ -526,6 +525,7 @@ func routerServiceStatus(e env, h routerServiceHost, rec routerServiceRecord, re
 		Recorded:  recorded,
 		Dir:       rec.Dir,
 		Answering: answering,
+		TLS:       rec.TLS,
 		Core: routerServiceUnitStatus{
 			Label:             rec.CoreLabel,
 			Definition:        rec.CoreDefinition,
@@ -558,11 +558,15 @@ func routerServiceStatus(e env, h routerServiceHost, rec routerServiceRecord, re
 	if target, ok := routerServiceFront(rec); recorded && ok {
 		v := checkFront(e.ctx, rec.Dir, target, ownFrontLimit)
 		rep.FrontPort = frontPortWords[v]
-		if advice, fix := foreignFrontAdvice(rec.Dir, target, v); advice != "" {
+		if advice, fix := foreignFrontAdvice(rec.Dir, target, v); advice != "" && v != frontPlain {
 			rep.Message += " But " + advice + ". " + fix + "."
 		} else if advice = frontProblem(target, v); advice != "" && state == serviceLoaded {
 			rep.Message += " But " + advice + "."
 		}
+	}
+	if recorded && !rec.TLS {
+		advice, fix := plainFrontAdvice(rec.Dir)
+		rep.Message += " But " + advice + ". " + fix + "."
 	}
 	return writeRouterServiceReport(e, rep, asJSON, exitOK)
 }
@@ -607,6 +611,7 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 		DryRun:    dryRun,
 		Recorded:  recorded,
 		Dir:       rec.Dir,
+		TLS:       rec.TLS,
 		Core: routerServiceUnitStatus{
 			Label:      rec.CoreLabel,
 			Definition: rec.CoreDefinition,
@@ -615,6 +620,10 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 			Label:      rec.FrontLabel,
 			Definition: rec.FrontDefinition,
 		},
+	}
+	if rec.TLS && plainPointers(rec.Dir) {
+		e.errf("router service: not installed, nothing changed: sessions are pointed at the router's front without its certificate, and would lose it. Run `looptender router off` first, then this again, then `looptender router on`")
+		return exitFailed
 	}
 	if dryRun {
 		rep.Message = "Dry run: would write router core and front service definitions and register them."
@@ -714,6 +723,14 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 			rollbackFiles()
 			e.errf("router service: systemctl enable front failed (exit %d, err %v)", code, err)
 			return exitFailed
+		}
+		if hadFront && !bytes.Equal(prevFront, frontDef) {
+			if code, err := h.run(e.ctx, "restart", rec.FrontLabel); err != nil || code != 0 {
+				routerServiceUnload(e.ctx, h, rec)
+				rollbackFiles()
+				e.errf("router service: systemctl restart front failed (exit %d, err %v); both services are stopped", code, err)
+				return exitFailed
+			}
 		}
 		if h.linger != nil {
 			v := h.linger()
@@ -818,6 +835,15 @@ func routerServiceRemove(e env, h routerServiceHost, rec routerServiceRecord, re
 		if err := removeRegularFile(filepath.Join(rec.Dir, routerServiceRecordName)); err != nil {
 			e.errf("router service: could not remove service record: %v", err)
 			return exitFailed
+		}
+	}
+
+	if ps, err := readPointerState(rec.Dir); err == nil && len(pointedTargets(ps)) == 0 {
+		for _, name := range []string{routerFrontKeyName, routerFrontCertName} {
+			if err := removeRegularFile(filepath.Join(rec.Dir, name)); err != nil {
+				e.errf("router service: the services are removed, but %s could not be: %v", name, err)
+				return exitFailed
+			}
 		}
 	}
 
@@ -970,8 +996,8 @@ func routerServiceFixFor(ctx context.Context, h routerServiceHost, routerDir, ac
 	if err != nil {
 		return routerServiceFix{}, false
 	}
-	if recorded && (rec.Upstream != "" || rec.TLS) {
-		return routerServiceFix{record: rec, problem: "the router service was set up with its own upstream or TLS setting, which Studio does not set up or keep. Change it from a terminal with `looptender router service install`"}, true
+	if recorded && rec.Upstream != "" {
+		return routerServiceFix{record: rec, problem: "the router service was set up with its own upstream, which Studio does not set up or keep. Change it from a terminal with `looptender router service install`"}, true
 	}
 	port := rec.Port
 	if port <= 0 {
@@ -983,7 +1009,7 @@ func routerServiceFixFor(ctx context.Context, h routerServiceHost, routerDir, ac
 			return routerServiceFix{}, false
 		}
 	}
-	want, err := newRouterServiceRecord(h, dir, accDir, port, "", false)
+	want, err := newRouterServiceRecord(h, dir, accDir, port, "", true)
 	if err != nil {
 		return routerServiceFix{}, false
 	}
@@ -991,7 +1017,7 @@ func routerServiceFixFor(ctx context.Context, h routerServiceHost, routerDir, ac
 	switch {
 	case !recorded:
 		fix.need = routerFixInstall
-	case rec.Port <= 0 || rec.Executable != h.executable || validateRouterServiceRecord(h, dir, rec) != nil:
+	case !rec.TLS || rec.Port <= 0 || rec.Executable != h.executable || validateRouterServiceRecord(h, dir, rec) != nil:
 		fix.need = routerFixRepair
 	case rec.ExecutableStamp != "" && routerExecutableStamp(rec.Executable) != rec.ExecutableStamp:
 		fix.need = routerFixRepair
@@ -1005,13 +1031,29 @@ func routerServiceFixFor(ctx context.Context, h routerServiceHost, routerDir, ac
 			fix.problem = p
 		}
 	}
-	if target, ok := routerServiceFront(fix.record); ok && probe && fix.problem == "" {
-		if v := checkFront(ctx, dir, target, ownFrontLimit); v == frontOtherFolder {
-			advice, remedy := foreignFrontAdvice(dir, target, v)
-			fix.problem = advice + ". " + remedy
-		}
+	if probe && fix.problem == "" {
+		fix.problem = routerPortProblem(ctx, dir, rec, recorded, fix.record)
 	}
 	return fix, true
+}
+
+func routerPortProblem(ctx context.Context, dir string, rec routerServiceRecord, recorded bool, want routerServiceRecord) string {
+	target, ok := routerServiceFront(rec)
+	if !recorded || !ok {
+		if portTaken(ctx, want.Port) {
+			next, _ := routerServiceFront(want)
+			return "port " + next.port() + " is already in use, by another program or by the front of another router folder. Stop it, or give the router a free port with `looptender router service install --port`"
+		}
+		return ""
+	}
+	switch v := checkFront(ctx, dir, target, ownFrontLimit); v {
+	case frontOtherFolder:
+		advice, remedy := foreignFrontAdvice(dir, target, v)
+		return advice + ". " + remedy
+	case frontHeldByOther:
+		return heldFrontAdvice(target)
+	}
+	return ""
 }
 
 func routerExecutableStamp(path string) string {

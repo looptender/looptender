@@ -39,6 +39,7 @@ const (
 
 	frontSilent = "silent"
 	frontOther  = "other"
+	frontNoTLS  = "no_tls"
 )
 
 var pointerClock = time.Now
@@ -52,6 +53,7 @@ const (
 	frontHeldByOther
 	frontOtherFolder
 	frontUnidentified
+	frontPlain
 )
 
 type frontTarget struct {
@@ -194,6 +196,8 @@ func (c pointerChecker) settle(ctx context.Context, dir string, verdicts map[fro
 		switch v {
 		case frontHeldByOther:
 			reason = frontOther
+		case frontPlain:
+			reason = frontNoTLS
 		case frontNotAnswering:
 			s, had := before.Silent[t.key()]
 			if !had || now.Before(s.Last) || now.Sub(s.Last) > pointerSampleGap || s.Last.Before(s.Since) {
@@ -307,6 +311,9 @@ func writePointerCheck(dir string, f pointerCheckFile) error {
 }
 
 func probeFront(ctx context.Context, t frontTarget) frontVerdict {
+	if strings.HasPrefix(t.url, "http://") {
+		return frontPlain
+	}
 	v, _ := askFront(ctx, t, pointerProbeLimit)
 	return v
 }
@@ -356,7 +363,7 @@ func failedProbe(ctx context.Context, err error, connected bool) frontVerdict {
 	switch {
 	case ctx.Err() != nil:
 		return frontUnknown
-	case errors.As(err, &cert), errors.As(err, &record):
+	case errors.As(err, &cert), errors.As(err, &record), errors.Is(err, http.ErrSchemeMismatch):
 		return frontHeldByOther
 	case connected, errors.Is(err, syscall.ECONNREFUSED):
 		return frontNotAnswering
@@ -367,9 +374,13 @@ func failedProbe(ctx context.Context, err error, connected bool) frontVerdict {
 }
 
 func acquirePointerLock(dir string) (*lock.Lock, error) {
+	return acquireNamedLock(dir, pointerLockName, 100)
+}
+
+func acquireNamedLock(dir, name string, tries int) (*lock.Lock, error) {
 	for i := 0; ; i++ {
-		l, err := lock.AcquireNamed(dir, pointerLockName)
-		if err == nil || !errors.Is(err, lock.ErrHeld) || i == 100 {
+		l, err := lock.AcquireNamed(dir, name)
+		if err == nil || !errors.Is(err, lock.ErrHeld) || i == tries {
 			return l, err
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -391,6 +402,9 @@ func observeRouterPointers(ctx context.Context, flagDir string) pointerCheckResu
 	}
 	out := newPointerChecker(true).check(ctx, dir)
 	if f, ok := foreignServiceFront(ctx, dir); ok && !slices.Contains(out.Foreign, f) {
+		out.Foreign = append(out.Foreign, f)
+	}
+	if f, ok := frontCertificateNotRenewed(ctx, dir); ok {
 		out.Foreign = append(out.Foreign, f)
 	}
 	return out
