@@ -140,7 +140,7 @@ func TestAskSaysWhyNoTickedCoordinatorCanTakeAChange(t *testing.T) {
 	w := newLimitsAskWorld(t, "claude", "codex")
 	w.add(t, limitsTestLoop{name: "example-api", agent: limitsAskAgent("claude", "claude-fable-5-2"), own: limitsTestHeadlessSteps, control: limitsOn()})
 	a := w.says(t, "take sonnet and codex out for our coordinators", `{"setup":"fallbacks","op":"remove","coordinators":{"which":"active"},"steps":[{"model":"sonnet"},{"model":"codex"}]}`)
-	if a.Setup != nil || a.Parts[0].T != "Nothing was set up. example-api: That would leave it with no fallbacks." {
+	if a.Setup != nil || a.Parts[0].T != "Nothing was set up. example-api: That would leave it with no fallbacks. Keep at least one step." {
 		t.Fatalf("answer = %+v %+v", a.Parts, a.Setup)
 	}
 }
