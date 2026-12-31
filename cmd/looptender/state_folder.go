@@ -253,26 +253,28 @@ func replacedStateFolder(cfg *config.Config, r *configRecord) (stateFolder, bool
 }
 
 func registeredEntry(path string) (registry.Entry, bool) {
-	reg, err := registryDirectory("")
+	entries := registeredEntries()
+	named, target := namedPaths(path), ""
+	path, err := canonicalFuturePath(path)
+	if err == nil {
+		target = path
+	}
+	for _, name := range named {
+		if entry, ok := entryAt(entries, name, target); ok {
+			return entry, true
+		}
+	}
 	if err != nil {
 		return registry.Entry{}, false
 	}
-	path, err = canonicalFuturePath(path)
-	if err != nil {
-		return registry.Entry{}, false
-	}
-	entries, err := registry.Load(reg)
-	if err != nil {
-		return registry.Entry{}, false
-	}
-	i := slices.IndexFunc(entries.Entries, func(entry registry.Entry) bool {
+	i := slices.IndexFunc(entries, func(entry registry.Entry) bool {
 		at, err := canonicalFuturePath(entry.ConfigPath)
 		return err == nil && isSameFolder(at, path)
 	})
 	if i < 0 {
 		return registry.Entry{}, false
 	}
-	return entries.Entries[i], true
+	return entries[i], true
 }
 
 func openStateFolder(dir string) (root *os.Root, missing bool, err error) {

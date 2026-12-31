@@ -98,6 +98,10 @@ func (h *savedHold) apply(f *control.File) {
 }
 
 func savedHoldKey(path string) (string, error) {
+	if _, linked := linkedToAnother(path); linked {
+		names := namedPaths(path)
+		return spelledOnDisk(names[len(names)-1]), nil
+	}
 	real, err := canonicalFuturePath(path)
 	if err != nil {
 		return "", err
@@ -179,6 +183,9 @@ func holdsFor(path, loop string) ([]foundHold, string, error) {
 }
 
 func heldLoopName(path string, cfg *config.Config) string {
+	if l, linked := linkedToAnother(path); linked {
+		return l.loop
+	}
 	if cfg != nil && cfg.Loop.Name != "" {
 		return cfg.Loop.Name
 	}
@@ -341,6 +348,9 @@ func savedHoldUnreadable(path, file string, err error) string {
 }
 
 func ownFolderNow(path string, cfg *config.Config) string {
+	if _, linked := linkedToAnother(path); linked {
+		return ""
+	}
 	r := loadConfigRecord(path)
 	var dir string
 	switch {
@@ -370,6 +380,10 @@ func settleSavedHold(ctx context.Context, path string, cfg *config.Config) error
 	}
 	if !slices.ContainsFunc(found, func(f foundHold) bool { return !f.settled() }) {
 		return nil
+	}
+	if l, linked := linkedToAnother(path); linked {
+		f := found[slices.IndexFunc(found, func(f foundHold) bool { return !f.settled() })]
+		return fmt.Errorf(linkedHeldText, f.words(), l.loop, f.file, path, l.other)
 	}
 	own := ownFolderNow(path, cfg)
 	if own == "" {
@@ -632,6 +646,21 @@ func holdOutsideControls(e env, path string, cfg *config.Config, cmd, note strin
 		return false
 	}
 	e.errf("the %s could not be saved in the loop's own controls, so it is saved outside them, in %s. Every check reads it before it starts anything, and moves it into the loop's controls as soon as they can be written.", cmd, file)
+	return true
+}
+
+func alsoHoldOutside(e env, cfg *config.Config, cmd, note string, lanes, dropQueued bool) bool {
+	if !onlyRegistered(cfg) {
+		return true
+	}
+	add := savedOutside(cmd, note, lanes, dropQueued)
+	add.Loop = heldLoopName(cfg.Path(), cfg)
+	_, file, err := saveHoldForLater(e.ctx, cfg.Path(), add)
+	if err != nil {
+		e.errf(registeredOnlyLost, cmd, err)
+		return false
+	}
+	e.errf(registeredOnlyText, cmd, file)
 	return true
 }
 

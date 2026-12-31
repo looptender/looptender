@@ -40,11 +40,13 @@ func TestAnUnloadedConfigurationWithoutARecordUsesTheRegisteredStateFolder(t *te
 	for name, edit := range unloadable() {
 		for _, args := range [][]string{{"stop"}, {"stop", "--immediately"}, {"stop", "--lanes"}, {"pause"}} {
 			t.Run(strings.Join(args, " ")+" "+name, func(t *testing.T) {
+				ownWritableHome(t)
 				f := laneFixture(t)
+				forgetRecord(t, f.cfg)
 				edit(t, f)
 				code, out, errs := f.run(args...)
 				ctl := holdsOf(t, filepath.Join(f.dir, "state"))
-				if code != exitOK || ctl.Stop != (args[0] == "stop") || ctl.Paused != (args[0] == "pause") || !strings.Contains(errs, "is used: ") {
+				if code != exitOK || ctl.Stop != (args[0] == "stop") || ctl.Paused != (args[0] == "pause") || !strings.Contains(errs, "is used: ") || keptOutside(t, f.cfg) != (name != "fallbacks do not parse") {
 					t.Errorf("%d %+v %s%s", code, ctl, out, errs)
 				}
 				if calls := stopCalls(f); len(calls) != 0 {
@@ -53,7 +55,9 @@ func TestAnUnloadedConfigurationWithoutARecordUsesTheRegisteredStateFolder(t *te
 			})
 		}
 		t.Run("status "+name, func(t *testing.T) {
+			ownWritableHome(t)
 			f := laneFixture(t)
+			forgetRecord(t, f.cfg)
 			if code, _, errs := f.run("pause"); code != exitOK {
 				t.Fatal(errs)
 			}
@@ -63,7 +67,9 @@ func TestAnUnloadedConfigurationWithoutARecordUsesTheRegisteredStateFolder(t *te
 			}
 		})
 		t.Run("client and Studio "+name, func(t *testing.T) {
+			ownWritableHome(t)
 			f := laneFixture(t)
+			forgetRecord(t, f.cfg)
 			reg, id := registeredByDefault(t, f)
 			edit(t, f)
 			reader := &dockReader{directory: reg, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, query: inspectDaemon, ctx: context.Background()}
