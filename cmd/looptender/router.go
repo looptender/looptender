@@ -534,6 +534,11 @@ func routerOnCommand(e env, args []string) int {
 		}
 	}
 
+	for path, entry := range ps.Entries {
+		entry.Record = pointer.WithoutCopyFile(entry.Path, entry.Record)
+		ps.Entries[path] = entry
+	}
+
 	var applied []pointerEntry
 	var repointed []*pointer.Written
 	rollback := func() {
@@ -708,13 +713,15 @@ func routerOffCommand(e env, args []string) int {
 				continue
 			}
 			failed++
+			entry.Record = pointer.WithoutCopyFile(entry.Path, entry.Record)
+			ps.Entries[path] = entry
 			e.errf("router: could not unpoint %s: %v", path, err)
 			continue
 		}
 		if rerr := pointer.RemoveFile(entry.Path, nextRec, entry.OriginalMode); rerr != nil {
 			failed++
 			e.errf("router: could not remove pointer from %s: %v", path, rerr)
-			entry.Record = nextRec
+			entry.Record = pointer.WithoutCopyFile(entry.Path, nextRec)
 			ps.Entries[path] = entry
 			continue
 		}
