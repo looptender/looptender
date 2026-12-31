@@ -181,7 +181,7 @@ func History(dir string, limit int) ([]Record, error) {
 }
 
 func readTail(path string) ([]byte, error) {
-	f, err := os.Open(path)
+	f, err := snapshot.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

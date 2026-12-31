@@ -2421,7 +2421,11 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			return reportLockDenied(e, cmd, "control lock")
 		}
 		if (cmd == "stop" || cmd == "pause") && (errors.Is(err, snapshot.ErrNotRegular) || errors.Is(err, snapshot.ErrTooLarge)) {
-			e.errf(controlUnusable, cmd, folder, err)
+			notSaved := controlUnusable
+			if controlLockIsNotAFile(folder) {
+				notSaved = controlLockUnusable
+			}
+			e.errf(notSaved, cmd, folder, err)
 			if cmd == "pause" {
 				e.errf("%s", controlUnusableGoesOn)
 			}
@@ -2449,8 +2453,12 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 	}
 	if err := state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: action, Reason: f.Summary()}); err != nil {
-		e.errf("%v", err)
-		return exitFailed
+		if cmd != "stop" && cmd != "pause" {
+			e.errf("%v", err)
+			return exitFailed
+		}
+		e.errf("warning: the %s is saved, but could not be written to the loop's history: %v", cmd, err)
+		historyFailed = true
 	}
 	reportCompletion(e, cfg, completionDeclaredAt, "", "")
 	if cmd == "await-user" {

@@ -348,7 +348,7 @@ func (a *Adapter) saveCursor(c Cursor) bool {
 	}
 	b, _ := json.Marshal(c)
 	tmp := p + ".tmp"
-	if os.WriteFile(tmp, append(b, '\n'), 0o600) != nil {
+	if snapshot.WriteRegular(tmp, append(b, '\n'), 0o600) != nil {
 		os.Remove(tmp)
 		return false
 	}

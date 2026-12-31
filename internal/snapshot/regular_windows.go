@@ -7,8 +7,10 @@ import (
 
 func refusedBeforeOpening(string) bool { return false }
 
-func openWithoutWaiting(path string) (*os.File, error) {
-	f, err := Open(path)
+func openWithoutWaiting(path string) (*os.File, error) { return Open(path) }
+
+func openFileWithoutWaiting(path string, flag int, perm os.FileMode) (*os.File, error) {
+	f, err := os.OpenFile(path, flag, perm)
 	if err != nil {
 		return nil, err
 	}

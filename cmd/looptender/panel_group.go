@@ -434,7 +434,30 @@ func (g panelGroupResult) saved() bool {
 	return len(g.Loops) > 0
 }
 
-var panelGroupStopNow = stopNow
+var (
+	panelGroupStopNow  = stopNow
+	panelGroupSave     = panelApply
+	panelGroupStepWait = 5 * time.Second
+)
+
+func withinLimit[T any](ctx context.Context, limit time.Duration, step func(context.Context) T) (T, bool) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	done := make(chan T, 1)
+	go func() { done <- step(ctx) }()
+	select {
+	case got := <-done:
+		return got, true
+	case <-ctx.Done():
+	}
+	select {
+	case got := <-done:
+		return got, true
+	case <-time.After(200 * time.Millisecond):
+		var none T
+		return none, false
+	}
+}
 
 func panelGroupApply(ctx context.Context, registryDir, action, origin, caller string, targets []panelGroupTarget, names map[string]string, lanes bool) panelGroupResult {
 	out := panelGroupResult{}
@@ -464,8 +487,13 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 				loop.lanes = lanes && t.Lanes
 				opts = holdOptions{Lanes: loop.lanes, LeaveTurn: true}
 			}
-			r := panelApply(ctx, registryDir, entry.ID, action, origin, caller, t.Digest, opts)
+			r, answered := withinLimit(ctx, panelGroupStepWait, func(ctx context.Context) clientHoldReport {
+				return panelGroupSave(ctx, registryDir, entry.ID, action, origin, caller, t.Digest, opts)
+			})
 			res = panelOutcome(action, r)
+			if !answered {
+				res = panelResult{Outcome: "uncertain"}
+			}
 			if r.ControlSave == "confirmed" && r.LeftBecause == configChangedReason {
 				loop.unended, res.Outcome = true, "done"
 				loop.why = configChangedReason
@@ -491,8 +519,20 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 	}
 	sort.SliceStable(carry, func(i, j int) bool { return !out.Loops[carry[i].i].own && out.Loops[carry[j].i].own })
 	for _, c := range carry {
-		r, err := panelGroupStopNow(ctx, c.cfg, stopNowWait, caller)
+		type stopped struct {
+			r   stopNowResult
+			err error
+		}
+		got, answered := withinLimit(ctx, 2*stopNowWait, func(ctx context.Context) stopped {
+			r, err := panelGroupStopNow(ctx, c.cfg, stopNowWait, caller)
+			return stopped{r, err}
+		})
+		r, err := got.r, got.err
 		l := &out.Loops[c.i]
+		if !answered {
+			l.missed = true
+			continue
+		}
 		l.now, l.why, l.laneR, l.unended = r.CarriedOut == "now" || r.TurnEnded, r.Why, r.Lanes, r.Why == configChangedReason && !r.TurnEnded
 		l.ended, l.asked = r.TurnEnded, r.TurnAsked
 		switch {

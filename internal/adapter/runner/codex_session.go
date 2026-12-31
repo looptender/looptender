@@ -3,6 +3,8 @@ package runner
 import (
 	"io"
 	"os"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 const codexSessionPrefix = 64 << 10
@@ -11,7 +13,7 @@ func (d Dir) LatestCodexSession() (string, error) {
 	if d.ResetPending() {
 		return "", nil
 	}
-	f, err := os.Open(d.path("stdout"))
+	f, err := snapshot.Open(d.path("stdout"))
 	if err != nil && !os.IsNotExist(err) {
 		return "", err
 	}

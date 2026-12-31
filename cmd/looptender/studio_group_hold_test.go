@@ -293,6 +293,7 @@ func TestEveryRefusalOfAHoldIsForeseenByTheGroupReview(t *testing.T) {
 		"binding_changed":                     "changed after the review; Details warn of it",
 		"observation_changed":                 "changed after the review; Details warn of it",
 		"registry_unavailable":                "the whole review is refused",
+		controlLockIssue:                      "says what to remove",
 		"control_or_registration_unavailable": "an error no review can foresee",
 		"local_staging_cleanup_unconfirmed":   "only after a local hold, which Studio never saves",
 		"incident_history_unavailable":        "not a refusal: the hold was saved",

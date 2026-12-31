@@ -58,7 +58,16 @@ A `tick` that cannot read a changed file as a configuration holds the loop too, 
 
 The configuration, the fallbacks file, the routes file, the prompt file and the handoff file must be regular files, or links to regular files. Anything else is refused at once, without waiting for it, so a configuration cannot be passed through a named pipe or a shell's `<(...)`. A configuration, fallbacks or handoff file over 4 MiB is treated as one that cannot be loaded, without being read; the prompt file has the same limit and a routes file has 1 MiB. The error says to put a regular file, or the right file, back.
 
-Looptender's own records, such as `control.json` and `state.json` in the state folder, are read the same way; those two may be up to 64 MiB. When `state.json` is not a regular file, `stop` and `pause` are still saved, in `control.json`, and no check goes on. When `control.json` itself is not a regular file, there is no place to save them: `stop` and `pause` say that nothing was saved and exit 1, `client stop` reports `control_unavailable`, and Stop All leaves that loop out. Looptender does not put a new file in its place, because the goal, the owner and the caps are in the old one. No check runs anything until you put the file back. A turn that is already running goes on, except with `stop --immediately` (also `client stop --immediately`): that still ends a headless agent's turn, from the note in `running-turns/`, and says so.
+Every file in a loop's state folder and its turn folders is opened the same way, also to append to it or to lock it, and a record may be up to 64 MiB. Something else in place of one never keeps a command waiting:
+
+- `state.json`: `stop` and `pause` are still saved, in `control.json`, and no check goes on.
+- `runs.jsonl` or the incident history: `stop` and `pause` are still saved, `stop --immediately` still carries the stop out, and the command says what could not be written and exits 1.
+- `control.json`: there is no place to save a stop or a pause. `stop` and `pause` say that nothing was saved and exit 1, `client stop` reports `control_unavailable`, and Stop All leaves that loop out. Looptender does not put a new file in its place, because the goal, the owner and the caps are in the old one. No check runs anything until you put the file back. A daemon that is running ends, and does not start again by itself when the file is back unless a service manager starts it: run `looptender start`.
+- `control.lock`: nothing is saved either, and `client stop` reports `control_lock_not_a_file`. Checks go on until a stop is saved. Remove it and run the command again; looptender makes a new one. The other lock files say the same.
+
+A turn that is already running goes on, except with `stop --immediately` (also `client stop --immediately`): that still ends a headless agent's turn from the note in `running-turns/`, and says so, also when `control.json`, a lock file or the turn's own records cannot be used. The one exception is `state.json`, because it says which route the turn is on: then the turn goes on until you put the file back or stop it where it runs.
+
+Stop All gives each loop five seconds to save its stop. A loop that has not answered by then is reported as not confirmed, and the others are still stopped.
 
 On Windows a pipe or a device is recognised after it is opened, by the type of the handle, before anything is read from it. Looptender's tests there cover a named pipe for the reader, not each command.
 
@@ -89,21 +98,26 @@ A route without a sandbox, or with a read-only one, is not checked unless the lo
 
 #### A state folder that was replaced
 
-Looptender compares the real path of a loop's state folder with the one it knows before every check, before a start, and before it saves a stop or a pause. It knows the folder from the record described above, which keeps its real path, or else from the loop registry. When the path in `state_dir` leads to another folder:
+Looptender compares the real path of a loop's state folder with the one it knows before every check, before a start, and before it saves a stop or a pause. It knows the folder from the loop registry, when the entry names the real path of the folder that `state_dir` leads to, or else from the record described above, which keeps its real path. When the path in `state_dir` leads to another folder:
 
 - No check runs, also when the configuration is unchanged. A daemon keeps waiting and goes on by itself once the path leads to the loop's own folder again, if the loop is not held.
 - `start`, `service install` and a daemon that starts refuse.
 - If the loop's own folder is still at its real path, a stop, a pause and the hold for you are saved there. Otherwise nothing is saved, no turn is ended, and `stop`, `pause` and `status` exit 1 and say where the path leads. While you are away, Looptender sends one notice through its own paired Telegram channel.
 - Nothing is written to the folder the path leads to, because it may be another loop's.
 
-To go on, put the loop's own folder back at that path, then resume if the loop is held.
+- When the loop's own folder is not known and you are not away, no notice is sent. `status` says why the loop does not run.
 
-A link as `state_dir` itself is accepted only when the loop registry has the folder it leads to and the configuration has no record, or when a record already has its real path. Otherwise the loop runs nothing and saves nothing. What ends that depends on where the configuration is:
+To go on, put the loop's own folder back at that path, then resume if the loop is held. If the folder that is there now is the loop's own, because you moved it or `state_dir` is a link, register it again. `stop`, `pause` and `status` print these commands with the loop's own ID and paths:
 
-- Outside the folders the agent may write: name the folder itself in `state_dir`, or register the loop with `looptender registry add -c <file>`.
-- In a folder the agent may write, where Looptender keeps a record of it: remove the link and move the folder to that path. Or name the folder itself in `state_dir`, which counts as a change, then run the `looptender config move` command that `doctor` prints and start the loop from the copy. Registering the loop does not end it.
+```sh
+looptender registry remove --id ID
+looptender registry add -c /private/example-app/loop/looptender.yaml
+looptender resume -c /private/example-app/loop/looptender.yaml
+```
 
-A link higher up in the path is accepted when the registry has the same folder. A record made by an earlier build learns the real path at the loop's next check, and only when `state_dir` is a real folder that matches the registry. If you moved the folder yourself, name the new place in `state_dir` and start the loop again. If the loop is registered, also remove its old entry with `looptender registry remove` and add it again; until then checks run, but no real path is learned.
+If the configuration is on record, checks go on after that, but the next `start` still refuses it, because the agent may write the folder it is in. Move it with the `looptender config move` command that `doctor` prints, and start the loop from the copy.
+
+A link as `state_dir` itself is accepted when the loop registry has the real path of the folder it leads to, which is what `looptender registry add`, Studio and an approved handoff store, or when the record already has it. The record then learns it at the next check. An entry that names the link itself, as Studio's coordinator launch and an approved handoff stored it before, does not say which folder is the loop's own: such a loop runs nothing and saves nothing until it is registered again as above. A link higher up in the path is accepted when the registry has the same folder.
 
 On macOS and Linux a stop or a pause is written relative to the folder that was opened and compared, so a folder that is replaced at that moment does not receive it. On Windows it is written by path. A check does not have that protection: a folder replaced while a check is already running is seen at the next one.
 
