@@ -33,22 +33,22 @@ var ErrWindowUnknown = errors.New("native lanes: " + state.UsageLimitFileName + 
 var ErrDisabled = errors.New("native lanes: not enabled for this loop; a person runs `looptender lanes enable`")
 
 type Request struct {
-	RecordMoveSettings bool
-	StateDir           string
-	Loop               string
-	ID                 string
-	Route              string
-	Agent              config.Agent
-	Repo               string
-	Base               string
-	Branch             string
-	PromptFile         string
-	PromptText         string
-	SpentUntil         time.Time
-	AllowedRepos       []string
-	OwnFolders         bool
-	Agreement          prompt.WorkingAgreement
-	Bounds             config.LaneBounds
+	MoveRoutes   *config.Fallbacks
+	StateDir     string
+	Loop         string
+	ID           string
+	Route        string
+	Agent        config.Agent
+	Repo         string
+	Base         string
+	Branch       string
+	PromptFile   string
+	PromptText   string
+	SpentUntil   time.Time
+	AllowedRepos []string
+	OwnFolders   bool
+	Agreement    prompt.WorkingAgreement
+	Bounds       config.LaneBounds
 }
 
 var ErrMetered = errors.New("native lanes: a lane does not run on a metered route; its spend would not count against the loop's ceilings")
@@ -213,7 +213,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 		getenv = os.Getenv
 	}
 	lane.SessionHome = SessionHomeOf(r.Agent, getenv)
-	if r.RecordMoveSettings && lane.SessionHome != SessionHomeEnvironment {
+	if r.MoveRoutes.MovesNativeLanes() && lane.SessionHome != SessionHomeEnvironment {
 		lane.MoveSettings = moveSettings(agent)
 	}
 	err = update(r.StateDir, func(f *File) (bool, error) {

@@ -410,6 +410,7 @@ type Started struct {
 }
 
 type StartDeps struct {
+	MoveRoutes *config.Fallbacks
 	Deps
 	Admitted     func() bool
 	SpentUntil   func(route string) (time.Time, error)
@@ -521,7 +522,7 @@ func StartRequested(ctx context.Context, stateDir, loop string, resolve Resolver
 		if d.Bounds != nil {
 			bounds = d.Bounds()
 		}
-		lane, err := Spawn(ctx, Request{StateDir: stateDir, Loop: loop, ID: req.ID, Route: req.Route, Agent: agent,
+		lane, err := Spawn(ctx, Request{MoveRoutes: d.MoveRoutes, StateDir: stateDir, Loop: loop, ID: req.ID, Route: req.Route, Agent: agent,
 			Repo: req.Repo, Base: req.Base, Branch: req.Branch, PromptText: req.Prompt, SpentUntil: spentUntil, OwnFolders: d.OwnFolders, Agreement: agreement, Bounds: bounds}, deps)
 		switch {
 		case lane.ID != "":

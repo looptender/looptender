@@ -22,6 +22,7 @@ func (t *tick) startRequestedLanes(ctx context.Context) {
 		return
 	}
 	results, err := nativelane.StartRequested(ctx, t.loop.StateDir, t.loop.Name, nativelane.RouteResolver(t.cfg), nativelane.StartDeps{
+		MoveRoutes:   t.cfg.FallbackSet,
 		Deps:         nativelane.Deps{Now: func() time.Time { return t.now }, Git: nativelane.RunGit, Start: nativelane.StartHeadless},
 		Admitted:     func() bool { return LaneStartAdmitted() && t.controlAdmitsLanes() && t.claimAdmitsLanes() },
 		SpentUntil:   func(route string) (time.Time, error) { return nativelane.SpentUntil(t.loop.StateDir, route, t.now) },

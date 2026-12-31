@@ -910,6 +910,7 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 		return studioWorkRefused(err.Error())
 	}
 	lane, err := nativelane.Spawn(ctx, nativelane.Request{
+		MoveRoutes: cfg.FallbackSet,
 		StateDir:   rv.stateDir,
 		Loop:       rv.loopName,
 		ID:         rv.id,

@@ -28,7 +28,7 @@ func moveFixture(t *testing.T) (File, Lane, config.Agent, Request, time.Time) {
 		t.Fatal(err)
 	}
 	r := spawnRequest(t, dir, "docs")
-	r.RecordMoveSettings = true
+	r.MoveRoutes = &config.Fallbacks{Candidates: []config.Candidate{{ID: "second", Lanes: config.LanesSame, Agent: config.Agent{Adapter: "claude", Claude: &config.Claude{Model: "second"}}}}}
 	r.Agent.Claude.Model = "first"
 	r.Agent.Claude.Effort = "medium"
 	r.Agent.Claude.PermissionMode = "acceptEdits"
@@ -547,5 +547,33 @@ func TestSecondMoveRequiresNewFailedTurn(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+	}
+}
+
+func TestOnlyAnEnabledMoveStepChangesTheSpawnRecord(t *testing.T) {
+	for _, tc := range []struct {
+		name, setting string
+		disabled      bool
+		want          int
+	}{
+		{"default", "", false, 2}, {"off", config.LanesStay, false, 2}, {"disabled", config.LanesSame, true, 2}, {"enabled", config.LanesSame, false, 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := Enable(dir, 1, 2, "claude-code"); err != nil {
+				t.Fatal(err)
+			}
+			r := spawnRequest(t, dir, "docs")
+			r.MoveRoutes = &config.Fallbacks{Candidates: []config.Candidate{{ID: "small", Lanes: tc.setting, Disabled: tc.disabled, Agent: config.Agent{Adapter: "claude", Claude: &config.Claude{Model: "small"}}}}}
+			d := (&fakeSpawn{}).deps(time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC))
+			d.Getenv = func(string) string { return "" }
+			if _, err := Spawn(context.Background(), r, d); err != nil {
+				t.Fatal(err)
+			}
+			f, _, err := Load(dir)
+			if err != nil || f.Version != tc.want || (f.Lanes[0].MoveSettings != "") != (tc.want == 4) {
+				t.Fatalf("record %+v %v", f, err)
+			}
+		})
 	}
 }
