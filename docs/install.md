@@ -29,10 +29,10 @@ go install github.com/looptender/looptender/cmd/looptender@v0.6.0
 The Go command above installs the released v0.6.0 source as `looptender`; `@main` installs the current source the same way, and `@latest` selects the newest tagged release. v0.3.0 and later declare the module path `github.com/looptender/looptender`; v0.2.0 and earlier declared `github.com/connorburgess/keepgoing-agents`, which this command does not install.
 
 **Before using `@main` with existing loops**, stop supervision and back up
-each loop’s state directory and the accounts directory. v0.6.0 and later
-write state format 12 to remember how many stall nudges it skipped for
-queued input and when it last skipped one. A running format 12 daemon
-refuses to adopt v0.5.0 (format 11). To [roll back](operations.md#upgrading-and-rolling-back),
+each loop’s state directory and the accounts directory. `main` declares
+state format 13, because v0.6.0 (format 12) ignores
+[account holds](operations.md#a-plan-or-billing-refusal-holds-one-account).
+A running daemon refuses to adopt a build with a lower format. To [roll back](operations.md#upgrading-and-rolling-back),
 stop supervision and record any holds and sends since the backup. Restore
 the matching backups and the older executable. The backup omits later
 sends and holds. Reapply those holds and verify the remaining send
