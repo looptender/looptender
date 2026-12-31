@@ -124,6 +124,10 @@ Version 4 of `native-lanes/lanes.json` adds five optional fields.
   The reader requires one session and one terminal failure. For an unfamiliar
   `seven_day_` window the suffix counts as a family only when it occurs in
   the failed model name. Other unfamiliar windows cover the failed model.
+  A Claude result without a named rejected window holds the whole login.
+  A result with `is_error: true` can have subtype `success`. The terminal
+  reason `api_error` and stop reason `stop_sequence` do not identify a
+  cause. All reported causes must agree on a usage limit.
   A blocked window alone cannot turn an unknown or network error into a move.
 - `pendingMove` binds that failure to a step and its settings before the
   handoff is archived. Recovery checks the same turn, step, settings,

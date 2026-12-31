@@ -49,7 +49,7 @@ func TestNativeLaneUsesCoordinatorOrderAndSkipsLimitedModels(t *testing.T) {
 		t.Errorf("coordinator limit: %q", step.ID)
 	}
 	f := nativelane.File{Lanes: []nativelane.Lane{{Route: "third", Limit: &nativelane.Limit{}, SettledAt: &now}}}
-	limited, ok := x.limitedLaneModels(f, []state.UsageLimit{{Target: "fourth", MoveModel: "fourth", ResetsAt: now.Add(time.Hour)}})
+	limited, ok := x.limitedLaneModels(f, []state.UsageLimit{{Target: "fourth", MoveModel: "fourth", Window: decide.LimitWindow{Key: "seven_day_fourth"}, ResetsAt: now.Add(time.Hour)}})
 	if !ok {
 		t.Fatal("model limit held whole login")
 	}

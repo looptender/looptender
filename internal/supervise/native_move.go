@@ -26,7 +26,7 @@ func (t tick) nativeLaneStep(l nativelane.Lane, observedTarget string, coordinat
 	}
 	current, observed := t.routeAgent(observedTarget)
 	if (coordinator.State == decide.Error || coordinator.IdleUsageLimit) && (!observed || nativelane.MoveLogin(current) == nativelane.MoveLogin(from)) {
-		if coordinator.LimitWindow.AllModels() {
+		if coordinator.LimitWindow.AllModels() || from.Adapter == "claude" && coordinator.LimitWindow.Key == "" && coordinator.LimitWindow.Reason == "" {
 			return config.Candidate{}, false
 		}
 		scope := nativelane.WindowLimit(coordinator.LimitWindow, current.Model())
