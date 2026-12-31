@@ -383,7 +383,10 @@ func TestNewThreadCap(t *testing.T) {
 	t.Run("no other fallback: a person is asked", func(t *testing.T) {
 		w, p, f := newThreadWorld(t)
 		w.cfg.Loop.Limits.MaxNewThreads = 1
-		delete(w.probeOK, "codex-main")
+		for i := range w.cfg.FallbackSet.Candidates {
+			c := &w.cfg.FallbackSet.Candidates[i]
+			c.Disabled = c.Disabled || c.ID == "codex-main"
+		}
 		w.cfg.FallbackSet.Redundancy.MinHealthy = 1
 		state.Save(w.dir, state.File{NewThreadsCreated: 1})
 		res := mustThreadTick(t, w, f, t0)

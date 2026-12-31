@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -263,6 +264,26 @@ func (a *Adapter) scanLane(ctx context.Context, id string) (Cursor, bool) {
 }
 
 func (a *Adapter) InspectLane(ctx context.Context, id string) decide.LaneFacts {
+	return a.inspectLane(ctx, id, nil)
+}
+
+func (a *Adapter) InspectParkedLane(ctx context.Context, id string, released bool) (decide.LaneFacts, adapter.OwnRetry, error) {
+	var own adapter.OwnRetry
+	var failed error
+	f := a.inspectLane(ctx, id, func(queued int) bool {
+		if queued != 1 {
+			return queued == 0 && released
+		}
+		own, failed = a.readOwnRetry(ctx, id)
+		if errors.As(failed, new(adapter.ErrUnsupported)) {
+			failed = nil
+		}
+		return failed == nil && own.Only()
+	})
+	return f, own, failed
+}
+
+func (a *Adapter) inspectLane(ctx context.Context, id string, parked func(queued int) bool) decide.LaneFacts {
 	var f decide.LaneFacts
 	if !childIDPattern.MatchString(id) || id == a.cfg.Thread {
 		return f
@@ -294,7 +315,7 @@ func (a *Adapter) InspectLane(ctx context.Context, id string) decide.LaneFacts {
 	f.Queued = *t.Queued
 	f.Verified = true
 	f.Errored = t.Status == "error"
-	if !f.Errored || f.Queued > 0 {
+	if (!f.Errored || f.Queued > 0) && (parked == nil || !f.Errored && t.Status != "idle" || !parked(f.Queued)) {
 		return f
 	}
 	pending, unknown := a.childPending(ctx, id)
@@ -314,8 +335,9 @@ func (a *Adapter) InspectLane(ctx context.Context, id string) decide.LaneFacts {
 	if !ok {
 		return f
 	}
-	f.ClassKnown, f.Class, f.ResetsAt, f.Window = true, decide.ErrUnknown, c.ResetsAt, c.Window
-	sig := signals{class: decide.ErrUnknown, ok: true, blocked: c.Blocked, resetsAt: c.ResetsAt, lastEventAt: c.LastEventAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey}
+	blocked, resetsAt, window := c.limitReading()
+	f.ClassKnown, f.Class, f.ResetsAt, f.Window = true, decide.ErrUnknown, resetsAt, window
+	sig := signals{class: decide.ErrUnknown, ok: true, blocked: blocked, resetsAt: resetsAt, lastEventAt: c.LastEventAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey}
 	if c.Error != nil {
 		sig.hasError, sig.class, sig.willRetry, sig.retryAt = true, c.Error.Class, c.Error.WillRetry, c.Error.At
 		f.Class = c.Error.Class

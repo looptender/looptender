@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -192,7 +191,7 @@ func studioAtLimitOf(a *atLimitFacts, sw *studioSwitching, identifiers bool) *st
 		return nil
 	}
 	facts := a.facts
-	facts.Router = sw != nil && sw.On && a.claudeDir != "" && slices.Contains(sw.pointed, a.claudeDir)
+	facts.Router = atLimitRouted(a, sw)
 	r := decide.NextAtLimit(facts)
 	out := &studioAtLimit{Kind: string(r.Kind), Why: r.Why, OtherProvider: r.OtherProvider, NewConversation: r.NewConversation, Early: r.Early, EarlyAt: r.EarlyAt, Router: r.Router}
 	var detail []string

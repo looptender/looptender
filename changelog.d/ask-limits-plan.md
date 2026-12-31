@@ -1,0 +1,1 @@
+- Ask answers "what are our fallbacks?" from the record `looptender limits plan` prints, through a new read-only tool, starting with the coordinators that have something to fix. The BB plugin's skill tells a coordinator to answer the same question from the command, and to change only its own loop. Offline fixtures only.
