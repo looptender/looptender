@@ -584,12 +584,14 @@ gets the one the coordinator has now, but never more than the list it replaces
 allowed (the lowest in the list when it is new; the same for lanes). The same
 model on the same account and kind is the same step and keeps its permission,
 also when its effort changes. A new step is refused until a permission is chosen
-when a step that may only read leaves the list. `text` says when that is lower than now. More is
+when a step that may only read, or may not use every tool, leaves the list. `text` says when that is lower than now. More is
 saved only with `permission`, which also covers that step's lanes, and `text`
 says so. `network` (true or false, headless Codex only) and `folders`
 (`coordinator` or `none`, headless only) choose network access and extra folders
 for a step; left out, the same rule holds for them, and `text` says when a step
-gets less than the coordinator. Neither can be sent with `default: true`, and
+gets less than the coordinator. `text` also names the ones each headless step
+has, and `looptender limits set` as the place to change them, except with full
+permission, which includes both. Neither can be sent with `default: true`, and
 the setup read does not list them. `useDefault`
 is refused when the default list allows more than the coordinator has now or than
 its own list did. A new headless step gets the coordinator's `extra_args` except

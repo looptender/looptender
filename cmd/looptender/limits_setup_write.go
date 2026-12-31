@@ -639,16 +639,30 @@ func limitsRoutesHad(current *config.Routes, at int) string {
 }
 
 func (s *limitsSetup) defaultKeeps(i int, step limitsSetupStep, loops []*limitsLoopChange, change *limitsDefaultChange, old config.Route) string {
-	word := firstNonEmptyText(old.PermissionMode, config.DefaultNewThreadPermission)
+	word, less := firstNonEmptyText(old.PermissionMode, config.DefaultNewThreadPermission), []*limitsLoopChange{}
 	for _, c := range loops {
 		if kind, err := s.kind(c.cfg.Loop, step); err != nil || kind != limitsKindNew {
 			continue
 		}
 		if now := s.permissionNow(c); config.PermissionRank(now) > config.PermissionRank(word) {
-			change.notes = append(change.notes, fmt.Sprintf("Step %d gets %s, as the default list had. %s has %s now.", i+1, limitsPermissionSaid[word], limitsShortTitle(c.Title), limitsPermissionSaid[now]))
+			less = append(less, c)
 		}
 	}
+	s.saysDefaultLess(i+1, word, less, change)
 	return old.PermissionMode
+}
+
+func (s *limitsSetup) saysDefaultLess(n int, word string, less []*limitsLoopChange, change *limitsDefaultChange) {
+	said := false
+	for _, c := range less {
+		if c.follows {
+			said = true
+			c.own = append(c.own, fmt.Sprintf("Step %d gets %s, as the default list had. The coordinator has %s now.", n, limitsPermissionSaid[word], limitsPermissionSaid[s.permissionNow(c)]))
+		}
+	}
+	if len(less) > 0 && !said {
+		change.notes = append(change.notes, fmt.Sprintf("On the default list, step %d gets %s, as it had.", n, limitsPermissionSaid[word]))
+	}
 }
 
 func (s *limitsSetup) defaultPermission(i int, step limitsSetupStep, loops []*limitsLoopChange, change *limitsDefaultChange, had string, saved bool) (string, error) {
@@ -659,7 +673,7 @@ func (s *limitsSetup) defaultPermission(i int, step limitsSetupStep, loops []*li
 		}
 		return step.Permission, nil
 	}
-	word, name, lower := "", "", ""
+	word, name, less := "", "", []*limitsLoopChange{}
 	for _, c := range loops {
 		if kind, err := s.kind(c.cfg.Loop, step); err != nil || kind != limitsKindNew {
 			continue
@@ -673,17 +687,15 @@ func (s *limitsSetup) defaultPermission(i int, step limitsSetupStep, loops []*li
 		}
 		word, name = limitsLower(now, had), limitsShortTitle(c.Title)
 		if word != now {
-			lower = fmt.Sprintf("Step %d gets %s, as the default list had. %s has %s now.", i+1, limitsPermissionSaid[word], name, limitsPermissionSaid[now])
+			less = append(less, c)
 		}
 	}
-	if lower != "" {
-		change.notes = append(change.notes, lower)
-	}
+	s.saysDefaultLess(i+1, word, less, change)
 	if word == "" && saved && config.PermissionRank(had) > 0 {
 		word = had
 	}
 	if word == "" {
-		change.notes = append(change.notes, fmt.Sprintf("Step %d may only edit files, until you choose another permission for it.", i+1))
+		change.notes = append(change.notes, fmt.Sprintf("On the default list, step %d may only edit files, until you choose another permission for it.", i+1))
 		return limitsPermissionEdit, nil
 	}
 	if config.PermissionRank(word) > 0 {

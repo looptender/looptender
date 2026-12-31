@@ -91,9 +91,9 @@ review. You can also [ask for it in your own words](ask.md#setting-fallbacks-by-
   The default list follows the same rule. `--use-default` is refused when the
   default list allows more than the coordinator has now or than its own list
   did; give it those steps as a list of its own instead.
-- When a step that may only read (Claude Code `plan`, Codex `read-only`) leaves
-  the list, a new step is refused until you choose its permission, unless the
-  coordinator has that setting itself. A
+- When a step that may only read (Claude Code `plan`, Codex `read-only`) or may
+  not use every tool (`--disallowedTools`, `--tools`) leaves the list, a new step is refused until you choose its permission, unless the
+  coordinator has the same limit itself. A
   headless step with permission settings of its own that are none of the three
   keeps them. A permission that the step's own `extra_args` override is refused,
   and the argument is named. If the current one cannot be read, a step that needs it is
@@ -107,7 +107,7 @@ review. You can also [ask for it in your own words](ask.md#setting-fallbacks-by-
   lowest of what the coordinator has now and what the steps it replaces had; a
   step that was in the list keeps its own; without a list a step gets what the
   coordinator has. The review says when a step ends up with less than the
-  coordinator. `network=on|off` and `folders=coordinator|none` choose for one
+  coordinator, and which of the two each step has. `network=on|off` and `folders=coordinator|none` choose for one
   step. Settings in `extra_args` count too. The default list cannot hold either, and
   `--use-default` is refused when it would open more than its own list did.
 - A new headless step gets the coordinator's `extra_args`, except those that may

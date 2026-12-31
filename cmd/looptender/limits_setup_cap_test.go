@@ -250,3 +250,42 @@ func TestLimitsSetCommandNeverGivesAStepMoreThanTheList(t *testing.T) {
 		}
 	}
 }
+
+func TestLimitsReviewSaysTheDefaultsPermissionOnlyWhereItHolds(t *testing.T) {
+	const less = "Step 2 gets editing files only, as the default list had. The coordinator has full now."
+	for name, tt := range map[string]struct {
+		effort    string
+		followers []string
+	}{
+		"a step it had":      {"high", []string{"example-api", "example-site"}},
+		"nobody follows":     {"high", nil},
+		"the same as it had": {"medium", []string{"example-api"}},
+	} {
+		w := newLimitsTestWorld(t, limitsTestDefault)
+		w.permission = limitsPermissionFull
+		w.add(t, limitsTestLoop{name: "example-atlas", control: limitsOn()})
+		for _, f := range tt.followers {
+			w.add(t, limitsTestLoop{name: f, routes: limitsTestFollowsNew, control: limitsOn()})
+		}
+		r := limitsMustReview(t, w.setup(limitsSetupRequest{Default: true, Loops: []string{w.key("example-atlas")}, Steps: []limitsSetupStep{{Provider: "claude-code", Model: "claude-sonnet-5-5", Effort: "low"}, {Provider: "codex", Model: "gpt-5.3-codex", Effort: tt.effort}}}, "codex"))
+		p := r.preview()
+		notes := strings.Join(p.Notes, " ")
+		if strings.Contains(notes, "as the default list had") || strings.Contains(p.Loops[0].Text, less) || strings.Contains(notes, "On the default list, step 2 gets editing files only, as it had.") != (len(tt.followers) == 0) {
+			t.Errorf("%s: notes %q, row %q", name, p.Notes, p.Loops[0].Text)
+		}
+		for _, c := range p.Default.Loops {
+			if tt.effort == "high" && !strings.Contains(c.Text, less) {
+				t.Errorf("%s: %s = %q", name, c.Title, c.Text)
+			}
+		}
+		limitsTestSaved(t, r)
+		if x := w.reload(t, "example-atlas").FallbackSet.Candidates[1].BB; x.NewThreadPermission() != limitsPermissionFull {
+			t.Errorf("%s: example-atlas = %+v", name, x)
+		}
+		for _, f := range tt.followers {
+			if x := w.reload(t, f).FallbackSet.Candidates[1].BB; x.NewThreadPermission() != limitsPermissionEdit {
+				t.Errorf("%s: %s = %+v", name, f, x)
+			}
+		}
+	}
+}

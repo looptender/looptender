@@ -765,10 +765,10 @@ func TestLimitsSetupDefaultListAlone(t *testing.T) {
 	if !p.Can || p.Default.Text != "example-api and example-site follow this list." || len(p.Default.Loops) != 2 || len(p.Loops) != 0 || p.Lead != "Haiku 5.5 low, then Codex GPT-5.3-Codex high" {
 		t.Fatalf("preview = %+v, default %+v", p, p.Default)
 	}
-	if c := p.Default.Loops[0]; c.Change != limitsChanged || c.Before != "Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium" || c.Text != "Had Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium." || len(c.Changes) != 0 {
+	if c := p.Default.Loops[0]; c.Change != limitsChanged || c.Before != "Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium" || c.Text != "Had Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium. Step 2 gets editing files only, as the default list had. The coordinator has full now." || len(c.Changes) != 0 {
 		t.Fatalf("follower = %+v %q %q", c.Change, c.Before, c.Text)
 	}
-	if len(p.Allows) != 1 || !strings.Contains(p.Default.Text+strings.Join(p.Notes, " "), "Step 2 gets editing files only, as the default list had. example-site has full now.") {
+	if len(p.Allows) != 1 || strings.Contains(strings.Join(p.Notes, " "), "has full now") || !strings.Contains(p.Default.Loops[0].Text, "Step 2 gets editing files only, as the default list had. The coordinator has full now.") || !strings.Contains(p.Default.Loops[1].Text, "Step 2 gets editing files only, as the default list had. The coordinator has full now.") {
 		t.Fatalf("allows = %+v, notes %q, text %q", p.Allows, p.Notes, p.Default.Text)
 	}
 	if got, ok := r.save("test"); !ok || len(got) != 1 || got[0].Outcome != limitsSaved {

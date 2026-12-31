@@ -571,6 +571,9 @@ func (s *limitsSetup) defaultAllowsMore(c *limitsLoopChange, list []config.Candi
 		if len(old) == 0 {
 			continue
 		}
+		if slices.ContainsFunc(old, func(o config.Candidate) bool { return !limitsKeepsToolLimits(o.Agent, x.Agent) }) {
+			return fmt.Sprintf("Step %d of the default list may use tools that its own list did not allow. Give it these steps as a list of its own, and choose the permission there.", i+1)
+		}
 		word := limitsPermissionWord(x.Agent)
 		if had.unread || word == "" && had.step != "" {
 			return fmt.Sprintf("Step %d of the default list has a permission that cannot be compared with its own list. Give it these steps as a list of its own, and choose the permission there.", i+1)
@@ -893,6 +896,9 @@ func (s *limitsSetup) headlessAgent(cfg *config.Config, step limitsSetupStep, ac
 		if a, err = initAgent(adapter, "", "", step.Model, workdir, s.lookPath); err != nil {
 			return a, fmt.Errorf("the %s command was not found on this device. Install it here, or choose another provider", studioProviderName(step.Provider))
 		}
+		if a.Claude != nil {
+			a.Claude.Effort = step.Effort
+		}
 		a.Group = ""
 	}
 	if account != nil {
@@ -1036,6 +1042,9 @@ func (s *limitsSetup) describe(c *limitsLoopChange, list []config.Candidate, ste
 	}
 	runs := ""
 	for i, x := range list {
+		if limitsKind(x.Agent, l.Agent) == limitsKindHeadless {
+			c.saysReach(step(i)+1, x.Agent)
+		}
 		if x.Disabled {
 			continue
 		}

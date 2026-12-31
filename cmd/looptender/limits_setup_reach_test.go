@@ -49,11 +49,11 @@ func TestLimitsSetupNeverGivesAStepMoreNetworkOrFoldersThanItsList(t *testing.T)
 		says       []string
 		never      string
 	}{
-		"no list takes what the coordinator has": {limitsTestCodexWith(limitsTestOpen), "", added, true, []string{"/example/notes", "/example/briefs"}, nil, "extra folders"},
+		"no list takes what the coordinator has": {limitsTestCodexWith(limitsTestOpen), "", added, true, []string{"/example/notes", "/example/briefs"}, nil, "Step 1 gets"},
 		"a list without them": {limitsTestCodexWith(limitsTestOpen), limitsTestCodexSteps(ww), added, false, nil,
 			[]string{"Step 1 gets no network access, as in the list it had. The coordinator has it now.", "Step 1 gets none of the coordinator's extra folders, as in the list it had."}, ""},
 		"the lowest of the list": {limitsTestCodexWith(limitsTestOpen), limitsTestCodexSteps(ww+", network_access: true, writable_roots: [/example/notes, /example/briefs]", ww+", network_access: true, writable_roots: [/example/notes/today]"), added, true, []string{"/example/notes/today"},
-			[]string{"Step 1 gets none of the coordinator's extra folders"}, "network"},
+			[]string{"Step 1 gets none of the coordinator's extra folders"}, "gets no network"},
 		"never more than the coordinator": {limitsTestCodexHeadless, limitsTestCodexSteps(ww + ", network_access: true, writable_roots: [/example/notes]"), added, false, nil, nil, "network"},
 		"chosen by a person": {limitsTestCodexWith(limitsTestOpen), limitsTestCodexSteps(ww), pick(&yes, limitsFoldersCoordinator), true, []string{"/example/notes", "/example/briefs"},
 			[]string{"Step 1 gets network access, more than the list it had allowed.", "Step 1 gets the coordinator's extra folders, more than the list it had allowed."}, ""},
@@ -107,7 +107,7 @@ func TestLimitsSetupClaudeFoldersFollowTheSameRule(t *testing.T) {
 		"no list":           {"", haiku, []string{"/example/notes", "/example/briefs", "/example/plans"}, ""},
 		"a list with none":  {old(""), haiku, nil, "Step 1 gets none of the coordinator's extra folders, as in the list it had."},
 		"a list with one":   {old(", extra_args: [--add-dir, /example/briefs]"), haiku, []string{"/example/briefs"}, "Step 1 gets 1 of the coordinator's 3 extra folders, as in the list it had."},
-		"on another one":    {"", codex, []string{"/example/notes", "/example/briefs", "/example/plans"}, "Step 1 gets no network access, unless you choose it for that step."},
+		"on another one":    {"", codex, []string{"/example/notes", "/example/briefs", "/example/plans"}, "Step 1 gets no network access."},
 		"another, with one": {old(", extra_args: [--add-dir, /example/briefs]"), codex, []string{"/example/briefs"}, "Step 1 gets 1 of the coordinator's 3 extra folders"},
 	} {
 		w := newLimitsTestWorld(t, limitsTestDefault)
@@ -516,6 +516,7 @@ func TestLimitsReviewShowsAnEffortOfAHeadlessCodexStep(t *testing.T) {
 		"none before":     {limitsTestCodexHeadless, "sandbox: workspace-write", limitsSetupRequest{Steps: step}},
 		"another before":  {limitsTestCodexHeadless, "sandbox: workspace-write, extra_args: [-c, model_reasoning_effort=low]", limitsSetupRequest{Steps: step}},
 		"one change":      {limitsTestCodexHeadless, "sandbox: workspace-write", limitsSetupRequest{Change: &limitsSetupChange{Op: limitsAddLast, Steps: step}}},
+		"other arguments": {limitsTestCodexHeadless, "sandbox: workspace-write, extra_args: [--search]", limitsSetupRequest{Steps: step}},
 		"another program": {limitsTestClaudeHeadless, "sandbox: workspace-write", limitsSetupRequest{Steps: step}},
 		"no sandbox":      {limitsTestCodexHeadless, "account: \"\"", limitsSetupRequest{Steps: step}},
 	} {
@@ -526,5 +527,115 @@ func TestLimitsReviewShowsAnEffortOfAHeadlessCodexStep(t *testing.T) {
 		if c.Change != limitsChanged || c.Before == c.After || !strings.HasSuffix(c.After, " high") {
 			t.Errorf("%s: %s, before %q, after %q, changes %q, text %q", name, c.Change, c.Before, c.After, c.Changes, c.Text)
 		}
+	}
+}
+
+func TestLimitsReviewSaysWhatAHeadlessStepReaches(t *testing.T) {
+	const command = "looptender limits set"
+	open := "sandbox: workspace-write, network_access: true, writable_roots: [/example/notes, /example/briefs]"
+	for name, tt := range map[string]struct{ agent, own, want string }{
+		"kept as it was":        {limitsTestCodexHeadless, limitsTestCodexSteps(open), "Step 1 has network access and 2 extra folders. Change that with looptender limits set."},
+		"the coordinator's own": {limitsTestCodexWith(limitsTestOpen), "", "Step 1 has network access and 2 extra folders. Change that with looptender limits set."},
+		"only a folder":         {limitsTestCodexHeadless, limitsTestCodexSteps("sandbox: workspace-write, writable_roots: [/example/notes]"), "Step 1 has 1 extra folder. Change that with looptender limits set."},
+		"less than it":          {limitsTestCodexWith(limitsTestOpen), limitsTestCodexSteps("sandbox: workspace-write"), "Change network access and extra folders of step 1 with looptender limits set."},
+		"beside Claude Code":    {limitsTestClaudeHeadless, limitsTestCodexSteps("sandbox: workspace-write, network_access: true"), "Step 1 has network access. Change that with looptender limits set."},
+		"neither":               {limitsTestCodexHeadless, limitsTestCodexSteps("sandbox: workspace-write"), ""},
+		"full permission":       {limitsTestCodexHeadless, limitsTestCodexSteps("sandbox: danger-full-access"), ""},
+	} {
+		w := newLimitsTestWorld(t, limitsTestDefault)
+		w.add(t, limitsTestLoop{name: "example-cedar", agent: tt.agent, own: tt.own, control: limitsOn()})
+		steps := []limitsSetupStep{{Provider: "codex", Model: "gpt-5.0-codex"}, {Provider: "codex", Model: "gpt-6.3-astra", Off: true}}
+		if name == "less than it" || name == "beside Claude Code" {
+			steps[0].Model = "gpt-5.1-codex"
+		}
+		c := limitsMustReview(t, w.setup(limitsSetupRequest{Loops: []string{w.key("example-cedar")}, Steps: steps[:1]}, "claude", "codex")).preview().Loops[0]
+		if c.Change == limitsRefused || strings.Count(c.Text, command) != min(len(tt.want), 1) || !strings.Contains(c.Text, tt.want) {
+			t.Errorf("%s: %s %q", name, c.Change, c.Text)
+		}
+		if name != "the coordinator's own" {
+			continue
+		}
+		c = limitsMustReview(t, w.setup(limitsSetupRequest{Loops: []string{w.key("example-cedar")}, Steps: steps}, "codex")).preview().Loops[0]
+		if !strings.Contains(c.Text, "Step 2 has network access and 2 extra folders.") {
+			t.Errorf("a step that is off: %q", c.Text)
+		}
+	}
+	w := newLimitsTestWorld(t, "version: 1\nroutes:\n  - {id: codex-new, provider: codex, model: gpt-5.1-codex, group: codex-a, enter: headless}\n")
+	w.add(t, limitsTestLoop{name: "example-follows", agent: limitsTestCodexWith(limitsTestOpen), routes: "  routes: standard\n", control: limitsOn()})
+	d := limitsMustReview(t, w.setup(limitsSetupRequest{Default: true, Steps: []limitsSetupStep{{Provider: "codex", Model: "gpt-5.1-codex", Effort: "high"}}}, "codex")).preview().Default
+	if len(d.Loops) != 1 || !strings.Contains(d.Loops[0].Text, "Step 1 has network access and 2 extra folders. Change that with looptender limits set.") {
+		t.Fatalf("a follower of the default list = %+v", d.Loops[0])
+	}
+}
+
+func TestLimitsSetupSavesTheEffortOfAHeadlessClaudeStep(t *testing.T) {
+	for name, tt := range map[string]struct{ agent, kind string }{
+		"headless Claude Code": {limitsTestClaudeHeadless, ""},
+		"headless Codex":       {limitsTestCodexHeadless, ""},
+		"BB":                   {"", limitsKindHeadless},
+	} {
+		w := newLimitsTestWorld(t, limitsTestDefault)
+		w.permission = limitsPermissionEdit
+		w.add(t, limitsTestLoop{name: "example-cedar", agent: tt.agent, control: limitsOn(), extra: map[bool]string{true: "  progress:\n    repositories: [" + w.project + "]\n"}[tt.agent == ""]})
+		r := limitsMustReview(t, w.setup(limitsSetupRequest{Loops: []string{w.key("example-cedar")}, Steps: []limitsSetupStep{{Provider: "claude-code", Model: "claude-haiku-5-5", Effort: "low", Kind: tt.kind}}}, "claude", "codex"))
+		if p := r.preview(); p.Loops[0].After != "Haiku 5.5 low" || p.Steps[0].Effort != "low" {
+			t.Errorf("%s: after %q, row %+v, text %q", name, p.Loops[0].After, p.Steps, p.Loops[0].Text)
+			continue
+		}
+		limitsTestSaved(t, r)
+		if x := w.reload(t, "example-cedar").FallbackSet.Candidates[0]; x.Claude == nil || x.Claude.Effort != "low" {
+			t.Errorf("%s: saved %+v", name, x.Claude)
+		}
+	}
+}
+
+func TestLimitsSetupAsksWhenAStepWithFewerToolsLeaves(t *testing.T) {
+	const why = "a step that leaves the list may not use every tool, so choose a permission for this step"
+	full := strings.Replace(limitsTestClaudeHeadless, "acceptEdits", "bypassPermissions", 1)
+	sonnet := func(args string) string {
+		list := limitsTestHeadlessSteps[:strings.Index(limitsTestHeadlessSteps, "  - id: codex-headless")]
+		return strings.Replace(list, "permission_mode: acceptEdits", "permission_mode: bypassPermissions, extra_args: ["+args+"]", 1)
+	}
+	haiku := limitsSetupStep{Provider: "claude-code", Model: "claude-haiku-5-5", Effort: "low"}
+	kept := limitsSetupStep{Provider: "claude-code", Model: "claude-sonnet-5-5", Effort: "high"}
+	picked := haiku
+	picked.Permission = limitsPermissionFull
+	for name, tt := range map[string]struct {
+		own, list string
+		steps     []limitsSetupStep
+		agent     bool
+		want      string
+	}{
+		"a ban":                  {"", "--disallowedTools, Bash, WebFetch", []limitsSetupStep{haiku}, false, why},
+		"the other spelling":     {"", "\"--disallowed-tools=Bash\"", []limitsSetupStep{haiku}, false, why},
+		"only some tools":        {"", "--tools, Read", []limitsSetupStep{haiku}, false, why},
+		"some tools, joined":     {"", "\"--tools=Read,Grep\"", []limitsSetupStep{haiku}, false, why},
+		"an agent":               {"", "--disallowedTools, Bash", []limitsSetupStep{haiku}, true, why},
+		"an agent that picks":    {"", "--disallowedTools, Bash", []limitsSetupStep{picked}, true, "only a person can allow"},
+		"a person picks":         {"", "--disallowedTools, Bash", []limitsSetupStep{picked}, false, ""},
+		"the step stays":         {"", "--disallowedTools, Bash", []limitsSetupStep{kept, haiku}, false, ""},
+		"the coordinator has it": {"[--disallowedTools, \"WebFetch,Bash\"]", "--disallowedTools, Bash, WebFetch", []limitsSetupStep{haiku}, false, ""},
+		"it has part of it":      {"[--disallowedTools, Bash]", "--disallowedTools, Bash, WebFetch", []limitsSetupStep{haiku}, false, why},
+		"it has fewer tools":     {"[--tools, Read]", "\"--tools=Read,Grep\"", []limitsSetupStep{haiku}, false, ""},
+		"it has more tools":      {"[--tools, \"Read,Bash\"]", "--tools, Read", []limitsSetupStep{haiku}, false, why},
+	} {
+		agent := full
+		if tt.own != "" {
+			agent += "    extra_args: " + tt.own + "\n"
+		}
+		w := newLimitsTestWorld(t, limitsTestDefault)
+		w.add(t, limitsTestLoop{name: "example-cedar", agent: agent, own: sonnet(tt.list), control: limitsOn()})
+		s := w.setup(limitsSetupRequest{Loops: []string{w.key("example-cedar")}, Steps: tt.steps}, "claude", "codex")
+		if tt.agent {
+			s.within = w.stateDir("example-cedar")
+		}
+		if c := limitsMustReview(t, s).preview().Loops[0]; (c.Change == limitsRefused) != (tt.want != "") || !strings.Contains(c.Text, tt.want) {
+			t.Errorf("%s: %s %q", name, c.Change, c.Text)
+		}
+	}
+	w := newLimitsTestWorld(t, "version: 1\nroutes:\n  - {id: haiku-low, provider: claude-code, model: claude-haiku-5-5, effort: low, group: claude-haiku, enter: headless}\n")
+	w.add(t, limitsTestLoop{name: "example-cedar", agent: full, own: sonnet("--disallowedTools, Bash"), control: limitsOn()})
+	if c := limitsMustReview(t, w.setup(limitsSetupRequest{UseDefault: true, Loops: []string{w.key("example-cedar")}}, "claude", "codex")).preview().Loops[0]; c.Change != limitsRefused || !strings.Contains(c.Text, "may use tools that its own list did not allow") {
+		t.Errorf("default list: %s %q", c.Change, c.Text)
 	}
 }
