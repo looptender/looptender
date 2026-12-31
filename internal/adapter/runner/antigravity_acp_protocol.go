@@ -21,6 +21,7 @@ const (
 	antigravityACPConfigLimit      = 64
 	antigravityACPQuotaUpdateLimit = 256
 	acpIgnoredNotificationLimit    = 256
+	acpUnknownUpdateLimit          = 16384
 	acpSessionNotFoundCode         = -32002
 )
 
@@ -30,19 +31,21 @@ type AntigravityACPSettings struct {
 }
 
 type AntigravityACPOutcome struct {
-	SessionID       string
-	NeedsUser       bool
-	TurnReturned    bool
-	Failed          bool
-	Refused         bool
-	Model           string
-	ModelBlocked    bool
-	PromptError     bool
-	ErrorCode       int
-	QuotaExceeded   bool
-	QuotaResetsAt   time.Time
-	AuthRequired    bool
-	SessionNotFound bool
+	SessionID                  string
+	NeedsUser                  bool
+	TurnReturned               bool
+	Failed                     bool
+	Refused                    bool
+	Model                      string
+	ModelBlocked               bool
+	PromptError                bool
+	ErrorCode                  int
+	QuotaExceeded              bool
+	QuotaResetsAt              time.Time
+	AuthRequired               bool
+	SessionNotFound            bool
+	NoSessionCapability        bool
+	UnsupportedProtocolVersion bool
 }
 
 type AntigravityACPGate struct {
@@ -60,6 +63,7 @@ type AntigravityACPGate struct {
 	ignored      int
 	generic      bool
 	loadOnly     bool
+	unknown      int
 }
 
 func NewGenericACPGate(saved string) (*AntigravityACPGate, error) {
@@ -344,6 +348,8 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 					}
 				}
 			}
+		} else if ok, code := acpErrorCode(fields["error"]); ok && code == acpAuthRequiredCode && len(g.permissions) == 0 && g.phase != "cancelling" {
+			g.out.AuthRequired = true
 		} else if g.phase == "prompting" && len(g.permissions) == 0 {
 			g.out.PromptError, g.out.ErrorCode = acpErrorCode(fields["error"])
 			if g.quota && g.out.PromptError && g.out.ErrorCode == acpQuotaExceededCode {
@@ -366,7 +372,11 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 	switch g.phase {
 	case "initializing":
 		var version int
-		if json.Unmarshal(payload["protocolVersion"], &version) != nil || version != 1 {
+		if json.Unmarshal(payload["protocolVersion"], &version) != nil {
+			return nil, g.fail()
+		}
+		if version != 1 {
+			g.out.UnsupportedProtocolVersion = true
 			return nil, g.fail()
 		}
 		capabilities, err := cursorObject(payload["agentCapabilities"])
@@ -384,6 +394,7 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		}
 		g.loadOnly = g.generic && !resume && string(capabilities["loadSession"]) == "true"
 		if !resume && !g.loadOnly {
+			g.out.NoSessionCapability = true
 			return nil, g.fail()
 		}
 		_, err = cursorObject(capabilities["quota"])
@@ -523,7 +534,11 @@ func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id
 		case "user_message_chunk", "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan", "available_commands_update", "current_mode_update", "config_option_update", "session_info_update", "usage_update":
 			return nil, nil
 		default:
-			return nil, g.fail()
+			if !acpIdentifier(kind) || g.unknown >= acpUnknownUpdateLimit {
+				return nil, g.fail()
+			}
+			g.unknown++
+			return nil, nil
 		}
 	case "session/request_permission":
 		if g.phase != "prompting" && g.phase != "cancelling" {

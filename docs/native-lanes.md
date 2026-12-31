@@ -43,6 +43,9 @@ Lanes for loop example-coordinator
                   For a recommendation, run looptender lanes codex-profile --coordinator -c CONFIG
   Routes          primary (codex, example-model)
   Sandbox         workspace-write, network as each route's Codex configuration sets it
+  Network         where a route's configuration turns it on, lanes can reach any network address
+                  and may reach the local services of your user on this computer, including this account's
+                  stored logins and Looptender's own router
   A lane writes   its worktree; its handoff folder; temporary folders (/tmp, $TMPDIR);
                   and any writable folders your own Codex configuration adds
   Your config     not read by Looptender: its writable roots, MCP servers, trusted projects
@@ -177,8 +180,31 @@ The review then shows the exact rules in place of the sandbox lines:
 ```
 
 - Lane Git is for Codex lanes only. `--lane-network on` (with `--lane-git`)
-  lets lanes reach any network address; it is off by default. Enabling again
-  without `--lane-git` turns it off for new lanes. Lanes already spawned keep
+  lets lanes reach any network address; it is off by default. Network on is
+  not limited to the internet: a lane may also reach the local services
+  of your user on this computer, including this account's stored logins and
+  Looptender's own router. For stored logins this was seen on macOS only,
+  where Codex's sandbox rules allow the Keychain service when network is on
+  ([how it was checked](#who-can-reach-the-key)); it was not checked on Linux
+  or with a real Codex lane. The review says so before you answer:
+
+  ```text
+  Network         on: lanes can reach any network address
+                  and may reach the local services of your user on this computer, including this account's
+                  stored logins and Looptender's own router
+  ```
+
+  Without `--lane-git`, network is what each route's own Codex configuration
+  sets, and the same applies where it is on. Turn it on only for lanes you
+  would trust with those logins. Off does not hide login files: Codex's
+  sandbox lets a lane read files anywhere your user can.
+
+  A Claude Code lane runs with its route's own Claude Code settings, and
+  Looptender adds no sandbox or network limit. Its review says that, with the
+  same note on local services.
+
+  Enabling again without `--lane-git` turns lane Git and lane network off for
+  new lanes. Lanes already spawned keep
   their repository and profile.
 - At spawn Looptender refuses a shallow or partial source repository, a
   `--branch` the repository already has and a `--base` that is not a
@@ -721,6 +747,9 @@ loop:
     Routes          lane-docs (claude, example-model), a lane route: used for lanes only, not a route of the loop
     Permissions     each route's own Claude Code settings
     A lane writes   what those settings allow; its handoff goes in its handoff folder
+    Network         Looptender adds no limit: unless those settings do, lanes can reach any network address
+                    and may reach the local services of your user on this computer, including this account's
+                    stored logins and Looptender's own router
     Started by      lanes spawn, when the observed session or you run it; refused for the session
                     while the loop is not enabled, stopped, paused, waiting for a person or completed
     Own session     the session whose CLAUDE_CODE_SESSION_ID equals the ID in sessionpipe.session;

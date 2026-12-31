@@ -17,6 +17,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/loopmsg"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/projectnames"
@@ -76,6 +77,14 @@ func newCoordinatorLaunchTest(t *testing.T) *coordinatorLaunchTest {
 		x.gitArgs = append(x.gitArgs, append([]string{repo}, args...))
 		x.mu.Unlock()
 		return realGit(ctx, repo, args...)
+	}
+	realViewGit := studioCoordinatorViewGit
+	t.Cleanup(func() { studioCoordinatorViewGit = realViewGit })
+	studioCoordinatorViewGit = func(ctx context.Context, view *gitexec.View, repo string, args ...string) (string, error) {
+		x.mu.Lock()
+		x.gitArgs = append(x.gitArgs, append([]string{repo}, args...))
+		x.mu.Unlock()
+		return realViewGit(ctx, view, repo, args...)
 	}
 	studioCoordinatorTelegram = func() bool { return x.telegram }
 	oldModels := studioCoordinatorListModels

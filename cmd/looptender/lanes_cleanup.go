@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -17,8 +16,8 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/diskspace"
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/lanedisk"
-	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const (
@@ -347,11 +346,20 @@ func realDirectoryUnder(root, p string) bool {
 }
 
 func gitWorktreeRemove(ctx context.Context, repo, path string) error {
-	cmd := exec.CommandContext(ctx, "git", "-C", repo, "worktree", "remove", "--", path)
-	cmd.Env = envvar.WithoutSupervisorSession(os.Environ())
+	env := envvar.WithoutSupervisorSession(os.Environ())
+	list := gitexec.Progress(ctx, env, append([]string{"-C", path}, gitexec.ListFilters()...)...)
+	list.WaitDelay = time.Second
+	listing, err := list.Output()
+	if err != nil && !gitexec.NoFilters(err) {
+		return err
+	}
+	filters, err := gitexec.FiltersOff(string(listing))
+	if err != nil {
+		return err
+	}
+	cmd := gitexec.Progress(ctx, env, append(filters, "-C", repo, "worktree", "remove", "--", path)...)
 	cmd.WaitDelay = time.Second
 	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
-	winbatch.Quote(cmd)
 	return cmd.Run()
 }
 

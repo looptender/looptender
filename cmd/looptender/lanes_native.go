@@ -79,7 +79,7 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 	var laneNetwork *string
 	if enable {
 		laneGit = fs.Bool("lane-git", false, "give each Codex lane its own repository and a permission profile that lets it commit there")
-		laneNetwork = fs.String("lane-network", "off", "with --lane-git: on lets lanes reach any network address")
+		laneNetwork = fs.String("lane-network", "off", "with --lane-git: on lets lanes reach any network address, and may let them reach this computer's local services, including your stored logins")
 	}
 	cfg, code := lanesNativeParse(e, name, fs, path, args)
 	if code >= 0 {
@@ -280,6 +280,8 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 		lanesWriteGitReview(w, cfg, git)
 	} else if provider == "codex" {
 		fmt.Fprintf(w, "  Sandbox         %s, network as each route's Codex configuration sets it\n", nativelane.CodexLaneSandbox)
+		fmt.Fprintln(w, "  Network         where a route's configuration turns it on, lanes can reach any network address")
+		lanesWriteLocalServices(w, "                  ")
 		fmt.Fprintln(w, "  A lane writes   its worktree; its handoff folder; temporary folders (/tmp, $TMPDIR);")
 		fmt.Fprintln(w, "                  and any writable folders your own Codex configuration adds")
 		fmt.Fprintln(w, "  Your config     not read by Looptender: its writable roots, MCP servers, trusted projects")
@@ -287,6 +289,8 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 	} else {
 		fmt.Fprintln(w, "  Permissions     each route's own Claude Code settings")
 		fmt.Fprintln(w, "  A lane writes   what those settings allow; its handoff goes in its handoff folder")
+		fmt.Fprintln(w, "  Network         Looptender adds no limit: unless those settings do, lanes can reach any network address")
+		lanesWriteLocalServices(w, "                  ")
 	}
 	switch {
 	case observed:
@@ -322,6 +326,11 @@ func lanesWriteObservedReview(w io.Writer, cfg *config.Config, provider string) 
 	fmt.Fprintln(w, "                  observed session, and no lane is started through Sessionpipe")
 }
 
+func lanesWriteLocalServices(w io.Writer, indent string) {
+	fmt.Fprintln(w, indent+"and may reach the local services of your user on this computer, including this account's")
+	fmt.Fprintln(w, indent+"stored logins and Looptender's own router")
+}
+
 func lanesWriteGitReview(w io.Writer, cfg *config.Config, git nativelane.GitOptions) {
 	lane := filepath.Join(nativelane.Dir(cfg.Loop.StateDir), "<id>")
 	fmt.Fprintln(w, "  Lane Git        on: each lane gets its own repository in its lane folder; it reads your")
@@ -336,6 +345,7 @@ func lanesWriteGitReview(w io.Writer, cfg *config.Config, git nativelane.GitOpti
 	fmt.Fprintln(w, "                  never your repository, another lane's folder or anything of the coordinator's")
 	if git.Network {
 		fmt.Fprintln(w, "  Network         on: lanes can reach any network address")
+		lanesWriteLocalServices(w, "                  ")
 	} else {
 		fmt.Fprintln(w, "  Network         off: the coordinator fetches a lane's branch from its folder and pushes it")
 	}

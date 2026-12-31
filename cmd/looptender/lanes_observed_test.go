@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 	"testing"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/nativelane"
 )
@@ -66,6 +68,55 @@ func TestLanesSpawnControlDecisionForEachCaller(t *testing.T) {
 			if got == refuses && !caller && tc.loadErr == nil && !strings.Contains(err.Error(), "looptender resume -c "+cfg) {
 				t.Errorf("%s: a person's refusal does not name the resume command: %v", name, err)
 			}
+		}
+	}
+}
+
+func TestTheObservedReviewKeepsTheNetworkAndLocalServicesLines(t *testing.T) {
+	claude := config.Agent{Adapter: "claude", Claude: &config.Claude{Workdir: "/example/app"}}
+	codex := config.Agent{Adapter: "codex", Codex: &config.Codex{Workdir: "/example/app", Sandbox: nativelane.CodexLaneSandbox}}
+	observed := config.Agent{Adapter: config.SessionpipeAdapter, Sessionpipe: &config.Sessionpipe{Session: "claude-code:example", EventsFile: "/example/events.jsonl"}}
+	const services = "\n                  and may reach the local services of your user on this computer, including this account's\n                  stored logins and Looptender's own router\n"
+	network := func(review string) string {
+		var block []string
+		for _, line := range strings.Split(review, "\n") {
+			switch {
+			case strings.HasPrefix(line, "  Network "):
+				block = append(block, line)
+			case len(block) > 0 && strings.HasPrefix(line, "                  "):
+				block = append(block, line)
+			case len(block) > 0:
+				return strings.Join(block, "\n") + "\n"
+			}
+		}
+		return ""
+	}
+	for name, tc := range map[string]struct {
+		provider string
+		route    config.Agent
+		git      nativelane.GitOptions
+		services bool
+	}{
+		"Claude Code lanes":                  {"claude-code", claude, nativelane.GitOptions{}, true},
+		"Codex lanes":                        {"codex", codex, nativelane.GitOptions{}, true},
+		"Codex lane Git with network":        {"codex", codex, nativelane.GitOptions{On: true, Network: true}, true},
+		"Codex lane Git without any network": {"codex", codex, nativelane.GitOptions{On: true}, false},
+	} {
+		render := func(agent config.Agent, laneOnly bool) string {
+			cfg := &config.Config{Loop: config.Loop{Name: "example", StateDir: "/example/state", Agent: agent}}
+			var out bytes.Buffer
+			lanesWriteReview(&out, cfg, tc.provider, false, []lanesReviewRoute{{id: "lane-docs", agent: tc.route, laneOnly: laneOnly}}, 1, 4, tc.git)
+			return out.String()
+		}
+		ordinary, seen := render(tc.route, false), render(observed, true)
+		if !strings.Contains(seen, "  Own session ") || strings.Contains(ordinary, "  Own session ") {
+			t.Fatalf("%s: the reviews are not an observed and an ordinary one:\n%s\n%s", name, seen, ordinary)
+		}
+		if got, want := network(seen), network(ordinary); got == "" || got != want {
+			t.Errorf("%s: the observed review says\n%s\nthe ordinary one\n%s", name, got, want)
+		}
+		if got := strings.Contains(network(seen), services); got != tc.services {
+			t.Errorf("%s: local services line shown %v, want %v:\n%s", name, got, tc.services, seen)
 		}
 	}
 }
