@@ -18,13 +18,8 @@ import (
 )
 
 func UpdateHoldIn(root *os.Root, maxBytes int64, validate func([]byte) error, fn func(*File) error) (File, error) {
-	held, err := root.OpenFile(lock.Control+".lock", os.O_CREATE|os.O_RDWR|syscall.O_NONBLOCK, 0o600)
+	l, err := lock.AcquireControl(root)
 	if err != nil {
-		return File{}, err
-	}
-	l, err := lock.HoldOpen(held)
-	if err != nil {
-		held.Close()
 		return File{}, err
 	}
 	defer l.Release()

@@ -25,6 +25,13 @@ const stateFolderNote = "The path of this loop's state folder does not lead to t
 
 const stateFolderUnfollowed = "a path that cannot be followed"
 
+const maxLinks = 4096
+
+const (
+	stateFolderCheck = "loop.state_folder"
+	savedHoldCheck   = "loop.saved_hold"
+)
+
 var errStateFolderMoved = errors.New("the loop's state folder was replaced while this was being saved, so nothing was saved; run this again")
 
 type stateFolder struct {
@@ -33,13 +40,21 @@ type stateFolder struct {
 	path                string
 	registered          string
 	recorded            bool
+	link                string
+	unknown             bool
 }
 
 func (f stateFolder) where() string {
 	switch {
 	case f.leadsTo == stateFolderUnfollowed:
 		return fmt.Sprintf("the path of the loop's state folder, %s, cannot be followed", f.named)
-	case isLinkInPlace(f.named):
+	case f.unknown && f.link != "" && !isLinkInPlace(f.named):
+		why := "the loop is not registered"
+		if f.registered != "" {
+			why = "the loop's registration names the same path or a folder that is not in its place"
+		}
+		return fmt.Sprintf("the path of the loop's state folder, %s, goes through a link, %s, to %s, and %s, so looptender cannot tell whether that folder is the loop's own", f.named, f.link, f.leadsTo, why)
+	case isLinkInPlace(f.named), f.link != "":
 		return fmt.Sprintf("the path of the loop's state folder, %s, leads to another folder, %s", f.named, f.leadsTo)
 	}
 	return fmt.Sprintf("the path of the loop's state folder, %s, holds another folder than before", f.named)
@@ -84,19 +99,62 @@ func inItsOwnParent(path, real string) bool {
 	return runtime.GOOS == "windows" || err == nil && filepath.Join(parent, filepath.Base(path)) == real
 }
 
-func samePastRootLink(path, real string) bool {
-	path = filepath.Clean(path)
-	for top := path; ; top = filepath.Dir(top) {
-		parent := filepath.Dir(top)
-		if parent == top {
-			return path == real
+func ownLinks(path string) []string {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil
+	}
+	root := filepath.VolumeName(path) + string(filepath.Separator)
+	split := func(p string) []string { return strings.Split(filepath.Clean(p), string(filepath.Separator)) }
+	left := split(strings.TrimPrefix(path, root))
+	at := root
+	var links []string
+	for range maxLinks {
+		if len(left) == 0 {
+			break
 		}
-		if filepath.Dir(parent) != parent {
+		name := left[0]
+		left = left[1:]
+		switch name {
+		case "", ".":
+			continue
+		case "..":
+			at = filepath.Dir(at)
 			continue
 		}
-		at, err := filepath.EvalSymlinks(top)
-		return err == nil && filepath.Join(at, strings.TrimPrefix(path, top)) == real
+		next := filepath.Join(at, name)
+		if !isLinkInPlace(next) {
+			at = next
+			continue
+		}
+		target, err := os.Readlink(next)
+		if err != nil || !systemLink(at, root) {
+			links = append(links, next)
+		}
+		if err != nil {
+			at = next
+			continue
+		}
+		if filepath.IsAbs(target) {
+			at = root
+			target = strings.TrimPrefix(target, filepath.VolumeName(target)+string(filepath.Separator))
+		}
+		left = append(split(target), left...)
 	}
+	return links
+}
+
+func systemLink(parent, root string) bool { return parent == root || onlySystemWrites(parent) }
+
+func looseLink(config, dir string) (loose string, shared bool) {
+	of := ownLinks(config)
+	links := ownLinks(dir)
+	for _, link := range links {
+		if !slices.Contains(of, link) {
+			return link, false
+		}
+	}
+	return "", len(links) > 0
 }
 
 func stateFolderOf(path string, r *configRecord, dir string) stateFolder {
@@ -118,6 +176,8 @@ func stateFolderOf(path string, r *configRecord, dir string) stateFolder {
 		f.own, f.known = at, true
 		return f
 	}
+	loose, shared := looseLink(path, dir)
+	f.link = loose
 	if r != nil && r.StateFolder != "" {
 		if err == nil && at == r.StateFolder {
 			f.own, f.known = at, true
@@ -131,34 +191,28 @@ func stateFolderOf(path string, r *configRecord, dir string) stateFolder {
 			return f
 		}
 	}
-	linked := isLinkInPlace(dir)
-	if !linked && err == nil && !inItsOwnParent(dir, at) {
-		f.own, f.leadsTo = "", at
-		return f
-	}
-	if !registered {
-		if linked {
-			f.own, f.leadsTo = "", leadsTo
-		} else if err == nil {
-			f.own, f.known = at, true
-		}
-		return f
-	}
-	moved, movedErr := canonicalFuturePath(entry.StateDir)
-	if err == nil && movedErr == nil && at == moved && !linked && !isLinkInPlace(entry.StateDir) && (r == nil || samePastRootLink(dir, at)) {
-		f.own, f.known = at, true
-		return f
-	}
-	if !linked && movedErr == nil && moved == entry.StateDir {
-		if err == nil {
+	if loose == "" && err == nil {
+		moved, movedErr := canonicalFuturePath(entry.StateDir)
+		switch {
+		case !inItsOwnParent(dir, at):
+			f.own, f.leadsTo = "", at
+			return f
+		case !registered, movedErr == nil && moved == at:
+			f.own, f.known = at, !shared
+			return f
+		case movedErr == nil && moved == entry.StateDir:
 			f.own = at
+			return f
 		}
+	}
+	if loose == "" && err != nil && !registered {
 		return f
 	}
 	f.own, f.leadsTo = "", leadsTo
-	if folderInPlace(entry.StateDir) {
+	if registered && folderInPlace(entry.StateDir) {
 		f.own = entry.StateDir
 	}
+	f.unknown = f.own == ""
 	return f
 }
 
@@ -237,7 +291,7 @@ func forgetStateFolderNotice(path string) {
 	}
 }
 
-func noticeLostStateFolder(ctx context.Context, path, loop string) {
+func noticeLostStateFolder(ctx context.Context, path, loop string, cfg *config.Config) {
 	file := stateFolderNotice(path)
 	if file == "" || os.MkdirAll(filepath.Dir(file), 0o700) != nil {
 		return
@@ -247,6 +301,9 @@ func noticeLostStateFolder(ctx context.Context, path, loop string) {
 		return
 	}
 	f.Close()
+	if cfg != nil {
+		reportLostStateFolder(ctx, cfg)
+	}
 	self := &config.Config{Loop: config.Loop{Name: loop, StateDir: file}}
 	awayForward(ctx, self, report.Event{Type: "await_user", Loop: loop, Text: stateFolderNote, At: time.Now().UTC(), Data: map[string]any{"hold": configChangedReason}})
 }
@@ -256,7 +313,7 @@ func refuseReplacedStateFolder(e env, cfg *config.Config, command string) bool {
 	if replaced {
 		e.errf("%s refused, nothing changed: %s", command, f.where()+". "+f.fix())
 	}
-	return replaced
+	return replaced || refuseUnsettledHold(e, cfg, command)
 }
 
 func saveHoldIn(dir string, maxBytes int64, validate func([]byte) error, fn func(*control.File) error) (control.File, error) {

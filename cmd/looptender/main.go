@@ -673,10 +673,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		if lost := lostStateFolder(*f.cfgPath, cfg); lost != "" {
 			if hold {
-				e.errf("the %s was not saved: %s To end a running turn, stop it where it runs.", cmd, lost)
-			} else {
-				e.errf("status: %s", lost)
+				if *f.dryRun || len(positional) != 0 {
+					return exitUsage
+				}
+				return holdWithoutFolder(e, *f.cfgPath, cmd, *f.note, lost, *f.lanes, *f.dropQueued, *f.immediately)
 			}
+			e.errf("status: %s", lost)
+			savedHoldStatus(e, *f.cfgPath)
 			return exitFailed
 		}
 		if recorded, why := recordedStateConfig(*f.cfgPath, cfg); recorded != nil {
@@ -749,7 +752,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			e.errf("status: stale-after must be positive")
 			return exitUsage
 		}
+		readable := savedHoldStatus(e, *f.cfgPath)
 		code := status(e, cfg, now, *f.asJSON, *f.staleAfter)
+		if !readable && code == exitOK {
+			code = exitFailed
+		}
 		noteClient(*f.client, "")
 		return code
 	case "context":

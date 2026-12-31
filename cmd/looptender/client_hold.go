@@ -145,6 +145,9 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		}
 		cfg, ok := clientHoldConfig(entry)
 		if !ok {
+			if origin == "" && expect == "" && clientHoldWithoutFolder(ctx, entry, &r, opts) {
+				return nil
+			}
 			return fail("binding_unavailable")
 		}
 		gate := "stop"

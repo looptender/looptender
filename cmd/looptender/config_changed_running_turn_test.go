@@ -431,14 +431,17 @@ func TestAHoldIsNotSavedInTheFolderAnotherLoopKeepsItsStateIn(t *testing.T) {
 			"pause":            func(t *testing.T, r *runningTurn) (int, string) { return r.stop("pause") },
 			"client": func(t *testing.T, r *runningTurn) (int, string) {
 				rep, code := applyClientHold(t.Context(), r.reg, registeredID(t, r.reg), "stop")
-				if rep.ControlSave == "confirmed" || rep.TurnAsked {
+				if rep.ControlSave != "confirmed" || rep.TurnAsked || rep.Controls != nil {
 					t.Errorf("%+v", rep)
 				}
-				return code, "was not saved"
+				return code, "is saved outside it"
 			},
 			"every loop": func(t *testing.T, r *runningTurn) (int, string) {
 				if g := r.stopEveryLoop(t, false); g.Outcome == "done" || g.saved() {
 					t.Errorf("%+v", g)
+				}
+				if h, _, err := loadSavedHold(r.cfg); h != nil || err != nil {
+					t.Errorf("%+v %v", h, err)
 				}
 				return exitFailed, "was not saved"
 			},
@@ -460,7 +463,16 @@ func TestAHoldIsNotSavedInTheFolderAnotherLoopKeepsItsStateIn(t *testing.T) {
 				}
 				leadTo(t, r.dir, other.dir)
 				code, text := hold(t, r)
-				if code == exitOK || !strings.Contains(text, "was not saved") {
+				want, words := exitOK, "is saved outside it"
+				if how == "every loop" {
+					want, words = exitFailed, "was not saved"
+				} else if h, _, err := loadSavedHold(r.cfg); err != nil || h == nil || h.Stop == h.Paused {
+					t.Errorf("%+v %v", h, err)
+				}
+				if how == "stop immediately" {
+					want = exitFailed
+				}
+				if code != want || !strings.Contains(text, words) {
 					t.Errorf("%d %s", code, text)
 				}
 				if ctl := holdsOf(t, other.dir); ctl.Stop || ctl.Paused {

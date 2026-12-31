@@ -125,6 +125,9 @@ func saveLocalHoldWith(ctx context.Context, r localHoldRequest, beforePublish fu
 			return control.ErrLocalControl
 		}
 	}
+	if err := lock.ControlUsable(canonical); err != nil {
+		return err
+	}
 	lk, err := localOpenAt(fd, "control.lock", unix.O_RDWR)
 	if err != nil {
 		return err
