@@ -498,6 +498,9 @@ func whyHeld(entry registry.Entry, found []foundHold) unreadHold {
 	if more := len(found) - shown; more > 0 {
 		long, short = long+fmt.Sprintf("And by %d more. ", more), short+fmt.Sprintf("And by %d more. ", more)
 	}
+	if found[0].local {
+		return unreadHold{text: long + localHoldEnds(entry.ConfigPath) + ".", short: short + "Its controls are a local control record, which resume does not change. Run looptender status -c CONFIG on the computer: it prints the commands that end this."}
+	}
 	return unreadHold{
 		text:  long + "One resume here ends that: " + initCommandPrefix() + " resume -c " + commandQuote(entry.ConfigPath) + ".",
 		short: short + "One resume here ends that.",

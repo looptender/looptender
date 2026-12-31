@@ -11,8 +11,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/state"
 )
 
 func copiedTo(t *testing.T, from, to string) {
@@ -230,5 +232,117 @@ func TestAResumeSaysWhichLoopStaysStoppedAndHowToResumeIt(t *testing.T) {
 	}
 	if heldNow(t, r) || !heldNow(t, other) {
 		t.Error("one resume ends one loop's stop")
+	}
+}
+
+func TestAStopWithLanesSavedOutsideReachesControlsThatHoldAStop(t *testing.T) {
+	for _, first := range []string{"running", "stopped", "stopped with lanes"} {
+		for _, by := range []string{"command", "client"} {
+			t.Run(first+" "+by, func(t *testing.T) {
+				r := quietLoop(t)
+				if first != "running" {
+					args := []string{"stop"}
+					if first == "stopped with lanes" {
+						args = append(args, "--lanes")
+					}
+					if code, text := r.stop(args...); code != exitOK {
+						t.Fatalf("%d %s", code, text)
+					}
+				}
+				open := shutControls(t, r.dir, "locked by another process")
+				if by == "client" {
+					rep, code := applyClientHoldWith(t.Context(), r.reg, registeredID(t, r.reg), "stop", "", "", holdOptions{Lanes: true, DropQueued: true})
+					if code != exitOK || rep.ControlSave != "confirmed" {
+						t.Errorf("%d %+v", code, rep)
+					}
+				} else if code, text := r.stop("stop", "--lanes", "--drop-queued"); code != exitOK {
+					t.Errorf("%d %s", code, text)
+				}
+				open()
+				h, _, err := loadSavedHold(r.cfg)
+				if err != nil || h == nil || h.StopLanesAt == nil {
+					t.Fatalf("%+v %v", h, err)
+				}
+				r.stop("tick")
+				got := holdsOf(t, r.dir)
+				if !got.Stop || got.StopLanesAt == nil || !got.StopLanesAt.Equal(*h.StopLanesAt) || !got.StopLanesDropQueued {
+					t.Errorf("the lane stop is not in the controls: %+v, want %s", got, h.StopLanesAt)
+				}
+				if st, err := state.Load(r.dir); err != nil || st.LaneStop == nil || !st.LaneStop.For.Equal(*h.StopLanesAt) {
+					t.Errorf("not carried out: %+v %v", st.LaneStop, err)
+				}
+				resumed(t, r)
+			})
+		}
+	}
+}
+
+func TestAnEarlierLaneStopLeavesALaterOneInTheControls(t *testing.T) {
+	r := quietLoop(t)
+	open := shutControls(t, r.dir, "locked by another process")
+	code, text := r.stop("stop", "--lanes")
+	open()
+	h, _, err := loadSavedHold(r.cfg)
+	if code != exitOK || err != nil || h == nil || h.StopLanesAt == nil {
+		t.Fatalf("%d %s %+v %v", code, text, h, err)
+	}
+	later := h.StopLanesAt.Add(time.Minute)
+	if _, err := control.UpdateChecked(r.dir, func(f *control.File) error {
+		f.StopLanesAt, f.StopLanesDropQueued = &later, true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r.stop("tick")
+	if got := holdsOf(t, r.dir); !got.Stop || got.StopLanesAt == nil || !got.StopLanesAt.Equal(later) || !got.StopLanesDropQueued {
+		t.Errorf("%+v, want %s", got, later)
+	}
+	resumed(t, r)
+}
+
+func TestACheckThatReadAHoldBeforeItsResumeDoesNotPutItBack(t *testing.T) {
+	r := quietLoop(t)
+	cfg := mustLoad(t, r.cfg)
+	stoppedOutside(t, r)
+	found, err := holdsFor(r.cfg, cfg)
+	if err != nil || len(found) != 1 || found[0].settled {
+		t.Fatalf("%+v %v", found, err)
+	}
+	resumed(t, r)
+	if err := moveHoldIntoControls(t.Context(), r.cfg, ownFolderNow(r.cfg, cfg), cfg, found[0].savedHold); err != nil {
+		t.Error(err)
+	}
+	if holdsOf(t, r.dir).Stop || heldNow(t, r) {
+		t.Error("held again after its resume")
+	}
+}
+
+func TestAHoldThatCannotBeReadSaysWhichLoopThePrintedCommandStops(t *testing.T) {
+	r := quietLoop(t)
+	other, third := copyOfLoop(t, r, "example-other"), copyOfLoop(t, r, "example-third")
+	registerLoop(t, r, other)
+	registerLoop(t, r, third)
+	stoppedOutside(t, r)
+	_, file, err := loadSavedHold(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, file, "{", 0o600)
+	stops := "names example-other now, so that command stops example-other"
+	if _, text := third.stop("tick"); strings.Contains(text, stops) {
+		t.Error(text)
+	}
+	_, back := nameTheConfigurationOf(t, r, other)
+	for _, at := range []*runningTurn{r, third} {
+		if _, text := at.stop("tick"); !strings.Contains(text, "stop -c "+commandQuote(r.cfg)) || !strings.Contains(text, stops) {
+			t.Error(text)
+		}
+	}
+	if code, text := r.stop("stop"); code != exitOK {
+		t.Fatalf("%d %s", code, text)
+	}
+	back()
+	if !heldNow(t, r) || !heldNow(t, other) || heldNow(t, third) {
+		t.Error("the command holds what its message says")
 	}
 }

@@ -57,7 +57,10 @@ type foundHold struct {
 	local   bool
 }
 
-type controlGates struct{ known, stop, paused, local bool }
+type controlGates struct {
+	known, stop, paused, local bool
+	lanesAt                    *time.Time
+}
 
 func gatesIn(folder string) controlGates {
 	if folder == "" {
@@ -72,11 +75,15 @@ func gatesIn(folder string) controlGates {
 		}
 	}
 	f, err := control.Load(folder)
-	return controlGates{known: err == nil, stop: f.Stop, paused: f.Paused}
+	return controlGates{known: err == nil, stop: f.Stop, paused: f.Paused, lanesAt: f.StopLanesAt}
 }
 
 func (g controlGates) hold(h *savedHold) bool {
-	return g.known && (g.stop || !h.Stop) && (g.paused || !h.Paused)
+	return g.known && (g.stop || !h.Stop) && (g.paused || !h.Paused) && (g.local || !h.laneStopIsNewer(g.lanesAt))
+}
+
+func (h *savedHold) laneStopIsNewer(than *time.Time) bool {
+	return h.StopLanesAt != nil && (than == nil || than.Before(*h.StopLanesAt))
 }
 
 func (h *savedHold) words() string {
@@ -91,7 +98,7 @@ func (h *savedHold) words() string {
 
 func (h *savedHold) apply(f *control.File) {
 	f.Stop, f.Paused = f.Stop || h.Stop, f.Paused || h.Paused
-	if h.StopLanesAt != nil {
+	if h.laneStopIsNewer(f.StopLanesAt) {
 		f.StopLanesAt, f.StopLanesDropQueued = h.StopLanesAt, h.DropQueued
 	}
 	if h.Note != "" {
@@ -252,7 +259,8 @@ func blockedPlace(path string, folder bool) string {
 		}
 	}
 	if info.IsDir() != folder || !folder && !info.Mode().IsRegular() {
-		return fmt.Sprintf("%s is %s, not %s. Look at it, then move it away: %s", path, kindOfPlace(info), want, aside)
+		frees := map[bool]string{true: " A loop that a stop or pause in it held may then run."}[folder]
+		return fmt.Sprintf("%s is %s, not %s.%s Look at it, then move it away: %s", path, kindOfPlace(info), want, frees, aside)
 	}
 	if folder {
 		_, err = os.ReadDir(path)
@@ -394,12 +402,24 @@ func savedHoldUnreadable(path string, err error) string {
 		return fmt.Sprintf("the stops and pauses saved outside the loops' own state folders cannot be read, and nothing starts until they can: %v", err)
 	}
 	if prefix, err := savedHoldPrefix(path); err == nil && strings.HasPrefix(filepath.Base(u.file), prefix) {
-		return fmt.Sprintf("the stop or pause saved for this loop outside its state folder cannot be read: %s (%v). Nothing starts while the file is there. Run %s stop -c %s to save a stop again, or delete the file if this loop should run", u.file, u.err, initCommandPrefix(), commandQuote(path))
+		return fmt.Sprintf("the stop or pause saved for this loop outside its state folder cannot be read: %s (%v). Nothing starts while the file is there. Run %s stop -c %s to save a stop again.%s Or move the file away if this loop should run: any other loop it held may then run too", u.file, u.err, initCommandPrefix(), commandQuote(path), stopsAnotherToo(path))
 	}
 	if entry, ok := registeredForHold(u.file); ok {
-		return fmt.Sprintf("the stop or pause saved for %s outside its state folder cannot be read, and it may be for this loop too: %s (%v). Nothing starts while the file is there. Save a stop for %s again, which also moves the file aside: %s stop -c %s", entry.Loop, u.file, u.err, entry.Loop, initCommandPrefix(), commandQuote(entry.ConfigPath))
+		return fmt.Sprintf("the stop or pause saved for %s outside its state folder cannot be read, and it may be for this loop too: %s (%v). Nothing starts while the file is there. Save a stop for %s again, which also moves the file aside: %s stop -c %s.%s", entry.Loop, u.file, u.err, entry.Loop, initCommandPrefix(), commandQuote(entry.ConfigPath), stopsAnotherToo(entry.ConfigPath))
 	}
-	return fmt.Sprintf("a stop or pause saved outside a loop's state folder cannot be read, and it may be for this loop: %s (%v). Nothing starts while the file is there. Moving it away ends the stop or pause it held, for every loop: look at it first, and stop the loop it was for again. Then: %s", u.file, u.err, moveAsideCommand(u.file))
+	return fmt.Sprintf("a stop or pause saved outside a loop's state folder cannot be read, and it may be for this loop: %s (%v). Nothing starts while the file is there. Moving it away ends the stop or pause it held, for every loop, and a loop it held may then run: look at it first, and stop the loop it was for again. Then: %s", u.file, u.err, moveAsideCommand(u.file))
+}
+
+func stopsAnotherToo(path string) string {
+	entry, ok := registeredEntry(path)
+	if !ok {
+		return ""
+	}
+	cfg, err := config.Load(path)
+	if err != nil || cfg.Loop.Name == entry.Loop || leadsToFolder(cfg.Loop.StateDir, entry.StateDir) {
+		return ""
+	}
+	return fmt.Sprintf(" %s names %s now, so that command stops %s, and holds %s once the file names it again.", path, cfg.Loop.Name, cfg.Loop.Name, entry.Loop)
 }
 
 func moveAsideCommand(file string) string {
@@ -520,7 +540,10 @@ func carryOutSavedStop(e env, cfg *config.Config) {
 	}
 }
 
+var errHoldResumed = errors.New("a resume ended this hold")
+
 func moveHoldIntoControls(ctx context.Context, path, own string, cfg *config.Config, h *savedHold) error {
+	resumed := func() bool { return slices.Contains(readHoldNotes(own).Resumed, h.ID) }
 	registered, _ := registeredEntry(path)
 	at := config.NotLoaded(path, "", own)
 	local := false
@@ -536,7 +559,12 @@ func moveHoldIntoControls(ctx context.Context, path, own string, cfg *config.Con
 		if req.check == nil {
 			return errors.New("its controls are a local control record that cannot be read or was made for another configuration")
 		}
+		matches := req.check
+		req.check = func(o control.LocalOwner) bool { return matches(o) && !resumed() }
 		if err := saveLocalHold(ctx, req, nil); err != nil {
+			if resumed() {
+				return nil
+			}
 			return err
 		}
 	}
@@ -544,9 +572,15 @@ func moveHoldIntoControls(ctx context.Context, path, own string, cfg *config.Con
 		return nil
 	}
 	f, err := updateHoldFromAnnotated(own, map[bool]string{true: "stop", false: "pause"}[h.Stop], "", func(f *control.File) error {
+		if resumed() {
+			return errHoldResumed
+		}
 		h.apply(f)
 		return nil
 	}, nil)
+	if errors.Is(err, errHoldResumed) {
+		return nil
+	}
 	if err != nil && !errors.Is(err, errControlHistory) {
 		return err
 	}
@@ -594,15 +628,20 @@ func savedHoldNotes(path string, cfg *config.Config) ([]string, error) {
 	}
 	end += initCommandPrefix() + " resume -c " + commandQuote(path)
 	if f.local {
-		end = "This loop's controls are a local control record, which resume does not change. To end it, move the file away, which ends it for every loop it holds, and end the hold where that record is kept: " + moveAsideCommand(f.file)
+		end = localHoldEnds(path)
 	}
 	switch {
 	case f.other:
-		return []string{heldForAnother{path, f.loop, []foundHold{f}}.Error() + strings.Replace(earlier, ", and", ". It is held by", 1)}, nil
+		return []string{heldForAnother{path, f.loop, []foundHold{f}}.Error() + strings.Replace(earlier, ", and", ". It is held by", 1) + map[bool]string{true: ". " + localHoldEnds(path)}[f.local]}, nil
 	case f.settled:
 		return []string{fmt.Sprintf("the %s in this loop's controls was saved for %s (%s)%s%s. %s", f.words(), f.described(), f.file, f.because(), earlier, end)}, nil
 	}
 	return []string{fmt.Sprintf("a %s is saved for %s (%s)%s%s. It is moved into the loop's controls before anything can start. %s", f.words(), f.described(), f.file, f.because(), earlier, end)}, nil
+}
+
+func localHoldEnds(path string) string {
+	enroll, at := initCommandPrefix()+" local enroll", " -c "+commandQuote(path)
+	return "This loop's controls are a local control record, which resume does not change. To end it for this loop alone: withdraw the claim with " + enroll + at + " --request --withdraw, " + enroll + at + " --show and " + enroll + at + " --approve DIGEST, then run " + initCommandPrefix() + " resume" + at + ", then enroll the loop again"
 }
 
 func savedHoldStatus(e env, path string, cfg *config.Config) bool {

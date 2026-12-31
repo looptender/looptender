@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
 )
 
@@ -200,7 +202,7 @@ func TestASavedHoldReachesALocalControlRecordOnceItsFolderIsKnown(t *testing.T) 
 			out.Reset()
 			errs.Reset()
 			run(context.Background(), []string{"status", "-c", f.cfg}, &out, &errs)
-			if text := out.String() + errs.String(); !strings.Contains(text, "a local control record, which resume does not change") || !strings.Contains(text, "mv ") {
+			if text := out.String() + errs.String(); !strings.Contains(text, "a local control record, which resume does not change") || !strings.Contains(text, "--request --withdraw") || strings.Contains(text, "mv ") {
 				t.Errorf("%s", text)
 			}
 			if g := gatesIn(f.runtime); !g.local || !g.hold(&savedHold{Stop: true, Paused: true}) {
@@ -226,5 +228,58 @@ func TestASavedHoldLeavesTheLocalControlRecordOfAnotherConfiguration(t *testing.
 	}
 	if now, err := os.ReadFile(filepath.Join(f.runtime, control.FileName)); err != nil || !bytes.Equal(now, f.wire) {
 		t.Errorf("the record changed: %s %v", now, err)
+	}
+}
+
+func TestAHoldOfALocalControlRecordEndsForThatLoopAloneByThePrintedCommands(t *testing.T) {
+	ownWritableHome(t)
+	asPerson(t)
+	f := localFixtureAt(t)
+	recordedBeforeAnEdit(t, f.cfg, f.runtime, configChangedNote)
+	recordAsLoaded(t, f.cfg)
+	held, err := lock.AcquireNamed(f.runtime, lock.Control)
+	if err != nil {
+		t.Fatal(err)
+	}
+	localInvoke(t, exitOK, "stop", "-c", f.cfg)
+	held.Release()
+	said := func(args ...string) string {
+		var out, errs bytes.Buffer
+		run(context.Background(), args, &out, &errs)
+		return out.String() + errs.String()
+	}
+	said("tick", "-c", f.cfg)
+	if !localGates(t, f).Stop {
+		t.Fatal("not stopped")
+	}
+	text := said("status", "-c", f.cfg)
+	enroll := []string{"local", "enroll", "-c", f.cfg}
+	for _, want := range []string{"--request --withdraw", "--approve DIGEST", "resume -c " + commandQuote(f.cfg)} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%q: %s", want, text)
+		}
+	}
+	said(append(enroll, "--request", "--withdraw")...)
+	digest := regexp.MustCompile(`[0-9a-f]{64}`).FindString(said(append(enroll, "--show")...))
+	localInvoke(t, exitOK, append(enroll, "--approve", digest)...)
+	localInvoke(t, exitOK, "resume", "-c", f.cfg)
+	said(append(enroll, "--request", "--principal", "example-coordinator", "--enrollment-ref", "example:decision")...)
+	asked := pendingEnrollRequests(f.runtime)
+	if len(asked) != 1 {
+		t.Fatalf("%+v", asked)
+	}
+	if _, err := applyLocalEnroll(t.Context(), mustLoad(t, f.cfg), f.runtime, asked[0].Digest(), func(string, control.LocalEnrollRequest) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	h, file, err := loadSavedHold(f.cfg)
+	if err != nil || h == nil {
+		t.Fatalf("%+v %v", h, err)
+	}
+	if err := moveHoldIntoControls(t.Context(), f.cfg, f.runtime, mustLoad(t, f.cfg), h); err != nil {
+		t.Error(err)
+	}
+	said("tick", "-c", f.cfg)
+	if localGates(t, f).Stop || !exists(file) {
+		t.Error("held again, or the saved file is gone")
 	}
 }

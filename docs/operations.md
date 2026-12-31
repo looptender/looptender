@@ -3162,7 +3162,7 @@ A stop or pause [saved outside the loop's controls](configuration.md#holds-saved
 
 `status`, Studio and Telegram name the stop that holds a loop: which loop was stopped, when, and that one resume ends it. `status` names the newest one and says how many earlier ones there are.
 
-A resume is written down in the loop's state folder, with that folder's identity, so a copy of a resumed folder is held again. The resume still counts at the same path when the disk gets another number, as an external disk can. Only stops whose files are still there are kept in that list. On a disk that does not record when a folder was made, a new folder that gets the same path and number as a resumed one counts as that folder.
+A resume is written down in the loop's state folder, with that folder's identity, so a copy of a resumed folder is held again. The resume still counts at the same path when the disk gets another number, as an external disk can. Only stops whose files are still there are kept in that list. On a disk that does not record when a folder was made, a new folder that gets the same path and number as a resumed one counts as that folder. If such a disk also gets another number each time it is connected, a resumed loop is held again each time.
 
 ## Damaged-control Pause freeze
 
