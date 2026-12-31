@@ -36,6 +36,59 @@ loop:
   daemon: {interval: 5m, control_poll: 2s}
 ```
 
+### Where the configuration may live
+
+From v0.7.0. When a route's agent runs in a sandbox that may write some folders, the loop's configuration must be outside them. This covers the configuration file, its fallbacks file and, for a loop that follows it, the standard route list. `init` already puts them in your user configuration directory.
+
+| Route | Folders that count |
+| --- | --- |
+| Codex with `sandbox: workspace-write`, also when `extra_args` sets it | its working folder, `writable_roots`, `--add-dir` and `--cd` folders, and the temporary folders (`$TMPDIR` and `/tmp`) |
+| Antigravity with `sandbox: true` | its working folder and `add_dir` |
+| Codex lanes | the loop's lane folders |
+
+`service install`, `start` and a daemon that starts refuse such a location. The message ends with the command to run: `looptender config move`, or `looptender routes own` for the standard route list, which gives the loop its own copy. When the usual folders for the loop are all taken, the command says `--to DIR` and you choose the folder. A daemon that is already running goes on, and `tick` still runs its check. Both note it in the run record, and `status` and `doctor` (`config.location`) warn.
+
+The first check, or a refused `start` or `service install`, records the location and a digest of each of these files in your user state directory (`config-locations/`), not in the loop's own state directory, which the configuration itself names. From then on:
+
+- `start`, `service install` and a daemon that starts refuse that path whatever the file says later. Moving the configuration is what ends it.
+- While the files are the same as recorded, checks go on with the warning.
+- When a recorded file has changed, no check runs anything it names. The loop is held for you, and `status` and `doctor` give the `config move` command; `doctor` runs none of its other checks. A daemon that still has the earlier configuration carries out a saved stop from it; `stop` does not act at once. Resuming without moving the file holds the loop again at the next check. Your own edits to such a file, also from Studio, count as changes.
+
+A `tick` that cannot read a changed file as a configuration holds the loop too. `fallbacks check`, `routes check --loop`, `lanes spawn`, `adapter check` and a lane started from Studio refuse a changed file. A record that is there but cannot be read counts as a change. The record is found by the file's real path, also when you name the file in another letter case or through a link.
+
+What this does not cover:
+
+- An edit made before the first check on a build with this record is not noticed: that check records the file as it finds it. A deleted record looks the same as a first check.
+- BB threads are only warned about, and nothing is recorded for them.
+- A script beside the configuration, such as one that `busy_command` runs, and the prompt file can still be edited while the configuration stays the same. Keep them outside the agent's folders too.
+- On macOS the user state directory and the usual configuration folder have the same parent (`~/Library/Application Support/looptender`). An agent that may write that parent may write the record as well, and gets only the warning.
+- Other commands that you run yourself, such as `open --launch` and `transfer`, use the file as it is.
+
+It is only a warning when:
+
+- the file is the prompt file;
+- the configuration does not say whether the agent may write there: a Codex route with no `sandbox` or with settings that disagree, or a BB thread whose project holds the file;
+- the agent may write every usual folder for these files, for example when its working folder is your home folder. Name a smaller working folder;
+- the standard route list gives this loop no route to copy.
+
+A BB thread's loop that names no project in `progress.repositories` cannot be checked; `status`, `start` and `doctor` say so.
+
+A route without a sandbox, or with a read-only one, is not checked unless the location was recorded earlier. A sandbox mode or folders that Codex gets from a profile (`--profile` or `-p`), a permission profile or its own `config.toml` are not seen. Symbolic links are followed. A hard link is not seen: a configuration outside the agent's folders that is the same file as one inside them passes. The check compares locations; it does not read file permissions.
+
+### Moving a configuration
+
+```sh
+looptender config move -c /private/example-app/loop/looptender.yaml --to /private/example-loops/example-app
+```
+
+This copies the configuration, and its fallbacks file, prompt file and prompt policy record when they are beside it or in a folder the sandboxed agent may write. Relative paths in the copies become absolute, so they still name the same files; comments are kept, but the layout of the YAML can change. An argument of `network.command`, `yield.busy_command`, a command probe without a `workdir`, or a `process` command that names an existing file beside the configuration becomes absolute too; when such a name is inside a longer argument, such as `sh -c "./busy.sh"`, the move is refused and names it. The copy must read the same as the original, or nothing is changed. The state directory stays where it is.
+
+A generated prompt names the configuration in its `complete` and `await-user` commands. Its copy names the new file, keeps the task and its policy version, and still follows policy updates if it did before; such a prompt is copied wherever it is. Text you wrote is not rewritten: a prompt or task, or a command rule in `extra_args`, that names the old file is listed for you to change (`namesPrevious` in the JSON).
+
+Read the copy before you use it: it holds whatever an agent wrote in the old file. Look at every program and command, `extra_args`, `env`, and the sandbox and permission settings. The new folder is refused when a sandboxed agent of the loop may write it, and gives a warning when it is any other agent's folder. If the loop was held for a change, start it from the new file, then resume it.
+
+The loop registry then names the new file. If the registry cannot be read or changed, for example because another loop's entry is invalid, the files are still copied and the command says how to correct the entry later (`registryProblem` in the JSON). The command prints the new `-c` path. It changes no loop control and can be run from any terminal. The old files are kept. A running daemon, a service, a scheduler entry, a script or the BB plugin's `configs` setting uses the old path until you change it; for an installed service the command prints how to replace it. `--json` prints the result as one object.
+
 ## loop
 
 | Field | Required | Meaning |
@@ -240,7 +293,7 @@ A route from the [standard list](routes.md) that sets its own `effort` uses that
 
 ## cursor
 
-The Grok Build CLI adapter is in v0.2.0, not v0.1.5. It accepts `transport` (`print`, the default, or `acp`), `cli` (default `agent`, or `grok` with `transport: acp`), required `workdir`, optional `model`, optional `env`, optional `authenticate` (`acp` transport only, [off by default](cursor.md#the-acp-transport)), and optional `fresh_start_versions` (print transport only): up to 16 further CLI versions, written as the CLI prints them, for which you have confirmed that it writes its first stream records before submitting a prompt. That list only widens [when a new conversation may follow a turn that failed before starting](cursor.md#turns-identity-and-controls); leave it out unless you have checked. There is no `extra_args` or automatic approval flag. Use guided `init --agent cursor` or write the YAML directly.
+The Grok Build CLI adapter is in v0.2.0, not v0.1.5. It accepts `transport` (`print`, the default, or `acp`), `cli` (default `agent`, or `grok` with `transport: acp`), required `workdir`, optional `model`, optional `env`, optional `authenticate` (`acp` transport only, [off by default](cursor.md#the-acp-transport)), and optional `fresh_start_versions` (print transport only): up to 16 further CLI versions, written as the CLI prints them (`2030.01.02-abcdef0`; for the Grok binary its version and build, `grok 1.2.3 (0123456789ab)`, without the channel in square brackets), for which you have confirmed that it writes its first stream records before submitting a prompt. That list only widens [when a new conversation may follow a turn that failed before starting](cursor.md#turns-identity-and-controls); leave it out unless you have checked. There is no `extra_args` or automatic approval flag. Use guided `init --agent cursor` or write the YAML directly.
 
 Fallbacks and switch-back depend on the transport:
 
@@ -287,7 +340,7 @@ Setup and diagnostics:
 
 Protocol rules (verified against stand-in fixtures):
 
-- **Session resume:** turn 1 opens with `session/new` and saves `sessionId`; later turns reopen that session. When `initialize` advertised `agentCapabilities.sessionCapabilities.resume`, Looptender sends `session/resume`. When it advertised only `agentCapabilities.loadSession: true`, Looptender sends `session/load` with the same `sessionId`, `cwd` and an empty `mcpServers` list. If either answers `-32002` (session discarded/not found), Looptender reports `SessionLost` and holds for a person; it never falls back to `session/new`. An agent that advertises neither cannot continue a conversation, so its turn fails as `unknown` after `initialize`, before any session is opened.
+- **Session resume:** turn 1 opens with `session/new` and saves `sessionId`; later turns reopen that session. When `initialize` advertised `agentCapabilities.sessionCapabilities.resume`, Looptender sends `session/resume`. When it advertised only `agentCapabilities.loadSession: true`, Looptender sends `session/load` with the same `sessionId`, `cwd` and an empty `mcpServers` list. If either answers `-32002` (session discarded/not found), Looptender reports `SessionLost` and holds for a person; it never falls back to `session/new`. An agent that advertises neither cannot continue a conversation, so its turn fails as `unknown` after `initialize`, before any session is opened. The error evidence then reads `source=acp, code=no_session_capability`; an agent that answers `initialize` with a protocol version other than 1 fails the same way with `code=unsupported_protocol_version`. Both are diagnostics only: the class stays `unknown`, which never moves a loop.
 - **History replayed by `session/load`:** the agent sends the earlier conversation again as `session/update` messages before it answers. Looptender checks each one's shape and session, then drops it: the content is never read, stored or logged, and nothing is decided from it. There is no count limit on these messages; each must fit the 1 MiB frame limit and the whole replay must finish within the setup time limit (two minutes), or the turn fails as `unknown` and no prompt is sent. A replayed message for another session, or a permission request before the prompt, fails the turn the same way. A `null` result is accepted for `session/load` only.
 - **Quota limits (`-32003`):** classified as `rate_limit` (reading a future RFC 3339 `data.resetsAt` at most 35 days ahead) only when `initialize` advertised `agentCapabilities.quota`; an unadvertised `-32003` stays `unknown`.
 - **Auth (`-32000`), refusals (`stopReason: "refusal"`), and unclassified errors:** `-32000` classifies as `auth`; `stopReason: "refusal"` classifies as `refused` (distinct from limits); `-32603` and non-JSON noise stay `unknown`.

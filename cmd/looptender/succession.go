@@ -9,6 +9,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/displayname"
 	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
@@ -121,7 +122,7 @@ func inheritedAutomaticName(n loopNaming, labels []string) string {
 	if n.NameSource == state.DisplayNameThreadTitle && n.ThreadTitle != "" {
 		title = n.ThreadTitle
 	}
-	name, _ := state.DisplayNameFromTitle(title, labels)
+	name, _ := state.DisplayNameFromTitle(displayname.WithoutContinuation(title), labels)
 	return state.CleanDisplayName(name)
 }
 

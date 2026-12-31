@@ -122,7 +122,11 @@ func (f *fakeRouterLaunchd) run(_ context.Context, args ...string) (int, error) 
 		case f.core:
 			f.loaded[label] = f.h.startRouter()
 		case f.front:
-			rc, _ := f.h.startFront(strconv.Itoa(routerDefaultPort(f.host.uid)))
+			extra := []string{}
+			if b, _ := os.ReadFile(args[2]); strings.Contains(string(b), "<string>--tls</string>") {
+				extra = append(extra, "--tls")
+			}
+			rc, _ := f.h.startFrontAs(strconv.Itoa(routerDefaultPort(f.host.uid)), extra...)
 			f.loaded[label] = rc
 		default:
 			return 5, nil
@@ -386,17 +390,17 @@ func TestStudioSubscriptionSwitching(t *testing.T) {
 	if err := writePrivateJSON(recordPath, planted); err != nil {
 		t.Fatal(err)
 	}
-	if r := prepare(true); r.Result == nil || r.Result.Outcome != "refused" || !strings.Contains(r.Result.Text, "own upstream or TLS setting") {
+	if r := prepare(true); r.Result == nil || r.Result.Outcome != "refused" || !strings.Contains(r.Result.Text, "own upstream") {
 		t.Fatalf("prepare with a planted upstream: %+v %+v", r.Result, r.Preview)
 	}
-	if sw = routerSwitchingSummary(t.Context(), h.routerDir, h.accountsDir); sw == nil || !strings.Contains(sw.Text, "own upstream or TLS setting") {
+	if sw = routerSwitchingSummary(t.Context(), h.routerDir, h.accountsDir); sw == nil || !strings.Contains(sw.Text, "own upstream") {
 		t.Fatalf("summary with a planted upstream: %+v", sw)
 	}
 	unchanged("a planted upstream")
 
 	for _, change := range []func(*routerServiceRecord){
 		func(r *routerServiceRecord) { r.Upstream = "https://upstream.example.com" },
-		func(r *routerServiceRecord) { r.TLS = true },
+		func(r *routerServiceRecord) { r.TLS = false },
 		func(r *routerServiceRecord) { r.AccountsDir = filepath.Dir(h.accountsDir) },
 	} {
 		if err := os.WriteFile(recordPath, good, 0o600); err != nil {

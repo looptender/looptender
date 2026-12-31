@@ -580,11 +580,20 @@ func turn(world, cli string, args []string) int {
 }
 
 func limitResets(world string) (time.Time, bool) {
-	seconds, err := strconv.ParseInt(readMode(filepath.Join(world, "limit.resets"), ""), 10, 64)
-	if err != nil || seconds <= 0 {
+	path := filepath.Join(world, "limit.resets")
+	seconds, err := strconv.ParseInt(readMode(path, ""), 10, 64)
+	if err == nil && seconds > 0 {
+		return time.Unix(seconds, 0), true
+	}
+	lasts, err := time.ParseDuration(readMode(filepath.Join(world, "limit.lasts"), ""))
+	if err != nil || lasts <= 0 {
 		return time.Time{}, false
 	}
-	return time.Unix(seconds, 0), true
+	resets := time.Unix(time.Now().Add(lasts).Unix(), 0)
+	if os.WriteFile(path, []byte(strconv.FormatInt(resets.Unix(), 10)), 0o600) != nil {
+		return time.Time{}, false
+	}
+	return resets, true
 }
 
 func workStep(world string) {

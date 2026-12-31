@@ -856,9 +856,11 @@ Reproduce before changing anything: repeat the one test with `-count`, then add 
 
 `TestDemoRunPlaysLimitWaitWakeAndRecovery` (`cmd/looptender`, not on Windows) builds the command and the scenario stand-in and runs [`examples/demo-run/demo.sh play`](demo-run.md) as a person would, with real time and a 10 second check interval, so it takes about a minute; `go test -short` skips it. It asserts from `status --json` and `timeline --json` only: the usage limit and its reset time while the loop waits, a check that read `rate_limit` with HTTP status 429 from the stand-in's result and sent nothing, no send before the reset, a re-prompt at the first check after it, a second supervisor start in between, a check that found the network down and sent nothing, and a wake after it. It also checks that the one loop registry written is inside the rehearsal's own folder and that `remove` deletes the folder. `TestDemoRunTouchesOnlyAFolderItCreated` shows that every command refuses a folder the rehearsal did not create and changes nothing in it.
 
-For this the stand-in (`internal/scenario/standin`) gained two things, both off unless their file is in its world folder: `limit.resets`, a time in Unix seconds, makes a headless turn in `limit` mode print Claude Code's rejected limit event with that reset before its 429 result, and answer normally once the time has passed; `tasks.txt` makes each normal turn record the next line as a finished step in `done.txt`.
+A check saves what it saw in steps: the usage limit first, then `state.json`, then its line in the journal that `timeline` reads. `play` therefore waits until the check that saw the limit is in the journal before it reads `status` or kills the supervisor. Waiting for the limit in `status` alone let it catch a check halfway, with the limit shown beside the previous check's result.
 
-Controls, each run once by hand and not kept. With the stand-in built from `main`, no step is recorded and the first test fails at "the first step is finished". With only the limit event taken out, so that the 429 result carries no reset time, `status` shows no reset and the test fails at "Looptender records the limit".
+For this the stand-in (`internal/scenario/standin`) gained two things, both off unless their file is in its world folder: `limit.resets`, a time in Unix seconds, makes a headless turn in `limit` mode print Claude Code's rejected limit event with that reset before its 429 result, and answer normally once the time has passed (`limit.lasts`, a duration such as `30s`, sets that time at the first limited answer, so a slow check does not use up the wait); `tasks.txt` makes each normal turn record the next line as a finished step in `done.txt`.
+
+Controls, each run once by hand and not kept. With the stand-in built from `main`, no step is recorded and the first test fails at "the first step is finished". With only the limit event taken out, so that the 429 result carries no reset time, `status` shows no reset and the test fails at the wait for the limit.
 
 ## Slow test packages
 
@@ -1686,8 +1688,15 @@ The weights of 2026-12-30 for the command and scenario tests and the packages co
 - PRs that change `tools/coordinator-workflow/`, `tools/continuation-handoff/` or `tools/cortex-feedback-workflow/` (other than Markdown alone) also run `BB plugin typecheck`, because that job runs those tests. Changes to the skill scripts they import, under `integrations/bb-plugin-keepgoing/`, already select it.
 - Panel-UI-only PRs (`cmd/looptender/dockui/`) run `BB plugin typecheck` and `TestDock|TestPanel` under `-race` on Ubuntu. If one changes `index.html`, `dock.js` or `routes-help.html`, which only the Windows program contains, `Windows access diagnostics (storage and controls)` runs too. That job vets the Windows build with those files in it and runs the `TestDockPRDelivery` tests. It also serves `index.html`, `dock.css` and `dock.js` from the Windows program, and fails if one is empty or if any page file refers to another site. It does not run the page's script; Ubuntu does. The other three Windows jobs stay skipped, and changes to `dock.css` or `expired.js` alone select none.
 - macOS-menu-only PRs (`integrations/macos/`) run `Other checks` on Ubuntu and `macos-26` (with cached `integrations/macos/.build`).
+- Any other draft PR gets a [light run](#draft-light-runs).
 - Ready PRs skip `Other checks (macos-26)` when only portable shared Go packages changed, skip Swift build/test when `integrations/macos/` and menu contracts did not change, skip `Windows` when only Darwin/Unix/Linux-only Go files changed, and skip redundant `ready_for_review` re-runs when the same SHA already passed on Ubuntu and requires no macOS job.
 - `merge_group`, non-duplicate pushes to `main`, manual full runs, and any error or file-list truncation run everything (`full` Ubuntu race + `ci-macos-race.py` + `smoke` + cached Swift + all four Windows jobs + `BB plugin typecheck`). The required `Build and test (ubuntu-24.04)` and `Build and test (macos-15)` gate jobs continue to wait on every job in `checks.yml`. When GitHub has no macOS runner they also wait for the later tries described below.
+
+<a id="draft-light-runs"></a>**Light runs on drafts.** The organisation can run 20 jobs at once, and drafts took about a third of the runner time on 2026-12-30. So a draft whose changes would need more than the documentation-, plugin-, panel- or macOS-menu-only sets above gets a light run: `Other checks (ubuntu-24.04)`, the rollback check and, where the files need it, `BB plugin typecheck`. The Go race partitions, the four Windows jobs and the macOS race suite do not run. If macOS menu files changed, `Other checks (macos-26)` still runs for the menu. The race partitions are the only jobs that run the whole Go suite, so **a green light run does not mean the Go tests passed**: run the tests for your change locally, and expect race and Windows failures only once the pull request is marked ready. Marking it ready starts the full run on the same commit.
+
+To tell a light run from a full one, read the names of its gates. A light run reports `Draft light run - Build and test (ubuntu-24.04)` and `Draft light run - Build and test (macos-15)`, and the summary of `Plan the run` begins with `LIGHT RUN`. It never reports `Build and test (ubuntu-24.04)` or `Build and test (macos-15)`, the names branch protection requires, so on a head whose only run was light GitHub treats the required checks as missing. Anything that decides whether a pull request may be queued must look for the two exact required names, not for a green run or for a name that contains them. A plan that cannot tell whether the pull request is a draft, or which files it changes, runs everything under the ordinary names.
+
+A light run also never counts as the earlier pass that lets a `ready_for_review` run be skipped: `scripts/ci-plan.py` reads that run's jobs and wants both exact gate names. That skip does not happen at present in any case, because the plan looks the run up by the pull request's merge commit while GitHub lists runs by the head commit.
 
 **The push after a merge.** The merge queue has already checked the commit that lands, so the push to `main` does no work when `scripts/ci-plan.py` finds a `merge_group` run of `checks.yml` on exactly that commit that passed. It reads that run's jobs, not its conclusion, because a queue run whose first macOS try got no runner ends as `failure` with both gates green. In the 30 merges to 2026-12-23 this happened 8 times, and each push started the whole run again. A run counts only if both `Build and test` gates are listed once and succeeded, and the gate's own rule (`verdict` in `scripts/ci-gate.py`), applied again to the listed jobs, accepts them with nothing planned away. A failure, a job stopped at its time limit, a macOS job cancelled after it had steps, three tries without a runner, a skipped job, a missing gate, another commit, event or workflow, and an answer that cannot be read all run everything. `scripts/ci-plan-test.py` checks this against job lists recorded from six queue runs (`scripts/testdata/ci-merge-queue-runs.json`). The push run saves no artifact that a release or another workflow reads: release builds start from a tag and build their own files.
 
@@ -1869,7 +1878,7 @@ The registered [detached runner](antigravity.md#detached-runner) has native fixt
 
 The [saved interaction hold](antigravity.md#saved-interaction-hold) has runner, decision and supervisor fixtures. A fictional permission exchange checks the on-disk records from its writer before the prompt and cancellation frames. Reconstructed readers then verify that a restarted exchange cannot reserve a second prompt, and that every refusal leaves file names and bytes unchanged and echoes no content, path or identity. Concurrent reservations admit one prompt, evidence without its own reservation is refused while another identity reserves, and saves succeed while readers hold every existing record open. No fixture places a reader between a record's publication and the removal of its temporary name; on Windows that window is reached only by chance in the concurrent cases, which tolerate a leftover temporary file there and fail on one elsewhere. Supervisor ticks rebuild a stand-in adapter over the real records each time: the awaiting-user hold is saved before the progress fingerprint in the default configuration, repeated restarts neither observe nor send, an explicit resume is not held again once adopted, and a simulated adoption failure costs one more resume instead of losing the hold. Stop, pause, dry runs, an unsaved hold and holds owned by other rules are table cases. The runner cases, including the open-reader and concurrency fixtures, run in the native Windows runner job as well as the macOS/Linux suite; the supervisor cases run on macOS/Linux only, and the unsaved-hold case needs symlinks. Not exercised: a registered adapter, an ACP subprocess, a killed process, power loss or a failed sync, filesystems without hard links, a configured no-progress timeout or yield ending the tick before observation, turn rollover, question handoff or any live provider.
 
-`go test ./internal/adapter/runner -run 'TestGenericACPRunner(Loads|Prefers|LoadOf|LoadReplay|Refuses)|TestACPGateLoads'` covers a [generic ACP agent](configuration.md#generic-acp-agent) that keeps sessions through `session/load`. The stand-in advertises `loadSession` without `session/resume`: the second turn must send `session/load` with the saved ID, accept an empty or `null` result and a 600-message replay, and prompt once. A discarded session (`-32002`) must report `SessionLost` with no `session/new`; a replayed message for another session or a permission request during the replay must fail as `unknown` before any prompt. An agent that advertises both gets `session/resume`, one that advertises neither (or `loadSession` as text or `false`) receives `initialize` and nothing else, and the Antigravity gate still requires `session/resume`. `TestGenericACPRunnerKeepsTheContract` runs the whole adapter contract once per way of reopening a session. Fictional messages only; no real ACP agent is run.
+`go test ./internal/adapter/runner -run 'TestGenericACPRunner(Loads|Prefers|LoadOf|LoadReplay|Refuses)|TestACPGateLoads'` covers a [generic ACP agent](configuration.md#generic-acp-agent) that keeps sessions through `session/load`. The stand-in advertises `loadSession` without `session/resume`: the second turn must send `session/load` with the saved ID, accept an empty or `null` result and a 600-message replay, and prompt once. A discarded session (`-32002`) must report `SessionLost` with no `session/new`; a replayed message for another session or a permission request during the replay must fail as `unknown` before any prompt. An agent that advertises both gets `session/resume`, one that advertises neither (or `loadSession` as text or `false`) receives `initialize` and nothing else, and the Antigravity gate still requires `session/resume`. `TestGenericACPRunnerKeepsTheContract` runs the whole adapter contract once per way of reopening a session. Fictional messages only; no real ACP agent is run. `go test ./internal/adapter/runner -run 'TestGenericACPRunnerSaysWhyInitializeWasRefused|TestACPGateRecordsWhyInitializeWasRefused|TestGenericACPFactsReadTheEarlierRecord'` covers the error evidence for a turn refused at `initialize`: a stand-in agent with no session capability or with protocol version 2 gives `no_session_capability` or `unsupported_protocol_version` with the class still `unknown`, a malformed answer gives neither, and the facts record written before this change is still read.
 
 `go test ./internal/adapter/runner -run TestGenericACPRunnerStop` covers stopping an ACP turn. A stand-in that answers `session/cancel` receives exactly one, for the turn's session, and exits by itself before the two-second drain ends. One that ignores the cancel, and one that answers it with a permission request, are ended with the process group about two seconds after the stop, record no permission hold and do not outlive the stop; `Stop` itself returns within a second. A stop before the prompt is sent sends no `session/cancel` and ends the turn at once. Fictional messages only.
 
@@ -2119,14 +2128,14 @@ Capability/documentation review covers README, configuration, adapter reference,
 
 ## Sessionpipe: the real program in a scratch home
 
-Five tests run the observed path against a real sessionpipe program instead of
+Six tests run the observed path against a real sessionpipe program instead of
 fixture files and a stand-in command. They are skipped unless
 `LOOPTENDER_SESSIONPIPE_PROGRAM` names a sessionpipe program:
 
 ```sh
 LOOPTENDER_SESSIONPIPE_PROGRAM="$(command -v sessionpipe)" \
   go test ./internal/adapter/sessionpipe ./cmd/looptender \
-  -run '^(TestRealProgram|TestDoctorReadsTheRealSessionpipeProgram$)' -count=1 -v
+  -run '^(TestRealProgram|TestDoctorRead.*TheRealSessionpipeProgram$)' -count=1 -v
 ```
 
 The [helper](../internal/testsessionpipe/testsessionpipe.go) gives the program a
@@ -2137,7 +2146,10 @@ Node and the system folders, so it finds no agent program. It runs
 there, then pipes fictional Claude Code hook payloads to the program's own hook
 for one fictional session, and in one test for a second one whose hooks run
 with `SESSIONPIPE_ASKED_BY` naming the first. It installs no service, pairs nothing, has no
-receiver, and starts no agent. The person's own sessionpipe configuration is
+receiver, and starts no agent. Only where
+`LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` is also set does it run sessionpipe's
+control service, as a child process of the test (`control run`) in that
+scratch home, stopped by its process when the test ends ([below](#doctor-against-each-state-the-real-program-can-be-put-in)). The person's own sessionpipe configuration is
 never read or written. Node must be on `PATH`.
 
 | Test | What the real program does | What is checked |
@@ -2147,8 +2159,9 @@ never read or written. Node must be on `PATH`.
 | [`TestRealProgramRefusesAWakeWithNoService`](../internal/adapter/sessionpipe/real_program_test.go) | Answers `ask <harness>:<id> --quiet --text -` with no background service | The wake is recorded as refused with code `no_daemon`, and the next wake is held |
 | [`TestRealProgramAskedSessionCountsAsChildWork`](../internal/adapter/sessionpipe/real_program_test.go) | Writes `delegated_by` on every tier-0 event of a second session whose hooks run with `SESSIONPIPE_ASKED_BY` naming the observed one: a start, a prompt, a permission notification, a stop, a second prompt and a session end | With [`children: observed`](sessionpipe.md#observed-children) the reader counts 0, 1, 1, 0, 1, then 0 working children while the observed session stays idle; a reader without the key counts none from the same file; the record keeps neither session id as written |
 | [`TestDoctorReadsTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `--version`, `status --json`, `ask status` and `pool --json` | Doctor's version, hooks, sink, pool and send steps read them; the events file step changes once the first event is written; the program's version is the newest one the [tested-versions record](../internal/adapter/capability/tested_versions.go) names |
+| [`TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `ask status` and `pool --json` in each state it can be put in without an account | Doctor's send and pool steps name each state ([table below](#doctor-against-each-state-the-real-program-can-be-put-in)) |
 
-A sixth test needs no program:
+A seventh test needs no program:
 [`TestSessionpipeProgramPinIsTheNewestInspectedVersion`](../internal/adapter/capability/tested_versions_test.go)
 requires the [lockfile](../internal/testsessionpipe/program/package-lock.json)
 to pin exactly the newest inspected version on record, with an integrity hash
@@ -2156,15 +2169,16 @@ and no other package.
 
 The [Sessionpipe program workflow](../.github/workflows/sessionpipe-program.yml)
 installs that pinned version from the lockfile with `npm ci --ignore-scripts`
-and runs the six tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
+and runs the seven tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
 request or a push to `main` that changes the adapter, doctor's Sessionpipe
 checks, the tested-versions record, the helper or the workflow, and by hand. It
-is not a required check. A job fails unless all six tests pass by name, so a
-skipped test cannot pass it. Each run also carries two controls that must fail:
+is not a required check. A job fails unless all seven tests pass by name, so a
+skipped test cannot pass it. Each run also carries three controls that must fail:
 
 | Control | Why it must fail |
 | --- | --- |
 | No program named, with `LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED` set | A run that lost its program would otherwise skip every test |
+| A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service |
 | The real program's sink added at tier 1 (`LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER=1`, a switch only the helper reads) | The reader must refuse a file above tier 0 from the real program, and doctor must report the sink's tier |
 
 **To move to a newer sessionpipe:** change the version in
@@ -2221,6 +2235,40 @@ What the run showed about the harnesses:
   Autopilot's own session id as `.`. `sessionpipe.session` takes the id as
   sessionpipe writes it, which is what `sessionpipe tail --tier 0 --json` shows.
 
+<a id="doctor-against-each-state-the-real-program-can-be-put-in"></a>
+
+### Doctor against each state the real program can be put in
+
+`TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram` moves the real
+program through these states and runs doctor's steps in each:
+
+| State | How the test reaches it | `send` step | `pool` step |
+| --- | --- | --- | --- |
+| A new home | Nothing | error: asking is off | ok: pool is off |
+| Asking on, no service | `sessionpipe ask on --no-service` | error: background service is not running | ok: pool is off |
+| Asking on, service running | `sessionpipe control run` as a child process | ok: wakes are on | ok: pool is off |
+| Pool on, no account | `sessionpipe pool on`, which the running service answers | ok: wakes are on | warning: listening, no enabled accounts |
+| Pool on, service stopped | The child process is ended | error: background service is not running | error: its listener is down |
+
+The last three need the control service, and run only where
+`LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` is set: the service looks for agent
+programs in the computer's usual folders, outside `PATH`, and would read
+`claude --help` if it found one, so it is not started on a person's machine by
+default. CI sets the variable. When the program is required and the variable is
+missing, the test fails.
+
+The test never runs `sessionpipe ask on` without `--no-service`, `pool on`
+while no service answers, or `ask off`, and neither should a hand run: in
+sessionpipe 0.22.1 the first two install a user service, and `ask off` removes
+the user service when no receiver is paired. A user service belongs to the
+account, not to the scratch home. `pool on` writes its settings block into the scratch home's
+`.claude/settings.json` and opens a listener on a loopback port for as long as
+the child process lives.
+
+Not reachable without an account or a sandbox, so still covered by fixture
+pages only: a pool with ready, limited or failing accounts, and a service that
+cannot be reached through a sandbox.
+
 **Local run, 2026-12-30, observed children.** On macOS arm64 the three
 `TestRealProgram` tests passed against the sessionpipe 0.22.1 npm package. Two
 controls were run by hand: with the reader's call that applies another
@@ -2233,7 +2281,7 @@ from the hook payload, and the helper stands in for no such store, so that
 shape is tested only [from upstream's conformance fixture](sessionpipe.md#observed-children).
 A session that sessionpipe's service itself started for an ask: the variable is
 set by the test. A delivered wake, which needs a provider turn. A refusal other
-than `no_daemon`. Sessionpipe's background service, pool states other than off
+than `no_daemon`. Sessionpipe installed as a service, a pool with accounts
 and a receiver. The payloads are fictional and written for the test from the
 shapes above: a real harness may send fields or orders they lack, and no
 harness itself was run. Doctor and the child test are checked with Claude

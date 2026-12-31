@@ -11,7 +11,7 @@ import { shownNameOf } from "./loop-label.ts";
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { hostContract } from "./host-contract.ts";
-import { SetupProjectRequiredError, targetOf, statusFollowsStandard, recordSchema, setupInput, setupResult, targetSchema, type NamingFacts } from "./setup-contract.ts";
+import { SetupProjectRequiredError, servicePathRefusal, targetOf, statusFollowsStandard, recordSchema, setupInput, setupResult, targetSchema, type NamingFacts } from "./setup-contract.ts";
 import { folderName, looseKey } from "./coordinator-name.ts";
 
 const PROJECT_NAMES_KEY = "projectNames.v1";
@@ -755,7 +755,7 @@ export default async function plugin(bb: BbPluginApi) {
         bb.realtime.publish(CHANGED, { at: Date.now() });
         return res.code === 0
           ? { ok: true, message: res.method === "service" ? "Checks started via user service (survives reboot)." : "Checks started in background." }
-          : { ok: false, message: "Could not start checks; inspect looptender service status on the host." };
+          : { ok: false, message: servicePathRefusal(res.data) ?? "Could not start checks; inspect looptender service status on the host." };
       } catch {
         return { ok: false, message: "Host unavailable or target changed; nothing was started." };
       }
@@ -783,7 +783,9 @@ export default async function plugin(bb: BbPluginApi) {
         ? { ok: true, message: "Checks started in background." }
         : { ok: false, message: `looptender start exited ${bg.code}` };
     }
-    return { ok: false, message: "Could not install user service; inspect looptender service status on the host." };
+    let refusal: unknown = null;
+    try { refusal = JSON.parse(svc.stdout); } catch { }
+    return { ok: false, message: servicePathRefusal(refusal) ?? "Could not install user service; inspect looptender service status on the host." };
   };
 
   const attachment = createAttachController({

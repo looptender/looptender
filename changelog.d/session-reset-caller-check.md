@@ -1,0 +1,1 @@
+- `looptender session reset` is now refused from the loop's own supervised session and from the BB thread the loop is supervising, the same cooperative check that guards clearing a hold. A terminal, a scheduler or another thread may still run it, and the caller is recorded as before.
