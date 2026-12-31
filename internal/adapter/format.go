@@ -3,6 +3,7 @@ package adapter
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -41,6 +42,19 @@ func JSONKind(raw json.RawMessage) string {
 
 func MissingField(source, path string) UnrecognizedShape {
 	return UnrecognizedShape{Source: source, Kind: ShapeField, Key: missingField + path}
+}
+
+func CodexEndMissing() UnrecognizedShape { return MissingField("codex_events", "turn.completed") }
+
+func FormatShapes(shapes []UnrecognizedShape) []UnrecognizedShape {
+	noEnd := slices.Contains(shapes, CodexEndMissing())
+	var out []UnrecognizedShape
+	for _, s := range shapes {
+		if s.Kind == ShapeField || s.Kind == ShapeEventType && noEnd {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func CheckFields(source, path string, raw json.RawMessage, fields ...Field) []UnrecognizedShape {

@@ -861,7 +861,7 @@ func (t *tick) run() error {
 	t.incidentObservation = incident.Observed(obs, agent.Adapter, err != nil)
 	t.awaitingInput = obs.AwaitingInput
 	t.noteAgentRead(target, agent, obs, err)
-	t.recordFormatChanges(a, agent)
+	t.recordFormatChanges(a, agent, target)
 	if err != nil {
 		res.State, res.Reason, res.Window = string(decide.Unknown), "could not verify state; no action taken", "not checked"
 		return t.record(err)

@@ -50,8 +50,5 @@ func unfamiliarName(raw string) string {
 		ClassifyCode(name) != decide.ErrUnknown || evidence.Code(name) != "unavailable" {
 		return ""
 	}
-	if state.SanitizeShapeKey(name) != name {
-		return NotACode
-	}
-	return name
+	return state.CodeOnly(name)
 }

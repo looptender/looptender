@@ -28,12 +28,21 @@ func (t *tick) recordUnknownError(a adapter.Adapter, agent config.Agent, target 
 	if turn != "" {
 		turn = errorTurnKey(target + "\x00" + turn)
 	}
-	if rec.Counted(turn, t.st.LastSendAttemptAt, t.st.LastState != string(decide.Error)) {
+	last := t.st.LastState
+	if rec.Counted(turn, t.st.LastSendAttemptAt, last != string(decide.Error) && last != string(decide.Unknown)) {
 		return
 	}
-	rec.Record(unknownErrorKind(agent, obs), t.appVersion(agent), turn, t.now)
+	kind := unknownErrorKind(agent, obs)
+	rec.Record(kind, "", turn, t.now)
 	if err := state.SaveUnknownErrors(t.loop.StateDir, rec); err != nil {
 		t.warn("an unknown error could not be recorded: %v", err)
+		return
+	}
+	if !rec.SetVersion(kind, t.appVersion(agent)) {
+		return
+	}
+	if err := state.SaveUnknownErrors(t.loop.StateDir, rec); err != nil {
+		t.warn("the app's version could not be recorded with an unknown error: %v", err)
 	}
 }
 

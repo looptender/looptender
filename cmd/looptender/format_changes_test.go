@@ -63,28 +63,40 @@ func TestStatusAndDoctorSayWhatAnAppChanged(t *testing.T) {
 	}
 }
 
-func TestOneNoticePerAppVersionAcrossLoops(t *testing.T) {
-	loop := func(key, version string, first time.Time) dockLoop {
+func TestOneNoticePerAppAndChangedFields(t *testing.T) {
+	loop := func(key, version string, first time.Time, keys ...string) dockLoop {
 		l := noticeLoop(key, "example-"+key)
 		f := &state.FormatChanges{}
-		f.Record("codex", version, formatShapes("codex_events", "missing.turn.completed.usage"), first)
+		f.Record("codex", version, formatShapes("codex_events", keys...), first)
 		l.FormatChanges = f.Changes
 		return l
 	}
-	archived := loop("l4", "9.9.9", noticeNow)
-	archived.State = "archived"
-	loops := []dockLoop{loop("l1", "1.2.3", noticeNow), loop("l2", "1.2.3", noticeNow.Add(-time.Hour)), loop("l3", "1.3.0", noticeNow), archived}
-	got := map[string]panelNotice{}
-	for _, n := range reportNotices(loops, nil, noticeNow) {
-		if n.Kind == noticeAppFormat {
-			got[n.ID] = n
+	told := func(loops ...dockLoop) []panelNotice {
+		var out []panelNotice
+		for _, n := range reportNotices(loops, nil, noticeNow) {
+			if n.Kind == noticeAppFormat {
+				out = append(out, n)
+			}
 		}
+		return out
 	}
-	n := got["app_format.codex.1.2.3"]
-	if len(got) != 2 || got["app_format.codex.1.3.0"].ID == "" || !n.Since.Equal(noticeNow.Add(-time.Hour)) || n.Loop != "" || strings.Contains(n.Text, "example-") {
-		t.Fatalf("%+v", got)
+	const usage, end = "missing.turn.completed.usage", "missing.turn.completed"
+	hour := func(n int) time.Time { return noticeNow.Add(-time.Duration(n) * time.Hour) }
+	archived := loop("l4", "9.9.9", noticeNow, usage)
+	archived.State = "archived"
+	before := told(loop("l1", "1.2.3", hour(3), usage))
+	got := told(loop("l1", "1.2.3", hour(3), usage), loop("l2", "1.3.0", hour(1), usage), loop("l3", "", hour(2), usage), archived)
+	if len(before) != 1 || len(got) != 1 || got[0].ID != before[0].ID || !got[0].Since.Equal(hour(3)) || got[0].Loop != "" {
+		t.Fatalf("%+v, then %+v", before, got)
 	}
-	if want := "Codex 1.2.3 changed what it sends: no longer sends turn.completed.usage. Looptender may misread it."; n.Text != want {
-		t.Errorf("%q, want %q", n.Text, want)
+	if want := "Codex 1.3.0 changed what it sends: no longer sends turn.completed.usage. Looptender may misread it."; got[0].Text != want {
+		t.Errorf("%q, want %q", got[0].Text, want)
+	}
+	more := told(loop("l1", "1.2.3", hour(3), usage), loop("l2", "1.3.0", hour(1), usage, end))
+	if len(more) != 1 || more[0].ID == before[0].ID || !strings.Contains(more[0].Text, "Codex 1.3.0") {
+		t.Fatalf("one more field: %+v", more)
+	}
+	if apart := told(loop("l1", "1.2.3", hour(3), usage), loop("l2", "1.3.0", hour(1), end)); len(apart) != 2 || apart[0].ID == apart[1].ID {
+		t.Fatalf("other fields: %+v", apart)
 	}
 }

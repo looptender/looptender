@@ -94,5 +94,5 @@ func codexEndMissing(turn Status, o CodexOutcome) []adapter.UnrecognizedShape {
 	if turn.ExitCode != 0 || o.Completed || o.Failed || len(bytes.TrimSpace(turn.Stdout)) == 0 {
 		return nil
 	}
-	return []adapter.UnrecognizedShape{adapter.MissingField("codex_events", "turn.completed")}
+	return []adapter.UnrecognizedShape{adapter.CodexEndMissing()}
 }

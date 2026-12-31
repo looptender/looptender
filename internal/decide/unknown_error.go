@@ -63,7 +63,10 @@ func NextUnfamiliarTry(last *UnfamiliarTry, target, name string, reprompts int, 
 		next.Tried = append(slices.Clone(next.Tried), next.Error)
 	}
 	if next.Error != name {
-		next.Error, next.Since, next.Reprompts = name, now, reprompts
+		if next.Error == "" || name == "" || reprompts > last.Reprompts {
+			next.Since = now
+		}
+		next.Error, next.Reprompts = name, reprompts
 	}
 	return next
 }

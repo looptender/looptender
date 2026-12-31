@@ -14,6 +14,7 @@ const (
 	FormatChangeShown     = 7 * 24 * time.Hour
 	formatChangeReread    = 24 * time.Hour
 	maxFormatChangesBytes = 32 << 10
+	formatTurnsKept       = 8
 )
 
 type FormatChange struct {
@@ -27,8 +28,9 @@ type FormatChange struct {
 }
 
 type FormatChanges struct {
-	Version int            `json:"version"`
-	Changes []FormatChange `json:"changes"`
+	Version     int            `json:"version"`
+	Changes     []FormatChange `json:"changes"`
+	JudgedTurns []string       `json:"judgedTurns,omitempty"`
 }
 
 func (c FormatChange) shape() UnrecognizedShapeObservation {
@@ -38,6 +40,9 @@ func (c FormatChange) shape() UnrecognizedShapeObservation {
 func cleanShapes(shapes []UnrecognizedShapeObservation) []UnrecognizedShapeObservation {
 	var out []UnrecognizedShapeObservation
 	for _, s := range shapes {
+		if s.Kind == "event_type" && CodeOnly(s.Key) == NotACode {
+			continue
+		}
 		s.Key = SanitizeShapeKey(s.Key)
 		if s.Key != "" && ValidUnrecognizedShapeSource(s.Source) && ValidUnrecognizedShapeKind(s.Kind) && !slices.Contains(out, s) {
 			out = append(out, s)
@@ -78,6 +83,30 @@ func (f *FormatChanges) Record(app, version string, shapes []UnrecognizedShapeOb
 	}
 }
 
+func (f *FormatChanges) SetVersion(app, version string, shapes []UnrecognizedShapeObservation, at time.Time) bool {
+	if version = CleanAppVersion(version); version == "" {
+		return false
+	}
+	at = at.UTC()
+	for _, s := range cleanShapes(shapes) {
+		f.Changes = slices.DeleteFunc(f.Changes, func(c FormatChange) bool {
+			return c.App == app && c.Version == "" && c.shape() == s && c.FirstAt.Equal(at)
+		})
+	}
+	f.Record(app, version, shapes, at)
+	return true
+}
+
+func (f *FormatChanges) Judged(turn string) bool { return slices.Contains(f.JudgedTurns, turn) }
+
+func (f *FormatChanges) Judge(turn string) {
+	if turn == "" || f.Judged(turn) {
+		return
+	}
+	f.JudgedTurns = append(f.JudgedTurns, turn)
+	f.JudgedTurns = f.JudgedTurns[max(0, len(f.JudgedTurns)-formatTurnsKept):]
+}
+
 func (f *FormatChanges) Recent(now time.Time) []FormatChange {
 	var out []FormatChange
 	for _, c := range f.Changes {
@@ -89,7 +118,7 @@ func (f *FormatChanges) Recent(now time.Time) []FormatChange {
 }
 
 func (f *FormatChanges) valid() bool {
-	if f.Version != FormatChangesVersion || len(f.Changes) > FormatChangesMax {
+	if f.Version != FormatChangesVersion || len(f.Changes) > FormatChangesMax || len(f.JudgedTurns) > formatTurnsKept {
 		return false
 	}
 	for _, c := range f.Changes {

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
@@ -41,9 +42,11 @@ func (t *tick) answeredLimit(target string, obs decide.Observation) decide.Obser
 	}
 	said := errorSaid(obs)
 	if said.Code == adapter.CodeNotRead && a.Error.Code != adapter.CodeNotRead && a.Turn != "" {
-		said = a.Error
+		said.Category, said.Code = a.Error.Category, a.Error.Code
 	}
-	switch decide.ReadLimitAnswer(obs, decide.LimitAnswer{SameTarget: a.Target == target, SameTurn: a.Turn == errorTurnKey(obs.ErrorTurn), SameError: a.Error == said, At: a.At, ResetsAt: a.ResetsAt, LastSendAt: t.st.LastSendAttemptAt}, t.now) {
+	agent, configured := t.routeAgent(target)
+	sameModel := a.Model == turnModel(obs, agent) || agent.Adapter == "bb" && obs.TurnModel == "" && a.Turn != ""
+	switch decide.ReadLimitAnswer(obs, decide.LimitAnswer{SameTarget: configured && a.Target == target && a.Account == accountKey(agent), SameTurn: sameModel && a.Turn == errorTurnKey(obs.ErrorTurn), SameError: a.Error == said, At: a.At, ResetsAt: a.ResetsAt, LastSendAt: t.st.LastSendAttemptAt}, t.now) {
 	case decide.LimitAnswerWaits:
 		return obs
 	case decide.LimitAnswerOver:
@@ -63,6 +66,21 @@ func (t *tick) answeredLimit(target string, obs decide.Observation) decide.Obser
 		obs.NoResetLimit = true
 	}
 	return obs
+}
+
+func turnModel(obs decide.Observation, agent config.Agent) string {
+	return cmp.Or(obs.TurnModel, agent.Model())
+}
+
+func accountKey(agent config.Agent) string {
+	var home string
+	switch {
+	case agent.Claude != nil:
+		home = agent.Claude.Env["CLAUDE_CONFIG_DIR"]
+	case agent.Codex != nil:
+		home = agent.Codex.Env["CODEX_HOME"]
+	}
+	return errorTurnKey(strings.Join([]string{agent.Adapter, agent.Provider, agent.Account, agent.Group, agent.Billing, home}, "\x00"))
 }
 
 func errorSaid(obs decide.Observation) state.ErrorSaid {
@@ -132,10 +150,7 @@ func (t *tick) usageAfterError(a adapter.Adapter, agent config.Agent) *state.Usa
 		t.warn("the last usage reading after an error could not be read, so none is taken: %v", err)
 		return &state.UsageAfterError{Target: t.res.Target, At: t.now.UTC(), NotRead: "record_unreadable"}
 	}
-	model := t.decisionInput.Obs.TurnModel
-	if model == "" {
-		model = agent.Model()
-	}
+	model := turnModel(t.decisionInput.Obs, agent)
 	if last != nil && last.Target == t.res.Target && last.Model == model && !last.At.After(t.now) && t.now.Sub(last.At) < decide.UsageAfterErrorSpacing {
 		return last
 	}
@@ -198,6 +213,10 @@ func (t *tick) unknownErrorEvidence(u *state.UsageAfterError) []control.Evidence
 	add("http_status", "count", said.HTTPStatus)
 	add("exit_code", "count", said.ExitCode)
 	add("error_turn", "id", errorTurnKey(obs.ErrorTurn))
+	if agent, ok := t.routeAgent(t.res.Target); ok {
+		add("model", "text", turnModel(obs, agent))
+		add("account_key", "id", accountKey(agent))
+	}
 	if u.NotRead != "" {
 		add("usage_not_read", "code", u.NotRead)
 		return out
@@ -222,7 +241,10 @@ func (t *tick) limitAnswerHelps(a adapter.Adapter, u *state.UsageAfterError) boo
 	if t.fb == nil || !contains(t.loop.Errors.FailoverOn, string(decide.ErrRateLimit)) {
 		return false
 	}
-	return slices.ContainsFunc(t.fb.Candidates, func(c config.Candidate) bool { return c.ID != t.res.Target && !isNewThread(c) })
+	agent, _ := t.routeAgent(t.res.Target)
+	return slices.ContainsFunc(t.fb.Candidates, func(c config.Candidate) bool {
+		return c.ID != t.res.Target && !c.Disabled && !isNewThread(c) && (agent.Group == "" || c.Group != agent.Group)
+	})
 }
 
 func (t *tick) canStepDown(a adapter.Adapter) bool {
@@ -251,5 +273,5 @@ func (t *tick) unknownErrorText(u *state.UsageAfterError) string {
 			usage += " It looks like a limit."
 		}
 	}
-	return fmt.Sprintf("%s: needs a person: %s, on %s, and Looptender does not know what the error means. %s Nothing is sent or moved until you answer: looptender status shows what the error said and the answers.", t.loop.Name, t.res.Reason, t.res.Target, usage)
+	return fmt.Sprintf("%s: needs a person: %s, on %s. Looptender does not recognise this error. %s Nothing is sent or moved until you answer: looptender status shows what the error said and the answers.", t.loop.Name, t.res.Reason, t.res.Target, usage)
 }

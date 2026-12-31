@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"strings"
 	"time"
@@ -15,11 +16,21 @@ type asLimitKey struct{}
 
 const asLimitNotPerson = "treating an error as a limit is a person's step: it is accepted only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker in this process or any process that started it"
 
+var errWindowReset = errors.New("that window has reset; resume tries again")
+
 var errNotAsLimit = errors.New("there is no open question about an unknown error that offers it")
 
 const unknownErrorNotPerson = "an open question about an error Looptender does not know is a person's to answer: resume it from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker in this process or any process that started it, or from Studio"
 
 var peerChainReadable = runtime.GOOS == "darwin" || runtime.GOOS == "linux"
+
+var passUnreadableParents = runtime.GOOS == "linux"
+
+const asLimitNotHere = "it is not available on this system, because Looptender cannot tell here which processes started a command, so not whether a person or an agent did"
+
+func answerByPerson() bool {
+	return enrollByPerson() && (!peerChainReadable || !peerChainMarked(replyChain, os.Getpid(), os.Getuid(), passUnreadableParents))
+}
 
 func unknownErrorResume(f control.File, byPerson func() bool) error {
 	if !peerChainReadable {
@@ -31,6 +42,33 @@ func unknownErrorResume(f control.File, byPerson func() bool) error {
 	return nil
 }
 
+func endedByAnswer(f control.File) string {
+	switch {
+	case f.Stop && f.Paused:
+		return "the stop and the pause"
+	case f.Stop:
+		return "the stop"
+	case f.Paused:
+		return "the pause"
+	}
+	return ""
+}
+
+func windowReset(q *control.Question, now time.Time) bool {
+	if q.Said("looks_like_a_limit") != "true" {
+		return false
+	}
+	reset, err := time.Parse(time.RFC3339, q.Said("usage_resets_at"))
+	return err != nil || !reset.After(now)
+}
+
+func settleLimitAnswer(stateDir string, f control.File, question string, at time.Time) error {
+	if question == "" {
+		return state.DropLimitAnswer(stateDir)
+	}
+	return answerAsLimit(stateDir, f, question, at)
+}
+
 func answerAsLimit(stateDir string, f control.File, question string, at time.Time) error {
 	q := f.Question
 	if q == nil || q.Kind != control.QuestionUnknownError || !q.Offers(control.AnswerAsLimit) {
@@ -39,7 +77,10 @@ func answerAsLimit(stateDir string, f control.File, question string, at time.Tim
 	if q.ID != question {
 		return fmt.Errorf("the open question is %s, not %s; run looptender status and read it again", q.ID, question)
 	}
-	a := state.LimitAnswer{Question: q.ID, Target: q.Said("route"), Turn: q.Said("error_turn"), At: at,
+	if windowReset(q, at) {
+		return errWindowReset
+	}
+	a := state.LimitAnswer{Question: q.ID, Target: q.Said("route"), Model: q.Said("model"), Account: q.Said("account_key"), Turn: q.Said("error_turn"), At: at,
 		Error: state.ErrorSaid{Category: q.Said("error_category"), Code: q.Said("error_code"), HTTPStatus: q.Said("http_status"), ExitCode: q.Said("exit_code")}}
 	if q.Said("looks_like_a_limit") == "true" {
 		if reset, err := time.Parse(time.RFC3339, q.Said("usage_resets_at")); err == nil && reset.After(at) {
@@ -65,7 +106,7 @@ type unknownErrorStatus struct {
 	Answers         []string   `json:"answers"`
 }
 
-func describeUnknownError(q *control.Question) *unknownErrorStatus {
+func describeUnknownError(q *control.Question, now time.Time) *unknownErrorStatus {
 	if q == nil || q.Kind != control.QuestionUnknownError {
 		return nil
 	}
@@ -75,6 +116,9 @@ func describeUnknownError(q *control.Question) *unknownErrorStatus {
 		s.ResetsAt = &at
 	}
 	for _, o := range q.Options {
+		if o.ID == control.AnswerAsLimit && windowReset(q, now) {
+			continue
+		}
 		s.Answers = append(s.Answers, o.ID)
 	}
 	return s
@@ -113,12 +157,16 @@ func (s unknownErrorStatus) said() string {
 
 func (s unknownErrorStatus) lines(config string) []string {
 	out := []string{
-		fmt.Sprintf("open since %s: Looptender does not know the error that ended the last turn on %s. Is it a limit?", s.RaisedAt.UTC().Format(time.RFC3339), s.Route),
+		fmt.Sprintf("open since %s: Looptender does not recognise the error that ended the last turn on %s. Is it a limit?", s.RaisedAt.UTC().Format(time.RFC3339), s.Route),
 		"the error said: " + s.said() + ". " + s.usage(),
 	}
 	for _, a := range s.Answers {
 		switch a {
 		case control.AnswerAsLimit:
+			if !peerChainReadable {
+				out = append(out, "treat it as a limit once: "+asLimitNotHere)
+				continue
+			}
 			out = append(out, "treat it as a limit once: looptender resume --as-limit "+s.Question+" -c "+config)
 		case control.AnswerTryAgain:
 			out = append(out, "try again: looptender resume -c "+config)

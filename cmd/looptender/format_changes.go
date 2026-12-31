@@ -2,6 +2,8 @@ package main
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"slices"
@@ -61,7 +63,7 @@ func formatChangeText(c state.FormatChange) string {
 
 type appFormatGroup struct {
 	app, version string
-	since        time.Time
+	since, last  time.Time
 	changes      []state.FormatChange
 }
 
@@ -74,6 +76,9 @@ func appFormatGroups(changes []state.FormatChange) []appFormatGroup {
 			i = len(out) - 1
 		}
 		g := &out[i]
+		if c.LastAt.After(g.last) {
+			g.last = c.LastAt
+		}
 		if c.FirstAt.Before(g.since) {
 			g.since = c.FirstAt
 		}
@@ -86,10 +91,38 @@ func appFormatGroups(changes []state.FormatChange) []appFormatGroup {
 			return cmp.Or(cmp.Compare(b.Kind, a.Kind), cmp.Compare(a.Key, b.Key))
 		})
 	}
-	slices.SortFunc(out, func(a, b appFormatGroup) int {
-		return cmp.Or(cmp.Compare(a.app, b.app), cmp.Compare(a.version, b.version))
+	return latestFormatGroups(out)
+}
+
+func latestFormatGroups(groups []appFormatGroup) []appFormatGroup {
+	slices.SortStableFunc(groups, func(a, b appFormatGroup) int {
+		return cmp.Or(cmp.Compare(a.app, b.app), b.last.Compare(a.last), b.since.Compare(a.since), cmp.Compare(len(b.changes), len(a.changes)), cmp.Compare(b.version, a.version))
 	})
+	var out []appFormatGroup
+	for _, g := range groups {
+		i := slices.IndexFunc(out, func(newer appFormatGroup) bool { return newer.app == g.app && newer.covers(g) })
+		if i < 0 {
+			out = append(out, g)
+		} else if g.since.Before(out[i].since) {
+			out[i].since = g.since
+		}
+	}
 	return out
+}
+
+func (g appFormatGroup) covers(o appFormatGroup) bool {
+	return !slices.ContainsFunc(o.changes, func(c state.FormatChange) bool {
+		return !slices.ContainsFunc(g.changes, func(h state.FormatChange) bool { return h.Kind == c.Kind && h.Key == c.Key })
+	})
+}
+
+func (g appFormatGroup) fieldsKey() string {
+	var b strings.Builder
+	for _, c := range g.changes {
+		b.WriteString(c.Kind + "\x00" + c.Key + "\x00")
+	}
+	sum := sha256.Sum256([]byte(b.String()))
+	return hex.EncodeToString(sum[:6])
 }
 
 func (g appFormatGroup) text() string {
@@ -141,7 +174,7 @@ func appFormatNotices(loops []dockLoop) []panelNotice {
 	}
 	var out []panelNotice
 	for _, g := range appFormatGroups(all) {
-		out = append(out, panelNotice{ID: noticeID(noticeAppFormat, g.app, time.Time{}, cmp.Or(g.version, "unknown")), Kind: noticeAppFormat, Severity: sevNormal, Since: g.since,
+		out = append(out, panelNotice{ID: noticeID(noticeAppFormat, g.app, time.Time{}, g.fieldsKey()), Kind: noticeAppFormat, Severity: sevNormal, Since: g.since,
 			Text: g.text() + " Looptender may misread it.", Group: noticeAppFormat, GroupText: "{n} apps changed what they send, and Looptender may misread them."})
 	}
 	return out

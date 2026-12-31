@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -40,13 +41,13 @@ func TestFormatChangesStayBoundedAndHoldNoValue(t *testing.T) {
 	at := time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC)
 	f := &FormatChanges{}
 	for i := range FormatChangesMax + 5 {
-		f.Record("codex", "not a version /Users/example", []UnrecognizedShapeObservation{{Source: "codex_events", Kind: "event_type", Key: fmt.Sprintf("a private sentence %d", i)}}, at.Add(time.Duration(i)*time.Minute))
+		f.Record("codex", "not a version /Users/example", []UnrecognizedShapeObservation{{Source: "codex_events", Kind: "event_type", Key: fmt.Sprintf("example.event%d", i)}, {Source: "codex_events", Kind: "event_type", Key: "a private sentence"}, {Source: "codex_events", Kind: "event_type", Key: "docs/example"}, {Source: "codex_events", Kind: "event_type", Key: "00000000-0000-4000-8000-000000000001"}}, at.Add(time.Duration(i)*time.Minute))
 	}
 	if len(f.Changes) != FormatChangesMax || !f.Changes[0].FirstAt.Equal(at.Add(5*time.Minute)) {
 		t.Fatalf("%d kept, first %+v", len(f.Changes), f.Changes[0])
 	}
 	for _, c := range f.Changes {
-		if c.Version != "" || len(c.Key) != len("redacted:")+12 {
+		if c.Version != "" || !strings.HasPrefix(c.Key, "example.event") {
 			t.Fatalf("%+v", c)
 		}
 	}
@@ -59,5 +60,31 @@ func TestFormatChangesStayBoundedAndHoldNoValue(t *testing.T) {
 	}
 	if _, err := LoadFormatChanges(dir); err == nil {
 		t.Fatal("a damaged record was read")
+	}
+}
+
+func TestTheVersionIsAddedToAChangeSavedWithoutIt(t *testing.T) {
+	at := time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC)
+	shape := []UnrecognizedShapeObservation{{Source: "bb_status", Kind: "field", Key: "missing.thread.status"}}
+	f := &FormatChanges{}
+	f.Record("bb", "", shape, at)
+	if f.SetVersion("bb", "", shape, at) || !f.SetVersion("bb", "1.2.3", shape, at) || len(f.Changes) != 1 || f.Changes[0].Version != "1.2.3" {
+		t.Fatalf("%+v", f.Changes)
+	}
+	later := at.Add(48 * time.Hour)
+	f.Record("bb", "", shape, later)
+	f.SetVersion("bb", "1.2.3", shape, later)
+	if len(f.Changes) != 1 || !f.Changes[0].FirstAt.Equal(at) || !f.Changes[0].LastAt.Equal(later) {
+		t.Fatalf("%+v", f.Changes)
+	}
+}
+
+func TestOnlyTheLastJudgedTurnsAreKept(t *testing.T) {
+	f := &FormatChanges{Version: FormatChangesVersion}
+	for i := range formatTurnsKept + 1 {
+		f.Judge(fmt.Sprintf("%016x", i))
+	}
+	if f.Judge(""); len(f.JudgedTurns) != formatTurnsKept || f.Judged(fmt.Sprintf("%016x", 0)) || !f.Judged(fmt.Sprintf("%016x", formatTurnsKept)) || !f.valid() {
+		t.Fatalf("%q", f.JudgedTurns)
 	}
 }

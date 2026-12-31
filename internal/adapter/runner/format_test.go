@@ -119,3 +119,19 @@ func TestAChangedFormatChangesNoDecision(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestANewCodexEventCountsOnlyWithoutTheTurnsEnding(t *testing.T) {
+	const news = `{"type":"example.new"}`
+	for name, c := range map[string]struct {
+		last string
+		want int
+	}{
+		"with its ending":    {`{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":2}}`, 0},
+		"without its ending": {`{"type":"turn.started"}`, 2},
+	} {
+		r := codexSpec.Read(Status{Stdout: []byte(news + "\n" + c.last + "\n")})
+		if got := adapter.FormatShapes(r.UnrecognizedShapes); len(got) != c.want {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}

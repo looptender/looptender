@@ -46,7 +46,7 @@ Within a single supervised loop on one [device](glossary.md), each
   `pause` win on the next check over every other rule, including wakes, probes,
   and route moves.
 - **Safeguard holds.** Refusals, policy blocks, account restrictions, and
-  unclassified (`unknown`) errors never trigger a route change. An account
+  unclassified (`unknown`) errors never trigger a route change by themselves. An account
   restriction holds the loop for a person (`await_user`). From v0.6.0
   (`#1299`, `TOS1`, fixture-tested), a `restricted` error on a known canonical
   provider also records a [provider-wide restriction hold](accounts-and-provider-terms.md#provider-wide-restriction-holds)
