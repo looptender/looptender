@@ -78,7 +78,7 @@ func (t *tick) modelStep(a adapter.Adapter, target string, obs decide.Observatio
 	if !ok {
 		return false, nil
 	}
-	return t.applyModelStep(a, ms, obs, step, w.Words(), own)
+	return t.applyModelStep(a, ms, obs, step, w.Words(), own, func(why string) bool { return t.undoModelStep(ms, from, rec, why) })
 }
 
 func nextModel(setting *state.ModelStepSetting, rec *state.ModelStep, blocked string) (from, to string, inForce *state.ModelStep) {
@@ -92,8 +92,12 @@ func nextModel(setting *state.ModelStepSetting, rec *state.ModelStep, blocked st
 	return setting.Models[i], setting.Models[i+1], rec
 }
 
-func (t *tick) applyModelStep(a adapter.Adapter, ms adapter.ModelSetter, obs decide.Observation, step state.ModelStep, limit string, own *adapter.OwnRetry) (bool, error) {
+func (t *tick) applyModelStep(a adapter.Adapter, ms adapter.ModelSetter, obs decide.Observation, step state.ModelStep, limit string, own *adapter.OwnRetry, undo func(why string) bool) (bool, error) {
 	dir := t.loop.StateDir
+	if why := t.steppedInMeanwhile(); why != "" {
+		t.warn("model step-down waits: %s; the model was not changed", why)
+		return false, nil
+	}
 	if err := state.SaveModelStep(dir, &step); err != nil {
 		t.warn("the model step-down could not be recorded, so the model was not changed: %v", err)
 		return false, nil
@@ -110,6 +114,10 @@ func (t *tick) applyModelStep(a adapter.Adapter, ms adapter.ModelSetter, obs dec
 		t.res.ModelStep = "step_failed"
 		return false, nil
 	}
+	why := t.steppedInMeanwhile()
+	if why != "" && undo(why) {
+		return false, nil
+	}
 	t.res.ModelStep = "stepped_down"
 	if step.NoReset {
 		t.st.Reprompts = 0
@@ -121,6 +129,9 @@ func (t *tick) applyModelStep(a adapter.Adapter, ms adapter.ModelSetter, obs dec
 	}
 	t.saveModelStepNote(fmt.Sprintf("[keepgoing:model-step to=%s from=%s resets=%s]\nlooptender notice: this conversation now runs on %s instead of %s, on the same account, because %s reached a usage limit (%s). %s",
 		step.To, step.From, resetField(step), step.To, step.From, step.From, limit, back))
+	if why != "" {
+		return false, nil
+	}
 	t.cancelOwnRetry(a, own)
 	d := decide.Decision{Action: decide.Reprompt, Reason: fmt.Sprintf("%s reached; stepped down to %s on the same account, %s", limit, step.To, until)}
 	t.res.Action, t.res.Reason = string(d.Action), d.Reason
@@ -133,6 +144,30 @@ func resetField(s state.ModelStep) string {
 		return "unknown"
 	}
 	return s.ResetsAt.Format(time.RFC3339)
+}
+
+func (t *tick) steppedInMeanwhile() string {
+	if t.heldNow() {
+		return "the loop was paused, stopped or held while this check ran"
+	}
+	if pc := PersonClaimOf(t.loop.StateDir, t.now); pc != decide.PersonClaimNone {
+		return personClaimError{claim: pc}.reason()
+	}
+	return ""
+}
+
+func (t *tick) undoModelStep(ms adapter.ModelSetter, model string, before *state.ModelStep, why string) bool {
+	ctx, cancel := context.WithTimeout(t.ctx, min(modelStepTimeout, t.left()))
+	defer cancel()
+	if err := ms.SetModel(ctx, model); err != nil {
+		t.warn("model step-down: %s; the model could not be set back to %s: %v; nothing was cancelled or sent", why, model, err)
+		return false
+	}
+	t.warn("model step-down waits: %s; the model was set back to %s, and nothing was cancelled or sent", why, model)
+	if err := state.SaveModelStep(t.loop.StateDir, before); err != nil {
+		t.warn("the model step-down record could not be cleared: %v", err)
+	}
+	return true
 }
 
 func (t *tick) queueForStep(a adapter.Adapter, obs decide.Observation) (own *adapter.OwnRetry, ok bool) {
@@ -151,7 +186,7 @@ func (t *tick) queueForStep(a adapter.Adapter, obs decide.Observation) (own *ada
 		return nil, true
 	case r.Only():
 		return &r, true
-	case r.Owner == decide.RetryUndelivered:
+	case r.Owner.NeverDelivered():
 		t.warn("model step-down waits: a message that was never delivered is queued on the conversation, and is kept")
 	default:
 		t.warn("model step-down waits: a retry is queued on the conversation that is not certainly BB's own and the only thing queued, so it is kept")
