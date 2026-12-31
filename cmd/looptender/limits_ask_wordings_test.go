@@ -176,6 +176,12 @@ func TestAskMarksAFormThatContradictsTheWords(t *testing.T) {
 		{"dont use opus 5.6 for example-api", form("replace", api, opus, ""), asksNot, ""},
 
 		{"if claude runs out go to codex 6.3 astra med", form("remove", active, astra, ""), "Codex GPT-6.3-Astra medium | guessed coordinator op", "I took this as a new list, not as taking a step out."},
+		{"i don't want example-api to go to sonnet 5.5", form("remove", api, `{"model":"sonnet 5.5"}`, ""), "asks op: I could not tell what to do with Sonnet 5.5.", ""},
+		{"example-api should not go to codex", form("remove", api, `{"model":"codex"}`, ""), "asks op: I could not tell what to do with GPT-5.3-Codex.", ""},
+		{"nobody should go to sonnet 5.5 on example-api", form("remove", api, `{"model":"sonnet 5.5"}`, ""), "asks op: I could not tell what to do with Sonnet 5.5.", ""},
+		{"example-api must not end up going to sonnet 5.5", form("remove", api, `{"model":"sonnet 5.5"}`, ""), "asks op: I could not tell what to do with Sonnet 5.5.", ""},
+		{"avoid going to sonnet 5.5 on example-api", form("remove", api, `{"model":"sonnet 5.5"}`, ""), "asks op: I could not tell what to do with Sonnet 5.5.", ""},
+		{"cancel the move to sonnet 5.5 for example-api", form("remove", api, `{"model":"sonnet 5.5"}`, ""), "asks op: I could not tell what to do with Sonnet 5.5.", ""},
 		{"don't move example-api to opus 5.6", form("replace", api, opus, ""), asksNot, ""},
 		{"active coordinators never go to opus 5.6 med, then codex 6.3 astra med", form("replace", active, opus+","+astra, ""), asksNot, ""},
 		{"move codex after sonnet for our coordinators", form("add_before", active, `{"model":"codex"}`, `,"before":{"model":"sonnet"}`), "Puts Codex GPT-5.3-Codex before Sonnet 5.5. | guessed op", "You said “after”, and this may be the other way round, so check the order."},
@@ -216,7 +222,7 @@ func TestAskAnswersAQuestionWithoutASetup(t *testing.T) {
 	const form = `{"setup":"fallbacks","op":"replace","coordinators":{"which":"named","names":["example-api"]},"steps":[{"model":"opus 5.6"}]}`
 	w := limitsAskThree(t)
 	a := w.says(t, "what happens when example-api hits a limit on opus 5.6?", form)
-	if a.Setup != nil || !strings.HasPrefix(a.Parts[0].T, "example-api: ") || strings.Contains(a.Parts[0].T, "example-site") || !strings.HasSuffix(a.Parts[0].T, limitsBasisText) {
+	if a.Setup != nil || !strings.HasPrefix(a.Parts[0].T, "example-api: ") || strings.Contains(a.Parts[0].T, "example-site") || !strings.HasSuffix(a.Parts[0].T, limitsBasisText+" Nothing was set up. To set fallbacks, this works: “active coordinators: Opus medium, then Codex medium”.") {
 		t.Fatalf("answer = %+v %+v", a.Parts, a.Setup)
 	}
 	for _, request := range []string{"can you move example-api to opus 5.6?", "how do I move example-api to opus 5.6 at a limit?"} {

@@ -285,6 +285,7 @@ func (t *limitsAskTurn) namedApart(typed, excepted []*limitsAskLoop) {
 }
 
 func (t *limitsAskTurn) answers(plan limitsPlan) error {
+	const nothing = "Nothing was set up. To set fallbacks, this works: “active coordinators: Opus medium, then Codex medium”."
 	about := t.inWords()
 	if len(about) == 0 {
 		for _, x := range t.loops {
@@ -294,7 +295,7 @@ func (t *limitsAskTurn) answers(plan limitsPlan) error {
 		}
 	}
 	if len(about) == 0 {
-		return ask.SetupRefusal("No coordinator is on here, so nothing would move at a limit.")
+		return ask.SetupRefusal("No coordinator is on here, so nothing would move at a limit. " + nothing)
 	}
 	said := []string{}
 	for _, x := range about[:min(len(about), limitsAskChoices)] {
@@ -303,7 +304,7 @@ func (t *limitsAskTurn) answers(plan limitsPlan) error {
 	if more := len(about) - limitsAskChoices; more > 0 {
 		said = append(said, fmt.Sprintf("%d more are in Studio's fallbacks view.", more))
 	}
-	return ask.SetupRefusal(strings.Join(append(said, plan.Basis), " "))
+	return ask.SetupRefusal(strings.Join(append(said, plan.Basis, nothing), " "))
 }
 
 func (t *limitsAskTurn) personsTicks(off []limitsNotRead) (*ask.SetupQuestion, error) {
@@ -1069,9 +1070,7 @@ func (s *limitsSetup) needsPermission(c *limitsLoopChange, steps []limitsSetupSt
 		planned = append(planned, limitsPlanned{step: step})
 	}
 	leaving := c.leaving(planned, kind)
-	unread := limitsHad(l, c.candidates()).unread || slices.ContainsFunc(leaving, func(x config.Candidate) bool {
-		return limitsOnlyReads(x.Agent) && !limitsSettingsOf(x.Agent, l.Agent)
-	})
+	unread := limitsHad(l, c.candidates()).unread || limitsLeavesNarrower(leaving, l.Agent) != ""
 	return slices.ContainsFunc(steps, func(step limitsSetupStep) bool {
 		as, err := kind(step)
 		if err != nil || as == limitsKindSame || step.Permission != "" {

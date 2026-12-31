@@ -35,6 +35,7 @@ var (
 	setupRunsOut     = []string{"run", "runs", "ran", "running", "is", "are", "maxed", "maxes"}
 	setupNotWords    = []string{"not", "never", "dont", "doesnt", "shouldnt", "wont", "cant", "mustnt"}
 	setupNotStems    = []string{"don", "doesn", "shouldn", "won", "can", "mustn"}
+	setupNoWords     = []string{"no", "none", "nobody", "noone", "nothing", "neither", "nor", "avoid", "avoids", "avoiding", "cancel", "stop", "stops", "without", "skip", "clear", "refuse", "prevent", "isn", "aren", "wouldn", "couldn", "isnt", "arent"}
 	setupNotThen     = []string{"but", "instead", "rather", "only", "just", "lane", "lanes"}
 	setupNotSkips    = []string{"want", "wants", "to", "ever", "let", "please", "even"}
 	setupMoveVerbs   = []string{"use", "using", "go", "goes", "going", "move", "switch", "fall", "put"}
@@ -434,6 +435,10 @@ func (t setupTalk) order(f *SetupForm) {
 	}
 }
 
+func setupSaysNo(words []string) bool {
+	return setupAny(words, setupNotWords) || setupAny(words, setupNotStems) || setupAny(words, setupNoWords)
+}
+
 func setupRemoves(words []string) bool {
 	for i, w := range words {
 		if slices.Contains(setupRemoveWords, w) && !(w == "out" && i > 0 && slices.Contains(setupRunsOut, words[i-1])) {
@@ -599,7 +604,7 @@ func (t setupTalk) op(f *SetupForm) {
 			f.doubt(SetupAboutOp, "You said “"+said+"”, and this may be the other way round, so check the order.")
 		}
 	case SetupRemove:
-		if f.AskOp = !again && !setupRemoves(words); f.AskOp && setupGoesTo(words, *f) {
+		if f.AskOp = !again && !setupRemoves(words); f.AskOp && setupGoesTo(words, *f) && !setupSaysNo(words) {
 			f.Op, f.AskOp = SetupReplace, false
 			f.doubt(SetupAboutOp, "I took this as a new list, not as taking a step out.")
 		}

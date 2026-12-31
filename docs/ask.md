@@ -143,7 +143,8 @@ The model only copies your words into a small form. Looptender does the rest:
   you did not say is left out, and the answer says so. Only this question and the last answer count here, not older
   questions. One slip in an effort ("meduim") is put right and shown.
 - **A question stays a question.** "What happens when Example API hits a limit?"
-  is answered from the [limits plan](fallbacks.md#set-the-whole-list-at-once); nothing is set up.
+  is answered from the [limits plan](fallbacks.md#set-the-whole-list-at-once).
+  The answer says that nothing was set up, with one wording that sets fallbacks.
 - **When it cannot be used.** A request without a model is answered with the part
   that was missing and one wording that works.
 - **The whole list, or one change.** "Go to Opus, then Codex" is a new list, and
