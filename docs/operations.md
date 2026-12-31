@@ -1080,9 +1080,9 @@ The answer is kept in `limit-answer.json` and covers one error on one route: the
 
 It is never asked after a refusal, a policy block, a restriction or a sign-in error, nor for [a turn stopped by its spending cap](#a-turn-stopped-by-its-spending-cap). Studio shows the question's reason and Resume; its own button for the first answer is not built.
 
-**The record.** Each loop counts its errors of class `unknown` in `unknown-errors.json`, one per failed turn, with or without a question. A kind is the agent, provider, type, code, HTTP status and exit code; each kind keeps how often it was seen, when first and last, and the version of the agent's program (for a BB loop, BB's) at the last time. At most 50 kinds are kept: a new one replaces the one not seen for longest.
+**The record.** Each loop counts its errors of class `unknown` in `unknown-errors.json`, one per failed turn, with or without a question. A check that cannot see the session does not make the same error count again. A kind is the agent, provider, type, code, HTTP status and exit code; each kind keeps how often it was seen, when first and last, and the version of the agent's program (for a BB loop, BB's) at the last time. At most 50 kinds are kept: a new one replaces the one not seen for longest.
 
-- A value that does not look like a code is stored as `not a code`. **The error's message is not kept**, because it can hold prompts, paths or keys. `status` lists the five kinds seen last, `status --json` all of them (`unknownErrors`), with one line on where to copy the full message in the agent's own program.
+- A value that does not look like a code is stored as `not a code`, and so is one with `/` or `:` in it or shaped like a thread id, a request id or a UUID. They share one kind, so changing ids cannot push real codes out. **The error's message is not kept**, because it can hold prompts, paths or keys. `status` lists the five kinds seen last, `status --json` all of them (`unknownErrors`), with one line on where to copy the full message in the agent's own program.
 - The version comes from the program's own `--version`, run only when an error is counted. No model is asked. A process, ACP, Sessionpipe or custom agent gets no version.
 - Nothing reads the record to decide anything. A damaged file is kept, shown as unreadable, and nothing is counted until it is moved away.
 

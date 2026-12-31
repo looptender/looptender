@@ -29,6 +29,12 @@ func TestUnfamiliarNamesOnlyWhatLooptenderDoesNotKnow(t *testing.T) {
 		"a known turn end":                 {nil, "max-turns", "", none},
 		"a known name in capitals":         {nil, "bad-request", "badRequest", none},
 		"prose":                            {nil, "", "You have used your allowance", decide.UnfamiliarError{Code: NotACode}},
+		"a path":                           {nil, "", "example/private/notes", decide.UnfamiliarError{Code: NotACode}},
+		"an address":                       {nil, "", "example:8080", decide.UnfamiliarError{Code: NotACode}},
+		"a UUID":                           {nil, "", "00000000-0000-4000-8000-0000000000c1", decide.UnfamiliarError{Code: NotACode}},
+		"a thread id":                      {nil, "", "thr_example", decide.UnfamiliarError{Code: NotACode}},
+		"a request id":                     {nil, "", "req_0example0000", decide.UnfamiliarError{Code: NotACode}},
+		"a code with a digit":              {nil, "", "example_v2_code", decide.UnfamiliarError{Code: "example_v2_code"}},
 		"something like a key":             {nil, "", "sk-example-000000000000", decide.UnfamiliarError{Code: NotACode}},
 	} {
 		if got := Unfamiliar(c.status, c.category, c.code); got != c.want {

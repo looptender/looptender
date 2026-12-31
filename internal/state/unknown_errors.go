@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -18,6 +19,7 @@ const (
 
 var (
 	appVersionPattern = regexp.MustCompile(`^[0-9][0-9A-Za-z.+_-]{0,39}$`)
+	idShape           = regexp.MustCompile(`(?i)^thr_|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
 	appNamePattern    = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 )
 
@@ -47,10 +49,19 @@ type UnknownErrors struct {
 }
 
 func CodeOnly(raw string) string {
-	if raw == "" || raw == NotACode || SanitizeShapeKey(raw) == raw {
+	if raw == "" || raw == NotACode || SanitizeShapeKey(raw) == raw && !looksLikeAnID(raw) {
 		return raw
 	}
 	return NotACode
+}
+
+func looksLikeAnID(raw string) bool {
+	if strings.ContainsAny(raw, "/\\:") || idShape.MatchString(raw) {
+		return true
+	}
+	return slices.ContainsFunc(strings.FieldsFunc(raw, func(r rune) bool { return r == '_' || r == '-' || r == '.' }), func(part string) bool {
+		return len(part) >= 10 && strings.ContainsAny(part, "0123456789")
+	})
 }
 
 func CleanAppVersion(raw string) string {
@@ -111,6 +122,16 @@ func (u *UnknownErrors) Record(kind UnknownErrorKind, version, turn string, at t
 	if v := CleanAppVersion(version); v != "" {
 		e.Version = v
 	}
+}
+
+func (u *UnknownErrors) SetVersion(kind UnknownErrorKind, version string) bool {
+	kind, version = kind.clean(), CleanAppVersion(version)
+	i := slices.IndexFunc(u.Kinds, func(e UnknownErrorEntry) bool { return e.same(kind) })
+	if i < 0 || version == "" || u.Kinds[i].Version == version {
+		return false
+	}
+	u.Kinds[i].Version = version
+	return true
 }
 
 func (u *UnknownErrors) valid() bool {

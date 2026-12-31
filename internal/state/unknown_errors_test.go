@@ -83,3 +83,17 @@ func TestADamagedUnknownErrorsRecordIsNotRead(t *testing.T) {
 		})
 	}
 }
+
+func TestValuesThatAreNotCodesShareOneKind(t *testing.T) {
+	at := time.Date(2030, 1, 2, 3, 0, 0, 0, time.UTC)
+	u := &UnknownErrors{}
+	u.Record(UnknownErrorKind{App: "codex", Code: "example_new_code"}, "", "", at)
+	for i := range 80 {
+		for _, code := range []string{fmt.Sprintf("example/run/%d", i), fmt.Sprintf("example:%d", i), fmt.Sprintf("00000000-0000-4000-8000-%012d", i), fmt.Sprintf("thr_example%c", 'a'+i%26), fmt.Sprintf("req_example%04d", i)} {
+			u.Record(UnknownErrorKind{App: "codex", Code: code}, "", "", at.Add(time.Duration(i)*time.Minute))
+		}
+	}
+	if len(u.Kinds) != 2 || u.Dropped != 0 || u.Kinds[0].Code != "example_new_code" || u.Kinds[1].Code != NotACode || u.Kinds[1].Count != 400 {
+		t.Fatalf("%+v", u)
+	}
+}

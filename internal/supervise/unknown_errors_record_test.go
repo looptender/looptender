@@ -102,3 +102,30 @@ func TestADamagedRecordOfUnknownErrorsIsKept(t *testing.T) {
 		t.Fatalf("%q %v %+v", b, err, res)
 	}
 }
+
+func TestACheckThatCannotSeeTheSessionDoesNotCountTheErrorAgain(t *testing.T) {
+	w, p := unfamiliarWorld(t)
+	w.cfg.Loop.Errors.Backoff.Duration = 12 * time.Hour
+	p.obs.ErrorTurn = ""
+	failed := p.obs
+	for i, obs := range []decide.Observation{failed, {State: decide.Unknown}, failed} {
+		p.obs = obs
+		runTick(t, w, t0.Add(time.Duration(i)*time.Minute))
+	}
+	if got := unknownErrorKinds(t, w); len(got) != 1 || got[0].Count != 1 || len(p.sent) != 0 {
+		t.Fatalf("%+v after %d sends", got, len(p.sent))
+	}
+}
+
+func TestTheVersionIsNotReadWhenTheErrorCannotBeRecorded(t *testing.T) {
+	w, _ := unfamiliarWorld(t)
+	reads := 0
+	x := &tick{ctx: t.Context(), loop: w.cfg.Loop, now: t0, deadline: time.Now().Add(time.Minute), res: &Result{},
+		opts: Options{Clock: time.Now, AppVersion: func(context.Context, config.Agent) string { reads++; return "1.2.3" }}}
+	x.loop.StateDir = filepath.Join(w.dir, "example-missing", "state")
+	obs := decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, ErrorTurn: "thr_example/turn-1"}
+	x.recordUnknownError(nil, w.cfg.Loop.Agent, state.Primary, obs)
+	if reads != 0 || len(x.res.Warnings) != 1 {
+		t.Fatalf("%d version reads, %v", reads, x.res.Warnings)
+	}
+}
