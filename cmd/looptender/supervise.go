@@ -1480,6 +1480,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if line := lanesStatusLine(cfg.Loop.StateDir); line != "" {
 		fmt.Fprintln(w, line)
+		writeNativeMoveStatus(w, cfg)
 	}
 	if line := messagesStatusLine(cfg.Loop.StateDir); line != "" {
 		fmt.Fprintln(w, line)

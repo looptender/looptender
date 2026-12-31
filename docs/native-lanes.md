@@ -52,7 +52,8 @@ Lanes for loop example-coordinator
   Coordinator     also writes its lane request folder, /private/example/state/native-lanes/requests, from its next new Codex session
   Requests        wait through pauses and holds; refused unstarted after 24h0m0s, and when the loop is stopped
   Caps            2 running, 12 a day
-  Never           another provider, sandbox bypass, approval flags; a lane at a limit is held
+  Never           another provider, sandbox bypass, approval flags
+  Usage limits    A lane at a limit is held. For now, lanes do not yet move to another provider.
 Enable lanes for example-coordinator? [y/N]
 ```
 
@@ -760,13 +761,12 @@ ended is recorded from structured fields only:
 | --- | --- | --- |
 | ended cleanly | valid | `settled`, with its outcome |
 | ended cleanly | missing or invalid | `no_handoff` |
-| ended with an error | any | `error`, with the error class |
+| ended at a usage limit | any | `error`, held unless a [move](#moving-at-a-usage-limit) starts |
+| ended with another error | any | `error`, with the error class |
 
 For a Codex lane the turn is read from the runner's exit status and Codex's
-`turn.completed`, `turn.failed` and `error` events. A lane that ends at a
-usage limit, a refusal, a policy block or an account restriction settles as
-`error` with that class and is held: it is never started again and never moved
-to another route, account or provider. An unclassified failure is `unknown`
+`turn.completed`, `turn.failed` and `error` events. A refusal, a policy block or an account restriction
+settles as `error` with that class and holds the lane without a move. An unclassified failure is `unknown`
 and triggers nothing.
 
 For a `no_handoff` lane, `lanes show` reads the handoff file again and adds
@@ -824,6 +824,41 @@ A send the agent did not accept is tried again at later wakes, up to
 `loop.errors.max_reprompts` times.
 
 <a id="records-unreleased"></a>
+
+## Moving at a usage limit
+
+Unreleased and off by default. Before starting lanes, put `lanes: same`
+on a headless destination in the loop's fallback file or standard list.
+Leave `rate_limit` in `errors.failover_on`. The review at `lanes enable`
+explains the caps and the same-login rule. Lanes do not yet move to
+another provider. A Codex lane with its own permission profile holds
+until keeping that profile on resume has been verified.
+
+When the lane's own finished turn reports a usage limit, a check can
+resume the same session on a different model, even if the coordinator
+also reached a limit. The check uses the coordinator's choice among
+later available steps, skipping limited models and steps the lane
+already tried. If that choice does not allow moves, uses another agent
+or login, is metered, or would expand access, the lane holds. A limit
+on the whole login stops moves on it. Unknown and network errors never
+qualify. Effort can only stay the same or fall.
+
+The branch, worktree and unfinished changes stay in place. The old
+handoff, if any, stays in `out/handoff.before-move-N.json`. The fixed
+message asks the lane to check what is done, continue the task and
+write the handoff. The lane stays on the new step after reset.
+Each move takes a running slot and one start in the last 24 hours.
+It leaves `max_sends` unchanged. At most five lanes move per check.
+An unknown start counts and holds indefinitely, even after later activity.
+
+Use `status` or `lanes show` to see moves. A different route configuration,
+including new agent settings added by an update, can leave a waiting lane
+held. Both commands say when the saved settings no longer match. The
+check compares the configured login and folder. It cannot detect a login
+replaced inside the same folder. Lanes started before opt-in or with an
+inherited login folder hold. Older builds refuse the [version 4 lane
+record](design/native-lanes.md#reserving-a-move-at-a-usage-limit).
+A real limit and a live resume remain unverified.
 
 ## Records
 

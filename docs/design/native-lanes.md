@@ -93,8 +93,11 @@ announced-at time and notice attempts. It holds no prompt text and no output.
 
 ### Reserving a move at a usage limit
 
-Unreleased. This part defines the decision and the local record. No check
-calls it to move a lane yet. A lane at a limit still holds.
+Unreleased. A check can resume a [Looptender lane](../native-lanes.md#moving-at-a-usage-limit)
+after reserving its move. The runner checks the session and failed turn
+under the turn lock. The supervisor checks the current step, limits and
+controls again before starting. Only a confirmed start changes `unknown`
+to `running`. The next ordinary wake can carry the move notice.
 
 Only a finished turn with a structured `rate_limit` and a known session
 can qualify. The coordinator can be at a usage limit in the same check.

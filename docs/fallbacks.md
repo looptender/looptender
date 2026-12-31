@@ -687,6 +687,13 @@ It then runs one `bb thread update <thread> --json --model <m> --reasoning-level
 
 ### Move lanes at a limit too
 
+For [Looptender lanes](native-lanes.md#moving-at-a-usage-limit), put
+`lanes: same` beside `adapter: claude` or `adapter: codex` on a fallback
+candidate or beside `enter: headless` on a standard route. Only a step on
+the same configured login and agent can resume the session.
+
+The following rules cover BB lanes.
+
 Unreleased; offline fixtures only, never run against a real BB thread or a real limit. **Off by default.** A lane is a conversation of its own, so changing the loop's model leaves a lane that stopped at the same limit where it is. With `lanes: same` on a step, Looptender changes that lane to the step's model as well, in the lane's own conversation, and tells it once to continue:
 
 ```yaml

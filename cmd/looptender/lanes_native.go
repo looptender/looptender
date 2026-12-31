@@ -277,7 +277,8 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 		}
 	}
 	fmt.Fprintf(w, "  Caps            %d running, %d a day\n", maxActive, maxPerDay)
-	fmt.Fprintln(w, "  Never           another provider, sandbox bypass, approval flags; a lane at a limit is held")
+	fmt.Fprintln(w, "  Never           another provider, sandbox bypass, approval flags")
+	fmt.Fprintln(w, "  Usage limits   ", nativeLimitReview(cfg))
 }
 
 func lanesWriteLocalServices(w io.Writer, indent string) {
@@ -541,6 +542,7 @@ func lanesListCommand(e env, args []string, show bool) int {
 			state += " (" + v.ErrorClass + ")"
 		}
 		fmt.Fprintf(e.stdout, "%s\t%s\troute %s\tbranch %s\tspawned %s\n", v.ID, state, v.Route, v.Branch, v.SpawnedAt.UTC().Format(time.RFC3339))
+		writeNativeMoves(e.stdout, cfg, v.Lane)
 		fmt.Fprintf(e.stdout, "  see it in: %s\n", v.Studio)
 		if show {
 			fmt.Fprintf(e.stdout, "worktree: %s\nhandoff: %s\nannounced: %v\n", v.Worktree, nativelane.HandoffFor(cfg.Loop.StateDir, v.ID), v.Announced)

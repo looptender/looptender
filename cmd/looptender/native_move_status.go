@@ -1,0 +1,43 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/nativelane"
+)
+
+const nativeMoveReview = "At a usage limit a lane may resume its session on a step with lanes: same, with the same agent and login. Each move uses a lane slot and a daily start. Codex lanes with their own permission profile hold. For now, " + lanesNotToOtherProviders + "."
+
+func nativeLimitReview(cfg *config.Config) string {
+	if cfg.FallbackSet.MovesNativeLanes() {
+		return nativeMoveReview
+	}
+	return "A lane at a limit is held. For now, " + lanesNotToOtherProviders + "."
+}
+
+func writeNativeMoveStatus(w io.Writer, cfg *config.Config) {
+	f, exists, err := nativelane.Load(cfg.Loop.StateDir)
+	if !exists || err != nil {
+		return
+	}
+	fmt.Fprintln(w, "lane limits:", nativeLimitReview(cfg))
+	for _, l := range f.Lanes {
+		writeNativeMoves(w, cfg, l)
+	}
+}
+
+func writeNativeMoves(w io.Writer, cfg *config.Config, l nativelane.Lane) {
+	for _, m := range l.Moves {
+		outcome := "resumed"
+		if !m.Started {
+			outcome = "start unknown, held without retry"
+		}
+		fmt.Fprintf(w, "  %s  %s to %s at %s (%s)\n", l.ID, m.FromModel, m.ToModel, m.At.UTC().Format(time.RFC3339), outcome)
+	}
+	if nativelane.MoveSettingsChanged(cfg, l) {
+		fmt.Fprintf(w, "  %s held because the saved route settings no longer match. An update can also change these settings.\n", l.ID)
+	}
+}

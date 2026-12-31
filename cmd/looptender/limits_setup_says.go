@@ -79,7 +79,7 @@ func limitsViewOf(l config.Loop, x config.Candidate, step int) limitsView {
 		reach := limitsReachOf(x.Agent)
 		v.reach = &reach
 	}
-	v.movesLanes = x.BB.MovesLanes()
+	v.movesLanes = x.BB.MovesLanes() || x.Lanes == config.LanesSame
 	if x.BB != nil && x.BB.NewThread {
 		v.lanes(x.BB)
 	}

@@ -2770,6 +2770,13 @@ This can still miss a duplicate: a state directory that was moved or deleted, an
 
 ### Lanes at a usage limit
 
+For [Looptender lanes](native-lanes.md#moving-at-a-usage-limit), a headless
+step with `lanes: same` can resume the lane on the same login. Check
+`status` or `lanes show` for the models and any unknown start. Moves use
+the lane caps. The history lives in `native-lanes/lanes.json`.
+
+The following rules cover BB lanes.
+
 Unreleased; offline fixtures only, and off by default. With [`lanes: same`](fallbacks.md#move-lanes-at-a-limit-too) on a step of the list, a lane that stopped at a usage limit is given that step's model and told to continue. That section has the rules; this one says where it shows.
 
 - **`status`** prints a `lanes at a limit:` block (`laneMoves` in JSON): the models lanes may move to, which model each moved lane is on now and which it came from, how many are left alone and why, and the moves used today. It always says that lanes do not yet move to another provider. `availability` is `recorded`, `none_yet` or `unavailable`.
