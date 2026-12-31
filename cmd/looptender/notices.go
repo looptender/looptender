@@ -121,7 +121,7 @@ func noticesNaming(l dockLoop, name string, needs bool, now time.Time) []panelNo
 	if v := l.ModelStep; v != nil && v.InForce != nil && !(v.InForce.StoodDown && now.Sub(v.InForce.StoodDownAt) > state.StoodDownShown) {
 		s := v.InForce
 		n := panelNotice{Kind: noticeModelStep, Severity: sevInfo, Since: s.At, ID: noticeID(noticeModelStep, l.Key, s.At, ""), Group: noticeModelStep + ".down",
-			Text: name + " runs on a weaker model until a one-model weekly limit resets " + noticeTime(s.ResetsAt) + ".", GroupText: "{n} loops run on a weaker model until a one-model weekly limit resets."}
+			Text: name + " runs on a weaker model until a usage limit resets " + noticeTime(s.ResetsAt) + ".", GroupText: "{n} loops run on a weaker model until a usage limit resets."}
 		switch {
 		case s.StoodDown:
 			n.Severity, n.Group, n.ID = sevNormal, noticeModelStep+".stayed", noticeID(noticeModelStep, l.Key, s.At, "stayed")
@@ -131,7 +131,7 @@ func noticesNaming(l dockLoop, name string, needs bool, now time.Time) []panelNo
 			}
 		case s.Failed:
 			n.Severity, n.Group, n.ID = sevNormal, noticeModelStep+".failed", noticeID(noticeModelStep, l.Key, s.At, "failed")
-			n.Text, n.GroupText = name+" could not step down a model at a one-model weekly limit; it waits for the reset "+noticeTime(s.ResetsAt)+".", "{n} loops could not step down a model at a one-model weekly limit."
+			n.Text, n.GroupText = name+" could not step down a model at a usage limit; it waits for the reset "+noticeTime(s.ResetsAt)+".", "{n} loops could not step down a model at a usage limit."
 		}
 		add(n)
 	}
