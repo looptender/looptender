@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/url"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/netretry"
@@ -76,4 +78,30 @@ func warnInitNetworkCheck(e env, advice *networkCheckAdvice) {
 		return
 	}
 	e.errf("warning: this loop cannot wake its agent from here yet. %s %s", advice.Message, advice.Fix)
+}
+
+func setupNetworkCheck(address string, off bool) (map[string]any, error) {
+	switch {
+	case off && address != "":
+		return nil, errors.New("--network-url and --no-network-check exclude each other")
+	case off:
+		return map[string]any{"check": "off"}, nil
+	case address == "":
+		return nil, nil
+	}
+	u, err := url.Parse(address)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return nil, errors.New("--network-url must be an http or https URL with a host")
+	}
+	return map[string]any{"url": address}, nil
+}
+
+func setupNetworkCheckLine(address string, off bool) string {
+	switch {
+	case off:
+		return "Connectivity check: off (--no-network-check): wakes, re-prompts, handoffs and probes are attempted whatever the network is doing."
+	case address != "":
+		return "Connectivity check: asks " + address + " before a wake (--network-url); while it does not answer, the loop waits and sends nothing."
+	}
+	return ""
 }

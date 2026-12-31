@@ -1,6 +1,6 @@
 # What did this loop do, and why: one line per check (design)
 
-Status: **accepted on 2026-12-27, stage 1 in progress.** The owner accepted all five recommendations below. Stage 1 (`timeline --checks` and `--inputs`) is built in the pull request that adds this page; stages 2 to 5 are not started. [Diagnostics](../diagnostics.md#one-line-per-check) describes the view as built. Source references are to `main` at 8fbfe32f, before stage 1.
+Status: **accepted on 2026-12-27, stage 1 built.** The owner accepted all five recommendations below. Stage 1 (`timeline --checks` and `--inputs`) was built in [#1584](https://github.com/looptender/looptender/pull/1584); stages 2 to 5 are not started. [Diagnostics](../diagnostics.md#one-line-per-check) describes the view as built. Source references are to `main` at 8fbfe32f, before stage 1.
 
 ## Questions for the owner
 

@@ -1,0 +1,1 @@
+- **Lanes inside a smolvm machine.** The [guide](docs/smolvm-inside.md#lanes) now covers Looptender lanes in the machine, from a run in a real machine with a stand-in agent: enable, spawn, a lane with and without a handoff, the finished-lane line in the coordinator's wake, and a machine stop in the middle of a lane's turn. No code changed.

@@ -2614,13 +2614,17 @@ func (t *tick) wakeDisplayName(a adapter.Adapter) string {
 			thread = key
 		}
 	}
+	label, _ := t.shownName(thread)
+	return label
+}
+
+func (t *tick) shownName(thread string) (label, source string) {
 	name, nameErr := state.LoadDisplayName(t.loop.StateDir)
 	var title *state.ThreadTitle
 	if thread != "" {
 		title, _ = state.LoadThreadTitle(t.loop.StateDir)
 	}
-	label, _ := displayname.Resolve(t.loop.Name, thread, name, nameErr, title)
-	return label
+	return displayname.Resolve(t.loop.Name, thread, name, nameErr, title)
 }
 
 func conversationKey(a adapter.Adapter) (string, bool) {

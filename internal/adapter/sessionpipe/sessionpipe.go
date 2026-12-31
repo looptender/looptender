@@ -339,6 +339,18 @@ func idWord(s string) bool {
 	return true
 }
 
+func opaqueID(s string) bool {
+	if s == "" || len(s) > 128 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] <= ' ' || s[i] > '~' {
+			return false
+		}
+	}
+	return true
+}
+
 func idToken(id string) string {
 	h := sha256.Sum256([]byte("sessionpipe-id\x00" + id))
 	return hex.EncodeToString(h[:8])
@@ -402,7 +414,7 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 		}
 	case "turn.started":
 		s.Phase, s.Background, s.Attention, s.TurnID = "active", 0, nil, ""
-		if idWord(d.TurnID) {
+		if opaqueID(d.TurnID) {
 			s.TurnID = idToken(d.TurnID)
 		}
 	case "turn.ended":
@@ -418,13 +430,13 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 		if d.Background != nil && *d.Background > 0 {
 			s.Background = min(*d.Background, 1000)
 		}
-		if idWord(d.TurnID) {
+		if opaqueID(d.TurnID) {
 			s.TurnID = idToken(d.TurnID)
 		}
 	case "attention.needed":
 		switch d.Kind {
 		case "permission", "question", "elicitation":
-			if !idWord(d.AttentionID) {
+			if !opaqueID(d.AttentionID) {
 				return false
 			}
 			tok := idToken(d.AttentionID)
@@ -446,7 +458,7 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 			return false
 		}
 	case "attention.cleared":
-		if !idWord(d.AttentionID) {
+		if !opaqueID(d.AttentionID) {
 			return false
 		}
 		tok := idToken(d.AttentionID)
