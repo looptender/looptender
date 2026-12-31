@@ -144,7 +144,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 
 | I want to… | Read |
 | --- | --- |
-| Understand a loop | [Tour](docs/overview.md) · [Glossary](docs/glossary.md) · [Architecture](docs/architecture.md) |
+| Understand a loop | [Tour](docs/overview.md) · [Rehearsal, no account needed](docs/demo-run.md) · [Glossary](docs/glossary.md) · [Architecture](docs/architecture.md) |
 | Run unattended | [Configuration](docs/configuration.md) · [Agent in a smolvm machine](docs/smolvm.md) · [Looptender in a smolvm machine](docs/smolvm-inside.md) · [Services](docs/services.md) · [Schedules](docs/schedules.md) · [Diagnostics](docs/diagnostics.md) · [Headless sign-in](docs/headless-signin.md) |
 | Choose where work runs | [Accounts](docs/accounts.md) · [Routes](docs/fallbacks.md) · [Accounts, plans and provider terms](docs/accounts-and-provider-terms.md) |
 | Coordinate a project | [One loop vs. a fleet](docs/fleet.md) · [Goals](docs/goals.md) · [Lanes](docs/coordinating-lanes.md) · [Project memory](docs/project-work.md) · [Shared engineering workflow](integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md) |

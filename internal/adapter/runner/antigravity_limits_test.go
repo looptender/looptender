@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -446,4 +447,127 @@ func TestAntigravityFactsKeepAQuotaResetOnlyForQuotaExceeded(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAntigravityACPGateRecordsSignInNeeded(t *testing.T) {
+	opening := func(t *testing.T, saved string) *AntigravityACPGate {
+		t.Helper()
+		g, err := NewAntigravityACPGate(saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := g.Initialize(); err != nil {
+			t.Fatal(err)
+		}
+		acpTestReceive(t, g, acpInitResponse)
+		if _, err := g.OpenSession(t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	prompting := func(t *testing.T, _ string) *AntigravityACPGate { return acpTestGate(t, "") }
+	held := func(t *testing.T, _ string) *AntigravityACPGate {
+		g := acpTestGate(t, "")
+		if _, err := g.Receive([]byte(acpPermission("7", acpFixtureSession))); err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	for name, tc := range map[string]struct {
+		gate        func(*testing.T, string) *AntigravityACPGate
+		saved, id   string
+		code        int
+		auth, error bool
+	}{
+		"new session":             {opening, "", "keepgoing-open", -32000, true, false},
+		"resumed session":         {opening, acpFixtureSession, "keepgoing-open", -32000, true, false},
+		"prompt":                  {prompting, "", "keepgoing-prompt", -32000, true, false},
+		"another code at setup":   {opening, "", "keepgoing-open", -32603, false, false},
+		"another code at prompt":  {prompting, "", "keepgoing-prompt", -32603, false, true},
+		"after a held permission": {held, "", "keepgoing-prompt", -32000, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := tc.gate(t, tc.saved)
+			frame := fmt.Sprintf(`{"jsonrpc":"2.0","id":%q,"error":{"code":%d,"message":"fictional usage limit reached 429"}}`, tc.id, tc.code)
+			if _, err := g.Receive([]byte(frame)); err == nil {
+				t.Fatal("an error reply did not end the exchange")
+			}
+			out := g.End()
+			if out.AuthRequired != tc.auth || out.PromptError != tc.error || out.TurnReturned || !out.Failed || out.QuotaExceeded || out.Refused {
+				t.Fatalf("%+v", out)
+			}
+		})
+	}
+}
+
+func TestAntigravityRunnerShowsSignInNeededAndNeverMoves(t *testing.T) {
+	reset := time.Now().Add(3 * time.Hour).UTC().Truncate(time.Second)
+	spent := []AntigravityUsageBucket{{"gemini-5h", 0, reset}, {"gemini-weekly", 0, reset}, {"3p-5h", 0, reset}, {"3p-weekly", 0, reset}}
+	for mode, reserved := range map[string]bool{"signed-out": false, "signed-out-prompt": true} {
+		t.Run(mode, func(t *testing.T) {
+			w := newAntigravityWorld(t, mode, false)
+			reads := 0
+			w.a.cfg.ReadUsage = func(context.Context) ([]AntigravityUsageBucket, error) {
+				reads++
+				return spent, nil
+			}
+			w.send(t, "fictional task")
+			waitFor(t, w.a.dir, Finished)
+			var obs decide.Observation
+			for i := 0; i < 3; i++ {
+				obs = w.observe(t)
+			}
+			if !unknownError(obs) || obs.Evidence.Source != "antigravity_acp" || obs.Evidence.Code != "unauthenticated" {
+				t.Fatalf("%+v", obs)
+			}
+			if reads != 0 || !obs.ResetsAt.IsZero() || obs.ResetUnknown || obs.Retrying || obs.SessionLost {
+				t.Fatalf("reads %d, invented provider evidence: %+v", reads, obs)
+			}
+			session, err := w.a.dir.antigravitySession()
+			if err != nil || (session != "") != reserved {
+				t.Fatalf("saved conversation %q %v", session, err)
+			}
+			w.send(t, "fictional retry")
+			waitFor(t, w.a.dir, Finished)
+			if len(w.turns(t)) != 2 {
+				t.Fatalf("turns %v", w.turns(t))
+			}
+		})
+	}
+}
+
+func TestAntigravityFactsKeepTheEarlierShapeUnlessSignInIsNeeded(t *testing.T) {
+	ended := time.Now().Add(-time.Second)
+	for name, tc := range map[string]struct {
+		auth   bool
+		fields int
+	}{"sign-in needed": {true, 11}, "anything else": {false, 10}} {
+		t.Run(name, func(t *testing.T) {
+			d := Dir(t.TempDir())
+			if err := d.saveAntigravityFacts(antigravityFacts{turn: "fictional-turn", model: "gemini-4-neon", endedAt: ended, authRequired: tc.auth}); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(d.path(antigravityFactsName))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &fields); err != nil || len(fields) != tc.fields {
+				t.Fatalf("%d fields %v: %s", len(fields), err, raw)
+			}
+			if f, ok := d.antigravityFacts("fictional-turn"); !ok || f.authRequired != tc.auth || f.model != "gemini-4-neon" {
+				t.Fatalf("%+v %v", f, ok)
+			}
+		})
+	}
+	t.Run("a false flag is refused", func(t *testing.T) {
+		d := Dir(t.TempDir())
+		body := fmt.Sprintf(`{"version":1,"turn":"fictional-turn","model":"","refused":false,"modelBlocked":false,"promptError":false,"errorCode":0,"endedAtMs":%d,"quotaExceeded":false,"resetsAtMs":0,"authRequired":false}`, ended.UnixMilli())
+		if err := os.WriteFile(d.path(antigravityFactsName), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if f, ok := d.antigravityFacts("fictional-turn"); ok {
+			t.Fatalf("%+v", f)
+		}
+	})
 }
