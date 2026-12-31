@@ -850,8 +850,11 @@ It leaves `max_sends` unchanged. At most five lanes move per check.
 Each step is tried once per lane. Looptender reads the loop's control
 record and the current effort ceiling again just before the start.
 A pause does not end a turn that already started. Before another start,
-the check looks for turns that have just finished. A limit on the same
-login counts even when the lane reporting it cannot move.
+the check looks for turns that have just finished. If a lane has just
+hit a limit, other starts on that login wait for the next check to read
+its scope. A limit counts even when the lane reporting it cannot move.
+Looptender keeps every rejected model family. An explicit denial of
+ordinary usage holds the whole login even without a full window.
 An unknown start counts and holds indefinitely, even after later activity.
 
 Use `status` or `lanes show` to see moves. Even with moves off,
@@ -863,8 +866,15 @@ check compares the configured login and folder. It cannot detect a login
 replaced inside the same folder. Lanes started before opt-in or with an
 inherited login folder hold. An inherited login, billing or endpoint
 override outside the route also rules out a move, as does a change of
-home folder. The record compares names and folders and stores no key or
-token or digest of either. Older builds refuse the [version 4 lane
+home folder. A provider endpoint in the loop or route environment always
+rules out a move. The router writes its address in the tool's settings
+file, which does not by itself trigger this rule.
+
+Each new lane records the provider and a digest of the login folder,
+even with moves off. This identifies whose limit applies and grants no
+permission to move. The record stores no key or token or digest of either.
+A limit with no saved login counts for every login of the saved provider.
+Older builds refuse the [version 4 lane
 record](design/native-lanes.md#reserving-a-move-at-a-usage-limit).
 A real limit and a live resume remain unverified.
 

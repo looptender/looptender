@@ -448,6 +448,19 @@ func TestHeadlessLimitScopeAndConflictingTurn(t *testing.T) {
 			if err != nil || obs.ErrorClass != decide.ErrRateLimit || !obs.LimitWindow.AllModels() {
 				t.Errorf("scope %+v %v", obs, err)
 			}
+			if kind == "claude" {
+				opus := `{"type":"rate_limit_event","rate_limit_info":{"rateLimitType":"seven_day_opus","status":"rejected"}}` + "\n"
+				sonnet := strings.Replace(opus, "opus", "sonnet", 1)
+				for _, events := range []string{opus + sonnet, sonnet + opus} {
+					if err := os.WriteFile(filepath.Join(dir, "stdout"), []byte(events+claudeLimited), 0600); err != nil {
+						t.Fatal(err)
+					}
+					scoped, err := h.ObserveForLaneMoves(t.Context())
+					if err != nil || !slices.Equal(scoped.MoveWindows, []string{"seven_day_opus", "seven_day_sonnet"}) {
+						t.Error("lost a rejected window", err)
+					}
+				}
+			}
 			conflict := strings.Replace(body, `"api_error_status":429`, `"api_error_status":429,"api_error":"connection_error"`, 1)
 			if kind == "codex" {
 				conflict = strings.Replace(body, `"status":429`, `"code":"usage_limit_reached","type":"connection_error"`, 1)

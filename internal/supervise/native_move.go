@@ -26,10 +26,10 @@ func (t tick) nativeLaneStep(l nativelane.Lane, observedTarget string, coordinat
 	}
 	current, observed := t.routeAgent(observedTarget)
 	if (coordinator.State == decide.Error || coordinator.IdleUsageLimit) && (!observed || nativelane.MoveLogin(current) == nativelane.MoveLogin(from)) {
-		if coordinator.LimitWindow.AllModels() {
+		scope := nativelane.MoveScope(coordinator.LimitWindow, coordinator.MoveWindows, coordinator.MoveLoginBlocked, current.Model())
+		if scope.AllModels {
 			return config.Candidate{}, false
 		}
-		scope := nativelane.WindowLimit(coordinator.LimitWindow, current.Model())
 		limited = slices.Clone(limited)
 		for _, c := range t.fb.Candidates {
 			if scope.Covers(c.Model()) {

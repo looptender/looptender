@@ -45,7 +45,9 @@ func writeNativeMoves(w io.Writer, cfg *config.Config, l nativelane.Lane) {
 		}
 		fmt.Fprintf(w, "  %s  %s to %s at %s (%s)\n", l.ID, m.FromModel, m.ToModel, m.At.UTC().Format(time.RFC3339), outcome)
 	}
-	if nativelane.MoveSettingsChanged(cfg, l) {
+	if a, ok := nativelane.RouteResolver(cfg)(l.Route); ok && nativelane.HasMoveEndpoint(a) {
+		fmt.Fprintf(w, "  %s cannot move because the route or loop environment sets a provider endpoint.\n", l.ID)
+	} else if nativelane.MoveSettingsChanged(cfg, l) {
 		fmt.Fprintf(w, "  %s held because the saved route settings no longer match. An update can also change these settings.\n", l.ID)
 	}
 }

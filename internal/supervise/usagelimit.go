@@ -37,8 +37,11 @@ func (t *tick) noteUsageLimit(target string, agent config.Agent, obs decide.Obse
 	var u *state.UsageLimit
 	if limited {
 		u = &state.UsageLimit{Target: target, Provider: agent.Provider, Window: obs.LimitWindow, ResetsAt: obs.ResetsAt.UTC(), ObservedAt: t.now}
-		if t.cfg != nil && t.cfg.FallbackSet.MovesNativeLanes() {
+		if agent.Adapter == "claude" || agent.Adapter == "codex" {
+			u.Provider = nativelane.RouteProvider(agent)
 			u.MoveLogin = nativelane.MoveLogin(agent)
+			u.MoveWindows = obs.MoveWindows
+			u.MoveLoginBlocked = obs.MoveLoginBlocked
 			if state.PlainModelName(agent.Model()) {
 				u.MoveModel = agent.Model()
 			}

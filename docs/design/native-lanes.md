@@ -109,7 +109,11 @@ lane held. A lane with its own Codex permission profile also holds.
 Version 4 of `native-lanes/lanes.json` adds five optional fields.
 
 - `moveLogin` identifies the provider and login folder for comparing limits.
-  A limited lane can rule out a model even when it cannot itself move.
+  Each new lane saves this identity even when moves are off. A different
+  login on the route prevents a live lookup. Evidence from the original
+  turn still counts against the original login. Without a saved login it
+  counts against every login of the lane's provider. Identity alone never
+  permits a move.
 
 - `moveSettings` is a digest of the route settings as applied to the lane.
   It includes the home folder and environment names. It excludes credential
@@ -154,7 +158,7 @@ The record then changes the route and sets the lane to `unknown` in one
 write. An interruption after that write leaves the slot taken and the
 lane held, even if no turn started. No check retries it.
 
-Records without these fields keep their existing version. The previous
+Older records without these fields keep their existing version until a new lane or limit needs them. The previous
 reader rejects unknown fields and checks the version against the contents,
 so it refuses version 4 on read and cannot rewrite it. The separate
 installed state format stays at 18. See [rollback](../native-lanes.md#enable-with-caps).

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -69,14 +70,14 @@ func TestUsageLimitRecordHoldsOtherRoutes(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, UsageLimitFileName)
 	at := time.Date(2026, 1, 5, 9, 0, 0, 0, time.UTC)
-	own := UsageLimit{Target: "example-b", Provider: "codex", ResetsAt: at.Add(time.Hour), ObservedAt: at}
+	own := UsageLimit{MoveWindows: []string{"seven_day_opus", "seven_day_sonnet"}, Target: "example-b", Provider: "codex", ResetsAt: at.Add(time.Hour), ObservedAt: at}
 	other := UsageLimit{Target: "primary", Provider: "claude-code", ResetsAt: at.Add(48 * time.Hour), ObservedAt: at}
 
 	if err := SaveUsageLimit(dir, &own, other); err != nil {
 		t.Fatal(err)
 	}
 	latest, others, err := LoadUsageLimits(dir)
-	if err != nil || latest == nil || *latest != own || len(others) != 1 || others[0] != other {
+	if err != nil || latest == nil || !reflect.DeepEqual(*latest, own) || len(others) != 1 || !reflect.DeepEqual(others[0], other) {
 		t.Fatalf("%+v %+v %v", latest, others, err)
 	}
 	b, err := os.ReadFile(path)
@@ -84,7 +85,7 @@ func TestUsageLimitRecordHoldsOtherRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	var older UsageLimit
-	if err := json.Unmarshal(b, &older); err != nil || older != own {
+	if err := json.Unmarshal(b, &older); err != nil || !reflect.DeepEqual(older, own) {
 		t.Fatalf("a build without the list reads %+v %v", older, err)
 	}
 

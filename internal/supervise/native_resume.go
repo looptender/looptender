@@ -12,16 +12,22 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-func (t *tick) nativeMoveLimits(f nativelane.File, lane nativelane.Lane) ([]string, bool) {
+func (t *tick) nativeMoveLimits(f nativelane.File, lane nativelane.Lane) (models []string, available, waiting bool) {
 	latest, others, err := state.LoadUsageLimits(t.loop.StateDir)
 	if err != nil {
-		return nil, false
+		return nil, false, false
 	}
 	if latest != nil {
 		others = append(others, *latest)
 	}
 	f = f.WithRecentLimits(t.loop.StateDir, nativelane.RouteResolver(t.cfg), t.opts.Clock())
-	return t.limitedLaneModels(f, others, lane)
+	for _, other := range f.Lanes {
+		if other.State == nativelane.Running && other.Limit != nil && other.Adapter == lane.Adapter && (other.MoveLogin == "" || other.MoveLogin == lane.MoveLogin) {
+			return nil, false, true
+		}
+	}
+	models, available = t.limitedLaneModels(f, others, lane)
+	return models, available, false
 }
 
 func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.Decision, inWindow bool, resume nativelane.ResumeTurn) decide.Observation {
@@ -30,7 +36,11 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 	}
 	dir := t.loop.StateDir
 	var held []nativelane.Lane
+	waiting := map[string]bool{}
 	defer func() {
+		if len(waiting) > 0 {
+			t.nativeLanes.Unannounced = slices.DeleteFunc(t.nativeLanes.Unannounced, func(l nativelane.Lane) bool { return waiting[l.ID] })
+		}
 		if err := nativelane.FinalizeLimits(t.ctx, dir, held, t.now); err != nil {
 			t.warn("could not save final lane results: %v", err)
 		}
@@ -67,7 +77,11 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 			held = append(held, l)
 			continue
 		}
-		limited, ok := t.nativeMoveLimits(f, l)
+		limited, ok, pending := t.nativeMoveLimits(f, l)
+		if pending {
+			waiting[l.ID] = true
+			continue
+		}
 		if !ok {
 			held = append(held, l)
 			continue
@@ -96,7 +110,10 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 			if err != nil {
 				return false
 			}
-			blocked, ok := t.nativeMoveLimits(current, l)
+			blocked, ok, pending := t.nativeMoveLimits(current, l)
+			if pending {
+				waiting[l.ID] = true
+			}
 			if !ok {
 				return false
 			}
@@ -106,7 +123,7 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 		charged, err := nativelane.MoveAtLimit(t.ctx, l, from, req, step.Lanes, t.now, moved, allowed, resume)
 		if charged {
 			moved++
-		} else if errors.Is(err, nativelane.ErrMoveHeld) {
+		} else if !waiting[l.ID] && errors.Is(err, nativelane.ErrMoveHeld) {
 			held = append(held, l)
 		}
 		if err != nil && charged {

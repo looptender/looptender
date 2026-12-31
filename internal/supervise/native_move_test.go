@@ -288,6 +288,12 @@ func checkNativeRecovery(t *testing.T, scenario string) {
 			if err != nil || f.Lanes[1].Limit == nil || f.Lanes[1].Limit.Final {
 				t.Fatal("second lane must wait for settlement", err)
 			}
+			x.now = now.Add(time.Minute)
+			x.observeNativeLanes(ctx, decide.Observation{State: decide.Active})
+			settled, _, err := nativelane.Load(dir)
+			if err != nil || lookups != 3 || settled.Lanes[0].Limit == nil || !settled.Lanes[0].Limit.AllModels {
+				t.Fatal("next check did not settle the login limit", err)
+			}
 		}
 		return
 	case "fast failure", "two ready":
@@ -457,13 +463,16 @@ func checkCodexScope(t *testing.T, percent int, retarget bool) {
 		if retarget || !slices.Contains(env, "CODEX_HOME="+filepath.Join(dir, "example")) {
 			t.Error("lookup for wrong login")
 		}
+		if slices.Contains(env, nativelane.EnvLaneID+"=sibling") {
+			return runner.CodexLimits{}, nil
+		}
 		var windows []runner.CodexWindow
 		if percent > 0 {
 			windows = []runner.CodexWindow{{Name: "secondary", UsedPercent: percent}}
 		}
 		return runner.CodexLimits{Blocked: true, Windows: windows, ResetsAt: now.Add(time.Hour)}, nil
 	}
-	if err := nativelane.Enable(dir, 1, 3, "codex"); err != nil {
+	if err := nativelane.Enable(dir, 2, 3, "codex"); err != nil {
 		t.Fatal(err)
 	}
 	a := config.Agent{Adapter: "codex", Codex: &config.Codex{CLI: "/example/bin/codex", Model: "first", RouteEffort: "medium", Sandbox: nativelane.CodexLaneSandbox, Env: map[string]string{"CODEX_HOME": filepath.Join(dir, "example")}}}
@@ -471,7 +480,7 @@ func checkCodexScope(t *testing.T, percent int, retarget bool) {
 	if retarget {
 		req.MoveRoutes = &config.Fallbacks{Candidates: []config.Candidate{{ID: "next", Agent: a, Lanes: config.LanesSame}}}
 	}
-	_, err := nativelane.Spawn(ctx, req, nativelane.Deps{Now: func() time.Time { return now.Add(-time.Hour) }, Git: func(context.Context, string, ...string) error { return nil }, Start: func(_ context.Context, _ config.Agent, path, _ string) error {
+	deps := nativelane.Deps{Now: func() time.Time { return now.Add(-time.Hour) }, Git: func(context.Context, string, ...string) error { return nil }, Start: func(_ context.Context, _ config.Agent, path, _ string) error {
 		if err := os.MkdirAll(path, 0700); err != nil {
 			return err
 		}
@@ -485,12 +494,19 @@ func checkCodexScope(t *testing.T, percent int, retarget bool) {
 			}
 		}
 		return nil
-	}})
-	if err != nil {
+	}}
+	if _, err := nativelane.Spawn(ctx, req, deps); err != nil {
 		t.Fatal(err)
 	}
 	x := tick{now: now, fb: &config.Fallbacks{Candidates: []config.Candidate{{ID: "next", Agent: a, Lanes: config.LanesSame}}}}
 	x.loop.StateDir, x.loop.Agent = dir, a
+	x.loop.SwitchBack.RetryEvery.Duration = time.Hour
+	if !retarget {
+		req.ID, req.Branch, req.MoveRoutes = "sibling", "example-sibling", x.fb
+		if _, err := nativelane.Spawn(ctx, req, deps); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if retarget {
 		c := *a.Codex
 		c.Env = map[string]string{"CODEX_HOME": filepath.Join(dir, "other")}
@@ -499,7 +515,7 @@ func checkCodexScope(t *testing.T, percent int, retarget bool) {
 	x.cfg = &config.Config{Loop: x.loop, FallbackSet: x.fb}
 	x.observeNativeLanes(ctx, decide.Observation{State: decide.Active})
 	f, _, err := nativelane.Load(dir)
-	if err != nil || len(f.Lanes) != 1 {
+	if err != nil || len(f.Lanes) == 0 {
 		t.Fatal(err)
 	}
 	l := f.Lanes[0]
@@ -519,7 +535,7 @@ func checkCodexScope(t *testing.T, percent int, retarget bool) {
 		}
 		return
 	}
-	if calls != 1 || !l.Limit.AllModels || l.MoveSettings != "" || f.CanMove(l, now, 0) {
+	if calls != 2 || len(f.Lanes) != 2 || !f.CanMove(f.Lanes[1], now, 0) || !l.Limit.AllModels || l.MoveSettings != "" || f.CanMove(l, now, 0) {
 		t.Fatalf("scope or authority changed %+v", l)
 	}
 	if _, ok := x.limitedLaneModels(f, nil); ok {

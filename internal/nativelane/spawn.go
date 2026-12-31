@@ -214,14 +214,9 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 		getenv = os.Getenv
 	}
 	lane.SessionHome = SessionHomeOf(r.Agent, getenv)
-	if r.MoveRoutes.MovesNativeLanes() && lane.SessionHome != SessionHomeEnvironment {
+	lane.MoveLogin = loginOf(agent, getenv)
+	if lane.MoveLogin != "" && r.MoveRoutes.MovesNativeLanes() {
 		lane.MoveSettings = settingsAtSpawn(agent, getenv)
-		if lane.MoveSettings != "" {
-			lane.MoveLogin = loginOf(agent, getenv)
-			if lane.MoveLogin == "" {
-				lane.MoveSettings = ""
-			}
-		}
 	}
 	err = update(r.StateDir, func(f *File) (bool, error) {
 		var profile []string
@@ -231,7 +226,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 			}
 		}
 		if f.LaneGit && f.Enabled {
-			lane.MoveSettings, lane.MoveLogin = "", ""
+			lane.MoveSettings = ""
 			nonce, err := newNonce(d)
 			if err != nil {
 				return false, fmt.Errorf("native lanes: the lane's permission profile: %w", err)

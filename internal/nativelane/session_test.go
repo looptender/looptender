@@ -61,7 +61,7 @@ func TestSpawnRecordsTheSessionHomeKindAndNoPath(t *testing.T) {
 		t.Fatalf("spawn: %+v %v", lane, err)
 	}
 	b, _ := os.ReadFile(filepath.Join(Dir(dir), fileName))
-	if !strings.Contains(string(b), `"sessionHome": "route"`) || !strings.Contains(string(b), `"version": 2`) || strings.Contains(string(b), "/example/accounts") {
+	if !strings.Contains(string(b), `"sessionHome": "route"`) || !strings.Contains(string(b), `"version": 4`) || strings.Contains(string(b), "/example/accounts") {
 		t.Fatalf("record:\n%s", b)
 	}
 }

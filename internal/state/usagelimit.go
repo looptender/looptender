@@ -18,14 +18,16 @@ const UsageLimitFileName = "usage-limit.json"
 const maxUsageLimitBytes = 16 << 10
 
 type UsageLimit struct {
-	MoveLogin  string             `json:"moveLogin,omitempty"`
-	MoveModel  string             `json:"moveModel,omitempty"`
-	Target     string             `json:"target"`
-	Provider   string             `json:"provider,omitempty"`
-	Window     decide.LimitWindow `json:"window,omitempty"`
-	ResetsAt   time.Time          `json:"resetsAt"`
-	ObservedAt time.Time          `json:"observedAt"`
-	ConfigDir  string             `json:"configDir,omitempty"`
+	MoveWindows      []string           `json:"moveWindows,omitempty"`
+	MoveLoginBlocked bool               `json:"moveLoginBlocked,omitempty"`
+	MoveLogin        string             `json:"moveLogin,omitempty"`
+	MoveModel        string             `json:"moveModel,omitempty"`
+	Target           string             `json:"target"`
+	Provider         string             `json:"provider,omitempty"`
+	Window           decide.LimitWindow `json:"window,omitempty"`
+	ResetsAt         time.Time          `json:"resetsAt"`
+	ObservedAt       time.Time          `json:"observedAt"`
+	ConfigDir        string             `json:"configDir,omitempty"`
 }
 
 type usageLimitRecord struct {

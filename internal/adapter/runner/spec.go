@@ -347,14 +347,18 @@ var ErrTurnRunning = errors.New("a turn is running or its state is busy")
 var errSessionLost = errors.New("the saved session is not usable; refusing to start a new conversation in its place")
 
 func (h *Headless) Observe(ctx context.Context) (decide.Observation, error) {
-	return h.observeTurn(ctx, false)
+	return h.observeTurn(ctx, false, true)
 }
 
 func (h *Headless) ObserveForLaneMoves(ctx context.Context) (decide.Observation, error) {
-	return h.observeTurn(ctx, true)
+	return h.observeTurn(ctx, true, true)
 }
 
-func (h *Headless) observeTurn(ctx context.Context, scope bool) (obs decide.Observation, err error) {
+func (h *Headless) ObserveRecordedTurn(ctx context.Context) (decide.Observation, error) {
+	return h.observeTurn(ctx, true, false)
+}
+
+func (h *Headless) observeTurn(ctx context.Context, scope, lookup bool) (obs decide.Observation, err error) {
 	h.setTurnEndedAt(time.Time{})
 	h.setUnrecognizedShapes(nil)
 	h.setCredentialSource("")
@@ -436,11 +440,19 @@ func (h *Headless) observeTurn(ctx context.Context, scope bool) (obs decide.Obse
 	if scope && obs.ErrorClass == decide.ErrRateLimit && h.spec.Name == "claude" {
 		keys, ok := LimitedTurnWindows(st, h.spec.Name, r.Session)
 		if ok {
+			sort.Strings(keys)
 			for _, key := range keys {
 				window := decide.CleanLimitWindow(key, "", "")
+				if !window.Known() {
+					continue
+				}
 				if window.AllModels() {
 					obs.LimitWindow = window
+					obs.MoveWindows = nil
 					break
+				}
+				if len(obs.MoveWindows) == 0 || obs.MoveWindows[len(obs.MoveWindows)-1] != key {
+					obs.MoveWindows = append(obs.MoveWindows, key)
 				}
 				if !obs.LimitWindow.Known() || window.Model() != "" || strings.HasPrefix(window.Key, "seven_day_") {
 					obs.LimitWindow = window
@@ -448,9 +460,14 @@ func (h *Headless) observeTurn(ctx context.Context, scope bool) (obs decide.Obse
 			}
 		}
 	}
-	if l := h.spec.Limits; l != nil && (obs.ErrorClass == decide.ErrUnknown || scope && obs.ErrorClass == decide.ErrRateLimit) && !sessionLost {
-		if limits, err := l.Read(ctx, h.set.CLI, envList(h.set.Env)); err == nil && limits.Blocked {
+	if l := h.spec.Limits; lookup && l != nil && (obs.ErrorClass == decide.ErrUnknown || scope && obs.ErrorClass == decide.ErrRateLimit) && !sessionLost {
+		limits, err := l.Read(ctx, h.set.CLI, envList(h.set.Env))
+		if scope && err != nil && obs.ErrorClass == decide.ErrRateLimit {
+			obs.MoveLoginBlocked = true
+		}
+		if err == nil && limits.Blocked {
 			if scope {
+				obs.MoveLoginBlocked = true
 				for _, window := range limits.Windows {
 					if window.UsedPercent >= 100 {
 						obs.LimitWindow = decide.CleanLimitWindow(window.Name, "", "")

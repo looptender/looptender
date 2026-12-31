@@ -80,11 +80,22 @@ func (l Lane) freshTurn(at time.Time) bool {
 	return !at.IsZero() && !at.Before(l.lastStart()) && (len(l.Moves) == 0 || at.After(l.Moves[len(l.Moves)-1].Turn))
 }
 
+func MoveScope(w decide.LimitWindow, keys []string, blocked bool, model string) Limit {
+	scope := WindowLimit(w, model)
+	if blocked || scope.AllModels {
+		return Limit{Model: model, AllModels: true}
+	}
+	for _, key := range keys {
+		scope.block(key)
+	}
+	return scope
+}
+
 func UsageLimitFor(u state.UsageLimit, provider, login string) (Limit, bool) {
 	if u.Provider != "" && provider != "" && u.Provider != provider || u.MoveLogin != "" && login != "" && u.MoveLogin != login {
 		return Limit{}, false
 	}
-	scope := WindowLimit(u.Window, u.MoveModel)
+	scope := MoveScope(u.Window, u.MoveWindows, u.MoveLoginBlocked, u.MoveModel)
 	if scope.Model == "" && len(scope.Families) == 0 {
 		scope.AllModels = true
 	}
