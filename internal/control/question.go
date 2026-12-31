@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"regexp"
+	"slices"
 	"time"
 )
 
@@ -36,8 +37,15 @@ type Option struct {
 }
 
 const (
-	QuestionRefused    = "refused"
-	QuestionRestricted = "restricted"
+	QuestionRefused      = "refused"
+	QuestionRestricted   = "restricted"
+	QuestionUnknownError = "unknown_error"
+)
+
+const (
+	AnswerAsLimit   = "as_limit"
+	AnswerTryAgain  = "try_again"
+	AnswerLeaveHeld = "leave_held"
 )
 
 var QuestionIDPattern = regexp.MustCompile(`^q_[0-9a-f]{32}$`)
@@ -48,6 +56,8 @@ func QuestionOptions(kind string) []Option {
 		return []Option{{ID: "continue", Primary: true, Sends: true}, {ID: "fresh_session", Review: true, Sends: true}, {ID: "pause"}}
 	case QuestionRestricted:
 		return []Option{{ID: "resume", Review: true, Sends: true}, {ID: "pause"}, {ID: "stop"}}
+	case QuestionUnknownError:
+		return []Option{{ID: AnswerAsLimit, Review: true, Sends: true}, {ID: AnswerTryAgain, Primary: true, Sends: true}, {ID: AnswerLeaveHeld}}
 	}
 	return nil
 }
@@ -70,4 +80,20 @@ func QuestionBasis(kind, target string, evidence []Evidence, f File) string {
 		fmt.Fprintf(h, "evidence=%s|%s|%s\n", e.Key, e.Type, e.Value)
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (q *Question) Offers(answer string) bool {
+	return q != nil && slices.ContainsFunc(q.Options, func(o Option) bool { return o.ID == answer })
+}
+
+func (q *Question) Said(key string) string {
+	if q == nil {
+		return ""
+	}
+	for _, e := range q.Evidence {
+		if e.Key == key {
+			return e.Value
+		}
+	}
+	return ""
 }

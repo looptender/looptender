@@ -45,6 +45,7 @@ type Observation struct {
 	ErrorTurnOutput     bool
 	State               State
 	ErrorClass          ErrorClass
+	Unfamiliar          UnfamiliarError
 	Turn                *TurnActivity
 	TurnUnknown         bool
 	TurnCompletedAt     time.Time
@@ -876,11 +877,11 @@ func decideError(in Input) Decision {
 	if o.ErrorClass == ErrAuth {
 		return Decision{Action: AwaitUser, Reason: "auth error"}
 	}
-	if in.Reprompts >= in.MaxReprompts {
+	if in.Reprompts >= RepromptLimit(o, in.MaxReprompts) {
 		if StoppedByTurnCap(o) {
 			return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: turnCapHoldReason(in)}
 		}
-		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: "error persisted after re-prompts"}
+		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: ErrorPersistedReason}
 	}
 	if (in.Reprompts > 0 || in.BackoffKept) && in.SinceLastReprompt < in.Backoff {
 		return none("backing off after error")

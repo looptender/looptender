@@ -1,0 +1,111 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/state"
+)
+
+type asLimitKey struct{}
+
+const asLimitNotPerson = "treating an error as a limit is a person's step: it is accepted only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker in this process or any process that started it"
+
+var errNotAsLimit = errors.New("there is no open question about an unknown error that offers it")
+
+func answerAsLimit(stateDir string, f control.File, at time.Time) error {
+	q := f.Question
+	if q == nil || q.Kind != control.QuestionUnknownError || !q.Offers(control.AnswerAsLimit) {
+		return errNotAsLimit
+	}
+	a := state.LimitAnswer{Question: q.ID, Target: q.Said("route"), Turn: q.Said("error_turn"), At: at}
+	if q.Said("looks_like_a_limit") == "true" {
+		if reset, err := time.Parse(time.RFC3339, q.Said("usage_resets_at")); err == nil && reset.After(at) {
+			a.ResetsAt = reset
+		}
+	}
+	return state.SaveLimitAnswer(stateDir, a)
+}
+
+type unknownErrorStatus struct {
+	Question        string     `json:"question"`
+	RaisedAt        time.Time  `json:"raisedAt"`
+	Route           string     `json:"route"`
+	Category        string     `json:"category,omitempty"`
+	Code            string     `json:"code,omitempty"`
+	HTTPStatus      string     `json:"httpStatus,omitempty"`
+	ExitCode        string     `json:"exitCode,omitempty"`
+	UsageNotRead    string     `json:"usageNotRead,omitempty"`
+	UsageWindow     string     `json:"usageWindow,omitempty"`
+	UsedPercent     string     `json:"usedPercent,omitempty"`
+	ResetsAt        *time.Time `json:"resetsAt,omitempty"`
+	LooksLikeALimit bool       `json:"looksLikeALimit"`
+	Answers         []string   `json:"answers"`
+}
+
+func describeUnknownError(q *control.Question) *unknownErrorStatus {
+	if q == nil || q.Kind != control.QuestionUnknownError {
+		return nil
+	}
+	s := &unknownErrorStatus{Question: q.ID, RaisedAt: q.RaisedAt, Route: q.Said("route"), Category: q.Said("error_category"), Code: q.Said("error_code"), HTTPStatus: q.Said("http_status"), ExitCode: q.Said("exit_code"),
+		UsageNotRead: q.Said("usage_not_read"), UsageWindow: q.Said("usage_window"), UsedPercent: q.Said("usage_percent"), LooksLikeALimit: q.Said("looks_like_a_limit") == "true"}
+	if at, err := time.Parse(time.RFC3339, q.Said("usage_resets_at")); err == nil {
+		s.ResetsAt = &at
+	}
+	for _, o := range q.Options {
+		s.Answers = append(s.Answers, o.ID)
+	}
+	return s
+}
+
+func (s unknownErrorStatus) usage() string {
+	if s.UsageNotRead != "" || s.UsedPercent == "" {
+		reason := strings.ReplaceAll(s.UsageNotRead, "_", " ")
+		if reason == "" {
+			reason = "no reading"
+		}
+		return "Usage not read (" + reason + ")."
+	}
+	text := s.UsedPercent + "% used in the " + s.UsageWindow + " window"
+	if s.ResetsAt != nil {
+		text += ", which resets at " + s.ResetsAt.UTC().Format(time.RFC3339)
+	}
+	if s.LooksLikeALimit {
+		text += ". It looks like a limit"
+	}
+	return text + "."
+}
+
+func (s unknownErrorStatus) said() string {
+	var parts []string
+	for _, p := range [][2]string{{"category", s.Category}, {"code", s.Code}, {"HTTP status", s.HTTPStatus}, {"exit code", s.ExitCode}} {
+		if p[1] != "" {
+			parts = append(parts, p[0]+" "+p[1])
+		}
+	}
+	if len(parts) == 0 {
+		return "no code"
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (s unknownErrorStatus) lines(config string) []string {
+	out := []string{
+		fmt.Sprintf("open since %s: Looptender does not know the error that ended the last turn on %s. Is it a limit?", s.RaisedAt.UTC().Format(time.RFC3339), s.Route),
+		"the error said: " + s.said() + ". " + s.usage(),
+	}
+	for _, a := range s.Answers {
+		switch a {
+		case control.AnswerAsLimit:
+			out = append(out, "treat it as a limit once: looptender resume --as-limit -c "+config)
+		case control.AnswerTryAgain:
+			out = append(out, "try again: looptender resume -c "+config)
+		case control.AnswerLeaveHeld:
+			out = append(out, "leave it held: do nothing; nothing is sent or moved")
+		}
+	}
+	return out
+}

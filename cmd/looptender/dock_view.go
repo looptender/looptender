@@ -1945,6 +1945,14 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 			n.Waiting, n.By, n.Reason, n.Action = "limit", "check", reason, action
 		}
 	}
+	if st != nil && st.UnknownError != nil && (hold == nil || !hold.Marked) {
+		n.Waiting, n.By = "asked", "check"
+		n.Reason = "The last turn ended with an error Looptender does not know. " + st.UnknownError.usage()
+		n.Action = "Run looptender status to see what the error said. Resume tries again."
+		if slices.Contains(st.UnknownError.Answers, control.AnswerAsLimit) {
+			n.Action += " looptender resume --as-limit, from an ordinary terminal, treats it as a usage limit once."
+		}
+	}
 	if hold != nil && !hold.At.IsZero() {
 		at := hold.At
 		n.Since, n.SinceEvidence = &at, "hold_recorded"

@@ -134,9 +134,11 @@ type errorSignal struct {
 	Evidence   evidence.Detail   `json:"evidence"`
 	Seq        int64             `json:"seq"`
 	Class      decide.ErrorClass `json:"class"`
-	WillRetry  bool              `json:"willRetry,omitempty"`
-	RetryKnown bool              `json:"retryKnown,omitempty"`
-	At         time.Time         `json:"at,omitempty"`
+	Unfamiliar bool              `json:"unfamiliar,omitempty"`
+	named      decide.UnfamiliarError
+	WillRetry  bool      `json:"willRetry,omitempty"`
+	RetryKnown bool      `json:"retryKnown,omitempty"`
+	At         time.Time `json:"at,omitempty"`
 }
 
 type event struct {
@@ -230,7 +232,7 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 			if c.ProviderThread == "" {
 				c.ProviderThread = c.ref(d.ProviderThread)
 			}
-			c.setError(&errorSignal{Evidence: evidence.Clean(evidence.Detail{Source: "bb_provider_error", Category: d.Info.Category, Code: d.Info.ProviderCode, HTTPStatus: d.Info.HTTPStatus}), Seq: e.Seq, Class: firstKnown(d.Info.Category, httpCode(d.Info.HTTPStatus), d.Info.ProviderCode), WillRetry: d.WillRetry != nil && *d.WillRetry, RetryKnown: d.WillRetry != nil, At: when})
+			c.setError(&errorSignal{Evidence: evidence.Clean(evidence.Detail{Source: "bb_provider_error", Category: d.Info.Category, Code: d.Info.ProviderCode, HTTPStatus: d.Info.HTTPStatus}), Seq: e.Seq, Class: firstKnown(d.Info.Category, httpCode(d.Info.HTTPStatus), d.Info.ProviderCode), named: adapter.Unfamiliar(d.Info.HTTPStatus, d.Info.Category, d.Info.ProviderCode), WillRetry: d.WillRetry != nil && *d.WillRetry, RetryKnown: d.WillRetry != nil, At: when})
 		}
 	case e.Type == "item/agentMessage/delta" || e.Type == "item/started" || e.Type == "turn/completed":
 		if e.Type == "turn/completed" {
@@ -285,7 +287,7 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 			if e.Type != "system/error" {
 				source = "bb_failure_event"
 			}
-			c.setError(&errorSignal{Evidence: evidence.Clean(evidence.Detail{Source: source, Code: d.Code}), Seq: e.Seq, Class: adapter.ClassifyCode(d.Code), At: when})
+			c.setError(&errorSignal{Evidence: evidence.Clean(evidence.Detail{Source: source, Code: d.Code}), Seq: e.Seq, Class: adapter.ClassifyCode(d.Code), named: adapter.Unfamiliar(nil, "", d.Code), At: when})
 		}
 	case e.Type == "provider/modelFallback":
 		var d struct {
@@ -361,6 +363,7 @@ func (a *Adapter) saveCursor(c Cursor) bool {
 }
 
 func (c *Cursor) setError(sig *errorSignal) {
+	sig.Unfamiliar = sig.named.Any()
 	if c.Error != nil && adapter.Prefer(c.Error.Class, sig.Class) == c.Error.Class && decide.Declined(c.Error.Class) && c.Error.Class != sig.Class {
 		return
 	}
@@ -368,6 +371,24 @@ func (c *Cursor) setError(sig *errorSignal) {
 		sig.Evidence = c.Error.Evidence
 	}
 	c.Error = sig
+}
+
+func (a *Adapter) unfamiliarError(ctx context.Context, sig errorSignal, providerThread string) decide.UnfamiliarError {
+	if !sig.Unfamiliar || sig.named.Any() {
+		return sig.named
+	}
+	notRead := decide.UnfamiliarError{Code: adapter.CodeNotRead}
+	out, err := a.run(ctx, "", "thread", "log", a.cfg.Thread, "--json", "--after-seq", strconv.FormatInt(sig.Seq-1, 10), "--limit", "1")
+	var events []event
+	if err != nil || json.Unmarshal(out, &events) != nil || len(events) != 1 || events[0].Seq != sig.Seq {
+		return notRead
+	}
+	again := Cursor{Thread: a.cfg.Thread, ProviderThread: providerThread}
+	again.apply(events[0], a.now().UTC())
+	if again.Error == nil || !again.Error.named.Any() {
+		return notRead
+	}
+	return again.Error.named
 }
 
 const summarySchema = 2

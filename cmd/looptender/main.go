@@ -137,7 +137,8 @@ Control:
                            to record which scheduler entry and trigger called them
   pause | resume           Pause; resume also clears stop, awaiting-user, and completion;
                            resume --await-user-only --since TIME: a person clears only the
-                           await-user hold; TIME is the control record's last change, as status prints it
+                           await-user hold; TIME is the control record's last change, as status prints it;
+                           resume --as-limit: a person says the unknown error status asks about is a usage limit, once
   reply                    Answer a waiting loop: text on standard input goes once, unchanged, with its next
                            wake (-c FILE | --loop NAME; --resume also resumes its await-user hold;
                            --list [--show], --withdraw ID); only from a person's terminal
@@ -518,6 +519,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		takeOver:    fs.Bool("take-over", false, "enable/daemon: explicitly transfer loop ownership; validate: preview transfer eligibility"),
 		keepStop:    fs.Bool("keep-stop", false, "resume: clear the other holds and settle a brief hold, but keep a requested stop"),
 		awaitOnly:   fs.Bool("await-user-only", false, "resume: a person clears only the await-user hold and keeps a pause, stop or completion; only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker"),
+		asLimit:     fs.Bool("as-limit", false, "resume: a person says the unknown error status asks about is a usage limit, for that error only; only from an ordinary terminal outside BB"),
 		holdSince:   fs.String("since", "", "resume --await-user-only: the time of the control record's last change, exactly as status prints it"),
 		routine:     fs.String("routine", "", "enable/resume/tick: scheduler identity to record with the run, as source/routine[/invocation]"),
 		staleAfter:  fs.Duration("stale-after", defaultStaleAfter, "status: age at which recorded history is stale"),
@@ -600,6 +602,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	if *f.awaitOnly && !replyByPerson() {
 		e.errf("resume --await-user-only refused: %s; nothing changed. Studio's Resume… in Needs you is the same person's step from Looptender Studio", awaitOnlyNotPerson)
+		return exitFailed
+	}
+	if *f.asLimit && (cmd != "resume" || *f.awaitOnly || *f.keepStop) {
+		e.errf("--as-limit is only supported by resume, without --await-user-only or --keep-stop")
+		return exitUsage
+	}
+	if *f.asLimit && !replyByPerson() {
+		e.errf("resume --as-limit refused: %s; nothing changed", asLimitNotPerson)
 		return exitFailed
 	}
 	if *f.allowShare && cmd != "enable" {
@@ -769,6 +779,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if *f.awaitOnly {
 			return awaitOnlyResume(e, cfg, *f.note, *f.holdSince)
 		}
+		if *f.asLimit {
+			e.ctx = context.WithValue(e.ctx, asLimitKey{}, true)
+		}
 		return controlCmd(e, cfg, cmd, *f.note, *f.takeOver, *f.keepStop)
 	case "session reset":
 		if *f.dryRun {
@@ -838,6 +851,7 @@ type cliFlags struct {
 	asJSON, dryRun, exact, takeOver *bool
 	discard, allowShare, keepStop   *bool
 	awaitOnly                       *bool
+	asLimit                         *bool
 	holdSince                       *string
 	lanes, immediately, dropQueued  *bool
 }

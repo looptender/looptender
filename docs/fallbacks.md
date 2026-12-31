@@ -448,7 +448,7 @@ In v0.2.0, a candidate that passes its exact probe but then rejects the takeover
 
 ### What counts as a usage limit
 
-Unreleased; offline fixtures only. A limit is read only from structured fields: a known limit code, the agent's own rate-limit category, a blocked limit window, or HTTP 429. Some providers also send 429 for a spent budget, so a 429 beside a code looptender does not know counts only with one of the other signs. Without one the error is `unknown`: it gets the ordinary re-prompts, then the loop holds for a person, and it never moves to another route. A 429 with no code, or with one that says nothing (`unknown`, `api_error`), still counts.
+Unreleased; offline fixtures only. A limit is read only from structured fields: a known limit code, the agent's own rate-limit category, a blocked limit window, or HTTP 429. Some providers also send 429 for a spent budget, so a 429 beside a code looptender does not know counts only with one of the other signs. Without one the error is `unknown`: it gets one re-prompt, then [Looptender asks a person](operations.md#an-error-looptender-does-not-know), and it never moves to another route by itself. A 429 with no code, or with one that says nothing (`unknown`, `api_error`), still counts.
 
 ## Switch in place on the same thread
 

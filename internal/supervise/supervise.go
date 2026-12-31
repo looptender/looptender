@@ -61,6 +61,8 @@ type Options struct {
 	DryRun                  bool
 	BacklogQuery            prbacklog.Query
 	UsageRead               UsageReadFunc
+	RouteUsage              RouteUsageFunc
+	UsageReadsOff           func(accountID string) bool
 	AccountQuota            func(accountID string) (probe.Usage, bool)
 	AccountReserve          func(accountID string) (int, bool)
 	AccountCheck            func(ctx context.Context, account string)
@@ -123,6 +125,7 @@ type Result struct {
 	State                   string           `json:"state"`
 	ErrorClass              string           `json:"errorClass,omitempty"`
 	ErrorEvidence           *evidence.Detail `json:"errorEvidence,omitempty"`
+	LimitAnswered           bool             `json:"limitAnswered,omitempty"`
 	ResetsAt                *time.Time       `json:"resetsAt,omitempty"`
 	Action                  string           `json:"action"`
 	Reason                  string           `json:"reason"`
@@ -326,6 +329,7 @@ type tick struct {
 	accountHolds             accounts.AccountHoldsFile
 	accountHoldsErr          error
 	refusedAccount           string
+	limitAnswered            bool
 }
 
 func (t *tick) warn(format string, a ...any) {
@@ -859,6 +863,7 @@ func (t *tick) run() error {
 	}
 	t.countLanes(obs, target, agent)
 	obs = t.spendClass(target, obs)
+	obs = t.answeredLimit(target, obs)
 	t.settleSpend(a, target, obs)
 	res.State = string(obs.State)
 	t.refreshBBConcurrency(a)
@@ -906,9 +911,11 @@ func (t *tick) run() error {
 		r := obs.ResetsAt.UTC()
 		res.ResetsAt = &r
 	}
-	t.noteUsageLimit(target, agent, obs)
+	if !t.limitAnswered {
+		t.noteUsageLimit(target, agent, obs)
+		t.limitAccountCheck(agent, obs)
+	}
 	t.noteRouteAccount(agent)
-	t.limitAccountCheck(agent, obs)
 	inWindow, why, err := window.Inside(loop.Window, t.now)
 	if err != nil {
 		return err
@@ -1150,11 +1157,11 @@ func (t *tick) run() error {
 	in.UnannouncedLanes, in.LaneNoticeAttempts, in.MaxLaneNotices = len(t.nativeLanes.Unannounced), t.nativeLanes.NoticeAttempts, loop.Errors.MaxReprompts
 	t.decisionInput = in
 	d := t.decide("normal", in)
-	if d.Action == decide.AwaitUser && obs.State == decide.Error && !decide.Declined(obs.ErrorClass) && in.Reprompts >= in.MaxReprompts && t.st.UnconfirmedReprompts > 0 {
+	if d.Action == decide.AwaitUser && obs.State == decide.Error && !decide.Declined(obs.ErrorClass) && in.Reprompts >= decide.RepromptLimit(obs, in.MaxReprompts) && t.st.UnconfirmedReprompts > 0 {
 		if decide.StoppedByTurnCap(obs) {
 			d.Reason += fmt.Sprintf("; %d re-prompts were recorded but could not be confirmed as sent", t.st.UnconfirmedReprompts)
 		} else {
-			d.Reason = fmt.Sprintf("error persisted after re-prompts; %d of them were recorded but could not be confirmed as sent", t.st.UnconfirmedReprompts)
+			d.Reason = fmt.Sprintf("%s; %d of them were recorded but could not be confirmed as sent", decide.ErrorPersistedReason, t.st.UnconfirmedReprompts)
 		}
 	}
 	recovering := obs.State == decide.Error || obs.State == decide.Active
@@ -2425,6 +2432,10 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		case decide.RestrictedReason:
 			kind = control.QuestionRestricted
 		}
+		var usage *state.UsageAfterError
+		if agent, ok := t.routeAgent(t.res.Target); ok && kind == "" && decide.AsksAboutUnknownError(d, t.decisionInput) {
+			kind, usage = control.QuestionUnknownError, t.usageAfterError(a, agent)
+		}
 		var raised, superseded string
 		if _, err := control.Update(loop.StateDir, func(f *control.File) {
 			f.AwaitingUser, f.Note, f.AwaitingOrigin = true, d.Reason, nil
@@ -2432,10 +2443,13 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			if kind == "" {
 				return
 			}
-			q, err := control.NewQuestion(kind, t.opts.Version, t.res.Target, t.now, t.questionEvidence(kind), *f)
+			q, err := control.NewQuestion(kind, t.opts.Version, t.res.Target, t.now, t.questionEvidence(kind, usage), *f)
 			if err != nil {
 				t.warn("the question for this hold could not be raised: %v", err)
 				return
+			}
+			if usage != nil && !t.limitAnswerHelps(usage) {
+				q.Options = slices.DeleteFunc(q.Options, func(o control.Option) bool { return o.ID == control.AnswerAsLimit })
 			}
 			if f.Question != nil {
 				superseded = f.Question.ID
@@ -2501,6 +2515,9 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			text = fmt.Sprintf("%s: needs a person: the model or provider has declined %d turns in a row on %s. keepgoing has stopped sending continues and is asking how this loop should proceed. False flags are common: in the last 24 hours %d turns were declined on this loop and %d recovered after a continue. keepgoing resume goes on continuing; keepgoing pause or keepgoing stop ends it.",
 				loop.Name, g.Streak, t.res.Target, day, recovered)
 			data["streak"], data["lastDay"], data["recoveredLastDay"] = g.Streak, day, recovered
+		}
+		if usage != nil {
+			text = t.unknownErrorText(usage)
 		}
 		t.report("await_user", text, data)
 	case decide.Stop:

@@ -726,7 +726,7 @@ A role you leave out is not constrained; a section with neither is refused. Noth
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `max_reprompts` | `3` | Re-prompt attempts, delivered or not, allowed while the session stays in error, before the loop waits for a person. In v0.2.0 it is also the cap on [rejected takeover briefs](operations.md#rejected-takeover-briefs) per fallback, and on rejected switch-back briefs. |
+| `max_reprompts` | `3` | Re-prompt attempts, delivered or not, allowed while the session stays in error, before the loop waits for a person. An error with [a code Looptender does not know](operations.md#an-error-looptender-does-not-know) gets one (unreleased). In v0.2.0 it is also the cap on [rejected takeover briefs](operations.md#rejected-takeover-briefs) per fallback, and on rejected switch-back briefs. |
 | `backoff` | `10m` | Minimum gap between re-prompt attempts, and between handoff briefs to a fallback that rejected one. |
 | `failover_on` | `[rate_limit]` | Error classes that may trigger a handoff: `rate_limit`, `auth`, `overloaded`, or `network`. `unknown` is not allowed. `restricted` and `refused` are rejected: a provider restriction or a refusal is not a limit. |
 | `wait_if_reset_within` | `30m` | When the provider reports a limit reset this soon, wait instead of handing off. |

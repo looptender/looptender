@@ -203,7 +203,7 @@ func networkSeenBackOf(ctx context.Context) time.Time {
 func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	return supervise.Options{Version: version, DryRun: dryRun, Reporter: reporter(e, cfg), Routine: suppliedRoutine(e.ctx),
 		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), NetworkSeenBack: networkSeenBackOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
-		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
+		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, RouteUsage: tickRouteUsage, UsageReadsOff: tickUsageReadsOff, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
 		ProviderRestrictionsDir: providerRestrictionsDir()}
 }
 
@@ -690,6 +690,7 @@ type statusOut struct {
 	LaneModels               *laneModelsStatus          `json:"laneModels,omitempty"`
 	ModelPolicy              *modelPolicyStatus         `json:"modelPolicy,omitempty"`
 	Refusals                 refusalStatus              `json:"refusals"`
+	UnknownError             *unknownErrorStatus        `json:"unknownError,omitempty"`
 	Lanes                    lanesStatus                `json:"laneRecovery"`
 	ChildErrorReport         childReportStatus          `json:"childErrorReport"`
 	NewThreads               newThreadStatus            `json:"newThreads"`
@@ -1211,6 +1212,11 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if s := out.CoordinatorStart; s != nil && out.Archived == nil {
 		fmt.Fprintf(w, "start:     %s\n", s.Text)
+	}
+	if out.UnknownError != nil && ctl.AwaitingUser {
+		for _, line := range out.UnknownError.lines(shellQuote(cfg.Path())) {
+			fmt.Fprintf(w, "question:  %s\n", line)
+		}
 	}
 	if line := awaitHoldLine(ctl, out.Wait != nil, out.Archived != nil, cfg.Path(), awaitHeldFor(cfg.Loop.StateDir, ctl, now)); line != "" {
 		fmt.Fprintln(w, line)
@@ -1764,6 +1770,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.Savings.markHistoryMissing()
 	}
 	out.Refusals = describeRefusals(st.Refusals, ctl.Question, now)
+	out.UnknownError = describeUnknownError(ctl.Question)
 	out.Lanes = describeLanes(st.Lanes, activeBB(cfg, st.Target()))
 	out.State.Lanes = nil
 	out.ChildErrorReport = describeChildReport(st.ChildErrorReport, l)
@@ -2031,6 +2038,9 @@ func when(t time.Time) string {
 var saveEpisodeState = state.Save
 
 func resumeEpisode(stateDir string, episodeHold bool, at time.Time, maxBriefs int, briefs ...control.Brief) error {
+	if err := state.DropLimitAnswer(stateDir); err != nil {
+		return err
+	}
 	st, err := state.Load(stateDir)
 	if err != nil {
 		return err
@@ -2271,6 +2281,11 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			if renewal, err = renewProgressLimit(cfg, *f, replyByPerson, time.Now().UTC()); err != nil {
 				return fmt.Errorf("resume refused: %w; the loop is still %s", err, f.Summary())
 			}
+			if e.ctx.Value(asLimitKey{}) != nil {
+				if err := answerAsLimit(cfg.Loop.StateDir, *f, time.Now().UTC()); err != nil {
+					return fmt.Errorf("resume --as-limit refused: %w; the loop is still %s", err, f.Summary())
+				}
+			}
 			newEpisode, settledBriefs = f.EpisodeHold, f.BriefHold
 		}
 		if cmd == "await-user" {
@@ -2389,6 +2404,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	}
 	if renewal != "" {
 		fmt.Fprintln(e.stdout, renewal)
+	}
+	if cmd == "resume" && e.ctx.Value(asLimitKey{}) != nil {
+		fmt.Fprintln(e.stdout, "the next check treats that error as a usage limit, once; it starts no new conversation for it")
 	}
 	if cmd == "resume" && newEpisode {
 		fmt.Fprintln(e.stdout, "a new error episode starts: the re-prompt and nudge counts start over; loop-wide limits are unchanged")

@@ -1046,6 +1046,38 @@ From v0.6.0. A Claude Code turn can end at a cap: the loop's own `claude.max_bud
 - **A metered route at its daily ceiling** holds with `spend_ceiling` or another spend reason instead, before another turn starts.
 - **`status`** shows `category=error_max_budget_usd, code=budget_exhausted` on its `error evidence:` line.
 
+#### An error Looptender does not know
+
+Unreleased; offline fixtures only. When re-prompts are spent on an error whose class is `unknown`, the loop holds and asks a person whether it was a limit.
+
+| The error | Re-prompts before the question |
+| --- | --- |
+| It carries a structured code or category Looptender does not know | 1 |
+| A known temporary error: overload, HTTP 5xx, a lost connection, a timeout | `errors.max_reprompts` (3) |
+| No code at all, or a known name without a class of its own, such as `max-turns` | `errors.max_reprompts` (3) |
+
+The count and the spacing are the episode's own: re-prompts already spent on other errors in the same episode count.
+
+**What the question says.** `status` prints the category, code, HTTP status and exit code the error carried in its structured fields. A value that does not look like a code is shown as `not a code`, and message text is never read or kept. Known temporary errors have a class, so they hold without this question.
+
+**The usage reading.** Just before asking, Looptender reads that route's usage once, without a model call, at most once an hour per loop and route. The question shows the fullest window that applies to the model in use. At 99% or more, with a reset still ahead, it adds `It looks like a limit`. That is a fact for the person: the class stays `unknown`, and a full window never causes a move by itself.
+
+- A named account is read as Studio's usage refresh reads it. A headless Claude Code, Codex, Antigravity or Grok Build route without one is read through its own program and sign-in. A BB route without one is read from BB, for Claude Code, Codex and Grok Build, on the machine its thread runs on.
+- A metered route, a generic process, ACP, Sessionpipe or custom agent is not read, nor is anything when usage reads are turned off. The question then says why.
+- The reading is kept in `usage-after-error.json`. A damaged file is kept, and nothing is read.
+
+**The answers.**
+
+| Answer | How | What happens |
+| --- | --- | --- |
+| Treat it as a limit once | `looptender resume --as-limit`, from a person's ordinary terminal outside BB | The next check handles that one error as a usage limit, with every ordinary gate: it moves only for a loop whose `errors.failover_on` has `rate_limit`, only to a route already configured, and starts no new conversation. Offered only when such a route exists or the reading looks like a limit |
+| Try again | `looptender resume`, or Resume in Studio | A new round of re-prompts |
+| Leave it held | Do nothing | Nothing is sent or moved |
+
+The answer is kept in `limit-answer.json` and covers one error on one route. It ends with the next send, another turn, a move, a plain `resume`, or after 24 hours, or at the reset the question showed if that is later. Pause and stop win over it. A damaged file is kept and not used.
+
+It is never asked after a refusal, a policy block, a restriction or a sign-in error, nor for [a turn stopped by its spending cap](#a-turn-stopped-by-its-spending-cap). Studio shows the question's reason and Resume; its own button for the first answer is not built.
+
 #### What `resume` starts over
 
 A check holds the loop for a person when a per-episode allowance is spent: the re-prompt cap (`error persisted after re-prompts`, or for [a turn stopped by its spending cap](#a-turn-stopped-by-its-spending-cap) `turns kept reaching their spending cap`), the nudge cap (`no progress after N nudges`), or the patience for a silent provider retry. An explicit `keepgoing resume` of that hold, from the command line or a registered client, is a person saying "try again". It clears the holds and starts a new error episode:

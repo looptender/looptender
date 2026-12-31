@@ -187,6 +187,9 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	}
 	if obs.State == decide.Error {
 		obs.ErrorClass = sig.class
+		if sig.unfamiliar != nil && sig.class == decide.ErrUnknown && !(sig.blocked && sig.resetsAt.After(a.now())) {
+			obs.Unfamiliar = a.unfamiliarError(ctx, *sig.unfamiliar, sig.providerThread)
+		}
 		if sig.ok && sig.turnStartSeq > 0 {
 			obs.ErrorTurn = fmt.Sprintf("%s/bb-turn-%d", a.cfg.Thread, sig.turnStartSeq)
 			obs.ErrorTurnOutput = sig.turnOutput
@@ -243,6 +246,8 @@ type signals struct {
 	evidence         evidence.Detail
 	hasError         bool
 	class            decide.ErrorClass
+	unfamiliar       *errorSignal
+	providerThread   string
 	willRetry        bool
 	retryUnknown     bool
 	blocked          bool
@@ -278,6 +283,7 @@ func (a *Adapter) signals(ctx context.Context) signals {
 			s.evidence = evidence.Clean(evidence.Detail{Source: "bb_error_summary"})
 		}
 		s.class, s.willRetry = c.Error.Class, c.Error.WillRetry
+		s.unfamiliar, s.providerThread = c.Error, c.ProviderThread
 		s.retryUnknown = !c.Error.RetryKnown
 		s.retryAt = c.Error.At
 	}

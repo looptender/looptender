@@ -30,7 +30,7 @@ var codexSpec = &Spec{
 		if o.Evidence.Source != "" {
 			o.Evidence.ExitCode = runnerEvidence(turn).ExitCode
 		}
-		return Reading{Session: o.ThreadID, Completed: o.Completed && !o.Failed && turn.ExitCode == 0, EndedNormally: !decide.Declined(o.Class), Class: o.Class, Evidence: o.Evidence, Usage: o.Usage, UnrecognizedShapes: o.UnrecognizedShapes}
+		return Reading{Session: o.ThreadID, Completed: o.Completed && !o.Failed && turn.ExitCode == 0, EndedNormally: !decide.Declined(o.Class), Class: o.Class, Unfamiliar: o.Unfamiliar, Evidence: o.Evidence, Usage: o.Usage, UnrecognizedShapes: o.UnrecognizedShapes}
 	},
 	Limits: &LimitLookup{
 		UsageSource: "codex_rate_limits_read",
@@ -72,6 +72,7 @@ type CodexOutcome struct {
 	Completed          bool
 	Failed             bool
 	Class              decide.ErrorClass
+	Unfamiliar         decide.UnfamiliarError
 	Usage              *adapter.TurnUsage
 	UnrecognizedShapes []adapter.UnrecognizedShape
 }
@@ -122,7 +123,7 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 			if e.Code != "" && adapter.ClassifyCode(e.Code) == decide.ErrUnknown {
 				addShape("error_code", "code:"+e.Code)
 			}
-			codes := []string{e.Code}
+			codes, errorCode, errorType := []string{e.Code}, "", ""
 			detail := evidence.Detail{Source: "codex_events", Code: e.Code, HTTPStatus: e.Status}
 			if e.Error != nil {
 				if e.Error.Code != "" && adapter.ClassifyCode(e.Error.Code) == decide.ErrUnknown {
@@ -131,7 +132,7 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 				if e.Error.Type != "" && adapter.ClassifyCode(e.Error.Type) == decide.ErrUnknown {
 					addShape("error_code", "type:"+e.Error.Type)
 				}
-				detail.Category = e.Error.Type
+				detail.Category, errorCode, errorType = e.Error.Type, e.Error.Code, e.Error.Type
 				if e.Error.Status != nil {
 					detail.HTTPStatus = e.Error.Status
 				}
@@ -148,6 +149,9 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 				codes = append(codes, fmt.Sprint(*detail.HTTPStatus))
 			}
 			turnCodes = append(turnCodes, codes...)
+			if u := adapter.Unfamiliar(detail.HTTPStatus, errorType, e.Code, errorCode); u.Any() || len(turnCodes) == len(codes) {
+				out.Unfamiliar = u
+			}
 			cleaned := evidence.Clean(detail)
 			if out.Class == decide.ErrUnknown && (out.Evidence.Source == "" || hasStructuredEvidence(cleaned) || !hasStructuredEvidence(out.Evidence)) {
 				out.Evidence = cleaned
