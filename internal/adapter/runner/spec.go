@@ -481,14 +481,14 @@ func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) e
 	return h.sendTurn(ctx, prompt, mode, "", time.Time{}, nil)
 }
 
-func (h *Headless) ResumeLimited(ctx context.Context, prompt, session string, turn time.Time, allowed func() bool) error {
+func (h *Headless) ResumeLimited(ctx context.Context, prompt, session string, turn time.Time, allowed func([]string) bool) error {
 	if allowed == nil || session == "" || turn.IsZero() {
 		return errors.New("runner: missing lane resume details")
 	}
 	return h.sendTurn(ctx, prompt, adapter.ModeAuto, session, turn, allowed)
 }
 
-func (h *Headless) sendTurn(ctx context.Context, prompt string, mode adapter.Mode, expected string, turn time.Time, allowed func() bool) error {
+func (h *Headless) sendTurn(ctx context.Context, prompt string, mode adapter.Mode, expected string, turn time.Time, allowed func([]string) bool) error {
 	st, unread, err := h.status()
 	if err != nil {
 		return err
@@ -511,6 +511,7 @@ func (h *Headless) sendTurn(ctx context.Context, prompt string, mode adapter.Mod
 	if err != nil {
 		return err
 	}
+	var windows []string
 	if expected != "" {
 		st, err = h.dir.sampleStatus(h.spec.MaxOutput, guard)
 		if err != nil {
@@ -520,7 +521,8 @@ func (h *Headless) sendTurn(ctx context.Context, prompt string, mode adapter.Mod
 		if err != nil || current != expected || st.Phase != Finished || !st.Record.StartedAt.Equal(turn) || unread || reset || !st.ExitCodeKnown || st.Record.Abandoned || st.Incomplete {
 			return errors.New("runner: the lane turn or session changed")
 		}
-		_, strict := LimitedTurnWindows(st, h.spec.Name, expected)
+		var strict bool
+		windows, strict = LimitedTurnWindows(st, h.spec.Name, expected)
 		reading, ok := readStoppedTurn(h.spec, st)
 		if !strict || !ok || reading.Completed || reading.Session != expected || reading.Class != decide.ErrRateLimit {
 			return errors.New("runner: no matching usage limit on the failed turn")
@@ -567,7 +569,7 @@ func (h *Headless) sendTurn(ctx context.Context, prompt string, mode adapter.Mod
 	}
 	var canStart func() bool
 	if expected != "" {
-		canStart = func() bool { return ctx.Err() == nil && allowed() }
+		canStart = func() bool { return ctx.Err() == nil && allowed(windows) }
 	}
 	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, key, canStart)
 	return err

@@ -688,6 +688,7 @@ type statusOut struct {
 	WakeCache                *wakeCacheStatus           `json:"wakeCache,omitempty"`
 	LaneUse                  *laneUseStatus             `json:"laneUse,omitempty"`
 	LaneModels               *laneModelsStatus          `json:"laneModels,omitempty"`
+	UnknownNativeLaneStarts  []string                   `json:"unknownNativeLaneStarts,omitempty"`
 	LaneMoves                *laneMovesStatus           `json:"laneMoves,omitempty"`
 	ModelPolicy              *modelPolicyStatus         `json:"modelPolicy,omitempty"`
 	Refusals                 refusalStatus              `json:"refusals"`
@@ -1735,6 +1736,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.WakeCache = describeWakeCache(wakeCache, wakeCacheErr, l.Progress)
 	out.LaneUse = laneUseOf(l)
 	out.LaneModels = loadLaneModelsStatus(l.StateDir)
+	out.UnknownNativeLaneStarts = unknownNativeLaneStarts(l.StateDir)
 	laneMoves, laneMovesErr := state.LoadLaneMoves(l.StateDir)
 	out.LaneMoves = describeLaneMoves(l, cfg.FallbackSet, laneMoves, laneMovesErr, now)
 	policyTarget := st.Target()

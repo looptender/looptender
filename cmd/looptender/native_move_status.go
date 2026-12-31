@@ -49,3 +49,17 @@ func writeNativeMoves(w io.Writer, cfg *config.Config, l nativelane.Lane) {
 		fmt.Fprintf(w, "  %s held because the saved route settings no longer match. An update can also change these settings.\n", l.ID)
 	}
 }
+
+func unknownNativeLaneStarts(dir string) []string {
+	f, _, err := nativelane.Load(dir)
+	if err != nil {
+		return nil
+	}
+	var ids []string
+	for _, l := range f.Lanes {
+		if l.State == nativelane.Unknown && len(l.Moves) > 0 {
+			ids = append(ids, l.ID)
+		}
+	}
+	return ids
+}

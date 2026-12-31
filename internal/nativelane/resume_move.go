@@ -35,7 +35,14 @@ func ResumeHeadless(ctx context.Context, plan MovePlan, dir string, allowed func
 	if !ok {
 		return ErrMoveHeld
 	}
-	return h.ResumeLimited(ctx, resumeMessage, l.SessionID, l.Moves[len(l.Moves)-1].Turn, allowed)
+	move := l.Moves[len(l.Moves)-1]
+	return h.ResumeLimited(ctx, resumeMessage, l.SessionID, move.Turn, func(keys []string) bool {
+		limit := Limit{Model: move.FromModel}
+		for _, key := range keys {
+			limit.block(key)
+		}
+		return !limit.Covers(a.Model()) && allowed != nil && allowed()
+	})
 }
 
 func MoveAtLimit(ctx context.Context, expected Lane, from config.Agent, to Request, setting string, now time.Time, moved int, allowed func() bool, resume ResumeTurn) (bool, error) {
@@ -56,6 +63,9 @@ func MoveAtLimit(ctx context.Context, expected Lane, from config.Agent, to Reque
 		}
 		if to.MoveClock != nil {
 			now = to.MoveClock().UTC()
+		}
+		if reset := expected.Limit.ResetsAt; reset != nil && !reset.After(now) {
+			return false
 		}
 		effective := to
 		effective.Agent = plan.Agent

@@ -854,7 +854,9 @@ the check looks for turns that have just finished. A limit on the same
 login counts even when the lane reporting it cannot move.
 An unknown start counts and holds indefinitely, even after later activity.
 
-Use `status` or `lanes show` to see moves. A different route configuration,
+Use `status` or `lanes show` to see moves. Even with moves off,
+`status --json` lists lanes with an uncertain move in
+`unknownNativeLaneStarts`. A different route configuration,
 including new agent settings added by an update, can leave a waiting lane
 held. Both commands say when the saved settings no longer match. The
 check compares the configured login and folder. It cannot detect a login

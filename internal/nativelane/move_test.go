@@ -651,8 +651,9 @@ func TestMoveStartsOnceAndChecksControlAtStart(t *testing.T) {
 }
 
 func TestMoveRechecksTurnScopeAtStart(t *testing.T) {
-	for _, key := range []string{"five_hour", "seven_day_second", "seven_day_first"} {
+	for _, key := range []string{"five_hour", "seven_day_first", "seven_day_other"} {
 		_, l, from, r, now := moveFixture(t)
+		r.Agent.Claude.Model = "first-small"
 		plan, err := ReserveMove(l, from, r, config.LanesSame, now, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -669,7 +670,7 @@ func TestMoveRechecksTurnScopeAtStart(t *testing.T) {
 		plan.Agent.Claude.CLI = filepath.Join(t.TempDir(), "example")
 		called := false
 		err = ResumeHeadless(t.Context(), plan, r.StateDir, func() bool { called = true; return false })
-		if err == nil || called != (key == "seven_day_first") {
+		if err == nil || called != (key == "seven_day_other") {
 			t.Errorf("%s reached start guard %t, %v", key, called, err)
 		}
 	}

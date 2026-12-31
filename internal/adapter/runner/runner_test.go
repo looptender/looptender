@@ -400,8 +400,8 @@ echo '`+out+`'`)
 				t.Fatal(err)
 			}
 			second := newRunner("second")
-			yes := func() bool { return true }
-			if second.ResumeLimited(ctx, "wrong", "other", turn, yes) == nil || second.ResumeLimited(ctx, "wrong", session, turn.Add(time.Second), yes) == nil || second.ResumeLimited(ctx, "wrong", session, turn, func() bool { return false }) == nil {
+			yes := func([]string) bool { return true }
+			if second.ResumeLimited(ctx, "wrong", "other", turn, yes) == nil || second.ResumeLimited(ctx, "wrong", session, turn.Add(time.Second), yes) == nil || second.ResumeLimited(ctx, "wrong", session, turn, func([]string) bool { return false }) == nil {
 				t.Fatal("resumed without matching session, turn and permission")
 			}
 			if err := second.ResumeLimited(ctx, "continue", session, turn, yes); err != nil {
@@ -452,7 +452,7 @@ func TestHeadlessLimitScopeAndConflictingTurn(t *testing.T) {
 				t.Fatal(err)
 			}
 			called := false
-			if err := h.ResumeLimited(context.Background(), "continue", id, time.Date(2030, 1, 3, 11, 1, 0, 0, time.UTC), func() bool { called = true; return false }); err == nil || called {
+			if err := h.ResumeLimited(context.Background(), "continue", id, time.Date(2030, 1, 3, 11, 1, 0, 0, time.UTC), func([]string) bool { called = true; return false }); err == nil || called {
 				t.Error("accepted conflicting stream")
 			}
 		})
