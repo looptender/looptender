@@ -74,10 +74,22 @@ func digestSettings(v any) string {
 
 func moveSettings(a config.Agent) string { return settingsAtSpawn(a, os.Getenv) }
 
+func HasMoveEndpoint(a config.Agent) bool {
+	for key := range routeEnvironment(a) {
+		name := strings.ToUpper(key)
+		if a.Adapter == "claude" && (strings.HasPrefix(name, "ANTHROPIC_") || strings.HasPrefix(name, "CLAUDE_")) || a.Adapter == "codex" && (strings.HasPrefix(name, "OPENAI_") || strings.HasPrefix(name, "CODEX_")) {
+			if strings.HasSuffix(name, "_BASE_URL") || strings.HasSuffix(name, "_API_BASE") || strings.Contains(name, "_ENDPOINT") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func settingsAtSpawn(a config.Agent, getenv func(string) string) string {
 	env := routeEnvironment(a)
 	home := routeFolder(a, homeVariable(), getenv)
-	if !filepath.IsAbs(home) || SessionHomeOf(a, getenv) == SessionHomeEnvironment {
+	if HasMoveEndpoint(a) || !filepath.IsAbs(home) || SessionHomeOf(a, getenv) == SessionHomeEnvironment {
 		return ""
 	}
 	names := accounts.EnvironmentNames(os.Environ())

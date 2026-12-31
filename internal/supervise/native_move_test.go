@@ -58,7 +58,7 @@ func TestNativeLaneUsesCoordinatorOrderAndSkipsLimitedModels(t *testing.T) {
 		t.Errorf("coordinator limit: %q", step.ID)
 	}
 	f := nativelane.File{Lanes: []nativelane.Lane{{Route: "third", Limit: &nativelane.Limit{}, SettledAt: &now}}}
-	limited, ok := x.limitedLaneModels(f, []state.UsageLimit{{Target: "fourth", ResetsAt: now.Add(time.Hour)}})
+	limited, ok := x.limitedLaneModels(f, []state.UsageLimit{{Target: "fourth", MoveModel: "fourth", ResetsAt: now.Add(time.Hour)}})
 	if !ok {
 		t.Fatal("model limit held whole login")
 	}
@@ -203,7 +203,7 @@ func checkNativeRecovery(t *testing.T, scenario string) {
 	x.fb.Candidates[0].Disabled = !codex
 	if scenario == "other login" {
 		x.fb.Candidates[0].Claude.Env["CLAUDE_CONFIG_DIR"] = "/example/other"
-		if err := state.SaveUsageLimit(dir, &state.UsageLimit{Target: "second", Provider: "claude-code", Window: decide.LimitWindow{Key: "five_hour"}, ResetsAt: now.Add(time.Hour)}); err != nil {
+		if err := state.SaveUsageLimit(dir, &state.UsageLimit{Target: "second", Provider: "claude-code", MoveLogin: nativelane.MoveLogin(x.fb.Candidates[0].Agent), Window: decide.LimitWindow{Key: "five_hour"}, ResetsAt: now.Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -415,8 +415,19 @@ func TestNativeLaneLimitDoesNotCrossLogins(t *testing.T) {
 	x := tick{now: now, fb: &config.Fallbacks{Candidates: []config.Candidate{{ID: "same", Agent: source}, {ID: "other", Agent: agent("/example/right")}}}}
 	x.cfg = &config.Config{FallbackSet: x.fb}
 	x.loop.Agent = source
+	for _, target := range []string{"other", "removed"} {
+		u := state.UsageLimit{Provider: "claude-code", Target: target, ResetsAt: now.Add(time.Hour), Window: decide.LimitWindow{Key: "five_hour"}}
+		for _, a := range []config.Agent{source, agent("/example/right"), {Adapter: "codex", Codex: &config.Codex{}}} {
+			x.loop.Agent = a
+			_, ok := x.limitedLaneModels(nativelane.File{}, []state.UsageLimit{u})
+			if ok != (a.Adapter == "codex") {
+				t.Errorf("old limit on %s misapplied to %s", target, a.Adapter)
+			}
+		}
+	}
+	x.loop.Agent = source
 	for _, id := range []string{"same", "other"} {
-		_, ok := x.limitedLaneModels(nativelane.File{}, []state.UsageLimit{{Target: id, ResetsAt: now.Add(time.Hour), Window: decide.LimitWindow{Key: "five_hour"}}})
+		_, ok := x.limitedLaneModels(nativelane.File{}, []state.UsageLimit{{Target: id, MoveLogin: nativelane.MoveLogin(map[string]config.Agent{"same": source, "other": agent("/example/right")}[id]), ResetsAt: now.Add(time.Hour), Window: decide.LimitWindow{Key: "five_hour"}}})
 		if ok != (id == "other") {
 			t.Errorf("scope for %s", id)
 		}

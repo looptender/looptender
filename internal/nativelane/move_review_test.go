@@ -11,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/router/pointer"
 )
 
 func TestMoveCannotInheritLoginOrBilling(t *testing.T) {
@@ -56,6 +58,7 @@ func TestContradictoryMoveEvidence(t *testing.T) {
 		strings.Replace(result, `"api_error_status":429`, `"stop_reason":"refusal"`, 1) + "\n" + result,
 		strings.Replace(result, `"api_error_status":429,`, "", 1) + "\n" + `{"type":"other","api_error_status":429}`,
 		result + "\n" + result,
+		strings.Replace(result, `"api_error_status":429`, `"api_error_status":429,"api_error":"connection_error"`, 1),
 		strings.Replace(result, "error_during_execution", "success", 1),
 	} {
 		if err := os.WriteFile(p, []byte(stream), 0600); err != nil {
@@ -253,5 +256,125 @@ loop:
 	after := reload("two")
 	if l.MoveSettings != "" || moveSettings(after.Agent) != "" || moveSettings(after.MoveRoutes.Candidates[0].Agent) != "" {
 		t.Error("configured endpoint allowed a move")
+	}
+}
+
+func TestMoveCodexCausesAtSettlementAndReservation(t *testing.T) {
+	for _, key := range accounts.LoginSelectors("codex", accounts.EnvironmentNames(os.Environ())) {
+		t.Setenv(key, "")
+	}
+	prior := runner.ReadCodexLimits
+	defer func() { runner.ReadCodexLimits = prior }()
+	runner.ReadCodexLimits = func(context.Context, string, []string) (runner.CodexLimits, error) { return runner.CodexLimits{}, nil }
+	for _, cause := range []string{"usage_limit_reached", "connection_error", "authentication_error", "billing_error", "refusal", "unknown"} {
+		f, l, _, r, now := moveFixture(t)
+		f.LaneProvider = "codex"
+		l.Adapter, l.SessionHome = "codex", SessionHomeDefault
+		agent := func(model string) config.Agent {
+			return config.Agent{Adapter: "codex", Codex: &config.Codex{Model: model, RouteEffort: "medium", Sandbox: CodexLaneSandbox}}
+		}
+		a := agent("first")
+		old, err := LaneAgent(a, l.Worktree, HandoffPath(r.StateDir, l.ID), l.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.MoveLogin, l.MoveSettings = MoveLogin(old), moveSettings(old)
+		f.Lanes[0] = l
+		if err := save(r.StateDir, f); err != nil {
+			t.Fatal(err)
+		}
+		r.Agent = agent("second")
+		body := `{"type":"thread.started","thread_id":"` + l.SessionID + `"}
+{"type":"turn.failed","error":{"code":"usage_limit_reached","type":"` + cause + `"}}`
+		if err := os.WriteFile(filepath.Join(TurnDir(r.StateDir, l.ID), "stdout"), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		running := l
+		running.State, running.SettledAt, running.Limit, running.ErrorClass = Running, nil, nil, ""
+		got := readTurn(t.Context(), r.StateDir, running, func(string) (config.Agent, bool) { return a, true })
+		_, err = ReserveMove(l, a, r, config.LanesSame, now, 0)
+		want := cause == "usage_limit_reached"
+		if (got.Limit != nil) != want || (err == nil) != want {
+			t.Errorf("cause %s settlement %v reservation %v", cause, got.Limit, err)
+		}
+	}
+}
+
+func TestMoveEndpointsAndRouterSettings(t *testing.T) {
+	for _, codex := range []bool{false, true} {
+		a := config.Agent{Adapter: "claude", Claude: &config.Claude{Model: "first"}}
+		key, file := "ANTHROPIC_BASE_URL", "settings.json"
+		if codex {
+			a = config.Agent{Adapter: "codex", Codex: &config.Codex{Model: "first", Sandbox: CodexLaneSandbox}}
+			key, file = "OPENAI_BASE_URL", pointer.CodexProfileFile
+		}
+		for _, k := range accounts.LoginSelectors(RouteProvider(a), accounts.EnvironmentNames(os.Environ())) {
+			t.Setenv(k, "")
+		}
+		home := t.TempDir()
+		env := map[string]string{SessionHomeEnv(a.Adapter): home}
+		if codex {
+			a.Codex.Env = env
+		} else {
+			a.Claude.Env = env
+		}
+		p := pointer.Pointer{BaseURL: "https://router.example.com", Secret: "fictional", Codex: codex}
+		data, _, err := pointer.Point(nil, p)
+		if err != nil || !strings.Contains(string(data), p.BaseURL) {
+			t.Fatal("missing settings", err)
+		}
+		if err := os.WriteFile(filepath.Join(home, file), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if os.Getenv(key) != "" || moveSettings(a) == "" {
+			t.Error("router settings treated as process environment")
+		}
+		for _, url := range []string{"https://one.example.com", "https://two.example.com"} {
+			env[key] = url
+			if moveSettings(a) != "" {
+				t.Errorf("%s enrolled", key)
+			}
+		}
+	}
+}
+
+func TestMoveIdentityAloneNeverGrantsPermission(t *testing.T) {
+	f, l, a, r, now := moveFixture(t)
+	l.MoveSettings = ""
+	l.Limit = nil
+	l.State, l.ErrorClass, l.SettledAt = Running, "", nil
+	f.Lanes[0] = l
+	if err := save(r.StateDir, f); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := Load(r.StateDir)
+	if err != nil || got.Version != VersionWithMoves || got.Lanes[0].MoveLogin != MoveLogin(a) {
+		t.Fatal("lost original login", err)
+	}
+	l.State, l.ErrorClass, l.SettledAt = Errored, string(decide.ErrRateLimit), &now
+	l.Limit = &Limit{Final: true, Turn: l.SpawnedAt.Add(time.Minute)}
+	for _, login := range []string{l.MoveLogin, ""} {
+		l.MoveLogin = login
+		if !l.validMoves() || f.CanMove(l, now, 0) {
+			t.Fatal("evidence needs no authority")
+		}
+	}
+}
+
+func TestMoveRecentLimitKeepsOriginalLoginUntilSettled(t *testing.T) {
+	f, l, _, r, now := moveFixture(t)
+	l.State, l.Limit, l.ErrorClass, l.SettledAt = Running, nil, "", nil
+	for _, login := range []string{l.MoveLogin, ""} {
+		l.MoveLogin = login
+		f.Lanes[0] = l
+		current := config.Agent{Adapter: "claude", Claude: &config.Claude{Env: map[string]string{"CLAUDE_CONFIG_DIR": "/example/other"}}}
+		got := f.WithRecentLimits(t.TempDir(), func(string) (config.Agent, bool) { return current, true }, now)
+		if got.Lanes[0].Limit != nil {
+			t.Fatal("missing turn counted")
+		}
+		got = f.WithRecentLimits(r.StateDir, func(string) (config.Agent, bool) { return current, true }, now)
+		if got.Lanes[0].Limit == nil || !got.Lanes[0].Limit.AllModels || got.Lanes[0].MoveLogin != login || f.Lanes[0].Limit != nil {
+			t.Fatal("lost scope or assigned current login")
+		}
 	}
 }

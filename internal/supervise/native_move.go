@@ -64,10 +64,12 @@ func (t tick) nativeLaneStep(l nativelane.Lane, observedTarget string, coordinat
 	return t.fb.Find(id)
 }
 
-func (t *tick) limitedLaneModels(f nativelane.File, limits []state.UsageLimit, logins ...string) ([]string, bool) {
+func (t *tick) limitedLaneModels(f nativelane.File, limits []state.UsageLimit, subjects ...nativelane.Lane) ([]string, bool) {
 	login := nativelane.MoveLogin(t.loop.Agent)
-	if len(logins) > 0 {
-		login = logins[0]
+	provider := nativelane.RouteProvider(t.loop.Agent)
+	if len(subjects) > 0 {
+		login = subjects[0].MoveLogin
+		provider = nativelane.RouteProvider(config.Agent{Adapter: subjects[0].Adapter})
 	}
 	var models []string
 	addFamily := func(limit nativelane.Limit) {
@@ -84,7 +86,7 @@ func (t *tick) limitedLaneModels(f nativelane.File, limits []state.UsageLimit, l
 		if !u.ResetsAt.After(t.now) {
 			continue
 		}
-		scope, applies := nativelane.UsageLimitFor(u, login, t.routeAgent)
+		scope, applies := nativelane.UsageLimitFor(u, provider, login)
 		if !applies {
 			continue
 		}
@@ -103,7 +105,7 @@ func (t *tick) limitedLaneModels(f nativelane.File, limits []state.UsageLimit, l
 		return at.Add(t.loop.SwitchBack.RetryEvery.Duration).After(t.now)
 	}
 	for _, l := range f.Lanes {
-		if l.MoveLogin != "" && login != "" && l.MoveLogin != login {
+		if l.Adapter != "" && nativelane.RouteProvider(config.Agent{Adapter: l.Adapter}) != provider || l.MoveLogin != "" && login != "" && l.MoveLogin != login {
 			continue
 		}
 		if l.Limit != nil && l.SettledAt != nil && active(*l.SettledAt, l.Limit.ResetsAt) {

@@ -12,7 +12,7 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-func (t *tick) nativeMoveLimits(f nativelane.File, login string) ([]string, bool) {
+func (t *tick) nativeMoveLimits(f nativelane.File, lane nativelane.Lane) ([]string, bool) {
 	latest, others, err := state.LoadUsageLimits(t.loop.StateDir)
 	if err != nil {
 		return nil, false
@@ -21,7 +21,7 @@ func (t *tick) nativeMoveLimits(f nativelane.File, login string) ([]string, bool
 		others = append(others, *latest)
 	}
 	f = f.WithRecentLimits(t.loop.StateDir, nativelane.RouteResolver(t.cfg), t.opts.Clock())
-	return t.limitedLaneModels(f, others, login)
+	return t.limitedLaneModels(f, others, lane)
 }
 
 func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.Decision, inWindow bool, resume nativelane.ResumeTurn) decide.Observation {
@@ -67,14 +67,14 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 			held = append(held, l)
 			continue
 		}
-		limited, ok := t.nativeMoveLimits(f, l.MoveLogin)
+		limited, ok := t.nativeMoveLimits(f, l)
 		if !ok {
 			held = append(held, l)
 			continue
 		}
 		from, listed := resolve(l.Route)
 		step, ready := t.nativeLaneStep(l, target, obs, limited)
-		req := nativelane.Request{MoveClock: t.opts.Clock, ResolveMoveRoute: t.routeAgent, StateDir: dir, Loop: l.Loop, ID: l.ID, Route: step.ID, Agent: step.Agent, OwnFolders: t.loop.LanesOwnFoldersOnly, Bounds: config.ReadLaneBounds(t.loop.ModelPolicy)}
+		req := nativelane.Request{MoveClock: t.opts.Clock, StateDir: dir, Loop: l.Loop, ID: l.ID, Route: step.ID, Agent: step.Agent, OwnFolders: t.loop.LanesOwnFoldersOnly, Bounds: config.ReadLaneBounds(t.loop.ModelPolicy)}
 		if l.PendingMove != nil {
 			if _, matches := f.PlanMove(l, from, req, step.Lanes, t.opts.Clock(), moved); !matches {
 				if err := nativelane.ClearPendingMove(dir, l); err != nil {
@@ -96,7 +96,7 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 			if err != nil {
 				return false
 			}
-			blocked, ok := t.nativeMoveLimits(current, l.MoveLogin)
+			blocked, ok := t.nativeMoveLimits(current, l)
 			if !ok {
 				return false
 			}

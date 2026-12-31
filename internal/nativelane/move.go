@@ -55,18 +55,20 @@ func (l Lane) lastStart() time.Time {
 }
 
 func (l Lane) validMoves() bool {
-	if l.MoveSettings == "" && l.Limit == nil {
-		return l.MoveLogin == "" && len(l.Moves) == 0 && l.PendingMove == nil
+	if l.MoveLogin != "" || l.MoveSettings != "" {
+		login, err := hex.DecodeString(l.MoveLogin)
+		if err != nil || len(login) != sha256.Size {
+			return false
+		}
 	}
-	login, err := hex.DecodeString(l.MoveLogin)
-	if err != nil || len(login) != sha256.Size {
-		return false
+	if l.MoveSettings == "" && l.Limit == nil {
+		return len(l.Moves) == 0 && l.PendingMove == nil
 	}
 	if l.Limit != nil && (l.Limit.Archive != "" && l.Limit.Archive != archiveName(len(l.Moves)) || l.Limit.Final && l.PendingMove != nil) {
 		return false
 	}
 	digest, err := hex.DecodeString(l.MoveSettings)
-	if l.MoveSettings != "" && (err != nil || len(digest) != sha256.Size || l.LaneRepository()) || l.SpawnedAt.IsZero() || l.Route == "" || l.Backend != BackendHeadless || l.SessionHome != SessionHomeRoute && l.SessionHome != SessionHomeDefault {
+	if l.MoveSettings != "" && (err != nil || len(digest) != sha256.Size || l.LaneRepository()) || l.SpawnedAt.IsZero() || l.Route == "" || l.Backend != BackendHeadless || l.MoveSettings != "" && l.SessionHome != SessionHomeRoute && l.SessionHome != SessionHomeDefault {
 		return false
 	}
 	if l.Limit != nil && (!validFamilies(l.Limit.Families, l.Limit.Model) || l.State != Errored || l.ErrorClass != string(decide.ErrRateLimit) || l.SettledAt == nil || !l.freshTurn(l.Limit.Turn) || l.SettledAt.Before(l.Limit.Turn) || l.SessionID == "") {

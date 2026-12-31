@@ -3,8 +3,10 @@ package runner
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 
+	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/decide"
 )
 
@@ -34,6 +36,43 @@ func rejectedClaudeWindows(line []byte) ([]string, bool) {
 	return keys, true
 }
 
+func onlyLimitCauses(codes ...string) bool {
+	for _, code := range codes {
+		if code != "" && adapter.ClassifyCode(code) != decide.ErrRateLimit {
+			return false
+		}
+	}
+	return true
+}
+
+func codexLimitFailure(line []byte) bool {
+	var e struct {
+		Code   string
+		Status *int
+		Error  *struct {
+			Code, Type string
+			Status     *int
+		}
+	}
+	if json.Unmarshal(line, &e) != nil || !onlyLimitCauses(e.Code) || e.Status != nil && *e.Status != 429 {
+		return false
+	}
+	if e.Error != nil && (!onlyLimitCauses(e.Error.Code, e.Error.Type) || e.Error.Status != nil && *e.Error.Status != 429) {
+		return false
+	}
+	return ParseCodexEvents(line).Class == decide.ErrRateLimit
+}
+
+func claudeLimitFailure(r ClaudeResult) bool {
+	if r.APIErrorStatus != nil && !onlyLimitCauses(fmt.Sprint(r.APIErrorStatus)) {
+		return false
+	}
+	if r.Subtype != "error_during_execution" && !onlyLimitCauses(r.Subtype) {
+		return false
+	}
+	return r.IsError && r.Class() == decide.ErrRateLimit && onlyLimitCauses(r.APIError, r.TerminalReason, r.StopReason)
+}
+
 func LimitedTurnWindows(st Status, agent, session string) ([]string, bool) {
 	if session == "" || st.Phase != Finished || st.Incomplete || st.Record.Abandoned || !st.ExitCodeKnown || st.Record.StartedAt.IsZero() {
 		return nil, false
@@ -58,7 +97,7 @@ func LimitedTurnWindows(st Status, agent, session string) ([]string, bool) {
 			switch event.Type {
 			case "result":
 				var result ClaudeResult
-				if json.Unmarshal(line, &result) != nil || result.SessionID != session || !result.IsError || result.Subtype == "success" || result.StopReason == "end_turn" || result.TerminalReason == "completed" || result.Class() != decide.ErrRateLimit || result.Refused() {
+				if json.Unmarshal(line, &result) != nil || result.SessionID != session || !claudeLimitFailure(result) || len(event.Error) > 0 && string(event.Error) != "null" {
 					return nil, false
 				}
 				terminal = true
@@ -88,7 +127,7 @@ func LimitedTurnWindows(st Status, agent, session string) ([]string, bool) {
 				}
 				started = true
 			case "turn.failed", "error":
-				if !seen || ParseCodexEvents(line).Class != decide.ErrRateLimit {
+				if !seen || !codexLimitFailure(line) {
 					return nil, false
 				}
 				terminal = event.Type == "turn.failed"
