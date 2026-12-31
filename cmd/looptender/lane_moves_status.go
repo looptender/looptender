@@ -24,6 +24,7 @@ type laneMovesStatus struct {
 	LeftAlone    []laneStayedCount `json:"leftAlone,omitempty"`
 	LeftOn       []laneLeftCount   `json:"leftOn,omitempty"`
 	ForPerson    []laneForPerson   `json:"forPerson,omitempty"`
+	LoginLimits  []laneLoginLimit  `json:"loginLimits,omitempty"`
 	Failed       int               `json:"failed,omitempty"`
 	Unsettled    int               `json:"unsettled,omitempty"`
 	Today        int               `json:"movesInDay"`
@@ -42,6 +43,14 @@ type laneLeftCount struct {
 	Finishes bool   `json:"finishesLater"`
 	Unread   bool   `json:"unread,omitempty"`
 	Lanes    int    `json:"lanes"`
+}
+
+type laneLoginLimit struct {
+	Provider   string    `json:"provider"`
+	Limit      string    `json:"limit"`
+	SeenAt     time.Time `json:"seenAt"`
+	Until      time.Time `json:"until"`
+	ResetKnown bool      `json:"resetKnown"`
 }
 
 type laneForPerson struct {
@@ -122,6 +131,11 @@ func describeLaneMoves(l config.Loop, fb *config.Fallbacks, rec *state.LaneMoves
 	}
 	if now.Sub(rec.DayStart) < 24*time.Hour {
 		out.Today = rec.DayMoves
+	}
+	if on {
+		for _, w := range rec.LoginLimits(l.Provider, now, l.SwitchBack.RetryEvery.Duration) {
+			out.LoginLimits = append(out.LoginLimits, laneLoginLimit{w.Provider, w.Window.Words(), w.SeenAt.UTC(), w.Until(l.SwitchBack.RetryEvery.Duration).UTC(), !w.ResetsAt.IsZero()})
+		}
 	}
 	left, person := map[laneLeftCount]int{}, map[laneForPerson]int{}
 	moved, stays := map[laneMovedCount]int{}, map[decide.LaneStay]int{}
@@ -208,6 +222,13 @@ func printLaneMoves(w io.Writer, s *laneMovesStatus) {
 		return
 	}
 	fmt.Fprintln(w, "  as last recorded, not read from BB now:")
+	for _, l := range s.LoginLimits {
+		why := "its reset"
+		if !l.ResetKnown {
+			why = "no reset was reported, so lanes are tried again then"
+		}
+		fmt.Fprintf(w, "  lanes wait until %s (%s), because the whole %s login is at its %s, as a lane's log showed at %s; sooner if a newer turn on it finishes\n", l.Until.Format(time.RFC3339), why, l.Provider, l.Limit, l.SeenAt.Format(time.RFC3339))
+	}
 	for _, m := range s.Moved {
 		fmt.Fprintf(w, "  moved: %d put on %s, from %s, staying there after the reset\n", m.Lanes, m.On, m.From)
 	}

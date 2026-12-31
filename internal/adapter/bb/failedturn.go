@@ -128,7 +128,7 @@ func (c Cursor) blockedLimits() []decide.BlockedLimit {
 	}
 	var out []decide.BlockedLimit
 	for _, l := range list {
-		out = append(out, decide.BlockedLimit{Window: l.Window, ResetsAt: l.ResetsAt})
+		out = append(out, decide.BlockedLimit{Window: l.Window, ResetsAt: l.ResetsAt, At: c.LimitAt})
 	}
 	return out
 }

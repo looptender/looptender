@@ -160,3 +160,44 @@ func TestALaneIsReadAgainWithoutItsLog(t *testing.T) {
 		}
 	}
 }
+
+func TestALogSaysSinceWhenTheLoginWorksAndWhenItWasBlocked(t *testing.T) {
+	start := now.Add(-20 * time.Minute)
+	done := `{"type":"turn/completed","data":{"providerThreadId":"p1","status":"completed"}}`
+	blocked := `{"type":"provider/rateLimits/updated","data":{"rateLimits":{"status":"blocked","windows":[{"providerKey":"five_hour","status":"blocked"}]}}}`
+	begun := `{"type":"turn/started","data":{"providerThreadId":"p1"}}`
+	for name, c := range map[string]struct {
+		log             []string
+		worked, limited int
+	}{
+		"a finished turn":               {[]string{begun, done}, 0, -1},
+		"a turn still running":          {[]string{begun}, -1, -1},
+		"blocked, then a finished turn": {[]string{blocked, begun, done}, 1, 0},
+		"blocked during the turn":       {[]string{begun, blocked, done}, -1, 1},
+		"a failed turn after it":        {[]string{begun, done, begun, blocked, turnFailed}, 0, 3},
+	} {
+		a, w := newLane(t)
+		var log []string
+		for i, e := range c.log {
+			log = append(log, at(e, start.Add(time.Duration(i)*time.Second)))
+		}
+		w.log = "[" + strings.Join(log, ",") + "]"
+		if got := a.LaneWorkedAt(context.Background(), laneID); !got.IsZero() || len(w.calls) != 0 {
+			t.Fatalf("%s: an unlisted lane was read: %v %q", name, got, w.calls)
+		}
+		a.childProviders = map[string]string{laneID: "claude-code"}
+		when := func(i int) time.Time {
+			if i < 0 {
+				return time.Time{}
+			}
+			return start.Add(time.Duration(i) * time.Second)
+		}
+		if got := a.LaneWorkedAt(context.Background(), laneID); !got.Equal(when(c.worked)) {
+			t.Errorf("%s: worked at %v, want %v", name, got, when(c.worked))
+		}
+		limits := a.loadLanes()[a.laneHash(laneID)].Cursor.blockedLimits()
+		if (len(limits) == 1) != (c.limited >= 0) || len(limits) == 1 && !limits[0].At.Equal(when(c.limited)) {
+			t.Errorf("%s: %+v", name, limits)
+		}
+	}
+}
