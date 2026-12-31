@@ -59,8 +59,18 @@ type ModelSetter interface {
 	SetModel(ctx context.Context, model string) error
 }
 
+type OwnRetry struct {
+	Owner  decide.RetryOwner
+	ID     string
+	SendAt time.Time
+	Queued int
+}
+
+func (r OwnRetry) Only() bool { return r.Owner == decide.RetryOwn && r.Queued == 1 }
+
 type ProviderRetryCanceller interface {
-	CancelProviderRetry(ctx context.Context) (bool, error)
+	OwnRetry(ctx context.Context) (OwnRetry, error)
+	CancelOwnRetry(ctx context.Context, read OwnRetry) (cancelled bool, err error)
 }
 
 type LaneRecoverer interface {

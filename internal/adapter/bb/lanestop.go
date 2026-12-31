@@ -116,31 +116,6 @@ func (a *Adapter) CancelLaneRetry(ctx context.Context, id string) (decide.RetryO
 	return decide.RetryOwn, nil
 }
 
-func (a *Adapter) CancelProviderRetry(ctx context.Context) (bool, error) {
-	id := a.cfg.Thread
-	out, err := a.run(ctx, "", "provider-retry", "cancel", id, "--json")
-	if code, ok := envelopeError(out); ok {
-		switch code {
-		case "no_pending_retry":
-			return false, nil
-		case "unknown_command", "unknown_plugin_command", "command_not_found":
-			return false, adapter.ErrUnsupported{Op: "provider retry cancel"}
-		}
-		return false, &adapter.LaneStopError{Class: safeCode(code), Err: errors.New("bb provider-retry cancel: " + safeCode(code))}
-	}
-	if err != nil || ctx.Err() != nil {
-		return false, laneError(out, err, ctx)
-	}
-	var res struct {
-		OK     *bool  `json:"ok"`
-		Thread string `json:"threadId"`
-	}
-	if json.Unmarshal(out, &res) != nil || res.OK == nil || !*res.OK || res.Thread != id {
-		return false, &adapter.LaneStopError{Class: "unreadable", Err: errors.New("bb provider-retry cancel: unreadable result")}
-	}
-	return true, nil
-}
-
 const laneQueueMax = 50
 
 var queuedIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)

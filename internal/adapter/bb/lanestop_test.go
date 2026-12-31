@@ -184,26 +184,3 @@ func TestDeleteLaneQueueReadsOnlyIDs(t *testing.T) {
 		t.Fatal("the supervised thread's queue was touched")
 	}
 }
-
-func TestCancelProviderRetryActsOnTheLoopsOwnThread(t *testing.T) {
-	for answer, want := range map[string]struct {
-		cancelled, unsupported, failed bool
-	}{
-		`{"ok":true,"threadId":"thr_example123","queuedMessageId":"qm_example1"}`: {cancelled: true},
-		`{"ok":false,"error":{"code":"no_pending_retry"}}`:                        {},
-		`{"ok":false,"error":{"code":"unknown_command"}}`:                         {unsupported: true, failed: true},
-		`{"ok":true,"threadId":"thr_example_other"}`:                              {failed: true},
-	} {
-		a := New(config.BB{Thread: "thr_example123"})
-		got := ""
-		a.run = func(_ context.Context, _ string, args ...string) ([]byte, error) {
-			got = strings.Join(args, " ")
-			return []byte(answer), nil
-		}
-		cancelled, err := a.CancelProviderRetry(context.Background())
-		var unsupported adapter.ErrUnsupported
-		if got != "provider-retry cancel thr_example123 --json" || cancelled != want.cancelled || (err != nil) != want.failed || errors.As(err, &unsupported) != want.unsupported {
-			t.Fatalf("%s: %q %v %v", answer, got, cancelled, err)
-		}
-	}
-}

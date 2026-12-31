@@ -85,3 +85,38 @@ func TestARetryThatIsGoneOrRefusedIsNotReportedCancelled(t *testing.T) {
 		}
 	}
 }
+
+func TestTheLoopsOwnRetryIsCancelledOnlyAsItWasRead(t *testing.T) {
+	const thread = "thr_example123"
+	own := strings.ReplaceAll(ownRow, "thr_lane_a", thread)
+	later := strings.Replace(own, "qm_example1", "qm_example9", 1)
+	person := strings.ReplaceAll(personRow, "thr_lane_a", thread)
+	for name, c := range map[string]struct {
+		before, after string
+		only, deleted bool
+	}{
+		"unchanged":                       {"[" + own + "]", "[" + own + "]", true, true},
+		"a person's message arrived":      {"[" + own + "]", "[" + own + "," + person + "]", true, false},
+		"another retry took its place":    {"[" + own + "]", "[" + later + "]", true, false},
+		"it was sent":                     {"[" + own + "]", "[]", true, false},
+		"not the only row from the start": {"[" + own + "," + person + "]", "[" + own + "," + person + "]", false, false},
+	} {
+		answers := map[string]string{
+			"thread queue list " + thread + " --json":               c.before,
+			"thread show " + thread + " --json":                     show(thread, "", "error", accepted),
+			"provider-retry explain " + thread + " --json":          strings.ReplaceAll(decided, "thr_lane_a", thread),
+			"thread queue delete " + thread + " qm_example1 --json": `{"ok":true}`,
+			"thread queue delete " + thread + " qm_example9 --json": `{"ok":true}`,
+		}
+		a, calls := fakeLanes(t, answers)
+		read, err := a.OwnRetry(context.Background())
+		if err != nil || read.Only() != c.only || read.ID != "qm_example1" {
+			t.Fatalf("%s: %+v %v", name, read, err)
+		}
+		answers["thread queue list "+thread+" --json"] = c.after
+		cancelled, err := a.CancelOwnRetry(context.Background(), read)
+		if deleted := strings.Contains(strings.Join(*calls, "\n"), "queue delete"); cancelled != c.deleted || deleted != c.deleted || err != nil {
+			t.Errorf("%s: cancelled %v deleted %v %v", name, cancelled, deleted, err)
+		}
+	}
+}

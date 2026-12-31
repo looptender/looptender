@@ -72,6 +72,19 @@ func (a *Adapter) ownRetry(ctx context.Context, id string) (decide.RetryOwner, d
 	return owner, row, len(rows), nil
 }
 
+func (a *Adapter) OwnRetry(ctx context.Context) (adapter.OwnRetry, error) {
+	owner, row, queued, err := a.ownRetry(ctx, a.cfg.Thread)
+	return adapter.OwnRetry{Owner: owner, ID: row.ID, SendAt: row.SendAt, Queued: queued}, err
+}
+
+func (a *Adapter) CancelOwnRetry(ctx context.Context, read adapter.OwnRetry) (bool, error) {
+	now, err := a.OwnRetry(ctx)
+	if err != nil || !now.Only() || now != read {
+		return false, err
+	}
+	return a.deleteQueued(ctx, a.cfg.Thread, read.ID)
+}
+
 func millis(ms *int64) time.Time {
 	if ms == nil || *ms <= 0 {
 		return time.Time{}
@@ -132,3 +145,5 @@ func (a *Adapter) deleteQueued(ctx context.Context, thread, row string) (bool, e
 	}
 	return true, nil
 }
+
+var _ adapter.ProviderRetryCanceller = (*Adapter)(nil)
