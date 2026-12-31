@@ -1,6 +1,6 @@
 # Keep working at a limit of any kind (design)
 
-Status: **proposal, first draft.** Nothing on this page is built. Every answer under [Questions for the owner](#questions-for-the-owner) is a recommendation until the owner decides.
+Status: **proposal, waiting for the owner's decision.** Nothing on this page is built. Every answer under [Questions for the owner](#questions-for-the-owner) is a recommendation until the owner decides.
 
 Owner direction, 2026-12-31: "It needs to be smarter than this when it hits a limit of any kind we need to build in safeguards for even things we can't predict." The limit may come from any provider that sets arbitrary limits.
 
@@ -15,6 +15,7 @@ A coordinator reached one model's weekly limit. The account still had room for o
 | Step-down was off, and nothing said so | open, this page |
 | The window's key was read as a model's name | #1716 |
 | After changing the model, the failed turn was retried on the old model | #1717 |
+| A limit can arrive with no window, no reset and no model: BB passes on a structured rate-limit error (HTTP 429) and no blocked window with it. Step-down needs a reset still ahead, so it does nothing | open, this page |
 | No other route was considered, because `errors.failover_on` was empty | open, this page |
 | Lanes are never moved | open, this page |
 | BB's own queued retry makes a loop in error wait before any limit rule is reached (`o.Queued > 0` comes first in `decideError`) | open, this page |
@@ -28,7 +29,7 @@ A **choice** is one model on one route. The person's list gives the order: the m
 1. **A turn ends at a structured limit.** The choice it ran on is marked limited. No other choice is, because Looptender does not know how far the limit reaches.
 2. **Try the next choice not marked limited.** On the same route this changes the model in the same conversation. On another route it is today's handoff, with today's checks: a confirmed route, and a new conversation only where the person allowed one.
 3. **The answer decides.** If the turn succeeds, work goes on there. If it ends at a limit, that choice is marked too and the next is tried.
-4. **When every choice is limited,** wait until the earliest is due again, try that one, and tell the person at the start of the wait.
+4. **When every choice is limited,** wait until the earliest is due again, try that one, and tell the person at the start of the wait, unless it is under ten minutes.
 5. **Go back up** at a turn boundary once a more preferred choice is due. The loop's next ordinary message is the test. No message is sent only to test.
 
 ### Why this needs no window names
@@ -51,6 +52,10 @@ Trying a listed model is bounded, can be undone, and is the only reading that is
 - **A turn that succeeds** puts that choice back at the start of the ladder.
 
 The short first step is for limits on concurrent or per-minute requests, which clear in minutes.
+
+### Effort on the new model
+
+A move never raises the effort and never picks a model that is not listed, so it cannot reach a dearer one the person did not choose. The effort stays as it was when the new model offers it, and is otherwise the nearest lower one it offers. If it offers none at or below it, the choice is skipped. Going back restores the earlier model and effort together, unless a person changed either.
 
 ### What bounds the tries
 
@@ -97,13 +102,14 @@ Step-down compares models by the first word after `claude`. For other providers 
 
 ## Limits known today
 
-What each gives in structured form, and what the rule does. Only the BB on Claude Code and headless Codex rows have been seen live by Looptender; the rest is read from source or fixtures.
+What each gives in structured form, and what the rule does. Seen live: on Claude Code in BB, the all-models weekly window, the weekly window that names no model, and the error with no window at all; on headless Codex, a blocked snapshot. The other rows are read from source or fixtures.
 
 | Provider and adapter | Shape | Rule |
 | --- | --- | --- |
 | Claude Code in BB | 5-hour; weekly for all models | skip this account's other models, next route |
 | | weekly for one model (`seven_day_opus`, `seven_day_sonnet`) | next model |
 | | weekly, model not named (`seven_day_overage_included`) | next model |
+| | a rate-limit error (`category: rate-limit`, HTTP 429) with no blocked window: no window, no reset, no model named | next model, ladder. The limited model is the one the failed turn was requested with. A later `allowed` reading for another window says nothing about this limit |
 | | `overage`, reported as credits | next route; never a reason to buy more |
 | Claude Code headless | `rejected`, reset per window | next model, from the next turn's arguments |
 | Codex in BB | `primary`, `secondary` | skip this account's other models, next route |
@@ -125,7 +131,8 @@ A per-feature limit is the weak case: another model may fail the same way. It co
 - One permission, given with the list: "Also move this loop's lanes at a limit." It covers direct lanes only, on the same account, and only from a listed model to a listed model. A lane on a model outside the list was a deliberate choice and is left alone.
 - The lane's model is changed and one fixed message, "Please continue.", is sent. BB runs a retry on the old model, so a retry cannot do this. It would be the first message Looptender sends a lane.
 - A lane is moved only if it stopped at a structured limit, has no question open and is still this loop's. Each choice is tried once per lane, five lanes per check, every one a counted send. If the first lane moved to a model stops at a limit there, that model is marked and the others skip it.
-- The coordinator is told on its next ordinary wake: `[keepgoing:lanes-moved count=3 from=… to=… resets=…]`.
+- **After the reset the lane stays where it is** until its work ends. A short lane is not worth moving twice, and each move costs the new model a full read of the conversation. The coordinator's next ordinary wake says the earlier model is usable again, for new lanes.
+- The coordinator is told of a move on its next ordinary wake: `[keepgoing:lanes-moved count=3 from=… to=… resets=…]`.
 
 **Why not the coordinator.** It may be at the same limit, and each lane costs it a turn. Without the permission, the wake line still says how many lanes are limited and which listed model has room, and the coordinator can move them itself, as it can today.
 
@@ -159,7 +166,7 @@ It runs in the supervisor, so it cannot report a dead supervisor. The menu's exi
 | Last safeguard | On for every loop. It only tells |
 | `model-step` lists | Carried over as they are |
 
-This replaces two rules: a limit without a reset is no longer held after one re-prompt, and `report_wait_after` drops from 6 hours to 1 for a loop with nothing left to use.
+This replaces two rules: a limit without a reset is no longer held after one re-prompt, and a loop with nothing left to use reports at once instead of after `report_wait_after` (6 hours), unless the wait is under ten minutes.
 
 ## Sentences that would have to change
 
@@ -186,6 +193,8 @@ No change is needed for a loop's own conversation, for the last safeguard or for
 ## Accepted when
 
 - A made-up provider whose codes, windows and periods appear nowhere in the code runs through a generic ACP stand-in and an agent defined in configuration. Its limits are per model, per feature, per day, per month, per request count, per concurrency and rolling; with no reset, a past reset, one that keeps moving, one that lifts early and one that is back at once. For each: work goes on while any choice is usable, and with none usable the tries match the ladder over 30 simulated days.
+- A BB fixture for Claude Code: a failed turn with `category: rate-limit` and HTTP 429, no rate-limit update with a blocked window, and later an `allowed` weekly window. The loop moves to the next listed model, and the `allowed` reading does not clear the mark. The made-up provider alone would not catch this one.
+- A move keeps the effort or lowers it, never raises it, and a moved lane is not moved back.
 - A test fails if a provider's window name is needed anywhere in the rule.
 - Failing controls: an unclassified error, a refusal, a policy block and a restriction from the same provider move nothing. A stop or pause between two tries wins.
 - An adapter that supplies no limit class moves nothing, and the person is told within the safeguard's time.
@@ -199,5 +208,5 @@ No change is needed for a loop's own conversation, for the last safeguard or for
 2. **May the supervisor move BB lanes at a limit, including one fixed message?** Recommended: yes, as a separate tick, on the same account only.
 3. **When everything is limited for over a day, try the most preferred once a day?** Recommended: yes. It costs one short turn a day and catches a limit that lifts early.
 4. **May a Looptender lane continue on another listed model?** Recommended: yes, same account only, after BB lanes have worked. This changes `AGENTS.md`.
-5. **How soon should you hear?** Recommended: 2 hours without a completed turn, and at once when nothing usable is left and the wait is over an hour.
+5. **How soon should you hear?** Recommended: after 2 hours without a completed turn, and at once when nothing usable is left, however long the wait, except a wait under ten minutes.
 6. **Move before the limit at 95%?** Recommended: yes, for loops that have a list.
