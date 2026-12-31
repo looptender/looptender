@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/decide"
@@ -17,6 +18,7 @@ func (a *Adapter) LaneRoot() string { return a.cfg.Thread }
 const (
 	laneListPage = 200
 	laneListMax  = 5000
+	laneListLong = 5 * time.Second
 )
 
 type listedLane struct {
@@ -51,6 +53,16 @@ func (a *Adapter) listLanes(ctx context.Context, parent string, extra ...string)
 	return listed, nil
 }
 
+func (a *Adapter) listAllLanes(ctx context.Context, parent string) ([]listedLane, error) {
+	limit := laneListLong
+	if by, ok := ctx.Deadline(); ok {
+		limit = min(limit, time.Until(by)/2)
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	return a.listLanes(ctx, parent, "--limit", strconv.Itoa(laneListMax))
+}
+
 func (a *Adapter) LaneChildren(ctx context.Context, parent string, max int) ([]adapter.LaneInfo, int, error) {
 	if !childIDPattern.MatchString(parent) {
 		return nil, 0, errors.New("bb: not a thread ID")
@@ -61,7 +73,7 @@ func (a *Adapter) LaneChildren(ctx context.Context, parent string, max int) ([]a
 	}
 	var partial error
 	if len(listed) == laneListPage {
-		all, err := a.listLanes(ctx, parent, "--limit", strconv.Itoa(laneListMax))
+		all, err := a.listAllLanes(ctx, parent)
 		switch {
 		case err != nil:
 			partial = err

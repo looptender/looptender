@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/config"
@@ -218,6 +219,45 @@ func TestAnOldWorkingLanePastTheFirstPageIsStoppable(t *testing.T) {
 	var le *adapter.LaneStopError
 	if !errors.As(err, &le) || len(kids) != 50 {
 		t.Fatalf("the first page was lost or passed for the whole list: %v %d", err, len(kids))
+	}
+}
+
+func TestALongerListingThatHangsLeavesTimeForTheFirstPage(t *testing.T) {
+	const first = "thread list --parent-thread thr_example123 --include-hidden --json"
+	rows, answers := manyLanes(199, `{"id":"thr_lane_new","status":"active","queuedWork":"none"}`)
+	answers["thread show thr_lane_new --json"] = show("thr_lane_new", "thr_example123", "active", "")
+	answers[first] = "[" + strings.Join(rows, ",") + "]"
+	a, _ := fakeLanes(t, answers)
+	run := a.run
+	a.run = func(ctx context.Context, stdin string, args ...string) ([]byte, error) {
+		if strings.Contains(strings.Join(args, " "), "--limit") {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return run(ctx, stdin, args...)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	kids, notChecked, err := a.LaneChildren(ctx, "thr_example123", 50)
+	var le *adapter.LaneStopError
+	if !errors.As(err, &le) || le.Class != "timeout" || len(kids) != 50 || notChecked != 150 || !kids[0].Verified || kids[0].ID != "thr_lane_new" {
+		t.Fatalf("%v %d kids, %d not checked", err, len(kids), notChecked)
+	}
+}
+
+func TestAListingAtItsMostIsReportedAsPartial(t *testing.T) {
+	const first = "thread list --parent-thread thr_example123 --include-hidden --json"
+	const full = "thread list --parent-thread thr_example123 --include-hidden --limit 5000 --json"
+	for n, partial := range map[int]bool{laneListMax - 1: false, laneListMax: true} {
+		rows, answers := manyLanes(n-1, `{"id":"thr_lane_old","status":"active","queuedWork":"none"}`)
+		answers["thread show thr_lane_old --json"] = show("thr_lane_old", "thr_example123", "active", "")
+		answers[first] = "[" + strings.Join(rows[:200], ",") + "]"
+		answers[full] = "[" + strings.Join(rows, ",") + "]"
+		a, _ := fakeLanes(t, answers)
+		kids, notChecked, err := a.LaneChildren(context.Background(), "thr_example123", 50)
+		if (err != nil) != partial || len(kids) != 50 || kids[0].ID != "thr_lane_old" || notChecked != n-50 {
+			t.Errorf("%d rows: %v %d kids, %d not checked", n, err, len(kids), notChecked)
+		}
 	}
 }
 
