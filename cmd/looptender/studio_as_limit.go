@@ -112,16 +112,16 @@ func asLimitReview(r *panelReviewed, question string, now time.Time) *panelResul
 	if ends := endedByAnswer(ctl); ends != "" {
 		effect = txt("This also ends "+ends+". ", effect)
 	}
+	replaced := func(line dockText) bool {
+		return slices.Contains([]string{resumeAnswerLine, resumeNewEpisodeLine, resumeSendsNothingLine, resumeTicketLine}, line.render(now))
+	}
+	once := "It counts as a usage limit once, for this error only."
+	if slices.ContainsFunc(r.preview.Lines, func(line dockText) bool { return line.render(now) == resumeNewEpisodeLine }) {
+		once += " The counts of re-prompts and nudges start over."
+	}
 	for _, p := range []*panelPreview{&r.preview, &r.studio} {
 		p.Title, p.Confirm = "Treat the error of "+r.loop+" as a limit?", "Treat it as a limit"
-		once := "It counts as a usage limit once, for this error only."
-		rest := slices.DeleteFunc(p.Lines, func(line dockText) bool {
-			said := line.render(now)
-			if said == resumeNewEpisodeLine {
-				once += " The counts of re-prompts and nudges start over."
-			}
-			return slices.Contains([]string{resumeAnswerLine, resumeNewEpisodeLine, resumeSendsNothingLine, resumeTicketLine}, said)
-		})
+		rest := slices.DeleteFunc(slices.Clone(p.Lines), replaced)
 		p.Lines = append([]dockText{effect, txt(once), txt("It creates no new BB thread.")}, rest...)
 	}
 	return nil

@@ -113,6 +113,41 @@ func TestStudioTreatsAnErrorAsALimit(t *testing.T) {
 	}
 }
 
+func TestBothReviewsOfAnAnswerSayTheSame(t *testing.T) {
+	x := newAsLimitWorld(t)
+	q := askUnknownError(t, x.held.StateDir, "").Question.ID
+	now := time.Now().UTC()
+	r, refused := panelReviewForCaller(context.Background(), x.h.changes.registry, x.h.changes.reader, dockKey(x.held.ID), "resume", "", now)
+	if refused != nil {
+		t.Fatalf("%+v", refused)
+	}
+	if refused := asLimitReview(&r, q, now); refused != nil {
+		t.Fatalf("%+v", refused)
+	}
+	_, reply := x.send(t, x.person, "prepare", "", asLimitBody(q))
+	if reply.Preview == nil {
+		t.Fatalf("%+v", reply.Result)
+	}
+	for name, lines := range map[string][]dockText{"the panel's": r.preview.Lines, "Studio's": r.studio.Lines, "the one Studio is sent": reply.Preview.Lines} {
+		seen := map[string]int{}
+		for _, line := range lines {
+			said := line.render(now)
+			seen[said]++
+			if strings.TrimSpace(said) == "" || seen[said] > 1 {
+				t.Errorf("%s review has an empty or repeated line %q", name, said)
+			}
+		}
+		if seen["It counts as a usage limit once, for this error only. The counts of re-prompts and nudges start over."] != 1 {
+			t.Errorf("%s review does not say that the counts start over: %v", name, seen)
+		}
+		for _, general := range []string{resumeAnswerLine, resumeNewEpisodeLine, resumeSendsNothingLine, resumeTicketLine} {
+			if seen[general] != 0 {
+				t.Errorf("%s review still has %q", name, general)
+			}
+		}
+	}
+}
+
 func TestStudioRefusesAnAnswerToAnotherQuestion(t *testing.T) {
 	x := newAsLimitWorld(t)
 	dir := x.held.StateDir
