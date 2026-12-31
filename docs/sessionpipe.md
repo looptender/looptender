@@ -609,6 +609,46 @@ no harness itself runs. A live session of any harness but Claude Code, a child
 named by `parent_id`, a delivered wake, and sessionpipe's background service
 remain unverified.
 
+<a id="opening-an-observed-session"></a>
+
+### Opening an observed session
+
+`looptender open` offers no way to open an observed session, and says why
+(the full sentence from v0.7.0). For a headless loop, [`open`](open-session.md)
+prints the provider's own resume command or app link for the session Looptender
+itself ran. For an observed session, each thing those ways rest on is missing:
+
+| What a way needs | A headless loop | An observed session |
+| --- | --- | --- |
+| The folder the session runs in | The route's `workdir` | Not known. Tier 0 carries a folder, and it is one of the fields the reader [never decodes](#what-it-reads) |
+| The account folder it was saved under (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`) | Recorded by the runner at the start of every turn | Not known. No event carries it. Under the wrong folder an app way [opened a different conversation](open-session.md#claude-desktop) |
+| That nobody else has it open | The loop is held and its own turn lock is free | Not knowable. The session is usually open in the person's own terminal or app already, which is why it is observed. Tier 0 says idle or working, not whether its program still runs. Claude Code's documentation says it does not move a session that is open in another terminal or still running |
+| An ID the provider's command accepts | The resume ID the runner saved | Sessionpipe's name for the session. It is not always the harness's own ID: sessionpipe 0.22.1 writes an Autopilot session's `_` as `.` |
+
+Per harness, the provider's open path Looptender already uses for other routes:
+
+| Harness | Open path used for a headless loop | For an observed session |
+| --- | --- | --- |
+| `claude-code` | `claude --resume <id>`, and `claude --desktop --resume <id>` on the default folder | Not offered: folder, account folder and whether it is open elsewhere are unknown |
+| `codex` | `codex://threads/<id>` on the default home, `codex resume <id>` | Not offered: the same three |
+| `antigravity` | `agy --conversation <id>`, untried even for a headless loop | Not offered: the same three, and whether sessionpipe's ID is the conversation ID is unknown |
+| `grok-build` | `grok --resume <id>`, untried even for a headless loop | Not offered: the same |
+| `gemini-cli`, `devin`, `autopilot`, `cursor`, `copilot-cli`, `opencode` | None: Looptender opens no session of these for any route | Not offered: there is no open path to reuse |
+
+So no harness has a way that runs only an open path already in use and is known
+to open the right conversation. `open` therefore prints the reason and no
+command, `--launch` refuses every way, and Studio's API carries the same
+sentence.
+Open the session where it runs.
+
+Two things would change this, and both are decisions, not fixes. Reading the
+folder from tier 0 would widen [what is read](#what-it-reads). A command in
+sessionpipe that opens a session by its own name would be sessionpipe's path,
+not a provider's; sessionpipe 0.22.1 has none (`ask`, `tail`, `wait`, `top`,
+`status`, `doctor` and its setup and service commands open no session). Tier 0
+also carries a link, by sessionpipe's own description of the tier, which is not
+read either: a link taken from a file another program writes is not launched.
+
 ### Not in this slice
 
 - **Error classes and usage.** sessionpipe sends a turn's error class and its
