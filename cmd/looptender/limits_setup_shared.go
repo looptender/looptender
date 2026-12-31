@@ -97,11 +97,11 @@ func (r *limitsReview) checkShared(entries []registry.Entry) {
 			case at < 0:
 				refused[c] = "It shares its list with " + others + ". Choose all of them together, or give it a list of its own first."
 			case r.loops[at].Change == limitsRefused && refused[c] == "":
-				refused[c] = "It shares its list with " + others + ", and not all of them can be changed now."
+				refused[c] = "It shares its list with " + others + ", and not all of them can be changed now. Look at the reason for the others, or give it a list of its own first."
 			case !bytes.Equal(r.loops[at].listYAML, c.listYAML) && refused[c] == "":
-				refused[c] = "It shares its list with " + others + ", and these steps would not come out the same for all of them."
+				refused[c] = "It shares its list with " + others + ", and these steps would not come out the same for all of them. Give it a list of its own first."
 				if refused[r.loops[at]] == "" {
-					refused[r.loops[at]] = "It shares its list with " + limitsShortTitle(c.Title) + ", and these steps would not come out the same for both."
+					refused[r.loops[at]] = "It shares its list with " + limitsShortTitle(c.Title) + ", and these steps would not come out the same for both. Give it a list of its own first."
 				}
 			}
 		}
@@ -335,7 +335,7 @@ func limitsUsableSteps(l config.Loop, steps []limitsPlanned) ([]limitsPlanned, e
 		}))
 	})
 	if len(out) == 0 {
-		return nil, errors.New("No step of the default list fits it, so it would have no fallbacks.")
+		return nil, errors.New("No step of the default list fits it, so it would have no fallbacks. Give it a list of its own.")
 	}
 	return out, nil
 }

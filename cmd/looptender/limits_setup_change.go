@@ -33,6 +33,7 @@ type limitsPlanned struct {
 	step limitsSetupStep
 	from string
 	same bool
+	at   int
 }
 
 type limitsHave struct {
@@ -49,7 +50,7 @@ func (r limitsSetupRequest) asked() []limitsSetupStep {
 
 func checkLimitsChange(c *limitsSetupChange) error {
 	if !slices.Contains([]string{limitsAddFirst, limitsAddLast, limitsAddBefore, limitsRemove}, c.Op) {
-		return errors.New("What to do with the list is not known.")
+		return errors.New("What to do with the list is not known. Add a step or take one out.")
 	}
 	if (c.Op == limitsAddBefore) != (c.Before != nil) || c.Before != nil && c.Before.Provider == "" {
 		return errors.New("Say which step the new one goes before.")
@@ -85,7 +86,7 @@ func (c *limitsSetupChange) apply(have []limitsHave) ([]limitsPlanned, error) {
 			return nil, fmt.Errorf("Its list has %s on more than one account. Change it in the list itself.", words)
 		}
 		if c.Op == limitsRemove && len(found) == 0 {
-			return nil, fmt.Errorf("Its list has no %s to take out.", words)
+			return nil, fmt.Errorf("Its list has no %s to take out. Choose a step it has.", words)
 		}
 		list = rest
 		for _, p := range found {
@@ -106,15 +107,15 @@ func (c *limitsSetupChange) apply(have []limitsHave) ([]limitsPlanned, error) {
 			return p.step.Provider == c.Before.Provider && (c.Before.Model == "" || strings.EqualFold(p.step.Model, c.Before.Model))
 		})
 		if at < 0 {
-			return nil, fmt.Errorf("Its list has no other step on %s to put this before.", c.Before.words())
+			return nil, fmt.Errorf("Its list has no other step on %s to put this before. Choose a step it has, or put it first or last.", c.Before.words())
 		}
 	}
 	list = slices.Insert(list, at, taken...)
 	switch {
 	case len(list) == 0:
-		return nil, errors.New("That would leave it with no fallbacks.")
+		return nil, errors.New("That would leave it with no fallbacks. Keep at least one step.")
 	case len(list) > limitsMaxSteps:
-		return nil, fmt.Errorf("A list can have at most %d steps.", limitsMaxSteps)
+		return nil, fmt.Errorf("A list can have at most %d steps. Take some out first.", limitsMaxSteps)
 	}
 	return list, nil
 }
@@ -132,6 +133,12 @@ func limitsOverlay(p limitsPlanned, asked limitsSetupStep) limitsPlanned {
 	if asked.Permission != "" {
 		next.Permission = asked.Permission
 	}
+	if asked.Network != nil {
+		next.Network = asked.Network
+	}
+	if asked.Folders != "" {
+		next.Folders = asked.Folders
+	}
 	if asked.Lanes != nil {
 		next.Lanes = asked.Lanes
 	}
@@ -139,7 +146,7 @@ func limitsOverlay(p limitsPlanned, asked limitsSetupStep) limitsPlanned {
 		next.SwitchAt = asked.SwitchAt
 	}
 	next.Off = asked.Off
-	p.same = next.Effort == p.step.Effort && next.Permission == p.step.Permission && next.Lanes == p.step.Lanes && next.SwitchAt == p.step.SwitchAt && next.Off == p.step.Off
+	p.same = next.Effort == p.step.Effort && next.Permission == p.step.Permission && next.Network == p.step.Network && next.Folders == p.step.Folders && next.Lanes == p.step.Lanes && next.SwitchAt == p.step.SwitchAt && next.Off == p.step.Off
 	if !p.same {
 		p.step = next
 	}

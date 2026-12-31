@@ -91,6 +91,21 @@ review. You can also [ask for it in your own words](ask.md#setting-fallbacks-by-
   and the argument is named. If the current one cannot be read, a step that needs it is
   refused until you choose. The default list holds one permission for each
   step, so it is refused there when its coordinators differ.
+- Choosing a permission for a step also covers the lanes of that step, never
+  more than what you chose, and the review says so. Lanes on the default list
+  may only edit files.
+- Network access (headless Codex) and extra folders (headless Codex and
+  `--add-dir` of headless Claude Code) follow the same rule. A new step gets the
+  lowest of what the coordinator has now and what the steps it replaces had; a
+  step that was in the list keeps its own; without a list a step gets what the
+  coordinator has. The review says when a step ends up with less than the
+  coordinator. `network=on|off` and `folders=coordinator|none` choose for one
+  step. Settings in `extra_args` count too. When those name a settings file or a
+  profile that the list it had did not, the step is refused until you choose the
+  coordinator's folders for it. The default list cannot hold either, and
+  `--use-default` is refused when it would open more than its own list did.
+- When a coordinator does not get a step of the default list, its row names the
+  step and says why.
 - The same conversation keeps its provider and permission. Another provider
   needs a new conversation, and saving allows that for the coordinator.
 - A headless step works in a session of its own, starting from a brief.
@@ -128,7 +143,8 @@ review. You can also [ask for it in your own words](ask.md#setting-fallbacks-by-
 - A list with a step that is paid by use, on another tool, or in another
   existing conversation is changed in its own file, not here.
 - An agent may run it for its own loop only, never for the default list, and
-  never to give a step more permission than it or the coordinator has now. A
+  never to give a step more permission, network access or folders than it or the
+  coordinator has now. A
   step whose own settings are none of the three counts as having less.
 - Comments in a list stay with their step.
 - It changes nothing for a loop it cannot check, and saves nothing for a loop

@@ -1115,8 +1115,8 @@ func limitsStepLanes(c config.Candidate, kind, now string, life, used int) limit
 	atOnce := config.ChildSuccessorsPerRun
 	l := limitPlanStepLanes{What: "replaced", Model: clip(model, dockMaxText), Effort: clip(effort, 40), Permission: permission, AtOnce: &atOnce, OverLife: &life, Used: &used,
 		Follow: true, OwnModel: c.BB.ChildModel != ""}
-	l.Text = fmt.Sprintf("Lanes stopped by the limit continue in new lanes on %s, with at most %s permission and never more than the lane had: up to %d for each move, and %d over the loop's life (%d used).",
-		limitsWords(studioProviderName(c.Provider), firstNonEmptyText(limitsModelName(l.Model), l.Model), l.Effort), permission, atOnce, life, used)
+	l.Text = fmt.Sprintf("Lanes stopped by the limit continue in new lanes on %s, with this permission at most: %s, and never more than the lane had. Up to %d for each move, and %d over the loop's life (%d used).",
+		limitsWords(studioProviderName(c.Provider), firstNonEmptyText(limitsModelName(l.Model), l.Model), l.Effort), limitsPermissionSaid[permission], atOnce, life, used)
 	return l
 }
 

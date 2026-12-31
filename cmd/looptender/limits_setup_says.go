@@ -16,6 +16,8 @@ type limitsView struct {
 
 	kind, permission, lanesPermission, lanesModel string
 
+	reach *limitsReach
+
 	switchAt float64
 	off      bool
 	step     int
@@ -58,6 +60,10 @@ func limitsViewOf(l config.Loop, x config.Candidate, step int) limitsView {
 	v := limitsView{id: x.ID, provider: x.Provider, model: x.Model(), effort: x.Agent.Effort(), account: x.Account, kind: limitsKind(x.Agent, l.Agent), switchAt: x.SwitchAt, off: x.Disabled, step: step}
 	if v.kind != limitsKindSame {
 		v.permission = limitsPermissionText(x.Agent)
+	}
+	if v.kind == limitsKindHeadless {
+		reach := limitsReachOf(x.Agent)
+		v.reach = &reach
 	}
 	if x.BB != nil && x.BB.NewThread {
 		v.lanes(x.BB)
@@ -188,6 +194,17 @@ func (s *limitsSetup) differences(before, after []limitsView, wants func(int) li
 				say("gets the permission it has now, %s. It was set to %s.", now.permission, old.permission)
 			} else {
 				say("gets another permission: %s. It was %s.", now.permission, old.permission)
+			}
+		}
+		if was, is := old.reach, now.reach; was != nil && is != nil && !was.everywhere && !is.everywhere {
+			switch {
+			case is.network && !was.network:
+				say("now has network access. It did not before.")
+			case was.network && !is.network:
+				say("no longer has network access.")
+			}
+			if folders := (limitsReach{folders: was.folders}); !folders.covers(limitsReach{folders: is.folders}) || !(limitsReach{folders: is.folders}).covers(folders) {
+				say("now has %s. It had %s.", limitsFoldersSaid(is.folders), limitsFoldersSaid(was.folders))
 			}
 		}
 		if old.lanesPermission != now.lanesPermission && old.lanesPermission != "" && now.lanesPermission != "" {

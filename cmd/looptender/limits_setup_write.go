@@ -91,14 +91,14 @@ func (s *limitsSetup) review(source string) (*limitsReview, error) {
 	}
 	entries, err := s.entries()
 	if err != nil {
-		return nil, errors.New("The list of coordinators cannot be read.")
+		return nil, errors.New("The list of coordinators cannot be read. Check it with looptender registry list, then try again.")
 	}
 	r := &limitsReview{setup: s}
 	var chosen []registry.Entry
 	for _, key := range s.req.Loops {
 		at := slices.IndexFunc(entries, func(e registry.Entry) bool { return dockKey(e.ID) == key })
 		if at < 0 {
-			return nil, errors.New("One of the coordinators is no longer known here.")
+			return nil, errors.New("One of the coordinators is no longer known here. Open the list again and choose from it.")
 		}
 		chosen = append(chosen, entries[at])
 	}
@@ -181,31 +181,42 @@ func (r *limitsReview) preview() limitsPreview {
 			}
 		}
 	}
-	noted := planned
-	if len(noted) == 0 && r.standard != nil {
+	var followers []*limitsLoopChange
+	if r.defaults != nil {
 		for _, c := range r.defaults.Loops {
 			if c.Change != limitsRefused {
-				noted = append(noted, c)
+				followers = append(followers, c)
 			}
 		}
 	}
-	p.Allows = limitsAllows(granted)
-	shared := func(note string) bool {
-		return !slices.ContainsFunc(noted, func(c *limitsLoopChange) bool { return !slices.Contains(c.notes, note) })
+	leads, noted := planned, planned
+	if r.standard != nil && len(planned) == 0 {
+		leads = followers
 	}
-	for i, c := range noted {
+	if r.standard != nil && (r.setup.req.Default || len(planned) == 0) {
+		noted = slices.Concat(planned, followers)
+	}
+	p.Allows = limitsAllows(granted)
+	for i, c := range leads {
 		if i == 0 {
 			p.Lead = c.After
 		} else if c.After != p.Lead {
 			p.Lead = ""
 		}
+	}
+	for _, c := range noted {
+		for _, note := range c.notes {
+			holds := !slices.ContainsFunc(noted, func(o *limitsLoopChange) bool { return !slices.Contains(o.notes, note) })
+			if holds && !slices.Contains(p.Notes, note) {
+				p.Notes = append(p.Notes, note)
+			}
+		}
+	}
+	for _, c := range slices.Concat(planned, followers) {
 		text := slices.Clone(c.own)
 		for _, note := range c.notes {
-			switch {
-			case !shared(note):
+			if !slices.Contains(p.Notes, note) {
 				text = append(text, note)
-			case !slices.Contains(p.Notes, note):
-				p.Notes = append(p.Notes, note)
 			}
 		}
 		c.Text = strings.Join(text, " ")
@@ -322,11 +333,14 @@ func limitsShortTitle(title string) string { return strings.TrimSuffix(title, " 
 func (r *limitsReview) planDefault(entries, chosen []registry.Entry, source string) (*limitsDefaultChange, *config.Routes, error) {
 	s := r.setup
 	if s.agentAsks() {
-		return nil, nil, errors.New("Only a person can change the default list.")
+		return nil, nil, errors.New("Only a person can change the default list, in Studio or a terminal.")
+	}
+	if at := slices.IndexFunc(s.req.asked(), limitsSetupStep.picksReach); at >= 0 {
+		return nil, nil, errors.New(limitsDefaultNoReach(at + 1))
 	}
 	path, err := config.StandardRoutesPath()
 	if err != nil {
-		return nil, nil, errors.New("The default list cannot be used here.")
+		return nil, nil, errors.New("The default list cannot be used here. Check it with looptender routes check.")
 	}
 	current, err := config.LoadRoutes(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -388,7 +402,7 @@ func (r *limitsReview) planDefault(entries, chosen []registry.Entry, source stri
 		if c.Text != "" {
 			continue
 		}
-		fb, _ := next.Resolve(c.cfg.Loop)
+		fb, skipped := next.Resolve(c.cfg.Loop)
 		if fb == nil {
 			fb = &config.Fallbacks{}
 		}
@@ -403,6 +417,7 @@ func (r *limitsReview) planDefault(entries, chosen []registry.Entry, source stri
 		if limitsSameCandidates(fb.Candidates, c.candidates()) {
 			c.Change = limitsSame
 		}
+		c.own = append(c.own, limitsNotUsed(c.cfg.Loop, planned, routes, fb.Candidates, skipped, steps)...)
 		s.describe(c, fb.Candidates, func(i int) int { return steps[fb.Candidates[i].ID] })
 	}
 	if blocked != "" {
@@ -420,9 +435,9 @@ func (r *limitsReview) planDefault(entries, chosen []registry.Entry, source stri
 			return nil, nil, errors.New(done.Refusal.Text)
 		}
 		if done.Refusal != nil && done.Refusal.Code == "model_policy" {
-			return nil, nil, errors.New("A coordinator on the default list allows only certain models, and a step is outside them.")
+			return nil, nil, errors.New("A coordinator on the default list allows only certain models, and a step is outside them. Choose a model it allows, or give it a list of its own first.")
 		}
-		return nil, nil, errors.New("The default list cannot be changed here.")
+		return nil, nil, errors.New("The default list cannot be changed here. Check it with looptender routes check.")
 	case len(names) == 0 && len(chosen) == 0:
 		out.Text = "New coordinators that use the default list get these steps."
 	case len(chosen) == 0:
@@ -458,11 +473,11 @@ func limitsDefaultFixed(routes *config.Routes) string {
 func (s *limitsSetup) defaultFor(c *limitsLoopChange) (*config.Fallbacks, error) {
 	path, err := config.StandardRoutesPath()
 	if err != nil {
-		return nil, errors.New("The default list cannot be used here.")
+		return nil, errors.New("The default list cannot be used here. Check it with looptender routes check.")
 	}
 	routes, err := config.LoadRoutes(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, errors.New("There is no default list yet.")
+		return nil, errors.New("There is no default list yet. Save one first.")
 	}
 	if err != nil {
 		return nil, errors.New("The default list cannot be read. Check it with looptender routes check.")
@@ -474,7 +489,7 @@ func (s *limitsSetup) defaultFor(c *limitsLoopChange) (*config.Fallbacks, error)
 	}
 	fb, _ := routes.Resolve(l)
 	if fb == nil {
-		return nil, errors.New("No step of the default list fits it, so it would have no fallbacks.")
+		return nil, errors.New("No step of the default list fits it, so it would have no fallbacks. Give it a list of its own.")
 	}
 	return fb, nil
 }
@@ -482,7 +497,7 @@ func (s *limitsSetup) defaultFor(c *limitsLoopChange) (*config.Fallbacks, error)
 func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops []*limitsLoopChange, change *limitsDefaultChange) ([]config.Route, map[string]int, error) {
 	past, _, err := routeHistoryIDs(filepath.Dir(path))
 	if err != nil {
-		return nil, nil, errors.New("The default list's own history cannot be read, so it is not changed.")
+		return nil, nil, errors.New("The default list's own history cannot be read, so it is not changed. Check it with looptender routes check.")
 	}
 	groups := map[string]bool{}
 	for _, rt := range current.Routes {
@@ -622,7 +637,11 @@ func limitsRoutesHad(current *config.Routes, at int) string {
 }
 
 func (s *limitsSetup) defaultPermission(i int, step limitsSetupStep, loops []*limitsLoopChange, change *limitsDefaultChange, had string, saved bool) (string, error) {
+	onlyFiles := fmt.Sprintf("Step %d: lanes on the default list may only edit files there.", i+1)
 	if step.Permission != "" {
+		if config.PermissionRank(step.Permission) > 0 {
+			change.notes = append(change.notes, onlyFiles)
+		}
 		return step.Permission, nil
 	}
 	word, name, lower := "", "", ""
@@ -653,7 +672,7 @@ func (s *limitsSetup) defaultPermission(i int, step limitsSetupStep, loops []*li
 		return limitsPermissionEdit, nil
 	}
 	if config.PermissionRank(word) > 0 {
-		change.notes = append(change.notes, fmt.Sprintf("Step %d: lanes on the default list may only edit files there.", i+1))
+		change.notes = append(change.notes, onlyFiles)
 	}
 	return word, nil
 }
@@ -672,10 +691,10 @@ func (s *limitsSetup) freeRouteID(base string, current *config.Routes, used, pas
 		case ref == nil:
 			return id, nil
 		case ref.Code != "id_in_loop_records":
-			return "", errors.New("The records of a coordinator on the default list cannot be read, so the list is not changed.")
+			return "", errors.New("The records of a coordinator on the default list cannot be read, so the list is not changed. Check them with looptender doctor, then try again.")
 		}
 	}
-	return "", errors.New("No free name is left for a step of the default list.")
+	return "", errors.New("No free name is left for a step of the default list. Add this step with looptender routes add, which takes a name.")
 }
 
 func (s *limitsSetup) defaultKind(step limitsSetupStep, first string) string {

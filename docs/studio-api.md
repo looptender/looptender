@@ -578,12 +578,17 @@ the default list again. `change` is `{op: add_first|add_last|add_before|remove,
 steps, before?}`, with `before: {provider, model?}` for `add_before`. A model
 that is already in a list is moved, not added twice; every other step stays as
 it is. A step is `{provider, model, effort?, account?, kind?,
-permission?, lanes?, switchAt?, off?}`. `lanes` is `{keep: true}` or `{model,
+permission?, network?, folders?, lanes?, switchAt?, off?}`. `lanes` is `{keep: true}` or `{model,
 effort?}`; left out, lanes follow where they can. A step without `permission`
 gets the one the coordinator has now, but never more than the list it replaces
 allowed (its own permission when it was in the list, the lowest in the list when
 it is new; the same for lanes). `text` says when that is lower than now. More is
-saved only with `permission`, which also covers that step's lanes. `useDefault`
+saved only with `permission`, which also covers that step's lanes, and `text`
+says so. `network` (true or false, headless Codex only) and `folders`
+(`coordinator` or `none`, headless only) choose network access and extra folders
+for a step; left out, the same rule holds for them, and `text` says when a step
+gets less than the coordinator. Neither can be sent with `default: true`, and
+the setup read does not list them. `useDefault`
 is refused when the default list allows more. A headless step already in the list whose
 own settings match none of the three keeps them. `account` left out keeps the
 step's account, and `usual` means the coordinator's own. A step of the default
@@ -603,7 +608,11 @@ confirmation?, expiresAt?, preview}`:
   changes the model, and one for the account a new step was given. It is always
   there, may be empty, and `text` does not repeat it. `other: true` is a loop that is not a coordinator. They come last;
   list them under their own heading.
-- `notes`: what holds for every coordinator, such as where lanes stay.
+- `notes`: what holds for every coordinator, such as where lanes stay. With
+  `default: true` that includes the ones that follow the default list. What
+  differs, such as the permission of lanes, is in each one's `text`, also in
+  `default.loops`, and so is a step of the default list that one does not get,
+  with the reason.
 - `allows[]`: `{code, title, text}`, what saving allows. `new_conversation`,
   `full_permission` and `auto_permission`.
 - `default`: `{change, before, after, changes, text, followers, loops}`, always

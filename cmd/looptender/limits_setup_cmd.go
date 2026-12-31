@@ -36,6 +36,8 @@ the order to reorder. It shows the change and asks before it saves.
 
 PROVIDER is claude-code or codex. Options of a step:
   permission=accept-edits|auto|full   what it may do; what it has now if left out
+  network=on|off                      network access of a headless Codex step
+  folders=coordinator|none            extra folders of a headless step
   lanes=same|keep|MODEL[/EFFORT]      this step's lanes
   account=HANDLE                      a saved account
   kind=same_conversation|new_conversation|headless
@@ -85,6 +87,14 @@ func parseLimitsStep(value string, lanes *limitsSetupLanes) (limitsSetupStep, er
 			step.SwitchAt = &at
 		case "permission":
 			step.Permission = v
+		case "network":
+			if v != "on" && v != "off" {
+				return limitsSetupStep{}, errors.New("--step: network takes on or off")
+			}
+			on := v == "on"
+			step.Network = &on
+		case "folders":
+			step.Folders = v
 		case "account":
 			step.Account = v
 		case "kind":
@@ -92,7 +102,7 @@ func parseLimitsStep(value string, lanes *limitsSetupLanes) (limitsSetupStep, er
 		case "lanes":
 			step.Lanes = parseLimitsLanes(v, "/")
 		default:
-			return limitsSetupStep{}, fmt.Errorf("--step: %q is not an option of a step", bbLabel(name, 40))
+			return limitsSetupStep{}, fmt.Errorf("--step: %q is not an option of a step; looptender limits set --help lists them", bbLabel(name, 40))
 		}
 	}
 	return step, nil
@@ -124,11 +134,11 @@ func limitsSetCommand(e env, args []string, input io.Reader) int {
 	}
 	registryDir, err := registryDirectory(*dir)
 	if err != nil {
-		return refused("The list of coordinators cannot be read.")
+		return refused("The list of coordinators cannot be read. Check it with looptender registry list, then try again.")
 	}
 	f, err := registry.Load(registryDir)
 	if err != nil {
-		return refused("The list of coordinators cannot be read.")
+		return refused("The list of coordinators cannot be read. Check it with looptender registry list, then try again.")
 	}
 	req := limitsSetupRequest{Default: *asDefault, UseDefault: *useDefault}
 	for _, name := range loops {
