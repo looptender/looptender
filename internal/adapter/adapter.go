@@ -266,7 +266,8 @@ func UnprovenLimitStatus(codes ...string) bool {
 	return status && unfamiliar
 }
 
-var codesThatSayNothing = map[string]bool{"unknown": true, "unavailable": true, "none": true, "null": true, "error": true, "api_error": true, "internal": true, "too-many-failed-attempts": true}
+var codesThatSayNothing = map[string]bool{"unknown": true, "unavailable": true, "none": true, "null": true, "error": true, "api_error": true, "internal": true, "other": true, "server_error": true, "internalservererror": true,
+	"too-many-failed-attempts": true, "responsetoomanyfailedattempts": true, "connection-failed": true, "httpconnectionfailed": true, "responsestreamconnectionfailed": true}
 
 var limitNamesBesideA429 = map[string]bool{"rate_limit_exceeded": true, "ratelimitexceeded": true, "usage_limit_exceeded": true, "usagelimitexceeded": true, "resource_exhausted": true}
 
