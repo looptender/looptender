@@ -698,29 +698,33 @@ candidates:
     bb: {thread: thr_example123, switch_in_place: true, model: example-small-model, reasoning: low, lanes: same}
 ```
 
-In a [route list](routes.md) it is `lanes: same` on a route with `enter: same_conversation`. `lanes: stay`, or leaving it out, changes nothing. It is set per step, so lanes can follow to one model and not to the next. It needs `rate_limit` in `errors.failover_on` and the loop's own `bb.model`.
+In a [route list](routes.md) it is `lanes: same` on a route with `enter: same_conversation`. `lanes: stay`, or leaving it out, changes nothing. It is set per step, so lanes can follow to one model and not to the next. It needs `rate_limit` in `errors.failover_on`, the loop's own `bb.model`, and a `provider` named on both the loop and the step. Only the list as it is configured now allows a move: a step taken off the list, or switched off, moves no lane, also while the loop itself is still on it.
 
-**Which model comes next.** The first later step in the same list that says `lanes: same`, runs another model in another `group`, and is ready: its last check passed, it is not resting or at a recorded limit, and it is not metered. The search starts at the model the lane's last turn ran on, so a lane on a later step does not go back up. A lane moves whether or not the coordinator is at a limit itself.
+**Which model comes next.** The first later step in the same list that says `lanes: same`, runs another model in another `group`, and is ready: its last check passed, it is not resting or at a recorded limit, and it is not metered. The search starts at the model the lane's failed turn ran on, whether or not that step moves lanes itself, so a lane on a later step does not go back up. A step whose model is of the family that is blocked is skipped, also when it is listed in another `group`. A lane moves whether or not the coordinator is at a limit itself.
 
-**What the lane keeps.** Its conversation, folders, provider, login and permission. Its effort is the lower of its own and the step's, never higher. Looptender reads the thread again after the change; if the provider, permission or effort is not as expected, it changes the model back and sends nothing.
+**What the lane keeps.** Its conversation, folders, provider, login and permission. Its effort is the lower of its own and the step's, never higher. Looptender reads the thread again after each change. If BB keeps a higher effort than asked, it tries a lower one; if none is kept, it changes the model back and sends nothing. If BB shows a lower effort than asked, that one is kept. Between a change and the reading after it, Looptender cannot tell a person's choice of effort from BB's own. A lane whose effort cannot be read is left alone.
 
-**What the lane is told.** One fixed message, "Please continue." Nothing from the lane's messages is read. The coordinator is not woken for it: its next ordinary wake says once how many lanes moved, from which model to which, and the reset.
+**What the lane is told.** One fixed message, "Please continue." Nothing from the lane's messages is read. The coordinator is not woken for it: its next ordinary wake says how many lanes moved, from which model to which, and the reset. That line tells of each lane's latest move only, so a lane that moved again, or whose next move failed, before that wake is not told of twice; and it is told again if saving that it was told failed.
 
 **When a lane is left alone.** `status` gives the reason and a count:
 
-- It did not stop at a usage limit. A refusal, a policy block, a restriction and an unknown error never move a lane.
+- The turn that failed did not fail at a usage limit. A refusal, a policy block, a restriction, a network error and an unknown error never move a lane, also when a limit from an earlier turn is still on record.
 - BB has its own retry queued on it, or a message is queued. Looptender cancels neither, so a lane that BB plans to retry waits for BB.
-- The whole login is at its limit, so another model on it would not help. **Lanes do not yet move to another provider or login.**
+- The whole login is at its limit, so another model on it would not help, whatever else is blocked and whichever resets later. When only another lane's log shows that limit and that lane is looked at later in the same check, a lane may still get one move that does not help. **Lanes do not yet move to another provider or login.**
 - Its limit has reset, or resets within `errors.wait_if_reset_within`.
-- It waits for a person, something still runs on it, or its model was changed after its last turn.
+- It waits for a person, something still runs on it, or its model, the variant of it or its effort was changed after that turn. That is a person's choice.
 - Its model is not on the list, or no later step is ready.
+- Its provider is not the loop's, or cannot be read, or which turn failed cannot be read.
+- It was already moved for this failure. One failed turn gets one message; another move needs another failed turn.
 - No check saw it working since this was turned on, or another loop supervises it.
 
-**Limits on moving.** At most `bb.children.max_per_check` lanes (default 5) are looked at in one check and `bb.children.max_per_episode` (default 20) moved in one day. Each step is tried once per lane in 24 hours. Each message counts toward `limits.max_sends`, with the same part kept back for the coordinator as for [lane recovery](operations.md#lane-recovery). `bb.children.retry_errored` is not needed, and lane recovery still never retries a lane at a limit.
+**Limits on moving.** At most `bb.children.max_per_check` lanes (default 5) are looked at in one check and `bb.children.max_per_episode` (default 20) moved in one day. Each step is tried once per lane in 24 hours, also when the lane is missing from the list for a while. A move counts once, when it starts, and stays counted when it is undone; trying the next step for the same failed turn does not count again. It counts toward `limits.max_sends`, with the same part kept back for the coordinator as for [lane recovery](operations.md#lane-recovery). `bb.children.retry_errored` is not needed, and lane recovery still never retries a lane at a limit.
 
-**Stop and pause win.** The loop's controls are read before the change and again before the message. If a person stopped or paused the loop in between, the lane gets its earlier model back, is told nothing, and the message is not counted.
+**Nothing is done to a lane that changed.** Before every change, lower effort, step back and message, Looptender reads the lane and the loop's controls again. It goes on only if the lane is still this coordinator's and no other loop's, the same turn is its last and failed, nothing is queued, pending or running on it, and its settings are as Looptender last left them. If anything differs, Looptender does nothing more to that lane: it does not put the model back over someone else's change, and `status` says to look at it in BB.
 
-**When something goes wrong.** Each step is recorded before it is taken. After a crash between the change and the message, the next check finds the lane on the new model and tells it once. If it is not known whether the message arrived, it is never sent again: the lane is left alone and `status` says to look at it in BB. The same holds for a lane whose model could not be put back.
+**Stop and pause win.** If a person stops or pauses the loop in the middle of a move, nothing more is changed and nothing is sent, so the lane may stay on the new model, stopped; `status` names that model and says that the lane was not told to continue. When the loop may act again, the next check looks at everything again: it finishes the move if the step still allows it, and otherwise gives the lane its earlier model back.
+
+**When something goes wrong.** Each step is recorded before it is taken, with the turn that failed and the count it used. After a crash, the next check goes on from that record, once, and only if the step still moves lanes and is ready. If the count for it is missing, the lane is set back and told nothing. If it is not known whether the message arrived, it is never sent again for that failed turn, also when the lane is later seen working: that does not show who started it. `status` says to look at the lane in BB.
 
 **No way back up.** A lane stays on the model it moved to, also after the reset and when the loop returns to its first route: another change of model would cost it its cached context. `status` names the model Looptender put each moved lane on. To change it back, set the lane's model in BB; Looptender notices that when the lane next stops at a limit.
 

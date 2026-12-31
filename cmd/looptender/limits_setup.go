@@ -1043,6 +1043,10 @@ func (s *limitsSetup) describe(c *limitsLoopChange, list []config.Candidate, ste
 	if l.BB != nil && l.BB.Model == "" && slices.ContainsFunc(list, func(x config.Candidate) bool { return limitsKind(x.Agent, l.Agent) == limitsKindSame }) {
 		own("Which model it runs first is not recorded, so going back will not change the model by itself.")
 	}
+	saved := l
+	if !c.follows {
+		saved.Errors.FailoverOn = append(slices.Clone(l.Errors.FailoverOn), string(decide.ErrRateLimit))
+	}
 	runs := ""
 	for i, x := range list {
 		if limitsKind(x.Agent, l.Agent) == limitsKindHeadless {
@@ -1064,10 +1068,14 @@ func (s *limitsSetup) describe(c *limitsLoopChange, list []config.Candidate, ste
 		if kind == limitsKindHeadless {
 			note("Step %d works in a session of its own, starting from a brief.", n)
 		}
-		lanes := limitsStepLanes(x, kind, active.Provider, l.Limits.MaxChildSuccessors, c.st.ChildSuccessorsCreated)
+		lanes := limitsStepLanes(saved, x, kind, active.Provider, l.Limits.MaxChildSuccessors, c.st.ChildSuccessorsCreated)
 		note("Step %d: %s", n, limitsLowerFirst(lanes.Text))
 		if kind != limitsKindNew && wants.Lanes != nil && wants.Lanes.Model != "" {
-			note("Step %d: %s is not saved for lanes, because they stay on their own model there.", n, limitsShortWords(x.Provider, wants.Lanes.Model, wants.Lanes.Effort))
+			why := "they stay on their own model there"
+			if x.BB.MovesLanes() && lanesMoveOff(saved, x) == "" {
+				why = "no new lane starts there; a lane that is moved takes the step's own model"
+			}
+			note("Step %d: %s is not saved for lanes, because %s.", n, limitsShortWords(x.Provider, wants.Lanes.Model, wants.Lanes.Effort), why)
 		}
 		if kind == limitsKindSame {
 			continue

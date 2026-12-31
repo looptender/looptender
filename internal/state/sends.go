@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -197,6 +198,17 @@ func RefundSend(dir string, max, seq int64) error {
 		return ErrSendLedger
 	}
 	return nil
+}
+
+func SendReserved(dir string, seq, recorded int64) bool {
+	l, err := LoadLedger(dir)
+	if err != nil || seq <= 0 || seq > l.Seq {
+		return false
+	}
+	if seq <= max(recorded, l.Settled) {
+		return true
+	}
+	return slices.ContainsFunc(l.Pending, func(p SendIntent) bool { return p.Seq == seq && p.Action == LaneMoveAction })
 }
 
 func saveAllowance(dir, name string, b []byte) error {
