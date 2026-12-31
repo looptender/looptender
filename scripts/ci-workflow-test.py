@@ -99,9 +99,16 @@ WINDOWS_ASK_TURNS = (
 )
 
 
-WINDOWS_STUDIO_SLICES = (
+WINDOWS_SAVED_HOLDS = (
+    'TestAStopHoldsTheLoopAndItsCopyButNotARegisteredOneUntilAResume',
+    'TestAMovedFolderKeepsItsIdentityAndACopyHasItsOwn',
+)
+
+
+WINDOWS_GUARDED_SLICES = (
     (WINDOWS_STUDIO_OPEN_AND_ASK, './cmd/looptender', 'Windows Studio browser and Ask'),
     (WINDOWS_ASK_TURNS, './internal/proctree ./internal/owneronly ./internal/ask', 'Windows Ask turn'),
+    (WINDOWS_SAVED_HOLDS, './cmd/looptender', 'Windows saved hold'),
 )
 
 
@@ -401,7 +408,7 @@ def validate(text):
             selected = [step for step in steps if command in step.splitlines()]
             assert len(selected) == 1, 'missing or duplicate Windows Studio program selection'
             assert pass_guard(WINDOWS_STUDIO_PROGRAM) + command in selected[0], 'missing Windows Studio program guard'
-            for names, packages, label in WINDOWS_STUDIO_SLICES:
+            for names, packages, label in WINDOWS_GUARDED_SLICES:
                 selector = '^(' + '|'.join(names) + ')$'
                 command = f"        run: python scripts/ci-go-test-ran.py go test -v {packages} -run '{selector}' -count=1"
                 selected = [step for step in steps if command in step.splitlines()]
@@ -679,7 +686,7 @@ class WorkflowTests(unittest.TestCase):
                 validate(broken)
 
     def test_every_windows_scenario_guard_is_required(self):
-        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS) + 4 + len(WINDOWS_STUDIO_SLICES))
+        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS) + 4 + len(WINDOWS_GUARDED_SLICES))
         for names in WINDOWS_SCENARIOS.values():
             guard = pass_guard(names)
             with self.subTest(name=names[0]), self.assertRaisesRegex(AssertionError, 'missing Windows scenario guard'):
@@ -697,8 +704,8 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'missing Windows Studio program guard'):
             validate(WORKFLOW.replace(pass_guard(WINDOWS_STUDIO_PROGRAM), '', 1))
 
-    def test_windows_studio_browser_and_ask_require_all_passes(self):
-        for names, _, label in WINDOWS_STUDIO_SLICES:
+    def test_windows_guarded_slices_require_all_passes(self):
+        for names, _, label in WINDOWS_GUARDED_SLICES:
             with self.subTest(label=label):
                 with self.assertRaisesRegex(AssertionError, f'missing or duplicate {label} selection'):
                     validate(WORKFLOW.replace('(' + names[0] + '|', '(', 1))
