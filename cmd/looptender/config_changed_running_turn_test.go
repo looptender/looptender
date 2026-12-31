@@ -25,6 +25,7 @@ type runningTurn struct {
 	*fixture
 	dir, reg, key string
 	turn          runner.Dir
+	killed        bool
 }
 
 func (r *runningTurn) phase(t *testing.T) runner.Phase {
@@ -38,7 +39,7 @@ func (r *runningTurn) phase(t *testing.T) runner.Phase {
 
 func newRunningTurn(t *testing.T, target, agent string) *runningTurn {
 	t.Helper()
-	return newRunningTurnOf(t, target, agent, "#!/bin/sh\ncat >/dev/null\nsleep 60\n")
+	return newRunningTurnOf(t, target, agent, "#!/bin/sh\ncase \"$*\" in --version|\"login status\") exit 0 ;; esac\ncat >/dev/null\nsleep 60\n")
 }
 
 func newRunningTurnOf(t *testing.T, target, agent, script string) *runningTurn {
@@ -68,7 +69,11 @@ func newRunningTurnOf(t *testing.T, target, agent, script string) *runningTurn {
 	}
 	f.tick()
 	waitUntil(t, "the turn to run", func() bool { return r.phase(t) == runner.Running })
-	t.Cleanup(func() { _ = r.turn.Stop() })
+	t.Cleanup(func() {
+		if !r.killed {
+			_ = r.turn.Stop()
+		}
+	})
 	r.reg, r.key = laneRegistry(t, f)
 	return r
 }
@@ -249,7 +254,7 @@ func (r *runningTurn) kill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = syscall.Kill(-st.Record.PID, syscall.SIGKILL) })
+	t.Cleanup(func() { r.killed = syscall.Kill(-st.Record.PID, syscall.SIGKILL) == nil })
 }
 
 func TestAStopSaysWhenTheTurnWasAskedButNotSeenToEnd(t *testing.T) {
