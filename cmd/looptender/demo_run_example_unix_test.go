@@ -91,6 +91,35 @@ func demoRunJSON(t *testing.T, path string, v any) {
 	}
 }
 
+func demoRunIgnoresHostLoad(t *testing.T, path string) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := 0
+	for _, line := range strings.Split(string(raw), "\n") {
+		var check struct {
+			At        time.Time `json:"at"`
+			Reason    string    `json:"reason"`
+			Admission *struct {
+				Deferred bool   `json:"deferred"`
+				DeferAt  string `json:"deferAt"`
+			} `json:"admission"`
+		}
+		if json.Unmarshal([]byte(line), &check) != nil || check.Admission == nil {
+			continue
+		}
+		checks++
+		if check.Admission.DeferAt != "off" || check.Admission.Deferred {
+			t.Errorf("%s: the load of the computer can defer the rehearsal's work (level %q, deferred %t): %s", check.At.Format(time.RFC3339), check.Admission.DeferAt, check.Admission.Deferred, check.Reason)
+		}
+	}
+	if checks == 0 {
+		t.Errorf("%s has no check that read the computer's load", path)
+	}
+}
+
 func TestDemoRunPlaysLimitWaitWakeAndRecovery(t *testing.T) {
 	if testing.Short() {
 		t.Skip("plays the whole rehearsal, about a minute")
@@ -121,6 +150,8 @@ func TestDemoRunPlaysLimitWaitWakeAndRecovery(t *testing.T) {
 	if !strings.Contains(out, "REHEARSAL: the agent is a stand-in program and every event is simulated.") {
 		t.Errorf("the output does not say the run is a rehearsal:\n%s", out)
 	}
+
+	demoRunIgnoresHostLoad(t, filepath.Join(folder, "supervisor.log"))
 
 	var held demoRunStatus
 	demoRunJSON(t, filepath.Join(folder, "play", "held-status.json"), &held)
@@ -187,7 +218,7 @@ func TestDemoRunPlaysLimitWaitWakeAndRecovery(t *testing.T) {
 		case limited && woken.IsZero():
 			woken = c.At
 			if c.Action != "reprompt" {
-				t.Errorf("the first check after the reset did %q, want reprompt", c.Action)
+				t.Errorf("the first check after the reset did %q for %q, want reprompt", c.Action, c.Cause)
 			}
 		case !woken.IsZero() && c.Cause == "network_down" && cutSeen.IsZero():
 			cutSeen = c.At
