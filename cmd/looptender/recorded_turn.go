@@ -52,3 +52,29 @@ func endRecordedTurn(ctx context.Context, cfg *config.Config) (asked, ended bool
 	turn, ok := askRecordedTurn(cfg)
 	return ok, ok && runner.LoopTurnsEnded(ctx, []runner.LoopTurn{turn})[0]
 }
+
+func endNotedTurn(ctx context.Context, folder string) (asked, ended bool) {
+	if ctx.Err() != nil {
+		return false, false
+	}
+	st, err := state.Load(folder)
+	if err != nil {
+		return false, false
+	}
+	turn, ok := runner.RunningLoopTurn(folder, st.Target())
+	if !ok || turn.Ask() != nil {
+		return false, false
+	}
+	return true, runner.LoopTurnsEnded(ctx, []runner.LoopTurn{turn})[0]
+}
+
+func endStoppedTurn(ctx context.Context, cfg *config.Config) (asked, ended bool) {
+	if loadConfigRecord(cfg.Path()) != nil {
+		return endRecordedTurn(ctx, cfg)
+	}
+	folder, err := holdFolder(cfg)
+	if err != nil || !stopIsSaved(cfg) {
+		return false, false
+	}
+	return endNotedTurn(ctx, folder)
+}
