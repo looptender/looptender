@@ -18,6 +18,7 @@ import (
 
 const (
 	laneMoveMargin  = 90 * time.Second
+	laneActMargin   = laneMoveMargin - laneTimeout
 	laneMoveNotices = 3
 )
 
@@ -107,7 +108,7 @@ func (t *tick) moveLanes(a adapter.Adapter, agent config.Agent, obs decide.Obser
 	configured := t.cfg.FallbackSet
 	on := MovesLanes(t.loop, configured)
 	if !on {
-		if left, err := state.LoadLaneMoves(dir); err != nil || !left.Unsettled() || t.loop.BB == nil || t.loop.BB.Model == "" {
+		if left, err := state.LoadLaneMoves(dir); err != nil || !left.Unsettled() && !left.ForPerson() || t.loop.BB == nil || t.loop.BB.Model == "" {
 			return
 		}
 		configured = &config.Fallbacks{}
@@ -151,16 +152,18 @@ func (t *tick) moveLanes(a adapter.Adapter, agent config.Agent, obs decide.Obser
 	m.steps, m.spent = t.laneSteps(configured, t.res.Target, obs, summary)
 	m.spent = m.spent.With(mover.SessionLimits(), t.now)
 	due := make([]string, 0, len(ids))
+	unread := func(l state.LaneMove) bool { return l.Stays == decide.LaneStayUnread }
 	for h := range ids {
 		l := rec.Lanes[h]
-		if l.Unsettled() || on && (l.LookedAt.IsZero() || t.now.Sub(l.LookedAt) >= t.loop.Errors.Backoff.Duration) {
+		rested := l.LookedAt.IsZero() || t.now.Sub(l.LookedAt) >= t.loop.Errors.Backoff.Duration
+		if l.Unsettled() && !unread(l) || (on || l.Unsettled()) && rested {
 			due = append(due, h)
 		}
 	}
 	sort.Slice(due, func(i, j int) bool {
 		x, y := rec.Lanes[due[i]], rec.Lanes[due[j]]
-		if x.Unsettled() != y.Unsettled() {
-			return x.Unsettled()
+		if a, b := x.Unsettled() && !unread(x), y.Unsettled() && !unread(y); a != b {
+			return a
 		}
 		if !x.LookedAt.Equal(y.LookedAt) {
 			return x.LookedAt.Before(y.LookedAt)
@@ -172,8 +175,8 @@ func (t *tick) moveLanes(a adapter.Adapter, agent config.Agent, obs decide.Obser
 		due = nil
 	}
 	due = due[:min(len(due), t.loop.BB.LanesPerCheck())]
-	for _, h := range due {
-		if t.left() < laneMoveMargin {
+	for _, l := range t.readLanes(m, due, ids) {
+		if t.left() < laneActMargin {
 			m.note.Waiting = "time"
 			break
 		}
@@ -181,14 +184,17 @@ func (t *tick) moveLanes(a adapter.Adapter, agent config.Agent, obs decide.Obser
 			m.note.Waiting = "control"
 			break
 		}
-		if _, tracked := rec.Lanes[h]; !tracked && len(rec.Lanes) >= state.MaxLaneMoves {
+		if _, tracked := rec.Lanes[l.hash]; !tracked && len(rec.Lanes) >= state.MaxLaneMoves {
 			t.warn("%d lanes are on record already, so another lane at a limit is not moved", state.MaxLaneMoves)
 			break
 		}
-		stays, goOn := t.moveLane(m, h, ids[h])
-		l := rec.Lanes[h]
-		l.Stays, l.LookedAt = stays, t.now
-		rec.Lanes[h] = l
+		stays, goOn := l.stays, true
+		if stays == "" {
+			stays, goOn = t.moveLane(m, l)
+		}
+		kept := rec.Lanes[l.hash]
+		kept.Stays, kept.LookedAt = stays, t.now
+		rec.Lanes[l.hash] = kept
 		if stays != "" {
 			m.note.Stays[string(stays)]++
 		}
@@ -198,6 +204,62 @@ func (t *tick) moveLanes(a adapter.Adapter, agent config.Agent, obs decide.Obser
 	}
 	if m.note.Moved+m.note.Failed+m.note.Unknown+len(m.note.Stays) > 0 || m.note.Waiting != "" {
 		t.res.LaneMoves = m.note
+	}
+}
+
+type laneRead struct {
+	hash, id string
+	session  adapter.LaneSession
+	parked   decide.ParkedLane
+	stays    decide.LaneStay
+}
+
+func (t *tick) readLanes(m *laneMoves, due []string, ids map[string]string) []laneRead {
+	var out []laneRead
+	for i, h := range due {
+		margin := laneMoveMargin
+		if i > 0 {
+			margin += laneTimeout
+		}
+		if t.left() < margin {
+			m.note.Waiting = "time"
+			break
+		}
+		if !t.lanesStillAllowed() {
+			m.note.Waiting = "control"
+			break
+		}
+		out = append(out, t.readLane(m, h, ids[h]))
+	}
+	return out
+}
+
+func (t *tick) readLane(m *laneMoves, hash, id string) laneRead {
+	r, l := laneRead{hash: hash, id: id}, m.rec.Lanes[hash]
+	if _, seen := m.rec.Seen[hash]; !seen && !l.Unsettled() && !l.ForPerson() {
+		r.stays = decide.LaneStayNotSeen
+		return r
+	}
+	ctx, cancel := context.WithTimeout(t.ctx, min(laneTimeout, t.left()))
+	defer cancel()
+	p, err := m.mover.ParkedLane(ctx, id)
+	if err != nil {
+		r.stays = decide.LaneStayUnread
+		return r
+	}
+	t.noteLimitedLane(id, p.Facts)
+	m.fold(t, p)
+	session, ok := m.mover.LaneSession(id)
+	if !ok {
+		r.stays = decide.LaneStayUnread
+	}
+	r.parked, r.session = p, session
+	return r
+}
+
+func (m *laneMoves) fold(t *tick, p decide.ParkedLane) {
+	if p.Options.Provider != "" && p.Options.Provider == t.loop.Provider {
+		m.spent = m.spent.With(p.Blocked, t.now)
 	}
 }
 
@@ -229,7 +291,7 @@ func (t *tick) followLanes(rec *state.LaneMoves, key []byte, obs decide.Observat
 				delete(l.Tried, step)
 			}
 		}
-		if gone(h) && len(l.Tried) == 0 && t.now.Sub(l.At) >= state.LaneTriedStepsFor {
+		if gone(h) && len(l.Tried) == 0 && t.now.Sub(l.At) >= state.LaneTriedStepsFor && t.now.Sub(l.LookedAt) >= state.LaneTriedStepsFor {
 			delete(rec.Lanes, h)
 			continue
 		}
@@ -240,7 +302,7 @@ func (t *tick) followLanes(rec *state.LaneMoves, key []byte, obs decide.Observat
 		if _, failed := errored[h]; !failed && listed[h] {
 			l.Stays = ""
 			if l.Unsettled() && working[h] {
-				l.Phase, l.On, l.Was, l.Left = state.LaneMoveNotSetBack, "", "", ""
+				l.Phase, l.On, l.Was, l.Left, l.Updating = state.LaneMoveNotSetBack, "", "", "", false
 				t.warn("a lane started working while its model was being changed; it is left as it is")
 			}
 		}
@@ -275,26 +337,11 @@ const (
 	laneUnread
 )
 
-func (t *tick) moveLane(m *laneMoves, hash, id string) (stays decide.LaneStay, goOn bool) {
-	l := m.rec.Lanes[hash]
-	if _, seen := m.rec.Seen[hash]; !seen && !l.Unsettled() {
-		return decide.LaneStayNotSeen, true
-	}
+func (t *tick) moveLane(m *laneMoves, r laneRead) (stays decide.LaneStay, goOn bool) {
+	id, p, l := r.id, r.parked, m.rec.Lanes[r.hash]
 	ctx, cancel := context.WithTimeout(t.ctx, min(laneTimeout, t.left()))
 	defer cancel()
-	p, err := m.mover.ParkedLane(ctx, id)
-	if err != nil {
-		return decide.LaneStayUnread, true
-	}
-	t.noteLimitedLane(id, p.Facts)
-	session, ok := m.mover.LaneSession(id)
-	if !ok {
-		return decide.LaneStayUnread, true
-	}
-	if p.Options.Provider != "" && p.Options.Provider == t.loop.Provider {
-		m.spent = m.spent.With(p.Blocked, t.now)
-	}
-	w := &laneMoving{t: t, m: m, hash: hash, id: id, ctx: ctx, session: session, move: l, seen: p}
+	w := &laneMoving{t: t, m: m, hash: r.hash, id: id, ctx: ctx, session: r.session, move: l, seen: p}
 	if l.Unsettled() {
 		return w.resume()
 	}
@@ -318,6 +365,9 @@ func (t *tick) moveLane(m *laneMoves, hash, id string) (stays decide.LaneStay, g
 			return why, true
 		}
 		return map[state.LaneMovePhase]decide.LaneStay{state.LaneMoveMoved: decide.LaneStayMoved, state.LaneMoveUnknown: decide.LaneStayUnknown, state.LaneMoveNotSetBack: decide.LaneStayNotSetBack}[l.Phase], true
+	}
+	if _, seen := m.rec.Seen[r.hash]; !seen {
+		return decide.LaneStayNotSeen, true
 	}
 	if why := decide.LaneStaysAtLimit(p, t.loop.Provider, t.now, t.loop.Errors.WaitIfResetWithin.Duration); why != "" {
 		return why, true
@@ -379,7 +429,7 @@ func (w *laneMoving) start() (decide.LaneStay, bool) {
 	}
 	tried[step.ID] = t.now
 	w.move = state.LaneMove{Phase: state.LaneMoveChanging, Turn: w.seen.Failure.Turn, Seq: seq, Step: step.ID, From: o.Model, To: step.Model, On: old.On, Was: old.Was,
-		Provider: o.Provider, Effort: o.Reasoning, Ceiling: decide.LaneEffort(o.Reasoning, step.Effort), Permission: o.Permission,
+		Provider: o.Provider, Effort: o.Reasoning, Ceiling: decide.LaneEffort(o.Reasoning, step.Effort), Permission: o.Permission, Shown: shownNow(o),
 		At: at, ResetsAt: w.seen.Facts.ResetsAt, Tried: tried, LookedAt: t.now}
 	if old.On != "" && old.On != o.Model {
 		w.move.On, w.move.Was = "", ""
@@ -390,8 +440,11 @@ func (w *laneMoving) start() (decide.LaneStay, bool) {
 	return w.change()
 }
 
+func shownNow(o decide.ThreadOptions) state.LaneOptions {
+	return state.LaneOptions{Model: o.Model, Effort: o.Reasoning}
+}
+
 func (w *laneMoving) resume() (decide.LaneStay, bool) {
-	l := w.move
 	switch w.guard(w.seen, w.expected()) {
 	case laneHeld:
 		return w.stopped(laneHeld)
@@ -400,24 +453,31 @@ func (w *laneMoving) resume() (decide.LaneStay, bool) {
 	case laneChanged:
 		return w.leave()
 	}
+	if !w.accept() {
+		return "", false
+	}
+	l := w.move
 	if l.Phase == state.LaneMoveUndoing || !w.stillWanted() {
 		return w.undo()
 	}
-	if w.seen.Options.Model == l.To {
+	if l.Shown.Model == l.To && !decide.EffortRaised(l.Ceiling, l.Shown.Effort) {
 		return w.tell()
 	}
 	return w.change()
 }
 
+func (w *laneMoving) accept() bool {
+	w.move.Shown, w.move.Updating = shownNow(w.seen.Options), false
+	return w.save()
+}
+
 func (w *laneMoving) stillWanted() bool {
 	t, l := w.t, w.move
-	if !state.SendReserved(t.loop.StateDir, l.Seq, t.savedSends) || w.m.spent.Covers(l.To) ||
-		decide.LaneLimitPasses(w.seen.Facts, t.now, t.loop.Errors.WaitIfResetWithin.Duration) != "" {
+	if !state.SendReserved(t.loop.StateDir, l.Seq, t.savedSends) || decide.LaneLimitPasses(w.seen.Facts, t.now, t.loop.Errors.WaitIfResetWithin.Duration) != "" {
 		return false
 	}
-	return slices.ContainsFunc(w.m.readySteps(t), func(s decide.LaneStep) bool {
-		return s.ID == l.Step && s.Model == l.To && s.MovesLanes && s.Ready && !decide.EffortRaised(decide.LaneEffort(l.Effort, s.Effort), firstEffort(l.Asked, l.Ceiling))
-	})
+	s, stands := decide.LaneStepStands(w.m.readySteps(t), l.From, l.Step, w.m.spent)
+	return stands && s.Model == l.To && !decide.EffortRaised(decide.LaneEffort(l.Effort, s.Effort), firstEffort(l.Asked, l.Ceiling))
 }
 
 func firstEffort(asked, ceiling string) string {
@@ -427,13 +487,25 @@ func firstEffort(asked, ceiling string) string {
 	return ceiling
 }
 
+func (w *laneMoving) options(o state.LaneOptions) decide.ThreadOptions {
+	return decide.ThreadOptions{Provider: w.move.Provider, Model: o.Model, Reasoning: o.Effort, Permission: w.move.Permission}
+}
+
+func (w *laneMoving) from() decide.ThreadOptions {
+	return w.options(state.LaneOptions{Model: w.move.From, Effort: w.move.Effort})
+}
+
+func (w *laneMoving) shown() decide.ThreadOptions { return w.options(w.move.Shown) }
+
 func (w *laneMoving) expected() []decide.ThreadOptions {
-	l := w.move
-	from := decide.ThreadOptions{Provider: l.Provider, Model: l.From, Reasoning: l.Effort, Permission: l.Permission}
-	if l.Asked == "" {
-		return []decide.ThreadOptions{from}
+	switch l := w.move; {
+	case !l.Updating:
+		return []decide.ThreadOptions{w.shown()}
+	case l.Phase == state.LaneMoveUndoing:
+		return []decide.ThreadOptions{w.shown(), w.from()}
+	default:
+		return []decide.ThreadOptions{w.shown(), w.options(state.LaneOptions{Model: l.To, Effort: l.Asked})}
 	}
-	return []decide.ThreadOptions{from, {Provider: l.Provider, Model: l.To, Reasoning: l.Asked, Permission: l.Permission}}
 }
 
 func sameLaneOptions(a, b decide.ThreadOptions) bool {
@@ -464,12 +536,18 @@ func (w *laneMoving) guard(p decide.ParkedLane, as []decide.ThreadOptions) laneG
 	return laneSame
 }
 
+func (w *laneMoving) check() laneGuard {
+	w.seen = w.m.mover.LaneNow(w.ctx, w.id, w.seen)
+	return w.guard(w.seen, []decide.ThreadOptions{w.shown()})
+}
+
 func (w *laneMoving) look() bool {
 	p, err := w.m.mover.ParkedLane(w.ctx, w.id)
 	if err != nil {
 		p = decide.ParkedLane{}
 	}
 	w.seen = p
+	w.m.fold(w.t, p)
 	return err == nil && p.Options.Read && p.Options.OptionsKnown
 }
 
@@ -498,15 +576,14 @@ func (w *laneMoving) stopped(g laneGuard) (decide.LaneStay, bool) {
 
 func (w *laneMoving) change() (decide.LaneStay, bool) {
 	l := &w.move
-	last := w.seen.Options
 	for i, level := range decide.EffortsDownFrom(l.Ceiling) {
-		if i == effortTries {
+		if i == effortTries || i > 0 && !w.stillWanted() {
 			break
 		}
-		if g := w.guard(w.seen, []decide.ThreadOptions{last}); g != laneSame {
+		if g := w.check(); g != laneSame {
 			return w.stopped(g)
 		}
-		if l.Asked, l.Left = level, ""; !w.save() {
+		if l.Asked, l.Updating, l.Left = level, true, ""; !w.save() {
 			return "", false
 		}
 		_ = w.session.SetModel(w.ctx, l.To, level)
@@ -514,28 +591,27 @@ func (w *laneMoving) change() (decide.LaneStay, bool) {
 			return w.stopped(laneUnread)
 		}
 		now := w.seen.Options
-		if now.Provider != l.Provider || now.Permission != l.Permission || now.Reasoning == "" || now.Model != l.To && !sameLaneOptions(now, last) {
-			return w.stopped(w.guard(w.seen, []decide.ThreadOptions{last}))
+		if now.Provider != l.Provider || now.Permission != l.Permission || now.Reasoning == "" || now.Model != l.To && !sameLaneOptions(now, w.shown()) {
+			return w.stopped(w.guard(w.seen, []decide.ThreadOptions{w.shown()}))
 		}
-		if last = now; now.Model == l.To && !decide.EffortRaised(l.Ceiling, now.Reasoning) {
-			if now.Reasoning != l.Asked {
-				if l.Asked = now.Reasoning; !w.save() {
-					return "", false
-				}
-			}
+		if !w.accept() {
+			return "", false
+		}
+		if now.Model == l.To && !decide.EffortRaised(l.Ceiling, now.Reasoning) {
+			l.Asked = now.Reasoning
 			return w.tell()
 		}
 	}
-	return w.undoFrom(last)
+	return w.undo()
 }
 
 func (w *laneMoving) tell() (decide.LaneStay, bool) {
 	t, l := w.t, &w.move
-	if g := w.guard(w.seen, w.expected()[1:]); g != laneSame {
-		return w.stopped(g)
-	}
-	if !state.SendReserved(t.loop.StateDir, l.Seq, t.savedSends) {
+	if !w.stillWanted() {
 		return w.undo()
+	}
+	if g := w.check(); g != laneSame {
+		return w.stopped(g)
 	}
 	l.Phase, l.Left = state.LaneMoveSending, ""
 	if !w.save() {
@@ -564,31 +640,29 @@ func (w *laneMoving) tell() (decide.LaneStay, bool) {
 	return decide.LaneStayUnknown, true
 }
 
-func (w *laneMoving) undo() (decide.LaneStay, bool) { return w.undoFrom(w.seen.Options) }
-
-func (w *laneMoving) undoFrom(last decide.ThreadOptions) (decide.LaneStay, bool) {
+func (w *laneMoving) undo() (decide.LaneStay, bool) {
 	l := &w.move
-	l.Phase, l.Undos, l.Left = state.LaneMoveUndoing, l.Undos+1, ""
-	if !w.save() {
-		return "", false
-	}
-	from := w.expected()[0]
-	if !sameLaneOptions(w.seen.Options, from) {
-		if l.Undos > effortTries {
+	l.Phase, l.Left = state.LaneMoveUndoing, ""
+	if !sameLaneOptions(w.shown(), w.from()) {
+		if l.Undos >= effortTries {
 			return w.leave()
 		}
-		if g := w.guard(w.seen, []decide.ThreadOptions{last}); g != laneSame {
+		if g := w.check(); g != laneSame {
 			return w.stopped(g)
+		}
+		if l.Undos, l.Updating = l.Undos+1, true; !w.save() {
+			return "", false
 		}
 		_ = w.session.SetModel(w.ctx, l.From, l.Effort)
 		if !w.look() {
 			return w.stopped(laneUnread)
 		}
-		if !sameLaneOptions(w.seen.Options, from) {
+		if !sameLaneOptions(w.seen.Options, w.from()) {
 			return w.leave()
 		}
+		l.Shown = shownNow(w.seen.Options)
 	}
-	l.Phase = state.LaneMoveFailed
+	l.Phase, l.Updating = state.LaneMoveFailed, false
 	w.keep()
 	w.m.note.Failed++
 	w.t.warn("a lane at a limit was not moved to step %s; it has its own model again and was told nothing", l.Step)
@@ -596,13 +670,14 @@ func (w *laneMoving) undoFrom(last decide.ThreadOptions) (decide.LaneStay, bool)
 }
 
 func (w *laneMoving) leave() (decide.LaneStay, bool) {
-	if w.seen.Options.Read && sameLaneOptions(w.seen.Options, w.expected()[0]) {
-		w.move.Phase, w.move.Left = state.LaneMoveFailed, ""
+	ours := slices.ContainsFunc(w.expected(), func(o decide.ThreadOptions) bool { return sameLaneOptions(o, w.from()) })
+	if ours && w.seen.Options.Read && sameLaneOptions(w.seen.Options, w.from()) {
+		w.move.Phase, w.move.Shown, w.move.Updating, w.move.Left = state.LaneMoveFailed, shownNow(w.from()), false, ""
 		w.keep()
 		w.m.note.Failed++
 		return decide.LaneStayBusy, true
 	}
-	w.move.Phase, w.move.On, w.move.Was = state.LaneMoveNotSetBack, "", ""
+	w.move.Phase, w.move.On, w.move.Was, w.move.Updating = state.LaneMoveNotSetBack, "", "", false
 	w.leftOn()
 	w.m.note.Failed++
 	w.t.warn("something else changed on a lane while its model was being changed; it is left as it is and not told to continue")

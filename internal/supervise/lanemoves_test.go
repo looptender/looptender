@@ -42,7 +42,8 @@ type bbLane struct {
 	model, effort, permission    string
 	queued, background           int
 	pending, unreadable, silent  bool
-	unlogged                     bool
+	unlogged, nolog              bool
+	failed                       int
 	ownRetry                     bool
 	events                       []string
 	requests                     int
@@ -73,7 +74,7 @@ func (l *bbLane) start(at time.Time, model, effort string) {
 func (l *bbLane) fail(at time.Time, kind string) {
 	l.log(at, "provider/error", `{"providerThreadId":"p1","willRetry":false,"errorInfo":{`+kind+`}}`)
 	l.log(at, "turn/completed", `{"providerThreadId":"p1","status":"failed"}`)
-	l.status = "error"
+	l.status, l.failed = "error", l.requests
 }
 
 type blockedWindow struct {
@@ -161,6 +162,9 @@ func (b *fakeBB) answer(stdin string, args []string) ([]byte, error) {
 	case "show":
 		return l.show()
 	case "log":
+		if l.nolog {
+			return nil, errors.New("example")
+		}
 		after, _ := strconv.Atoi(flag("--after-seq"))
 		return []byte("[" + strings.Join(l.events[min(after, len(l.events)):], ",") + "]"), nil
 	case "update":
@@ -220,8 +224,8 @@ func (l *bbLane) show() ([]byte, error) {
 	if l.provider != "" {
 		thread["providerId"] = l.provider
 	}
-	if l.ownRetry {
-		thread["failedTurn"] = map[string]any{"turnRequestId": "creq_example1", "inputAccepted": true, "retryQueued": true}
+	if l.failed > 0 && l.status == "error" {
+		thread["failedTurn"] = map[string]any{"turnRequestId": fmt.Sprintf("creq_example%d", l.failed), "inputAccepted": true, "retryQueued": l.ownRetry}
 	}
 	return json.Marshal(map[string]any{"thread": thread, "executionOptions": options})
 }
@@ -617,6 +621,244 @@ func TestAMoveHeldByAStopIsFinishedOrUndoneWhenThePersonLiftsIt(t *testing.T) {
 			}
 			if used := w.sends(t) - before; used != 1 || w.dayMoves(t) != 1 {
 				t.Fatalf("%d sends and %d moves counted, want one of each", used, w.dayMoves(t))
+			}
+		})
+	}
+}
+
+func TestAChangeByAPersonDuringAPauseHoldsTheLaneForThisFailedTurn(t *testing.T) {
+	for name, edit := range map[string]func(*bbLane){
+		"the model and effort it had before": func(l *bbLane) { l.model, l.effort = laneLarge, "medium" },
+		"the model before, another effort":   func(l *bbLane) { l.model, l.effort = laneLarge, "low" },
+		"the new model, another effort":      func(l *bbLane) { l.effort = "low" },
+		"another model":                      func(l *bbLane) { l.model = laneTiny },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newBBWorld(t, "thr_lane")
+			l := w.lane("thr_lane")
+			w.bb.onUpdate = func(*bbLane) { control.Update(w.dir, func(f *control.File) { f.Paused = true }) }
+			w.tick(t, t0)
+			w.bb.onUpdate = nil
+			edit(l)
+			chosen := *l
+			control.Update(w.dir, func(f *control.File) { f.Paused = false })
+			w.ticks(t, t0.Add(2*time.Minute), 11*time.Minute, 6)
+			if len(l.set) != 1 || len(l.sent) != 0 || l.model != chosen.model || l.effort != chosen.effort {
+				t.Fatalf("%+v %v", l, w.saved(t))
+			}
+			if w.record(t, "thr_lane", "phase") != "not_set_back" || w.record(t, "thr_lane", "left") != chosen.model {
+				t.Fatalf("%v", w.saved(t))
+			}
+		})
+	}
+}
+
+func TestAChangeWhileTheLogIsReadStopsTheNextStep(t *testing.T) {
+	changes := map[string]func(*testing.T, *bbWorld, *bbLane){
+		"another model":       func(_ *testing.T, _ *bbWorld, l *bbLane) { l.model = "example-chosen" },
+		"another effort":      func(_ *testing.T, _ *bbWorld, l *bbLane) { l.effort = "xhigh" },
+		"another permission":  func(_ *testing.T, _ *bbWorld, l *bbLane) { l.permission = "full" },
+		"BB queued its retry": func(_ *testing.T, _ *bbWorld, l *bbLane) { l.queued, l.ownRetry = 1, true },
+		"a queued message":    func(_ *testing.T, _ *bbWorld, l *bbLane) { l.queued = 1 },
+		"a background agent":  func(_ *testing.T, _ *bbWorld, l *bbLane) { l.background = 1 },
+		"it asks a person":    func(_ *testing.T, _ *bbWorld, l *bbLane) { l.pending = true },
+		"a turn runs":         func(_ *testing.T, w *bbWorld, l *bbLane) { l.start(w.bb.now, l.model, l.effort) },
+		"another turn failed": func(_ *testing.T, w *bbWorld, l *bbLane) {
+			l.start(w.bb.now, l.model, l.effort)
+			l.fail(w.bb.now, unknownError)
+		},
+		"another parent": func(_ *testing.T, _ *bbWorld, l *bbLane) { l.parent = "thr_other" },
+		"another loop":   func(t *testing.T, w *bbWorld, l *bbLane) { otherLoopSupervises(t, w.world, l.id) },
+		"a pause": func(_ *testing.T, w *bbWorld, _ *bbLane) {
+			control.Update(w.dir, func(f *control.File) { f.Paused = true })
+		},
+	}
+	for name, change := range changes {
+		for _, point := range []string{"before the first change", "before the message", "before the step back"} {
+			t.Run(name+" "+point, func(t *testing.T) {
+				w := newBBWorld(t, "thr_lane")
+				l, at := w.lane("thr_lane"), t0
+				if point == "before the step back" {
+					w.bb.onUpdate = func(*bbLane) { control.Update(w.dir, func(f *control.File) { f.Paused = true }) }
+					w.tick(t, t0)
+					w.bb.onUpdate = nil
+					w.cfg.FallbackSet.Candidates[0].BB.Lanes = ""
+					control.Update(w.dir, func(f *control.File) { f.Paused = false })
+					at = t0.Add(time.Minute)
+				}
+				changed, sets, want := false, 0, bbLane{}
+				w.bb.after = func(args []string) {
+					if changed || args[1] != "log" || args[2] != l.id || point == "before the message" && len(l.set) == 0 {
+						return
+					}
+					changed, sets = true, len(l.set)
+					change(t, w, l)
+					want = *l
+				}
+				w.tick(t, at)
+				if !changed {
+					t.Fatal("the log was not read")
+				}
+				for i := range 4 {
+					if len(l.set) != sets || len(l.sent) != 0 || l.model != want.model || l.effort != want.effort || l.permission != want.permission {
+						t.Fatalf("check %d: %+v, was %+v; %v", i, l, want, w.saved(t))
+					}
+					w.tick(t, at.Add(time.Duration(i+1)*11*time.Minute))
+				}
+			})
+		}
+	}
+}
+
+func TestALimitOnTheWholeLoginStopsEveryLaneOfTheCheck(t *testing.T) {
+	ids := laneIDs(5)
+	weekly, shared := blockedWindow{"seven_day_example", t0.Add(48 * time.Hour)}, blockedWindow{"five_hour", t0.Add(2 * time.Hour)}
+	for _, reports := range ids {
+		w := workingBBWorld(t, ids...)
+		for _, id := range ids {
+			if id == reports {
+				w.lane(id).limited(t0.Add(-20*time.Minute), weekly, shared)
+			} else {
+				w.lane(id).limited(t0.Add(-20*time.Minute), weekly)
+			}
+		}
+		w.tick(t, t0)
+		for _, id := range ids {
+			w.untouched(t, reports+" reports it", id)
+		}
+	}
+	w := newBBWorld(t, ids...)
+	w.bb.onUpdate = func(l *bbLane) {
+		if len(l.set) == 1 {
+			l.blocked(w.bb.now, shared)
+		}
+	}
+	w.tick(t, t0)
+	sets := 0
+	for _, id := range ids {
+		l := w.lane(id)
+		sets += len(l.set)
+		if len(l.sent) != 0 || l.model != laneLarge || l.effort != "medium" {
+			t.Errorf("%+v", l)
+		}
+	}
+	if sets != 2 {
+		t.Fatalf("%d changes, want one and its step back: %v", sets, w.saved(t))
+	}
+}
+
+func TestALimitOnTheNewModelSeenAfterTheChangeSetsTheLaneBack(t *testing.T) {
+	w := workingBBWorld(t, "thr_lane")
+	w.steps(t, "claude-opus-example", laneStepAt("other", "claude-sonnet-example", "high"))
+	l := w.lane("thr_lane")
+	l.model = "claude-opus-example"
+	l.limited(t0.Add(-20*time.Minute), blockedWindow{"seven_day_opus", t0.Add(48 * time.Hour)})
+	w.bb.onUpdate = func(l *bbLane) {
+		if len(l.set) == 1 {
+			l.blocked(w.bb.now, blockedWindow{"seven_day_opus", t0.Add(48 * time.Hour)}, blockedWindow{"seven_day_sonnet", t0.Add(48 * time.Hour)})
+		}
+	}
+	w.ticks(t, t0, 11*time.Minute, 3)
+	if len(l.sent) != 0 || len(l.set) != 2 || l.model != "claude-opus-example" || l.effort != "medium" {
+		t.Fatalf("%+v %v", l, w.saved(t))
+	}
+}
+
+func TestASavedStepMustStillComeNextInTheListAsItIsNow(t *testing.T) {
+	for name, c := range map[string]struct {
+		edit func(*bbWorld)
+		sent int
+	}{
+		"the list is the same": {func(*bbWorld) {}, 1},
+		"the step now comes before the lane's own": {func(w *bbWorld) {
+			slices.Reverse(w.cfg.FallbackSet.Candidates)
+		}, 0},
+		"the lane's own step was taken off": {func(w *bbWorld) {
+			w.cfg.FallbackSet.Candidates = w.cfg.FallbackSet.Candidates[1:]
+		}, 0},
+		"both are in one group now": {func(w *bbWorld) {
+			w.cfg.FallbackSet.Candidates[0].Group, w.cfg.FallbackSet.Candidates[1].Group = "example-shared", "example-shared"
+		}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := workingBBWorld(t, "thr_lane")
+			l := w.lane("thr_lane")
+			l.model = laneSmall
+			l.limited(t0.Add(-20*time.Minute), blockedWindow{"seven_day_example", t0.Add(48 * time.Hour)})
+			w.bb.onUpdate = func(*bbLane) { control.Update(w.dir, func(f *control.File) { f.Paused = true }) }
+			w.tick(t, t0)
+			if l.model != laneTiny || len(l.sent) != 0 {
+				t.Fatalf("while paused: %+v %v", l, w.saved(t))
+			}
+			w.bb.onUpdate = nil
+			c.edit(w)
+			control.Update(w.dir, func(f *control.File) { f.Paused = false })
+			w.tick(t, t0.Add(2*time.Minute))
+			model, effort := laneSmall, "medium"
+			if c.sent == 1 {
+				model, effort = laneTiny, "low"
+			}
+			if len(l.sent) != c.sent || l.model != model || l.effort != effort {
+				t.Fatalf("%+v %v", l, w.saved(t))
+			}
+		})
+	}
+}
+
+func TestAnUncertainMessageStaysOnRecordWhileTheLaneIsMissing(t *testing.T) {
+	w := newBBWorld(t, "thr_lane")
+	l := w.lane("thr_lane")
+	l.tellErr = errors.New("example")
+	w.tick(t, t0)
+	l.parent = "thr_other"
+	w.tick(t, t0.Add(11*time.Minute))
+	l.parent, l.tellErr = "thr_primary", nil
+	w.ticks(t, t0.Add(22*time.Minute), 11*time.Minute, 3)
+	if len(l.sent) != 1 || len(l.set) != 1 || w.record(t, "thr_lane", "phase") != "unknown" || w.record(t, "thr_lane", "stays") != "unknown_outcome" {
+		t.Fatalf("%+v %v", l, w.saved(t))
+	}
+	l.parent = "thr_other"
+	w.tick(t, t0.Add(24*time.Hour+30*time.Minute))
+	if w.record(t, "thr_lane", "phase") != "unknown" {
+		t.Fatalf("one listing without it ended the record: %v", w.saved(t))
+	}
+}
+
+func TestAMoveThatCannotBeReadLeavesTurnsForOtherLanes(t *testing.T) {
+	for _, c := range []struct {
+		every         time.Duration
+		checks, reads int
+	}{{time.Minute, 9, 1}, {11 * time.Minute, 2, 1}, {11 * time.Minute, 3, 2}} {
+		t.Run(fmt.Sprintf("%d checks, one each %s", c.checks, c.every), func(t *testing.T) {
+			ids := []string{"thr_first", "thr_second"}
+			w := newBBWorld(t, ids...)
+			w.cfg.Loop.Agent.BB.Children = &config.BBChildren{MaxPerCheck: 1}
+			w.bb.onUpdate = func(*bbLane) { control.Update(w.dir, func(f *control.File) { f.Paused = true }) }
+			w.tick(t, t0)
+			w.bb.onUpdate = nil
+			control.Update(w.dir, func(f *control.File) { f.Paused = false })
+			stuck, other := w.lane(ids[0]), w.lane(ids[1])
+			if len(stuck.set) == 0 {
+				stuck, other = other, stuck
+			}
+			stuck.nolog = true
+			reads := 0
+			w.bb.before = func(args []string) {
+				if args[1] == "log" && args[2] == stuck.id {
+					reads++
+				}
+			}
+			w.ticks(t, t0.Add(time.Minute), c.every, c.checks)
+			if len(other.sent) != 1 || len(stuck.set) != 1 || len(stuck.sent) != 0 {
+				t.Fatalf("stuck %+v, other %+v, %v", stuck, other, w.saved(t))
+			}
+			if reads != c.reads || w.record(t, stuck.id, "stays") != "unread" || w.record(t, stuck.id, "phase") != "changing" {
+				t.Fatalf("read %d times, want %d; %v", reads, c.reads, w.saved(t))
+			}
+			stuck.nolog = false
+			w.ticks(t, t0.Add(time.Minute+time.Duration(c.checks)*c.every+11*time.Minute), time.Minute, 2)
+			if len(stuck.sent) != 1 || len(stuck.set) != 1 || stuck.model != laneSmall {
+				t.Fatalf("read again: %+v %v", stuck, w.saved(t))
 			}
 		})
 	}
