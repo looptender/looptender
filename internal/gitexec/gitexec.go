@@ -80,33 +80,4 @@ func ProgressEnv(base []string) []string {
 	return append(append([]string(nil), base...), readOnlyEnv()...)
 }
 
-func ListFilters() []string {
-	return []string{"config", "--name-only", "-z", "--get-regexp", `^filter\.`}
-}
-
-func NoFilters(err error) bool {
-	var exit *exec.ExitError
-	return errors.As(err, &exit) && exit.ExitCode() == 1
-}
-
 var errFilterName = errors.New("a content filter has a name this build cannot turn off")
-
-func FiltersOff(listing string) ([]string, error) {
-	var off []string
-	seen := map[string]bool{}
-	for _, key := range strings.Split(listing, "\x00") {
-		first, last := strings.Index(key, "."), strings.LastIndex(key, ".")
-		if first < 0 || first == last {
-			continue
-		}
-		filter := key[:last]
-		if strings.ContainsAny(filter, "=\n") {
-			return nil, errFilterName
-		}
-		if !seen[filter] {
-			seen[filter] = true
-			off = append(off, "-c", filter+".clean=", "-c", filter+".smudge=", "-c", filter+".process=", "-c", filter+".required=false")
-		}
-	}
-	return off, nil
-}

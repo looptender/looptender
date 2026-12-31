@@ -461,6 +461,7 @@ func doctor(e env, args []string, run doctorRun) int {
 	doctorAgentPending(&r, cfg.Loop.StateDir, st.LastCheck)
 	doctorReportChannel(&r, cfg.Loop.Report)
 	doctorUnreadWorktrees(&r, cfg.Loop)
+	doctorAgentReach(e.ctx, &r, cfg)
 	doctorDaemonClaims(&r, st, stateErr == nil, d)
 	held := loopHeld(ctl, ctlErr != nil)
 	if r.Archived != nil {
