@@ -70,20 +70,20 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "looptender v0.5.0 archive, Go 1.26.11; v0.6.0 at 2592a2ef, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI covers ACLs, snapshots, runners, conformance, and selected takeover scenarios; daemon upgrade/rollback, native archive smoke, and live walkthrough unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. A weekly workflow for it was added on 2026-12-25 and passed when started from a temporary branch; it is not a required check, and its schedule has not fired yet."
+      "verificationBoundary": "Scoped Windows CI covers ACLs, snapshots, runners, conformance, and selected takeover scenarios; daemon upgrade/rollback, native archive smoke, and live walkthrough unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. The weekly workflow first ran on its schedule on 2026-12-27, on main at b3c58ddd0 (5,760 passed, 283 skipped, 0 failed); it is not a required check."
     },
     {
       "id": "linux-arm64",
       "name": "Linux arm64",
       "tier": "tier-2",
       "ciCoverage": "Weekly and by hand, not on pull requests: the Linux ARM workflow (ubuntu-24.04-arm) runs every Go package without the race detector, the full scenario suite, and the three release smoke scripts on the linux/arm64 archive it builds",
-      "installAndService": "The archive built by scripts/build-release.sh ran the setup, memory package and recovery smoke scripts in ubuntu-24.04-arm CI; deb/rpm/script install unverified. One systemd user service survived a restart of a Debian 12 guest on one Mac (2026-12-23, stand-in agent)",
+      "installAndService": "The archive built by scripts/build-release.sh ran the setup, memory package and recovery smoke scripts in ubuntu-24.04-arm CI; deb/rpm/script install unverified. One systemd user service survived a restart of a Debian 12 guest on one Mac (2026-12-23, stand-in agent). On 2026-12-30 the published v0.6.0 archive ran as a systemd user service in Debian 12 smolvm machines on one Mac, with a stand-in agent, across machine stops and starts, a move to a main build and a return to v0.6.0 by hand (docs/smolvm-inside.md)",
       "lastLiveRunDate": "",
       "liveEvidenceLink": "",
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
-      "versionsTested": "main at 4d8873e7a plus the workflow, Go 1.27.5, ubuntu-24.04-arm CI",
-      "verificationBoundary": "One passing hosted run (2026-12-24, Actions run 51611609070) with stand-ins only. No race detector, BB plugin contract fixtures or rollback check on ARM, and no pull request gate. The published v0.6.0 archive, service/reboot on a Linux device, and any live provider run are unverified."
+      "versionsTested": "main at 4d8873e7a plus the workflow, and main at b3c58ddd0, Go 1.27.5, ubuntu-24.04-arm CI; v0.6.0 linux_arm64 archive in a smolvm 1.46.4 machine",
+      "verificationBoundary": "Hosted runs passed on 2026-12-24 (Actions run 51611609070) and, on the weekly schedule, on 2026-12-27 (run 52088089277), with stand-ins only. No race detector, BB plugin contract fixtures or rollback check on ARM, and no pull request gate. Service/reboot on a Linux device and any live provider run are unverified."
     },
     {
       "id": "container",
@@ -350,7 +350,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "v0.6.0 at 2592a2ef, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI covers transfer, takeover scenarios without Unix hooks, and state/control replacement; Windows service backend, archive smoke and live BB run unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. A weekly workflow for it was added on 2026-12-25 and passed when started from a temporary branch; it is not a required check, and its schedule has not fired yet."
+      "verificationBoundary": "Scoped Windows CI covers transfer, takeover scenarios without Unix hooks, and state/control replacement; Windows service backend, archive smoke and live BB run unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. The weekly workflow first ran on its schedule on 2026-12-27, on main at b3c58ddd0 (5,760 passed, 283 skipped, 0 failed); it is not a required check."
     },
     {
       "platformId": "windows-11-x64",
@@ -362,7 +362,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "v0.6.0 at 2592a2ef, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI covers transfer, takeover scenarios without Unix hooks, and state/control replacement; Windows service backend, archive smoke and live BB run unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. A weekly workflow for it was added on 2026-12-25 and passed when started from a temporary branch; it is not a required check, and its schedule has not fired yet."
+      "verificationBoundary": "Scoped Windows CI covers transfer, takeover scenarios without Unix hooks, and state/control replacement; Windows service backend, archive smoke and live BB run unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. The weekly workflow first ran on its schedule on 2026-12-27, on main at b3c58ddd0 (5,760 passed, 283 skipped, 0 failed); it is not a required check."
     },
     {
       "platformId": "windows-11-x64",
@@ -374,7 +374,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "v0.6.0 at 2592a2ef, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI runs native headless runner lifecycle, owned cancellation, and conformance fixtures; Windows service backend, archive smoke and live run unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. A weekly workflow for it was added on 2026-12-25 and passed when started from a temporary branch; it is not a required check, and its schedule has not fired yet."
+      "verificationBoundary": "Scoped Windows CI runs native headless runner lifecycle, owned cancellation, and conformance fixtures; Windows service backend, archive smoke and live run unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. The weekly workflow first ran on its schedule on 2026-12-27, on main at b3c58ddd0 (5,760 passed, 283 skipped, 0 failed); it is not a required check."
     },
     {
       "platformId": "windows-11-x64",
@@ -386,7 +386,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "v0.6.0 at 2592a2ef, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI runs native headless runner lifecycle, owned cancellation, and conformance fixtures; Windows service backend, archive smoke and live run unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. A weekly workflow for it was added on 2026-12-25 and passed when started from a temporary branch; it is not a required check, and its schedule has not fired yet."
+      "verificationBoundary": "Scoped Windows CI runs native headless runner lifecycle, owned cancellation, and conformance fixtures; Windows service backend, archive smoke and live run unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. The weekly workflow first ran on its schedule on 2026-12-27, on main at b3c58ddd0 (5,760 passed, 283 skipped, 0 failed); it is not a required check."
     },
     {
       "platformId": "windows-11-x64",
@@ -398,7 +398,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "v0.6.0 at 2592a2ef, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI runs Cursor admission lock, guided setup, doctor, and recovery fixtures; archive smoke and live Cursor/Grok Build run on Windows unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. A weekly workflow for it was added on 2026-12-25 and passed when started from a temporary branch; it is not a required check, and its schedule has not fired yet."
+      "verificationBoundary": "Scoped Windows CI runs Cursor admission lock, guided setup, doctor, and recovery fixtures; archive smoke and live Cursor/Grok Build run on Windows unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. The weekly workflow first ran on its schedule on 2026-12-27, on main at b3c58ddd0 (5,760 passed, 283 skipped, 0 failed); it is not a required check."
     },
     {
       "platformId": "windows-11-x64",
@@ -410,7 +410,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "v0.6.0 at 2592a2ef, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI runs Antigravity turn snapshot, detached runner, and conformance fixtures; installed agy CLI and live run on Windows unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. A weekly workflow for it was added on 2026-12-25 and passed when started from a temporary branch; it is not a required check, and its schedule has not fired yet."
+      "verificationBoundary": "Scoped Windows CI runs Antigravity turn snapshot, detached runner, and conformance fixtures; installed agy CLI and live run on Windows unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. The weekly workflow first ran on its schedule on 2026-12-27, on main at b3c58ddd0 (5,760 passed, 283 skipped, 0 failed); it is not a required check."
     },
     {
       "platformId": "windows-11-x64",
@@ -422,7 +422,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "v0.6.0 at 2592a2ef, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI runs runner and adapter conformance fixtures; archive smoke and live ACP run unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. A weekly workflow for it was added on 2026-12-25 and passed when started from a temporary branch; it is not a required check, and its schedule has not fired yet."
+      "verificationBoundary": "Scoped Windows CI runs runner and adapter conformance fixtures; archive smoke and live ACP run unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. The weekly workflow first ran on its schedule on 2026-12-27, on main at b3c58ddd0 (5,760 passed, 283 skipped, 0 failed); it is not a required check."
     },
     {
       "platformId": "windows-11-x64",
@@ -434,7 +434,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "v0.6.0 at 2592a2ef, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI runs process delivery history and detached background startup fixtures; archive smoke and live run unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. A weekly workflow for it was added on 2026-12-25 and passed when started from a temporary branch; it is not a required check, and its schedule has not fired yet."
+      "verificationBoundary": "Scoped Windows CI runs process delivery history and detached background startup fixtures; archive smoke and live run unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. The weekly workflow first ran on its schedule on 2026-12-27, on main at b3c58ddd0 (5,760 passed, 283 skipped, 0 failed); it is not a required check."
     },
     {
       "platformId": "windows-11-x64",
@@ -446,7 +446,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "v0.6.0 at 2592a2ef, Go 1.27.5, windows-2022 scoped CI; sessionpipe 0.22.1 (pinned program check)",
-      "verificationBoundary": "Scoped Windows CI runs Sessionpipe report gate, explicit resume, and ACL diagnostic fixtures. A separate workflow runs the pinned sessionpipe 0.22.1 program in a scratch home on windows-2022: fictional hook events through its tier-0 file sink to the reader, doctor against its own output, and a wake refused with no service. Live observed session and delivered wake on Windows unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. A weekly workflow for it was added on 2026-12-25 and passed when started from a temporary branch; it is not a required check, and its schedule has not fired yet."
+      "verificationBoundary": "Scoped Windows CI runs Sessionpipe report gate, explicit resume, and ACL diagnostic fixtures, and the reader's whole fixture package under the race detector (fixture event files and a stand-in sessionpipe command). A separate workflow runs the pinned sessionpipe 0.22.1 program in a scratch home on windows-2022: fictional hook events through its tier-0 file sink to the reader, doctor against its own output, and a wake refused with no service. Live observed session and delivered wake on Windows unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. The weekly workflow first ran on its schedule on 2026-12-27, on main at b3c58ddd0 (5,760 passed, 283 skipped, 0 failed); it is not a required check."
     },
     {
       "platformId": "windows-11-x64",
@@ -458,7 +458,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "v0.6.0 at 2592a2ef, Go 1.27.5, windows-2022 scoped CI",
-      "verificationBoundary": "Scoped Windows CI runs shared runner and conformance fixtures; Unix-only definition shell fixtures and live run unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. A weekly workflow for it was added on 2026-12-25 and passed when started from a temporary branch; it is not a required check, and its schedule has not fired yet."
+      "verificationBoundary": "Scoped Windows CI runs shared runner and conformance fixtures; Unix-only definition shell fixtures and live run unrun. The full Go suite passed on hosted Windows Server 2022 at 257f2aa68 (2026-12-24: 5,719 passed, 284 skipped, 0 failed) with stand-ins. The weekly workflow first ran on its schedule on 2026-12-27, on main at b3c58ddd0 (5,760 passed, 283 skipped, 0 failed); it is not a required check."
     },
     {
       "platformId": "linux-arm64",
