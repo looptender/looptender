@@ -236,7 +236,11 @@ lines of the one configured session and, of those, only these:
   protocol, type, time, tier, harness name, session id and sequence, and the
   data keys `reason`, `kind`, `attention_id`, `background` and `turn_id`. Each
   value must be one of the protocol's words or an id of its character set.
-  Turn and attention ids are kept only as a short digest, never as written.
+  A turn or attention id is any printable characters without a space, at most
+  128 (from v0.7.0; before, only letters, digits and `. _ : -`, which skipped
+  Devin's permission requests, whose ids hold a `#`). An id with a space or a
+  character outside ASCII is still skipped. Turn and attention ids are kept
+  only as a short digest, never as written.
   The session's title (by default the first prompt, cut short), folder,
   repository, branch, model, account and every other key are never decoded,
   stored, logged or shown. Unknown and extension event types are ignored.
@@ -571,6 +575,11 @@ CI and on request anywhere:
 
 - its tier-0 file for one fictional Claude Code session reads as idle, working,
   waiting on a person, error and gone;
+- the same for Codex, Gemini CLI, Antigravity, Devin, Grok Build, Autopilot,
+  Cursor, Copilot CLI and OpenCode, with hook payloads
+  [shaped as sessionpipe's own conformance fixtures](testing.md#harness-payloads-and-where-their-shapes-come-from),
+  as far as those fixtures go: Antigravity never reports a session's end, and
+  neither Antigravity nor Cursor has a fixture for waiting on a person;
 - a second fictional session whose hooks run with `SESSIONPIPE_ASKED_BY` naming
   the first carries `delegated_by` in that file and counts as
   [child work](#observed-children) while it works or waits on a person, and
@@ -592,9 +601,10 @@ with [`children: observed`](#observed-children). It does not use the added
 harnesses, the OTLP sink, the MCP door, skills, the Windows background service,
 or triggers that start a session from a receiver's notice or a clock.
 
-The check starts no agent and delivers no wake. Harnesses other than Claude
-Code, a child named by `parent_id`, a delivered wake, and sessionpipe's
-background service remain unverified.
+The check starts no agent and delivers no wake: the payloads are fictional and
+no harness itself runs. A live session of any harness but Claude Code, a child
+named by `parent_id`, a delivered wake, and sessionpipe's background service
+remain unverified.
 
 ### Not in this slice
 
@@ -923,7 +933,7 @@ BACK remains held, and this fictional evidence does not complete Sessionpipe acc
 | Acknowledgements | Only 202; accepted+duplicates exactly the sent event count, zero rejected, valid tier; duplicate acknowledgement accepted | Invalid/oversized/missing/rejected/mismatched responses remain unverified; no automatic resend or cursor advance. |
 | Restart / concurrency | Fresh CLI processes retain identity and sequences; private two-sequence reservation under nonwaiting delivery lock; separate nonwaiting report gate serializes sends/resume; rejected/corrupt state refuses send | Contention can lose a best-effort report. Default mode has no replay/outbox/indefinite retry or crash-before-POST recovery; pending mode adds only bounded explicit replay. Neither promises power-loss consistency. |
 | Evidence | Native macOS fictional Go receivers, race tests, optional built-core schema/data/privacy demo; [source-built GUI 0.8.12 fictional receiver/UI fixtures](#fictional-gui-receiverui-evidence-2026-11-27) with private inspected screenshots | Completion/stop declarations remain filtered from the board despite accepted receipts and direct-page visibility. [Current GUI issue drafts](sessionpipe-gui-issues.md) distinguish sender lifecycle correction from remaining reducer, board and control-copy gaps. No installed/live receiver, physical-phone/native-app/WebKit, notification repetition or full upstream conformance certification. |
-| IN | [Observed sessions](#observed-sessions): one session from a person-added tier-0 file sink, allowlisted types and words; [opt-in idle wakes](#waking-an-observed-session-opt-in) through `sessionpipe ask`; [the sessionpipe 0.22.1 program](#checked-against-the-real-program) run with fictional hook events on Linux and Windows | No error classes or usage (tier 1 only); no stop, nudge, re-prompt or takeover; observing checked live once, no wake delivered live yet. |
+| IN | [Observed sessions](#observed-sessions): one session from a person-added tier-0 file sink, allowlisted types and words; [opt-in idle wakes](#waking-an-observed-session-opt-in) through `sessionpipe ask`; [the sessionpipe 0.22.1 program](#checked-against-the-real-program) run with fictional hook events of ten harnesses on Linux and Windows | No error classes or usage (tier 1 only); no stop, nudge, re-prompt or takeover; observing checked live once, no wake delivered live yet. |
 | BACK | None exposed; #233 remains held | Explicit authorization is still held. Current signed harness controls and GUI plugins do not grant looptender hold authority; recheck upstream before any future proposal. |
 
 ## Repeatable local demo and upstream documentation preparation

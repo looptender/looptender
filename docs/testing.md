@@ -1855,7 +1855,7 @@ The primary-only Cursor runner (v0.2.0) has native subprocess fixtures for stdin
 
 Combined command fixtures additionally exercise active holds, completion while held, stop precedence, exact resumption after stop, unknown-error backoff and retry-budget exhaustion. Each invocation reloads config/control/state and reconstructs the adapter. The unexpected-crash fixture retains its own wrapper process handle through kill/wait, waits for the disposable child to exit, and resumes the initialized session after reconstruction; it never signals a PID from a file. These Go cases are command/adapter reconstruction checks. Separately, `scripts/smoke-recovery.py --include-cursor` drives a built binary through actual held-daemon SIGKILL/restart with a local Cursor executable, unknown partial-turn failure, exact session reuse after explicit resume, preserved controls/owner/send allowance and no notification replay. The source macOS/Linux CI smoke step runs this option; it does not install a service or call Cursor.
 
-Doctor fixtures feed fictional `status --format json` replies through the injected command runner: confirmed login, stored credentials without an identity, signed-out and partial states, contradictory or missing fields, error objects, the text form and failed commands. They check that no account detail reaches the report, that an environment credential or `--offline` skips the query, that an inspected version is `ok` and any other a warning, and that models, quota, workspace trust and permissions are always unavailable. Runner fixtures cover the unpublished connection and retry records (diagnostic category only, never success, identity or class), a connection-loss turn followed by an exact resume, and the rule that a fresh conversation needs exit code 1, an existing empty output file and a verified CLI version recorded when the failed turn started (other codes including 127, 130 and 143, whitespace-only output, other or unrecorded versions, and a CLI updated to a verified version after the turn all refuse). Command journeys drive a refusal before startup through real ticks to the hold and back, on a verified and on an unverified version. A command journey drives connection loss, backoff, a second loss and a self-reconnected success through real ticks. The built `doctor` was also run once against the installed CLI `2026.09.18-9a7762b` (version and status commands only); and one authorized [live walkthrough](cursor.md#live-walkthrough-c4) on that version observed first turn, exact resume and stop. The stand-ins are otherwise fictional, and the connection records were read in that version's source, not seen in a live outage.
+Doctor fixtures feed fictional `status --format json` replies through the injected command runner: confirmed login, stored credentials without an identity, signed-out and partial states, contradictory or missing fields, error objects, the text form and failed commands. They check that no account detail reaches the report, that an environment credential or `--offline` skips the query, that an inspected version is `ok` and any other a warning, and that models, quota, workspace trust and permissions are always unavailable. Runner fixtures cover the unpublished connection and retry records (diagnostic category only, never success, identity or class), a connection-loss turn followed by an exact resume, and the rule that a fresh conversation needs exit code 1, an existing empty output file and a verified CLI version recorded when the failed turn started (other codes including 127, 130 and 143, whitespace-only output, other or unrecorded versions, and a CLI updated to a verified version after the turn all refuse). Command journeys drive a refusal before startup through real ticks to the hold and back, on a verified and on an unverified version. A command journey drives connection loss, backoff, a second loss and a self-reconnected success through real ticks. The built `doctor` was also run once against the installed CLI `2026.09.18-9a7762b` (version and status commands only); and one authorized [live walkthrough](cursor.md#live-walkthrough-c4) on that version observed first turn, exact resume and stop. The stand-ins are otherwise fictional, and the connection records were read in that version's source, not seen in a live outage. They also show that the status command is not sent when `--version` answers with a `grok X.Y.Z` line (the Grok binary, which would read `status` as a prompt), with any other unrecognized text, or with a failure; only `--version` is run then.
 
 The Ubuntu suite includes these Go fixtures. Windows selects the Cursor command journeys, guided setup and idle-hold factory cases. The separate Python held-daemon smoke runs only on macOS/Linux, not Windows. Passing compilation or fake execution does not establish real provider behavior. A local read-only installed prompt-function check is recorded in [Cursor evidence](cursor.md#evidence-and-next-gates); no live two-turn, provider cancellation, permission, quota or outage acceptance has been run for this adapter.
 
@@ -2119,7 +2119,7 @@ Capability/documentation review covers README, configuration, adapter reference,
 
 ## Sessionpipe: the real program in a scratch home
 
-Four tests run the observed path against a real sessionpipe program instead of
+Five tests run the observed path against a real sessionpipe program instead of
 fixture files and a stand-in command. They are skipped unless
 `LOOPTENDER_SESSIONPIPE_PROGRAM` names a sessionpipe program:
 
@@ -2143,11 +2143,12 @@ never read or written. Node must be on `PATH`.
 | Test | What the real program does | What is checked |
 | --- | --- | --- |
 | [`TestRealProgramTierZeroFileReadsAsEachState`](../internal/adapter/sessionpipe/real_program_test.go) | Writes the tier-0 file for a start, a prompt, a permission notification, a stop, a second prompt, a failed stop and a session end | The reader reports idle, working, waiting on a person, idle, working, error of class unknown, then gone; its record keeps no folder, model, machine or prompt word |
+| [`TestRealProgramReadsEachHarnessItsFixturesCover`](../internal/adapter/sessionpipe/real_program_harness_test.go) | Writes the tier-0 file for one fictional session of each of nine more harnesses, from hook payloads in each harness's own shape | The reader reports each state in turn, per harness ([table below](#harness-payloads-and-where-their-shapes-come-from)); its record keeps no folder, model, machine or prompt word |
 | [`TestRealProgramRefusesAWakeWithNoService`](../internal/adapter/sessionpipe/real_program_test.go) | Answers `ask <harness>:<id> --quiet --text -` with no background service | The wake is recorded as refused with code `no_daemon`, and the next wake is held |
 | [`TestRealProgramAskedSessionCountsAsChildWork`](../internal/adapter/sessionpipe/real_program_test.go) | Writes `delegated_by` on every tier-0 event of a second session whose hooks run with `SESSIONPIPE_ASKED_BY` naming the observed one: a start, a prompt, a permission notification, a stop, a second prompt and a session end | With [`children: observed`](sessionpipe.md#observed-children) the reader counts 0, 1, 1, 0, 1, then 0 working children while the observed session stays idle; a reader without the key counts none from the same file; the record keeps neither session id as written |
 | [`TestDoctorReadsTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `--version`, `status --json`, `ask status` and `pool --json` | Doctor's version, hooks, sink, pool and send steps read them; the events file step changes once the first event is written; the program's version is the newest one the [tested-versions record](../internal/adapter/capability/tested_versions.go) names |
 
-A fifth test needs no program:
+A sixth test needs no program:
 [`TestSessionpipeProgramPinIsTheNewestInspectedVersion`](../internal/adapter/capability/tested_versions_test.go)
 requires the [lockfile](../internal/testsessionpipe/program/package-lock.json)
 to pin exactly the newest inspected version on record, with an integrity hash
@@ -2155,10 +2156,10 @@ and no other package.
 
 The [Sessionpipe program workflow](../.github/workflows/sessionpipe-program.yml)
 installs that pinned version from the lockfile with `npm ci --ignore-scripts`
-and runs the five tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
+and runs the six tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
 request or a push to `main` that changes the adapter, doctor's Sessionpipe
 checks, the tested-versions record, the helper or the workflow, and by hand. It
-is not a required check. A job fails unless all five tests pass by name, so a
+is not a required check. A job fails unless all six tests pass by name, so a
 skipped test cannot pass it. Each run also carries two controls that must fail:
 
 | Control | Why it must fail |
@@ -2202,7 +2203,50 @@ record. The record is not changed on a version the tests did not pass against.
 **Local run, 2026-12-30.** On macOS arm64 all three tests passed against the
 sessionpipe 0.22.1 npm package. Two controls were run by hand: with the reader's
 `turn.ended` case renamed, the state test failed at "between turns"; with the
-sink at tier 1, the state test and the doctor test failed.
+sink at tier 1, the state test and the doctor test failed. The harness test was
+added the same day and passed for all nine harnesses on macOS arm64; without
+the id change it failed at the `devin` case's permission request.
+
+<a id="harness-payloads-and-where-their-shapes-come-from"></a>
+
+### Harness payloads and where their shapes come from
+
+Each payload takes its event name and field names from one of sessionpipe's
+own conformance fixtures, at
+[`conformance/harness/`](https://github.com/spacesheep-dev/sessionpipe/tree/47350be6712a9ccfe7624dc81abe1609251d1217/conformance/harness)
+of the `v0.22.1` tag (`47350be`). Upstream recorded those fixtures from real
+hook payloads, so none of their values are copied: every id, path, prompt,
+model, message and version here is fictional. A failing step names the fixture
+its payload is shaped as.
+
+| Harness | Fixtures the payloads are shaped as | States read, in order |
+| --- | --- | --- |
+| `codex` | `session-start`, `user-prompt-submit`, `permission-request`, `stop`, `session-end` | idle, working, waiting on a person, idle, gone |
+| `gemini-cli` | `session-start`, `before-agent`, `notification` (permission), `after-agent`, `notification-2` (question), `session-end` | idle, working, waiting, idle, working, waiting, idle, gone |
+| `antigravity` | `pre-invocation`, `stop`, `stop-error` | working, idle, working, error |
+| `devin` | `session-start`, `user-prompt-submit`, `permission-request`, `stop`, `session-end` | idle, working, waiting, idle, gone |
+| `grok-build` | `session-start`, `user-prompt-submit`, `notification-permission`, `stop-cancelled-permission`, `stop`, `session-end` | idle, working, waiting, idle (interrupted), working, idle, gone |
+| `autopilot` | `session-start`, `user-prompt-submit`, `permission-request-bash`, `stop`, `stop-failure-error`, `session-end` | idle, working, waiting, idle, working, error, gone |
+| `cursor` | `session-start`, `before-submit-prompt`, `stop`, `stop-aborted`, `stop-error`, `session-end` | idle, working, idle, working, idle (interrupted), working, error, gone |
+| `copilot-cli` | `session-start`, `user-prompt-submitted`, `permission-request`, `agent-stop`, `error-occurred-fatal`, `session-end` | idle, working, waiting, idle, working, error, gone |
+| `opencode` | `session-created`, `session-prompt`, `permission-asked`, `permission-replied`, `session-execution-succeeded`, `session-execution-interrupted`, `session-execution-failed`, `session-deleted` | idle, working, waiting, working (cleared), idle, working, idle (interrupted), working, error, gone |
+
+What the run showed about the harnesses:
+
+- **Devin's permission requests were not read.** Devin's attention id is its
+  tool call id, which holds a `#`. The reader took only letters, digits and
+  `. _ : -` for an id, so the request was skipped and the session read as
+  working. Ids are now any printable characters without spaces, at most 128;
+  `TestAttentionAndTurnIdsAreOpaque` fails without that change, and so does
+  the `devin` case here.
+- **Antigravity has no session end and no attention fixture.** Its hooks never
+  say the conversation ended, so an Antigravity session never reads gone, and
+  nothing upstream shows it waiting on a person.
+- **Cursor has no attention fixture.** Nothing upstream shows a Cursor session
+  waiting on a person.
+- **Autopilot's session id is renamed.** Sessionpipe writes the `_` in
+  Autopilot's own session id as `.`. `sessionpipe.session` takes the id as
+  sessionpipe writes it, which is what `sessionpipe tail --tier 0 --json` shows.
 
 **Local run, 2026-12-30, observed children.** On macOS arm64 the three
 `TestRealProgram` tests passed against the sessionpipe 0.22.1 npm package. Two
@@ -2216,9 +2260,11 @@ from the hook payload, and the helper stands in for no such store, so that
 shape is tested only [from upstream's conformance fixture](sessionpipe.md#observed-children).
 A session that sessionpipe's service itself started for an ask: the variable is
 set by the test. A delivered wake, which needs a provider turn. A refusal other
-than `no_daemon`. Sessionpipe's background service, pool states other than off,
-a receiver, and any harness but Claude Code's hook payloads. The payloads are
-fictional and written for the test: a harness may send fields they lack. macOS
+than `no_daemon`. Sessionpipe's background service, pool states other than off
+and a receiver. The payloads are fictional and written for the test from the
+shapes above: a real harness may send fields or orders they lack, and no
+harness itself was run. Doctor and the child test are checked with Claude
+Code's hooks only. macOS
 is not in the workflow. This is not sessionpipe conformance certification.
 
 ## Sessionpipe observed sessions: first live run (2026-11-24)
