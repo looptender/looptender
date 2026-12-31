@@ -1,0 +1,190 @@
+package nativelane
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/decide"
+)
+
+func TestMoveCannotInheritLoginOrBilling(t *testing.T) {
+	for _, name := range []string{"ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CODEX_API_KEY", "OPENAI_BASE_URL"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			req := spawnRequest(t, dir, "docs")
+			if strings.HasPrefix(name, "CODEX") || strings.HasPrefix(name, "OPENAI") {
+				req.Agent = config.Agent{Adapter: "codex", Codex: &config.Codex{Sandbox: CodexLaneSandbox, Model: "first"}}
+			} else {
+				req.Agent.Claude.Model = "first"
+			}
+			if err := Enable(dir, 1, 2, RouteProvider(req.Agent)); err != nil {
+				t.Fatal(err)
+			}
+			req.MoveRoutes = &config.Fallbacks{Candidates: []config.Candidate{{ID: "next", Lanes: config.LanesSame, Agent: req.Agent}}}
+			t.Setenv(name, "fictional")
+			got, err := Spawn(context.Background(), req, (&fakeSpawn{}).deps(time.Now()))
+			if err != nil || got.MoveSettings != "" {
+				t.Fatal("saved move settings with an inherited override", err)
+			}
+		})
+	}
+	for _, name := range []string{"HOME", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"} {
+		t.Run("resume "+name, func(t *testing.T) {
+			_, l, a, r, now := moveFixture(t)
+			t.Setenv(name, t.TempDir())
+			if _, err := ReserveMove(l, a, r, config.LanesSame, now, 0); !errors.Is(err, ErrMoveHeld) {
+				t.Fatal("changed supervisor environment accepted", err)
+			}
+		})
+	}
+}
+
+func TestContradictoryMoveEvidence(t *testing.T) {
+	f, l, a, r, now := moveFixture(t)
+	p := filepath.Join(TurnDir(r.StateDir, l.ID), "stdout")
+	result := `{"type":"result","subtype":"error_during_execution","api_error_status":429,"is_error":true,"session_id":"` + l.SessionID + `"}`
+	for _, stream := range []string{
+		strings.Replace(result, `"api_error_status":429`, `"stop_reason":"refusal"`, 1) + "\n" + result,
+		strings.Replace(result, `"api_error_status":429,`, "", 1) + "\n" + `{"type":"other","api_error_status":429}`,
+		result + "\n" + result,
+	} {
+		if err := os.WriteFile(p, []byte(stream), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := save(r.StateDir, f); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReserveMove(l, a, r, config.LanesSame, now, 0); !errors.Is(err, ErrMoveHeld) {
+			t.Error("ambiguous reservation", err)
+		}
+		running := l
+		running.State, running.ErrorClass, running.Limit, running.SettledAt = Running, "", nil, nil
+		if got := readTurn(context.Background(), r.StateDir, running, func(string) (config.Agent, bool) { return a, true }); got.Limit != nil {
+			t.Error("ambiguous settlement")
+		}
+	}
+	st, err := runner.Dir(TurnDir(r.StateDir, l.ID)).Status()
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := `{"type":"thread.started","thread_id":"` + l.SessionID + `"}`
+	end := `{"type":"turn.failed","error":{"code":"usage_limit_reached"}}`
+	for _, stream := range []string{strings.Replace(start, "000001", "000002", 1) + "\n" + end + "\n" + start, end + "\n" + start, start + "\n" + `{"type":"error","code":"rate_limit_exceeded"}` + "\n" + end, start + "\n" + end + "\n" + end} {
+		st.Stdout = []byte(stream)
+		if turnLimit(st, "codex", l.SessionID) != nil {
+			t.Error("ambiguous Codex failure")
+		}
+	}
+}
+
+func TestMoveScopeFromUnlistedFamily(t *testing.T) {
+	_, l, a, r, _ := moveFixture(t)
+	a.Claude.Model = "example-iris-large"
+	path := filepath.Join(TurnDir(r.StateDir, l.ID), "stdout")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"seven_day_iris", "five_hour", "seven_day_other"} {
+		b := strings.Replace(string(raw), `"status":"rejected"`, `"status":" rejected ","rateLimitType":" `+key+` "`, 1)
+		if err := os.WriteFile(path, []byte(b), 0600); err != nil {
+			t.Fatal(err)
+		}
+		got := readTurn(context.Background(), r.StateDir, l, func(string) (config.Agent, bool) { return a, true })
+		if got.Limit == nil || got.Limit.AllModels != (key == "five_hour") || got.Limit.Covers("example-iris-small") != (key != "seven_day_other") {
+			t.Errorf("%s %+v", key, got.Limit)
+		}
+	}
+}
+
+func TestMoveRespectsExistingFinalRecord(t *testing.T) {
+	f, l, a, r, now := moveFixture(t)
+	recordFinished(context.Background(), r.StateDir, f, now)
+	if !RecordStatus(r.StateDir, l.ID).Written {
+		t.Fatal("missing final record")
+	}
+	if _, err := ReserveMove(l, a, r, config.LanesSame, now, 0); !errors.Is(err, ErrMoveHeld) {
+		t.Fatal("moved after final record", err)
+	}
+}
+
+func TestMoveArchivedResultRemainsWithFailedTurn(t *testing.T) {
+	for _, cancel := range []bool{true, false} {
+		_, l, a, r, now := moveFixture(t)
+		p := HandoffPath(r.StateDir, l.ID)
+		b := []byte(`{"assignment":"docs","assignmentRevision":1,"declaredBy":"docs","declaredAt":"2030-01-02T03:04:05Z","outcome":"complete","availability":"available","blocker":"none","evidenceRefs":["example/evidence.md"],"remainingRefs":[],"dependencyRefs":[],"nextOwner":"coordinator"}`)
+		if err := os.WriteFile(p, b, 0600); err != nil {
+			t.Fatal(err)
+		}
+		interruptAfterArchive(t, l, a, r, now)
+		restoreMoveFolder(t, r.StateDir)
+		f, _, err := Load(r.StateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l = f.Lanes[0]
+		if cancel {
+			if err := ClearPendingMove(r.StateDir, l); err != nil {
+				t.Fatal(err)
+			}
+			if !readHandoff(r.StateDir, l.ID).Valid {
+				t.Error("failed turn handoff missing")
+			}
+		} else {
+			plan, err := ReserveMove(l, a, r, config.LanesSame, now, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if readHandoff(r.StateDir, l.ID).Valid {
+				t.Fatal("old handoff applied to new turn")
+			}
+			l = plan.Lane
+			l.State = Settled
+			l.Moves[0].Started = true
+			l.SettledAt = &now
+			b = append(b, '\n')
+			if err := os.WriteFile(p, b, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rec, err := BuildRecord(RecordInput{StateDir: r.StateDir, Lane: l, ObservedAt: now})
+		sum := sha256.Sum256(b)
+		if err != nil || !strings.Contains(string(rec.Publishable), hex.EncodeToString(sum[:])) {
+			t.Error("wrong final handoff digest", err)
+		}
+	}
+}
+
+func TestMoveHistoryRejectsOnlyBrokenLinkOrTriedStep(t *testing.T) {
+	f, l, a, r, now := moveFixture(t)
+	first := Move{From: "old", To: "prior", FromModel: "old", ToModel: "prior", Started: true, Turn: l.SpawnedAt.Add(time.Minute), At: now.Add(-40 * time.Minute), Effort: "medium"}
+	second := Move{From: "prior", To: "primary", FromModel: "prior", ToModel: a.Model(), Started: true, Turn: now.Add(-30 * time.Minute), At: now.Add(-20 * time.Minute), Effort: "medium"}
+	l.Moves = []Move{first, second}
+	l.Limit.Turn = now.Add(-time.Minute)
+	if _, ok := f.PlanMove(l, a, r, config.LanesSame, now, 0); !ok {
+		t.Fatal("positive chain refused")
+	}
+	r.Route = "old"
+	if _, ok := f.PlanMove(l, a, r, config.LanesSame, now, 0); ok {
+		t.Fatal("tried step allowed")
+	}
+	l.Moves[0].To = "different"
+	if l.validMoves() {
+		t.Fatal("broken adjacent link accepted")
+	}
+}
+
+func TestMoveFamilyDoesNotChangeSharedWindow(t *testing.T) {
+	if (decide.LimitWindow{Key: "seven_day_fable"}).Model() != "" {
+		t.Fatal("changed shared window classification")
+	}
+}
