@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -274,6 +275,40 @@ func TestTheMessagesAreBoundedWhenEveryModelIsAtALimit(t *testing.T) {
 			ctl, cerr := control.Load(w.dir)
 			if len(s.sent) != c.want || sends != int64(c.want) || len(s.models) > 2 || err != nil || cerr != nil || !ctl.AwaitingUser {
 				t.Fatalf("sent %d, counted %d, models %v, control %+v, %v %v", len(s.sent), sends, s.models, ctl, err, cerr)
+			}
+		})
+	}
+}
+
+func TestAPersonWhoStepsInDuringANoResetStepLosesNoCount(t *testing.T) {
+	for _, at := range []string{"read", "model"} {
+		t.Run("claimed after "+at, func(t *testing.T) {
+			w, s := noResetWorld(t, true)
+			stepTick(t, w, s, t0)
+			stepTick(t, w, s, t0.Add(10*time.Minute))
+			before, err := state.LoadModelLimit(w.dir)
+			if err != nil || before.Strike == nil {
+				t.Fatalf("%+v %v", before, err)
+			}
+			s.obs = noReset(largeModel, "turn-2")
+			s.obs.Queued, s.queue, s.order = 1, adapter.OwnRetry{Owner: decide.RetryOwn, ID: "qm_example1", Queued: 1}, nil
+			done, sent := false, len(s.sent)
+			s.onStep = func(what string) {
+				if what == at && !done {
+					done = true
+					setClaim(t, w.dir, t0.Add(15*time.Minute), t0.Add(time.Hour))
+				}
+			}
+			res := stepTick(t, w, s, t0.Add(15*time.Minute))
+			after, err := state.LoadModelLimit(w.dir)
+			if err != nil || !reflect.DeepEqual(before, after) || res.ModelStep != "" || s.cancels != 0 || len(s.sent) != sent {
+				t.Fatalf("%v %+v, was %+v; %+v %v", err, after, before, res, s.order)
+			}
+			if rec, err := state.LoadModelStep(w.dir); err != nil || rec != nil || at == "model" && s.models[len(s.models)-1] != largeModel {
+				t.Fatalf("%+v %v %v", rec, err, s.models)
+			}
+			if res := stepTick(t, w, s, t0.Add(70*time.Minute)); res.ModelStep != "stepped_down" || s.cancels != 1 || s.models[len(s.models)-1] != mediumModel {
+				t.Fatalf("not stepped down once the claim ended: %+v %v", res, s.order)
 			}
 		})
 	}
