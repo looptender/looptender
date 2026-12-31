@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
@@ -84,10 +85,9 @@ func gitCommonDirArgs() []string {
 func RunGitOutput(ctx context.Context, dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd := gitexec.Progress(ctx, os.Environ(), append([]string{"-C", dir}, args...)...)
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	winbatch.Quote(cmd)
 	if err := cmd.Run(); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if len(msg) > 400 {

@@ -8,7 +8,7 @@ import { z } from "zod";
 import { refusesFlag, withClientFlag } from "./client-flag.ts";
 import { execProgram } from "./executable.ts";
 import { goalSummarySchema } from "./status-details.ts";
-import { cleanDisplayName, planSchema, refusedReportSchema, continuationCandidateSchema, handoffRequestSummarySchema, type ContinuationCandidate, type HandoffRequestSummary, type Refusal, type SetupFailure, type SetupTarget, type SetupRecord, type DecisionsChoice } from "./setup-contract.ts";
+import { cleanDisplayName, planSchema, refusedReportSchema, servicePathRefusalSchema, continuationCandidateSchema, handoffRequestSummarySchema, type ContinuationCandidate, type HandoffRequestSummary, type Refusal, type SetupFailure, type SetupTarget, type SetupRecord, type DecisionsChoice } from "./setup-contract.ts";
 import { durationMs, type Bounds } from "./new-thread-contract.ts";
 
 export type Execute = (bin: string, args: string[], input: string, threadId: string, signal?: AbortSignal) => Promise<{ code: number; data: unknown; emptyStdout?: boolean; timedOut?: boolean; stderr?: string }>;
@@ -285,6 +285,7 @@ export async function startServiceOnHost(
   run: Execute = execute,
 ): Promise<{ code: number; data: unknown; registration?: Publication; method?: "service" | "background" }> {
   const { bin, record, enable, json } = input;
+  let keptService = false;
   let svc = await run(bin, ["service", "install", "--json", "-c", record.configPath], "", record.threadId, signal);
   if (svc.code !== 0) {
     if (serviceUnsupportedPattern.test(svc.stderr ?? "")) {
@@ -306,13 +307,18 @@ export async function startServiceOnHost(
         return { code: svc.code, data: svc.data };
       }
     } else {
-      return { code: svc.code, data: svc.data };
+      const kept = servicePathRefusalSchema.safeParse(svc.data);
+      if (!kept.success || kept.data.installed !== true) return { code: svc.code, data: svc.data };
+      const st = await run(bin, ["status", "--json", "-c", record.configPath], "", record.threadId, signal);
+      const daemonState = typeof st.data === "object" && st.data !== null ? (Reflect.get(st.data, "daemon") as { state?: unknown } | undefined)?.state : undefined;
+      if (st.code !== 0 || daemonState !== "responsive") return { code: svc.code, data: svc.data };
+      keptService = true;
     }
   }
   if (enable) {
     const en = await run(bin, ["enable", "-c", record.configPath], "", record.threadId, signal);
     if (en.code !== 0) {
-      await run(bin, ["service", "remove", "--json", "-c", record.configPath], "", record.threadId, signal).catch(() => {});
+      if (!keptService) await run(bin, ["service", "remove", "--json", "-c", record.configPath], "", record.threadId, signal).catch(() => {});
       return { code: en.code, data: en.data };
     }
   }

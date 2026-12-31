@@ -1,0 +1,1 @@
+- When launchd or systemd stops the account router's front, open requests now get 4 seconds to finish and the front then ends by itself. Before, it planned for 20 seconds, but launchd ended it after 5 and systemd after 10. A service that is already set up changes when you run `looptender router service install`. [Stopping and draining](docs/design/router.md#stopping-and-draining)

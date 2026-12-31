@@ -28,7 +28,8 @@ func routerOffFixture(t *testing.T) (routerDir, settingsFile string) {
 	if err := os.WriteFile(settingsFile, []byte("{\"theme\":\"light\"}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, stderr := runRouterCLI(t, "on", "--dir", routerDir, "--allow-unstarted", "--front-url", "http://127.0.0.1:43123", "--settings", settingsFile); code != exitOK {
+	makeFrontCertificate(t, routerDir)
+	if code, _, stderr := runRouterCLI(t, "on", "--dir", routerDir, "--allow-unstarted", "--front-url", "https://127.0.0.1:43123", "--settings", settingsFile); code != exitOK {
 		t.Fatalf("router on failed: %d %s", code, stderr)
 	}
 	return routerDir, settingsFile

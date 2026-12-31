@@ -129,7 +129,11 @@ func TestRouterOnOffPointerAndRollback(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	code, stdout, stderr := runRouterCLI(t, "on", "--dir", routerDir, "--front-url", "http://127.0.0.1:43123",
+	makeFrontCertificate(t, routerDir)
+	if code, _, stderr := runRouterCLI(t, "on", "--dir", routerDir, "--front-url", "http://127.0.0.1:43123", "--settings", settingsNew); code != exitUsage || !strings.Contains(stderr, "https front") {
+		t.Fatalf("on for a front without a certificate: %d %s", code, stderr)
+	}
+	code, stdout, stderr := runRouterCLI(t, "on", "--dir", routerDir, "--front-url", "https://127.0.0.1:43123",
 		"--settings", settingsExisting, "--settings", settingsNew)
 	if code != exitOK {
 		t.Fatalf("router on failed: %d %s %s", code, stdout, stderr)
@@ -179,7 +183,7 @@ func TestRouterOnOffPointerAndRollback(t *testing.T) {
 	if err := os.WriteFile(foreignSettings, []byte(`{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9999"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	code, _, _ = runRouterCLI(t, "on", "--dir", routerDir, "--front-url", "http://127.0.0.1:43123",
+	code, _, _ = runRouterCLI(t, "on", "--dir", routerDir, "--front-url", "https://127.0.0.1:43123",
 		"--settings", settingsExisting, "--settings", foreignSettings)
 	if code != exitFailed {
 		t.Fatalf("expected failure on foreign settings, got %d", code)
@@ -241,7 +245,8 @@ func TestRouterOffRotatesDigestOnChangedAndOnRollsBackPointerState(t *testing.T)
 		t.Fatal(err)
 	}
 
-	if code, _, stderr := runRouterCLI(t, "on", "--dir", routerDir, "--allow-unstarted", "--front-url", "http://127.0.0.1:43123", "--settings", settingsFile); code != exitOK {
+	makeFrontCertificate(t, routerDir)
+	if code, _, stderr := runRouterCLI(t, "on", "--dir", routerDir, "--allow-unstarted", "--front-url", "https://127.0.0.1:43123", "--settings", settingsFile); code != exitOK {
 		t.Fatalf("router on failed: %d %s", code, stderr)
 	}
 	psBefore, err := readPointerState(routerDir)
@@ -278,7 +283,7 @@ func TestRouterOffRotatesDigestOnChangedAndOnRollsBackPointerState(t *testing.T)
 	if err := os.Mkdir(filepath.Join(routerDir, routerStateFileName), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, _ := runRouterCLI(t, "on", "--dir", routerDir, "--allow-unstarted", "--front-url", "http://127.0.0.1:43123", "--settings", settingsFile); code != exitFailed {
+	if code, _, _ := runRouterCLI(t, "on", "--dir", routerDir, "--allow-unstarted", "--front-url", "https://127.0.0.1:43123", "--settings", settingsFile); code != exitFailed {
 		t.Fatalf("expected router on failure when router.json is a directory, got %d", code)
 	}
 	psRolled, err := readPointerState(routerDir)

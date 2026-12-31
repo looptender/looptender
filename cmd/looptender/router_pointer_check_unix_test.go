@@ -52,14 +52,24 @@ func newPointerRig(t *testing.T) *pointerRig {
 	if err := os.WriteFile(r.settings, []byte(personSettings), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	makeFrontCertificate(t, r.dir)
 	if code, _, stderr := runRouterCLI(t, r.on()...); code != exitOK {
 		t.Fatalf("router on: %d %s", code, stderr)
 	}
 	return r
 }
 
+func makeFrontCertificate(t *testing.T, dir string) tls.Certificate {
+	t.Helper()
+	cert, err := frontCertificate(dir, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cert
+}
+
 func (r *pointerRig) on() []string {
-	return []string{"on", "--allow-unstarted", "--dir", r.dir, "--front-url", fmt.Sprintf("http://127.0.0.1:%d", r.port), "--settings", r.settings}
+	return []string{"on", "--allow-unstarted", "--dir", r.dir, "--front-url", fmt.Sprintf("https://127.0.0.1:%d", r.port), "--settings", r.settings}
 }
 
 func (r *pointerRig) checker() pointerChecker {
@@ -100,8 +110,8 @@ func (r *pointerRig) serve(h http.HandlerFunc) func() {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	srv := &http.Server{Handler: h}
-	go srv.Serve(ln)
+	srv := &http.Server{Handler: h, TLSConfig: &tls.Config{Certificates: []tls.Certificate{makeFrontCertificate(r.t, r.dir)}, MinVersion: tls.VersionTLS12}, ErrorLog: log.New(io.Discard, "", 0)}
+	go srv.ServeTLS(ln, "", "")
 	stop := func() { srv.Close() }
 	r.t.Cleanup(stop)
 	return stop
@@ -119,7 +129,7 @@ func (r *pointerRig) wantUntouched(before string) {
 func (r *pointerRig) wantDirect(before string) {
 	r.t.Helper()
 	secret := extractClientSecret(r.t, settingsEnv(r.t, before)[pointer.KeyHeaders])
-	want := strings.Replace(before, fmt.Sprintf("http://127.0.0.1:%d", r.port), pointer.ProviderURL, 1)
+	want := strings.Replace(before, fmt.Sprintf("https://127.0.0.1:%d", r.port), pointer.ProviderURL, 1)
 	want = strings.Replace(want, secret, pointer.Unpointed, 1)
 	if got := r.text(); got != want {
 		r.t.Fatalf("got\n%s\nwant\n%s", got, want)
