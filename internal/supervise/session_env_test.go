@@ -38,7 +38,7 @@ func TestMain(m *testing.M) {
 	accounts.CodexManagedConfig = func() []string { return nil }
 	private := guard.Folder("keepgoing-supervise-sessions")
 	os.Setenv(session.DirEnv, filepath.Join(private, "sessions"))
-	runner.SetLoopTurnDirForTest(filepath.Join(private, "running-turns"))
+	runner.SetLoopTurnDirForTest(guard.DefaultHome(), guard.Shared("running-turns"))
 	config.MeteredApprovalsPath = func() (string, error) { return filepath.Join(private, config.MeteredApprovalsFileName), nil }
 	control.MoveGrantDir = func() (string, error) { return filepath.Join(private, "move-grants"), nil }
 	fixed, r := hostcheck.Fixed(), hostcheck.System
