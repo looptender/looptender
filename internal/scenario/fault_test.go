@@ -314,8 +314,8 @@ func TestFaultStopDamagedControl(t *testing.T) {
 			sends := filepath.Join(w.runtimeDir(), "sends.json")
 			beforeCalls, beforeSends := readFile(w, calls), readFile(w, sends)
 			r := w.Run("stop", "-c", w.Config)
-			if r.Code != 1 || r.Stdout != "" || r.Stderr != "control.json: invalid control record\n" {
-				t.Errorf("expected only the fixed control refusal, got exit %d, stdout %q, stderr %q", r.Code, r.Stdout, r.Stderr)
+			if r.Code != 0 || r.Stdout != "example-loop: stop saved\n" || !strings.HasPrefix(r.Stderr, "control.json: invalid control record\nthe stop could not be saved in the loop's own controls, so it is saved outside them") || strings.Contains(r.Stderr, "fictional") {
+				t.Errorf("expected the fixed control refusal and a stop saved outside, got exit %d, stdout %q, stderr %q", r.Code, r.Stdout, r.Stderr)
 			}
 			if readFile(w, path) != damaged {
 				t.Error("stop changed the damaged control record")
