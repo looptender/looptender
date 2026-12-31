@@ -1372,7 +1372,7 @@ A candidate that fails stays refused until a different file is installed; the da
 
 The configuration (`keepgoing.yaml`, `fallbacks.yaml`, the prompt file) lives outside the state directory; keep a copy of those too if the upgrade changes them. Copy the per-user `accounts` directory as well: `~/Library/Application Support/looptender/accounts` on macOS, `$XDG_CONFIG_HOME/looptender/accounts` (or `~/.config/looptender/accounts`) on Linux. A newer build can raise the accounts catalog's schema. From v0.5.0 on, adding a Grok Build account with its own login folder raises it to 3, and it stays at 3 after that account is removed. v0.4.0 refuses that catalog: its `accounts` commands exit 1 with `catalog unavailable`, and, from its code, its panel shows no accounts and `router run` exits 1. Loops that name an account are still supervised.
 
-**Upgrading keeps the loop where it was.** Upgrade fixtures cover state directories from v0.1.0 through v0.1.5, v0.4.0 (state format 8) and v0.5.0 (state format 11). This build declares state format 14 (incident journal schema 15). A loop held for a person stays held with its note, the first check sends nothing and runs no agent command, the saved re-prompt count and last send time are kept, and after `resume` the loop carries on from the saved session without repeating a send. Records are upgraded in place the first time the new build writes them: an incident journal from v0.1.3 to v0.1.5 keeps its earlier records, and a state directory from before the journal or the run graph gets them from the first check and control command on. This is fixture evidence, from each release's own binary and the scenario suite (see [testing](testing.md#scenario-suite-t2)); no live loop was upgraded for it.
+**Upgrading keeps the loop where it was.** Upgrade fixtures cover state directories from v0.1.0 through v0.1.5, v0.4.0 (state format 8) and v0.5.0 (state format 11). This build declares state format 15 (incident journal schema 15). A loop held for a person stays held with its note, the first check sends nothing and runs no agent command, the saved re-prompt count and last send time are kept, and after `resume` the loop carries on from the saved session without repeating a send. Records are upgraded in place the first time the new build writes them: an incident journal from v0.1.3 to v0.1.5 keeps its earlier records, and a state directory from before the journal or the run graph gets them from the first check and control command on. This is fixture evidence, from each release's own binary and the scenario suite (see [testing](testing.md#scenario-suite-t2)); no live loop was upgraded for it.
 
 From v0.4.0, a daemon started from an install's `current` link moves to the new build after its next check, as the same process, and refuses to move back to v0.4.0 (`the installed build is older than this loop's state format`). Holds with their notes, goal revisions, completion records and send counts are kept, and nothing is sent because of the upgrade. That was run once on macOS arm64 with the published v0.4.0 archive and stand-in agents; see [release verification](release-verification.md#v050-candidate-upgrade-from-v040-and-rollback).
 
@@ -1384,6 +1384,7 @@ v0.6.0 declares state format 12 and writes the same incident journal schema (15)
 |---|---|
 | 13 | `account-holds.json`, which v0.6.0 ignores |
 | 14 | the `laneStop` counts of [messages kept in a lane](#a-message-that-was-never-delivered) in `state.json` |
+| 15 | how often a cancel of [BB's own queued retry](#stale-retry-notices) failed (`retryRelease`), in `state.json` |
 
 Going back to v0.6.0 once a build with one of these formats has run needs the stop, restore and start described above.
 
@@ -2606,9 +2607,9 @@ Another loop's BB fallback thread is in no session record until that loop has be
 - BB says the provider accepted the failed turn's input (`failedTurn.inputAccepted`);
 - its time and its reason are the ones BB's retry plugin recorded for that failed turn, so a person neither scheduled nor moved it.
 
-A [model step-down](#stepping-down-a-model-at-one-models-weekly-limit) at a usage limit follows a stricter rule. All of the above must hold, and the retry must also be **the only thing queued**: with an ordinary message beside it nothing is cancelled and the model is not changed, because nobody asked that conversation to stop. The two rules side by side:
+A [model step-down](#stepping-down-a-model-at-one-models-weekly-limit) and a [move to another route](#stale-retry-notices) at a usage limit follow a stricter rule. All of the above must hold, and the retry must also be **the only thing queued**: with an ordinary message beside it nothing is cancelled, and the loop neither changes the model nor moves, because nobody asked that conversation to stop. The two rules side by side:
 
-| | `stop --lanes` | a step at a usage limit |
+| | `stop --lanes` | a step-down or a move at a usage limit |
 |---|---|---|
 | Who asked | a person, to stop the lane | nobody |
 | BB's own retry of an accepted turn, alone | cancelled | cancelled |
