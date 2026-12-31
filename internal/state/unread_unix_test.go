@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -14,20 +15,22 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/testexec"
 )
 
-func TestAWorktreeWhoseFSMonitorHangsIsUnreadAndLeavesNoChild(t *testing.T) {
+func TestAWorktreeWhoseGitHangsIsUnreadAndLeavesNoChild(t *testing.T) {
 	repo, run := gitRepo(t)
 	slow := filepath.Join(filepath.Dir(repo), "lane-slow")
 	run(repo, nil, "worktree", "add", "-q", slow)
 	pids := t.TempDir()
-	hook := filepath.Join(t.TempDir(), "fsmonitor.sh")
-	script := "#!/bin/sh\necho $$ > " + filepath.Join(pids, "hook") + "\nsleep 60 &\necho $! > " + filepath.Join(pids, "child") + "\nwait\n"
-	if err := os.WriteFile(hook, []byte(script), 0o755); err != nil {
+	realGit, err := exec.LookPath("git")
+	if err != nil {
 		t.Fatal(err)
 	}
-	run(repo, nil, "config", "extensions.worktreeConfig", "true")
-	run(slow, nil, "config", "--worktree", "core.fsmonitor", hook)
+	bin := t.TempDir()
+	testexec.Script(t, filepath.Join(bin, "git"), "#!/bin/sh\ncase \"$PWD $*\" in\n*lane-slow*' status '*)\n\techo $$ > '"+filepath.Join(pids, "hook")+"'\n\tsleep 60 &\n\techo $! > '"+filepath.Join(pids, "child")+"'\n\twait\n\t;;\n*)\n\texec '"+realGit+"' \"$@\"\n\t;;\nesac\n")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	main, err := filepath.EvalSymlinks(repo)
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +49,7 @@ func TestAWorktreeWhoseFSMonitorHangsIsUnreadAndLeavesNoChild(t *testing.T) {
 		t.Fatalf("read order %v, want the main worktree before lane-slow", order)
 	}
 	if !limit.started() {
-		t.Fatal("the fsmonitor hook did not start before the read ended")
+		t.Fatal("the hanging git did not start before the read ended")
 	}
 	if len(r.Unread) != 1 || filepath.Base(r.Unread[0].Path) != "lane-slow" || r.Unread[0].Code != GitTimedOut {
 		t.Fatalf("unread %+v", r.Unread)
@@ -55,7 +58,7 @@ func TestAWorktreeWhoseFSMonitorHangsIsUnreadAndLeavesNoChild(t *testing.T) {
 	for _, name := range []string{"hook", "child"} {
 		b, err := os.ReadFile(filepath.Join(pids, name))
 		if err != nil {
-			t.Fatalf("the fsmonitor hook did not run: %v", err)
+			t.Fatalf("the hanging git did not run: %v", err)
 		}
 		pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
 		if err != nil {

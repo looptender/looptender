@@ -41,7 +41,7 @@ examples/demo-run/demo.sh watch
 
 | Command | What it does |
 | --- | --- |
-| `limit [SECONDS]` | The stand-in answers its turns with a simulated usage limit until that many seconds have passed (90 without a number). |
+| `limit [SECONDS]` | The stand-in answers its turns with a simulated usage limit until that many seconds have passed since the first such answer (90 without a number). |
 | `network-cut`, `network-back` | Makes the rehearsal's connectivity check fail, and pass again. Your real network is not touched. |
 | `kill-supervisor`, `restart-supervisor` | Kills the supervisor process the rehearsal started, and starts it again. |
 | `status`, `status --json` | Looptender's own [`status`](operations.md#understanding-recorded-status). |

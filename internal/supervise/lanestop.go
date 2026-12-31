@@ -126,10 +126,12 @@ func (t *tick) stopLanes(a adapter.Adapter) {
 			return
 		}
 		if action == decide.LaneStopQueued {
-			cancelled, err := t.cancelLaneRetry(ls, k.ID)
+			owner, err := t.cancelLaneRetry(ls, k.ID)
 			switch {
-			case cancelled:
+			case err == nil && owner == decide.RetryOwn:
 				rec.RetriesCancelled++
+			case err == nil && owner == decide.RetryUndelivered:
+				rec.UndeliveredKept++
 			case errors.As(err, new(adapter.ErrUnsupported)):
 				rec.QueuedNotCancelled++
 				if !warnedCancel {
@@ -334,7 +336,7 @@ func (t *tick) deleteLaneQueue(ls adapter.LaneStopper, id string) (int, error) {
 	return ls.DeleteLaneQueue(ctx, id)
 }
 
-func (t *tick) cancelLaneRetry(ls adapter.LaneStopper, id string) (bool, error) {
+func (t *tick) cancelLaneRetry(ls adapter.LaneStopper, id string) (decide.RetryOwner, error) {
 	ctx, cancel := t.laneCtx()
 	defer cancel()
 	return ls.CancelLaneRetry(ctx, id)
@@ -416,13 +418,16 @@ func (t *tick) reportLaneStop(rec *state.LaneStop) {
 		if rec.QueuedNotCancelled > 0 {
 			text += fmt.Sprintf("; %d queued retry(s) were not cancelled", rec.QueuedNotCancelled)
 		}
+		if rec.UndeliveredKept > 0 {
+			text += fmt.Sprintf("; %d message(s) that were never delivered were kept", rec.UndeliveredKept)
+		}
 		if rec.ListingsUnread > 0 {
 			text += fmt.Sprintf("; %d listing(s) could not be read in %d checks, so nothing below them was checked", rec.ListingsUnread, state.LaneStopListingTries)
 		}
 	}
 	lanes := map[string]any{"outcome": rec.Outcome, "stopped": rec.Stopped, "alreadyIdle": rec.AlreadyIdle, "otherLoop": rec.OtherLoop,
 		"failed": rec.Failed, "notChecked": rec.NotChecked, "notCheckedAtLeast": rec.NotCheckedAtLeast,
-		"retriesCancelled": rec.RetriesCancelled, "queuedNotCancelled": rec.QueuedNotCancelled, "dequeued": rec.Dequeued, "queuedDeleted": rec.QueuedDeleted, "notStarted": rec.NotStarted, "queuedKept": rec.QueuedKept}
+		"retriesCancelled": rec.RetriesCancelled, "queuedNotCancelled": rec.QueuedNotCancelled, "undeliveredKept": rec.UndeliveredKept, "dequeued": rec.Dequeued, "queuedDeleted": rec.QueuedDeleted, "notStarted": rec.NotStarted, "queuedKept": rec.QueuedKept}
 	lanes["listingsUnread"] = rec.ListingsUnread
 	t.report("stop", text, map[string]any{"target": t.res.Target, "parent": rec.Parent, "lanes": lanes})
 }

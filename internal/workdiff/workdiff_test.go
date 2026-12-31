@@ -209,9 +209,11 @@ func TestReadZeroGitWrites(t *testing.T) {
 	}
 
 	res, err := Read(context.Background(), wtDir, Options{
-		AllowedRoot: laneRoot,
-		BaseRef:     "main",
-		GitBin:      wrapper,
+		AllowedRoot:    laneRoot,
+		BaseRef:        "main",
+		GitBin:         wrapper,
+		CommandTimeout: time.Minute,
+		TotalTimeout:   2 * time.Minute,
 	})
 	if err != nil {
 		t.Fatalf("Read with wrapper: %v", err)

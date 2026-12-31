@@ -91,7 +91,7 @@ func TestNativeLaneEndToEnd(t *testing.T) {
 		t.Fatalf("enable by an agent: %d %s", code, errs)
 	}
 	lanesEnableByPerson = func() bool { return true }
-	if code, out, errs := cli("lanes", "enable", "-c", cfg, "--max-active", "1", "--max-per-day", "4", "--yes"); code != exitOK {
+	if code, out, errs := cli("lanes", "enable", "-c", cfg, "--max-active", "1", "--max-per-day", "4", "--yes"); code != exitOK || !strings.Contains(out, "Network         Looptender adds no limit: unless those settings do, lanes can reach any network address\n") || !strings.Contains(out, "may reach the local services of your user on this computer") {
 		t.Fatalf("enable: %d %s %s", code, out, errs)
 	}
 	t.Setenv("LOOPTENDER_SUPERVISED_LOOP", filepath.Join(f.dir, "another-state"))

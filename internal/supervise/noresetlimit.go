@@ -56,6 +56,10 @@ func (t *tick) noResetStep(a adapter.Adapter, ms adapter.ModelSetter, obs decide
 }
 
 func (t *tick) stepWithoutReset(a adapter.Adapter, ms adapter.ModelSetter, obs decide.Observation, from, to string, rec *state.ModelStep, limit state.ModelLimit, tries int) (bool, error) {
+	own, ok := t.queueForStep(a, obs)
+	if !ok {
+		return false, nil
+	}
 	step := state.ModelStep{From: from, To: to, Window: noResetLimitWords, ResetsAt: t.now.Add(decide.NoResetRetryAfter(tries)).UTC(), At: t.now, NoReset: true}
 	limit.Strike = nil
 	if rec != nil {
@@ -72,7 +76,7 @@ func (t *tick) stepWithoutReset(a adapter.Adapter, ms adapter.ModelSetter, obs d
 	if !t.saveModelLimit(limit) {
 		return false, nil
 	}
-	return t.applyModelStep(a, ms, obs, step, noResetLimitWords)
+	return t.applyModelStep(a, ms, obs, step, noResetLimitWords, own)
 }
 
 func (t *tick) saveModelLimit(l state.ModelLimit) bool {

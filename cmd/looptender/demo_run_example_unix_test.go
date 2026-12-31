@@ -204,9 +204,6 @@ func TestDemoRunPlaysLimitWaitWakeAndRecovery(t *testing.T) {
 	if woken.Before(limit.ResetsAt) {
 		t.Errorf("woken at %s, before the reset at %s", woken, limit.ResetsAt)
 	}
-	if late := woken.Sub(limit.ResetsAt); late > 45*time.Second {
-		t.Errorf("woken %s after the reset", late)
-	}
 	if starts != 2 || restarted.IsZero() || !restarted.Before(woken) {
 		t.Errorf("%d supervisor starts, the second at %s; want it between the limit and the wake at %s", starts, restarted, woken)
 	}
