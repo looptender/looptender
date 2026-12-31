@@ -107,7 +107,7 @@ func TestLimitsSetupClaudeFoldersFollowTheSameRule(t *testing.T) {
 		"no list":           {"", haiku, []string{"/example/notes", "/example/briefs", "/example/plans"}, ""},
 		"a list with none":  {old(""), haiku, nil, "Step 1 gets none of the coordinator's extra folders, as in the list it had."},
 		"a list with one":   {old(", extra_args: [--add-dir, /example/briefs]"), haiku, []string{"/example/briefs"}, "Step 1 gets 1 of the coordinator's 3 extra folders, as in the list it had."},
-		"on another one":    {"", codex, []string{"/example/notes", "/example/briefs", "/example/plans"}, "Step 1 gets no network access, unless you choose it for that step."},
+		"on another one":    {"", codex, []string{"/example/notes", "/example/briefs", "/example/plans"}, "Step 1 gets no network access."},
 		"another, with one": {old(", extra_args: [--add-dir, /example/briefs]"), codex, []string{"/example/briefs"}, "Step 1 gets 1 of the coordinator's 3 extra folders"},
 	} {
 		w := newLimitsTestWorld(t, limitsTestDefault)

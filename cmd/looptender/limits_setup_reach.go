@@ -381,7 +381,7 @@ func (s *limitsSetup) stepReach(c *limitsLoopChange, n int, step limitsSetupStep
 	case got.network && !allowed.network:
 		own("Step %d gets network access, more than %s.", n, limitsMoreThan(found, now.network))
 	case !now.networkKnown && c.active.BB == nil && old == nil && !got.network:
-		c.notes = append(c.notes, fmt.Sprintf("Step %d gets no network access, unless you choose it for that step.", n))
+		c.notes = append(c.notes, fmt.Sprintf("Step %d gets no network access.", n))
 	}
 	kept := slices.DeleteFunc(slices.Clone(now.folders), func(f string) bool { return !got.holds(f) })
 	switch {
