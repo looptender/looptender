@@ -578,9 +578,6 @@ func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops [
 					rt.Group = limitsFreeGroup(step, account, groups)
 				}
 			}
-			if kind != limitsKindSame {
-				rt.Lanes = ""
-			}
 			groups[rt.Group], shared[model] = true, rt.Group
 			if step.SwitchAt != nil {
 				rt.SwitchAt = *step.SwitchAt

@@ -92,7 +92,7 @@ const (
 	laneTiny  = "example-tiny"
 )
 
-func limitedLane(model string, resets time.Time) *fakeLane {
+func parkedAtLimit(model string, resets time.Time) *fakeLane {
 	return &fakeLane{
 		facts: decide.LaneFacts{Verified: true, Errored: true, InputKnown: true, ClassKnown: true, Class: decide.ErrRateLimit, ResetsAt: resets, TurnModel: model},
 		options: decide.ThreadOptions{Read: true, State: decide.Error, Provider: "claude-code", OptionsKnown: true, Model: model,
@@ -121,7 +121,7 @@ func newMoveWorld(t *testing.T, ids ...string) *moveWorld {
 	reg.Save(w.dir)
 	m := &moveWorld{world: w, a: &moverAdapter{fakeAdapter: w.primary(decide.Observation{State: decide.Active}), lanes: map[string]*fakeLane{}}}
 	for _, id := range ids {
-		m.a.lanes[id] = limitedLane(laneLarge, t0.Add(48*time.Hour))
+		m.a.lanes[id] = parkedAtLimit(laneLarge, t0.Add(48*time.Hour))
 	}
 	m.a.obs.ActiveChildren, m.a.obs.ActiveChildIDs = len(ids), ids
 	m.tick(t, t0.Add(-30*time.Minute))
@@ -263,7 +263,7 @@ func TestLanesStayWhenNobodyTurnedItOnOrTheLoopIsHeld(t *testing.T) {
 		m.untouched(t, name, "thr_lane")
 	}
 	m := newMoveWorld(t)
-	m.a.lanes["thr_old"] = limitedLane(laneLarge, t0.Add(48*time.Hour))
+	m.a.lanes["thr_old"] = parkedAtLimit(laneLarge, t0.Add(48*time.Hour))
 	m.failed("thr_old")
 	m.tick(t, t0)
 	m.untouched(t, "a lane never seen working", "thr_old")
