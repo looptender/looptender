@@ -100,7 +100,7 @@ func checkNativeRecovery(t *testing.T, scenario string) {
 	now := time.Date(2030, 1, 3, 12, 0, 0, 0, time.UTC)
 	dir := t.TempDir()
 	ctx := context.Background()
-	x := tick{ctx: ctx, now: now, deadline: now.Add(time.Minute), fb: &config.Fallbacks{}, reg: &health.Registry{Candidates: map[string]*health.Entry{}}}
+	x := tick{res: &Result{}, ctx: ctx, now: now, deadline: now.Add(time.Minute), fb: &config.Fallbacks{}, reg: &health.Registry{Candidates: map[string]*health.Entry{}}}
 	x.opts.Clock = func() time.Time { return now.Add(10 * time.Second) }
 	x.loop.Name, x.loop.StateDir = "example", dir
 	x.loop.Errors.FailoverOn = []string{"rate_limit"}
@@ -271,6 +271,7 @@ func addNativeWindow(t *testing.T, dir, id string) {
 }
 
 func TestNativeCodexLimitedTurnThroughResume(t *testing.T) {
+	clearLoginOverrides(t)
 	if runtime.GOOS == "windows" {
 		t.Skip("shell fixture")
 	}
