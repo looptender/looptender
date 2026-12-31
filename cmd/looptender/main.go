@@ -732,6 +732,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if cmd == "stop" {
 			gate = "stop"
 		}
+		if note := holdIsForLoopNamedNow(cfg.Path(), cfg, cmd); note != "" {
+			e.errf("%s", note)
+		}
 		registered, _ := registeredEntry(cfg.Path())
 		if req, ok := configuredLocalHold(cfg, gate, registered); ok {
 			if *f.note != "" || *f.dryRun || *f.lanes || *f.dropQueued || *f.immediately || len(positional) != 0 {

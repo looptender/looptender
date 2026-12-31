@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -84,6 +85,9 @@ func clientResumeCommand(e env, args []string) int {
 			b, _ := json.MarshalIndent(r.Snapshot, "", "  ")
 			fmt.Fprintf(e.stdout, "Snapshot to review:\n%s\n", b)
 			fmt.Fprintln(e.stdout, "Resume explicitly clears pause, stop, awaiting-user and completion, and when the hold was raised because re-prompts or nudges were spent it starts a new error episode: those counts start over. "+r.limitsText+" It does not enable or start supervision.")
+		}
+		if r.stays != "" {
+			fmt.Fprintln(e.stdout, strings.TrimSpace(r.stays))
 		}
 		for _, issue := range r.Issues {
 			fmt.Fprintf(e.stdout, "issue: %s\n", issue)
@@ -220,8 +224,23 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 		if checkHoldClearer(cfg, caller) != nil {
 			return fail("supervised_session")
 		}
-		if operation == "prepare-resume" && settleSavedHold(ctx, entry.ConfigPath, cfg) != nil {
-			return fail("control_unavailable")
+		if operation == "prepare-resume" {
+			before, beforeErr := control.Load(entry.StateDir)
+			before = withSavedHold(entry.ConfigPath, cfg, before)
+			err := settleSavedHold(ctx, entry.ConfigPath, cfg)
+			if other, ok := asHeldForAnother(err); ok {
+				if other.supervisedHere() {
+					return fail("supervised_session")
+				}
+				err = nil
+			}
+			if err != nil {
+				return fail("control_unavailable")
+			}
+			after, afterErr := control.Load(entry.StateDir)
+			if expect != "" && beforeErr == nil && afterErr == nil && expectDigestMatches(controlDigest(before), expect) {
+				expect = controlDigest(after)
+			}
 		}
 		binding := func() (string, control.File, error) {
 			current, ok := clientEntry(dir, id)
@@ -274,7 +293,7 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 				return fail("ticket_unavailable")
 			}
 			r.Ticket = t.ID
-			r.ExpiresAt = &t.ExpiresAt
+			r.ExpiresAt, r.expect = &t.ExpiresAt, expect
 			r.Snapshot = snapshot.Snapshot
 			r.limitsText = resumeLimitsText(runtime.GOOS, progressLimitToRenew(cfg, checked), clientResumeByPerson(origin, caller)())
 			return nil
@@ -351,6 +370,7 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 		if err == nil || errors.Is(err, errControlHistory) {
 			recordRegistration(entry.StateDir, entry.ID)
 			recordQuestionEnded(entry.StateDir, endedQuestion)
+			r.stays, r.staysShort = staysHeldAt(entry.ConfigPath, cfg)
 			_ = liftSavedHolds(ctx, entry.ConfigPath, cfg)
 		}
 		if err != nil && !errors.Is(err, errControlHistory) {

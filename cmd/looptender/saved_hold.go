@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -48,8 +49,11 @@ type savedHold struct {
 	Loop        string     `json:"loop,omitempty"`
 	Names       []string   `json:"names,omitempty"`
 	Places      []string   `json:"places,omitempty"`
+	Folders     []string   `json:"folders,omitempty"`
 	KeepOnce    bool       `json:"keepOnce,omitempty"`
 	Lifted      bool       `json:"lifted,omitempty"`
+	ResumedAt   *time.Time `json:"resumedAt,omitempty"`
+	Resumed     []string   `json:"resumed,omitempty"`
 	Elsewhere   []heldPath `json:"elsewhere,omitempty"`
 }
 
@@ -57,20 +61,30 @@ type heldPath struct {
 	Config string `json:"config"`
 	In     string `json:"in,omitempty"`
 	Lifted bool   `json:"lifted,omitempty"`
+	Loop   string `json:"loop,omitempty"`
 }
 
 type foundHold struct {
 	*savedHold
 	file, key, in string
+	loop          string
+	other         bool
 }
 
 func (f foundHold) own() bool { return f.Config == f.key }
 
 func (f foundHold) place() int {
-	return slices.IndexFunc(f.Elsewhere, func(p heldPath) bool { return p.Config == f.key })
+	loop := ""
+	if f.other {
+		loop = f.loop
+	}
+	return slices.IndexFunc(f.Elsewhere, func(p heldPath) bool { return p.Config == f.key && p.Loop == loop })
 }
 
 func (f foundHold) settled() bool {
+	if f.other {
+		return false
+	}
 	if f.own() {
 		return f.Settled && f.here(f.In)
 	}
@@ -81,10 +95,10 @@ func (f foundHold) settled() bool {
 func (f foundHold) here(in string) bool { return in == "" || f.in == "" || in == f.in }
 
 func (f foundHold) lifted() bool {
-	if f.own() {
+	i := f.place()
+	if f.own() && (f.Lifted || !f.other) {
 		return f.Lifted
 	}
-	i := f.place()
 	return i >= 0 && f.Elsewhere[i].Lifted
 }
 
@@ -101,10 +115,8 @@ func heldIn(path string, cfg *config.Config) string {
 	if own == "" {
 		return ""
 	}
-	if info, err := os.Stat(own); err == nil {
-		if id := freezeNativeID(info); id != "" {
-			return id
-		}
+	if id, _ := placeOf(own); id != "" {
+		return id
 	}
 	return own
 }
@@ -112,13 +124,9 @@ func heldIn(path string, cfg *config.Config) string {
 func heldPlaces(path string, cfg *config.Config) []string {
 	var places []string
 	for _, at := range []string{path, ownFolderNow(path, cfg)} {
-		if at == "" {
-			continue
-		}
-		if info, err := os.Stat(at); err == nil {
-			if id := freezeNativeID(info); id != "" {
-				places = append(places, id)
-			}
+		if at != "" {
+			id, _ := placeOf(at)
+			places = addNew(places, id)
 		}
 	}
 	return places
@@ -168,6 +176,15 @@ func loadSavedHold(path string) (*savedHold, string, error) {
 	}
 	h, err := readSavedHold(file)
 	return h, file, err
+}
+
+func holdFileBeside(path, loop string) (string, error) {
+	key, err := savedHoldKey(path)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(key + "\x00" + loop))
+	return userdir.State("saved-holds", hex.EncodeToString(sum[:])+".json")
 }
 
 func readSavedHold(file string) (*savedHold, error) {
@@ -227,14 +244,18 @@ func holdsFor(path string, cfg *config.Config) ([]foundHold, string, error) {
 		return nil, "", err
 	}
 	var found []foundHold
-	in := heldIn(path, cfg)
-	if h != nil {
-		h.Config = key
-		if f := (foundHold{h, file, key, in}); !f.lifted() {
+	in, own := heldIn(path, cfg), ownFolderNow(path, cfg)
+	loop, places, folders := heldLoopName(path, cfg), heldPlaces(path, cfg), folderPlaces(own)
+	add := func(h *savedHold, at string) {
+		f := foundHold{savedHold: h, file: at, key: key, in: in, loop: loop, other: h.isForAnother(loop, nil, folders)}
+		if !f.lifted() {
 			found = append(found, f)
 		}
 	}
-	loop, places := heldLoopName(path, cfg), heldPlaces(path, cfg)
+	if h != nil {
+		h.Config = key
+		add(h, file)
+	}
 	if loop == "" {
 		return found, file, nil
 	}
@@ -255,14 +276,26 @@ func holdsFor(path string, cfg *config.Config) ([]foundHold, string, error) {
 			}
 			return nil, file, unreadableHold{at, err}
 		}
-		if h == nil || h.Config == key || !h.named(loop) && !h.shares(places) || h.Lifted && h.shares(places) {
+		if h == nil || h.Config != key && (h.isForAnother(loop, nil, folders) || !h.reaches(key, loop, path, own, places)) {
 			continue
 		}
-		if f := (foundHold{h, at, key, in}); !f.lifted() {
-			found = append(found, f)
-		}
+		add(h, at)
 	}
 	return found, file, nil
+}
+
+func (h *savedHold) reaches(key, loop, path, own string, places []string) bool {
+	switch {
+	case h.Lifted && h.shares(places), sharesOne(h.Resumed, places):
+		return false
+	case h.shares(places):
+		return true
+	case !h.named(loop):
+		return false
+	case h.ResumedAt == nil, slices.ContainsFunc(h.Elsewhere, func(p heldPath) bool { return p.Config == key }):
+		return true
+	}
+	return wasThereAt(*h.ResumedAt, path, own)
 }
 
 func heldLoopName(path string, cfg *config.Config) string {
@@ -395,7 +428,13 @@ func saveHoldForLater(ctx context.Context, path string, add savedHold) (*savedHo
 		return nil, file, savedHoldsError(file, err)
 	}
 	defer l.Release()
-	h, _, err := loadSavedHold(path)
+	h, err := readSavedHold(file)
+	if err == nil && h != nil && h.isForAnother(add.Loop, add.Names, add.Folders) {
+		if file, err = holdFileBeside(path, add.Loop); err != nil {
+			return nil, "", err
+		}
+		h, err = readSavedHold(file)
+	}
 	if err != nil {
 		if err := moveUnreadableHold(file); err != nil {
 			return nil, file, err
@@ -407,16 +446,9 @@ func saveHoldForLater(ctx context.Context, path string, add savedHold) (*savedHo
 	}
 	h.Version, h.Config, h.At, h.Settled, h.In = 1, key, time.Now().UTC(), false, ""
 	h.Stop, h.Paused = h.Stop || add.Stop, h.Paused || add.Paused
-	h.KeepOnce, h.Elsewhere = h.KeepOnce || add.KeepOnce, nil
-	if add.Loop != "" {
-		h.Loop = add.Loop
-	}
-	if len(add.Names) > 0 {
-		h.Names = add.Names
-	}
-	if len(add.Places) > 0 {
-		h.Places = add.Places
-	}
+	h.KeepOnce, h.Elsewhere, h.ResumedAt = h.KeepOnce || add.KeepOnce, nil, nil
+	h.Resumed = nil
+	h.alsoHolds(add)
 	if add.StopLanesAt != nil {
 		h.StopLanesAt, h.DropQueued = add.StopLanesAt, add.DropQueued
 	}
@@ -480,7 +512,12 @@ func settleSavedHold(ctx context.Context, path string, cfg *config.Config) error
 	if found, _, err = holdsFor(path, cfg); err != nil {
 		return errors.New(savedHoldUnreadable(path, file, err))
 	}
+	var others []foundHold
 	for _, f := range found {
+		if f.other {
+			others = append(others, f)
+			continue
+		}
 		if f.settled() {
 			continue
 		}
@@ -490,17 +527,38 @@ func settleSavedHold(ctx context.Context, path string, cfg *config.Config) error
 		if f.own() {
 			f.Settled, f.In = true, f.in
 		} else {
-			f.Elsewhere = append(slices.DeleteFunc(f.Elsewhere, func(p heldPath) bool { return p.Config == f.key }), heldPath{Config: f.key, In: f.in})
+			f.settledAt(heldPath{Config: f.key, In: f.in})
 		}
 		if err := writeSavedHold(f.file, f.savedHold); err != nil {
 			return err
 		}
 	}
+	if len(others) > 0 {
+		return heldForAnother{path, others[0].loop, others}
+	}
 	return nil
 }
 
+func (h *savedHold) settledAt(at heldPath) {
+	h.Elsewhere = append(slices.DeleteFunc(h.Elsewhere, func(p heldPath) bool { return p.Config == at.Config && p.Loop == at.Loop }), at)
+}
+
 func overlaySavedHold(cfg *config.Config) func(*control.File) error {
-	path := cfg.Path()
+	return overlaySavedHoldAt(cfg.Path(), cfg)
+}
+
+func savedHoldForAStop(cfg *config.Config) func(*control.File) error {
+	overlay := overlaySavedHold(cfg)
+	return func(f *control.File) error {
+		err := overlay(f)
+		if _, other := asHeldForAnother(err); other {
+			return nil
+		}
+		return err
+	}
+}
+
+func overlaySavedHoldAt(path string, cfg *config.Config) func(*control.File) error {
 	return func(f *control.File) error {
 		found, file, err := holdsFor(path, cfg)
 		if err != nil && file == "" {
@@ -508,6 +566,9 @@ func overlaySavedHold(cfg *config.Config) func(*control.File) error {
 		}
 		if err != nil {
 			return errors.New(savedHoldUnreadable(path, file, err))
+		}
+		if others := slices.DeleteFunc(slices.Clone(found), func(h foundHold) bool { return !h.other }); len(others) > 0 {
+			return heldForAnother{path, others[0].loop, others}
 		}
 		for _, h := range found {
 			if !h.settled() {
@@ -571,6 +632,13 @@ func moveHoldIntoControls(ctx context.Context, path, own string, cfg *config.Con
 
 func refuseUnsettledHold(e env, cfg *config.Config, command string) bool {
 	err := settleSavedHold(e.ctx, cfg.Path(), cfg)
+	if other, ok := asHeldForAnother(err); ok && command == "resume" {
+		if other.supervisedHere() {
+			e.errf("resume refused: %s Nothing was changed.", panelSupervisedSession)
+			return true
+		}
+		return false
+	}
 	if err != nil {
 		e.errf("%s refused: %v", command, err)
 	}
@@ -584,13 +652,13 @@ func keptBySavedHold(path string, cfg *config.Config) *savedHold {
 	}
 	var kept *savedHold
 	for _, f := range found {
-		if !f.settled() {
+		if !f.settled() && !f.other {
 			continue
 		}
 		if kept == nil {
 			kept = &savedHold{}
 		}
-		if f.KeepOnce {
+		if f.KeepOnce && !f.other {
 			kept.Stop, kept.Paused = kept.Stop || f.Stop, kept.Paused || f.Paused
 		}
 	}
@@ -610,17 +678,22 @@ func liftSavedHolds(ctx context.Context, path string, cfg *config.Config) error 
 	if found, _, err = holdsFor(path, cfg); err != nil {
 		return err
 	}
+	now, places := time.Now().UTC(), heldPlaces(path, cfg)
 	for _, f := range found {
 		switch {
+		case f.other:
+			f.settledAt(heldPath{Config: f.key, In: f.in, Loop: f.loop, Lifted: true})
 		case !f.settled():
 			continue
 		case f.own():
-			f.Lifted = true
-			err = errors.Join(err, writeSavedHold(f.file, f.savedHold))
+			f.Lifted, f.ResumedAt, f.Resumed = true, &now, addNew(f.Resumed, places...)
 		default:
-			f.Elsewhere[f.place()].Lifted = true
-			err = errors.Join(err, writeSavedHold(f.file, f.savedHold))
+			f.Elsewhere[f.place()].Lifted, f.Resumed = true, addNew(f.Resumed, places...)
+			if _, gone := os.Lstat(f.Config); f.ResumedAt == nil && (f.shares(places) || errors.Is(gone, os.ErrNotExist)) {
+				f.ResumedAt = &now
+			}
 		}
+		err = errors.Join(err, writeSavedHold(f.file, f.savedHold))
 	}
 	return err
 }
@@ -649,15 +722,38 @@ func moveUnreadableHold(file string) error {
 	return os.Rename(file, file+".unreadable-"+hex.EncodeToString(suffix[:]))
 }
 
-func carrySavedHold(ctx context.Context, from, to string) error {
-	h, file, err := loadSavedHold(from)
+func holdsSavedAt(path string) ([]foundHold, error) {
+	h, file, err := loadSavedHold(path)
 	if err != nil && file != "" {
-		return errors.New(savedHoldUnreadable(from, file, err))
+		return nil, errors.New(savedHoldUnreadable(path, file, err))
 	}
-	if h == nil {
-		return nil
+	key, err := savedHoldKey(path)
+	if err != nil || file == "" {
+		return nil, err
 	}
-	next, err := savedHoldFile(to)
+	var at []foundHold
+	if h != nil {
+		at = append(at, foundHold{savedHold: h, file: file, key: key})
+	}
+	entries, _ := os.ReadDir(filepath.Dir(file))
+	for _, entry := range entries {
+		beside := filepath.Join(filepath.Dir(file), entry.Name())
+		if beside == file || filepath.Ext(beside) != ".json" {
+			continue
+		}
+		if h, err := readSavedHold(beside); err == nil && h != nil && h.Config == key {
+			at = append(at, foundHold{savedHold: h, file: beside, key: key})
+		}
+	}
+	return at, nil
+}
+
+func carrySavedHold(ctx context.Context, from, to string) error {
+	holds, err := holdsSavedAt(from)
+	if err != nil || len(holds) == 0 {
+		return err
+	}
+	main, err := savedHoldFile(from)
 	if err != nil {
 		return err
 	}
@@ -665,18 +761,42 @@ func carrySavedHold(ctx context.Context, from, to string) error {
 	if err != nil {
 		return err
 	}
-	l, err := holdSavedHolds(ctx, next)
+	l, err := holdSavedHolds(ctx, main)
 	if err != nil {
 		return err
 	}
 	defer l.Release()
-	moved := *h
-	moved.Config, moved.Elsewhere = key, nil
-	if err := writeSavedHold(next, &moved); err != nil || !h.Settled || next == file {
+	if holds, err = holdsSavedAt(from); err != nil {
 		return err
 	}
-	h.Elsewhere = append(slices.DeleteFunc(h.Elsewhere, func(p heldPath) bool { return p.Config == key }), heldPath{Config: key, In: h.In, Lifted: h.Lifted})
-	return writeSavedHold(file, h)
+	for _, h := range holds {
+		next, err := savedHoldFile(to)
+		if h.file != main {
+			next, err = holdFileBeside(to, h.Loop)
+		}
+		if err != nil {
+			return err
+		}
+		moved := *h.savedHold
+		moved.Config, moved.Elsewhere = key, nil
+		for _, p := range h.Elsewhere {
+			if p.Config == h.key && p.Loop != "" {
+				p.Config = key
+				moved.Elsewhere = append(moved.Elsewhere, p)
+			}
+		}
+		if err := writeSavedHold(next, &moved); err != nil {
+			return err
+		}
+		if !h.Settled || next == h.file {
+			continue
+		}
+		h.settledAt(heldPath{Config: key, In: h.In, Lifted: h.Lifted})
+		if err := writeSavedHold(h.file, h.savedHold); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func savedHoldNotes(path string, cfg *config.Config) ([]string, error) {
@@ -688,6 +808,10 @@ func savedHoldNotes(path string, cfg *config.Config) ([]string, error) {
 	resume := initCommandPrefix() + " resume -c " + commandQuote(path)
 	var notes []string
 	for _, f := range found {
+		if f.other {
+			notes = append(notes, heldForAnother{path, f.loop, []foundHold{f}}.Error())
+			continue
+		}
 		from := "saved for this loop"
 		if !f.own() {
 			from = fmt.Sprintf("saved for %s, a configuration whose loop has the same name, %s, so it holds this loop too", f.Config, loop)
@@ -731,7 +855,7 @@ func savedOutside(cmd, note string, lanes, dropQueued bool) savedHold {
 
 func holdOutsideControls(e env, path string, cfg *config.Config, cmd, note string, lanes, dropQueued bool) bool {
 	add := savedOutside(cmd, note, lanes, dropQueued)
-	add.Loop, add.Places = heldLoopName(path, cfg), heldPlaces(path, cfg)
+	add.holds(heldLoopAt(path, cfg))
 	_, file, err := saveHoldForLater(e.ctx, path, add)
 	if err != nil {
 		e.errf("the %s was not saved, neither in the loop's own controls nor outside them: %v. To end a running turn, stop it where it runs.", cmd, err)
@@ -759,7 +883,8 @@ func holdUnreadableConfig(e env, path, cmd, note string, lanes, dropQueued, now 
 
 func holdWithoutFolder(e env, path, cmd, note, lost string, lanes, dropQueued, now bool) int {
 	add := savedOutside(cmd, note, lanes, dropQueued)
-	add.Loop, add.Places, add.KeepOnce = heldLoopName(path, nil), heldPlaces(path, nil), true
+	add.holds(heldLoopAt(path, nil))
+	add.KeepOnce = true
 	h, file, err := saveHoldForLater(e.ctx, path, add)
 	if err != nil {
 		e.errf("the %s was not saved: %v. %s To end a running turn, stop it where it runs.", cmd, err, lost)
@@ -776,13 +901,6 @@ func holdWithoutFolder(e env, path, cmd, note, lost string, lanes, dropQueued, n
 	return exitOK
 }
 
-func (h *savedHold) nameEntry(entry registry.Entry, cfg *config.Config) {
-	h.Loop, h.Places = heldLoopName(entry.ConfigPath, cfg), heldPlaces(entry.ConfigPath, cfg)
-	if h.Loop != entry.Loop {
-		h.Names = []string{entry.Loop}
-	}
-}
-
 func clientHoldWithoutFolder(ctx context.Context, entry registry.Entry, r *clientHoldReport, opts holdOptions) bool {
 	cfg, err := config.Load(entry.ConfigPath)
 	if err != nil {
@@ -792,7 +910,7 @@ func clientHoldWithoutFolder(ctx context.Context, entry registry.Entry, r *clien
 		return false
 	}
 	add := savedOutside(r.Operation, "", opts.Lanes, opts.DropQueued)
-	add.nameEntry(entry, cfg)
+	add.holds(heldLoopIn(entry.ConfigPath, entry.Loop, entry.StateDir))
 	add.KeepOnce = true
 	if _, _, err := saveHoldForLater(ctx, entry.ConfigPath, add); err != nil {
 		r.notSaved = err
@@ -824,11 +942,7 @@ func clientHoldOutsideControls(ctx context.Context, entry registry.Entry, r *cli
 		}
 	}
 	add := savedOutside(r.Operation, "", opts.Lanes, opts.DropQueued)
-	cfg, err := config.Load(entry.ConfigPath)
-	if err != nil {
-		cfg = nil
-	}
-	add.nameEntry(entry, cfg)
+	add.holds(heldLoopIn(entry.ConfigPath, entry.Loop, entry.StateDir))
 	if _, _, err := saveHoldForLater(ctx, entry.ConfigPath, add); err != nil {
 		r.notSaved = err
 		return false
@@ -870,21 +984,23 @@ func stateFolderUnknown(entry registry.Entry) bool {
 	return lostStateFolder(entry.ConfigPath, cfg) != ""
 }
 
-func outsideHolds(entry registry.Entry) (stop, paused bool) {
-	cfg, err := config.Load(entry.ConfigPath)
-	if err != nil {
-		cfg = nil
-	}
-	found, _, err := holdsFor(entry.ConfigPath, cfg)
-	if err != nil {
-		return false, false
+func outsideHolds(entry registry.Entry) (stop, paused bool, unread unreadHold) {
+	cfg := entryHoldLoop(entry)
+	found, file, err := holdsFor(entry.ConfigPath, cfg)
+	if err != nil && file != "" {
+		text := savedHoldUnreadable(entry.ConfigPath, file, err)
+		var other unreadableHold
+		if errors.As(err, &other) {
+			file = other.file
+		}
+		return false, false, unreadHold{strings.ToUpper(text[:1]) + text[1:] + ".", unreadHoldShort(file)}
 	}
 	for _, h := range found {
 		if !h.settled() {
 			stop, paused = stop || h.Stop, paused || h.Paused
 		}
 	}
-	return stop, paused
+	return stop, paused, unread
 }
 
 func heldDetail(r clientStatusReport) string {
@@ -908,7 +1024,7 @@ func heldWords(stop, paused bool) string {
 }
 
 func heldOutside(entry registry.Entry, action string) bool {
-	stop, paused := outsideHolds(entry)
+	stop, paused, _ := outsideHolds(entry)
 	return action == "stop" && stop || action == "pause" && paused
 }
 
@@ -922,10 +1038,12 @@ func outsideWhy(kind string) string {
 	return "this loop's own controls cannot be used now"
 }
 
+func outsideTurnGoesOn(kind string) bool { return kind == outsideFolder || kind == outsideConfig }
+
 func outsideReviewLines(action, kind string) []string {
 	lines := []string{"The " + action + " is saved outside the loop's own controls, because " + outsideWhy(kind) + ". Nothing starts while it is saved there, and it goes into the loop's controls once they can be used."}
-	if kind == outsideFolder {
-		return append(lines, "A turn that is running goes on, and so do its lanes: stop them where they run.")
+	if outsideTurnGoesOn(kind) {
+		return append(lines, "A turn that is running goes on, and so do its lanes: stop them where they run, for example in BB.")
 	}
 	if action == "stop" {
 		return append(lines, "A turn that is running is ended by the loop's next check where its agent allows that; its lanes keep running.")
@@ -933,13 +1051,24 @@ func outsideReviewLines(action, kind string) []string {
 	return append(lines, "A running turn, a running check and its lanes keep going.")
 }
 
+func savedOutsideText(action, kind string) string {
+	return map[string]string{"stop": "Stop", "pause": "Pause"}[action] + " saved outside the loop's own controls, because " + outsideWhy(kind) + ". Nothing starts while it is saved there."
+}
+
 func outsideOutcome(action, kind string) string {
-	text := map[string]string{"stop": "Stop", "pause": "Pause"}[action] + " saved outside the loop's own controls, because " + outsideWhy(kind) + ". Nothing starts while it is saved there."
+	text := savedOutsideText(action, kind)
 	switch {
-	case kind == outsideFolder:
-		text += " A turn that is running goes on: stop it where it runs."
+	case outsideTurnGoesOn(kind):
+		text += " A turn that is running goes on, and so do its lanes: stop them where they run, for example in BB."
 	case action == "stop":
 		text += " The next check carries it out."
 	}
 	return text
+}
+
+func alsoOutside(r clientHoldReport) string {
+	if r.outside == "" || r.ControlSave != "confirmed" {
+		return ""
+	}
+	return " " + savedOutsideText(r.Operation, r.outside)
 }

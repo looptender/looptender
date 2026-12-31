@@ -486,7 +486,7 @@ func TestStopAllStopsALoopWhoseFolderIsNotKnown(t *testing.T) {
 		t.Fatalf("%+v", prep)
 	}
 	done := c.confirm("example-session", panelGroupKey, "stop", prep.Preview.Form, holdOptions{})
-	if done.Result == nil || strings.Contains(done.Result.Text, "left out") || !holdsOf(t, other.dir).Stop {
+	if done.Result == nil || done.Result.Outcome != "partial" || strings.Contains(done.Result.Text, "left out") || !holdsOf(t, other.dir).Stop {
 		t.Errorf("%+v", done.Result)
 	}
 	if h, _, err := loadSavedHold(r.cfg); err != nil || h == nil || !h.Stop {

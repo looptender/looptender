@@ -176,7 +176,7 @@ func studioGroupResult(action string, g panelGroupResult, reviewed []panelGroupI
 	plain := map[string]string{}
 	for _, l := range g.Loops {
 		it := byKey[l.Key]
-		if action != "stop" || l.Outcome != "done" {
+		if action != "stop" || l.Outcome != "done" || l.outside != "" {
 			continue
 		}
 		switch {

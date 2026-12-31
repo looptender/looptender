@@ -599,10 +599,16 @@ A stop or pause that a loop's own controls cannot take is
 loop and for `all`: when a check holds the controls, when they or the
 configuration cannot be read, or when looptender does not know the loop's state
 folder. The review says so and why. For one loop `result.outcome` is `done`; for `all` it
-is `partial` when a running turn was not ended. Such a loop
+is `partial` when a running turn may go on, because the state folder is not known
+or the configuration cannot be used. Such a loop
 has `pause` and `stop` in `can` until that hold is saved, and its `reason` then
 says which one is. A page needs no change for this: it shows `lines`, `details`,
 `can` and `reason` as sent.
+
+A loop held by a saved hold that cannot be read has `state` `waiting_for_you`
+and `phrase` `Held`, and no `resume` in `can`. Its `reason` names the file and
+the command that ends this; without identifiers it gives the file's name and says
+to run `looptender status`.
 
 A review of `all` says first, in the same two lines, how many loops are left
 out: those "under local control", which only their own coordinator changes. They

@@ -3148,6 +3148,16 @@ is not a state-preserving restart; `stop` acts on the target and `resume` clears
 holds. This facility adds no combined restart operation. Source fixtures do not
 establish installed legacy migration, service restart or live-provider acceptance.
 
+## What a stop holds
+
+A stop holds exactly the loop the person stopped, no other, until that loop is resumed.
+
+A pause works the same way. This also counts when the hold had to be [saved outside the loop's controls](configuration.md#holds-saved-outside-the-controls):
+
+- **Which loop it is.** The loop's name and its own state folder say which loop it is. A project you move, rename, copy or restore is still that loop. So is another loop of the same name that is there when you resume, because looptender cannot tell it from a copy.
+- **While its configuration file names another loop.** That other loop is not held and goes on from its own file. Nothing starts from the first loop's file until you run `resume` there. The first loop stays stopped after that `resume`, and the reply names it and gives the command that resumes it.
+- **After the resume.** The hold is over for that loop. It only still holds copies of the project that were already there and have not checked since. A project made later is not held, even with the same name.
+
 ## Damaged-control Pause freeze
 
 On macOS and Linux, CLI `pause` can persist a restrictive freeze when an existing

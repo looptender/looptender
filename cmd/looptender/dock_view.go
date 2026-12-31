@@ -1311,6 +1311,9 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			l.Can = append(l.Can, "stop")
 		}
 	}
+	if in.Client.unread.text != "" {
+		l.Can = slices.DeleteFunc(l.Can, func(a string) bool { return a == "resume" })
+	}
 	if identifiers {
 		l.Identifiers = &dockIdentifiers{RegistrationID: in.Entry.ID}
 	}
@@ -1587,6 +1590,20 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 				Action: "Look at that check. If the new build is the cause, run looptender build undo from your own terminal.", Since: &when, SinceEvidence: "last_check"}
 		}
 	}
+	if why := in.Client.unread; why.text != "" && l.State != "off" && (snap == nil || snap.Archived == nil) {
+		text := map[bool]string{true: why.text, false: why.short}[identifiers]
+		if snap != nil && snap.Controls != nil && snap.Controls.Enabled && !snap.Controls.Paused && !snap.Controls.Stop && !snap.Controls.Completed && !snap.Controls.AwaitingUser {
+			l.State, l.Phrase, l.Detail = "waiting_for_you", "Held", text
+			need = nil
+		} else {
+			l.Detail += " " + text
+		}
+		if need == nil {
+			need = &dockNeed{Kind: "unreadable", Reason: text, Action: "Look at that file, then run the command looptender status prints for it."}
+		} else {
+			need.Reason += " " + text
+		}
+	}
 	if snap != nil && snap.ControlState == "superseded" {
 		l.State, l.Phrase = "off", "Superseded"
 		l.Detail = "This loop was replaced. Resume and takeover are refused. Review the successor loop's task and holds before continuing there."
@@ -1856,6 +1873,7 @@ var dockIssues = map[string]string{
 	"target_unavailable":       "Its current route is not in its configuration.",
 	"window_unavailable":       "Its operating hours could not be evaluated.",
 	"goal_unavailable":         "Its goal record could not be read.",
+	savedHoldUnreadIssue:       "A saved stop or pause that may be for this loop could not be read, so nothing starts.",
 	"cancelled":                "The read was cut off before this loop was read.",
 }
 

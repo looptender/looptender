@@ -42,6 +42,9 @@ type clientHoldReport struct {
 	stop           stopNowResult
 	stopErr        error
 	outside        string
+	stays          string
+	staysShort     string
+	expect         string
 	notSaved       error
 }
 

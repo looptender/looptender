@@ -2473,6 +2473,9 @@ func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued
 		noteOwnQuestion(e, cfg, before, f, note)
 	}
 	if saved != nil && selfResumed == "" {
+		if stays, _ := staysHeldAt(cfg.Path(), cfg); stays != "" {
+			fmt.Fprintln(e.stdout, strings.TrimSpace(stays))
+		}
 		if err := liftSavedHolds(e.ctx, cfg.Path(), cfg); err != nil {
 			e.errf("warning: the note of the saved %s could not be removed, so the next resume keeps it too: %v", saved.words(), err)
 		}

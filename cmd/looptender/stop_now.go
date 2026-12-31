@@ -107,7 +107,7 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 		}
 		rep = w
 	}
-	opts := supervise.Options{Version: version, Reporter: rep, StopOnly: true, CallerThread: caller, SavedHold: overlaySavedHold(cfg)}
+	opts := supervise.Options{Version: version, Reporter: rep, StopOnly: true, CallerThread: caller, SavedHold: savedHoldForAStop(cfg)}
 	if deadline, ok := ctx.Deadline(); ok {
 		opts.Deadline = deadline.Add(-2 * time.Second)
 	}

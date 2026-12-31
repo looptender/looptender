@@ -179,5 +179,6 @@ func studioHoldOutcome(action string, r clientHoldReport, stopNow bool) panelRes
 	if slices.Contains(r.Issues, "incident_history_unavailable") || slices.Contains(r.Issues, "run_history_unavailable") {
 		res.Text += " Its history could not record this change."
 	}
+	res.Text += alsoOutside(r)
 	return res
 }

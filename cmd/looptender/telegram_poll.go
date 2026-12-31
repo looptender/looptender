@@ -662,6 +662,9 @@ func readTelegramStatusItem(ctx context.Context, cfg telegramPollConfig, entry r
 		item.CanStop, item.CanPause = !st.stopOutside, !st.pauseOutside && !item.Archived
 		item.Stop, item.Paused = st.stopOutside, st.pauseOutside
 	}
+	if st.unread.text != "" && !item.Archived {
+		item.ControlState, item.CanResume, item.NoResume = "held. "+st.unread.short, false, telegram.NoResumeSavedHold
+	}
 	return item
 }
 
@@ -689,10 +692,10 @@ func formatTelegramHoldOutcome(action string, r clientHoldReport, code int) (toa
 			return "Paused", "Pause hold saved from Telegram. Provider action is not confirmed; send /status to inspect."
 		}
 		if r.TurnEnded {
-			return "Stopped", stopTurnEnded
+			return "Stopped", stopTurnEnded + alsoOutside(r)
 		}
 		if r.LeftBecause == configChangedReason {
-			return "Stop saved", strings.Join(stopChangedTurn(r.TurnAsked, false), " ")
+			return "Stop saved", strings.Join(stopChangedTurn(r.TurnAsked, false), " ") + alsoOutside(r)
 		}
 		return "Stop saved", "Stop hold saved from Telegram and left to the loop's checks. Send /status to inspect."
 	}
@@ -737,9 +740,9 @@ func formatTelegramPrepareResumeFailure(r clientResumeReport, code int) (toast, 
 func formatTelegramResumeOutcome(r clientResumeReport, code int) (toast, summary string) {
 	if r.ControlSave == "confirmed" {
 		if r.progressRenewal != "" {
-			return "Resumed", "Resume saved from Telegram using the single-use ticket; " + r.progressRenewal + ". Other loop-wide limits are unchanged; send /status to inspect."
+			return "Resumed", "Resume saved from Telegram using the single-use ticket; " + r.progressRenewal + ". Other loop-wide limits are unchanged; send /status to inspect." + r.staysShort
 		}
-		return "Resumed", "Resume saved from Telegram using the single-use ticket. Loop-wide limits are unchanged; send /status to inspect."
+		return "Resumed", "Resume saved from Telegram using the single-use ticket. Loop-wide limits are unchanged; send /status to inspect." + r.staysShort
 	}
 	for _, issue := range r.Issues {
 		switch issue {

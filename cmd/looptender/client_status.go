@@ -30,6 +30,7 @@ type clientStatusReport struct {
 	Snapshot       *clientSnapshot `json:"snapshot,omitempty"`
 	stopOutside    bool
 	pauseOutside   bool
+	unread         unreadHold
 }
 
 func (r clientStatusReport) holdsAnyway() bool {
@@ -293,7 +294,7 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 	if !ok {
 		return unavailable("registration_unavailable")
 	}
-	r.stopOutside, r.pauseOutside = outsideHolds(entry)
+	r.stopOutside, r.pauseOutside, r.unread = outsideHolds(entry)
 	cfg, ok := clientHoldConfig(entry)
 	if !ok {
 		return unavailable("binding_unavailable")
@@ -307,6 +308,9 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 	issue := func(code string) { r.Issues = append(r.Issues, code); r.Outcome = "partial" }
 	if !cfg.IsLoaded() {
 		issue("binding_unavailable")
+	}
+	if r.unread.text != "" {
+		issue(savedHoldUnreadIssue)
 	}
 	ctl, controlIssue := clientControl(entry, cfg)
 	loaded := cfg

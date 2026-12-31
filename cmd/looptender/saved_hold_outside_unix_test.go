@@ -110,6 +110,11 @@ func TestAHoldTheControlsCannotTakeIsSavedOutsideThem(t *testing.T) {
 				if h, _, err := loadSavedHold(r.cfg); h != nil && !h.Lifted || err != nil {
 					t.Errorf("%+v %v", h, err)
 				}
+				later := copyOfLoop(t, r, "example-loop")
+				later.stop("tick")
+				if ctl := holdsOf(t, later.dir); ctl.Stop || ctl.Paused {
+					t.Errorf("a project made after the resume is held: %+v", ctl)
+				}
 			})
 		}
 	}
@@ -537,7 +542,7 @@ func TestACheckReadsAHoldSavedAfterItsControls(t *testing.T) {
 	}
 }
 
-func unreadableForAHold(t *testing.T, r *runningTurn, how string) (open func()) {
+func unreadableForAHold(t *testing.T, r, other *runningTurn, how string) (open func()) {
 	t.Helper()
 	switch how {
 	case "a folder that is not known":
@@ -554,7 +559,11 @@ func unreadableForAHold(t *testing.T, r *runningTurn, how string) (open func()) 
 			t.Fatal(err)
 		}
 		forgetRecord(t, r.cfg)
-		nameAnotherLoop(t, r.cfg)
+		raw, err := os.ReadFile(other.cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, r.cfg, string(raw), 0o600)
 		return func() { write(t, r.cfg, string(good), 0o600) }
 	}
 	return shutControls(t, r.dir, how)
@@ -571,8 +580,9 @@ func TestStudioAndTelegramSaveAHoldTheControlsCannotTake(t *testing.T) {
 					recordedBeforeAnEdit(t, r.cfg, r.dir, configChangedNote)
 					recordsStateFolder(t, r, r.dir)
 					recordAsLoaded(t, r.cfg)
+					other := copyOfLoop(t, r, "example-other")
 					before := startsOf(t, r)
-					open := unreadableForAHold(t, r, how)
+					open := unreadableForAHold(t, r, other, how)
 					id := registeredID(t, r.reg)
 					entry, _ := clientEntry(r.reg, id)
 					card := func() telegram.LoopStatusItem {
@@ -585,6 +595,7 @@ func TestStudioAndTelegramSaveAHoldTheControlsCannotTake(t *testing.T) {
 					if item, loop := card(), shown(); !item.CanStop || !item.CanPause || !slices.Contains(loop.Can, "stop") || !slices.Contains(loop.Can, "pause") {
 						t.Errorf("not offered: %+v %q", item, loop.Can)
 					}
+					told := ""
 					if from == "Studio" {
 						c := r.studio(t)
 						prep := c.prepareAs("example-session", dockKey(id), action, true)
@@ -595,11 +606,18 @@ func TestStudioAndTelegramSaveAHoldTheControlsCannotTake(t *testing.T) {
 						if done.Result == nil || done.Result.Outcome != "done" || !strings.Contains(done.Result.Text, "saved outside the loop's own controls") {
 							t.Fatalf("%+v", done.Result)
 						}
+						told = done.Result.Text
 					} else {
 						rep, code := applyClientHoldFrom(t.Context(), r.reg, id, action, "telegram", "")
 						if toast, text := formatTelegramHoldOutcome(action, rep, code); !strings.HasSuffix(toast, " saved") || !strings.Contains(text, "saved outside the loop's own controls") {
 							t.Fatalf("%s: %s", toast, text)
+						} else {
+							told = text
 						}
+					}
+					goesOn := action == "pause" || how != "a record that is not JSON"
+					if strings.Contains(told, "goes on") != (goesOn && how != "a record that is not JSON") || strings.Contains(told, "The next check carries it out") == goesOn {
+						t.Errorf("a turn that is running: %s", told)
 					}
 					item, loop := card(), shown()
 					if item.Stop != (action == "stop") || item.Paused != (action == "pause") || item.CanStop == item.Stop || item.CanPause == item.Paused {
@@ -608,10 +626,17 @@ func TestStudioAndTelegramSaveAHoldTheControlsCannotTake(t *testing.T) {
 					if slices.Contains(loop.Can, action) || !strings.Contains(loop.Detail, "A "+action+" is saved outside its own controls") || loop.Waiting == nil || !strings.Contains(loop.Waiting.Reason, "A "+action+" is saved outside its own controls") {
 						t.Errorf("%q %s %+v", loop.Can, loop.Detail, loop.Waiting)
 					}
-					if code, text := r.stop("tick"); code == exitOK && how != "a configuration that names another loop" {
+					if code, text := r.stop("tick"); code == exitOK {
 						t.Errorf("%d %s", code, text)
 					}
+					other.stop("tick")
+					if ctl := holdsOf(t, other.dir); ctl.Stop || ctl.Paused {
+						t.Errorf("a loop nobody held is held: %+v", ctl)
+					}
 					open()
+					if runs := r.phase(t) == runner.Running; runs != goesOn {
+						t.Errorf("the turn runs: %v, after %s", runs, told)
+					}
 					r.stop("tick")
 					if ctl := holdsOf(t, r.dir); ctl.Stop != (action == "stop") || ctl.Paused != (action == "pause") || startsOf(t, r) != before {
 						t.Errorf("%+v, starts %d, before %d", ctl, startsOf(t, r), before)

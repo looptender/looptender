@@ -117,7 +117,7 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 		case panelGroupLocal(e, action):
 			it.why = "local"
 		case !panelGroupConfigured(e, action):
-			it.Fits, it.outside = true, outsideConfig
+			it.Fits, it.outside, it.configChanged = true, outsideConfig, true
 		default:
 			it.Fits, it.digest = true, controlDigest(ctl)
 		}
@@ -500,6 +500,9 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 				res = panelResult{Outcome: "uncertain"}
 			}
 			loop.outside = r.outside
+			if action == "stop" && res.Outcome == "done" && outsideTurnGoesOn(r.outside) && !r.TurnEnded {
+				loop.unended, loop.why = true, r.LeftBecause
+			}
 			if r.ControlSave == "confirmed" && r.LeftBecause == configChangedReason {
 				loop.unended, res.Outcome = true, "done"
 				loop.why = configChangedReason
@@ -584,7 +587,11 @@ func panelGroupLoopText(name, action string, res panelResult, l panelLoopTo) str
 			return name + own + ": stop saved, so nothing more is sent, but " + what + "; its configuration changed or its record cannot be read."
 		}
 		if l.now {
-			return name + own + ": stopped now" + panelGroupLaneText(l) + "."
+			text := name + own + ": stopped now" + panelGroupLaneText(l) + "."
+			if l.outside != "" {
+				text += " " + savedOutsideText(action, l.outside)
+			}
+			return text
 		}
 		if l.missed {
 			return name + own + ": not stopped yet; the time to stop it here ran out. The stop is saved, so nothing more is sent, and its next check carries it out."
