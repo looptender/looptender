@@ -116,7 +116,7 @@ func checkLimitsRequest(r limitsSetupRequest) error {
 	for i, s := range steps {
 		n := i + 1
 		if s.Provider != "claude-code" && s.Provider != "codex" {
-			return fmt.Errorf("Step %d: a step can run on Claude Code or Codex. Another tool's step is written in the coordinator's own file.", n)
+			return fmt.Errorf("Step %d: a step can run on Claude Code or Codex. Choose one of these; another tool's step is written in the coordinator's own file.", n)
 		}
 		if s.Model == "" || len(s.Model) > 128 || fallbackAddModelName("model", s.Model) != nil {
 			return fmt.Errorf("Step %d needs a model name without spaces.", n)
@@ -132,9 +132,6 @@ func checkLimitsRequest(r limitsSetupRequest) error {
 		}
 		if !slices.Contains([]string{"", limitsFoldersCoordinator, limitsFoldersNone}, s.Folders) {
 			return fmt.Errorf("Step %d: extra folders are either the coordinator's or none.", n)
-		}
-		if r.Default && s.picksReach() {
-			return errors.New(limitsDefaultNoReach(n))
 		}
 		if at := s.SwitchAt; at != nil && !(*at >= 0 && *at <= 1) {
 			return fmt.Errorf("Step %d: switching early takes a share between 0 and 1.", n)

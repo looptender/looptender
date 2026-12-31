@@ -92,7 +92,7 @@ func (c *panelChanges) serveStudioLimits(w http.ResponseWriter, r *http.Request,
 		}
 		var req limitsSetupRequest
 		if !limitsDecode(body, &req) {
-			limitsError(w, http.StatusBadRequest, "not_understood", "This list could not be read. Nothing was changed.")
+			limitsError(w, http.StatusBadRequest, "not_understood", "This list could not be read. Nothing was changed. Reload the page, then try again.")
 			return
 		}
 		if step == "prepare" {
@@ -104,7 +104,7 @@ func (c *panelChanges) serveStudioLimits(w http.ResponseWriter, r *http.Request,
 	}
 	var in limitsConfirmation
 	if !limitsDecode(body, &in) {
-		limitsError(w, http.StatusBadRequest, "not_understood", "This confirmation could not be read. Nothing was changed.")
+		limitsError(w, http.StatusBadRequest, "not_understood", "This confirmation could not be read. Nothing was changed. Review again.")
 		return
 	}
 	key := map[string]string{"confirm": limitsFormSetup, "check/confirm": limitsFormCheck}[step]
@@ -144,7 +144,7 @@ func (c *panelChanges) prepareLimits(w http.ResponseWriter, session string, req 
 	if out.Preview.Can {
 		var ok bool
 		if out.Confirmation, out.ExpiresAt, ok = c.keepLimits(session, limitsFormSetup, review); !ok {
-			limitsError(w, http.StatusServiceUnavailable, "unavailable", "A review could not be created. Nothing was changed.")
+			limitsError(w, http.StatusServiceUnavailable, "unavailable", "A review could not be created. Nothing was changed. Try again.")
 			return
 		}
 	}
@@ -154,7 +154,7 @@ func (c *panelChanges) prepareLimits(w http.ResponseWriter, session string, req 
 func (c *panelChanges) confirmLimits(w http.ResponseWriter, review *limitsReview) {
 	dir, err := registryDirectory(c.registry)
 	if err != nil {
-		limitsError(w, http.StatusServiceUnavailable, "unavailable", "The list of coordinators cannot be read. Nothing was changed.")
+		limitsError(w, http.StatusServiceUnavailable, "unavailable", "The list of coordinators cannot be read. Nothing was changed. Check it with looptender registry list, then try again.")
 		return
 	}
 	held, err := lock.AcquireNamed(dir, registry.LockName)
@@ -246,7 +246,7 @@ func (c *panelChanges) prepareLimitsCheck(w http.ResponseWriter, session string,
 	}
 	var ok bool
 	if out.Confirmation, out.ExpiresAt, ok = c.keepLimits(session, limitsFormCheck, &limitsReview{check: out.Loops, sent: out.print}); !ok {
-		limitsError(w, http.StatusServiceUnavailable, "unavailable", "A review could not be created. Nothing was sent.")
+		limitsError(w, http.StatusServiceUnavailable, "unavailable", "A review could not be created. Nothing was sent. Try again.")
 		return
 	}
 	out.SchemaVersion = 1
@@ -287,7 +287,7 @@ func (c *panelChanges) confirmLimitsCheck(w http.ResponseWriter, review *limitsR
 }
 
 func limitsRunCheck(ctx context.Context, x limitsCheckLoop) limitsResult {
-	out := limitsResult{Key: dockKey(x.entry.ID), Title: x.title, Outcome: limitsUnknown, Text: "Its configuration cannot be read, so nothing was checked."}
+	out := limitsResult{Key: dockKey(x.entry.ID), Title: x.title, Outcome: limitsUnknown, Text: "Its configuration cannot be read, so nothing was checked. Check it with looptender doctor, then try again."}
 	if x.cfg == nil || x.cfg.FallbackSet == nil {
 		return out
 	}
