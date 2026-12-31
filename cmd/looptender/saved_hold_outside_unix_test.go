@@ -105,7 +105,7 @@ func TestAHoldTheControlsCannotTakeIsSavedOutsideThem(t *testing.T) {
 				if code, text := r.stop("resume"); code != exitOK || !holdsOf(t, r.dir).Supervising() {
 					t.Errorf("%d %s", code, text)
 				}
-				if h, _, err := loadSavedHold(r.cfg); h != nil || err != nil {
+				if h, _, err := loadSavedHold(r.cfg); h != nil && !h.Lifted || err != nil {
 					t.Errorf("%+v %v", h, err)
 				}
 			})

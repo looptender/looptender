@@ -775,11 +775,11 @@ func clientHoldWithoutFolder(ctx context.Context, entry registry.Entry, r *clien
 	add := savedOutside(r.Operation, "", opts.Lanes, opts.DropQueued)
 	add.nameEntry(entry, cfg)
 	add.KeepOnce = true
-	r.ControlSave = "unconfirmed"
 	if _, _, err := saveHoldForLater(ctx, entry.ConfigPath, add); err != nil {
+		r.notSaved = err
 		return false
 	}
-	r.ControlSave = "confirmed"
+	r.ControlSave, r.outside = "confirmed", outsideFolder
 	if r.Operation == "stop" {
 		r.CarriedOut, r.LeftBecause = "left_to_check", configChangedReason
 		if opts.Now {
@@ -794,13 +794,13 @@ func clientHoldWithoutFolder(ctx context.Context, entry registry.Entry, r *clien
 
 const savedOutsideReason = "saved_outside_controls"
 
-func clientHoldOutsideControls(ctx context.Context, entry registry.Entry, r *clientHoldReport, opts holdOptions, plain, refused bool) bool {
-	if entry.ID == "" || ctx.Err() != nil || r.ControlSave == "confirmed" {
+func clientHoldOutsideControls(ctx context.Context, entry registry.Entry, r *clientHoldReport, opts holdOptions, refused bool) bool {
+	if entry.ID == "" || ctx.Err() != nil || r.ControlSave == "confirmed" || r.notSaved != nil {
 		return false
 	}
 	if refused && !slices.Equal(r.Issues, []string{controlLockIssue}) {
 		cannotBeSaved := []string{"binding_unavailable", "binding_changed", "control_unavailable"}
-		if !plain || len(r.Issues) != 1 || !slices.Contains(cannotBeSaved, r.Issues[0]) {
+		if len(r.Issues) != 1 || !slices.Contains(cannotBeSaved, r.Issues[0]) {
 			return false
 		}
 	}
@@ -811,7 +811,12 @@ func clientHoldOutsideControls(ctx context.Context, entry registry.Entry, r *cli
 	}
 	add.nameEntry(entry, cfg)
 	if _, _, err := saveHoldForLater(ctx, entry.ConfigPath, add); err != nil {
+		r.notSaved = err
 		return false
+	}
+	r.outside = outsideControls
+	if slices.Contains(r.Issues, "binding_unavailable") || slices.Contains(r.Issues, "binding_changed") {
+		r.outside = outsideConfig
 	}
 	r.ControlSave, r.Issues = "confirmed", []string{}
 	if r.Operation == "stop" {
@@ -832,20 +837,70 @@ func reportLostStateFolder(ctx context.Context, cfg *config.Config) {
 	_ = w.Report(ctx, report.Event{Type: "await_user", Loop: cfg.Loop.Name, Text: stateFolderNote, At: time.Now().UTC(), Data: map[string]any{"hold": configChangedReason}})
 }
 
-func holdCommandWithoutFolder(entry registry.Entry, action string) string {
-	if action != "stop" && action != "pause" {
-		return ""
-	}
+const (
+	outsideFolder   = "folder"
+	outsideControls = "controls"
+	outsideConfig   = "config"
+)
+
+func stateFolderUnknown(entry registry.Entry) bool {
 	cfg, err := config.Load(entry.ConfigPath)
 	if err != nil {
 		cfg = nil
 	}
-	if lostStateFolder(entry.ConfigPath, cfg) == "" {
-		return ""
-	}
-	return initCommandPrefix() + " " + action + " -c " + commandQuote(entry.ConfigPath)
+	return lostStateFolder(entry.ConfigPath, cfg) != ""
 }
 
-func holdWithoutFolderText(command string) string {
-	return "looptender does not know which folder holds this loop's state. To save it from a terminal, run: " + command
+func outsideHolds(entry registry.Entry) (stop, paused bool) {
+	cfg, err := config.Load(entry.ConfigPath)
+	if err != nil {
+		cfg = nil
+	}
+	found, _, err := holdsFor(entry.ConfigPath, cfg)
+	if err != nil {
+		return false, false
+	}
+	for _, h := range found {
+		if !h.settled() {
+			stop, paused = stop || h.Stop, paused || h.Paused
+		}
+	}
+	return stop, paused
+}
+
+func heldOutside(entry registry.Entry, action string) bool {
+	stop, paused := outsideHolds(entry)
+	return action == "stop" && stop || action == "pause" && paused
+}
+
+func outsideWhy(kind string) string {
+	switch kind {
+	case outsideFolder:
+		return "looptender does not know which folder holds this loop's state"
+	case outsideConfig:
+		return "this loop's configuration cannot be used now"
+	}
+	return "this loop's own controls cannot be used now"
+}
+
+func outsideReviewLines(action, kind string) []string {
+	lines := []string{"The " + action + " is saved outside the loop's own controls, because " + outsideWhy(kind) + ". Nothing starts while it is saved there, and it goes into the loop's controls once they can be used."}
+	if kind == outsideFolder {
+		return append(lines, "A turn that is running goes on, and so do its lanes: stop them where they run.")
+	}
+	if action == "stop" {
+		return append(lines, "A turn that is running is ended by the loop's next check where its agent allows that; its lanes keep running.")
+	}
+	return append(lines, "A running turn, a running check and its lanes keep going.")
+}
+
+func outsideOutcome(action, kind string) string {
+	text := map[string]string{"stop": "Stop", "pause": "Pause"}[action] + " saved outside the loop's own controls, because " + outsideWhy(kind) + ". Nothing starts while it is saved there."
+	switch {
+	case kind == outsideFolder:
+		text += " A turn that is running goes on: stop it where it runs."
+	case action == "stop":
+		text += " The next check carries it out."
+	}
+	return text
 }

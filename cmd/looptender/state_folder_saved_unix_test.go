@@ -5,9 +5,11 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -430,32 +432,47 @@ func TestACheckStartsNothingWhenTheControlLockCannotBeMovedAside(t *testing.T) {
 	}
 }
 
-func TestStudioGivesTheCommandThatSavesAStopWhenTheFolderIsNotKnown(t *testing.T) {
-	r := linkedLoop(t, false)
-	r.key = dockKey(registeredID(t, r.reg))
-	c := r.studio(t)
+func TestStudioSavesAHoldWhenTheFolderIsNotKnown(t *testing.T) {
 	for _, action := range []string{"stop", "pause"} {
-		want := initCommandPrefix() + " " + action + " -c " + commandQuote(r.cfg)
-		for _, key := range []string{r.key, panelGroupKey} {
-			got := c.prepareAs("example-session", key, action, true)
-			if got.Preview != nil || got.Result == nil || got.Result.Outcome != "refused" || !strings.HasSuffix(got.Result.Text, want) {
-				t.Errorf("%s %s: %+v", action, key, got.Result)
-			}
+		for _, every := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s every loop %v", action, every), func(t *testing.T) {
+				r := linkedLoop(t, false)
+				key := dockKey(registeredID(t, r.reg))
+				if every {
+					key = panelGroupKey
+				}
+				before := folderContents(t, r.dir)
+				c := r.studio(t)
+				prep := c.prepareAs("example-session", key, action, true)
+				if prep.Preview == nil {
+					t.Fatalf("%+v", prep.Result)
+				}
+				shown := strings.Join(reviewTexts(append(slices.Clone(prep.Preview.Lines), prep.Preview.Details...)), "\n")
+				if !strings.Contains(shown, "saved outside") || !strings.Contains(shown, "does not know which folder holds") {
+					t.Errorf("%s", shown)
+				}
+				done := c.confirm("example-session", key, action, prep.Preview.Form, holdOptions{})
+				if done.Result == nil || !strings.Contains(done.Result.Text+strings.Join(done.Result.Lines, "\n"), "aved outside the loop's own controls") {
+					t.Fatalf("%+v", done.Result)
+				}
+				if h, _, err := loadSavedHold(r.cfg); err != nil || h == nil || h.Stop != (action == "stop") || h.Paused != (action == "pause") {
+					t.Fatalf("%+v %v", h, err)
+				}
+				if folderContents(t, r.dir) != before {
+					t.Error("something was written in the folder the link leads to")
+				}
+				if code, text := r.stop("tick"); code != exitSkipped {
+					t.Errorf("%d %s", code, text)
+				}
+				if again := c.prepareAs("example-session", panelGroupKey, action, true); again.Preview != nil || again.Result == nil || !strings.Contains(again.Result.Text, "1 is already "+panelGroupHeld[action]) {
+					t.Errorf("%+v", again)
+				}
+			})
 		}
-		if got := panelOutcome(action, panelApply(t.Context(), r.reg, registeredID(t, r.reg), action, "studio", "", "example", holdOptions{})); got.Outcome != "refused" || !strings.HasSuffix(got.Text, want) {
-			t.Errorf("%s: %+v", action, got)
-		}
-	}
-	if h, _, err := loadSavedHold(r.cfg); h != nil || err != nil {
-		t.Fatalf("%+v %v", h, err)
-	}
-	_, text := r.stop("status")
-	if !strings.Contains(text, "not known") {
-		t.Errorf("%s", text)
 	}
 }
 
-func TestStopAllNamesTheLoopItLeavesOutAndItsCommand(t *testing.T) {
+func TestStopAllStopsALoopWhoseFolderIsNotKnown(t *testing.T) {
 	r := linkedLoop(t, false)
 	other := newRunningTurn(t, state.Primary, codexStandIn)
 	other.kill(t)
@@ -465,13 +482,15 @@ func TestStopAllNamesTheLoopItLeavesOutAndItsCommand(t *testing.T) {
 	}
 	c := r.studio(t)
 	prep := c.prepareAs("example-session", panelGroupKey, "stop", true)
-	if prep.Preview == nil {
-		t.Fatalf("%+v", prep.Result)
+	if prep.Preview == nil || strings.Contains(strings.Join(reviewTexts(prep.Preview.Lines), "\n"), "left out") {
+		t.Fatalf("%+v", prep)
 	}
 	done := c.confirm("example-session", panelGroupKey, "stop", prep.Preview.Form, holdOptions{})
-	want := initCommandPrefix() + " stop -c " + commandQuote(r.cfg)
-	if done.Result == nil || done.Result.Outcome != "partial" || !strings.Contains(strings.Join(done.Result.Lines, "\n"), want) || !holdsOf(t, other.dir).Stop {
+	if done.Result == nil || strings.Contains(done.Result.Text, "left out") || !holdsOf(t, other.dir).Stop {
 		t.Errorf("%+v", done.Result)
+	}
+	if h, _, err := loadSavedHold(r.cfg); err != nil || h == nil || !h.Stop {
+		t.Errorf("%+v %v", h, err)
 	}
 }
 

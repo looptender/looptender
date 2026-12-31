@@ -41,7 +41,8 @@ type clientHoldReport struct {
 	Warnings       []string        `json:"warnings,omitempty"`
 	stop           stopNowResult
 	stopErr        error
-	command        string
+	outside        string
+	notSaved       error
 }
 
 type clientLanes struct {
@@ -163,10 +164,9 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 			boundCfg = cfg
 		}
 		if !ok {
-			if origin == "" && expect == "" && clientHoldWithoutFolder(ctx, entry, &r, opts) {
+			if clientHoldWithoutFolder(ctx, entry, &r, opts) {
 				return nil
 			}
-			r.command = holdCommandWithoutFolder(entry, operation)
 			return fail("binding_unavailable")
 		}
 		gate := "stop"
@@ -250,7 +250,7 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		}
 		return nil
 	})
-	if err != nil && clientHoldOutsideControls(ctx, bound, &r, opts, origin == "" && expect == "", errors.Is(err, reject)) {
+	if err != nil && clientHoldOutsideControls(ctx, bound, &r, opts, errors.Is(err, reject)) {
 		err, stopCfg = nil, boundCfg
 		if opts.Now && stopCfg == nil {
 			r.Issues = append(r.Issues, "stop_now_failed")

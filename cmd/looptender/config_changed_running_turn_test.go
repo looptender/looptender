@@ -440,13 +440,11 @@ func TestAHoldIsNotSavedInTheFolderAnotherLoopKeepsItsStateIn(t *testing.T) {
 				return code, "is saved outside it"
 			},
 			"every loop": func(t *testing.T, r *runningTurn) (int, string) {
-				if g := r.stopEveryLoop(t, false); g.Outcome == "done" || g.saved() {
+				g := r.stopEveryLoop(t, false)
+				if len(g.Loops) != 1 || !strings.Contains(g.Loops[0].Text, "stop saved outside the loop's own controls") {
 					t.Errorf("%+v", g)
 				}
-				if h, _, err := loadSavedHold(r.cfg); h != nil || err != nil {
-					t.Errorf("%+v %v", h, err)
-				}
-				return exitFailed, "was not saved"
+				return exitOK, "is saved outside it"
 			},
 		} {
 			name := how
@@ -467,9 +465,7 @@ func TestAHoldIsNotSavedInTheFolderAnotherLoopKeepsItsStateIn(t *testing.T) {
 				leadTo(t, r.dir, other.dir)
 				code, text := hold(t, r)
 				want, words := exitOK, "is saved outside it"
-				if how == "every loop" {
-					want, words = exitFailed, "was not saved"
-				} else if h, _, err := loadSavedHold(r.cfg); err != nil || h == nil || h.Stop == h.Paused {
+				if h, _, err := loadSavedHold(r.cfg); err != nil || h == nil || h.Stop == h.Paused {
 					t.Errorf("%+v %v", h, err)
 				}
 				if how == "stop immediately" {

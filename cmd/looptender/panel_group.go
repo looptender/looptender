@@ -37,7 +37,7 @@ type panelGroupItem struct {
 	cutsNow       bool
 	configChanged bool
 	endsTurn      bool
-	command       string
+	outside       string
 }
 
 func (it panelGroupItem) lanes() bool {
@@ -94,19 +94,22 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 	for _, e := range f.Entries {
 		it := panelGroupItem{Key: dockKey(e.ID), Name: clip(e.Loop, dockMaxText), ID: e.ID, reach: supervise.StopReachUnknown}
 		it.loop = seen[it.Key]
-		if it.command = holdCommandWithoutFolder(e, action); it.command != "" {
-			it.why = "folder"
+		if heldOutside(e, action) {
+			it.why = "already"
+			items = append(items, it)
+			continue
+		}
+		if stateFolderUnknown(e) {
+			it.Fits, it.outside, it.configChanged = true, outsideFolder, true
 			items = append(items, it)
 			continue
 		}
 		ctl, why := panelReadControl(e.StateDir)
 		switch {
-		case why != "" && strings.HasPrefix(why, "looptender is in the middle"):
-			it.why = "busy"
 		case why != "" && panelGroupLocal(e, action):
 			it.why = "local"
 		case why != "":
-			it.why = "unreadable"
+			it.Fits, it.outside = true, outsideControls
 		case panelGroupArchived(e.StateDir, ctl):
 			it.why = "archived"
 		case action == "pause" && ctl.Paused, action == "stop" && ctl.Stop:
@@ -114,7 +117,7 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 		case panelGroupLocal(e, action):
 			it.why = "local"
 		case !panelGroupConfigured(e, action):
-			it.why = "config"
+			it.Fits, it.outside = true, outsideConfig
 		default:
 			it.Fits, it.digest = true, controlDigest(ctl)
 		}
@@ -137,8 +140,7 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 	if action == "stop" {
 		panelGroupStopChoices(ctx, f.Entries, items)
 	}
-	fits, already, cannot, fixed, archived := 0, 0, 0, 0, 0
-	var unknown []panelGroupItem
+	fits, already, fixed, archived := 0, 0, 0, 0
 	for _, it := range items {
 		switch {
 		case it.Fits:
@@ -147,32 +149,22 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 			archived++
 		case it.why == "already":
 			already++
-		case it.why == "folder":
-			unknown = append(unknown, it)
-		case it.why == "config", it.why == "local":
-			fixed++
 		default:
-			cannot++
+			fixed++
 		}
 	}
 	var rest []string
 	if already > 0 {
 		rest = append(rest, fmt.Sprintf("%d %s already %s", already, plural(already, "is", "are"), panelGroupHeld[action]))
 	}
-	if cannot > 0 {
-		rest = append(rest, fmt.Sprintf("%d cannot be reviewed now", cannot))
-	}
 	if fixed > 0 {
-		rest = append(rest, fmt.Sprintf("%d cannot be %s from here until %s configuration is readable and no local control record holds %s", fixed, panelDone[action], plural(fixed, "its", "their"), plural(fixed, "it", "them")))
-	}
-	if len(unknown) > 0 {
-		rest = append(rest, fmt.Sprintf("%d cannot be %s from here, because looptender does not know %s state folder", len(unknown), panelDone[action], plural(len(unknown), "its", "their")))
+		rest = append(rest, fmt.Sprintf("%d cannot be %s from here while a local control record holds %s", fixed, panelDone[action], plural(fixed, "it", "them")))
 	}
 	if archived > 0 {
 		rest = append(rest, fmt.Sprintf("%d %s archived and left as %s", archived, plural(archived, "is", "are"), plural(archived, "it is", "they are")))
 	}
 	if fits == 0 {
-		return panelGroupReviewed{}, &panelResult{Outcome: "refused", Text: "No loop can be " + panelDone[action] + " now: " + panelJoin(rest) + ". Nothing was changed." + panelGroupRetryNote(cannot, fixed) + panelGroupCommands(unknown), Retry: cannot > 0}
+		return panelGroupReviewed{}, &panelResult{Outcome: "refused", Text: "No loop can be " + panelDone[action] + " now: " + panelJoin(rest) + ". Nothing was changed."}
 	}
 	summary := fmt.Sprintf("%ss %d of %d %s", panelActions[action], fits, len(items), plural(len(items), "loop", "loops"))
 	if len(rest) > 0 {
@@ -258,6 +250,8 @@ func panelGroupItemLine(it panelGroupItem, phrase, action string) string {
 		name += " (" + phrase + ")"
 	}
 	switch {
+	case it.Fits && it.outside != "":
+		return name + panelGroupOutsideReview(done, it.outside)
 	case it.Fits && action == "stop" && it.endsTurn:
 		return name + panelGroupEndsReview
 	case it.Fits && action == "stop" && it.configChanged:
@@ -279,16 +273,12 @@ func panelGroupItemLine(it panelGroupItem, phrase, action string) string {
 		return it.Name + " is already " + panelGroupHeld[action] + "."
 	case it.why == "archived":
 		return it.Name + " is archived and is left as it is."
-	case it.why == "busy":
-		return it.Name + " will not be " + done + ": looptender is in the middle of a check on it."
-	case it.why == "folder":
-		return it.Name + " will not be " + done + ": " + holdWithoutFolderText(it.command)
-	case it.why == "config":
-		return it.Name + " will not be " + done + ": its configuration could not be read."
-	case it.why == "local":
-		return it.Name + " will not be " + done + ": it is under a local control record."
 	}
-	return it.Name + " will not be " + done + ": its control record could not be read."
+	return it.Name + " will not be " + done + ": it is under a local control record."
+}
+
+func panelGroupOutsideReview(done, kind string) string {
+	return " will be " + done + "; that is saved outside its own controls, because " + strings.Replace(outsideWhy(kind), "this loop's", "its", 1) + "."
 }
 
 var panelGroupHeld = map[string]string{"pause": "paused", "stop": "stopped"}
@@ -301,7 +291,7 @@ func panelGroupStopChoices(ctx context.Context, entries []registry.Entry, items 
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, panelGroupParallel)
 	for i := range items {
-		if !items[i].Fits {
+		if !items[i].Fits || items[i].outside == outsideFolder {
 			continue
 		}
 		cfg, ok := clientHoldConfig(byID[items[i].ID])
@@ -435,6 +425,7 @@ type panelLoopTo struct {
 	unsure  bool
 	missed  bool
 	unended bool
+	outside string
 	ended   bool
 	asked   bool
 }
@@ -508,6 +499,7 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 			if !answered {
 				res = panelResult{Outcome: "uncertain"}
 			}
+			loop.outside = r.outside
 			if r.ControlSave == "confirmed" && r.LeftBecause == configChangedReason {
 				loop.unended, res.Outcome = true, "done"
 				loop.why = configChangedReason
@@ -577,6 +569,10 @@ func panelGroupLoopText(name, action string, res panelResult, l panelLoopTo) str
 		if l.own {
 			own = " (the loop of this conversation, stopped last)"
 		}
+		if l.outside != "" && !l.now && !l.asked && !l.missed {
+			text := outsideOutcome(action, l.outside)
+			return name + own + ": " + strings.ToLower(text[:1]) + text[1:]
+		}
 		if l.unended {
 			what := "a running turn is not ended"
 			if l.asked {
@@ -616,6 +612,10 @@ func panelGroupLoopText(name, action string, res panelResult, l panelLoopTo) str
 	}
 	switch res.Outcome {
 	case "done":
+		if l.outside != "" {
+			text := outsideOutcome(action, l.outside)
+			return name + ": " + strings.ToLower(text[:1]) + text[1:]
+		}
 		return name + ": " + panelDone[action] + "."
 	case "review_again":
 		return name + ": changed since you reviewed it, so it was not " + panelDone[action] + "; review it again."
@@ -789,13 +789,6 @@ func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 	return out
 }
 
-func panelGroupRetryNote(cannot, fixed int) string {
-	if cannot > 0 && fixed > 0 {
-		return " Retry cannot fix a configuration or lift a local control record."
-	}
-	return ""
-}
-
 func panelGroupConfigured(e registry.Entry, _ string) bool {
 	_, ok := clientHoldConfig(e)
 	return ok
@@ -809,18 +802,6 @@ func panelGroupLocal(e registry.Entry, action string) bool {
 	gate := map[string]string{"pause": "paused", "stop": "stop"}[action]
 	_, local := configuredLocalHold(cfg, gate, e)
 	return local
-}
-
-func panelGroupCommands(unknown []panelGroupItem) string {
-	var b strings.Builder
-	for i, it := range unknown {
-		if i == panelGroupShown {
-			fmt.Fprintf(&b, " And %d more.", len(unknown)-panelGroupShown)
-			break
-		}
-		fmt.Fprintf(&b, " %s: %s", it.Name, holdWithoutFolderText(it.command))
-	}
-	return b.String()
 }
 
 func panelGroupArchived(stateDir string, ctl control.File) bool {

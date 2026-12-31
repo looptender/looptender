@@ -1303,6 +1303,14 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			l.Can = slices.DeleteFunc(l.Can, func(a string) bool { return a != "pause" && a != "stop" })
 		}
 	}
+	if in.Client.holdsAnyway() {
+		if !in.Client.pauseOutside {
+			l.Can = append(l.Can, "pause")
+		}
+		if !in.Client.stopOutside {
+			l.Can = append(l.Can, "stop")
+		}
+	}
 	if identifiers {
 		l.Identifiers = &dockIdentifiers{RegistrationID: in.Entry.ID}
 	}

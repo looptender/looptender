@@ -658,6 +658,9 @@ func readTelegramStatusItem(ctx context.Context, cfg telegramPollConfig, entry r
 		}
 		item.CanResume = item.NoResume == ""
 	}
+	if ctx.Err() == nil && st.holdsAnyway() {
+		item.CanStop, item.CanPause = !st.stopOutside, !st.pauseOutside && !item.Archived
+	}
 	return item
 }
 
@@ -677,6 +680,10 @@ func telegramNoResume(ctl control.File, archived bool) string {
 
 func formatTelegramHoldOutcome(action string, r clientHoldReport, code int) (toast, summary string) {
 	if r.ControlSave == "confirmed" {
+		if r.outside != "" && !r.TurnEnded && !r.TurnAsked {
+			toast := map[string]string{telegram.ActionPause: "Pause saved", telegram.ActionStop: "Stop saved"}[action]
+			return toast, outsideOutcome(action, r.outside)
+		}
 		if action == telegram.ActionPause {
 			return "Paused", "Pause hold saved from Telegram. Provider action is not confirmed; send /status to inspect."
 		}
@@ -687,6 +694,9 @@ func formatTelegramHoldOutcome(action string, r clientHoldReport, code int) (toa
 			return "Stop saved", strings.Join(stopChangedTurn(r.TurnAsked, false), " ")
 		}
 		return "Stop saved", "Stop hold saved from Telegram and left to the loop's checks. Send /status to inspect."
+	}
+	if r.notSaved != nil {
+		return "Not saved", "Hold not saved: neither the loop's own controls nor the place outside them could be written. Inspect the loop locally."
 	}
 	for _, issue := range r.Issues {
 		switch issue {

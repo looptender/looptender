@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -27,7 +28,20 @@ type clientStatusReport struct {
 	Outcome        string          `json:"outcome"`
 	Issues         []string        `json:"issues"`
 	Snapshot       *clientSnapshot `json:"snapshot,omitempty"`
+	stopOutside    bool
+	pauseOutside   bool
 }
+
+func (r clientStatusReport) holdsAnyway() bool {
+	switch {
+	case r.Snapshot == nil:
+		return slices.Contains(r.Issues, "binding_unavailable")
+	case r.Snapshot.Controls == nil:
+		return slices.Contains(r.Issues, clientControlUnavailable)
+	}
+	return false
+}
+
 type clientSnapshot struct {
 	ActivityAt         *time.Time           `json:"activityAt,omitempty"`
 	Loop               string               `json:"loop"`
@@ -279,6 +293,7 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 	if !ok {
 		return unavailable("registration_unavailable")
 	}
+	r.stopOutside, r.pauseOutside = outsideHolds(entry)
 	cfg, ok := clientHoldConfig(entry)
 	if !ok {
 		return unavailable("binding_unavailable")
@@ -300,6 +315,9 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 		cfg, controlIssue = config.NotLoaded(entry.ConfigPath, entry.Loop, entry.StateDir), ""
 	}
 	controlOK := controlIssue == ""
+	if controlOK {
+		ctl.Stop, ctl.Paused = ctl.Stop || r.stopOutside, ctl.Paused || r.pauseOutside
+	}
 	if controlIssue == clientControlUnavailable {
 		issue(controlIssue)
 		s.CompletionEvidence = "unavailable"

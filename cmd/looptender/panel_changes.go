@@ -564,10 +564,19 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 	if !ok {
 		return panelReviewed{}, &panelResult{Outcome: "refused", Text: "This loop is no longer registered. Nothing was changed."}
 	}
-	if command := holdCommandWithoutFolder(entry, action); command != "" {
-		return panelReviewed{}, &panelResult{Outcome: "refused", Text: "Nothing was changed: " + holdWithoutFolderText(command)}
+	hold := action == "stop" || action == "pause"
+	if hold && stateFolderUnknown(entry) {
+		return panelOutsideReview(ctx, reader, dir, entry, all, key, action, outsideFolder, now), nil
 	}
 	ctl, why := panelReadControl(entry.StateDir)
+	if hold && !panelGroupLocal(entry, action) {
+		if why != "" {
+			return panelOutsideReview(ctx, reader, dir, entry, all, key, action, outsideControls, now), nil
+		}
+		if !panelGroupConfigured(entry, action) && !panelGroupArchived(entry.StateDir, ctl) {
+			return panelOutsideReview(ctx, reader, dir, entry, all, key, action, outsideConfig, now), nil
+		}
+	}
 	if why != "" {
 		return panelReviewed{}, &panelResult{Outcome: "refused", Text: why, Retry: true}
 	}
@@ -622,6 +631,22 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 		}
 	}
 	return panelReviewed{preview: p, studio: studioHoldReview(p, loop, ctl, reach, stopNow, now), stopNow: stopNow, entry: entry, loop: loop.Name, digest: controlDigest(ctl)}, nil
+}
+
+func panelOutsideReview(ctx context.Context, reader *dockReader, dir string, entry registry.Entry, all []registry.Entry, key, action, kind string, now time.Time) panelReviewed {
+	loop := panelLoopNow(ctx, reader, dir, entry, all, now)
+	expires := now.Add(panelHoldFormTTL)
+	p := panelPreviewOf(action, loop, control.File{}, expires, now)
+	p.Key, p.ExpiresAt, p.Lines = key, expires, []dockText{}
+	for _, line := range outsideReviewLines(action, kind) {
+		p.Lines = append(p.Lines, txt(line))
+	}
+	p.Lines = append(p.Lines, txt("If the loop's own controls can be used again when you confirm, the "+action+" is saved in them."))
+	studio := p
+	studio.Confirm = panelActions[action]
+	studio.Details = []dockText{txt("This review expires at ", tm(expires, "clock"), ".")}
+	p.Lines = append(p.Lines, txt("This review expires ", dockUntil(now, expires), "."))
+	return panelReviewed{preview: p, studio: studio, entry: entry, loop: loop.Name}
 }
 
 func (c *panelChanges) keep(value string, f panelForm) {
@@ -972,6 +997,8 @@ func panelJoin(words []string) string {
 func panelOutcome(action string, r clientHoldReport) panelResult {
 	has := func(code string) bool { return slices.Contains(r.Issues, code) }
 	switch {
+	case r.ControlSave == "confirmed" && r.outside != "" && r.CarriedOut != "now" && !r.TurnEnded && !r.TurnAsked:
+		return panelResult{Outcome: "done", Text: outsideOutcome(action, r.outside)}
 	case r.ControlSave == "confirmed" && action == "stop" && r.CarriedOut == "now":
 		text, outcome := "Stopped now, as a check would stop it.", "done"
 		if r.Lanes != nil && r.Lanes.Result != nil {
@@ -1025,8 +1052,8 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 	case has("observation_changed"), has("ticket_unavailable_or_expired"):
 		return panelResult{Outcome: "review_again", Text: "The loop changed since you reviewed it, or the review expired. Nothing was changed. Review it again.", Retry: true}
 	}
-	if r.command != "" {
-		return panelResult{Outcome: "refused", Text: "Nothing was changed: " + holdWithoutFolderText(r.command)}
+	if r.notSaved != nil {
+		return panelResult{Outcome: "refused", Text: "Nothing was changed: the " + action + " could be saved neither in the loop's own controls nor outside them: " + r.notSaved.Error() + ".", Retry: true}
 	}
 	why := "It could not be done."
 	if len(r.Issues) > 0 {
