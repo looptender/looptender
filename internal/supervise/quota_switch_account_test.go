@@ -3,6 +3,7 @@ package supervise
 import (
 	"context"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -411,4 +412,43 @@ func TestQuotaSwitchAccountQuotaBridge(t *testing.T) {
 			t.Fatalf("expected paused loop to do nothing with zero probes, got action=%s probes=%v", res.Action, w.probes)
 		}
 	})
+}
+
+func TestClaudeModelWeekDecisionWords(t *testing.T) {
+	key := accounts.ClaudeModelKey("Fable")
+	loop := config.Loop{Agent: config.Agent{Provider: "claude-code", Account: "example", BB: &config.BB{Model: "claude-fable-1"}}, SwitchAt: 0.85, HoldAt: &config.HoldAtConfig{Share: 0.85}}
+	check := tick{loop: loop, cfg: &config.Config{Loop: loop}, now: t0, opts: Options{
+		AccountQuota: func(string) (probe.Usage, bool) {
+			return probe.Usage{Source: probe.UsageSourceClaude, At: t0, Windows: []probe.UsageWindow{{Key: key, Used: 1}}}, true
+		},
+		AccountReserve: func(string) (int, bool) { return 15, true },
+	}}
+	for _, kind := range []string{"switch", "reserve", "hold", "named hold"} {
+		t.Run(kind, func(t *testing.T) {
+			in := decide.Input{Control: decide.Control{Enabled: true}, InWindow: true, Obs: decide.Observation{State: decide.Idle, ErrorClass: decide.ErrNone}}
+			want := decide.Handoff
+			var gotKey string
+			switch kind {
+			case "switch":
+				in.Failover.Available = true
+				in.QuotaSwitch, _ = check.quotaSwitchInput(state.Primary)
+				gotKey = in.QuotaSwitch.Window
+			case "reserve":
+				in.Failover.Available = true
+				in.PersonalReserve, _ = check.personalReserveInput(state.Primary, in.Obs, in.Control)
+				gotKey = in.PersonalReserve.Window
+			default:
+				want = decide.AwaitUser
+				if kind == "named hold" {
+					check.loop.HoldAt.Window = key
+				}
+				in.HoldAt = check.quotaHoldInput(state.Primary)
+				gotKey = in.HoldAt.MatchedWindow
+			}
+			got := decide.Decide(in)
+			if gotKey != key || got.Action != want || !strings.Contains(got.Reason, "Fable week") || strings.Contains(got.Reason, key) {
+				t.Errorf("key %q, decision %s: %s", gotKey, got.Action, got.Reason)
+			}
+		})
+	}
 }

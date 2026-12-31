@@ -49,6 +49,13 @@ func ClaudeWindowModel(key string) string {
 	return ""
 }
 
+func QuotaWindowName(key string) string {
+	if model := ClaudeWindowModel(key); model != "" {
+		return model + " week"
+	}
+	return key
+}
+
 func ClaudeModelMatches(name, model string) bool {
 	normalize := func(s string) string {
 		return strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }), "-")

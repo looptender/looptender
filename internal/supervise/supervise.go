@@ -1908,6 +1908,7 @@ func evalQuotaUsage(u *probe.Usage, threshold float64, now time.Time, maxAge tim
 		MaxAge:           maxAge,
 		Stale:            activeWindows == 0,
 		Window:           winKey,
+		WindowName:       accounts.QuotaWindowName(winKey),
 	}
 	usable := activeWindows > 0 && maxAge > 0 && age >= 0 && age <= maxAge
 	return qs, winReset, usable

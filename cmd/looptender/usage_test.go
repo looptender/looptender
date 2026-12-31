@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/allowance"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/health"
@@ -339,5 +340,19 @@ echo '{"type":"turn.completed","usage":{}}'
 	_, out, _ := f.run("fallbacks", "list", "--json", "-now", "2030-03-18T00:00:00Z")
 	if !strings.Contains(out, `"state": "stale"`) {
 		t.Fatalf("older reset reading not stale: %s", out)
+	}
+}
+
+func TestUsageNamesModelWeeks(t *testing.T) {
+	age := int64(0)
+	reset := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
+	key := accounts.ClaudeModelKey("Fable")
+	for _, stale := range []bool{false, true} {
+		v := usageView{State: "available", AgeSeconds: &age, Windows: []usageWindowView{{UsageWindow: probe.UsageWindow{Key: key, Used: 1, ResetsAt: &reset}, Stale: stale}}}
+		for _, text := range []string{v.text(), v.projectionText()} {
+			if !strings.Contains(text, "Fable week") || strings.Contains(text, key) {
+				t.Error(text)
+			}
+		}
 	}
 }

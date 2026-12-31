@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/health"
@@ -105,6 +106,7 @@ func evalQuotaHoldUsage(u *probe.Usage, threshold float64, window string, now ti
 			MaxAge:           maxAge,
 			Stale:            false,
 			MatchedWindow:    window,
+			WindowName:       accounts.QuotaWindowName(window),
 		}
 		usable := maxAge > 0 && age >= 0 && age <= maxAge
 		return qh, usable
@@ -135,6 +137,7 @@ func evalQuotaHoldUsage(u *probe.Usage, threshold float64, window string, now ti
 		MaxAge:           maxAge,
 		Stale:            activeWindows == 0,
 		MatchedWindow:    winKey,
+		WindowName:       accounts.QuotaWindowName(winKey),
 	}
 	usable := activeWindows > 0 && maxAge > 0 && age >= 0 && age <= maxAge
 	return qh, usable

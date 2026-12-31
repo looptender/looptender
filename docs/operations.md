@@ -1394,6 +1394,14 @@ The same holds from v0.5.0, which refuses nothing at the upgrade: its lanes reco
 
 v0.6.0 declares state format 12 and writes the same incident journal schema (15) as this build. Format 13 changes no file: it marks that v0.6.0 ignores [account holds](#a-plan-or-billing-refusal-holds-one-account). A daemon on this build therefore refuses to move back to v0.6.0 by itself, and a v0.6.0 daemon moves to this build with its holds kept. v0.6.0 started by hand, by a service or by a scheduler still ignores account holds, and a loop resumed there can send on a held account.
 
+**Claude usage after going back to v0.6.0.** If a saved reading includes a model week
+that v0.6.0 does not recognize, it shows no readings for any Claude account and
+refuses to refresh them. Move `claude-subscription-quota.json` aside in the
+`accounts` directory to allow a fresh reading. The file holds only Claude usage
+readings and their refresh history. Moving it leaves accounts, logins, settings
+and loop state intact. Codex readings and loop checks continue even with the file
+in place.
+
 Since v0.6.0, two files were added to a loop's state directory, `network-seen.json` and `restriction-recorded.json`. v0.6.0 does not read them, so after going back its [known limit on clearing a provider restriction](#a-restriction-holds-the-whole-provider) applies again. CI runs the published v0.6.0 on a lanes record, accounts catalogs and skipped nudges that this build has written, and it [reads them all](testing.md#damaged-control-freeze-fixtures-v040). It also hands a loop between v0.6.0 and this build, both ways. Take the copy all the same: those checks cover those records and that loop only.
 
 **A panel left running from v0.4.0 refuses Studio.** Run `looptender panel stop` before upgrading from v0.4.0. v0.4.0's panel accepts only an empty page key, a loop key or an account key, and `looptender panel` from v0.5.0 on reuses a running panel without checking its build, then asks it for Studio. Until the old panel is stopped, or stops itself when idle, `looptender panel` and the menu's **Open Studio** fail with `panel: not a panel page key`. Stopping the panel does not affect supervision. This is read from the code of both builds, not run.

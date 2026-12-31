@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/probe"
@@ -182,6 +183,7 @@ func (t *tick) personalReserveInput(target string, obs decide.Observation, gate 
 		MaxAge:            maxAge,
 		Stale:             eval.Stale,
 		Window:            eval.MostConstrainedWindow,
+		WindowName:        accounts.QuotaWindowName(eval.MostConstrainedWindow),
 		TimingStepDownDue: t.timingStepDownDue(obs, gate),
 	}, eval.LatestReset
 }

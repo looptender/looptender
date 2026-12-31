@@ -608,3 +608,55 @@ func TestClaudeQuotaModelWeeks(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeModelWeekAccountRoom(t *testing.T) {
+	now := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
+	catalog := accounts.File{Salt: strings.Repeat("ab", 32)}
+	cache := accountuse.QuotaCache{Views: map[string]accounts.QuotaView{}}
+	var loops []accountuse.LoopObservation
+	for i, used := range []int{60, 96} {
+		id := strings.Repeat(fmt.Sprint(i+1), 32)
+		catalog.Entries = append(catalog.Entries, accounts.Entry{ID: id, Label: fmt.Sprintf("Example %d", i), Provider: "claude-code"})
+		raw := fmt.Sprintf(`{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":%d},"limits":[{"kind":"weekly_scoped","group":"weekly","percent":100,"scope":{"model":{"display_name":"Fable"}}}]}}`, used)
+		d, reason := accountClaudeQuotaParse([]byte(raw), nil)
+		if reason != "" || d.Partial {
+			t.Fatal("incomplete reading", reason)
+		}
+		cache.Views[id] = accounts.QuotaView{State: "reported", Source: accounts.ClaudeQuotaSource, RetrievedAt: &now, Freshness: "provider_unknown", Details: d}
+		for _, name := range []string{"garden", "workshop"} {
+			loops = append(loops, accountuse.LoopObservation{Loop: fmt.Sprintf("%s-%d", name, i), ActiveProvider: "claude-code", StatedAccountID: id, StatedRouteValid: true})
+		}
+	}
+	uses := accountuse.Summarize(catalog, cache, loops, now)
+	if len(uses) != 2 || len(uses[0].Loops) != 2 || len(uses[0].Windows) != 2 {
+		t.Fatal(uses)
+	}
+	var report bytes.Buffer
+	writeAccountUseText(&report, accountUseReport{Catalog: "available", ReadAt: now, Accounts: uses})
+	if !strings.Contains(report.String(), "Fable week: 0% left") || strings.Contains(report.String(), accounts.ClaudeModelKey("Fable")) {
+		t.Fatal(report.String())
+	}
+	t.Run("Studio", func(t *testing.T) {
+		updating := map[string]dockAccountUpdating{uses[0].Handle: {updating: &accounts.UsageUpdating{State: "enabled"}}}
+		rows := studioAccountsOf(uses, nil, false, nil, nil, updating, dockClaudeLauncher{}, now, nil, nil)
+		acct := rows.Items[0]
+		if len(acct.Windows) != 2 || acct.Windows[0].Name != "Fable week" || acct.Windows[0].Kind != "other" || studioAccountRoom(acct, now) != studioRoomModel {
+			t.Errorf("room %v, windows %+v", studioAccountRoom(acct, now), acct.Windows)
+		}
+		raw, err := json.Marshal(studioSnapshot{Accounts: rows})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if room := studioWeeklyRoom(raw)[acct.ID]; room == nil || *room != 40 {
+			t.Fatal("wrong shared weekly room", room)
+		}
+	})
+	t.Run("shared warning", func(t *testing.T) {
+		if w := uses[0].Warning; w != nil {
+			t.Errorf("model week triggered shared warning: %s", w.Text)
+		}
+		if w := uses[1].Warning; w == nil || w.Window != "weekly window" || len(w.Alternatives) != 1 || w.Alternatives[0].Handle != uses[0].Handle || w.Alternatives[0].RemainingPercent != 40 {
+			t.Errorf("wrong shared warning or alternative: %+v", w)
+		}
+	})
+}

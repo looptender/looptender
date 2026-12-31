@@ -586,7 +586,7 @@ func quotaReadTime(v accounts.QuotaView) *time.Time {
 
 func classifyWindowKind(bucket, name string, dur *int64) string {
 	if accounts.ClaudeWindowModel(bucket) != "" {
-		return "weekly_model"
+		return "other"
 	}
 	if dur != nil && *dur == FiveHourDurationMinutes {
 		return "five_hour"
@@ -671,10 +671,10 @@ func projectWindow(w WindowUse, readAt *time.Time, history []WindowSample, now t
 			BeforeReset:        w.ResetsAt != nil && now.Before(*w.ResetsAt),
 		}
 	}
-	switch w.Kind {
-	case "weekly", "weekly_model":
+	switch {
+	case w.Kind == "weekly" || accounts.ClaudeWindowModel(w.Bucket) != "":
 		return projectWeekly(w, now)
-	case "five_hour":
+	case w.Kind == "five_hour":
 		return projectFiveHour(w, readAt, history, now)
 	default:
 		return WindowProjection{State: ProjectionUnavailable, Text: "projection not supported for this window"}
@@ -880,7 +880,7 @@ func evaluateSharedWarning(idx int, all []AccountUse, now time.Time) *SharedWarn
 	runOutSoon := false
 	for i := range a.Windows {
 		w := &a.Windows[i]
-		if w.Ended {
+		if w.Ended || accounts.ClaudeWindowModel(w.Bucket) != "" {
 			continue
 		}
 		wLow := w.RemainingPercent < SharedWarningRemainingThreshold
@@ -974,7 +974,7 @@ func evaluateSharedWarning(idx int, all []AccountUse, now time.Time) *SharedWarn
 
 func accountHeadroom(a AccountUse) (minRem float64, hasActive bool, runOutSoon bool) {
 	for _, w := range a.Windows {
-		if w.Ended {
+		if w.Ended || accounts.ClaudeWindowModel(w.Bucket) != "" {
 			continue
 		}
 		if !hasActive || w.RemainingPercent < minRem {
