@@ -3157,8 +3157,9 @@ normal paused record. Ownership, prior holds and target bindings remain unknown;
 all original bytes are retained privately in the canonical record. The command
 preserves the existing policy that any calling thread may add a restrictive
 Pause; it records the unchanged caller as provenance without granting ownership.
-Windows and other platforms explicitly refuse this freeze without changing the
-record. Their damaged-control Pause acceptance remains open.
+Windows and other platforms have no such freeze. There the record is left
+unchanged and, since v0.7.0, the pause is
+[saved outside the controls](configuration.md#holds-saved-outside-the-controls).
 
 The freeze works the same when a [recorded configuration](configuration.md#where-the-configuration-may-live) can no longer be loaded: it goes to the state folder on record.
 

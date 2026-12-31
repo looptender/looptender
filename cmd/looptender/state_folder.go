@@ -32,7 +32,16 @@ const (
 	savedHoldCheck   = "loop.saved_hold"
 )
 
-var errStateFolderMoved = errors.New("the loop's state folder was replaced while this was being saved, so nothing was saved; run this again")
+const stateFolderMovedText = "the loop's state folder was replaced while this was being saved"
+
+var errStateFolderMoved = errors.New(stateFolderMovedText + ", so nothing was saved; run this again")
+
+func holdRefusal(err error) string {
+	if errors.Is(err, errStateFolderMoved) {
+		return stateFolderMovedText
+	}
+	return err.Error()
+}
 
 type stateFolder struct {
 	named, own, leadsTo string
