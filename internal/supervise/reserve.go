@@ -109,6 +109,7 @@ func (t *tick) candidateUsage(target string, cand config.Candidate, extra *probe
 	var bestUsable *probe.Usage
 	var fallback *probe.Usage
 	consider := func(u *probe.Usage) {
+		u = u.ForModel(cand.Model())
 		if u == nil {
 			return
 		}

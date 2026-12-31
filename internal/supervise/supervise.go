@@ -1844,11 +1844,11 @@ func (t *tick) quotaSwitchInput(target string) (decide.QuotaSwitch, *time.Time) 
 			probeUsage = e.Usage
 		}
 	}
-	pQS, pReset, pUsable := evalQuotaUsage(probeUsage, cand.SwitchAt, t.now, maxAge)
+	pQS, pReset, pUsable := evalQuotaUsage(probeUsage.ForModel(cand.Model()), cand.SwitchAt, t.now, maxAge)
 
 	if cand.Account != "" && t.opts.AccountQuota != nil {
 		if au, ok := t.opts.AccountQuota(cand.Account); ok && accountQuotaMatchesProvider(cand.Provider, au.Source) {
-			aQS, aReset, aUsable := evalQuotaUsage(&au, cand.SwitchAt, t.now, maxAge)
+			aQS, aReset, aUsable := evalQuotaUsage(au.ForModel(cand.Model()), cand.SwitchAt, t.now, maxAge)
 			if aUsable && (!pUsable || au.At.After(probeUsage.At)) {
 				return aQS, aReset
 			}

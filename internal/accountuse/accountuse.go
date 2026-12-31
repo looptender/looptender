@@ -585,6 +585,9 @@ func quotaReadTime(v accounts.QuotaView) *time.Time {
 }
 
 func classifyWindowKind(bucket, name string, dur *int64) string {
+	if accounts.ClaudeWindowModel(bucket) != "" {
+		return "weekly_model"
+	}
 	if dur != nil && *dur == FiveHourDurationMinutes {
 		return "five_hour"
 	}
@@ -623,6 +626,9 @@ func extractWindows(qv accounts.QuotaView, qSum accounts.QuotaSummary, readAt *t
 		rem := clampPercent(100.0 - used)
 		ended := resetsAt != nil && !resetsAt.After(now)
 		kind := classifyWindowKind(bucket, name, dur)
+		if model := accounts.ClaudeWindowModel(bucket); model != "" {
+			name = model + " week"
+		}
 		w := WindowUse{
 			Bucket:           bucket,
 			Name:             name,
@@ -666,7 +672,7 @@ func projectWindow(w WindowUse, readAt *time.Time, history []WindowSample, now t
 		}
 	}
 	switch w.Kind {
-	case "weekly":
+	case "weekly", "weekly_model":
 		return projectWeekly(w, now)
 	case "five_hour":
 		return projectFiveHour(w, readAt, history, now)
@@ -984,6 +990,9 @@ func accountHeadroom(a AccountUse) (minRem float64, hasActive bool, runOutSoon b
 }
 
 func windowDisplayName(w WindowUse) string {
+	if name := accounts.ClaudeWindowModel(w.Bucket); name != "" {
+		return name + " week"
+	}
 	switch w.Kind {
 	case "five_hour":
 		return "5-hour window"

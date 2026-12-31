@@ -43,12 +43,12 @@ func (t *tick) quotaHoldInput(target string) decide.QuotaHold {
 			probeUsage = e.Usage
 		}
 	}
-	pQH, pUsable := evalQuotaHoldUsage(probeUsage, h.Share, h.Window, t.now, maxAge)
+	pQH, pUsable := evalQuotaHoldUsage(probeUsage.ForModel(cand.Model()), h.Share, h.Window, t.now, maxAge)
 
 	acct := t.candidateAccount(target, cand)
 	if acct != "" && t.opts.AccountQuota != nil {
 		if au, ok := t.opts.AccountQuota(acct); ok && accountQuotaMatchesProvider(cand.Provider, au.Source) {
-			aQH, aUsable := evalQuotaHoldUsage(&au, h.Share, h.Window, t.now, maxAge)
+			aQH, aUsable := evalQuotaHoldUsage(au.ForModel(cand.Model()), h.Share, h.Window, t.now, maxAge)
 			if aUsable && (!pUsable || au.At.After(probeUsage.At)) {
 				return aQH
 			}

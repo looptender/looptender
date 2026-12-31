@@ -18,6 +18,9 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/accountuse"
+	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/routeplan"
 	"github.com/looptender/looptender/internal/testexec"
 )
 
@@ -540,5 +543,68 @@ func TestClaudeSignatureRequirementIsExact(t *testing.T) {
 	want := `anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "Q6L2SF6YDW" and identifier "com.anthropic.claude-code"`
 	if accountClaudeSignatureRequirement != want {
 		t.Fatalf("requirement changed: %s", accountClaudeSignatureRequirement)
+	}
+}
+
+func TestClaudeQuotaModelWeeks(t *testing.T) {
+	const reply = `{"rate_limits_available":true,"rate_limits":{"five_hour":null,"seven_day":{"utilization":60,"utilization_precise":59.6,"resets_at":"2030-01-08T22:00:00Z","limit_dollars":12345,"locked_reason":null},"seven_day_opus":null,"seven_day_sonnet":null,"seven_day_oauth_apps":{"utilization":100},"limits":[
+ {"kind":"weekly_all","group":"weekly","percent":60,"percent_precise":59.6,"resets_at":"2030-01-08T22:00:00+00:00","severity":"warning","is_active":false,"scope":null},
+ {"kind":"weekly_scoped","group":"weekly","percent":100,"percent_precise":100,"resets_at":"2030-01-08T22:00:00+00:00","severity":"critical","is_active":true,"scope":{"model":{"display_name":" Fable ","id":null},"surface":null},"scope_key":"private-example"},
+ {"kind":"weekly_scoped","group":"weekly","percent":32,"scope":{"model":{"display_name":"Example Next 3.5"}}}],
+ "model_scoped":[{"display_name":"Fable","utilization":100,"resets_at":"2030-01-08T22:00:00Z"}],"extra_usage":{"spend":12345},"pace":{},"seven_day_breakdown":{"private-example":1},"promo_credits":{},"future":true}}`
+	d, reason := accountClaudeQuotaParse([]byte(reply), nil)
+	if reason != "" || d == nil || d.Partial || !accounts.ValidQuotaDetails(d) {
+		t.Fatalf("%+v %s", d, reason)
+	}
+	windows := accounts.ClaudeWindows(d)
+	if len(windows) != 4 || windows[0].Key != "seven_day" || windows[0].UsedPercent != 60 || windows[1].Key != "seven_day_oauth_apps" || windows[1].Model != "" || windows[2].Model != "Fable" || windows[2].UsedPercent != 100 || windows[2].ResetsAt == nil || windows[3].Model != "Example Next 3.5" {
+		t.Fatal(windows)
+	}
+	raw, err := json.Marshal(d)
+	if err != nil || bytes.Contains(raw, []byte("private-example")) || bytes.Contains(raw, []byte("12345")) {
+		t.Fatal("unrelated data retained")
+	}
+	readAt := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
+	dir, entry := accountFixture(t, "claude-code")
+	view, err := accountQuotaRefresh(context.Background(), dir, entry.ID, nil, func(context.Context, string, string, []string, string) ([]byte, error) { return []byte(reply), nil }, os.Environ(), func() time.Time { return readAt })
+	if err != nil || view.State != "reported" || len(accounts.ClaudeWindows(view.Details)) != 4 {
+		t.Fatal("saved reading unavailable", err)
+	}
+	if studioWindowLabel(accountuse.WindowUse{Bucket: windows[2].Key}) != "Fable week" {
+		t.Fatal("model label lost")
+	}
+	v := accounts.QuotaView{State: "reported", Source: accounts.ClaudeQuotaSource, RetrievedAt: &readAt, Freshness: "provider_unknown", Details: d}
+	summary := accounts.SummarizeQuota(v, readAt)
+	v.Summary = &summary
+	text, _ := usageQuota(map[string]accounts.QuotaView{"example": v}, "example", readAt)
+	if summary.Partial || summary.Rows[2].Name != "Fable week" || !strings.Contains(text, "Fable week") || dockWindowName(windows[2].Key) != "Fable week" {
+		t.Fatal(summary, text)
+	}
+	if scope, label := limitsWindowLabel("claude-code", decide.LimitWindow{Key: windows[2].Key}); scope != "model" || label != "Fable week" {
+		t.Fatal(scope, label)
+	}
+	u, ok := quotaViewToProbeUsage("claude-code", v, readAt)
+	if !ok || len(u.Windows) != 4 || u.Windows[2].Key != windows[2].Key {
+		t.Fatal(u)
+	}
+	v.Details = &accounts.QuotaDetails{Buckets: []accounts.QuotaBucket{d.Buckets[0], d.Buckets[2]}}
+	meta := buildRoutePlanAccountMap(&accounts.File{Entries: []accounts.Entry{entry}}, accounts.View{}, map[string]accounts.QuotaView{entry.ID: v}, nil, readAt)[entry.ID]
+	for _, model := range []string{"claude-fable-1", "claude-other"} {
+		rung := routeplan.RungInput{Model: model}
+		applyAccountMetaToRung(&rung, meta, true)
+		if rung.Limit.Active != (model == "claude-fable-1") {
+			t.Errorf("wrong limit on %s", model)
+		}
+	}
+	duplicate := strings.ReplaceAll(reply, "Fable", "Opus")
+	duplicate = strings.Replace(duplicate, `"seven_day_opus":null`, `"seven_day_opus":{"utilization":100,"resets_at":"2030-01-08T22:00:00Z"}`, 1)
+	if got, reason := accountClaudeQuotaParse([]byte(duplicate), nil); reason != "" || got == nil || got.Partial || len(got.Buckets) != 4 {
+		t.Fatal("duplicate week", reason)
+	}
+	for _, tc := range [][2]string{{"weekly_all", "future_kind"}, {`"surface":null`, `"surface":"example"`}, {`"percent":60`, `"percent":61`}, {`"utilization":60`, `"utilization":null`}, {" Fable ", `Fa\nble`}, {"2030-01-08T22:00:00Z", "2030-01-09T22:00:00Z"}} {
+		changed := strings.Replace(reply, tc[0], tc[1], 1)
+		if got, reason := accountClaudeQuotaParse([]byte(changed), nil); reason != "" || got == nil || !got.Partial {
+			t.Errorf("missing partial for %q", tc)
+		}
 	}
 }
