@@ -3150,15 +3150,19 @@ establish installed legacy migration, service restart or live-provider acceptanc
 
 ## What a stop holds
 
-A stop holds exactly the loop the person stopped, no other, until that loop is resumed.
+A stop holds the loop the person stopped until a person resumes it. A pause works the same way.
 
-A pause works the same way. This also counts when the hold had to be [saved outside the loop's controls](configuration.md#holds-saved-outside-the-controls):
+A stop or pause [saved outside the loop's controls](configuration.md#holds-saved-outside-the-controls) has to find its loop again without them, so it holds by name and place:
 
-- **Which loop it is.** Looptender knows a loop by its configuration file and its own state folder, also after you move or rename them. A copy or a restored project made after the stop counts as that loop too, as long as it has the same name.
-- **Another loop with the same name.** A loop that was there before the stop is not held. When the stop is saved, looptender records the other registered loops with that name. A loop that is not registered is told apart by its files: one that last changed before the first stop you have not resumed shows that the loop was already there. So a copy you made before the stop counts as a loop of its own.
-- **When looptender cannot tell.** If a loop of the same name may be a copy of the stopped one, it is held too. That is also so when the stopped loop's state folder was not known at the stop, or when the clock was set back. `status`, Studio and Telegram give the reason. One `resume` of that loop ends it for good: a later stop of the first loop does not hold it again.
-- **While its configuration file names another loop.** That other loop is not held and goes on from its own file. Nothing starts from the first loop's file until you run `resume` there. The first loop stays stopped after that `resume`, and the reply names it and gives the command that resumes it. The other way round, a stop for the other loop does not hold the registered loop once the file is its configuration again.
-- **After the resume.** The hold is over for that loop. It only still holds copies that were made while the loop was stopped and have not checked since. A project made later is not held, even with the same name. A copy whose files have all changed since the resume, for example because you moved it to another disk, counts as made later.
+- **What is held.** Every loop with the stopped loop's name, and every loop that uses its configuration file or its state folder, also after you move, rename or copy the project. A loop of the same name that is not registered is held too, whether it was there before the stop or was made later.
+- **What is not held.** A separate loop of the same name that was registered when the stop was saved. Its configuration and state folder must have been readable then, and must never have belonged to the stopped loop. The stop writes down its path and the identity of its folder. If either changes later, for example because the folder was replaced or the project moved, that loop is held as well.
+- **How a hold ends.** One `resume` ends it for good for the loop you resume, and the reply names the stop it ended. The other loops it holds stay held until you resume each of them. A later stop is a new one: it holds all of them again, except the separate loops that are registered by then.
+- **New loops.** `looptender init`, and a start from Studio or the BB plugin, make a loop that earlier stops of that name do not hold, unless it uses a place of a stopped loop. A project you copy or set up by hand needs one `resume`.
+- **While the configuration file names another loop.** Nothing starts from the file until you run `resume` there. That lets the other loop run, and the first one stays stopped. A stop given then is for the loop the file names. Once the file names the first loop again, that stop holds it too, until one `resume`.
+
+`status`, Studio and Telegram name the stop that holds a loop: which loop was stopped, when, and that one resume ends it.
+
+A resume is written down in the loop's state folder, with that folder's identity, so a copy of a resumed folder is held again. On a disk that does not record when a folder was made, a new folder that gets the same path and number as a resumed one counts as that folder.
 
 ## Damaged-control Pause freeze
 

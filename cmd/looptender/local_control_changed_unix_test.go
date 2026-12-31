@@ -197,8 +197,8 @@ func TestASavedHoldReachesALocalControlRecordOnceItsFolderIsKnown(t *testing.T) 
 			if !got.Stop || !got.Paused || got.AwaitingUser != before.AwaitingUser || got.Completed != before.Completed || got.Enabled != before.Enabled {
 				t.Errorf("%+v %s%s", got, &out, &errs)
 			}
-			if h, _, err := loadSavedHold(f.cfg); err != nil || h == nil || !h.Settled {
-				t.Errorf("%+v %v", h, err)
+			if n := readHoldNotes(f.runtime); len(n.Moved) != 2 {
+				t.Errorf("%+v", n)
 			}
 		})
 	}
@@ -208,7 +208,7 @@ func TestASavedHoldLeavesTheLocalControlRecordOfAnotherConfiguration(t *testing.
 	ownWritableHome(t)
 	f := localFixtureAt(t)
 	second := filepath.Join(filepath.Dir(f.cfg), "second.yaml")
-	if _, _, err := saveHoldForLater(context.Background(), second, savedHold{Stop: true}); err != nil {
+	if _, _, err := saveHoldForLater(second, savedHold{Stop: true}); err != nil {
 		t.Fatal(err)
 	}
 	h, _, err := loadSavedHold(second)

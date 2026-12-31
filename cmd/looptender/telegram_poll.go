@@ -663,6 +663,13 @@ func readTelegramStatusItem(ctx context.Context, cfg telegramPollConfig, entry r
 		item.CanStop, item.CanPause = !st.stopOutside, !st.pauseOutside && !item.Archived
 		item.Stop, item.Paused = st.stopOutside, st.pauseOutside
 	}
+	if (st.stopOutside || st.pauseOutside) && item.NoResume == telegram.NoResumeNotHeld {
+		if st.why.other {
+			item.CanResume, item.NoResume = true, ""
+		} else {
+			item.NoResume = telegram.NoResumeNextCheck
+		}
+	}
 	if st.why.short != "" && !item.Archived {
 		item.ControlState = cmp.Or(item.ControlState, "held") + "." + st.why.in(false)
 	}

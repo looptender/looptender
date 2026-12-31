@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -164,11 +163,6 @@ func moveConfig(cfg *config.Config, to, registryDir string) (configMoveOut, erro
 	}
 	if err := record.noteMove(cfg.Path(), out.Config); err != nil {
 		undo()
-		return out, err
-	}
-	if err := carrySavedHold(context.Background(), cfg.Path(), out.Config); err != nil {
-		undo()
-		_ = record.noteMove(cfg.Path(), "")
 		return out, err
 	}
 	rebased, err := rebaseMovedConfig(registryDir, cfg.Path(), out.Config)

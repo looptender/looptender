@@ -14,9 +14,9 @@ func TestAFileNumberUsedAgainIsAnotherPlace(t *testing.T) {
 		if err := os.WriteFile(at, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		id, _ := placeOf(at)
+		id := fileIdentity(at)
 		parts := strings.Split(id, ":")
-		if len(parts) < 3 {
+		if !hasCreationTime(id) {
 			t.Skip("this file system does not say when a file was made")
 		}
 		if err := os.Remove(at); err != nil {

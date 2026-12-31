@@ -480,20 +480,24 @@ func TestThePrintedCommandsEndTheHoldOfALinkedStateFolder(t *testing.T) {
 			if strings.Contains(text, "looptender config move") != recorded {
 				t.Errorf("config move is named: %v in %s", !recorded, text)
 			}
-			for _, args := range commands {
-				var out, errs bytes.Buffer
-				if code := run(t.Context(), args, &out, &errs); code != exitOK {
-					t.Fatalf("%q: %d %s %s", args, code, out.String(), errs.String())
+			follow := func(commands [][]string) {
+				for _, args := range commands {
+					var out, errs bytes.Buffer
+					if code := run(t.Context(), args, &out, &errs); code != exitOK {
+						t.Fatalf("%q: %d %s %s", args, code, out.String(), errs.String())
+					}
 				}
 			}
+			follow(commands[:2])
 			if code, text := r.stop("tick"); code != exitOK || holdsOf(t, r.dir).AwaitingUser {
 				t.Errorf("%d %s", code, text)
 			}
 			if ctl := holdsOf(t, r.dir); !ctl.Stop || !ctl.Paused {
 				t.Errorf("the saved stop and pause are not in the loop's controls: %+v", ctl)
 			}
-			if code, text := r.stop("resume"); code != exitOK || !holdsOf(t, r.dir).Supervising() {
-				t.Errorf("%d %s", code, text)
+			follow(commands[2:])
+			if ctl := holdsOf(t, r.dir); !ctl.Supervising() {
+				t.Errorf("held after the printed resume: %+v", ctl)
 			}
 			if code, text := r.stop("stop"); code != exitOK || !holdsOf(t, r.dir).Stop {
 				t.Errorf("%d %s", code, text)

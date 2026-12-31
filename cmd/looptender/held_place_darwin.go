@@ -1,10 +1,17 @@
 package main
 
 import (
+	"fmt"
+	"slices"
 	"syscall"
-	"time"
+
+	"golang.org/x/sys/unix"
 )
 
-func madeAt(string) string { return "" }
-
-func changedAt(s *syscall.Stat_t) time.Time { return time.Unix(s.Ctimespec.Unix()) }
+func createdAt(path string, s *syscall.Stat_t) string {
+	var fs unix.Statfs_t
+	if unix.Statfs(path, &fs) != nil || !slices.Contains([]string{"apfs", "hfs", "exfat", "msdos"}, unix.ByteSliceToString(fs.Fstypename[:])) || s.Birthtimespec.Sec <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d.%09d", s.Birthtimespec.Sec, s.Birthtimespec.Nsec)
+}

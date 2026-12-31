@@ -107,13 +107,8 @@ func TestAHoldTheControlsCannotTakeIsSavedOutsideThem(t *testing.T) {
 				if code, text := r.stop("resume"); code != exitOK || !holdsOf(t, r.dir).Supervising() {
 					t.Errorf("%d %s", code, text)
 				}
-				if h, _, err := loadSavedHold(r.cfg); h != nil && !h.Lifted || err != nil {
-					t.Errorf("%+v %v", h, err)
-				}
-				later := copyOfLoop(t, r, "example-loop")
-				later.stop("tick")
-				if ctl := holdsOf(t, later.dir); ctl.Stop || ctl.Paused {
-					t.Errorf("a project made after the resume is held: %+v", ctl)
+				if found, err := holdsFor(r.cfg, mustLoad(t, r.cfg)); err != nil || len(found) != 0 {
+					t.Errorf("%+v %v", found, err)
 				}
 			})
 		}
@@ -243,7 +238,7 @@ func TestASavedStopHoldsALaterCopyAtAnotherPathUntilOneResume(t *testing.T) {
 	if code, text := moved.stop("tick"); code != exitOK || !holdsOf(t, moved.dir).Stop || startsOf(t, moved) != before {
 		t.Errorf("%d %s", code, text)
 	}
-	if _, text := moved.stop("status"); !strings.Contains(text, real) || !strings.Contains(text, "To lift it") {
+	if _, text := moved.stop("status"); !strings.Contains(text, real) || !strings.Contains(text, "To end it") {
 		t.Errorf("%s", text)
 	}
 	if code, text := moved.stop("resume"); code != exitOK || !holdsOf(t, moved.dir).Supervising() {
@@ -253,7 +248,7 @@ func TestASavedStopHoldsALaterCopyAtAnotherPathUntilOneResume(t *testing.T) {
 	if ctl := holdsOf(t, moved.dir); ctl.Stop {
 		t.Errorf("the lifted stop came back: %d %s %+v", code, text, ctl)
 	}
-	if h, _, err := loadSavedHold(r.cfg); err != nil || h == nil || h.Settled {
+	if h, _, err := loadSavedHold(r.cfg); err != nil || h == nil {
 		t.Errorf("the first configuration lost its saved stop: %+v %v", h, err)
 	}
 	if code, text := r.stop("stop"); code != exitOK {
@@ -294,6 +289,7 @@ func TestASavedStopThatCannotBeReadHoldsTheLoopsItMayBeFor(t *testing.T) {
 		refused(moved, args...)
 	}
 	refused(other, "tick")
+	refused(other, "resume")
 	if _, text := moved.stop("doctor"); !strings.Contains(text, file) {
 		t.Error(text)
 	}
@@ -304,9 +300,7 @@ func TestASavedStopThatCannotBeReadHoldsTheLoopsItMayBeFor(t *testing.T) {
 		t.Fatal(out, errs)
 	}
 	refused(moved, "tick")
-	if _, _, err := holdsFor(other.cfg, mustLoad(t, other.cfg)); err != nil {
-		t.Errorf("the file of a registered loop holds one of another name: %v", err)
-	}
+	refused(other, "tick")
 	_, text := moved.stop("tick")
 	at := strings.Index(text, "mv ")
 	if at < 0 {
@@ -315,7 +309,7 @@ func TestASavedStopThatCannotBeReadHoldsTheLoopsItMayBeFor(t *testing.T) {
 	if out, err := exec.Command("sh", "-c", strings.TrimSpace(strings.SplitN(text[at:], "\n", 2)[0])).CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
-	if found, _, err := holdsFor(moved.cfg, mustLoad(t, moved.cfg)); err != nil || len(found) != 0 {
+	if found, err := holdsFor(moved.cfg, mustLoad(t, moved.cfg)); err != nil || len(found) != 0 {
 		t.Errorf("still held after the printed command: %+v %v", found, err)
 	}
 }
@@ -344,7 +338,7 @@ func TestASavedStopHoldsACopyThatChecksAfterTheFirstPathWasResumed(t *testing.T)
 				if code, text := r.stop("resume"); code != exitOK || !holdsOf(t, r.dir).Supervising() {
 					t.Fatalf("%d %s", code, text)
 				}
-				if found, _, err := holdsFor(r.cfg, mustLoad(t, r.cfg)); err != nil || len(found) != 0 {
+				if found, err := holdsFor(r.cfg, mustLoad(t, r.cfg)); err != nil || len(found) != 0 {
 					t.Errorf("the resumed loop is still held: %+v %v", found, err)
 				}
 			}
@@ -396,7 +390,7 @@ func TestASavedStopHoldsALoopThatWasMovedAndRenamed(t *testing.T) {
 	}
 	stoppedOutside(t, r)
 	moved := movedLoop(t, r, "example-renamed")
-	if _, text := moved.stop("status"); !strings.Contains(text, "whose loop was named example-loop and had the same state folder") {
+	if _, text := moved.stop("status"); !strings.Contains(text, "this loop has the same state folder") {
 		t.Error(text)
 	}
 	before := startsOf(t, moved)
@@ -414,7 +408,7 @@ func TestALoopMovedAfterItsResumeIsNotHeldAgain(t *testing.T) {
 		t.Fatalf("%d %s", code, text)
 	}
 	moved := movedLoop(t, r, "example-loop")
-	if found, _, err := holdsFor(moved.cfg, mustLoad(t, moved.cfg)); err != nil || len(found) != 0 {
+	if found, err := holdsFor(moved.cfg, mustLoad(t, moved.cfg)); err != nil || len(found) != 0 {
 		t.Errorf("%+v %v", found, err)
 	}
 }
@@ -437,7 +431,7 @@ func TestAClientStopIsKeptUnderTheNameTheConfigurationHasNow(t *testing.T) {
 	}
 	for _, name := range []string{"example-loop", "example-renamed"} {
 		at := copyOfLoop(t, r, name)
-		if found, _, err := holdsFor(at.cfg, mustLoad(t, at.cfg)); err != nil || len(found) != 1 {
+		if found, err := holdsFor(at.cfg, mustLoad(t, at.cfg)); err != nil || len(found) != 1 {
 			t.Errorf("%s: %+v %v", name, found, err)
 		}
 	}
@@ -447,7 +441,7 @@ func TestASavedStopLeavesALoopOfAnotherNameAlone(t *testing.T) {
 	r, _ := loopBelowALink(t)
 	r.stop("stop")
 	other := copyOfLoop(t, r, "example-other")
-	if found, _, err := holdsFor(other.cfg, mustLoad(t, other.cfg)); err != nil || len(found) != 0 {
+	if found, err := holdsFor(other.cfg, mustLoad(t, other.cfg)); err != nil || len(found) != 0 {
 		t.Errorf("%+v %v", found, err)
 	}
 	if other.stop("tick"); holdsOf(t, other.dir).Stop {
@@ -456,42 +450,28 @@ func TestASavedStopLeavesALoopOfAnotherNameAlone(t *testing.T) {
 }
 
 func TestWhatStandsWhereSavedHoldsAreKeptIsNamedWithACommand(t *testing.T) {
-	for _, place := range []string{"folder", "lock"} {
-		t.Run(place, func(t *testing.T) {
-			r, _ := loopBelowALink(t)
-			if code, text := r.stop("stop"); code != exitOK {
-				t.Fatalf("%d %s", code, text)
-			}
-			_, file, err := loadSavedHold(r.cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
-			at, what := filepath.Dir(file), "is a file, not a folder"
-			if place == "lock" {
-				at, what = filepath.Join(at, "saved-holds.lock"), "is a folder, not a file"
-			}
-			if err := os.Rename(at, at+"-kept"); err != nil {
-				t.Fatal(err)
-			}
-			if place == "lock" {
-				err = os.Mkdir(at, 0o700)
-			} else {
-				err = os.WriteFile(at, nil, 0o600)
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if code, out, errs := registryRun(t, r.reg, "add", "-c", r.cfg); code != exitOK {
-				t.Fatal(out, errs)
-			}
-			code, text := r.stop("tick")
-			if code != exitFailed || !strings.Contains(text, at+" "+what) || !strings.Contains(text, "mv "+commandQuote(at)+" "+commandQuote(at+".aside")) {
-				t.Errorf("%d %s", code, text)
-			}
-			if place == "folder" && strings.Contains(text, filepath.Base(file)) {
-				t.Errorf("names a file that is not there: %s", text)
-			}
-		})
+	r, _ := loopBelowALink(t)
+	if code, text := r.stop("stop"); code != exitOK {
+		t.Fatalf("%d %s", code, text)
+	}
+	_, file, err := loadSavedHold(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := filepath.Dir(file)
+	if err := os.Rename(at, at+"-kept"); err != nil {
+		t.Fatal(err)
+	}
+	write(t, at, "", 0o600)
+	if code, out, errs := registryRun(t, r.reg, "add", "-c", r.cfg); code != exitOK {
+		t.Fatal(out, errs)
+	}
+	code, text := r.stop("tick")
+	if code != exitFailed || !strings.Contains(text, at+" is a file, not a folder") || !strings.Contains(text, "mv "+commandQuote(at)+" "+commandQuote(at+".aside")) {
+		t.Errorf("%d %s", code, text)
+	}
+	if strings.Contains(text, filepath.Base(file)) {
+		t.Errorf("names a file that is not there: %s", text)
 	}
 }
 
@@ -528,7 +508,7 @@ func TestACheckReadsAHoldSavedAfterItsControls(t *testing.T) {
 	if err := overlaySavedHold(cfg)(&f); err != nil || f.Stop {
 		t.Fatalf("%+v %v", f, err)
 	}
-	if _, _, err := saveHoldForLater(t.Context(), r.cfg, savedHold{Stop: true, Loop: cfg.Loop.Name}); err != nil {
+	if _, _, err := saveHoldForLater(r.cfg, savedHold{Stop: true, heldLoop: heldLoopAt(r.cfg, cfg)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := overlaySavedHold(cfg)(&f); err != nil || !f.Stop {

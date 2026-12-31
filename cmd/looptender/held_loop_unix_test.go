@@ -68,8 +68,11 @@ func TestAStopHoldsExactlyTheLoopThatWasStoppedUntilItIsResumed(t *testing.T) {
 		t.Errorf("held after its resume: %d %s", code, text)
 	}
 	after := copyOfLoop(t, r, "example-loop")
-	if heldNow(t, after) {
-		t.Error("a project made after the resume is held")
+	if !heldNow(t, after) {
+		t.Error("a copy made after the resume is not held")
+	}
+	if code, text := after.stop("resume"); code != exitOK || heldNow(t, after) {
+		t.Errorf("held after its resume: %d %s", code, text)
 	}
 	if !heldNow(t, before) {
 		t.Error("a copy made before the resume is not held")
@@ -170,46 +173,6 @@ func TestALoopMovedAndResumedThereIsNotHeldAgain(t *testing.T) {
 	again := movedLoop(t, moved, "example-loop")
 	if heldNow(t, again) {
 		t.Error("held again after a second move")
-	}
-	if later := copyOfLoop(t, again, "example-loop"); heldNow(t, later) {
-		t.Error("a project made after the resume is held")
-	}
-}
-
-func TestAMoveOfTheConfigurationKeepsAStopSavedMeanwhile(t *testing.T) {
-	r := quietLoop(t)
-	open := shutControls(t, r.dir, "locked by another process")
-	r.stop("pause")
-	open()
-	r.stop("tick")
-	_, file, err := loadSavedHold(r.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	held, err := holdSavedHolds(t.Context(), file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	to := filepath.Join(t.TempDir(), "looptender.yaml")
-	done := make(chan error, 1)
-	go func() { done <- carrySavedHold(t.Context(), r.cfg, to) }()
-	time.Sleep(200 * time.Millisecond)
-	h, _, err := loadSavedHold(r.cfg)
-	if err != nil || h == nil {
-		t.Fatal(h, err)
-	}
-	h.Stop, h.Settled = true, false
-	if err := writeSavedHold(file, h); err != nil {
-		t.Fatal(err)
-	}
-	held.Release()
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range []string{r.cfg, to} {
-		if h, _, err := loadSavedHold(path); err != nil || h == nil || !h.Stop || !h.Paused {
-			t.Errorf("%s: %+v %v", path, h, err)
-		}
 	}
 }
 

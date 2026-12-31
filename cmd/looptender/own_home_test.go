@@ -1,8 +1,12 @@
 package main
 
 import (
+	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/looptender/looptender/internal/userdir"
 )
 
 func ownWritableHome(t *testing.T) {
@@ -22,4 +26,39 @@ func keptOutside(t *testing.T, path string) bool {
 		t.Fatal(err)
 	}
 	return h != nil && (h.Stop || h.Paused)
+}
+
+func savedHoldFile(path string) (string, error) {
+	prefix, err := savedHoldPrefix(path)
+	if err != nil {
+		return "", err
+	}
+	return userdir.State("saved-holds", prefix+"example.json")
+}
+
+func loadSavedHold(path string) (*savedHold, string, error) {
+	file, err := savedHoldFile(path)
+	if err != nil {
+		return nil, "", err
+	}
+	mine := func(at string) bool {
+		prefix, _ := savedHoldPrefix(path)
+		return strings.HasPrefix(filepath.Base(at), prefix)
+	}
+	holds, unread, err := everySavedHold()
+	for _, u := range unread {
+		if mine(u.file) {
+			return nil, u.file, errors.Join(err, u)
+		}
+	}
+	var all *savedHold
+	for _, h := range holds {
+		if mine(h.file) {
+			if all != nil {
+				h.Stop, h.Paused = h.Stop || all.Stop, h.Paused || all.Paused
+			}
+			all, file = h.savedHold, h.file
+		}
+	}
+	return all, file, err
 }

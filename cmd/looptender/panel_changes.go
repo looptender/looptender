@@ -601,7 +601,7 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 		}
 		if cfg, ok := clientConfig(entry); ok {
 			ctl = withSavedHold(entry.ConfigPath, cfg, ctl)
-			stays, _ = staysHeldAt(entry.ConfigPath, cfg)
+			_, stays = resumeEndsAt(entry.ConfigPath, cfg)
 		}
 	}
 	loop := panelLoopNow(ctx, reader, dir, entry, all, now)

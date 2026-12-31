@@ -2,6 +2,4 @@
 
 package main
 
-import "time"
-
-func placeOf(string) (id string, changed time.Time) { return "", time.Time{} }
+func fileIdentity(string) string { return "" }

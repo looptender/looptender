@@ -1866,6 +1866,7 @@ func dockTool(adapter string) string {
 var dockIssues = map[string]string{
 	"registry_unavailable":     "The registry could not be read.",
 	"registration_unavailable": "This registration is no longer in the registry.",
+	resumeUnnotedIssue:         "The resume could not be written in the loop's state folder, so the loop stays held.",
 	"binding_unavailable":      "Its configuration file is missing, invalid, or no longer names this loop.",
 	"binding_changed":          "Its configuration changed while it was being read.",
 	"registration_changed":     "Its registration changed while it was being read.",

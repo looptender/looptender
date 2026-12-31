@@ -6,17 +6,16 @@ import (
 	"fmt"
 	"os"
 	"syscall"
-	"time"
 )
 
-func placeOf(path string) (id string, changed time.Time) {
+func fileIdentity(path string) string {
 	info, err := os.Stat(path)
 	if err != nil {
-		return "", time.Time{}
+		return ""
 	}
 	s, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
-		return "", time.Time{}
+		return ""
 	}
-	return fmt.Sprintf("%d:%d", s.Dev, s.Ino) + madeAt(path), changedAt(s)
+	return fmt.Sprintf("%d:%d:%s", s.Dev, s.Ino, createdAt(path, s))
 }

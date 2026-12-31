@@ -2265,17 +2265,21 @@ func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued
 		}
 	}
 	var completionDeclaredAt time.Time
-	var saved *savedHold
+	var ends []foundHold
 	if cmd == "resume" {
-		saved = keptBySavedHold(cfg.Path(), cfg)
+		var err error
+		if ends, err = holdsAResumeEnds(cfg.Path(), cfg); err != nil {
+			e.errf("resume refused: %v", err)
+			return exitFailed
+		}
 	}
 	fn := map[string]func(*control.File){
 		"enable":  func(f *control.File) { f.Enabled = true },
 		"disable": func(f *control.File) { f.Enabled = false },
 		"pause":   func(f *control.File) { f.Paused = true },
 		"resume": func(f *control.File) {
-			keep := len(takeOver) > 1 && takeOver[1] && f.Stop || saved != nil && saved.Stop && f.Stop
-			f.Paused, f.Stop, f.AwaitingUser, f.Completed = saved != nil && saved.Paused && f.Paused, keep, false, false
+			keep := len(takeOver) > 1 && takeOver[1] && f.Stop
+			f.Paused, f.Stop, f.AwaitingUser, f.Completed = false, keep, false, false
 			f.EpisodeHold, f.OpenQuestion, f.BriefHold = false, nil, nil
 			f.Question = nil
 			if !f.Stop {
@@ -2377,6 +2381,9 @@ func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued
 				return fmt.Errorf("resume refused: %w; the loop is still %s", err, f.Summary())
 			}
 			newEpisode, settledBriefs = f.EpisodeHold, f.BriefHold
+			if err := endHolds(cfg.Path(), cfg, ends); err != nil {
+				return fmt.Errorf("resume refused: %w", err)
+			}
 		}
 		if cmd == "await-user" {
 			if err := checkAwaitAssignment(cfg, *f); err != nil {
@@ -2460,7 +2467,7 @@ func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued
 	}
 	*holdSaved = true
 	if cmd == "stop" {
-		if err := setUnreadableHoldAside(e.ctx, cfg.Path()); err != nil {
+		if err := replaceUnreadableHolds(cfg.Path(), cfg); err != nil {
 			e.errf("warning: %v", err)
 		}
 	}
@@ -2472,16 +2479,8 @@ func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued
 	if cmd == "await-user" {
 		noteOwnQuestion(e, cfg, before, f, note)
 	}
-	if saved != nil && selfResumed == "" {
-		if stays, _ := staysHeldAt(cfg.Path(), cfg); stays != "" {
-			fmt.Fprintln(e.stdout, strings.TrimSpace(stays))
-		}
-		if err := liftSavedHolds(e.ctx, cfg.Path(), cfg); err != nil {
-			e.errf("warning: the note of the saved %s could not be removed, so the next resume keeps it too: %v", saved.words(), err)
-		}
-		if f.Stop || f.Paused {
-			fmt.Fprintf(e.stdout, "the hold is ended, and the %s saved outside the loop's folder is kept: nothing runs. To lift it, resume again\n", saved.words())
-		}
+	if said, _ := resumeEndsText(cfg.Path(), ends); said != "" && selfResumed == "" {
+		fmt.Fprintln(e.stdout, strings.TrimSpace(said))
 	}
 	action := cmd
 	if selfResumed != "" {

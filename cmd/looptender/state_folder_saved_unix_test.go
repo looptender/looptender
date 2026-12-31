@@ -188,7 +188,7 @@ func TestAStopAndAPauseSavedWhileTheFolderIsNotKnownBothReachTheControls(t *test
 			t.Fatalf("%v: %d %s", args, code, text)
 		}
 	}
-	if code, text := r.stop("status"); code != exitFailed || !strings.Contains(text, "a stop and pause is saved for this loop") {
+	if code, text := r.stop("status"); code != exitFailed || !strings.Contains(text, "a pause is saved for example-loop") {
 		t.Errorf("%d %s", code, text)
 	}
 	if ctl := holdsOf(t, r.dir); ctl.Stop || ctl.Paused {
@@ -203,13 +203,7 @@ func TestAStopAndAPauseSavedWhileTheFolderIsNotKnownBothReachTheControls(t *test
 	if ctl := holdsOf(t, r.dir); !ctl.Stop || !ctl.Paused || ctl.Note != "example note" {
 		t.Fatalf("%+v", ctl)
 	}
-	if code, text := r.stop("resume"); code != exitOK || !strings.Contains(text, "is kept: nothing runs") {
-		t.Errorf("%d %s", code, text)
-	}
-	if ctl := holdsOf(t, r.dir); !ctl.Stop || !ctl.Paused || ctl.AwaitingUser {
-		t.Errorf("%+v", ctl)
-	}
-	if code, text := r.stop("resume"); code != exitOK || strings.Contains(text, "is kept") || !holdsOf(t, r.dir).Supervising() {
+	if code, text := r.stop("resume"); code != exitOK || !strings.Contains(text, "This resume ends the stop saved for example-loop on ") || !strings.Contains(text, "This resume ends the pause saved for example-loop on ") || !holdsOf(t, r.dir).Supervising() {
 		t.Errorf("%d %s", code, text)
 	}
 }
@@ -237,6 +231,7 @@ func TestASavedStopHoldsOnceTheFolderIsPutBack(t *testing.T) {
 
 func TestNothingStartsWhileTheSavedStopCannotBeRead(t *testing.T) {
 	for _, content := range []string{"{", "{\"version\":1}", ""} {
+		ownWritableHome(t)
 		r, _ := loopBelowALink(t)
 		if code, text := r.stop("stop"); code != exitOK {
 			t.Fatalf("%d %s", code, text)
@@ -324,8 +319,8 @@ func TestAMovedConfigurationKeepsItsSavedStop(t *testing.T) {
 		t.Fatalf("%d %s", code, text)
 	}
 	r.cfg = filepath.Join(to, filepath.Base(r.cfg))
-	if h, _, err := loadSavedHold(r.cfg); err != nil || h == nil || !h.Stop {
-		t.Fatalf("%+v %v", h, err)
+	if found, err := holdsFor(r.cfg, mustLoad(t, r.cfg)); err != nil || len(found) != 1 {
+		t.Fatalf("%+v %v", found, err)
 	}
 	if code, out, errs := registryRun(t, r.reg, "add", "-c", r.cfg); code != exitOK {
 		t.Fatal(out, errs)

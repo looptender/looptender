@@ -182,13 +182,22 @@ func clientResumeBinding(entry registry.Entry, cfg *config.Config, caller string
 	if sources == "" {
 		return "", ctl, errClientResume
 	}
+	var holds []string
+	if ends, err := holdsAResumeEnds(entry.ConfigPath, cfg); err != nil {
+		return "", ctl, errClientResume
+	} else {
+		for _, h := range ends {
+			holds = append(holds, h.ID)
+		}
+	}
 	b, err := json.Marshal(struct {
 		Entry           registry.Entry
 		Sources, Caller string
 		Control         control.File
 		State           state.File
 		Goal            *control.Goal
-	}{entry, sources, caller, ctl, st, g})
+		Holds           []string `json:",omitempty"`
+	}{entry, sources, caller, ctl, st, g, holds})
 	if err != nil {
 		return "", ctl, errClientResume
 	}
@@ -358,6 +367,14 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			if f.Question != nil {
 				endedQuestion = f.Question.ID
 			}
+			ends, err := holdsAResumeEnds(entry.ConfigPath, cfg)
+			if err == nil {
+				err = endHolds(entry.ConfigPath, cfg, ends)
+			}
+			if err != nil {
+				return fail(resumeUnnotedIssue)
+			}
+			r.stays, r.staysShort = resumeEndsText(entry.ConfigPath, ends)
 			newEpisode = clearForResume(f).NewEpisode
 			r.ControlSave = "unconfirmed"
 			return nil
@@ -370,8 +387,6 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 		if err == nil || errors.Is(err, errControlHistory) {
 			recordRegistration(entry.StateDir, entry.ID)
 			recordQuestionEnded(entry.StateDir, endedQuestion)
-			r.stays, r.staysShort = staysHeldAt(entry.ConfigPath, cfg)
-			_ = liftSavedHolds(ctx, entry.ConfigPath, cfg)
 		}
 		if err != nil && !errors.Is(err, errControlHistory) {
 			return err
