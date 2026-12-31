@@ -1020,6 +1020,8 @@ func studioCoordinatorDigest(p studioCoordinatorPlan) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
+const studioCoordinatorLaneNetwork = "Lane network: Looptender adds no limit. Unless the route's own Claude Code settings do, lanes can reach any network address, and may reach the local services of your user on this computer, including this account's stored logins and Looptender's own router."
+
 func studioCoordinatorLines(p studioCoordinatorPlan, today int) []dockText {
 	memory := "Cortex memory for " + p.Slug + " (the files it lacks; none is overwritten)"
 	if !p.CortexKnown {
@@ -1059,6 +1061,11 @@ func studioCoordinatorLines(p studioCoordinatorPlan, today int) []dockText {
 	lines = append(lines, starts...)
 	lines = append(lines,
 		txt(lanes),
+	)
+	if p.Lanes {
+		lines = append(lines, txt(studioCoordinatorLaneNetwork))
+	}
+	lines = append(lines,
 		txt("Can run: "+strings.Join(p.Commands, ", ")+". Permission mode: accept edits. Can write: "+strings.Join(p.Writable, ", ")+", and its lanes' handoff and report files."),
 		txt("Cannot: skip permission checks, or edit files outside those folders with its edit tools. The commands above run as you, with your access."),
 		txt(talks),
