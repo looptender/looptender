@@ -226,8 +226,9 @@ func (t *tick) moveToCreated(in *state.NewThreadIntent, thread string, note *Han
 	t.res.Target = in.Candidate
 	t.followOwner(in.Continues, thread, "new_thread")
 	t.planChildMove(in.Candidate, in.Continues, thread)
-	t.report("handoff", fmt.Sprintf("%s: handed off from %s to %s, a new BB thread keepgoing created for this handoff, after a %s error", t.loop.Name, in.From, in.Candidate, in.Reason),
-		map[string]any{"from": in.From, "to": in.Candidate, "reason": in.Reason, "tried": note.Tried, "newThread": true})
+	details := map[string]any{"from": in.From, "to": in.Candidate, "reason": in.Reason, "tried": note.Tried, "newThread": true}
+	left := t.workingLanesLeft(details)
+	t.report("handoff", fmt.Sprintf("%s: handed off from %s to %s, a new BB thread keepgoing created for this handoff, after a %s error%s", t.loop.Name, in.From, in.Candidate, in.Reason, left), details)
 }
 
 func unsettledReason(in *state.NewThreadIntent) string {

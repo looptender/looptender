@@ -269,20 +269,21 @@ type OwnerMove struct {
 }
 
 type ChildMove struct {
-	From      string         `json:"from"`
-	To        string         `json:"to"`
-	Transfer  string         `json:"transfer,omitempty"`
-	Left      bool           `json:"left,omitempty"`
-	Candidate string         `json:"candidate"`
-	At        time.Time      `json:"at"`
-	Listed    bool           `json:"listed,omitempty"`
-	Remaining []string       `json:"remaining,omitempty"`
-	Attempts  map[string]int `json:"attempts,omitempty"`
-	MovedIDs  []string       `json:"movedIds,omitempty"`
-	Moved     int            `json:"moved,omitempty"`
-	Failed    int            `json:"failed,omitempty"`
-	Skipped   int            `json:"skipped,omitempty"`
-	Done      bool           `json:"done,omitempty"`
+	From        string         `json:"from"`
+	To          string         `json:"to"`
+	Transfer    string         `json:"transfer,omitempty"`
+	Left        bool           `json:"left,omitempty"`
+	Candidate   string         `json:"candidate"`
+	At          time.Time      `json:"at"`
+	Listed      bool           `json:"listed,omitempty"`
+	Remaining   []string       `json:"remaining,omitempty"`
+	Attempts    map[string]int `json:"attempts,omitempty"`
+	MovedIDs    []string       `json:"movedIds,omitempty"`
+	Moved       int            `json:"moved,omitempty"`
+	Failed      int            `json:"failed,omitempty"`
+	Skipped     int            `json:"skipped,omitempty"`
+	WorkingLeft int            `json:"workingLeft,omitempty"`
+	Done        bool           `json:"done,omitempty"`
 }
 
 type ChildSuccessors struct {

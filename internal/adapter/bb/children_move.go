@@ -1,9 +1,12 @@
 package bb
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
+	"time"
 )
 
 const MaxListedChildren = maxListed
@@ -12,6 +15,9 @@ type ListedChild struct {
 	ID       string
 	Archived bool
 	Status   string
+	Queued   bool
+	Busy     bool
+	ActiveAt time.Time
 }
 
 type ChildRun func(ctx context.Context, args ...string) ([]byte, error)
@@ -34,7 +40,16 @@ func (c Children) ListChildren(ctx context.Context, parent string) ([]ListedChil
 	if !childIDPattern.MatchString(parent) {
 		return nil, errors.New("bb thread list: invalid parent")
 	}
-	out, err := c.Run(ctx, "thread", "list", "--parent-thread", parent, "--include-hidden", "--json")
+	listed, err := c.listChildren(ctx, parent)
+	if err != nil || len(listed) != childPageSize {
+		return listed, err
+	}
+	return c.listChildren(ctx, parent, "--limit", strconv.Itoa(MaxListedChildren))
+}
+
+func (c Children) listChildren(ctx context.Context, parent string, limit ...string) ([]ListedChild, error) {
+	args := append([]string{"thread", "list", "--parent-thread", parent, "--include-hidden"}, limit...)
+	out, err := c.Run(ctx, append(args, "--json")...)
 	if code, ok := envelopeError(out); ok {
 		return nil, errors.New("bb thread list: " + code)
 	}
@@ -46,6 +61,14 @@ func (c Children) ListChildren(ctx context.Context, parent string) ([]ListedChil
 		Status     string `json:"status"`
 		ArchivedAt *int64 `json:"archivedAt"`
 		DeletedAt  *int64 `json:"deletedAt"`
+		QueuedWork string `json:"queuedWork"`
+		ChangedAt  int64  `json:"statusChangedAt"`
+		UpdatedAt  int64  `json:"updatedAt"`
+		Activity   struct {
+			Agents    int `json:"activeBackgroundAgentCount"`
+			Commands  int `json:"activeBackgroundCommandCount"`
+			Workflows int `json:"activeWorkflowCount"`
+		} `json:"activity"`
 	}
 	if json.Unmarshal(out, &children) != nil || children == nil || len(children) > MaxListedChildren {
 		return nil, errors.New("bb thread list: unexpected JSON")
@@ -60,7 +83,13 @@ func (c Children) ListChildren(ctx context.Context, parent string) ([]ListedChil
 			continue
 		}
 		seen[c.ID] = true
-		listed = append(listed, ListedChild{ID: c.ID, Archived: c.ArchivedAt != nil || c.DeletedAt != nil, Status: c.Status})
+		child := ListedChild{ID: c.ID, Archived: c.ArchivedAt != nil || c.DeletedAt != nil, Status: c.Status,
+			Queued: c.QueuedWork != "" && c.QueuedWork != "none",
+			Busy:   c.Activity.Agents+c.Activity.Commands+c.Activity.Workflows > 0}
+		if at := cmp.Or(c.ChangedAt, c.UpdatedAt); at > 0 {
+			child.ActiveAt = time.UnixMilli(at).UTC()
+		}
+		listed = append(listed, child)
 	}
 	return listed, nil
 }

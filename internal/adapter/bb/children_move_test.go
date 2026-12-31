@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestListChildrenReadsIDsAndArchivedOnly(t *testing.T) {
@@ -107,5 +108,30 @@ func TestSpawnPassesTheParentAndInfoOfReadsTheProvider(t *testing.T) {
 	}
 	if _, err := a.Spawn(context.Background(), SpawnRequest{Place: Place{Project: "proj_example", Environment: "env_example"}, Provider: "codex", Permission: "accept-edits", Title: "t", Prompt: "p", Parent: "--all"}); !errors.Is(err, ErrSpawnRefused) {
 		t.Fatal(err)
+	}
+}
+
+func TestListChildrenReadsActivityAndAsksPastAFullPage(t *testing.T) {
+	row := func(i int) string { return fmt.Sprintf(`{"id":"thr_c%03d","status":"idle","queuedWork":"none"}`, i) }
+	var page []string
+	for i := range childPageSize {
+		page = append(page, row(i))
+	}
+	more := append(page[:childPageSize:childPageSize], `{"id":"thr_old","status":"idle","queuedWork":"waiting","statusChangedAt":1795000000000,"updatedAt":1795009000000,"activity":{"activeBackgroundCommandCount":1}}`)
+	var calls []string
+	c := Children{Run: func(_ context.Context, args ...string) ([]byte, error) {
+		calls = append(calls, strings.Join(args, " "))
+		if len(calls) == 1 {
+			return []byte("[" + strings.Join(page, ",") + "]"), nil
+		}
+		return []byte("[" + strings.Join(more, ",") + "]"), nil
+	}}
+	got, err := c.ListChildren(context.Background(), "thr_parent")
+	want := ListedChild{ID: "thr_old", Status: "idle", Queued: true, Busy: true, ActiveAt: time.UnixMilli(1795000000000).UTC()}
+	if err != nil || len(got) != childPageSize+1 || got[childPageSize] != want || got[0].Queued || got[0].Busy {
+		t.Fatalf("%d %v %+v", len(got), err, got[len(got)-1])
+	}
+	if len(calls) != 2 || calls[1] != "thread list --parent-thread thr_parent --include-hidden --limit 5000 --json" {
+		t.Fatalf("%v", calls)
 	}
 }
