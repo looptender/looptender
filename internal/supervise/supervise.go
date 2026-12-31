@@ -1421,6 +1421,7 @@ func (t *tick) run() error {
 	}
 	t.noteStepWait(target, obs)
 	t.reportLongLimitWait(target, obs)
+	t.tellLimitWaitBegan(target, obs)
 	t.reportChildErrors(target, obs)
 	t.scanPeers()
 	t.st.LastState = string(obs.State)
