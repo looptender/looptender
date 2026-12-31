@@ -94,10 +94,17 @@ func genericACPStandIn() {
 			if quotaCap {
 				caps["quota"] = map[string]any{}
 			}
+			var protocol any = 1
+			switch os.Getenv("KEEPGOING_GENERIC_ACP_PROTOCOL") {
+			case "2":
+				protocol = 2
+			case "text":
+				protocol = "1"
+			}
 			send(map[string]any{
 				"id": f.ID,
 				"result": map[string]any{
-					"protocolVersion":   1,
+					"protocolVersion":   protocol,
 					"agentCapabilities": caps,
 				},
 			})
