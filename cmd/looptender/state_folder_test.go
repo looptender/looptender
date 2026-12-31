@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/daemoninfo"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -139,26 +140,46 @@ func TestADaemonRunsNothingOnceTheStateFolderIsReplaced(t *testing.T) {
 	r.kill(t)
 	recordedBeforeAnEdit(t, r.cfg, r.dir, configChangedNote)
 	forgetRecord(t, r.cfg)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	var out, errs bytes.Buffer
-	done := make(chan int, 1)
-	cfg := mustLoad(t, r.cfg)
-	go func() { done <- daemon(env{ctx, &out, &errs}, cfg, r.cfg, false) }()
-	time.Sleep(2 * time.Second)
-	aside, fresh := setAside(t, r.dir), freshLoopFolder(t)
-	leadTo(t, r.dir, fresh)
+	fresh := freshLoopFolder(t)
 	before := folderContents(t, fresh)
-	time.Sleep(4 * time.Second)
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(20 * time.Second):
-		t.Fatal("the daemon did not end")
+	checked := func() time.Time {
+		st, err := state.Load(r.dir)
+		if err != nil {
+			return time.Time{}
+		}
+		return st.CheckedAt
 	}
-	if !strings.Contains(errs.String(), stateFolderNote) {
-		t.Errorf("%s", errs.String())
+	earlier := checked()
+	var out, errs safeBuffer
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	cfg := mustLoad(t, r.cfg)
+	go func() {
+		defer close(done)
+		daemon(env{ctx, &out, &errs}, cfg, r.cfg, false)
+	}()
+	end := func() {
+		cancel()
+		<-done
 	}
+	defer end()
+	within := func(what string, ok func() bool) {
+		t.Helper()
+		for until := time.Now().Add(30 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(until) {
+				t.Fatalf("%s: %s", what, errs.String())
+			}
+		}
+	}
+	within("the daemon made no check", func() bool {
+		now, err := daemoninfo.Query(ctx, r.dir)
+		return err == nil && now.Phase == "waiting" && checked().After(earlier)
+	})
+	aside := setAside(t, r.dir)
+	leadTo(t, r.dir, fresh)
+	within("the daemon did not notice the other folder", func() bool { return strings.Contains(errs.String(), stateFolderNote) })
+	time.Sleep(2 * time.Second)
+	end()
 	if after := folderContents(t, fresh); after != before {
 		t.Errorf("the daemon wrote in the folder the link leads to:\n%s\n%s", before, after)
 	}
