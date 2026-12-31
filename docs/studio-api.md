@@ -556,7 +556,7 @@ default, loops, accounts}`:
 
 - `default`: `{state: ok|missing|unreadable, can, text?, steps}`.
 - `loops[]`: `{key, title, stateText, list: default|own|none, can, text?,
-  permission?, steps}`. `can: false` comes with the reason in `text`.
+  other?, permission?, steps}`. `can: false` comes with the reason in `text`.
 - `steps[]`: a step as `prepare` takes it, with `modelName`, `providerName` and
   `accountLabel`. Every step is listed, switched-off ones too. A step has a
   `permission` only when it differs from the coordinator's.
@@ -574,11 +574,16 @@ current permission and lists models. Without it, those are left out.
 the default list again. A step is `{provider, model, effort?, account?, kind?,
 permission?, lanes?, switchAt?, off?}`. `lanes` is `{keep: true}` or `{model,
 effort?}`; left out, lanes follow where they can. A step without `permission`
-keeps the one the coordinator has now. The answer is `{schemaVersion,
+gets the one the coordinator has now; a headless step already in the list whose
+own settings match none of the three keeps them. The answer is `{schemaVersion,
 confirmation?, expiresAt?, preview}`:
 
 - `lead`: the list, when it ends up the same for everyone.
-- `loops[]`: `{key, title, change: changed|same|refused, before, after, text}`.
+- `steps[]`: `{provider, providerName, modelName, effort?, accountLabel?, off?}`
+  in order. Show the provider of each one.
+- `loops[]`: `{key, title, change: changed|same|refused, before, after, text,
+  other?}`. `other: true` is a loop that is not a coordinator. They come last;
+  list them under their own heading.
 - `notes`: what holds for every coordinator, such as where lanes stay.
 - `allows[]`: `{code, title, text}`, what saving allows. `new_conversation`,
   `full_permission` and `auto_permission`.

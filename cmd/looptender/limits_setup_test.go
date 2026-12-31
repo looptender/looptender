@@ -506,6 +506,31 @@ func TestLimitsCheckNowReportsEachCoordinator(t *testing.T) {
 	}
 }
 
+func TestLimitsReviewNamesProvidersAndSetsOtherLoopsApart(t *testing.T) {
+	w := newLimitsTestWorld(t, limitsTestDefault)
+	w.add(t, limitsTestLoop{name: "example-task", agent: limitsTestClaudeHeadless, control: limitsOn()})
+	w.add(t, limitsTestLoop{name: "example-atlas", agent: limitsTestClaudeHeadless, control: limitsOn()})
+	if err := state.SaveLoopRole(w.stateDir("example-task"), state.LoopRole{Role: state.RoleTask}, w.now); err != nil {
+		t.Fatal(err)
+	}
+	loops := []string{w.key("example-task"), w.key("example-atlas")}
+	for _, req := range []limitsSetupRequest{{Loops: loops, Steps: limitsTestSteps()}, {Loops: loops, UseDefault: true}} {
+		p := limitsMustReview(t, w.setup(req, "claude", "codex")).preview()
+		if len(p.Steps) != 2 || p.Steps[0].ProviderName != "Claude Code" || p.Steps[0].ModelName != "Sonnet 5.5" || p.Steps[1].ProviderName != "Codex" {
+			t.Fatalf("steps = %+v", p.Steps)
+		}
+		if len(p.Loops) != 2 || p.Loops[0].Other || p.Loops[0].Title != "example-atlas" || !p.Loops[1].Other {
+			t.Fatalf("loops = %+v %+v", p.Loops[0], p.Loops[1])
+		}
+		var out bytes.Buffer
+		printLimitsPreview(&out, p, false)
+		text := out.String()
+		if !strings.Contains(text, "Step 1: Sonnet 5.5 medium on Claude Code\n  Step 2: GPT-5.3-Codex medium on Codex") || strings.Index(text, "Loops that are not coordinators") < strings.Index(text, "example-atlas") || strings.Index(text, "Loops that are not coordinators") > strings.Index(text, "example-task") {
+			t.Fatalf("review = %s", text)
+		}
+	}
+}
+
 func TestLimitsSetCommand(t *testing.T) {
 	w := newLimitsTestWorld(t, limitsTestDefault)
 	w.add(t, limitsTestLoop{name: "example-atlas", control: limitsOn()})
@@ -646,6 +671,37 @@ func TestLimitsSetupSaysWhenAStepGetsMorePermissionThanItHad(t *testing.T) {
 	if want := "Step 1 gets the permission it has now, full. It was set to editing files only."; !strings.Contains(p.Loops[0].Text, want) || !strings.HasPrefix(p.Loops[0].Text, "Had Codex GPT-5.3-Codex medium.") {
 		t.Fatalf("text = %q", p.Loops[0].Text)
 	}
+	if len(p.Allows) != 2 || p.Allows[1].Title != "Full permission, more than now, for example-one:" {
+		t.Fatalf("allows = %+v", p.Allows)
+	}
+	s := w.setup(limitsSetupRequest{Loops: []string{w.key("example-one")}, Steps: []limitsSetupStep{{Provider: "codex", Model: "gpt-5.3-codex", Effort: "medium"}}})
+	s.within = w.stateDir("example-one")
+	if c := limitsMustReview(t, s).preview().Loops[0]; c.Change != limitsRefused || !strings.Contains(c.Text, "more permission than it or the coordinator has now") {
+		t.Fatalf("an agent raised a step: %+v %s", c.Change, c.Text)
+	}
+}
+
+func TestLimitsSetupKeepsAHeadlessStepWithoutAPermissionAsItIs(t *testing.T) {
+	w := newLimitsTestWorld(t, limitsTestDefault)
+	w.add(t, limitsTestLoop{name: "example-cedar", agent: limitsTestClaudeHeadless, own: limitsTestHeadlessSteps, control: limitsOn()})
+	key := w.key("example-cedar")
+	doc, err := w.setup(limitsSetupRequest{}, "claude", "codex").read(context.Background(), limitsPlanOptions{directory: w.registry, accountsDir: filepath.Join(w.root, "accounts"), now: w.now}, false, &limitsModelLists{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := []limitsSetupStep{}
+	for _, x := range doc.Loops[0].Steps {
+		steps = append(steps, x.limitsSetupStep)
+	}
+	c := limitsMustReview(t, w.setup(limitsSetupRequest{Loops: []string{key}, Steps: steps}, "claude", "codex")).preview().Loops[0]
+	if c.Change != limitsSame || !strings.Contains(c.Text, "Step 2 keeps its own permission settings.") {
+		t.Fatalf("sent back as read: %s %s", c.Change, c.Text)
+	}
+	steps[1].Permission = limitsPermissionEdit
+	r := limitsMustReview(t, w.setup(limitsSetupRequest{Loops: []string{key}, Steps: steps}, "claude", "codex"))
+	if results, ok := r.save("test"); !ok || results[0].Outcome != limitsSaved || w.reload(t, "example-cedar").FallbackSet.Candidates[1].Codex.Sandbox != config.CodexWorkspaceWrite {
+		t.Fatalf("a chosen permission: %+v", results)
+	}
 }
 
 const limitsTestGroups = `version: 1
@@ -706,10 +762,10 @@ func TestLimitsSetupDefaultListAlone(t *testing.T) {
 	if !p.Can || p.Default.Text != "example-api and example-site follow this list." || len(p.Default.Loops) != 2 || len(p.Loops) != 0 || p.Lead != "Haiku 5.5 low, then Codex GPT-5.3-Codex high" {
 		t.Fatalf("preview = %+v, default %+v", p, p.Default)
 	}
-	if c := p.Default.Loops[0]; c.Change != limitsChanged || c.Before != "Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium" || c.Text != "Had Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium." {
+	if c := p.Default.Loops[0]; c.Change != limitsChanged || c.Before != "Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium" || c.Text != "Had Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium. Step 2 gets the permission it has now, full. It was set to editing files only." {
 		t.Fatalf("follower = %+v %q %q", c.Change, c.Before, c.Text)
 	}
-	if len(p.Allows) != 2 || p.Allows[1].Title != "Full permission stays for example-api and example-site:" {
+	if len(p.Allows) != 2 || p.Allows[1].Title != "Full permission, more than now, for example-api and example-site:" {
 		t.Fatalf("allows = %+v", p.Allows)
 	}
 	if got, ok := r.save("test"); !ok || len(got) != 1 || got[0].Outcome != limitsSaved {

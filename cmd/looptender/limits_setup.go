@@ -153,6 +153,7 @@ type limitsLoopChange struct {
 	Before string `json:"before"`
 	After  string `json:"after"`
 	Text   string `json:"text,omitempty"`
+	Other  bool   `json:"other,omitempty"`
 
 	entry      registry.Entry
 	cfg        *config.Config
@@ -226,7 +227,7 @@ func (s *limitsSetup) base(entry registry.Entry) (*limitsLoopChange, bool) {
 	}
 	l := cfg.Loop
 	c := s.refused(entry, "")
-	c.cfg, c.Title = cfg, namingForConfig(cfg).DisplayName
+	c.cfg, c.Title, c.Other = cfg, namingForConfig(cfg).DisplayName, limitsRole(entry.StateDir) == "other"
 	refuse := func(text string) (*limitsLoopChange, bool) { return c.refuse(text), false }
 	if s.within != "" && session.CleanPath(s.within) != session.CleanPath(l.StateDir) {
 		return refuse("An agent can change only its own fallbacks. A person changes these, in Studio or a terminal.")
@@ -312,7 +313,7 @@ func (s *limitsSetup) loop(entry registry.Entry) *limitsLoopChange {
 	}
 	s.describe(c, list, func(i int) int { return i })
 	if s.agentAsks() && len(c.grants.more) > 0 {
-		return c.refuse("A step would get more permission than the coordinator has now, which only a person can allow.")
+		return c.refuse("A step would get more permission than it or the coordinator has now, which only a person can allow.")
 	}
 	save := s.files
 	if s.req.UseDefault {
@@ -377,8 +378,13 @@ func (s *limitsSetup) candidates(c *limitsLoopChange) ([]config.Candidate, error
 		if err != nil {
 			return nil, fail(err)
 		}
-		mode, err := s.stepPermission(c, step, kind)
-		if err != nil {
+		at := slices.IndexFunc(existing, func(x config.Candidate) bool {
+			return !used[x.ID] && limitsKind(x.Agent, l.Agent) == kind && x.Provider == step.Provider && strings.EqualFold(x.Model(), step.Model) && (account == nil || x.Account == account.ID)
+		})
+		mode := ""
+		if at >= 0 && kind == limitsKindHeadless && step.Permission == "" && limitsPermissionWord(existing[at].Agent) == "" {
+			c.own = append(c.own, fmt.Sprintf("Step %d keeps its own permission settings. Choose a permission to change them.", i+1))
+		} else if mode, err = s.stepPermission(c, step, kind); err != nil {
 			return nil, fail(err)
 		}
 		agent, err := s.agent(c.cfg, step, kind, account, mode)
@@ -386,14 +392,9 @@ func (s *limitsSetup) candidates(c *limitsLoopChange) ([]config.Candidate, error
 			return nil, fail(err)
 		}
 		next := config.Candidate{Agent: agent}
-		if at := slices.IndexFunc(existing, func(x config.Candidate) bool {
-			return !used[x.ID] && limitsKind(x.Agent, l.Agent) == kind && x.Provider == step.Provider && strings.EqualFold(x.Model(), step.Model) && (account == nil || x.Account == account.ID)
-		}); at >= 0 {
+		if at >= 0 {
 			old := existing[at]
 			next = limitsKeepStep(old, agent, step, account != nil, mode)
-			if was, now := limitsPermissionWord(old.Agent), limitsPermissionWord(next.Agent); step.Permission == "" && was != "" && config.PermissionRank(now) > config.PermissionRank(was) {
-				c.own = append(c.own, fmt.Sprintf("Step %d gets the permission it has now, %s. It was set to %s.", i+1, limitsPermissionSaid[now], limitsPermissionSaid[was]))
-			}
 		} else {
 			next.ID = limitsFreeID(c.cfg, ids, fallbackAddSlug(firstNonEmptyText(limitsModelName(step.Model), step.Model)))
 			next.Group = limitsStepGroup(l, step, kind, account, groups)
@@ -763,8 +764,16 @@ func (s *limitsSetup) describe(c *limitsLoopChange, list []config.Candidate, ste
 		if runs == "" {
 			runs = firstNonEmptyText(s.permissionNow(c), "unknown")
 		}
+		was := ""
+		if old := slices.IndexFunc(c.candidates(), func(o config.Candidate) bool { return o.ID == x.ID }); old >= 0 {
+			was = limitsPermissionWord(c.candidates()[old].Agent)
+		}
+		raised := was != "" && config.PermissionRank(word) > config.PermissionRank(was)
+		if raised && wants.Permission == "" {
+			own("Step %d gets the permission it has now, %s. It was set to %s.", n, limitsPermissionSaid[word], limitsPermissionSaid[was])
+		}
 		switch {
-		case config.PermissionRank(runs) >= config.PermissionRank(word):
+		case !raised && config.PermissionRank(runs) >= config.PermissionRank(word):
 			c.grants.fullStays = c.grants.fullStays || word == limitsPermissionFull
 		case !slices.Contains(c.grants.more, word):
 			c.grants.more = append(c.grants.more, word)

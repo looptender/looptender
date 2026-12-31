@@ -42,11 +42,21 @@ type limitsDefaultChange struct {
 
 type limitsPreview struct {
 	Lead    string               `json:"lead,omitempty"`
+	Steps   []limitsReviewStep   `json:"steps"`
 	Notes   []string             `json:"notes"`
 	Loops   []*limitsLoopChange  `json:"loops"`
 	Allows  []limitsAllow        `json:"allows"`
 	Default *limitsDefaultChange `json:"default,omitempty"`
 	Can     bool                 `json:"can"`
+}
+
+type limitsReviewStep struct {
+	Provider     string `json:"provider"`
+	ProviderName string `json:"providerName"`
+	ModelName    string `json:"modelName"`
+	Effort       string `json:"effort,omitempty"`
+	AccountLabel string `json:"accountLabel,omitempty"`
+	Off          bool   `json:"off,omitempty"`
 }
 
 type limitsResult struct {
@@ -119,9 +129,13 @@ func (s *limitsSetup) review(source string) (*limitsReview, error) {
 }
 
 func (r *limitsReview) preview() limitsPreview {
-	p := limitsPreview{Notes: []string{}, Loops: r.loops, Allows: []limitsAllow{}, Default: r.defaults}
-	if p.Loops == nil {
-		p.Loops = []*limitsLoopChange{}
+	p := limitsPreview{Notes: []string{}, Steps: r.setup.reviewed(), Loops: []*limitsLoopChange{}, Allows: []limitsAllow{}, Default: r.defaults}
+	for _, other := range []bool{false, true} {
+		for _, c := range r.loops {
+			if c.Other == other {
+				p.Loops = append(p.Loops, c)
+			}
+		}
 	}
 	var planned, granted []*limitsLoopChange
 	for _, c := range r.loops {
@@ -179,6 +193,25 @@ func (r *limitsReview) preview() limitsPreview {
 		p.Lead = strings.Join(words, ", then ")
 	}
 	return p
+}
+
+func (s *limitsSetup) reviewed() []limitsReviewStep {
+	var list limitsSetupList
+	if s.req.UseDefault {
+		s.readDefault(&list, false)
+	}
+	for _, step := range s.req.Steps {
+		id := ""
+		if account, err := s.account(step); err == nil && account != nil {
+			id = account.ID
+		}
+		list.Steps = append(list.Steps, s.shown(step, id, false))
+	}
+	out := []limitsReviewStep{}
+	for _, x := range list.Steps {
+		out = append(out, limitsReviewStep{Provider: x.Provider, ProviderName: x.ProviderName, ModelName: firstNonEmptyText(x.ModelName, x.Model), Effort: x.Effort, AccountLabel: x.AccountLabel, Off: x.Off})
+	}
+	return out
 }
 
 func limitsNamesLine(names []string) string {
