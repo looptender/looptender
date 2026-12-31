@@ -70,7 +70,10 @@ func TestUsageLimitRecordHoldsOtherRoutes(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, UsageLimitFileName)
 	at := time.Date(2026, 1, 5, 9, 0, 0, 0, time.UTC)
-	own := UsageLimit{MoveWindows: []string{"seven_day_opus", "seven_day_sonnet"}, Target: "example-b", Provider: "codex", ResetsAt: at.Add(time.Hour), ObservedAt: at}
+	own := UsageLimit{Target: "example-b", Provider: "codex", ResetsAt: at.Add(time.Hour), ObservedAt: at}
+	if err := json.Unmarshal([]byte(`{"moveWindows":["seven_day_opus","seven_day_sonnet"]}`), &own); err != nil {
+		t.Fatal(err)
+	}
 	other := UsageLimit{Target: "primary", Provider: "claude-code", ResetsAt: at.Add(48 * time.Hour), ObservedAt: at}
 
 	if err := SaveUsageLimit(dir, &own, other); err != nil {
@@ -83,6 +86,9 @@ func TestUsageLimitRecordHoldsOtherRoutes(t *testing.T) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !bytes.Contains(b, []byte(`"moveWindows":["seven_day_opus","seven_day_sonnet"]`)) {
+		t.Error("missing rejected windows")
 	}
 	var older UsageLimit
 	if err := json.Unmarshal(b, &older); err != nil || !reflect.DeepEqual(older, own) {
