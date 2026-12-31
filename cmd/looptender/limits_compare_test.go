@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/probe"
 	"github.com/looptender/looptender/internal/spendlog"
 	"github.com/looptender/looptender/internal/state"
@@ -450,6 +451,24 @@ func TestLimitsPlanWithNoResetTime(t *testing.T) {
 				t.Fatalf("%s\n%s %q", why, l.Outcome, l.Summary)
 			}
 		})
+	}
+}
+
+func TestLimitsPlanWithNoResetTimeAndEveryStepAtALimit(t *testing.T) {
+	grok := "  adapter: cursor\n  provider: cursor\n  cursor:\n    cli: CLI\n    workdir: WORKDIR\n    model: grok-example\n    transport: acp\n"
+	w := newLimitsTestWorld(t, limitsTestDefault)
+	limited := map[string]*health.Entry{}
+	for _, id := range []string{"claude-medium", "codex-headless"} {
+		limited[id] = w.checked(-20*time.Minute, false, "rate_limit")
+	}
+	w.add(t, limitsTestLoop{name: "example-all-limited", agent: grok, own: limitsTestHeadlessSteps, control: limitsOn(), health: limited})
+	l := w.plan(t, true, "").Loops[0]
+	got := w.check(t, "example-all-limited", l, decide.Observation{ResetUnknown: true}, "claude-medium", "codex-headless")
+	if why := limitsDisagree(l, got); why != "" || l.Outcome != string(decide.AtLimitWaits) {
+		t.Fatalf("%s\n%s %q", why, l.Outcome, l.Summary)
+	}
+	if !strings.Contains(l.Summary, "tries again later and keeps checking its fallbacks") {
+		t.Fatalf("%q", l.Summary)
 	}
 }
 
