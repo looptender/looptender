@@ -128,6 +128,52 @@ func TestModelStepOnlyForAModelWindowItCanLeave(t *testing.T) {
 	}
 }
 
+func TestModelStepAtALimitThatNamesNoModel(t *testing.T) {
+	reset := t0.Add(40 * time.Hour)
+	order := []string{"claude-example-large", "claude-sample-medium", "claude-specimen-small"}
+	for name, c := range map[string]struct {
+		key, limit, turn string
+		class            decide.ErrorClass
+		steps            []string
+		want             string
+	}{
+		"the reported key":                {"seven_day_overage_included", order[0], order[0], decide.ErrRateLimit, order, order[1]},
+		"a key nobody has seen":           {"example_monthly_requests", order[1], order[1], decide.ErrRateLimit, order, order[2]},
+		"no key at all":                   {"", order[0], order[0], decide.ErrRateLimit, order, order[1]},
+		"the word in the key is no model": {"seven_day_sample", order[0], order[0], decide.ErrRateLimit, order, order[1]},
+		"control: all models":             {"seven_day", order[0], order[0], decide.ErrRateLimit, order, ""},
+		"control: five hours":             {"five_hour", order[0], order[0], decide.ErrRateLimit, order, ""},
+		"control: Codex windows":          {"secondary", order[0], order[0], decide.ErrRateLimit, order, ""},
+		"control: last in order":          {"seven_day_overage_included", order[2], order[2], decide.ErrRateLimit, order, ""},
+		"control: not in order":           {"seven_day_overage_included", "claude-other-one", "claude-other-one", decide.ErrRateLimit, order, ""},
+		"control: no model reported":      {"seven_day_overage_included", "", "", decide.ErrRateLimit, order, ""},
+		"control: a later turn moved on":  {"seven_day_overage_included", order[0], order[1], decide.ErrRateLimit, order, ""},
+		"control: an unknown error":       {"seven_day_overage_included", order[0], order[0], decide.ErrUnknown, order, ""},
+		"control: a refusal":              {"seven_day_overage_included", order[0], order[0], decide.ErrRefused, order, ""},
+		"control: a restriction":          {"seven_day_overage_included", order[0], order[0], decide.ErrRestricted, order, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			obs := modelLimit(c.key, reset)
+			obs.LimitModel, obs.TurnModel, obs.ErrorClass = c.limit, c.turn, c.class
+			w, s := steppingWorld(t, obs)
+			if err := state.SaveModelStepSetting(w.dir, &state.ModelStepSetting{Models: c.steps, SetAt: t0}); err != nil {
+				t.Fatal(err)
+			}
+			res := stepTick(t, w, s, t0)
+			if c.want == "" {
+				if res.ModelStep != "" || len(s.models) != 0 {
+					t.Fatalf("%+v models %v", res, s.models)
+				}
+				return
+			}
+			rec, err := state.LoadModelStep(w.dir)
+			if res.ModelStep != "stepped_down" || len(s.models) != 1 || s.models[0] != c.want || err != nil || rec == nil || rec.From != c.turn || rec.Window == "" || !rec.ResetsAt.Equal(reset) {
+				t.Fatalf("%+v models %v record %+v %v", res, s.models, rec, err)
+			}
+		})
+	}
+}
+
 func TestModelStepBackStandsDownForAPersonsChoice(t *testing.T) {
 	reset := t0.Add(30 * time.Hour)
 	for name, c := range map[string]struct {

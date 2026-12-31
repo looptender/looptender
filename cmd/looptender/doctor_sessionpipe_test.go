@@ -138,18 +138,21 @@ func TestDoctorSessionpipeFilePrivacy(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		folder, file os.FileMode
+		linked       bool
 		want, text   string
 	}{
-		{0o755, 0o600, "ok", "only its owner can read or write it"},
-		{0o700, 0o600, "ok", "only its owner can read or write it"},
-		{0o755, 0o644, "warning", "Other users can read"},
-		{0o750, 0o644, "warning", "Other users can read"},
-		{0o701, 0o644, "warning", "Other users can read"},
-		{0o700, 0o644, "ok", "its folder is open to its owner only"},
-		{0o700, 0o640, "ok", "its folder is open to its owner only"},
-		{0o755, 0o664, "error", "Other users can write"},
-		{0o700, 0o664, "error", "Other users can write"},
-		{0o700, 0o602, "error", "Other users can write"},
+		{0o755, 0o600, false, "ok", "only its owner can read or write it"},
+		{0o700, 0o600, false, "ok", "only its owner can read or write it"},
+		{0o755, 0o644, false, "warning", "Other users can read"},
+		{0o750, 0o644, false, "warning", "Other users can read"},
+		{0o701, 0o644, false, "warning", "Other users can read"},
+		{0o700, 0o644, false, "ok", "its folder is open to its owner only"},
+		{0o700, 0o640, false, "ok", "its folder is open to its owner only"},
+		{0o755, 0o664, false, "error", "Other users can write"},
+		{0o700, 0o664, false, "error", "Other users can write"},
+		{0o700, 0o602, false, "error", "Other users can write"},
+		{0o755, 0o644, true, "warning", "Other users can read"},
+		{0o700, 0o644, true, "ok", "its folder is open to its owner only"},
 	} {
 		folder := filepath.Join(t.TempDir(), "events")
 		if err := os.Mkdir(folder, 0o700); err != nil {
@@ -165,10 +168,21 @@ func TestDoctorSessionpipeFilePrivacy(t *testing.T) {
 		if err := os.Chmod(folder, tc.folder); err != nil {
 			t.Fatal(err)
 		}
+		path := file
+		if tc.linked {
+			private := filepath.Join(t.TempDir(), "private")
+			if err := os.Mkdir(private, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			path = filepath.Join(private, "events.jsonl")
+			if err := os.Symlink(file, path); err != nil {
+				t.Fatal(err)
+			}
+		}
 		var r doctorReport
-		doctorSessionpipeFile(&r, "f", file)
+		doctorSessionpipeFile(&r, "f", path)
 		if len(r.Checks) != 1 || r.Checks[0].Status != tc.want || !strings.Contains(r.Checks[0].Message, tc.text) {
-			t.Errorf("folder %o, file %o: %+v, want %s with %q", tc.folder, tc.file, r.Checks, tc.want, tc.text)
+			t.Errorf("folder %o, file %o, linked %t: %+v, want %s with %q", tc.folder, tc.file, tc.linked, r.Checks, tc.want, tc.text)
 		}
 	}
 }
@@ -216,21 +230,58 @@ func TestDoctorCommandOnAnObservedTarget(t *testing.T) {
 }
 
 func TestDoctorSessionpipeAskStatus(t *testing.T) {
+	const (
+		on      = "  ask: on\n"
+		off     = "  ask: off (`sessionpipe ask on` turns it on)\n"
+		running = "  daemon: running (pid 1, 0.22.1)\n"
+		stopped = "  daemon: not running (`sessionpipe ask on` installs it as a service)\n"
+		blocked = "  daemon: not reachable from here (permission denied on its socket). this command was stopped on its way to this computer's background service\n"
+		rest    = "  agents: claude-code\n  folders: /x\n"
+	)
 	for name, tc := range map[string]struct {
 		out    string
 		err    error
 		status string
+		words  string
 	}{
-		"on and running": {"  ask: on\n  daemon: running (pid 1, 0.18.2)\n  agents: claude-code\n  folders: /x\n", nil, "ok"},
-		"off":            {"  ask: off (`sessionpipe ask on` turns it on)\n  daemon: running (pid 1, 0.18.2)\n", nil, "error"},
-		"no daemon":      {"  ask: on\n  daemon: not running (`sessionpipe ask on` installs it as a service)\n", nil, "error"},
-		"odd page":       {"something else\n", nil, "unavailable"},
-		"failed":         {"", errors.New("exit status 1"), "unavailable"},
+		"on and running":                     {on + running + rest, nil, "ok", "Wakes are on"},
+		"off":                                {off + running, nil, "error", "asking is off"},
+		"off and no daemon":                  {off + stopped + rest, nil, "error", "asking is off"},
+		"no daemon":                          {on + stopped, nil, "error", "is not running"},
+		"blocked by a sandbox":               {on + blocked + rest, nil, "unavailable", "permission denied on its socket"},
+		"failed":                             {"", errors.New("exit status 1"), "unavailable", "failed, timed out"},
+		"capitals and no indent":             {"Ask: ON\nDaemon: Running (pid 1, 0.23.0)\n", nil, "ok", "Wakes are on"},
+		"spaces round the colon":             {"ask :  on\ndaemon :  running\n", nil, "ok", "Wakes are on"},
+		"a tick before each line":            {"  ✓ ask: on\n  ✓ daemon: running (pid 1, 0.23.0)\n", nil, "ok", "Wakes are on"},
+		"colour codes":                       {"\x1b[32m  ask: on\x1b[0m\n\x1b[32m  daemon: running\x1b[0m (pid 1)\n", nil, "ok", "Wakes are on"},
+		"carriage returns":                   {"  ask: on\r\n  daemon: running (pid 1, 0.23.0)\r\n", nil, "ok", "Wakes are on"},
+		"a note after on":                    {"  ask: on (since today)\n" + running, nil, "ok", "Wakes are on"},
+		"lines in another order":             {rest + running + on, nil, "ok", "Wakes are on"},
+		"off with a full stop":               {"ask: off.\n" + running, nil, "error", "asking is off"},
+		"not running, reworded after":        {on + "  daemon: not running; start it with sessionpipe control run\n", nil, "error", "is not running"},
+		"odd page":                           {"something else\n", nil, "unavailable", "unrecognized page"},
+		"empty page":                         {"", nil, "unavailable", "unrecognized page"},
+		"on with no daemon line":             {on + rest, nil, "unavailable", "unrecognized page"},
+		"running with no ask line":           {running + rest, nil, "unavailable", "unrecognized page"},
+		"on and off both":                    {on + off + running, nil, "unavailable", "unrecognized page"},
+		"running and not running both":       {on + running + stopped, nil, "unavailable", "unrecognized page"},
+		"an unknown ask word":                {"  ask: paused\n" + running, nil, "unavailable", "unrecognized page"},
+		"an unknown ask word after a known":  {on + "  ask: paused\n" + running, nil, "unavailable", "unrecognized page"},
+		"on hold":                            {"  ask: on hold\n" + running, nil, "unavailable", "unrecognized page"},
+		"an unknown daemon word":             {on + "  daemon: starting\n", nil, "unavailable", "unrecognized page"},
+		"running late":                       {on + "  daemon: running late\n", nil, "unavailable", "unrecognized page"},
+		"not quite running":                  {on + "  daemon: not quite running\n", nil, "unavailable", "unrecognized page"},
+		"another key that ends in ask":       {"  task: on\n" + running, nil, "unavailable", "unrecognized page"},
+		"the words in a folder line":         {"  folders: /x/ask: on\n" + running, nil, "unavailable", "unrecognized page"},
+		"prose that mentions both":           {"asking is on and the daemon is running\n", nil, "unavailable", "unrecognized page"},
+		"json instead of the page":           {`{"ask":"on","daemon":"running"}` + "\n", nil, "unavailable", "unrecognized page"},
+		"off with an unknown daemon word":    {off + "  daemon: starting\n", nil, "unavailable", "unrecognized page"},
+		"no daemon with an unknown ask word": {"  ask: paused\n" + stopped, nil, "unavailable", "unrecognized page"},
 	} {
 		var r doctorReport
 		doctorSessionpipeAsk(&r, "agent.primary.send", []byte(tc.out), tc.err)
-		if len(r.Checks) != 1 || r.Checks[0].Status != tc.status || strings.Contains(r.Checks[0].Message+r.Checks[0].Fix, "/x") {
-			t.Errorf("%s: %+v, want %s", name, r.Checks, tc.status)
+		if len(r.Checks) != 1 || r.Checks[0].Status != tc.status || !strings.Contains(r.Checks[0].Message, tc.words) || strings.Contains(r.Checks[0].Message+r.Checks[0].Fix, "/x") {
+			t.Errorf("%s: %+v, want %s with %q", name, r.Checks, tc.status, tc.words)
 		}
 	}
 }

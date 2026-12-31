@@ -1,0 +1,13 @@
+[Unit]
+Description=Window manager for the machine's desktop
+Requires=desktop-display.service
+After=desktop-display.service
+
+[Service]
+Environment=DISPLAY=:1
+ExecStart=/usr/bin/openbox
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=default.target

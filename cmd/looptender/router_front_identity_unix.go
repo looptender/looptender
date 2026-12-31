@@ -4,13 +4,17 @@ package main
 
 import (
 	"context"
+	"net"
+	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/router/channel"
 	"github.com/looptender/looptender/internal/router/front"
+	"github.com/looptender/looptender/internal/router/loopcert"
 )
 
 const ownFrontLimit = 2 * time.Second
@@ -22,6 +26,7 @@ var frontPortWords = map[frontVerdict]string{
 	frontHeldByOther:  "other_program",
 	frontOtherFolder:  "other_folder",
 	frontUnidentified: "unknown",
+	frontPlain:        "no_certificate",
 }
 
 func checkFront(ctx context.Context, dir string, t frontTarget, limit time.Duration) frontVerdict {
@@ -29,18 +34,16 @@ func checkFront(ctx context.Context, dir string, t frontTarget, limit time.Durat
 	if v != frontAnswers {
 		return v
 	}
-	own, err := channel.FolderIdentity(dir)
-	switch {
-	case err != nil || health.Front != front.Protocol:
-		return frontUnidentified
-	case health.Folder == own:
-		return frontAnswers
-	case health.Folder != "":
-		return frontOtherFolder
-	case strings.HasPrefix(t.url, "https://") && canonicalDir(t.trust) == filepath.Join(canonicalDir(dir), routerFrontCertName):
-		return frontAnswers
+	if !strings.HasPrefix(t.url, "https://") {
+		if own, err := channel.FolderIdentity(dir); err == nil && health.Folder != "" && health.Folder != own {
+			return frontOtherFolder
+		}
+		return frontPlain
 	}
-	return frontUnidentified
+	if _, err := channel.CheckDirectory(dir); err != nil || health.Front != front.Protocol || canonicalDir(t.trust) != filepath.Join(canonicalDir(dir), routerFrontCertName) {
+		return frontUnidentified
+	}
+	return frontAnswers
 }
 
 func foreignFrontAdvice(dir string, t frontTarget, v frontVerdict) (problem, fix string) {
@@ -48,6 +51,8 @@ func foreignFrontAdvice(dir string, t frontTarget, v frontVerdict) (problem, fix
 	case frontOtherFolder:
 		return "port " + t.port() + " is answered by the account router of another router folder, which does not use the settings of this one",
 			"Stop that router, with `looptender router service remove --dir` and its folder or by ending its `looptender router front`, or give this one a free port with `looptender router service install --port`, then turn switching on again"
+	case frontPlain:
+		return plainFrontAdvice(dir)
 	case frontUnidentified:
 		restart := "restart that `looptender router front`"
 		if rec, recorded, err := readRouterServiceRecord(dir); err == nil && recorded {
@@ -61,6 +66,45 @@ func foreignFrontAdvice(dir string, t frontTarget, v frontVerdict) (problem, fix
 			"If an earlier looptender started it, it cannot say; " + restart
 	}
 	return "", ""
+}
+
+func plainFrontAdvice(dir string) (problem, fix string) {
+	install := "looptender router service install"
+	if rec, recorded, err := readRouterServiceRecord(dir); err == nil && recorded {
+		install = routerServiceInstallCommand(rec)
+	}
+	return "the router's front is set up without TLS, so it has no certificate that shows it belongs to this router folder",
+		"Turn switching off and on again in Studio, which sets the router service up with its certificate, or run these yourself, in Terminal, one after the other: looptender router off; " + install + "; looptender router on"
+}
+
+func plainServiceFront(dir string) (foreignFront, bool) {
+	rec, recorded, err := readRouterServiceRecord(dir)
+	if err != nil || !recorded || rec.TLS {
+		return foreignFront{}, false
+	}
+	problem, fix := plainFrontAdvice(dir)
+	return foreignFront{problem, fix}, true
+}
+
+func plainPointers(dir string) bool {
+	ps, err := readPointerState(dir)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(pointedTargets(ps), func(t frontTarget) bool { return strings.HasPrefix(t.url, "http://") })
+}
+
+func portTaken(ctx context.Context, port int) bool {
+	c, err := (&net.Dialer{Timeout: pointerProbeLimit}).DialContext(ctx, "tcp4", "127.0.0.1:"+strconv.Itoa(port))
+	if err != nil {
+		return false
+	}
+	_ = c.Close()
+	return true
+}
+
+func heldFrontAdvice(t frontTarget) string {
+	return frontProblem(t, frontHeldByOther) + ". Stop that program, or give the router a free port with `looptender router service install --port`"
 }
 
 func routerServiceFront(rec routerServiceRecord) (frontTarget, bool) {
@@ -77,8 +121,38 @@ func foreignServiceFront(ctx context.Context, dir string) (foreignFront, bool) {
 	if err != nil || !recorded || !ok {
 		return foreignFront{}, false
 	}
-	problem, fix := foreignFrontAdvice(dir, target, checkFront(ctx, dir, target, pointerProbeLimit))
+	v := checkFront(ctx, dir, target, pointerProbeLimit)
+	if plain, ok := plainServiceFront(dir); ok && v != frontOtherFolder {
+		return plain, true
+	}
+	problem, fix := foreignFrontAdvice(dir, target, v)
 	return foreignFront{problem, fix}, problem != ""
+}
+
+func frontCertificateNotRenewed(ctx context.Context, dir string) (foreignFront, bool) {
+	rec, recorded, err := readRouterServiceRecord(dir)
+	target, ok := routerServiceFront(rec)
+	if err != nil || !recorded || !ok || !rec.TLS {
+		return foreignFront{}, false
+	}
+	pem, err := os.ReadFile(target.trust)
+	if err != nil {
+		return foreignFront{}, false
+	}
+	leaf, err := loopcert.Parse(pem)
+	now := pointerClock()
+	if err != nil || !now.Add(loopcert.Renew).After(leaf.NotAfter) {
+		return foreignFront{}, false
+	}
+	ends := "ends on "
+	if now.After(leaf.NotAfter) {
+		ends = "ended on "
+	}
+	if v := checkFront(ctx, dir, target, pointerProbeLimit); v != frontAnswers && v != frontHeldByOther {
+		return foreignFront{}, false
+	}
+	return foreignFront{"the front's certificate " + ends + leaf.NotAfter.Local().Format("Jan 2 2006") + ", and the front has not renewed it",
+		"Sessions refuse the front once it has ended. Check that " + dir + " can be written and its disk has room; the front tries again every few minutes"}, true
 }
 
 func ownFrontRefusal(ctx context.Context, dir, frontURL string) string {
@@ -89,6 +163,9 @@ func ownFrontRefusal(ctx context.Context, dir, frontURL string) string {
 	}
 	if problem, fix := foreignFrontAdvice(dir, target, v); problem != "" {
 		return problem + ". " + fix
+	}
+	if v == frontHeldByOther {
+		return heldFrontAdvice(target)
 	}
 	return "the router service is installed but its front does not answer at " + target.url + ". Check it with `looptender router service status`"
 }
