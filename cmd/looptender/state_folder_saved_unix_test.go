@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
@@ -471,5 +472,35 @@ func TestStopAllNamesTheLoopItLeavesOutAndItsCommand(t *testing.T) {
 	want := initCommandPrefix() + " stop -c " + commandQuote(r.cfg)
 	if done.Result == nil || done.Result.Outcome != "partial" || !strings.Contains(strings.Join(done.Result.Lines, "\n"), want) || !holdsOf(t, other.dir).Stop {
 		t.Errorf("%+v", done.Result)
+	}
+}
+
+func TestARecordedFolderIsNotTheOneALinkAboveItNowLeadsTo(t *testing.T) {
+	r, other := newRunningTurn(t, state.Primary, codexStandIn), newRunningTurn(t, state.Primary, codexStandIn)
+	r.kill(t)
+	real, err := canonicalFuturePath(r.fixture.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	above := filepath.Join(real, "run")
+	named := filepath.Join(above, "state")
+	if err := errors.Join(os.Mkdir(above, 0o700), os.Rename(r.dir, named)); err != nil {
+		t.Fatal(err)
+	}
+	nameStateDir(t, r.cfg, named)
+	recordedBeforeAnEdit(t, r.cfg, named, configChangedNote)
+	recordAsLoaded(t, r.cfg)
+	recordsStateFolder(t, r, named)
+	if err := os.Rename(above, above+"-aside"); err != nil {
+		t.Fatal(err)
+	}
+	leadTo(t, above, other.fixture.dir)
+	before := holdsOf(t, other.dir)
+	if code, text := r.stop("tick"); code != exitSkipped || !strings.Contains(text, stateFolderNote) {
+		t.Errorf("%d %s", code, text)
+	}
+	r.stop("stop", "--immediately")
+	if after := holdsOf(t, other.dir); after.Stop != before.Stop || other.phase(t) != runner.Running || exists(filepath.Join(string(other.turn), "stop-request.json")) {
+		t.Errorf("the other loop was changed: %+v", after)
 	}
 }

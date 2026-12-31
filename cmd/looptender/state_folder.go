@@ -150,14 +150,16 @@ func looseLink(config, dir string) (loose string, shared bool) {
 	of := ownLinks(config)
 	links := ownLinks(dir)
 	for _, link := range links {
-		if !slices.ContainsFunc(of, func(shared string) bool { return shared == link || sameEntry(shared, link) }) {
+		if !slices.ContainsFunc(of, func(shared string) bool { return isSameFolder(shared, link) }) {
 			return link, false
 		}
 	}
 	return "", len(links) > 0
 }
 
-func isSameFolder(a, b string) bool { return a == b || sameEntry(a, b) }
+func isSameFolder(a, b string) bool {
+	return a == b || sameEntry(a, b) && spelledOnDisk(a) == spelledOnDisk(b)
+}
 
 func sameEntry(a, b string) bool {
 	at, err := snapshot.Lstat(a)
@@ -251,7 +253,7 @@ func registeredEntry(path string) (registry.Entry, bool) {
 	}
 	i := slices.IndexFunc(entries.Entries, func(entry registry.Entry) bool {
 		at, err := canonicalFuturePath(entry.ConfigPath)
-		return err == nil && (at == path || isSameFolder(at, path) && spelledOnDisk(at) == spelledOnDisk(path))
+		return err == nil && isSameFolder(at, path)
 	})
 	if i < 0 {
 		return registry.Entry{}, false
