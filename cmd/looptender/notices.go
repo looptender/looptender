@@ -127,6 +127,10 @@ func noticesNaming(l dockLoop, name string, needs bool, now time.Time) []panelNo
 			n.GroupText = "{n} loops run on a weaker model after a usage limit that reported no reset."
 		}
 		switch {
+		case s.SetBack != nil:
+			n.Severity, n.Group, n.ID = sevNormal, noticeModelStep+".set_back_due", noticeID(noticeModelStep, l.Key, s.At, "set_back_due")
+			n.Text = name + ": a change of model at a usage limit failed; " + s.SetBack.RunsOn() + ". Looptender tries again to set it back to " + state.ModelAt(s.SetBack.Model, s.SetBack.Effort) + "."
+			n.GroupText = "{n} loops could not be set back after a failed change of model."
 		case s.SetBackError != "" && !s.StoodDown && !s.Failed:
 			n.Severity, n.Group, n.ID = sevNormal, noticeModelStep+".not_set_back", noticeID(noticeModelStep, l.Key, s.At, "not_set_back")
 			n.Text = name + " stays on a weaker model for now: a person stepped in while it was changed, and it could not be set back. It returns to its stronger model after " + noticeTime(s.ResetsAt) + "."

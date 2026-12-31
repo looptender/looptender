@@ -132,7 +132,7 @@ func (t *tick) stepChecks(id string) decide.StepChecks {
 
 func (t *tick) firstStepPossible(target, group string) bool {
 	first := t.loop.PrimaryCandidate()
-	return target != state.Primary && t.st.TargetSetBy != state.SetByTiming && first.Probe.Kind != "" && (group == "" || first.Group != group) &&
+	return target != state.Primary && first.Probe.Kind != "" && (group == "" || first.Group != group) &&
 		t.st.SwitchBackRejected < max(t.loop.Errors.MaxReprompts, 1)
 }
 

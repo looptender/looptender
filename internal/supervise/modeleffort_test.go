@@ -120,7 +120,7 @@ func TestAStepThatWouldRaiseTheEffortIsNotMade(t *testing.T) {
 		moves  map[string]string
 	}{
 		"none becomes low":                 {"none", map[string]string{weakModel + " none": "low"}},
-		"max becomes a level above it":     {"max", map[string]string{weakModel + " max": "ultracode", weakModel + " xhigh": "ultracode", weakModel + " high": "ultracode"}},
+		"max becomes a level above it":     {"max", map[string]string{weakModel + " max": "ultra", weakModel + " xhigh": "ultra", weakModel + " high": "ultra"}},
 		"a level it does not know changes": {"example", map[string]string{weakModel + " example": "high"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -135,7 +135,7 @@ func TestAStepThatWouldRaiseTheEffortIsNotMade(t *testing.T) {
 		})
 	}
 	_, e, tick := stepEffortWorld(t, "max")
-	e.moves[weakModel+" max"] = "ultracode"
+	e.moves[weakModel+" max"] = "ultra"
 	if res := tick(t0); res.ModelStep != "stepped_down" || e.effort != "xhigh" {
 		t.Fatalf("no lower level was tried: %+v at %s", res, e.effort)
 	}

@@ -10,7 +10,7 @@ func TestEffortIsNeverTakenAsLowerWhenThatIsNotKnown(t *testing.T) {
 		from, to string
 		raised   bool
 	}{
-		{"max", "high", false}, {"high", "high", false}, {"high", "max", true}, {"none", "low", true}, {"max", "ultracode", true},
+		{"max", "high", false}, {"high", "high", false}, {"high", "max", true}, {"none", "low", true}, {"max", "ultracode", false}, {"ultracode", "max", true}, {"ultracode", "ultra", true}, {"xhigh", "ultracode", true},
 		{"example", "example", false}, {"example", "low", true}, {"low", "example", true}, {"", "low", false},
 	} {
 		if got := EffortRaised(c.from, c.to); got != c.raised {
@@ -18,6 +18,12 @@ func TestEffortIsNeverTakenAsLowerWhenThatIsNotKnown(t *testing.T) {
 		}
 	}
 	if got := EffortsDownFrom("medium"); !slices.Equal(got, []string{"medium", "low", "minimal", "none"}) {
+		t.Errorf("%v", got)
+	}
+	if got := EffortsDownFrom("ultracode"); !slices.Equal(got[:3], []string{"ultracode", "xhigh", "high"}) {
+		t.Errorf("%v", got)
+	}
+	if got := EffortsDownFrom("max"); !slices.Equal(got[:2], []string{"max", "xhigh"}) {
 		t.Errorf("%v", got)
 	}
 	if got := EffortsDownFrom("example"); !slices.Equal(got, []string{"example"}) {

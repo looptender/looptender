@@ -111,3 +111,22 @@ func TestAModelThatCouldNotBeSetBackIsSaid(t *testing.T) {
 		t.Fatal(b.String())
 	}
 }
+
+func TestAFailedStepThatCouldNotBeSetBackSaysWhatRuns(t *testing.T) {
+	at := time.Date(2026, 3, 6, 9, 0, 0, 0, time.UTC)
+	back := state.ModelSetBack{Model: "claude-opus-example", Effort: "low", On: "claude-sonnet-example", OnEffort: "high", FailedStep: true, Tries: 1, LastAt: at}
+	step := state.ModelStep{From: "claude-opus-example", To: "claude-sonnet-example", ResetsAt: at.Add(time.Hour), At: at, SetBackError: "the change to claude-sonnet-example failed", SetBack: &back}
+	for unread, runs := range map[bool]string{false: "it runs on claude-sonnet-example at effort high", true: "it may be on claude-sonnet-example: what it runs on could not be read"} {
+		back.Unread = unread
+		view := &modelStepView{InForce: &step}
+		got := noticesNaming(dockLoop{Key: "lexample", Name: "example-loop", ModelStep: view}, "example-loop", false, at)
+		if len(got) != 1 || got[0].Severity != sevNormal || !strings.Contains(got[0].Text, runs) || !strings.Contains(got[0].Text, "set it back to claude-opus-example at effort low") || strings.Contains(got[0].Text, "a person stepped in") {
+			t.Fatalf("%+v", got)
+		}
+		var b strings.Builder
+		printModelStep(&b, view)
+		if !strings.Contains(b.String(), runs+": the change to claude-sonnet-example failed, and it could not be set back to claude-opus-example at effort low; that is tried again") {
+			t.Fatal(b.String())
+		}
+	}
+}

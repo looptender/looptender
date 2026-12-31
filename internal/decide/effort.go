@@ -2,7 +2,9 @@ package decide
 
 import "slices"
 
-var effortScale = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "ultracode", "persistent"}
+const withWorkflows = "ultracode"
+
+var effortScale = []string{"none", "minimal", "low", "medium", "high", "xhigh", withWorkflows, "max", "ultra", "persistent"}
 
 func EffortRaised(from, to string) bool {
 	if from == to || from == "" {
@@ -17,7 +19,7 @@ func EffortsDownFrom(level string) []string {
 	if i < 0 {
 		return []string{level}
 	}
-	down := slices.Clone(effortScale[:i+1])
+	down := slices.DeleteFunc(slices.Clone(effortScale[:i+1]), func(l string) bool { return l == withWorkflows && l != level })
 	slices.Reverse(down)
 	return down
 }

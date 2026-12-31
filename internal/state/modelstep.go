@@ -49,21 +49,58 @@ func ModelFamily(m string) string {
 }
 
 type ModelStep struct {
-	From         string    `json:"from"`
-	To           string    `json:"to"`
-	Window       string    `json:"window"`
-	ResetsAt     time.Time `json:"resetsAt"`
-	At           time.Time `json:"at"`
-	NoReset      bool      `json:"noReset,omitempty"`
-	Effort       string    `json:"effort,omitempty"`
-	EffortAfter  string    `json:"effortAfter,omitempty"`
-	Unsent       bool      `json:"unsent,omitempty"`
-	SetBackError string    `json:"setBackError,omitempty"`
-	Failed       bool      `json:"failed,omitempty"`
-	Failure      string    `json:"failure,omitempty"`
-	StoodDown    bool      `json:"stoodDown,omitempty"`
-	StoodDownAt  time.Time `json:"stoodDownAt,omitempty"`
-	StoodDownWhy string    `json:"stoodDownWhy,omitempty"`
+	From         string        `json:"from"`
+	To           string        `json:"to"`
+	Window       string        `json:"window"`
+	ResetsAt     time.Time     `json:"resetsAt"`
+	At           time.Time     `json:"at"`
+	NoReset      bool          `json:"noReset,omitempty"`
+	Effort       string        `json:"effort,omitempty"`
+	EffortAfter  string        `json:"effortAfter,omitempty"`
+	Unsent       bool          `json:"unsent,omitempty"`
+	SetBackError string        `json:"setBackError,omitempty"`
+	SetBack      *ModelSetBack `json:"setBack,omitempty"`
+	NextFailed   bool          `json:"nextFailed,omitempty"`
+	Failed       bool          `json:"failed,omitempty"`
+	Failure      string        `json:"failure,omitempty"`
+	StoodDown    bool          `json:"stoodDown,omitempty"`
+	StoodDownAt  time.Time     `json:"stoodDownAt,omitempty"`
+	StoodDownWhy string        `json:"stoodDownWhy,omitempty"`
+}
+
+type ModelSetBack struct {
+	Model      string    `json:"model"`
+	Effort     string    `json:"effort,omitempty"`
+	On         string    `json:"on"`
+	OnEffort   string    `json:"onEffort,omitempty"`
+	Unread     bool      `json:"unread,omitempty"`
+	FailedStep bool      `json:"failedStep,omitempty"`
+	Tries      int       `json:"tries,omitempty"`
+	LastAt     time.Time `json:"lastAt"`
+}
+
+func ModelAt(model, effort string) string {
+	if effort == "" {
+		return model
+	}
+	return model + " at effort " + effort
+}
+
+func (b ModelSetBack) RunsOn() string {
+	if b.Unread {
+		return "it may be on " + b.On + ": what it runs on could not be read"
+	}
+	return "it runs on " + ModelAt(b.On, b.OnEffort)
+}
+
+func (b ModelSetBack) ChangedSince(model, effort string) bool {
+	if model == "" || model == b.Model && effort == b.Effort {
+		return model != ""
+	}
+	if b.Unread {
+		return model != b.On && model != b.Model
+	}
+	return model != b.On || effort != b.OnEffort
 }
 
 const UnconfirmedFor = 24 * time.Hour
