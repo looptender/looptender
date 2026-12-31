@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -177,5 +178,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv("GORACE") == "" {
 		os.Setenv("GORACE", "atexit_sleep_ms=0")
 	}
-	testhome.Main(m)
+	guard := testhome.Isolate()
+	SetLoopTurnDirForTest(filepath.Join(guard.Folder("keepgoing-running-turns-"), "running-turns"))
+	os.Exit(guard.Finish(m.Run()))
 }
