@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -20,7 +22,24 @@ import (
 func shutControls(t *testing.T, dir, how string) (open func()) {
 	t.Helper()
 	at := filepath.Join(dir, "control.lock")
+	record := filepath.Join(dir, control.FileName)
 	switch how {
+	case "a record that is not JSON", "a folder for a record":
+		if err := os.Rename(record, record+".kept"); err != nil {
+			t.Fatal(err)
+		}
+		if how == "a folder for a record" {
+			if err := os.Mkdir(record, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			write(t, record, "{", 0o600)
+		}
+		return func() {
+			if err := errors.Join(os.Remove(record), os.Rename(record+".kept", record)); err != nil {
+				t.Error(err)
+			}
+		}
 	case "not writable":
 		if os.Geteuid() == 0 {
 			t.Skip("root can open every file")
@@ -95,7 +114,7 @@ func TestAHoldTheControlsCannotTakeIsSavedOutsideThem(t *testing.T) {
 }
 
 func TestAStopSavedOutsideTheControlsEndsTheRunningTurn(t *testing.T) {
-	for _, how := range []string{"not writable", "locked by another process"} {
+	for _, how := range []string{"not writable", "locked by another process", "a record that is not JSON", "a folder for a record"} {
 		for _, by := range []string{"stop --immediately", "client stop --immediately", "the next check"} {
 			t.Run(by+" "+how, func(t *testing.T) {
 				r := newRunningTurn(t, state.Primary, codexStandIn)

@@ -43,6 +43,10 @@ func (r stopNowResult) failed(err error) bool {
 	return true
 }
 
+func endedFromRecord() stopNowResult {
+	return stopNowResult{CarriedOut: "now", Action: "stop", Reason: "stop requested", TurnAsked: true, TurnEnded: true}
+}
+
 func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller string) (stopNowResult, error) {
 	r := stopNowResult{CarriedOut: "left_to_check"}
 	if record, changed := configChanged(cfg); changed {
@@ -84,6 +88,11 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 		if _, changed := configFileChanged(cfg.Path()); changed {
 			r.Why = configChangedReason
 		}
+		asked, ended := endStoppedTurn(ctx, cfg)
+		if ended && r.Why != configChangedReason {
+			return endedFromRecord(), nil
+		}
+		r.TurnAsked, r.TurnEnded = asked, ended
 		return r, err
 	}
 	if !supervise.StopReachable(cfg) {
@@ -110,9 +119,10 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 		return r, err
 	}
 	if err != nil && !res.Recorded {
-		if _, ended := endRecordedTurn(ctx, cfg); ended {
-			r.CarriedOut, r.Action, r.Reason, r.TurnAsked, r.TurnEnded = "now", "stop", "stop requested", true, true
-			return r, nil
+		if _, done := endStoppedTurn(ctx, cfg); done {
+			ended := endedFromRecord()
+			ended.Warnings = r.Warnings
+			return ended, nil
 		}
 	}
 	r.CarriedOut, r.Action, r.Reason, r.Recorded, r.Lanes = "now", res.Action, res.Reason, res.Recorded, res.LaneStop
