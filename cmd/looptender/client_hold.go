@@ -41,6 +41,7 @@ type clientHoldReport struct {
 	Warnings       []string        `json:"warnings,omitempty"`
 	stop           stopNowResult
 	stopErr        error
+	command        string
 }
 
 type clientLanes struct {
@@ -159,6 +160,7 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 			if origin == "" && expect == "" && clientHoldWithoutFolder(ctx, entry, &r, opts) {
 				return nil
 			}
+			r.command = holdCommandWithoutFolder(entry, operation)
 			return fail("binding_unavailable")
 		}
 		gate := "stop"

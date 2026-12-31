@@ -23,7 +23,7 @@ const (
 
 var ErrControlNotAFile = fmt.Errorf("%s cannot be moved aside: %w", controlFile, snapshot.ErrNotRegular)
 
-var renameControlAside = (*os.Root).Rename
+var renameControlAside = moveControlUnlessFile
 
 func FailControlAsideForTest(err error) (restore func()) {
 	if !testing.Testing() {
