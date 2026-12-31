@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
 )
@@ -108,6 +109,54 @@ func (a *Adapter) CancelProviderRetry(ctx context.Context) (bool, error) {
 	return a.cancelRetry(ctx, a.cfg.Thread)
 }
 
+func (a *Adapter) PendingProviderRetries(ctx context.Context) (adapter.ProviderRetries, error) {
+	return a.pendingRetries(ctx, a.cfg.Thread)
+}
+
+func (a *Adapter) pendingRetries(ctx context.Context, id string) (adapter.ProviderRetries, error) {
+	var none adapter.ProviderRetries
+	out, err := a.runBounded(ctx, "provider-retry", "status", id, "--json")
+	if code, ok := envelopeError(out); ok {
+		return none, &adapter.LaneStopError{Class: safeCode(code), Err: errors.New("bb provider-retry status: " + safeCode(code))}
+	}
+	if err != nil || ctx.Err() != nil {
+		return none, laneError(out, err, ctx)
+	}
+	var status struct {
+		Retries *[]struct {
+			Thread string          `json:"threadId"`
+			SendAt json.RawMessage `json:"sendAt"`
+		} `json:"retries"`
+	}
+	unreadable := &adapter.LaneStopError{Class: "unreadable", Err: errors.New("bb provider-retry status: unreadable result")}
+	if len(out) > maxRetryPluginOutput || json.Unmarshal(out, &status) != nil || status.Retries == nil {
+		return none, unreadable
+	}
+	pending := adapter.ProviderRetries{Count: len(*status.Retries)}
+	for i, r := range *status.Retries {
+		if r.Thread != "" && r.Thread != id {
+			return none, unreadable
+		}
+		at := retryTime(r.SendAt)
+		if i == 0 || at.Before(pending.NextAt) {
+			pending.NextAt = at
+		}
+	}
+	return pending, nil
+}
+
+func retryTime(raw json.RawMessage) time.Time {
+	var ms int64
+	if json.Unmarshal(raw, &ms) == nil && ms > 0 {
+		return time.UnixMilli(ms).UTC()
+	}
+	var at time.Time
+	if json.Unmarshal(raw, &at) == nil {
+		return at.UTC()
+	}
+	return time.Time{}
+}
+
 func (a *Adapter) cancelRetry(ctx context.Context, id string) (bool, error) {
 	out, err := a.run(ctx, "", "provider-retry", "cancel", id, "--json")
 	if code, ok := envelopeError(out); ok {
@@ -193,4 +242,7 @@ func safeCode(code string) string {
 	return "error"
 }
 
-var _ adapter.LaneStopper = (*Adapter)(nil)
+var (
+	_ adapter.LaneStopper           = (*Adapter)(nil)
+	_ adapter.ProviderRetryReleaser = (*Adapter)(nil)
+)

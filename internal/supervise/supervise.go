@@ -305,6 +305,9 @@ type tick struct {
 	stBeforeRecords          state.File
 	quietFailure             bool
 	noResetWait              time.Duration
+	queuedRetry              adapter.ProviderRetryReleaser
+	queuedRetries            int
+	retryKept                string
 	stepBeforeHandoff        func() (bool, error)
 	agentRead                *agentRead
 	observeSpent             time.Duration
@@ -1115,6 +1118,7 @@ func (t *tick) run() error {
 	}
 	in.UnannouncedErroredChildren = len(unannounced)
 	in.ChildErrorNoticeAttempts, in.MaxChildErrorNotices = t.st.ChildErrorNoticeAttempts, loop.Errors.MaxReprompts
+	in.OnlyRetryQueued = t.onlyRetryQueued(a, in)
 	review := t.recoverLanes(a, agent, obs, decide.Decide(in), inWindow)
 	if review.unverified {
 		obs.ChildrenUnverified, obs.DirectChildren = true, nil
@@ -1292,7 +1296,14 @@ func (t *tick) run() error {
 			if t.probesDeferred && !personMoved {
 				t.st.HandoffDeferrals++
 			}
+			if t.queuedRetries > 0 && t.queuedRetry == nil {
+				in.Obs.Queued, in.OnlyRetryQueued = 0, false
+				t.decisionInput = in
+			}
 			switch {
+			case t.retryKept != "":
+				d = decide.Decision{Action: decide.None, Reason: t.retryKept + "; the loop was not handed off, so that two conversations do not do the same work"}
+				why = ""
 			case t.inPlaceHold != "":
 				d = decide.Decision{Action: decide.AwaitUser, Reason: t.inPlaceHoldReason()}
 				why = ""
@@ -1713,6 +1724,9 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 			break
 		} else if next {
 			continue
+		}
+		if !t.releaseQueuedRetry() {
+			return false, nil
 		}
 		if isNewThread(c) {
 			thread, err := t.createThread(from, fromAgent, c, brief, reason)

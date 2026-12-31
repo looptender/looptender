@@ -759,7 +759,7 @@ func (w *World) invariants(s *Step) {
 		w.Failf(s, "runs records %d send attempts; the agents received %d", got, w.sendsTotal)
 	}
 	for _, c := range s.Calls {
-		plugin := len(c) == 4 && c[0] == "provider-retry" && (c[1] == "explain" || c[1] == "status") && c[3] == "--json"
+		plugin := len(c) == 4 && c[0] == "provider-retry" && (c[1] == "explain" || c[1] == "status" || c[1] == "cancel") && c[3] == "--json"
 		providers := (len(c) == 3 && c[0] == "provider" && c[1] == "list" && c[2] == "--json") || (len(c) == 4 && c[0] == "provider" && c[1] == "models" && c[3] == "--json")
 		concurrency := len(c) == 3 && c[0] == "concurrency-limit" && c[1] == "status" && c[2] == "--json"
 		if !plugin && !providers && !concurrency && (len(c) < 2 || c[0] != "thread") {
@@ -946,6 +946,12 @@ func (th *Thread) Set(status string) {
 func (th *Thread) Queue(n int) {
 	th.queued = n
 	th.Set(th.status)
+}
+
+func (th *Thread) QueueOwnRetry(at time.Time) {
+	th.w.writeJSON(th.ID+".retries", map[string]any{"retries": []any{map[string]any{"threadId": th.ID, "queuedMessageId": "qm_example1", "sendAt": at.UnixMilli()}}})
+	th.w.writeJSON(th.ID+".retry-pending", true)
+	th.Queue(th.queued + 1)
 }
 
 func (th *Thread) Event(typ string, data map[string]any) {

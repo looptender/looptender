@@ -1,0 +1,1 @@
+- A usage limit that resets within BB's own retry window (6 hours by default) no longer keeps a loop from moving to a confirmed fallback. [Looptender cancels BB's queued retry first](docs/operations.md#stale-retry-notices) and moves only once that is confirmed; a message a person queued is never cancelled. Checked with fixtures only.

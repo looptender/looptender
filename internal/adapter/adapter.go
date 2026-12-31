@@ -63,6 +63,17 @@ type ProviderRetryCanceller interface {
 	CancelProviderRetry(ctx context.Context) (bool, error)
 }
 
+type ProviderRetries struct {
+	Count  int
+	NextAt time.Time
+}
+
+type ProviderRetryReleaser interface {
+	ProviderRetryCanceller
+	ThreadOptionsReader
+	PendingProviderRetries(ctx context.Context) (ProviderRetries, error)
+}
+
 type LaneRecoverer interface {
 	InspectLane(ctx context.Context, id string) decide.LaneFacts
 	RetryLane(ctx context.Context, id string) (TurnRetry, error)

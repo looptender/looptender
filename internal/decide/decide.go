@@ -145,6 +145,7 @@ type Input struct {
 	Backoff           time.Duration
 	BackoffKept       bool
 	NoResetWait       time.Duration
+	OnlyRetryQueued   bool
 
 	NetworkDown bool
 	HungTurn    bool
@@ -735,7 +736,7 @@ func decideActive(in Input) Decision {
 
 func limitOutranksRetry(in Input) bool {
 	o, f := in.Obs, in.Failover
-	return o.State == Error && o.ErrorClass == ErrRateLimit && o.Queued == 0 && f.ResetIn > 0
+	return o.State == Error && o.ErrorClass == ErrRateLimit && (o.Queued == 0 || in.OnlyRetryQueued && QueuedRetryInTheWay(in)) && f.ResetIn > 0
 }
 
 const QueuedErrorHoldReason = "messages queued after error were not dispatched"
@@ -819,7 +820,7 @@ func handoffReason(o Observation) string { return "error: " + string(o.ErrorClas
 
 func decideError(in Input) Decision {
 	o, f := in.Obs, in.Failover
-	if o.Queued > 0 {
+	if o.Queued > 0 && !(in.OnlyRetryQueued && QueuedRetryInTheWay(in)) {
 		if in.QueuedErrorFor > 0 && in.QueuedErrorFor >= SilentRetryPatience(in.StallAfter, in.MinWakeInterval, in.MaxNudges) {
 			if in.NetworkDown {
 				return none(NetworkDownReason)

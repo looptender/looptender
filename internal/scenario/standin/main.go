@@ -118,6 +118,7 @@ func run(world string, args []string) int {
 				return 1
 			}
 			os.Remove(filepath.Join(world, args[2]+".retry-pending"))
+			dropQueuedRetry(world, args[2])
 			b, _ := json.Marshal(map[string]any{"ok": true, "threadId": args[2], "queuedMessageId": "qm_example1"})
 			fmt.Println(string(b))
 			return 0
@@ -178,6 +179,19 @@ func run(world string, args []string) int {
 	}
 	fmt.Println(`{"ok":true}`)
 	return 0
+}
+
+func dropQueuedRetry(world, thread string) {
+	if os.Remove(filepath.Join(world, thread+".retries")) != nil {
+		return
+	}
+	var show map[string]map[string]any
+	readJSON(filepath.Join(world, thread+".show"), &show)
+	t := show["thread"]
+	if n, ok := t["queuedMessageCount"].(float64); ok && n > 0 {
+		t["queuedMessageCount"] = n - 1
+		writeJSON(filepath.Join(world, thread+".show"), show)
+	}
 }
 
 func writeUntil(end time.Time) {
