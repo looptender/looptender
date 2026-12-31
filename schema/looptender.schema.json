@@ -1294,6 +1294,12 @@
             "wake_only"
           ],
           "description": "opt in to waking the session when it is idle, through sessionpipe ask; absent never sends"
+        },
+        "children": {
+          "enum": [
+            "observed"
+          ],
+          "description": "opt in to counting sessions that name this one as parent_id or delegated_by in the same tier-0 file as child work; read-only, absent reads no other session"
         }
       }
     },
