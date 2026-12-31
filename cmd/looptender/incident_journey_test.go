@@ -346,11 +346,11 @@ cat "$FAKE_BB/bad"
 exit 1
 `, 0700)
 			bad := `{"type":"result","is_error":true,"subtype":"connection_error","session_id":"session_private","result":"PRIVATE_JOURNEY_CONTENT"}`
-			good := `{"type":"result","is_error":false,"subtype":"success","session_id":"session_private","result":"PRIVATE_JOURNEY_CONTENT"}`
+			good := `{"type":"result","is_error":false,"subtype":"success","session_id":"session_private","total_cost_usd":0,"usage":{"input_tokens":1,"output_tokens":1},"result":"PRIVATE_JOURNEY_CONTENT"}`
 			source := "claude_result"
 			if kind == "codex" {
 				bad = "{\"type\":\"thread.started\",\"thread_id\":\"session_private\"}\n" + `{"type":"turn.failed","error":{"code":"connection_error","message":"PRIVATE_JOURNEY_CONTENT"}}`
-				good = "{\"type\":\"thread.started\",\"thread_id\":\"session_private\"}\n" + `{"type":"turn.completed","text":"PRIVATE_JOURNEY_CONTENT"}`
+				good = "{\"type\":\"thread.started\",\"thread_id\":\"session_private\"}\n" + `{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1},"text":"PRIVATE_JOURNEY_CONTENT"}`
 				source = "codex_events"
 			}
 			write(t, filepath.Join(f.bbDir, "bad"), bad, 0600)
