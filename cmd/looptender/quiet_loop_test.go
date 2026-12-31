@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -28,5 +29,22 @@ func TestStatusShowsALoopThatFinishesNoTurnOnlyOnceItIsDueAndNotHeld(t *testing.
 	got := quietLoopOf(dir, "")
 	if got == nil || !strings.Contains(got.line(), "since 2026-03-06T09:00:00Z (3h") || !strings.Contains(got.line(), "nobody was told by a report") {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestDoctorWarnsWhenTheOnlyReportChannelCannotCarryAnError(t *testing.T) {
+	for name, c := range map[string]struct {
+		rep  *config.Report
+		want int
+	}{
+		"bb-push":            {&config.Report{Format: "bb-push"}, 1},
+		"control: telegram":  {&config.Report{Format: "telegram"}, 0},
+		"control: no report": {nil, 0},
+	} {
+		var r doctorReport
+		doctorReportChannel(&r, c.rep)
+		if len(r.Checks) != c.want || c.want == 1 && (r.Checks[0].ID != "report.error_channel" || r.Checks[0].Status != "warning") {
+			t.Errorf("%s: %+v", name, r.Checks)
+		}
 	}
 }

@@ -58,25 +58,19 @@ loop:
 	if text, p := status(); strings.Contains(text, "\npending:") || p != nil {
 		t.Fatalf("shown after one check: %+v\n%s", p, text)
 	}
-	for m := 5; m <= 115; m += 5 {
+	for m := 5; m <= 175; m += 5 {
 		tick(m)
 	}
 	if got := f.hooks.types(); got != "" {
-		t.Fatalf("reported before two hours: %q", got)
-	}
-	if text, _ := status(); strings.Contains(text, "no finished turn:") {
-		t.Fatalf("shown before two hours:\n%s", text)
-	}
-	for m := 120; m <= 175; m += 5 {
-		tick(m)
-	}
-	if text, _ := status(); !strings.Contains(text, "no finished turn: since "+start.Format(time.RFC3339)+" (2h55m at the last check)") {
-		t.Fatalf("status:\n%s", text)
+		t.Fatalf("reported before three hours: %q", got)
 	}
 	since := start.Format(time.RFC3339)
 	text, p := status()
 	if !strings.Contains(text, "pending:   since "+since+" (2h55m at the last check, seen by 36 checks)") {
 		t.Fatalf("status:\n%s", text)
+	}
+	if strings.Contains(text, "no finished turn:") {
+		t.Fatalf("shown before three hours:\n%s", text)
 	}
 	if p == nil || !p.Since.Equal(start) || !p.LastAt.Equal(start.Add(175*time.Minute)) || p.Checks != 36 || p.Target != "primary" {
 		t.Fatalf("%+v", p)
@@ -85,6 +79,9 @@ loop:
 		t.Fatalf("doctor warned before three hours:\n%s", out)
 	}
 	tick(180)
+	if text, _ := status(); !strings.Contains(text, "no finished turn: since "+since+" (3h at the last check)") {
+		t.Fatalf("status:\n%s", text)
+	}
 	if out := doctor(); !strings.Contains(out, "supervisor.agent_pending") || !strings.Contains(out, "has read pending since "+since+", 3h at the last check") {
 		t.Fatalf("doctor:\n%s", out)
 	}

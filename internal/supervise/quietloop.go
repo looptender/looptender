@@ -95,7 +95,11 @@ func (t *tick) quietInput(q *state.QuietLoop, actErr error) decide.QuietInput {
 
 func (t *tick) reportQuietLoop(q *state.QuietLoop, overdue bool) {
 	if !q.Due() {
-		if !overdue && q.LongGaps < agentUnreadLongGaps && t.now.Sub(q.CountedFrom) < quietLoopAfter || t.now.Sub(q.Since) < quietLoopAfter {
+		after := quietLoopAfter
+		if q.Cause == string(decide.QuietPending) {
+			after = state.AgentPendingLong
+		}
+		if !overdue && q.LongGaps < agentUnreadLongGaps && t.now.Sub(q.CountedFrom) < after || t.now.Sub(q.Since) < after {
 			return
 		}
 		q.DueAt = t.now

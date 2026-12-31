@@ -204,3 +204,24 @@ func TestALimitWithNoWindowResetOrModelIsReported(t *testing.T) {
 		t.Fatalf("%+v, sent %d", got, len(p.sent))
 	}
 }
+
+func TestOnlyAPendingAgentGetsThreeHours(t *testing.T) {
+	for name, c := range map[string]struct {
+		state decide.State
+		first time.Duration
+	}{
+		"pending":           {decide.Pending, 3 * time.Hour},
+		"control: stopping": {decide.Stopping, 2 * time.Hour},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, _ := quietWorld(t, decide.Observation{State: c.state}, "error")
+			for m := 0; m <= 4*60; m += 5 {
+				at := time.Duration(m) * time.Minute
+				tickAt(w, at)
+				if got := len(quietReports(w)); (got == 1) != (at >= c.first) {
+					t.Fatalf("+%s: %d reports", at, got)
+				}
+			}
+		})
+	}
+}

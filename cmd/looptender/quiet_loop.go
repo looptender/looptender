@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -36,4 +37,13 @@ func (q quietLoopOut) line() string {
 		told = "a report was sent"
 	}
 	return fmt.Sprintf("since %s (%s at the last check): %s; %s. %s", q.Since.UTC().Format(time.RFC3339), state.ShortDuration(q.LastAt.Sub(q.Since)), q.words, told, q.action)
+}
+
+func doctorReportChannel(r *doctorReport, rep *config.Report) {
+	if rep == nil || rep.Format != "bb-push" {
+		return
+	}
+	r.add("report.error_channel", "warning",
+		"This loop's only report channel is bb-push, which cannot carry an `error` report. No report is sent when checks cannot read the agent or when no turn finishes; the menu, Studio and `looptender status` still show it.",
+		"Choose another report.format for this loop if a person must be told away from this device.")
 }
