@@ -2,6 +2,7 @@ package supervise
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/looptender/looptender/internal/adapter"
@@ -35,6 +36,20 @@ func (t *tick) onlyRetryQueued(a adapter.Adapter, in decide.Input) bool {
 	}
 	t.queuedRetry, t.ownRetry = r, own
 	return true
+}
+
+func (t *tick) undeliveredQueued(a adapter.Adapter) (undelivered, unread bool) {
+	r, ok := a.(adapter.ProviderRetryCanceller)
+	if !ok {
+		return false, false
+	}
+	ctx, cancel := context.WithTimeout(t.ctx, min(turnRetryTimeout, t.left()))
+	defer cancel()
+	own, err := r.OwnRetry(ctx)
+	if errors.As(err, new(adapter.ErrUnsupported)) {
+		return false, false
+	}
+	return err == nil && own.Owner == decide.RetryUndelivered, err != nil
 }
 
 func (t *tick) releaseAttempts(id string) decide.BriefAttempts {

@@ -309,6 +309,7 @@ type tick struct {
 	ownRetry                 adapter.OwnRetry
 	retryReleased            bool
 	retryKept                string
+	undeliveredKept          bool
 	stepBeforeHandoff        func() (bool, error)
 	agentRead                *agentRead
 	observeSpent             time.Duration
@@ -1035,7 +1036,7 @@ func (t *tick) run() error {
 		MaxCostEstimate: loop.Limits.MaxCostEstimate,
 		UnchangedFor:    unchangedFor, SinceWake: sinceWake,
 		ProgressTracked: len(loop.Progress.Repositories) > 0, RetrySilentFor: t.retrySilentFor(obs, target),
-		QueuedErrorFor: t.queuedErrorFor(obs, target),
+		QueuedErrorFor: t.queuedErrorFor(a, obs, target),
 		StallAfter:     loop.Progress.StallAfter.Duration, MinWakeInterval: loop.Progress.MinWakeInterval.Duration,
 		Failover: failover,
 		Nudges:   t.st.Nudges, HeldNudges: t.st.HeldNudges, QueueDeferrals: t.st.QueueDeferrals, MaxNudges: loop.Progress.MaxNudges,
@@ -1119,6 +1120,7 @@ func (t *tick) run() error {
 	}
 	in.UnannouncedErroredChildren = len(unannounced)
 	in.ChildErrorNoticeAttempts, in.MaxChildErrorNotices = t.st.ChildErrorNoticeAttempts, loop.Errors.MaxReprompts
+	in.UndeliveredKept = t.undeliveredKept
 	in.OnlyRetryQueued = t.onlyRetryQueued(a, in)
 	review := t.recoverLanes(a, agent, obs, decide.Decide(in), inWindow)
 	if review.unverified {
