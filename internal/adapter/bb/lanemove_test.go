@@ -2,7 +2,9 @@ package bb
 
 import (
 	"context"
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,9 +18,6 @@ func TestALaneSessionActsOnTheLaneAlone(t *testing.T) {
 	var calls [][]string
 	a.run = func(_ context.Context, stdin string, args ...string) ([]byte, error) {
 		calls = append(calls, append(append([]string{}, args...), stdin))
-		if args[1] == "show" {
-			return []byte(`{"thread":{"id":"thr_child","status":"error","providerId":"claude-code","queuedMessageCount":0},"executionOptions":{"model":"example-large","reasoningLevel":"high","permissionMode":"accept-edits"}}`), nil
-		}
 		return []byte(`{"ok":true}`), nil
 	}
 	for _, id := range []string{"thr_unlisted", "thr_example123", "--self", ""} {
@@ -32,10 +31,6 @@ func TestALaneSessionActsOnTheLaneAlone(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	want := decide.ThreadOptions{Read: true, State: decide.Error, Provider: "claude-code", OptionsKnown: true, Model: "example-large", Reasoning: "high", Permission: "accept-edits"}
-	if o := lane.ThreadOptions(ctx); o != want {
-		t.Fatalf("%+v", o)
-	}
 	if err := lane.SetModel(ctx, "example-small", "low"); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +38,6 @@ func TestALaneSessionActsOnTheLaneAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := [][]string{
-		{"thread", "show", "thr_child", "--json", ""},
 		{"thread", "update", "thr_child", "--json", "--model", "example-small", "--reasoning-level", "low", ""},
 		{"thread", "tell", "thr_child", "--message-file", "-", "--mode", "auto", "--json", "Please continue."},
 	}; !reflect.DeepEqual(calls, got) {
@@ -51,5 +45,70 @@ func TestALaneSessionActsOnTheLaneAlone(t *testing.T) {
 	}
 	if a.cfg.Thread != "thr_example123" {
 		t.Fatal("the coordinator's own thread changed")
+	}
+}
+
+func TestAParkedLaneIsReadWithTheTurnThatFailed(t *testing.T) {
+	start := now.Add(-20 * time.Minute)
+	requested := func(id, model, effort string) string {
+		return fmt.Sprintf(`{"type":"client/turn/requested","data":{"requestId":%q,"execution":{"model":%q,"reasoningLevel":%q}}}`, id, model, effort)
+	}
+	window := func(key string, in time.Duration) string {
+		return fmt.Sprintf(`{"providerKey":%q,"status":"blocked","resetsAtMs":%d}`, key, now.Add(in).UnixMilli())
+	}
+	blocked := func(windows ...string) string {
+		return `{"type":"provider/rateLimits/updated","data":{"rateLimits":{"status":"blocked","windows":[` + strings.Join(windows, ",") + `]}}}`
+	}
+	limit, network := providerError("rate-limit", 429, "rate_limit_event", false), providerError("network", nil, "network", false)
+	first := []string{requested("creq_one", "example-large", "medium"), turnStarted, blocked(window("seven_day_opus", 48*time.Hour)), limit, turnFailed}
+	for name, c := range map[string]struct {
+		log           []string
+		class         decide.ErrorClass
+		model, effort string
+		known         bool
+		all           bool
+		families      string
+	}{
+		"a limit":                        {first, decide.ErrRateLimit, "example-large", "medium", true, false, "opus"},
+		"a request that has not started": {append(append([]string{}, first...), requested("creq_two", "example-small", "medium")), "", "", "", false, false, "opus"},
+		"a network error on a later turn": {append(append([]string{}, first...), requested("creq_two", "example-large", "medium"), turnStarted, network, turnFailed),
+			decide.ErrNetwork, "example-large", "medium", true, false, "opus"},
+		"a later turn still working": {append(append([]string{}, first...), requested("creq_two", "example-large", "medium"), turnStarted), "", "", "", false, false, "opus"},
+		"a steer to another model":   {[]string{first[0], turnStarted, requested("creq_two", "example-small", "medium"), limit, turnFailed}, decide.ErrRateLimit, "", "", true, false, ""},
+		"a turn nobody requested":    {[]string{turnStarted, limit, turnFailed}, "", "", "", false, false, ""},
+		"a shared window ends first": {[]string{first[0], turnStarted, blocked(window("five_hour", 2*time.Hour), window("seven_day_opus", 48*time.Hour)), limit, turnFailed},
+			decide.ErrRateLimit, "example-large", "medium", true, true, "opus"},
+		"a shared window comes last": {[]string{first[0], turnStarted, blocked(window("seven_day_opus", 48*time.Hour), window("five_hour", 2*time.Hour)), limit, turnFailed},
+			decide.ErrRateLimit, "example-large", "medium", true, true, "opus"},
+	} {
+		a, w := newLane(t)
+		var log []string
+		for i, e := range c.log {
+			log = append(log, at(e, start.Add(time.Duration(i)*time.Second)))
+		}
+		w.log = "[" + strings.Join(log, ",") + "]"
+		w.show = laneShow("error", `,"queuedMessageCount":0,"activeBackgroundAgentCount":0,"providerId":"claude-code"`)
+		p, err := a.ParkedLane(context.Background(), laneID)
+		if err != nil || !p.Counted || !p.Facts.ClassKnown {
+			t.Fatalf("%s: %+v %v", name, p, err)
+		}
+		f := p.Failure
+		if f.Class != c.class || f.Model != c.model || f.Effort != c.effort || f.Turn.Known() != c.known {
+			t.Errorf("%s: %+v", name, f)
+		}
+		spent := decide.SpentModels{}.With(p.Blocked, now)
+		if spent.All != c.all || strings.Join(spent.Families, ",") != c.families {
+			t.Errorf("%s: %+v", name, spent)
+		}
+		again, err := a.ParkedLane(context.Background(), laneID)
+		if err != nil || again.Failure != f || !reflect.DeepEqual(again.Blocked, p.Blocked) {
+			t.Errorf("%s: read again as %+v %v", name, again, err)
+		}
+	}
+	a, w := newLane(t)
+	w.log = "[" + strings.Join(first, ",") + "]"
+	w.show = laneShow("error", `,"queuedMessageCount":0`)
+	if p, err := a.ParkedLane(context.Background(), laneID); err != nil || p.Counted {
+		t.Errorf("a missing count was read as none: %+v %v", p, err)
 	}
 }

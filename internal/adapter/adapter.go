@@ -86,12 +86,12 @@ type LaneRecoverer interface {
 
 type LaneSession interface {
 	ModelSetter
-	ThreadOptionsReader
 	Send(ctx context.Context, prompt string, mode Mode) error
 }
 
 type LaneMover interface {
-	InspectParkedLane(ctx context.Context, id string, released bool) (decide.LaneFacts, OwnRetry, error)
+	ParkedLane(ctx context.Context, id string) (decide.ParkedLane, error)
+	SessionLimits() []decide.BlockedLimit
 	LaneSession(id string) (LaneSession, bool)
 }
 

@@ -2,14 +2,22 @@ package supervise
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
+	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
@@ -18,372 +26,767 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-type fakeLane struct {
-	facts      decide.LaneFacts
-	own        adapter.OwnRetry
-	options    decide.ThreadOptions
-	sent       []string
-	set        []string
-	setErr     error
-	sendErr    error
-	onSet      func()
-	onSend     func()
-	afterSet   func(*decide.ThreadOptions)
-	unreadable bool
-}
-
-func (l *fakeLane) SetModel(_ context.Context, model, effort string) error {
-	l.set = append(l.set, model+" "+effort)
-	if l.setErr != nil {
-		return l.setErr
-	}
-	l.options.Model = model
-	if effort != "" {
-		l.options.Reasoning = effort
-	}
-	if l.afterSet != nil {
-		l.afterSet(&l.options)
-	}
-	if l.onSet != nil {
-		l.onSet()
-	}
-	return nil
-}
-
-func (l *fakeLane) ThreadOptions(context.Context) decide.ThreadOptions {
-	if l.unreadable {
-		return decide.ThreadOptions{}
-	}
-	return l.options
-}
-
-func (l *fakeLane) Send(_ context.Context, p string, _ adapter.Mode) error {
-	l.sent = append(l.sent, p)
-	if l.onSend != nil {
-		l.onSend()
-	}
-	return l.sendErr
-}
-
-type moverAdapter struct {
-	*fakeAdapter
-	lanes  map[string]*fakeLane
-	looked []string
-}
-
-func (m *moverAdapter) InspectParkedLane(_ context.Context, id string, _ bool) (decide.LaneFacts, adapter.OwnRetry, error) {
-	m.looked = append(m.looked, id)
-	return m.lanes[id].facts, m.lanes[id].own, nil
-}
-
-func (m *moverAdapter) LaneSession(id string) (adapter.LaneSession, bool) {
-	l, ok := m.lanes[id]
-	return l, ok
-}
-
-type moveWorld struct {
-	*world
-	a *moverAdapter
-}
-
 const (
 	laneLarge = "example-large"
 	laneSmall = "example-small"
 	laneTiny  = "example-tiny"
+
+	rateLimitError = `"category":"rate-limit","httpStatusCode":429,"providerCode":"rate_limit_event"`
+	networkError   = `"category":"network","httpStatusCode":null,"providerCode":"network"`
+	unknownError   = `"category":"example-unlisted","httpStatusCode":null,"providerCode":"example_unlisted"`
+	refusalError   = `"category":"refusal","httpStatusCode":null,"providerCode":"refusal"`
 )
 
-func parkedAtLimit(model string, resets time.Time) *fakeLane {
-	return &fakeLane{
-		facts: decide.LaneFacts{Verified: true, Errored: true, InputKnown: true, ClassKnown: true, Class: decide.ErrRateLimit, ResetsAt: resets, TurnModel: model},
-		options: decide.ThreadOptions{Read: true, State: decide.Error, Provider: "claude-code", OptionsKnown: true, Model: model,
-			Reasoning: "medium", Permission: "accept-edits"},
-	}
+type bbLane struct {
+	id, parent, status, provider string
+	model, effort, permission    string
+	queued, background           int
+	pending, unreadable, silent  bool
+	ownRetry                     bool
+	events                       []string
+	requests                     int
+	sent, set                    []string
+	refuse                       bool
+	tellErr                      error
 }
 
-func newMoveWorld(t *testing.T, ids ...string) *moveWorld {
+func (l *bbLane) log(at time.Time, kind, data string) {
+	l.events = append(l.events, fmt.Sprintf(`{"seq":%d,"type":%q,"createdAt":%d,"data":%s}`, len(l.events)+1, kind, at.UnixMilli(), data))
+}
+
+func (l *bbLane) request(at time.Time, model, effort string) {
+	l.requests++
+	level := ""
+	if effort != "" {
+		level = fmt.Sprintf(`,"reasoningLevel":%q`, effort)
+	}
+	l.log(at, "client/turn/requested", fmt.Sprintf(`{"requestId":"creq_example%d","execution":{"model":%q%s,"permissionMode":"accept-edits"}}`, l.requests, model, level))
+}
+
+func (l *bbLane) start(at time.Time, model, effort string) {
+	l.request(at, model, effort)
+	l.log(at, "turn/started", `{"providerThreadId":"p1"}`)
+	l.status = "active"
+}
+
+func (l *bbLane) fail(at time.Time, kind string) {
+	l.log(at, "provider/error", `{"providerThreadId":"p1","willRetry":false,"errorInfo":{`+kind+`}}`)
+	l.log(at, "turn/completed", `{"providerThreadId":"p1","status":"failed"}`)
+	l.status = "error"
+}
+
+type blockedWindow struct {
+	key    string
+	resets time.Time
+}
+
+func (l *bbLane) blocked(at time.Time, windows ...blockedWindow) {
+	var rows []string
+	for _, w := range windows {
+		rows = append(rows, fmt.Sprintf(`{"providerKey":%q,"status":"blocked","resetsAtMs":%d}`, w.key, w.resets.UnixMilli()))
+	}
+	l.log(at, "provider/rateLimits/updated", `{"rateLimits":{"status":"blocked","windows":[`+strings.Join(rows, ",")+`]}}`)
+}
+
+func (l *bbLane) limited(at time.Time, windows ...blockedWindow) {
+	l.start(at, l.model, l.effort)
+	l.blocked(at, windows...)
+	l.fail(at, rateLimitError)
+}
+
+func (l bbLane) copied() *bbLane {
+	l.events, l.sent, l.set = slices.Clone(l.events), slices.Clone(l.sent), slices.Clone(l.set)
+	return &l
+}
+
+type fakeBB struct {
+	mu       sync.Mutex
+	now      time.Time
+	threads  map[string]*bbLane
+	before   func(args []string)
+	after    func(args []string)
+	onUpdate func(l *bbLane)
+}
+
+func (b *fakeBB) run(_ context.Context, stdin string, args ...string) ([]byte, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.before != nil {
+		b.before(args)
+	}
+	out, err := b.answer(stdin, args)
+	if b.after != nil {
+		b.after(args)
+	}
+	return out, err
+}
+
+func (b *fakeBB) answer(stdin string, args []string) ([]byte, error) {
+	flag := func(name string) string {
+		if at := slices.Index(args, name); at >= 0 && at+1 < len(args) {
+			return args[at+1]
+		}
+		return ""
+	}
+	switch args[0] + " " + args[1] {
+	case "thread list":
+		rows := []string{}
+		for _, id := range slices.Sorted(maps.Keys(b.threads)) {
+			if l := b.threads[id]; l.parent == flag("--parent-thread") && l.parent != "" {
+				rows = append(rows, fmt.Sprintf(`{"id":%q,"activity":{"activeBackgroundAgentCount":%d}}`, id, l.background))
+			}
+		}
+		return []byte("[" + strings.Join(rows, ",") + "]"), nil
+	case "thread interactions":
+		if b.threads[args[3]].pending {
+			return fmt.Appendf(nil, `[{"threadId":%q,"status":"pending"}]`, args[3]), nil
+		}
+		return []byte("[]"), nil
+	case "thread queue":
+		if b.threads[args[3]].ownRetry {
+			return fmt.Appendf(nil, `[{"id":"qm_example1","threadId":%q,"state":"scheduled","sendAt":1795000000000,"waitingOn":{"kind":"time"},"payload":{"kind":"retry","reason":"Rate limited"}}]`, args[3]), nil
+		}
+		return fmt.Appendf(nil, `[{"id":"qm_example2","threadId":%q,"state":"queued","payload":{"kind":"inline"}}]`, args[3]), nil
+	case "provider-retry explain":
+		return fmt.Appendf(nil, `{"threadId":%q,"diagnostic":{"requestId":"creq_example1","observedAt":1794990000000,"decision":{"kind":"retry","reason":"Rate limited","sendAt":1795000000000}}}`, args[2]), nil
+	case "concurrency-limit status", "provider-retry status", "thread context":
+		return []byte("{}"), nil
+	}
+	l := b.threads[args[2]]
+	if l == nil {
+		return nil, fmt.Errorf("unexpected BB command %q", args)
+	}
+	switch args[1] {
+	case "show":
+		return l.show()
+	case "log":
+		after, _ := strconv.Atoi(flag("--after-seq"))
+		return []byte("[" + strings.Join(l.events[min(after, len(l.events)):], ",") + "]"), nil
+	case "update":
+		l.set = append(l.set, flag("--model")+" "+flag("--reasoning-level"))
+		if !l.refuse {
+			l.model = flag("--model")
+			if effort := flag("--reasoning-level"); effort != "" {
+				l.effort = effort
+			}
+		}
+		if b.onUpdate != nil {
+			b.onUpdate(l)
+		}
+		if l.refuse {
+			return []byte(`{"ok":false,"error":{"code":"example"}}`), nil
+		}
+		return []byte(`{"ok":true}`), nil
+	case "tell":
+		l.sent = append(l.sent, stdin)
+		if l.tellErr != nil {
+			return nil, l.tellErr
+		}
+		if l.parent == "" && l.status == "idle" {
+			l.start(b.now, l.model, l.effort)
+			l.log(b.now, "turn/completed", `{"providerThreadId":"p1","status":"completed"}`)
+			l.status = "idle"
+			return []byte(`{"ok":true}`), nil
+		}
+		if l.silent || l.parent == "" {
+			l.request(b.now, l.model, l.effort)
+		} else {
+			l.start(b.now, l.model, l.effort)
+		}
+		return []byte(`{"ok":true}`), nil
+	}
+	return nil, fmt.Errorf("unexpected BB command %q", args)
+}
+
+func (l *bbLane) show() ([]byte, error) {
+	if l.unreadable {
+		return nil, errors.New("example")
+	}
+	options := map[string]string{"model": l.model, "permissionMode": l.permission}
+	if l.effort != "" {
+		options["reasoningLevel"] = l.effort
+	}
+	thread := map[string]any{"id": l.id, "status": l.status, "queuedMessageCount": l.queued, "activeBackgroundAgentCount": l.background}
+	if l.parent != "" {
+		thread["parentThreadId"] = l.parent
+	}
+	if l.provider != "" {
+		thread["providerId"] = l.provider
+	}
+	if l.ownRetry {
+		thread["failedTurn"] = map[string]any{"turnRequestId": "creq_example1", "inputAccepted": true, "retryQueued": true}
+	}
+	return json.Marshal(map[string]any{"thread": thread, "executionOptions": options})
+}
+
+type bbWorld struct {
+	*world
+	bb *fakeBB
+}
+
+func laneStepAt(id, model, effort string) config.Candidate {
+	c := config.Candidate{ID: id, Probe: config.Probe{Kind: "command", Command: []string{"x"}}}
+	c.Agent = config.Agent{Adapter: "bb", Provider: "claude-code", Group: id, BB: &config.BB{Thread: "thr_primary", SwitchInPlace: true, Model: model, Reasoning: effort, Lanes: config.LanesSame}}
+	return c
+}
+
+func (w *bbWorld) steps(t *testing.T, model string, steps ...config.Candidate) {
 	t.Helper()
-	w := newWorld(t, true, true)
-	w.cfg.Loop.Agent.BB.Model, w.cfg.Loop.Agent.BB.Reasoning = laneLarge, "high"
+	w.cfg.Loop.Agent.BB.Model, w.cfg.Loop.Agent.BB.Reasoning = model, "high"
+	w.cfg.FallbackSet.Candidates = steps
+	w.probeOK = map[string]bool{}
+	reg := &health.Registry{Candidates: map[string]*health.Entry{}}
+	for _, c := range steps {
+		w.probeOK[c.ID] = true
+		reg.Record(c.ID, probe.Result{At: t0.Add(-time.Hour), Tier: probe.Scheduled, OK: true})
+	}
+	if err := reg.Save(w.dir); err != nil {
+		t.Fatal(err)
+	}
+	w.bb.threads["thr_primary"].model = model
+}
+
+func workingBBWorld(t *testing.T, ids ...string) *bbWorld {
+	t.Helper()
+	w := &bbWorld{world: newWorld(t, true, true), bb: &fakeBB{now: t0, threads: map[string]*bbLane{}}}
 	w.cfg.Loop.Limits.MaxSends = 1000
 	w.cfg.Loop.SwitchBack.RetryEvery.Duration, w.cfg.Loop.SwitchBack.RetryMax.Duration = config.DefaultSwitchBackRetry, 4*time.Hour
 	w.cfg.FallbackSet.Redundancy = config.Redundancy{MinHealthy: 1, Span: "candidate"}
-	mk := func(id, model, effort string) config.Candidate {
-		c := config.Candidate{ID: id, Probe: config.Probe{Kind: "command", Command: []string{"x"}}}
-		c.Agent = config.Agent{Adapter: "bb", Provider: "claude-code", Group: id, BB: &config.BB{Thread: "thr_primary", SwitchInPlace: true, Model: model, Reasoning: effort, Lanes: config.LanesSame}}
-		return c
-	}
-	w.cfg.FallbackSet.Candidates = []config.Candidate{mk("small", laneSmall, "high"), mk("tiny", laneTiny, "low")}
-	w.probeOK = map[string]bool{"small": true, "tiny": true}
-	reg := &health.Registry{Candidates: map[string]*health.Entry{}}
-	for id := range w.probeOK {
-		reg.Record(id, probe.Result{At: t0.Add(-time.Hour), Tier: probe.Scheduled, OK: true})
-	}
-	reg.Save(w.dir)
-	m := &moveWorld{world: w, a: &moverAdapter{fakeAdapter: w.primary(decide.Observation{State: decide.Active}), lanes: map[string]*fakeLane{}}}
+	w.bb.threads["thr_primary"] = &bbLane{id: "thr_primary", status: "active", provider: "claude-code", effort: "high", permission: "accept-edits"}
+	w.steps(t, laneLarge, laneStepAt("small", laneSmall, "high"), laneStepAt("tiny", laneTiny, "low"))
 	for _, id := range ids {
-		m.a.lanes[id] = parkedAtLimit(laneLarge, t0.Add(48*time.Hour))
+		w.bb.threads[id] = &bbLane{id: id, parent: "thr_primary", status: "active", provider: "claude-code", model: laneLarge, effort: "medium", permission: "accept-edits"}
 	}
-	m.a.obs.ActiveChildren, m.a.obs.ActiveChildIDs = len(ids), ids
-	m.tick(t, t0.Add(-30*time.Minute))
-	m.failed(ids...)
-	return m
+	w.tick(t, t0.Add(-30*time.Minute))
+	return w
 }
 
-func (m *moveWorld) failed(ids ...string) {
-	m.a.obs.ActiveChildren, m.a.obs.ActiveChildIDs, m.a.obs.ErroredChildren = 0, nil, ids
-}
-
-func (m *moveWorld) tick(t *testing.T, at time.Time) Result {
+func newBBWorld(t *testing.T, ids ...string) *bbWorld {
 	t.Helper()
-	opts := m.opts(at)
-	opts.NewAdapter = func(config.Agent, string, string) (adapter.Adapter, error) { return m.a, nil }
-	res, err := Tick(context.Background(), m.cfg, opts)
+	w := workingBBWorld(t, ids...)
+	for _, id := range ids {
+		w.lane(id).limited(t0.Add(-20*time.Minute), blockedWindow{"seven_day_example", t0.Add(48 * time.Hour)})
+	}
+	return w
+}
+
+func (w *bbWorld) lane(id string) *bbLane { return w.bb.threads[id] }
+
+func (w *bbWorld) tick(t *testing.T, at time.Time) Result {
+	t.Helper()
+	w.bb.now = at
+	opts := w.opts(at)
+	opts.NewAdapter = func(agent config.Agent, dir, _ string) (adapter.Adapter, error) {
+		a := bb.NewWithRunner(*agent.BB, w.bb.run).WithStateDir(dir)
+		a.CheckAt(at)
+		return a, nil
+	}
+	res, err := Tick(context.Background(), w.cfg, opts)
 	if err != nil {
 		t.Fatalf("tick: %v", err)
 	}
 	return res
 }
 
-func (m *moveWorld) record(t *testing.T, id string) state.LaneMove {
+func (w *bbWorld) ticks(t *testing.T, from time.Time, every time.Duration, n int) {
 	t.Helper()
-	key, err := state.LaneKey(m.dir)
-	if err != nil {
-		t.Fatal(err)
+	for i := range n {
+		w.tick(t, from.Add(time.Duration(i)*every))
 	}
-	rec, err := state.LoadLaneMoves(m.dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rec == nil {
-		return state.LaneMove{}
-	}
-	return rec.Lanes[state.LaneHash(key, id)]
 }
 
-func (m *moveWorld) untouched(t *testing.T, name, id string) {
+func (w *bbWorld) saved(t *testing.T) map[string]any {
 	t.Helper()
-	if l := m.a.lanes[id]; len(l.set) != 0 || len(l.sent) != 0 {
+	b, err := os.ReadFile(filepath.Join(w.dir, state.LaneMovesName))
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string]any{}
+	}
+	out := map[string]any{}
+	if err != nil || json.Unmarshal(b, &out) != nil {
+		t.Fatalf("%s %v", b, err)
+	}
+	return out
+}
+
+func (w *bbWorld) record(t *testing.T, id, field string) string {
+	t.Helper()
+	key, err := state.LaneKey(w.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lanes, _ := w.saved(t)["lanes"].(map[string]any)
+	l, _ := lanes[state.LaneHash(key, id)].(map[string]any)
+	v, _ := l[field].(string)
+	return v
+}
+
+func (w *bbWorld) dayMoves(t *testing.T) int {
+	t.Helper()
+	n, _ := w.saved(t)["dayMoves"].(float64)
+	return int(n)
+}
+
+func (w *bbWorld) sends(t *testing.T) int64 {
+	t.Helper()
+	n, err := state.LoadSends(w.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func (w *bbWorld) untouched(t *testing.T, name, id string) {
+	t.Helper()
+	if l := w.lane(id); len(l.set) != 0 || len(l.sent) != 0 {
 		t.Errorf("%s: changed %q, sent %q", name, l.set, l.sent)
 	}
 }
 
 func TestALaneAtALimitMovesToTheNextModelAndGoesOn(t *testing.T) {
-	m := newMoveWorld(t, "thr_lane")
-	sends, _ := state.LoadSends(m.dir)
-	res := m.tick(t, t0)
-	l := m.a.lanes["thr_lane"]
-	if len(l.sent) != 1 || l.sent[0] != "Please continue." || l.options.Model != laneSmall || l.options.Reasoning != "medium" || l.options.Permission != "accept-edits" {
+	w := newBBWorld(t, "thr_lane")
+	before := w.sends(t)
+	res := w.tick(t, t0)
+	l := w.lane("thr_lane")
+	if len(l.sent) != 1 || l.sent[0] != "Please continue." || l.model != laneSmall || l.effort != "medium" || l.permission != "accept-edits" {
 		t.Fatalf("%+v %+v", l, res)
 	}
 	if res.LaneMoves == nil || res.LaneMoves.Moved != 1 || res.ChildErrorNote {
 		t.Fatalf("%+v", res)
 	}
-	if used, _ := state.LoadSends(m.dir); used != sends+1 {
-		t.Fatalf("%d sends counted, want one", used-sends)
+	if used := w.sends(t) - before; used != 1 || w.dayMoves(t) != 1 {
+		t.Fatalf("%d sends and %d moves counted, want one of each", used, w.dayMoves(t))
 	}
-	if r := m.record(t, "thr_lane"); r.Phase != state.LaneMoveMoved || r.From != laneLarge || r.To != laneSmall {
-		t.Fatalf("%+v", r)
+	if w.record(t, "thr_lane", "phase") != "moved" || w.record(t, "thr_lane", "from") != laneLarge || w.record(t, "thr_lane", "to") != laneSmall {
+		t.Fatalf("%v", w.saved(t))
 	}
-	m.a.obs.ActiveChildren, m.a.obs.ActiveChildIDs, m.a.obs.ErroredChildren = 1, []string{"thr_lane"}, nil
-	for i := 1; i <= 3; i++ {
-		m.tick(t, t0.Add(time.Duration(i)*20*time.Minute))
-	}
-	if len(l.sent) != 1 || l.options.Model != laneSmall {
+	w.ticks(t, t0.Add(20*time.Minute), 20*time.Minute, 3)
+	if len(l.sent) != 1 || l.model != laneSmall {
 		t.Fatalf("a working lane was touched: %+v", l)
 	}
-	l.facts.TurnModel, l.facts.ResetsAt = laneSmall, t0.Add(72*time.Hour)
-	m.failed("thr_lane")
-	m.tick(t, t0.Add(2*time.Hour))
-	if len(l.sent) != 2 || l.options.Model != laneTiny || l.options.Reasoning != "low" {
+	l.blocked(t0.Add(110*time.Minute), blockedWindow{"seven_day_example", t0.Add(72 * time.Hour)})
+	l.fail(t0.Add(110*time.Minute), rateLimitError)
+	w.tick(t, t0.Add(2*time.Hour))
+	if len(l.sent) != 2 || l.model != laneTiny || l.effort != "low" {
 		t.Fatalf("the second step: %+v", l)
 	}
-	l.facts.TurnModel = laneTiny
-	m.tick(t, t0.Add(4*time.Hour))
-	if len(l.sent) != 2 || m.record(t, "thr_lane").Stays != decide.LaneStayLastStep || m.record(t, "thr_lane").On != laneTiny {
-		t.Fatalf("past the last step: %+v %+v", l, m.record(t, "thr_lane"))
+	l.blocked(t0.Add(3*time.Hour), blockedWindow{"seven_day_example", t0.Add(72 * time.Hour)})
+	l.fail(t0.Add(3*time.Hour), rateLimitError)
+	w.tick(t, t0.Add(4*time.Hour))
+	if len(l.sent) != 2 || w.record(t, "thr_lane", "stays") != "last_step" || w.record(t, "thr_lane", "on") != laneTiny {
+		t.Fatalf("past the last step: %+v %v", l, w.saved(t))
 	}
 }
 
 func TestALaneIsLeftAlone(t *testing.T) {
+	reset := blockedWindow{"seven_day_example", t0.Add(48 * time.Hour)}
+	again := func(l *bbLane, kind string) {
+		l.start(t0.Add(-10*time.Minute), l.model, l.effort)
+		l.fail(t0.Add(-9*time.Minute), kind)
+	}
 	for name, c := range map[string]struct {
-		edit func(*moveWorld, *fakeLane)
-		want decide.LaneStay
+		edit func(*bbWorld, *bbLane)
+		want string
 	}{
-		"BB has its own retry queued": {func(_ *moveWorld, l *fakeLane) {
-			l.facts.Queued, l.own = 1, adapter.OwnRetry{Owner: decide.RetryOwn, ID: "example", Queued: 1}
-		}, decide.LaneStayOwnRetry},
-		"a message is queued":             {func(_ *moveWorld, l *fakeLane) { l.facts.Queued = 1 }, decide.LaneStayQueued},
-		"a refusal":                       {func(_ *moveWorld, l *fakeLane) { l.facts.Class = decide.ErrRefused }, decide.LaneStayNotAtLimit},
-		"a restriction":                   {func(_ *moveWorld, l *fakeLane) { l.facts.Class = decide.ErrRestricted }, decide.LaneStayNotAtLimit},
-		"an unknown error":                {func(_ *moveWorld, l *fakeLane) { l.facts.Class = decide.ErrUnknown }, decide.LaneStayNotAtLimit},
-		"the whole login":                 {func(_ *moveWorld, l *fakeLane) { l.facts.Window = decide.LimitWindow{Key: "seven_day"} }, decide.LaneStayAccountLimit},
-		"a person changed the model":      {func(_ *moveWorld, l *fakeLane) { l.options.Model = laneTiny }, decide.LaneStayModelChanged},
-		"another provider":                {func(_ *moveWorld, l *fakeLane) { l.options.Provider = "codex" }, decide.LaneStayOtherProvider},
-		"a background agent still runs":   {func(_ *moveWorld, l *fakeLane) { l.options.Background = 1 }, decide.LaneStayBusy},
-		"a model that is not on the list": {func(_ *moveWorld, l *fakeLane) { l.options.Model, l.facts.TurnModel = "example-other", "example-other" }, decide.LaneStayNotListed},
-		"no step passed its check":        {func(m *moveWorld, _ *fakeLane) { m.probeOK = nil; (&health.Registry{}).Save(m.dir) }, decide.LaneStayStepsNotReady},
-		"few messages left": {func(m *moveWorld, _ *fakeLane) {
-			used, _ := state.LoadSends(m.dir)
-			m.cfg.Loop.Limits.MaxSends = used + 2
-		}, decide.LaneStaySendAllowance},
+		"BB has its own retry queued":                 {func(_ *bbWorld, l *bbLane) { l.queued, l.ownRetry = 1, true }, "own_retry_queued"},
+		"a message is queued":                         {func(_ *bbWorld, l *bbLane) { l.queued = 1 }, "queued"},
+		"a refusal":                                   {func(_ *bbWorld, l *bbLane) { again(l, refusalError) }, "not_at_limit"},
+		"a network error with the window still shut":  {func(_ *bbWorld, l *bbLane) { again(l, networkError) }, "not_at_limit"},
+		"an unknown error with the window still shut": {func(_ *bbWorld, l *bbLane) { again(l, unknownError) }, "not_at_limit"},
+		"the whole login": {func(_ *bbWorld, l *bbLane) {
+			l.limited(t0.Add(-9*time.Minute), blockedWindow{"seven_day", t0.Add(48 * time.Hour)})
+		}, "account_limit"},
+		"the whole login, for less long than one model": {func(_ *bbWorld, l *bbLane) {
+			l.limited(t0.Add(-9*time.Minute), blockedWindow{"five_hour", t0.Add(2 * time.Hour)}, blockedWindow{"seven_day_opus", t0.Add(48 * time.Hour)})
+		}, "account_limit"},
+		"one model, then the whole login": {func(_ *bbWorld, l *bbLane) {
+			l.limited(t0.Add(-9*time.Minute), blockedWindow{"seven_day_opus", t0.Add(48 * time.Hour)}, blockedWindow{"five_hour", t0.Add(2 * time.Hour)})
+		}, "account_limit"},
+		"a person changed the model":                 {func(_ *bbWorld, l *bbLane) { l.model = laneTiny }, "model_changed"},
+		"a person changed the effort only":           {func(_ *bbWorld, l *bbLane) { l.effort = "high" }, "model_changed"},
+		"a person took another variant of the model": {func(_ *bbWorld, l *bbLane) { l.model = laneLarge + "[1m]" }, "model_changed"},
+		"a request came after the failure":           {func(_ *bbWorld, l *bbLane) { l.request(t0.Add(-5*time.Minute), l.model, l.effort) }, "turn_unread"},
+		"no effort is shown":                         {func(_ *bbWorld, l *bbLane) { l.effort = ""; l.limited(t0.Add(-9*time.Minute), reset) }, "effort_unread"},
+		"another provider":                           {func(_ *bbWorld, l *bbLane) { l.provider = "codex" }, "other_provider"},
+		"no provider is shown":                       {func(_ *bbWorld, l *bbLane) { l.provider = "" }, "provider_unknown"},
+		"a background agent still runs":              {func(_ *bbWorld, l *bbLane) { l.background = 1 }, "busy"},
+		"a model that is not on the list": {func(_ *bbWorld, l *bbLane) {
+			l.model = "example-other"
+			l.limited(t0.Add(-9*time.Minute), reset)
+		}, "model_not_listed"},
+		"no step passed its check": {func(w *bbWorld, _ *bbLane) { w.probeOK = nil; (&health.Registry{}).Save(w.dir) }, "steps_not_ready"},
+		"few messages left": {func(w *bbWorld, _ *bbLane) {
+			used, _ := state.LoadSends(w.dir)
+			w.cfg.Loop.Limits.MaxSends = used + 2
+		}, "send_allowance"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			m := newMoveWorld(t, "thr_lane")
-			c.edit(m, m.a.lanes["thr_lane"])
-			m.tick(t, t0)
-			m.untouched(t, name, "thr_lane")
-			if got := m.record(t, "thr_lane").Stays; got != c.want {
+			w := newBBWorld(t, "thr_lane")
+			c.edit(w, w.lane("thr_lane"))
+			w.tick(t, t0)
+			w.untouched(t, name, "thr_lane")
+			if got := w.record(t, "thr_lane", "stays"); got != c.want {
 				t.Fatalf("%q, want %q", got, c.want)
 			}
 		})
 	}
 }
 
+func TestOneFailedTurnGetsOneMessage(t *testing.T) {
+	w := newBBWorld(t, "thr_lane")
+	l := w.lane("thr_lane")
+	l.silent = true
+	w.ticks(t, t0, 15*time.Minute, 5)
+	if len(l.sent) != 1 || len(l.set) != 1 || l.model != laneSmall {
+		t.Fatalf("a request that started no turn: %+v", l)
+	}
+	w = newBBWorld(t, "thr_lane")
+	l = w.lane("thr_lane")
+	l.tellErr = errors.New("example")
+	w.tick(t, t0)
+	l.request(t0, l.model, l.effort)
+	l.status = "active"
+	w.tick(t, t0.Add(15*time.Minute))
+	l.status, l.tellErr = "error", nil
+	w.ticks(t, t0.Add(30*time.Minute), 15*time.Minute, 4)
+	if len(l.sent) != 1 || len(l.set) != 1 {
+		t.Fatalf("an unknown outcome, then a lane seen working: %+v", l)
+	}
+	l.limited(t0.Add(2*time.Hour), blockedWindow{"seven_day_example", t0.Add(72 * time.Hour)})
+	w.tick(t, t0.Add(130*time.Minute))
+	if len(l.sent) != 2 || l.model != laneTiny {
+		t.Fatalf("another failed turn: %+v", l)
+	}
+}
+
+func TestALaneSkipsStepsInTheFamilyThatIsBlocked(t *testing.T) {
+	w := workingBBWorld(t, "thr_lane")
+	w.steps(t, "claude-opus-example", laneStepAt("older", "claude-opus-example-older", "high"), laneStepAt("other", "claude-sonnet-example", "high"))
+	l := w.lane("thr_lane")
+	l.model = "claude-opus-example"
+	l.limited(t0.Add(-20*time.Minute), blockedWindow{"seven_day_opus", t0.Add(48 * time.Hour)})
+	w.tick(t, t0)
+	if len(l.sent) != 1 || !slices.Equal(l.set, []string{"claude-sonnet-example medium"}) {
+		t.Fatalf("%+v %v", l, w.saved(t))
+	}
+}
+
+func TestALaneOnAVariantOfAListedModelMoves(t *testing.T) {
+	w := workingBBWorld(t, "thr_lane")
+	l := w.lane("thr_lane")
+	l.model = laneLarge + "[1m]"
+	l.limited(t0.Add(-20*time.Minute), blockedWindow{"seven_day_example", t0.Add(48 * time.Hour)})
+	w.tick(t, t0)
+	if len(l.sent) != 1 || l.model != laneSmall || w.record(t, "thr_lane", "was") != laneLarge+"[1m]" {
+		t.Fatalf("%+v %v", l, w.saved(t))
+	}
+}
+
 func TestLanesStayWhenNobodyTurnedItOnOrTheLoopIsHeld(t *testing.T) {
-	for name, edit := range map[string]func(*moveWorld){
-		"not turned on": func(m *moveWorld) {
-			for _, c := range m.cfg.FallbackSet.Candidates {
+	for name, edit := range map[string]func(*bbWorld){
+		"not turned on": func(w *bbWorld) {
+			for _, c := range w.cfg.FallbackSet.Candidates {
 				c.BB.Lanes = ""
 			}
 		},
-		"moving on at a limit is off": func(m *moveWorld) { m.cfg.Loop.Errors.FailoverOn = nil },
-		"paused": func(m *moveWorld) {
-			control.Update(m.dir, func(f *control.File) { f.Paused = true })
-		},
-		"stopped": func(m *moveWorld) {
-			control.Update(m.dir, func(f *control.File) { f.Stop = true })
-		},
-		"held for a person": func(m *moveWorld) {
-			control.Update(m.dir, func(f *control.File) { f.AwaitingUser = true })
-		},
+		"the loop names no provider":                       func(w *bbWorld) { w.cfg.Loop.Agent.Provider = "" },
+		"the loop names none and the lane runs on another": func(w *bbWorld) { w.cfg.Loop.Agent.Provider, w.lane("thr_lane").provider = "", "codex" },
+		"moving on at a limit is off":                      func(w *bbWorld) { w.cfg.Loop.Errors.FailoverOn = nil },
+		"paused":                                           func(w *bbWorld) { control.Update(w.dir, func(f *control.File) { f.Paused = true }) },
+		"stopped":                                          func(w *bbWorld) { control.Update(w.dir, func(f *control.File) { f.Stop = true }) },
+		"held for a person":                                func(w *bbWorld) { control.Update(w.dir, func(f *control.File) { f.AwaitingUser = true }) },
+		"disabled":                                         func(w *bbWorld) { control.Update(w.dir, func(f *control.File) { f.Enabled = false }) },
+		"completed":                                        func(w *bbWorld) { control.Update(w.dir, func(f *control.File) { f.Completed = true }) },
 	} {
-		m := newMoveWorld(t, "thr_lane")
-		edit(m)
-		m.tick(t, t0)
-		m.untouched(t, name, "thr_lane")
+		w := newBBWorld(t, "thr_lane")
+		edit(w)
+		w.tick(t, t0)
+		w.untouched(t, name, "thr_lane")
 	}
-	m := newMoveWorld(t)
-	m.a.lanes["thr_old"] = parkedAtLimit(laneLarge, t0.Add(48*time.Hour))
-	m.failed("thr_old")
-	m.tick(t, t0)
-	m.untouched(t, "a lane never seen working", "thr_old")
+	w := workingBBWorld(t)
+	l := &bbLane{id: "thr_old", parent: "thr_primary", provider: "claude-code", model: laneLarge, effort: "medium", permission: "accept-edits"}
+	l.limited(t0.Add(-20*time.Minute), blockedWindow{"seven_day_example", t0.Add(48 * time.Hour)})
+	w.bb.threads["thr_old"] = l
+	w.tick(t, t0)
+	w.untouched(t, "a lane never seen working", "thr_old")
 }
 
-func TestAStopDuringTheMoveSetsTheLaneBack(t *testing.T) {
-	m := newMoveWorld(t, "thr_lane")
-	l := m.a.lanes["thr_lane"]
-	before, _ := state.LoadSends(m.dir)
-	l.onSet = func() { control.Update(m.dir, func(f *control.File) { f.Stop = true }) }
-	res := m.tick(t, t0)
-	if len(l.sent) != 0 || l.options.Model != laneLarge || l.options.Reasoning != "medium" {
-		t.Fatalf("%+v %+v", l, res.LaneMoves)
+func TestNothingMoreHappensOnceSomethingElseChangedOnTheLane(t *testing.T) {
+	drift := map[string]func(*testing.T, *bbWorld, *bbLane){
+		"a message was queued":    func(_ *testing.T, _ *bbWorld, l *bbLane) { l.queued = 1 },
+		"BB queued its own retry": func(_ *testing.T, _ *bbWorld, l *bbLane) { l.queued, l.ownRetry = 1, true },
+		"it asks a person":        func(_ *testing.T, _ *bbWorld, l *bbLane) { l.pending = true },
+		"a turn runs":             func(_ *testing.T, w *bbWorld, l *bbLane) { l.start(w.bb.now, l.model, l.effort) },
+		"another turn failed": func(_ *testing.T, w *bbWorld, l *bbLane) {
+			l.start(w.bb.now, l.model, l.effort)
+			l.fail(w.bb.now, unknownError)
+		},
+		"a person chose another model":  func(_ *testing.T, _ *bbWorld, l *bbLane) { l.model = "example-chosen" },
+		"a person chose another effort": func(_ *testing.T, _ *bbWorld, l *bbLane) { l.effort = "low" },
+		"its permission changed":        func(_ *testing.T, _ *bbWorld, l *bbLane) { l.permission = "full" },
+		"it went to another parent":     func(_ *testing.T, _ *bbWorld, l *bbLane) { l.parent = "thr_other" },
+		"another loop took it":          func(t *testing.T, w *bbWorld, l *bbLane) { otherLoopSupervises(t, w.world, l.id) },
+		"the loop was stopped": func(_ *testing.T, w *bbWorld, _ *bbLane) {
+			control.Update(w.dir, func(f *control.File) { f.Stop = true })
+		},
+		"the loop was paused": func(_ *testing.T, w *bbWorld, _ *bbLane) {
+			control.Update(w.dir, func(f *control.File) { f.Paused = true })
+		},
+		"it cannot be read": func(_ *testing.T, _ *bbWorld, l *bbLane) { l.unreadable = true },
 	}
-	if used, _ := state.LoadSends(m.dir); used != before {
-		t.Fatalf("%d counted for a message that was not sent", used-before)
-	}
-	l.onSet = nil
-	control.Update(m.dir, func(f *control.File) { f.Stop = false })
-	m.tick(t, t0.Add(time.Hour))
-	if len(l.sent) != 1 || l.options.Model != laneSmall {
-		t.Fatalf("after the stop was lifted: %+v", l)
+	for name, change := range drift {
+		for _, refused := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, refused %v", name, refused), func(t *testing.T) {
+				w := newBBWorld(t, "thr_lane")
+				l := w.lane("thr_lane")
+				l.refuse = refused
+				var after bbLane
+				w.bb.onUpdate = func(l *bbLane) {
+					if len(l.set) == 1 {
+						change(t, w, l)
+						after = *l
+					}
+				}
+				w.ticks(t, t0, 11*time.Minute, 3)
+				if len(l.set) != 1 || len(l.sent) != 0 {
+					t.Fatalf("changed %q, sent %q", l.set, l.sent)
+				}
+				if l.model != after.model || l.effort != after.effort || l.permission != after.permission {
+					t.Fatalf("%+v, was %+v", l, after)
+				}
+			})
+		}
 	}
 }
 
-func TestACrashBetweenTheChangeAndTheMessageSendsOnce(t *testing.T) {
-	m := newMoveWorld(t, "thr_lane")
-	l := m.a.lanes["thr_lane"]
-	path := filepath.Join(m.dir, state.LaneMovesName)
-	var atCrash []byte
-	l.onSet = func() { atCrash, _ = os.ReadFile(path) }
-	l.sendErr = errors.New("example")
-	m.tick(t, t0)
-	if !strings.Contains(string(atCrash), `"changing"`) {
-		t.Fatalf("the change was not on record before it was made: %s", atCrash)
+func TestAMoveHeldByAStopIsFinishedOrUndoneWhenThePersonLiftsIt(t *testing.T) {
+	for name, c := range map[string]struct {
+		edit  func(*bbWorld)
+		model string
+		sent  int
+	}{
+		"nothing changed":         {func(*bbWorld) {}, laneSmall, 1},
+		"the step was turned off": {func(w *bbWorld) { w.cfg.FallbackSet.Candidates[0].BB.Lanes = "" }, laneLarge, 0},
+		"every step was turned off": {func(w *bbWorld) {
+			for _, c := range w.cfg.FallbackSet.Candidates {
+				c.BB.Lanes = ""
+			}
+		}, laneLarge, 0},
+		"the step is not ready": {func(w *bbWorld) {
+			w.probeOK["small"] = false
+			reg := &health.Registry{Candidates: map[string]*health.Entry{}}
+			reg.Record("tiny", probe.Result{At: t0, Tier: probe.Scheduled, OK: true})
+			reg.Save(w.dir)
+		}, laneLarge, 0},
+		"the loop's provider is not known any more": {func(w *bbWorld) { w.cfg.Loop.Agent.Provider = "" }, laneSmall, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newBBWorld(t, "thr_lane")
+			l, before := w.lane("thr_lane"), w.sends(t)
+			w.bb.onUpdate = func(*bbLane) { control.Update(w.dir, func(f *control.File) { f.Paused = true }) }
+			w.tick(t, t0)
+			w.tick(t, t0.Add(time.Minute))
+			if len(l.sent) != 0 || len(l.set) != 1 || l.model != laneSmall {
+				t.Fatalf("while paused: %+v", l)
+			}
+			if w.record(t, "thr_lane", "left") != laneSmall {
+				t.Fatalf("the model it was left on is not on record: %v", w.saved(t))
+			}
+			w.bb.onUpdate = nil
+			c.edit(w)
+			control.Update(w.dir, func(f *control.File) { f.Paused = false })
+			w.tick(t, t0.Add(2*time.Minute))
+			if len(l.sent) != c.sent || l.model != c.model || l.effort != "medium" {
+				t.Fatalf("%+v %v", l, w.saved(t))
+			}
+			if used := w.sends(t) - before; used != 1 || w.dayMoves(t) != 1 {
+				t.Fatalf("%d sends and %d moves counted, want one of each", used, w.dayMoves(t))
+			}
+		})
 	}
-	if err := os.WriteFile(path, atCrash, 0o600); err != nil {
+}
+
+type laneCrash struct {
+	name  string
+	files map[string][]byte
+	lane  *bbLane
+}
+
+func stateFiles(t *testing.T, dir string) map[string][]byte {
+	t.Helper()
+	files := map[string][]byte{}
+	if err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		name, err := filepath.Rel(dir, path)
+		if err == nil {
+			files[name], err = os.ReadFile(path)
+		}
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
-	l.onSet, l.sendErr, l.sent, l.set = nil, nil, nil, nil
-	for i := 1; i <= 3; i++ {
-		m.tick(t, t0.Add(time.Duration(i)*20*time.Minute))
+	return files
+}
+
+func (w *bbWorld) restore(t *testing.T, c laneCrash) *bbLane {
+	t.Helper()
+	for name := range stateFiles(t, w.dir) {
+		if _, kept := c.files[name]; !kept && !strings.HasSuffix(name, ".lock") {
+			if err := os.Remove(filepath.Join(w.dir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-	if len(l.sent) != 1 || len(l.set) != 0 || l.options.Model != laneSmall || m.record(t, "thr_lane").Phase != state.LaneMoveMoved {
-		t.Fatalf("%+v %+v", l, m.record(t, "thr_lane"))
+	for name, b := range c.files {
+		if strings.HasSuffix(name, ".lock") {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(w.dir, name), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := c.lane.copied()
+	w.bb.threads[l.id] = l
+	return l
+}
+
+func (w *bbWorld) crashes(t *testing.T, at time.Time, id string) []laneCrash {
+	t.Helper()
+	first := stateFiles(t, w.dir)
+	var out []laneCrash
+	keep := func(when string) func([]string) {
+		return func(args []string) {
+			if slices.Contains(args, id) {
+				out = append(out, laneCrash{fmt.Sprintf("%02d %s %s", len(out), when, args[1]), stateFiles(t, w.dir), w.lane(id).copied()})
+			}
+		}
+	}
+	w.bb.before, w.bb.after = keep("before"), keep("after")
+	w.tick(t, at)
+	w.bb.before, w.bb.after = nil, nil
+	for _, c := range out {
+		if c.files[state.LaneMovesName] != nil && strings.HasSuffix(c.name, "before update") {
+			files := maps.Clone(c.files)
+			files[state.LaneMovesName] = first[state.LaneMovesName]
+			return append(out, laneCrash{"charged and not on record", files, c.lane})
+		}
+	}
+	t.Fatal("no update was made")
+	return nil
+}
+
+func TestACrashAtAnyPointOfAMoveSendsAndChargesOnce(t *testing.T) {
+	w := newBBWorld(t, "thr_lane")
+	before := w.sends(t)
+	for _, c := range w.crashes(t, t0, "thr_lane") {
+		t.Run(c.name, func(t *testing.T) {
+			l := w.restore(t, c)
+			sending := w.record(t, "thr_lane", "phase") == "sending"
+			w.ticks(t, t0.Add(time.Minute), time.Minute, 4)
+			want := 1
+			if sending {
+				want = len(c.lane.sent)
+			}
+			if len(l.sent) != want || len(l.set) != 1 || l.model != laneSmall {
+				t.Fatalf("want %d messages: %+v %v", want, l, w.saved(t))
+			}
+			if used := w.sends(t) - before; used != 1 || w.dayMoves(t) != 1 {
+				t.Fatalf("%d sends and %d moves counted, want one of each", used, w.dayMoves(t))
+			}
+		})
 	}
 }
 
-func TestACrashBeforeTheChangeStartsOver(t *testing.T) {
-	m := newMoveWorld(t, "thr_lane")
-	l := m.a.lanes["thr_lane"]
-	path := filepath.Join(m.dir, state.LaneMovesName)
-	var atCrash []byte
-	l.onSet = func() { atCrash, _ = os.ReadFile(path) }
-	m.tick(t, t0)
-	if err := os.WriteFile(path, atCrash, 0o600); err != nil {
+func TestACrashWhileALaneIsSetBackLeavesItOnItsOwnModel(t *testing.T) {
+	w := newBBWorld(t, "thr_lane")
+	before := w.sends(t)
+	w.bb.onUpdate = func(*bbLane) { control.Update(w.dir, func(f *control.File) { f.Paused = true }) }
+	w.tick(t, t0)
+	w.bb.onUpdate = nil
+	w.cfg.FallbackSet.Candidates[0].BB.Lanes = ""
+	control.Update(w.dir, func(f *control.File) { f.Paused = false })
+	for _, c := range w.crashes(t, t0.Add(time.Minute), "thr_lane") {
+		if c.name == "charged and not on record" {
+			continue
+		}
+		t.Run(c.name, func(t *testing.T) {
+			l := w.restore(t, c)
+			w.ticks(t, t0.Add(2*time.Minute), time.Minute, 3)
+			if len(l.sent) != 0 || l.model != laneLarge || l.effort != "medium" {
+				t.Fatalf("%+v %v", l, w.saved(t))
+			}
+			if used := w.sends(t) - before; used != 1 || w.dayMoves(t) != 1 {
+				t.Fatalf("%d sends and %d moves counted, want one of each", used, w.dayMoves(t))
+			}
+		})
+	}
+}
+
+func TestAMoveWhoseChargeIsMissingSendsNothing(t *testing.T) {
+	w := newBBWorld(t, "thr_lane")
+	ledger, err := os.ReadFile(filepath.Join(w.dir, state.SendsName))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
-	l.options.Model, l.sent, l.set, l.onSet = laneLarge, nil, nil, nil
-	m.tick(t, t0.Add(20*time.Minute))
-	if len(l.sent) != 1 || len(l.set) != 1 || l.options.Model != laneSmall {
-		t.Fatalf("%+v", l)
+	crashes := w.crashes(t, t0, "thr_lane")
+	at := slices.IndexFunc(crashes, func(c laneCrash) bool { return strings.HasSuffix(c.name, "after update") })
+	l := w.restore(t, crashes[at])
+	path := filepath.Join(w.dir, state.SendsName)
+	if ledger == nil {
+		err = os.Remove(path)
+	} else {
+		err = os.WriteFile(path, ledger, 0o600)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.tick(t, t0.Add(time.Minute))
+	if len(l.sent) != 0 || l.model != laneLarge || l.effort != "medium" {
+		t.Fatalf("%+v %v", l, w.saved(t))
 	}
 }
 
 func TestAMessageThatMayHaveBeenSentIsNeverRepeated(t *testing.T) {
-	for name, crash := range map[string]bool{"the outcome is unknown": false, "a crash while sending": true} {
-		m := newMoveWorld(t, "thr_lane")
-		l := m.a.lanes["thr_lane"]
-		path := filepath.Join(m.dir, state.LaneMovesName)
-		var atCrash []byte
-		l.onSend = func() { atCrash, _ = os.ReadFile(path) }
-		if !crash {
-			l.sendErr = errors.New("example")
-		}
-		m.tick(t, t0)
-		if !strings.Contains(string(atCrash), `"sending"`) {
-			t.Fatalf("%s: the message was not on record before it was sent: %s", name, atCrash)
-		}
-		if crash {
-			if err := os.WriteFile(path, atCrash, 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		for i := 1; i <= 4; i++ {
-			m.tick(t, t0.Add(time.Duration(i)*time.Hour))
-		}
-		if len(l.sent) != 1 || len(l.set) != 1 {
-			t.Fatalf("%s: %+v", name, l)
-		}
-		if r := m.record(t, "thr_lane"); r.Phase != state.LaneMoveUnknown || r.Stays != decide.LaneStayUnknown {
-			t.Fatalf("%s: %+v", name, r)
-		}
+	w := newBBWorld(t, "thr_lane")
+	l := w.lane("thr_lane")
+	l.tellErr = errors.New("example")
+	w.ticks(t, t0, time.Hour, 4)
+	if len(l.sent) != 1 || len(l.set) != 1 || w.record(t, "thr_lane", "phase") != "unknown" || w.record(t, "thr_lane", "stays") != "unknown_outcome" {
+		t.Fatalf("%+v %v", l, w.saved(t))
 	}
 }
 
-func TestALaneThatChangesInAnotherWayIsNotToldToContinue(t *testing.T) {
-	m := newMoveWorld(t, "thr_lane")
-	l := m.a.lanes["thr_lane"]
-	l.afterSet = func(o *decide.ThreadOptions) {
-		if o.Permission = "full"; o.Model == laneLarge {
-			o.Permission = "accept-edits"
+func TestALaneIsNeverToldToContinueAtAHigherEffort(t *testing.T) {
+	w := newBBWorld(t, "thr_lane")
+	l := w.lane("thr_lane")
+	w.bb.onUpdate = func(l *bbLane) {
+		if len(l.set) == 1 {
+			l.effort = "high"
 		}
 	}
-	m.tick(t, t0)
-	if m.record(t, "thr_lane").On != "" {
-		t.Fatal("a lane that was set back is on record as moved")
+	w.tick(t, t0)
+	if len(l.sent) != 1 || l.effort != "low" || !slices.Equal(l.set, []string{laneSmall + " medium", laneSmall + " low"}) {
+		t.Fatalf("a lower effort was kept: %+v", l)
 	}
-	if len(l.sent) != 0 || l.options.Model != laneLarge || m.record(t, "thr_lane").Phase != state.LaneMoveFailed {
-		t.Fatalf("%+v %+v", l, m.record(t, "thr_lane"))
+	w = newBBWorld(t, "thr_lane")
+	l = w.lane("thr_lane")
+	w.bb.onUpdate = func(l *bbLane) {
+		if l.model == laneSmall {
+			l.effort = "high"
+		}
+	}
+	w.tick(t, t0)
+	if len(l.sent) != 0 || l.model != laneLarge || l.effort != "medium" {
+		t.Fatalf("no lower effort was kept: %+v", l)
 	}
 }
 
 func TestAStepThatRefusesALaneIsNotTriedAgainAtOnce(t *testing.T) {
-	m := newMoveWorld(t, "thr_lane")
-	l := m.a.lanes["thr_lane"]
-	l.setErr = errors.New("example")
-	for i := 0; i < 6; i++ {
-		m.tick(t, t0.Add(time.Duration(i)*20*time.Minute))
-	}
+	w := newBBWorld(t, "thr_lane")
+	l, before := w.lane("thr_lane"), w.sends(t)
+	l.refuse = true
+	w.ticks(t, t0, 20*time.Minute, 6)
 	small, tiny := 0, 0
 	for _, s := range l.set {
 		switch {
@@ -393,69 +796,184 @@ func TestAStepThatRefusesALaneIsNotTriedAgainAtOnce(t *testing.T) {
 			tiny++
 		}
 	}
-	if len(l.sent) != 0 || small == 0 || small > effortTries || tiny == 0 || tiny > effortTries || m.record(t, "thr_lane").Stays != decide.LaneStayTried {
-		t.Fatalf("%d small, %d tiny, %q", small, tiny, m.record(t, "thr_lane").Stays)
+	if len(l.sent) != 0 || small == 0 || small > effortTries || tiny == 0 || tiny > effortTries || w.record(t, "thr_lane", "stays") != "steps_tried" {
+		t.Fatalf("%d small, %d tiny, %v", small, tiny, w.saved(t))
+	}
+	if used := w.sends(t) - before; used != 1 || w.dayMoves(t) != 1 {
+		t.Fatalf("%d sends and %d moves counted for one failed turn", used, w.dayMoves(t))
+	}
+}
+
+func TestStepsTriedStayOnRecordWhileALaneIsMissing(t *testing.T) {
+	w := newBBWorld(t, "thr_lane")
+	l := w.lane("thr_lane")
+	l.refuse = true
+	w.ticks(t, t0, 11*time.Minute, 2)
+	tried := len(l.set)
+	l.parent = "thr_other"
+	w.tick(t, t0.Add(25*time.Minute))
+	l.parent, l.refuse = "thr_primary", false
+	l.start(t0.Add(30*time.Minute), l.model, l.effort)
+	w.tick(t, t0.Add(30*time.Minute))
+	l.blocked(t0.Add(35*time.Minute), blockedWindow{"seven_day_example", t0.Add(48 * time.Hour)})
+	l.fail(t0.Add(35*time.Minute), rateLimitError)
+	w.tick(t, t0.Add(45*time.Minute))
+	if len(l.set) != tried || len(l.sent) != 0 || w.record(t, "thr_lane", "stays") != "steps_tried" {
+		t.Fatalf("%+v %v", l, w.saved(t))
 	}
 }
 
 func TestLaneMovesAreCappedPerCheckAndPerDay(t *testing.T) {
 	ids := laneIDs(8)
-	m := newMoveWorld(t, ids...)
-	m.cfg.Loop.Agent.BB.Children = &config.BBChildren{MaxPerCheck: 3, MaxPerEpisode: 5}
+	w := newBBWorld(t, ids...)
+	w.cfg.Loop.Agent.BB.Children = &config.BBChildren{MaxPerCheck: 3, MaxPerEpisode: 5}
 	sent := func() (n int) {
-		for _, l := range m.a.lanes {
-			n += len(l.sent)
+		for _, id := range ids {
+			n += len(w.lane(id).sent)
 		}
 		return n
 	}
-	left := func() (out []string) {
-		for _, id := range ids {
-			if len(m.a.lanes[id].sent) == 0 {
-				out = append(out, id)
-			}
-		}
-		return out
-	}
-	m.tick(t, t0)
+	w.tick(t, t0)
 	if sent() != 3 {
 		t.Fatalf("%d on the first check, want 3", sent())
 	}
-	for i := 1; i <= 6; i++ {
-		m.failed(left()...)
-		m.tick(t, t0.Add(time.Duration(i)*20*time.Minute))
-	}
+	w.ticks(t, t0.Add(20*time.Minute), 20*time.Minute, 6)
 	if sent() != 5 {
 		t.Fatalf("%d in a day, want 5", sent())
 	}
 }
 
 func TestADamagedRecordMovesNoLaneAndIsKept(t *testing.T) {
-	m := newMoveWorld(t, "thr_lane")
-	path := filepath.Join(m.dir, state.LaneMovesName)
-	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	res := m.tick(t, t0)
-	m.untouched(t, "a damaged record", "thr_lane")
-	if b, _ := os.ReadFile(path); string(b) != "{" || !strings.Contains(strings.Join(res.Warnings, "\n"), state.LaneMovesName) {
-		t.Fatalf("%s %q", b, res.Warnings)
+	for name, damage := range map[string]func(map[string]any) any{
+		"cut short":                    nil,
+		"the start of the day is lost": func(f map[string]any) any { delete(f, "dayStart"); return f },
+		"fewer moves than lanes moved": func(f map[string]any) any { f["dayMoves"] = 0; return f },
+		"a step tried at no time": func(f map[string]any) any {
+			firstLane(f)["tried"] = map[string]any{"small": "0001-01-01T00:00:00Z"}
+			return f
+		},
+		"a move with no charge":          func(f map[string]any) any { delete(firstLane(f), "seq"); return f },
+		"a move with no failed turn":     func(f map[string]any) any { delete(firstLane(f), "turn"); return f },
+		"a moved lane on no known model": func(f map[string]any) any { delete(firstLane(f), "on"); delete(firstLane(f), "was"); return f },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := workingBBWorld(t, "thr_first", "thr_second")
+			w.lane("thr_first").limited(t0.Add(-20*time.Minute), blockedWindow{"seven_day_example", t0.Add(48 * time.Hour)})
+			w.tick(t, t0)
+			if len(w.lane("thr_first").sent) != 1 {
+				t.Fatal("the first lane did not move")
+			}
+			raw := []byte("{")
+			if damage != nil {
+				raw, _ = json.Marshal(damage(w.saved(t)))
+			}
+			path := filepath.Join(w.dir, state.LaneMovesName)
+			if err := os.WriteFile(path, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			w.lane("thr_second").limited(t0.Add(10*time.Minute), blockedWindow{"seven_day_example", t0.Add(48 * time.Hour)})
+			res := w.tick(t, t0.Add(20*time.Minute))
+			w.untouched(t, name, "thr_second")
+			if b, _ := os.ReadFile(path); string(b) != string(raw) || !strings.Contains(strings.Join(res.Warnings, "\n"), state.LaneMovesName) {
+				t.Fatalf("%s %q", b, res.Warnings)
+			}
+		})
 	}
 }
 
+func firstLane(f map[string]any) map[string]any {
+	for _, l := range f["lanes"].(map[string]any) {
+		return l.(map[string]any)
+	}
+	return map[string]any{}
+}
+
 func TestTheCoordinatorIsToldOnceWithItsNextOrdinaryWake(t *testing.T) {
-	m := newMoveWorld(t, "thr_lane")
-	m.tick(t, t0)
-	if len(m.a.sent) != 0 {
-		t.Fatalf("a move woke the coordinator: %q", m.a.sent)
+	w := newBBWorld(t, "thr_lane")
+	w.tick(t, t0)
+	own := w.lane("thr_primary")
+	if len(own.sent) != 0 {
+		t.Fatalf("a move woke the coordinator: %q", own.sent)
 	}
-	m.a.obs.State = decide.Idle
-	m.a.obs.ActiveChildren, m.a.obs.ActiveChildIDs, m.a.obs.ErroredChildren = 0, nil, nil
-	m.a.obs.HealthyChildren = []string{"thr_lane"}
-	for i := 1; i <= 3; i++ {
-		m.tick(t, t0.Add(time.Duration(i)*2*time.Hour))
+	own.status, w.lane("thr_lane").status = "idle", "idle"
+	w.ticks(t, t0.Add(2*time.Hour), 2*time.Hour, 3)
+	said := strings.Join(own.sent, "\n")
+	if want := "[looptender:lanes-moved count=1 from=example-large to=example-small resets=2026-11-11T12:00:00Z]"; strings.Count(said, want) != 1 || len(own.sent) < 2 {
+		t.Fatalf("%d messages: %s", len(own.sent), said)
 	}
-	said := strings.Join(m.a.sent, "\n")
-	if want := "[looptender:lanes-moved count=1 from=example-large to=example-small resets=2026-11-11T12:00:00Z]"; strings.Count(said, want) != 1 || len(m.a.sent) < 2 {
-		t.Fatalf("%d messages: %s", len(m.a.sent), said)
+}
+
+const lanesList = `version: 1
+redundancy: {min_healthy: 1, span: none}
+probe: {every: 4h, ttl: 6h, timeout: 1s}
+routes:
+  - {id: middle, provider: claude-code, model: example-middle, effort: high, group: claude-middle, enter: same_conversation}
+  - {id: small, provider: claude-code, model: example-small, effort: high, group: claude-small, enter: same_conversation, lanes: same}
+`
+
+func (w *bbWorld) follow(t *testing.T, without string) {
+	t.Helper()
+	r, err := config.ParseRoutes([]byte(lanesList))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Routes = slices.DeleteFunc(r.Routes, func(rt config.Route) bool { return rt.ID == without })
+	fb, skipped := r.Resolve(w.cfg.Loop)
+	w.cfg.Loop.Routes = config.RoutesStandard
+	w.cfg.FallbackSet = fb
+	w.cfg.RouteList = config.RouteStatus{Source: config.RoutesStandard, Skipped: skipped}
+	healthy(t, w.world)
+}
+
+func TestALaneAdvancesFromAStandardRouteThatDoesNotMoveLanes(t *testing.T) {
+	w := workingBBWorld(t, "thr_lane")
+	w.follow(t, "")
+	l := w.lane("thr_lane")
+	l.model = "example-middle"
+	l.limited(t0.Add(-20*time.Minute), blockedWindow{"seven_day_example", t0.Add(48 * time.Hour)})
+	w.tick(t, t0)
+	if len(l.sent) != 1 || l.model != laneSmall {
+		t.Fatalf("%+v %v", l, w.saved(t))
+	}
+}
+
+func TestARemovedStandardRouteMovesNoLaneWhileTheLoopIsStillOnIt(t *testing.T) {
+	w := newBBWorld(t, "thr_lane")
+	w.follow(t, "")
+	l := w.lane("thr_lane")
+	l.status = "active"
+	own := w.lane("thr_primary")
+	own.model = laneSmall
+	st, err := state.Load(w.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.ActiveTarget, st.LastSendAttemptAt = "small", t0
+	if err := state.Save(w.dir, st); err != nil {
+		t.Fatal(err)
+	}
+	if res := w.tick(t, t0.Add(-10*time.Minute)); res.Target != "small" {
+		t.Fatalf("%+v", res)
+	}
+	raw, err := os.ReadFile(filepath.Join(w.dir, CurrentRouteName))
+	if err != nil || strings.Contains(string(raw), "lanes") {
+		t.Errorf("an earlier build cannot read the saved route: %s %v", raw, err)
+	}
+	w.follow(t, "small")
+	l.status = "error"
+	w.ticks(t, t0, 11*time.Minute, 2)
+	w.untouched(t, "a removed route", "thr_lane")
+}
+
+func TestTheFirstLaneInspectedNamesALimitThatEndsAtTheSameTime(t *testing.T) {
+	for range 20 {
+		tk := &tick{now: t0}
+		for i, id := range laneIDs(12) {
+			tk.noteLimitedLane(id, decide.LaneFacts{Verified: true, Errored: true, InputKnown: true, ClassKnown: true, Class: decide.ErrRateLimit,
+				ResetsAt: t0.Add(time.Hour), Window: decide.LimitWindow{Label: fmt.Sprintf("Example %d", i)}})
+		}
+		if tk.lanesAtLimit != 12 || tk.lanesLimitWindow.Label != "Example 0" {
+			t.Fatalf("%d %+v", tk.lanesAtLimit, tk.lanesLimitWindow)
+		}
 	}
 }

@@ -33,6 +33,7 @@ type LaneMovePhase string
 
 const (
 	LaneMoveChanging   LaneMovePhase = "changing"
+	LaneMoveUndoing    LaneMovePhase = "undoing"
 	LaneMoveSending    LaneMovePhase = "sending"
 	LaneMoveMoved      LaneMovePhase = "moved"
 	LaneMoveFailed     LaneMovePhase = "failed"
@@ -50,13 +51,20 @@ type LaneMoves struct {
 
 type LaneMove struct {
 	Phase      LaneMovePhase        `json:"phase,omitempty"`
+	Turn       decide.FailedTurn    `json:"turn,omitzero"`
+	Seq        int64                `json:"seq,omitempty"`
 	Step       string               `json:"step,omitempty"`
 	From       string               `json:"from,omitempty"`
 	To         string               `json:"to,omitempty"`
 	On         string               `json:"on,omitempty"`
 	Was        string               `json:"was,omitempty"`
+	Provider   string               `json:"provider,omitempty"`
 	Effort     string               `json:"effort,omitempty"`
+	Ceiling    string               `json:"ceiling,omitempty"`
+	Asked      string               `json:"asked,omitempty"`
 	Permission string               `json:"permission,omitempty"`
+	Undos      int                  `json:"undos,omitempty"`
+	Left       string               `json:"left,omitempty"`
 	At         time.Time            `json:"at,omitzero"`
 	ResetsAt   time.Time            `json:"resetsAt,omitzero"`
 	Told       bool                 `json:"told,omitempty"`
@@ -66,28 +74,69 @@ type LaneMove struct {
 }
 
 func (m LaneMove) Unsettled() bool {
-	return m.Phase == LaneMoveChanging || m.Phase == LaneMoveSending
+	return m.Phase == LaneMoveChanging || m.Phase == LaneMoveUndoing || m.Phase == LaneMoveSending
 }
 
 func (m LaneMove) valid() bool {
-	switch m.Phase {
-	case "", LaneMoveChanging, LaneMoveSending, LaneMoveMoved, LaneMoveFailed, LaneMoveNotSetBack, LaneMoveUnknown:
-	default:
-		return false
-	}
-	for _, v := range []string{m.From, m.To, m.On, m.Was} {
+	for _, v := range []string{m.From, m.To, m.On, m.Was, m.Left} {
 		if v != "" && !PlainModelName(v) {
 			return false
 		}
 	}
-	if m.Phase != "" && (m.Step == "" || m.From == "" || m.To == "" || m.At.IsZero()) {
+	if m.Stays != "" && !m.Stays.Known() || (m.On == "") != (m.Was == "") || len(m.Tried) > maxLaneMoveTried || m.Undos < 0 || !m.ResetsAt.IsZero() && m.Phase == "" {
 		return false
 	}
-	return len(m.Tried) <= maxLaneMoveTried
+	for step, at := range m.Tried {
+		if step == "" || at.IsZero() {
+			return false
+		}
+	}
+	switch m.Phase {
+	case "":
+		return m.Step == "" && m.From == "" && m.To == "" && m.At.IsZero() && m.Seq == 0 && m.Left == "" && m.Turn == (decide.FailedTurn{}) && !m.Told
+	case LaneMoveChanging, LaneMoveUndoing, LaneMoveSending, LaneMoveMoved, LaneMoveFailed, LaneMoveNotSetBack, LaneMoveUnknown:
+	default:
+		return false
+	}
+	if (m.Phase == LaneMoveMoved || m.Phase == LaneMoveUnknown) && (m.On != m.To || m.Was != m.From) {
+		return false
+	}
+	return m.Step != "" && m.From != "" && m.To != "" && !m.At.IsZero() && m.Seq > 0 && m.Turn.Known() && m.Provider != "" && m.Effort != "" && m.Ceiling != "" &&
+		!decide.EffortRaised(m.Effort, m.Ceiling) && (m.Asked == "" || !decide.EffortRaised(m.Ceiling, m.Asked)) && (!m.Told || m.Phase == LaneMoveMoved)
 }
 
-func (m LaneMove) Reset() LaneMove {
-	return LaneMove{Tried: m.Tried, LookedAt: m.LookedAt, On: m.On, Was: m.Was}
+func (m LaneMove) CanTry() bool { return len(m.Tried) < maxLaneMoveTried }
+
+func (f *LaneMoves) Unsettled() bool {
+	if f != nil {
+		for _, m := range f.Lanes {
+			if m.Unsettled() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (f *LaneMoves) valid() bool {
+	if f.Version != LaneMovesVersion || len(f.Seen) > MaxLanesSeen || len(f.Lanes) > MaxLaneMoves || f.DayMoves < 0 || (f.DayMoves > 0) == f.DayStart.IsZero() {
+		return false
+	}
+	for k, at := range f.Seen {
+		if !laneKeyPattern.MatchString(k) || at.IsZero() {
+			return false
+		}
+	}
+	inDay := 0
+	for k, m := range f.Lanes {
+		if !laneKeyPattern.MatchString(k) || !m.valid() {
+			return false
+		}
+		if m.Phase != "" && !f.DayStart.IsZero() && !m.At.Before(f.DayStart) {
+			inDay++
+		}
+	}
+	return inDay <= f.DayMoves
 }
 
 func PlainModelName(s string) bool { return laneMoveModel.MatchString(s) }
@@ -109,24 +158,17 @@ func LoadLaneMoves(dir string) (*LaneMoves, error) {
 	var f LaneMoves
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
-	if d.Decode(&f) != nil || d.Decode(new(any)) != io.EOF || f.Version != LaneMovesVersion || len(f.Seen) > MaxLanesSeen || len(f.Lanes) > MaxLaneMoves || f.DayMoves < 0 {
+	if d.Decode(&f) != nil || d.Decode(new(any)) != io.EOF || !f.valid() {
 		return nil, ErrLaneMoves
-	}
-	for k := range f.Seen {
-		if !laneKeyPattern.MatchString(k) {
-			return nil, ErrLaneMoves
-		}
-	}
-	for k, m := range f.Lanes {
-		if !laneKeyPattern.MatchString(k) || !m.valid() {
-			return nil, ErrLaneMoves
-		}
 	}
 	return &f, nil
 }
 
 func SaveLaneMoves(dir string, f *LaneMoves) error {
 	f.Version = LaneMovesVersion
+	if !f.valid() {
+		return ErrLaneMoves
+	}
 	b, err := json.Marshal(f)
 	if err != nil || len(b) >= maxLaneMoveBytes {
 		return ErrLaneMoves

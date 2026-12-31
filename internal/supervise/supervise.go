@@ -231,7 +231,8 @@ type tick struct {
 	incidentTimingCause      string
 	lanesRetried             int
 	lanesAtLimit             int
-	limitedLanes             map[string]decide.LaneFacts
+	limitedLanes             []laneAtLimit
+	laneCharges              map[string]int64
 	lanesMoved               map[string]bool
 	laneMoves                *laneMoves
 	lanesLimitUntil          time.Time
@@ -3094,8 +3095,14 @@ func (t *tick) countUnrecordedSends() error {
 				t.st.LastSendAttemptAt = p.At
 			}
 		case "handoff", "switch_back":
-		case "new_thread", childSuccessorAction, state.LaneMoveAction:
+		case "new_thread", childSuccessorAction:
 			agentSend = false
+		case state.LaneMoveAction:
+			agentSend = false
+			if t.laneCharges == nil {
+				t.laneCharges = map[string]int64{}
+			}
+			t.laneCharges[p.Key] = p.Seq
 		case laneRetryAction:
 			agentSend = false
 			if _, agent := t.resolve(t.st.Target()); agent.BB.RetryErroredLanes() && t.st.Lanes != nil {
