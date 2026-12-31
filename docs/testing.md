@@ -747,7 +747,8 @@ damaged control.
 
 The [nightly workflow](../.github/workflows/upstream-canary.yml) runs the
 [canary](../scripts/upstream-canary.py) in project CI. It checks published
-versions, CLI help, the ACP registry schema and offline contracts. Run
+versions, CLI help, the ACP registry schema, offline contracts and
+[the published sessionpipe program](#the-published-sessionpipe-in-the-nightly-canary). Run
 `python3 -B -m unittest scripts/upstream-canary-test.py` to exercise the
 [offline fixtures](../scripts/upstream-canary-test.py).
 
@@ -808,6 +809,50 @@ so the run restored a Go cache warmed before the change and compiled the updated
 modules inside the limit. With the same old cache, a [manual run](https://github.com/looptender/looptender/actions/runs/51612037859)
 took 125.7 seconds to build the login tests and 0.3 seconds to run them. The report
 gives the build and run time of each contract.
+
+<a id="the-published-sessionpipe-in-the-nightly-canary"></a>
+
+**The published sessionpipe.** Each night the canary installs `sessionpipe@latest`
+from npm into a scratch folder, with install scripts off, and runs the
+`TestRealProgram` tests of the [real-program check](#sessionpipe-the-real-program-in-a-scratch-home)
+against it: the tier-0 file of a fictional session of each of ten harnesses,
+and how sessionpipe answers a wake. A release is therefore checked the morning
+after it is published, where the pull request workflow only checks the pinned
+version. The tests get the program's path and must not skip; they get no
+GitHub token. No real agent is run, and any wake goes only to a stand-in
+program the test makes. The run sets `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE`,
+so a test that needs sessionpipe's control service may start it in its scratch
+home.
+
+| Finding | Summary | Issue |
+| --- | --- | --- |
+| The published version is on record as inspected and the tests pass | `ok` | Not opened, not held open |
+| It is newer than every inspected version and the tests pass | `newer`: "the real-program tests passed against it; the record is unchanged" | Not opened, not held open |
+| The tests fail, do not build or match no test, on any version | `drift`, naming the version and the failed tests | Opened or held open |
+| It is older than the newest inspected version and not on record, or the record names no inspected version | `drift` | Opened or held open |
+| npm could not be read, the program could not be installed or run, the tests ran out of time, or they ran on another version than the published one | `unavailable` | Left as it is, until it happens twice in a row |
+
+A failure goes only to the canary's one existing issue, the way every other
+check's does: no second issue, no other label, no message to anyone. A passing
+newer version changes nothing in the repository. The tested-versions record,
+the pin and what `adapter check --json` shows move only in a pull request,
+after [the steps to move to a newer sessionpipe](#sessionpipe-the-real-program-in-a-scratch-home).
+Doctor is not part of the nightly run, since its test requires the pinned
+version.
+
+On 2026-12-30 two manual runs showed both outcomes, with sessionpipe 0.22.1
+published and on record. Neither ran from `main`, so neither could write to the
+issue, and none was opened or changed.
+
+| Run | Commit | `sessionpipe_program` | Overall |
+| --- | --- | --- | --- |
+| [Passing](https://github.com/looptender/looptender/actions/runs/52667047746) | `dfe7d1ed1`, the change | `ok`: installed 0.22.1, tests passed in 13.0 s | `ok` |
+| [Control](https://github.com/looptender/looptender/actions/runs/52667093477) | `2a0ded164`, the change with the reader ignoring `turn.ended`, on a branch since deleted | `drift`: "the real-program tests failed against sessionpipe 0.22.1 (exit 1): TestRealProgramReadsEachHarnessItsFixturesCover, TestRealProgramTierZeroFileReadsAsEachState" | `drift` |
+
+The job itself succeeded both times: the canary reports drift in its summary
+and its issue and does not fail the run. A scheduled run, a version newer than
+the record, and the issue write for a Sessionpipe failure have not been seen on
+GitHub; the last two are covered by the canary's unit tests only.
 
 **Manual runs.** A manual run writes to the issue only from `main` and only with
 `sync_issue` ticked. On any other branch it never does, and it cannot cancel a run

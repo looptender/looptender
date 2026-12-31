@@ -604,9 +604,15 @@ with [`children: observed`](#observed-children). It does not use the added
 harnesses, the OTLP sink, the MCP door, skills, the Windows background service,
 or triggers that start a session from a receiver's notice or a clock.
 
-The check starts no agent and delivers no wake: the payloads are fictional and
-no harness itself runs. A live session of any harness but Claude Code, a child
-named by `parent_id`, a delivered wake, and sessionpipe's background service
+The [nightly canary](testing.md#the-published-sessionpipe-in-the-nightly-canary)
+runs the same file and wake tests against the newest published sessionpipe, so
+a release that breaks the observed path is reported the next morning. A newer
+version that passes is noted and is not thereby on record as inspected.
+
+The check runs no real agent: the payloads are fictional, no harness itself
+runs, and any wake goes only to a stand-in program the test makes. A live
+session of any harness but Claude Code, a child named by `parent_id`, a wake
+delivered to a real agent, and sessionpipe installed as a background service
 remain unverified.
 
 <a id="opening-an-observed-session"></a>
