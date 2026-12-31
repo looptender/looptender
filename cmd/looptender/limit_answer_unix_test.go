@@ -129,6 +129,34 @@ func TestResumeAsLimitIsRefused(t *testing.T) {
 	}
 }
 
+func TestTryAgainWorksWhereParentProcessesCannotBeRead(t *testing.T) {
+	old := peerChainReadable
+	peerChainReadable = false
+	t.Cleanup(func() { peerChainReadable = old })
+	f, dir := awaitOnlyFixture(t)
+	asPerson(t)
+	withReplyChain(t, true)
+	before := askUnknownError(t, dir, "")
+	if code, _, errs := f.run("resume", "--as-limit", before.Question.ID); code != exitFailed {
+		t.Fatalf("%d %s", code, errs)
+	}
+	unchanged(t, dir, before)
+	for _, marker := range completionMarkers {
+		t.Setenv(marker, "")
+		if code, _, errs := f.run("resume"); code != exitFailed {
+			t.Fatalf("%s: %d %s", marker, code, errs)
+		}
+		unchanged(t, dir, before)
+		asPerson(t)
+	}
+	if code, _, errs := f.run("resume"); code != exitOK {
+		t.Fatalf("%d %s", code, errs)
+	}
+	if c := loadControl(t, dir); c.AwaitingUser || c.Question != nil {
+		t.Fatalf("%+v", c)
+	}
+}
+
 func TestARegisteredClientInAThreadCannotAnswerTheQuestion(t *testing.T) {
 	f := newResumeFixture(t)
 	withReplyChain(t, false)

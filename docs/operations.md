@@ -1074,7 +1074,7 @@ An unfamiliar error always gets a re-prompt of its own, also when other errors i
 | Try again | `looptender resume`, or Resume in Studio | A new round of re-prompts |
 | Leave it held | Do nothing | Nothing is sent or moved |
 
-The first two answers are a person's. `resume` with this question open is refused from a BB thread or a supervised session, whoever owns the loop (a cooperative check). `--as-limit` names the question it answers, and is refused if another one is open by then.
+The first two answers are a person's. `resume` with this question open is refused from a BB thread or a supervised session, whoever owns the loop (a cooperative check). Windows cannot tell which processes started a command, so there `resume` checks only the environment it runs in, and `--as-limit` is refused. `--as-limit` names the question it answers, and is refused if another one is open by then.
 
 The answer is kept in `limit-answer.json` and covers one error on one route: the same turn, category, code, HTTP status and exit code. It ends with the next send, another turn or error, a move or a plain `resume`. It also ends at the reset the question showed, when the loop tries again, or after 24 hours if it showed none. Pause and stop win over it. A damaged file is kept and not used.
 

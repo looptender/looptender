@@ -103,9 +103,20 @@ type cursorJourney struct {
 	now       time.Time
 }
 
+type noParents struct{}
+
+func (noParents) parent(int) (int, int, error)  { return 0, os.Getuid(), nil }
+func (noParents) environ(int) ([]string, error) { return nil, nil }
+
 func newCursorJourney(t *testing.T) *cursorJourney {
 	t.Helper()
-	t.Setenv("BB_THREAD_ID", "")
+	for _, name := range completionMarkers {
+		t.Setenv(name, "unset-by-test")
+		os.Unsetenv(name)
+	}
+	old := replyChain
+	replyChain = noParents{}
+	t.Cleanup(func() { replyChain = old })
 	root := filepath.Join(t.TempDir(), "café-项目")
 	if err := os.Mkdir(root, 0700); err != nil {
 		t.Fatal(err)
