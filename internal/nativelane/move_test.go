@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -194,6 +195,9 @@ func TestMoveOnlyOnChosenStepAndWithinFive(t *testing.T) {
 
 func TestCodexMoveRequiresAnOrdinaryLane(t *testing.T) {
 	f, l, _, r, now := moveFixture(t)
+	for _, key := range accounts.LoginSelectors("codex", accounts.EnvironmentNames(os.Environ())) {
+		t.Setenv(key, "")
+	}
 	f.LaneProvider = "codex"
 	l.Adapter, l.SessionHome = "codex", SessionHomeDefault
 	a := config.Agent{Adapter: "codex", Codex: &config.Codex{Model: "first", Sandbox: CodexLaneSandbox, RouteEffort: "medium"}}

@@ -85,7 +85,7 @@ func reserveMove(expected Lane, from config.Agent, to Request, setting string, n
 					limited := *l.Limit
 					limited.Archive = name
 					f.Lanes[i].Limit = &limited
-					plan.Lane.Moves[len(l.Moves)-1].Archive = name
+					plan.Lane.Moves[len(l.Moves)].Archive = name
 				} else if !errors.Is(err, fs.ErrNotExist) {
 					return false, err
 				}
