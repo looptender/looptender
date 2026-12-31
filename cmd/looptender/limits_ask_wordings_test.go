@@ -187,6 +187,8 @@ func TestAskMarksAFormThatContradictsTheWords(t *testing.T) {
 		{"our coordinators on sonnet 5.5 go to opus 5.6 med", form("replace", active, opus, ""), "Opus 5.6 medium", ""},
 		{"don't wait, move our coordinators to opus 5.6 med", form("replace", active, opus, ""), "Opus 5.6 medium", ""},
 		{"our coordinators should not use codex but go to opus 5.6 med", form("replace", active, opus, ""), "Opus 5.6 medium", ""},
+		{"for our coordinators never codex but opus 5.6 med", form("replace", active, opus, ""), "Opus 5.6 medium", ""},
+		{"don't use codex go to opus 5.6 med for our coordinators", form("replace", active, opus, ""), "Opus 5.6 medium", ""},
 		{"active coordinators go to opus 5.6", form("replace", active, `{"model":"opus 5.6","effort":"high"}`, ""), "Opus 5.6", "I left out the effort “high”, because you did not say it."},
 	} {
 		w := newLimitsAskWorld(t, "claude", "codex")

@@ -82,6 +82,11 @@ func TestAskSaysWhenTheOrderIsAlreadyThat(t *testing.T) {
 			}
 		}
 	}
+	w := newLimitsAskWorld(t, "claude", "codex")
+	w.add(t, limitsTestLoop{name: "example-api", agent: limitsTestClaudeHeadless, own: limitsTestHeadlessSteps, control: limitsOn()})
+	if a := w.says(t, "active coordinators go to sonnet 5.5 high, then gpt-5.3-codex", strings.Replace(whole, "medium", "high", 1)); a.Setup == nil || strings.Contains(a.Setup.Pick[0].Text, "This is already the order.") {
+		t.Fatalf("another effort is a change: %+v %+v", a.Parts, a.Setup)
+	}
 }
 
 func TestAskNeverOpensMoreThanTheListHad(t *testing.T) {
@@ -242,6 +247,9 @@ func TestAskKeepsTheTicksWhenTheWordsNameNobody(t *testing.T) {
 	w := limitsAskThree(t)
 	w.says(t, "active ones go to opus 5.6 low", form)
 	limitsAskTicks(t, w.saysTicked(t, "leave example-api out", "", strings.Replace(named, `"example-api",`, "", 1), "example-api", "example-docs"), "example-docs")
+	w = limitsAskThree(t)
+	w.says(t, "active ones except example-docs go to opus 5.6 low", strings.Replace(form, `"active"`, `"active","except":["example-docs"]`, 1))
+	limitsAskTicks(t, w.saysTicked(t, "make it high", "", strings.Replace(strings.Replace(named, `"example-docs",`, "", 1), "low", "high", 1), "example-api", "example-site"), "example-api", "example-site")
 }
 
 func TestAskTakesNoTicksFromAnotherRequest(t *testing.T) {
