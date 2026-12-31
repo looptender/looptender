@@ -362,3 +362,52 @@ func TestNativeLaneLimitDoesNotCrossLogins(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeLaneWithoutPermissionStillReportsLoginLimit(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2030, 1, 3, 12, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+	orig := runner.ReadCodexLimits
+	defer func() { runner.ReadCodexLimits = orig }()
+	runner.ReadCodexLimits = func(context.Context, string, []string) (runner.CodexLimits, error) {
+		return runner.CodexLimits{Blocked: true, Windows: []runner.CodexWindow{{Name: "secondary", UsedPercent: 100}}, ResetsAt: now.Add(time.Hour)}, nil
+	}
+	if err := nativelane.Enable(dir, 1, 3, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	a := config.Agent{Adapter: "codex", Codex: &config.Codex{CLI: "/example/bin/codex", Model: "first", RouteEffort: "medium", Sandbox: nativelane.CodexLaneSandbox, Env: map[string]string{"CODEX_HOME": filepath.Join(dir, "example")}}}
+	req := nativelane.Request{StateDir: dir, Loop: "example", ID: "docs", Route: state.Primary, Agent: a, Repo: t.TempDir(), Branch: "example-docs", Base: "main", PromptText: "Check the example."}
+	_, err := nativelane.Spawn(ctx, req, nativelane.Deps{Now: func() time.Time { return now.Add(-time.Hour) }, Git: func(context.Context, string, ...string) error { return nil }, Start: func(_ context.Context, _ config.Agent, path, _ string) error {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			return err
+		}
+		for name, body := range map[string]string{
+			"run.json": `{"startedAt":"2030-01-03T11:01:00Z"}`, "exit": "1", "session": "00000000-0000-4000-8000-000000000001",
+			"stdout": `{"type":"thread.started","thread_id":"00000000-0000-4000-8000-000000000001"}
+{"type":"turn.failed","error":{"code":"usage_limit_reached"}}`,
+		} {
+			if err := os.WriteFile(filepath.Join(path, name), []byte(body), 0600); err != nil {
+				return err
+			}
+		}
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := tick{now: now, fb: &config.Fallbacks{Candidates: []config.Candidate{{ID: "next", Agent: a, Lanes: config.LanesSame}}}}
+	x.loop.StateDir, x.loop.Agent = dir, a
+	x.cfg = &config.Config{Loop: x.loop, FallbackSet: x.fb}
+	x.observeNativeLanes(ctx, decide.Observation{State: decide.Active})
+	f, _, err := nativelane.Load(dir)
+	if err != nil || len(f.Lanes) != 1 {
+		t.Fatal(err)
+	}
+	l := f.Lanes[0]
+	if l.Limit == nil || !l.Limit.AllModels || l.MoveSettings != "" || f.CanMove(l, now, 0) {
+		t.Fatalf("scope or authority changed %+v", l)
+	}
+	if _, ok := x.limitedLaneModels(f, nil); ok {
+		t.Fatal("ignored login-wide limit")
+	}
+}
