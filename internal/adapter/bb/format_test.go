@@ -84,6 +84,12 @@ func TestBBFormatIsNotJudgedOnHistoryOrRepeated(t *testing.T) {
 	if got := formatKeys(t, a); len(got) != 1 {
 		t.Fatalf("%q", got)
 	}
+	good, _ := newFake(`{"thread":{"status":"idle"}}`, log, false)
+	a.run = good.run
+	_, _ = a.Observe(context.Background())
+	if got := formatKeys(t, a); got != nil {
+		t.Fatalf("a change is still reported after a check without it: %q", got)
+	}
 }
 
 func TestABBLogThatCannotBeReadNamesWhatChanged(t *testing.T) {
