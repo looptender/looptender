@@ -101,6 +101,14 @@ func (a *Adapter) CancelLaneRetry(ctx context.Context, id string) (bool, error) 
 	if !childIDPattern.MatchString(id) || id == a.cfg.Thread {
 		return false, &adapter.LaneStopError{Class: "not_a_lane", Err: errors.New("bb: refused a thread that is not a lane")}
 	}
+	return a.cancelRetry(ctx, id)
+}
+
+func (a *Adapter) CancelProviderRetry(ctx context.Context) (bool, error) {
+	return a.cancelRetry(ctx, a.cfg.Thread)
+}
+
+func (a *Adapter) cancelRetry(ctx context.Context, id string) (bool, error) {
 	out, err := a.run(ctx, "", "provider-retry", "cancel", id, "--json")
 	if code, ok := envelopeError(out); ok {
 		switch code {

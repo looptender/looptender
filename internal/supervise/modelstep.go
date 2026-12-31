@@ -3,7 +3,6 @@ package supervise
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -49,10 +48,6 @@ func (t *tick) modelStep(a adapter.Adapter, target string, obs decide.Observatio
 	}
 	w := obs.LimitWindow
 	if obs.State != decide.Error || obs.ErrorClass != decide.ErrRateLimit || !obs.ResetsAt.After(t.now) || w.AllModels() {
-		return false, nil
-	}
-	r, canRetry := a.(adapter.TurnRetrier)
-	if !canRetry {
 		return false, nil
 	}
 	blocked := w.Model()
@@ -108,19 +103,32 @@ func (t *tick) modelStep(a adapter.Adapter, target string, obs decide.Observatio
 	t.res.ModelStep = "stepped_down"
 	t.saveModelStepNote(fmt.Sprintf("[keepgoing:model-step to=%s from=%s resets=%s]\nlooptender notice: this conversation now runs on %s instead of %s, on the same account, because %s reached a usage limit (%s). It moves back to %s after that limit resets at %s.",
 		next, step.From, step.ResetsAt.Format(time.RFC3339), next, step.From, step.From, w.Words(), step.From, step.ResetsAt.Format(time.RFC3339)))
-	if _, err := t.reserveSend(string(decide.Reprompt), target); err != nil {
-		return true, err
+	t.cancelProviderRetry(a, obs)
+	d := decide.Decision{Action: decide.Reprompt, Reason: fmt.Sprintf("%s reached; stepped down to %s on the same account, until it resets", w.Words(), next)}
+	t.res.Action, t.res.Reason = string(d.Action), d.Reason
+	t.decisionInput = decide.Input{Obs: obs}
+	return true, t.act(a, d)
+}
+
+const maxProviderRetries = 3
+
+func (t *tick) cancelProviderRetry(a adapter.Adapter, obs decide.Observation) {
+	c, ok := a.(adapter.ProviderRetryCanceller)
+	if !ok || obs.Queued == 0 {
+		return
 	}
-	ctx, cancel = context.WithTimeout(t.ctx, min(turnRetryTimeout, t.left()))
-	_, err = r.RetryFailedTurn(ctx)
-	cancel()
-	t.res.Action, t.res.Recovery = string(decide.Reprompt), string(decide.RecoverByTurnRetry)
-	t.res.Reason = fmt.Sprintf("%s reached; stepped down to %s on the same account, until it resets", w.Words(), next)
-	var unsupported adapter.ErrUnsupported
-	if errors.As(err, &unsupported) {
-		return true, nil
+	for range maxProviderRetries {
+		ctx, cancel := context.WithTimeout(t.ctx, min(turnRetryTimeout, t.left()))
+		cancelled, err := c.CancelProviderRetry(ctx)
+		cancel()
+		if err != nil {
+			t.warn("model step-down: BB's own pending retry on the earlier model could not be cancelled: %v", err)
+			return
+		}
+		if !cancelled {
+			return
+		}
 	}
-	return true, err
 }
 
 func (t *tick) stepBack(ms adapter.ModelSetter, rec state.ModelStep, obs decide.Observation, setting *state.ModelStepSetting) error {

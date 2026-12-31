@@ -59,6 +59,10 @@ type ModelSetter interface {
 	SetModel(ctx context.Context, model string) error
 }
 
+type ProviderRetryCanceller interface {
+	CancelProviderRetry(ctx context.Context) (bool, error)
+}
+
 type LaneRecoverer interface {
 	InspectLane(ctx context.Context, id string) decide.LaneFacts
 	RetryLane(ctx context.Context, id string) (TurnRetry, error)
