@@ -74,6 +74,11 @@ type ProviderRetryCanceller interface {
 	CancelOwnRetry(ctx context.Context, read OwnRetry) (cancelled bool, err error)
 }
 
+type ProviderRetryReleaser interface {
+	ProviderRetryCanceller
+	ThreadOptionsReader
+}
+
 type LaneRecoverer interface {
 	InspectLane(ctx context.Context, id string) decide.LaneFacts
 	RetryLane(ctx context.Context, id string) (TurnRetry, error)

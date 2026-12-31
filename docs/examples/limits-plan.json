@@ -1,0 +1,1377 @@
+{
+  "schemaVersion": 1,
+  "readAt": "2026-12-09T10:00:00Z",
+  "identifiers": true,
+  "default": {
+    "state": "ok",
+    "revision": "6ec762ac5787813235c84de6dbd7c4b64d1cff467dcd787a6a8eaab65a849952",
+    "followers": 2
+  },
+  "complete": true,
+  "summary": "9 coordinators; 4 would carry on at a limit now, and 6 have something to fix or know.",
+  "basis": "This is what is known now. The check at the limit decides: it tries a step once more before moving to it, and goes on to the next one if that fails.",
+  "notShown": {
+    "archived": 0,
+    "off": 0,
+    "completed": 1,
+    "loops": [
+      {
+        "key": "l917c0c1f9687",
+        "name": "example-grove",
+        "title": "example-grove",
+        "state": "completed"
+      }
+    ]
+  },
+  "loops": [
+    {
+      "key": "lc35a9335ee6a",
+      "name": "example-atlas",
+      "title": "example-atlas",
+      "state": "working",
+      "stateText": "Working at its last check, 2 min ago.",
+      "checkedAt": "2026-12-09T09:58:00Z",
+      "summary": "At a Claude limit: Claude Code Sonnet 5.5 medium takes over in the same conversation. Ready; checked 20 min ago.",
+      "outcome": "next",
+      "role": "coordinator",
+      "runsIn": {
+        "code": "bb_thread",
+        "text": "BB thread"
+      },
+      "list": "default",
+      "gaps": [],
+      "now": {
+        "runsIn": {
+          "code": "bb_thread",
+          "text": "BB thread"
+        },
+        "provider": "claude-code",
+        "providerName": "Claude Code",
+        "model": "claude-opus-5-5",
+        "modelName": "Opus 5.5",
+        "effort": "high",
+        "effortText": "high",
+        "accountLabel": "chosen by BB",
+        "accountBy": "bb",
+        "permissionText": "set in BB",
+        "limits": [
+          {
+            "scope": "account",
+            "label": "Claude 5-hour",
+            "usedPercent": 35,
+            "resetsAt": "2026-12-09T13:00:00Z",
+            "readAt": "2026-12-09T09:54:00Z"
+          },
+          {
+            "scope": "account",
+            "label": "Claude weekly",
+            "usedPercent": 41,
+            "resetsAt": "2026-12-11T14:00:00Z",
+            "readAt": "2026-12-09T09:54:00Z"
+          },
+          {
+            "scope": "model",
+            "label": "Opus weekly",
+            "usedPercent": 83,
+            "resetsAt": "2026-12-11T14:00:00Z",
+            "readAt": "2026-12-09T09:54:00Z",
+            "next": true
+          }
+        ],
+        "firstRoute": true,
+        "can": {
+          "seesLimit": "yes",
+          "saysReset": "yes",
+          "showsUsage": "sometimes",
+          "movesAway": "yes",
+          "takesOver": "yes",
+          "resumesOwnSession": "no",
+          "lanes": "yes"
+        },
+        "routeId": "primary"
+      },
+      "steps": [
+        {
+          "rank": 1,
+          "kind": "same_conversation",
+          "runsIn": {
+            "code": "bb_thread",
+            "text": "BB thread"
+          },
+          "provider": "claude-code",
+          "providerName": "Claude Code",
+          "model": "claude-sonnet-5-5",
+          "modelName": "Sonnet 5.5",
+          "effort": "medium",
+          "effortText": "medium",
+          "accountLabel": "chosen by BB",
+          "accountBy": "bb",
+          "permissionText": "unchanged",
+          "limits": [],
+          "id": "claude-medium",
+          "after": "model",
+          "lanes": {
+            "what": "stay",
+            "follow": false,
+            "text": "Lanes stay where they are, each on its own model and permission.",
+            "ownModel": false
+          },
+          "check": {
+            "result": "passed",
+            "at": "2026-12-09T09:40:00Z",
+            "nextAt": "2026-12-09T13:40:00Z",
+            "text": "Passed 20 min ago."
+          },
+          "ready": true,
+          "reason": {
+            "code": "ready",
+            "text": "Ready; checked 20 min ago."
+          },
+          "next": true,
+          "note": "The same conversation stays on the same account, so this helps only when the limit is one model's and not the whole account's."
+        },
+        {
+          "rank": 2,
+          "kind": "new_conversation",
+          "runsIn": {
+            "code": "bb_thread",
+            "text": "BB thread"
+          },
+          "provider": "codex",
+          "providerName": "Codex",
+          "model": "gpt-5.3-codex",
+          "modelName": "GPT-5.3-Codex",
+          "effort": "medium",
+          "effortText": "medium",
+          "accountLabel": "chosen by BB",
+          "accountBy": "bb",
+          "permission": "accept-edits",
+          "permissionText": "accept-edits",
+          "limits": [],
+          "id": "codex-new",
+          "after": "provider",
+          "lanes": {
+            "what": "replaced",
+            "follow": true,
+            "model": "gpt-5.3-codex",
+            "effort": "medium",
+            "permission": "accept-edits",
+            "atOnce": 5,
+            "total": 10,
+            "used": 0,
+            "text": "Lanes stopped by the limit continue in new lanes on Codex GPT-5.3-Codex medium, with this permission at most: editing files only, and never more than the lane had. Up to 5 for each move, and 10 over the loop's life (0 used).",
+            "ownModel": false
+          },
+          "check": {
+            "result": "passed",
+            "at": "2026-12-09T09:40:00Z",
+            "nextAt": "2026-12-09T13:40:00Z",
+            "text": "Passed 20 min ago."
+          },
+          "ready": true,
+          "reason": {
+            "code": "ready",
+            "text": "Ready; checked 20 min ago."
+          },
+          "next": false
+        }
+      ],
+      "skipped": [],
+      "triggers": {
+        "moves": [
+          {
+            "code": "usage_limit",
+            "text": "The provider reports that a usage limit is reached."
+          }
+        ],
+        "stays": [
+          {
+            "code": "reset_soon",
+            "text": "A limit that resets within 30 min: it waits for that reset."
+          },
+          {
+            "code": "reset_unknown",
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again. Then it tries again later if a step is only at a limit itself, and otherwise holds for a person."
+          },
+          {
+            "code": "provider_retry",
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry. A retry BB queued for later, with nothing else queued, is cancelled just before the move."
+          },
+          {
+            "code": "refusal",
+            "text": "A refusal, a policy block or an account restriction: that is not a limit, and it never moves anything."
+          },
+          {
+            "code": "unknown_error",
+            "text": "An error Looptender cannot classify: it never moves anything by itself. When trying again does not help, the loop asks a person, who may say that this one error was a limit."
+          }
+        ]
+      },
+      "return": {
+        "by": "person",
+        "text": "It stays where it moved until a person moves it back."
+      },
+      "caps": {
+        "newConversations": {
+          "used": 0,
+          "max": 3
+        },
+        "spacingMinutes": 60,
+        "text": "0 of 3 new conversations used over the loop's life, started at least 1 h apart."
+      },
+      "lanes": {
+        "text": "How many lanes are working is unknown."
+      },
+      "historyState": "known",
+      "history": [
+        {
+          "at": "2026-12-08T04:00:00Z",
+          "kind": "move",
+          "from": "Claude Code Sonnet 5.5 medium",
+          "to": "Claude Code Opus 5.5 high",
+          "text": "From Claude Code Sonnet 5.5 medium to Claude Code Opus 5.5 high, because a person or a command moved it."
+        }
+      ]
+    },
+    {
+      "key": "l062e5235d2c2",
+      "name": "example-borealis",
+      "title": "example-borealis",
+      "state": "idle",
+      "stateText": "Idle at its last check, 2 min ago.",
+      "checkedAt": "2026-12-09T09:58:00Z",
+      "summary": "At a Claude limit: Codex GPT-5.3-Codex medium takes over in a new conversation. Ready; checked 20 min ago.",
+      "outcome": "next",
+      "runsIn": {
+        "code": "bb_thread",
+        "text": "BB thread"
+      },
+      "list": "own",
+      "gaps": [],
+      "now": {
+        "runsIn": {
+          "code": "bb_thread",
+          "text": "BB thread"
+        },
+        "provider": "claude-code",
+        "providerName": "Claude Code",
+        "model": "claude-opus-5-5",
+        "modelName": "Opus 5.5",
+        "effort": "high",
+        "effortText": "high",
+        "accountLabel": "chosen by BB",
+        "accountBy": "bb",
+        "permissionText": "set in BB",
+        "limits": [],
+        "firstRoute": true,
+        "can": {
+          "seesLimit": "yes",
+          "saysReset": "yes",
+          "showsUsage": "sometimes",
+          "movesAway": "yes",
+          "takesOver": "yes",
+          "resumesOwnSession": "no",
+          "lanes": "yes"
+        },
+        "routeId": "primary"
+      },
+      "steps": [
+        {
+          "rank": 1,
+          "kind": "new_conversation",
+          "runsIn": {
+            "code": "bb_thread",
+            "text": "BB thread"
+          },
+          "provider": "codex",
+          "providerName": "Codex",
+          "model": "gpt-5.3-codex",
+          "modelName": "GPT-5.3-Codex",
+          "effort": "medium",
+          "effortText": "medium",
+          "accountLabel": "chosen by BB",
+          "accountBy": "bb",
+          "permission": "accept-edits",
+          "permissionText": "accept-edits",
+          "limits": [],
+          "id": "codex-new",
+          "after": "provider",
+          "lanes": {
+            "what": "replaced",
+            "follow": true,
+            "model": "gpt-5.3-codex-mini",
+            "effort": "low",
+            "permission": "accept-edits",
+            "atOnce": 5,
+            "total": 10,
+            "used": 0,
+            "text": "Lanes stopped by the limit continue in new lanes on Codex GPT-5.3-Codex-Mini low, with this permission at most: editing files only, and never more than the lane had. Up to 5 for each move, and 10 over the loop's life (0 used).",
+            "ownModel": true
+          },
+          "check": {
+            "result": "passed",
+            "at": "2026-12-09T09:40:00Z",
+            "nextAt": "2026-12-09T13:40:00Z",
+            "text": "Passed 20 min ago."
+          },
+          "ready": true,
+          "reason": {
+            "code": "ready",
+            "text": "Ready; checked 20 min ago."
+          },
+          "next": true
+        }
+      ],
+      "skipped": [],
+      "triggers": {
+        "moves": [
+          {
+            "code": "usage_limit",
+            "text": "The provider reports that a usage limit is reached."
+          }
+        ],
+        "stays": [
+          {
+            "code": "reset_soon",
+            "text": "A limit that resets within 30 min: it waits for that reset."
+          },
+          {
+            "code": "reset_unknown",
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again. Then it tries again later if a step is only at a limit itself, and otherwise holds for a person."
+          },
+          {
+            "code": "provider_retry",
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry. A retry BB queued for later, with nothing else queued, is cancelled just before the move."
+          },
+          {
+            "code": "refusal",
+            "text": "A refusal, a policy block or an account restriction: that is not a limit, and it never moves anything."
+          },
+          {
+            "code": "unknown_error",
+            "text": "An error Looptender cannot classify: it never moves anything by itself. When trying again does not help, the loop asks a person, who may say that this one error was a limit."
+          }
+        ]
+      },
+      "return": {
+        "by": "person",
+        "text": "It stays where it moved until a person moves it back."
+      },
+      "caps": {
+        "newConversations": {
+          "used": 0,
+          "max": 3
+        },
+        "spacingMinutes": 60,
+        "text": "0 of 3 new conversations used over the loop's life, started at least 1 h apart."
+      },
+      "lanes": {
+        "text": "How many lanes are working is unknown."
+      },
+      "historyState": "known",
+      "history": []
+    },
+    {
+      "key": "l7517f303f5f8",
+      "name": "example-delta",
+      "title": "example-delta",
+      "state": "waiting",
+      "stateText": "Waiting for a usage limit that resets in 3 h.",
+      "checkedAt": "2026-12-09T09:58:00Z",
+      "summary": "At a Claude limit: it waits for the reset, because none of its fallbacks was ready at the last check. A check that is due now runs first and can change that.",
+      "outcome": "waits",
+      "runsIn": {
+        "code": "bb_thread",
+        "text": "BB thread"
+      },
+      "list": "own",
+      "gaps": [
+        {
+          "code": "never_checked",
+          "step": 1,
+          "text": "Step 1 (Codex GPT-5.3-Codex medium): it has never been checked, and only a step that passed a check is used.",
+          "action": {
+            "code": "check_now",
+            "label": "Check it now. A check is one small real request.",
+            "command": "looptender fallbacks check --loop example-delta"
+          }
+        }
+      ],
+      "now": {
+        "runsIn": {
+          "code": "bb_thread",
+          "text": "BB thread"
+        },
+        "provider": "claude-code",
+        "providerName": "Claude Code",
+        "model": "claude-opus-5-5",
+        "modelName": "Opus 5.5",
+        "effort": "high",
+        "effortText": "high",
+        "accountLabel": "chosen by BB",
+        "accountBy": "bb",
+        "permissionText": "set in BB",
+        "limits": [
+          {
+            "scope": "unknown",
+            "label": "Claude usage limit",
+            "resetsAt": "2026-12-09T13:00:00Z",
+            "readAt": "2026-12-09T09:50:00Z",
+            "reached": true,
+            "next": true
+          }
+        ],
+        "firstRoute": true,
+        "can": {
+          "seesLimit": "yes",
+          "saysReset": "yes",
+          "showsUsage": "sometimes",
+          "movesAway": "yes",
+          "takesOver": "yes",
+          "resumesOwnSession": "no",
+          "lanes": "yes"
+        },
+        "routeId": "primary"
+      },
+      "steps": [
+        {
+          "rank": 1,
+          "kind": "new_conversation",
+          "runsIn": {
+            "code": "bb_thread",
+            "text": "BB thread"
+          },
+          "provider": "codex",
+          "providerName": "Codex",
+          "model": "gpt-5.3-codex",
+          "modelName": "GPT-5.3-Codex",
+          "effort": "medium",
+          "effortText": "medium",
+          "accountLabel": "chosen by BB",
+          "accountBy": "bb",
+          "permission": "accept-edits",
+          "permissionText": "accept-edits",
+          "limits": [],
+          "id": "codex-new",
+          "after": "provider",
+          "lanes": {
+            "what": "replaced",
+            "follow": true,
+            "model": "gpt-5.3-codex-mini",
+            "effort": "low",
+            "permission": "accept-edits",
+            "atOnce": 5,
+            "total": 10,
+            "used": 0,
+            "text": "Lanes stopped by the limit continue in new lanes on Codex GPT-5.3-Codex-Mini low, with this permission at most: editing files only, and never more than the lane had. Up to 5 for each move, and 10 over the loop's life (0 used).",
+            "ownModel": true
+          },
+          "check": {
+            "result": "never",
+            "nextAt": "2026-12-09T10:00:00Z",
+            "text": "Never checked."
+          },
+          "ready": false,
+          "reason": {
+            "code": "never_checked",
+            "text": "It has never been checked, and only a step that passed a check is used."
+          },
+          "next": false
+        }
+      ],
+      "skipped": [],
+      "triggers": {
+        "moves": [
+          {
+            "code": "usage_limit",
+            "text": "The provider reports that a usage limit is reached."
+          }
+        ],
+        "stays": [
+          {
+            "code": "reset_soon",
+            "text": "A limit that resets within 30 min: it waits for that reset."
+          },
+          {
+            "code": "reset_unknown",
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again. Then it tries again later if a step is only at a limit itself, and otherwise holds for a person."
+          },
+          {
+            "code": "provider_retry",
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry. A retry BB queued for later, with nothing else queued, is cancelled just before the move."
+          },
+          {
+            "code": "refusal",
+            "text": "A refusal, a policy block or an account restriction: that is not a limit, and it never moves anything."
+          },
+          {
+            "code": "unknown_error",
+            "text": "An error Looptender cannot classify: it never moves anything by itself. When trying again does not help, the loop asks a person, who may say that this one error was a limit."
+          }
+        ]
+      },
+      "return": {
+        "by": "person",
+        "text": "It stays where it moved until a person moves it back."
+      },
+      "caps": {
+        "newConversations": {
+          "used": 0,
+          "max": 3
+        },
+        "spacingMinutes": 60,
+        "text": "0 of 3 new conversations used over the loop's life, started at least 1 h apart."
+      },
+      "lanes": {
+        "text": "How many lanes are working is unknown."
+      },
+      "historyState": "known",
+      "history": []
+    },
+    {
+      "key": "lac0f045497cb",
+      "name": "example-ember",
+      "title": "example-ember",
+      "state": "held",
+      "stateText": "Held for a person: it does not move at a limit until a person resumes it.",
+      "stateSince": "2026-12-07T10:00:00Z",
+      "note": "Choose the fictional release date",
+      "checkedAt": "2026-12-09T09:58:00Z",
+      "summary": "At a Claude limit: nothing moves. Held for a person: it does not move at a limit until a person resumes it.",
+      "outcome": "held",
+      "runsIn": {
+        "code": "bb_thread",
+        "text": "BB thread"
+      },
+      "list": "default",
+      "gaps": [
+        {
+          "code": "held",
+          "text": "Held for a person: it does not move at a limit until a person resumes it.",
+          "action": {
+            "code": "resume",
+            "label": "Resume it in Studio when it should carry on."
+          }
+        }
+      ],
+      "now": {
+        "runsIn": {
+          "code": "bb_thread",
+          "text": "BB thread"
+        },
+        "provider": "claude-code",
+        "providerName": "Claude Code",
+        "model": "claude-opus-5-5",
+        "modelName": "Opus 5.5",
+        "effort": "high",
+        "effortText": "high",
+        "accountLabel": "chosen by BB",
+        "accountBy": "bb",
+        "permissionText": "set in BB",
+        "limits": [],
+        "firstRoute": true,
+        "can": {
+          "seesLimit": "yes",
+          "saysReset": "yes",
+          "showsUsage": "sometimes",
+          "movesAway": "yes",
+          "takesOver": "yes",
+          "resumesOwnSession": "no",
+          "lanes": "yes"
+        },
+        "routeId": "primary"
+      },
+      "steps": [
+        {
+          "rank": 1,
+          "kind": "same_conversation",
+          "runsIn": {
+            "code": "bb_thread",
+            "text": "BB thread"
+          },
+          "provider": "claude-code",
+          "providerName": "Claude Code",
+          "model": "claude-sonnet-5-5",
+          "modelName": "Sonnet 5.5",
+          "effort": "medium",
+          "effortText": "medium",
+          "accountLabel": "chosen by BB",
+          "accountBy": "bb",
+          "permissionText": "unchanged",
+          "limits": [],
+          "id": "claude-medium",
+          "after": "model",
+          "lanes": {
+            "what": "stay",
+            "follow": false,
+            "text": "Lanes stay where they are, each on its own model and permission.",
+            "ownModel": false
+          },
+          "check": {
+            "result": "passed",
+            "at": "2026-12-09T09:40:00Z",
+            "text": "Passed 20 min ago."
+          },
+          "ready": false,
+          "reason": {
+            "code": "passed",
+            "text": "Its last check passed 20 min ago, but nothing moves to it now."
+          },
+          "next": false,
+          "note": "The same conversation stays on the same account, so this helps only when the limit is one model's and not the whole account's."
+        },
+        {
+          "rank": 2,
+          "kind": "new_conversation",
+          "runsIn": {
+            "code": "bb_thread",
+            "text": "BB thread"
+          },
+          "provider": "codex",
+          "providerName": "Codex",
+          "model": "gpt-5.3-codex",
+          "modelName": "GPT-5.3-Codex",
+          "effort": "medium",
+          "effortText": "medium",
+          "accountLabel": "chosen by BB",
+          "accountBy": "bb",
+          "permission": "accept-edits",
+          "permissionText": "accept-edits",
+          "limits": [],
+          "id": "codex-new",
+          "after": "provider",
+          "lanes": {
+            "what": "replaced",
+            "follow": true,
+            "model": "gpt-5.3-codex",
+            "effort": "medium",
+            "permission": "accept-edits",
+            "atOnce": 5,
+            "total": 10,
+            "used": 0,
+            "text": "Lanes stopped by the limit continue in new lanes on Codex GPT-5.3-Codex medium, with this permission at most: editing files only, and never more than the lane had. Up to 5 for each move, and 10 over the loop's life (0 used).",
+            "ownModel": false
+          },
+          "check": {
+            "result": "passed",
+            "at": "2026-12-09T09:40:00Z",
+            "text": "Passed 20 min ago."
+          },
+          "ready": false,
+          "reason": {
+            "code": "passed",
+            "text": "Its last check passed 20 min ago, but nothing moves to it now."
+          },
+          "next": false
+        }
+      ],
+      "skipped": [],
+      "triggers": {
+        "moves": [
+          {
+            "code": "usage_limit",
+            "text": "The provider reports that a usage limit is reached."
+          }
+        ],
+        "stays": [
+          {
+            "code": "reset_soon",
+            "text": "A limit that resets within 30 min: it waits for that reset."
+          },
+          {
+            "code": "reset_unknown",
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again. Then it tries again later if a step is only at a limit itself, and otherwise holds for a person."
+          },
+          {
+            "code": "provider_retry",
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry. A retry BB queued for later, with nothing else queued, is cancelled just before the move."
+          },
+          {
+            "code": "refusal",
+            "text": "A refusal, a policy block or an account restriction: that is not a limit, and it never moves anything."
+          },
+          {
+            "code": "unknown_error",
+            "text": "An error Looptender cannot classify: it never moves anything by itself. When trying again does not help, the loop asks a person, who may say that this one error was a limit."
+          }
+        ]
+      },
+      "return": {
+        "by": "person",
+        "text": "It stays where it moved until a person moves it back."
+      },
+      "caps": {
+        "newConversations": {
+          "used": 0,
+          "max": 3
+        },
+        "spacingMinutes": 60,
+        "text": "0 of 3 new conversations used over the loop's life, started at least 1 h apart."
+      },
+      "lanes": {
+        "text": "How many lanes are working is unknown."
+      },
+      "historyState": "known",
+      "history": []
+    },
+    {
+      "key": "ld474c7a70f4a",
+      "name": "example-fjord",
+      "title": "example-fjord",
+      "state": "paused",
+      "stateText": "Paused: it does not move at a limit until a person resumes it.",
+      "stateSince": "2026-12-07T10:00:00Z",
+      "checkedAt": "2026-12-09T09:58:00Z",
+      "summary": "At a Claude limit: nothing moves. Paused: it does not move at a limit until a person resumes it.",
+      "outcome": "held",
+      "runsIn": {
+        "code": "bb_thread",
+        "text": "BB thread"
+      },
+      "list": "own",
+      "gaps": [
+        {
+          "code": "held",
+          "text": "Paused: it does not move at a limit until a person resumes it.",
+          "action": {
+            "code": "resume",
+            "label": "Resume it in Studio when it should carry on."
+          }
+        },
+        {
+          "code": "check_failed",
+          "step": 1,
+          "text": "Step 1 (Codex GPT-5.3-Codex medium): its last check failed 1 h ago: it was at its own usage limit.",
+          "action": {
+            "code": "check_now",
+            "label": "Wait for that limit to reset, then check it again. A check is one small real request.",
+            "command": "looptender fallbacks check --loop example-fjord"
+          }
+        }
+      ],
+      "now": {
+        "runsIn": {
+          "code": "bb_thread",
+          "text": "BB thread"
+        },
+        "provider": "claude-code",
+        "providerName": "Claude Code",
+        "model": "claude-opus-5-5",
+        "modelName": "Opus 5.5",
+        "effort": "high",
+        "effortText": "high",
+        "accountLabel": "chosen by BB",
+        "accountBy": "bb",
+        "permissionText": "set in BB",
+        "limits": [],
+        "firstRoute": true,
+        "can": {
+          "seesLimit": "yes",
+          "saysReset": "yes",
+          "showsUsage": "sometimes",
+          "movesAway": "yes",
+          "takesOver": "yes",
+          "resumesOwnSession": "no",
+          "lanes": "yes"
+        },
+        "routeId": "primary"
+      },
+      "steps": [
+        {
+          "rank": 1,
+          "kind": "new_conversation",
+          "runsIn": {
+            "code": "bb_thread",
+            "text": "BB thread"
+          },
+          "provider": "codex",
+          "providerName": "Codex",
+          "model": "gpt-5.3-codex",
+          "modelName": "GPT-5.3-Codex",
+          "effort": "medium",
+          "effortText": "medium",
+          "accountLabel": "chosen by BB",
+          "accountBy": "bb",
+          "permission": "accept-edits",
+          "permissionText": "accept-edits",
+          "limits": [],
+          "id": "codex-new",
+          "after": "provider",
+          "lanes": {
+            "what": "replaced",
+            "follow": true,
+            "model": "gpt-5.3-codex-mini",
+            "effort": "low",
+            "permission": "accept-edits",
+            "atOnce": 5,
+            "total": 10,
+            "used": 0,
+            "text": "Lanes stopped by the limit continue in new lanes on Codex GPT-5.3-Codex-Mini low, with this permission at most: editing files only, and never more than the lane had. Up to 5 for each move, and 10 over the loop's life (0 used).",
+            "ownModel": true
+          },
+          "check": {
+            "result": "failed",
+            "at": "2026-12-09T09:00:00Z",
+            "problem": "it was at its own usage limit",
+            "text": "Failed 1 h ago: it was at its own usage limit."
+          },
+          "ready": false,
+          "reason": {
+            "code": "check_failed",
+            "text": "Its last check failed 1 h ago: it was at its own usage limit."
+          },
+          "next": false
+        }
+      ],
+      "skipped": [],
+      "triggers": {
+        "moves": [
+          {
+            "code": "usage_limit",
+            "text": "The provider reports that a usage limit is reached."
+          }
+        ],
+        "stays": [
+          {
+            "code": "reset_soon",
+            "text": "A limit that resets within 30 min: it waits for that reset."
+          },
+          {
+            "code": "reset_unknown",
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again. Then it tries again later if a step is only at a limit itself, and otherwise holds for a person."
+          },
+          {
+            "code": "provider_retry",
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry. A retry BB queued for later, with nothing else queued, is cancelled just before the move."
+          },
+          {
+            "code": "refusal",
+            "text": "A refusal, a policy block or an account restriction: that is not a limit, and it never moves anything."
+          },
+          {
+            "code": "unknown_error",
+            "text": "An error Looptender cannot classify: it never moves anything by itself. When trying again does not help, the loop asks a person, who may say that this one error was a limit."
+          }
+        ]
+      },
+      "return": {
+        "by": "person",
+        "text": "It stays where it moved until a person moves it back."
+      },
+      "caps": {
+        "newConversations": {
+          "used": 0,
+          "max": 3
+        },
+        "spacingMinutes": 60,
+        "text": "0 of 3 new conversations used over the loop's life, started at least 1 h apart."
+      },
+      "lanes": {
+        "text": "How many lanes are working is unknown."
+      },
+      "historyState": "known",
+      "history": []
+    },
+    {
+      "key": "lbd52bd1f8c44",
+      "name": "example-harbor",
+      "title": "example-harbor",
+      "state": "working",
+      "stateText": "Working at its last check, 2 min ago.",
+      "checkedAt": "2026-12-09T09:58:00Z",
+      "summary": "At a Claude limit: Claude Code Sonnet 5.5 medium takes over in a session of its own, starting from a brief. Ready; checked 20 min ago.",
+      "outcome": "next",
+      "role": "coordinator",
+      "runsIn": {
+        "code": "claude_headless",
+        "text": "Claude Code, headless"
+      },
+      "list": "own",
+      "gaps": [],
+      "now": {
+        "runsIn": {
+          "code": "claude_headless",
+          "text": "Claude Code, headless"
+        },
+        "provider": "claude-code",
+        "providerName": "Claude Code",
+        "model": "claude-opus-5-5",
+        "modelName": "Opus 5.5",
+        "effort": "high",
+        "effortText": "high",
+        "accountLabel": "the program's own sign-in",
+        "accountBy": "own_sign_in",
+        "permission": "acceptEdits",
+        "permissionText": "acceptEdits",
+        "limits": [],
+        "firstRoute": true,
+        "can": {
+          "seesLimit": "yes",
+          "saysReset": "yes",
+          "showsUsage": "yes",
+          "movesAway": "yes",
+          "takesOver": "yes",
+          "resumesOwnSession": "yes",
+          "lanes": "no"
+        },
+        "routeId": "primary"
+      },
+      "steps": [
+        {
+          "rank": 1,
+          "kind": "headless",
+          "runsIn": {
+            "code": "claude_headless",
+            "text": "Claude Code, headless"
+          },
+          "provider": "claude-code",
+          "providerName": "Claude Code",
+          "model": "claude-sonnet-5-5",
+          "modelName": "Sonnet 5.5",
+          "effort": "medium",
+          "effortText": "medium",
+          "accountLabel": "the program's own sign-in",
+          "accountBy": "own_sign_in",
+          "permission": "acceptEdits",
+          "permissionText": "acceptEdits",
+          "limits": [],
+          "id": "claude-medium",
+          "after": "model",
+          "lanes": {
+            "what": "stay",
+            "follow": false,
+            "text": "Lanes are not moved; one that reaches a limit holds for a person.",
+            "ownModel": false
+          },
+          "check": {
+            "result": "passed",
+            "at": "2026-12-09T09:40:00Z",
+            "nextAt": "2026-12-09T13:40:00Z",
+            "text": "Passed 20 min ago."
+          },
+          "ready": true,
+          "reason": {
+            "code": "ready",
+            "text": "Ready; checked 20 min ago."
+          },
+          "next": true,
+          "note": "It works in a session of its own, starting from a brief. It does not carry on the same conversation."
+        },
+        {
+          "rank": 2,
+          "kind": "headless",
+          "runsIn": {
+            "code": "codex_headless",
+            "text": "Codex, headless"
+          },
+          "provider": "codex",
+          "providerName": "Codex",
+          "model": "gpt-5.3-codex",
+          "modelName": "GPT-5.3-Codex",
+          "effortText": "its default effort",
+          "accountLabel": "the program's own sign-in",
+          "accountBy": "own_sign_in",
+          "permissionText": "the program's own default",
+          "limits": [],
+          "id": "codex-headless",
+          "after": "provider",
+          "lanes": {
+            "what": "stay",
+            "follow": false,
+            "text": "Lanes are not moved; one that reaches a limit holds for a person.",
+            "ownModel": false
+          },
+          "check": {
+            "result": "passed",
+            "at": "2026-12-09T09:40:00Z",
+            "nextAt": "2026-12-09T13:40:00Z",
+            "text": "Passed 20 min ago."
+          },
+          "ready": true,
+          "reason": {
+            "code": "ready",
+            "text": "Ready; checked 20 min ago."
+          },
+          "next": false,
+          "note": "It works in a session of its own, starting from a brief. It does not carry on the same conversation."
+        }
+      ],
+      "skipped": [],
+      "triggers": {
+        "moves": [
+          {
+            "code": "usage_limit",
+            "text": "The provider reports that a usage limit is reached."
+          }
+        ],
+        "stays": [
+          {
+            "code": "reset_soon",
+            "text": "A limit that resets within 30 min: it waits for that reset."
+          },
+          {
+            "code": "reset_unknown",
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again. Then it tries again later if a step is only at a limit itself, and otherwise holds for a person."
+          },
+          {
+            "code": "refusal",
+            "text": "A refusal, a policy block or an account restriction: that is not a limit, and it never moves anything."
+          },
+          {
+            "code": "unknown_error",
+            "text": "An error Looptender cannot classify: it never moves anything by itself. When trying again does not help, the loop asks a person, who may say that this one error was a limit."
+          }
+        ]
+      },
+      "return": {
+        "by": "person",
+        "text": "It stays where it moved until a person moves it back."
+      },
+      "historyState": "known",
+      "history": []
+    },
+    {
+      "key": "l2460a205e3c7",
+      "name": "example-inlet",
+      "title": "example-inlet",
+      "state": "working",
+      "stateText": "Working at its last check, 2 min ago.",
+      "checkedAt": "2026-12-09T09:58:00Z",
+      "summary": "At a Claude limit: step 1 is skipped (never checked), and Codex GPT-5.3-Codex takes over in a session of its own, starting from a brief. Ready; checked 20 min ago.",
+      "outcome": "next",
+      "runsIn": {
+        "code": "bb_thread",
+        "text": "BB thread"
+      },
+      "list": "own",
+      "gaps": [
+        {
+          "code": "never_checked",
+          "step": 1,
+          "text": "Step 1 (Codex GPT-5.3-Codex medium): it has never been checked, and only a step that passed a check is used.",
+          "action": {
+            "code": "check_now",
+            "label": "Check it now. A check is one small real request.",
+            "command": "looptender fallbacks check --loop example-inlet"
+          }
+        }
+      ],
+      "now": {
+        "runsIn": {
+          "code": "bb_thread",
+          "text": "BB thread"
+        },
+        "provider": "claude-code",
+        "providerName": "Claude Code",
+        "model": "claude-opus-5-5",
+        "modelName": "Opus 5.5",
+        "effort": "high",
+        "effortText": "high",
+        "accountLabel": "chosen by BB",
+        "accountBy": "bb",
+        "permissionText": "set in BB",
+        "limits": [],
+        "firstRoute": true,
+        "can": {
+          "seesLimit": "yes",
+          "saysReset": "yes",
+          "showsUsage": "sometimes",
+          "movesAway": "yes",
+          "takesOver": "yes",
+          "resumesOwnSession": "no",
+          "lanes": "yes"
+        },
+        "routeId": "primary"
+      },
+      "steps": [
+        {
+          "rank": 1,
+          "kind": "new_conversation",
+          "runsIn": {
+            "code": "bb_thread",
+            "text": "BB thread"
+          },
+          "provider": "codex",
+          "providerName": "Codex",
+          "model": "gpt-5.3-codex",
+          "modelName": "GPT-5.3-Codex",
+          "effort": "medium",
+          "effortText": "medium",
+          "accountLabel": "chosen by BB",
+          "accountBy": "bb",
+          "permission": "accept-edits",
+          "permissionText": "accept-edits",
+          "limits": [],
+          "id": "codex-new",
+          "after": "provider",
+          "lanes": {
+            "what": "replaced",
+            "follow": true,
+            "model": "gpt-5.3-codex-mini",
+            "effort": "low",
+            "permission": "accept-edits",
+            "atOnce": 5,
+            "total": 10,
+            "used": 0,
+            "text": "Lanes stopped by the limit continue in new lanes on Codex GPT-5.3-Codex-Mini low, with this permission at most: editing files only, and never more than the lane had. Up to 5 for each move, and 10 over the loop's life (0 used).",
+            "ownModel": true
+          },
+          "check": {
+            "result": "never",
+            "nextAt": "2026-12-09T10:00:00Z",
+            "text": "Never checked."
+          },
+          "ready": false,
+          "reason": {
+            "code": "never_checked",
+            "text": "It has never been checked, and only a step that passed a check is used."
+          },
+          "next": false
+        },
+        {
+          "rank": 2,
+          "kind": "headless",
+          "runsIn": {
+            "code": "codex_headless",
+            "text": "Codex, headless"
+          },
+          "provider": "codex",
+          "providerName": "Codex",
+          "model": "gpt-5.3-codex",
+          "modelName": "GPT-5.3-Codex",
+          "effortText": "its default effort",
+          "accountLabel": "the program's own sign-in",
+          "accountBy": "own_sign_in",
+          "permission": "workspace-write",
+          "permissionText": "workspace-write",
+          "limits": [],
+          "id": "codex-headless",
+          "after": "account",
+          "lanes": {
+            "what": "stay",
+            "follow": false,
+            "text": "Lanes are not moved; one that reaches a limit holds for a person.",
+            "ownModel": false
+          },
+          "check": {
+            "result": "passed",
+            "at": "2026-12-09T09:40:00Z",
+            "nextAt": "2026-12-09T13:40:00Z",
+            "text": "Passed 20 min ago."
+          },
+          "ready": true,
+          "reason": {
+            "code": "ready",
+            "text": "Ready; checked 20 min ago."
+          },
+          "next": true,
+          "note": "It works in a session of its own, starting from a brief. It does not carry on the same conversation."
+        }
+      ],
+      "skipped": [],
+      "triggers": {
+        "moves": [
+          {
+            "code": "usage_limit",
+            "text": "The provider reports that a usage limit is reached."
+          }
+        ],
+        "stays": [
+          {
+            "code": "reset_soon",
+            "text": "A limit that resets within 30 min: it waits for that reset."
+          },
+          {
+            "code": "reset_unknown",
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again. Then it tries again later if a step is only at a limit itself, and otherwise holds for a person."
+          },
+          {
+            "code": "provider_retry",
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry. A retry BB queued for later, with nothing else queued, is cancelled just before the move."
+          },
+          {
+            "code": "refusal",
+            "text": "A refusal, a policy block or an account restriction: that is not a limit, and it never moves anything."
+          },
+          {
+            "code": "unknown_error",
+            "text": "An error Looptender cannot classify: it never moves anything by itself. When trying again does not help, the loop asks a person, who may say that this one error was a limit."
+          }
+        ]
+      },
+      "return": {
+        "by": "person",
+        "text": "It stays where it moved until a person moves it back."
+      },
+      "caps": {
+        "newConversations": {
+          "used": 0,
+          "max": 3
+        },
+        "spacingMinutes": 60,
+        "text": "0 of 3 new conversations used over the loop's life, started at least 1 h apart."
+      },
+      "lanes": {
+        "text": "How many lanes are working is unknown."
+      },
+      "historyState": "known",
+      "history": []
+    },
+    {
+      "key": "lc9973ac9f5bd",
+      "name": "example-juniper",
+      "title": "example-juniper",
+      "state": "watched",
+      "stateText": "Looptender can see this session but cannot move it.",
+      "checkedAt": "2026-12-09T09:58:00Z",
+      "summary": "At a Codex limit: nothing moves. Looptender can see this session but cannot move it.",
+      "outcome": "waits",
+      "runsIn": {
+        "code": "watched",
+        "text": "Another app, watched through sessionpipe"
+      },
+      "list": "not_possible",
+      "gaps": [
+        {
+          "code": "watched",
+          "text": "Looptender can see this session but cannot move it.",
+          "action": {
+            "code": "none",
+            "label": "To give this work fallbacks, start it as a loop Looptender runs itself."
+          }
+        }
+      ],
+      "now": {
+        "runsIn": {
+          "code": "watched",
+          "text": "Another app, watched through sessionpipe"
+        },
+        "provider": "codex",
+        "providerName": "Codex",
+        "accountLabel": "unknown",
+        "accountBy": "unknown",
+        "permissionText": "set in that app",
+        "limits": [],
+        "firstRoute": true,
+        "can": {
+          "seesLimit": "no",
+          "saysReset": "no",
+          "showsUsage": "no",
+          "movesAway": "no",
+          "takesOver": "no",
+          "resumesOwnSession": "no",
+          "lanes": "sometimes"
+        },
+        "routeId": "primary"
+      },
+      "steps": [],
+      "skipped": [],
+      "triggers": {
+        "moves": [],
+        "stays": [
+          {
+            "code": "watched",
+            "text": "Looptender can see this session but cannot move it."
+          }
+        ]
+      },
+      "historyState": "known",
+      "history": []
+    },
+    {
+      "key": "l4cfc94c48130",
+      "name": "example-cedar",
+      "title": "example-cedar",
+      "state": "working",
+      "stateText": "Working at its last check, 2 min ago.",
+      "checkedAt": "2026-12-09T09:58:00Z",
+      "summary": "At a Claude limit: it waits for the reset. No fallbacks are set up.",
+      "outcome": "waits",
+      "role": "other",
+      "runsIn": {
+        "code": "bb_thread",
+        "text": "BB thread"
+      },
+      "list": "none",
+      "gaps": [
+        {
+          "code": "no_fallback",
+          "text": "No fallbacks are set up, so at a limit nothing takes over.",
+          "action": {
+            "code": "add_step",
+            "label": "Add a step that draws on another limit.",
+            "command": "looptender fallbacks add --loop example-cedar"
+          }
+        }
+      ],
+      "now": {
+        "runsIn": {
+          "code": "bb_thread",
+          "text": "BB thread"
+        },
+        "provider": "claude-code",
+        "providerName": "Claude Code",
+        "model": "claude-opus-5-5",
+        "modelName": "Opus 5.5",
+        "effort": "high",
+        "effortText": "high",
+        "accountLabel": "chosen by BB",
+        "accountBy": "bb",
+        "permissionText": "set in BB",
+        "limits": [],
+        "firstRoute": true,
+        "can": {
+          "seesLimit": "yes",
+          "saysReset": "yes",
+          "showsUsage": "sometimes",
+          "movesAway": "yes",
+          "takesOver": "yes",
+          "resumesOwnSession": "no",
+          "lanes": "yes"
+        },
+        "routeId": "primary"
+      },
+      "steps": [],
+      "skipped": [],
+      "triggers": {
+        "moves": [
+          {
+            "code": "usage_limit",
+            "text": "The provider reports that a usage limit is reached."
+          }
+        ],
+        "stays": [
+          {
+            "code": "reset_soon",
+            "text": "A limit that resets within 30 min: it waits for that reset."
+          },
+          {
+            "code": "reset_unknown",
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again. Then it tries again later if a step is only at a limit itself, and otherwise holds for a person."
+          },
+          {
+            "code": "provider_retry",
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry. A retry BB queued for later, with nothing else queued, is cancelled just before the move."
+          },
+          {
+            "code": "refusal",
+            "text": "A refusal, a policy block or an account restriction: that is not a limit, and it never moves anything."
+          },
+          {
+            "code": "unknown_error",
+            "text": "An error Looptender cannot classify: it never moves anything by itself. When trying again does not help, the loop asks a person, who may say that this one error was a limit."
+          }
+        ]
+      },
+      "return": {
+        "by": "person",
+        "text": "It stays where it moved until a person moves it back."
+      },
+      "lanes": {
+        "text": "How many lanes are working is unknown."
+      },
+      "historyState": "known",
+      "history": []
+    }
+  ]
+}

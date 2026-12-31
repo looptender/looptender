@@ -114,6 +114,7 @@ type Input struct {
 	ProgressTracked bool
 	RetrySilentFor  time.Duration
 	QueuedErrorFor  time.Duration
+	UndeliveredKept bool
 	SinceWake       time.Duration
 	StallAfter      time.Duration
 	MinWakeInterval time.Duration
@@ -148,6 +149,7 @@ type Input struct {
 	Backoff           time.Duration
 	BackoffKept       bool
 	NoResetWait       time.Duration
+	OnlyRetryQueued   bool
 
 	NetworkDown bool
 	HungTurn    bool
@@ -320,6 +322,9 @@ func ReplayIdleSpacing(r IdleReplay, first, max time.Duration, unchanged bool, n
 type Failover struct {
 	Eligible          bool
 	Available         bool
+	StepLater         bool
+	StepWaiting       bool
+	StepTryDue        bool
 	ResetIn           time.Duration
 	WaitIfResetWithin time.Duration
 }
@@ -356,6 +361,7 @@ type Decision struct {
 	Action              Action
 	Reason              string
 	LimitWait           LimitWait
+	StepWait            bool
 	ChildErrorWake      bool
 	LaneSettledWake     bool
 	UsageWarningWake    bool
@@ -738,10 +744,21 @@ func decideActive(in Input) Decision {
 
 func limitOutranksRetry(in Input) bool {
 	o, f := in.Obs, in.Failover
-	return o.State == Error && o.ErrorClass == ErrRateLimit && o.Queued == 0 && f.ResetIn > 0
+	return o.State == Error && o.ErrorClass == ErrRateLimit && (o.Queued == 0 || in.OnlyRetryQueued && QueuedRetryInTheWay(in)) && f.ResetIn > 0
 }
 
-const QueuedErrorHoldReason = "messages queued after error were not dispatched"
+const (
+	QueuedErrorHoldReason = "messages queued after error were not dispatched"
+	UndeliveredHoldAdvice = "one of them was never delivered: send or delete it in BB, or move the loop from Studio"
+)
+
+func queuedErrorHoldReason(in Input) string {
+	reason := QueuedErrorHoldReason + " for " + in.QueuedErrorFor.Truncate(time.Minute).String()
+	if in.UndeliveredKept {
+		reason += "; " + UndeliveredHoldAdvice
+	}
+	return reason
+}
 
 func SilentRetryPatience(stallAfter, minWakeInterval time.Duration, maxNudges int) time.Duration {
 	return addSat(stallAfter, mulSat(minWakeInterval, max(maxNudges, 1)))
@@ -822,12 +839,12 @@ func handoffReason(o Observation) string { return "error: " + string(o.ErrorClas
 
 func decideError(in Input) Decision {
 	o, f := in.Obs, in.Failover
-	if o.Queued > 0 {
+	if o.Queued > 0 && !(in.OnlyRetryQueued && QueuedRetryInTheWay(in)) {
 		if in.QueuedErrorFor > 0 && in.QueuedErrorFor >= SilentRetryPatience(in.StallAfter, in.MinWakeInterval, in.MaxNudges) {
 			if in.NetworkDown {
 				return none(NetworkDownReason)
 			}
-			return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: QueuedErrorHoldReason + " for " + in.QueuedErrorFor.Truncate(time.Minute).String()}
+			return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: queuedErrorHoldReason(in)}
 		}
 		return none("messages already queued after error")
 	}
@@ -877,6 +894,12 @@ func decideError(in Input) Decision {
 	}
 	if o.ErrorClass == ErrRateLimit && f.ResetIn > 0 {
 		return limitWait(WaitFailoverDisabled, "limit resets in "+f.ResetIn.Round(time.Minute).String()+"; failover disabled; waiting")
+	}
+	if o.ErrorClass == ErrRateLimit && f.Eligible && f.StepLater && !StoppedByTurnCap(o) && (f.StepWaiting || in.Reprompts >= in.MaxReprompts || o.ResetUnknown && in.Reprompts >= 1) {
+		if f.StepTryDue {
+			return Decision{Action: Reprompt, Reason: StepTryReason, StepWait: true}
+		}
+		return Decision{Action: None, Reason: StepLaterReason, LimitWait: WaitNoFallback, StepWait: true}
 	}
 	if o.ErrorClass == ErrRateLimit && o.ResetUnknown && in.Reprompts >= 1 {
 		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: UnknownResetHoldReason}
