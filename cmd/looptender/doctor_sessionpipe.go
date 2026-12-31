@@ -155,7 +155,11 @@ func doctorSessionpipeFile(r *doctorReport, id, path string) {
 }
 
 func sessionpipeFolderIsPrivate(path string) bool {
-	folder, err := os.Stat(filepath.Dir(path))
+	file, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	folder, err := os.Stat(filepath.Dir(file))
 	return err == nil && folder.IsDir() && folder.Mode().Perm()&0o077 == 0
 }
 
