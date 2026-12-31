@@ -4,6 +4,63 @@
 
 To name an account first, or for the steps from sign-in to a loop's order in one place, see [Add an account, a subscription or a model](accounts.md#add-an-account-a-subscription-or-a-model).
 
+## See what happens when a limit hits
+
+    looptender limits plan                 # every coordinator, short
+    looptender limits plan --loop NAME     # everything about one of them
+    looptender limits plan --json          # the same record for a program
+
+For each coordinator this says what it runs now and where, its fallbacks step
+by step, whether each step is ready, and the first thing to fix. It reads saved
+records only: it checks nothing with a provider, sends nothing and changes
+nothing. It works the same for BB threads, headless Claude Code and Codex,
+other agents, and a mix of them. `bb` does not need to be installed.
+
+- Only a usage limit the provider reports moves a coordinator, plus any other
+  error class you set. A refusal, a policy block or an account restriction
+  never does.
+- A held, paused or stopped coordinator does not move until a person resumes
+  it. Archived, switched-off and completed loops are counted, not listed; name
+  one with `--loop`.
+- "Same conversation" changes the model in the conversation it is in. A
+  headless step works in a session of its own, starting from a brief.
+- A session Looptender only watches cannot be moved, and the text says so.
+- What it says comes from the rules a check uses. A step is "ready" only when,
+  as far as is known now, it would take over: not when the last new conversation
+  was started less than an hour ago, its account is on hold, nobody approved its
+  spending, or nothing would move at all. Then the text says why: outside its working hours,
+  a person is in the session, a refusal is still open, its account is on hold,
+  its messages or budget are used up, its no-progress limit is reached, or its
+  checks have stopped.
+- It shows what is known now; the check at the limit decides, and the output
+  and its `basis` field say so. Only the check itself can tell these: whether
+  the step answers one more small request just before the move (if not, the next
+  step is tried), whether its repositories changed since the last check, whether
+  another loop is using that conversation, the network, and how busy the
+  computer is.
+- A check has a time budget, `loop.tick_timeout`. When it runs out before a step
+  has answered, the move waits for the next check, and a step whose request was
+  cut short is tried after the others.
+- A step paid by use also needs an agent whose turn can be capped and whose
+  spending can be read. The check finds that out when it starts the turn, and
+  does not use the step otherwise.
+- With no reset time and no step ready, a coordinator does not wait for the
+  reset. It is asked to go on again and then holds for a person. Grok Build
+  never gives one.
+- When [subscription switching](accounts.md) is on for the sign-in it uses,
+  another Claude subscription with room is used first, and the text says so.
+- A step that is what the coordinator already runs, is switched off, or shares
+  a usage limit with it is listed as not used, with the reason.
+- Usage that was not read is "unknown". When several limits are known, the one
+  closest to stopping the coordinator is marked.
+
+`--private` adds project names, step ids, account handles and hold notes to the
+output. The JSON shape is in
+[`limits-plan-v1.schema.json`](schemas/limits-plan-v1.schema.json).
+
+The record shows whether a loop is a coordinator (`role`). That is shown only,
+and never decides what a loop does at a limit.
+
 ## Add a fallback with guided setup
 
 Released in v0.2.0; v0.1.5 does not include this command. For an existing loop:
