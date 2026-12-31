@@ -238,6 +238,7 @@ holds every loop, as the provider file does.
    reviews, the notice. Docs: [Studio API](../studio-api.md), accounts.
 4. **Capture and extend.** One real answer from an account whose plan does not
    include the product (question 8), kept as a fixture with its provenance.
+   [How it could be captured](refusal-capture.md).
    The closed list grows only if a field tells the case apart; if none does,
    the page says so and question 3 remains the way.
 
