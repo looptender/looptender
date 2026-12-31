@@ -87,7 +87,7 @@ func readTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver) Tu
 		return Turn{}
 	}
 	observe := h.Observe
-	if l.MoveSettings != "" {
+	if l.MoveLogin != "" {
 		observe = h.ObserveForLaneMoves
 	}
 	obs, err := observe(ctx)
@@ -102,7 +102,7 @@ func readTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver) Tu
 		return Turn{Read: true, Clean: true, EndedAt: ended}
 	case decide.Error:
 		turn := Turn{Read: true, Class: obs.ErrorClass, EndedAt: ended}
-		if l.MoveSettings != "" && obs.ErrorClass == decide.ErrRateLimit && !obs.SessionLost && !obs.DeferredInteraction {
+		if l.MoveLogin != "" && obs.ErrorClass == decide.ErrRateLimit && !obs.SessionLost && !obs.DeferredInteraction {
 			session, _ := runner.Dir(TurnDir(stateDir, l.ID)).InspectSession()
 			if l.SessionID != "" && session != l.SessionID {
 				return turn
@@ -225,11 +225,16 @@ func (s Summary) IDs() []string {
 }
 
 func Settle(ctx context.Context, stateDir string, resolve Resolver, now time.Time, write bool) (Summary, error) {
+	return SettleWithLimitEvidence(ctx, stateDir, resolve, now, write, false)
+}
+
+func SettleWithLimitEvidence(ctx context.Context, stateDir string, resolve Resolver, now time.Time, write, collect bool) (Summary, error) {
 	f, exists, err := Load(stateDir)
 	if err != nil || !exists {
 		return Summary{Exists: exists}, err
 	}
 	type read struct {
+		login                          string
 		moves                          int
 		limit                          *Limit
 		state, outcome, class, session string
@@ -240,11 +245,16 @@ func Settle(ctx context.Context, stateDir string, resolve Resolver, now time.Tim
 		if l.State != Running {
 			continue
 		}
+		if collect && l.MoveSettings == "" && (l.SessionHome == SessionHomeDefault || l.SessionHome == SessionHomeRoute) {
+			if a, ok := resolve(l.Route); ok && a.Adapter == l.Adapter {
+				l.MoveLogin = MoveLogin(a)
+			}
+		}
 		turn := readTurn(ctx, stateDir, l, resolve)
 		state, outcome, class := Classify(turn, readHandoff(stateDir, l.ID))
 		if state != Running {
 			session, _ := runner.Dir(TurnDir(stateDir, l.ID)).InspectSession()
-			reads[l.ID] = read{len(l.Moves), turn.Limit, state, outcome, class, session, SettledTime(turn.EndedAt, l.lastStart(), now)}
+			reads[l.ID] = read{l.MoveLogin, len(l.Moves), turn.Limit, state, outcome, class, session, SettledTime(turn.EndedAt, l.lastStart(), now)}
 		}
 	}
 	apply := func(f *File) bool {
@@ -255,6 +265,10 @@ func Settle(ctx context.Context, stateDir string, resolve Resolver, now time.Tim
 				continue
 			}
 			at := r.at
+			if r.limit != nil && f.Lanes[i].MoveSettings == "" {
+				r.limit.Final = true
+				f.Lanes[i].MoveLogin = r.login
+			}
 			f.Lanes[i].Limit = r.limit
 			f.Lanes[i].State, f.Lanes[i].Outcome, f.Lanes[i].ErrorClass, f.Lanes[i].SettledAt = r.state, r.outcome, r.class, &at
 			if r.session != "" {
