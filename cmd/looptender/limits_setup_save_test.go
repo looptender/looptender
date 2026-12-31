@@ -63,7 +63,7 @@ func TestLimitsSetupSavesASharedListOnlyForAllOfThem(t *testing.T) {
 		}
 	}
 	w = newLimitsTestWorld(t, limitsTestDefault)
-	limitsTestSharing(t, w, strings.Replace(limitsTestClaudeHeadless, "acceptEdits", "bypassPermissions", 1))
+	limitsTestSharing(t, w, limitsTestClaudeHeadless+"    max_budget_usd: 5\n")
 	for _, c := range limitsMustReview(t, w.setup(limitsSetupRequest{Loops: []string{w.key("example-one"), w.key("example-two")}, Steps: steps}, "claude")).loops {
 		if c.Change != limitsRefused || !strings.Contains(c.Text, "would not come out the same") {
 			t.Fatalf("%s = %s %s", c.Title, c.Change, c.Text)

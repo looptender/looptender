@@ -318,6 +318,9 @@ func (s *limitsSetup) loop(entry registry.Entry) *limitsLoopChange {
 			return c.refuse(err.Error())
 		}
 		list = fb.Candidates
+		if text := c.defaultAllowsMore(list); text != "" {
+			return c.refuse(text)
+		}
 	} else {
 		built, err := s.candidates(c)
 		if err != nil {
@@ -422,20 +425,26 @@ func (s *limitsSetup) candidates(c *limitsLoopChange) ([]config.Candidate, error
 			}
 			return !used[x.ID] && limitsKind(x.Agent, l.Agent) == kind && x.Provider == step.Provider && strings.EqualFold(x.Model(), step.Model) && limitsOnAccount(x.Account, step, account, l.Account)
 		})
-		mode := ""
+		mode, lanes := "", ""
+		var old *config.Candidate
+		if at >= 0 {
+			old = &existing[at]
+		}
 		if at >= 0 && kind == limitsKindHeadless && step.Permission == "" && limitsPermissionWord(existing[at].Agent) == "" {
 			c.own = append(c.own, fmt.Sprintf("Step %d keeps its own permission settings. Choose a permission to change them.", i+1))
-		} else if mode, err = s.stepPermission(c, step, kind); err != nil {
+		} else if mode, lanes, err = s.stepPermission(c, i+1, step, kind, old); err != nil {
 			return nil, fail(err)
 		}
-		agent, err := s.agent(c.cfg, step, kind, account, mode)
+		agent, err := s.agent(c.cfg, step, kind, account, mode, lanes)
 		if err != nil {
 			return nil, fail(err)
 		}
 		next := config.Candidate{Agent: agent}
+		if agent.BB != nil && kind == limitsKindNew && agent.BB.ReplacesChildren() && lanes != mode {
+			c.own = append(c.own, fmt.Sprintf("Step %d gives lanes at most %s, as in the list it had.", i+1, limitsPermissionSaid[lanes]))
+		}
 		if at >= 0 {
-			old := existing[at]
-			next = limitsKeepStep(old, agent, step, step.Account != "", mode)
+			next = limitsKeepStep(existing[at], agent, step, step.Account != "", mode)
 		} else {
 			next.ID = limitsFreeID(c.cfg, ids, fallbackAddSlug(firstNonEmptyText(limitsModelName(step.Model), step.Model)))
 			next.Group = limitsStepGroup(l, step, kind, account, groups)
@@ -460,6 +469,33 @@ func (s *limitsSetup) candidates(c *limitsLoopChange) ([]config.Candidate, error
 	}
 	limitsSwitchInPlace(l, list)
 	return list, nil
+}
+
+func (c *limitsLoopChange) defaultAllowsMore(list []config.Candidate) string {
+	l := c.cfg.Loop
+	if l.FollowsStandard() || len(c.candidates()) == 0 {
+		return ""
+	}
+	for i, x := range list {
+		if limitsKind(x.Agent, l.Agent) == limitsKindSame {
+			continue
+		}
+		old := slices.DeleteFunc(slices.Clone(c.candidates()), func(o config.Candidate) bool {
+			return limitsKind(o.Agent, l.Agent) != limitsKind(x.Agent, l.Agent) || o.Provider != x.Provider || !strings.EqualFold(o.Model(), x.Model())
+		})
+		if len(old) == 0 {
+			old = c.candidates()
+		}
+		had := limitsHad(l, old)
+		word := limitsPermissionWord(x.Agent)
+		if had.unread || word == "" && had.step != "" {
+			return fmt.Sprintf("Step %d of the default list has a permission that cannot be compared with its own list. Give it these steps as a list of its own, and choose the permission there.", i+1)
+		}
+		if had.step != "" && config.PermissionRank(word) > config.PermissionRank(had.step) {
+			return fmt.Sprintf("Step %d of the default list has more permission than its own list allowed: %s. Give it these steps as a list of its own, and choose the permission there.", i+1, limitsPermissionText(x.Agent))
+		}
+	}
+	return ""
 }
 
 func limitsOnAccount(have string, step limitsSetupStep, account *accounts.Entry, own string) bool {
@@ -593,7 +629,7 @@ func limitsSwitchInPlace(l config.Loop, list []config.Candidate) {
 	}
 }
 
-func (s *limitsSetup) agent(cfg *config.Config, step limitsSetupStep, kind string, account *accounts.Entry, mode string) (config.Agent, error) {
+func (s *limitsSetup) agent(cfg *config.Config, step limitsSetupStep, kind string, account *accounts.Entry, mode, laneMode string) (config.Agent, error) {
 	if kind == limitsKindHeadless {
 		return s.headlessAgent(cfg, step, account, mode)
 	}
@@ -609,7 +645,7 @@ func (s *limitsSetup) agent(cfg *config.Config, step limitsSetupStep, kind strin
 	if kind == limitsKindSame {
 		a.BB.Thread = l.BB.Thread
 	} else {
-		a.BB.NewThread, a.BB.PermissionMode, a.BB.ChildPermissionMode = true, mode, mode
+		a.BB.NewThread, a.BB.PermissionMode, a.BB.ChildPermissionMode = true, mode, laneMode
 		switch lanes := step.Lanes; {
 		case lanes != nil && lanes.Keep:
 			replace := false
