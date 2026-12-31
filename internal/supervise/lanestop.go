@@ -187,7 +187,6 @@ walk:
 				if rec.ListingTries+1 >= state.LaneStopListingTries {
 					rec.ListingsUnread++
 				}
-				continue
 			}
 			rec.NotChecked += notChecked
 			if notChecked > 0 {
@@ -417,7 +416,7 @@ func (t *tick) reportLaneStop(rec *state.LaneStop) {
 			text += fmt.Sprintf("; %d queued retry(s) were not cancelled", rec.QueuedNotCancelled)
 		}
 		if rec.ListingsUnread > 0 {
-			text += fmt.Sprintf("; %d listing(s) could not be read in %d checks, so nothing below them was checked", rec.ListingsUnread, state.LaneStopListingTries)
+			text += fmt.Sprintf("; %d listing(s) could not be read in full in %d checks, so not every lane below them was checked", rec.ListingsUnread, state.LaneStopListingTries)
 		}
 	}
 	lanes := map[string]any{"outcome": rec.Outcome, "stopped": rec.Stopped, "alreadyIdle": rec.AlreadyIdle, "otherLoop": rec.OtherLoop,

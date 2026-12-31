@@ -67,3 +67,34 @@ func TestScenarioStopLanesNow(t *testing.T) {
 		}
 	}
 }
+
+func TestScenarioStopReachesAnOldWorkingLaneBehindTwoHundredNewerOnes(t *testing.T) {
+	t.Parallel()
+	w := NewWorld(t, scenarioStart)
+	w.Init("await_user", "complete", "stop")
+	primary := w.Thread(primaryThread)
+	w.Control("enable")
+	w.Advance(time.Minute)
+	s := w.Tick()
+	w.Check(s, "first wake", action(s, "wake"))
+
+	primary.Child(laneActive).StartTurn()
+	rows := []map[string]any{}
+	for i := 0; i < 205; i++ {
+		id := fmt.Sprintf("thr_example_rest_%03d", i)
+		w.writeJSON(id+".show", map[string]any{"thread": map[string]any{"id": id, "parentThreadId": primaryThread, "status": "idle"}})
+		rows = append(rows, map[string]any{"id": id, "status": "idle", "queuedWork": "none", "visibility": "hidden"})
+	}
+	rows = append(rows, map[string]any{"id": laneActive, "status": "active", "queuedWork": "none", "visibility": "hidden"})
+	w.writeJSON(primaryThread+".children", rows)
+
+	w.Advance(time.Minute)
+	s = w.Control("stop", "--lanes", "--immediately")
+	w.Check(s, "the command carried out the stop", all(exit(s, 0), nothingSent(s), reported(s, "keepgoing.stop")))
+	if got := strings.Join(stopsIn(s), ","); got != primaryThread+","+laneActive {
+		w.Failf(s, "stopped %s", got)
+	}
+	if !strings.Contains(s.Result.Stdout, "lanes: 1 stopped, 49 already idle, 0 left to another loop, 0 failed, at least 156 not checked") {
+		w.Failf(s, "output:\n%s", s.Result.Stdout)
+	}
+}

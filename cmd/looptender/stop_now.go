@@ -191,7 +191,7 @@ func describeLaneStop(l state.LaneStop) string {
 		s += fmt.Sprintf("; %d queued retry(s) not cancelled", l.QueuedNotCancelled)
 	}
 	if l.ListingsUnread > 0 {
-		s += fmt.Sprintf("; %d listing(s) could not be read, so nothing below them was checked", l.ListingsUnread)
+		s += fmt.Sprintf("; %d listing(s) could not be read in full, so not every lane below them was checked", l.ListingsUnread)
 	}
 	if l.NotStarted > 0 {
 		s += fmt.Sprintf("; %d not started: %d queued message(s) kept; BB may run them", l.NotStarted, l.QueuedKept)

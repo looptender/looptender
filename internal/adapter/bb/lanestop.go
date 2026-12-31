@@ -5,28 +5,72 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
+	"strconv"
 
 	"github.com/looptender/looptender/internal/adapter"
 )
 
 func (a *Adapter) LaneRoot() string { return a.cfg.Thread }
 
-const laneListMax = 200
+const (
+	laneListPage = 200
+	laneListMax  = 5000
+)
+
+type listedLane struct {
+	ID         string  `json:"id"`
+	Status     string  `json:"status"`
+	QueuedWork *string `json:"queuedWork"`
+}
+
+func (l listedLane) stopOrder() int {
+	resting := l.Status == "idle" || l.Status == "stopping" || l.Status == "error" && l.QueuedWork != nil
+	switch {
+	case l.Status == "error" && l.QueuedWork != nil && *l.QueuedWork != "none":
+		return 0
+	case l.Status == "pending" || resting && l.QueuedWork != nil && *l.QueuedWork != "none":
+		return 1
+	case resting:
+		return 2
+	}
+	return 0
+}
+
+func (a *Adapter) listLanes(ctx context.Context, parent string, extra ...string) ([]listedLane, error) {
+	args := append([]string{"thread", "list", "--parent-thread", parent, "--include-hidden"}, extra...)
+	out, err := a.run(ctx, "", append(args, "--json")...)
+	if err != nil || ctx.Err() != nil {
+		return nil, laneError(out, err, ctx)
+	}
+	var listed []listedLane
+	if json.Unmarshal(out, &listed) != nil || listed == nil || len(listed) > laneListMax {
+		return nil, &adapter.LaneStopError{Class: "listing_unreadable", Err: errors.New("bb thread list: not a bounded array")}
+	}
+	return listed, nil
+}
 
 func (a *Adapter) LaneChildren(ctx context.Context, parent string, max int) ([]adapter.LaneInfo, int, error) {
 	if !childIDPattern.MatchString(parent) {
 		return nil, 0, errors.New("bb: not a thread ID")
 	}
-	out, err := a.run(ctx, "", "thread", "list", "--parent-thread", parent, "--include-hidden", "--json")
-	if err != nil || ctx.Err() != nil {
-		return nil, 0, laneError(out, err, ctx)
+	listed, err := a.listLanes(ctx, parent)
+	if err != nil {
+		return nil, 0, err
 	}
-	var listed []struct {
-		ID string `json:"id"`
+	var partial error
+	if len(listed) == laneListPage {
+		all, err := a.listLanes(ctx, parent, "--limit", strconv.Itoa(laneListMax))
+		switch {
+		case err != nil:
+			partial = err
+		case len(all) == laneListMax:
+			listed, partial = all, &adapter.LaneStopError{Class: "listing_unreadable", Err: errors.New("bb thread list: more lanes than one listing holds")}
+		default:
+			listed = all
+		}
 	}
-	if json.Unmarshal(out, &listed) != nil || listed == nil || len(listed) > laneListMax {
-		return nil, 0, &adapter.LaneStopError{Class: "listing_unreadable", Err: errors.New("bb thread list: not a bounded array")}
-	}
+	slices.SortStableFunc(listed, func(x, y listedLane) int { return x.stopOrder() - y.stopOrder() })
 	var kids []adapter.LaneInfo
 	seen, notChecked := map[string]bool{}, 0
 	for _, l := range listed {
@@ -43,7 +87,7 @@ func (a *Adapter) LaneChildren(ctx context.Context, parent string, max int) ([]a
 			kids = append(kids, info)
 		}
 	}
-	return kids, notChecked, nil
+	return kids, notChecked, partial
 }
 
 func (a *Adapter) showLane(ctx context.Context, id, parent string) (info adapter.LaneInfo, gone bool) {

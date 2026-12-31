@@ -153,7 +153,7 @@ func run(world string, args []string) int {
 		return emit(world, arg(args, 2)+".show", `{"thread":{"status":"idle"}}`)
 	case "list":
 		if p := flagValue(args, "--parent-thread"); p != "" {
-			return emit(world, p+".children", `[]`)
+			return listChildren(world, p, flagValue(args, "--limit"))
 		}
 		return emit(world, "place.list", `[]`)
 	case "interactions":
@@ -206,6 +206,24 @@ func killDue(path string) bool {
 	}
 	os.WriteFile(path, []byte(strconv.Itoa(n-1)), 0o600)
 	return false
+}
+
+func listChildren(world, parent, limit string) int {
+	var listed []json.RawMessage
+	readJSON(filepath.Join(world, parent+".children"), &listed)
+	page := 200
+	if n, err := strconv.Atoi(limit); err == nil {
+		page = n
+	}
+	if len(listed) <= page {
+		return emit(world, parent+".children", `[]`)
+	}
+	out, err := json.Marshal(listed[:page])
+	if err != nil {
+		return 1
+	}
+	fmt.Println(string(out))
+	return 0
 }
 
 func moveChild(world, child, parent string) int {
