@@ -760,14 +760,14 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     person-only. `prepare` is refused when the core runs inside a BB thread or
     a supervised session, and so is `confirm` when turning on. `prepare` lists
     what changes and changes nothing: turning on first installs or repairs the
-    router service when it is missing, broken, does not answer or runs a
+    router service when it is missing, broken, set up without TLS, does not answer or runs a
     replaced binary (naming install or repair, the executable, the loopback
     address and the accounts catalog), then points the Claude Code settings at
     the local router; turning off points them back at the provider's own
     address and leaves the service installed. `prepare` is refused when
     switching is already in that state, cannot be turned on, the recorded
-    service has its own upstream or TLS setting, or the core is a build inside
-    a Git checkout or Go's build cache. `confirm` asks for a review again when
+    service has its own upstream, the port is held by another program, or the
+    core is a build inside a Git checkout or Go's build cache. `confirm` asks for a review again when
     any value it would act on changed since `prepare`: the subscriptions, their
     order, the settings file, install or repair, the executable, the port or
     the catalog. A setup that fails or does not answer is taken down again, and
