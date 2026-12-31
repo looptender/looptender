@@ -196,6 +196,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	if err != nil {
 		return Lane{}, err
 	}
+	task := prompt
 	prompt = withAgreement(prompt, r.Agreement)
 	prompt += HandoffInstructions(r.ID)
 	laneDir := LaneDir(r.StateDir, r.ID)
@@ -216,7 +217,8 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	}
 	lane.SessionHome = SessionHomeOf(r.Agent, getenv)
 	lane.MoveLogin = loginOf(agent, getenv)
-	if lane.MoveLogin != "" && r.MoveRoutes.MovesNativeLanes() {
+	lane.ProviderRule = grantProviderSteps(r, lane, agent, task, getenv)
+	if lane.MoveLogin != "" && (lane.ProviderRule != nil || r.MoveRoutes.MovesNativeLanes()) {
 		lane.MoveSettings = settingsAtSpawn(agent, getenv)
 	}
 	err = update(r.StateDir, func(f *File) (bool, error) {
@@ -228,6 +230,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 		}
 		if f.LaneGit && f.Enabled {
 			lane.MoveSettings = ""
+			lane.ProviderRule = nil
 			nonce, err := newNonce(d)
 			if err != nil {
 				return false, fmt.Errorf("native lanes: the lane's permission profile: %w", err)

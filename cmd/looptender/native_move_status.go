@@ -32,6 +32,13 @@ func writeNativeMoveStatus(w io.Writer, cfg *config.Config) {
 		return
 	}
 	fmt.Fprintln(w, "lane limits:", nativeLimitReview(cfg))
+	if cfg.FallbackSet != nil {
+		for _, c := range cfg.FallbackSet.Candidates {
+			if c.Lanes == config.LanesNewProvider {
+				fmt.Fprintf(w, "  %s  %s\n", c.ID, providerLaneReview(cfg.Loop, c, ""))
+			}
+		}
+	}
 	for _, l := range f.Lanes {
 		writeNativeMoves(w, cfg, l)
 	}

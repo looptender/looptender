@@ -40,6 +40,12 @@ func (t tick) nativeLaneStep(l nativelane.Lane, observedTarget string, coordinat
 			limited = append(limited, current.Model())
 		}
 	}
+	return t.chooseLaneStep(l, from, func(c config.Candidate) bool {
+		return slices.ContainsFunc(limited, func(model string) bool { return decide.SameModel(c.Model(), model) })
+	})
+}
+
+func (t tick) chooseLaneStep(l nativelane.Lane, from config.Agent, blocked func(config.Candidate) bool) (config.Candidate, bool) {
 	fb := *t.fb
 	fb.Candidates = slices.Clone(fb.Candidates)
 	after := l.Route == state.Primary
@@ -52,7 +58,7 @@ func (t tick) nativeLaneStep(l nativelane.Lane, observedTarget string, coordinat
 			after = true
 			continue
 		}
-		if !after || l.Tried(c.ID) || decide.SameModel(c.Model(), from.Model()) || slices.ContainsFunc(limited, func(model string) bool { return decide.SameModel(c.Model(), model) }) {
+		if !after || l.Tried(c.ID) || decide.SameModel(c.Model(), from.Model()) || blocked(*c) {
 			c.Disabled = true
 		}
 	}

@@ -1119,6 +1119,8 @@ func limitsStepLanes(l config.Loop, c config.Candidate, kind, now string, life, 
 		off = lanesMoveOff(l, c)
 	}
 	switch {
+	case kind == limitsKindHeadless && c.Lanes == config.LanesNewProvider:
+		return limitPlanStepLanes{What: "stay", Text: providerLaneReview(l, c, "")}
 	case kind == limitsKindHeadless && !c.Disabled && c.Lanes == config.LanesSame:
 		return limitPlanStepLanes{What: "stay", Text: nativeStepReview(l.Errors.FailoverOn)}
 	case off != "":

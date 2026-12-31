@@ -129,7 +129,7 @@ review. You can also [ask for it in your own words](ask.md#setting-fallbacks-by-
   coordinator moves to another provider in a new conversation, lanes the limit
   stopped continue in new lanes, on the step's model or the one you give, and
   come on top of the new conversations; on the same provider they move under it
-  as they are. At a headless step lanes are not moved. The review says which,
+  as they are. Headless steps have [separate lane settings](#move-lanes-at-a-limit-too). The review says which,
   with the counts.
 - Coordinators whose files name the same list are changed together or not at
   all: choose all of them.
@@ -691,6 +691,12 @@ For [Looptender lanes](native-lanes.md#moving-at-a-usage-limit), put
 `lanes: same` beside `adapter: claude` or `adapter: codex` on a fallback
 candidate or beside `enter: headless` on a standard route. Only a step on
 the same configured login and agent can resume the session.
+
+A person can put `lanes: new-provider` on a headless Claude Code or
+Codex step in a coordinator's own fallback file. This is a separate rule
+for [a new session on the other provider](native-lanes.md#reviewing-a-provider-change).
+It is off by default. This build records the rule and starts no new
+session for it.
 
 The following rules cover BB lanes.
 

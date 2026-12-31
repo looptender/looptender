@@ -903,6 +903,35 @@ window is still unclear, the result becomes final and the coordinator
 gets the ordinary finished-lane notice. Older builds refuse version 5
 while the lane file contains this reading history.
 
+### Reviewing a provider change
+
+Unreleased. **This build records the rule but cannot start the new session.**
+A person can choose `lanes: new-provider` for a headless step on the other
+provider in a loop's own fallback list. With `limits set`, add
+`lanes=new-provider` to that step, for example
+`--step codex:gpt-5.3-codex:medium,permission=accept-edits,lanes=new-provider`.
+Review the whole list because the command replaces it. Use `lanes=stay`
+to take the rule off a step. The default list and BB settings do not
+offer this rule. A BB thread or supervised session cannot use
+`limits set` to grant it.
+
+Approval covers future tasks without another prompt per task. The new
+session would receive the original task and read unfinished work in the
+same worktree. No transcript would be sent. Check the destination account,
+model, effort, permission, folders and caps in the review. Its own account
+settings can also allow tools, network access and writable folders.
+Looptender adds only the worktree and handoff folder. Codex also has
+temporary folders. Each move would use one running slot and one daily
+start, at most five moves in a check and each step once per lane.
+
+The decision uses the lower permission of the lane and the destination,
+with the same comparison as the coordinator. Settings that cannot be
+compared hold. The destination uses the effort chosen for that step,
+subject to the loop's lane rules and the current ceiling. A metered
+route, a provider endpoint override or a Codex lane with its own
+permission profile rules out the move. A change of account on the same
+provider is outside this rule. Earlier lanes without a saved rule hold.
+
 <a id="records-unreleased"></a>
 
 ## Records

@@ -175,6 +175,24 @@ reader rejects unknown fields and checks the version against the contents,
 so it refuses version 4 on read and cannot rewrite it. The separate
 installed state format stays at 18. See [rollback](../native-lanes.md#enable-with-caps).
 
+### A lane rule for another provider
+
+Version 6 of the lane file adds `providerRule` only for lanes with a
+qualifying destination at spawn. The version 5 reader refuses the new
+fields and the version. The adoption format is separate. A rule holds
+the digest of the original task, its length before trailing line feeds,
+their count and a settings digest per approved step. The task is the
+prefix of the saved prompt before the working agreement and handoff
+instructions. Restoring its trailing line feeds and checking the digest
+lets the decision reject changed tasks without saving a second copy.
+The rule contains no transcript or credential.
+
+The decision uses the current list and checks a step against its saved
+digest. It checks the source session and finished turn again, verifies
+the original task and proposes a pending step tied to that session and
+turn. A pending step for another provider cannot authorize a resume.
+No check in this build commits that proposal or launches a new session.
+
 ### Assignment model
 
 The lane writes the same handoff document as any other lane

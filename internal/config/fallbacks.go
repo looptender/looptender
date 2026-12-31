@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -186,11 +187,14 @@ func (f *Fallbacks) Validate() error {
 			add("%sid %q is repeated", where, c.ID)
 		}
 		seen[c.ID] = true
-		if !validLanes(c.Lanes) || c.Lanes != "" && c.Adapter != "claude" && c.Adapter != "codex" {
-			add("%slanes must be stay or same on a headless Claude Code or Codex step", where)
+		if !validLanes(c.Lanes) && c.Lanes != LanesNewProvider || c.Lanes != "" && c.Adapter != "claude" && c.Adapter != "codex" {
+			add("%slanes must be stay, same or new-provider on a headless Claude Code or Codex step", where)
 		}
-		if c.Lanes == LanesSame && (c.Model() == "" || c.BillingBasis().API()) {
-			add("%slanes: same needs a subscription model", where)
+		if c.Lanes == LanesNewProvider && (c.Effort() == "" || !c.EffortReadable() || !slices.Contains(RouteEfforts(c.Provider), c.Effort())) {
+			add("%slanes: new-provider needs the step's own effort", where)
+		}
+		if (c.Lanes == LanesSame || c.Lanes == LanesNewProvider) && (c.Model() == "" || c.BillingBasis().API()) {
+			add("%slanes: %s needs a subscription model", where, c.Lanes)
 		}
 		if c.Provider == "" {
 			add("%sprovider is required (for example claude-code or codex); redundancy counts by it", where)

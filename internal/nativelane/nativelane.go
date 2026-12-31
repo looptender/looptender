@@ -16,11 +16,12 @@ import (
 )
 
 const (
-	Version                = 1
-	VersionWithProvider    = 2
-	VersionWithLaneGit     = 3
-	VersionWithMoves       = 4
-	VersionWithClaudeScope = 5
+	Version                 = 1
+	VersionWithProvider     = 2
+	VersionWithLaneGit      = 3
+	VersionWithMoves        = 4
+	VersionWithClaudeScope  = 5
+	VersionWithProviderRule = 6
 )
 
 const (
@@ -67,31 +68,32 @@ func (f File) HasReservedLane() bool {
 }
 
 type Lane struct {
-	MoveLogin      string       `json:"moveLogin,omitempty"`
-	PendingMove    *PendingMove `json:"pendingMove,omitempty"`
-	MoveSettings   string       `json:"moveSettings,omitempty"`
-	Limit          *Limit       `json:"limit,omitempty"`
-	Moves          []Move       `json:"moves,omitempty"`
-	ID             string       `json:"id"`
-	Loop           string       `json:"loop"`
-	Route          string       `json:"route"`
-	Adapter        string       `json:"adapter"`
-	Backend        string       `json:"backend"`
-	Repo           string       `json:"repo"`
-	Base           string       `json:"base"`
-	Branch         string       `json:"branch"`
-	Worktree       string       `json:"worktree"`
-	SpawnedAt      time.Time    `json:"spawnedAt"`
-	State          string       `json:"state"`
-	Outcome        string       `json:"outcome,omitempty"`
-	ErrorClass     string       `json:"errorClass,omitempty"`
-	SettledAt      *time.Time   `json:"settledAt,omitempty"`
-	AnnouncedAt    *time.Time   `json:"announcedAt,omitempty"`
-	NoticeAttempts int          `json:"noticeAttempts,omitempty"`
-	SessionID      string       `json:"sessionId,omitempty"`
-	SessionHome    string       `json:"sessionHome,omitempty"`
-	ProfileNonce   string       `json:"profileNonce,omitempty"`
-	ProfileNetwork bool         `json:"profileNetwork,omitempty"`
+	ProviderRule   *ProviderRule `json:"providerRule,omitempty"`
+	MoveLogin      string        `json:"moveLogin,omitempty"`
+	PendingMove    *PendingMove  `json:"pendingMove,omitempty"`
+	MoveSettings   string        `json:"moveSettings,omitempty"`
+	Limit          *Limit        `json:"limit,omitempty"`
+	Moves          []Move        `json:"moves,omitempty"`
+	ID             string        `json:"id"`
+	Loop           string        `json:"loop"`
+	Route          string        `json:"route"`
+	Adapter        string        `json:"adapter"`
+	Backend        string        `json:"backend"`
+	Repo           string        `json:"repo"`
+	Base           string        `json:"base"`
+	Branch         string        `json:"branch"`
+	Worktree       string        `json:"worktree"`
+	SpawnedAt      time.Time     `json:"spawnedAt"`
+	State          string        `json:"state"`
+	Outcome        string        `json:"outcome,omitempty"`
+	ErrorClass     string        `json:"errorClass,omitempty"`
+	SettledAt      *time.Time    `json:"settledAt,omitempty"`
+	AnnouncedAt    *time.Time    `json:"announcedAt,omitempty"`
+	NoticeAttempts int           `json:"noticeAttempts,omitempty"`
+	SessionID      string        `json:"sessionId,omitempty"`
+	SessionHome    string        `json:"sessionHome,omitempty"`
+	ProfileNonce   string        `json:"profileNonce,omitempty"`
+	ProfileNetwork bool          `json:"profileNetwork,omitempty"`
 }
 
 func (l Lane) LaneRepository() bool { return l.ProfileNonce != "" }
@@ -121,6 +123,11 @@ func (f File) Provider() string {
 }
 
 func (f File) recordVersion() int {
+	for _, l := range f.Lanes {
+		if l.ProviderRule != nil {
+			return VersionWithProviderRule
+		}
+	}
 	for _, l := range f.Lanes {
 		if l.Limit != nil && l.Limit.Scope != "" {
 			return VersionWithClaudeScope

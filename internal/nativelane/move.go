@@ -17,9 +17,10 @@ import (
 const MaxMovesPerCheck = 5
 
 type PendingMove struct {
-	Turn     time.Time `json:"turn"`
-	To       string    `json:"to"`
-	Settings string    `json:"settings"`
+	FromSession string    `json:"fromSession,omitempty"`
+	Turn        time.Time `json:"turn"`
+	To          string    `json:"to"`
+	Settings    string    `json:"settings"`
 }
 
 type Limit struct {
@@ -56,6 +57,9 @@ func (l Lane) lastStart() time.Time {
 }
 
 func (l Lane) validMoves() bool {
+	if !l.validProviderRule() {
+		return false
+	}
 	if l.MoveLogin != "" || l.MoveSettings != "" {
 		login, err := hex.DecodeString(l.MoveLogin)
 		if err != nil || len(login) != sha256.Size {
@@ -63,7 +67,7 @@ func (l Lane) validMoves() bool {
 		}
 	}
 	if l.Limit != nil && l.Limit.Scope != "" {
-		if l.Adapter != "claude" || l.MoveSettings == "" || l.Limit.Model == "" || !l.Limit.AllModels || len(l.Limit.Families) != 0 || l.Limit.Scope != ScopePending && l.Limit.Scope != ScopeRetry && l.Limit.Scope != ScopeSpent || l.Limit.Scope == ScopePending && l.PendingMove != nil {
+		if l.Adapter != "claude" || l.MoveSettings == "" || l.Limit.Model == "" || !l.Limit.AllModels || len(l.Limit.Families) != 0 || l.Limit.Scope != ScopePending && l.Limit.Scope != ScopeRetry && l.Limit.Scope != ScopeSpent || l.Limit.Scope == ScopePending && l.PendingMove != nil && l.PendingMove.FromSession == "" {
 			return false
 		}
 	}
@@ -131,11 +135,15 @@ func (l Lane) Tried(route string) bool {
 }
 
 func (f File) CanMove(l Lane, now time.Time, moved int) bool {
+	return f.canMove(l, now, moved, false)
+}
+
+func (f File) canMove(l Lane, now time.Time, moved int, otherProvider bool) bool {
 	if !f.Enabled || ValidCaps(f.MaxActive, f.MaxPerDay) != nil || moved < 0 || moved >= MaxMovesPerCheck || ActiveOrUnknown(f) >= f.MaxActive || SpawnedSince(f, now.Add(-24*time.Hour)) >= f.MaxPerDay {
 		return false
 	}
 	return l.validMoves() && l.Backend == BackendHeadless && l.State == Errored && l.ErrorClass == string(decide.ErrRateLimit) &&
-		l.Limit != nil && !l.Limit.Final && !l.Limit.AllModels && (l.Limit.ResetsAt == nil || l.Limit.ResetsAt.After(now)) &&
+		l.Limit != nil && !l.Limit.Final && (otherProvider || !l.Limit.AllModels) && (l.Limit.ResetsAt == nil || l.Limit.ResetsAt.After(now)) &&
 		l.SettledAt != nil && !l.SettledAt.After(now) && l.AnnouncedAt == nil && l.NoticeAttempts == 0 &&
 		l.MoveSettings != "" && !l.LaneRepository() && sessionIDPattern.MatchString(l.SessionID) &&
 		(l.SessionHome == SessionHomeDefault || l.SessionHome == SessionHomeRoute)
@@ -148,6 +156,9 @@ type MovePlan struct {
 }
 
 func (f File) PlanMove(l Lane, from config.Agent, to Request, setting string, now time.Time, moved int) (MovePlan, bool) {
+	if l.ProviderRule != nil && !l.ProviderRule.SameLogin || l.PendingMove != nil && l.PendingMove.FromSession != "" {
+		return MovePlan{}, false
+	}
 	fromUsage := l.Limit != nil && l.Limit.Scope != ""
 	l = to.ClaudeScope.Apply(l, now)
 	if l.Limit != nil && l.Limit.Model != "" && from.Model() != l.Limit.Model || setting != config.LanesSame || !f.CanMove(l, now, moved) || to.Route == "" || l.Tried(to.Route) ||

@@ -347,6 +347,9 @@ func limitsRoutesFor(l config.Loop, routes *config.Routes) *config.Routes {
 
 func (s *limitsSetup) shownCandidate(c *limitsLoopChange, x config.Candidate, now string, identifiers bool) limitsShownStep {
 	step := limitsSetupStep{Provider: x.Provider, Model: x.Model(), Effort: x.Agent.Effort(), Off: x.Disabled, SwitchAt: limitsShare(x.SwitchAt)}
+	if x.Lanes == config.LanesNewProvider {
+		step.NativeLanes = x.Lanes
+	}
 	kind := limitsKind(x.Agent, c.cfg.Loop.Agent)
 	if usual, err := s.kind(c.cfg.Loop, step); err == nil && usual != kind && kind != limitsKindOther && kind != limitsKindCommand {
 		step.Kind = kind

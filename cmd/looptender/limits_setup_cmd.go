@@ -39,6 +39,7 @@ PROVIDER is claude-code or codex. Options of a step:
   network=on|off                      network access of a headless Codex step
   folders=coordinator|none            extra folders of a headless step
   lanes=same|keep|MODEL[/EFFORT]      this step's lanes
+  lanes=new-provider|stay             Looptender lanes on this headless step only
   account=HANDLE                      a saved account
   kind=same_conversation|new_conversation|headless
   switch-at=SHARE                     move before the limit, such as 0.8
@@ -100,7 +101,13 @@ func parseLimitsStep(value string, lanes *limitsSetupLanes) (limitsSetupStep, er
 		case "kind":
 			step.Kind = v
 		case "lanes":
-			step.Lanes = parseLimitsLanes(v, "/")
+			if v == "new-provider" || v == "stay" {
+				step.NativeLanes = v
+				step.Lanes = nil
+			} else {
+				step.NativeLanes = ""
+				step.Lanes = parseLimitsLanes(v, "/")
+			}
 		default:
 			return limitsSetupStep{}, fmt.Errorf("--step: %q is not an option of a step; looptender limits set --help lists them", bbLabel(name, 40))
 		}
@@ -147,6 +154,9 @@ func limitsSetCommand(e env, args []string, input io.Reader) int {
 			return refused(fmt.Sprintf("No loop here is named %q (looptender registry list).", bbLabel(name, 64)))
 		}
 		req.Loops = append(req.Loops, dockKey(f.Entries[at].ID))
+	}
+	if *lanes == "new-provider" {
+		return refused("Choose lanes=new-provider on each headless step you want to allow.")
 	}
 	all := parseLimitsLanes(*lanes, ":")
 	for _, value := range steps {

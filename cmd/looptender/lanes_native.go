@@ -279,6 +279,13 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 	fmt.Fprintf(w, "  Caps            %d running, %d a day\n", maxActive, maxPerDay)
 	fmt.Fprintln(w, "  Never           another provider, sandbox bypass, approval flags")
 	fmt.Fprintln(w, "  Usage limits   ", nativeLimitReview(cfg))
+	if cfg.FallbackSet != nil {
+		for _, c := range cfg.FallbackSet.Candidates {
+			if c.Lanes == config.LanesNewProvider {
+				fmt.Fprintln(w, "  Provider rule  ", providerLaneTerms(c, "", fmt.Sprintf("The caps are %d running and %d starts per day.", maxActive, maxPerDay)))
+			}
+		}
+	}
 }
 
 func lanesWriteLocalServices(w io.Writer, indent string) {
