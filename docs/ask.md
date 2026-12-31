@@ -161,8 +161,9 @@ Claude names are matched against models used on this device and the ones Ask
 offers, and the answer says that Check now will tell whether one works.
 
 A step's permission, its account and switching early are chosen in Studio's
-fallbacks editor. New conversations keep the permission the coordinator has
-now. The answer says for each step what happens to lanes, in the same words as
+fallbacks editor. A step gets the permission the coordinator has now,
+but never more than the list it replaces allowed; the same goes for its lanes,
+and the review says when it is lower. The answer says for each step what happens to lanes, in the same words as
 the [limits plan](fallbacks.md#set-the-whole-list-at-once).
 
 In a terminal, use

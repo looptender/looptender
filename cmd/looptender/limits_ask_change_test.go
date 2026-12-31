@@ -146,3 +146,29 @@ func TestAskKeepsTheTicksAPersonChanged(t *testing.T) {
 		t.Fatalf("ticked = %q", ticked)
 	}
 }
+
+func TestAskNeverGivesAStepMoreThanTheListItReplaces(t *testing.T) {
+	full := strings.Replace(limitsTestClaudeHeadless, "acceptEdits", "bypassPermissions", 1)
+	for name, form := range map[string]string{
+		"put every coordinator on haiku 5.5 low":              `{"setup":"fallbacks","op":"replace","coordinators":{"which":"all"},"steps":[{"model":"haiku 5.5","effort":"low"}]}`,
+		"add haiku 5.5 low as the first step for all of them": `{"setup":"fallbacks","op":"add_first","coordinators":{"which":"all"},"steps":[{"model":"haiku 5.5","effort":"low"}]}`,
+	} {
+		w := newLimitsAskWorld(t, "claude", "codex")
+		w.add(t, limitsTestLoop{name: "example-own", agent: full, own: limitsTestHeadlessSteps, control: limitsOn()})
+		w.add(t, limitsTestLoop{name: "example-none", agent: full, control: limitsOn()})
+		a := w.says(t, name, form)
+		if a.Setup == nil || a.Setup.Question != nil {
+			t.Fatalf("%s: %+v %+v", name, a.Parts, a.Setup)
+		}
+		r := limitsMustReview(t, w.setup(limitsAskRequest(t, a.Setup), "claude", "codex"))
+		if c := r.preview().Loops; len(c) != 2 || !strings.Contains(c[0].Text, "Step 1 gets editing files only, as in the list it had. The coordinator has full now.") || strings.Contains(c[1].Text, "Step 1 gets") {
+			t.Fatalf("%s: review = %+v", name, c)
+		}
+		limitsTestSaved(t, r)
+		for loop, want := range map[string]string{"example-own": limitsPermissionEdit, "example-none": limitsPermissionFull} {
+			if x := w.reload(t, loop).FallbackSet.Candidates[0]; limitsPermissionWord(x.Agent) != want {
+				t.Errorf("%s: %s = %+v, want %s", name, loop, x.Claude, want)
+			}
+		}
+	}
+}
