@@ -186,7 +186,7 @@ func answerLimit(t *testing.T, w *world, at time.Time) {
 	if q == nil {
 		t.Fatal("no question")
 	}
-	if err := state.SaveLimitAnswer(w.dir, state.LimitAnswer{Question: q.ID, Target: q.Said("route"), Turn: q.Said("error_turn"), At: at, Error: state.ErrorSaid{Category: q.Said("error_category"), Code: q.Said("error_code"), HTTPStatus: q.Said("http_status"), ExitCode: q.Said("exit_code")}}); err != nil {
+	if err := state.SaveLimitAnswer(w.dir, state.LimitAnswer{Question: q.ID, Target: q.Said("route"), Model: q.Said("model"), Account: q.Said("account_key"), Turn: q.Said("error_turn"), At: at, Error: state.ErrorSaid{Category: q.Said("error_category"), Code: q.Said("error_code"), HTTPStatus: q.Said("http_status"), ExitCode: q.Said("exit_code")}}); err != nil {
 		t.Fatal(err)
 	}
 	resume(t, w)
@@ -213,6 +213,12 @@ func TestAnAnswerNeverCoversAnythingElse(t *testing.T) {
 		return func(w *world, _ *fakeAdapter) { _, _ = control.Update(w.dir, set) }
 	}
 	for name, change := range map[string]func(*world, *fakeAdapter){
+		"another account": func(w *world, _ *fakeAdapter) { w.cfg.Loop.Agent.Account = "example-other" },
+		"another model":   func(_ *world, p *fakeAdapter) { p.obs.TurnModel = "claude-example-small" },
+		"another status with an unreadable code": func(_ *world, p *fakeAdapter) {
+			p.obs.Unfamiliar.Code = adapter.CodeNotRead
+			p.obs.Evidence = evidence.Clean(evidence.Detail{Source: "bb_provider_error", Code: "example_new_code", HTTPStatus: evidence.Number(400)})
+		},
 		"another turn":     func(_ *world, p *fakeAdapter) { p.obs.ErrorTurn = "thr_example/turn-2" },
 		"another code":     func(_ *world, p *fakeAdapter) { p.obs.Unfamiliar.Code = "disk_full" },
 		"another category": func(_ *world, p *fakeAdapter) { p.obs.Unfamiliar.Category = "example-new" },
@@ -334,7 +340,7 @@ func TestAnAnswerWithNothingToGoToWaitsForTheShownReset(t *testing.T) {
 	u.tick(t, w, t0.Add(time.Hour))
 	reset := t0.Add(5 * time.Hour)
 	q := openQuestion(t, w)
-	a := state.LimitAnswer{Question: q.ID, Target: q.Said("route"), Turn: q.Said("error_turn"), At: t0.Add(2 * time.Hour), ResetsAt: reset, Window: "five_hour", AllModels: true, Error: state.ErrorSaid{Code: "example_new_code", HTTPStatus: "429"}}
+	a := state.LimitAnswer{Question: q.ID, Target: q.Said("route"), Model: q.Said("model"), Account: q.Said("account_key"), Turn: q.Said("error_turn"), At: t0.Add(2 * time.Hour), ResetsAt: reset, Window: "five_hour", AllModels: true, Error: state.ErrorSaid{Code: "example_new_code", HTTPStatus: "429"}}
 	if err := state.SaveLimitAnswer(w.dir, a); err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +435,7 @@ func TestAnAnswerStepsTheModelDown(t *testing.T) {
 			if !c.answer {
 				return
 			}
-			a := state.LimitAnswer{Question: q.ID, Target: q.Said("route"), Turn: q.Said("error_turn"), At: t0.Add(2 * time.Hour), Error: state.ErrorSaid{Code: "example_new_code"}}
+			a := state.LimitAnswer{Question: q.ID, Target: q.Said("route"), Model: q.Said("model"), Account: q.Said("account_key"), Turn: q.Said("error_turn"), At: t0.Add(2 * time.Hour), Error: state.ErrorSaid{Code: "example_new_code"}}
 			if !c.noReset {
 				a.ResetsAt, a.Window, a.AllModels = reset, q.Said("usage_window"), q.Said("usage_all_models") == "true"
 			}
@@ -457,5 +463,52 @@ func TestAnAnswerStepsTheModelDown(t *testing.T) {
 				t.Fatalf("the answer outlived the step: %+v %v", left, err)
 			}
 		})
+	}
+}
+
+func TestTheAnswerEndsWhenAHeadlessRoutesModelOrLoginChanges(t *testing.T) {
+	claude := func(model, home string) config.Agent {
+		return config.Agent{Adapter: "claude", Provider: "claude-code", Claude: &config.Claude{Model: model, Env: map[string]string{"CLAUDE_CONFIG_DIR": home}}}
+	}
+	asked := claude("claude-opus-example", "/example/a")
+	obs := decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, Unfamiliar: decide.UnfamiliarError{Code: "example_new_code"}}
+	for name, c := range map[string]struct {
+		now     config.Agent
+		applies bool
+	}{
+		"the same route": {asked, true},
+		"another model":  {claude("claude-haiku-example", "/example/a"), false},
+		"another login":  {claude("claude-opus-example", "/example/b"), false},
+	} {
+		dir := t.TempDir()
+		if err := state.SaveLimitAnswer(dir, state.LimitAnswer{Question: "q_example", Target: state.Primary, Model: "claude-opus-example", Account: accountKey(asked), Error: state.ErrorSaid{Code: "example_new_code"}, At: t0}); err != nil {
+			t.Fatal(err)
+		}
+		x := &tick{ctx: t.Context(), loop: config.Loop{StateDir: dir, Agent: c.now}, now: t0.Add(time.Minute), res: &Result{}}
+		if got := x.answeredLimit(state.Primary, obs); x.limitAnswered != c.applies || (got.ErrorClass == decide.ErrRateLimit) != c.applies {
+			t.Errorf("%s: %+v", name, got)
+		}
+		if left, err := state.LoadLimitAnswer(dir); err != nil || (left != nil) != c.applies {
+			t.Errorf("%s: %+v %v", name, left, err)
+		}
+	}
+}
+
+func TestARouteThatCannotTakeOverIsNoReasonToOfferTheAnswer(t *testing.T) {
+	for name, change := range map[string]func(*config.Candidate, config.Agent){
+		"disabled":       func(c *config.Candidate, _ config.Agent) { c.Disabled = true },
+		"the same limit": func(c *config.Candidate, own config.Agent) { c.Group = own.Group },
+	} {
+		w, _ := unfamiliarWorld(t)
+		w.cfg.Loop.Agent.Group = "example-group"
+		for i := range w.cfg.FallbackSet.Candidates {
+			change(&w.cfg.FallbackSet.Candidates[i], w.cfg.Loop.Agent)
+		}
+		u := &routeUsageFake{}
+		u.tick(t, w, t0)
+		u.tick(t, w, t0.Add(time.Hour))
+		if q := openQuestion(t, w); q == nil || answers(q) != "try_again,leave_held" {
+			t.Errorf("%s: %+v", name, q)
+		}
 	}
 }

@@ -33,6 +33,8 @@ type ErrorSaid struct {
 type LimitAnswer struct {
 	Question  string    `json:"question"`
 	Target    string    `json:"target"`
+	Model     string    `json:"model,omitempty"`
+	Account   string    `json:"account,omitempty"`
 	Turn      string    `json:"turn,omitempty"`
 	Error     ErrorSaid `json:"error"`
 	Window    string    `json:"window,omitempty"`

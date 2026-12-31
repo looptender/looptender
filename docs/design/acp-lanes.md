@@ -225,7 +225,7 @@ agent advertises `quota`:
 - **Structured signals only:** error codes, `stopReason`, `data.resetsAt`,
   the quota snapshot's typed fields, and capabilities. The event log is
   written for a person and is never read to decide anything.
-- **Unknown never triggers failover.** An unparseable reset, a missing
+- **Unknown never triggers failover by itself.** An unparseable reset, a missing
   `data`, an unknown code or an unadvertised `quota/status_update` is
   `unknown`, or fails the turn closed. Any other notification the runner does
   not handle is ignored and decides nothing.

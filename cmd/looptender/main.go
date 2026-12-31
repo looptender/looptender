@@ -613,7 +613,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		e.errf("--as-limit takes the id of the question status prints, such as q_ and 32 characters")
 		return exitUsage
 	}
-	if *f.asLimit != "" && !replyByPerson() {
+	if *f.asLimit != "" && !peerChainReadable {
+		e.errf("resume --as-limit refused: %s; nothing changed", asLimitNotHere)
+		return exitFailed
+	}
+	if *f.asLimit != "" && !answerByPerson() {
 		e.errf("resume --as-limit refused: %s; nothing changed", asLimitNotPerson)
 		return exitFailed
 	}

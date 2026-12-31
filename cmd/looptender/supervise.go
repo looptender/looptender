@@ -1773,7 +1773,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.Savings.markHistoryMissing()
 	}
 	out.Refusals = describeRefusals(st.Refusals, ctl.Question, now)
-	out.UnknownError = describeUnknownError(ctl.Question)
+	out.UnknownError = describeUnknownError(ctl.Question, now)
 	out.Lanes = describeLanes(st.Lanes, activeBB(cfg, st.Target()))
 	out.State.Lanes = nil
 	out.ChildErrorReport = describeChildReport(st.ChildErrorReport, l)
@@ -2041,9 +2041,6 @@ func when(t time.Time) string {
 var saveEpisodeState = state.Save
 
 func resumeEpisode(stateDir string, episodeHold bool, at time.Time, maxBriefs int, briefs ...control.Brief) error {
-	if err := state.DropLimitAnswer(stateDir); err != nil {
-		return err
-	}
 	st, err := state.Load(stateDir)
 	if err != nil {
 		return err
@@ -2262,7 +2259,7 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 				}
 				return err
 			}
-			if err := unknownErrorResume(*f, replyByPerson); err != nil {
+			if err := unknownErrorResume(*f, answerByPerson); err != nil {
 				return fmt.Errorf("resume refused: %w; nothing changed", err)
 			}
 			holdErr := checkHoldClearer(cfg, os.Getenv("BB_THREAD_ID"))
@@ -2283,17 +2280,21 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 				control.ApplySelfResume(f, selfResumed, time.Now())
 				return nil
 			}
+			question, _ := e.ctx.Value(asLimitKey{}).(string)
+			if err := settleLimitAnswer(cfg.Loop.StateDir, *f, question, time.Now().UTC()); err != nil {
+				if question != "" {
+					return fmt.Errorf("resume --as-limit refused: %w; nothing changed, and the loop is still %s", err, f.Summary())
+				}
+				return fmt.Errorf("resume refused: an earlier answer to treat an error as a limit could not be removed: %w; the loop is still %s", err, f.Summary())
+			}
 			if err := resumeEpisode(cfg.Loop.StateDir, f.EpisodeHold, time.Now().UTC(), cfg.Loop.Errors.MaxReprompts, f.BriefHold...); err != nil {
+				_ = state.DropLimitAnswer(cfg.Loop.StateDir)
 				return fmt.Errorf("%w, so nothing was changed and the loop is still %s: %v", errEpisodeState, f.Summary(), err)
 			}
 			var err error
 			if renewal, err = renewProgressLimit(cfg, *f, replyByPerson, time.Now().UTC()); err != nil {
+				_ = state.DropLimitAnswer(cfg.Loop.StateDir)
 				return fmt.Errorf("resume refused: %w; the loop is still %s", err, f.Summary())
-			}
-			if question, ok := e.ctx.Value(asLimitKey{}).(string); ok {
-				if err := answerAsLimit(cfg.Loop.StateDir, *f, question, time.Now().UTC()); err != nil {
-					return fmt.Errorf("resume --as-limit refused: %w; the loop is still %s", err, f.Summary())
-				}
 			}
 			newEpisode, settledBriefs = f.EpisodeHold, f.BriefHold
 		}
@@ -2380,6 +2381,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	reportCompletion(e, cfg, completionDeclaredAt, "", "")
 	if cmd == "await-user" {
 		reportAwaitUser(e, cfg, f.Note, bbPushAwaitTransition)
+	}
+	if ends := endedByAnswer(before); cmd == "resume" && ends != "" && e.ctx.Value(asLimitKey{}) != nil {
+		fmt.Fprintf(e.stdout, "%s: this answer also ends %s\n", cfg.Loop.Name, ends)
 	}
 	fmt.Fprintf(e.stdout, "%s: %s\n", cfg.Loop.Name, f.Summary())
 	if cmd == "await-user" {

@@ -176,3 +176,21 @@ func TestEveryUnfamiliarErrorGetsItsOwnTryWithinABound(t *testing.T) {
 		t.Errorf("a person's try again waits out the spacing a second time: %+v", again)
 	}
 }
+
+func TestErrorsTakingTurnsShareTheWait(t *testing.T) {
+	at := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	rec := NextUnfamiliarTry(nil, "primary", "a", 0, at)
+	for i := 1; i <= 6; i++ {
+		rec = NextUnfamiliarTry(&rec, "primary", []string{"a", "b"}[i%2], 0, at.Add(time.Duration(i)*5*time.Minute))
+	}
+	if !rec.Since.Equal(at) {
+		t.Fatalf("the wait started over: %+v", rec)
+	}
+	sent := at.Add(time.Hour)
+	if rec = NextUnfamiliarTry(&rec, "primary", "b", 1, sent); !rec.Since.Equal(sent) || rec.Spent(3) {
+		t.Fatalf("after a send: %+v", rec)
+	}
+	if rec = NextUnfamiliarTry(&rec, "primary", "a", 1, sent.Add(time.Minute)); !rec.Spent(3) {
+		t.Fatalf("a second try for the same error: %+v", rec)
+	}
+}

@@ -330,6 +330,9 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			if a, aerr := control.LoadArchive(entry.StateDir); (a != nil || aerr != nil) && !f.Supervising() {
 				return fail("archived")
 			}
+			if state.DropLimitAnswer(entry.StateDir) != nil {
+				return fail("new_episode_unconfirmed")
+			}
 			if resumeEpisode(entry.StateDir, f.EpisodeHold, at, cfg.Loop.Errors.MaxReprompts, f.BriefHold...) != nil {
 				return fail("new_episode_unconfirmed")
 			}
