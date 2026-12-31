@@ -120,6 +120,15 @@ func (c *Cache) WantsNotice(digest, target, conversation string, newConversation
 	return n == nil || n.Digest != digest || n.Target != target || n.Conversation != conversation || newConversation || (!n.Delivered && n.Attempts < 3)
 }
 
+func (c *Cache) AdoptConversation(target, conversation string, newConversation bool) {
+	if c == nil || c.Notice == nil || newConversation || conversation == "" {
+		return
+	}
+	if n := c.Notice; n.Delivered && n.Target == target && n.Conversation == "" {
+		n.Conversation = conversation
+	}
+}
+
 func (c *Cache) Note(digest, target, conversation string, newConversation, delivered bool) {
 	if c.Notice == nil || c.Notice.Digest != digest || c.Notice.Target != target || c.Notice.Conversation != conversation || newConversation {
 		c.Notice = &Delivery{Digest: digest, Target: target, Conversation: conversation}

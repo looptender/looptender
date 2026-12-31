@@ -418,6 +418,8 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	r.add("scheduler", schedulerStatus, d.Message, "Service installation and external schedulers are not verified; a responding daemon can still be waiting on a stuck check.")
 	doctorServiceBootStart(e.ctx, &r, cfg.Loop.StateDir, *offline)
+	doctorServicePath(&r, cfg)
+	doctorConfiguredPrograms(&r, cfg)
 	r.add("supervisor.live_version", buildStatus, "Live daemon build comparison: "+d.BinaryComparison+".", "A different build label does not establish which is newer; empty and dev labels cannot identify a build.")
 	if b := describeBuildAdoption(cfg.Loop.StateDir, d, time.Now()); b != nil {
 		status, fix := "ok", ""
@@ -500,7 +502,7 @@ func doctor(e env, args []string, run doctorRun) int {
 		r.add("runner.wrapper", "error", fmt.Sprintf("No turn can be started, since %s: %s.", st.StartRefused.Since.Format(time.RFC3339), st.StartRefused.Reason), fix)
 	}
 	doctorTickBudget(&r, cfg.Loop)
-	doctorNetworkCheck(e.ctx, &r, cfg.Loop, st, *offline)
+	doctorNetworkCheck(e.ctx, &r, cfg.Loop, st, *offline, *path)
 	r.add("probes", "unavailable", "No model requests or paid probes were made. Login status does not establish credential validity, model access, or quota health.", "Preview with fallbacks check --dry-run. Run fallbacks check without --dry-run only when you intend paid probes; manual probes are outside the scheduled daily cap.")
 	return printDoctor(e, r, *asJSON)
 }
@@ -536,9 +538,12 @@ func doctorTickBudget(r *doctorReport, l config.Loop) {
 	r.add("supervisor.tick_timeout", "ok", message, "")
 }
 
-func doctorNetworkCheck(ctx context.Context, r *doctorReport, l config.Loop, st state.File, offline bool) {
+func doctorNetworkCheck(ctx context.Context, r *doctorReport, l config.Loop, st state.File, offline bool, cfgPath string) {
 	timeout := l.NetworkCheckTimeout()
 	switch {
+	case config.ObservedOnly(l.Adapter) && !l.Agent.WakesObserved():
+		r.add("network.check", "ok", "This loop only observes its session and sends it nothing, so it never makes the connectivity check; it was not tested.", "")
+		return
 	case !l.Network.Enabled():
 		r.add("network.check", "ok", "The connectivity check is off; wakes, re-prompts, handoffs and probes are attempted whatever the network is doing.", "")
 		return
@@ -550,38 +555,9 @@ func doctorNetworkCheck(ctx context.Context, r *doctorReport, l config.Loop, st 
 		r.add("network.check", "unavailable", "The connectivity check was not tested because --offline was given.", "Run doctor without --offline to test it.")
 		return
 	}
-	target := "the default target (" + netretry.DefaultURL + ")"
-	switch {
-	case len(l.Network.Command) > 0:
-		target = "the configured command"
-	case l.Network.URL != "":
-		target = "the configured URL"
-	}
 	found := netretry.Probe{URL: l.Network.URL, Command: l.Network.Command, Timeout: timeout}.Check(ctx)
-	switch found {
-	case netretry.Reached:
-		r.add("network.check", "ok", fmt.Sprintf("The connectivity check reached %s from this process.", target), "")
-		return
-	case netretry.Redirected, netretry.SignInNeeded:
-		what := "a redirect"
-		if found == netretry.SignInNeeded {
-			what = "511 Network Authentication Required"
-		}
-		r.add("network.check", "warning", fmt.Sprintf("The connectivity check got %s from %s, which it reads as offline: a captive portal answers that way. While it does, idle wakes, re-prompts, handoffs, nudges and fallback probes wait.", what, target),
-			"If this network needs a sign-in, complete it. If the target itself always redirects, point loop.network.url at an address that answers directly (redirects are never followed), or set network: {check: \"off\"}.")
-		return
-	}
-	if found == netretry.Inconclusive {
-		r.add("network.check", "warning", fmt.Sprintf("The connectivity check could not run %s from this process. Idle wakes are still sent; re-prompts, handoffs, nudges and fallback probes wait.", target),
-			"Point loop.network at a command this environment can run or a complete http or https url, or set network: {check: \"off\"}.")
-		return
-	}
-	fix := "If the network is working, this machine or this environment cannot reach the check's target (a proxy, a DNS filter, a TLS-inspecting gateway). Point loop.network at a url or command that reflects your provider's reachability, or set network: {check: \"off\"}."
-	message := fmt.Sprintf("The connectivity check could not reach %s from this process; while it fails, idle wakes, re-prompts, handoffs and fallback probes wait.", target)
-	if st.NetworkDistrusted {
-		message = fmt.Sprintf("The connectivity check could not reach %s, while the provider answered a probe: the loop has stopped believing the check for the current outage.", target)
-	}
-	r.add("network.check", "warning", message, fix)
+	advice := adviseNetworkCheck(found, l.Network, st.NetworkDistrusted, cfgPath)
+	r.add("network.check", advice.Status, advice.Message, advice.Fix)
 }
 
 func doctorFailedChecks(r *doctorReport, st state.File, stateReadable bool) {
@@ -885,9 +861,17 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		return run(cmdCtx, resolved, args, env, workdir)
 	}
 	out, err := call("--version")
+	printCursor := a.Cursor != nil && !a.Cursor.ACP()
+	grokBinary, cursorCLI := "", false
+	if err == nil && printCursor {
+		grokBinary = doctorGrokBinaryVersion(out)
+		cursorCLI = doctorAgentVersion(a.Adapter, out) != ""
+	}
 	if err != nil {
 		r.add(prefix+".version", "unavailable", "CLI version command failed, timed out, or exceeded its output limit.", "Check the executable and supported --version interface; raw output is withheld.")
-	} else if v := doctorAgentVersion(a.Adapter, out); v != "" && a.Cursor != nil && !a.Cursor.ACP() {
+	} else if grokBinary != "" {
+		doctorCursorGrokBinaryVersion(r, prefix+".version", grokBinary, a.Cursor.FreshStartVersions)
+	} else if v := doctorAgentVersion(a.Adapter, out); v != "" && printCursor {
 		doctorCursorVersion(r, prefix+".version", v)
 	} else if v != "" {
 		doctorAgentTestedVersion(r, prefix+".version", a, v)
@@ -917,6 +901,10 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 	} else if a.Cursor != nil {
 		if doctorCursorEnvCredential(env) {
 			r.add(prefix+".login", "unavailable", "A Grok Build API key or token is supplied through the environment. The status command describes the stored login, which may not be the credential a turn uses, so it was not queried.", "Verify the key with Grok Build; doctor does not read or test it.")
+		} else if grokBinary != "" {
+			r.add(prefix+".login", "unavailable", "Login status was not queried: this executable is the Grok binary, which has no status command and would read the word as a prompt.", "Check the login with Grok Build's own commands; doctor never signs in or out. With cursor.transport: acp, doctor reports the stored login file instead.")
+		} else if !cursorCLI {
+			r.add(prefix+".login", "unavailable", "Login status was not queried: the executable did not identify itself as an agent CLI version whose status command is known.", "Check the installed CLI version and its login by hand; doctor never signs in or out.")
 		} else {
 			out, err := call("status", "--format", "json")
 			doctorCursorLogin(r, prefix+".login", out, err)

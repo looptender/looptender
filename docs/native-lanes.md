@@ -41,6 +41,9 @@ Lanes for loop example-coordinator
                   For a recommendation, run looptender lanes codex-profile --coordinator -c CONFIG
   Routes          primary (codex, example-model)
   Sandbox         workspace-write, network as each route's Codex configuration sets it
+  Network         where a route's configuration turns it on, lanes can reach any network address
+                  and may reach the local services of your user on this computer, including this account's
+                  stored logins and Looptender's own router
   A lane writes   its worktree; its handoff folder; temporary folders (/tmp, $TMPDIR);
                   and any writable folders your own Codex configuration adds
   Your config     not read by Looptender: its writable roots, MCP servers, trusted projects
@@ -175,8 +178,31 @@ The review then shows the exact rules in place of the sandbox lines:
 ```
 
 - Lane Git is for Codex lanes only. `--lane-network on` (with `--lane-git`)
-  lets lanes reach any network address; it is off by default. Enabling again
-  without `--lane-git` turns it off for new lanes. Lanes already spawned keep
+  lets lanes reach any network address; it is off by default. Network on is
+  not limited to the internet: a lane may also reach the local services
+  of your user on this computer, including this account's stored logins and
+  Looptender's own router. For stored logins this was seen on macOS only,
+  where Codex's sandbox rules allow the Keychain service when network is on
+  ([how it was checked](#who-can-reach-the-key)); it was not checked on Linux
+  or with a real Codex lane. The review says so before you answer:
+
+  ```text
+  Network         on: lanes can reach any network address
+                  and may reach the local services of your user on this computer, including this account's
+                  stored logins and Looptender's own router
+  ```
+
+  Without `--lane-git`, network is what each route's own Codex configuration
+  sets, and the same applies where it is on. Turn it on only for lanes you
+  would trust with those logins. Off does not hide login files: Codex's
+  sandbox lets a lane read files anywhere your user can.
+
+  A Claude Code lane runs with its route's own Claude Code settings, and
+  Looptender adds no sandbox or network limit. Its review says that, with the
+  same note on local services.
+
+  Enabling again without `--lane-git` turns lane Git and lane network off for
+  new lanes. Lanes already spawned keep
   their repository and profile.
 - At spawn Looptender refuses a shallow or partial source repository, a
   `--branch` the repository already has and a `--base` that is not a
@@ -345,6 +371,25 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   per-day cap for 24 hours. Do not edit `lanes.json` by hand.
 - Only the loop's own session (or a person) may spawn for a loop. A lane
   cannot spawn lanes.
+- After v0.6.0: just before it starts a lane, `lanes spawn` reads the loop's
+  control record. What it does depends on who runs it. A session that carries
+  a BB thread or supervised-loop marker counts as an agent's; this is a
+  cooperative check, not proof of a person.
+
+  | Control record | An agent's session | A person's terminal |
+  | --- | --- | --- |
+  | Enabled, nothing set | starts | starts |
+  | Stopped | refused | refused; the message gives the `looptender resume` command |
+  | Paused, awaiting a person, completed, superseded or not enabled | refused | starts, and prints one line with the loop's state |
+  | Cannot be read | refused | refused |
+
+  A refusal exits 1 and creates nothing. The agent's column uses the same
+  control conditions as the supervisor's start of a
+  [requested lane](#a-codex-coordinator-requests-the-supervisor-starts). A
+  request itself can still be written while the loop is paused or held; it
+  waits. Studio's New lane and a checkpoint's successor lane are refused in
+  every state but the first, for a person too. A lane that is already running
+  is not affected.
 
 ## A Codex coordinator requests, the supervisor starts
 
@@ -434,7 +479,8 @@ loop's BB thread), it starts nothing.
   idleness while they wait or run; it is still woken when a lane finishes.
 - A person at a terminal starts the lane at once. When a loop's lanes run on
   Claude Code, `lanes spawn` takes the direct path, whatever its coordinator's
-  provider.
+  provider. The direct path [reads the control record](#spawn) just before
+  the start (after v0.6.0).
 
 <a id="the-request-folder-of-a-codex-loop-unreleased"></a>
 

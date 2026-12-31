@@ -80,6 +80,8 @@ type initOptions struct {
 	goalGiven, limitsGiven                               bool
 	prompter                                             initPrompter
 	noIdleSpacing                                        bool
+	networkURL                                           string
+	noNetworkCheck                                       bool
 	laneProgress                                         bool
 	laneExtensions                                       int
 	laneSlots                                            int
@@ -193,6 +195,8 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.BoolVar(&o.advanced, "advanced", false, "on a terminal, ask every setup question instead of the short four")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "preview the resolved setup without writing files")
 	fs.BoolVar(&o.noIdleSpacing, "no-idle-spacing", false, "leave progress.idle_spacing out of the new configuration: an idle session is then woken at every eligible check (setup otherwise writes first 10m, max 50m)")
+	fs.StringVar(&o.networkURL, "network-url", "", "the connectivity check asks this http or https address before a wake, instead of the default (loop.network.url); for a machine or network that cannot reach the default, name an address it can reach that answers a GET itself")
+	fs.BoolVar(&o.noNetworkCheck, "no-network-check", false, "turn the connectivity check off in the new configuration (loop.network.check: off): wakes are then attempted whatever the network is doing")
 	fs.IntVar(&o.laneSlots, "lane-slots", 0, fmt.Sprintf("opt in: how many lanes this coordinator is expected to keep busy, %d to %d (progress.lane_slots); an idle coordinator is told once per change in its working lanes that slots are free, and an ordinary wake says so when no lane has been working for 30 minutes. Neither grants anything. With --succeeds, the continued loop's number is carried unless this is given", decide.MinLaneSlots, decide.MaxLaneSlots))
 	fs.BoolVar(&o.laneProgress, "lane-progress", false, "opt in: also count a lane starting or finishing a turn as progress for --no-progress-timeout, a bounded number of times without Git progress (progress.lanes; for a coordinator whose lanes do the work; with --succeeds, the continued loop's setting is carried)")
 	fs.BoolVar(&o.allowShare, "allow-second-loop", false, "set up this loop even though another enabled loop supervises the same session")
@@ -291,6 +295,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: --agreement-preset, --goal and --done-when do not apply to --agent sessionpipe; nothing was created")
 		return exitUsage
 	}
+	if o.agent == config.SessionpipeAdapter && (visited["network-url"] || visited["no-network-check"]) {
+		e.errf("init: --network-url and --no-network-check do not apply to --agent sessionpipe, which is sent nothing; nothing was created")
+		return exitUsage
+	}
 	if o.agent == config.SessionpipeAdapter {
 		return setupSessionpipe(e, o, spSession, spEventsFile, input, visited, asJSON, lookPath)
 	}
@@ -337,6 +345,13 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	if err != nil {
 		e.errf("init: %v", err)
 		return exitUsage
+	}
+	if problem := initProgramProblem(cfg, o.project, args); problem != "" {
+		e.errf("init refused, no setup written: %s", problem)
+		return exitFailed
+	}
+	if warning := initProgramWarning(cfg); warning != "" {
+		e.errf("init: warning: %s; service install will refuse it", warning)
 	}
 	if err := planInitDecisions(e, &o, cfg); err != nil {
 		e.errf("init: %v", err)
@@ -418,6 +433,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 			initRecordContextImport(e, o, filepath.Join(o.directory, config.FileName), e.stderr)
 			initRecordCoordinatorBriefs(o, e.stderr)
 			initRecordAgreement(e, o, e.stderr)
+			warnInitNetworkCheck(e, initNetworkCheck(e.ctx, cfg.Loop, filepath.Join(o.directory, config.FileName)))
 		}
 		return printInitJSON(e, o, cfg, goal)
 	}
@@ -449,6 +465,9 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	printInitAccount(e.stdout, cfg.Loop.Agent)
 	fmt.Fprintf(e.stdout, "Limits: stall nudge spacing >= %s; stall %s; %d nudges; %d error re-prompts with %s backoff; check every %s\n", o.wake, o.stall, o.nudges, o.reprompts, o.backoff, o.interval)
 	fmt.Fprintln(e.stdout, o.idleSpacing.Text)
+	if line := setupNetworkCheckLine(o.networkURL, o.noNetworkCheck); line != "" {
+		fmt.Fprintln(e.stdout, line)
+	}
 	if o.noProgressTimeout > 0 {
 		fmt.Fprintf(e.stdout, "No-progress timeout: %s without verified Git changes (includes downtime; resume does not reset)\n", o.noProgressTimeout)
 	}
@@ -581,6 +600,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		printInitStep(e.stdout, "Or, instead of start, keep checks running across restarts with a service the operating system restarts, the recommended way (see Services in the looptender documentation). A service does not enable the loop, so enable it first:",
 			sh.command(cfgPath, "enable"), sh.command(cfgPath, "service", "install"))
 	}
+	warnInitNetworkCheck(e, initNetworkCheck(e.ctx, cfg.Loop, cfgPath))
 	return exitOK
 }
 
@@ -950,6 +970,10 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 			break
 		}
 	}
+	network, err := setupNetworkCheck(o.networkURL, o.noNetworkCheck)
+	if err != nil {
+		return fail(err)
+	}
 	if o.stall < time.Minute || o.wake < time.Minute || o.interval < 10*time.Second || o.backoff <= 0 {
 		return fail(errors.New("stall-after and wake-every must be at least 1m, interval at least 10s, and backoff positive"))
 	}
@@ -1072,6 +1096,9 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 		"errors":   map[string]any{"max_reprompts": o.reprompts, "backoff": o.backoff.String(), "failover_on": []string{}}, "daemon": config.Daemon{Interval: config.Duration{Duration: o.interval}}}
 	if primary.Account != "" {
 		loop["account"] = primary.Account
+	}
+	if network != nil {
+		loop["network"] = network
 	}
 	if o.report == initReportTelegram {
 		loop["report"] = map[string]any{"format": "telegram"}
