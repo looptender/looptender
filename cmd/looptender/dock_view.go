@@ -1453,14 +1453,14 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	switch {
 	case snap == nil:
 		l.State, l.Phrase, l.Detail = "unknown", "Can't be read", "looptender could not read this loop, so nothing about it is shown."
-		l.Detail += heldDetail(in.Client)
+		l.Detail += heldDetail(in.Client, identifiers)
 		need = dockUnreadable(in.Client.Issues)
-		need.Reason += heldDetail(in.Client)
+		need.Reason += heldDetail(in.Client, identifiers)
 	case snap.Controls == nil:
 		l.State, l.Phrase, l.Detail = "unknown", "Unknown", "Its control record could not be read, so whether it is on, held or stopped is unknown."
-		l.Detail += heldDetail(in.Client)
+		l.Detail += heldDetail(in.Client, identifiers)
 		need = dockUnreadable([]string{"control_unavailable"})
-		need.Reason += heldDetail(in.Client)
+		need.Reason += heldDetail(in.Client, identifiers)
 	default:
 		word := dockControlWord(snap)
 		if word == "awaiting user" && snap.Controls.Completed {
@@ -1589,6 +1589,9 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			need = &dockNeed{Kind: "build_replaced", Reason: "Its last check, since the file that runs its checks was replaced with another build, failed.",
 				Action: "Look at that check. If the new build is the cause, run looptender build undo from your own terminal.", Since: &when, SinceEvidence: "last_check"}
 		}
+	}
+	if snap != nil && snap.Controls != nil && snap.Archived == nil && (l.State == "stopped" || l.State == "paused") {
+		l.Detail += in.Client.why.in(identifiers)
 	}
 	if why := in.Client.unread; why.text != "" && l.State != "off" && (snap == nil || snap.Archived == nil) {
 		text := map[bool]string{true: why.text, false: why.short}[identifiers]

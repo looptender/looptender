@@ -3154,9 +3154,11 @@ A stop holds exactly the loop the person stopped, no other, until that loop is r
 
 A pause works the same way. This also counts when the hold had to be [saved outside the loop's controls](configuration.md#holds-saved-outside-the-controls):
 
-- **Which loop it is.** The loop's name and its own state folder say which loop it is. A project you move, rename, copy or restore is still that loop. So is another loop of the same name that is there when you resume, because looptender cannot tell it from a copy.
-- **While its configuration file names another loop.** That other loop is not held and goes on from its own file. Nothing starts from the first loop's file until you run `resume` there. The first loop stays stopped after that `resume`, and the reply names it and gives the command that resumes it.
-- **After the resume.** The hold is over for that loop. It only still holds copies of the project that were already there and have not checked since. A project made later is not held, even with the same name.
+- **Which loop it is.** Looptender knows a loop by its configuration file and its own state folder, also after you move or rename them. A copy or a restored project made after the stop counts as that loop too, as long as it has the same name.
+- **Another loop with the same name.** A loop that was there before the stop is not held. When the stop is saved, looptender records the other registered loops with that name. A loop that is not registered is told apart by its files: one that last changed before the first stop you have not resumed shows that the loop was already there. So a copy you made before the stop counts as a loop of its own.
+- **When looptender cannot tell.** If a loop of the same name may be a copy of the stopped one, it is held too. That is also so when the stopped loop's state folder was not known at the stop, or when the clock was set back. `status`, Studio and Telegram give the reason. One `resume` of that loop ends it for good: a later stop of the first loop does not hold it again.
+- **While its configuration file names another loop.** That other loop is not held and goes on from its own file. Nothing starts from the first loop's file until you run `resume` there. The first loop stays stopped after that `resume`, and the reply names it and gives the command that resumes it. The other way round, a stop for the other loop does not hold the registered loop once the file is its configuration again.
+- **After the resume.** The hold is over for that loop. It only still holds copies that were made while the loop was stopped and have not checked since. A project made later is not held, even with the same name. A copy whose files have all changed since the resume, for example because you moved it to another disk, counts as made later.
 
 ## Damaged-control Pause freeze
 

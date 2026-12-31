@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -661,6 +662,9 @@ func readTelegramStatusItem(ctx context.Context, cfg telegramPollConfig, entry r
 	if ctx.Err() == nil && st.holdsAnyway() {
 		item.CanStop, item.CanPause = !st.stopOutside, !st.pauseOutside && !item.Archived
 		item.Stop, item.Paused = st.stopOutside, st.pauseOutside
+	}
+	if st.why.short != "" && !item.Archived {
+		item.ControlState = cmp.Or(item.ControlState, "held") + "." + st.why.in(false)
 	}
 	if st.unread.text != "" && !item.Archived {
 		item.ControlState, item.CanResume, item.NoResume = "held. "+st.unread.short, false, telegram.NoResumeSavedHold

@@ -31,6 +31,7 @@ type clientStatusReport struct {
 	stopOutside    bool
 	pauseOutside   bool
 	unread         unreadHold
+	why            unreadHold
 }
 
 func (r clientStatusReport) holdsAnyway() bool {
@@ -294,7 +295,7 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 	if !ok {
 		return unavailable("registration_unavailable")
 	}
-	r.stopOutside, r.pauseOutside, r.unread = outsideHolds(entry)
+	r.stopOutside, r.pauseOutside, r.unread, r.why = outsideHolds(entry)
 	cfg, ok := clientHoldConfig(entry)
 	if !ok {
 		return unavailable("binding_unavailable")

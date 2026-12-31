@@ -596,7 +596,7 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 	}
 	stays := ""
 	if action == "resume" {
-		if _, _, unread := outsideHolds(entry); unread.text != "" {
+		if _, _, unread, _ := outsideHolds(entry); unread.text != "" {
 			return panelReviewed{}, &panelResult{Outcome: "refused", Text: unread.short + " Nothing was changed.", Retry: true}
 		}
 		if cfg, ok := clientConfig(entry); ok {

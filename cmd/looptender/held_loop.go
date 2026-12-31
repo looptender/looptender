@@ -1,20 +1,24 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/telegram"
 )
 
 const (
 	heldNamesKept        = 32
+	separateLoopsKept    = 128
 	savedHoldUnreadIssue = "saved_hold_unreadable"
 )
 
@@ -125,15 +129,178 @@ func (h *savedHold) isForAnother(loop string, names, folders []string) bool {
 	return !sharesOne(h.Folders, folders)
 }
 
-func wasThereAt(at time.Time, path, folder string) bool {
+func firstChange(path, folder string) time.Time {
 	files := []string{path}
 	if folder != "" {
 		files = append(files, folder, filepath.Join(folder, control.FileName), filepath.Join(folder, state.FileName), filepath.Join(folder, "runs.jsonl"))
 	}
-	return slices.ContainsFunc(files, func(file string) bool {
-		_, changed := placeOf(file)
-		return !changed.IsZero() && changed.Before(at)
-	})
+	var first time.Time
+	for _, file := range files {
+		if _, changed := placeOf(file); !changed.IsZero() && (first.IsZero() || changed.Before(first)) {
+			first = changed
+		}
+	}
+	return first
+}
+
+func surelyBefore(changed, at time.Time) bool {
+	margin := 50 * time.Millisecond
+	if changed.Nanosecond() == 0 {
+		margin = 2 * time.Second
+	}
+	return !changed.IsZero() && changed.Add(margin).Before(at)
+}
+
+func (h *savedHold) mayBeACopy(path, folder string) bool {
+	first := firstChange(path, folder)
+	if h.cameAfter(first) {
+		return false
+	}
+	return h.ResumedAt == nil || !first.IsZero() && first.Before(*h.ResumedAt)
+}
+
+func (h *savedHold) cameAfter(first time.Time) bool {
+	return h.Since != nil && h.knowsFolder() && surelyBefore(first, *h.Since) && !time.Now().Before(*h.Since)
+}
+
+func (h *savedHold) isNewlyApart(key, loop, path, own string, places []string) bool {
+	return h.Config != key && own != "" && len(places) > 0 && h.named(loop) && h.isLoopAt(places) == cannotTell && !h.reaches(key, loop, path, own, places) && h.cameAfter(firstChange(path, own))
+}
+
+func rememberApart(ctx context.Context, path string, cfg *config.Config, apart []string) {
+	if len(apart) == 0 {
+		return
+	}
+	l, err := holdSavedHolds(ctx, apart[0])
+	if err != nil {
+		return
+	}
+	defer l.Release()
+	key, err := savedHoldKey(path)
+	if err != nil {
+		return
+	}
+	own, places := ownFolderNow(path, cfg), heldPlaces(path, cfg)
+	for _, file := range apart {
+		h, err := readSavedHold(file)
+		if err != nil || h == nil || !h.isNewlyApart(key, heldLoopName(path, cfg), path, own, places) {
+			continue
+		}
+		s := separateLoop{Config: key, Folder: own}
+		s.ConfigPlace, _ = placeOf(path)
+		s.FolderPlace, _ = placeOf(own)
+		h.Separate = append(h.Separate, s)
+		h.Separate = h.Separate[max(0, len(h.Separate)-separateLoopsKept):]
+		_ = writeSavedHold(file, h)
+	}
+}
+
+func (h *savedHold) knowsFolder() bool {
+	return slices.ContainsFunc(h.Folders, func(at string) bool { return !filepath.IsAbs(at) && slices.Contains(h.Places, at) })
+}
+
+func (h *savedHold) resumedAt(now time.Time) {
+	if now.Before(h.At) {
+		now = h.At
+	}
+	h.ResumedAt = &now
+}
+
+type separateLoop struct {
+	Config      string `json:"config,omitempty"`
+	ConfigPlace string `json:"configPlace,omitempty"`
+	Folder      string `json:"folder,omitempty"`
+	FolderPlace string `json:"folderPlace,omitempty"`
+}
+
+func (s separateLoop) places() []string { return addNew(nil, s.ConfigPlace, s.FolderPlace) }
+
+type answer int
+
+const (
+	cannotTell answer = iota
+	isIt
+	isNot
+)
+
+func (h *savedHold) isLoopAt(places []string) answer {
+	var separate []string
+	for _, s := range h.Separate {
+		separate = append(separate, s.ConfigPlace, s.FolderPlace)
+	}
+	for _, same := range []func(a, b []string) bool{sharesOne, sharesNumber} {
+		switch {
+		case same(h.Resumed, places):
+			return isNot
+		case same(h.Places, places):
+			return isIt
+		case same(separate, places):
+			return isNot
+		}
+	}
+	return cannotTell
+}
+
+func (h *savedHold) wasResumedAt(places []string) bool {
+	return sharesOne(h.Resumed, places) || !h.shares(places) && sharesNumber(h.Resumed, places)
+}
+
+func sharesNumber(a, b []string) bool {
+	numbers := func(places []string) []string {
+		var out []string
+		for _, at := range places {
+			if _, number, ok := strings.Cut(at, ":"); ok {
+				out = append(out, number)
+			}
+		}
+		return out
+	}
+	return sharesOne(numbers(a), numbers(b))
+}
+
+func isRegisteredHere(path, loop, own string) bool {
+	entry, ok := registeredEntry(path)
+	return ok && entry.Loop == loop && leadsToFolder(entry.StateDir, own)
+}
+
+func (h *savedHold) separateFrom(add savedHold, key string) []separateLoop {
+	separate := slices.Clone(h.Separate)
+	known := func(places []string) bool {
+		return slices.ContainsFunc(separate, func(s separateLoop) bool { return sharesOne(s.places(), places) })
+	}
+	for _, place := range h.Resumed {
+		if !known([]string{place}) {
+			separate = append(separate, separateLoop{FolderPlace: place})
+		}
+	}
+	if len(add.Places) == 0 {
+		return separate
+	}
+	dir, err := registryDirectory("")
+	if err != nil {
+		return separate
+	}
+	entries, err := registry.Load(dir)
+	if err != nil {
+		return separate
+	}
+	for _, entry := range entries.Entries {
+		if !add.named(entry.Loop) && !h.named(entry.Loop) || !folderInPlace(entry.StateDir) {
+			continue
+		}
+		at, err := savedHoldKey(entry.ConfigPath)
+		if err != nil || at == key {
+			continue
+		}
+		s := separateLoop{Config: at, Folder: entry.StateDir}
+		s.ConfigPlace, _ = placeOf(entry.ConfigPath)
+		s.FolderPlace, _ = placeOf(entry.StateDir)
+		if s.ConfigPlace == "" || s.FolderPlace == "" || known(s.places()) || sharesOne(s.places(), add.Places) || h.Config != "" && h.reaches(at, entry.Loop, entry.ConfigPath, entry.StateDir, s.places()) {
+			continue
+		}
+		separate = append(separate, s)
+	}
+	return separate[max(0, len(separate)-separateLoopsKept):]
 }
 
 type heldForAnother struct {
@@ -189,6 +356,40 @@ func unreadHoldShort(file string) string {
 }
 
 type unreadHold struct{ text, short string }
+
+const blockedHoldsShort = "The folder saved-holds, where stops and pauses are saved outside the loops' own state folders, cannot be read, so nothing starts. Run looptender status -c CONFIG on the computer: it names what is in the way and prints the command that ends this."
+
+func (u unreadHold) in(commands bool) string {
+	text := u.short
+	if commands {
+		text = u.text
+	}
+	if text == "" {
+		return ""
+	}
+	return " " + text
+}
+
+func whyHeld(entry registry.Entry, found []foundHold) unreadHold {
+	if len(found) == 0 {
+		return unreadHold{}
+	}
+	cfg, err := config.Load(entry.ConfigPath)
+	if err == nil && cfg.Loop.Name != entry.Loop && !leadsToFolder(cfg.Loop.StateDir, entry.StateDir) {
+		now, own := telegram.RedactLoopName(cfg.Loop.Name), telegram.RedactLoopName(entry.Loop)
+		say := func(file, resume string) string {
+			return fmt.Sprintf("%s names %s now. To let %s run from it: %s. That leaves %s held. To run %s again, make the file its configuration again, then resume it.", file, now, now, resume, own, own)
+		}
+		return unreadHold{say(entry.ConfigPath, initCommandPrefix()+" resume -c "+commandQuote(entry.ConfigPath)), say("Its configuration file", "looptender resume -c CONFIG on the computer")}
+	}
+	if !slices.ContainsFunc(found, func(f foundHold) bool { return f.unsure }) {
+		return unreadHold{}
+	}
+	say := func(from string) string {
+		return "It is held because a stop or pause was saved for a loop of the same name" + from + ", and looptender cannot tell whether this one is a copy of it. One resume here ends that."
+	}
+	return unreadHold{say(" at " + found[slices.IndexFunc(found, func(f foundHold) bool { return f.unsure })].Config), say(" on this computer")}
+}
 
 func holdIsForLoopNamedNow(path string, cfg *config.Config, cmd string) string {
 	entry, ok := registeredEntry(path)

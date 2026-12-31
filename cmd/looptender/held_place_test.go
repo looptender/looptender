@@ -48,10 +48,10 @@ func TestMovedProjectKeepsItsPlaceAndALaterCopyIsNew(t *testing.T) {
 	if got, _ := placeOf(again); got == config {
 		t.Errorf("a copy has the place of the first file: %q", got)
 	}
-	if !wasThereAt(at, file, moved) {
+	if !firstChange(file, moved).Before(at) {
 		t.Error("a project that was there is taken for a later one")
 	}
-	if wasThereAt(at, again, copied) {
+	if firstChange(again, copied).Before(at) {
 		t.Error("a later copy is taken for one that was there")
 	}
 	if id, changed := placeOf(filepath.Join(root, "absent")); id != "" || !changed.IsZero() {

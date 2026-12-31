@@ -219,7 +219,7 @@ func copyOfLoop(t *testing.T, r *runningTurn, name string) *runningTurn {
 	return &again
 }
 
-func TestASavedStopHoldsALoopOfTheSameNameAtAnotherPath(t *testing.T) {
+func TestASavedStopHoldsALaterCopyAtAnotherPathUntilOneResume(t *testing.T) {
 	r, _ := loopBelowALink(t)
 	if code, text := r.stop("stop"); code != exitOK {
 		t.Fatalf("%d %s", code, text)
@@ -246,9 +246,6 @@ func TestASavedStopHoldsALoopOfTheSameNameAtAnotherPath(t *testing.T) {
 	if _, text := moved.stop("status"); !strings.Contains(text, real) || !strings.Contains(text, "To lift it") {
 		t.Errorf("%s", text)
 	}
-	if code, text := moved.stop("resume"); code != exitOK || !holdsOf(t, moved.dir).Stop {
-		t.Errorf("%d %s", code, text)
-	}
 	if code, text := moved.stop("resume"); code != exitOK || !holdsOf(t, moved.dir).Supervising() {
 		t.Errorf("%d %s", code, text)
 	}
@@ -262,8 +259,8 @@ func TestASavedStopHoldsALoopOfTheSameNameAtAnotherPath(t *testing.T) {
 	if code, text := r.stop("stop"); code != exitOK {
 		t.Fatalf("%d %s", code, text)
 	}
-	if moved.stop("tick"); !holdsOf(t, moved.dir).Stop {
-		t.Error("a new stop does not hold the loop of the same name")
+	if moved.stop("tick"); holdsOf(t, moved.dir).Stop {
+		t.Error("a new stop holds the copy that was resumed as a loop of its own")
 	}
 }
 
