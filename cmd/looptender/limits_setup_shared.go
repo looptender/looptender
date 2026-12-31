@@ -14,6 +14,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -34,11 +35,11 @@ func limitsSameFile(a, b string) bool {
 	if a == b {
 		return true
 	}
-	one, err := os.Stat(a)
+	one, err := snapshot.Stat(a)
 	if err != nil {
 		return false
 	}
-	two, err := os.Stat(b)
+	two, err := snapshot.Stat(b)
 	return err == nil && os.SameFile(one, two)
 }
 
