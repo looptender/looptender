@@ -91,6 +91,9 @@ func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, er
 		x.limitPlanLoop = l
 		t.loops = append(t.loops, x)
 	}
+	if form.Asks {
+		return out, t.answers(plan)
+	}
 	if out.Question, err = t.choose(plan.NotShown.Loops); out.Question != nil || err != nil {
 		return out, err
 	}
@@ -156,6 +159,9 @@ func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, er
 			if gone := limitsAskGone(before, after); len(gone) > 0 {
 				pick.Text += " This takes out " + limitsNamesLine(gone) + "."
 			}
+			if t.setup.needsPermission(x.base, after) {
+				pick.Text += " A new step needs a permission here. Choose it in Studio's fallbacks editor."
+			}
 			possible = possible || x.ticked
 		}
 		out.Pick = append(out.Pick, pick)
@@ -182,9 +188,10 @@ func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, er
 		out.Steps = append(out.Steps, shown)
 	}
 	t.runsNow()
+	t.missing()
 	t.guesses()
 	out.Guessed = t.form.Guessed
-	out.Note = strings.Join(slices.Concat(t.unsure, t.notes, form.Elsewhere()), " ")
+	out.Note = strings.Join(slices.Concat(t.unsure, t.notes, form.Notes, form.Elsewhere()), " ")
 	return out, nil
 }
 
@@ -213,6 +220,7 @@ func (t *limitsAskTurn) choose(off []limitsNotRead) (*ask.SetupQuestion, error) 
 			x.ticked = x.can
 		}
 	}
+	excepted := []*limitsAskLoop{}
 	for _, name := range who.Except {
 		if limitsAskOff(name, off) != "" {
 			continue
@@ -222,6 +230,7 @@ func (t *limitsAskTurn) choose(off []limitsNotRead) (*ask.SetupQuestion, error) 
 			return question, err
 		}
 		x.ticked = false
+		excepted = append(excepted, x)
 	}
 	if question, err := t.personsTicks(off); question != nil || err != nil {
 		return question, err
@@ -247,8 +256,48 @@ func (t *limitsAskTurn) choose(off []limitsNotRead) (*ask.SetupQuestion, error) 
 		}
 	case slices.Contains(t.form.Guessed, ask.SetupAboutCoordinator):
 		t.unsure = append(t.unsure, "I was not sure which coordinators you meant, so check the ticks.")
+	case !t.form.Leaves:
+		t.namedApart(typed, excepted)
 	}
 	return nil, nil
+}
+
+func (t *limitsAskTurn) namedApart(typed, excepted []*limitsAskLoop) {
+	apart := slices.DeleteFunc(slices.Clone(typed), func(x *limitsAskLoop) bool { return x.ticked || !x.can || slices.Contains(excepted, x) })
+	if len(apart) > 0 {
+		t.guess(ask.SetupAboutCoordinator)
+		t.unsure = append(t.unsure, "You named "+limitsNamesLine(limitsAskTitles(apart))+", and this does not tick "+map[bool]string{true: "it", false: "them"}[len(apart) == 1]+", so check the ticks.")
+		return
+	}
+	if t.form.Coordinators.Which == ask.SetupNamed || !t.form.NoGroup || len(typed) == 0 || len(excepted)+len(t.form.Untick)+len(t.form.Tick) > 0 {
+		return
+	}
+	if slices.ContainsFunc(t.loops, func(x *limitsAskLoop) bool { return x.ticked && !slices.Contains(typed, x) }) {
+		t.guess(ask.SetupAboutCoordinator)
+		t.unsure = append(t.unsure, "You named "+limitsNamesLine(limitsAskTitles(typed))+", and others are ticked too, so check the ticks.")
+	}
+}
+
+func (t *limitsAskTurn) answers(plan limitsPlan) error {
+	about := t.inWords()
+	if len(about) == 0 {
+		for _, x := range t.loops {
+			if !x.base.Other {
+				about = append(about, x)
+			}
+		}
+	}
+	if len(about) == 0 {
+		return ask.SetupRefusal("No coordinator is on here, so nothing would move at a limit.")
+	}
+	said := []string{}
+	for _, x := range about[:min(len(about), limitsAskChoices)] {
+		said = append(said, limitsShortTitle(x.Title)+": "+x.Summary)
+	}
+	if more := len(about) - limitsAskChoices; more > 0 {
+		said = append(said, fmt.Sprintf("%d more are in Studio's fallbacks view.", more))
+	}
+	return ask.SetupRefusal(strings.Join(append(said, plan.Basis), " "))
 }
 
 func (t *limitsAskTurn) personsTicks(off []limitsNotRead) (*ask.SetupQuestion, error) {
@@ -315,8 +364,12 @@ func (t *limitsAskTurn) guesses() {
 		ask.SetupRemove:  "I took this as taking a step out, not as a new list.", ask.SetupAddBefore: "I took this as putting one step before another, not as a new list.",
 		ask.SetupAddFirst: "I took this as adding to the list, not as a new list.", ask.SetupAddLast: "I took this as adding to the list, not as a new list.",
 	}
-	for _, about := range t.form.Guessed {
-		switch about {
+	for _, d := range t.form.Doubts {
+		if d.Text != "" {
+			t.unsure = append(t.unsure, d.Text)
+			continue
+		}
+		switch d.About {
 		case ask.SetupAboutOp:
 			t.unsure = append(t.unsure, said[t.form.Op])
 		case ask.SetupAboutEffort:
@@ -406,6 +459,11 @@ func (t *limitsAskTurn) resolve() (*ask.SetupQuestion, error) {
 		}
 		found[i] = m
 	}
+	for i, step := range t.form.Steps {
+		if step.Negated {
+			return t.negated(found, i), nil
+		}
+	}
 	own := limitsAskModel{}
 	lanes := t.form.Lanes
 	if lanes != nil && lanes.Model != "" {
@@ -414,6 +472,13 @@ func (t *limitsAskTurn) resolve() (*ask.SetupQuestion, error) {
 			return question, err
 		}
 		own = m
+		if lanes.Negated {
+			return &ask.SetupQuestion{About: ask.SetupAboutLanes, Lead: "You said “not” before " + m.Name + ", and I read it as the model for lanes.", Text: "What should lanes run on?", Choices: []ask.SetupChoice{
+				{Label: m.Name, Say: "Use " + m.Name + " for lanes"},
+				{Label: "The same as the step", Say: "Lanes go along on the step's own model"},
+				{Label: "Lanes stay", Say: "Leave the lanes alone"},
+			}}, nil
+		}
 	}
 	for i, step := range t.form.Steps {
 		level, question := t.effort(found[i], step.Effort, "")
@@ -754,6 +819,110 @@ func limitsAskNames(models []limitsAskModel, m limitsAskModel, word string) bool
 	return slices.ContainsFunc(models, func(o limitsAskModel) bool { return slices.Contains(ask.SetupWords(o.Name), word) })
 }
 
+func (t *limitsAskTurn) negated(found []limitsAskModel, at int) *ask.SetupQuestion {
+	m, others := found[at], []string{}
+	for i, o := range found {
+		if i != at && !t.form.Steps[i].Negated {
+			others = append(others, strings.TrimSpace(o.Name+" "+t.form.Steps[i].Effort))
+		}
+	}
+	q := &ask.SetupQuestion{About: ask.SetupAboutOp, Lead: "You said “not” before " + m.Name + ", and I read it as a step.", Text: "What should happen with it?", Choices: []ask.SetupChoice{{Label: "Use it", Say: "Use " + m.Name}}}
+	if len(others) > 0 {
+		q.Choices = append(q.Choices, ask.SetupChoice{Label: "Only the others", Say: "Use " + strings.Join(others, ", then ")})
+	}
+	if slices.ContainsFunc(t.inLists, func(o limitsAskModel) bool { return o.provider == m.provider && o.ID == m.ID }) {
+		q.Choices = append(q.Choices, ask.SetupChoice{Label: "Take it out", Say: "Take " + m.Name + " out"})
+	}
+	if len(q.Choices) == 1 {
+		q.Choices = append(q.Choices, ask.SetupChoice{Label: "Change nothing", Say: "Leave the fallbacks as they are"})
+	}
+	return q
+}
+
+var (
+	limitsAskJoins   = []string{"then", "and", "to", "or", "also", "with", "for"}
+	limitsAskNotGoal = []string{"not", "dont", "don", "never", "without", "instead", "replace", "replacing", "remove", "removing", "drop", "dropping", "delete", "stop", "using", "when", "if", "once", "until", "from", "except", "leave", "keep", "swap", "change", "after", "behind", "before", "over", "above", "than", "of", "now", "currently"}
+	limitsAskAtLimit = []string{"run", "runs", "hit", "hits", "stops", "is", "are", "reaches", "reach", "usage", "limit", "limits", "has", "had", "maxes", "ends"}
+	limitsAskMoves   = []string{"go", "goes", "going", "should", "move", "moves", "switch"}
+)
+
+func (t *limitsAskTurn) missing() {
+	words := slices.Clone(t.form.Words)
+	for _, x := range t.inWords() {
+		for _, name := range [][]string{limitsAskNameWords(x.Title), limitsAskNameWords(x.Name)} {
+			for i := 0; len(name) > 0 && i+len(name) <= len(words); i++ {
+				if slices.Equal(words[i:i+len(name)], name) {
+					for j := range name {
+						words[i+j] = ""
+					}
+				}
+			}
+		}
+	}
+	covered, names := ask.SetupWords(t.form.Now), []string{}
+	for _, m := range t.models {
+		names = append(names, limitsAskCore(ask.SetupWords(m.Name))...)
+	}
+	steps := slices.Clone(t.steps)
+	if t.change != nil {
+		steps = slices.Clone(t.change.Steps)
+		if b := t.change.Before; b != nil {
+			steps = append(steps, limitsSetupStep{Provider: b.Provider, Model: b.Model})
+		}
+	}
+	for _, s := range steps {
+		covered = append(covered, limitsAskModel{limitsOfferedModel{Name: t.name(s) + " " + s.Model}, s.Provider}.words()...)
+		if s.Lanes != nil {
+			covered = append(covered, ask.SetupWords(t.name(limitsSetupStep{Provider: s.Provider, Model: s.Lanes.Model}))...)
+		}
+	}
+	if t.form.Lanes != nil {
+		covered = append(covered, ask.SetupWords(t.form.Lanes.Model)...)
+	}
+	said := []string{}
+	for i, w := range words {
+		number := strings.Contains(w, ".")
+		provider := ask.SetupProvider(w) != ""
+		if w == "" || slices.Contains(covered, w) || !provider && (!slices.Contains(names, w) || !number && len(w) < 4) {
+			continue
+		}
+		before := i - 1
+		if number && before >= 0 && !slices.Contains(limitsAskJoins, words[before]) {
+			before--
+		}
+		if provider && (i == 0 || !slices.Contains([]string{"then", "and", "to", "or", "also"}, words[i-1])) || t.apart(words, before, i) {
+			continue
+		}
+		name := w
+		if !number && i+1 < len(words) && strings.Contains(words[i+1], ".") {
+			name += " " + words[i+1]
+		}
+		if name = "“" + name + "”"; !slices.Contains(said, name) && !(number && len(said) > 0 && strings.HasSuffix(said[len(said)-1], " "+w+"”")) {
+			said = append(said, name)
+		}
+	}
+	if len(said) > 0 {
+		t.guess(ask.SetupAboutOp)
+		t.unsure = append(t.unsure, "You also said "+limitsNamesLine(said)+", which is not in these steps, so check them.")
+	}
+}
+
+func (t *limitsAskTurn) apart(words []string, before, at int) bool {
+	moves := false
+	for i := at + 1; i < min(len(words), at+4) && !slices.Contains(limitsAskJoins, words[i]); i++ {
+		if slices.Contains(limitsAskAtLimit, words[i]) {
+			return true
+		}
+		moves = moves || slices.Contains(limitsAskMoves, words[i])
+	}
+	for i := before; i >= max(0, before-2) && !slices.Contains(limitsAskJoins, words[i]); i-- {
+		if slices.Contains(limitsAskNotGoal, words[i]) || words[i] == "on" && moves {
+			return true
+		}
+	}
+	return false
+}
+
 func (t *limitsAskTurn) whichChange() *ask.SetupQuestion {
 	names := []string{}
 	for _, s := range t.steps {
@@ -882,4 +1051,30 @@ func (t *limitsAskTurn) lanes(s limitsSetupStep) string {
 		parts = append(parts, at[0]+", "+limitsLowerFirst(at[1]))
 	}
 	return strings.Join(parts, " ")
+}
+
+func (s *limitsSetup) needsPermission(c *limitsLoopChange, steps []limitsSetupStep) bool {
+	l := c.cfg.Loop
+	kind := func(step limitsSetupStep) (string, error) { return s.kind(l, step) }
+	planned := []limitsPlanned{}
+	for _, step := range steps {
+		planned = append(planned, limitsPlanned{step: step})
+	}
+	leaving := c.leaving(planned, kind)
+	unread := limitsHad(l, c.candidates()).unread || slices.ContainsFunc(leaving, func(x config.Candidate) bool {
+		return limitsOnlyReads(x.Agent) && !limitsSettingsOf(x.Agent, l.Agent)
+	})
+	return slices.ContainsFunc(steps, func(step limitsSetupStep) bool {
+		as, err := kind(step)
+		if err != nil || as == limitsKindSame || step.Permission != "" {
+			return false
+		}
+		if slices.ContainsFunc(c.candidates(), func(x config.Candidate) bool {
+			return limitsKind(x.Agent, l.Agent) == as && x.Provider == step.Provider && strings.EqualFold(x.Model(), step.Model)
+		}) {
+			return false
+		}
+		adapter, _ := bbProbeKind(step.Provider)
+		return unread || c.active.BB == nil && limitsPermissionWord(c.active.Agent) == "" && l.Adapter != adapter
+	})
 }

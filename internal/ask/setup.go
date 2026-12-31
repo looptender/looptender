@@ -60,9 +60,17 @@ type SetupForm struct {
 	LeftOut bool     `json:"-"`
 	Unclear bool     `json:"-"`
 	AskOp   bool     `json:"-"`
+	Asks    bool     `json:"-"`
+	Leaves  bool     `json:"-"`
+	NoGroup bool     `json:"-"`
 	Guessed []string `json:"-"`
 	Words   []string `json:"-"`
+
+	Doubts []SetupDoubt `json:"-"`
+	Notes  []string     `json:"-"`
 }
+
+type SetupDoubt struct{ About, Text string }
 
 type SetupWho struct {
 	Which  string   `json:"which"`
@@ -75,8 +83,9 @@ type SetupStep struct {
 	Provider string `json:"provider,omitempty"`
 	Effort   string `json:"effort,omitempty"`
 
-	Beside []string `json:"-"`
-	Unsaid bool     `json:"-"`
+	Beside  []string `json:"-"`
+	Unsaid  bool     `json:"-"`
+	Negated bool     `json:"-"`
 }
 
 type SetupLanes struct {
@@ -84,8 +93,9 @@ type SetupLanes struct {
 	Model  string `json:"model,omitempty"`
 	Effort string `json:"effort,omitempty"`
 
-	Beside []string `json:"-"`
-	Unsaid bool     `json:"-"`
+	Beside  []string `json:"-"`
+	Unsaid  bool     `json:"-"`
+	Negated bool     `json:"-"`
 }
 
 type Setup struct {
@@ -375,7 +385,7 @@ func readSetupForm(raw json.RawMessage, talk setupTalk) (SetupForm, string) {
 	if json.Unmarshal(raw, &f) != nil || f.Setup != SetupFallbacks {
 		return SetupForm{}, setupUnread("what to change")
 	}
-	f.Guessed, f.Words = nil, talk.latest()
+	f.Words = talk.latest()
 	if problem := f.fit(); problem != "" {
 		return SetupForm{}, problem
 	}
@@ -394,11 +404,14 @@ func readSetupForm(raw json.RawMessage, talk setupTalk) (SetupForm, string) {
 	for i := range f.Steps {
 		step := &f.Steps[i]
 		talk.step(step, used)
+		step.Negated = f.Op != SetupRemove && !step.Unsaid && talk.negates(step.Model)
 		level, guessed := talk.effortFor(step.Effort, step.Model, false)
+		f.leftEffort(step.Effort, level)
 		if step.Effort = level; guessed {
 			f.guess(SetupAboutEffort)
 		}
 	}
+	talk.order(&f)
 	if f.Before != nil {
 		talk.step(f.Before, used)
 	}
@@ -406,8 +419,10 @@ func readSetupForm(raw json.RawMessage, talk setupTalk) (SetupForm, string) {
 	if l := f.Lanes; l != nil {
 		if l.Unsaid = l.Model != "" && !talk.model(l.Model); !l.Unsaid {
 			l.Model, l.Beside = talk.whole(l.Model, used)
+			l.Negated = l.Model != "" && talk.negates(l.Model)
 		}
 		level, guessed := talk.effortFor(l.Effort, l.Model, true)
+		f.leftEffort(l.Effort, level)
 		if l.Effort = level; guessed {
 			f.guess(SetupAboutLanes)
 		}
@@ -427,9 +442,24 @@ func setupUnread(part string) string {
 	return "Nothing was set up, because I could not read " + part + " from your words. This works: “active coordinators: Opus medium, then Codex medium”."
 }
 
-func (f *SetupForm) guess(about string) {
+func (f *SetupForm) guess(about string) { f.doubt(about, "") }
+
+func (f *SetupForm) doubt(about, text string) {
 	if !slices.Contains(f.Guessed, about) {
 		f.Guessed = append(f.Guessed, about)
+	}
+	if d := (SetupDoubt{about, text}); !slices.Contains(f.Doubts, d) {
+		f.Doubts = append(f.Doubts, d)
+	}
+}
+
+func (f *SetupForm) leftEffort(typed, kept string) {
+	text := []rune(strings.Join(strings.Fields(typed), " "))
+	if len(text) == 0 || kept != "" {
+		return
+	}
+	if note := "I left out the effort “" + string(text[:min(len(text), 20)]) + "”, because you did not say it."; !slices.Contains(f.Notes, note) {
+		f.Notes = append(f.Notes, note)
 	}
 }
 
@@ -531,7 +561,8 @@ func (s *Service) answerSetup(ctx context.Context, a *Answer, text string, talk 
 		return
 	}
 	form, problem := readSetupForm(raw, talk)
-	if problem != "" {
+	form.Asks = talk.asks()
+	if problem != "" && !form.Asks {
 		say(problem)
 		return
 	}

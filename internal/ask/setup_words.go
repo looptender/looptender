@@ -25,6 +25,23 @@ var (
 	setupExceptWords = []string{"except", "excluding", "excepting", "besides", "apart"}
 )
 
+var (
+	setupFirstWords  = []string{"first", "top", "front"}
+	setupLastWords   = []string{"last", "end", "bottom"}
+	setupMoreWords   = []string{"last", "end", "bottom", "also", "another", "extra", "plus"}
+	setupEarlyWords  = []string{"before", "above", "ahead", "front", "over"}
+	setupLateWords   = []string{"after", "behind"}
+	setupGroupWords  = []string{"active", "running", "working", "coordinators", "loops", "ours", "mine", "everyone", "everybody", "everything", "coordinator", "cordinators", "cordinator", "collaborators"}
+	setupRunsOut     = []string{"run", "runs", "ran", "running", "is", "are", "maxed", "maxes"}
+	setupNotWords    = []string{"not", "never", "dont", "doesnt", "shouldnt", "wont", "cant", "mustnt"}
+	setupNotStems    = []string{"don", "doesn", "shouldn", "won", "can", "mustn"}
+	setupNotThen     = []string{"but", "instead", "rather", "only", "just", "lane", "lanes"}
+	setupNotSkips    = []string{"want", "wants", "to", "ever", "let", "please", "even"}
+	setupMoveVerbs   = []string{"use", "using", "go", "goes", "going", "move", "switch", "fall", "put"}
+	setupNotVerbs    = slices.Concat(setupMoveVerbs, []string{"add", "pick", "choose", "set", "give", "have", "try", "send", "take", "any", "the", "on", "at", "with", "or", "version", "make"})
+	setupAskingWords = []string{"happens", "happen", "happened", "does", "do", "did", "is", "are", "was", "will", "would"}
+)
+
 func setupPlaces(all, some []string) []int {
 	out := []int{}
 	for i := 0; len(some) > 0 && i+len(some) <= len(all); i++ {
@@ -259,6 +276,7 @@ func firstText(texts ...string) string {
 }
 
 func (t setupTalk) who(f *SetupForm) {
+	t.nobody(f)
 	who, words := &f.Coordinators, t.latest()
 	before := func(which string) bool { return t.last != nil && t.last.Coordinators.Which == which }
 	active := func() bool {
@@ -287,7 +305,188 @@ func (t setupTalk) who(f *SetupForm) {
 	if slices.ContainsFunc(setupNamesOf(*f), func(name string) bool { return !t.name(name) }) {
 		f.guess(SetupAboutCoordinator)
 	}
-	f.LeftOut = len(who.Except) == 0 && (who.Which == SetupActive || who.Which == SetupAll) && f.Op != SetupRemove && t.leavesOut()
+	f.Leaves = t.leavesOut()
+	f.LeftOut = len(who.Except) == 0 && (who.Which == SetupActive || who.Which == SetupAll) && f.Op != SetupRemove && f.Leaves
+	f.NoGroup = !setupMeansGroup(words)
+}
+
+func setupMeansGroup(words []string) bool {
+	return setupAny(words, setupGroupWords) || setupMeansEverything(words) || setupMeansNew(words)
+}
+
+func setupMeansEveryone(words []string) bool {
+	return setupAny(words, []string{"everyone", "everybody"}) || slices.ContainsFunc([]string{"all coordinators", "every coordinator", "all active", "all our coordinators", "all the coordinators"}, func(text string) bool {
+		return SetupHasWords(words, strings.Fields(text))
+	})
+}
+
+func (t setupTalk) nobody(f *SetupForm) {
+	if t.last == nil {
+		return
+	}
+	words, who, was := t.latest(), &f.Coordinators, t.last.Coordinators
+	typed := func(name string) bool { return SetupHasWords(words, SetupWords(name)) }
+	if setupMeansEveryone(words) {
+		who.Except = slices.DeleteFunc(slices.Clone(who.Except), func(name string) bool { return !typed(name) })
+		if who.Which == SetupNamed && !slices.ContainsFunc(who.Names, typed) {
+			who.Which, who.Names = SetupActive, nil
+		}
+		return
+	}
+	if setupMeansGroup(words) || slices.ContainsFunc(who.Names, typed) || was.Which == who.Which && setupSameNames(was.Names, who.Names) {
+		return
+	}
+	for _, name := range was.Except {
+		if !slices.ContainsFunc(who.Except, func(o string) bool { return setupSameNames([]string{o}, []string{name}) }) {
+			who.Except = append(who.Except, name)
+		}
+	}
+	who.Which, who.Names = was.Which, slices.Clone(was.Names)
+	f.undoubt(SetupAboutCoordinator)
+}
+
+func (f *SetupForm) undoubt(about string) {
+	f.Guessed = slices.DeleteFunc(f.Guessed, func(code string) bool { return code == about })
+	f.Doubts = slices.DeleteFunc(f.Doubts, func(d SetupDoubt) bool { return d.About == about })
+}
+
+func (t setupTalk) asks() bool {
+	if len(t.texts) == 0 {
+		return false
+	}
+	text := strings.TrimSpace(t.texts[len(t.texts)-1])
+	if at := strings.Index(text, "?"); at >= 0 && len(SetupWords(text[at:])) > 0 {
+		return false
+	}
+	words := SetupWords(text)
+	for len(words) > 0 && slices.Contains([]string{"and", "so", "ok", "but", "tell", "show", "me", "explain", "hey", "hi"}, words[0]) {
+		words = words[1:]
+	}
+	if len(words) < 3 || !slices.Contains([]string{"what", "where", "which", "how", "who", "why", "when"}, words[0]) {
+		return false
+	}
+	for i, w := range words[1:min(len(words), 5)] {
+		if slices.Contains(setupAskingWords, w) {
+			next := words[min(i+2, len(words)-1)]
+			if words[0] == "when" && !strings.Contains(text, "?") {
+				return false
+			}
+			return strings.HasPrefix(w, "happen") || !slices.Contains([]string{"i", "we", "you"}, next)
+		}
+	}
+	return false
+}
+
+func (t setupTalk) negates(model string) bool {
+	if len(t.texts) == 0 {
+		return false
+	}
+	name, places, negated := SetupWords(model), 0, 0
+	for _, clause := range setupClauses(t.texts[len(t.texts)-1]) {
+		for _, at := range setupPlaces(clause, name) {
+			places++
+			if setupNegatedAt(clause, at) {
+				negated++
+			}
+		}
+	}
+	return places > 0 && places == negated
+}
+
+func setupNegatedAt(clause []string, at int) bool {
+	for i := at - 1; i >= 0; i-- {
+		if !slices.Contains(setupNotWords, clause[i]) && !(clause[i] == "t" && i > 0 && slices.Contains(setupNotStems, clause[i-1])) {
+			continue
+		}
+		between := clause[i+1 : at]
+		if setupAny(between, setupNotThen) {
+			return false
+		}
+		for len(between) > 0 && slices.Contains(setupNotSkips, between[0]) {
+			between = between[1:]
+		}
+		if len(between) == 0 {
+			return true
+		}
+		head := between[0]
+		return (slices.Contains(setupNotVerbs, head) || setupProviders[head] != "" || setupEfforts[head] != "") && !setupAny(between[1:], setupMoveVerbs)
+	}
+	return false
+}
+
+func (t setupTalk) order(f *SetupForm) {
+	if len(f.Steps) < 2 || f.Op == SetupRemove {
+		return
+	}
+	words, from, all := t.latest(), 0, true
+	for _, s := range f.Steps {
+		places := setupPlaces(words, SetupWords(s.Model))
+		if len(places) == 0 {
+			continue
+		}
+		next := slices.IndexFunc(places, func(at int) bool { return at >= from })
+		if all = all && next >= 0; next >= 0 {
+			from = places[next] + 1
+		}
+	}
+	if !all {
+		f.doubt(SetupAboutOp, "Your words name these steps in another order, so check the order.")
+	}
+}
+
+func setupRemoves(words []string) bool {
+	for i, w := range words {
+		if slices.Contains(setupRemoveWords, w) && !(w == "out" && i > 0 && slices.Contains(setupRunsOut, words[i-1])) {
+			return true
+		}
+	}
+	return SetupHasWords(words, []string{"no", "more"}) || SetupHasWords(words, []string{"any", "more"})
+}
+
+func setupMore(words []string) bool {
+	for i, w := range words {
+		if slices.Contains(setupMoreWords, w) && !(w == "extra" && i+1 < len(words) && words[i+1] == "high") {
+			return true
+		}
+	}
+	return false
+}
+
+func setupGoesTo(words []string, f SetupForm) bool {
+	return slices.ContainsFunc(f.Steps, func(s SetupStep) bool {
+		return slices.ContainsFunc(setupPlaces(words, SetupWords(s.Model)), func(at int) bool { return at > 0 && words[at-1] == "to" })
+	})
+}
+
+func (f SetupForm) placed(words []string) (string, bool) {
+	if f.Before == nil || len(f.Steps) == 0 {
+		return "", true
+	}
+	places := func(s SetupStep) []int { return setupPlaces(words, SetupWords(firstText(s.Model, s.Provider))) }
+	step, before := places(f.Steps[0]), places(*f.Before)
+	first := func(at int) (string, bool) {
+		next := func(all []int) int {
+			if i := slices.IndexFunc(all, func(p int) bool { return p > at }); i >= 0 {
+				return all[i]
+			}
+			return len(words)
+		}
+		a, b := next(step), next(before)
+		return map[bool]string{true: "step", false: "before"}[a < b], a != b
+	}
+	said := ""
+	for at, w := range words {
+		want := map[bool]string{true: "before", false: "step"}[slices.Contains(setupEarlyWords, w)]
+		if !slices.Contains(setupEarlyWords, w) && !slices.Contains(setupLateWords, w) {
+			continue
+		}
+		if got, known := first(at); known && got == want {
+			return "", true
+		} else if known || slices.Contains(setupLateWords, w) {
+			said = w
+		}
+	}
+	return said, said == ""
 }
 
 func setupMeansNew(words []string) bool {
@@ -349,13 +548,17 @@ func (t setupTalk) lanes(f *SetupForm) {
 		}
 		return
 	}
-	stays := false
+	stays, kept := false, false
 	for i, w := range words {
 		if !slices.Contains(setupLaneWords, w) {
 			continue
 		}
 		from := max(0, i-3)
 		stays = stays || setupAny(words[from:i], []string{"not", "except", "without", "leave", "keep"}) || i+1 < len(words) && setupAny(words[i+1:min(len(words), i+3)], []string{"stay", "alone", "keep"})
+		kept = kept || stays || setupAny(words[from:i], setupNotWords) || setupAny(words[from:i], setupNotStems) || setupAny(words[i+1:min(len(words), i+4)], []string{"not", "stays", "remain", "where"})
+	}
+	if !kept && f.Lanes != nil && f.Lanes.Which == SetupLanesKeep {
+		f.doubt(SetupAboutLanes, "You named lanes, and this leaves them where they are, so check what happens to them.")
 	}
 	if stays && (f.Lanes == nil || f.Lanes.Which == SetupLanesSame) {
 		f.Lanes = &SetupLanes{Which: SetupLanesKeep}
@@ -382,12 +585,24 @@ func (t setupTalk) op(f *SetupForm) {
 		if !again && !setupAny(words, setupPlaceWords) {
 			f.guess(SetupAboutOp)
 		}
+		early := setupAny(words, setupFirstWords) || SetupHasWords(words, []string{"the", "start"})
+		if late := setupAny(words, setupLastWords); f.Op == SetupAddFirst && late && !early {
+			f.doubt(SetupAboutOp, "Your words say last, and this puts it first, so check the order.")
+		} else if f.Op == SetupAddLast && early && !late {
+			f.doubt(SetupAboutOp, "Your words say first, and this puts it last, so check the order.")
+		}
 	case SetupAddBefore:
 		if !again && !setupAny(words, setupBeforeWords) {
 			f.guess(SetupAboutOp)
 		}
+		if said, ok := f.placed(words); !ok {
+			f.doubt(SetupAboutOp, "You said “"+said+"”, and this may be the other way round, so check the order.")
+		}
 	case SetupRemove:
-		f.AskOp = !again && !setupAny(words, setupRemoveWords) && !SetupHasWords(words, []string{"no", "more"}) && !SetupHasWords(words, []string{"any", "more"})
+		if f.AskOp = !again && !setupRemoves(words); f.AskOp && setupGoesTo(words, *f) {
+			f.Op, f.AskOp = SetupReplace, false
+			f.doubt(SetupAboutOp, "I took this as a new list, not as taking a step out.")
+		}
 	default:
 		switch {
 		case setupAny(words, setupAddWords) && !setupAny(words, setupWholeWords):
@@ -396,6 +611,8 @@ func (t setupTalk) op(f *SetupForm) {
 			} else {
 				f.guess(SetupAboutOp)
 			}
+		case one && setupMore(words) && !setupAny(words, setupWholeWords) && !t.holdsLast(*f):
+			t.addInstead(f)
 		case again || !one || setupAny(words, setupWholeWords):
 		case t.takesOut(f.Steps[0].Model):
 			f.Op = SetupRemove
@@ -483,6 +700,9 @@ func (t setupTalk) keepTicks(f *SetupForm) {
 	}
 	was, now := t.shown.Coordinators, f.Coordinators
 	if was.Which != now.Which || !setupSameNames(was.Names, now.Names) {
+		return
+	}
+	if setupMeansEveryone(t.latest()) {
 		return
 	}
 	f.Ticked = t.ticked
