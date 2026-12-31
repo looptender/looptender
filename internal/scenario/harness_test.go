@@ -762,7 +762,9 @@ func (w *World) invariants(s *Step) {
 		plugin := len(c) == 4 && c[0] == "provider-retry" && (c[1] == "explain" || c[1] == "status") && c[3] == "--json"
 		providers := (len(c) == 3 && c[0] == "provider" && c[1] == "list" && c[2] == "--json") || (len(c) == 4 && c[0] == "provider" && c[1] == "models" && c[3] == "--json")
 		concurrency := len(c) == 3 && c[0] == "concurrency-limit" && c[1] == "status" && c[2] == "--json"
-		if !plugin && !providers && !concurrency && (len(c) < 2 || c[0] != "thread") {
+		usage := len(c) >= 4 && c[0] == "settings" && c[1] == "usage" && c[2] == "--refresh" && c[3] == "--json"
+		version := len(c) == 1 && c[0] == "--version"
+		if !plugin && !providers && !concurrency && !usage && !version && (len(c) < 2 || c[0] != "thread") {
 			w.Failf(s, "unexpected bb command %v", c)
 		}
 	}
