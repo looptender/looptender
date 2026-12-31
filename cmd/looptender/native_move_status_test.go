@@ -23,7 +23,7 @@ func TestNativeMoveReviewAndChangedSettings(t *testing.T) {
 	var out bytes.Buffer
 	lanesWriteReview(&out, cfg, "claude-code", true, nil, 1, 2, nativelane.GitOptions{})
 	for _, s := range []string{out.String(), limitsStepLanes(cfg.Loop, step, limitsKindHeadless, "claude-code", 0, 0).Text} {
-		if !strings.Contains(s, lanesNotToOtherProviders) || !strings.Contains(s, "same agent and login") {
+		if !strings.Contains(s, lanesNotToOtherProviders) || !strings.Contains(s, "same agent and login") || !strings.Contains(s, "Claude lanes hold when the result does not name the blocked window") {
 			t.Fatal(s)
 		}
 	}

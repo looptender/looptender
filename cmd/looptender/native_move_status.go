@@ -10,7 +10,7 @@ import (
 	"github.com/looptender/looptender/internal/nativelane"
 )
 
-const nativeMoveReview = "At a usage limit a lane may resume its session on a step with lanes: same, with the same agent and login. Each move uses a lane slot and a daily start. At most five lanes move per check. Each step is tried once per lane. Codex lanes with their own permission profile hold. For now, " + lanesNotToOtherProviders + "."
+const nativeMoveReview = "At a usage limit a lane may resume its session on a step with lanes: same, with the same agent and login. Each move uses a lane slot and a daily start. At most five lanes move per check. Each step is tried once per lane. Claude lanes hold when the result does not name the blocked window, as is usual with JSON output. Codex lanes with their own permission profile hold. For now, " + lanesNotToOtherProviders + "."
 
 func nativeStepReview(failover []string) string {
 	if !slices.Contains(failover, "rate_limit") {
