@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -166,6 +167,8 @@ type limitsLoopChange struct {
 
 	raw        []byte
 	steps      []limitsPlanned
+	moved      map[string]string
+	forced     []string
 	onDefault  bool
 	listed     int
 	raises     bool
@@ -204,6 +207,7 @@ type limitsSetup struct {
 	req      limitsSetupRequest
 	catalog  *accounts.File
 	defaults *config.Routes
+	newFiles map[string]string
 
 	threadPermission func(cli, thread string) string
 	permissions      map[string]string
@@ -398,12 +402,12 @@ func (s *limitsSetup) candidates(c *limitsLoopChange) ([]config.Candidate, error
 	if err != nil {
 		return nil, err
 	}
-	c.steps = planned
+	c.steps, c.moved = planned, map[string]string{}
 	used := map[string]bool{}
 	for _, p := range planned {
 		used[p.from] = p.from != ""
 	}
-	list := []config.Candidate{}
+	list, added := []config.Candidate{}, map[string]bool{}
 	for i, p := range planned {
 		step := p.step
 		if at := slices.IndexFunc(existing, func(x config.Candidate) bool { return p.same && x.ID == p.from }); at >= 0 {
@@ -425,6 +429,13 @@ func (s *limitsSetup) candidates(c *limitsLoopChange) ([]config.Candidate, error
 			}
 			return !used[x.ID] && limitsKind(x.Agent, l.Agent) == kind && x.Provider == step.Provider && strings.EqualFold(x.Model(), step.Model) && limitsOnAccount(x.Account, step, account, l.Account)
 		})
+		moved := false
+		if at < 0 && step.Account != "" {
+			if at, err = s.stepOnAnotherAccount(l, planned, i, kind, existing, used); err != nil {
+				return nil, fail(err)
+			}
+			moved = at >= 0
+		}
 		mode, lanes := "", ""
 		var old *config.Candidate
 		if at >= 0 {
@@ -445,11 +456,28 @@ func (s *limitsSetup) candidates(c *limitsLoopChange) ([]config.Candidate, error
 		}
 		if at >= 0 {
 			next = limitsKeepStep(existing[at], agent, step, step.Account != "", mode)
+			used[next.ID] = true
 		} else {
-			next.ID = limitsFreeID(c.cfg, ids, fallbackAddSlug(firstNonEmptyText(limitsModelName(step.Model), step.Model)))
-			next.Group = limitsStepGroup(l, step, kind, account, groups)
 			next.Probe.Kind, _ = bbProbeKind(step.Provider)
+			if config.PermissionRank(mode) >= 0 && config.PermissionRank(mode) < 2 && !slices.ContainsFunc(c.own, func(text string) bool { return strings.HasPrefix(text, fmt.Sprintf("Step %d gets ", i+1)) }) {
+				c.notes = append(c.notes, limitsNewPermission(i+1, mode))
+			}
+		}
+		if at < 0 || moved {
+			next.ID = limitsFreeID(c.cfg, ids, fallbackAddSlug(firstNonEmptyText(limitsModelName(step.Model), step.Model)))
+			if at < 0 || next.Group == l.Group || s.madeLabel(next.Group, step) {
+				next.Group = limitsStepGroup(l, step, kind, account, groups)
+			}
+			added[next.ID] = at < 0
 			ids[next.ID], groups[next.Group] = true, true
+		}
+		if moved {
+			c.moved[next.ID] = existing[at].ID
+			if was := existing[at].Group; next.Group != was && !s.madeLabel(was, step) {
+				c.own = append(c.own, fmt.Sprintf("Step %d gets a usage-limit label of its own, because %s is the one the coordinator runs on.", i+1, was))
+			}
+			adapter, _ := bbProbeKind(step.Provider)
+			next.Probe.Env = limitsEnvOnAccount(next.Probe.Env, nil, fallbackAddAccountKey(adapter))
 		}
 		if step.SwitchAt != nil {
 			next.SwitchAt = *step.SwitchAt
@@ -467,7 +495,7 @@ func (s *limitsSetup) candidates(c *limitsLoopChange) ([]config.Candidate, error
 		used[next.ID] = true
 		list = append(list, next)
 	}
-	limitsSwitchInPlace(l, list)
+	c.switchInPlace(list, added)
 	return list, nil
 }
 
@@ -498,6 +526,88 @@ func (c *limitsLoopChange) defaultAllowsMore(list []config.Candidate) string {
 	return ""
 }
 
+func (s *limitsSetup) stepOnAnotherAccount(l config.Loop, planned []limitsPlanned, i int, kind string, existing []config.Candidate, used map[string]bool) (int, error) {
+	step, free := planned[i].step, []int{}
+	for at, x := range existing {
+		if used[x.ID] || limitsKind(x.Agent, l.Agent) != kind || x.Provider != step.Provider || !strings.EqualFold(x.Model(), step.Model) || s.stepClaimed(planned, i, x.Account, l.Account, func(o limitsSetupStep) bool {
+			other, err := s.kind(l, o)
+			return err == nil && other == kind
+		}) {
+			continue
+		}
+		free = append(free, at)
+	}
+	if len(free) == 1 {
+		return free[0], nil
+	}
+	if slices.ContainsFunc(free, func(at int) bool { return limitsHasOwnSettings(existing[at].Agent) }) {
+		return -1, errors.New("its list has this model on more than one account, with a spending limit, arguments or variables of its own. Change it in the list itself")
+	}
+	return -1, nil
+}
+
+func (s *limitsSetup) stepClaimed(planned []limitsPlanned, i int, have, own string, sameKind func(limitsSetupStep) bool) bool {
+	for j, p := range planned {
+		if j == i || p.from != "" || p.step.Provider != planned[i].step.Provider || !strings.EqualFold(p.step.Model, planned[i].step.Model) || !sameKind(p.step) {
+			continue
+		}
+		if account, err := s.account(p.step); err == nil && limitsOnAccount(have, p.step, account, own) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *limitsSetup) madeLabel(label string, step limitsSetupStep) bool {
+	made := func(base string) bool {
+		rest, ok := strings.CutPrefix(label, base)
+		if n, err := strconv.Atoi(strings.TrimPrefix(rest, "-")); ok && rest != "" {
+			return err == nil && n > 1 && strings.HasPrefix(rest, "-")
+		}
+		return ok
+	}
+	bases := []string{fallbackAddSlug(step.Model)}
+	if s.catalog != nil {
+		for _, e := range s.catalog.Entries {
+			bases = append(bases, fallbackAddSlug(e.Label+"-"+step.Model))
+		}
+	}
+	return slices.ContainsFunc(bases, func(base string) bool { return base != "" && made(base) })
+}
+
+func limitsHasOwnSettings(a config.Agent) bool {
+	others := func(env map[string]string, key string) bool {
+		_, folder := env[key]
+		return len(env) > 1 || len(env) == 1 && !folder
+	}
+	switch {
+	case a.Claude != nil:
+		return a.Claude.MaxBudgetUSD > 0 || len(a.Claude.ExtraArgs) > 0 || others(a.Claude.Env, fallbackAddAccountKey("claude"))
+	case a.Codex != nil:
+		return len(a.Codex.ExtraArgs) > 0 || others(a.Codex.Env, fallbackAddAccountKey("codex"))
+	}
+	return false
+}
+
+func limitsEnvOnAccount(old, built map[string]string, key string) map[string]string {
+	next := maps.Clone(old)
+	delete(next, key)
+	if dir, ok := built[key]; ok {
+		if next == nil {
+			next = map[string]string{}
+		}
+		next[key] = dir
+	}
+	return next
+}
+
+func limitsNewPermission(n int, word string) string {
+	if word == limitsPermissionEdit {
+		return fmt.Sprintf("Step %d may only edit files.", n)
+	}
+	return fmt.Sprintf("Step %d gets %s permission.", n, limitsPermissionSaid[word])
+}
+
 func limitsOnAccount(have string, step limitsSetupStep, account *accounts.Entry, own string) bool {
 	switch {
 	case account != nil:
@@ -526,7 +636,7 @@ func limitsFixedPermission(a config.Agent) string {
 
 func limitsKeepStep(old config.Candidate, built config.Agent, step limitsSetupStep, accountGiven bool, mode string) config.Candidate {
 	next := old
-	if step.Account == limitsUsualAccount {
+	if accountGiven && next.Account != built.Account {
 		next.Account, next.Billing = built.Account, built.Billing
 	}
 	switch {
@@ -545,7 +655,7 @@ func limitsKeepStep(old config.Candidate, built config.Agent, step limitsSetupSt
 			claude.PermissionMode = built.Claude.PermissionMode
 		}
 		if accountGiven {
-			claude.Env = built.Claude.Env
+			claude.Env = limitsEnvOnAccount(old.Claude.Env, built.Claude.Env, fallbackAddAccountKey("claude"))
 		}
 		next.Claude = &claude
 	case old.Codex != nil:
@@ -554,7 +664,7 @@ func limitsKeepStep(old config.Candidate, built config.Agent, step limitsSetupSt
 			codex.Sandbox = built.Codex.Sandbox
 		}
 		if accountGiven {
-			codex.Env = built.Codex.Env
+			codex.Env = limitsEnvOnAccount(old.Codex.Env, built.Codex.Env, fallbackAddAccountKey("codex"))
 		}
 		next.Codex = &codex
 		if step.Effort != next.Agent.Effort() || codex.RouteEffort != "" {
@@ -610,22 +720,43 @@ func limitsRunsStep(runs config.Agent, step limitsSetupStep, kind string, accoun
 	return kind == limitsKindHeadless && runs.BB == nil || kind != limitsKindHeadless && runs.BB != nil
 }
 
-func limitsSwitchInPlace(l config.Loop, list []config.Candidate) {
+func (c *limitsLoopChange) switchInPlace(list []config.Candidate, added map[string]bool) {
+	l := c.cfg.Loop
 	if l.BB == nil {
 		return
 	}
-	same := func(c config.Candidate) bool { return c.BB != nil && !c.BB.NewThread && c.BB.Thread == l.BB.Thread }
-	effort := slices.ContainsFunc(list, func(c config.Candidate) bool { return same(c) && c.BB.Reasoning != "" })
-	can := l.BB.Model != "" && (!effort || l.BB.Reasoning != "")
-	for _, c := range list {
-		can = can && (!same(c) || c.BB.Model != "" && (!effort || c.BB.Reasoning != ""))
+	same := func(x config.Candidate) bool {
+		return x.BB != nil && !x.BB.NewThread && x.BB.Thread == l.BB.Thread
 	}
-	for i, c := range list {
-		if same(c) && c.BB.SwitchInPlace != can {
-			bb := *c.BB
-			bb.SwitchInPlace = can
-			list[i].BB = &bb
+	hinders := func(x config.Candidate) string {
+		for i, o := range append([]config.Candidate{l.PrimaryCandidate()}, list...) {
+			if o.ID == x.ID || !same(o) {
+				continue
+			}
+			name := fmt.Sprintf("step %d", i)
+			if i == 0 {
+				name = "its first model"
+			}
+			switch {
+			case x.BB.Model != "" && o.BB.Model == "":
+				return name + " names no model"
+			case x.BB.Reasoning != "" && o.BB.Reasoning == "":
+				return name + " has no effort"
+			}
 		}
+		return ""
+	}
+	for i, x := range list {
+		if !same(x) || !added[x.ID] && !x.BB.SwitchInPlace {
+			continue
+		}
+		why := hinders(x)
+		bb := *x.BB
+		bb.SwitchInPlace = why == ""
+		if why != "" && !added[x.ID] {
+			c.forced = append(c.forced, fmt.Sprintf("Step %d no longer waits for the turn to end to change the model, because %s.", i+1, why))
+		}
+		list[i].BB = &bb
 	}
 }
 
@@ -786,7 +917,7 @@ func (c *limitsLoopChange) wants(at int) limitsSetupStep {
 func (s *limitsSetup) describe(c *limitsLoopChange, list []config.Candidate, step func(int) int) {
 	l, active := c.cfg.Loop, c.active
 	before, after := c.views(c.candidates(), nil), c.views(list, step)
-	c.Changes = s.differences(before, after, c.wants)
+	c.Changes = append(s.differences(before, after, c.wants), c.forced...)
 	own := func(format string, a ...any) { c.own = append(c.own, fmt.Sprintf(format, a...)) }
 	note := func(format string, a ...any) { c.notes = append(c.notes, fmt.Sprintf(format, a...)) }
 	had := "Had " + c.Before + "."
@@ -953,7 +1084,7 @@ func (s *limitsSetup) files(c *limitsLoopChange, list []config.Candidate) error 
 			if moves {
 				c.Change = limitsSame
 			}
-		} else if c.listYAML, err = limitsReplaceList(listRaw, "candidates", list, cfg.FallbackSet.Candidates, func(x config.Candidate) string { return x.ID }); err != nil {
+		} else if c.listYAML, err = limitsReplaceList(listRaw, "candidates", list, cfg.FallbackSet.Candidates, func(x config.Candidate) string { return firstNonEmptyText(c.moved[x.ID], x.ID) }); err != nil {
 			return byHand
 		}
 		for _, x := range cfg.FallbackSet.Candidates {
@@ -973,7 +1104,7 @@ func (s *limitsSetup) files(c *limitsLoopChange, list []config.Candidate) error 
 			c.Change = limitsChanged
 		}
 	default:
-		if file, err = limitsFreeFile(filepath.Dir(cfg.Path())); err != nil {
+		if file, err = s.freeFile(filepath.Dir(cfg.Path()), c.Key); err != nil {
 			return err
 		}
 		c.create, c.listPath = true, filepath.Join(filepath.Dir(cfg.Path()), file)
@@ -1106,13 +1237,21 @@ func limitsSameSteps(a, b []config.Candidate) bool {
 	})
 }
 
-func limitsFreeFile(dir string) (string, error) {
+func (s *limitsSetup) freeFile(dir, key string) (string, error) {
 	for n := 1; n < 100; n++ {
 		name := "fallbacks.yaml"
 		if n > 1 {
 			name = fmt.Sprintf("fallbacks-%d.yaml", n)
 		}
-		if _, err := os.Lstat(filepath.Join(dir, name)); errors.Is(err, os.ErrNotExist) {
+		path := filepath.Join(limitsRealPath(dir), name)
+		if user := s.newFiles[path]; user != "" && user != key {
+			continue
+		}
+		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+			if s.newFiles == nil {
+				s.newFiles = map[string]string{}
+			}
+			s.newFiles[path] = key
 			return name, nil
 		}
 	}
