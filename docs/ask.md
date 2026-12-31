@@ -162,6 +162,9 @@ The model only copies your words into a small form. Looptender does the rest:
   asks about an effort the model does not list.
 - **Already there.** A coordinator that runs a step now keeps it: "Already on
   Opus 5.6, so next is Codex."
+- **Nothing to change.** When every ticked coordinator already has these steps in
+  this order, the answer is "This is already the order.", with nothing to save.
+  When only some do, it says so next to them.
 - **Follow-ups.** "Leave Example API out" or "high on lanes" changes the last
   form. Every answer that changes it is checked again. Ticks you changed in the
   last answer stay as you left them, also when you leave one more out or ask a
