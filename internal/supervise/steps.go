@@ -1,6 +1,7 @@
 package supervise
 
 import (
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/probe"
@@ -27,12 +28,11 @@ func (t *tick) limitNeedsAStep(in decide.Input) bool {
 
 func (t *tick) recheckSteps(target, group string, summary health.Summary) health.Summary {
 	for _, c := range t.fb.Candidates {
-		if summary.Meets {
+		if summary.Meets && t.anyStepReady(summary) {
 			break
 		}
-		if c.ID == target || c.Disabled || (group != "" && c.Group == group) || probeSpends(c) || t.routeHold(c.Agent) != "" ||
-			t.reg.Healthy(c.ID, t.now, t.fb.Probe.TTL.Duration) || t.newThreadGate(c, string(decide.ErrRateLimit)) != "" ||
-			decide.BriefGate(t.handoffBriefs(c.ID), t.now, t.loop.Errors.MaxReprompts, t.loop.Errors.Backoff.Duration) != decide.BriefAllowed {
+		if c.ID == target || c.Disabled || (group != "" && c.Group == group) || probeSpends(c) || !t.stepReady(c) ||
+			t.reg.Healthy(c.ID, t.now, t.fb.Probe.TTL.Duration) {
 			continue
 		}
 		if !decide.StepRecheckDue(t.returnPolicy(), t.stepChecks(c.ID), t.now) {
@@ -56,6 +56,42 @@ func (t *tick) recheckSteps(target, group string, summary health.Summary) health
 	return summary
 }
 
+func (t *tick) stepRested(id string) bool {
+	return decide.StepRested(t.returnPolicy(), t.st.LimitLeaves[id], t.now)
+}
+
+func (t *tick) stepReady(c config.Candidate) bool {
+	g := t.meteredGate(c.ID)
+	return t.routeHold(c.Agent) == "" && (g == nil || !g.Hold) && t.stepRested(c.ID) && t.newThreadBlock(c, string(decide.ErrRateLimit)) == "" &&
+		decide.BriefGate(t.handoffBriefs(c.ID), t.now, t.loop.Errors.MaxReprompts, t.loop.Errors.Backoff.Duration) == decide.BriefAllowed
+}
+
+func (t *tick) anyStepReady(summary health.Summary) bool {
+	for _, id := range summary.Healthy {
+		if c, ok := t.fb.Find(id); ok && t.stepReady(c) {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *tick) aStepComesLater(target, group string) bool {
+	if t.firstStepPossible(target, group) && t.routesAbove(target)[0].Skip == "" {
+		return true
+	}
+	for _, c := range t.fb.Candidates {
+		if c.ID == target || c.Disabled || (group != "" && c.Group == group) || probeSpends(c) || t.routeHold(c.Agent) != "" || t.stepChecks(c.ID).Declined ||
+			t.newThreadBlock(c, string(decide.ErrRateLimit)) == string(decide.NewThreadCapped) ||
+			decide.BriefGate(t.handoffBriefs(c.ID), t.now, t.loop.Errors.MaxReprompts, t.loop.Errors.Backoff.Duration) == decide.BriefCapped {
+			continue
+		}
+		if e := t.reg.Candidates[c.ID]; !t.stepRested(c.ID) || e != nil && e.Last != nil && e.Last.ErrorClass == string(decide.ErrRateLimit) {
+			return true
+		}
+	}
+	return false
+}
+
 func (t *tick) stepChecks(id string) decide.StepChecks {
 	e := t.reg.Candidates[id]
 	if e == nil || e.Last == nil {
@@ -74,10 +110,14 @@ func (t *tick) stepChecks(id string) decide.StepChecks {
 	return c
 }
 
-func (t *tick) firstStepDue(target, group string) bool {
+func (t *tick) firstStepPossible(target, group string) bool {
 	first := t.loop.PrimaryCandidate()
-	if target == state.Primary || t.st.TargetSetBy == state.SetByTiming || first.Probe.Kind == "" || (group != "" && first.Group == group) ||
-		t.st.SwitchBackRejected >= max(t.loop.Errors.MaxReprompts, 1) {
+	return target != state.Primary && t.st.TargetSetBy != state.SetByTiming && first.Probe.Kind != "" && (group == "" || first.Group != group) &&
+		t.st.SwitchBackRejected < max(t.loop.Errors.MaxReprompts, 1)
+}
+
+func (t *tick) firstStepDue(target, group string) bool {
+	if !t.firstStepPossible(target, group) || !t.stepRested(state.Primary) {
 		return false
 	}
 	p := t.returnPolicy()

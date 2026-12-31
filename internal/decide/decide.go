@@ -318,6 +318,7 @@ func ReplayIdleSpacing(r IdleReplay, first, max time.Duration, unchanged bool, n
 type Failover struct {
 	Eligible          bool
 	Available         bool
+	StepLater         bool
 	ResetIn           time.Duration
 	WaitIfResetWithin time.Duration
 }
@@ -875,6 +876,9 @@ func decideError(in Input) Decision {
 	}
 	if o.ErrorClass == ErrRateLimit && f.ResetIn > 0 {
 		return limitWait(WaitFailoverDisabled, "limit resets in "+f.ResetIn.Round(time.Minute).String()+"; failover disabled; waiting")
+	}
+	if o.ErrorClass == ErrRateLimit && f.Eligible && f.StepLater && !StoppedByTurnCap(o) && (in.Reprompts >= in.MaxReprompts || o.ResetUnknown && in.Reprompts >= 1) {
+		return none(StepLaterReason)
 	}
 	if o.ErrorClass == ErrRateLimit && o.ResetUnknown && in.Reprompts >= 1 {
 		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: UnknownResetHoldReason}

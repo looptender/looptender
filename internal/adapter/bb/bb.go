@@ -277,7 +277,8 @@ func (s signals) limitWithoutReset() bool {
 
 func (a *Adapter) signals(ctx context.Context) signals {
 	c, ok := a.scan(ctx)
-	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, limitModel: c.LimitModel, limitSeq: c.LimitSeq, turnSeq: c.TurnSeq, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnCompletedAt: c.TurnCompletedAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey,
+	blocked, resetsAt := c.limitReading()
+	s := signals{class: decide.ErrUnknown, ok: ok, blocked: blocked, resetsAt: resetsAt, window: c.Window, limitModel: c.LimitModel, limitSeq: c.LimitSeq, turnSeq: c.TurnSeq, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnCompletedAt: c.TurnCompletedAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey,
 		turnStartSeq: c.TurnStartSeq, turnOutput: c.TurnStartSeq > 0 && c.OutputTurnSeq == c.TurnStartSeq, toolsRunning: c.ToolsUncertain || len(c.OpenTools) > 0, fallbackSeq: c.FallbackSeq, childOutcome: c.ChildOutcomeSeq,
 		turnRequests: c.TurnRequests, turnStarts: c.TurnStarts, completedNotices: c.CompletedNotices}
 	if c.CompletedNotices > 0 {

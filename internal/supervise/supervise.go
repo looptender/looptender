@@ -1100,6 +1100,7 @@ func (t *tick) run() error {
 		summary = t.recheckSteps(target, agent.Group, summary)
 		t.firstStep = t.firstStepDue(target, agent.Group)
 		in.Failover.Available = summary.Meets || t.firstStep
+		in.Failover.StepLater = t.aStepComesLater(target, agent.Group)
 		if in.MeteredMove = t.meteredMove(summary); t.firstStep {
 			in.MeteredMove = nil
 		}
@@ -1286,15 +1287,19 @@ func (t *tick) run() error {
 		if !moved && err == nil && t.inPlaceHold == "" && t.retryKept == "" && (summary.Meets || personMoved || !t.firstStep) {
 			moved, err = t.handoff(target, agent, obs, summary, handoffReason)
 		}
+		left := target
+		if setBy == state.SetByTiming {
+			left = state.Primary
+		}
+		if moved && err == nil && !t.opts.DryRun && handoffReason == string(decide.ErrRateLimit) {
+			t.st.NoteLimitLeave(left, t.now, obs.ResetsAt)
+		}
 		if moved && !toFirst && err == nil && !t.opts.DryRun {
-			left, resets := target, obs.ResetsAt
+			resets := obs.ResetsAt
 			if d.QuotaSwitch && qsResetsAt != nil {
 				resets = *qsResetsAt
 			} else if d.ReserveSwitch && prResetsAt != nil {
 				resets = *prResetsAt
-			}
-			if setBy == state.SetByTiming {
-				left = state.Primary
 			}
 			if left == state.Primary {
 				t.st.PrimaryResetsAt = resets
@@ -1342,7 +1347,7 @@ func (t *tick) run() error {
 				in.Failover.Available = false
 				d = t.decide("handoff_failed", in)
 				why = fmt.Sprintf(" (no fallback could be confirmed within the check's time budget in %d checks of this error episode; see probes and warnings)", t.st.HandoffDeferrals)
-			case t.newThreadCapped:
+			case t.newThreadCapped && !(handoffReason == string(decide.ErrRateLimit) && in.Failover.StepLater):
 				d = decide.Decision{Action: decide.AwaitUser, Reason: decide.NewThreadCapReason}
 				why = ""
 			case t.newThreadUnresolved && t.st.NewThreadIntent != nil:
@@ -1721,7 +1726,7 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 			note.Skipped = append(note.Skipped, id+": "+g.Reason)
 			continue
 		}
-		if reason == string(decide.ErrRateLimit) && !decide.CheckSeesLimits(c.Probe.Kind) && !decide.StepRested(t.returnPolicy(), t.returnRoute(id), t.now) {
+		if reason == string(decide.ErrRateLimit) && !t.stepRested(id) {
 			note.Skipped = append(note.Skipped, id+": "+decide.StepRestingReason)
 			continue
 		}
@@ -2150,9 +2155,6 @@ func (t *tick) switchBack(from string) (bool, error) {
 		t.warn("switch-back waits: %s is still within its personal usage reserve +5%% hysteresis; staying on %s", to, from)
 		return false, nil
 	}
-	if !t.releaseQueuedRetry() {
-		return false, nil
-	}
 	brief, err := handoff.ComposeBrief(t.loop, handoff.Facts{Loop: t.loop.Name, At: t.now, From: t.label(from), To: toLabel, SwitchBack: true, ToFallback: to != state.Primary,
 		AwayLine: decide.CarriesAwayLine(decide.Decision{Action: decide.SwitchBack}, t.decisionInput)})
 	if err != nil {
@@ -2169,6 +2171,9 @@ func (t *tick) switchBack(from string) (bool, error) {
 	} else if err != nil {
 		t.warn("switch-back waits: its session claim is unsafe (%v)", err)
 		t.switchBackDeferred = true
+		return false, nil
+	}
+	if !t.releaseQueuedRetry() {
 		return false, nil
 	}
 	toAgent = t.switchedAgent(to, toAgent)

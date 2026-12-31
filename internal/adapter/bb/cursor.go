@@ -418,6 +418,15 @@ func (a *Adapter) scan(ctx context.Context) (Cursor, bool) {
 
 var requestModelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$`)
 
+func (c *Cursor) limitReading() (bool, time.Time) {
+	limited, _, _ := strings.Cut(c.LimitModel, "[")
+	now, _, _ := strings.Cut(c.Model, "[")
+	if c.Blocked && limited != "" && now != "" && limited != now && !c.Window.AllModels() {
+		return false, time.Time{}
+	}
+	return c.Blocked, c.ResetsAt
+}
+
 func requestModel(e event) string {
 	var d struct {
 		Execution struct {

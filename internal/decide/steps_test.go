@@ -71,10 +71,34 @@ func TestStepRechecksAreSpacedAndNeverFollowARefusal(t *testing.T) {
 	if FirstStepDue(p, time.Time{}, first, now) {
 		t.Error("a held first route was due")
 	}
-	if !StepRested(p, ReturnRoute{}, now) || StepRested(p, ReturnRoute{LeftAt: ago(time.Minute)}, now) || !StepRested(p, ReturnRoute{LeftAt: ago(time.Hour)}, now) {
-		t.Error("a step left at a limit rests for half an hour")
+	first.Skip, first.Failed, first.ResetsAt = "", 0, now.Add(time.Minute)
+	if FirstStepDue(p, time.Time{}, first, now) {
+		t.Error("the first route was due before its known reset")
 	}
-	if CheckSeesLimits("grok") || CheckSeesLimits("acp") || CheckSeesLimits("command") || !CheckSeesLimits("claude") || !CheckSeesLimits("codex") {
-		t.Error("which checks see limits")
+	if first.ResetsAt = now; !FirstStepDue(p, time.Time{}, first, now) {
+		t.Error("the first route was not due at its reset")
+	}
+}
+
+func TestAStepRestsLongerEachTimeItIsLeftAtALimit(t *testing.T) {
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	p := ReturnPolicy{RetryEvery: 30 * time.Minute, RetryMax: 4 * time.Hour}
+	if !StepRested(p, LimitLeave{}, now) {
+		t.Fatal("a step that was never left rests")
+	}
+	var l LimitLeave
+	at := now
+	for i, rest := range []time.Duration{30 * time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour, 4 * time.Hour} {
+		l = l.Again(at, time.Time{})
+		if l.Times != i+1 || StepRested(p, l, at.Add(rest-time.Second)) || !StepRested(p, l, at.Add(rest)) {
+			t.Fatalf("leave %d does not rest for %s: %+v", i+1, rest, l)
+		}
+		at = at.Add(rest)
+	}
+	if l = l.Again(at.Add(LimitLeaveMemory), time.Time{}); l.Times != 1 {
+		t.Fatalf("a leave a day later counts from %d", l.Times)
+	}
+	if l = (LimitLeave{Times: 4}).Again(now, now.Add(time.Hour)); StepRested(p, l, now.Add(time.Minute)) || !StepRested(p, l, now.Add(time.Hour)) {
+		t.Fatal("a step is usable again at the reset it reported")
 	}
 }

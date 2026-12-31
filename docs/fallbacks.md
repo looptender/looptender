@@ -457,7 +457,13 @@ Unreleased; offline fixtures only. The first route and the fallbacks, in the ord
 
 **Steps that failed a check are checked again.** When a loop is at a limit and no step is confirmed, a step whose last check failed is checked again after `switch_back.retry_every` (30 minutes), doubling up to `switch_back.retry_max` (4 hours), or once the reset it reported has passed. A step whose check was refused or restricted is not checked again this way. Metered steps get no check, as before.
 
-**The first route is a step too.** When a later step reaches a limit, the loop also checks its first route, no sooner than `retry_every` after it left it, with the same spacing and within `max_probes_per_day`. This is part of handoff on a limit, so it works with `switch_back` off; `switch_back` decides only whether a loop that is *not* at a limit goes back up.
+**The first route is a step too.** When a later step reaches a limit, the loop also checks its first route, no sooner than `retry_every` after it left it, with the same spacing and within `max_probes_per_day`. This is part of handoff on a limit, so it works with `switch_back` off; `switch_back` decides only whether a loop that is *not* at a limit goes back up. The first route is tried only when its own check passes, and never while the reset it reported is still ahead.
+
+**A step left at a limit rests.** A check is one short question, so it can pass while the next real turn still ends at a limit. The loop therefore does not go back to a step it left at a limit for `retry_every`, whatever the check says. The rest doubles each time that step is left again within 24 hours, up to `retry_max`, and ends early when the reset it reported passes. Going back to the first route does not end it. A person's own move is not held back by it.
+
+**When no step can take over yet.** If a step is at a limit or resting, the loop waits and checks it again later. When the limit reported no reset, the current step still gets its ordinary re-prompts first. The loop is held for a person only when no step would come back by itself: for example when the others are switched off, refused, or failing for another reason. A step at the cap on new conversations does not stop the other steps from being checked, and does not hold the loop while another step may come back.
+
+**A limit reading of the model you left.** BB keeps the last limit it was told about after the model changes in one conversation. Looptender ignores that reading for the new model, for the loop and for its lanes, unless it is a limit on every model of the login.
 
 **What each check can see:**
 
@@ -465,7 +471,7 @@ Unreleased; offline fixtures only. The first route and the fallbacks, in the ord
 |---|---|---|
 | `claude`, `codex` | Yes: it asks that model for a one-word answer | Goes to the first step that answers |
 | `antigravity` | By model family, from `/usage`; it cannot tell two models of one family apart | Passes over a family that is spent |
-| `grok` | No: it makes no model request | Tries the step. If its turn also ends at a limit, the loop moves on, and does not come back to a step it left at a limit for `retry_every` |
+| `grok` | No: it makes no model request | Tries the step. If its turn also ends at a limit, the loop moves on and that step rests |
 | `acp` | Only what the agent reports as its quota | As for `grok` when it reports none |
 | `command` or an agent you defined | Whatever that command reports | As for `grok` |
 
@@ -579,7 +585,7 @@ The new thread then becomes the active target and is supervised like any other. 
 
   This is also the way out when BB can never settle it (two threads with the title, or BB permanently unreachable); no file needs editing.
 
-**Cap and spacing.** A loop attempts at most `loop.limits.max_new_threads` thread creations (default 3, never more than 10) over the life of its state directory, counting every attempt not proven refused, and never two less than **one hour** apart. So a loop creates at most 10 threads over its whole life, which is also the most it can create in one day, and never more than one in an hour. At the cap a new-thread candidate is skipped without a probe; if another fallback can take the loop it does, and if none can the loop is held for a person. Raise the cap and `resume` to continue; `resume` alone holds again. Inside the hour the candidate is skipped the same way (`new_thread_spacing`) but no hold is raised for spacing alone: the ordinary error rules apply.
+**Cap and spacing.** A loop attempts at most `loop.limits.max_new_threads` thread creations (default 3, never more than 10) over the life of its state directory, counting every attempt not proven refused, and never two less than **one hour** apart. So a loop creates at most 10 threads over its whole life, which is also the most it can create in one day, and never more than one in an hour. At the cap a new-thread candidate is skipped without a probe; if another fallback can take the loop it does, and if none can the loop is held for a person, unless another step of the list [may come back by itself](#the-list-from-top-to-bottom). Raise the cap and `resume` to continue; `resume` alone holds again. Inside the hour the candidate is skipped the same way (`new_thread_spacing`) but no hold is raised for spacing alone: the ordinary error rules apply.
 
 A [person's move](design/person-move.md) from Studio to such a candidate is counted apart from `max_new_threads`, which stays the cap on threads the loop starts by itself. It has a per-loop cap of its own, `loop.limits.max_person_threads` (default 3, at most 10), which only a person renews with **Renew person moves…** in Studio. It keeps the hour between creations, shared with automatic ones, and the unknown-outcome hold below, and the check acts only on a move a person's Studio session issued. `status` shows how many threads a person's moves started and the cap (`byPersonMove` and `personMax` in JSON); the count is kept in `person-threads.json` in the state directory, apart from `state.json`, so the state format is unchanged. If that file cannot be read, moves that would start a thread are refused and `status` says so (`personCountUnreadable`) until a person renews it.
 

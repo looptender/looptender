@@ -335,8 +335,9 @@ func (a *Adapter) inspectLane(ctx context.Context, id string, parked func(queued
 	if !ok {
 		return f
 	}
-	f.ClassKnown, f.Class, f.ResetsAt, f.Window = true, decide.ErrUnknown, c.ResetsAt, c.Window
-	sig := signals{class: decide.ErrUnknown, ok: true, blocked: c.Blocked, resetsAt: c.ResetsAt, lastEventAt: c.LastEventAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey}
+	blocked, resetsAt := c.limitReading()
+	f.ClassKnown, f.Class, f.ResetsAt, f.Window = true, decide.ErrUnknown, resetsAt, c.Window
+	sig := signals{class: decide.ErrUnknown, ok: true, blocked: blocked, resetsAt: resetsAt, lastEventAt: c.LastEventAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey}
 	if c.Error != nil {
 		sig.hasError, sig.class, sig.willRetry, sig.retryAt = true, c.Error.Class, c.Error.WillRetry, c.Error.At
 		f.Class = c.Error.Class

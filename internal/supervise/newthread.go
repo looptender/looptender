@@ -285,6 +285,12 @@ func (t *tick) reconcileNewThread() (moved, held bool) {
 }
 
 func (t *tick) newThreadGate(c config.Candidate, reason string) string {
+	v := t.newThreadBlock(c, reason)
+	t.newThreadCapped = t.newThreadCapped || v == string(decide.NewThreadCapped) && reason != personMoveReason
+	return v
+}
+
+func (t *tick) newThreadBlock(c config.Candidate, reason string) string {
 	if !isNewThread(c) {
 		return ""
 	}
@@ -296,11 +302,7 @@ func (t *tick) newThreadGate(c config.Candidate, reason string) string {
 		persons, err := control.LoadPersonThreads(t.loop.StateDir)
 		return gateText(decide.PersonNewThreadGate(since, config.MinNewThreadInterval, any, persons.Created, t.loop.Limits.PersonThreads(), err == nil))
 	}
-	v := decide.NewThreadGate(t.st.NewThreadsCreated, t.loop.Limits.MaxNewThreads, since, config.MinNewThreadInterval, any)
-	if v == decide.NewThreadCapped {
-		t.newThreadCapped = true
-	}
-	return gateText(v)
+	return gateText(decide.NewThreadGate(t.st.NewThreadsCreated, t.loop.Limits.MaxNewThreads, since, config.MinNewThreadInterval, any))
 }
 
 func gateText(v decide.NewThreadVerdict) string {
