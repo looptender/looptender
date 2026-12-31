@@ -441,7 +441,7 @@ func readTimeline(dir string, now time.Time, stale time.Duration, limit int, fil
 	deliveries, derr := report.LoadDeliveries(dir)
 	r.Sources = append(r.Sources, timelineSource{Source: incident.FileName, Availability: historyAvailability(jerr, len(j.Records)), SchemaVersion: j.SchemaVersion, Retained: len(j.Records), Dropped: j.Dropped}, timelineSource{Source: report.DeliveryFile, Availability: historyAvailability(derr, len(deliveries.Records)), SchemaVersion: deliveries.SchemaVersion, Retained: len(deliveries.Records), Dropped: deliveries.Dropped})
 	r.Retention = readTimelineRetention(j, jerr)
-	lanesLines := readLaneEvents(dir).lines
+	lanesLines, lanes := readLaneEvents(dir).lines, timelineLaneText(dir)
 	observations, targetRecords, latestCheckWaits := 0, 0, false
 	for _, rec := range j.Records {
 		at, basis := rec.CheckStartedAt, "check_started_at"
@@ -454,7 +454,7 @@ func readTimeline(dir string, now time.Time, stale time.Duration, limit int, fil
 		if rec.Kind == "retarget" {
 			basis = "retarget_save_observed_at"
 		}
-		entry := timelineEntry{At: at, TimeBasis: basis, Source: incident.FileName, Sequence: rec.Sequence, Freshness: timelineFreshness(at, now, stale), Description: describeIncident(rec), Kinds: timelineKinds(rec), Incident: &rec}
+		entry := timelineEntry{At: at, TimeBasis: basis, Source: incident.FileName, Sequence: rec.Sequence, Freshness: timelineFreshness(at, now, stale), Description: describeIncidentLanes(rec, lanes), Kinds: timelineKinds(rec), Incident: &rec}
 		if rec.Kind == "tick" && rec.Action == "wake" && lanesLines[at.UTC()] {
 			entry.LanesLine = true
 			entry.Description += "; the wake carried the line that no lane is working"
@@ -694,7 +694,21 @@ func readTimelineControl(dir string) timelineControl {
 	return c
 }
 
-func describeIncident(r incident.Record) string {
+const (
+	timelineLanesStay = "keepgoing does not message children; it retries one only under bb.children.retry_errored, and stops one only for stop --lanes"
+	timelineLanesMove = "keepgoing messages one only when it moves it at a usage limit under lanes: same, retries one only under bb.children.retry_errored, and stops one only for stop --lanes"
+)
+
+func timelineLaneText(dir string) string {
+	if _, err := os.Lstat(filepath.Join(dir, state.LaneMovesName)); err != nil {
+		return timelineLanesStay
+	}
+	return timelineLanesMove
+}
+
+func describeIncident(r incident.Record) string { return describeIncidentLanes(r, timelineLanesStay) }
+
+func describeIncidentLanes(r incident.Record, lanes string) string {
 	if r.Kind == "control" && r.ControlChange != nil && (r.ControlChange.Operation == sessionResetByThread || r.ControlChange.Operation == sessionResetByTerminal) {
 		who := "from a terminal or scheduler (no BB thread identity)"
 		if r.ControlChange.Operation == sessionResetByThread {
@@ -783,7 +797,7 @@ func describeIncident(r incident.Record) string {
 		if o.ChildrenUnverified {
 			count = "at least " + count + " (child discovery was incomplete)"
 		}
-		text += fmt.Sprintf("; %s direct child thread(s) in error (keepgoing messages one only when it moves it at a usage limit under lanes: same, retries one only under bb.children.retry_errored, and stops one only for stop --lanes)", count)
+		text += fmt.Sprintf("; %s direct child thread(s) in error (%s)", count, lanes)
 	}
 	text += fmt.Sprintf("; action %s; outcome %s; cause %s; controls %s -> %s", r.Action, r.Outcome, r.Cause, timelineGate(r.ControlBefore), timelineGate(r.ControlAfter))
 	if r.TargetKeyAfter != "unavailable" {
