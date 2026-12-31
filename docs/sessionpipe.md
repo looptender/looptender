@@ -538,7 +538,7 @@ check is made as on any loop, since a wake waits for it.
 | `agent.<id>.cli` | the `sessionpipe` command is not found (warning: the file is still checked) |
 | `agent.<id>.version` | sessionpipe is older than 0.18.0 |
 | `agent.<id>.hooks` | sessionpipe has no current hooks for the session's harness |
-| `agent.<id>.send` | with `send: wake_only` only: asking is off in sessionpipe, or its background service is not running. It reads `sessionpipe ask status` and prints none of it |
+| `agent.<id>.send` | with `send: wake_only` only: asking is off in sessionpipe, or its background service is not running. It reads `sessionpipe ask status` and prints none of it ([how the page is read](#how-doctor-reads-ask-status)) |
 | `agent.<id>.sink` | no file sink writes the events file, or it sends above tier 0 (warning when it is paused) |
 | `agent.<id>.pool` | for `claude-code` only: `sessionpipe pool --json` shows the pool is on with its listener down (`error`, since pointed sessions get connection refused), or listening with all accounts limited, in error, or empty (`warning`). Counts and sanitized earliest reset only; no account labels, emails, UUIDs, paths or tokens are kept |
 | `agent.<id>.events_file` | the file is missing (a warning when the sink is set up and only no event was written yet) or not a regular file, or other users can write it (warning when they can read it). Windows reports the DACL check instead of mode bits |
@@ -547,6 +547,22 @@ check is made as on any loop, since a wake waits for it.
 
 Without the `sessionpipe` command, doctor warns and still checks the file.
 `--offline` runs nothing.
+
+<a id="how-doctor-reads-ask-status"></a>
+
+**How doctor reads `ask status`.** sessionpipe has no JSON form of this page,
+so doctor reads its `ask:` and `daemon:` lines. From v0.7.0 the read allows for
+what a later release might change without changing the meaning: capitals,
+spacing, a mark or colour before a line, the order of lines, and anything after
+the state in brackets or after punctuation. It takes exactly these states:
+`ask: on`, `ask: off`, `daemon: running`, `daemon: not running`, and
+`daemon: not reachable from here`, which sessionpipe prints when a sandbox
+closes its socket and doctor reports as unavailable, not as stopped. It says
+wakes are on only when the page has `ask: on` and `daemon: running` and
+nothing that contradicts them. Any other word after `ask:` or `daemon:`, a
+missing line, or two lines that disagree make the page unrecognized: doctor
+reports the step as unavailable, never as ok, and prints none of the page.
+Before v0.7.0 a line such as `daemon: running late` read as running.
 
 <a id="checked-against-the-real-program"></a>
 
@@ -557,7 +573,7 @@ path was actually run against are 0.18.2 (the [first live run](testing.md#sessio
 and 0.22.1. `adapter check --json` lists them as `inspected`; a version from
 0.18.0 that is not listed was not run.
 
-For 0.22.1, [four tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
+For 0.22.1, [five tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
 run the sessionpipe program itself in a scratch home, on Linux and Windows in
 CI and on request anywhere:
 
@@ -573,6 +589,10 @@ CI and on request anywhere:
   [child work](#observed-children) while it works or waits on a person, and
   not once it answered or ended;
 - doctor reads its `--version`, `status --json`, `ask status` and `pool --json`;
+- doctor names [each state](testing.md#doctor-against-each-state-the-real-program-can-be-put-in)
+  the program can be put in without an account: asking off, asking on with no
+  service, asking on with the service running, the pool on with no account,
+  and the pool on with the service stopped;
 - a wake it refuses because no background service runs is recorded as
   `no_daemon`.
 
