@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/decide"
@@ -54,11 +55,48 @@ func (a *Adapter) ParkedLane(ctx context.Context, id string) (decide.ParkedLane,
 		return p, failed
 	}
 	p.Options, p.Counted = shownOptions(shown)
+	raw, _ := childShowBody(shown)
+	p.ShownTurn = shownFailedTurn(raw)
 	if p.Facts.ClassKnown {
 		c := a.loadLanes()[key].Cursor
 		p.Failure, p.Blocked = c.failedTurn(), c.blockedLimits()
 	}
 	return p, nil
+}
+
+func (a *Adapter) LaneNow(ctx context.Context, id string, last decide.ParkedLane) decide.ParkedLane {
+	p := last
+	p.Facts.Verified, p.Options, p.Counted, p.OnlyOwnRetry = false, decide.ThreadOptions{}, false, false
+	pending, unknown := a.childPending(ctx, id)
+	out, err := a.showThread(ctx, id)
+	if err != nil || ctx.Err() != nil {
+		return p
+	}
+	raw, _ := childShowBody(out)
+	t, ok := a.shownLane(raw, id)
+	if !ok {
+		return p
+	}
+	p.Facts.Verified, p.Facts.Errored, p.Facts.Queued = true, t.Status == "error", *t.Queued
+	p.Facts.WaitingOnPerson = pending
+	p.Facts.InputKnown = !unknown && (t.Pending == nil || string(t.Pending) == strconv.FormatBool(pending))
+	p.Options, p.Counted = shownOptions(out)
+	if p.ShownTurn = shownFailedTurn(raw); p.ShownTurn != last.ShownTurn {
+		p.Failure = decide.LaneFailure{}
+	}
+	return p
+}
+
+func shownFailedTurn(raw json.RawMessage) string {
+	var t struct {
+		Failed *struct {
+			Request string `json:"turnRequestId"`
+		} `json:"failedTurn"`
+	}
+	if json.Unmarshal(raw, &t) != nil || t.Failed == nil || t.Failed.Request == "" {
+		return ""
+	}
+	return requestIDKey(t.Failed.Request)
 }
 
 func shownOptions(out []byte) (decide.ThreadOptions, bool) {

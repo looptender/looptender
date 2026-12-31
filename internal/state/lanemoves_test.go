@@ -24,7 +24,7 @@ func TestLaneMovesRoundTripAndDamageIsNotAbsence(t *testing.T) {
 		return &LaneMoves{Seen: map[string]time.Time{key: at}, DayStart: at, DayMoves: 2, Lanes: map[string]LaneMove{key: {
 			Phase: LaneMoveMoved, Turn: decide.FailedTurn{Request: "example", Start: 2, Error: 4}, Seq: 3, Step: "small", From: "example-large[1m]", To: "example-small", On: "example-small", Was: "example-large[1m]",
 			Provider: "example", Effort: "high", Ceiling: "medium", Asked: "medium", Permission: "accept-edits", At: at, ResetsAt: at.Add(time.Hour),
-			Tried: map[string]time.Time{"small": at}, Stays: decide.LaneStayQueued, LookedAt: at}}}
+			Shown: LaneOptions{Model: "example-small", Effort: "medium"}, Tried: map[string]time.Time{"small": at}, Stays: decide.LaneStayQueued, LookedAt: at}}}
 	}
 	in := moved()
 	if err := SaveLaneMoves(dir, in); err != nil {
@@ -63,21 +63,28 @@ func TestALaneMovesRecordThatContradictsItselfIsNotWrittenOrRead(t *testing.T) {
 		}
 	}
 	for name, edit := range map[string]func(*LaneMoves){
-		"moves on no day":         func(f *LaneMoves) { f.DayStart = time.Time{} },
-		"a day with no moves":     func(f *LaneMoves) { f.DayMoves = 0 },
-		"seen at no time":         func(f *LaneMoves) { f.Seen[key] = time.Time{} },
-		"a step tried at no time": lane(func(m *LaneMove) { m.Tried["small"] = time.Time{} }),
-		"no failed turn":          lane(func(m *LaneMove) { m.Turn.Error = 0 }),
-		"no charge":               lane(func(m *LaneMove) { m.Seq = 0 }),
-		"no time":                 lane(func(m *LaneMove) { m.At = time.Time{} }),
-		"no provider":             lane(func(m *LaneMove) { m.Provider = "" }),
-		"no effort":               lane(func(m *LaneMove) { m.Effort = "" }),
-		"a ceiling above it":      lane(func(m *LaneMove) { m.Effort, m.Ceiling = "low", "high" }),
-		"asked above the ceiling": lane(func(m *LaneMove) { m.Asked = "high" }),
-		"moved to another model":  lane(func(m *LaneMove) { m.On = "example-other" }),
-		"told before it moved":    lane(func(m *LaneMove) { m.Phase, m.Told = LaneMoveChanging, true }),
-		"no phase but a step":     lane(func(m *LaneMove) { m.Phase = "" }),
-		"an unknown reason":       lane(func(m *LaneMove) { m.Stays = "example" }),
+		"moves on no day":             func(f *LaneMoves) { f.DayStart = time.Time{} },
+		"a day with no moves":         func(f *LaneMoves) { f.DayMoves = 0 },
+		"seen at no time":             func(f *LaneMoves) { f.Seen[key] = time.Time{} },
+		"a step tried at no time":     lane(func(m *LaneMove) { m.Tried["small"] = time.Time{} }),
+		"no failed turn":              lane(func(m *LaneMove) { m.Turn.Error = 0 }),
+		"no charge":                   lane(func(m *LaneMove) { m.Seq = 0 }),
+		"no time":                     lane(func(m *LaneMove) { m.At = time.Time{} }),
+		"no provider":                 lane(func(m *LaneMove) { m.Provider = "" }),
+		"no effort":                   lane(func(m *LaneMove) { m.Effort = "" }),
+		"a ceiling above it":          lane(func(m *LaneMove) { m.Effort, m.Ceiling = "low", "high" }),
+		"asked above the ceiling":     lane(func(m *LaneMove) { m.Asked = "high" }),
+		"moved to another model":      lane(func(m *LaneMove) { m.On = "example-other" }),
+		"told before it moved":        lane(func(m *LaneMove) { m.Phase, m.Told = LaneMoveChanging, true }),
+		"no phase but a step":         lane(func(m *LaneMove) { m.Phase = "" }),
+		"works again but moved":       lane(func(m *LaneMove) { m.WorkedAt = at }),
+		"no options read":             lane(func(m *LaneMove) { m.Shown = LaneOptions{} }),
+		"options of a third model":    lane(func(m *LaneMove) { m.Shown.Model = "example-other" }),
+		"a change open once it moved": lane(func(m *LaneMove) { m.Updating = true }),
+		"options but no phase": func(f *LaneMoves) {
+			f.Lanes[key] = LaneMove{Shown: LaneOptions{Model: "example-small", Effort: "medium"}}
+		},
+		"an unknown reason": lane(func(m *LaneMove) { m.Stays = "example" }),
 		"too many steps tried": lane(func(m *LaneMove) {
 			for i := range maxLaneMoveTried {
 				m.Tried[fmt.Sprintf("step-%d", i)] = at
@@ -89,7 +96,7 @@ func TestALaneMovesRecordThatContradictsItselfIsNotWrittenOrRead(t *testing.T) {
 	} {
 		f := &LaneMoves{Version: LaneMovesVersion, Seen: map[string]time.Time{key: at}, DayStart: at, DayMoves: 1, Lanes: map[string]LaneMove{key: {
 			Phase: LaneMoveMoved, Turn: decide.FailedTurn{Request: "example", Start: 2, Error: 4}, Seq: 3, Step: "small", From: "example-large", To: "example-small", On: "example-small", Was: "example-large",
-			Provider: "example", Effort: "high", Ceiling: "medium", Asked: "medium", At: at, Tried: map[string]time.Time{"small": at}}}}
+			Provider: "example", Effort: "high", Ceiling: "medium", Asked: "medium", Shown: LaneOptions{Model: "example-small", Effort: "medium"}, At: at, Tried: map[string]time.Time{"small": at}}}}
 		dir := t.TempDir()
 		if err := SaveLaneMoves(dir, f); err != nil {
 			t.Fatal(err)

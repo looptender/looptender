@@ -80,6 +80,7 @@ type ParkedLane struct {
 	Options      ThreadOptions
 	Counted      bool
 	Failure      LaneFailure
+	ShownTurn    string
 	Blocked      []BlockedLimit
 }
 
@@ -215,6 +216,11 @@ func NextLaneStep(steps []LaneStep, model string, spent SpentModels, tried func(
 		}
 	}
 	return LaneStep{}, why
+}
+
+func LaneStepStands(steps []LaneStep, model, id string, spent SpentModels) (LaneStep, bool) {
+	s, why := NextLaneStep(steps, model, spent, func(other string) bool { return other != id })
+	return s, why == ""
 }
 
 func SameModel(a, b string) bool {
