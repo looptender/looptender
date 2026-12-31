@@ -263,6 +263,7 @@ func TestLocalControlConfiguredSourceChange(t *testing.T) {
 }
 
 func TestLocalControlConfiguredIdentity(t *testing.T) {
+	ownWritableHome(t)
 	f := localFixtureAt(t)
 	cfg, err := config.Load(f.cfg)
 	if err != nil {
@@ -287,7 +288,10 @@ func TestLocalControlConfiguredIdentity(t *testing.T) {
 	if err := os.Symlink(f.cfg, alias); err != nil {
 		t.Fatal(err)
 	}
-	localInvoke(t, exitFailed, "pause", "-c", alias)
+	localInvoke(t, exitOK, "pause", "-c", alias)
+	if h, _, err := loadSavedHold(alias); err != nil || h == nil || !h.Paused {
+		t.Fatalf("%+v %v", h, err)
+	}
 	raw, err := os.ReadFile(p)
 	if err != nil || !bytes.Equal(raw, f.wire) {
 		t.Fatal("source mismatch changed control")

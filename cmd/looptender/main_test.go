@@ -173,6 +173,15 @@ func (f *fixture) run(args ...string) (int, string, string) {
 	return code, out.String(), errb.String()
 }
 
+func holdIsSavedOutside(t *testing.T, f *fixture, command string) {
+	t.Helper()
+	code, out, errs := f.run(command)
+	h, _, err := loadSavedHold(f.cfg)
+	if code != exitOK || !strings.Contains(errs, "saved outside them") || err != nil || h == nil || command == "stop" && !h.Stop || command == "pause" && !h.Paused {
+		t.Fatalf("%s: %d %s%s %+v %v", command, code, out, errs, h, err)
+	}
+}
+
 func (f *fixture) tick() map[string]any {
 	f.t.Helper()
 	code, out, errs := f.run("tick")

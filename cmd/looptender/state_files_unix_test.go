@@ -58,6 +58,7 @@ func placePipe(t *testing.T, at string) {
 }
 
 func TestNoPipeInTheStateFolderKeepsACommandWaiting(t *testing.T) {
+	ownWritableHome(t)
 	f := newFixture(t)
 	reg, key := laneRegistry(t, f)
 	dir := filepath.Join(f.dir, "state")
@@ -75,6 +76,10 @@ func TestNoPipeInTheStateFolderKeepsACommandWaiting(t *testing.T) {
 	}
 	kept := filepath.Join(t.TempDir(), "kept")
 	copyFolder(t, dir, kept)
+	saved, err := savedHoldFile(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	r := &runningTurn{fixture: f, dir: dir, reg: reg, key: key}
 	for _, name := range names {
 		for _, command := range []string{"stop", "pause", "tick", "status", "every loop"} {
@@ -82,6 +87,9 @@ func TestNoPipeInTheStateFolderKeepsACommandWaiting(t *testing.T) {
 				continue
 			}
 			if err := os.RemoveAll(dir); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.RemoveAll(filepath.Dir(saved)); err != nil {
 				t.Fatal(err)
 			}
 			copyFolder(t, kept, dir)
@@ -99,7 +107,13 @@ func TestNoPipeInTheStateFolderKeepsACommandWaiting(t *testing.T) {
 			} else {
 				_, text = answersInTime(t, f, command)
 			}
-			if name == control.FileName || command == "tick" || command == "status" {
+			if command == "tick" || command == "status" {
+				continue
+			}
+			if name == control.FileName {
+				if !keptOutside(t, f.cfg) {
+					t.Errorf("%s: %s was not saved outside the controls: %s", name, command, text)
+				}
 				continue
 			}
 			if ctl := holdsOf(t, dir); !ctl.Stop && !ctl.Paused {
@@ -146,6 +160,7 @@ func TestAnImmediateStopEndsTheTurnWhenOneOfItsFilesIsAPipe(t *testing.T) {
 }
 
 func TestAHoldNamesALockFileThatCannotBeMovedAsideAndWorksOnceItIsRemoved(t *testing.T) {
+	ownWritableHome(t)
 	f := newFixture(t)
 	reg, _ := laneRegistry(t, f)
 	dir := filepath.Join(f.dir, "state")
@@ -155,13 +170,13 @@ func TestAHoldNamesALockFileThatCannotBeMovedAsideAndWorksOnceItIsRemoved(t *tes
 		restore := lock.FailControlAsideForTest(errors.New("refused for this test"))
 		placePipe(t, at)
 		code, text := answersInTime(t, f, command)
-		if code != exitFailed || !strings.Contains(text, "the "+command+" was not saved in ") || !strings.Contains(text, "control.lock cannot be moved aside") || !strings.Contains(text, "Remove it and run this again") {
+		if code != exitOK || !keptOutside(t, f.cfg) || !strings.Contains(text, "the "+command+" was not saved in ") || !strings.Contains(text, "control.lock cannot be moved aside") || !strings.Contains(text, "Remove what is there") {
 			t.Errorf("%d %s", code, text)
 		}
 		if ctl := holdsOf(t, dir); ctl.Stop || ctl.Paused {
 			t.Errorf("%+v", ctl)
 		}
-		if code, text := answersInTime(t, f, "client", command, "--id", registeredID(t, reg), "--directory", reg); code != exitFailed || !strings.Contains(text, controlLockIssue) || !strings.Contains(text, controlLockFix) {
+		if code, text := answersInTime(t, f, "client", command, "--id", registeredID(t, reg), "--directory", reg); code != exitOK || !strings.Contains(text, "control save confirmed") {
 			t.Errorf("%d %s", code, text)
 		}
 		restore()

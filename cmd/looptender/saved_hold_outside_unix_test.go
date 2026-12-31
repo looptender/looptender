@@ -1,0 +1,357 @@
+//go:build darwin || linux
+
+package main
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/state"
+)
+
+func shutControls(t *testing.T, dir, how string) (open func()) {
+	t.Helper()
+	at := filepath.Join(dir, "control.lock")
+	record := filepath.Join(dir, control.FileName)
+	switch how {
+	case "a record that is not JSON", "a folder for a record":
+		if err := os.Rename(record, record+".kept"); err != nil {
+			t.Fatal(err)
+		}
+		if how == "a folder for a record" {
+			if err := os.Mkdir(record, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			write(t, record, "{", 0o600)
+		}
+		return func() {
+			if err := errors.Join(os.Remove(record), os.Rename(record+".kept", record)); err != nil {
+				t.Error(err)
+			}
+		}
+	case "not writable":
+		if os.Geteuid() == 0 {
+			t.Skip("root can open every file")
+		}
+		if err := os.Chmod(at, 0); err != nil {
+			t.Fatal(err)
+		}
+		return func() { _ = os.Chmod(at, 0o600) }
+	case "locked by another process":
+		held, err := lock.AcquireNamed(dir, lock.Control)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return func() { _ = held.Release() }
+	}
+	t.Fatal(how)
+	return nil
+}
+
+func startsOf(t *testing.T, r *runningTurn) int {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(r.dir, "runs.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bytes.Count(raw, []byte(`"action":"wake"`))
+}
+
+func TestAHoldTheControlsCannotTakeIsSavedOutsideThem(t *testing.T) {
+	for _, how := range []string{"not writable", "locked by another process"} {
+		for _, command := range []string{"stop", "pause", "client stop", "client pause", "studio stop"} {
+			t.Run(command+" "+how, func(t *testing.T) {
+				r := newRunningTurn(t, state.Primary, codexStandIn)
+				r.kill(t)
+				open := shutControls(t, r.dir, how)
+				defer func() { open() }()
+				action, client := strings.CutPrefix(command, "client ")
+				action, studio := strings.CutPrefix(action, "studio ")
+				if client || studio {
+					origin := map[bool]string{true: "studio"}[studio]
+					rep, code := applyClientHoldFrom(t.Context(), r.reg, registeredID(t, r.reg), action, origin, "")
+					if code != exitOK || rep.ControlSave != "confirmed" || len(rep.Issues) != 0 {
+						t.Fatalf("%d %+v", code, rep)
+					}
+				} else if code, text := r.stop(action); code != exitOK || !strings.Contains(text, "saved outside them") {
+					t.Fatalf("%d %s", code, text)
+				}
+				before := startsOf(t, r)
+				if code, text := r.stop("tick"); code != exitFailed || !strings.Contains(text, "nothing was run") || !strings.Contains(text, filepath.Join(filepath.Base(r.dir), "control.lock")) {
+					t.Errorf("%d %s", code, text)
+				}
+				if ctl := holdsOf(t, r.dir); ctl.Stop || ctl.Paused {
+					t.Fatalf("%+v", ctl)
+				}
+				open()
+				open = func() {}
+				if code, text := r.stop("tick"); code != exitOK || startsOf(t, r) != before {
+					t.Errorf("%d %s", code, text)
+				}
+				if ctl := holdsOf(t, r.dir); ctl.Stop != (action == "stop") || ctl.Paused != (action == "pause") {
+					t.Errorf("%+v", ctl)
+				}
+				if code, text := r.stop("resume"); code != exitOK || !holdsOf(t, r.dir).Supervising() {
+					t.Errorf("%d %s", code, text)
+				}
+				if h, _, err := loadSavedHold(r.cfg); h != nil || err != nil {
+					t.Errorf("%+v %v", h, err)
+				}
+			})
+		}
+	}
+}
+
+func TestAStopSavedOutsideTheControlsEndsTheRunningTurn(t *testing.T) {
+	for _, how := range []string{"not writable", "locked by another process", "a record that is not JSON", "a folder for a record"} {
+		for _, by := range []string{"stop --immediately", "client stop --immediately", "the next check"} {
+			t.Run(by+" "+how, func(t *testing.T) {
+				r := newRunningTurn(t, state.Primary, codexStandIn)
+				defer shutControls(t, r.dir, how)()
+				switch by {
+				case "stop --immediately":
+					if code, text := r.stop("stop", "--immediately"); code != exitOK {
+						t.Errorf("%d %s", code, text)
+					}
+				case "client stop --immediately":
+					if rep, code := applyClientHoldWith(t.Context(), r.reg, registeredID(t, r.reg), "stop", "", "", holdOptions{Now: true}); code != exitOK || rep.CarriedOut != "now" {
+						t.Errorf("%d %+v", code, rep)
+					}
+				default:
+					if code, text := r.stop("stop"); code != exitOK || r.phase(t) != runner.Running {
+						t.Fatalf("%d %s", code, text)
+					}
+					r.stop("tick")
+				}
+				if r.phase(t) == runner.Running {
+					t.Error("the turn still runs")
+				}
+			})
+		}
+	}
+}
+
+func TestAStopWaitsAShortTimeForBusyControls(t *testing.T) {
+	r := newRunningTurn(t, state.Primary, codexStandIn)
+	r.kill(t)
+	open := shutControls(t, r.dir, "locked by another process")
+	time.AfterFunc(300*time.Millisecond, open)
+	if code, text := r.stop("stop"); code != exitOK || !holdsOf(t, r.dir).Stop {
+		t.Errorf("%d %s", code, text)
+	}
+	if h, _, err := loadSavedHold(r.cfg); h != nil || err != nil {
+		t.Errorf("%+v %v", h, err)
+	}
+}
+
+func TestAStopOfAConfigurationThatCannotBeReadIsSaved(t *testing.T) {
+	r := newRunningTurn(t, state.Primary, codexStandIn)
+	r.kill(t)
+	good, err := os.ReadFile(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forgetRecord(t, r.cfg)
+	write(t, r.cfg, "loop: [\n", 0o600)
+	if code, text := r.stop("stop"); code != exitOK || !strings.Contains(text, "saved outside them") {
+		t.Fatalf("%d %s", code, text)
+	}
+	write(t, r.cfg, string(good), 0o600)
+	before := startsOf(t, r)
+	if code, text := r.stop("tick"); code != exitOK || startsOf(t, r) != before || !holdsOf(t, r.dir).Stop {
+		t.Errorf("%d %s", code, text)
+	}
+}
+
+func TestAStopOfAFileThatIsNoLoopSavesNothing(t *testing.T) {
+	r := newRunningTurn(t, state.Primary, codexStandIn)
+	r.cfg = filepath.Join(t.TempDir(), "absent.yaml")
+	if code, text := r.stop("stop"); code != exitUsage || strings.Contains(text, "saved") {
+		t.Errorf("%d %s", code, text)
+	}
+	if h, _, err := loadSavedHold(r.cfg); h != nil || err != nil {
+		t.Errorf("%+v %v", h, err)
+	}
+}
+
+func copyOfLoop(t *testing.T, r *runningTurn, name string) *runningTurn {
+	t.Helper()
+	root, err := canonicalFuturePath(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, beside := *r, *r.fixture
+	again.fixture = &beside
+	again.dir = filepath.Join(root, "state")
+	again.cfg = filepath.Join(root, filepath.Base(r.cfg))
+	if out, err := exec.Command("cp", "-Rp", r.dir, again.dir).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	write(t, again.cfg, strings.Replace(string(raw), "name: example-loop", "name: "+name, 1), 0o600)
+	for _, name := range []string{"fallbacks.yaml", "prompt.md"} {
+		if raw, err := os.ReadFile(filepath.Join(filepath.Dir(r.cfg), name)); err == nil {
+			write(t, filepath.Join(root, name), string(raw), 0o600)
+		}
+	}
+	nameStateDir(t, again.cfg, again.dir)
+	return &again
+}
+
+func TestASavedStopHoldsALoopOfTheSameNameAtAnotherPath(t *testing.T) {
+	r, _ := loopBelowALink(t)
+	if code, text := r.stop("stop"); code != exitOK {
+		t.Fatalf("%d %s", code, text)
+	}
+	_, file, err := loadSavedHold(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := copyOfLoop(t, r, "example-loop")
+	added, out, errs := registryRun(t, r.reg, "add", "-c", moved.cfg)
+	real, _ := savedHoldKey(r.cfg)
+	for _, want := range []string{real, file, "the same name", "resume -c " + commandQuote(moved.cfg)} {
+		if added != exitOK || !strings.Contains(errs, want) {
+			t.Errorf("registry add does not name %s: %d %s%s", want, added, out, errs)
+		}
+		if _, text := moved.stop("status"); !strings.Contains(text, want) {
+			t.Errorf("status does not name %s: %s", want, text)
+		}
+	}
+	before := startsOf(t, moved)
+	if code, text := moved.stop("tick"); code != exitOK || !holdsOf(t, moved.dir).Stop || startsOf(t, moved) != before {
+		t.Errorf("%d %s", code, text)
+	}
+	if _, text := moved.stop("status"); !strings.Contains(text, real) || !strings.Contains(text, "To lift it") {
+		t.Errorf("%s", text)
+	}
+	if code, text := moved.stop("resume"); code != exitOK || !holdsOf(t, moved.dir).Stop {
+		t.Errorf("%d %s", code, text)
+	}
+	if code, text := moved.stop("resume"); code != exitOK || !holdsOf(t, moved.dir).Supervising() {
+		t.Errorf("%d %s", code, text)
+	}
+	code, text := moved.stop("tick")
+	if ctl := holdsOf(t, moved.dir); ctl.Stop {
+		t.Errorf("the lifted stop came back: %d %s %+v", code, text, ctl)
+	}
+	if h, _, err := loadSavedHold(r.cfg); err != nil || h == nil || h.Settled {
+		t.Errorf("the first configuration lost its saved stop: %+v %v", h, err)
+	}
+	if code, text := r.stop("stop"); code != exitOK {
+		t.Fatalf("%d %s", code, text)
+	}
+	if moved.stop("tick"); !holdsOf(t, moved.dir).Stop {
+		t.Error("a new stop does not hold the loop of the same name")
+	}
+}
+
+func TestASavedStopLeavesALoopOfAnotherNameAlone(t *testing.T) {
+	r, _ := loopBelowALink(t)
+	r.stop("stop")
+	other := copyOfLoop(t, r, "example-other")
+	if found, _, err := holdsFor(other.cfg, "example-other"); err != nil || len(found) != 0 {
+		t.Errorf("%+v %v", found, err)
+	}
+	if other.stop("tick"); holdsOf(t, other.dir).Stop {
+		t.Error("stopped")
+	}
+}
+
+func TestWhatStandsWhereSavedHoldsAreKeptIsNamedWithACommand(t *testing.T) {
+	for _, place := range []string{"folder", "lock"} {
+		t.Run(place, func(t *testing.T) {
+			r, _ := loopBelowALink(t)
+			if code, text := r.stop("stop"); code != exitOK {
+				t.Fatalf("%d %s", code, text)
+			}
+			_, file, err := loadSavedHold(r.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			at, what := filepath.Dir(file), "is a file, not a folder"
+			if place == "lock" {
+				at, what = filepath.Join(at, "saved-holds.lock"), "is a folder, not a file"
+			}
+			if err := os.Rename(at, at+"-kept"); err != nil {
+				t.Fatal(err)
+			}
+			if place == "lock" {
+				err = os.Mkdir(at, 0o700)
+			} else {
+				err = os.WriteFile(at, nil, 0o600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if code, out, errs := registryRun(t, r.reg, "add", "-c", r.cfg); code != exitOK {
+				t.Fatal(out, errs)
+			}
+			code, text := r.stop("tick")
+			if code != exitFailed || !strings.Contains(text, at+" "+what) || !strings.Contains(text, "mv "+commandQuote(at)+" "+commandQuote(at+".aside")) {
+				t.Errorf("%d %s", code, text)
+			}
+			if place == "folder" && strings.Contains(text, filepath.Base(file)) {
+				t.Errorf("names a file that is not there: %s", text)
+			}
+		})
+	}
+}
+
+func TestALinkWrittenInOtherLettersIsTheSameLink(t *testing.T) {
+	r := newRunningTurn(t, state.Primary, codexStandIn)
+	r.kill(t)
+	base, err := canonicalFuturePath(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, err := canonicalFuturePath(r.fixture.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "projects")
+	leadTo(t, link, real)
+	other := filepath.Join(base, "PROJECTS")
+	if !exists(other) {
+		t.Skip("this file system tells the letters apart")
+	}
+	if loose, _ := looseLink(filepath.Join(link, filepath.Base(r.cfg)), filepath.Join(other, "state")); loose != "" {
+		t.Errorf("%s is taken for another link", loose)
+	}
+	entry, ok := registeredEntry(filepath.Join(r.fixture.dir, strings.ToUpper(filepath.Base(r.cfg))))
+	if !ok || !samePath(entry.StateDir, r.dir) {
+		t.Errorf("%+v %v", entry, ok)
+	}
+}
+
+func TestACheckReadsAHoldSavedAfterItsControls(t *testing.T) {
+	r := newRunningTurn(t, state.Primary, codexStandIn)
+	cfg := mustLoad(t, r.cfg)
+	f := holdsOf(t, r.dir)
+	if err := overlaySavedHold(cfg)(&f); err != nil || f.Stop {
+		t.Fatalf("%+v %v", f, err)
+	}
+	if _, _, err := saveHoldForLater(t.Context(), r.cfg, savedHold{Stop: true, Loop: cfg.Loop.Name}); err != nil {
+		t.Fatal(err)
+	}
+	if err := overlaySavedHold(cfg)(&f); err != nil || !f.Stop {
+		t.Errorf("%+v %v", f, err)
+	}
+	if !stopIsSaved(cfg) || !stopIsSaved(config.NotLoaded(r.cfg, cfg.Loop.Name, r.dir)) {
+		t.Error("the saved stop is not seen")
+	}
+}

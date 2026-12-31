@@ -82,7 +82,7 @@ func localAssignmentOwner(cfg *config.Config) (control.LocalOwner, error) {
 }
 
 func localHoldResult(e env, req localHoldRequest) int {
-	err := saveLocalHold(e.ctx, req, nil)
+	_, err := whileControlsAreBusy(func() (control.File, error) { return control.File{}, saveLocalHold(e.ctx, req, nil) })
 	if errors.Is(err, lock.ErrHeld) {
 		e.errf("local control lock busy")
 		return exitSkipped

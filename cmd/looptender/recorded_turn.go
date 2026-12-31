@@ -43,7 +43,7 @@ func askRecordedTurn(cfg *config.Config) (runner.LoopTurn, bool) {
 	if !ok {
 		return runner.LoopTurn{}, false
 	}
-	if ctl, err := control.Load(cfg.Loop.StateDir); err != nil || !ctl.Stop {
+	if !stopIsSaved(cfg) {
 		return runner.LoopTurn{}, false
 	}
 	return turn, turn.Ask() == nil
@@ -75,21 +75,6 @@ func endTurnWithoutControl(ctx context.Context, cfg *config.Config) (asked, ende
 	return endNotedTurn(ctx, folder)
 }
 
-func endNotedTurn(ctx context.Context, folder string) (asked, ended bool) {
-	if ctx.Err() != nil {
-		return false, false
-	}
-	st, err := state.Load(folder)
-	if err != nil {
-		return false, false
-	}
-	turn, ok := runner.RunningLoopTurn(folder, st.Target())
-	if !ok || turn.Ask() != nil {
-		return false, false
-	}
-	return true, runner.LoopTurnsEnded(ctx, []runner.LoopTurn{turn})[0]
-}
-
 func turnWithoutControlLine(asked, ended bool) string {
 	switch {
 	case ended:
@@ -106,4 +91,30 @@ func endRecordedTurn(ctx context.Context, cfg *config.Config) (asked, ended bool
 	}
 	turn, ok := askRecordedTurn(cfg)
 	return ok, ok && runner.LoopTurnsEnded(ctx, []runner.LoopTurn{turn})[0]
+}
+
+func endNotedTurn(ctx context.Context, folder string) (asked, ended bool) {
+	if ctx.Err() != nil {
+		return false, false
+	}
+	st, err := state.Load(folder)
+	if err != nil {
+		return false, false
+	}
+	turn, ok := runner.RunningLoopTurn(folder, st.Target())
+	if !ok || turn.Ask() != nil {
+		return false, false
+	}
+	return true, runner.LoopTurnsEnded(ctx, []runner.LoopTurn{turn})[0]
+}
+
+func endStoppedTurn(ctx context.Context, cfg *config.Config) (asked, ended bool) {
+	if loadConfigRecord(cfg.Path()) != nil {
+		return endRecordedTurn(ctx, cfg)
+	}
+	folder, err := holdFolder(cfg)
+	if err != nil || !stopIsSaved(cfg) {
+		return false, false
+	}
+	return endNotedTurn(ctx, folder)
 }

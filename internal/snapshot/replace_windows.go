@@ -12,7 +12,6 @@ var setSnapshotInformation = syscall.NewLazyDLL("kernel32.dll").NewProc("SetFile
 
 const (
 	snapshotDeleteAccess    = 0x00010000
-	snapshotReadAttributes  = 0x80
 	snapshotRenameInfoEx    = 22
 	snapshotReplaceExisting = 0x1
 	snapshotPOSIXSemantics  = 0x2
@@ -122,41 +121,4 @@ func setSnapshotRename(handle syscall.Handle, info *snapshotRenameInfo, size uin
 
 func ReplaceAtomic(source, target string) error {
 	return renameSnapshotWith(source, target, setSnapshotRename, time.Sleep)
-}
-
-func MoveUnlessRegular(source, target string) error {
-	wrap := func(err error) error { return &os.LinkError{Op: "rename", Old: source, New: target, Err: err} }
-	from, err := snapshotWindowsPath(source)
-	if err != nil {
-		return wrap(err)
-	}
-	to, err := snapshotWindowsPath(target)
-	if err != nil {
-		return wrap(err)
-	}
-	handle, err := syscall.CreateFile(&from[0], snapshotDeleteAccess|syscall.SYNCHRONIZE|snapshotReadAttributes,
-		syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE,
-		nil, syscall.OPEN_EXISTING, syscall.FILE_FLAG_OPEN_REPARSE_POINT|syscall.FILE_FLAG_BACKUP_SEMANTICS, 0)
-	if err != nil {
-		return wrap(err)
-	}
-	file := os.NewFile(uintptr(handle), source)
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return wrap(err)
-	}
-	if info.Mode().IsRegular() {
-		return nil
-	}
-	rename := &snapshotRenameInfo{Flags: snapshotPOSIXSemantics}
-	if len(to) > len(rename.FileName) {
-		return wrap(syscall.ENAMETOOLONG)
-	}
-	copy(rename.FileName[:], to)
-	rename.FileNameLength = uint32((len(to) - 1) * 2)
-	if err := setSnapshotRename(handle, rename, uint32(unsafe.Offsetof(rename.FileName))+uint32(len(to)*2)); err != nil {
-		return wrap(err)
-	}
-	return nil
 }

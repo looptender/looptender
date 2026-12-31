@@ -126,6 +126,7 @@ func TestALocalControlRecordStaysOutOfReachOfOtherCommands(t *testing.T) {
 }
 
 func TestAHoldLeavesTheLocalControlRecordOfAnotherConfiguration(t *testing.T) {
+	ownWritableHome(t)
 	f := localFixtureAt(t)
 	raw, err := os.ReadFile(f.cfg)
 	if err != nil {
@@ -136,7 +137,7 @@ func TestAHoldLeavesTheLocalControlRecordOfAnotherConfiguration(t *testing.T) {
 	recordedBeforeAnEdit(t, second, f.runtime, configChangedNote)
 	for _, command := range []string{"stop", "pause"} {
 		var out, errs bytes.Buffer
-		if code := run(context.Background(), []string{command, "-c", second}, &out, &errs); code != exitFailed {
+		if code := run(context.Background(), []string{command, "-c", second}, &out, &errs); code != exitOK || !keptOutside(t, second) {
 			t.Errorf("%d %s%s", code, &out, &errs)
 		}
 	}
@@ -220,10 +221,4 @@ func TestASavedHoldLeavesTheLocalControlRecordOfAnotherConfiguration(t *testing.
 	if now, err := os.ReadFile(filepath.Join(f.runtime, control.FileName)); err != nil || !bytes.Equal(now, f.wire) {
 		t.Errorf("the record changed: %s %v", now, err)
 	}
-}
-
-func ownWritableHome(t *testing.T) {
-	t.Helper()
-	t.Setenv("HOME", filepath.Join(t.TempDir(), "own-home"))
-	t.Setenv("XDG_STATE_HOME", "")
 }

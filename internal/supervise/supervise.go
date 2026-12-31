@@ -89,6 +89,7 @@ type Options struct {
 	MessagesDir             string
 	ProviderRestrictionsDir string
 	Notes                   []string
+	SavedHold               func(*control.File) error
 }
 
 type ProbeNote struct {
@@ -650,9 +651,17 @@ func (t *tick) childInput(a adapter.Adapter, gate decide.Control, obs decide.Obs
 	return t.record(actErr)
 }
 
+func (t *tick) loadControl() (control.File, error) {
+	f, err := control.Load(t.loop.StateDir)
+	if err == nil && t.opts.SavedHold != nil {
+		err = t.opts.SavedHold(&f)
+	}
+	return f, err
+}
+
 func (t *tick) run() error {
 	loop, res := t.loop, t.res
-	ctl, err := control.Load(loop.StateDir)
+	ctl, err := t.loadControl()
 	if err != nil {
 		return err
 	}

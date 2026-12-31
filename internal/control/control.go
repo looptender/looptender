@@ -84,7 +84,7 @@ func saveAt(stateDir string, f File, now time.Time) error {
 	return err
 }
 
-func saveRet(stateDir string, f File, now time.Time) (File, error) {
+func saveRet(stateDir string, f File, now time.Time, when ...func() error) (File, error) {
 	f, raw, err := encodeControl(f, now)
 	if err != nil {
 		return f, err
@@ -92,7 +92,7 @@ func saveRet(stateDir string, f File, now time.Time) (File, error) {
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return f, err
 	}
-	return f, writeAtomic(filepath.Join(stateDir, FileName), raw, 0o600)
+	return f, writeAtomicWhen(filepath.Join(stateDir, FileName), raw, 0o600, true, when...)
 }
 
 func encodeControl(f File, now time.Time) (File, []byte, error) {
@@ -133,6 +133,10 @@ func (f File) Summary() string {
 	}
 }
 
+const lockReplacedTries = 50
+
+var errLockReplaced = errors.New("control.lock keeps being replaced while control.json is saved")
+
 func Update(stateDir string, fn func(*File)) (File, error) {
 	return UpdateChecked(stateDir, func(f *File) error { fn(f); return nil })
 }
@@ -149,6 +153,22 @@ func UpdateCheckedValidated(stateDir string, maxBytes int64, validate func([]byt
 }
 
 func updateCheckedValidated(stateDir string, maxBytes int64, validate func([]byte) error, fn func(*File) error) (File, error) {
+	return whileLockIsReplaced(func() (File, error) { return updateOnce(stateDir, maxBytes, validate, fn) })
+}
+
+func whileLockIsReplaced(update func() (File, error)) (File, error) {
+	var f File
+	var err error
+	for range lockReplacedTries {
+		if f, err = update(); !errors.Is(err, errLockReplaced) {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return f, err
+}
+
+func updateOnce(stateDir string, maxBytes int64, validate func([]byte) error, fn func(*File) error) (File, error) {
 	l, err := lock.AcquireNamed(stateDir, lock.Control)
 	if err != nil {
 		return File{}, err
@@ -178,7 +198,12 @@ func updateCheckedValidated(stateDir string, maxBytes int64, validate func([]byt
 	}
 	now := time.Now().UTC()
 	before.recordProgressHold(stateDir, now)
-	saved, err := saveRet(stateDir, f, now)
+	saved, err := saveRet(stateDir, f, now, func() error {
+		if !l.InPlace(stateDir) {
+			return errLockReplaced
+		}
+		return nil
+	})
 	if err != nil {
 		return f, err
 	}
@@ -241,6 +266,10 @@ func writeAtomic(path string, data []byte, mode os.FileMode) error {
 }
 
 func writeAtomicSync(path string, data []byte, mode os.FileMode, sync bool) error {
+	return writeAtomicWhen(path, data, mode, sync)
+}
+
+func writeAtomicWhen(path string, data []byte, mode os.FileMode, sync bool, when ...func() error) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*")
 	if err != nil {
 		return err
@@ -263,6 +292,11 @@ func writeAtomicSync(path string, data []byte, mode os.FileMode, sync bool) erro
 	}
 	if err := tmp.Close(); err != nil {
 		return err
+	}
+	for _, check := range when {
+		if err := check(); err != nil {
+			return err
+		}
 	}
 	return snapshot.ReplaceStrict(name, path)
 }
