@@ -164,7 +164,7 @@ func TestAStopOfAConfigurationThatCannotBeReadIsSaved(t *testing.T) {
 	}
 	forgetRecord(t, r.cfg)
 	write(t, r.cfg, "loop: [\n", 0o600)
-	if code, text := r.stop("stop"); code != exitOK || !strings.Contains(text, "saved outside them") {
+	if code, text := r.stop("stop"); code != exitOK || !holdsOf(t, r.dir).Stop || !strings.Contains(text, "the state folder the loop registry names for it is used") {
 		t.Fatalf("%d %s", code, text)
 	}
 	write(t, r.cfg, string(good), 0o600)
