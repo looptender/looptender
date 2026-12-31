@@ -129,6 +129,7 @@ CMD_TEST_GLOBS = (
     'cmd/looptender/config_location_test.go',
     'cmd/looptender/config_move_link_test.go',
     'cmd/looptender/config_unloaded*_test.go',
+    'cmd/looptender/linked_config_test.go',
     'cmd/looptender/state_folder_test.go',
 )
 
