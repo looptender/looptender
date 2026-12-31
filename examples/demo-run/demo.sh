@@ -114,7 +114,9 @@ start() {
 }
 
 set_limit() {
-  echo $(($(date +%s) + $1)) >"$world/limit.resets"
+  echo "${1}s" >"$world/limit.lasts.new"
+  mv "$world/limit.lasts.new" "$world/limit.lasts"
+  rm -f "$world/limit.resets"
   echo limit >"$world/headless.mode"
 }
 
@@ -145,6 +147,10 @@ status_has() {
   "$bin" status -c "$config" --json 2>/dev/null | grep -q "$1"
 }
 
+limit_on_record() {
+  "$bin" timeline -c "$config" --json --kind check 2>/dev/null | grep -q '"errorClass": "rate_limit"'
+}
+
 last_step() {
   tail -n 1 "$world/done.txt"
 }
@@ -167,7 +173,7 @@ play() {
 
   stage "Simulated usage limit: the stand-in answers its next turn with a limit that resets in ${DEMO_LIMIT_SECONDS:-30} seconds"
   set_limit "${DEMO_LIMIT_SECONDS:-30}"
-  wait_until "Looptender records the limit" status_has '"resetsAt"'
+  wait_until "the check that saw the limit is on record" limit_on_record
   "$bin" status -c "$config" --json >"$root/play/held-status.json"
   show
   before=$(steps_finished)
@@ -257,7 +263,7 @@ limit)
   esac
   set_limit "${2:-90}"
   notice
-  echo "Cue set: the stand-in answers its next turn with a simulated usage limit that resets ${2:-90} seconds later."
+  echo "Cue set: the stand-in answers its next turn with a simulated usage limit that resets ${2:-90} seconds after that answer."
   ;;
 network-cut)
   need_demo

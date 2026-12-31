@@ -93,6 +93,7 @@ type File struct {
 	PrimaryResetsAt          time.Time                `json:"primaryResetsAt,omitempty"`
 	LastSwitchBackTry        time.Time                `json:"lastSwitchBackTry,omitempty"`
 	HandoffBriefs            map[string]BriefRecord   `json:"handoffBriefs,omitempty"`
+	RetryRelease             *RetryRelease            `json:"retryRelease,omitempty"`
 	SwitchBackRejected       int                      `json:"switchBackRejected,omitempty"`
 	Returns                  map[string]ReturnRecord  `json:"returns,omitempty"`
 	ReturnProbes             []time.Time              `json:"returnProbes,omitempty"`
@@ -382,6 +383,12 @@ type OnceReport struct {
 }
 
 const MaxOnceAttempts = 3
+
+type RetryRelease struct {
+	Retry  string    `json:"retry"`
+	Failed int       `json:"failed"`
+	LastAt time.Time `json:"lastAt"`
+}
 
 type BriefRecord struct {
 	Failed int       `json:"failed"`
@@ -816,6 +823,7 @@ type LaneStop struct {
 	NotCheckedAtLeast  bool              `json:"notCheckedAtLeast,omitempty"`
 	RetriesCancelled   int               `json:"retriesCancelled,omitempty"`
 	QueuedNotCancelled int               `json:"queuedNotCancelled,omitempty"`
+	UndeliveredKept    int               `json:"undeliveredKept,omitempty"`
 	ListingsUnread     int               `json:"listingsUnread,omitempty"`
 	NotStarted         int               `json:"notStarted,omitempty"`
 	QueuedKept         int               `json:"queuedKept,omitempty"`

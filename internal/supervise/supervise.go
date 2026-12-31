@@ -307,7 +307,8 @@ type tick struct {
 	quietFailure             bool
 	noResetWait              time.Duration
 	queuedRetry              adapter.ProviderRetryReleaser
-	queuedRetries            int
+	ownRetry                 adapter.OwnRetry
+	retryReleased            bool
 	retryKept                string
 	stepBeforeHandoff        func() (bool, error)
 	agentRead                *agentRead
@@ -1315,13 +1316,13 @@ func (t *tick) run() error {
 			if t.probesDeferred && !personMoved {
 				t.st.HandoffDeferrals++
 			}
-			if t.queuedRetries > 0 && t.queuedRetry == nil {
+			if t.retryReleased {
 				in.Obs.Queued, in.OnlyRetryQueued = 0, false
 				t.decisionInput = in
 			}
 			switch {
 			case t.retryKept != "":
-				d = decide.Decision{Action: decide.None, Reason: t.retryKept + "; the loop was not handed off, so that two conversations do not do the same work"}
+				d = decide.Decision{Action: decide.None, Reason: t.retryKept}
 				why = ""
 			case t.inPlaceHold != "":
 				d = decide.Decision{Action: decide.AwaitUser, Reason: t.inPlaceHoldReason()}
@@ -1748,10 +1749,10 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 		} else if next {
 			continue
 		}
-		if !t.releaseQueuedRetry() {
-			return false, nil
-		}
 		if isNewThread(c) {
+			if !t.releaseQueuedRetry() {
+				return false, nil
+			}
 			thread, err := t.createThread(from, fromAgent, c, brief, reason)
 			switch {
 			case errors.Is(err, state.ErrSendLimit) || errors.Is(err, state.ErrSendLedger) || errors.Is(err, state.ErrSendRecord) || errors.As(err, new(personClaimError)):
@@ -1778,6 +1779,9 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 		} else if err != nil {
 			note.Skipped = append(note.Skipped, id+": its session claim is unsafe ("+err.Error()+")")
 			continue
+		}
+		if !t.releaseQueuedRetry() {
+			return false, nil
 		}
 		c.Agent = t.switchedAgent(c.ID, c.Agent)
 		ta, err := t.newAdapter(c.Agent, t.loop.StateDir, c.ID)

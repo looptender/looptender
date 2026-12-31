@@ -135,3 +135,41 @@ func TestListChildrenReadsActivityAndAsksPastAFullPage(t *testing.T) {
 		t.Fatalf("%v", calls)
 	}
 }
+
+func TestListChildrenKeepsTheFirstPageWhenTheWholeListCannotBeRead(t *testing.T) {
+	var page []string
+	for i := range childPageSize {
+		page = append(page, fmt.Sprintf(`{"id":"thr_c%03d","status":"idle"}`, i))
+	}
+	first := "[" + strings.Join(page, ",") + "]"
+	for name, second := range map[string]func() ([]byte, error){
+		"over the output limit": func() ([]byte, error) { return nil, errors.New("diagnostic output limit exceeded") },
+		"an older BB": func() ([]byte, error) {
+			return []byte(`{"ok":false,"error":{"code":"invalid_limit"}}`), errors.New("exit status 1")
+		},
+		"unreadable": func() ([]byte, error) { return []byte(`null`), nil },
+	} {
+		calls := 0
+		c := Children{Run: func(context.Context, ...string) ([]byte, error) {
+			if calls++; calls == 1 {
+				return []byte(first), nil
+			}
+			return second()
+		}}
+		if got, err := c.ListChildren(context.Background(), "thr_parent"); err != nil || len(got) != childPageSize || calls != 2 {
+			t.Errorf("%s: %d %v after %d calls", name, len(got), err, calls)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	calls := 0
+	c := Children{Run: func(context.Context, ...string) ([]byte, error) {
+		if calls++; calls == 1 {
+			return []byte(first), nil
+		}
+		cancel()
+		return nil, ctx.Err()
+	}}
+	if _, err := c.ListChildren(ctx, "thr_parent"); err == nil {
+		t.Error("a cancelled listing was taken as read")
+	}
+}

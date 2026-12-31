@@ -164,8 +164,14 @@ func TestBBsOwnQuickRetryIsNotTheSecondTry(t *testing.T) {
 		t.Fatalf("%+v", res)
 	}
 	s.obs = noReset(largeModel, "turn-3")
-	s.obs.Queued, s.pending = 1, 1
-	if res := stepTick(t, w, s, t0.Add(15*time.Minute)); res.ModelStep != "stepped_down" || strings.Join(s.order, " ") != "send model cancel cancel send" {
+	s.obs.Queued, s.queue = 1, adapter.OwnRetry{Owner: decide.RetryUndelivered, Queued: 1}
+	for _, at := range []time.Duration{14 * time.Minute, 15 * time.Minute} {
+		if res := stepTick(t, w, s, t0.Add(at)); res.ModelStep != "" || res.Action != "none" || len(s.models) != 0 || s.cancels != 0 {
+			t.Fatalf("moved past a message that was never delivered: %+v %v", res, s.order)
+		}
+	}
+	s.queue, s.order = adapter.OwnRetry{Owner: decide.RetryOwn, ID: "qm_example1", Queued: 1}, nil
+	if res := stepTick(t, w, s, t0.Add(16*time.Minute)); res.ModelStep != "stepped_down" || strings.Join(s.order, " ") != "read model cancel send" {
 		t.Fatalf("%+v %v", res, s.order)
 	}
 }

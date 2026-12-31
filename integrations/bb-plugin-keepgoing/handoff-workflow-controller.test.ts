@@ -11,6 +11,7 @@ import {
   shouldDefaultRenameNew,
 } from "./handoff-workflow-contract.ts";
 import { checkWorktreesOnHost } from "./handoff-worktree-host.ts";
+import { privateGitStatus } from "./private-git-read.ts";
 import {
   CHILD_LIST_LIMIT,
   createHandoffWorkflowController,
@@ -134,7 +135,7 @@ test("checkWorktreesOnHost runs real git root & status checks, rejecting symlink
     await mkdir(subdir, { recursive: true });
     await symlink(repo, symlinkToRepo);
 
-    const cleanRes = await checkWorktreesOnHost({ paths: [repo, subdir, symlinkToRepo, nonRepo] });
+    const cleanRes = await checkWorktreesOnHost({ paths: [repo, subdir, symlinkToRepo, nonRepo] }, undefined, privateGitStatus(linkHolder));
     const byPath = new Map(cleanRes.results.map(r => [r.path, r]));
     assert.deepEqual(byPath.get(repo), { path: repo, status: "clean", changedFiles: 0 });
     assert.deepEqual(byPath.get(subdir), { path: subdir, status: "unverified", changedFiles: 0 }, "subdirectory must fail closed");
@@ -142,7 +143,7 @@ test("checkWorktreesOnHost runs real git root & status checks, rejecting symlink
     assert.deepEqual(byPath.get(nonRepo), { path: nonRepo, status: "unverified", changedFiles: 0 });
 
     await writeFile(join(repo, "untracked-example.txt"), "example\n");
-    const dirtyRes = await checkWorktreesOnHost({ paths: [repo] });
+    const dirtyRes = await checkWorktreesOnHost({ paths: [repo] }, undefined, privateGitStatus(linkHolder));
     assert.deepEqual(dirtyRes.results, [{ path: repo, status: "dirty", changedFiles: 1 }]);
     assert.ok(!JSON.stringify(dirtyRes).includes("untracked-example.txt"));
   } finally {

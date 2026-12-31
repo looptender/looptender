@@ -27,8 +27,8 @@ type ChildSuccessorMaker interface {
 }
 
 type laneRetryReleaser interface {
-	InspectParkedLane(ctx context.Context, id string, released bool) (decide.LaneFacts, adapter.ProviderRetries, error)
-	CancelLaneRetry(ctx context.Context, id string) (bool, error)
+	InspectParkedLane(ctx context.Context, id string, released bool) (decide.LaneFacts, adapter.OwnRetry, error)
+	CancelLaneOwnRetry(ctx context.Context, id string, read adapter.OwnRetry) (bool, error)
 	LaneOptions(ctx context.Context, id string) decide.ThreadOptions
 }
 
@@ -191,7 +191,7 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 		id         string
 		place      bb.Place
 		permission string
-		retries    int
+		retry      *adapter.OwnRetry
 	}
 	var releaser laneRetryReleaser
 	if p.PastQueuedRetry {
@@ -237,6 +237,10 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 			res.Unknown++
 			return
 		}
+		if ctx.Err() != nil || env.Left() < successorInspectTime {
+			res.Unknown++
+			return
+		}
 		if r.InspectFailures == nil {
 			r.InspectFailures = map[string]int{}
 		}
@@ -273,10 +277,10 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 		}
 		ictx, cancel = context.WithTimeout(ctx, successorScanTime)
 		var f decide.LaneFacts
-		var retries adapter.ProviderRetries
+		var own adapter.OwnRetry
 		var retriesErr error
 		if releaser != nil {
-			f, retries, retriesErr = releaser.InspectParkedLane(ictx, id, r.RetryReleased[id])
+			f, own, retriesErr = releaser.InspectParkedLane(ictx, id, r.RetryReleased[id])
 		} else {
 			f = maker.InspectLane(ictx, id)
 		}
@@ -293,7 +297,7 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 		if !f.ResetsAt.IsZero() {
 			resetIn = f.ResetsAt.Sub(now)
 		}
-		inTheWay := retries.Count <= maxProviderRetries && decide.LaneRetryInTheWay(f, retries.Count, resetIn, retries.NextAt.Sub(now), p.WaitIfResetWithin)
+		inTheWay := decide.LaneRetryInTheWay(f, own.Only(), resetIn, own.SendAt.Sub(now), p.WaitIfResetWithin)
 		parked := inTheWay || releaser != nil && f.Queued == 0 && r.RetryReleased[id]
 		switch {
 		case f.WaitingOnPerson:
@@ -335,9 +339,9 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 				perm = ceiling
 			}
 		}
-		release := 0
+		var release *adapter.OwnRetry
 		if inTheWay {
-			release = retries.Count
+			release = &own
 		}
 		eligible = append(eligible, candidate{id, info.Place, perm, release})
 	}
@@ -409,14 +413,19 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 				return res, err
 			}
 		}
-		if c.retries > 0 {
-			kept := releaseLaneRetry(ctx, releaser, r, c.id, c.retries, env, saveChecked)
+		if c.retry != nil {
+			kept, tried := releaseLaneRetry(ctx, releaser, r, c.id, *c.retry, env, saveChecked)
 			if kept != "" {
 				r.Intent = nil
 				r.Created--
 				*lifetime--
-				unknown(c.id, SkipRetryKept)
-				complete = complete && res.Unknown == 0
+				if tried {
+					unknown(c.id, SkipRetryKept)
+					complete = complete && res.Unknown == 0
+				} else {
+					skip(c.id, SkipOutOfTime)
+					complete = false
+				}
 				env.Save()
 				env.Warn("replacing a blocked child lane: " + kept + "; no successor was asked for, so that two conversations do not do the same work")
 				continue
@@ -465,9 +474,9 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 	return res, nil
 }
 
-func releaseLaneRetry(ctx context.Context, releaser laneRetryReleaser, r *state.ChildSuccessors, id string, retries int, env ChildMoveEnv, save func() error) string {
-	if env.Left() < time.Duration(retries+1)*turnRetryTimeout+successorSpawnTime+successorFindTime || env.Held() {
-		return "there was no time left to cancel BB's own queued retry, or the loop is held"
+func releaseLaneRetry(ctx context.Context, releaser laneRetryReleaser, r *state.ChildSuccessors, id string, own adapter.OwnRetry, env ChildMoveEnv, save func() error) (kept string, tried bool) {
+	if env.Left() < 2*turnRetryTimeout+successorSpawnTime+successorFindTime || env.Held() {
+		return "there was no time left in this check to cancel BB's own queued retry, or the loop is held", false
 	}
 	if r.RetryReleased == nil {
 		r.RetryReleased = map[string]bool{}
@@ -475,15 +484,15 @@ func releaseLaneRetry(ctx context.Context, releaser laneRetryReleaser, r *state.
 	r.RetryReleased[id] = true
 	if save() != nil {
 		delete(r.RetryReleased, id)
-		return "the record could not be saved, so BB's own queued retry was not cancelled"
+		return "the record could not be saved, so BB's own queued retry was not cancelled", true
 	}
-	kept, after := cancelQueuedRetries(ctx, env.Left, retries,
-		func(ctx context.Context) (bool, error) { return releaser.CancelLaneRetry(ctx, id) },
+	kept, after := cancelReadRetry(ctx, env.Left,
+		func(ctx context.Context) (bool, error) { return releaser.CancelLaneOwnRetry(ctx, id, own) },
 		func(ctx context.Context) decide.ThreadOptions { return releaser.LaneOptions(ctx, id) })
-	if after == decide.RetryTurnRunning || after == decide.RetryMessageWaiting {
+	if after == decide.RetryTurnRunning || after == decide.RetryMessageWaiting || after == decide.RetryNotCancelled {
 		delete(r.RetryReleased, id)
 	}
-	return kept
+	return kept, true
 }
 
 func (t *tick) replaceBlockedChildren() (held bool) {

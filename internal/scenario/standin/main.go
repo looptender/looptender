@@ -113,15 +113,15 @@ func run(world string, args []string) int {
 		case "status":
 			return emit(world, args[2]+".retries", `{"retries":[]}`)
 		case "cancel":
-			if _, err := os.Stat(filepath.Join(world, args[2]+".retry-pending")); err != nil {
-				fmt.Println(`{"ok":false,"error":{"code":"no_pending_retry","message":"fictional"}}`)
-				return 1
+			var rows []map[string]any
+			readJSON(filepath.Join(world, args[2]+".queue"), &rows)
+			for _, r := range rows {
+				if p, _ := r["payload"].(map[string]any); p["kind"] == "retry" {
+					return deleteQueued(world, args[2], fmt.Sprint(r["id"]))
+				}
 			}
-			os.Remove(filepath.Join(world, args[2]+".retry-pending"))
-			dropQueuedRetry(world, args[2])
-			b, _ := json.Marshal(map[string]any{"ok": true, "threadId": args[2], "queuedMessageId": "qm_example1"})
-			fmt.Println(string(b))
-			return 0
+			fmt.Println(`{"ok":false,"error":{"code":"no_pending_retry","message":"fictional"}}`)
+			return 1
 		}
 	}
 	if len(args) == 3 && args[0] == "concurrency-limit" && args[1] == "status" && args[2] == "--json" {
@@ -157,6 +157,13 @@ func run(world string, args []string) int {
 			return emit(world, p+".children", `[]`)
 		}
 		return emit(world, "place.list", `[]`)
+	case "queue":
+		switch arg(args, 2) {
+		case "list":
+			return emit(world, arg(args, 3)+".queue", `[]`)
+		case "delete":
+			return deleteQueued(world, arg(args, 3), arg(args, 4))
+		}
 	case "interactions":
 		return emit(world, arg(args, 3)+".interactions", `[]`)
 	case "log":
@@ -217,17 +224,29 @@ func modelLimited(world, model string) bool {
 	return model != "" && err == nil
 }
 
-func dropQueuedRetry(world, thread string) {
-	if os.Remove(filepath.Join(world, thread+".retries")) != nil {
-		return
+func deleteQueued(world, thread, id string) int {
+	path := filepath.Join(world, thread+".queue")
+	var rows []map[string]any
+	readJSON(path, &rows)
+	kept := []map[string]any{}
+	for _, r := range rows {
+		if r["id"] != id {
+			kept = append(kept, r)
+		}
 	}
+	if len(kept) == len(rows) {
+		fmt.Println(`{"ok":false,"error":{"code":"queued_message_not_found","message":"fictional"}}`)
+		return 1
+	}
+	writeJSON(path, kept)
 	var show map[string]map[string]any
 	readJSON(filepath.Join(world, thread+".show"), &show)
-	t := show["thread"]
-	if n, ok := t["queuedMessageCount"].(float64); ok && n > 0 {
-		t["queuedMessageCount"] = n - 1
+	if n, ok := show["thread"]["queuedMessageCount"].(float64); ok && n > 0 {
+		show["thread"]["queuedMessageCount"] = n - 1
 		writeJSON(filepath.Join(world, thread+".show"), show)
 	}
+	fmt.Println(`{"ok":true}`)
+	return 0
 }
 
 func writeUntil(end time.Time) {
@@ -640,11 +659,20 @@ func turn(world, cli string, args []string) int {
 }
 
 func limitResets(world string) (time.Time, bool) {
-	seconds, err := strconv.ParseInt(readMode(filepath.Join(world, "limit.resets"), ""), 10, 64)
-	if err != nil || seconds <= 0 {
+	path := filepath.Join(world, "limit.resets")
+	seconds, err := strconv.ParseInt(readMode(path, ""), 10, 64)
+	if err == nil && seconds > 0 {
+		return time.Unix(seconds, 0), true
+	}
+	lasts, err := time.ParseDuration(readMode(filepath.Join(world, "limit.lasts"), ""))
+	if err != nil || lasts <= 0 {
 		return time.Time{}, false
 	}
-	return time.Unix(seconds, 0), true
+	resets := time.Unix(time.Now().Add(lasts).Unix(), 0)
+	if os.WriteFile(path, []byte(strconv.FormatInt(resets.Unix(), 10)), 0o600) != nil {
+		return time.Time{}, false
+	}
+	return resets, true
 }
 
 func workStep(world string) {

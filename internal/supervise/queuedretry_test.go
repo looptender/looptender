@@ -10,58 +10,76 @@ import (
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/probe"
 	"github.com/looptender/looptender/internal/state"
 )
 
 type queuedRetryAdapter struct {
 	*fakeAdapter
-	retries   int
-	retryAt   time.Time
-	statusErr error
-	cancel    func() (bool, error)
-	after     decide.ThreadOptions
-	cancels   int
+	own     adapter.OwnRetry
+	readErr error
+	cancel  func() (bool, error)
+	after   decide.ThreadOptions
+	cancels int
 }
 
-func (q *queuedRetryAdapter) PendingProviderRetries(context.Context) (adapter.ProviderRetries, error) {
-	return adapter.ProviderRetries{Count: q.retries, NextAt: q.retryAt}, q.statusErr
+func (q *queuedRetryAdapter) OwnRetry(context.Context) (adapter.OwnRetry, error) {
+	return q.own, q.readErr
 }
 
-func (q *queuedRetryAdapter) CancelProviderRetry(context.Context) (bool, error) {
+func (q *queuedRetryAdapter) CancelOwnRetry(_ context.Context, read adapter.OwnRetry) (bool, error) {
+	if read != q.own {
+		return false, errors.New("cancelled another retry than the one read")
+	}
 	q.cancels++
 	return q.cancel()
 }
 
 func (q *queuedRetryAdapter) ThreadOptions(context.Context) decide.ThreadOptions { return q.after }
 
+func (w *world) queuedOpts(q *queuedRetryAdapter, at time.Time) Options {
+	o := w.opts(at)
+	other := o.NewAdapter
+	o.NewAdapter = func(a config.Agent, dir, target string) (adapter.Adapter, error) {
+		if target == state.Primary {
+			return q, nil
+		}
+		return other(a, dir, target)
+	}
+	return o
+}
+
 func TestALimitHandsOffOnlyAfterBBsOwnRetryIsConfirmedCancelled(t *testing.T) {
 	yes := func() (bool, error) { return true, nil }
 	empty := decide.ThreadOptions{Read: true, State: decide.Error}
+	own, unproven, undelivered, absent := decide.RetryOwn, decide.RetryUnproven, decide.RetryUndelivered, decide.RetryAbsent
 	for name, c := range map[string]struct {
-		queued, retries int
-		statusErr       error
-		cancel          func() (bool, error)
-		after           decide.ThreadOptions
-		reset, retryIn  time.Duration
-		cancels         int
-		moves           bool
-		reason          string
+		queued         int
+		owner          decide.RetryOwner
+		readErr        error
+		cancel         func() (bool, error)
+		after          decide.ThreadOptions
+		reset, retryIn time.Duration
+		cancels        int
+		moves          bool
+		reason         string
 	}{
-		"cancelled":                         {1, 1, nil, yes, empty, 3 * time.Hour, 0, 1, true, ""},
-		"cancelled, no reset reported":      {1, 1, nil, yes, empty, 0, 3 * time.Hour, 1, true, ""},
-		"no reset, and BB retries soon":     {1, 1, nil, yes, empty, 0, time.Minute, 0, false, "already queued"},
-		"no reset, and no retry time":       {1, 1, nil, yes, empty, 0, 0, 0, false, "already queued"},
-		"two retries":                       {2, 2, nil, yes, empty, 3 * time.Hour, 0, 2, true, ""},
-		"a person's message only":           {1, 0, nil, yes, empty, 3 * time.Hour, 0, 0, false, "already queued"},
-		"a person's message too":            {2, 1, nil, yes, empty, 3 * time.Hour, 0, 0, false, "already queued"},
-		"the retries cannot be read":        {1, 0, errors.New("fictional"), yes, empty, 3 * time.Hour, 0, 0, false, "already queued"},
-		"the reset is near":                 {1, 1, nil, yes, empty, 20 * time.Minute, 0, 0, false, "already queued"},
-		"the cancel is refused":             {1, 1, nil, func() (bool, error) { return false, errors.New("fictional refusal") }, empty, 3 * time.Hour, 0, 1, false, "not confirmed as cancelled"},
-		"nothing left to cancel":            {1, 1, nil, func() (bool, error) { return false, nil }, empty, 3 * time.Hour, 0, 1, false, "may have started"},
-		"a turn started meanwhile":          {1, 1, nil, yes, decide.ThreadOptions{Read: true, State: decide.Active}, 3 * time.Hour, 0, 1, false, "running a turn"},
-		"a person's message came meanwhile": {1, 1, nil, yes, decide.ThreadOptions{Read: true, State: decide.Error, Queued: 1}, 3 * time.Hour, 0, 1, false, "another message"},
-		"not readable afterwards":           {1, 1, nil, yes, decide.ThreadOptions{}, 3 * time.Hour, 0, 1, false, "could not be read"},
+		"cancelled":                         {1, own, nil, yes, empty, 3 * time.Hour, 3 * time.Hour, 1, true, ""},
+		"cancelled, no reset reported":      {1, own, nil, yes, empty, 0, 3 * time.Hour, 1, true, ""},
+		"no reset, and BB retries soon":     {1, own, nil, yes, empty, 0, time.Minute, 0, false, "already queued"},
+		"a message never delivered":         {1, undelivered, nil, yes, empty, 3 * time.Hour, 0, 0, false, "already queued"},
+		"a retry a person scheduled":        {1, unproven, nil, yes, empty, 3 * time.Hour, 0, 0, false, "already queued"},
+		"two things queued":                 {2, own, nil, yes, empty, 3 * time.Hour, 3 * time.Hour, 0, false, "already queued"},
+		"a person's message only":           {1, absent, nil, yes, empty, 3 * time.Hour, 0, 0, false, "already queued"},
+		"the queue cannot be read":          {1, unproven, errors.New("fictional"), yes, empty, 3 * time.Hour, 0, 0, false, "already queued"},
+		"the reset is near":                 {1, own, nil, yes, empty, 20 * time.Minute, 20 * time.Minute, 0, false, "already queued"},
+		"the cancel is refused":             {1, own, nil, func() (bool, error) { return false, errors.New("fictional refusal") }, empty, 3 * time.Hour, 3 * time.Hour, 1, false, "not confirmed as cancelled"},
+		"no longer the same":                {1, own, nil, func() (bool, error) { return false, nil }, empty, 3 * time.Hour, 3 * time.Hour, 1, false, "nothing was cancelled"},
+		"a turn started meanwhile":          {1, own, nil, yes, decide.ThreadOptions{Read: true, State: decide.Active}, 3 * time.Hour, 3 * time.Hour, 1, false, "running a turn"},
+		"a person's message came meanwhile": {1, own, nil, yes, decide.ThreadOptions{Read: true, State: decide.Error, Queued: 1}, 3 * time.Hour, 3 * time.Hour, 1, false, "another message"},
+		"not readable afterwards":           {1, own, nil, yes, decide.ThreadOptions{}, 3 * time.Hour, 3 * time.Hour, 1, false, "could not be read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, p := declinedWorld(t, decide.ErrRateLimit)
@@ -69,20 +87,11 @@ func TestALimitHandsOffOnlyAfterBBsOwnRetryIsConfirmedCancelled(t *testing.T) {
 			if c.reset > 0 {
 				p.obs.ResetsAt = t0.Add(c.reset)
 			}
-			q := &queuedRetryAdapter{fakeAdapter: p, retries: c.retries, statusErr: c.statusErr, cancel: c.cancel, after: c.after}
-			if c.retryIn > 0 {
-				q.retryAt = t0.Add(c.retryIn)
-			}
+			q := &queuedRetryAdapter{fakeAdapter: p, readErr: c.readErr, cancel: c.cancel, after: c.after,
+				own: adapter.OwnRetry{Owner: c.owner, ID: "qm_example1", SendAt: t0.Add(c.retryIn), Queued: c.queued}}
 			tick := func(at time.Time, dry bool) Result {
-				o := w.opts(at)
+				o := w.queuedOpts(q, at)
 				o.DryRun = dry
-				other := o.NewAdapter
-				o.NewAdapter = func(a config.Agent, dir, target string) (adapter.Adapter, error) {
-					if target == state.Primary {
-						return q, nil
-					}
-					return other(a, dir, target)
-				}
 				res, err := Tick(context.Background(), w.cfg, o)
 				if err != nil {
 					t.Fatal(err)
@@ -105,21 +114,88 @@ func TestALimitHandsOffOnlyAfterBBsOwnRetryIsConfirmedCancelled(t *testing.T) {
 	}
 }
 
-func TestBBsRetryIsKeptWhenNoFallbackPassesItsCheck(t *testing.T) {
+func queuedOwnRetry(t *testing.T) (*world, *queuedRetryAdapter) {
 	w, p := declinedWorld(t, decide.ErrRateLimit)
+	p.obs.Queued, p.obs.ResetsAt = 1, t0.Add(5*time.Hour)
+	return w, &queuedRetryAdapter{fakeAdapter: p, cancel: func() (bool, error) { return true, nil }, after: decide.ThreadOptions{Read: true, State: decide.Error},
+		own: adapter.OwnRetry{Owner: decide.RetryOwn, ID: "qm_example1", SendAt: t0.Add(5 * time.Hour), Queued: 1}}
+}
+
+func TestBBsRetryIsKeptWhenNoFallbackPassesItsCheck(t *testing.T) {
+	w, q := queuedOwnRetry(t)
 	w.probeOK = map[string]bool{}
-	p.obs.Queued, p.obs.ResetsAt = 1, t0.Add(3*time.Hour)
-	q := &queuedRetryAdapter{fakeAdapter: p, retries: 1, cancel: func() (bool, error) { return true, nil }}
-	o := w.opts(t0)
-	other := o.NewAdapter
-	o.NewAdapter = func(a config.Agent, dir, target string) (adapter.Adapter, error) {
-		if target == state.Primary {
-			return q, nil
-		}
-		return other(a, dir, target)
-	}
-	res, err := Tick(context.Background(), w.cfg, o)
+	res, err := Tick(context.Background(), w.cfg, w.queuedOpts(q, t0))
 	if err != nil || q.cancels != 0 || res.Handoff == nil || res.Handoff.To != "" {
+		t.Fatalf("%v cancels %d %+v", err, q.cancels, res)
+	}
+}
+
+func TestNothingIsCancelledOnceAPersonStepsIn(t *testing.T) {
+	for name, step := range map[string]func(t *testing.T, w *world){
+		"paused": func(t *testing.T, w *world) {
+			if _, err := control.Update(w.dir, func(f *control.File) { f.Paused = true }); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"stopped": func(t *testing.T, w *world) {
+			if _, err := control.Update(w.dir, func(f *control.File) { f.Stop = true }); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"claimed": func(t *testing.T, w *world) { setClaim(t, w.dir, t0, t0.Add(time.Hour)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, q := queuedOwnRetry(t)
+			o := w.queuedOpts(q, t0)
+			inner := o.Probe
+			o.Probe = func(ctx context.Context, c config.Candidate, tier probe.Tier, d time.Duration) probe.Result {
+				if tier == probe.Exact {
+					step(t, w)
+				}
+				return inner(ctx, c, tier, d)
+			}
+			res, err := Tick(context.Background(), w.cfg, o)
+			if err != nil || q.cancels != 0 || res.Handoff == nil || res.Handoff.To != "" || !strings.Contains(res.Reason, "while this check ran") {
+				t.Fatalf("%v cancels %d %+v", err, q.cancels, res)
+			}
+		})
+	}
+}
+
+func TestACancelThatKeepsFailingDoesNotCostAModelRequestEveryCheck(t *testing.T) {
+	w, q := queuedOwnRetry(t)
+	q.cancel = func() (bool, error) { return false, errors.New("fictional refusal") }
+	requests := 0
+	for i := range 12 {
+		o := w.queuedOpts(q, t0.Add(time.Duration(i)*5*time.Minute))
+		inner := o.Probe
+		o.Probe = func(ctx context.Context, c config.Candidate, tier probe.Tier, d time.Duration) probe.Result {
+			if tier == probe.Exact {
+				requests++
+			}
+			return inner(ctx, c, tier, d)
+		}
+		if _, err := Tick(context.Background(), w.cfg, o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if limit := w.cfg.Loop.Errors.MaxReprompts; requests != limit || q.cancels != limit {
+		t.Fatalf("%d model requests and %d cancels in 12 checks, want %d", requests, q.cancels, limit)
+	}
+	q.own.ID = "qm_example2"
+	q.cancel = func() (bool, error) { return true, nil }
+	res, err := Tick(context.Background(), w.cfg, w.queuedOpts(q, t0.Add(61*time.Minute)))
+	if err != nil || res.Handoff == nil || res.Handoff.To == "" {
+		t.Fatalf("a new retry was held back by the earlier one: %v %+v", err, res)
+	}
+}
+
+func TestBBsRetryIsKeptWhileAnotherLoopHoldsTheFallbacksSession(t *testing.T) {
+	w, q := queuedOwnRetry(t)
+	w.probeOK = map[string]bool{"claude-other": true}
+	otherLoopClaims(t, w, "thr_claude-other")
+	res, err := Tick(context.Background(), w.cfg, w.queuedOpts(q, t0))
+	if err != nil || q.cancels != 0 || res.Handoff == nil || res.Handoff.To != "" || !strings.Contains(strings.Join(res.Handoff.Skipped, ";"), "another loop is acting on its session") {
 		t.Fatalf("%v cancels %d %+v", err, q.cancels, res)
 	}
 }
@@ -133,23 +209,26 @@ type parkedSuccessors struct {
 }
 
 type parkedLane struct {
-	facts   decide.LaneFacts
-	retries adapter.ProviderRetries
-	err     error
+	facts decide.LaneFacts
+	own   adapter.OwnRetry
+	err   error
 }
 
-func (p *parkedSuccessors) InspectParkedLane(_ context.Context, id string, released bool) (decide.LaneFacts, adapter.ProviderRetries, error) {
+func (p *parkedSuccessors) InspectParkedLane(_ context.Context, id string, released bool) (decide.LaneFacts, adapter.OwnRetry, error) {
 	l, ok := p.parked[id]
 	if !ok {
-		return p.facts[id], adapter.ProviderRetries{}, nil
+		return p.facts[id], adapter.OwnRetry{}, nil
 	}
 	if l.facts.Queued == 0 && !l.facts.Errored && !released {
-		return decide.LaneFacts{Verified: true}, l.retries, l.err
+		return decide.LaneFacts{Verified: true}, l.own, l.err
 	}
-	return l.facts, l.retries, l.err
+	return l.facts, l.own, l.err
 }
 
-func (p *parkedSuccessors) CancelLaneRetry(_ context.Context, id string) (bool, error) {
+func (p *parkedSuccessors) CancelLaneOwnRetry(_ context.Context, id string, read adapter.OwnRetry) (bool, error) {
+	if read != p.parked[id].own {
+		return false, errors.New("cancelled another retry than the one read")
+	}
 	p.cancels = append(p.cancels, id)
 	return p.cancel(id)
 }
@@ -167,8 +246,11 @@ func TestALaneIsReplacedOnlyAfterItsQueuedRetryIsConfirmedCancelled(t *testing.T
 		}
 		return f
 	}
-	retry := func(n int, in time.Duration) adapter.ProviderRetries {
-		return adapter.ProviderRetries{Count: n, NextAt: t0.Add(in)}
+	retry := func(in time.Duration) adapter.OwnRetry {
+		return adapter.OwnRetry{Owner: decide.RetryOwn, ID: "qm_example1", SendAt: t0.Add(in), Queued: 1}
+	}
+	kept := func(owner decide.RetryOwner, queued int) adapter.OwnRetry {
+		return adapter.OwnRetry{Owner: owner, ID: "qm_example1", SendAt: t0.Add(3 * time.Hour), Queued: queued}
 	}
 	other := lane(true, 1, 3*time.Hour)
 	other.Class = decide.ErrUnknown
@@ -179,19 +261,20 @@ func TestALaneIsReplacedOnlyAfterItsQueuedRetryIsConfirmedCancelled(t *testing.T
 		cancels, replaced int
 		done              bool
 	}{
-		"in error":                       {parkedLane{lane(true, 1, 3*time.Hour), retry(1, 3*time.Hour), nil}, yes, quiet, 1, 1, true},
-		"listed as idle":                 {parkedLane{lane(false, 1, 3*time.Hour), retry(1, 3*time.Hour), nil}, yes, quiet, 1, 1, true},
-		"no reset, a late retry":         {parkedLane{lane(true, 1, 0), retry(1, 3*time.Hour), nil}, yes, quiet, 1, 1, true},
-		"no reset, a retry soon":         {parkedLane{lane(true, 1, 0), retry(1, time.Minute), nil}, yes, quiet, 0, 0, true},
-		"the reset is near":              {parkedLane{lane(true, 1, 10*time.Minute), retry(1, 10*time.Minute), nil}, yes, quiet, 0, 0, true},
-		"a person's message too":         {parkedLane{lane(true, 2, 3*time.Hour), retry(1, 3*time.Hour), nil}, yes, quiet, 0, 0, true},
-		"not a usage limit":              {parkedLane{other, retry(1, 3*time.Hour), nil}, yes, quiet, 0, 0, true},
-		"the retries cannot be read":     {parkedLane{lane(true, 1, 3*time.Hour), adapter.ProviderRetries{}, errors.New("fictional")}, yes, quiet, 0, 0, false},
-		"the cancel is refused":          {parkedLane{lane(true, 1, 3*time.Hour), retry(1, 3*time.Hour), nil}, func(string) (bool, error) { return false, errors.New("fictional refusal") }, quiet, 1, 0, false},
-		"nothing left to cancel":         {parkedLane{lane(true, 1, 3*time.Hour), retry(1, 3*time.Hour), nil}, func(string) (bool, error) { return false, nil }, quiet, 1, 0, false},
-		"a turn started meanwhile":       {parkedLane{lane(true, 1, 3*time.Hour), retry(1, 3*time.Hour), nil}, yes, decide.ThreadOptions{Read: true, State: decide.Active}, 1, 0, false},
-		"a person's message, meanwhile":  {parkedLane{lane(true, 1, 3*time.Hour), retry(1, 3*time.Hour), nil}, yes, decide.ThreadOptions{Read: true, State: decide.Error, Queued: 1}, 1, 0, false},
-		"the lane is unreadable at last": {parkedLane{lane(true, 1, 3*time.Hour), retry(1, 3*time.Hour), nil}, yes, decide.ThreadOptions{}, 1, 0, false},
+		"in error":                       {parkedLane{lane(true, 1, 3*time.Hour), retry(3 * time.Hour), nil}, yes, quiet, 1, 1, true},
+		"a message never delivered":      {parkedLane{lane(true, 1, 3*time.Hour), kept(decide.RetryUndelivered, 1), nil}, yes, quiet, 0, 0, true},
+		"a retry a person scheduled":     {parkedLane{lane(true, 1, 3*time.Hour), kept(decide.RetryUnproven, 1), nil}, yes, quiet, 0, 0, true},
+		"no reset, a late retry":         {parkedLane{lane(true, 1, 0), retry(3 * time.Hour), nil}, yes, quiet, 1, 1, true},
+		"no reset, a retry soon":         {parkedLane{lane(true, 1, 0), retry(time.Minute), nil}, yes, quiet, 0, 0, true},
+		"the reset is near":              {parkedLane{lane(true, 1, 10*time.Minute), retry(10 * time.Minute), nil}, yes, quiet, 0, 0, true},
+		"a person's message too":         {parkedLane{lane(true, 2, 3*time.Hour), kept(decide.RetryOwn, 2), nil}, yes, quiet, 0, 0, true},
+		"not a usage limit":              {parkedLane{other, retry(3 * time.Hour), nil}, yes, quiet, 0, 0, true},
+		"the retries cannot be read":     {parkedLane{lane(true, 1, 3*time.Hour), adapter.OwnRetry{}, errors.New("fictional")}, yes, quiet, 0, 0, false},
+		"the cancel is refused":          {parkedLane{lane(true, 1, 3*time.Hour), retry(3 * time.Hour), nil}, func(string) (bool, error) { return false, errors.New("fictional refusal") }, quiet, 1, 0, false},
+		"nothing left to cancel":         {parkedLane{lane(true, 1, 3*time.Hour), retry(3 * time.Hour), nil}, func(string) (bool, error) { return false, nil }, quiet, 1, 0, false},
+		"a turn started meanwhile":       {parkedLane{lane(true, 1, 3*time.Hour), retry(3 * time.Hour), nil}, yes, decide.ThreadOptions{Read: true, State: decide.Active}, 1, 0, false},
+		"a person's message, meanwhile":  {parkedLane{lane(true, 1, 3*time.Hour), retry(3 * time.Hour), nil}, yes, decide.ThreadOptions{Read: true, State: decide.Error, Queued: 1}, 1, 0, false},
+		"the lane is unreadable at last": {parkedLane{lane(true, 1, 3*time.Hour), retry(3 * time.Hour), nil}, yes, decide.ThreadOptions{}, 1, 0, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, f, s := successorWorld(t, 1, 0)
@@ -228,9 +311,9 @@ func parkedTicks(t *testing.T, w *world, f *fakeThreads, p *parkedSuccessors, af
 func TestALaneWhoseRetryWasCancelledIsStillReplacedAfterARefusedSpawn(t *testing.T) {
 	w, f, s := successorWorld(t, 1, 0)
 	facts := limitedLane
-	facts.Errored, facts.Queued, facts.ResetsAt = false, 1, t0.Add(3*time.Hour)
+	facts.Errored, facts.Queued, facts.ResetsAt = true, 1, t0.Add(3*time.Hour)
 	p := &parkedSuccessors{fakeSuccessors: s, after: decide.ThreadOptions{Read: true, State: decide.Idle}}
-	p.parked = map[string]parkedLane{"thr_child_00": {facts, adapter.ProviderRetries{Count: 1, NextAt: t0.Add(3 * time.Hour)}, nil}}
+	p.parked = map[string]parkedLane{"thr_child_00": {facts, adapter.OwnRetry{Owner: decide.RetryOwn, ID: "qm_example1", SendAt: t0.Add(3 * time.Hour), Queued: 1}, nil}}
 	p.cancel = func(id string) (bool, error) {
 		facts.Queued = 0
 		p.parked[id] = parkedLane{facts: facts}
@@ -252,5 +335,44 @@ func TestALaneWhoseRetryWasCancelledIsStillReplacedAfterARefusedSpawn(t *testing
 	st, _ = state.Load(w.dir)
 	if len(p.cancels) != 1 || len(st.ChildSuccessors.Replaced) != 1 {
 		t.Fatalf("%v %+v", p.cancels, st.ChildSuccessors)
+	}
+}
+
+func TestRunningShortOfTimeIsNotAFailedInspection(t *testing.T) {
+	own := adapter.OwnRetry{Owner: decide.RetryOwn, ID: "qm_example1", SendAt: t0.Add(3 * time.Hour), Queued: 1}
+	facts := limitedLane
+	facts.Queued, facts.ResetsAt = 1, t0.Add(3*time.Hour)
+	enough := newThreadPlaceTime + successorSpawnTime + successorFindTime
+	for name, c := range map[string]struct {
+		left     time.Duration
+		held     bool
+		err      error
+		failures int
+	}{
+		"no time left to cancel":           {enough, false, nil, 0},
+		"held just before the cancel":      {time.Hour, true, nil, 0},
+		"control: the lane cannot be read": {time.Hour, false, errors.New("fictional"), 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, s := successorWorld(t, 1, 0)
+			childrenOf(s.fakeThreads, "thr_created_1", 1, 0)
+			p := &parkedSuccessors{fakeSuccessors: s, cancel: func(string) (bool, error) { return true, nil }, after: decide.ThreadOptions{Read: true, State: decide.Error}}
+			p.parked = map[string]parkedLane{"thr_child_00": {facts, own, c.err}}
+			var rec *state.ChildSuccessors
+			life, reserved := 0, false
+			env := ChildMoveEnv{Left: func() time.Duration { return c.left }, Held: func() bool { return c.held && reserved }, Save: func() {}, Warn: func(string) {}}
+			plan := ReplacePlan{Loop: "example-loop", Coordinator: "thr_created_1", Provider: "codex", Lifetime: 5, Now: t0, PastQueuedRetry: true, WaitIfResetWithin: 30 * time.Minute,
+				Reserve: func() error { reserved = true; return nil }}
+			for range state.MaxSuccessorInspectFailures + 1 {
+				reserved = false
+				res, err := ReplaceChildren(context.Background(), p, &rec, &life, plan, env)
+				if err != nil || res.Complete != (c.failures > 0 && res.Uninspectable > 0) || !res.Listed {
+					t.Fatalf("%+v %v", res, err)
+				}
+			}
+			if got := rec.InspectFailures["thr_child_00"]; (got > 0) != (c.failures > 0) || len(p.cancels) != 0 || life != 0 || rec.Intent != nil {
+				t.Fatalf("failures %d cancels %v created %d %+v", got, p.cancels, life, rec)
+			}
+		})
 	}
 }

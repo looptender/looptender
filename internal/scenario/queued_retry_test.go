@@ -5,9 +5,25 @@ import (
 	"time"
 )
 
-func TestALimitThatResetsWithinSixHoursMovesPastBBsQueuedRetry(t *testing.T) {
+func TestALimitThatResetsWithinSixHoursMovesPastOnlyBBsOwnRetry(t *testing.T) {
 	t.Parallel()
-	for name, personal := range map[string]bool{"only BB's retry": false, "a person's message too": true} {
+	type change = func(row, failed map[string]any)
+	for name, c := range map[string]struct {
+		change   change
+		personal bool
+		moves    bool
+	}{
+		"BB's own retry":         {change: func(_, _ map[string]any) {}, moves: true},
+		"a person's message too": {change: func(_, _ map[string]any) {}, personal: true},
+		"never accepted":         {change: func(_, failed map[string]any) { failed["inputAccepted"] = false }},
+		"superseded": {change: func(row, _ map[string]any) {
+			row["state"], row["sendAt"], row["waitingOn"] = "waiting", nil, map[string]any{"kind": "superseded"}
+		}},
+		"scheduled by a person": {change: func(row, _ map[string]any) { row["payload"].(map[string]any)["reason"] = "fictional reason" }},
+		"moved by a person":     {change: func(row, _ map[string]any) { row["sendAt"] = scenarioStart.Add(5 * time.Hour).UnixMilli() }},
+		"acceptance missing":    {change: func(_, failed map[string]any) { delete(failed, "inputAccepted") }},
+		"no sending time":       {change: func(row, _ map[string]any) { row["sendAt"] = nil }},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			w := NewWorld(t, scenarioStart)
@@ -17,25 +33,30 @@ func TestALimitThatResetsWithinSixHoursMovesPastBBsQueuedRetry(t *testing.T) {
 			reset := w.Now.Add(3 * time.Hour)
 			primary.StartTurn()
 			primary.RateLimited(reset)
-			primary.QueueOwnRetry(reset.Add(time.Minute))
-			if personal {
+			primary.QueueRetry(reset.Add(time.Minute), c.change)
+			if c.personal {
 				primary.Queue(2)
 			}
 			w.Advance(5 * time.Minute)
 			s := w.Tick()
-			if personal {
-				w.Check(s, "the person's message is kept", all(action(s, "none"), reasonHas(s, "already queued"), nothingSent(s), spawns(w, 0)))
+			deleted := 0
+			for _, call := range s.Calls {
+				if len(call) > 4 && call[1] == "queue" && call[2] == "delete" && call[3] == primaryThread && call[4] == "qm_example1" {
+					deleted++
+				} else if len(call) > 2 && (call[1] == "cancel" || call[2] == "delete") {
+					w.Failf(s, "ran bb %v", call)
+				}
+			}
+			if !c.moves {
+				w.Check(s, "what is queued is kept", all(action(s, "none"), reasonHas(s, "already queued"), nothingSent(s), spawns(w, 0)))
+				if deleted != 0 {
+					w.Failf(s, "deleted %d", deleted)
+				}
 				return
 			}
 			w.Check(s, "the loop moves", all(action(s, "handoff"), spawns(w, 1)))
-			cancelled := 0
-			for _, c := range s.Calls {
-				if len(c) == 4 && c[0] == "provider-retry" && c[1] == "cancel" && c[2] == primaryThread {
-					cancelled++
-				}
-			}
-			if cancelled != 1 {
-				w.Failf(s, "cancelled %d times", cancelled)
+			if deleted != 1 {
+				w.Failf(s, "deleted %d", deleted)
 			}
 		})
 	}
@@ -44,20 +65,23 @@ func TestALimitThatResetsWithinSixHoursMovesPastBBsQueuedRetry(t *testing.T) {
 func TestALaneWithBBsQueuedRetryIsReplacedOnTheNewProvider(t *testing.T) {
 	t.Parallel()
 	w := NewWorld(t, scenarioStart)
-	_, reset := armIncident(w, armed{blocked: 3})
+	_, reset := armIncident(w, armed{blocked: 4})
 	w.Thread(blockedLane(1)).QueueOwnRetry(reset.Add(time.Minute))
 	w.Thread(blockedLane(2)).QueueOwnRetry(reset.Add(time.Minute))
 	w.Thread(blockedLane(2)).Queue(2)
+	w.Thread(blockedLane(4)).QueueRetry(reset.Add(time.Minute), func(_, failed map[string]any) { failed["inputAccepted"] = false })
 	w.Check(w.Tick(), "handoff", spawns(w, 1))
 	w.Advance(5 * time.Minute)
 	s := w.Tick()
 	w.Check(s, "only lanes nobody wrote to are replaced", all(
-		replacedExactly(w, blockedLane(1), blockedLane(3)), successorsAre(s, 2, 2), noSendsTo(w, blockedLane(1), blockedLane(2))))
+		replacedExactly(w, blockedLane(1), blockedLane(3)), successorsAre(s, 2, 2), noSendsTo(w, blockedLane(1), blockedLane(2), blockedLane(4))))
 	cancelled := ""
 	for _, st := range w.Journal {
 		for _, c := range st.Calls {
-			if len(c) == 4 && c[0] == "provider-retry" && c[1] == "cancel" {
-				cancelled += c[2] + " "
+			if len(c) > 3 && c[1] == "queue" && c[2] == "delete" {
+				cancelled += c[3] + " "
+			} else if c[0] == "provider-retry" && c[1] == "cancel" {
+				w.Failf(s, "ran bb %v", c)
 			}
 		}
 	}

@@ -78,11 +78,11 @@ jobs:
           fi
           test -f "$program"
           echo "LOOPTENDER_SESSIONPIPE_PROGRAM=$program" >> "$GITHUB_ENV"
-      - name: Read a fictional session through the real program, check doctor and a refused wake, in a scratch home
+      - name: Read a fictional session of each harness through the real program, check doctor and a refused wake, in a scratch home
         shell: bash
         env:
           LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED: "1"
-          CI_GO_EXPECT_PASS: TestRealProgramTierZeroFileReadsAsEachState TestRealProgramRefusesAWakeWithNoService TestRealProgramAskedSessionCountsAsChildWork TestDoctorReadsTheRealSessionpipeProgram TestSessionpipeProgramPinIsTheNewestInspectedVersion
+          CI_GO_EXPECT_PASS: TestRealProgramTierZeroFileReadsAsEachState TestRealProgramReadsEachHarnessItsFixturesCover TestRealProgramRefusesAWakeWithNoService TestRealProgramAskedSessionCountsAsChildWork TestDoctorReadsTheRealSessionpipeProgram TestSessionpipeProgramPinIsTheNewestInspectedVersion
           PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
         run: |
           "$PYTHON" scripts/ci-go-test-ran.py go test -v -count=1 -timeout=10m ./internal/adapter/sessionpipe ./internal/adapter/capability ./cmd/looptender -run '^(TestRealProgram|TestDoctorReadsTheRealSessionpipeProgram$|TestSessionpipeProgramPinIsTheNewestInspectedVersion$)'
