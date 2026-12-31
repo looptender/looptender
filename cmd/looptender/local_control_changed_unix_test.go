@@ -197,8 +197,14 @@ func TestASavedHoldReachesALocalControlRecordOnceItsFolderIsKnown(t *testing.T) 
 			if !got.Stop || !got.Paused || got.AwaitingUser != before.AwaitingUser || got.Completed != before.Completed || got.Enabled != before.Enabled {
 				t.Errorf("%+v %s%s", got, &out, &errs)
 			}
-			if n := readHoldNotes(f.runtime); len(n.Moved) != 2 {
-				t.Errorf("%+v", n)
+			out.Reset()
+			errs.Reset()
+			run(context.Background(), []string{"status", "-c", f.cfg}, &out, &errs)
+			if text := out.String() + errs.String(); !strings.Contains(text, "a local control record, which resume does not change") || !strings.Contains(text, "mv ") {
+				t.Errorf("%s", text)
+			}
+			if g := gatesIn(f.runtime); !g.local || !g.hold(&savedHold{Stop: true, Paused: true}) {
+				t.Errorf("%+v", g)
 			}
 		})
 	}

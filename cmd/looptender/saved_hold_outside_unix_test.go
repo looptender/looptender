@@ -254,8 +254,11 @@ func TestASavedStopHoldsALaterCopyAtAnotherPathUntilOneResume(t *testing.T) {
 	if code, text := r.stop("stop"); code != exitOK {
 		t.Fatalf("%d %s", code, text)
 	}
-	if moved.stop("tick"); holdsOf(t, moved.dir).Stop {
-		t.Error("a new stop holds the copy that was resumed as a loop of its own")
+	if moved.stop("tick"); !holdsOf(t, moved.dir).Stop {
+		t.Error("a stop of a loop whose folder is not known leaves a loop of its name out")
+	}
+	if code, text := moved.stop("resume"); code != exitOK || heldNow(t, moved) {
+		t.Errorf("one resume does not end it: %d %s", code, text)
 	}
 }
 
@@ -296,11 +299,26 @@ func TestASavedStopThatCannotBeReadHoldsTheLoopsItMayBeFor(t *testing.T) {
 	if startsOf(t, moved)+startsOf(t, other) != before {
 		t.Error("started")
 	}
+	if _, text := moved.stop("tick"); !strings.Contains(text, "Moving it away ends the stop or pause it held, for every loop") || !strings.Contains(text, "mv "+commandQuote(file)) {
+		t.Error(text)
+	}
 	if code, out, errs := registryRun(t, r.reg, "add", "-c", r.cfg); code != exitOK {
 		t.Fatal(out, errs)
 	}
-	refused(moved, "tick")
-	refused(other, "tick")
+	for _, at := range []*runningTurn{moved, other} {
+		refused(at, "tick")
+		if _, text := at.stop("tick"); !strings.Contains(text, "stop -c "+commandQuote(r.cfg)) || strings.Contains(text, "mv ") {
+			t.Error(text)
+		}
+	}
+	if code, text := r.stop("stop"); code != exitOK || exists(file) {
+		t.Fatalf("%d %s", code, text)
+	}
+	if heldNow(t, other) || !heldNow(t, moved) {
+		t.Error("the printed command does not put the stop back")
+	}
+	resumed(t, moved)
+	write(t, filepath.Join(filepath.Dir(file), "example.json"), "{", 0o600)
 	_, text := moved.stop("tick")
 	at := strings.Index(text, "mv ")
 	if at < 0 {

@@ -8,10 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/telegram"
@@ -23,6 +25,8 @@ const (
 	resumeUnnotedIssue   = "resume_not_noted"
 	holdNotesName        = "saved-holds.json"
 )
+
+var errNotesTooLarge = errors.New("it would be too large to be read again: move files that are no longer needed out of saved-holds in your user state directory")
 
 type heldPlaces struct {
 	Configs []string `json:"configs,omitempty"`
@@ -51,7 +55,6 @@ type holdNotes struct {
 	Version int      `json:"version"`
 	Folder  string   `json:"folder"`
 	File    string   `json:"file"`
-	Moved   []string `json:"moved,omitempty"`
 	Resumed []string `json:"resumed,omitempty"`
 }
 
@@ -187,6 +190,9 @@ func (h heldLoop) withEarlier(holds []foundHold) heldLoop {
 }
 
 func exemptLoops(stopped heldLoop, holds []foundHold) []exemptLoop {
+	if len(stopped.Files) < 2 {
+		return nil
+	}
 	dir, err := registryDirectory("")
 	if err != nil {
 		return nil
@@ -214,6 +220,21 @@ func exemptLoops(stopped heldLoop, holds []foundHold) []exemptLoop {
 	return exempt
 }
 
+func afterDisk(identity string) string {
+	_, rest, _ := strings.Cut(identity, ":")
+	return rest
+}
+
+func (n holdNotes) isFor(folder, file string) bool {
+	switch {
+	case file == "":
+		return false
+	case hasCreationTime(file):
+		return n.File == file || n.Folder == folder && afterDisk(n.File) == afterDisk(file)
+	}
+	return n.File == file && n.Folder == folder
+}
+
 func readHoldNotes(folder string) holdNotes {
 	if folder == "" {
 		return holdNotes{}
@@ -226,24 +247,31 @@ func readHoldNotes(folder string) holdNotes {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	file := fileIdentity(folder)
-	if d.Decode(&n) != nil || n.Version != 1 || file == "" || n.File != file || !hasCreationTime(file) && n.Folder != folder {
+	if d.Decode(&n) != nil || n.Version != 1 || !n.isFor(folder, file) {
 		return holdNotes{}
 	}
 	return n
 }
 
-func noteHolds(folder string, moved, resumed []string) error {
+func noteResumed(folder string, resumed []string) error {
 	file := fileIdentity(folder)
 	if file == "" || !folderInPlace(folder) {
 		return errStateFolderMoved
 	}
 	n := readHoldNotes(folder)
 	n.Version, n.Folder, n.File = 1, folder, file
-	n.Moved, n.Resumed = addNew(n.Moved, moved...), addNew(n.Resumed, resumed...)
-	n.Moved = slices.DeleteFunc(n.Moved, func(id string) bool { return slices.Contains(n.Resumed, id) })
+	n.Resumed = addNew(n.Resumed, resumed...)
+	if holds, unread, err := everySavedHold(); err == nil && len(unread) == 0 {
+		n.Resumed = slices.DeleteFunc(n.Resumed, func(id string) bool {
+			return !slices.Contains(resumed, id) && !slices.ContainsFunc(holds, func(h foundHold) bool { return h.ID == id })
+		})
+	}
 	raw, err := json.Marshal(n)
 	if err != nil {
 		return err
+	}
+	if len(raw) >= savedHoldLimit {
+		return errNotesTooLarge
 	}
 	return snapshot.WriteFileAtomic(filepath.Join(folder, holdNotesName), append(raw, '\n'), 0o600, true)
 }
@@ -268,8 +296,13 @@ func endHolds(path string, cfg *config.Config, found []foundHold) error {
 	if folder == "" {
 		return errStateFolderMoved
 	}
-	if err := noteHolds(folder, nil, ids); err != nil {
-		return fmt.Errorf("the resume could not be written in %s, so nothing was changed and the loop stays held: %w", filepath.Join(folder, holdNotesName), err)
+	if err := noteResumed(folder, ids); err != nil {
+		file := filepath.Join(folder, holdNotesName)
+		way := fmt.Sprintf("%v. Make sure that looptender may write in that folder and that its disk has space", err)
+		if at := blockedPlace(file, false); at != "" {
+			way = at
+		}
+		return fmt.Errorf("the resume could not be written in %s, so nothing was changed and the loop stays held: %s. Then resume it again", file, way)
 	}
 	return nil
 }
@@ -299,7 +332,12 @@ func startAfterSavedHolds(configPath string) error {
 	if err := os.MkdirAll(l.folder, 0o700); err != nil {
 		return err
 	}
-	return noteHolds(l.folder, nil, ids)
+	held, err := lock.AcquireNamed(l.folder, lock.Control)
+	if err != nil {
+		return err
+	}
+	defer held.Release()
+	return noteResumed(l.folder, ids)
 }
 
 type heldForAnother struct {
@@ -325,9 +363,35 @@ func (e heldForAnother) supervisedHere() bool {
 func staysHeldText(path string, kept []foundHold) string {
 	text := ""
 	for _, f := range kept {
+		text += endedHereToo(f, f.loop)
+		if own := configurationOf(f, path); own != "" {
+			text += fmt.Sprintf(" The %s saved for %s stays: that loop starts nothing until it is resumed: %s resume -c %s.", f.words(), f.Loop, initCommandPrefix(), commandQuote(own))
+			continue
+		}
 		text += fmt.Sprintf(" The %s saved for %s stays: that loop starts nothing until it is resumed. When %s is its configuration again, run: %s resume -c %s.", f.words(), f.Loop, path, initCommandPrefix(), commandQuote(path))
 	}
 	return text
+}
+
+func endedHereToo(f foundHold, loop string) string {
+	return fmt.Sprintf(" The %s saved for %s on %s held %s as well; this resume ends that for %s.", f.words(), f.shortName(), f.when(), telegram.RedactLoopName(loop), telegram.RedactLoopName(loop))
+}
+
+func configurationOf(f foundHold, path string) string {
+	dir, err := registryDirectory("")
+	if err != nil {
+		return ""
+	}
+	entries, err := registry.Load(dir)
+	if err != nil {
+		return ""
+	}
+	for _, entry := range entries.Entries {
+		if entry.Loop == f.Loop && !samePath(entry.ConfigPath, path) && slices.ContainsFunc(f.Folders, func(folder string) bool { return leadsToFolder(entry.StateDir, folder) }) {
+			return entry.ConfigPath
+		}
+	}
+	return ""
 }
 
 func resumeEndsText(path string, found []foundHold) (long, short string) {
@@ -335,7 +399,7 @@ func resumeEndsText(path string, found []foundHold) (long, short string) {
 	for _, f := range found {
 		if f.other {
 			kept = append(kept, f)
-			short += fmt.Sprintf(" The %s saved for %s stays: that loop starts nothing until it is resumed, with looptender resume -c CONFIG on the computer.", f.words(), f.Loop)
+			short += endedHereToo(f, f.loop) + fmt.Sprintf(" The %s saved for %s stays: that loop starts nothing until it is resumed, with looptender resume -c CONFIG on the computer.", f.words(), f.Loop)
 			continue
 		}
 		text := fmt.Sprintf(" This resume ends the %s saved for %s on %s.", f.words(), f.shortName(), f.when())

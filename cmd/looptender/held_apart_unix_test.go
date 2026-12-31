@@ -288,10 +288,10 @@ func TestAResumeThatCannotBeWrittenDownLeavesTheLoopHeld(t *testing.T) {
 	stoppedOutside(t, r)
 	r.stop("tick")
 	at := filepath.Join(r.dir, holdNotesName)
-	if err := errors.Join(os.Remove(at), os.Mkdir(at, 0o700), os.Mkdir(filepath.Join(at, "example"), 0o700)); err != nil {
+	if err := errors.Join(os.Mkdir(at, 0o700), os.Mkdir(filepath.Join(at, "example"), 0o700)); err != nil {
 		t.Fatal(err)
 	}
-	if code, text := r.stop("resume"); code == exitOK || !strings.Contains(text, at) || !holdsOf(t, r.dir).Stop {
+	if code, text := r.stop("resume"); code == exitOK || !strings.Contains(text, at+" is a folder, not a file") || !strings.Contains(text, "mv ") || !holdsOf(t, r.dir).Stop {
 		t.Errorf("%d %s", code, text)
 	}
 	if err := os.RemoveAll(at); err != nil {

@@ -54,6 +54,29 @@ type foundHold struct {
 	settled bool
 	other   bool
 	byName  bool
+	local   bool
+}
+
+type controlGates struct{ known, stop, paused, local bool }
+
+func gatesIn(folder string) controlGates {
+	if folder == "" {
+		return controlGates{}
+	}
+	if raw, _, err := textfile.ReadRegularNoFollow(filepath.Join(folder, control.FileName), control.LocalControlLimit); err == nil {
+		if _, err := control.DecodeLocalControl(raw); err == nil {
+			var wire []json.RawMessage
+			var f control.File
+			known := json.Unmarshal(raw, &wire) == nil && json.Unmarshal(wire[1], &f) == nil
+			return controlGates{known: known, stop: f.Stop, paused: f.Paused, local: true}
+		}
+	}
+	f, err := control.Load(folder)
+	return controlGates{known: err == nil, stop: f.Stop, paused: f.Paused}
+}
+
+func (g controlGates) hold(h *savedHold) bool {
+	return g.known && (g.stop || !h.Stop) && (g.paused || !h.Paused)
 }
 
 func (h *savedHold) words() string {
@@ -107,6 +130,22 @@ func readSavedHold(file string) (*savedHold, error) {
 	return &h, nil
 }
 
+func leadsNowhere(path string) string {
+	for {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			if _, err := os.Stat(path); err != nil {
+				return path
+			}
+			return ""
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return ""
+		}
+		path = parent
+	}
+}
+
 type unreadableHold struct {
 	file string
 	err  error
@@ -122,7 +161,7 @@ func everySavedHold() (holds []foundHold, unread []unreadableHold, err error) {
 		return nil, nil, nil
 	}
 	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, os.ErrNotExist) && leadsNowhere(dir) == "" {
 		return nil, nil, nil
 	}
 	if err != nil {
@@ -158,14 +197,15 @@ func holdsFor(path string, cfg *config.Config) ([]foundHold, error) {
 		return nil, nil
 	}
 	l := loopHereAt(path, cfg)
-	notes := readHoldNotes(l.folder)
+	notes, has := readHoldNotes(l.folder), gatesIn(l.folder)
 	var found []foundHold
 	for _, h := range holds {
 		if !h.reaches(l) || slices.Contains(notes.Resumed, h.ID) {
 			continue
 		}
 		h.loop, h.byName = l.loop, !h.isPlaceOf(l)
-		h.settled = slices.Contains(notes.Moved, h.ID)
+		h.settled = has.hold(h.savedHold)
+		h.local = has.local
 		h.other = h.isForAnother(l)
 		found = append(found, h)
 	}
@@ -195,6 +235,10 @@ func blockedPlace(path string, folder bool) string {
 	if runtime.GOOS == "windows" {
 		aside = "move " + commandQuote(path) + " " + commandQuote(path+".aside")
 		open = "icacls " + commandQuote(path) + " /reset"
+	}
+	lost := leadsNowhere(path)
+	if to, _ := os.Readlink(lost); folder && to != "" {
+		return fmt.Sprintf("%s leads to %s, which cannot be reached. Put that back, for example by connecting its disk. The stops and pauses saved there count again then", lost, to)
 	}
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -352,8 +396,33 @@ func savedHoldUnreadable(path string, err error) string {
 	if prefix, err := savedHoldPrefix(path); err == nil && strings.HasPrefix(filepath.Base(u.file), prefix) {
 		return fmt.Sprintf("the stop or pause saved for this loop outside its state folder cannot be read: %s (%v). Nothing starts while the file is there. Run %s stop -c %s to save a stop again, or delete the file if this loop should run", u.file, u.err, initCommandPrefix(), commandQuote(path))
 	}
-	aside := map[bool]string{true: "move ", false: "mv "}[runtime.GOOS == "windows"]
-	return fmt.Sprintf("a stop or pause saved outside a loop's state folder cannot be read, and it may be for this loop: %s (%v). Nothing starts while the file is there. Look at it, then move it away: %s%s %s", u.file, u.err, aside, commandQuote(u.file), commandQuote(u.file+".aside"))
+	if entry, ok := registeredForHold(u.file); ok {
+		return fmt.Sprintf("the stop or pause saved for %s outside its state folder cannot be read, and it may be for this loop too: %s (%v). Nothing starts while the file is there. Save a stop for %s again, which also moves the file aside: %s stop -c %s", entry.Loop, u.file, u.err, entry.Loop, initCommandPrefix(), commandQuote(entry.ConfigPath))
+	}
+	return fmt.Sprintf("a stop or pause saved outside a loop's state folder cannot be read, and it may be for this loop: %s (%v). Nothing starts while the file is there. Moving it away ends the stop or pause it held, for every loop: look at it first, and stop the loop it was for again. Then: %s", u.file, u.err, moveAsideCommand(u.file))
+}
+
+func moveAsideCommand(file string) string {
+	return map[bool]string{true: "move ", false: "mv "}[runtime.GOOS == "windows"] + commandQuote(file) + " " + commandQuote(file+".aside")
+}
+
+func registeredForHold(file string) (registry.Entry, bool) {
+	dir, err := registryDirectory("")
+	if err != nil {
+		return registry.Entry{}, false
+	}
+	entries, err := registry.Load(dir)
+	if err != nil {
+		return registry.Entry{}, false
+	}
+	i := slices.IndexFunc(entries.Entries, func(entry registry.Entry) bool {
+		prefix, err := savedHoldPrefix(entry.ConfigPath)
+		return err == nil && strings.HasPrefix(filepath.Base(file), prefix)
+	})
+	if i < 0 {
+		return registry.Entry{}, false
+	}
+	return entries.Entries[i], true
 }
 
 func ownFolderNow(path string, cfg *config.Config) string {
@@ -395,9 +464,6 @@ func settleSavedHold(ctx context.Context, path string, cfg *config.Config) error
 		}
 		if err := moveHoldIntoControls(ctx, path, own, cfg, f.savedHold); err != nil {
 			return fmt.Errorf("the saved %s could not be moved into the loop's controls, so nothing starts: %w", f.words(), controlsError(own, err))
-		}
-		if err := noteHolds(own, []string{f.ID}, nil); err != nil {
-			return fmt.Errorf("the saved %s is in the loop's controls, but that could not be written down, so nothing starts: %w", f.words(), err)
 		}
 	}
 	if len(others) > 0 {
@@ -510,19 +576,33 @@ func savedHoldNotes(path string, cfg *config.Config) ([]string, error) {
 	if err != nil {
 		return nil, errors.New(savedHoldUnreadable(path, err))
 	}
-	resume := initCommandPrefix() + " resume -c " + commandQuote(path)
-	var notes []string
-	for _, f := range found {
-		switch {
-		case f.other:
-			notes = append(notes, heldForAnother{path, f.loop, []foundHold{f}}.Error())
-		case f.settled:
-			notes = append(notes, fmt.Sprintf("the %s in this loop's controls was saved for %s (%s)%s. To end it for this loop: %s", f.words(), f.described(), f.file, f.because(), resume))
-		default:
-			notes = append(notes, fmt.Sprintf("a %s is saved for %s (%s)%s. It is moved into the loop's controls before anything can start. To end it for this loop: %s", f.words(), f.described(), f.file, f.because(), resume))
-		}
+	if len(found) == 0 {
+		return nil, nil
 	}
-	return notes, nil
+	f := found[len(found)-1]
+	earlier := ""
+	if n := len(found) - 1; n > 0 {
+		all := savedHold{}
+		for _, h := range found[:n] {
+			all.Stop, all.Paused = all.Stop || h.Stop, all.Paused || h.Paused
+		}
+		earlier = fmt.Sprintf(", and %d earlier (%s)", n, all.words())
+	}
+	end := "To end it for this loop: "
+	if earlier != "" {
+		end = "To end them for this loop: "
+	}
+	end += initCommandPrefix() + " resume -c " + commandQuote(path)
+	if f.local {
+		end = "This loop's controls are a local control record, which resume does not change. To end it, move the file away, which ends it for every loop it holds, and end the hold where that record is kept: " + moveAsideCommand(f.file)
+	}
+	switch {
+	case f.other:
+		return []string{heldForAnother{path, f.loop, []foundHold{f}}.Error() + strings.Replace(earlier, ", and", ". It is held by", 1)}, nil
+	case f.settled:
+		return []string{fmt.Sprintf("the %s in this loop's controls was saved for %s (%s)%s%s. %s", f.words(), f.described(), f.file, f.because(), earlier, end)}, nil
+	}
+	return []string{fmt.Sprintf("a %s is saved for %s (%s)%s%s. It is moved into the loop's controls before anything can start. %s", f.words(), f.described(), f.file, f.because(), earlier, end)}, nil
 }
 
 func savedHoldStatus(e env, path string, cfg *config.Config) bool {
