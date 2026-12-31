@@ -61,6 +61,44 @@ func TestAskChangesTheListEachCoordinatorHas(t *testing.T) {
 	}
 }
 
+func TestAskSaysWhenTheOrderIsAlreadyThat(t *testing.T) {
+	const swap = `{"setup":"fallbacks","op":"add_before","coordinators":{"which":"active"},"steps":[{"model":"sonnet"}],"before":{"model":"codex"}}`
+	const whole = `{"setup":"fallbacks","op":"replace","coordinators":{"which":"active"},"steps":[{"model":"sonnet 5.5","effort":"medium"},{"model":"gpt-5.3-codex"}]}`
+	for says, form := range map[string]string{"sonnet before codex for the active coordinators": swap, "active coordinators go to sonnet 5.5 medium, then gpt-5.3-codex": whole} {
+		w := newLimitsAskWorld(t, "claude", "codex")
+		w.add(t, limitsTestLoop{name: "example-api", agent: limitsTestClaudeHeadless, own: limitsTestHeadlessSteps, control: limitsOn()})
+		if a := w.says(t, says, form); a.Setup != nil || len(a.Parts) != 1 || a.Parts[0].T != "This is already the order." {
+			t.Errorf("%s: %+v %+v", says, a.Parts, a.Setup)
+		}
+		w.conv = ""
+		w.add(t, limitsTestLoop{name: "example-site", agent: limitsTestClaudeHeadless, own: limitsTestReversed, control: limitsOn()})
+		a := w.says(t, says, form)
+		if a.Setup == nil || len(a.Setup.Pick) != 2 {
+			t.Fatalf("%s, one of two: %+v", says, a.Parts)
+		}
+		for _, p := range a.Setup.Pick {
+			if strings.Contains(p.Text, "This is already the order.") != strings.Contains(p.Title, "example-api") {
+				t.Errorf("%s: %+v", says, p)
+			}
+		}
+	}
+}
+
+func TestAskNeverOpensMoreThanTheListHad(t *testing.T) {
+	w := newLimitsAskWorld(t, "claude", "codex")
+	w.add(t, limitsTestLoop{name: "example-api", agent: limitsTestCodexWith(limitsTestOpen), own: limitsTestCodexSteps("sandbox: workspace-write"), control: limitsOn()})
+	a := w.says(t, "add gpt-5.3-codex as the last step for example-api", `{"setup":"fallbacks","op":"add_last","coordinators":{"which":"named","names":["example-api"]},"steps":[{"model":"gpt-5.3-codex"}]}`)
+	if a.Setup == nil || a.Setup.Question != nil {
+		t.Fatalf("answer = %+v %+v", a.Parts, a.Setup)
+	}
+	r := limitsMustReview(t, w.setup(limitsAskRequest(t, a.Setup), "claude", "codex"))
+	if c := r.preview().Loops[0]; !strings.Contains(c.Text, "Step 2 gets no network access, as in the list it had.") {
+		t.Fatalf("text = %q", c.Text)
+	}
+	limitsTestSaved(t, r)
+	limitsTestReach(t, w.reload(t, "example-api").FallbackSet.Candidates[1].Agent, false)
+}
+
 const limitsTestReversed = `version: 1
 candidates:
   - id: codex-headless

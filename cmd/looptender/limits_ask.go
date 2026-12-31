@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -122,7 +123,11 @@ func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, er
 	if err := checkLimitsRequest(t.setup.req); err != nil {
 		return out, ask.SetupRefusal("Nothing was set up. " + err.Error())
 	}
+	same, moves := false, false
 	if out.Default {
+		before, after, _ := t.applied(t.defaultSteps())
+		same = limitsAskSameOrder(before, after)
+		moves = !same
 		if err := t.newDefault(entries); err != nil {
 			return out, ask.SetupRefusal("Nothing was set up. " + err.Error())
 		}
@@ -142,6 +147,12 @@ func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, er
 		default:
 			pick.After = limitsAskList(after)
 			pick.Text = t.says(x, after)
+			if limitsAskSameOrder(before, after) {
+				pick.Text += " " + limitsAskAlready
+				same = same || x.ticked
+			} else {
+				moves = moves || x.ticked
+			}
 			if gone := limitsAskGone(before, after); len(gone) > 0 {
 				pick.Text += " This takes out " + limitsNamesLine(gone) + "."
 			}
@@ -151,6 +162,9 @@ func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, er
 	}
 	if problem != "" && !possible {
 		return out, ask.SetupRefusal("Nothing was set up. " + problem)
+	}
+	if same && !moves && problem == "" {
+		return out, ask.SetupRefusal(limitsAskAlready)
 	}
 	if t.change != nil {
 		out.ChangeText = t.changeText()
@@ -323,7 +337,7 @@ func limitsAskOff(name string, off []limitsNotRead) string {
 	words := limitsAskNameWords(name)
 	for _, l := range off {
 		if len(words) > 0 && (slices.Equal(limitsAskNameWords(l.Title), words) || slices.Equal(limitsAskNameWords(l.Name), words)) {
-			return limitsShortTitle(l.Title) + " is " + l.State + ", so its fallbacks cannot be set."
+			return limitsShortTitle(l.Title) + " is " + l.State + ", so its fallbacks cannot be set. Name another one, or turn it on first."
 		}
 	}
 	return ""
@@ -357,7 +371,7 @@ func (t *limitsAskTurn) named(name string, off []limitsNotRead) (*limitsAskLoop,
 		q.Lead = fmt.Sprintf("No coordinator here is called “%s”.", bbLabel(name, 60))
 	}
 	if len(found) == 0 {
-		return nil, nil, ask.SetupRefusal("Nothing was set up, because no coordinator is on here.")
+		return nil, nil, ask.SetupRefusal("Nothing was set up, because no coordinator is on here. Turn one on first.")
 	}
 	for _, x := range found[:min(len(found), limitsAskChoices)] {
 		say := x.Title
@@ -512,6 +526,14 @@ func (t *limitsAskTurn) applied(have []limitsHave) (before, after []limitsSetupS
 		after = append(after, p.step)
 	}
 	return before, after, err
+}
+
+const limitsAskAlready = "This is already the order."
+
+func limitsAskSameOrder(before, after []limitsSetupStep) bool {
+	return len(before) > 0 && slices.EqualFunc(before, after, func(a, b limitsSetupStep) bool {
+		return a.Provider == b.Provider && strings.EqualFold(a.Model, b.Model) && a.Effort == b.Effort && a.Off == b.Off && (b.Lanes == nil || reflect.DeepEqual(a.Lanes, b.Lanes))
+	})
 }
 
 func (t *limitsAskTurn) newDefault(entries []registry.Entry) error {
@@ -678,7 +700,7 @@ func (t *limitsAskTurn) model(text, provider, which string, beside []string, whe
 		text, words, found = text+" "+strings.Join(more, " "), append(words, more...), nil
 	}
 	if len(found) == 0 && where == limitsAskOnlyLists {
-		return limitsAskModel{}, nil, ask.SetupRefusal(fmt.Sprintf("Nothing was set up, because no list here has “%s”.", bbLabel(text, 60)))
+		return limitsAskModel{}, nil, ask.SetupRefusal(fmt.Sprintf("Nothing was set up, because no list here has “%s”. Name a step that one of them has.", bbLabel(text, 60)))
 	}
 	q := &ask.SetupQuestion{About: ask.SetupAboutModel, Lead: fmt.Sprintf("%d models fit “%s”.", len(found), bbLabel(text, 60)), Text: which}
 	if len(found) == 0 {
