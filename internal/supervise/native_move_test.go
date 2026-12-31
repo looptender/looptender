@@ -5,17 +5,22 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/probe"
+	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/testexec"
 )
 
 func TestNativeLaneUsesCoordinatorOrderAndSkipsLimitedModels(t *testing.T) {
@@ -82,6 +87,12 @@ func TestNativeLaneUsesCoordinatorOrderAndSkipsLimitedModels(t *testing.T) {
 }
 
 func TestNativeMoveReplacesDisabledPendingStepAtCoordinatorLimit(t *testing.T) {
+	for _, scenario := range []string{"ordinary", "lower", "unreadable", "busy", "other login", "old lane", "fast failure", "two ready", "home", "endpoint"} {
+		t.Run(scenario, func(t *testing.T) { checkNativeRecovery(t, scenario) })
+	}
+}
+
+func checkNativeRecovery(t *testing.T, scenario string) {
 	prior, ceiling := LaneStartAdmitted, config.EffortCeilingPath
 	defer func() { LaneStartAdmitted, config.EffortCeilingPath = prior, ceiling }()
 	LaneStartAdmitted = func() bool { return true }
@@ -90,7 +101,7 @@ func TestNativeMoveReplacesDisabledPendingStepAtCoordinatorLimit(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()
 	x := tick{ctx: ctx, now: now, deadline: now.Add(time.Minute), fb: &config.Fallbacks{}, reg: &health.Registry{Candidates: map[string]*health.Entry{}}}
-	x.opts.Clock = func() time.Time { return now }
+	x.opts.Clock = func() time.Time { return now.Add(10 * time.Second) }
 	x.loop.Name, x.loop.StateDir = "example", dir
 	x.loop.Errors.FailoverOn = []string{"rate_limit"}
 	x.loop.Errors.MaxReprompts = 3
@@ -99,7 +110,7 @@ func TestNativeMoveReplacesDisabledPendingStepAtCoordinatorLimit(t *testing.T) {
 	if err := control.Save(dir, x.ctl); err != nil {
 		t.Fatal(err)
 	}
-	if err := nativelane.Enable(dir, 1, 2, "claude-code"); err != nil {
+	if err := nativelane.Enable(dir, 3, 6, "claude-code"); err != nil {
 		t.Fatal(err)
 	}
 	agent := func(model string) config.Agent {
@@ -112,7 +123,7 @@ func TestNativeMoveReplacesDisabledPendingStepAtCoordinatorLimit(t *testing.T) {
 	}
 	x.cfg = &config.Config{Loop: x.loop, FallbackSet: x.fb}
 	req := nativelane.Request{StateDir: dir, Loop: "example", ID: "docs", Route: state.Primary, Agent: x.loop.Agent, MoveRoutes: x.fb, Repo: t.TempDir(), Branch: "example-docs", Base: "main", PromptText: "Check the example."}
-	_, err := nativelane.Spawn(ctx, req, nativelane.Deps{Now: func() time.Time { return now.Add(-time.Hour) }, Git: func(context.Context, string, ...string) error { return nil }, Start: func(_ context.Context, _ config.Agent, path, _ string) error {
+	deps := nativelane.Deps{Now: func() time.Time { return now.Add(-time.Hour) }, Git: func(context.Context, string, ...string) error { return nil }, Start: func(_ context.Context, _ config.Agent, path, _ string) error {
 		if err := os.MkdirAll(path, 0700); err != nil {
 			return err
 		}
@@ -125,9 +136,24 @@ func TestNativeMoveReplacesDisabledPendingStepAtCoordinatorLimit(t *testing.T) {
 			}
 		}
 		return nil
-	}})
-	if err != nil {
+	}}
+	if _, err := nativelane.Spawn(ctx, req, deps); err != nil {
 		t.Fatal(err)
+	}
+	if scenario == "fast failure" || scenario == "two ready" || scenario == "old lane" {
+		req.ID, req.Branch = "more", "example-more"
+		if scenario == "old lane" {
+			req.MoveRoutes = nil
+		}
+		if _, err := nativelane.Spawn(ctx, req, deps); err != nil {
+			t.Fatal(err)
+		}
+		if scenario == "old lane" {
+			addNativeWindow(t, dir, req.ID)
+		}
+	}
+	if scenario == "busy" {
+		addNativeWindow(t, dir, "docs")
 	}
 	if _, err := nativelane.Settle(ctx, dir, nativelane.RouteResolver(x.cfg), now, true); err != nil {
 		t.Fatal(err)
@@ -152,20 +178,170 @@ func TestNativeMoveReplacesDisabledPendingStepAtCoordinatorLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	x.fb.Candidates[0].Disabled = true
+	if scenario == "other login" {
+		x.fb.Candidates[0].Claude.Env["CLAUDE_CONFIG_DIR"] = "/example/other"
+		if err := state.SaveUsageLimit(dir, &state.UsageLimit{Target: "second", Provider: "claude-code", Window: decide.LimitWindow{Key: "five_hour"}, ResetsAt: now.Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if scenario == "home" {
+		t.Setenv("HOME", t.TempDir())
+	}
+	if scenario == "endpoint" {
+		t.Setenv("ANTHROPIC_BASE_URL", "https://api.example.com")
+	}
+
 	obs := x.observeNativeLanes(ctx, decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit})
 	starts := 0
 	obs = x.moveNativeLanes(obs, state.Primary, decide.Decision{Action: decide.Handoff}, true, func(_ context.Context, p nativelane.MovePlan, _ string, allowed func() bool) error {
+		if scenario == "lower" || scenario == "unreadable" {
+			path := filepath.Join(dir, "ceiling")
+			body := `{"version":1,"effort":"low"}`
+			if scenario == "unreadable" {
+				body = "{"
+			}
+			if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			config.EffortCeilingPath = func() (string, error) { return path, nil }
+			if allowed() {
+				t.Fatal("ignored changed ceiling")
+			}
+			return nativelane.ErrMoveHeld
+		}
 		if p.Lane.Route != "third" || !allowed() {
 			t.Fatal("wrong or blocked step")
 		}
 		starts++
+		if scenario == "fast failure" && starts == 1 {
+			path := nativelane.TurnDir(dir, p.Lane.ID)
+			if err := os.WriteFile(filepath.Join(path, "run.json"), []byte(`{"startedAt":"2030-01-03T12:00:10Z"}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			addNativeWindow(t, dir, p.Lane.ID)
+		}
 		return nil
 	})
+	switch scenario {
+	case "lower", "unreadable", "home", "endpoint", "old lane", "busy":
+		if starts != 0 {
+			t.Fatalf("started %d", starts)
+		}
+		if scenario == "busy" && !nativelane.RecordStatus(dir, "docs").Written {
+			t.Fatal("no final record without a wake")
+		}
+		return
+	case "fast failure", "two ready":
+		want := 1
+		if scenario == "two ready" {
+			want = 2
+		}
+		if starts != want {
+			t.Fatalf("started %d want %d", starts, want)
+		}
+		return
+	}
 	if starts != 1 || obs.ActiveChildren != 1 || len(x.nativeLanes.Unannounced) != 0 {
 		t.Fatalf("starts %d obs %+v lanes %+v", starts, obs, x.nativeLanes)
 	}
 	f, _, err = nativelane.Load(dir)
 	if err != nil || f.Lanes[0].PendingMove != nil || len(f.Lanes[0].Moves) != 1 || f.Lanes[0].State != nativelane.Running {
 		t.Fatalf("move %+v %v", f, err)
+	}
+	if nativelane.SpawnedSince(f, now.Add(5*time.Second)) != 1 || nativelane.SpawnedSince(f, now.Add(10*time.Second)) != 0 {
+		t.Fatal("reservation clock did not match the rolling window")
+	}
+	msg, notices := x.nativeMovesText(decide.Decision{Action: decide.Wake, IdleWake: true, Reason: decide.IdleWakeReason}, prompt.Message{})
+	if len(notices) != 1 || !strings.Contains(msg.Text, "access did not increase") {
+		t.Fatalf("notice %q", msg.Text)
+	}
+}
+
+func addNativeWindow(t *testing.T, dir, id string) {
+	t.Helper()
+	path := filepath.Join(nativelane.TurnDir(dir, id), "stdout")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"five_hour","resetsAt":1900000000}}`
+	if err := os.WriteFile(path, append([]byte(event+"\n"), b...), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNativeCodexLimitedTurnThroughResume(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	orig := runner.ReadCodexLimits
+	defer func() { runner.ReadCodexLimits = orig }()
+	runner.ReadCodexLimits = func(context.Context, string, []string) (runner.CodexLimits, error) { return runner.CodexLimits{}, nil }
+	const session = "00000000-0000-4000-8000-000000000001"
+	dir := t.TempDir()
+	cli := filepath.Join(dir, "cli")
+	testexec.Script(t, cli, `#!/bin/sh
+if [ "$2" = "resume" ]; then
+ printf '%s\n' "$@" > args
+ printf '%s\n' "$CODEX_HOME" "$LOOPTENDER_LANE_HANDOFF" "$LOOPTENDER_LANE_ID" > env
+ cat > input
+ echo '{"type":"thread.started","thread_id":"`+session+`"}'
+ echo '{"type":"turn.completed"}'
+else
+ cat >/dev/null
+ echo '{"type":"thread.started","thread_id":"`+session+`"}'
+ echo '{"type":"turn.started"}'
+ echo '{"type":"turn.failed","error":{"code":"usage_limit_reached"}}'
+ exit 1
+fi
+`)
+	if err := control.Save(dir, control.File{Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := nativelane.Enable(dir, 1, 2, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	agent := func(model, effort string) config.Agent {
+		return config.Agent{Adapter: "codex", Codex: &config.Codex{CLI: cli, Model: model, RouteEffort: effort, Sandbox: nativelane.CodexLaneSandbox, Env: map[string]string{"CODEX_HOME": filepath.Join(dir, "login")}}}
+	}
+	from, to := agent("first", "medium"), agent("second", "high")
+	fb := &config.Fallbacks{Candidates: []config.Candidate{{ID: "second", Lanes: config.LanesSame, Agent: to}}}
+	req := nativelane.Request{StateDir: dir, Loop: "example", ID: "docs", Route: state.Primary, Agent: from, MoveRoutes: fb, Repo: t.TempDir(), Branch: "example-docs", Base: "main", PromptText: "Read the example."}
+	ctx := context.Background()
+	l, err := nativelane.Spawn(ctx, req, nativelane.Deps{Now: time.Now, Git: func(_ context.Context, _ string, args ...string) error { return os.MkdirAll(args[len(args)-2], 0700) }, Start: nativelane.StartHeadless})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait := func() {
+		for until := time.Now().Add(10 * time.Second); time.Now().Before(until); {
+			st, err := runner.Dir(nativelane.TurnDir(dir, l.ID)).Status()
+			if err == nil && st.Phase == runner.Finished {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatal("turn did not finish")
+	}
+	wait()
+	s, err := nativelane.Settle(ctx, dir, func(string) (config.Agent, bool) { return from, true }, time.Now(), true)
+	if err != nil || len(s.Unannounced) != 1 || s.Unannounced[0].Limit == nil {
+		t.Fatalf("limited %+v %v", s, err)
+	}
+	req.Route, req.Agent = "second", to
+	t.Setenv("CODEX_API_KEY", "fictional")
+	if _, err := nativelane.ReserveMove(s.Unannounced[0], from, req, config.LanesSame, time.Now(), 0); err == nil {
+		t.Fatal("inherited a billing override")
+	}
+	t.Setenv("CODEX_API_KEY", "")
+	if _, err := nativelane.MoveAtLimit(ctx, s.Unannounced[0], from, req, config.LanesSame, time.Now(), 0, func() bool { return true }, nativelane.ResumeHeadless); err != nil {
+		t.Fatal(err)
+	}
+	wait()
+	want := []string{"exec", "resume", "--json", "-m", "second", "-c", `sandbox_mode="workspace-write"`, "-c", "sandbox_workspace_write.writable_roots=[" + strconv.Quote(nativelane.OutDir(dir, l.ID)) + "]", "-c", `model_reasoning_effort="medium"`, session, "-"}
+	for file, expected := range map[string]string{"args": strings.Join(want, "\n"), "env": filepath.Join(dir, "login") + "\n" + nativelane.HandoffPath(dir, l.ID) + "\n" + l.ID, "input": "Your last turn stopped at a usage limit. Check what is already done, continue the same task, and write the handoff at the end."} {
+		b, err := os.ReadFile(filepath.Join(l.Worktree, file))
+		if err != nil || strings.TrimSpace(string(b)) != expected {
+			t.Errorf("%s %q %v", file, b, err)
+		}
 	}
 }

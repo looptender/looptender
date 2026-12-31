@@ -28,3 +28,15 @@ func TestNativeMoveReviewAndChangedSettings(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestNativeLaneReviewNamesCapsAndDisabledFailover(t *testing.T) {
+	cfg := &config.Config{FallbackSet: &config.Fallbacks{Candidates: []config.Candidate{{ID: "next", Lanes: config.LanesSame, Agent: config.Agent{Adapter: "claude", Claude: &config.Claude{Model: "small"}}}}}}
+	cfg.Loop.Errors.FailoverOn = []string{"network"}
+	if s := nativeLimitReview(cfg); !strings.Contains(s, "rate_limit") || !strings.Contains(s, "off") {
+		t.Error(s)
+	}
+	cfg.Loop.Errors.FailoverOn = []string{"rate_limit"}
+	if s := nativeLimitReview(cfg); !strings.Contains(s, "five") || !strings.Contains(s, "once per lane") {
+		t.Error(s)
+	}
+}

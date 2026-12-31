@@ -419,3 +419,42 @@ echo '`+out+`'`)
 		})
 	}
 }
+
+func TestHeadlessLimitScopeAndConflictingTurn(t *testing.T) {
+	const id = "00000000-0000-4000-8000-000000000001"
+	orig := ReadCodexLimits
+	defer func() { ReadCodexLimits = orig }()
+	ReadCodexLimits = func(context.Context, string, []string) (CodexLimits, error) {
+		return CodexLimits{Blocked: true, Windows: []LimitWindow{{Name: "primary", UsedPercent: 100}}}, nil
+	}
+	for _, kind := range []string{"claude", "codex"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := t.TempDir()
+			cli := fakeCLI(t, "exit 1")
+			h := NewClaude(config.Claude{CLI: cli, Workdir: dir}, dir)
+			body := `{"type":"rate_limit_event","rate_limit_info":{"status":" rejected ","rateLimitType":" five_hour ","resetsAt":1900000000}}` + "\n" + claudeLimited
+			mixed := claudeRefused + "\n" + body
+			if kind == "codex" {
+				h = NewCodex(config.Codex{CLI: cli, Workdir: dir}, dir)
+				body = `{"type":"thread.started","thread_id":"` + id + `"}` + "\n" + `{"type":"turn.failed","error":{"status":429}}`
+				mixed = strings.Replace(body, id, "00000000-0000-4000-8000-000000000002", 1) + "\n" + strings.Split(body, "\n")[0]
+			}
+			for name, b := range map[string]string{"run.json": `{"startedAt":"2030-01-03T11:01:00Z"}`, "exit": "1", "stdout": body, "session": id} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(b), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			obs, err := h.Observe(context.Background())
+			if err != nil || obs.ErrorClass != decide.ErrRateLimit || !obs.LimitWindow.AllModels() {
+				t.Errorf("scope %+v %v", obs, err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "stdout"), []byte(mixed), 0600); err != nil {
+				t.Fatal(err)
+			}
+			called := false
+			if err := h.ResumeLimited(context.Background(), "continue", id, time.Date(2030, 1, 3, 11, 1, 0, 0, time.UTC), func() bool { called = true; return false }); err == nil || called {
+				t.Error("accepted conflicting stream")
+			}
+		})
+	}
+}
