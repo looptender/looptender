@@ -72,6 +72,7 @@ type LaneFailure struct {
 type BlockedLimit struct {
 	Window   LimitWindow
 	ResetsAt time.Time
+	At       time.Time
 }
 
 type ParkedLane struct {
@@ -82,6 +83,7 @@ type ParkedLane struct {
 	Failure      LaneFailure
 	ShownTurn    string
 	Blocked      []BlockedLimit
+	WorkedAt     time.Time
 }
 
 type SpentModels struct {

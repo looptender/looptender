@@ -745,6 +745,66 @@ func TestALimitOnTheWholeLoginStopsEveryLaneOfTheCheck(t *testing.T) {
 	if sets != 2 {
 		t.Fatalf("%d changes, want one and its step back: %v", sets, w.saved(t))
 	}
+	unknown := blockedWindow{key: "five_hour"}
+	finished := func(l *bbLane, from, to time.Time) {
+		l.start(from, l.model, l.effort)
+		l.log(to, "turn/completed", `{"providerThreadId":"p1","status":"completed"}`)
+	}
+	for name, c := range map[string]struct {
+		window blockedWindow
+		change func(own, reports *bbLane)
+		at     time.Duration
+		moves  bool
+	}{
+		"while its lane rests":                        {window: shared, at: 2 * time.Minute},
+		"until its reset":                             {window: shared, at: 118 * time.Minute},
+		"no longer than its reset":                    {window: shared, at: 121 * time.Minute, moves: true},
+		"with no reset, until the retry time":         {window: unknown, at: 8 * time.Minute},
+		"with no reset, no longer than that":          {window: unknown, at: 12 * time.Minute, moves: true},
+		"until the coordinator finished a newer turn": {window: shared, at: 12 * time.Minute, moves: true, change: func(own, _ *bbLane) { finished(own, t0.Add(5*time.Minute), t0.Add(6*time.Minute)) }},
+		"until its lane finished a newer turn": {window: shared, at: 12 * time.Minute, moves: true, change: func(_, reports *bbLane) {
+			finished(reports, t0.Add(5*time.Minute), t0.Add(6*time.Minute))
+			reports.status = "idle"
+		}},
+		"although an older turn finished later": {window: shared, at: 12 * time.Minute, change: func(own, _ *bbLane) { finished(own, t0.Add(-25*time.Minute), t0.Add(2*time.Minute)) }},
+		"although a newer turn failed": {window: shared, at: 12 * time.Minute, change: func(own, _ *bbLane) {
+			own.start(t0.Add(5*time.Minute), own.model, own.effort)
+			own.fail(t0.Add(6*time.Minute), networkError)
+			own.status = "active"
+		}},
+	} {
+		t.Run("kept "+name, func(t *testing.T) {
+			w := workingBBWorld(t, "thr_first", "thr_second", "thr_third", "thr_fourth")
+			reports, later := w.lane("thr_first"), w.lane("thr_fourth")
+			reports.limited(t0.Add(-20*time.Minute), weekly, c.window)
+			w.tick(t, t0)
+			for _, id := range []string{"thr_second", "thr_third"} {
+				w.lane(id).limited(t0.Add(30*time.Second), weekly)
+			}
+			w.tick(t, t0.Add(time.Minute))
+			for _, id := range []string{"thr_first", "thr_second", "thr_third"} {
+				w.untouched(t, "a minute later", id)
+			}
+			if w.record(t, "thr_second", "stays") != "account_limit" {
+				t.Fatalf("%v", w.saved(t))
+			}
+			if c.change != nil {
+				c.change(w.lane("thr_primary"), reports)
+			}
+			w.tick(t, t0.Add(c.at))
+			later.limited(t0.Add(c.at+30*time.Second), weekly)
+			w.ticks(t, t0.Add(c.at+time.Minute), 11*time.Minute, 1)
+			for _, id := range []string{"thr_second", "thr_third", "thr_fourth"} {
+				l := w.lane(id)
+				if c.moves && (len(l.sent) != 1 || l.model != laneSmall) {
+					t.Errorf("%s did not move: %+v %v", id, l, w.saved(t))
+				}
+				if !c.moves {
+					w.untouched(t, name, id)
+				}
+			}
+		})
+	}
 }
 
 func TestALimitOnTheNewModelSeenAfterTheChangeSetsTheLaneBack(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/decide"
@@ -59,7 +60,7 @@ func (a *Adapter) ParkedLane(ctx context.Context, id string) (decide.ParkedLane,
 	p.ShownTurn = shownFailedTurn(raw)
 	if p.Facts.ClassKnown {
 		c := a.loadLanes()[key].Cursor
-		p.Failure, p.Blocked = c.failedTurn(), c.blockedLimits()
+		p.Failure, p.Blocked, p.WorkedAt = c.failedTurn(), c.blockedLimits(), c.WorkedAt
 	}
 	return p, nil
 }
@@ -123,5 +124,18 @@ func shownOptions(out []byte) (decide.ThreadOptions, bool) {
 }
 
 func (a *Adapter) SessionLimits() []decide.BlockedLimit { return a.loadCursor().blockedLimits() }
+
+func (a *Adapter) SessionWorkedAt() time.Time { return a.loadCursor().WorkedAt }
+
+func (a *Adapter) LaneWorkedAt(ctx context.Context, id string) time.Time {
+	if _, direct := a.childProviders[id]; !direct || !childIDPattern.MatchString(id) || id == a.cfg.Thread {
+		return time.Time{}
+	}
+	c, ok := a.scanLane(ctx, id)
+	if !ok {
+		return time.Time{}
+	}
+	return c.WorkedAt
+}
 
 var _ adapter.LaneMover = (*Adapter)(nil)

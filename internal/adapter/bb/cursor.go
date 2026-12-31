@@ -70,6 +70,8 @@ type Cursor struct {
 	LastTurn         *loggedTurn        `json:"lastTurn,omitempty"`
 	NextRequest      *loggedRequest     `json:"nextRequest,omitempty"`
 	BlockedWindows   []sharedLimit      `json:"blockedWindows,omitempty"`
+	LimitAt          time.Time          `json:"limitAt,omitzero"`
+	WorkedAt         time.Time          `json:"workedAt,omitzero"`
 }
 
 var (
@@ -267,6 +269,9 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 			c.TurnCompletedAt = time.Time{}
 			if d.Status == "completed" {
 				c.TurnCompletedAt = c.TurnEndedAt
+				if c.TurnStartedMs > 0 && (!c.Blocked || c.LimitSeq < c.TurnStartSeq) {
+					c.WorkedAt = time.UnixMilli(c.TurnStartedMs).UTC()
+				}
 			}
 		}
 		if c.TurnStartSeq > 0 && (e.Type == "item/agentMessage/delta" && d.ItemID != "" ||
@@ -309,7 +314,7 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 		}
 	case e.Type == "provider/rateLimits/updated":
 		c.Blocked, c.ResetsAt, c.Window, c.SharedLimit = rateLimits(e.Data)
-		c.LimitModel, c.LimitSeq = "", e.Seq
+		c.LimitModel, c.LimitSeq, c.LimitAt = "", e.Seq, when
 		c.BlockedWindows = blockedWindows(e.Data)
 		if c.Blocked {
 			c.LimitModel = c.Model

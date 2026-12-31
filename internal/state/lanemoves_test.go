@@ -121,6 +121,65 @@ func TestALaneMovesRecordThatContradictsItselfIsNotWrittenOrRead(t *testing.T) {
 	}
 }
 
+func TestALimitOnAWholeLoginIsKeptUntilItEndsOrTheLoginWorks(t *testing.T) {
+	at := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	lane := strings.Repeat("ab", 12)
+	five := LoginLimit{Provider: "example", Window: decide.LimitWindow{Key: "five_hour"}, ResetsAt: at.Add(2 * time.Hour), SeenAt: at, Lane: lane}
+	week := LoginLimit{Provider: "example", Window: decide.LimitWindow{Key: "seven_day"}, SeenAt: at, Lane: lane}
+	kept := func(f *LaneMoves, after time.Duration) int {
+		return len(f.LoginLimits("example", at.Add(after), 30*time.Minute))
+	}
+	f := &LaneMoves{}
+	f.NoteLoginLimit(five)
+	f.NoteLoginLimit(week)
+	f.NoteLoginLimit(five)
+	if kept(f, 0) != 2 || kept(f, 29*time.Minute) != 2 || kept(f, 30*time.Minute) != 1 || kept(f, 2*time.Hour) != 0 || len(f.LoginLimits("other", at, time.Hour)) != 0 {
+		t.Fatalf("%+v", f)
+	}
+	dir := t.TempDir()
+	if err := SaveLaneMoves(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := LoadLaneMoves(dir); err != nil || !reflect.DeepEqual(got, f) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	f.NoteLoginWorks("other", at.Add(time.Minute))
+	f.NoteLoginWorks("example", at.Add(-time.Minute))
+	if kept(f, 0) != 2 {
+		t.Fatalf("ended by another provider or an older turn: %+v", f)
+	}
+	f.NoteLoginWorks("example", at.Add(time.Minute))
+	f.NoteLoginLimit(five)
+	if kept(f, 0) != 0 {
+		t.Fatalf("kept although the login works: %+v", f)
+	}
+	again := five
+	again.SeenAt = at.Add(2 * time.Minute)
+	f.NoteLoginLimit(again)
+	if kept(f, 0) != 1 {
+		t.Fatalf("a newer limit was dropped: %+v", f)
+	}
+	f.EndLoginLimits(at.Add(3*time.Hour), 30*time.Minute)
+	if len(f.Logins) != 0 {
+		t.Fatalf("%+v", f)
+	}
+	for name, edit := range map[string]func(*LoginLimit){
+		"no provider":        func(l *LoginLimit) { l.Provider = "" },
+		"one model's window": func(l *LoginLimit) { l.Window.Key = "seven_day_opus" },
+		"seen at no time":    func(l *LoginLimit) { l.SeenAt = time.Time{} },
+		"no lane":            func(l *LoginLimit) { l.Lane = "thr_example" },
+	} {
+		bad := five
+		edit(&bad)
+		if SaveLaneMoves(t.TempDir(), &LaneMoves{Logins: []LoginLimit{bad}}) == nil {
+			t.Errorf("%s: written", name)
+		}
+	}
+	if SaveLaneMoves(t.TempDir(), &LaneMoves{Works: LoginWorks{Provider: "example"}}) == nil {
+		t.Error("worked at no time: written")
+	}
+}
+
 func TestALaneMoveIsNotASendToTheAgent(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
