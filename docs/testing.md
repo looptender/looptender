@@ -420,7 +420,7 @@ Both commands exited 1 and left the damaged bytes unchanged. Neither Stop
 nor Pause took effect. The three `KNOWN FAILURE` markers on Pause track
 only the missing Windows freeze. The [direct helper test](#damaged-control-freeze-fixtures-v040)
 runs in a separate job. The full suite also runs weekly on
-[Linux ARM](#native-linux-arm-run), and a weekly run is set up on
+[Linux ARM](#native-linux-arm-run), and weekly on
 [Windows](#full-suite-on-windows). A full macOS scenario run remains open.
 
 ### Full suite on Windows
@@ -478,8 +478,9 @@ ended early. `TestFaultDamagedLanesRecord` and `TestFaultDamagedUsageLimit` star
 the same way. The harness now waits, for up to 30 seconds, for a lane's turn to end
 before it compares.
 
-**Not proven yet:** the weekly trigger. GitHub runs a schedule only from the file on
-`main`, so it is unproven until it first fires.
+**The weekly trigger works.** The first scheduled run, [run 52104403131](https://github.com/looptender/looptender/actions/runs/52104403131)
+(2026-12-27, `main` at `b3c58ddd0`), passed: 5,760 of 6,043 top-level tests passed,
+283 were skipped and none failed. The slowest job took 15 min 28 s.
 
 **The runs before it.** Temporary workflows ran the suite first, in 21 parallel
 jobs. In the last of them no test failed. Green jobs do not show that: they
@@ -1631,6 +1632,8 @@ The counts are top-level tests. The skipped tests are subprocess helpers, tests 
 
 **Control.** [Run 51611617810](https://github.com/looptender/looptender/actions/runs/51611617810) had one deliberately failing test in `internal/decide` and one in `internal/scenario`. `Tests (packages)` and `Tests (scenario)` failed, each naming its broken test; the other two jobs passed.
 
+**First scheduled run.** [Run 52088089277](https://github.com/looptender/looptender/actions/runs/52088089277) (2026-12-27, `main` at `b3c58ddd0`) passed all four jobs: 7,697 top-level tests passed, 48 were skipped and none failed, and the three smoke scripts passed.
+
 These are fixtures and stand-ins on a hosted machine, not a live check, so they support [Tier 2](evidence.md#how-support-tiers-work) at most. The race detector, the BB plugin tests and the rollback check do not run on ARM. No device, service, reboot or provider was tested.
 
 ### What the full workflow runs
@@ -1869,6 +1872,8 @@ The [saved interaction hold](antigravity.md#saved-interaction-hold) has runner, 
 `go test ./internal/adapter/runner -run 'TestGenericACPRunner(Loads|Prefers|LoadOf|LoadReplay|Refuses)|TestACPGateLoads'` covers a [generic ACP agent](configuration.md#generic-acp-agent) that keeps sessions through `session/load`. The stand-in advertises `loadSession` without `session/resume`: the second turn must send `session/load` with the saved ID, accept an empty or `null` result and a 600-message replay, and prompt once. A discarded session (`-32002`) must report `SessionLost` with no `session/new`; a replayed message for another session or a permission request during the replay must fail as `unknown` before any prompt. An agent that advertises both gets `session/resume`, one that advertises neither (or `loadSession` as text or `false`) receives `initialize` and nothing else, and the Antigravity gate still requires `session/resume`. `TestGenericACPRunnerKeepsTheContract` runs the whole adapter contract once per way of reopening a session. Fictional messages only; no real ACP agent is run.
 
 `go test ./internal/adapter/runner -run TestGenericACPRunnerStop` covers stopping an ACP turn. A stand-in that answers `session/cancel` receives exactly one, for the turn's session, and exits by itself before the two-second drain ends. One that ignores the cancel, and one that answers it with a permission request, are ended with the process group about two seconds after the stop, record no permission hold and do not outlive the stop; `Stop` itself returns within a second. A stop before the prompt is sent sends no `session/cancel` and ends the turn at once. Fictional messages only.
+
+`go test ./internal/adapter/runner -run 'TestACPGate(Drops|Bounds|StillFails|Counts)|TestGenericACPRunner(Survives|FailsOnAFlood)'` covers `session/update` kinds the gate does not know, on the Antigravity and generic gates. An unknown kind is dropped and the turn still returns, even when its content is shaped like a permission request; 16,384 are accepted and the next one fails the turn; during setup they count toward the 256-message limit. A missing, non-text, blank, over-long or control-character kind, another session's update, an update sent as a request and a permission request without an `id` or for another session still fail. Through the detached runner a stand-in's unknown kind leaves a healthy idle turn with nothing of the update on disk, and a flood fails the turn as `unknown`. Fictional messages only.
 
 ## Panel build replacement security review (phase 2a)
 
