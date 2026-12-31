@@ -11,6 +11,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 type Set struct {
@@ -108,8 +109,8 @@ func same(a, b string) bool {
 	if a == b {
 		return true
 	}
-	x, err1 := os.Lstat(a)
-	y, err2 := os.Lstat(b)
+	x, err1 := snapshot.Lstat(a)
+	y, err2 := snapshot.Lstat(b)
 	return err1 == nil && err2 == nil && os.SameFile(x, y)
 }
 
