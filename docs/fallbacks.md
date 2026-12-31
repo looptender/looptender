@@ -58,6 +58,9 @@ other agents, and a mix of them. `bb` does not need to be installed.
 output. The JSON shape is in
 [`limits-plan-v1.schema.json`](schemas/limits-plan-v1.schema.json).
 
+The record shows whether a loop is a coordinator (`role`). That is shown only,
+and never decides what a loop does at a limit.
+
 ## Add a fallback with guided setup
 
 Released in v0.2.0; v0.1.5 does not include this command. For an existing loop:

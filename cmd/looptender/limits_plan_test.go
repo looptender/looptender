@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -461,6 +462,37 @@ func limitsFixtureWorld(t *testing.T) *limitsTestWorld {
 }
 
 var limitsFixturePath = filepath.Join("..", "..", "docs", "examples", "limits-plan.json")
+
+func TestLimitsPlanShowsTheRoleBehindALink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a symbolic link")
+	}
+	w := newLimitsTestWorld(t, limitsTestDefault)
+	w.add(t, limitsTestLoop{name: "example-atlas", control: limitsOn()})
+	dir := w.stateDir("example-atlas")
+	if err := state.SaveLoopRole(dir, state.LoopRole{Role: state.RoleTask}, w.now); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(w.root, "link")
+	if err := os.Symlink(filepath.Dir(dir), link); err != nil {
+		t.Fatal(err)
+	}
+	path := w.entries[0].ConfigPath
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := bytes.ReplaceAll(raw, []byte("state_dir: "+dir), []byte("state_dir: "+filepath.Join(link, filepath.Base(dir))))
+	if bytes.Equal(next, raw) {
+		t.Fatalf("no state folder in %s", raw)
+	}
+	if err := os.WriteFile(path, next, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.plan(t, true, "example-atlas").Loops[0].Role; got != "other" {
+		t.Fatalf("role = %q", got)
+	}
+}
 
 func TestLimitsPlanFixture(t *testing.T) {
 	w := limitsFixtureWorld(t)
