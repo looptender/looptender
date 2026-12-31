@@ -32,7 +32,7 @@ func (fixtureReader) MemoryRecall(_ context.Context, q string) (json.RawMessage,
 	return json.Marshal(map[string]string{"query": q})
 }
 func (fixtureReader) LimitsPlan(context.Context) (json.RawMessage, error) {
-	return json.RawMessage(`{"schemaVersion":1,"summary":"2 coordinators","loops":[{"key":"k1","name":"example-docs","title":"Example docs","gaps":[]},{"key":"k2","name":"example-api","title":"Example API","gaps":[{"code":"no_fallback"}]}]}`), nil
+	return json.RawMessage(`{"schemaVersion":1,"summary":"2 coordinators","loops":[{"key":"k1","name":"example-docs","title":"Example docs","gaps":[]},{"key":"k2","name":"example-api","title":"Example API","gaps":[{"code":"no_fallback"}]}],"notShown":{"archived":0,"off":1,"completed":0,"loops":[{"key":"k3","name":"example-site","title":"Example site","state":"off"}]}}`), nil
 }
 func (fixtureReader) MemoryDue(context.Context) (json.RawMessage, error) {
 	return json.RawMessage(`{"due":[]}`), nil
@@ -554,5 +554,21 @@ func TestLimitsPlanToolPutsWhatNeedsFixingFirst(t *testing.T) {
 	}
 	if _, text := read("example-absent"); !strings.Contains(text, `"found":false`) {
 		t.Fatalf("absent loop = %s", text)
+	}
+}
+
+func TestLimitsPlanToolSaysALoopIsOffInsteadOfMissing(t *testing.T) {
+	tb := NewToolbox(fixtureReader{}, 8, nil)
+	for _, c := range []struct{ loop, want string }{
+		{"k3", `{"active":false,"found":true,"loop":{"key":"k3","name":"example-site","title":"Example site","state":"off"}}`},
+		{"Example-Site", `{"active":false,"found":true,"loop":{"key":"k3","name":"example-site","title":"Example site","state":"off"}}`},
+		{"example site", `{"active":false,"found":true,"loop":{"key":"k3","name":"example-site","title":"Example site","state":"off"}}`},
+		{"example-none", `{"found":false,"loop":"example-none"}`},
+	} {
+		r := tb.call(context.Background(), "limits_plan", map[string]string{"loop": c.loop})
+		var got struct{ Data json.RawMessage }
+		if err := json.Unmarshal([]byte(r.text), &got); err != nil || r.isErr || string(got.Data) != c.want {
+			t.Fatalf("%s = %s %v", c.loop, r.text, err)
+		}
 	}
 }

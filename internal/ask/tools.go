@@ -52,7 +52,7 @@ var askTools = []tool{
 	{name: "snapshot", description: "Studio's live snapshot: summary, what needs the person, loops, accounts with usage windows and burn."},
 	{name: "loop", description: "One loop from the snapshot, by key or display name.", args: map[string]any{"key": strArg("loop key or name")}, required: []string{"key"}},
 	{name: "lanes", description: "A loop's lanes: BB lanes by count and state, and Looptender lanes with state and outcome when the snapshot carries them.", args: map[string]any{"key": strArg("loop key or name")}, required: []string{"key"}},
-	{name: "limits_plan", description: "What each coordinator does when a usage limit hits: what it runs now and where, its fallbacks step by step, whether each step is ready, and what to fix. Coordinators with something to fix come first. Name one to read only that one.", args: map[string]any{"loop": strArg("optional loop key or name")}},
+	{name: "limits_plan", description: "What each coordinator does when a usage limit hits: what it runs now and where, its fallbacks step by step, whether each step is ready, and what to fix. Coordinators with something to fix come first. Name one to read only that one. One that is off, completed or archived comes back with active false and its state.", args: map[string]any{"loop": strArg("optional loop key or name")}},
 	{name: "memory_index", description: "The Cortex memory index (MEMORY.md) and its notes."},
 	{name: "cortex_recall", description: "Search Cortex memory, best match first.", args: map[string]any{"query": strArg("terms to look for")}, required: []string{"query"}},
 	{name: "cortex_due", description: "Cortex obligations that are due or upcoming."},
@@ -259,7 +259,7 @@ func limitsFrom(plan json.RawMessage, key string) (json.RawMessage, error) {
 	}
 	ordered := append(append([]json.RawMessage{}, fix...), fine...)
 	if key != "" && len(ordered) == 0 {
-		return json.Marshal(map[string]any{"found": false, "loop": key})
+		return limitsNotShown(p, key)
 	}
 	b, err := json.Marshal(ordered)
 	if err != nil {
@@ -267,6 +267,28 @@ func limitsFrom(plan json.RawMessage, key string) (json.RawMessage, error) {
 	}
 	p["loops"] = b
 	return json.Marshal(p)
+}
+
+func limitsNotShown(p map[string]json.RawMessage, key string) (json.RawMessage, error) {
+	var skipped struct {
+		Loops []struct {
+			Key   string `json:"key"`
+			Name  string `json:"name"`
+			Title string `json:"title"`
+			State string `json:"state"`
+		} `json:"loops"`
+	}
+	if len(p["notShown"]) > 0 {
+		if err := json.Unmarshal(p["notShown"], &skipped); err != nil {
+			return nil, err
+		}
+	}
+	for _, l := range skipped.Loops {
+		if l.Key == key || strings.EqualFold(l.Name, key) || strings.EqualFold(l.Title, key) {
+			return json.Marshal(map[string]any{"found": true, "active": false, "loop": l})
+		}
+	}
+	return json.Marshal(map[string]any{"found": false, "loop": key})
 }
 
 func workFor(work json.RawMessage, key string) json.RawMessage {

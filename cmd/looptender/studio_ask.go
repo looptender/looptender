@@ -47,7 +47,7 @@ func (r studioAskReader) Snapshot(ctx context.Context) (json.RawMessage, error) 
 }
 func (r studioAskReader) LimitsPlan(ctx context.Context) (json.RawMessage, error) {
 	d := r.api.reader
-	p, err := buildLimitsPlan(ctx, limitsPlanOptions{directory: d.directory, accountsDir: d.accountsDir, now: d.clock(), staleAfter: d.staleAfter})
+	p, err := buildLimitsPlan(ctx, limitsPlanOptions{directory: d.directory, accountsDir: d.accountsDir, routerDir: d.routerDir, now: d.clock(), staleAfter: d.staleAfter})
 	if err != nil {
 		return nil, err
 	}
