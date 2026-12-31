@@ -370,3 +370,52 @@ read -r d`
 		t.Fatal("a program that answers nothing gave models")
 	}
 }
+
+func TestResumeLimitedBindsTheFailureToItsSession(t *testing.T) {
+	const session = "00000000-0000-4000-8000-000000000001"
+	for _, agent := range []string{"claude", "codex"} {
+		t.Run(agent, func(t *testing.T) {
+			dir := t.TempDir()
+			out := claudeLimited
+			if agent == "codex" {
+				out = strings.Replace(codexFailedCoded, `"t"`, `"`+session+`"`, 1)
+			}
+			cli := fakeCLI(t, `echo "$@" >> args
+cat > input
+echo '`+out+`'`)
+			newRunner := func(model string) *Headless {
+				target := filepath.Join(dir, "target")
+				if agent == "codex" {
+					return NewCodex(config.Codex{CLI: cli, Workdir: dir, Model: model, Sandbox: "workspace-write"}, target)
+				}
+				return NewClaude(config.Claude{CLI: cli, Workdir: dir, Model: model}, target)
+			}
+			first := newRunner("first")
+			ctx := context.Background()
+			if err := first.Send(ctx, "initial", adapter.ModeAuto); err != nil {
+				t.Fatal(err)
+			}
+			turn := waitPhase(t, first.dir, Finished).Record.StartedAt
+			if err := first.dir.SaveSession(session); err != nil {
+				t.Fatal(err)
+			}
+			second := newRunner("second")
+			yes := func() bool { return true }
+			if second.ResumeLimited(ctx, "wrong", "other", turn, yes) == nil || second.ResumeLimited(ctx, "wrong", session, turn.Add(time.Second), yes) == nil || second.ResumeLimited(ctx, "wrong", session, turn, func() bool { return false }) == nil {
+				t.Fatal("resumed without matching session, turn and permission")
+			}
+			if err := second.ResumeLimited(ctx, "continue", session, turn, yes); err != nil {
+				t.Fatal(err)
+			}
+			waitPhase(t, second.dir, Finished)
+			if second.ResumeLimited(ctx, "twice", session, turn, yes) == nil {
+				t.Fatal("used a failed turn twice")
+			}
+			b, err := os.ReadFile(filepath.Join(dir, "args"))
+			args := strings.Split(strings.TrimSpace(string(b)), "\n")
+			if err != nil || len(args) != 2 || !strings.Contains(args[1], session) || !strings.Contains(args[1], "resume") || !strings.Contains(args[1], "second") {
+				t.Fatalf("args %q %v", b, err)
+			}
+		})
+	}
+}

@@ -494,23 +494,23 @@ type notSpawned struct{ error }
 func (e notSpawned) Unwrap() error { return e.error }
 
 func (d Dir) start(argv []string, workdir, prompt string, env []string, acp string) (string, error) {
-	return d.startTurnGuarded(argv, workdir, prompt, env, acp, false, nil, "")
+	return d.startTurnGuarded(argv, workdir, prompt, env, acp, false, nil, "", nil)
 }
 
 func (d Dir) startWithKey(argv []string, workdir, prompt string, env []string, acp, key string) (string, error) {
-	return d.startTurnGuarded(argv, workdir, prompt, env, acp, false, nil, key)
+	return d.startTurnGuarded(argv, workdir, prompt, env, acp, false, nil, key, nil)
 }
 
 func (d Dir) StartWithPromptFile(argv []string, workdir, prompt string, env []string) error {
-	_, err := d.startTurnGuarded(argv, workdir, prompt, env, "", true, nil, "")
+	_, err := d.startTurnGuarded(argv, workdir, prompt, env, "", true, nil, "", nil)
 	return err
 }
 
 func (d Dir) startTurn(argv []string, workdir, prompt string, env []string, acp string, emptyStdin bool) (string, error) {
-	return d.startTurnGuarded(argv, workdir, prompt, env, acp, emptyStdin, nil, "")
+	return d.startTurnGuarded(argv, workdir, prompt, env, acp, emptyStdin, nil, "", nil)
 }
 
-func (d Dir) startTurnGuarded(argv []string, workdir, prompt string, env []string, acp string, emptyStdin bool, setup *lock.Lock, key string) (string, error) {
+func (d Dir) startTurnGuarded(argv []string, workdir, prompt string, env []string, acp string, emptyStdin bool, setup *lock.Lock, key string, allowed func() bool) (string, error) {
 	if setup != nil {
 		defer setup.Release()
 	}
@@ -566,6 +566,9 @@ func (d Dir) startTurnGuarded(argv []string, workdir, prompt string, env []strin
 		}
 	} else if !validStopID(key) {
 		return fail(errors.New("runner: invalid stop key"))
+	}
+	if allowed != nil && !allowed() {
+		return fail(errors.New("runner: lane resume no longer allowed"))
 	}
 	pid, err := spawn(argv, workdir, string(d), append(env, envTurnKey+"="+key), acp)
 	if err != nil {

@@ -578,3 +578,66 @@ func TestOnlyAnEnabledMoveStepChangesTheSpawnRecord(t *testing.T) {
 		})
 	}
 }
+
+func TestMoveStartsOnceAndChecksControlAtStart(t *testing.T) {
+	for _, result := range []string{"started", "unknown", "paused", "changed"} {
+		t.Run(result, func(t *testing.T) {
+			_, l, from, r, now := moveFixture(t)
+			calls, starts := 0, 0
+			enabled := true
+			resume := func(_ context.Context, p MovePlan, dir string, guard func() bool) error {
+				calls++
+				f, _, err := Load(dir)
+				if err != nil || f.Lanes[0].State != Unknown || len(f.Lanes[0].Moves) != 1 || f.Lanes[0].Moves[0].Started || p.Agent.Effort() != "medium" || p.Lane.SessionID != l.SessionID {
+					t.Fatalf("before start %+v %v", f, err)
+				}
+				if result == "paused" {
+					if err := control.Save(dir, control.File{Enabled: true, Paused: true}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				enabled = result != "changed"
+				if !guard() {
+					return ErrMoveHeld
+				}
+				starts++
+				if result == "unknown" {
+					return errors.New("outcome unknown")
+				}
+				return nil
+			}
+			attempt := func() (bool, error) {
+				return MoveAtLimit(context.Background(), l, from, r, config.LanesSame, now, 0, func() bool { return enabled }, resume)
+			}
+			charged, err := attempt()
+			if !charged || (err == nil) != (result == "started") {
+				t.Fatalf("charged %t err %v", charged, err)
+			}
+			restoreMoveFolder(t, r.StateDir)
+			enabled = true
+			if err := control.Save(r.StateDir, control.File{Enabled: true}); err != nil {
+				t.Fatal(err)
+			}
+			if charged, err := attempt(); charged || err == nil || calls != 1 {
+				t.Fatalf("retry: %t %v calls %d", charged, err, calls)
+			}
+			f, _, err := Load(r.StateDir)
+			if err != nil || SpawnedSince(f, now.Add(-24*time.Hour)) != 2 {
+				t.Fatalf("charges %+v %v", f, err)
+			}
+			got := f.Lanes[0]
+			if (starts == 1) != (result == "started" || result == "unknown") || got.Moves[0].Started != (result == "started") || (got.State == Unknown) != (result != "started") {
+				t.Fatalf("starts %d lane %+v", starts, got)
+			}
+			if result == "started" {
+				if err := MovesTold(r.StateDir, []MoveNotice{{ID: l.ID, Move: got.Moves[0]}}); err != nil {
+					t.Fatal(err)
+				}
+				f, _, err = Load(r.StateDir)
+				if err != nil || !f.Lanes[0].Moves[0].Told {
+					t.Fatalf("notice %+v %v", f, err)
+				}
+			}
+		})
+	}
+}

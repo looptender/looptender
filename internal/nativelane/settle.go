@@ -276,10 +276,18 @@ func Settle(ctx context.Context, stateDir string, resolve Resolver, now time.Tim
 	}
 	s := summarize(f)
 	if write {
-		s.Records = recordFinished(ctx, stateDir, f, now)
+		ready := File{}
+		for _, l := range f.Lanes {
+			if l.Limit == nil || l.AnnouncedAt != nil || l.NoticeAttempts > 0 {
+				ready.Lanes = append(ready.Lanes, l)
+			}
+		}
+		s.Records = recordFinished(ctx, stateDir, ready, now)
 	}
 	return s, nil
 }
+
+func (f File) Summary() Summary { return summarize(f) }
 
 func summarize(f File) Summary {
 	s := Summary{Exists: true}

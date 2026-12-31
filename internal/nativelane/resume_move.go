@@ -1,0 +1,104 @@
+package nativelane
+
+import (
+	"context"
+	"reflect"
+	"time"
+
+	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/decide"
+)
+
+const resumeMessage = "Your last turn stopped at a usage limit. Check what is already done, continue the same task, and write the handoff at the end."
+
+type ResumeTurn func(context.Context, MovePlan, string, func() bool) error
+
+func ResumeHeadless(ctx context.Context, plan MovePlan, dir string, allowed func() bool) error {
+	l := plan.Lane
+	if len(l.Moves) == 0 || l.State != Unknown || l.Moves[len(l.Moves)-1].Started {
+		return ErrMoveHeld
+	}
+	h, ok := runner.New(plan.Agent, TurnDir(dir, l.ID))
+	if !ok {
+		return ErrMoveHeld
+	}
+	return h.ResumeLimited(ctx, resumeMessage, l.SessionID, l.Moves[len(l.Moves)-1].Turn, allowed)
+}
+
+func MoveAtLimit(ctx context.Context, expected Lane, from config.Agent, to Request, setting string, now time.Time, moved int, allowed func() bool, resume ResumeTurn) (bool, error) {
+	if ctx.Err() != nil || allowed == nil || resume == nil || !allowed() {
+		return false, ErrMoveHeld
+	}
+	plan, err := ReserveMove(expected, from, to, setting, now, moved)
+	if err != nil {
+		return false, err
+	}
+	guard := func() bool {
+		if ctx.Err() != nil || !allowed() {
+			return false
+		}
+		f, _, err := Load(to.StateDir)
+		if err != nil || !f.Enabled || ActiveOrUnknown(f) > f.MaxActive || SpawnedSince(f, now.Add(-24*time.Hour)) > f.MaxPerDay {
+			return false
+		}
+		l, ok := f.Find(expected.ID)
+		if !ok || !reflect.DeepEqual(l, plan.Lane) {
+			return false
+		}
+		ctl, err := control.Load(to.StateDir)
+		return err == nil && decide.ControlAdmitsLanes(ctl.Gate())
+	}
+	if err := resume(ctx, plan, to.StateDir, guard); err != nil {
+		return true, err
+	}
+	err = update(to.StateDir, func(f *File) (bool, error) {
+		for i, l := range f.Lanes {
+			if reflect.DeepEqual(l, plan.Lane) {
+				f.Lanes[i].State = Running
+				f.Lanes[i].Moves[len(l.Moves)-1].Started = true
+				return true, nil
+			}
+		}
+		return false, ErrMoveHeld
+	})
+	return true, err
+}
+
+func MoveSettingsChanged(cfg *config.Config, l Lane) bool {
+	if l.MoveSettings == "" || l.Limit == nil {
+		return false
+	}
+	a, ok := RouteResolver(cfg)(l.Route)
+	if !ok {
+		return true
+	}
+	old, err := LaneAgentWith(a, l.Worktree, HandoffPath(cfg.Loop.StateDir, l.ID), l.ID, cfg.Loop.LanesOwnFoldersOnly)
+	return err != nil || moveSettings(old) != l.MoveSettings
+}
+
+type MoveNotice struct {
+	ID   string
+	Move Move
+}
+
+func MovesTold(dir string, notices []MoveNotice) error {
+	return update(dir, func(f *File) (bool, error) {
+		changed := false
+		for _, notice := range notices {
+			for i := range f.Lanes {
+				if f.Lanes[i].ID != notice.ID {
+					continue
+				}
+				for j, m := range f.Lanes[i].Moves {
+					if m.Started && !m.Told && m.Turn.Equal(notice.Move.Turn) {
+						f.Lanes[i].Moves[j].Told = true
+						changed = true
+					}
+				}
+			}
+		}
+		return changed, nil
+	})
+}

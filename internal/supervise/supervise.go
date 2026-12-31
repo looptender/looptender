@@ -1151,6 +1151,8 @@ func (t *tick) run() error {
 	if len(obs.AwaitingChildren) > 0 {
 		return t.childInput(a, gate, obs)
 	}
+	obs = t.moveNativeLanes(obs, target, decide.Decide(in), inWindow, nativelane.ResumeHeadless)
+	in.Obs = obs
 	t.moveLanes(a, agent, obs, decide.Decide(in), inWindow, summary)
 	unannounced = t.lanesNotInRecovery(unannounced)
 	t.childNoticeKept, t.childNoticeNew = kept, unannounced
@@ -2388,6 +2390,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		}
 		text = t.withLanesLine(d, text, usageCarried)
 		text, movedTold := t.lanesMovedText(d, text)
+		text, nativeTold := t.nativeMovesText(d, text)
 		text = t.carryMessages(text)
 		text.Text = reply.Compose(t.carried, text.Text)
 		err = t.send(a, text, mode, t.res.Target, string(d.Action))
@@ -2401,6 +2404,11 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		}
 		t.childNoticeSent(childErrors, err)
 		t.lanesMovedSent(movedTold, err)
+		if err == nil && len(nativeTold) > 0 {
+			if nativelane.MovesTold(loop.StateDir, nativeTold) != nil {
+				t.warn("a lane move notice could not be saved and may be repeated")
+			}
+		}
 		t.laneNoticeSent(laneIDs, err)
 		t.usageWarningSent(usageCarried, err)
 		t.res.LanesLine = t.lanes.carried && err == nil

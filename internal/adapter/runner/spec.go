@@ -438,6 +438,17 @@ func (h *Headless) waiting(r Reading) bool {
 }
 
 func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) error {
+	return h.sendTurn(ctx, prompt, mode, "", time.Time{}, nil)
+}
+
+func (h *Headless) ResumeLimited(ctx context.Context, prompt, session string, turn time.Time, allowed func() bool) error {
+	if allowed == nil || session == "" || turn.IsZero() {
+		return errors.New("runner: missing lane resume details")
+	}
+	return h.sendTurn(ctx, prompt, adapter.ModeAuto, session, turn, allowed)
+}
+
+func (h *Headless) sendTurn(ctx context.Context, prompt string, mode adapter.Mode, expected string, turn time.Time, allowed func() bool) error {
 	st, unread, err := h.status()
 	if err != nil {
 		return err
@@ -460,6 +471,16 @@ func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) e
 	if err != nil {
 		return err
 	}
+	if expected != "" {
+		current, err := h.dir.InspectSession()
+		if err != nil || current != expected || st.Phase != Finished || !st.Record.StartedAt.Equal(turn) || unread || reset || !st.ExitCodeKnown || st.Record.Abandoned || st.Incomplete {
+			return errors.New("runner: the lane turn or session changed")
+		}
+		reading, ok := readStoppedTurn(h.spec, st)
+		if !ok || reading.Completed || reading.Session != expected || reading.Class != decide.ErrRateLimit {
+			return errors.New("runner: no matching usage limit on the failed turn")
+		}
+	}
 	if st.Phase == Finished && !unread && !reset {
 		r, _ := readStoppedTurn(h.spec, st)
 		id, err := admitTurnIdentity(h.spec, h.dir, r)
@@ -474,7 +495,10 @@ func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) e
 	if err := admitSendIdentity(h.spec, st, sendIdentity{session: session, lost: lost, reset: reset}); err != nil {
 		return err
 	}
-	argv := h.Args()
+	if expected != "" && session != expected {
+		return errors.New("runner: lane session changed")
+	}
+	argv := h.spec.Argv(h.set, session, h.dir.path("prompt"))
 	if afterSessionCommit != nil {
 		afterSessionCommit()
 	}
@@ -496,7 +520,11 @@ func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) e
 		}
 		h.dir.noteCumulativeResume(session, key)
 	}
-	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, key)
+	var canStart func() bool
+	if expected != "" {
+		canStart = func() bool { return ctx.Err() == nil && allowed() }
+	}
+	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, key, canStart)
 	return err
 }
 
