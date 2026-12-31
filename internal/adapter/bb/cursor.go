@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -413,6 +414,7 @@ func (a *Adapter) scan(ctx context.Context) (Cursor, bool) {
 		aged.At = seenAt
 		c.Error = &aged
 	}
+	readBefore := c.LastSeq > 0
 	for pages := 0; pages < 10000; pages++ {
 		out, err := a.run(ctx, "", "thread", "log", a.cfg.Thread, "--json", "--after-seq", strconv.FormatInt(c.LastSeq, 10), "--limit", strconv.Itoa(pageSize))
 		if err != nil || ctx.Err() != nil {
@@ -420,11 +422,18 @@ func (a *Adapter) scan(ctx context.Context) (Cursor, bool) {
 		}
 		var events []event
 		if json.Unmarshal(out, &events) != nil {
+			a.checkLogFormat(out)
 			return c, false
+		}
+		if slices.ContainsFunc(events, func(e event) bool { return e.Seq == 0 || e.Type == "" }) {
+			a.checkLogFormat(out)
 		}
 		progressed := false
 		for _, e := range events {
 			if e.Seq > c.LastSeq {
+				if readBefore {
+					a.checkEventFormat(e)
+				}
 				c.apply(e, seenAt)
 				progressed = true
 			}

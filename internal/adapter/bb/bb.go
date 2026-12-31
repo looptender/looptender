@@ -43,6 +43,7 @@ type Adapter struct {
 	providerID     string
 	signalExits    int
 	execMu         sync.Mutex
+	shapes         []adapter.UnrecognizedShape
 }
 
 func (a *Adapter) CLIPath() string {
@@ -98,6 +99,7 @@ type showResponse struct {
 }
 
 func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
+	a.shapes = nil
 	unknown := decide.Observation{State: decide.Unknown}
 	out, err := a.showThread(ctx, a.cfg.Thread)
 	if code, ok := envelopeError(out); ok {
@@ -109,6 +111,7 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	if err != nil {
 		return unknown, fmt.Errorf("bb thread show: %w", err)
 	}
+	a.checkThreadFormat(out)
 	var resp showResponse
 	if err := json.Unmarshal(out, &resp); err != nil || resp.Thread == nil {
 		return unknown, errors.New("bb thread show: unexpected JSON")

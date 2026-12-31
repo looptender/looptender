@@ -30,7 +30,7 @@ var codexSpec = &Spec{
 		if o.Evidence.Source != "" {
 			o.Evidence.ExitCode = runnerEvidence(turn).ExitCode
 		}
-		return Reading{Session: o.ThreadID, Completed: o.Completed && !o.Failed && turn.ExitCode == 0, EndedNormally: !decide.Declined(o.Class), Class: o.Class, Unfamiliar: o.Unfamiliar, Evidence: o.Evidence, Usage: o.Usage, UnrecognizedShapes: o.UnrecognizedShapes}
+		return Reading{Session: o.ThreadID, Completed: o.Completed && !o.Failed && turn.ExitCode == 0, EndedNormally: !decide.Declined(o.Class), Class: o.Class, Unfamiliar: o.Unfamiliar, Evidence: o.Evidence, Usage: o.Usage, UnrecognizedShapes: append(o.UnrecognizedShapes, codexEndMissing(turn, o)...)}
 	},
 	Limits: &LimitLookup{
 		UsageSource: "codex_rate_limits_read",
@@ -81,16 +81,17 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 	out := CodexOutcome{Class: decide.ErrUnknown}
 	var turnCodes []string
 	seenShapes := make(map[adapter.UnrecognizedShape]struct{})
-	addShape := func(kind, key string) {
-		if key == "" {
-			return
-		}
-		s := adapter.UnrecognizedShape{Source: "codex_events", Kind: kind, Key: key}
+	add := func(s adapter.UnrecognizedShape) {
 		if _, dup := seenShapes[s]; dup {
 			return
 		}
 		seenShapes[s] = struct{}{}
 		out.UnrecognizedShapes = append(out.UnrecognizedShapes, s)
+	}
+	addShape := func(kind, key string) {
+		if key != "" {
+			add(adapter.UnrecognizedShape{Source: "codex_events", Kind: kind, Key: key})
+		}
 	}
 	sc := bufio.NewScanner(bytes.NewReader(stdout))
 	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
@@ -107,7 +108,11 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 			Status *int            `json:"status"`
 			Usage  json.RawMessage `json:"usage"`
 		}
-		if json.Unmarshal(sc.Bytes(), &e) != nil {
+		err := json.Unmarshal(sc.Bytes(), &e)
+		for _, s := range codexFormat(e.Type, sc.Bytes()) {
+			add(s)
+		}
+		if err != nil {
 			continue
 		}
 		switch e.Type {

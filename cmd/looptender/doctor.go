@@ -452,6 +452,7 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	doctorFailedChecks(&r, st, stateErr == nil)
 	doctorAgentPending(&r, cfg.Loop.StateDir, st.LastCheck)
+	doctorAppFormat(&r, cfg.Loop.StateDir, time.Now())
 	doctorUnreadWorktrees(&r, cfg.Loop)
 	doctorDaemonClaims(&r, st, stateErr == nil, d)
 	held := loopHeld(ctl, ctlErr != nil)

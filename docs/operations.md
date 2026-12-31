@@ -1086,6 +1086,23 @@ It is never asked after a refusal, a policy block, a restriction or a sign-in er
 - The version comes from the program's own `--version`, run only when an error is counted. No model is asked. A process, ACP, Sessionpipe or custom agent gets no version.
 - Nothing reads the record to decide anything. A damaged file is kept, shown as unreadable, and nothing is counted until it is moved away.
 
+#### When an app changes what it sends
+
+Looptender reads each app through named fields. At every check it compares the names and types of the fields it relies on with those the app sent, never the values:
+
+| App | What is compared |
+| --- | --- |
+| Claude Code | the result line: `subtype`, `is_error`, `session_id`, the error fields, `usage` and its token counts, `total_cost_usd`, `modelUsage` |
+| Codex | `thread.started`, `turn.completed` with its usage, `turn.failed` and `error`; an event name it does not know |
+| BB | the thread's status, provider and counts; in new log entries, provider errors, rate limits and how a turn ended |
+
+A required field that is gone, a field of another type, or a Codex event with an unknown name is kept in `format-changes.json` with the app's version. `doctor` warns, `status` lists it (`appFormat` in `--json`), and the menu, the panel and Studio list one `app_format` notice per app version, whatever the number of loops. The notice is not pushed unless a person turns its kind on. It goes away a week after the change was last seen.
+
+- **It changes no decision.** A check reads the app as before; what it cannot read stays `unknown`.
+- **No request of its own.** It uses what the check already read. The version comes from the program's own `--version`, at most once a day while a change lasts.
+- **A field that is only added is not reported**, because nothing Looptender reads has changed.
+- Older BB log entries, read when a loop is first checked, are not judged. ACP, Grok Build, Antigravity, Sessionpipe, process and custom agents are not compared.
+
 #### What `resume` starts over
 
 A check holds the loop for a person when a per-episode allowance is spent: the re-prompt cap (`error persisted after re-prompts`, or for [a turn stopped by its spending cap](#a-turn-stopped-by-its-spending-cap) `turns kept reaching their spending cap`), the nudge cap (`no progress after N nudges`), or the patience for a silent provider retry. An explicit `keepgoing resume` of that hold, from the command line or a registered client, is a person saying "try again". It clears the holds and starts a new error episode:

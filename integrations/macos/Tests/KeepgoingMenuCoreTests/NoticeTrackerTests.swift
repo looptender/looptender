@@ -85,6 +85,8 @@ final class NoticeTrackerTests: XCTestCase {
         XCTAssertEqual(NoticeKinds.all.first { $0.kind == "host" }?.label, "This computer's session or load", "host can be switched in the menu")
         XCTAssertNotNil(NoticeKinds.all.first { $0.kind == "model_step" }, "so can a model step, and it is quiet by default")
         XCTAssertFalse(NoticeSettings.isOn("model_step", nil))
+        XCTAssertNotNil(NoticeKinds.all.first { $0.kind == "app_format" })
+        XCTAssertFalse(NoticeSettings.isOn("app_format", nil))
         let shared = PanelNotify(kinds: ["needs_you": false, "disk": true])
         XCTAssertFalse(NoticeSettings.isOn("needs_you", shared))
         XCTAssertTrue(NoticeSettings.isOn("disk", shared))

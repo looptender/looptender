@@ -32,7 +32,7 @@ var claudeSpec = &Spec{
 		credSource := ParseClaudeCredentialSource(turn.Stdout)
 		r, ok := ParseClaudeResult(turn.Stdout)
 		if !ok {
-			return Reading{Class: decide.ErrUnknown, CredentialSource: credSource}
+			return Reading{Class: decide.ErrUnknown, CredentialSource: credSource, UnrecognizedShapes: claudeFormat(turn)}
 		}
 		stream := parseClaudeStreamError(turn.Stdout)
 		class := adapter.Prefer(r.Class(), stream.class)
@@ -52,7 +52,7 @@ var claudeSpec = &Spec{
 			t := stream.resetsAt.UTC()
 			resetsAt = &t
 		}
-		return Reading{Session: r.SessionID, Completed: completed, EndedNormally: r.endedNormally() && completed, Class: class, Unfamiliar: r.unfamiliar(ev.HTTPStatus, stream.unknownCode), ResetsAt: resetsAt, Evidence: ev, CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed), CapCrossedAtOnce: r.capCrossedAtOnce(), CredentialSource: credSource, UnrecognizedShapes: r.UnrecognizedShapes()}
+		return Reading{Session: r.SessionID, Completed: completed, EndedNormally: r.endedNormally() && completed, Class: class, Unfamiliar: r.unfamiliar(ev.HTTPStatus, stream.unknownCode), ResetsAt: resetsAt, Evidence: ev, CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed), CapCrossedAtOnce: r.capCrossedAtOnce(), CredentialSource: credSource, UnrecognizedShapes: append(r.UnrecognizedShapes(), claudeFormat(turn)...)}
 	},
 	ReadLedgerUsage: func(turn Status) *adapter.TurnUsage {
 		r, ok := ParseClaudeResult(turn.Stdout)

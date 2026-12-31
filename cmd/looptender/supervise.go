@@ -683,6 +683,7 @@ type statusOut struct {
 	ProbeHistory             *probeHistoryStatus        `json:"probeHistory,omitempty"`
 	UnrecognizedShapes       *unrecognizedShapesStatus  `json:"unrecognizedShapes,omitempty"`
 	UnknownErrors            *unknownErrorsStatus       `json:"unknownErrors,omitempty"`
+	AppFormat                *appFormatStatus           `json:"appFormat,omitempty"`
 	UsageMeasurement         usageMeasurement           `json:"usageMeasurement"`
 	Savings                  savingsStatus              `json:"savings"`
 	IdleSpacing              idleSpacingStatus          `json:"idleSpacing"`
@@ -1091,6 +1092,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printProbeHistory(w, out.ProbeHistory)
 		printUnrecognizedShapes(w, out.UnrecognizedShapes)
 		printUnknownErrors(w, out.UnknownErrors)
+		printAppFormat(w, out.AppFormat)
 		printSavings(w, out.Savings)
 		printUsageMeasurement(w, out.UsageMeasurement)
 	}
@@ -1757,6 +1759,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.UnrecognizedShapes = describeUnrecognizedShapes(shapes)
 	}
 	out.UnknownErrors = unknownErrorsOf(l.StateDir)
+	out.AppFormat = appFormatOf(l.StateDir, now)
 	if l.UsageCollection {
 		out.UsageMeasurement = automaticUsageMeasurement(cfg, now)
 	} else {
