@@ -2,8 +2,12 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
@@ -39,5 +43,40 @@ func TestNativeLaneReviewNamesCapsAndDisabledFailover(t *testing.T) {
 	cfg.Loop.Errors.FailoverOn = []string{"rate_limit"}
 	if s := nativeLimitReview(cfg); !strings.Contains(s, "five") || !strings.Contains(s, "once per lane") {
 		t.Error(s)
+	}
+}
+
+func TestNativeLaneUnknownMoveVisibleWithMovesOff(t *testing.T) {
+	cfg, err := config.Load(registryConfig(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.FallbackSet = nil
+	dir := cfg.Loop.StateDir
+	if err := nativelane.Enable(dir, 1, 2, "claude-code"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	l := nativelane.Lane{ID: "docs", Backend: nativelane.BackendHeadless, Adapter: "claude", SessionHome: nativelane.SessionHomeDefault, SessionID: "00000000-0000-4000-8000-000000000001", SpawnedAt: now.Add(-time.Hour), Route: "second", State: nativelane.Unknown, MoveSettings: strings.Repeat("a", 64), MoveLogin: strings.Repeat("b", 64), Moves: []nativelane.Move{{From: "first", To: "second", FromModel: "large", ToModel: "small", Turn: now.Add(-time.Minute), At: now, Effort: "medium"}}}
+	f := nativelane.File{Version: nativelane.VersionWithMoves, Lanes: []nativelane.Lane{l}}
+	b, err := json.Marshal(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, nativelane.RecordFile), b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var text bytes.Buffer
+	writeNativeMoveStatus(&text, cfg)
+	if !strings.Contains(text.String(), "docs") || !strings.Contains(text.String(), "start unknown, held without retry") {
+		t.Error(text.String())
+	}
+	out, err := readStatus(t.Context(), cfg, now, time.Minute, noDaemon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err = json.Marshal(out)
+	if err != nil || !bytes.Contains(b, []byte(`"unknownNativeLaneStarts":["docs"]`)) {
+		t.Error("missing unknown start from JSON", err)
 	}
 }

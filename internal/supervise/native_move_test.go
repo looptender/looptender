@@ -412,3 +412,34 @@ func TestNativeLaneWithoutPermissionStillReportsLoginLimit(t *testing.T) {
 		t.Fatal("ignored login-wide limit")
 	}
 }
+
+func TestNativeLanePendingStepMustStillFollowTheSource(t *testing.T) {
+	now := time.Now()
+	x := tick{now: now, fb: &config.Fallbacks{}, reg: &health.Registry{Candidates: map[string]*health.Entry{}}}
+	x.cfg = &config.Config{FallbackSet: x.fb}
+	x.ctl.Enabled = true
+	x.loop.Errors.FailoverOn = []string{"rate_limit"}
+	x.loop.Errors.MaxReprompts = 3
+	x.loop.SwitchBack.RetryEvery.Duration = time.Hour
+	for _, id := range []string{"first", "second"} {
+		x.fb.Candidates = append(x.fb.Candidates, config.Candidate{ID: id, Lanes: config.LanesSame, Agent: config.Agent{Adapter: "claude", Group: id, Claude: &config.Claude{Model: id}}})
+		x.reg.Record(id, probe.Result{OK: true, At: now})
+	}
+	lane := nativelane.Lane{Route: "first", PendingMove: &nativelane.PendingMove{To: "second"}}
+	check := func(want bool) {
+		t.Helper()
+		c, ok := x.nativeLaneStep(lane, "first", decide.Observation{State: decide.Idle}, nil)
+		if ok != want || ok && c.ID != "second" {
+			t.Fatalf("step %q ok %v want %v", c.ID, ok, want)
+		}
+	}
+	check(true)
+	steps := x.fb.Candidates
+	steps[1].Group = "first"
+	check(false)
+	steps[1].Group = "second"
+	steps[0], steps[1] = steps[1], steps[0]
+	check(false)
+	x.fb.Candidates = steps[:1]
+	check(false)
+}

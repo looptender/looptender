@@ -649,3 +649,44 @@ func TestMoveStartsOnceAndChecksControlAtStart(t *testing.T) {
 		})
 	}
 }
+
+func TestMoveRechecksTurnScopeAtStart(t *testing.T) {
+	for _, key := range []string{"five_hour", "seven_day_second", "seven_day_first"} {
+		_, l, from, r, now := moveFixture(t)
+		plan, err := ReserveMove(l, from, r, config.LanesSame, now, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(TurnDir(r.StateDir, l.ID), "stdout")
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := strings.Replace(string(b), `"status":"rejected"`, `"status":"rejected","rateLimitType":"`+key+`"`, 1)
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		plan.Agent.Claude.CLI = filepath.Join(t.TempDir(), "example")
+		called := false
+		err = ResumeHeadless(t.Context(), plan, r.StateDir, func() bool { called = true; return false })
+		if err == nil || called != (key == "seven_day_first") {
+			t.Errorf("%s reached start guard %t, %v", key, called, err)
+		}
+	}
+}
+
+func TestMoveRechecksResetAtStart(t *testing.T) {
+	_, l, a, r, now := moveFixture(t)
+	at := now
+	r.MoveClock = func() time.Time { return at }
+	_, err := MoveAtLimit(t.Context(), l, a, r, config.LanesSame, now, 0, func() bool { return true }, func(_ context.Context, _ MovePlan, _ string, guard func() bool) error {
+		at = *l.Limit.ResetsAt
+		if guard() {
+			t.Error("expired limit still permits a start")
+		}
+		return ErrMoveHeld
+	})
+	if !errors.Is(err, ErrMoveHeld) {
+		t.Fatal(err)
+	}
+}
