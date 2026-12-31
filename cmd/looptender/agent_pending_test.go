@@ -58,8 +58,20 @@ loop:
 	if text, p := status(); strings.Contains(text, "\npending:") || p != nil {
 		t.Fatalf("shown after one check: %+v\n%s", p, text)
 	}
-	for m := 5; m <= 175; m += 5 {
+	for m := 5; m <= 115; m += 5 {
 		tick(m)
+	}
+	if got := f.hooks.types(); got != "" {
+		t.Fatalf("reported before two hours: %q", got)
+	}
+	if text, _ := status(); strings.Contains(text, "no finished turn:") {
+		t.Fatalf("shown before two hours:\n%s", text)
+	}
+	for m := 120; m <= 175; m += 5 {
+		tick(m)
+	}
+	if text, _ := status(); !strings.Contains(text, "no finished turn: since "+start.Format(time.RFC3339)+" (2h55m at the last check)") {
+		t.Fatalf("status:\n%s", text)
 	}
 	since := start.Format(time.RFC3339)
 	text, p := status()
@@ -76,7 +88,7 @@ loop:
 	if out := doctor(); !strings.Contains(out, "supervisor.agent_pending") || !strings.Contains(out, "has read pending since "+since+", 3h at the last check") {
 		t.Fatalf("doctor:\n%s", out)
 	}
-	if got := f.hooks.types(); got != "" {
+	if got := f.hooks.types(); got != "keepgoing.error" {
 		t.Fatalf("reports %q", got)
 	}
 	if exists(resumed) {

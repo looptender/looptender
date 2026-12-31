@@ -53,7 +53,7 @@ func TestALongPendingAgentIsRecordedAndChangesNothing(t *testing.T) {
 	before, _ := control.Load(w.dir)
 	for i := 0; i <= 60; i++ {
 		res := tickAt(w, time.Duration(i)*5*time.Minute)
-		if res.Action != "none" || res.Reason != "session pending" || res.Outcome != "succeeded" || len(p.sent) != 0 || len(w.reports) != 0 {
+		if res.Action != "none" || res.Reason != "session pending" || res.Outcome != "succeeded" || len(p.sent) != 0 || len(w.reports) != len(quietReports(w)) || (len(w.reports) == 1) != (i >= 24) {
 			t.Fatalf("check %d: %+v, sent %v, reports %q", i, res, p.sent, w.reportTypes())
 		}
 		if i == 0 {

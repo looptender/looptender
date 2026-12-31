@@ -765,6 +765,7 @@ type statusOut struct {
 	ProviderRestriction      *providerRestrictionStatus `json:"providerRestriction,omitempty"`
 	AccountHold              *accountHoldStatus         `json:"accountHold,omitempty"`
 	AgentPending             *agentPendingOut           `json:"agentPending,omitempty"`
+	QuietLoop                *quietLoopOut              `json:"quietLoop,omitempty"`
 	GitProgress              *state.ProgressUnavailable `json:"gitProgress,omitempty"`
 	UnreadWorktrees          []unreadWorktreeOut        `json:"unreadWorktrees,omitempty"`
 	DiskSpace                diskSpaceStatus            `json:"diskSpace"`
@@ -1393,6 +1394,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		if p := out.AgentPending; p != nil {
 			fmt.Fprintf(w, "pending:   %s\n", p.line())
 		}
+		if q := out.QuietLoop; q != nil {
+			fmt.Fprintf(w, "no finished turn: %s\n", q.line())
+		}
 		if line := errorEvidenceLine(out.ErrorEvidence); c.ObservedState == string(decide.Error) && line != "" {
 			fmt.Fprintf(w, "error evidence: %s\n", line)
 		}
@@ -1924,6 +1928,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.ErrorEvidence = state.LoadErrorEvidence(l.StateDir, st.LastCheck.At)
 	}
 	out.AgentPending = agentPendingOf(l.StateDir, st.LastCheck)
+	out.QuietLoop = quietLoopOf(l.StateDir, loopHeld(ctl, out.controlUnreadable))
 	out.GitProgress = state.LoadProgressUnavailable(l.StateDir, st.CheckedAt)
 	out.UnreadWorktrees, _ = loadUnreadWorktrees(l.StateDir)
 	out.DiskSpace = describeDiskSpace(l.StateDir)
