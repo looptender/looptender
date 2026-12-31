@@ -1414,7 +1414,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			if out.Lanes.Enabled {
 				does = "keepgoing does not message them, and stops them only for stop --lanes; lane recovery is on and may ask BB to retry a failed turn (see lane recovery above)"
 			}
-			if out.LaneMoves != nil {
+			if out.LaneMoves != nil && out.LaneMoves.On {
 				does = strings.Replace(does, "does not retry or message them", "does not otherwise retry or message them", 1)
 				does = strings.Replace(does, "does not message them", "does not otherwise message them", 1)
 				does += "; a lane at a usage limit may be moved and told to continue (see lanes at a limit above)"

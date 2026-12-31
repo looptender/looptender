@@ -23,6 +23,7 @@ const (
 	maxLaneMoveBytes  = 128 << 10
 	maxLaneMoveTried  = 40
 	LaneTriedStepsFor = 24 * time.Hour
+	LaneShownFor      = 24 * time.Hour
 )
 
 var ErrLaneMoves = errors.New("lane moves unavailable")
@@ -49,6 +50,11 @@ type LaneMoves struct {
 	DayMoves int                  `json:"dayMoves,omitempty"`
 }
 
+type LaneOptions struct {
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
+}
+
 type LaneMove struct {
 	Phase      LaneMovePhase        `json:"phase,omitempty"`
 	Turn       decide.FailedTurn    `json:"turn,omitzero"`
@@ -63,6 +69,8 @@ type LaneMove struct {
 	Ceiling    string               `json:"ceiling,omitempty"`
 	Asked      string               `json:"asked,omitempty"`
 	Permission string               `json:"permission,omitempty"`
+	Shown      LaneOptions          `json:"shown,omitzero"`
+	Updating   bool                 `json:"updating,omitempty"`
 	Undos      int                  `json:"undos,omitempty"`
 	Left       string               `json:"left,omitempty"`
 	At         time.Time            `json:"at,omitzero"`
@@ -71,10 +79,20 @@ type LaneMove struct {
 	Tried      map[string]time.Time `json:"tried,omitempty"`
 	Stays      decide.LaneStay      `json:"stays,omitempty"`
 	LookedAt   time.Time            `json:"lookedAt,omitzero"`
+	WorkedAt   time.Time            `json:"workedAt,omitzero"`
+	GoneAt     time.Time            `json:"goneAt,omitzero"`
 }
 
 func (m LaneMove) Unsettled() bool {
 	return m.Phase == LaneMoveChanging || m.Phase == LaneMoveUndoing || m.Phase == LaneMoveSending
+}
+
+func (m LaneMove) ForPerson() bool {
+	return m.Phase == LaneMoveSending || m.Phase == LaneMoveUnknown || m.Phase == LaneMoveNotSetBack
+}
+
+func (m LaneMove) ShownToPerson(now time.Time) bool {
+	return m.ForPerson() && (m.WorkedAt.IsZero() || now.Sub(m.WorkedAt) < LaneShownFor) && (m.GoneAt.IsZero() || now.Sub(m.GoneAt) < LaneShownFor)
 }
 
 func (m LaneMove) valid() bool {
@@ -86,6 +104,9 @@ func (m LaneMove) valid() bool {
 	if m.Stays != "" && !m.Stays.Known() || (m.On == "") != (m.Was == "") || len(m.Tried) > maxLaneMoveTried || m.Undos < 0 || !m.ResetsAt.IsZero() && m.Phase == "" {
 		return false
 	}
+	if !m.WorkedAt.IsZero() && !m.ForPerson() {
+		return false
+	}
 	for step, at := range m.Tried {
 		if step == "" || at.IsZero() {
 			return false
@@ -93,12 +114,15 @@ func (m LaneMove) valid() bool {
 	}
 	switch m.Phase {
 	case "":
-		return m.Step == "" && m.From == "" && m.To == "" && m.At.IsZero() && m.Seq == 0 && m.Left == "" && m.Turn == (decide.FailedTurn{}) && !m.Told
+		return m.Step == "" && m.From == "" && m.To == "" && m.At.IsZero() && m.Seq == 0 && m.Left == "" && m.Turn == (decide.FailedTurn{}) && !m.Told && m.Shown == (LaneOptions{}) && !m.Updating
 	case LaneMoveChanging, LaneMoveUndoing, LaneMoveSending, LaneMoveMoved, LaneMoveFailed, LaneMoveNotSetBack, LaneMoveUnknown:
 	default:
 		return false
 	}
 	if (m.Phase == LaneMoveMoved || m.Phase == LaneMoveUnknown) && (m.On != m.To || m.Was != m.From) {
+		return false
+	}
+	if m.Shown.Model != m.From && m.Shown.Model != m.To || m.Shown.Effort == "" || m.Updating && m.Phase != LaneMoveChanging && m.Phase != LaneMoveUndoing {
 		return false
 	}
 	return m.Step != "" && m.From != "" && m.To != "" && !m.At.IsZero() && m.Seq > 0 && m.Turn.Known() && m.Provider != "" && m.Effort != "" && m.Ceiling != "" &&
@@ -111,6 +135,17 @@ func (f *LaneMoves) Unsettled() bool {
 	if f != nil {
 		for _, m := range f.Lanes {
 			if m.Unsettled() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (f *LaneMoves) ForPerson() bool {
+	if f != nil {
+		for _, m := range f.Lanes {
+			if m.ForPerson() {
 				return true
 			}
 		}

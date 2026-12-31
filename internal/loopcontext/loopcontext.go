@@ -413,7 +413,11 @@ func lanes(a *config.Agent, moves bool) LanePolicy {
 	}
 	if bb.RetryErroredLanes() {
 		lp.RetryErrored, lp.MaxPerCheck, lp.MaxPerEpisode = true, bb.LanesPerCheck(), bb.LanesPerEpisode()
-		lp.Text = append(lp.Text, fmt.Sprintf("Lane recovery is on (bb.children.retry_errored): looptender may ask BB to retry a lane's failed turn by reference, at most %d per check and %d per episode, and sends no text with it.", lp.MaxPerCheck, lp.MaxPerEpisode))
+		text := "never sends a lane any text"
+		if moves {
+			text = "sends no text with it"
+		}
+		lp.Text = append(lp.Text, fmt.Sprintf("Lane recovery is on (bb.children.retry_errored): looptender may ask BB to retry a lane's failed turn by reference, at most %d per check and %d per episode, and %s.", lp.MaxPerCheck, lp.MaxPerEpisode, text))
 	} else {
 		lp.Text = append(lp.Text, laneRetryOff)
 	}

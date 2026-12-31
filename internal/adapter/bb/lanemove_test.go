@@ -114,3 +114,49 @@ func TestAParkedLaneIsReadWithTheTurnThatFailed(t *testing.T) {
 		t.Errorf("a missing count was read as none: %+v %v", p, err)
 	}
 }
+
+func TestALaneIsReadAgainWithoutItsLog(t *testing.T) {
+	const counts = `,"queuedMessageCount":0,"activeBackgroundAgentCount":0,"providerId":"claude-code","failedTurn":{"turnRequestId":"creq_one"}`
+	show := func(status, counts string) string {
+		return strings.TrimSuffix(laneShow(status, counts), "}") + `,"executionOptions":{"model":"example-large","reasoningLevel":"medium","permissionMode":"accept-edits"}}`
+	}
+	start := now.Add(-20 * time.Minute)
+	log := []string{`{"type":"client/turn/requested","data":{"requestId":"creq_one","execution":{"model":"example-large","reasoningLevel":"medium"}}}`, turnStarted, providerError("rate-limit", 429, "rate_limit_event", false), turnFailed}
+	for i, e := range log {
+		log[i] = at(e, start.Add(time.Duration(i)*time.Second))
+	}
+	for name, c := range map[string]struct {
+		edit func(*laneWorld)
+		want decide.LaneStay
+	}{
+		"nothing changed":     {func(*laneWorld) {}, ""},
+		"a message is queued": {func(w *laneWorld) { w.show = show("error", strings.Replace(counts, `Count":0`, `Count":1`, 1)) }, decide.LaneStayQueued},
+		"it works again":      {func(w *laneWorld) { w.show = show("active", counts) }, decide.LaneStayNotAtLimit},
+		"another turn failed": {func(w *laneWorld) { w.show = show("error", strings.Replace(counts, "creq_one", "creq_two", 1)) }, decide.LaneStayTurnUnread},
+		"it asks a person": {func(w *laneWorld) {
+			w.interactions = fmt.Sprintf(`[{"threadId":%q,"status":"pending"}]`, laneID)
+		}, decide.LaneStayPerson},
+		"questions unread": {func(w *laneWorld) { w.interactions = `{` }, decide.LaneStayUnread},
+		"another parent":   {func(w *laneWorld) { w.show = strings.Replace(w.show, laneParent, "thr_other", 1) }, decide.LaneStayUnread},
+		"no answer":        {func(w *laneWorld) { w.show = `{` }, decide.LaneStayUnread},
+		"a missing count": {func(w *laneWorld) {
+			w.show = show("error", strings.Replace(counts, `"activeBackgroundAgentCount":0,`, "", 1))
+		}, decide.LaneStayUnread},
+	} {
+		a, w := newLane(t)
+		w.show, w.log = show("error", counts), "["+strings.Join(log, ",")+"]"
+		p, err := a.ParkedLane(context.Background(), laneID)
+		if why := decide.LaneParked(p, "claude-code"); err != nil || why != "" {
+			t.Fatalf("%s: %q %v %+v", name, why, err, p)
+		}
+		c.edit(w)
+		w.calls = nil
+		again := a.LaneNow(context.Background(), laneID, p)
+		if why := decide.LaneParked(again, "claude-code"); why != c.want {
+			t.Errorf("%s: %q, want %q", name, why, c.want)
+		}
+		if n := len(w.calls); n != 2 || !strings.HasPrefix(w.calls[1], "thread show") {
+			t.Errorf("%s: asked %q", name, w.calls)
+		}
+	}
+}

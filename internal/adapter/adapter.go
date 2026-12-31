@@ -91,6 +91,7 @@ type LaneSession interface {
 
 type LaneMover interface {
 	ParkedLane(ctx context.Context, id string) (decide.ParkedLane, error)
+	LaneNow(ctx context.Context, id string, last decide.ParkedLane) decide.ParkedLane
 	SessionLimits() []decide.BlockedLimit
 	LaneSession(id string) (LaneSession, bool)
 }

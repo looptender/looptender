@@ -138,3 +138,31 @@ func TestALaneMoveNeverRaisesTheEffort(t *testing.T) {
 		}
 	}
 }
+
+func TestASavedLaneStepStandsOnlyWhereAFreshChoiceCouldTakeIt(t *testing.T) {
+	step := func(id, group string) LaneStep {
+		return LaneStep{ID: id, Model: "example-" + id, Group: group, MovesLanes: true, Ready: true}
+	}
+	a, b, c := step("a", "a"), step("b", "b"), step("c", "c")
+	off, unready, same := c, c, c
+	off.MovesLanes, unready.Ready, same.Group = false, false, "b"
+	for name, x := range map[string]struct {
+		steps []LaneStep
+		spent SpentModels
+		want  bool
+	}{
+		"below the lane's own":       {[]LaneStep{a, b, c}, SpentModels{}, true},
+		"with a ready step between":  {[]LaneStep{a, b, step("d", "d"), c}, SpentModels{}, true},
+		"above the lane's own":       {[]LaneStep{a, c, b}, SpentModels{}, false},
+		"the lane's own is gone":     {[]LaneStep{a, c}, SpentModels{}, false},
+		"the step is gone":           {[]LaneStep{a, b}, SpentModels{}, false},
+		"in the group of its own":    {[]LaneStep{a, b, same}, SpentModels{}, false},
+		"it does not move lanes now": {[]LaneStep{a, b, off}, SpentModels{}, false},
+		"it is not ready":            {[]LaneStep{a, b, unready}, SpentModels{}, false},
+		"the whole login is spent":   {[]LaneStep{a, b, c}, SpentModels{All: true}, false},
+	} {
+		if s, ok := LaneStepStands(x.steps, "example-b", "c", x.spent); ok != x.want || ok && s.ID != "c" {
+			t.Errorf("%s: %+v %v", name, s, ok)
+		}
+	}
+}
