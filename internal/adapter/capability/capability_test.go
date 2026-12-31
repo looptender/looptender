@@ -396,6 +396,7 @@ var turns = map[string][]struct {
 	"claude": {
 		{`{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","session_id":"00000000-0000-4000-8000-0000000000aa"}`, "0"},
 		{`{"type":"result","subtype":"error_during_execution","is_error":true,"api_error_status":429,"terminal_reason":"rate_limit"}`, "1"},
+		{`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"seven_day_sonnet"}}` + "\n" + `{"type":"result","session_id":"00000000-0000-4000-8000-0000000000aa","subtype":"success","is_error":true,"api_error_status":429,"api_error":"usage_limit_reached"}`, "1"},
 		{`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1900000000}}` + "\n" + `{"type":"result","subtype":"error_during_execution","is_error":true,"api_error_status":429,"terminal_reason":"rate_limit"}`, "1"},
 		{`{"type":"result","subtype":"error_during_execution","is_error":true}`, "1"},
 		{`fictional text`, "1"},
@@ -412,7 +413,7 @@ func TestPortedAgentsSetExactlyTheirInputs(t *testing.T) {
 	lookup := runner.ReadCodexLimits
 	defer func() { runner.ReadCodexLimits = lookup }()
 	runner.ReadCodexLimits = func(context.Context, string, []string) (runner.CodexLimits, error) {
-		return runner.CodexLimits{Blocked: true, ResetsAt: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}, nil
+		return runner.CodexLimits{Blocked: true, Windows: []runner.LimitWindow{{Name: "seven_day", UsedPercent: 100}}, ResetsAt: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}, nil
 	}
 	settings := map[string]config.Agent{
 		"claude": {Adapter: "claude", Claude: &config.Claude{CLI: "absent"}},
@@ -438,14 +439,16 @@ func TestPortedAgentsSetExactlyTheirInputs(t *testing.T) {
 			if !ok {
 				t.Fatalf("%s: no runner", spec.Name)
 			}
-			obs, err := h.Observe(t.Context())
-			if err != nil {
-				t.Fatalf("%s: %v", spec.Name, err)
-			}
-			v := reflect.ValueOf(obs)
-			for i := 0; i < v.NumField(); i++ {
-				if !v.Field(i).IsZero() {
-					set[v.Type().Field(i).Name] = true
+			for _, read := range []func(context.Context) (decide.Observation, error){h.Observe, h.ObserveForLaneMoves} {
+				obs, err := read(t.Context())
+				if err != nil {
+					t.Fatalf("%s: %v", spec.Name, err)
+				}
+				v := reflect.ValueOf(obs)
+				for i := 0; i < v.NumField(); i++ {
+					if !v.Field(i).IsZero() {
+						set[v.Type().Field(i).Name] = true
+					}
 				}
 			}
 		}
