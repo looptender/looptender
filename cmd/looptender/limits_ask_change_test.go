@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -51,7 +52,7 @@ func TestAskChangesTheListEachCoordinatorHas(t *testing.T) {
 		t.Fatalf("a whole new list = %+v", p)
 	}
 	w.conv = ""
-	if a := w.says(t, "add haiku 5.5 low as the last step for example-api", strings.Replace(haikuLast, "add_last", "replace", 1)); a.Setup != nil {
+	if a := w.says(t, "add haiku 5.5 low as the last step for example-api", strings.Replace(haikuLast, "add_last", "replace", 1)); a.Setup == nil || a.Setup.Op != ask.SetupAddLast || !slices.Equal(a.Setup.Guessed, []string{ask.SetupAboutOp}) || !strings.HasPrefix(a.Setup.Note, "I took this as adding to the list") {
 		t.Fatalf("one added step replaced the list: %+v", a.Setup)
 	}
 	w.conv = ""
@@ -107,7 +108,7 @@ func TestAskSaysWhoIsOnTheDefaultList(t *testing.T) {
 	if a.Setup == nil || !strings.Contains(a.Setup.Note, "It becomes Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium, then Haiku 5.5 low.") {
 		t.Fatalf("answer = %+v %+v", a.Parts, a.Setup)
 	}
-	if p := limitsMustReview(t, w.setup(limitsAskRequest(t, a.Setup), "claude", "codex")).preview(); p.Default.After != "Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium, then Haiku 5.5 low" {
+	if p := limitsMustReview(t, w.setup(limitsAskRequest(t, a.Setup), "claude", "codex")).preview(); p.Default.After != "Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium, then Haiku 5.5 low in a session of its own, then Haiku 5.5 low in the same conversation" {
 		t.Fatalf("review = %+v", p.Default)
 	}
 	both := newLimitsAskWorld(t, "claude", "codex")
@@ -123,16 +124,14 @@ func TestAskSaysWhoIsOnTheDefaultList(t *testing.T) {
 	}
 }
 
-func TestAskKeepsTheTicksAPersonChanged(t *testing.T) {
-	w := newLimitsAskWorld(t, "claude", "codex")
-	w.add(t, limitsTestLoop{name: "example-api", agent: limitsTestClaudeHeadless, control: limitsOn()})
-	w.add(t, limitsTestLoop{name: "example-site", agent: limitsTestClaudeHeadless, control: limitsOn()})
-	form := `{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[{"model":"opus 5.6","effort":"low"}]}`
-	if ticked, _, _ := limitsAskPicks(w.says(t, "active ones go to opus 5.6 low", form).Setup); len(ticked) != 2 {
-		t.Fatalf("ticked = %q", ticked)
+func (w *limitsAskWorld) saysTicked(t *testing.T, question, rerun, form string, ticked ...string) *ask.Answer {
+	t.Helper()
+	w.stub.text = `{"parts":[],"cites":[],"setup":` + form + `}`
+	keys := []string{}
+	for _, name := range ticked {
+		keys = append(keys, w.key(name))
 	}
-	w.stub.text = `{"parts":[],"cites":[],"setup":` + strings.Replace(form, "low", "high", 1) + `}`
-	conv, _, err := w.svc.AskTicked("make it high", w.conv, "", []string{w.key("example-site")})
+	conv, _, err := w.svc.AskTicked(question, w.conv, rerun, keys)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,10 +140,67 @@ func TestAskKeepsTheTicksAPersonChanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := c.Exchanges[len(c.Exchanges)-1].Answer
-	if ticked, _, _ := limitsAskPicks(a.Setup); !slices.Equal(ticked, []string{"example-site"}) {
-		t.Fatalf("ticked = %q", ticked)
+	return c.Exchanges[len(c.Exchanges)-1].Answer
+}
+
+func limitsAskThree(t *testing.T) *limitsAskWorld {
+	w := newLimitsAskWorld(t, "claude", "codex")
+	for _, name := range []string{"example-api", "example-docs", "example-site"} {
+		w.add(t, limitsTestLoop{name: name, agent: limitsTestClaudeHeadless, control: limitsOn()})
 	}
+	return w
+}
+
+func limitsAskTicks(t *testing.T, a *ask.Answer, want ...string) {
+	t.Helper()
+	if a == nil || a.Setup == nil || a.Setup.Question != nil {
+		t.Fatalf("answer = %+v", a)
+	}
+	ticked, _, _ := limitsAskPicks(a.Setup)
+	if slices.Sort(ticked); !slices.Equal(ticked, want) {
+		t.Fatalf("ticked = %q, want %q", ticked, want)
+	}
+}
+
+func TestAskKeepsTheTicksAPersonChanged(t *testing.T) {
+	const form = `{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[{"model":"opus 5.6","effort":"low"}]}`
+	without := func(name string) string {
+		return strings.Replace(form, `"active"`, `"active","except":["`+name+`"]`, 1)
+	}
+	w := limitsAskThree(t)
+	limitsAskTicks(t, w.says(t, "active ones go to opus 5.6 low", form), "example-api", "example-docs", "example-site")
+	limitsAskTicks(t, w.saysTicked(t, "make it high", "", strings.Replace(form, "low", "high", 1), "example-site"), "example-site")
+	limitsAskTicks(t, w.saysTicked(t, "leave example-api out", "", without("example-api"), "example-api", "example-docs"), "example-docs")
+	limitsAskTicks(t, w.saysTicked(t, "put example-api back", "", form, "example-docs"), "example-api", "example-docs")
+	limitsAskTicks(t, w.saysTicked(t, "leave example-docs out", "", form, "example-api", "example-docs"), "example-api")
+}
+
+func TestAskTakesNoTicksFromAnotherRequest(t *testing.T) {
+	named := func(name, model string) string {
+		return `{"setup":"fallbacks","coordinators":{"which":"named","names":["` + name + `"]},"steps":[{"model":"` + model + `"}]}`
+	}
+	w := limitsAskThree(t)
+	limitsAskTicks(t, w.says(t, "example-api goes to opus 5.6", named("example-api", "opus 5.6")), "example-api")
+	if a := w.saysTicked(t, "example-site goes to opus", "", named("example-site", "opus"), "example-api"); a.Setup == nil || a.Setup.Question == nil {
+		t.Fatalf("no question: %+v", a)
+	}
+	limitsAskTicks(t, w.saysTicked(t, "Opus 5.6", "", named("example-site", "Opus 5.6"), "example-api"), "example-site")
+}
+
+func TestAskALargerModelKeepsThePersonsTicks(t *testing.T) {
+	w := limitsAskThree(t)
+	cfg := ask.DefaultConfig()
+	cfg.Routes = []ask.Route{{Account: "acct-example", Model: "claude-haiku-5-5", Effort: "low"}, {Account: "acct-example", Model: "claude-sonnet-5-5", Effort: "low"}}
+	if err := ask.SaveConfig(filepath.Join(w.root, "ask"), cfg, w.now); err != nil {
+		t.Fatal(err)
+	}
+	const form = `{"setup":"fallbacks","coordinators":{"which":"active","except":["example-docs"]},"steps":[{"model":"opus 5.6"}]}`
+	limitsAskTicks(t, w.says(t, "active ones except example-docs go to opus 5.6", form), "example-api", "example-site")
+	c, err := w.svc.Conversation(w.conv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limitsAskTicks(t, w.saysTicked(t, "", c.Exchanges[0].ID, form, "example-site"), "example-site")
 }
 
 func TestAskNeverGivesAStepMoreThanTheListItReplaces(t *testing.T) {

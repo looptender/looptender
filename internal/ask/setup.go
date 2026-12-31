@@ -1,13 +1,10 @@
 package ask
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"reflect"
 	"slices"
 	"strings"
 	"unicode"
@@ -34,12 +31,13 @@ const (
 	SetupAboutCoordinator = "coordinator"
 	SetupAboutModel       = "model"
 	SetupAboutEffort      = "effort"
+	SetupAboutOp          = "op"
+	SetupAboutLanes       = "lanes"
 
 	setupMostSteps = 16
 	setupMostNames = 32
 	setupMostText  = 200
 
-	setupDropped     = "Nothing was set up, because I could not match all of it to what you typed. Say which coordinators and which models, in order, such as “active coordinators: Opus medium, then Codex medium”."
 	setupNotHere     = "Fallbacks cannot be set from an answer here. Use looptender limits set in a terminal."
 	setupUnavailable = "Nothing was set up, because the coordinators or their fallbacks could not be read now. Try again in a moment."
 	setupUnderstood  = "This is what I understood. Nothing changes until you review and save it."
@@ -55,8 +53,15 @@ type SetupForm struct {
 	Lanes        *SetupLanes `json:"lanes,omitempty"`
 	Also         []string    `json:"also,omitempty"`
 
-	Ticked []string `json:"-"`
-	Added  bool     `json:"-"`
+	Ticked  []string `json:"-"`
+	Untick  []string `json:"-"`
+	Tick    []string `json:"-"`
+	Added   bool     `json:"-"`
+	LeftOut bool     `json:"-"`
+	Unclear bool     `json:"-"`
+	AskOp   bool     `json:"-"`
+	Guessed []string `json:"-"`
+	Words   []string `json:"-"`
 }
 
 type SetupWho struct {
@@ -71,6 +76,7 @@ type SetupStep struct {
 	Effort   string `json:"effort,omitempty"`
 
 	Beside []string `json:"-"`
+	Unsaid bool     `json:"-"`
 }
 
 type SetupLanes struct {
@@ -79,6 +85,7 @@ type SetupLanes struct {
 	Effort string `json:"effort,omitempty"`
 
 	Beside []string `json:"-"`
+	Unsaid bool     `json:"-"`
 }
 
 type Setup struct {
@@ -92,6 +99,7 @@ type Setup struct {
 	Change     json.RawMessage `json:"change,omitempty"`
 
 	Note     string         `json:"note,omitempty"`
+	Guessed  []string       `json:"guessed,omitempty"`
 	Question *SetupQuestion `json:"question,omitempty"`
 	Form     SetupForm      `json:"form"`
 }
@@ -196,7 +204,13 @@ var setupEfforts = map[string]string{
 	"ultra": "ultra", "persistent": "persistent",
 }
 
-func SetupEffort(text string) string { return setupEfforts[strings.Join(SetupWords(text), " ")] }
+func SetupEffort(text string) string {
+	words := SetupWords(text)
+	if level := setupEfforts[strings.Join(words, " ")]; level != "" || len(words) != 1 {
+		return level
+	}
+	return setupCloseEffort(words[0])
+}
 
 var setupProviders = map[string]string{
 	"claude": "claude-code", "claude code": "claude-code", "anthropic": "claude-code",
@@ -220,6 +234,7 @@ type setupTalk struct {
 	typed  [][]string
 	named  [][]string
 	last   *SetupForm
+	shown  *SetupForm
 	asked  *SetupQuestion
 	models [][]string
 }
@@ -247,6 +262,7 @@ func setupTalkOf(c Conversation, question string) setupTalk {
 		t.last = &form
 		q := e.Answer.Setup.Question
 		if q == nil {
+			t.shown = &form
 			continue
 		}
 		t.asked = q
@@ -322,11 +338,15 @@ func (t setupTalk) provider(text string) bool {
 	return false
 }
 
-func (t setupTalk) everything() bool {
-	if t.last != nil && t.last.Coordinators.Which == SetupAll {
-		return true
+func (t setupTalk) latest() []string {
+	if len(t.typed) == 0 {
+		return nil
 	}
-	return slices.ContainsFunc(t.typed, setupMeansEverything)
+	return t.typed[len(t.typed)-1]
+}
+
+func (t setupTalk) everything() bool {
+	return t.last != nil && t.last.Coordinators.Which == SetupAll || setupMeansEverything(t.latest())
 }
 
 func setupMeansEverything(words []string) bool {
@@ -350,100 +370,142 @@ func setupMeansEverything(words []string) bool {
 	return false
 }
 
-func readSetupForm(raw json.RawMessage, talk setupTalk) (SetupForm, bool) {
+func readSetupForm(raw json.RawMessage, talk setupTalk) (SetupForm, string) {
 	var f SetupForm
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if d.Decode(&f) != nil || d.Decode(new(any)) != io.EOF || !setupShape(f) {
-		return SetupForm{}, false
+	if json.Unmarshal(raw, &f) != nil || f.Setup != SetupFallbacks {
+		return SetupForm{}, setupUnread("what to change")
 	}
-	if f.Op == "" {
-		f.Op = SetupReplace
+	f.Guessed, f.Words = nil, talk.latest()
+	if problem := f.fit(); problem != "" {
+		return SetupForm{}, problem
 	}
-	if !talk.who(&f.Coordinators) || !talk.op(f) || f.Op != SetupRemove && talk.leavesOut(f.Coordinators) {
-		return SetupForm{}, false
+	if !talk.namesAModel(f) {
+		return SetupForm{}, setupUnread("which model to go to")
 	}
-	for _, name := range setupNamesOf(f) {
-		if !talk.name(name) {
-			return SetupForm{}, false
-		}
-	}
+	talk.who(&f)
+	talk.op(&f)
 	if f.Now != "" && !talk.model(f.Now) {
-		return SetupForm{}, false
+		f.Now = ""
 	}
 	used := []string{}
 	for _, text := range setupModelsOf(f) {
 		used = append(used, SetupWords(text)...)
 	}
-	steps := []*SetupStep{}
 	for i := range f.Steps {
-		steps = append(steps, &f.Steps[i])
+		step := &f.Steps[i]
+		talk.step(step, used)
+		level, guessed := talk.effortFor(step.Effort, step.Model, false)
+		if step.Effort = level; guessed {
+			f.guess(SetupAboutEffort)
+		}
 	}
 	if f.Before != nil {
-		steps = append(steps, f.Before)
+		talk.step(f.Before, used)
 	}
-	for _, s := range steps {
-		if s.Model != "" && !talk.model(s.Model) || s.Effort != "" && !talk.effortFor(s.Effort, s.Model, false) {
-			return SetupForm{}, false
-		}
-		if s.Provider != "" && !talk.provider(s.Provider) {
-			s.Provider = ""
-		}
-		if s.Model+s.Provider == "" {
-			return SetupForm{}, false
-		}
-		s.Model, s.Beside = talk.whole(s.Model, used)
-	}
+	talk.lanes(&f)
 	if l := f.Lanes; l != nil {
-		if l.Model != "" && !talk.model(l.Model) || l.Effort != "" && !talk.effortFor(l.Effort, l.Model, true) {
-			return SetupForm{}, false
+		if l.Unsaid = l.Model != "" && !talk.model(l.Model); !l.Unsaid {
+			l.Model, l.Beside = talk.whole(l.Model, used)
 		}
-		l.Model, l.Beside = talk.whole(l.Model, used)
+		level, guessed := talk.effortFor(l.Effort, l.Model, true)
+		if l.Effort = level; guessed {
+			f.guess(SetupAboutLanes)
+		}
+		if l.Which == SetupLanesOwn && l.Model+l.Effort == "" {
+			l.Which = SetupLanesSame
+		}
 	}
-	f.Added = talk.latest(setupAddWords)
-	if talk.last != nil && reflect.DeepEqual(talk.last.Coordinators, f.Coordinators) {
-		f.Ticked = talk.ticked
+	f.Added = setupAny(talk.latest(), setupAddWords)
+	if slices.Contains(talk.latest(), "permission") && !slices.Contains(f.Also, "permission") {
+		f.Also = append(f.Also, "permission")
 	}
-	return f, true
+	talk.keepTicks(&f)
+	return f, ""
 }
 
-func setupShape(f SetupForm) bool {
-	who := f.Coordinators
-	if f.Setup != SetupFallbacks || !slices.Contains([]string{SetupActive, SetupAll, SetupNamed, SetupNew}, who.Which) {
-		return false
+func setupUnread(part string) string {
+	return "Nothing was set up, because I could not read " + part + " from your words. This works: “active coordinators: Opus medium, then Codex medium”."
+}
+
+func (f *SetupForm) guess(about string) {
+	if !slices.Contains(f.Guessed, about) {
+		f.Guessed = append(f.Guessed, about)
 	}
-	if (who.Which == SetupNamed) != (len(who.Names) > 0) || who.Which == SetupNew && len(who.Except) > 0 || len(setupNamesOf(f)) > setupMostNames {
-		return false
+}
+
+func (f *SetupForm) fit() string {
+	who := &f.Coordinators
+	switch {
+	case len(who.Names) > 0 && who.Which != SetupNamed:
+		who.Which = SetupNamed
+		f.guess(SetupAboutCoordinator)
+	case who.Which == SetupNamed && len(who.Names) == 0, !slices.Contains([]string{SetupActive, SetupAll, SetupNamed, SetupNew}, who.Which):
+		who.Which = SetupActive
+		f.guess(SetupAboutCoordinator)
 	}
-	if !slices.Contains([]string{"", SetupReplace, SetupAddFirst, SetupAddLast, SetupAddBefore, SetupRemove}, f.Op) || (f.Op == SetupAddBefore) != (f.Before != nil) || f.Op == SetupRemove && f.Lanes != nil {
-		return false
+	if who.Which == SetupNew {
+		who.Except = nil
 	}
-	if f.Before != nil && f.Before.Effort != "" || slices.ContainsFunc(f.Steps, func(s SetupStep) bool { return len(SetupWords(s.Model)) == 0 || f.Op == SetupRemove && s.Effort != "" }) {
-		return false
+	if !slices.Contains([]string{SetupReplace, SetupAddFirst, SetupAddLast, SetupAddBefore, SetupRemove}, f.Op) {
+		if f.Op != "" {
+			f.guess(SetupAboutOp)
+		}
+		f.Op = SetupReplace
 	}
-	if len(f.Steps) == 0 || len(f.Steps) > setupMostSteps || len(f.Also) > len(setupAlso) {
-		return false
+	if f.Before != nil {
+		f.Before.Effort = ""
 	}
-	for _, code := range f.Also {
-		if setupAlso[code] == "" {
-			return false
+	for i := range f.Steps {
+		if s := &f.Steps[i]; len(SetupWords(s.Model)) == 0 {
+			s.Model = s.Provider
 		}
 	}
-	texts := slices.Concat(setupNamesOf(f), setupModelsOf(f))
+	if slices.ContainsFunc(f.Steps, func(s SetupStep) bool { return len(SetupWords(s.Model)) == 0 }) || len(f.Steps) == 0 {
+		return setupUnread("which model to go to")
+	}
+	if len(f.Steps) > setupMostSteps {
+		return fmt.Sprintf("Nothing was set up, because a list can have at most %d steps. This works: “active coordinators: Opus medium, then Codex medium”.", setupMostSteps)
+	}
+	if len(setupNamesOf(*f)) > setupMostNames {
+		return fmt.Sprintf("Nothing was set up, because at most %d coordinators can be named at once. “Active coordinators” means all that are working.", setupMostNames)
+	}
+	f.Also = slices.DeleteFunc(slices.Clone(f.Also), func(code string) bool { return setupAlso[code] == "" })
+	slices.Sort(f.Also)
+	f.Also = slices.Compact(f.Also)
+	if l := f.Lanes; l != nil {
+		switch own := l.Model != "" || l.Effort != ""; {
+		case own && l.Which != SetupLanesOwn:
+			l.Which = SetupLanesOwn
+			f.guess(SetupAboutLanes)
+		case !own && l.Which != SetupLanesSame && l.Which != SetupLanesKeep:
+			l.Which = SetupLanesSame
+			f.guess(SetupAboutLanes)
+		}
+	}
+	texts := slices.Concat(setupNamesOf(*f), setupModelsOf(*f))
 	for _, s := range f.Steps {
 		texts = append(texts, s.Provider, s.Effort)
 	}
 	if f.Before != nil {
 		texts = append(texts, f.Before.Provider)
 	}
-	if l := f.Lanes; l != nil {
-		texts = append(texts, l.Effort)
-		own := l.Model != "" || l.Effort != ""
-		if !slices.Contains([]string{SetupLanesSame, SetupLanesKeep, SetupLanesOwn}, l.Which) || own != (l.Which == SetupLanesOwn) {
-			return false
-		}
+	if f.Lanes != nil {
+		texts = append(texts, f.Lanes.Effort)
 	}
-	return !slices.ContainsFunc(texts, func(v string) bool { return len(v) > setupMostText })
+	if slices.ContainsFunc(texts, func(v string) bool { return len(v) > setupMostText }) {
+		return setupUnread("a name that long")
+	}
+	return ""
+}
+
+func (t setupTalk) step(s *SetupStep, used []string) {
+	if s.Provider != "" && !t.provider(s.Provider) {
+		s.Provider = ""
+	}
+	s.Unsaid = s.Model != "" && !t.model(s.Model) && !(SetupProvider(s.Model) != "" && t.provider(s.Model))
+	if !s.Unsaid {
+		s.Model, s.Beside = t.whole(s.Model, used)
+	}
 }
 
 func rawSetup(text string) json.RawMessage {
@@ -468,9 +530,9 @@ func (s *Service) answerSetup(ctx context.Context, a *Answer, text string, talk 
 		say(setupNotHere)
 		return
 	}
-	form, ok := readSetupForm(raw, talk)
-	if !ok {
-		say(setupDropped)
+	form, problem := readSetupForm(raw, talk)
+	if problem != "" {
+		say(problem)
 		return
 	}
 	planned, err := s.planSetup(ctx, form)

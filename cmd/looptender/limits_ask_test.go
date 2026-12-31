@@ -272,7 +272,7 @@ func TestAskSetupAsksInsteadOfGuessing(t *testing.T) {
 		"example-retired goes to opus 5.6":           {form(`{"which":"named","names":["example-retired"]}`, `{"model":"opus 5.6"}`), "example-retired is off"},
 		"active ones go to opus 5.6 then opus 5.6":   {form(active, `{"model":"opus 5.6"},{"model":"opus 5.6"}`), "Step 2 is the same model as step 1"},
 		"active ones go to gemini 4 pro on cursor":   {form(active, `{"model":"gemini 4 pro","provider":"cursor"}`), "Claude Code or Codex"},
-		"active ones go to something cheap and fast": {form(active, `{"model":"haiku 5.5"}`), "could not match all of it to what you typed"},
+		"active ones go to something cheap and fast": {form(active, `{"model":"haiku 5.5"}`), "I could not read which model to go to from your words"},
 	} {
 		if a := w.says(t, question, x[0]); a.Setup != nil || !strings.Contains(a.Parts[0].T, x[1]) {
 			t.Errorf("%s: %+v", question, a)

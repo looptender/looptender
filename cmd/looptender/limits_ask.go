@@ -58,6 +58,7 @@ type limitsAskTurn struct {
 	models []limitsAskModel
 	steps  []limitsSetupStep
 	notes  []string
+	unsure []string
 
 	change   *limitsSetupChange
 	defaults *config.Routes
@@ -167,7 +168,9 @@ func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, er
 		out.Steps = append(out.Steps, shown)
 	}
 	t.runsNow()
-	out.Note = strings.Join(append(t.notes, form.Elsewhere()...), " ")
+	t.guesses()
+	out.Guessed = t.form.Guessed
+	out.Note = strings.Join(slices.Concat(t.unsure, t.notes, form.Elsewhere()), " ")
 	return out, nil
 }
 
@@ -206,12 +209,108 @@ func (t *limitsAskTurn) choose(off []limitsNotRead) (*ask.SetupQuestion, error) 
 		}
 		x.ticked = false
 	}
-	if t.form.Ticked != nil {
+	if question, err := t.personsTicks(off); question != nil || err != nil {
+		return question, err
+	}
+	typed := t.inWords()
+	switch {
+	case t.form.Unclear && len(typed) > 0:
 		for _, x := range t.loops {
-			x.ticked = x.can && slices.Contains(t.form.Ticked, x.Key)
+			x.ticked = x.can && slices.Contains(typed, x)
+		}
+		t.unsure = append(t.unsure, "You named "+limitsNamesLine(limitsAskTitles(typed))+", so nothing else is ticked.")
+	case t.form.Unclear:
+		t.unsure = append(t.unsure, "You did not say which coordinators, so the active ones are ticked.")
+	case t.form.LeftOut:
+		t.guess(ask.SetupAboutCoordinator)
+		for _, x := range typed {
+			x.ticked = false
+		}
+		if len(typed) == 0 {
+			t.unsure = append(t.unsure, "I could not tell which coordinator to leave out, so check the ticks.")
+		} else {
+			t.unsure = append(t.unsure, "I took it that "+limitsNamesLine(limitsAskTitles(typed))+" is left out.")
+		}
+	case slices.Contains(t.form.Guessed, ask.SetupAboutCoordinator):
+		t.unsure = append(t.unsure, "I was not sure which coordinators you meant, so check the ticks.")
+	}
+	return nil, nil
+}
+
+func (t *limitsAskTurn) personsTicks(off []limitsNotRead) (*ask.SetupQuestion, error) {
+	if t.form.Ticked == nil {
+		return nil, nil
+	}
+	for _, x := range t.loops {
+		x.ticked = x.can && slices.Contains(t.form.Ticked, x.Key)
+	}
+	for i, names := range [][]string{t.form.Untick, t.form.Tick} {
+		for _, name := range names {
+			if limitsAskOff(name, off) != "" {
+				continue
+			}
+			x, question, err := t.named(name, nil)
+			if question != nil || err != nil {
+				return question, err
+			}
+			x.ticked = x.can && i == 1
 		}
 	}
 	return nil, nil
+}
+
+func (t *limitsAskTurn) guess(about string) {
+	if !slices.Contains(t.form.Guessed, about) {
+		t.form.Guessed = append(t.form.Guessed, about)
+	}
+}
+
+func limitsAskTitles(loops []*limitsAskLoop) []string {
+	out := []string{}
+	for _, x := range loops {
+		out = append(out, limitsShortTitle(x.Title))
+	}
+	return out
+}
+
+func (t *limitsAskTurn) inWords() []*limitsAskLoop {
+	found, longest := []*limitsAskLoop{}, [][]string{}
+	for _, x := range t.loops {
+		best := []string{}
+		for _, name := range [][]string{limitsAskNameWords(x.Title), limitsAskNameWords(x.Name)} {
+			if len(name) > len(best) && ask.SetupHasWords(t.form.Words, name) {
+				best = name
+			}
+		}
+		if len(best) > 0 {
+			found, longest = append(found, x), append(longest, best)
+		}
+	}
+	out := []*limitsAskLoop{}
+	for i, x := range found {
+		if !slices.ContainsFunc(longest, func(o []string) bool { return len(o) > len(longest[i]) && ask.SetupHasWords(o, longest[i]) }) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func (t *limitsAskTurn) guesses() {
+	said := map[string]string{
+		ask.SetupReplace: "You said “add”, and this is the whole new list. To keep the other steps, say “add it as the last step”.",
+		ask.SetupRemove:  "I took this as taking a step out, not as a new list.", ask.SetupAddBefore: "I took this as putting one step before another, not as a new list.",
+		ask.SetupAddFirst: "I took this as adding to the list, not as a new list.", ask.SetupAddLast: "I took this as adding to the list, not as a new list.",
+	}
+	for _, about := range t.form.Guessed {
+		switch about {
+		case ask.SetupAboutOp:
+			t.unsure = append(t.unsure, said[t.form.Op])
+		case ask.SetupAboutEffort:
+			t.unsure = append(t.unsure, "I was not sure which steps the effort is for, so check it.")
+		case ask.SetupAboutLanes:
+			t.unsure = append(t.unsure, "I was not sure about lanes, so check what happens to them.")
+		}
+	}
 }
 
 func limitsAskNameWords(text string) []string {
@@ -287,7 +386,7 @@ func (t *limitsAskTurn) resolve() (*ask.SetupQuestion, error) {
 		if op != "" && op != ask.SetupReplace {
 			which = "Which model?"
 		}
-		m, question, err := t.model(step.Model, step.Provider, which, step.Beside, where)
+		m, question, err := t.model(step.Model, step.Provider, which, step.Beside, where, step.Unsaid)
 		if question != nil || err != nil {
 			return question, err
 		}
@@ -296,7 +395,7 @@ func (t *limitsAskTurn) resolve() (*ask.SetupQuestion, error) {
 	own := limitsAskModel{}
 	lanes := t.form.Lanes
 	if lanes != nil && lanes.Model != "" {
-		m, question, err := t.model(lanes.Model, "", "Which model for lanes?", lanes.Beside, 0)
+		m, question, err := t.model(lanes.Model, "", "Which model for lanes?", lanes.Beside, 0, lanes.Unsaid)
 		if question != nil || err != nil {
 			return question, err
 		}
@@ -337,10 +436,17 @@ func (t *limitsAskTurn) resolve() (*ask.SetupQuestion, error) {
 		return nil, nil
 	}
 	t.change = &limitsSetupChange{Op: op, Steps: t.steps}
-	if b := t.form.Before; b != nil {
+	if t.form.AskOp {
+		return t.whichChange(), nil
+	}
+	b := t.form.Before
+	if b == nil && op == ask.SetupAddBefore {
+		b = &ask.SetupStep{}
+	}
+	if b != nil {
 		place := limitsSetupPlace{Provider: ask.SetupProvider(firstNonEmptyText(b.Model, b.Provider))}
 		if place.Provider == "" {
-			m, question, err := t.model(b.Model, b.Provider, "Before which step?", b.Beside, limitsAskOnlyLists)
+			m, question, err := t.model(b.Model, b.Provider, "Before which step?", b.Beside, limitsAskOnlyLists, b.Unsaid || b.Model+b.Provider == "")
 			if question != nil || err != nil {
 				return question, err
 			}
@@ -413,6 +519,7 @@ func (t *limitsAskTurn) newDefault(entries []registry.Entry) error {
 	if err != nil {
 		return err
 	}
+	t.note("This is the default list, which coordinators you start later get.")
 	if len(before) > 0 {
 		t.note("The default list is %s now. It becomes %s.", limitsAskList(before), limitsAskList(after))
 	}
@@ -538,7 +645,7 @@ func limitsAskMatch(models []limitsAskModel, words []string) []limitsAskModel {
 	return nil
 }
 
-func (t *limitsAskTurn) model(text, provider, which string, beside []string, where int) (limitsAskModel, *ask.SetupQuestion, error) {
+func (t *limitsAskTurn) model(text, provider, which string, beside []string, where int, unsaid bool) (limitsAskModel, *ask.SetupQuestion, error) {
 	models := t.models
 	if where == limitsAskOnlyLists {
 		models = t.inLists
@@ -552,6 +659,9 @@ func (t *limitsAskTurn) model(text, provider, which string, beside []string, whe
 	}
 	words := ask.SetupWords(text)
 	found := limitsAskMatch(models, words)
+	if len(words) == 0 {
+		found = models
+	}
 	if where == limitsAskListsFirst && len(found) > 1 {
 		held := slices.DeleteFunc(slices.Clone(found), func(m limitsAskModel) bool {
 			return !slices.ContainsFunc(t.inLists, func(o limitsAskModel) bool { return o.provider == m.provider && o.ID == m.ID })
@@ -560,7 +670,7 @@ func (t *limitsAskTurn) model(text, provider, which string, beside []string, whe
 			found = held
 		}
 	}
-	if len(found) == 1 {
+	if len(found) == 1 && !unsaid {
 		more := slices.DeleteFunc(slices.Clone(beside), func(w string) bool { return !limitsAskNames(t.models, found[0], w) })
 		if len(more) == 0 {
 			return found[0], nil, nil
@@ -573,6 +683,14 @@ func (t *limitsAskTurn) model(text, provider, which string, beside []string, whe
 	q := &ask.SetupQuestion{About: ask.SetupAboutModel, Lead: fmt.Sprintf("%d models fit “%s”.", len(found), bbLabel(text, 60)), Text: which}
 	if len(found) == 0 {
 		q.Lead = fmt.Sprintf("No model here is called “%s”.", bbLabel(text, 60))
+	}
+	switch {
+	case len(words) == 0:
+		q.Lead = "I could not read which step it goes before."
+	case unsaid:
+		q.Lead = fmt.Sprintf("“%s” is not in your words as it is written.", bbLabel(text, 60))
+	}
+	if len(found) == 0 {
 		core := limitsAskCore(words)
 		for _, m := range models {
 			if slices.ContainsFunc(core, func(w string) bool { return w[0] > '9' && slices.Contains(m.words(), w) }) {
@@ -586,6 +704,15 @@ func (t *limitsAskTurn) model(text, provider, which string, beside []string, whe
 	if len(found) == 0 {
 		return limitsAskModel{}, nil, ask.SetupRefusal("Nothing was set up, because which models this device can use is not known. Set the steps in Studio's fallbacks editor.")
 	}
+	defer func() {
+		if t.form.Op == ask.SetupRemove && where == limitsAskOnlyLists && !unsaid && len(found) > 1 && len(found) < limitsAskChoices {
+			says := []string{}
+			for _, c := range q.Choices {
+				says = append(says, c.Say)
+			}
+			q.Choices = append(q.Choices, ask.SetupChoice{Label: map[bool]string{true: "Both", false: "All of these"}[len(found) == 2], Say: "Take out " + limitsNamesLine(says)})
+		}
+	}()
 	for _, m := range found[:min(len(found), limitsAskChoices)] {
 		say := m.Name
 		if slices.ContainsFunc(t.models, func(o limitsAskModel) bool {
@@ -603,6 +730,19 @@ func limitsAskNames(models []limitsAskModel, m limitsAskModel, word string) bool
 		return false
 	}
 	return slices.ContainsFunc(models, func(o limitsAskModel) bool { return slices.Contains(ask.SetupWords(o.Name), word) })
+}
+
+func (t *limitsAskTurn) whichChange() *ask.SetupQuestion {
+	names := []string{}
+	for _, s := range t.steps {
+		names = append(names, t.name(s))
+	}
+	what := limitsNamesLine(names)
+	return &ask.SetupQuestion{About: ask.SetupAboutOp, Lead: "I could not tell what to do with " + what + ".", Text: "Which one?", Choices: []ask.SetupChoice{
+		{Label: "Take out", Say: "Take " + what + " out"},
+		{Label: "Add as the last step", Say: "Add " + what + " as the last step"},
+		{Label: "Make it the whole list", Say: "Make " + what + " the whole list"},
+	}}
 }
 
 func (t *limitsAskTurn) effort(m limitsAskModel, text, lanes string) (string, *ask.SetupQuestion) {

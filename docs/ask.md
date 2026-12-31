@@ -126,10 +126,20 @@ in order and offers one **Review**. Ask saves nothing: Review is the same
 
 The model only copies your words into a small form. Looptender does the rest:
 
-- **Your words only.** A model, an effort, a name or "now" must be something
-  you typed in this conversation, a choice Looptender offered, or part of the
-  last form. Otherwise the whole form is dropped and the answer says so. Text
-  from a loop's title, a memory record or a report cannot fill it.
+- **Never guessed: the model and the permission.** A model's name and version
+  must be something you typed in this conversation, a choice Looptender offered,
+  or part of the last form. Otherwise the answer asks one question with the real
+  choices. A permission is never taken from an answer at all. Text from a loop's
+  title, a memory record or a report cannot name a model.
+- **Shown as a guess: the rest.** When your words leave open which coordinators,
+  what to do with the list, which step an effort is for, or what happens to
+  lanes, the answer shows what it understood, says that it is a guess, and you
+  change it in the ticks, in the review or with another question. Only when no
+  guess makes sense, such as taking a model out that you never said to take out,
+  does it ask. Only this question and the last answer count here, not older
+  questions. One slip in an effort ("meduim") is put right and shown.
+- **When it cannot be used.** A request without a model is answered with the part
+  that was missing and one wording that works.
 - **The whole list, or one change.** "Go to Opus, then Codex" is a new list, and
   the answer names every step that goes. "Add Haiku as the last step", "use
   Sonnet before Codex" and "take Codex out" change the list each coordinator has
@@ -140,21 +150,22 @@ The model only copies your words into a small form. Looptender does the rest:
   not ticked, and the reason is next to them. A session Looptender only
   watches cannot be ticked. "All coordinators" means the
   same. "All", "all loops" or "everything" also ticks loops that are not
-  coordinators; those are always listed under their own heading. Each of these
-  counts only when you typed a word for it. "New coordinators" means the default
-  list, and the answer names who is on it already, because they change too. When
-  you say to leave one out and the form misses it, the form is dropped.
+  coordinators; those are always listed under their own heading. When you say
+  no word for which ones, the active ones are ticked and marked as a guess; when
+  you name one, only that one is ticked. "New coordinators", "any coordinator I
+  start from here on" and "the ones I create next" mean the default list. The
+  answer says so and names who is on it already, because they change too.
 - **Which model.** A name counts when exactly one model here has every word
   and number you typed, also those right beside the name: "6.3 Astra" is never
   taken for 6.2. When several or none fit, the answer asks, with the
-  real choices. It also asks about an effort the model does not list. An effort
-  counts only when it is typed near its model, for all steps, or as a short
-  follow-up.
+  real choices. "Astra (6.3)" and "Astra version 6.3" count as 6.3 too. It also
+  asks about an effort the model does not list.
 - **Already there.** A coordinator that runs a step now keeps it: "Already on
   Opus 5.6, so next is Codex."
 - **Follow-ups.** "Leave Example API out" or "high on lanes" changes the last
   form. Every answer that changes it is checked again. Ticks you changed in the
-  last answer stay as you left them.
+  last answer stay as you left them, also when you leave one more out or ask a
+  larger model; a request about other named coordinators starts afresh.
 
 It works without BB. Codex lists its own models. Claude Code does not, so
 Claude names are matched against models used on this device and the ones Ask

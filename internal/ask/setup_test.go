@@ -33,47 +33,50 @@ func TestSetupWords(t *testing.T) {
 	}
 }
 
-func TestSetupFormShape(t *testing.T) {
-	const typed = "active coordinators except example docs: opus 5.6 med then codex 6.3 astra med, haiku 5.5 low for lanes, and full permission"
-	leaves := setupTalkOf(Conversation{}, typed)
-	talk := setupTalkOf(Conversation{}, strings.Replace(typed, " except example docs", "", 1))
+func TestSetupFormIsFittedToWhatWasTyped(t *testing.T) {
+	const typed = "active coordinators: opus 5.6 med then codex 6.3 astra med, haiku 5.5 low for lanes, and full permission"
+	talk := setupTalkOf(Conversation{}, typed)
 	step := `"steps":[{"model":"opus 5.6"}]`
 	for name, tc := range map[string]struct {
-		form string
-		ok   bool
+		form, problem string
+		is            func(SetupForm) bool
 	}{
-		"whole":                    {`{"setup":"fallbacks","coordinators":{"which":"active","except":["example docs"]},"steps":[{"model":"opus 5.6","effort":"medium"},{"model":"codex 6.3 astra","provider":"codex","effort":"med"}],"lanes":{"which":"own","model":"haiku 5.5","effort":"low"},"also":["permission"]}`, true},
-		"another setup":            {`{"setup":"rules","coordinators":{"which":"active"},` + step + `}`, false},
-		"another key":              {`{"setup":"fallbacks","coordinators":{"which":"active"},"permission":"full",` + step + `}`, false},
-		"another group":            {`{"setup":"fallbacks","coordinators":{"which":"mine"},` + step + `}`, false},
-		"named without names":      {`{"setup":"fallbacks","coordinators":{"which":"named"},` + step + `}`, false},
-		"names without named":      {`{"setup":"fallbacks","coordinators":{"which":"active","names":["example docs"]},` + step + `}`, false},
-		"new with exceptions":      {`{"setup":"fallbacks","coordinators":{"which":"new","except":["example docs"]},` + step + `}`, false},
-		"no steps":                 {`{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[]}`, false},
-		"seventeen steps":          {`{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[` + strings.TrimSuffix(strings.Repeat(`{"model":"opus 5.6"},`, 17), ",") + `]}`, false},
-		"an empty model":           {`{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[{"model":" "}]}`, false},
-		"a model nobody typed":     {`{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[{"model":"sonnet 5.6"}]}`, false},
-		"words put together":       {`{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[{"model":"opus 6.3"}]}`, false},
-		"an effort nobody typed":   {`{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[{"model":"opus 5.6","effort":"max"}]}`, false},
-		"a name nobody typed":      {`{"setup":"fallbacks","coordinators":{"which":"named","names":["example api"]},` + step + `}`, false},
-		"now nobody typed":         {`{"setup":"fallbacks","coordinators":{"which":"active"},"now":"fable 5.2",` + step + `}`, false},
-		"lanes nobody typed":       {`{"setup":"fallbacks","coordinators":{"which":"active"},` + step + `,"lanes":{"which":"own","model":"sonnet 5.6"}}`, false},
-		"lanes that contradict":    {`{"setup":"fallbacks","coordinators":{"which":"active"},` + step + `,"lanes":{"which":"keep","model":"haiku 5.5"}}`, false},
-		"own lanes without a word": {`{"setup":"fallbacks","coordinators":{"which":"active"},` + step + `,"lanes":{"which":"own"}}`, false},
-		"another thing elsewhere":  {`{"setup":"fallbacks","coordinators":{"which":"active"},` + step + `,"also":["delete"]}`, false},
-		"not an object":            {`"fallbacks"`, false},
+		"whole": {`{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[{"model":"opus 5.6","effort":"medium"},{"model":"codex 6.3 astra","provider":"codex","effort":"med"}],"lanes":{"which":"own","model":"haiku 5.5","effort":"low"},"also":["permission"]}`, "", func(f SetupForm) bool {
+			return len(f.Guessed) == 0 && f.Steps[0].Effort == "medium" && f.Lanes.Model == "haiku 5.5" && f.Lanes.Effort == "low"
+		}},
+		"another setup":           {`{"setup":"rules","coordinators":{"which":"active"},` + step + `}`, "what to change", nil},
+		"not an object":           {`"fallbacks"`, "what to change", nil},
+		"no steps":                {`{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[]}`, "which model to go to", nil},
+		"an empty model":          {`{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[{"model":" "}]}`, "which model to go to", nil},
+		"seventeen steps":         {`{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[` + strings.TrimSuffix(strings.Repeat(`{"model":"opus 5.6"},`, 17), ",") + `]}`, "at most 16 steps", nil},
+		"a permission":            {`{"setup":"fallbacks","coordinators":{"which":"active"},"permission":"full",` + step + `}`, "", func(f SetupForm) bool { return slices.Equal(f.Also, []string{"permission"}) }},
+		"another thing elsewhere": {`{"setup":"fallbacks","coordinators":{"which":"active"},` + step + `,"also":["delete"]}`, "", func(f SetupForm) bool { return slices.Equal(f.Also, []string{"permission"}) }},
+		"another group": {`{"setup":"fallbacks","coordinators":{"which":"mine"},` + step + `}`, "", func(f SetupForm) bool {
+			return f.Coordinators.Which == SetupActive && slices.Contains(f.Guessed, SetupAboutCoordinator)
+		}},
+		"names without named": {`{"setup":"fallbacks","coordinators":{"which":"active","names":["example docs"]},` + step + `}`, "", func(f SetupForm) bool {
+			return f.Coordinators.Which == SetupNamed && slices.Contains(f.Guessed, SetupAboutCoordinator)
+		}},
+		"a model nobody typed":   {`{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[{"model":"opus 5.6"},{"model":"sonnet 5.6"}]}`, "", func(f SetupForm) bool { return !f.Steps[0].Unsaid && f.Steps[1].Unsaid }},
+		"words put together":     {`{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[{"model":"opus 6.3"}]}`, "", func(f SetupForm) bool { return f.Steps[0].Unsaid }},
+		"an effort nobody typed": {`{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[{"model":"opus 5.6","effort":"max"}]}`, "", func(f SetupForm) bool { return f.Steps[0].Effort == "" }},
+		"now nobody typed":       {`{"setup":"fallbacks","coordinators":{"which":"active"},"now":"fable 5.2",` + step + `}`, "", func(f SetupForm) bool { return f.Now == "" }},
+		"lanes nobody typed":     {`{"setup":"fallbacks","coordinators":{"which":"active"},` + step + `,"lanes":{"which":"own","model":"sonnet 5.6"}}`, "", func(f SetupForm) bool { return f.Lanes.Unsaid }},
+		"lanes that contradict": {`{"setup":"fallbacks","coordinators":{"which":"active"},` + step + `,"lanes":{"which":"keep","model":"haiku 5.5"}}`, "", func(f SetupForm) bool {
+			return f.Lanes.Which == SetupLanesOwn && slices.Contains(f.Guessed, SetupAboutLanes)
+		}},
+		"a provider nobody typed": {`{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[{"model":"opus 5.6","provider":"claude"}]}`, "", func(f SetupForm) bool { return f.Steps[0].Provider == "" }},
 	} {
-		said := talk
-		if strings.Contains(tc.form, "example docs") {
-			said = leaves
+		f, problem := readSetupForm([]byte(tc.form), talk)
+		if tc.problem != "" && !strings.Contains(problem, tc.problem) || tc.problem == "" && (problem != "" || !tc.is(f)) {
+			t.Errorf("%s: %+v %q", name, f, problem)
 		}
-		if _, ok := readSetupForm([]byte(tc.form), said); ok != tc.ok {
-			t.Errorf("%s: accepted %v", name, ok)
+		if tc.problem != "" && !strings.Contains(problem, "“active coordinators: Opus medium, then Codex medium”") {
+			t.Errorf("%s names no wording that works: %q", name, problem)
 		}
 	}
-	f, ok := readSetupForm([]byte(`{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[{"model":"opus 5.6","provider":"claude"}]}`), talk)
-	if !ok || f.Steps[0].Provider != "" {
-		t.Errorf("a provider nobody typed stays: %+v %v", f, ok)
+	if _, problem := readSetupForm([]byte(`{"setup":"fallbacks","coordinators":{"which":"active"},"steps":[{"model":"haiku 5.5"}]}`), setupTalkOf(Conversation{}, "active ones go to something cheap")); !strings.Contains(problem, "which model to go to") {
+		t.Errorf("no model was typed: %q", problem)
 	}
 }
 
@@ -92,15 +95,15 @@ func TestSetupAllMeansEverythingOnlyWhenSaid(t *testing.T) {
 		"every coordinator to opus 5.6":                            SetupActive,
 		"if claude is all used up our coordinators go to opus 5.6": SetupActive,
 	} {
-		f, ok := readSetupForm([]byte(form), setupTalkOf(Conversation{}, text))
-		if !ok || f.Coordinators.Which != want {
-			t.Errorf("%q = %q %v, want %q", text, f.Coordinators.Which, ok, want)
+		f, problem := readSetupForm([]byte(form), setupTalkOf(Conversation{}, text))
+		if problem != "" || f.Coordinators.Which != want {
+			t.Errorf("%q = %q %v, want %q", text, f.Coordinators.Which, problem, want)
 		}
 	}
 	talk := setupTalkOf(Conversation{}, "opus 5.6 high for them")
 	talk.last = &SetupForm{Coordinators: SetupWho{Which: SetupAll}}
-	if f, ok := readSetupForm([]byte(form), talk); !ok || f.Coordinators.Which != SetupAll {
-		t.Errorf("a follow-up lost everything: %+v %v", f, ok)
+	if f, problem := readSetupForm([]byte(form), talk); problem != "" || f.Coordinators.Which != SetupAll {
+		t.Errorf("a follow-up lost everything: %+v %v", f, problem)
 	}
 }
 
@@ -122,7 +125,7 @@ func TestSetupAnswerIsWrittenByLooptender(t *testing.T) {
 			t.Fatalf("answer = %+v", ex.Answer)
 		}
 	}
-	says("what are our fallbacks?", setupDropped)
+	says("what are our fallbacks?", setupUnread("which model to go to"))
 	if planned != 1 {
 		t.Fatalf("a dropped form was planned: %d", planned)
 	}
