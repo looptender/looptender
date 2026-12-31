@@ -22,6 +22,17 @@ const (
 
 var loopTurnDir = func() (string, error) { return userdir.State("running-turns") }
 
+func SetLoopTurnDirForTest(dir string) {
+	find := loopTurnDir
+	usual, _ := find()
+	loopTurnDir = func() (string, error) {
+		if now, err := find(); err != nil || now != usual {
+			return now, err
+		}
+		return dir, nil
+	}
+}
+
 type LoopTurn struct {
 	Version  int       `json:"version"`
 	StateDir string    `json:"stateDir"`
