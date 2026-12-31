@@ -24,6 +24,7 @@ import (
 
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/router/channel"
+	"github.com/looptender/looptender/internal/router/heldport"
 )
 
 const routerServiceRecordName = "service-router.json"
@@ -38,6 +39,7 @@ type routerServiceHost struct {
 	linger     func() bool
 	query      func(context.Context, ...string) ([]byte, int, error)
 	run        func(context.Context, ...string) (int, error)
+	portFree   func(int) bool
 }
 
 func localRouterServiceHost() routerServiceHost {
@@ -53,6 +55,7 @@ func localRouterServiceHost() routerServiceHost {
 		linger:     lingerOn,
 		query:      systemctlQuery,
 		run:        launchctlRun,
+		portFree:   loopbackPortFree,
 	}
 	if h.platform == "linux" {
 		h.run = func(ctx context.Context, args ...string) (int, error) {
@@ -98,6 +101,7 @@ type routerServiceRecord struct {
 	Port            int    `json:"port,omitempty"`
 	Upstream        string `json:"upstream,omitempty"`
 	TLS             bool   `json:"tls,omitempty"`
+	HeldPort        bool   `json:"heldPort,omitempty"`
 	CoreLabel       string `json:"coreLabel"`
 	CoreDefinition  string `json:"coreDefinition"`
 	FrontLabel      string `json:"frontLabel"`
@@ -120,6 +124,7 @@ type routerServiceReport struct {
 	Dir       string                  `json:"dir"`
 	Answering bool                    `json:"answering"`
 	FrontPort string                  `json:"frontPort,omitempty"`
+	PortHeld  string                  `json:"portHeldBy,omitempty"`
 	Lingering *bool                   `json:"lingering,omitempty"`
 	Core      routerServiceUnitStatus `json:"core"`
 	Front     routerServiceUnitStatus `json:"front"`
@@ -154,6 +159,7 @@ func newRouterServiceRecord(h routerServiceHost, dir, accountsDir string, port i
 		Port:            port,
 		Upstream:        upstream,
 		TLS:             useTLS,
+		HeldPort:        port > 0,
 		CoreLabel:       coreLabel,
 		CoreDefinition:  filepath.Join(defDir, coreLabel+suffix),
 		FrontLabel:      frontLabel,
@@ -367,13 +373,16 @@ func routerServiceArgs(rec routerServiceRecord) (coreArgs, frontArgs []string) {
 	if rec.TLS {
 		frontArgs = append(frontArgs, "--tls")
 	}
+	if rec.HeldPort {
+		frontArgs = append(frontArgs, "--held-port")
+	}
 	return coreArgs, frontArgs
 }
 
 func routerServiceDefinitions(h routerServiceHost, rec routerServiceRecord) (coreDef, frontDef []byte, err error) {
 	coreArgs, frontArgs := routerServiceArgs(rec)
 	if rec.Backend == "systemd" {
-		render := func(desc string, args []string, after string) []byte {
+		render := func(desc string, args []string, after, held string) []byte {
 			q := make([]string, len(args))
 			for i, s := range args {
 				q[i] = systemdQuote(s)
@@ -384,16 +393,19 @@ func routerServiceDefinitions(h routerServiceHost, rec routerServiceRecord) (cor
 			if after != "" {
 				b.WriteString("After=" + after + "\nWants=" + after + "\n")
 			}
+			if held != "" {
+				b.WriteString("After=" + held + "\nRequires=" + held + "\nStartLimitIntervalSec=0\n")
+			}
 			b.WriteString("\n[Service]\nType=exec\nExecStart=" + strings.Join(q, " ") +
 				"\nEnvironment=" + systemdQuote("PATH="+h.searchPath) + " \"BB_THREAD_ID=\" \"" + control.SupervisedLoopVar + "=\"\n" +
 				"Restart=always\nRestartSec=5s\nTimeoutStopSec=10s\nStandardOutput=null\nStandardError=null\n\n[Install]\nWantedBy=default.target\n")
 			return []byte(b.String())
 		}
-		return render("looptender account router core", coreArgs, ""),
-			render("looptender account router front", frontArgs, rec.CoreLabel), nil
+		return render("looptender account router core", coreArgs, "", ""),
+			render("looptender account router front", frontArgs, rec.CoreLabel, rec.socketLabel()), nil
 	}
 
-	renderPlist := func(label string, args []string) ([]byte, error) {
+	renderPlist := func(label string, args []string, port int) ([]byte, error) {
 		var b bytes.Buffer
 		var xmlErr error
 		str := func(s string) {
@@ -415,14 +427,21 @@ func routerServiceDefinitions(h routerServiceHost, rec routerServiceRecord) (cor
 		str(h.searchPath)
 		b.WriteString("<key>BB_THREAD_ID</key><string></string><key>" + control.SupervisedLoopVar + "</key><string></string></dict>\n")
 		b.WriteString("<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><true/>\n<key>ThrottleInterval</key><integer>30</integer>\n")
+		if port > 0 {
+			b.WriteString("<key>Sockets</key><dict><key>" + heldport.Name + "</key><dict><key>SockType</key><string>stream</string><key>SockProtocol</key><string>TCP</string><key>SockFamily</key><string>IPv4</string><key>SockNodeName</key><string>127.0.0.1</string><key>SockServiceName</key><string>" + strconv.Itoa(port) + "</string></dict></dict>\n")
+		}
 		b.WriteString("<key>StandardOutPath</key><string>/dev/null</string><key>StandardErrorPath</key><string>/dev/null</string>\n</dict></plist>\n")
 		return b.Bytes(), xmlErr
 	}
-	coreDef, err = renderPlist(rec.CoreLabel, coreArgs)
+	coreDef, err = renderPlist(rec.CoreLabel, coreArgs, 0)
 	if err != nil {
 		return nil, nil, err
 	}
-	frontDef, err = renderPlist(rec.FrontLabel, frontArgs)
+	held := 0
+	if rec.HeldPort {
+		held = rec.Port
+	}
+	frontDef, err = renderPlist(rec.FrontLabel, frontArgs, held)
 	return coreDef, frontDef, err
 }
 
@@ -549,6 +568,9 @@ func routerServiceStatus(e env, h routerServiceHost, rec routerServiceRecord, re
 	switch {
 	case !rep.Core.DefinitionPresent && !rep.Front.DefinitionPresent && !recorded:
 		rep.Message = "Router services are not installed."
+		if left := routerSocketLeft(e.ctx, h, rec); left != "" {
+			rep.Message += " But " + left + "."
+		}
 	case state == serviceLoaded:
 		rep.Message = "Router core and front services are installed and loaded."
 	case problem != "":
@@ -557,12 +579,28 @@ func routerServiceStatus(e env, h routerServiceHost, rec routerServiceRecord, re
 		rep.Message = fmt.Sprintf("Router services state: core %s, front %s.", rep.Core.Registration, rep.Front.Registration)
 	}
 	if target, ok := routerServiceFront(rec); recorded && ok {
-		v := checkFront(e.ctx, rec.Dir, target, ownFrontLimit)
+		v, health := identifyFront(e.ctx, rec.Dir, target, ownFrontLimit)
 		rep.FrontPort = frontPortWords[v]
+		if !rec.HeldPort || rep.Front.Registration == serviceLoaded {
+			rep.PortHeld = routerPortHolder(e.ctx, h, rec, v == frontAnswers, health.Held)
+		}
+		switch rep.PortHeld {
+		case portHeldByNobody:
+			rep.Message += " But " + h.backend() + " does not hold port " + target.port() + " for the front, which does not open it itself. Run this yourself, in Terminal: " + routerServiceInstallCommand(rec) + "."
+		case portHeldByOther:
+			rep.Message += " But " + h.backend() + " does not hold port " + target.port() + ": another program has it open. Stop that program, then run this yourself, in Terminal: " + routerServiceInstallCommand(rec) + "."
+		}
 		if advice, fix := foreignFrontAdvice(rec.Dir, target, v); advice != "" && v != frontPlain {
 			rep.Message += " But " + advice + ". " + fix + "."
-		} else if advice = frontProblem(target, v); advice != "" && state == serviceLoaded {
+		} else if advice = frontProblem(target, v); advice != "" && state == serviceLoaded && rep.PortHeld != portHeldByNobody && rep.PortHeld != portHeldByOther {
 			rep.Message += " But " + advice + "."
+		}
+		if rep.PortHeld == portHeldUnknown {
+			rep.Message += " Whether " + h.backend() + " holds port " + target.port() + " is unknown"
+			if rec.Backend == "launchd" && v != frontAnswers {
+				rep.Message += ": only this router's own front can tell, when it answers with its certificate"
+			}
+			rep.Message += "."
 		}
 	}
 	if recorded && !rec.TLS {
@@ -636,6 +674,10 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 		return exitFailed
 	}
 
+	if problem := routerInstallPortProblem(e.ctx, h, rec); problem != "" {
+		e.errf("router service: not installed, nothing changed: %s", problem)
+		return exitFailed
+	}
 	if err := ensurePrivateDir(rec.Dir); err != nil {
 		e.errf("router service: %v", err)
 		return exitFailed
@@ -655,6 +697,11 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 		e.errf("router service: %v", err)
 		return exitFailed
 	}
+	prevSocket, hadSocket, err := readOptionalServiceBytes(rec.socketDefinition())
+	if err != nil {
+		e.errf("router service: %v", err)
+		return exitFailed
+	}
 	prevRecord, hadRecord, err := readOptionalServiceBytes(filepath.Join(rec.Dir, routerServiceRecordName))
 	if err != nil {
 		e.errf("router service: %v", err)
@@ -670,6 +717,9 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 			}
 		}
 		restoreOrRemove(rec.FrontDefinition, prevFront, hadFront)
+		if rec.Backend == "systemd" {
+			restoreOrRemove(rec.socketDefinition(), prevSocket, hadSocket)
+		}
 		restoreOrRemove(rec.CoreDefinition, prevCore, hadCore)
 		restoreOrRemove(filepath.Join(rec.Dir, routerServiceRecordName), prevRecord, hadRecord)
 	}
@@ -684,6 +734,14 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 		e.errf("router service: cannot write front definition: %v", err)
 		return exitFailed
 	}
+	socketDef := routerSocketDefinition(rec)
+	if socketDef != nil {
+		if err := writeRegularServiceFile(rec.socketDefinition(), socketDef, 0o600); err != nil {
+			rollbackFiles()
+			e.errf("router service: cannot write socket definition: %v", err)
+			return exitFailed
+		}
+	}
 	if err := writePrivateJSON(filepath.Join(rec.Dir, routerServiceRecordName), rec); err != nil {
 		rollbackFiles()
 		e.errf("router service: cannot write service record: %v", err)
@@ -697,18 +755,31 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 			e.errf("router service: not started: a copy an earlier install loaded in %s is still loaded, and a second one must not start beside it; run the same command again in a minute", launchdBackgroundDomain(rec.UID))
 			return exitFailed
 		}
+		if !routerPortComesFree(e.ctx, h, rec) {
+			rollbackFiles()
+			e.errf("router service: not started: port %d is still in use after the services were stopped, and launchd has to open it. If it stays so, another program listens on it, perhaps on every address; stop that program%s", rec.Port, routerServicesStopped)
+			return exitFailed
+		}
 		if code, err := routerLaunchdBootstrap(e.ctx, h, rec, rec.CoreDefinition); err != nil || code != 0 {
 			rollbackFiles()
-			e.errf("router service: launchd bootstrap core failed (exit %d, err %v)", code, err)
+			e.errf("router service: launchd bootstrap core failed (exit %d, err %v)%s", code, err, routerServicesStopped)
 			return exitFailed
 		}
 		if code, err := routerLaunchdBootstrap(e.ctx, h, rec, rec.FrontDefinition); err != nil || code != 0 {
 			_, _ = h.run(e.ctx, "bootout", launchdLoginDomain(rec.UID)+"/"+rec.CoreLabel)
 			rollbackFiles()
-			e.errf("router service: launchd bootstrap front failed (exit %d, err %v)", code, err)
+			e.errf("router service: launchd bootstrap front failed (exit %d, err %v)%s", code, err, routerServicesStopped)
 			return exitFailed
 		}
 	} else {
+		if socketDef == nil && hadSocket {
+			_, _ = h.run(e.ctx, "disable", "--now", routerSocketLabel(rec))
+			if err := removeRegularFile(rec.socketDefinition()); err != nil {
+				rollbackFiles()
+				e.errf("router service: cannot remove socket definition: %v", err)
+				return exitFailed
+			}
+		}
 		if code, err := h.run(e.ctx, "daemon-reload"); err != nil || code != 0 {
 			rollbackFiles()
 			e.errf("router service: systemctl daemon-reload failed (exit %d, err %v)", code, err)
@@ -719,17 +790,35 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 			e.errf("router service: systemctl enable core failed (exit %d, err %v)", code, err)
 			return exitFailed
 		}
+		sameSocket, keyKept := hadSocket && bytes.Equal(prevSocket, socketDef), !rec.TLS || frontKeyKept(rec.Dir)
+		if socketDef != nil && !sameSocket {
+			_, _ = h.run(e.ctx, "stop", rec.socketLabel(), rec.FrontLabel)
+			if !routerPortComesFree(e.ctx, h, rec) {
+				routerServiceUnload(e.ctx, h, rec)
+				rollbackFiles()
+				e.errf("router service: not started: port %d is still in use after the front was stopped, and systemd has to open it. If it stays so, another program listens on it, perhaps on every address; stop that program%s", rec.Port, routerServicesStopped)
+				return exitFailed
+			}
+		}
+		if socketDef != nil {
+			if code, err := h.run(e.ctx, "enable", "--now", rec.socketLabel()); err != nil || code != 0 {
+				routerServiceUnload(e.ctx, h, rec)
+				rollbackFiles()
+				e.errf("router service: systemctl enable socket failed (exit %d, err %v): systemd could not open port %d%s", code, err, rec.Port, routerServicesStopped)
+				return exitFailed
+			}
+		}
 		if code, err := h.run(e.ctx, "enable", "--now", rec.FrontLabel); err != nil || code != 0 {
-			_, _ = h.run(e.ctx, "disable", "--now", rec.CoreLabel)
+			routerServiceUnload(e.ctx, h, rec)
 			rollbackFiles()
-			e.errf("router service: systemctl enable front failed (exit %d, err %v)", code, err)
+			e.errf("router service: systemctl enable front failed (exit %d, err %v)%s", code, err, routerServicesStopped)
 			return exitFailed
 		}
-		if hadFront && !bytes.Equal(prevFront, frontDef) {
+		if hadFront && (!bytes.Equal(prevFront, frontDef) || !keyKept) && (socketDef == nil || sameSocket) {
 			if code, err := h.run(e.ctx, "restart", rec.FrontLabel); err != nil || code != 0 {
 				routerServiceUnload(e.ctx, h, rec)
 				rollbackFiles()
-				e.errf("router service: systemctl restart front failed (exit %d, err %v); both services are stopped", code, err)
+				e.errf("router service: systemctl restart front failed (exit %d, err %v)%s", code, err, routerServicesStopped)
 				return exitFailed
 			}
 		}
@@ -739,12 +828,28 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 		}
 	}
 
+	holder := routerPortAfterInstall(e.ctx, h, rec)
+	if holder == portHeldByNobody || holder == portHeldByOther {
+		routerServiceUnload(e.ctx, h, rec)
+		rollbackFiles()
+		reason := "nobody has it open"
+		if holder == portHeldByOther {
+			reason = "another program has it open; stop that program"
+		}
+		e.errf("router service: not started: %s does not hold port %d for the front, which does not open it itself: %s%s", h.backend(), rec.Port, reason, routerServicesStopped)
+		return exitFailed
+	}
+
 	rep.Recorded = true
 	rep.Core.DefinitionPresent = true
 	rep.Front.DefinitionPresent = true
 	rep.Core.Registration = "loaded"
 	rep.Front.Registration = "loaded"
 	rep.Message = "Installed and started router core and front services."
+	if holder == portHeldUnknown {
+		rep.PortHeld = holder
+		rep.Message += " Whether " + h.backend() + " holds port " + strconv.Itoa(rec.Port) + " is unknown; check with `looptender router service status`."
+	}
 	return writeRouterServiceReport(e, rep, asJSON, exitOK)
 }
 
@@ -800,6 +905,15 @@ func routerServiceRemove(e env, h routerServiceHost, rec routerServiceRecord, re
 			}
 		}
 	} else {
+		if socketReg := routerSocketRegistration(e.ctx, h, rec); socketReg == "loaded" {
+			if code, err := h.run(e.ctx, "disable", "--now", routerSocketLabel(rec)); err != nil || code != 0 {
+				e.errf("router service: systemctl disable socket failed (exit %d, err %v); files retained", code, err)
+				return exitFailed
+			}
+		} else if socketReg == "unknown" {
+			e.errf("router service: socket registration unknown; files retained. Run `systemctl --user daemon-reload` yourself, in Terminal, then the same command again; if it stays so, `systemctl --user status %s` shows the unit, and a change made to it with `systemctl edit` has to be undone first", routerSocketLabel(rec))
+			return exitFailed
+		}
 		if frontReg := routerServiceRegistration(e.ctx, h, rec, rec.FrontLabel, rec.FrontDefinition); frontReg == "loaded" {
 			if code, err := h.run(e.ctx, "disable", "--now", rec.FrontLabel); err != nil || code != 0 {
 				e.errf("router service: systemctl disable front failed (exit %d, err %v); files retained", code, err)
@@ -818,7 +932,7 @@ func routerServiceRemove(e env, h routerServiceHost, rec routerServiceRecord, re
 			e.errf("router service: core registration unknown; files retained")
 			return exitFailed
 		}
-		for _, path := range []string{rec.FrontDefinition, rec.CoreDefinition} {
+		for _, path := range []string{rec.socketDefinition(), rec.FrontDefinition, rec.CoreDefinition} {
 			if err := removeRegularFile(path); err != nil {
 				e.errf("router service: could not remove %s: %v", path, err)
 				return exitFailed
@@ -829,7 +943,8 @@ func routerServiceRemove(e env, h routerServiceHost, rec routerServiceRecord, re
 			return exitFailed
 		}
 		if routerServiceRegistration(e.ctx, h, rec, rec.FrontLabel, rec.FrontDefinition) != "absent" ||
-			routerServiceRegistration(e.ctx, h, rec, rec.CoreLabel, rec.CoreDefinition) != "absent" {
+			routerServiceRegistration(e.ctx, h, rec, rec.CoreLabel, rec.CoreDefinition) != "absent" ||
+			routerSocketRegistration(e.ctx, h, rec) != "absent" {
 			e.errf("router service: service absence not verified; record retained")
 			return exitFailed
 		}
@@ -982,7 +1097,7 @@ type routerServiceFix struct {
 
 func (f routerServiceFix) key() string {
 	r := f.record
-	return strings.Join([]string{"service", f.need, r.Dir, r.Executable, strconv.Itoa(r.Port), r.AccountsDir, r.Upstream, strconv.FormatBool(r.TLS), r.ExecutableStamp}, "\x00")
+	return strings.Join([]string{"service", f.need, r.Dir, r.Executable, strconv.Itoa(r.Port), r.AccountsDir, r.Upstream, strconv.FormatBool(r.TLS), strconv.FormatBool(r.HeldPort), r.ExecutableStamp}, "\x00")
 }
 
 func routerServiceFixFor(ctx context.Context, h routerServiceHost, routerDir, accountsDir string, probe bool) (routerServiceFix, bool) {
@@ -1018,7 +1133,7 @@ func routerServiceFixFor(ctx context.Context, h routerServiceHost, routerDir, ac
 	switch {
 	case !recorded:
 		fix.need = routerFixInstall
-	case !rec.TLS || rec.Port <= 0 || rec.Executable != h.executable || validateRouterServiceRecord(h, dir, rec) != nil:
+	case !rec.TLS || !rec.HeldPort || rec.Port <= 0 || rec.Executable != h.executable || validateRouterServiceRecord(h, dir, rec) != nil:
 		fix.need = routerFixRepair
 	case rec.ExecutableStamp != "" && routerExecutableStamp(rec.Executable) != rec.ExecutableStamp:
 		fix.need = routerFixRepair
@@ -1106,7 +1221,11 @@ func routerServiceApplyFix(ctx context.Context, h routerServiceHost, fix routerS
 		had  bool
 	}
 	var before []saved
-	for _, p := range []string{rec.CoreDefinition, rec.FrontDefinition, recordPath} {
+	paths := []string{rec.CoreDefinition, rec.FrontDefinition, recordPath}
+	if rec.Backend == "systemd" {
+		paths = append(paths, rec.socketDefinition())
+	}
+	for _, p := range paths {
 		b, had, err := readOptionalServiceBytes(p)
 		if err != nil {
 			return "its files cannot be read: " + err.Error()
@@ -1153,6 +1272,7 @@ func routerServiceApplyFix(ctx context.Context, h routerServiceHost, fix routerS
 		if msg == "" {
 			msg = "the service manager refused it"
 		}
+		msg = strings.TrimSuffix(msg, routerServicesStopped)
 		return msg + "; " + putBack(false)
 	}
 	wait := routerFixWait
@@ -1229,7 +1349,11 @@ func routerServiceLoad(ctx context.Context, h routerServiceHost, rec routerServi
 	if code, err := h.run(ctx, "daemon-reload"); err != nil || code != 0 {
 		return false
 	}
-	for _, label := range []string{rec.CoreLabel, rec.FrontLabel} {
+	labels := []string{rec.CoreLabel, rec.FrontLabel}
+	if _, had, err := readOptionalServiceBytes(rec.socketDefinition()); err == nil && had {
+		labels = []string{rec.CoreLabel, routerSocketLabel(rec), rec.FrontLabel}
+	}
+	for _, label := range labels {
 		if code, err := h.run(ctx, "enable", "--now", label); err != nil || code != 0 {
 			return false
 		}
@@ -1246,13 +1370,21 @@ func routerServiceUnload(ctx context.Context, h routerServiceHost, rec routerSer
 		}
 		return
 	}
+	if _, had, err := readOptionalServiceBytes(rec.socketDefinition()); err == nil && had {
+		_, _ = h.run(ctx, "disable", "--now", routerSocketLabel(rec))
+	}
 	_, _ = h.run(ctx, "disable", "--now", rec.FrontLabel)
 	_, _ = h.run(ctx, "disable", "--now", rec.CoreLabel)
 }
 
-func (h routerServiceHost) managerWords() string {
+func (h routerServiceHost) reviewWords(need, executable, address string) string {
+	units, holder := "two launchd jobs", "launchd"
 	if h.backend() == "systemd" {
-		return "systemd user services"
+		units, holder = "two systemd user services, and a systemd socket unit for the port", "systemd"
 	}
-	return "launchd jobs"
+	first := "First installs the router service: " + units + ". They run " + executable + ", start at login and keep running when BB or Studio quits. "
+	if need == routerFixRepair {
+		first = "First repairs the router service: registers it again as " + units + ". They run " + executable + ". "
+	}
+	return first + holder + " opens " + address + " for the front and holds the port also while the front restarts, so no other program can open it. The front answers only there, with a certificate made on this computer, and forwards to the provider's own address."
 }

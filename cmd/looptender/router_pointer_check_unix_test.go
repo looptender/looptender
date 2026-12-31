@@ -302,9 +302,14 @@ func TestProbeFrontOverTLS(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, pem, 0o600); err != nil {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o700); err != nil {
 			t.Fatal(err)
+		}
+		path := filepath.Join(dir, name, routerFrontCertName)
+		for _, file := range []string{path, filepath.Join(dir, name, routerFrontKeyName)} {
+			if err := os.WriteFile(file, pem, 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		return path, func(ln net.Listener, h http.Handler) {
 			srv := &http.Server{Handler: h, TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}, ErrorLog: log.New(io.Discard, "", 0)}
@@ -312,8 +317,8 @@ func TestProbeFrontOverTLS(t *testing.T) {
 			t.Cleanup(func() { srv.Close() })
 		}
 	}
-	own, serve := write("own.pem")
-	other, _ := write("other.pem")
+	own, serve := write("own")
+	other, _ := write("other")
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

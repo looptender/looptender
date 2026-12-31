@@ -261,6 +261,10 @@ func routerDirectLine(d pointerEntry) string {
 		why = "it was pointed at the router's front without TLS"
 		next = "Once the router service is installed with its certificate, run this yourself, in Terminal: "
 	}
+	if d.DirectReason == frontNoKey {
+		why = "the front's certificate could not be checked"
+		next = "Install the router service again with `looptender router service install`, then run this yourself, in Terminal: "
+	}
 	when := ""
 	if d.DirectAt != nil {
 		when = " since " + d.DirectAt.Local().Format("Jan 2 15:04")
