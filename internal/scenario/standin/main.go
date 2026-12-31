@@ -199,7 +199,7 @@ func deleteQueued(world, thread, id string) int {
 		}
 	}
 	if len(kept) == len(rows) {
-		fmt.Println(`{"ok":false,"error":{"code":"queued_message_not_found","message":"fictional"}}`)
+		fmt.Println(`{"ok":false,"error":{"code":"invalid_request","message":"fictional"}}`)
 		return 1
 	}
 	writeJSON(path, kept)

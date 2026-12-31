@@ -188,10 +188,16 @@ func describeLaneStop(l state.LaneStop) string {
 		s += fmt.Sprintf("; %d queued provider retry(s) cancelled", l.RetriesCancelled)
 	}
 	if l.QueuedNotCancelled > 0 {
-		s += fmt.Sprintf("; %d queued retry(s) not cancelled", l.QueuedNotCancelled)
+		s += fmt.Sprintf("; %d queued retry(s) not cancelled; "+supervise.LaneMayStartAgain, l.QueuedNotCancelled)
 	}
 	if l.UndeliveredKept > 0 {
-		s += fmt.Sprintf("; kept %d message(s) that were never delivered; send or delete them in BB", l.UndeliveredKept)
+		s += fmt.Sprintf("; kept %d message(s) that were never delivered; "+supervise.LaneMayStartAgain, l.UndeliveredKept)
+	}
+	if l.SupersededKept > 0 {
+		s += fmt.Sprintf("; kept %d message(s) that were never delivered; "+supervise.BBNeverSendsIt, l.SupersededKept)
+	}
+	if l.OtherQueuedKept > 0 {
+		s += fmt.Sprintf("; %d stopped lane(s) still have messages queued that are not retries; BB may run them", l.OtherQueuedKept)
 	}
 	if l.ListingsUnread > 0 {
 		s += fmt.Sprintf("; %d listing(s) could not be read in full, so not every lane below them was checked", l.ListingsUnread)

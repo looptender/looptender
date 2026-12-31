@@ -2574,11 +2574,20 @@ Another loop's BB fallback thread is in no session record until that loop has be
 <a id="a-message-that-was-never-delivered"></a>
 **`stop --lanes` keeps a message that was never delivered.** Unreleased; offline fixtures and a stand-in `bb` only. When a turn fails before the provider accepted its input, BB's queued retry holds the only copy of that message. v0.2.0 to v0.6.0 cancelled it with `bb provider-retry cancel`, which deletes any queued retry without looking at which one it is. Now a retry is cancelled only when all of this can be read and agrees (`bb thread queue list`, `bb thread show`, `bb provider-retry explain`; checked against the source of BB 0.52.0):
 
-- it is the only queued retry on that thread, and is scheduled for a time;
+- it is the only queued retry on that thread, and is scheduled for a time. An ordinary message a person queued may stand beside it: the person asked the lane to stop, that message is kept, and only BB's own "Please continue." goes;
 - BB says the provider accepted the failed turn's input (`failedTurn.inputAccepted`);
 - its time and its reason are the ones BB's retry plugin recorded for that failed turn, so a person neither scheduled nor moved it.
 
-Otherwise nothing is cancelled. The lane is still stopped, and the output says `kept 1 message(s) that were never delivered; send or delete them in BB`, or counts a `queued retry(s) not cancelled` when it could not be told whose retry it is. `laneStop` in JSON has the first count as `undeliveredKept`.
+The queue is read once more right before the delete, and nothing is cancelled if that row changed or is gone. BB has no delete that depends on the row being unchanged, so a move in that last moment is not seen.
+
+Otherwise nothing is cancelled. The lane is still stopped now, but **BB may still send what stays queued at its time, which starts the lane again. Delete it in BB to prevent that.** From BB's source, a stop of a thread in error leaves its queue alone. The output and the `stop` report say which case it is (counts in `laneStop` in JSON):
+
+| What stays queued | Count | Does BB send it? |
+|---|---|---|
+| a message that was never delivered | `undeliveredKept` | at its time, which starts the lane again |
+| the same, overtaken by a newer turn (`superseded`) | `supersededKept` | never by itself; send or delete it in BB |
+| a retry that could not be told to be BB's own, or was not cancelled | `queuedNotCancelled` | at its time, which starts the lane again |
+| only messages that are not retries | `otherQueuedKept` | BB may run them |
 
 A lane is sent nothing but these: a stop, a `bb thread queue delete` for BB's own retry when one waits in it, and, only with `--drop-queued`, the same for each message queued in a lane that has not started or is idle. No message, no retry. `starting` and `pending` have the meanings BB gives them, which differ from lane discovery's: discovery counts neither as active work, while a stop stops a starting lane (its session is starting) and leaves a pending one alone unless `--drop-queued` asks for its queue to be deleted; the supervised thread's own stop stops it when it is pending. Stop wins: lanes are stopped whether the loop is paused, held, completed or disabled, and whether or not the supervised thread itself was running. A dry run looks at nothing and says so.
 

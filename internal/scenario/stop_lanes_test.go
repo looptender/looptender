@@ -101,7 +101,9 @@ func TestScenarioStopReachesAnOldWorkingLaneBehindTwoHundredNewerOnes(t *testing
 
 func TestScenarioStopLanesKeepsAMessageThatWasNeverDelivered(t *testing.T) {
 	t.Parallel()
-	const kept, unsure, cancelled = "kept 1 message(s) that were never delivered", "1 queued retry(s) not cancelled", "1 queued provider retry(s) cancelled"
+	const again = "; BB may still send them at their time, which starts the lane again; delete them in BB to prevent that"
+	const kept, unsure = "kept 1 message(s) that were never delivered" + again, "1 queued retry(s) not cancelled" + again
+	const overtaken, cancelled = "kept 1 message(s) that were never delivered; a newer turn overtook them, so BB never sends them by itself", "1 queued provider retry(s) cancelled"
 	for name, c := range map[string]struct {
 		change func(row, failed map[string]any)
 		want   string
@@ -110,7 +112,7 @@ func TestScenarioStopLanesKeepsAMessageThatWasNeverDelivered(t *testing.T) {
 		"never accepted": {func(_, failed map[string]any) { failed["inputAccepted"] = false }, kept},
 		"superseded": {func(row, _ map[string]any) {
 			row["state"], row["sendAt"], row["waitingOn"] = "waiting", nil, map[string]any{"kind": "superseded"}
-		}, kept},
+		}, overtaken},
 		"scheduled by a person": {func(row, _ map[string]any) { row["payload"].(map[string]any)["reason"] = "fictional reason" }, unsure},
 		"acceptance missing":    {func(_, failed map[string]any) { delete(failed, "inputAccepted") }, unsure},
 	} {

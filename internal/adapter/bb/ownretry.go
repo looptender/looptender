@@ -24,6 +24,17 @@ type queueRow struct {
 	} `json:"payload"`
 }
 
+func (r queueRow) read() decide.QueuedRow {
+	row := decide.QueuedRow{ID: r.ID, State: r.State, SendAt: millis(r.SendAt)}
+	if r.Payload != nil {
+		row.Retry, row.Reason = r.Payload.Kind != "inline", r.Payload.Reason
+	}
+	if r.WaitingOn != nil {
+		row.WaitingOn = r.WaitingOn.Kind
+	}
+	return row
+}
+
 func (a *Adapter) queueRows(ctx context.Context, id string) ([]queueRow, error) {
 	out, err := a.run(ctx, "", "thread", "queue", "list", id, "--json")
 	if code, ok := envelopeError(out); ok && (code == "unknown_command" || code == "command_not_found") {
@@ -55,10 +66,7 @@ func (a *Adapter) ownRetry(ctx context.Context, id string) (decide.RetryOwner, d
 		if r.Payload == nil {
 			return decide.RetryUnproven, decide.QueuedRow{}, len(rows), nil
 		}
-		row := decide.QueuedRow{ID: r.ID, Retry: r.Payload.Kind != "inline", State: r.State, Reason: r.Payload.Reason, SendAt: millis(r.SendAt)}
-		if r.WaitingOn != nil {
-			row.WaitingOn = r.WaitingOn.Kind
-		}
+		row := r.read()
 		retry = retry || row.Retry
 		e.Rows = append(e.Rows, row)
 	}
@@ -119,11 +127,29 @@ func (a *Adapter) retryDecision(ctx context.Context, id string, e *decide.RetryE
 	}
 }
 
+func (a *Adapter) queuedStill(ctx context.Context, thread string, read decide.QueuedRow) (there, same bool, rows int, err error) {
+	now, err := a.queueRows(ctx, thread)
+	if err != nil {
+		return false, false, 0, err
+	}
+	for _, r := range now {
+		if r.ID == read.ID {
+			return true, r.read() == read, len(now), nil
+		}
+	}
+	return false, false, len(now), nil
+}
+
 func (a *Adapter) deleteQueued(ctx context.Context, thread, row string) (bool, error) {
 	out, err := a.run(ctx, "", "thread", "queue", "delete", thread, row, "--json")
 	if code, ok := envelopeError(out); ok {
 		if code == "queued_message_not_found" || code == "not_found" {
 			return false, nil
+		}
+		if code == "invalid_request" {
+			if there, _, _, err := a.queuedStill(ctx, thread, decide.QueuedRow{ID: row}); err == nil && !there {
+				return false, nil
+			}
 		}
 		return false, &adapter.LaneStopError{Class: safeCode(code), Err: errors.New("bb thread queue delete: " + safeCode(code))}
 	}

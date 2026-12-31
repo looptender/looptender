@@ -23,7 +23,7 @@ func TestOnlyBBsOwnRetryOfAnAcceptedTurnIsItsOwn(t *testing.T) {
 		"nothing queued":                     {func(e *RetryEvidence) { e.Rows = nil }, RetryAbsent},
 		"only a person's message":            {func(e *RetryEvidence) { e.Rows[0].Retry = false }, RetryAbsent},
 		"the provider never accepted it":     {func(e *RetryEvidence) { e.InputAccepted = false }, RetryUndelivered},
-		"superseded by a newer turn":         {func(e *RetryEvidence) { e.Rows[0].WaitingOn, e.Rows[0].SendAt = "superseded", time.Time{} }, RetryUndelivered},
+		"superseded by a newer turn":         {func(e *RetryEvidence) { e.Rows[0].WaitingOn, e.Rows[0].SendAt = "superseded", time.Time{} }, RetrySuperseded},
 		"a superseded one beside BB's":       {func(e *RetryEvidence) { e.Rows = append(e.Rows, QueuedRow{Retry: true, WaitingOn: "superseded"}) }, RetryUndelivered},
 		"acceptance not reported":            {func(e *RetryEvidence) { e.AcceptanceKnown, e.InputAccepted = false, false }, RetryUnproven},
 		"scheduled by a person":              {func(e *RetryEvidence) { e.Rows[0].Reason = "fictional reason" }, RetryUnproven},
