@@ -89,6 +89,10 @@ func SaveUsageWatchSetting(stateDir string, s *UsageWatchSetting) error {
 }
 
 func loadSmallRecord(stateDir, name string, v any) (bool, error) {
+	return loadRecordUpTo(stateDir, name, v, maxUsageWatchBytes)
+}
+
+func loadRecordUpTo(stateDir, name string, v any, limit int64) (bool, error) {
 	r, err := snapshot.OpenRecord(filepath.Join(stateDir, name))
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -96,12 +100,12 @@ func loadSmallRecord(stateDir, name string, v any) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	b, err := io.ReadAll(io.LimitReader(r, maxUsageWatchBytes+1))
+	b, err := io.ReadAll(io.LimitReader(r, limit+1))
 	r.Close()
 	if err != nil {
 		return false, err
 	}
-	if len(b) > maxUsageWatchBytes {
+	if int64(len(b)) > limit {
 		return false, fmt.Errorf("%s: too large", name)
 	}
 	if err := json.Unmarshal(b, v); err != nil {

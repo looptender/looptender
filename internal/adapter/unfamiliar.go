@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	NotACode    = "not a code"
+	NotACode    = state.NotACode
 	CodeNotRead = "code not read"
 )
 

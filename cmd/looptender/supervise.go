@@ -203,7 +203,7 @@ func networkSeenBackOf(ctx context.Context) time.Time {
 func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	return supervise.Options{Version: version, DryRun: dryRun, Reporter: reporter(e, cfg), Routine: suppliedRoutine(e.ctx),
 		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), NetworkSeenBack: networkSeenBackOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
-		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, RouteUsage: tickRouteUsage, UsageReadsOff: tickUsageReadsOff, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
+		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, RouteUsage: tickRouteUsage, AppVersion: tickAppVersion, UsageReadsOff: tickUsageReadsOff, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
 		ProviderRestrictionsDir: providerRestrictionsDir()}
 }
 
@@ -682,6 +682,7 @@ type statusOut struct {
 	UsageLedger              *usageLedgerStatus         `json:"usageLedger,omitempty"`
 	ProbeHistory             *probeHistoryStatus        `json:"probeHistory,omitempty"`
 	UnrecognizedShapes       *unrecognizedShapesStatus  `json:"unrecognizedShapes,omitempty"`
+	UnknownErrors            *unknownErrorsStatus       `json:"unknownErrors,omitempty"`
 	UsageMeasurement         usageMeasurement           `json:"usageMeasurement"`
 	Savings                  savingsStatus              `json:"savings"`
 	IdleSpacing              idleSpacingStatus          `json:"idleSpacing"`
@@ -1089,6 +1090,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printUsageLedger(w, out.UsageLedger)
 		printProbeHistory(w, out.ProbeHistory)
 		printUnrecognizedShapes(w, out.UnrecognizedShapes)
+		printUnknownErrors(w, out.UnknownErrors)
 		printSavings(w, out.Savings)
 		printUsageMeasurement(w, out.UsageMeasurement)
 	}
@@ -1754,6 +1756,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	if shapes, ok := state.LoadUnrecognizedShapes(l.StateDir); ok {
 		out.UnrecognizedShapes = describeUnrecognizedShapes(shapes)
 	}
+	out.UnknownErrors = unknownErrorsOf(l.StateDir)
 	if l.UsageCollection {
 		out.UsageMeasurement = automaticUsageMeasurement(cfg, now)
 	} else {

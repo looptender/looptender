@@ -62,6 +62,7 @@ type Options struct {
 	BacklogQuery            prbacklog.Query
 	UsageRead               UsageReadFunc
 	RouteUsage              RouteUsageFunc
+	AppVersion              func(ctx context.Context, agent config.Agent) string
 	UsageReadsOff           func(accountID string) bool
 	AccountQuota            func(accountID string) (probe.Usage, bool)
 	AccountReserve          func(accountID string) (int, bool)
@@ -1028,6 +1029,7 @@ func (t *tick) run() error {
 	qhInput := t.quotaHoldInput(target)
 	ledgerTokens, ledgerCostUSD := t.settleTurnUsage(a, target, obs, gate.Stop)
 	t.recordUnrecognizedShapes(a, target, obs, gate.Stop)
+	t.recordUnknownError(a, agent, target, obs)
 	in := decide.Input{
 		Obs: obs, Control: gate, InWindow: inWindow,
 		LedgerTokens:    ledgerTokens,
