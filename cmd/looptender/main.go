@@ -60,6 +60,8 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
                            Opt-in timing preview only, not acted on; multi-step previews need
                            the loop's own fallbacks file (standard routes exclude its allowance)
   validate                 Check the configuration file and its fallbacks file
+  config move --to DIR     Copy the configuration, fallbacks and prompt files to another folder and
+                           point the loop registry at the copy; changes no loop control
   memory setup|inspect|brief  Manual memory setup preview, inspection and brief
                            Optional --source-root selects a trusted development override
                            Explicit setup --apply upgrades one private config; direct-only scope
@@ -395,6 +397,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return goalCommand(e, rest)
 	case "prompt-policy":
 		return promptPolicyCommand(e, rest)
+	case "config":
+		return configCommand(e, rest)
 	case "service":
 		return serviceCommand(e, rest, localServiceHost())
 	case "schedule":
@@ -661,6 +665,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	cfg, err := config.Load(*f.cfgPath)
 	if err != nil {
 		e.errf("config: %v", err)
+		if cmd == "tick" {
+			if code, held := holdUnloadedConfig(e, *f.cfgPath, *f.dryRun); held {
+				return code
+			}
+		}
 		return exitUsage
 	}
 	now := time.Now()
@@ -800,6 +809,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if len(positional) != 0 {
 			e.errf("fallbacks check: use --id to select a candidate; positional arguments are not accepted")
 			return exitUsage
+		}
+		if refuseChangedConfig(e, cfg, cmd) {
+			return exitFailed
 		}
 		return fallbacksCheck(e, cfg, now, *f.id, *f.exact, *f.asJSON, *f.dryRun)
 	case "fallbacks list":

@@ -6,6 +6,7 @@ import { join, delimiter } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { firstErrorLine, setupOnHost, commandOnHost, standardRoutesOnHost, execute, type Execute } from "./setup-host.ts";
+import { servicePathRefusal } from "./setup-contract.ts";
 
 const guardHoldCodes = ["unavailable", "restricted", "refused", "refusal_unrecovered", "unknown_outcome", "error", "deadline", "send_limit", "no_progress", "pending_transfer", "stopped", "paused", "completed", "waiting", "awaiting_person", "hold_origin_unknown"] as const;
 
@@ -512,6 +513,8 @@ test("startServiceOnHost installs user service + enables on macOS/Linux, and fal
   });
   assert.deepEqual(pathRefused, { code: 1, data: refusal });
   assert.deepEqual(pathSeen, ["service"]);
+
+  assert.equal(servicePathRefusal({ ...refusal, reason: "config_location" }), refusal.message);
 
   for (const daemon of ["responsive", "not_recorded"]) {
     for (const enableCode of [0, 1]) {

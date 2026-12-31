@@ -24,6 +24,7 @@ const (
 	serviceGitFileBytes = 4096
 	servicePathReason   = "service_path"
 	servicePathFix      = "Run it again with this PATH"
+	serviceArgumentFix  = "If the command runs that file, keep it in a folder the agent does not write."
 	serviceNoFolderFix  = "Every usual folder for programs is one this loop's agent may write. Name a smaller project folder in the configuration, then run the command again."
 )
 
@@ -169,6 +170,8 @@ func agentWritableFolders(cfg *config.Config) serviceFolders {
 	return f
 }
 
+var sharedTemporaryFolder = "/tmp"
+
 func (f *serviceFolders) addRoute(a config.Agent) {
 	const role = "a folder the loop's agent may write"
 	var workdir string
@@ -182,7 +185,7 @@ func (f *serviceFolders) addRoute(a config.Agent) {
 		if sandbox != "read-only" {
 			dirs = append(dirs, os.TempDir())
 			if runtime.GOOS != "windows" {
-				dirs = append(dirs, "/tmp")
+				dirs = append(dirs, sharedTemporaryFolder)
 			}
 		}
 	case a.Cursor != nil:
@@ -341,7 +344,7 @@ func (f serviceFolders) holding(location string) (string, bool) {
 	for dir := location; ; dir = filepath.Dir(dir) {
 		info, err := snapshot.Stat(dir)
 		for _, folder := range f.folders {
-			if dir == folder.path || folder.info == nil && runtime.GOOS == "darwin" && strings.EqualFold(dir, folder.path) || err == nil && folder.info != nil && os.SameFile(info, folder.info) {
+			if dir == folder.path || folder.info == nil && (runtime.GOOS == "darwin" || runtime.GOOS == "windows") && strings.EqualFold(dir, folder.path) || err == nil && folder.info != nil && os.SameFile(info, folder.info) {
 				return fmt.Sprintf("%q, %s", folder.path, folder.role), true
 			}
 		}
@@ -523,8 +526,9 @@ func findOnPath(name string, dirs []string) bool {
 }
 
 type configuredProgram struct {
-	key  string
-	path string
+	key       string
+	path      string
+	arguments []string
 }
 
 func servicePrograms(cfg *config.Config) []string {
@@ -542,13 +546,15 @@ func configuredPrograms(cfg *config.Config) []configuredProgram {
 	where := func(key string) string { return "loop." + key }
 	add := func(key string, command ...string) {
 		if len(command) > 0 && command[0] != "" {
-			out = append(out, configuredProgram{where(key), command[0]})
+			out = append(out, configuredProgram{where(key), command[0], command[1:]})
 		}
 	}
 	argv := func(key string, a config.Argv) {
-		if len(a) > 0 {
-			add(key, a[0].Parts...)
+		var command []string
+		for _, arg := range a {
+			command = append(command, arg.Parts...)
 		}
+		add(key, command...)
 	}
 	route := func(a config.Agent) {
 		switch {
@@ -604,6 +610,28 @@ func configuredPrograms(cfg *config.Config) []configuredProgram {
 		}
 	}
 	return out
+}
+
+func (f serviceFolders) argumentWarnings(cfg *config.Config) []string {
+	var out []string
+	for _, c := range f.configured {
+		for _, argument := range c.arguments {
+			path := absoluteFrom(filepath.Dir(cfg.Path()), argument)
+			if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			if text := f.problem("the file", path); text != "" {
+				out = append(out, text+" (an argument of "+c.key+")")
+			}
+		}
+	}
+	return out
+}
+
+func (f serviceFolders) warnArguments(e env, command string, cfg *config.Config) {
+	for _, w := range f.argumentWarnings(cfg) {
+		e.errf("%s: warning: %s. %s", command, w, serviceArgumentFix)
+	}
 }
 
 func (f serviceFolders) checkConfigured(p *servicePathProblems) {
@@ -689,7 +717,11 @@ func initProgramProblem(cfg *config.Config, project string, args []string) strin
 }
 
 func doctorConfiguredPrograms(r *doctorReport, cfg *config.Config) {
-	p := agentWritableFolders(cfg).check(os.Getenv("PATH"), "")
+	folders := agentWritableFolders(cfg)
+	if w := folders.argumentWarnings(cfg); len(w) > 0 {
+		r.add("config.arguments", "warning", "A configured command is given a file this loop's agent may write: "+strings.Join(w, "; ")+".", serviceArgumentFix)
+	}
+	p := folders.check(os.Getenv("PATH"), "")
 	if len(p.configured) > 0 {
 		r.add("config.programs", "warning", "The configuration names a program this loop's agent may write: "+strings.Join(p.configured, "; ")+".", strings.TrimSpace(p.set()))
 	}

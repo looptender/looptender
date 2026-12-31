@@ -171,6 +171,7 @@ func startLaunched(e env, executable, path string, cfg *config.Config, allowShar
 		e.errf("start refused, nothing changed: %v", err)
 		return exitFailed, true
 	}
+	folders.warnArguments(e, "start", cfg)
 	if !folders.project {
 		e.errf("start: warning: %s %s", serviceNoProject, serviceNoProjectFix)
 	}

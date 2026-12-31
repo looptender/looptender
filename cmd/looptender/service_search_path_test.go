@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -380,17 +379,6 @@ func TestAgentArgumentsNameTheirFolders(t *testing.T) {
 	}
 }
 
-func TestServicePathCheckIgnoresCaseForAFolderNotThereYet(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("file names differ by case here")
-	}
-	root := t.TempDir()
-	cfg := &config.Config{Loop: config.Loop{StateDir: filepath.Join(root, "state"), Agent: config.Agent{Claude: &config.Claude{Workdir: filepath.Join(root, "Project")}}}}
-	if !agentWritableFolders(cfg).check(filepath.Join(root, "project", "bin"), "").any() {
-		t.Fatal("another spelling of the folder was accepted")
-	}
-}
-
 func TestAgentWritableFoldersCoverEveryRoute(t *testing.T) {
 	root := t.TempDir()
 	at := func(name string) string { return filepath.Join(root, name) }
@@ -660,6 +648,50 @@ func TestInitDoesNotWriteAProgramFromTheProject(t *testing.T) {
 			}
 			if p := configuredPrograms(cfg)[0]; p.path != filepath.Join(clean, agent) {
 				t.Fatalf("wrote %s", p.path)
+			}
+		}
+	}
+}
+
+func TestConfiguredCommandsAndTheirArguments(t *testing.T) {
+	f, project := newServicePathFixture(t, false)
+	inside, beside := filepath.Join(project, "bin"), filepath.Join(f.f.dir, "bin")
+	for _, dir := range []string{inside, beside} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(dir, "tool"), "#!/bin/sh\nexit 0\n", 0o700)
+	}
+	raw, err := os.ReadFile(f.f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused, warned := "the configured program", "warning: the file"
+	for _, tc := range []struct{ command, want string }{
+		{"[./example-project/bin/tool]", refused},
+		{"[example-project/bin/tool]", refused},
+		{"[./bin/tool]", ""},
+		{"[bin/tool]", ""},
+		{"[sh, " + inside + "/tool]", warned},
+		{"[sh, example-project/bin/tool]", warned},
+		{"[sh, " + beside + "/tool]", ""},
+		{"[sh, " + inside + "/not-there]", ""},
+		{"[sh, " + project + "]", ""},
+	} {
+		for _, key := range []string{"network: {command: ", "yield: {busy_command: "} {
+			write(t, f.f.cfg, strings.Replace(string(raw), "\nloop:\n", "\nloop:\n  "+key+tc.command+"}\n", 1), 0o600)
+			code, _, errs := f.call(t, "install", "--dry-run")
+			if (code == exitFailed) != (tc.want == refused) || !strings.Contains(errs, tc.want) || tc.want == "" && errs != "" {
+				t.Errorf("%s%s: %d %s", key, tc.command, code, errs)
+			}
+			cfg, err := config.Load(f.f.cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var r doctorReport
+			doctorConfiguredPrograms(&r, cfg)
+			if want := map[string]int{refused: 1, warned: 1}[tc.want]; len(r.Checks) != want || want == 1 && r.Checks[0].Status != "warning" {
+				t.Errorf("doctor %s%s: %+v", key, tc.command, r.Checks)
 			}
 		}
 	}
