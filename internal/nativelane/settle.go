@@ -123,6 +123,9 @@ func inspectTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver,
 				turn.Limit = nil
 				return turn
 			}
+			if sameLogin && l.Adapter == "claude" && l.MoveSettings != "" && model != "" && turn.Limit.AllModels && !obs.LimitWindow.Known() {
+				turn.Limit.Scope = ScopePending
+			}
 			turn.Limit.AllModels = !sameLogin || obs.MoveLoginBlocked || turn.Limit.AllModels || obs.LimitWindow.AllModels()
 			if !obs.ResetsAt.IsZero() {
 				turn.Limit.ResetsAt = &obs.ResetsAt
@@ -300,7 +303,7 @@ func SettleWithLimitEvidence(ctx context.Context, stateDir string, resolve Resol
 	if write {
 		ready := File{}
 		for _, l := range f.Lanes {
-			if l.Limit == nil || l.Limit.Final || l.Limit.AllModels || l.AnnouncedAt != nil || l.NoticeAttempts > 0 {
+			if l.Limit == nil || l.Limit.Final || l.Limit.AllModels && l.Limit.Scope == "" || l.AnnouncedAt != nil || l.NoticeAttempts > 0 {
 				ready.Lanes = append(ready.Lanes, l)
 			}
 		}
@@ -361,6 +364,9 @@ func NoticeLine(l Lane, configPath string) string {
 		what = "turn ended without a valid handoff"
 	case Errored:
 		what = "turn ended in error (" + l.ErrorClass + ")"
+		if l.Limit != nil && l.Limit.Scope != "" {
+			what = "Claude usage limit, held without resuming"
+		}
 	}
 	return fmt.Sprintf("Looptender lane %s: %s. Details: looptender lanes show -c %s %s", l.ID, what, configPath, l.ID)
 }

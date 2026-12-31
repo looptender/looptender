@@ -23,6 +23,7 @@ type PendingMove struct {
 }
 
 type Limit struct {
+	Scope     string     `json:"scope,omitempty"`
 	Final     bool       `json:"final,omitempty"`
 	Model     string     `json:"model,omitempty"`
 	Archive   string     `json:"archive,omitempty"`
@@ -58,6 +59,11 @@ func (l Lane) validMoves() bool {
 	if l.MoveLogin != "" || l.MoveSettings != "" {
 		login, err := hex.DecodeString(l.MoveLogin)
 		if err != nil || len(login) != sha256.Size {
+			return false
+		}
+	}
+	if l.Limit != nil && l.Limit.Scope != "" {
+		if l.Adapter != "claude" || l.MoveSettings == "" || l.Limit.Model == "" || !l.Limit.AllModels || len(l.Limit.Families) != 0 || l.Limit.Scope != ScopePending && l.Limit.Scope != ScopeRetry && l.Limit.Scope != ScopeSpent || l.Limit.Scope == ScopePending && l.PendingMove != nil {
 			return false
 		}
 	}
@@ -136,11 +142,14 @@ func (f File) CanMove(l Lane, now time.Time, moved int) bool {
 }
 
 type MovePlan struct {
-	Lane  Lane
-	Agent config.Agent
+	fromUsage bool
+	Lane      Lane
+	Agent     config.Agent
 }
 
 func (f File) PlanMove(l Lane, from config.Agent, to Request, setting string, now time.Time, moved int) (MovePlan, bool) {
+	fromUsage := l.Limit != nil && l.Limit.Scope != ""
+	l = to.ClaudeScope.Apply(l, now)
 	if l.Limit != nil && l.Limit.Model != "" && from.Model() != l.Limit.Model || setting != config.LanesSame || !f.CanMove(l, now, moved) || to.Route == "" || l.Tried(to.Route) ||
 		l.Loop != to.Loop || l.ID != to.ID || l.Worktree != filepath.Join(LaneDir(to.StateDir, l.ID), worktreeName) ||
 		l.Adapter != from.Adapter || from.Adapter != to.Agent.Adapter || from.Account != to.Agent.Account ||
@@ -187,7 +196,7 @@ func (f File) PlanMove(l Lane, from config.Agent, to Request, setting string, no
 	l.Route, l.MoveSettings, l.State = to.Route, settings, Unknown
 	l.PendingMove = nil
 	l.Limit, l.SettledAt, l.ErrorClass, l.Outcome = nil, nil, "", ""
-	return MovePlan{Lane: l, Agent: next}, true
+	return MovePlan{Lane: l, Agent: next, fromUsage: fromUsage}, true
 }
 
 func compatibleSettings(old, next config.Agent) bool {

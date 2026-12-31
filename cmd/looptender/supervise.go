@@ -203,7 +203,7 @@ func networkSeenBackOf(ctx context.Context) time.Time {
 func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	return supervise.Options{Version: version, DryRun: dryRun, Reporter: reporter(e, cfg), Routine: suppliedRoutine(e.ctx),
 		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), NetworkSeenBack: networkSeenBackOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
-		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
+		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, ClaudeLaneUsage: claudeLaneReader{dir: usageWatchAccountsDir, supported: panelQuotaProviderSupported("claude-code"), read: accountClaudeQuotaRead}, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
 		ProviderRestrictionsDir: providerRestrictionsDir()}
 }
 

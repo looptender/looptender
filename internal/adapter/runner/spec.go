@@ -515,7 +515,7 @@ func (h *Headless) sendTurn(ctx context.Context, prompt string, mode adapter.Mod
 		var strict bool
 		windows, strict = LimitedTurnWindows(st, h.spec.Name, expected)
 		reading, ok := readStoppedTurn(h.spec, st)
-		if !strict || h.spec.Name == "claude" && len(windows) == 0 || !ok || reading.Completed || reading.Session != expected || reading.Class != decide.ErrRateLimit {
+		if !strict || !ok || reading.Completed || reading.Session != expected || reading.Class != decide.ErrRateLimit {
 			return errors.New("runner: no matching usage limit on the failed turn")
 		}
 	}

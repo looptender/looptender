@@ -37,6 +37,9 @@ func ResumeHeadless(ctx context.Context, plan MovePlan, dir string, allowed func
 	}
 	move := l.Moves[len(l.Moves)-1]
 	return h.ResumeLimited(ctx, resumeMessage, l.SessionID, move.Turn, func(keys []string) bool {
+		if l.Adapter == "claude" && (len(keys) == 0) != plan.fromUsage {
+			return false
+		}
 		limit := Limit{Model: move.FromModel}
 		for _, key := range keys {
 			limit.block(key)
@@ -63,6 +66,9 @@ func MoveAtLimit(ctx context.Context, expected Lane, from config.Agent, to Reque
 		}
 		if to.MoveClock != nil {
 			now = to.MoveClock().UTC()
+		}
+		if plan.fromUsage && to.ClaudeScope.Apply(expected, now).Limit.AllModels {
+			return false
 		}
 		if reset := expected.Limit.ResetsAt; reset != nil && !reset.After(now) {
 			return false

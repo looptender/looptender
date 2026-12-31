@@ -10,7 +10,7 @@ import (
 	"github.com/looptender/looptender/internal/nativelane"
 )
 
-const nativeMoveReview = "At a usage limit a lane may resume its session on a step with lanes: same, with the same agent and login. Each move uses a lane slot and a daily start. At most five lanes move per check. Each step is tried once per lane. Claude lanes hold when the result does not name the blocked window, as is usual with JSON output. Codex lanes with their own permission profile hold. For now, " + lanesNotToOtherProviders + "."
+const nativeMoveReview = "At a usage limit a lane may resume its session on a step with lanes: same, with the same agent and login. Each move uses a lane slot and a daily start. At most five lanes move per check. Each step is tried once per lane. When Claude omits the blocked window, the lane holds unless you use a Mac with Apple silicon, bind the route to the account and turn usage updates on in Accounts. Codex lanes with their own permission profile hold. For now, " + lanesNotToOtherProviders + "."
 
 func nativeStepReview(failover []string) string {
 	if !slices.Contains(failover, "rate_limit") {
@@ -38,6 +38,16 @@ func writeNativeMoveStatus(w io.Writer, cfg *config.Config) {
 }
 
 func writeNativeMoves(w io.Writer, cfg *config.Config, l nativelane.Lane) {
+	if l.Limit != nil && l.Limit.Scope != "" {
+		reason := "waiting to check the Claude limit window"
+		if l.Limit.Final || l.Limit.Scope == nativelane.ScopeSpent {
+			reason = "held at a Claude limit. Check the route account and its usage updates on a Mac with Apple silicon"
+		}
+		if !l.Limit.Final && l.Limit.Scope == nativelane.ScopeRetry {
+			reason = "Claude limit window unclear, one check left"
+		}
+		fmt.Fprintf(w, "  %s  %s\n", l.ID, reason)
+	}
 	for _, m := range l.Moves {
 		outcome := "resumed"
 		if !m.Started {

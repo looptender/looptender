@@ -12,7 +12,7 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-func (t *tick) nativeMoveLimits(f nativelane.File, lane nativelane.Lane) (models []string, available, waiting bool) {
+func (t *tick) nativeMoveLimits(f nativelane.File, lane nativelane.Lane, scopes laneScopes) (models []string, available, waiting bool) {
 	latest, others, err := state.LoadUsageLimits(t.loop.StateDir)
 	if err != nil {
 		return nil, false, false
@@ -21,7 +21,8 @@ func (t *tick) nativeMoveLimits(f nativelane.File, lane nativelane.Lane) (models
 		others = append(others, *latest)
 	}
 	f = f.WithRecentLimits(t.loop.StateDir, nativelane.RouteResolver(t.cfg), t.opts.Clock())
-	for _, other := range f.Lanes {
+	for i, other := range f.Lanes {
+		f.Lanes[i] = scopes[other.ID].Apply(other, t.opts.Clock())
 		if other.State == nativelane.Running && other.Limit != nil && other.Adapter == lane.Adapter && (other.MoveLogin == "" || other.MoveLogin == lane.MoveLogin) {
 			return nil, false, true
 		}
@@ -56,12 +57,20 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 		return obs
 	}
 	resolve := nativelane.RouteResolver(t.cfg)
+	scopes := t.claudeLaneScopes(waiting)
 	moved := 0
 	for _, l := range t.nativeLanes.Unannounced {
 		if l.Limit == nil || l.Limit.Final || l.Loop != t.loop.Name {
 			continue
 		}
-		if moved >= nativelane.MaxMovesPerCheck {
+		if waiting[l.ID] {
+			continue
+		}
+		scope := scopes[l.ID]
+		if scope != nil {
+			l = scope.Lane
+		}
+		if moved >= nativelane.MaxMovesPerCheck || l.Limit.Scope != "" && scope == nil {
 			held = append(held, l)
 			continue
 		}
@@ -73,11 +82,11 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 			obs.ChildrenUnverified = true
 			break
 		}
-		if !f.CanMove(l, t.opts.Clock(), moved) {
+		if !f.CanMove(scope.Apply(l, t.opts.Clock()), t.opts.Clock(), moved) {
 			held = append(held, l)
 			continue
 		}
-		limited, ok, pending := t.nativeMoveLimits(f, l)
+		limited, ok, pending := t.nativeMoveLimits(f, l, scopes)
 		if pending {
 			waiting[l.ID] = true
 			continue
@@ -88,7 +97,7 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 		}
 		from, listed := resolve(l.Route)
 		step, ready := t.nativeLaneStep(l, target, obs, limited)
-		req := nativelane.Request{MoveClock: t.opts.Clock, StateDir: dir, Loop: l.Loop, ID: l.ID, Route: step.ID, Agent: step.Agent, OwnFolders: t.loop.LanesOwnFoldersOnly, Bounds: config.ReadLaneBounds(t.loop.ModelPolicy)}
+		req := nativelane.Request{ClaudeScope: scope, MoveClock: t.opts.Clock, StateDir: dir, Loop: l.Loop, ID: l.ID, Route: step.ID, Agent: step.Agent, OwnFolders: t.loop.LanesOwnFoldersOnly, Bounds: config.ReadLaneBounds(t.loop.ModelPolicy)}
 		if l.PendingMove != nil {
 			if _, matches := f.PlanMove(l, from, req, step.Lanes, t.opts.Clock(), moved); !matches {
 				if err := nativelane.ClearPendingMove(dir, l); err != nil {
@@ -102,7 +111,7 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 			continue
 		}
 		allowed := func() bool {
-			if t.ctx.Err() != nil || t.left() <= 0 || !LaneStartAdmitted() || !t.claimAdmitsLanes() || t.cfg.CheckSources() != nil {
+			if scope != nil && scope.Apply(l, t.opts.Clock()).Limit.AllModels || t.ctx.Err() != nil || t.left() <= 0 || !LaneStartAdmitted() || !t.claimAdmitsLanes() || t.cfg.CheckSources() != nil {
 				return false
 			}
 			t.loadProviderRestrictions()
@@ -110,7 +119,7 @@ func (t *tick) moveNativeLanes(obs decide.Observation, target string, d decide.D
 			if err != nil {
 				return false
 			}
-			blocked, ok, pending := t.nativeMoveLimits(current, l)
+			blocked, ok, pending := t.nativeMoveLimits(current, l, scopes)
 			if pending {
 				waiting[l.ID] = true
 			}

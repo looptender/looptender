@@ -2286,6 +2286,15 @@ again. Fixture-tested only: no live provider read was made for this change.
 
 ## Automatic selected-context usage
 
+With [lane moves](native-lanes.md) enabled, a loop check on a Mac with
+Apple silicon can also use the existing Claude Code usage grant after
+a lane hits a limit without a named window. This is a separate model-free
+reading, once per affected login in a check, with one more chance at the
+next check if unclear. It does not change the polling schedule, the saved
+quota or the grant. Turning off usage updates for the account stops this
+reading too.
+
+
 On Accounts in a panel started with `--allow-changes`, choose **Keep usage
 updated…**, review the exact selection and confirm once. Subsequent polls need
 no confirmation. **Pause usage updates…** revokes authorization; an already

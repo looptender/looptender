@@ -50,7 +50,13 @@ func reserveMove(expected Lane, from config.Agent, to Request, setting string, n
 				return false, ErrMoveHeld
 			}
 			limit := turnLimit(st, l.Adapter, session, from.Model())
-			if limit == nil || !limit.Turn.Equal(l.Limit.Turn) || limit.Covers(plan.Agent.Model()) {
+			if plan.fromUsage {
+				keys, ok := runner.LimitedTurnWindows(st, l.Adapter, session)
+				if !ok || len(keys) != 0 {
+					return false, ErrMoveHeld
+				}
+			}
+			if limit == nil || !limit.Turn.Equal(l.Limit.Turn) || !plan.fromUsage && limit.Covers(plan.Agent.Model()) {
 				return false, ErrMoveHeld
 			}
 			ctl, err := control.Load(to.StateDir)

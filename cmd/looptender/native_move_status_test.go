@@ -23,7 +23,7 @@ func TestNativeMoveReviewAndChangedSettings(t *testing.T) {
 	var out bytes.Buffer
 	lanesWriteReview(&out, cfg, "claude-code", true, nil, 1, 2, nativelane.GitOptions{})
 	for _, s := range []string{out.String(), limitsStepLanes(cfg.Loop, step, limitsKindHeadless, "claude-code", 0, 0).Text} {
-		if !strings.Contains(s, lanesNotToOtherProviders) || !strings.Contains(s, "same agent and login") || !strings.Contains(s, "Claude lanes hold when the result does not name the blocked window") {
+		if !strings.Contains(s, lanesNotToOtherProviders) || !strings.Contains(s, "same agent and login") || !strings.Contains(s, "usage updates on in Accounts") {
 			t.Fatal(s)
 		}
 	}
@@ -87,6 +87,22 @@ func TestNativeLaneStatusExplainsEndpointHold(t *testing.T) {
 	var out bytes.Buffer
 	writeNativeMoves(&out, cfg, nativelane.Lane{ID: "docs", Adapter: "codex", Route: "primary"})
 	if !strings.Contains(out.String(), "endpoint") || strings.Contains(out.String(), "example.com") {
+		t.Fatal(out.String())
+	}
+}
+
+func TestClaudeLaneStatusShowsRetryAndFinalHold(t *testing.T) {
+	cfg := &config.Config{}
+	l := nativelane.Lane{ID: "docs", Route: "primary", Limit: &nativelane.Limit{Scope: nativelane.ScopeRetry}}
+	var out bytes.Buffer
+	writeNativeMoves(&out, cfg, l)
+	if !strings.Contains(out.String(), "one check left") {
+		t.Fatal(out.String())
+	}
+	l.Limit.Final = true
+	out.Reset()
+	writeNativeMoves(&out, cfg, l)
+	if !strings.Contains(out.String(), "held at a Claude limit") || strings.Contains(out.String(), "one check left") {
 		t.Fatal(out.String())
 	}
 }

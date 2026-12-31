@@ -879,8 +879,29 @@ record](design/native-lanes.md#reserving-a-move-at-a-usage-limit).
 Claude Code 2.1.337 reported a weekly limit for all models and its reset
 with `--output-format stream-json --verbose`. Looptender requests
 `--output-format json` for turns. A result alone does not establish
-which window is blocked. Without a named rejected window, a Claude
-limit holds the whole login. A live lane resume remains unverified.
+which window is blocked. A live lane resume remains unverified.
+
+When a Claude lane reports a clear limit without a window, the check
+holds the login unless an allowed usage reading identifies a family
+limit. On a Mac with Apple silicon, assign the route to the same account,
+executable and login folder and check **Usage updates** in Accounts.
+Without a matching account and usage updates, or on another platform,
+the lane holds. Looptender never turns updates on for a lane.
+
+The check uses Claude Code's model-free usage reader at most once per
+login, after the failure, with 15 seconds for the reading and time left
+to act. A dry run makes no reading. The reading must show room in the
+shared windows and an exhausted family covering the failed model.
+No exhausted family can take the lane. A shared limit in the turn
+always wins. A reading never creates or clears a limit or changes how
+long the coordinator waits.
+
+An unclear or failed reading, including an unfamiliar window, leaves one
+more chance at the next check. A check with too little time uses a chance
+without starting the reader. See `status` for a waiting lane. If the
+window is still unclear, the result becomes final and the coordinator
+gets the ordinary finished-lane notice. Older builds refuse version 5
+while the lane file contains this reading history.
 
 <a id="records-unreleased"></a>
 

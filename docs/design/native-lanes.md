@@ -131,7 +131,15 @@ Version 4 of `native-lanes/lanes.json` adds five optional fields.
   The reader requires one session and one terminal failure. For an unfamiliar
   `seven_day_` window the suffix counts as a family only when it occurs in
   the failed model name. Other unfamiliar windows cover the failed model.
-  A Claude result without a named rejected window holds the whole login.
+  A Claude result without a named rejected window holds the whole login
+  unless a [fresh usage reading](../native-lanes.md) identifies the
+  blocked family for lane moves. Version 5 saves `scope` on such a
+  failure. It starts at `pending`, changes to `retry` before the first
+  attempt and `spent` before the second. The previous reader refuses the
+  new field and version. The reading stays in memory for that check.
+  Reservation and start require the same failed turn, still without
+  a named window, and the same usage grant. A move keeps the blocked
+  families. No reset is inferred for the coordinator.
   A result with `is_error: true` can have subtype `success`. The terminal
   reason `api_error` and stop reason `stop_sequence` do not identify a
   cause. All reported causes must agree on a usage limit.

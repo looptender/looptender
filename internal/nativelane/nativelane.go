@@ -16,10 +16,11 @@ import (
 )
 
 const (
-	Version             = 1
-	VersionWithProvider = 2
-	VersionWithLaneGit  = 3
-	VersionWithMoves    = 4
+	Version                = 1
+	VersionWithProvider    = 2
+	VersionWithLaneGit     = 3
+	VersionWithMoves       = 4
+	VersionWithClaudeScope = 5
 )
 
 const (
@@ -120,6 +121,11 @@ func (f File) Provider() string {
 }
 
 func (f File) recordVersion() int {
+	for _, l := range f.Lanes {
+		if l.Limit != nil && l.Limit.Scope != "" {
+			return VersionWithClaudeScope
+		}
+	}
 	for _, l := range f.Lanes {
 		if l.MoveLogin != "" || l.MoveSettings != "" || l.Limit != nil || len(l.Moves) > 0 {
 			return VersionWithMoves

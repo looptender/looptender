@@ -114,6 +114,7 @@ func checkNativeRecovery(t *testing.T, scenario string) {
 	if err := control.Save(dir, x.ctl); err != nil {
 		t.Fatal(err)
 	}
+	usage := strings.HasPrefix(scenario, "usage ")
 	codex := strings.HasPrefix(scenario, "codex ")
 	provider := "claude-code"
 	lookups := 0
@@ -137,6 +138,9 @@ func checkNativeRecovery(t *testing.T, scenario string) {
 		if codex {
 			return config.Agent{Adapter: "codex", Group: model, Codex: &config.Codex{CLI: "/example/bin/codex", Model: model, RouteEffort: "medium", Sandbox: nativelane.CodexLaneSandbox, Env: map[string]string{"CODEX_HOME": filepath.Join(dir, "login")}}}
 		}
+		if usage && model == "first" {
+			model = "claude-opus-4"
+		}
 		return config.Agent{Adapter: "claude", Group: model, Claude: &config.Claude{CLI: "/example/bin/claude", Model: model, Effort: "medium", Env: map[string]string{"CLAUDE_CONFIG_DIR": "/example/login"}}}
 	}
 	x.loop.Agent = agent("first")
@@ -155,6 +159,15 @@ func checkNativeRecovery(t *testing.T, scenario string) {
 			"stdout": `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"seven_day_first"}}
 {"type":"result","subtype":"error_during_execution","api_error_status":429,"is_error":true,"session_id":"00000000-0000-4000-8000-000000000001"}`,
 		} {
+			if usage && name == "stdout" {
+				body = strings.Split(body, "\n")[1]
+				if scenario == "usage network" {
+					body = strings.Replace(body, "429", "503", 1)
+				}
+				if scenario == "usage turn wins" {
+					body = `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"seven_day"}}` + "\n" + body
+				}
+			}
 			if codex && name == "stdout" {
 				body = nativeCodexFailure
 			}
@@ -167,7 +180,7 @@ func checkNativeRecovery(t *testing.T, scenario string) {
 	if _, err := nativelane.Spawn(ctx, req, deps); err != nil {
 		t.Fatal(err)
 	}
-	if codex || scenario == "fast failure" || scenario == "two ready" || scenario == "old lane" {
+	if usage || codex || scenario == "fast failure" || scenario == "two ready" || scenario == "old lane" {
 		req.ID, req.Branch = "more", "example-more"
 		if scenario == "old lane" {
 			req.MoveRoutes = nil
@@ -181,6 +194,10 @@ func checkNativeRecovery(t *testing.T, scenario string) {
 	}
 	if scenario == "busy" {
 		addNativeWindow(t, dir, "docs")
+	}
+	if usage {
+		checkUsageRecovery(t, &x, scenario)
+		return
 	}
 	if _, err := nativelane.Settle(ctx, dir, nativelane.RouteResolver(x.cfg), now, true); err != nil {
 		t.Fatal(err)

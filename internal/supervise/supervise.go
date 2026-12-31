@@ -60,6 +60,7 @@ type Options struct {
 	DryRun                  bool
 	BacklogQuery            prbacklog.Query
 	UsageRead               UsageReadFunc
+	ClaudeLaneUsage         ClaudeLaneReader
 	AccountQuota            func(accountID string) (probe.Usage, bool)
 	AccountReserve          func(accountID string) (int, bool)
 	AccountCheck            func(ctx context.Context, account string)
