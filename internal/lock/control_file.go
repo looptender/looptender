@@ -58,7 +58,7 @@ func AcquireControl(root *os.Root) (*Lock, error) {
 		}
 		f, err := root.OpenFile(controlFile, flags, 0o600)
 		if err != nil {
-			if errors.Is(err, fs.ErrExist) || errors.Is(err, fs.ErrNotExist) || !controlIsFile(root) {
+			if errors.Is(err, fs.ErrExist) || errors.Is(err, fs.ErrNotExist) || controlIsNotAFile(root) {
 				time.Sleep(controlRetryDelay)
 				continue
 			}
@@ -106,9 +106,9 @@ func acquireControlIn(stateDir string) (*Lock, error) {
 	return AcquireControl(root)
 }
 
-func controlIsFile(root *os.Root) bool {
+func controlIsNotAFile(root *os.Root) bool {
 	at, err := root.Lstat(controlFile)
-	return err == nil && at.Mode().IsRegular()
+	return err == nil && !at.Mode().IsRegular()
 }
 
 func controlIs(root *os.Root, f *os.File) bool {
@@ -123,7 +123,7 @@ func controlIs(root *os.Root, f *os.File) bool {
 func setControlAside(root *os.Root) error {
 	release, err := oneControlMover(root)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrControlNotAFile, err)
+		return fmt.Errorf("%w: %w", ErrControlNotAFile, err)
 	}
 	defer release()
 	at, err := root.Lstat(controlFile)
@@ -139,7 +139,7 @@ func setControlAside(root *os.Root) error {
 	}
 	aside := controlFile + controlAsideInfix + time.Now().UTC().Format("20060102T150405Z") + "-" + hex.EncodeToString(suffix[:])
 	if err := renameControlAside(root, controlFile, aside); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%w (%s): %v", ErrControlNotAFile, filepath.Join(root.Name(), controlFile), err)
+		return fmt.Errorf("%w (%s): %w", ErrControlNotAFile, filepath.Join(root.Name(), controlFile), err)
 	}
 	return nil
 }
