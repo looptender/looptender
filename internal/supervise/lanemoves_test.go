@@ -42,6 +42,7 @@ type bbLane struct {
 	model, effort, permission    string
 	queued, background           int
 	pending, unreadable, silent  bool
+	unlogged                     bool
 	ownRetry                     bool
 	events                       []string
 	requests                     int
@@ -177,6 +178,9 @@ func (b *fakeBB) answer(stdin string, args []string) ([]byte, error) {
 			return []byte(`{"ok":false,"error":{"code":"example"}}`), nil
 		}
 		return []byte(`{"ok":true}`), nil
+	case "stop":
+		l.status = "idle"
+		return []byte(`{"ok":true}`), nil
 	case "tell":
 		l.sent = append(l.sent, stdin)
 		if l.tellErr != nil {
@@ -186,6 +190,9 @@ func (b *fakeBB) answer(stdin string, args []string) ([]byte, error) {
 			l.start(b.now, l.model, l.effort)
 			l.log(b.now, "turn/completed", `{"providerThreadId":"p1","status":"completed"}`)
 			l.status = "idle"
+			return []byte(`{"ok":true}`), nil
+		}
+		if l.unlogged {
 			return []byte(`{"ok":true}`), nil
 		}
 		if l.silent || l.parent == "" {
@@ -441,6 +448,13 @@ func TestOneFailedTurnGetsOneMessage(t *testing.T) {
 	}
 	w = newBBWorld(t, "thr_lane")
 	l = w.lane("thr_lane")
+	l.unlogged = true
+	w.ticks(t, t0, 15*time.Minute, 5)
+	if len(l.sent) != 1 || len(l.set) != 1 || w.record(t, "thr_lane", "stays") != "already_moved" {
+		t.Fatalf("a message BB has not logged yet: %+v %v", l, w.saved(t))
+	}
+	w = newBBWorld(t, "thr_lane")
+	l = w.lane("thr_lane")
 	l.tellErr = errors.New("example")
 	w.tick(t, t0)
 	l.request(t0, l.model, l.effort)
@@ -520,11 +534,10 @@ func TestNothingMoreHappensOnceSomethingElseChangedOnTheLane(t *testing.T) {
 			l.start(w.bb.now, l.model, l.effort)
 			l.fail(w.bb.now, unknownError)
 		},
-		"a person chose another model":  func(_ *testing.T, _ *bbWorld, l *bbLane) { l.model = "example-chosen" },
-		"a person chose another effort": func(_ *testing.T, _ *bbWorld, l *bbLane) { l.effort = "low" },
-		"its permission changed":        func(_ *testing.T, _ *bbWorld, l *bbLane) { l.permission = "full" },
-		"it went to another parent":     func(_ *testing.T, _ *bbWorld, l *bbLane) { l.parent = "thr_other" },
-		"another loop took it":          func(t *testing.T, w *bbWorld, l *bbLane) { otherLoopSupervises(t, w.world, l.id) },
+		"a person chose another model": func(_ *testing.T, _ *bbWorld, l *bbLane) { l.model = "example-chosen" },
+		"its permission changed":       func(_ *testing.T, _ *bbWorld, l *bbLane) { l.permission = "full" },
+		"it went to another parent":    func(_ *testing.T, _ *bbWorld, l *bbLane) { l.parent = "thr_other" },
+		"another loop took it":         func(t *testing.T, w *bbWorld, l *bbLane) { otherLoopSupervises(t, w.world, l.id) },
 		"the loop was stopped": func(_ *testing.T, w *bbWorld, _ *bbLane) {
 			control.Update(w.dir, func(f *control.File) { f.Stop = true })
 		},
@@ -577,6 +590,10 @@ func TestAMoveHeldByAStopIsFinishedOrUndoneWhenThePersonLiftsIt(t *testing.T) {
 			reg.Record("tiny", probe.Result{At: t0, Tier: probe.Scheduled, OK: true})
 			reg.Save(w.dir)
 		}, laneLarge, 0},
+		"a person chose another model meanwhile": {func(w *bbWorld) { w.lane("thr_lane").model = "example-chosen" }, "example-chosen", 0},
+		"another turn failed at a limit meanwhile": {func(w *bbWorld) {
+			w.lane("thr_lane").limited(t0.Add(90*time.Second), blockedWindow{"seven_day_example", t0.Add(48 * time.Hour)})
+		}, laneSmall, 0},
 		"the loop's provider is not known any more": {func(w *bbWorld) { w.cfg.Loop.Agent.Provider = "" }, laneSmall, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -730,20 +747,22 @@ func TestAMoveWhoseChargeIsMissingSendsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	crashes := w.crashes(t, t0, "thr_lane")
-	at := slices.IndexFunc(crashes, func(c laneCrash) bool { return strings.HasSuffix(c.name, "after update") })
-	l := w.restore(t, crashes[at])
-	path := filepath.Join(w.dir, state.SendsName)
-	if ledger == nil {
-		err = os.Remove(path)
-	} else {
-		err = os.WriteFile(path, ledger, 0o600)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.tick(t, t0.Add(time.Minute))
-	if len(l.sent) != 0 || l.model != laneLarge || l.effort != "medium" {
-		t.Fatalf("%+v %v", l, w.saved(t))
+	for when, updates := range map[string]int{"before update": 0, "after update": 2} {
+		at := slices.IndexFunc(crashes, func(c laneCrash) bool { return strings.HasSuffix(c.name, when) })
+		l := w.restore(t, crashes[at])
+		path := filepath.Join(w.dir, state.SendsName)
+		if ledger == nil {
+			err = os.Remove(path)
+		} else {
+			err = os.WriteFile(path, ledger, 0o600)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.tick(t, t0.Add(time.Minute))
+		if len(l.sent) != 0 || len(l.set) != updates || l.model != laneLarge || l.effort != "medium" {
+			t.Fatalf("%s: %+v %v", when, l, w.saved(t))
+		}
 	}
 }
 
@@ -779,6 +798,23 @@ func TestALaneIsNeverToldToContinueAtAHigherEffort(t *testing.T) {
 	w.tick(t, t0)
 	if len(l.sent) != 0 || l.model != laneLarge || l.effort != "medium" {
 		t.Fatalf("no lower effort was kept: %+v", l)
+	}
+}
+
+func TestALowerEffortShownAfterTheChangeIsKept(t *testing.T) {
+	for _, refused := range []bool{false, true} {
+		w := newBBWorld(t, "thr_lane")
+		l := w.lane("thr_lane")
+		l.refuse = refused
+		w.bb.onUpdate = func(l *bbLane) { l.effort = "low" }
+		w.ticks(t, t0, 11*time.Minute, 3)
+		want := 1
+		if refused {
+			want = 0
+		}
+		if len(l.set) != 1 || len(l.sent) != want || l.effort != "low" {
+			t.Fatalf("refused %v: %+v", refused, l)
+		}
 	}
 }
 
@@ -960,6 +996,19 @@ func TestARemovedStandardRouteMovesNoLaneWhileTheLoopIsStillOnIt(t *testing.T) {
 		t.Errorf("an earlier build cannot read the saved route: %s %v", raw, err)
 	}
 	w.follow(t, "small")
+	var opted []string
+	for line := range strings.Lines(string(raw)) {
+		opted = append(opted, line)
+		if field := strings.TrimLeft(line, " "); strings.HasPrefix(field, "enter:") {
+			opted = append(opted, line[:len(line)-len(field)]+"lanes: same\n")
+		}
+	}
+	if err := os.WriteFile(filepath.Join(w.dir, CurrentRouteName), []byte(strings.Join(opted, "")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if rt, ok := LoadCurrentRoute(w.dir); !ok || rt.Lanes != config.LanesSame {
+		t.Fatalf("the saved route was not opted in: %+v %v", rt, ok)
+	}
 	l.status = "error"
 	w.ticks(t, t0, 11*time.Minute, 2)
 	w.untouched(t, "a removed route", "thr_lane")

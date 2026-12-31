@@ -78,6 +78,8 @@ func TestAParkedLaneIsReadWithTheTurnThatFailed(t *testing.T) {
 		"a turn nobody requested":    {[]string{turnStarted, limit, turnFailed}, "", "", "", false, false, ""},
 		"a shared window ends first": {[]string{first[0], turnStarted, blocked(window("five_hour", 2*time.Hour), window("seven_day_opus", 48*time.Hour)), limit, turnFailed},
 			decide.ErrRateLimit, "example-large", "medium", true, true, "opus"},
+		"two families are blocked": {[]string{first[0], turnStarted, blocked(window("seven_day_opus", 24*time.Hour), window("seven_day_sonnet", 48*time.Hour)), limit, turnFailed},
+			decide.ErrRateLimit, "example-large", "medium", true, false, "opus,sonnet"},
 		"a shared window comes last": {[]string{first[0], turnStarted, blocked(window("seven_day_opus", 48*time.Hour), window("five_hour", 2*time.Hour)), limit, turnFailed},
 			decide.ErrRateLimit, "example-large", "medium", true, true, "opus"},
 	} {

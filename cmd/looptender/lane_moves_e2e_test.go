@@ -15,7 +15,7 @@ func TestEndToEndStatusAllowsForLanesMovedAtALimit(t *testing.T) {
 		f := newFixture(t)
 		bin := filepath.Join(f.dir, "bin")
 		write(t, filepath.Join(f.dir, "fallbacks.yaml"), fmt.Sprintf(`version: 1
-redundancy: {min_healthy: 1, span: candidate}
+redundancy: {min_healthy: 1, span: none}
 probe: {every: 4h, ttl: 6h, timeout: 10s}
 candidates:
   - id: small
