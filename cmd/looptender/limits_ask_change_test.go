@@ -108,7 +108,7 @@ func TestAskSaysWhoIsOnTheDefaultList(t *testing.T) {
 	if a.Setup == nil || !strings.Contains(a.Setup.Note, "It becomes Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium, then Haiku 5.5 low.") {
 		t.Fatalf("answer = %+v %+v", a.Parts, a.Setup)
 	}
-	if p := limitsMustReview(t, w.setup(limitsAskRequest(t, a.Setup), "claude", "codex")).preview(); p.Default.After != "Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium, then Haiku 5.5 low in a session of its own, then Haiku 5.5 low in the same conversation" {
+	if p := limitsMustReview(t, w.setup(limitsAskRequest(t, a.Setup), "claude", "codex")).preview(); p.Default.After != "Sonnet 5.5 medium, then Codex GPT-5.3-Codex medium, then Haiku 5.5 low" {
 		t.Fatalf("review = %+v", p.Default)
 	}
 	both := newLimitsAskWorld(t, "claude", "codex")
