@@ -886,6 +886,9 @@ func (c *panelChanges) planStudioCoordinator(ctx context.Context, req studioCoor
 	if err := studioCoordinatorRuleFolders(append([]string{p.StateDir}, p.Writable...)); err != nil {
 		return p, err
 	}
+	if err := studioCoordinatorPathProblem(p); err != nil {
+		return p, err
+	}
 	p.Lanes = req.Lanes
 	if p.Lanes {
 		p.LaneSlots = min(studioCoordinatorLaneSlots, studioCoordinatorLaneMaxActive)
@@ -932,6 +935,21 @@ func studioCoordinatorDefaultRoot() (string, error) {
 		return "", err
 	}
 	return filepath.Join(filepath.Dir(projects), "coordinators"), nil
+}
+
+func studioCoordinatorPathProblem(p studioCoordinatorPlan) error {
+	claude := studioCoordinatorExpectedClaude(p)
+	folders := agentWritableFolders(&config.Config{Loop: config.Loop{StateDir: p.StateDir, Agent: config.Agent{Adapter: "claude", Claude: &claude}, Progress: config.Progress{Repositories: []string{p.Repo}}}})
+	folders.programs = append(folders.programs, "claude")
+	folders.unwritten = true
+	executable, err := launchExecutable()
+	if err != nil {
+		return err
+	}
+	if err := launchPathError(folders, executable, "studio"); err != nil {
+		return coordinatorProblem("project", "The coordinator's supervisor would run with this Studio's PATH and program. Stop Studio with looptender studio stop, then start it as shown here: %v", err)
+	}
+	return nil
 }
 
 func studioCoordinatorRuleFolders(folders []string) error {

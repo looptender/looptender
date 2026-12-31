@@ -418,6 +418,8 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	r.add("scheduler", schedulerStatus, d.Message, "Service installation and external schedulers are not verified; a responding daemon can still be waiting on a stuck check.")
 	doctorServiceBootStart(e.ctx, &r, cfg.Loop.StateDir, *offline)
+	doctorServicePath(&r, cfg)
+	doctorConfiguredPrograms(&r, cfg)
 	r.add("supervisor.live_version", buildStatus, "Live daemon build comparison: "+d.BinaryComparison+".", "A different build label does not establish which is newer; empty and dev labels cannot identify a build.")
 	if b := describeBuildAdoption(cfg.Loop.StateDir, d, time.Now()); b != nil {
 		status, fix := "ok", ""

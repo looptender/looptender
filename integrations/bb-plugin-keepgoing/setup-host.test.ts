@@ -504,6 +504,31 @@ test("startServiceOnHost installs user service + enables on macOS/Linux, and fal
   assert.equal(failed.code, 1);
   assert.deepEqual(failSeen.map(a => a[0]), ["service"]);
 
+  const refusal = { schemaVersion: 1, outcome: "refused", reason: "service_path", message: "service install refused, nothing changed: PATH entry \"tools/bin\" is not an absolute path." };
+  const pathSeen: string[] = [];
+  const pathRefused = await startServiceOnHost({ bin: "keepgoing", record, enable: true, json: true }, undefined, async (_bin, args) => {
+    pathSeen.push(args[0]!);
+    return { code: 1, data: refusal, stderr: refusal.message };
+  });
+  assert.deepEqual(pathRefused, { code: 1, data: refusal });
+  assert.deepEqual(pathSeen, ["service"]);
+
+  for (const daemon of ["responsive", "not_recorded"]) {
+    for (const enableCode of [0, 1]) {
+      const keptSeen: string[] = [];
+      const kept = await startServiceOnHost({ bin: "keepgoing", record, enable: true, json: true }, undefined, async (_bin, args) => {
+        keptSeen.push(args[0] === "service" ? `service ${args[1]}` : args[0]!);
+        if (args[0] === "service") return { code: 1, data: { ...refusal, installed: true }, stderr: refusal.message };
+        if (args[0] === "status") return { code: 0, data: { daemon: { state: daemon } } };
+        if (args[0] === "enable") return { code: enableCode, data: null };
+        return { code: 0, data: { entries: [{ id: "loop_0123456789abcdef0123456789abcdef" }] } };
+      });
+      assert.ok(!keptSeen.includes("service remove"), "the installed service is kept");
+      assert.equal(keptSeen.includes("enable"), daemon === "responsive");
+      assert.equal(kept.code, daemon === "responsive" && enableCode === 0 ? 0 : 1);
+    }
+  }
+
   const checksSeen: string[][] = [];
   const checks = await startServiceOnHost({ bin: "keepgoing", record, enable: false }, undefined, async (_bin, args) => {
     checksSeen.push(args);
