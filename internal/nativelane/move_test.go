@@ -560,7 +560,7 @@ func TestOnlyAnEnabledMoveStepChangesTheSpawnRecord(t *testing.T) {
 		disabled      bool
 		want          int
 	}{
-		{"default", "", false, 2}, {"off", config.LanesStay, false, 2}, {"disabled", config.LanesSame, true, 2}, {"enabled", config.LanesSame, false, 4},
+		{"default", "", false, 4}, {"off", config.LanesStay, false, 4}, {"disabled", config.LanesSame, true, 4}, {"enabled", config.LanesSame, false, 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -580,7 +580,7 @@ func TestOnlyAnEnabledMoveStepChangesTheSpawnRecord(t *testing.T) {
 				t.Fatal(err)
 			}
 			f, _, err := Load(dir)
-			if err != nil || f.Version != tc.want || (f.Lanes[0].MoveSettings != "") != (tc.want == 4) {
+			if err != nil || f.Version != tc.want || f.Lanes[0].MoveLogin == "" || (f.Lanes[0].MoveSettings != "") != (tc.name == "enabled") {
 				t.Fatalf("record %+v %v", f, err)
 			}
 		})

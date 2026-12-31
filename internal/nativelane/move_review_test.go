@@ -211,3 +211,47 @@ func TestMoveSettingsExcludeEnvironmentValues(t *testing.T) {
 		t.Fatal("credential value used in digest")
 	}
 }
+
+func TestMoveCannotInheritEndpointAcrossReload(t *testing.T) {
+	for _, key := range accounts.LoginSelectors("codex", accounts.EnvironmentNames(os.Environ())) {
+		t.Setenv(key, "")
+	}
+	dir := t.TempDir()
+	if err := Enable(dir, 1, 2, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	reload := func(host string) Request {
+		cfg, err := config.Parse([]byte(`version: 1
+loop:
+  name: example-loop
+  state_dir: state
+  adapter: codex
+  prompt: Continue.
+  codex:
+    workdir: /example/project
+    model: first
+    sandbox: workspace-write
+    env:
+      OPENAI_BASE_URL: https://` + host + `.example.com
+`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		list := config.Routes{Version: 1, Routes: []config.Route{{ID: "second", Provider: "codex", Model: "second", Group: "second", Enter: config.EnterHeadless, Lanes: config.LanesSame}}}
+		r := spawnRequest(t, dir, "docs")
+		r.Agent = cfg.Loop.Agent
+		r.MoveRoutes, _ = list.Resolve(cfg.Loop)
+		if !r.MoveRoutes.MovesNativeLanes() || r.MoveRoutes.Candidates[0].Codex.Env["OPENAI_BASE_URL"] != r.Agent.Codex.Env["OPENAI_BASE_URL"] {
+			t.Fatal("endpoint missing on resolved step")
+		}
+		return r
+	}
+	l, err := Spawn(t.Context(), reload("one"), (&fakeSpawn{}).deps(time.Now()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := reload("two")
+	if l.MoveSettings != "" || moveSettings(after.Agent) != "" || moveSettings(after.MoveRoutes.Candidates[0].Agent) != "" {
+		t.Error("configured endpoint allowed a move")
+	}
+}

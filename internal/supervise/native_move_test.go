@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -87,7 +88,7 @@ func TestNativeLaneUsesCoordinatorOrderAndSkipsLimitedModels(t *testing.T) {
 }
 
 func TestNativeMoveReplacesDisabledPendingStepAtCoordinatorLimit(t *testing.T) {
-	for _, scenario := range []string{"ordinary", "lower", "unreadable", "busy", "other login", "old lane", "fast failure", "two ready", "home", "endpoint"} {
+	for _, scenario := range []string{"ordinary", "lower", "unreadable", "busy", "other login", "old lane", "fast failure", "two ready", "codex fast", "codex ready", "home", "endpoint"} {
 		t.Run(scenario, func(t *testing.T) { checkNativeRecovery(t, scenario) })
 	}
 }
@@ -110,10 +111,29 @@ func checkNativeRecovery(t *testing.T, scenario string) {
 	if err := control.Save(dir, x.ctl); err != nil {
 		t.Fatal(err)
 	}
-	if err := nativelane.Enable(dir, 3, 6, "claude-code"); err != nil {
+	codex := strings.HasPrefix(scenario, "codex ")
+	provider := "claude-code"
+	lookups := 0
+	if codex {
+		clearLoginOverrides(t)
+		provider = "codex"
+		prior := runner.ReadCodexLimits
+		defer func() { runner.ReadCodexLimits = prior }()
+		runner.ReadCodexLimits = func(context.Context, string, []string) (runner.CodexLimits, error) {
+			lookups++
+			if lookups > 2 {
+				return runner.CodexLimits{Blocked: true, Windows: []runner.CodexWindow{{Name: "primary", UsedPercent: 100}}}, nil
+			}
+			return runner.CodexLimits{}, nil
+		}
+	}
+	if err := nativelane.Enable(dir, 3, 6, provider); err != nil {
 		t.Fatal(err)
 	}
 	agent := func(model string) config.Agent {
+		if codex {
+			return config.Agent{Adapter: "codex", Group: model, Codex: &config.Codex{CLI: "/example/bin/codex", Model: model, RouteEffort: "medium", Sandbox: nativelane.CodexLaneSandbox, Env: map[string]string{"CODEX_HOME": filepath.Join(dir, "login")}}}
+		}
 		return config.Agent{Adapter: "claude", Group: model, Claude: &config.Claude{CLI: "/example/bin/claude", Model: model, Effort: "medium", Env: map[string]string{"CLAUDE_CONFIG_DIR": "/example/login"}}}
 	}
 	x.loop.Agent = agent("first")
@@ -131,6 +151,9 @@ func checkNativeRecovery(t *testing.T, scenario string) {
 			"run.json": `{"startedAt":"2030-01-03T11:01:00Z"}`, "exit": "0", "session": "00000000-0000-4000-8000-000000000001",
 			"stdout": `{"type":"result","subtype":"error_during_execution","api_error_status":429,"is_error":true,"session_id":"00000000-0000-4000-8000-000000000001"}`,
 		} {
+			if codex && name == "stdout" {
+				body = nativeCodexFailure
+			}
 			if err := os.WriteFile(filepath.Join(path, name), []byte(body), 0600); err != nil {
 				return err
 			}
@@ -140,7 +163,7 @@ func checkNativeRecovery(t *testing.T, scenario string) {
 	if _, err := nativelane.Spawn(ctx, req, deps); err != nil {
 		t.Fatal(err)
 	}
-	if scenario == "fast failure" || scenario == "two ready" || scenario == "old lane" {
+	if codex || scenario == "fast failure" || scenario == "two ready" || scenario == "old lane" {
 		req.ID, req.Branch = "more", "example-more"
 		if scenario == "old lane" {
 			req.MoveRoutes = nil
@@ -177,7 +200,7 @@ func checkNativeRecovery(t *testing.T, scenario string) {
 	if err := os.CopyFS(dir, os.DirFS(snapshot)); err != nil {
 		t.Fatal(err)
 	}
-	x.fb.Candidates[0].Disabled = true
+	x.fb.Candidates[0].Disabled = !codex
 	if scenario == "other login" {
 		x.fb.Candidates[0].Claude.Env["CLAUDE_CONFIG_DIR"] = "/example/other"
 		if err := state.SaveUsageLimit(dir, &state.UsageLimit{Target: "second", Provider: "claude-code", Window: decide.LimitWindow{Key: "five_hour"}, ResetsAt: now.Add(time.Hour)}); err != nil {
@@ -209,6 +232,27 @@ func checkNativeRecovery(t *testing.T, scenario string) {
 			}
 			return nativelane.ErrMoveHeld
 		}
+		if codex {
+			if !allowed() {
+				t.Fatal("blocked eligible step")
+			}
+			starts++
+			if starts == 1 {
+				if p.Lane.Route != "second" {
+					t.Fatal("wrong first step")
+				}
+				if next, ok := x.nativeLaneStep(f.Lanes[1], state.Primary, obs, []string{"second"}); !ok || next.ID != "third" {
+					t.Fatal("third step must be available")
+				}
+				if scenario == "codex fast" {
+					path := nativelane.TurnDir(dir, p.Lane.ID)
+					if err := os.WriteFile(filepath.Join(path, "run.json"), []byte(`{"startedAt":"2030-01-03T12:00:10Z"}`), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			return nil
+		}
 		if p.Lane.Route != "third" || !allowed() {
 			t.Fatal("wrong or blocked step")
 		}
@@ -229,6 +273,21 @@ func checkNativeRecovery(t *testing.T, scenario string) {
 		}
 		if scenario == "busy" && !nativelane.RecordStatus(dir, "docs").Written {
 			t.Fatal("no final record without a wake")
+		}
+		return
+	case "codex fast", "codex ready":
+		want := 1
+		if scenario == "codex ready" {
+			want = 2
+		}
+		if starts != want || lookups != 2 {
+			t.Fatalf("starts %d want %d, lookups %d", starts, want, lookups)
+		}
+		if scenario == "codex fast" {
+			f, _, err := nativelane.Load(dir)
+			if err != nil || f.Lanes[1].Limit == nil || f.Lanes[1].Limit.Final {
+				t.Fatal("second lane must wait for settlement", err)
+			}
 		}
 		return
 	case "fast failure", "two ready":
@@ -364,20 +423,43 @@ func TestNativeLaneLimitDoesNotCrossLogins(t *testing.T) {
 	}
 }
 
+const nativeCodexFailure = `{"type":"thread.started","thread_id":"00000000-0000-4000-8000-000000000001"}
+{"type":"turn.failed","error":{"code":"usage_limit_reached"}}`
+
 func TestNativeLaneWithoutPermissionStillReportsLoginLimit(t *testing.T) {
+	for _, percent := range []int{100, 95, 0} {
+		t.Run(strconv.Itoa(percent), func(t *testing.T) { checkCodexScope(t, percent, false) })
+	}
+	t.Run("retargeted", func(t *testing.T) { checkCodexScope(t, 100, true) })
+}
+
+func checkCodexScope(t *testing.T, percent int, retarget bool) {
+	clearLoginOverrides(t)
 	dir := t.TempDir()
 	now := time.Date(2030, 1, 3, 12, 0, 0, 0, time.UTC)
 	ctx := context.Background()
 	orig := runner.ReadCodexLimits
 	defer func() { runner.ReadCodexLimits = orig }()
-	runner.ReadCodexLimits = func(context.Context, string, []string) (runner.CodexLimits, error) {
-		return runner.CodexLimits{Blocked: true, Windows: []runner.CodexWindow{{Name: "secondary", UsedPercent: 100}}, ResetsAt: now.Add(time.Hour)}, nil
+	calls := 0
+	runner.ReadCodexLimits = func(_ context.Context, _ string, env []string) (runner.CodexLimits, error) {
+		calls++
+		if retarget || !slices.Contains(env, "CODEX_HOME="+filepath.Join(dir, "example")) {
+			t.Error("lookup for wrong login")
+		}
+		var windows []runner.CodexWindow
+		if percent > 0 {
+			windows = []runner.CodexWindow{{Name: "secondary", UsedPercent: percent}}
+		}
+		return runner.CodexLimits{Blocked: true, Windows: windows, ResetsAt: now.Add(time.Hour)}, nil
 	}
 	if err := nativelane.Enable(dir, 1, 3, "codex"); err != nil {
 		t.Fatal(err)
 	}
 	a := config.Agent{Adapter: "codex", Codex: &config.Codex{CLI: "/example/bin/codex", Model: "first", RouteEffort: "medium", Sandbox: nativelane.CodexLaneSandbox, Env: map[string]string{"CODEX_HOME": filepath.Join(dir, "example")}}}
 	req := nativelane.Request{StateDir: dir, Loop: "example", ID: "docs", Route: state.Primary, Agent: a, Repo: t.TempDir(), Branch: "example-docs", Base: "main", PromptText: "Check the example."}
+	if retarget {
+		req.MoveRoutes = &config.Fallbacks{Candidates: []config.Candidate{{ID: "next", Agent: a, Lanes: config.LanesSame}}}
+	}
 	_, err := nativelane.Spawn(ctx, req, nativelane.Deps{Now: func() time.Time { return now.Add(-time.Hour) }, Git: func(context.Context, string, ...string) error { return nil }, Start: func(_ context.Context, _ config.Agent, path, _ string) error {
 		if err := os.MkdirAll(path, 0700); err != nil {
 			return err
@@ -398,6 +480,11 @@ func TestNativeLaneWithoutPermissionStillReportsLoginLimit(t *testing.T) {
 	}
 	x := tick{now: now, fb: &config.Fallbacks{Candidates: []config.Candidate{{ID: "next", Agent: a, Lanes: config.LanesSame}}}}
 	x.loop.StateDir, x.loop.Agent = dir, a
+	if retarget {
+		c := *a.Codex
+		c.Env = map[string]string{"CODEX_HOME": filepath.Join(dir, "other")}
+		x.loop.Agent.Codex = &c
+	}
 	x.cfg = &config.Config{Loop: x.loop, FallbackSet: x.fb}
 	x.observeNativeLanes(ctx, decide.Observation{State: decide.Active})
 	f, _, err := nativelane.Load(dir)
@@ -405,7 +492,23 @@ func TestNativeLaneWithoutPermissionStillReportsLoginLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := f.Lanes[0]
-	if l.Limit == nil || !l.Limit.AllModels || l.MoveSettings != "" || f.CanMove(l, now, 0) {
+	if l.MoveLogin != nativelane.MoveLogin(a) || l.Limit == nil {
+		t.Fatal("lost original identity or limit")
+	}
+	if retarget {
+		if calls != 0 || l.MoveSettings == "" {
+			t.Fatal("unexpected lookup or lost enrollment")
+		}
+		if _, ok := x.limitedLaneModels(f, nil); !ok {
+			t.Error("new login held")
+		}
+		x.loop.Agent = a
+		if _, ok := x.limitedLaneModels(f, nil); ok {
+			t.Error("old login not held with unknown scope")
+		}
+		return
+	}
+	if calls != 1 || !l.Limit.AllModels || l.MoveSettings != "" || f.CanMove(l, now, 0) {
 		t.Fatalf("scope or authority changed %+v", l)
 	}
 	if _, ok := x.limitedLaneModels(f, nil); ok {
@@ -442,4 +545,107 @@ func TestNativeLanePendingStepMustStillFollowTheSource(t *testing.T) {
 	check(false)
 	x.fb.Candidates = steps[:1]
 	check(false)
+}
+
+func TestNativeLaneCoordinatorKeepsEveryWindow(t *testing.T) {
+	const opus = `"seven_day_opus":{"status":"rejected"}`
+	const sonnet = `"seven_day_sonnet":{"status":"rejected"}`
+	const all = `"five_hour":{"status":"rejected"}`
+	for _, windows := range []string{opus + "," + sonnet, sonnet + "," + opus, all + "," + opus + "," + sonnet, sonnet + "," + opus + "," + all} {
+		dir := t.TempDir()
+		id := "00000000-0000-4000-8000-000000000001"
+		body := `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1900000000,"unifiedWindows":{` + windows + `}}}
+{"type":"result","subtype":"error_during_execution","api_error_status":429,"is_error":true,"session_id":"` + id + `"}`
+		for name, b := range map[string]string{"run.json": `{"startedAt":"2030-01-03T11:01:00Z"}`, "stdout": body, "exit": "1", "session": id} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(b), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		agent := func(model string) config.Agent {
+			return config.Agent{Adapter: "claude", Provider: "claude-code", Group: model, Claude: &config.Claude{CLI: "/example/bin/claude", Model: model}}
+		}
+		x := tick{now: time.Date(2030, 1, 3, 12, 0, 0, 0, time.UTC), fb: &config.Fallbacks{}, reg: &health.Registry{Candidates: map[string]*health.Entry{}}, res: &Result{}}
+		x.loop.Agent = agent("first")
+		x.loop.StateDir = dir
+		x.loop.Errors.FailoverOn = []string{"rate_limit"}
+		x.loop.Errors.MaxReprompts = 3
+		x.loop.SwitchBack.RetryEvery.Duration = time.Hour
+		x.ctl.Enabled = true
+		for _, model := range []string{"opus-small", "sonnet-small", "other"} {
+			x.fb.Candidates = append(x.fb.Candidates, config.Candidate{ID: model, Agent: agent(model), Lanes: config.LanesSame})
+			x.reg.Record(model, probe.Result{OK: true, At: x.now})
+		}
+		x.cfg = &config.Config{Loop: x.loop, FallbackSet: x.fb}
+		obs, err := runner.NewClaude(*x.loop.Agent.Claude, dir).ObserveForLaneMoves(t.Context())
+		if err != nil || !obs.ResetsAt.After(x.now) {
+			t.Fatal("missing limit", err)
+		}
+		lane := nativelane.Lane{Route: state.Primary}
+		check := func(obs decide.Observation, limited []string, available bool) {
+			t.Helper()
+			step, ok := x.nativeLaneStep(lane, state.Primary, obs, limited)
+			if strings.Contains(windows, all) {
+				if ok && available {
+					t.Error("whole login ignored")
+				}
+			} else if !ok || !available || step.ID != "other" {
+				t.Errorf("selected %q instead of other", step.ID)
+			}
+		}
+		check(obs, nil, true)
+		x.noteUsageLimit(state.Primary, x.loop.Agent, obs)
+		u, err := state.LoadUsageLimit(dir)
+		if err != nil || u == nil {
+			t.Fatal("missing saved limit", err)
+		}
+		limited, ok := x.limitedLaneModels(nativelane.File{}, []state.UsageLimit{*u})
+		check(decide.Observation{State: decide.Idle}, limited, ok)
+	}
+}
+
+func TestNativeLaneLimitStaysWithLoginBeforeOptIn(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2030, 1, 3, 12, 0, 0, 0, time.UTC)
+	if err := nativelane.Enable(dir, 2, 4, "claude-code"); err != nil {
+		t.Fatal(err)
+	}
+	agent := func(folder string) config.Agent {
+		return config.Agent{Adapter: "claude", Claude: &config.Claude{Model: "first", Env: map[string]string{"CLAUDE_CONFIG_DIR": folder}}}
+	}
+	left, right := agent("/example/left"), agent("/example/right")
+	req := nativelane.Request{StateDir: dir, Loop: "example", ID: "docs", Route: state.Primary, Agent: left, Repo: t.TempDir(), Branch: "example-docs", Base: "main", PromptText: "Check the example."}
+	l, err := nativelane.Spawn(t.Context(), req, nativelane.Deps{Now: func() time.Time { return now.Add(-time.Hour) }, Git: func(context.Context, string, ...string) error { return nil }, Start: func(_ context.Context, _ config.Agent, path, _ string) error {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			return err
+		}
+		id := "00000000-0000-4000-8000-000000000001"
+		for name, b := range map[string]string{"run.json": `{"startedAt":"2030-01-03T11:01:00Z"}`, "stdout": `{"type":"result","subtype":"error_during_execution","api_error_status":429,"is_error":true,"session_id":"` + id + `"}`, "exit": "1", "session": id} {
+			if err := os.WriteFile(filepath.Join(path, name), []byte(b), 0600); err != nil {
+				return err
+			}
+		}
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.MoveSettings != "" || l.MoveLogin != nativelane.MoveLogin(left) {
+		t.Error("expected identity alone at spawn")
+	}
+	addNativeWindow(t, dir, l.ID)
+	x := tick{now: now, fb: &config.Fallbacks{Candidates: []config.Candidate{{ID: "other", Lanes: config.LanesSame, Agent: left}}}}
+	x.loop.StateDir, x.loop.Agent = dir, right
+	x.cfg = &config.Config{Loop: x.loop, FallbackSet: x.fb}
+	x.observeNativeLanes(t.Context(), decide.Observation{State: decide.Active})
+	f, _, err := nativelane.Load(dir)
+	if err != nil || len(f.Lanes) != 1 {
+		t.Fatal(err)
+	}
+	if _, ok := x.limitedLaneModels(f, nil); !ok {
+		t.Error("new login held")
+	}
+	x.loop.Agent = left
+	if _, ok := x.limitedLaneModels(f, nil); ok {
+		t.Error("original login not held")
+	}
 }

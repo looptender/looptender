@@ -80,3 +80,13 @@ func TestNativeLaneUnknownMoveVisibleWithMovesOff(t *testing.T) {
 		t.Error("missing unknown start from JSON", err)
 	}
 }
+
+func TestNativeLaneStatusExplainsEndpointHold(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Loop.Agent = config.Agent{Adapter: "codex", Codex: &config.Codex{Env: map[string]string{"OPENAI_BASE_URL": "https://example.com"}}}
+	var out bytes.Buffer
+	writeNativeMoves(&out, cfg, nativelane.Lane{ID: "docs", Adapter: "codex", Route: "primary"})
+	if !strings.Contains(out.String(), "endpoint") || strings.Contains(out.String(), "example.com") {
+		t.Fatal(out.String())
+	}
+}

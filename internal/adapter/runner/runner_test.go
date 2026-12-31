@@ -448,12 +448,18 @@ func TestHeadlessLimitScopeAndConflictingTurn(t *testing.T) {
 			if err != nil || obs.ErrorClass != decide.ErrRateLimit || !obs.LimitWindow.AllModels() {
 				t.Errorf("scope %+v %v", obs, err)
 			}
-			if err := os.WriteFile(filepath.Join(dir, "stdout"), []byte(mixed), 0600); err != nil {
-				t.Fatal(err)
+			conflict := strings.Replace(body, `"api_error_status":429`, `"api_error_status":429,"api_error":"connection_error"`, 1)
+			if kind == "codex" {
+				conflict = strings.Replace(body, `"status":429`, `"code":"usage_limit_reached","type":"connection_error"`, 1)
 			}
-			called := false
-			if err := h.ResumeLimited(context.Background(), "continue", id, time.Date(2030, 1, 3, 11, 1, 0, 0, time.UTC), func([]string) bool { called = true; return false }); err == nil || called {
-				t.Error("accepted conflicting stream")
+			for _, stream := range []string{mixed, conflict} {
+				if err := os.WriteFile(filepath.Join(dir, "stdout"), []byte(stream), 0600); err != nil {
+					t.Fatal(err)
+				}
+				called := false
+				if err := h.ResumeLimited(context.Background(), "continue", id, time.Date(2030, 1, 3, 11, 1, 0, 0, time.UTC), func([]string) bool { called = true; return false }); err == nil || called {
+					t.Error("accepted conflicting stream")
+				}
 			}
 		})
 	}
