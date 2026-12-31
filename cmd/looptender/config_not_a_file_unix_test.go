@@ -154,7 +154,8 @@ func TestARecordThatIsNotAFileDoesNotKeepACommandWaiting(t *testing.T) {
 						}
 						return
 					}
-					if (holds && command != "stop --immediately") != (code == exitOK) || holds != keptOutside(t, f.cfg) {
+					answers := holds && command != "stop --immediately" || command == "client review stop --all"
+					if answers != (code == exitOK) || holds != keptOutside(t, f.cfg) {
 						t.Errorf("%d %s", code, text)
 					}
 					if kind != "device" && holds && command != "client stop" && (!strings.Contains(text, "the loop's controls in ") || strings.Contains(text, "was not saved") || !strings.Contains(text, "put a regular file back at this path")) {
