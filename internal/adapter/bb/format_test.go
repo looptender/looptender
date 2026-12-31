@@ -91,7 +91,14 @@ func TestABBLogThatCannotBeReadNamesWhatChanged(t *testing.T) {
 		`[{"seq":"one","type":"turn/started","data":{}}]`: "type.event.seq:string",
 		`{"events":[]}`: "type.log:object",
 	} {
-		a, _ := newFake(`{"thread":{"status":"idle"}}`, log, false)
+		a, _ := newFake(`{"thread":{"status":"idle"}}`, `[]`, false)
+		run := a.run
+		a.run = func(ctx context.Context, stdin string, args ...string) ([]byte, error) {
+			if args[1] == "log" {
+				return []byte(log), nil
+			}
+			return run(ctx, stdin, args...)
+		}
 		_, _ = a.Observe(context.Background())
 		if got := formatKeys(t, a); !reflect.DeepEqual(got, []string{want}) {
 			t.Errorf("%s: %q", log, got)
