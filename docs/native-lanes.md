@@ -345,6 +345,25 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   per-day cap for 24 hours. Do not edit `lanes.json` by hand.
 - Only the loop's own session (or a person) may spawn for a loop. A lane
   cannot spawn lanes.
+- After v0.6.0: just before it starts a lane, `lanes spawn` reads the loop's
+  control record. What it does depends on who runs it. A session that carries
+  a BB thread or supervised-loop marker counts as an agent's; this is a
+  cooperative check, not proof of a person.
+
+  | Control record | An agent's session | A person's terminal |
+  | --- | --- | --- |
+  | Enabled, nothing set | starts | starts |
+  | Stopped | refused | refused; the message gives the `looptender resume` command |
+  | Paused, awaiting a person, completed, superseded or not enabled | refused | starts, and prints one line with the loop's state |
+  | Cannot be read | refused | refused |
+
+  A refusal exits 1 and creates nothing. The agent's column uses the same
+  control conditions as the supervisor's start of a
+  [requested lane](#a-codex-coordinator-requests-the-supervisor-starts). A
+  request itself can still be written while the loop is paused or held; it
+  waits. Studio's New lane and a checkpoint's successor lane are refused in
+  every state but the first, for a person too. A lane that is already running
+  is not affected.
 
 ## A Codex coordinator requests, the supervisor starts
 
@@ -434,7 +453,8 @@ loop's BB thread), it starts nothing.
   idleness while they wait or run; it is still woken when a lane finishes.
 - A person at a terminal starts the lane at once. When a loop's lanes run on
   Claude Code, `lanes spawn` takes the direct path, whatever its coordinator's
-  provider.
+  provider. The direct path [reads the control record](#spawn) just before
+  the start (after v0.6.0).
 
 <a id="the-request-folder-of-a-codex-loop-unreleased"></a>
 
