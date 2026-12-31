@@ -226,8 +226,9 @@ func (t *tick) moveToCreated(in *state.NewThreadIntent, thread string, note *Han
 	t.res.Target = in.Candidate
 	t.followOwner(in.Continues, thread, "new_thread")
 	t.planChildMove(in.Candidate, in.Continues, thread)
-	t.report("handoff", fmt.Sprintf("%s: handed off from %s to %s, a new BB thread keepgoing created for this handoff, after a %s error", t.loop.Name, in.From, in.Candidate, in.Reason),
-		map[string]any{"from": in.From, "to": in.Candidate, "reason": in.Reason, "tried": note.Tried, "newThread": true})
+	details := map[string]any{"from": in.From, "to": in.Candidate, "reason": in.Reason, "tried": note.Tried, "newThread": true}
+	left := t.workingLanesLeft(details)
+	t.report("handoff", fmt.Sprintf("%s: handed off from %s to %s, a new BB thread keepgoing created for this handoff, after a %s error%s", t.loop.Name, in.From, in.Candidate, in.Reason, left), details)
 }
 
 func unsettledReason(in *state.NewThreadIntent) string {
@@ -284,6 +285,12 @@ func (t *tick) reconcileNewThread() (moved, held bool) {
 }
 
 func (t *tick) newThreadGate(c config.Candidate, reason string) string {
+	v := t.newThreadBlock(c, reason)
+	t.newThreadCapped = t.newThreadCapped || v == string(decide.NewThreadCapped) && reason != personMoveReason
+	return v
+}
+
+func (t *tick) newThreadBlock(c config.Candidate, reason string) string {
 	if !isNewThread(c) {
 		return ""
 	}
@@ -298,11 +305,7 @@ func (t *tick) newThreadGate(c config.Candidate, reason string) string {
 		persons, err := control.LoadPersonThreads(t.loop.StateDir)
 		return gateText(decide.PersonNewThreadGate(since, config.MinNewThreadInterval, any, persons.Created, t.loop.Limits.PersonThreads(), err == nil))
 	}
-	v := decide.NewThreadGate(t.st.NewThreadsCreated, t.loop.Limits.MaxNewThreads, since, config.MinNewThreadInterval, any)
-	if v == decide.NewThreadCapped {
-		t.newThreadCapped = true
-	}
-	return gateText(v)
+	return gateText(decide.NewThreadGate(t.st.NewThreadsCreated, t.loop.Limits.MaxNewThreads, since, config.MinNewThreadInterval, any))
 }
 
 func gateText(v decide.NewThreadVerdict) string {

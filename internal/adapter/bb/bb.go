@@ -285,7 +285,8 @@ func (s signals) limitWithoutReset() bool {
 
 func (a *Adapter) signals(ctx context.Context) signals {
 	c, ok := a.scan(ctx)
-	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, limitModel: c.LimitModel, limitSeq: c.LimitSeq, turnSeq: c.TurnSeq, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnCompletedAt: c.TurnCompletedAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey,
+	blocked, resetsAt, window := c.limitReading()
+	s := signals{class: decide.ErrUnknown, ok: ok, blocked: blocked, resetsAt: resetsAt, window: window, limitModel: c.LimitModel, limitSeq: c.LimitSeq, turnSeq: c.TurnSeq, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnCompletedAt: c.TurnCompletedAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey,
 		turnStartSeq: c.TurnStartSeq, turnOutput: c.TurnStartSeq > 0 && c.OutputTurnSeq == c.TurnStartSeq, toolsRunning: c.ToolsUncertain || len(c.OpenTools) > 0, fallbackSeq: c.FallbackSeq, childOutcome: c.ChildOutcomeSeq,
 		turnRequests: c.TurnRequests, turnStarts: c.TurnStarts, completedNotices: c.CompletedNotices}
 	if c.CompletedNotices > 0 {
@@ -305,7 +306,7 @@ func (a *Adapter) signals(ctx context.Context) signals {
 	return s
 }
 
-func rateLimits(raw json.RawMessage) (bool, time.Time, decide.LimitWindow) {
+func rateLimits(raw json.RawMessage) (bool, time.Time, decide.LimitWindow, *sharedLimit) {
 	var d struct {
 		RateLimits struct {
 			Status        string  `json:"status"`
@@ -319,21 +320,31 @@ func rateLimits(raw json.RawMessage) (bool, time.Time, decide.LimitWindow) {
 		} `json:"rateLimits"`
 	}
 	if json.Unmarshal(raw, &d) != nil || d.RateLimits.Status != "blocked" {
-		return false, time.Time{}, decide.LimitWindow{}
+		return false, time.Time{}, decide.LimitWindow{}, nil
 	}
 	var latest time.Time
 	key, label, reason := "", "", ""
 	if d.RateLimits.ReachedReason != nil {
 		reason = *d.RateLimits.ReachedReason
 	}
+	var shared *sharedLimit
 	for _, w := range d.RateLimits.Windows {
+		if own := decide.CleanLimitWindow(w.ProviderKey, w.Label, ""); w.Status == "blocked" && own.AllModels() {
+			at := time.Time{}
+			if w.ResetsAtMs > 0 {
+				at = time.UnixMilli(w.ResetsAtMs)
+			}
+			if shared == nil || at.After(shared.ResetsAt) {
+				shared = &sharedLimit{ResetsAt: at, Window: own}
+			}
+		}
 		if w.Status == "blocked" && w.ResetsAtMs > 0 {
 			if t := time.UnixMilli(w.ResetsAtMs); t.After(latest) {
 				latest, key, label = t, w.ProviderKey, w.Label
 			}
 		}
 	}
-	return true, latest, decide.CleanLimitWindow(key, label, reason)
+	return true, latest, decide.CleanLimitWindow(key, label, reason), shared
 }
 
 func httpCode(p *int) string {

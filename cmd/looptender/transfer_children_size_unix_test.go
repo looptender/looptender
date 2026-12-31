@@ -178,6 +178,7 @@ func TestTransferExecBoundsOnlyDirectChildListings(t *testing.T) {
 		{"update", []string{"thread", "update", "thr_example_child", "--parent-thread", "thr_example_destination", "--json"}, 70 * 1024, false},
 		{"other-list", []string{"thread", "list", "--json"}, 70 * 1024, false},
 		{"extra-flag", []string{"thread", "list", "--parent-thread", "thr_example_source", "--include-hidden", "--json", "--extra"}, 70 * 1024, false},
+		{"full-page", []string{"thread", "list", "--parent-thread", "thr_example_source", "--include-hidden", "--limit", "5000", "--json"}, 70 * 1024, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := os.WriteFile(payload, bytes.Repeat([]byte("x"), tc.size), 0600); err != nil {

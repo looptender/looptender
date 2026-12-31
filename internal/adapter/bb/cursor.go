@@ -28,6 +28,11 @@ func (r *fallbackReason) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+type sharedLimit struct {
+	ResetsAt time.Time          `json:"resetsAt,omitzero"`
+	Window   decide.LimitWindow `json:"window"`
+}
+
 type Cursor struct {
 	RetrySchema      int    `json:"retrySchema,omitempty"`
 	ProviderThread   string `json:"providerThread,omitempty"`
@@ -50,6 +55,7 @@ type Cursor struct {
 	Window           decide.LimitWindow `json:"window,omitempty"`
 	Model            string             `json:"model,omitempty"`
 	LimitModel       string             `json:"limitModel,omitempty"`
+	SharedLimit      *sharedLimit       `json:"sharedLimit,omitempty"`
 	LimitSeq         int64              `json:"limitSeq,omitempty"`
 	Pending          map[string]string  `json:"pending,omitempty"`
 	LastEventAt      time.Time          `json:"lastEventAt,omitempty"`
@@ -301,7 +307,7 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 			c.FallbackSeq = e.Seq
 		}
 	case e.Type == "provider/rateLimits/updated":
-		c.Blocked, c.ResetsAt, c.Window = rateLimits(e.Data)
+		c.Blocked, c.ResetsAt, c.Window, c.SharedLimit = rateLimits(e.Data)
 		c.LimitModel, c.LimitSeq = "", e.Seq
 		if c.Blocked {
 			c.LimitModel = c.Model
@@ -447,6 +453,21 @@ func (a *Adapter) scan(ctx context.Context) (Cursor, bool) {
 }
 
 var requestModelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$`)
+
+func (c *Cursor) limitReading() (bool, time.Time, decide.LimitWindow) {
+	limited, _, _ := strings.Cut(c.LimitModel, "[")
+	now, _, _ := strings.Cut(c.Model, "[")
+	family := c.Window.Model()
+	switch {
+	case !c.Blocked || limited == "" || now == "" || limited == now || c.Window.AllModels():
+	case family != "" && strings.Contains(strings.ToLower(now), family):
+	case c.SharedLimit != nil:
+		return true, c.SharedLimit.ResetsAt, c.SharedLimit.Window
+	default:
+		return false, time.Time{}, c.Window
+	}
+	return c.Blocked, c.ResetsAt, c.Window
+}
 
 func requestModel(e event) string {
 	var d struct {

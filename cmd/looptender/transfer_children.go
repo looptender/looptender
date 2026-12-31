@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/bb"
@@ -18,7 +19,8 @@ import (
 const transferChildBudget = 3 * time.Minute
 
 func transferExec(ctx context.Context, cli string, args []string, overrides map[string]string, workdir string) ([]byte, error) {
-	if len(args) == 6 && args[0] == "thread" && args[1] == "list" && args[2] == "--parent-thread" && args[4] == "--include-hidden" && args[5] == "--json" {
+	full := len(args) == 8 && args[5] == "--limit" && args[6] == strconv.Itoa(bb.MaxListedChildren) && args[7] == "--json"
+	if (full || len(args) == 6 && args[5] == "--json") && args[0] == "thread" && args[1] == "list" && args[2] == "--parent-thread" && args[4] == "--include-hidden" {
 		return doctorExecLimit(inventoryListLimit)(ctx, cli, args, overrides, workdir)
 	}
 	return doctorExec(ctx, cli, args, overrides, workdir)
@@ -153,6 +155,7 @@ type transferChildrenPreview struct {
 	Beyond          int  `json:"beyond,omitempty"`
 	BeyondErrored   int  `json:"beyondErrored,omitempty"`
 	BeyondActive    int  `json:"beyondActive,omitempty"`
+	BeyondQueued    int  `json:"beyondQueued,omitempty"`
 	OnOtherProvider int  `json:"onOtherProvider"`
 	ProviderUnknown int  `json:"providerUnknown,omitempty"`
 }
@@ -172,6 +175,7 @@ func previewTransferChildren(ctx context.Context, cli, source, destProvider stri
 	out.Beyond = sel.SkippedBeyond
 	out.BeyondErrored = sel.SkippedErrored
 	out.BeyondActive = sel.SkippedActive
+	out.BeyondQueued = sel.SkippedQueued
 	out.WouldMove = len(sel.Move)
 	ctx, cancel = context.WithTimeout(ctx, previewChildrenBudget)
 	defer cancel()
@@ -205,8 +209,8 @@ func transferChildrenCheck(p *transferChildrenPreview) doctorCheck {
 	if p.Beyond > 0 {
 		c.Status = "warning"
 		c.Message += fmt.Sprintf(" %d more would be left where they are: at most %d move per transfer.", p.Beyond, state.MaxMovedChildren)
-		if p.BeyondErrored > 0 || p.BeyondActive > 0 {
-			c.Message += fmt.Sprintf(" Those left behind include %d in error and %d active.", p.BeyondErrored, p.BeyondActive)
+		if p.BeyondErrored+p.BeyondActive+p.BeyondQueued > 0 {
+			c.Message += fmt.Sprintf(" Those left behind include %d in error, %d active and %d with something queued.", p.BeyondErrored, p.BeyondActive, p.BeyondQueued)
 		}
 	}
 	if p.OnOtherProvider > 0 {
