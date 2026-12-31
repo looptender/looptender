@@ -98,3 +98,43 @@ func TestScenarioStopReachesAnOldWorkingLaneBehindTwoHundredNewerOnes(t *testing
 		w.Failf(s, "output:\n%s", s.Result.Stdout)
 	}
 }
+
+func TestScenarioStopLanesKeepsAMessageThatWasNeverDelivered(t *testing.T) {
+	t.Parallel()
+	const kept, unsure, cancelled = "kept 1 message(s) that were never delivered", "1 queued retry(s) not cancelled", "1 queued provider retry(s) cancelled"
+	for name, c := range map[string]struct {
+		change func(row, failed map[string]any)
+		want   string
+	}{
+		"BB's own retry": {func(_, _ map[string]any) {}, cancelled},
+		"never accepted": {func(_, failed map[string]any) { failed["inputAccepted"] = false }, kept},
+		"superseded": {func(row, _ map[string]any) {
+			row["state"], row["sendAt"], row["waitingOn"] = "waiting", nil, map[string]any{"kind": "superseded"}
+		}, kept},
+		"scheduled by a person": {func(row, _ map[string]any) { row["payload"].(map[string]any)["reason"] = "fictional reason" }, unsure},
+		"acceptance missing":    {func(_, failed map[string]any) { delete(failed, "inputAccepted") }, unsure},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := NewWorld(t, scenarioStart)
+			w.Init("await_user", "complete", "stop")
+			w.Control("enable")
+			w.Advance(time.Minute)
+			w.Tick()
+			lane := w.Thread(primaryThread).Child(laneActive)
+			lane.Set("error")
+			lane.QueueRetry(w.Now.Add(3*time.Hour), c.change)
+			w.Advance(time.Minute)
+			s := w.Control("stop", "--lanes", "--immediately")
+			deleted := 0
+			for _, call := range s.Calls {
+				if len(call) > 2 && call[1] == "queue" && call[2] == "delete" || call[0] == "provider-retry" && call[1] == "cancel" {
+					deleted++
+				}
+			}
+			if !strings.Contains(s.Result.Stdout, c.want) || (deleted == 1) != (c.want == cancelled) || deleted > 1 || !strings.Contains(strings.Join(stopsIn(s), ","), laneActive) {
+				w.Failf(s, "deleted %d, stopped %v:\n%s", deleted, stopsIn(s), s.Result.Stdout)
+			}
+		})
+	}
+}

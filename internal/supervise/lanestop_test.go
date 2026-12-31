@@ -24,20 +24,21 @@ const laneRoot = "thr_primary"
 
 type laneTree struct {
 	*fakeAdapter
-	kids      map[string][]adapter.LaneInfo
-	stopErr   map[string]error
-	pending   map[string]bool
-	noCancel  bool
-	listed    []string
-	laneStops []string
-	order     []string
-	stopFails error
-	listFails map[string]int
-	listPart  bool
-	queued    map[string]int
-	dequeued  []string
-	cancels   []string
-	onCall    func()
+	kids        map[string][]adapter.LaneInfo
+	stopErr     map[string]error
+	pending     map[string]bool
+	noCancel    bool
+	undelivered map[string]bool
+	listed      []string
+	laneStops   []string
+	order       []string
+	stopFails   error
+	listFails   map[string]int
+	queued      map[string]int
+	dequeued    []string
+	cancels     []string
+	onCall      func()
+	listPart    bool
 }
 
 func newLaneTree(f *fakeAdapter) *laneTree {
@@ -111,14 +112,19 @@ func (l *laneTree) DeleteLaneQueue(_ context.Context, id string) (int, error) {
 	return n, nil
 }
 
-func (l *laneTree) CancelLaneRetry(_ context.Context, id string) (bool, error) {
+func (l *laneTree) CancelLaneRetry(_ context.Context, id string) (decide.RetryOwner, error) {
 	l.cancels = append(l.cancels, id)
 	if l.noCancel {
-		return false, adapter.ErrUnsupported{Op: "provider retry cancel"}
+		return decide.RetryUnproven, adapter.ErrUnsupported{Op: "thread queue"}
 	}
-	ok := l.pending[id]
+	if l.undelivered[id] {
+		return decide.RetryUndelivered, nil
+	}
+	if !l.pending[id] {
+		return decide.RetryUnproven, nil
+	}
 	delete(l.pending, id)
-	return ok, nil
+	return decide.RetryOwn, nil
 }
 
 type laneStopWorld struct {
@@ -453,6 +459,20 @@ func TestLaneStopIsNotApplicableWithoutLanes(t *testing.T) {
 	}
 	if len(stops) != 1 || !strings.Contains(stops[0].Text, "lanes: not applicable") {
 		t.Fatalf("%+v", stops)
+	}
+}
+
+func TestStopWithLanesKeepsAMessageThatWasNeverDelivered(t *testing.T) {
+	w := newLaneStopWorld(t)
+	plantLanes(t, w)
+	w.tree.undelivered = map[string]bool{"thr_lane_c": true}
+	w.askStop(t, true, t0)
+	l := w.tick(t, t0.Add(time.Minute)).LaneStop
+	if l.UndeliveredKept != 1 || l.RetriesCancelled != 0 || l.QueuedNotCancelled != 0 || l.Stopped != 3 || len(w.tree.dequeued) != 0 {
+		t.Fatalf("%+v", l)
+	}
+	if r := w.stopReports(); len(r) != 1 || !strings.Contains(r[0].Text, "1 message(s) that were never delivered were kept") {
+		t.Fatalf("%+v", r)
 	}
 }
 

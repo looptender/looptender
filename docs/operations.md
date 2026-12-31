@@ -2561,7 +2561,7 @@ keepgoing stop --lanes --drop-queued --immediately -c /private/example-loop/keep
 | A verified thread that is | What the stop does |
 | --- | --- |
 | active or starting | stops it with `bb thread stop`, the command the supervised thread's own stop uses |
-| in error with a message queued (a retry waiting its turn) | cancels a waiting provider retry with `bb provider-retry cancel <thread> --json`, then stops it. A queued row that is not a provider retry (a retry asked for by looptender or a person) is not cancelled, and the report counts it |
+| in error with a message queued (a retry waiting its turn) | cancels BB's own waiting retry, by its row ID with `bb thread queue delete`, then stops it. Anything else queued is kept: see [a message that was never delivered](#a-message-that-was-never-delivered) |
 | pending, or idle with messages queued | nothing by default: it is counted as not started, with its queued messages kept, and BB may run them. A pending lane has no session yet: no message has cleared dispatch, and `bb thread stop` has no transition from pending. With `--drop-queued` (only with `--lanes`), its queued messages are deleted with `bb thread queue delete`, each lane recorded first, reading only each queued row's ID and thread. Their text is not kept anywhere, which is why this needs its own consent. The supervised thread's own queue is never touched |
 | idle with nothing queued, stopping, or in error with nothing queued | nothing: a lane that is not working and has nothing waiting to run needs no stop. Its lanes are still looked at |
 | supervised by another looptender loop | nothing, and nothing below it is looked at: that loop's own stop is the way to stop it. "Another loop's" means another loop's session record names it, or another loop's check holds its session claim now ([one loop per session](#one-loop-per-session)) |
@@ -2571,7 +2571,16 @@ keepgoing stop --lanes --drop-queued --immediately -c /private/example-loop/keep
 
 Another loop's BB fallback thread is in no session record until that loop has been on it, so a lane that is such a fallback, and has never been active as one, is not recognised as another loop's.
 
-A lane is sent nothing but these: a stop, a `bb provider-retry cancel` when a provider retry waits in it, and, only with `--drop-queued`, `bb thread queue delete` for each message queued in a lane that has not started or is idle. No message, no retry. `starting` and `pending` have the meanings BB gives them, which differ from lane discovery's: discovery counts neither as active work, while a stop stops a starting lane (its session is starting) and leaves a pending one alone unless `--drop-queued` asks for its queue to be deleted; the supervised thread's own stop stops it when it is pending. Stop wins: lanes are stopped whether the loop is paused, held, completed or disabled, and whether or not the supervised thread itself was running. A dry run looks at nothing and says so.
+<a id="a-message-that-was-never-delivered"></a>
+**`stop --lanes` keeps a message that was never delivered.** Unreleased; offline fixtures and a stand-in `bb` only. When a turn fails before the provider accepted its input, BB's queued retry holds the only copy of that message. v0.2.0 to v0.6.0 cancelled it with `bb provider-retry cancel`, which deletes any queued retry without looking at which one it is. Now a retry is cancelled only when all of this can be read and agrees (`bb thread queue list`, `bb thread show`, `bb provider-retry explain`; checked against the source of BB 0.52.0):
+
+- it is the only queued retry on that thread, and is scheduled for a time;
+- BB says the provider accepted the failed turn's input (`failedTurn.inputAccepted`);
+- its time and its reason are the ones BB's retry plugin recorded for that failed turn, so a person neither scheduled nor moved it.
+
+Otherwise nothing is cancelled. The lane is still stopped, and the output says `kept 1 message(s) that were never delivered; send or delete them in BB`, or counts a `queued retry(s) not cancelled` when it could not be told whose retry it is. `laneStop` in JSON has the first count as `undeliveredKept`.
+
+A lane is sent nothing but these: a stop, a `bb thread queue delete` for BB's own retry when one waits in it, and, only with `--drop-queued`, the same for each message queued in a lane that has not started or is idle. No message, no retry. `starting` and `pending` have the meanings BB gives them, which differ from lane discovery's: discovery counts neither as active work, while a stop stops a starting lane (its session is starting) and leaves a pending one alone unless `--drop-queued` asks for its queue to be deleted; the supervised thread's own stop stops it when it is pending. Stop wins: lanes are stopped whether the loop is paused, held, completed or disabled, and whether or not the supervised thread itself was running. A dry run looks at nothing and says so.
 
 **Past the bounds.** Nothing past three levels or fifty threads is stopped. The threads there are counted as not checked; the count says "at least" when some were never listed, which is so below anything past a bound. Running `stop --lanes` again after the first lanes are stopped reaches no further: the bounds are counted from the supervised thread each time.
 
