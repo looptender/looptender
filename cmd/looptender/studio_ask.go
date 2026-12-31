@@ -80,6 +80,7 @@ func newStudioAsk(api *studioAPI, accountsDir, panelDir string, now func() time.
 	a := &studioAsk{accountsDir: accountsDir}
 	a.resolve = a.account
 	a.svc = ask.NewService(ask.AskDir(filepath.Dir(panelDir)), studioAskEngines, studioAskReader{api: api}, a.resolve, exe, now)
+	a.svc.WithSetup(newLimitsAsk(api, now).plan)
 	a.svc.Prune()
 	return a
 }

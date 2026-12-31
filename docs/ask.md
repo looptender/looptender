@@ -115,6 +115,45 @@ Ask's own routes and caps) are dropped before the answer is stored or returned.
 On Windows, Studio refuses these changes, so an answer there never carries a
 proposal.
 
+## Setting fallbacks by asking
+
+Say it in your own words, for example "if our active coordinators hit the
+limit on Fable 5.2 go to Opus 5.6 med, then Codex 6.3 Astra med, lanes too".
+The answer names every coordinator, ticks the ones you meant, shows the steps
+in order and offers one **Review**. Ask saves nothing: Review is the same
+[review](fallbacks.md#set-the-whole-list-at-once) as everywhere else, and you confirm it.
+
+The model only copies your words into a small form. Looptender does the rest:
+
+- **Your words only.** A model, an effort, a name or "now" must be something
+  you typed in this conversation, a choice Looptender offered, or part of the
+  last form. Otherwise the whole form is dropped and the answer says so. Text
+  from a loop's title, a memory record or a report cannot fill it.
+- **Which coordinators.** "Active" ticks those that are working, idle or
+  waiting for a limit. Held, paused, stopped and unknown ones are listed and
+  not ticked, and the reason is next to them. A session Looptender only
+  watches cannot be ticked. "All" also ticks loops that are not coordinators.
+- **Which model.** A name counts when exactly one model here has every word
+  and number you typed. When several or none fit, the answer asks, with the
+  real choices. It also asks about an effort the model does not list.
+- **Already there.** A coordinator that runs a step now keeps it: "Already on
+  Opus 5.6, so next is Codex."
+- **Follow-ups.** "Leave Example API out" or "high on lanes" changes the last
+  form. Every answer that changes it is checked again.
+
+It works without BB. Codex lists its own models. Claude Code does not, so
+Claude names are matched against models used on this device and the ones Ask
+offers, and the answer says that Check now will tell whether one works.
+
+A step's permission, its account and switching early are chosen in Studio's
+fallbacks editor. New conversations keep the permission the coordinator has
+now. Lanes go along where a step starts a new conversation. At other steps
+they stay on their own model for now, and the answer says so for each step.
+
+In a terminal, use
+[`looptender limits set`](fallbacks.md#set-the-whole-list-at-once). On Windows an answer cannot carry this
+form, so use the command.
+
 ## Caps
 
 | Cap | Default | When reached |
@@ -145,7 +184,9 @@ nothing to the provider and does not move to the next route.
   tools read go to the provider of the route that answers, as any agent turn
   does, with `--no-session-persistence` so the provider keeps no session. A
   follow-up in the same conversation also sends up to six of its earlier
-  answered questions with their answers, each answer cut to 1,500 bytes;
+  answered questions with their answers, each answer cut to 1,500 bytes, and
+  the last [fallbacks form](#setting-fallbacks-by-asking) with the choices
+  offered for it;
   nothing else leaves the device. Ask's snapshot tools and `limits_plan` read
   Studio's documents with identifiers withheld (so lane titles, native lane route names and the
   routes of a person's move are not sent to Ask; a move shows only whether one

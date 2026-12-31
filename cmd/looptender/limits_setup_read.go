@@ -69,6 +69,8 @@ type limitsOfferedModel struct {
 	ID      string   `json:"id"`
 	Name    string   `json:"name"`
 	Efforts []string `json:"efforts"`
+
+	listed bool
 }
 
 type limitsModelLists struct {
@@ -114,7 +116,7 @@ func limitsListedModels(ctx context.Context, provider string, lookPath func(stri
 		if model == "" || len(model) > 128 || fallbackAddModelName("model", model) != nil || len(out) >= limitsModelsMost {
 			return
 		}
-		m := limitsOfferedModel{ID: model, Name: firstNonEmptyText(limitsModelName(model), bbLabel(name, 100), model), Efforts: []string{}}
+		m := limitsOfferedModel{ID: model, Name: firstNonEmptyText(limitsModelName(model), bbLabel(name, 100), model), Efforts: []string{}, listed: true}
 		for _, level := range efforts {
 			if routeEffortRefusal(provider, level) == nil {
 				m.Efforts = append(m.Efforts, level)

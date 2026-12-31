@@ -56,7 +56,8 @@ output. The JSON shape is in
 This sets every step, in order, for one or more coordinators, headless or in
 BB. The list you give replaces the one they have. It shows each coordinator
 before and after, says what still stops it and what saving allows, and asks
-before it saves. Studio does the same through its own review.
+before it saves. Studio does the same through its own review. You can also
+[ask for it in your own words](ask.md#setting-fallbacks-by-asking).
 
     looptender limits set --loop example-atlas \
       --step claude-code:claude-opus-5-6:medium \
