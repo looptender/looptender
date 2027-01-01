@@ -155,7 +155,7 @@ func (s *limitsSetup) saveTogether(group []*limitsLoopChange, defaultSaved bool)
 		case limitsRefused:
 			return all(limitsRefused, c.Text)
 		case limitsSame:
-			return all(limitsUnchanged, "It already had these steps.")
+			return all(limitsUnchanged, map[bool]string{false: "It already had these steps.", true: "It was already set like this."}[s.req.onlyGoBack()])
 		}
 	}
 	dirs := []string{}
@@ -199,7 +199,7 @@ func (s *limitsSetup) saveTogether(group []*limitsLoopChange, defaultSaved bool)
 				return all(limitsRefused, "The shared list could not be written. Nothing was saved for "+it+". Check that its file can be written, then review again.")
 			}
 			if i > 0 {
-				outcome, text = limitsUnknown, "Its steps were saved with the shared list, but moving at a usage limit could not be turned on. Look at it before trying again."
+				outcome, text = limitsUnknown, "Its steps were saved with the shared list, but its other settings, such as moving at a usage limit or going back, could not be. Look at it before trying again."
 			}
 			out = append(out, limitsResult{Outcome: outcome, Text: text})
 			continue

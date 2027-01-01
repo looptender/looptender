@@ -820,7 +820,11 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 		}
 	}
 	if !visited["fallback"] && (o.agent != "cursor" || o.grokTransport == config.CursorTransportACP) && o.agent != "antigravity" && o.routes != config.RoutesStandard && (o.newThread.Provider == "" || o.newThread.Provider == "none") {
-		fmt.Fprintln(e.stdout, "Optional fallbacks use existing logins. Use the same quota label for accounts sharing limits. Blank keeps a single agent.")
+		fmt.Fprint(e.stdout, "Optional fallbacks use existing logins. Use the same quota label for accounts sharing limits. Blank keeps a single agent.")
+		if o.agent != "cursor" {
+			fmt.Fprint(e.stdout, " To add a second model on the same login, finish setup, then run looptender fallbacks add with --model and a --group of its own.")
+		}
+		fmt.Fprintln(e.stdout)
 		for {
 			a, err := ask("Next fallback agent (claude/codex, blank to finish)", "")
 			if err != nil {
@@ -1089,7 +1093,7 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 			return fail(fmt.Errorf("fallback %d: %w", i+1, err))
 		}
 		if groups[a.Group] {
-			return fail(fmt.Errorf("fallback %d shares quota group %q with an earlier target; choose an independent account and label, or omit it", i+1, a.Group))
+			return fail(fmt.Errorf("fallback %d shares quota group %q with an earlier target; choose an independent account and label, or omit it. For a second model on the same login that has a limit of its own, finish setup, then run looptender fallbacks add with --model and a new --group", i+1, a.Group))
 		}
 		groups[a.Group] = true
 		fallbacks.Candidates = append(fallbacks.Candidates, config.Candidate{ID: fmt.Sprintf("fallback-%d", i+1), Agent: a, Probe: config.Probe{Kind: spec.kind}})

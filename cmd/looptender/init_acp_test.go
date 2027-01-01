@@ -265,7 +265,7 @@ func TestInitACPRefusesIncompatibleOptionsWithoutWrites(t *testing.T) {
 		{"registry without agent", []string{"--agent", "acp", "--acp-registry", "reg.json"}, "must be given together"},
 		{"agent without registry", []string{"--agent", "acp", "--acp-agent", "example"}, "must be given together"},
 		{"acp flag on codex", []string{"--agent", "codex", "--acp-command", "example-acp-agent"}, "apply only to --agent acp"},
-		{"fallback in the primary's quota group", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--group", "shared", "--fallback", "codex:shared"}, "shares quota group"},
+		{"fallback in the primary's quota group", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--group", "shared", "--fallback", "codex:shared"}, "fallbacks add with --model and a new --group"},
 		{"acp as a fallback", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--fallback", "acp:other"}, "fallback must be claude or codex"},
 		{"routes standard refused", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--routes", "standard"}, "--routes standard covers bb, claude and codex loops"},
 		{"account dir refused", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--account-dir", "/tmp/example"}, "does not support --account-dir"},
