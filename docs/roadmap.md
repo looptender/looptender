@@ -45,13 +45,13 @@ A person with a Claude Code or Codex account, following only the published docs,
 
 ### Journeys and their evidence
 
-This table is the state on 2026-12-30. A cell changes only when a dated record exists. The [evidence page](evidence.md) has the same facts by platform and agent: 50 rows, none live-verified.
+This table includes evidence through 2027-01-01. A cell changes only when a dated record exists. The [evidence page](evidence.md) has the same facts by platform and agent: 50 rows, none live-verified.
 
 | # | Journey | Seen live so far | Not yet seen | Proven by the exit of |
 | --- | --- | --- | --- | --- |
 | 1 | Install | The six v0.6.0 archives verified by checksum and signing record. The published macOS arm64 build installed on one Mac on 2026-12-30, with the published checksum ([release record](release-verification.md#v060-release-and-package-evidence)) | An install from the merged Homebrew tap; the tagged BB plugin install; the published macOS amd64 and Windows programs have never been executed; the published Linux arm64 program has run only in smolvm machines on one Mac, with a stand-in agent ([what was tested](smolvm-inside.md#what-was-tested)) | v0.7.0 on macOS; v0.8.0 on Linux |
 | 2 | A first loop without help | With help, on 2026-12-26 ([record](release-verification.md#first-supervised-loop-timed-2026-12-26)): headless, the first check came at 168 seconds, and two turns with a resume finished the task. On a BB thread the first check came at 236 seconds and the loop could not be marked complete | A setup with no help; a BB loop marked complete | v0.7.0 |
-| 3 | Limit, move, return | One move from Codex to Claude Code at a real weekly limit, 2026-12-25 ([record](live-account-journey.md#a-live-move-from-codex-to-claude-code-2026-12-25)) | The return after a reset; a move between two accounts of one provider; a real refusal or restriction held | v0.7.0 |
+| 3 | Limit, move, return | Two moves at real weekly limits, [headless Codex to Claude Code on 2026-12-25](live-account-journey.md#a-live-move-from-codex-to-claude-code-2026-12-25) and [Claude Code to a new Codex thread in BB on 2027-01-01](live-account-journey.md#bb-handoff-to-codex-2027-01-01) | The return after a reset; a move between two accounts of one provider; a real refusal or restriction held | v0.7.0 |
 | 4 | Pause, stop and resume | No dated record that covers both places | All three from the command line and from Studio on an installed build | v0.7.0 |
 | 5 | Come back after trouble | A network cut, five legs, in one macOS virtual machine with Claude Code on a BB thread, 2026-12-25 ([results](live-network-cut.md#results)). A service survived a restart of a Debian guest on 2026-12-23, with a stand-in agent | A headless loop and Codex through a network cut; a restart of the Mac under the service; a supervisor restart in a live walkthrough | v0.7.0 |
 | 6 | Upgrade and go back | Nothing live. A CI job goes back to the previous release against fixtures | An upgrade from v0.6.0 and the way back, with published archives and real saved state | v0.7.0 |
