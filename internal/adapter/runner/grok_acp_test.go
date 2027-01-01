@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	grokSession    = "01a26235-0000-7000-8000-fictional0001"
+	grokSession    = "01a26235-0000-7000-8000-000000000001"
 	grokInit       = `{"jsonrpc":"2.0","id":"keepgoing-init","result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"list":{},"resume":{},"close":{}}},"authMethods":[{"id":"grok.com","name":"Example sign-in"}],"_meta":{"agentVersion":"0.0.0-fictional"}}}`
 	grokInitQuota  = `{"jsonrpc":"2.0","id":"keepgoing-init","result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"quota":{},"sessionCapabilities":{"list":{},"resume":{},"close":{}}},"authMethods":[{"id":"grok.com","name":"Example sign-in"}],"_meta":{"agentVersion":"0.0.0-fictional"}}}`
 	grokInitNoAuth = `{"jsonrpc":"2.0","id":"keepgoing-init","result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{}}},"authMethods":[]}}`
