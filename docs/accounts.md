@@ -1117,7 +1117,9 @@ across updates without being changed:
 
 Newer versions install as an app bundle: `versions/<version>` is then a link into
 `versions/bundles/<version>@<build>/claude.app`. Looptender takes the version it
-shows from that folder's name.
+shows from that folder's name. `accounts add` and `accounts update` record the
+program inside the bundle when given `versions/<version>`, and such a selection
+follows the launcher by the same rules as a versioned file.
 
 The binding records the selection's path, so it holds across updates. The selection
 snapshot and the usage grant's stamp record the resolved build's own file, so an

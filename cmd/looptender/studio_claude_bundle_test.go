@@ -35,13 +35,13 @@ func studioBundleHome(t *testing.T, root, build, folder string) (home, launcher,
 func TestStudioUseCurrentClaudeCodeWithAnAppBundle(t *testing.T) {
 	w, acctDir, handle, _, _, _, _ := setupStudioAccountCLIFixture(t, true, true)
 	root := filepath.Dir(acctDir)
-	home, launcher, program := studioBundleHome(t, root, "2.1.354", "2.1.354@example")
+	home, launcher, _ := studioBundleHome(t, root, "2.1.354", "2.1.354@example")
 	studioSignedClaude(t, true)
 	w.h.changes.quotaEnv = []string{"HOME=" + home, "PATH=" + filepath.Join(root, "empty")}
 	w.h.changes.checkRun = func(context.Context, string, []string, []string, string) ([]byte, error) {
 		return nil, errors.New("example")
 	}
-	gone := strings.ReplaceAll(program, "2.1.354", "2.1.351")
+	gone := filepath.Join(root, "opt", "2.1.351@example", "claude.app", "Contents", "MacOS", "claude")
 	var id string
 	if err := accounts.Update(acctDir, func(f *accounts.File) error {
 		for i := range f.Entries {

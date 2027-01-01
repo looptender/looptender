@@ -156,3 +156,67 @@ func TestClaudeBundleElsewhereIsNotFollowed(t *testing.T) {
 		t.Fatalf("followed %q", got)
 	}
 }
+
+func claudeBundleAt(t *testing.T, versions, folder string) string {
+	t.Helper()
+	path := filepath.Join(versions, "bundles", folder, "claude.app", "Contents", "MacOS", "claude")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestARecordedClaudeBundleFollowsTheLauncherOnceItIsGone(t *testing.T) {
+	_, versions, launcher := installedClaude(t)
+	recorded := claudeBundleAt(t, versions, "2.1.354@example")
+	point(t, launcher, recorded)
+	e := Entry{Provider: "claude-code", CLI: recorded}
+	next := claudeBundleAt(t, versions, "2.1.360@example")
+	point(t, launcher, next)
+	if got := ProgramPath(e); got != recorded {
+		t.Fatalf("an installed version was replaced by %q", got)
+	}
+	if err := os.RemoveAll(filepath.Join(versions, "bundles", "2.1.354@example")); err != nil {
+		t.Fatal(err)
+	}
+	if got := ProgramPath(e); got != next || ProgramMissing(e) {
+		t.Fatalf("followed %q, missing %v", got, ProgramMissing(e))
+	}
+	single := filepath.Join(versions, "2.1.361")
+	point(t, launcher, single)
+	if got := ProgramPath(e); got != single {
+		t.Fatalf("a single file in the same folder: followed %q", got)
+	}
+	if err := os.Remove(launcher); err != nil {
+		t.Fatal(err)
+	}
+	if got := ProgramPath(e); got != recorded || !ProgramMissing(e) {
+		t.Fatalf("without a launcher: followed %q", got)
+	}
+}
+
+func TestARecordedClaudeBundleFollowsOnlyItsOwnInstall(t *testing.T) {
+	home, versions, launcher := installedClaude(t)
+	current := claudeBundleAt(t, versions, "2.1.360@example")
+	point(t, launcher, current)
+	other := filepath.Join(home, "other", ".local", "share", "claude", "versions")
+	inner := filepath.Join("2.1.354@example", "claude.app", "Contents", "MacOS", "claude")
+	for name, path := range map[string]string{
+		"outside the standard layout": filepath.Join(home, "opt", "claude", "versions", "bundles", inner),
+		"no bundles folder":           filepath.Join(versions, "other", inner),
+		"deeper in the folder":        filepath.Join(versions, "bundles", "old", inner),
+		"another program":             filepath.Join(versions, "bundles", "2.1.354@example", "claude.app", "Contents", "MacOS", "other"),
+		"an install with no launcher": filepath.Join(other, "bundles", inner),
+	} {
+		e := Entry{Provider: "claude-code", CLI: path}
+		if got := ProgramPath(e); got != path || !ProgramMissing(e) {
+			t.Errorf("%s: followed %q", name, got)
+		}
+	}
+	elsewhere := claudeBundleAt(t, other, "2.1.360@example")
+	point(t, launcher, elsewhere)
+	gone := Entry{Provider: "claude-code", CLI: filepath.Join(versions, "bundles", inner)}
+	if got := ProgramPath(gone); got != gone.CLI || !ProgramMissing(gone) {
+		t.Errorf("a launcher into another install: followed %q", got)
+	}
+}

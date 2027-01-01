@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"golang.org/x/sys/unix"
 )
 
@@ -249,7 +250,7 @@ func accountClaudeLauncherSafe(cli, program string) bool {
 		return true
 	}
 	if _, err := os.Lstat(cli); errors.Is(err, os.ErrNotExist) {
-		cli = filepath.Join(filepath.Dir(cli), "../../../bin/claude")
+		cli = accounts.ClaudeInstallLauncher(cli)
 	}
 	for i := 0; i < 16; i++ {
 		if !claudeTrustedParents(filepath.Dir(cli)) {

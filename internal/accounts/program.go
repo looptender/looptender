@@ -97,10 +97,8 @@ func claudeInstalledLauncher(path string) (string, bool) {
 	if !errors.Is(err, fs.ErrNotExist) && (err != nil || info.Mode()&os.ModeSymlink == 0) {
 		return "", false
 	}
-	versions := filepath.Dir(path)
-	share := filepath.Dir(filepath.Dir(versions))
-	local := filepath.Dir(share)
-	if filepath.Base(versions) != "versions" || filepath.Base(filepath.Dir(versions)) != "claude" || filepath.Base(share) != "share" || filepath.Base(local) != ".local" {
+	versions, launcher := claudeInstall(path)
+	if versions == "" {
 		return "", false
 	}
 	var target string
@@ -110,7 +108,7 @@ func claudeInstalledLauncher(path string) (string, bool) {
 			return "", false
 		}
 	} else {
-		target, _ = ClaudeLauncherTarget(filepath.Join(local, "bin", "claude"))
+		target, _ = ClaudeLauncherTarget(launcher)
 		if filepath.Dir(target) == versions {
 			return target, true
 		}
@@ -119,6 +117,24 @@ func claudeInstalledLauncher(path string) (string, bool) {
 		return "", false
 	}
 	return target, true
+}
+
+func claudeInstall(path string) (versions, launcher string) {
+	versions = filepath.Dir(path)
+	if build, ok := claudeBundleFolder(path); ok && filepath.Base(filepath.Dir(build)) == "bundles" {
+		versions = filepath.Dir(filepath.Dir(build))
+	}
+	share := filepath.Dir(filepath.Dir(versions))
+	local := filepath.Dir(share)
+	if filepath.Base(versions) != "versions" || filepath.Base(filepath.Dir(versions)) != "claude" || filepath.Base(share) != "share" || filepath.Base(local) != ".local" {
+		return "", ""
+	}
+	return versions, filepath.Join(local, "bin", "claude")
+}
+
+func ClaudeInstallLauncher(path string) string {
+	_, launcher := claudeInstall(path)
+	return launcher
 }
 
 func claudeBundleFolder(program string) (string, bool) {

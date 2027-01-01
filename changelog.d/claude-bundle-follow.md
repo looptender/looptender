@@ -1,0 +1,1 @@
+- A Claude Code account recorded with a version inside an app bundle follows the launcher once that version is removed, like one recorded with a single-file version. The recorded path does not change, and a version that is still installed stays pinned. Fixture-tested only.
