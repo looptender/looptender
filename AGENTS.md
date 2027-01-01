@@ -24,7 +24,17 @@ The owner has authorized the agent working in this repository to merge its own p
 4. Use a merge commit, so each signed-off commit survives. Never squash.
 5. Pin the merge to the checked commit with `gh pr merge --merge --match-head-commit <sha>`, so nothing pushed in between is merged unchecked.
 
-Merge stacked pull requests from the bottom up. After each merge, wait for the next one to be retargeted and for its checks to pass again on the new base before merging it. Report each merge with the pull request, the commit, and the CI run that cleared it.
+Merge stacked pull requests from the bottom up. After each merge, wait for the next one to be retargeted and for its checks to pass again on the new base before merging it.
+
+A stack may also land in one step. Point its top pull request at `main` and merge that one through the merge queue when:
+
+- rules 1 to 5 hold for the top pull request;
+- every other pull request in the stack was reviewed, has no unresolved finding, is not a draft, and passed every check on its current head; and
+- the top head contains the head of every other pull request in the stack (`git merge-base --is-ancestor`).
+
+Point the others at `main` first, so GitHub marks them merged. If the run fails, fix the stack or go back to landing it from the bottom up. One step is harder to undo in parts, so keep unrelated work out of it.
+
+Report each merge with the pull request, the commit, and the CI run that cleared it.
 
 ## Pull request and review comments
 

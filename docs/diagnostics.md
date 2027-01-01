@@ -66,6 +66,16 @@ JSON has `schemaVersion: 1`, `version` (this doctor's binary), `device` (this ma
 
 For a headless Claude Code, Codex, Grok Build or Antigravity route whose working directory is missing or is not a directory, `agent.<target>.workdir` is an `error`, and doctor does not run the CLI there: its version and login checks are `unavailable`. Doctor never creates the directory. Before this check, the version check alone failed and did not say why.
 
+<a id="acp-capability-check"></a>
+
+For a [generic ACP agent](configuration.md#generic-acp-agent) (`adapter: acp`), doctor starts the configured command in `acp.workdir` with `acp.env`, sends one ACP `initialize` request and ends the process. It opens no session, sends no prompt, and calls neither `auth/status` nor `quota/status`; nothing the agent answers is stored. It waits at most `--timeout` (5 seconds by default). It reports:
+
+- `agent.<target>.handshake`: `ok` when the agent answered with protocol version 1, naming the agent and version when `agentInfo` gives them (each at most 64 printable characters, otherwise left out). `error` when the agent could not be started, did not answer in time, answered `-32000` (authentication required), answered something malformed, or answered another protocol version; the checks below are then absent.
+- `agent.<target>.sessions`: `ok` when the agent advertises `session/resume`, or `loadSession` without it (later turns then use `session/load`). `error` when it advertises neither: Looptender cannot continue a conversation with that agent, and every turn would fail as `unknown` after `initialize`.
+- `agent.<target>.quota`: `ok` when the agent advertises the ACP `quota` capability, otherwise a `warning` that no usage limit is recognized, so the loop neither hands off at a limit nor switches back.
+
+The check is not run, and `agent.<target>.handshake` is `unavailable`, with `--offline` and from a session that carries a BB thread or supervisor marker (`BB_THREAD_ID`, `LOOPTENDER_SUPERVISED_LOOP` or `KEEPGOING_SUPERVISED_LOOP`): it starts the agent, so doctor runs it only for a person. That is a cooperative check, not proof of a person. It is also skipped when the executable or working directory check failed. No check or daemon runs it, and `start` inspects agents without starting them. It does not compare the agent's version with a minimum; none is enforced.
+
 <a id="permission-to-edit-files-unreleased"></a>
 
 ## Permission to edit files

@@ -162,6 +162,9 @@ final class ControlsTests: XCTestCase {
     func testAppliedContract() throws {
         let done = Data("{\"schemaVersion\":1,\"result\":{\"outcome\":\"done\",\"text\":\"Stop requested: the next check carries it out.\"}}".utf8)
         XCTAssertEqual(try Contract.applied(done), ChangeResult(outcome: "done", text: "Stop requested: the next check carries it out."))
+        XCTAssertEqual(Contract.unfinishedTitle(ChangeResult(outcome: "partial", text: "Example.")), "The stop is saved, but not everything is stopped yet")
+        XCTAssertEqual(Contract.unfinishedTitle(ChangeResult(outcome: "uncertain", text: "Example.")), "looptender could not confirm the change")
+        XCTAssertEqual(Contract.unfinishedTitle(ChangeResult(outcome: "refused", text: "Example.")), "Nothing was changed")
         for bad in ["{\"schemaVersion\":1}", "{\"schemaVersion\":1,\"result\":{\"outcome\":\"ok\",\"text\":\"x\"}}", "{\"schemaVersion\":1,\"result\":{\"outcome\":\"done\",\"text\":\"\\u0007\"}}", "x"] {
             XCTAssertThrowsError(try Contract.applied(Data(bad.utf8)), bad)
         }

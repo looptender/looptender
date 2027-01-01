@@ -34,6 +34,7 @@ type panelGroupItem struct {
 	loop          dockLoop
 	reach         supervise.StopReach
 	cutsNow       bool
+	configChanged bool
 }
 
 func (it panelGroupItem) lanes() bool {
@@ -201,6 +202,22 @@ func panelGroupItemLines(items []panelGroupItem, phrase map[string]string, actio
 	return out
 }
 
+const panelGroupUnendedReview = " will be sent nothing more, but a running turn is not ended: its configuration changed or its record cannot be read."
+
+func panelGroupUnendedLine(n int) string {
+	return fmt.Sprintf("A running turn of %d %s is not ended, because the configuration changed or its record cannot be read. Stop it where it runs, for example in BB.", n, plural(n, "loop", "loops"))
+}
+
+func panelGroupUnended(items []panelGroupItem) int {
+	n := 0
+	for _, it := range items {
+		if it.Fits && it.configChanged {
+			n++
+		}
+	}
+	return n
+}
+
 func panelGroupItemLine(it panelGroupItem, phrase, action string) string {
 	done := panelDone[action]
 	name := it.Name
@@ -208,6 +225,8 @@ func panelGroupItemLine(it panelGroupItem, phrase, action string) string {
 		name += " (" + phrase + ")"
 	}
 	switch {
+	case it.Fits && action == "stop" && it.configChanged:
+		return name + panelGroupUnendedReview
 	case it.Fits && action == "stop" && it.stop != nil && it.stop.Lanes != nil && *it.stop.Lanes > 0:
 		n := *it.stop.Lanes
 		more := ""
@@ -248,7 +267,7 @@ func panelGroupStopChoices(ctx context.Context, entries []registry.Entry, items 
 		if !items[i].Fits {
 			continue
 		}
-		cfg, ok := clientConfig(byID[items[i].ID])
+		cfg, ok := clientHoldConfig(byID[items[i].ID])
 		if !ok {
 			continue
 		}
@@ -258,6 +277,9 @@ func panelGroupStopChoices(ctx context.Context, entries []registry.Entry, items 
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			it.stop, _ = stopChoicesFor(ctx, cfg, nil)
+			if _, it.configChanged = configChanged(cfg); it.configChanged {
+				return
+			}
 			it.reach = supervise.CurrentStopReach(cfg)
 			it.cutsNow = studioStopsNow(cfg, it.reach)
 		}(&items[i])
@@ -266,7 +288,7 @@ func panelGroupStopChoices(ctx context.Context, entries []registry.Entry, items 
 }
 
 func panelGroupStopReview(items []panelGroupItem) (*stopChoices, []string) {
-	fits, now, withLanes, counted, lanes, queued, atLeast := 0, 0, 0, 0, 0, 0, false
+	fits, now, withLanes, changedLanes, counted, lanes, queued, atLeast := 0, 0, 0, 0, 0, 0, 0, false
 	for _, it := range items {
 		if !it.Fits {
 			continue
@@ -275,7 +297,9 @@ func panelGroupStopReview(items []panelGroupItem) (*stopChoices, []string) {
 		if it.now() {
 			now++
 		}
-		if it.lanes() {
+		if it.lanes() && it.configChanged {
+			changedLanes++
+		} else if it.lanes() {
 			withLanes++
 			if it.stop.Lanes != nil {
 				counted++
@@ -288,20 +312,28 @@ func panelGroupStopReview(items []panelGroupItem) (*stopChoices, []string) {
 		}
 	}
 	var lines []string
+	unended := panelGroupUnended(items)
+	timed := fits - unended
 	switch {
-	case now == fits:
+	case timed == 0 && unended > 0:
+	case now == timed:
 		lines = append(lines, "Each stop is carried out when you confirm, as a check does it; this review cannot confirm that the sessions stopped. If a check of a loop is running then, that check or the next one does it.")
 	case now == 0:
 		lines = append(lines, "Each loop's next check carries out its stop; this review cannot confirm that the sessions stopped.")
 	default:
-		lines = append(lines, fmt.Sprintf("%d of the stops are carried out when you confirm, as a check does it; the other %d at %s next check.", now, fits-now, plural(fits-now, "its", "their")))
+		lines = append(lines, fmt.Sprintf("%d of the stops are carried out when you confirm, as a check does it; the other %d at %s next check.", now, timed-now, plural(timed-now, "its", "their")))
+	}
+	if unended > 0 {
+		lines = append(lines, panelGroupUnendedLine(unended))
 	}
 	var c *stopChoices
-	if now > 0 || withLanes > 0 {
+	if now > 0 || withLanes+changedLanes > 0 {
 		c = &stopChoices{Immediately: now > 0, Options: []stopOption{{Label: "Stop the Conversations", Lanes: false}}}
 	}
-	if withLanes > 0 {
+	if withLanes+changedLanes > 0 {
 		c.Options = append(c.Options, stopOption{Label: "Stop Them and Their Lanes", Lanes: true})
+	}
+	if withLanes > 0 {
 		line := fmt.Sprintf("Stop Them and Their Lanes also stops the lanes of the %d %s that %s them", withLanes, plural(withLanes, "loop", "loops"), plural(withLanes, "has", "have"))
 		if withLanes == fits {
 			line = "Stop Them and Their Lanes also stops each loop's lanes"
@@ -318,12 +350,15 @@ func panelGroupStopReview(items []panelGroupItem) (*stopChoices, []string) {
 		default:
 			line += fmt.Sprintf(": %d%s running now in the %d whose lanes could be counted.", lanes, more, counted)
 		}
-		if withLanes < fits {
+		if withLanes+changedLanes < fits {
 			line += " The others stop their conversation alone."
 		}
 		lines = append(lines, line, "Each loop's lanes are stopped as its own stop would: 3 levels down, 50 threads in all, leaving another loop's lanes to it.")
-	} else {
+	} else if changedLanes == 0 {
 		lines = append(lines, "This stops each conversation only: no loop here has lanes looptender can stop.")
+	}
+	if changedLanes > 0 {
+		lines = append(lines, fmt.Sprintf("For the %d %s whose configuration changed or whose record cannot be read, Stop Them and Their Lanes saves the request for the lanes too, but they keep running until a check carries out the saved stop.", changedLanes, plural(changedLanes, "loop", "loops")))
 	}
 	if queued > 0 {
 		lines = append(lines, fmt.Sprintf("%d %s queued in lanes that have not started. Stopping the lanes keeps them, and BB may run them; to delete them, stop each loop on its own.", queued, plural(queued, "message is", "messages are")))
@@ -352,6 +387,16 @@ type panelLoopTo struct {
 	own     bool
 	unsure  bool
 	missed  bool
+	unended bool
+}
+
+func (g panelGroupResult) saved() bool {
+	for _, l := range g.Loops {
+		if l.Outcome != "done" {
+			return false
+		}
+	}
+	return len(g.Loops) > 0
 }
 
 var panelGroupStopNow = stopNow
@@ -379,8 +424,12 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 				loop.lanes = lanes && t.Lanes
 				opts = holdOptions{Lanes: loop.lanes}
 			}
-			res = panelOutcome(action, panelApply(ctx, registryDir, entry.ID, action, origin, caller, t.Digest, opts))
-			if action == "stop" && res.Outcome == "done" && t.Now {
+			r := panelApply(ctx, registryDir, entry.ID, action, origin, caller, t.Digest, opts)
+			res = panelOutcome(action, r)
+			if r.ControlSave == "confirmed" && r.LeftBecause == configChangedReason {
+				loop.unended, res.Outcome = true, "done"
+			}
+			if !loop.unended && action == "stop" && res.Outcome == "done" && t.Now {
 				if cfg, ok := clientConfig(entry); ok {
 					id, isSession := session.Of(cfg.Loop.Agent)
 					loop.own = caller != "" && isSession && id.Kind == "bb" && id.ID == caller
@@ -397,7 +446,7 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 	for _, c := range carry {
 		r, err := panelGroupStopNow(ctx, c.cfg, stopNowWait, caller)
 		l := &out.Loops[c.i]
-		l.now, l.why, l.laneR = r.CarriedOut == "now", r.Why, r.Lanes
+		l.now, l.why, l.laneR, l.unended = r.CarriedOut == "now", r.Why, r.Lanes, r.Why == configChangedReason
 		switch {
 		case err != nil && l.now:
 			l.now, l.unsure, l.Outcome = false, true, "uncertain"
@@ -417,6 +466,13 @@ func panelGroupLoopText(name, action string, res panelResult, l panelLoopTo) str
 		own := ""
 		if l.own {
 			own = " (the loop of this conversation, stopped last)"
+		}
+		if l.unended {
+			what := "a running turn is not ended"
+			if l.lanes {
+				what = "a running turn is not ended and its lanes keep running"
+			}
+			return name + own + ": stop saved, so nothing more is sent, but " + what + "; its configuration changed or its record cannot be read."
 		}
 		if l.now {
 			return name + own + ": stopped now" + panelGroupLaneText(l) + "."
@@ -497,13 +553,16 @@ func panelGroupLanesComplete(l panelLoopTo) bool {
 
 func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 	counts := map[string]int{}
-	now, requested, short := 0, 0, 0
+	now, requested, short, unended := 0, 0, 0, 0
 	for _, l := range out.Loops {
 		counts[l.Outcome]++
 		if l.Outcome == "done" && action == "stop" {
-			if l.now {
+			switch {
+			case l.now:
 				now++
-			} else {
+			case l.unended:
+				unended++
+			default:
 				requested++
 			}
 			if !panelGroupLanesComplete(l) || l.missed {
@@ -525,7 +584,7 @@ func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 		failures = append(failures, fmt.Sprintf("%d could not be confirmed", c))
 	}
 	switch {
-	case action == "stop" && done == n:
+	case action == "stop" && done == n && unended == 0:
 		switch {
 		case requested == 0:
 			out.Text = fmt.Sprintf("Stopped %d %s now.", n, plural(n, "loop", "loops"))
@@ -542,7 +601,13 @@ func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 		if requested > 0 {
 			parts = append(parts, fmt.Sprintf("%d with a stop requested for %s next check", requested, plural(requested, "its", "their")))
 		}
+		if unended > 0 {
+			parts = append(parts, fmt.Sprintf("%d with the stop saved", unended))
+		}
 		out.Text = fmt.Sprintf("Of %d %s: %s.", n, plural(n, "loop", "loops"), panelJoin(append(parts, failures...)))
+		if unended > 0 {
+			out.Text += " " + panelGroupUnendedLine(unended)
+		}
 	case done == n:
 		out.Text = fmt.Sprintf("%s %d %s.", verb, n, plural(n, "loop", "loops"))
 	default:
@@ -561,7 +626,7 @@ func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 		out.Text += fmt.Sprintf(" Not every lane was reached for %d of them; %s next check goes on.", lanes, plural(lanes, "its", "their"))
 	}
 	switch {
-	case done == n && short == 0:
+	case done == n && short+unended == 0:
 		out.Outcome = "done"
 	case done > 0:
 		out.Outcome = "partial"
@@ -577,7 +642,7 @@ func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 		switch {
 		case l.own:
 			return 0
-		case l.Outcome != "done":
+		case l.Outcome != "done" || l.unended:
 			return 1
 		case !panelGroupLanesComplete(l):
 			return 2
@@ -604,12 +669,12 @@ func panelGroupRetryNote(cannot, fixed int) string {
 }
 
 func panelGroupConfigured(e registry.Entry, _ string) bool {
-	_, ok := clientConfig(e)
+	_, ok := clientHoldConfig(e)
 	return ok
 }
 
 func panelGroupLocal(e registry.Entry, action string) bool {
-	cfg, ok := clientConfig(e)
+	cfg, ok := clientHoldConfig(e)
 	if !ok {
 		return false
 	}

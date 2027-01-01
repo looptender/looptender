@@ -95,6 +95,8 @@ func lanesCommand(e env, args []string, run, listRun doctorRun) int {
 			return lanesListCommand(e, args[1:], false)
 		case "show":
 			return lanesListCommand(e, args[1:], true)
+		case "wait":
+			return lanesWaitCommand(e, args[1:])
 		case "record":
 			return lanesRecordCommand(e, args[1:])
 		case "records":
@@ -107,7 +109,7 @@ func lanesCommand(e env, args []string, run, listRun doctorRun) int {
 			return lanesEnableCommand(e, args[1:], false)
 		}
 	}
-	e.errf("usage: looptender lanes inventory|cleanup|spawn|list|show|record|records|codex-profile|enable|disable; see lanes <command> --help")
+	e.errf("usage: looptender lanes inventory|cleanup|spawn|list|show|wait|record|records|codex-profile|enable|disable; see lanes <command> --help")
 	return exitUsage
 }
 
@@ -140,6 +142,9 @@ func lanesInventoryCommand(e env, args []string, run, listRun doctorRun) int {
 	if err != nil {
 		e.errf("lanes: configuration unavailable or invalid; inspect it privately")
 		return exitUsage
+	}
+	if refuseChangedConfig(e, cfg, "lanes inventory") {
+		return exitFailed
 	}
 	a := cfg.Loop.Agent
 	if a.Adapter != "bb" || a.BB == nil || !transferThreadID.MatchString(a.BB.Thread) {

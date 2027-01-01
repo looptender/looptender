@@ -1765,7 +1765,7 @@ When the loop is on a fallback and the primary's switch-back probe is refused or
 
 #### Holding only the refused account
 
-**From v0.7.0, fixture-tested only.** Most refusals carry no field that says whether they are about one account's plan or about the person: a bare HTTP 403, `permission_error`, `permission_denied`, `forbidden` and `oauth_org_not_allowed` can be either. They hold the whole provider. After reading the provider's message in the refused session, a person can replace that hold with a hold on the refused account alone, from an ordinary terminal outside BB and supervised sessions:
+**From v0.7.0, fixture-tested only.** Most refusals carry no field that says whether they are about one account's plan or about the person: a bare HTTP 403, `permission_error`, `permission_denied`, `forbidden` and `oauth_org_not_allowed` can be either. They hold the whole provider. After reading the provider's message in the refused session, a person can replace that hold with a hold on the refused account alone, from an ordinary terminal outside BB and supervised sessions, or with **Hold only this account…** on Studio's Accounts page, which asks for a review first:
 
 1. `looptender accounts narrow-restriction --provider <provider>` shows the account, the structured signal and the command that applies it. It changes nothing.
 2. The same command with `--account <id>` applies it, only if that is still the refused account.
@@ -1800,7 +1800,7 @@ Everything else that is `restricted` holds the whole provider, as above, until a
 - **Carries on:** loops on the provider's other accounts, and loops on routes that state no account.
 - **Controls still win:** `stop` and `pause` win on the next check.
 - **The record:** `account-holds.json` (`0600`, metadata only) in the accounts directory. A dry run never writes it. If it cannot be read, every loop holds until a person fixes it. An earlier release ignores it. From state format 13 a running daemon refuses to move back to such a release by itself; after a rollback by hand account holds stop holding, and a loop that meets the refusal again holds the whole provider.
-- **To clear:** fix the plan or billing with the provider. Then, from an ordinary terminal outside BB and supervised sessions, run `looptender accounts clear-hold --account <id>`, and after that `looptender resume` for each held loop. Nothing clears it automatically. Clear before you resume: a loop resumed first holds again.
+- **To clear:** fix the plan or billing with the provider. Then choose **Clear…** on Studio's Accounts page, or run `looptender accounts clear-hold --account <id>` from an ordinary terminal outside BB and supervised sessions, and after that `looptender resume` for each held loop. Nothing clears it automatically. Clear before you resume: a loop resumed first holds again.
 - **Visibility:** `looptender status` prints an `account:` line with the account's name, since when, and the command that clears it; `status --json` includes `accountHold`. Both appear when the current route's account is held or the record cannot be read.
 
 The account is the one the route states. Looptender does not check it against the sign-in of a BB thread, and with the [account router](design/router.md) on, the refused subscription can be another one.
@@ -2632,7 +2632,7 @@ keepgoing stop --lanes --drop-queued --immediately -c /private/example-loop/keep
 
 `--lanes` saves the request in `control.json` (`stopLanesAt`) with the stop. The check that carries out the stop also stops the lanes. `--immediately` carries the stop out in the command itself instead of waiting for the next check: see [carrying a stop out now](#carrying-a-stop-out-now). Each `stop --lanes` is a new request, so asking again looks at the lanes again; a `resume` ends the stop and the request with it. Plain `stop` is unchanged.
 
-**Which threads.** For a BB target, a lane is a direct child thread of the supervised thread, found by the listing that lane discovery already uses (`bb thread list --parent-thread <thread> --include-hidden`) and verified on its own with `bb thread show`: it must name itself and its parent and be neither archived nor deleted. Its lanes are found and verified the same way, down to three levels below the supervised thread and fifty threads in all.
+**Which threads.** For a BB target, a lane is a direct child thread of the supervised thread, found by the listing that lane discovery already uses (`bb thread list --parent-thread <thread> --include-hidden`) and verified on its own with `bb thread show`: it must name itself and its parent and be neither archived nor deleted. Its lanes are found and verified the same way, down to three levels below the supervised thread and fifty threads in all. `bb thread list` gives the newest 200 threads unless asked for more, so when a full page comes back the stop asks again for up to 5,000. Lanes the listing shows working, in error with something queued, or in a status it does not explain are looked at first, then those with something queued, then those at rest, so a long list of finished lanes does not use up the fifty before an old lane that is still working.
 
 | A verified thread that is | What the stop does |
 | --- | --- |
@@ -2682,7 +2682,7 @@ A lane is sent nothing but these: a stop, a `bb thread queue delete` for BB's ow
 
 **Time.** The walk uses the check's own time budget, checked before each lane. With less than three seconds left it ends, the check says so, and the next check goes on with the same request; the report waits for the end. The lanes an earlier pass of the request stopped or emptied are kept with it (`laneStop` in `state.json`, under their keyed hashes) and counted as stopped or emptied, whatever they are doing now: a person may have restarted one, and it is not stopped again. A lane whose stop failed is not tried again. Only a record left by a check that was killed is looked at again (above).
 
-**A listing that cannot be read.** A listing at any level that fails or times out (BB briefly offline, `bb` not found) does not use up the request. The check says so and the next check tries again, up to three checks. If it still cannot be read then, the report counts it under `listingsUnread`, and what is below it is not checked. Only that case is tried again: one lane's failed stop is not.
+**A listing that cannot be read.** A listing at any level that fails or times out (BB briefly offline, `bb` not found) does not use up the request. The check says so and the next check tries again, up to three checks. If it still cannot be read then, the report counts it under `listingsUnread`, and the lanes it did not give are not checked. Only that case is tried again: one lane's failed stop is not. The longer listing has a time limit of its own (five seconds, or half the time left for this call when that is less). When only it fails or hangs, the lanes on the first page are stopped in that check and the rest is tried again in the same way.
 
 **From inside a lane.** If the command that carries the stop out runs in a thread the stop covers (`BB_THREAD_ID` is the supervised thread or one of its lanes), that thread is stopped last, after every other target and only once the walk has finished or been given up (not by a pass that a listing or the time leaves incomplete), and the command says so before it stops anything. `keepgoing stop --immediately` and `keepgoing client stop --immediately` both say it. If BB ending that thread ends the command too, everything else has already been stopped.
 
@@ -2700,7 +2700,7 @@ If another check holds the lock, the command waits at most five seconds for it. 
 
 Loop ownership follows the rules of `keepgoing stop`: anyone who may ask for a stop may have it carried out, and a different BB thread does not need to take the loop over. The check does only what the next check would do for the saved stop; if a resume has lifted the stop, it records a check that did nothing and leaves the counts of failed checks as they were. The panel and the menu act as no BB thread. Their stops are offered as options and carried out at once ([stop options](local-clients.md#reviewed-pause-stop-and-resume-client-review-client-apply)); a change there is given 20 seconds, which the stop check takes as its hard limit, so what it cannot reach in that time the next check finishes.
 
-The command exits 0 when the stop was carried out and recorded, even if the check could not observe the target, and when it was left to a running check or to another loop's live check on the session; it exits 1 when the stop was saved but could neither be carried out nor left to a check (the configuration changed on disk, the lock could not be taken, or the check could not be recorded). `keepgoing stop` and `keepgoing client stop` agree on this. The stop check's warnings are printed.
+The command exits 0 when the stop was carried out and recorded, even if the check could not observe the target, and when it was left to a running check or to another loop's live check on the session; it exits 1 when the stop was saved but could neither be carried out nor left to a check (the configuration changed on disk in any other folder, the lock could not be taken, or the check could not be recorded). When the configuration [changed in a folder the loop's agent may write](configuration.md#where-the-configuration-may-live), or its record cannot be read, the stop is saved and the command exits 0, but neither it nor the next check ends a running turn or stops the lanes; the command says so and how to end the turn. `keepgoing stop` and `keepgoing client stop` agree on this. The stop check's warnings are printed.
 
 Studio's Stop and "Stop all" do the same on confirming, for an agent that can be stopped mid-turn. The lanes are stopped too only when you choose them in the review; otherwise they keep running. Its review says so before you confirm, and its result says whether the turn was cut off, no turn was seen running, or the stop was left to a check. When lanes were chosen, the result also counts them as `stop --lanes --immediately` does: stopped, already idle, left to another loop, failed and not checked. If any lane failed or was not checked, the outcome is `partial`, never `done`. "Stop all" names each loop it could not stop at once. A loop whose stop failed is `uncertain`, and one the 20 seconds did not reach is "not stopped yet", left to its next check. Either makes the group's outcome `partial` or `uncertain`.
 
@@ -3293,6 +3293,8 @@ Pause; it records the unchanged caller as provenance without granting ownership.
 Windows and other platforms explicitly refuse this freeze without changing the
 record. Their damaged-control Pause acceptance remains open.
 
+The freeze works the same when a [recorded configuration](configuration.md#where-the-configuration-may-live) can no longer be loaded: it goes to the state folder on record.
+
 Pause waits at most two seconds to drain the existing tick lock, then takes the
 control lock without waiting. A busy/refused drain does not acknowledge Pause.
 After checking the exact bytes, native file/directory identity and loaded source
@@ -3301,8 +3303,9 @@ it over the canonical record, and syncs the containing directory before reportin
 success. No missing-file/default-control intermediate is published. A failure
 can leave either the damaged original or a published freeze with unconfirmed
 durability; it never restores a permissive record. A repeated Pause accepts only
-the same strictly validated incident and bindings, without rewriting or nesting
-its evidence. Ordinary output contains neither the raw bytes nor their private
+the same strictly validated incident and folder, without rewriting or nesting
+its evidence. When the configuration is not the one the freeze was made with, it
+says so and still exits 0, because the freeze is in place. Ordinary output contains neither the raw bytes nor their private
 identities. Valid JSON with unsupported schema, permission/read errors, ordinary
 Pause write/history errors and nonregular inputs are not repaired or frozen.
 Ordinary records must use exact schema tag spelling recursively: duplicate keys,
