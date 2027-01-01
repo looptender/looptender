@@ -8,6 +8,7 @@ import (
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/evidence"
 	"github.com/looptender/looptender/internal/lock"
 )
@@ -74,6 +75,7 @@ type providerRestrictionStatus struct {
 	Loop         string           `json:"loop,omitempty"`
 	Account      string           `json:"account,omitempty"`
 	AccountLabel string           `json:"accountLabel,omitempty"`
+	Several      bool             `json:"severalAccounts,omitempty"`
 	Evidence     *evidence.Detail `json:"evidence,omitempty"`
 	Unreadable   bool             `json:"unreadable,omitempty"`
 	Error        string           `json:"error,omitempty"`
@@ -104,7 +106,21 @@ func (r providerRestrictionStatus) onAccount() string {
 	if r.Account == "" {
 		return ""
 	}
+	if r.Several {
+		return ", refused on account " + shownAccount(r.Account, r.AccountLabel) + " and at least one other route"
+	}
 	return ", refused on account " + shownAccount(r.Account, r.AccountLabel)
+}
+
+func (r providerRestrictionStatus) narrowHint() string {
+	var d evidence.Detail
+	if r.Evidence != nil {
+		d = *r.Evidence
+	}
+	if decide.NarrowRestriction(d, r.Account != "", r.Several) != decide.NarrowAllowed {
+		return ""
+	}
+	return ", or review holding only this account with looptender accounts narrow-restriction --provider " + r.Provider
 }
 
 func agentCanonicalProvider(a config.Agent) string {
@@ -148,6 +164,7 @@ func describeProviderRestriction(a config.Agent) *providerRestrictionStatus {
 		Loop:         r.Loop,
 		Account:      r.Account,
 		AccountLabel: accountLabelIn(dir, r.Account),
+		Several:      r.Several,
 		Evidence:     r.Evidence,
 	}
 }

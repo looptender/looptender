@@ -59,7 +59,7 @@ func namingOf(l config.Loop, thread, provider string) loopNaming {
 		if t := title; t != nil && t.Thread == thread {
 			at := t.ReadAt
 			n.ThreadTitle, n.ThreadTitleReadAt = t.Title, &at
-			masked, _ := dockMaskNote(t.Title)
+			masked, _ := dockMaskNote(displayname.WithoutContinuation(t.Title))
 			n.TitleDiffers = masked != n.DisplayName
 		}
 	}

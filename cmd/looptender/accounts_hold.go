@@ -102,7 +102,11 @@ func printAccountHold(w io.Writer, h *accountHoldStatus) {
 	case h.Unreadable:
 		fmt.Fprintf(w, "account:   hold record unreadable (%s)\n", h.Error)
 	case h.Active:
-		fmt.Fprintf(w, "account:   %s held since %s, refused for a plan or billing reason (held for a person; clear with looptender accounts clear-hold --account %s)\n",
-			shownAccount(h.Account, h.AccountLabel), h.RecordedAt.Format(time.RFC3339), h.Account)
+		why := "refused for a plan or billing reason"
+		if h.SetBy == accounts.HoldSetByPerson {
+			why = "narrowed by a person from a provider-wide restriction"
+		}
+		fmt.Fprintf(w, "account:   %s held since %s, %s (held for a person; clear with looptender accounts clear-hold --account %s)\n",
+			shownAccount(h.Account, h.AccountLabel), h.RecordedAt.Format(time.RFC3339), why, h.Account)
 	}
 }

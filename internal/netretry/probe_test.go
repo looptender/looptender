@@ -2,10 +2,12 @@ package netretry
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -131,5 +133,71 @@ func TestCheckThatCannotRunIsInconclusive(t *testing.T) {
 	}
 	if got := (Probe{Command: []string{"sleep", "5"}, Timeout: 100 * time.Millisecond}).Check(ctx); got != CommandFailed {
 		t.Errorf("a command stopped at the time limit: %s, want %s", got, CommandFailed)
+	}
+}
+
+func TestEachCheckOpensItsOwnConnection(t *testing.T) {
+	var opened atomic.Int32
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			opened.Add(1)
+		}
+	}
+	server.Start()
+	defer server.Close()
+	ctx := context.Background()
+	for check := int32(1); check <= 3; check++ {
+		if got := (Probe{URL: server.URL}).Check(ctx); got != Reached {
+			t.Fatalf("check %d: %v, want reached", check, got)
+		}
+		if got := opened.Load(); got != check {
+			t.Fatalf("after %d checks the server saw %d connections; a check that reuses a connection does not notice a route that has gone", check, got)
+		}
+	}
+}
+
+func TestACheckDoesNotPassOnAConnectionOpenedBeforeTheRouteWent(t *testing.T) {
+	var allowed atomic.Bool
+	allowed.Store(true)
+	inner, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	server.Listener.Close()
+	server.Listener = refusingListener{Listener: inner, allowed: &allowed}
+	server.Start()
+	defer server.Close()
+	ctx := context.Background()
+	probe := Probe{URL: server.URL, Timeout: 2 * time.Second}
+	if got := probe.Check(ctx); got != Reached {
+		t.Fatalf("before the cut: %v, want reached", got)
+	}
+	allowed.Store(false)
+	if got := probe.Check(ctx); got != Unreachable {
+		t.Fatalf("new connections are refused, as after a host leaves an allow list, and the check read %v; it passed on the connection it had kept", got)
+	}
+	allowed.Store(true)
+	if got := probe.Check(ctx); got != Reached {
+		t.Fatalf("after the route came back: %v, want reached", got)
+	}
+}
+
+type refusingListener struct {
+	net.Listener
+	allowed *atomic.Bool
+}
+
+func (l refusingListener) Accept() (net.Conn, error) {
+	for {
+		conn, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		if l.allowed.Load() {
+			return conn, nil
+		}
+		conn.Close()
 	}
 }

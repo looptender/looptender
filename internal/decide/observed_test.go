@@ -52,6 +52,29 @@ func TestObservedTargetIsNeverWoken(t *testing.T) {
 	if got := observedReason(Observation{State: Error}); got != "its last turn ended in error"+ObservedReasonSuffix {
 		t.Fatal(got)
 	}
+	for _, tc := range []struct {
+		name string
+		obs  Observation
+		want string
+	}{
+		{"idle", Observation{State: Idle}, "between turns"},
+		{"background work", Observation{State: Idle, Background: 1}, "between turns, with background work running"},
+		{"child work", Observation{State: Idle, ActiveChildren: 2}, "between turns, with child work running"},
+		{"child work unverified", Observation{State: Idle, ChildrenUnverified: true}, "between turns, with child work unverified"},
+		{"child work running and unverified", Observation{State: Idle, ActiveChildren: 1, ChildrenUnverified: true}, "between turns, with child work running"},
+		{"working with child work", Observation{State: Active, ActiveChildren: 1}, "working"},
+		{"waiting with child work", Observation{State: Active, AwaitingInput: true, ActiveChildren: 1}, "waiting on a person"},
+		{"unknown with child work unverified", Observation{State: Unknown, ChildrenUnverified: true}, "status unknown"},
+	} {
+		if got := observedReason(tc.obs); got != tc.want+ObservedReasonSuffix {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want+ObservedReasonSuffix)
+		}
+		in := base()
+		in.ObservedOnly, in.Obs = true, tc.obs
+		if d := Decide(in); d.Action != None || d.Reason != tc.want+ObservedReasonSuffix {
+			t.Errorf("%s: an observed loop gets %s (%q)", tc.name, d.Action, d.Reason)
+		}
+	}
 }
 
 func TestObservedTargetWithWakeOnly(t *testing.T) {
@@ -72,6 +95,9 @@ func TestObservedTargetWithWakeOnly(t *testing.T) {
 		}, None},
 		{"waiting on a person", func(i *Input) { i.Obs.State, i.Obs.AwaitingInput = Active, true }, None},
 		{"background work", func(i *Input) { i.Obs.State, i.Obs.Background = Idle, 1 }, None},
+		{"child work running", func(i *Input) { i.Obs.State, i.Obs.ActiveChildren = Idle, 1 }, None},
+		{"child work unverified", func(i *Input) { i.Obs.State, i.Obs.ChildrenUnverified = Idle, true }, None},
+		{"child work running and unverified", func(i *Input) { i.Obs.State, i.Obs.ActiveChildren, i.Obs.ChildrenUnverified = Idle, 2, true }, None},
 		{"unknown", func(i *Input) { i.Obs.State = Unknown }, None},
 		{"stop", func(i *Input) { i.Obs.State, i.Control.Stop = Active, true }, None},
 		{"paused", func(i *Input) { i.Obs.State, i.Control.Paused = Idle, true }, None},
