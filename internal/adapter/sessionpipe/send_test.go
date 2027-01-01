@@ -36,7 +36,7 @@ func fakeSessionpipe(mode string) int {
 		strings.Join(os.Args[1:], " "), in, chained, fromSession, testSwitch, token, os.Getenv("HOME") != "")), 0o600)
 	switch {
 	case mode == "deliver":
-		time.Sleep(1500 * time.Millisecond)
+		time.Sleep(4 * time.Second)
 		fmt.Println("FICTIONAL-ANSWER-TEXT")
 		return 0
 	case mode == "answer":
@@ -53,7 +53,15 @@ func fakeSessionpipe(mode string) int {
 		fmt.Fprintln(os.Stderr, "sessionpipe ask: no control daemon is answering on this machine. The person runs `sessionpipe ask on` once at its terminal.")
 		return 1
 	case mode == "slow-nodaemon":
-		time.Sleep(150 * time.Millisecond)
+		release := os.Getenv("FAKE_SESSIONPIPE_LOG") + ".release"
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			if _, err := os.Stat(release); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				return 1
+			}
+		}
 		fmt.Fprintln(os.Stderr, "sessionpipe ask: no control daemon is answering on this machine. The person runs `sessionpipe ask on` once at its terminal.")
 		return 1
 	case mode == "chatty":
@@ -114,12 +122,11 @@ func (w *wakeFixture) logged(t *testing.T) string {
 
 func TestWakeIsDeliveredThroughAskAndTheAnswerIsNeverRead(t *testing.T) {
 	w := newWakeFixture(t, "deliver")
-	start := time.Now()
 	if err := w.a.Send(t.Context(), "Fictional wake text.", adapter.ModeAuto); err != nil {
 		t.Fatalf("send: %v", err)
 	}
-	if d := time.Since(start); d > time.Second {
-		t.Fatalf("Send waited %s: it must return after the acknowledgement window, not after the answer", d)
+	if rec, ok := w.a.loadAsk(); !ok || rec.Outcome != "delivering" {
+		t.Fatalf("Send returned with %+v: it must return after the acknowledgement window, not after the answer", rec)
 	}
 	got := w.logged(t)
 	for _, want := range []string{"args=ask " + harness + ":" + session + " --quiet --json --text -", "stdin=Fictional wake text.", "chained=false", "from=false", "test=false", "token=false", "home=true"} {
@@ -319,10 +326,23 @@ func TestWakeHoldIgnoresAWakeRecordedInTheFuture(t *testing.T) {
 func TestSendContextCancelledStillRecordsOutcome(t *testing.T) {
 	w := newWakeFixture(t, "slow-nodaemon")
 	w.a.ackWindow = 2 * time.Second
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := w.a.Send(ctx, "Carry on", adapter.ModeAuto); err != nil {
-		t.Fatalf("cancelled Send returned error: %v", err)
+	go func() {
+		for ctx.Err() == nil {
+			if _, started := w.a.loadAsk(); started {
+				cancel()
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	err := w.a.Send(ctx, "Carry on", adapter.ModeAuto)
+	cancelled := ctx.Err()
+	if releaseErr := os.WriteFile(w.log+".release", nil, 0o600); releaseErr != nil {
+		t.Fatal(releaseErr)
+	}
+	if err != nil || !errors.Is(cancelled, context.Canceled) {
+		t.Fatalf("Send returned %v with context %v, want a cancelled context and no send error", err, cancelled)
 	}
 	rec := w.outcome(t)
 	if rec.Outcome != "refused" || rec.Code != "no_daemon" {

@@ -1706,9 +1706,30 @@ Each level means one sentence:
 At every level: Holds after a refusal, policy block or restriction, and every person-only step, still wait for the person.
 
 The line rides only Looptender's own wakes. A lane's message, another loop's
-message and a person's own turn carry none, and an absence can end between two
-wakes, so an agent runs `looptender away status --json` before it acts on a
-level, and goes ahead only if `active` is true and `away.id` is the same id.
+message and a person's own turn carry none, and an absence can start or end
+between two wakes, so an agent runs `looptender away status --json` before it
+acts on a level, and goes ahead only if `active` is true and `away.id` is the
+same id.
+
+When a person writes, and after its conversation was summarized or resumed, an
+agent runs this (from v0.7.0):
+
+```sh
+looptender away line -c looptender.yaml --from person
+```
+
+It reads the record at that moment and prints the line above when the state
+covers the loop, `[looptender:away state=none]` when none does, or
+`[looptender:away state=unknown]` when the record, the configuration or the
+loop's project cannot be read. Unknown is never "not away": treat the person as
+neither away nor back, and take no decision on their behalf. With `--from
+person` and the state on, a fixed sentence follows: answer them now as present
+for this message, ask once in this absence whether they are back, and end the
+state only on their word, with `looptender back`. A message alone never ends an
+absence. After a summary or a resume with no message from a person, leave
+`--from` out. Nothing makes an agent run it
+([what is and is not guaranteed](design/away-mode.md#13-the-away-state-on-every-message-proposed)).
+
 Looptender sends no extra wake and no "ended" line when an absence ends. A
 decision recorded with `looptender cortex decision add --away` after the
 absence ended is still recorded, and the command prints one line saying when it

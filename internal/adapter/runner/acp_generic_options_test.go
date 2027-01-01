@@ -198,23 +198,27 @@ func TestGenericACPRunnerSendsNoPromptWhenModelOrEffortCannotBeSet(t *testing.T)
 		model, effort string
 		env           map[string]string
 		sets          int
+		code          string
 	}{
-		"no options offered":              {"example-model-large", "", map[string]string{}, 0},
-		"malformed options":               {"example-model-large", "", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "malformed"}, 0},
-		"value not offered":               {"example-model-huge", "", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "categories"}, 0},
-		"effort value not offered":        {"example-model-large", "extreme", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "categories"}, 0},
-		"no effort option":                {"example-model-large", "high", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "model-only"}, 0},
-		"model id under another category": {"example-model-large", "", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "wrong-category"}, 0},
-		"a mode value as the model":       {"auto", "", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "categories"}, 0},
-		"the agent refuses the change":    {"example-model-large", "", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "categories", "KEEPGOING_GENERIC_ACP_OPTION_FAULT": "refuse-set"}, 1},
-		"the agent keeps another value":   {"example-model-large", "", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "categories", "KEEPGOING_GENERIC_ACP_OPTION_FAULT": "ignore-set"}, 1},
-		"effort moves the model":          {"example-model-large", "high", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "categories", "KEEPGOING_GENERIC_ACP_OPTION_FAULT": "effort-resets-model"}, 2},
-		"a load-only agent, no options":   {"example-model-large", "", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "absent", "KEEPGOING_GENERIC_ACP_SESSIONS": "load"}, 0},
+		"no options offered":              {"example-model-large", "", map[string]string{}, 0, "option_unavailable"},
+		"malformed options":               {"example-model-large", "", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "malformed"}, 0, "unavailable"},
+		"value not offered":               {"example-model-huge", "", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "categories"}, 0, "option_unavailable"},
+		"effort value not offered":        {"example-model-large", "extreme", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "categories"}, 0, "option_unavailable"},
+		"no effort option":                {"example-model-large", "high", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "model-only"}, 0, "option_unavailable"},
+		"model id under another category": {"example-model-large", "", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "wrong-category"}, 0, "option_unavailable"},
+		"a mode value as the model":       {"auto", "", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "categories"}, 0, "option_unavailable"},
+		"the agent refuses the change":    {"example-model-large", "", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "categories", "KEEPGOING_GENERIC_ACP_OPTION_FAULT": "refuse-set"}, 1, "unavailable"},
+		"the agent keeps another value":   {"example-model-large", "", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "categories", "KEEPGOING_GENERIC_ACP_OPTION_FAULT": "ignore-set"}, 1, "unavailable"},
+		"effort moves the model":          {"example-model-large", "high", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "categories", "KEEPGOING_GENERIC_ACP_OPTION_FAULT": "effort-resets-model"}, 2, "unavailable"},
+		"a load-only agent, no options":   {"example-model-large", "", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "absent", "KEEPGOING_GENERIC_ACP_SESSIONS": "load"}, 0, "option_unavailable"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			run := runGenericACPOptionTurns(t, tc.model, tc.effort, tc.env, 1)[0]
 			if run.obs.State != decide.Error || run.obs.ErrorClass != decide.ErrUnknown {
 				t.Fatalf("obs = %+v, want an unknown error", run.obs)
+			}
+			if run.obs.Evidence.Source != "acp" || run.obs.Evidence.Code != tc.code {
+				t.Fatalf("evidence = %+v, want acp %s", run.obs.Evidence, tc.code)
 			}
 			if len(run.sets) != tc.sets {
 				t.Fatalf("set %v, want %d changes", run.sets, tc.sets)
@@ -237,7 +241,7 @@ func TestGenericACPRunnerFailsATurnWhoseModelChanges(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			run := runGenericACPOptionTurns(t, "example-model-large", "high", map[string]string{"KEEPGOING_GENERIC_ACP_OPTIONS": "categories", "KEEPGOING_GENERIC_ACP_OPTION_FAULT": tc.fault}, 1)[0]
-			if run.obs.State != tc.state || (tc.state == decide.Error && run.obs.ErrorClass != decide.ErrUnknown) {
+			if run.obs.State != tc.state || (tc.state == decide.Error && (run.obs.ErrorClass != decide.ErrUnknown || run.obs.Evidence.Code != "unavailable")) {
 				t.Fatalf("obs = %+v", run.obs)
 			}
 		})
@@ -254,6 +258,46 @@ func TestGenericACPRunnerLeavesOptionsAloneWithoutModelOrEffort(t *testing.T) {
 		if run.obs.State != decide.Idle || len(run.sets) != 0 {
 			t.Fatalf("%v: run = %+v", env, run)
 		}
+	}
+}
+
+func TestACPGateRecordsAnOptionTheAgentDoesNotOffer(t *testing.T) {
+	const model = `{"id":"example-model-choice","category":"model","currentValue":"example-model-small","options":[{"value":"example-model-small"},{"value":"example-model-large"}]}`
+	for name, tc := range map[string]struct {
+		settings    GenericACPSettings
+		options     string
+		unavailable bool
+		failed      bool
+	}{
+		"no options":              {GenericACPSettings{Model: "example-model-large"}, ``, true, true},
+		"an empty list":           {GenericACPSettings{Model: "example-model-large"}, `,"configOptions":[]`, true, true},
+		"value not offered":       {GenericACPSettings{Model: "example-model-huge"}, `,"configOptions":[` + model + `]`, true, true},
+		"effort not offered":      {GenericACPSettings{Model: "example-model-large", Effort: "high"}, `,"configOptions":[` + model + `]`, true, true},
+		"options as text":         {GenericACPSettings{Model: "example-model-large"}, `,"configOptions":"none"`, false, true},
+		"an option without an id": {GenericACPSettings{Model: "example-model-large"}, `,"configOptions":[{"category":"model"}]`, false, true},
+		"offered":                 {GenericACPSettings{Model: "example-model-large"}, `,"configOptions":[` + model + `]`, false, false},
+		"nothing configured":      {GenericACPSettings{}, `,"configOptions":[]`, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, err := NewGenericACPGateWith("", tc.settings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := g.Initialize(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := g.Receive([]byte(`{"jsonrpc":"2.0","id":"keepgoing-init","result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}}`)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := g.OpenSession(t.TempDir()); err != nil {
+				t.Fatal(err)
+			}
+			_, _ = g.Receive([]byte(`{"jsonrpc":"2.0","id":"keepgoing-open","result":{"sessionId":"session-example-0001"` + tc.options + `}}`))
+			out := g.Outcome()
+			if out.OptionUnavailable != tc.unavailable || out.Failed != tc.failed {
+				t.Fatalf("outcome = %+v", out)
+			}
+		})
 	}
 }
 

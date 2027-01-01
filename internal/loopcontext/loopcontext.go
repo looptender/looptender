@@ -396,6 +396,8 @@ func permissions(in Input) Permissions {
 			p.Sandbox += "; network on"
 		}
 		extra = a.Codex.ExtraArgs
+	case a.Antigravity != nil && a.Antigravity.Mode != "":
+		p.PermissionMode, p.PermissionModeSource = a.Antigravity.Mode, "antigravity.mode"
 	case a.BB != nil && in.TargetCreated:
 		p.PermissionMode = a.BB.NewThreadPermission()
 		if a.BB.PermissionMode != "" {

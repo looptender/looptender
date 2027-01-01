@@ -3023,6 +3023,13 @@ func errorEvidenceLine(d *evidence.Detail) string {
 	}
 	c := evidence.Clean(*d)
 	parts := []string{"source=" + c.Source}
+	if c.Source == "antigravity_acp" && c.Code == "mode_reset_required" {
+		parts = append(parts, "Looptender set a mode in this conversation. Set antigravity.mode: default to reset it, or remove the saved session with looptender session reset.")
+	} else if c.Source == "antigravity_acp" && c.Code == "mode_unavailable" {
+		parts = append(parts, runner.AntigravityModeUnavailable)
+	} else if c.Source == "antigravity_acp" && c.Code == "mode_not_confirmed" {
+		parts = append(parts, runner.AntigravityModeFailure)
+	}
 	if c.Category != "unavailable" {
 		parts = append(parts, "category="+c.Category)
 	}

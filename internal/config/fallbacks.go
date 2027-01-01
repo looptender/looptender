@@ -102,6 +102,9 @@ func parseResolvedFallbacks(path string, raw []byte) (*Fallbacks, error) {
 }
 
 func ParseFallbacks(raw []byte) (*Fallbacks, error) {
+	if err := checkAntigravityModes(raw); err != nil {
+		return nil, err
+	}
 	var fb Fallbacks
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)

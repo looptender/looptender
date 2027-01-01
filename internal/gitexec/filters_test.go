@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/looptender/looptender/internal/pathlinks"
 )
 
 func scoped(entries ...string) string { return strings.Join(entries, "\x00") + "\x00" }
@@ -56,15 +58,17 @@ func TestAFilterRunsOnlyWhenItStandsAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for link, target := range map[string]string{at("bin", "example-link"): at("repo", "tools", "clean"), at("bin", "example-python"): at("bin", "python3.12")} {
+	for link, target := range map[string]string{at("bin", "example-link"): at("repo", "tools", "clean"), at("bin", "example-python"): at("bin", "python3.12"),
+		at("agent", "out"): at("bin"), at("bin", "in"): at("agent"), at("repo", "out"): at("bin"), at("alias"): at("repo")} {
 		if err := os.Symlink(target, link); err != nil {
 			t.Fatal(err)
 		}
 	}
+	agent := at("agent")
 	places := Places{
 		Folders: []string{at("repo")},
 		Writable: func(path string) (string, bool) {
-			return at("agent"), inside(at("agent"), path)
+			return at("agent"), slices.ContainsFunc(pathlinks.Locations(path), func(at string) bool { return inside(agent, at) })
 		},
 		InTree: func(words []string) bool { return slices.Contains(words, "in-tree.cfg") },
 	}
@@ -97,6 +101,15 @@ func TestAFilterRunsOnlyWhenItStandsAlone(t *testing.T) {
 		{at("repo", "tools", "clean"), path, false},
 		{at("agent", "example-agent"), path, false},
 		{at("shims", "example-shim"), path, false},
+		{at("agent", "out", "example-clean"), path, false},
+		{at("bin", "in", "example-agent"), path, false},
+		{at("repo", "out", "example-clean"), path, false},
+		{at("alias", "out", "example-clean"), path, false},
+		{"example-clean", at("agent", "out") + ":" + path, false},
+		{"example-clean " + at("agent", "out", "new.cfg"), path, false},
+		{"example-clean " + at("bin", "in", "new.cfg"), path, false},
+		{"example-clean --rules=" + at("alias", "out", "new.cfg"), path, false},
+		{"example-clean " + at("bin", "new.cfg"), path, true},
 		{"example-clean", "." + ":" + path, false},
 		{"example-clean", at("agent") + ":" + path, false},
 		{"make clean-filter", path, false},
@@ -113,6 +126,37 @@ func TestAFilterRunsOnlyWhenItStandsAlone(t *testing.T) {
 		}
 		if refused != nil && !strings.Contains(refused.Fix, "filter.example.clean") {
 			t.Errorf("%q: the fix does not name the setting: %v", tc.command, refused)
+		}
+	}
+}
+
+func TestTheFixNamesWhatToChange(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses Unix programs")
+	}
+	repo, writable := t.TempDir(), t.TempDir()
+	places := Places{
+		Folders:  []string{repo},
+		Writable: func(path string) (string, bool) { return writable, inside(writable, path) },
+		Note:     func(folder string) string { return ", an example note about " + filepath.Base(folder) },
+	}
+	for command, argument := range map[string]bool{
+		"/bin/cat " + filepath.Join(writable, "example.rules"): true,
+		"/bin/cat " + filepath.Join(repo, "example.rules"):     true,
+		"sh -c cat":                          false,
+		filepath.Join(repo, "example-clean"): false,
+	} {
+		f := Filter{Name: "example", Personal: true, Settings: map[string]string{"clean": command}}
+		refused := f.Refused(places, "clean")
+		if refused == nil {
+			t.Errorf("%q was not refused", command)
+			continue
+		}
+		if got := strings.Contains(refused.Fix, "change the argument in filter.example.clean"); got != argument {
+			t.Errorf("%q: fix %q", command, refused.Fix)
+		}
+		if noted := strings.Contains(refused.Reason, "an example note"); noted != strings.Contains(command, writable) {
+			t.Errorf("%q: reason %q", command, refused.Reason)
 		}
 	}
 }
