@@ -42,6 +42,7 @@ type GrokACPOutcome struct {
 	QuotaReset    time.Time
 	SignInNeeded  bool
 	ModelMismatch bool
+	Usage         turnUsageCounts
 }
 
 type GrokACPGate struct {
@@ -138,6 +139,7 @@ func (g *GrokACPGate) Receive(frame []byte) ([][]byte, error) {
 		}
 		return in.Receive(frame)
 	}
+	var usage turnUsageCounts
 	switch {
 	case g.auth == "sent":
 		return nil, g.receiveAuth(fields)
@@ -158,8 +160,14 @@ func (g *GrokACPGate) Receive(frame []byte) ([][]byte, error) {
 		if _, failed := fields["error"]; failed {
 			return nil, g.receivePromptError(fields)
 		}
+		usage = grokPromptUsage(fields["result"])
+	case in.phase == "cancelling":
+		usage = grokPromptUsage(fields["result"])
 	}
 	outgoing, err := in.Receive(frame)
+	if err == nil && usage.hasAny() {
+		g.out.Usage = usage
+	}
 	if err == nil && in.phase == "ready" && g.want.Model != "" && in.model != g.want.Model {
 		g.out.ModelMismatch = true
 		return nil, g.fail()

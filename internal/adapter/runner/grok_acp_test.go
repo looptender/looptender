@@ -365,6 +365,8 @@ func grokStandIn() {
 				send(`{"jsonrpc":"2.0","id":"keepgoing-prompt","error":{"code":-32003,"message":"Rate limited","data":{"resetsAt":"2020-01-02T03:04:05Z"}}}`)
 			case "overloaded":
 				send(grokHTTPError(503))
+			case "used":
+				send(grokPromptUsed)
 			case "refused":
 				send(`{"jsonrpc":"2.0","id":"keepgoing-prompt","result":{"stopReason":"refusal"}}`)
 			default:
