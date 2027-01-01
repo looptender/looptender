@@ -225,7 +225,7 @@ func TestTheWakeForALimitWaitsForAChatThatListens(t *testing.T) {
 
 func TestResetWakeRequiresIntactEvidence(t *testing.T) {
 	after := t0.Add(61 * time.Minute)
-	for _, damage := range []string{"answered", "broken ask", "partial ask", "broken limits", "missing limits", "changed turn", "later reset"} {
+	for _, damage := range []string{"answered", "broken ask", "partial ask", "missing limit", "zero limit", "broken limits", "missing limits", "changed turn", "later reset"} {
 		t.Run(damage, func(t *testing.T) {
 			f, target := limitedFixture(t, "answer")
 			observeAt(t, f, after)
@@ -235,7 +235,7 @@ func TestResetWakeRequiresIntactEvidence(t *testing.T) {
 			log := f.dir + ".log"
 			path := f.a.askPath()
 			switch damage {
-			case "answered", "broken ask", "partial ask":
+			case "answered", "broken ask", "partial ask", "missing limit", "zero limit":
 				if err := f.a.Send(t.Context(), "First wake.", adapter.ModeAuto); err != nil {
 					t.Fatal(err)
 				}
@@ -244,14 +244,19 @@ func TestResetWakeRequiresIntactEvidence(t *testing.T) {
 				}
 				if damage != "answered" {
 					data := "{"
-					if damage == "partial ask" {
+					switch damage {
+					case "partial ask":
 						data = "{}"
+					case "missing limit":
+						data = `{"startedAt":"2026-11-12T12:00:00Z","outcome":"starting"}`
+					case "zero limit":
+						data = `{"startedAt":"2026-11-12T12:00:00Z","outcome":"starting","limitAt":"0001-01-01T00:00:00Z"}`
 					}
 					if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 						t.Fatal(err)
 					}
-					if got := LimitReset(target, f.dir, after.Add(48*time.Hour)); got == decide.ObservedResetDue {
-						t.Error("a damaged wake record made the reset due again")
+					if got := LimitReset(target, f.dir, after.Add(48*time.Hour)); got != decide.ObservedResetUnreadable {
+						t.Errorf("a damaged wake record gave %q, want unreadable", got)
 					}
 				}
 			default:
@@ -287,7 +292,7 @@ func TestResetWakeRequiresIntactEvidence(t *testing.T) {
 			if _, err := os.Stat(log); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("ask ran: %v", err)
 			}
-			if damage == "broken ask" || damage == "partial ask" {
+			if path == f.a.askPath() && damage != "answered" {
 				f.a.listens = func(context.Context) string { return CodeNotListening }
 				f.a.WakeHeldBack(t.Context())
 			}

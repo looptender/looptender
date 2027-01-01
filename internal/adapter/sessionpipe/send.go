@@ -128,7 +128,12 @@ func (a *Adapter) readAsk() (askRecord, error) {
 		return askRecord{}, errors.New("cannot read the previous wake record")
 	}
 	switch r.Outcome {
-	case "starting", "delivering", "answered", "refused", "failed", "unknown", outcomeCopy, outcomeCopyReleased, WakeNotSent:
+	case "starting":
+		if r.LimitAt.IsZero() {
+			return askRecord{}, errors.New("the reset wake record is missing its limit time")
+		}
+		return r, nil
+	case "delivering", "answered", "refused", "failed", "unknown", outcomeCopy, outcomeCopyReleased, WakeNotSent:
 		return r, nil
 	}
 	return askRecord{}, errors.New("unrecognized wake outcome")
