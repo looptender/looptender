@@ -343,8 +343,10 @@ What it does not show:
 
 ## BB handoff to Codex (2027-01-01)
 
-On macOS 26.4 arm64 with Looptender v0.6.0 and BB 0.52.0, a working Claude Code coordinator (Opus 5.6) reached its weekly limit. BB reported a blocked subscription window. The loop recorded `bb_rate_limits` as the source and `subscription_window_blocked` as the code. BB also recorded a provider `rate_limit_event` with HTTP 429.
+A Claude Code coordinator reached its weekly limit during work. Looptender v0.6.0 recorded `bb_rate_limits` as the source and `subscription_window_blocked` as the code. BB also recorded a provider `rate_limit_event` with HTTP 429. The source route and the original BB thread both named Opus 5.6.
 
-Looptender handed the work to a new BB thread running Codex (GPT-6.3-Astra) without anyone intervening. About 82 seconds elapsed from the check's recorded time to the start of the Codex turn. The new coordinator read the work record and inspected the open pull requests.
+Looptender handed the work to a new BB thread running Codex (GPT-6.3-Astra) without anyone intervening. About 82 seconds elapsed from the check's recorded time to the start of the Codex turn. During that turn, the coordinator listed open pull requests, inspected the work record and checked the environment with `bb --version`, `sw_vers -productVersion` and `uname -m`. These reported BB 0.52.0 on macOS 26.4 arm64. BB recorded the turn as completed.
 
-The handoff moved 50 lanes to the new coordinator, the maximum for one handoff. Changing a lane's parent leaves its provider unchanged. Six moved lanes showed errors after the move. This run establishes that the coordinator continued. It leaves lane recovery, the return after reset, an existing Codex thread taking over and switching between two accounts of one provider unverified.
+All 50 parent changes succeeded, the maximum for one handoff. The new coordinator's lane list at 16:08 UTC matched the 50 lanes in both the supervisor's move record and BB's ownership notice. Of those lanes, 44 were idle and six were in error. Changing a lane's parent leaves its provider unchanged.
+
+This run verifies that the coordinator continued in a new Codex thread. Lane recovery, the return after reset, an existing Codex thread taking over and switching between two accounts of one provider remain unverified.

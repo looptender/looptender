@@ -45,7 +45,7 @@ A person with a Claude Code or Codex account, following only the published docs,
 
 ### Journeys and their evidence
 
-This table is the state on 2026-12-30. A cell changes only when a dated record exists. The [evidence page](evidence.md) has the same facts by platform and agent: 50 rows, none live-verified.
+This table includes evidence through 2027-01-01. A cell changes only when a dated record exists. The [evidence page](evidence.md) has the same facts by platform and agent: 50 rows, none live-verified.
 
 | # | Journey | Seen live so far | Not yet seen | Proven by the exit of |
 | --- | --- | --- | --- | --- |
