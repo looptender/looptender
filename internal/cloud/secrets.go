@@ -124,6 +124,11 @@ func RunSecurity(ctx context.Context, stdin string, args ...string) (string, err
 	return out.String(), nil
 }
 
+func keychainItemMissing(err error) bool {
+	var exit interface{ ExitCode() int }
+	return errors.As(err, &exit) && exit.ExitCode() == 44
+}
+
 func (k KeychainStore) check() error {
 	if !keychainAccountPattern.MatchString(k.Account) || k.Run == nil {
 		return errors.New("keychain store is not set up")
@@ -136,8 +141,11 @@ func (k KeychainStore) Load() (DeviceSecrets, error) {
 		return DeviceSecrets{}, err
 	}
 	out, err := k.Run(context.Background(), "", "find-generic-password", "-s", keychainService, "-a", k.Account, "-w")
-	if err != nil {
+	if keychainItemMissing(err) {
 		return DeviceSecrets{}, ErrNoSecrets
+	}
+	if err != nil {
+		return DeviceSecrets{}, fmt.Errorf("this device's online Studio secrets could not be read; the keychain may be locked: %w", err)
 	}
 	return decodeSecrets(out)
 }
@@ -159,9 +167,12 @@ func (k KeychainStore) Delete() error {
 	if err := k.check(); err != nil {
 		return err
 	}
-	if _, err := k.Run(context.Background(), "", "find-generic-password", "-s", keychainService, "-a", k.Account); err != nil {
+	_, err := k.Run(context.Background(), "", "delete-generic-password", "-s", keychainService, "-a", k.Account)
+	if keychainItemMissing(err) {
 		return nil
 	}
-	_, err := k.Run(context.Background(), "", "delete-generic-password", "-s", keychainService, "-a", k.Account)
-	return err
+	if err != nil {
+		return fmt.Errorf("this device's online Studio secrets could not be deleted; the keychain may be locked: %w", err)
+	}
+	return nil
 }

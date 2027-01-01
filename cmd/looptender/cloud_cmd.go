@@ -177,7 +177,8 @@ func (c cloudCtx) status(args []string) int {
 		return exitOK
 	}
 	tampered := false
-	if secrets, err := c.secrets.Load(); err == nil {
+	secrets, secretsErr := c.secrets.Load()
+	if secretsErr == nil {
 		_, ok := s.Checked(secrets.LoopSecret)
 		tampered = !ok && (s.Enabled || s.Seal != "")
 	}
@@ -186,6 +187,9 @@ func (c cloudCtx) status(args []string) int {
 		state = "on"
 	}
 	fmt.Fprintf(c.stdout, "Online Studio sending: %s\nMasking: %s\n", state, s.Masking)
+	if secretsErr != nil && !errors.Is(secretsErr, cloud.ErrNoSecrets) {
+		fmt.Fprintf(c.stdout, "These settings could not be checked: %v\n", secretsErr)
+	}
 	if s.BaseURL != "" {
 		fmt.Fprintf(c.stdout, "Service: %s\n", s.BaseURL)
 	}
@@ -376,6 +380,10 @@ func (c cloudCtx) on(args []string) int {
 		return exitFailed
 	}
 	secrets, err := c.secrets.Load()
+	if err != nil && !errors.Is(err, cloud.ErrNoSecrets) {
+		c.errf("cloud on: %v; nothing was changed", err)
+		return exitFailed
+	}
 	if err != nil || s.DeviceID == "" || s.BaseURL == "" {
 		c.errf("cloud on: this device is not connected; use `looptender cloud connect`")
 		return exitFailed
@@ -445,6 +453,7 @@ type checkedSettings struct {
 	key    []byte
 	sealed bool
 	note   bool
+	unread error
 }
 
 func (c cloudCtx) loadChecked() (checkedSettings, error) {
@@ -453,11 +462,15 @@ func (c cloudCtx) loadChecked() (checkedSettings, error) {
 		return checkedSettings{}, err
 	}
 	var key []byte
-	if secrets, err := c.secrets.Load(); err == nil {
+	secrets, err := c.secrets.Load()
+	if err == nil {
 		key = secrets.LoopSecret
 	}
+	if errors.Is(err, cloud.ErrNoSecrets) {
+		err = nil
+	}
 	view, sealed := s.Checked(key)
-	return checkedSettings{view: view, key: key, sealed: sealed, note: !sealed && key != nil && (s.Enabled || s.Seal != "")}, nil
+	return checkedSettings{view: view, key: key, sealed: sealed, note: !sealed && key != nil && (s.Enabled || s.Seal != ""), unread: err}, nil
 }
 
 func (c cloudCtx) saveChecked(cs checkedSettings) error {
@@ -529,6 +542,10 @@ func (c cloudCtx) masking(args []string) int {
 	cs, err := c.loadChecked()
 	if err != nil {
 		c.errf("cloud masking: %v", err)
+		return exitFailed
+	}
+	if cs.unread != nil {
+		c.errf("cloud masking: %v; nothing was changed", cs.unread)
 		return exitFailed
 	}
 	s := cs.view
