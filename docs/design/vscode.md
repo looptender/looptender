@@ -114,10 +114,12 @@ Note the four versions. For Codex, trust the hooks first (`codex`, then
 A chat that is only watched gets no re-prompt, retry or move at a usage limit,
 and Looptender cannot stop it. From v0.7.0 a Claude Code session can have
 [lanes](../native-lanes.md#lanes-for-an-observed-coordinator) a person sets up,
-not tried from an editor chat. An idle wake is opt-in. With Sessionpipe 0.22.1 it
-does not reach a Claude Code session open in a window: a copy of the session
-answers, and the open chat shows nothing (seen 2027-01-01). A way to reach the
-open chat is being tested.
+not tried from an editor chat. An idle wake is opt-in. With Sessionpipe 0.22.1, a
+copy of a Claude Code session open in a window answers it, and the open chat
+shows nothing (seen 2027-01-01), unless `sessionpipe wait` runs in the background
+of that chat. With it, the wake was
+[answered in the same chat](../vscode.md#what-has-been-seen) (seen once, the same
+day).
 
 ### Control inside an editor: one shared candidate
 

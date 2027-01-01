@@ -471,8 +471,12 @@ loop:
     written to, with `harness`.
   - **A Claude Code session open in a window is not refused.** Seen on
     2027-01-01 with Sessionpipe 0.22.1: a copy of the session answers the wake,
-    and the open chat shows nothing. A way to reach the open chat is being
-    tested.
+    and the open chat shows nothing, unless `sessionpipe wait` is running in the
+    background of that chat. With it running, a wake was answered in the same
+    chat in 13.5 seconds, with no copy. That was seen once, in VS Code 1.151.1
+    on macOS with Claude Code extension 2.1.358. The words typed in the chat
+    were: "Run `sessionpipe wait` in the background and keep it running." Claude
+    started it again by itself afterwards.
   - **Still running then:** the wake is a delivery under way.
   - **Failed without a refusal code:** whether it reached the session is
     unknown, and it is not retried at once.
