@@ -56,6 +56,17 @@ func TestStudioOpenMessageEveryPath(t *testing.T) {
 	} {
 		t.Run(mode, func(t *testing.T) {
 			dir, rec, _ := panelServeInProcessMode(t, time.Hour, tc.changes, tc.controls)
+			if tc.changes || tc.controls {
+				var out, errs bytes.Buffer
+				if code := panelCommand(env{context.Background(), &out, &errs}, []string{"status", "--panel-directory", dir}); code != exitOK {
+					t.Fatal(code, errs.String())
+				}
+				for _, phrase := range []string{"record deny or interrupt", "does not deliver", "Ask settings"} {
+					if !strings.Contains(out.String(), phrase) {
+						t.Errorf("status missing %q", phrase)
+					}
+				}
+			}
 			base := []string{"--panel-directory", dir, "--directory", rec.Registry, "--offline"}
 			if tc.flag != "" {
 				base = append(base, tc.flag)
@@ -140,6 +151,11 @@ func TestStudioHelpKeepsWhatTheMessageNoLongerSays(t *testing.T) {
 			t.Fatal(code, errs.String())
 		}
 		help := flat(out.String())
+		for _, phrase := range []string{"record deny or interrupt", "does not deliver", "Ask settings"} {
+			if strings.Count(help, phrase) < 2 {
+				t.Errorf("%s help must explain %q for both writable modes", name, phrase)
+			}
+		}
 		for _, want := range []string{panelControlsExposure, panelExposure, panelFullModeNotice, "looptender " + name + " stop turns changes off", "Anyone who can read the terminal can use it until then", "Supervision is not affected"} {
 			if !strings.Contains(help, flat(want)) {
 				t.Errorf("%s --help is missing %q", name, want)
