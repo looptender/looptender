@@ -823,6 +823,11 @@ func sampleMatchesFiveHour(s WindowSample, w WindowUse, now time.Time) bool {
 		strings.EqualFold(s.Window, "five_hour") ||
 		(w.Bucket != "" && s.Window == w.Bucket) ||
 		(w.Name != "" && s.Window == w.Name)
+	switch w.Bucket {
+	case "", "codex", "five_hour":
+	default:
+		isFiveHour = s.Window == w.Bucket
+	}
 	if !isFiveHour {
 		return false
 	}
