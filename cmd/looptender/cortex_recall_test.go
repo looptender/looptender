@@ -128,7 +128,7 @@ func TestCortexRecallMCPServesOneReadOnlyTool(t *testing.T) {
 			IsError bool                    `json:"isError"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal([]byte(lines[2]), &call); err != nil || call.Result.IsError || !strings.Contains(call.Result.Content[0].Text, "release-hold.md") {
+	if err := json.Unmarshal([]byte(lines[2]), &call); err != nil || call.Result.IsError || !strings.Contains(call.Result.Content[0].Text, "release-hold.md") || !strings.Contains(call.Result.Content[0].Text, `"oversizedPaths":["big.md"]`) {
 		t.Fatalf("tools/call = %s", lines[2])
 	}
 	for i, want := range []string{`"code":-32602`, `"code":-32602`, `"code":-32601`, `"code":-32700`} {
@@ -181,4 +181,42 @@ func TestCortexRecallMCPNegotiatesProtocolVersion(t *testing.T) {
 			t.Errorf("asked %q: got %q (%d)", c.asked, out, code)
 		}
 	}
+}
+
+func TestCortexRecallNamesOnlyOversizedMarkdown(t *testing.T) {
+	f, dir, _ := recallFixture(t)
+	if code, _, errs := f.run("memory-dir", "set", "--path", dir); code != exitOK {
+		t.Fatal(errs)
+	}
+	large := make([]byte, cortexrecall.MaxFileBytes+1)
+	write := func(name string, data []byte) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".private.md", large)
+	write("small.md", []byte("release"))
+	write("exact.md", large[:cortexrecall.MaxFileBytes])
+	if err := os.Symlink(filepath.Join(dir, "big.md"), filepath.Join(dir, "alias.md")); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string, more int, args ...string) {
+		t.Helper()
+		code, out, errs := f.run(append([]string{"cortex", "recall"}, args...)...)
+		var result cortexrecall.Result
+		if code != exitOK || json.Unmarshal([]byte(out), &result) != nil {
+			t.Fatalf("recall %d: %s %s", code, errs, out)
+		}
+		if strings.Join(result.OversizedPaths, ",") != want || result.OversizedMore != more ||
+			result.SkippedFiles != len(result.OversizedPaths)+more || result.OversizedNotice != "These files exceeded 256 KiB and were not searched, so search them directly." {
+			t.Fatalf("paths %v, more %d, skipped %d, notice %q", result.OversizedPaths, result.OversizedMore, result.SkippedFiles, result.OversizedNotice)
+		}
+	}
+	check("big.md", 0, "--query", "release")
+	for _, name := range []string{"z", "y", "x", "w", "v", "u", "t", "s"} {
+		write("coordinator/"+name+".md", large)
+	}
+	write("coordinator-a.md", large)
+	check("big.md,coordinator-a.md,coordinator/s.md,coordinator/t.md,coordinator/u.md,coordinator/v.md,coordinator/w.md,coordinator/x.md", 2)
 }
