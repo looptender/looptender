@@ -54,13 +54,14 @@ func parseCronField(text string, f cronField) (uint64, error) {
 	for _, item := range strings.Split(text, ",") {
 		bad := fmt.Errorf("cron %s field %q is not valid", f.name, item)
 		lo, hi, step := f.min, f.max, 1
+		stepped := false
 		rangePart := item
 		if i := strings.IndexByte(item, '/'); i >= 0 {
 			n, err := strconv.Atoi(item[i+1:])
 			if err != nil || n < 1 || n > f.max+1 {
 				return 0, bad
 			}
-			step, rangePart = n, item[:i]
+			step, rangePart, stepped = n, item[:i], true
 		}
 		switch {
 		case rangePart == "*":
@@ -78,7 +79,7 @@ func parseCronField(text string, f cronField) (uint64, error) {
 				return 0, bad
 			}
 			lo = x
-			if step == 1 {
+			if !stepped {
 				hi = x
 			}
 		}
