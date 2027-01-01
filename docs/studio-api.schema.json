@@ -1426,6 +1426,84 @@
         }
       }
     },
+    "accountHold": {
+      "type": "object",
+      "description": "Unreleased. One hold on an account, or on every account of a provider, after the provider refused a turn. Only a person clears or narrows it.",
+      "required": [
+        "scope",
+        "provider",
+        "providerName",
+        "since",
+        "loops",
+        "can"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": [
+            "account",
+            "provider"
+          ],
+          "description": "account: only this account is held. provider: every account of the provider is held."
+        },
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "account": {
+          "type": "string",
+          "description": "The refused account: its id in items, or its catalog id when it is no longer listed. Absent when the refused route stated none."
+        },
+        "accountLabel": {
+          "type": "string"
+        },
+        "since": {
+          "$ref": "#/$defs/time",
+          "description": "When the refusal was first seen."
+        },
+        "signal": {
+          "type": "string",
+          "description": "The structured code and HTTP status of the refusal, when it carried one. Never the provider's message."
+        },
+        "severalRefused": {
+          "type": "boolean",
+          "description": "With scope provider: another account, or a route that states none, was refused too."
+        },
+        "setBy": {
+          "type": "string",
+          "enum": [
+            "signal",
+            "person"
+          ],
+          "description": "With scope account: a billing code set the hold, or a person narrowed a provider-wide one to it."
+        },
+        "loops": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Loops whose current route is held by it, by name. A loop whose status could not be read is not listed."
+        },
+        "can": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "clear",
+              "narrow"
+            ]
+          },
+          "description": "The reviews on offer: clear the hold, or hold only the refused account instead of the provider. Both are person-only, through accounts/prepare and accounts/confirm."
+        },
+        "narrowBlocked": {
+          "type": "string",
+          "description": "With scope provider: why holding only the refused account is not offered."
+        }
+      }
+    },
     "accountUpdates": {
       "type": "object",
       "required": [
@@ -1740,6 +1818,17 @@
                 "$ref": "#/$defs/defaultRoute"
               },
               "description": "The default route order as loops use it: routes.yaml as written, never a projection, without route ids."
+            },
+            "holds": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/accountHold"
+              },
+              "description": "Unreleased. Accounts and providers held after a refusal; absent when none is."
+            },
+            "holdsUnread": {
+              "type": "boolean",
+              "description": "Unreleased. A hold record could not be read. Every loop holds until it is fixed, and holds may be incomplete."
             },
             "defaultRoutesDiffer": {
               "type": "boolean",

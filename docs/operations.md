@@ -1758,7 +1758,7 @@ When the loop is on a fallback and the primary's switch-back probe is refused or
 
 #### Holding only the refused account
 
-**From v0.7.0, fixture-tested only.** Most refusals carry no field that says whether they are about one account's plan or about the person: a bare HTTP 403, `permission_error`, `permission_denied`, `forbidden` and `oauth_org_not_allowed` can be either. They hold the whole provider. After reading the provider's message in the refused session, a person can replace that hold with a hold on the refused account alone, from an ordinary terminal outside BB and supervised sessions:
+**From v0.7.0, fixture-tested only.** Most refusals carry no field that says whether they are about one account's plan or about the person: a bare HTTP 403, `permission_error`, `permission_denied`, `forbidden` and `oauth_org_not_allowed` can be either. They hold the whole provider. After reading the provider's message in the refused session, a person can replace that hold with a hold on the refused account alone, from an ordinary terminal outside BB and supervised sessions, or with **Hold only this account…** on Studio's Accounts page, which asks for a review first:
 
 1. `looptender accounts narrow-restriction --provider <provider>` shows the account, the structured signal and the command that applies it. It changes nothing.
 2. The same command with `--account <id>` applies it, only if that is still the refused account.
@@ -1793,7 +1793,7 @@ Everything else that is `restricted` holds the whole provider, as above, until a
 - **Carries on:** loops on the provider's other accounts, and loops on routes that state no account.
 - **Controls still win:** `stop` and `pause` win on the next check.
 - **The record:** `account-holds.json` (`0600`, metadata only) in the accounts directory. A dry run never writes it. If it cannot be read, every loop holds until a person fixes it. An earlier release ignores it. From state format 13 a running daemon refuses to move back to such a release by itself; after a rollback by hand account holds stop holding, and a loop that meets the refusal again holds the whole provider.
-- **To clear:** fix the plan or billing with the provider. Then, from an ordinary terminal outside BB and supervised sessions, run `looptender accounts clear-hold --account <id>`, and after that `looptender resume` for each held loop. Nothing clears it automatically. Clear before you resume: a loop resumed first holds again.
+- **To clear:** fix the plan or billing with the provider. Then choose **Clear…** on Studio's Accounts page, or run `looptender accounts clear-hold --account <id>` from an ordinary terminal outside BB and supervised sessions, and after that `looptender resume` for each held loop. Nothing clears it automatically. Clear before you resume: a loop resumed first holds again.
 - **Visibility:** `looptender status` prints an `account:` line with the account's name, since when, and the command that clears it; `status --json` includes `accountHold`. Both appear when the current route's account is held or the record cannot be read.
 
 The account is the one the route states. Looptender does not check it against the sign-in of a BB thread, and with the [account router](design/router.md) on, the refused subscription can be another one.
