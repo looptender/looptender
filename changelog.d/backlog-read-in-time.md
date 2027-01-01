@@ -1,0 +1,1 @@
+- The PR backlog safeguard checks the open count first. If the details take too long, the count still guides the wake. `status` shows which read timed out.

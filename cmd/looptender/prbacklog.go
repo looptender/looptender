@@ -46,7 +46,7 @@ func prBacklogCommand(e env, args []string, run prbacklog.Query) int {
 		}
 		fmt.Fprint(e.stdout, notice)
 	}
-	if !r.Complete || r.Summary == nil || r.Summary.Open >= p.MaxOpen {
+	if c.Status(p, r.FinishedAt) != "below_threshold" {
 		return exitFailed
 	}
 	return exitOK
