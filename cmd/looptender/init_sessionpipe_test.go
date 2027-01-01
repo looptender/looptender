@@ -175,3 +175,63 @@ func TestInitSessionpipeNamesTheLoopAfterTheSession(t *testing.T) {
 		t.Errorf("two sessions sharing their id's start: %q and %q", na, nb)
 	}
 }
+
+func TestInitSessionpipeSaysHowToKeepItRunningAndHowToLook(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "setup")
+	var out, errOut bytes.Buffer
+	e := env{ctx: context.Background(), stdout: &out, stderr: &errOut}
+	if code := setupLoop(e, []string{"--non-interactive", "--agent", "sessionpipe", "--name", "observed-example", "--session", spSession, "--directory", dir}, strings.NewReader(""), noCLI); code != exitOK {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	wants := []string{"--background instead of --foreground", " status -c "}
+	if runtime.GOOS != "windows" {
+		wants = append(wants, " enable -c ", " service install -c ")
+	}
+	for _, want := range wants {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
+func TestInitSessionpipeHelpsWithTheSessionID(t *testing.T) {
+	_, id, _ := strings.Cut(spSession, ":")
+	var out, errOut bytes.Buffer
+	e := env{ctx: context.Background(), stdout: &out, stderr: &errOut}
+	dir := filepath.Join(t.TempDir(), "setup")
+	if code := setupLoop(e, []string{"--agent", "sessionpipe", "--directory", dir}, strings.NewReader(id+"\n\n\n"), noCLI); code != exitUsage {
+		t.Fatalf("exit %d for an id with no harness", code)
+	}
+	if !strings.Contains(out.String(), "! echo $CLAUDE_CODE_SESSION_ID") {
+		t.Errorf("the question does not say how to find the id:\n%s", out.String())
+	}
+	if !strings.Contains(errOut.String(), "claude-code:"+id) {
+		t.Errorf("the refusal does not give the id with its harness: %s", errOut.String())
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Error("a refused setup left a directory")
+	}
+}
+
+func TestInitNamesSessionpipeWhenItIsTheProgramFound(t *testing.T) {
+	onlySessionpipe := func(name string) (string, error) {
+		if name == "sessionpipe" {
+			return "/example/bin/sessionpipe", nil
+		}
+		return "", os.ErrNotExist
+	}
+	var out, errOut bytes.Buffer
+	e := env{ctx: context.Background(), stdout: &out, stderr: &errOut}
+	if code := setupLoop(e, nil, strings.NewReader(""), onlySessionpipe); code == exitOK {
+		t.Fatal("setup went on with no agent CLI")
+	}
+	if !strings.Contains(errOut.String(), "init --agent sessionpipe") {
+		t.Errorf("setup found sessionpipe and did not say how to use it: %s", errOut.String())
+	}
+	out.Reset()
+	errOut.Reset()
+	setupLoop(e, nil, strings.NewReader(""), noCLI)
+	if strings.Contains(out.String()+errOut.String(), "sessionpipe") {
+		t.Errorf("setup named sessionpipe though it is not installed: %s%s", out.String(), errOut.String())
+	}
+}

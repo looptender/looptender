@@ -55,11 +55,15 @@ anything to that session.
    still get different names. From v0.7.0 the name leaves out the harness; a
    loop set up earlier keeps the name it has, such as
    `observed-claude-code-b3bc2e23`. It writes a
-   private setup directory and prints three commands. The events
+   private setup directory and prints the three commands of the steps below,
+   then how to keep the checks running after the terminal closes or across
+   restarts, and the `status` command (the last two from v0.7.0). The events
    file defaults to `sessionpipe-events.jsonl` inside that directory, which
    only you can read. Pass `--events-file PATH` to choose another, and
-   `--non-interactive` (with `--json` for a script) to be asked nothing.
-
+   `--non-interactive` (with `--json` for a script) to be asked nothing. An id
+   given without its harness is refused with the whole value to use, and plain
+   `looptender init` names this command when sessionpipe is on `PATH` (both
+   from v0.7.0).
 
    **Picking from a list (from v0.7.0).** When a tier-0 file sink already
    writes a file, pass it and leave `--session` out:
@@ -102,7 +106,10 @@ anything to that session.
    use the session as usual: `looptender status -c …` in another terminal says
    whether it is working, between turns or waiting on you, and that it is
    observed, never woken. Stop with Ctrl-C, or `looptender stop -c …`, which
-   ends the checks and leaves the session alone.
+   ends the checks and leaves the session alone. `--foreground` ends with its
+   terminal. Use `--background` to keep the checks running after it closes, or
+   on macOS and Linux `enable` and then `service install` to keep them running
+   across restarts; `init` prints each command.
 
 To undo it, remove the sink with `sessionpipe sink remove looptender` and
 delete the setup directory.
