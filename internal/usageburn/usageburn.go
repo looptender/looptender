@@ -56,7 +56,10 @@ func Project(r Reading, now time.Time) (Projection, bool) {
 		return Projection{}, false
 	}
 	rate := r.UsedPercent / elapsed.Hours()
-	left := time.Duration((100 - r.UsedPercent) / rate * float64(time.Hour))
+	left := time.Duration(math.MaxInt64)
+	if nanos := (100 - r.UsedPercent) / rate * float64(time.Hour); nanos < math.MaxInt64 {
+		left = time.Duration(nanos)
+	}
 	at := now.Add(left).UTC().Truncate(time.Minute)
 	return Projection{PercentPerHour: rate, ExhaustsAt: at, BeforeReset: at.Before(r.ResetsAt)}, true
 }
