@@ -83,8 +83,9 @@ check's structured record, never from its words.
 - **Every lane route is at a limit Looptender has on record:** it says so and
   gives no command (`routes_spent`). Otherwise it names the first route that is
   not.
-- **Studio** gets the command only when identifiers are shown, since it names
-  paths and a route. Studio's pages do not draw the step yet.
+- **Studio** shows a ready command with a Copy button only on the local
+  device with identifiers visible. The command names paths and a route.
+  Copying it starts nothing.
 
 It adds no configuration key, saved record, report or send. Looptender prints
 the command and never runs it.
@@ -182,8 +183,7 @@ use the first version and the limits they miss are the ones at night.
 
 ## Still open
 
-- No real limited turn of an observed session has been seen, and no real
-  observed session has started a lane.
-- Studio's pages do not draw the step.
+- The VS Code trial started ordinary lanes. Starting a carry-on lane during
+  a real observed usage limit remains unverified.
 - Whether the branch `lt/carry-on-N` already exists is not checked: if it does,
   `lanes spawn` refuses, starts nothing and says so.

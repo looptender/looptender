@@ -82,6 +82,9 @@ func statusNextStep(out statusOut) string {
 		if observedSessionEnded(&out) {
 			return "open the session again in its own program, then resume (if you resume first, the loop waits for the same session), or stop the loop if its work is finished"
 		}
+		if out.holdStep != "" {
+			return out.holdStep
+		}
 		return "a person is needed: read the reason, act, then resume"
 	case "superseded":
 		return "none; another loop carries this work on"

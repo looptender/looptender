@@ -1,0 +1,1 @@
+- New page: [Using Looptender with VS Code](docs/vscode.md), for watching a chat in the editor or handing over a goal, with Studio in a tab.

@@ -108,7 +108,6 @@ func openInput(a config.Agent) (sessionopen.Input, bool) {
 		in.CLI, in.Workdir, in.Env = a.Antigravity.CLI, a.Antigravity.Workdir, a.Antigravity.Env
 	case a.Cursor != nil && a.Adapter == "cursor":
 		in.CLI, in.Workdir, in.Env, in.ACP = a.Cursor.CLI, a.Cursor.Workdir, a.Cursor.Env, a.Cursor.ACP()
-		return in, in.ACP
 	default:
 		return in, false
 	}
@@ -141,7 +140,7 @@ func openHome(dir runner.Dir, in sessionopen.Input) sessionopen.Home {
 	switch {
 	case name == "":
 		return sessionopen.Home{}
-	case in.Adapter == "cursor":
+	case in.Adapter == "cursor" && in.ACP:
 		v, ok := dir.GrokSessionHome()
 		return sessionopen.Home{Value: v, Recorded: ok}
 	}

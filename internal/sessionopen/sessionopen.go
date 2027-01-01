@@ -88,6 +88,9 @@ const (
 	FolderNotOnRecord   = "Withheld: the folder this session was saved under is not on record yet, so the app could open a different conversation. The record is written when the loop's next turn starts. Use the terminal command."
 	ClaudeSetupNote     = "The first time this config folder is used in a terminal, Claude Code may show its first-run setup (theme and welcome screens) before the session. Finishing it does not change the login."
 	SessionpipeObserved = "This loop only observes a session through Sessionpipe, so Looptender offers no way to open it: it never ran the session, has no record of the folder or account folder it was started in, and cannot tell whether it is still open where it runs. Open it where it runs."
+	grokEvidence        = "Documented by the provider. Grok 1.0.116 opened a session saved in each mode this way, offline with a stand-in model; nobody has yet opened a print-mode loop's saved session this way."
+	grokACPEvidence     = "A live check opened a loop's saved ACP session this way with grok 1.0.116 on macOS, on 2027-01-01."
+	grokDoc             = "https://docs.grok.com/build/cli/headless-scripting"
 	untried             = "Documented by the provider; nobody has yet opened a loop's saved session this way."
 )
 
@@ -138,8 +141,16 @@ var table = []entry{
 		id: "grok-build-terminal", adapter: "cursor", acp: true, provider: "grok-build", label: "Grok Build CLI",
 		kind: Terminal, defaultCLI: "grok", accountEnv: "GROK_HOME", defaultHome: ".grok",
 		argv:     func(cli, s string) []string { return []string{cli, "--resume", s} },
-		evidence: "Documented by the provider; whether grok accepts the ACP session ID the loop saves has not been tried.",
-		doc:      "https://docs.grok.com/build/cli/headless-scripting",
+		tried:    true,
+		evidence: grokACPEvidence,
+		doc:      grokDoc,
+	},
+	{
+		id: "grok-build-terminal", adapter: "cursor", provider: "grok-build", label: "Grok Build CLI",
+		kind: Terminal, defaultCLI: "agent", accountEnv: "GROK_HOME", defaultHome: ".grok",
+		argv:     func(cli, s string) []string { return []string{cli, "--resume", s} },
+		evidence: grokEvidence,
+		doc:      grokDoc,
 	},
 }
 
@@ -148,7 +159,6 @@ var unsupported = map[string]string{
 	"process":     "This loop runs a session through its own commands; Looptender has no way to open it.",
 	"sessionpipe": SessionpipeObserved,
 	"custom":      "This loop runs an agent defined in its configuration; Looptender has no way to open its session.",
-	"cursor":      "Grok Build on the print transport keeps no session that can be opened by ID; only the ACP transport can.",
 }
 
 var sessionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
@@ -163,8 +173,12 @@ func Docs() map[string]string {
 
 func IDs() []string {
 	out := make([]string, 0, len(table))
+	seen := map[string]bool{}
 	for _, e := range table {
-		out = append(out, e.id)
+		if !seen[e.id] {
+			out = append(out, e.id)
+		}
+		seen[e.id] = true
 	}
 	return out
 }
