@@ -7,7 +7,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
 )
 
@@ -153,5 +155,81 @@ func TestDoctorRefusesALimitsFileOthersCanRead(t *testing.T) {
 	doctorSessionpipeLimits(&r, "p", dir)
 	if r.Checks[0].Status != "error" || !strings.Contains(r.Checks[0].Message, "not a regular file") {
 		t.Errorf("a folder as the limits file: %+v", r.Checks[0])
+	}
+}
+
+func TestDoctorSessionCheckSaysTheSessionIsAtALimitAndWritesNothing(t *testing.T) {
+	const id = "8c132906-8c3f-4814-870a-afc3d05e1d2e"
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	event := func(tier, seq int, typ, data string) string {
+		return `{"protocol":1,"id":"01JD0000000000000000000000","type":"` + typ + `","time":"` + now.Format("2006-01-02T15:04:05.000Z") +
+			`","tier":` + spItoa(tier) + `,"harness":{"name":"claude-code","version":"2.1.0"},"session":{"id":"` + id + `","seq":` + spItoa(seq) +
+			`,"machine":"example-machine"},"privacy":{"rulesets":[],"pii":false},"data":` + data + "}\n"
+	}
+	started, stopped, failed := event(0, 1, "session.started", `{"source":"startup"}`), event(0, 2, "turn.ended", `{"reason":"stop"}`), event(0, 2, "turn.ended", `{"reason":"error"}`)
+	classed := event(1, 2, "turn.ended", `{"reason":"error","error":"rate_limit"}`)
+	spent := event(1, 3, "limits.observed", `{"windows":[{"id":"five_hour","used_percent":100,"window_minutes":300,"resets_at":"`+now.Add(2*time.Hour+10*time.Second).Format(time.RFC3339)+`"}]}`)
+	for _, c := range []struct {
+		name, events, limits string
+		optedIn, held        bool
+		status, words        string
+	}{
+		{"between turns at a spent window", started + stopped, spent, true, false, "ok", "reads at a usage limit that resets in 2h0m0s now"},
+		{"the same while held", started + stopped, spent, true, true, "warning", "reads at a usage limit that resets in 2h0m0s now, but the loop is held"},
+		{"a turn that ended at a limit", started + failed, classed + spent, true, false, "ok", "reads at a usage limit that resets in 2h0m0s now"},
+		{"a limit with no reset reported", started + failed, classed, true, false, "ok", "reads at a usage limit with no reported reset time now"},
+		{"the same files without limits_file", started + stopped, spent, false, false, "ok", "reads between turns now"},
+	} {
+		for _, checked := range []bool{false, true} {
+			t.Run(c.name+map[bool]string{false: ", never checked", true: ", checked before"}[checked], func(t *testing.T) {
+				dir := t.TempDir()
+				events, limits := filepath.Join(dir, "events.jsonl"), filepath.Join(dir, "limits.jsonl")
+				target := config.Sessionpipe{Session: "claude-code:" + id, EventsFile: events}
+				if c.optedIn {
+					target.LimitsFile = limits
+				}
+				write := func(first, second string) {
+					t.Helper()
+					if err := errors.Join(os.WriteFile(events, []byte(first), 0o600), os.WriteFile(limits, []byte(second), 0o600)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if checked {
+					write(started, "")
+					if _, err := sessionpipe.New(target, filepath.Join(dir, "state", "targets", "primary")).Observe(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+				}
+				write(c.events, c.limits)
+				contents := func() string {
+					t.Helper()
+					var all strings.Builder
+					if err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+						if err != nil {
+							return err
+						}
+						all.WriteString(path + "\n")
+						if d.IsDir() {
+							return nil
+						}
+						b, err := os.ReadFile(path)
+						all.Write(b)
+						return err
+					}); err != nil {
+						t.Fatal(err)
+					}
+					return all.String()
+				}
+				before := contents()
+				var r doctorReport
+				doctorSessionpipeSession(t.Context(), &r, "agent.primary.session", filepath.Join(dir, "state"), target, c.held)
+				if len(r.Checks) != 1 || r.Checks[0].Status != c.status || !strings.Contains(r.Checks[0].Message, c.words) {
+					t.Errorf("checks %+v, want one [%s] with %q", r.Checks, c.status, c.words)
+				}
+				if after := contents(); after != before {
+					t.Errorf("doctor changed the folder from\n%s\nto\n%s", before, after)
+				}
+			})
+		}
 	}
 }

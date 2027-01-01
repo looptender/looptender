@@ -204,6 +204,18 @@ When the absence ended another way, the line names it instead, for example
 stands.` Without the option the line has no `away` field, and
 an older build ignores the field.
 
+From v0.7.0, a decision recorded without `--away` from an agent's session while
+an absence covers that loop and this memory is still recorded, and one more line
+names the id (`awayOn` with `--json`):
+
+```text
+aw-7f3c is on for this loop, and this decision was recorded without its id. If the person decided it, that is right. If you decided it for them, pass --away aw-7f3c next time; the summary lists this one without the id.
+```
+
+The id is not added by itself, because the person may have made the decision
+while away was on. When the away state cannot be read or checked, the line says
+that instead (`awayUnknown`).
+
 ## `cortex check`
 
 Lists, from paths and links, the structural gaps behind missing decisions. It

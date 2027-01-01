@@ -21,7 +21,7 @@ func ExchangeAntigravityACP(ctx context.Context, r io.Reader, w io.Writer, saved
 func ExchangeAntigravityACPWith(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, prompt string, want AntigravityACPSettings, checkpoint func(context.Context, AntigravityACPCheckpoint) error) (AntigravityACPOutcome, error) {
 	g, err := NewAntigravityACPGateWith(saved, want)
 	if err != nil {
-		return AntigravityACPOutcome{Failed: true}, errors.New("acp: exchange configuration failed")
+		return AntigravityACPOutcome{Failed: true}, err
 	}
 	g.confirmLost = true
 	g.questions = true
@@ -43,6 +43,12 @@ func ExchangeGenericACPWith(ctx context.Context, r io.Reader, w io.Writer, saved
 func exchangeACPWithGate(ctx context.Context, g *AntigravityACPGate, r io.Reader, w io.Writer, saved, cwd, prompt string, checkpoint func(context.Context, AntigravityACPCheckpoint) error) (AntigravityACPOutcome, error) {
 	fail := func(stage string) (AntigravityACPOutcome, error) {
 		_ = g.fail()
+		if g.out.ModeFailure == "mode_unavailable" {
+			return g.Outcome(), errors.New(AntigravityModeUnavailable)
+		}
+		if g.out.ModeFailure != "" {
+			return g.Outcome(), errors.New(AntigravityModeFailure)
+		}
 		if stage == "cancelled" {
 			return g.Outcome(), errors.New("acp: exchange cancelled")
 		}

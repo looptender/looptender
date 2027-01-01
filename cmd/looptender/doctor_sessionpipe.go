@@ -466,6 +466,11 @@ func sessionpipeReading(o decide.Observation) string {
 	switch {
 	case o.AwaitingInput:
 		return "waiting on a person"
+	case o.State == decide.Error && o.ErrorClass == decide.ErrRateLimit:
+		if left := time.Until(o.ResetsAt).Round(time.Minute); left > 0 {
+			return "at a usage limit that resets in " + left.String()
+		}
+		return "at a usage limit with no reported reset time"
 	case o.State == decide.Error:
 		return "its last turn ended in error"
 	case o.State == decide.Active:
@@ -492,6 +497,6 @@ func doctorSessionpipeSession(ctx context.Context, r *doctorReport, id, stateDir
 	case held:
 		r.add(id, "warning", "The session reads "+sessionpipeReading(o)+" now, but the loop is held for a person, and a held loop reads nothing: status keeps the reason the hold was set for. A session that ended and was opened again under the same id reads this way.", "Read the hold's reason in status. If it was the session ending, the session is back. "+resume)
 	default:
-		r.add(id, "ok", "The session reads "+sessionpipeReading(o)+" now. Doctor read the events file without moving the loop's place in it.", "")
+		r.add(id, "ok", "The session reads "+sessionpipeReading(o)+" now. Doctor read the session's files without moving the loop's place in them.", "")
 	}
 }

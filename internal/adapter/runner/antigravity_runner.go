@@ -28,6 +28,7 @@ type AntigravityConfig struct {
 	CancelTimeout    time.Duration
 	WriteTimeout     time.Duration
 	Model            string
+	Mode             string
 	Effort           string
 	ReadUsage        func(ctx context.Context) ([]AntigravityUsageBucket, error)
 	PolledUsage      func() (time.Time, []AntigravityUsageBucket, bool)
@@ -634,6 +635,7 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 		WriteMs:     write.Milliseconds(),
 		Model:       a.cfg.Model,
 		Effort:      a.cfg.Effort,
+		Mode:        a.cfg.Mode,
 		Profile:     a.cfg.Profile,
 	})
 	key, err := a.dir.startWithKey(a.cfg.Command, workdir, prompt, envList(a.cfg.Env), string(spec), stopKey)
