@@ -320,7 +320,17 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 		}
 	}
 	fmt.Fprintf(w, "  Caps            %d running, %d a day\n", maxActive, maxPerDay)
-	fmt.Fprintln(w, "  Never           another provider, sandbox bypass, approval flags; a lane at a limit is held")
+	fmt.Fprintln(w, "  Never           sandbox bypass, approval flags")
+	fmt.Fprintln(w, "  Usage limits   ", nativeLimitReview(cfg))
+	if cfg.FallbackSet != nil {
+		for _, c := range cfg.FallbackSet.Candidates {
+			if c.Lanes == config.LanesNewProvider {
+				for _, line := range providerLaneTerms(c, providerLaneAccount(c, ""), providerLaneCaps(maxActive, maxPerDay)).lines() {
+					fmt.Fprintln(w, "  "+line)
+				}
+			}
+		}
+	}
 }
 
 func lanesWriteObservedReview(w io.Writer, cfg *config.Config, provider string) {
@@ -451,6 +461,7 @@ func lanesSpawnCommand(e env, args []string) int {
 		return exitFailed
 	}
 	req := nativelane.Request{
+		MoveRoutes:   cfg.FallbackSet,
 		AllowedRepos: nativelane.LoopRepos(cfg),
 		OwnFolders:   cfg.Loop.LanesOwnFoldersOnly,
 		LoopAgents:   nativelane.LoopAgents(cfg),
@@ -611,6 +622,7 @@ func lanesListCommand(e env, args []string, show bool) int {
 			state += " (" + v.ErrorClass + ")"
 		}
 		fmt.Fprintf(e.stdout, "%s\t%s\troute %s\tbranch %s\tspawned %s\n", v.ID, state, v.Route, v.Branch, v.SpawnedAt.UTC().Format(time.RFC3339))
+		writeNativeMoves(e.stdout, cfg, v.Lane)
 		fmt.Fprintf(e.stdout, "  see it in: %s\n", v.Studio)
 		if show {
 			fmt.Fprintf(e.stdout, "worktree: %s\nhandoff: %s\nannounced: %v\n", v.Worktree, nativelane.HandoffFor(cfg.Loop.StateDir, v.ID), v.Announced)

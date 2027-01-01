@@ -25,6 +25,13 @@ func TestLanesBackLineIsFixedText(t *testing.T) {
 	}
 }
 
+func TestNativeProviderMoveNamesLaneAndBothRoutes(t *testing.T) {
+	got := WithNativeProviderMoved(Message{Text: "Check the example."}, "docs", "claude", "codex", "example-first", "example-next").Text
+	if !strings.Contains(got, "lane=docs from=claude/example-first to=codex/example-next") || !strings.Contains(got, "A new session") || strings.Contains(got, "resumed") {
+		t.Fatal(got)
+	}
+}
+
 func TestLanesContinuedLineIsFixedText(t *testing.T) {
 	got := WithLanesContinued(Message{Text: "Continue the fictional task.\n"}, 2, "example-small", "example-large").Text
 	want := "Continue the fictional task.\n\n[looptender:lanes-continued count=2 from=example-small to=example-large]\n" + lanesContinuedSentence

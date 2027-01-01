@@ -552,7 +552,7 @@ func (s *finishSetup) close(e env, sink sinkResult, lookPath func(string) (strin
 		printInitStep(e.stdout, sinkStep(sink), sessionpipeSinkLine(s.cfg.Loop.Agent.Sessionpipe.EventsFile))
 	}
 	if s.cfg.Loop.Agent.WakesObserved() {
-		printInitStep(e.stdout, "Let sessionpipe deliver the wakes, if you have not yet; until both are done every wake is refused:", wakeAskOn, wakeAllowFolder)
+		printInitStep(e.stdout, "Let sessionpipe deliver the wakes, if you have not yet; until both are done nothing reaches the session:", wakeAskOn, wakeAllowFolder)
 	}
 	ctl, err := control.Load(s.cfg.Loop.StateDir)
 	if err != nil || !ctl.Enabled {

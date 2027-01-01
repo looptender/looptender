@@ -41,6 +41,7 @@ var promptKinds = []promptKind{
 	{`Reprompt fmt.Sprintf("%s reached; stepped down to %s on the same account, %s", limit, step.To, until)`, Decision{Action: Reprompt, Reason: "a usage limit reached; stepped down to claude-sample-medium on the same account, until it resets"}, Error, ErrRateLimit, false},
 	{`Reprompt fmt.Sprintf("this conversation already runs on %s, and nothing was sent on it yet", rec.To)`, Decision{Action: Reprompt, Reason: "this conversation already runs on claude-sample-medium, and nothing was sent on it yet"}, Error, ErrRateLimit, false},
 	{"Reprompt StepTryReason", Decision{Action: Reprompt, Reason: StepTryReason}, Error, ErrRateLimit, true},
+	{"Reprompt LimitPassedReason", Decision{Action: Reprompt, Reason: LimitPassedReason}, Error, ErrRateLimit, true},
 	{"Reprompt TurnCapReason", Decision{Action: Reprompt, Reason: TurnCapReason}, Error, ErrUnknown, true},
 	{"Handoff handoffReason(o)", Decision{Action: Handoff, Reason: "error: rate_limit"}, Error, ErrRateLimit, true},
 	{"Handoff reason", Decision{Action: Handoff, Reason: "quota"}, Idle, "", true},

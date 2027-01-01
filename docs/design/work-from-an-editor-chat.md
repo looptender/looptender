@@ -12,13 +12,13 @@ Looptender can watch such a chat, wake it while it listens, and give it lanes.
 | | BB | Editor chat |
 | --- | --- | --- |
 | Start | A button on the thread and a review | The steps below |
-| Woken when idle | In the thread | In the chat only while `sessionpipe wait` runs there in the background. Otherwise a *copy* of the session answers and the chat shows nothing |
+| Woken when idle | In the thread | In the chat only while `sessionpipe wait` runs there in the background. Otherwise [nothing is sent](../sessionpipe.md#a-claude-code-chat-has-to-be-listening) |
 | Lanes | A finished lane wakes the thread | The chat must wait for its lanes |
 | At a limit | Another model, account or provider | Stays stopped until the person types, even after the reset ([decided](#decisions), not built: one wake after it) |
 
 **Seen on 2027-01-01** (macOS, VS Code 1.151.1, Claude Code extension 2.1.358,
 Sessionpipe 0.22.1): [three wakes](../sessionpipe.md#a-wake-in-an-open-chat)
-reached a real session. A copy answered the first. With `sessionpipe wait`
+reached a real session, before Looptender looked for the waiter first. A copy answered the first. With `sessionpipe wait`
 running, the open chat answered the other two, and Claude started the command
 again by itself. The same chat [started two lanes](../testing.md#lanes-from-a-vs-code-chat-2027-01-01)
 and reported their results. Claude Code's
@@ -36,7 +36,7 @@ VS Code extension; hours of waiting were not tried.
 | Minute 3 | Asks the chat for its session id; runs `init` with it in a terminal | A private setup, a list of commands | Yes | Setup run in the chat finds the id | |
 | Minute 5 | Runs `sink add`, `doctor`, `enable`, `service install` | `working`, `between turns`, `waiting on a person` | Yes | Setup runs `sink add` after a typed `yes` | One review for all |
 | Minute 10 | Turns on wakes, `ask on`, an allowed folder | A review, then wakes | By editing the file | `init --wake-when-idle` | Wakes for a loop that exists |
-| Minute 12 | Asks the chat to keep `sessionpipe wait` running | Wakes in the chat | No guide says so | Setup prints the words | A wake only to a chat that listens (being built) |
+| Minute 12 | Asks the chat to keep `sessionpipe wait` running | Wakes in the chat | No guide says so | Setup prints the words; a wake is sent only to a chat that listens | |
 | Hour 1 | Asks for parallel work | Lanes; results through `lanes wait` | After editing `lane_routes` and `lanes enable`, and telling the chat its loop | The chat finds its loop and the lane commands | A lane route from setup |
 | Hour 3 | Hits a limit | The limit and its reset in `status` | With a second, tier-1 file | | One wake after the reset; carrying on elsewhere |
 | Evening | Closes the chat's tab or quits the editor | The loop is held: the session ended | Yes | | |

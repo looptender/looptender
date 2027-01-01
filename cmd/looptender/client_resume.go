@@ -392,6 +392,9 @@ func clientResumeAnswering(ctx context.Context, directory, id, operation, ticket
 			if r.progressRenewal, err = renewProgressLimit(cfg, *f, clientResumeByPerson(origin, caller), at); err != nil {
 				return fail("progress_limit_unrenewed")
 			}
+			if releaseCopyHold(entry.StateDir, clientResumeByPerson(origin, caller)) != nil {
+				return fail("new_episode_unconfirmed")
+			}
 			if f.Question != nil {
 				endedQuestion = f.Question.ID
 			}

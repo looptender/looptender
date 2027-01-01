@@ -25,9 +25,9 @@ what agent sessions are doing.
 - It shows whether the agent is working, between turns or waiting for you, in
   `looptender status` and in Studio, beside your other loops.
 - You can turn on [waking an idle session](sessionpipe.md#waking-an-observed-session-opt-in).
-  For the wake to reach an open Claude Code chat, first tell the chat: "Run
-  `sessionpipe wait` in the background and keep it running." Without it, a copy
-  of the session answers and the chat shows nothing
+  For Claude Code, first tell the chat: "Run `sessionpipe wait` in the
+  background and keep it running." A wake is
+  [sent only while that runs](sessionpipe.md#a-claude-code-chat-has-to-be-listening)
   ([what has been seen](#what-has-been-seen)).
 - From v0.7.0, a Claude Code chat can hand work to
   [lanes](native-lanes.md#lanes-for-an-observed-coordinator), separate agents in
@@ -123,7 +123,8 @@ The command is there from v0.6.0, and on Windows from v0.7.0, where
   on macOS the same day ([what was seen](design/vscode.md#seen-in-vs-code-on-2027-01-01)).
 - **Waking an open chat:** two wakes were answered in the open chat on the same
   day, with `sessionpipe wait` running there. One sent earlier, without it, was
-  answered by a copy ([what was seen](sessionpipe.md#a-wake-in-an-open-chat)).
+  answered by a copy; Looptender now sends nothing then
+  ([what was seen](sessionpipe.md#a-wake-in-an-open-chat)).
 - **Lanes from a chat:** one Claude Code chat started two lanes and reported their
   results ([the record](testing.md#lanes-from-a-vs-code-chat-2027-01-01)).
 - **Not seen yet:** a Codex chat in a running editor, handing over a goal from

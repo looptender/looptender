@@ -51,6 +51,14 @@ type OpenQuestion struct {
 
 const maxRecordBytes = 64 << 20
 
+func LoadWithSavedHold(stateDir string, savedHold func(*File) error) (File, error) {
+	f, err := Load(stateDir)
+	if err == nil && savedHold != nil {
+		err = savedHold(&f)
+	}
+	return f, err
+}
+
 func Load(stateDir string) (File, error) {
 	var f File
 	reader, err := OpenSnapshot(stateDir)
