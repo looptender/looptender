@@ -390,7 +390,8 @@ Rules:
   empty when `level` is `ok` or `unknown`. `notices` and `message` also carry
   one fixed sentence, at `level` `warning` or above, when this device's
   [Telegram notices cannot be sent](telegram.md#when-notices-cannot-be-sent),
-  or when Telegram has been unreachable for 10 minutes. No filesystem paths, hostnames, or
+  or when Telegram has been unreachable for 10 minutes. The settings document's
+  `host` leaves that sentence out and carries it as `notifications.problem`. No filesystem paths, hostnames, or
   secrets are included.
 - **Notices.** `notices` (from v0.6.0) is the [list `panel list` and the
   macOS menu read](dock.md#what-the-page-shows), most severe first, then newest first,
@@ -2574,7 +2575,11 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
     (`name`, `preset`, `scheme`, `scope`, optional `loop` display name,
     optional `mode`, `enabled`, `events`; capped at 64 with `omitted`). The
     device's Telegram channel stays listed with `enabled: false` while its
-    saved pairing or token cannot be used or was refused. Never
+    saved pairing or token cannot be used or was refused.
+  - `problem`: the same fixed sentence the snapshot's host notice has while
+    Telegram notices cannot be sent or Telegram has been unreachable for 10
+    minutes; absent otherwise.
+  - Never
     returns webhook URLs, tokens, secret environment variable names or values,
     secret file paths, chat IDs, user IDs, usernames, or thread IDs.
 - **Identifiers preference metadata (`identifiers`).** Reports whether

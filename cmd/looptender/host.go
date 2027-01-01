@@ -46,7 +46,7 @@ var hostCache struct {
 func hostLoadSentence(l hostcheck.Load) string {
 	s := fmt.Sprintf("load %.1f on %d cores (%.1f per core)", l.Load1, l.Cores, l.PerCore)
 	if l.MemoryFreePercent >= 0 {
-		s += fmt.Sprintf(", memory pressure level %d of 100 (lower is more pressure)", l.MemoryFreePercent)
+		s += fmt.Sprintf(", memory %d%% free", l.MemoryFreePercent)
 	}
 	return s
 }
