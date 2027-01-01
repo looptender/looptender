@@ -1,0 +1,1 @@
+- Docs: [watching an observed Sessionpipe session from a terminal](docs/sessionpipe.md#watching-it-from-a-terminal) with `looptender status` in a short loop, on macOS, Linux and Windows, and which three lines to read. No new command. A test checks that the first line of `status` follows the session from check to check.

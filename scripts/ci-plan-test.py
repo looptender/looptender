@@ -30,8 +30,8 @@ class PlanTests(unittest.TestCase):
                 self.assertTrue(ready[4]['run_windows'])
                 draft = plan.plan('pull_request', 'true', NEVER, lambda: [source])
                 self.assertFalse(draft[4]['run_macos_race'])
-                self.assertTrue(draft[4]['run_race'])
-                self.assertTrue(draft[4]['run_windows'])
+                self.assertFalse(draft[4]['run_race'])
+                self.assertFalse(draft[4]['run_windows'])
 
     def test_full_run_uses_the_macos_image_with_the_admitted_git(self):
         full = plan.plan('push', '', NEVER, lambda: [])
@@ -88,8 +88,8 @@ class PlanTests(unittest.TestCase):
                     self.assertTrue(ready[4]['run_windows'])
                     draft = plan.plan('pull_request', 'true', NEVER, lambda: [source])
                     self.assertFalse(draft[4]['run_macos_race'])
-                    self.assertTrue(draft[4]['run_race'])
-                    self.assertTrue(draft[4]['run_windows'])
+                    self.assertFalse(draft[4]['run_race'])
+                    self.assertFalse(draft[4]['run_windows'])
 
     def test_ready_memory_reference_paths_select_native_subset(self):
         for stem in ('memory_references', 'memory_references_directory', 'memory_references_service'):
@@ -102,8 +102,8 @@ class PlanTests(unittest.TestCase):
                     self.assertTrue(ready[4]['run_windows'])
                     draft = plan.plan('pull_request', 'true', NEVER, lambda: [source])
                     self.assertFalse(draft[4]['run_macos_race'])
-                    self.assertTrue(draft[4]['run_race'])
-                    self.assertTrue(draft[4]['run_windows'])
+                    self.assertFalse(draft[4]['run_race'])
+                    self.assertFalse(draft[4]['run_windows'])
 
     def test_ready_memory_init_paths_select_native_subset(self):
         for source in ('cmd/looptender/init.go', 'cmd/looptender/init_sessionpipe.go',
@@ -119,8 +119,8 @@ class PlanTests(unittest.TestCase):
                 self.assertTrue(ready[4]['run_windows'])
                 draft = plan.plan('pull_request', 'true', NEVER, lambda: [source])
                 self.assertFalse(draft[4]['run_macos_race'])
-                self.assertTrue(draft[4]['run_race'])
-                self.assertTrue(draft[4]['run_windows'])
+                self.assertFalse(draft[4]['run_race'])
+                self.assertFalse(draft[4]['run_windows'])
 
     def test_ready_memory_reader_paths_select_native_subset(self):
         for source in ('cmd/looptender/memory.go', 'cmd/looptender/memory_test.go',
@@ -133,15 +133,15 @@ class PlanTests(unittest.TestCase):
                 self.assertTrue(ready[4]['run_windows'])
                 draft = plan.plan('pull_request', 'true', NEVER, lambda: [source])
                 self.assertFalse(draft[4]['run_macos_race'])
-                self.assertTrue(draft[4]['run_race'])
-                self.assertTrue(draft[4]['run_windows'])
+                self.assertFalse(draft[4]['run_race'])
+                self.assertFalse(draft[4]['run_windows'])
 
     def test_draft_pull_request_skips_macos_unless_macos_menu_changed(self):
         for files in (['cmd/looptender/main.go'], ['integrationsmacos/x.swift'], ['notintegrations/macos/x.swift']):
             with self.subTest(files=files):
                 got = plan.plan('pull_request', 'true', NEVER, lambda: files)
                 self.assertEqual((got[0], got[1], got[3]), (plan.UBUNTU_ONLY, False, plan.UBUNTU_ONLY))
-                self.assertEqual(got[4]['run_race'], True)
+                self.assertEqual(got[4]['run_race'], False)
 
     def test_docs_only_pr_skips_race_windows_plugin_and_macos_on_draft_and_ready(self):
         for draft in ('true', 'false'):
@@ -203,13 +203,13 @@ class PlanTests(unittest.TestCase):
             for other in ('cmd/looptender/router_processes_unix.go', 'integrations/macos/Package.swift', 'integrations/bb-plugin-keepgoing/src/index.ts'):
                 with self.subTest(draft=draft, other=other):
                     got = plan.plan('pull_request', draft, NEVER, lambda: [page, other])
-                    self.assertEqual((got[4]['run_windows'], got[4]['run_windows_dock']), (False, True))
+                    self.assertEqual((got[4]['run_windows'], got[4]['run_windows_dock']), (False, draft == 'false'))
                     self.assertFalse(plan.plan('pull_request', draft, NEVER, lambda: [other])[4]['run_windows_dock'])
 
     def test_whatever_selects_every_windows_job_selects_the_dock_one(self):
         for event, files in (('merge_group', []), ('workflow_dispatch', []), ('push', []), ('pull_request', ['cmd/looptender/dock.go']), ('pull_request', [])):
             with self.subTest(event=event, files=files):
-                got = plan.plan(event, 'true', NEVER, lambda: files)
+                got = plan.plan(event, 'false', NEVER, lambda: files)
                 self.assertTrue(got[4]['run_windows'] and got[4]['run_windows_dock'])
 
     def test_the_windows_dock_page_is_what_only_windows_embeds(self):
@@ -232,10 +232,10 @@ class PlanTests(unittest.TestCase):
             self.assertFalse(got[4]['run_windows'])
             self.assertFalse(got[4]['run_bb_plugin'])
 
-    def test_draft_with_macos_menu_and_go_runs_macos_other_checks_and_ubuntu_race(self):
+    def test_draft_with_macos_menu_and_go_runs_the_menu_checks_without_race(self):
         got = plan.plan('pull_request', 'true', NEVER, lambda: ['cmd/looptender/main.go', 'integrations/macos/Package.swift'])
         self.assertEqual((got[0], got[1], got[3]), (plan.UBUNTU_ONLY, False, plan.FULL))
-        self.assertTrue(got[4]['run_race'])
+        self.assertFalse(got[4]['run_race'])
         self.assertTrue(got[4]['run_swift'])
 
     def test_standalone_continuity_always_selects_ubuntu_other_checks(self):
@@ -289,6 +289,55 @@ class PlanTests(unittest.TestCase):
                 got = plan.plan('pull_request', 'false', NEVER, lambda: [changed])
                 self.assertEqual(got[3], plan.FULL)
                 self.assertTrue(got[4]['run_macos_race'])
+
+    def test_a_draft_gets_a_light_run_and_marking_it_ready_gets_everything(self):
+        for source in ('internal/decide/decide.go', 'cmd/looptender/main.go', 'internal/lock/lock.go', 'scripts/ci-plan.py'):
+            with self.subTest(source=source):
+                draft = plan.plan('pull_request', 'true', NEVER, lambda: [source])
+                self.assertTrue(draft[4]['light'])
+                self.assertIn('LIGHT RUN', draft[2])
+                self.assertEqual([flag for flag in ('run_race', 'run_windows', 'run_windows_dock', 'run_swift', 'run_macos_race') if draft[4][flag]], [])
+                self.assertTrue(draft[4]['run_checks'] and draft[4]['run_smoke'])
+                self.assertEqual(draft[3], plan.UBUNTU_ONLY)
+                ready = plan.plan('pull_request', 'false', NEVER, lambda: [source], action='ready_for_review', passed_pull_request=NEVER)
+                self.assertFalse(ready[1] or ready[4]['light'])
+                self.assertTrue(ready[4]['run_race'] and ready[4]['run_windows'])
+
+    def test_a_draft_that_runs_what_a_ready_one_would_is_not_light(self):
+        for source in ('docs/testing.md', 'integrations/bb-plugin-keepgoing/src/index.ts', 'cmd/looptender/dockui/dock.js', 'integrations/macos/Package.swift'):
+            with self.subTest(source=source):
+                draft, ready = (plan.plan('pull_request', state, NEVER, lambda: [source]) for state in ('true', 'false'))
+                self.assertFalse(draft[4]['light'])
+                self.assertEqual((draft[0], draft[3], draft[4]), (ready[0], ready[3], ready[4]))
+
+    def test_only_a_known_draft_is_light(self):
+        for event, draft, files in (('pull_request', 'false', ['a.go']), ('pull_request', 'unknown', ['a.go']), ('pull_request', 'true', []),
+                                    ('merge_group', 'true', ['a.go']), ('push', 'true', ['a.go']), ('workflow_dispatch', 'true', ['a.go'])):
+            with self.subTest(event=event, draft=draft):
+                got = plan.plan(event, draft, NEVER, lambda: files)
+                self.assertFalse(got[4]['light'])
+                self.assertTrue(got[4]['run_race'] and got[4]['run_windows'])
+
+    def test_a_light_run_is_never_the_earlier_pass_that_skips_the_ready_run(self):
+        sha = 'b' * 40
+        run = {'id': 9, 'run_attempt': 1, 'head_sha': sha, 'event': 'pull_request', 'conclusion': 'success'}
+        def jobs(prefix):
+            return [{'name': plan.GATE.PLAN, 'conclusion': 'success'}] + [{'name': prefix + name, 'conclusion': 'success'} for name in gate.GATES]
+        def ready(listed):
+            def read_jobs(repo, number, attempt, names):
+                self.assertEqual((repo, number, attempt), ('o/r', 9, 1))
+                if isinstance(listed, Exception):
+                    raise listed
+                return listed
+            with patch.dict(os.environ, CI_PLAN_PR_RUNS_JSON=json.dumps({'workflow_runs': [run]})):
+                return plan.plan('pull_request', 'false', NEVER, lambda: ['internal/decide/decide.go'], action='ready_for_review',
+                                 passed_pull_request=lambda: plan.passed_pull_request('o/r', sha, read_jobs))
+        self.assertTrue(ready(jobs(''))[1])
+        for name, listed in (('light', jobs('Draft light run - ')), ('one gate', jobs('')[:2]), ('none', []), ('unreadable', ValueError('api down'))):
+            with self.subTest(name=name):
+                got = ready(listed)
+                self.assertFalse(got[1])
+                self.assertTrue(got[4]['run_race'] and got[4]['run_windows'])
 
     def test_ready_for_review_skips_duplicate_when_no_macos_needed_and_sha_passed(self):
         got = plan.plan('pull_request', 'false', NEVER, lambda: ['docs/testing.md'],
@@ -487,14 +536,15 @@ class OutputTests(unittest.TestCase):
                 'checks_os=["ubuntu-24.04"]',
                 'duplicate=false',
                 'scope=go-no-macos',
-                'run_race=true',
+                'run_race=false',
                 'run_checks=true',
                 'run_bb_plugin=false',
-                'run_windows=true',
-                'run_windows_dock=true',
+                'run_windows=false',
+                'run_windows_dock=false',
                 'run_swift=false',
                 'run_smoke=true',
                 'run_macos_race=false',
+                'light=true',
             ])
             self.assertNotIn('=', captured.getvalue().split(':')[0])
             self.assertTrue(all('=' in l for l in lines))

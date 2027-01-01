@@ -44,6 +44,8 @@ func doctorRouter(ctx context.Context, r *doctorReport, dir string, offline bool
 	var found pointerCheckResult
 	if !offline {
 		found = observeRouterPointers(ctx, dir)
+	} else if f, ok := plainServiceFront(dir); ok {
+		found.Foreign = append(found.Foreign, f)
 	}
 	s, configured := readRouterSummary(ctx, dir, offline)
 	if !configured {

@@ -118,10 +118,11 @@ func TestInitRecordsACoordinatorsRoleWhenTheStateFolderIsNew(t *testing.T) {
 
 func TestOnlyNamingAndInitReadOrWriteTheLoopRole(t *testing.T) {
 	allowed := map[string]bool{
-		"internal/state/looprole.go":    true,
-		"internal/displayname/role.go":  true,
-		"cmd/looptender/loop_naming.go": true,
-		"cmd/looptender/init.go":        true,
+		"internal/state/looprole.go":     true,
+		"internal/displayname/role.go":   true,
+		"cmd/looptender/loop_naming.go":  true,
+		"cmd/looptender/init.go":         true,
+		"cmd/looptender/limits_place.go": true,
 	}
 	root := filepath.Join("..", "..")
 	fset := token.NewFileSet()

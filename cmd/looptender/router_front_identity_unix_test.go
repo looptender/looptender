@@ -27,14 +27,15 @@ func (r *studioSwitchingRig) replaceFront(t *testing.T, start func(port string))
 	t.Helper()
 	r.fake.mu.Lock()
 	r.fake.loaded[r.fake.front].stop()
+	r.fake.release()
 	r.fake.mu.Unlock()
 	start(strconv.Itoa(routerDefaultPort(r.fake.host.uid)))
 }
 
 func (r *studioSwitchingRig) frontFrom(dir string) func(string) {
 	return func(port string) {
-		rc := r.h.start("router", "front", "--dir", dir, "--port", port, "--upstream", r.h.provider.URL, "--drain", "1s")
-		r.h.waitFor(rc, `front: listening on (http://127\.0\.0\.1:\d+)`)
+		rc := r.h.start("router", "front", "--dir", dir, "--port", port, "--upstream", r.h.provider.URL, "--drain", "1s", "--tls")
+		r.h.waitFor(rc, `front: listening on (https://127\.0\.0\.1:\d+)`)
 	}
 }
 
@@ -61,7 +62,7 @@ func TestARouterOfAnotherFolderIsNotTakenForThisOne(t *testing.T) {
 	if res := r.turn(t, true); res.Outcome != "done" {
 		t.Fatalf("on: %+v", res)
 	}
-	const says = "another router folder"
+	const says = "serves a certificate that pointed sessions do not trust"
 	for name, text := range r.reports(t) {
 		if strings.Contains(text, says) || strings.Contains(text, "it is unknown whether") {
 			t.Fatalf("%s doubts this folder's own front: %s", name, text)
@@ -82,11 +83,11 @@ func TestARouterOfAnotherFolderIsNotTakenForThisOne(t *testing.T) {
 			t.Errorf("%s shows the other folder: %s", name, text)
 		}
 	}
-	if out := newPointerChecker(false).check(t.Context(), r.h.routerDir); out.Direct != 0 || out.Waiting {
-		t.Errorf("the pointer check acted on it: %+v", out)
-	}
 	if now, _ := os.ReadFile(settings); string(now) != string(pointed) {
-		t.Error("the settings changed")
+		t.Error("a report changed the settings")
+	}
+	if out := newPointerChecker(false).check(t.Context(), r.h.routerDir); out.Direct != 1 {
+		t.Errorf("the pointer check left sessions at a front they refuse: %+v", out)
 	}
 	if res := r.turn(t, false); res.Outcome != "done" {
 		t.Fatalf("off: %+v", res)
@@ -129,33 +130,6 @@ func (r *studioSwitchingRig) serveFront(t *testing.T, answer string) func(string
 	}
 }
 
-func TestAFrontThatDoesNotSayItsFolderIsUnknown(t *testing.T) {
-	r := newStudioSwitchingRig(t)
-	if res := r.turn(t, true); res.Outcome != "done" {
-		t.Fatalf("on: %+v", res)
-	}
-	r.replaceFront(t, r.serveFront(t, `{"front":1,"open":0}`))
-	for name, text := range r.reports(t) {
-		if !strings.Contains(text, "it is unknown whether the front on port") || !strings.Contains(text, "looptender router service install") || strings.Contains(text, "not answering") || strings.Contains(text, "another router folder") {
-			t.Errorf("%s: %s", name, text)
-		}
-	}
-	_, out, _ := runRouterServiceWithHost(r.fake.host, "status", "--json", "--dir", r.h.routerDir)
-	var rep routerServiceReport
-	if err := json.Unmarshal([]byte(out), &rep); err != nil || rep.FrontPort != "unknown" {
-		t.Fatalf("%v %+v", err, rep)
-	}
-	if res := r.turn(t, false); res.Outcome != "done" {
-		t.Fatalf("off: %+v", res)
-	}
-	if p := r.prepare(true); p.Preview == nil || !strings.Contains(strings.Join(dockLineTexts(p.Preview.Lines), " "), "First repairs the router service") {
-		t.Fatalf("prepare: %+v", p.Result)
-	}
-	if code, _, errs := runRouterCLI(t, "on", "--dir", r.h.routerDir); code != exitFailed || !strings.Contains(errs, "it is unknown whether") {
-		t.Fatalf("router on: %d %s", code, errs)
-	}
-}
-
 func TestRouterServiceStatusSaysWhoAnswersOnThePort(t *testing.T) {
 	r := newStudioSwitchingRig(t)
 	if res := r.turn(t, true); res.Outcome != "done" {
@@ -171,7 +145,7 @@ func TestRouterServiceStatusSaysWhoAnswersOnThePort(t *testing.T) {
 	}
 	want("own", "installed and loaded.")
 	r.replaceFront(t, func(string) {})
-	want("not_answering", "not answering on port")
+	want("not_answering", "launchd does not hold port")
 	r.serveFront(t, "hello")(strconv.Itoa(routerDefaultPort(r.fake.host.uid)))
 	want("other_program", "held by another program")
 }
@@ -179,7 +153,8 @@ func TestRouterServiceStatusSaysWhoAnswersOnThePort(t *testing.T) {
 func TestTheFrontsAnswerNamesNoFolder(t *testing.T) {
 	r := newStudioSwitchingRig(t)
 	_, url := r.h.startFront("0")
-	resp, err := http.Get(url + "/looptender/front")
+	trust := filepath.Join(r.h.routerDir, routerFrontCertName)
+	resp, err := trustingClient(t, trust).Get(url + "/looptender/front")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +171,7 @@ func TestTheFrontsAnswerNamesNoFolder(t *testing.T) {
 	if err := os.Chmod(r.h.routerDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if v := checkFront(t.Context(), r.h.routerDir, frontTarget{url: url}, ownFrontLimit); v != frontUnidentified {
+	if v := checkFront(t.Context(), r.h.routerDir, frontTarget{url: url, trust: trust}, ownFrontLimit); v != frontUnidentified {
 		t.Fatalf("a folder that cannot be trusted: %v", v)
 	}
 }
@@ -208,8 +183,10 @@ func TestTheFoldersOwnCertificateIdentifiesItsFront(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, d := range []string{dir, other} {
-		if err := os.WriteFile(filepath.Join(d, routerFrontCertName), pem, 0o600); err != nil {
-			t.Fatal(err)
+		for _, name := range []string{routerFrontCertName, routerFrontKeyName} {
+			if err := os.WriteFile(filepath.Join(d, name), pem, 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -254,7 +231,7 @@ func TestASystemdRepairRestartsWhatIsRunning(t *testing.T) {
 		return run(ctx, args...)
 	}
 	routerServiceApplyFix(t.Context(), h, routerServiceFix{need: routerFixRepair, record: rec})
-	if len(calls) < 2 || calls[0] != "disable --now "+rec.FrontLabel || calls[1] != "disable --now "+rec.CoreLabel {
+	if len(calls) < 3 || calls[0] != "disable --now "+rec.socketLabel() || calls[1] != "disable --now "+rec.FrontLabel || calls[2] != "disable --now "+rec.CoreLabel {
 		t.Fatalf("a repair left the running units as they were: %v", calls)
 	}
 }

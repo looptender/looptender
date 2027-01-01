@@ -201,9 +201,22 @@ func commandFinding(ctx context.Context, err error) Finding {
 	return CommandFailed
 }
 
-var client = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
-	return http.ErrUseLastResponse
-}}
+var client = &http.Client{
+	Transport: freshConnections(),
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
+func freshConnections() http.RoundTripper {
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return &http.Transport{Proxy: http.ProxyFromEnvironment, DisableKeepAlives: true}
+	}
+	transport := base.Clone()
+	transport.DisableKeepAlives = true
+	return transport
+}
 
 func get(ctx context.Context, url string) bool {
 	return fetch(ctx, url) == Reached

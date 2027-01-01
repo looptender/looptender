@@ -4,6 +4,63 @@
 
 To name an account first, or for the steps from sign-in to a loop's order in one place, see [Add an account, a subscription or a model](accounts.md#add-an-account-a-subscription-or-a-model).
 
+## See what happens when a limit hits
+
+    looptender limits plan                 # every coordinator, short
+    looptender limits plan --loop NAME     # everything about one of them
+    looptender limits plan --json          # the same record for a program
+
+For each coordinator this says what it runs now and where, its fallbacks step
+by step, whether each step is ready, and the first thing to fix. It reads saved
+records only: it checks nothing with a provider, sends nothing and changes
+nothing. It works the same for BB threads, headless Claude Code and Codex,
+other agents, and a mix of them. `bb` does not need to be installed.
+
+- Only a usage limit the provider reports moves a coordinator, plus any other
+  error class you set. A refusal, a policy block or an account restriction
+  never does.
+- A held, paused or stopped coordinator does not move until a person resumes
+  it. Archived, switched-off and completed loops are counted, not listed; name
+  one with `--loop`.
+- "Same conversation" changes the model in the conversation it is in. A
+  headless step works in a session of its own, starting from a brief.
+- A session Looptender only watches cannot be moved, and the text says so.
+- What it says comes from the rules a check uses. A step is "ready" only when,
+  as far as is known now, it would take over: not when the last new conversation
+  was started less than an hour ago, its account is on hold, nobody approved its
+  spending, or nothing would move at all. Then the text says why: outside its working hours,
+  a person is in the session, a refusal is still open, its account is on hold,
+  its messages or budget are used up, its no-progress limit is reached, or its
+  checks have stopped.
+- It shows what is known now; the check at the limit decides, and the output
+  and its `basis` field say so. Only the check itself can tell these: whether
+  the step answers one more small request just before the move (if not, the next
+  step is tried), whether its repositories changed since the last check, whether
+  another loop is using that conversation, the network, and how busy the
+  computer is.
+- A check has a time budget, `loop.tick_timeout`. When it runs out before a step
+  has answered, the move waits for the next check, and a step whose request was
+  cut short is tried after the others.
+- A step paid by use also needs an agent whose turn can be capped and whose
+  spending can be read. The check finds that out when it starts the turn, and
+  does not use the step otherwise.
+- With no reset time and no step ready, a coordinator does not wait for the
+  reset. It is asked to go on again and then holds for a person. Grok Build
+  never gives one.
+- When [subscription switching](accounts.md) is on for the sign-in it uses,
+  another Claude subscription with room is used first, and the text says so.
+- A step that is what the coordinator already runs, is switched off, or shares
+  a usage limit with it is listed as not used, with the reason.
+- Usage that was not read is "unknown". When several limits are known, the one
+  closest to stopping the coordinator is marked.
+
+`--private` adds project names, step ids, account handles and hold notes to the
+output. The JSON shape is in
+[`limits-plan-v1.schema.json`](schemas/limits-plan-v1.schema.json).
+
+The record shows whether a loop is a coordinator (`role`). That is shown only,
+and never decides what a loop does at a limit.
+
 ## Add a fallback with guided setup
 
 Released in v0.2.0; v0.1.5 does not include this command. For an existing loop:
@@ -446,6 +503,10 @@ The candidate then receives a brief and becomes the active target. If `loop.hand
 
 In v0.2.0, a candidate that passes its exact probe but then rejects the takeover (its adapter cannot be built, its model cannot be applied, or the brief send fails) is skipped for `errors.backoff`, and for the rest of the error episode after `errors.max_reprompts` rejections. Other candidates keep their own counts. See [rejected takeover briefs](operations.md#rejected-takeover-briefs).
 
+### What counts as a usage limit
+
+Unreleased; offline fixtures only. A limit is read only from structured fields: a known limit code, the agent's own rate-limit category, a blocked limit window, or HTTP 429. Some providers also send 429 for a spent budget, so a 429 beside a code looptender does not know counts only with one of the other signs. Without one the error is `unknown`: it gets the ordinary re-prompts, then the loop holds for a person, and it never moves to another route. A 429 with no code, or with one that says nothing about its cause (`unknown`, `api_error`, `server_error`, or Codex's codes for a failed connection and too many failed attempts), still counts. For Claude Code in a BB thread the `rate-limit` category is not always a second sign: when Claude Code names no error, BB takes that category from the 429 itself. So a spent budget reported that way still counts as a limit.
+
 ## Switch in place on the same thread
 
 **Since v0.5.0; offline fixtures with a fake `bb` only, nothing live.** BB 0.38.0 and later can change a thread's model and reasoning level in place: `bb thread update <id> --model <m> --reasoning-level <l>` is sticky and applies from the thread's next turn, within the thread's own provider, and `bb thread show <id> --json` reports what the next turn will use under `executionOptions`. A BB loop therefore has two ways to move to another route BB can run:
@@ -522,7 +583,7 @@ This is the only case in which looptender creates a conversation. It is opt-in p
 - the project and environment of the conversation being continued, read with `bb thread show` (or `bb.project` and `bb.environment` when you set them; they are required when the loop is leaving a target that is not a BB thread);
 - the candidate's `provider`, `model` and `reasoning`;
 - an explicit `--permission-mode` (see below), so the new thread never takes a project default;
-- the title `keepgoing: <loop name> (continued, <token>)`, so you can tell looptender started it; v0.4.0 prefixes a useful source title when available, as described in [successor thread titles](operations.md#bb-successor-thread-titles);
+- the loop's shown name, a coordinator's with the provider the loop moves to, then ` · continued <token>`, for example `Example Notes · Coordinator (Claude Code) · continued 0a1b2c3d` (through v0.6.0: `keepgoing: <loop ID> (continued, <token>)`, after the source title when there was one). See [successor thread titles](operations.md#bb-successor-thread-titles);
 - the handoff brief as the first prompt, on stdin, followed by the line `Continue from @thread:<id>.` naming the earlier conversation, and a fixed paragraph on loop ownership (see below).
 
 The new thread then becomes the active target and is supervised like any other. Each handoff to such a candidate creates a fresh thread; an earlier one is left where it is.
