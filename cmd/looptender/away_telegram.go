@@ -135,7 +135,7 @@ func telegramAfkRun(ctx context.Context, s telegramAfkStart) string {
 	var refusedPresence *awayPresenceRefused
 	switch {
 	case errors.As(err, &refusedPresence):
-		return "Refused: no channel is set up to tell you that away mode started. Nothing changed."
+		return strings.TrimSpace("Refused: no channel is set up to tell you that away mode started. Nothing changed. " + awayUnusedCount(len(s.plan.unused)))
 	case errors.Is(err, errAwayChangedMeanwhile):
 		return "Refused: away mode changed while this was being checked. Send /afk again. Nothing changed."
 	case err != nil && res.record == nil:
@@ -145,7 +145,7 @@ func telegramAfkRun(ctx context.Context, s telegramAfkStart) string {
 	case res.unseen:
 		return "Away mode ended at once: no channel accepted the start notice."
 	}
-	return telegramAwayText(*res.record, s.cur, res.extended, s.loops)
+	return strings.TrimSpace(telegramAwayText(*res.record, s.cur, res.extended, s.loops) + "\n" + awayUnusedCount(len(s.plan.unused)))
 }
 
 func telegramAwayReason(err error) string {

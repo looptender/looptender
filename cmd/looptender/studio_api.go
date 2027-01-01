@@ -548,7 +548,7 @@ func studioNeedNote(need *studioNeed, n dockNeed, identifiers bool) {
 func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out := studioSnapshot{SchemaVersion: studioSchemaVersion, ReadAt: r.ReadAt, Complete: r.Complete, Build: build,
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}, LaneDisk: r.LaneDisk}
-	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth, r.accountUpdating, r.claudeLauncher, r.ReadAt, r.accountLogins, r.accountSignInChecks)
+	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth, r.accountUpdating, r.accountLaunchers, r.ReadAt, r.accountLogins, r.accountSignInChecks)
 	out.Accounts.ConnectProviders = panelConnectProvidersFor(runtime.GOOS, runtime.GOARCH)
 	out.Accounts.Switching = r.routerSwitching
 	out.Accounts.Holds, out.Accounts.HoldsUnread = r.accountHolds, r.accountHoldsUnread
@@ -703,7 +703,7 @@ func studioLoopRouteCan(l dockLoop) []string {
 	return nil
 }
 
-func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRouteOrder bool, reserves map[string]int, canReauth map[string]bool, updating map[string]dockAccountUpdating, launcher dockClaudeLauncher, now time.Time, logins map[string]*accounts.LoginView, checks map[string]*studioSignInCheck) studioAccounts {
+func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRouteOrder bool, reserves map[string]int, canReauth map[string]bool, updating map[string]dockAccountUpdating, launchers map[string]dockLauncher, now time.Time, logins map[string]*accounts.LoginView, checks map[string]*studioSignInCheck) studioAccounts {
 	out := studioAccounts{State: "unavailable", DefaultRouteOrder: defaultRouteOrder, Items: []studioAccount{}}
 	if uses == nil {
 		return out
@@ -754,7 +754,7 @@ func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRoute
 			row.Warning = a.Warning.Text
 		}
 		row.Windows = studioWindowsOf(a.Windows, a.QuotaState == "reported")
-		row.Updates = studioAccountUpdatesFor(a, updating, canReauth, launcher)
+		row.Updates = studioAccountUpdatesFor(a, updating, canReauth, launchers)
 		row.Stale = studioReadingStale(a.ReadAt, row.Updates, now)
 		row.Login = logins[a.Handle]
 		row.SignInCheck = checks[a.Handle]
@@ -1053,6 +1053,12 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 			changes = h.changes
 		}
 		changes.serveStudioScheduleAddOptions(w, r, session)
+	case rest == studioLimitsSetupPath:
+		var changes *panelChanges
+		if h != nil {
+			changes = h.changes
+		}
+		changes.serveLimitsSetupRead(w, r, session)
 	case rest == studioLimitsPlanPath:
 		s.serveLimitsPlan(w, r, true)
 	case rest == studioRoutesPath:

@@ -154,6 +154,9 @@ func (c *panelChanges) studioMoveToLoad(key string) (studioMoveToLoop, string) {
 		return l, "This loop's configuration cannot be read. Nothing was asked."
 	}
 	l.cfg = cfg
+	if record, changed := configChanged(cfg); changed {
+		return l, record.note() + " Nothing was asked."
+	}
 	if cfg.Loop.Adapter != "bb" || cfg.Loop.BB == nil {
 		return l, "Moving to another provider in BB needs a loop whose first route is a BB thread. Nothing was asked."
 	}

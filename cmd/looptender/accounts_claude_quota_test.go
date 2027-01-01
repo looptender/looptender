@@ -638,7 +638,7 @@ func TestClaudeModelWeekAccountRoom(t *testing.T) {
 	}
 	t.Run("Studio", func(t *testing.T) {
 		updating := map[string]dockAccountUpdating{uses[0].Handle: {updating: &accounts.UsageUpdating{State: "enabled"}}}
-		rows := studioAccountsOf(uses, nil, false, nil, nil, updating, dockClaudeLauncher{}, now, nil, nil)
+		rows := studioAccountsOf(uses, nil, false, nil, nil, updating, nil, now, nil, nil)
 		acct := rows.Items[0]
 		if len(acct.Windows) != 2 || acct.Windows[0].Name != "Fable week" || acct.Windows[0].Kind != "other" || studioAccountRoom(acct, now) != studioRoomModel {
 			t.Errorf("room %v, windows %+v", studioAccountRoom(acct, now), acct.Windows)

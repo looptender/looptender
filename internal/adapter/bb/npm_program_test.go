@@ -37,7 +37,7 @@ func TestBBAsAnNpmProgram(t *testing.T) {
 	if _, err := a.Spawn(context.Background(), request); !errors.Is(err, ErrSpawnNotStarted) {
 		t.Errorf("spawn with a line break in its title: %v, want not started", err)
 	}
-	if err := a.SetModel(context.Background(), "one\ntwo"); !errors.As(err, new(adapter.ErrNotStarted)) {
+	if err := a.SetModel(context.Background(), "one\ntwo", ""); !errors.As(err, new(adapter.ErrNotStarted)) {
 		t.Errorf("a line break in a model: %v, want not started", err)
 	}
 	if n := len(program.Calls(t)); n != 1 {

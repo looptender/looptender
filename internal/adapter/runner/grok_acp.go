@@ -339,11 +339,13 @@ func ExchangeGrokACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, 
 			return fail("protocol")
 		}
 		if len(outgoing) > 0 {
-			if !g.inner.out.NeedsUser {
-				return fail("protocol")
-			}
-			if stage := save(AntigravityACPCheckpoint{SessionID: g.inner.out.SessionID, NeedsUser: true}); stage != "" {
-				return fail(stage)
+			if !g.inner.takeCustomReply() {
+				if !g.inner.out.NeedsUser {
+					return fail("protocol")
+				}
+				if stage := save(AntigravityACPCheckpoint{SessionID: g.inner.out.SessionID, NeedsUser: true}); stage != "" {
+					return fail(stage)
+				}
 			}
 			for _, reply := range outgoing {
 				if stage := write(reply); stage != "" {

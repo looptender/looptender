@@ -151,6 +151,14 @@ extension Contract {
         throw ClientFailure.invalidResponse
     }
 
+    public static func unfinishedTitle(_ result: ChangeResult) -> String {
+        switch result.outcome {
+        case "partial": return "The stop is saved, but not everything is stopped yet"
+        case "uncertain": return "looptender could not confirm the change"
+        default: return "Nothing was changed"
+        }
+    }
+
     public static func applied(_ data: Data) throws -> ChangeResult {
         let r = try reply(data)
         guard let res = r.result, r.preview == nil, validResult(res) else { throw ClientFailure.invalidResponse }

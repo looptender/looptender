@@ -36,7 +36,7 @@ func (t *tick) reportLongLimitWait(target string, obs decide.Observation) {
 	}
 	kind := t.incidentLimitWait
 	if t.res.Action != string(decide.None) || kind == "" {
-		if limitWaitEnded(target, t.res.Target, obs, t.now) {
+		if t.st.StepWait == nil && limitWaitEnded(target, t.res.Target, obs, t.now) {
 			t.st.LimitWaitReport = nil
 		}
 		return
@@ -46,15 +46,23 @@ func (t *tick) reportLongLimitWait(target string, obs decide.Observation) {
 	}
 	threshold := t.loop.Errors.ReportWaitAfter.Duration
 	resetIn := obs.ResetsAt.Sub(t.now)
-	if threshold <= 0 || obs.ResetsAt.IsZero() || resetIn <= threshold {
+	since := time.Time{}
+	if w := t.st.StepWait; t.stepWait && w != nil {
+		since = w.Since
+	}
+	if threshold <= 0 || since.IsZero() && (obs.ResetsAt.IsZero() || resetIn <= threshold) || !since.IsZero() && t.now.Sub(since) < threshold {
 		return
 	}
 	subscribed := t.loop.Report.ReportsEvent(limitWaitEvent)
-	reports := 0
+	reports, movedFrom := 0, time.Time{}
 	if prev := t.st.LimitWaitReport; prev != nil && prev.Target == target {
-		reports = prev.Reports
+		reports, movedFrom = prev.Reports, prev.ResetsAt
 		if prev.Outcome == state.LimitWaitNotSubscribed {
 			if !subscribed {
+				return
+			}
+		} else if !since.IsZero() {
+			if prev.Reports >= limitWaitMaxReports || prev.Since.Equal(since) {
 				return
 			}
 		} else {
@@ -72,7 +80,11 @@ func (t *tick) reportLongLimitWait(target string, obs decide.Observation) {
 	case decide.WaitRefusalUnrecovered:
 		reason, cause = "a refusal on this route is unrecovered, so the work is not moved", kind
 	}
-	rec := &state.LimitWaitReport{Target: target, ResetsAt: obs.ResetsAt.UTC(), DetectedAt: t.now, Outcome: state.LimitWaitNotSubscribed, Reason: string(cause), Reports: reports, ReportSection: "present"}
+	resetsAt := obs.ResetsAt.UTC()
+	if !since.IsZero() {
+		resetsAt = time.Time{}
+	}
+	rec := &state.LimitWaitReport{Target: target, ResetsAt: resetsAt, DetectedAt: t.now, Since: since, Outcome: state.LimitWaitNotSubscribed, Reason: string(cause), Reports: reports, ReportSection: "present"}
 	if t.loop.Report == nil {
 		rec.ReportSection = "none"
 	}
@@ -98,7 +110,13 @@ func (t *tick) reportLongLimitWait(target string, obs decide.Observation) {
 	t.st.LimitWaitReport = rec
 	text := fmt.Sprintf("%s: %s is waiting on a provider limit that resets in about %s, and no handoff is possible (%s). keepgoing keeps checking and continues when the limit lifts; a person may want to retarget or review failover.",
 		t.loop.Name, target, resetIn.Round(time.Minute), reason)
-	if rec.Reports > 1 {
+	data := map[string]any{"target": target, "resetsAt": rec.ResetsAt, "reason": string(cause), "reportWaitAfter": threshold.String(), "report": rec.Reports}
+	if !since.IsZero() {
+		text = fmt.Sprintf("%s: %s has been waiting on a provider limit for about %s, the provider reported no reset time, and no other route can take over yet. keepgoing keeps checking the routes and tries this one again from time to time; a person may want to add a route or review failover.",
+			t.loop.Name, target, t.now.Sub(since).Round(time.Minute))
+		data["waitingSince"] = since.UTC()
+		delete(data, "resetsAt")
+	} else if rec.Reports > 1 && !movedFrom.IsZero() {
 		text += " The reported reset has moved later since the last report for this wait."
 	}
 	ctx, cancel, ok := t.reportContext(limitWaitEvent, text)
@@ -107,7 +125,7 @@ func (t *tick) reportLongLimitWait(target string, obs decide.Observation) {
 	}
 	defer cancel()
 	err = t.opts.Reporter.Report(ctx, report.Event{Type: limitWaitEvent, Loop: t.loop.Name, Text: text, At: t.now,
-		Data: map[string]any{"target": target, "resetsAt": rec.ResetsAt, "reason": string(cause), "reportWaitAfter": threshold.String(), "report": rec.Reports}})
+		Data: data})
 	if err != nil {
 		rec.Outcome = state.LimitWaitFailed
 		t.warn("report %s: %v", limitWaitEvent, err)

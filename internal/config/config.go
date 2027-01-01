@@ -45,6 +45,7 @@ type Config struct {
 	TimingStepsUnavailable string      `yaml:"-"`
 	routesSource           sourceSnapshot
 	source                 sourceSnapshot
+	notLoaded              bool
 	readAt                 time.Time
 }
 

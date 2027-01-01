@@ -139,20 +139,20 @@ func accountQuotaRefreshInternal(ctx context.Context, dir, id string, expected *
 	}
 	a := accounts.QuotaAttempt{}
 	executionEnv := accountQuotaExecutionEnvironment(s.Entry, env)
+	cli := accounts.ProgramPath(s.Entry)
+	if s.Program != "" {
+		cli = s.Program
+	}
 	var trace *quotaReceiptTrace
 	if capture && s.Entry.Provider == "codex" {
 		trace = newQuotaReceiptTrace(clock)
-		trace.expected = &quotaReceiptExecution{cli: s.Entry.CLI, workdir: s.Entry.Workdir, environment: append([]string(nil), executionEnv...)}
+		trace.expected = &quotaReceiptExecution{cli: cli, workdir: s.Entry.Workdir, environment: append([]string(nil), executionEnv...)}
 	}
 	if !accounts.QuotaReadable(s.Entry.Provider) {
 		a.Reason = "unsupported_provider"
 	} else {
 		c, cancel := context.WithTimeout(ctx, 15*time.Second)
 		c = context.WithValue(c, quotaReceiptContextKey{}, trace)
-		cli := s.Entry.CLI
-		if s.Program != "" {
-			cli = s.Program
-		}
 		raw, err := run(c, s.Entry.Provider, cli, executionEnv, s.Entry.Workdir)
 		cancel()
 		switch s.Entry.Provider {
