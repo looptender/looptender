@@ -116,6 +116,7 @@ func (f File) WithRecentLimits(dir string, resolve Resolver, now time.Time) File
 		if l.Limit != nil || l.State != Running && (l.State != Errored || l.ErrorClass != string(decide.ErrRateLimit)) {
 			continue
 		}
+		l.MoveLogin = l.loginForLimits(dir)
 		a, ok := resolve(l.Route)
 		var model string
 		if ok && a.Adapter == l.Adapter && l.MoveLogin != "" && MoveLogin(a) == l.MoveLogin {
@@ -142,6 +143,7 @@ func (f File) WithRecentLimits(dir string, resolve Resolver, now time.Time) File
 		if spec, ok := runner.SpecFor(l.Adapter); ok {
 			limit.ResetsAt = spec.Read(st).ResetsAt
 		}
+		f.Lanes[i].MoveLogin = l.MoveLogin
 		f.Lanes[i].Limit = limit
 		if l.SettledAt == nil {
 			f.Lanes[i].SettledAt = &now

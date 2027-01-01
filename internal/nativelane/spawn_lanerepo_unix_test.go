@@ -143,7 +143,7 @@ func TestACodexLaneWithGitGetsItsOwnRepositoryAndProfile(t *testing.T) {
 		t.Fatalf("lane agent %+v", c)
 	}
 	rec, _, err := Load(state)
-	if err != nil || rec.Version != VersionWithMoves || lane.MoveSettings != "" || lane.MoveLogin == "" || rec.Lanes[0].ProfileNonce != lane.ProfileNonce {
+	if err != nil || rec.Version != VersionWithLaneGit || lane.MoveSettings != "" || lane.MoveLogin != "" || rec.Lanes[0].ProfileNonce != lane.ProfileNonce {
 		t.Fatalf("record %+v %v", rec, err)
 	}
 	sp, reason := readSpawnFacts(state, "docs")

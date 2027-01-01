@@ -11,6 +11,7 @@ import (
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/textfile"
 )
 
 func routeEnvironment(a config.Agent) map[string]string {
@@ -62,6 +63,30 @@ func loginOf(a config.Agent, getenv func(string) string) string {
 }
 
 func MoveLogin(a config.Agent) string { return loginOf(a, os.Getenv) }
+
+const spawnLoginName = "spawn-login.sha256"
+
+func (l Lane) loginEvidence(login string) string {
+	return login + "\n" + digestSettings([]any{l.Loop, l.ID, l.Route, l.Adapter, l.SpawnedAt.UTC(), login})
+}
+
+func (l Lane) loginForLimits(dir string) string {
+	if l.MoveLogin != "" {
+		return l.MoveLogin
+	}
+	raw, _, err := textfile.ReadRegularNoFollow(filepath.Join(LaneDir(dir, l.ID), spawnLoginName), 4*sha256.Size+1)
+	if err != nil {
+		return ""
+	}
+	login, _, ok := strings.Cut(string(raw), "\n")
+	if !ok || len(login) != 2*sha256.Size || string(raw) != l.loginEvidence(login) {
+		return ""
+	}
+	if _, err := hex.DecodeString(login); err != nil {
+		return ""
+	}
+	return login
+}
 
 func digestSettings(v any) string {
 	b, err := json.Marshal(v)

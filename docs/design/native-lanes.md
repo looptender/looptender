@@ -109,8 +109,11 @@ requires the separate rule below. A login change alone holds. A lane with its ow
 Version 4 of `native-lanes/lanes.json` adds five optional fields.
 
 - `moveLogin` identifies the provider and login folder for comparing limits.
-  Each new lane saves this identity even when moves are off. A different
-  login on the route prevents a live lookup. Evidence from the original
+  With no move rule, the digest is kept in `spawn-login.sha256` beside
+  the prompt, bound to the loop, lane, route, adapter and spawn time.
+  If a later check collects a limit, it copies the identity into the
+  record with the limit. A different login on the route prevents a live
+  lookup. Evidence from the original
   turn still counts against the original login. Without a saved login it
   counts against every login of the lane's provider. Identity alone never
   permits a move.

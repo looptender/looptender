@@ -13,6 +13,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -153,12 +154,12 @@ func (f *File) prepareMove(dir string, i int, pending PendingMove) error {
 		}
 		return nil
 	}
-	if info, err := os.Lstat(HandoffPath(dir, l.ID)); err == nil {
+	if info, err := snapshot.Lstat(HandoffPath(dir, l.ID)); err == nil {
 		if !info.Mode().IsRegular() {
 			return ErrMoveHeld
 		}
 		name := archiveName(len(l.Moves))
-		if prior, err := os.Lstat(filepath.Join(OutDir(dir, l.ID), name)); !errors.Is(err, fs.ErrNotExist) && (err != nil || !os.SameFile(info, prior)) {
+		if prior, err := snapshot.Lstat(filepath.Join(OutDir(dir, l.ID), name)); !errors.Is(err, fs.ErrNotExist) && (err != nil || !os.SameFile(info, prior)) {
 			return ErrMoveHeld
 		}
 		limited := *l.Limit

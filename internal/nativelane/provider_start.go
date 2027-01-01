@@ -13,6 +13,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 type ProviderStart func(context.Context, config.Agent, string, string, func() bool) error
@@ -39,11 +40,11 @@ func (l Lane) providerFolders(dir string) (os.FileInfo, os.FileInfo, bool) {
 			return nil, nil, false
 		}
 	}
-	work, err := os.Lstat(l.Worktree)
+	work, err := snapshot.Lstat(l.Worktree)
 	if err != nil || !work.IsDir() {
 		return nil, nil, false
 	}
-	out, err := os.Lstat(OutDir(dir, l.ID))
+	out, err := snapshot.Lstat(OutDir(dir, l.ID))
 	return work, out, err == nil && out.IsDir()
 }
 

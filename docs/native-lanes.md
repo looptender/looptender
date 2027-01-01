@@ -1077,9 +1077,15 @@ home folder. A provider endpoint in the loop or route environment always
 rules out a move. The router writes its address in the tool's settings
 file, which does not by itself trigger this rule.
 
-Each new lane records the provider and a digest of the login folder,
-even with moves off. This identifies whose limit applies and grants no
-permission to move. The record stores no key or token or digest of either.
+With no move rule enabled, an ordinary new lane keeps the version 2
+record that v0.6.0 reads. Lane Git keeps version 3. Enabling a rule
+later does not let those lanes move.
+
+Each new lane saves a digest of the provider and login folder. With moves
+off it stays in a separate file beside the prompt, so an older build can
+still read the lane record. If moves are enabled later, a check can use
+that digest to tell whose limit applies. It grants no permission to move.
+Neither file stores a key or token or a digest of either.
 A limit with no saved login counts for every login of the saved provider.
 Older builds refuse the [version 4 lane
 record](design/native-lanes.md#reserving-a-move-at-a-usage-limit).

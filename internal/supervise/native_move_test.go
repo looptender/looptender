@@ -677,8 +677,8 @@ func TestNativeLaneLimitStaysWithLoginBeforeOptIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l.MoveSettings != "" || l.MoveLogin != nativelane.MoveLogin(left) {
-		t.Error("expected identity alone at spawn")
+	if l.MoveSettings != "" || l.MoveLogin != "" {
+		t.Error("unexpected move fields before opt-in")
 	}
 	addNativeWindow(t, dir, l.ID)
 	x := tick{now: now, fb: &config.Fallbacks{Candidates: []config.Candidate{{ID: "other", Lanes: config.LanesSame, Agent: left}}}}
@@ -688,6 +688,9 @@ func TestNativeLaneLimitStaysWithLoginBeforeOptIn(t *testing.T) {
 	f, _, err := nativelane.Load(dir)
 	if err != nil || len(f.Lanes) != 1 {
 		t.Fatal(err)
+	}
+	if f.Lanes[0].MoveLogin != nativelane.MoveLogin(left) || f.Lanes[0].MoveSettings != "" || f.CanMove(f.Lanes[0], now, 0) {
+		t.Fatal("expected only the original login when collecting the limit")
 	}
 	if _, ok := x.limitedLaneModels(f, nil); !ok {
 		t.Error("new login held")

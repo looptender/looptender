@@ -560,7 +560,11 @@ func TestOnlyAnEnabledMoveStepChangesTheSpawnRecord(t *testing.T) {
 		disabled      bool
 		want          int
 	}{
-		{"default", "", false, 4}, {"off", config.LanesStay, false, 4}, {"disabled", config.LanesSame, true, 4}, {"enabled", config.LanesSame, false, 4},
+		{"default", "", false, VersionWithProvider},
+		{"off", config.LanesStay, false, VersionWithProvider},
+		{"disabled", config.LanesSame, true, VersionWithProvider},
+		{"enabled", config.LanesSame, false, VersionWithMoves},
+		{"evidence only", config.LanesSame, false, VersionWithMoves},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -569,10 +573,14 @@ func TestOnlyAnEnabledMoveStepChangesTheSpawnRecord(t *testing.T) {
 			}
 			r := spawnRequest(t, dir, "docs")
 			r.MoveRoutes = &config.Fallbacks{Candidates: []config.Candidate{{ID: "small", Lanes: tc.setting, Disabled: tc.disabled, Agent: config.Agent{Adapter: "claude", Claude: &config.Claude{Model: "small"}}}}}
+			if tc.name == "evidence only" {
+				r.Agent.Claude.Env["ANTHROPIC_BASE_URL"] = "https://example.com"
+			}
 			d := (&fakeSpawn{}).deps(time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC))
+			home := t.TempDir()
 			d.Getenv = func(name string) string {
 				if name == homeVariable() {
-					return t.TempDir()
+					return home
 				}
 				return ""
 			}
@@ -580,8 +588,26 @@ func TestOnlyAnEnabledMoveStepChangesTheSpawnRecord(t *testing.T) {
 				t.Fatal(err)
 			}
 			f, _, err := Load(dir)
-			if err != nil || f.Version != tc.want || f.Lanes[0].MoveLogin == "" || (f.Lanes[0].MoveSettings != "") != (tc.name == "enabled") {
+			if err != nil || f.Version != tc.want || (f.Lanes[0].MoveLogin != "") != (tc.want == VersionWithMoves) || (f.Lanes[0].MoveSettings != "") != (tc.name == "enabled") {
 				t.Fatalf("record %+v %v", f, err)
+			}
+			l := f.Lanes[0]
+			if login := l.loginForLimits(dir); login == "" || login != loginOf(r.Agent, d.Getenv) {
+				t.Fatal("lost the login for comparing limits")
+			}
+			if tc.want == VersionWithProvider {
+				other := l
+				other.SpawnedAt = l.SpawnedAt.Add(time.Minute)
+				if other.loginForLimits(dir) != "" {
+					t.Fatal("used another spawn's login")
+				}
+				path := filepath.Join(LaneDir(dir, l.ID), spawnLoginName)
+				if err := os.WriteFile(path, []byte("incomplete"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if l.loginForLimits(dir) != "" {
+					t.Fatal("used an unreadable login")
+				}
 			}
 		})
 	}

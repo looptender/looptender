@@ -248,21 +248,24 @@ func SettleWithLimitEvidence(ctx context.Context, stateDir string, resolve Resol
 		return Summary{Exists: exists}, err
 	}
 	type read struct {
-		moves                          int
-		limit                          *Limit
-		state, outcome, class, session string
-		at                             time.Time
+		moves                                 int
+		limit                                 *Limit
+		state, outcome, class, session, login string
+		at                                    time.Time
 	}
 	reads := map[string]read{}
 	for _, l := range f.Lanes {
 		if l.State != Running {
 			continue
 		}
+		if collect {
+			l.MoveLogin = l.loginForLimits(stateDir)
+		}
 		turn := inspectTurn(ctx, stateDir, l, resolve, collect || l.MoveSettings != "")
 		state, outcome, class := Classify(turn, readHandoff(stateDir, l.ID))
 		if state != Running {
 			session, _ := runner.Dir(l.currentTurn(stateDir)).InspectSession()
-			reads[l.ID] = read{len(l.Moves), turn.Limit, state, outcome, class, session, SettledTime(turn.EndedAt, l.lastStart(), now)}
+			reads[l.ID] = read{len(l.Moves), turn.Limit, state, outcome, class, session, l.MoveLogin, SettledTime(turn.EndedAt, l.lastStart(), now)}
 		}
 	}
 	apply := func(f *File) bool {
@@ -275,6 +278,7 @@ func SettleWithLimitEvidence(ctx context.Context, stateDir string, resolve Resol
 			at := r.at
 			if r.limit != nil && (f.Lanes[i].MoveSettings == "" || f.Lanes[i].ProviderChange() != nil) {
 				r.limit.Final = true
+				f.Lanes[i].MoveLogin = r.login
 			}
 			f.Lanes[i].Limit = r.limit
 			f.Lanes[i].State, f.Lanes[i].Outcome, f.Lanes[i].ErrorClass, f.Lanes[i].SettledAt = r.state, r.outcome, r.class, &at
