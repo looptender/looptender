@@ -40,7 +40,8 @@ anything to that session.
 
 1. **Find the session's id.** In that Claude Code session, type
    `! echo $CLAUDE_CODE_SESSION_ID`. The session is `claude-code:` followed by
-   the id it prints. For another agent, take `session.id` from
+   the id it prints. In an editor's chat panel, which has no `!` shortcut, see
+   [a chat in VS Code](#a-chat-in-vs-code). For another agent, take `session.id` from
    `sessionpipe tail --tier 0 --json` while the session runs (the text form of
    `tail` shows only the id's first characters).
 2. **Set up the loop.** At a terminal:
@@ -106,6 +107,38 @@ anything to that session.
 
 To undo it, remove the sink with `sessionpipe sink remove looptender` and
 delete the setup directory.
+
+<a id="a-chat-in-vs-code"></a>
+
+### A chat in VS Code
+
+The Claude Code and Codex extensions for VS Code and Cursor run the same hooks
+as their command line programs, so a loop can observe a chat in the editor. The
+steps are the five above, with these differences:
+
+- **The session's id.** The Claude Code panel has no `!` shortcut. Ask in the
+  chat instead: "Run `echo $CLAUDE_CODE_SESSION_ID` and show me the result." For
+  Codex, take `session.id` from `sessionpipe tail --tier 0 --json`.
+- **Codex: trust the hooks first.** Codex runs them only once a person has. Run
+  `codex` in a terminal and type `/hooks`, then start a new chat in the editor.
+  Until then only turn ends arrive, and the loop reads between turns even while
+  Codex works or waits for you.
+- **Closing the chat may end the session.** When the extension's program ends,
+  the session ends and the loop is held for you. Open the same chat again, send
+  it a message, then resume the loop.
+- **Studio inside VS Code.** Run `looptender studio --no-open` in VS Code's
+  terminal and select the address it prints within 30 seconds. VS Code opens
+  such links in [its own browser](https://code.visualstudio.com/docs/debugtest/integrated-browser)
+  unless you changed that.
+- **Chats VS Code runs itself** (Copilot, and its built-in Claude and Codex) are
+  not covered here.
+
+**What was checked, on 2027-01-01.** The programs inside the two extensions
+(Claude Code 2.1.353, Codex 26.1215.41732), run on macOS in a scratch home with a
+stand-in model and sessionpipe 0.22.1. Claude Code's start, turns, wait for a
+permission and end were read correctly by a v0.6.0 loop. Codex's start, turns
+and end reached sessionpipe; its wait for a permission was not tried. Nobody has
+yet checked this, or Studio, inside a running editor.
 
 <a id="watching-it-from-a-terminal"></a>
 

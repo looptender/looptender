@@ -1,0 +1,1 @@
+- The Sessionpipe guide now says how to observe a Claude Code or Codex chat that runs in VS Code or Cursor: how to find the session's id without the `!` shortcut, that Codex's hooks must be trusted first, what closing the chat does, and how to open Studio inside VS Code. Checked with the extensions' own programs in a scratch home, not inside a running editor.
