@@ -15,6 +15,12 @@ type serviceFinding struct {
 
 const serviceOverdueGrace = time.Minute
 
+const serviceMemoryKillWarning = "An earlier version wrote this unit. When the machine runs out of memory and the kernel ends one of the agent's programs, systemd stops the supervisor too."
+
+func serviceUpdateCommand(p servicePlan) string {
+	return "looptender service install -c " + shellQuote(p.Config)
+}
+
 func assessServiceHealth(r serviceReport) serviceHealth {
 	h := serviceHealth{Status: "ok", Findings: []serviceFinding{}}
 	add := func(code, status, message, fix string) {
@@ -31,6 +37,9 @@ func assessServiceHealth(r serviceReport) serviceHealth {
 		add("record_missing", "warning", "No managed recovery record exists for this service identity.", "Inspect the exact service manually; keepgoing cannot safely manage an unrecorded service.")
 	} else if r.Recorded && !r.DefinitionPresent {
 		add("definition_missing", "warning", "The recorded service definition is missing; installation or removal may be incomplete.", "Inspect the private recovery record and retry service remove if finishing cleanup is intended.")
+	}
+	if r.earlierDefinition {
+		add("unit_memory_policy", "warning", serviceMemoryKillWarning, r.updateCommand)
 	}
 	switch r.Registration {
 	case "absent":
