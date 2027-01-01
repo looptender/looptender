@@ -131,8 +131,8 @@ func TestWakeCacheCountsOnlyAcceptedIdleWakes(t *testing.T) {
 
 func TestWakeCacheRelabelsFromTheWakesOwnTurn(t *testing.T) {
 	n := func(v int64) *int64 { return &v }
-	warm := adapter.TurnUsage{ID: "turn-b", Input: n(100000), CachedInput: n(99000)}
-	cold := adapter.TurnUsage{ID: "turn-b", Input: n(100000), CachedInput: n(1000)}
+	warm := adapter.TurnUsage{ID: "turn-b", Input: n(1000), CachedInput: n(99000)}
+	cold := adapter.TurnUsage{ID: "turn-b", Input: n(99000), CachedInput: n(1000)}
 	newTick := func(t *testing.T) (*tick, *fakeAdapter) {
 		w := newWorld(t, true, false)
 		p := w.primary(decide.Observation{State: decide.Idle})
