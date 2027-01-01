@@ -72,6 +72,7 @@ type initSessionpipeReport struct {
 	StateDir      string           `json:"stateDir"`
 	SinkCommand   string           `json:"sinkCommand"`
 	Next          []string         `json:"next"`
+	ChatText      string           `json:"chatText"`
 	Limitations   []string         `json:"limitations"`
 	IdleSpacing   initIdleSpacing  `json:"idleSpacing"`
 }
@@ -301,6 +302,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 			Session: session, SessionFrom: found.variable, EventsFile: eventsFile, ConfigPath: cfgPath, StateDir: cfg.Loop.StateDir, SinkCommand: sink,
 			IdleSpacing: observedIdleSpacing(),
 			Next:        []string{sink, doctorCmd, startCmd},
+			ChatText:    chatText(cfg, currentShell(lookPath), cfgPath),
 			Limitations: []string{sessionpipeObservedNotice, "Setup runs no sessionpipe command and changes nothing in sessionpipe; the sink is yours to add.", "Error classes and usage limits are not read: sessionpipe sends them only above tier 0. A second, separate tier-1 file sink and sessionpipe.limits_file opt in; see docs/sessionpipe.md."}}
 		if o.memory != nil {
 			r.Limitations = append(r.Limitations, initMemoryPeriodicNotice)
@@ -328,7 +330,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	}
 	sh := currentShell(lookPath)
 	if chat {
-		printChatShellSteps(e.stdout, sh, cfgPath, sink)
+		printChatShellSteps(e.stdout, sh, cfg, cfgPath, sink)
 		return exitOK
 	}
 	result := sinkLeftToPerson
@@ -359,5 +361,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 			sh.command(cfgPath, "enable"), sh.command(cfgPath, "service", "install"))
 	}
 	printInitStep(e.stdout, "To see what the session is doing, from any terminal:", sh.command(cfgPath, "status"))
+	printLanesAreOff(e.stdout, cfg, sh, cfgPath)
+	printChatText(e.stdout, chatPasteHeading, cfg, sh, cfgPath)
 	return exitOK
 }

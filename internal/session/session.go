@@ -152,6 +152,13 @@ func Of(a config.Agent) (Identity, bool) {
 	return Identity{}, false
 }
 
+func Observed(a config.Agent) (Identity, bool) {
+	if a.Adapter != config.SessionpipeAdapter || a.Sessionpipe == nil || a.Sessionpipe.Session == "" {
+		return Identity{}, false
+	}
+	return Identity{Kind: config.SessionpipeAdapter, ID: a.Sessionpipe.Session}, true
+}
+
 func Workdir(a config.Agent) string {
 	var dir string
 	switch {
@@ -192,6 +199,8 @@ func (i Identity) Describe() string {
 		return "BB thread " + i.ID
 	case "process":
 		return "the process session this loop's resume command continues"
+	case config.SessionpipeAdapter:
+		return "the observed session " + i.ID
 	}
 	return i.Kind + " session in " + i.ID
 }

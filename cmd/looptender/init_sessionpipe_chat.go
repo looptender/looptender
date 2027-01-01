@@ -52,7 +52,13 @@ func chatShellSession() (chatSession, error) {
 		}
 		return found[0], nil
 	}
-	return chatSession{}, fmt.Errorf("this shell names two sessions, in %s and %s, and setup does not choose between them; give the one to observe with --session", found[0].variable, found[1].variable)
+	return chatSession{}, &severalSessionsError{first: found[0].variable, second: found[1].variable}
+}
+
+type severalSessionsError struct{ first, second string }
+
+func (e *severalSessionsError) Error() string {
+	return fmt.Sprintf("this shell names two sessions, in %s and %s, and setup does not choose between them; give the one to observe with --session", e.first, e.second)
 }
 
 var chatInputIsTerminal = func(r io.Reader) bool {
@@ -81,7 +87,7 @@ func (c chatSession) origin() string {
 	return "from " + c.variable + ", which " + c.program + " sets in this shell"
 }
 
-func printChatShellSteps(w io.Writer, sh initShell, cfgPath, sink string) {
+func printChatShellSteps(w io.Writer, sh initShell, cfg *config.Config, cfgPath, sink string) {
 	fmt.Fprintln(w, "Created private setup. You ran this inside a chat, so the next steps are split in two.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "For you, in a terminal of your own. The chat's agent must not run these:")
@@ -93,6 +99,9 @@ func printChatShellSteps(w io.Writer, sh initShell, cfgPath, sink string) {
 	} else {
 		printInitStep(w, "2. Turn the loop on and keep its checks running after the terminal closes:", sh.command(cfgPath, "start", "--background"))
 	}
+	printLanesAreOff(w, cfg, sh, cfgPath)
 	printInitStep(w, "For the chat's agent, at any time. These read and change nothing; doctor says what is still missing:", sh.command(cfgPath, "doctor"), sh.command(cfgPath, "status"))
 	fmt.Fprintln(w, "This setup never wakes the chat. Turning wakes on is yours to do in a terminal of your own; docs/sessionpipe.md says how.")
+	fmt.Fprintln(w)
+	printChatText(w, "For the chat's agent to remember. Paste it again if the agent forgets:", cfg, sh, cfgPath)
 }

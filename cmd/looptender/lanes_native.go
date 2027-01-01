@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -199,6 +200,10 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 		}
 	}
 	fmt.Fprintf(e.stdout, "lanes enabled for %s: provider %s, max-active %d, max-per-day %d%s\n", cfg.Loop.Name, laneProvider, *maxActive, *maxPerDay, gitNote)
+	if observed {
+		fmt.Fprintln(e.stdout)
+		printChatText(e.stdout, chatPasteHeading, cfg, currentShell(exec.LookPath), cfg.Path())
+	}
 	return exitOK
 }
 
