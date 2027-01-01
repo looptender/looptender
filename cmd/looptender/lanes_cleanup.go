@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/codexreach"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/diskspace"
@@ -301,7 +302,16 @@ func runLaneCleanup(ctx context.Context, spec laneCleanupSpec, fresh laneDiskInv
 			o.Kept = append(o.Kept, fmt.Sprintf("worktree %s: its progress repository is not configured", w.Path))
 			continue
 		}
-		if err := removeTree(ctx, repo, w.Path); err != nil {
+		err := removeTree(ctx, repo, w.Path)
+		if exposed := (*codexreach.Exposure)(nil); errors.As(err, &exposed) {
+			o.Kept = append(o.Kept, fmt.Sprintf("worktree %s: %s. %s, or remove the worktree yourself", w.Path, exposed.Found(), exposed.Fix()))
+			continue
+		}
+		if refused := (*gitexec.Refusal)(nil); errors.As(err, &refused) {
+			o.Kept = append(o.Kept, fmt.Sprintf("worktree %s: %s. %s, or remove the worktree yourself", w.Path, refused.Reason, refused.Fix))
+			continue
+		}
+		if err != nil {
 			o.Kept = append(o.Kept, fmt.Sprintf("worktree %s: git worktree remove refused it", w.Path))
 			continue
 		}
@@ -345,22 +355,89 @@ func realDirectoryUnder(root, p string) bool {
 	return err == nil && filepath.Clean(resolved) == filepath.Join(resolvedRoot, rel)
 }
 
-func gitWorktreeRemove(ctx context.Context, repo, path string) error {
-	env := envvar.WithoutSupervisorSession(os.Environ())
-	list := gitexec.Progress(ctx, env, append([]string{"-C", path}, gitexec.ListFilters()...)...)
-	list.WaitDelay = time.Second
-	listing, err := list.Output()
-	if err != nil && !gitexec.NoFilters(err) {
-		return err
+func cleanupReach(cfg *config.Config, inv transferInventory) codexreach.Set {
+	reach := codexreach.Of(codexreach.Routes(cfg)...)
+	for _, t := range append([]inventoryThread{inv.Target}, inv.Lanes...) {
+		if t.Provider == "codex" {
+			reach.AddFolder(t.Path)
+		}
 	}
-	filters, err := gitexec.FiltersOff(string(listing))
+	return reach
+}
+
+func gitWorktreeRemove(ctx context.Context, reach codexreach.Set, repo, path string) error {
+	for _, dir := range []string{repo, path} {
+		if err := reach.Repository(dir, gitReader(ctx, dir)); err != nil {
+			return err
+		}
+	}
+	main, err := gitexec.SharedFolder(repo)
 	if err != nil {
 		return err
 	}
-	cmd := gitexec.Progress(ctx, env, append(filters, "-C", repo, "worktree", "remove", "--", path)...)
-	cmd.WaitDelay = time.Second
-	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
-	return cmd.Run()
+	tree, err := gitexec.SharedFolder(path)
+	if err != nil {
+		return err
+	}
+	if !tree.Linked || tree.Folder != main.Folder {
+		return &gitexec.Refusal{Reason: "it is not a worktree of the loop's repository", Fix: "Check the repository the loop's progress settings name"}
+	}
+	env := append(gitexec.WithoutRepository(envvar.WithoutSupervisorSession(os.Environ())), "GIT_COMMON_DIR="+main.Folder)
+	run := func(args ...string) (string, string, error) {
+		cmd := gitexec.Progress(ctx, env, args...)
+		var stdout, stderr strings.Builder
+		cmd.WaitDelay = time.Second
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		return stdout.String(), stderr.String(), err
+	}
+	listing, _, err := run("-C", main.Folder, "config", "--list", "--show-scope", "-z")
+	if err != nil {
+		return err
+	}
+	if err := gitexec.OwnSettings(listing, func() (string, error) {
+		file := filepath.Join(tree.Own, "config.worktree")
+		if _, err := os.Lstat(file); err != nil {
+			return "", err
+		}
+		own, _, err := run("-C", main.Folder, "config", "--file", file, "--no-includes", "--list", "-z")
+		return own, err
+	}); err != nil {
+		return err
+	}
+	filters, err := gitexec.Filters(listing, true)
+	if err != nil {
+		return err
+	}
+	programs, _, err := run("-C", main.Folder, "--exec-path")
+	if err != nil {
+		return err
+	}
+	places := gitexec.Places{Folders: []string{repo, main.Folder, path}, Writable: reach.Holding, Programs: gitexec.ProgramFolders(programs)}
+	if filepath.Base(main.Folder) == ".git" {
+		places.Folders = append(places.Folders, filepath.Dir(main.Folder))
+	}
+	var args []string
+	refused := map[string]*gitexec.Refusal{}
+	for _, f := range filters {
+		if !f.Personal {
+			args = append(args, f.Off()...)
+		} else if why := f.Refused(places, "clean", "process"); why != nil {
+			refused[f.Name] = why
+			args = append(args, f.Stop()...)
+		} else {
+			args = append(args, f.Pin()...)
+		}
+	}
+	_, said, err := run(append(args, "-C", main.Folder, "worktree", "remove", "--", tree.Top)...)
+	if err != nil {
+		for name, why := range refused {
+			if strings.Contains(said, "'"+name+"'") {
+				return why
+			}
+		}
+	}
+	return err
 }
 
 func (c *panelChanges) prepareLaneCleanup(session, id, action string, req handoffRequest, now time.Time) panelChangeReply {
@@ -425,11 +502,14 @@ func (c *panelChanges) executeLaneCleanup(dir string, req handoffRequest, now ti
 	if run == nil {
 		run, listRun = doctorExec, doctorExecLimit(inventoryListLimit)
 	}
+	inv, fresh := readLaneDisk(ctx, cfg, "", "gh", req.LaneCleanup.ThreadStorage, 10*time.Second, run, listRun, false)
 	removeTree := c.laneRemove
 	if removeTree == nil {
-		removeTree = gitWorktreeRemove
+		reach := cleanupReach(cfg, inv)
+		removeTree = func(ctx context.Context, repo, path string) error {
+			return gitWorktreeRemove(ctx, reach, repo, path)
+		}
 	}
-	inv, fresh := readLaneDisk(ctx, cfg, "", "gh", req.LaneCleanup.ThreadStorage, 10*time.Second, run, listRun, false)
 	o := runLaneCleanup(ctx, *req.LaneCleanup, fresh, inventoryRepoPaths(inv), removeTree)
 	if err := resolveHandoffRequestWithRetry(dir, req.ID, req.Digest, handoffStatusApproved, "", "", "", now); err != nil {
 		o.Kept = append(o.Kept, "the request could not be marked approved; refresh the panel")

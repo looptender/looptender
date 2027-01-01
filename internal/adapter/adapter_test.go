@@ -71,3 +71,31 @@ func TestParseState(t *testing.T) {
 		t.Error("state mapping")
 	}
 }
+
+func TestAnUnfamiliarCodeBeside429NeedsASecondSign(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		codes []string
+		want  decide.ErrorClass
+	}{
+		{"429 alone", []string{"429"}, decide.ErrRateLimit},
+		{"429 with empty fields", []string{"", "429", ""}, decide.ErrRateLimit},
+		{"429 with words that say nothing", []string{"unknown", "429", "api_error"}, decide.ErrRateLimit},
+		{"the harness's own category, no code", []string{"rate-limit", "429", ""}, decide.ErrRateLimit},
+		{"the harness's own category, a new code", []string{"rate-limit", "429", "example_new_code"}, decide.ErrRateLimit},
+		{"a limit name used only beside a 429", []string{"tokens", "429", "rate_limit_exceeded"}, decide.ErrRateLimit},
+		{"a new code", []string{"unknown", "429", "example_new_code"}, decide.ErrUnknown},
+		{"a new code, other order", []string{"example_new_code", "429"}, decide.ErrUnknown},
+		{"a spent budget", []string{"429", "credit_balance_exhausted"}, decide.ErrUnknown},
+		{"a spend limit", []string{"429", "enforced_spend_limit_reached"}, decide.ErrUnknown},
+		{"a billing category", []string{"budget-exceeded", "429", ""}, decide.ErrUnknown},
+		{"a sign-in code", []string{"429", "authentication_error", "example_new_code"}, decide.ErrAuth},
+		{"a restriction", []string{"429", "account_on_hold", "example_new_code"}, decide.ErrRestricted},
+		{"another status is untouched", []string{"503", "example_new_code"}, decide.ErrOverloaded},
+		{"a limit name alone stays unknown", []string{"rate_limit_exceeded"}, decide.ErrUnknown},
+	} {
+		if got := Classify(tc.codes...); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
