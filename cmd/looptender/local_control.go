@@ -12,6 +12,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/textfile"
 )
@@ -27,7 +28,7 @@ type localHoldRequest struct {
 	recheck                    func() bool
 }
 
-func configuredLocalHold(cfg *config.Config, gate string) (localHoldRequest, bool) {
+func configuredLocalHold(cfg *config.Config, gate string, registered registry.Entry) (localHoldRequest, bool) {
 	raw, file, err := textfile.ReadRegularNoFollow(filepath.Join(cfg.Loop.StateDir, control.FileName), control.LocalControlLimit)
 	if err != nil {
 		return localHoldRequest{}, false
@@ -45,7 +46,7 @@ func configuredLocalHold(cfg *config.Config, gate string) (localHoldRequest, boo
 		return localHoldRequest{}, true
 	}
 	req := localHoldRequest{runtime: r.Owner.Coordinator.Runtime, incarnation: r.Owner.Incarnation, gate: gate, snapshot: raw, file: file}
-	req.check = func(o control.LocalOwner) bool { return localClaimMatches(cfg, req.runtime, o) }
+	req.check = func(o control.LocalOwner) bool { return localHoldMatches(cfg, req.runtime, o, registered) }
 	if !req.check(r.Owner) {
 		return localHoldRequest{}, true
 	}
@@ -57,6 +58,14 @@ func localClaimMatches(cfg *config.Config, runtime string, o control.LocalOwner)
 	canonical, ce := filepath.EvalSymlinks(cfg.Path())
 	c := o.Coordinator
 	return e == nil && ce == nil && cfg.Loop.Adapter == "antigravity" && actual == runtime && c.Runtime == runtime && c.SelectedConfig == cfg.Path() && c.CanonicalConfig == canonical && c.Sources == cfg.SourcesDigest() && cfg.CheckSources() == nil
+}
+
+func localHoldMatches(cfg *config.Config, runtime string, o control.LocalOwner, registered registry.Entry) bool {
+	actual, err := filepath.EvalSymlinks(cfg.Loop.StateDir)
+	if err != nil || actual != runtime || o.Coordinator.Runtime != runtime {
+		return false
+	}
+	return o.Coordinator.SelectedConfig == cfg.Path() || registered.StateDir == runtime && registered.ConfigPath != "" && samePath(registered.ConfigPath, cfg.Path())
 }
 
 func localClaimed(cfg *config.Config) bool {
@@ -73,7 +82,7 @@ func localAssignmentOwner(cfg *config.Config) (control.LocalOwner, error) {
 }
 
 func localHoldResult(e env, req localHoldRequest) int {
-	err := saveLocalHold(e.ctx, req, nil)
+	_, err := whileControlsAreBusy(func() (control.File, error) { return control.File{}, saveLocalHold(e.ctx, req, nil) })
 	if errors.Is(err, lock.ErrHeld) {
 		e.errf("local control lock busy")
 		return exitSkipped

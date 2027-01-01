@@ -42,6 +42,7 @@ func TestServicePrintSystemUnitValidAndQuoting(t *testing.T) {
 		"RestartSec=30s",
 		"TimeoutStopSec=10s",
 		"KillMode=process",
+		"OOMPolicy=continue",
 		"StandardOutput=null",
 		"StandardError=journal",
 		"[Install]",

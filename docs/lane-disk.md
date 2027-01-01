@@ -107,7 +107,10 @@ same commit, branch and lanes working in it as in the request:
     (`config.worktree`) other than those for a sparse checkout;
   - a Codex agent of the loop can write
     [the repository's Git folder](native-lanes.md#git-folder-outside-the-sandbox);
-    here the folder of each of the loop's Codex threads counts as writable too;
+    here the folder of each of the loop's Codex threads counts as writable too.
+    BB does not report such a thread's sandbox, so for content filters
+    Looptender assumes that it can write the temporary folders (`/tmp` and
+    `$TMPDIR`), and the reason says so;
   - it has a checked-out submodule, which Git itself refuses to remove;
 - a cache directory, after checking again that it is a real directory named
   `gocache`, `npm-cache` or `pip-cache` in a lane's thread storage.

@@ -6,7 +6,6 @@ import (
 
 	"github.com/looptender/looptender/internal/admission"
 	"github.com/looptender/looptender/internal/config"
-	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
@@ -22,6 +21,7 @@ func (t *tick) startRequestedLanes(ctx context.Context) {
 		return
 	}
 	results, err := nativelane.StartRequested(ctx, t.loop.StateDir, t.loop.Name, nativelane.RouteResolver(t.cfg), nativelane.StartDeps{
+		MoveRoutes:   t.cfg.FallbackSet,
 		Deps:         nativelane.Deps{Now: func() time.Time { return t.now }, Git: nativelane.RunGit, Start: nativelane.StartHeadless},
 		Admitted:     func() bool { return LaneStartAdmitted() && t.controlAdmitsLanes() && t.claimAdmitsLanes() },
 		SpentUntil:   func(route string) (time.Time, error) { return nativelane.SpentUntil(t.loop.StateDir, route, t.now) },
@@ -38,7 +38,7 @@ func (t *tick) startRequestedLanes(ctx context.Context) {
 }
 
 func (t *tick) controlAdmitsLanes() bool {
-	ctl, err := control.Load(t.loop.StateDir)
+	ctl, err := t.loadControl()
 	return err == nil && decide.ControlAdmitsLanes(ctl.Gate())
 }
 
@@ -100,7 +100,7 @@ func (t *tick) observeNativeLanes(ctx context.Context, obs decide.Observation) d
 			obs.ChildrenUnverified = true
 		}
 	}
-	s, err := nativelane.Settle(ctx, t.loop.StateDir, nativelane.RouteResolver(t.cfg), t.now, !t.opts.DryRun)
+	s, err := nativelane.SettleWithLimitEvidence(ctx, t.loop.StateDir, nativelane.RouteResolver(t.cfg), t.now, !t.opts.DryRun, t.cfg != nil && t.cfg.FallbackSet.AllowsNativeMoves())
 	if err != nil {
 		t.warn("the loop's Looptender lanes could not be read; child work is unverified: %v", err)
 		obs.ChildrenUnverified = true

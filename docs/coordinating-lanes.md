@@ -51,6 +51,12 @@ overlaps open work, needs a person's decision, or finished work is waiting for
 your own review. Work that waits only for CI, a runner or a merge queue is no
 reason to hold back. Standing wake policy version 17 carries this wording (15
 and 16 said only "already waiting for review"); it authorizes nothing.
+Keep new lanes within any limit the loop has on open work. At the
+[open pull request limit](pr-backlog.md) or above it, use free slots for
+authorized review, fixes and integration of existing work. Before starting
+another branch, state an explicit reason and your existing authority. If the
+count is unknown, inspect open pull requests before expanding work.
+
 Respect configured concurrency and spending bounds. Before starting a new lane or
 a heavy test suite, run `looptender admission check`; exit 75 means wait until
 load drops. Reuse a lane only for its own unfinished task; start a fresh lane
@@ -169,6 +175,8 @@ Go: GOCACHE=~/.bb/thread-storage/_shared-gocache for every go command; if the sa
 ```
 
 ## Put Cortex first in every brief
+
+For a loop with project memory, run `looptender cortex check -c <config> --startup --private` once when the coordinator starts, takes over or resumes after its conversation was summarized. Skip routine wakes. Keep the report local. Review warnings, then read the handoff and the decisions relevant to the next action. A clean result grants nothing. On an older build without `--startup`, use `cortex check -c <config>` and read the records directly.
 
 An agent reads what its first message points at. Given only a thread to
 continue, it reads that thread's history, and a decision recorded since in
@@ -320,12 +328,12 @@ Point the coordinator at this page, or a copy of it, from its handoff file rathe
 
 ## What looptender does for lanes today
 
-looptender supervises the loop's own conversation. For a BB loop it also knows the loop's direct lanes by count and state, and acts on them in three cases only. The rules are in [architecture](architecture.md#rules-that-do-not-bend) and the [glossary](glossary.md); in short:
+looptender supervises the loop's own conversation. For a BB loop it also knows the loop's direct lanes by count and state, and acts on them in four cases only. The rules are in [architecture](architecture.md#rules-that-do-not-bend) and the [glossary](glossary.md); in short:
 
-- **Does:** count lanes and their states; let a working lane keep the loop from looking idle, and allow an ordinary parent wake when no child is active, without inferring completion; escalate a lane's pending question to a person; report lanes in error; retry a failed lane's turn when the loop opts in with `bb.children.retry_errored` ([lane recovery](operations.md#lane-recovery)); stop lanes when a person asks with `stop --lanes`; cancel [the retry BB itself queued](fallbacks.md#replace-blocked-child-lanes) on a lane stopped at a usage limit just before replacing it after a handoff (unreleased); say in a handoff brief how many lanes were working; with the opt-in `progress.lanes`, let a lane starting or finishing a turn extend the no-progress timeout a bounded number of times without Git progress ([lane progress](design/lane-progress.md)); with the opt-in `progress.lane_slots`, tell an idle coordinator once per change in its working lanes that slots are free ([free lane slots](operations.md#free-lane-slots)), and say in an ordinary wake how long no lane has been working ([no lanes running](operations.md#no-lanes-running)); and, since v0.4.0 with `bb.children.record_models`, count the direct lanes in `status` by the provider, model and effort each was started with. See [BB child awareness](operations.md#bb-child-awareness).
-- **Does not:** create, message or move a BB lane; read a lane's message text; maintain an automatic assignment ledger or know about lanes not yet created; record or check approvals; choose a lane's model or effort; limit nesting or report size.
+- **Does:** count lanes and their states; let a working lane keep the loop from looking idle, and allow an ordinary parent wake when no child is active, without inferring completion; escalate a lane's pending question to a person; report lanes in error; retry a failed lane's turn when the loop opts in with `bb.children.retry_errored` ([lane recovery](operations.md#lane-recovery)); stop lanes when a person asks with `stop --lanes`; cancel [the retry BB itself queued](fallbacks.md#replace-blocked-child-lanes) on a lane stopped at a usage limit just before replacing it after a handoff, or before moving it to another model (unreleased); with [`bb.lanes: same`](fallbacks.md#move-lanes-at-a-limit-too) on a step of the list, change a lane that stopped at a usage limit to that step's model in its own conversation and tell it to continue, and put it back on its earlier model once that limit has passed (unreleased); say in a handoff brief how many lanes were working; with the opt-in `progress.lanes`, let a lane starting or finishing a turn extend the no-progress timeout a bounded number of times without Git progress ([lane progress](design/lane-progress.md)); with the opt-in `progress.lane_slots`, tell an idle coordinator once per change in its working lanes that slots are free ([free lane slots](operations.md#free-lane-slots)), and say in an ordinary wake how long no lane has been working ([no lanes running](operations.md#no-lanes-running)); and, since v0.4.0 with `bb.children.record_models`, count the direct lanes in `status` by the provider, model and effort each was started with. See [BB child awareness](operations.md#bb-child-awareness).
+- **Does not:** create a BB lane, move one to another conversation or provider, or message one beyond that fixed "Please continue."; read a lane's message text; maintain an automatic assignment ledger or know about lanes not yet created; record or check approvals; choose a lane's model or effort beyond the steps a person turned on; limit nesting or report size.
 
-Looptender lanes are separate: when a person enables them for a loop, the loop's own session or a person can start one with `lanes spawn`, in its own worktree on a configured route. A check records how it finished and wakes the coordinator once. See [Looptender lanes](native-lanes.md).
+Looptender lanes are separate: when a person enables them for a loop, the loop's own session or a person can start one with `lanes spawn`, in its own worktree on a configured route. At a usage limit a check may [resume the lane](native-lanes.md#moving-at-a-usage-limit) on another model of the same agent and login. Check its state before assigning the work again. A check records how it finished and wakes the coordinator once. See [Looptender lanes](native-lanes.md).
 
 The opt-in record below adds explicit assignment evidence and an explicit awaiting-user precondition; it does not add automatic scheduling or approval authority. Remaining planned coordinator support is listed in the [roadmap](roadmap.md#coordinating-lanes-planned).
 

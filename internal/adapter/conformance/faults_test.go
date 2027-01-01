@@ -13,6 +13,7 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/userdir"
 )
 
 type fakeAgent struct {
@@ -346,6 +347,41 @@ func TestWritesOutsideTheStateDirectoryAreCaught(t *testing.T) {
 	r := outcomes(Run(context.Background(), leaky, Options{}))["writes-stay-inside"]
 	if r.Outcome != Fail || !strings.Contains(r.Detail, "created") || !strings.Contains(r.Detail, "state_dir") {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestOnlyTheNoteOfARunningTurnMayBeWrittenInTheHomeDirectory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "local"))
+	t.Setenv("APPDATA", filepath.Join(home, "roaming"))
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	notes, err := userdir.State("running-turns")
+	if err != nil {
+		t.Fatal(err)
+	}
+	note := strings.Repeat("0a", 32) + ".json"
+	for path, want := range map[string]Outcome{
+		filepath.Join(notes, note):                 Pass,
+		filepath.Join(notes, "other.json"):         Fail,
+		filepath.Join(filepath.Dir(notes), note):   Fail,
+		filepath.Join(notes, "folder", note):       Fail,
+		filepath.Join(home, "running-turns", note): Fail,
+	} {
+		f := &fakeAgent{situation: Idle, stateDir: t.TempDir()}
+		s := Subject{Name: "fake", Rig: fakeRig{f}, Protected: []string{home}, New: func() (adapter.Adapter, error) {
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				return nil, err
+			}
+			return f, os.WriteFile(path, []byte("x"), 0o600)
+		}}
+		if r := outcomes(Run(context.Background(), s, Options{}))["writes-stay-inside"]; r.Outcome != want {
+			t.Errorf("%s: %+v", path, r)
+		}
+		if err := os.RemoveAll(path); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

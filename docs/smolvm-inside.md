@@ -4,7 +4,7 @@ Put Looptender and the agent in one [smolvm](https://github.com/smol-machines/sm
 
 This is the other shape from [Run an agent inside a smolvm machine](smolvm.md), where Looptender stays on your computer and only the agent is in the machine. Choose between them by [what the agent can reach](#what-the-agent-can-reach): here the agent and Looptender share a machine, so Looptender's limits are not out of the agent's reach.
 
-**What has been tried.** One run in one machine on one Mac on December 30, 2026, with smolvm 1.46.4, the v0.6.0 Linux archive and a build of `main`, and a stand-in for Claude Code. No real agent, key or sign-in was used. [What was tested](#what-was-tested) lists it.
+**What has been tried.** One run in one machine on one Mac on December 30, 2026, with smolvm 1.46.4, the v0.6.0 Linux archive and a build of `main`, and a stand-in for Claude Code. No real agent, key or sign-in was used. [What was tested](#what-was-tested) lists it. Since then a separate run with a real Claude Code [was reported](#a-real-claude-code-reported-separately).
 
 ## Set it up
 
@@ -54,7 +54,51 @@ Install your agent in the machine the way its own documentation says, and copy o
 smolvm machine exec --name example-machine -- as-user git clone https://example.com/example/project.git
 ```
 
-For a key or a subscription, the steps and limits in [Keys](smolvm.md#keys) and [Use a Claude subscription](smolvm.md#use-a-claude-subscription) apply: smolvm keeps the value on your computer and you give it on every `start` and `resume`. A real agent was not tried in this setup.
+<a id="git-and-a-power-cut"></a>**Make Git write its work to disk.** Run this once, before the agent commits anything:
+
+```sh
+smolvm machine exec --name example-machine -- git config --system core.fsync all
+```
+
+By default [Git does not wait](https://git-scm.com/docs/git-config#Documentation/git-config.txt-corefsync) for new commits to reach the disk, on any computer, so a power cut or a killed machine can lose the last seconds of work and leave the repository unreadable. An agent commits often and nobody is watching. In a reported test that cut the power seconds after a commit, 5 of 5 repositories could not be read with the defaults, and 5 of 5 were intact with this setting. Commits take a little longer. It needs Git 2.36 or later; Debian 12 has 2.39.
+
+#### Give the agent its key
+
+[Keys](smolvm.md#keys) and [Use a Claude subscription](smolvm.md#use-a-claude-subscription) say how smolvm keeps the real value on your computer: name it with `--credential` in step 1, allow `api.anthropic.com`, and give the value on every `start` and `resume`. The machine gets a placeholder and a certificate to trust, as environment variables. `as-user` and the service start with a clean environment, so the agent does not see them, and Claude Code fails with `SELF_SIGNED_CERT_IN_CHAIN`. Put them in a small `claude` command in front of the real one, once, after you install Claude Code and before step 4:
+
+```sh
+smolvm machine exec --name example-machine -- sh -c '
+  key=ANTHROPIC_API_KEY
+  claude=/home/looptender/.local/bin/claude
+  eval "value=\${$key:-}"
+  case $value in
+    SMOL_PLACEHOLDER_*) ;;
+    *) echo "no placeholder in $key; nothing written" >&2; exit 1 ;;
+  esac
+  [ -x "$claude" ] && [ ! -e /usr/local/bin/claude ] || {
+    echo "check where claude is; nothing written" >&2; exit 1; }
+  cat > /usr/local/bin/claude <<EOF
+#!/bin/sh
+export $key=$value
+export SSL_CERT_FILE=/run/smolvm/ca-bundle.pem
+export NODE_EXTRA_CA_CERTS=/run/smolvm/ca-bundle.pem
+exec $claude "\$@"
+EOF
+  chmod 755 /usr/local/bin/claude'
+```
+
+- **Leave out `as-user` here.** Only a plain `machine exec` has smolvm's variables.
+- **`claude=`** is where the real program is. `/home/looptender/.local/bin/claude` is where Claude Code's own installer puts it for that user. If yours is already at `/usr/local/bin/claude`, the command writes nothing: install it somewhere else first.
+- **For a subscription token,** use `key=CLAUDE_CODE_OAUTH_TOKEN`.
+- **The real key is never written in the machine.** The command writes only a value that starts with `SMOL_PLACEHOLDER_`, and refuses anything else. smolvm keeps the same placeholder for the machine's lifetime, so the file still works after a stop and start. If you change the machine's credentials, delete the file and run the command again.
+
+Looptender's own check of that host needs smolvm's certificate too: [add it](#the-check-and-a-credential) before step 4.
+
+Check the command before you go on. This makes one small paid request:
+
+```sh
+smolvm machine exec --name example-machine -- as-user claude -p "Say ready."
+```
 
 ### 4. Set up the loop
 
@@ -113,13 +157,85 @@ Point the check at a host the machine may reach, for example your provider's. `s
 
 Any answer but a redirect counts as up. If that host stops answering, the loop waits and sends nothing until it answers again, as in any [network outage](operations.md#network-outages). Or add `api.github.com` to the allow list, or turn the check off with `check: "off"`. See [network](configuration.md#network). Set it before you install the service, or restart the service afterwards.
 
+<a id="the-check-and-a-credential"></a>**A check on the host your key belongs to.** With `--credential`, smolvm answers for that host with a certificate of its own. Looptender's check trusts only the machine's system store, so it says "network down; waiting for connectivity" although the network is up, until smolvm's certificate is in that store and the loop's service has been restarted. Add it once, before step 4:
+
+```sh
+smolvm machine exec --name example-machine -- sh -c '
+  cp /run/smol/credentials/ca.pem /usr/local/share/ca-certificates/smolvm.crt &&
+  update-ca-certificates'
+```
+
+If the service is already running, restart it:
+
+```sh
+smolvm machine exec --name example-machine -- as-user systemctl --user restart 'org.keepgoing.loop.*'
+```
+
+Leave out `as-user` in the first command, as for the [key](#give-the-agent-its-key). That the check needs both steps was reported from a run; these two commands were not run here. Or point the check at another host the machine may reach, which smolvm leaves alone.
+
+**A cut network, with the loop running.** When the check's host stops being reachable, the loop reads "network down; waiting for connectivity" at its next check and sends nothing. A turn that was running and needed the network fails, and its re-prompt waits with everything else. The loop keeps waiting across a machine stop and start, and smolvm keeps the allow list as you left it. When the host is back, the next check sends: 10 seconds later in the test. Looptender v0.6.0 and earlier can miss the cut while they check more often than every 90 seconds, because the check reused a connection it had open: in the test such a loop sent 11 more wakes in three minutes. That is fixed after v0.6.0, not in a release yet; with v0.6.0, use a check `command` that connects afresh, such as `curl`.
+
+## Limit the memory the agent can use
+
+**Do this before a real agent builds anything.** Without a limit, an agent's builds can lock up the whole machine. In a reported run, two agents compiling in a 2 GB machine did so for about 7 minutes: Linux killed nothing, and only a power cut brought the machine back. Git and Looptender's records were intact. Three plain Go builds did the same with no agent. The machine has no swap, so nothing gives when memory runs out.
+
+With a limit on the group the builds run in, Linux ends the largest program in that group and the rest of the machine keeps answering. Looptender's unit [sets `OOMPolicy=continue`](services.md#memory-kills), so the supervisor stays up when that happens.
+
+**Choose the number.** Take the machine's memory and leave about 500 MB for Linux, systemd and your commands: `1500M` for a 2 GB machine, `3500M` for 4 GB. The loops in the group share it. A limit keeps the machine alive; it does not make a big build fit. One package of a large Go project, Looptender's own, needs more than 1.5 GB to compile, so give such work a larger machine.
+
+Where the limit goes depends on the kind of service. Either way, stop and start the machine afterwards, so that everything runs inside it.
+
+**A service from `looptender service install`,** which is what this guide sets up, is a user service. systemd puts those in a group named `app.slice`, so limit that group:
+
+```sh
+smolvm machine exec --name example-machine -- as-user sh -c '
+  mkdir -p ~/.config/systemd/user/app.slice.d
+  printf "[Slice]\nMemoryMax=1500M\n" > ~/.config/systemd/user/app.slice.d/memory.conf'
+```
+
+After the start, this should print `MemoryMax=1572864000`:
+
+```sh
+smolvm machine exec --name example-machine -- as-user systemctl --user show app.slice -p MemoryMax
+```
+
+**Do not add a drop-in to the loop's own user service,** such as one with `Slice=`. Looptender refuses a service of its own that has a drop-in: `service status` cannot confirm it, and `service install` and `service remove` stop.
+
+**A system service,** from [`service print-system-unit`](services.md#boot-time-start-detection-and-system-unit-template) or written by you, can have one. As root, make a group with the limit in `/etc/systemd/system/agents.slice`:
+
+```ini
+[Slice]
+MemoryMax=1500M
+```
+
+Then put each loop's service in it, here for a unit named `example-loop.service`, in `/etc/systemd/system/example-loop.service.d/memory.conf`:
+
+```ini
+[Service]
+Slice=agents.slice
+```
+
+[What was reported](#a-real-claude-code-reported-separately) used a group named `agents.slice`. The `app.slice` form was not run.
+
 ## Stop, start and pause
 
 - **Stop and start.** `machine stop` shuts systemd down in the machine, so Looptender's service is stopped and not killed, and the stop took half a second in the test. The service comes back with the machine, with no login, and the loop's state is kept. In the test it was answering 15 seconds after `machine start`, and nothing was sent twice. A machine prepared before this was added still takes about 10 seconds to stop and kills the daemon: run `prepare.sh` again, then stop and start it once.
 - **Pause and resume.** The machine's clock was right at once after a 100 second pause. The next check ran one check interval after the resume, not at once.
+- **A machine that is killed.** When the machine's process was killed and not stopped, smolvm showed it as stopped and `machine start` brought the service back as after a stop. Looptender's own records were whole, and its count of sends was kept. What a program in the machine wrote in the last seconds before the kill was lost: the stand-in's log had lost the lines written around the kill.
 - **Nothing starts the machine again** after your computer restarts. Start it yourself.
 
 The loop's state is in the user's home folder in the machine, on the machine's own disk. Deleting the machine deletes it.
+
+### Before you copy a machine or save a checkpoint
+
+**Pause the loop first.** A branch or a copy has the same loop, which carries on with the same work and spends twice. A machine made from an old checkpoint repeats work that was finished after it was saved. Looptender does not notice either.
+
+```sh
+smolvm machine exec --name example-machine -- as-user looptender pause \
+  -c /home/looptender/.config/looptender/loops/example-machine-loop/looptender.yaml
+```
+
+A pause does not end a turn that is running, so wait for it to finish. Then branch the machine or save the checkpoint: the copy starts with its loop paused as well. Run `looptender resume` in the one machine that should carry on. Before you resume a loop from an old checkpoint, look at what has been done since.
 
 ### In the middle of a turn
 
@@ -146,6 +262,19 @@ smolvm machine exec --name example-machine -- as-user sh -c '
 
 A machine stop ends a lane's turn with the machine. The lane is then recorded as an error, the coordinator is told once, and the lane is not started again.
 
+## Sessionpipe in the machine
+
+A loop in the machine can [observe a session through sessionpipe](sessionpipe.md#observed-sessions-in) as it does on a computer. sessionpipe needs Node 20 or later, which Debian 12 does not package: install Node your own way, and add its download host and `registry.npmjs.org` to the machine's allow list while you install. Then, as the user:
+
+```sh
+smolvm machine exec --name example-machine -- as-user sh -c '
+  mkdir -p ~/sessionpipe-program && cd ~/sessionpipe-program
+  npm install --ignore-scripts --no-audit --no-fund sessionpipe@0.22.1
+  node_modules/.bin/sessionpipe install --claude-code --no-status-line'
+```
+
+`--ignore-scripts` keeps npm from running any package's install script. The test installed the same version from this repository's lockfile with `npm ci --ignore-scripts`; the `npm install` line above was not run. Put `sessionpipe` on the user's `PATH` (a link in `/usr/local/bin`, as root), then follow [Try it in five minutes](sessionpipe.md#try-it-in-five-minutes) through `as-user`: `looptender init --agent sessionpipe --session …`, the `sessionpipe sink add` line it prints, `doctor`, and `service install` in place of `start --foreground`. The loop checks every five minutes unless `init` is given `--interval`, which v0.6.0 ignores for such a loop; `looptender tick` runs a check at once. Nothing here was run with a real agent: see [what was tested](#sessionpipe).
+
 ## Studio from your computer
 
 Studio in the machine listens on an address only the machine can reach, on a port that changes. To open it from your computer, create the machine with `--auto-ports` (or run `smolvm machine update --name example-machine --auto-ports` while it is stopped), then:
@@ -165,7 +294,7 @@ examples/smolvm-inside/prepare.sh example-machine ~/Downloads/new/keepgoing
 smolvm machine exec --name example-machine -- as-user systemctl --user restart 'org.keepgoing.loop.*'
 ```
 
-A second run needs no network when the packages are already there. Until the restart the daemon stays on the old build, and `doctor` says so. To go back, do the same with the earlier executable. Read the [upgrade notes](operations.md#upgrading-and-rolling-back) first: saved state moves one way between some versions.
+A second run needs no network when the packages are already there. Until the restart the daemon stays on the old build, and `doctor` says so. A service that v0.6.0 installed also needs [one command](services.md#memory-kills) so that a memory kill of an agent's program does not stop the supervisor. To go back, do the same with the earlier executable. Read the [upgrade notes](operations.md#upgrading-and-rolling-back) first: saved state moves one way between some versions.
 
 ## Reports, schedules and Cortex
 
@@ -278,6 +407,23 @@ In the same third machine, with the same build. The stand-in played the coordina
 
 The scripts also have tests with a stand-in for smolvm, which run with the project's other tests. The test of `machine-init` runs on Linux only.
 
+### Sessionpipe
+
+One run on December 30, 2026, in one machine (`debian:12`, 2 CPUs, 2048 MB, Linux arm64) with smolvm 1.46.4, Node 22.12.0 from nodejs.org with its checksum checked, sessionpipe 0.22.1 installed from this repository's [lockfile](../internal/testsessionpipe/program/package-lock.json) with `npm ci --ignore-scripts`, and a development build of Looptender. No agent ran: a script read the hook commands sessionpipe had written to the user's Claude Code settings and ran each with a fictional payload for one fictional session, as Claude Code would.
+
+| Tried | Result |
+| --- | --- |
+| The [real-program tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home), built for Linux arm64 and run in the machine against that program | `TestRealProgramTierZeroFileReadsAsEachState`, `TestRealProgramRefusesAWakeWithNoService` and `TestDoctorReadsTheRealSessionpipeProgram` passed. The fourth test reads this repository's lockfile, which is not in the machine |
+| `sessionpipe install --claude-code` as the machine's user | Hooks written to the user's settings; `doctor` reported the hooks as current |
+| `init --agent sessionpipe`, the printed `sink add` line, `doctor` | Command, version 0.22.1, hooks, sink and pool `ok`; the events file a warning until the first event |
+| `doctor` after the first event | sessionpipe had created the events file readable by other users, inside the setup folder only the user can open. `doctor` warned about the file and named it as the step needing attention. Fixed: it now reports `ok` when the file's folder is open to its owner only, and it did in the machine with the new build |
+| `enable`, `service install`, then one hook event and one check at a time | Between turns, working, waiting on a person, between turns, working, "its last turn ended in error", then the ended session held the loop for a person as gone. Nothing was sent |
+| `resume` after a new session start | Between turns again |
+| The state folder searched for the fictional prompt, model and folder words | None kept |
+| `machine stop` and `start`, then a prompt event and a check | Service back by itself; the loop read "working" |
+
+Two other things the run showed are fixed since: `init --agent sessionpipe` accepted `--interval 15s` and wrote no interval, without saying so; and `doctor` warned about the connectivity check and about having a single route, though this loop sends nothing. With the fix, in another machine on the same day, `--interval 15s` was written and kept by the service, and `doctor` gave neither warning.
+
 ### Reports, schedules and Cortex
 
 A fourth run the same day, in one machine prepared the same way, with a build of `main` (`65a8292ff`). Nothing left the machine but the connectivity check and Debian packages: the report receiver was a small listener on `localhost` in the machine, and the scheduled sessions ran the stand-in. The cut that was noticed used a build in which each connectivity check opens its own connection, as `main` has done since; with the build of `65a8292ff` the same cut was not noticed and wakes carried on.
@@ -297,6 +443,20 @@ A fourth run the same day, in one machine prepared the same way, with a build of
 ### An Ubuntu image and another user
 
 A fifth machine the same day: `ubuntu:24.04` (Ubuntu 24.04.5, arm64), with `ports.ubuntu.com` on the allow list for its packages and as the connectivity check's host, and `prepare.sh` given the user name `example-user`. The image already has a user `ubuntu`, so `example-user` got the next user number. `prepare.sh`, `init`, `doctor`, `enable` and `service install` worked as on Debian, the stand-in's first turn ran, and after `machine stop` and `start` the service was back by itself with nothing sent twice.
+
+### A network cut, a restart and a kill with the loop running
+
+One run on December 30, 2026, in one machine (`debian:12`, 2 CPUs, 2048 MB) with smolvm 1.46.4, set up with `set-up-loop`, check interval 30 seconds, idle spacing off, the check pointed at `deb.debian.org`. Two builds of `main` after v0.6.0: one before the connectivity check opened a connection of its own each time, one with that change. Two stand-ins for `claude`: one that only waits, and one that also asks `deb.debian.org` at the end of its turn and fails when it cannot. The cut was `smolvm machine update --remove-allow-host deb.debian.org` on the running machine, and the restore `--allow-host`.
+
+| Tried | Result |
+| --- | --- |
+| Earlier build, wakes flowing every 15 seconds or so, the host cut for three minutes | 11 more wakes sent; status stayed "enabled; idle". `doctor` and `curl`, each a new process, failed at once |
+| Earlier build, the host cut during a turn that needs the network | The turn failed; a re-prompt was sent 14 seconds into the cut and failed too; the loop then waited `errors.backoff`, and one re-prompt after it finished the turn |
+| Later build, wakes flowing, the host cut for three minutes | "network down; waiting for connectivity" 10 seconds after the cut; nothing sent; two turns had finished 30 seconds after the restore |
+| Later build, the host cut during a turn that needs the network | The turn failed when it asked the host; "network down" at that check, and no re-prompt while the cut lasted, three and a half minutes |
+| `machine stop` and `start` while still cut | A daemon stop and start recorded; the allow list unchanged; "network down", nothing sent for 80 seconds |
+| The host restored | The re-prompt went 10 seconds later, in the same conversation; the turn finished, and the next wake followed |
+| The machine's process killed with `kill -9`, 20 seconds into a turn, then `machine start` | smolvm showed the machine stopped; service active and `boot start: ok`; one re-prompt, whose turn had finished 41 seconds after the start, and the next wake followed; the count of sends kept; `git fsck` of the project clean; the stand-in's log had lost the lines written around the kill |
 
 ### Setting up, timed
 
@@ -319,15 +479,36 @@ The image was already downloaded in the first run. The first turn started within
 
 `set-up-loop` was also tried against what it should refuse, in the machine: a loop name that has a configuration, a run as root, an `http://` address, and an `init` that fails (a project that is not there, and a second loop for a project that has one). Each stopped with the reason and enabled nothing. With `off`, the configuration had `check: "off"` and `doctor` reported the check as off.
 
+### A real Claude Code, reported separately
+
+From a separate run, reported and not repeated here: Claude Code 2.1.358, supervised by Looptender in a machine of this kind, with the key given by `--credential`.
+
+| Tried | Result |
+| --- | --- |
+| The steps as they were, without the `claude` command above | Claude Code failed with `SELF_SIGNED_CERT_IN_CHAIN` |
+| A `claude` command that sets the placeholder and the two certificate variables | Turns ran. The command on this page does the same; its text was run only outside a machine, with stand-in values |
+| Power cut seconds after a commit, five repositories each | 5 of 5 unreadable with Git's defaults; 5 of 5 intact with `core.fsync all` |
+| One of the service's programs killed for memory, four tries each, in test units | With `OOMPolicy=stop` the service went down 4 of 4 times; with `continue`, none. The loop's unit [now says `continue`](services.md#memory-kills) |
+| Two agents compiling in a 2 GB machine, no memory limit | The whole machine locked up for about 7 minutes; Linux killed nothing; back only after a power cut, with Git and Looptender's records intact. Three plain Go builds did the same |
+| The three Go builds in a group limited to 1400 MB | The machine answered 154 of 154 checks in 154 seconds; every loop's service stayed active |
+| Three loops with a real agent sharing a group with `MemoryMax=1500M`, in a 2 GB machine | In the first 8 minutes Linux killed three Go compiler processes of about 1.3 GB each in the group; all three services stayed active, with `NRestarts=0`. |
+| The same kind of kill on a real loop's service with systemd's default setting | The service went down in 2 of 4 kills and then in 2 of 2 with a stand-in agent, and once with the real agent. It came back after 30 seconds |
+| The connectivity check on the credential's host | "network down" until smolvm's certificate was in the system store and the service had been restarted |
+| A copy of a machine, and an old checkpoint, with the loop not paused | The copy did the same work and spent twice; the checkpoint repeated finished work |
+| The cost in `looptender status` | Several times the session's own total. [Fixed after v0.6.0](operations.md#ledger-turn-cost) |
+
 ### Not tested
 
-- A real agent, a key or a subscription, and `--credential` with a turn Looptender starts in the machine.
+- A subscription token, and the `claude` command on this page exactly as written, in a machine.
 - Codex lanes, lane Git, a lane the coordinator requests through its request folder, lane records with a signature, and the caps being reached.
 - Reports to a receiver outside the machine, the notification presets (Telegram, ntfy, Slack and the others), and a `network_wait` report at the default `verify_after` of one hour.
 - A Codex schedule, a command schedule, a schedule added from Studio, and a real agent in a scheduled session.
 - A loop bound to its Cortex memory, `cortex pack apply`, import, recall and the turn audit in the machine.
-- A real agent's turn across a pause, a machine stop or `looptender stop`, and a machine that is killed and not stopped.
+- A real agent's turn across a pause, a machine stop, a kill, a network cut or `looptender stop`.
+- A cut that takes away every host, a cut longer than five minutes, and your computer's own network going away.
 - Two users in one machine, an Ubuntu release other than 24.04, an Intel computer, and Linux and Windows computers as the host.
-- A long run, a computer that sleeps, a branch, a checkpoint or a packed machine.
+- A long run, a computer that sleeps or a packed machine.
+- The memory limit on `app.slice`, the commands that add smolvm's certificate, and a loop paused before a branch or checkpoint.
 - The interactive `init`, and the page Studio shows once the address is open.
+- With sessionpipe: a real agent's session, a harness other than Claude Code, a delivered wake, sessionpipe's background service, and the hooks run by Claude Code itself.
 - `set-up-loop` with `default`, with an agent other than `claude`, and with a build newer than v0.6.0.

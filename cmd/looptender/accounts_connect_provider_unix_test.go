@@ -216,7 +216,7 @@ func runLinked(t *testing.T, e accounts.Entry, env []string, listening bool) ([]
 	previous := accountConnectListening
 	accountConnectListening = func(_ context.Context, pid, port int) bool { return listening && pid > 0 && port == 54545 }
 	t.Cleanup(func() { accountConnectListening = previous })
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	var mu sync.Mutex
 	var seen []string

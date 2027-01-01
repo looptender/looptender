@@ -34,11 +34,11 @@ func TestStudioGroupHoldReviewsSayTheirLimitsInTwoLines(t *testing.T) {
 		{"all now", "stop", []panelGroupItem{{Fits: true, cutsNow: true, stop: stop(true)}, {Fits: true, cutsNow: true, stop: stop(true)}}, "Running turns are cut off when you confirm, or by a check already running." + unsure, ends},
 		{"next checks", "stop", []panelGroupItem{{Fits: true}, {Fits: true}}, "Each loop's next check cuts off a running turn where its agent allows that." + unsure, ends},
 		{"mixed", "stop", []panelGroupItem{{Fits: true, cutsNow: true, stop: stop(true)}, {Fits: true}, {why: "already"}, {why: "archived"}}, "Running turns are cut off where the agent allows: 1 loop on confirming, 1 at the next check." + unsure, ends},
-		{"left out", "stop", []panelGroupItem{{Fits: true}, {why: "busy"}, {why: "unreadable"}, {why: "already"}}, "2 loops are left out, not stopped (1 mid-check, 1 unreadable). Each loop's next check cuts off a running turn where its agent allows that." + unsure, ends},
+		{"left out", "stop", []panelGroupItem{{Fits: true}, {why: "local"}, {why: "local"}, {why: "already"}}, "2 loops are left out, not stopped (under local control). Each loop's next check cuts off a running turn where its agent allows that." + unsure, ends},
 		{"no supervisor", "stop", []panelGroupItem{{Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "none_recorded"}}, {Fits: true, cutsNow: true, stop: stop(true), loop: dockLoop{Supervisor: "not_answering"}}, {Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "answering"}}, {Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{Supervisor: "none_recorded", CheckedBy: dockCheckedBy{Kind: "ticks"}}}}, "Running turns are cut off where the agent allows: 1 loop on confirming, 3 at the next check. No supervisor is answering for 1 of them, so the next check may not come." + unsure, ends},
 		{"queued messages", "stop", []panelGroupItem{{Fits: true, cutsNow: true, stop: &stopChoices{Immediately: true, Queued: count(3)}}, {Fits: true, cutsNow: true, stop: &stopChoices{Immediately: true, Queued: count(1)}}}, "Running turns are cut off when you confirm, or by a check already running." + unsure, "Nothing is sent to a stopped loop until you resume it. Lanes keep running, and 4 queued messages may run."},
 		{"pause", "pause", []panelGroupItem{{Fits: true}}, "Nothing is sent to a paused loop until you resume it.", "Sessions are not stopped: running turns, running checks and lanes keep going."},
-		{"pause with one left out", "pause", []panelGroupItem{{Fits: true}, {why: "busy"}}, "1 loop is left out, not paused (1 mid-check). Nothing is sent to a paused loop until you resume it.", "Sessions are not stopped: running turns, running checks and lanes keep going."},
+		{"pause with one left out", "pause", []panelGroupItem{{Fits: true}, {why: "local"}}, "1 loop is left out, not paused (under local control). Nothing is sent to a paused loop until you resume it.", "Sessions are not stopped: running turns, running checks and lanes keep going."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := panelPreview{Action: tc.action, Lines: append([]dockText{txt("The panel's own item line.")}, expiry...)}
@@ -70,17 +70,20 @@ func TestStudioGroupDetailsAgreeWithTheLinesInView(t *testing.T) {
 		{Name: "example-d", Fits: true, reach: supervise.StopOnlyChecks, loop: dockLoop{Observed: true}},
 		{Name: "example-e", Fits: true, reach: supervise.StopCutsTurn, loop: dockLoop{nativeLanes: 1, nativeUnsure: true}},
 		{Name: "example-f", why: "already"},
+		{Name: "example-g", Fits: true, outside: outsideFolder},
+		{Name: "example-h", Fits: true, outside: outsideConfig},
+		{Name: "example-i", Fits: true, outside: outsideControls},
 	}
 	for range 6 {
 		items = append(items, panelGroupItem{Name: "example-more", Fits: true, reach: supervise.StopCutsTurn})
 	}
-	items = append(items, panelGroupItem{Name: "example-y", why: "busy"}, panelGroupItem{Name: "example-z", why: "unreadable"}, panelGroupItem{Name: "example-config", why: "config"}, panelGroupItem{Name: "example-local", why: "local"})
+	items = append(items, panelGroupItem{Name: "example-local", why: "local"})
 	got := studioGroupItemLines(items, "stop")
 	want := []string{
-		"example-y will not be stopped: looptender is in the middle of a check on it.",
-		"example-z will not be stopped: its control record could not be read.",
-		"example-config will not be stopped: its configuration could not be read.",
 		"example-local will not be stopped: it is under a local control record.",
+		"example-g will be stopped; that is saved outside its own controls, because looptender does not know which folder holds its state.",
+		"example-h will be stopped; that is saved outside its own controls, because its configuration cannot be used now.",
+		"example-i will be stopped; that is saved outside its own controls, because its own controls cannot be used now.",
 		"example-a will be stopped; its lanes could not be counted from here, and any running keep running.",
 		"example-b will be stopped; 3 of its lanes will keep running.",
 		"example-c will be sent nothing more; a running turn finishes.",
@@ -101,20 +104,20 @@ func TestStudioGroupResultsNameEveryLoopThatWasNotStopped(t *testing.T) {
 		{Key: "a", Name: "example-a", Fits: true, reach: supervise.StopCutsTurn},
 		{Key: "b", Name: "example-b", Fits: true, loop: dockLoop{Observed: true}},
 		{Key: "c", Name: "example-c", Fits: true, reach: supervise.StopOnlyNextSend},
-		{Key: "y", Name: "example-y", why: "busy"},
-		{Key: "z", Name: "example-z", why: "unreadable"},
+		{Key: "y", Name: "example-y", why: "local"},
+		{Key: "z", Name: "example-z", why: "local"},
 	}
 	var loops []panelLoopTo
 	for _, it := range items[:3] {
 		loops = append(loops, panelLoopTo{Key: it.Key, Name: it.Name, Outcome: "done", Text: it.Name + ": stop requested; its next check carries it out."})
 	}
 	got := studioGroupResult("stop", panelGroupTotal("stop", panelGroupResult{Loops: loops}), items)
-	if got.Outcome != "partial" || !strings.Contains(got.Text, "1 of them is only observed, so its session was not stopped.") || !strings.Contains(got.Text, "1 of them cannot be stopped mid-turn, so a running turn finishes.") || !strings.HasSuffix(got.Text, "2 loops were left out and not stopped (1 mid-check, 1 unreadable).") {
+	if got.Outcome != "partial" || !strings.Contains(got.Text, "1 of them is only observed, so its session was not stopped.") || !strings.Contains(got.Text, "1 of them cannot be stopped mid-turn, so a running turn finishes.") || !strings.HasSuffix(got.Text, "2 loops were left out and not stopped (under local control).") {
 		t.Errorf("%s: %s", got.Outcome, got.Text)
 	}
 	want := []string{
-		"example-y: left out, not stopped; looptender was in the middle of a check on it.",
-		"example-z: left out, not stopped; its control record could not be read.",
+		"example-y: left out, not stopped; it is under a local control record, which only its own coordinator changes.",
+		"example-z: left out, not stopped; it is under a local control record, which only its own coordinator changes.",
 		"example-a: stop requested; its next check carries it out.",
 		"example-b: no longer checked; its session was not stopped.",
 		"example-c: sent nothing more; a running turn finishes.",
@@ -128,9 +131,18 @@ func TestStudioGroupResultsNameEveryLoopThatWasNotStopped(t *testing.T) {
 	}
 }
 
+func nameAnotherLoop(t *testing.T, path string) {
+	t.Helper()
+	body := "version: 1\nloop:\n  name: example-another-loop\n  state_dir: " + filepath.Join(t.TempDir(), "state") + "\n  adapter: bb\n  provider: example\n  bb: {thread: thr_example, cli: nonexistent-provider-fixture}\n  prompt_file: task.txt\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestHoldingAllFromStudioNeverHidesALoopItLeftOut(t *testing.T) {
 	for _, action := range []string{"stop", "pause"} {
 		t.Run(action, func(t *testing.T) {
+			ownWritableHome(t)
 			w, d := newStudioWorld(t, "")
 			f, err := registry.Load(d.directory)
 			if err != nil {
@@ -146,9 +158,7 @@ func TestHoldingAllFromStudioNeverHidesALoopItLeftOut(t *testing.T) {
 				t.Fatalf("%d loops can be held", len(open))
 			}
 			busy, broken, unconfigured, local := open[0], open[1], open[2], open[3]
-			if err := os.WriteFile(unconfigured.ConfigPath, []byte("not: [valid"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			nameAnotherLoop(t, unconfigured.ConfigPath)
 			if err := os.WriteFile(filepath.Join(local.StateDir, control.FileName), []byte(`["`+control.LocalControlTag+`",{}]`), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -166,20 +176,35 @@ func TestHoldingAllFromStudioNeverHidesALoopItLeftOut(t *testing.T) {
 				t.Fatalf("%+v", prep.Result)
 			}
 			done := panelDone[action]
-			if first := reviewTexts(prep.Preview.Lines)[0]; !strings.HasPrefix(first, "4 loops are left out, not "+done+" (1 mid-check, 1 unreadable, 1 with no readable configuration, 1 under local control).") {
+			if first := reviewTexts(prep.Preview.Lines)[0]; !strings.HasPrefix(first, "1 loop is left out, not "+done+" (under local control).") {
 				t.Errorf("first line %q", first)
 			}
 			details := strings.Join(reviewTexts(prep.Preview.Details), "\n")
 			got := c.confirm("example-session", panelGroupKey, action, prep.Preview.Form, holdOptions{})
-			if got.Result == nil || got.Result.Outcome != "partial" || !strings.Contains(got.Result.Text, "4 loops were left out and not "+done) {
+			if got.Result == nil || got.Result.Outcome != "partial" || !strings.Contains(got.Result.Text, "1 loop was left out and not "+done) {
 				t.Fatalf("result %+v", got.Result)
 			}
-			for _, e := range []registry.Entry{busy, broken, unconfigured, local} {
-				if !strings.Contains(details, e.Loop+" will not be "+done) {
+			lines := strings.Join(got.Result.Lines, "\n")
+			if !strings.Contains(details, local.Loop+" will not be "+done) || !strings.Contains(lines, local.Loop+": left out, not "+done) {
+				t.Errorf("%s is not named:\n%s\n%s", local.Loop, details, lines)
+			}
+			for _, e := range []registry.Entry{busy, broken, unconfigured} {
+				if !slices.ContainsFunc(strings.Split(details, "\n"), func(l string) bool {
+					return strings.HasPrefix(l, e.Loop) && strings.Contains(l, " will be "+done+"; that is saved outside its own controls")
+				}) {
 					t.Errorf("details do not name %s:\n%s", e.Loop, details)
 				}
-				if !strings.Contains(strings.Join(got.Result.Lines, "\n"), e.Loop+": left out, not "+done) {
+				if !strings.Contains(lines, e.Loop+": "+action+" saved outside the loop's own controls") {
 					t.Errorf("the result does not name %s: %q", e.Loop, got.Result.Lines)
+				}
+				if !heldOutside(e, action) {
+					t.Errorf("the %s of %s is not saved", action, e.Loop)
+				}
+			}
+			again, _ := panelGroupReview(t.Context(), d.directory, d, action, dockNow)
+			for _, it := range again.items {
+				if it.ID != local.ID && it.Fits {
+					t.Errorf("%s is offered again: %+v", it.Name, it)
 				}
 			}
 			old := c.prepareAs("example-session", panelGroupKey, action, false)
@@ -197,7 +222,7 @@ func TestARemoteStudioResultNamesTheLoopsItsReviewLeftOut(t *testing.T) {
 	h.pairAndSignIn()
 	h.rs.reviewGroup, h.rs.applyGroup = remoteGroupWithOneLeftOut()
 	for prefix, want := range map[string]bool{"/api/v2/loops/": true, "/api/loops/": false} {
-		if text := remoteHoldAll(t, h, prefix); strings.Contains(text, "1 loop was left out and not stopped (1 mid-check).") != want {
+		if text := remoteHoldAll(t, h, prefix); strings.Contains(text, "1 loop was left out and not stopped (under local control).") != want {
 			t.Errorf("%s: %q", prefix, text)
 		}
 	}
@@ -232,7 +257,7 @@ func TestTheGroupReviewReadsEachLoopsStateAndReach(t *testing.T) {
 func remoteGroupWithOneLeftOut() (func(context.Context, string, time.Time) (panelGroupReviewed, *panelResult), func(context.Context, string, []panelGroupTarget, map[string]string, bool) panelGroupResult) {
 	review := func(_ context.Context, _ string, now time.Time) (panelGroupReviewed, *panelResult) {
 		p := panelPreview{ExpiresAt: now.Add(time.Minute)}
-		return panelGroupReviewed{preview: p, studio: p, items: []panelGroupItem{{Key: "a", Name: "example-a", Fits: true}, {Key: "y", Name: "example-y", why: "busy"}}}, nil
+		return panelGroupReviewed{preview: p, studio: p, items: []panelGroupItem{{Key: "a", Name: "example-a", Fits: true}, {Key: "y", Name: "example-y", why: "local"}}}, nil
 	}
 	apply := func(context.Context, string, []panelGroupTarget, map[string]string, bool) panelGroupResult {
 		return panelGroupResult{Outcome: "done", Text: "Stopped 1 loop now."}
@@ -276,10 +301,10 @@ func TestEveryRefusalOfAHoldIsForeseenByTheGroupReview(t *testing.T) {
 		codes[m[1]] = true
 	}
 	foreseen := map[string]string{
-		"binding_unavailable":    "config",
+		"binding_unavailable":    outsideConfig,
 		"local_hold_unavailable": "local",
-		"control_unavailable":    "unreadable",
-		"busy":                   "busy",
+		"control_unavailable":    outsideControls,
+		"busy":                   outsideControls,
 	}
 	afterReview := map[string]string{
 		"cancelled":                           "the request was cut off",
@@ -287,6 +312,7 @@ func TestEveryRefusalOfAHoldIsForeseenByTheGroupReview(t *testing.T) {
 		"binding_changed":                     "changed after the review; Details warn of it",
 		"observation_changed":                 "changed after the review; Details warn of it",
 		"registry_unavailable":                "the whole review is refused",
+		controlLockIssue:                      "says what to remove",
 		"control_or_registration_unavailable": "an error no review can foresee",
 		"local_staging_cleanup_unconfirmed":   "only after a local hold, which Studio never saves",
 		"incident_history_unavailable":        "not a refusal: the hold was saved",
@@ -303,9 +329,7 @@ func TestEveryRefusalOfAHoldIsForeseenByTheGroupReview(t *testing.T) {
 	}
 	setups := map[string]func(t *testing.T, e registry.Entry) func(){
 		"binding_unavailable": func(t *testing.T, e registry.Entry) func() {
-			if err := os.WriteFile(e.ConfigPath, []byte("not: [valid"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			nameAnotherLoop(t, e.ConfigPath)
 			return func() {}
 		},
 		"local_hold_unavailable": func(t *testing.T, e registry.Entry) func() {
@@ -331,6 +355,7 @@ func TestEveryRefusalOfAHoldIsForeseenByTheGroupReview(t *testing.T) {
 	for code, why := range foreseen {
 		for _, action := range []string{"stop", "pause"} {
 			t.Run(code+"/"+action, func(t *testing.T) {
+				ownWritableHome(t)
 				_, d := newStudioWorld(t, "")
 				f, err := registry.Load(d.directory)
 				if err != nil {
@@ -350,11 +375,17 @@ func TestEveryRefusalOfAHoldIsForeseenByTheGroupReview(t *testing.T) {
 					t.Fatalf("%+v", refused)
 				}
 				for _, it := range g.items {
-					if it.ID == e.ID && (it.Fits || it.why != why) {
-						t.Errorf("review: fits %v, why %q, want left out as %q", it.Fits, it.why, why)
+					if it.ID == e.ID && (it.Fits != (why != "local") || it.why+it.outside != why) {
+						t.Errorf("review: fits %v, why %q, outside %q, want %q", it.Fits, it.why, it.outside, why)
 					}
 				}
 				r, _ := applyClientHoldWith(context.Background(), d.directory, e.ID, action, panelChangeOrigin, "", holdOptions{})
+				if why != "local" {
+					if r.ControlSave != "confirmed" || !keptOutside(t, e.ConfigPath) {
+						t.Errorf("confirm: %+v, want the %s saved outside the controls", r, action)
+					}
+					return
+				}
 				if r.ControlSave == "confirmed" || !slices.Contains(r.Issues, code) {
 					t.Errorf("confirm: %+v, want %q", r, code)
 				}
@@ -391,9 +422,7 @@ func TestAGroupReviewCountsArchivedAndHeldLoopsBeforeTheirConfiguration(t *testi
 		t.Fatal(err)
 	}
 	for _, e := range []registry.Entry{archived, held} {
-		if err := os.WriteFile(e.ConfigPath, []byte("not: [valid"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		nameAnotherLoop(t, e.ConfigPath)
 	}
 	g, refused := panelGroupReview(context.Background(), d.directory, d, "stop", dockNow)
 	if refused != nil {
@@ -416,22 +445,13 @@ func TestAGroupReviewCountsArchivedAndHeldLoopsBeforeTheirConfiguration(t *testi
 		}
 	}
 	for _, e := range rest {
-		if err := os.WriteFile(e.ConfigPath, []byte("not: [valid"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(e.StateDir, control.FileName), []byte(`["`+control.LocalControlTag+`",{}]`), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	_, refused = panelGroupReview(context.Background(), d.directory, d, "stop", dockNow)
-	if refused == nil || refused.Retry || strings.Contains(refused.Text, "cannot be reviewed now") || !strings.Contains(refused.Text, "cannot be stopped from here until their configuration is readable and no local control record holds them") {
+	if refused == nil || refused.Retry || !strings.Contains(refused.Text, "cannot be stopped from here while a local control record holds them") {
 		t.Fatalf("a refusal Retry cannot fix offers it: %+v", refused)
-	}
-	busy, err := lock.AcquireNamed(rest[0].StateDir, lock.Control)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer busy.Release()
-	_, refused = panelGroupReview(context.Background(), d.directory, d, "stop", dockNow)
-	if refused == nil || !refused.Retry || !strings.HasSuffix(refused.Text, "Retry cannot fix a configuration or lift a local control record.") {
-		t.Fatalf("%+v", refused)
 	}
 }
 

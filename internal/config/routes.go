@@ -53,6 +53,8 @@ type Route struct {
 	Account        string     `yaml:"account,omitempty"`
 	Billing        string     `yaml:"billing,omitempty"`
 	Enter          string     `yaml:"enter"`
+	Lanes          string     `yaml:"lanes,omitempty"`
+	LanesReturn    string     `yaml:"lanes_return,omitempty"`
 	PermissionMode string     `yaml:"permission_mode,omitempty"`
 	ChildModel     string     `yaml:"child_model,omitempty"`
 	ChildReasoning string     `yaml:"child_reasoning,omitempty"`
@@ -343,6 +345,12 @@ func (r *Routes) Validate() error {
 		if rt.Enter != EnterNewConversation && (rt.ChildModel != "" || rt.ChildReasoning != "") {
 			add("%schild_model and child_reasoning apply only to a %s route", where, EnterNewConversation)
 		}
+		if !validLanes(rt.Lanes) || rt.Lanes != "" && rt.Enter != EnterSameConversation && rt.Enter != EnterHeadless {
+			add("%slanes is %s or %s, and applies only to a %s route or a headless route", where, LanesStay, LanesSame, EnterSameConversation)
+		}
+		if !validLanesReturn(rt.LanesReturn, rt.Lanes) {
+			add("%slanes_return is %s or %s, and applies only with lanes: %s", where, LanesBack, LanesStay, LanesSame)
+		}
 		if rt.ChildReasoning != "" && rt.ChildModel == "" {
 			add("%schild_reasoning needs child_model", where)
 		}
@@ -351,6 +359,9 @@ func (r *Routes) Validate() error {
 		}
 		if len(rt.AccountDir) > maxRoutePath || len(rt.Probe.AccountDir) > maxRoutePath {
 			add("%saccount_dir and probe.account_dir are at most %d bytes", where, maxRoutePath)
+		}
+		if rt.Lanes == LanesSame && billing.Of(rt.Billing).API() {
+			add("%slanes: same needs a subscription model", where)
 		}
 		if rt.AccountDir != "" && (rt.Enter != EnterHeadless || !filepath.IsAbs(rt.AccountDir)) {
 			add("%saccount_dir must be an absolute path and applies only to a %s route", where, EnterHeadless)
@@ -482,8 +493,20 @@ func (r *Routes) Resolve(l Loop) (*Fallbacks, []RouteSkip) {
 	if len(fb.Candidates) == 0 {
 		return nil, skipped
 	}
+	fb.keepLanesWithoutTheWayBack(l)
 	fb.applyDefaults()
 	return fb, skipped
+}
+
+func (fb *Fallbacks) keepLanesWithoutTheWayBack(l Loop) {
+	if l.checkInPlace(fb) == nil {
+		return
+	}
+	for i := range fb.Candidates {
+		if b := fb.Candidates[i].BB; b != nil && b.SwitchInPlace {
+			b.SwitchInPlace, b.Lanes, b.LanesReturn = false, "", ""
+		}
+	}
 }
 
 const (
@@ -525,6 +548,9 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 			}
 			c.Adapter = "bb"
 			c.BB = &BB{Thread: l.BB.Thread, CLI: l.BB.CLI, Model: rt.Model, Reasoning: rt.Effort}
+			if rt.Lanes == LanesSame {
+				c.BB.SwitchInPlace, c.BB.Lanes, c.BB.LanesReturn = true, rt.Lanes, rt.LanesReturn
+			}
 		case EnterNewConversation:
 			if !l.AllowsNewConversation() {
 				return Candidate{}, RouteSkipNewConversation
@@ -536,6 +562,7 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 		if rt.Enter != EnterHeadless {
 			return Candidate{}, "a conversation route; this loop supervises a headless agent"
 		}
+		c.Lanes = rt.Lanes
 		var workdir string
 		var loopEnv map[string]string
 		if l.Claude != nil {
@@ -599,7 +626,7 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 }
 
 func RouteOf(l Loop, c Candidate) (Route, bool) {
-	rt := Route{ID: c.ID, Provider: c.Provider, Group: c.Group, Account: c.Account, Billing: c.Billing, Probe: RouteProbe{Model: c.Probe.Model}}
+	rt := Route{Lanes: c.Lanes, ID: c.ID, Provider: c.Provider, Group: c.Group, Account: c.Account, Billing: c.Billing, Probe: RouteProbe{Model: c.Probe.Model}}
 	if len(c.Probe.Env) > 1 {
 		return Route{}, false
 	}
@@ -626,7 +653,7 @@ func RouteOf(l Loop, c Candidate) (Route, bool) {
 	case c.BB != nil && c.BB.NewThread:
 		rt.Enter, rt.Model, rt.Effort, rt.PermissionMode = EnterNewConversation, c.BB.Model, c.BB.Reasoning, c.BB.PermissionMode
 	case c.BB != nil:
-		rt.Enter, rt.Model, rt.Effort = EnterSameConversation, c.BB.Model, c.BB.Reasoning
+		rt.Enter, rt.Model, rt.Effort, rt.Lanes, rt.LanesReturn = EnterSameConversation, c.BB.Model, c.BB.Reasoning, c.BB.Lanes, c.BB.LanesReturn
 	case c.Claude != nil:
 		rt.Enter, rt.Model, rt.Effort, rt.AccountDir = EnterHeadless, c.Claude.Model, c.Claude.Effort, account(c.Claude.Env)
 	case c.Codex != nil:
@@ -645,6 +672,9 @@ func RouteOf(l Loop, c Candidate) (Route, bool) {
 }
 
 func ResolveSaved(l Loop, rt Route, policy *Fallbacks) (Candidate, bool) {
+	if rt.Enter == EnterHeadless {
+		rt.Lanes = ""
+	}
 	rt.Disabled = false
 	one := &Routes{Version: 1, Routes: []Route{rt}}
 	one.applyDefaults()

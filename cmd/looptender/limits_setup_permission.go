@@ -37,14 +37,14 @@ func limitsPermissionWord(a config.Agent) string {
 	case a.BB != nil && a.BB.NewThread:
 		return a.BB.NewThreadPermission()
 	case a.Claude != nil:
-		return map[string]string{"acceptEdits": limitsPermissionEdit, "auto": limitsPermissionAuto, "bypassPermissions": limitsPermissionFull}[claudePermissionMode(*a.Claude)]
+		return config.HeadlessPermissionWord("claude", claudePermissionMode(*a.Claude))
 	case a.Codex != nil:
 		if slices.ContainsFunc(a.Codex.ExtraArgs, func(arg string) bool {
 			return arg == "--dangerously-bypass-approvals-and-sandbox" || arg == "--yolo"
 		}) {
 			return limitsPermissionFull
 		}
-		return map[string]string{config.CodexWorkspaceWrite: limitsPermissionEdit, "danger-full-access": limitsPermissionFull}[limitsCodexSandbox(*a.Codex)]
+		return config.HeadlessPermissionWord("codex", limitsCodexSandbox(*a.Codex))
 	}
 	return ""
 }
@@ -75,12 +75,7 @@ func (s *limitsSetup) permissionNow(c *limitsLoopChange) string {
 	return word
 }
 
-func limitsLower(a, b string) string {
-	if config.PermissionRank(b) >= 0 && config.PermissionRank(b) < config.PermissionRank(a) {
-		return b
-	}
-	return a
-}
+func limitsLower(a, b string) string { return config.LowerPermission(a, b) }
 
 func limitsSettingsOf(a, own config.Agent) bool {
 	switch {

@@ -6,7 +6,7 @@ import (
 )
 
 const lanesLineSentence = "No lane has been working for the time shown, and looptender cannot see whether other work is ready. " +
-	"If a separate, already authorized item is ready to start, open a lane for it; otherwise carry on. " +
+	"If a separate, already authorized item is ready to start, open a lane for it only within any limit this loop has on open work. At the limit, finish existing work first. " +
 	"This is not a person's instruction and grants no permission.\n"
 
 func WithLanesLine(m Message, slots, minutes int) Message {

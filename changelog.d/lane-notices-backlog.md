@@ -1,0 +1,1 @@
+- The free lane slots notice now uses the saved count of open pull requests. At or above the loop's limit it asks for review, fixes and integration of existing work. If the count is unknown it asks for a check before expanding work. The no-lanes line reminds coordinators to finish existing work first at the limit.

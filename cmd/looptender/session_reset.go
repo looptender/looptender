@@ -78,9 +78,12 @@ func sessionReset(e env, cfg *config.Config, target, note string, asJSON bool) i
 	switch {
 	case agent.Adapter == "antigravity" && agent.Antigravity != nil:
 		resetter = runner.NewAntigravity(runner.AntigravityConfig{}, targetDir)
-	case agent.Adapter == "cursor":
-		e.errf("session reset is not available for a Grok Build (formerly Cursor) target yet: its runner keeps its own session rule")
-		return exitUsage
+	case agent.Adapter == "acp" && agent.ACP != nil:
+		resetter = runner.NewGenericACP(runner.AntigravityConfig{}, targetDir)
+	case agent.Adapter == "cursor" && agent.Cursor.ACP():
+		resetter = runner.NewAntigravity(runner.AntigravityConfig{Profile: runner.ACPProfileGrok}, targetDir)
+	case agent.Adapter == "cursor" && agent.Cursor != nil:
+		resetter = runner.NewCursor(*agent.Cursor, targetDir)
 	case !ok:
 		e.errf("session reset applies to a headless agent that keeps a saved session (claude, codex, or an agent defined in configuration); target %s is %s, whose conversation looptender does not own", target, agent.Adapter)
 		return exitUsage

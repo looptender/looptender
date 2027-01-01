@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
@@ -27,6 +28,7 @@ type sessionClearUnconfirmedReport struct {
 	Loop          string   `json:"loop"`
 	Target        string   `json:"target"`
 	By            string   `json:"by"`
+	Cleared       bool     `json:"cleared"`
 	Holds         []string `json:"holds"`
 	Message       string   `json:"message"`
 }
@@ -75,8 +77,10 @@ func sessionClearUnconfirmed(e env, cfg *config.Config, target, note string, asJ
 		}
 		agent = c.Agent
 	}
-	if agent.Adapter != "antigravity" || agent.Antigravity == nil {
-		e.errf("session clear-unconfirmed applies to an Antigravity target; target %s is %s", target, agent.Adapter)
+	generic := agent.Adapter == "acp" && agent.ACP != nil
+	grok := agent.Adapter == "cursor" && agent.Cursor.ACP()
+	if !generic && !grok && (agent.Adapter != "antigravity" || agent.Antigravity == nil) {
+		e.errf("session clear-unconfirmed applies to an Antigravity or generic ACP target, or a Grok Build (formerly Cursor) target with cursor.transport: acp; target %s is %s", target, agent.Adapter)
 		return exitUsage
 	}
 	ctl, err := control.Load(cfg.Loop.StateDir)
@@ -84,9 +88,23 @@ func sessionClearUnconfirmed(e env, cfg *config.Config, target, note string, asJ
 		e.errf("session clear-unconfirmed: controls unavailable; unconfirmed turn not cleared")
 		return exitFailed
 	}
-	a := runner.NewAntigravity(runner.AntigravityConfig{}, filepath.Join(cfg.Loop.StateDir, "targets", target))
-	if err := a.ClearUnconfirmed(e.ctx); err != nil {
-		e.errf("session clear-unconfirmed: %v", err)
+	targetDir := filepath.Join(cfg.Loop.StateDir, "targets", target)
+	a := runner.NewAntigravity(runner.AntigravityConfig{}, targetDir)
+	if generic {
+		a = runner.NewGenericACP(runner.AntigravityConfig{}, targetDir)
+	}
+	if grok {
+		a = runner.NewAntigravity(runner.AntigravityConfig{Profile: runner.ACPProfileGrok}, targetDir)
+	}
+	cleared, err := a.ClearUnconfirmed(e.ctx)
+	if err != nil {
+		text := err.Error()
+		if rest, named := strings.CutPrefix(text, "antigravity: "); named && generic {
+			text = "acp: " + rest
+		} else if named && grok {
+			text = "grok: " + rest
+		}
+		e.errf("session clear-unconfirmed: %s", text)
 		return exitFailed
 	}
 
@@ -96,6 +114,7 @@ func sessionClearUnconfirmed(e env, cfg *config.Config, target, note string, asJ
 		Loop:          cfg.Loop.Name,
 		Target:        target,
 		By:            "terminal",
+		Cleared:       cleared,
 		Holds:         []string{},
 	}
 	operation := sessionClearUnconfirmedByTerminal
@@ -113,18 +132,26 @@ func sessionClearUnconfirmed(e env, cfg *config.Config, target, note string, asJ
 		}
 	}
 	report.Message = fmt.Sprintf("unconfirmed turn cleared for %s; any saved session and holds were preserved", target)
+	if !cleared {
+		report.Message = fmt.Sprintf("nothing to clear for %s: its last turn has no unconfirmed start, and nothing was changed", target)
+	}
 	if len(report.Holds) > 0 {
 		report.Message += "; nothing is sent while the loop is held, so run looptender resume when you are ready"
 	}
-	if err := state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "session_clear_unconfirmed", Reason: note, Target: target, Extra: extra}); err != nil {
-		e.errf("session clear-unconfirmed: done; event history write failed; diagnostic evidence is incomplete")
-		return exitFailed
+	if cleared {
+		if err := state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "session_clear_unconfirmed", Reason: note, Target: target, Extra: extra}); err != nil {
+			e.errf("session clear-unconfirmed: done; event history write failed; diagnostic evidence is incomplete")
+			return exitFailed
+		}
 	}
 	if asJSON {
 		b, _ := json.MarshalIndent(report, "", "  ")
 		fmt.Fprintln(e.stdout, string(b))
 	} else {
 		fmt.Fprintf(e.stdout, "%s: session clear-unconfirmed; %s\n", cfg.Loop.Name, report.Message)
+	}
+	if !cleared {
+		return exitOK
 	}
 	gate := incident.Gate(ctl.Gate())
 	if err := incident.Append(cfg.Loop.StateDir, incident.Record{

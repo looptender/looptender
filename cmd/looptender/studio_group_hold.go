@@ -30,20 +30,6 @@ func studioGroupTargets(targets []panelGroupTarget, items []panelGroupItem) []pa
 	return out
 }
 
-func studioLeftOutWhy(items []panelGroupItem) string {
-	counts := map[string]int{}
-	for _, it := range items {
-		counts[it.why]++
-	}
-	var parts []string
-	for _, w := range []struct{ why, words string }{{"busy", "mid-check"}, {"unreadable", "unreadable"}, {"config", "with no readable configuration"}, {"local", "under local control"}} {
-		if n := counts[w.why]; n > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", n, w.words))
-		}
-	}
-	return strings.Join(parts, ", ")
-}
-
 func studioGroupHoldReview(p panelPreview, items []panelGroupItem, summary string) panelPreview {
 	fits, now, queued, alone, unended := 0, 0, 0, 0, panelGroupUnended(items)
 	for _, it := range items {
@@ -65,7 +51,7 @@ func studioGroupHoldReview(p panelPreview, items []panelGroupItem, summary strin
 	}
 	first := ""
 	if left := studioLeftOut(items); len(left) > 0 {
-		first = fmt.Sprintf("%d %s left out, not %s (%s). ", len(left), plural(len(left), "loop is", "loops are"), panelDone[p.Action], studioLeftOutWhy(left))
+		first = fmt.Sprintf("%d %s left out, not %s (under local control). ", len(left), plural(len(left), "loop is", "loops are"), panelDone[p.Action])
 	}
 	details := []dockText{txt(summary)}
 	for _, l := range studioGroupItemLines(items, p.Action) {
@@ -84,14 +70,20 @@ func studioGroupHoldReview(p panelPreview, items []panelGroupItem, summary strin
 		if alone > 0 {
 			when += fmt.Sprintf(" No supervisor is answering for %d of them, so the next check may not come.", alone)
 		}
-		if unended > 0 {
-			line := panelGroupUnendedLine(unended)
+		ends := panelGroupEndsLine(items)
+		if unended > 0 || ends != "" {
+			line := ends
+			if unended > 0 {
+				line = strings.TrimSpace(ends + " " + panelGroupUnendedLine(unended))
+			}
 			if fits == 0 {
 				when = line
 			} else {
 				when += " " + line
 			}
-			details = append(details, txt(stopChangedMove), txt(stopChangedEarlier))
+			if slices.ContainsFunc(items, func(it panelGroupItem) bool { return it.Fits && it.configChanged && !it.targetChanged }) {
+				details = append(details, txt(stopChangedMove), txt(stopChangedEarlier))
+			}
 		}
 		p.Lines = []dockText{
 			txt(first + when + " This review cannot confirm that the sessions stopped."),
@@ -113,9 +105,14 @@ func studioGroupItemLines(items []panelGroupItem, action string) []string {
 	for _, it := range studioLeftOut(items) {
 		out = append(out, panelGroupItemLine(it, "", action))
 	}
+	for _, it := range items {
+		if it.outside != "" {
+			out = append(out, studioGroupItemLine(it, action))
+		}
+	}
 	shown, more := 0, 0
 	for _, it := range items {
-		if !it.Fits && it.why != "already" && it.why != "archived" {
+		if it.outside != "" || !it.Fits && it.why != "already" && it.why != "archived" {
 			continue
 		}
 		if shown == panelGroupShown {
@@ -132,7 +129,7 @@ func studioGroupItemLines(items []panelGroupItem, action string) []string {
 }
 
 func studioGroupItemLine(it panelGroupItem, action string) string {
-	if !it.Fits || (action != "stop" && !it.loop.Observed) {
+	if !it.Fits || it.outside != "" || (action != "stop" && !it.loop.Observed) {
 		return panelGroupItemLine(it, it.loop.Phrase, action)
 	}
 	name := it.Name
@@ -140,6 +137,10 @@ func studioGroupItemLine(it panelGroupItem, action string) string {
 		name += " (" + it.loop.Phrase + ")"
 	}
 	switch {
+	case it.endsTurn:
+		return name + panelGroupEndsReview
+	case it.targetChanged:
+		return name + panelGroupTargetReview
 	case it.configChanged:
 		return name + panelGroupUnendedReview
 	case it.loop.Observed || it.reach == supervise.StopOnlyChecks:
@@ -179,7 +180,7 @@ func studioGroupResult(action string, g panelGroupResult, reviewed []panelGroupI
 	plain := map[string]string{}
 	for _, l := range g.Loops {
 		it := byKey[l.Key]
-		if action != "stop" || l.Outcome != "done" {
+		if action != "stop" || l.Outcome != "done" || l.outside != "" {
 			continue
 		}
 		switch {
@@ -199,21 +200,13 @@ func studioGroupResult(action string, g panelGroupResult, reviewed []panelGroupI
 	}
 	left := studioLeftOut(reviewed)
 	if n := len(left); n > 0 {
-		g.Text += fmt.Sprintf(" %d %s left out and not %s (%s).", n, plural(n, "loop was", "loops were"), panelDone[action], studioLeftOutWhy(left))
+		g.Text += fmt.Sprintf(" %d %s left out and not %s (under local control).", n, plural(n, "loop was", "loops were"), panelDone[action])
 		if g.Outcome == "done" {
 			g.Outcome = "partial"
 		}
 	}
 	for _, it := range left {
-		why := map[string]string{
-			"busy":   "looptender was in the middle of a check on it",
-			"config": "its configuration could not be read",
-			"local":  "it is under a local control record, which only its own coordinator changes",
-		}[it.why]
-		if why == "" {
-			why = "its control record could not be read"
-		}
-		lines = append(lines, it.Name+": left out, not "+panelDone[action]+"; "+why+".")
+		lines = append(lines, it.Name+": left out, not "+panelDone[action]+"; it is under a local control record, which only its own coordinator changes.")
 	}
 	for _, l := range g.Lines {
 		if p, ok := plain[l]; ok {

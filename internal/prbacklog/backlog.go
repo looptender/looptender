@@ -113,13 +113,16 @@ type Report struct {
 	FinishedAt                time.Time `json:"finishedAt"`
 	Complete                  bool      `json:"complete"`
 	Failure                   string    `json:"failure,omitempty"`
+	CountOnly                 *int      `json:"countOnly,omitempty"`
 	Summary                   *Summary  `json:"summary,omitempty"`
 	Rows                      []Row     `json:"rows"`
 }
 
 type Query func(context.Context, ...string) ([]byte, error)
 
-const query = `query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){nameWithOwner pullRequests(first:100,after:$cursor,states:OPEN,orderBy:{field:CREATED_AT,direction:ASC}){totalCount pageInfo{hasNextPage endCursor} nodes{number createdAt updatedAt additions deletions changedFiles isDraft baseRefName headRefName headRepository{nameWithOwner} mergeStateStatus reviewDecision labels(first:100){totalCount nodes{name}}}}}}`
+const countQuery = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){nameWithOwner pullRequests(first:1,states:OPEN){totalCount}}}`
+const pageSize = 25
+const query = `query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){nameWithOwner pullRequests(first:25,after:$cursor,states:OPEN,orderBy:{field:CREATED_AT,direction:ASC}){totalCount pageInfo{hasNextPage endCursor} nodes{number createdAt updatedAt additions deletions changedFiles isDraft baseRefName headRefName headRepository{nameWithOwner} mergeStateStatus reviewDecision labels(first:100){totalCount nodes{name}}}}}}`
 
 type rawPR struct {
 	Number                             *int
@@ -155,7 +158,14 @@ type page struct {
 
 func Collect(ctx context.Context, run Query, p Policy, now func() time.Time) Report {
 	r := Report{HeldLabelConfigured: p.HeldLabel != "", SupersededLabelConfigured: p.SupersededLabel != "", Version: 1, Repo: p.Repo, StartedAt: now().UTC(), Rows: []Row{}}
-	finish := func(code string) Report { r.FinishedAt = now().UTC(); r.Failure = code; return r }
+	finish := func(code string) Report {
+		if code == "inventory_changed" || code == "" {
+			r.CountOnly = nil
+		}
+		r.FinishedAt = now().UTC()
+		r.Failure = code
+		return r
+	}
 	if p.Validate() != nil {
 		return finish("invalid_policy")
 	}
@@ -163,16 +173,24 @@ func Collect(ctx context.Context, run Query, p Policy, now func() time.Time) Rep
 	defer cancel()
 	parts := strings.Split(p.Repo, "/")
 	cursor := ""
-	total := -1
+	var total int
 	seen := map[int]bool{}
 	cursors := map[string]bool{}
 	raw := []*rawPR{}
-	for i := 0; i < 5; i++ {
-		args := []string{"api", "graphql", "--hostname", "github.com", "-f", "query=" + query, "-f", "owner=" + parts[0], "-f", "name=" + parts[1]}
+	for i := 0; i <= MaxRows/pageSize; i++ {
+		request := query
+		if i == 0 {
+			request = countQuery
+		}
+
+		args := []string{"api", "graphql", "--hostname", "github.com", "-f", "query=" + request, "-f", "owner=" + parts[0], "-f", "name=" + parts[1]}
 		if cursor != "" {
 			args = append(args, "-f", "cursor="+cursor)
 		}
 		b, err := run(ctx, args...)
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+			return finish("timeout")
+		}
 		if err != nil || ctx.Err() != nil {
 			return finish("query_failed")
 		}
@@ -185,13 +203,31 @@ func Collect(ctx context.Context, run Query, p Policy, now func() time.Time) Rep
 		}
 		repo := pg.Data.Repository
 		c := repo.PullRequests
-		if !strings.EqualFold(repo.NameWithOwner, p.Repo) || c == nil || c.TotalCount == nil || *c.TotalCount < 0 || c.PageInfo == nil || c.PageInfo.HasNextPage == nil || c.Nodes == nil || len(c.Nodes) > 100 {
+		if !strings.EqualFold(repo.NameWithOwner, p.Repo) || c == nil || c.TotalCount == nil || *c.TotalCount < 0 {
 			return finish("invalid_response")
 		}
-		if total != -1 && total != *c.TotalCount {
+		if i == 0 {
+			total = *c.TotalCount
+			if total == 0 {
+				r.Rows, r.Summary = project(nil, p)
+				r.Complete = true
+				return finish("")
+			}
+			r.CountOnly = c.TotalCount
+			if total > MaxRows {
+				return finish("inventory_capped")
+			}
+			continue
+		}
+		if total != *c.TotalCount {
 			return finish("inventory_changed")
 		}
-		total = *c.TotalCount
+		if c.PageInfo == nil || c.PageInfo.HasNextPage == nil || c.Nodes == nil || len(c.Nodes) > pageSize {
+			return finish("invalid_response")
+		}
+		if len(raw)+len(c.Nodes) > total || (*c.PageInfo.HasNextPage && len(raw)+len(c.Nodes) == total) {
+			return finish("inventory_changed")
+		}
 		for _, pr := range c.Nodes {
 			if !validPR(pr, r.StartedAt) {
 				return finish("invalid_response")
@@ -305,21 +341,43 @@ func knownMerge(s string) string {
 	return "unknown"
 }
 
+func (c *Cache) Status(p Policy, now time.Time) string {
+	if !c.Valid(p, now) {
+		return "unknown"
+	}
+	var open int
+	switch {
+	case c.CountOnly != nil && now.Sub(c.AttemptedAt) <= p.MaxAge:
+		open = *c.CountOnly
+	case c.Failure == "" && c.Good != nil && now.Sub(c.GoodAt) <= p.MaxAge:
+		open = c.Good.Open
+	default:
+		return "unknown"
+	}
+	if open >= p.MaxOpen {
+		return "integration_first"
+	}
+	return "below_threshold"
+}
+
 func Notice(p Policy, c *Cache, now time.Time) (string, string) {
-	status := "unknown"
+	status := c.Status(p, now)
+	var sem any
 	summary := "No complete current inventory is available."
-	if c != nil && c.Valid(p, now) && c.Good != nil {
+	if c.Valid(p, now) && c.CountOnly != nil {
+		summary = fmt.Sprintf("Observed %s: %d open PRs. Details unavailable (%s).", c.AttemptedAt.UTC().Format(time.RFC3339), *c.CountOnly, c.Failure)
+		sem = []any{*c.CountOnly, c.Failure}
+		if status == "unknown" {
+			summary += " This count is historical."
+		}
+	} else if c.Valid(p, now) && c.Good != nil {
 		s := c.Good
 		summary = fmt.Sprintf("Last complete observation %s: %d open PRs (%d draft, %d held-label, %d superseded-label, %d structured blockers, %d unknown review/merge state, %d with observed branch dependencies); %d additions, %d deletions, %d files.", c.GoodAt.UTC().Format(time.RFC3339), s.Open, s.Draft, s.Held, s.Superseded, s.Blocked, s.Unknown, s.Dependencies, s.Additions, s.Deletions, s.Files)
 		if s.Open > 0 {
 			summary += " Oldest PR opened " + s.Oldest.UTC().Format(time.RFC3339) + "."
 		}
-		if c.Failure == "" && now.Sub(c.GoodAt) <= p.MaxAge {
-			status = "below_threshold"
-			if s.Open >= p.MaxOpen {
-				status = "integration_first"
-			}
-		} else {
+		sem = s
+		if status == "unknown" {
 			summary += " This is historical evidence; the current backlog is unknown."
 		}
 	}
@@ -337,11 +395,6 @@ func Notice(p Policy, c *Cache, now time.Time) (string, string) {
 		advice = "The observed count is below the WIP threshold; this grants no permission to start work."
 	}
 	text := fmt.Sprintf("\n\n[looptender:pr-backlog status=%s max_open=%d]\n%s %s GitHub evidence is an interval observation, not an atomic snapshot or landing readiness. Looptender has not changed or merged any repository.\n", status, p.MaxOpen, summary, advice)
-	var sem *Summary
-	if c != nil && c.Valid(p, now) && c.Good != nil {
-		v := *c.Good
-		sem = &v
-	}
 	b, _ := json.Marshal([]any{p.Binding(), status, sem})
 	h := sha256.Sum256(b)
 	return text, hex.EncodeToString(h[:])

@@ -256,6 +256,8 @@ const (
 	NoResumeDisabled    = "disabled"
 	NoResumeNotHeld     = "not_held"
 	NoResumeUnavailable = "unavailable"
+	NoResumeSavedHold   = "saved_hold"
+	NoResumeNextCheck   = "next_check"
 )
 
 var noResumeWords = map[string]string{
@@ -264,6 +266,8 @@ var noResumeWords = map[string]string{
 	NoResumeDisabled:    "No Resume: supervision is turned off for this loop. Turn it on at the computer.",
 	NoResumeNotHeld:     "No Resume: this loop is not held.",
 	NoResumeUnavailable: "No Resume: this loop's status could not be read.",
+	NoResumeSavedHold:   "No Resume: a saved stop or pause on the computer cannot be read. Settle that there first.",
+	NoResumeNextCheck:   "No Resume yet: the next check moves this hold into the loop's controls, and Resume is offered then. On the computer it can be resumed now.",
 }
 
 func NoResumeText(reason string) string { return noResumeWords[reason] }
@@ -551,7 +555,7 @@ func FormatHelpMessage(mode string) string {
 	return strings.Join([]string{
 		fmt.Sprintf("looptender commands (mode: %s)", m),
 		"/status: loops and their buttons",
-		"/afk: go away, extend, or /afk quiet",
+		"/afk: away 12h; /afk --24h, /afk quiet",
 		"/back: end away mode",
 		"/resume: how to resume a loop",
 		"/help: this list",

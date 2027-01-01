@@ -266,7 +266,7 @@ func TestLaneMessageTextIsNeverDecodedOrStored(t *testing.T) {
 }
 
 func TestDecodedFieldsAreAnAllowlist(t *testing.T) {
-	displayOnly := map[string][]string{"title": {"bb.go", "children.go", "titles.go"}, "titleFallback": {"titles.go"}, "label": {"bb.go"}}
+	displayOnly := map[string][]string{"title": {"bb.go", "children.go", "titles.go"}, "titleFallback": {"titles.go"}, "label": {"bb.go", "failedturn.go"}}
 	allowed := strings.Fields(`
 		archivedAt attempt category code complete count createdAt cursor data decision deletedAt delivery
 		diagnostic error errorInfo hashRefs httpStatusCode id initiator interaction item itemId kind lastEventAt lastSeq
@@ -275,7 +275,8 @@ func TestDecodedFieldsAreAnAllowlist(t *testing.T) {
 		systemMessageSubject thread threadId turnSeq turnStartedMs type willRetry windows childOutcomeSeq blocked key lanes answeringRequest
 		evidence at class retryKnown activeBackgroundAgentCount turnStartSeq outputTurnSeq openTools toolsUncertain fallbackSeq turnRequests turnStarts completedNotices openOutcomeSeq
 		title titleFallback label providerKey reachedReason window execution model providerId reasoningLevel turnEndedAt turnCompletedAt environment hostId lastMark requestId turnRequestKey limitModel limitSeq sharedLimit
-		activity activeBackgroundCommandCount activeWorkflowCount hasPendingInteraction`)
+		activity activeBackgroundCommandCount activeWorkflowCount hasPendingInteraction unfamiliar
+		lastTurn nextRequest blockedWindows request start effort failedTurn turnRequestId limitAt workedAt`)
 	want := map[string]bool{}
 	for _, tag := range allowed {
 		want[tag] = true
@@ -283,7 +284,7 @@ func TestDecodedFieldsAreAnAllowlist(t *testing.T) {
 	got := map[string]bool{}
 	sites := map[string][]string{}
 	fset := token.NewFileSet()
-	for _, file := range []string{"cursor.go", "lanes.go", "retry_plugin.go", "children.go", "wake.go", "bb.go", "titles.go", "lanemodel.go"} {
+	for _, file := range []string{"cursor.go", "lanes.go", "retry_plugin.go", "children.go", "wake.go", "bb.go", "titles.go", "lanemodel.go", "failedturn.go", "lanemove.go"} {
 		f, err := parser.ParseFile(fset, file, nil, 0)
 		if err != nil {
 			t.Fatal(err)

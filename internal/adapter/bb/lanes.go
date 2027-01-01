@@ -283,6 +283,25 @@ func (a *Adapter) InspectParkedLane(ctx context.Context, id string, released boo
 	return f, own, failed
 }
 
+type shownLane struct {
+	ID         string          `json:"id"`
+	Parent     *string         `json:"parentThreadId"`
+	Status     string          `json:"status"`
+	Queued     *int            `json:"queuedMessageCount"`
+	Pending    json.RawMessage `json:"hasPendingInteraction"`
+	Agents     json.RawMessage `json:"activeBackgroundAgentCount"`
+	ArchivedAt *int64          `json:"archivedAt"`
+	DeletedAt  *int64          `json:"deletedAt"`
+}
+
+func (a *Adapter) shownLane(raw json.RawMessage, id string) (shownLane, bool) {
+	var t shownLane
+	if !uniquePageFields(raw, "id", "parentThreadId", "status", "archivedAt", "deletedAt", "queuedMessageCount", "hasPendingInteraction") || json.Unmarshal(raw, &t) != nil {
+		return t, false
+	}
+	return t, t.ID == id && t.Parent != nil && *t.Parent == a.cfg.Thread && t.Status != "" && t.ArchivedAt == nil && t.DeletedAt == nil && t.Queued != nil && *t.Queued >= 0
+}
+
 func (a *Adapter) inspectLane(ctx context.Context, id string, parked func(queued int) bool) decide.LaneFacts {
 	var f decide.LaneFacts
 	if !childIDPattern.MatchString(id) || id == a.cfg.Thread {
@@ -293,23 +312,8 @@ func (a *Adapter) inspectLane(ctx context.Context, id string, parked func(queued
 		return f
 	}
 	raw, _ := childShowBody(out)
-	if !uniquePageFields(raw, "id", "parentThreadId", "status", "archivedAt", "deletedAt", "queuedMessageCount", "hasPendingInteraction") {
-		return f
-	}
-	var t struct {
-		ID         string          `json:"id"`
-		Parent     *string         `json:"parentThreadId"`
-		Status     string          `json:"status"`
-		Queued     *int            `json:"queuedMessageCount"`
-		Pending    json.RawMessage `json:"hasPendingInteraction"`
-		Agents     json.RawMessage `json:"activeBackgroundAgentCount"`
-		ArchivedAt *int64          `json:"archivedAt"`
-		DeletedAt  *int64          `json:"deletedAt"`
-	}
-	if json.Unmarshal(raw, &t) != nil || t.ID != id || t.Parent == nil || *t.Parent != a.cfg.Thread || t.Status == "" || t.ArchivedAt != nil || t.DeletedAt != nil {
-		return f
-	}
-	if t.Queued == nil || *t.Queued < 0 {
+	t, ok := a.shownLane(raw, id)
+	if !ok {
 		return f
 	}
 	f.Queued = *t.Queued
@@ -331,8 +335,8 @@ func (a *Adapter) inspectLane(ctx context.Context, id string, parked func(queued
 	if !f.InputKnown || f.WaitingOnPerson {
 		return f
 	}
-	c, ok := a.scanLane(ctx, id)
-	if !ok {
+	c, read := a.scanLane(ctx, id)
+	if !read {
 		return f
 	}
 	blocked, resetsAt, window := c.limitReading()

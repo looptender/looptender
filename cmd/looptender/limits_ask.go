@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -119,11 +120,21 @@ func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, er
 	if out.Question, err = t.resolve(); out.Question != nil || err != nil {
 		return out, err
 	}
+	back := form.GoBack
+	if out.Default {
+		if back = ""; form.GoBack != "" {
+			if len(t.steps) == 0 {
+				return out, ask.SetupRefusal("Nothing was set up. Going back is set for each coordinator, not on the default list. Name the coordinators.")
+			}
+			t.note("Going back is set for each coordinator, not on the default list, so it is left out here.")
+		}
+	}
+	onlyBack := len(t.steps) == 0 && back != ""
 	t.setup.req = limitsSetupRequest{Default: true, Steps: t.steps, Change: t.change}
 	if t.change != nil {
 		t.setup.req.Steps = nil
 	}
-	if err := checkLimitsRequest(t.setup.req); err != nil {
+	if err := checkLimitsRequest(t.setup.req); err != nil && !onlyBack {
 		return out, ask.SetupRefusal("Nothing was set up. " + err.Error())
 	}
 	t.missing()
@@ -140,6 +151,17 @@ func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, er
 	for _, x := range t.loops {
 		pick := ask.SetupPick{Key: x.Key, Title: x.Title, Other: x.base.Other, Ticked: x.ticked, Can: x.can}
 		before, after, err := t.lists(x)
+		if onlyBack {
+			after = before
+		}
+		turns := false
+		if x.can && err == nil && back != "" {
+			if onlyBack && len(before) == 0 {
+				err = errors.New("It has no fallbacks, so it never moves. Set its steps first.")
+			} else if err = x.base.planGoBack(back); err == nil {
+				turns = x.base.setBack != ""
+			}
+		}
 		switch {
 		case !x.can:
 			pick.Text = t.says(x, nil)
@@ -151,8 +173,11 @@ func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, er
 		default:
 			pick.After = limitsAskList(after)
 			pick.Text = t.says(x, after)
-			if limitsAskSameOrder(before, after) {
-				pick.Text += " " + limitsAskAlready
+			if back != "" {
+				pick.Text += " " + x.base.GoBack.Text
+			}
+			if limitsAskSameOrder(before, after) && !turns {
+				pick.Text += " " + map[bool]string{false: limitsAskAlready, true: limitsAskAlreadyBack}[onlyBack]
 				same = same || x.ticked
 			} else {
 				moves = moves || x.ticked
@@ -171,7 +196,7 @@ func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, er
 		return out, ask.SetupRefusal("Nothing was set up. " + problem)
 	}
 	if same && !moves && problem == "" {
-		text := limitsAskAlready
+		text := map[bool]string{false: limitsAskAlready, true: limitsAskAlreadyBack}[onlyBack]
 		for _, d := range t.form.Doubts {
 			if d.About == ask.SetupAboutOp && d.Text != "" {
 				text += " " + d.Text
@@ -185,6 +210,11 @@ func (a *limitsAsk) plan(ctx context.Context, form ask.SetupForm) (ask.Setup, er
 			return out, err
 		}
 		t.steps = nil
+	}
+	if out.GoBack = back; onlyBack {
+		out.ChangeText = limitsAskBackSaid[back]
+	} else if back != "" {
+		t.note("%s", limitsAskBackSaid[back])
 	}
 	for _, s := range t.shownKinds(out.Default) {
 		shown := ask.SetupShownStep{Provider: s.Provider, ProviderName: studioProviderName(s.Provider), Model: s.Model, ModelName: t.name(s), Effort: s.Effort, Kind: s.Kind}
@@ -600,7 +630,15 @@ func (t *limitsAskTurn) applied(have []limitsHave) (before, after []limitsSetupS
 	return before, after, err
 }
 
-const limitsAskAlready = "This is already the order."
+const (
+	limitsAskAlready     = "This is already the order."
+	limitsAskAlreadyBack = "It is already set like this."
+)
+
+var limitsAskBackSaid = map[string]string{
+	ask.SetupBackAutomatic: "After the reset, each one goes back to what it ran first by itself.",
+	ask.SetupBackPerson:    "After the reset, each one stays where it moved until a person moves it back.",
+}
 
 func limitsAskSameOrder(before, after []limitsSetupStep) bool {
 	return len(before) > 0 && slices.EqualFunc(before, after, func(a, b limitsSetupStep) bool {
@@ -855,6 +893,13 @@ var (
 
 func (t *limitsAskTurn) missing() {
 	words := slices.Clone(t.form.Words)
+	for i := 1; i < len(words); i++ {
+		if words[i] == "to" && (words[i-1] == "back" || strings.HasPrefix(words[i-1], "return")) {
+			for j := i + 1; j < min(len(words), i+5) && !slices.Contains(limitsAskJoins, words[j]) && !slices.Contains([]string{"when", "once", "if", "after"}, words[j]); j++ {
+				words[j] = ""
+			}
+		}
+	}
 	for _, x := range t.inWords() {
 		for _, name := range [][]string{limitsAskNameWords(x.Title), limitsAskNameWords(x.Name)} {
 			for i := 0; len(name) > 0 && i+len(name) <= len(words); i++ {
@@ -1039,7 +1084,7 @@ func (t *limitsAskTurn) lanes(s limitsSetupStep) string {
 		if err != nil {
 			continue
 		}
-		lanes := limitsStepLanes(config.Candidate{Agent: config.Agent{Provider: s.Provider, BB: &bb}}, kind, x.base.active.Provider, 0, 0)
+		lanes := limitsStepLanes(x.base.cfg.Loop, config.Candidate{Agent: config.Agent{Provider: s.Provider, BB: &bb}}, kind, x.base.active.Provider, 0, 0)
 		text := lanes.Text
 		if lanes.What == "replaced" {
 			text = "Lanes stopped by the limit continue in new lanes on " + limitsShortWords(s.Provider, lanes.Model, lanes.Effort) + "."

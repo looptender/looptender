@@ -16,6 +16,7 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/supervise"
 )
@@ -38,11 +39,16 @@ func sessionpipeSinkCommand() string {
 }
 
 func doctorSessionpipe(ctx context.Context, r *doctorReport, prefix string, s *config.Sessionpipe, offline bool, timeout time.Duration, run doctorRun) {
-	r.add(prefix+".observed", "ok", observedNotice(s.Send == config.SessionpipeSendWakeOnly), "")
+	notice := observedNotice(s.Send == config.SessionpipeSendWakeOnly)
+	if s.LimitsFile != "" {
+		notice += " " + sessionpipeLimitsNotice
+	}
+	r.add(prefix+".observed", "ok", notice, "")
 	start := len(r.Checks)
 	sink := doctorSessionpipeTool(ctx, r, prefix, s, offline, timeout, run)
 	doctorSessionpipeFileStep(r, prefix+".events_file", s.EventsFile, sink)
-	r.add(prefix+".limits", "unavailable", "sessionpipe reports usage limits and error classes only at tier 1, which also carries words and paths, so this target reads neither: an errored turn is of class unknown and no usage is read.", "")
+	doctorSessionpipeHooksRun(r, prefix+".hooks_run", s)
+	doctorSessionpipeLimits(r, prefix, s.LimitsFile)
 	doctorSessionpipeNext(r, prefix, start)
 }
 
@@ -109,7 +115,7 @@ func doctorSessionpipeTool(ctx context.Context, r *doctorReport, prefix string, 
 		r.add(prefix+".sink", "unavailable", "sessionpipe status --json failed, timed out, or exceeded its output limit.", "Run sessionpipe doctor; raw output is withheld.")
 		return sinkUnchecked
 	}
-	sink := doctorSessionpipeStatus(r, prefix, out, harness, s.EventsFile)
+	sink := doctorSessionpipeStatus(r, prefix, out, harness, s.EventsFile, s.LimitsFile)
 	if harness == "claude-code" {
 		poolOut, poolErr := call("pool", "--json")
 		doctorSessionpipePool(r, prefix+".pool", poolOut, poolErr, time.Now())
@@ -146,6 +152,8 @@ func doctorSessionpipeFile(r *doctorReport, id, path string) {
 	switch perm := info.Mode().Perm(); {
 	case perm&0o022 != 0:
 		r.add(id, "error", "Other users can write the sessionpipe events file, and so could make the session look waiting, ended or idle.", "Remove group and other write access (chmod go-w), and keep it in a folder only you can write. Doctor never changes permissions.")
+	case perm&0o044 != 0 && sessionpipe.FolderIsPrivate(path):
+		r.add(id, "ok", "The sessionpipe events file exists. Its mode lets other users read it, but its folder is open to its owner only, so they cannot reach it.", "")
 	case perm&0o044 != 0:
 		r.add(id, "warning", "Other users can read the sessionpipe events file. It holds tier-0 events: session state, folder, branch and title.", "Keep it private (chmod 600) or in a folder only you can read. Doctor never changes permissions.")
 	default:
@@ -153,17 +161,40 @@ func doctorSessionpipeFile(r *doctorReport, id, path string) {
 	}
 }
 
-func doctorSessionpipeStatus(r *doctorReport, prefix string, raw []byte, harness, eventsFile string) sinkState {
+type sessionpipeSink struct {
+	URL     string          `json:"url"`
+	Tier    json.Number     `json:"tier"`
+	MaxTier *json.Number    `json:"max_tier"`
+	Paused  json.RawMessage `json:"paused"`
+}
+
+func (s sessionpipeSink) writes(path string) bool {
+	return strings.HasPrefix(s.URL, "file:") && sameSessionpipePath(strings.TrimPrefix(s.URL, "file:"), path)
+}
+
+func (s sessionpipeSink) tier() int {
+	tier, err := s.Tier.Float64()
+	if err != nil {
+		tier = 0
+	}
+	if s.MaxTier != nil {
+		if m, err := s.MaxTier.Float64(); err == nil && m < tier {
+			tier = m
+		}
+	}
+	return int(tier)
+}
+
+func (s sessionpipeSink) paused() bool {
+	return len(s.Paused) > 0 && string(s.Paused) != "null" && string(s.Paused) != "false"
+}
+
+func doctorSessionpipeStatus(r *doctorReport, prefix string, raw []byte, harness, eventsFile, limitsFile string) sinkState {
 	var st struct {
 		Harnesses map[string][]struct {
 			State string `json:"state"`
 		} `json:"harnesses"`
-		Sinks []struct {
-			URL     string          `json:"url"`
-			Tier    json.Number     `json:"tier"`
-			MaxTier *json.Number    `json:"max_tier"`
-			Paused  json.RawMessage `json:"paused"`
-		} `json:"sinks"`
+		Sinks []sessionpipeSink `json:"sinks"`
 	}
 	if len(raw) > 1<<20 || json.Unmarshal(raw, &st) != nil || st.Harnesses == nil {
 		r.add(prefix+".sink", "unavailable", "sessionpipe status --json returned an unrecognized shape; raw output is withheld.", "Run sessionpipe doctor.")
@@ -186,27 +217,21 @@ func doctorSessionpipeStatus(r *doctorReport, prefix string, raw []byte, harness
 	}
 	found := false
 	for _, s := range st.Sinks {
-		if !strings.HasPrefix(s.URL, "file:") || !sameSessionpipePath(strings.TrimPrefix(s.URL, "file:"), eventsFile) {
+		if !s.writes(eventsFile) {
 			continue
 		}
 		found = true
-		tier, err := s.Tier.Float64()
-		if err != nil {
-			tier = 0
-		}
-		if s.MaxTier != nil {
-			if m, err := s.MaxTier.Float64(); err == nil && m < tier {
-				tier = m
-			}
-		}
-		switch {
-		case int(tier) != 0:
-			r.add(prefix+".sink", "error", "The file sink writing the events file sends tier "+strconv.Itoa(int(tier))+", which carries words and paths. This target reads only tier 0 and refuses the file.", "Add it again at tier 0: "+sessionpipeSinkCommand()+", and remove the old file.")
-		case len(s.Paused) > 0 && string(s.Paused) != "null" && string(s.Paused) != "false":
+		switch tier := s.tier(); {
+		case tier != 0:
+			r.add(prefix+".sink", "error", "The file sink writing the events file sends tier "+strconv.Itoa(tier)+", which carries words and paths. This target reads only tier 0 from the events file and refuses it.", "Add it again at tier 0: "+sessionpipeSinkCommand()+", and remove the old file.")
+		case s.paused():
 			r.add(prefix+".sink", "warning", "The file sink writing the events file is paused, so the session will read as unknown.", "Resume the sink in sessionpipe; doctor changes nothing there.")
 		default:
 			r.add(prefix+".sink", "ok", "A tier-0 sessionpipe file sink writes the events file.", "")
 		}
+	}
+	if limitsFile != "" {
+		doctorSessionpipeLimitsSink(r, prefix+".limits_sink", st.Sinks, limitsFile)
 	}
 	if !found {
 		r.add(prefix+".sink", "error", "No sessionpipe file sink writes the events file, so the session will read as unknown.", "Add it once at this computer's terminal: run the sessionpipe sink add line that looptender init printed, or "+sessionpipeSinkCommand()+" with PATH the absolute path in sessionpipe.events_file.")
@@ -367,7 +392,30 @@ func sessionpipeWakeRunningText(since time.Time, d time.Duration) string {
 }
 
 func sessionpipeWakeHeldText(outcome, code string, until time.Time) string {
+	return sessionpipeWakeHeldFact(outcome, code, until) + ". What to do: " + sessionpipeWakeStep(outcome, code)
+}
+
+func sessionpipeWakeHeldFact(outcome, code string, until time.Time) string {
 	return supervise.WakeHoldReason(outcome, code, until) + "; nothing is sent until then"
+}
+
+func sessionpipeWakeStep(outcome, code string) string {
+	if outcome != "refused" {
+		return "look at the session to see whether the last wake reached it, and run looptender doctor to check sessionpipe's side"
+	}
+	switch sessionpipe.KnownWakeCode(code) {
+	case "no_daemon":
+		return "sessionpipe's background service did not answer: run sessionpipe ask status at this computer's own terminal, and sessionpipe ask on if asking is off (it also installs the service)"
+	case "ask_off":
+		return "asking is off in sessionpipe: run sessionpipe ask on at this computer's own terminal"
+	case "folder":
+		return "sessionpipe does not allow the session's folder: run sessionpipe control folders add with that folder at this computer's own terminal"
+	case "harness":
+		return "sessionpipe could not reach the session now: it is in use, has not had a turn yet, or is not one its background service can find"
+	case "start_limit", "copy_limit", "busy":
+		return "sessionpipe is at one of its own limits for now; nothing needs changing unless it goes on"
+	}
+	return "run looptender doctor, and sessionpipe doctor, to see why sessionpipe did not take the wake"
 }
 
 func doctorSessionpipeWake(r *doctorReport, id, stateDir string, configured config.Sessionpipe, now time.Time, interval time.Duration) {
@@ -376,8 +424,7 @@ func doctorSessionpipeWake(r *doctorReport, id, stateDir string, configured conf
 	case pw == nil:
 		r.add(id, "ok", "No wake is outstanding.", "")
 	case pw.Held:
-		fix := "Look at why sessionpipe did not take it; a refusal's code says what to change in sessionpipe (ask_off: sessionpipe ask on; folder: sessionpipe control folders add; harness: the session is not one sessionpipe can reach)."
-		r.add(id, "warning", "The next wake is held: "+pw.Text+".", fix)
+		r.add(id, "warning", "The next wake is held: "+sessionpipeWakeHeldFact(pw.Outcome, pw.Code, *pw.Until)+".", sessionpipeWakeStep(pw.Outcome, pw.Code)+".")
 	case time.Duration(pw.ForSeconds)*time.Second >= time.Hour:
 		r.add(id, "warning", "A wake has been outstanding for a long time: "+pw.Text, "Look at the session: sessionpipe delivered the wake and the agent is still answering, or the delivery is stuck in sessionpipe. Wakes resume once it ends.")
 	default:
@@ -412,5 +459,44 @@ func doctorSessionpipePool(r *doctorReport, id string, out []byte, err error, no
 		r.add(id, "warning", fmt.Sprintf("sessionpipe's Claude Code pool is listening with %d enabled accounts in error and none ready. If sessionpipe's daemon stops while the pool is on, pointed sessions get connection refused.", sum.ErrorAccounts), "Check pool account status and secrets store with `sessionpipe pool` yourself.")
 	case sessionpipe.PoolReady:
 		r.add(id, "ok", fmt.Sprintf("sessionpipe's Claude Code pool is listening (%d of %d enabled accounts ready). Tier-0 events do not identify which pooled account serves a turn; if sessionpipe's daemon stops while the pool is on, pointed sessions get connection refused.", sum.ReadyAccounts, sum.EnabledAccounts), "")
+	}
+}
+
+func sessionpipeReading(o decide.Observation) string {
+	switch {
+	case o.AwaitingInput:
+		return "waiting on a person"
+	case o.State == decide.Error && o.ErrorClass == decide.ErrRateLimit:
+		if left := time.Until(o.ResetsAt).Round(time.Minute); left > 0 {
+			return "at a usage limit that resets in " + left.String()
+		}
+		return "at a usage limit with no reported reset time"
+	case o.State == decide.Error:
+		return "its last turn ended in error"
+	case o.State == decide.Active:
+		return "working"
+	case o.State == decide.Idle && o.Background > 0:
+		return "between turns, with background work running"
+	default:
+		return "between turns"
+	}
+}
+
+func doctorSessionpipeSession(ctx context.Context, r *doctorReport, id, stateDir string, configured config.Sessionpipe, held bool) {
+	o, err := sessionpipe.New(configured, filepath.Join(stateDir, "targets", state.Primary)).Peek(ctx)
+	resume := "A person continues the checks from Needs you in Looptender Studio, or with looptender resume from a terminal outside BB."
+	switch {
+	case err != nil:
+		r.add(id, "unavailable", "The session's state could not be read from the events file: "+err.Error()+".", "See the events file check above.")
+	case o.Gone && held:
+		r.add(id, "warning", "The session has ended and has not started again, and the loop is held for a person.", "Open the session again under the same id in its own program, then resume the loop. "+resume)
+	case o.Gone:
+		r.add(id, "warning", "The session has ended and has not started again. The next check holds the loop for a person.", "Open the session again under the same id in its own program. If a check has held the loop by then, a person resumes it.")
+	case o.State == decide.Unknown:
+		r.add(id, "unavailable", "The session's state is unknown now: the events file has no event of this session yet, its last event is older than stale_after, or a long file is still being read.", "")
+	case held:
+		r.add(id, "warning", "The session reads "+sessionpipeReading(o)+" now, but the loop is held for a person, and a held loop reads nothing: status keeps the reason the hold was set for. A session that ended and was opened again under the same id reads this way.", "Read the hold's reason in status. If it was the session ending, the session is back. "+resume)
+	default:
+		r.add(id, "ok", "The session reads "+sessionpipeReading(o)+" now. Doctor read the session's files without moving the loop's place in them.", "")
 	}
 }

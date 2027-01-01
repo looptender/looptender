@@ -8,7 +8,7 @@
     "followers": 2
   },
   "complete": true,
-  "summary": "9 coordinators; 4 would carry on at a limit now, and 6 have something to fix or know.",
+  "summary": "9 coordinators; 4 would carry on at a limit now, and 7 have something to fix or know.",
   "basis": "This is what is known now. The check at the limit decides: it tries a step once more before moving to it, and goes on to the next one if that fails.",
   "notShown": {
     "archived": 0,
@@ -203,13 +203,13 @@
           },
           {
             "code": "unknown_error",
-            "text": "An error Looptender cannot classify: it never moves anything."
+            "text": "An error Looptender cannot classify: it never moves anything by itself. When trying again does not help, the loop asks a person, who may say that this one error was a limit."
           }
         ]
       },
       "return": {
-        "by": "person",
-        "text": "It stays where it moved until a person moves it back."
+        "by": "automatic",
+        "text": "It goes back to what it ran first by itself, at the end of a turn, once that limit has reset and a check passes. When that is another conversation, it may first wait until no lane is working."
       },
       "caps": {
         "newConversations": {
@@ -247,7 +247,17 @@
         "text": "BB thread"
       },
       "list": "own",
-      "gaps": [],
+      "gaps": [
+        {
+          "code": "does_not_come_back",
+          "text": "It moves at a limit but does not come back: it stays where it moved until a person moves it back, and nobody has chosen that.",
+          "action": {
+            "code": "set_going_back",
+            "label": "Let it go back by itself after the reset, or choose that it stays.",
+            "command": "looptender limits set --loop example-borealis --go-back automatic"
+          }
+        }
+      ],
       "now": {
         "runsIn": {
           "code": "bb_thread",
@@ -349,7 +359,7 @@
           },
           {
             "code": "unknown_error",
-            "text": "An error Looptender cannot classify: it never moves anything."
+            "text": "An error Looptender cannot classify: it never moves anything by itself. When trying again does not help, the loop asks a person, who may say that this one error was a limit."
           }
         ]
       },
@@ -394,6 +404,15 @@
             "code": "check_now",
             "label": "Check it now. A check is one small real request.",
             "command": "looptender fallbacks check --loop example-delta"
+          }
+        },
+        {
+          "code": "does_not_come_back",
+          "text": "It moves at a limit but does not come back: it stays where it moved until a person moves it back, and nobody has chosen that.",
+          "action": {
+            "code": "set_going_back",
+            "label": "Let it go back by itself after the reset, or choose that it stays.",
+            "command": "looptender limits set --loop example-delta --go-back automatic"
           }
         }
       ],
@@ -506,7 +525,7 @@
           },
           {
             "code": "unknown_error",
-            "text": "An error Looptender cannot classify: it never moves anything."
+            "text": "An error Looptender cannot classify: it never moves anything by itself. When trying again does not help, the loop asks a person, who may say that this one error was a limit."
           }
         ]
       },
@@ -551,6 +570,15 @@
           "action": {
             "code": "resume",
             "label": "Resume it in Studio when it should carry on."
+          }
+        },
+        {
+          "code": "does_not_come_back",
+          "text": "It moves at a limit but does not come back: it stays where it moved until a person moves it back, and nobody has chosen that.",
+          "action": {
+            "code": "set_going_back",
+            "label": "Let it go back by itself after the reset, or choose that it stays.",
+            "command": "looptender limits set --loop example-ember --go-back automatic"
           }
         }
       ],
@@ -692,7 +720,7 @@
           },
           {
             "code": "unknown_error",
-            "text": "An error Looptender cannot classify: it never moves anything."
+            "text": "An error Looptender cannot classify: it never moves anything by itself. When trying again does not help, the loop asks a person, who may say that this one error was a limit."
           }
         ]
       },
@@ -746,6 +774,15 @@
             "code": "check_now",
             "label": "Wait for that limit to reset, then check it again. A check is one small real request.",
             "command": "looptender fallbacks check --loop example-fjord"
+          }
+        },
+        {
+          "code": "does_not_come_back",
+          "text": "It moves at a limit but does not come back: it stays where it moved until a person moves it back, and nobody has chosen that.",
+          "action": {
+            "code": "set_going_back",
+            "label": "Let it go back by itself after the reset, or choose that it stays.",
+            "command": "looptender limits set --loop example-fjord --go-back automatic"
           }
         }
       ],
@@ -850,7 +887,7 @@
           },
           {
             "code": "unknown_error",
-            "text": "An error Looptender cannot classify: it never moves anything."
+            "text": "An error Looptender cannot classify: it never moves anything by itself. When trying again does not help, the loop asks a person, who may say that this one error was a limit."
           }
         ]
       },
@@ -1019,7 +1056,7 @@
           },
           {
             "code": "unknown_error",
-            "text": "An error Looptender cannot classify: it never moves anything."
+            "text": "An error Looptender cannot classify: it never moves anything by itself. When trying again does not help, the loop asks a person, who may say that this one error was a limit."
           }
         ]
       },
@@ -1053,6 +1090,15 @@
             "code": "check_now",
             "label": "Check it now. A check is one small real request.",
             "command": "looptender fallbacks check --loop example-inlet"
+          }
+        },
+        {
+          "code": "does_not_come_back",
+          "text": "It moves at a limit but does not come back: it stays where it moved until a person moves it back, and nobody has chosen that.",
+          "action": {
+            "code": "set_going_back",
+            "label": "Let it go back by itself after the reset, or choose that it stays.",
+            "command": "looptender limits set --loop example-inlet --go-back automatic"
           }
         }
       ],
@@ -1195,7 +1241,7 @@
           },
           {
             "code": "unknown_error",
-            "text": "An error Looptender cannot classify: it never moves anything."
+            "text": "An error Looptender cannot classify: it never moves anything by itself. When trying again does not help, the loop asks a person, who may say that this one error was a limit."
           }
         ]
       },
@@ -1359,7 +1405,7 @@
           },
           {
             "code": "unknown_error",
-            "text": "An error Looptender cannot classify: it never moves anything."
+            "text": "An error Looptender cannot classify: it never moves anything by itself. When trying again does not help, the loop asks a person, who may say that this one error was a limit."
           }
         ]
       },

@@ -154,6 +154,9 @@ func run(world string, args []string) int {
 		return showThread(world, arg(args, 2))
 	case "list":
 		if p := flagValue(args, "--parent-thread"); p != "" {
+			if showsNotices(world) {
+				return listWithNotices(world, p)
+			}
 			return listChildren(world, p, flagValue(args, "--limit"))
 		}
 		return emit(world, "place.list", `[]`)
@@ -180,6 +183,14 @@ func run(world string, args []string) int {
 	case "spawn":
 		return spawn(world, args)
 	case "update":
+		if value := flagValue(args, "--parent-notifications"); value != "" {
+			if !showsNotices(world) {
+				fmt.Println(`{"ok":false,"error":{"code":"unknown_option","message":"fictional"}}`)
+				return 1
+			}
+			os.WriteFile(filepath.Join(world, arg(args, 2)+".notices"), []byte(value), 0o600)
+			appendLine(filepath.Join(world, "notices.jsonl"), map[string]string{"child": arg(args, 2), "value": value})
+		}
 		if parent := flagValue(args, "--parent-thread"); parent != "" {
 			return moveChild(world, arg(args, 2), parent)
 		}
@@ -188,6 +199,33 @@ func run(world string, args []string) int {
 		}
 	}
 	fmt.Println(`{"ok":true}`)
+	return 0
+}
+
+func showsNotices(world string) bool {
+	_, err := os.Stat(filepath.Join(world, "notifications"))
+	return err == nil
+}
+
+func noticesOf(world, thread string) string {
+	b, err := os.ReadFile(filepath.Join(world, thread+".notices"))
+	if err != nil {
+		return "auto"
+	}
+	return string(b)
+}
+
+func listWithNotices(world, parent string) int {
+	rows := []map[string]any{}
+	readJSON(filepath.Join(world, parent+".children"), &rows)
+	for _, r := range rows {
+		id, _ := r["id"].(string)
+		var show map[string]map[string]any
+		readJSON(filepath.Join(world, id+".show"), &show)
+		r["status"], r["parentNotifications"] = show["thread"]["status"], noticesOf(world, id)
+	}
+	b, _ := json.Marshal(rows)
+	fmt.Println(string(b))
 	return 0
 }
 

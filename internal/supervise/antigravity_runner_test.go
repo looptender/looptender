@@ -58,7 +58,11 @@ func runSuperviseAntigravityStandIn() {
 		switch msg.Method {
 		case "session/load":
 			appendLog(map[string]any{"op": "session/load"})
-			writeFrame(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": -32002, "message": "fictional usage limit reached 429"}})
+			code := -32002
+			if mode == "unopenable" {
+				code = -32603
+			}
+			writeFrame(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": code, "message": "fictional usage limit reached 429"}})
 		case "initialize":
 			result := map[string]any{
 				"protocolVersion": 1,
@@ -71,7 +75,7 @@ func runSuperviseAntigravityStandIn() {
 			if mode == "quota_exceeded" || mode == "quota_far" {
 				result["agentCapabilities"].(map[string]any)["quota"] = map[string]any{}
 			}
-			if mode == "lost" {
+			if mode == "lost" || mode == "unopenable" {
 				result["agentCapabilities"].(map[string]any)["loadSession"] = true
 			}
 			if needsAuth {
@@ -104,7 +108,7 @@ func runSuperviseAntigravityStandIn() {
 			}
 			_ = json.Unmarshal(msg.Params, &p)
 			appendLog(map[string]any{"op": "session/resume", "sessionId": p.SessionID})
-			if mode == "lost" {
+			if mode == "lost" || mode == "unopenable" {
 				writeFrame(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": -32603, "message": "fictional usage limit reached 429"}})
 				continue
 			}
@@ -416,37 +420,42 @@ func TestAntigravityGoalCopyIsTiedToTheSavedConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
-	for i, want := range []string{prompt.GoalFull, prompt.GoalShort, prompt.GoalShort} {
-		if res, err := w.tick(t, at.Add(time.Duration(i)*10*time.Minute)); err != nil || res.Action != string(decide.Wake) {
-			t.Fatalf("tick %d: res=%+v err=%v", i+1, res, err)
+	sends := 0
+	send := func(wantForm, wantConversation string) {
+		t.Helper()
+		if res, err := w.tick(t, at.Add(time.Duration(sends)*10*time.Minute)); err != nil || res.Action != string(decide.Wake) {
+			t.Fatalf("tick %d: res=%+v err=%v", sends+1, res, err)
 		}
+		sends++
 		w.waitNotRunning(t)
 		st, err := state.Load(w.dir)
-		if err != nil || st.LastPromptSend == nil || st.LastPromptSend.GoalForm != want {
-			t.Fatalf("send %d: %+v err=%v, want goal form %s", i+1, st.LastPromptSend, err, want)
-		}
-		wantConversation := ""
-		if i > 0 {
-			wantConversation = prompt.ConversationHash(superviseAGYSession)
+		if err != nil || st.LastPromptSend == nil || st.LastPromptSend.GoalForm != wantForm {
+			t.Fatalf("send %d: %+v err=%v, want goal form %s", sends, st.LastPromptSend, err, wantForm)
 		}
 		if st.GoalCopy == nil || st.GoalCopy.Conversation != wantConversation {
-			t.Fatalf("send %d: goal copy=%+v, want conversation %q", i+1, st.GoalCopy, wantConversation)
+			t.Fatalf("send %d: goal copy=%+v, want conversation %q", sends, st.GoalCopy, wantConversation)
 		}
 	}
-	if err := os.Remove(filepath.Join(w.targetDir, "acp-session.json")); err != nil {
-		t.Fatal(err)
+	saved := prompt.ConversationHash(superviseAGYSession)
+	send(prompt.GoalFull, "")
+	send(prompt.GoalShort, saved)
+	send(prompt.GoalShort, saved)
+	if had, err := w.newRunner(t).ResetSession(); !had || err != nil {
+		t.Fatalf("reset: had=%v err=%v", had, err)
 	}
 	if key, known := w.newRunner(t).ConversationKey(); key != "" || !known {
 		t.Fatalf("no saved conversation: key=%q known=%v", key, known)
 	}
-	st, err := state.Load(w.dir)
-	if err != nil {
-		t.Fatal(err)
+	send(prompt.GoalFull, "")
+	send(prompt.GoalShort, saved)
+	var opened []string
+	for _, e := range w.readLog(t) {
+		if op, _ := e["op"].(string); op == "session/new" || op == "session/resume" {
+			opened = append(opened, op)
+		}
 	}
-	form, reason := prompt.ChooseGoalForm(prompt.GoalFacts{Last: st.GoalCopy, Target: "primary", ConversationKnown: true,
-		GoalID: st.GoalCopy.GoalID, GoalRevision: st.GoalCopy.GoalRevision, Now: at.Add(30 * time.Minute)})
-	if form != prompt.GoalFull || reason != prompt.GoalReasonNewConversation {
-		t.Fatalf("after the saved conversation is gone: form=%s reason=%s", form, reason)
+	if got, want := strings.Join(opened, ","), "session/new,session/resume,session/resume,session/new,session/resume"; got != want {
+		t.Fatalf("sessions opened=%q want %q", got, want)
 	}
 }
 
@@ -717,6 +726,59 @@ func TestAntigravityPrivateMinus32003WithoutQuotaDoesNotHandOff(t *testing.T) {
 		}
 	}
 	w.waitNotRunning(t)
+}
+
+func TestAntigravityUnopenableConversationIsShownRepromptedAndNeverHandedOff(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.probeOK["claude-other"], w.probeOK["codex-main"] = true, true
+	w.setMode(t, "ok")
+	at := time.Now().UTC().Truncate(time.Second)
+	if res, err := w.tick(t, at); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 1: %+v %v", res, err)
+	}
+	if obs := w.waitNotRunning(t); obs.State != decide.Idle {
+		t.Fatalf("first turn: %+v", obs)
+	}
+	w.setMode(t, "unopenable")
+	if res, err := w.tick(t, at.Add(time.Hour)); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 2: %+v %v", res, err)
+	}
+	obs := w.waitNotRunning(t)
+	if obs.SessionLost || obs.ErrorClass != decide.ErrUnknown || obs.Evidence.Source != "antigravity_acp" || obs.Evidence.Code != "conversation_unopenable" {
+		t.Fatalf("observation: %+v", obs)
+	}
+	reprompts := 0
+	for i := 1; i <= 6; i++ {
+		res, err := w.tick(t, at.Add(time.Hour+time.Duration(i)*20*time.Minute))
+		if err != nil || res.Action == string(decide.Handoff) || res.Target != "primary" {
+			t.Fatalf("tick %d: %+v %v", i+2, res, err)
+		}
+		if res.Action == string(decide.Reprompt) {
+			reprompts++
+		}
+		w.waitNotRunning(t)
+	}
+	if reprompts == 0 {
+		t.Fatal("the failure was never re-prompted")
+	}
+	news, prompts := 0, 0
+	for _, e := range w.readLog(t) {
+		switch e["op"] {
+		case "session/new":
+			news++
+		case "session/prompt":
+			prompts++
+		}
+	}
+	if news != 1 || prompts != 1 {
+		t.Fatalf("new conversations=%d prompts=%d; a re-prompt reached the model or started a conversation", news, prompts)
+	}
+	if fb := w.adapters["fallback"]; fb != nil && len(fb.sent) != 0 {
+		t.Fatalf("fallback received %d sends", len(fb.sent))
+	}
+	if ctl, err := control.Load(w.cfg.Loop.StateDir); err != nil || !ctl.AwaitingUser {
+		t.Fatalf("after the re-prompts ran out the loop did not hold: %+v %v", ctl, err)
+	}
 }
 
 func TestAntigravityLostConversationHoldsAtOnceAndDoesNotHandOff(t *testing.T) {

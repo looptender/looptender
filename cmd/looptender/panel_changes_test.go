@@ -293,6 +293,7 @@ func TestPanelReviewsSayWhenAConversationOwnsTheLoop(t *testing.T) {
 }
 
 func TestPanelChangesRetainCallerAndRetryNothing(t *testing.T) {
+	ownWritableHome(t)
 	d, _ := dockFixtureReader(t)
 	t.Setenv("BB_THREAD_ID", "thr_example_owner")
 	now := time.Now()
@@ -339,8 +340,11 @@ func TestPanelChangesRetainCallerAndRetryNothing(t *testing.T) {
 	}
 	r := c.confirm("session-a", key, "pause", p.Preview.Form, holdOptions{})
 	_ = lk.Release()
-	if r.Result == nil || r.Result.Outcome != "refused" || !r.Result.Retry || r.Result.Text != "looptender is in the middle of a check on this loop. Nothing was changed." || controlOf(t, held).Paused {
+	if r.Result == nil || r.Result.Outcome != "done" || controlOf(t, held).Paused {
 		t.Fatalf("%+v", r.Result)
+	}
+	if h, _, err := loadSavedHold(held.ConfigPath); err != nil || h == nil || !h.Paused {
+		t.Fatalf("%+v %v", h, err)
 	}
 	if r := c.confirm("session-a", key, "pause", p.Preview.Form, holdOptions{}); r.Result == nil || r.Result.Outcome != "review_again" || controlOf(t, held).Paused {
 		t.Fatalf("%+v", r.Result)
@@ -605,10 +609,14 @@ func TestPanelReviewReadsTheRecordUnderItsLock(t *testing.T) {
 	}
 	r := c.prepare("session-a", dockKey(e.ID), "pause")
 	_ = lk.Release()
-	if r.Preview != nil || r.Result == nil || r.Result.Outcome != "refused" || !r.Result.Retry || r.Result.Text != "looptender is in the middle of a check on this loop. Nothing was changed." || len(c.forms) != 0 {
+	if r.Preview == nil || !strings.HasPrefix(reviewTexts(r.Preview.Lines)[0], "The pause is saved outside the loop's own controls") {
 		t.Fatalf("%+v %+v", r.Preview, r.Result)
 	}
-	if r := c.prepare("session-a", dockKey(e.ID), "pause"); r.Preview == nil {
-		t.Fatalf("after the lock is released: %+v", r.Result)
+	next := c.prepare("session-a", dockKey(e.ID), "pause")
+	if next.Preview == nil || strings.Contains(strings.Join(reviewTexts(next.Preview.Lines), "\n"), "outside the loop's own controls") {
+		t.Fatalf("after the lock is released: %+v %+v", next.Preview, next.Result)
+	}
+	if done := c.confirm("session-a", dockKey(e.ID), "pause", r.Preview.Form, holdOptions{}); done.Result == nil || done.Result.Outcome != "done" || !controlOf(t, e).Paused {
+		t.Fatalf("%+v", done.Result)
 	}
 }

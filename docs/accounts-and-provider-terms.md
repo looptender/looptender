@@ -36,7 +36,7 @@ your device. Its boundaries around accounts and providers are fixed:
 - **Structured signals only.** Supervision classifies limits and errors only
   from structured sources (exit codes, JSON fields, HTTP status and provider
   status commands), never by reading transcript text. An unclassified error
-  stays `unknown`, and `unknown` never triggers failover.
+  stays `unknown`, and `unknown` never triggers failover unless a person says that error was a limit.
 
 ## Credentials and the account router boundary
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/report"
 	rd "github.com/looptender/looptender/internal/rundiscovery"
 	"github.com/looptender/looptender/internal/sharedpaths"
@@ -139,16 +140,17 @@ Control:
                            to record which scheduler entry and trigger called them
   pause | resume           Pause; resume also clears stop, awaiting-user, and completion;
                            resume --await-user-only --since TIME: a person clears only the
-                           await-user hold; TIME is the control record's last change, as status prints it
+                           await-user hold; TIME is the control record's last change, as status prints it;
+                           resume --as-limit QUESTION: a person says the unknown error status asks about is a usage limit, once
   reply                    Answer a waiting loop: text on standard input goes once, unchanged, with its next
                            wake (-c FILE | --loop NAME; --resume also resumes its await-user hold;
                            --list [--show], --withdraw ID); only from a person's terminal
   claim                    claim session (-c FILE | --loop NAME) [--for 2h]: a person is in the loop's session, so
                            its wakes are withheld until --release or expiry (at most 12h); claim list [--json]
-  afk | back | away        afk [--for 2h | --until 18:30] [--scope project:NAME]: a person records that they are
+  afk | back | away        afk [--for 2h | --24h | --until 18:30] [--scope project:NAME]: a person records that they are
                            away, and agents in scope are told with their next wake (--level quiet|routine|extended);
                            back ends it and prints a summary built from records;
-                           away status|ask|lower|summary|history [--json]
+                           away status|line|ask|lower|summary|history [--json]
   stop                     Stop the running session on the next pass, then send nothing
   complete                 Mark the task finished; hold until resume. complete and await-user take
                            --request --via bb-plugin|bb-plugin-tool [--note-stdin]: leave a request for
@@ -186,7 +188,7 @@ Control:
   session reset            Forget a headless target's saved session, so its next turn starts
                            a new conversation on purpose (--target NAME; default the active one)
   session clear-unconfirmed
-                           Clear an unconfirmed Antigravity turn record after a crash,
+                           Clear an unconfirmed Antigravity or generic ACP turn record after a crash,
                            preserving any saved session and holds (--target NAME)
   retarget <id|primary>    Point the loop at a fallback or back at the primary
                            (--discard-pending-thread: give up on an unsettled BB thread creation)
@@ -528,6 +530,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		takeOver:    fs.Bool("take-over", false, "enable/daemon: explicitly transfer loop ownership; validate: preview transfer eligibility"),
 		keepStop:    fs.Bool("keep-stop", false, "resume: clear the other holds and settle a brief hold, but keep a requested stop"),
 		awaitOnly:   fs.Bool("await-user-only", false, "resume: a person clears only the await-user hold and keeps a pause, stop or completion; only from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker"),
+		asLimit:     fs.String("as-limit", "", "resume: the id of the question status prints; a person says the unknown error it asks about is a usage limit, for that error only; only from an ordinary terminal outside BB"),
 		holdSince:   fs.String("since", "", "resume --await-user-only: the time of the control record's last change, exactly as status prints it"),
 		routine:     fs.String("routine", "", "enable/resume/tick: scheduler identity to record with the run, as source/routine[/invocation]"),
 		staleAfter:  fs.Duration("stale-after", defaultStaleAfter, "status: age at which recorded history is stale"),
@@ -615,6 +618,22 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		e.errf("resume --await-user-only refused: %s; nothing changed. Studio's Resume… in Needs you is the same person's step from Looptender Studio", awaitOnlyNotPerson)
 		return exitFailed
 	}
+	if *f.asLimit != "" && (cmd != "resume" || *f.awaitOnly || *f.keepStop) {
+		e.errf("--as-limit is only supported by resume, without --await-user-only or --keep-stop")
+		return exitUsage
+	}
+	if *f.asLimit != "" && !control.QuestionIDPattern.MatchString(*f.asLimit) {
+		e.errf("--as-limit takes the id of the question status prints, such as q_ and 32 characters")
+		return exitUsage
+	}
+	if *f.asLimit != "" && !peerChainReadable {
+		e.errf("resume --as-limit refused: %s; nothing changed", asLimitNotHere)
+		return exitFailed
+	}
+	if *f.asLimit != "" && !answerByPerson() {
+		e.errf("resume --as-limit refused: %s; nothing changed", asLimitNotPerson)
+		return exitFailed
+	}
 	if *f.allowShare && cmd != "enable" {
 		e.errf("--allow-second-loop is only supported by enable, start and init")
 		return exitUsage
@@ -673,17 +692,39 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	cfg, err := config.Load(*f.cfgPath)
 	hold := cmd == "stop" || cmd == "pause"
+	saveOutside := func() int {
+		if *f.dryRun || len(positional) != 0 {
+			return exitUsage
+		}
+		return holdUnreadableConfig(e, *f.cfgPath, cmd, *f.note, *f.lanes, *f.dropQueued, *f.immediately)
+	}
 	if hold || cmd == "status" {
 		if err != nil {
 			cfg = nil
+		}
+		if lost := lostStateFolder(*f.cfgPath, cfg); lost != "" {
+			if hold {
+				if *f.dryRun || len(positional) != 0 {
+					return exitUsage
+				}
+				return holdWithoutFolder(e, *f.cfgPath, cmd, *f.note, lost, *f.lanes, *f.dropQueued, *f.immediately)
+			}
+			e.errf("status: %s", lost)
+			savedHoldStatus(e, *f.cfgPath, cfg)
+			return exitFailed
 		}
 		if recorded, why := recordedStateConfig(*f.cfgPath, cfg); recorded != nil {
 			if err != nil {
 				e.errf("config: %v", err)
 			}
-			if req, local := configuredLocalHold(recorded, map[string]string{"stop": "stop", "pause": "paused"}[cmd]); hold && local && req.check == nil {
-				e.errf("the %s was not saved: the controls of this loop are a local control record in its state folder on record (%s), which takes a hold only with the configuration it was made for. Put your copy of the file back and run %s again. To end a running turn, stop it where it runs.", cmd, recorded.Loop.StateDir, cmd)
-				return exitFailed
+			registered, _ := registeredEntry(recorded.Path())
+			if req, local := configuredLocalHold(recorded, map[string]string{"stop": "stop", "pause": "paused"}[cmd], registered); hold && local && req.check == nil {
+				e.errf("the controls of this loop are a local control record in its state folder on record (%s), which cannot be read or was made for another configuration.", recorded.Loop.StateDir)
+				return saveOutside()
+			}
+			if dir, apart := registeredApartFrom(recorded); hold && apart {
+				e.errf(registeredApart, recorded.Loop.StateDir, dir)
+				return saveOutside()
 			}
 			e.errf("%s", why)
 			cfg, err = recorded, nil
@@ -691,10 +732,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			if err == nil {
 				e.errf(recordedDirUncertain+"This %s goes to the one the configuration names now, and nowhere else: %s", cmd, cfg.Loop.StateDir)
 			} else {
-				e.errf(recordedDirUncertain+"Nothing was saved, because the configuration cannot be loaded either. Repair the file and run %s again. To end a running turn, stop it where it runs, for example in BB.", cmd)
+				e.errf(recordedDirUncertain + "The configuration cannot be loaded either.")
+				return saveOutside()
 			}
 		} else if err != nil && hold {
-			e.errf("the %s was not saved", cmd)
+			e.errf("config: %v", err)
+			return saveOutside()
 		}
 	}
 	if err != nil {
@@ -718,11 +761,22 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if cmd == "stop" {
 			gate = "stop"
 		}
-		if req, ok := configuredLocalHold(cfg, gate); ok {
+		if note := holdIsForLoopNamedNow(cfg.Path(), cfg, cmd); note != "" {
+			e.errf("%s", note)
+		}
+		registered, _ := registeredEntry(cfg.Path())
+		if req, ok := configuredLocalHold(cfg, gate, registered); ok {
 			if *f.note != "" || *f.dryRun || *f.lanes || *f.dropQueued || *f.immediately || len(positional) != 0 {
 				return exitUsage
 			}
-			return localHoldResult(e, req)
+			also := alsoHoldOutside(e, cfg, cmd, "", false, false)
+			if code := localHoldResult(e, req); code == exitOK && !also {
+				return exitFailed
+			} else if code == exitOK || !holdOutsideControls(e, cfg.Path(), cfg, cmd, "", false, false) {
+				return code
+			}
+			fmt.Fprintf(e.stdout, "%s saved\n", cmd)
+			return exitOK
 		}
 	}
 	switch cmd {
@@ -730,6 +784,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if refuseOtherStateFolder(e, cfg, cmd) {
 			return exitFailed
 		}
+	}
+	also := !hold || alsoHoldOutside(e, cfg, cmd, *f.note, *f.lanes, *f.dropQueued)
+	saved := func(code int) int {
+		if code == exitOK && !also {
+			return exitFailed
+		}
+		return code
 	}
 	switch cmd {
 	case "validate":
@@ -747,7 +808,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			e.errf("status: stale-after must be positive")
 			return exitUsage
 		}
+		readable := savedHoldStatus(e, *f.cfgPath, cfg)
 		code := status(e, cfg, now, *f.asJSON, *f.staleAfter)
+		if !readable && code == exitOK {
+			code = exitFailed
+		}
 		noteClient(*f.client, "")
 		return code
 	case "context":
@@ -770,7 +835,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return code
 	case "stop":
-		return stopCmd(e, cfg, *f.note, *f.lanes, *f.dropQueued, *f.immediately)
+		return saved(stopCmd(e, cfg, *f.note, *f.lanes, *f.dropQueued, *f.immediately))
 	case "archive":
 		if len(positional) != 0 || (*f.succeededBy != "" && *f.note != "") {
 			e.errf("usage: looptender archive [-c looptender.yaml] [--note TEXT | --succeeded-by NEW_CONFIG] [--json]")
@@ -818,7 +883,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if *f.awaitOnly {
 			return awaitOnlyResume(e, cfg, *f.note, *f.holdSince)
 		}
-		return controlCmd(e, cfg, cmd, *f.note, *f.takeOver, *f.keepStop)
+		if *f.asLimit != "" {
+			e.ctx = context.WithValue(e.ctx, asLimitKey{}, *f.asLimit)
+		}
+		return saved(controlCmd(e, cfg, cmd, *f.note, *f.takeOver, *f.keepStop))
 	case "session reset":
 		if *f.dryRun {
 			e.errf("session reset does not support --dry-run; no session reset")
@@ -890,6 +958,7 @@ type cliFlags struct {
 	asJSON, dryRun, exact, takeOver *bool
 	discard, allowShare, keepStop   *bool
 	awaitOnly                       *bool
+	asLimit                         *string
 	holdSince                       *string
 	lanes, immediately, dropQueued  *bool
 }

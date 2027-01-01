@@ -174,6 +174,7 @@ type dockLoop struct {
 	Identifiers       *dockIdentifiers       `json:"identifiers,omitempty"`
 	NoProgress        *noProgressView        `json:"noProgress,omitempty"`
 	ModelStep         *modelStepView         `json:"-"`
+	FormatChanges     []state.FormatChange   `json:"-"`
 	QuietLoop         *quietLoopOut          `json:"-"`
 	ModelSwitch       *modelSwitchView       `json:"-"`
 	UsageBurn         *usageBurnView         `json:"usageBurn,omitempty"`
@@ -217,6 +218,7 @@ type dockLoop struct {
 	nativeLanes       int
 	nativeUnsure      bool
 	atLimit           *atLimitFacts
+	unknownError      *studioUnknownError
 	move              *studioLoopMove
 	repoSlug          string
 	contextLimit      *studioLoopLimit
@@ -1228,6 +1230,10 @@ func dockUnreadable(issues []string) *dockNeed {
 	return n
 }
 
+func holdsOnly(issues []string) bool {
+	return slices.Contains(issues, "binding_unavailable") || slices.Contains(issues, clientTargetMismatch)
+}
+
 type dockTesting struct {
 	notWhile string
 	off      bool
@@ -1300,9 +1306,20 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		if snap.Archived == nil {
 			l.Can = append(l.Can, "archive")
 		}
-		if slices.Contains(in.Client.Issues, "binding_unavailable") {
+		if holdsOnly(in.Client.Issues) {
 			l.Can = slices.DeleteFunc(l.Can, func(a string) bool { return a != "pause" && a != "stop" })
 		}
+	}
+	if in.Client.holdsAnyway() {
+		if !in.Client.pauseOutside {
+			l.Can = append(l.Can, "pause")
+		}
+		if !in.Client.stopOutside {
+			l.Can = append(l.Can, "stop")
+		}
+	}
+	if in.Client.unread.text != "" {
+		l.Can = slices.DeleteFunc(l.Can, func(a string) bool { return a == "resume" })
 	}
 	if identifiers {
 		l.Identifiers = &dockIdentifiers{RegistrationID: in.Entry.ID}
@@ -1449,10 +1466,14 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	switch {
 	case snap == nil:
 		l.State, l.Phrase, l.Detail = "unknown", "Can't be read", "looptender could not read this loop, so nothing about it is shown."
+		l.Detail += heldDetail(in.Client, identifiers)
 		need = dockUnreadable(in.Client.Issues)
+		need.Reason += heldDetail(in.Client, identifiers)
 	case snap.Controls == nil:
 		l.State, l.Phrase, l.Detail = "unknown", "Unknown", "Its control record could not be read, so whether it is on, held or stopped is unknown."
+		l.Detail += heldDetail(in.Client, identifiers)
 		need = dockUnreadable([]string{"control_unavailable"})
+		need.Reason += heldDetail(in.Client, identifiers)
 	default:
 		word := dockControlWord(snap)
 		if word == "awaiting user" && snap.Controls.Completed {
@@ -1582,6 +1603,23 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 				Action: "Look at that check. If the new build is the cause, run looptender build undo from your own terminal.", Since: &when, SinceEvidence: "last_check"}
 		}
 	}
+	if snap != nil && snap.Controls != nil && snap.Archived == nil && (l.State == "stopped" || l.State == "paused") {
+		l.Detail += in.Client.why.in(identifiers)
+	}
+	if why := in.Client.unread; why.text != "" && l.State != "off" && (snap == nil || snap.Archived == nil) {
+		text := map[bool]string{true: why.text, false: why.short}[identifiers]
+		if snap != nil && snap.Controls != nil && snap.Controls.Enabled && !snap.Controls.Paused && !snap.Controls.Stop && !snap.Controls.Completed && !snap.Controls.AwaitingUser {
+			l.State, l.Phrase, l.Detail = "waiting_for_you", "Held", text
+			need = nil
+		} else {
+			l.Detail += " " + text
+		}
+		if need == nil {
+			need = &dockNeed{Kind: "unreadable", Reason: text, Action: "Look at that file, then run the command looptender status prints for it."}
+		} else {
+			need.Reason += " " + text
+		}
+	}
 	if snap != nil && snap.ControlState == "superseded" {
 		l.State, l.Phrase = "off", "Superseded"
 		l.Detail = "This loop was replaced. Resume and takeover are refused. Review the successor loop's task and holds before continuing there."
@@ -1615,6 +1653,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	use := dockUse(l, st)
 	l.Lanes = dockLaneList(in.Runs, in.RunsKnown, identifiers, use.Target != "", in.LaneTitles, now)
 	l.atLimit = in.AtLimit
+	l.unknownError = studioUnknownErrorOf(st, dockRouteNamesOf(in.Chain))
 	l.Chain = dockHandoffChain(in.Chain, use, dockTestingOf(dockNoteState(l), st, in.Chain), l.Fallbacks, now, identifiers)
 	l.RouteAccount = dockCurrentRouteAccount(l.Chain.Entries)
 	l.Away = dockAwayOf(st, in.Chain, l.Chain.Entries, in.Timeline, now)
@@ -1641,6 +1680,9 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		np.Text = noProgressText(np, loopHeld(st.Control, st.controlUnreadable))
 		l.NoProgress = &np
 		l.ModelStep = st.ModelStep
+		if st.AppFormat != nil {
+			l.FormatChanges = st.AppFormat.Changes
+		}
 		l.QuietLoop = st.QuietLoop
 		l.ModelSwitch = st.ModelSwitch
 		l.UsageBurn = st.UsageBurn
@@ -1710,7 +1752,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			l.State, l.Phrase, l.PickerState = "archived", "Archived", "Archived"
 			l.Detail = "Archived " + archiveSince(a) + ". It needs nobody and no daemon checks it; looptender unarchive lists it normally again and resumes nothing."
 			l.Can, l.AlsoWaiting, l.Waiting = []string{"unarchive"}, "", nil
-			if slices.Contains(in.Client.Issues, "binding_unavailable") {
+			if holdsOnly(in.Client.Issues) {
 				l.Can = []string{}
 			}
 			need = nil
@@ -1842,6 +1884,7 @@ func dockTool(adapter string) string {
 var dockIssues = map[string]string{
 	"registry_unavailable":     "The registry could not be read.",
 	"registration_unavailable": "This registration is no longer in the registry.",
+	resumeUnnotedIssue:         "The resume could not be written in the loop's state folder, so the loop stays held. Run looptender resume -c CONFIG on the computer: it says what is in the way.",
 	"binding_unavailable":      "Its configuration file is missing, invalid, or no longer names this loop.",
 	"binding_changed":          "Its configuration changed while it was being read.",
 	"registration_changed":     "Its registration changed while it was being read.",
@@ -1852,6 +1895,7 @@ var dockIssues = map[string]string{
 	"target_unavailable":       "Its current route is not in its configuration.",
 	"window_unavailable":       "Its operating hours could not be evaluated.",
 	"goal_unavailable":         "Its goal record could not be read.",
+	savedHoldUnreadIssue:       "A saved stop or pause that may be for this loop could not be read, so nothing starts.",
 	"cancelled":                "The read was cut off before this loop was read.",
 }
 
@@ -1963,6 +2007,16 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 			n.Waiting, n.By, n.Reason, n.Action = "limit", "check", reason, action
 		}
 	}
+	if st != nil && st.UnknownError != nil && (hold == nil || !hold.Marked) {
+		n.Waiting, n.By = "asked", "check"
+		n.Reason = unknownErrorReason + " " + st.UnknownError.usage()
+		n.Action = "Run looptender status to see what the error said. Resume tries again."
+		if slices.Contains(st.UnknownError.Answers, control.AnswerAsLimit) {
+			if peerChainReadable {
+				n.Action += " The resume --as-limit command that status prints, run from an ordinary terminal, treats it as a usage limit once."
+			}
+		}
+	}
 	if hold != nil && !hold.At.IsZero() {
 		at := hold.At
 		n.Since, n.SinceEvidence = &at, "hold_recorded"
@@ -1997,8 +2051,7 @@ func dockObservedHoldAdvice(n *dockNeed, st *statusOut, cause string) {
 	if n == nil || st == nil {
 		return
 	}
-	gone := (cause == "" || cause == "other") && st.State.LastCheck != nil &&
-		st.State.LastCheck.Action == "await_user" && strings.HasPrefix(st.State.LastCheck.Reason, "target gone")
+	gone := (cause == "" || cause == "other") && observedSessionEnded(st)
 	if gone {
 		n.Reason = "The observed session ended or was forgotten."
 	}
@@ -2007,7 +2060,7 @@ func dockObservedHoldAdvice(n *dockNeed, st *statusOut, cause string) {
 	if !wakes {
 		switch {
 		case gone:
-			n.Action = "Resume continues checking; nothing is sent."
+			n.Action = "Open the session again in its own program, then resume checking; if its work is finished, stop the loop. Nothing is sent."
 		case cause == "input":
 			n.Action = "Answer it in the session, then resume checking; nothing is sent."
 		case cause == "child_input":
@@ -2021,7 +2074,7 @@ func dockObservedHoldAdvice(n *dockNeed, st *statusOut, cause string) {
 	}
 	switch {
 	case gone:
-		n.Action = "Resume continues checking and idle wakes; nothing is sent by resuming."
+		n.Action = "Open the session again in its own program, then resume checking and idle wakes; if its work is finished, stop the loop. Nothing is sent by resuming."
 	case cause == "input":
 		n.Action = "Answer it in the session, then resume checking; nothing is sent by resuming."
 	case cause == "child_input":
@@ -2192,6 +2245,9 @@ func dockAction(c *state.Check) string {
 	case c.Outcome == "failed":
 		return verb + ", which failed"
 	}
+	if incident.Cause(c.Reason) == incident.StartRefusedCause {
+		return "Checked; sent nothing"
+	}
 	return verb
 }
 
@@ -2330,6 +2386,8 @@ func dockLimits(st *statusOut, now time.Time) []dockLimit {
 	}
 	if len(out) == 0 && st.WorkBounds.Unbounded {
 		out = append(out, dockLimit{Label: "", Phrase: "None set"})
+	} else if len(out) == 0 && len(st.WorkBounds.Limits) == 0 && st.PrimaryAgent.Observed && !st.PrimaryAgent.Wakes {
+		out = append(out, dockLimit{Label: "", Phrase: "None set; nothing is sent"})
 	}
 	for i := range out {
 		if len(out[i].Text) == 0 {

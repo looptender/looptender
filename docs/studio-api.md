@@ -1,6 +1,6 @@
 # Studio API, version 2
 
-The local API that Looptender Studio, IDE add-ons, the MCP server and, later,
+The local API that Looptender Studio, the MCP server and, later,
 Studio's remote path all use. Bodies are JSON and described by
 [studio-api.schema.json](studio-api.schema.json) (JSON Schema 2020-12). No
 surface gets a resource, field or word the others cannot get. The core
@@ -290,7 +290,7 @@ Rules:
   Accounts `action` that fixes it or, where Studio has none, `fix`: one
   sentence saying what the person does. Actions are `use_current_program`
   (a missing Claude Code or Codex program; for Codex, offered when a
-  standalone Codex launcher is found, with no signature or version check;
+  standalone or Homebrew Codex launcher is found, with no signature or version check;
   for Claude Code, offered only when the installed launcher
   names a version the usage reader supports that carries Anthropic's code
   signature; the signature is checked once per build, keyed by the file's
@@ -304,7 +304,7 @@ Rules:
   `confirm`. Reasons with only a `fix`: a lapsed login the CLI reports no
   quota for, not signed in without isolated sign-in, the menu and panel
   closed, unreadable settings, an installed Claude Code older than the
-  usage reader supports, and a stop that turning updates on again cannot heal
+  usage reader supports or whose version could not be read, and a stop that turning updates on again cannot heal
   (a program the reader does not run, Claude Code refusing an isolated read
   because of a managed hook policy, the environment the menu or panel runs
   in, or a session it did not confirm as isolated, a login that is not a subscription, or an answer this looptender cannot
@@ -430,6 +430,16 @@ Rules:
     as distinct from a person's resume: `by` (`owner_thread`), `hold`
     (`transfer` or `owner_request`), `generation`, `at`, `text`, and `thread`
     only with identifiers. Omitted when it never has.
+  - `unknownError` (unreleased): the open question about an
+    [error Looptender does not know](operations.md#an-error-looptender-does-not-know),
+    only while the loop waits for a person. `question` (its id), `raisedAt`,
+    `routeText` and `usageText` (words for a person), `looksLikeALimit` and
+    `answers` (`as_limit`, `try_again`, `leave_held`), with optional
+    `httpStatus`, `exitCode`, `usageNotRead`,
+    `usedPercent` and `resetsAt`, all from structured fields. `route`,
+    `usageWindow`, `category` and `code` are sent only with identifiers.
+    `as_limit` is left out once the shown reset has passed, and always for a
+    remote session and in the cloud snapshot, which cannot give that answer.
   - `repository`: local `?identifiers=1` and local embedded Studio only
     (`path`, optional `paths` when multiple repositories are tracked, and
     optional GitHub `url` when `pr_backlog.repo` is configured as a valid
@@ -558,7 +568,11 @@ default, loops, accounts}`:
 
 - `default`: `{state: ok|missing|unreadable, can, text?, steps}`.
 - `loops[]`: `{key, title, stateText, list: default|own|none, can, text?,
-  other?, permission?, steps}`. `can: false` comes with the reason in `text`.
+  other?, permission?, goBack?, steps}`. `can: false` comes with the reason in `text`.
+  `goBack` is `{by: automatic|person, chosen, can, text?}`: who takes it back
+  after the reset, whether that was chosen, and whether it could go back by
+  itself, with the reason and the fix in `text` when not. Propose `automatic`
+  for a coordinator with no list when `chosen` is false and `can` is true.
 - `steps[]`: a step as `prepare` takes it, with `modelName`, `providerName` and
   `accountLabel`. Every step is listed, switched-off ones too. A step has a
   `permission` only when it differs from the coordinator's. A step of the
@@ -576,7 +590,10 @@ current permission and lists models. Without it, those are left out.
 `POST api/v2/limits/prepare`, with the `X-Keepgoing-Form` header, takes
 `{loops, steps, default?}`, or `{loops, change, default?}` for one change to
 each one's own list, or `{loops, useDefault: true}` to give coordinators
-the default list again. `change` is `{op: add_first|add_last|add_before|remove,
+the default list again. `goBack` (`automatic` or `person`) can be added to each
+of these, or sent alone with `loops` to change only that; it needs `loops`,
+because the default list cannot hold it. Left out, a saved choice stays, and a
+coordinator that gets its first list goes back by itself. `change` is `{op: add_first|add_last|add_before|remove,
 steps, before?}`, with `before: {provider, model?}` for `add_before`. A model
 that is already in a list is moved, not added twice; every other step stays as
 it is. A step is `{provider, model, effort?, account?, kind?,
@@ -612,7 +629,10 @@ confirmation?, expiresAt?, preview}`:
   more than one way, such as "in a new conversation"; show it on the row. Show the provider of each one. Empty when a `change` gives
   coordinators different lists.
 - `loops[]`: `{key, title, change: changed|same|refused, before, after, text,
-  changes, other?}`. `changes` has one sentence for each change of a step's
+  changes, goBack?, other?}`. `goBack` is `{before?, after, text}`: show `text`,
+  one sentence on what happens after the reset, for every coordinator that is
+  not refused. `before` is left out when it had no list. When saving changes it, the same sentence is in `changes` too; show it
+  once. `changes` has one sentence for each change of a step's
   account, permission, kind, lanes or moving on early, for an effort it loses
   and for a change in how it switches the model, and one for the account a new
   step was given. It is always
@@ -691,8 +711,31 @@ warnings of a route change, a held occurrence when enabling a schedule, a way
 to open a session that nobody has tried, "Account identity is not verified"
 when reviewing an account selection, and route-reference or incomplete-registry
 warnings when removing an account from the catalog. `Result` has `outcome` (`done`, `refused`, `review_again`,
-`succeeded`, `failed`, `unavailable`, `uncertain`), `text`, and `retry` when a
-fresh review may succeed.
+`succeeded`, `failed`, `unavailable`, `uncertain`), `text`, `retry` when a
+fresh review may succeed, and `code` for the refusals this document names.
+
+**Treat an error as a limit (unreleased).** While a loop's `unknownError.answers`
+has `as_limit`, `prepare` also takes
+`{"action": "resume", "asLimit": "<unknownError.question>"}`. The first line of
+the review says what the next check does when that is known: it steps down to a
+named model, moves to a named route (with its account, and "billed per use" for
+a metered one), or waits for a reset, sent as a time part. Otherwise one line
+names these and the fourth outcome: it tries again on the same route. The same
+line starts with the stop or pause the answer also ends, and says when
+supervision is off and nothing happens until it is enabled. The next lines say that
+the error counts as a limit once, that the counts of re-prompts and nudges start
+over, and that no new BB thread is created; the general lines about resuming are
+left out here. The loop's `reason` is one sentence while `unknownError` is sent,
+which has the usage. `confirm` takes `{"action":
+"resume"}` as usual; the question stays with the form, and `asLimit` there is
+refused with `400`. If the question was closed or replaced, at `prepare` or
+`confirm`, `result.outcome` is `refused` and `result.code` is
+`question_changed`; if it does not offer this answer, `as_limit_not_offered`;
+if the reset it showed has passed, `window_reset`; if the answer could not be
+saved, `as_limit_unsaved`. Nothing is changed in any of these cases. While this
+question is open, the review of a plain `resume` is titled and confirmed as
+"Try again". It follows the rules for `resume` below, and
+a remote session cannot send it (`400`).
 
 Stop and pause reviews from `api/v2` have exactly two `lines`, so that they are
 in view on a short phone screen: what a stop does to a running turn and that
@@ -719,13 +762,28 @@ loops on confirming as well as BB loops.
 
 The earlier panel (`api/v1`), the menu and the CLI keep their own wording.
 
+A stop or pause that a loop's own controls cannot take is
+[saved outside them](configuration.md#holds-saved-outside-the-controls), for one
+loop and for `all`: when a check holds the controls, when they or the
+configuration cannot be read, or when looptender does not know the loop's state
+folder. The review says so and why. For one loop `result.outcome` is `done`; for `all` it
+is `partial` when a running turn may go on, because the state folder is not known
+or the configuration cannot be used. Such a loop
+has `pause` and `stop` in `can` until that hold is saved, and its `reason` then
+says which one is. A page needs no change for this: it shows `lines`, `details`,
+`can` and `reason` as sent.
+
+A loop held by a saved hold that cannot be read has `state` `waiting_for_you`
+and `phrase` `Held`, and no `resume` in `can`. Its `reason` names the file and
+the command that ends this; without identifiers it gives the file's name and says
+to run `looptender status`.
+
 A review of `all` says first, in the same two lines, how many loops are left
-out and why: "mid-check" when looptender was checking the loop, "unreadable"
-when its control record could not be read, "with no readable configuration",
-and "under local control" when a local control record holds it, which only its
-own coordinator changes. They are named first in `details` and again in
-`result.lines`, `result.text` repeats the count, and `result.outcome` is then
-`partial`, never `done`. Loops already held or archived are not counted as left
+out: those "under local control", which only their own coordinator changes. They
+are named first in `details` and again in `result.lines`, `result.text` repeats
+the count, and `result.outcome` is then `partial`, never `done`. Loops whose
+hold is saved outside their controls are named next in `details`, however many
+there are. Loops already held or archived are not counted as left
 out. An observed loop is described as no longer checked, never as stopped.
 Queued lane messages that BB may still run are in the second line, and the
 first says when no supervisor is answering, because the next check may then not
@@ -1010,13 +1068,15 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     local person-only, Claude Code and Codex only. For Codex, `prepare` finds
     the standalone launcher (a `codex` link on this Studio's `PATH`, or
     `~/.local/bin/codex`, that goes through `current` in
-    `.codex/packages/standalone`) and checks no signature or minimum
+    `.codex/packages/standalone`, or Homebrew's own `bin/codex` link to its
+    cask, in its default prefixes) and checks no signature or minimum
     version, and the preview shows where the program and launcher are; the
     rest is the same. For Claude Code, it finds the
     launcher (a `claude` link on this Studio's `PATH`, or
     `~/.local/bin/claude`) and offers it only when the build it names is one
     the usage reader would run: a supported version carrying Anthropic's code
-    signature. Otherwise it is refused and names the build. A selection that
+    signature. Otherwise it is refused and names the build, or says that the
+    version could not be read. A selection that
     names a versioned file in the standard layout follows the launcher on its
     own and is not `program_missing`, so this is for a program outside that
     layout.
@@ -3066,6 +3126,7 @@ and `parts` with it; an answer has `setup` or `prepare`, never both.
 | `pick` | every coordinator the [limits plan](#when-a-limit-hits) lists: `key`, `title`, `text`, `ticked`, `can` (false: it cannot be ticked, and `text` says why), `after` (the list it ends up with), and `other: true` for a loop that is not a coordinator, to list under its own heading. `text` names every step that goes |
 | `steps` | in order, each shown with its provider: `provider`, `providerName`, `model`, `modelName`, `effort`, `lanes` (`text`, and `keep` or `model` and `effort`), and `kind` when the default list has the model in more than one; send it on. Empty for the other four `op`s |
 | `changeText`, `change` | for those four: one sentence, and the `change` to pass to `prepare` as it is |
+| `goBack` | when they said it: `automatic` or `person`, to pass to `prepare` as it is. With no `steps` and no `change`, only that changes; `changeText` says it, and `prepare` takes `{loops, goBack}` |
 | `default` | true when they asked about new coordinators: prepare with `loops: []` and `default: true` |
 | `guessed` | what the person's words left open and Looptender filled in: `coordinator`, `op` (what to do with the list, its order and its steps), `effort` or `lanes`, also when the form does not match the words. Mark those parts as a guess; `note` starts with a sentence for each. Absent when nothing was |
 | `note` | what else to know, in one line |

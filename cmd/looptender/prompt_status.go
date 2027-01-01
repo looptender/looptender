@@ -81,6 +81,9 @@ const wakePolicyOptIn = "Run `looptender prompt-policy apply -c CONFIG` to follo
 const wakePolicyNeedsTask = "To follow them, first put the task after a line reading exactly `Task:`: `looptender prompt-policy apply -c CONFIG` refuses a file without one and writes nothing."
 
 func describeWakePolicy(l config.Loop, cfgPath ...string) *wakePolicyStatus {
+	if l.SendsNothing() {
+		return nil
+	}
 	st, raw, err := prompt.ReadPolicy(l)
 	s := &wakePolicyStatus{PolicyState: st}
 	if err != nil {

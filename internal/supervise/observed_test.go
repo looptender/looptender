@@ -12,11 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/evidence"
+	"github.com/looptender/looptender/internal/state"
 )
 
 func TestObservedTargetNeverSendsOrStops(t *testing.T) {
@@ -28,7 +31,7 @@ func TestObservedTargetNeverSendsOrStops(t *testing.T) {
 	}{
 		{"idle", decide.Observation{State: decide.Idle}, false, "between turns"},
 		{"errored", decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown}, false, "ended in error"},
-		{"rate limited", decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit}, false, "ended in error"},
+		{"rate limited", decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit}, false, "at a usage limit with no reported reset time"},
 		{"waiting on a person", decide.Observation{State: decide.Active, AwaitingInput: true}, false, "waiting on a person"},
 		{"stop asked while active", decide.Observation{State: decide.Active}, true, "never stopped by looptender"},
 	} {
@@ -216,6 +219,23 @@ func TestRefusedWakeIsTriedOncePerInterval(t *testing.T) {
 			t.Fatalf("check %d: reason %q", i, res.Reason)
 		}
 	}
+	if used, err := state.LoadSends(w.dir); err != nil || used != 0 {
+		t.Fatalf("two refused wakes used %d of the allowance (%v)", used, err)
+	}
+	counts, ok := state.LoadActivityRollup(w.dir)
+	if !ok {
+		t.Fatal("the checks were not counted")
+	}
+	sent, refused := 0, 0
+	for _, d := range counts.Days {
+		refused += d.ChecksSentNothing["start_refused"]
+		for _, n := range d.Sends {
+			sent += n
+		}
+	}
+	if sent != 0 || refused != 2 {
+		t.Fatalf("two refused wakes are counted as %d sends and %d refused starts: %+v", sent, refused, counts.Days)
+	}
 	events := filepath.Join(t.TempDir(), "events.jsonl")
 	b, _ := json.Marshal(map[string]any{"protocol": 1, "tier": 0, "type": "turn.ended", "time": now.Add(time.Minute).Format(time.RFC3339Nano), "harness": map[string]any{"name": "claude-code"}, "session": map[string]any{"id": "example", "seq": 1}, "data": map[string]any{"reason": "stop"}})
 	if err := os.WriteFile(events, append(b, '\n'), 0600); err != nil {
@@ -271,5 +291,86 @@ func TestObservedWakeGateUsesSuppliedResolvedIdentity(t *testing.T) {
 				t.Fatalf("got %s want %s", d.Action, tc.want)
 			}
 		})
+	}
+}
+
+func TestObservedLimitWaitsAndDeclinedTurnsHold(t *testing.T) {
+	setup := func(t *testing.T, wakes bool, obs decide.Observation) (*world, *fakeAdapter) {
+		w := newWorld(t, true, false)
+		target := &config.Sessionpipe{Session: "claude-code:example", EventsFile: "/example/events.jsonl", LimitsFile: "/example/limits.jsonl"}
+		w.cfg.Loop.Prompt = ""
+		if wakes {
+			w.cfg.Loop.Prompt, target.Send = "Fictional wake text.", config.SessionpipeSendWakeOnly
+		}
+		w.cfg.Loop.Agent = config.Agent{Adapter: config.SessionpipeAdapter, Provider: config.SessionpipeAdapter, Group: config.SessionpipeAdapter, Sessionpipe: target}
+		return w, w.primary(obs)
+	}
+	reset := t0.Add(3 * time.Hour)
+	for _, wakes := range []bool{false, true} {
+		for name, obs := range map[string]decide.Observation{
+			"an errored turn at a limit":         {State: decide.Error, ErrorClass: decide.ErrRateLimit, ResetsAt: reset},
+			"an idle session at a spent window":  {State: decide.Error, ErrorClass: decide.ErrRateLimit, IdleUsageLimit: true, ResetsAt: reset},
+			"a limit with no reported reset":     {State: decide.Error, ErrorClass: decide.ErrRateLimit, ResetUnknown: true},
+			"a limit after its reset has passed": {State: decide.Error, ErrorClass: decide.ErrRateLimit, ResetsAt: t0.Add(-time.Hour)},
+		} {
+			w, p := setup(t, wakes, obs)
+			for i := range 3 {
+				res := runTick(t, w, t0.Add(time.Duration(i)*30*time.Minute))
+				if res.Action != string(decide.None) || !strings.Contains(res.Reason, "usage limit") {
+					t.Fatalf("%s (wake_only %v), check %d: %s (%q), want none naming the usage limit", name, wakes, i, res.Action, res.Reason)
+				}
+				if obs.ResetsAt.Equal(reset) && !strings.Contains(res.Reason, "resets in") {
+					t.Errorf("%s (wake_only %v), check %d: the reason %q does not give the reset", name, wakes, i, res.Reason)
+				}
+			}
+			if len(p.sent) != 0 || p.stopped != 0 {
+				t.Errorf("%s (wake_only %v): sent %v, stopped %d", name, wakes, p.sent, p.stopped)
+			}
+		}
+		for name, class := range map[string]decide.ErrorClass{"restricted": decide.ErrRestricted, "refused": decide.ErrRefused} {
+			w, p := setup(t, wakes, decide.Observation{State: decide.Error, ErrorClass: class, ResetsAt: reset})
+			res := runTick(t, w, t0)
+			if res.Action != string(decide.AwaitUser) || strings.Contains(res.Reason, "resets in") {
+				t.Fatalf("%s (wake_only %v): %s (%q), want a hold for a person that names no reset", name, wakes, res.Action, res.Reason)
+			}
+			ctl, err := control.Load(w.dir)
+			if err != nil || !ctl.AwaitingUser {
+				t.Fatalf("%s (wake_only %v): the loop is not held for a person: %+v %v", name, wakes, ctl, err)
+			}
+			for i := range 3 {
+				runTick(t, w, t0.Add(time.Duration(i+1)*3*time.Hour))
+			}
+			if len(p.sent) != 0 || p.stopped != 0 {
+				t.Errorf("%s (wake_only %v): sent %v, stopped %d", name, wakes, p.sent, p.stopped)
+			}
+		}
+	}
+	w, p := setup(t, true, decide.Observation{State: decide.Idle})
+	if res := runTick(t, w, t0); res.Action != string(decide.Wake) || len(p.sent) != 1 {
+		t.Fatalf("control: an idle wake_only session with no limit is not woken: %+v sent %v", res, p.sent)
+	}
+
+	store := filepath.Join(t.TempDir(), "accounts")
+	if err := os.MkdirAll(store, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w, _ = setup(t, true, decide.Observation{State: decide.Error, ErrorClass: decide.ErrRestricted,
+		Evidence: evidence.Detail{Source: sessionpipe.EvidenceSource, Category: "restricted", Code: "restricted"}})
+	o := w.opts(t0)
+	o.ProviderRestrictionsDir = store
+	if res, err := Tick(context.Background(), w.cfg, o); err != nil || res.Action != string(decide.AwaitUser) {
+		t.Fatalf("a restricted observed turn with a restrictions store: %+v %v", res, err)
+	}
+	recorded, err := accounts.LoadProviderRestrictions(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := accounts.ProviderRestrictionFor(recorded, config.SessionpipeAdapter); !ok {
+		t.Fatalf("a restricted observed turn recorded no restriction for the sessionpipe provider: %+v", recorded)
+	}
+	for _, provider := range []string{"claude-code", "codex"} {
+		if _, ok := accounts.ProviderRestrictionFor(recorded, provider); ok {
+			t.Errorf("a restricted observed turn holds every %s route", provider)
+		}
 	}
 }

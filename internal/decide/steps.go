@@ -16,6 +16,23 @@ func LimitNeedsAStep(o Observation, now time.Time, waitIfResetWithin time.Durati
 	return !o.ResetsAt.After(now) || o.ResetsAt.Sub(now) > waitIfResetWithin
 }
 
+const LimitPassedReason = "the limit this route waited for has reset; trying it again before any other route"
+
+func LimitWaitedOut(o Observation, lastSendAt, now time.Time) bool {
+	return o.State == Error && o.ErrorClass == ErrRateLimit && !o.ResetsAt.IsZero() && !o.ResetsAt.After(now) && lastSendAt.Before(o.ResetsAt)
+}
+
+func ResetFromCheck(r ReturnRoute, onRouteSince, checkedAt, resetsAt time.Time) time.Time {
+	left := r.LeftAt
+	if left.IsZero() {
+		left = onRouteSince
+	}
+	if checkedAt.Before(r.LastTry) || checkedAt.Before(left) || !resetsAt.After(checkedAt) {
+		return r.ResetsAt
+	}
+	return resetsAt
+}
+
 func StepRecheckDue(p ReturnPolicy, c StepChecks, now time.Time) bool {
 	switch {
 	case c.Declined:
@@ -54,12 +71,19 @@ type StepWait struct {
 	LastAt time.Time `json:"lastAt,omitzero"`
 }
 
-func (w StepWait) TryDue(p ReturnPolicy, resetsAt, now time.Time) bool {
-	last := w.Since
-	if w.LastAt.After(last) {
-		last = w.LastAt
+func (w StepWait) last() time.Time {
+	if w.LastAt.After(w.Since) {
+		return w.LastAt
 	}
-	return StepRecheckDue(p, StepChecks{LastAt: last, ResetsAt: resetsAt, Failed: w.Tries + 1}, now)
+	return w.Since
+}
+
+func (w StepWait) NextTry(p ReturnPolicy) time.Time {
+	return w.last().Add(ReturnBackoff(p, w.Tries+1))
+}
+
+func (w StepWait) TryDue(p ReturnPolicy, resetsAt, now time.Time) bool {
+	return StepRecheckDue(p, StepChecks{LastAt: w.last(), ResetsAt: resetsAt, Failed: w.Tries + 1}, now)
 }
 
 func LimitWaitOver(o Observation) bool {

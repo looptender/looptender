@@ -115,7 +115,7 @@ func (d Dir) record() (Record, error) {
 func (d Dir) saveRecord(rec Record) error {
 	b, _ := json.Marshal(rec)
 	tmp := d.path("run.json.tmp")
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+	if err := snapshot.WriteRegular(tmp, append(b, '\n'), 0o600); err != nil {
 		os.Remove(tmp)
 		return err
 	}
@@ -130,7 +130,7 @@ func (d Dir) wrapperStarted(key string) bool {
 	if _, err := os.Stat(d.path("exit")); err == nil {
 		return true
 	}
-	b, err := os.ReadFile(d.path(startedName))
+	b, err := snapshot.ReadFile(d.path(startedName))
 	return err == nil && string(b) == key
 }
 
@@ -256,7 +256,7 @@ func (d Dir) sampleStatusRetained(limit int64, owned *lock.Lock, retained **lock
 	}
 
 	finished := func() (bool, error) {
-		code, err := os.ReadFile(d.path("exit"))
+		code, err := snapshot.ReadFile(d.path("exit"))
 		if errors.Is(err, os.ErrNotExist) {
 			return false, nil
 		}
@@ -320,7 +320,7 @@ func (d Dir) sampleStatusRetained(limit int64, owned *lock.Lock, retained **lock
 }
 
 func (d Dir) Session() string {
-	b, _ := os.ReadFile(d.path("session"))
+	b, _ := snapshot.ReadFile(d.path("session"))
 	return strings.TrimSpace(string(b))
 }
 
@@ -494,23 +494,23 @@ type notSpawned struct{ error }
 func (e notSpawned) Unwrap() error { return e.error }
 
 func (d Dir) start(argv []string, workdir, prompt string, env []string, acp string) (string, error) {
-	return d.startTurnGuarded(argv, workdir, prompt, env, acp, false, nil, "")
+	return d.startTurnGuarded(argv, workdir, prompt, env, acp, false, nil, "", true, nil)
 }
 
 func (d Dir) startWithKey(argv []string, workdir, prompt string, env []string, acp, key string) (string, error) {
-	return d.startTurnGuarded(argv, workdir, prompt, env, acp, false, nil, key)
+	return d.startTurnGuarded(argv, workdir, prompt, env, acp, false, nil, key, true, nil)
 }
 
 func (d Dir) StartWithPromptFile(argv []string, workdir, prompt string, env []string) error {
-	_, err := d.startTurnGuarded(argv, workdir, prompt, env, "", true, nil, "")
+	_, err := d.startTurnGuarded(argv, workdir, prompt, env, "", true, nil, "", true, nil)
 	return err
 }
 
 func (d Dir) startTurn(argv []string, workdir, prompt string, env []string, acp string, emptyStdin bool) (string, error) {
-	return d.startTurnGuarded(argv, workdir, prompt, env, acp, emptyStdin, nil, "")
+	return d.startTurnGuarded(argv, workdir, prompt, env, acp, emptyStdin, nil, "", true, nil)
 }
 
-func (d Dir) startTurnGuarded(argv []string, workdir, prompt string, env []string, acp string, emptyStdin bool, setup *lock.Lock, key string) (string, error) {
+func (d Dir) startTurnGuarded(argv []string, workdir, prompt string, env []string, acp string, emptyStdin bool, setup *lock.Lock, key string, stoppable bool, allowed func() bool) (string, error) {
 	if setup != nil {
 		defer setup.Release()
 	}
@@ -567,6 +567,9 @@ func (d Dir) startTurnGuarded(argv []string, workdir, prompt string, env []strin
 	} else if !validStopID(key) {
 		return fail(errors.New("runner: invalid stop key"))
 	}
+	if allowed != nil && !allowed() {
+		return fail(errors.New("runner: lane resume no longer allowed"))
+	}
 	pid, err := spawn(argv, workdir, string(d), append(env, envTurnKey+"="+key), acp)
 	if err != nil {
 		return fail(err)
@@ -574,6 +577,9 @@ func (d Dir) startTurnGuarded(argv []string, workdir, prompt string, env []strin
 	rec := Record{StopKey: key, PID: pid, StartedAt: time.Now().UTC(), Argv0: filepath.Base(argv[0]), Liveness: livenessLock}
 	if err := d.saveRecord(rec); err != nil {
 		return fail(errors.New("runner: the turn record could not be saved" + errnoText(err)))
+	}
+	if stoppable {
+		d.noteLoopTurn(key, pid, rec.StartedAt)
 	}
 	d.discardAside()
 	_ = setup.Release()
@@ -605,7 +611,7 @@ func waitKey(rec Record) string {
 }
 
 func (d Dir) waitAdopted(rec Record) bool {
-	b, err := os.ReadFile(d.path(waitAdoptedFile))
+	b, err := snapshot.ReadFile(d.path(waitAdoptedFile))
 	return err == nil && strings.TrimSpace(string(b)) == waitKey(rec)
 }
 
@@ -630,7 +636,12 @@ func (d Dir) readOutput(limit int64) ([]byte, error) {
 		return nil, nil
 	}
 	if limit == 0 {
-		b, _ := os.ReadFile(d.path("stdout"))
+		f, err := snapshot.Open(d.path("stdout"))
+		if err != nil {
+			return nil, nil
+		}
+		defer f.Close()
+		b, _ := io.ReadAll(f)
 		return b, nil
 	}
 	info, err := os.Lstat(d.path("stdout"))
@@ -640,7 +651,7 @@ func (d Dir) readOutput(limit int64) ([]byte, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("runner: turn output is not an accessible regular file")
 	}
-	f, err := os.Open(d.path("stdout"))
+	f, err := snapshot.Open(d.path("stdout"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

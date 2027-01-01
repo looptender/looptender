@@ -386,9 +386,10 @@ func formatTelegramStatusCard(device string, selection telegramStatusSelection, 
 	omitted := 0
 	used := reserve
 	for _, item := range items {
+		if expired {
+			item.CanPause, item.CanStop = false, false
+		}
 		if expired || item.Outcome == "unavailable" {
-			item.CanPause = false
-			item.CanStop = false
 			item.CanResume = false
 		}
 		name := telegram.RedactLoopName(item.Loop)

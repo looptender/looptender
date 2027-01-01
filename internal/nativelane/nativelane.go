@@ -16,9 +16,13 @@ import (
 )
 
 const (
-	Version             = 1
-	VersionWithProvider = 2
-	VersionWithLaneGit  = 3
+	Version                  = 1
+	VersionWithProvider      = 2
+	VersionWithLaneGit       = 3
+	VersionWithMoves         = 4
+	VersionWithClaudeScope   = 5
+	VersionWithProviderRule  = 6
+	VersionWithProviderStart = 7
 )
 
 const (
@@ -65,26 +69,32 @@ func (f File) HasReservedLane() bool {
 }
 
 type Lane struct {
-	ID             string     `json:"id"`
-	Loop           string     `json:"loop"`
-	Route          string     `json:"route"`
-	Adapter        string     `json:"adapter"`
-	Backend        string     `json:"backend"`
-	Repo           string     `json:"repo"`
-	Base           string     `json:"base"`
-	Branch         string     `json:"branch"`
-	Worktree       string     `json:"worktree"`
-	SpawnedAt      time.Time  `json:"spawnedAt"`
-	State          string     `json:"state"`
-	Outcome        string     `json:"outcome,omitempty"`
-	ErrorClass     string     `json:"errorClass,omitempty"`
-	SettledAt      *time.Time `json:"settledAt,omitempty"`
-	AnnouncedAt    *time.Time `json:"announcedAt,omitempty"`
-	NoticeAttempts int        `json:"noticeAttempts,omitempty"`
-	SessionID      string     `json:"sessionId,omitempty"`
-	SessionHome    string     `json:"sessionHome,omitempty"`
-	ProfileNonce   string     `json:"profileNonce,omitempty"`
-	ProfileNetwork bool       `json:"profileNetwork,omitempty"`
+	ProviderRule   *ProviderRule `json:"providerRule,omitempty"`
+	MoveLogin      string        `json:"moveLogin,omitempty"`
+	PendingMove    *PendingMove  `json:"pendingMove,omitempty"`
+	MoveSettings   string        `json:"moveSettings,omitempty"`
+	Limit          *Limit        `json:"limit,omitempty"`
+	Moves          []Move        `json:"moves,omitempty"`
+	ID             string        `json:"id"`
+	Loop           string        `json:"loop"`
+	Route          string        `json:"route"`
+	Adapter        string        `json:"adapter"`
+	Backend        string        `json:"backend"`
+	Repo           string        `json:"repo"`
+	Base           string        `json:"base"`
+	Branch         string        `json:"branch"`
+	Worktree       string        `json:"worktree"`
+	SpawnedAt      time.Time     `json:"spawnedAt"`
+	State          string        `json:"state"`
+	Outcome        string        `json:"outcome,omitempty"`
+	ErrorClass     string        `json:"errorClass,omitempty"`
+	SettledAt      *time.Time    `json:"settledAt,omitempty"`
+	AnnouncedAt    *time.Time    `json:"announcedAt,omitempty"`
+	NoticeAttempts int           `json:"noticeAttempts,omitempty"`
+	SessionID      string        `json:"sessionId,omitempty"`
+	SessionHome    string        `json:"sessionHome,omitempty"`
+	ProfileNonce   string        `json:"profileNonce,omitempty"`
+	ProfileNetwork bool          `json:"profileNetwork,omitempty"`
 }
 
 func (l Lane) LaneRepository() bool { return l.ProfileNonce != "" }
@@ -114,6 +124,26 @@ func (f File) Provider() string {
 }
 
 func (f File) recordVersion() int {
+	for _, l := range f.Lanes {
+		if l.ProviderChange() != nil {
+			return VersionWithProviderStart
+		}
+	}
+	for _, l := range f.Lanes {
+		if l.ProviderRule != nil {
+			return VersionWithProviderRule
+		}
+	}
+	for _, l := range f.Lanes {
+		if l.Limit != nil && l.Limit.Scope != "" {
+			return VersionWithClaudeScope
+		}
+	}
+	for _, l := range f.Lanes {
+		if l.MoveLogin != "" || l.MoveSettings != "" || l.Limit != nil || len(l.Moves) > 0 {
+			return VersionWithMoves
+		}
+	}
 	if f.LaneGit || f.LaneNetwork {
 		return VersionWithLaneGit
 	}
@@ -152,6 +182,15 @@ func LegacyHandoffPath(stateDir, id string) string {
 }
 
 func HandoffFor(stateDir, id string) string {
+	if f, exists, err := Load(stateDir); err == nil && exists {
+		if l, ok := f.Find(id); ok && l.Limit != nil && l.Limit.Archive != "" {
+			path := filepath.Join(OutDir(stateDir, id), l.Limit.Archive)
+			if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+				return path
+			}
+		}
+	}
+
 	if _, err := os.Lstat(LegacyHandoffPath(stateDir, id)); err == nil {
 		if _, err := os.Lstat(HandoffPath(stateDir, id)); errors.Is(err, fs.ErrNotExist) {
 			return LegacyHandoffPath(stateDir, id)
@@ -172,7 +211,7 @@ func Load(stateDir string) (f File, exists bool, err error) {
 	if !fi.Mode().IsRegular() || fi.Size() > MaxFileBytes {
 		return File{}, true, ErrRecord
 	}
-	b, err := os.ReadFile(p)
+	b, err := snapshot.ReadFile(p)
 	if err != nil {
 		return File{}, true, err
 	}
@@ -183,7 +222,7 @@ func Load(stateDir string) (f File, exists bool, err error) {
 	}
 	seen := map[string]bool{}
 	for _, l := range f.Lanes {
-		if !ValidID(l.ID) || seen[l.ID] || !validSession(l) || !validLaneProfile(l) {
+		if !ValidID(l.ID) || seen[l.ID] || !validSession(l) || !validLaneProfile(l) || !l.validMoves() {
 			return File{}, true, ErrRecord
 		}
 		seen[l.ID] = true
@@ -192,6 +231,11 @@ func Load(stateDir string) (f File, exists bool, err error) {
 }
 
 func save(stateDir string, f File) error {
+	for _, l := range f.Lanes {
+		if !l.validMoves() {
+			return ErrRecord
+		}
+	}
 	f.Version = f.recordVersion()
 	if f.Lanes == nil {
 		f.Lanes = []Lane{}
@@ -200,7 +244,7 @@ func save(stateDir string, f File) error {
 	if err != nil {
 		return err
 	}
-	if len(b) > MaxFileBytes {
+	if len(b)+1 > MaxFileBytes {
 		return ErrRecord
 	}
 	if err := os.MkdirAll(Dir(stateDir), 0o700); err != nil {

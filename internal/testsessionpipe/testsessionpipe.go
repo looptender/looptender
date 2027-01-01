@@ -20,15 +20,16 @@ import (
 )
 
 const (
-	ProgramEnv  = "LOOPTENDER_SESSIONPIPE_PROGRAM"
-	RequiredEnv = "LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED"
-	SinkTierEnv = "LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER"
-	Harness     = "claude-code"
-	AskedByEnv  = "SESSIONPIPE_ASKED_BY"
-	SessionID   = "12345678-1234-4123-8123-123456789abc"
-	AskedID     = "87654321-4321-4123-8123-cba987654321"
-	Prompt      = "Fictional prompt: list the example files"
-	Folder      = "example-project"
+	ProgramEnv    = "LOOPTENDER_SESSIONPIPE_PROGRAM"
+	RequiredEnv   = "LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED"
+	SinkTierEnv   = "LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER"
+	LimitsTierEnv = "LOOPTENDER_SESSIONPIPE_PROGRAM_LIMITS_TIER"
+	Harness       = "claude-code"
+	AskedByEnv    = "SESSIONPIPE_ASKED_BY"
+	SessionID     = "12345678-1234-4123-8123-123456789abc"
+	AskedID       = "87654321-4321-4123-8123-cba987654321"
+	Prompt        = "Fictional prompt: list the example files"
+	Folder        = "example-project"
 )
 
 var passed = []string{"PATHEXT", "SYSTEMROOT", "SystemRoot", "WINDIR", "COMSPEC", "ComSpec", "LANG", "LC_ALL", "TZ",
@@ -43,6 +44,7 @@ type Lab struct {
 	t          testing.TB
 	Program    string
 	EventsFile string
+	LimitsFile string
 	Harness    string
 	ID         string
 	Session    string
@@ -267,8 +269,25 @@ func (l *Lab) send(askedBy, event string, payload map[string]any) {
 	}
 }
 
-func (l *Lab) types(session string) []string {
-	f, err := os.Open(l.EventsFile)
+func (l *Lab) AddLimitsSink() string {
+	l.t.Helper()
+	l.LimitsFile = filepath.Join(filepath.Dir(filepath.Dir(l.EventsFile)), "limits", "limits.jsonl")
+	if err := os.MkdirAll(filepath.Dir(l.LimitsFile), 0o700); err != nil {
+		l.t.Fatal(err)
+	}
+	if err := os.WriteFile(l.LimitsFile, nil, 0o600); err != nil {
+		l.t.Fatal(err)
+	}
+	tier := os.Getenv(LimitsTierEnv)
+	if tier == "" {
+		tier = "1"
+	}
+	l.must("sink", "add", "file:"+l.LimitsFile, "--tier", tier, "--name", "looptender-limits")
+	return l.LimitsFile
+}
+
+func (l *Lab) types(file, session string) []string {
+	f, err := os.Open(file)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -303,9 +322,22 @@ func (l *Lab) WaitFor(eventType string, count int) {
 
 func (l *Lab) WaitForSession(session, eventType string, count int) {
 	l.t.Helper()
+	l.waitIn(l.EventsFile, "tier-0", session, eventType, count)
+	if l.LimitsFile != "" {
+		l.waitIn(l.LimitsFile, "limits", session, eventType, count)
+	}
+}
+
+func (l *Lab) WaitForLimits(eventType string, count int) {
+	l.t.Helper()
+	l.waitIn(l.LimitsFile, "limits", l.ID, eventType, count)
+}
+
+func (l *Lab) waitIn(file, name, session, eventType string, count int) {
+	l.t.Helper()
 	var seen []string
 	for until := time.Now().Add(time.Minute); time.Now().Before(until); time.Sleep(100 * time.Millisecond) {
-		seen = l.types(session)
+		seen = l.types(file, session)
 		n := 0
 		for _, typ := range seen {
 			if typ == eventType {
@@ -316,7 +348,7 @@ func (l *Lab) WaitForSession(session, eventType string, count int) {
 			return
 		}
 	}
-	l.t.Fatalf("sessionpipe %s wrote no %s number %d to the tier-0 file within a minute; it wrote %q", l.Version, eventType, count, seen)
+	l.t.Fatalf("sessionpipe %s wrote no %s number %d to the %s file within a minute; it wrote %q", l.Version, eventType, count, name, seen)
 }
 
 func (l *Lab) Step(event string, extra map[string]any, eventType string, count int) {
@@ -325,6 +357,6 @@ func (l *Lab) Step(event string, extra map[string]any, eventType string, count i
 	l.WaitFor(eventType, count)
 }
 
-func (l *Lab) Types() []string { return l.types(l.ID) }
+func (l *Lab) Types() []string { return l.types(l.EventsFile, l.ID) }
 
 func (l *Lab) HookEnv(name, value string) { l.env = append(l.env, name+"="+value) }

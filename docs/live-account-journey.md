@@ -1,6 +1,6 @@
 # Live check: switch accounts at a limit and return
 
-This is the written procedure for the v0.6.0 journey: set up a loop, let it run, survive a usage limit by moving to a second account of the same provider, and come back after the reset. It is the account-switching row of the [live install-to-completion walkthrough](release-verification.md#live-install-to-completion-walkthrough), and one of the [T5 live checks](roadmap.md). **These steps have not been run live.** One live move outside them, from Codex to Claude Code at a real limit, is [recorded at the end of this page](#a-live-move-from-codex-to-claude-code-2026-12-25).
+This is the written procedure for the v0.6.0 journey: set up a loop, let it run, survive a usage limit by moving to a second account of the same provider, and come back after the reset. It is the account-switching row of the [live install-to-completion walkthrough](release-verification.md#live-install-to-completion-walkthrough), and one of the [T5 live checks](roadmap.md). **These steps have not been run live.** Two live moves between providers are recorded below, [from headless Codex to Claude Code](#a-live-move-from-codex-to-claude-code-2026-12-25) and [from Claude Code to Codex in BB](#bb-handoff-to-codex-2027-01-01).
 
 The same steps were rehearsed with stand-in agents (see [Rehearsal](#rehearsal)), and `TestScenarioAccountSwitch` and `TestScenarioAccountSwitchNeverMoves` in the [scenario suite](testing.md#scenario-suite-t2) drive the same journey through the built binary. The live run checks the part those cannot: that a real Claude Code or Codex turn at a real usage limit produces the structured result the loop moves on, and that the second account's real login takes the work.
 
@@ -340,3 +340,13 @@ What it does not show:
 - a limit met in the middle of work: this one was already reached before the loop's first turn;
 - the return to Codex after the reset;
 - a move between two accounts of the same provider, or any move at a Claude limit.
+
+## BB handoff to Codex (2027-01-01)
+
+A Claude Code coordinator reached its weekly limit during work. Looptender v0.6.0 recorded `bb_rate_limits` as the source and `subscription_window_blocked` as the code. BB also recorded a provider `rate_limit_event` with HTTP 429. The source route and the original BB thread both named Opus 5.6.
+
+Looptender handed the work to a new BB thread running Codex (GPT-6.3-Astra) without anyone intervening. About 82 seconds elapsed from the check's recorded time to the start of the Codex turn. During that turn, the coordinator listed open pull requests, inspected the work record and checked the environment with `bb --version`, `sw_vers -productVersion` and `uname -m`. These reported BB 0.52.0 on macOS 26.4 arm64. BB recorded the turn as completed.
+
+All 50 parent changes succeeded, the maximum for one handoff. The new coordinator's lane list at 16:08 UTC matched the 50 lanes in both the supervisor's move record and BB's ownership notice. Of those lanes, 44 were idle and six were in error. Changing a lane's parent leaves its provider unchanged.
+
+This run verifies that the coordinator continued in a new Codex thread. Lane recovery, the return after reset, an existing Codex thread taking over and switching between two accounts of one provider remain unverified.

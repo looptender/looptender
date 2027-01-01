@@ -30,6 +30,7 @@ type genericACPFacts struct {
 	quotaResetsAt              time.Time
 	noSessionCapability        bool
 	unsupportedProtocolVersion bool
+	optionUnavailable          bool
 }
 
 func (d Dir) saveGenericACPFacts(f genericACPFacts) error {
@@ -47,7 +48,8 @@ func (d Dir) saveGenericACPFacts(f genericACPFacts) error {
 		ResetsAtMs                 int64  `json:"resetsAtMs"`
 		NoSessionCapability        bool   `json:"noSessionCapability"`
 		UnsupportedProtocolVersion bool   `json:"unsupportedProtocolVersion"`
-	}{1, f.turn, f.refused, f.authRequired, f.sessionNotFound, f.quotaExceeded, resets, f.noSessionCapability, f.unsupportedProtocolVersion})
+		OptionUnavailable          bool   `json:"optionUnavailable,omitempty"`
+	}{1, f.turn, f.refused, f.authRequired, f.sessionNotFound, f.quotaExceeded, resets, f.noSessionCapability, f.unsupportedProtocolVersion, f.optionUnavailable})
 	if err != nil {
 		return err
 	}
@@ -56,7 +58,11 @@ func (d Dir) saveGenericACPFacts(f genericACPFacts) error {
 }
 
 func (d Dir) genericACPFacts(turn string) (genericACPFacts, bool) {
-	fields, err := d.readAntigravityObject(genericACPFactsName, 9)
+	fields, err := d.readAntigravityObject(genericACPFactsName, 10)
+	option := err == nil
+	if err != nil {
+		fields, err = d.readAntigravityObject(genericACPFactsName, 9)
+	}
 	handshake := err == nil
 	if err != nil {
 		fields, err = d.readAntigravityObject(genericACPFactsName, 7)
@@ -67,6 +73,9 @@ func (d Dir) genericACPFacts(turn string) (genericACPFacts, bool) {
 	var f genericACPFacts
 	var resets int64
 	if handshake && (!acpFlag(fields, "noSessionCapability", &f.noSessionCapability) || !acpFlag(fields, "unsupportedProtocolVersion", &f.unsupportedProtocolVersion)) {
+		return genericACPFacts{}, false
+	}
+	if option && !acpFlag(fields, "optionUnavailable", &f.optionUnavailable) {
 		return genericACPFacts{}, false
 	}
 	if !acpString(fields, "turn", &f.turn) || f.turn != turn ||
@@ -94,7 +103,7 @@ func (a *Antigravity) classifyGenericACP(v antigravityView, failed decide.Observ
 	exit := failed.Evidence.ExitCode
 	switch {
 	case facts.sessionNotFound:
-		failed.SessionLost = true
+		failed.SessionLost = !v.reset
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "acp", Code: "not_found_error", ExitCode: exit})
 	case facts.refused:
 		failed.ErrorClass = decide.ErrRefused
@@ -114,6 +123,8 @@ func (a *Antigravity) classifyGenericACP(v antigravityView, failed decide.Observ
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "acp", Code: "no_session_capability", ExitCode: exit})
 	case facts.unsupportedProtocolVersion:
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "acp", Code: "unsupported_protocol_version", ExitCode: exit})
+	case facts.optionUnavailable:
+		failed.Evidence = evidence.Clean(evidence.Detail{Source: "acp", Code: "option_unavailable", ExitCode: exit})
 	}
 	return failed
 }

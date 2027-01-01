@@ -363,6 +363,12 @@ func (t setupTalk) asks() bool {
 	for len(words) > 0 && slices.Contains([]string{"and", "so", "ok", "but", "tell", "show", "me", "explain", "hey", "hi"}, words[0]) {
 		words = words[1:]
 	}
+	if len(words) > 2 && strings.HasSuffix(text, "?") && slices.Contains([]string{"does", "do", "did", "is", "are", "will", "would"}, words[0]) {
+		return !slices.Contains([]string{"you", "not"}, words[1]) && (words[0] != "do" || slices.Contains([]string{"we", "they", "our", "the", "my", "any", "all"}, words[1]))
+	}
+	if !strings.HasSuffix(text, "?") && slices.ContainsFunc([]string{"should be", "should go", "set to", "set it", "set them"}, func(s string) bool { return SetupHasWords(words, strings.Fields(s)) }) {
+		return false
+	}
 	if len(words) < 3 || !setupAny(words, []string{"happen", "happens", "happened", "limit", "limits", "out"}) || !slices.Contains([]string{"what", "where", "which", "how", "who", "why", "when"}, words[0]) {
 		return false
 	}
@@ -717,4 +723,84 @@ func (t setupTalk) keepTicks(f *SetupForm) {
 		})
 	}
 	f.Untick, f.Tick = less(now.Except, was.Except), less(was.Except, now.Except)
+}
+
+var (
+	setupBackVerbs = []string{"go", "goes", "going", "come", "comes", "coming", "switch", "switches", "switching", "move", "moves", "moving", "get", "gets", "be", "fall", "falls", "return", "returns", "returning"}
+	setupBackWhen  = []string{"reset", "resets", "automatically", "automatic", "itself", "themselves", "available", "lifts", "once", "when", "after", "again"}
+	setupStayVerbs = []string{"stay", "stays", "remain", "remains"}
+	setupByHand    = []string{"i move it back", "i move them back", "move it back myself", "move them back myself", "go back myself", "switch back myself"}
+)
+
+func setupSaidBack(text string) (said string, sure bool) {
+	words := SetupWords(text)
+	if slices.ContainsFunc(setupByHand, func(s string) bool { return SetupHasWords(words, strings.Fields(s)) }) {
+		return SetupBackPerson, true
+	}
+	for _, clause := range setupClauses(text) {
+		for i, w := range clause {
+			rest := clause[i+1:]
+			if slices.Contains(setupStayVerbs, w) && len(rest) > 0 && (rest[0] == "there" || rest[0] == "put") && !setupAny(clause[:i], setupLaneWords) {
+				if setupNegatedAt(clause, i) || setupAny(clause[max(0, i-3):i], setupNotWords) || setupAny(clause[max(0, i-3):i], setupNotStems) {
+					continue
+				}
+				return SetupBackPerson, true
+			}
+			returns := strings.HasPrefix(w, "return")
+			if !slices.Contains(setupBackVerbs, w) || !returns && !setupAny(rest[:min(len(rest), 3)], []string{"back"}) || setupAny(clause[:i], setupLaneWords) {
+				continue
+			}
+			if before := clause[max(0, i-3):i]; setupAny(before, setupNotWords) || setupAny(before, setupNotStems) {
+				return SetupBackPerson, true
+			}
+			said, sure = SetupBackAutomatic, sure || setupAny(clause, setupBackWhen)
+		}
+	}
+	return said, sure
+}
+
+func (t setupTalk) goBack(f *SetupForm) {
+	if len(t.texts) == 0 {
+		f.GoBack = ""
+		return
+	}
+	said, sure := setupSaidBack(t.texts[len(t.texts)-1])
+	switch {
+	case sure:
+		f.GoBack = said
+	case said != "" && f.GoBack == said:
+	case t.last != nil:
+		f.GoBack = t.last.GoBack
+	default:
+		f.GoBack = ""
+	}
+}
+
+func (t setupTalk) missedEfforts(f *SetupForm) {
+	if f.Op == SetupRemove || len(t.texts) == 0 {
+		return
+	}
+	for _, clause := range setupClauses(t.texts[len(t.texts)-1]) {
+		for _, s := range f.Steps {
+			if s.Effort != "" || s.Unsaid {
+				continue
+			}
+			for _, at := range setupPlaces(clause, SetupWords(s.Model)) {
+				after := clause[at+len(SetupWords(s.Model)):]
+				if len(after) > 0 && slices.Contains([]string{"on", "at", "with"}, after[0]) {
+					after = after[1:]
+				}
+				found := setupEffortsIn(after[:min(len(after), 2)])
+				if len(after) > 0 && len(setupEffortsIn(after[:1])) == 0 && setupEfforts[strings.Join(after[:min(len(after), 2)], " ")] == "" {
+					found = nil
+				}
+				if at > 0 && len(found) == 0 {
+					found = setupEffortsIn(clause[at-1 : at])
+				}
+				if len(found) > 0 {
+					f.doubt(SetupAboutEffort, "You said an effort for "+s.Model+", and this leaves it out, so check it.")
+				}
+			}
+		}
+	}
 }

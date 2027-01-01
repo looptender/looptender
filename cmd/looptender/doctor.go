@@ -97,6 +97,7 @@ func doctor(e env, args []string, run doctorRun) int {
 	bbAutomation := fs.String("bb-automation", "", "inspect an existing BB script automation ID (requires --bb-project)")
 	bbProject := fs.String("bb-project", "", "project owning the selected BB automation")
 	bbCLI := fs.String("bb-cli", "bb", "BB executable for the selected automation query")
+	acpChecks := fs.Bool("acp-checks", false, "also send each generic ACP agent a few requests that open no session and send no prompt, and report its answers")
 	telegramCheck := fs.Bool("telegram", false, "inspect saved local Telegram pairing without contacting Telegram")
 	telegramDir := fs.String("telegram-dir", "", "Telegram pairing directory (requires --telegram)")
 	if err := fs.Parse(args); err != nil {
@@ -111,6 +112,14 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	if !validAutomationSelection(*bbAutomation, *bbProject) || (*bbAutomation == "" && *bbCLI != "bb") {
 		e.errf("doctor: --bb-automation and --bb-project require valid BB IDs together; --bb-cli requires that selection")
+		return exitUsage
+	}
+	if *acpChecks && *offline {
+		e.errf("doctor: --acp-checks starts the agent, so it cannot be combined with --offline")
+		return exitUsage
+	}
+	if *acpChecks && fromAgentSession() {
+		e.errf(doctorACPChecksRefused)
 		return exitUsage
 	}
 	if *telegramDir != "" && !*telegramCheck {
@@ -190,6 +199,8 @@ func doctor(e env, args []string, run doctorRun) int {
 	wakePolicy := describeWakePolicy(cfg.Loop, cfg.Path())
 	if cfg.Loop.PromptFile != "" {
 		doctorPromptFile(&r, cfg.Loop.PromptFile, wakePolicy)
+	} else if cfg.Loop.SendsNothing() {
+		r.add("task", "ok", "No task is configured and none is needed: this loop only observes its session and sends it nothing.", "")
 	} else {
 		r.add("task", "ok", "Task is configured inline; its text is not displayed.", "")
 	}
@@ -357,6 +368,9 @@ func doctor(e env, args []string, run doctorRun) int {
 				bbHostID = hostID
 			}
 		}
+		if id == state.Primary && a.Sessionpipe != nil {
+			doctorSessionpipeSession(e.ctx, &r, "agent."+id+".session", cfg.Loop.StateDir, *a.Sessionpipe, ctlErr == nil && ctl.AwaitingUser)
+		}
 		if id == state.Primary && a.WakesObserved() {
 			doctorSessionpipeWake(&r, "agent."+id+".wake", cfg.Loop.StateDir, *a.Sessionpipe, time.Now(), cfg.Loop.Progress.MinWakeInterval.Duration)
 		}
@@ -395,10 +409,16 @@ func doctor(e env, args []string, run doctorRun) int {
 			}
 			checkAgent(c.ID, c.Agent)
 			doctorACPFallbackUse(&r, c.ID, 0)
+			if *acpChecks {
+				doctorACPChecks(e.ctx, &r, c.ID, c.Agent, *timeout)
+			}
 			defaultLogins = append(defaultLogins, loopRoute{c.ID, c.Agent})
 		}
 	}
 	doctorACPFallbackUse(&r, state.Primary, enabledCandidates)
+	if *acpChecks {
+		doctorACPChecks(e.ctx, &r, state.Primary, cfg.Loop.Agent, *timeout)
+	}
 	if r.Archived == nil {
 		doctorDefaultLogins(&r, defaultLogins, d)
 	}
@@ -465,6 +485,7 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	doctorFailedChecks(&r, st, stateErr == nil)
 	doctorAgentPending(&r, cfg.Loop.StateDir, st.LastCheck)
+	doctorAppFormat(&r, cfg.Loop.StateDir, time.Now())
 	doctorReportChannel(&r, cfg.Loop.Report)
 	doctorUnreadWorktrees(&r, cfg.Loop)
 	doctorAgentReach(e.ctx, &r, cfg)
@@ -759,6 +780,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		}
 	case a.Antigravity != nil:
 		cli, workdir, env = a.Antigravity.CLI, a.Antigravity.Workdir, a.Antigravity.Env
+		r.add(prefix+".mode", "ok", a.Antigravity.ModeDescription(), "")
 		r.add(prefix+".account", "unavailable", "Antigravity login is inherited from the environment; doctor does not verify account identity or query /usage. Use `looptender accounts usage` for model-free quota reads.", "")
 		r.add(prefix+".capabilities", "unavailable", "Antigravity runs as a standalone ACP loop (`agy acp --stdio`). Permission requests and questions sent as ACP forms hold the loop for a person; a question asked only in message text cannot be distinguished from a returned turn. Fallbacks and switch-back need antigravity.model.", "Review docs/antigravity.md before running unattended loops.")
 	case a.ACP != nil:

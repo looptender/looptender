@@ -121,6 +121,7 @@ type world struct {
 	probeOK    map[string]bool
 	offline    bool
 	probeClass map[string]string
+	probeReset map[string]time.Time
 	probes     []string
 	reports    []report.Event
 	moveFrom   string
@@ -155,7 +156,11 @@ func (w *world) opts(now time.Time) Options {
 			if class, ok := w.probeClass[c.ID]; ok {
 				return probe.Result{ErrorClass: class}
 			}
-			return probe.Result{ErrorClass: "rate_limit"}
+			limited := probe.Result{ErrorClass: "rate_limit"}
+			if at, ok := w.probeReset[c.ID]; ok {
+				limited.ResetsAt = &at
+			}
+			return limited
 		},
 		Reporter: w,
 		Online:   w.onlineCheck(),

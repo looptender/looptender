@@ -110,7 +110,7 @@ Anything else ends the turn as `unknown`, which is re-prompted under `errors.max
 
 Tested only against stand-in ACP agents ([`TestAntigravityACPGateHoldsOnATypedQuestion`](../internal/adapter/runner/antigravity_acp_question_test.go), [`TestAntigravityRunnerHoldsATypedQuestionAcrossRestarts`](../internal/adapter/runner/antigravity_runner_test.go), [`TestAntigravityTypedQuestionHoldsForAPersonAndDoesNotHandOff`](../internal/supervise/antigravity_runner_test.go)). A sandboxed `agy 1.6.5` with a fictional key accepted the declared capability in `initialize` and `session/new`; whether and when it sends a form has not been seen. If it sent one in a shape this gate does not expect, the turn would end as `unknown`: the loop re-prompts it under `errors.max_reprompts` with backoff, then holds for a person, and never hands off ([`TestAntigravityQuestionItCannotHoldIsUnknownAndDoesNotHandOff`](../internal/supervise/antigravity_runner_test.go)).
 
-Unconfirmed-worker recovery is exposed through `looptender session clear-unconfirmed -c loop.yaml`. It preserves saved session and unadopted hold evidence; clearing uncertainty is not task completion or permission approval.
+Unconfirmed-worker recovery is exposed through `looptender session clear-unconfirmed -c loop.yaml`. The same command accepts a [generic ACP target](configuration.md#generic-acp-agent) (`adapter: acp`), which runs on this runner (unreleased; fixture-tested only); so does a Grok Build (formerly Cursor) target with `cursor.transport: acp`; a print-mode Grok Build target is refused, since it has no unconfirmed start. When the last turn has no unconfirmed start, the command says there is nothing to clear, changes nothing, records no event and exits 0; `--json` gives `cleared: false` (unreleased). It preserves saved session and unadopted hold evidence; clearing uncertainty is not task completion or permission approval.
 
 ## Live CLI verification (`agy 1.5.13`, macOS arm64)
 
@@ -132,6 +132,18 @@ On 2026-12-30 the installed `agy 1.6.5` was run as `agy acp --stdio` against a s
 - **No network:** one fictional prompt got no answer in 90 seconds while the CLI retried by itself. Looptender has no whole-turn time limit, so such a turn reads as running.
 
 Not checked on `1.6.5`: a real turn, `/usage`, `agy login --status`, permission requests, refusals and limits. Each needs the real account.
+
+## Permission mode
+
+Unreleased, tested with stand-ins. A person can set `antigravity.mode` on a primary or fallback route. Choose `default` to use the agent's normal permission rules, `plan` for planning or `accept-edits` for file edits only. Commands still ask unless your own rules allow them. Looptender cancels a permission request and holds for you. It never selects a mode on its own.
+
+After every new or resumed open, the worker checks that `configOptions` offers your choice. After model and effort setup it sends `session/set_config_option` with `configId: "mode"`, even if the reported mode already matches. A missing choice, refusal or different echo stops the turn before any prompt. A missing choice shows `mode_unavailable`. A refusal or different echo shows `mode_not_confirmed`. Both stay `unknown` and cause no handoff.
+
+**Without the key**, Looptender sends no mode request and leaves your own `agy` settings alone. It ignores modes reported on open and during a turn. The [ACP resume response](https://agentclientprotocol.com/protocol/v1/schema#resumesessionresponse) can omit the mode, so Looptender keeps track of the non-default mode it last set and confirmed for the saved conversation.
+
+**Removing the key** after Looptender confirmed `accept-edits` or `plan` stops the next turn before a prompt with `mode_reset_required`. Set `antigravity.mode: default` and wait for confirmation before removing the key, or [remove the saved session](operations.md#resetting-an-antigravity-target). Either clears the record. A mode chosen by `agy` alone never creates this record.
+
+See [Antigravity lanes](design/antigravity-lanes.md) for the separate lane decision. `lanes spawn` still refuses Antigravity.
 
 ## Model and effort
 
@@ -175,10 +187,18 @@ The turn stays `unknown`. It is re-prompted under `errors.max_reprompts` and the
 A saved conversation is opened with `session/resume`. `agy 1.6.5` answers a resume of a conversation it does not have with `-32603` and a message, which says nothing structured, and answers `session/load` for the same identity with `-32002`, the code its [ACP guide](https://antigravity.google/docs/ide/extensions/acp) documents as `Session not found` ([design](design/antigravity-lost-conversation.md)). So when a resume is answered with any JSON-RPC error but `-32000`, and the agent's `initialize` answer advertised `loadSession: true` or `sessionCapabilities.load`, the worker sends one `session/load` for the same conversation on the same connection.
 
 - **Only `-32002` answering that load is a lost conversation.** The worker records it in `acp-turn-facts.json`, and the turn is observed as a lost session with evidence `antigravity_acp` / `not_found_error`. The loop holds for a person at once with the [lost-session reason](operations.md#starting-a-new-conversation-on-purpose): no re-prompt, no handoff, no usage reading.
-- **Anything else changes nothing.** A load that succeeds, fails with another code, replays more than 256 updates or names another conversation, a permission request meanwhile, or an agent that does not advertise loading leaves the turn the `unknown` failure it was. A conversation that loads after its resume failed is not continued: no prompt is sent on it.
+- **Anything else changes nothing.** A load that succeeds, fails with another code, replays more than 256 updates or names another conversation, a permission request meanwhile, or an agent that does not advertise loading leaves the turn the `unknown` failure it was. A conversation that loads after its resume failed is not continued: no prompt is sent on it. When that load fails with any JSON-RPC error other than `-32002` and `-32000`, the turn also records that [the saved conversation could not be opened](#a-saved-conversation-that-will-not-open).
 - **Nothing new is started.** The load reaches no model and creates nothing, the saved conversation stays saved, and `session/new` is never sent in its place. A person starts a new conversation on purpose with [`looptender session reset`](operations.md#resetting-an-antigravity-target), then `looptender resume`. An older build does not read the reset record, so going back to one after a reset may resume the old conversation.
 
 The fact is written only for such a turn, so every other turn record reads the same on an earlier build. Fixture-tested with a stand-in agent; the two error codes were seen from `agy 1.6.5` in a sandboxed stand-in run, and a conversation removed with `agy conversations clean` was not tried.
+
+### A saved conversation that will not open
+
+Unreleased; fixture-tested with a stand-in agent only. A conversation can still be in `agy`'s store and fail to open: `agy 1.6.5` answered both `session/resume` and `session/load` with `-32603` when the conversation's file had been replaced, emptied, cut in half or made unreadable (sandboxed stand-in runs; the [design note](design/antigravity-unopenable-conversation.md) has the table). The code does not say which, and the message is never read.
+
+When the resume fails and the one `session/load` is answered with a JSON-RPC error whose code is neither `-32002` nor `-32000`, the worker records it in `acp-turn-facts.json` and the failed turn shows evidence `antigravity_acp` / `conversation_unopenable`. Nothing else changes: the class stays `unknown`, so the loop re-prompts under `errors.max_reprompts` with backoff (each attempt fails the same way without reaching the model, and a file that was only briefly unreadable recovers), then holds for a person. It never hands off and never starts a new conversation.
+
+A person who sees that evidence can open the conversation with `agy --conversation` to check it, or start a new one with [`looptender session reset`](operations.md#resetting-an-antigravity-target) and then `looptender resume`. The fact is written only for such a turn, so every other turn record reads the same on an earlier build; an earlier build that meets such a record reads that turn without its facts, as a plain `unknown` failure.
 
 ## Routes and probes
 
@@ -209,6 +229,7 @@ loop:
   antigravity:
     cli: agy           # optional; defaults to "agy"
     workdir: ./project # required
+    mode: default
     sandbox: true      # optional; passes --sandbox
     agent: ""          # optional; passes --agent <name>
     add_dir: []        # optional; repeatable --add-dir (max 16)
@@ -247,6 +268,7 @@ After building and installing `looptender` from `main` (for example `go install 
 5. **Debugging turn state on disk** (under `<state_dir>/targets/primary/`):
    - `acp-turn.json` — current turn identity.
    - `acp-session.json` — exact opaque conversation ID written once on the first prompt reservation.
+   - `acp-session-mode.json` — the session ID and last non-default mode confirmed for this route, stored separately so older versions can still read the session.
    - `acp-session-reset.json` — the turn whose conversation a person forgot with `session reset`; present only after one.
    - `acp-turns/<turn>/` — per-turn records (current and immediately preceding turn are retained; older turn directories are pruned automatically):
      - `acp-pending.json` — stop key recorded before worker spawn.

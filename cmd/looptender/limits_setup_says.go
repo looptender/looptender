@@ -22,6 +22,9 @@ type limitsView struct {
 	off      bool
 	step     int
 	kept     bool
+
+	movesLanes   bool
+	providerRule bool
 }
 
 var limitsKindSaid = map[string][2]string{
@@ -37,6 +40,10 @@ var limitsKindStarts = map[string]string{
 }
 
 func limitsPermissionText(a config.Agent) string {
+	if a.Antigravity != nil {
+		_, text := limitsPermission(a, config.Agent{}, false)
+		return text
+	}
 	if said := limitsPermissionSaid[limitsPermissionWord(a)]; said != "" {
 		return said
 	}
@@ -77,6 +84,8 @@ func limitsViewOf(l config.Loop, x config.Candidate, step int) limitsView {
 		reach := limitsReachOf(x.Agent)
 		v.reach = &reach
 	}
+	v.providerRule = x.Lanes == config.LanesNewProvider
+	v.movesLanes = x.BB.MovesLanes() || x.Lanes == config.LanesSame
 	if x.BB != nil && x.BB.NewThread {
 		v.lanes(x.BB)
 	}
@@ -95,7 +104,7 @@ func (v *limitsView) lanes(b *config.BB) {
 }
 
 func limitsRouteView(rt config.Route, step int) limitsView {
-	v := limitsView{id: rt.ID, provider: rt.Provider, model: rt.Model, effort: rt.Effort, account: rt.Account, kind: rt.Enter, switchAt: rt.SwitchAt, off: rt.Disabled, step: step}
+	v := limitsView{id: rt.ID, provider: rt.Provider, model: rt.Model, effort: rt.Effort, account: rt.Account, kind: rt.Enter, switchAt: rt.SwitchAt, off: rt.Disabled, step: step, movesLanes: rt.Lanes == config.LanesSame}
 	if rt.Enter == config.EnterNewConversation {
 		b := &config.BB{NewThread: true, Model: rt.Model, Reasoning: rt.Effort, PermissionMode: rt.PermissionMode, ChildModel: rt.ChildModel, ChildReasoning: rt.ChildReasoning}
 		v.permission = limitsPermissionSaid[b.NewThreadPermission()]
@@ -135,6 +144,9 @@ func (s *limitsSetup) lines(before, after []limitsView) (string, string) {
 				return o.kind != v.kind && o.provider == v.provider && strings.EqualFold(o.model, v.model) && o.effort == v.effort && o.account == v.account
 			}) {
 				words += " " + limitsKindStarts[v.kind]
+			}
+			if v.providerRule {
+				words += " (new provider for lanes)"
 			}
 			if v.off {
 				words += " (off)"
@@ -224,6 +236,12 @@ func (s *limitsSetup) differences(before, after []limitsView, wants func(int) li
 		}
 		if old.lanesModel != now.lanesModel && old.lanesModel != "" && now.lanesModel != "" {
 			say("puts lanes on %s. It was %s.", now.lanesModel, old.lanesModel)
+		}
+		if old.providerRule && !now.providerRule {
+			say("no longer allows a new session for lanes from another provider.")
+		}
+		if old.movesLanes && !now.movesLanes {
+			say("no longer moves lanes that stop at a limit.")
 		}
 		switch was, is := limitsMovesEarly(old.switchAt), limitsMovesEarly(now.switchAt); {
 		case was && !is:

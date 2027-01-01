@@ -81,7 +81,7 @@ func TestAntigravityCheckDuringSendSeesAStartingTurn(t *testing.T) {
 		if err := w.rebuilt().Send(ctx, "must not be sent", adapter.ModeAuto); !errors.Is(err, errAntigravitySending) {
 			t.Fatalf("a second send during a send: %v", err)
 		}
-		if err := w.rebuilt().ClearUnconfirmed(ctx); !errors.Is(err, errAntigravitySending) {
+		if _, err := w.rebuilt().ClearUnconfirmed(ctx); !errors.Is(err, errAntigravitySending) {
 			t.Fatalf("clearing during a send: %v", err)
 		}
 		if _, err := os.Lstat(w.a.dir.antigravityTurnDir(turn).path(antigravityClearedName)); !errors.Is(err, os.ErrNotExist) {

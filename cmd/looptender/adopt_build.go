@@ -25,7 +25,7 @@ import (
 const (
 	adoptCommandName = "__adopt-build"
 	adoptProtocol    = 1
-	adoptStateFormat = 18
+	adoptStateFormat = 19
 	adoptRecordName  = "build-adoption.json"
 	adoptProbeLimit  = 10 * time.Second
 	adoptCheckLimit  = 60 * time.Second
@@ -57,7 +57,7 @@ type adoptRecord struct {
 }
 
 func loadAdoptRecord(dir string) (*adoptRecord, error) {
-	b, err := os.ReadFile(filepath.Join(dir, adoptRecordName))
+	b, err := snapshot.ReadFile(filepath.Join(dir, adoptRecordName))
 	if err != nil {
 		return nil, err
 	}
@@ -682,7 +682,7 @@ func (p adoptPayload) back(e env, reason string) int {
 }
 
 func openEarlierBuild(path, sha string) (*adoptCandidate, string) {
-	f, err := os.Open(path)
+	f, err := snapshot.Open(path)
 	if err != nil {
 		return nil, "its file is gone"
 	}

@@ -145,7 +145,7 @@ func TestAntigravityResetRefusals(t *testing.T) {
 		}
 	})
 	t.Run("another ACP profile", func(t *testing.T) {
-		for _, profile := range []string{ACPProfileGeneric, ACPProfileGrok} {
+		for _, profile := range []string{"example-unknown-profile"} {
 			w := newAntigravityWorld(t, "ok", false)
 			w.a.cfg.Profile = profile
 			var unsupported adapter.ErrUnsupported
@@ -204,6 +204,26 @@ func TestAntigravityResetRemovesAConversationSavedWithoutATurn(t *testing.T) {
 	}
 }
 
+func TestAntigravityResetWithoutATurnThatCannotRemoveTheConversationClaimsNoRecord(t *testing.T) {
+	w := newAntigravityWorld(t, "ok", false)
+	if err := w.a.dir.rememberAntigravitySession(antigravitySession); err != nil {
+		t.Fatal(err)
+	}
+	removeAntigravitySession = func(string) error { return errors.New("fictional") }
+	t.Cleanup(func() { removeAntigravitySession = os.Remove })
+	had, err := w.rebuilt().ResetSession()
+	if had || err == nil || strings.Contains(err.Error(), "is recorded") || !strings.Contains(err.Error(), "nothing was changed; run session reset again") {
+		t.Fatalf("%v %v", had, err)
+	}
+	if _, err := os.Lstat(w.a.dir.path(antigravityResetName)); !errors.Is(err, os.ErrNotExist) || antigravityTestSaved(t, w) != antigravitySession {
+		t.Fatalf("the failed reset changed something: %v", err)
+	}
+	removeAntigravitySession = os.Remove
+	if had, err := w.rebuilt().ResetSession(); !had || err != nil || antigravityTestSaved(t, w) != "" {
+		t.Fatalf("running it again: %v %v", had, err)
+	}
+}
+
 func TestAntigravityResetThatCannotRemoveTheConversationFailsClosed(t *testing.T) {
 	w := newAntigravityWorld(t, "ok", false)
 	w.send(t, "fictional task")
@@ -211,8 +231,8 @@ func TestAntigravityResetThatCannotRemoveTheConversationFailsClosed(t *testing.T
 	w.observe(t)
 	removeAntigravitySession = func(string) error { return errors.New("fictional") }
 	t.Cleanup(func() { removeAntigravitySession = os.Remove })
-	if _, err := w.rebuilt().ResetSession(); err == nil {
-		t.Fatal("an incomplete reset was reported as done")
+	if _, err := w.rebuilt().ResetSession(); err == nil || !strings.Contains(err.Error(), "the reset is recorded") {
+		t.Fatalf("an incomplete reset: %v", err)
 	}
 	antigravityTestResetIsUnfinished(t, w)
 	removeAntigravitySession = os.Remove

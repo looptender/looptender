@@ -82,17 +82,21 @@ func runTurn(dir string, argv []string) int {
 	if os.Getenv(envTurnStdin) == "none" {
 		source = os.DevNull
 	}
-	stdin, err := os.Open(source)
+	open := snapshot.Open
+	if source == os.DevNull {
+		open = os.Open
+	}
+	stdin, err := open(source)
 	if err != nil {
 		return 2
 	}
 	defer stdin.Close()
-	stdout, err := os.Create(filepath.Join(dir, "stdout"))
+	stdout, err := snapshot.OpenRegularFile(filepath.Join(dir, "stdout"), os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o666)
 	if err != nil {
 		return 2
 	}
 	defer stdout.Close()
-	stderr, err := os.Create(filepath.Join(dir, "stderr"))
+	stderr, err := snapshot.OpenRegularFile(filepath.Join(dir, "stderr"), os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o666)
 	if err != nil {
 		return 2
 	}
@@ -115,7 +119,7 @@ func runTurn(dir string, argv []string) int {
 	stdout.Close()
 	stderr.Close()
 	tmp := filepath.Join(dir, "exit.tmp")
-	if os.WriteFile(tmp, []byte(strconv.Itoa(code)+"\n"), 0o600) == nil {
+	if snapshot.WriteRegular(tmp, []byte(strconv.Itoa(code)+"\n"), 0o600) == nil {
 		if publishExit(dir, tmp) == nil {
 			emitHeadlessExitWakeHint(dir)
 		}
@@ -284,7 +288,7 @@ func publishExit(dir, tmp string) (result error) {
 	if afterExitRename != nil {
 		afterExitRename()
 	}
-	if b, err := os.ReadFile(finishing); err == nil && string(b) == turnKey {
+	if b, err := snapshot.ReadFile(finishing); err == nil && string(b) == turnKey {
 		if afterFinishingRead != nil {
 			afterFinishingRead()
 		}

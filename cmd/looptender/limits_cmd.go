@@ -242,7 +242,9 @@ func printLimitsLoop(w io.Writer, l limitPlanLoop, now time.Time) {
 			if s.Note != "" {
 				fmt.Fprintf(w, "       %s\n", s.Note)
 			}
-			fmt.Fprintf(w, "       %s\n", s.Lanes.Text)
+			for _, line := range s.Lanes.lines() {
+				fmt.Fprintf(w, "       %s\n", line)
+			}
 		}
 	}
 	if len(l.Skipped) > 0 {

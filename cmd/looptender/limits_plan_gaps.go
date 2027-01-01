@@ -156,6 +156,16 @@ func limitsGaps(x limitPlanFacts, l limitPlanLoop, now time.Time) []limitPlanGap
 			break
 		}
 	}
+	if len(l.Steps) > 0 && slices.Contains(x.cfg.Loop.Errors.FailoverOn, string(decide.ErrRateLimit)) && !limitsBackChosen(x.cfg.Loop, x.raw) {
+		const text = "It moves at a limit but does not come back: it stays where it moved until a person moves it back, and nobody has chosen that."
+		if why, fix := limitsBackStop(x.cfg.Loop); why != "" {
+			add(limitsGapStaysAway, 0, text+" "+why, "edit_config", fix, "")
+		} else if slices.Contains([]string{"bb", "claude", "codex"}, x.cfg.Loop.Adapter) {
+			add(limitsGapStaysAway, 0, text, "set_going_back", "Let it go back by itself after the reset, or choose that it stays.", "looptender limits set --loop "+name+" --go-back automatic")
+		} else {
+			add(limitsGapStaysAway, 0, text, "edit_config", "Set loop.switch_back.enabled to true or false in its configuration.", "")
+		}
+	}
 	slices.SortStableFunc(out, func(a, b limitPlanGap) int {
 		return slices.Index(limitsGapCodes, a.Code) - slices.Index(limitsGapCodes, b.Code)
 	})

@@ -1,0 +1,1 @@
+- The incident history now names a `looptender session clear-unconfirmed` that cleared a turn, as `session_clear_unconfirmed_by_thread` or `session_clear_unconfirmed_by_terminal`. It was saved with the operation `unavailable`.

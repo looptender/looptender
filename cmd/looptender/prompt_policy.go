@@ -54,6 +54,10 @@ func promptPolicyCommand(e env, args []string) int {
 		e.errf("config: %v", err)
 		return exitUsage
 	}
+	if cfg.Loop.SendsNothing() {
+		e.errf("prompt-policy: this loop only observes its session and sends it nothing, so it has no prompt and no wake policy")
+		return exitUsage
+	}
 	if sub == "show" {
 		s := describeWakePolicy(cfg.Loop, abs)
 		if s == nil {

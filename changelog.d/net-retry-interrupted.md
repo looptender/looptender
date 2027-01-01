@@ -1,0 +1,1 @@
+- `net-retry` returns the command's own exit code when it is interrupted. Before, it exited 75, as if the network had not come back in time.

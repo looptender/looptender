@@ -148,6 +148,21 @@ func cortexDueRun(cfgPath string, req cortexDueRequest, now time.Time) ([]byte, 
 	if failure != nil {
 		return nil, failure
 	}
+	out, failure := cortexDueFromMemory(m, req, now)
+	if failure != nil {
+		return nil, failure
+	}
+	if req.JSON {
+		b, err := json.MarshalIndent(out, "", "  ")
+		if err != nil {
+			return nil, &cortexFailure{Code: "output_refused"}
+		}
+		return append(b, '\n'), nil
+	}
+	return []byte(dueText(out, req)), nil
+}
+
+func cortexDueFromMemory(m cortexObligationMemory, req cortexDueRequest, now time.Time) (cortexDueOutput, *cortexFailure) {
 	var deferrals []cortexrecords.Deferral
 	notApplied := false
 	if raw, err := readCortexDeferrals(m.cfg.Loop.StateDir); err != nil {
@@ -166,10 +181,10 @@ func cortexDueRun(cfgPath string, req cortexDueRequest, now time.Time) ([]byte, 
 	if err != nil {
 		var r *cortexrecords.RefusalError
 		if errors.As(err, &r) && r.Code == cortexrecords.RefusalInvalidCue {
-			return nil, &cortexFailure{Code: "invalid_cue"}
+			return cortexDueOutput{}, &cortexFailure{Code: "invalid_cue"}
 		}
 		f := refusalFailure(err, "records_refused")
-		return nil, &f
+		return cortexDueOutput{}, &f
 	}
 	counts := map[string]int{}
 	for _, d := range deferrals {
@@ -184,14 +199,7 @@ func cortexDueRun(cfgPath string, req cortexDueRequest, now time.Time) ([]byte, 
 		}
 		out.Items = append(out.Items, dueCommands(it, counts[it.ID], req.Config))
 	}
-	if req.JSON {
-		b, err := json.MarshalIndent(out, "", "  ")
-		if err != nil {
-			return nil, &cortexFailure{Code: "output_refused"}
-		}
-		return append(b, '\n'), nil
-	}
-	return []byte(dueText(out, req)), nil
+	return out, nil
 }
 
 func cueLabel(req cortexDueRequest) string {
