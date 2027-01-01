@@ -5,6 +5,7 @@ Description=keepgoing daemon for %i
 ExecStart=/usr/local/bin/keepgoing daemon -c %h/.config/agent-loops/%i/looptender.yaml
 Restart=on-failure
 RestartSec=30
+KillMode=process
 OOMPolicy=continue
 
 [Install]
