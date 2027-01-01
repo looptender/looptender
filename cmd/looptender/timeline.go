@@ -18,6 +18,7 @@ import (
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/supervise"
 )
 
 type timelineReport struct {
@@ -72,7 +73,7 @@ type timelineTier struct {
 	PrunedThrough *time.Time `json:"prunedThrough,omitempty"`
 }
 
-var timelineKindNames = []string{"daemon_start", "daemon_stop", "check_refused", "check", "dry_run", "wake", "nudge", "reprompt", "handoff", "switch_back", "return", "timing_move", "timing_repair", "retarget", "ownership", "probe", "hold", "stop", "limit_wait", "limit_wait_report", "turn_retry", "child_retry", "route_list", "route_change", "refusal", "collapsed", "control", "notification"}
+var timelineKindNames = []string{"daemon_start", "daemon_stop", "check_refused", "check", "dry_run", "wake", "nudge", "reprompt", "handoff", "switch_back", "return", "timing_move", "timing_repair", "retarget", "ownership", "probe", "hold", "stop", "limit_wait", "limit_wait_report", "turn_retry", "child_retry", "route_list", "route_change", "refusal", "collapsed", "control", "notification", "model_switch"}
 
 var timelineMoveKinds = []string{"handoff", "switch_back", "return", "timing_move", "retarget", "ownership"}
 
@@ -98,8 +99,11 @@ type timelineEntry struct {
 	Freshness   string           `json:"freshness"`
 	Description string           `json:"description"`
 	Kinds       []string         `json:"kinds"`
+	LanesLine   bool             `json:"lanesLine,omitempty"`
 	Incident    *incident.Record `json:"incident,omitempty"`
 	Delivery    *report.Delivery `json:"delivery,omitempty"`
+
+	ModelSwitch *state.ModelSwitchChange `json:"modelSwitch,omitempty"`
 }
 
 type timelineRef struct {
@@ -298,6 +302,9 @@ func (f timelineFilter) matches(e timelineEntry) bool {
 	if f.TargetKey == "" {
 		return true
 	}
+	if c := e.ModelSwitch; c != nil {
+		return incident.TargetKey(c.Route) == f.TargetKey
+	}
 	if e.Incident == nil || e.Incident.Kind == "control" {
 		return false
 	}
@@ -434,6 +441,7 @@ func readTimeline(dir string, now time.Time, stale time.Duration, limit int, fil
 	deliveries, derr := report.LoadDeliveries(dir)
 	r.Sources = append(r.Sources, timelineSource{Source: incident.FileName, Availability: historyAvailability(jerr, len(j.Records)), SchemaVersion: j.SchemaVersion, Retained: len(j.Records), Dropped: j.Dropped}, timelineSource{Source: report.DeliveryFile, Availability: historyAvailability(derr, len(deliveries.Records)), SchemaVersion: deliveries.SchemaVersion, Retained: len(deliveries.Records), Dropped: deliveries.Dropped})
 	r.Retention = readTimelineRetention(j, jerr)
+	lanesLines, lanes := readLaneEvents(dir).lines, timelineLaneText(dir)
 	observations, targetRecords, latestCheckWaits := 0, 0, false
 	for _, rec := range j.Records {
 		at, basis := rec.CheckStartedAt, "check_started_at"
@@ -446,7 +454,11 @@ func readTimeline(dir string, now time.Time, stale time.Duration, limit int, fil
 		if rec.Kind == "retarget" {
 			basis = "retarget_save_observed_at"
 		}
-		entry := timelineEntry{At: at, TimeBasis: basis, Source: incident.FileName, Sequence: rec.Sequence, Freshness: timelineFreshness(at, now, stale), Description: describeIncident(rec), Kinds: timelineKinds(rec), Incident: &rec}
+		entry := timelineEntry{At: at, TimeBasis: basis, Source: incident.FileName, Sequence: rec.Sequence, Freshness: timelineFreshness(at, now, stale), Description: describeIncidentLanes(rec, lanes), Kinds: timelineKinds(rec), Incident: &rec}
+		if rec.Kind == "tick" && rec.Action == "wake" && lanesLines[at.UTC()] {
+			entry.LanesLine = true
+			entry.Description += "; the wake carried the line that no lane is working"
+		}
 		r.Events = append(r.Events, entry)
 		if rec.TargetKeyAfter != "unavailable" {
 			targetRecords++
@@ -508,6 +520,14 @@ func readTimeline(dir string, now time.Time, stale time.Duration, limit int, fil
 			r.Summary.NotificationWarnings++
 		}
 	}
+	switches, serr := state.LoadModelSwitchChanges(dir)
+	if serr != nil || len(switches) > 0 {
+		r.Sources = append(r.Sources, timelineSource{Source: state.ModelSwitchChangesName, Availability: historyAvailability(serr, len(switches)), SchemaVersion: state.ModelSwitchVersion, Retained: len(switches)})
+	}
+	for i, c := range switches {
+		r.Events = append(r.Events, timelineEntry{At: c.At, TimeBasis: "model_switch_recorded_at", Source: state.ModelSwitchChangesName, Sequence: uint64(i + 1), Freshness: timelineFreshness(c.At, now, stale),
+			Description: supervise.ModelSwitchChangeText(c) + "; set for " + timelineTarget(incident.TargetKey(c.Route)) + "; it records what Looptender set, not which model served a turn", Kinds: []string{"model_switch"}, ModelSwitch: &c})
+	}
 	sort.SliceStable(r.Events, func(i, j int) bool {
 		a, b := r.Events[i], r.Events[j]
 		if !a.At.Equal(b.At) {
@@ -554,6 +574,7 @@ func readTimeline(dir string, now time.Time, stale time.Duration, limit int, fil
 		"Latest summary references use retained source sequence order and can refer to events hidden by --limit. Dry-run checks are labelled and excluded from active/send/hold summaries.",
 		"Provider event time, network root cause, installed/running binary identity and delivery receipt remain unavailable. Build labels describe recorded commands only.",
 		"Target keys correlate configured aliases only; they identify no run, chat or provider session. Config changes and reused directories can mix sessions under one key. Delivery records deliberately contain no endpoint or target identity.",
+		"A wake that carried the line that no lane is working is marked from the newest 2 MiB of runs.jsonl; older wakes, and all of them when that file cannot be read, are left unmarked.",
 		"Filters select displayed events only; summaries, sources and layers describe all retained evidence. Control saves and deliveries record no target, so --target hides them. Probe rows cover probes run by a check and, from history schema 13, manual fallback checks.",
 	}
 	if r.Control.State != "enabled" && r.Control.State != "unavailable" {
@@ -673,7 +694,21 @@ func readTimelineControl(dir string) timelineControl {
 	return c
 }
 
-func describeIncident(r incident.Record) string {
+const (
+	timelineLanesStay = "keepgoing does not message children; it retries one only under bb.children.retry_errored, and stops one only for stop --lanes"
+	timelineLanesMove = "keepgoing messages one only when it moves it at a usage limit under lanes: same, retries one only under bb.children.retry_errored, and stops one only for stop --lanes"
+)
+
+func timelineLaneText(dir string) string {
+	if _, err := os.Lstat(filepath.Join(dir, state.LaneMovesName)); err != nil {
+		return timelineLanesStay
+	}
+	return timelineLanesMove
+}
+
+func describeIncident(r incident.Record) string { return describeIncidentLanes(r, timelineLanesStay) }
+
+func describeIncidentLanes(r incident.Record, lanes string) string {
 	if r.Kind == "control" && r.ControlChange != nil && (r.ControlChange.Operation == sessionResetByThread || r.ControlChange.Operation == sessionResetByTerminal) {
 		who := "from a terminal or scheduler (no BB thread identity)"
 		if r.ControlChange.Operation == sessionResetByThread {
@@ -762,7 +797,7 @@ func describeIncident(r incident.Record) string {
 		if o.ChildrenUnverified {
 			count = "at least " + count + " (child discovery was incomplete)"
 		}
-		text += fmt.Sprintf("; %s direct child thread(s) in error (keepgoing does not message children; it retries one only under bb.children.retry_errored, and stops one only for stop --lanes)", count)
+		text += fmt.Sprintf("; %s direct child thread(s) in error (%s)", count, lanes)
 	}
 	text += fmt.Sprintf("; action %s; outcome %s; cause %s; controls %s -> %s", r.Action, r.Outcome, r.Cause, timelineGate(r.ControlBefore), timelineGate(r.ControlAfter))
 	if r.TargetKeyAfter != "unavailable" {

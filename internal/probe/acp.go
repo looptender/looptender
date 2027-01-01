@@ -149,18 +149,22 @@ func probeACPStream(ctx context.Context, r io.Reader, w io.Writer, now time.Time
 		}
 		return acpProbeOutcome{class: decide.ErrUnknown, detail: "acp initialize: error"}
 	}
-	var version int
-	if json.Unmarshal(initReply.result["protocolVersion"], &version) != nil || version != 1 {
-		return acpProbeOutcome{class: decide.ErrUnknown, detail: "acp initialize: unsupported protocolVersion"}
-	}
-	caps, err := acpProbeObject(initReply.result["agentCapabilities"])
-	if err != nil {
+	if _, err := acpProbeObject(initReply.result["agentCapabilities"]); err != nil {
+		var version int
+		if json.Unmarshal(initReply.result["protocolVersion"], &version) != nil || version != 1 {
+			return acpProbeOutcome{class: decide.ErrUnknown, detail: "acp initialize: unsupported protocolVersion"}
+		}
 		return acpProbeOutcome{class: decide.ErrUnknown, detail: "acp initialize: missing agentCapabilities"}
 	}
+	caps, err := acpCapabilitiesFromInitialize(initReply.result)
+	if err != nil || caps.ProtocolVersion != 1 {
+		return acpProbeOutcome{class: decide.ErrUnknown, detail: "acp initialize: unsupported protocolVersion"}
+	}
+	if !caps.Resume && !caps.LoadSession {
+		return acpProbeOutcome{class: decide.ErrUnknown, detail: "acp initialize: no session capability advertised"}
+	}
 
-	_, authCapErr := acpProbeObject(caps["auth"])
-	_, authStatusCapErr := acpProbeObject(caps["authStatus"])
-	if authCapErr == nil || authStatusCapErr == nil {
+	if caps.AuthStatus {
 		authReply, err := acpProbeCall(ctx, reader, w, "keepgoing-auth-status", "auth/status", map[string]any{})
 		if err != nil {
 			return acpProbeOutcome{class: decide.ErrUnknown, detail: "acp auth/status: " + err.Error()}
@@ -179,7 +183,7 @@ func probeACPStream(ctx context.Context, r io.Reader, w io.Writer, now time.Time
 		}
 	}
 
-	if _, err := acpProbeObject(caps["quota"]); err != nil {
+	if !caps.Quota {
 		return acpProbeOutcome{class: decide.ErrUnknown, detail: "acp initialize: quota capability not advertised"}
 	}
 
@@ -210,6 +214,15 @@ type acpProbeReply struct {
 	rpcErr map[string]json.RawMessage
 }
 
+var (
+	errACPWriteFailed     = errors.New("write failed")
+	errACPIncompleteFrame = errors.New("incomplete frame")
+)
+
+type acpUnexpectedMessage string
+
+func (m acpUnexpectedMessage) Error() string { return string(m) }
+
 func acpProbeCall(ctx context.Context, reader *bufio.Reader, w io.Writer, id, method string, params any) (acpProbeReply, error) {
 	frame, err := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
@@ -226,7 +239,7 @@ func acpProbeCall(ctx context.Context, reader *bufio.Reader, w io.Writer, id, me
 	}
 	n, err := w.Write(frame)
 	if err != nil || n != len(frame) {
-		return acpProbeReply{}, errors.New("write failed")
+		return acpProbeReply{}, errACPWriteFailed
 	}
 
 	notifications := 0
@@ -251,18 +264,21 @@ func acpProbeCall(ctx context.Context, reader *bufio.Reader, w io.Writer, id, me
 		_, hasError := fields["error"]
 		_, hasParams := fields["params"]
 		if hasMethod {
-			if hasID || hasResult || hasError {
-				return acpProbeReply{}, errors.New("unexpected request")
-			}
 			var noteMethod string
-			if !acpProbeString(fields, "method", &noteMethod) || noteMethod == "" || !acpProbeNotificationParams(fields["params"]) {
+			wellFormed := acpProbeString(fields, "method", &noteMethod) && noteMethod != "" && acpProbeNotificationParams(fields["params"]) && !hasResult && !hasError
+			switch {
+			case hasID && wellFormed:
+				return acpProbeReply{}, acpUnexpectedMessage("unexpected request")
+			case hasID || hasResult || hasError:
+				return acpProbeReply{}, errors.New("unexpected request")
+			case !wellFormed:
 				return acpProbeReply{}, errors.New("malformed notification")
 			}
 			if noteMethod == "session/update" || noteMethod == "session/request_permission" {
-				return acpProbeReply{}, errors.New("unexpected notification")
+				return acpProbeReply{}, acpUnexpectedMessage("unexpected notification")
 			}
 			if notifications >= acpProbeNotificationLimit {
-				return acpProbeReply{}, errors.New("too many notifications")
+				return acpProbeReply{}, acpUnexpectedMessage("too many notifications")
 			}
 			notifications++
 			continue
@@ -272,7 +288,7 @@ func acpProbeCall(ctx context.Context, reader *bufio.Reader, w io.Writer, id, me
 		}
 		var replyID string
 		if json.Unmarshal(fields["id"], &replyID) != nil || replyID != id {
-			return acpProbeReply{}, errors.New("mismatched id")
+			return acpProbeReply{}, acpUnexpectedMessage("mismatched id")
 		}
 		if hasError {
 			errObj, err := acpProbeObject(fields["error"])
@@ -283,7 +299,7 @@ func acpProbeCall(ctx context.Context, reader *bufio.Reader, w io.Writer, id, me
 		}
 		resObj, err := acpProbeObject(fields["result"])
 		if err != nil {
-			return acpProbeReply{}, errors.New("malformed result")
+			return acpProbeReply{}, acpUnexpectedMessage("malformed result")
 		}
 		return acpProbeReply{result: resObj}, nil
 	}
@@ -308,7 +324,7 @@ func acpProbeReadFrame(ctx context.Context, r *bufio.Reader, limit int) ([]byte,
 			return bytes.TrimSpace(frame), nil
 		}
 		if !errors.Is(err, bufio.ErrBufferFull) {
-			return nil, errors.New("incomplete frame")
+			return nil, errACPIncompleteFrame
 		}
 	}
 }

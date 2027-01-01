@@ -28,7 +28,7 @@ func ProgramMissing(e Entry) bool {
 		return false
 	}
 	_, err := os.Stat(ProgramPath(e))
-	return errors.Is(err, fs.ErrNotExist)
+	return errors.Is(err, fs.ErrNotExist) || codexLauncherLeft(e)
 }
 
 func AttachProgramPresence(v *View, f File) {
@@ -71,6 +71,10 @@ func cardStatus(c Card) Status {
 		if c.Provider == "claude-code" {
 			s.Text = "The selected Claude Code program no longer exists: Claude Code removes old versions when it updates."
 			s.ActionText = "Select the launcher (~/.local/bin/claude) with looptender accounts update, keeping the other fields, then check again; the launcher follows later updates. A review cannot fix this."
+		}
+		if c.Provider == "codex" {
+			s.Text = "The selected Codex program no longer exists, or its launcher now goes somewhere else."
+			s.ActionText = "Select the current codex with looptender accounts update, keeping the other fields, then check again. A review cannot fix this."
 		}
 		return s
 	case review && (supported(c.Provider) || SignInCheckedExternally(c.Provider)):

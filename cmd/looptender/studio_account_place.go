@@ -36,6 +36,7 @@ type studioProviderUse struct {
 	passed       []string
 	paused       []string
 	held         []string
+	refused      []string
 	nearlyFull   bool
 	unknownWhy   string
 }
@@ -220,6 +221,10 @@ func studioNextFromReadings(pu *studioProviderUse, items []studioAccount, rows, 
 		if studioContainsInt(using, i) {
 			continue
 		}
+		if items[i].held {
+			pu.refused = append(pu.refused, items[i].ID)
+			continue
+		}
 		switch studioAccountRoom(items[i], now) {
 		case studioRoomUsedUp:
 			pu.Skipped = append(pu.Skipped, items[i].ID)
@@ -364,6 +369,9 @@ func studioProviderUseText(pu studioProviderUse, items []studioAccount, rowOf ma
 	if len(pu.held) > 0 {
 		after = append(after, "login held "+labels(pu.held))
 	}
+	if len(pu.refused) > 0 {
+		after = append(after, "held "+labels(pu.refused))
+	}
 	next := "Next: "
 	if pu.NextBasis == "order" {
 		next = "Next in order: "
@@ -388,6 +396,9 @@ func studioProviderUseText(pu studioProviderUse, items []studioAccount, rowOf ma
 		}
 		if len(pu.held) > 0 {
 			why = append(why, labels(pu.held)+" login held")
+		}
+		if len(pu.refused) > 0 {
+			why = append(why, labels(pu.refused)+" held")
 		}
 		if len(why) > 0 {
 			return text + next + "none; " + strings.Join(why, ", ") + "."

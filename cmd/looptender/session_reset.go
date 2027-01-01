@@ -33,6 +33,11 @@ type sessionResetReport struct {
 }
 
 func sessionReset(e env, cfg *config.Config, target, note string, asJSON bool) int {
+	caller := os.Getenv("BB_THREAD_ID")
+	if err := checkHoldClearer(cfg, caller); err != nil {
+		e.errf("session reset is a person's step: it is refused from the loop's own supervised session and from the BB thread the loop is supervising; run it from an ordinary terminal or another thread")
+		return exitUsage
+	}
 	l, err := lock.Acquire(cfg.Loop.StateDir)
 	if errors.Is(err, lock.ErrHeld) {
 		e.errf("a check is running; try again in a moment")
@@ -67,26 +72,43 @@ func sessionReset(e env, cfg *config.Config, target, note string, asJSON bool) i
 		}
 		agent = c.Agent
 	}
-	h, ok := runner.New(agent, filepath.Join(cfg.Loop.StateDir, "targets", target))
+	targetDir := filepath.Join(cfg.Loop.StateDir, "targets", target)
+	var resetter interface{ ResetSession() (bool, error) }
+	h, ok := runner.New(agent, targetDir)
 	switch {
-	case agent.Adapter == "cursor":
-		e.errf("session reset is not available for a Grok Build (formerly Cursor) target yet: its runner keeps its own session rule")
-		return exitUsage
+	case agent.Adapter == "antigravity" && agent.Antigravity != nil:
+		resetter = runner.NewAntigravity(runner.AntigravityConfig{}, targetDir)
+	case agent.Adapter == "acp" && agent.ACP != nil:
+		resetter = runner.NewGenericACP(runner.AntigravityConfig{}, targetDir)
+	case agent.Adapter == "cursor" && agent.Cursor.ACP():
+		resetter = runner.NewAntigravity(runner.AntigravityConfig{Profile: runner.ACPProfileGrok}, targetDir)
+	case agent.Adapter == "cursor" && agent.Cursor != nil:
+		resetter = runner.NewCursor(*agent.Cursor, targetDir)
 	case !ok:
 		e.errf("session reset applies to a headless agent that keeps a saved session (claude, codex, or an agent defined in configuration); target %s is %s, whose conversation looptender does not own", target, agent.Adapter)
 		return exitUsage
 	case !h.Spec().Capabilities.ExactResume:
 		e.errf("target %s does not continue a session: every turn already starts a new conversation", target)
 		return exitUsage
+	default:
+		resetter = h
 	}
 	ctl, err := control.Load(cfg.Loop.StateDir)
 	if err != nil {
 		e.errf("session reset: controls unavailable; no session reset")
 		return exitFailed
 	}
-	had, err := h.ResetSession()
+	had, err := resetter.ResetSession()
 	if errors.Is(err, runner.ErrTurnRunning) {
 		e.errf("a turn is running on %s, or its turn state is busy; wait for it to end or stop it, then run this again", target)
+		return exitFailed
+	}
+	if errors.Is(err, runner.ErrAntigravityResetUnconfirmed) {
+		e.errf("the last turn on %s has an unconfirmed start; run looptender session clear-unconfirmed first, then run this again", target)
+		return exitFailed
+	}
+	if errors.Is(err, runner.ErrAntigravityResetHeld) {
+		e.errf("a permission request interrupted the last turn on %s and no check has recorded that hold yet; wait for the next check to record it, then run this again", target)
 		return exitFailed
 	}
 	if err != nil {
@@ -94,7 +116,6 @@ func sessionReset(e env, cfg *config.Config, target, note string, asJSON bool) i
 		return exitFailed
 	}
 
-	caller := os.Getenv("BB_THREAD_ID")
 	report := sessionResetReport{SchemaVersion: 1, Type: "session_reset", Loop: cfg.Loop.Name, Target: target, HadSession: had, By: "terminal", Holds: []string{}}
 	operation := sessionResetByTerminal
 	extra := map[string]any{"hadSession": had, "by": "terminal"}

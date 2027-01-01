@@ -109,7 +109,8 @@ func TestFailedTurnIsRetriedByReferenceNotPromptedAgain(t *testing.T) {
 			t.Fatalf("%+v %+v", st.LastTurnRetry, st.LastPromptSend)
 		}
 		j, err := incident.Load(w.dir)
-		if err != nil || j.Records[0].TurnRetry != "retried" || j.Records[0].Action != "reprompt" || j.Records[2].TurnRetry != "none" || j.Records[2].Action != "await_user" {
+		records := checkRecords(j)
+		if err != nil || records[0].TurnRetry != "retried" || records[0].Action != "reprompt" || records[2].TurnRetry != "none" || records[2].Action != "await_user" {
 			t.Fatalf("%v %+v", err, j.Records)
 		}
 	}

@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 const (
@@ -85,7 +87,7 @@ func (s *Store) Load(id string) (Conversation, error) {
 	if !ValidID(id) {
 		return Conversation{}, ErrNoSuchThread
 	}
-	b, err := os.ReadFile(filepath.Join(s.dir, id+".json"))
+	b, err := snapshot.ReadFile(filepath.Join(s.dir, id+".json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return Conversation{}, ErrNoSuchThread
 	}
@@ -184,7 +186,7 @@ func RouteKey(r Route) string { return r.Account + "|" + r.Model }
 
 func LoadUsage(askDir string) (UsageFile, error) {
 	u := UsageFile{Version: usageVersion, Days: map[string]*DayUsage{}, Limits: map[string]time.Time{}}
-	b, err := os.ReadFile(filepath.Join(askDir, usageName))
+	b, err := snapshot.ReadFile(filepath.Join(askDir, usageName))
 	if errors.Is(err, os.ErrNotExist) {
 		return u, nil
 	}

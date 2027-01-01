@@ -539,7 +539,7 @@ Notes from the same pages, not checked by Looptender:
   `400` for a model name that does not start with `claude`, ignores several
   request fields, and documents `402` for an exhausted balance on its
   [error codes](https://api-docs.deepseek.com/quick_start/error_codes) page.
-  Looptender treats a `400` as `unknown`, which never moves work.
+  Looptender treats a `400` as `unknown`, which never moves work by itself.
 - Ollama also documents its cloud at `https://ollama.com` with
   `ANTHROPIC_AUTH_TOKEN="$OLLAMA_API_KEY"`; that host is not loopback, so a
   route using it is `metered`.

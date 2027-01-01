@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -27,6 +28,12 @@ type stopOption struct {
 const stopCountTimeout = 8 * time.Second
 
 func stopChoicesFor(ctx context.Context, cfg *config.Config, lines []dockText) (*stopChoices, []dockText) {
+	if _, changed := configChanged(cfg); changed {
+		return stopChoicesUnread(cfg, lines)
+	}
+	if targetChanged(cfg) {
+		return nil, replaceStopLines(replaceNextCheck(lines), false, nil)
+	}
 	ctx, cancel := context.WithTimeout(ctx, stopCountTimeout)
 	defer cancel()
 	n := supervise.CountLanes(ctx, cfg, supervise.Options{})
@@ -68,6 +75,56 @@ func stopChoicesFor(ctx context.Context, cfg *config.Config, lines []dockText) (
 			txt("The last choice deletes those messages. What was written in them is not kept anywhere."))
 	}
 	return c, replaceStopLines(lines, true, lanes)
+}
+
+const (
+	stopTurnEnds        = "Its configuration changed. Confirming ends the turn that is running now, from looptender's own records and without using the file. The stop is saved and nothing more is sent."
+	stopTurnEnded       = "Its configuration changed. The stop is saved and nothing more is sent. The turn that was running was ended with its process group, from looptender's own records and without using the file."
+	stopTurnAsked       = "Its configuration changed. The stop is saved and nothing more is sent. The turn that was running was asked to end, from looptender's own records and without using the file, but looptender did not see it end."
+	stopChangedLine     = "Its configuration changed or its record cannot be read, so looptender does not end a running turn from it. The stop is saved and nothing more is sent."
+	stopChangedEndIt    = "To end a running turn, stop it where it runs, for example in BB."
+	stopChangedMove     = "A check carries out the saved stop once your own copy of the file is back, or once you have moved the configuration (looptender status prints the command when it has to be moved) and started the loop from the copy."
+	stopChangedEarlier  = "A supervisor started before the change still has the earlier configuration and may end the turn at its next check."
+	stopChangedLanes    = "Its lanes are not stopped now: they keep running until a check carries out the saved stop, because its configuration changed or its record cannot be read."
+	stopChangedOption   = "Stop It and Its Lanes saves the request for its lanes too, but they keep running until a check carries out the saved stop, because its configuration changed or its record cannot be read."
+	stopChangedNotAsked = "How many of its lanes are running was not asked, for the same reason."
+	stopTargetLine      = "Its configuration names another conversation than the one the loop was moved to, so no check ends a running turn while it does. The stop is saved and nothing more is sent."
+	stopTargetEndIt     = "A turn that is running goes on, and so do its lanes: stop them where they run, for example in BB."
+	targetChangedReason = "target_changed"
+)
+
+var errTargetChanged = errors.New("its configuration names another conversation than the one the loop was moved to, so nothing was stopped")
+
+func stopChoicesUnread(cfg *config.Config, lines []dockText) (*stopChoices, []dockText) {
+	out := make([]dockText, 0, len(lines)+3)
+	for _, l := range lines {
+		if strings.HasPrefix(l.render(time.Time{}), stopNextCheckLine) {
+			if recordedTurnRuns(cfg) {
+				out = append(out, txt(stopTurnEnds), txt(stopChangedMove))
+			} else {
+				out = append(out, txt(stopChangedLine), txt(stopChangedEndIt), txt(stopChangedMove))
+			}
+			continue
+		}
+		out = append(out, l)
+	}
+	if agent := activeAgent(cfg); agent.BB == nil {
+		return nil, out
+	}
+	c := &stopChoices{Options: []stopOption{{Label: "Stop the Conversation"}, {Label: "Stop It and Its Lanes", Lanes: true}}}
+	return c, replaceStopLines(out, false, []dockText{txt(stopChangedOption), txt(stopChangedNotAsked)})
+}
+
+func replaceNextCheck(lines []dockText) []dockText {
+	var out []dockText
+	for _, l := range lines {
+		if strings.HasPrefix(l.render(time.Time{}), stopNextCheckLine) {
+			out = append(out, txt(stopTargetLine), txt(stopTargetEndIt))
+			continue
+		}
+		out = append(out, l)
+	}
+	return out
 }
 
 const (

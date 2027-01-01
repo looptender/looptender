@@ -138,18 +138,53 @@ func TestDoctorSessionpipeFilePrivacy(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix mode bits; Windows reports the DACL check instead")
 	}
-	file := filepath.Join(t.TempDir(), "events.jsonl")
-	for mode, want := range map[os.FileMode]string{0o600: "ok", 0o644: "warning", 0o664: "error", 0o602: "error"} {
+	for _, tc := range []struct {
+		folder, file os.FileMode
+		linked       bool
+		want, text   string
+	}{
+		{0o755, 0o600, false, "ok", "only its owner can read or write it"},
+		{0o700, 0o600, false, "ok", "only its owner can read or write it"},
+		{0o755, 0o644, false, "warning", "Other users can read"},
+		{0o750, 0o644, false, "warning", "Other users can read"},
+		{0o701, 0o644, false, "warning", "Other users can read"},
+		{0o700, 0o644, false, "ok", "its folder is open to its owner only"},
+		{0o700, 0o640, false, "ok", "its folder is open to its owner only"},
+		{0o755, 0o664, false, "error", "Other users can write"},
+		{0o700, 0o664, false, "error", "Other users can write"},
+		{0o700, 0o602, false, "error", "Other users can write"},
+		{0o755, 0o644, true, "warning", "Other users can read"},
+		{0o700, 0o644, true, "ok", "its folder is open to its owner only"},
+	} {
+		folder := filepath.Join(t.TempDir(), "events")
+		if err := os.Mkdir(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(folder, "events.jsonl")
 		if err := os.WriteFile(file, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chmod(file, mode); err != nil {
+		if err := os.Chmod(file, tc.file); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.Chmod(folder, tc.folder); err != nil {
+			t.Fatal(err)
+		}
+		path := file
+		if tc.linked {
+			private := filepath.Join(t.TempDir(), "private")
+			if err := os.Mkdir(private, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			path = filepath.Join(private, "events.jsonl")
+			if err := os.Symlink(file, path); err != nil {
+				t.Fatal(err)
+			}
+		}
 		var r doctorReport
-		doctorSessionpipeFile(&r, "f", file)
-		if len(r.Checks) != 1 || r.Checks[0].Status != want {
-			t.Errorf("mode %o: %+v, want %s", mode, r.Checks, want)
+		doctorSessionpipeFile(&r, "f", path)
+		if len(r.Checks) != 1 || r.Checks[0].Status != tc.want || !strings.Contains(r.Checks[0].Message, tc.text) {
+			t.Errorf("folder %o, file %o, linked %t: %+v, want %s with %q", tc.folder, tc.file, tc.linked, r.Checks, tc.want, tc.text)
 		}
 	}
 }
@@ -445,6 +480,51 @@ func TestSessionpipeWakeHoldRuntimeDisplayParity(t *testing.T) {
 	}
 }
 
+func TestDoctorSessionpipeSessionCheck(t *testing.T) {
+	const id = "8c132906-8c3f-4814-870a-afc3d05e1d2e"
+	now := time.Now().UTC()
+	event := func(typ string, seq int, data string) string {
+		return `{"protocol":1,"id":"01JD0000000000000000000000","type":"` + typ + `","time":"` + now.Format("2006-01-02T15:04:05.000Z") +
+			`","tier":0,"harness":{"name":"claude-code","version":"2.1.0"},"session":{"id":"` + id + `","seq":` + spItoa(seq) +
+			`,"machine":"example-machine"},"privacy":{"rulesets":[],"pii":false},"data":` + data + "}\n"
+	}
+	started, ended := event("session.started", 1, `{"source":"startup"}`), event("session.ended", 2, `{"reason":"other"}`)
+	again, working := event("session.started", 3, `{"source":"resume"}`), event("turn.started", 4, `{"turn_id":"turn-1","submitted_by":"user"}`)
+	for _, c := range []struct {
+		name          string
+		events        string
+		held          bool
+		status, words string
+	}{
+		{"no event yet", "", false, "unavailable", "state is unknown now"},
+		{"started", started, false, "ok", "reads between turns now"},
+		{"working", started + working, false, "ok", "reads working now"},
+		{"ended, not yet held", started + ended, false, "warning", "The next check holds the loop"},
+		{"ended and held", started + ended, true, "warning", "has not started again, and the loop is held"},
+		{"started again while held", started + ended + again, true, "warning", "reads between turns now, but the loop is held for a person"},
+		{"started again after a resume", started + ended + again, false, "ok", "reads between turns now"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, "events.jsonl")
+			if err := os.WriteFile(file, []byte(c.events), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var r doctorReport
+			doctorSessionpipeSession(t.Context(), &r, "agent.primary.session", filepath.Join(dir, "state"), config.Sessionpipe{Session: "claude-code:" + id, EventsFile: file}, c.held)
+			if len(r.Checks) != 1 || r.Checks[0].Status != c.status || !strings.Contains(r.Checks[0].Message, c.words) {
+				t.Fatalf("checks %+v, want one [%s] with %q", r.Checks, c.status, c.words)
+			}
+			if strings.Contains(r.Checks[0].Message+r.Checks[0].Fix, dir) {
+				t.Errorf("the check prints the events file's folder: %+v", r.Checks[0])
+			}
+			if _, err := os.Stat(filepath.Join(dir, "state")); !os.IsNotExist(err) {
+				t.Errorf("the check wrote under the state folder (stat error %v)", err)
+			}
+		})
+	}
+}
+
 func TestSessionpipeWakeAnsweredByACopyShowsUntilAPersonResumes(t *testing.T) {
 	stateDir := t.TempDir()
 	if err := state.Save(stateDir, state.File{}); err != nil {
@@ -483,7 +563,13 @@ func TestSessionpipeWakeAnsweredByACopyShowsUntilAPersonResumes(t *testing.T) {
 			t.Errorf("the reason %q does not say %q", supervise.WakeCopyReason, want)
 		}
 	}
-	if err := resumeEpisode(stateDir, false, now, 2); err != nil {
+	if err := releaseCopyHold(stateDir, func() bool { return false }); err != nil {
+		t.Fatal(err)
+	}
+	if pw := pendingSessionpipeWake(stateDir, "primary", config.Sessionpipe{}, now, time.Hour); pw == nil || !pw.Held {
+		t.Fatalf("a resume that is not a person's released the hold: %+v", pw)
+	}
+	if err := releaseCopyHold(stateDir, func() bool { return true }); err != nil {
 		t.Fatal(err)
 	}
 	if pw := pendingSessionpipeWake(stateDir, "primary", config.Sessionpipe{}, now, time.Hour); pw != nil {

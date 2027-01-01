@@ -39,6 +39,7 @@ const (
 	RefusalOrUnknown       = "refusal_or_unknown"
 	OnFallbackByFailover   = "on_fallback_by_failover"
 	Retargeted             = "retargeted"
+	ModelSwitched          = "model_switched"
 	NotOnStep              = "not_on_step"
 	ResetPassed            = "reset_passed"
 	RunsOutSinceStepUp     = "runs_out_since_step_up"
@@ -58,6 +59,7 @@ const (
 	ProjectedUnder         = "projected_under_down_at"
 	CannotProject          = "cannot_project"
 	NoNamedWindow          = "no_named_window"
+	StepResting            = "step_resting"
 )
 
 var MoveReasons = []string{NearResetUnused, ProjectedOverDownAt, ProjectedIntoReserve, ResetPassed, RunsOutSinceStepUp, IntoReserveSinceStepUp}
@@ -82,6 +84,7 @@ type Input struct {
 	Current          string
 	MovedByFailover  bool
 	Retarget         *Retarget
+	ModelSwitch      bool
 	LastMove         *Move
 	LastStepUp       *Move
 	GaveUp           *Move
@@ -92,6 +95,7 @@ type Input struct {
 	OtherMove        bool
 	TurnEnded        bool
 	RefusalOrUnknown bool
+	Resting          map[string]bool
 }
 
 type Decision struct {
@@ -133,6 +137,8 @@ func Decide(in Input) Decision {
 	case in.Retarget != nil && (in.Retarget.ResetsAt == nil || in.Now.Before(*in.Retarget.ResetsAt)):
 		d.ResetsAt = in.Retarget.ResetsAt
 		return gate(Retargeted)
+	case in.ModelSwitch:
+		return gate(ModelSwitched)
 	case t.StepIndex(in.Current) < 0:
 		return gate(NotOnStep)
 	}
@@ -189,6 +195,8 @@ func Decide(in Input) Decision {
 			d.Reason = AtFloor
 		case tooSoon:
 			d.Reason = TooSoon
+		case in.Resting[t.Steps[cur-1]]:
+			d.Reason = StepResting
 		case overDown:
 			d.Reason, d.Action, d.To = ProjectedOverDownAt, Down, t.Steps[cur-1]
 		default:
@@ -221,6 +229,8 @@ func Decide(in Input) Decision {
 			d.Reason = ReserveReached
 		case tooSoon:
 			d.Reason = TooSoon
+		case in.Resting[t.Ceiling]:
+			d.Reason = StepResting
 		default:
 			d.Reason, d.Action, d.To = NearResetUnused, Up, t.Ceiling
 		}
@@ -398,6 +408,8 @@ func (d Decision) Text(duration func(time.Duration) string) string {
 		return fmt.Sprintf("stay: the loop is on %s because the failover rules moved it there; timing does not move it off", d.Current)
 	case Retargeted:
 		return fmt.Sprintf("stay: a person moved the loop to %s; timing waits until the window resets", d.Current)
+	case ModelSwitched:
+		return fmt.Sprintf("stay: a person set a model for a while on %s; timing waits until that switch ends", d.Current)
 	case NotOnStep:
 		return fmt.Sprintf("stay: the loop is on %s, which is not one of the steps", d.Current)
 	case AtFloor:
@@ -412,6 +424,8 @@ func (d Decision) Text(duration func(time.Duration) string) string {
 		return fmt.Sprintf("stay: the %s allowance resets in %s with %d%% unused, but another named window is at or projected near its limit", d.Window, duration(d.ResetsIn), pct(d.Unused))
 	case TooSoon:
 		return fmt.Sprintf("stay: the last timing move was %s ago, under the %s each step is kept", duration(d.SinceMove), duration(d.MinOnStep))
+	case StepResting:
+		return fmt.Sprintf("stay on %s: the step timing would move to was left at a limit a short time ago", d.Current)
 	case NoReading:
 		return "stay: no usage reading of the first route's account is recorded"
 	case ReadingTooOld:

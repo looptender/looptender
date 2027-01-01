@@ -2,8 +2,10 @@ package main
 
 import (
 	"os"
+	"strings"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/config"
 )
 
 func doctorCursorVersion(r *doctorReport, id, version string) {
@@ -12,6 +14,27 @@ func doctorCursorVersion(r *doctorReport, id, version string) {
 		return
 	}
 	r.add(id, "warning", "CLI version: "+version+". This is not a version keepgoing's Grok Build support was inspected against, so its status and stream formats are unverified.", "Review docs/cursor.md for the inspected versions before unattended use.")
+}
+
+func doctorGrokBinaryVersion(raw []byte) string {
+	line := strings.TrimSpace(string(raw))
+	if !grokVersionPattern.MatchString(line) {
+		return ""
+	}
+	if v := config.CursorTurnVersion(line); v != "" {
+		return v
+	}
+	return strings.Join(strings.Fields(line)[:2], " ")
+}
+
+func doctorCursorGrokBinaryVersion(r *doctorReport, id, version string, listed []string) {
+	freshStart := " A turn this build fails before startup (exit 1, no output) is not followed by a new conversation unless the build is listed in cursor.fresh_start_versions."
+	if !config.ValidCursorTurnVersion(version) {
+		freshStart = " Its version answer reported no build, so no version is recorded with a turn, nothing can be listed in cursor.fresh_start_versions, and a turn it fails before startup (exit 1, no output) is not followed by a new conversation."
+	} else if runner.CursorFreshStartVersion(version, listed) {
+		freshStart = " A turn this build fails before startup (exit 1, no output) may be followed by a new conversation."
+	}
+	r.add(id, "warning", "CLI version: "+version+"."+freshStart+" This executable is the Grok binary, not the agent CLI keepgoing's print-mode Grok Build support was inspected against, so its print-mode stream is unverified and its status command does not exist.", "Review docs/cursor.md: cursor.transport: acp with cli: grok is the transport built for this binary.")
 }
 
 func doctorCursorModels(configured string) string {
@@ -56,7 +79,7 @@ func doctorCursorLogin(r *doctorReport, id string, raw []byte, cmdErr error) {
 	r.add(id, "unavailable", loginUnverified, fix)
 }
 
-const grokACPNotice = "Grok Build (formerly Cursor) runs through ACP (`grok agent --no-leader stdio`) in a separate conversation. Experimental. ACP authenticate is sent only with cursor.authenticate: true, after opening a session reports authentication required. JSON-RPC -32003 is a rate limit only when Grok Build advertises ACP's quota capability or its own retry state in that turn says rate_limited; otherwise it is unknown. A rate limit with no reset time moves to a confirmed fallback, or gets one re-prompt and then holds the loop for a person; a refusal never moves work; every other failure is unknown. Permission requests hold the loop for a person. Quota, reset times and the model catalog are not read."
+const grokACPNotice = "Grok Build (formerly Cursor) runs through ACP (`grok agent --no-leader stdio`) in a separate conversation. Experimental. ACP authenticate is sent only with cursor.authenticate: true, after opening a session reports authentication required. JSON-RPC -32003 is a rate limit only when Grok Build advertises ACP's quota capability or its own retry state in that turn says rate_limited; otherwise it is unknown. A rate limit with no reset time moves to a confirmed fallback, or gets one re-prompt and then holds the loop for a person; a refusal never moves work; every other failure is unknown. Permission requests and questions sent as ACP forms hold the loop for a person; a question asked only in message text cannot be distinguished from a returned turn. Quota, reset times and the model catalog are not read."
 
 func doctorGrokACPLogin(r *doctorReport, id string, env map[string]string, optIn bool) {
 	const fix = "Sign in with Grok Build's own login command for this GROK_HOME; doctor never signs in or reads the credential."

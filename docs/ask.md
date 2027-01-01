@@ -33,8 +33,8 @@ A question runs one headless turn of the provider's own CLI on the chosen
 account.
 
 Ask finds that CLI the way usage reads do: the account's selected program,
-or the Claude Code launcher (`~/.local/bin/claude`) when the selected version
-was removed by an update. When neither can be used, it looks for the program
+or, when the selected version was removed by an update, the one its Claude Code
+launcher or standalone Codex now uses. When neither can be used, it looks for the program
 on Studio's `PATH`, then in `~/.local/bin`, `~/.claude/local`,
 `/opt/homebrew/bin` and `/usr/local/bin`; the menu app and a panel started
 from it run with only the system folders on `PATH`. A program is used only
@@ -56,11 +56,18 @@ The turn gets exactly one tool server, Ask's own, and nothing else:
 | `snapshot` | Studio's snapshot | `snapshot` |
 | `loop` | one loop from the snapshot | `snapshot` |
 | `lanes` | a loop's lanes from the snapshot (BB lanes by count and state; Looptender lanes when the snapshot carries them) | `snapshot` |
+| `limits_plan` | `api/v2/limits/plan`, coordinators with something to fix first; one loop by name | `limits plan` |
 | `memory_index` | `api/v2/memory/index` | `MEMORY.md` |
 | `cortex_recall` | `api/v2/memory/recall` | `cortex recall` |
 | `cortex_due` | `api/v2/memory/due` | `cortex due` |
 | `decisions` | `api/v2/memory/decisions` | `decisions` |
 | `record` | `api/v2/memory/record/<id>` | `record <id>` |
+
+Ask "what are our fallbacks?" and it answers from
+[`limits_plan`](fallbacks.md#see-what-happens-when-a-limit-hits), the same
+record the command prints and Studio shows. Ask for a coordinator that is off,
+completed or archived by name and it says so. It is told to add that this is
+what is known now, and that the check at the limit decides.
 
 `memory_index` also carries the `MEMORY.md` line that links to the shared
 owner rules, as `sharedRules` (`{title, line}`), and `record` marks a record
@@ -109,6 +116,85 @@ Ask's own routes and caps) are dropped before the answer is stored or returned.
 On Windows, Studio refuses these changes, so an answer there never carries a
 proposal.
 
+## Setting fallbacks by asking
+
+Say it in your own words, for example "if our active coordinators hit the
+limit on Fable 5.2 go to Opus 5.6 med, then Codex 6.3 Astra med, lanes too".
+The answer names every coordinator, ticks the ones you meant, shows the steps
+in order and offers one **Review**. Ask saves nothing: Review is the same
+[review](fallbacks.md#set-the-whole-list-at-once) as everywhere else, and you confirm it.
+
+The model only copies your words into a small form. Looptender does the rest:
+
+- **Never guessed: the model and the permission.** A model's name and version
+  must be something you typed in this conversation, a choice Looptender offered,
+  or part of the last form. Otherwise the answer asks one question with the real
+  choices. A permission is never taken from an answer at all. Text from a loop's
+  title, a memory record or a report cannot name a model.
+- **Shown as a guess: the rest.** When your words leave open which coordinators,
+  what to do with the list, which step an effort is for, or what happens to
+  lanes, the answer shows what it understood, says that it is a guess, and you
+  change it in the ticks, in the review or with another question. The same goes
+  for an answer that does not match your words: another order, a model or a
+  coordinator you named that is missing, "last" shown as first, or lanes left
+  alone when you named them. One sentence says what to check. Only when no
+  guess makes sense, such as taking a model out that you never said to take out,
+  or a step on a model you said "not" or "don't" about, does it ask. An effort
+  you did not say is left out, and the answer says so. Only this question and the last answer count here, not older
+  questions. One slip in an effort ("meduim") is put right and shown.
+- **A question stays a question.** "What happens when Example API hits a limit?"
+  is answered from the [limits plan](fallbacks.md#set-the-whole-list-at-once).
+  The answer says that nothing was set up, with one wording that sets fallbacks.
+- **When it cannot be used.** A request without a model is answered with the part
+  that was missing and one wording that works.
+- **The whole list, or one change.** "Go to Opus, then Codex" is a new list, and
+  the answer names every step that goes. "Add Haiku as the last step", "use
+  Sonnet before Codex" and "take Codex out" change the list each coordinator has
+  now; its other steps stay as they are, and the answer shows the list each one
+  ends up with.
+- **Which coordinators.** "Active" ticks those that are working, idle or
+  waiting for a limit. Held, paused, stopped and unknown ones are listed and
+  not ticked, and the reason is next to them. A session Looptender only
+  watches cannot be ticked. "All coordinators" means the
+  same. "All", "all loops" or "everything" also ticks loops that are not
+  coordinators; those are always listed under their own heading. When you say
+  no word for which ones, the active ones are ticked and marked as a guess; when
+  you name one, only that one is ticked. "New coordinators", "any coordinator I
+  start from here on" and "the ones I create next" mean the default list. The
+  answer says so and names who is on it already, because they change too.
+- **Which model.** A name counts when exactly one model here has every word
+  and number you typed, also those right beside the name: "6.3 Astra" is never
+  taken for 6.2. When several or none fit, the answer asks, with the
+  real choices. "Astra (6.3)" and "Astra version 6.3" count as 6.3 too. It also
+  asks about an effort the model does not list.
+- **Already there.** A coordinator that runs a step now keeps it: "Already on
+  Opus 5.6, so next is Codex."
+- **Nothing to change.** When every ticked coordinator already has these steps in
+  this order, the answer is "This is already the order.", with nothing to save.
+  When only some do, it says so next to them.
+- **Follow-ups.** "Leave Example API out" or "high on lanes" changes the last
+  form. Every answer that changes it is checked again. When your words name no
+  coordinator, such as "make it high", the ticks stay as they were; "everyone"
+  ticks everyone. Ticks you changed in the
+  last answer stay as you left them, also when you leave one more out or ask a
+  larger model; a request about other named coordinators starts afresh.
+
+It works without BB. Codex lists its own models. Claude Code does not, so
+Claude names are matched against models used on this device and the ones Ask
+offers, and the answer says that Check now will tell whether one works.
+
+A step's permission, its account and switching early are chosen in Studio's
+fallbacks editor. A step that stays keeps its permission. A new one gets the
+permission the coordinator has now, but never more than the list it replaces
+allowed; the same goes for its lanes, and the review says when it is lower. When
+a new step needs a permission chosen, the coordinator's row says so and points to
+the editor. The answer says for each step what happens to lanes, in the same words as
+the [limits plan](fallbacks.md#set-the-whole-list-at-once).
+
+In a terminal, use
+[`looptender limits set`](fallbacks.md#set-the-whole-list-at-once). On Windows an answer cannot carry this
+form, so use the command.
+
 ## Caps
 
 | Cap | Default | When reached |
@@ -139,9 +225,11 @@ nothing to the provider and does not move to the next route.
   tools read go to the provider of the route that answers, as any agent turn
   does, with `--no-session-persistence` so the provider keeps no session. A
   follow-up in the same conversation also sends up to six of its earlier
-  answered questions with their answers, each answer cut to 1,500 bytes;
-  nothing else leaves the device. Ask's snapshot tools read Studio's snapshot
-  with identifiers withheld (so lane titles, native lane route names and the
+  answered questions with their answers, each answer cut to 1,500 bytes, and
+  the last [fallbacks form](#setting-fallbacks-by-asking) with the choices
+  offered for it;
+  nothing else leaves the device. Ask's snapshot tools and `limits_plan` read
+  Studio's documents with identifiers withheld (so lane titles, native lane route names and the
   routes of a person's move are not sent to Ask; a move shows only whether one
   is waiting and its outcome as a fixed sentence; from v0.6.0, a loop's
   [history and wake](studio-api.md#snapshot) and the lane disk total are in it,

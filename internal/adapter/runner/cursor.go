@@ -244,6 +244,36 @@ var publishCursorVersion = func(path string, b []byte) error {
 	return snapshot.WriteFileAtomic(path, b, 0o600, false)
 }
 
+var errCursorResetIncomplete = errors.New("cursor: a session reset on this target did not finish, so its saved conversation is still there; run looptender session reset again")
+
+func (c *Cursor) resetOwned() (bool, error) {
+	st, err := c.dir.statusWithOutputLimit(c.spec.MaxOutput)
+	if err != nil {
+		return false, err
+	}
+	if err := c.dir.sameGeneration(st); err != nil {
+		return false, ErrTurnRunning
+	}
+	if st.Phase == Running {
+		return false, ErrTurnRunning
+	}
+	return c.dir.resetSession(st)
+}
+
+func (c *Cursor) sessionReset(st Status) (bool, error) {
+	if st.Phase == NeverRun || st.Phase == Running {
+		return false, nil
+	}
+	reset, err := c.dir.sessionWasReset(st.Record)
+	if err != nil || !reset {
+		return false, err
+	}
+	if _, err := os.Lstat(c.dir.path("session")); !errors.Is(err, os.ErrNotExist) {
+		return false, errCursorResetIncomplete
+	}
+	return true, nil
+}
+
 func (c *Cursor) Observe(ctx context.Context) (decide.Observation, error) {
 	c.setTurnEndedAt(time.Time{})
 	return c.observeCoordinated(ctx)
@@ -269,8 +299,14 @@ func (c *Cursor) observeOwned(ctx context.Context) (decide.Observation, error) {
 	if err := c.dir.sameGeneration(st); err != nil {
 		return decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown, Evidence: detail}, err
 	}
-	if _, err := c.remember(r); err != nil {
+	reset, err := c.sessionReset(st)
+	if err != nil {
 		return decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown, Evidence: detail}, err
+	}
+	if !reset {
+		if _, err := c.remember(r); err != nil {
+			return decide.Observation{State: decide.Unknown, ErrorClass: decide.ErrUnknown, Evidence: detail}, err
+		}
 	}
 	if st.Phase == Finished && st.ExitCodeKnown && !st.Incomplete && !st.Record.Abandoned && !st.Record.StartedAt.IsZero() {
 		if at, ok := c.dir.FinishedAt(); ok && !at.IsZero() {
@@ -314,12 +350,21 @@ func (c *Cursor) sendOwned(ctx context.Context, prompt string, mode adapter.Mode
 	if err := c.dir.sameGeneration(st); err != nil {
 		return notSpawned{err}
 	}
-	session, err := c.remember(r)
+	reset, err := c.sessionReset(st)
+	if errors.Is(err, errCursorResetIncomplete) {
+		return adapter.ErrNotStarted{Reason: err.Error()}
+	}
 	if err != nil {
 		return err
 	}
-	if err := admitSendIdentity(&c.spec, st, sendIdentity{session: session}); err != nil {
-		return err
+	session := ""
+	if !reset {
+		if session, err = c.remember(r); err != nil {
+			return err
+		}
+		if err := admitSendIdentity(&c.spec, st, sendIdentity{session: session}); err != nil {
+			return err
+		}
 	}
 	version := c.version(ctx)
 	c.operationPoint("version", st)
@@ -351,18 +396,35 @@ func (c *Cursor) turnVersion() string {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 128 {
 		return ""
 	}
-	b, err := os.ReadFile(c.dir.path(cursorTurnVersionName))
+	b, err := snapshot.ReadFile(c.dir.path(cursorTurnVersionName))
 	if err != nil {
 		return ""
 	}
 	v := strings.TrimSuffix(string(b), "\n")
-	if !config.CursorVersionPattern.MatchString(v) {
+	if !config.ValidCursorTurnVersion(v) {
 		return ""
 	}
 	return v
 }
 
 var CursorInspectedVersions = map[string]bool{"2026.09.18-9a7762b": true}
+
+var cursorStartOrderObserved = map[string]bool{"grok 1.0.116 (d45bc0d81417)": true}
+
+func CursorFreshStartVersion(version string, listed []string) bool {
+	if version == "" {
+		return false
+	}
+	if CursorInspectedVersions[version] || cursorStartOrderObserved[version] {
+		return true
+	}
+	for _, v := range listed {
+		if v == version {
+			return true
+		}
+	}
+	return false
+}
 
 var errCursorNoSession = errors.New("cursor: previous turn has no verified session identity; refusing to start a new conversation")
 
@@ -376,14 +438,8 @@ func (c *Cursor) freshStartAllowed(st Status) error {
 	if info, err := os.Lstat(c.dir.path("stdout")); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
 		return errCursorNoSession
 	}
-	version := c.turnVersion()
-	if CursorInspectedVersions[version] {
+	if CursorFreshStartVersion(c.turnVersion(), c.cfg.FreshStartVersions) {
 		return nil
-	}
-	for _, v := range c.cfg.FreshStartVersions {
-		if version != "" && v == version {
-			return nil
-		}
 	}
 	return errors.New("cursor: the previous turn exited with an error before writing any output, but the CLI version that ran it was not recorded or is not a version whose start order has been verified, so a new conversation is refused; see docs/cursor.md before listing the version in cursor.fresh_start_versions")
 }
@@ -401,11 +457,7 @@ func (c *Cursor) version(ctx context.Context) string {
 	if err := cmd.Run(); err != nil || out.over {
 		return ""
 	}
-	v := strings.TrimSpace(out.buf.String())
-	if !config.CursorVersionPattern.MatchString(v) {
-		return ""
-	}
-	return v
+	return config.CursorTurnVersion(strings.TrimSpace(out.buf.String()))
 }
 
 func (c *Cursor) setTurnEndedAt(at time.Time) {

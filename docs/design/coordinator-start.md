@@ -3,8 +3,9 @@
 Status: **decided by the owner on 2026-12-15**: "As recommended" for questions
 2 to 6 and 8, then "agree everything" for questions 1 and 7. All eight are
 answered as recommended. Slice 1 is built and carried the AGENTS.md wording
-from section 5. Slice 2, a section per project, is built in the plugin; the
-other slices are not.
+from section 5. Slice 2, a section per project, is built in the plugin. Of
+slice 6, the title is built; placing the thread in the old thread's section is
+not. The other slices are not.
 
 In short:
 
@@ -47,7 +48,7 @@ The form has a free-text **Loop name** field (`setup-panel.tsx:701`).
 | First value | `bb-` and the thread ID, until the thread is read | `setup-panel.tsx:70`, `setup-contract.ts:230` |
 | Then | BB's own thread title, such as "Set up the notes repository" | `setup-panel.tsx:121`, `setup-contract.ts:244` |
 | When continuing a loop | The thread's title, unless it starts with "Continue from"; then the earlier loop's name | `setup-contract.ts:250` |
-| Loop ID | Made from whatever is in the name field. A trailing model or provider word is dropped. A taken ID gets a number (before v0.7.0: the provider, then a number) | `setup-contract.ts:261`, `:313`, `:334` |
+| Loop ID | Made from whatever is in the name field. A trailing model or provider word is dropped. A taken ID gets a number (before plugin v0.8.0: the provider, then a number) | `setup-contract.ts:261`, `:313`, `:334` |
 | Checks | Printable, at most 80 characters, and an ID can be made from it | `setup-panel.tsx:159` |
 | Thread title | Not changed for a new loop. Only the **Continue existing** checklist can rename the thread | `setup-controller.ts:346`, `handoff-workflow-controller.ts:254` |
 
@@ -61,14 +62,14 @@ becomes the permanent ID `example-nots-coordinator`.
 | Way | Thread title | Loop name | Loop ID | Where the thread lands |
 | --- | --- | --- | --- | --- |
 | **Add to Looptender**, new loop | Unchanged | Typed, or BB's title | From the name, or typed in Options | Moved to the "Looptender" section once the setup is saved (`server.ts:828`) |
-| **Continue existing**, **Continue here** | Optional rename step | Inherited, or the thread's title | Earlier ID without a trailing provider, plus a number (before v0.7.0: plus the provider, then a number) (`setup-contract.ts:361`) | As above |
+| **Continue existing**, **Continue here** | Optional rename step | Inherited, or the thread's title | Earlier ID without a trailing provider, plus a number (before plugin v0.8.0: plus the provider, then a number) (`setup-contract.ts:361`) | As above |
 | **New thread** screen switch | BB's title, made from the first message | Follows the BB title | Folder name plus 4 random characters (`new-thread-contract.ts:65`) | As above |
 | The agent's add tool | Unchanged | Follows the BB title | The agent's choice, or folder plus 4 characters (`agent-add.ts:60`) | As above |
 | Approved handoff, in the panel or Studio | Optional rename step afterwards | From the request, else inherited (`panel_handoff_approvals.go:656`) | From the request | **Not placed.** Only the plugin's own create step places a thread |
 | `looptender init` | Unchanged | `--display-name`, else the BB title at the first check, else the ID (`init.go:112`) | Typed; the folder name is offered (`init_short.go:231`) | Not placed |
 | `init --succeeds` | Unchanged | The earlier loop's name (`succession.go:105`) | Typed | Not placed |
 | Attach, or move supervision here | Unchanged | The loop keeps its own | Unchanged | Not placed |
-| A handoff or Studio move that creates a thread | `From “<old title>” · keepgoing: <loop> (continued, <token>)` (`internal/supervise/newthread.go:39`, `internal/adapter/bb/titles.go:46`) | Unchanged | Unchanged | BB's default, outside every section: `bb thread spawn` is given no `--section` (`internal/adapter/bb/spawn.go:171`) |
+| A handoff or Studio move that creates a thread (before the title of slice 6) | `From “<old title>” · keepgoing: <loop> (continued, <token>)` (`internal/supervise/newthread.go:39`, `internal/adapter/bb/titles.go:46`) | Unchanged | Unchanged | BB's default, outside every section: `bb thread spawn` is given no `--section` (`internal/adapter/bb/spawn.go:171`) |
 | By hand, pasting `start --background -c …` | Unchanged | Whatever `init` was given | Whatever `init` was given | Not placed, also after **Attach** |
 
 What is checked is the same everywhere: an ID is 1 to 64 lowercase letters,
@@ -157,8 +158,8 @@ claim there are none. `init` still refuses a taken ID.
 
 **Why the ID has no provider.** A loop can move to another provider and its ID
 cannot change. An ID ending in `-codex` would be wrong after the first move.
-Until v0.7.0 the plugin added the provider to a successor's ID and to a new ID
-that was taken. From v0.7.0 no new ID holds a provider or a model: a taken ID
+Until v0.8.0 the plugin added the provider to a successor's ID and to a new ID
+that was taken. From plugin v0.8.0 no new ID holds a provider or a model: a taken ID
 gets a number, a successor whose earlier ID does not follow the rule gets
 `project-coordinator` again, and a provider's name stays only where it is part
 of the project's own name. IDs that exist are not changed.
@@ -421,8 +422,9 @@ Quoted from AGENTS.md, with what each means here.
   [quoted wording](studio-new-coordinator.md#the-proposal) is unchanged here and
   still shown to the owner before it is applied.
 - "It never creates a conversation otherwise, and never stops, archives,
-  re-parents or messages the conversation it leaves." Looptender
-  itself still does none of these. In the plugin, a person can already tick
+  re-parents or messages the conversation it leaves", with one exception since
+  2026-12-31: BB's own queued retry, before a move at a usage limit. Looptender
+  itself still does nothing else of this. In the plugin, a person can already tick
   **Continue existing**'s steps that rename the earlier thread "(retired)" or
   archive it; that stays, and the list of existing names adds another tick.
   AGENTS.md does not mention titles or sections; the plugin's README does, and

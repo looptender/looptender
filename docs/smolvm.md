@@ -2,7 +2,7 @@
 
 Let an agent work inside its own virtual machine while Looptender, on your computer, keeps it going. Looptender wakes the agent when it is idle, leaves it alone while it works or the machine is paused, and holds for you when the machine is stopped or gone.
 
-[smolvm](https://github.com/smol-machines/smolvm) runs small Linux virtual machines. Nothing of Looptender goes inside: three short scripts connect the two through the [process adapter](configuration.md#process). There is no smolvm adapter, and Looptender never creates, starts, pauses or deletes a machine.
+[smolvm](https://github.com/smol-machines/smolvm) runs small Linux virtual machines. Nothing of Looptender goes inside: three short scripts connect the two through the [process adapter](configuration.md#process). There is no smolvm adapter, and Looptender never creates, starts, pauses or deletes a machine. To put Looptender in the machine as well, see [Run Looptender inside a smolvm machine](smolvm-inside.md).
 
 **What has been tried.** The published scripts passed one run in a real machine on one Mac on December 23, 2026, with a stand-in for Claude Code and no key. An earlier version of the scripts was tested the same day, partly with the real Claude Code. On December 24 a Claude subscription worked in a machine without Looptender, and the scripts ran the real Claude Code against a stand-in for its API. Later that day one loop ran the real Claude Code on a subscription for about seven and a half hours, through a 90 minute pause, with full permission in the machine: [one run](#a-real-agent-overnight), with two steps you take yourself, the [sign-in token](#use-a-claude-subscription) and the [permission choice](#run-without-permission-prompts). [What was tested](#what-was-tested) lists them all.
 
@@ -153,10 +153,11 @@ Any value other than `yes` leaves it off. When on, `turn.sh` starts Claude Code 
 | --- | --- | --- |
 | A turn is running | `active` | Waits |
 | The last turn finished | `idle` | Wakes the agent, within your limits |
+| The last turn ended and `/work/project/FINISHED` exists | `idle` with `awaitingInput: true` | Waits for you |
 | The last turn failed | `error`, class `unknown` | Prompts again, then holds, by your [error rules](configuration.md#errors) |
 | The machine is paused | `pending` | Waits. Work continues after you resume it. |
-| The machine is stopped, was killed or was deleted | `idle` with `gone: true` | Holds for you at once |
-| The machine restarted in the middle of a turn | `idle` with `gone: true` | Holds for you at once |
+| The machine is stopped, was killed or was deleted | `idle` with `gone: true` | Holds for you at its next check |
+| The machine restarted in the middle of a turn | `idle` with `gone: true` | Holds for you at its next check |
 | The machine cannot be reached | nothing, exit 1 | Sends nothing and counts a failed check |
 
 **Why the script compares boot ids.** Files survive a stop and start. The agent does not. `send.sh` saves the machine's boot id with each turn, and `status.sh` compares it with the current one. Without that, a file left from before the restart would make a dead agent look busy.
@@ -179,6 +180,16 @@ cannot_read() {
 ```
 
 This is safe but silent on those versions. Looptender does nothing, counts nothing and sends no notice, however long the machine is out of reach. Check on the loop yourself.
+
+## Leave it working alone
+
+On January 1, 2027, a real agent [worked alone in a machine](whole-computer.md#a-real-agent-on-that-desktop) until its project was done. Three things made that work well:
+
+- **Give the work parts and a clear end.** A file in the project listed the parts. The prompt said: do the next open part, check it, tick it off, commit, end the turn.
+- **Let the agent say that it is finished.** Otherwise Looptender goes on waking a finished agent until `max_sends` is used up. Tell the agent in the prompt to create `/work/project/FINISHED` when everything is done. `status.sh` then reports that the agent waits for a person. Looptender sends nothing more, and a loop with a [`report`](configuration.md#report-yield-daemon) section tells you once. **The agent writes this file, so it is the agent's word.** Nothing checks that the work is really done. To go on, delete the file.
+- **Do not wait long between turns.** From v0.7.0, Looptender runs `status.sh` every 30 seconds while a turn may be running, and checks soon after it ends ([how](operations.md#early-checks-at-a-turns-end)). On v0.6.0 it sees the end at its next check, every 5 minutes by default; `daemon: {interval: 1m}` shortens that. In that run, on the older behaviour, the agent waited 24 minutes of 34. A second run with a check every minute waited 75 seconds in 24 minutes. The 30-second reads were tried with stand-ins only.
+
+Set `max_sends`, and a spending cap for each turn with `--max-budget-usd` in `turn.sh`. **Claude Code's reported cost adds up when a conversation is resumed:** each turn's figure includes the turns before it, so do not add them together.
 
 ## Pause, resume and restart
 
@@ -225,7 +236,7 @@ Option names were checked against smolvm v1.45.0: [credential substitution](http
 
 ## What was tested
 
-All runs but [one reported separately](#a-test-reported-separately) were on one Mac with Apple silicon, with one machine at a time. The first two were on December 23, 2026, and the rest on December 24. A separate check ran Looptender itself inside a machine, as a [systemd user service](services.md#linux-systemd-user-services).
+All runs but [one reported separately](#a-test-reported-separately) were on one Mac with Apple silicon, with one machine at a time. The first two were on December 23, 2026, and the rest on December 24. A separate check ran Looptender itself inside a machine, as a [systemd user service](services.md#linux-systemd-user-services); that setup now has [its own page](smolvm-inside.md).
 
 ### The published scripts
 

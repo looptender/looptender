@@ -183,6 +183,10 @@ test("keepgoing's refusal to start is shown with the other loop's name and is no
   f.d.command = async (bin, record, op) => op === "start" ? { code: 1, data: null } : command(bin, record, op);
   const plain = await f.controller.call({ action: "start", threadId: "thr_example" });
   assert.equal(plain.refused, undefined); assert.match(plain.message, /Start could not be confirmed/);
+  const message = "service install refused, nothing changed: PATH entry \"tools/bin\" is not an absolute path.";
+  f.d.command = async (bin, record, op) => op === "start" ? { code: 1, data: { schemaVersion: 1, outcome: "refused", reason: "service_path", message } } : command(bin, record, op);
+  const path = await f.controller.call({ action: "start", threadId: "thr_example" });
+  assert.equal(path.ok, false); assert.equal(path.started, false); assert.equal(path.serviceRefused, true); assert.equal(path.message, message);
 });
 
 test("start gets --json only when the preview it was created from advertised it, with the same binary", async () => {

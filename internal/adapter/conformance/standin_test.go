@@ -43,7 +43,9 @@ func TestMain(m *testing.M) {
 	if part := os.Getenv(envPart); part != "" {
 		os.Exit(standIn(part, os.Getenv(envDir), os.Args[1:]))
 	}
-	testhome.Main(m)
+	guard := testhome.Isolate()
+	runner.SetLoopTurnDirForTest(guard.DefaultHome(), guard.Shared("running-turns"))
+	os.Exit(guard.Finish(m.Run()))
 }
 
 func situationOf(dir string) Situation {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,11 @@ const (
 	antigravityACPConfigLimit      = 64
 	antigravityACPQuotaUpdateLimit = 256
 	acpIgnoredNotificationLimit    = 256
+	acpCustomRequestLimit          = 16
+	acpMethodNotFoundCode          = -32601
+	acpUnknownUpdateLimit          = 16384
+	acpUnknownKindNameLimit        = 16
+	acpUnknownKindNameBytes        = 32
 	acpSessionNotFoundCode         = -32002
 )
 
@@ -30,42 +36,71 @@ type AntigravityACPSettings struct {
 }
 
 type AntigravityACPOutcome struct {
-	SessionID       string
-	NeedsUser       bool
-	TurnReturned    bool
-	Failed          bool
-	Refused         bool
-	Model           string
-	ModelBlocked    bool
-	PromptError     bool
-	ErrorCode       int
-	QuotaExceeded   bool
-	QuotaResetsAt   time.Time
-	AuthRequired    bool
-	SessionNotFound bool
+	SessionID                  string
+	NeedsUser                  bool
+	TurnReturned               bool
+	Failed                     bool
+	Refused                    bool
+	Model                      string
+	ModelBlocked               bool
+	PromptError                bool
+	ErrorCode                  int
+	QuotaExceeded              bool
+	QuotaResetsAt              time.Time
+	AuthRequired               bool
+	SessionNotFound            bool
+	NoSessionCapability        bool
+	UnsupportedProtocolVersion bool
+	UnknownKinds               []string
+	UnnamedKinds               bool
+	Unopenable                 bool
 }
 
 type AntigravityACPGate struct {
-	phase        string
-	saved        string
-	out          AntigravityACPOutcome
-	readyUpdates int
-	cancelFrames int
-	permissions  map[string]bool
-	pending      [][2]string
-	model        string
-	wantModel    string
-	quota        bool
-	quotaUpdates int
-	ignored      int
-	generic      bool
+	phase              string
+	saved              string
+	out                AntigravityACPOutcome
+	readyUpdates       int
+	cancelFrames       int
+	permissions        map[string]bool
+	pending            [][2]string
+	model              string
+	wantModel          string
+	quota              bool
+	quotaUpdates       int
+	ignored            int
+	customRequests     int
+	customReplyPending bool
+	generic            bool
+	loadOnly           bool
+	confirmLost        bool
+	cwd                string
+	canLoad            bool
+	loadFrames         int
+	questions          bool
+	genericWants       []acpGenericWant
+	unknown            int
 }
 
 func NewGenericACPGate(saved string) (*AntigravityACPGate, error) {
+	return NewGenericACPGateWith(saved, GenericACPSettings{})
+}
+
+func NewGenericACPGateWith(saved string, want GenericACPSettings) (*AntigravityACPGate, error) {
 	if saved != "" && !acpIdentifier(saved) {
 		return nil, errors.New("acp: invalid saved session identity")
 	}
-	return &AntigravityACPGate{phase: "new", saved: saved, permissions: map[string]bool{}, generic: true}, nil
+	if !want.check() {
+		return nil, errors.New("acp: invalid model or effort setting")
+	}
+	g := &AntigravityACPGate{phase: "new", saved: saved, permissions: map[string]bool{}, generic: true, questions: true}
+	if want.Model != "" {
+		g.genericWants = append(g.genericWants, acpGenericWant{category: "model", value: want.Model})
+	}
+	if want.Effort != "" {
+		g.genericWants = append(g.genericWants, acpGenericWant{category: "thought_level", value: want.Effort})
+	}
+	return g, nil
 }
 
 func NewAntigravityACPGate(saved string) (*AntigravityACPGate, error) {
@@ -118,8 +153,12 @@ func (g *AntigravityACPGate) Initialize() ([]byte, error) {
 	if g.phase != "new" {
 		return nil, g.fail()
 	}
+	capabilities := map[string]any{}
+	if g.questions {
+		capabilities["elicitation"] = map[string]any{"form": map[string]any{}}
+	}
 	b, err := acpRequest("keepgoing-init", "initialize", map[string]any{
-		"protocolVersion": 1, "clientCapabilities": map[string]any{},
+		"protocolVersion": 1, "clientCapabilities": capabilities,
 		"clientInfo": map[string]string{"name": "keepgoing", "version": "unreleased"},
 	})
 	if err != nil {
@@ -133,15 +172,16 @@ func (g *AntigravityACPGate) OpenSession(cwd string) ([]byte, error) {
 	if g.phase != "initialized" {
 		return nil, g.fail()
 	}
-	b, err := acpOpenSessionFrame(g.saved, cwd)
+	b, err := acpOpenSessionFrame(g.saved, cwd, g.loadOnly)
 	if err != nil {
 		return nil, g.fail()
 	}
+	g.cwd = cwd
 	g.phase = "opening"
 	return b, nil
 }
 
-func acpOpenSessionFrame(saved, cwd string) ([]byte, error) {
+func acpOpenSessionFrame(saved, cwd string, load bool) ([]byte, error) {
 	if len(cwd) > antigravityACPFrameLimit || !filepath.IsAbs(cwd) || !utf8.ValidString(cwd) || strings.ContainsRune(cwd, 0) {
 		return nil, errors.New("acp: invalid working directory")
 	}
@@ -149,9 +189,24 @@ func acpOpenSessionFrame(saved, cwd string) ([]byte, error) {
 	params := map[string]any{"cwd": cwd, "mcpServers": []any{}}
 	if saved != "" {
 		method = "session/resume"
+		if load {
+			method = "session/load"
+		}
 		params["sessionId"] = saved
 	}
 	return acpRequest("keepgoing-open", method, params)
+}
+
+func (g *AntigravityACPGate) ConfirmLost() ([]byte, error) {
+	if g.phase != "resume-failed" {
+		return nil, g.fail()
+	}
+	b, err := acpRequest("keepgoing-load", "session/load", map[string]any{"sessionId": g.saved, "cwd": g.cwd, "mcpServers": []any{}})
+	if err != nil {
+		return nil, g.fail()
+	}
+	g.phase = "confirming"
+	return b, nil
 }
 
 func (g *AntigravityACPGate) Configure() ([]byte, error) {
@@ -302,6 +357,9 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		if !hasID && !acpHandledMethod(name) {
 			return nil, g.ignoreNotification(fields["params"])
 		}
+		if hasID && strings.HasPrefix(name, "_") {
+			return g.refuseCustomRequest(id)
+		}
 		if !params {
 			return nil, g.fail()
 		}
@@ -317,7 +375,7 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 	if json.Unmarshal(id, &request) != nil {
 		return nil, g.fail()
 	}
-	want := map[string]string{"initializing": "keepgoing-init", "opening": "keepgoing-open", "setting": "keepgoing-config", "prompting": "keepgoing-prompt", "cancelling": "keepgoing-prompt"}[g.phase]
+	want := map[string]string{"initializing": "keepgoing-init", "opening": "keepgoing-open", "confirming": "keepgoing-load", "setting": "keepgoing-config", "prompting": "keepgoing-prompt", "cancelling": "keepgoing-prompt"}[g.phase]
 	if want == "" || request != want {
 		return nil, g.fail()
 	}
@@ -340,6 +398,14 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 					}
 				}
 			}
+		} else if ok, code := acpErrorCode(fields["error"]); g.phase == "confirming" {
+			g.out.SessionNotFound = ok && code == acpSessionNotFoundCode
+			g.out.Unopenable = ok && code != acpSessionNotFoundCode && code != acpAuthRequiredCode
+		} else if ok && code == acpAuthRequiredCode && len(g.permissions) == 0 && g.phase != "cancelling" {
+			g.out.AuthRequired = true
+		} else if ok && g.phase == "opening" && g.saved != "" && g.confirmLost && g.canLoad {
+			g.phase = "resume-failed"
+			return nil, nil
 		} else if g.phase == "prompting" && len(g.permissions) == 0 {
 			g.out.PromptError, g.out.ErrorCode = acpErrorCode(fields["error"])
 			if g.quota && g.out.PromptError && g.out.ErrorCode == acpQuotaExceededCode {
@@ -351,25 +417,46 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		}
 		return nil, g.fail()
 	}
-	payload, err := cursorObject(fields["result"])
+	if g.phase == "confirming" {
+		return nil, g.fail()
+	}
+	rawResult := fields["result"]
+	if g.replaying() && string(rawResult) == "null" {
+		rawResult = json.RawMessage("{}")
+	}
+	payload, err := cursorObject(rawResult)
 	if err != nil {
 		return nil, g.fail()
 	}
 	switch g.phase {
 	case "initializing":
 		var version int
-		if json.Unmarshal(payload["protocolVersion"], &version) != nil || version != 1 {
+		if json.Unmarshal(payload["protocolVersion"], &version) != nil {
+			return nil, g.fail()
+		}
+		if version != 1 {
+			g.out.UnsupportedProtocolVersion = true
 			return nil, g.fail()
 		}
 		capabilities, err := cursorObject(payload["agentCapabilities"])
 		if err != nil {
 			return nil, g.fail()
 		}
-		sessions, err := cursorObject(capabilities["sessionCapabilities"])
-		if err != nil {
-			return nil, g.fail()
+		resume := false
+		if rawSessions, advertised := capabilities["sessionCapabilities"]; advertised || !g.generic {
+			sessions, err := cursorObject(rawSessions)
+			if err != nil {
+				return nil, g.fail()
+			}
+			_, err = cursorObject(sessions["resume"])
+			resume = err == nil
+			_, err = cursorObject(sessions["load"])
+			g.canLoad = err == nil
 		}
-		if _, err = cursorObject(sessions["resume"]); err != nil {
+		g.loadOnly = g.generic && !resume && string(capabilities["loadSession"]) == "true"
+		g.canLoad = g.canLoad || string(capabilities["loadSession"]) == "true"
+		if !resume && !g.loadOnly {
+			g.out.NoSessionCapability = true
 			return nil, g.fail()
 		}
 		_, err = cursorObject(capabilities["quota"])
@@ -386,7 +473,13 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		}
 		if g.generic {
 			g.out.SessionID = session
-			g.phase = "ready"
+			if len(g.genericWants) == 0 {
+				g.phase = "ready"
+				break
+			}
+			if err := g.resolveGenericOptions(payload); err != nil {
+				return nil, err
+			}
 			break
 		}
 		options, ok := acpConfigOptions(payload)
@@ -398,6 +491,12 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 			return nil, err
 		}
 	case "setting":
+		if g.generic {
+			if err := g.settleGenericOption(payload); err != nil {
+				return nil, err
+			}
+			break
+		}
 		options, ok := acpConfigOptions(payload)
 		if !ok || len(g.pending) == 0 || options[g.pending[0][0]] != g.pending[0][1] {
 			return nil, g.fail()
@@ -425,6 +524,34 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 	return nil, nil
 }
 
+func acpNameableKind(kind string) bool {
+	if kind == "" || len(kind) > acpUnknownKindNameBytes {
+		return false
+	}
+	for i := 0; i < len(kind); i++ {
+		c := kind[i]
+		if !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != '_' && c != '-' && c != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+func (g *AntigravityACPGate) noteUnknownKind(kind string) {
+	if slices.Contains(g.out.UnknownKinds, kind) {
+		return
+	}
+	if !acpNameableKind(kind) || len(g.out.UnknownKinds) >= acpUnknownKindNameLimit {
+		g.out.UnnamedKinds = true
+		return
+	}
+	g.out.UnknownKinds = append(g.out.UnknownKinds, kind)
+}
+
+func (g *AntigravityACPGate) replaying() bool {
+	return g.loadOnly && g.phase == "opening" && g.saved != ""
+}
+
 func acpHandledMethod(method string) bool {
 	switch method {
 	case "session/update", "session/request_permission", "quota/status_update":
@@ -448,6 +575,25 @@ func (g *AntigravityACPGate) countDuringSetup(count *int, limit int) error {
 	return nil
 }
 
+func (g *AntigravityACPGate) refuseCustomRequest(id json.RawMessage) ([][]byte, error) {
+	if _, valid := acpRequestID(id); !valid || g.customRequests >= acpCustomRequestLimit {
+		return nil, g.fail()
+	}
+	reply, err := acpEncode(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": acpMethodNotFoundCode, "message": "Method not found"}})
+	if err != nil {
+		return nil, g.fail()
+	}
+	g.customRequests++
+	g.customReplyPending = true
+	return [][]byte{reply}, nil
+}
+
+func (g *AntigravityACPGate) takeCustomReply() bool {
+	pending := g.customReplyPending
+	g.customReplyPending = false
+	return pending
+}
+
 func (g *AntigravityACPGate) ignoreNotification(params json.RawMessage) error {
 	if !acpNotificationParams(params) {
 		return g.fail()
@@ -463,6 +609,14 @@ func (g *AntigravityACPGate) quotaUpdate(hasID bool, params json.RawMessage) err
 }
 
 func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id json.RawMessage, hasID bool) ([][]byte, error) {
+	if g.phase == "confirming" {
+		params, err := cursorObject(fields["params"])
+		if err != nil || hasID || !acpStringEquals(fields, "method", "session/update") || !acpStringEquals(params, "sessionId", g.saved) || g.loadFrames >= antigravityACPReadyUpdateLimit {
+			return nil, g.fail()
+		}
+		g.loadFrames++
+		return nil, nil
+	}
 	var method string
 	setup := g.phase == "ready" || g.phase == "configuring" || g.phase == "setting" || (g.generic && g.phase == "opening" && g.saved != "")
 	if !acpString(fields, "method", &method) || (!setup && g.phase != "prompting" && g.phase != "cancelling") {
@@ -481,7 +635,7 @@ func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id
 		if hasID {
 			return nil, g.fail()
 		}
-		if setup {
+		if setup && !g.replaying() {
 			if g.readyUpdates >= antigravityACPReadyUpdateLimit {
 				return nil, g.fail()
 			}
@@ -497,7 +651,7 @@ func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id
 		}
 		if kind == "config_option_update" {
 			if g.generic {
-				return nil, nil
+				return nil, g.genericModelUpdate(update)
 			}
 			return nil, g.modelUpdate(update)
 		}
@@ -505,7 +659,12 @@ func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id
 		case "user_message_chunk", "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan", "available_commands_update", "current_mode_update", "config_option_update", "session_info_update", "usage_update":
 			return nil, nil
 		default:
-			return nil, g.fail()
+			if !acpIdentifier(kind) || g.unknown >= acpUnknownUpdateLimit {
+				return nil, g.fail()
+			}
+			g.unknown++
+			g.noteUnknownKind(kind)
+			return nil, nil
 		}
 	case "session/request_permission":
 		if g.phase != "prompting" && g.phase != "cancelling" {
@@ -520,19 +679,34 @@ func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id
 		if err != nil || !acpString(tool, "toolCallId", &toolID) || !acpIdentifier(toolID) || !acpPermissionOptions(params["options"]) {
 			return nil, g.fail()
 		}
-		g.permissions[key], g.out.NeedsUser, g.out.TurnReturned = true, true, false
-		var frames [][]byte
-		if g.phase != "cancelling" {
-			cancel, _ := acpRequest("", "session/cancel", map[string]string{"sessionId": g.out.SessionID})
-			frames = append(frames, cancel)
+		g.permissions[key] = true
+		return g.deferToPerson(id, map[string]any{"outcome": map[string]string{"outcome": "cancelled"}}), nil
+	case "elicitation/create":
+		if !g.questions || (g.phase != "prompting" && g.phase != "cancelling") {
+			return nil, g.fail()
 		}
-		reply, _ := acpEncode(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{"outcome": map[string]string{"outcome": "cancelled"}}})
-		frames = append(frames, reply)
-		g.phase = "cancelling"
-		return frames, nil
+		key, valid := acpRequestID(id)
+		if !hasID || !valid || g.permissions[key] || len(g.permissions) >= antigravityACPPermissionLimit || !acpStringEquals(params, "mode", "form") {
+			return nil, g.fail()
+		}
+		g.permissions[key] = true
+		return g.deferToPerson(id, map[string]string{"action": "cancel"}), nil
 	default:
 		return nil, g.fail()
 	}
+}
+
+func (g *AntigravityACPGate) deferToPerson(id json.RawMessage, result any) [][]byte {
+	g.out.NeedsUser, g.out.TurnReturned = true, false
+	var frames [][]byte
+	if g.phase != "cancelling" {
+		cancel, _ := acpRequest("", "session/cancel", map[string]string{"sessionId": g.out.SessionID})
+		frames = append(frames, cancel)
+	}
+	reply, _ := acpEncode(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
+	frames = append(frames, reply)
+	g.phase = "cancelling"
+	return frames
 }
 
 func acpPermissionOptions(raw json.RawMessage) bool {

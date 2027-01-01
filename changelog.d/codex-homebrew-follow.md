@@ -1,0 +1,1 @@
+- A Codex account keeps working after a Homebrew upgrade removes the version it was added with. It follows Homebrew's own `bin/codex` link, in Homebrew's default prefixes, under the same rules as the standalone Codex. Fixture-tested only.

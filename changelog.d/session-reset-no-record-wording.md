@@ -1,0 +1,1 @@
+- `looptender session reset` on an Antigravity, generic ACP or Grok Build ACP target whose saved conversation cannot be removed no longer says the reset is recorded when no turn has run there yet: nothing is recorded in that case. It now says nothing was changed and to run the command again.

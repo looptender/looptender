@@ -91,6 +91,7 @@ type routeChangeRequest struct {
 	to                   int
 	at                   int
 	route                config.Route
+	routes               []config.Route
 	like                 string
 	handoff              bool
 	loop                 string
@@ -426,7 +427,7 @@ func planStandardChange(req routeChangeRequest, path string, apply bool) (*stand
 			at = i
 		}
 	}
-	if req.op != "add" && req.op != "ladder" && at < 0 {
+	if req.op != "add" && req.op != "ladder" && req.op != "steps" && at < 0 {
 		known := "The list has no routes."
 		if len(o.Before) > 0 {
 			known = "The list has: " + strings.Join(o.Before, ", ") + "."
@@ -605,6 +606,34 @@ func planStandardChange(req routeChangeRequest, path string, apply bool) (*stand
 				lines = lines[:len(lines)-1]
 			}
 		}
+	case "steps":
+		if len(req.routes) == 0 {
+			return nil, refuseRoute("empty_ladder", "The default list must keep at least one step.")
+		}
+		want = slices.Clone(req.routes)
+		for name, ids := range cur.Profiles {
+			for _, id := range ids {
+				if !slices.ContainsFunc(want, func(rt config.Route) bool { return rt.ID == id }) {
+					return nil, refuseRoute("in_profile", "The saved order %q still uses %s, which the new default list leaves out.", name, id)
+				}
+			}
+		}
+		var edited []byte
+		switch {
+		case sameRoutes(cur.Routes, want):
+			o.Outcome, o.Reason = "unchanged", "The default list already has these steps."
+		case absent:
+			edited, err = yaml.Marshal(struct {
+				Version int            `yaml:"version"`
+				Routes  []config.Route `yaml:"routes"`
+			}{1, want})
+		default:
+			edited, err = limitsReplaceList(raw, "routes", want, cur.Routes, func(rt config.Route) string { return rt.ID })
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, refuseRoute("edit_by_hand", "%s", byHand)
+		}
+		lines = []string{string(edited)}
 	default:
 		return nil, refuseRoute("usage", "unknown change %q", req.op)
 	}
@@ -647,6 +676,10 @@ func planStandardChange(req routeChangeRequest, path string, apply bool) (*stand
 			Disabled []string           `json:"disabled"`
 			SwitchAt map[string]float64 `json:"switchAt,omitempty"`
 		}{req.order, req.disabled, req.switchAt})
+		h.Write(b)
+	}
+	if req.op == "steps" {
+		b, _ := json.Marshal(req.routes)
 		h.Write(b)
 	}
 	if absent {
@@ -1258,7 +1291,7 @@ func planOwnChange(req routeChangeRequest, cfg *config.Config) (*fallbackEdit, r
 	v.NoRouteApplies = len(v.After) == 0
 	v.BelowMinHealthy = belowMinHealthy(cfg, after, after.Redundancy.MinHealthy, v.Current, req.now)
 	out.Loops = append(out.Loops, v)
-	raw, err := os.ReadFile(l.Fallbacks)
+	raw, err := snapshot.ReadRegular(l.Fallbacks, config.MaxFileBytes)
 	if err != nil {
 		return nil, out, refuseRoute("unreadable", "Loop %s's fallbacks file cannot be read.", req.loop)
 	}
@@ -1294,7 +1327,7 @@ func planFallbackToggle(cfg *config.Config, id string, off bool) (*fallbackEdit,
 	if off && p.active == id {
 		return nil, fmt.Errorf("The loop is running on %q right now. Move it first with: looptender retarget primary", id)
 	}
-	raw, err := os.ReadFile(cfg.Loop.Fallbacks)
+	raw, err := snapshot.ReadRegular(cfg.Loop.Fallbacks, config.MaxFileBytes)
 	if err != nil {
 		return nil, errors.New("The fallbacks file is unreadable.")
 	}
@@ -1567,7 +1600,7 @@ func planFallbackLadder(cfg *config.Config, order, disabled []string, switchAt m
 		p.unchanged = "The loop's route ladder matches the saved configuration."
 		return p, nil
 	}
-	raw, err := os.ReadFile(cfg.Loop.Fallbacks)
+	raw, err := snapshot.ReadRegular(cfg.Loop.Fallbacks, config.MaxFileBytes)
 	if err != nil {
 		return nil, errors.New("The fallbacks file is unreadable.")
 	}

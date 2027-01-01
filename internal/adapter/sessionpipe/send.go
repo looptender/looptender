@@ -111,7 +111,7 @@ func (a *Adapter) loadAsk() (askRecord, bool) {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxAskRecord {
 		return askRecord{}, false
 	}
-	b, err := os.ReadFile(p)
+	b, err := snapshot.ReadFile(p)
 	var r askRecord
 	if err != nil || json.Unmarshal(b, &r) != nil {
 		return askRecord{}, false

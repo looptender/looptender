@@ -333,6 +333,7 @@ type antigravityView struct {
 	hasHold  bool
 	out      antigravityOutcome
 	hasOut   bool
+	reset    bool
 }
 
 func (a *Antigravity) view() (antigravityView, error) {
@@ -424,7 +425,16 @@ func (a *Antigravity) readView(sending bool, settled string) (antigravityView, e
 			return v, errAntigravityRecords
 		}
 	}
-	if v.hasHold {
+	resetTurn, err := a.dir.antigravityResetTurn()
+	if err != nil {
+		return v, errAntigravityRecords
+	}
+	v.reset = resetTurn == v.turn
+	if v.reset {
+		if _, err := os.Lstat(a.dir.path(antigravitySessionName)); !errors.Is(err, os.ErrNotExist) {
+			return v, errAntigravityResetIncomplete
+		}
+	} else if v.hasHold {
 		if err := a.dir.rememberAntigravitySession(v.hold.SessionID); err != nil {
 			return v, err
 		}
@@ -565,7 +575,7 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 	if err != nil || a.cfg.Workdir == "" {
 		return errors.New("antigravity: a working directory is required")
 	}
-	if _, err := acpOpenSessionFrame(session, workdir); err != nil {
+	if _, err := acpOpenSessionFrame(session, workdir, false); err != nil {
 		return errors.New("antigravity: the working directory cannot be sent")
 	}
 	promptSession := session
@@ -677,33 +687,33 @@ func (a *Antigravity) Stop(ctx context.Context) error {
 	return a.dir.requestStop(st.Record.StopKey)
 }
 
-func (a *Antigravity) ClearUnconfirmed(ctx context.Context) error {
+func (a *Antigravity) ClearUnconfirmed(ctx context.Context) (bool, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 	if _, ok, err := a.dir.antigravityTurn(); err != nil || !ok {
-		return errAntigravityRecords
+		return false, errAntigravityRecords
 	}
 	sending, err := a.holdSend()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer sending.Release()
 	turn, ok, err := a.dir.antigravityTurn()
 	if err != nil || !ok {
-		return errAntigravityRecords
+		return false, errAntigravityRecords
 	}
 	turnDir := a.dir.antigravityTurnDir(turn)
 	_, pendingKey, started, notStarted, cleared, err := turnDir.antigravityStart(turn)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if started || notStarted || cleared {
-		return nil
+		return false, nil
 	}
 	st, err := a.dir.statusWithOutputLimit(antigravityStdoutLimit)
 	if err != nil {
-		return errAntigravityRecords
+		return false, errAntigravityRecords
 	}
 	if st.Phase == Running {
 		stopKey := st.Record.StopKey
@@ -711,39 +721,39 @@ func (a *Antigravity) ClearUnconfirmed(ctx context.Context) error {
 			stopKey = pendingKey
 		}
 		if !validStopID(stopKey) {
-			return errAntigravityUnconfirmed
+			return false, errAntigravityUnconfirmed
 		}
 		if err := a.dir.requestStop(stopKey); err != nil {
-			return err
+			return false, err
 		}
 		deadline := time.Now().Add(3 * time.Second)
 		for {
 			if err := ctx.Err(); err != nil {
-				return err
+				return false, err
 			}
 			st, err = a.dir.statusWithOutputLimit(antigravityStdoutLimit)
 			if err != nil {
-				return errAntigravityRecords
+				return false, errAntigravityRecords
 			}
 			if st.Phase != Running {
 				break
 			}
 			if time.Now().After(deadline) {
-				return errAntigravityUnconfirmed
+				return false, errAntigravityUnconfirmed
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
 	}
 	hold, hasHold, err := turnDir.AntigravityACPHold()
 	if err != nil {
-		return errAntigravityRecords
+		return false, errAntigravityRecords
 	}
 	if hasHold {
 		if hold.Turn != turn {
-			return errAntigravityRecords
+			return false, errAntigravityRecords
 		}
 		if err := a.dir.rememberAntigravitySession(hold.SessionID); err != nil {
-			return err
+			return false, err
 		}
 	}
 	b, _ := json.Marshal(struct {
@@ -751,9 +761,9 @@ func (a *Antigravity) ClearUnconfirmed(ctx context.Context) error {
 		Turn    string `json:"turn"`
 	}{1, turn})
 	if created, err := turnDir.publishAntigravityOnce(antigravityClearedName, b); err != nil || !created {
-		return errAntigravityRecords
+		return false, errAntigravityRecords
 	}
-	return nil
+	return true, nil
 }
 
 func (a *Antigravity) AdoptInteraction(ctx context.Context) error {
@@ -768,6 +778,11 @@ func (a *Antigravity) AdoptInteraction(ctx context.Context) error {
 }
 
 func (a *Antigravity) TellsTurnEnd() bool { return true }
+
+func (a *Antigravity) ConversationKey() (string, bool) {
+	session, err := a.dir.antigravitySession()
+	return session, err == nil
+}
 
 func (a *Antigravity) setTurnEndedAt(at time.Time) {
 	if at.IsZero() {

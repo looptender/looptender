@@ -44,15 +44,22 @@ func (t *tick) withContextImportLine(m prompt.Message, a adapter.Adapter) prompt
 	}
 	target := t.res.Target
 	conversation, _ := conversationKey(a)
-	raw := ""
+	raw, cannotSay := "", false
 	if k, ok := a.(adapter.ConversationKeyer); ok {
-		if key, known := k.ConversationKey(); known {
+		key, known := k.ConversationKey()
+		if known {
 			raw = key
 		}
+		cannotSay = !known
 	}
 	if raw == "" && target == state.Primary && t.loop.BB != nil && t.loop.BB.Thread != "" {
 		raw = t.loop.BB.Thread
 		conversation = prompt.ConversationHash(raw)
+		cannotSay = false
+	}
+	if cannotSay && r.Target == target && r.Conversation != "" {
+		t.warn("the context import line was not carried on this wake: the target cannot say which conversation it is on; the next full wake tries again")
+		return m
 	}
 	if r.Target == "" || r.Target != target || (r.Conversation != "" && conversation != r.Conversation) {
 		r.State, r.NotSentAt, r.NotSentReason = control.ContextImportNotSent, &now, control.ContextImportConversationChanged

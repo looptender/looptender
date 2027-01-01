@@ -30,7 +30,7 @@ var codexSpec = &Spec{
 		if o.Evidence.Source != "" {
 			o.Evidence.ExitCode = runnerEvidence(turn).ExitCode
 		}
-		return Reading{Session: o.ThreadID, Completed: o.Completed && !o.Failed && turn.ExitCode == 0, EndedNormally: !decide.Declined(o.Class), Class: o.Class, Evidence: o.Evidence, Usage: o.Usage, UnrecognizedShapes: o.UnrecognizedShapes}
+		return Reading{Session: o.ThreadID, Completed: o.Completed && !o.Failed && turn.ExitCode == 0, EndedNormally: !decide.Declined(o.Class), Class: o.Class, Unfamiliar: o.Unfamiliar, Evidence: o.Evidence, Usage: o.Usage, UnrecognizedShapes: append(o.UnrecognizedShapes, codexEndMissing(turn, o)...)}
 	},
 	Limits: &LimitLookup{
 		UsageSource: "codex_rate_limits_read",
@@ -72,23 +72,26 @@ type CodexOutcome struct {
 	Completed          bool
 	Failed             bool
 	Class              decide.ErrorClass
+	Unfamiliar         decide.UnfamiliarError
 	Usage              *adapter.TurnUsage
 	UnrecognizedShapes []adapter.UnrecognizedShape
 }
 
 func ParseCodexEvents(stdout []byte) CodexOutcome {
 	out := CodexOutcome{Class: decide.ErrUnknown}
+	var turnCodes []string
 	seenShapes := make(map[adapter.UnrecognizedShape]struct{})
-	addShape := func(kind, key string) {
-		if key == "" {
-			return
-		}
-		s := adapter.UnrecognizedShape{Source: "codex_events", Kind: kind, Key: key}
+	add := func(s adapter.UnrecognizedShape) {
 		if _, dup := seenShapes[s]; dup {
 			return
 		}
 		seenShapes[s] = struct{}{}
 		out.UnrecognizedShapes = append(out.UnrecognizedShapes, s)
+	}
+	addShape := func(kind, key string) {
+		if key != "" {
+			add(adapter.UnrecognizedShape{Source: "codex_events", Kind: kind, Key: key})
+		}
 	}
 	sc := bufio.NewScanner(bytes.NewReader(stdout))
 	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
@@ -105,7 +108,11 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 			Status *int            `json:"status"`
 			Usage  json.RawMessage `json:"usage"`
 		}
-		if json.Unmarshal(sc.Bytes(), &e) != nil {
+		err := json.Unmarshal(sc.Bytes(), &e)
+		for _, s := range codexFormat(e.Type, sc.Bytes()) {
+			add(s)
+		}
+		if err != nil {
 			continue
 		}
 		switch e.Type {
@@ -121,7 +128,7 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 			if e.Code != "" && adapter.ClassifyCode(e.Code) == decide.ErrUnknown {
 				addShape("error_code", "code:"+e.Code)
 			}
-			codes := []string{e.Code}
+			codes, errorCode, errorType := []string{e.Code}, "", ""
 			detail := evidence.Detail{Source: "codex_events", Code: e.Code, HTTPStatus: e.Status}
 			if e.Error != nil {
 				if e.Error.Code != "" && adapter.ClassifyCode(e.Error.Code) == decide.ErrUnknown {
@@ -130,7 +137,7 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 				if e.Error.Type != "" && adapter.ClassifyCode(e.Error.Type) == decide.ErrUnknown {
 					addShape("error_code", "type:"+e.Error.Type)
 				}
-				detail.Category = e.Error.Type
+				detail.Category, errorCode, errorType = e.Error.Type, e.Error.Code, e.Error.Type
 				if e.Error.Status != nil {
 					detail.HTTPStatus = e.Error.Status
 				}
@@ -146,6 +153,10 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 			if detail.HTTPStatus != nil && (e.Error == nil || e.Error.Status == nil) {
 				codes = append(codes, fmt.Sprint(*detail.HTTPStatus))
 			}
+			turnCodes = append(turnCodes, codes...)
+			if u := adapter.Unfamiliar(detail.HTTPStatus, errorType, e.Code, errorCode); u.Any() || len(turnCodes) == len(codes) {
+				out.Unfamiliar = u
+			}
 			cleaned := evidence.Clean(detail)
 			if out.Class == decide.ErrUnknown && (out.Evidence.Source == "" || hasStructuredEvidence(cleaned) || !hasStructuredEvidence(out.Evidence)) {
 				out.Evidence = cleaned
@@ -153,7 +164,7 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 			if cl := adapter.Classify(codes...); cl != decide.ErrUnknown && (!decide.Declined(out.Class) || cl != out.Class && adapter.Prefer(out.Class, cl) == cl) {
 				out.Class = cl
 				out.Evidence = cleaned
-			} else if cl == decide.ErrRestricted && decide.PlanOrBillingRefusal(out.Evidence) && !decide.PlanOrBillingRefusal(cleaned) {
+			} else if cl == decide.ErrRestricted && decide.WiderRestriction(out.Evidence, cleaned) {
 				out.Evidence = cleaned
 			}
 		default:
@@ -161,6 +172,9 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 				addShape("event_type", e.Type)
 			}
 		}
+	}
+	if out.Class == decide.ErrRateLimit && adapter.Classify(turnCodes...) == decide.ErrUnknown {
+		out.Class = decide.ErrUnknown
 	}
 	return out
 }

@@ -36,7 +36,7 @@ Put the unpacked executable on your `PATH`. Run `keepgoing version` to check for
 go install github.com/looptender/looptender/cmd/looptender@v0.6.0
 ```
 
-**Homebrew on macOS or Linux** · The tap can lag behind. If `looptender version` reports a release older than `v0.6.0`, use the [release archive](docs/install.md#release-archive) for setup.
+**Homebrew on macOS or Linux** · After a new release, the tap can lag behind. If `looptender version` reports a release older than `v0.6.0`, use the [release archive](docs/install.md#release-archive) for setup.
 
 ```sh
 brew install looptender/tap/looptender
@@ -73,7 +73,7 @@ Your session stays in the agent tool. Looptender runs on the same machine and ne
 | **BB** | Supervise an existing thread, track its lanes and see loop status in the plugin. |
 | **Claude Code and Codex** | Start headless sessions and resume them by exact session ID. |
 | **[Grok Build](docs/cursor.md) and [Antigravity](docs/antigravity.md)** | Run a standalone CLI session. Route and quota support varies by release. |
-| **[sessionpipe](docs/sessionpipe.md)** | Observe a reported session. Waking an idle session is opt-in. |
+| **[sessionpipe](docs/sessionpipe.md)** | Observe a reported session. Waking an idle session and reading its limits are each opt-in. |
 | **[Other command-line agents](docs/configuration.md#an-agent-defined-in-configuration)** | Describe the tool's status and resume commands in configuration. |
 
 <details>
@@ -103,7 +103,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 | --- | --- |
 | A session goes idle or a turn fails | Wakes the session or retries within your limits. You can set a deadline, cap sends and limit time without progress. |
 | An active session stalls with input already queued | From v0.6.0, Looptender [skips the extra nudge](docs/operations.md#bounds-on-repeated-work). The usual countdown to a hold continues. |
-| A provider reports a usage limit | Waits for a reset or moves to the next of your [preferred routes](docs/fallbacks.md) after checking it. A route is a model on an account at an effort level. A check can send a real model request. |
+| A provider reports a usage limit | Waits for a reset or moves to the next of your [preferred routes](docs/fallbacks.md) after checking it. A route is a model on an account at an effort level. A check can send a real model request. `looptender limits plan` shows what each coordinator would do. |
 | The network drops | Waits for connectivity before trying to recover. Existing holds remain in place. |
 | A person needs to decide | Puts the loop on **hold**. Supervision sends nothing until a person acts. |
 
@@ -113,7 +113,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/looptender-failures-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/looptender-failures-light.svg">
-  <img alt="Diagram: one row per case and what looptender does. Limit reached: moves to the next configured route after a test request, or waits. Connection lost: checks reachability and waits offline; existing holds still apply. Turn failed: retries within a cap; unclassified errors never change routes. No progress: nudges within a cap, then holds. Needs a person: holds supervision and shows why in status and the panel. Caption: When the right move is not clear, looptender holds and asks you." src="docs/assets/looptender-failures-light.svg" width="960">
+  <img alt="Diagram: one row per case and what looptender does. Limit reached: moves to the next configured route after a test request, or waits. Connection lost: checks reachability and waits offline; existing holds still apply. Turn failed: retries within a cap; unclassified errors alone never change routes. No progress: nudges within a cap, then holds. Needs a person: holds supervision and shows why in status and the panel. Caption: When the right move is not clear, looptender holds and asks you." src="docs/assets/looptender-failures-light.svg" width="960">
 </picture>
 
 </details>
@@ -135,7 +135,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 - **Your conversations.** Supervision uses structured signals such as exit codes and provider status. It never reads transcript text to decide what to do. Optional [Cortex checks](docs/cortex-check-turn.md) can read recent turns. The optional [turn audit](docs/cortex-audit-turns.md) sends selected excerpts to a model through Claude Code.
 - **Opening a Looptender lane.** Even with identifiers hidden, Studio can load its [recorded transcript](docs/studio-api.md#lane-events-and-actions). In a person’s eligible local session or an authenticated remote session it can also load [code changes and route and account details](docs/studio-api.md#a-lanes-session) before you select **Diff & PR**. BB transcripts stay in BB.
 - **Your accounts.** You sign in and choose the routes. Studio can read login files to check expiry. The optional [account router](docs/design/router.md#the-boundary-with-its-evidence) reads access tokens from connected provider tools and keeps them only in memory.
-- **Provider safeguards.** Refusals, policy blocks, account restrictions and unclassified errors never trigger a route change. After a [refused turn](docs/operations.md#a-refused-or-restricted-turn), Looptender can send the usual continue prompt in the same session. An account restriction puts the loop on hold. See [accounts, plans and provider terms](docs/accounts-and-provider-terms.md) for the dated operational reading.
+- **Provider safeguards.** Refusals, policy blocks and account restrictions never trigger a route change. An error Looptender does not recognise never does by itself: only when you [say that this one error was a limit](docs/operations.md#an-error-looptender-does-not-know), once. After a [refused turn](docs/operations.md#a-refused-or-restricted-turn), Looptender can send the usual continue prompt in the same session. An account restriction puts the loop on hold. See [accounts, plans and provider terms](docs/accounts-and-provider-terms.md) for the dated operational reading.
 - **Your skills.** From v0.6.0, a local Studio session with changes enabled can [read and edit personal skills](docs/studio-api.md#personal-skill-documents) on macOS and Linux. Studio shows the destination and proposed file before saving. A configured agent may load the saved instructions.
 - **Your connections.** Studio opens locally. [Phone access](docs/studio-remote.md), [alerts](docs/integrations.md) and the [hosted prototype](docs/cloud-protocol.md) (from v0.6.0) require separate setup.
 - **One loop, not a fleet.** Looptender's supervision guarantees apply to one loop at a time. Across a fleet of loops and lanes, a coordinator or person still owns work decomposition, file ownership, code review, merging, cross-loop priority, shared host resources and release gates. See [One loop vs. a fleet](docs/fleet.md).
@@ -144,8 +144,8 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 
 | I want to… | Read |
 | --- | --- |
-| Understand a loop | [Tour](docs/overview.md) · [Glossary](docs/glossary.md) · [Architecture](docs/architecture.md) |
-| Run unattended | [Configuration](docs/configuration.md) · [Agent in a smolvm machine](docs/smolvm.md) · [Services](docs/services.md) · [Schedules](docs/schedules.md) · [Diagnostics](docs/diagnostics.md) · [Headless sign-in](docs/headless-signin.md) |
+| Understand a loop | [Tour](docs/overview.md) · [Rehearsal, no account needed](docs/demo-run.md) · [Glossary](docs/glossary.md) · [Architecture](docs/architecture.md) |
+| Run unattended | [Configuration](docs/configuration.md) · [Agent in a smolvm machine](docs/smolvm.md) · [Looptender in a smolvm machine](docs/smolvm-inside.md) · [A desktop in a smolvm machine](docs/smolvm-desktop.md) · [Let the agent use the whole computer](docs/whole-computer.md) · [Services](docs/services.md) · [Schedules](docs/schedules.md) · [Diagnostics](docs/diagnostics.md) · [Headless sign-in](docs/headless-signin.md) |
 | Choose where work runs | [Accounts](docs/accounts.md) · [Routes](docs/fallbacks.md) · [Accounts, plans and provider terms](docs/accounts-and-provider-terms.md) |
 | Coordinate a project | [One loop vs. a fleet](docs/fleet.md) · [Goals](docs/goals.md) · [Lanes](docs/coordinating-lanes.md) · [Project memory](docs/project-work.md) · [Shared engineering workflow](integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md) |
 | Use Studio | [Panel](docs/dock.md) · [Ask](docs/ask.md) · [Studio API](docs/studio-api.md) |

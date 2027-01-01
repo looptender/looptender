@@ -30,12 +30,13 @@ type studioAccountUpdates struct {
 }
 
 type studioFixContext struct {
-	provider          string
-	canReauth         bool
-	launcherVersion   string
-	launcherSupported bool
-	launcherUnsigned  bool
-	launcherUnchecked bool
+	provider            string
+	canReauth           bool
+	launcherVersion     string
+	launcherSupported   bool
+	launcherUnsigned    bool
+	launcherUnchecked   bool
+	launcherUnversioned bool
 }
 
 type dockAccountUpdating struct {
@@ -129,7 +130,8 @@ func studioReadingStale(observedAt *time.Time, updates studioAccountUpdates, now
 	return !studioUpdatesRefresh(updates.State) || now.Sub(*observedAt) > studioReadingStaleAfter
 }
 
-func studioAccountUpdatesFor(a accountuse.AccountUse, updating map[string]dockAccountUpdating, canReauth map[string]bool, launcher dockClaudeLauncher) studioAccountUpdates {
+func studioAccountUpdatesFor(a accountuse.AccountUse, updating map[string]dockAccountUpdating, canReauth map[string]bool, launchers map[string]dockLauncher) studioAccountUpdates {
+	launcher := launchers[a.Provider]
 	handles := []string{a.Handle}
 	for _, e := range a.Entries {
 		if e.Handle != a.Handle {
@@ -142,7 +144,7 @@ func studioAccountUpdatesFor(a accountuse.AccountUse, updating map[string]dockAc
 		if !ok {
 			continue
 		}
-		got := studioUpdatesOf(u.updating, u.status, studioFixContext{provider: a.Provider, canReauth: canReauth[h], launcherVersion: launcher.version, launcherSupported: launcher.supported, launcherUnsigned: launcher.unsigned, launcherUnchecked: launcher.unchecked})
+		got := studioUpdatesOf(u.updating, u.status, studioFixContext{provider: a.Provider, canReauth: canReauth[h], launcherVersion: launcher.version, launcherSupported: launcher.supported, launcherUnsigned: launcher.unsigned, launcherUnchecked: launcher.unchecked, launcherUnversioned: launcher.unversioned})
 		if studioUpdatesRefresh(got.State) {
 			return got
 		}
@@ -159,11 +161,14 @@ func studioAccountUpdatesFor(a accountuse.AccountUse, updating map[string]dockAc
 func studioFixFor(state, reason string, status accounts.Status, fc studioFixContext) (string, string) {
 	switch {
 	case reason == "program_missing":
-		if fc.provider != "claude-code" {
+		if product, _ := studioLauncherName(fc.provider); product == "" {
 			return "", "Select the provider's current program with looptender accounts update --cli."
 		}
 		if fc.launcherSupported {
 			return studioActionAccountUseLauncher, ""
+		}
+		if fc.launcherUnversioned {
+			return "", studioClaudeUnversioned
 		}
 		if fc.launcherUnchecked {
 			return "", "Checking the installed Claude Code (" + fc.launcherVersion + "); the fix appears here once that check finishes."
@@ -173,6 +178,9 @@ func studioFixFor(state, reason string, status accounts.Status, fc studioFixCont
 		}
 		if fc.launcherVersion != "" {
 			return "", "The installed Claude Code (" + fc.launcherVersion + ") is older than the usage reader supports. Update Claude Code, then use the fix here."
+		}
+		if fc.provider == "codex" {
+			return "", "Select the provider's current program with looptender accounts update --cli."
 		}
 		return "", "No Claude Code launcher was found on PATH or at ~/.local/bin/claude. Install or update Claude Code, then use the fix here."
 	case reason == usageDefaultNoGrok:

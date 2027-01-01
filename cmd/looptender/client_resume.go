@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -84,6 +85,9 @@ func clientResumeCommand(e env, args []string) int {
 			b, _ := json.MarshalIndent(r.Snapshot, "", "  ")
 			fmt.Fprintf(e.stdout, "Snapshot to review:\n%s\n", b)
 			fmt.Fprintln(e.stdout, "Resume explicitly clears pause, stop, awaiting-user and completion, and when the hold was raised because re-prompts or nudges were spent it starts a new error episode: those counts start over. "+r.limitsText+" It does not enable or start supervision.")
+		}
+		if r.stays != "" {
+			fmt.Fprintln(e.stdout, strings.TrimSpace(r.stays))
 		}
 		for _, issue := range r.Issues {
 			fmt.Fprintf(e.stdout, "issue: %s\n", issue)
@@ -178,13 +182,22 @@ func clientResumeBinding(entry registry.Entry, cfg *config.Config, caller string
 	if sources == "" {
 		return "", ctl, errClientResume
 	}
+	var holds []string
+	if ends, err := holdsAResumeEnds(entry.ConfigPath, cfg); err != nil {
+		return "", ctl, errClientResume
+	} else {
+		for _, h := range ends {
+			holds = append(holds, h.ID)
+		}
+	}
 	b, err := json.Marshal(struct {
 		Entry           registry.Entry
 		Sources, Caller string
 		Control         control.File
 		State           state.File
 		Goal            *control.Goal
-	}{entry, sources, caller, ctl, st, g})
+		Holds           []string `json:",omitempty"`
+	}{entry, sources, caller, ctl, st, g, holds})
 	if err != nil {
 		return "", ctl, errClientResume
 	}
@@ -193,6 +206,10 @@ func clientResumeBinding(entry registry.Entry, cfg *config.Config, caller string
 }
 
 func clientResume(ctx context.Context, directory, id, operation, ticket string, private bool, caller, origin, expect string, now func() time.Time, afterConsume func() error, renewSends bool) (clientResumeReport, int) {
+	return clientResumeAnswering(ctx, directory, id, operation, ticket, private, caller, origin, expect, now, afterConsume, renewSends, "")
+}
+
+func clientResumeAnswering(ctx context.Context, directory, id, operation, ticket string, private bool, caller, origin, expect string, now func() time.Time, afterConsume func() error, renewSends bool, asLimit string) (clientResumeReport, int) {
 	r := clientResumeReport{clientHoldReport: clientHoldReport{SchemaVersion: 1, RegistrationID: id, Operation: operation, ControlSave: "not_attempted", Issues: []string{}}}
 	reject := errors.New("client resume rejected")
 	fail := func(code string) error { r.Issues = append(r.Issues, code); return reject }
@@ -220,6 +237,24 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 		if checkHoldClearer(cfg, caller) != nil {
 			return fail("supervised_session")
 		}
+		if operation == "prepare-resume" {
+			before, beforeErr := control.Load(entry.StateDir)
+			before = withSavedHold(entry.ConfigPath, cfg, before)
+			err := settleSavedHold(ctx, entry.ConfigPath, cfg)
+			if other, ok := asHeldForAnother(err); ok {
+				if other.supervisedHere() {
+					return fail("supervised_session")
+				}
+				err = nil
+			}
+			if err != nil {
+				return fail("control_unavailable")
+			}
+			after, afterErr := control.Load(entry.StateDir)
+			if expect != "" && beforeErr == nil && afterErr == nil && expectDigestMatches(controlDigest(before), expect) {
+				expect = controlDigest(after)
+			}
+		}
 		binding := func() (string, control.File, error) {
 			current, ok := clientEntry(dir, id)
 			if !ok || current != entry {
@@ -240,6 +275,12 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			before, checked, err := binding()
 			if err != nil {
 				return fail("resume_evidence_unavailable")
+			}
+			if unknownErrorResume(checked, clientResumeByPerson(origin, caller)) != nil {
+				return fail("supervised_session")
+			}
+			if issue := asLimitRefusal(checked, asLimit, origin, now().UTC()); issue != "" {
+				return fail(issue)
 			}
 			if resumeDeadlineRefusal(cfg, now().UTC()) != nil {
 				return fail("deadline_reached")
@@ -271,7 +312,7 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 				return fail("ticket_unavailable")
 			}
 			r.Ticket = t.ID
-			r.ExpiresAt = &t.ExpiresAt
+			r.ExpiresAt, r.expect = &t.ExpiresAt, expect
 			r.Snapshot = snapshot.Snapshot
 			r.limitsText = resumeLimitsText(runtime.GOOS, progressLimitToRenew(cfg, checked), clientResumeByPerson(origin, caller)())
 			return nil
@@ -286,6 +327,12 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			current, checked, err := binding()
 			if err != nil || !reflect.DeepEqual(checked, *f) {
 				return fail("resume_evidence_unavailable")
+			}
+			if unknownErrorResume(checked, clientResumeByPerson(origin, caller)) != nil {
+				return fail("supervised_session")
+			}
+			if issue := asLimitRefusal(checked, asLimit, origin, now().UTC()); issue != "" {
+				return fail(issue)
 			}
 			if expect != "" && !expectDigestMatches(controlDigest(checked), expect) {
 				return fail("observation_changed")
@@ -324,6 +371,18 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			if a, aerr := control.LoadArchive(entry.StateDir); (a != nil || aerr != nil) && !f.Supervising() {
 				return fail("archived")
 			}
+			if settleLimitAnswer(entry.StateDir, *f, asLimit, at) != nil {
+				if asLimit != "" {
+					return fail(issueAnswerUnsaved)
+				}
+				return fail("new_episode_unconfirmed")
+			}
+			answered := asLimit != ""
+			defer func() {
+				if answered {
+					_ = state.DropLimitAnswer(entry.StateDir)
+				}
+			}()
 			if resumeEpisode(entry.StateDir, f.EpisodeHold, at, cfg.Loop.Errors.MaxReprompts, f.BriefHold...) != nil {
 				return fail("new_episode_unconfirmed")
 			}
@@ -333,10 +392,21 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			if r.progressRenewal, err = renewProgressLimit(cfg, *f, clientResumeByPerson(origin, caller), at); err != nil {
 				return fail("progress_limit_unrenewed")
 			}
+			if releaseCopyHold(entry.StateDir, clientResumeByPerson(origin, caller)) != nil {
+				return fail("new_episode_unconfirmed")
+			}
 			if f.Question != nil {
 				endedQuestion = f.Question.ID
 			}
-			newEpisode = clearForResume(f).NewEpisode
+			ends, err := holdsAResumeEnds(entry.ConfigPath, cfg)
+			if err == nil {
+				err = endHolds(entry.ConfigPath, cfg, ends)
+			}
+			if err != nil {
+				return fail(resumeUnnotedIssue)
+			}
+			r.stays, r.staysShort = resumeEndsText(entry.ConfigPath, ends)
+			newEpisode, answered = clearForResume(f).NewEpisode, false
 			r.ControlSave = "unconfirmed"
 			return nil
 		}, func(f control.File, c *incident.ControlChange) {

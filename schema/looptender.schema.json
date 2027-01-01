@@ -138,6 +138,53 @@
         "prompt_file": {
           "type": "string"
         },
+        "lane_routes": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "Only for an observed sessionpipe loop: headless Claude Code or Codex routes used for Looptender lanes and nothing else. Never a fallback, a handoff target or a route of the loop.",
+          "items": {
+            "type": "object",
+            "required": ["id", "adapter"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+                "not": {"const": "primary"}
+              },
+              "adapter": {
+                "enum": ["claude", "codex"]
+              },
+              "provider": {
+                "type": "string",
+                "description": "a label; the lane provider comes from the adapter"
+              },
+              "group": {
+                "type": "string"
+              },
+              "account": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{32}$"
+              },
+              "billing": {
+                "enum": ["subscription", "metered", "local"],
+                "description": "a lane never starts on a metered route"
+              },
+              "claude": {
+                "$ref": "#/$defs/claude"
+              },
+              "codex": {
+                "$ref": "#/$defs/codex"
+              },
+              "bb": false,
+              "process": false,
+              "cursor": false,
+              "antigravity": false,
+              "acp": false,
+              "sessionpipe": false,
+              "custom": false
+            }
+          }
+        },
         "lanes_own_folders_only": {
           "type": "boolean",
           "description": "Native lanes do not inherit the route's writable folders: a Claude Code lane drops every --add-dir in the route's extra_args. init --role coordinator writes true."
@@ -476,6 +523,9 @@
                   "network_wait",
                   "child_error",
                   "child_recovery",
+                  "model_switch",
+                  "peer_overdue",
+                  "away",
                   "test"
                 ]
               }
@@ -948,6 +998,8 @@
           "const": false,
           "description": "fallback candidates only; it says how the loop moves to that candidate"
         },
+        "lanes": false,
+        "lanes_return": false,
         "project": false,
         "environment": false,
         "permission_mode": false,
@@ -1042,6 +1094,9 @@
           }
         },
         "timeout": {
+          "$ref": "#/$defs/duration"
+        },
+        "turn_end_poll": {
           "$ref": "#/$defs/duration"
         }
       }
@@ -1163,10 +1218,10 @@
         "fresh_start_versions": {
           "type": "array",
           "maxItems": 16,
-          "description": "further Cursor CLI versions confirmed to write their first stream records before submitting a prompt",
+          "description": "further Cursor CLI versions (2030.01.02-abcdef0) or Grok binary versions with their build (grok 1.2.3 (0123456789ab)) confirmed to write their first stream records before submitting a prompt",
           "items": {
             "type": "string",
-            "pattern": "^[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}-[0-9a-f]{7,40}$"
+            "pattern": "^(?:[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}-[0-9a-f]{7,40}|grok [0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6} \\([0-9a-f]{7,40}\\))$"
           }
         },
         "transport": {
@@ -1255,6 +1310,20 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^\\S+$",
+          "description": "optional; a value the agent offers for its model session option (ACP category model, else id model). Set after every session open; the turn fails before the prompt when the agent does not offer it"
+        },
+        "effort": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^\\S+$",
+          "description": "optional; a value the agent offers for its thought level session option (ACP category thought_level, else id thought_level). Set after every session open; the turn fails before the prompt when the agent does not offer it"
         }
       }
     },
@@ -1277,6 +1346,11 @@
           "minLength": 1,
           "description": "the path given to sessionpipe sink add file:PATH --tier 0"
         },
+        "limits_file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "opt-in: the path given to a second sink, sessionpipe sink add file:PATH --tier 1, kept separate from events_file; only the usage windows and a turn's error class are decoded from it"
+        },
         "stale_after": {
           "$ref": "#/$defs/duration",
           "default": "10m"
@@ -1291,6 +1365,12 @@
             "wake_only"
           ],
           "description": "opt in to waking the session when it is idle, through sessionpipe ask; absent never sends"
+        },
+        "children": {
+          "enum": [
+            "observed"
+          ],
+          "description": "opt in to counting sessions that name this one as parent_id or delegated_by in the same tier-0 file as child work; read-only, absent reads no other session"
         }
       }
     },

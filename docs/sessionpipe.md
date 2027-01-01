@@ -11,7 +11,9 @@ The release has two separate sessionpipe integrations:
   observes one agent session that sessionpipe reports, from a tier-0 file sink
   the person adds. By default the session is observed, never woken.
   [Explicit `wake_only`](#waking-an-observed-session-opt-in) is separate;
-  observation alone never sends, re-prompts or stops it.
+  observation alone never sends, re-prompts or stops it. A loop may also opt
+  in to [reading limits from a second, tier-1 file](#limits-from-a-tier-1-file-opt-in);
+  nothing but the usage windows and a turn's error class is decoded from it.
 - **OUT, reporting:** opt-in reports to a receiver the person runs, described
   from [Setup](#setup) on. The report format is not a supervision adapter. It
   cannot observe, wake, send to, stop or own an agent session, answer a hold, or
@@ -57,6 +59,35 @@ anything to that session.
    file defaults to `sessionpipe-events.jsonl` inside that directory, which
    only you can read. Pass `--events-file PATH` to choose another, and
    `--non-interactive` (with `--json` for a script) to be asked nothing.
+
+
+   **Picking from a list (from v0.7.0).** When a tier-0 file sink already
+   writes a file, pass it and leave `--session` out:
+
+   ```sh
+   looptender init --agent sessionpipe --events-file PATH
+   ```
+
+   Setup then lists the sessions in that file, newest first, and takes the
+   number of one or a typed `<harness>:<id>`:
+
+   ```text
+   Sessions in the events file (ids, states and times only; titles and folders are not read):
+      1. claude-code:0aaaaaaa-1111-4222-8333-444444444444  working  last seen 2026-01-01 12:04Z
+      2. codex:fictional-example  idle  last seen 2026-01-01 12:01Z
+   ```
+
+   Each row is the session as sessionpipe names it, one of `working`, `idle`,
+   `waiting on a person`, `error`, `ended` or `quiet` (no event within ten
+   minutes, or a state that cannot be told), and the time of its last event.
+   The list comes from the same reader and the same fields as supervision:
+   titles, folders, branches, models and machine names are never decoded. It
+   shows at most 50 sessions, from the last 4 MiB of the file, and says when
+   it is partial. Setup lists nothing, and says why, when the file holds a
+   line above tier 0 or of another protocol, is not a regular file, or can be
+   written by other users; a typed session is still accepted then, and
+   `doctor` reports the file. Nothing is listed with `--non-interactive`, and
+   setup still runs no sessionpipe command.
 3. **Add the sink.** Run the `sessionpipe sink add file:… --tier 0 --name looptender`
    line that init printed, exactly as printed, once, at the computer's own
    terminal. looptender never runs it: it changes sessionpipe's configuration,
@@ -75,6 +106,54 @@ anything to that session.
 
 To undo it, remove the sink with `sessionpipe sink remove looptender` and
 delete the setup directory.
+
+<a id="watching-it-from-a-terminal"></a>
+
+### Watching it from a terminal
+
+`looptender status -c …` already shows what a person watching one observed
+session wants; there is no separate watch command. Three of its lines:
+
+| Line | What it says |
+| --- | --- |
+| `summary:` (the first line) | the loop's control and the session's state at the last check: `working`, `between turns` or `waiting on a person`, then why nothing was sent |
+| `wake:` | only with [idle wakes](#waking-an-observed-session-opt-in), and only while a wake is being delivered or the next one is held after a refusal: since when, or the refusal's code and when the next attempt may be made |
+| `last send attempt:` | when the last wake was attempted, or `never` |
+
+To keep them on screen, run status again every few seconds. On macOS or Linux:
+
+```sh
+while :; do
+  clear
+  looptender status -c ~/path/to/looptender.yaml | grep -E '^(summary|wake|last send attempt):'
+  sleep 5
+done
+```
+
+On Linux, `watch -n 5 "looptender status -c ~/path/to/looptender.yaml | grep -E '^(summary|wake|last send attempt):'"`
+does the same. In PowerShell:
+
+```powershell
+while ($true) {
+  Clear-Host
+  looptender status -c $HOME\path\to\looptender.yaml | Select-String '^(summary|wake|last send attempt):'
+  Start-Sleep -Seconds 5
+}
+```
+
+- **It is as fresh as the last check.** Status reads what the supervisor
+  saved; it does not read the events file itself. With `start --foreground`
+  running, the state changes at the next check, every 5 minutes by default.
+  `loop.daemon.interval` sets that, down to `10s`. On a loop with idle wakes,
+  a shorter interval also makes checks that may wake come more often, so keep
+  [`progress.idle_spacing`](configuration.md#spacing-idle-wakes-that-changed-nothing)
+  set there.
+- **When checks stop, it says so.** The first line turns to
+  `no recent check; inspect the supervisor and its scheduler` instead of
+  repeating an old state.
+- **It runs nothing in sessionpipe and sends nothing.**
+- For a script, `status --json` has `sessionpipeWake` while a wake is
+  outstanding or held, and `targetAgent.observed`.
 
 ### Set up an observed session by hand
 
@@ -108,6 +187,14 @@ the setup (below); `tick` and `daemon` then supervise it like any loop.
 `looptender init --agent sessionpipe` writes the same configuration for you
 and prints the sink line with your path.
 
+`--interval` sets how often it checks (`loop.daemon.interval`, `10s` at the
+least); setup prints the interval it wrote. Before this change the flag was
+accepted and dropped, so the loop checked every 5 minutes whatever it was
+given. The flags that only shape sends (`--wake-every`, `--stall-after`,
+`--backoff`, `--max-nudges`, `--max-reprompts`, `--max-sends`) are refused,
+as `--task` is, instead of being dropped: setup writes a loop that sends
+nothing.
+
 ### What it reads
 
 The sink writes every session's events on this computer. looptender keeps the
@@ -118,7 +205,7 @@ lines of the one configured session and, of those, only these:
 | `session.started` | idle unless an unresolved permission, question or elicitation still waits on a person |
 | `turn.started`, `session.heartbeat` | active (a heartbeat arrives at most once a minute while a turn runs) |
 | `turn.ended` with reason `stop` or `interrupt` | idle, with the `background` count it reports |
-| `turn.ended` with reason `error`, `attention.needed` of kind `error` | error, of class unknown |
+| `turn.ended` with reason `error`, `attention.needed` of kind `error` | error, of class unknown (a loop that opted in to [limits](#limits-from-a-tier-1-file-opt-in) may read the turn's class) |
 | `attention.needed` of kind `permission`, `question` or `elicitation` | waiting on a person, until `attention.cleared` or the session's next turn event |
 | `attention.needed` of kind `idle` | idle |
 | `session.ended`, `session.forgotten` | gone: the loop holds for a person |
@@ -131,6 +218,16 @@ lines of the one configured session and, of those, only these:
   and session ends retain their existing mappings. This corrects new reads; it
   cannot reconstruct attention already discarded by an older reader's cursor.
   The ordering and continuity limits below still apply.
+- **A session that ends and starts again stays held until a person resumes.**
+  A person closes the agent's program and opens the same session again, or a
+  headless turn ends and a later one continues under the same id: the file
+  holds `session.ended`, then `session.started` for the same session. The
+  check that reads the end holds the loop for a person, and a held loop reads
+  nothing, so `status` keeps "target gone" after the session is back.
+  Doctor's `session` check reads the file without moving the loop's place in
+  it and says what the session reads now. After a person's `resume` the next
+  check reads between turns or working again. Looptender does not lift the
+  hold itself: a hold is a person's to clear.
 - **Silence is unknown, never idle.** A session that has said nothing for
   `stale_after` reads unknown, so does one not yet seen, and so does the file
   while a backlog over 4 MiB is being read over several checks. None of these is
@@ -149,6 +246,9 @@ lines of the one configured session and, of those, only these:
   The session's title (by default the first prompt, cut short), folder,
   repository, branch, model, account and every other key are never decoded,
   stored, logged or shown. Unknown and extension event types are ignored.
+  With [`children: observed`](#observed-children), two more session keys,
+  `parent_id` and `delegated_by`, are compared with the configured session and
+  never stored.
 - **Sequence validity (v0.4.0).** A newly read event must have a session
   sequence that is a nonnegative JSON integer no larger than `2^53 - 1`.
   Missing/null, negative, fractional, string and out-of-range sequences are
@@ -172,7 +272,10 @@ lines of the one configured session and, of those, only these:
   sequence is only a conservative migration barrier. Migration stays unknown even
   with complete parseable retained history. Malformed/unrecognized state fails
   unknown without rewriting it. Older binaries lose this protection; returning
-  from their cursors sets uncertainty again. State deletion, arbitrary rollback
+  from their cursors sets uncertainty again. A loop with
+  [`children: observed`](#observed-children) writes schema 5, which is schema 4
+  plus the child set; a loop without the key still writes schema 4, and reads
+  either without setting uncertainty. State deletion, arbitrary rollback
   and hostile mutation are not covered. Do not delete state or change identities
   as recovery: a supported continuity/recovery contract remains future work.
 - **Ordering limitation.** Sessionpipe sequences are monotonic per sender, not
@@ -192,10 +295,13 @@ lines of the one configured session and, of those, only these:
   read saved records only and do not reobserve events or send commands. Identity
   association does not authenticate the sender or the directory-scoped ask's
   historical identity; the ordinary multi-sender limitation still applies.
-- **Tier 0 only.** Every line must say tier 0 and protocol 1. One that does not
-  makes the whole file unreadable for this loop until it is replaced: a higher
-  tier carries words and paths. A line over 64 KiB or that is not JSON is
-  skipped.
+- **Tier 0 only, in the events file.** Every line of the events file must say
+  tier 0 and protocol 1. One that does not makes the whole file unreadable for
+  this loop until it is replaced: a higher tier carries words and paths. A line
+  over 64 KiB or that is not JSON is skipped. This holds for every loop,
+  including one that opted in to [limits](#limits-from-a-tier-1-file-opt-in):
+  tier-1 lines are read only from the separate limits file, and only two things
+  are decoded from them.
 - **Only a regular file only you can write.** The path is checked before it is
   opened, following a link: a FIFO, device or directory is refused without
   being opened, so a check never waits on it, and on Unix the open does not
@@ -235,7 +341,8 @@ that resuming continues checking without sending directly. The macOS menu and BB
 plugin similarly show "Observed, never woken" or "Observed, woken only when
 idle", omit Stop, and label pause/resume actions as checking controls.
 `looptender stop` is still accepted: it ends the checks and leaves the session
-alone.
+alone. From v0.7.0 a stop, pause or hold also refuses the session's own
+`lanes spawn` ([lanes for an observed coordinator](native-lanes.md#lanes-for-an-observed-coordinator)).
 
 <a id="waking-an-observed-session-opt-in"></a>
 
@@ -327,8 +434,11 @@ loop:
     [wake spacing](#what-it-reads), or until a person runs
     `looptender resume` for the loop. Studio and the menu offer Resume only
     for a loop with a hold of its own, where it releases this one as well.
-    The hold has no time limit. A resume the loop's own thread makes for
-    itself does not release it.
+    The hold has no time limit. A resume from a BB thread or a supervised
+    session does not release it (a cooperative check, not proof of a person);
+    nor does `looptender resume` on Windows, where only a resume from the
+    paired Telegram chat does, as for the no-progress limit. A stop, a pause, a hold on the loop and
+    a usage limit are decided first and win over this one.
   - **Where it shows.** Every check records "last wake answered by a copy:
     …" and sends nothing. `status` prints it on its `wake:` line; its JSON
     has `sessionpipeWake` with `held` and `outcome: "copy"` and no `until`,
@@ -405,11 +515,221 @@ loop:
   Add `send: wake_only` only once every supervisor of the loop runs a build
   that has it; to go back, remove the line first.
 
+<a id="observed-children"></a>
+
+### Observed children (opt-in, v0.7.0)
+
+A loop may opt in to counting the sessions the observed session's own harness
+spawned for it:
+
+```yaml
+loop:
+  adapter: sessionpipe
+  sessionpipe:
+    session: opencode:ses-parent-1
+    events_file: /home/example/.local/state/looptender-sessionpipe/events.jsonl
+    children: observed
+```
+
+- **What counts as a child.** A session in the same tier-0 file whose events
+  name the observed session in one of two session keys:
+  - `parent_id` equal to the observed session's id, on an event of the same
+    harness: a subagent that is a session of its own, such as an Antigravity
+    subagent or `/swarm` worker, or an OpenCode child session.
+  - `delegated_by` equal to the observed session as `<harness>:<id>`: a
+    session that sessionpipe's own service started or resumed to answer the
+    observed session's `sessionpipe ask`. It may be of another harness.
+
+  Only direct children count. `launched_by` and `triggered_by` are not read.
+- **How a child reads.** By the [same events](#what-it-reads) as the observed
+  session. A child is working while it is in a turn, reports background work,
+  waits on a person, or has shown no event yet that settles it. It is settled
+  after a turn that ended (`stop`, `interrupt` or `error`), an idle or error
+  attention, or the end of its session.
+- **What it changes.** Working children are child work, as a BB loop's working
+  lanes are:
+  - `status` gives "between turns, with child work running" as the reason, and
+    a loop with [`send: wake_only`](#waking-an-observed-session-opt-in) is not
+    woken while a child works ("child work running").
+  - A working child that has said nothing for `stale_after` makes child work
+    unverified, never none: the reason says so ("between turns, with child
+    work unverified", or "child status unverified" for a loop that opted in to
+    wakes) and the loop is not woken.
+  - `timeline --checks` counts them with its existing words, "lane active"
+    and "lane list incomplete".
+- **Nothing is adopted, sent or created.** A child is never woken, stopped,
+  messaged, retried or recorded as a Looptender lane, and it gets no
+  child-error notice or report. An errored child is settled and nothing more.
+  Looptender runs no sessionpipe command to learn about children.
+- **Bounded.** At most 16 children are tracked. When a new one appears, the
+  settled child heard from longest ago is dropped. If all 16 are working, the
+  new one is not tracked and child work is unverified from then on; so is it
+  after the file was replaced, rotated or truncated. No event clears that.
+- **Starting over.** Remove the key, let one check run, and add it again: the
+  child set is forgotten, and tracking starts with the events read after that.
+  This is also the way out when a child ended without saying so (some
+  harnesses never send `session.ended`), which otherwise stays unverified.
+- **What is kept.** In the reader's record, for each child: a short digest of
+  its harness and id, its last sequence number and event time, one state word,
+  whether background work was reported, and digests of its unanswered
+  attention ids. No id as written, and none of the child's other keys.
+- **Limits.**
+  - Claude Code and Codex report subagents as tier-1 events inside the parent
+    session, not as sessions of their own. For them the `background` count is
+    still all there is; `delegated_by` works for any harness.
+  - Tracking starts when the key is turned on. A child already working then is
+    first seen at its next event.
+  - The [ordering limitation](#what-it-reads) applies to each child as it does
+    to the observed session.
+  - `delegated_by` is [checked against the real program](#checked-against-the-real-program).
+    `parent_id` is tested only with the shape of sessionpipe's own conformance
+    fixture at v0.22.1 (`conformance/tiers/opencode.json`, the
+    `session-created-fork` case): at that version the program takes a parent
+    from the harness's own session store, which the check does not stand in
+    for. No real Antigravity or OpenCode session has been observed.
+- **Before you opt in: earlier builds refuse the key and the record.**
+  `sessionpipe.children` is a new configuration key, and configuration is read
+  strictly, so an earlier looptender refuses a configuration that has it and
+  stops checking that loop. With the key, the reader's record is schema 5,
+  which an earlier build cannot interpret: the loop then reads unknown. To go
+  back, remove the key and let this build run one check first, which writes
+  schema 4 again.
+
+<a id="limits-from-a-tier-1-file-opt-in"></a>
+
+### Limits from a tier-1 file (opt-in)
+
+Tier 0 says that a turn ended in error, not why, and carries no usage. A
+person may opt in, per loop, to a second file sink at tier 1, kept separate
+from the tier-0 events file:
+
+```yaml
+loop:
+  adapter: sessionpipe
+  sessionpipe:
+    session: claude-code:8c132906-8c3f-4814-870a-afc3d05e1d2e
+    events_file: sessionpipe/events.jsonl
+    limits_file: sessionpipe/limits.jsonl
+```
+
+Create the file yourself first, private to your account, then add the sink
+once at this computer's terminal. sessionpipe creates a file sink's file
+readable by other users; it keeps the mode of a file that already exists.
+
+```sh
+install -m 600 /dev/null /absolute/path/to/sessionpipe/limits.jsonl
+sessionpipe sink add file:/absolute/path/to/sessionpipe/limits.jsonl --tier 1 --name looptender-limits
+```
+
+**What a tier-1 file holds.** For every session on this computer: tool names,
+changed file paths, error text, the words of permission requests and the start
+of what an ask asked, beside everything tier 0 has. That is the cost of this
+opt-in: those words are on disk in a file looptender opens.
+
+**What looptender decodes from it.** Of the configured session's lines, and
+nothing else:
+
+| Tier-1 field | Used for |
+| --- | --- |
+| `turn.ended` `data.error`, the harness's own class of an errored turn | Looked up in a fixed table (below). The string is compared and never kept; a class that is not in the table leaves nothing behind |
+| `limits.observed` `data.windows`: each window's `id`, `used_percent`, `resets_at` and `window_minutes` | Telling that a window is spent (100 percent or more) and when it resets |
+
+It also reads the envelope words the tier-0 reader reads (protocol, type, time,
+tier, harness name, session id and sequence) and a turn end's `reason`, to know
+which session and which turn a line belongs to. Every other field, including
+`plan`, `account_id`, tool names, paths, messages, prompts and the error text
+of a tool, is dropped unparsed: it is never decoded, kept, logged or shown.
+The reader's record, `targets/<id>/sessionpipe-limits.json` (owner-only),
+holds its position in the file, the mapped class of the last errored turn with
+that turn's time, and the last reading's windows.
+
+**The class table.** A class maps only for the harness that sends it, and only
+as written:
+
+| Harness | Class sessionpipe carries | Reads as |
+| --- | --- | --- |
+| Claude Code | `rate_limit` | rate_limit |
+| Claude Code | `authentication_failed` | auth |
+| Codex | `usage_limit_exceeded` | rate_limit |
+| Codex | `server_overloaded` | overloaded |
+| Codex | `unauthorized` | auth |
+| Codex | `cyber_policy` | restricted |
+
+Anything unlisted, any other harness, and a class that is not a plain string
+stay `unknown`, which triggers nothing. Claude Code reports no refusal or
+policy class in a turn's error, so a declined Claude Code turn still reads as
+unknown or as finished.
+
+**What a known limit changes.** An observed loop still has no fallbacks, routes
+or switch-back, so a limit never moves it. A limit gives two things:
+
+- *The wait and the reset time.* An errored turn of class rate_limit, with a
+  spent window whose reset is ahead, is recorded as a limit wait: the reason
+  reads "at a usage limit that resets in …". With no spent window in the session's last reading,
+  the reset time is unknown and the reason says so.
+- *No wake into a limit.* With `send: wake_only`, a session that is between
+  turns while its last reading shows a spent window is not woken until that
+  window's reset. A turn that ended well after the reading, or a later reading
+  with room, clears this.
+
+A reset more than 35 days ahead is not believed. When several windows are
+spent, the latest reset counts.
+
+**A declined turn holds for a person.** A class the table maps to restricted or
+refused holds the loop for a person at once. The session is not woken or
+re-prompted for it, and it is never read as a limit, whatever the usage windows
+say. After a person's resume a restricted turn is left alone until the session
+moves on. A restriction is recorded for the provider name `sessionpipe`, as any
+route's restriction is recorded for its provider, so other `wake_only` observed
+loops on this device hold until a person clears it.
+
+**What is refused.**
+
+- A limits file that says anything above tier 1, or another protocol, on any
+  line: it is not read until it is replaced. Tier 2 and 3 carry prompts and
+  replies.
+- On Unix, a limits file that group or other users can write, or that they can
+  read unless its folder, after following links, is open to its owner only: it
+  is not read, and [doctor](#doctor) reports an error, not a warning. On
+  Windows mode bits do not say who can read a file, so a check does not refuse
+  one and doctor reports the DACL check and cannot confirm the file is private.
+- The same path as `events_file`.
+
+When the limits file is missing, refused or not yet caught up, the loop reads
+exactly as a loop that did not opt in: tier-0 state, every error of class
+unknown. Only doctor reports it, and only when a person runs it: a check keeps
+no record of why the limits file was not read, and `status`, Studio and the
+loop's history show nothing about it. Run doctor after opting in, and again
+when a loop that should read a limit reads unknown.
+
+**Limits of it.**
+
+- Only the configured session's own lines are used. sessionpipe writes a
+  Claude Code usage reading at most once a minute for each account folder,
+  under whichever session's status line produced it, and needs its status line
+  installed to produce any. A reading reported under another session is not
+  used, so a session can be at a limit with no reset time known.
+- Codex reports a failed turn only at the person's next prompt.
+- Claude Code's class words were run through the real sessionpipe program with
+  fictional hook events. No real limited turn of either harness has been
+  observed, and the Codex classes are fixture-tested only.
+- Usage windows are not recorded as usage readings, shown in Studio, or used
+  for planning.
+- A build from before this change refuses a configuration with `limits_file`,
+  as with `send`: add it only once every supervisor of the loop runs a build
+  that has it, and remove the line first to go back.
+
 ### Doctor
 
-`doctor` runs only `sessionpipe --version`, `sessionpipe status --json`, `sessionpipe ask status` (with `send: wake_only`), and `sessionpipe pool --json` (for `claude-code` targets), and prints none of their raw outputs, account names or emails, the events file's path, or anything in it. The checks
+`doctor` runs only `sessionpipe --version`, `sessionpipe status --json`, `sessionpipe ask status` (with `send: wake_only`), and `sessionpipe pool --json` (for `claude-code` targets), and prints none of their raw outputs, account names or emails, the events file's path, or anything in it beyond the state its `session` check names. The checks
 run in setup order, and the last, `next`, names the first one that failed
 (an error before a warning) with its next step, or says every check passed:
+
+Two of doctor's general checks do not apply to an observed loop and no longer
+warn on one. `routes.single` is left out: an observed loop has no routes and
+can have none. `network.check` passes without making the request on a loop
+that sends nothing, and says it was not tested; with `send: wake_only` the
+check is made as on any loop, since a wake waits for it.
 
 | Check | Fails when |
 | --- | --- |
@@ -420,12 +740,15 @@ run in setup order, and the last, `next`, names the first one that failed
 | `agent.<id>.send` | with `send: wake_only` only: asking is off in sessionpipe, or its background service is not running. It reads `sessionpipe ask status` and prints none of it ([how the page is read](#how-doctor-reads-ask-status)) |
 | `agent.<id>.sink` | no file sink writes the events file, or it sends above tier 0 (warning when it is paused) |
 | `agent.<id>.pool` | for `claude-code` only: `sessionpipe pool --json` shows the pool is on with its listener down (`error`, since pointed sessions get connection refused), or listening with all accounts limited, in error, or empty (`warning`). Counts and sanitized earliest reset only; no account labels, emails, UUIDs, paths or tokens are kept |
-| `agent.<id>.events_file` | the file is missing (a warning when the sink is set up and only no event was written yet) or not a regular file, or other users can write it (warning when they can read it). Windows reports the DACL check instead of mode bits |
-| `agent.<id>.limits` | never: it says usage and error classes are not read |
+| `agent.<id>.events_file` | the file is missing (a warning when the sink is set up and only no event was written yet) or not a regular file, or other users can write it (warning when they can read it and its folder, after following links, is not open to its owner only). Windows reports the DACL check instead of mode bits |
+| `agent.<id>.limits_sink` | with `limits_file` only: no file sink writes the limits file, or it sends tier 0 (no limits) or above tier 1 (prompts and replies; refused). Warning when it is paused |
+| `agent.<id>.limits` | without `limits_file`, never: it says usage and error classes are not read. With it: the limits file is missing (a warning when the sink is set up), is not a regular file, or, on Unix, can be written by group or other users, or read by them while its folder, after following links, is not open to its owner only. That last one is an error, where the tier-0 events file gets a warning: looptender refuses the file. Windows reports the DACL check instead of mode bits and cannot confirm the file is private |
+| `agent.primary.session` | the session has ended and not started again, or it reads between turns, working, waiting on a person or errored while the loop is held for a person (both warnings; unavailable when its state is unknown). It reads the events file as a check does, keeps nothing, and leaves the loop's place in the file where it was. Printed after the steps above and not counted by `next` |
 | `agent.<id>.next` | some step above needs attention: it repeats that step's fix |
 
 Without the `sessionpipe` command, doctor warns and still checks the file.
-`--offline` runs nothing.
+`--offline` runs no command; it still reads the events file for the `session`
+check.
 
 <a id="how-doctor-reads-ask-status"></a>
 
@@ -452,7 +775,7 @@ path was actually run against are 0.18.2 (the [first live run](testing.md#sessio
 and 0.22.1. `adapter check --json` lists them as `inspected`; a version from
 0.18.0 that is not listed was not run.
 
-For 0.22.1, [seven tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
+For 0.22.1, [fourteen tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
 run the sessionpipe program itself in a scratch home, on Linux and Windows in
 CI and on request anywhere:
 
@@ -463,6 +786,10 @@ CI and on request anywhere:
   [shaped as sessionpipe's own conformance fixtures](testing.md#harness-payloads-and-where-their-shapes-come-from),
   as far as those fixtures go: Antigravity never reports a session's end, and
   neither Antigravity nor Cursor has a fixture for waiting on a person;
+- a second fictional session whose hooks run with `SESSIONPIPE_ASKED_BY` naming
+  the first carries `delegated_by` in that file and counts as
+  [child work](#observed-children) while it works or waits on a person, and
+  not once it answered or ended;
 - doctor reads its `--version`, `status --json`, `ask status` and `pool --json`;
 - doctor names [each state](testing.md#doctor-against-each-state-the-real-program-can-be-put-in)
   the program can be put in without an account: asking off, asking on with no
@@ -470,6 +797,12 @@ CI and on request anywhere:
   and the pool on with the service stopped;
 - a wake it refuses because no background service runs is recorded as
   `no_daemon`;
+- with a second sink at tier 1, its `limits.observed` and `turn.ended` lines
+  read as an idle session at a spent window, an errored turn at a limit with
+  its reset time, and an errored turn of an unlisted class as unknown, while
+  the records keep no tool name, path, message or folder from that file;
+- doctor reads that tier-1 sink, and a limits file created private stays
+  private once sessionpipe writes to it;
 - a wake is [delivered through its control service](testing.md#a-wake-delivered-to-a-stand-in-agent)
   to a fictional Codex session whose agent is a stand-in program, and the same
   session written to a moment before is refused with `harness`. No provider
@@ -477,31 +810,107 @@ CI and on request anywhere:
 - a wake to a fictional Claude Code session that a live process holds is
   [answered by a copy](testing.md#a-wake-answered-by-a-copy) the control
   service makes with a stand-in program, and is recorded as answered by a
-  copy; the same session with nothing holding it answers in place.
+  copy; the same session with nothing holding it answers in place;
+- a second wake is [not started](testing.md#a-second-wake-while-the-first-is-answered)
+  while that stand-in is still answering the first. Sessionpipe itself would
+  queue it;
+- one `tick` of a waking loop [reaches the stand-in](testing.md#a-check-that-wakes-a-session-end-to-end)
+  with the loop's task, and `status` shows the `wake:` line until it answers;
+- when that stand-in also [fires the session's own hooks](testing.md#a-woken-turn-that-fires-the-sessions-own-hooks)
+  in the order of a `codex exec` turn, the loop reads working during the
+  woken turn, then gone.
+
+A further test runs a whole observed loop against the program: a session that
+[ends and starts again](testing.md#a-session-that-ends-and-starts-again) under
+the same id holds the loop, doctor says when it is back, and a person's
+`resume` continues the checks.
 
 Between 0.18.6 and 0.22.1 the tier-0 event types, turn-end reasons, attention
 kinds and sequence rule did not change (release notes and
-`proto/sessionpipe/v1/events.proto`, read 2026-12-30). What 0.19 to 0.22 added
-is not used by this target: parent ids for Antigravity subagents, more
-harnesses, an OTLP sink, an MCP door, skills, a Windows background service,
-and triggers that start a session from a receiver's notice or a clock.
+`proto/sessionpipe/v1/events.proto`, read 2026-12-30). Of what 0.19 to 0.22
+added, this target uses only the parent ids for Antigravity subagents, and only
+with [`children: observed`](#observed-children). It does not use the added
+harnesses, the OTLP sink, the MCP door, skills, the Windows background service,
+or triggers that start a session from a receiver's notice or a clock.
 
-The check starts no agent and delivers no wake: the payloads are fictional and
-no harness itself runs. A live session of any harness but Claude Code, a
-delivered wake, and sessionpipe's background service remain unverified.
+Three of these tests as they stood on December 30, 2026 (the Claude Code states,
+the refused wake and doctor's reading), and a loop observing one fictional
+session as a systemd user service, were also run once inside a Linux arm64
+[smolvm machine](smolvm-inside.md#sessionpipe).
+
+The [nightly canary](testing.md#the-published-sessionpipe-in-the-nightly-canary)
+runs the same file and wake tests against the newest published sessionpipe, so
+a release that breaks the observed path is reported the next morning. A newer
+version that passes is noted and is not thereby on record as inspected.
+
+The check runs no real agent: the payloads are fictional, no harness itself
+runs, and any wake goes only to a stand-in program the test makes. A live
+session of any harness but Claude Code, a child named by `parent_id`, a wake
+delivered to a real agent, and sessionpipe installed as a background service
+remain unverified.
+
+<a id="opening-an-observed-session"></a>
+
+### Opening an observed session
+
+`looptender open` offers no way to open an observed session, and says why
+(the full sentence from v0.7.0). For a headless loop, [`open`](open-session.md)
+prints the provider's own resume command or app link for the session Looptender
+itself ran. For an observed session, each thing those ways rest on is missing:
+
+| What a way needs | A headless loop | An observed session |
+| --- | --- | --- |
+| The folder the session runs in | The route's `workdir` | Not known. Tier 0 carries a folder, and it is one of the fields the reader [never decodes](#what-it-reads) |
+| The account folder it was saved under (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`) | Recorded by the runner at the start of every turn | Not known. No event carries it. Under the wrong folder an app way [opened a different conversation](open-session.md#claude-desktop) |
+| That nobody else has it open | The loop is held and its own turn lock is free | Not knowable. The session is usually open in the person's own terminal or app already, which is why it is observed. Tier 0 says idle or working, not whether its program still runs. Claude Code's documentation says it does not move a session that is open in another terminal or still running |
+| An ID the provider's command accepts | The resume ID the runner saved | Sessionpipe's name for the session. It is not always the harness's own ID: sessionpipe 0.22.1 writes an Autopilot session's `_` as `.` |
+
+Per harness, the provider's open path Looptender already uses for other routes:
+
+| Harness | Open path used for a headless loop | For an observed session |
+| --- | --- | --- |
+| `claude-code` | `claude --resume <id>`, and `claude --desktop --resume <id>` on the default folder | Not offered: folder, account folder and whether it is open elsewhere are unknown |
+| `codex` | `codex://threads/<id>` on the default home, `codex resume <id>` | Not offered: the same three |
+| `antigravity` | `agy --conversation <id>`, untried even for a headless loop | Not offered: the same three, and whether sessionpipe's ID is the conversation ID is unknown |
+| `grok-build` | `grok --resume <id>`, untried even for a headless loop | Not offered: the same |
+| `gemini-cli`, `devin`, `autopilot`, `cursor`, `copilot-cli`, `opencode` | None: Looptender opens no session of these for any route | Not offered: there is no open path to reuse |
+
+So no harness has a way that runs only an open path already in use and is known
+to open the right conversation. `open` therefore prints the reason and no
+command, `--launch` refuses every way, and Studio's API carries the same
+sentence.
+Open the session where it runs.
+
+Two things would change this, and both are decisions, not fixes. Reading the
+folder from tier 0 would widen [what is read](#what-it-reads). A command in
+sessionpipe that opens a session by its own name would be sessionpipe's path,
+not a provider's; sessionpipe 0.22.1 has none (`ask`, `tail`, `wait`, `top`,
+`status`, `doctor` and its setup and service commands open no session). Tier 0
+also carries a link, by sessionpipe's own description of the tier, which is not
+read either: a link taken from a file another program writes is not launched.
 
 ### Not in this slice
 
-- **Error classes and usage.** sessionpipe sends a turn's error class and its
-  usage windows only at tier 1, which also carries tool names, file paths and
-  the attention message. So every error is unknown, and no limit or reset is
-  read. Reading them needs sessionpipe to offer those words or numbers at tier 0.
+- **Error classes and usage without the opt-in.** sessionpipe sends a turn's
+  error class and its usage windows only at tier 1, which also carries tool
+  names, file paths and the attention message. So for a loop that did not opt
+  in to [limits](#limits-from-a-tier-1-file-opt-in), every error is unknown and
+  no limit or reset is read. Reading them from tier 0 needs sessionpipe to
+  offer those words or numbers there.
 - **Nudges, re-prompts, stop and takeover.** Only the opt-in idle wake above
   is sent through the existing bounded ask path. This adapter exposes no
   cancel, queued nudge, re-prompt or account/session takeover. These are
   implementation and authorization limits, not a claim that current upstream
   lacks related control capabilities.
-- **Children, context window and per-turn usage.**
+- **Child identities and states, context window and per-turn usage.** Children
+  are only counted, and only with [`children: observed`](#observed-children).
+- **Lanes through Sessionpipe.** From v0.7.0 an observed Claude Code session
+  can have [Looptender lanes](native-lanes.md#lanes-for-an-observed-coordinator)
+  on lane routes a person configures for the loop. Looptender starts and
+  reads those lanes itself: none is started through `sessionpipe ask` or a
+  trigger, a finished lane sends the observed session nothing, and the
+  session reads the result with `looptender lanes wait`. Lanes for an
+  observed Codex or other session are not built.
 - **Fallbacks, routes, switch-back and timing**, which configuration refuses.
 - **Live acceptance.** Observing was run once against one real headless Claude
   Code session in an isolated lab ([evidence](testing.md#sessionpipe-observed-sessions-first-live-run-2026-11-24)):
@@ -515,6 +924,14 @@ delivered wake, and sessionpipe's background service remain unverified.
   gone and the loop holds for a person. Only a session that stays open (an
   interactive one, or `claude -p --input-format stream-json` with its input
   kept open) is ever idle.
+- **A session whose woken turn ends the session takes one wake.** Sessionpipe
+  delivers a wake to a Codex session by running a headless turn. Its recorded
+  `codex exec` hook payloads end with `SessionEnd`; with a stand-in agent
+  firing hooks in that order through the real program, the check after the
+  woken turn reads gone and holds the loop for a person, and a `resume`
+  holds it again until the session starts again
+  ([test](testing.md#a-woken-turn-that-fires-the-sessions-own-hooks)). Not
+  confirmed with a real Codex turn.
 - **Two cases in which sessionpipe refuses a wake with `harness`** ("no Claude
   Code session … on this machine"), seen live:
   - Its background service does not know the session's Claude Code

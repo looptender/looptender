@@ -143,6 +143,50 @@ func TestSessionpipeSendWakeOnly(t *testing.T) {
 	}
 }
 
+func TestSessionpipeChildrenObserved(t *testing.T) {
+	children := strings.Replace(sessionpipeLoop, "    events_file: sessionpipe/events.jsonl\n", "    events_file: sessionpipe/events.jsonl\n    children: observed\n", 1)
+	for _, tc := range []struct {
+		name, body, want string
+		observed         bool
+	}{
+		{"absent", sessionpipeLoop, "", false},
+		{"observed needs no prompt", children, "", true},
+		{"observed with wake_only", strings.Replace(children, "children: observed\n", "children: observed\n    send: wake_only\n", 1) + "  prompt: Fictional wake text.\n", "", true},
+		{"another value", strings.Replace(children, "children: observed", "children: adopted", 1), "sessionpipe.children must be observed or absent", false},
+		{"a boolean", strings.Replace(children, "children: observed", "children: true", 1), "sessionpipe.children must be observed or absent", false},
+	} {
+		cfg, err := loadText(t, tc.body)
+		if tc.want != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("%s: got %v, want an error containing %q", tc.name, err, tc.want)
+			}
+			continue
+		}
+		if err != nil || (cfg.Loop.Agent.Sessionpipe.Children == SessionpipeChildrenObserved) != tc.observed {
+			t.Errorf("%s: %v, children %q, want observed %v", tc.name, err, cfg.Loop.Agent.Sessionpipe.Children, tc.observed)
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join("..", "..", "schema", "looptender.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Defs struct {
+			Sessionpipe struct {
+				Properties map[string]struct {
+					Enum []string `json:"enum"`
+				} `json:"properties"`
+			} `json:"sessionpipe"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Defs.Sessionpipe.Properties["children"].Enum; len(got) != 1 || got[0] != SessionpipeChildrenObserved {
+		t.Fatalf("looptender.schema.json allows sessionpipe.children %q, want only %q", got, SessionpipeChildrenObserved)
+	}
+}
+
 func TestSessionpipePendingReportConfiguration(t *testing.T) {
 	for _, tc := range []struct {
 		format, delivery string
@@ -151,6 +195,48 @@ func TestSessionpipePendingReportConfiguration(t *testing.T) {
 		_, e := Parse([]byte(valid + "  report:\n    format: " + tc.format + "\n    scheme: bearer\n    delivery: '" + tc.delivery + "'\n"))
 		if (e == nil) != tc.valid {
 			t.Fatalf("%s/%s: %v", tc.format, tc.delivery, e)
+		}
+	}
+}
+
+func TestSessionpipeLimitsFileIsOptInAndSeparate(t *testing.T) {
+	cfg, err := loadText(t, sessionpipeLoop)
+	if err != nil || cfg.Loop.Agent.Sessionpipe.LimitsFile != "" {
+		t.Fatalf("a loop that names no limits file: %v, limits file %q", err, cfg.Loop.Agent.Sessionpipe.LimitsFile)
+	}
+	for name, tc := range map[string]struct{ line, want string }{
+		"a separate file":       {"    limits_file: sessionpipe/limits.jsonl\n", ""},
+		"an absolute file":      {"    limits_file: /example/limits.jsonl\n", ""},
+		"the events file":       {"    limits_file: sessionpipe/events.jsonl\n", "must be a different file from sessionpipe.events_file"},
+		"the events file again": {"    limits_file: sessionpipe/../sessionpipe/events.jsonl\n", "must be a different file from sessionpipe.events_file"},
+		"blank":                 {"    limits_file: \"  \"\n", "sessionpipe.limits_file must be a path or absent"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := loadText(t, sessionpipeLoop+tc.line)
+			if tc.want != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("got %v, want an error containing %q", err, tc.want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := cfg.Loop.Agent.Sessionpipe
+			if !filepath.IsAbs(s.LimitsFile) || filepath.Base(s.LimitsFile) != "limits.jsonl" || s.LimitsFile == s.EventsFile {
+				t.Fatalf("limits_file is not resolved beside the configuration: %q (events %q)", s.LimitsFile, s.EventsFile)
+			}
+			if !ObservedOnly(cfg.Loop.Agent.Adapter) || cfg.Loop.Agent.WakesObserved() {
+				t.Fatal("a limits file changed what the loop may send")
+			}
+		})
+	}
+	for name, extra := range map[string]string{
+		"fallbacks":   "  fallbacks: fallbacks.yaml\n",
+		"switch-back": "  switch_back:\n    enabled: true\n",
+	} {
+		if _, err := loadText(t, sessionpipeLoop+"    limits_file: sessionpipe/limits.jsonl\n"+extra); err == nil || !strings.Contains(err.Error(), "cannot have fallbacks") {
+			t.Errorf("%s with a limits file: %v, want the observed loop still refused fallbacks", name, err)
 		}
 	}
 }

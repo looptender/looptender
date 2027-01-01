@@ -99,9 +99,16 @@ WINDOWS_ASK_TURNS = (
 )
 
 
-WINDOWS_STUDIO_SLICES = (
+WINDOWS_SAVED_HOLDS = (
+    'TestAStopHoldsTheLoopAndItsCopyButNotARegisteredOneUntilAResume',
+    'TestAMovedFolderKeepsItsIdentityAndACopyHasItsOwn',
+)
+
+
+WINDOWS_GUARDED_SLICES = (
     (WINDOWS_STUDIO_OPEN_AND_ASK, './cmd/looptender', 'Windows Studio browser and Ask'),
     (WINDOWS_ASK_TURNS, './internal/proctree ./internal/owneronly ./internal/ask', 'Windows Ask turn'),
+    (WINDOWS_SAVED_HOLDS, './cmd/looptender', 'Windows saved hold'),
 )
 
 
@@ -111,6 +118,22 @@ WINDOWS_CLAIM_AND_CORTEX = (
     'TestCortexRegistryLockingAndConcurrency', 'TestCortexRegistryOpensWhileBeingReplaced',
     'TestCortexRegistryReaderDoesNotBlockReplacement',
 )
+
+
+WINDOWS_SESSIONPIPE_READER = (
+    'TestObserveTierZeroLifecycle', 'TestObserveReplacedFileIsReadAgain', 'TestObserveRotatedFileWithTheSameStart',
+    'TestAttentionSurvivesSessionStart', 'TestContinuityBindingEncodingAndReuse',
+    'TestWakeIsDeliveredThroughAskAndTheAnswerIsNeverRead',
+)
+WINDOWS_SESSIONPIPE_READER_STEP = (
+    "name: Verify the Sessionpipe reader on its own fixture files on Windows\n"
+    "        if: steps.scope.outputs.scope != 'docs'\n"
+    "        run: python scripts/ci-go-test-ran.py go test -race -v ./internal/adapter/sessionpipe -count=1\n"
+)
+
+
+def validate_windows_sessionpipe_reader(steps):
+    assert steps.count(WINDOWS_SESSIONPIPE_READER_STEP) == 1, 'missing or changed Windows Sessionpipe reader step'
 
 
 def pass_guard(names):
@@ -336,6 +359,7 @@ def validate_swift_cache_save(text):
 
 LATER_TRIES = (('checks', 'checks-second', 'second'), ('checks-second', 'checks-third', 'third'))
 PREVIEW = "${{ inputs.base && 'Scope preview - ' || '' }}"
+GATE_NAME = '''    name: "${{ inputs.base && 'Scope preview - ' || needs.plan.outputs.light == 'true' && 'Draft light run - ' || '' }}Build and test (${{ matrix.os }})"\n'''
 READ_ONLY = '    permissions:\n      contents: read\n      actions: read\n'
 
 
@@ -385,7 +409,7 @@ def validate(text):
             selected = [step for step in steps if command in step.splitlines()]
             assert len(selected) == 1, 'missing or duplicate Windows Studio program selection'
             assert pass_guard(WINDOWS_STUDIO_PROGRAM) + command in selected[0], 'missing Windows Studio program guard'
-            for names, packages, label in WINDOWS_STUDIO_SLICES:
+            for names, packages, label in WINDOWS_GUARDED_SLICES:
                 selector = '^(' + '|'.join(names) + ')$'
                 command = f"        run: python scripts/ci-go-test-ran.py go test -v {packages} -run '{selector}' -count=1"
                 selected = [step for step in steps if command in step.splitlines()]
@@ -396,6 +420,8 @@ def validate(text):
             selected = [step for step in steps if command in step.splitlines()]
             assert len(selected) == 1, 'missing or duplicate Windows claim and cortex init selection'
             assert pass_guard(WINDOWS_CLAIM_AND_CORTEX) + command in selected[0], 'missing Windows claim and cortex init guard'
+        if job == 'windows-runs':
+            validate_windows_sessionpipe_reader(steps)
         if job == 'windows-processes':
             validate_windows_scenarios(steps)
         native = [step for step in steps if re.search(r'go (test|vet) ', step)]
@@ -417,6 +443,8 @@ def validate(text):
     assert gate and 'if: ${{ !cancelled() }}' in gate[1], 'the required name must gate on every job'
     assert 'fail-fast: false' in gate[1], 'a failing gate must not cancel the other'
     assert 'Build and test (${{ matrix.os }})' in gate[1], 'branch protection requires this name'
+    assert GATE_NAME in gate[1], 'a light run must report its gates under another name than the required ones'
+    assert '      light: ${{ steps.plan.outputs.light }}\n' in text, 'the gate names need the plan to say whether the run is light'
     systems = re.search(r'^        os: \[([^\]]+)\]$', gate[1], re.M)
     assert systems and GATE.GATES == tuple(f'Build and test ({system})' for system in systems[1].split(', ')), 'ci-gate.py GATES must be the names of the gate jobs'
     assert f'    name: {GATE.PLAN}\n' in dict(workflow_jobs(text))['plan'], 'ci-gate.py PLAN must be the name of the plan job'
@@ -641,8 +669,27 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'only a cache save step may continue on error'):
             validate_continue_on_error(WORKFLOW.replace(step, step + '        continue-on-error: true\n', 1))
 
+    def test_the_windows_sessionpipe_reader_step_runs_the_whole_package(self):
+        step = WINDOWS_SESSIONPIPE_READER_STEP
+        self.assertNotIn(' -run ', step)
+        folder = ROOT / 'internal/adapter/sessionpipe'
+        portable = [p for p in folder.glob('*_test.go') if not p.name.endswith('_unix_test.go')]
+        sources = '\n'.join(p.read_text(encoding='utf-8') for p in portable)
+        for name in WINDOWS_SESSIONPIPE_READER:
+            with self.subTest(name=name):
+                self.assertIn(f'func {name}(', sources)
+        command = step.splitlines()[-1]
+        for broken in (
+            WORKFLOW.replace(command, command + " -run '^TestObserve'", 1),
+            WORKFLOW.replace(command, command.replace('python scripts/ci-go-test-ran.py ', ''), 1),
+            WORKFLOW.replace(step, '', 1),
+            WORKFLOW.replace(step, step + '        continue-on-error: true\n', 1),
+        ):
+            with self.assertRaises(AssertionError):
+                validate(broken)
+
     def test_every_windows_scenario_guard_is_required(self):
-        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS) + 4 + len(WINDOWS_STUDIO_SLICES))
+        self.assertEqual(WORKFLOW.count('CI_GO_EXPECT_PASS:'), len(WINDOWS_SCENARIOS) + 4 + len(WINDOWS_GUARDED_SLICES))
         for names in WINDOWS_SCENARIOS.values():
             guard = pass_guard(names)
             with self.subTest(name=names[0]), self.assertRaisesRegex(AssertionError, 'missing Windows scenario guard'):
@@ -660,8 +707,8 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'missing Windows Studio program guard'):
             validate(WORKFLOW.replace(pass_guard(WINDOWS_STUDIO_PROGRAM), '', 1))
 
-    def test_windows_studio_browser_and_ask_require_all_passes(self):
-        for names, _, label in WINDOWS_STUDIO_SLICES:
+    def test_windows_guarded_slices_require_all_passes(self):
+        for names, _, label in WINDOWS_GUARDED_SLICES:
             with self.subTest(label=label):
                 with self.assertRaisesRegex(AssertionError, f'missing or duplicate {label} selection'):
                     validate(WORKFLOW.replace('(' + names[0] + '|', '(', 1))
@@ -723,8 +770,8 @@ class WorkflowTests(unittest.TestCase):
                 ('failure-retried', "needs.checks.result == 'abandoned'", "needs.checks.result == 'failure'"),
                 ('other-image', '        os: [macos-26]', '        os: [ubuntu-24.04]'),
                 ('write', '      actions: read', '      actions: write'),
-                ('optional', '    timeout-minutes: 40\n', '    timeout-minutes: 40\n    continue-on-error: true\n'),
-                ('limit', '    timeout-minutes: 40\n', '    timeout-minutes: 60\n')):
+                ('optional', '    timeout-minutes: 50\n', '    timeout-minutes: 50\n    continue-on-error: true\n'),
+                ('limit', '    timeout-minutes: 50\n', '    timeout-minutes: 60\n')):
             later = WORKFLOW[cut:]
             self.assertIn(old, later)
             with self.subTest(mutation=name), self.assertRaises(AssertionError):
@@ -795,6 +842,15 @@ class WorkflowTests(unittest.TestCase):
                          ('synchronize, reopened, ready_for_review]', 'synchronize, reopened]')):
             with self.subTest(old=old[:40]), self.assertRaises(AssertionError):
                 validate(WORKFLOW.replace(old, new, 1))
+
+    def test_a_light_run_that_reports_the_required_names_is_rejected(self):
+        for old, new in (("needs.plan.outputs.light == 'true' && 'Draft light run - ' || ", ''),
+                         ("needs.plan.outputs.light == 'true'", "needs.plan.outputs.light == 'false'"),
+                         ('      light: ${{ steps.plan.outputs.light }}\n', '')):
+            with self.subTest(old=old[:40]):
+                self.assertEqual(WORKFLOW.count(old), 1)
+                with self.assertRaises(AssertionError):
+                    validate(WORKFLOW.replace(old, new, 1))
 
     def test_a_matrix_without_fail_fast_false_is_rejected(self):
         for job in ('race', 'checks'):

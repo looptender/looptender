@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/looptender/looptender/internal/control"
 	"os"
 	"path/filepath"
 	"strings"
@@ -174,6 +175,58 @@ func TestSessionResetRefusals(t *testing.T) {
 			t.Fatalf("the owner was refused: %d %s", code, errs)
 		}
 	})
+	t.Run("the loop's own supervised session", func(t *testing.T) {
+		path, target := sessionResetFixture(t, nil)
+		stateDir := filepath.Join(filepath.Dir(path), "state")
+		t.Setenv(control.SupervisedLoopVar, stateDir)
+		if code, _, errs := runKeepgoing("session", "reset", "-c", path); code != exitUsage || !strings.Contains(errs, "session reset is a person's step") {
+			t.Fatalf("%d %s", code, errs)
+		}
+		saved(t, target)
+		if events, _ := os.ReadFile(filepath.Join(stateDir, "runs.jsonl")); strings.Contains(string(events), `"event":"session_reset"`) {
+			t.Fatalf("a refused reset was recorded: %s", events)
+		}
+		t.Setenv(control.SupervisedLoopVar, filepath.Join(t.TempDir(), "another-loop"))
+		if code, _, errs := runKeepgoing("session", "reset", "-c", path); code != exitOK {
+			t.Fatalf("a session supervised by another loop was refused: %d %s", code, errs)
+		}
+	})
+	t.Run("the BB thread the loop is supervising", func(t *testing.T) {
+		path, _ := sessionResetFixture(t, nil)
+		dir := filepath.Dir(path)
+		bbLoop := filepath.Join(dir, "bb-loop.yaml")
+		writeCustom(t, bbLoop, `version: 1
+loop:
+  name: example-bb-loop
+  state_dir: bb-state
+  prompt: Continue the fictional loop.
+  fallbacks: bb-fallbacks.yaml
+  adapter: bb
+  bb: {thread: thr_example_owner, cli: absent-bb}
+`, 0o600)
+		writeCustom(t, filepath.Join(dir, "bb-fallbacks.yaml"), `version: 1
+candidates:
+  - id: codex-route
+    adapter: codex
+    provider: codex
+    codex: {cli: absent-codex, workdir: .}
+    probe: {kind: command, command: [absent-probe]}
+`, 0o600)
+		t.Setenv("BB_THREAD_ID", "thr_example_owner")
+		if code, _, errs := runKeepgoing("enable", "-c", bbLoop); code != exitOK {
+			t.Fatal(errs)
+		}
+		if code, _, errs := runKeepgoing("session", "reset", "-c", bbLoop, "--target", "codex-route"); code != exitUsage || !strings.Contains(errs, "session reset is a person's step") {
+			t.Fatalf("%d %s", code, errs)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "bb-state", "targets", "codex-route", "session-reset")); !os.IsNotExist(err) {
+			t.Fatalf("a reset was recorded: %v", err)
+		}
+		t.Setenv("BB_THREAD_ID", "")
+		if code, _, errs := runKeepgoing("session", "reset", "-c", bbLoop, "--target", "codex-route"); code != exitOK {
+			t.Fatalf("a terminal was refused: %d %s", code, errs)
+		}
+	})
 	for name, tc := range map[string]struct {
 		args []string
 		edit func(string) string
@@ -263,5 +316,146 @@ func TestSessionResetReportsPartialDiagnosticFailure(t *testing.T) {
 				t.Fatalf("session not actually reset: %v", err)
 			}
 		})
+	}
+}
+
+func TestSessionResetAcceptsAnAntigravityTarget(t *testing.T) {
+	path, target := sessionResetFixture(t, func(text string) string {
+		return text[:strings.Index(text, "  adapter: custom")] + "  adapter: antigravity\n  antigravity:\n    cli: absent-example-agy\n    workdir: .\n    model: gemini-4-carbon\n"
+	})
+	if err := os.RemoveAll(target); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := runKeepgoing("session", "reset", "-c", path, "--json", "--note", "fictional reason")
+	var report sessionResetReport
+	if code != exitOK || json.Unmarshal([]byte(out), &report) != nil || report.Type != "session_reset" || report.Target != "primary" || report.HadSession || report.By != "terminal" {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+	events, _ := os.ReadFile(filepath.Join(filepath.Dir(path), "state", "runs.jsonl"))
+	if !strings.Contains(string(events), `"event":"session_reset"`) || !strings.Contains(string(events), `"hadSession":false`) || !strings.Contains(string(events), "fictional reason") {
+		t.Fatalf("event log: %s", events)
+	}
+	if entries, err := os.ReadDir(target); err == nil {
+		for _, entry := range entries {
+			if !strings.HasSuffix(entry.Name(), ".lock") {
+				t.Fatalf("a reset before any turn left %s", entry.Name())
+			}
+		}
+	}
+}
+
+func TestSessionResetForgetsAnAntigravityConversation(t *testing.T) {
+	path, target := sessionResetFixture(t, func(text string) string {
+		return text[:strings.Index(text, "  adapter: custom")] + "  adapter: antigravity\n  antigravity:\n    cli: absent-example-agy\n    workdir: .\n    model: gemini-4-carbon\n"
+	})
+	if err := os.RemoveAll(target); err != nil {
+		t.Fatal(err)
+	}
+	turn := strings.Repeat("0123456789abcdef", 4)
+	turnDir := filepath.Join(target, "acp-turns", turn)
+	if err := os.MkdirAll(turnDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	saved := `{"version":1,"sessionId":"fictional-session-1"}` + "\n"
+	for name, content := range map[string]string{
+		filepath.Join(target, "acp-session.json"):      saved,
+		filepath.Join(target, "acp-turn.json"):         `{"version":1,"turn":"` + turn + `"}` + "\n",
+		filepath.Join(turnDir, "acp-pending.json"):     `{"version":1,"turn":"` + turn + `","stopKey":"` + strings.Repeat("fedcba9876543210", 4) + `"}` + "\n",
+		filepath.Join(turnDir, "acp-not-started.json"): `{"version":1,"turn":"` + turn + `"}` + "\n",
+	} {
+		writeCustom(t, name, content, 0o600)
+	}
+	if code, _, errs := runKeepgoing("await-user", "-c", path, "--note", "fictional question"); code != exitOK {
+		t.Fatal(errs)
+	}
+	reset := func(wantHad bool) {
+		t.Helper()
+		code, out, errs := runKeepgoing("session", "reset", "-c", path, "--json")
+		var report sessionResetReport
+		if code != exitOK || json.Unmarshal([]byte(out), &report) != nil || report.Target != "primary" || report.HadSession != wantHad || len(report.Holds) != 1 || report.Holds[0] != "awaitingUser" {
+			t.Fatalf("%d %s %s", code, out, errs)
+		}
+		if _, err := os.Stat(filepath.Join(target, "acp-session.json")); !os.IsNotExist(err) {
+			t.Fatalf("the conversation is still saved: %v", err)
+		}
+	}
+	reset(true)
+	if marker, err := os.ReadFile(filepath.Join(target, "acp-session-reset.json")); err != nil || !strings.Contains(string(marker), turn) {
+		t.Fatalf("reset record: %s %v", marker, err)
+	}
+	_, status, _ := runKeepgoing("status", "-c", path, "--json")
+	if !strings.Contains(status, `"awaitingUser": true`) {
+		t.Fatalf("the hold was cleared: %s", status)
+	}
+	runKeepgoing("resume", "-c", path)
+	runKeepgoing("tick", "-c", path, "--dry-run")
+	if _, err := os.Stat(filepath.Join(target, "acp-session.json")); !os.IsNotExist(err) {
+		t.Fatalf("a check restored the forgotten conversation: %v", err)
+	}
+	runKeepgoing("await-user", "-c", path, "--note", "fictional question")
+	writeCustom(t, filepath.Join(target, "acp-session.json"), saved, 0o600)
+	reset(true)
+	reset(false)
+	events, _ := os.ReadFile(filepath.Join(filepath.Dir(path), "state", "runs.jsonl"))
+	if strings.Count(string(events), `"event":"session_reset"`) != 3 || strings.Count(string(events), `"hadSession":true`) != 2 || strings.Contains(string(events), "fictional-session-1") {
+		t.Fatalf("event log: %s", events)
+	}
+}
+
+func TestSessionResetForgetsAGenericACPSession(t *testing.T) {
+	path, target := sessionResetFixture(t, func(text string) string {
+		return text[:strings.Index(text, "  adapter: custom")] + "  adapter: acp\n  acp:\n    command: [absent-example-acp-agent, --stdio]\n    workdir: .\n"
+	})
+	if err := os.RemoveAll(target); err != nil {
+		t.Fatal(err)
+	}
+	turn := strings.Repeat("0123456789abcdef", 4)
+	turnDir := filepath.Join(target, "acp-turns", turn)
+	if err := os.MkdirAll(turnDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	saved := `{"version":1,"sessionId":"fictional-session-1"}` + "\n"
+	for name, content := range map[string]string{
+		filepath.Join(target, "acp-session.json"):      saved,
+		filepath.Join(target, "acp-turn.json"):         `{"version":1,"turn":"` + turn + `"}` + "\n",
+		filepath.Join(turnDir, "acp-pending.json"):     `{"version":1,"turn":"` + turn + `","stopKey":"` + strings.Repeat("fedcba9876543210", 4) + `"}` + "\n",
+		filepath.Join(turnDir, "acp-not-started.json"): `{"version":1,"turn":"` + turn + `"}` + "\n",
+	} {
+		writeCustom(t, name, content, 0o600)
+	}
+	if code, _, errs := runKeepgoing("await-user", "-c", path, "--note", "fictional question"); code != exitOK {
+		t.Fatal(errs)
+	}
+	reset := func(wantHad bool) {
+		t.Helper()
+		code, out, errs := runKeepgoing("session", "reset", "-c", path, "--json")
+		var report sessionResetReport
+		if code != exitOK || json.Unmarshal([]byte(out), &report) != nil || report.Target != "primary" || report.HadSession != wantHad || len(report.Holds) != 1 || report.Holds[0] != "awaitingUser" {
+			t.Fatalf("%d %s %s", code, out, errs)
+		}
+		if _, err := os.Stat(filepath.Join(target, "acp-session.json")); !os.IsNotExist(err) {
+			t.Fatalf("the conversation is still saved: %v", err)
+		}
+	}
+	reset(true)
+	if marker, err := os.ReadFile(filepath.Join(target, "acp-session-reset.json")); err != nil || !strings.Contains(string(marker), turn) {
+		t.Fatalf("reset record: %s %v", marker, err)
+	}
+	_, status, _ := runKeepgoing("status", "-c", path, "--json")
+	if !strings.Contains(status, `"awaitingUser": true`) {
+		t.Fatalf("the hold was cleared: %s", status)
+	}
+	runKeepgoing("resume", "-c", path)
+	runKeepgoing("tick", "-c", path, "--dry-run")
+	if _, err := os.Stat(filepath.Join(target, "acp-session.json")); !os.IsNotExist(err) {
+		t.Fatalf("a check restored the forgotten conversation: %v", err)
+	}
+	runKeepgoing("await-user", "-c", path, "--note", "fictional question")
+	writeCustom(t, filepath.Join(target, "acp-session.json"), saved, 0o600)
+	reset(true)
+	reset(false)
+	events, _ := os.ReadFile(filepath.Join(filepath.Dir(path), "state", "runs.jsonl"))
+	if strings.Count(string(events), `"event":"session_reset"`) != 3 || strings.Count(string(events), `"hadSession":true`) != 2 || strings.Contains(string(events), "fictional-session-1") {
+		t.Fatalf("event log: %s", events)
 	}
 }

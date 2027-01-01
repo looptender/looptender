@@ -133,6 +133,32 @@ class MacOSRaceTests(unittest.TestCase):
                 self.assertFalse(names <= set(macos_race.collect_tests(macos_race.ROOT, omitted)))
                 self.assertTrue(ci_plan.needs_macos_race([source]))
 
+    def test_tests_left_to_linux_are_not_selected_on_macos(self):
+        macos_race.verify_linux_race_only()
+        elsewhere = {name for names in macos_race.LINUX_RACE_ONLY.values() for name in names}
+        selected = set(macos_race.command_tests())
+        self.assertTrue(elsewhere)
+        self.assertFalse(elsewhere & selected)
+        self.assertEqual(elsewhere | selected, set(macos_race.collect_tests(macos_race.ROOT, macos_race.CMD_TEST_GLOBS)))
+
+    def test_a_test_left_to_linux_must_exist_and_build_there(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            folder = root / 'cmd/looptender'
+            folder.mkdir(parents=True)
+            for name, tag in (('example_unix_test.go', 'darwin || linux'), ('example_darwin_test.go', 'darwin')):
+                (folder / name).write_text(f'//go:build {tag}\n\npackage main\n\nfunc TestExample(t *testing.T) {{}}\n')
+            (folder / 'plain_test.go').write_text('package main\n\nfunc TestPlain(t *testing.T) {}\n')
+            unix = 'cmd/looptender/example_unix_test.go'
+            macos_race.verify_linux_race_only(root, {unix: ('TestExample',)})
+            self.assertEqual(macos_race.command_tests(root, {unix: ('TestExample',)}), [])
+            for source, name, reason in ((unix, 'TestGone', 'has no test named TestGone'),
+                                         ('cmd/looptender/gone_unix_test.go', 'TestExample', 'has no test named TestExample'),
+                                         ('cmd/looptender/example_darwin_test.go', 'TestExample', 'does not build on Linux'),
+                                         ('cmd/looptender/plain_test.go', 'TestPlain', 'would not run on macOS anyway')):
+                with self.subTest(source=source, name=name), self.assertRaisesRegex(ValueError, reason):
+                    macos_race.verify_linux_race_only(root, {source: (name,)})
+
     def test_service_budget_package_and_omission(self):
         package = './internal/servicebudget'
         self.assertEqual(macos_race.PLATFORM_PACKAGES.count(package), 1)
@@ -425,6 +451,37 @@ class MacOSRaceTests(unittest.TestCase):
         self.assertLessEqual(max(map(len, shares)) - min(map(len, shares)), 1)
         self.assertEqual(shares, macos_race.split_command_tests(list(reversed(names))))
         self.assertEqual(macos_race.split_command_tests(['TestB', 'TestD', 'TestA', 'TestC']), [['TestA', 'TestD'], ['TestB'], ['TestC']])
+
+    def test_the_known_slow_tests_exist_and_run_in_different_shares(self):
+        names = macos_race.command_tests()
+        shares = macos_race.split_command_tests(names)
+        macos_race.verify_command_shares(names, shares)
+        macos_race.verify_slow_command_tests(names, shares)
+        slow = macos_race.SLOW_COMMAND_TESTS
+        self.assertEqual(len(set(slow)), len(slow))
+        self.assertLessEqual(set(slow), set(names))
+        where = [index for name in slow for index, share in enumerate(shares) if name in share]
+        self.assertEqual(len(where), len(slow))
+        self.assertEqual(len(set(where)), len(slow))
+        self.assertLessEqual(max(map(len, shares)) - min(map(len, shares)), 1)
+
+    def test_slow_tests_are_dealt_out_first_and_the_rest_by_name(self):
+        names = ['TestE', 'TestA', 'TestB', 'TestC', 'TestD', 'TestF']
+        shares = macos_race.split_command_tests(names, slow=('TestA', 'TestD', 'TestGone'))
+        self.assertEqual(shares, [['TestA', 'TestC'], ['TestD', 'TestE'], ['TestB', 'TestF']])
+
+    def test_shares_that_do_not_hold_each_test_once_are_refused(self):
+        names = ['TestA', 'TestB']
+        macos_race.verify_command_shares(names, [['TestA'], ['TestB']])
+        for shares, wrong in (([['TestA'], []], 'TestB'), ([['TestA', 'TestB'], ['TestA']], 'TestA'), ([['TestA', 'TestB'], ['TestC']], 'TestC')):
+            with self.subTest(shares=shares), self.assertRaisesRegex(ValueError, 'exactly one.*' + wrong):
+                macos_race.verify_command_shares(names, shares)
+
+    def test_slow_tests_that_are_gone_or_share_a_share_are_refused(self):
+        with self.assertRaisesRegex(ValueError, 'named TestGone'):
+            macos_race.verify_slow_command_tests(['TestA'], [['TestA']], slow=('TestA', 'TestGone'))
+        with self.assertRaisesRegex(ValueError, 'in one share'):
+            macos_race.verify_slow_command_tests(['TestA', 'TestB'], [['TestA', 'TestB'], []], slow=('TestA', 'TestB'))
 
     def run_shares(self, names, behave):
         calls = []

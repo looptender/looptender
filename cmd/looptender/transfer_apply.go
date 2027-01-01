@@ -52,10 +52,19 @@ func checkTransferRecord(cfg *config.Config, allowStop bool) error {
 		}
 		return control.ErrTransferPending
 	}
-	if ctl.BBTarget != "" && (!transferThreadID.MatchString(ctl.BBTarget) || cfg.Loop.Adapter != "bb" || cfg.Loop.BB == nil || cfg.Loop.BB.Thread != ctl.BBTarget) {
+	if namesAnotherTarget(cfg, ctl) {
 		return errors.New("configuration does not match the transferred BB target; use the current loop configuration")
 	}
 	return nil
+}
+
+func namesAnotherTarget(cfg *config.Config, ctl control.File) bool {
+	return ctl.BBTarget != "" && (!transferThreadID.MatchString(ctl.BBTarget) || cfg.Loop.Adapter != "bb" || cfg.Loop.BB == nil || cfg.Loop.BB.Thread != ctl.BBTarget)
+}
+
+func targetChanged(cfg *config.Config) bool {
+	var ctl control.File
+	return cfg.IsLoaded() && readTransferRecord(cfg.Loop.StateDir, control.FileName, &ctl) == nil && ctl.PendingTransfer == nil && namesAnotherTarget(cfg, ctl)
 }
 
 func transferCaller(ctl control.File, to string, takeOver bool) error {
@@ -134,6 +143,9 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 	if err != nil {
 		e.errf("transfer: configuration unavailable; inspect it privately")
 		return exitUsage
+	}
+	if refuseChangedConfig(e, cfg, "transfer "+cmd) {
+		return exitFailed
 	}
 	if cfg.Loop.Adapter != "bb" || cfg.Loop.BB == nil || cfg.Loop.HasRouteList() {
 		return fail(errors.New("apply/recover support only a single BB primary without fallbacks"))
@@ -304,6 +316,9 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 		return pendingFail(err)
 	}
 	if edit != nil {
+		if planRecordedConfigEdit(cfg, p.After) != nil {
+			return pendingFail(errors.New("the replacement could not be recorded, so the configuration was not changed"))
+		}
 		if err := edit.Commit(); err != nil {
 			return pendingFail(err)
 		}
@@ -314,6 +329,9 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 	fresh, err := config.Load(*path)
 	if err != nil || fresh.Loop.StateDir != cfg.Loop.StateDir || fresh.SourceDigest() != p.After {
 		return pendingFail(errors.New("replacement configuration could not be verified"))
+	}
+	if settleRecordedConfigEdit(fresh) != nil {
+		return pendingFail(errors.New("the replacement could not be recorded"))
 	}
 	f, err := updateControlFrom(cfg.Loop.StateDir, "transfer_finish", origin, func(f *control.File) error {
 		if f.PendingTransfer == nil || *f.PendingTransfer != p || !f.AwaitingUser {
@@ -405,7 +423,7 @@ func resetTransferState(dir string, providerChange bool) error {
 	st.AwaitingReported = false
 	st.PrimaryResetsAt = time.Time{}
 	st.LastSwitchBackTry = time.Time{}
-	st.Returns, st.ReturnProbes = nil, nil
+	st.Returns, st.ReturnProbes, st.LimitLeaves, st.StepWait = nil, nil, nil, nil
 	st.ClearBriefs()
 	st.ClearChildErrors()
 	if state.Save(dir, st) != nil {

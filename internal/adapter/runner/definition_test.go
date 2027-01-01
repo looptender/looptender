@@ -84,7 +84,7 @@ func TestDefinitionBecomesASpecification(t *testing.T) {
 	if want := (Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, StructuredWaiting: true, TellsTurnEnd: true}); spec.Capabilities != want {
 		t.Fatalf("%+v", spec.Capabilities)
 	}
-	if got := strings.Join(spec.ObservationInputs(), ","); got != "DeferredInteraction,ErrorClass,Evidence,ResetsAt,SessionLost,State,TurnCompletedAt" {
+	if got := strings.Join(spec.ObservationInputs(), ","); got != "DeferredInteraction,ErrorClass,Evidence,ResetsAt,SessionLost,State,TurnCompletedAt,Unfamiliar" {
 		t.Fatalf("inputs %s", got)
 	}
 	if spec.Limits == nil || spec.Probe.Command == nil || spec.Probe.Judge == nil {
@@ -168,6 +168,8 @@ func TestDefinitionReadings(t *testing.T) {
 		{"a declared code", turn(exampleResult("failed", `,"error":{"code":"quota_exceeded","status":429}`), 1), exampleSessionToken, false, false, decide.ErrRateLimit},
 		{"another declared code", turn(exampleResult("failed", `,"error":{"code":"unauthorized"}`), 1), exampleSessionToken, false, false, decide.ErrAuth},
 		{"an undeclared code with a status the code table knows", turn(exampleResult("failed", `,"error":{"code":"internal","status":429}`), 1), exampleSessionToken, false, false, decide.ErrRateLimit},
+		{"an unfamiliar code with HTTP 429", turn(exampleResult("failed", `,"error":{"code":"example_new_code","status":429}`), 1), exampleSessionToken, false, false, decide.ErrUnknown},
+		{"HTTP 429 with no code", turn(exampleResult("failed", `,"error":{"status":429}`), 1), exampleSessionToken, false, false, decide.ErrRateLimit},
 		{"an undeclared code", turn(exampleResult("failed", `,"error":{"code":"internal"}`), 1), exampleSessionToken, false, false, decide.ErrUnknown},
 		{"a declared exit code", turn(``, 75), "", false, false, decide.ErrNetwork},
 		{"HTTP 403 is a restriction, not a login", turn(exampleResult("failed", `,"error":{"code":"internal","status":403}`), 1), exampleSessionToken, false, false, decide.ErrRestricted},

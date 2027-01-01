@@ -36,7 +36,7 @@ your device. Its boundaries around accounts and providers are fixed:
 - **Structured signals only.** Supervision classifies limits and errors only
   from structured sources (exit codes, JSON fields, HTTP status and provider
   status commands), never by reading transcript text. An unclassified error
-  stays `unknown`, and `unknown` never triggers failover.
+  stays `unknown`, and `unknown` never triggers failover unless a person says that error was a limit.
 
 ## Credentials and the account router boundary
 
@@ -150,6 +150,13 @@ provider, as above. A person clears it from an ordinary terminal with
 `looptender accounts clear-hold --account <id>`, then resumes the held loops.
 See [a plan or billing refusal holds one account](operations.md#a-plan-or-billing-refusal-holds-one-account).
 
+When the signal cannot tell a plan refusal from a restriction on the person, the
+whole provider is held. A person who has read the provider's message can then
+[hold only the refused account](operations.md#holding-only-the-refused-account)
+with `looptender accounts narrow-restriction`. It is refused after
+`account_on_hold`, a policy block or a second refused account, and is not a way
+around a restriction on the person.
+
 In the opt-in account router, a structured `403` restriction on a subscription
 is also saved in `router.json` across restarts so that subscription is not lent
 and its own sessions are not moved, until a person lifts it from an ordinary
@@ -218,7 +225,7 @@ for full tracking.
 | Core refusal and restriction holds (P8) | Released in v0.4.0 / v0.5.0 | Fixture-tested only; live provider captures and panel question answering remain open. |
 | Account router boundary and plan-terms notice | Released in v0.5.0 | Stand-ins plus two dated live Codex checks on test directories; live BB Claude switching at a natural limit remains open. |
 | Provider-wide restriction holds (`provider-restrictions.json`, `accounts clear-restriction`) (TOS1, `#1299`) | From v0.6.0 | Fixture-tested only; live provider verification remains open. |
-| Account holds for a plan or billing refusal (`account-holds.json`, `accounts clear-hold`) | From v0.7.0 | Fixture-tested only; no provider's real answer captured. Studio does not show or clear these holds yet. |
+| Account holds for a plan or billing refusal (`account-holds.json`, `accounts clear-hold`, `accounts narrow-restriction`) | From v0.7.0 | Fixture-tested only; no provider's real answer captured. Studio lists these holds, and a person can narrow or clear them there. |
 | Claude Code account categories (`account_on_hold`, `oauth_org_not_allowed`, `billing_error`, `authentication_failed`) (TOS2, `#1281`) | From v0.6.0 | Fixture-tested only; live provider verification remains open. |
 | Second-account confirmation (`init`, `fallbacks add`, `routes add`) and `doctor` `routes.second_account` warning (TOS5, `#1287`) | From v0.6.0 | Fixture-tested only; installed and live walkthrough remains open. |
 | Subscription + same-provider metered API / credits as standard second route (TOS4) | Partial foundation in v0.6.0's [API routes](api-routes.md) | Stand-ins and local fake endpoint only; no real charge verified; full recommendation ships with P7. |

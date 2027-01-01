@@ -23,11 +23,17 @@ func ExchangeAntigravityACPWith(ctx context.Context, r io.Reader, w io.Writer, s
 	if err != nil {
 		return AntigravityACPOutcome{Failed: true}, errors.New("acp: exchange configuration failed")
 	}
+	g.confirmLost = true
+	g.questions = true
 	return exchangeACPWithGate(ctx, g, r, w, saved, cwd, prompt, checkpoint)
 }
 
 func ExchangeGenericACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, prompt string, checkpoint func(context.Context, AntigravityACPCheckpoint) error) (AntigravityACPOutcome, error) {
-	g, err := NewGenericACPGate(saved)
+	return ExchangeGenericACPWith(ctx, r, w, saved, cwd, prompt, GenericACPSettings{}, checkpoint)
+}
+
+func ExchangeGenericACPWith(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, prompt string, want GenericACPSettings, checkpoint func(context.Context, AntigravityACPCheckpoint) error) (AntigravityACPOutcome, error) {
+	g, err := NewGenericACPGateWith(saved, want)
 	if err != nil {
 		return AntigravityACPOutcome{Failed: true}, errors.New("acp: exchange configuration failed")
 	}
@@ -45,7 +51,7 @@ func exchangeACPWithGate(ctx context.Context, g *AntigravityACPGate, r io.Reader
 	if ctx == nil || r == nil || w == nil || checkpoint == nil {
 		return fail("configuration")
 	}
-	if _, err := acpOpenSessionFrame(saved, cwd); err != nil {
+	if _, err := acpOpenSessionFrame(saved, cwd, false); err != nil {
 		return fail("configuration")
 	}
 	promptSession := saved
@@ -101,11 +107,13 @@ func exchangeACPWithGate(ctx context.Context, g *AntigravityACPGate, r io.Reader
 			return fail("protocol")
 		}
 		if len(outgoing) > 0 {
-			if !g.out.NeedsUser {
-				return fail("protocol")
-			}
-			if stage := save(AntigravityACPCheckpoint{SessionID: g.out.SessionID, NeedsUser: true}); stage != "" {
-				return fail(stage)
+			if !g.takeCustomReply() {
+				if !g.out.NeedsUser {
+					return fail("protocol")
+				}
+				if stage := save(AntigravityACPCheckpoint{SessionID: g.out.SessionID, NeedsUser: true}); stage != "" {
+					return fail(stage)
+				}
 			}
 			for _, reply := range outgoing {
 				if stage := write(reply); stage != "" {
@@ -118,6 +126,14 @@ func exchangeACPWithGate(ctx context.Context, g *AntigravityACPGate, r io.Reader
 			frame, err := g.OpenSession(cwd)
 			if err != nil {
 				return fail("configuration")
+			}
+			if stage := write(frame); stage != "" {
+				return fail(stage)
+			}
+		case "resume-failed":
+			frame, err := g.ConfirmLost()
+			if err != nil {
+				return fail("protocol")
 			}
 			if stage := write(frame); stage != "" {
 				return fail(stage)

@@ -21,6 +21,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 const backgroundLaunchEnv = "LOOPTENDER_BACKGROUND_LAUNCH"
@@ -162,15 +163,28 @@ func startLaunched(e env, executable, path string, cfg *config.Config, allowShar
 	if !found {
 		return 0, false
 	}
+	again := []string{"start", "--background", "-c", path}
+	if allowShare {
+		again = append(again, "--allow-second-loop")
+	}
+	folders := agentWritableFolders(cfg)
+	if err := launchPathError(folders, executable, again...); err != nil {
+		e.errf("start refused, nothing changed: %v", err)
+		return exitFailed, true
+	}
+	folders.warnArguments(e, "start", cfg)
+	if !folders.project {
+		e.errf("start: warning: %s %s", serviceNoProject, serviceNoProjectFix)
+	}
 	for path, b := range plan.Files {
-		if os.WriteFile(path, b, 0o600) != nil {
+		if snapshot.WriteRegular(path, b, 0o600) != nil {
 			removeLaunchFiles(plan)
 			return 0, false
 		}
 	}
 	vars, dropped := launchEnvironment(os.Environ(), reportEnvNames(cfg))
 	b, _ := json.Marshal(vars)
-	if os.WriteFile(envFile, b, 0o600) != nil {
+	if snapshot.WriteRegular(envFile, b, 0o600) != nil {
 		return 0, false
 	}
 	ctx, cancel := context.WithTimeout(e.ctx, launchAckWait)
@@ -182,7 +196,7 @@ func startLaunched(e env, executable, path string, cfg *config.Config, allowShar
 	}
 	var reply startReply
 	for {
-		if b, err := os.ReadFile(ackFile); err == nil && json.Unmarshal(b, &reply) == nil {
+		if b, err := snapshot.ReadFile(ackFile); err == nil && json.Unmarshal(b, &reply) == nil {
 			break
 		}
 		if ctx.Err() != nil {
@@ -295,7 +309,7 @@ func finishLaunchEnv(label, envFile string) error {
 	if envFile == "" {
 		return nil
 	}
-	b, err := os.ReadFile(envFile)
+	b, err := snapshot.ReadFile(envFile)
 	_ = os.Remove(envFile)
 	var vars []string
 	if err == nil {
@@ -326,7 +340,7 @@ func writeAck(path string, r startReply) error {
 		return err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	if err := snapshot.WriteRegular(tmp, b, 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
@@ -409,7 +423,7 @@ func recordLaunchJob(stateDir string) func() {
 	}
 	b, _ := json.Marshal(j)
 	path := filepath.Join(stateDir, launchJobName)
-	if os.WriteFile(path, append(b, '\n'), 0o600) != nil {
+	if snapshot.WriteRegular(path, append(b, '\n'), 0o600) != nil {
 		return func() {}
 	}
 	return func() { _ = os.Remove(path) }
@@ -463,7 +477,7 @@ var launchJobRunning = func(j launchJob) bool {
 }
 
 func readLaunchJobRecord(stateDir string) *launchJob {
-	b, err := os.ReadFile(filepath.Join(stateDir, launchJobName))
+	b, err := snapshot.ReadFile(filepath.Join(stateDir, launchJobName))
 	if err != nil || len(b) > 4096 {
 		return nil
 	}

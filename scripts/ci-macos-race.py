@@ -47,6 +47,7 @@ PLATFORM_PACKAGES = (
     './internal/testexec',
     './internal/router/channel',
     './internal/router/core',
+    './internal/router/heldport',
     './internal/router/login',
     './internal/telegram',
     './internal/adapter/sessionpipe',
@@ -125,7 +126,134 @@ CMD_TEST_GLOBS = (
     'cmd/looptender/memory_setup_inventory_test.go',
     'cmd/looptender/memory_setup_references_test.go',
     'cmd/looptender/memory_config_test.go',
+    'cmd/looptender/config_changed*_test.go',
+    'cmd/looptender/config_location_test.go',
+    'cmd/looptender/config_move_link_test.go',
+    'cmd/looptender/config_unloaded*_test.go',
+    'cmd/looptender/linked_config_test.go',
+    'cmd/looptender/state_folder_test.go',
 )
+
+LINUX_RACE_ONLY = {
+    'cmd/looptender/away_scope_changed_unix_test.go': (
+        'TestAChangedConfigurationGivesNoAwayStanding',
+        'TestADigestCountsALoopWhoseConfigurationChanged',
+        'TestALoopScopeLeavesOutAnotherLoopWhoseConfigurationChanged',
+        'TestAProjectScopeReportsALoopWhoseConfigurationChanged',
+    ),
+    'cmd/looptender/away_scope_strict_unix_test.go': (
+        'TestAChangedConfigurationGetsNoPermissionNotice',
+        'TestAChangedLoopCountsForChannelsAndApprovals',
+        'TestADigestDueInTheTurnThatChangedTheConfigurationGoesOut',
+        'TestANoticeOfALoopOfAnotherProjectGoesOutAtOnceAfterItsConfigurationChanged',
+        'TestAReplacedStateFolderDoesNotMakeTheProjectUncertain',
+        'TestDecisionsOfARepositoryAChangedConfigurationNamesAreNotRead',
+        'TestOnlyLoopsCertainlyInScopeCountForEveryLoopHeld',
+        'TestTheNoticeOfALostStateFolderReachesTelegramUnderAProjectScope',
+    ),
+    'cmd/looptender/config_changed_running_turn_test.go': (
+        'TestAHoldIsNotSavedInTheFolderAnotherLoopKeepsItsStateIn',
+        'TestAStopLeavesATurnItCannotTraceToTheRecordedFolder',
+        'TestAStopLeavesTheTurnOfAnotherLoopOrAnEarlierRoute',
+        'TestAStopSaysWhenTheTurnWasAskedButNotSeenToEnd',
+        'TestAStopWithLanesEndsTheTurnAndSaysTheLanesKeepRunning',
+        'TestRetargetingForgetsTheTurnOfTheEarlierRoute',
+        'TestStoppingEveryLoopAsksEveryTurnBeforeItWaits',
+        'TestStoppingEveryLoopKeepsToItsTime',
+        'TestTelegramSaysTheTurnEnded',
+    ),
+    'cmd/looptender/config_not_a_file_unix_test.go': (
+        'TestAFileFarOverTheLimitIsTreatedAsUnloadable',
+        'TestARecordThatIsNotAFileDoesNotKeepACommandWaiting',
+        'TestAnImmediateStopEndsTheTurnWhenTheControlFileIsNotAFile',
+    ),
+    'cmd/looptender/config_unloaded_registered_test.go': (
+        'TestAConfigurationThatNamesAnotherThreadOffersPauseAndStop',
+        'TestAHoldForAnUnloadedConfigurationNobodyRegisteredIsSavedOutside',
+        'TestAnUnloadedConfigurationTakesOnlyHolds',
+        'TestAnUnloadedConfigurationWithoutARecordUsesTheRegisteredStateFolder',
+    ),
+    'cmd/looptender/held_again_unix_test.go': (
+        'TestACheckThatReadAHoldBeforeItsResumeDoesNotPutItBack',
+        'TestAHoldThatCannotBeReadSaysWhichLoopThePrintedCommandStops',
+        'TestAResumeSaysWhichLoopStaysStoppedAndHowToResumeIt',
+        'TestAStopHoldsAgainWhenAnEarlierCopyOfTheControlsIsPutBack',
+        'TestAStopOfAPlaceThatIsGoneLeavesOutNoLoop',
+        'TestAStopWithLanesSavedOutsideReachesControlsThatHoldAStop',
+        'TestAnEarlierLaneStopLeavesALaterOneInTheControls',
+        'TestStatusNamesTheNewestHoldAndHowManyAreEarlier',
+        'TestTheNotesKeepOnlyStopsThatAreStillThere',
+    ),
+    'cmd/looptender/held_apart_unix_test.go': (
+        'TestAMovedLoopThatWasResumedIsNotHeldBackAtItsFirstPath',
+        'TestANewSetupIsNotHeldByEarlierStopsOfThatName',
+        'TestAPlaceOfTheStoppedLoopIsNeverLeftOut',
+        'TestAResumeThatCannotBeWrittenDownLeavesTheLoopHeld',
+        'TestAStopAfterAnUnreadableOneLeavesNoLoopOut',
+        'TestAStopForTheLoopAFileNamedSaysWhatHappensToItsRegisteredLoop',
+        'TestAStopOfANewProjectAtAnOldPathLeavesTheFirstLoopAlone',
+        'TestEachStopKeepsItsOwnRecord',
+        'TestOnlyAResumeOfTheStoppedLoopEndsTheStopForItsCopies',
+        'TestStudioAndTelegramSayHowToGoOnWhileTheFileNamesAnotherLoop',
+        'TestStudioTelegramAndStatusNameTheStopThatHoldsALoop',
+        'TestTelegramNamesTheFolderWhenSavedHoldsCannotBeRead',
+    ),
+    'cmd/looptender/held_loop_unix_test.go': (
+        'TestALoopMovedAndResumedThereIsNotHeldAgain',
+        'TestAReplySaysWhereTheStopIsAlsoWhenTheTurnWasEnded',
+        'TestAResumeEndsAStopAlsoAfterItsFolderWasRestored',
+        'TestAResumeOfTheLoopAFileNamesNowKeepsTheStopOfTheFirst',
+        'TestAStopAtOnceReachesTheLoopAHeldFileNames',
+        'TestAStopFromStudioLeavesTheLoopTheFileNamesAlone',
+        'TestAStopHoldsExactlyTheLoopThatWasStoppedUntilItIsResumed',
+        'TestAStopStaysWithItsLoopWhenTheFileIsHeldForAnotherToo',
+        'TestStudioAndTelegramShowALoopHeldByAFileThatCannotBeRead',
+        'TestStudioResumesALoopWhoseStopIsNotYetInItsControls',
+    ),
+    'cmd/looptender/linked_config_test.go': (
+        'TestAHoldReachesTheFolderTheRepairedConfigurationNames',
+        'TestAHoldStaysWithTheLoopWhenAnUnloadedFileNamesAnotherLoopsFolder',
+        'TestAHoldThatCannotBeSavedOutsideTooIsNotReportedAsSaved',
+        'TestAStopOfALoopWhoseFileNamesAnotherConversationSaysTheTurnGoesOn',
+        'TestAStopSavedOutsideTheControlsIsNotSavedTwice',
+        'TestAStopSavedOutsideTheControlsSaysTheTurnGoesOnWhenTheFileNamesAnotherConversation',
+    ),
+    'cmd/looptender/saved_hold_outside_unix_test.go': (
+        'TestACheckReadsAHoldSavedAfterItsControls',
+        'TestAClientStopIsKeptUnderTheNameTheConfigurationHasNow',
+        'TestALoopMovedAfterItsResumeIsNotHeldAgain',
+        'TestASavedStopHoldsACopyThatChecksAfterTheFirstPathWasResumed',
+        'TestASavedStopHoldsALaterCopyAtAnotherPathUntilOneResume',
+        'TestASavedStopHoldsALoopThatWasMovedAndRenamed',
+        'TestASavedStopLeavesALoopOfAnotherNameAlone',
+        'TestASavedStopThatCannotBeReadHoldsTheLoopsItMayBeFor',
+        'TestAStopOfAConfigurationThatCannotBeReadIsSaved',
+        'TestAStopOfAFileThatIsNoLoopSavesNothing',
+        'TestAStopSavedOutsideTheControlsEndsTheRunningTurn',
+        'TestStudioAndTelegramSaveAHoldTheControlsCannotTake',
+    ),
+    'cmd/looptender/state_files_unix_test.go': (
+        'TestARecordFarOverTheLimitIsNotRead',
+        'TestAStopIsReportedAsSavedWhenTheHistoryCannotBeWritten',
+        'TestAnImmediateStopEndsTheTurnWhenOneOfItsFilesIsAPipe',
+        'TestStoppingEveryLoopGoesOnPastALoopThatDoesNotAnswer',
+    ),
+    'cmd/looptender/state_folder_saved_unix_test.go': (
+        'TestAClientStopOfALoopWhoseFolderIsNotKnownIsSaved',
+        'TestAMovedConfigurationKeepsItsSavedStop',
+        'TestASavedStopHoldsOnceTheFolderIsPutBack',
+        'TestAStopAndAPauseSavedWhileTheFolderIsNotKnownBothReachTheControls',
+        'TestAStopOverASavedFileThatCannotBeReadIsAStop',
+        'TestNothingStartsWhileTheSavedStopCannotBeRead',
+        'TestStopAllStopsALoopWhoseFolderIsNotKnown',
+        'TestStudioSavesAHoldWhenTheFolderIsNotKnown',
+    ),
+    'cmd/looptender/state_folder_test.go': (
+        'TestACheckRunsNothingWhenTheStateFolderWasReplaced',
+        'TestADaemonRunsNothingOnceTheStateFolderIsReplaced',
+        'TestAHoldWithoutARecordIsSavedOutsideAFolderReachedThroughALink',
+    ),
+}
 
 TEST_FUNC = re.compile(r'^func ((?:Test|Example|Fuzz)\w*)\(', re.M)
 
@@ -133,6 +261,11 @@ COMMAND_PACKAGE = 'github.com/looptender/looptender/cmd/looptender'
 COMMAND_SHARES = 3
 COMMAND_SHARE_LIMIT = 480
 SLOWEST_SHOWN = 5
+SLOW_COMMAND_TESTS = (
+    'TestPanelSuspendedServerIsRunningButNotAnswering',
+    'TestBuildSecuritySwapsAndRunsRealBinary',
+    'TestDemoRunPlaysLimitWaitWakeAndRecovery',
+)
 
 
 def _eval_build_expr(expr, goos, *, cgo=True):
@@ -171,13 +304,16 @@ def _filename_os_tag(path):
 
 
 def builds_on_darwin(path, text, *, cgo=True):
-    """Return True if path compiles on darwin under -race according to filename OS suffix and //go:build tags."""
+    return builds_on(path, text, 'darwin', cgo=cgo)
+
+
+def builds_on(path, text, goos, *, cgo=True):
     os_tag = _filename_os_tag(path)
-    if os_tag and not _eval_build_expr(os_tag, 'darwin', cgo=cgo):
+    if os_tag and not _eval_build_expr(os_tag, goos, cgo=cgo):
         return False
     header = _header_before_package(text)
     for expr in GO_BUILD_LINE.findall(header):
-        if not _eval_build_expr(expr, 'darwin', cgo=cgo):
+        if not _eval_build_expr(expr, goos, cgo=cgo):
             return False
     return True
 
@@ -208,6 +344,26 @@ def collect_tests(root, patterns):
                 continue
             names.update(TEST_FUNC.findall(text))
     return sorted(names)
+
+
+def verify_linux_race_only(root=ROOT, linux_only=LINUX_RACE_ONLY):
+    selected = set(collect_tests(root, CMD_TEST_GLOBS))
+    for source, names in linux_only.items():
+        path = root / source
+        text = path.read_text(errors='replace') if path.is_file() else ''
+        missing = sorted(set(names) - set(TEST_FUNC.findall(text)))
+        if missing:
+            raise ValueError(f'{source} has no test named {", ".join(missing)}: remove it from LINUX_RACE_ONLY')
+        if not builds_on(path, text, 'linux'):
+            raise ValueError(f'{source} does not build on Linux, so its tests must run on macOS: remove it from LINUX_RACE_ONLY')
+        unselected = sorted(set(names) - selected)
+        if unselected:
+            raise ValueError(f'{source}: {", ".join(unselected)} would not run on macOS anyway: remove it from LINUX_RACE_ONLY')
+
+
+def command_tests(root=ROOT, linux_only=LINUX_RACE_ONLY):
+    elsewhere = {name for names in linux_only.values() for name in names}
+    return [name for name in collect_tests(root, CMD_TEST_GLOBS) if name not in elsewhere]
 
 
 def darwin_files(root=ROOT):
@@ -277,9 +433,26 @@ def verify_test2json_execution(log_path, expected_names):
         raise ValueError(f'{log_path}: executed tests differ from expected macOS test inventory')
 
 
-def split_command_tests(names, shares=COMMAND_SHARES):
-    ordered = sorted(set(names))
+def split_command_tests(names, shares=COMMAND_SHARES, slow=SLOW_COMMAND_TESTS):
+    known = set(names)
+    first = [name for name in slow if name in known]
+    ordered = first + sorted(known - set(first))
     return [ordered[i::shares] for i in range(shares)]
+
+
+def verify_command_shares(names, shares):
+    dealt = collections.Counter(name for share in shares for name in share)
+    wrong = sorted(name for name in dealt.keys() | set(names) if dealt[name] != 1 or name not in names)
+    if wrong:
+        raise ValueError(f'not in exactly one cmd/looptender share: {", ".join(wrong)}')
+
+
+def verify_slow_command_tests(names, shares, slow=SLOW_COMMAND_TESTS):
+    missing = [name for name in slow if name not in names]
+    if missing:
+        raise ValueError(f'no selected cmd/looptender test is named {", ".join(missing)}: remove it from SLOW_COMMAND_TESTS')
+    if any(sum(name in share for name in slow) > 1 for share in shares):
+        raise ValueError('two tests of SLOW_COMMAND_TESTS are in one share: list at most one for each share')
 
 
 def slowest_tests(log_path, count=SLOWEST_SHOWN):
@@ -303,6 +476,7 @@ def describe_share(index, shares, tests, seconds, slowest, limit=COMMAND_SHARE_L
 
 def run_command_shares(root, binary, build, names, run=subprocess.run):
     shares = split_command_tests(names)
+    verify_command_shares(names, shares)
     for index, share in enumerate(shares):
         if not share:
             raise ValueError(f'cmd/looptender share {index + 1} of {len(shares)} has no tests')
@@ -332,6 +506,7 @@ def run_command_shares(root, binary, build, names, run=subprocess.run):
 
 def run_suite(root=ROOT):
     verify_coverage(root)
+    verify_linux_race_only(root)
     started = time.monotonic()
     print(f'::group::macOS platform packages under -race ({len(PLATFORM_PACKAGES)} packages)', flush=True)
     subprocess.run(['go', 'test', '-race', '-count=1', *PLATFORM_PACKAGES], cwd=root, check=True)
@@ -347,7 +522,7 @@ def run_suite(root=ROOT):
                         'go', 'test', '-race', pkg, '-run', pattern, '-count=1'], cwd=root, check=True)
         print('::endgroup::', flush=True)
 
-    cmd_names = collect_tests(root, CMD_TEST_GLOBS)
+    cmd_names = command_tests(root)
     with tempfile.TemporaryDirectory(prefix='ci-macos-race-') as build:
         binary = str(Path(build) / 'command.test')
         print('::group::Compile cmd/looptender tests under -race', flush=True)
@@ -367,8 +542,14 @@ def run_suite(root=ROOT):
 
 def main(argv):
     if argv == ['--check']:
-        n = verify_coverage(ROOT)
-        print(f'ci-macos-race: all darwin files covered ({n} cmd/looptender OS/service tests selected).')
+        verify_coverage(ROOT)
+        verify_linux_race_only(ROOT)
+        names = command_tests(ROOT)
+        shares = split_command_tests(names)
+        verify_command_shares(names, shares)
+        verify_slow_command_tests(names, shares)
+        print(f'ci-macos-race: all darwin files covered ({len(names)} cmd/looptender OS/service tests selected, '
+              f'{sum(map(len, LINUX_RACE_ONLY.values()))} more run under the race detector on Linux only).')
         return 0
     if not argv:
         run_suite(ROOT)

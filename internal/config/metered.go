@@ -14,6 +14,7 @@ import (
 	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/lock"
+	snapfile "github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
@@ -114,7 +115,7 @@ type MeteredRouteApproval struct {
 }
 
 func LoadMeteredApprovals(path string) (MeteredApprovals, error) {
-	f, err := os.Open(path)
+	f, err := snapfile.OpenRegular(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return MeteredApprovals{Version: 1, Loops: map[string]MeteredApproval{}}, nil
 	}

@@ -2,13 +2,13 @@ package supervise
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
@@ -24,8 +24,15 @@ type ChildSuccessorMaker interface {
 	Spawn(ctx context.Context, r bb.SpawnRequest) (string, error)
 }
 
+type laneRetryReleaser interface {
+	InspectParkedLane(ctx context.Context, id string, released bool) (decide.LaneFacts, adapter.OwnRetry, error)
+	CancelLaneOwnRetry(ctx context.Context, id string, read adapter.OwnRetry) (bool, error)
+	LaneOptions(ctx context.Context, id string) decide.ThreadOptions
+}
+
 type ReplacePlan struct {
 	Loop                   string
+	Name                   string
 	Coordinator            string
 	Provider               string
 	Model                  string
@@ -40,6 +47,8 @@ type ReplacePlan struct {
 	Only                   []string
 	Now                    time.Time
 	Reserve                func() error
+	PastQueuedRetry        bool
+	WaitIfResetWithin      time.Duration
 }
 
 type ReplaceResult struct {
@@ -75,6 +84,7 @@ const (
 	SkipWaiting      = "waiting on a person"
 	SkipQueued       = "has queued input"
 	SkipRetrying     = "a provider retry is on the way"
+	SkipRetryKept    = "its queued provider retry was not released"
 	SkipReset        = "its usage limit has reset"
 )
 
@@ -93,12 +103,14 @@ const (
 	successorFindTime    = 20 * time.Second
 )
 
-func successorTitle(loop string) (string, error) {
-	b := make([]byte, 4)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
+func successorName(p ReplacePlan, title string) string {
+	switch {
+	case title != "":
+		return title
+	case p.Name != "":
+		return p.Name + " · lane"
 	}
-	return fmt.Sprintf("keepgoing: %s lane (continued, %s)", loop, hex.EncodeToString(b)), nil
+	return p.Loop + " · lane"
 }
 
 func successorPrompt(loop, child, memoryDir string) string {
@@ -124,13 +136,14 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 	if r == nil || r.Coordinator != p.Coordinator {
 		carried := map[string]state.ChildSuccessor{}
 		var intent *state.ChildSuccessorIntent
+		var released map[string]bool
 		if r != nil {
 			for k, v := range r.Replaced {
 				carried[k] = v
 			}
-			intent = r.Intent
+			intent, released = r.Intent, maps.Clone(r.RetryReleased)
 		}
-		r = &state.ChildSuccessors{Coordinator: p.Coordinator, Provider: p.Provider, Replaced: carried, Intent: intent}
+		r = &state.ChildSuccessors{Coordinator: p.Coordinator, Provider: p.Provider, Replaced: carried, Intent: intent, RetryReleased: released}
 		*rec = r
 		if !p.DryRun {
 			env.Save()
@@ -179,6 +192,11 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 		id         string
 		place      bb.Place
 		permission string
+		retry      *adapter.OwnRetry
+	}
+	var releaser laneRetryReleaser
+	if p.PastQueuedRetry {
+		releaser, _ = maker.(laneRetryReleaser)
 	}
 	var eligible []candidate
 	var only map[string]bool
@@ -220,6 +238,10 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 			res.Unknown++
 			return
 		}
+		if ctx.Err() != nil || env.Left() < successorInspectTime {
+			res.Unknown++
+			return
+		}
 		if r.InspectFailures == nil {
 			r.InspectFailures = map[string]int{}
 		}
@@ -255,26 +277,39 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 			continue
 		}
 		ictx, cancel = context.WithTimeout(ctx, successorScanTime)
-		f := maker.InspectLane(ictx, id)
+		var f decide.LaneFacts
+		var own adapter.OwnRetry
+		var retriesErr error
+		if releaser != nil {
+			f, own, retriesErr = releaser.InspectParkedLane(ictx, id, r.RetryReleased[id])
+		} else {
+			f = maker.InspectLane(ictx, id)
+		}
 		cancel()
 		if !f.Verified {
 			unknown(id, SkipNotInspected)
 			continue
 		}
+		if retriesErr != nil {
+			unknown(id, SkipInputUnknown)
+			continue
+		}
+		queueStays, inTheWay := decide.LaneQueueStays(f, own.Only(), own.SendAt, now, p.WaitIfResetWithin)
+		parked := inTheWay || releaser != nil && f.Queued == 0 && r.RetryReleased[id]
 		switch {
 		case f.WaitingOnPerson:
 			skip(id, SkipWaiting)
 			continue
-		case f.Queued > 0:
+		case queueStays != "":
 			skip(id, SkipQueued)
 			continue
-		case f.Retrying:
+		case f.Retrying && !parked:
 			skip(id, SkipRetrying)
 			continue
 		}
 		if !p.AllOldProvider {
 			switch {
-			case !f.Errored:
+			case !f.Errored && !parked:
 				skip(id, SkipNotErrored)
 				continue
 			case !f.InputKnown:
@@ -286,7 +321,7 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 			case f.Class != decide.ErrRateLimit:
 				skip(id, SkipNotLimit(f.Class))
 				continue
-			case !f.ResetsAt.IsZero() && !f.ResetsAt.After(now):
+			case !parked && !f.ResetsAt.IsZero() && !f.ResetsAt.After(now):
 				skip(id, SkipReset)
 				continue
 			}
@@ -301,7 +336,11 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 				perm = ceiling
 			}
 		}
-		eligible = append(eligible, candidate{id, info.Place, perm})
+		var release *adapter.OwnRetry
+		if inTheWay {
+			release = &own
+		}
+		eligible = append(eligible, candidate{id, info.Place, perm, release})
 	}
 	res.Eligible = len(eligible)
 	if len(eligible) > 0 {
@@ -330,18 +369,24 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 	r.SkippedRun, r.SkippedLife = res.CappedRun, res.CappedLife
 	env.Save()
 	complete := res.Unknown == 0
+	saveChecked := func() error {
+		if env.SaveChecked != nil {
+			return env.SaveChecked()
+		}
+		env.Save()
+		return nil
+	}
 	for _, c := range eligible[:res.WouldCreate] {
 		if env.Left() < newThreadPlaceTime+successorSpawnTime+successorFindTime || env.Held() {
 			complete = false
 			break
 		}
-		title, err := successorTitle(p.Loop)
+		nameCtx, nameCancel := context.WithTimeout(ctx, newThreadPlaceTime)
+		title, err := continuedTitle(successorName(p, sourceTitle(nameCtx, maker, c.id)), p.Provider)
+		nameCancel()
 		if err != nil {
 			return res, errors.New("could not generate a title")
 		}
-		nameCtx, nameCancel := context.WithTimeout(ctx, newThreadPlaceTime)
-		title = continuationTitle(nameCtx, maker, c.id, title)
-		nameCancel()
 		if env.Held() || env.Left() < successorSpawnTime+successorFindTime {
 			complete = false
 			break
@@ -364,14 +409,26 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 				return res, err
 			}
 		}
-		r.Intent.Asked = true
-		saveErr := error(nil)
-		if env.SaveChecked != nil {
-			saveErr = env.SaveChecked()
-		} else {
-			env.Save()
+		if c.retry != nil {
+			kept, tried := releaseLaneRetry(ctx, releaser, r, c.id, *c.retry, env, saveChecked)
+			if kept != "" {
+				r.Intent = nil
+				r.Created--
+				*lifetime--
+				if tried {
+					unknown(c.id, SkipRetryKept)
+					complete = complete && res.Unknown == 0
+				} else {
+					skip(c.id, SkipOutOfTime)
+					complete = false
+				}
+				env.Save()
+				env.Warn("replacing a blocked child lane: " + kept + "; no successor was asked for, so that two conversations do not do the same work")
+				continue
+			}
 		}
-		if saveErr != nil {
+		r.Intent.Asked = true
+		if saveChecked() != nil {
 			r.Intent.Asked = false
 			complete = false
 			env.Warn("replacing blocked child lanes: the record could not be saved, so no successor was asked for; a later check tries again")
@@ -413,6 +470,27 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 	return res, nil
 }
 
+func releaseLaneRetry(ctx context.Context, releaser laneRetryReleaser, r *state.ChildSuccessors, id string, own adapter.OwnRetry, env ChildMoveEnv, save func() error) (kept string, tried bool) {
+	if env.Left() < 2*turnRetryTimeout+successorSpawnTime+successorFindTime || env.Held() {
+		return "there was no time left in this check to cancel BB's own queued retry, or the loop is held", false
+	}
+	if r.RetryReleased == nil {
+		r.RetryReleased = map[string]bool{}
+	}
+	r.RetryReleased[id] = true
+	if save() != nil {
+		delete(r.RetryReleased, id)
+		return "the record could not be saved, so BB's own queued retry was not cancelled", true
+	}
+	kept, after := cancelReadRetry(ctx, env.Left,
+		func(ctx context.Context) (bool, error) { return releaser.CancelLaneOwnRetry(ctx, id, own) },
+		func(ctx context.Context) decide.ThreadOptions { return releaser.LaneOptions(ctx, id) })
+	if after == decide.RetryTurnRunning || after == decide.RetryMessageWaiting || after == decide.RetryNotCancelled {
+		delete(r.RetryReleased, id)
+	}
+	return kept, true
+}
+
 func (t *tick) replaceBlockedChildren() (held bool) {
 	if t.fb == nil || t.admission.Defer {
 		return false
@@ -433,10 +511,12 @@ func (t *tick) replaceBlockedChildren() (held bool) {
 		return false
 	}
 	model, reasoning := c.BB.SuccessorModel()
-	p := ReplacePlan{Loop: t.loop.Name, Coordinator: coordinator, Provider: c.Provider, Model: model, Reasoning: reasoning, MemoryDir: prompt.ObserveSharedPointers(t.loop).MemoryDir,
+	name, _ := t.shownName(coordinator)
+	p := ReplacePlan{Loop: t.loop.Name, Name: name, Coordinator: coordinator, Provider: c.Provider, Model: model, Reasoning: reasoning, MemoryDir: prompt.ObserveSharedPointers(t.loop).MemoryDir,
 		Permission: c.BB.SuccessorPermission(), UnknownChildPermission: config.DefaultNewThreadPermission, Lifetime: t.loop.Limits.MaxChildSuccessors, DryRun: t.opts.DryRun,
-		Reserve: func() error { _, err := t.reserveSend(childSuccessorAction, coordinator); return err },
-		Only:    append([]string{}, m.MovedIDs...), Ceiling: c.BB.NewThreadPermission()}
+		Reserve:         func() error { _, err := t.reserveSend(childSuccessorAction, coordinator); return err },
+		PastQueuedRetry: true, WaitIfResetWithin: t.loop.Errors.WaitIfResetWithin.Duration,
+		Only: append([]string{}, m.MovedIDs...), Ceiling: c.BB.NewThreadPermission()}
 	saveChecked := func() error {
 		saved, err := state.Load(t.loop.StateDir)
 		if err != nil {

@@ -89,7 +89,8 @@ func TestGenericACPRunnerStillFailsOnUnsafeTraffic(t *testing.T) {
 		frame string
 		count int
 	}{
-		"unknown request":            {`{"jsonrpc":"2.0","id":7,"method":"_com.example/ask","params":{}}`, 1},
+		"unknown request":            {`{"jsonrpc":"2.0","id":7,"method":"com.example/ask","params":{}}`, 1},
+		"custom request flood":       {`{"jsonrpc":"2.0","id":7,"method":"_com.example/ask","params":{}}`, acpCustomRequestLimit + 1},
 		"auth update as a request":   {`{"jsonrpc":"2.0","id":7,"method":"auth/status_update","params":{"state":"authenticated"}}`, 1},
 		"null request id":            {`{"jsonrpc":"2.0","id":null,"method":"auth/status_update","params":{"state":"authenticated"}}`, 1},
 		"another session's update":   {acpOtherSession, 1},

@@ -17,6 +17,8 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/prompt"
+	"github.com/looptender/looptender/internal/state"
 )
 
 const superviseAGYSession = "session-example/supervise-1"
@@ -54,6 +56,13 @@ func runSuperviseAntigravityStandIn() {
 			continue
 		}
 		switch msg.Method {
+		case "session/load":
+			appendLog(map[string]any{"op": "session/load"})
+			code := -32002
+			if mode == "unopenable" {
+				code = -32603
+			}
+			writeFrame(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": code, "message": "fictional usage limit reached 429"}})
 		case "initialize":
 			result := map[string]any{
 				"protocolVersion": 1,
@@ -65,6 +74,9 @@ func runSuperviseAntigravityStandIn() {
 			}
 			if mode == "quota_exceeded" || mode == "quota_far" {
 				result["agentCapabilities"].(map[string]any)["quota"] = map[string]any{}
+			}
+			if mode == "lost" || mode == "unopenable" {
+				result["agentCapabilities"].(map[string]any)["loadSession"] = true
 			}
 			if needsAuth {
 				result["authMethods"] = []any{map[string]any{"id": "example.com", "name": "Example sign-in"}}
@@ -96,6 +108,10 @@ func runSuperviseAntigravityStandIn() {
 			}
 			_ = json.Unmarshal(msg.Params, &p)
 			appendLog(map[string]any{"op": "session/resume", "sessionId": p.SessionID})
+			if mode == "lost" || mode == "unopenable" {
+				writeFrame(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{"code": -32603, "message": "fictional usage limit reached 429"}})
+				continue
+			}
 			writeFrame(map[string]any{
 				"jsonrpc": "2.0",
 				"id":      msg.ID,
@@ -144,6 +160,40 @@ func runSuperviseAntigravityStandIn() {
 					}
 				}
 				return
+			case "question", "question_url":
+				form := "form"
+				if mode == "question_url" {
+					form = "url"
+				}
+				writeFrame(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      "question-1",
+					"method":  "elicitation/create",
+					"params": map[string]any{
+						"sessionId": superviseAGYSession,
+						"mode":      form,
+						"message":   "fictional question",
+					},
+				})
+				for sc.Scan() {
+					var next struct {
+						ID     any `json:"id"`
+						Result struct {
+							Action string `json:"action"`
+						} `json:"result"`
+					}
+					_ = json.Unmarshal(sc.Bytes(), &next)
+					if next.ID == "question-1" {
+						appendLog(map[string]any{"op": "question-reply", "action": next.Result.Action})
+						writeFrame(map[string]any{
+							"jsonrpc": "2.0",
+							"id":      msg.ID,
+							"result":  map[string]any{"stopReason": "end_turn"},
+						})
+						return
+					}
+				}
+				return
 			case "prompt_error":
 				writeFrame(map[string]any{
 					"jsonrpc": "2.0",
@@ -170,6 +220,13 @@ func runSuperviseAntigravityStandIn() {
 					"jsonrpc": "2.0",
 					"id":      msg.ID,
 					"error":   map[string]any{"code": -32003, "message": "fictional account suspended", "data": map[string]any{"resetsAt": time.Now().Add(3 * time.Hour).UTC().Format(time.RFC3339)}},
+				})
+				return
+			case "signed_out":
+				writeFrame(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      msg.ID,
+					"error":   map[string]any{"code": -32000, "message": "fictional usage limit reached 429"},
 				})
 				return
 			case "refusal_prose":
@@ -354,6 +411,54 @@ func TestAntigravityRunnerSuperviseTwoTurnsExactResume(t *testing.T) {
 	}
 }
 
+func TestAntigravityGoalCopyIsTiedToTheSavedConversation(t *testing.T) {
+	w := newAGYSuperviseWorld(t, false)
+	w.setMode(t, "ok")
+	w.cfg.Loop.PromptGoal, w.cfg.Loop.PromptGoalOnChange = true, true
+	spec := control.GoalSpec{Title: "fictional-goal-title", ObjectiveRefs: []string{"o"}, AcceptanceRefs: []string{"a"}}
+	if _, err := control.WriteGoal(w.dir, w.cfg.Loop.Name, "", spec, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	sends := 0
+	send := func(wantForm, wantConversation string) {
+		t.Helper()
+		if res, err := w.tick(t, at.Add(time.Duration(sends)*10*time.Minute)); err != nil || res.Action != string(decide.Wake) {
+			t.Fatalf("tick %d: res=%+v err=%v", sends+1, res, err)
+		}
+		sends++
+		w.waitNotRunning(t)
+		st, err := state.Load(w.dir)
+		if err != nil || st.LastPromptSend == nil || st.LastPromptSend.GoalForm != wantForm {
+			t.Fatalf("send %d: %+v err=%v, want goal form %s", sends, st.LastPromptSend, err, wantForm)
+		}
+		if st.GoalCopy == nil || st.GoalCopy.Conversation != wantConversation {
+			t.Fatalf("send %d: goal copy=%+v, want conversation %q", sends, st.GoalCopy, wantConversation)
+		}
+	}
+	saved := prompt.ConversationHash(superviseAGYSession)
+	send(prompt.GoalFull, "")
+	send(prompt.GoalShort, saved)
+	send(prompt.GoalShort, saved)
+	if had, err := w.newRunner(t).ResetSession(); !had || err != nil {
+		t.Fatalf("reset: had=%v err=%v", had, err)
+	}
+	if key, known := w.newRunner(t).ConversationKey(); key != "" || !known {
+		t.Fatalf("no saved conversation: key=%q known=%v", key, known)
+	}
+	send(prompt.GoalFull, "")
+	send(prompt.GoalShort, saved)
+	var opened []string
+	for _, e := range w.readLog(t) {
+		if op, _ := e["op"].(string); op == "session/new" || op == "session/resume" {
+			opened = append(opened, op)
+		}
+	}
+	if got, want := strings.Join(opened, ","), "session/new,session/resume,session/resume,session/new,session/resume"; got != want {
+		t.Fatalf("sessions opened=%q want %q", got, want)
+	}
+}
+
 func TestAntigravityRunnerSupervisePermissionHoldAndResume(t *testing.T) {
 	w := newAGYSuperviseWorld(t, false)
 	w.setMode(t, "permission")
@@ -397,6 +502,80 @@ func TestAntigravityRunnerSupervisePermissionHoldAndResume(t *testing.T) {
 	obs4 := w.waitNotRunning(t)
 	if obs4.State != decide.Idle || obs4.DeferredInteraction {
 		t.Fatalf("after resumed turn: obs=%+v", obs4)
+	}
+}
+
+func TestAntigravityTypedQuestionHoldsForAPersonAndDoesNotHandOff(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.setMode(t, "question")
+	t0 := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+
+	if res, err := w.tick(t, t0); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 1: res=%+v err=%v", res, err)
+	}
+	if obs := w.waitNotRunning(t); !obs.DeferredInteraction || obs.State == decide.Idle {
+		t.Fatalf("a question that ended with end_turn must not look returned: %+v", obs)
+	}
+	replies := 0
+	for _, e := range w.readLog(t) {
+		if e["op"] == "question-reply" {
+			replies++
+			if e["action"] != "cancel" {
+				t.Fatalf("question answered with %v", e["action"])
+			}
+		}
+	}
+	if replies != 1 {
+		t.Fatalf("question replies=%d", replies)
+	}
+
+	res2, err := w.tick(t, t0.Add(10*time.Minute))
+	if err != nil || res2.Action != string(decide.AwaitUser) || res2.Reason != decide.DeferredInteractionReason || res2.Target != "primary" {
+		t.Fatalf("tick 2: res=%+v err=%v", res2, err)
+	}
+	if ctl, err := control.Load(w.dir); err != nil || !ctl.AwaitingUser {
+		t.Fatalf("control after hold: %+v err=%v", ctl, err)
+	}
+	before := len(w.readLog(t))
+	if res, err := w.tick(t, t0.Add(20*time.Minute)); err != nil || res.Action != string(decide.None) {
+		t.Fatalf("tick 3 while held: res=%+v err=%v", res, err)
+	}
+	if got := len(w.readLog(t)); got != before {
+		t.Fatalf("sent while held: log grew from %d to %d", before, got)
+	}
+	if fb := w.adapters["fallback"]; fb != nil && len(fb.sent) != 0 {
+		t.Fatalf("fallback received %d sends after a question", len(fb.sent))
+	}
+}
+
+func TestAntigravityQuestionItCannotHoldIsUnknownAndDoesNotHandOff(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.setMode(t, "question_url")
+	t0 := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+
+	if res, err := w.tick(t, t0); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 1: res=%+v err=%v", res, err)
+	}
+	if obs := w.waitNotRunning(t); obs.ErrorClass != decide.ErrUnknown || obs.DeferredInteraction {
+		t.Fatalf("after the turn: %+v", obs)
+	}
+	for i := 1; i <= 4; i++ {
+		res, err := w.tick(t, t0.Add(time.Duration(i)*20*time.Minute))
+		if err != nil || res.Action == string(decide.Handoff) || res.Target != "primary" {
+			t.Fatalf("tick %d: res=%+v err=%v", i+1, res, err)
+		}
+		w.waitNotRunning(t)
+	}
+	for _, e := range w.readLog(t) {
+		if e["op"] == "question-reply" {
+			t.Fatalf("answered a question it does not support: %v", e)
+		}
+	}
+	if fb := w.adapters["fallback"]; fb != nil && len(fb.sent) != 0 {
+		t.Fatalf("fallback received %d sends", len(fb.sent))
+	}
+	if ctl, err := control.Load(w.dir); err != nil || !ctl.AwaitingUser {
+		t.Fatalf("after the re-prompts ran out the loop did not hold: %+v err=%v", ctl, err)
 	}
 }
 
@@ -536,6 +715,125 @@ func TestAntigravityPrivateMinus32003WithoutQuotaDoesNotHandOff(t *testing.T) {
 	obs := w.waitNotRunning(t)
 	if obs.ErrorClass != decide.ErrUnknown || !obs.ResetsAt.IsZero() || obs.ResetUnknown {
 		t.Fatalf("-32003 from an agent that did not advertise quota was read as a limit: %+v", obs)
+	}
+	res, err := w.tick(t, at.Add(time.Minute))
+	if err != nil || res.Action == string(decide.Handoff) || res.Target != "primary" {
+		t.Fatalf("tick 2 moved the work: %+v %v", res, err)
+	}
+	for id, fb := range w.adapters {
+		if id != "primary" && fb != nil && len(fb.sent) != 0 {
+			t.Fatalf("%s received a brief", id)
+		}
+	}
+	w.waitNotRunning(t)
+}
+
+func TestAntigravityUnopenableConversationIsShownRepromptedAndNeverHandedOff(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.probeOK["claude-other"], w.probeOK["codex-main"] = true, true
+	w.setMode(t, "ok")
+	at := time.Now().UTC().Truncate(time.Second)
+	if res, err := w.tick(t, at); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 1: %+v %v", res, err)
+	}
+	if obs := w.waitNotRunning(t); obs.State != decide.Idle {
+		t.Fatalf("first turn: %+v", obs)
+	}
+	w.setMode(t, "unopenable")
+	if res, err := w.tick(t, at.Add(time.Hour)); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 2: %+v %v", res, err)
+	}
+	obs := w.waitNotRunning(t)
+	if obs.SessionLost || obs.ErrorClass != decide.ErrUnknown || obs.Evidence.Source != "antigravity_acp" || obs.Evidence.Code != "conversation_unopenable" {
+		t.Fatalf("observation: %+v", obs)
+	}
+	reprompts := 0
+	for i := 1; i <= 6; i++ {
+		res, err := w.tick(t, at.Add(time.Hour+time.Duration(i)*20*time.Minute))
+		if err != nil || res.Action == string(decide.Handoff) || res.Target != "primary" {
+			t.Fatalf("tick %d: %+v %v", i+2, res, err)
+		}
+		if res.Action == string(decide.Reprompt) {
+			reprompts++
+		}
+		w.waitNotRunning(t)
+	}
+	if reprompts == 0 {
+		t.Fatal("the failure was never re-prompted")
+	}
+	news, prompts := 0, 0
+	for _, e := range w.readLog(t) {
+		switch e["op"] {
+		case "session/new":
+			news++
+		case "session/prompt":
+			prompts++
+		}
+	}
+	if news != 1 || prompts != 1 {
+		t.Fatalf("new conversations=%d prompts=%d; a re-prompt reached the model or started a conversation", news, prompts)
+	}
+	if fb := w.adapters["fallback"]; fb != nil && len(fb.sent) != 0 {
+		t.Fatalf("fallback received %d sends", len(fb.sent))
+	}
+	if ctl, err := control.Load(w.cfg.Loop.StateDir); err != nil || !ctl.AwaitingUser {
+		t.Fatalf("after the re-prompts ran out the loop did not hold: %+v %v", ctl, err)
+	}
+}
+
+func TestAntigravityLostConversationHoldsAtOnceAndDoesNotHandOff(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.probeOK["claude-other"], w.probeOK["codex-main"] = true, true
+	w.setMode(t, "ok")
+	at := time.Now().UTC().Truncate(time.Second)
+	if res, err := w.tick(t, at); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 1: %+v %v", res, err)
+	}
+	if obs := w.waitNotRunning(t); obs.State != decide.Idle {
+		t.Fatalf("first turn: %+v", obs)
+	}
+	w.setMode(t, "lost")
+	if res, err := w.tick(t, at.Add(time.Hour)); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 2: %+v %v", res, err)
+	}
+	obs := w.waitNotRunning(t)
+	if !obs.SessionLost || obs.ErrorClass != decide.ErrUnknown || obs.Evidence.Code != "not_found_error" {
+		t.Fatalf("a conversation the agent no longer has was not reported lost: %+v", obs)
+	}
+	res, err := w.tick(t, at.Add(time.Hour+time.Minute))
+	if err != nil || res.Action != string(decide.AwaitUser) || res.Reason != decide.SessionLostReason || res.Target != "primary" {
+		t.Fatalf("tick 3 did not hold for a person at once: %+v %v", res, err)
+	}
+	res, err = w.tick(t, at.Add(time.Hour+2*time.Minute))
+	if err != nil || res.Action == string(decide.Handoff) || res.Action == string(decide.Reprompt) || res.Action == string(decide.Wake) || res.Target != "primary" {
+		t.Fatalf("tick 4 acted on a lost conversation: %+v %v", res, err)
+	}
+	ctl, err := control.Load(w.cfg.Loop.StateDir)
+	if err != nil || !ctl.AwaitingUser {
+		t.Fatalf("hold: %+v %v", ctl, err)
+	}
+	for id, fb := range w.adapters {
+		if id != "primary" && fb != nil && len(fb.sent) != 0 {
+			t.Fatalf("%s received a brief", id)
+		}
+	}
+	raw, _ := os.ReadFile(filepath.Join(w.fixtureDir, "log.jsonl"))
+	if n := strings.Count(string(raw), `"op":"session/new"`); n != 1 || strings.Count(string(raw), `"op":"session/load"`) != 1 || strings.Count(string(raw), `"op":"session/prompt"`) != 1 {
+		t.Fatalf("the agent was asked more than one load, a second prompt or a new conversation: %s", raw)
+	}
+}
+
+func TestAntigravitySignedOutTurnDoesNotHandOff(t *testing.T) {
+	w := newAGYSuperviseWorld(t, true)
+	w.probeOK["claude-other"], w.probeOK["codex-main"] = true, true
+	w.setMode(t, "signed_out")
+	at := time.Now().UTC().Truncate(time.Second)
+	if res, err := w.tick(t, at); err != nil || res.Action != string(decide.Wake) {
+		t.Fatalf("tick 1: %+v %v", res, err)
+	}
+	obs := w.waitNotRunning(t)
+	if obs.ErrorClass != decide.ErrUnknown || obs.Evidence.Source != "antigravity_acp" || obs.Evidence.Code != "unauthenticated" || !obs.ResetsAt.IsZero() || obs.ResetUnknown {
+		t.Fatalf("a sign-in error was not shown as unknown with its evidence: %+v", obs)
 	}
 	res, err := w.tick(t, at.Add(time.Minute))
 	if err != nil || res.Action == string(decide.Handoff) || res.Target != "primary" {

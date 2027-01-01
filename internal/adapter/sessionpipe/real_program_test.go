@@ -86,6 +86,92 @@ func TestRealProgramRefusesAWakeWithNoService(t *testing.T) {
 	}
 }
 
+func TestRealProgramTierOneFileGivesTheLimitAndNothingElse(t *testing.T) {
+	lab := testsessionpipe.Start(t)
+	limits := lab.AddLimitsSink()
+	dir := t.TempDir()
+	a := New(config.Sessionpipe{Session: lab.Session, EventsFile: lab.EventsFile, LimitsFile: limits}, dir)
+	prompt := map[string]any{"prompt": testsessionpipe.Prompt, "permission_mode": "default"}
+	observe := func(step string) decide.Observation {
+		t.Helper()
+		got, err := a.Observe(t.Context())
+		if err != nil {
+			t.Fatalf("%s: sessionpipe %s: %v", step, lab.Version, err)
+		}
+		if err := limitsRefusal(a); err != nil {
+			t.Fatalf("%s: sessionpipe %s: the limits file was not read: %v", step, lab.Version, err)
+		}
+		return got
+	}
+	usage := func(fiveHour, sevenDay float64, reset time.Time) map[string]any {
+		return map[string]any{"rate_limits": map[string]any{
+			"five_hour": map[string]any{"used_percentage": fiveHour, "resets_at": reset.Unix()},
+			"seven_day": map[string]any{"used_percentage": sevenDay, "resets_at": reset.Add(90 * time.Hour).Unix()}}}
+	}
+	reset := time.Now().Add(3 * time.Hour).Truncate(time.Second)
+
+	lab.Step("SessionStart", map[string]any{"source": "startup", "model": "example-model"}, "session.started", 1)
+	lab.Step("UserPromptSubmit", prompt, "turn.started", 1)
+	lab.Hook("PreToolUse", map[string]any{"tool_name": "FictionalTool", "tool_input": map[string]any{"file_path": "/example/fictional-private-path.txt"}, "tool_use_id": "toolu_fictional1"})
+	lab.WaitForLimits("tool.started", 1)
+	lab.Step("Notification", map[string]any{"notification_type": "permission_prompt", "message": "Fictional permission request"}, "attention.needed", 1)
+	lab.Step("Stop", map[string]any{"stop_hook_active": false, "last_assistant_message": "Fictional answer."}, "turn.ended", 1)
+	if got := observe("a turn that ended well"); got.State != decide.Idle || got.ErrorClass != decide.ErrNone {
+		t.Fatalf("sessionpipe %s: a turn that ended well read as state %q class %q, want idle", lab.Version, got.State, got.ErrorClass)
+	}
+
+	lab.Hook("StatusLine", usage(100, 41.5, reset))
+	lab.WaitForLimits("limits.observed", 1)
+	got := observe("an idle session with a spent window")
+	if got.State != decide.Error || got.ErrorClass != decide.ErrRateLimit || !got.IdleUsageLimit || !got.ResetsAt.Equal(reset) || got.LimitWindow.Key != "five_hour" {
+		t.Fatalf("sessionpipe %s: an idle session with a spent window read as state %q class %q idle limit %v reset %s window %q, want an idle usage limit on five_hour that resets %s",
+			lab.Version, got.State, got.ErrorClass, got.IdleUsageLimit, got.ResetsAt, got.LimitWindow.Key, reset)
+	}
+
+	lab.Step("UserPromptSubmit", prompt, "turn.started", 2)
+	lab.Step("StopFailure", map[string]any{"error": "rate_limit", "error_details": "Fictional error details"}, "turn.ended", 2)
+	got = observe("an errored turn at a limit")
+	if got.State != decide.Error || got.ErrorClass != decide.ErrRateLimit || got.IdleUsageLimit || !got.ResetsAt.Equal(reset) || got.LimitWindow.Key != "five_hour" {
+		t.Fatalf("sessionpipe %s: an errored turn at a limit read as state %q class %q idle limit %v reset %s window %q, want error, rate_limit, reset %s, five_hour",
+			lab.Version, got.State, got.ErrorClass, got.IdleUsageLimit, got.ResetsAt, got.LimitWindow.Key, reset)
+	}
+
+	lab.Step("UserPromptSubmit", prompt, "turn.started", 3)
+	lab.Step("StopFailure", map[string]any{"error": "server_error", "error_details": "Fictional error details"}, "turn.ended", 3)
+	if got := observe("an errored turn of an unlisted class"); got.State != decide.Error || got.ErrorClass != decide.ErrUnknown || !got.ResetsAt.IsZero() {
+		t.Fatalf("sessionpipe %s: an unlisted class read as state %q class %q reset %s, want error, unknown and no reset", lab.Version, got.State, got.ErrorClass, got.ResetsAt)
+	}
+
+	written, err := os.ReadFile(limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	private := []string{testsessionpipe.Folder, "Fictional", "FictionalTool", "toolu_fictional1", "example-model", "example-machine", "server_error"}
+	for _, word := range []string{"FictionalTool", "Fictional permission request", testsessionpipe.Folder} {
+		if !strings.Contains(string(written), word) {
+			t.Errorf("sessionpipe %s's tier-1 file does not hold %q, so this test does not show that it is dropped", lab.Version, word)
+		}
+	}
+	for _, name := range []string{ReadStateFile, LimitsStateFile} {
+		record, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, word := range private {
+			if strings.Contains(string(record), word) {
+				t.Errorf("%s keeps %q from sessionpipe %s's files", name, word, lab.Version)
+			}
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Errorf("the reader keeps %d files, want its two records only", len(entries))
+	}
+}
+
 func TestRealProgramDeliversAWakeToAStandInAgent(t *testing.T) {
 	standIn := testsessionpipe.BuildStandIn(t)
 	lab := testsessionpipe.StartFor(t, testsessionpipe.StandInHarness, testsessionpipe.SessionID)
@@ -136,6 +222,118 @@ func TestRealProgramDeliversAWakeToAStandInAgent(t *testing.T) {
 	}
 	if held, outcome, code, _ := WakeHold(dir, target, time.Now(), time.Hour); held {
 		t.Errorf("after a delivered wake the next one is held (%s, %s), want it not held", outcome, code)
+	}
+}
+
+func TestRealProgramHoldsASecondWakeWhileTheFirstIsAnswered(t *testing.T) {
+	standIn := testsessionpipe.BuildStandIn(t)
+	lab := testsessionpipe.StartFor(t, testsessionpipe.StandInHarness, testsessionpipe.SessionID)
+	if !lab.ServiceAllowed() {
+		if os.Getenv(testsessionpipe.RequiredEnv) != "" {
+			t.Fatalf("%s is set but %s is not, so a wake sent while another is answered was not checked", testsessionpipe.RequiredEnv, testsessionpipe.ServiceEnv)
+		}
+		t.Skipf("set %s to run sessionpipe's control service in the scratch home and deliver a wake through it", testsessionpipe.ServiceEnv)
+	}
+	standIn.Join(lab)
+	lab.Run("ask", "on", "--no-service")
+	lab.StartService()
+	target := config.Sessionpipe{Session: lab.Session, EventsFile: lab.EventsFile, Send: config.SessionpipeSendWakeOnly, CLI: lab.Program}
+	dir := t.TempDir()
+	release := standIn.Hold()
+
+	a := New(target, dir)
+	a.ackWindow = 2 * time.Second
+	if err := a.Send(t.Context(), "Fictional first wake", adapter.ModeAuto); err != nil {
+		t.Fatalf("the first wake through sessionpipe %s ended as %v, want it under way", lab.Version, err)
+	}
+	standIn.WaitForTurns(1)
+	if _, pending := PendingWake(dir, time.Now()); !pending {
+		t.Fatalf("while the stand-in agent is still answering, the first wake is not pending")
+	}
+	if rec, ok := a.loadAsk(); !ok || rec.Outcome != "delivering" {
+		t.Fatalf("while the stand-in agent is still answering, the wake's record is %+v (read %v), want delivering", rec, ok)
+	}
+
+	b := New(target, dir)
+	b.ackWindow = 2 * time.Second
+	err := b.Send(t.Context(), "Fictional second wake", adapter.ModeAuto)
+	var held adapter.ErrNotStarted
+	if !errors.As(err, &held) || !strings.Contains(held.Reason, "previous wake") {
+		t.Fatalf("a second wake while the first is answered ended as %v, want it not started because of the previous wake", err)
+	}
+	time.Sleep(time.Second)
+	if got := standIn.Received(); len(got) != 1 || !strings.HasPrefix(got[0].Prompt, "Fictional first wake") {
+		t.Fatalf("the stand-in agent received %+v, want only the first wake", got)
+	}
+
+	release()
+	for until := time.Now().Add(time.Minute); ; time.Sleep(100 * time.Millisecond) {
+		rec, ok := a.loadAsk()
+		if ok && rec.Outcome == "answered" {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatalf("a minute after the stand-in agent answered, the wake's record is %+v (read %v), want answered", rec, ok)
+		}
+	}
+	if _, pending := PendingWake(dir, time.Now()); pending {
+		t.Errorf("after the answer the wake is still pending")
+	}
+	if got := standIn.Received(); len(got) != 1 {
+		t.Errorf("the stand-in agent ran %d turns, want one", len(got))
+	}
+}
+
+func TestRealProgramAskedSessionCountsAsChildWork(t *testing.T) {
+	lab := testsessionpipe.Start(t)
+	dir := t.TempDir()
+	a := New(config.Sessionpipe{Session: lab.Session, EventsFile: lab.EventsFile, Children: config.SessionpipeChildrenObserved}, dir)
+	unread := New(config.Sessionpipe{Session: lab.Session, EventsFile: lab.EventsFile}, t.TempDir())
+	prompt := map[string]any{"prompt": testsessionpipe.Prompt, "permission_mode": "default"}
+	stop := map[string]any{"stop_hook_active": false, "last_assistant_message": "Fictional answer."}
+	lab.Step("SessionStart", map[string]any{"source": "startup"}, "session.started", 1)
+	lab.Step("UserPromptSubmit", prompt, "turn.started", 1)
+	lab.Step("Stop", stop, "turn.ended", 1)
+	steps := []struct {
+		name      string
+		event     string
+		extra     map[string]any
+		eventType string
+		working   int
+	}{
+		{"an asked session starts", "SessionStart", map[string]any{"source": "startup"}, "session.started", 0},
+		{"it works", "UserPromptSubmit", prompt, "turn.started", 1},
+		{"it waits on a person", "Notification", map[string]any{"notification_type": "permission_prompt", "message": "Fictional permission request"}, "attention.needed", 1},
+		{"it answers", "Stop", stop, "turn.ended", 0},
+		{"it works again", "UserPromptSubmit", prompt, "turn.started", 1},
+		{"it ends", "SessionEnd", map[string]any{"reason": "other"}, "session.ended", 0},
+	}
+	seen := map[string]int{}
+	for _, step := range steps {
+		seen[step.eventType]++
+		lab.HookFor(testsessionpipe.AskedID, lab.Session, step.event, step.extra)
+		lab.WaitForSession(testsessionpipe.AskedID, step.eventType, seen[step.eventType])
+		got, err := a.Observe(t.Context())
+		if err != nil {
+			t.Fatalf("%s: sessionpipe %s: %v", step.name, lab.Version, err)
+		}
+		if got.State != decide.Idle || got.ActiveChildren != step.working || got.ChildrenUnverified {
+			t.Fatalf("%s: sessionpipe %s read as state %q with %d working children, unverified %v; want idle with %d, verified",
+				step.name, lab.Version, got.State, got.ActiveChildren, got.ChildrenUnverified, step.working)
+		}
+		plain, err := unread.Observe(t.Context())
+		if err != nil || plain.State != decide.Idle || plain.ActiveChildren != 0 || plain.ChildrenUnverified {
+			t.Fatalf("%s: without sessionpipe.children the same file read as %+v (%v), want idle with no child work", step.name, plain, err)
+		}
+	}
+	record, err := os.ReadFile(filepath.Join(dir, ReadStateFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, private := range []string{testsessionpipe.AskedID, testsessionpipe.SessionID, testsessionpipe.Folder, "Fictional", "example-machine"} {
+		if strings.Contains(string(record), private) {
+			t.Errorf("the reader's record keeps %q from sessionpipe %s's file", private, lab.Version)
+		}
 	}
 }
 

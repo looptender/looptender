@@ -84,10 +84,11 @@ type entry struct {
 }
 
 const (
-	DesktopOtherFolder = "Withheld: this session was saved under its own CLAUDE_CONFIG_DIR, and Claude desktop reads one config folder for the whole app. In a person's test on 2026-12-12 it opened a different conversation for such a session; a session in the default folder opened correctly. Use the terminal command."
-	FolderNotOnRecord  = "Withheld: the folder this session was saved under is not on record yet, so the app could open a different conversation. The record is written when the loop's next turn starts. Use the terminal command."
-	ClaudeSetupNote    = "The first time this config folder is used in a terminal, Claude Code may show its first-run setup (theme and welcome screens) before the session. Finishing it does not change the login."
-	untried            = "Documented by the provider; nobody has yet opened a loop's saved session this way."
+	DesktopOtherFolder  = "Withheld: this session was saved under its own CLAUDE_CONFIG_DIR, and Claude desktop reads one config folder for the whole app. In a person's test on 2026-12-12 it opened a different conversation for such a session; a session in the default folder opened correctly. Use the terminal command."
+	FolderNotOnRecord   = "Withheld: the folder this session was saved under is not on record yet, so the app could open a different conversation. The record is written when the loop's next turn starts. Use the terminal command."
+	ClaudeSetupNote     = "The first time this config folder is used in a terminal, Claude Code may show its first-run setup (theme and welcome screens) before the session. Finishing it does not change the login."
+	SessionpipeObserved = "This loop only observes a session through Sessionpipe, so Looptender offers no way to open it: it never ran the session, has no record of the folder or account folder it was started in, and cannot tell whether it is still open where it runs. Open it where it runs."
+	untried             = "Documented by the provider; nobody has yet opened a loop's saved session this way."
 )
 
 var table = []entry{
@@ -145,7 +146,7 @@ var table = []entry{
 var unsupported = map[string]string{
 	"bb":          "This loop's session is a BB thread; open it in BB.",
 	"process":     "This loop runs a session through its own commands; Looptender has no way to open it.",
-	"sessionpipe": "This loop only observes a session through Sessionpipe; open it where it runs.",
+	"sessionpipe": SessionpipeObserved,
 	"custom":      "This loop runs an agent defined in its configuration; Looptender has no way to open its session.",
 	"cursor":      "Grok Build on the print transport keeps no session that can be opened by ID; only the ACP transport can.",
 }

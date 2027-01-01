@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -173,11 +174,12 @@ func TestExpiredRetrySignalRecoversThenHolds(t *testing.T) {
 	}
 	check(50, "none", "awaiting user", "", 2)
 	j, err := incident.Load(w.dir)
-	if err != nil || len(j.Records) != 7 {
-		t.Fatal(len(j.Records), err)
+	records := checkRecords(j)
+	if err != nil || len(records) != 7 || len(j.Records) != 8 {
+		t.Fatal(len(records), len(j.Records), err)
 	}
 	var got []string
-	for _, r := range j.Records {
+	for _, r := range records {
 		got = append(got, r.Observation.Retry)
 	}
 	if strings.Join(got, ",") != "retrying,retrying,expired,expired,expired,expired,unavailable" {
@@ -537,4 +539,8 @@ func TestQueuedAfterErrorSkipsUnknownTime(t *testing.T) {
 	if r := runTick(t, w, t0.Add(back+patience-counted)); r.Action != "await_user" {
 		t.Fatalf("time before the unknown stretch was lost: %+v", r)
 	}
+}
+
+func checkRecords(j incident.Journal) []incident.Record {
+	return slices.DeleteFunc(slices.Clone(j.Records), func(r incident.Record) bool { return r.Kind != "tick" })
 }

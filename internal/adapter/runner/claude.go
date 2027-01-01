@@ -25,14 +25,14 @@ var claudeSpec = &Spec{
 	SettingNames:         []string{"cli", "workdir", "model", "effort", "permission_mode", "max_budget_usd", "extra_args", "env"},
 	Prompt:               PromptStdin,
 	MaxOutput:            8 << 20,
-	Capabilities:         Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnSpend: true, TellsTurnEnd: true},
+	Capabilities:         Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnSpend: true, TellsTurnEnd: true, ReportsReset: true},
 	SessionTotalVersions: claudeSessionTotalVersions,
 	Argv:                 func(set Settings, session, _ string) []string { return claudeArgv(set, session) },
 	Read: func(turn Status) Reading {
 		credSource := ParseClaudeCredentialSource(turn.Stdout)
 		r, ok := ParseClaudeResult(turn.Stdout)
 		if !ok {
-			return Reading{Class: decide.ErrUnknown, CredentialSource: credSource}
+			return Reading{Class: decide.ErrUnknown, CredentialSource: credSource, UnrecognizedShapes: claudeFormat(turn)}
 		}
 		stream := parseClaudeStreamError(turn.Stdout)
 		class := adapter.Prefer(r.Class(), stream.class)
@@ -52,7 +52,7 @@ var claudeSpec = &Spec{
 			t := stream.resetsAt.UTC()
 			resetsAt = &t
 		}
-		return Reading{Session: r.SessionID, Completed: completed, EndedNormally: r.endedNormally() && completed, Class: class, ResetsAt: resetsAt, Evidence: ev, CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed), CapCrossedAtOnce: r.capCrossedAtOnce(), CredentialSource: credSource, UnrecognizedShapes: r.UnrecognizedShapes()}
+		return Reading{Session: r.SessionID, Completed: completed, EndedNormally: r.endedNormally() && completed, Class: class, Unfamiliar: r.unfamiliar(ev.HTTPStatus, stream.unknownCode), ResetsAt: resetsAt, Evidence: ev, CostUSD: r.cost(), Models: r.models(), TurnTokens: turnTokens, SessionTokens: sessionTokens, NoUsage: r.noUsage(completed), CapCrossedAtOnce: r.capCrossedAtOnce(), CredentialSource: credSource, UnrecognizedShapes: append(r.UnrecognizedShapes(), claudeFormat(turn)...)}
 	},
 	ReadLedgerUsage: func(turn Status) *adapter.TurnUsage {
 		r, ok := ParseClaudeResult(turn.Stdout)
@@ -377,7 +377,18 @@ func (r ClaudeResult) Class() decide.ErrorClass {
 	if r.Refused() {
 		refused = decide.ErrRefused
 	}
-	return adapter.Prefer(refused, adapter.Classify(status, r.APIError, r.TerminalReason, r.Subtype))
+	return adapter.Prefer(refused, adapter.Classify(status, r.APIError), adapter.Classify(r.TerminalReason, r.Subtype))
+}
+
+func (r ClaudeResult) unfamiliar(status *int, streamCode string) decide.UnfamiliarError {
+	var category, reason string
+	if !knownClaudeSubtype(r.Subtype) {
+		category = r.Subtype
+	}
+	if !knownClaudeTerminalReason(r.TerminalReason) {
+		reason = r.TerminalReason
+	}
+	return adapter.Unfamiliar(status, category, r.APIError, reason, streamCode)
 }
 
 func claudeSettings(a config.Agent) (Settings, bool) {
@@ -466,6 +477,8 @@ type claudeStreamError struct {
 	code     string
 	detail   string
 	resetsAt *time.Time
+
+	unknownCode string
 }
 
 func (e *claudeStreamError) merge(class decide.ErrorClass, code, detail string, resetsAt *time.Time) {
@@ -550,6 +563,8 @@ func parseClaudeStreamObject(raw []byte, out *claudeStreamError) bool {
 			if cl := adapter.ClassifyCode(errCode); cl != decide.ErrUnknown {
 				trimmed := strings.TrimSpace(errCode)
 				out.merge(cl, strings.ToLower(trimmed), "assistant_error="+trimmed, nil)
+			} else {
+				out.unknownCode = errCode
 			}
 		}
 	}

@@ -646,31 +646,26 @@ func switchBackJourney(t *testing.T, crash bool) {
 			t.Fatal(err)
 		}
 		s = w.killedTick("killed moving children back")
-		w.Check(s, "killed after the brief, its ownership move saved", all(
-			sentExactly(s, Send{Kind: "tell", Thread: primaryThread, Mode: "auto"}), noReports(s), ownerIs(w, successor, 2),
-			check(stateOf(w).PendingOwnerMove != nil && stateOf(w).PendingOwnerMove.To == primaryThread, "pending owner move %+v", stateOf(w).PendingOwnerMove)))
-		moves = append(moves, s.Moves...)
+		early := len(s.Moves)
+		w.Check(s, "killed before the brief", all(nothingSent(s), noReports(s), ownerIs(w, successor, 2), targetIs(s, codexCandidate, successor),
+			check(early > 0 && early < len(lanes)+1, "%d moves", early), check(stateOf(w).PendingOwnerMove == nil, "pending owner move %+v", stateOf(w).PendingOwnerMove)))
 		w.Advance(time.Minute)
 		s = w.Tick()
-		w.Check(s, "held for a person", all(action(s, "await_user"), nothingSent(s), holds(s, "awaitingUser"), reported(s, "keepgoing.await_user")))
-		moves = append(moves, s.Moves...)
-		w.Advance(10 * time.Minute)
-		s = w.Control("retarget", "primary")
-		w.Check(s, "retarget", exit(s, 0))
-		s = w.Control("resume")
-		w.Check(s, "resume", exit(s, 0))
-		w.Advance(time.Minute)
-		s = w.Tick()
-		moves = append(moves, s.Moves...)
-		w.Check(s, "back on the coordinator without a second brief", all(nothingSent(s), targetIs(s, "primary", primaryThread)))
+		if len(s.Moves) < early {
+			w.Failf(s, "the lanes that had moved were not brought back: %v", s.Moves)
+		}
+		for _, m := range s.Moves[:early] {
+			w.Check(s, "brought back first", check(m.From == primaryThread && m.To == successor, "moved %s from %s to %s", m.Child, m.From, m.To))
+		}
+		moves = append(moves, s.Moves[early:]...)
 	} else {
 		s = w.Tick()
 		moves = append(moves, s.Moves...)
-		w.Check(s, "switch-back", all(
-			action(s, "switch_back"), sentExactly(s, Send{Kind: "tell", Thread: primaryThread, Mode: "auto"}), reported(s, "keepgoing.switch_back"),
-			check(s.Tick["ownerMovedTo"] == primaryThread, "ownerMovedTo %v", s.Tick["ownerMovedTo"]),
-		))
 	}
+	w.Check(s, "switch-back", all(
+		action(s, "switch_back"), sentExactly(s, Send{Kind: "tell", Thread: primaryThread, Mode: "auto"}), reported(s, "keepgoing.switch_back"),
+		check(s.Tick["ownerMovedTo"] == primaryThread, "ownerMovedTo %v", s.Tick["ownerMovedTo"]),
+	))
 	back := append([]string{"thr_example_lane6"}, lanes...)
 	w.Check(s, "back on the coordinator", all(
 		targetIs(s, "primary", primaryThread), spawns(w, 1), journeySends(w, primaryThread, "tell", "tell"),

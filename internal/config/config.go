@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	snapfile "github.com/looptender/looptender/internal/snapshot"
 	"gopkg.in/yaml.v3"
 
 	"github.com/looptender/looptender/internal/decide"
@@ -45,6 +46,7 @@ type Config struct {
 	TimingStepsUnavailable string      `yaml:"-"`
 	routesSource           sourceSnapshot
 	source                 sourceSnapshot
+	notLoaded              bool
 	readAt                 time.Time
 }
 
@@ -57,14 +59,15 @@ type Loop struct {
 	StateDir               string                  `yaml:"state_dir"`
 	Agent                  `yaml:",inline"`
 
-	Prompt              string     `yaml:"prompt,omitempty"`
-	PromptFile          string     `yaml:"prompt_file,omitempty"`
-	PromptGoal          bool       `yaml:"prompt_goal,omitempty"`
-	PromptGoalOnChange  bool       `yaml:"prompt_goal_on_change,omitempty"`
-	LanesOwnFoldersOnly bool       `yaml:"lanes_own_folders_only,omitempty"`
-	PRBacklog           *PRBacklog `yaml:"pr_backlog,omitempty"`
-	PromptContext       bool       `yaml:"prompt_context,omitempty"`
-	HandoffFile         string     `yaml:"handoff_file,omitempty"`
+	Prompt              string      `yaml:"prompt,omitempty"`
+	PromptFile          string      `yaml:"prompt_file,omitempty"`
+	PromptGoal          bool        `yaml:"prompt_goal,omitempty"`
+	PromptGoalOnChange  bool        `yaml:"prompt_goal_on_change,omitempty"`
+	LanesOwnFoldersOnly bool        `yaml:"lanes_own_folders_only,omitempty"`
+	LaneRoutes          []LaneRoute `yaml:"lane_routes,omitempty"`
+	PRBacklog           *PRBacklog  `yaml:"pr_backlog,omitempty"`
+	PromptContext       bool        `yaml:"prompt_context,omitempty"`
+	HandoffFile         string      `yaml:"handoff_file,omitempty"`
 
 	UsageCollection      bool         `yaml:"usage_collection,omitempty"`
 	Progress             Progress     `yaml:"progress"`
@@ -442,9 +445,9 @@ const (
 	DefaultTimingDownAt       = 0.95
 )
 
-var ReportEvents = []string{"wake", "nudge", "reprompt", "handoff", "degraded", "recovered", "await_user", "complete", "stop", "error", "probe_failed", "switch_back", "network_wait", "limit_wait", "child_error", "child_recovery", "check_gap", "hung_turn", "refusal_streak", "timing", "peer_overdue", "test", "away"}
+var ReportEvents = []string{"wake", "nudge", "reprompt", "handoff", "degraded", "recovered", "await_user", "complete", "stop", "error", "probe_failed", "switch_back", "network_wait", "limit_wait", "child_error", "child_recovery", "check_gap", "hung_turn", "refusal_streak", "timing", "model_switch", "peer_overdue", "test", "away"}
 
-var DefaultReportEvents = []string{"handoff", "switch_back", "timing", "degraded", "recovered", "await_user", "limit_wait", "network_wait", "child_error", "child_recovery", "refusal_streak", "peer_overdue", "complete", "stop", "error"}
+var DefaultReportEvents = []string{"handoff", "switch_back", "timing", "model_switch", "degraded", "recovered", "await_user", "limit_wait", "network_wait", "child_error", "child_recovery", "refusal_streak", "peer_overdue", "complete", "stop", "error"}
 
 var (
 	nameRE         = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
@@ -454,11 +457,13 @@ var (
 	days           = map[string]bool{"Mon": true, "Tue": true, "Wed": true, "Thu": true, "Fri": true, "Sat": true, "Sun": true}
 )
 
+const MaxFileBytes = 4 << 20
+
 func Load(path string) (*Config, error) {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := snapfile.ReadRegular(path, MaxFileBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -524,6 +529,9 @@ func parseResolvedConfig(path string, raw []byte) (*Config, error) {
 		l.Progress.Repositories[i] = resolve(base, r)
 	}
 	l.Agent.resolvePaths(base)
+	for i := range l.LaneRoutes {
+		l.LaneRoutes[i].Agent.resolvePaths(base)
+	}
 	l.Probe.CLI = resolveExec(base, l.Probe.CLI)
 	resolveArgv(base, l.Probe.Command)
 	if l.Probe.Workdir != "" {
@@ -596,6 +604,9 @@ func namesRouteProfile(raw []byte) bool {
 func (c *Config) applyDefaults() {
 	l := &c.Loop
 	l.Agent.applyDefaults()
+	for i := range l.LaneRoutes {
+		l.LaneRoutes[i].Agent.applyDefaults()
+	}
 	if l.Group == "" {
 		l.Group = "primary"
 	}
@@ -778,6 +789,7 @@ func (c *Config) Validate() error {
 		add("%s", err)
 	}
 	keyShapedEnv(l, "loop.", add)
+	errs = append(errs, l.laneRouteProblems()...)
 	for _, p := range l.meteredProblems() {
 		add("loop.metered: %s", p)
 	}
@@ -1262,7 +1274,7 @@ func (r *Report) ReportsEvent(event string) bool {
 }
 
 func readNonEmpty(path string) (string, error) {
-	b, err := os.ReadFile(path)
+	b, err := snapfile.ReadRegular(path, MaxFileBytes)
 	if err != nil {
 		return "", err
 	}

@@ -62,6 +62,31 @@ import explicitly. These checks are not a universal file-I/O deadline or an
 immutable snapshot against another process editing a regular file in place.
 No background reader, automatic splitting or input-file rewrite is performed.
 
+### Refused because of PATH
+
+`service install`, a background start in a BB thread and Studio's coordinator
+launch refuse a `PATH` that has a relative or empty entry, or an entry in a
+folder the loop's agent may write, such as the project's own `bin`, or a program
+such as `git` that is a link into one. Nothing is changed. The message names
+each one and ends with the same command and a `PATH` that passes. Copy and run that, for example:
+
+```sh
+PATH='/usr/local/bin:/usr/bin:/bin' /usr/local/bin/looptender service install -c /private/example-loop/looptender.yaml
+```
+
+`init` writes the full path of the agent program it finds on `PATH` into the
+configuration. When that program is in the project, or is a link into it, `init`
+writes nothing and ends with the same command and a `PATH` that finds another
+copy. It only warns about a program in another folder the agent may write, such
+as a temporary folder; `service install` refuses that. For an existing loop the
+message names the setting to change, for example `loop.claude.cli`.
+
+The service keeps that `PATH`, so check that the agent's program is still found
+in it. If the looptender program itself is in such a folder, install it
+elsewhere first, for example in `~/.local/bin`. For a refused coordinator
+launch, stop Studio and start it with the command shown. See
+[what a service may record](services.md#which-path-and-executable-a-service-may-record).
+
 ### When BB does not confirm the thread
 
 Setup tells these apart by whether `bb` started, its exit code and the error code in its JSON answer. It never prints `bb`'s own output.
@@ -149,7 +174,7 @@ Checked on 2026-12-25 with Claude Code 2.1.354 on macOS and a real small model: 
 - **`read-only`:** the agent cannot request it, because the request is a file too.
 - **No sandbox named:** Codex's own default applies, which is read-only unless its `config.toml` names another.
 
-**A BB thread.** `complete` and `await-user` are expected to work in BB's Full Access mode. In Accept Edits and Approve for me, BB runs Claude Code's commands in a sandbox by default, which is expected to refuse them, and nothing is recorded or requested. From v0.7.0 the agent can ask through the BB plugin instead, with [`bb looptender complete` or `bb looptender await-user`](operations.md#ask-from-a-sandboxed-bb-thread), and the loop's supervisor decides at its next check. That needs the loop in the plugin and a sandbox that lets the command reach BB: seen on macOS, not expected on Linux or Windows. No live loop has been finished this way. The setup wizard and `doctor` say so when BB reports the mode ([which modes, and what to do](operations.md#which-bb-permission-modes-let-a-thread-complete-its-loop)).
+**A BB thread.** `complete` and `await-user` are expected to work in BB's Full Access mode. In Accept Edits and Approve for me, BB runs Claude Code's commands in a sandbox by default, which is expected to refuse them, and nothing is recorded or requested. From v0.7.0, with BB plugin v0.8.0 or later, the agent can ask through the plugin instead, with [`bb looptender complete` or `bb looptender await-user`](operations.md#ask-from-a-sandboxed-bb-thread), and the loop's supervisor decides at its next check. That needs the loop in the plugin and a sandbox that lets the command reach BB: seen on macOS, not expected on Linux or Windows. No live loop has been finished this way. The setup wizard and `doctor` say so when BB reports the mode ([which modes, and what to do](operations.md#which-bb-permission-modes-let-a-thread-complete-its-loop)).
 
 A real Codex on macOS was checked in both sandboxes with a stand-in model. A live Codex turn, and Codex's sandboxes on Linux and Windows, were not.
 
@@ -246,7 +271,7 @@ In v0.1.3 or newer, optional `--no-progress-timeout 2h` holds after two hours wi
 
 **Lane progress (since v0.5.0, opt-in).** `init --lane-progress` writes `progress.lanes: true`, for a coordinator whose lanes do the work: lane activity may then extend `--no-progress-timeout` a bounded number of times without Git progress ([lane progress](design/lane-progress.md)). Without the flag the key is not written. A loop set up with `--succeeds`, including a handoff successor, carries the continued loop's `lanes` and `lane_extensions` and nothing else; the flag can still turn it on. The setup result's `limits.laneProgress` says whether it was written. A build from before this key refuses a configuration that has it.
 
-**Lane slots (from v0.6.0, opt-in).** `init --lane-slots 4` writes `progress.lane_slots`, the number of lanes a coordinator is expected to keep busy (2 to 50). An idle coordinator with fewer lanes working is then told once per change in its working lanes ([free lane slots](operations.md#free-lane-slots)). Without the flag the key is not written. `--succeeds` carries the continued loop's number unless the flag gives another.
+**Lane slots (from v0.6.0, opt-in).** `init --lane-slots 4` writes `progress.lane_slots`, the number of lanes a coordinator is expected to keep busy (2 to 50). An idle coordinator with fewer lanes working is then told once per change in its working lanes ([free lane slots](operations.md#free-lane-slots)), and in its ordinary wakes when none has been working for 30 minutes ([no lanes running](operations.md#no-lanes-running), not in v0.6.0). Without the flag the key is not written. `--succeeds` carries the continued loop's number unless the flag gives another.
 
 **Reports (from v0.6.0).** `--report telegram` writes `loop.report` with `format: telegram`, so the loop's reports go to the Telegram chat paired on this device (see [Telegram](telegram.md)) from its first turn. `--report off`, the default, writes no report block. Any other value is refused before anything is written.
 
@@ -287,6 +312,13 @@ A native lane never gets the coordinator's writable folders. The profile writes 
 - The 50-minute cap is setup's choice, not the key's default: `idle_spacing: {}` still means `first: 10m`, `max: 2h`. The cap is kept under an assumed one-hour prompt-cache lifetime, so a spaced wake starts its turn while the provider probably still holds the conversation's cache. That lifetime is an assumption and the saving is unmeasured.
 - `--no-idle-spacing` leaves the key out; the loop is then woken at every eligible check, as every loop was before. Removing the key from the file later does the same. `hold_after` is never written by setup.
 - It is left out, with the reason stated, where it could do nothing: an observed session (`--agent sessionpipe`), which looptender never wakes.
+
+**The connectivity check in a new setup (after v0.6.0, not in a release yet).** By default `init` writes no [`network`](configuration.md#network) setting, so the loop asks the default address before a wake. Two options write one into the new configuration, for a machine or network that cannot reach the default, such as a virtual machine or a container with an allow list:
+
+- `--network-url URL` writes `network: {url: URL}`: an `http` or `https` address with a host, which that environment can reach and which answers a GET itself.
+- `--no-network-check` writes `network: {check: "off"}`: wakes are then attempted whatever the network is doing.
+
+They exclude each other, and `init` refuses both for an observed session (`--agent sessionpipe`), which is sent nothing. `init` prints one "Connectivity check:" line saying what it wrote. Its [check at setup](operations.md#network-outages) then asks the address you gave, once, and warns if it does not answer; with `--no-network-check` it asks nothing. The interactive questions do not ask for either.
 
 The key itself shipped in v0.3.0. A supervisor from v0.3.0 or later loads a file written this way; a build from before v0.3.0 refuses a configuration that has the key, so do not run a loop set up by this build under an older binary (remove the key first, or set up with `--no-idle-spacing`).
 
@@ -351,11 +383,13 @@ looptender init --non-interactive --agent acp \
   --task-file /private/example-task.md
 ```
 
-Looptender **never downloads or auto-installs** agent binaries or packages. If a registry entry points to an uninstalled binary archive or only offers `npx` / `uvx` auto-installers, `init` refuses cleanly without writing files and directs you to install the agent yourself and pass `--acp-command <executable>` (plus optional `--acp-arg`). Incompatible options (`--routes standard`, `--account-dir`, `--account`, `--model`, `--role coordinator`, or combining `--acp-command` with `--acp-registry`) are refused without writing files.
+`--model <value>` writes `acp.model`, the value Looptender sets through ACP each time it opens the session ([model and effort](configuration.md#generic-acp-model-and-effort)); a turn fails before any prompt when the agent does not offer that value, so use a value the agent lists. Without `--model` the agent's own choice is left alone. Effort is `acp.effort` in the file; `--effort` applies only with `--role coordinator`, which ACP does not support.
+
+Looptender **never downloads or auto-installs** agent binaries or packages. If a registry entry points to an uninstalled binary archive or only offers `npx` / `uvx` auto-installers, `init` refuses cleanly without writing files and directs you to install the agent yourself and pass `--acp-command <executable>` (plus optional `--acp-arg`). Incompatible options (`--routes standard`, `--account-dir`, `--account`, `--role coordinator`, or combining `--acp-command` with `--acp-registry`) are refused without writing files.
 
 `--fallback` works as it does for Claude Code and Codex: it adds only the Claude Code or Codex fallbacks you name, and none by default. Without `--fallback` you can add them later with `looptender fallbacks add`. The loop hands off at a limit only if its agent advertises the ACP `quota` capability; without it Looptender cannot recognize the limit, and setup cannot tell, because it never runs the agent. If the agent uses the same subscription as a fallback, pass that fallback's quota group as `--group`: setup then refuses the fallback, because it would share the limit. Switch-back is off until you [turn it on](fallbacks.md#switching-back), and an ACP agent as a fallback candidate is [written by hand](fallbacks.md#candidates).
 
-Run `looptender doctor -c <config>` afterwards to verify that `acp.command[0]` resolves to an executable and `acp.workdir` exists and is a directory; `doctor` never invokes the ACP agent and never prints environment variable values.
+Run `looptender doctor -c <config>` afterwards to verify that `acp.command[0]` resolves to an executable and `acp.workdir` exists and is a directory, and to see what the agent advertises: `doctor` starts the agent, sends one `initialize` request and stops it ([the ACP capability check](diagnostics.md#acp-capability-check)). It opens no session, sends no prompt and never prints environment variable values; `doctor --offline` does not start the agent at all.
 
 ## Structured setup for integrations
 

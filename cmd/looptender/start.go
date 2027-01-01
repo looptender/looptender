@@ -125,6 +125,9 @@ func startResolved(e env, path string, background, allowShare bool, ready startR
 		return exitUsage
 	}
 	_, asJSON := e.stdout.(*startJSONWriter)
+	if refuseReplacedStateFolder(e, cfg, "start") {
+		return exitFailed
+	}
 	if a, archived := archivedNow(cfg.Loop.StateDir); archived {
 		e.errf("start refused, nothing changed: loop %s is archived (since %s). Unarchive it first with `looptender unarchive -c %s`, which resumes nothing.", cfg.Loop.Name, a.At.UTC().Format(time.RFC3339), shellQuote(abs))
 		return exitFailed
@@ -149,6 +152,14 @@ func startResolved(e env, path string, background, allowShare bool, ready startR
 		}
 		if code, handled := reportRunningBackgroundDaemon(e, cfg, asJSON); handled {
 			return code
+		}
+		if err := checkConfigLocation(e, cfg, "start"); err != nil {
+			recordConfigLocation(e, cfg)
+			e.errf("start refused, nothing changed: %v", err)
+			if asJSON {
+				_ = json.NewEncoder(e.stdout).Encode(startJSON{SchemaVersion: 1, Outcome: "failed", ExitCode: exitFailed, Reason: configLocationReason})
+			}
+			return exitFailed
 		}
 		executable, err := launchExecutable()
 		if err != nil {
@@ -275,6 +286,9 @@ func startForeground(e env, cfg *config.Config, path string, ready startReady, a
 		return exitFailed
 	}
 	defer l.Release()
+	if err := checkConfigLocation(e, cfg, "start"); err != nil {
+		return configLocationRefused(e, cfg, "start", err)
+	}
 	tick, err := lock.Acquire(cfg.Loop.StateDir)
 	if err != nil {
 		return refusedStart(e, cfg.Loop.StateDir, cfg.Loop.Name, "start", err)

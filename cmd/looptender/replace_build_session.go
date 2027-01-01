@@ -103,7 +103,7 @@ func (b *buildSession) undoRefusal(entry registry.Entry, u *buildUpdate, daemon 
 	if !buildIdentityMatches(u.Target, u.Identity) {
 		return "The file has changed since this panel replaced it; Undo would overwrite someone else's change."
 	}
-	old, e := os.ReadFile(filepath.Join(b.recordDir(entry), buildBackupsDir, u.Backup, buildBackupFile))
+	old, e := snapshot.ReadRegular(filepath.Join(b.recordDir(entry), buildBackupsDir, u.Backup, buildBackupFile), buildFileLimit)
 	sum := sha256.Sum256(old)
 	if e != nil || hex.EncodeToString(sum[:]) != u.FromSHA {
 		return "The backed-up file is missing or changed; restore the file by hand from a trusted backup."

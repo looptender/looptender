@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/snapshot"
 	"io"
 	"os"
 	"os/exec"
@@ -254,6 +255,7 @@ func readDefined(d config.Definition, workdir string, stdout []byte, code int, c
 		return r
 	}
 	r.Class, r.Evidence = class, detail
+	r.Unfamiliar = definedUnfamiliar(d, result, class, detail)
 	return r
 }
 
@@ -279,7 +281,9 @@ func definedErrorClass(d config.Definition, result map[string]any, code int, cod
 		if v, ok := fieldCode(result, e.HTTPStatusField); ok {
 			if n, err := strconv.Atoi(v); err == nil && n >= 100 && n <= 599 {
 				detail.HTTPStatus = evidence.Number(n)
-				byStatus = adapter.ClassifyCode(v)
+				if byStatus = adapter.ClassifyCode(v); byCode == decide.ErrUnknown && adapter.UnprovenLimitStatus(v, detail.Code) {
+					byStatus = decide.ErrUnknown
+				}
 			}
 		}
 	}
@@ -289,12 +293,23 @@ func definedErrorClass(d config.Definition, result map[string]any, code int, cod
 	return adapter.Prefer(byCode, byStatus, byExit), evidence.Clean(detail), true
 }
 
+func definedUnfamiliar(d config.Definition, result map[string]any, class decide.ErrorClass, detail evidence.Detail) decide.UnfamiliarError {
+	if class != decide.ErrUnknown || d.Errors == nil || d.Errors.Field == "" {
+		return decide.UnfamiliarError{}
+	}
+	v, ok := fieldCode(result, d.Errors.Field)
+	if !ok || d.Errors.Classes[v] != "" {
+		return decide.UnfamiliarError{}
+	}
+	return adapter.Unfamiliar(detail.HTTPStatus, "", v)
+}
+
 func readSessionFile(path string) string {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > customSessionFile {
 		return ""
 	}
-	f, err := os.Open(path)
+	f, err := snapshot.Open(path)
 	if err != nil {
 		return ""
 	}

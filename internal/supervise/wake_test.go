@@ -3,6 +3,8 @@ package supervise
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -161,5 +163,55 @@ func TestPollWakeCancellationAfterConsumptionDefersToOrdinaryTick(t *testing.T) 
 	ctl, err = control.Load(w.dir)
 	if err != nil || !ctl.AwaitingUser || len(a.sent) != 0 || a.stopped != 0 || a.activated != 0 || len(w.probes) != 0 {
 		t.Fatal("ordinary tick did not hold without sending or probing")
+	}
+}
+
+type turnEndAdapter struct {
+	wakeAdapter
+	ended time.Time
+}
+
+func (a *turnEndAdapter) LastTurnEndedAt() (time.Time, bool) { return a.ended, !a.ended.IsZero() }
+
+func TestPollWakeBringsTheCheckForwardAtATurnEnd(t *testing.T) {
+	idle := decide.Observation{State: decide.Idle}
+	for _, tc := range []struct {
+		name           string
+		ended, checked time.Duration
+		obs            decide.Observation
+		lanes          bool
+		count          string
+		want           bool
+	}{
+		{"ended since the last check", 2 * time.Second, time.Minute, idle, false, "", true},
+		{"the turn failed", 2 * time.Second, time.Minute, decide.Observation{State: decide.Error}, false, "", true},
+		{"the last check already saw it", 2 * time.Minute, time.Minute, idle, false, "", false},
+		{"no end on record", 0, time.Minute, idle, false, "", false},
+		{"the thread still shows active", 2 * time.Second, time.Minute, decide.Observation{State: decide.Active}, false, "", false},
+		{"too soon after the last check", 2 * time.Second, 5 * time.Second, idle, false, "", false},
+		{"ended long ago", 5 * time.Minute, 10 * time.Minute, idle, false, "", false},
+		{"below the bound", 2 * time.Second, time.Minute, idle, false, `{"version":1,"facts":"same","unchanged":4}`, true},
+		{"at the bound", 2 * time.Second, time.Minute, idle, false, `{"version":1,"facts":"same","unchanged":5}`, false},
+		{"a count that cannot be read", 2 * time.Second, time.Minute, idle, false, `{`, false},
+		{"a lane's outcome at the bound", 0, time.Minute, idle, true, `{"version":1,"facts":"same","unchanged":5}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, now := newWorld(t, true, false), time.Now()
+			control.Save(w.dir, control.File{Enabled: true})
+			state.Save(w.dir, state.File{CheckedAt: now.Add(-tc.checked)})
+			if tc.count != "" {
+				if err := os.WriteFile(filepath.Join(w.dir, state.EarlyChecksFileName), []byte(tc.count), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a := &turnEndAdapter{wakeAdapter: wakeAdapter{fakeAdapter: fakeAdapter{obs: tc.obs}, signal: tc.lanes}}
+			if tc.ended > 0 {
+				a.ended = now.Add(-tc.ended)
+			}
+			got := PollWake(context.Background(), w.cfg, func(config.Agent, string, string) (adapter.Adapter, error) { return a, nil })
+			if got != tc.want || len(a.sent) != 0 {
+				t.Fatalf("got %v, sent %v", got, a.sent)
+			}
+		})
 	}
 }

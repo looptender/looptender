@@ -32,7 +32,7 @@ func ProgressAt(dir string, ctl *control.File, now time.Time) (*state.Progress, 
 
 func ContextInput(cfg *config.Config, prefix, cfgArg string, ctl *control.File, st *state.File, now time.Time) loopcontext.Input {
 	l := cfg.Loop
-	in := loopcontext.Input{Loop: l, CommandPrefix: prefix, ConfigArg: cfgArg, Control: ctl, State: st, Now: now}
+	in := loopcontext.Input{Loop: l, CommandPrefix: prefix, ConfigArg: cfgArg, Control: ctl, State: st, Now: now, MovesLanes: MovesLanes(l, cfg.FallbackSet)}
 	if st != nil {
 		if st.Target() == state.Primary {
 			a := l.Agent

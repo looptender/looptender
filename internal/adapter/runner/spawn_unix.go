@@ -31,6 +31,10 @@ func alive(pid int) bool {
 	return err == nil || err == syscall.EPERM
 }
 
+func turnProcessesGone(pid int) bool {
+	return pid > 0 && errors.Is(syscall.Kill(-pid, 0), syscall.ESRCH)
+}
+
 func ownedTerminator() (func() error, error) {
 	pid := os.Getpid()
 	group, err := syscall.Getpgid(0)

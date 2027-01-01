@@ -60,6 +60,9 @@ Keep each lane to one pull request or bounded task. A lane waits for CI or
 review inside one blocking command, runs that wait again in the same turn if it
 times out, and reports only when a pull request opens, when blocked or when
 done. For CI that command is [`looptender ci-wait`](#wait-for-ci-with-one-command).
+A coordinator that started Looptender lanes waits for the first one to end with
+[`looptender lanes wait`](native-lanes.md#wait-for-a-lane), run in the
+background: it is read-only and prints one pointer line per ended lane.
 A coordinator never polls lanes or CI and takes no turn only to check
 status. It does not hand coordination off because of context size where the
 provider compacts a long conversation automatically: the same conversation and
@@ -269,6 +272,8 @@ A wake is not a decision, and neither is the task text it carries. An approval o
 
 Decide the model and the effort level as part of creating the lane, from the work in its handoff file, and record the choice in the ledger row. A lane does not inherit a sensible choice by default, and looptender does not route lanes: its [routes](glossary.md) apply to the loop's own conversation only. Since v0.4.0: for a BB loop that opts in with `bb.children.record_models`, `status` counts the direct lanes by the provider, model and effort each was [started with](operations.md#what-lanes-were-started-with), so a person can see whether this convention is being followed; nothing acts on it.
 
+`lanes spawn` refuses a Looptender lane whose route is outside the loop's [`model_policy.lanes`](configuration.md#model_policy) or above the [effort ceiling](native-lanes.md#spawn) (after v0.6.0). A BB lane is not checked.
+
 How to choose, also a convention that looptender does not enforce:
 
 - The coordinator runs on the strongest model among itself and its lanes, and chooses each lane's model by the task.
@@ -315,10 +320,10 @@ Point the coordinator at this page, or a copy of it, from its handoff file rathe
 
 ## What looptender does for lanes today
 
-looptender supervises the loop's own conversation. For a BB loop it also knows the loop's direct lanes by count and state, and acts on them in two cases only. The rules are in [architecture](architecture.md#rules-that-do-not-bend) and the [glossary](glossary.md); in short:
+looptender supervises the loop's own conversation. For a BB loop it also knows the loop's direct lanes by count and state, and acts on them in four cases only. The rules are in [architecture](architecture.md#rules-that-do-not-bend) and the [glossary](glossary.md); in short:
 
-- **Does:** count lanes and their states; let a working lane keep the loop from looking idle, and allow an ordinary parent wake when no child is active, without inferring completion; escalate a lane's pending question to a person; report lanes in error; retry a failed lane's turn when the loop opts in with `bb.children.retry_errored` ([lane recovery](operations.md#lane-recovery)); stop lanes when a person asks with `stop --lanes`; say in a handoff brief how many lanes were working; with the opt-in `progress.lanes`, let a lane starting or finishing a turn extend the no-progress timeout a bounded number of times without Git progress ([lane progress](design/lane-progress.md)); with the opt-in `progress.lane_slots`, tell an idle coordinator once per change in its working lanes that slots are free ([free lane slots](operations.md#free-lane-slots)); and, since v0.4.0 with `bb.children.record_models`, count the direct lanes in `status` by the provider, model and effort each was started with. See [BB child awareness](operations.md#bb-child-awareness).
-- **Does not:** create, message or move a BB lane; read a lane's message text; maintain an automatic assignment ledger or know about lanes not yet created; record or check approvals; choose a lane's model or effort; limit nesting or report size.
+- **Does:** count lanes and their states; let a working lane keep the loop from looking idle, and allow an ordinary parent wake when no child is active, without inferring completion; escalate a lane's pending question to a person; report lanes in error; retry a failed lane's turn when the loop opts in with `bb.children.retry_errored` ([lane recovery](operations.md#lane-recovery)); stop lanes when a person asks with `stop --lanes`; cancel [the retry BB itself queued](fallbacks.md#replace-blocked-child-lanes) on a lane stopped at a usage limit just before replacing it after a handoff, or before moving it to another model (unreleased); with [`bb.lanes: same`](fallbacks.md#move-lanes-at-a-limit-too) on a step of the list, change a lane that stopped at a usage limit to that step's model in its own conversation and tell it to continue, and put it back on its earlier model once that limit has passed (unreleased); say in a handoff brief how many lanes were working; with the opt-in `progress.lanes`, let a lane starting or finishing a turn extend the no-progress timeout a bounded number of times without Git progress ([lane progress](design/lane-progress.md)); with the opt-in `progress.lane_slots`, tell an idle coordinator once per change in its working lanes that slots are free ([free lane slots](operations.md#free-lane-slots)), and say in an ordinary wake how long no lane has been working ([no lanes running](operations.md#no-lanes-running)); and, since v0.4.0 with `bb.children.record_models`, count the direct lanes in `status` by the provider, model and effort each was started with. See [BB child awareness](operations.md#bb-child-awareness).
+- **Does not:** create a BB lane, move one to another conversation or provider, or message one beyond that fixed "Please continue."; read a lane's message text; maintain an automatic assignment ledger or know about lanes not yet created; record or check approvals; choose a lane's model or effort beyond the steps a person turned on; limit nesting or report size.
 
 Looptender lanes are separate: when a person enables them for a loop, the loop's own session or a person can start one with `lanes spawn`, in its own worktree on a configured route. A check records how it finished and wakes the coordinator once. See [Looptender lanes](native-lanes.md).
 
@@ -518,7 +523,8 @@ thread set up another way, create the section once with
 `bb thread update thr_coordinator_example --section <section id>`, taking
 the id from `bb thread section list`. looptender itself does none of this for
 the conversation it leaves: it never modifies, messages, archives or moves
-that thread. Archiving stays a person's action, or a coordinator's by
+that thread, except that a handoff at a usage limit may first cancel
+[the retry BB itself queued](operations.md#stale-retry-notices) there. Archiving stays a person's action, or a coordinator's by
 convention.
 
 ## Callbacks that outlive a handoff

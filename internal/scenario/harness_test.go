@@ -762,7 +762,9 @@ func (w *World) invariants(s *Step) {
 		plugin := len(c) == 4 && c[0] == "provider-retry" && (c[1] == "explain" || c[1] == "status") && c[3] == "--json"
 		providers := (len(c) == 3 && c[0] == "provider" && c[1] == "list" && c[2] == "--json") || (len(c) == 4 && c[0] == "provider" && c[1] == "models" && c[3] == "--json")
 		concurrency := len(c) == 3 && c[0] == "concurrency-limit" && c[1] == "status" && c[2] == "--json"
-		if !plugin && !providers && !concurrency && (len(c) < 2 || c[0] != "thread") {
+		usage := len(c) >= 4 && c[0] == "settings" && c[1] == "usage" && c[2] == "--refresh" && c[3] == "--json"
+		version := len(c) == 1 && c[0] == "--version"
+		if !plugin && !providers && !concurrency && !usage && !version && (len(c) < 2 || c[0] != "thread") {
 			w.Failf(s, "unexpected bb command %v", c)
 		}
 	}
@@ -806,8 +808,6 @@ func (w *World) Known(s *Step, waiting []Waiting, name string, err error) {
 	}
 	w.t.Errorf("FIXED KNOWN FAILURE [%s] %s at %s: %s now passes; remove its Known marker so it is enforced", on, w.Name, s.At.Format(time.RFC3339), name)
 }
-
-func Waits(w ...Waiting) []Waiting { return w }
 
 func (w *World) Transcript() string {
 	var b strings.Builder
@@ -858,6 +858,7 @@ type Thread struct {
 	events     []map[string]any
 	children   []string
 	queued     int
+	failedTurn map[string]any
 	OnSend     func(th *Thread, m Send)
 }
 
@@ -933,6 +934,9 @@ func (th *Thread) Set(status string) {
 	if th.Parent != "" || th.queued > 0 {
 		t["queuedMessageCount"] = th.queued
 	}
+	if th.failedTurn != nil && status == "error" {
+		t["failedTurn"] = th.failedTurn
+	}
 	if th.Provider != "" {
 		t["providerId"] = th.Provider
 	}
@@ -943,9 +947,42 @@ func (th *Thread) Set(status string) {
 	th.w.writeJSON(th.ID+".show", map[string]any{"thread": t, "environment": env})
 }
 
+func (th *Thread) RunsModel(model string) {
+	th.w.writeJSON(th.ID+".options", map[string]string{"model": model, "reasoningLevel": "medium", "permissionMode": "accept-edits"})
+}
+
+func (th *Thread) Model() string {
+	var options map[string]string
+	b, err := os.ReadFile(filepath.Join(th.w.world, th.ID+".options"))
+	if err != nil || json.Unmarshal(b, &options) != nil {
+		th.w.t.Fatalf("%s has no model on record: %v", th.ID, err)
+	}
+	return options["model"]
+}
+
 func (th *Thread) Queue(n int) {
 	th.queued = n
 	th.Set(th.status)
+}
+
+func (th *Thread) QueueOwnRetry(at time.Time) {
+	th.QueueRetry(at, func(row, failed map[string]any) {})
+}
+
+func (th *Thread) QueueRetry(at time.Time, change func(row, failed map[string]any)) {
+	request := "creq_example_" + th.ID
+	row := map[string]any{"id": "qm_example1", "threadId": th.ID, "state": "scheduled", "sendAt": at.UnixMilli(), "waitingOn": map[string]any{"kind": "time"},
+		"payload": map[string]any{"kind": "retry", "retryOfTurnRequestId": request, "attempt": 2, "reason": "Rate limited"}}
+	failed := map[string]any{"turnRequestId": request, "inputAccepted": true, "retryQueued": true}
+	change(row, failed)
+	th.failedTurn = failed
+	th.w.writeJSON(th.ID+".queue", []any{row})
+	th.w.writeJSON(th.ID+".retries", map[string]any{"retries": []any{map[string]any{"id": row["id"], "threadId": th.ID, "sendAt": row["sendAt"]}}})
+	th.w.writeJSON(th.ID+".retry-decision", map[string]any{"threadId": th.ID, "diagnostic": map[string]any{
+		"requestId": request, "observedAt": th.w.Now.UnixMilli(), "availability": map[string]any{"kind": "not-routed"},
+		"decision": map[string]any{"kind": "retry", "reason": "Rate limited", "sendAt": at.UnixMilli()},
+	}})
+	th.Queue(th.queued + 1)
 }
 
 func (th *Thread) Event(typ string, data map[string]any) {

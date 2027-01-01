@@ -1,6 +1,7 @@
 package scenario
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"testing"
@@ -214,7 +215,7 @@ func settledOnNewThread(w *World, s *Step) {
 		w.Check(s, "new conversation request", all(
 			check(m.Kind == "spawn", "kind %s", m.Kind),
 			check(m.Mode == "accept-edits", "permission mode %q", m.Mode),
-			check(strings.HasPrefix(m.Title, "keepgoing: example-loop (continued, "), "title %q", m.Title),
+			check(strings.HasPrefix(m.Title, "example-loop · continued "), "title %q", m.Title),
 			check(strings.Contains(m.Message, "Continue from @thread:"+primaryThread+"."), "first prompt does not continue the primary"),
 		))
 	}
@@ -293,7 +294,7 @@ func notProbed(s *Step, model string) error {
 }
 
 func modelOf(probe []string) string {
-	if m := flagOf(probe, "--model"); m != "" {
+	if m := cmp.Or(flagOf(probe, "--model"), flagOf(probe, "-m")); m != "" {
 		return m
 	}
 	return cliDefault

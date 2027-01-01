@@ -45,6 +45,7 @@ type Observation struct {
 	ErrorTurnOutput     bool
 	State               State
 	ErrorClass          ErrorClass
+	Unfamiliar          UnfamiliarError
 	Turn                *TurnActivity
 	TurnUnknown         bool
 	TurnCompletedAt     time.Time
@@ -59,7 +60,9 @@ type Observation struct {
 	RetryUnverified     bool
 	ResetsAt            time.Time
 	ResetUnknown        bool
+	NoResetLimit        bool
 	LimitWindow         LimitWindow
+	LimitModel          string
 	IdleUsageLimit      bool
 	TurnModel           string
 	AwaitingInput       bool
@@ -107,17 +110,20 @@ type Input struct {
 	MaxTokens              int64
 	MaxCostEstimate        float64
 
-	UnchangedFor    time.Duration
-	ProgressTracked bool
-	RetrySilentFor  time.Duration
-	QueuedErrorFor  time.Duration
-	SinceWake       time.Duration
-	StallAfter      time.Duration
-	MinWakeInterval time.Duration
+	UnchangedFor     time.Duration
+	ProgressTracked  bool
+	RetrySilentFor   time.Duration
+	QueuedErrorFor   time.Duration
+	UndeliveredKept  bool
+	UnidentifiedKept bool
+	SinceWake        time.Duration
+	StallAfter       time.Duration
+	MinWakeInterval  time.Duration
 
 	Failover Failover
 
 	SwitchBackReady     bool
+	ReturnKeepsLanes    bool
 	DeclineAcknowledged bool
 	AfterDecline        bool
 	RefusalStreak       int
@@ -139,9 +145,13 @@ type Input struct {
 
 	Reprompts         int
 	MaxReprompts      int
+	UnfamiliarTried   bool
+	UnfamiliarFor     time.Duration
 	SinceLastReprompt time.Duration
 	Backoff           time.Duration
 	BackoffKept       bool
+	NoResetWait       time.Duration
+	OnlyRetryQueued   bool
 
 	NetworkDown bool
 	HungTurn    bool
@@ -314,6 +324,9 @@ func ReplayIdleSpacing(r IdleReplay, first, max time.Duration, unchanged bool, n
 type Failover struct {
 	Eligible          bool
 	Available         bool
+	StepLater         bool
+	StepWaiting       bool
+	StepTryDue        bool
 	ResetIn           time.Duration
 	WaitIfResetWithin time.Duration
 }
@@ -350,6 +363,7 @@ type Decision struct {
 	Action              Action
 	Reason              string
 	LimitWait           LimitWait
+	StepWait            bool
 	ChildErrorWake      bool
 	LaneSettledWake     bool
 	UsageWarningWake    bool
@@ -421,17 +435,59 @@ const ObservedStopReason = "stop requested; an observed session is never stopped
 
 const ObservedReasonSuffix = "; observed only: looptender never sends to, wakes or stops this session"
 
+const (
+	ObservedDeclinedReason     = "the model or provider declined the observed session's last turn; not a limit, so it is not woken and waits for a person"
+	ObservedDeclineResumedNote = "its last turn was declined by the model or provider and a person resumed the loop"
+)
+
+func observedDeclined(in Input) (Decision, bool) {
+	o := in.Obs
+	if o.State != Error || !Declined(o.ErrorClass) {
+		return Decision{}, false
+	}
+	if in.DeclineAcknowledged {
+		return Decision{}, false
+	}
+	if o.ErrorClass == ErrRestricted {
+		return Decision{Action: AwaitUser, Reason: RestrictedReason}, true
+	}
+	return Decision{Action: AwaitUser, Reason: ObservedDeclinedReason}, true
+}
+
+func observedLimit(in Input, suffix string) (Decision, bool) {
+	o := in.Obs
+	if o.State != Error || o.ErrorClass != ErrRateLimit || in.Failover.ResetIn <= 0 {
+		return Decision{}, false
+	}
+	return limitWait(WaitNoFallback, "at a usage limit that resets in "+in.Failover.ResetIn.Round(time.Minute).String()+suffix), true
+}
+
+func observedOnly(in Input) Decision {
+	if wait, limited := observedLimit(in, ObservedReasonSuffix); limited {
+		return wait
+	}
+	return none(observedReason(in.Obs))
+}
+
 func observedReason(o Observation) string {
 	var s string
 	switch {
 	case o.AwaitingInput:
 		s = "waiting on a person"
+	case o.State == Error && Declined(o.ErrorClass):
+		s = ObservedDeclineResumedNote
+	case o.State == Error && o.ErrorClass == ErrRateLimit:
+		s = "at a usage limit with no reported reset time"
 	case o.State == Error:
 		s = "its last turn ended in error"
 	case o.State == Active:
 		s = "working"
 	case o.State == Idle && o.Background > 0:
 		s = "between turns, with background work running"
+	case o.State == Idle && o.ActiveChildren > 0:
+		s = "between turns, with child work running"
+	case o.State == Idle && o.ChildrenUnverified:
+		s = "between turns, with child work unverified"
 	case o.State == Idle:
 		s = "between turns"
 	default:
@@ -468,10 +524,23 @@ func observedWake(in Input) Decision {
 	ordinary := in
 	ordinary.ObservedOnly, ordinary.ObservedWake = false, false
 	ordinary.RepliesPending = 0
+	ordinary.UnannouncedLanes = 0
 	ordinary.IdleSpacing.HoldAfter = 0
+	if d, gated := gate(ordinary); gated {
+		return d
+	}
+	if d, held := observedDeclined(in); held {
+		return d
+	}
 	d := decideRules(ordinary)
+	if d.Action == AwaitUser {
+		return d
+	}
+	if wait, limited := observedLimit(in, ObservedWakeSuffix); limited {
+		return wait
+	}
 	switch {
-	case d.Action == None, d.Action == AwaitUser:
+	case d.Action == None:
 		return d
 	case OrdinaryIdleWake(d):
 		return d
@@ -498,54 +567,65 @@ func OrdinaryIdleWake(d Decision) bool {
 	return true
 }
 
-func decideRules(in Input) Decision {
+func gate(in Input) (Decision, bool) {
 	c := in.Control
 	o := in.Obs
 	if c.Stop && in.ObservedOnly {
-		return none(ObservedStopReason)
+		return none(ObservedStopReason), true
 	}
 	if c.Stop {
 		if o.State == Active || o.State == Pending {
-			return Decision{Action: Stop, Reason: "stop requested"}
+			return Decision{Action: Stop, Reason: "stop requested"}, true
 		}
-		return none("stop requested; session not running")
+		return none("stop requested; session not running"), true
 	}
 	if !c.Enabled {
-		return none("disabled")
+		return none("disabled"), true
 	}
 	if c.Paused {
-		return none("paused")
+		return none("paused"), true
 	}
 	if c.AwaitingUser {
-		return none("awaiting user")
+		return none("awaiting user"), true
 	}
 	if c.Completed {
-		return none("completed")
+		return none("completed"), true
 	}
 	if in.DeadlineReached {
-		return Decision{Action: AwaitUser, Reason: "loop deadline reached; revise loop.limits.deadline before resuming"}
+		return Decision{Action: AwaitUser, Reason: "loop deadline reached; revise loop.limits.deadline before resuming"}, true
 	}
 	if d, ok := PersonClaimDecision(in.PersonClaim); ok {
-		return d
+		return d, true
 	}
 	if in.SendLimitReached {
-		return Decision{Action: AwaitUser, Reason: SendLimitReason}
+		return Decision{Action: AwaitUser, Reason: SendLimitReason}, true
 	}
 	if in.NoProgressReached {
 		d := noProgressDecision(in)
 		if in.UnreadTreatedUnchanged {
 			d.Reason += UnreadTreatedUnchangedNote
 		}
-		return d
+		return d, true
 	}
 	if o.Gone {
-		return Decision{Action: AwaitUser, Reason: "target gone (archived, deleted, or not found)"}
+		return Decision{Action: AwaitUser, Reason: "target gone (archived, deleted, or not found)"}, true
 	}
 	if o.SessionLost {
-		return Decision{Action: AwaitUser, Reason: SessionLostReason}
+		return Decision{Action: AwaitUser, Reason: SessionLostReason}, true
 	}
+	return Decision{}, false
+}
+
+func decideRules(in Input) Decision {
+	if d, gated := gate(in); gated {
+		return d
+	}
+	o := in.Obs
 	if in.ObservedOnly {
-		return none(observedReason(o))
+		if d, held := observedDeclined(in); held {
+			return d
+		}
+		return observedOnly(in)
 	}
 	if o.State == Idle || o.State == Error {
 		if in.MaxTokens > 0 && in.LedgerTokens >= in.MaxTokens {
@@ -591,7 +671,7 @@ func decideRules(in Input) Decision {
 					}
 					return d
 				}
-			} else if in.AssignmentReady <= 0 || !idle || o.ChildrenUnverified {
+			} else if !returnsWithLanesWorking(in) && (in.AssignmentReady <= 0 || !idle || o.ChildrenUnverified) {
 				online := in
 				online.NetworkDown = false
 				if in.AssignmentReady <= 0 && laneSlotsWake(online) {
@@ -636,7 +716,7 @@ func decideRules(in Input) Decision {
 		if hostOverloadWake(in) && !(o.ActiveChildren == 0 && idleHold(in)) {
 			return Decision{Action: Wake, Reason: HostOverloadWakeReason, HostOverloadWake: true}
 		}
-		if in.SwitchBackReady && o.ActiveChildren == 0 {
+		if in.SwitchBackReady && o.ActiveChildren == 0 || returnsWithLanesWorking(in) {
 			return Decision{Action: SwitchBack, Reason: "a more preferred route may be available"}
 		}
 		if qs, ok := decideQuotaSwitch(in); ok {
@@ -728,10 +808,24 @@ func decideActive(in Input) Decision {
 
 func limitOutranksRetry(in Input) bool {
 	o, f := in.Obs, in.Failover
-	return o.State == Error && o.ErrorClass == ErrRateLimit && o.Queued == 0 && f.ResetIn > 0
+	return o.State == Error && o.ErrorClass == ErrRateLimit && (o.Queued == 0 || in.OnlyRetryQueued && QueuedRetryInTheWay(in)) && f.ResetIn > 0
 }
 
-const QueuedErrorHoldReason = "messages queued after error were not dispatched"
+const (
+	QueuedErrorHoldReason  = "messages queued after error were not dispatched"
+	UndeliveredHoldAdvice  = "one of them was never delivered: send or delete it in BB, or move the loop from Studio"
+	UnidentifiedHoldAdvice = "looptender cannot tell what one of them waits for: look at it in BB, then send or delete it, or move the loop from Studio"
+)
+
+func queuedErrorHoldReason(in Input) string {
+	reason := QueuedErrorHoldReason + " for " + in.QueuedErrorFor.Truncate(time.Minute).String()
+	if in.UndeliveredKept {
+		reason += "; " + UndeliveredHoldAdvice
+	} else if in.UnidentifiedKept {
+		reason += "; " + UnidentifiedHoldAdvice
+	}
+	return reason
+}
 
 func SilentRetryPatience(stallAfter, minWakeInterval time.Duration, maxNudges int) time.Duration {
 	return addSat(stallAfter, mulSat(minWakeInterval, max(maxNudges, 1)))
@@ -808,14 +902,16 @@ func RefusalSpacing(streak int) time.Duration {
 	return 10 * time.Minute
 }
 
+func handoffReason(o Observation) string { return "error: " + string(o.ErrorClass) }
+
 func decideError(in Input) Decision {
 	o, f := in.Obs, in.Failover
-	if o.Queued > 0 {
+	if o.Queued > 0 && !(in.OnlyRetryQueued && QueuedRetryInTheWay(in)) {
 		if in.QueuedErrorFor > 0 && in.QueuedErrorFor >= SilentRetryPatience(in.StallAfter, in.MinWakeInterval, in.MaxNudges) {
 			if in.NetworkDown {
 				return none(NetworkDownReason)
 			}
-			return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: QueuedErrorHoldReason + " for " + in.QueuedErrorFor.Truncate(time.Minute).String()}
+			return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: queuedErrorHoldReason(in)}
 		}
 		return none("messages already queued after error")
 	}
@@ -857,7 +953,7 @@ func decideError(in Input) Decision {
 			if in.HandoffDeferred {
 				return none(HandoffDeferredReason)
 			}
-			return Decision{Action: Handoff, Reason: "error: " + string(o.ErrorClass)}
+			return Decision{Action: Handoff, Reason: handoffReason(o)}
 		}
 		if f.ResetIn > 0 {
 			return limitWait(WaitNoFallback, "limit resets in "+f.ResetIn.Round(time.Minute).String()+"; no confirmed fallback")
@@ -866,19 +962,28 @@ func decideError(in Input) Decision {
 	if o.ErrorClass == ErrRateLimit && f.ResetIn > 0 {
 		return limitWait(WaitFailoverDisabled, "limit resets in "+f.ResetIn.Round(time.Minute).String()+"; failover disabled; waiting")
 	}
+	if o.ErrorClass == ErrRateLimit && f.Eligible && f.StepLater && !StoppedByTurnCap(o) && (f.StepWaiting || in.Reprompts >= in.MaxReprompts || o.ResetUnknown && in.Reprompts >= 1) {
+		if f.StepTryDue {
+			return Decision{Action: Reprompt, Reason: StepTryReason, StepWait: true}
+		}
+		return Decision{Action: None, Reason: StepLaterReason, LimitWait: WaitNoFallback, StepWait: true}
+	}
 	if o.ErrorClass == ErrRateLimit && o.ResetUnknown && in.Reprompts >= 1 {
 		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: UnknownResetHoldReason}
 	}
 	if o.ErrorClass == ErrAuth {
 		return Decision{Action: AwaitUser, Reason: "auth error"}
 	}
-	if in.Reprompts >= in.MaxReprompts {
+	if RepromptsSpent(in) {
 		if StoppedByTurnCap(o) {
 			return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: turnCapHoldReason(in)}
 		}
-		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: "error persisted after re-prompts"}
+		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: ErrorPersistedReason}
 	}
-	if (in.Reprompts > 0 || in.BackoffKept) && in.SinceLastReprompt < in.Backoff {
+	if o.ErrorClass == ErrRateLimit && in.NoResetWait > 0 {
+		return none(NoResetWaitReason)
+	}
+	if (in.Reprompts > 0 || in.BackoffKept) && in.SinceLastReprompt < in.Backoff || HasItsOwnReprompt(o) && in.UnfamiliarFor < in.Backoff {
 		return none("backing off after error")
 	}
 	if StoppedByTurnCap(o) {
@@ -1190,6 +1295,11 @@ func classOrUnknown(c ErrorClass) ErrorClass {
 		return ErrUnknown
 	}
 	return c
+}
+
+func returnsWithLanesWorking(in Input) bool {
+	o := in.Obs
+	return in.SwitchBackReady && in.ReturnKeepsLanes && o.State == Idle && !o.IdleUsageLimit && !o.ChildrenUnverified && o.Queued == 0 && o.Background == 0
 }
 
 func childrenWake(in Input) (Decision, bool) {

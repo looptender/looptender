@@ -31,6 +31,7 @@ import (
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/telegram"
 	"gopkg.in/yaml.v3"
@@ -216,6 +217,7 @@ func coordinatorProblem(field, format string, args ...any) error {
 var (
 	studioCoordinatorRoot     = studioCoordinatorDefaultRoot
 	studioCoordinatorGit      = studioRunIsolatedGit
+	studioCoordinatorViewGit  = studioRunViewGit
 	studioCoordinatorTelegram = studioTelegramReady
 	studioCoordinatorRoutes   = func() (*config.Routes, error) { return studioWorkLoadStandardRoutes("") }
 	studioCoordinatorInit     = runStudioCoordinatorInit
@@ -544,7 +546,7 @@ func studioCoordinatorRepo(ctx context.Context, p string) (string, error) {
 	if _, err := os.Lstat(filepath.Join(resolved, ".gitmodules")); !errors.Is(err, os.ErrNotExist) || studioCoordinatorHasGitlink(index, 0) {
 		return "", studioCoordinatorSubmoduleProblem()
 	}
-	status, err := studioCoordinatorGitText(ctx, resolved, "status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=all")
+	status, err := studioCoordinatorStatus(ctx, resolved)
 	if err != nil {
 		return "", coordinatorProblem("project", "The project's Git status cannot be read.")
 	}
@@ -552,6 +554,30 @@ func studioCoordinatorRepo(ctx context.Context, p string) (string, error) {
 		return "", coordinatorProblem("project", "The project's checkout has uncommitted changes to tracked files. Commit or stash them first.")
 	}
 	return resolved, nil
+}
+
+func studioCoordinatorStatus(ctx context.Context, repo string) (string, error) {
+	view, err := gitexec.OpenView(ctx, repo, func(v *gitexec.View, args ...string) (string, error) {
+		if v != nil {
+			return studioCoordinatorViewGit(ctx, v, repo, args...)
+		}
+		return studioCoordinatorGit(ctx, repo, args...)
+	})
+	if err != nil {
+		return "", err
+	}
+	defer view.Close()
+	out, err := studioCoordinatorViewGit(ctx, view, repo, "status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=all")
+	return strings.TrimSpace(out), err
+}
+
+func studioRunViewGit(ctx context.Context, view *gitexec.View, repo string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, studioWorkNewGitTimeout)
+	defer cancel()
+	cmd := view.Command(ctx, envvar.WithoutSupervisorSession(os.Environ()), append([]string{"-C", repo}, args...)...)
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	return string(out), err
 }
 
 func studioCoordinatorSubmoduleProblem() error {
@@ -861,6 +887,9 @@ func (c *panelChanges) planStudioCoordinator(ctx context.Context, req studioCoor
 	if err := studioCoordinatorRuleFolders(append([]string{p.StateDir}, p.Writable...)); err != nil {
 		return p, err
 	}
+	if err := studioCoordinatorPathProblem(p); err != nil {
+		return p, err
+	}
 	p.Lanes = req.Lanes
 	if p.Lanes {
 		p.LaneSlots = min(studioCoordinatorLaneSlots, studioCoordinatorLaneMaxActive)
@@ -907,6 +936,21 @@ func studioCoordinatorDefaultRoot() (string, error) {
 		return "", err
 	}
 	return filepath.Join(filepath.Dir(projects), "coordinators"), nil
+}
+
+func studioCoordinatorPathProblem(p studioCoordinatorPlan) error {
+	claude := studioCoordinatorExpectedClaude(p)
+	folders := agentWritableFolders(&config.Config{Loop: config.Loop{StateDir: p.StateDir, Agent: config.Agent{Adapter: "claude", Claude: &claude}, Progress: config.Progress{Repositories: []string{p.Repo}}}})
+	folders.programs = append(folders.programs, "claude")
+	folders.unwritten = true
+	executable, err := launchExecutable()
+	if err != nil {
+		return err
+	}
+	if err := launchPathError(folders, executable, "studio"); err != nil {
+		return coordinatorProblem("project", "The coordinator's supervisor would run with this Studio's PATH and program. Stop Studio with looptender studio stop, then start it as shown here: %v", err)
+	}
+	return nil
 }
 
 func studioCoordinatorRuleFolders(folders []string) error {
@@ -995,6 +1039,8 @@ func studioCoordinatorDigest(p studioCoordinatorPlan) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
+const studioCoordinatorLaneNetwork = "Lane network: Looptender adds no limit. Unless the route's own Claude Code settings do, lanes can reach any network address, and may reach the local services of your user on this computer, including this account's stored logins and Looptender's own router."
+
 func studioCoordinatorLines(p studioCoordinatorPlan, today int) []dockText {
 	memory := "Cortex memory for " + p.Slug + " (the files it lacks; none is overwritten)"
 	if !p.CortexKnown {
@@ -1006,7 +1052,7 @@ func studioCoordinatorLines(p studioCoordinatorPlan, today int) []dockText {
 	}
 	lanes := "Lanes: off."
 	if p.Lanes {
-		lanes = fmt.Sprintf("Lanes: on, on the same route; at most %d running, %d a day. When it is idle with fewer than %d working, it is told once that lane slots are free.", studioCoordinatorLaneMaxActive, studioCoordinatorLaneMaxPerDay, p.LaneSlots)
+		lanes = fmt.Sprintf("Lanes: on, on the same route; at most %d running, %d a day. When it is idle with fewer than %d working, it is told once that lane slots are free. A wake says so when none has been working for 30 minutes.", studioCoordinatorLaneMaxActive, studioCoordinatorLaneMaxPerDay, p.LaneSlots)
 	}
 	talks := "Talks to: no other coordinator."
 	if len(p.Peers) > 0 {
@@ -1034,6 +1080,11 @@ func studioCoordinatorLines(p studioCoordinatorPlan, today int) []dockText {
 	lines = append(lines, starts...)
 	lines = append(lines,
 		txt(lanes),
+	)
+	if p.Lanes {
+		lines = append(lines, txt(studioCoordinatorLaneNetwork))
+	}
+	lines = append(lines,
 		txt("Can run: "+strings.Join(p.Commands, ", ")+". Permission mode: accept edits. Can write: "+strings.Join(p.Writable, ", ")+", and its lanes' handoff and report files."),
 		txt("Cannot: skip permission checks, or edit files outside those folders with its edit tools. The commands above run as you, with your access."),
 		txt(talks),
@@ -1272,7 +1323,11 @@ func studioCoordinatorRegister(c *panelChanges, cfg *config.Config, cfgPath stri
 	if err != nil {
 		return err
 	}
-	_, err = registry.Add(dir, cfg.Loop.Name, cfgPath, cfg.Loop.StateDir)
+	stateDir, err := canonicalFuturePath(cfg.Loop.StateDir)
+	if err != nil {
+		return err
+	}
+	_, err = registry.Add(dir, cfg.Loop.Name, cfgPath, stateDir)
 	return err
 }
 
@@ -1376,7 +1431,7 @@ var studioCoordinatorLoopKeys = map[string][]string{
 }
 
 func studioCoordinatorRawProblem(path, report string) error {
-	raw, err := os.ReadFile(path)
+	raw, err := snapshot.ReadRegular(path, config.MaxFileBytes)
 	if err != nil {
 		return err
 	}
@@ -1441,7 +1496,7 @@ func studioCoordinatorProfileMatches(cfg *config.Config, plan studioCoordinatorP
 	if !slices.Equal(l.Progress.Repositories, []string{plan.Repo}) {
 		return errors.New("its repositories differ from the review")
 	}
-	raw, err := os.ReadFile(filepath.Join(plan.SetupDir, "prompt.md"))
+	raw, err := snapshot.ReadRegular(filepath.Join(plan.SetupDir, "prompt.md"), config.MaxFileBytes)
 	if err != nil || string(raw) != plan.Prompt {
 		return errors.New("its prompt differs from the review")
 	}

@@ -177,5 +177,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv("GORACE") == "" {
 		os.Setenv("GORACE", "atexit_sleep_ms=0")
 	}
-	testhome.Main(m)
+	guard := testhome.Isolate()
+	SetLoopTurnDirForTest(guard.DefaultHome(), guard.Shared("running-turns"))
+	os.Exit(guard.Finish(m.Run()))
 }

@@ -302,7 +302,20 @@ func TestBuild(t *testing.T) {
 			if l.Supervised || !l.RetryErrored || l.MaxPerCheck != 2 || l.MaxPerEpisode != config.DefaultLanesPerEpisode {
 				t.Fatalf("lanes %+v", l)
 			}
-			if len(l.Text) != 3 || l.Text[0] != laneNotSupervised || !strings.Contains(l.Text[1], "at most 2 per check and 20 per episode") || l.Text[2] != laneStop {
+			if len(l.Text) != 3 || l.Text[0] != laneNotSupervised || !strings.HasSuffix(l.Text[1], "at most 2 per check and 20 per episode, and never sends a lane any text.") || l.Text[2] != laneStop {
+				t.Fatalf("lane text %q", l.Text)
+			}
+		}},
+		{"lanes move at a limit", func(in *Input) { in.MovesLanes = true }, func(t *testing.T, v View) {
+			if v.Lanes.Supervised || !reflect.DeepEqual(v.Lanes.Text, []string{laneMovesOn, laneRetryOff, laneStop}) || strings.Contains(laneMovesOn, "does not message") {
+				t.Fatalf("lanes %+v", v.Lanes)
+			}
+		}},
+		{"lane recovery on and lanes move at a limit", func(in *Input) {
+			in.MovesLanes = true
+			in.TargetAgent.BB = &config.BB{Thread: "thr_example1", Children: &config.BBChildren{RetryErrored: true}}
+		}, func(t *testing.T, v View) {
+			if l := v.Lanes; len(l.Text) != 3 || l.Text[0] != laneMovesOn || !strings.HasSuffix(l.Text[1], "and sends no text with it.") {
 				t.Fatalf("lane text %q", l.Text)
 			}
 		}},

@@ -20,6 +20,8 @@ CHECKS_WORKFLOW = '.github/workflows/checks.yml'
 DOCKUI_PREFIX = 'cmd/looptender/dockui/'
 WINDOWS_DOCK_PAGE_FILES = tuple(DOCKUI_PREFIX + name for name in ('index.html', 'dock.js', 'routes-help.html'))
 FILE_LIST_LIMIT = 3000
+LIGHT_RUN = ('LIGHT RUN (draft pull request): the Go race partitions, the Windows jobs and the macOS race suite did not run. '
+             'Marking the pull request ready starts the full run.')
 
 DOC_NOT_PREFIXES = ('.github/', 'cmd/', 'internal/', 'scripts/', 'schema/', 'examples/', '.bb/')
 DOC_NOT_SEGMENTS = ('/testdata/', '/fixtures/', '/__fixtures__/', '/node_modules/')
@@ -48,6 +50,7 @@ MACOS_SENSITIVE_INTERNAL = (
     'internal/textfile/',
     'internal/router/channel/',
     'internal/router/core/',
+    'internal/router/heldport/',
     'internal/router/login/',
     'internal/telegram/',
     'internal/adapter/sessionpipe/',
@@ -183,7 +186,7 @@ def needs_bb_plugin(files):
 
 
 def _flags(scope='full', run_race=True, run_checks=True, run_bb_plugin=True,
-           run_windows=True, run_swift=True, run_smoke=True, run_macos_race=True, windows_dock=False):
+           run_windows=True, run_swift=True, run_smoke=True, run_macos_race=True, windows_dock=False, light=False):
     return {
         'scope': scope,
         'run_race': run_race,
@@ -194,13 +197,14 @@ def _flags(scope='full', run_race=True, run_checks=True, run_bb_plugin=True,
         'run_swift': run_swift,
         'run_smoke': run_smoke,
         'run_macos_race': run_macos_race,
+        'light': light,
     }
 
 
 def plan(event, draft, passed_merge_group, changed_files=None, action='', passed_pull_request=None):
     """Return (os, duplicate, reason, checks_os, flags).
 
-    os is for the 3-partition Go race suite (always Ubuntu; macOS runs its
+    os is for the 4-partition Go race suite (always Ubuntu; macOS runs its
     targeted darwin/unix race suite inside Other checks). checks_os is for
     "Other checks".
     """
@@ -238,18 +242,16 @@ def plan(event, draft, passed_merge_group, changed_files=None, action='', passed
             checks_systems = FULL
             reason = 'macOS-menu-only pull request: running Other checks on macOS and Ubuntu without full Go race or Windows.'
         elif draft == 'true':
-            win = needs_windows(files)
             plugin = needs_bb_plugin(files)
             macos_files = any(f.startswith(MACOS_ONLY_PREFIXES) for f in files)
             checks_systems = FULL if macos_files else UBUNTU_ONLY
-            flags = _flags(scope='full' if macos_files else 'go-no-macos', run_race=True, run_checks=True,
-                           run_bb_plugin=plugin, run_windows=win, run_swift=macos_files,
-                           run_smoke=True, run_macos_race=False, windows_dock=needs_windows_dock(files))
+            flags = _flags(scope='full' if macos_files else 'go-no-macos', run_race=False, run_checks=True,
+                           run_bb_plugin=plugin, run_windows=False, run_swift=macos_files,
+                           run_smoke=True, run_macos_race=False, light=True)
             if macos_files:
-                reason = ('Draft pull request with macOS menu changes: running macOS Other checks alongside Ubuntu '
-                          '(race partitions on Ubuntu only; full macOS checks run on ready/merge queue).')
+                reason = (LIGHT_RUN + ' The macOS menu checks run too, because menu files changed.')
             else:
-                reason = 'Draft pull request: macOS checks are skipped until marked ready or queued.'
+                reason = LIGHT_RUN
         else:
             win = needs_windows(files)
             plugin = needs_bb_plugin(files)
@@ -301,7 +303,7 @@ def passed_merge_group(repo, sha, read_jobs=GATE.read_jobs):
     return None
 
 
-def passed_pull_request(repo, sha):
+def passed_pull_request(repo, sha, read_jobs=GATE.read_jobs):
     answer = os.environ.get('CI_PLAN_PR_RUNS_JSON')
     if answer is None:
         answer = subprocess.check_output(
@@ -310,7 +312,9 @@ def passed_pull_request(repo, sha):
     runs = json.loads(answer).get('workflow_runs', [])
     for run in runs:
         if run.get('head_sha') == sha and run.get('event') == 'pull_request' and run.get('conclusion') == 'success':
-            return run['id']
+            jobs = read_jobs(repo, run['id'], run['run_attempt'], ())
+            if all(GATE.succeeded(jobs, name) for name in GATE.GATES):
+                return run['id']
     return None
 
 
@@ -353,7 +357,7 @@ def main():
         f'duplicate={"true" if duplicate else "false"}',
         f'scope={flags["scope"]}',
     ]
-    for key in ('run_race', 'run_checks', 'run_bb_plugin', 'run_windows', 'run_windows_dock', 'run_swift', 'run_smoke', 'run_macos_race'):
+    for key in ('run_race', 'run_checks', 'run_bb_plugin', 'run_windows', 'run_windows_dock', 'run_swift', 'run_smoke', 'run_macos_race', 'light'):
         lines.append(f'{key}={"true" if flags[key] else "false"}')
     out = os.environ.get('GITHUB_OUTPUT')
     with open(out, 'a') if out else sys.stderr as target:

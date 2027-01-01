@@ -8,11 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -26,8 +24,6 @@ import (
 const accountClaudeQuotaMinimumVersion = "2.1.326"
 
 const accountClaudeSignatureRequirement = `anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "Q6L2SF6YDW" and identifier "com.anthropic.claude-code"`
-
-var accountClaudeVersionPattern = regexp.MustCompile(`^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}$`)
 
 var accountClaudeSignature = accountClaudeCodesign
 
@@ -74,7 +70,11 @@ func accountClaudeQuotaRead(ctx context.Context, cli string, env []string, workd
 	if !accountClaudeQuotaEnvironment(env) {
 		return nil, errors.New("isolation_unavailable")
 	}
-	image, unchanged, used, err := accountClaudeImages.verified(ctx, accounts.ProgramPath(accounts.Entry{Provider: "claude-code", CLI: cli}))
+	path := accounts.ProgramPath(accounts.Entry{Provider: "claude-code", CLI: cli})
+	if !accountClaudeLauncherSafe(cli, path) {
+		return nil, errors.New("unverified_cli")
+	}
+	image, unchanged, used, err := accountClaudeImages.verified(ctx, path)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +149,7 @@ func accountClaudeSignatureDetails(text string) bool {
 }
 
 func accountClaudeVersionSupported(version string) bool {
-	if !accountClaudeVersionPattern.MatchString(version) {
+	if !accounts.ClaudeVersion.MatchString(version) {
 		return false
 	}
 	have, least := strings.Split(version, "."), strings.Split(accountClaudeQuotaMinimumVersion, ".")
@@ -417,57 +417,5 @@ func accountClaudeQuotaParse(raw []byte, err error) (*accounts.QuotaDetails, str
 	if !ok {
 		return nil, "schema_unavailable"
 	}
-	d := &accounts.QuotaDetails{Buckets: []accounts.QuotaBucket{}}
-	scopes := []struct {
-		key     string
-		minutes int64
-	}{{"five_hour", 300}, {"seven_day", 10080}, {"seven_day_oauth_apps", 10080}, {"seven_day_opus", 10080}, {"seven_day_sonnet", 10080}}
-	known := map[string]bool{}
-	for _, scope := range scopes {
-		known[scope.key] = true
-		if !accountClaudeCanonical(limits, scope.key) {
-			return nil, "schema_unavailable"
-		}
-		value, exists := limits[scope.key]
-		if !exists || string(value) == "null" {
-			continue
-		}
-		window, ok := accountClaudeObject(value)
-		if !ok || !accountClaudeCanonical(window, "utilization", "resets_at") {
-			return nil, "schema_unavailable"
-		}
-		var percent *float64
-		if json.Unmarshal(window["utilization"], &percent) != nil || percent == nil || math.IsNaN(*percent) || math.IsInf(*percent, 0) || *percent < 0 || *percent > 100 {
-			return nil, "schema_unavailable"
-		}
-		var reset *time.Time
-		if value, exists := window["resets_at"]; exists && string(value) != "null" {
-			var text string
-			if json.Unmarshal(value, &text) != nil {
-				return nil, "schema_unavailable"
-			}
-			t, err := time.Parse(time.RFC3339Nano, text)
-			if err != nil || t.Year() < 2000 || t.Year() > 9999 {
-				return nil, "schema_unavailable"
-			}
-			u := t.UTC()
-			reset = &u
-		}
-		for key := range window {
-			if key != "utilization" && key != "resets_at" {
-				d.Partial = true
-			}
-		}
-		minutes := scope.minutes
-		d.Buckets = append(d.Buckets, accounts.QuotaBucket{Key: scope.key, Windows: []accounts.QuotaMeter{{Name: "primary", UsedPercent: *percent, DurationMinutes: &minutes, ResetsAt: reset}}})
-	}
-	for key, value := range limits {
-		if !known[key] && string(value) != "null" {
-			d.Partial = true
-		}
-	}
-	if len(d.Buckets) == 0 {
-		return nil, "no_windows"
-	}
-	return d, ""
+	return claudeQuotaWindows(limits)
 }

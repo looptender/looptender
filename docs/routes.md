@@ -49,7 +49,7 @@ A route never names a conversation, a project, a working directory or an executa
 
 | `enter` | For a loop that supervises a BB thread | For a headless Claude Code or Codex loop |
 | --- | --- | --- |
-| `same_conversation` | The loop's own thread, switched to this model and effort. Applies only when the provider is the thread's provider and the model differs from the loop's. | Not used. |
+| `same_conversation` | The loop's own thread, switched to this model and effort. Applies only when the provider is the thread's provider and the model differs from the loop's. Unreleased: `lanes: same` on the route also [moves lanes that stop at a limit](fallbacks.md#move-lanes-at-a-limit-too) to this model; the default is `stay`. They [go back](fallbacks.md#lanes-go-back-again) once that limit has passed, unless the route also has `lanes_return: stay`. The route is then [switched in place](fallbacks.md#switch-in-place-on-the-same-thread), so the loop needs its own `bb.model`, and `bb.reasoning` when a route sets `effort`; without them lanes stay. | Not used. |
 | `new_conversation` | A conversation started at the handoff, under the [same caps and rules](fallbacks.md#hand-off-to-a-new-conversation). Applies only if the loop has `routes_allow: [new_conversation]`; off by default. | Not used. |
 | `headless` | Not used. | That agent in the loop's working directory, with `account_dir` as its account. See below for which of the loop's settings it keeps. |
 
@@ -64,6 +64,8 @@ Upgrading (from v0.6.0): earlier builds left a headless Codex route with an `eff
 `billing` says who pays for the route's turns: `subscription` (the default), `metered` or `local`. `metered` and `local` need a headless `claude-code` route with `account_dir`. Looptender compares the declaration with that directory's `settings.json` whenever it resolves the list: a route whose declaration is looser than the directory (a key with a remote host declared or defaulted to `subscription`, for example) is left out with the reason `billing_mismatch`, and `routes add` refuses it. A metered route is left out of every loop's order with the reason `metered_not_allowed` unless that loop [allows it with spend ceilings](api-routes.md#allow-a-metered-route) and a person approved it. An older build reads a list with `billing` as invalid, so upgrade every following loop's supervisor first, as for `account` below.
 
 A route is also left out for a loop when it is switched off (`disabled: true`), when its `group` is the group of the loop's first route (it would draw on the same limit), or when it is the agent, model and account the loop already uses. Every route that is left out is listed with the reason; nothing is guessed.
+
+`child_model` and `child_reasoning` are optional and only for a `new_conversation` route: the model and effort for lanes that carry on after the move. An older build reads a list with them as invalid, so upgrade every following loop's supervisor first, as for `account` below.
 
 A route's `group` is a free-text label you choose for the usage limit it draws on. It is not checked against any login, and it is not linked to an entry in the [accounts catalog](accounts.md#several-accounts-of-one-provider). Routes that enter a BB thread have no per-thread account: BB selects the config directory per project.
 

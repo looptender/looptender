@@ -335,7 +335,9 @@ with a pending reply, is sent the reply with the standing wake.
   engine reads a count; the text is stored and delivered, never read. A reply
   is not transcript: it is text a person wrote to Looptender, like the goal.
 - **"never stops, archives, re-parents or messages the conversation it
-  leaves."** Not touched, because of the move rule in section 6.
+  leaves."** Not touched, because of the move rule in section 6. The exception
+  added on 2026-12-31, for BB's own queued retry at a usage limit, never covers
+  a person's message.
 - **Creating a conversation.** Not touched: a reply never creates one.
 - **"adds nothing to a prompt meant to change what an agent is willing to
   do."** This is where a sentence is needed. A reply is text Looptender adds

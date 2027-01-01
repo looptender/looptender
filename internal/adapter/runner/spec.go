@@ -63,6 +63,7 @@ type Capabilities struct {
 	CumulativeTurnUsage bool
 	TurnSpend           bool
 	TellsTurnEnd        bool
+	ReportsReset        bool
 }
 
 type Settings struct {
@@ -83,6 +84,7 @@ type Reading struct {
 	EndedNormally      bool
 	Waiting            bool
 	Class              decide.ErrorClass
+	Unfamiliar         decide.UnfamiliarError
 	ResetsAt           *time.Time
 	Evidence           evidence.Detail
 	Usage              *adapter.TurnUsage
@@ -151,7 +153,7 @@ func (s *Spec) ObservationInputs() []string {
 	if s.Capabilities.StructuredWaiting {
 		in = append(in, "DeferredInteraction")
 	}
-	if s.Limits != nil {
+	if s.Limits != nil || s.Capabilities.ReportsReset {
 		in = append(in, "ResetsAt")
 	}
 	if s.ValidSession != nil || s.Capabilities.ExactResume {
@@ -159,6 +161,9 @@ func (s *Spec) ObservationInputs() []string {
 	}
 	if s.Capabilities.TellsTurnEnd {
 		in = append(in, "TurnCompletedAt")
+	}
+	if s.Capabilities.StructuredErrors {
+		in = append(in, "Unfamiliar")
 	}
 	sort.Strings(in)
 	return in
@@ -419,7 +424,7 @@ func (h *Headless) Observe(ctx context.Context) (obs decide.Observation, err err
 		}
 		return obs, nil
 	}
-	obs = decide.Observation{State: decide.Error, ErrorClass: r.Class, DeferredInteraction: waiting, Evidence: r.Evidence}
+	obs = decide.Observation{State: decide.Error, ErrorClass: r.Class, Unfamiliar: r.Unfamiliar, DeferredInteraction: waiting, Evidence: r.Evidence}
 	if r.Class == decide.ErrRateLimit && r.ResetsAt != nil && !r.ResetsAt.IsZero() {
 		obs.ResetsAt = r.ResetsAt.UTC()
 	}
@@ -495,7 +500,7 @@ func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) e
 		}
 		h.dir.noteCumulativeResume(session, key)
 	}
-	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, key)
+	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, key, h.spec.Capabilities.Stoppable)
 	return err
 }
 

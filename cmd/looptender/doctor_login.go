@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -90,6 +91,39 @@ func doctorCodexLogin(r *doctorReport, id string, cmdErr error) {
 		return
 	}
 	r.add(id, "unavailable", loginUnverified, loginFix)
+}
+
+const antigravityLoginStatusSince = "1.5.28"
+const antigravityLoginFix = "Sign in with `agy login` yourself, then run doctor again. Doctor does not sign in, sign out, or change credentials."
+
+func doctorAntigravityLogin(r *doctorReport, id string, cmdErr error) {
+	var exitErr *exec.ExitError
+	switch {
+	case cmdErr == nil:
+		r.add(id, "ok", "Antigravity reports signed in for this environment and working directory (`agy login --status` exited 0). Account identity, credential validity, model access, and quota were not tested.", "")
+	case errors.As(cmdErr, &exitErr) && exitErr.ExitCode() == 1:
+		r.add(id, "warning", "Antigravity reports signed out for this environment and working directory (`agy login --status` exited 1). A turn would fail before reaching the model, and the loop would hold for a person.", antigravityLoginFix)
+	default:
+		r.add(id, "unavailable", loginUnverified, antigravityLoginFix)
+	}
+}
+
+func doctorVersionAtLeast(version, floor string) bool {
+	have, want := strings.Split(version, "."), strings.Split(floor, ".")
+	if len(have) != 3 || len(want) != 3 {
+		return false
+	}
+	for i := range want {
+		h, errH := strconv.Atoi(have[i])
+		w, errW := strconv.Atoi(want[i])
+		if errH != nil || errW != nil || h < 0 {
+			return false
+		}
+		if h != w {
+			return h > w
+		}
+	}
+	return true
 }
 
 func claudeLoginDetails(authMethodRaw, apiProviderRaw json.RawMessage) []string {

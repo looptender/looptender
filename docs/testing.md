@@ -357,7 +357,8 @@ Scenarios:
   - `TestScenarioIncidentCrash`: the handoff check is killed after `bb thread spawn` answered, while the `handoff` report arrives (children already moved, nothing saved), between saving `state.json` and changing `control.json` (that state is rebuilt from the finished check's files, since no external command runs in between), and after the second of five parent changes. The next check converges on the same end state: no second thread, the owner never lost, each child moved once and only to the created thread.
   - `TestScenarioIncidentHolds`: a person's `pause`, `stop` or `await-user` before the handoff, after each of those crash points, and after the handoff. Held checks create, move, send and report nothing, leave the owner where it was, and leave an unrecorded creation unsettled. A stop reaches the created thread at every point after it was created, recorded or not. After `resume` the loop converges. `TestScenarioStopFindsTheUnrecordedThread` covers the stop's lookup by title: several threads listed under it are all stopped, none listed is not guessed at and the tick output says to stop it by hand, and a lookup that fails is made again by the next check.
   - `TestScenarioIncidentNoFallback`: the incident as it happened, with no fallback and no `report` section. Nothing is created, moved, sent or reported. `status --json` records the wait (`limit_failover_disabled`, `reportConfigured: false`, the reset and `resetIn`), `status` prints `LONG LIMIT WAIT` and `NOBODY WAS TOLD`, `doctor` gives `limit_wait` and `routes.single`, and the page's data (`api/v2/snapshot` from a read-only `panel --offline --idle 1m` it starts and stops, or `api/v1/dock` from `dock --offline` on Windows, read once) says `waiting_on_limit` and that nobody was told. This journey runs a few hours behind the wall clock, which doctor and the panel read.
-  - `TestScenarioIncidentSwitchBack`: with switch-back on, the loop returns to the coordinator at the reset, once the working children have finished (active children hold back a switch-back). Ownership returns at generation 3, all six children (including one the created thread started) move back, and the created thread's `resume` and `enable` are refused. When the check is killed in the middle of the moves back, after the brief, the ownership move is already saved and the next check holds for a person. After the documented `retarget primary` and `resume`, the children finish moving, ownership returns at generation 3, and the coordinator is not briefed again.
+  - `TestScenarioIncidentSwitchBack`: with switch-back on, the loop returns to the coordinator at the reset, after all six children (including one the created thread started) moved back. Ownership returns at generation 3, and the created thread's `resume` and `enable` are refused. When the check is killed in the middle of the moves back, which is before the brief, nothing was sent; the next check brings the moved children back first, then moves all six and sends the one brief.
+  - `TestScenarioLanesMoveQuietlyOutAndBack` (in `lanes_quiet_test.go`): the stand-in `bb` shows and takes the parent-notification setting. Every lane has it off only while it moves. A return with lanes still working is killed during the first change; a paused check puts the setting back and moves nothing; after `resume` the return goes through.
   - `TestScenarioIncidentWakePolicy`: the prompt file is the first wording setup wrote (version 1). With a record of exactly that file, the first wake, the created thread's first prompt and a later wake carry the current wording and the task. With the record of a different file they carry the file exactly as written. `status` names the source.
   - `TestScenarioIncidentAdoptsInstalledBuild` (macOS and Linux; skipped with `-short`; its install tree is beside the package's sources, because the daemon refuses a launch path through a shared temporary directory such as `/tmp`, and with `CI` set a refusal of those directories fails the test instead of skipping it): a real background daemon on the wall clock, started from the coordinator's thread through a `current` link. A new build (the same source with another version label, linked once per package run with the same flags as the launched build, so it reuses its compiled packages, and copied into each test's own install tree) is installed just before the handoff check, in which two parent changes fail. The daemon hands off, follows the new owner and adopts the build as the same process, and the new build finishes the moves. A build that declares an older state format is then refused and the daemon carries on. Before the fix in the same change, this daemon refused every build installed after the handoff, because the candidate's `validate` ran as the thread that no longer owned the loop.
 
@@ -382,7 +383,7 @@ Deliberately broken builds exercise selected assertions. For the handoff scenari
 ### Native scenario coverage (T4)
 
 In a full [Checks run](../.github/workflows/checks.yml), Ubuntu runs the
-scenario suite across three [race partitions](../scripts/ci-race.py).
+scenario suite across four [race partitions](../scripts/ci-race.py).
 The [macOS runner](../scripts/ci-macos-race.py) selects platform tests and
 omits the scenario package. The Windows processes job selects four scenario steps
 against the built CLI. [All six takeover journeys passed](https://github.com/looptender/looptender/actions/runs/50594809499/job/156116435917)
@@ -410,17 +411,18 @@ these three journeys with stand-ins. A skipped or missing test fails the step.
 
 The other two steps select [damaged-record scenarios](#fault-injection-t3).
 [Windows access diagnostics (processes)](https://github.com/looptender/looptender/actions/runs/50606416798/job/156152679761)
-ran and passed all eight refusal cases on `0316b779`.
+ran and passed all eight cases on `0316b779`, when both commands still refused.
 
 - Stop (#1352) runs all five cases of `TestFaultStopDamagedControl`.
 - Pause (#1355) runs only the empty, truncated and garbage `control.json`
   cases of `TestFaultDamagedRecord`.
 
-Both commands exited 1 and left the damaged bytes unchanged. Neither Stop
-nor Pause took effect. The three `KNOWN FAILURE` markers on Pause track
-only the missing Windows freeze. The [direct helper test](#damaged-control-freeze-fixtures-v040)
+Since v0.7.0 both commands exit 0, leave the damaged bytes unchanged and save
+the hold [outside the controls](configuration.md#holds-saved-outside-the-controls).
+The cases require that a check then starts nothing and names the hold, and that
+the hold is in the controls after a check with a healthy record. The [direct helper test](#damaged-control-freeze-fixtures-v040)
 runs in a separate job. The full suite also runs weekly on
-[Linux ARM](#native-linux-arm-run), and a weekly run is set up on
+[Linux ARM](#native-linux-arm-run), and weekly on
 [Windows](#full-suite-on-windows). A full macOS scenario run remains open.
 
 ### Full suite on Windows
@@ -429,7 +431,15 @@ The [Windows full suite workflow](../.github/workflows/windows-suite.yml) runs
 every Go package on hosted `windows-2022` (x64, no race detector) on Sundays and
 by hand. It is not a required check, and does not run on pull requests or in the
 merge queue, so a new Windows failure can reach `main` and is then seen in the
-next run. The required Windows jobs still run only named tests.
+next run. The required Windows jobs still run only named tests, and a few
+packages whole. One of those is the Sessionpipe reader's
+(`internal/adapter/sessionpipe`), under the race detector: its fixture event
+files and stand-in command cover the file identity Windows gives (volume and
+file index), a replaced and a rotated events file, the tier-0 refusal,
+attention, and the wake's refusals. Before, those jobs ran only the package's
+`.cmd` program test, so a Windows-only fault in the reader could pass every
+required check. The [real-program check](#sessionpipe-the-real-program-in-a-scratch-home)
+on Windows is a separate workflow and is not required.
 
 - **Four jobs.** `cmd/looptender`, `internal/scenario` and `internal/supervise`
   have a job each. The `packages` job runs every other package, one at a time, so
@@ -470,8 +480,9 @@ ended early. `TestFaultDamagedLanesRecord` and `TestFaultDamagedUsageLimit` star
 the same way. The harness now waits, for up to 30 seconds, for a lane's turn to end
 before it compares.
 
-**Not proven yet:** the weekly trigger. GitHub runs a schedule only from the file on
-`main`, so it is unproven until it first fires.
+**The weekly trigger works.** The first scheduled run, [run 52104403131](https://github.com/looptender/looptender/actions/runs/52104403131)
+(2026-12-27, `main` at `b3c58ddd0`), passed: 5,760 of 6,043 top-level tests passed,
+283 were skipped and none failed. The slowest job took 15 min 28 s.
 
 **The runs before it.** Temporary workflows ran the suite first, in 21 parallel
 jobs. In the last of them no test failed. Green jobs do not show that: they
@@ -609,7 +620,7 @@ In-process, `snapshot.InjectWriteFaults` (test binaries only) makes chosen write
 
 | Record | The check | `status` | `pause` |
 | --- | --- | --- | --- |
-| `control.json` | exits 1, sends nothing, names the file | exits 1, names the file and what to do, and prints what it can | exits 0 and persists a restrictive freeze on macOS and Linux. Elsewhere the success assertion is a known failure |
+| `control.json` | exits 1, sends nothing, names the file | exits 1, names the file and what to do, and prints what it can | exits 0. On macOS and Linux it persists a restrictive freeze; elsewhere it saves the pause outside the controls |
 | `state.json` | exits 1, sends nothing, names the file | exits 1, names the file and what to do, and prints what it can | works |
 | `sends.json`, `progress.json`, `health.json` | exits 0 with outcome `failed`, sends nothing, names the file | works | works |
 | `incidents.json` | does its work, then exits 1: `incident history unavailable` (documented in [diagnostics](diagnostics.md)) | works | saves the change, warns, exits 1 |
@@ -618,21 +629,30 @@ In-process, `snapshot.InjectWriteFaults` (test binaries only) makes chosen write
 On macOS and Linux, `pause` preserves the exact damaged bytes in a private
 [freeze](operations.md#damaged-control-pause-freeze) with unknown authority.
 Repeating it leaves the freeze byte-identical. Both `status` and `doctor --offline`
-exit nonzero and report no supported repair, release or resume. The historical
-marker `stop with a damaged control.json, unassigned` applies only to the
-missing ability to pause on other platforms. An unexpected success fails
-the test. On those platforms the test also requires exit 1, empty stdout
-and exactly one stderr line, `control.json freeze unsupported on this platform; evidence unchanged; Pause not acknowledged`.
-It must reread the original damaged bytes even for the empty file.
+exit nonzero and report no supported repair, release or resume.
+
+On other platforms there is no freeze, and `pause` is saved
+[outside the controls](configuration.md#holds-saved-outside-the-controls).
+There the test requires all of these:
+
+- `pause` exits 0 and prints that the pause is saved. Its stderr has one line
+  with the reason and one that says where the pause is, and nothing in it says
+  that the pause was not saved.
+- The damaged bytes are unchanged, also for the empty file.
+- The next check exits 1, sends nothing and names the saved pause.
+- Once a healthy `control.json` is back, the next check moves the pause into it
+  and sends nothing, and the check after that still sends nothing.
+
 This scenario never calls `stop`.
 
 **Stop before any freeze.** In v0.6.0 (#1349),
 [`TestFaultStopDamagedControl`](../internal/scenario/fault_test.go) runs the
 built binary's `stop` directly on an empty file, truncated JSON, two garbage
-inputs and a record with an invalid timestamp. It requires exit 1, empty stdout and only
-`control.json: invalid control record` on stderr. The original bytes, BB call
-log and send record stay unchanged. The fixture observes no send, provider
-probe, connectivity check or report.
+inputs and a record with an invalid timestamp. Since v0.7.0 it requires exit 0,
+`control.json: invalid control record` on stderr and one line that says where the
+stop is saved. The original bytes, BB call log and send record stay unchanged.
+The fixture observes no send, provider probe, connectivity check or report. It
+then makes the same checks as for a pause above, on every platform.
 
 The [legacy control decoder](../internal/control/local_wire.go) replaces
 JSON decoding errors with fixed text. It retains the syntax or type error
@@ -685,6 +705,10 @@ it. "Fixed" means damage was read as nothing recorded before this change.
 | `permission-gaps.json` (`TestDamagedPermissionGapsAreShownAndKept`) | every prompt reached the phone | `away status` says a prompt may be waiting; prompts are still sent; bytes kept | fixed: nothing was shown and the file was replaced |
 | `metered-approvals.json` (`TestDamagedMeteredApprovalsStartNoMeteredTurn`) | no metered route is approved | the same, and `approve` and `withdraw` fail; bytes kept | already safe |
 | `model-step.json`, `model-step-setting.json` (`TestADamagedModelStepRecordChangesNoModel`) | no step in force; step-down off | no model is changed either way; the check names the file; bytes kept until a person runs `model-step` again | already safe |
+| `model-limit.json` (`TestADamagedModelLimitRecordStartsAgain`) | no usage limit without a reset was counted | the check names the file and the count starts again, so one more re-prompt is sent before a step; the file is replaced | new record |
+| `model-switch.json` (`TestADamagedModelSwitchRecordChangesNoModel`) | no switch | no model is changed, timing stays, and the check and `status` name the file; bytes kept until a person moves it aside | new record |
+| `limit-answer.json`, `usage-after-error.json` (`TestDamagedUnknownErrorRecordsMoveNothingAndAreKept`) | no answer; no reading taken yet | the error stays unknown, nothing moves, and no usage is read; the check names the file; bytes kept | new records |
+| `unfamiliar-try.json` (`TestADamagedTryRecordCountsEveryReprompt`) | no re-prompt used yet | an unfamiliar error is re-prompted only if the episode had no re-prompt at all; the check names the file; bytes kept | new record |
 | `wait.json` (`TestADamagedWaitRecordKeepsTheHold`) | an ordinary hold for a person | the same: the wait does not end by itself and a person resumes it; bytes kept | already safe |
 | `admission.json` (`TestADamagedDeferralRecordDecidesNothing`) | no deferral shown | decides nothing: each check reads the load itself, then replaces or removes the file; the time the deferral began is lost | display only |
 | `turned-away.json` (`TestADamagedTurnedAwayRecordReadsAsNone`) | no check was turned away | read as missing, so `status` can blame the scheduler for a hung check; the next turned-away check replaces it | display only |
@@ -709,11 +733,11 @@ of the tests found none.
 
 | Record | Covered elsewhere | No damage test found |
 | --- | --- | --- |
-| Controls and holds | `archive.json`, `assignments.json`, `goal.json`, `own-question.json`, `person-threads.json`, `move-request.json`, `provider-restrictions.json`, `account-holds.json`, `restriction-recorded.json`, session and project claims | `await-user.request` (only its size limit) |
+| Controls and holds | `archive.json`, `assignments.json`, `goal.json`, `own-question.json`, `person-threads.json`, `move-request.json`, `model-switch-request.json`, `provider-restrictions.json`, `account-holds.json`, `restriction-recorded.json`, session and project claims | `await-user.request` (only its size limit) |
 | What a person or another loop left | `replies.json`, `pairs.json`, the away state (`state.json` in the away folder), `queue.jsonl` | `loop-messages.json`, `forwards-unrecorded.json`, `inbox.jsonl` |
-| Sends, turns and spend | `turn-episode.json`, `hung-stop.json`, `send-window.json`, `spend.json`, `idle-repeat.json`, `git-progress.json`, `git-unread.json`, the headless session ID | `model-step-note.json`, `usage-watch.json` and its setting, `agreement-sent.json`, `host-episode.json` |
-| Lanes | `bb-successor-lanes.json`, `lane-models.json`, `lane-progress.json`, `lane-slots.json`, `lane-titles.json`, `request-seen.json` | `spawn.json`, `bb-lanes.json` |
-| Kept mainly for display | `activity-rollup.json`, `probe-history.json`, `usage-ledger.json`, `wake-cache.json`, `error-evidence.json`, `unrecognized-shapes.json`, `route-account.json` | |
+| Sends, turns and spend | `turn-episode.json`, `hung-stop.json`, `send-window.json`, `spend.json`, `idle-repeat.json`, `early-checks.json`, `git-progress.json`, `git-unread.json`, the headless session ID | `model-step-note.json`, `usage-watch.json` and its setting, `agreement-sent.json`, `host-episode.json`, `limit-notice.json` |
+| Lanes | `bb-successor-lanes.json`, `lane-models.json`, `lane-moves.json`, `lane-notices.json`, `lane-idle.json`, `lane-progress.json`, `lane-slots.json`, `lane-titles.json`, `request-seen.json` | `spawn.json`, `bb-lanes.json` |
+| Kept mainly for display | `activity-rollup.json`, `probe-history.json`, `usage-ledger.json`, `wake-cache.json`, `error-evidence.json`, `unrecognized-shapes.json`, `unknown-errors.json`, `format-changes.json`, `route-account.json`, `model-switch-changes.json` | |
 | Schedule executor | the standard route list | |
 
 One of these is known to read damage as absence. A damaged
@@ -737,7 +761,8 @@ damaged control.
 
 The [nightly workflow](../.github/workflows/upstream-canary.yml) runs the
 [canary](../scripts/upstream-canary.py) in project CI. It checks published
-versions, CLI help, the ACP registry schema and offline contracts. Run
+versions, CLI help, the ACP registry schema, offline contracts and
+[the published sessionpipe program](#the-published-sessionpipe-in-the-nightly-canary). Run
 `python3 -B -m unittest scripts/upstream-canary-test.py` to exercise the
 [offline fixtures](../scripts/upstream-canary-test.py).
 
@@ -799,6 +824,50 @@ modules inside the limit. With the same old cache, a [manual run](https://github
 took 125.7 seconds to build the login tests and 0.3 seconds to run them. The report
 gives the build and run time of each contract.
 
+<a id="the-published-sessionpipe-in-the-nightly-canary"></a>
+
+**The published sessionpipe.** Each night the canary installs `sessionpipe@latest`
+from npm into a scratch folder, with install scripts off, and runs the
+`TestRealProgram` tests of the [real-program check](#sessionpipe-the-real-program-in-a-scratch-home)
+against it: the tier-0 file of a fictional session of each of ten harnesses,
+and how sessionpipe answers a wake. A release is therefore checked the morning
+after it is published, where the pull request workflow only checks the pinned
+version. The tests get the program's path and must not skip; they get no
+GitHub token. No real agent is run, and any wake goes only to a stand-in
+program the test makes. The run sets `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE`,
+so a test that needs sessionpipe's control service may start it in its scratch
+home.
+
+| Finding | Summary | Issue |
+| --- | --- | --- |
+| The published version is on record as inspected and the tests pass | `ok` | Not opened, not held open |
+| It is newer than every inspected version and the tests pass | `newer`: "the real-program tests passed against it; the record is unchanged" | Not opened, not held open |
+| The tests fail, do not build or match no test, on any version | `drift`, naming the version and the failed tests | Opened or held open |
+| It is older than the newest inspected version and not on record, or the record names no inspected version | `drift` | Opened or held open |
+| npm could not be read, the program could not be installed or run, the tests ran out of time, or they ran on another version than the published one | `unavailable` | Left as it is, until it happens twice in a row |
+
+A failure goes only to the canary's one existing issue, the way every other
+check's does: no second issue, no other label, no message to anyone. A passing
+newer version changes nothing in the repository. The tested-versions record,
+the pin and what `adapter check --json` shows move only in a pull request,
+after [the steps to move to a newer sessionpipe](#sessionpipe-the-real-program-in-a-scratch-home).
+Doctor is not part of the nightly run, since its test requires the pinned
+version.
+
+On 2026-12-30 two manual runs showed both outcomes, with sessionpipe 0.22.1
+published and on record. Neither ran from `main`, so neither could write to the
+issue, and none was opened or changed.
+
+| Run | Commit | `sessionpipe_program` | Overall |
+| --- | --- | --- | --- |
+| [Passing](https://github.com/looptender/looptender/actions/runs/52667047746) | `dfe7d1ed1`, the change | `ok`: installed 0.22.1, tests passed in 13.0 s | `ok` |
+| [Control](https://github.com/looptender/looptender/actions/runs/52667093477) | `2a0ded164`, the change with the reader ignoring `turn.ended`, on a branch since deleted | `drift`: "the real-program tests failed against sessionpipe 0.22.1 (exit 1): TestRealProgramReadsEachHarnessItsFixturesCover, TestRealProgramTierZeroFileReadsAsEachState" | `drift` |
+
+The job itself succeeded both times: the canary reports drift in its summary
+and its issue and does not fail the run. A scheduled run, a version newer than
+the record, and the issue write for a Sessionpipe failure have not been seen on
+GitHub; the last two are covered by the canary's unit tests only.
+
 **Manual runs.** A manual run writes to the issue only from `main` and only with
 `sync_issue` ticked. On any other branch it never does, and it cannot cancel a run
 on `main`.
@@ -841,6 +910,18 @@ Eight causes were found behind intermittent failures. Six were reproduced on a m
 - **A production budget that times the test host's filesystem.** A Cursor send reserves admission and takes the operation lock under a one-second budget, and that budget covers the file calls as well as any wait for another observer. A test fixture makes a new target directory, so every send there creates the admission and operation lock files, and on a busy hosted Windows runner those calls can take more than a second. Which call stalled, and why (on-access scanning of a new file is one candidate), was not measured. The send then ends as a no-start, `cursor: sender admission did not complete: context deadline exceeded`: `TestCursorConformanceInitializedFailureResumesExactly` failed this way in run 49074827645, and `TestCursorSendAdmissionRejectsBeforeVersion/exit` in run 49164406939. In production that is the documented outcome ([operation ownership](cursor.md#operation-ownership-unreleased)): nothing starts, the send is refunded and the next check tries again, and only a target's first send creates those files. Test binaries that send through Cursor call `runner.SetCursorAdmissionBudgetForTest(time.Hour)` in `TestMain`, longer than any test timeout, so only a hang fails them. The tests of the budget itself still use the one-second production value, with a clock they control or a lock they hold. `TestCursorTestAdmissionOutlastsSlowFilesystem` fails without the call. The scenario suite runs a built binary and keeps the production budget.
 
 Reproduce before changing anything: repeat the one test with `-count`, then add the pressure that matches the suspected cause (CPU, filesystem writes, or many first executions of new files). Record the failure rate before and after, and name what was not reproduced. Raising a timeout is a fix only when the deadline is shown to be the sole defect.
+
+## Rehearsal with simulated events
+
+`TestDemoRunPlaysLimitWaitWakeAndRecovery` (`cmd/looptender`, not on Windows) builds the command and the scenario stand-in and runs [`examples/demo-run/demo.sh play`](demo-run.md) as a person would, with real time and a 10 second check interval, so it takes about a minute; `go test -short` skips it. It asserts from `status --json` and `timeline --json` only: the usage limit and its reset time while the loop waits, a check that read `rate_limit` with HTTP status 429 from the stand-in's result and sent nothing, no send before the reset, a re-prompt at the first check after it, a second supervisor start in between, a check that found the network down and sent nothing, and a wake after it. It also checks that the one loop registry written is inside the rehearsal's own folder and that `remove` deletes the folder. `TestDemoRunTouchesOnlyAFolderItCreated` shows that every command refuses a folder the rehearsal did not create and changes nothing in it.
+
+A check saves what it saw in steps: the usage limit first, then `state.json`, then its line in the journal that `timeline` reads. `play` therefore waits until the check that saw the limit is in the journal before it reads `status` or kills the supervisor. Waiting for the limit in `status` alone let it catch a check halfway, with the limit shown beside the previous check's result.
+
+`demo.sh` also turns [load admission](operations.md#load-admission) off in the rehearsal's own home folder. With the default, a computer at 2 or more per core defers the re-prompt after the reset, so the first check after it does nothing and the test fails on a busy machine. The test checks in the supervisor's log that no check could defer for load, so it fails without the setting on an idle machine too.
+
+For this the stand-in (`internal/scenario/standin`) gained two things, both off unless their file is in its world folder: `limit.resets`, a time in Unix seconds, makes a headless turn in `limit` mode print Claude Code's rejected limit event with that reset before its 429 result, and answer normally once the time has passed (`limit.lasts`, a duration such as `30s`, sets that time at the first limited answer, so a slow check does not use up the wait); `tasks.txt` makes each normal turn record the next line as a finished step in `done.txt`.
+
+Controls, each run once by hand and not kept. With the stand-in built from `main`, no step is recorded and the first test fails at "the first step is finished". With only the limit event taken out, so that the 429 result carries no reset time, `status` shows no reset and the test fails at the wait for the limit.
 
 ## Slow test packages
 
@@ -1523,7 +1604,7 @@ unsafe/saved-session conflict fences are weakened.
 
 The [process example](adapters.md#staging-a-fictional-process-in-a-checkout) exercises the same cases with a test wrapper in the checkout. Its negative control substitutes ordinary idle for structured waiting on a fresh subject. Both the waiting case and the check of the declaration must reject the substitution. The CLI remains limited to checking status.
 
-[Sessionpipe observation](../internal/adapter/conformance/sessionpipe_test.go) runs four shared cases and checks the structured waiting declaration against private fictional tier-0 events. The negative control replaces permission attention with idle attention and requires the waiting case to fail. The observation fixture skips eleven other cases.
+[Sessionpipe observation](../internal/adapter/conformance/sessionpipe_test.go) runs five shared cases and checks the structured waiting and structured errors declarations against private fictional events. Four read tier-0 events only. The fifth, `structured-errors-only`, runs with a fictional tier-1 limits file beside the tier-0 file: a turn that ends with class `rate_limit` reads as rate_limit, and one whose class is a sentence about a limit, or `server_error`, reads as unknown. The negative control replaces permission attention with idle attention and requires the waiting case to fail. The observation fixture skips ten other cases.
 
 Run `go test ./internal/adapter/conformance -run '^TestSessionpipeWakeOnly' -count=1`
 for the separate opt-in `send-once` case. A fictional `sessionpipe ask` receives
@@ -1614,6 +1695,8 @@ The counts are top-level tests. The skipped tests are subprocess helpers, tests 
 
 **Control.** [Run 51611617810](https://github.com/looptender/looptender/actions/runs/51611617810) had one deliberately failing test in `internal/decide` and one in `internal/scenario`. `Tests (packages)` and `Tests (scenario)` failed, each naming its broken test; the other two jobs passed.
 
+**First scheduled run.** [Run 52088089277](https://github.com/looptender/looptender/actions/runs/52088089277) (2026-12-27, `main` at `b3c58ddd0`) passed all four jobs: 7,697 top-level tests passed, 48 were skipped and none failed, and the three smoke scripts passed.
+
 These are fixtures and stand-ins on a hosted machine, not a live check, so they support [Tier 2](evidence.md#how-support-tiers-work) at most. The race detector, the BB plugin tests and the rollback check do not run on ARM. No device, service, reboot or provider was tested.
 
 ### What the full workflow runs
@@ -1624,33 +1707,57 @@ Two required-check workflows produce the six checks on a pull request. The separ
 
 **Merge queue.** Both workflows also run on `merge_group`, the event of GitHub's merge queue, so every check that branch protection requires reports on a queued merge under the same name as on the pull request. A queue run checks the commit GitHub builds from `main` plus the queued pull requests, which is the tree that lands. `scripts/ci-scope.sh` answers "full" for that event, so the queue never skips the macOS or Windows work. Each queue run has a concurrency group of its own, so neither a push to a pull request nor another queue entry cancels it. `Contribution metadata` has no pull request in that event: it checks the commits and files between the queue's base and the commit that lands, and the title and body of the queued pull request as they are at that moment, read from the API by the number in the queue branch's name. If it cannot read them, it fails rather than check less; its job summary says what it checked. The queue's merge method should be a merge commit, as AGENTS.md asks of every merge: GitHub's merge commits are then exempt and each signed-off commit is checked as it was on the pull request.
 
-**CI time limits.** Each job has a time limit (`timeout-minutes`). A job that reaches it is stopped and reported as cancelled, the same as a job cancelled by a newer push, so the last step of the build-and-test and Windows jobs runs only when the job was cancelled and says which it was in the job summary: either "This job ran out of time: it is not a failing test", with how long it ran and the step it was in, or that it was cancelled before its limit. `scripts/ci-timeout-note.sh` reads the run's steps from GitHub (the jobs have `actions: read` for it) and never fails the job; `scripts/ci-timeout-note-test.sh` is its table test. It was run once at a real limit, on a scratch copy of the workflow with a 2-minute limit ([run 43481521177](https://github.com/connorburgess/keepgoing-agents/actions/runs/43481521177)), and named the step it stopped in. The limits sit about half again above the slowest passing run of the two days before 2026-12-10: 30 minutes for `Other checks` (raised in #947; macOS passes took up to 22 minutes), 18 for the Windows processes and storage jobs (up to 12.0 and 11.6 minutes against a 12-minute limit). On 2026-12-25 three were raised before a slow runner could reach them: `Other checks` to 40 minutes, the Windows processes job to 25, and the other two Windows jobs from 12 to 18 (times below). The race partitions got 30 minutes on 2026-12-24: a passing share took up to 18 of its 20, and [run 51530598224](https://github.com/looptender/looptender/actions/runs/51530598224) was stopped at 20 with no failing test. Their own budgets below did not change, so a hung test in the command or scenario share still stops there. `scripts/ci-workflow-test.py` fails if a job's timeout note names a different limit from the job. The macOS Swift cache is restored in one step and saved in another that may take at most 4 minutes and cannot fail the job, so a slow or failing upload after passing tests no longer cancels it. Merge queue runs never save a cache: a cache saved on a temporary queue branch can be read only by that branch, so the save gained no later run anything, and a hung Go cache save after passing tests used up a race partition's limit (queue run 48498085717). `checks.yml` only restores the Go caches (`setup-go` runs with `cache: false`, because its own save runs after the job's steps and cannot be given a time limit). The `Warm caches` workflow (`cache-warm.yml`) saves them, once a day and on request, on `main`, where every pull request and merge queue run can read them: it builds every package and compiles every test, plainly and under the race detector, on Ubuntu and Windows, saves the Go caches in a step limited to 10 minutes that cannot fail the job, then deletes the Go caches it replaces; on macOS it builds the Swift menu and saves its cache. A pull request merged through the queue leaves no cache of its own on `main`, because the push run that follows is a duplicate of the queue run and skips every job. So `Warm caches` also saves the two small caches that a full push run would save and that nothing else saves on `main`: the BB plugin's npm packages and the checked archive of the previous release. In 2026-12-08 to 2026-12-10 pull request runs, a Go cache hit took the median `Race partition 0` from 12.2 to 9.8 minutes, `Windows access diagnostics (processes)` from 11.6 to 7.9 and `Other checks (ubuntu-24.04)` from 8.8 to 7.2. `scripts/ci-workflow-test.py` fails if a Go job saves the Go caches or restores different paths or keys from those `Warm caches` saves, if `Warm caches` runs on anything but its schedule and a manual request (`pull_request_target` and `workflow_run` included), if any `Warm caches` job other than the Go one can write to Actions (which deleting a cache needs), and if any step other than a cache save may continue on error.
+**CI time limits.** Each job has a time limit (`timeout-minutes`). A job that reaches it is stopped and reported as cancelled, the same as a job cancelled by a newer push, so the last step of the build-and-test and Windows jobs runs only when the job was cancelled and says which it was in the job summary: either "This job ran out of time: it is not a failing test", with how long it ran and the step it was in, or that it was cancelled before its limit. `scripts/ci-timeout-note.sh` reads the run's steps from GitHub (the jobs have `actions: read` for it) and never fails the job; `scripts/ci-timeout-note-test.sh` is its table test. It was run once at a real limit, on a scratch copy of the workflow with a 2-minute limit ([run 43481521177](https://github.com/connorburgess/keepgoing-agents/actions/runs/43481521177)), and named the step it stopped in. The limits sit about half again above the slowest passing run of the two days before 2026-12-10: 30 minutes for `Other checks` (raised in #947; macOS passes took up to 22 minutes), 18 for the Windows processes and storage jobs (up to 12.0 and 11.6 minutes against a 12-minute limit). On 2026-12-25 three were raised before a slow runner could reach them: `Other checks` to 40 minutes (50 since 2027-01-01), the Windows processes job to 25, and the other two Windows jobs from 12 to 18 (times below). The race partitions got 30 minutes on 2026-12-24: a passing share took up to 18 of its 20, and [run 51530598224](https://github.com/looptender/looptender/actions/runs/51530598224) was stopped at 20 with no failing test. Their own budgets below did not change, so a hung test in the command or scenario share still stops there. `scripts/ci-workflow-test.py` fails if a job's timeout note names a different limit from the job. The macOS Swift cache is restored in one step and saved in another that may take at most 4 minutes and cannot fail the job, so a slow or failing upload after passing tests no longer cancels it. Merge queue runs never save a cache: a cache saved on a temporary queue branch can be read only by that branch, so the save gained no later run anything, and a hung Go cache save after passing tests used up a race partition's limit (queue run 48498085717). `checks.yml` only restores the Go caches (`setup-go` runs with `cache: false`, because its own save runs after the job's steps and cannot be given a time limit). The `Warm caches` workflow (`cache-warm.yml`) saves them, once a day and on request, on `main`, where every pull request and merge queue run can read them: it builds every package and compiles every test, plainly and under the race detector, on Ubuntu and Windows, saves the Go caches in a step limited to 10 minutes that cannot fail the job, then deletes the Go caches it replaces; on macOS it builds the Swift menu and saves its cache. A pull request merged through the queue leaves no cache of its own on `main`, because the push run that follows is a duplicate of the queue run and skips every job. So `Warm caches` also saves the two small caches that a full push run would save and that nothing else saves on `main`: the BB plugin's npm packages and the checked archive of the previous release. In 2026-12-08 to 2026-12-10 pull request runs, a Go cache hit took the median `Race partition 0` from 12.2 to 9.8 minutes, `Windows access diagnostics (processes)` from 11.6 to 7.9 and `Other checks (ubuntu-24.04)` from 8.8 to 7.2. `scripts/ci-workflow-test.py` fails if a Go job saves the Go caches or restores different paths or keys from those `Warm caches` saves, if `Warm caches` runs on anything but its schedule and a manual request (`pull_request_target` and `workflow_run` included), if any `Warm caches` job other than the Go one can write to Actions (which deleting a cache needs), and if any step other than a cache save may continue on error.
 
 **Early CI rule feedback.** Ubuntu runs the scope, contribution-file and timeout-note regressions before vet, build and the native race suite. The workflow regression also checks that Windows native test steps obey documentation-only selection. The command runner already executes the static panel read guards before its lifecycle partitions; no separate guard invocation repeats them.
 
 **Module downloads.** Every Go job in `Checks` and the `Warm caches` Go job download their modules in one step, `scripts/ci-go-mod-download.sh`, after restoring the Go caches and before any build or test. A download that breaks off (run 49643182993 and a Windows job in run 49668484733 failed before any test ran when the pinned Studio module stopped mid-download from proxy.golang.org) is tried up to three times, 5 then 10 seconds apart, and the log says which try succeeded (`go mod download succeeded on try N of 3`) or that all three failed. Every failure is retried except a checksum mismatch, which fails at the first try: the script stops only on the go command's own `SECURITY ERROR` line, a line of its own that a proxy's status reason (printed after the status code) or response text (printed indented) cannot produce. A missing version costs two more short tries and then fails with Go's own message. A wrong stop would only fail the job, as a broken download did before. Only the download is retried, never a build or a test, and `GOFLAGS`, `GOPROXY` and `GOSUMDB` are left as they are. `scripts/ci-go-mod-download-test.sh` runs the script against a loopback stand-in proxy that fails once and then serves a module, that always fails, that answers 503 with a status reason and response text naming a checksum mismatch (retried), and that serves a module with a wrong checksum; `scripts/ci-workflow-test.py` fails if a Go job's cache restore is not followed by this step under the same condition as its `setup-go`.
 
-**Native command race budget.** The command package's tests run under the race detector as three partitions, each on its own runner (job `Race partition N (os)`), because one runner could not hold the whole package: its two in-job partitions plus the other packages used 91 to 99 percent of the shared 600-second budget on macOS, and merge queue run 45007959493 ran out of it with no failing test. `scripts/ci-race.py command N` compiles the race binary, lists every test, example and fuzz target, splits them by weight (`scripts/ci-race-weights.json`, seconds per slow test on the Ubuntu runner; every other test counts 0.25) and runs share N within its own 600-second budget. Each leg computes the whole split and refuses to run unless every listed name is in exactly one non-empty group, then checks that its share started and finished exactly once, including Go's fuzz seeds. The three static panel read guards (`TestDockHiddenTabReadsNothingG1`, `TestDockReadsTimeOutG2`, `TestDockQuotaOnlyReadsAfterExplicitReview`) used to run first, in a group of their own, after a timeout under load; they are now ordinary tests and no longer run first. That is acceptable because each runner now carries a third of the package instead of all of it, and `ci-race-test.py` fails if the weights ever put all three in one partition. The weights decide balance only: a new or unlisted test is assigned automatically, so a test cannot be in no partition or in two. `scripts/ci-workflow-test.py` and `scripts/ci-race-test.py` fail if the workflow's matrix does not list exactly the indexes `PARTITIONS` names. Regenerating the weights is described [below](#race-weights). When a partition runs over its budget, the failure message and job summary name the partition, how many tests finished, the tests still running and the five slowest finished ones. After its command tests, each leg runs its share of the scenario package (`internal/scenario`), split test by test the same way: one race binary, every listed test in exactly one non-empty group (weights from the `split` map), the leg's share selected with `-run '^(A|B)$'`, checked to have started and finished exactly once, within its own 300-second budget (on Ubuntu the shares took 20 to 186 seconds in runs 49687139370 and 49690200027, split by weights from before the adoption tests shared their installed build, which put the one test that had been slowest alone in share 0. Each weight is now the larger of a test's two times in those runs (`ci-race.py weights` takes the upper middle value, which for two runs is the larger), and each share carries about 99 seconds of summed test time. A share's wall time also depends on how its tests overlap, so the weights balance the shares and do not predict their times. The smaller budget keeps an overrun's message inside the job's 20-minute limit after the command partition's 600 seconds). The package used to run whole in one leg, where it took about 350 seconds of the 600 that `go test` allows a package, and one merge queue run (49491352738) ran out of it with no test hung. Then each leg runs a share of the other packages through `go test -race` (spread by the `packages` weights, counting each leg's command and scenario load; the split is checked to cover every package once, and the scenario package is in no package share). Regenerate the scenario weights with `python3 scripts/ci-race.py weights internal-scenario-*.jsonl`. The `Other checks` job runs everything else: formatting, vet, build, the smoke and recovery checks and the Swift preview. The required names `Build and test (macos-15)` and `Build and test (ubuntu-24.04)` are two names for the same gate. It checks the plan, the partitions, `Other checks`, `BB plugin typecheck`, rollback and all four Windows jobs. Branch protection requires only those two names (and `Contribution metadata`), so a job the gate does not wait for cannot block a merge; `scripts/ci-workflow-test.py` fails if the gate's `needs` is not exactly the set of the workflow's other jobs, so a job added later must be waited for. Failure, cancellation and unexpected skips fail the gate. The [gate](../scripts/ci-gate.py) accepts skips that the plan explicitly allows. Both gates wait for all jobs, so no extra required context is needed; a matrix job's result covers both operating systems, so a failure on either fails both gates. Every `go test -run` step goes through `scripts/ci-go-test-ran.py`, which fails if go succeeded but no package ran a test (a renamed test would otherwise leave a pinned pattern matching nothing and exit 0). The three [Windows scenario steps](#native-scenario-coverage-t4) also set `CI_GO_EXPECT_PASS` to the required names. The wrapper reads Go JSON events and checks the passes at the listed depth. It checks top-level tests for takeover and individual damage cases for Stop and Pause. A missing, skipped, extra or repeated pass at that depth fails the step. Parent results cannot stand in for individual damage cases. The wrapper forwards output and preserves a failing Go exit status. Other steps still accept a pattern that runs only part of its list. Windows has no full race suite: its jobs run only the pinned steps, so they are the only place Windows-only tests run. `scripts/ci-windows-inventory.py` (run on Linux in CI, with `scripts/ci-windows-inventory-test.py`) lists the tests in files that build only on Windows (a `windows` build constraint or `_windows_test.go` name) and fails if one is selected by no pinned Windows step for its package, so renaming such a test out of its pattern fails CI instead of silently dropping it. It does not see tests that are not in Windows-only files but skip themselves elsewhere (a `runtime.GOOS` check), or a Windows-only test whose step exists but never passes on the Windows runner. Not covered: the weights go stale as tests change (balance drifts, coverage does not), and a single test slower than the budget cannot be split.
+**Native command race budget.** The command package's tests run under the race detector as four partitions, each on its own runner (job `Race partition N (os)`), because one runner could not hold the whole package: its two in-job partitions plus the other packages used 91 to 99 percent of the shared 600-second budget on macOS, and merge queue run 45007959493 ran out of it with no failing test. `scripts/ci-race.py command N` compiles the race binary, lists every test, example and fuzz target, splits them by weight (`scripts/ci-race-weights.json`, seconds per slow test on the Ubuntu runner; every other test counts 0.25) and runs share N within its own 600-second budget. Each leg computes the whole split and refuses to run unless every listed name is in exactly one non-empty group, then checks that its share started and finished exactly once, including Go's fuzz seeds. The three static panel read guards (`TestDockHiddenTabReadsNothingG1`, `TestDockReadsTimeOutG2`, `TestDockQuotaOnlyReadsAfterExplicitReview`) used to run first, in a group of their own, after a timeout under load; they are now ordinary tests and no longer run first. That is acceptable because each runner now carries a quarter of the package instead of all of it, and `ci-race-test.py` fails if the weights ever put all three in one partition. The weights decide balance only: a new or unlisted test is assigned automatically, so a test cannot be in no partition or in two. `scripts/ci-workflow-test.py` and `scripts/ci-race-test.py` fail if the workflow's matrix does not list exactly the indexes `PARTITIONS` names. Regenerating the weights is described [below](#race-weights). When a partition runs over its budget, the failure message and job summary name the partition, how many tests finished, the tests still running and the five slowest finished ones. After its command tests, each leg runs its share of the scenario package (`internal/scenario`), split test by test the same way: one race binary, every listed test in exactly one non-empty group (weights from the `split` map), the leg's share selected with `-run '^(A|B)$'`, checked to have started and finished exactly once, within its own 300-second budget ([measured times](#race-margins)). The smaller budget keeps an overrun's message inside the job's limit after the command partition's 600 seconds. The package used to run whole in one leg, where it took about 350 seconds of the 600 that `go test` allows a package, and one merge queue run (49491352738) ran out of it with no test hung. The supervise package (`internal/supervise`), whose tests run one after another, is shared the same way with its own 300-second budget. Then each leg runs a share of the other packages through `go test -race` (spread by the `packages` weights, counting each leg's command, scenario and supervise load; the split is checked to cover every package once, and the scenario and supervise packages are in no package share). The `Other checks` job runs everything else: formatting, vet, build, the smoke and recovery checks and the Swift preview. The required names `Build and test (macos-15)` and `Build and test (ubuntu-24.04)` are two names for the same gate. It checks the plan, the partitions, `Other checks`, `BB plugin typecheck`, rollback and all four Windows jobs. Branch protection requires only those two names (and `Contribution metadata`), so a job the gate does not wait for cannot block a merge; `scripts/ci-workflow-test.py` fails if the gate's `needs` is not exactly the set of the workflow's other jobs, so a job added later must be waited for. Failure, cancellation and unexpected skips fail the gate. The [gate](../scripts/ci-gate.py) accepts skips that the plan explicitly allows. Both gates wait for all jobs, so no extra required context is needed; a matrix job's result covers both operating systems, so a failure on either fails both gates. Every `go test -run` step goes through `scripts/ci-go-test-ran.py`, which fails if go succeeded but no package ran a test (a renamed test would otherwise leave a pinned pattern matching nothing and exit 0). The three [Windows scenario steps](#native-scenario-coverage-t4) also set `CI_GO_EXPECT_PASS` to the required names. The wrapper reads Go JSON events and checks the passes at the listed depth. It checks top-level tests for takeover and individual damage cases for Stop and Pause. A missing, skipped, extra or repeated pass at that depth fails the step. Parent results cannot stand in for individual damage cases. The wrapper forwards output and preserves a failing Go exit status. Other steps still accept a pattern that runs only part of its list. Windows has no full race suite: its jobs run only the pinned steps, so they are the only place Windows-only tests run. `scripts/ci-windows-inventory.py` (run on Linux in CI, with `scripts/ci-windows-inventory-test.py`) lists the tests in files that build only on Windows (a `windows` build constraint or `_windows_test.go` name) and fails if one is selected by no pinned Windows step for its package, so renaming such a test out of its pattern fails CI instead of silently dropping it. It does not see tests that are not in Windows-only files but skip themselves elsewhere (a `runtime.GOOS` check), or a Windows-only test whose step exists but never passes on the Windows runner. Not covered: the weights go stale as tests change (balance drifts, coverage does not), and a single test slower than the budget cannot be split.
 
 <a id="race-weights"></a>
-**Refreshing the race weights.** Each `Race partition` job keeps its logs for 7 days as the artifact `race-partition-N-ubuntu-24.04`. Refresh the weights when the `command partition N of 3` lines show one partition heaviest run after run:
+**Refreshing the race weights.** Each `Race partition` job keeps its logs for 7 days as the artifact `race-partition-N-ubuntu-24.04`. Refresh the weights when the `command partition N of 4` lines show one partition heaviest run after run:
 
 1. List recent passing merge queue runs: `gh run list --workflow checks.yml --event merge_group --status success`. Use at least five, so that one slow runner does not set a weight.
-2. Download all three partitions of each into its own folder: `gh run download <run> -n race-partition-<N>-ubuntu-24.04 -D <folder>/<run>/<N>`.
-3. Run `python3 scripts/ci-race.py weights <folder>/*/*/command-*.jsonl > new.json`, then replace `scripts/ci-race-weights.json` with it. It takes the median per test (the upper middle value for an even count) and lists tests of 2 seconds or more. It refuses a log with a failed or unfinished test, because such a log is missing tests or holds times that do not represent a pass.
+2. Download all four partitions of each into its own folder: `gh run download <run> -n race-partition-<N>-ubuntu-24.04 -D <folder>/<run>/<N>`.
+3. Run `python3 scripts/ci-race.py weights <folder>/*/*/{command,internal-scenario,internal-supervise}-*.jsonl > new.json`, then replace `scripts/ci-race-weights.json` with it. It takes the median per test (the upper middle value for an even count) and lists tests of 2 seconds or more. A test's time includes its parallel subtests, which Go leaves out of the parent test's own time. It refuses a log with a failed or unfinished test, because such a log is missing tests or holds times that do not represent a pass. The `packages` and `default_package` values are not regenerated: take the median of each package's `ok` line in `packages-N.log`, and for a shared package the median over runs of its shares' wall times added up.
 
-The weights of 2026-12-23 come from merge queue runs 51195289873, 51199651919, 51219095941, 51223972466, 51223974687, 51223977555, 51232858683 and 51234203687. Four tests are the exception, because compiling the command beforehand (below) took a compile out of them: `TestDaemonSwitchesToAndFromTheEarlierHandoverForm` (median 105 seconds before, 35 after), `TestBackgroundDaemonAdoptsTheInstalledBuild` (72, then 13), `TestSkillScannerReachesTheFilesystemOnlyThroughItsHooks` (21, then 6) and `TestOpeningStudioWithAllowChangesUpgradesRunningControlsPanel` (17, then 1). Their weights come from the first run with that change, 51255095084, so one run each. The earlier weights, taken on 2026-11-22, gave every partition the same predicted load, while in all eight runs partition 1 was the slowest, at 413 to 553 seconds against 296 to 410 for partition 2.
+<a id="race-margins"></a>
 
-**Compiling the command before the budget starts.** Some command tests build the command themselves with a plain `go build`, and two build it with `-trimpath -buildvcs=false`. Go caches the two forms apart, and neither shares compiled packages with the race build, so the first test in each partition to need one paid for a cold compile inside the 600 seconds. The daily cache holds the plain form, so that cost appeared only when no cache was found (35 to 85 seconds in the first such test of each partition in runs 51209381431 and 51238253368); it never holds the `-trimpath` form. `scripts/ci-race.py` now builds the command both ways once, without the race detector, before the budget starts, and prints how long each took; together they took 76 to 109 seconds in run 51255095084, which found the daily cache. The tests still run their own builds, which find the packages already compiled. The compile still counts toward the job's 20-minute limit. `ci-race-test.py` fails if a command test builds the command with other flags than these two forms.
+**Race partition margins.** With three partitions, a race job reached a time limit four times in three days with no failed test: the job limit in runs [52202262401](https://github.com/looptender/looptender/actions/runs/52202262401) and [52311435605](https://github.com/looptender/looptender/actions/runs/52311435605) (the second after a 695-second checkout), and the scenario share's 300 seconds in [52413728358](https://github.com/looptender/looptender/actions/runs/52413728358) and [52655897314](https://github.com/looptender/looptender/actions/runs/52655897314). Seconds over the 62 run attempts of 2026-12-27 to 2026-12-30 (pull requests and the merge queue), median and worst of the shares that passed:
 
-**Run plan and runner demand.** Full 3-partition Go race coverage (`cmd/looptender` plus every `internal/...` package) runs on `ubuntu-24.04` (`1x` billable multiplier). Because macOS runners carry a `10x` billable multiplier and org-wide macOS concurrency is tight (~5 concurrent slots), the macOS runner no longer launches three redundant full-repo race VMs: `scripts/ci-macos-race.py` runs every macOS/Unix `internal/` platform package, the [network-cut tool](live-network-cut.md) and all `cmd/looptender` macOS/service/daemon/freeze/socket tests under `-race` on the single `Other checks (macos-26)` runner (`scripts/ci-macos-race.py --check` fails on Linux CI if a `*_darwin*.go` file falls outside that coverage). On pull requests, `Plan the run` (`scripts/ci-plan.py`) inspects the changed files and outputs per-area flags so `ci-gate.py` accepts explicitly planned skips while still failing unexpected skips:
+| Stage | Limit | Partition 0 | Partition 1 | Partition 2 |
+| --- | --- | --- | --- | --- |
+| Whole job | 1800 | 1094, 1482 | 968, 1340 | 973, 1331 |
+| Command share | 600 | 442, 520 | 433, 515 | 425, 519 |
+| Scenario share | 300 | 215, 296 | 122, 168 | 103, 161 |
+| Other packages | 600 each | 139, 427 | 127, 424 | 136, 433 |
+
+There were three causes. The weights read only a test's own `Elapsed`, which leaves out its parallel subtests, so 51 scenario tests that do most of the package's work counted as 0.25 seconds and share 0 got more than half of it (a median of 901 of about 1660 seconds of test time). `internal/supervise` ran whole in one partition: its median was 282 seconds and its worst 386, so the partition that got it was the slowest. The command shares were already even, and only more partitions make them shorter.
+
+So the weights now count parallel subtests, `internal/supervise` is shared test by test, and there are four partitions. Refreshing the weights alone would have fixed only the scenario share. Raising the limits would have made a real hang take longer to stop and left the jobs as slow. The cost is one more Ubuntu runner per run. The time limits did not change. The scenario and supervise tests that take longest try many combinations or run the built command through real timeouts; they are slow by design, and none was removed or shortened.
+
+In [run 52666566868](https://github.com/looptender/looptender/actions/runs/52666566868), the first with this change, the four jobs took 701, 965, 929 and 784 seconds of 1800, the command shares 266 to 378 of 600, the scenario shares 96 to 136 of 300, the supervise shares 32 to 89 of 300, and the other packages 57 to 122. That is one run, on which the runners may have been fast or slow; the table above shows how far runs differ. A throwaway branch then hung one stage in each partition ([run 52666580307](https://github.com/looptender/looptender/actions/runs/52666580307)): the command, scenario and supervise hangs stopped at their own 600, 300 and 300 seconds and the hung ordinary packages at `go test`'s 10 minutes, so the job limit was never what stopped them. The command, supervise and package failures named a hung test. The scenario failure did not: it lists five of the tests still running, and most of that package's tests start together, so look in `internal-scenario-N.jsonl` for the tests that never ended. The jobs ended after 13.6, 14.1, 15.0 and 22.1 minutes, all inside the 30-minute limit.
+
+The weights of 2026-12-30 for the command and scenario tests and the packages come from merge queue runs 52392191401, 52397669746, 52397729204, 52397802452, 52403097943, 52405483172, 52405486235, 52405567527, 52651807136 and 52655504443. The supervise weights come from run 52666566868 alone, the first to log its tests one by one.
+
+**Compiling the command before the budget starts.** Some command tests build the command themselves with a plain `go build`, and two build it with `-trimpath -buildvcs=false`. Go caches the two forms apart, and neither shares compiled packages with the race build, so the first test in each partition to need one paid for a cold compile inside the 600 seconds. The daily cache holds the plain form, so that cost appeared only when no cache was found (35 to 85 seconds in the first such test of each partition in runs 51209381431 and 51238253368); it never holds the `-trimpath` form. `scripts/ci-race.py` now builds the command both ways once, without the race detector, before the budget starts, and prints how long each took; together they took 76 to 109 seconds in run 51255095084, which found the daily cache. The tests still run their own builds, which find the packages already compiled. The compile still counts toward the job's 30-minute limit. `ci-race-test.py` fails if a command test builds the command with other flags than these two forms.
+
+**Run plan and runner demand.** Full 4-partition Go race coverage (`cmd/looptender` plus every `internal/...` package) runs on `ubuntu-24.04` (`1x` billable multiplier). Because macOS runners carry a `10x` billable multiplier and org-wide macOS concurrency is tight (~5 concurrent slots), the macOS runner no longer launches three redundant full-repo race VMs: `scripts/ci-macos-race.py` runs every macOS/Unix `internal/` platform package, the [network-cut tool](live-network-cut.md) and all `cmd/looptender` macOS/service/daemon/freeze/socket tests under `-race` on the single `Other checks (macos-26)` runner (`scripts/ci-macos-race.py --check` fails on Linux CI if a `*_darwin*.go` file falls outside that coverage). On pull requests, `Plan the run` (`scripts/ci-plan.py`) inspects the changed files and outputs per-area flags so `ci-gate.py` accepts explicitly planned skips while still failing unexpected skips:
 - Docs/markdown-only PRs skip Go race, Windows, BB plugin, and `macos-26`, while `Other checks (ubuntu-24.04)` runs CI self-tests and `TestDocumentMatchesTheTable`.
 - BB-plugin-only PRs (`integrations/bb-plugin-keepgoing/`) run `BB plugin typecheck` (with npm caching) only.
 - PRs that change `tools/coordinator-workflow/`, `tools/continuation-handoff/` or `tools/cortex-feedback-workflow/` (other than Markdown alone) also run `BB plugin typecheck`, because that job runs those tests. Changes to the skill scripts they import, under `integrations/bb-plugin-keepgoing/`, already select it.
 - Panel-UI-only PRs (`cmd/looptender/dockui/`) run `BB plugin typecheck` and `TestDock|TestPanel` under `-race` on Ubuntu. If one changes `index.html`, `dock.js` or `routes-help.html`, which only the Windows program contains, `Windows access diagnostics (storage and controls)` runs too. That job vets the Windows build with those files in it and runs the `TestDockPRDelivery` tests. It also serves `index.html`, `dock.css` and `dock.js` from the Windows program, and fails if one is empty or if any page file refers to another site. It does not run the page's script; Ubuntu does. The other three Windows jobs stay skipped, and changes to `dock.css` or `expired.js` alone select none.
 - macOS-menu-only PRs (`integrations/macos/`) run `Other checks` on Ubuntu and `macos-26` (with cached `integrations/macos/.build`).
+- Any other draft PR gets a [light run](#draft-light-runs).
 - Ready PRs skip `Other checks (macos-26)` when only portable shared Go packages changed, skip Swift build/test when `integrations/macos/` and menu contracts did not change, skip `Windows` when only Darwin/Unix/Linux-only Go files changed, and skip redundant `ready_for_review` re-runs when the same SHA already passed on Ubuntu and requires no macOS job.
 - `merge_group`, non-duplicate pushes to `main`, manual full runs, and any error or file-list truncation run everything (`full` Ubuntu race + `ci-macos-race.py` + `smoke` + cached Swift + all four Windows jobs + `BB plugin typecheck`). The required `Build and test (ubuntu-24.04)` and `Build and test (macos-15)` gate jobs continue to wait on every job in `checks.yml`. When GitHub has no macOS runner they also wait for the later tries described below.
+
+<a id="draft-light-runs"></a>**Light runs on drafts.** The organisation can run 20 jobs at once, and drafts took about a third of the runner time on 2026-12-30. So a draft whose changes would need more than the documentation-, plugin-, panel- or macOS-menu-only sets above gets a light run: `Other checks (ubuntu-24.04)`, the rollback check and, where the files need it, `BB plugin typecheck`. The Go race partitions, the four Windows jobs and the macOS race suite do not run. If macOS menu files changed, `Other checks (macos-26)` still runs for the menu. The race partitions are the only jobs that run the whole Go suite, so **a green light run does not mean the Go tests passed**: run the tests for your change locally, and expect race and Windows failures only once the pull request is marked ready. Marking it ready starts the full run on the same commit.
+
+To tell a light run from a full one, read the names of its gates. A light run reports `Draft light run - Build and test (ubuntu-24.04)` and `Draft light run - Build and test (macos-15)`, and the summary of `Plan the run` begins with `LIGHT RUN`. It never reports `Build and test (ubuntu-24.04)` or `Build and test (macos-15)`, the names branch protection requires, so on a head whose only run was light GitHub treats the required checks as missing. Anything that decides whether a pull request may be queued must look for the two exact required names, not for a green run or for a name that contains them. A plan that cannot tell whether the pull request is a draft, or which files it changes, runs everything under the ordinary names.
+
+A light run also never counts as the earlier pass that lets a `ready_for_review` run be skipped: `scripts/ci-plan.py` reads that run's jobs and wants both exact gate names. That skip does not happen at present in any case, because the plan looks the run up by the pull request's merge commit while GitHub lists runs by the head commit.
 
 **The push after a merge.** The merge queue has already checked the commit that lands, so the push to `main` does no work when `scripts/ci-plan.py` finds a `merge_group` run of `checks.yml` on exactly that commit that passed. It reads that run's jobs, not its conclusion, because a queue run whose first macOS try got no runner ends as `failure` with both gates green. In the 30 merges to 2026-12-23 this happened 8 times, and each push started the whole run again. A run counts only if both `Build and test` gates are listed once and succeeded, and the gate's own rule (`verdict` in `scripts/ci-gate.py`), applied again to the listed jobs, accepts them with nothing planned away. A failure, a job stopped at its time limit, a macOS job cancelled after it had steps, three tries without a runner, a skipped job, a missing gate, another commit, event or workflow, and an answer that cannot be read all run everything. `scripts/ci-plan-test.py` checks this against job lists recorded from six queue runs (`scripts/testdata/ci-merge-queue-runs.json`). The push run saves no artifact that a release or another workflow reads: release builds start from a tag and build their own files.
 
@@ -1662,9 +1769,9 @@ not an instrumented hosted cause. Toolchain pins, test deadlines, selection,
 Go's local caches and the separate Swift cache are unchanged. Full cold native
 CI completion still requires execution evidence.
 
-**The macOS other-checks time.** `Other checks (macos-26)` has a 40-minute limit. A full run (merge queue, or a pull request that needs the Swift steps) is all cold builds and native tests on one runner: memory staging, `go build ./...`, the macOS race suite, smoke and recovery, the Swift menu preview and the presence helper. Over 28 successful full runs between 2026-12-08 and 2026-12-10, merge queue runs took 16.2 to 19.8 minutes (median 17.5) and pull request runs 10.2 to 19.1 (median 12.9). At the old 20-minute limit merge queue run 48462052666 was stopped at 20.4 minutes in the presence helper step, with every earlier step passed and the same steps about 1.5 times slower than in pull request run 48463577166. The limit was raised to 30 minutes then, rather than the job split or the Go cache restored on macOS (see above); every step and command is unchanged. On 2026-12-24 the last ten tries that ran took 22.5 to 28.1 minutes, five of them over 27, and the longest that day took 28.7. The limit was raised to 40 so that a slow runner does not fail a passing run. The expected time is a measurement, not a bound: the job has grown, and splitting it is the next step.
+**The macOS other-checks time.** `Other checks (macos-26)` has a 50-minute limit. A full run (merge queue, or a pull request that needs the Swift steps) is all cold builds and native tests on one runner: memory staging, `go build ./...`, the macOS race suite, smoke and recovery, the Swift menu preview and the presence helper. Over 28 successful full runs between 2026-12-08 and 2026-12-10, merge queue runs took 16.2 to 19.8 minutes (median 17.5) and pull request runs 10.2 to 19.1 (median 12.9). At the old 20-minute limit merge queue run 48462052666 was stopped at 20.4 minutes in the presence helper step, with every earlier step passed and the same steps about 1.5 times slower than in pull request run 48463577166. The limit was raised to 30 minutes then, rather than the job split or the Go cache restored on macOS (see above); every step and command is unchanged. On 2026-12-24 the last ten tries that ran took 22.5 to 28.1 minutes, five of them over 27, and the longest that day took 28.7. The limit was raised to 40 so that a slow runner does not fail a passing run. On 2027-01-01 passing runs took 27 to 40 minutes, and [run 53106472954](https://github.com/looptender/looptender/actions/runs/53106472954) was stopped at 40 with no failing test, so the limit is 50 now. In that run the race suite took 27.6 minutes instead of 16 to 20, because of new tests for saved holds. Those that do not depend on macOS are listed in `LINUX_RACE_ONLY` in `scripts/ci-macos-race.py`: they run under the race detector in the Linux race partitions only. `ci-macos-race.py --check` fails when a listed test no longer exists or its file does not build on Linux. The expected time is a measurement, not a bound: the job has grown, and splitting it is the next step.
 
-**The macOS command race limit.** The last part of the macOS race suite runs the selected `cmd/looptender` tests (1,114 on 2026-12-25) from one compiled test program, one after another, under a go test limit of 8 minutes (`-test.timeout=480s`, set when the suite was introduced on 2026-11-25, for far fewer tests). In merge queue [run 51798838974](https://github.com/looptender/looptender/actions/runs/51798838974/job/160137102250) the limit was reached with 1,049 of the 1,114 tests finished and no test hung: the one running had started 4 seconds earlier. That dropped a docs-only pull request from the queue. In the 14 other jobs that ran the step that day (13 merge queue, one pull request), compiling and running those tests took 349 to 488 seconds together (median 460); the compile took 38 seconds in the failed run, the only one whose log shows it, so passing runs used roughly 310 to 450 of the 480 seconds. `scripts/ci-macos-race.py` now compiles once, outside any limit, and runs the tests as three shares, each a separate run of the same program with its own 8-minute limit. A share is every third test name in sorted order, so the shares are disjoint and together are the whole selection; each share must start and finish exactly its own tests, as the single run had to. On the failed run's own times the shares would have taken 161, 127 and 186 seconds for the 1,049 tests that finished, and the 65 that did not finish (18, 23 and 24 per share, at an average under half a second a test) add about 10 seconds to each: under 200 of 480 seconds on the slowest runner seen. Two shares were measured first and left too little room: the five slowest tests of that run all fell in one, which came to 301 seconds before its unfinished tests. A hung test still fails its share at 8 minutes, at most about 14 minutes after the first share starts on a runner that slow, where the single run needed 8. The slowest tests in that run were `TestBuildSecuritySwapsAndRunsRealBinary` (60 s), `TestPanelSuspendedServerIsRunningButNotAnswering` (35 s), `TestPanelPersonOpenTakesOverIdleAgentPanel` (19 s), `TestACompletionRequestIsRefusedAfterAChange` (15 s) and `TestLimitsTheReaderAlwaysHadDoNotStopAnAccept` (11 s). A passing run printed no test times before; each share now prints, and adds to the job summary, how long it took against its limit and its five slowest tests, so the next measurement needs no failed run. No test, selection or race setting changed. When a share passes two thirds of its limit, add a share (`COMMAND_SHARES`) rather than raise the limit.
+**The macOS command race limit.** The last part of the macOS race suite runs the selected `cmd/looptender` tests (1,114 on 2026-12-25) from one compiled test program, one after another, under a go test limit of 8 minutes (`-test.timeout=480s`, set when the suite was introduced on 2026-11-25, for far fewer tests). In merge queue [run 51798838974](https://github.com/looptender/looptender/actions/runs/51798838974/job/160137102250) the limit was reached with 1,049 of the 1,114 tests finished and no test hung: the one running had started 4 seconds earlier. That dropped a docs-only pull request from the queue. In the 14 other jobs that ran the step that day (13 merge queue, one pull request), compiling and running those tests took 349 to 488 seconds together (median 460); the compile took 38 seconds in the failed run, the only one whose log shows it, so passing runs used roughly 310 to 450 of the 480 seconds. `scripts/ci-macos-race.py` now compiles once, outside any limit, and runs the tests as three shares, each a separate run of the same program with its own 8-minute limit. A share is every third test name in sorted order, so the shares are disjoint and together are the whole selection; each share must start and finish exactly its own tests, as the single run had to. On the failed run's own times the shares would have taken 161, 127 and 186 seconds for the 1,049 tests that finished, and the 65 that did not finish (18, 23 and 24 per share, at an average under half a second a test) add about 10 seconds to each: under 200 of 480 seconds on the slowest runner seen. Two shares were measured first and left too little room: the five slowest tests of that run all fell in one, which came to 301 seconds before its unfinished tests. A hung test still fails its share at 8 minutes, at most about 14 minutes after the first share starts on a runner that slow, where the single run needed 8. The slowest tests in that run were `TestBuildSecuritySwapsAndRunsRealBinary` (60 s), `TestPanelSuspendedServerIsRunningButNotAnswering` (35 s), `TestPanelPersonOpenTakesOverIdleAgentPanel` (19 s), `TestACompletionRequestIsRefusedAfterAChange` (15 s) and `TestLimitsTheReaderAlwaysHadDoNotStopAnAccept` (11 s). A passing run printed no test times before; each share now prints, and adds to the job summary, how long it took against its limit and its five slowest tests, so the next measurement needs no failed run. No test, selection or race setting changed. In pull request [run 53114165086](https://github.com/looptender/looptender/actions/runs/53114165086) the three shares took 223, 236 and 460 of 480 seconds: sorted by name, the three slowest tests (`TestBuildSecuritySwapsAndRunsRealBinary` 89 s, `TestDemoRunPlaysLimitWaitWakeAndRecovery` 62 s and `TestPanelSuspendedServerIsRunningButNotAnswering` 52 s) had all come to the third. They are now listed in `SLOW_COMMAND_TESTS` and dealt out first, one to each share, and the other tests follow by name as before. `scripts/ci-macos-race.py --check` fails when a listed test is gone, when two of them are in one share, or when a selected test is not in exactly one share. When a share passes two thirds of its limit, add a share (`COMMAND_SHARES`) rather than raise the limit.
 
 **When GitHub has no macOS runner.** `Other checks (macos-26)` sometimes never gets a machine: GitHub gives up after 15 to 30 minutes, lists the job as cancelled with no steps, and annotates it "The job was not acquired by Runner of type hosted even after multiple attempts". In the seven days to 2026-12-22 this happened to 35 of 386 completed macos-26 jobs, 24 of them in the merge queue; 16 were on 2026-12-22. No Ubuntu or Windows job waited out that limit. Until this was handled, the `Build and test` gates failed, and the merge queue dropped a pull request in which no test had failed. A workflow cannot rerun one job while its run is still going, and the queue acts as soon as a gate fails, so the other try has to be inside the same run:
 
@@ -1818,19 +1925,45 @@ The primary-only Cursor runner (v0.2.0) has native subprocess fixtures for stdin
 
 Combined command fixtures additionally exercise active holds, completion while held, stop precedence, exact resumption after stop, unknown-error backoff and retry-budget exhaustion. Each invocation reloads config/control/state and reconstructs the adapter. The unexpected-crash fixture retains its own wrapper process handle through kill/wait, waits for the disposable child to exit, and resumes the initialized session after reconstruction; it never signals a PID from a file. These Go cases are command/adapter reconstruction checks. Separately, `scripts/smoke-recovery.py --include-cursor` drives a built binary through actual held-daemon SIGKILL/restart with a local Cursor executable, unknown partial-turn failure, exact session reuse after explicit resume, preserved controls/owner/send allowance and no notification replay. The source macOS/Linux CI smoke step runs this option; it does not install a service or call Cursor.
 
-Doctor fixtures feed fictional `status --format json` replies through the injected command runner: confirmed login, stored credentials without an identity, signed-out and partial states, contradictory or missing fields, error objects, the text form and failed commands. They check that no account detail reaches the report, that an environment credential or `--offline` skips the query, that an inspected version is `ok` and any other a warning, and that models, quota, workspace trust and permissions are always unavailable. Runner fixtures cover the unpublished connection and retry records (diagnostic category only, never success, identity or class), a connection-loss turn followed by an exact resume, and the rule that a fresh conversation needs exit code 1, an existing empty output file and a verified CLI version recorded when the failed turn started (other codes including 127, 130 and 143, whitespace-only output, other or unrecorded versions, and a CLI updated to a verified version after the turn all refuse). Command journeys drive a refusal before startup through real ticks to the hold and back, on a verified and on an unverified version. A command journey drives connection loss, backoff, a second loss and a self-reconnected success through real ticks. The built `doctor` was also run once against the installed CLI `2026.09.18-9a7762b` (version and status commands only); and one authorized [live walkthrough](cursor.md#live-walkthrough-c4) on that version observed first turn, exact resume and stop. The stand-ins are otherwise fictional, and the connection records were read in that version's source, not seen in a live outage.
+Doctor fixtures feed fictional `status --format json` replies through the injected command runner: confirmed login, stored credentials without an identity, signed-out and partial states, contradictory or missing fields, error objects, the text form and failed commands. They check that no account detail reaches the report, that an environment credential or `--offline` skips the query, that an inspected version is `ok` and any other a warning, and that models, quota, workspace trust and permissions are always unavailable. Runner fixtures cover the unpublished connection and retry records (diagnostic category only, never success, identity or class), a connection-loss turn followed by an exact resume, and the rule that a fresh conversation needs exit code 1, an existing empty output file and a verified CLI version recorded when the failed turn started (other codes including 127, 130 and 143, whitespace-only output, other or unrecorded versions, and a CLI updated to a verified version after the turn all refuse). Command journeys drive a refusal before startup through real ticks to the hold and back, on a verified and on an unverified version. A command journey drives connection loss, backoff, a second loss and a self-reconnected success through real ticks. The built `doctor` was also run once against the installed CLI `2026.09.18-9a7762b` (version and status commands only); and one authorized [live walkthrough](cursor.md#live-walkthrough-c4) on that version observed first turn, exact resume and stop. The stand-ins are otherwise fictional, and the connection records were read in that version's source, not seen in a live outage. They also show that the status command is not sent when `--version` answers with a `grok X.Y.Z` line (the Grok binary, which would read `status` as a prompt), with any other unrecognized text, or with a failure; only `--version` is run then.
 
 The Ubuntu suite includes these Go fixtures. Windows selects the Cursor command journeys, guided setup and idle-hold factory cases. The separate Python held-daemon smoke runs only on macOS/Linux, not Windows. Passing compilation or fake execution does not establish real provider behavior. A local read-only installed prompt-function check is recorded in [Cursor evidence](cursor.md#evidence-and-next-gates); no live two-turn, provider cancellation, permission, quota or outage acceptance has been run for this adapter.
 
 ## Antigravity ACP internal gate
 
-`go test -race ./internal/adapter/runner -run '^TestAntigravityACP'` exercises a pure ACP v1 gate with fictional messages. Fixtures cover truthful capabilities, exact opaque session reuse, request correlation, cancellation-only permission replies, input evidence that remains latched through completion/error/EOF, invalid envelopes, Unicode ambiguity, bounded frames/connection/request counts and typed-looking model text. The gate has no process execution, factory registration, setup choice or automatic-loop eligibility. See the [contract and remaining gates](antigravity.md#internal-acp-permission-gate). Owned bidirectional transport, durable supervisor holds, question handoff, installed-version compatibility and live acceptance were not exercised by these tests.
+`go test -race ./internal/adapter/runner -run '^TestAntigravityACP'` exercises a pure ACP v1 gate with fictional messages. Fixtures cover truthful capabilities, exact opaque session reuse, request correlation, cancellation-only permission replies, input evidence that remains latched through completion/error/EOF, invalid envelopes, Unicode ambiguity, bounded frames/connection/request counts and typed-looking model text. The gate has no process execution, factory registration, setup choice or automatic-loop eligibility. See the [contract and remaining gates](antigravity.md#internal-acp-permission-gate). Owned bidirectional transport, durable supervisor holds, question handoff, installed-version compatibility and live acceptance were not exercised by these tests. `-run 'Question'` in the same package covers [a question sent as a form](antigravity.md#a-question-sent-as-a-form): the declared capability per profile, the hold saved before the cancel and the `cancel` reply, and every failing-closed shape; all against stand-in frames, none against a real `agy`.
 
 The internal ACP exchange adds injected stream tests and a two-way in-memory pipe peer. They verify fragmented LF framing, finite frame/connection reads, truncated EOF, local-input rejection before writes, prompt-attempt and permission-hold checkpoint ordering, checkpoint errors/cancellation, short writes without replay and redacted injected failures. Checkpoint callbacks are fakes: disk durability, supervisor hold recovery and process lifecycle were not exercised. The synchronous API has no wall-time bound for blocking reader/writer/callback implementations; the future owner must supply deadlines/closure. No provider was executed.
 
 The registered [detached runner](antigravity.md#detached-runner) has native fixtures in which the test binary is a stand-in ACP agent: two turns with exact resume after rebuilding the adapter, on-disk reservation and hold records checked by the stand-in before the frames they guard, a held permission request across rebuilt adapters, unknown-only failures, bounded setup and exit, owned stop with a forged saved process ID, a worker killed by its own agent right after the prompt, leaving an unconfirmed reservation; a turn recorded without a confirmed worker, which fails closed; a worker overtaken by a later turn, which neither prompts nor writes the shared exit record; and refused inconsistent records. A separate test shows that the variable selecting the ACP worker, inherited or set in a loop's env, cannot divert a Claude, Codex or Cursor turn. They run in the macOS/Linux full suite and the Windows native runner job. These fixtures use a stand-in, not an installed Antigravity CLI. Supervisor and conformance fixtures also exercise the real runner type with a stand-in; installed-version evidence is recorded separately in the [Antigravity walkthrough](antigravity.md#installed-testing-and-debugging).
 
+`go test ./internal/adapter/runner -run 'Question'` also covers the question hold for the generic ACP and Grok Build profiles: the capability each exchange declares (`TestACPGateDeclaresFormQuestionsForEveryProfile`), the generic gate's cancel-only answer and its failing-closed cases, the hold saved before anything is written in both exchanges, and a generic runner turn against the stand-in agent that holds, refuses a send and is adopted (`TestGenericACPRunnerHoldsOnATypedQuestion`).
+
 The [saved interaction hold](antigravity.md#saved-interaction-hold) has runner, decision and supervisor fixtures. A fictional permission exchange checks the on-disk records from its writer before the prompt and cancellation frames. Reconstructed readers then verify that a restarted exchange cannot reserve a second prompt, and that every refusal leaves file names and bytes unchanged and echoes no content, path or identity. Concurrent reservations admit one prompt, evidence without its own reservation is refused while another identity reserves, and saves succeed while readers hold every existing record open. No fixture places a reader between a record's publication and the removal of its temporary name; on Windows that window is reached only by chance in the concurrent cases, which tolerate a leftover temporary file there and fail on one elsewhere. Supervisor ticks rebuild a stand-in adapter over the real records each time: the awaiting-user hold is saved before the progress fingerprint in the default configuration, repeated restarts neither observe nor send, an explicit resume is not held again once adopted, and a simulated adoption failure costs one more resume instead of losing the hold. Stop, pause, dry runs, an unsaved hold and holds owned by other rules are table cases. The runner cases, including the open-reader and concurrency fixtures, run in the native Windows runner job as well as the macOS/Linux suite; the supervisor cases run on macOS/Linux only, and the unsaved-hold case needs symlinks. Not exercised: a registered adapter, an ACP subprocess, a killed process, power loss or a failed sync, filesystems without hard links, a configured no-progress timeout or yield ending the tick before observation, turn rollover, question handoff or any live provider.
+
+`go test ./internal/adapter/runner -run 'TestGenericACPRunner(Loads|Prefers|LoadOf|LoadReplay|Refuses)|TestACPGateLoads'` covers a [generic ACP agent](configuration.md#generic-acp-agent) that keeps sessions through `session/load`. The stand-in advertises `loadSession` without `session/resume`: the second turn must send `session/load` with the saved ID, accept an empty or `null` result and a 600-message replay, and prompt once. A discarded session (`-32002`) must report `SessionLost` with no `session/new`; a replayed message for another session or a permission request during the replay must fail as `unknown` before any prompt. An agent that advertises both gets `session/resume`, one that advertises neither (or `loadSession` as text or `false`) receives `initialize` and nothing else, and the Antigravity gate still requires `session/resume`. `TestGenericACPRunnerKeepsTheContract` runs the whole adapter contract once per way of reopening a session. Fictional messages only; no real ACP agent is run. `go test ./internal/adapter/runner -run 'TestGenericACPRunnerSaysWhyInitializeWasRefused|TestACPGateRecordsWhyInitializeWasRefused|TestGenericACPFactsReadTheEarlierRecord'` covers the error evidence for a turn refused at `initialize`: a stand-in agent with no session capability or with protocol version 2 gives `no_session_capability` or `unsupported_protocol_version` with the class still `unknown`, a malformed answer gives neither, and the facts record written before this change is still read.
+
+`go test ./internal/adapter/runner -run TestGenericACPRunnerStop` covers stopping an ACP turn. A stand-in that answers `session/cancel` receives exactly one, for the turn's session, and exits by itself before the two-second drain ends. One that ignores the cancel, and one that answers it with a permission request, are ended with the process group about two seconds after the stop, record no permission hold and do not outlive the stop; `Stop` itself returns within a second. A stop before the prompt is sent sends no `session/cancel` and ends the turn at once. Fictional messages only.
+
+`go test ./internal/adapter/runner -run 'TestACPGate(Answers|StillFailsOther|BoundsCustom|IgnoresACustom|StillHolds)|TestGenericACPRunner(SurvivesACustom|FailsOnOtherUnknown|StillFailsOnUnsafeTraffic)'` covers a custom ACP request the gate does not know, on the Antigravity and generic profiles: a `_`-prefixed request is answered with `-32601` carrying nothing from its parameters and the turn returns; a request without the underscore, an `fs/` or `terminal/` request, and a custom request with an unusable `id` still fail the turn; the seventeenth custom request fails it; a custom notification is answered with nothing; and a permission request after a custom request is still cancelled and held. A stand-in agent records the answer it received. Fictional data only.
+
+Two [checks against real ACP programs](configuration.md#generic-acp-real-programs) were run by hand on 2026-12-30 and are not part of the suite: Gemini CLI 0.70.0 (`gemini --acp`) and Grok Build 1.0.116 (`grok agent --no-leader stdio`, as `adapter: acp`), each under `env -i` with an empty scratch `HOME`, a scratch working directory and `sandbox-exec` denying all network access, driven by the generic ACP runner and the `acp` probe through a wrapper that recorded both directions. For each, the runner sent `initialize` and `session/new` and nothing else. The probe sent `initialize` to each, and also `auth/status` to Grok Build, which advertises an `auth` capability without `auth.status` and answered `-32601`. No test in the repository starts a real agent: a turn against a signed-in agent would send a prompt.
+
+`go test ./internal/adapter/runner -run 'TestGenericACPRunner(Sets|SendsNoPrompt|FailsATurnWhose|LeavesOptions)|TestGenericACPGateRefusesInvalid|TestACPOptionValueRule'` covers [model and effort for a generic ACP route](configuration.md#generic-acp-model-and-effort) against a stand-in agent that offers config options: the option found by category, by id when no category is given, and among grouped values; the value set again after `session/resume` and `session/load`; nothing sent when it is already set; and no `mode` or boolean option ever set. It proves no prompt is sent when the option or the value is not offered, the options are malformed, the agent refuses or ignores the change, or setting effort moves the model, and that a model change during the turn fails it. With neither key no option is read or set. `go test ./internal/config -run ACP` covers the two keys and the refusal of `mode` and free-form options. `go test ./internal/config -run TestModelPolicyReadsAnACPRoutesModelAndEffort` and `go test ./cmd/looptender -run TestInitACP` cover an ACP route stating its model and effort to `model_policy`, and `init --agent acp --model` writing `acp.model` and nothing when the flag is absent. Which categories and ids released ACP agents use is not verified; no agent was run.
+
+`go test ./internal/adapter/runner -run 'TestACPGate(Drops|Bounds|StillFails|Counts)|TestGenericACPRunner(Survives|FailsOnAFlood)'` covers `session/update` kinds the gate does not know, on the Antigravity and generic gates. An unknown kind is dropped and the turn still returns, even when its content is shaped like a permission request; 16,384 are accepted and the next one fails the turn; during setup they count toward the 256-message limit. A missing, non-text, blank, over-long or control-character kind, another session's update, an update sent as a request and a permission request without an `id` or for another session still fail. Through the detached runner a stand-in's unknown kind leaves a healthy idle turn with nothing of the update on disk, and a flood fails the turn as `unknown`. Fictional messages only.
+
+`go test ./internal/adapter/runner -run 'TestACPGateNames|TestACPGateBoundsNamed|TestGenericACPRunnerReportsUnknown|TestACPUnknownKindsRecord'` covers naming those kinds. The gate keeps each distinct name once, at most 16, and marks a name it cannot keep (a space, non-ASCII text, more than 32 characters, a `/`) or a seventeenth as unnamed. Through the detached runner the adapter then reports one `acp` / `enum_value` / `session_update:<kind>` shape that the unrecognized-shapes record accepts unchanged, `session_update_unnamed` for a name it cannot keep, and nothing after a turn with no unknown kind. The per-turn record is ignored when it names another turn, repeats a kind, has too many, has an extra field or holds text that is not a kind name. Fictional messages only.
+
+`go test ./internal/probe -run TestReadACPCapabilities` and `go test ./cmd/looptender -run TestDoctorACP` cover doctor's [ACP capability check](diagnostics.md#acp-capability-check). The first runs a stand-in ACP agent and proves the agent receives `initialize` and nothing else for each advertised combination, that text or `false` in place of a capability is not counted, that unprintable or over-long agent names are dropped, and that sign-in required, non-JSON output, an oversized frame, a malformed answer and no answer each fail closed. The second stubs that read and checks the findings doctor prints, that a failed handshake reports neither of the other two checks, that an environment value never appears, and that the agent is not started with `--offline`, with a BB thread or supervisor marker, or when the executable is missing. `go test ./cmd/looptender -run 'TestACPVersionFinding|TestDoctorACPReportsTheMinimumVersion|TestDoctorACPComparesNoVersionWithoutAHandshake'` covers the minimum-version finding: the two scoped names at, above and below their minimum with numbers compared as numbers, the archived `codex-acp` 0.x, prerelease and other strings that are not compared, other and unnamed agents, and no finding without a version 1 handshake. No released adapter was run: the names and version format were read from the tagged source. Fictional data only.
+
+`go test ./internal/probe -run TestACPSupervisorChecks` and `go test ./cmd/looptender -run TestDoctorACPChecks` cover [`doctor --acp-checks`](diagnostics.md#acp-supervisor-checks). The probe tests run the stand-in ACP agent and assert the exact methods it received for each set of capabilities (never `session/new`, `session/prompt`, `authenticate` or `session/set_config_option`, never more than five requests), how each answer is judged by its code, stray output ending the checks, another protocol version asking nothing, and an unanswered request ending them within the time limit. The doctor tests stub the checks and cover each finding's wording, that no finding is an `error`, that plain `doctor` does not run them, the refusal from a session with each of the three markers and with `--offline`, and that they are skipped after a failed capability check. The runs against Gemini CLI and Grok Build were made by hand with a throwaway test that is not in the repository.
+
+`go test ./internal/probe -run 'TestACPProbeAsksForSignInStatusOnlyWhenAdvertised|TestReadACPCapabilitiesReadsSignInStatusFromAuthStatusOnly'` covers when the `acp` probe may call `auth/status`: only when `initialize` advertised `agentCapabilities.auth.status` as an object, as ACP requires. A stand-in that advertises an empty `auth`, `auth` with only `logout`, `auth.status` as `null` or `true`, or an `authStatus` marker receives `initialize` and `quota/status` and no `auth/status`. The rule was changed after a check against a real program: Grok Build 1.0.116 (`grok agent --no-leader stdio`, scratch home, network denied, no sign-in) advertises `auth: {}` and answered the probe's `auth/status` with `-32601`.
+
+`go test ./internal/probe -run TestACPProbeNeedsASessionCapability` covers the same reading in the model-free `acp` [probe](fallbacks.md#probes), which shares it with doctor. A stand-in that advertises `session/resume` or only `loadSession` is asked `quota/status` and is healthy; one that advertises neither, with or without a sign-in capability, or gives a capability as text, fails as `unknown` after `initialize` with nothing else asked. Fictional data only.
+
+`go test ./cmd/looptender -run TestDoctorACPSaysWhatAMissingQuotaCapabilityMeansForFallbacks` covers the `agent.<target>.fallback_use` warning with a stubbed handshake: present for a fallback candidate and for a first route with an enabled candidate when that agent's quota capability is missing, including when only one of the two lacks it, placed after the quota finding, and absent when the capability is advertised, when the first route has no candidates, or when its only candidate is in its own quota group.
 
 ## Panel build replacement security review (phase 2a)
 
@@ -1946,6 +2079,8 @@ Local macOS fixture verification: `go test ./cmd/looptender -run '^(TestDock|Tes
 ## Session reset lifecycle
 
 In v0.4.0, session reset has deterministic per-target guard fixtures for first-start and completed generations, generation rollover before Observe sampling and stale Send samples, reset before session commit and between session-derived argv and setup, and unavailable fences. Generation fixtures write synthetic turn records under the real turn lock; separate Unix fixtures execute a real detached wrapper and a fictional command-line agent and inspect its argv. They do not call a provider. Short-write, write/close/rename failure, session-removal failure, companion rollback and incomplete rollback tests verify explicit partial failure without restoring a deliberately forgotten conversation. Command fixtures retain all holds and report event/incident-history failures after reset.
+
+`go test ./internal/adapter/runner -run '^TestGenericACPReset'` and `go test ./cmd/looptender -run '^TestSessionResetForgetsAGenericACPSession$'` cover `session reset` for a generic ACP target, with the stand-in ACP agent: a new session on the next send (`session/new`, no `session/resume` or `session/load`), nothing sent by the reset, checks that do not restore the old session, the lost-session hold cleared, and the refusal while a permission interruption is not yet recorded. `TestAntigravityResetRefusals` shows the Grok profile and an unknown profile are still refused. `go test ./cmd/looptender -run '^TestSessionClearUnconfirmedGenericACP$'` covers `session clear-unconfirmed` for a generic ACP target: a reset refused beside the unconfirmed start, the refusal from a supervised session, the cleared record, the saved session and holds kept, and the reset that then succeeds. `TestGenericACPResetRefusals` covers a running turn, an unconfirmed start and an incomplete reset for the generic profile, and `TestSessionResetForgetsAGenericACPSession` runs the command against a saved session: the record, the hold kept, a check that does not restore the session, and the event log.
 
 `go test -race ./internal/adapter/runner -run '^(TestSessionReset|TestCompletedRestore)'` includes portable guard/fence/rollback fixtures and Unix stand-in sends where supported. The existing Windows processes CI job runs the complete runner package, including Windows-only delete-sharing publication/removal, legacy-handle refusal and companion rollback tests. Cross-compilation is not execution of those Windows cases. The complete runner/lock/conformance race suite also checks protocol 3 completion and concurrent observation during send. No new lock name, wrapper protocol or persisted schema version is introduced. Same-loop CLI operations still use the tick lock; this evidence is not cross-loop authorization, live provider cancellation, installation or power-loss acceptance.
 
@@ -2076,14 +2211,14 @@ Capability/documentation review covers README, configuration, adapter reference,
 
 ## Sessionpipe: the real program in a scratch home
 
-Six tests run the observed path against a real sessionpipe program instead of
+Fourteen tests run the observed path against a real sessionpipe program instead of
 fixture files and a stand-in command. They are skipped unless
 `LOOPTENDER_SESSIONPIPE_PROGRAM` names a sessionpipe program:
 
 ```sh
 LOOPTENDER_SESSIONPIPE_PROGRAM="$(command -v sessionpipe)" \
   go test ./internal/adapter/sessionpipe ./cmd/looptender \
-  -run '^(TestRealProgram|TestDoctorRead.*TheRealSessionpipeProgram$)' -count=1 -v
+  -run '^(TestRealProgram|TestDoctorRead.*TheReal(SessionpipeProgram|TierOneSink)$)' -count=1 -v
 ```
 
 The [helper](../internal/testsessionpipe/testsessionpipe.go) gives the program a
@@ -2092,8 +2227,9 @@ scratch directory, file secrets, no update check, and a `PATH` that holds only
 Node and the system folders, so it finds no agent program. It runs
 `sessionpipe install --claude-code` and `sessionpipe sink add file:… --tier 0`
 there, then pipes fictional Claude Code hook payloads to the program's own hook
-for one fictional session. It installs no service, pairs nothing, has no
-receiver, and starts no agent; two tests give it a [stand-in agent program](#a-wake-delivered-to-a-stand-in-agent) of the repository's own. Only where
+for one fictional session, and in one test for a second one whose hooks run
+with `SESSIONPIPE_ASKED_BY` naming the first. It installs no service, pairs nothing, has no
+receiver, and starts no agent; some tests give it a [stand-in agent program](#a-wake-delivered-to-a-stand-in-agent) of the repository's own. Only where
 `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` is also set does it run sessionpipe's
 control service, as a child process of the test (`control run`) in that
 scratch home, stopped by its process when the test ends ([below](#doctor-against-each-state-the-real-program-can-be-put-in)). The person's own sessionpipe configuration is
@@ -2105,11 +2241,18 @@ never read or written. Node must be on `PATH`.
 | [`TestRealProgramReadsEachHarnessItsFixturesCover`](../internal/adapter/sessionpipe/real_program_harness_test.go) | Writes the tier-0 file for one fictional session of each of nine more harnesses, from hook payloads in each harness's own shape | The reader reports each state in turn, per harness ([table below](#harness-payloads-and-where-their-shapes-come-from)); its record keeps no folder, model, machine or prompt word |
 | [`TestRealProgramRefusesAWakeWithNoService`](../internal/adapter/sessionpipe/real_program_test.go) | Answers `ask <harness>:<id> --quiet --json --text -` with no background service | The wake is recorded as refused with code `no_daemon`, and the next wake is held |
 | [`TestRealProgramDeliversAWakeToAStandInAgent`](../internal/adapter/sessionpipe/real_program_test.go) | Answers the same command with its control service running, for a session of a [stand-in agent program](#a-wake-delivered-to-a-stand-in-agent) | A session written to a moment ago: refused with code `harness`, no turn started, the next wake held. The same session once idle: the stand-in runs one turn that starts with the wake text, the wake is recorded as answered, and the next wake is not held |
+| [`TestRealProgramHoldsASecondWakeWhileTheFirstIsAnswered`](../internal/adapter/sessionpipe/real_program_test.go) | Delivers a wake to the stand-in agent, which is kept answering | While the first wake is answered its record says delivering and a second wake is not started, so the stand-in gets one turn; once it answers, the record says answered and nothing is pending ([below](#a-second-wake-while-the-first-is-answered)) |
+| [`TestACheckWakesAnIdleSessionThroughTheRealSessionpipeProgram`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers the wake one `tick` of a waking loop sends, to the stand-in agent | The whole path from a check to the agent ([below](#a-check-that-wakes-a-session-end-to-end)) |
+| [`TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers that wake to a stand-in agent that fires the session's own hooks, and writes their events | Working during the turn, then gone and held ([below](#a-woken-turn-that-fires-the-sessions-own-hooks)) |
+| [`TestRealProgramAskedSessionCountsAsChildWork`](../internal/adapter/sessionpipe/real_program_test.go) | Writes `delegated_by` on every tier-0 event of a second session whose hooks run with `SESSIONPIPE_ASKED_BY` naming the observed one: a start, a prompt, a permission notification, a stop, a second prompt and a session end | With [`children: observed`](sessionpipe.md#observed-children) the reader counts 0, 1, 1, 0, 1, then 0 working children while the observed session stays idle; a reader without the key counts none from the same file; the record keeps neither session id as written |
+| [`TestRealProgramSessionThatEndsAndStartsAgain`](../cmd/looptender/doctor_sessionpipe_session_program_test.go) | Writes a start, an end, a start with source `resume` under the same id, then a prompt | The loop holds at the end and reads on after a person's `resume`; doctor says what the session reads at each step ([below](#a-session-that-ends-and-starts-again)) |
 | [`TestDoctorReadsTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `--version`, `status --json`, `ask status` and `pool --json` | Doctor's version, hooks, sink, pool and send steps read them; the events file step changes once the first event is written; the program's version is the newest one the [tested-versions record](../internal/adapter/capability/tested_versions.go) names |
 | [`TestRealProgramAnswersAWakeFromACopy`](../internal/adapter/sessionpipe/real_program_test.go) | Answers the same command with its control service running, for a Claude Code session of the [stand-in agent program](#a-wake-answered-by-a-copy) | Nothing holds the session: the stand-in resumes it in place and the wake is recorded as answered. A live process holds it: sessionpipe runs the stand-in with `--fork-session`, its result names the copy, the wake is recorded as answered by a copy with no ID or text kept, the next wake is held with no time limit until a release, and nothing is sent to the copy |
+| [`TestRealProgramTierOneFileGivesTheLimitAndNothingElse`](../internal/adapter/sessionpipe/real_program_test.go) | With a second sink at tier 1 on a file created private: writes both files for a turn with a tool call and a permission notification that ends well, a status-line usage reading with the five-hour window spent, a turn that fails with `rate_limit`, and a turn that fails with `server_error` | The reader reports idle, then an idle usage limit with the reading's reset time, then an errored turn of class rate_limit with that reset, then class unknown with no reset. The tier-1 file holds the tool name, the permission words and the folder; neither record keeps them, and the state folder holds only the two records |
+| [`TestDoctorReadsTheRealTierOneSink`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `status --json` with both sinks, then appends to the limits file | Doctor's sink step still reads the tier-0 sink, its limits sink step reads the tier-1 one, and off Windows the limits file is private before and after the program writes to it |
 | [`TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `ask status` and `pool --json` in each state it can be put in without an account | Doctor's send and pool steps name each state ([table below](#doctor-against-each-state-the-real-program-can-be-put-in)) |
 
-A seventh test needs no program:
+A fourteenth test needs no program:
 [`TestSessionpipeProgramPinIsTheNewestInspectedVersion`](../internal/adapter/capability/tested_versions_test.go)
 requires the [lockfile](../internal/testsessionpipe/program/package-lock.json)
 to pin exactly the newest inspected version on record, with an integrity hash
@@ -2117,17 +2260,45 @@ and no other package.
 
 The [Sessionpipe program workflow](../.github/workflows/sessionpipe-program.yml)
 installs that pinned version from the lockfile with `npm ci --ignore-scripts`
-and runs the eight tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
+and runs the fourteen tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
 request or a push to `main` that changes the adapter, doctor's Sessionpipe
 checks, the tested-versions record, the helper or the workflow, and by hand. It
-is not a required check. A job fails unless all eight tests pass by name, so a
-skipped test cannot pass it. Each run also carries three controls that must fail:
+is not a required check. A job fails unless all fourteen tests pass by name, so a
+skipped test cannot pass it. Each run also carries four controls that must fail:
 
 | Control | Why it must fail |
 | --- | --- |
 | No program named, with `LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED` set | A run that lost its program would otherwise skip every test |
-| A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service, and the delivered-wake test and the copy test would be skipped |
-| The real program's sink added at tier 1 (`LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER=1`, a switch only the helper reads) | The reader must refuse a file above tier 0 from the real program, and doctor must report the sink's tier |
+| A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service, and the three delivered-wake tests and the copy test would be skipped |
+| The real program's sink added at tier 1 (`LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER=1`, a switch only the helper reads) | The reader must refuse a file above tier 0 from the real program, and doctor must report the sink's tier. This still holds with limits on: tier 1 is read only from the separate limits file |
+| The real program's limits sink added at tier 2 (`LOOPTENDER_SESSIONPIPE_PROGRAM_LIMITS_TIER=2`) | The limits reader must refuse a file above tier 1 from the real program, so no class is read, and doctor must report that sink's tier |
+
+### A session that ends and starts again
+
+[`TestRealProgramSessionThatEndsAndStartsAgain`](../cmd/looptender/doctor_sessionpipe_session_program_test.go)
+runs `enable`, `tick`, `status`, `doctor` and `resume` on an observed loop
+while the real program's hook writes one fictional session's events: a start,
+an end, a start with source `resume` under the same id, then a prompt. The
+workflow above runs it with the other real-program tests and requires it to
+pass by name.
+
+| Step | What is checked |
+| --- | --- |
+| Session started | The check reads idle; doctor's `session` check is ok, "reads between turns now" |
+| Session ended | Doctor warns that the next check holds the loop; the check holds it for a person |
+| Session started again, loop still held | The check reads nothing ("not observed") and `status` still says awaiting user; doctor warns that the session reads between turns while the loop is held |
+| A person's `resume`, then a prompt | The checks read idle, then working; doctor's `session` check is ok |
+| Every doctor run | The reader's record is the same bytes before and after |
+
+**Local run, 2026-12-30.** Passed on macOS arm64 against the sessionpipe 0.22.1
+npm package. Two controls were run by hand and failed as they should: with the
+doctor check not called, the test failed at the first `session` check; with the
+read keeping its place, it failed with "doctor changed the reader's record".
+
+**Not covered.** A real agent ending and continuing a session: the hook
+payloads are fictional. Whether each harness keeps the same session id when a
+session is opened again is the harness's behaviour and is not tested here. The
+hold is not lifted automatically.
 
 **To move to a newer sessionpipe:** change the version in
 [`package.json`](../internal/testsessionpipe/program/package.json), run
@@ -2135,10 +2306,19 @@ skipped test cannot pass it. Each run also carries three controls that must fail
 tests against that version, and add it to `Inspected` in the tested-versions
 record. The record is not changed on a version the tests did not pass against.
 
+**In a Linux arm64 machine, 2026-12-30.** The three tests that existed then passed inside a
+smolvm machine against sessionpipe 0.22.1 installed there with
+`npm ci --ignore-scripts`; the run and what else was tried there are in
+[Run Looptender inside a smolvm machine](smolvm-inside.md#sessionpipe).
+
 **Local run, 2026-12-30.** On macOS arm64 all three tests passed against the
 sessionpipe 0.22.1 npm package. Two controls were run by hand: with the reader's
 `turn.ended` case renamed, the state test failed at "between turns"; with the
-sink at tier 1, the state test and the doctor test failed. The harness test was
+sink at tier 1, the state test and the doctor test failed. The two tier-1
+tests passed the same day against the same package; with the limits sink at
+tier 2 both failed, the reader's with "above tier 1" and doctor's with "sends
+tier 2".
+The harness test was
 added the same day and passed for all nine harnesses on macOS arm64; without
 the id change it failed at the `devin` case's permission request.
 
@@ -2222,9 +2402,9 @@ prompt does not start with it), `harness` taken out of the known codes (the
 refusal is recorded as `other`), and the service variable missing where the
 program is required.
 
-Not covered: any harness but Codex and Claude Code as the stand-in,
-sessionpipe's waiter and Stop deliveries, a second wake sent while a turn
-runs, and anything a real agent does with the text.
+Not covered: any harness but Codex and, for [a copy](#a-wake-answered-by-a-copy),
+Claude Code as the stand-in, sessionpipe's waiter and Stop deliveries, and
+anything a real agent does with the text.
 
 <a id="a-wake-answered-by-a-copy"></a>
 
@@ -2269,6 +2449,78 @@ Not covered: a real Claude Code, which was not run, so that a real
 sessionpipe's source; how a copy's events appear in the tier-0 file; the
 note sessionpipe gives the session at its next prompt; and the copy limit.
 
+<a id="a-second-wake-while-the-first-is-answered"></a>
+
+### A second wake while the first is answered
+
+`TestRealProgramHoldsASecondWakeWhileTheFirstIsAnswered` keeps the stand-in
+agent answering (a file beside it holds its turn open) and sends a second wake
+through the adapter. Looptender does not run sessionpipe for it: the first
+wake's command is still running, so the send ends as not started ("the
+previous wake is still being delivered or answered"). The stand-in received
+one turn. When the hold is released, the first wake's record turns to
+answered and nothing is pending.
+
+**Why the guard is Looptender's.** Sessionpipe 0.22.1 does not refuse a second
+`ask` for a session whose turn it is running: it waits and runs the second
+after the first. Seen by hand against the same setup, with the second `ask`
+run directly: it printed nothing for six seconds, was ended, and the stand-in
+still got a second turn once the first was released. Without Looptender's
+guard, a check during a long answer would queue another wake behind it.
+
+Mutation that fails it: the pending check taken out of the adapter's send (the
+second wake reaches sessionpipe and the stand-in runs two turns).
+
+<a id="a-check-that-wakes-a-session-end-to-end"></a>
+
+### A check that wakes a session, end to end
+
+`TestACheckWakesAnIdleSessionThroughTheRealSessionpipeProgram` runs the command itself, not
+the adapter alone: a loop configured with `adapter: sessionpipe`,
+`send: wake_only`, a `prompt` and `max_sends`, enabled, then `tick`. The real
+program wrote the session's tier-0 file from a fictional Codex hook payload,
+and its control service delivers to the stand-in agent.
+
+| Step | What is checked |
+| --- | --- |
+| One `tick`, the session idle | The stand-in runs one turn for the session, and its prompt carries the loop's task |
+| `status` while the stand-in still answers | A `wake:` line that says since when |
+| A second `tick` meanwhile | Nothing more reaches the stand-in |
+| The stand-in answers | The `wake:` line goes, and `last send attempt:` names a time |
+
+Mutations that fail it: `status` printing no `wake:` line, and the service
+variable missing where the program is required.
+
+Not covered: a daemon instead of `tick`, and idle spacing between wakes. In
+this test the stand-in fires no hooks, so the tier-0 file still reads idle;
+the [next test](#a-woken-turn-that-fires-the-sessions-own-hooks) covers the
+session's own events during the woken turn.
+
+<a id="a-woken-turn-that-fires-the-sessions-own-hooks"></a>
+
+### A woken turn that fires the session's own hooks
+
+`TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded` is the same loop, with
+the stand-in agent told to run sessionpipe's own hook program during its turn,
+in the order sessionpipe's recorded `codex exec` payloads have: `SessionStart`
+with source `resume`, `UserPromptSubmit`, then, once it answers, `Stop` and
+`SessionEnd`. The real program writes each to the tier-0 file.
+
+| Step | What is checked |
+| --- | --- |
+| One `tick`, the session idle | The check wakes it; the stand-in runs one turn |
+| A `tick` while the stand-in answers | The check reads working and sends nothing |
+| The stand-in answers and its session ends | The next `tick` holds the loop for a person, "target gone", and sends nothing |
+| A person's `resume`, the session not started again | The next `tick` holds the loop again; the stand-in has still run one turn |
+
+So a session whose woken turn ends the session takes one wake. The hook
+payloads are fictional and the order is taken from recordings of `codex exec`,
+not of `codex exec resume`; one real Codex turn woken through sessionpipe
+would confirm it, and none was run.
+
+Mutation that fails it: the stand-in told to fire no hooks (no second
+`session.started` is written).
+
 <a id="doctor-against-each-state-the-real-program-can-be-put-in"></a>
 
 ### Doctor against each state the real program can be put in
@@ -2303,11 +2555,23 @@ Not reachable without an account or a sandbox, so still covered by fixture
 pages only: a pool with ready, limited or failing accounts, and a service that
 cannot be reached through a sandbox.
 
-**Not covered.** A delivered wake, which needs a provider turn. A refusal other
+**Local run, 2026-12-30, observed children.** On macOS arm64 the three
+`TestRealProgram` tests passed against the sessionpipe 0.22.1 npm package. Two
+controls were run by hand: with the reader's call that applies another
+session's event removed, and with the `delegated_by` comparison removed, the
+child test failed at "it works" with 0 working children.
+
+**Not covered.** A child named by `parent_id`: at 0.22.1 the program takes a
+parent from the harness's own session store (Antigravity's, OpenCode's) and not
+from the hook payload, and the helper stands in for no such store, so that
+shape is tested only [from upstream's conformance fixture](sessionpipe.md#observed-children).
+A session that sessionpipe's service itself started for an ask: the variable is
+set by the test. A delivered wake, which needs a provider turn. A refusal other
 than `no_daemon`. Sessionpipe installed as a service, a pool with accounts
 and a receiver. The payloads are fictional and written for the test from the
 shapes above: a real harness may send fields or orders they lack, and no
-harness itself was run. Doctor is checked with Claude Code's hooks only. macOS
+harness itself was run. Doctor and the child test are checked with Claude
+Code's hooks only. macOS
 is not in the workflow. This is not sessionpipe conformance certification.
 
 ## Sessionpipe observed sessions: first live run (2026-11-24)
@@ -2463,6 +2727,14 @@ intermediate; this is not power-loss/filesystem hardware testing.
 - **A BB thread's request.** This build writes a version 2 completion or hold request. v0.6.0 reads version 1 only: its check refuses and removes the file, neither completes nor holds the loop, and wakes it. v0.5.0 does not read the file and leaves it.
 
 The first three parts fail with v0.5.0, which refuses or drops this state ([what it does](release-verification.md#v050-to-main-upgrade-and-rollback)). When a later build raises one of these formats, the part fails: pin what v0.6.0 then does, and say in the release notes what going back needs.
+
+`TestPreviousReleaseAndThisBuildHandOver` runs in the same job, with a stand-in `bb`, no service, and an executable of this build beside v0.6.0 behind a link that the test moves, as an install does:
+
+- **Upgrade.** A v0.6.0 daemon with a loop held for a person moves to this build in the same process. The hold and its note are kept and nothing is sent.
+- **No move back by itself.** A daemon on this build, with an account hold in place, refuses v0.6.0 because its state format is lower. After `resume` the loop is held again, nothing is sent and `account-holds.json` is unchanged. With the format still at 12 the daemon adopts v0.6.0 and this part fails.
+- **Going back from a copy.** With the state and accounts directories copied under v0.6.0, a check and a `resume` on this build, and the copy restored, v0.6.0 supervises the loop with its hold and note and sends nothing.
+
+To run it on a Mac, set `ROLLBACK_RELEASE_BINARY` to a read-only copy of the published v0.6.0 executable for that Mac; the test builds this checkout itself.
 
 This test replaced the old-reader fixtures (`TestFrozen*`, run with `FROZEN_CONTROL_READER` against v0.2.0 and source f35a0a94). Those builds predate the freeze, a rollback can no longer reach them, and the fixtures never had a valid isolated run, so they and their harness were removed.
 

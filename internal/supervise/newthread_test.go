@@ -2,8 +2,11 @@ package supervise
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -44,14 +47,64 @@ type fakeThreads struct {
 	ignoredMoves  map[string]bool
 	failMoves     map[string]bool
 	onMove        func(child string)
+	onQuiet       func(child string)
+	quietErr      error
+	onNotices     func(child string)
+	noticesErr    error
+	noticeCalls   []string
 }
 
-func (f *fakeThreads) ContinuationTitle(_ context.Context, source, fallback string) string {
-	f.nameCalls = append(f.nameCalls, source)
-	if f.taskTitle != "" {
-		return "From “" + f.taskTitle + "” · " + fallback
+func (f *fakeThreads) child(id string) *bb.ListedChild {
+	for p := range f.children {
+		for i := range f.children[p] {
+			if f.children[p][i].ID == id {
+				return &f.children[p][i]
+			}
+		}
 	}
-	return fallback
+	return nil
+}
+
+func (f *fakeThreads) SetParentQuietly(ctx context.Context, child, parent string) error {
+	f.noticeCalls = append(f.noticeCalls, "off "+child)
+	if f.quietErr != nil {
+		return f.quietErr
+	}
+	if err := f.SetParent(ctx, child, parent); err != nil {
+		return err
+	}
+	f.child(child).Notices = "off"
+	if f.onQuiet != nil {
+		f.onQuiet(child)
+	}
+	return nil
+}
+
+func (f *fakeThreads) SetNotices(_ context.Context, child, value string) error {
+	f.noticeCalls = append(f.noticeCalls, value+" "+child)
+	if f.onNotices != nil {
+		f.onNotices(child)
+	}
+	if f.noticesErr != nil {
+		return f.noticesErr
+	}
+	f.child(child).Notices = value
+	return nil
+}
+
+func (f *fakeThreads) ReadChild(_ context.Context, child string) (bb.ListedChild, bool, error) {
+	if f.childListErr != nil {
+		return bb.ListedChild{}, false, f.childListErr
+	}
+	if c := f.child(child); c != nil {
+		return *c, false, nil
+	}
+	return bb.ListedChild{}, true, nil
+}
+
+func (f *fakeThreads) SourceTitle(_ context.Context, source string) string {
+	f.nameCalls = append(f.nameCalls, source)
+	return f.taskTitle
 }
 
 func (f *fakeThreads) ListChildren(_ context.Context, parent string) ([]bb.ListedChild, error) {
@@ -175,7 +228,7 @@ func TestHandoffToANewThreadCreatesItOnce(t *testing.T) {
 	}
 	r := f.spawned[0]
 	if r.Project != "proj_example" || r.Environment != "env_example" || r.Provider != "claude-code" || r.Model != "example-model" || r.Reasoning != "high" || r.Permission != "accept-edits" ||
-		!strings.HasPrefix(r.Title, "keepgoing: example-loop (continued, ") || !strings.HasSuffix(r.Title, ")") {
+		!strings.HasPrefix(r.Title, "example-loop · continued ") {
 		t.Fatalf("request %+v", r)
 	}
 	if !strings.Contains(r.Prompt, `You are taking over the "example-loop" loop`) || !strings.Contains(r.Prompt, "Continue from @thread:thr_primary.") || !strings.Contains(r.Prompt, "keep going") ||
@@ -383,7 +436,10 @@ func TestNewThreadCap(t *testing.T) {
 	t.Run("no other fallback: a person is asked", func(t *testing.T) {
 		w, p, f := newThreadWorld(t)
 		w.cfg.Loop.Limits.MaxNewThreads = 1
-		delete(w.probeOK, "codex-main")
+		for i := range w.cfg.FallbackSet.Candidates {
+			c := &w.cfg.FallbackSet.Candidates[i]
+			c.Disabled = c.Disabled || c.ID == "codex-main"
+		}
 		w.cfg.FallbackSet.Redundancy.MinHealthy = 1
 		state.Save(w.dir, state.File{NewThreadsCreated: 1})
 		res := mustThreadTick(t, w, f, t0)
@@ -724,7 +780,7 @@ func TestUsefulContinuationTitleSurvivesUncertainCreation(t *testing.T) {
 		t.Fatalf("intent missing: %v", err)
 	}
 	title := st.NewThreadIntent.Title
-	if !strings.HasPrefix(title, "From “Repair the example index” · keepgoing: example-loop (continued, ") || title != f.spawned[0].Title {
+	if !strings.HasPrefix(title, "Repair the example index · continued ") || title != f.spawned[0].Title {
 		t.Fatalf("intent/spawn mismatch %q %+v", title, f.spawned)
 	}
 	f.crash, f.taskTitle = false, "Renamed source"
@@ -773,7 +829,46 @@ func TestANewThreadHandoffKeepsTheLoopIDAndNamesNoProvider(t *testing.T) {
 		t.Fatalf("the loop's own state folder does not hold the handoff: %v", err)
 	}
 	title := f.spawned[0].Title
-	if !strings.HasPrefix(title, "keepgoing: "+name+" (continued, ") || strings.Contains(strings.ToLower(title), "claude") || strings.Contains(title, "example-model") {
+	if !strings.HasPrefix(title, name+" · continued ") || strings.Contains(strings.ToLower(title), "claude") || strings.Contains(title, "example-model") {
 		t.Fatalf("title %q", title)
+	}
+}
+
+func TestAHandoffNamesTheNewThreadAfterTheLoopAndItsNewProvider(t *testing.T) {
+	for _, tc := range []struct {
+		name, set, source, taskTitle, want string
+		reads                              int
+	}{
+		{"a coordinator's set name", "Example Notes · Coordinator 2 (Codex)", state.DisplayNameSet, "Unrelated title", "Example Notes · Coordinator 2 (Claude Code) · continued ", 0},
+		{"an inherited name", "Example Notes · Coordinator (Codex)", state.DisplayNameInherited, "Unrelated title", "Example Notes · Coordinator (Claude Code) · continued ", 0},
+		{"a name of older provenance", "Example Notes · index", "legacy_unknown", "Unrelated title", "Example Notes · index · continued ", 0},
+		{"another loop's set name", "Example Notes · index (Codex)", state.DisplayNameSet, "", "Example Notes · index · continued ", 0},
+		{"a coordinator named by its thread", "", "", "Example Notes · Coordinator (Codex)", "Example Notes · Coordinator (Claude Code) · continued ", 1},
+		{"no name anywhere", "", "", "", "example-loop · continued ", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, _, f := newThreadWorld(t)
+			f.taskTitle = tc.taskTitle
+			if tc.set != "" {
+				b, err := json.Marshal(state.DisplayName{Version: 1, Name: tc.set, Source: tc.source, At: t0})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(w.dir, state.DisplayNameName), b, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			res := mustThreadTick(t, w, f, t0)
+			if res.Action != "handoff" || len(f.spawned) != 1 || f.spawned[0].Provider != "claude-code" {
+				t.Fatalf("%+v spawned=%+v", res, f.spawned)
+			}
+			title := f.spawned[0].Title
+			if token, ok := strings.CutPrefix(title, tc.want); !ok || len(token) != 8 {
+				t.Fatalf("title %q, want %q and a token", title, tc.want)
+			}
+			if len(f.nameCalls) != tc.reads {
+				t.Fatalf("title reads %v", f.nameCalls)
+			}
+		})
 	}
 }

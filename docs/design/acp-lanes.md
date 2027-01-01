@@ -100,6 +100,8 @@ Read from main at `7530f70e`. Every claim below names its file.
 | `auth/status`, `auth/status_update` | On main; first release not pinned | On main; first release not pinned |
 | Initial `configOptions` on `session/new`, `resume`, `fork` | Accepted; values are not reliably kept across resume | Same |
 
+These are the npm packages `@agentclientprotocol/claude-agent-acp` and `@agentclientprotocol/codex-acp`, from the repositories agentclientprotocol/claude-agent-acp and agentclientprotocol/codex-acp; each reports its package name and version as `agentInfo` in `initialize` (read from the v0.117.1 and v2.14.0 tags on 2026-12-30, no agent run). The archived zed-industries/codex-acp, last released as 0.16.0, is a different program and is below the floor.
+
 Consumer caveats, from the ACP project's capability record:
 
 - **Schedule from `resetsAt`.** Do not wait for a `quota/status_update`: a
@@ -225,7 +227,7 @@ agent advertises `quota`:
 - **Structured signals only:** error codes, `stopReason`, `data.resetsAt`,
   the quota snapshot's typed fields, and capabilities. The event log is
   written for a person and is never read to decide anything.
-- **Unknown never triggers failover.** An unparseable reset, a missing
+- **Unknown never triggers failover by itself.** An unparseable reset, a missing
   `data`, an unknown code or an unadvertised `quota/status_update` is
   `unknown`, or fails the turn closed. Any other notification the runner does
   not handle is ignored and decides nothing.
