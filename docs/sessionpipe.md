@@ -417,7 +417,10 @@ loop:
   - While held, every check records "last wake refused: <code>, next attempt
     after <time> or the session's next turn", and nothing is run. `status`
     prints it on its `wake:` line (`sessionpipeWake.held` in JSON), and
-    doctor's `wake` check warns with what to change.
+    doctor's `wake` check warns with what to change. From v0.7.0 that step is
+    chosen by the refusal's code, and `status` (as its next step) and Studio
+    give the same one; for example `folder` says to allow the session's folder
+    with `sessionpipe control folders add`. Looptender runs none of these.
   - A failed attempt, or one of unknown outcome, counts against
     `loop.limits.max_sends` like any send. A refused one does not: the send
     is reserved before sessionpipe runs and given back when sessionpipe
