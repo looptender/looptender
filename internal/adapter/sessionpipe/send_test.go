@@ -53,7 +53,15 @@ func fakeSessionpipe(mode string) int {
 		fmt.Fprintln(os.Stderr, "sessionpipe ask: no control daemon is answering on this machine. The person runs `sessionpipe ask on` once at its terminal.")
 		return 1
 	case mode == "slow-nodaemon":
-		time.Sleep(150 * time.Millisecond)
+		release := os.Getenv("FAKE_SESSIONPIPE_LOG") + ".release"
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			if _, err := os.Stat(release); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				return 1
+			}
+		}
 		fmt.Fprintln(os.Stderr, "sessionpipe ask: no control daemon is answering on this machine. The person runs `sessionpipe ask on` once at its terminal.")
 		return 1
 	case mode == "chatty":
@@ -328,8 +336,13 @@ func TestSendContextCancelledStillRecordsOutcome(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 	}()
-	if err := w.a.Send(ctx, "Carry on", adapter.ModeAuto); err != nil {
-		t.Fatalf("cancelled Send returned error: %v", err)
+	err := w.a.Send(ctx, "Carry on", adapter.ModeAuto)
+	cancelled := ctx.Err()
+	if releaseErr := os.WriteFile(w.log+".release", nil, 0o600); releaseErr != nil {
+		t.Fatal(releaseErr)
+	}
+	if err != nil || !errors.Is(cancelled, context.Canceled) {
+		t.Fatalf("Send returned %v with context %v, want a cancelled context and no send error", err, cancelled)
 	}
 	rec := w.outcome(t)
 	if rec.Outcome != "refused" || rec.Code != "no_daemon" {
