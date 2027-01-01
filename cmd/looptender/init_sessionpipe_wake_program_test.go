@@ -15,6 +15,7 @@ import (
 )
 
 func TestAWakeSetupIsRefusedByTheRealSessionpipeProgramUntilBothStepsAreDone(t *testing.T) {
+	onTerminal(t, true)
 	standIn := testsessionpipe.BuildStandIn(t)
 	lab := testsessionpipe.StartFor(t, testsessionpipe.StandInHarness, testsessionpipe.SessionID)
 	if !lab.ServiceAllowed() {

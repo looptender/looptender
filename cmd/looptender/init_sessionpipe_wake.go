@@ -69,6 +69,11 @@ func wakeText(o initOptions) ([]byte, string, error) {
 
 func composedWake(loop config.Loop, text []byte) (string, error) {
 	loop.PromptFile, loop.Prompt = "", strings.TrimSpace(string(text))
+	for line := range strings.SplitSeq(loop.Prompt, "\n") {
+		if strings.HasPrefix(line, "[looptender:away id=") {
+			return "", errors.New("a line beginning with [looptender:away id= is reserved for the away notice")
+		}
+	}
 	m, err := prompt.ComposeWakeOnChange(loop, prompt.WakeFacts{}, nil)
 	if err != nil {
 		return "", err

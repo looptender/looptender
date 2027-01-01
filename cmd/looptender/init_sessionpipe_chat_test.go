@@ -35,10 +35,18 @@ func chatTerminal(t *testing.T, terminal bool) {
 
 func runObservedInit(t *testing.T, input string, lookPath func(string) (string, error), args ...string) (code int, dir, stdout, stderr string) {
 	t.Helper()
+	var answers []io.Reader
+	for line := range strings.SplitAfterSeq(input, "\n") {
+		answers = append(answers, strings.NewReader(line))
+	}
+	return runObservedReader(t, io.MultiReader(answers...), lookPath, args...)
+}
+func runObservedReader(t *testing.T, input io.Reader, lookPath func(string) (string, error), args ...string) (code int, dir, stdout, stderr string) {
+	t.Helper()
 	dir = filepath.Join(t.TempDir(), "setup")
 	var out, errOut bytes.Buffer
 	e := env{ctx: context.Background(), stdout: &out, stderr: &errOut}
-	code = setupLoop(e, append([]string{"--agent", "sessionpipe", "--directory", dir}, args...), strings.NewReader(input), lookPath)
+	code = setupLoop(e, append([]string{"--agent", "sessionpipe", "--directory", dir}, args...), input, lookPath)
 	return code, dir, out.String(), errOut.String()
 }
 
@@ -168,7 +176,7 @@ func TestInitInAChatShellSplitsTheNextSteps(t *testing.T) {
 	if !ok || !ok2 {
 		t.Fatalf("the steps are not split:\n%s", out)
 	}
-	personOnly := []string{"sessionpipe sink add "}
+	personOnly := []string{sinkManual, sinkList, "sessionpipe sink add "}
 	if runtime.GOOS == "windows" {
 		personOnly = append(personOnly, " start --background -c ")
 	} else {

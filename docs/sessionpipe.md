@@ -99,8 +99,11 @@ From v0.7.0 steps 1 and 2 are one command when it runs
    listing runs no sessionpipe command.
 3. **Add the sink.** From v0.7.0, setup at a terminal shows the one
    `sessionpipe sink add file:… --tier 0 --name looptender` command and
-   [runs it if you type `yes`](#letting-setup-add-the-sink). Otherwise run that
-   line yourself, exactly as printed, once, at the computer's own terminal.
+   [runs it if you type `yes`](#letting-setup-add-the-sink). For manual setup, run
+   `sessionpipe sink list` first. Reuse a suitable active tier-0 sink if you
+   can. Only add a sink after checking that its name is unused, no sink
+   targets that file and the destination is private. Do not proceed if the
+   list is unavailable.
    sessionpipe may first write what its outbox already holds; looptender reads
    a backlog over several checks.
 4. **Check it.** Run the `doctor -c …` command init printed. Its checks go in
@@ -128,7 +131,9 @@ To also have Looptender wake the session when it is idle, set the loop up with
 ### Letting setup add the sink (from v0.7.0)
 
 `sessionpipe sink add` changes sessionpipe's configuration, which is yours.
-Setup runs it only after it has shown you the command and you have typed `yes`.
+Setup asks separately after showing the command. Type `yes` then. It discards
+earlier input, including a second answer pasted with the wake confirmation.
+This needs a macOS or Linux terminal that can discard and report queued input.
 
 - **What the file holds.** sessionpipe writes the activity of **every** agent
   session on this computer to it, not only the one you chose: states and times,
@@ -139,24 +144,31 @@ Setup runs it only after it has shown you the command and you have typed `yes`.
   write less: a sink has no filter for one session or for fields. Do not add
   `--pii` to this sink: it can blank part of a session's id, and the loop then
   never finds its session.
-- **Who can read it.** The file stays on this computer. Setup offers to run the
-  command only where your account alone can read the file: the default place is
-  such a folder. On Windows it cannot tell, and says so.
+- **Who can read it.** The file stays on this computer. On macOS and Linux setup
+  checks that you own the folder and its mode excludes other accounts. An
+  existing file must be a regular file you own, with one link and no group
+  or other write access. Check access lists yourself and recheck access
+  after changes. The events file must be separate from the configuration
+  and wake text. Windows access lists are left for you to check.
 - **What it changes.** One entry named `looptender` in sessionpipe's
   configuration. Setup turns on nothing else there: `sessionpipe ask on` and
   `sessionpipe control folders add` stay yours to run.
 - **To undo it:** `sessionpipe sink remove looptender`, then delete the file.
 - **When setup does not offer it.** Without a terminal, with
   `--non-interactive`, `--json` or `--dry-run`, in a BB thread or a supervised
-  session, and in the shell of a Claude Code or Codex chat. The command is then
-  printed for you (`--dry-run` prints none). These checks are cooperative, not
+  session, and in the shell of a Claude Code or Codex chat. The manual steps start with a sink
+  listing. In JSON, `sinkCommand` and the first entry in `next` give
+  `sessionpipe sink list`. Read `limitations` for the conditions on adding one.
+  A terminal that cannot discard earlier input also leaves this step to you. These checks are cooperative, not
   proof that a person is there.
 - **A sink that is already there.** sessionpipe replaces a sink of the same
   name without asking, so setup first reads its list of sinks. If one named
   `looptender` writes another file, setup changes nothing and says what to do:
   that file can serve this loop too. If a sink already writes this loop's file
-  at tier 0, nothing needs adding. After you type `yes`, setup checks the
-  list and file access again before adding the sink. Only one Looptender
+  at tier 0 and is active with no conflict, nothing needs adding.
+  A paused sink or a higher tier on the same file blocks the add. After you
+  type `yes`, setup checks the list, file access and identity of the file
+  and folder again before adding the sink. Only one Looptender
   setup on this account can add a sink at a time. Other programs can still
   change Sessionpipe settings during setup.
 - **The result.** Setup runs the command once, with a time limit, no shell and
@@ -308,8 +320,10 @@ while ($true) {
 ### Set up an observed session by hand
 
 Requires sessionpipe 0.18.0 or later with its hooks installed for the agent
-(`sessionpipe install`). Add a tier-0 file sink once, at the computer's own
-terminal, with an absolute path in a folder only you can read:
+(`sessionpipe install`). First run `sessionpipe sink list`. Reuse an active
+tier-0 sink if possible. Only when the name and destination are both unused,
+add a tier-0 file sink once at this computer's terminal. Use an absolute path
+in a folder only you can read.
 
 ```sh
 sessionpipe sink add file:/home/example/.local/state/looptender-sessionpipe/events.jsonl --tier 0 --name looptender
@@ -718,7 +732,8 @@ looptender init --agent sessionpipe --session claude-code:<id> \
 ```
 
 Setup asks what it asks for any observed session, then prints a review and
-writes only after you type `yes`. Any other answer, or the end of the input,
+writes only after you type `yes` at a macOS or Linux terminal that can
+discard and report queued input. Piped input, another answer or end of input
 writes nothing. `--dry-run` prints the review and the configuration, asks
 nothing and writes nothing.
 
@@ -726,7 +741,8 @@ nothing and writes nothing.
   the session, the whole text of the wake with its size, when and how often it
   is sent, how many times at most, the command that sends it, what is never
   sent, what you turn on in Sessionpipe, and how to stop it. Hidden characters
-  in the text are shown as escapes.
+  in the text are shown as escapes. Setup rejects task lines starting with
+  `[looptender:away id=`, which is reserved for the away notice.
 - **When a wake is sent.** To a Claude Code chat, only while the chat
   [runs `sessionpipe wait`](#a-claude-code-chat-has-to-be-listening). The review shows the words to type, and setup ends with
   them ([below](#a-wake-in-an-open-chat)).

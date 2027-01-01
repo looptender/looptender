@@ -105,7 +105,7 @@ func TestSetupAddsTheSinkOnceAfterATypedYes(t *testing.T) {
 	}
 	review, after, _ := strings.Cut(out, "Type yes to run it")
 	for _, want := range []string{"\n  " + sessionpipeSinkLine(events) + "\n", events, "sessionpipe sink remove looptender",
-		"every agent session on this computer, not only this one", "title, folder, repository, branch, model, link and account id", "this computer's name", "no conversation text", "only your account can read it", "start of a first prompt"} {
+		"every agent session on this computer, not only this one", "title, folder, repository, branch, model, link and account id", "this computer's name", "no conversation text", "currently restrict access to your account", "start of a first prompt"} {
 		if !strings.Contains(review, want) {
 			t.Errorf("the review lacks %q:\n%s", want, review)
 		}
@@ -170,7 +170,7 @@ func TestSetupRunsNoSessionpipeCommandWhereNoPersonAnswers(t *testing.T) {
 			if all, _ := s.calls(); len(all) != 0 {
 				t.Errorf("ran %q", all)
 			}
-			if name != "dry run" && !strings.Contains(out, "sessionpipe sink add ") {
+			if name != "dry run" && (!strings.Contains(out, sinkManual) || !strings.Contains(out, sinkList) || !strings.Contains(out, "sessionpipe sink add ")) {
 				t.Errorf("the command is not printed:\n%s", out)
 			}
 		})
@@ -250,7 +250,7 @@ func TestSetupReportsASinkItCouldNotConfirmAndNeverRetries(t *testing.T) {
 		s := newStandInSinks(t)
 		s.set("no-list", "")
 		_, _, out := s.setup("yes\n")
-		if _, adds := s.calls(); len(adds) != 0 || strings.Contains(out, "Type yes") {
+		if _, adds := s.calls(); len(adds) != 0 || strings.Contains(out, "Type yes") || strings.Contains(out, "sessionpipe sink add ") {
 			t.Errorf("ran %q:\n%s", adds, out)
 		}
 	})
@@ -263,7 +263,8 @@ func TestSetupOffersTheSinkOnlyForAPrivateFile(t *testing.T) {
 	}{
 		"a private folder":                  {folder: 0o700, offered: true},
 		"an open folder":                    {folder: 0o755},
-		"an open folder, a private file":    {folder: 0o755, file: 0o600, offered: true},
+		"an open folder, a private file":    {folder: 0o755, file: 0o600},
+		"a group writable file":             {folder: 0700, file: 0660},
 		"an open folder, a readable file":   {folder: 0o755, file: 0o644},
 		"a private folder, a readable file": {folder: 0o700, file: 0o644, offered: true},
 	} {
@@ -340,7 +341,7 @@ func (a *sinkReviewAnswer) Read(p []byte) (int, error) {
 }
 
 func TestSetupRechecksSinkBeforeAddingIt(t *testing.T) {
-	for _, name := range []string{"conflict", "listing", "privacy"} {
+	for _, name := range []string{"conflict", "listing", "privacy", "replacement"} {
 		t.Run(name, func(t *testing.T) {
 			s := newStandInSinks(t)
 			dir := t.TempDir()
@@ -349,6 +350,8 @@ func TestSetupRechecksSinkBeforeAddingIt(t *testing.T) {
 			}
 			answer := &sinkReviewAnswer{change: func() error {
 				switch name {
+				case "replacement":
+					return os.WriteFile(filepath.Join(dir, "events"), nil, 0600)
 				case "conflict":
 					return os.WriteFile(filepath.Join(s.dir, "sinks"), []byte(`{"name":"looptender","url":"file:/example/other","tier":0}`), 0o600)
 				case "listing":
@@ -359,7 +362,7 @@ func TestSetupRechecksSinkBeforeAddingIt(t *testing.T) {
 			}}
 			var out strings.Builder
 			e := env{ctx: t.Context(), stdout: &out, stderr: &out}
-			result := offerSink(e, bufio.NewReader(answer), s.find, filepath.Join(dir, "events"), filepath.Join(dir, "example.yaml"))
+			result := offerSink(e, initPrompter{terminal: true, r: bufio.NewReader(answer)}, s.find, filepath.Join(dir, "events"), filepath.Join(dir, "example.yaml"))
 			if answer.err != nil {
 				t.Fatal(answer.err)
 			}
@@ -367,5 +370,51 @@ func TestSetupRechecksSinkBeforeAddingIt(t *testing.T) {
 				t.Fatalf("got %v, adds %q: %s", result, adds, out.String())
 			}
 		})
+	}
+}
+
+func TestSetupRefusesQueuedSinkAnswer(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	events := filepath.Join(dir, "events")
+	s := newStandInSinks(t)
+	code, _, out, errOut := runObservedReader(t, strings.NewReader("yes\nyes\n"), s.find, "--session", spSession, "--name", "orchard", "--events-file", events, "--wake-when-idle", "--task", "Check the orchard", "--max-sends", "3")
+	if _, adds := s.calls(); code != exitOK || !strings.Contains(out, "Type yes to run it") || len(adds) != 0 {
+		t.Fatalf("queued answer: %d %v %s", code, adds, errOut)
+	}
+}
+
+func TestSetupSinkConflictWinsOverReady(t *testing.T) {
+	for _, sinks := range []string{
+		`{"name":"mine","url":"file:EVENTS","tier":0,"paused":true}`,
+		`{"name":"mine","url":"file:EVENTS","tier":0},{"name":"other","url":"file:EVENTS","tier":1}`,
+		`{"name":"other","url":"file:EVENTS","tier":1},{"name":"mine","url":"file:EVENTS","tier":0}`,
+	} {
+		s := newStandInSinks(t)
+		file := filepath.Join(s.dir, "events")
+		s.set("sinks", strings.ReplaceAll(sinks, "EVENTS", file))
+		l, err := readSinks(t.Context(), s.program, file, "example.yaml")
+		if err != nil || l.here || l.conflict == "" {
+			t.Errorf("unsafe sink listing: %+v %v", l, err)
+		}
+	}
+}
+
+func TestSetupSinkRefusesSharedLinks(t *testing.T) {
+	s := newStandInSinks(t)
+	if err := os.Chmod(s.dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(s.dir, "events")
+	if err := os.WriteFile(file, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(file, filepath.Join(t.TempDir(), "second")); err != nil {
+		t.Fatal(err)
+	}
+	if eventsFileIsPrivate(file) {
+		t.Fatal("accepted linked file")
 	}
 }

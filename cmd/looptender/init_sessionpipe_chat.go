@@ -92,7 +92,7 @@ func printChatShellSteps(w io.Writer, sh initShell, cfg *config.Config, cfgPath,
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "For you, in a terminal of your own. The chat's agent must not run these:")
 	fmt.Fprintln(w)
-	printInitStep(w, "1. Once, tell sessionpipe to write the events file (looptender does not run this for you here):", sink)
+	printInitStep(w, "1. "+sinkManual, sinkList, "\nOnly after checking the list and file access:", sink)
 	fmt.Fprintf(w, "%s\n\n", sinkHolds)
 	if serviceInstallCommand(cfgPath) != nil {
 		printInitStep(w, "2. Turn the loop on and keep its checks running, also across restarts:", sh.command(cfgPath, "enable"), sh.command(cfgPath, "service", "install"))

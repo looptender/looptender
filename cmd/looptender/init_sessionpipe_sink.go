@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,11 +15,15 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/sessionpipe"
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
 const (
+	sinkList       = "sessionpipe sink list"
+	sinkManual     = "Check the sink list first. Reuse an active tier-0 sink if possible. Only add a sink if no entry is named looptender, no sink targets this file and the file and its folder are private. A duplicate name replaces the existing sink."
 	sinkName       = "looptender"
 	sinkUndo       = "sessionpipe sink remove " + sinkName
 	sinkHolds      = "That file will hold the activity of every agent session on this computer, not only this one: states and times, and each session's title, folder, repository, branch, model, link and account id, and this computer's name. It holds no conversation text, but a title can be the start of a first prompt. looptender keeps only this session's states and times."
@@ -74,25 +77,28 @@ func readSinks(ctx context.Context, program, eventsFile, cfgPath string) (sinkLi
 		return sinkListing{}, errors.New("no list of sinks")
 	}
 	var l sinkListing
-	again := "If you no longer need it, run " + sinkUndo + " and then the command below."
+	again := "Check all loops using it. Only if none needs it, run " + sinkUndo + " and check the list again before adding a sink."
 	for _, s := range *status.Sinks {
 		switch {
+		case s.writes(eventsFile) && s.paused():
+			return sinkListing{conflict: "A paused sink targets the events file.", fix: "Check sessionpipe sink list and resolve the paused sink before continuing."}, nil
 		case s.writes(eventsFile) && s.tier() == 0:
 			l.here = true
 		case s.writes(eventsFile):
+			l.here = false
 			l.conflict = "A sessionpipe sink already writes this file at tier " + strconv.Itoa(s.tier()) + ", which carries words and paths; looptender reads only tier 0."
-			l.fix = "Remove that sink yourself (sessionpipe sink list names it), delete the file, then run the command below."
+			l.fix = "Choose a separate private events file and check the list again."
 			return l, nil
 		case s.Name == sinkName:
 			l.conflict, l.fix = "sessionpipe already has a sink named "+sinkName+" that writes somewhere else.", again
-			if other, ok := strings.CutPrefix(s.URL, "file:"); ok && filepath.IsAbs(other) && s.tier() == 0 {
+			if other, ok := strings.CutPrefix(s.URL, "file:"); ok && filepath.IsAbs(other) && s.tier() == 0 && !s.paused() {
 				l.conflict = "sessionpipe already has a sink named " + sinkName + ", and it writes another file: " + strconv.Quote(other) + "."
-				l.fix = "That file can serve this loop too: in " + strconv.Quote(cfgPath) + ", set sessionpipe.events_file to " + strconv.Quote(other) + ", and skip the command below. " + again
+				l.fix = "If you verify that the file is private and separate from setup files, you can reuse it. In " + strconv.Quote(cfgPath) + ", set sessionpipe.events_file to " + strconv.Quote(other) + ", and skip adding a sink. " + again
 			}
 		}
 	}
-	if l.here {
-		l.conflict, l.fix = "", ""
+	if l.conflict != "" {
+		l.here = false
 	}
 	return l, nil
 }
@@ -112,6 +118,10 @@ func sinkOffered(o initOptions, asJSON bool, input io.Reader) bool {
 }
 
 func sinkToOffer(e env, lookPath func(string) (string, error), eventsFile, cfgPath string) (program string, already sinkResult) {
+	if !separateEventsFile(eventsFile, cfgPath) {
+		fmt.Fprintln(e.stdout, "Choose a separate events file before adding a sink.")
+		return "", sinkTaken
+	}
 	program, err := lookPath("sessionpipe")
 	if err != nil {
 		fmt.Fprintln(e.stdout, "The sessionpipe command was not found, so its one step is left for you.")
@@ -124,36 +134,58 @@ func sinkToOffer(e env, lookPath func(string) (string, error), eventsFile, cfgPa
 	switch {
 	case err != nil:
 		fmt.Fprintln(e.stdout, "sessionpipe did not give its list of sinks, so setup does not offer to add one.")
-		return "", sinkLeftToPerson
+		return "", sinkTaken
 	case before.conflict != "":
-		fmt.Fprintf(e.stdout, "%s Nothing was changed there: adding one of the same name would replace it.\n%s\n", before.conflict, before.fix)
+		fmt.Fprintf(e.stdout, "%s Nothing was changed there. Adding one of the same name would replace it.\n%s\n", before.conflict, before.fix)
 		return "", sinkTaken
 	case before.here:
 		fmt.Fprintln(e.stdout, "sessionpipe already writes this events file. Nothing was changed there.")
 		return "", sinkInPlace
 	}
 	if runtime.GOOS != "windows" && !eventsFileIsPrivate(eventsFile) {
-		fmt.Fprintln(e.stdout, "Setup does not offer to add the sink: other users of this computer could read the events file in that folder. Make the folder private (chmod 700), or leave --events-file out.")
-		return "", sinkLeftToPerson
+		fmt.Fprintln(e.stdout, "Setup does not offer to add the sink: other users of this computer could read the events file in that folder. Use a private folder and a file without other links or shared write access, or leave --events-file out.")
+		return "", sinkTaken
 	}
 	return program, sinkLeftToPerson
 }
 
-func offerSink(e env, r *bufio.Reader, lookPath func(string) (string, error), eventsFile, cfgPath string) sinkResult {
+func offerSink(e env, p initPrompter, lookPath func(string) (string, error), eventsFile, cfgPath string) sinkResult {
 	program, already := sinkToOffer(e, lookPath, eventsFile, cfgPath)
 	if program == "" {
 		return already
 	}
+	folder, folderErr := os.Stat(filepath.Dir(eventsFile))
+	file, fileErr := os.Lstat(eventsFile)
+	if folderErr != nil || (fileErr != nil && !errors.Is(fileErr, os.ErrNotExist)) {
+		return sinkTaken
+	}
 	fmt.Fprintf(e.stdout, "\nTo see the session, sessionpipe must write its events to a file. Setup can run this one command for you:\n\n  %s\n\n", sessionpipeSinkLine(eventsFile))
 	printSinkFacts(e.stdout, eventsFile)
+	if !p.terminal || !p.flush() || !p.canSeeTypedAhead() {
+		fmt.Fprintln(e.stdout, "Not run. This terminal cannot discard earlier input.")
+		return sinkLeftToPerson
+	}
 	fmt.Fprint(e.stdout, "\nRun it now? Type yes to run it; any other answer leaves it for you: ")
-	answer, err := readInitLine(e.ctx, r)
+	answer, err := readInitLine(e.ctx, p.r)
 	fmt.Fprintln(e.stdout)
 	if err != nil || strings.TrimSpace(answer) != "yes" {
 		fmt.Fprintln(e.stdout, "Not run. Nothing was changed in sessionpipe.")
 		return sinkLeftToPerson
 	}
-	return runSinkAdd(e, program, eventsFile, cfgPath, nil)
+	return runSinkAdd(e, program, eventsFile, cfgPath, func() error {
+		current, err := os.Stat(filepath.Dir(eventsFile))
+		if err != nil || !os.SameFile(folder, current) {
+			return errors.New("the events folder changed during review")
+		}
+		now, err := os.Lstat(eventsFile)
+		if file == nil && errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil || file == nil || !os.SameFile(file, now) {
+			return errors.New("the events file changed during review")
+		}
+		return nil
+	})
 }
 
 func printSinkFacts(w io.Writer, eventsFile string) {
@@ -162,7 +194,7 @@ func printSinkFacts(w io.Writer, eventsFile string) {
 	if runtime.GOOS == "windows" {
 		fmt.Fprintln(w, "                  It stays on this computer. Setup cannot tell who else can read it there; doctor reports its access list.")
 	} else {
-		fmt.Fprintln(w, "                  It stays on this computer, where only your account can read it.")
+		fmt.Fprintln(w, "                  The folder permissions currently restrict access to your account. Check access again if the file or folder changes.")
 	}
 	fmt.Fprintf(w, "What it holds:    %s\n", sinkHolds)
 	fmt.Fprintln(w, "How long:         sessionpipe may first write events it still has waiting, and adds to the file until you remove the sink.")
@@ -196,10 +228,10 @@ func runSinkAdd(e env, program, eventsFile, cfgPath string, check func() error) 
 	after, listErr := readSinks(e.ctx, program, eventsFile, cfgPath)
 	var exit *exec.ExitError
 	switch {
-	case listErr == nil && after.here:
+	case listErr == nil && after.here && after.conflict == "":
 		fmt.Fprintln(e.stdout, "Done: sessionpipe lists the sink. It writes the file with the next event.")
 		return sinkInPlace
-	case listErr == nil && errors.As(runErr, &exit) && exit.ExitCode() > 0:
+	case listErr == nil && after.conflict == "" && errors.As(runErr, &exit) && exit.ExitCode() > 0:
 		fmt.Fprintf(e.stdout, "sessionpipe ended with code %d and does not list the sink, so it was not added. It was not tried again.\n", exit.ExitCode())
 		return sinkNotAdded
 	}
@@ -208,23 +240,41 @@ func runSinkAdd(e env, program, eventsFile, cfgPath string, check func() error) 
 }
 
 func eventsFileIsPrivate(file string) bool {
-	if info, err := os.Lstat(file); err == nil {
-		return info.Mode().IsRegular() && (info.Mode().Perm()&0o077 == 0 || sessionpipe.FolderIsPrivate(file))
-	} else if !errors.Is(err, os.ErrNotExist) {
+	folder, err := os.Lstat(filepath.Dir(file))
+	if err != nil || !folder.IsDir() || !config.OwnedByUser(folder) || folder.Mode().Perm()&0077 != 0 {
 		return false
 	}
-	folder, err := os.Stat(filepath.Dir(file))
-	return err == nil && folder.IsDir() && folder.Mode().Perm()&0o077 == 0
+	info, err := os.Lstat(file)
+	if err != nil {
+		return errors.Is(err, os.ErrNotExist)
+	}
+	id, ok := state.IdentityOf(info)
+	return ok && id.Nlink == 1 && info.Mode().IsRegular() && config.OwnedByUser(info) && info.Mode().Perm()&0022 == 0
 }
 
 func sinkStep(result sinkResult) string {
 	switch result {
-	case sinkTaken:
-		return "Once you have settled the sink named above, and only if this loop still needs its own, tell sessionpipe to write the events file:"
-	case sinkNotAdded:
-		return "At this computer's own terminal, run it yourself to see why it failed:"
-	case sinkUnknown:
-		return "Look at sessionpipe sink list first. Only if it has no sink named " + sinkName + ", tell sessionpipe to write the events file:"
+	case sinkTaken, sinkNotAdded, sinkUnknown:
+		return "Check the sink list and resolve the problem before continuing. Do not repeat an unconfirmed add."
 	}
-	return "Once, at this computer's own terminal, tell sessionpipe to write the events file:"
+	return sinkManual
+}
+
+func separateEventsFile(file, cfgPath string) bool {
+	path, err := canonicalFuturePath(file)
+	if err != nil {
+		return false
+	}
+	for _, target := range []string{cfgPath, filepath.Join(filepath.Dir(cfgPath), wakeTextFile)} {
+		other, err := canonicalFuturePath(target)
+		if err != nil || strings.EqualFold(strings.TrimRight(path, ". "), other) || runtime.GOOS == "windows" && strings.Contains(filepath.Base(path), ":") {
+			return false
+		}
+		a, ea := os.Stat(file)
+		b, eb := os.Stat(target)
+		if ea == nil && eb == nil && os.SameFile(a, b) {
+			return false
+		}
+	}
+	return true
 }

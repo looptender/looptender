@@ -96,6 +96,10 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	}
 	ask := !o.nonInteractive && !(o.wakeWhenIdle && o.dryRun)
 	r := bufio.NewReader(input)
+	p := initPrompter{e: e, r: r, terminal: o.terminal}
+	if f, ok := input.(*os.File); ok && o.terminal {
+		p.tty = f
+	}
 	chat := inChatShell()
 	defaultsAtEnd := chat && !chatInputIsTerminal(input)
 	var found chatSession
@@ -256,6 +260,9 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		return fail("%v", err)
 	}
 	cfgPath := filepath.Join(o.directory, config.FileName)
+	if !separateEventsFile(eventsFile, cfgPath) {
+		return fail("use a separate events file, away from the configuration and wake text")
+	}
 	sink := sessionpipeSinkLine(eventsFile)
 	doctorCmd := initCommandPrefix() + " doctor -c " + commandQuote(cfgPath)
 	startCmd := initCommandPrefix() + " start --foreground -c " + commandQuote(cfgPath)
@@ -273,6 +280,10 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		if o.dryRun {
 			fmt.Fprintf(e.stdout, "Configuration, %s:\n\n%s\nDry run: no files written.\n", cfgPath, b)
 			return exitOK
+		}
+		if !p.terminal || !p.flush() || !p.canSeeTypedAhead() {
+			e.errf("init: confirm after the review in a terminal that can discard earlier input; no setup written")
+			return exitFailed
 		}
 		fmt.Fprint(e.stdout, "Write this setup? Type yes to write it: ")
 		answer, err := readInitLine(e.ctx, r)
@@ -299,11 +310,11 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	}
 	if asJSON {
 		r := initSessionpipeReport{Memory: memoryInitReport(o, runtime.GOOS), SchemaVersion: 1, Version: version, Outcome: "created", Loop: o.name, Adapter: config.SessionpipeAdapter, Observed: true,
-			Session: session, SessionFrom: found.variable, EventsFile: eventsFile, ConfigPath: cfgPath, StateDir: cfg.Loop.StateDir, SinkCommand: sink,
+			Session: session, SessionFrom: found.variable, EventsFile: eventsFile, ConfigPath: cfgPath, StateDir: cfg.Loop.StateDir, SinkCommand: sinkList,
 			IdleSpacing: observedIdleSpacing(),
-			Next:        []string{sink, doctorCmd, startCmd},
+			Next:        []string{sinkList, doctorCmd, startCmd},
 			ChatText:    chatText(cfg, currentShell(lookPath), cfgPath),
-			Limitations: []string{sessionpipeObservedNotice, "Setup runs no sessionpipe command and changes nothing in sessionpipe; the sink is yours to add.", "Error classes and usage limits are not read: sessionpipe sends them only above tier 0. A second, separate tier-1 file sink and sessionpipe.limits_file opt in; see docs/sessionpipe.md."}}
+			Limitations: []string{sessionpipeObservedNotice, sinkHolds, sinkManual + " Only after these checks, run " + sink, "Setup runs no sessionpipe command and changes nothing in sessionpipe; the sink is yours to add.", "Error classes and usage limits are not read: sessionpipe sends them only above tier 0. A second, separate tier-1 file sink and sessionpipe.limits_file opt in; see docs/sessionpipe.md."}}
 		if o.memory != nil {
 			r.Limitations = append(r.Limitations, initMemoryPeriodicNotice)
 		}
@@ -335,7 +346,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	}
 	result := sinkLeftToPerson
 	if sinkOffered(o, asJSON, input) {
-		result = offerSink(e, r, lookPath, eventsFile, cfgPath)
+		result = offerSink(e, p, lookPath, eventsFile, cfgPath)
 	}
 	type step struct {
 		text     string
@@ -343,7 +354,11 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	}
 	var steps []step
 	if result != sinkInPlace {
-		steps = append(steps, step{sinkStep(result), []string{sink}})
+		commands := []string{sinkList}
+		if result == sinkLeftToPerson {
+			commands = append(commands, "\nOnly after checking the list and file access:", sink)
+		}
+		steps = append(steps, step{sinkStep(result), commands})
 	}
 	start := "Start supervision (nothing is ever sent to the session):"
 	if o.wakeWhenIdle {

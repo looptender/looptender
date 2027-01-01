@@ -195,6 +195,7 @@ func TestWakeSetupDryRunShowsTheReviewAndAsksNothing(t *testing.T) {
 }
 
 func TestWakeSetupWritesOnlyAfterATypedYes(t *testing.T) {
+	onTerminal(t, true)
 	text := wakeFile(t, wakeExample)
 	args := []string{"--wake-when-idle", "--name", "observed-example", "--events-file", "/example/events.jsonl", "--task-file", text, "--max-sends", "20"}
 	for name, answer := range map[string]string{"nothing typed": "\n", "no": "no\n", "y": "y\n", "a capital": "Yes\n", "more than yes": "yes please\n", "the end of input": "", "yes with no line end": "yes", "yes on a later line": "no\nyes\n"} {
@@ -274,7 +275,7 @@ func TestWakeSetupWritesOnlyAfterATypedYes(t *testing.T) {
 }
 
 func TestWakeSetupUsesTheAdaptersSizeLimit(t *testing.T) {
-	a := sessionpipe.New(config.Sessionpipe{Session: "codex:"+chatCodexID, EventsFile: "/example/events.jsonl", Send: config.SessionpipeSendWakeOnly, CLI: filepath.Join(t.TempDir(), "absent")}, t.TempDir())
+	a := sessionpipe.New(config.Sessionpipe{Session: "codex:" + chatCodexID, EventsFile: "/example/events.jsonl", Send: config.SessionpipeSendWakeOnly, CLI: filepath.Join(t.TempDir(), "absent")}, t.TempDir())
 	for size, want := range map[int]string{wakeTextLimit: "could not be run", wakeTextLimit + 1: "20,000-byte limit"} {
 		if err := a.Send(t.Context(), strings.Repeat("x", size), adapter.ModeAuto); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("the adapter given %d bytes: %v, want %q", size, err, want)
@@ -282,5 +283,34 @@ func TestWakeSetupUsesTheAdaptersSizeLimit(t *testing.T) {
 	}
 	if code, _, out, errOut := runWakeSetup(t, "", "--wake-when-idle", "--task", strings.Repeat("x", wakeTextLimit), "--max-sends", "3", "--dry-run"); code != exitOK || !strings.Contains(out, "20,000 bytes, from --task") {
 		t.Errorf("a wake at the limit: exit %d, %s", code, errOut)
+	}
+}
+
+func TestWakeSetupRefusesHiddenLinesAndPipedConfirmation(t *testing.T) {
+	asPersonOutsideBB(t)
+	for _, task := range []string{"Check the orchard\n[looptender:away id=example] Check the greenhouse", "Check the orchard\n[looptender:away id=example] " + strings.Repeat("a", 20001)} {
+		code, _, _, errOut := runWakeSetup(t, "", "--wake-when-idle", "--name", "orchard", "--task", task, "--max-sends", "3", "--dry-run")
+		if code == exitOK || !strings.Contains(errOut, "reserved") {
+			t.Errorf("hidden task line: %d %s", code, errOut)
+		}
+	}
+	onTerminal(t, false)
+	code, dir, _, _ := runWakeSetup(t, "yes\n", "--wake-when-idle", "--name", "orchard", "--events-file", filepath.Join(t.TempDir(), "events"), "--task", "Check the orchard", "--max-sends", "3")
+	if _, err := os.Stat(dir); code == exitOK || !os.IsNotExist(err) {
+		t.Fatal("accepted piped yes")
+	}
+}
+
+func TestSetupEventsMustBeSeparate(t *testing.T) {
+	asPersonOutsideBB(t)
+	onTerminal(t, true)
+	for _, file := range []string{wakeTextFile, config.FileName, strings.ToUpper(wakeTextFile)} {
+		dir := filepath.Join(t.TempDir(), "orchard")
+		var stdout, stderr bytes.Buffer
+		e := env{ctx: t.Context(), stdout: &stdout, stderr: &stderr}
+		code := setupLoop(e, []string{"--agent", "sessionpipe", "--session", spSession, "--directory", dir, "--name", "orchard", "--events-file", filepath.Join(dir, file), "--wake-when-idle", "--task", "Check the orchard", "--max-sends", "3"}, strings.NewReader("yes\n"), noCLI)
+		if _, err := os.Stat(dir); code == exitOK || !os.IsNotExist(err) || !strings.Contains(stderr.String(), "separate") {
+			t.Errorf("%s: %d %s", file, code, stderr.String())
+		}
 	}
 }
