@@ -1,0 +1,1 @@
+- Doctor's `session` check now says when an observed Sessionpipe session with `sessionpipe.limits_file` is at a usage limit, and when the limit resets if that is known, as a check reads it. It said "between turns" or "its last turn ended in error" before. Doctor still keeps nothing from either file.
