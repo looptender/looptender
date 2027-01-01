@@ -40,7 +40,7 @@ A failed or lost creation response may leave a disabled directory. Inspect the d
 
 For "what are our fallbacks?" or "what happens when a limit hits?", run `looptender limits plan` and answer from it: what each coordinator runs, what comes next, and ready or the one fix (`--loop NAME` for everything about one). It only reads. If `looptender` has no such command, say so; do not work the answer out from configuration files.
 
-Change only the fallbacks of the loop this thread owns, when the person asks, with `looptender fallbacks` or `looptender routes` and their `--dry-run` first. For another coordinator, or the default fallbacks, give the person the command: that change is theirs, in Studio or a terminal. A refusal, a policy block or an account restriction is never a limit.
+Change only the fallbacks of the loop this thread owns, when the person asks, with `looptender limits set --loop NAME` for the whole list (`--dry-run` first; `--help` for the steps). A step keeps the permission this thread has now; more is refused. For another coordinator, or the default fallbacks, give the person the command: that change is theirs, in Studio or a terminal. A refusal, a policy block or an account restriction is never a limit.
 
 ## Cortex before BB history
 

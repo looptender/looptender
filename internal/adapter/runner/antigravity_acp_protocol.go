@@ -22,6 +22,8 @@ const (
 	antigravityACPConfigLimit      = 64
 	antigravityACPQuotaUpdateLimit = 256
 	acpIgnoredNotificationLimit    = 256
+	acpCustomRequestLimit          = 16
+	acpMethodNotFoundCode          = -32601
 	acpUnknownUpdateLimit          = 16384
 	acpUnknownKindNameLimit        = 16
 	acpUnknownKindNameBytes        = 32
@@ -54,22 +56,24 @@ type AntigravityACPOutcome struct {
 }
 
 type AntigravityACPGate struct {
-	phase        string
-	saved        string
-	out          AntigravityACPOutcome
-	readyUpdates int
-	cancelFrames int
-	permissions  map[string]bool
-	pending      [][2]string
-	model        string
-	wantModel    string
-	quota        bool
-	quotaUpdates int
-	ignored      int
-	generic      bool
-	loadOnly     bool
-	genericWants []acpGenericWant
-	unknown      int
+	phase              string
+	saved              string
+	out                AntigravityACPOutcome
+	readyUpdates       int
+	cancelFrames       int
+	permissions        map[string]bool
+	pending            [][2]string
+	model              string
+	wantModel          string
+	quota              bool
+	quotaUpdates       int
+	ignored            int
+	customRequests     int
+	customReplyPending bool
+	generic            bool
+	loadOnly           bool
+	genericWants       []acpGenericWant
+	unknown            int
 }
 
 func NewGenericACPGate(saved string) (*AntigravityACPGate, error) {
@@ -330,6 +334,9 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		if !hasID && !acpHandledMethod(name) {
 			return nil, g.ignoreNotification(fields["params"])
 		}
+		if hasID && strings.HasPrefix(name, "_") {
+			return g.refuseCustomRequest(id)
+		}
 		if !params {
 			return nil, g.fail()
 		}
@@ -531,6 +538,25 @@ func (g *AntigravityACPGate) countDuringSetup(count *int, limit int) error {
 	}
 	*count++
 	return nil
+}
+
+func (g *AntigravityACPGate) refuseCustomRequest(id json.RawMessage) ([][]byte, error) {
+	if _, valid := acpRequestID(id); !valid || g.customRequests >= acpCustomRequestLimit {
+		return nil, g.fail()
+	}
+	reply, err := acpEncode(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": acpMethodNotFoundCode, "message": "Method not found"}})
+	if err != nil {
+		return nil, g.fail()
+	}
+	g.customRequests++
+	g.customReplyPending = true
+	return [][]byte{reply}, nil
+}
+
+func (g *AntigravityACPGate) takeCustomReply() bool {
+	pending := g.customReplyPending
+	g.customReplyPending = false
+	return pending
 }
 
 func (g *AntigravityACPGate) ignoreNotification(params json.RawMessage) error {

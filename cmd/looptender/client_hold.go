@@ -93,6 +93,10 @@ func clientHoldCommand(e env, args []string) int {
 			if r.Lanes != nil && r.Lanes.Result != nil {
 				fmt.Fprintln(e.stdout, describeLaneStop(*r.Lanes.Result))
 			}
+		case r.ControlSave == "confirmed" && r.LeftBecause == configChangedReason:
+			for _, line := range stopChangedLines(r.Lanes != nil) {
+				fmt.Fprintln(e.stdout, line)
+			}
 		case r.ControlSave == "confirmed" && r.LeftBecause != "":
 			fmt.Fprintf(e.stdout, "Stop saved and left to the loop's checks: %s.\n", r.LeftBecause)
 		case r.ControlSave == "confirmed":
@@ -136,7 +140,7 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		if ctx.Err() != nil {
 			return fail("cancelled")
 		}
-		cfg, ok := clientConfig(entry)
+		cfg, ok := clientHoldConfig(entry)
 		if !ok {
 			return fail("binding_unavailable")
 		}
@@ -175,8 +179,8 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 			if !ok || current != entry {
 				return fail("registration_changed")
 			}
-			fresh, ok := clientConfig(entry)
-			if !ok || cfg.CheckSources() != nil || fresh.CheckSources() != nil {
+			fresh, ok := clientHoldConfig(entry)
+			if !ok || cfg.IsLoaded() && (!fresh.IsLoaded() || cfg.CheckSources() != nil || fresh.CheckSources() != nil) {
 				return fail("binding_changed")
 			}
 			var checked control.File
@@ -230,6 +234,11 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 	}
 	if operation == "stop" && r.CarriedOut == "" {
 		r.CarriedOut = "left_to_check"
+		if stopCfg != nil {
+			if _, changed := configChanged(stopCfg); changed {
+				r.LeftBecause = configChangedReason
+			}
+		}
 		if opts.Lanes {
 			r.Lanes = &clientLanes{Requested: true}
 		}

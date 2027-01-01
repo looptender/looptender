@@ -424,6 +424,17 @@ A digest is a short "So far" push of counts while you are away.
   was lost. If the summary cannot be read in time, the push says "counts
   unknown" and still carries the held count. No digest goes out while no loop in
   scope is being checked. It never starts a session or a model call.
+- **A changed configuration.** The report channel of a loop whose
+  configuration [changed in a folder its agent may
+  write](configuration.md#where-the-configuration-may-live), or whose record
+  cannot be read, is not used. `afk`, `away status` (`unusedReports` in
+  `--json`), the start from Studio and the log of the check that sends a digest
+  name the loop; a start from Telegram gives only the number. When it is the
+  only loop in scope, no digest goes out at all, also not to Telegram, because
+  such a loop is not checked. The hold itself goes to a paired Telegram at
+  once, as below, also when the loop reports to Telegram itself. Without a
+  pairing, or when you are not away, no notice of it is sent: `status`, Studio
+  and the log of the check show the hold.
 - **What a push carries.** The title "Looptender: so far" and a body such as
   "So far (Routine): 2 need you · 5 decided · 1 failed · 3 held · Device:
   example-device", built only from the level and four counts: what needs you
@@ -446,10 +457,12 @@ A digest is a short "So far" push of counts while you are away.
   be read, the notice is sent as usual.
 - **Telegram hears the ones that push at once.** When the device is paired,
   the kinds that push at once (except the away notice itself) also go to the
-  pairing, from any loop in scope that does not report to Telegram itself,
+  pairing, from any loop in scope that does not report to Telegram itself
+  (or whose own channel is not used because its configuration changed),
   with or without a report channel: "Away mode (Routine): a loop is held after
   a refusal or an account restriction", "… a loop is held over metered spend",
-  "… a loop reached its send limit", "… a loop finished" or "… every loop in
+  "… a loop reached its send limit", "… a loop is held because its configuration
+  changed or its record cannot be read", "… a loop finished" or "… every loop in
   scope is held". The text comes from a fixed list: no loop name, no reason
   and nothing of a refusal's content leave the device.
   "Every loop in scope is held" goes once for each held state: it goes again
