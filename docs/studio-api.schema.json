@@ -1098,6 +1098,9 @@
               }
             }
           }
+        },
+        "unknownError": {
+          "$ref": "#/$defs/unknownError"
         }
       }
     },
@@ -2028,6 +2031,10 @@
       "properties": {
         "action": {
           "$ref": "#/$defs/action"
+        },
+        "asLimit": {
+          "type": "string",
+          "pattern": "^q_[0-9a-f]{32}$"
         }
       }
     },
@@ -2180,6 +2187,9 @@
             },
             "additionalProperties": false
           }
+        },
+        "code": {
+          "type": "string"
         }
       }
     },
@@ -9049,6 +9059,77 @@
         }
       },
       "additionalProperties": false
+    },
+    "unknownError": {
+      "type": "object",
+      "required": [
+        "question",
+        "raisedAt",
+        "routeText",
+        "usageText",
+        "looksLikeALimit",
+        "answers"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "question": {
+          "type": "string",
+          "pattern": "^q_[0-9a-f]{32}$"
+        },
+        "raisedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "route": {
+          "type": "string",
+          "description": "The route's id, only when identifiers are shown."
+        },
+        "routeText": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string",
+          "description": "Only when identifiers are shown."
+        },
+        "code": {
+          "type": "string",
+          "description": "Only when identifiers are shown."
+        },
+        "httpStatus": {
+          "type": "string"
+        },
+        "exitCode": {
+          "type": "string"
+        },
+        "usageNotRead": {
+          "type": "string"
+        },
+        "usageWindow": {
+          "type": "string",
+          "description": "The window's id, only when identifiers are shown."
+        },
+        "usageText": {
+          "type": "string"
+        },
+        "usedPercent": {
+          "type": "string"
+        },
+        "resetsAt": {
+          "$ref": "#/$defs/time"
+        },
+        "looksLikeALimit": {
+          "type": "boolean"
+        },
+        "answers": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "as_limit",
+              "try_again",
+              "leave_held"
+            ]
+          }
+        }
+      }
     }
   }
 }
