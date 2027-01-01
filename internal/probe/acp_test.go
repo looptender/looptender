@@ -89,6 +89,8 @@ func runProbeACPStandIn() {
 			case string(answer) == `"noise"`:
 				_, _ = os.Stdout.WriteString("fictional stray output\n")
 				continue
+			case string(answer) == `"exit"`:
+				os.Exit(0)
 			}
 			var body map[string]any
 			_ = json.Unmarshal(answer, &body)

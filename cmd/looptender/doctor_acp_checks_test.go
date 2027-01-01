@@ -50,6 +50,10 @@ func TestDoctorACPChecksReportWhatEachAnswerMeans(t *testing.T) {
 			probe.ACPSupervisorChecks{LostSession: probe.ACPCheck{Outcome: probe.ACPCheckSignIn}, UnknownExtension: probe.ACPCheck{Outcome: probe.ACPCheckUnanswered}, AuthStatus: notAsked, QuotaStatus: notAsked, Framing: probe.ACPCheck{Outcome: probe.ACPCheckDeviates, Method: "_looptender/check"}, Requests: 3},
 			map[string][2]string{"check_lost_session": {"unavailable", "sign-in"}, "check_unknown_extension": {"unavailable", "no usable answer"}, "check_framing": {"warning", "_looptender/check"}},
 		},
+		"the agent ends at the unknown session": {
+			probe.ACPSupervisorChecks{LostSession: probe.ACPCheck{Outcome: probe.ACPCheckUnanswered}, UnknownExtension: probe.ACPCheck{Outcome: probe.ACPCheckUnanswered}, AuthStatus: notAsked, QuotaStatus: notAsked, Framing: probe.ACPCheck{Outcome: probe.ACPCheckEnded, Method: "session/resume"}, Requests: 2},
+			map[string][2]string{"check_lost_session": {"unavailable", "no usable answer"}, "check_framing": {"warning", "before it answered session/resume"}},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := acpDoctorFixture(t, []string{self, "--stdio"}, t.TempDir(), nil)

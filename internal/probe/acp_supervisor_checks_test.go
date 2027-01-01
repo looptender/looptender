@@ -76,6 +76,7 @@ func TestACPSupervisorChecksAskOnlyWhatIsAdvertisedAndJudgeByCode(t *testing.T) 
 		"quota/status as a limit":                          {full, with("quota/status", acpCheckError(-32003)), "initialize session/resume _looptender/check auth/status quota/status", ACPCheckPass, ACPCheckPass, ACPCheckPass, ACPCheckPass, ACPCheckPass, -32002},
 		"quota/status as an internal error":                {full, with("quota/status", acpCheckError(-32603)), "initialize session/resume _looptender/check auth/status quota/status", ACPCheckPass, ACPCheckPass, ACPCheckPass, ACPCheckDeviates, ACPCheckPass, -32002},
 		"stray output":                                     {full, with("_looptender/check", "noise"), "initialize session/resume _looptender/check", ACPCheckPass, ACPCheckUnanswered, ACPCheckUnanswered, ACPCheckUnanswered, ACPCheckDeviates, -32002},
+		"the agent ends at the unknown session":            {full, with("session/resume", "exit"), "initialize session/resume", ACPCheckUnanswered, ACPCheckUnanswered, ACPCheckUnanswered, ACPCheckUnanswered, ACPCheckEnded, 0},
 		"another protocol version":                         {`{"protocolVersion":2}`, conforming, "initialize", ACPCheckNotAsked, ACPCheckNotAsked, ACPCheckNotAsked, ACPCheckNotAsked, ACPCheckNotAsked, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -98,6 +99,9 @@ func TestACPSupervisorChecksAskOnlyWhatIsAdvertisedAndJudgeByCode(t *testing.T) 
 			want := []string{tc.lost, tc.extension, tc.auth, tc.quota, tc.framed}
 			if strings.Join(got, " ") != strings.Join(want, " ") {
 				t.Fatalf("outcomes %v, want %v", got, want)
+			}
+			if (tc.framed == ACPCheckDeviates || tc.framed == ACPCheckEnded) && checks.Framing.Method != methods[len(methods)-1] {
+				t.Fatalf("framing names %q after %v", checks.Framing.Method, methods)
 			}
 			if tc.lostCode != 0 && (!checks.LostSession.HasCode || checks.LostSession.Code != tc.lostCode) {
 				t.Fatalf("lost session code: %+v", checks.LostSession)

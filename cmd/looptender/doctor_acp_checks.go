@@ -94,6 +94,8 @@ func doctorACPCheck(r *doctorReport, prefix string, c probe.ACPCheck, fix string
 			detail = fmt.Sprintf("it answered %d", c.Code)
 		}
 		r.add(id, "warning", fmt.Sprintf(text.deviates, detail), fix)
+	case probe.ACPCheckEnded:
+		r.add(id, "warning", fmt.Sprintf("The agent ended, or closed its output, before it answered %s, and the checks stopped there.", c.Method), "Run doctor --acp-checks again. If the agent ends at the same request, report it to the agent's maintainers.")
 	case probe.ACPCheckSignIn:
 		r.add(id, "unavailable", "The agent asked for a sign-in before answering, so this could not be checked.", "Sign in with the agent's own tool and run doctor --acp-checks again; Looptender never signs in.")
 	case probe.ACPCheckUnanswered:

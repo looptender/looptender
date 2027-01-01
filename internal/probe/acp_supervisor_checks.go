@@ -3,6 +3,7 @@ package probe
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -19,6 +20,7 @@ const (
 	ACPCheckNotAsked   = "not_asked"
 	ACPCheckUnanswered = "unanswered"
 	ACPCheckSignIn     = "sign_in_required"
+	ACPCheckEnded      = "ended"
 
 	acpCheckFictionalSession = "00000000-0000-4000-8000-000000000001"
 	acpCheckExtensionMethod  = "_looptender/check"
@@ -221,10 +223,13 @@ func acpSupervisorChecksFromStream(ctx context.Context, r io.Reader, w io.Writer
 				*rest.into = unanswered
 				rest.into.Method = rest.method
 			}
-			if ctx.Err() == nil {
-				checks.Framing = ACPCheck{Outcome: ACPCheckDeviates, Method: s.method}
-			} else {
+			switch {
+			case ctx.Err() != nil:
 				checks.Framing = unanswered
+			case errors.Is(err, errACPIncompleteFrame), errors.Is(err, errACPWriteFailed):
+				checks.Framing = ACPCheck{Outcome: ACPCheckEnded, Method: s.method}
+			default:
+				checks.Framing = ACPCheck{Outcome: ACPCheckDeviates, Method: s.method}
 			}
 			return checks, nil
 		}
