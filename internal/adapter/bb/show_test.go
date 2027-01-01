@@ -69,7 +69,7 @@ func TestShowOutputConsumers(t *testing.T) {
 			if lane, gone := a.showLane(ctx, child, parent); lane.Verified || gone {
 				t.Fatal("lane verified or gone")
 			}
-			if a.ThreadOptions(ctx).Read || a.ContinuationTitle(ctx, child, "fallback") != "fallback" {
+			if a.ThreadOptions(ctx).Read || a.SourceTitle(ctx, child) != "" {
 				t.Fatal("options or title trusted")
 			}
 			if _, err := a.PlaceOf(ctx, child); err == nil || err.Error() != "bb thread show: failed" {

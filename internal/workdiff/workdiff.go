@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/winbatch"
 )
 
@@ -229,13 +230,15 @@ func (w *cappedCancelWriter) Write(p []byte) (int, error) {
 }
 
 func runGitBounded(ctx context.Context, gitBin, dir string, timeout time.Duration, maxBytes int, args ...string) ([]byte, bool, error) {
+	return runGitWith(ctx, gitexec.ProgressEnv, gitBin, dir, timeout, maxBytes, args...)
+}
+
+func runGitWith(ctx context.Context, env func(base []string) []string, gitBin, dir string, timeout time.Duration, maxBytes int, args ...string) ([]byte, bool, error) {
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	fullArgs := make([]string, 0, len(args)+5)
-	fullArgs = append(fullArgs, "--no-optional-locks", "-c", "core.quotepath=false", "-C", dir)
-	fullArgs = append(fullArgs, args...)
-	cmd := exec.CommandContext(cctx, gitBin, fullArgs...)
-	cmd.Env = sanitizedGitEnv()
+	fullArgs := append([]string{"--no-optional-locks", "-c", "core.quotepath=false", "-C", dir}, args...)
+	cmd := exec.CommandContext(cctx, gitBin, gitexec.IsolatedArgs(fullArgs...)...)
+	cmd.Env = env(sanitizedGitEnv())
 	cmd.WaitDelay = 200 * time.Millisecond
 	out := &cappedCancelWriter{limit: maxBytes, cancel: cancel}
 	var stderr bytes.Buffer
@@ -326,9 +329,31 @@ func Read(ctx context.Context, worktree string, opts Options) (Result, error) {
 		}
 	}
 
+	view, err := gitexec.OpenView(tctx, resolvedWT, func(v *gitexec.View, args ...string) (string, error) {
+		if v != nil {
+			out, _, err := runGitWith(tctx, v.Env, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, args...)
+			return string(out), err
+		}
+		out, truncated, err := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, args...)
+		if err == nil && truncated {
+			err = ErrUnavailable
+		}
+		return string(out), err
+	})
+	if err != nil {
+		return Result{}, ErrUnavailable
+	}
+	defer view.Close()
+	inTree := func(limit int, command string, args ...string) ([]byte, bool, error) {
+		return runGitWith(tctx, view.Env, opts.GitBin, resolvedWT, opts.CommandTimeout, limit, append([]string{command, "--ignore-submodules=dirty", "--no-renames"}, args...)...)
+	}
+	diff := func(limit int, args ...string) ([]byte, bool, error) {
+		return inTree(limit, "diff", append([]string{"--submodule=short", "--no-ext-diff", "--no-textconv", "--no-color"}, args...)...)
+	}
+
 	var untracked []string
 	var metaTruncated bool
-	if stBytes, stTrunc, serr := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, "status", "--porcelain=v1", "--untracked-files=normal"); serr == nil || stTrunc {
+	if stBytes, stTrunc, serr := inTree(maxMetaBytes, "status", "--porcelain=v1", "--untracked-files=normal"); serr == nil || stTrunc {
 		res.StagedFiles, res.UnstagedFiles, res.UntrackedFiles, untracked = parsePorcelainStatus(string(stBytes))
 		res.Dirty = res.StagedFiles > 0 || res.UnstagedFiles > 0 || res.UntrackedFiles > 0
 		if stTrunc {
@@ -336,8 +361,8 @@ func Read(ctx context.Context, worktree string, opts Options) (Result, error) {
 		}
 	}
 
-	numstatBytes, numTrunc, _ := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--numstat", diffTarget)
-	nameStatusBytes, nsTrunc, _ := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, maxMetaBytes, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--name-status", diffTarget)
+	numstatBytes, numTrunc, _ := diff(maxMetaBytes, "--numstat", diffTarget)
+	nameStatusBytes, nsTrunc, _ := diff(maxMetaBytes, "--name-status", diffTarget)
 	files := mergeFileStats(string(numstatBytes), string(nameStatusBytes), untracked)
 	if len(files) > opts.MaxFiles {
 		res.OmittedFiles = len(files) - opts.MaxFiles
@@ -349,7 +374,7 @@ func Read(ctx context.Context, worktree string, opts Options) (Result, error) {
 	}
 	res.Files = files
 
-	diffBytes, diffByteTrunc, derr := runGitBounded(tctx, opts.GitBin, resolvedWT, opts.CommandTimeout, opts.MaxDiffBytes, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--patch", "--unified=3", diffTarget)
+	diffBytes, diffByteTrunc, derr := diff(opts.MaxDiffBytes, "--patch", "--unified=3", diffTarget)
 	if derr != nil && !diffByteTrunc {
 		return Result{}, ErrUnavailable
 	}

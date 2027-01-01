@@ -19,6 +19,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -39,6 +40,8 @@ const (
 
 	frontSilent = "silent"
 	frontOther  = "other"
+	frontNoTLS  = "no_tls"
+	frontNoKey  = "no_key"
 )
 
 var pointerClock = time.Now
@@ -52,6 +55,8 @@ const (
 	frontHeldByOther
 	frontOtherFolder
 	frontUnidentified
+	frontPlain
+	frontUnproven
 )
 
 type frontTarget struct {
@@ -194,6 +199,10 @@ func (c pointerChecker) settle(ctx context.Context, dir string, verdicts map[fro
 		switch v {
 		case frontHeldByOther:
 			reason = frontOther
+		case frontPlain:
+			reason = frontNoTLS
+		case frontUnproven:
+			reason = frontNoKey
 		case frontNotAnswering:
 			s, had := before.Silent[t.key()]
 			if !had || now.Before(s.Last) || now.Sub(s.Last) > pointerSampleGap || s.Last.Before(s.Since) {
@@ -280,6 +289,8 @@ func frontProblem(t frontTarget, v frontVerdict) string {
 		return "the router's front is not answering on port " + t.port()
 	case frontHeldByOther:
 		return "port " + t.port() + " is held by another program, or serves a certificate that pointed sessions do not trust"
+	case frontUnproven:
+		return unprovenFront(t)
 	case frontUnknown:
 		return "whether the router's front answers on port " + t.port() + " could not be checked from here, so nothing was changed"
 	}
@@ -307,46 +318,61 @@ func writePointerCheck(dir string, f pointerCheckFile) error {
 }
 
 func probeFront(ctx context.Context, t frontTarget) frontVerdict {
+	if strings.HasPrefix(t.url, "http://") {
+		return frontPlain
+	}
 	v, _ := askFront(ctx, t, pointerProbeLimit)
 	return v
 }
 
 func askFront(ctx context.Context, t frontTarget, limit time.Duration) (frontVerdict, front.Health) {
+	v, health, _ := queryFront(ctx, t, limit)
+	return v, health
+}
+
+func queryFront(ctx context.Context, t frontTarget, limit time.Duration) (frontVerdict, front.Health, error) {
 	var health front.Health
 	if validateLoopbackURL(t.url) != nil {
-		return frontUnknown, health
+		return frontUnknown, health, nil
 	}
 	tr := &http.Transport{Proxy: nil, DisableKeepAlives: true}
 	if strings.HasPrefix(t.url, "https://") {
 		pem, err := os.ReadFile(t.trust)
 		roots := x509.NewCertPool()
 		if err != nil || !roots.AppendCertsFromPEM(pem) {
-			return frontUnknown, health
+			return frontUnknown, health, nil
+		}
+		if v := certificateCopyVerdict(t.trust, pem); v != frontAnswers {
+			return v, health, nil
 		}
 		tr.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
 	}
 	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	connected := false
-	limited = httptrace.WithClientTrace(limited, &httptrace.ClientTrace{ConnectDone: func(_, _ string, err error) { connected = connected || err == nil }})
+	var connected atomic.Bool
+	limited = httptrace.WithClientTrace(limited, &httptrace.ClientTrace{ConnectDone: func(_, _ string, err error) {
+		if err == nil {
+			connected.Store(true)
+		}
+	}})
 	req, err := http.NewRequestWithContext(limited, http.MethodGet, t.url+front.HealthPath, nil)
 	if err != nil {
-		return frontUnknown, health
+		return frontUnknown, health, nil
 	}
 	client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
-		return failedProbe(ctx, err, connected), health
+		return failedProbe(ctx, err, connected.Load()), health, err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if err != nil {
-		return failedProbe(ctx, err, connected), health
+		return failedProbe(ctx, err, connected.Load()), health, err
 	}
 	if resp.StatusCode == http.StatusOK && json.Unmarshal(raw, &health) == nil && health.Front > 0 {
-		return frontAnswers, health
+		return frontAnswers, health, nil
 	}
-	return frontHeldByOther, health
+	return frontHeldByOther, health, nil
 }
 
 func failedProbe(ctx context.Context, err error, connected bool) frontVerdict {
@@ -356,7 +382,7 @@ func failedProbe(ctx context.Context, err error, connected bool) frontVerdict {
 	switch {
 	case ctx.Err() != nil:
 		return frontUnknown
-	case errors.As(err, &cert), errors.As(err, &record):
+	case errors.As(err, &cert), errors.As(err, &record), errors.Is(err, http.ErrSchemeMismatch):
 		return frontHeldByOther
 	case connected, errors.Is(err, syscall.ECONNREFUSED):
 		return frontNotAnswering
@@ -367,9 +393,13 @@ func failedProbe(ctx context.Context, err error, connected bool) frontVerdict {
 }
 
 func acquirePointerLock(dir string) (*lock.Lock, error) {
+	return acquireNamedLock(dir, pointerLockName, 100)
+}
+
+func acquireNamedLock(dir, name string, tries int) (*lock.Lock, error) {
 	for i := 0; ; i++ {
-		l, err := lock.AcquireNamed(dir, pointerLockName)
-		if err == nil || !errors.Is(err, lock.ErrHeld) || i == 100 {
+		l, err := lock.AcquireNamed(dir, name)
+		if err == nil || !errors.Is(err, lock.ErrHeld) || i == tries {
 			return l, err
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -391,6 +421,9 @@ func observeRouterPointers(ctx context.Context, flagDir string) pointerCheckResu
 	}
 	out := newPointerChecker(true).check(ctx, dir)
 	if f, ok := foreignServiceFront(ctx, dir); ok && !slices.Contains(out.Foreign, f) {
+		out.Foreign = append(out.Foreign, f)
+	}
+	if f, ok := frontCertificateNotRenewed(ctx, dir); ok {
 		out.Foreign = append(out.Foreign, f)
 	}
 	return out

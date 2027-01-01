@@ -30,7 +30,7 @@ func TestModelStepIsSetOutsideTheConfiguration(t *testing.T) {
 			t.Fatalf("accepted %v", bad)
 		}
 	}
-	if code, out := cmd("--models", "claude-opus-example, claude-sonnet-example"); code != exitOK || out != "model step-down: on, through claude-opus-example, claude-sonnet-example, at a limit on one model's weekly window\n" {
+	if code, out := cmd("--models", "claude-opus-example, claude-sonnet-example"); code != exitOK || out != "model step-down: on, through claude-opus-example, claude-sonnet-example, at a limit that leaves the account's other models\n" {
 		t.Fatalf("%d %q", code, out)
 	}
 	after, _ := os.ReadFile(f.config)
