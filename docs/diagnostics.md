@@ -758,7 +758,7 @@ When a check observes a target in `error`, the supervisor writes the sanitized `
 
 The nine private sidecars added alongside `state.json` and the accounts directory are private records written atomically at mode `0600` (with symlink rejection on load). None of them persists transcript text, prompt text, filesystem paths, or secrets, and none is part of an online Studio push. Figures from two of them leave the file:
 
-- **`activity-rollup.json`.** In local Studio sessions, [Device activity](studio-api.md#device-activity) and [Loop diagnostics](studio-api.md#loop-diagnostics) read its counts when a person asks. Remote Studio, snapshots and cloud reports omit both.
+- **`activity-rollup.json`.** In local Studio sessions, [Device activity](studio-api.md#device-activity) reads its counts while Overview is open, and [Loop diagnostics](studio-api.md#loop-diagnostics) when a person asks. Remote Studio, snapshots and cloud reports omit both.
 - **`usage-ledger.json`.** A `complete` report adds its token totals and runner-reported cost for the `standard`, `text` and `telegram` formats, so they reach that webhook or Telegram ([completion reports](operations.md#per-loop-usage-ledger)). Other formats leave them out.
 
 

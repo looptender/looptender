@@ -1,0 +1,1 @@
+- Studio's Overview ends with one line that counts the last seven days: messages sent, wakes withheld, quiet checks and session resets. It loads by itself after the page. It replaces the **Device activity** heading and its **Read activity** button. Remote Studio still omits it.
