@@ -1,0 +1,1 @@
+- The work diff lists a new file with a space in its name, and any file with a quote mark or backslash in its name, under its real name. Before, the name was shown in quotes, with escape codes. A name with a tab, line break or other control character is still shown that way.
