@@ -79,7 +79,7 @@ jobs:
           fi
           test -f "$program"
           echo "LOOPTENDER_SESSIONPIPE_PROGRAM=$program" >> "$GITHUB_ENV"
-      - name: Read a fictional session of each harness through the real program, check doctor, a refused wake, a delivered one and the opt-in tier-1 limits file, in a scratch home
+      - name: Read a fictional session of each harness through the real program, check doctor, a refused wake, a delivered one, one answered by a copy and the opt-in tier-1 limits file, in a scratch home
         shell: bash
         env:
           LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED: "1"
@@ -90,6 +90,7 @@ jobs:
             TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram
             TestDoctorReadsTheRealSessionpipeProgram
             TestDoctorReadsTheRealTierOneSink
+            TestRealProgramAnswersAWakeFromACopy
             TestRealProgramAskedSessionCountsAsChildWork
             TestRealProgramDeliversAWakeToAStandInAgent
             TestRealProgramHoldsASecondWakeWhileTheFirstIsAnswered
@@ -98,6 +99,7 @@ jobs:
             TestRealProgramSessionThatEndsAndStartsAgain
             TestRealProgramTierOneFileGivesTheLimitAndNothingElse
             TestRealProgramTierZeroFileReadsAsEachState
+            TestRealProgramWakesASessionThatIsListening
             TestSessionpipeProgramPinIsTheNewestInspectedVersion
           PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
         run: |
@@ -116,7 +118,7 @@ jobs:
             exit 1
           fi
           grep -F 'names no sessionpipe program' "$log"
-      - name: Control, the control service not allowed, where the doctor state test and the delivered-wake test fail instead of stopping early
+      - name: Control, the control service not allowed, where the doctor state test, the delivered-wake test and the copy test fail instead of stopping early
         shell: bash
         env:
           LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED: "1"
@@ -145,6 +147,14 @@ jobs:
           fi
           grep -F 'a check that wakes a session through sessionpipe'"'"'s control service was not run' "$check"
           grep -F 'a woken turn that fires its hooks was not run' "$check"
+          copy="$RUNNER_TEMP/control-no-service-copy.log"
+          if go test -count=1 -timeout=10m ./internal/adapter/sessionpipe -run '^(TestRealProgramAnswersAWakeFromACopy|TestRealProgramWakesASessionThatIsListening)$' > "$copy" 2>&1; then
+            cat "$copy"
+            echo "The control passed: a wake answered by a copy through the control service could be skipped unnoticed."
+            exit 1
+          fi
+          grep -F 'a wake answered by a copy through sessionpipe'"'"'s control service was not checked' "$copy"
+          grep -F 'a wake to a session with a sessionpipe wait in it was not checked' "$copy"
       - name: Control, the real program writing a tier-1 file where tier 0 is read, where the reader and doctor tests fail
         shell: bash
         env:

@@ -370,6 +370,7 @@ func TestRegisteredResumeRenewsTheProgressLimitForAPersonOnly(t *testing.T) {
 			if tc.marker != "" {
 				t.Setenv(control.SupervisedLoopVar, tc.marker)
 			}
+			released := copyAnswered(t, dir)
 			before := progressBytes(t, dir)
 			prepared, _ := clientResume(context.Background(), registryDir, r.Entries[0].ID, "prepare-resume", "", false, tc.caller, tc.origin, "", time.Now, nil, false)
 			if prepared.Ticket == "" {
@@ -381,6 +382,9 @@ func TestRegisteredResumeRenewsTheProgressLimitForAPersonOnly(t *testing.T) {
 			}
 			if renewed := progressBytes(t, dir) != before; renewed != tc.renewed {
 				t.Fatalf("renewed %t, want %t", renewed, tc.renewed)
+			}
+			if got := released(); got != tc.renewed {
+				t.Fatalf("the hold after a copy answered: released %t, want %t", got, tc.renewed)
 			}
 			f.run("tick")
 			if held := ctlOf(t, f).AwaitingUser; held == tc.renewed {

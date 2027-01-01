@@ -12,7 +12,7 @@ Looptender does "today", it means before these stages were built.
 
 | Stage | State | Where |
 | --- | --- | --- |
-| 1. Say where a wake lands, and notice a copy | Not on main. A draft waits for the owner, because it edits AGENTS.md | [#1631](https://github.com/looptender/looptender/pull/1631) |
+| 1. Say where a wake lands, and notice a copy | On main. A Claude Code session is woken only [while it listens](../sessionpipe.md#a-claude-code-chat-has-to-be-listening) | [#1631](https://github.com/looptender/looptender/pull/1631), [how it works](../sessionpipe.md#a-wake-answered-by-a-copy) |
 | 2. Observed children | On main, opt-in | [#1630](https://github.com/looptender/looptender/pull/1630), [how it works](../sessionpipe.md#observed-children) |
 | 3. Looptender lanes for an observed Claude Code coordinator, with lane routes and `lanes wait` | On main. Tested with stand-in agents; no real observed session has started a lane | [#1632](https://github.com/looptender/looptender/pull/1632), [how it works](../native-lanes.md#lanes-for-an-observed-coordinator) |
 | 4. The finished-lane wake for a `wake_only` loop | Waits for a wake delivered to a real session | [Decision 5](#decided-2026-12-30) |

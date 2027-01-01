@@ -21,6 +21,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/adapter/factory"
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/away"
 	"github.com/looptender/looptender/internal/claim"
 	"github.com/looptender/looptender/internal/config"
@@ -2253,6 +2254,20 @@ func resumeEpisode(stateDir string, episodeHold bool, at time.Time, maxBriefs in
 	return saveEpisodeState(stateDir, st)
 }
 
+func releaseCopyHold(stateDir string, byPerson func() bool) error {
+	if !byPerson() {
+		return nil
+	}
+	st, err := state.Load(stateDir)
+	if err == nil {
+		err = sessionpipe.ReleaseCopyHold(filepath.Join(stateDir, "targets", st.Target()))
+	}
+	if err != nil {
+		return fmt.Errorf("the hold on wakes after a copy answered could not be released: %w", err)
+	}
+	return nil
+}
+
 var errEpisodeState = errors.New("the saved re-prompt and nudge counts could not be reset")
 
 func recordedCaller(f control.File) string {
@@ -2491,6 +2506,10 @@ func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued
 			}
 			var err error
 			if renewal, err = renewProgressLimit(cfg, *f, replyByPerson, time.Now().UTC()); err != nil {
+				_ = state.DropLimitAnswer(cfg.Loop.StateDir)
+				return fmt.Errorf("resume refused: %w; the loop is still %s", err, f.Summary())
+			}
+			if err := releaseCopyHold(cfg.Loop.StateDir, replyByPerson); err != nil {
 				_ = state.DropLimitAnswer(cfg.Loop.StateDir)
 				return fmt.Errorf("resume refused: %w; the loop is still %s", err, f.Summary())
 			}

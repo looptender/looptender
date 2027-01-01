@@ -1741,6 +1741,12 @@ In [run 52666566868](https://github.com/looptender/looptender/actions/runs/52666
 
 The weights of 2026-12-30 for the command and scenario tests and the packages come from merge queue runs 52392191401, 52397669746, 52397729204, 52397802452, 52403097943, 52405483172, 52405486235, 52405567527, 52651807136 and 52655504443. The supervise weights come from run 52666566868 alone, the first to log its tests one by one.
 
+**2027-01-01 refresh.** Command partition 3 was slowest in six of seven passing merge queue runs. In [the timed-out job](https://github.com/looptender/looptender/actions/runs/53189390855/job/164711092848) on `b599cccdd`, it reached 600 seconds after 1,069 tests. The demo recovery test alone took 50.9 seconds and had the default weight of 0.25 seconds.
+
+The new command, scenario and supervise weights use the four artifacts from each of these passing runs, in order: 53155841414, 53156812279, 53162094926, 53164998145, 53165057813, 53171416326 and 53184720035. Package weights use the same runs, rounded to whole seconds for medians of at least 10 seconds. For each shared package, add the four elapsed times from the first to last event in each log before taking the median across runs.
+
+To check the effect on other runs, generate command weights from just the first five. For each of the last two runs, use `timings` on all four logs and pass the combined test names to `partition` with the old and regenerated weights separately. Sum the recorded seconds for each group. The largest such sum fell from 523 to 484 seconds and from 525 to 488 seconds. These are estimates from recorded times. Runner speed and test concurrency can change actual elapsed time.
+
 **Compiling the command before the budget starts.** Some command tests build the command themselves with a plain `go build`, and two build it with `-trimpath -buildvcs=false`. Go caches the two forms apart, and neither shares compiled packages with the race build, so the first test in each partition to need one paid for a cold compile inside the 600 seconds. The daily cache holds the plain form, so that cost appeared only when no cache was found (35 to 85 seconds in the first such test of each partition in runs 51209381431 and 51238253368); it never holds the `-trimpath` form. `scripts/ci-race.py` now builds the command both ways once, without the race detector, before the budget starts, and prints how long each took; together they took 76 to 109 seconds in run 51255095084, which found the daily cache. The tests still run their own builds, which find the packages already compiled. The compile still counts toward the job's 30-minute limit. `ci-race-test.py` fails if a command test builds the command with other flags than these two forms.
 
 **Run plan and runner demand.** Full 4-partition Go race coverage (`cmd/looptender` plus every `internal/...` package) runs on `ubuntu-24.04` (`1x` billable multiplier). Because macOS runners carry a `10x` billable multiplier and org-wide macOS concurrency is tight (~5 concurrent slots), the macOS runner no longer launches three redundant full-repo race VMs: `scripts/ci-macos-race.py` runs every macOS/Unix `internal/` platform package, the [network-cut tool](live-network-cut.md) and all `cmd/looptender` macOS/service/daemon/freeze/socket tests under `-race` on the single `Other checks (macos-26)` runner (`scripts/ci-macos-race.py --check` fails on Linux CI if a `*_darwin*.go` file falls outside that coverage). On pull requests, `Plan the run` (`scripts/ci-plan.py`) inspects the changed files and outputs per-area flags so `ci-gate.py` accepts explicitly planned skips while still failing unexpected skips:
@@ -2211,7 +2217,7 @@ Capability/documentation review covers README, configuration, adapter reference,
 
 ## Sessionpipe: the real program in a scratch home
 
-Thirteen tests run the observed path against a real sessionpipe program instead of
+Fifteen tests run the observed path against a real sessionpipe program instead of
 fixture files and a stand-in command. They are skipped unless
 `LOOPTENDER_SESSIONPIPE_PROGRAM` names a sessionpipe program:
 
@@ -2229,7 +2235,7 @@ Node and the system folders, so it finds no agent program. It runs
 there, then pipes fictional Claude Code hook payloads to the program's own hook
 for one fictional session, and in one test for a second one whose hooks run
 with `SESSIONPIPE_ASKED_BY` naming the first. It installs no service, pairs nothing, has no
-receiver, and starts no agent; one test gives it a [stand-in agent program](#a-wake-delivered-to-a-stand-in-agent) of the repository's own. Only where
+receiver, and starts no agent; some tests give it a [stand-in agent program](#a-wake-delivered-to-a-stand-in-agent) of the repository's own. Only where
 `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` is also set does it run sessionpipe's
 control service, as a child process of the test (`control run`) in that
 scratch home, stopped by its process when the test ends ([below](#doctor-against-each-state-the-real-program-can-be-put-in)). The person's own sessionpipe configuration is
@@ -2239,7 +2245,7 @@ never read or written. Node must be on `PATH`.
 | --- | --- | --- |
 | [`TestRealProgramTierZeroFileReadsAsEachState`](../internal/adapter/sessionpipe/real_program_test.go) | Writes the tier-0 file for a start, a prompt, a permission notification, a stop, a second prompt, a failed stop and a session end | The reader reports idle, working, waiting on a person, idle, working, error of class unknown, then gone; its record keeps no folder, model, machine or prompt word |
 | [`TestRealProgramReadsEachHarnessItsFixturesCover`](../internal/adapter/sessionpipe/real_program_harness_test.go) | Writes the tier-0 file for one fictional session of each of nine more harnesses, from hook payloads in each harness's own shape | The reader reports each state in turn, per harness ([table below](#harness-payloads-and-where-their-shapes-come-from)); its record keeps no folder, model, machine or prompt word |
-| [`TestRealProgramRefusesAWakeWithNoService`](../internal/adapter/sessionpipe/real_program_test.go) | Answers `ask <harness>:<id> --quiet --text -` with no background service | The wake is recorded as refused with code `no_daemon`, and the next wake is held |
+| [`TestRealProgramRefusesAWakeWithNoService`](../internal/adapter/sessionpipe/real_program_test.go) | Answers `control status --json`, then `ask <harness>:<id> --quiet --json --text -`, with no background service | The look before the wake finds no service: nothing is asked, and the record says not sent, `no_daemon`. An ask made without that look is recorded as refused with code `no_daemon`, and the next wake is held |
 | [`TestRealProgramDeliversAWakeToAStandInAgent`](../internal/adapter/sessionpipe/real_program_test.go) | Answers the same command with its control service running, for a session of a [stand-in agent program](#a-wake-delivered-to-a-stand-in-agent) | A session written to a moment ago: refused with code `harness`, no turn started, the next wake held. The same session once idle: the stand-in runs one turn that starts with the wake text, the wake is recorded as answered, and the next wake is not held |
 | [`TestRealProgramHoldsASecondWakeWhileTheFirstIsAnswered`](../internal/adapter/sessionpipe/real_program_test.go) | Delivers a wake to the stand-in agent, which is kept answering | While the first wake is answered its record says delivering and a second wake is not started, so the stand-in gets one turn; once it answers, the record says answered and nothing is pending ([below](#a-second-wake-while-the-first-is-answered)) |
 | [`TestACheckWakesAnIdleSessionThroughTheRealSessionpipeProgram`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers the wake one `tick` of a waking loop sends, to the stand-in agent | The whole path from a check to the agent ([below](#a-check-that-wakes-a-session-end-to-end)) |
@@ -2247,6 +2253,8 @@ never read or written. Node must be on `PATH`.
 | [`TestRealProgramAskedSessionCountsAsChildWork`](../internal/adapter/sessionpipe/real_program_test.go) | Writes `delegated_by` on every tier-0 event of a second session whose hooks run with `SESSIONPIPE_ASKED_BY` naming the observed one: a start, a prompt, a permission notification, a stop, a second prompt and a session end | With [`children: observed`](sessionpipe.md#observed-children) the reader counts 0, 1, 1, 0, 1, then 0 working children while the observed session stays idle; a reader without the key counts none from the same file; the record keeps neither session id as written |
 | [`TestRealProgramSessionThatEndsAndStartsAgain`](../cmd/looptender/doctor_sessionpipe_session_program_test.go) | Writes a start, an end, a start with source `resume` under the same id, then a prompt | The loop holds at the end and reads on after a person's `resume`; doctor says what the session reads at each step ([below](#a-session-that-ends-and-starts-again)) |
 | [`TestDoctorReadsTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `--version`, `status --json`, `ask status` and `pool --json` | Doctor's version, hooks, sink, pool and send steps read them; the events file step changes once the first event is written; the program's version is the newest one the [tested-versions record](../internal/adapter/capability/tested_versions.go) names |
+| [`TestRealProgramAnswersAWakeFromACopy`](../internal/adapter/sessionpipe/real_program_test.go) | Answers the same command with its control service running, for a Claude Code session of the [stand-in agent program](#a-wake-answered-by-a-copy) | Nothing holds the session: the stand-in resumes it in place and the wake is recorded as answered. A live process holds it: sessionpipe runs the stand-in with `--fork-session`, its result names the copy, the wake is recorded as answered by a copy with no ID or text kept, the next wake is held with no time limit until a release, and nothing is sent to the copy. The look before a wake is replaced here, since it would stop both wakes; with it, the open session gets nothing |
+| [`TestRealProgramWakesASessionThatIsListening`](../internal/adapter/sessionpipe/real_program_test.go) | Runs `wait --session <id>` for the same open Claude Code session, and answers `control status --json` and the ask | Without the wait the session is not in `waiting`; with it, it is, the wait prints the wake, and no copy is started |
 | [`TestRealProgramTierOneFileGivesTheLimitAndNothingElse`](../internal/adapter/sessionpipe/real_program_test.go) | With a second sink at tier 1 on a file created private: writes both files for a turn with a tool call and a permission notification that ends well, a status-line usage reading with the five-hour window spent, a turn that fails with `rate_limit`, and a turn that fails with `server_error` | The reader reports idle, then an idle usage limit with the reading's reset time, then an errored turn of class rate_limit with that reset, then class unknown with no reset. The tier-1 file holds the tool name, the permission words and the folder; neither record keeps them, and the state folder holds only the two records |
 | [`TestDoctorReadsTheRealTierOneSink`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `status --json` with both sinks, then appends to the limits file | Doctor's sink step still reads the tier-0 sink, its limits sink step reads the tier-1 one, and off Windows the limits file is private before and after the program writes to it |
 | [`TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `ask status` and `pool --json` in each state it can be put in without an account | Doctor's send and pool steps name each state ([table below](#doctor-against-each-state-the-real-program-can-be-put-in)) |
@@ -2259,16 +2267,16 @@ and no other package.
 
 The [Sessionpipe program workflow](../.github/workflows/sessionpipe-program.yml)
 installs that pinned version from the lockfile with `npm ci --ignore-scripts`
-and runs the fourteen tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
+and runs the fifteen tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
 request or a push to `main` that changes the adapter, doctor's Sessionpipe
 checks, the tested-versions record, the helper or the workflow, and by hand. It
-is not a required check. A job fails unless all fourteen tests pass by name, so a
+is not a required check. A job fails unless all fifteen tests pass by name, so a
 skipped test cannot pass it. Each run also carries four controls that must fail:
 
 | Control | Why it must fail |
 | --- | --- |
 | No program named, with `LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED` set | A run that lost its program would otherwise skip every test |
-| A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service, and the three delivered-wake tests would be skipped |
+| A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service, and the three delivered-wake tests and the copy test would be skipped |
 | The real program's sink added at tier 1 (`LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER=1`, a switch only the helper reads) | The reader must refuse a file above tier 0 from the real program, and doctor must report the sink's tier. This still holds with limits on: tier 1 is read only from the separate limits file |
 | The real program's limits sink added at tier 2 (`LOOPTENDER_SESSIONPIPE_PROGRAM_LIMITS_TIER=2`) | The limits reader must refuse a file above tier 1 from the real program, so no class is read, and doctor must report that sink's tier |
 
@@ -2367,7 +2375,7 @@ What the run showed about the harnesses:
 ### A wake delivered to a stand-in agent
 
 `TestRealProgramDeliversAWakeToAStandInAgent` sends a wake the way a check
-does (`sessionpipe ask codex:<id> --quiet --text -`, through the adapter's own
+does (`sessionpipe ask codex:<id> --quiet --json --text -`, through the adapter's own
 send) and has the real control service deliver it. No provider program runs
 and nothing leaves the computer:
 
@@ -2401,9 +2409,56 @@ prompt does not start with it), `harness` taken out of the known codes (the
 refusal is recorded as `other`), and the service variable missing where the
 program is required.
 
-Not covered: a Claude Code session or any harness but Codex as the stand-in,
-a session open in a window (sessionpipe's waiter, Stop and inbox deliveries),
-and anything a real agent does with the text.
+Not covered: any harness but Codex and, for [a copy](#a-wake-answered-by-a-copy),
+Claude Code as the stand-in, sessionpipe's waiter and Stop deliveries, and
+anything a real agent does with the text.
+
+<a id="a-wake-answered-by-a-copy"></a>
+
+### A wake answered by a copy
+
+`TestRealProgramAnswersAWakeFromACopy` shows the case in which sessionpipe
+0.22.1 answers a wake [from a copy](sessionpipe.md#a-wake-answered-by-a-copy)
+of the session, with the same control service and the same stand-in program,
+built this time under the name `claude`. No provider program runs.
+
+- **The agent is the stand-in.** As `claude` it answers the command lines
+  sessionpipe runs for a Claude Code session: `--version`, `--help` (which
+  lists `--fork-session` and the permission modes, since sessionpipe reads
+  what this Claude Code can do from it), `auth status --json`, and
+  `-p … --resume <id> [--fork-session] <prompt>`. For a turn it records the
+  ID, the arguments and the prompt, and prints one fictional result whose
+  `session_id` is the session's own, or a fixed fictional ID when it was
+  asked for a copy. Sessionpipe is pointed at it with `SESSIONPIPE_CLAUDE`.
+- **The look is replaced.** Looptender now sends to a Claude Code session only
+  while it [listens](sessionpipe.md#a-claude-code-chat-has-to-be-listening),
+  so this test puts a stand-in in place of that look: it shows what happens
+  when the wait ends between the look and the send.
+- **The session is a file.** A one-line fictional transcript in the scratch
+  home's `.claude/projects` names the session's ID and folder.
+- **Open in a window is a file too.** A row in the scratch home's
+  `.claude/sessions`, of kind `interactive`, names the session and the test's
+  own process ID, which is how Claude Code says a live process holds a
+  session. The row publishes no inbox, and nothing is parked in the session.
+
+| Case | How the test sets it up | What sessionpipe 0.22.1 does | What is checked |
+| --- | --- | --- | --- |
+| Nothing holds it | The transcript only | Runs the stand-in with `--resume <id>` and returns its reply; the result names the session | One turn in the session itself, the record is answered, the next wake is not held |
+| A live process holds it | The registry row is added | Runs the stand-in with `--resume <id> --fork-session`; the result names the copy | A second turn that asks for a copy, the record is answered by a copy and keeps neither the copy's ID nor any text, the next wake is held three days later with no time, a release ends the hold, and the stand-in ran only those two turns |
+
+Mutations that fail it, each run here against the pinned 0.22.1: the
+result's session not acted on, and `--json` left off the command (both record
+the wake as answered); the hold made to end with the wake interval (the next
+wake is not held three days later); and the service variable missing where
+the program is required. The fixture tests in
+[`copy_test.go`](../internal/adapter/sessionpipe/copy_test.go) cover the
+result shapes the real program was not made to print: a result cut off, a
+session only inside the reply, and one that is not a session.
+
+Not covered: a real Claude Code, which was not run, so that a real
+`--fork-session` run names its copy the way the stand-in does is taken from
+sessionpipe's source; how a copy's events appear in the tier-0 file; the
+note sessionpipe gives the session at its next prompt; and the copy limit.
 
 <a id="a-second-wake-while-the-first-is-answered"></a>
 
