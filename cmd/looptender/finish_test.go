@@ -8,10 +8,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/userdir"
+	"gopkg.in/yaml.v3"
 )
 
 type finishRig struct {
@@ -22,6 +26,7 @@ type finishRig struct {
 
 func newFinishRig(t *testing.T, session string) *finishRig {
 	t.Helper()
+	finishPerson(t)
 	s := newStandInSinks(t)
 	code, dir, _, errOut := runObservedInit(t, "", noCLI, "--non-interactive", "--session", session, "--name", "observed-example")
 	if code != exitOK {
@@ -377,6 +382,7 @@ func TestFinishOffersNoLanesToACodexSession(t *testing.T) {
 }
 
 func TestFinishTakesTheLoopsName(t *testing.T) {
+	finishPerson(t)
 	s := newStandInSinks(t)
 	t.Setenv(registryDirEnv, filepath.Join(t.TempDir(), "registry"))
 	code, dir, _, errOut := runObservedInit(t, "", noCLI, "--non-interactive", "--session", spSession, "--name", "finish-by-name-example")
@@ -400,5 +406,231 @@ func TestFinishTakesTheLoopsName(t *testing.T) {
 	code, errOut = named("finish-by-name-example")
 	if enabled, _, _ := r.state(); code != exitOK || !enabled {
 		t.Errorf("exit %d, on %v: %s", code, enabled, errOut)
+	}
+}
+
+func finishPerson(t *testing.T) {
+	old, lanes := startFirstSessionByPerson, lanesEnableByPerson
+	startFirstSessionByPerson = func() bool { return true }
+	lanesEnableByPerson = func() bool { return true }
+	t.Cleanup(func() { startFirstSessionByPerson, lanesEnableByPerson = old, lanes })
+}
+
+func (r *finishRig) after(change func(), args ...string) (int, string) {
+	var out bytes.Buffer
+	e := env{ctx: r.t.Context(), stdout: &out, stderr: &out}
+	in := &answerAfter{do: change, text: strings.NewReader("yes\n")}
+	code := finishCommand(e, append([]string{"-c", r.path}, args...), in, r.find, nil)
+	return code, out.String()
+}
+
+func TestFinishRechecksBeforeAddingSink(t *testing.T) {
+	for _, name := range []string{"stop", "pause", "waiting", "completed", "superseded", "archive", "unreadable", "supervisor", "conflict", "listing", "privacy", "folder", "other setup"} {
+		t.Run(name, func(t *testing.T) {
+			r := newFinishRig(t, spSession)
+			cfg := r.load()
+			dir := cfg.Loop.StateDir
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			code, out := r.after(func() {
+				var err error
+				switch name {
+				case "archive":
+					_, _, err = control.ArchiveLoop(dir, "example", time.Now(), nil)
+				case "unreadable":
+					err = os.WriteFile(filepath.Join(dir, control.FileName), []byte("{"), 0600)
+				case "folder":
+					if err = os.Rename(dir, dir+".old"); err == nil {
+						err = os.Mkdir(dir, 0700)
+					}
+				case "other setup":
+					home, e := userdir.Config()
+					if e != nil {
+						t.Fatal(e)
+					}
+					held, e := lock.AcquireNamed(home, "sessionpipe-sink")
+					if e != nil {
+						t.Fatal(e)
+					}
+					t.Cleanup(func() { held.Release() })
+				case "supervisor":
+					var l *lock.Lock
+					l, err = lock.AcquireNamed(dir, lock.Daemon)
+					if err == nil {
+						t.Cleanup(func() { l.Release() })
+					}
+				case "conflict":
+					r.set("sinks", `{"name":"looptender","url":"file:/example/elsewhere","tier":0}`)
+				case "listing":
+					r.set("no-list", "")
+				case "privacy":
+					err = os.Chmod(filepath.Dir(cfg.Loop.Agent.Sessionpipe.EventsFile), 0755)
+				default:
+					_, err = control.Update(dir, func(f *control.File) {
+						switch name {
+						case "stop":
+							f.Stop = true
+						case "pause":
+							f.Paused = true
+						case "waiting":
+							f.AwaitingUser = true
+						case "completed":
+							f.Completed = true
+						case "superseded":
+							f.SupersededBy = "example"
+						}
+					})
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}, finishEverything(finishRepo(t))...)
+			_, adds := r.calls()
+			if code != exitFailed || len(adds) != 0 || r.config() != r.before || !strings.Contains(out, "finish stopped") {
+				t.Fatalf("code %d adds %v: %s", code, adds, out)
+			}
+		})
+	}
+}
+
+func TestFinishNeedsLanePermission(t *testing.T) {
+	finishPerson(t)
+	asPersonOutsideBB(t)
+	onTerminal(t, true)
+	lanesEnableByPerson = func() bool { return false }
+	var out, errs bytes.Buffer
+	e := env{ctx: t.Context(), stdout: &out, stderr: &errs}
+	find := func(string) (string, error) { t.Fatal("looked up sessionpipe"); return "", os.ErrNotExist }
+	args := append([]string{"-c", filepath.Join(t.TempDir(), config.FileName)}, finishEverything(finishRepo(t))...)
+	code := finishCommand(e, args, strings.NewReader("yes\n"), find, nil)
+	if code != exitFailed || out.Len() != 0 || !strings.Contains(errs.String(), "lanes enable") {
+		t.Fatalf("exit %d: %s", code, errs.String())
+	}
+}
+
+func TestFinishExistingRoutesStayBoundToReview(t *testing.T) {
+	for _, name := range []string{"route", "caps", "enabled route", "enabled caps", "unchanged"} {
+		t.Run(name, func(t *testing.T) {
+			r := newFinishRig(t, spSession)
+			cfg := r.load()
+			s := finishSetup{cfg: cfg, raw: []byte(r.before), laneRepo: finishRepo(t), laneModel: "example-model"}
+			raw, _, err := s.edited(false, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = os.WriteFile(r.path, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			enabled := strings.HasPrefix(name, "enabled")
+			if _, err = control.Update(cfg.Loop.StateDir, func(f *control.File) { f.Enabled = enabled }); err != nil {
+				t.Fatal(err)
+			}
+			code, out := r.after(func() {
+				if strings.HasSuffix(name, "route") {
+					err = os.WriteFile(r.path, bytes.Replace(raw, []byte("example-model"), []byte("other-model"), 1), 0600)
+				} else if strings.HasSuffix(name, "caps") {
+					err = nativelane.EnableWith(cfg.Loop.StateDir, 7, 12, "codex", nativelane.GitOptions{On: true, Network: true})
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}, "--max-active", "2", "--max-per-day", "5")
+			on, lanes, f := r.state()
+			_, adds := r.calls()
+			if name == "unchanged" {
+				if code != exitOK || !on || !lanes || f.MaxActive != 2 {
+					t.Fatalf("exit %d: %s", code, out)
+				}
+				return
+			}
+			if code != exitFailed || on != enabled || len(adds) != 0 || lanes != strings.HasSuffix(name, "caps") || lanes && (f.MaxActive != 7 || f.MaxPerDay != 12 || !f.LaneGit || !f.LaneNetwork || f.Provider() != "codex") {
+				t.Fatalf("exit %d: %s", code, out)
+			}
+		})
+	}
+}
+
+func TestFinishStopsWhenPausedDuringSinkAdd(t *testing.T) {
+	for _, name := range []string{"before config", "before enable"} {
+		t.Run(name, func(t *testing.T) {
+			r := newFinishRig(t, spSession)
+			dir := r.load().Loop.StateDir
+			if _, err := control.Update(dir, func(f *control.File) { f.Paused = true }); err != nil {
+				t.Fatal(err)
+			}
+			record := filepath.Join(dir, control.FileName)
+			if err := os.Rename(record, filepath.Join(r.dir, "paused")); err != nil {
+				t.Fatal(err)
+			}
+			r.set("pause-path", record)
+			r.set("mode", "pause")
+			var args []string
+			if name == "before config" {
+				args = finishEverything(finishRepo(t))
+			}
+			code, out, errOut := r.finish("yes\n", args...)
+			ctl, err := control.Load(dir)
+			_, adds := r.calls()
+			if err != nil || code != exitFailed || !ctl.Paused || ctl.Enabled || len(adds) != 1 || r.config() != r.before || !strings.Contains(out, "Done: sessionpipe lists") || !strings.Contains(errOut, "finish stopped") {
+				t.Fatalf("exit %d: %v %s %s", code, err, out, errOut)
+			}
+		})
+	}
+}
+
+func TestFinishReportsFilesAfterFailedReload(t *testing.T) {
+	r := newFinishRig(t, spSession)
+	s := finishSetup{cfg: r.load(), raw: []byte(r.before), wakeText: []byte("Example task"), maxSends: 3, wakes: &finishPart{chosen: true}, reload: func(string) (*config.Config, error) { return nil, errors.New("example failure") }}
+	s.folder, _ = os.Stat(s.cfg.Loop.StateDir)
+	var out bytes.Buffer
+	_, code := s.apply(env{ctx: t.Context(), stdout: &out, stderr: &out}, sinkInPlace)
+	wake, err := os.ReadFile(s.wakeFile())
+	if code != exitFailed || err != nil || string(wake) != "Example task" || !r.load().Loop.Agent.WakesObserved() || !strings.Contains(out.String(), s.wakeFile()) || !strings.Contains(out.String(), "written but cannot be loaded") || strings.Contains(out.String(), "was not changed") {
+		t.Fatalf("%d %v %s", code, err, out.String())
+	}
+}
+
+func TestFinishReviewsExistingWakesAndSkipsConfiguredCommands(t *testing.T) {
+	r := newFinishRig(t, spSession)
+	sentinel := filepath.Join(r.dir, "probe")
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(r.before), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if err := finishSet(yamlMapValue(yamlRoot(&doc), "loop"), []string{"touch", sentinel}, "network", "command"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := yaml.Marshal(&doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errs := r.finish("3\nyes\n", "--task", "Example task", "--max-sends", "3"); code != exitOK {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+	code, out, errs := r.finish("yes\n")
+	review, _, asked := strings.Cut(out, "Type yes")
+	if code != exitOK || !asked {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+	for _, want := range []string{"will SEND", spSession, "up to 3 sends", "registers the loop", "Records the observed session"} {
+		if !strings.Contains(review, want) {
+			t.Fatalf("missing %s in %s", want, review)
+		}
+	}
+	for _, answer := range []string{"", "yes\n"} {
+		if answer != "" {
+			r.set("sinks", "")
+		}
+		code, out, errs = r.finish(answer)
+		if code != exitOK || strings.Contains(out, "Type yes") != (answer != "") || !strings.Contains(out, "offline") {
+			t.Fatalf("%d %s %s", code, out, errs)
+		}
+		if _, err := os.Stat(sentinel); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("configured network command ran")
+		}
 	}
 }

@@ -25,6 +25,7 @@ func newStandInSinks(t *testing.T) *standInSinks {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in is a shell script; the real program covers Windows")
 	}
+	ownWritableHome(t)
 	asPersonOutsideBB(t)
 	onTerminal(t, true)
 	dir := t.TempDir()
@@ -40,6 +41,7 @@ status)
 sink)
   case "$(cat "$d/mode" 2>/dev/null)" in
   refuse) exit 1 ;;
+  pause) mv "$d/paused" "$(cat "$d/pause-path")" ;;
   quiet) exit 0 ;;
   lose-list) touch "$d/no-list"; exit 0 ;;
   hang) exec sleep 20 ;;

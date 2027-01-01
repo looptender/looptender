@@ -222,7 +222,9 @@ It shows one review, asks once, and then does what the review lists:
    you add `--max-active N`, `--max-per-day N`, `--lane-repo DIR` and
    `--lane-model MODEL`. It adds one Claude Code lane route. If the
    configuration already has lane routes, give only the two limits;
-4. turns the loop on.
+4. turns the loop on, records the observed session and registers the loop. If
+   wakes are already configured, the review shows the session and send limit
+   before you enable them.
 
 - **Leaving a part out.** Type its number, and again to put it back. Only `yes`
   starts anything; every other answer changes nothing. Parts that are already
@@ -230,11 +232,13 @@ It shows one review, asks once, and then does what the review lists:
 - **What stays yours.** It prints, and never runs, `sessionpipe ask on`,
   `sessionpipe control folders add` and the command that keeps the checks
   running (`service install`, or `start --background` on Windows). It does not
-  install Sessionpipe. It shows what `doctor` says and ends with the text for the
-  chat.
+  install Sessionpipe. It runs `doctor --offline` so diagnostics do not run
+  commands from the configuration. It ends with the text for the chat.
 - **Where it is refused.** Without a terminal, in a chat's own shell, in a BB
   thread and in a supervised session. These checks are cooperative, not proof
-  that a person is there.
+  that a person is there. Asking for lanes requires the same check as
+  `lanes enable`. Where it cannot check the parent processes, run `finish`
+  without the lane options.
 - **What it does not touch.** A loop that is stopped, paused, waiting for you or
   completed. On a loop that is already on, or whose supervisor is running, it
   does not change the configuration, so wakes and lane routes are then

@@ -172,7 +172,7 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 			return exitFailed
 		}
 	}
-	if code := lanesTurnOn(e, cfg, laneProvider, *maxActive, *maxPerDay, git); code != exitOK {
+	if code := lanesTurnOn(e, cfg, laneProvider, *maxActive, *maxPerDay, git, nil); code != exitOK {
 		return code
 	}
 	if observed {
@@ -182,18 +182,35 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 	return exitOK
 }
 
-func lanesTurnOn(e env, cfg *config.Config, laneProvider string, maxActive, maxPerDay int, git nativelane.GitOptions) int {
-	if f, _, err := nativelane.Load(cfg.Loop.StateDir); err == nil && !f.Enabled {
+func lanesTurnOn(e env, cfg *config.Config, laneProvider string, maxActive, maxPerDay int, git nativelane.GitOptions, check func(nativelane.File) error) int {
+	var pendingErr error
+	before := func(f nativelane.File) error {
+		if check != nil {
+			if err := check(f); err != nil {
+				return err
+			}
+		}
+		if f.Enabled {
+			return nil
+		}
 		refused, err := nativelane.RefusePending(cfg.Loop.StateDir, cfg.Loop.Name, time.Now(), "it was requested before lanes were enabled")
 		for _, r := range refused {
 			err = errors.Join(err, r.Err)
 		}
 		if err != nil {
-			e.errf("lanes enable refused, nothing enabled: an earlier lane request could not be cleared: %v", err)
+			pendingErr = fmt.Errorf("lanes enable refused, nothing enabled: an earlier lane request could not be cleared: %w", err)
+			return pendingErr
+		}
+		if check != nil {
+			return check(f)
+		}
+		return nil
+	}
+	if err := nativelane.EnableChecked(cfg.Loop.StateDir, maxActive, maxPerDay, laneProvider, git, before); err != nil {
+		if pendingErr != nil {
+			e.errf("%v", pendingErr)
 			return exitFailed
 		}
-	}
-	if err := nativelane.EnableWith(cfg.Loop.StateDir, maxActive, maxPerDay, laneProvider, git); err != nil {
 		e.errf("lanes enable: %v", err)
 		return exitUsage
 	}

@@ -58,6 +58,7 @@ func TestSetupAddsItsSinkToTheRealSessionpipeProgram(t *testing.T) {
 }
 
 func TestFinishAddsItsSinkToTheRealSessionpipeProgram(t *testing.T) {
+	finishPerson(t)
 	lab := testsessionpipe.Start(t)
 	asPersonOutsideBB(t)
 	onTerminal(t, true)

@@ -11,6 +11,7 @@ on:
       - internal/winbatch/**
       - cmd/looptender/doctor.go
       - cmd/looptender/doctor_sessionpipe*.go
+      - cmd/looptender/finish*.go
       - cmd/looptender/init_sessionpipe*.go
       - cmd/looptender/sessionpipe_wake_program_test.go
       - go.mod

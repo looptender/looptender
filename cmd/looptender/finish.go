@@ -3,12 +3,15 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"crypto/sha256"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,7 +36,14 @@ type finishPart struct {
 	write  func(io.Writer)
 }
 
+type finishEnableKey struct{}
+
 type finishSetup struct {
+	folder        os.FileInfo
+	enabled       bool
+	reviewedLanes nativelane.File
+	reload        func(string) (*config.Config, error)
+
 	cfg       *config.Config
 	raw       []byte
 	program   string
@@ -69,7 +79,7 @@ func finishCommand(e env, args []string, input io.Reader, lookPath func(string) 
 	var o initOptions
 	fs.StringVar(&o.task, "task", "", "the text each wake sends")
 	fs.StringVar(&o.taskFile, "task-file", "", "a file with the text each wake sends")
-	s := &finishSetup{}
+	s := &finishSetup{reload: config.Load}
 	fs.Int64Var(&s.maxSends, "max-sends", 0, "wakes sent before the loop holds for you")
 	fs.StringVar(&s.laneRepo, "lane-repo", "", "absolute path of the repository lanes work in")
 	fs.StringVar(&s.laneModel, "lane-model", "", "the model Claude Code lanes run on")
@@ -99,6 +109,10 @@ func finishCommand(e env, args []string, input io.Reader, lookPath func(string) 
 	case !initInputIsTerminal(input):
 		return refuse("it needs a terminal, where a person reads the review and types yes")
 	}
+	lanesRequested := visited["lane-repo"] || visited["lane-model"] || visited["max-active"] || visited["max-per-day"]
+	if lanesRequested && !lanesEnableByPerson() {
+		return refuse("turning lanes on requires the same person check as lanes enable")
+	}
 	if name != "" {
 		p, err := registeredConfigPath(name, "")
 		if err != nil {
@@ -122,6 +136,9 @@ func finishCommand(e env, args []string, input io.Reader, lookPath func(string) 
 	if refuseChangedConfig(e, cfg, "finish") || refuseReplacedStateFolder(e, cfg, "finish") {
 		return exitFailed
 	}
+	if s.folder, err = os.Stat(cfg.Loop.StateDir); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return refuse("%v", err)
+	}
 	if _, archived := archivedNow(cfg.Loop.StateDir); archived {
 		return refuse("loop %s is archived", cfg.Loop.Name)
 	}
@@ -129,7 +146,8 @@ func finishCommand(e env, args []string, input io.Reader, lookPath func(string) 
 	if err != nil {
 		return refuse("the loop's control record cannot be read: %v", err)
 	}
-	if ctl.Stop || ctl.Paused || ctl.AwaitingUser || ctl.Completed || ctl.SupersededBy != "" {
+	s.enabled = ctl.Enabled
+	if finishHeld(ctl) {
 		held := ctl
 		held.Enabled = true
 		return refuse("loop %s is not new, it is %s, and finish does not change that", cfg.Loop.Name, held.Summary())
@@ -144,9 +162,11 @@ func finishCommand(e env, args []string, input io.Reader, lookPath func(string) 
 		e.errf("finish: %v; nothing changed", err)
 		return exitUsage
 	}
-	if err := s.readLanes(visited); err != nil {
-		e.errf("finish: %v; nothing changed", err)
-		return exitUsage
+	if lanesRequested {
+		if err := s.readLanes(visited); err != nil {
+			e.errf("finish: %v; nothing changed", err)
+			return exitUsage
+		}
 	}
 	if s.editsConfig() {
 		if ctl.Enabled {
@@ -191,13 +211,6 @@ func (s *finishSetup) wakeFile() string {
 }
 
 func (s *finishSetup) readLanes(visited map[string]bool) error {
-	asked := false
-	for _, name := range []string{"lane-repo", "lane-model", "max-active", "max-per-day"} {
-		asked = asked || visited[name]
-	}
-	if !asked {
-		return nil
-	}
 	if harness, _, _ := observedSessionRef(s.cfg); harness != claudeCodeHarness {
 		return errors.New("lanes for an observed session need a Claude Code session")
 	}
@@ -205,6 +218,7 @@ func (s *finishSetup) readLanes(visited map[string]bool) error {
 	if err != nil {
 		return fmt.Errorf("the lanes record cannot be read: %w", err)
 	}
+	s.reviewedLanes = f
 	if f.Enabled {
 		return errors.New("lanes are already on for this loop; lanes enable changes their limits")
 	}
@@ -282,7 +296,7 @@ func (s *finishSetup) edited(wakes, laneRoute bool) ([]byte, *config.Config, err
 			return nil, nil, err
 		}
 	}
-	cfg, err := config.Parse(next)
+	cfg, err := config.LoadReviewed(s.cfg.Path(), map[config.SourceKind][]byte{config.SourceConfig: next})
 	if err != nil {
 		return nil, nil, fmt.Errorf("the configuration would not be valid: %w", err)
 	}
@@ -354,6 +368,20 @@ func (s *finishSetup) review(enabled bool) ([]*finishPart, error) {
 	}
 	if !enabled {
 		s.on = &finishPart{title: "Turn the loop on", chosen: true, write: func(w io.Writer) {
+			if loop := s.cfg.Loop; loop.Agent.WakesObserved() {
+				first, most := loop.Progress.IdleSpacingWaits()
+				fmt.Fprintf(w, "This loop will SEND to a session. Wakes are already configured for %s.\n", loop.Agent.Sessionpipe.Session)
+				if loop.Limits.MaxSends > 0 {
+					fmt.Fprintf(w, "Enabling allows up to %d sends.\n", loop.Limits.MaxSends)
+				} else {
+					fmt.Fprintln(w, "There is no send count limit.")
+				}
+				fmt.Fprintf(w, "Idle spacing ranges from %s to %s.\n", first, most)
+				if loop.Limits.Deadline != "" {
+					fmt.Fprintf(w, "Deadline: %s\n", loop.Limits.Deadline)
+				}
+			}
+			fmt.Fprintln(w, "Records the observed session and registers the loop on this device.")
 			fmt.Fprintln(w, "Changes the loop's own control record. Its checks begin once its supervisor")
 			fmt.Fprintln(w, "runs, and starting that stays your step: the command is printed at the end.")
 			fmt.Fprintf(w, "To undo it: %s disable -c %s\n", initCommandPrefix(), commandQuote(s.cfg.Path()))
@@ -454,29 +482,136 @@ func finishAnswer(e env, r *bufio.Reader, parts []*finishPart) bool {
 
 func (p *finishPart) wanted() bool { return p != nil && p.chosen }
 
+func finishHeld(f control.File) bool {
+	return f.Stop || f.Paused || f.AwaitingUser || f.Completed || f.SupersededBy != ""
+}
+
+func (s *finishSetup) checkControl(f control.File) error {
+	if finishHeld(f) || f.Enabled != s.enabled {
+		return errors.New("the loop's controls changed while you read the review")
+	}
+	if err := archivedRefusal(s.cfg, "finish", f); err != nil {
+		return err
+	}
+	if holds, err := holdsFor(s.cfg.Path(), s.cfg); err != nil {
+		return err
+	} else if len(holds) > 0 {
+		return errors.New("the loop has a saved hold")
+	}
+	return s.checkSources()
+}
+
+func (s *finishSetup) checkSources() error {
+	if err := s.cfg.CheckSources(); err != nil {
+		return fmt.Errorf("configuration changed while you read the review: %w", err)
+	}
+	sum, ok := s.cfg.SourceSum(s.cfg.Path())
+	if !ok || sum != fmt.Sprintf("%x", sha256.Sum256(s.raw)) {
+		return errors.New("the configuration no longer matches the review")
+	}
+	now, err := os.Stat(s.cfg.Loop.StateDir)
+	if s.folder == nil && errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil || s.folder == nil || !os.SameFile(s.folder, now) {
+		return errors.New("the loop's state folder changed while you read the review")
+	}
+	return nil
+}
+
+func (s *finishSetup) checkLaneRecord(f nativelane.File) error {
+	if f.Enabled || !reflect.DeepEqual(f, s.reviewedLanes) {
+		return errors.New("the lanes record changed while you read the review")
+	}
+	return nil
+}
+
+func (s *finishSetup) check() error {
+	dir := s.cfg.Loop.StateDir
+	if s.lanes.wanted() {
+		f, _, err := nativelane.Load(dir)
+		if err != nil {
+			return err
+		}
+		if err := s.checkLaneRecord(f); err != nil {
+			return err
+		}
+	}
+	return s.checkLoop()
+}
+
+func (s *finishSetup) checkLoop() error {
+	ctl, err := control.Load(s.cfg.Loop.StateDir)
+	if err != nil {
+		return err
+	}
+	return s.checkControl(ctl)
+}
+
 func (s *finishSetup) apply(e env, sink sinkResult) (sinkResult, int) {
 	stopped := func(what string) int {
 		e.errf("finish stopped: %s. What is reported as done above stays; nothing after it was tried. Run finish again to see what is left", what)
 		return exitFailed
 	}
-	if s.sink.wanted() {
-		if sink = runSinkAdd(e, s.program, s.cfg.Loop.Agent.Sessionpipe.EventsFile, s.cfg.Path()); sink != sinkInPlace {
-			return sink, stopped("the sink is not confirmed")
+	if err := s.check(); err != nil {
+		return sink, stopped(err.Error())
+	}
+	if err := startSuccessionGuard(s.cfg); err != nil {
+		return sink, stopped(err.Error())
+	}
+	if msg := refuseSecondLoop(s.cfg, findOtherLoops(s.cfg), "finish"); msg != "" {
+		return sink, stopped(msg)
+	}
+	dir := s.cfg.Loop.StateDir
+	if s.folder == nil && (s.wakes.wanted() || s.lanes.wanted() || s.on.wanted()) {
+		if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
+			return sink, stopped(err.Error())
+		}
+		if err := os.Mkdir(dir, 0700); err != nil {
+			return sink, stopped(err.Error())
+		}
+		var err error
+		if s.folder, err = os.Stat(dir); err != nil {
+			return sink, stopped(err.Error())
 		}
 	}
 	wakes, laneRoute := s.wakes.wanted(), s.lanes.wanted() && s.addsLaneRoute()
 	if wakes || laneRoute {
-		if err := s.writeConfig(wakes, laneRoute); err != nil {
-			return sink, stopped(fmt.Sprintf("the configuration was not changed: %v", err))
+		lease, err := lock.AcquireNamedShared(dir, lock.Daemon)
+		if err != nil {
+			return sink, stopped("cannot rule out a running supervisor: " + err.Error())
 		}
-		fmt.Fprintln(e.stdout, "Done: the configuration is changed.")
+		defer lease.Release()
+	}
+	if s.sink.wanted() {
+		if sink = runSinkAdd(e, s.program, s.cfg.Loop.Agent.Sessionpipe.EventsFile, s.cfg.Path(), s.check); sink != sinkInPlace {
+			return sink, stopped("the sink is not confirmed")
+		}
+	}
+	if wakes || laneRoute {
+		if err := s.writeConfig(e.stdout, wakes, laneRoute); err != nil {
+			return sink, stopped(err.Error())
+		}
 	}
 	if s.lanes.wanted() {
-		if lanesTurnOn(e, s.cfg, s.provider, s.maxActive, s.maxPerDay, nativelane.GitOptions{}) != exitOK {
+		if err := s.check(); err != nil {
+			return sink, stopped(err.Error())
+		}
+		guard := func(f nativelane.File) error {
+			if err := s.checkLaneRecord(f); err != nil {
+				return err
+			}
+			return s.checkLoop()
+		}
+		if lanesTurnOn(e, s.cfg, s.provider, s.maxActive, s.maxPerDay, nativelane.GitOptions{}, guard) != exitOK {
 			return sink, stopped("lanes are not confirmed on")
 		}
 	}
 	if s.on.wanted() {
+		if err := s.checkSources(); err != nil {
+			return sink, stopped(err.Error())
+		}
+		e.ctx = context.WithValue(e.ctx, finishEnableKey{}, s.checkControl)
 		if turnLoopOn(e, s.cfg, "", false) != exitOK {
 			return sink, stopped("the loop was not turned on")
 		}
@@ -484,47 +619,52 @@ func (s *finishSetup) apply(e env, sink sinkResult) (sinkResult, int) {
 	return sink, exitOK
 }
 
-func (s *finishSetup) writeConfig(wakes, laneRoute bool) error {
+func (s *finishSetup) writeConfig(w io.Writer, wakes, laneRoute bool) error {
 	l, err := lock.Acquire(s.cfg.Loop.StateDir)
 	if err != nil {
 		return err
 	}
 	defer l.Release()
-	now, err := os.ReadFile(s.cfg.Path())
-	if err != nil {
+	if err := s.check(); err != nil {
 		return err
 	}
-	if !bytes.Equal(now, s.raw) {
-		return errors.New("it changed while you read the review")
-	}
-	ctl, err := control.Load(s.cfg.Loop.StateDir)
-	if err != nil {
-		return err
-	}
-	if ctl.Enabled {
-		return errors.New("the loop was turned on while you read the review")
-	}
-	next, _, err := s.edited(wakes, laneRoute)
+	next, reviewed, err := s.edited(wakes, laneRoute)
 	if err != nil {
 		return err
 	}
 	if wakes {
+		if err := s.check(); err != nil {
+			return err
+		}
 		if err := finishNewFile(s.wakeFile(), s.wakeText); err != nil {
 			return err
 		}
 	}
-	if err := replaceFile(s.cfg.Path(), next); err != nil {
+	if err = s.check(); err == nil {
+		err = replaceFile(s.cfg.Path(), next)
+	}
+	if err != nil {
 		if wakes {
 			err = errors.Join(err, os.Remove(s.wakeFile()))
 		}
 		return err
 	}
-	cfg, err := config.Load(s.cfg.Path())
-	if err != nil {
-		return fmt.Errorf("it was written but cannot be loaded: %w", err)
+	fmt.Fprintln(w, "Done: the configuration is changed.")
+	if wakes {
+		fmt.Fprintf(w, "Done: wake text saved in %s.\n", s.wakeFile())
 	}
-	s.cfg = cfg
-	return nil
+	cfg, err := s.reload(s.cfg.Path())
+	if err != nil {
+		return fmt.Errorf("the configuration was written but cannot be loaded: %w", err)
+	}
+	if cfg.SourcesDigest() != reviewed.SourcesDigest() {
+		return errors.New("the configuration changed during reload")
+	}
+	if cfg.Loop.StateDir != s.cfg.Loop.StateDir {
+		return errors.New("the state folder changed after writing the configuration")
+	}
+	s.cfg, s.raw = cfg, next
+	return s.check()
 }
 
 func finishNewFile(path string, data []byte) error {
@@ -545,8 +685,8 @@ func finishNewFile(path string, data []byte) error {
 func (s *finishSetup) close(e env, sink sinkResult, lookPath func(string) (string, error), run doctorRun) int {
 	cfgPath := s.cfg.Path()
 	sh := currentShell(lookPath)
-	fmt.Fprintf(e.stdout, "\nWhat doctor says now. Steps that are still yours show here as missing:\n\n")
-	doctor(e, []string{"-c", cfgPath}, run)
+	fmt.Fprintf(e.stdout, "\nWhat doctor says now (offline). External commands are skipped:\n\n")
+	doctor(e, []string{"-c", cfgPath, "--offline"}, run)
 	fmt.Fprintf(e.stdout, "\nWhat is left for you, in this terminal. Looptender runs none of it:\n\n")
 	if sink != sinkInPlace {
 		printInitStep(e.stdout, sinkStep(sink), sessionpipeSinkLine(s.cfg.Loop.Agent.Sessionpipe.EventsFile))

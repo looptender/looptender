@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/sessionpipe"
+	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/userdir"
 )
 
 const (
@@ -151,7 +153,7 @@ func offerSink(e env, r *bufio.Reader, lookPath func(string) (string, error), ev
 		fmt.Fprintln(e.stdout, "Not run. Nothing was changed in sessionpipe.")
 		return sinkLeftToPerson
 	}
-	return runSinkAdd(e, program, eventsFile, cfgPath)
+	return runSinkAdd(e, program, eventsFile, cfgPath, nil)
 }
 
 func printSinkFacts(w io.Writer, eventsFile string) {
@@ -168,7 +170,28 @@ func printSinkFacts(w io.Writer, eventsFile string) {
 	fmt.Fprintln(w, "                  The file stays; delete it yourself.")
 }
 
-func runSinkAdd(e env, program, eventsFile, cfgPath string) sinkResult {
+func runSinkAdd(e env, program, eventsFile, cfgPath string, check func() error) sinkResult {
+	dir, err := userdir.Config()
+	if err != nil {
+		e.errf("Cannot locate the setup lock: %v", err)
+		return sinkNotAdded
+	}
+	held, err := lock.AcquireNamed(dir, "sessionpipe-sink")
+	if err != nil {
+		e.errf("Cannot lock Sessionpipe setup: %v", err)
+		return sinkNotAdded
+	}
+	defer held.Release()
+	pinned := func(string) (string, error) { return program, nil }
+	if ready, result := sinkToOffer(e, pinned, eventsFile, cfgPath); ready == "" {
+		return result
+	}
+	if check != nil {
+		if err := check(); err != nil {
+			e.errf("%v", err)
+			return sinkNotAdded
+		}
+	}
 	runErr := addSink(e.ctx, program, eventsFile)
 	after, listErr := readSinks(e.ctx, program, eventsFile, cfgPath)
 	var exit *exec.ExitError
@@ -187,6 +210,8 @@ func runSinkAdd(e env, program, eventsFile, cfgPath string) sinkResult {
 func eventsFileIsPrivate(file string) bool {
 	if info, err := os.Lstat(file); err == nil {
 		return info.Mode().IsRegular() && (info.Mode().Perm()&0o077 == 0 || sessionpipe.FolderIsPrivate(file))
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false
 	}
 	folder, err := os.Stat(filepath.Dir(file))
 	return err == nil && folder.IsDir() && folder.Mode().Perm()&0o077 == 0
