@@ -139,7 +139,9 @@ Unreleased, tested with stand-ins. A person can set `antigravity.mode` on a prim
 
 After every new or resumed open, the worker checks that `configOptions` offers your choice. After model and effort setup it sends `session/set_config_option` with `configId: "mode"`, even if the reported mode already matches. A missing choice, refusal or different echo stops the turn before any prompt. A missing choice shows `mode_unavailable`. A refusal or different echo shows `mode_not_confirmed`. Both stay `unknown` and cause no handoff.
 
-**To reset a saved mode, set `mode: default` explicitly.** Removing the key sends no mode request. The [ACP resume response](https://agentclientprotocol.com/protocol/v1/schema#resumesessionresponse) can report the current value in `configOptions` or `modes.currentModeId`. With no key, a reported non-default mode stops the turn. If neither field reports a mode, Looptender keeps the existing behaviour and cannot tell whether the agent retained an earlier choice.
+**Without the key**, Looptender sends no mode request and leaves your own `agy` settings alone. It ignores modes reported on open and during a turn. The [ACP resume response](https://agentclientprotocol.com/protocol/v1/schema#resumesessionresponse) can omit the mode, so Looptender keeps track of the non-default mode it last set and confirmed for the saved conversation.
+
+**Removing the key** after Looptender confirmed `accept-edits` or `plan` stops the next turn before a prompt with `mode_reset_required`. Set `antigravity.mode: default` and wait for confirmation before removing the key, or [remove the saved session](operations.md#resetting-an-antigravity-target). Either clears the record. A mode chosen by `agy` alone never creates this record.
 
 See [Antigravity lanes](design/antigravity-lanes.md) for the separate lane decision. `lanes spawn` still refuses Antigravity.
 
@@ -266,6 +268,7 @@ After building and installing `looptender` from `main` (for example `go install 
 5. **Debugging turn state on disk** (under `<state_dir>/targets/primary/`):
    - `acp-turn.json` — current turn identity.
    - `acp-session.json` — exact opaque conversation ID written once on the first prompt reservation.
+   - `acp-session-mode.json` — the session ID and last non-default mode confirmed for this route, stored separately so older versions can still read the session.
    - `acp-session-reset.json` — the turn whose conversation a person forgot with `session reset`; present only after one.
    - `acp-turns/<turn>/` — per-turn records (current and immediately preceding turn are retained; older turn directories are pruned automatically):
      - `acp-pending.json` — stop key recorded before worker spawn.

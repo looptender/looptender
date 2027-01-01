@@ -147,3 +147,10 @@ func TestStatusSurfacesErrorEvidenceInTextAndJSON(t *testing.T) {
 		})
 	}
 }
+
+func TestAntigravityModeResetStatus(t *testing.T) {
+	line := errorEvidenceLine(&evidence.Detail{Source: "antigravity_acp", Code: "mode_reset_required"})
+	if !strings.Contains(line, "Set antigravity.mode: default to reset it, or remove the saved session with looptender session reset") {
+		t.Fatal(line)
+	}
+}

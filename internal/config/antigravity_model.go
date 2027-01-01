@@ -13,7 +13,7 @@ func ValidAntigravityMode(mode string) bool {
 
 func (a Antigravity) ModeDescription() string {
 	if a.Mode == "" {
-		return "antigravity.mode is unset. Set default explicitly to reset a saved mode."
+		return "antigravity.mode is not set. The mode from your own agy settings applies."
 	}
 	text := "antigravity.mode: " + a.Mode
 	if a.Mode == "accept-edits" {

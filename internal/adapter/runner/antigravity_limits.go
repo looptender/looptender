@@ -111,7 +111,7 @@ func (d Dir) antigravityFacts(turn string) (antigravityFacts, bool) {
 	}
 	var f antigravityFacts
 	if _, mode := fields["modeFailure"]; auth && mode {
-		if !acpString(fields, "modeFailure", &f.modeFailure) || (f.modeFailure != "mode_unavailable" && f.modeFailure != "mode_not_confirmed") {
+		if !acpString(fields, "modeFailure", &f.modeFailure) || (f.modeFailure != "mode_reset_required" && f.modeFailure != "mode_unavailable" && f.modeFailure != "mode_not_confirmed") {
 			return antigravityFacts{}, false
 		}
 	} else if _, lost := fields["sessionNotFound"]; auth && lost {

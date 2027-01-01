@@ -321,7 +321,7 @@ See [Grok Build supervision](cursor.md) for stdin transport, exact identity, out
 
 ## Antigravity permission mode
 
-On an `adapter: antigravity` route you can add `mode` under `antigravity` in the loop or its fallback file (unreleased). Only `default`, `accept-edits` and `plan` are accepted. `accept-edits` covers file edits only. Commands still ask unless your own rules allow them. Omit the key to send no mode request. Set `default` explicitly to reset a saved mode. See [permission mode](antigravity.md#permission-mode) for resume checks and failures.
+On an `adapter: antigravity` route you can add `mode` under `antigravity` in the loop or its fallback file (unreleased). Only `default`, `accept-edits` and `plan` are accepted. `accept-edits` covers file edits only. Commands still ask unless your own rules allow them. Omit the key to leave your own `agy` settings alone. If Looptender confirmed a non-default mode in this conversation, removing the key stops the turn before any prompt. Set `default` and wait for confirmation first, or remove the saved session. See [permission mode](antigravity.md#permission-mode) for resume checks and failures.
 
 ## Generic ACP agent
 

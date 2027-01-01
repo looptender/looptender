@@ -88,7 +88,7 @@ func antigravityStandIn() {
 			if current["mode"] == "" {
 				current["mode"] = "default"
 			}
-			out = append(out, map[string]any{"id": "mode", "currentValue": current["mode"], "options": []any{map[string]string{"value": "accept-edits"}}})
+			out = append(out, map[string]any{"id": "mode", "currentValue": current["mode"], "options": []any{map[string]string{"value": "accept-edits"}, map[string]string{"value": "default"}, map[string]string{"value": "plan"}}})
 		}
 		return out
 	}
@@ -1184,5 +1184,42 @@ func TestAntigravityRunnerMode(t *testing.T) {
 				t.Fatal(w.events(t))
 			}
 		})
+	}
+}
+
+func TestAntigravityRemovedMode(t *testing.T) {
+	for _, reset := range []bool{false, true} {
+		w := newAntigravityWorld(t, "offer-mode", false)
+		turn := func(mode string) decide.Observation {
+			w.a.cfg.Mode = mode
+			w.send(t, "example")
+			waitFor(t, w.a.dir, Finished)
+			return w.observe(t)
+		}
+		if obs := turn("accept-edits"); obs.State != decide.Idle || antigravityTestSaved(t, w) != antigravitySession {
+			t.Fatal(obs)
+		}
+		if set, err := w.a.dir.antigravityModeSet("another-session"); err != nil || set {
+			t.Fatalf("unrelated session: %v %v", set, err)
+		}
+		if obs := turn(""); obs.ErrorClass != decide.ErrUnknown || obs.Evidence.Code != "mode_reset_required" || len(w.named(t, "prompt")) != 1 {
+			t.Fatalf("%+v %v", obs, w.events(t))
+		}
+		if reset {
+			if obs := turn("plan"); obs.State != decide.Idle {
+				t.Fatal(obs)
+			}
+			if had, err := w.rebuilt().ResetSession(); !had || err != nil {
+				t.Fatalf("reset %v %v", had, err)
+			}
+		} else if obs := turn("default"); obs.State != decide.Idle {
+			t.Fatal(obs)
+		}
+		if _, err := os.Lstat(w.a.dir.path(antigravityModeName)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("saved mode still present: %v", err)
+		}
+		if obs := turn(""); obs.State != decide.Idle || len(w.named(t, "prompt")) != 3 || len(w.named(t, "config")) != 2 {
+			t.Fatalf("%+v %v", obs, w.events(t))
+		}
 	}
 }

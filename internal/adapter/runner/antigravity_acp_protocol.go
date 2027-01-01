@@ -243,13 +243,13 @@ func (g *AntigravityACPGate) failMode() error {
 }
 
 func (g *AntigravityACPGate) acceptsMode(mode string) bool {
-	if g.wantMode == "" {
-		return mode == "default"
-	}
 	return config.ValidAntigravityMode(mode) && (!g.modeConfirmed || mode == g.wantMode)
 }
 
 func (g *AntigravityACPGate) checkMode(payload map[string]json.RawMessage, options map[string]string) error {
+	if g.wantMode == "" {
+		return nil
+	}
 	if value, ok := options["mode"]; ok && !g.acceptsMode(value) {
 		return g.failMode()
 	}
@@ -260,7 +260,7 @@ func (g *AntigravityACPGate) checkMode(payload map[string]json.RawMessage, optio
 			return g.failMode()
 		}
 	}
-	if g.phase == "opening" && g.wantMode != "" {
+	if g.phase == "opening" {
 		all, ok := acpGenericOptions(payload)
 		mode, found := acpOptionByID(all, "mode")
 		if !ok {
@@ -721,7 +721,7 @@ func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id
 		if !acpString(update, "sessionUpdate", &kind) {
 			return nil, g.fail()
 		}
-		if kind == "current_mode_update" && !g.generic {
+		if kind == "current_mode_update" && g.wantMode != "" {
 			var current string
 			if !acpString(update, "currentModeId", &current) || !g.acceptsMode(current) {
 				return nil, g.failMode()

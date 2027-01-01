@@ -131,6 +131,16 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	if err != nil {
 		return fail(2)
 	}
+	if spec.Profile == "" && spec.Mode == "" && saved != "" {
+		set, err := d.antigravityModeSet(saved)
+		if err != nil {
+			return fail(2)
+		}
+		if set {
+			_ = turnDir.saveAntigravityFacts(antigravityFacts{turn: spec.Turn, modeFailure: "mode_reset_required", endedAt: time.Now()})
+			return fail(2)
+		}
+	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		return fail(2)
@@ -264,6 +274,11 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 			setupOnce.Do(func() { close(setupDone) })
 			if !current() {
 				return errAntigravityRecords
+			}
+			if spec.Profile == "" && spec.Mode != "" {
+				if err := d.saveAntigravityMode(c.SessionID, spec.Mode); err != nil {
+					return err
+				}
 			}
 		}
 		err := hold(ctx, c)

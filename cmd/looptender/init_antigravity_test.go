@@ -281,6 +281,10 @@ func TestDoctorAntigravityExitHelper(t *testing.T) {
 func TestAntigravityRouteModeReview(t *testing.T) {
 	a := config.Agent{Adapter: "antigravity", Antigravity: &config.Antigravity{Mode: "accept-edits"}}
 	b := config.Agent{Adapter: "antigravity", Antigravity: &config.Antigravity{Mode: "plan"}}
+	unset := config.Agent{Adapter: "antigravity", Antigravity: &config.Antigravity{}}
+	if mode, text := limitsPermission(unset, b, false); mode != "" || text != "the program's own default" || limitsPermissionText(unset) != text || !strings.Contains(unset.Antigravity.ModeDescription(), "your own agy settings") {
+		t.Fatal(mode, text)
+	}
 	mode, text := limitsPermission(a, b, false)
 	if mode != "accept-edits" || !strings.Contains(text, "commands still ask") || limitsPermissionText(a) != text || limitsHeadlessPermissionOf(a) == limitsHeadlessPermissionOf(b) {
 		t.Fatal(mode, text)
