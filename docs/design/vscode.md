@@ -1,16 +1,26 @@
 # Looptender for people who work in VS Code (design)
 
-Status: **proposed 2027-01-01.** Nothing here is built. It changes no rule in
-AGENTS.md and no order in the [roadmap](../roadmap.md). Four
-[questions](#questions-for-the-owner) are for the owner.
+Status: **direction decided 2027-01-01.** One
+[question](#question-for-the-owner) is open. This page changes no rule in
+AGENTS.md.
 
-**Short answer.** A Claude Code or Codex chat in VS Code can very likely be
-watched by Looptender today, with no new code, through
-[Sessionpipe](../sessionpipe.md#observed-sessions). The vendors' own programs,
-taken from their editor extensions, were run for this note and were seen
-correctly. What is missing is one look at it inside the editor itself. Steering
-such a chat is a separate, larger piece of work, and VS Code now has an
-interface for it that did not appear in our November review.
+## Decided 2027-01-01
+
+The owner decided:
+
+- **No Looptender extension or plugin for each editor**, VS Code included.
+- **No growing set of adapters, one per editor.** The Agent Client Protocol
+  (ACP) already exists to connect agents and editors.
+- **The BB plugin stays.**
+
+An extension for VS Code was considered and not chosen: each editor would need
+its own, kept current for good.
+
+**Where that leaves a person in VS Code.** Looptender can very likely watch
+their Claude Code or Codex chat today, with no new code, through
+[Sessionpipe](../sessionpipe.md#a-chat-in-vs-code). The programs inside both
+editor extensions were run for this note and were seen correctly. Nobody has yet
+looked inside a running editor. Looptender cannot steer such a chat.
 
 ## How each claim is marked
 
@@ -63,96 +73,73 @@ Looptender. Use an empty folder and no private work. It costs a few short turns.
 Note the four versions. For Codex, trust the hooks first (`codex`, then
 `/hooks`) and take the session id from `sessionpipe tail --tier 0 --json`.
 
-## Three ways in, compared
+## What serves every editor
 
-| | 1. Watch through hooks and Sessionpipe | 2. An adapter for VS Code's Agent Host | 3. A thin Looptender extension |
-| --- | --- | --- | --- |
-| What the person gets | The chat's state in Studio, the menu and `status`, including when it waits for them | The same, and Looptender could send, stop and see permission requests in the chat | Loops, what needs them, and pause, stop and resume, in the editor's side bar |
-| Which chats | Claude Code and Codex extensions; other agents sessionpipe hooks | Chats VS Code runs itself: Copilot, Claude, Codex. **Not** the Anthropic or OpenAI extensions' own panels | None by itself: it shows loops that exist already |
-| Missing against BB | Lanes, re-prompts, retries, moving at a limit, stop. An idle wake is opt-in and was never tried on an editor chat | Usage limits with a reset time: the protocol's types have token counts and an error type, no limit or reset. Lanes. Moving to another account | Everything about the chat |
-| Effort | Small: a guide and one live look. No code | Large: a new adapter, its tests, and following a protocol that says breaking changes are "inevitable" | Medium: a second code base and language, its releases and reviews |
-| Main risk | Closing the chat ends the session, which holds the loop until a person resumes it | The way into an open window is described in VS Code's source, not on its documentation site, so it can change without notice | Two stores to publish in and keep current; a second, weaker Studio |
-| Editors | Wherever the two extensions run. OpenAI names VS Code, Cursor and Windsurf; Anthropic names VS Code, Cursor and "other editors built on VS Code" | VS Code only, as far as is known | VS Code, and its relatives through their stores |
-| Needs from the owner | One live look | A change to AGENTS.md ([question 3](#questions-for-the-owner)), a live turn | Publisher accounts and a name |
+| Need | What serves it | State |
+| --- | --- | --- |
+| Watch a chat | [Sessionpipe](../sessionpipe.md#observed-sessions), for every agent it hooks, in whatever editor runs it | Works; not yet seen inside an editor |
+| See loops, pause, resume and stop them | [Studio](../studio-api.md), in any browser, the editor's own included | Works; not tried in an editor's browser |
+| Supervise fully, with no editor chat | Agents Looptender starts itself, over [ACP](acp-adoption-and-conformance.md) or headless | As the [matrix](../adapters.md#matrix) says |
 
-### What is new about the Agent Host
+A chat that is only watched gets no re-prompt, retry, lanes or move at a usage
+limit, and Looptender cannot stop it. An idle wake is opt-in and was never tried
+on an editor chat.
 
-Our November review said a program could not reach the chat a person already has
-open in VS Code. For chats VS Code runs itself, that is out of date. Its source
-([LOCAL_ENDPOINT.md](https://github.com/microsoft/vscode/blob/1.151.1/src/vs/platform/agentHost/LOCAL_ENDPOINT.md),
+### Control inside an editor: one shared candidate
+
+The candidate is the optional ACP go-between in the
+[ACP design, Phase 3](acp-adoption-and-conformance.md#phase-3-optional-supervising-acp-proxy--sidecar-deferred):
+a program between an editor and its agent that passes messages on unchanged and
+shows holds and health in Studio. It is not approved. It waits until after
+v0.8.0 and needs its own owner decision. As designed it mostly observes; steering
+through it would be a further decision.
+
+One go-between could serve many editors. ACP's
+[client list](https://agentclientprotocol.com/get-started/clients) (read
+2027-01-01) names third-party extensions for VS Code, VS Code-compatible editors
+such as Cursor, Neovim and Emacs, and has entries for Zed and for JetBrains' AI
+Assistant. None was tried here.
+
+**Its limit:** a chat in Anthropic's or OpenAI's own panel does not pass through
+ACP. It can only be watched.
+
+It would be worth building only if all of these hold. **None is verified:**
+
+- People use ACP chats in their editors, and would choose one over the vendor's
+  own panel to get supervision.
+- Those editors let a person put a program between the editor and the agent, and
+  it works the same way in each.
+- It adds something watching does not, without asking the person twice for the
+  same permission.
+
+## For the record: VS Code's Agent Host
+
+No adapter is planned. These facts stay because they correct the November
+review, which said a program could not reach a chat already open in VS Code.
+
+For chats VS Code runs itself (Copilot, and its built-in Claude and Codex), its
+source ([LOCAL_ENDPOINT.md](https://github.com/microsoft/vscode/blob/1.151.1/src/vs/platform/agentHost/LOCAL_ENDPOINT.md),
 in the repository since 2026-07-23) says the local agent host "exposes the Agent
-Host Protocol (AHP) to other processes running as the same user". Each running
-window writes a private file with its address and a random token. The
-[protocol](https://microsoft.github.io/agent-host-protocol/) is at 1.1.0
-(2026-11-13), MIT licensed, with a Go client. Its session and chat parts are
-marked stable. It has the states we need (idle, in progress, input needed,
-error) and can start a turn, cancel one and answer a tool request. None of this
-was run.
+Host Protocol (AHP) to other processes running as the same user". Each window's
+host writes a private file with its address and a token. The
+[protocol](https://microsoft.github.io/agent-host-protocol/) (1.1.0, 2026-11-13)
+can report a chat's state, start and cancel a turn and answer a tool request.
+It does not reach the Anthropic or OpenAI extensions' panels. The
+[documentation page](https://code.visualstudio.com/docs/agents/concepts/agent-host)
+does not describe this way in. The installed files of Cursor 3.35.11 and
+Antigravity IDE 1.107.0 show no trace of it. Nothing was run against it.
 
-Two cautions. The token gives more than reading state: on VS Code's host the
-same connection can also open network connections from that computer. And
-VS Code's [documentation page](https://code.visualstudio.com/docs/agents/concepts/agent-host)
-still describes only hosts a person starts with `code agent host`.
+## Proposed roadmap wording
 
-### Other editors
+- **K6 (IDE chats)**, in place of "nothing to implement until an IDE documents
+  an interface": no extension and no adapter per editor (decided 2027-01-01).
+  Editor chats are watched through Sessionpipe. Control inside editors waits for
+  the decision on the ACP go-between. `looptender session adopt` stays in K6.
+- **v0.8.0** already asks for live Sessionpipe checks: add the five steps above
+  as one more live record.
 
-| Editor | Way 1 | Way 2 | Extension store (way 3) |
-| --- | --- | --- | --- |
-| VS Code | Claude Code, Codex | Yes | Microsoft's Marketplace |
-| Cursor (3.35.11 inspected) | Claude Code, Codex; also its own agent, through sessionpipe's Cursor hooks, without "waiting on a person" | No trace of VS Code's endpoint in the installed files | Its own, at `marketplace.cursorapi.com`. How an extension gets there: not verified |
-| Devin Desktop (was Windsurf) | Codex names it. Claude Code: not verified | Not verified | Not verified |
-| Antigravity IDE (1.107.0 inspected) | Its own hooks, through sessionpipe. The two extensions: not verified | No trace in the installed files | Open VSX |
-| JetBrains | The Claude Code plugin runs the ordinary CLI in a terminal | No | Not a VS Code editor |
+## Question for the owner
 
-### What publishing an extension takes
-
-- **Microsoft's Marketplace:** a [publisher](https://code.visualstudio.com/api/working-with-extensions/publishing-extension)
-  made with a Microsoft account. The long-lived global tokens many guides use
-  are retired on 2027-01-27; publishing from GitHub Actions replaces them.
-- **Open VSX:** an [Eclipse account](https://github.com/eclipse/openvsx/wiki/Publishing-Extensions)
-  and a signed publisher agreement. Neither page names a price.
-- **Neither:** an extension can be installed by hand from a `.vsix` file.
-
-An extension would need no new server. It can run `looptender panel list
---json`, `pause`, `stop` and `resume`. The [Studio API](../studio-api.md)
-accepts only a browser session opened by `looptender studio`, so using it
-directly would need a new way to sign in an extension.
-
-## Recommendation: way 1 first
-
-1. **Now, as documentation.** Publish a short guide for a session in VS Code.
-   It is not a new feature, so the roadmap's freeze does not stop it.
-2. **Then the five steps above, once, live.** Until then the guide says it has
-   not been seen in the editor.
-3. **No extension yet.** Studio inside VS Code's own browser may already give a
-   person most of what a thin extension would. Step 4 above tells us.
-4. **The Agent Host adapter is the one that could bring VS Code near BB.** Plan
-   it, and build it after 1.0. Its first slice would only watch.
-
-### What changes in the roadmap
-
-- **K6 (IDE chats)** says there is "nothing to implement until an IDE documents
-  an interface". Replace that with: VS Code's own chats have one, described in
-  its source; an adapter is planned after 1.0, watching first. K6 stays after
-  1.0, and `looptender session adopt` stays in it.
-- **v0.8.0** already asks for live Sessionpipe checks. Add the five steps to
-  them as one more live record, not as a new track.
-- Nothing else moves.
-
-## Questions for the owner
-
-1. **May someone run the five steps in VS Code?** It needs VS Code installed
-   and a few short Claude Code turns on a real account. *Recommendation: yes,
-   on a computer or virtual machine you choose, before we tell people it works.*
-2. **Should an Agent Host adapter be planned under K6, after 1.0, watching
-   only at first?** *Recommendation: yes. Starting sooner would break the freeze
-   and delay v0.8.0.*
-3. **When that adapter is built, may Looptender read VS Code's local connection
-   token?** AGENTS.md lets it read only named login material today.
-   *Recommendation: yes, with a written exception: only for a loop a person set
-   up for it, read fresh from VS Code's private file, kept in memory only, and
-   used for that session's state and nothing else.*
-4. **Do you want a Looptender extension in the stores?** *Recommendation: not
-   now, and no publisher accounts yet. Decide after step 4 shows whether Studio
-   in VS Code's browser is enough. If not, start with a `.vsix` installed by
-   hand.*
+**May someone run the five steps in VS Code?** It needs VS Code installed and a
+few short Claude Code turns on a real account. *Recommendation: yes, on a
+computer or virtual machine you choose, before we tell people it works.*

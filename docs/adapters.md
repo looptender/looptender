@@ -628,7 +628,7 @@ A different question from the adapters above: can an outside process observe and
 | --- | --- | --- | --- |
 | Cursor | No documented interface. Hooks only. | No documented interface. Hooks only. | CLI, ACP, SDK and Cloud Agents API, each for its own sessions |
 | Antigravity | No documented interface. Hooks only. | No documented interface. Hooks only. | Headless CLI and SDK for their own sessions; a browser remote control for people |
-| VS Code agent chat | Yes for chats its local Agent Host runs, described in VS Code's source and not on its documentation site ([2027-01-01](#review-of-2027-01-01)). Not built or tried here. | The same. | An open protocol, for local, standalone and remote Agent Hosts |
+| VS Code agent chat | Yes for chats its local Agent Host runs, described in VS Code's source and not on its documentation site ([2027-01-01](#review-of-2027-01-01)). No adapter is planned; not tried here. | The same. | An open protocol, for local, standalone and remote Agent Hosts |
 | Windsurf (now Devin Desktop) | No documented interface. Hooks only. | No documented interface. Hooks only. | Devin CLI and ACP server for their own sessions |
 | Zed | No documented interface. | No documented interface. | Zed runs other agents over ACP; nothing drives Zed's own thread |
 | Claude Code (VS Code, JetBrains) | No interface to query. Its hooks run in the extension, so [sessionpipe](sessionpipe.md#observed-sessions) can report the chat ([2027-01-01](#review-of-2027-01-01)). | Handover to the CLI: `claude --resume` | The extension and the CLI share conversation history; the docs warn against using one conversation in two places at once |
@@ -685,7 +685,9 @@ in [Looptender for people who work in VS Code](design/vscode.md).
   in the repository since 2026-07-23, so the November reviews, which read only
   the documentation site, missed it. It covers chats in VS Code's own Agent Host
   (Copilot, Claude, Codex), not the Anthropic or OpenAI extensions' panels.
-  Looptender has no adapter for it, and nothing was run against it.
+  Looptender has no adapter for it and plans none: on 2027-01-01 the owner
+  [decided](design/vscode.md#decided-2027-01-01) against an extension or adapter
+  for each editor. Nothing was run against it.
 - **Claude Code's hooks run in its extension.** The [hooks page](https://code.claude.com/docs/en/hooks)
   says: "Hooks run in the terminal, IDE extensions, the Desktop app, and cloud
   sessions." The program inside extension 2.1.353, run in a scratch home with a
