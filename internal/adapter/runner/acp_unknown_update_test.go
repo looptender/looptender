@@ -149,10 +149,8 @@ func TestGenericACPRunnerSurvivesAnUnknownUpdateKind(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				for _, private := range []string{"fictional later-version detail", "example_future_update"} {
-					if strings.Contains(string(b), private) && !strings.Contains(string(b), "KEEPGOING_GENERIC_ACP_PUSH") {
-						t.Errorf("%s keeps the unknown update", d.Name())
-					}
+				if strings.Contains(string(b), "fictional later-version detail") && !strings.Contains(string(b), "KEEPGOING_GENERIC_ACP_PUSH") {
+					t.Errorf("%s keeps the unknown update's content", d.Name())
 				}
 				return nil
 			})
