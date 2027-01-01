@@ -62,13 +62,19 @@ func (a *Adapter) ownRetry(ctx context.Context, id string) (decide.RetryOwner, d
 	}
 	var e decide.RetryEvidence
 	retry := false
+	var latest time.Time
+	unknown := false
 	for _, r := range rows {
-		if r.Payload == nil {
-			return decide.RetryUnproven, decide.QueuedRow{}, len(rows), nil
-		}
 		row := r.read()
+		if row.SendAt.After(latest) {
+			latest = row.SendAt
+		}
+		unknown = unknown || r.Payload == nil
 		retry = retry || row.Retry
 		e.Rows = append(e.Rows, row)
+	}
+	if unknown {
+		return decide.RetryUnproven, decide.QueuedRow{SendAt: latest}, len(rows), nil
 	}
 	if retry {
 		a.failedTurn(ctx, id, &e)
@@ -78,6 +84,39 @@ func (a *Adapter) ownRetry(ctx context.Context, id string) (decide.RetryOwner, d
 	}
 	owner, row := decide.OwnRetry(e)
 	return owner, row, len(rows), nil
+}
+
+func (a *Adapter) OwnRetry(ctx context.Context) (adapter.OwnRetry, error) {
+	return a.readOwnRetry(ctx, a.cfg.Thread)
+}
+
+func (a *Adapter) CancelOwnRetry(ctx context.Context, read adapter.OwnRetry) (bool, error) {
+	return a.cancelReadRetry(ctx, a.cfg.Thread, read)
+}
+
+func (a *Adapter) CancelLaneOwnRetry(ctx context.Context, id string, read adapter.OwnRetry) (bool, error) {
+	if !childIDPattern.MatchString(id) || id == a.cfg.Thread {
+		return false, &adapter.LaneStopError{Class: "not_a_lane", Err: errors.New("bb: refused a thread that is not a lane")}
+	}
+	return a.cancelReadRetry(ctx, id, read)
+}
+
+func (a *Adapter) readOwnRetry(ctx context.Context, id string) (adapter.OwnRetry, error) {
+	owner, row, queued, err := a.ownRetry(ctx, id)
+	return adapter.OwnRetry{Owner: owner, ID: row.ID, SendAt: row.SendAt, Queued: queued}, err
+}
+
+func (a *Adapter) cancelReadRetry(ctx context.Context, id string, read adapter.OwnRetry) (bool, error) {
+	owner, row, queued, err := a.ownRetry(ctx, id)
+	now := adapter.OwnRetry{Owner: owner, ID: row.ID, SendAt: row.SendAt, Queued: queued}
+	if err != nil || !now.Only() || now != read {
+		return false, err
+	}
+	_, same, rows, err := a.queuedStill(ctx, id, row)
+	if err != nil || !same || rows != 1 {
+		return false, err
+	}
+	return a.deleteQueued(ctx, id, read.ID)
 }
 
 func millis(ms *int64) time.Time {
@@ -158,3 +197,5 @@ func (a *Adapter) deleteQueued(ctx context.Context, thread, row string) (bool, e
 	}
 	return true, nil
 }
+
+var _ adapter.ProviderRetryReleaser = (*Adapter)(nil)

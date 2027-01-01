@@ -12,6 +12,7 @@ import (
 
 	"github.com/looptender/looptender/internal/codexreach"
 	"github.com/looptender/looptender/internal/gitexec"
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 type source struct {
@@ -128,7 +129,7 @@ func filterUsed(ctx context.Context, s source, shared gitexec.Shared, listing, n
 		if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		if body, err := os.ReadFile(file); err != nil || attributesUse(string(body), rule) {
+		if body, err := snapshot.ReadFile(file); err != nil || attributesUse(string(body), rule) {
 			return true, nil
 		}
 	}

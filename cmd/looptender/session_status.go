@@ -164,7 +164,7 @@ func historicalPermission(cfg *config.Config, displayedSession string) string {
 func permissionHistoryText(history string) string {
 	switch history {
 	case "permission_observed":
-		return "The runner saw a permission request during this turn. No request is saved for a reply. Cancellation delivery and the turn result are unknown."
+		return "The runner saw a permission request or a question during this turn. No request is saved for a reply. Cancellation delivery and the turn result are unknown."
 	case "unavailable":
 		return "Permission history for this turn is unavailable."
 	}

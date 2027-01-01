@@ -37,7 +37,7 @@ func limitWaitWorld(t *testing.T, resetIn time.Duration) (*world, *fakeAdapter) 
 func limitWaitReports(w *world) []report.Event {
 	var out []report.Event
 	for _, e := range w.reports {
-		if e.Type == "limit_wait" {
+		if e.Type == "limit_wait" && e.Data["start"] == nil {
 			out = append(out, e)
 		}
 	}

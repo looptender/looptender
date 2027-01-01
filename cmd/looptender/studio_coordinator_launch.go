@@ -31,6 +31,7 @@ import (
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/telegram"
 	"gopkg.in/yaml.v3"
@@ -1322,7 +1323,11 @@ func studioCoordinatorRegister(c *panelChanges, cfg *config.Config, cfgPath stri
 	if err != nil {
 		return err
 	}
-	_, err = registry.Add(dir, cfg.Loop.Name, cfgPath, cfg.Loop.StateDir)
+	stateDir, err := canonicalFuturePath(cfg.Loop.StateDir)
+	if err != nil {
+		return err
+	}
+	_, err = registry.Add(dir, cfg.Loop.Name, cfgPath, stateDir)
 	return err
 }
 
@@ -1426,7 +1431,7 @@ var studioCoordinatorLoopKeys = map[string][]string{
 }
 
 func studioCoordinatorRawProblem(path, report string) error {
-	raw, err := os.ReadFile(path)
+	raw, err := snapshot.ReadRegular(path, config.MaxFileBytes)
 	if err != nil {
 		return err
 	}
@@ -1491,7 +1496,7 @@ func studioCoordinatorProfileMatches(cfg *config.Config, plan studioCoordinatorP
 	if !slices.Equal(l.Progress.Repositories, []string{plan.Repo}) {
 		return errors.New("its repositories differ from the review")
 	}
-	raw, err := os.ReadFile(filepath.Join(plan.SetupDir, "prompt.md"))
+	raw, err := snapshot.ReadRegular(filepath.Join(plan.SetupDir, "prompt.md"), config.MaxFileBytes)
 	if err != nil || string(raw) != plan.Prompt {
 		return errors.New("its prompt differs from the review")
 	}

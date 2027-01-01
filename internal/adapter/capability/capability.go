@@ -60,13 +60,13 @@ var Adapters = []Adapter{
 	{ID: "bb", Title: "BB thread", Registered: true, Activator: true, WakePoller: true, TurnRetrier: true, LaneRecoverer: true, LaneStopper: true, SessionEvidence: true, ContextReader: true,
 		Files: []string{"internal/adapter/bb/bb.go", "internal/adapter/bb/children.go", "internal/adapter/bb/assignment.go", "internal/adapter/bb/cursor.go", "internal/adapter/bb/lanes.go", "internal/adapter/bb/wake.go"},
 		Inputs: []string{"ActiveChildIDs", "ActiveChildren", "AwaitingChildren", "AwaitingInput", "Background", "ChildOutcome", "ChildTitles", "ChildrenUnverified", "DirectChildren", "ErrorClass", "ErroredChildren", "Evidence",
-			"ErrorTurn", "ErrorTurnOutput", "Gone", "HealthyChildren", "LimitModel", "LimitWindow", "ModelFallback", "Queued", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "State", "Title", "Turn", "TurnCompletedAt", "TurnModel", "TurnUnknown", "Turns"}},
+			"ErrorTurn", "ErrorTurnOutput", "Gone", "HealthyChildren", "LimitModel", "LimitWindow", "ModelFallback", "NoResetLimit", "Queued", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "State", "Title", "Turn", "TurnCompletedAt", "TurnModel", "TurnUnknown", "Turns", "Unfamiliar"}},
 	{ID: "claude", Title: "Claude Code headless", Registered: true, SessionEvidence: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/claude.go", "internal/adapter/runner/spec.go"},
-		Inputs: []string{"ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt"}},
+		Inputs: []string{"ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt", "Unfamiliar"}},
 	{ID: "codex", Title: "Codex headless", Registered: true, SessionEvidence: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/codex.go", "internal/adapter/runner/spec.go"},
-		Inputs: []string{"ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt"}},
+		Inputs: []string{"ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt", "Unfamiliar"}},
 	{ID: "cursor", Title: "Grok Build (formerly Cursor) headless or ACP", Registered: true, SessionEvidence: true,
 		Files:  []string{"internal/adapter/runner/cursor.go", "internal/adapter/runner/grok_acp.go"},
 		Inputs: []string{"ErrorClass", "Evidence", "ResetUnknown", "ResetsAt", "State"}},
@@ -79,17 +79,17 @@ var Adapters = []Adapter{
 		Inputs: []string{"DeferredInteraction", "ErrorClass", "Evidence", "ResetUnknown", "ResetsAt", "SessionLost", "State", "Turn", "TurnCompletedAt"}},
 	{ID: "process", Title: "Generic process", Registered: true,
 		Files:  []string{"internal/adapter/process/process.go"},
-		Inputs: []string{"AwaitingInput", "Background", "ErrorClass", "Evidence", "Gone", "Queued", "State"}},
+		Inputs: []string{"AwaitingInput", "Background", "ErrorClass", "Evidence", "Gone", "Queued", "State", "Unfamiliar"}},
 	{ID: "sessionpipe", Title: "Sessionpipe (observed)", Registered: true,
-		Files:  []string{"internal/adapter/sessionpipe/sessionpipe.go", "internal/adapter/sessionpipe/children.go"},
-		Inputs: []string{"ActiveChildren", "AwaitingInput", "Background", "ChildrenUnverified", "ErrorClass", "ErrorTurn", "Evidence", "Gone", "State"}},
+		Files:  []string{"internal/adapter/sessionpipe/sessionpipe.go", "internal/adapter/sessionpipe/children.go", "internal/adapter/sessionpipe/limits.go"},
+		Inputs: []string{"ActiveChildren", "AwaitingInput", "Background", "ChildrenUnverified", "ErrorClass", "ErrorTurn", "Evidence", "Gone", "IdleUsageLimit", "LimitWindow", "ResetUnknown", "ResetsAt", "State"}},
 	{ID: "custom", Title: "Agent defined in configuration", Registered: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/definition.go", "internal/adapter/runner/spec.go"},
-		Inputs: []string{"DeferredInteraction", "ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt"}},
+		Inputs: []string{"DeferredInteraction", "ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt", "Unfamiliar"}},
 }
 
 var ObservationFields = []string{"ActiveChildIDs", "ActiveChildren", "AwaitingChildren", "AwaitingInput", "Background", "ChildOutcome", "ChildTitles", "ChildrenUnverified", "DeferredInteraction", "DirectChildren", "ErrorClass",
-	"ErrorTurn", "ErrorTurnOutput", "ErroredChildren", "Evidence", "Gone", "HealthyChildren", "IdleUsageLimit", "LimitModel", "LimitWindow", "ModelFallback", "Queued", "ResetUnknown", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "SessionLost", "State", "Title", "Turn", "TurnCompletedAt", "TurnModel", "TurnUnknown", "Turns"}
+	"ErrorTurn", "ErrorTurnOutput", "ErroredChildren", "Evidence", "Gone", "HealthyChildren", "IdleUsageLimit", "LimitModel", "LimitWindow", "ModelFallback", "NoResetLimit", "Queued", "ResetUnknown", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "SessionLost", "State", "Title", "Turn", "TurnCompletedAt", "TurnModel", "TurnUnknown", "Turns", "Unfamiliar"}
 
 type ProviderEvidence struct {
 	ClaudeCode, Codex Evidence
@@ -231,7 +231,7 @@ var Matrix = []Behaviour{
 			"codex":       {Yes, Fixture, "exec resume with the saved thread ID. Holds a finished or crashed attempt with no usable identity (v0.3.0); explicit session reset permits one fresh attempt and preserves supervision holds.", []Ref{t(runnerTest, "TestCodexResumeArgs"), t(offlineTest, "TestScenarioHeadlessOutage")}},
 			"cursor":      {Yes, Live, "--resume with the saved session ID, live once across three turns; verified end to end across stand-in outages too. A new conversation is refused when the previous turn's identity is unverified, unless that turn exited 1 having written nothing on a CLI version whose start order is verified. With cursor.transport acp, session/resume with the saved ACP session ID, only under the GROK_HOME it was started under; under another the loop holds as session lost (fixture only).", []Ref{t("internal/adapter/runner/grok_acp_test.go", "TestGrokSessionIsBoundToTheGrokHomeItWasCreatedUnder"), d("docs/cursor.md"), t(cursorTest, "TestCursorSessionSafety"), t(cursorTest, "TestCursorFreshStartNeedsExactShapeAndVerifiedVersion"), t(offlineTest, "TestScenarioHeadlessOutage")}},
 			"process":     {NA, None, "The resume command owns session identity.", nil},
-			"antigravity": {Yes, Fixture, "session/resume with the saved ACP session ID; never session/new in its place. The adapter conformance suite checks resume after a restart against a stand-in.", []Ref{d("docs/antigravity.md#detached-runner"), t(agConformance, "TestAntigravityRunnerKeepsTheContract")}},
+			"antigravity": {Yes, Fixture, "session/resume with the saved ACP session ID; never session/new in its place. A resume answered with an error is followed by one session/load, and only -32002 answering it holds as a lost session; session reset forgets the saved conversation so the next turn starts a new one. The adapter conformance suite checks resume after a restart against a stand-in.", []Ref{t("internal/adapter/runner/antigravity_limits_test.go", "TestAntigravityRunnerHoldsALostConversationAndNeverStartsAnother"), t("internal/adapter/runner/antigravity_reset_test.go", "TestAntigravityResetStartsANewConversationOnTheNextSend"), d("docs/antigravity.md#detached-runner"), t(agConformance, "TestAntigravityRunnerKeepsTheContract")}},
 		})},
 	{ID: "turn_retry", Title: "Recover a failed turn: retry the turn", What: "Ask the provider to retry the failed turn itself, instead of sending a new prompt.",
 		Cells: merge(map[string]Cell{
@@ -382,9 +382,9 @@ var Matrix = []Behaviour{
 			"bb":      {Yes, Live, "From the interaction list; shapes come from real lifecycle events.", []Ref{d(providers), t(bbTest, "TestPendingInteractionMeansWaitingOnAPerson")}},
 			"claude":  {Missing, None, "permission_mode is passed to the CLI. A headless turn cannot wait for approval and reports no typed permission state.", []Ref{d("docs/configuration.md")}},
 			"codex":   {Missing, None, "The sandbox setting is passed to the CLI. No typed permission state is read.", []Ref{d("docs/configuration.md")}},
-			"cursor":  {Missing, None, "No force or approval flag is added, and print mode has no typed permission-wait signal. A rejection has not been observed live.", []Ref{d("docs/cursor.md")}},
+			"cursor":  {Partial, Fixture, "No force or approval flag is added. Print mode has no typed permission-wait signal. Through the ACP transport the gate cancels permission requests, and questions sent as ACP forms (it declares form elicitation and answers cancel), and saves a durable DeferredInteraction hold (stand-in fixtures). No such frame from Grok Build has been seen, and a rejection has not been observed live.", []Ref{d("docs/cursor.md"), t("internal/adapter/runner/acp_question_profiles_test.go", "TestGenericAndGrokACPExchangesSaveTheHoldBeforeAnsweringAQuestion")}},
 			"process": {Yes, Fixture, "awaitingInput in the status JSON.", []Ref{t(processTest, "TestObserveAwaitingInput")}},
-		}, map[string]Cell{"antigravity": {Yes, Fixture, "ACP gate cancels permission requests and saves a durable DeferredInteraction hold, reported once its worker exits (stand-in fixtures). Chat-only questions without ACP elicitation and silent permission rules remain open.", []Ref{d("docs/antigravity.md")}}})},
+		}, map[string]Cell{"antigravity": {Yes, Fixture, "ACP gate cancels permission requests, and questions sent as ACP forms (it declares form elicitation and answers cancel), and saves a durable DeferredInteraction hold, reported once its worker exits (stand-in fixtures). A real agy has not been seen sending a form. Questions asked only in message text and silent permission rules remain open.", []Ref{d("docs/antigravity.md")}}})},
 }
 
 const (
@@ -424,11 +424,13 @@ var customCells = map[string]Cell{
 }
 
 const (
-	spTest     = "internal/adapter/sessionpipe/sessionpipe_test.go"
-	spDoc      = "docs/sessionpipe.md#observed-sessions"
-	spDecide   = "internal/decide/observed_test.go"
-	spConfig   = "internal/config/sessionpipe_test.go"
-	spObserved = "Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only)."
+	spTest       = "internal/adapter/sessionpipe/sessionpipe_test.go"
+	spDoc        = "docs/sessionpipe.md#observed-sessions"
+	spLimitsDoc  = "docs/sessionpipe.md#limits-from-a-tier-1-file-opt-in"
+	spLimitsTest = "internal/adapter/sessionpipe/limits_test.go"
+	spDecide     = "internal/decide/observed_test.go"
+	spConfig     = "internal/config/sessionpipe_test.go"
+	spObserved   = "Observed: looptender sends a sessionpipe target nothing and never acts on it, except an idle-session wake when the loop opts in (sessionpipe.send: wake_only)."
 )
 
 var (
@@ -437,8 +439,8 @@ var (
 	sessionpipeCells = map[string]Cell{
 		"observe":          {Yes, Fixture, "A tier-0 sessionpipe file sink the person adds: the session's turn, heartbeat, attention and session events, from an allowlist of types and protocol words. A line above tier 0 makes the file unreadable until it is replaced. Silence past stale_after is unknown, never idle. Titles, folders and every other field are never kept.", []Ref{t(spTest, "TestObserveTierZeroLifecycle"), t(spTest, "TestObserveSilenceIsUnknown"), t(spTest, "TestObserveRefusesAboveTierZero"), t(spTest, "TestObserveKeepsNoText")}},
 		"turn_end":         {Missing, None, "Tier 0 gives no reason beyond stop, interrupt and error, so a refused turn can read as stopped.", nil},
-		"error_classes":    {Missing, Fixture, "Tier 0 says that a turn ended in error, not why, so every error is unknown. sessionpipe sends the class only at tier 1.", []Ref{t(spTest, "TestErrorTurnHasNoClass")}},
-		"restricted":       {Missing, None, "Tier 0 carries no error class.", nil},
+		"error_classes":    {Partial, Fixture, "Off unless a person opts in. Tier 0 says that a turn ended in error, not why, so every error is unknown. With `sessionpipe.limits_file`, a second, separate tier-1 file sink, the harness's own class of an errored turn is looked up in a fixed table per harness: Claude Code `rate_limit` and `authentication_failed`; Codex `usage_limit_exceeded`, `server_overloaded`, `unauthorized` and `cyber_policy`. Any other class, and any other harness, stays unknown. The session's own usage windows give the reset time; without a spent window the reset is unknown. A known limit gives the wait and the reset time and stops wakes into it; the loop still has no fallbacks. No other tier-1 field is decoded or kept. The Claude Code path is also run against the real program; the Codex classes are fixtures only.", []Ref{t(spTest, "TestErrorTurnHasNoClass"), t(spLimitsTest, "TestHarnessClassTable"), t(spLimitsTest, "TestTierOneFileGivesTheClassOfTheErroredTurn"), t(spLimitsTest, "TestIdleSessionAtASpentWindowReadsAsAtALimit"), t(spLimitsTest, "TestLimitsFileAboveTierOneIsNotRead"), t(spDecide, "TestObservedLimitWaitsAndDeclinedTurnsHold"), d(spLimitsDoc)}},
+		"restricted":       {Partial, Fixture, "Only with `sessionpipe.limits_file`. A class the table maps to restricted or refused holds the loop for a person at once: the session is never woken or re-prompted for it and it is never read as a limit, whatever the usage windows say. The table has one such class today, Codex `cyber_policy`; Claude Code reports none in a turn's error class, so a declined Claude Code turn still reads as unknown or as finished.", []Ref{t(spLimitsTest, "TestTierOneFileGivesTheClassOfTheErroredTurn"), t(spDecide, "TestObservedLimitWaitsAndDeclinedTurnsHold"), d(spLimitsDoc)}},
 		"reprompt":         {NA, None, spObserved + " An errored session is recorded and never re-prompted.", []Ref{t(spDecide, "TestObservedTargetIsNeverWoken")}},
 		"child_awareness":  {Partial, Fixture, "The count of background work a turn's end reports. With `sessionpipe.children: observed` (v0.7.0), also a count of the sessions in the same tier-0 file that name the observed session as `parent_id` or `delegated_by`: one that is working keeps an opted-in loop from being woken, and one that went silent or an overfull set reads as unverified. Their ids are kept only as digests; none is ever woken, stopped, messaged or adopted as a lane. Claude Code and Codex subagents are tier-1 events inside the parent session and are not read.", []Ref{t(spTest, "TestObserveTierZeroLifecycle"), t("internal/adapter/sessionpipe/children_test.go", "TestObservedChildrenCountAsChildWork"), t("internal/adapter/sessionpipe/children_test.go", "TestChildrenAreNotReadWithoutTheKey"), d("docs/sessionpipe.md#observed-children")}},
 		"handoff_source":   spNoRoutes,
@@ -446,7 +448,7 @@ var (
 		"switch_back":      spNoRoutes,
 		"probes":           spNoRoutes,
 		"new_conversation": spNoRoutes,
-		"quota":            {Missing, None, "sessionpipe reports usage windows only at tier 1, which also carries words and paths, so none are read.", []Ref{d(spDoc)}},
+		"quota":            {Missing, None, "No usage reading is recorded. sessionpipe reports usage windows only at tier 1; with `sessionpipe.limits_file` the session's own windows are read only to tell that a window is spent and when it resets.", []Ref{d(spLimitsDoc)}},
 		"context":          {Missing, None, "sessionpipe reports no context window size.", nil},
 		"turn_usage":       {Missing, None, "sessionpipe reports no per-turn token counts at tier 0.", nil},
 		"stop":             {NA, None, "looptender never stops an observed session. A stop request ends checking; the session is not signalled.", []Ref{t(spDecide, "TestObservedTargetIsNeverWoken"), t(spTest, "TestSendAndStopAreUnsupported")}},
@@ -471,15 +473,15 @@ var (
 		"turn_end":                {Yes, Fixture, "The ACP stopReason is `end_turn`, nothing waits for a person, and the exit code is 0; LastTurnEndedAt reports the worker's finish time.", []Ref{t("internal/adapter/runner/acp_generic_test.go", "TestGenericACPRunnerTurnEndReader")}},
 		"handoff_source":          {Yes, Fixture, "Hands off to a confirmed fallback when a turn fails with capability-gated ACP Quota exceeded (-32003); unadvertised -32003, -32000 auth errors and refusals never hand off. Stand-in fixtures only.", []Ref{t("internal/supervise/acp_fallback_test.go", "TestACPPrimaryQuotaExceededHandoffAndModelFreeSwitchBack"), t("internal/supervise/acp_fallback_test.go", "TestACPUnadvertisedQuotaAndAuthErrorsNeverHandOffOrProbeHealthy")}},
 		"handoff_target":          {Yes, Fixture, "Takes over in a new ACP conversation on the first handoff and resumes the saved session on a subsequent handoff; probed with the model-free acp probe. Stand-in fixtures only.", []Ref{t("internal/supervise/acp_fallback_test.go", "TestACPCandidateTakesOverAndResumesOnSubsequentHandoff")}},
-		"switch_back":             {Yes, Fixture, "Uses the model-free acp probe (initialize, optional auth/status, and quota/status when advertised) to stay on fallback while quota is exhausted and switch back once headroom returns. Stand-in fixtures only.", []Ref{t("internal/supervise/acp_fallback_test.go", "TestACPPrimaryQuotaExceededHandoffAndModelFreeSwitchBack")}},
-		"probes":                  {Partial, Fixture, "Model-free (probe.kind: acp): runs initialize, optional auth/status, and quota/status when agentCapabilities.quota is advertised; never opens a session or sends a prompt. Fails closed as unknown when quota is not advertised or no meters are reported. Stand-in fixtures only.", []Ref{d("docs/fallbacks.md#probes"), t("internal/probe/acp_test.go", "TestACPProbeIsModelFreeAndClassifiesStructuredReplies")}},
+		"switch_back":             {Yes, Fixture, "Uses the model-free acp probe (initialize, auth/status only when agentCapabilities.auth.status is advertised, and quota/status when advertised) to stay on fallback while quota is exhausted and switch back once headroom returns. Stand-in fixtures only.", []Ref{t("internal/supervise/acp_fallback_test.go", "TestACPPrimaryQuotaExceededHandoffAndModelFreeSwitchBack")}},
+		"probes":                  {Partial, Fixture, "Model-free (probe.kind: acp): runs initialize, auth/status only when agentCapabilities.auth.status is advertised, and quota/status when agentCapabilities.quota is advertised; never opens a session or sends a prompt. Fails closed as unknown when the agent advertises neither session/resume nor loadSession, when quota is not advertised or when no meters are reported. Stand-in fixtures only.", []Ref{d("docs/fallbacks.md#probes"), t("internal/probe/acp_test.go", "TestACPProbeIsModelFreeAndClassifiesStructuredReplies")}},
 		"new_conversation":        {Yes, Fixture, "A fallback candidate has no saved session, so the first handoff opens one with session/new and a later handoff reopens it with session/resume (session/load when the agent advertises only that; the fixture uses session/resume). Stand-in fixtures only.", []Ref{t("internal/supervise/acp_fallback_test.go", "TestACPCandidateTakesOverAndResumesOnSubsequentHandoff")}},
 		"child_awareness":         {NA, None, "A headless ACP turn has no child conversations outside its own process.", nil},
 		"child_notice":            {NA, None, "No child conversations.", nil},
 		"child_recovery":          {Missing, None, "No child conversations to recover.", nil},
 		"stop":                    {Yes, Fixture, "The owned worker stops its own process group; a saved PID never authorizes a signal. The adapter conformance suite checks it against a stand-in.", []Ref{t("internal/adapter/conformance/acp_generic_test.go", "TestGenericACPRunnerKeepsTheContract")}},
 		"stop_lanes":              {NA, None, "Not applicable: a headless ACP turn has no child conversations outside its own process.", nil},
-		"permissions":             {Yes, Fixture, "ACP gate cancels session/request_permission requests and saves a durable DeferredInteraction hold adopted via AdoptInteraction across restarts (stand-in fixtures).", []Ref{t("internal/adapter/runner/acp_generic_test.go", "TestGenericACPRunnerPermissionHoldAndAdopt"), t("internal/adapter/conformance/acp_generic_test.go", "TestGenericACPRunnerKeepsTheContract")}},
+		"permissions":             {Yes, Fixture, "ACP gate cancels session/request_permission requests, and questions sent as ACP forms (it declares form elicitation and answers cancel), and saves a durable DeferredInteraction hold adopted via AdoptInteraction across restarts (stand-in fixtures). No real agent has been seen sending a form.", []Ref{t("internal/adapter/runner/acp_generic_test.go", "TestGenericACPRunnerPermissionHoldAndAdopt"), t("internal/adapter/conformance/acp_generic_test.go", "TestGenericACPRunnerKeepsTheContract")}},
 	}
 )
 

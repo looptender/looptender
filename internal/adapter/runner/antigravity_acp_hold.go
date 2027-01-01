@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"time"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 const (
@@ -139,7 +141,7 @@ func (d Dir) readAntigravityACPRecord(name string) (acpHoldID, bool, error) {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > antigravityACPHoldLimit {
 		return acpHoldID{}, false, errAntigravityACPHold
 	}
-	f, err := os.Open(p)
+	f, err := snapshot.Open(p)
 	if err != nil {
 		return acpHoldID{}, false, errAntigravityACPHold
 	}

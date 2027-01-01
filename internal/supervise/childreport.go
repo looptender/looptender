@@ -2,6 +2,7 @@ package supervise
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/report"
@@ -83,6 +84,11 @@ func (t *tick) reportChildErrors(target string, obs decide.Observation) {
 	does := "keepgoing does not retry or message child threads, and stops one only when a person asks with stop --lanes"
 	if t.laneRecoveryOn {
 		does = "keepgoing does not message child threads, and stops one only when a person asks with stop --lanes; under bb.children.retry_errored it asks BB to retry the failed turn of one it saw working, a bounded number of times"
+	}
+	if MovesLanes(t.loop, t.cfg.FallbackSet) {
+		does += "; with lanes: same on a step it changes the model of a lane it saw working that stopped at a usage limit, and tells that lane to continue"
+		does = strings.Replace(does, "retry or message child threads,", "otherwise retry or message child threads,", 1)
+		does = strings.Replace(does, "not message child threads,", "not otherwise message child threads,", 1)
 	}
 	text := fmt.Sprintf("%s: %d direct child thread(s) of the supervised thread are in error and %d are still running. %s %s; whether that work is retried or replaced is up to the supervised session or a person.",
 		t.loop.Name, rec.Errored, rec.Running, listing, does)

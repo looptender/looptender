@@ -59,6 +59,7 @@ const (
 	ProjectedUnder         = "projected_under_down_at"
 	CannotProject          = "cannot_project"
 	NoNamedWindow          = "no_named_window"
+	StepResting            = "step_resting"
 )
 
 var MoveReasons = []string{NearResetUnused, ProjectedOverDownAt, ProjectedIntoReserve, ResetPassed, RunsOutSinceStepUp, IntoReserveSinceStepUp}
@@ -94,6 +95,7 @@ type Input struct {
 	OtherMove        bool
 	TurnEnded        bool
 	RefusalOrUnknown bool
+	Resting          map[string]bool
 }
 
 type Decision struct {
@@ -193,6 +195,8 @@ func Decide(in Input) Decision {
 			d.Reason = AtFloor
 		case tooSoon:
 			d.Reason = TooSoon
+		case in.Resting[t.Steps[cur-1]]:
+			d.Reason = StepResting
 		case overDown:
 			d.Reason, d.Action, d.To = ProjectedOverDownAt, Down, t.Steps[cur-1]
 		default:
@@ -225,6 +229,8 @@ func Decide(in Input) Decision {
 			d.Reason = ReserveReached
 		case tooSoon:
 			d.Reason = TooSoon
+		case in.Resting[t.Ceiling]:
+			d.Reason = StepResting
 		default:
 			d.Reason, d.Action, d.To = NearResetUnused, Up, t.Ceiling
 		}
@@ -418,6 +424,8 @@ func (d Decision) Text(duration func(time.Duration) string) string {
 		return fmt.Sprintf("stay: the %s allowance resets in %s with %d%% unused, but another named window is at or projected near its limit", d.Window, duration(d.ResetsIn), pct(d.Unused))
 	case TooSoon:
 		return fmt.Sprintf("stay: the last timing move was %s ago, under the %s each step is kept", duration(d.SinceMove), duration(d.MinOnStep))
+	case StepResting:
+		return fmt.Sprintf("stay on %s: the step timing would move to was left at a limit a short time ago", d.Current)
 	case NoReading:
 		return "stay: no usage reading of the first route's account is recorded"
 	case ReadingTooOld:

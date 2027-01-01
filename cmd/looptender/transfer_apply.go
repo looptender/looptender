@@ -52,10 +52,19 @@ func checkTransferRecord(cfg *config.Config, allowStop bool) error {
 		}
 		return control.ErrTransferPending
 	}
-	if ctl.BBTarget != "" && (!transferThreadID.MatchString(ctl.BBTarget) || cfg.Loop.Adapter != "bb" || cfg.Loop.BB == nil || cfg.Loop.BB.Thread != ctl.BBTarget) {
+	if namesAnotherTarget(cfg, ctl) {
 		return errors.New("configuration does not match the transferred BB target; use the current loop configuration")
 	}
 	return nil
+}
+
+func namesAnotherTarget(cfg *config.Config, ctl control.File) bool {
+	return ctl.BBTarget != "" && (!transferThreadID.MatchString(ctl.BBTarget) || cfg.Loop.Adapter != "bb" || cfg.Loop.BB == nil || cfg.Loop.BB.Thread != ctl.BBTarget)
+}
+
+func targetChanged(cfg *config.Config) bool {
+	var ctl control.File
+	return cfg.IsLoaded() && readTransferRecord(cfg.Loop.StateDir, control.FileName, &ctl) == nil && ctl.PendingTransfer == nil && namesAnotherTarget(cfg, ctl)
 }
 
 func transferCaller(ctl control.File, to string, takeOver bool) error {
@@ -414,7 +423,7 @@ func resetTransferState(dir string, providerChange bool) error {
 	st.AwaitingReported = false
 	st.PrimaryResetsAt = time.Time{}
 	st.LastSwitchBackTry = time.Time{}
-	st.Returns, st.ReturnProbes = nil, nil
+	st.Returns, st.ReturnProbes, st.LimitLeaves, st.StepWait = nil, nil, nil, nil
 	st.ClearBriefs()
 	st.ClearChildErrors()
 	if state.Save(dir, st) != nil {

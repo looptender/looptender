@@ -227,7 +227,7 @@ So the classification, on a route whose basis is `metered` or `local`:
   refusal` keep the classes `restricted` and `refused`, which never move work
   ([P8](../roadmap.md#preferred-routes-planned)).
 - A **400** (an Anthropic spend limit the person set), a 200 carrying an error,
-  a 5xx and anything else is `unknown`. **`unknown` never causes a move**, on
+  a 5xx and anything else is `unknown`. **`unknown` never causes a move by itself**, on
   any route.
 - On a `local` route, a refused connection is `network`, handled by the
   existing connectivity gate, which waits and spends nothing.

@@ -389,7 +389,7 @@ Looptender **never downloads or auto-installs** agent binaries or packages. If a
 
 `--fallback` works as it does for Claude Code and Codex: it adds only the Claude Code or Codex fallbacks you name, and none by default. Without `--fallback` you can add them later with `looptender fallbacks add`. The loop hands off at a limit only if its agent advertises the ACP `quota` capability; without it Looptender cannot recognize the limit, and setup cannot tell, because it never runs the agent. If the agent uses the same subscription as a fallback, pass that fallback's quota group as `--group`: setup then refuses the fallback, because it would share the limit. Switch-back is off until you [turn it on](fallbacks.md#switching-back), and an ACP agent as a fallback candidate is [written by hand](fallbacks.md#candidates).
 
-Run `looptender doctor -c <config>` afterwards to verify that `acp.command[0]` resolves to an executable and `acp.workdir` exists and is a directory; `doctor` never invokes the ACP agent and never prints environment variable values.
+Run `looptender doctor -c <config>` afterwards to verify that `acp.command[0]` resolves to an executable and `acp.workdir` exists and is a directory, and to see what the agent advertises: `doctor` starts the agent, sends one `initialize` request and stops it ([the ACP capability check](diagnostics.md#acp-capability-check)). It opens no session, sends no prompt and never prints environment variable values; `doctor --offline` does not start the agent at all.
 
 ## Structured setup for integrations
 

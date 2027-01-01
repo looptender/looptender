@@ -94,23 +94,40 @@ func (s freezeSnapshot) unchanged() error {
 func freezeDigest(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }
 
 func parseControlFreeze(raw []byte, directory, directoryID, source string) error {
+	made, err := controlFreezeSource(raw, directory, directoryID)
+	if err == nil && made != source {
+		return errFreezeUnavailable
+	}
+	return err
+}
+
+func controlFreezeSource(raw []byte, directory, directoryID string) (string, error) {
 	var records []controlFreeze
 	if json.Unmarshal(raw, &records) != nil || len(records) != 1 {
-		return errFreezeUnavailable
+		return "", errFreezeUnavailable
 	}
 	r := records[0]
 	canonical, err := json.Marshal(records)
-	if err != nil || !bytes.Equal(canonical, raw) || r.Format != freezeFormat || r.Action != "pause" || r.Authority != "unknown" || len(r.Incident) != 32 || len(r.Caller) > 4096 || r.Directory != directory || r.DirectoryID != directoryID || r.OriginalID == "" || r.Source != source || len(r.Source) != 64 || r.Raw == nil || len(r.Raw) > freezeRawLimit || r.Length != len(r.Raw) || r.SHA256 != freezeDigest(r.Raw) || json.Valid(r.Raw) {
-		return errFreezeUnavailable
+	if err != nil || !bytes.Equal(canonical, raw) || r.Format != freezeFormat || r.Action != "pause" || r.Authority != "unknown" || len(r.Incident) != 32 || len(r.Caller) > 4096 || r.Directory != directory || r.DirectoryID != directoryID || r.OriginalID == "" || len(r.Source) != 64 || r.Raw == nil || len(r.Raw) > freezeRawLimit || r.Length != len(r.Raw) || r.SHA256 != freezeDigest(r.Raw) || json.Valid(r.Raw) {
+		return "", errFreezeUnavailable
 	}
 	if _, err := hex.DecodeString(r.Incident); err != nil {
-		return errFreezeUnavailable
+		return "", errFreezeUnavailable
 	}
 	if bytes.HasPrefix(bytes.TrimSpace(r.Raw), []byte("[")) {
-		return errFreezeUnavailable
+		return "", errFreezeUnavailable
 	}
-	return nil
+	return r.Source, nil
 }
+
+func freezeSourcesHold(cfg *config.Config) bool {
+	return !cfg.IsLoaded() || cfg.CheckSources() == nil
+}
+
+const (
+	controlUnusable     = "the loop's controls in %s cannot be used: %v. No check runs anything while that file cannot be read."
+	controlLockUnusable = "the loop's controls in %s cannot be used: %v. Remove what is there: looptender makes a new one. No check starts anything while it is there."
+)
 
 func pauseDamagedControl(e env, cfg *config.Config) (bool, int) {
 	info, err := os.Lstat(filepath.Join(cfg.Loop.StateDir, control.FileName))
@@ -118,12 +135,17 @@ func pauseDamagedControl(e env, cfg *config.Config) (bool, int) {
 		return false, 0
 	}
 	if err != nil || !info.Mode().IsRegular() {
-		e.errf("control.json unreadable or not a regular file; pause unavailable")
+		if err == nil && info.Mode()&os.ModeSymlink == 0 {
+			e.errf(controlUnusable, cfg.Loop.StateDir, fmt.Errorf("%s: %w", control.FileName, snapshot.ErrNotRegular))
+			e.errf("%s", controlUnusableGoesOn)
+			return true, exitFailed
+		}
+		e.errf("control.json is unreadable or not a regular file")
 		return true, exitFailed
 	}
 	s, err := readFreezeSnapshot(cfg.Loop.StateDir)
 	if err != nil {
-		e.errf("control.json safe read unavailable; pause not acknowledged")
+		e.errf("control.json cannot be read safely")
 		return true, exitFailed
 	}
 	array := bytes.HasPrefix(bytes.TrimSpace(s.raw), []byte("["))
@@ -140,14 +162,14 @@ func pauseDamagedControl(e env, cfg *config.Config) (bool, int) {
 func pauseDamagedSnapshot(e env, cfg *config.Config, s freezeSnapshot, array bool) (bool, int) {
 	fail := func(err error) (bool, int) { e.errf("%v", err); return true, exitFailed }
 	if !freezeSupported() {
-		return fail(errors.New("control.json freeze unsupported on this platform; evidence unchanged; Pause not acknowledged"))
+		return fail(errors.New("control.json cannot be used and is left unchanged: a restrictive freeze is unsupported on this platform"))
 	}
 	if len(s.raw) > freezeWireLimit || (!array && len(s.raw) > freezeRawLimit) {
 		return fail(errFreezeUnavailable)
 	}
 	tick, err := acquireWithin(e.ctx, cfg.Loop.StateDir, 2*time.Second)
 	if err != nil {
-		e.errf("pause freeze not acknowledged: check drain unavailable; prior effects may be unknown")
+		e.errf("control.json cannot be used and is left unchanged: a check is still running, and what it did may be unknown")
 		return true, exitSkipped
 	}
 	defer tick.Release()
@@ -157,7 +179,7 @@ func pauseDamagedSnapshot(e env, cfg *config.Config, s freezeSnapshot, array boo
 	}
 	defer ctl.Release()
 	verify := func() error {
-		if cfg.CheckSources() != nil {
+		if !freezeSourcesHold(cfg) {
 			return errFreezeUnavailable
 		}
 		return s.unchanged()
@@ -167,11 +189,16 @@ func pauseDamagedSnapshot(e env, cfg *config.Config, s freezeSnapshot, array boo
 	}
 	source := cfg.SourcesDigest()
 	if array {
-		if err := parseControlFreeze(s.raw, s.directory, freezeNativeID(s.dir), source); err != nil {
+		made, err := controlFreezeSource(s.raw, s.directory, freezeNativeID(s.dir))
+		if err != nil {
 			return fail(err)
 		}
 		if err := syncFreezeDirectory(s.directory); err != nil {
 			return fail(errFreezeUnavailable)
+		}
+		if made != source {
+			fmt.Fprintln(e.stdout, "pause: a restrictive freeze is already in place, made when the configuration was different; nothing was written. Nothing is sent while it stands. No repair or release is available; prior actions are not retracted.")
+			return true, exitOK
 		}
 	} else {
 		if json.Valid(s.raw) || len(source) != 64 || len(os.Getenv("BB_THREAD_ID")) > 4096 {
@@ -191,7 +218,7 @@ func pauseDamagedSnapshot(e env, cfg *config.Config, s freezeSnapshot, array boo
 			return fail(err)
 		}
 	}
-	if err := cfg.CheckSources(); err != nil {
+	if !freezeSourcesHold(cfg) {
 		return fail(errFreezeUnavailable)
 	}
 	fmt.Fprintln(e.stdout, "pause: restrictive freeze persisted; original control evidence retained, owner and holds unknown. No repair or release is available; prior actions are not retracted.")
@@ -266,7 +293,7 @@ func controlFreezeDiagnostic(cfg *config.Config) (string, string) {
 		return "local_control", "Supervision is unavailable for this local claim. Preserve the record. On macOS or Linux, control stop with the canonical runtime and expected incarnation can save a restrictive hold."
 	}
 	problem := "unsupported_control"
-	if cfg.CheckSources() == nil && parseControlFreeze(s.raw, s.directory, freezeNativeID(s.dir), cfg.SourcesDigest()) == nil {
+	if freezeSourcesHold(cfg) && parseControlFreeze(s.raw, s.directory, freezeNativeID(s.dir), cfg.SourcesDigest()) == nil {
 		problem = "frozen_control"
 	}
 	return problem, "Control and ownership remain unavailable. Preserve this record and its evidence. No supported repair, release or resume exists; do not restore a copy, remove or replace control.json. Previously accepted actions are not retracted."

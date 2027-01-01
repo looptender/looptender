@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -116,6 +117,44 @@ func awayTelegramChannel() (awayChannel, bool) {
 	}}, true
 }
 
+func awayUnusedReports(loops []awayLoopRef, r away.Record) []string {
+	var names []string
+	for _, l := range loops {
+		if l.cfg == nil || l.cfg.Loop.Report == nil || awayChannelNames[l.cfg.Loop.Report.Format] == "" || !awayReports(r, l) {
+			continue
+		}
+		if _, changed := configChanged(l.cfg); changed {
+			names = append(names, l.entry.Loop)
+		}
+	}
+	return names
+}
+
+func awayUnusedLine(name string) string {
+	return "the report channel of loop " + name + " was not used: its configuration changed or its record cannot be read"
+}
+
+const awayUnusedShown = 5
+
+func awayUnusedNote(names []string) string {
+	switch n := len(names); {
+	case n == 0:
+		return ""
+	case n == 1:
+		return "The report channel of loop " + names[0] + " was not used: its configuration changed or its record cannot be read."
+	case n > awayUnusedShown:
+		names = append(slices.Clone(names[:awayUnusedShown]), fmt.Sprintf("%d more", n-awayUnusedShown))
+	}
+	return "The report channels of loops " + panelJoin(names) + " were not used: their configuration changed or their record cannot be read."
+}
+
+func awayUnusedCount(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("The report channel of %d %s was not used: the configuration changed or its record cannot be read. `looptender away status` at the device names %s.", n, plural(n, "loop", "loops"), plural(n, "it", "them"))
+}
+
 func awayChannels(loops []awayLoopRef, r away.Record) []awayChannel {
 	seen := map[string]bool{}
 	var out []awayChannel
@@ -125,6 +164,9 @@ func awayChannels(loops []awayLoopRef, r away.Record) []awayChannel {
 	}
 	for _, l := range loops {
 		if l.cfg == nil || l.cfg.Loop.Report == nil || !r.InScope(l.key, l.entry.Loop) {
+			continue
+		}
+		if _, changed := configChanged(l.cfg); changed {
 			continue
 		}
 		format := l.cfg.Loop.Report.Format
@@ -300,7 +342,7 @@ func awayBuildSummary(ctx context.Context, r away.Record, directory string, now 
 	loops := []away.Loop{}
 	journals := map[string]bool{}
 	for _, l := range refs {
-		if !r.InScope(l.key, l.entry.Loop) && (l.cfg != nil || !r.ScopesProject()) {
+		if !awayReports(r, l) {
 			continue
 		}
 		if ctx.Err() != nil {
@@ -323,15 +365,17 @@ func awayBuildSummary(ctx context.Context, r away.Record, directory string, now 
 
 func awayApprovals(refs []awayLoopRef, r away.Record) int {
 	n := 0
-	for _, l := range awayInScope(r, refs) {
-		n += len(pendingEnrollRequests(l.entry.StateDir))
+	for _, l := range refs {
+		if awayReports(r, l) {
+			n += len(pendingEnrollRequests(l.entry.StateDir))
+		}
 	}
 	return n
 }
 
 func awayReadLoop(l awayLoopRef, since time.Time, journals map[string]bool) away.Loop {
 	out := away.Loop{Key: dockKey(l.entry.ID), Name: l.entry.Loop, Project: l.project, ProjectKey: l.key}
-	out.ConfigUnread = l.cfg == nil
+	out.ConfigUnread, out.ConfigChanged = l.cfg == nil, l.cfg != nil && l.unsure
 	ctl, err := control.Load(l.entry.StateDir)
 	out.ControlUnread = err != nil
 	if err == nil {
@@ -361,7 +405,7 @@ func awayReadLoop(l awayLoopRef, since time.Time, journals map[string]bool) away
 			out.Lanes = append(out.Lanes, row)
 		}
 	}
-	if l.repo != "" && !journals[l.key] {
+	if l.repo != "" && !l.unsure && !journals[l.key] {
 		journals[l.key] = true
 		var read bool
 		out.Decisions, read = awayReadDecisions(l.repo, since)

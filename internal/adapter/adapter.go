@@ -57,13 +57,47 @@ type ThreadOptionsReader interface {
 }
 
 type ModelSetter interface {
-	SetModel(ctx context.Context, model string) error
+	SetModel(ctx context.Context, model, effort string) error
+}
+
+type OwnRetry struct {
+	Owner  decide.RetryOwner
+	ID     string
+	SendAt time.Time
+	Queued int
+}
+
+func (r OwnRetry) Only() bool { return r.Owner == decide.RetryOwn && r.Queued == 1 }
+
+type ProviderRetryCanceller interface {
+	OwnRetry(ctx context.Context) (OwnRetry, error)
+	CancelOwnRetry(ctx context.Context, read OwnRetry) (cancelled bool, err error)
+}
+
+type ProviderRetryReleaser interface {
+	ProviderRetryCanceller
+	ThreadOptionsReader
 }
 
 type LaneRecoverer interface {
 	InspectLane(ctx context.Context, id string) decide.LaneFacts
 	RetryLane(ctx context.Context, id string) (TurnRetry, error)
 	ForgetLanes()
+}
+
+type LaneSession interface {
+	ModelSetter
+	Send(ctx context.Context, prompt string, mode Mode) error
+}
+
+type LaneMover interface {
+	ParkedLane(ctx context.Context, id string) (decide.ParkedLane, error)
+	LaneNow(ctx context.Context, id string, last decide.ParkedLane) decide.ParkedLane
+	SessionLimits() []decide.BlockedLimit
+	SessionWorkedAt() time.Time
+	LaneWorkedAt(ctx context.Context, id string) time.Time
+	LaneSession(id string) (LaneSession, bool)
+	CancelLaneOwnRetry(ctx context.Context, id string, read OwnRetry) (bool, error)
 }
 
 type SignalExitReporter interface {
@@ -76,6 +110,11 @@ type TurnRecorder interface {
 
 type TurnEndTeller interface {
 	TellsTurnEnd() bool
+}
+
+type TurnPoller interface {
+	TurnPollEvery() time.Duration
+	PollTurn(ctx context.Context) (decide.Observation, error)
 }
 
 type TurnEndReader interface {

@@ -19,6 +19,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -236,7 +237,7 @@ func planRouteSource(req routeChangeRequest, cfg *config.Config, file string) (*
 		return nil, refuseRoute("not_possible", "The loop's saved state is unreadable, so its current route is unknown.")
 	}
 	current := st.Target()
-	raw, err := os.ReadFile(cfg.Path())
+	raw, err := snapshot.ReadRegular(cfg.Path(), config.MaxFileBytes)
 	if err != nil {
 		return nil, refuseRoute("configuration_unavailable", "The configuration file cannot be read.")
 	}
@@ -397,7 +398,7 @@ func planRouteSource(req routeChangeRequest, cfg *config.Config, file string) (*
 	}
 	var fallbacksRaw []byte
 	if l.Fallbacks != "" {
-		fallbacksRaw, _ = os.ReadFile(l.Fallbacks)
+		fallbacksRaw, _ = snapshot.ReadRegular(l.Fallbacks, config.MaxFileBytes)
 	}
 	h := sha256.New()
 	fmt.Fprintf(h, "route_change/1\x00source\x00%s\x00%s\x00%s\x00%x\x00%x\x00%x\x00%s\x00%q\x00%q\x00%t", req.op, l.Name, file, sha256.Sum256(raw), sha256.Sum256(fallbacksRaw), sha256.Sum256(routesRaw), cfg.SourcesDigest(), current, p.clear, req.handoff)
@@ -610,19 +611,25 @@ func removeOwnCheckLeftovers(cfgPath string) {
 }
 
 func loadsAsWritten(cfgPath string, configYAML []byte, file string, fallbacksYAML []byte) (string, bool) {
+	_, problem, ran := loadWritten(cfgPath, configYAML, file, fallbacksYAML)
+	return problem, ran
+}
+
+func loadWritten(cfgPath string, configYAML []byte, file string, fallbacksYAML []byte) (*config.Config, string, bool) {
 	removeOwnCheckLeftovers(cfgPath)
 	dir, err := os.MkdirTemp(filepath.Dir(cfgPath), ownCheckPrefix+"*")
 	if err != nil {
-		return "a private directory to check it in cannot be created beside the configuration file (is its directory writable?)", false
+		return nil, "a private directory to check it in cannot be created beside the configuration file (is its directory writable?)", false
 	}
 	defer os.RemoveAll(dir)
 	cfgCopy := filepath.Join(dir, filepath.Base(cfgPath))
 	if os.WriteFile(cfgCopy, configYAML, 0o600) != nil || os.WriteFile(filepath.Join(dir, file), fallbacksYAML, 0o600) != nil {
-		return "the files to check could not be written beside the configuration file", false
+		return nil, "the files to check could not be written beside the configuration file", false
 	}
-	if _, err := config.Load(cfgCopy); err != nil {
+	loaded, err := config.Load(cfgCopy)
+	if err != nil {
 		msg := strings.ReplaceAll(err.Error(), dir+string(os.PathSeparator), "")
-		return strings.ReplaceAll(msg, dir, ""), true
+		return nil, strings.ReplaceAll(msg, dir, ""), true
 	}
-	return "", true
+	return loaded, "", true
 }

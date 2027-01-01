@@ -198,3 +198,45 @@ func TestSessionpipePendingReportConfiguration(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionpipeLimitsFileIsOptInAndSeparate(t *testing.T) {
+	cfg, err := loadText(t, sessionpipeLoop)
+	if err != nil || cfg.Loop.Agent.Sessionpipe.LimitsFile != "" {
+		t.Fatalf("a loop that names no limits file: %v, limits file %q", err, cfg.Loop.Agent.Sessionpipe.LimitsFile)
+	}
+	for name, tc := range map[string]struct{ line, want string }{
+		"a separate file":       {"    limits_file: sessionpipe/limits.jsonl\n", ""},
+		"an absolute file":      {"    limits_file: /example/limits.jsonl\n", ""},
+		"the events file":       {"    limits_file: sessionpipe/events.jsonl\n", "must be a different file from sessionpipe.events_file"},
+		"the events file again": {"    limits_file: sessionpipe/../sessionpipe/events.jsonl\n", "must be a different file from sessionpipe.events_file"},
+		"blank":                 {"    limits_file: \"  \"\n", "sessionpipe.limits_file must be a path or absent"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := loadText(t, sessionpipeLoop+tc.line)
+			if tc.want != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("got %v, want an error containing %q", err, tc.want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := cfg.Loop.Agent.Sessionpipe
+			if !filepath.IsAbs(s.LimitsFile) || filepath.Base(s.LimitsFile) != "limits.jsonl" || s.LimitsFile == s.EventsFile {
+				t.Fatalf("limits_file is not resolved beside the configuration: %q (events %q)", s.LimitsFile, s.EventsFile)
+			}
+			if !ObservedOnly(cfg.Loop.Agent.Adapter) || cfg.Loop.Agent.WakesObserved() {
+				t.Fatal("a limits file changed what the loop may send")
+			}
+		})
+	}
+	for name, extra := range map[string]string{
+		"fallbacks":   "  fallbacks: fallbacks.yaml\n",
+		"switch-back": "  switch_back:\n    enabled: true\n",
+	} {
+		if _, err := loadText(t, sessionpipeLoop+"    limits_file: sessionpipe/limits.jsonl\n"+extra); err == nil || !strings.Contains(err.Error(), "cannot have fallbacks") {
+			t.Errorf("%s with a limits file: %v, want the observed loop still refused fallbacks", name, err)
+		}
+	}
+}

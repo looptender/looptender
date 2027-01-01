@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -85,7 +86,7 @@ func (b awayBatching) Report(ctx context.Context, e report.Event) error {
 		return nil
 	}
 	err := b.inner.Report(ctx, e)
-	if b.cfg.Loop.Report == nil || b.cfg.Loop.Report.Format != "telegram" {
+	if _, unsent := b.inner.(unsentReport); unsent || b.cfg.Loop.Report == nil || b.cfg.Loop.Report.Format != "telegram" {
 		awayForward(ctx, b.cfg, e)
 	}
 	return err
@@ -111,11 +112,11 @@ func awayForward(parent context.Context, cfg *config.Config, e report.Event) {
 		return
 	}
 	loops, err := awayLoops("")
-	if err != nil || !awaySelfInScope(cfg, *r, loops) {
+	if err != nil || !awayReportsSelf(cfg, *r, loops) {
 		return
 	}
 	code := awayNeedsCode(cfg, e, *r, loops)
-	if code == "" {
+	if code == "" || code == "all_held" && !awaySelfInScope(cfg, *r, loops) {
 		return
 	}
 	print := ""
@@ -212,6 +213,8 @@ func awayNeedsCode(cfg *config.Config, e report.Event, r away.Record, loops []aw
 		return "spend"
 	case e.Data["hold"] == "send_limit":
 		return "send_limit"
+	case e.Data["hold"] == configChangedReason:
+		return configChangedReason
 	case awayAllHeld(r, loops, cfg.Loop.StateDir, e.Data["pendingInteraction"] == true):
 		return "all_held"
 	}
@@ -253,6 +256,17 @@ func awaySelfInScope(cfg *config.Config, r away.Record, loops []awayLoopRef) boo
 	}
 	_, _, key := awayProjectOf(cfg.Loop)
 	return r.InScope(key, cfg.Loop.Name)
+}
+
+func awayReportsSelf(cfg *config.Config, r away.Record, loops []awayLoopRef) bool {
+	for _, l := range loops {
+		if filepath.Clean(l.entry.StateDir) == filepath.Clean(cfg.Loop.StateDir) {
+			return awayReports(r, l)
+		}
+	}
+	return awaySelfInScope(cfg, r, loops) || slices.ContainsFunc(loops, func(l awayLoopRef) bool {
+		return l.entry.Loop == cfg.Loop.Name && awayReports(r, l)
+	})
 }
 
 func awayAllHeld(r away.Record, loops []awayLoopRef, self string, selfWaits bool) bool {
@@ -326,7 +340,7 @@ func awayDigestTick(e env, cfg *config.Config) {
 		e.errf("warning: away digest not sent: the loop registry could not be read: %v", err)
 		return
 	}
-	if !awaySelfInScope(cfg, *r, loops) {
+	if !awayReportsSelf(cfg, *r, loops) {
 		return
 	}
 	var claimed *away.Record
@@ -362,6 +376,9 @@ func awayDigestTick(e env, cfg *config.Config) {
 		n.NeedsYou, n.Decided, n.Failed, n.Unread = s.Counts.NeedsYou, s.Counts.Decided, s.Counts.Failed, s.UnreadLoops
 	} else {
 		e.errf("warning: the away digest carries no counts: the summary could not be read within %s", awaySummaryLimit)
+	}
+	for _, name := range awayUnusedReports(loops, *claimed) {
+		e.errf("warning: away digest: %s", awayUnusedLine(name))
 	}
 	_, accepted := awayNotify(e.ctx, awayChannels(loops, *claimed), n)
 	if !flush && !n.Unknown {

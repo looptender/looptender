@@ -151,6 +151,28 @@
           ],
           "description": "for a new_conversation route"
         },
+        "lanes": {
+          "enum": [
+            "stay",
+            "same"
+          ],
+          "description": "for a same_conversation route: what direct lanes do when they stop at a usage limit on a model above this step: stay (the default) or same, which moves such a lane to this model in its own conversation and tells it to continue. It applies only in a loop that names its first model, and its effort when a route of the list names one; otherwise lanes stay."
+        },
+        "lanes_return": {
+          "enum": [
+            "back",
+            "stay"
+          ],
+          "description": "with lanes: same: whether a lane moved to this step goes back to the model and effort it had once the limit that moved it has passed: back (the default) or stay, which leaves it on this model."
+        },
+        "child_model": {
+          "type": "string",
+          "description": "for a new_conversation route: model of the lanes that continue there; default the route's model"
+        },
+        "child_reasoning": {
+          "type": "string",
+          "description": "for a new_conversation route, with child_model: effort of those lanes"
+        },
         "account_dir": {
           "type": "string",
           "description": "absolute path of an existing account directory, for a headless route"

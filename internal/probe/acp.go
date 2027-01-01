@@ -149,18 +149,22 @@ func probeACPStream(ctx context.Context, r io.Reader, w io.Writer, now time.Time
 		}
 		return acpProbeOutcome{class: decide.ErrUnknown, detail: "acp initialize: error"}
 	}
-	var version int
-	if json.Unmarshal(initReply.result["protocolVersion"], &version) != nil || version != 1 {
-		return acpProbeOutcome{class: decide.ErrUnknown, detail: "acp initialize: unsupported protocolVersion"}
-	}
-	caps, err := acpProbeObject(initReply.result["agentCapabilities"])
-	if err != nil {
+	if _, err := acpProbeObject(initReply.result["agentCapabilities"]); err != nil {
+		var version int
+		if json.Unmarshal(initReply.result["protocolVersion"], &version) != nil || version != 1 {
+			return acpProbeOutcome{class: decide.ErrUnknown, detail: "acp initialize: unsupported protocolVersion"}
+		}
 		return acpProbeOutcome{class: decide.ErrUnknown, detail: "acp initialize: missing agentCapabilities"}
 	}
+	caps, err := acpCapabilitiesFromInitialize(initReply.result)
+	if err != nil || caps.ProtocolVersion != 1 {
+		return acpProbeOutcome{class: decide.ErrUnknown, detail: "acp initialize: unsupported protocolVersion"}
+	}
+	if !caps.Resume && !caps.LoadSession {
+		return acpProbeOutcome{class: decide.ErrUnknown, detail: "acp initialize: no session capability advertised"}
+	}
 
-	_, authCapErr := acpProbeObject(caps["auth"])
-	_, authStatusCapErr := acpProbeObject(caps["authStatus"])
-	if authCapErr == nil || authStatusCapErr == nil {
+	if caps.AuthStatus {
 		authReply, err := acpProbeCall(ctx, reader, w, "keepgoing-auth-status", "auth/status", map[string]any{})
 		if err != nil {
 			return acpProbeOutcome{class: decide.ErrUnknown, detail: "acp auth/status: " + err.Error()}
@@ -179,7 +183,7 @@ func probeACPStream(ctx context.Context, r io.Reader, w io.Writer, now time.Time
 		}
 	}
 
-	if _, err := acpProbeObject(caps["quota"]); err != nil {
+	if !caps.Quota {
 		return acpProbeOutcome{class: decide.ErrUnknown, detail: "acp initialize: quota capability not advertised"}
 	}
 

@@ -151,10 +151,13 @@ func run(world string, args []string) int {
 			fmt.Fprintln(os.Stderr, "standin: the show gate was never opened")
 			return 1
 		}
-		return emit(world, arg(args, 2)+".show", `{"thread":{"status":"idle"}}`)
+		return showThread(world, arg(args, 2))
 	case "list":
 		if p := flagValue(args, "--parent-thread"); p != "" {
-			return emit(world, p+".children", `[]`)
+			if showsNotices(world) {
+				return listWithNotices(world, p)
+			}
+			return listChildren(world, p, flagValue(args, "--limit"))
 		}
 		return emit(world, "place.list", `[]`)
 	case "queue":
@@ -180,12 +183,83 @@ func run(world string, args []string) int {
 	case "spawn":
 		return spawn(world, args)
 	case "update":
+		if value := flagValue(args, "--parent-notifications"); value != "" {
+			if !showsNotices(world) {
+				fmt.Println(`{"ok":false,"error":{"code":"unknown_option","message":"fictional"}}`)
+				return 1
+			}
+			os.WriteFile(filepath.Join(world, arg(args, 2)+".notices"), []byte(value), 0o600)
+			appendLine(filepath.Join(world, "notices.jsonl"), map[string]string{"child": arg(args, 2), "value": value})
+		}
 		if parent := flagValue(args, "--parent-thread"); parent != "" {
 			return moveChild(world, arg(args, 2), parent)
+		}
+		if model := flagValue(args, "--model"); model != "" {
+			setModel(world, arg(args, 2), model, flagValue(args, "--reasoning-level"))
 		}
 	}
 	fmt.Println(`{"ok":true}`)
 	return 0
+}
+
+func showsNotices(world string) bool {
+	_, err := os.Stat(filepath.Join(world, "notifications"))
+	return err == nil
+}
+
+func noticesOf(world, thread string) string {
+	b, err := os.ReadFile(filepath.Join(world, thread+".notices"))
+	if err != nil {
+		return "auto"
+	}
+	return string(b)
+}
+
+func listWithNotices(world, parent string) int {
+	rows := []map[string]any{}
+	readJSON(filepath.Join(world, parent+".children"), &rows)
+	for _, r := range rows {
+		id, _ := r["id"].(string)
+		var show map[string]map[string]any
+		readJSON(filepath.Join(world, id+".show"), &show)
+		r["status"], r["parentNotifications"] = show["thread"]["status"], noticesOf(world, id)
+	}
+	b, _ := json.Marshal(rows)
+	fmt.Println(string(b))
+	return 0
+}
+
+func showThread(world, thread string) int {
+	var show map[string]any
+	readJSON(filepath.Join(world, thread+".show"), &show)
+	var options map[string]string
+	readJSON(filepath.Join(world, thread+".options"), &options)
+	if show == nil || options == nil {
+		return emit(world, thread+".show", `{"thread":{"status":"idle"}}`)
+	}
+	show["executionOptions"] = options
+	b, _ := json.Marshal(show)
+	fmt.Println(string(b))
+	return 0
+}
+
+func setModel(world, thread, model, reasoning string) {
+	path := filepath.Join(world, thread+".options")
+	var options map[string]string
+	readJSON(path, &options)
+	if options == nil {
+		return
+	}
+	options["model"] = model
+	if reasoning != "" {
+		options["reasoningLevel"] = reasoning
+	}
+	writeJSON(path, options)
+}
+
+func modelLimited(world, model string) bool {
+	_, err := os.Stat(filepath.Join(world, "probe-limited."+model))
+	return model != "" && err == nil
 }
 
 func deleteQueued(world, thread, id string) int {
@@ -239,6 +313,24 @@ func killDue(path string) bool {
 	}
 	os.WriteFile(path, []byte(strconv.Itoa(n-1)), 0o600)
 	return false
+}
+
+func listChildren(world, parent, limit string) int {
+	var listed []json.RawMessage
+	readJSON(filepath.Join(world, parent+".children"), &listed)
+	page := 200
+	if n, err := strconv.Atoi(limit); err == nil {
+		page = n
+	}
+	if len(listed) <= page {
+		return emit(world, parent+".children", `[]`)
+	}
+	out, err := json.Marshal(listed[:page])
+	if err != nil {
+		return 1
+	}
+	fmt.Println(string(out))
+	return 0
 }
 
 func moveChild(world, child, parent string) int {
@@ -393,6 +485,13 @@ func flagValue(args []string, name string) string {
 	return ""
 }
 
+func modelOf(args []string) string {
+	if m := flagValue(args, "--model"); m != "" {
+		return m
+	}
+	return flagValue(args, "-m")
+}
+
 func emit(world, name, fallback string) int {
 	b, err := os.ReadFile(filepath.Join(world, name))
 	if err != nil {
@@ -508,7 +607,7 @@ func codexProbe(world string, args []string) int {
 		fmt.Fprintln(os.Stderr, "fictional: could not connect")
 		return 1
 	}
-	if accountMode(world, account) == "limit" {
+	if accountMode(world, account) == "limit" || modelLimited(world, modelOf(args)) {
 		fmt.Println(`{"type":"turn.failed","error":{"type":"usage_limit_reached","status":429}}`)
 		return 1
 	}
@@ -538,7 +637,7 @@ func turn(world, cli string, args []string) int {
 		}
 	}
 	account := accountOf(cli)
-	appendLine(filepath.Join(world, "sends.jsonl"), map[string]string{"kind": "turn", "thread": cli, "mode": resumed, "message": string(prompt), "account": account})
+	appendLine(filepath.Join(world, "sends.jsonl"), map[string]string{"kind": "turn", "thread": cli, "mode": resumed, "message": string(prompt), "account": account, "model": modelOf(args)})
 	var received []string
 	for _, n := range append(append([]string{}, envvar.SupervisorSession...), control.SupervisedLoopVar) {
 		if _, set := os.LookupEnv(n); set {
@@ -561,6 +660,9 @@ func turn(world, cli string, args []string) int {
 		killSelf()
 	}
 	mode := accountMode(world, account)
+	if mode == "" && modelLimited(world, modelOf(args)) {
+		mode = "limit"
+	}
 	if mode == "" {
 		mode = readMode(filepath.Join(world, "headless.mode"), "")
 	}

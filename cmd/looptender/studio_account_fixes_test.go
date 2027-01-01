@@ -132,11 +132,11 @@ func TestStudioUseCurrentClaudeCodeRefusesABuildTheReaderWouldNotRun(t *testing.
 	for _, c := range []struct {
 		name, build string
 		signed      bool
-		offer       dockClaudeLauncher
+		offer       dockLauncher
 		want        string
 	}{
-		{"older than the reader supports", "2.1.300", true, dockClaudeLauncher{version: "2.1.300"}, "older than the usage reader supports"},
-		{"not signed by Anthropic", "2.1.341", false, dockClaudeLauncher{version: "2.1.341", unsigned: true}, "code signature"},
+		{"older than the reader supports", "2.1.300", true, dockLauncher{version: "2.1.300"}, "older than the usage reader supports"},
+		{"not signed by Anthropic", "2.1.341", false, dockLauncher{version: "2.1.341", unsigned: true}, "code signature"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w, acctDir, hClaude, _, _, _, _ := setupStudioAccountCLIFixture(t, true, true)
@@ -171,7 +171,7 @@ func TestStudioLauncherOfferChecksTheSignatureOncePerBuild(t *testing.T) {
 	env := []string{"HOME=" + home}
 	target, _ := filepath.EvalSymlinks(launcher)
 	calls := studioSignedClaude(t, true)
-	want := dockClaudeLauncher{version: "2.1.341", supported: true}
+	want := dockLauncher{version: "2.1.341", supported: true}
 	for range 3 {
 		if got := studioClaudeLauncherOffer(context.Background(), env); got != want {
 			t.Fatalf("offer = %+v", got)
@@ -185,7 +185,7 @@ func TestStudioLauncherOfferChecksTheSignatureOncePerBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	studioSignedClaude(t, false)
-	if got := studioClaudeLauncherOffer(context.Background(), env); got != (dockClaudeLauncher{version: "2.1.341", unsigned: true}) {
+	if got := studioClaudeLauncherOffer(context.Background(), env); got != (dockLauncher{version: "2.1.341", unsigned: true}) {
 		t.Fatalf("offer after the build changed = %+v", got)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -194,7 +194,7 @@ func TestStudioLauncherOfferChecksTheSignatureOncePerBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	accountClaudeSignature = func(ctx context.Context, _ string) error { return ctx.Err() }
-	if got := studioClaudeLauncherOffer(ctx, env); got != (dockClaudeLauncher{version: "2.1.341", unchecked: true}) {
+	if got := studioClaudeLauncherOffer(ctx, env); got != (dockLauncher{version: "2.1.341", unchecked: true}) {
 		t.Fatalf("offer on a cancelled check = %+v", got)
 	}
 	calls = studioSignedClaude(t, true)
@@ -216,7 +216,7 @@ func TestStudioLauncherOfferChecksTheSignatureOncePerBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls = studioSignedClaude(t, false)
-	if got := studioClaudeLauncherOffer(context.Background(), env); got != (dockClaudeLauncher{version: "2.1.341", unsigned: true}) || calls.Load() != 1 {
+	if got := studioClaudeLauncherOffer(context.Background(), env); got != (dockLauncher{version: "2.1.341", unsigned: true}) || calls.Load() != 1 {
 		t.Fatalf("a replaced build with the same size and time kept its result: %+v after %d calls", got, calls.Load())
 	}
 }

@@ -21,6 +21,7 @@ type limitWaitStatus struct {
 	Subscribed         bool       `json:"subscribed"`
 	Receipt            string     `json:"receipt,omitempty"`
 	Reports            int        `json:"reports,omitempty"`
+	Since              *time.Time `json:"since,omitempty"`
 	Reason             string     `json:"reason,omitempty"`
 	ReportConfigured   *bool      `json:"reportConfigured,omitempty"`
 	ResetIn            string     `json:"resetIn,omitempty"`
@@ -48,7 +49,7 @@ func loopHeld(c control.File, unreadable bool) string {
 
 func describeLimitWait(r *state.LimitWaitReport, loop config.Loop, held string, now time.Time) limitWaitStatus {
 	out := limitWaitStatus{State: "none", ReportWaitAfter: loop.Errors.ReportWaitAfter.Duration.String(), Subscribed: loop.Report.ReportsEvent("limit_wait")}
-	if r == nil || r.Target == "" || r.ResetsAt.IsZero() {
+	if r == nil || r.Target == "" || r.ResetsAt.IsZero() && r.Since.IsZero() {
 		return out
 	}
 	switch r.Outcome {
@@ -59,7 +60,12 @@ func describeLimitWait(r *state.LimitWaitReport, loop config.Loop, held string, 
 	default:
 		out.State = "not_subscribed"
 	}
-	out.Target, out.ResetsAt, out.DetectedAt, out.ResetPassed, out.Reports = r.Target, &r.ResetsAt, &r.DetectedAt, !now.Before(r.ResetsAt), r.Reports
+	out.Target, out.DetectedAt, out.Reports = r.Target, &r.DetectedAt, r.Reports
+	if r.ResetsAt.IsZero() {
+		out.Since = &r.Since
+	} else {
+		out.ResetsAt, out.ResetPassed = &r.ResetsAt, !now.Before(r.ResetsAt)
+	}
 	out.Reason, out.Held = r.Reason, held
 	if out.Reason == "" {
 		out.Reason = "unavailable"
@@ -68,7 +74,7 @@ func describeLimitWait(r *state.LimitWaitReport, loop config.Loop, held string, 
 		configured := r.ReportSection == "present"
 		out.ReportConfigured = &configured
 	}
-	if !out.ResetPassed {
+	if out.ResetsAt != nil && !out.ResetPassed {
 		out.ResetIn = humanDuration(r.ResetsAt.Sub(now))
 		if deadline, err := time.Parse(time.RFC3339, loop.Limits.Deadline); err == nil && r.ResetsAt.After(deadline) {
 			out.ResetAfterDeadline = true
@@ -121,11 +127,15 @@ func printLimitWait(w io.Writer, s limitWaitStatus) {
 	if s.State == "none" {
 		return
 	}
-	fmt.Fprintf(w, "long limit wait: %s was waiting on a provider limit with no handoff possible at the check of %s; reported reset %s", s.Target, when(*s.DetectedAt), s.ResetsAt.Format(time.RFC3339))
-	if s.ResetPassed {
-		fmt.Fprint(w, " (now passed; the next check decides)")
+	if s.ResetsAt == nil {
+		fmt.Fprintf(w, "long limit wait: %s has been at a provider limit since the check of %s, with no reported reset, and no other route could take over\n", s.Target, when(*s.Since))
+	} else {
+		fmt.Fprintf(w, "long limit wait: %s was waiting on a provider limit with no handoff possible at the check of %s; reported reset %s", s.Target, when(*s.DetectedAt), s.ResetsAt.Format(time.RFC3339))
+		if s.ResetPassed {
+			fmt.Fprint(w, " (now passed; the next check decides)")
+		}
+		fmt.Fprintln(w)
 	}
-	fmt.Fprintln(w)
 	if s.ResetAfterDeadline {
 		fmt.Fprintln(w, "  the reset falls after this loop's deadline: the loop will be held by the deadline on its first check after it, before this wait can end.")
 	}
@@ -133,7 +143,9 @@ func printLimitWait(w io.Writer, s limitWaitStatus) {
 		fmt.Fprintf(w, "  the loop is held (%s), so it observes and sends nothing; this record is from the last check before the hold and may be out of date.\n", s.Held)
 		return
 	}
-	if !s.ResetPassed {
+	if s.ResetsAt == nil {
+		fmt.Fprintln(w, "  LONG LIMIT WAIT: the routes are checked again from time to time, and this one is tried again on the same spacing (switch_back.retry_every, up to switch_back.retry_max).")
+	} else if !s.ResetPassed {
 		fmt.Fprintf(w, "  LONG LIMIT WAIT: no handoff is possible because %s. Nothing is sent until the limit lifts, in about %s.\n", limitWaitReasonText(s.Reason), s.ResetIn)
 	}
 	switch s.State {

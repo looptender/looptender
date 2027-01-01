@@ -1,14 +1,12 @@
 package snapshot
 
-import "io"
-
 func ReadFile(path string) ([]byte, error) {
 	f, err := Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	return io.ReadAll(f)
+	return ReadWithin(f, path, MaxRecordBytes)
 }
 
 func ReadRecord(path string) ([]byte, error) {
@@ -17,5 +15,5 @@ func ReadRecord(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	return io.ReadAll(f)
+	return ReadWithin(f, path, MaxRecordBytes)
 }

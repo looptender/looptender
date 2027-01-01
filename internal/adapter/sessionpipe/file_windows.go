@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"os"
 	"syscall"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
-func openEvents(path string) (*os.File, error) { return os.Open(path) }
+func openEvents(path string) (*os.File, error) { return snapshot.Open(path) }
 
 func fileIdentity(f *os.File, _ os.FileInfo) string {
 	var d syscall.ByHandleFileInformation

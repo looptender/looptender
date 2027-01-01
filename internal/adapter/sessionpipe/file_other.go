@@ -2,8 +2,12 @@
 
 package sessionpipe
 
-import "os"
+import (
+	"os"
 
-func openEvents(path string) (*os.File, error)        { return os.Open(path) }
+	"github.com/looptender/looptender/internal/snapshot"
+)
+
+func openEvents(path string) (*os.File, error)        { return snapshot.Open(path) }
 func fileIdentity(*os.File, os.FileInfo) string       { return "" }
 func othersCanWrite(string, os.FileInfo) (bool, bool) { return false, false }

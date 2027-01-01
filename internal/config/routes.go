@@ -53,7 +53,11 @@ type Route struct {
 	Account        string     `yaml:"account,omitempty"`
 	Billing        string     `yaml:"billing,omitempty"`
 	Enter          string     `yaml:"enter"`
+	Lanes          string     `yaml:"lanes,omitempty"`
+	LanesReturn    string     `yaml:"lanes_return,omitempty"`
 	PermissionMode string     `yaml:"permission_mode,omitempty"`
+	ChildModel     string     `yaml:"child_model,omitempty"`
+	ChildReasoning string     `yaml:"child_reasoning,omitempty"`
 	AccountDir     string     `yaml:"account_dir,omitempty"`
 	Probe          RouteProbe `yaml:"probe,omitempty"`
 	SwitchAt       float64    `yaml:"switch_at,omitempty"`
@@ -338,6 +342,21 @@ func (r *Routes) Validate() error {
 		if rt.PermissionMode != "" && (rt.Enter != EnterNewConversation || !contains(routePermissionModes, rt.PermissionMode)) {
 			add("%spermission_mode is accept-edits, auto or full, and applies only to a %s route", where, EnterNewConversation)
 		}
+		if rt.Enter != EnterNewConversation && (rt.ChildModel != "" || rt.ChildReasoning != "") {
+			add("%schild_model and child_reasoning apply only to a %s route", where, EnterNewConversation)
+		}
+		if !validLanes(rt.Lanes) || rt.Lanes != "" && rt.Enter != EnterSameConversation {
+			add("%slanes is %s or %s, and applies only to a %s route", where, LanesStay, LanesSame, EnterSameConversation)
+		}
+		if !validLanesReturn(rt.LanesReturn, rt.Lanes) {
+			add("%slanes_return is %s or %s, and applies only with lanes: %s", where, LanesBack, LanesStay, LanesSame)
+		}
+		if rt.ChildReasoning != "" && rt.ChildModel == "" {
+			add("%schild_reasoning needs child_model", where)
+		}
+		if routeText(rt.ChildModel) || routeText(rt.ChildReasoning) {
+			add("%schild_model and child_reasoning must be plain names", where)
+		}
 		if len(rt.AccountDir) > maxRoutePath || len(rt.Probe.AccountDir) > maxRoutePath {
 			add("%saccount_dir and probe.account_dir are at most %d bytes", where, maxRoutePath)
 		}
@@ -471,8 +490,20 @@ func (r *Routes) Resolve(l Loop) (*Fallbacks, []RouteSkip) {
 	if len(fb.Candidates) == 0 {
 		return nil, skipped
 	}
+	fb.keepLanesWithoutTheWayBack(l)
 	fb.applyDefaults()
 	return fb, skipped
+}
+
+func (fb *Fallbacks) keepLanesWithoutTheWayBack(l Loop) {
+	if l.checkInPlace(fb) == nil {
+		return
+	}
+	for i := range fb.Candidates {
+		if b := fb.Candidates[i].BB; b != nil && b.SwitchInPlace {
+			b.SwitchInPlace, b.Lanes, b.LanesReturn = false, "", ""
+		}
+	}
 }
 
 const (
@@ -514,12 +545,15 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 			}
 			c.Adapter = "bb"
 			c.BB = &BB{Thread: l.BB.Thread, CLI: l.BB.CLI, Model: rt.Model, Reasoning: rt.Effort}
+			if rt.Lanes == LanesSame {
+				c.BB.SwitchInPlace, c.BB.Lanes, c.BB.LanesReturn = true, rt.Lanes, rt.LanesReturn
+			}
 		case EnterNewConversation:
 			if !l.AllowsNewConversation() {
 				return Candidate{}, RouteSkipNewConversation
 			}
 			c.Adapter = "bb"
-			c.BB = &BB{NewThread: true, CLI: l.BB.CLI, Model: rt.Model, Reasoning: rt.Effort, PermissionMode: rt.PermissionMode}
+			c.BB = &BB{NewThread: true, CLI: l.BB.CLI, Model: rt.Model, Reasoning: rt.Effort, PermissionMode: rt.PermissionMode, ChildModel: rt.ChildModel, ChildReasoning: rt.ChildReasoning}
 		}
 	case l.Adapter == "claude" && l.Claude != nil, l.Adapter == "codex" && l.Codex != nil:
 		if rt.Enter != EnterHeadless {
@@ -615,7 +649,7 @@ func RouteOf(l Loop, c Candidate) (Route, bool) {
 	case c.BB != nil && c.BB.NewThread:
 		rt.Enter, rt.Model, rt.Effort, rt.PermissionMode = EnterNewConversation, c.BB.Model, c.BB.Reasoning, c.BB.PermissionMode
 	case c.BB != nil:
-		rt.Enter, rt.Model, rt.Effort = EnterSameConversation, c.BB.Model, c.BB.Reasoning
+		rt.Enter, rt.Model, rt.Effort, rt.Lanes, rt.LanesReturn = EnterSameConversation, c.BB.Model, c.BB.Reasoning, c.BB.Lanes, c.BB.LanesReturn
 	case c.Claude != nil:
 		rt.Enter, rt.Model, rt.Effort, rt.AccountDir = EnterHeadless, c.Claude.Model, c.Claude.Effort, account(c.Claude.Env)
 	case c.Codex != nil:
@@ -626,6 +660,9 @@ func RouteOf(l Loop, c Candidate) (Route, bool) {
 		}
 	default:
 		return Route{}, false
+	}
+	if c.BB != nil {
+		rt.ChildModel, rt.ChildReasoning = c.BB.ChildModel, c.BB.ChildReasoning
 	}
 	return rt, true
 }

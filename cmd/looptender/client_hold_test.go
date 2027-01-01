@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -78,8 +79,9 @@ func TestClientHoldMissingControlStaysDisabled(t *testing.T) {
 }
 
 func TestClientHoldRefusalsDoNotChangeControls(t *testing.T) {
-	for _, scenario := range []string{"removed", "renamed", "runtime_changed", "config_missing", "control_null", "control_corrupt", "control_large", "cancelled", "registry_busy", "control_busy"} {
+	for _, scenario := range []string{"removed", "renamed", "runtime_changed", "control_null", "control_corrupt", "control_large", "cancelled", "registry_busy", "control_busy"} {
 		t.Run(scenario, func(t *testing.T) {
+			ownWritableHome(t)
 			dir, entry := clientFixture(t)
 			if err := control.Save(entry.StateDir, control.File{Enabled: true, Note: "PRIVATE"}); err != nil {
 				t.Fatal(err)
@@ -103,10 +105,6 @@ func TestClientHoldRefusalsDoNotChangeControls(t *testing.T) {
 					old, next = "state_dir: state", "state_dir: other"
 				}
 				if err := os.WriteFile(entry.ConfigPath, []byte(strings.Replace(string(b), old, next, 1)), 0600); err != nil {
-					t.Fatal(err)
-				}
-			case "config_missing":
-				if err := os.Remove(entry.ConfigPath); err != nil {
 					t.Fatal(err)
 				}
 			case "control_null", "control_corrupt", "control_large":
@@ -134,9 +132,14 @@ func TestClientHoldRefusalsDoNotChangeControls(t *testing.T) {
 				defer held.Release()
 				wantCode = exitSkipped
 			}
+			wantSave := "not_attempted"
+			outside := !slices.Contains([]string{"removed", "cancelled", "registry_busy"}, scenario)
+			if outside {
+				wantCode, wantSave = exitOK, "confirmed"
+			}
 			before, _ := os.ReadFile(path)
 			r, code := applyClientHold(ctx, dir, entry.ID, "pause")
-			if code != wantCode || r.ControlSave != "not_attempted" || r.Controls != nil {
+			if code != wantCode || r.ControlSave != wantSave || keptOutside(t, entry.ConfigPath) != outside || r.Controls != nil {
 				t.Fatal(code, r)
 			}
 			after, _ := os.ReadFile(path)

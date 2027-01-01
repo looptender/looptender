@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	snapfile "github.com/looptender/looptender/internal/snapshot"
 	"gopkg.in/yaml.v3"
 
 	"github.com/looptender/looptender/internal/decide"
@@ -45,6 +46,7 @@ type Config struct {
 	TimingStepsUnavailable string      `yaml:"-"`
 	routesSource           sourceSnapshot
 	source                 sourceSnapshot
+	notLoaded              bool
 	readAt                 time.Time
 }
 
@@ -455,11 +457,13 @@ var (
 	days           = map[string]bool{"Mon": true, "Tue": true, "Wed": true, "Thu": true, "Fri": true, "Sat": true, "Sun": true}
 )
 
+const MaxFileBytes = 4 << 20
+
 func Load(path string) (*Config, error) {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := snapfile.ReadRegular(path, MaxFileBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -1270,7 +1274,7 @@ func (r *Report) ReportsEvent(event string) bool {
 }
 
 func readNonEmpty(path string) (string, error) {
-	b, err := os.ReadFile(path)
+	b, err := snapfile.ReadRegular(path, MaxFileBytes)
 	if err != nil {
 		return "", err
 	}

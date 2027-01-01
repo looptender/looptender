@@ -18,7 +18,7 @@ Generic process adapters retain at most 1 MiB of command stdout in v0.3.0. Overf
 
 v0.3.0 adds `looptender session reset` to deliberately forget a saved Claude Code, Codex or resumable defined-agent session. It sends nothing and clears no hold; see [reset behavior and refusals](operations.md#starting-a-new-conversation-on-purpose).
 
-v0.3.0 CLI `pause` can preserve malformed control bytes in a restrictive freeze on macOS/Linux. Ownership remains unknown and no repair or resume is available. Windows refuses this operation. See [damaged-control limits](operations.md#damaged-control-pause-freeze).
+v0.3.0 CLI `pause` can preserve malformed control bytes in a restrictive freeze on macOS/Linux. Ownership remains unknown and no repair or resume is available. Windows has no such freeze: v0.6.0 and earlier refuse the pause, and from v0.7.0 it is [saved outside the controls](configuration.md#holds-saved-outside-the-controls). See [damaged-control limits](operations.md#damaged-control-pause-freeze).
 
 v0.3.0 headless runner completion requires wrapper protocol 3 (previously 2). Before upgrading from v0.2.0, stop supervision and let old detached turns finish, or use owned stop and confirm actual exit, then replace/restart. The handshake protects new launches only; see [completion and upgrade limits](operations.md#owned-headless-cancellation).
 
@@ -146,7 +146,7 @@ in its text output; before, they were only on the Panel and in `status --json`.
 - **Handoff into a new conversation** (*Released in v0.2.0*): For a BB loop, an opt-in fallback (`bb.new_thread`) can start a new conversation on another configured provider when a usage limit hits and move supervision to that conversation. Creation is opt-in per loop, capped per loop and spaced at least an hour apart, and covered by offline fixtures only. v0.4.0 also carries a useful source thread title into the successor at creation; see [naming scope and limits](operations.md#bb-successor-thread-titles).
 - **Ownership, child lanes and setup default** (*Released in v0.3.0*): The new conversation also takes over loop ownership, takes the old conversation's direct child lanes, and starts successor lanes for lanes blocked by the limit. The setup panel offers opt-in takeover when BB reports another usable provider, and quota `switch_at` thresholds can trigger fallback checks before exhaustion.
 
-Takeover moves supervision to a new conversation; it does not mean work is never lost or duplicated. The previous conversation is left untouched and may still be retried by BB after its limit resets.
+Takeover moves supervision to a new conversation; it does not mean work is never lost or duplicated. The previous conversation is left as it was, except that Looptender may (unreleased) first cancel [the retry BB itself queued](operations.md#stale-retry-notices) there; BB may still retry it after its limit resets.
 
 ### Panel, plugin, menu and accounts
 

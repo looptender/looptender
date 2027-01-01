@@ -1,0 +1,1 @@
+- `doctor`, `status` and one notice per app version now say when [Claude Code, Codex or BB changes what it sends](docs/operations.md#when-an-app-changes-what-it-sends): a field Looptender relies on that is gone or has another type, or a Codex event it does not know. Names and types are compared, never values, and no decision changes. Checked with fixtures only.
