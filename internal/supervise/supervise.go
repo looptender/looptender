@@ -2126,6 +2126,11 @@ func (t *tick) returnRoute(id string) decide.ReturnRoute {
 			r.Failed = max(r.Failed, 1)
 		}
 	}
+	if t.reg != nil {
+		if e := t.reg.Candidates[id]; e != nil && e.Last != nil && e.Last.ErrorClass == string(decide.ErrRateLimit) && e.Last.ResetsAt != nil {
+			r.ResetsAt = decide.ResetFromCheck(r, t.st.LastHandoffAt, e.Last.At, *e.Last.ResetsAt)
+		}
+	}
 	r.Reserve = t.returnReserveFor(id)
 	return r
 }

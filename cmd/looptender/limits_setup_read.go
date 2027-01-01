@@ -48,6 +48,7 @@ type limitsSetupLoop struct {
 	Can        bool              `json:"can"`
 	Text       string            `json:"text,omitempty"`
 	Other      bool              `json:"other,omitempty"`
+	GoBack     *limitsGoBackNow  `json:"goBack,omitempty"`
 	Steps      []limitsShownStep `json:"steps"`
 }
 
@@ -249,6 +250,9 @@ func (s *limitsSetup) read(ctx context.Context, o limitsPlanOptions, identifiers
 		row := limitsSetupLoop{Key: c.Key, Title: c.Title, StateText: states[c.Key], List: "none", Can: can[c.Key], Text: c.Text, Other: c.Other, Steps: []limitsShownStep{}}
 		if identifiers && c.active.ID != "" {
 			row.Permission = s.permissionNow(c)
+		}
+		if can[c.Key] {
+			row.GoBack = limitsBackNow(c.cfg.Loop, c.raw)
 		}
 		if c.cfg != nil {
 			switch {

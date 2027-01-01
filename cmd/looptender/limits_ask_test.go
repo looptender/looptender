@@ -107,7 +107,7 @@ func limitsAskPicks(s *ask.Setup) (ticked, apart []string, texts map[string]stri
 
 func limitsAskRequest(t *testing.T, s *ask.Setup) limitsSetupRequest {
 	t.Helper()
-	req := limitsSetupRequest{Default: s.Default}
+	req := limitsSetupRequest{Default: s.Default, GoBack: s.GoBack}
 	if s.Change != nil {
 		if err := json.Unmarshal(s.Change, &req.Change); err != nil {
 			t.Fatal(err)

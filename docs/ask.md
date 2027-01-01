@@ -140,11 +140,14 @@ The model only copies your words into a small form. Looptender does the rest:
   alone when you named them. One sentence says what to check. Only when no
   guess makes sense, such as taking a model out that you never said to take out,
   or a step on a model you said "not" or "don't" about, does it ask. An effort
-  you did not say is left out, and the answer says so. Only this question and the last answer count here, not older
+  you did not say is left out, and the answer says so. One you said for a step and
+  that is missing is marked. Only this question and the last answer count here, not older
   questions. One slip in an effort ("meduim") is put right and shown.
 - **A question stays a question.** "What happens when Example API hits a limit?"
   is answered from the [limits plan](fallbacks.md#set-the-whole-list-at-once).
   The answer says that nothing was set up, with one wording that sets fallbacks.
+  So is "does Example API go to Opus at a limit?". "What happens at a limit should
+  be Opus" is a request.
 - **When it cannot be used.** A request without a model is answered with the part
   that was missing and one wording that works.
 - **The whole list, or one change.** "Go to Opus, then Codex" is a new list, and
@@ -152,6 +155,12 @@ The model only copies your words into a small form. Looptender does the rest:
   Sonnet before Codex" and "take Codex out" change the list each coordinator has
   now; its other steps stay as they are, and the answer shows the list each one
   ends up with.
+- **Going back.** "And go back when it resets" makes each coordinator go back to
+  what it ran first by itself, and "stay there" leaves it where it moved until a
+  person moves it back. Either can be said alone, without a model. When you say
+  neither, a saved choice stays and a first list goes back by itself; the review
+  says which. The default list cannot hold this, so there it is left out and the
+  answer says so.
 - **Which coordinators.** "Active" ticks those that are working, idle or
   waiting for a limit. Held, paused, stopped and unknown ones are listed and
   not ticked, and the reason is next to them. A session Looptender only
