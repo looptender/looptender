@@ -22,6 +22,7 @@ func TestOneWakeAfterAnObservedLimitResets(t *testing.T) {
 	}{
 		{"the reset has passed", func(*Input) {}, Wake, LimitResetWakeReason},
 		{"failover settings change nothing", func(i *Input) { i.Failover = Failover{Eligible: true, Available: true} }, Wake, LimitResetWakeReason},
+		{"damaged wake record", func(i *Input) { i.ObservedReset = ObservedResetUnreadable }, None, "previous wake record cannot be read"},
 		{"the wake for this limit is used", func(i *Input) { i.ObservedReset = ObservedResetUsed }, None, "is used; continue the chat yourself"},
 		{"no reset was reported", func(i *Input) { i.ObservedReset = ObservedResetNone }, None, "no reported reset time, so no wake is sent for it; continue the chat yourself"},
 		{"the reset is ahead", func(i *Input) { i.Failover.ResetIn = time.Hour }, None, "resets in 1h0m0s"},

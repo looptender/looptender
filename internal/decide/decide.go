@@ -582,9 +582,10 @@ func observedWake(in Input) Decision {
 type ObservedReset string
 
 const (
-	ObservedResetNone ObservedReset = ""
-	ObservedResetDue  ObservedReset = "due"
-	ObservedResetUsed ObservedReset = "used"
+	ObservedResetNone       ObservedReset = ""
+	ObservedResetDue        ObservedReset = "due"
+	ObservedResetUsed       ObservedReset = "used"
+	ObservedResetUnreadable ObservedReset = "unreadable"
 )
 
 const LimitResetWakeReason = "its usage limit has reset; one wake for that limit"
@@ -600,6 +601,8 @@ func observedResetDue(in Input) bool {
 
 func observedLimitEndedReason(reset ObservedReset) string {
 	switch reset {
+	case ObservedResetUnreadable:
+		return "the previous wake record cannot be read, so no wake is sent for this limit; continue the chat yourself"
 	case ObservedResetUsed:
 		return "its usage limit has reset and the one wake for that limit is used; continue the chat yourself"
 	case ObservedResetDue:

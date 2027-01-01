@@ -177,3 +177,28 @@ func TestObservedLimitResetWakeWaitsForAListeningChat(t *testing.T) {
 		t.Fatalf("sent %v, want one wake for the limit", p.sent)
 	}
 }
+
+func TestObservedLimitResetKeepsADamagedWakeRecord(t *testing.T) {
+	reset := t0.Add(time.Hour)
+	w, p, dir := limitedObservedWorld(t, reset)
+	path := filepath.Join(dir, sessionpipe.AskRecordFile)
+	p.onSend = func() {
+		writeRecord(t, path, map[string]any{"startedAt": reset, "outcome": "answered", "limitAt": t0.Add(-time.Minute)})
+	}
+	runTick(t, w, reset)
+	if len(p.sent) != 1 {
+		t.Fatalf("first reset sent %d wakes", len(p.sent))
+	}
+	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, elapsed := range []time.Duration{2 * time.Hour, 48 * time.Hour} {
+		res := runTick(t, w, reset.Add(elapsed))
+		if len(p.sent) != 1 || res.Action != string(decide.None) || !strings.Contains(res.Reason, "previous wake record cannot be read") {
+			t.Fatalf("after %s: %d wakes, %s (%q)", elapsed, len(p.sent), res.Action, res.Reason)
+		}
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "{" {
+		t.Fatalf("damaged record changed: %q, %v", got, err)
+	}
+}

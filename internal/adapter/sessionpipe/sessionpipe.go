@@ -37,18 +37,19 @@ var (
 var ErrNotTierZero = errors.New("the sessionpipe events file holds an event above tier 0 or of another protocol; looptender reads only a tier-0 file sink (sessionpipe sink add file:PATH --tier 0); replace the file")
 
 type Adapter struct {
-	harness, id string
-	file        string
-	staleAfter  time.Duration
-	dir         string
-	now         func() time.Time
-	cli         string
-	wake        bool
-	children    bool
-	ackWindow   time.Duration
-	extraEnv    []string
-	limitsFile  string
-	listens     func(context.Context) string
+	harness, id   string
+	file          string
+	staleAfter    time.Duration
+	dir           string
+	now           func() time.Time
+	cli           string
+	wake          bool
+	children      bool
+	ackWindow     time.Duration
+	extraEnv      []string
+	limitsFile    string
+	observedLimit time.Time
+	listens       func(context.Context) string
 }
 
 func New(c config.Sessionpipe, dir string) *Adapter {
@@ -181,6 +182,7 @@ func unknown() decide.Observation {
 }
 
 func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
+	a.observedLimit = time.Time{}
 	return a.readEvents(ctx, true)
 }
 

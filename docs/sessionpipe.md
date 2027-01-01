@@ -628,6 +628,11 @@ ordinary wake text once after that limit has reset.
   ended at the limit, written before the command runs, so a restart or another
   build does not send it again. If Looptender stops between the two, the wake
   counts as used. A later turn that ends at a limit is a new limit.
+  - If the previous wake record exists but cannot be read, Looptender leaves
+    it alone and asks you to continue the chat yourself. Just before starting
+    the command, it checks that the saved limit still names the same turn,
+    every spent window has reset and the wake is still unused. If any of
+    these checks fails, the command does not start.
   - *Answered, failed without a code, or of unknown outcome:* used. The message
     may have arrived, so it is not repeated. `status` then says the person has
     to continue the chat.

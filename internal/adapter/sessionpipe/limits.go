@@ -270,7 +270,11 @@ func (a *Adapter) observeLimits(o decide.Observation, events readState, eventsCa
 			o = last
 		}
 	}
-	return withLimits(o, s, events.LastTurnAt, a.now())
+	o = withLimits(o, s, events.LastTurnAt, a.now())
+	if keep && o.State == decide.Error && o.ErrorClass == decide.ErrRateLimit && !o.IdleUsageLimit {
+		a.observedLimit = s.endedAtLimit()
+	}
+	return o
 }
 
 func (a *Adapter) readLimits(keep bool) (limitsState, bool, error) {

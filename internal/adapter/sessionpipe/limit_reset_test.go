@@ -1,6 +1,7 @@
 package sessionpipe
 
 import (
+	"context"
 	"errors"
 	"os"
 	"slices"
@@ -219,5 +220,104 @@ func TestTheWakeForALimitWaitsForAChatThatListens(t *testing.T) {
 	}
 	if got := LimitReset(target, f.dir, after.Add(4*time.Minute)); got != decide.ObservedResetUsed {
 		t.Fatalf("a later look gave the limit a second wake: %q", got)
+	}
+}
+
+func TestResetWakeRequiresIntactEvidence(t *testing.T) {
+	after := t0.Add(61 * time.Minute)
+	for _, damage := range []string{"answered", "broken ask", "partial ask", "broken limits", "missing limits", "changed turn", "later reset"} {
+		t.Run(damage, func(t *testing.T) {
+			f, target := limitedFixture(t, "answer")
+			observeAt(t, f, after)
+			if got := LimitReset(target, f.dir, after); got != decide.ObservedResetDue {
+				t.Fatalf("first decision: %q", got)
+			}
+			log := f.dir + ".log"
+			path := f.a.askPath()
+			switch damage {
+			case "answered", "broken ask", "partial ask":
+				if err := f.a.Send(t.Context(), "First wake.", adapter.ModeAuto); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Remove(log); err != nil {
+					t.Fatal(err)
+				}
+				if damage != "answered" {
+					data := "{"
+					if damage == "partial ask" {
+						data = "{}"
+					}
+					if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+						t.Fatal(err)
+					}
+					if got := LimitReset(target, f.dir, after.Add(48*time.Hour)); got == decide.ObservedResetDue {
+						t.Error("a damaged wake record made the reset due again")
+					}
+				}
+			default:
+				path = f.a.limitsStatePath()
+				s := f.a.loadLimits()
+				switch damage {
+				case "broken limits":
+					if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				case "missing limits":
+					if err := os.Remove(path); err != nil {
+						t.Fatal(err)
+					}
+				case "changed turn", "later reset":
+					if damage == "changed turn" {
+						s.ErrorAt = s.ErrorAt.Add(time.Second)
+					} else {
+						for i := range s.Windows {
+							s.Windows[i].ResetsAt = after.Add(time.Hour)
+						}
+					}
+					if err := f.a.saveLimits(s); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			before, _ := os.ReadFile(path)
+			var stopped adapter.ErrNotStarted
+			if err := f.a.Send(t.Context(), "Do not deliver.", adapter.ModeAuto); !errors.As(err, &stopped) {
+				t.Errorf("send: %v", err)
+			}
+			if _, err := os.Stat(log); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("ask ran: %v", err)
+			}
+			if damage == "broken ask" || damage == "partial ask" {
+				f.a.listens = func(context.Context) string { return CodeNotListening }
+				f.a.WakeHeldBack(t.Context())
+			}
+			if got, _ := os.ReadFile(path); !slices.Equal(got, before) {
+				t.Error("evidence was overwritten")
+			}
+		})
+	}
+}
+
+func TestLimitClaimUndoKeepsANewerRecord(t *testing.T) {
+	f, target := limitedFixture(t, "answer")
+	after := t0.Add(61 * time.Minute)
+	observeAt(t, f, after)
+	limit, undo, err := f.a.claimLimit(after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.a.claimLimit(after.Add(time.Second)); err == nil {
+		t.Fatal("second claim succeeded")
+	}
+	newer := askRecord{StartedAt: after.Add(time.Minute), Outcome: "answered", LimitAt: limit}
+	if err := f.a.saveAsk(newer); err != nil {
+		t.Fatal(err)
+	}
+	undo()
+	if got := LimitReset(target, f.dir, after.Add(time.Hour)); got != decide.ObservedResetUsed {
+		t.Fatalf("undo lost the newer wake: %q", got)
+	}
+	if r, ok := f.a.loadAsk(); !ok || r.Outcome != newer.Outcome || !r.StartedAt.Equal(newer.StartedAt) {
+		t.Fatalf("newer record changed: %+v", r)
 	}
 }

@@ -62,7 +62,11 @@ func LimitReset(target config.Sessionpipe, dir string, now time.Time) decide.Obs
 	mu := askLock(dir)
 	mu.Lock()
 	defer mu.Unlock()
-	if r, ok := a.loadAsk(); ok && r.usedLimit().Equal(limit) {
+	r, err := a.readAsk()
+	if err != nil {
+		return decide.ObservedResetUnreadable
+	}
+	if r.usedLimit().Equal(limit) {
 		return decide.ObservedResetUsed
 	}
 	return decide.ObservedResetDue
