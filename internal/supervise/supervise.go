@@ -1255,7 +1255,7 @@ func (t *tick) run() error {
 			d = decide.Decision{Action: decide.None, Reason: "a person resumed after a brief that may have been delivered; no route is briefed on this check"}
 		}
 	}
-	if in.DeclineAcknowledged && !t.opts.DryRun && !(d.Action == decide.Reprompt && d.Reason == decide.DeclineAcknowledgedReason) {
+	if in.DeclineAcknowledged && !in.ObservedOnly && !t.opts.DryRun && !(d.Action == decide.Reprompt && d.Reason == decide.DeclineAcknowledgedReason) {
 		t.st.DeclineHeldTarget = ""
 	}
 	if personMoved && d.Action != decide.Handoff {
