@@ -127,7 +127,7 @@ func TestDoctorRefusesALimitsFileOthersCanRead(t *testing.T) {
 		}
 		var r doctorReport
 		doctorSessionpipeLimits(&r, "p", inside)
-		if r.Checks[0].Status != want || want == "ok" && !strings.Contains(r.Checks[0].Message, "its folder is open to its owner only") {
+		if r.Checks[0].Status != want || want == "ok" && !strings.Contains(r.Checks[0].Message, "folder mode excludes other accounts. Check access lists") {
 			t.Errorf("mode %o in an owner-only folder: %+v, want %s", mode, r.Checks[0], want)
 		}
 	}

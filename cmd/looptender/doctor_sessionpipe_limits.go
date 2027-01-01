@@ -70,8 +70,8 @@ func doctorSessionpipeLimits(r *doctorReport, prefix, path string) {
 		doctorACL(r, id+".acl", path, false, doctorACLMetadata)
 		r.add(id, "unavailable", "The limits file exists; Windows mode bits do not establish who can read it, so doctor cannot confirm it is private. See the separate DACL metadata check.", "Keep it in a folder only your account can read. It holds tier-1 events: tool names, changed paths and error text.")
 	case info.Mode().Perm()&0o077 != 0:
-		r.add(id, "ok", "The sessionpipe limits file exists. Its mode lets other users read it, but its folder is open to its owner only, so they cannot reach it. Looptender uses event metadata, the turn end reason, usage windows and error class.", "")
+		r.add(id, "ok", "The sessionpipe limits file exists. The folder mode excludes other accounts. Check access lists and other links to the file. Looptender uses event metadata, the turn end reason, usage windows and error class.", "")
 	default:
-		r.add(id, "ok", "The sessionpipe limits file exists and only its owner can read or write it. Looptender uses event metadata, the turn end reason, usage windows and error class.", "")
+		r.add(id, "ok", "The sessionpipe limits file exists. The file mode excludes group and other read or write access. Check access lists. Looptender uses event metadata, the turn end reason, usage windows and error class.", "")
 	}
 }
