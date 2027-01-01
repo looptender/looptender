@@ -397,6 +397,28 @@ loop:
   - The command then waits for the agent's whole answer and prints one result,
     `{ask_id, session, reply, ms}`. looptender decodes `session` and nothing
     else ([below](#a-wake-answered-by-a-copy)).
+<a id="a-claude-code-chat-has-to-be-listening"></a>
+
+- **A Claude Code chat has to be listening.** Type this in the chat:
+  "Run `sessionpipe wait` in the background and keep it running."
+  - Before a wake to a Claude Code session, looptender runs
+    `sessionpipe control status --json` and reads its `waiting` list. It sends
+    only when the list names exactly this session, and looks once more just
+    before it sends.
+  - Otherwise nothing is sent: the session is not in the list, the service is
+    not answering, the output cannot be read, or this sessionpipe's status has
+    no such list (then update sessionpipe).
+  - A wake held back this way is not counted as a send and holds nothing: the
+    next check looks again. `status`, doctor's `wake` check and Studio say why
+    and what to type.
+  - **The cost.** sessionpipe's status does not say whether a process still
+    has the session. So a Claude Code session whose process died without an
+    end event gets no wake until it is opened again and listens.
+  - Other harnesses are woken as before: sessionpipe 0.22.1 makes copies of
+    Claude Code sessions only, and resumes the others in place or refuses.
+  - The wait can end between the look and the send. Then sessionpipe may still
+    answer from a copy, and the [copy record](#a-wake-answered-by-a-copy)
+    notices it.
 - **Where it lands.** sessionpipe's background service picks the first way
   the named session allows. Read from sessionpipe 0.22.1's specification and
   source (`spec/CONTROL.md` §6 and §13, `packages/cli/src/control/route.ts`
@@ -410,6 +432,9 @@ loop:
   | No live process holds it | A headless resume of the session, run by sessionpipe's service |
   | Claude Code, idle, held by a live process (open in a window), nothing parked in it | **A copy of the session** that sessionpipe makes (`claude -p --resume <id> --fork-session`). The copy answers; the session itself gets nothing until, by sessionpipe's specification, it is told at its next prompt what the copy was asked and answered |
   | Another harness, idle, in use | Refused. A Codex session written to in the last 90 seconds is refused with `harness` |
+
+  looptender sends to a Claude Code session only in the first row's case, as
+  said above; the rest of the table is what sessionpipe itself would do.
 
   An ask never takes the session's own inbox, which an earlier version of
   this page listed. Once a session has a copy, sessionpipe sends later
@@ -444,10 +469,9 @@ loop:
     has `sessionpipeWake` with `held` and `outcome: "copy"` and no `until`,
     as do the dock, the panel and Studio's snapshot. Doctor's `wake` check
     warns and says what to change.
-  - **What to change.** Use the session yourself, or park a
-    `sessionpipe wait` in it as sessionpipe's documentation describes, so a
-    wake goes into the session. Until then every wake to that session is
-    answered by a copy, and after a release the next one is held again.
+  - **What to change.** Use the session yourself, and keep a
+    `sessionpipe wait` [running in it](#a-claude-code-chat-has-to-be-listening),
+    so a wake goes into the session. Without one the next wake is not sent.
   - **Limits.** The wake counts against `loop.limits.max_sends` like any
     sent wake. A one-shot `tick` that exits before the answer comes records
     no outcome, as before. Any other session ID in the result counts, so a
@@ -775,7 +799,7 @@ path was actually run against are 0.18.2 (the [first live run](testing.md#sessio
 and 0.22.1. `adapter check --json` lists them as `inspected`; a version from
 0.18.0 that is not listed was not run.
 
-For 0.22.1, [fourteen tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
+For 0.22.1, [fifteen tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
 run the sessionpipe program itself in a scratch home, on Linux and Windows in
 CI and on request anywhere:
 
@@ -811,6 +835,8 @@ CI and on request anywhere:
   [answered by a copy](testing.md#a-wake-answered-by-a-copy) the control
   service makes with a stand-in program, and is recorded as answered by a
   copy; the same session with nothing holding it answers in place;
+- the same open session gets no wake until a `sessionpipe wait` runs for it,
+  and then the wait prints the wake and no copy is started;
 - a second wake is [not started](testing.md#a-second-wake-while-the-first-is-answered)
   while that stand-in is still answering the first. Sessionpipe itself would
   queue it;

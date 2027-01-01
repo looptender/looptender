@@ -468,7 +468,9 @@ Rules:
   - `sessionpipeWake`: `text`, and for a wake still being answered `since` and
     `forSeconds` in whole minutes, so a running wake changes the snapshot at
     most once a minute; for a held one `held`, `outcome`, `code` and `until`
-    (a wake answered by a copy has `outcome: "copy"` and no `until`). A
+    (a wake answered by a copy has `outcome: "copy"` and no `until`); for one
+    not sent because the chat is not listening `outcome: "not_sent"` and
+    `code`, without `held`. A
     `code` Looptender does not know is sent as `other`
     ([one wake at a time](sessionpipe.md)).
 

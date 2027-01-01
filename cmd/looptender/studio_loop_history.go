@@ -64,6 +64,10 @@ func studioSessionpipeWakeOf(w *sessionpipeWakeStatus) *studioSessionpipeWake {
 		}
 		return out
 	}
+	if w.Outcome == sessionpipe.WakeNotSent {
+		code := sessionpipe.KnownWakeCode(w.Code)
+		return &studioSessionpipeWake{Outcome: w.Outcome, Code: code, Text: sessionpipe.NotListeningText(code)}
+	}
 	d := (time.Duration(w.ForSeconds) * time.Second).Truncate(time.Minute)
 	seconds := int64(d / time.Second)
 	return &studioSessionpipeWake{Since: studioTimeOf(&w.Since), ForSeconds: &seconds, Text: sessionpipeWakeRunningText(w.Since, d)}

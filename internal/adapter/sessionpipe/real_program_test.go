@@ -1,6 +1,7 @@
 package sessionpipe
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -74,11 +75,18 @@ func TestRealProgramRefusesAWakeWithNoService(t *testing.T) {
 	err := a.Send(t.Context(), "Fictional wake text", adapter.ModeAuto)
 	var refused adapter.ErrNotStarted
 	if !errors.As(err, &refused) || !strings.Contains(refused.Reason, "(no_daemon)") {
-		t.Fatalf("a wake through sessionpipe %s with no service ended as %v, want a refusal with code no_daemon", lab.Version, err)
+		t.Fatalf("a wake through sessionpipe %s with no service ended as %v, want none sent, with code no_daemon", lab.Version, err)
+	}
+	if rec, ok := a.loadAsk(); !ok || rec.Outcome != WakeNotSent || rec.Code != CodeNoDaemon {
+		t.Fatalf("the wake record is %+v (read %v), want not sent with code no_daemon", rec, ok)
+	}
+	a.listens = func(context.Context) string { return "" }
+	if err = a.Send(t.Context(), "Fictional wake text", adapter.ModeAuto); !errors.As(err, &refused) || !strings.Contains(refused.Reason, "(no_daemon)") {
+		t.Fatalf("an ask through sessionpipe %s with no service ended as %v, want a refusal with code no_daemon", lab.Version, err)
 	}
 	rec, ok := a.loadAsk()
 	if !ok || rec.Outcome != "refused" || rec.Code != "no_daemon" {
-		t.Fatalf("the wake record is %+v (read %v), want refused with code no_daemon", rec, ok)
+		t.Fatalf("the ask's record is %+v (read %v), want refused with code no_daemon", rec, ok)
 	}
 	held, outcome, code, _ := WakeHold(dir, config.Sessionpipe{Session: lab.Session, EventsFile: lab.EventsFile, Send: config.SessionpipeSendWakeOnly}, time.Now(), time.Hour)
 	if !held || outcome != "refused" || code != "no_daemon" {
@@ -361,8 +369,9 @@ func TestRealProgramAnswersAWakeFromACopy(t *testing.T) {
 	}
 
 	inPlace := t.TempDir()
+	listening := func(context.Context) string { return "" }
 	a := New(target, inPlace)
-	a.ackWindow = time.Minute
+	a.ackWindow, a.listens = time.Minute, listening
 	if err := a.Send(t.Context(), wake, adapter.ModeAuto); err != nil {
 		t.Fatalf("a wake through sessionpipe %s to a session nothing holds ended as %v, want it delivered", lab.Version, err)
 	}
@@ -378,9 +387,16 @@ func TestRealProgramAnswersAWakeFromACopy(t *testing.T) {
 	}
 
 	standIn.OpenInAWindow(lab)
+	unheard := New(target, t.TempDir())
+	if err := unheard.Send(t.Context(), wake, adapter.ModeAuto); !errors.As(err, new(adapter.ErrNotStarted)) || !strings.Contains(err.Error(), StartListening) {
+		t.Fatalf("a wake through sessionpipe %s to an open session with no wait in it ended as %v, want none sent and what to type", lab.Version, err)
+	}
+	if again := standIn.Received(); len(again) != 1 {
+		t.Fatalf("the stand-in agent ran %d turns, want the wake that was not sent to start none", len(again))
+	}
 	dir := t.TempDir()
 	b := New(target, dir)
-	b.ackWindow = time.Minute
+	b.ackWindow, b.listens = time.Minute, listening
 	if err := b.Send(t.Context(), wake, adapter.ModeAuto); err != nil {
 		t.Fatalf("a wake through sessionpipe %s to an idle session a live process holds ended as %v, want it answered by a copy", lab.Version, err)
 	}
@@ -413,5 +429,67 @@ func TestRealProgramAnswersAWakeFromACopy(t *testing.T) {
 	}
 	if again := standIn.Received(); len(again) != 2 {
 		t.Errorf("the stand-in agent ran %d turns, want the two wakes and nothing sent to the copy", len(again))
+	}
+}
+
+func TestRealProgramWakesASessionThatIsListening(t *testing.T) {
+	standIn := testsessionpipe.BuildClaudeCodeStandIn(t)
+	lab := testsessionpipe.StartFor(t, testsessionpipe.Harness, testsessionpipe.SessionID)
+	if !lab.ServiceAllowed() {
+		if os.Getenv(testsessionpipe.RequiredEnv) != "" {
+			t.Fatalf("%s is set but %s is not, so a wake to a session with a sessionpipe wait in it was not checked", testsessionpipe.RequiredEnv, testsessionpipe.ServiceEnv)
+		}
+		t.Skipf("set %s to run sessionpipe's control service in the scratch home and wake a listening session through it", testsessionpipe.ServiceEnv)
+	}
+	standIn.Join(lab)
+	lab.Run("ask", "on", "--no-service")
+	lab.StartService()
+	standIn.OpenInAWindow(lab)
+	target := config.Sessionpipe{Session: lab.Session, EventsFile: lab.EventsFile, Send: config.SessionpipeSendWakeOnly, CLI: lab.Program}
+	if code := ListeningCode(t.Context(), target); code != CodeNotListening {
+		t.Fatalf("with no wait in it, sessionpipe %s's status read as %q, want %q", lab.Version, code, CodeNotListening)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	heard := make(chan string, 1)
+	go func() {
+		out, err := lab.Output(ctx, lab.Program, []string{"wait", "--session", lab.Session})
+		if err != nil {
+			out = []byte("the wait failed: " + err.Error())
+		}
+		heard <- string(out)
+	}()
+	for until := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		code := ListeningCode(t.Context(), target)
+		if code == "" {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatalf("with a wait running, sessionpipe %s's status still reads as %q", lab.Version, code)
+		}
+	}
+	const wake = "Fictional wake: continue the example task"
+	a := New(target, t.TempDir())
+	a.ackWindow = time.Second
+	if err := a.Send(t.Context(), wake, adapter.ModeAuto); err != nil {
+		t.Fatalf("a wake through sessionpipe %s to a listening session ended as %v, want it under way", lab.Version, err)
+	}
+	t.Cleanup(func() {
+		if rec, ok := a.loadAsk(); ok && rec.PID > 0 {
+			if p, err := os.FindProcess(rec.PID); err == nil {
+				_ = p.Kill()
+			}
+		}
+	})
+	select {
+	case got := <-heard:
+		if !strings.Contains(got, wake) {
+			t.Fatalf("the wait printed %q, want the wake text", got)
+		}
+	case <-ctx.Done():
+		t.Fatal("the wait never printed the wake")
+	}
+	if got := standIn.Received(); len(got) != 0 {
+		t.Errorf("the stand-in agent was started %d times, want the wake to go into the session and no copy", len(got))
 	}
 }

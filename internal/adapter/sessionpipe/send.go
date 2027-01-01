@@ -63,6 +63,8 @@ type askRecord struct {
 var refusalCodes = map[string]bool{"ask_off": true, "folder": true, "harness": true, "permission": true, "start_limit": true,
 	"copy_limit": true, "bad_fields": true, "loop": true, "busy": true, "unsupported": true, "depth": true}
 
+var ownCodes = map[string]bool{"usage": true, CodeNoDaemon: true, CodeNotListening: true, CodeListeningUnknown: true, CodeSessionpipeTooOld: true}
+
 var refusedRE = regexp.MustCompile(`sessionpipe ask: refused \(([a-z_]{1,32})\)`)
 
 var askEnvNames = []string{"PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "TZ", "LANG", "LC_ALL", "LC_CTYPE",
@@ -148,6 +150,9 @@ func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) er
 	}
 	if err := os.MkdirAll(a.dir, 0o700); err != nil {
 		return adapter.ErrNotStarted{Reason: "the target's state directory cannot be written"}
+	}
+	if text, heldBack := a.WakeHeldBack(ctx); heldBack {
+		return adapter.ErrNotStarted{Reason: text}
 	}
 	cmd := exec.Command(a.cli, "ask", a.harness+":"+a.id, "--quiet", "--json", "--text", "-")
 	cmd.Stdin = strings.NewReader(prompt)
@@ -283,7 +288,7 @@ func refusal(b []byte) string {
 }
 
 func KnownWakeCode(code string) string {
-	if code == "" || code == "usage" || code == "no_daemon" || refusalCodes[code] {
+	if code == "" || ownCodes[code] || refusalCodes[code] {
 		return code
 	}
 	return "other"
@@ -315,16 +320,21 @@ func WakeHold(dir string, target config.Sessionpipe, now time.Time, interval tim
 	default:
 		return false, "", "", time.Time{}
 	}
-	if _, _, valid := config.SplitSessionpipeRef(target.Session); valid {
-		reader := New(target, dir)
-		reader.CheckAt(now)
-		s := reader.load()
-		o := reader.observation(s, s.Offset == s.Size && !s.Skipping)
-		if o.State == decide.Idle && !o.Gone && s.LastTurnAt.After(since) && !s.LastTurnAt.After(now) {
-			return false, "", "", time.Time{}
-		}
+	if turnedSince(dir, target, now, since) {
+		return false, "", "", time.Time{}
 	}
 	return true, r.Outcome, r.Code, until
+}
+
+func turnedSince(dir string, target config.Sessionpipe, now, since time.Time) bool {
+	if _, _, valid := config.SplitSessionpipeRef(target.Session); !valid {
+		return false
+	}
+	reader := New(target, dir)
+	reader.CheckAt(now)
+	s := reader.load()
+	o := reader.observation(s, s.Offset == s.Size && !s.Skipping)
+	return o.State == decide.Idle && !o.Gone && s.LastTurnAt.After(since) && !s.LastTurnAt.After(now)
 }
 
 const WakeAnsweredByCopy = outcomeCopy

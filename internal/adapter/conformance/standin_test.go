@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -30,6 +31,10 @@ func TestMain(m *testing.M) {
 		dir := filepath.Dir(os.Args[0])
 		if !filepath.IsAbs(dir) || os.Getenv("SESSIONPIPE_STATE") != dir {
 			os.Exit(95)
+		}
+		if slices.Equal(os.Args[1:], []string{"control", "status", "--json"}) {
+			fmt.Println(`{"version":"0.22.1","waiting":["claude-code:12345678-1234-4123-8123-123456789abc"]}`)
+			os.Exit(0)
 		}
 		prompt, err := io.ReadAll(os.Stdin)
 		if err != nil {

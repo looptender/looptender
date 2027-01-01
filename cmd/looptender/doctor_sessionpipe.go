@@ -25,7 +25,7 @@ const sessionpipeMinVersion = "0.18.0"
 
 const sessionpipeObservedNotice = "Observed, never woken: looptender reads this session's tier-0 sessionpipe events and never sends to, wakes, re-prompts or stops it. Pause and resume change only whether looptender checks it; nothing is ever sent. A stop ends the checks and leaves the session alone."
 
-const sessionpipeWakeNotice = "Observed, woken only when idle: looptender reads this session's tier-0 sessionpipe events and, because this loop opted in, wakes it through sessionpipe ask when it is between turns, within the loop's send limits and holds. It never nudges, re-prompts or stops it, and never reads the answer. Pause stops checks and wakes; resume starts them again. A stop ends the checks and leaves the session alone."
+const sessionpipeWakeNotice = "Observed, woken only when idle: looptender reads this session's tier-0 sessionpipe events and, because this loop opted in, wakes it through sessionpipe ask when it is between turns, within the loop's send limits and holds, and a Claude Code session only while `sessionpipe wait` runs in it. It never nudges, re-prompts or stops it, and never reads the answer. Pause stops checks and wakes; resume starts them again. A stop ends the checks and leaves the session alone."
 
 func observedNotice(wakes bool) string {
 	if wakes {
@@ -362,7 +362,7 @@ func readSessionpipeAskPage(out []byte) sessionpipeAskPage {
 }
 
 type sessionpipeWakeStatus struct {
-	Since      time.Time  `json:"since"`
+	Since      time.Time  `json:"since,omitzero"`
 	ForSeconds int64      `json:"forSeconds"`
 	Text       string     `json:"text"`
 	Held       bool       `json:"held,omitempty"`
@@ -381,6 +381,9 @@ func pendingSessionpipeWake(stateDir, target string, configured config.Sessionpi
 				status.Until = &until
 			}
 			return status
+		}
+		if code, notSent := sessionpipe.LastWakeNotSent(dir, configured, now); notSent {
+			return &sessionpipeWakeStatus{Outcome: sessionpipe.WakeNotSent, Code: code, Text: sessionpipe.NotListeningText(code)}
 		}
 		return nil
 	}
@@ -405,6 +408,8 @@ func doctorSessionpipeWake(r *doctorReport, id, stateDir string, configured conf
 	switch {
 	case pw == nil:
 		r.add(id, "ok", "No wake is outstanding.", "")
+	case pw.Outcome == sessionpipe.WakeNotSent:
+		r.add(id, "warning", "At the last check that had a wake to send, "+pw.Text, "Looptender wakes a Claude Code session only while a `sessionpipe wait` runs in it, because sessionpipe answers from a copy otherwise. Every check looks again; nothing was counted as sent and nothing needs a resume.")
 	case pw.Held && pw.Outcome == sessionpipe.WakeAnsweredByCopy:
 		r.add(id, "warning", "The next wake is held: "+pw.Text+".", "sessionpipe answers from a copy when a live process holds the idle session and nothing in the session takes the message, for Claude Code a session open in a window with no `sessionpipe wait` parked in it. The session itself did not get the wake. Use the session yourself, which lets wakes go on after its next turn, or run looptender resume for this loop; the next wake is answered by a copy again unless that changes.")
 	case pw.Held:

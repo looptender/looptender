@@ -24,6 +24,9 @@ func TestMain(m *testing.M) {
 }
 
 func fakeSessionpipe(mode string) int {
+	if strings.Join(os.Args[1:], " ") == "control status --json" {
+		return fakeControlStatus(os.Getenv("FAKE_SESSIONPIPE_STATUS"))
+	}
 	in, _ := io.ReadAll(os.Stdin)
 	_, chained := os.LookupEnv("SESSIONPIPE_ASK_CHAIN")
 	_, fromSession := os.LookupEnv("CLAUDE_CODE_SESSION_ID")

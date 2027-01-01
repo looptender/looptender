@@ -99,6 +99,7 @@ jobs:
             TestRealProgramSessionThatEndsAndStartsAgain
             TestRealProgramTierOneFileGivesTheLimitAndNothingElse
             TestRealProgramTierZeroFileReadsAsEachState
+            TestRealProgramWakesASessionThatIsListening
             TestSessionpipeProgramPinIsTheNewestInspectedVersion
           PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
         run: |
@@ -147,12 +148,13 @@ jobs:
           grep -F 'a check that wakes a session through sessionpipe'"'"'s control service was not run' "$check"
           grep -F 'a woken turn that fires its hooks was not run' "$check"
           copy="$RUNNER_TEMP/control-no-service-copy.log"
-          if go test -count=1 -timeout=10m ./internal/adapter/sessionpipe -run '^TestRealProgramAnswersAWakeFromACopy$' > "$copy" 2>&1; then
+          if go test -count=1 -timeout=10m ./internal/adapter/sessionpipe -run '^(TestRealProgramAnswersAWakeFromACopy|TestRealProgramWakesASessionThatIsListening)$' > "$copy" 2>&1; then
             cat "$copy"
             echo "The control passed: a wake answered by a copy through the control service could be skipped unnoticed."
             exit 1
           fi
           grep -F 'a wake answered by a copy through sessionpipe'"'"'s control service was not checked' "$copy"
+          grep -F 'a wake to a session with a sessionpipe wait in it was not checked' "$copy"
       - name: Control, the real program writing a tier-1 file where tier 0 is read, where the reader and doctor tests fail
         shell: bash
         env:

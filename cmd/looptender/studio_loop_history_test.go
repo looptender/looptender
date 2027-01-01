@@ -349,6 +349,24 @@ func TestStudioServesASavedSessionpipeWake(t *testing.T) {
 	}
 }
 
+func TestAWakeNotSentToAChatThatIsNotListeningShowsWhatToType(t *testing.T) {
+	dir := t.TempDir()
+	target := config.Sessionpipe{Session: "claude-code:fictional-wake", Send: config.SessionpipeSendWakeOnly}
+	dockWrite(t, filepath.Join(dir, "targets", "primary", "sessionpipe-ask.json"), `{"startedAt":"`+dockNow.Add(-time.Hour).Format(time.RFC3339)+`","outcome":"not_sent","code":"not_listening"}`)
+	pw := pendingSessionpipeWake(dir, "primary", target, dockNow, time.Hour)
+	if pw == nil || pw.Held || pw.Outcome != "not_sent" || !strings.Contains(pw.Text, "Run `sessionpipe wait` in the background and keep it running.") {
+		t.Fatalf("status: %+v", pw)
+	}
+	if got := studioSessionpipeWakeOf(pw); got.Held || got.Outcome != "not_sent" || got.Code != "not_listening" || got.Since != nil || got.ForSeconds != nil || got.Text != pw.Text {
+		t.Fatalf("Studio: %+v", got)
+	}
+	var r doctorReport
+	doctorSessionpipeWake(&r, "agent.primary.wake", dir, target, dockNow, time.Hour)
+	if r.Checks[0].Status != "warning" || !strings.Contains(r.Checks[0].Message, pw.Text) {
+		t.Fatalf("doctor: %+v", r.Checks)
+	}
+}
+
 func TestCloudPayloadIsUnchangedByLoopHistory(t *testing.T) {
 	report := buildDockReport(studioHistoryInputs(), dockNow, 15*time.Second, 30*time.Minute, false, true, 0, true)
 	report.LaneDisk = &dockLaneDisk{UsedBytes: 2, ReclaimableBytes: 1, Used: "2 B", Reclaimable: "1 B", Loops: 1, MeasuredAt: dockNow}

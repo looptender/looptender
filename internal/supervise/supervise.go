@@ -1242,7 +1242,7 @@ func (t *tick) run() error {
 		}
 	}
 	d = t.gateHostSession(obs, in, d)
-	d = t.gateObservedWake(d, agent)
+	d = t.gateObservedWake(a, d, agent)
 	d = decide.GateAdmission(t.admission, d)
 	d = t.claudeCredentialDecision(a, agent, obs, in.Control, d)
 	t.overloadNotice = d.HostOverloadWake

@@ -271,7 +271,7 @@ func TestObservedWakeGateUsesSuppliedResolvedIdentity(t *testing.T) {
 		want  decide.Action
 	}{{"resolved", resolved, decide.Wake}, {"primary", primary, decide.None}, {"missing", config.Agent{}, decide.None}, {"wrong-adapter", config.Agent{Adapter: "process", Sessionpipe: resolved.Sessionpipe}, decide.None}} {
 		t.Run(tc.name, func(t *testing.T) {
-			if d := tk.gateObservedWake(decide.Decision{Action: decide.Wake}, tc.agent); d.Action != tc.want {
+			if d := tk.gateObservedWake(&fakeAdapter{}, decide.Decision{Action: decide.Wake}, tc.agent); d.Action != tc.want {
 				t.Fatalf("got %s want %s", d.Action, tc.want)
 			}
 		})
@@ -454,5 +454,55 @@ func TestAStopPauseHoldOrLimitWinsOverAWakeAnsweredByACopy(t *testing.T) {
 				t.Fatalf("a copy record changed the decision: %q, want %q", reasons[true], reasons[false])
 			}
 		})
+	}
+}
+
+type listeningAdapter struct {
+	*fakeAdapter
+	why   string
+	looks int
+}
+
+func (l *listeningAdapter) WakeHeldBack(context.Context) (string, bool) {
+	l.looks++
+	return l.why, l.why != ""
+}
+
+func TestAWakeToAChatThatIsNotListeningCountsNothingAndHoldsNothing(t *testing.T) {
+	w := newWorld(t, true, false)
+	w.cfg.Loop.Prompt = "Fictional wake text."
+	w.cfg.Loop.Limits.MaxSends = 1
+	w.cfg.Loop.Agent = config.Agent{Adapter: config.SessionpipeAdapter, Provider: config.SessionpipeAdapter, Group: config.SessionpipeAdapter,
+		Sessionpipe: &config.Sessionpipe{Session: "claude-code:example", EventsFile: "/example/events.jsonl", Send: config.SessionpipeSendWakeOnly}}
+	p := w.primary(decide.Observation{State: decide.Idle})
+	chat := &listeningAdapter{fakeAdapter: p, why: sessionpipe.NotListeningText(sessionpipe.CodeNotListening)}
+	check := func(at time.Duration) Result {
+		t.Helper()
+		o := w.opts(t0.Add(at))
+		o.NewAdapter = func(config.Agent, string, string) (adapter.Adapter, error) { return chat, nil }
+		res, err := Tick(context.Background(), w.cfg, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	for i := range 5 {
+		if res := check(time.Duration(i) * 5 * time.Minute); res.Action != string(decide.None) || res.Reason != chat.why || len(p.sent) != 0 {
+			t.Fatalf("check %d: %s %q, sent %v; want nothing sent and the reason", i, res.Action, res.Reason, p.sent)
+		}
+	}
+	if ctl, err := control.Load(w.dir); err != nil || ctl.AwaitingUser {
+		t.Fatalf("the loop is held: %+v %v", ctl, err)
+	}
+	chat.why = ""
+	if res := check(25 * time.Minute); res.Action != string(decide.Wake) || len(p.sent) != 1 {
+		t.Fatalf("once the chat listens: %s %q, sent %v; want the one allowed wake at the next check", res.Action, res.Reason, p.sent)
+	}
+	if _, err := control.Update(w.dir, func(f *control.File) { f.Paused = true }); err != nil {
+		t.Fatal(err)
+	}
+	looks := chat.looks
+	if res := check(5 * time.Hour); len(p.sent) != 1 || chat.looks != looks {
+		t.Fatalf("paused: %s %q, sent %v, looked %d more times; want no look and no wake", res.Action, res.Reason, p.sent, chat.looks-looks)
 	}
 }
