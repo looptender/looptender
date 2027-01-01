@@ -29,6 +29,7 @@ const afkUsage = "usage: looptender afk [--for DURATION | --24h | --until TIME] 
 const backUsage = "usage: looptender back [--directory DIR] [--json]"
 
 const awayUsage = "usage: looptender away status [--json]\n" +
+	"       looptender away line [--from person|agent|looptender] [-c looptender.yaml]\n" +
 	"       looptender away ask --question-file FILE [--urgent] [-c looptender.yaml] [--json]\n" +
 	"       looptender away lower (--level quiet|routine | --drop-extra NAME) [--json]\n" +
 	"       looptender away summary [--id ID] [--directory DIR] [--json]\n" +
@@ -262,7 +263,7 @@ func backCommand(e env, args []string) int {
 	now := awayNow().UTC()
 	r, ended, err := awayEndNow(dir, endedBy, now)
 	if errors.Is(err, away.ErrUnreadable) {
-		fmt.Fprintln(e.stdout, "not away: the away record could not be read, so it counts as ended; there is nothing to end")
+		fmt.Fprintln(e.stdout, "away state unknown: the away record could not be read, so it hands over nothing and there is nothing to end")
 		return exitOK
 	}
 	if errors.Is(err, errAwayNotAway) {
@@ -373,6 +374,8 @@ func awayCommand(e env, args []string) int {
 	switch args[0] {
 	case "status":
 		return awayStatusCommand(e, args[1:])
+	case "line":
+		return awayLineCommand(e, args[1:])
 	case "ask":
 		return awayAskCommand(e, args[1:])
 	case "lower":
@@ -469,7 +472,7 @@ func awayStatusCommand(e env, args []string) int {
 	}()
 	switch {
 	case unreadable:
-		fmt.Fprintln(e.stdout, "not away: the away record could not be read, so it counts as ended")
+		fmt.Fprintln(e.stdout, "away state unknown: the away record could not be read, so it hands over nothing")
 	case !active && r != nil:
 		fmt.Fprintf(e.stdout, "not away: %s ended %s (%s)\n", r.ID, r.EndedAt.Local().Format("2006-01-02 15:04"), awayEndedText(r.EndedBy))
 	case !active:

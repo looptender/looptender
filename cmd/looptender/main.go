@@ -150,7 +150,7 @@ Control:
   afk | back | away        afk [--for 2h | --until 18:30] [--scope project:NAME]: a person records that they are
                            away, and agents in scope are told with their next wake (--level quiet|routine|extended);
                            back ends it and prints a summary built from records;
-                           away status|ask|lower|summary|history [--json]
+                           away status|line|ask|lower|summary|history [--json]
   stop                     Stop the running session on the next pass, then send nothing
   complete                 Mark the task finished; hold until resume. complete and await-user take
                            --request --via bb-plugin|bb-plugin-tool [--note-stdin]: leave a request for
