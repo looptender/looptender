@@ -4,6 +4,165 @@
 
 To name an account first, or for the steps from sign-in to a loop's order in one place, see [Add an account, a subscription or a model](accounts.md#add-an-account-a-subscription-or-a-model).
 
+## See what happens when a limit hits
+
+    looptender limits plan                 # every coordinator, short
+    looptender limits plan --loop NAME     # everything about one of them
+    looptender limits plan --json          # the same record for a program
+
+For each coordinator this says what it runs now and where, its fallbacks step
+by step, whether each step is ready, and the first thing to fix. It reads saved
+records only: it checks nothing with a provider, sends nothing and changes
+nothing. It works the same for BB threads, headless Claude Code and Codex,
+other agents, and a mix of them. `bb` does not need to be installed.
+
+- Only a usage limit the provider reports moves a coordinator, plus any other
+  error class you set. A refusal, a policy block or an account restriction
+  never does.
+- A held, paused or stopped coordinator does not move until a person resumes
+  it. Archived, switched-off and completed loops are counted, not listed; name
+  one with `--loop`.
+- "Same conversation" changes the model in the conversation it is in. A
+  headless step works in a session of its own, starting from a brief.
+- A session Looptender only watches cannot be moved, and the text says so.
+- What it says comes from the rules a check uses. A step is "ready" only when,
+  as far as is known now, it would take over: not when the last new conversation
+  was started less than an hour ago, its account is on hold, nobody approved its
+  spending, or nothing would move at all. Then the text says why: outside its working hours,
+  a person is in the session, a refusal is still open, its account is on hold,
+  its messages or budget are used up, its no-progress limit is reached, or its
+  checks have stopped.
+- It shows what is known now; the check at the limit decides, and the output
+  and its `basis` field say so. Only the check itself can tell these: whether
+  the step answers one more small request just before the move (if not, the next
+  step is tried), whether its repositories changed since the last check, whether
+  another loop is using that conversation, the network, and how busy the
+  computer is.
+- A check has a time budget, `loop.tick_timeout`. When it runs out before a step
+  has answered, the move waits for the next check, and a step whose request was
+  cut short is tried after the others.
+- A step paid by use also needs an agent whose turn can be capped and whose
+  spending can be read. The check finds that out when it starts the turn, and
+  does not use the step otherwise.
+- With no reset time and no step ready, a coordinator does not wait for the
+  reset. It is asked to go on again. When a step is only at a limit itself, the
+  coordinator then tries again later and keeps checking its steps; otherwise it
+  holds for a person. Grok Build never gives a reset time.
+- When [subscription switching](accounts.md) is on for the sign-in it uses,
+  another Claude subscription with room is used first, and the text says so.
+- A step that is what the coordinator already runs, is switched off, or shares
+  a usage limit with it is listed as not used, with the reason.
+- Usage that was not read is "unknown". When several limits are known, the one
+  closest to stopping the coordinator is marked.
+
+`--private` adds project names, step ids, account handles and hold notes to the
+output. The JSON shape is in
+[`limits-plan-v1.schema.json`](schemas/limits-plan-v1.schema.json).
+
+The record shows whether a loop is a coordinator (`role`). That is shown only,
+and never decides what a loop does at a limit.
+
+## Set the whole list at once
+
+    looptender limits set --loop NAME --step STEP --step STEP ...
+    looptender limits set --loop NAME --use-default
+
+This sets every step, in order, for one or more coordinators, headless or in
+BB. The list you give replaces the one they have. It shows the provider of each
+step, loops that are not coordinators under their own heading, and each one
+before and after, names every other change (account, permission, lanes, how a
+step starts, moving on early, a lost effort), says what still stops it and what
+saving allows, and asks before it saves. Studio does the same through its own
+review. You can also [ask for it in your own words](ask.md#setting-fallbacks-by-asking).
+
+    looptender limits set --loop example-atlas \
+      --step claude-code:claude-opus-5-6:medium \
+      --step codex:gpt-6.3-astra:medium
+
+- `--default` also makes it the default list. `--use-default` gives a
+  coordinator the default list again; its own file stays, unused.
+- A step without `permission=` gets the permission the coordinator has now, but
+  never more than the list it replaces allowed. The same model on the same
+  account, started the same way, is the same step and keeps the permission it
+  has, also when its effort changes. A new step gets at most the lowest in the
+  list, and its lanes at most what lanes had. The review says when that is lower
+  than the coordinator has now. Without a list, a step gets what the coordinator
+  has now. More is saved only when you choose it with `permission=`, which also
+  covers the lanes of that step. Full permission is always named in the review.
+  The default list follows the same rule. `--use-default` is refused when the
+  default list allows more than the coordinator has now or than its own list
+  did; give it those steps as a list of its own instead.
+- When a step that may only read (Claude Code `plan`, Codex `read-only`) or may
+  not use every tool (`--disallowedTools`, `--tools`) leaves the list, a new step is refused until you choose its permission, unless the
+  coordinator has the same limit itself. A
+  headless step with permission settings of its own that are none of the three
+  keeps them. A permission that the step's own `extra_args` override is refused,
+  and the argument is named. If the current one cannot be read, a step that needs it is
+  refused until you choose. The default list holds one permission for each
+  step, so it is refused there when its coordinators differ.
+- Choosing a permission for a step also covers the lanes of that step, never
+  more than what you chose, and the review says so. Lanes on the default list
+  may only edit files.
+- Network access (headless Codex) and extra folders (headless Codex and
+  `--add-dir` of headless Claude Code) follow the same rule. A new step gets the
+  lowest of what the coordinator has now and what the steps it replaces had; a
+  step that was in the list keeps its own; without a list a step gets what the
+  coordinator has. The review says when a step ends up with less than the
+  coordinator, and which of the two each step has. `network=on|off` and `folders=coordinator|none` choose for one
+  step. Settings in `extra_args` count too. The default list cannot hold either, and
+  `--use-default` is refused when it would open more than its own list did.
+- A new headless step gets the coordinator's `extra_args`, except those that may
+  allow more than the list it had, such as `--allowedTools`, a settings
+  file or a profile, and those
+  Looptender does not know. The review names what is left out. Add it to the
+  list's file yourself if the step needs it.
+- When a coordinator does not get a step of the default list, its row names the
+  step and says why.
+- The same conversation keeps its provider and permission, and the review says
+  so when that is more than the list had. Another provider
+  needs a new conversation, and saving allows that for the coordinator.
+- A headless step works in a session of its own, starting from a brief.
+- At a step in the same conversation, lanes stay where they are. When the
+  coordinator moves to another provider in a new conversation, lanes the limit
+  stopped continue in new lanes, on the step's model or the one you give, and
+  come on top of the new conversations; on the same provider they move under it
+  as they are. At a headless step lanes are not moved. The review says which,
+  with the counts.
+- Coordinators whose files name the same list are changed together or not at
+  all: choose all of them.
+- A coordinator on the default list that gets steps of its own, even the same
+  ones, has a list of its own from then on. Those lists are saved before the
+  default list. When one of them cannot be saved, the default list is not
+  saved either, because that coordinator would get its steps.
+- A step the coordinator already runs stays in the list and is passed over. The
+  same model twice on one account is refused.
+- Two models never share a usage-limit label unless you wrote it so yourself.
+- Giving a step another account changes the account and nothing else: its
+  spending limit, arguments, other variables, early switch and a label you
+  wrote stay. When the label is the one the coordinator runs on, the step gets
+  one of its own, and the review says so. When the list has the model on more
+  than one account and it is not clear which step is meant, it is refused.
+- A new step that may only edit files, or that gets auto permission, is named
+  in the review.
+- Adding a step leaves the others as they are. When a new step without an
+  effort means that another one can no longer wait for the turn to end before
+  it changes the model, the review names that step and the reason.
+- An archived coordinator that uses the same list, and one whose configuration
+  cannot be read, are named in the review, because the change may reach them.
+- When a coordinator on the default list cannot get a list of its own, the
+  review already says that the default list would not be saved.
+- A new step that would be paid by use, like the coordinator itself, is
+  refused; add it with `looptender routes add`.
+- A list with a step that is paid by use, on another tool, or in another
+  existing conversation is changed in its own file, not here.
+- An agent may run it for its own loop only, never for the default list, and
+  never to give a step more permission, network access or folders than it or the
+  coordinator has now. A
+  step whose own settings are none of the three counts as having less.
+- Comments in a list stay with their step.
+- It changes nothing for a loop it cannot check, and saves nothing for a loop
+  that changed after the review.
+
 ## Add a fallback with guided setup
 
 Released in v0.2.0; v0.1.5 does not include this command. For an existing loop:
@@ -216,7 +375,7 @@ candidates:
       workdir: /private/example-project
 ```
 
-The first takeover opens a new ACP conversation with `session/new`, and a later takeover resumes it with `session/resume`.
+The first takeover opens a new ACP conversation with `session/new`, and a later takeover reopens it with `session/resume`, or with `session/load` when the agent advertises only `loadSession`.
 
 Also in v0.2.0, a candidate may be an [agent defined in configuration](configuration.md#an-agent-defined-in-configuration) (`adapter: custom`). It needs a `probe` in its definition, or a `command` probe, and is written by hand: guided setup does not create it.
 
@@ -230,10 +389,10 @@ A probe is one tiny real request: "Reply with exactly: OK", with no tools, one t
 | `codex` | `codex exec --json --ephemeral` in a read-only sandbox | exit 0 and a `turn.completed` event. On failure without a recognized code, the Codex app-server's `account/rateLimits/read` decides whether it was a usage limit, and when it resets. |
 | `antigravity` | `agy login --status`, `agy models` and the `/usage` reading; nothing is sent to the model (since v0.5.0) | signed in, the model listed, and no spent window in the model's family. A spent window fails as `rate_limit` with its reset. |
 | `grok` | `grok agent --no-leader stdio`: `initialize` only, in its `GROK_HOME`; never `authenticate`, no session is opened and nothing is sent to the model (since v0.5.0) | the handshake completes and the model is in the `initialize` model list. It cannot see whether sign-in is needed; a turn finds that out. |
-| `acp` | the route's `acp.command` argv directly (no shell): `initialize`, optional `auth/status` when advertised, and `quota/status` when `agentCapabilities.quota` is advertised; never opens a session or sends a prompt (from v0.6.0, fixture-tested only) | `initialize` succeeds (and `auth/status`, if checked, is authenticated), `agentCapabilities.quota` is advertised, and `quota/status` reports available headroom. Fails closed as `unknown` when `quota` is not advertised or no meters are reported; exhausted meters or `-32003` fail as `rate_limit` with the earliest valid future RFC 3339 `resetsAt`; `-32000` or unauthenticated status fails as `auth`. Notifications the agent sends meanwhile, such as `auth/status_update`, are ignored and not read, up to 256 for each reply; a request from the agent, or a `session/update`, fails as `unknown`. |
+| `acp` | the route's `acp.command` argv directly (no shell): `initialize`, `auth/status` only when `agentCapabilities.auth.status` is advertised, and `quota/status` when `agentCapabilities.quota` is advertised; never opens a session or sends a prompt (from v0.6.0, fixture-tested only) | `initialize` succeeds and advertises a way to reopen a session (`sessionCapabilities.resume`, or `loadSession: true`), `auth/status`, if checked, is authenticated, `agentCapabilities.quota` is advertised, and `quota/status` reports available headroom. Fails closed as `unknown` when neither session capability is advertised (nothing further is asked: such an agent fails every turn), when `quota` is not advertised or when no meters are reported; exhausted meters or `-32003` fail as `rate_limit` with the earliest valid future RFC 3339 `resetsAt`; `-32000` or unauthenticated status fails as `auth`. Notifications the agent sends meanwhile, such as `auth/status_update`, are ignored and not read, up to 256 for each reply; a request from the agent, or a `session/update`, fails as `unknown`. |
 | `command` | your `probe.command` | exit 0, unless stdout says `{"ok": false}` |
 
-The kind defaults from the adapter or provider: `adapter: acp` uses `acp`, `claude-code` uses `claude`, `codex` uses `codex`, `antigravity` uses `antigravity`, and `cursor` with `cursor.transport: acp` uses `grok`. Other providers need `kind: command`. The `antigravity` probe proves the login, the model and the quota, not that the model answers. The `grok` probe proves the sign-in handshake and that the model is offered, not that the model answers or that a limit has lifted: Grok Build has no usage reading. The `acp` probe checks handshake, optional `auth/status`, and advertised `quota/status` headroom without sending a model request; an ACP agent that does not advertise `quota` never reports healthy for switch-back.
+The kind defaults from the adapter or provider: `adapter: acp` uses `acp`, `claude-code` uses `claude`, `codex` uses `codex`, `antigravity` uses `antigravity`, and `cursor` with `cursor.transport: acp` uses `grok`. Other providers need `kind: command`. The `antigravity` probe proves the login, the model and the quota, not that the model answers. The `grok` probe proves the sign-in handshake and that the model is offered, not that the model answers or that a limit has lifted: Grok Build has no usage reading. The `acp` probe checks handshake, `auth/status` only when `agentCapabilities.auth.status` is advertised, and advertised `quota/status` headroom without sending a model request. A known limit: an agent that implements `auth/status` but advertises only a bare `auth` capability is not asked, so a signed-out route with quota headroom can read healthy, and the turn then fails as `auth`; an ACP agent that does not advertise `quota` never reports healthy for switch-back.
 
 Other probe settings:
 
@@ -446,6 +605,41 @@ The candidate then receives a brief and becomes the active target. If `loop.hand
 
 In v0.2.0, a candidate that passes its exact probe but then rejects the takeover (its adapter cannot be built, its model cannot be applied, or the brief send fails) is skipped for `errors.backoff`, and for the rest of the error episode after `errors.max_reprompts` rejections. Other candidates keep their own counts. See [rejected takeover briefs](operations.md#rejected-takeover-briefs).
 
+### What counts as a usage limit
+
+Unreleased; offline fixtures only. A limit is read only from structured fields: a known limit code, the agent's own rate-limit category, a blocked limit window, or HTTP 429. Some providers also send 429 for a spent budget, so a 429 beside a code looptender does not know counts only with one of the other signs. Without one the error is `unknown`: it gets the ordinary re-prompts, then the loop holds for a person, and it never moves to another route. A 429 with no code, or with one that says nothing about its cause (`unknown`, `api_error`, `server_error`, or Codex's codes for a failed connection and too many failed attempts), still counts. For Claude Code in a BB thread the `rate-limit` category is not always a second sign: when Claude Code names no error, BB takes that category from the 429 itself. So a spent budget reported that way still counts as a limit.
+
+### The list, from top to bottom
+
+Unreleased; offline fixtures only. The first route and the fallbacks, in the order written, are one list of any length. Several steps may run models of one provider, on one login, before a step on another provider. At a usage limit the loop goes to the first step that passes its exact check. The name of the limit does not matter:
+
+- A limit on one model leaves the other models of that login usable, so the next one passes its check.
+- A limit on the whole login makes the check of every step on that login fail, so the loop goes past them.
+
+**Steps on one login need groups of their own.** Steps that share a `group` are never moved between, because the group says they draw on one limit. Give each model its own group when it may have its own limit. `doctor` names steps that run different models in one group (`routes.shared_limit`).
+
+**Steps that failed a check are checked again.** When a loop is at a limit and no step is confirmed, a step whose last check failed is checked again after `switch_back.retry_every` (30 minutes), doubling up to `switch_back.retry_max` (4 hours), or once the reset it reported has passed. A step whose check was refused or restricted is not checked again this way. Metered steps get no check, as before.
+
+**The first route is a step too.** When a later step reaches a limit, the loop also checks its first route, no sooner than `retry_every` after it left it, with the same spacing and within `max_probes_per_day`. This is part of handoff on a limit, so it works with `switch_back` off; `switch_back` decides only whether a loop that is *not* at a limit goes back up. The first route is tried only when its own check passes, and never while the reset it reported is still ahead.
+
+**A step left at a limit rests.** A check is one short question, so it can pass while the next real turn still ends at a limit. The loop therefore does not go back to a step it left at a limit for `retry_every`, whatever the check says. The rest doubles each time that step is left again within 24 hours, up to `retry_max`, and ends early when the reset it reported passes. Going back to the first route does not end it. It applies to every automatic move: at a limit, for another error, at `switch_at` or the personal reserve, and the ordinary switch-back. A person's own move is not held back by it. Resume ends every rest, and so does a change of that route's adapter, provider, account or model. Moves planned by the [usage-timing rules](configuration.md#timing) follow it too: they do not move to a resting step (`step_resting`), except back to the first route. The rest belongs to the step whose turn hit the limit, also when timing had placed the loop there.
+
+**When no step can take over yet.** If a step is at a limit or resting, the loop waits and checks it again later. When the limit reported no reset, the current step still gets its ordinary re-prompts first, and is then tried again on the same spacing as a resting step, because nothing else would show that its own limit has lifted. One `limit_wait` report goes out after `errors.report_wait_after` ([a long limit wait](operations.md#a-long-limit-wait-with-no-way-out)). The first route counts as coming back when its last check passed or hit a limit, when it was not checked since the loop left it, when it rests, or when its known reset is ahead. While the computer is overloaded no step is checked or tried, and the loop keeps waiting. If a try ends in another error, such as an overloaded provider or a lost connection, that error gets its own `errors.max_reprompts`; a sign-in error still holds at once. At a limit, the loop is held for a person only when no step would come back by itself: for example when the others are switched off, refused, or failing for another reason. A step at the cap on new conversations does not stop the other steps from being checked, and does not hold the loop while another step may come back.
+
+**A limit reading of the model you left.** BB keeps the last limit it was told about after the model changes in one conversation. Looptender ignores that reading for the new model, for the loop and for its lanes, unless it is a limit on every model of the login or on the family the new model belongs to. When several limits were reached at once and one covers every model, that one counts. A limit whose window BB does not name is ignored for the new model, so that model gets one try. Only the weekly Opus and Sonnet windows are matched to a model family; a window of any other family is treated like one without a name.
+
+**What each check can see:**
+
+| Check | Tells a limit on one model from a limit on the login? | What the loop does |
+|---|---|---|
+| `claude`, `codex` | Yes: it asks that model for a one-word answer | Goes to the first step that answers |
+| `antigravity` | By model family, from `/usage`; it cannot tell two models of one family apart | Passes over a family that is spent |
+| `grok` | No: it makes no model request | Tries the step. If its turn also ends at a limit, the loop moves on and that step rests |
+| `acp` | Only what the agent reports as its quota | As for `grok` when it reports none |
+| `command` or an agent you defined | Whatever that command reports | As for `grok` |
+
+**Headless steps.** Each headless step keeps a session of its own. Going to another model starts a fresh session with a brief, also on the same login, and going back up resumes that step's earlier session. On a BB thread with `switch_in_place` the conversation stays the same.
+
 ## Switch in place on the same thread
 
 **Since v0.5.0; offline fixtures with a fake `bb` only, nothing live.** BB 0.38.0 and later can change a thread's model and reasoning level in place: `bb thread update <id> --model <m> --reasoning-level <l>` is sticky and applies from the thread's next turn, within the thread's own provider, and `bb thread show <id> --json` reports what the next turn will use under `executionOptions`. A BB loop therefore has two ways to move to another route BB can run:
@@ -522,7 +716,7 @@ This is the only case in which looptender creates a conversation. It is opt-in p
 - the project and environment of the conversation being continued, read with `bb thread show` (or `bb.project` and `bb.environment` when you set them; they are required when the loop is leaving a target that is not a BB thread);
 - the candidate's `provider`, `model` and `reasoning`;
 - an explicit `--permission-mode` (see below), so the new thread never takes a project default;
-- the title `keepgoing: <loop name> (continued, <token>)`, so you can tell looptender started it; v0.4.0 prefixes a useful source title when available, as described in [successor thread titles](operations.md#bb-successor-thread-titles);
+- the loop's shown name, a coordinator's with the provider the loop moves to, then ` · continued <token>`, for example `Example Notes · Coordinator (Claude Code) · continued 0a1b2c3d` (through v0.6.0: `keepgoing: <loop ID> (continued, <token>)`, after the source title when there was one). See [successor thread titles](operations.md#bb-successor-thread-titles);
 - the handoff brief as the first prompt, on stdin, followed by the line `Continue from @thread:<id>.` naming the earlier conversation, and a fixed paragraph on loop ownership (see below).
 
 The new thread then becomes the active target and is supervised like any other. Each handoff to such a candidate creates a fresh thread; an earlier one is left where it is.
@@ -554,7 +748,7 @@ The new thread then becomes the active target and is supervised like any other. 
 
   This is also the way out when BB can never settle it (two threads with the title, or BB permanently unreachable); no file needs editing.
 
-**Cap and spacing.** A loop attempts at most `loop.limits.max_new_threads` thread creations (default 3, never more than 10) over the life of its state directory, counting every attempt not proven refused, and never two less than **one hour** apart. So a loop creates at most 10 threads over its whole life, which is also the most it can create in one day, and never more than one in an hour. At the cap a new-thread candidate is skipped without a probe; if another fallback can take the loop it does, and if none can the loop is held for a person. Raise the cap and `resume` to continue; `resume` alone holds again. Inside the hour the candidate is skipped the same way (`new_thread_spacing`) but no hold is raised for spacing alone: the ordinary error rules apply.
+**Cap and spacing.** A loop attempts at most `loop.limits.max_new_threads` thread creations (default 3, never more than 10) over the life of its state directory, counting every attempt not proven refused, and never two less than **one hour** apart. So a loop creates at most 10 threads over its whole life, which is also the most it can create in one day, and never more than one in an hour. At the cap a new-thread candidate is skipped without a probe; if another fallback can take the loop it does, and if none can the loop is held for a person, unless another step of the list [may come back by itself](#the-list-from-top-to-bottom). Raise the cap and `resume` to continue; `resume` alone holds again. Inside the hour the candidate is skipped the same way (`new_thread_spacing`) but no hold is raised for spacing alone: the ordinary error rules apply.
 
 A [person's move](design/person-move.md) from Studio to such a candidate is counted apart from `max_new_threads`, which stays the cap on threads the loop starts by itself. It has a per-loop cap of its own, `loop.limits.max_person_threads` (default 3, at most 10), which only a person renews with **Renew person moves…** in Studio. It keeps the hour between creations, shared with automatic ones, and the unknown-outcome hold below, and the check acts only on a move a person's Studio session issued. `status` shows how many threads a person's moves started and the cap (`byPersonMove` and `personMax` in JSON); the count is kept in `person-threads.json` in the state directory, apart from `state.json`, so the state format is unchanged. If that file cannot be read, moves that would start a thread are refused and `status` says so (`personCountUnreadable`) until a person renews it.
 
@@ -595,7 +789,7 @@ With failover disabled (`errors.failover_on: []`), a rate-limit error with a str
 Released in v0.3.0; **offline fixtures with a fake `bb` only**. A coordinator's lanes are child threads of its conversation, and BB wakes a child's parent when the child finishes. Left under a conversation that cannot run, they would wake nobody who can act. So once a handoff to a created thread is recorded, keepgoing moves the direct children of the conversation it left to the created thread, with `bb thread update <child> --parent-thread <new thread>`. An automatic switch-back from a created thread moves that thread's children back to the primary's thread. A candidate turns this off with `bb.move_children: false`. A handoff to an existing thread and a manual `retarget` move no children; `transfer apply` moves them with the same mechanism, as [Move BB supervision](transfer.md#child-threads-move-with-the-loop) describes.
 
 - **Only the parent changes.** No child is messaged, retried, stopped, archived or given another model, and its parent-notification setting is kept. A child in error stays in error: a BB thread cannot change provider, so one whose provider hit a usage limit waits for that limit like any other. Under the new parent, [lane recovery](operations.md#lane-recovery) leaves a rate-limited lane alone, as before. The created thread's first prompt says how many children the last check saw and how many were in error, so it can decide whether to redo that work itself. Whether BB interrupts a child's running turn when its parent changes has not been checked live.
-- **Which children.** The children listed by `bb thread list --parent-thread <left thread> --include-hidden` after the created thread is recorded, except archived or deleted ones, which count toward no bound: the first 50 live ones (by ID) are moved, and the rest are counted as left where they were.
+- **Which children.** The children listed by `bb thread list --parent-thread <left thread> --include-hidden` after the created thread is recorded, except archived or deleted ones, which count toward no bound: at most 50 live ones are moved, those in error first, then those running a turn or background work, then those with something queued, then the rest; within each group the most recently active goes first. The rest are counted as left where they were. When some of those left were still working, `status`, the handoff notice and the check's warnings say how many (order by queue and activity, and these counts, are unreleased). BB lists 200 children unless asked for more, so a full page is asked for again with a limit of 5,000. If that answer cannot be read, for example because it is larger than the 1 MiB a transfer reads, the first 200 are used.
 - **Confirmed, bounded, and retried a little.** Each update has 5 seconds, and updates run only in the time the check has left. Afterwards both threads are listed: a child counts as moved only when it is listed under the thread that took over, whatever bb answered. One still under the left thread is tried again by later checks, at most 3 times in all. One archived, deleted or moved elsewhere in the meantime is counted as left where it was. A failed listing leaves the move for a later check.
 - **Recorded first, and only for the current target.** The move is saved to `state.json` (`childMove`) once the children are listed and after the updates. A later check continues it only while the loop is still on the thread it moves children to, having come from the thread it moves them from; any other recorded move is dropped with a warning. A supervisor that stops part-way leaves the list on record; the next check lists both threads again and moves only the children still under the left one.
 - **Holds win.** The control file is read again before each update: a stop, pause, await-user, completion or disable saved meanwhile ends the moves, and the rest wait for a check after the hold is lifted. A held loop moves nothing. A dry run lists and moves nothing.
@@ -607,7 +801,7 @@ Released in v0.3.0; **offline fixtures only; nothing created live**. A BB thread
 
 > **On by default** for a new-thread fallback. Turn it off per fallback with `bb.replace_blocked_children: false` (or `bb.move_children: false`, since it replaces only children that were moved).
 >
-> **Duplicate work is possible.** The old lane is left as it was. When its provider's limit resets, BB may retry it by itself while its successor is working, and both then work on the same thing. looptender never retries a replaced lane and never replaces one BB reports as retrying, and the successor is told to check the old lane first, but a retry by BB itself is outside looptender. Stopping or archiving the old lane is a person's decision.
+> **Duplicate work is possible.** The old lane is left as it was. When its provider's limit resets, BB may retry it by itself while its successor is working, and both then work on the same thing. looptender never retries a replaced lane, cancels a retry BB had already queued on it (below), and never replaces one that is retrying now, and the successor is told to check the old lane first, but a retry by BB itself is outside looptender. Stopping or archiving the old lane is a person's decision.
 
 ```yaml
     bb: {new_thread: true, model: example-model, child_model: example-small-model, child_reasoning: low, child_permission_mode: accept-edits}
@@ -616,6 +810,7 @@ Released in v0.3.0; **offline fixtures only; nothing created live**. A BB thread
 - **Said beforehand.** While a fallback will do this, `status` prints a `successor lanes (on by default):` line for it (`successorPlans` in JSON), `doctor` a `routes.successors.<id>` warning, and `init` and the `fallbacks add` preview say the same: the provider, model and permission mode, the 5 per handoff, and how to turn it off.
 - **When, and how often.** Once per handoff. It runs in the first check that gets past the holds after that handoff, once the child move for it is done: normally the check after the handoff. Its one pass ends the run. A pass cut short by a hold, the check's time, the send limit, an unreadable lane or a failure is continued by later checks until it completes. A moved lane that cannot be inspected in 3 checks is skipped for good and counted in `status`, so it cannot keep the pass open. bb is never asked for a successor unless the record marking the request was saved first; a failed save ends the pass for that lane and a later check tries again. A held loop does nothing.
 - **Which lanes.** Only children that this handoff's child move moved, and of those only the ones verified blocked mid-work: in error with a rate-limit class (and no reported reset already past), or with a blocked subscription window and a future reset, on a provider other than the created thread's. A lane started later under the new coordinator is never replaced. Whether a child was running a turn when the limit hit cannot be told from BB's structured status alone, so nothing else is included. Idle or finished children, children waiting for a person, with queued input or with a provider retry on the way, and children in error for another reason are not replaced: a finished turn says nothing about unfinished work, and the new coordinator decides those.
+- **A retry BB queued by itself** (unreleased; offline fixtures only). When the only thing queued on a lane in error is [certainly BB's own retry](operations.md#a-message-that-was-never-delivered), of a turn the provider had already accepted, and the limit resets later than `errors.wait_if_reset_within`, looptender cancels that retry just before it asks for the successor. It asks only once the cancel is confirmed and the lane, read again, has nothing queued and no turn running. After a refused or unknown cancel there is no successor, and a later check looks again, 3 times at most. A retry is cancelled only for a lane whose successor fits the caps. With no reset reported, the time of BB's retry decides. A message a person queued, one that was never delivered, or a retry a person scheduled is never cancelled, and that lane is not replaced. A check that runs short of time, or a loop held meanwhile, does not count as one of the 3. `transfer replace-children`, run by a person, cancels nothing.
 - **The successors.** One `bb thread spawn` per lane on the candidate's provider with `bb.child_model` and `bb.child_reasoning` (the candidate's own model and reasoning when unset). Its parent is the created thread, it lives in the lane's project and environment, and its title and first prompt are as for [`transfer replace-children`](transfer.md#replace-blocked-child-lanes). Its permission mode is always passed: `bb.child_permission_mode`, `accept-edits` unless set, lowered to the lane's own mode when BB reports a more restrictive one (`accept-edits` < `auto` < `full`), to `accept-edits` when the lane's mode is not reported, and never above the candidate's own `bb.permission_mode`. So a successor never has more than the lane it replaces had, or than the coordinator has. The old lane is not messaged, stopped, archived or re-parented.
 - **The created thread's first prompt** says, from the last check before the handoff, how many children were in error, how many successor lanes that means will be started and how many blocked children skipped at the cap, and how many idle children are left for it. These are expected numbers: the successors are children of the created thread, so they are started after it exists, and only lanes verified blocked by a usage limit are replaced. `status` gives the numbers actually started and skipped.
 - **On the check's clock.** A lane's reported reset is compared with the time of the check that runs the pass, as the session's own observation is, so `tick --now` and a check that runs late judge it the same way. `transfer replace-children`, run by a person, judges by the wall clock.
@@ -650,7 +845,7 @@ An Antigravity primary (`provider: antigravity`, with `antigravity.model`) is pr
 
 A Grok Build primary through ACP is probed with the model-free `grok` probe, which cannot see whether its limit has lifted, and Grok Build reports no reset time. So a return happens on `min_after` and the growing `retry_every` spacing alone; if the primary is still limited, the first turn there ends in another rate limit (a `-32003` after Grok Build's own retries, marked `rate_limited` in its retry state) and the loop moves on again; a `-32003` without that mark is `unknown` and does not move the loop. Leave switch-back off for such a primary unless returning on that schedule is what you want.
 
-A generic ACP primary (`adapter: acp`, from v0.6.0, fixture-tested only) is probed with the model-free `acp` probe (`initialize`, optional `auth/status`, and `quota/status` when `agentCapabilities.quota` is advertised). While `quota/status` reports exhausted meters or `-32003`, the loop stays on its fallback; once `quota/status` reports available headroom, switch-back returns to the primary. If the agent does not advertise `quota`, the probe fails closed as `unknown` so switch-back never fabricates quota headroom.
+A generic ACP primary (`adapter: acp`, from v0.6.0, fixture-tested only) is probed with the model-free `acp` probe (`initialize`, `auth/status` only when `agentCapabilities.auth.status` is advertised, and `quota/status` when `agentCapabilities.quota` is advertised). While `quota/status` reports exhausted meters or `-32003`, the loop stays on its fallback; once `quota/status` reports available headroom, switch-back returns to the primary. If the agent does not advertise `quota`, the probe fails closed as `unknown` so switch-back never fabricates quota headroom.
 
 Switch-back returns the loop to the **most preferred route available**: the primary, or a fallback listed before the one the loop is on. On a check it probes at most one route, the most preferred one that is due, and moves only when all of these hold:
 

@@ -5,10 +5,73 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 )
 
+var codexRelease = regexp.MustCompile(`^([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)(?:-(?:aarch64|x86_64)-[0-9A-Za-z_-]+)?$`)
+
 func ClaudeLauncherTarget(path string) (string, bool) {
-	if filepath.Base(path) != "claude" {
+	return launcherTarget(path, "claude")
+}
+
+func CodexLauncherTarget(path string) (string, bool) {
+	target, ok := launcherTarget(path, "codex")
+	if !ok {
+		return "", false
+	}
+	next, err := os.Readlink(path)
+	if err != nil {
+		return "", false
+	}
+	if !filepath.IsAbs(next) {
+		next = filepath.Join(filepath.Dir(path), next)
+	}
+	current := filepath.Dir(filepath.Dir(filepath.Clean(next)))
+	if filepath.Clean(next) != filepath.Join(current, "bin", "codex") || filepath.Base(current) != "current" {
+		return "", false
+	}
+	if info, err := os.Lstat(current); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return "", false
+	}
+	install, err := filepath.EvalSymlinks(filepath.Dir(current))
+	if err != nil || filepath.Base(filepath.Dir(filepath.Dir(install))) != ".codex" {
+		return "", false
+	}
+	if standalone, _ := codexStandalone(target); standalone != install {
+		return "", false
+	}
+	return target, true
+}
+
+func LauncherTarget(provider, path string) (string, bool) {
+	switch provider {
+	case "claude-code":
+		return ClaudeLauncherTarget(path)
+	case "codex":
+		return CodexLauncherTarget(path)
+	}
+	return "", false
+}
+
+func CodexReleaseVersion(path string) string {
+	_, version := codexStandalone(path)
+	return version
+}
+
+func codexStandalone(path string) (standalone, version string) {
+	bin := filepath.Dir(path)
+	release := filepath.Dir(bin)
+	releases := filepath.Dir(release)
+	standalone = filepath.Dir(releases)
+	match := codexRelease.FindStringSubmatch(filepath.Base(release))
+	if match == nil || filepath.Base(path) != "codex" || filepath.Base(bin) != "bin" || filepath.Base(releases) != "releases" || filepath.Base(standalone) != "standalone" || filepath.Base(filepath.Dir(standalone)) != "packages" {
+		return "", ""
+	}
+	return standalone, match[1]
+}
+
+func launcherTarget(path, name string) (string, bool) {
+	if filepath.Base(path) != name {
 		return "", false
 	}
 	info, err := os.Lstat(path)
@@ -27,7 +90,8 @@ func ClaudeLauncherTarget(path string) (string, bool) {
 }
 
 func claudeInstalledLauncher(path string) (string, bool) {
-	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+	info, err := os.Lstat(path)
+	if !errors.Is(err, fs.ErrNotExist) && (err != nil || info.Mode()&os.ModeSymlink == 0) {
 		return "", false
 	}
 	versions := filepath.Dir(path)
@@ -36,22 +100,68 @@ func claudeInstalledLauncher(path string) (string, bool) {
 	if filepath.Base(versions) != "versions" || filepath.Base(filepath.Dir(versions)) != "claude" || filepath.Base(share) != "share" || filepath.Base(local) != ".local" {
 		return "", false
 	}
-	target, ok := ClaudeLauncherTarget(filepath.Join(local, "bin", "claude"))
-	if !ok || filepath.Dir(target) != versions {
+	var target string
+	if err == nil {
+		target, err = filepath.EvalSymlinks(path)
+		if err != nil {
+			return "", false
+		}
+	} else {
+		target, _ = ClaudeLauncherTarget(filepath.Join(local, "bin", "claude"))
+		if filepath.Dir(target) == versions {
+			return target, true
+		}
+	}
+	bundle := filepath.Dir(filepath.Dir(filepath.Dir(target)))
+	if filepath.Dir(filepath.Dir(bundle)) != filepath.Join(versions, "bundles") || filepath.Base(bundle) != "claude.app" || target != filepath.Join(bundle, "Contents", "MacOS", "claude") {
+		return "", false
+	}
+	return target, true
+}
+
+func codexInstalledRelease(path string) (string, bool) {
+	standalone, _ := codexStandalone(path)
+	if standalone == "" {
+		return "", false
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		return "", false
+	}
+	target, err := filepath.EvalSymlinks(filepath.Join(standalone, "current", "bin", "codex"))
+	if err != nil {
+		return "", false
+	}
+	if found, _ := codexStandalone(target); found != standalone {
 		return "", false
 	}
 	return target, true
 }
 
 func ProgramPath(e Entry) string {
-	if e.Provider != "claude-code" {
-		return e.CLI
-	}
-	if target, ok := ClaudeLauncherTarget(e.CLI); ok {
+	if target, ok := LauncherTarget(e.Provider, e.CLI); ok {
 		return target
 	}
-	if target, ok := claudeInstalledLauncher(e.CLI); ok {
+	installed := func(string) (string, bool) { return "", false }
+	switch e.Provider {
+	case "claude-code":
+		installed = claudeInstalledLauncher
+	case "codex":
+		installed = codexInstalledRelease
+	}
+	if target, ok := installed(e.CLI); ok {
 		return target
 	}
 	return e.CLI
+}
+
+func codexLauncherLeft(e Entry) bool {
+	if e.Provider != "codex" {
+		return false
+	}
+	info, err := os.Lstat(e.CLI)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return false
+	}
+	_, ok := CodexLauncherTarget(e.CLI)
+	return !ok
 }

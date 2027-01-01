@@ -188,3 +188,32 @@ func TestWakeHintCorruptSidecarDoesNotBreakTurn(t *testing.T) {
 		t.Fatalf("observe = (%+v, %v), want idle", obs, err)
 	}
 }
+
+func TestWakeHintACPTurnEmitsAfterExit(t *testing.T) {
+	for _, mode := range []string{"ok", "prompt-error"} {
+		t.Run(mode, func(t *testing.T) {
+			w := newAntigravityWorld(t, mode, false)
+			stateDir := filepath.Join(t.TempDir(), "loop-state")
+			target := filepath.Join(stateDir, "targets", "primary")
+			if err := os.MkdirAll(stateDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(stateDir, "control.json"), []byte("{}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg := w.a.cfg
+			cfg.Env["KEEPGOING_AGY_TARGET"] = target
+			w.a = NewAntigravity(cfg, target)
+			w.send(t, "secret-fictional-task")
+			waitFor(t, w.a.dir, Finished)
+			f := waitForWakeHint(t, stateDir)
+			if f.LastSource != wakehint.SourceHeadlessExit || len(f.SeenEventIDs) != 1 || !strings.HasPrefix(f.SeenEventIDs[0], "headless-exit:") {
+				t.Fatalf("hint %+v", f)
+			}
+			raw, err := os.ReadFile(filepath.Join(stateDir, wakehint.FileName))
+			if err != nil || strings.Contains(string(raw), "secret-fictional-task") || strings.Contains(string(raw), target) {
+				t.Fatalf("hint leaked the prompt or a path: %s %v", raw, err)
+			}
+		})
+	}
+}

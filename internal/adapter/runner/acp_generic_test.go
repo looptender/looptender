@@ -55,6 +55,7 @@ func genericACPStandIn() {
 	}
 	r := bufio.NewReaderSize(os.Stdin, 2<<20)
 	session := genericACPSession
+	options := newGenericACPStandInOptions()
 	for {
 		line, err := r.ReadBytes('\n')
 		if err != nil {
@@ -94,10 +95,17 @@ func genericACPStandIn() {
 			if quotaCap {
 				caps["quota"] = map[string]any{}
 			}
+			var protocol any = 1
+			switch os.Getenv("KEEPGOING_GENERIC_ACP_PROTOCOL") {
+			case "2":
+				protocol = 2
+			case "text":
+				protocol = "1"
+			}
 			send(map[string]any{
 				"id": f.ID,
 				"result": map[string]any{
-					"protocolVersion":   1,
+					"protocolVersion":   protocol,
 					"agentCapabilities": caps,
 				},
 			})
@@ -111,7 +119,7 @@ func genericACPStandIn() {
 				send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32000, "message": "authentication required"}})
 				os.Exit(1)
 			}
-			send(map[string]any{"id": f.ID, "result": map[string]any{"sessionId": session}})
+			send(map[string]any{"id": f.ID, "result": options.opened(map[string]any{"sessionId": session})})
 			push("after-open")
 		case "session/resume":
 			var sid string
@@ -122,7 +130,18 @@ func genericACPStandIn() {
 				os.Exit(1)
 			}
 			session = sid
-			send(map[string]any{"id": f.ID, "result": map[string]any{}})
+			send(map[string]any{"id": f.ID, "result": options.opened(map[string]any{})})
+		case "session/set_config_option":
+			var id, value string
+			_ = json.Unmarshal(f.Params["configId"], &id)
+			_ = json.Unmarshal(f.Params["value"], &value)
+			note(map[string]any{"set": id, "value": value})
+			if options.fault == "refuse-set" {
+				send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32602, "message": "invalid params"}})
+				continue
+			}
+			options.set(id, value)
+			send(map[string]any{"id": f.ID, "result": options.opened(map[string]any{})})
 		case "session/load":
 			var sid string
 			_ = json.Unmarshal(f.Params["sessionId"], &sid)
@@ -161,10 +180,13 @@ func genericACPStandIn() {
 			if os.Getenv("KEEPGOING_GENERIC_ACP_LOAD_RESULT") == "null" {
 				send(map[string]any{"id": f.ID, "result": nil})
 			} else {
-				send(map[string]any{"id": f.ID, "result": map[string]any{}})
+				send(map[string]any{"id": f.ID, "result": options.opened(map[string]any{})})
 			}
 		case "session/prompt":
 			push("during-prompt")
+			if update := options.drift(); update != nil {
+				send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": session, "update": update}})
+			}
 			switch mode {
 			case "await-cancel", "ignore-cancel", "permission-on-cancel":
 				marker := os.Getenv("KEEPGOING_GENERIC_ACP_MARKER")
@@ -224,6 +246,47 @@ func genericACPStandIn() {
 				os.Exit(1)
 			case "refusal":
 				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "refusal"}})
+				os.Exit(0)
+			case "question":
+				send(map[string]any{
+					"id":     "question-1",
+					"method": "elicitation/create",
+					"params": map[string]any{
+						"sessionId":       session,
+						"mode":            "form",
+						"message":         "fictional question",
+						"requestedSchema": map[string]any{"type": "object", "properties": map[string]any{"answer": map[string]any{"type": "string"}}},
+					},
+				})
+				for {
+					nextLine, err := r.ReadBytes('\n')
+					if err != nil {
+						os.Exit(1)
+					}
+					var reply map[string]json.RawMessage
+					if json.Unmarshal(nextLine, &reply) != nil {
+						continue
+					}
+					var method string
+					if json.Unmarshal(reply["method"], &method) == nil && method != "" {
+						note(map[string]any{"method": method})
+					}
+					if string(reply["id"]) == `"question-1"` {
+						note(map[string]any{"questionReply": string(reply["result"])})
+						send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "cancelled"}})
+						os.Exit(0)
+					}
+				}
+			case "custom-request":
+				send(map[string]any{"id": "custom-1", "method": "_example.com/ask", "params": map[string]any{"sessionId": "another-session", "text": "fictional private text"}})
+				nextLine, err := r.ReadBytes('\n')
+				if err != nil {
+					os.Exit(1)
+				}
+				var reply map[string]any
+				_ = json.Unmarshal(nextLine, &reply)
+				note(map[string]any{"reply": reply})
+				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "end_turn"}})
 				os.Exit(0)
 			case "permission":
 				send(map[string]any{

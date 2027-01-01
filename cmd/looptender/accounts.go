@@ -16,6 +16,7 @@ import (
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/userdir"
 	"github.com/looptender/looptender/internal/winbatch"
 )
@@ -34,7 +35,7 @@ func accountsDirectory(path string) (string, error) {
 }
 func accountsCommand(e env, args []string, run accountRun) int {
 	if len(args) == 0 {
-		e.errf("usage: accounts list|add|update|remove|check|usage|use|usage-polling|connect|disconnect|order|default-login|clear-restriction|clear-hold [flags]")
+		e.errf("usage: accounts list|add|update|remove|check|usage|use|usage-polling|connect|disconnect|order|default-login|clear-restriction|narrow-restriction|clear-hold [flags]")
 		return exitUsage
 	}
 	op := args[0]
@@ -66,7 +67,7 @@ func accountsCommand(e env, args []string, run accountRun) int {
 	orderMove := fs.String("move", "", "order: move --id up, down, first or last")
 	orderReset := fs.Bool("reset", false, "order: forget the saved order")
 	clearDefault := fs.Bool("clear", false, "default-login: stop treating the marked account as this computer's default Claude Code login")
-	heldAccount := fs.String("account", "", "clear-hold: catalog ID of the held account, as looptender status prints it")
+	heldAccount := fs.String("account", "", "clear-hold, narrow-restriction: catalog ID of the account, as looptender status prints it")
 	if err := fs.Parse(args[1:]); err != nil {
 		return exitUsage
 	}
@@ -86,13 +87,14 @@ func accountsCommand(e env, args []string, run accountRun) int {
 			(op == "order" && (k == "id" || k == "set" || k == "move" || k == "reset")) ||
 			(op == "default-login" && k == "clear") ||
 			(op == "clear-restriction" && k == "provider") ||
+			(op == "narrow-restriction" && (k == "provider" || k == "account")) ||
 			(op == "clear-hold" && k == "account")
 		if !allowed {
 			e.errf("accounts: flag not allowed for this operation")
 			return exitUsage
 		}
 	}
-	if op != "list" && op != "add" && op != "update" && op != "remove" && op != "check" && op != "usage" && op != "use" && op != "usage-polling" && op != "connect" && op != "disconnect" && op != "order" && op != "default-login" && op != "clear-restriction" && op != "clear-hold" {
+	if op != "list" && op != "add" && op != "update" && op != "remove" && op != "check" && op != "usage" && op != "use" && op != "usage-polling" && op != "connect" && op != "disconnect" && op != "order" && op != "default-login" && op != "clear-restriction" && op != "narrow-restriction" && op != "clear-hold" {
 		return exitUsage
 	}
 	path, err := accountsDirectory(*dir)
@@ -102,6 +104,9 @@ func accountsCommand(e env, args []string, run accountRun) int {
 	}
 	if op == "clear-restriction" {
 		return accountsClearRestrictionCommand(e, path, *provider, *asJSON)
+	}
+	if op == "narrow-restriction" {
+		return accountsNarrowRestrictionCommand(e, path, *provider, *heldAccount, supplied["account"], *asJSON)
 	}
 	if op == "clear-hold" {
 		return accountsClearHoldCommand(e, path, *heldAccount, *asJSON)
@@ -180,7 +185,7 @@ func accountsCommand(e env, args []string, run accountRun) int {
 				return exitFailed
 			}
 			selected.CLI, err = filepath.Abs(resolved)
-			if _, launcher := accounts.ClaudeLauncherTarget(selected.CLI); err == nil && !(launcher && *provider == "claude-code") {
+			if _, launcher := accounts.LauncherTarget(*provider, selected.CLI); err == nil && !launcher {
 				selected.CLI, err = filepath.EvalSymlinks(selected.CLI)
 			}
 			if err != nil {
@@ -389,6 +394,8 @@ func accountCheckRun(ctx context.Context, dir, id, caller string, run accountRun
 		return "", accounts.ErrChanged
 	}
 	effective := getEnv()
+	program := accounts.ProgramPath(selected)
+	before, _ := snapshot.Stat(program)
 	fingerprint := ""
 	o := accounts.Observation{Revision: selected.Revision, Context: selected.Context, At: now, Auth: "unavailable", Caller: caller}
 	bound, accepted := accounts.Bound(f, selected, effective)
@@ -409,7 +416,7 @@ func accountCheckRun(ctx context.Context, dir, id, caller string, run accountRun
 		call := func(args ...string) ([]byte, error) {
 			c, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
-			return run(c, accounts.ProgramPath(selected), args, effective, selected.Workdir)
+			return run(c, program, args, effective, selected.Workdir)
 		}
 		raw, callErr := call("--version")
 		adapter := "claude"
@@ -459,6 +466,9 @@ func accountCheckRun(ctx context.Context, dir, id, caller string, run accountRun
 			if now, ok := accounts.Bound(*latest, *e, getEnv()); !accountContextExists(*e) || !ok || now != o.Context {
 				return accounts.ErrChanged
 			}
+			if before != nil && !accountProgramUnchanged(*e, program, before) {
+				return accounts.ErrChanged
+			}
 		}
 		if o.Context != e.Context {
 			e.Context = o.Context
@@ -478,6 +488,11 @@ func accountCheckRun(ctx context.Context, dir, id, caller string, run accountRun
 		_ = accounts.RecordLogin(dir, id, fingerprint, now)
 	}
 	return executable, err
+}
+
+func accountProgramUnchanged(e accounts.Entry, program string, before os.FileInfo) bool {
+	after, err := snapshot.Stat(program)
+	return err == nil && accounts.ProgramPath(e) == program && os.SameFile(before, after) && before.Size() == after.Size() && before.ModTime().Equal(after.ModTime()) && before.Mode() == after.Mode()
 }
 
 func claudeLoginIdentity(raw []byte) string {

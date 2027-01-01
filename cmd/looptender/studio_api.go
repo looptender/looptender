@@ -236,6 +236,7 @@ type studioAccount struct {
 	Windows             []studioWindow       `json:"windows"`
 	Login               *accounts.LoginView  `json:"login,omitempty"`
 	SignInCheck         *studioSignInCheck   `json:"signInCheck,omitempty"`
+	held                bool
 }
 
 type studioSwitching struct {
@@ -276,6 +277,8 @@ type studioAccounts struct {
 	DefaultRoutesDiffer bool                 `json:"defaultRoutesDiffer,omitempty"`
 	Switching           *studioSwitching     `json:"switching,omitempty"`
 	Providers           []studioProviderUse  `json:"providers,omitempty"`
+	Holds               []studioAccountHold  `json:"holds,omitempty"`
+	HoldsUnread         bool                 `json:"holdsUnread,omitempty"`
 	Items               []studioAccount      `json:"items"`
 	Omitted             int                  `json:"omitted,omitempty"`
 }
@@ -545,9 +548,11 @@ func studioNeedNote(need *studioNeed, n dockNeed, identifiers bool) {
 func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out := studioSnapshot{SchemaVersion: studioSchemaVersion, ReadAt: r.ReadAt, Complete: r.Complete, Build: build,
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}, LaneDisk: r.LaneDisk}
-	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth, r.accountUpdating, r.claudeLauncher, r.ReadAt, r.accountLogins, r.accountSignInChecks)
+	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth, r.accountUpdating, r.accountLaunchers, r.ReadAt, r.accountLogins, r.accountSignInChecks)
 	out.Accounts.ConnectProviders = panelConnectProvidersFor(runtime.GOOS, runtime.GOARCH)
 	out.Accounts.Switching = r.routerSwitching
+	out.Accounts.Holds, out.Accounts.HoldsUnread = r.accountHolds, r.accountHoldsUnread
+	studioMarkHeld(&out.Accounts)
 	studioPlaceAccounts(&out.Accounts, r.AccountUse, studioLoopsRead{unknown: r.accountUnknown, all: r.accountLoopsRead}, r.routerSwitching, r.ReadAt)
 	accountOf := map[string]string{}
 	basisOf := map[string]string{}
@@ -698,7 +703,7 @@ func studioLoopRouteCan(l dockLoop) []string {
 	return nil
 }
 
-func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRouteOrder bool, reserves map[string]int, canReauth map[string]bool, updating map[string]dockAccountUpdating, launcher dockClaudeLauncher, now time.Time, logins map[string]*accounts.LoginView, checks map[string]*studioSignInCheck) studioAccounts {
+func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRouteOrder bool, reserves map[string]int, canReauth map[string]bool, updating map[string]dockAccountUpdating, launchers map[string]dockLauncher, now time.Time, logins map[string]*accounts.LoginView, checks map[string]*studioSignInCheck) studioAccounts {
 	out := studioAccounts{State: "unavailable", DefaultRouteOrder: defaultRouteOrder, Items: []studioAccount{}}
 	if uses == nil {
 		return out
@@ -749,7 +754,7 @@ func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRoute
 			row.Warning = a.Warning.Text
 		}
 		row.Windows = studioWindowsOf(a.Windows, a.QuotaState == "reported")
-		row.Updates = studioAccountUpdatesFor(a, updating, canReauth, launcher)
+		row.Updates = studioAccountUpdatesFor(a, updating, canReauth, launchers)
 		row.Stale = studioReadingStale(a.ReadAt, row.Updates, now)
 		row.Login = logins[a.Handle]
 		row.SignInCheck = checks[a.Handle]
@@ -790,8 +795,6 @@ func studioWindowMoreConstrained(a, b accountuse.WindowUse) bool {
 var studioBucketWindows = map[string]string{
 	"five_hour":            "5h",
 	"seven_day":            "Week",
-	"seven_day_opus":       "Opus week",
-	"seven_day_sonnet":     "Sonnet week",
 	"seven_day_oauth_apps": "Apps week",
 	"gemini-5h":            "Gemini 5h",
 	"gemini-weekly":        "Gemini week",
@@ -800,6 +803,9 @@ var studioBucketWindows = map[string]string{
 }
 
 func studioWindowLabel(w accountuse.WindowUse) string {
+	if name := accounts.ClaudeWindowModel(w.Bucket); name != "" {
+		return name + " week"
+	}
 	if l, ok := studioBucketWindows[w.Bucket]; ok {
 		return l
 	}
@@ -1047,6 +1053,14 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 			changes = h.changes
 		}
 		changes.serveStudioScheduleAddOptions(w, r, session)
+	case rest == studioLimitsSetupPath:
+		var changes *panelChanges
+		if h != nil {
+			changes = h.changes
+		}
+		changes.serveLimitsSetupRead(w, r, session)
+	case rest == studioLimitsPlanPath:
+		s.serveLimitsPlan(w, r, true)
 	case rest == studioRoutesPath:
 		s.serveRoutes(w, r, true)
 	case rest == studioRoutesPreviewPath:

@@ -28,6 +28,8 @@ type AgentPending struct {
 	Checks   int       `json:"checks"`
 }
 
+const AgentPendingLong = 3 * time.Hour
+
 func (p AgentPending) Lasted() time.Duration { return p.LastAt.Sub(p.Since) }
 
 func LoadAgentPending(dir string) (*AgentPending, error) {

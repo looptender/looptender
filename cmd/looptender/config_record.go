@@ -1,0 +1,541 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/report"
+	"github.com/looptender/looptender/internal/snapshot"
+	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/userdir"
+)
+
+const (
+	configFileRole      = "the configuration"
+	fallbacksFileRole   = "the fallbacks file"
+	routesFileRole      = "the standard route list"
+	configChangedReason = "config_changed"
+	configChangedNote   = "The configuration or a route file changed in a folder this loop's agent may write, so nothing it names was run. Your own edit counts too, and resuming alone holds the loop again. To go on, move it with looptender config move (looptender status prints the full command), read the copy, start the loop from it, then resume."
+)
+
+const configUnreadableNote = "Looptender's record of this loop's configuration cannot be read, so whether the file changed is not known and nothing it names was run. Resuming alone holds the loop again. To go on, move the configuration with looptender config move (looptender status prints the full command), read the copy, start the loop from it, then resume."
+
+const configGoneNote = "The configuration or a route file this loop uses is gone, so nothing was run. To go on, put your copy back, then resume. A copy that differs from the file on record counts as a change; looptender status then prints how to move it."
+
+const configClosedNote = "The configuration or a route file this loop uses is there but cannot be read, so nothing was run. To go on, make it readable or put your copy back, then resume. A copy that differs from the file on record counts as a change; looptender status then prints how to move it."
+
+const configMoveLinked = "%s is a link to another loop's configuration, %s (loop %s), so moving it would move that loop's. Remove the link and put this loop's own file back, then run this again"
+
+type recordedFile struct {
+	Role    string `json:"role"`
+	Path    string `json:"path"`
+	SHA256  string `json:"sha256"`
+	Planned string `json:"planned,omitempty"`
+}
+
+func (f recordedFile) holds(sum string) bool {
+	return sum == f.SHA256 || f.Planned != "" && sum == f.Planned
+}
+
+type configRecord struct {
+	Version  int            `json:"version"`
+	Loop     string         `json:"loop"`
+	StateDir string         `json:"stateDir"`
+	At       time.Time      `json:"at"`
+	Files    []recordedFile `json:"files"`
+	Folders  []string       `json:"folders"`
+	MovedTo  string         `json:"movedTo,omitempty"`
+
+	unreadable bool
+	gone       bool
+	closed     bool
+}
+
+var configRecordDir = func() (string, error) { return userdir.State("config-locations") }
+
+func configRecordPaths(path string) []string {
+	dir, err := configRecordDir()
+	if err != nil || path == "" {
+		return nil
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	names := []string{filepath.Clean(path)}
+	if real, err := canonicalFuturePath(path); err == nil {
+		for _, name := range []string{real, spelledOnDisk(real)} {
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	for i, name := range names {
+		sum := sha256.Sum256([]byte(name))
+		names[i] = filepath.Join(dir, hex.EncodeToString(sum[:])+".json")
+	}
+	return names
+}
+
+func spelledOnDisk(path string) string {
+	parent := filepath.Dir(path)
+	if parent == path {
+		return path
+	}
+	parent, name := spelledOnDisk(parent), filepath.Base(path)
+	info, err := snapshot.Lstat(path)
+	if err != nil {
+		return filepath.Join(parent, name)
+	}
+	dir, err := os.Open(parent)
+	if err != nil {
+		return filepath.Join(parent, name)
+	}
+	defer dir.Close()
+	names, _ := dir.Readdirnames(-1)
+	if slices.Contains(names, name) {
+		return filepath.Join(parent, name)
+	}
+	for _, other := range names {
+		if x, err := snapshot.Lstat(filepath.Join(parent, other)); err == nil && os.SameFile(x, info) {
+			return filepath.Join(parent, other)
+		}
+	}
+	return filepath.Join(parent, name)
+}
+
+func loadConfigRecord(path string) *configRecord {
+	var broken *configRecord
+	for _, file := range configRecordPaths(path) {
+		r, err := readConfigRecord(file)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err == nil {
+			return r
+		}
+		broken = &configRecord{unreadable: true, Files: []recordedFile{{Role: configFileRole, Path: path}}}
+	}
+	return broken
+}
+
+func (r *configRecord) note() string {
+	if r.unreadable {
+		return configUnreadableNote
+	}
+	if r.gone {
+		return configGoneNote
+	}
+	if r.closed {
+		return configClosedNote
+	}
+	return configChangedNote
+}
+
+const (
+	recordedDirUnloaded    = "The configuration cannot be loaded, so the loop's state folder on record is used: %s. Repair the file, or put your copy back, before moving it with looptender config move."
+	recordedDirRenamed     = "The configuration names another state folder, so the loop's state folder on record is used: %s. Put state_dir back before starting the loop from a moved copy, or it starts without what is saved here."
+	recordedRoutesUnloaded = "A route file of the configuration cannot be loaded. The state folder the configuration names is used: %s. Repair that file, or put your copy back."
+	recordedDirRegistered  = " The loop registry names another state folder for this configuration, and nothing is saved there: %s."
+	recordedDirUncertain   = "Looptender's record of this loop's configuration cannot be read, so whether the loop used another state folder before is not known. "
+)
+
+func (r *configRecord) state(path string, cfg *config.Config) (loop, dir string, fromFile bool) {
+	var sum string
+	if cfg != nil {
+		loop, dir, sum = cfg.Loop.Name, cfg.Loop.StateDir, cfg.SourceDigest()
+	} else {
+		loop, dir, sum, _ = config.MainFile(path)
+	}
+	if dir != "" && (r.unreadable || r.mainFileHolds(sum)) {
+		return loop, dir, true
+	}
+	return r.Loop, r.StateDir, false
+}
+
+func (r *configRecord) mainFileHolds(sum string) bool {
+	return !slices.ContainsFunc(r.Files, func(f recordedFile) bool { return f.Role == configFileRole && !f.holds(sum) })
+}
+
+func recordedStateConfig(path string, cfg *config.Config) (*config.Config, string) {
+	r := loadConfigRecord(path)
+	if r == nil {
+		return nil, ""
+	}
+	loop, dir, fromFile := r.state(path, cfg)
+	if r.unreadable {
+		if cfg != nil || !fromFile {
+			return nil, ""
+		}
+		return config.NotLoaded(path, loop, dir), recordedDirUncertain + fmt.Sprintf(recordedRoutesUnloaded, dir)
+	}
+	if cfg == nil {
+		if fromFile {
+			return config.NotLoaded(path, loop, dir), fmt.Sprintf(recordedRoutesUnloaded, dir)
+		}
+		return config.NotLoaded(path, loop, dir), fmt.Sprintf(recordedDirUnloaded, dir) + registeredElsewhere(path, dir)
+	}
+	if fromFile || samePath(dir, cfg.Loop.StateDir) {
+		return nil, ""
+	}
+	recorded := *cfg
+	recorded.Loop.StateDir = dir
+	if loop != "" {
+		recorded.Loop.Name = loop
+	}
+	return &recorded, fmt.Sprintf(recordedDirRenamed, dir) + registeredElsewhere(path, dir)
+}
+
+func registeredElsewhere(path, dir string) string {
+	reg, err := registryDirectory("")
+	if err != nil {
+		return ""
+	}
+	path, err = canonicalFuturePath(path)
+	if err != nil {
+		return ""
+	}
+	entries, err := registry.Load(reg)
+	if err != nil {
+		return ""
+	}
+	for _, entry := range entries.Entries {
+		if at, err := canonicalFuturePath(entry.ConfigPath); err == nil && at == path && !samePath(entry.StateDir, dir) {
+			return fmt.Sprintf(recordedDirRegistered, entry.StateDir)
+		}
+	}
+	return ""
+}
+
+func clientHoldConfig(entry registry.Entry) (*config.Config, bool) {
+	if cfg, ok := clientConfig(entry); ok {
+		return cfg, true
+	}
+	r := loadConfigRecord(entry.ConfigPath)
+	if r == nil || r.unreadable {
+		return nil, false
+	}
+	loop, recorded, _ := r.state(entry.ConfigPath, nil)
+	if dir, err := canonicalFuturePath(recorded); err != nil || dir != entry.StateDir || loop != entry.Loop {
+		return nil, false
+	}
+	return config.NotLoaded(entry.ConfigPath, entry.Loop, entry.StateDir), true
+}
+
+func refuseOtherStateFolder(e env, cfg *config.Config, command string) bool {
+	recorded, _ := recordedStateConfig(cfg.Path(), cfg)
+	if recorded == nil {
+		return false
+	}
+	e.errf("%s refused: the configuration names another state folder than the one on record (%s), and nothing was written to either. %s", command, recorded.Loop.StateDir, configChangedNote)
+	return true
+}
+
+func (r *configRecord) save(path string) error {
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	files := configRecordPaths(path)
+	if len(files) == 0 {
+		return errors.New("no user state directory")
+	}
+	for _, file := range files {
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			return err
+		}
+		if err := snapshot.WriteFileAtomic(file, raw, 0o600, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func readConfigRecord(file string) (*configRecord, error) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	var r configRecord
+	if json.Unmarshal(raw, &r) != nil || r.Version != 1 || !filepath.IsAbs(r.StateDir) || len(r.Files) == 0 {
+		return nil, errors.New("not a record of a configuration")
+	}
+	return &r, nil
+}
+
+func (r *configRecord) linkedElsewhere(path string) error {
+	if r == nil || r.unreadable {
+		return nil
+	}
+	real, err := canonicalFuturePath(path)
+	if err != nil {
+		return err
+	}
+	for _, file := range configRecordPaths(path) {
+		if other, err := readConfigRecord(file); err == nil && (other.Loop != r.Loop || !samePath(other.StateDir, r.StateDir)) {
+			return fmt.Errorf(configMoveLinked, path, real, other.Loop)
+		}
+	}
+	dir, err := registryDirectory("")
+	if err != nil {
+		return nil
+	}
+	entries, err := registry.Load(dir)
+	if err != nil {
+		return nil
+	}
+	at := 0
+	var owner *registry.Entry
+	for i, entry := range entries.Entries {
+		if resolved, err := canonicalFuturePath(entry.ConfigPath); err != nil || resolved != real {
+			continue
+		}
+		at++
+		if entry.ConfigPath == real {
+			owner = &entries.Entries[i]
+		}
+	}
+	if owner != nil && (at > 1 || owner.Loop != r.Loop) {
+		return fmt.Errorf(configMoveLinked, path, real, owner.Loop)
+	}
+	return nil
+}
+
+func (r *configRecord) noteMove(from, to string) error {
+	if r == nil || r.unreadable {
+		return nil
+	}
+	for _, file := range configRecordPaths(from) {
+		noted, err := readConfigRecord(file)
+		if err != nil || noted.Loop != r.Loop || noted.StateDir != r.StateDir {
+			continue
+		}
+		noted.MovedTo = to
+		raw, err := json.Marshal(noted)
+		if err != nil {
+			return err
+		}
+		if err := snapshot.WriteFileAtomic(file, raw, 0o600, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *configRecord) used(cfg *config.Config) []recordedFile {
+	if r == nil {
+		return nil
+	}
+	current := map[string]string{configFileRole: cfg.Path(), fallbacksFileRole: cfg.Loop.Fallbacks}
+	if cfg.Loop.FollowsStandard() {
+		current[routesFileRole], _ = config.StandardRoutesPath()
+	}
+	var out []recordedFile
+	for _, f := range r.Files {
+		if p := current[f.Role]; f.Role == configFileRole || p != "" && sameFolder(p, f.Path) {
+			f.Path = p
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func (r *configRecord) addFolders(f *serviceFolders) {
+	if r == nil {
+		return
+	}
+	for _, folder := range r.Folders {
+		f.add(folder, "a folder the loop's agent may write")
+	}
+}
+
+func configChanged(cfg *config.Config) (*configRecord, bool) {
+	r := loadConfigRecord(cfg.Path())
+	return r, r != nil && (r.unreadable || !cfg.IsLoaded()) || slices.ContainsFunc(r.used(cfg), func(f recordedFile) bool {
+		sum, ok := cfg.SourceSum(f.Path)
+		return ok && !f.holds(sum)
+	})
+}
+
+func configFileChanged(path string) (*configRecord, bool) {
+	r := loadConfigRecord(path)
+	if r == nil {
+		return nil, false
+	}
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) && !r.unreadable {
+		r.gone = true
+		return r, r.MovedTo == ""
+	}
+	return r, r.unreadable || slices.ContainsFunc(r.Files, func(f recordedFile) bool {
+		if f.Role == configFileRole {
+			f.Path = path
+		}
+		raw, err := os.ReadFile(f.Path)
+		if errors.Is(err, os.ErrNotExist) {
+			r.gone = true
+			return true
+		}
+		if err != nil && closedFile(f.Path) {
+			r.closed = !r.unreadable
+			return true
+		}
+		sum := sha256.Sum256(raw)
+		return err == nil && !f.holds(hex.EncodeToString(sum[:]))
+	})
+}
+
+func closedFile(path string) bool {
+	if _, err := os.Lstat(path); err != nil {
+		return errors.Is(err, os.ErrPermission)
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return true
+	}
+	f, err := os.Open(path)
+	if err == nil {
+		f.Close()
+	}
+	return errors.Is(err, os.ErrPermission)
+}
+
+func planRecordedConfigEdit(cfg *config.Config, after string) error {
+	r, changed := configChanged(cfg)
+	if changed {
+		return errors.New("the configuration changed since it was recorded")
+	}
+	return r.updateConfigFile(cfg, func(f *recordedFile) { f.SHA256, f.Planned = cfg.SourceDigest(), after })
+}
+
+func settleRecordedConfigEdit(cfg *config.Config) error {
+	r, changed := configChanged(cfg)
+	if changed {
+		return errors.New("the configuration changed since it was recorded")
+	}
+	return r.updateConfigFile(cfg, func(f *recordedFile) { f.SHA256, f.Planned = cfg.SourceDigest(), "" })
+}
+
+func (r *configRecord) updateConfigFile(cfg *config.Config, set func(*recordedFile)) error {
+	if r == nil {
+		return nil
+	}
+	i := slices.IndexFunc(r.Files, func(f recordedFile) bool { return f.Role == configFileRole })
+	if i < 0 {
+		return nil
+	}
+	set(&r.Files[i])
+	return r.save(cfg.Path())
+}
+
+func recordConfigLocation(e env, cfg *config.Config) {
+	r, changed := configChanged(cfg)
+	if changed {
+		return
+	}
+	next := configRecord{Version: 1, Loop: cfg.Loop.Name, StateDir: cfg.Loop.StateDir, At: time.Now().UTC()}
+	if r != nil {
+		next = *r
+	}
+	stale := r != nil && (r.Loop != cfg.Loop.Name || !samePath(r.StateDir, cfg.Loop.StateDir))
+	if stale {
+		next.Loop, next.StateDir = cfg.Loop.Name, cfg.Loop.StateDir
+	}
+	for _, f := range locateConfig(cfg).writable {
+		if slices.ContainsFunc(r.used(cfg), func(x recordedFile) bool { return x.Role == f.Role }) {
+			continue
+		}
+		if sum, ok := cfg.SourceSum(f.Path); ok {
+			f.SHA256, stale = sum, true
+			next.Files = append(slices.DeleteFunc(slices.Clone(next.Files), func(x recordedFile) bool { return x.Role == f.Role }), f)
+		}
+	}
+	if !stale {
+		return
+	}
+	folders, _ := sandboxedFolders(cfg)
+	for _, f := range folders.folders {
+		if !slices.Contains(next.Folders, f.path) {
+			next.Folders = append(next.Folders, f.path)
+		}
+	}
+	if err := next.save(cfg.Path()); err != nil {
+		e.errf("warning: where this configuration is could not be recorded, so a later change to it would not be noticed: %v", err)
+	}
+}
+
+func holdChangedConfig(e env, r *configRecord, loop, stateDir string, lease *ownerLease) int {
+	if stateDir == "" {
+		e.errf("%s", r.note())
+		return exitSkipped
+	}
+	if _, archived := archivedNow(stateDir); archived {
+		return exitOK
+	}
+	if err := checkOwnership(stateDir, lease); err != nil {
+		return ownershipError(e, err)
+	}
+	held := false
+	if _, err := control.Update(stateDir, func(f *control.File) {
+		if held = !f.AwaitingUser; held {
+			f.AwaitingUser, f.Note, f.AwaitingOrigin = true, r.note(), nil
+		}
+	}); err != nil {
+		e.errf("the configuration changed in a folder this loop's agent may write; nothing was run, and the hold could not be saved: %v", err)
+		return exitFailed
+	}
+	if held {
+		e.errf("%s", r.note())
+		_ = state.Append(stateDir, state.Event{Loop: loop, Event: "control", Action: "await-user", Reason: configChangedReason})
+		self := &config.Config{Loop: config.Loop{Name: loop, StateDir: stateDir}}
+		awayForward(e.ctx, self, report.Event{Type: "await_user", Loop: loop, Text: r.note(), At: time.Now().UTC(), Data: map[string]any{"hold": configChangedReason}})
+	}
+	return exitSkipped
+}
+
+func guardChangedConfig(e env, cfg *config.Config, dryRun bool, lease *ownerLease) (int, bool) {
+	r, changed := configChanged(cfg)
+	switch {
+	case changed && dryRun:
+		e.errf("%s", r.note())
+		return exitSkipped, true
+	case changed:
+		loop, dir, _ := r.state(cfg.Path(), cfg)
+		return holdChangedConfig(e, r, loop, dir, lease), true
+	case !dryRun:
+		recordConfigLocation(e, cfg)
+	}
+	return exitOK, false
+}
+
+func refuseChangedConfig(e env, cfg *config.Config, command string) bool {
+	r, changed := configChanged(cfg)
+	if changed {
+		e.errf("%s refused: %s", command, r.note())
+	}
+	return changed
+}
+
+func holdUnloadedConfig(e env, path string, dryRun bool) (int, bool) {
+	r, changed := configFileChanged(path)
+	if !changed {
+		return 0, false
+	}
+	if dryRun {
+		e.errf("%s", r.note())
+		return exitSkipped, true
+	}
+	loop, dir, _ := r.state(path, nil)
+	if _, err := os.Stat(dir); dir != "" && errors.Is(err, os.ErrNotExist) {
+		return 0, false
+	}
+	return holdChangedConfig(e, r, loop, dir, nil), true
+}

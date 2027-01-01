@@ -333,6 +333,7 @@ type antigravityView struct {
 	hasHold  bool
 	out      antigravityOutcome
 	hasOut   bool
+	reset    bool
 }
 
 func (a *Antigravity) view() (antigravityView, error) {
@@ -424,7 +425,16 @@ func (a *Antigravity) readView(sending bool, settled string) (antigravityView, e
 			return v, errAntigravityRecords
 		}
 	}
-	if v.hasHold {
+	resetTurn, err := a.dir.antigravityResetTurn()
+	if err != nil {
+		return v, errAntigravityRecords
+	}
+	v.reset = resetTurn == v.turn
+	if v.reset {
+		if _, err := os.Lstat(a.dir.path(antigravitySessionName)); !errors.Is(err, os.ErrNotExist) {
+			return v, errAntigravityResetIncomplete
+		}
+	} else if v.hasHold {
 		if err := a.dir.rememberAntigravitySession(v.hold.SessionID); err != nil {
 			return v, err
 		}
@@ -768,6 +778,11 @@ func (a *Antigravity) AdoptInteraction(ctx context.Context) error {
 }
 
 func (a *Antigravity) TellsTurnEnd() bool { return true }
+
+func (a *Antigravity) ConversationKey() (string, bool) {
+	session, err := a.dir.antigravitySession()
+	return session, err == nil
+}
 
 func (a *Antigravity) setTurnEndedAt(at time.Time) {
 	if at.IsZero() {

@@ -46,6 +46,7 @@ type GrokACPGate struct {
 	inner       *AntigravityACPGate
 	want        GrokACPSettings
 	method      string
+	several     bool
 	auth        string
 	setupFrames int
 	rateLimited bool
@@ -60,6 +61,7 @@ func NewGrokACPGate(saved string, want GrokACPSettings) (*GrokACPGate, error) {
 	if want.Model != "" && !acpIdentifier(want.Model) {
 		return nil, errors.New("acp: invalid model setting")
 	}
+	inner.questions = true
 	return &GrokACPGate{inner: inner, want: want}, nil
 }
 
@@ -173,19 +175,20 @@ func (g *GrokACPGate) readAuthMethods(fields map[string]json.RawMessage) error {
 	if json.Unmarshal(raw, &methods) != nil || len(methods) > grokACPAuthMethodLimit {
 		return g.fail()
 	}
-	switch len(methods) {
+	ids := make([]string, len(methods))
+	for i, method := range methods {
+		m, err := cursorObject(method)
+		if err != nil || !acpString(m, "id", &ids[i]) || !acpIdentifier(ids[i]) {
+			return g.fail()
+		}
+	}
+	switch len(ids) {
 	case 0:
-		return nil
 	case 1:
+		g.method = ids[0]
 	default:
-		return g.fail()
+		g.several = true
 	}
-	m, err := cursorObject(methods[0])
-	var id string
-	if err != nil || !acpString(m, "id", &id) || !acpIdentifier(id) {
-		return g.fail()
-	}
-	g.method = id
 	return nil
 }
 
@@ -219,6 +222,9 @@ func (g *GrokACPGate) receiveOpenError(fields map[string]json.RawMessage) error 
 	}
 	var code int
 	if json.Unmarshal(body["code"], &code) != nil || code != acpAuthRequiredCode {
+		return g.fail()
+	}
+	if g.several {
 		return g.fail()
 	}
 	if g.auth != "" || g.method == "" || !g.want.Authenticate {
@@ -334,11 +340,13 @@ func ExchangeGrokACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, 
 			return fail("protocol")
 		}
 		if len(outgoing) > 0 {
-			if !g.inner.out.NeedsUser {
-				return fail("protocol")
-			}
-			if stage := save(AntigravityACPCheckpoint{SessionID: g.inner.out.SessionID, NeedsUser: true}); stage != "" {
-				return fail(stage)
+			if !g.inner.takeCustomReply() {
+				if !g.inner.out.NeedsUser {
+					return fail("protocol")
+				}
+				if stage := save(AntigravityACPCheckpoint{SessionID: g.inner.out.SessionID, NeedsUser: true}); stage != "" {
+					return fail(stage)
+				}
 			}
 			for _, reply := range outgoing {
 				if stage := write(reply); stage != "" {

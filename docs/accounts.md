@@ -1136,9 +1136,44 @@ Sign-in through looptender (`accounts connect` and the panel's Connect) follows
 the launcher the same way and runs only a signature-verified private copy; see
 below.
 
+### Following the standalone Codex
+
+**From v0.7.0, fixture-tested only.** The standalone Codex installs each version in
+its own folder (for example
+`~/.codex/packages/standalone/releases/0.177.4-aarch64-apple-darwin/bin/codex`),
+points `~/.codex/packages/standalone/current` at the newest one, with
+`~/.local/bin/codex` going through it, and removes older folders. looptender
+follows it the way it follows Claude Code:
+
+- A selection that names the launcher itself (a symbolic link named `codex`, in a
+  directory not reached through a link, that goes to
+  `…/.codex/packages/standalone/current/bin/codex`) is resolved at each check,
+  review and read. `accounts add` and `accounts update`
+  keep such a launcher as given.
+- A selection that names a release, `…/packages/standalone/releases/<version>/bin/codex`,
+  follows `current` from the same `standalone` directory, but only once the recorded
+  program no longer exists and only to a release in the same `releases` directory. A
+  release that is still installed stays pinned. Nothing is rewritten: the selection
+  keeps its recorded path, and so its binding.
+- Any other path is used as recorded. Other links, such as those of npm or
+  Homebrew or one straight to a release, are resolved when the account is added.
+- With a custom `CODEX_HOME`, the launcher is not kept: the release it names is
+  recorded, and is followed as above once it is gone.
+- If a recorded launcher later goes somewhere else, the account says its program is
+  missing. Select the current program with `looptender accounts update`.
+
+An update counts as a changed program, as for Claude Code. looptender does not check
+Codex's signature: sign-in checks and quota reads run the release as installed.
+
+In Studio, a Codex row whose program is missing offers **Use current Codex…** when a
+standalone launcher is on the search path or in `~/.local/bin`. It makes the same
+change as **Use current Claude Code…**, without the signature and version
+conditions. The review names the program it will use, and confirm uses that one.
+Without such a launcher, the row says to use `looptender accounts update --cli`.
+
 
 Context binding includes provider, canonical executable (or the Claude Code
-launcher, below) and working directory,
+or Codex launcher, above) and working directory,
 selection mode/account directory, home/config locations and the environment
 variables that can select the selected provider's login. Values are
 fingerprinted with a per-catalog keyed digest, never copied into storage.
@@ -1325,17 +1360,22 @@ catalog ID of the account that was refused, when the refused route stated one,
 and the time of the restriction it belongs to. An entry whose time does not
 match the recorded restriction is ignored, so a restriction that an earlier
 release recorded never takes an older account. Clearing the restriction removes
-its entry.
+its entry. `several` marks that another account, or a route that states none,
+was refused while the restriction stood. A person may replace the restriction
+with a hold on the one refused account, with
+[`looptender accounts narrow-restriction`](operations.md#holding-only-the-refused-account)
+or in Studio;
+the hold is saved before the restriction is removed.
 
 The same file keeps holds on single accounts, for refusals about
 [one account's plan or billing](operations.md#a-plan-or-billing-refusal-holds-one-account):
 the account's catalog ID, its provider, when the refusal was first seen, the
 loop name, the same sanitized evidence fields, and whether a signal or a person
 set the hold. It holds no name, prompt, message text, secret or path. An
-unreadable file holds every loop. Only a person from an ordinary terminal
-outside BB and supervised sessions may clear a hold, with
-`looptender accounts clear-hold --account <id>`; `looptender status` prints the
-ID.
+unreadable file holds every loop. Only a person may clear a hold: with
+**Clear…** on Studio's Accounts page, or from an ordinary terminal outside BB
+and supervised sessions with `looptender accounts clear-hold --account <id>`;
+`looptender status` prints the ID.
 
 Optional --directory selects another private location outside a Git checkout.
 Reads create nothing. Writers serialize with a nonwaiting lock and flush an
@@ -1494,7 +1534,8 @@ selected directory cannot be detected as an identity change by this mechanism.
 initiated native control exchange. It runs only Anthropic's own signed Claude
 Code, on macOS. The selected program is first resolved through the Claude Code
 launcher where one applies (see [following the Claude Code launcher](#following-the-claude-code-launcher)).
-The resolved file is opened nonblocking without following a final symlink,
+Looptender supports both the Claude Code app bundle and older single-file builds.
+For a single-file build, the resolved file is opened nonblocking without following a final symlink,
 checked to be a regular file, hashed (SHA-256) through that open handle, and copied
 through it into a private directory named by that hash (mode 0700, the copy 0500),
 inside a per-user directory that must be a real directory owned by the user with mode
@@ -1570,12 +1611,13 @@ Claude's experimental reply conceals whether quota came from a provider request,
 a cache or seeded evidence, and strips provider observation time and some error
 provenance. Successful output therefore has source `claude:get_usage`,
 `retrievedAt` and freshness `provider_unknown`, **never `observedAt` or fresh**.
-A new retrieval does not establish new provider evidence. Five-hour, seven-day,
-seven-day OAuth-app, seven-day Opus and seven-day Sonnet scopes retain their own
-explicit percentages and reset times. Missing values are not zero; unsupported
-scopes/extra-usage units make a recognized reading partial. Session tokens,
-costs, subscription/identity data, behavior output and raw display names are
-discarded. Existing dated Claude route observations remain separate.
+A new retrieval does not establish new provider evidence. Looptender shows the five-hour and weekly windows when reported, including
+the OAuth apps week and each model’s own week. A missing window has no reading.
+A full OAuth apps week may block the login. A model’s own week applies only to
+that model when deciding whether to move before a limit. An unreadable limit or
+conflicting readings for one window make the reading incomplete. Unrelated fields
+do not. Looptender keeps the model name, percentage and reset time for a model
+window and discards spending, breakdowns and subscription details. Existing dated Claude route observations remain separate.
 No live authenticated read is established by the offline fixture evidence.
 
 Claude evidence uses a separate private `claude-subscription-quota.json`, schema
@@ -2096,7 +2138,9 @@ One reason names the program, because a review cannot fix it:
   ahead of any review). A Claude Code selection in the standard installed layout
   follows the launcher instead (see [following the Claude Code launcher](#following-the-claude-code-launcher)),
   so this appears only when no launcher names a build; the fix is an explicit
-  `looptender accounts update` that selects the launcher.
+  `looptender accounts update` that selects the launcher. A Codex selection
+  [follows the standalone Codex](#following-the-standalone-codex) in the same way;
+  the reason also appears when its launcher no longer goes there.
 
 `looptender accounts list` run from an agent session (Claude Code, BB or another
 harness) sees that session's own `CLAUDE_` and other variables, which are part of the

@@ -1,0 +1,1 @@
+- An approved lane cleanup keeps a worktree when the lanes working in it are not the ones the request lists.

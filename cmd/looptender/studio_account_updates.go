@@ -129,7 +129,8 @@ func studioReadingStale(observedAt *time.Time, updates studioAccountUpdates, now
 	return !studioUpdatesRefresh(updates.State) || now.Sub(*observedAt) > studioReadingStaleAfter
 }
 
-func studioAccountUpdatesFor(a accountuse.AccountUse, updating map[string]dockAccountUpdating, canReauth map[string]bool, launcher dockClaudeLauncher) studioAccountUpdates {
+func studioAccountUpdatesFor(a accountuse.AccountUse, updating map[string]dockAccountUpdating, canReauth map[string]bool, launchers map[string]dockLauncher) studioAccountUpdates {
+	launcher := launchers[a.Provider]
 	handles := []string{a.Handle}
 	for _, e := range a.Entries {
 		if e.Handle != a.Handle {
@@ -159,7 +160,7 @@ func studioAccountUpdatesFor(a accountuse.AccountUse, updating map[string]dockAc
 func studioFixFor(state, reason string, status accounts.Status, fc studioFixContext) (string, string) {
 	switch {
 	case reason == "program_missing":
-		if fc.provider != "claude-code" {
+		if product, _ := studioLauncherName(fc.provider); product == "" {
 			return "", "Select the provider's current program with looptender accounts update --cli."
 		}
 		if fc.launcherSupported {
@@ -173,6 +174,9 @@ func studioFixFor(state, reason string, status accounts.Status, fc studioFixCont
 		}
 		if fc.launcherVersion != "" {
 			return "", "The installed Claude Code (" + fc.launcherVersion + ") is older than the usage reader supports. Update Claude Code, then use the fix here."
+		}
+		if fc.provider == "codex" {
+			return "", "Select the provider's current program with looptender accounts update --cli."
 		}
 		return "", "No Claude Code launcher was found on PATH or at ~/.local/bin/claude. Install or update Claude Code, then use the fix here."
 	case reason == usageDefaultNoGrok:

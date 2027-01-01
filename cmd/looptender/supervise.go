@@ -204,7 +204,7 @@ func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	return supervise.Options{Version: version, DryRun: dryRun, Reporter: reporter(e, cfg), Routine: suppliedRoutine(e.ctx),
 		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), NetworkSeenBack: networkSeenBackOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
 		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
-		ProviderRestrictionsDir: providerRestrictionsDir()}
+		ProviderRestrictionsDir: providerRestrictionsDir(), Notes: configLocationNotes(cfg)}
 }
 
 var processExecutableImage = state.CaptureExecutableImage()
@@ -217,6 +217,9 @@ func checkExecutable() string {
 }
 
 func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, leases ...*ownerLease) int {
+	if code, stop := guardChangedConfig(e, cfg, dryRun, firstLease(leases)); stop {
+		return code
+	}
 	if !dryRun {
 		at := now
 		if at.IsZero() {
@@ -332,6 +335,9 @@ func daemonOwned(e env, cfg *config.Config, cfgPath string, dryRun, takeOver boo
 		if err := checkDaemonWritable(cfg); err != nil {
 			return unwritableRefused(e, cfg.Loop.StateDir, cfg.Loop.Name, refusing, err)
 		}
+		if err := checkConfigLocation(e, cfg, refusing); err != nil {
+			return configLocationRefused(e, cfg, refusing, err)
+		}
 	}
 	defer markSupervised(cfg.Loop.StateDir)()
 	lease, err := bindDaemonOwner(cfg.Loop.StateDir, takeOver)
@@ -407,7 +413,17 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 	var networkSeenBack time.Time
 	for {
 		loaded := false
-		if fresh, err := config.Load(cfgPath); err != nil {
+		var record *configRecord
+		changed := false
+		fresh, err := config.Load(cfgPath)
+		if err != nil {
+			record, changed = configFileChanged(cfgPath)
+		} else {
+			record, changed = configChanged(fresh)
+		}
+		if changed {
+			monitor.Update("checking", nil)
+		} else if err != nil {
 			e.errf("config reload failed; retaining timing and diagnostics, provider work requires verified sources: %v", err)
 		} else if fresh.Loop.StateDir != cfg.Loop.StateDir {
 			e.errf("config reload changes state_dir; restart the daemon to apply it; retaining timing and diagnostics, skipping provider work")
@@ -433,7 +449,22 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 		networkSeenBack = time.Time{}
 		stop := stopRequested(cfg.Loop.StateDir)
 		var code int
-		if stop && sig != stopDone && !dryRun && cfg.SourcesUnavailable() {
+		if changed && dryRun {
+			e.errf("%s", record.note())
+			code = exitSkipped
+		} else if changed {
+			loop, dir, _ := record.state(cfgPath, fresh)
+			held := lease
+			if dir == "" {
+				loop, dir = cfg.Loop.Name, cfg.Loop.StateDir
+			} else if !samePath(dir, cfg.Loop.StateDir) {
+				held = nil
+			}
+			code = holdChangedConfig(pass, record, loop, dir, held)
+			if _, own := configChanged(cfg); stop && sig != stopDone && !own {
+				code = stopFromLastConfig(pass, cfg, lease, true)
+			}
+		} else if stop && sig != stopDone && !dryRun && cfg.SourcesUnavailable() {
 			code = stopFromLastConfig(pass, cfg, lease)
 		} else {
 			code = tickOnce(pass, cfg, time.Time{}, dryRun, false, lease)
@@ -451,6 +482,13 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 			e.errf("loop %s is archived (since %s); this daemon checks nothing more and exits. `looptender unarchive -c %s` lists it normally again and resumes nothing.", cfg.Loop.Name, a.At.UTC().Format(time.RFC3339), shellQuote(cfgPath))
 			_ = state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "daemon", Reason: "archived"})
 			return exitOK
+		}
+		if changed {
+			monitor.Update("waiting", nil)
+			if !sleepContext(e.ctx, cfg.Loop.Daemon.ControlPoll.Duration) {
+				return exitOK
+			}
+			continue
 		}
 		var reportDeferred bool
 		configUnavailableSince, reportDeferred = updateDaemonConfigurationDeferred(pass, cfg, loaded, dryRun, lease, configUnavailableSince)
@@ -504,7 +542,7 @@ func waitForNext(ctx context.Context, cfg *config.Config, sig string, monitor *d
 func waitForNextCheck(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, leases ...*ownerLease) (bool, time.Time) {
 	return waitForNextSeeingNetwork(ctx, cfg, sig, monitor, func(ctx context.Context) bool {
 		return pollWake(ctx, cfg, leases...)
-	})
+	}, leases...)
 }
 
 func waitForNextWithPoll(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, poll func(context.Context) bool) bool {
@@ -512,7 +550,7 @@ func waitForNextWithPoll(ctx context.Context, cfg *config.Config, sig string, mo
 	return next
 }
 
-func waitForNextSeeingNetwork(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, poll func(context.Context) bool) (bool, time.Time) {
+func waitForNextSeeingNetwork(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, poll func(context.Context) bool, leases ...*ownerLease) (bool, time.Time) {
 	if waitSignature(cfg.Loop.StateDir) != sig {
 		monitor.Update("waiting", nil)
 		return ctx.Err() == nil, time.Time{}
@@ -542,6 +580,12 @@ func waitForNextSeeingNetwork(ctx context.Context, cfg *config.Config, sig strin
 					return ctx.Err() == nil, time.Now().UTC()
 				}
 			}
+			if plan.turn != nil && !now.Before(plan.nextTurn) {
+				plan.nextTurn = now.Add(plan.turn.Every)
+				if pollTurnEnd(ctx, cfg, plan.turn, leases...) {
+					return ctx.Err() == nil, time.Time{}
+				}
+			}
 			if poll(ctx) || waitSignature(cfg.Loop.StateDir) != sig {
 				return ctx.Err() == nil, time.Time{}
 			}
@@ -554,9 +598,10 @@ var networkRecheck = time.Minute
 var connectivity = supervise.Connectivity
 
 type waitPlan struct {
-	deadline, nextNetwork time.Time
-	networkEvery          time.Duration
-	online                func(context.Context) bool
+	deadline, nextNetwork, nextTurn time.Time
+	networkEvery                    time.Duration
+	online                          func(context.Context) bool
+	turn                            *supervise.TurnPoll
 }
 
 func planWait(cfg *config.Config, now time.Time) waitPlan {
@@ -567,6 +612,9 @@ func planWait(cfg *config.Config, now time.Time) waitPlan {
 	}
 	if r := st.LimitResetsAt; r.After(now) && r.Before(p.deadline) {
 		p.deadline = r
+	}
+	if p.turn = supervise.NewTurnPoll(cfg, st); p.turn != nil {
+		p.nextTurn = now.Add(p.turn.Every)
 	}
 	if !st.NetworkDownSince.IsZero() {
 		if online := connectivity(cfg); online != nil {
@@ -590,6 +638,18 @@ func networkBack(ctx context.Context, cfg *config.Config, online func(context.Co
 }
 
 func pollWake(ctx context.Context, cfg *config.Config, leases ...*ownerLease) bool {
+	return pollAsOwner(cfg, leases, func() bool {
+		ctx, cancel := context.WithTimeout(ctx, cfg.Loop.Daemon.ControlPoll.Duration)
+		defer cancel()
+		return supervise.PollWake(ctx, cfg, nil)
+	})
+}
+
+func pollTurnEnd(ctx context.Context, cfg *config.Config, turn *supervise.TurnPoll, leases ...*ownerLease) bool {
+	return pollAsOwner(cfg, leases, func() bool { return turn.Ended(ctx, cfg, nil) })
+}
+
+func pollAsOwner(cfg *config.Config, leases []*ownerLease, poll func() bool) bool {
 	l, err := lock.Acquire(cfg.Loop.StateDir)
 	if err != nil {
 		return false
@@ -601,9 +661,7 @@ func pollWake(ctx context.Context, cfg *config.Config, leases ...*ownerLease) bo
 	if checkTransferSources(cfg, false) != nil {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(ctx, cfg.Loop.Daemon.ControlPoll.Duration)
-	defer cancel()
-	return supervise.PollWake(ctx, cfg, nil)
+	return poll()
 }
 
 func waitSignature(stateDir string) string {
@@ -650,6 +708,7 @@ func archiveSignature(stateDir string) string {
 }
 
 type statusOut struct {
+	ConfigNotLoaded          bool                       `json:"configNotLoaded,omitempty"`
 	NetworkSeenDownAt        *time.Time                 `json:"networkSeenDownAt,omitempty"`
 	CoordinatorStart         *coordinatorStart          `json:"coordinatorStart,omitempty"`
 	Replies                  *replyStatus               `json:"replies,omitempty"`
@@ -665,6 +724,7 @@ type statusOut struct {
 	ModelStep                *modelStepView             `json:"modelStep,omitempty"`
 	ModelSwitch              *modelSwitchView           `json:"modelSwitch,omitempty"`
 	SharedWith               []string                   `json:"sharedWith,omitempty"`
+	ConfigLocation           []string                   `json:"configLocation,omitempty"`
 	AccountShare             *accountShareStatus        `json:"accountShare,omitempty"`
 	SessionClaim             string                     `json:"sessionClaim,omitempty"`
 	PromptSend               promptSendStatus           `json:"promptSend"`
@@ -685,6 +745,7 @@ type statusOut struct {
 	UsageMeasurement         usageMeasurement           `json:"usageMeasurement"`
 	Savings                  savingsStatus              `json:"savings"`
 	IdleSpacing              idleSpacingStatus          `json:"idleSpacing"`
+	EarlyChecks              *earlyChecksStatus         `json:"earlyChecks,omitempty"`
 	WakeCache                *wakeCacheStatus           `json:"wakeCache,omitempty"`
 	LaneUse                  *laneUseStatus             `json:"laneUse,omitempty"`
 	LaneModels               *laneModelsStatus          `json:"laneModels,omitempty"`
@@ -765,8 +826,10 @@ type statusOut struct {
 	ProviderRestriction      *providerRestrictionStatus `json:"providerRestriction,omitempty"`
 	AccountHold              *accountHoldStatus         `json:"accountHold,omitempty"`
 	AgentPending             *agentPendingOut           `json:"agentPending,omitempty"`
+	QuietLoop                *quietLoopOut              `json:"quietLoop,omitempty"`
 	GitProgress              *state.ProgressUnavailable `json:"gitProgress,omitempty"`
 	UnreadWorktrees          []unreadWorktreeOut        `json:"unreadWorktrees,omitempty"`
+	AgentReach               []agentReachProblem        `json:"agentReach,omitempty"`
 	DiskSpace                diskSpaceStatus            `json:"diskSpace"`
 	Host                     *hostStatus                `json:"host,omitempty"`
 	Admission                *state.Deferral            `json:"admission,omitempty"`
@@ -808,6 +871,7 @@ type childMoveStatus struct {
 	Pending  int       `json:"pending"`
 	Failed   int       `json:"failed"`
 	Skipped  int       `json:"skipped"`
+	Working  int       `json:"workingLeft,omitempty"`
 	Listed   bool      `json:"listed"`
 	Done     bool      `json:"done"`
 	Transfer bool      `json:"transfer,omitempty"`
@@ -957,6 +1021,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}()
 	ctl, st := out.Control, out.State
 	out.SharedWith = sharedLoopWarnings(cfg, findOtherLoops(cfg))
+	out.ConfigLocation = locateConfig(cfg).warnings()
 	out.SessionClaim = sessionClaimText(cfg, now)
 	if out.Host != nil {
 		if lim := cachedBBConcurrency(cfg, st.Target(), now); lim != nil {
@@ -969,6 +1034,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		out.AccountShare = statusAccountShare(cfg, st, now)
 	}
 	out.Device = deviceName()
+	out.ConfigNotLoaded = !cfg.IsLoaded()
 	if asJSON {
 		b, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Fprintln(e.stdout, string(b))
@@ -980,6 +1046,18 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	printDevice(w, "device:    %s\n", out.Device)
 	for _, s := range out.SharedWith {
 		fmt.Fprintf(w, "shared:    %s\n", s)
+	}
+	for _, s := range out.ConfigLocation {
+		fmt.Fprintf(w, "config:    warning: %s\n", s)
+	}
+	if out.ConfigNotLoaded {
+		fmt.Fprintf(w, "control:   %s\n", out.ControlState)
+		if ctl.Note != "" {
+			fmt.Fprintf(w, "note:      %s\n", ctl.Note)
+		}
+		fmt.Fprintf(w, "state dir: %s\n", out.StateDir)
+		fmt.Fprintln(w, "not shown: the routes, limits and other settings, because the configuration cannot be loaded")
+		return code
 	}
 	if out.SessionClaim != "" {
 		fmt.Fprintf(w, "session:   %s\n", out.SessionClaim)
@@ -1067,6 +1145,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printUsageLimit(w, out.UsageLimit, now)
 		printRouteAccount(w, out.RouteAccount, now)
 		printIdleSpacing(w, out.IdleSpacing, now)
+		printEarlyChecks(w, out.EarlyChecks)
 		printWakeCache(w, out.WakeCache)
 	}
 	fmt.Fprintf(w, "progress flag: %s\n", noProgressText(out.NoProgress, loopHeld(out.Control, out.controlUnreadable)))
@@ -1101,7 +1180,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		if pr.Unreadable {
 			fmt.Fprintf(w, "provider:  restriction record unreadable (%s)\n", pr.Error)
 		} else if pr.Active {
-			fmt.Fprintf(w, "provider:  %s restricted since %s%s (held for a person; clear with looptender accounts clear-restriction --provider %s)\n", pr.Provider, pr.RecordedAt.UTC().Format(time.RFC3339), pr.onAccount(), pr.Provider)
+			fmt.Fprintf(w, "provider:  %s restricted since %s%s (held for a person; clear with looptender accounts clear-restriction --provider %s%s)\n", pr.Provider, pr.RecordedAt.UTC().Format(time.RFC3339), pr.onAccount(), pr.Provider, pr.narrowHint())
 		}
 	}
 	printAccountHold(w, out.AccountHold)
@@ -1393,6 +1472,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		if p := out.AgentPending; p != nil {
 			fmt.Fprintf(w, "pending:   %s\n", p.line())
 		}
+		if q := out.QuietLoop; q != nil {
+			fmt.Fprintf(w, "no finished turn: %s\n", q.line())
+		}
 		if line := errorEvidenceLine(out.ErrorEvidence); c.ObservedState == string(decide.Error) && line != "" {
 			fmt.Fprintf(w, "error evidence: %s\n", line)
 		}
@@ -1509,6 +1591,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		}
 		for _, u := range out.UnreadWorktrees {
 			fmt.Fprintf(w, "git:       %s\n", u.line())
+		}
+		for _, p := range out.AgentReach {
+			fmt.Fprintf(w, "sandbox:   %s. %s.\n", p.Text, p.Fix)
 		}
 		fmt.Fprintf(w, "progress:  %s\n", when(st.LastProgressAt))
 		lastSent := st.LastSentAt
@@ -1722,6 +1807,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.ProviderRestriction = describeProviderRestriction(routeAgent)
 	out.AccountHold = describeAccountHold(routeAgent)
 	out.IdleSpacing = describeIdleSpacing(st, l.Progress, loadIdleRepeatRead(l.StateDir))
+	out.EarlyChecks = describeEarlyChecks(l.StateDir, l.Daemon.Interval.Duration)
 	wakeCache, wakeCacheErr := state.LoadWakeCache(l.StateDir)
 	out.WakeCache = describeWakeCache(wakeCache, wakeCacheErr, l.Progress)
 	out.LaneUse = laneUseOf(l)
@@ -1881,7 +1967,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		}
 	}
 	if m := st.ChildMove; m != nil && !m.Left {
-		out.ChildMove = &childMoveStatus{At: m.At, Moved: m.Moved, Pending: len(m.Remaining), Failed: m.Failed, Skipped: m.Skipped, Listed: m.Listed, Done: m.Done, Transfer: m.Transfer != ""}
+		out.ChildMove = &childMoveStatus{At: m.At, Moved: m.Moved, Pending: len(m.Remaining), Failed: m.Failed, Skipped: m.Skipped, Working: m.WorkingLeft, Listed: m.Listed, Done: m.Done, Transfer: m.Transfer != ""}
 	}
 	if !st.LastNewThreadAt.IsZero() {
 		next := st.LastNewThreadAt.Add(config.MinNewThreadInterval)
@@ -1924,8 +2010,10 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.ErrorEvidence = state.LoadErrorEvidence(l.StateDir, st.LastCheck.At)
 	}
 	out.AgentPending = agentPendingOf(l.StateDir, st.LastCheck)
+	out.QuietLoop = quietLoopOf(l.StateDir, loopHeld(ctl, out.controlUnreadable))
 	out.GitProgress = state.LoadProgressUnavailable(l.StateDir, st.CheckedAt)
 	out.UnreadWorktrees, _ = loadUnreadWorktrees(l.StateDir)
+	out.AgentReach = agentReachProblems(ctx, cfg)
 	out.DiskSpace = describeDiskSpace(l.StateDir)
 	h := readHost(context.Background())
 	out.Host = &h
@@ -2165,6 +2253,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	}
 	var completionReview *completionSnapshot
 	if cmd == "complete" && cfg.Loop.AssignmentCompletion {
+		if refuseChangedConfig(e, cfg, cmd) {
+			return exitFailed
+		}
 		var err error
 		completionReview, err = prepareCompletion(e, cfg)
 		if err != nil {
@@ -2414,6 +2505,17 @@ var retargetFind = func(ctx context.Context, cli string, p bb.Place, title strin
 	return bb.New(config.BB{CLI: cli}).FindByTitle(ctx, p, title)
 }
 
+func retargetUpdatesBB(cfg *config.Config, id string) bool {
+	agent := cfg.Loop.Agent
+	if c, ok := cfg.FallbackSet.Find(id); ok {
+		agent = c.Agent
+	}
+	if rec, err := state.LoadModelSwitch(cfg.Loop.StateDir); err == nil {
+		agent = supervise.SwitchedAgent(id, agent, rec, time.Now())
+	}
+	return agent.Adapter == "bb" && agent.BB != nil && (agent.BB.Model != "" || agent.BB.Reasoning != "")
+}
+
 func retarget(e env, cfg *config.Config, id, note string, discardPending bool) int {
 	if id != state.Primary {
 		c, ok := cfg.FallbackSet.Find(id)
@@ -2456,17 +2558,30 @@ func retarget(e env, cfg *config.Config, id, note string, discardPending bool) i
 		e.errf("--discard-pending-thread: this loop has no BB thread creation with an unknown outcome")
 		return exitUsage
 	}
+	record, changed := configChanged(cfg)
+	if changed && retargetUpdatesBB(cfg, id) {
+		e.errf("retarget refused: %s Applying the model or effort of route %s would update a BB thread from that file; the target is unchanged.", record.note(), id)
+		return exitFailed
+	}
 	if in := st.NewThreadIntent; in != nil {
 		cli := config.DefaultBBCLI
 		if c, ok := cfg.FallbackSet.Find(in.Candidate); ok && c.BB != nil {
 			cli = c.BB.CLI
 		}
-		ids, err := retargetFind(e.ctx, cli, bb.Place{Project: in.Project, Environment: in.Environment}, in.Title)
+		notAsked := changed && cli != config.DefaultBBCLI
+		var ids []string
+		err := errors.New("BB was not asked")
+		if !notAsked {
+			ids, err = retargetFind(e.ctx, cli, bb.Place{Project: in.Project, Environment: in.Environment}, in.Title)
+		}
 		const first = "Find it in BB and stop or archive it first: once discarded, keepgoing no longer knows about it, and a later handoff can start another conversation on the same task."
 		switch {
 		case err == nil && len(ids) == 1:
 		case !discardPending && err == nil && len(ids) == 0:
 			e.errf("no BB thread titled %q is listed, which does not prove none was created for the handoff: it may have been renamed or archived. No retarget performed. %s Then repeat with --discard-pending-thread.", in.Title, first)
+			return exitFailed
+		case !discardPending && notAsked:
+			e.errf("retarget refused: %s A BB thread titled %q may have been created for a handoff, and BB was not asked. If you want to go on without moving: %s Then repeat with --discard-pending-thread.", record.note(), in.Title, first)
 			return exitFailed
 		case !discardPending:
 			e.errf("a BB thread titled %q may have been created for a handoff, and BB could not say whether exactly one exists; no retarget performed. Check BB and try again. If it cannot be settled that way: %s Then repeat with --discard-pending-thread.", in.Title, first)
@@ -2480,6 +2595,9 @@ func retarget(e env, cfg *config.Config, id, note string, discardPending bool) i
 			st.NewThreads[in.Candidate] = state.CreatedThread{Thread: ids[0], Title: in.Title, CreatedAt: time.Now().UTC(), From: in.From, Continues: in.Continues}
 			fmt.Fprintf(e.stdout, "%s: found the BB thread created earlier for %s; it is now on record\n", cfg.Loop.Name, in.Candidate)
 		default:
+			if notAsked {
+				fmt.Fprintf(e.stdout, "%s: BB was not asked whether that thread exists, because the configuration changed or its record cannot be read\n", cfg.Loop.Name)
+			}
 			fmt.Fprintf(e.stdout, "%s: the pending creation of a BB thread titled %q is discarded and stays counted. keepgoing no longer knows about that thread: if it exists and was not stopped or archived, a later handoff can start another conversation on the same task\n", cfg.Loop.Name, in.Title)
 		}
 		st.NewThreadIntent = nil
@@ -2663,6 +2781,9 @@ func printChildMove(w io.Writer, m childMoveStatus) {
 	}
 	if m.Skipped > 0 {
 		fmt.Fprintf(w, "; %d left where they were (archived, gone, or beyond the %d moved per %s)", m.Skipped, state.MaxMovedChildren, what)
+	}
+	if m.Working > 0 {
+		fmt.Fprintf(w, "; %d of those left were still working", m.Working)
 	}
 	fmt.Fprintln(w, ". Only their parent changed; none was messaged, retried or stopped")
 }

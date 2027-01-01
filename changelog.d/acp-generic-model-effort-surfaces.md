@@ -1,0 +1,1 @@
+- An ACP route that sets `acp.model` or `acp.effort` now states them like any other route: `status` and `routes` show them, and `model_policy` and the effort ceiling compare them. `looptender init --agent acp --model <value>` writes `acp.model` instead of refusing the flag. Fixture-tested only.

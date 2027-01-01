@@ -34,6 +34,8 @@ type antigravityFacts struct {
 	endedAt               time.Time
 	quotaExceeded         bool
 	quotaResetsAt         time.Time
+	authRequired          bool
+	sessionNotFound       bool
 }
 
 func (d Dir) saveAntigravityFacts(f antigravityFacts) error {
@@ -59,7 +61,9 @@ func (d Dir) saveAntigravityFacts(f antigravityFacts) error {
 		EndedAtMs     int64  `json:"endedAtMs"`
 		QuotaExceeded bool   `json:"quotaExceeded"`
 		ResetsAtMs    int64  `json:"resetsAtMs"`
-	}{1, f.turn, f.model, f.refused, f.modelBlocked, f.promptError, f.errorCode, f.endedAt.UnixMilli(), f.quotaExceeded, resets})
+		AuthRequired  bool   `json:"authRequired,omitempty"`
+		NotFound      bool   `json:"sessionNotFound,omitempty"`
+	}{1, f.turn, f.model, f.refused, f.modelBlocked, f.promptError, f.errorCode, f.endedAt.UnixMilli(), f.quotaExceeded, resets, f.authRequired, f.sessionNotFound && !f.authRequired})
 	if err != nil {
 		return err
 	}
@@ -89,7 +93,11 @@ func acpInt(fields map[string]json.RawMessage, key string, v *int64) bool {
 }
 
 func (d Dir) antigravityFacts(turn string) (antigravityFacts, bool) {
-	fields, err := d.readAntigravityObject(antigravityFactsName, 10)
+	fields, err := d.readAntigravityObject(antigravityFactsName, 11)
+	auth := err == nil && fields != nil
+	if err != nil {
+		fields, err = d.readAntigravityObject(antigravityFactsName, 10)
+	}
 	quota := err == nil
 	if err != nil {
 		fields, err = d.readAntigravityObject(antigravityFactsName, 8)
@@ -98,6 +106,13 @@ func (d Dir) antigravityFacts(turn string) (antigravityFacts, bool) {
 		return antigravityFacts{}, false
 	}
 	var f antigravityFacts
+	if _, lost := fields["sessionNotFound"]; auth && lost {
+		if !acpFlag(fields, "sessionNotFound", &f.sessionNotFound) || !f.sessionNotFound {
+			return antigravityFacts{}, false
+		}
+	} else if auth && (!acpFlag(fields, "authRequired", &f.authRequired) || !f.authRequired) {
+		return antigravityFacts{}, false
+	}
 	var code, ended, resets int64
 	if quota && (!acpFlag(fields, "quotaExceeded", &f.quotaExceeded) || !acpInt(fields, "resetsAtMs", &resets) || resets < 0) {
 		return antigravityFacts{}, false
@@ -194,6 +209,13 @@ func (a *Antigravity) classifyFailed(ctx context.Context, v antigravityView, fai
 		return failed
 	case facts.modelBlocked:
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "antigravity_acp", Code: "model_not_allowed", ExitCode: exit})
+		return failed
+	case facts.sessionNotFound:
+		failed.SessionLost = !v.reset
+		failed.Evidence = evidence.Clean(evidence.Detail{Source: "antigravity_acp", Code: "not_found_error", ExitCode: exit})
+		return failed
+	case facts.authRequired:
+		failed.Evidence = evidence.Clean(evidence.Detail{Source: "antigravity_acp", Code: "unauthenticated", ExitCode: exit})
 		return failed
 	case !facts.promptError:
 		return failed

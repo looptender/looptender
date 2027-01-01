@@ -457,7 +457,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                             if result.outcome == "done" {
                                 notice = Contract.text(result.text)
                             } else {
-                                tell(result.outcome == "uncertain" ? "looptender could not confirm the change" : "Nothing was changed", Contract.text(result.text))
+                                tell(Contract.unfinishedTitle(result), Contract.text(result.text))
                             }
                             refresh()
                         }

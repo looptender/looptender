@@ -98,6 +98,7 @@ func (t *tick) buildTimingInput(obs decide.Observation, gate decide.Control, bou
 	if u := t.candidateUsage(state.Primary, t.loop.PrimaryCandidate(), nil); u != nil && (in.Usage == nil || u.At.After(in.Usage.At)) {
 		in.Usage = u
 	}
+	in.Resting = t.restingSteps()
 	in.Held = !gate.Enabled || gate.Paused || gate.Stop || gate.AwaitingUser || gate.Completed
 	in.InError = obs.State == decide.Error
 	in.RefusalOrUnknown = obs.State == decide.Unknown

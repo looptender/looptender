@@ -373,6 +373,15 @@ func TestCursorFreshStartNeedsExactShapeAndVerifiedVersion(t *testing.T) {
 		{"version_record_not_a_token", shape("1", "", inspected+" extra\n"), inspected, nil, false, false, true},
 		{"version_record_empty", shape("1", "", "\n"), inspected, nil, false, false, true},
 		{"initialized_exit_1", shape("1", cursorInit+"\n", other+"\n"), other, nil, true, true, false},
+		{"grok_observed_build", shape("1", "", "grok 1.0.116 (d45bc0d81417)\n"), "", nil, true, false, false},
+		{"grok_observed_build_exit_2", shape("2", "", "grok 1.0.116 (d45bc0d81417)\n"), "", nil, false, false, false},
+		{"grok_same_version_other_build", shape("1", "", "grok 1.0.116 (0123456789ab)\n"), "", nil, false, false, true},
+		{"grok_other_version", shape("1", "", "grok 1.0.117 (0123456789ab)\n"), "", nil, false, false, true},
+		{"grok_other_version_listed", shape("1", "", "grok 1.0.117 (0123456789ab)\n"), "", []string{"grok 1.0.117 (0123456789ab)"}, true, false, false},
+		{"grok_listed_with_another_build", shape("1", "", "grok 1.0.117 (0123456789ab)\n"), "", []string{"grok 1.0.117 (ba9876543210)"}, false, false, true},
+		{"grok_record_without_build", shape("1", "", "grok 1.0.116\n"), "", nil, false, false, true},
+		{"grok_record_with_channel", shape("1", "", "grok 1.0.116 (d45bc0d81417) [stable]\n"), "", nil, false, false, true},
+		{"grok_line_recorded_without_channel", shape("1", "", "grok 1.0.116 (d45bc0d81417)\n"), "grok 1.0.117 (0123456789ab) [stable]", nil, true, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, capture, _ := cursorFixture(t, cursorSuccess, "0", false)
@@ -410,6 +419,9 @@ func TestCursorFreshStartNeedsExactShapeAndVerifiedVersion(t *testing.T) {
 			current := tc.current
 			if current == "" {
 				current = inspected
+			}
+			if line, _, found := strings.Cut(current, " ["); found {
+				current = line
 			}
 			if b, err := os.ReadFile(c.dir.path(cursorTurnVersionName)); err != nil || string(b) != current+"\n" {
 				t.Fatalf("recorded version %q %v", b, err)

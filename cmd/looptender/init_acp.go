@@ -13,7 +13,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 )
 
-const initACPNotice = "Generic ACP runs as a standalone stdio loop with a pinned command. Existing login and permissions are inherited; permission requests hold for a person. Fallbacks and switch-back need an agent that advertises the ACP quota capability; without it no usage limit is recognized, so the loop neither hands off at a limit nor switches back. Timing is unavailable. Looptender never downloads or auto-installs ACP agents. Generic ACP is fixture-tested only."
+const initACPNotice = "Generic ACP runs as a standalone stdio loop with a pinned command. Existing login and permissions are inherited; permission requests and questions sent as ACP forms hold the loop for a person, and a question asked only in message text cannot be distinguished from a returned turn. Fallbacks and switch-back need an agent that advertises the ACP quota capability; without it no usage limit is recognized, so the loop neither hands off at a limit nor switches back. Timing is unavailable. Looptender never downloads or auto-installs ACP agents. Generic ACP is fixture-tested only."
 
 func initACPFlagsGiven(visited map[string]bool) bool {
 	return visited["acp-command"] || visited["acp-arg"] || visited["acp-registry"] || visited["acp-agent"]
@@ -45,8 +45,8 @@ func validateInitACPFlags(o initOptions, visited map[string]bool) error {
 	if o.account != "" || o.accountID != "" || o.accountEntry != nil {
 		return errors.New("acp does not support --account-dir or --account; existing ACP agent login and environment are inherited")
 	}
-	if o.model != "" {
-		return errors.New("acp does not support --model; pass model arguments via --acp-arg or the agent's own configuration")
+	if o.model != "" && !config.ValidACPOption(o.model) {
+		return errors.New("--model for --agent acp must be one value the agent offers for its model option: at most 128 bytes with no spaces or control characters")
 	}
 	return nil
 }
@@ -118,6 +118,7 @@ func initACPAgent(o initOptions, lookPath func(string) (string, error)) (config.
 			Command: cmd,
 			Workdir: o.project,
 			Env:     env,
+			Model:   o.model,
 		},
 	}, nil
 }

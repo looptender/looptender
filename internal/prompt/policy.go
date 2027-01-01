@@ -163,6 +163,25 @@ func readPolicy(loop config.Loop, readPrompt func(string) ([]byte, error), readR
 	return s, raw, nil
 }
 
+func RelocatePolicy(raw []byte, record *PolicyRecord, configPath string) (text, newRecord []byte, task string, err error) {
+	m, ok := MatchPolicy(string(raw))
+	if !ok {
+		return nil, nil, "", nil
+	}
+	text = []byte(strings.Replace(string(raw), renderHead(m.Version, m.Prefix, m.ConfigPath), renderHead(m.Version, m.Prefix, configPath), 1))
+	if err := config.ValidatePromptFileBytes(text); err != nil {
+		return nil, nil, "", err
+	}
+	if record != nil && record.SHA256 == policyDigest(raw) {
+		moved := *record
+		moved.SHA256 = policyDigest(text)
+		if newRecord, err = json.Marshal(moved); err != nil {
+			return nil, nil, "", err
+		}
+	}
+	return text, newRecord, m.Task, nil
+}
+
 func PolicyRecordPath(promptFile string) string { return promptFile + ".wake-policy.json" }
 
 type PolicyRecord struct {

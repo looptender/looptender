@@ -384,3 +384,11 @@ test("usage-aware timing is one read-only status line: the owner's switch, the r
     assert.doesNotMatch(diagnosticLines(off.details, off.target, off.supervising).join("\n"), /Timing:/);
   } finally { await harness.lifecycle.dispose(); }
 });
+
+test("a limit wait with no reported reset says so and gives no date", () => {
+  const base = { readAt: "2030-01-01T00:00:00Z", completed: false, targetThread: "thr_example", targetAdapter: "bb", targetConfigured: true, runtime: null, daemon: null, lastCheck: null };
+  const lines = diagnosticLines({ ...base, limitWait: { state: "reported", reason: "limit_no_fallback" } }, "primary", true).filter((l) => l.startsWith("Long limit wait:"));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0]!, /no reset was reported.*tries again from time to time; a report was requested/);
+  assert.doesNotMatch(lines[0]!, /resets|sends nothing/);
+});

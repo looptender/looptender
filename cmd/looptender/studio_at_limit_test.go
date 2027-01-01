@@ -77,7 +77,11 @@ type atLimitWorld struct {
 func newAtLimitWorld(t *testing.T, routesYAML string) *atLimitWorld {
 	t.Helper()
 	t.Setenv("BB_THREAD_ID", "")
-	w := &atLimitWorld{root: t.TempDir(), now: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &atLimitWorld{root: root, now: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)}
 	w.cli = filepath.Join(w.root, "fixture-cli")
 	w.acctDir = filepath.Join(w.root, "claude-b")
 	w.project = filepath.Join(w.root, "example-project")
