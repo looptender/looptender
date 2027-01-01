@@ -76,31 +76,32 @@ func readSinks(ctx context.Context, program, eventsFile, cfgPath string) (sinkLi
 	if status.Sinks == nil {
 		return sinkListing{}, errors.New("no list of sinks")
 	}
-	var l sinkListing
+	var nameConflict sinkListing
+	var active bool
 	again := "Check all loops using it. Only if none needs it, run " + sinkUndo + " and check the list again before adding a sink."
 	for _, s := range *status.Sinks {
 		switch {
 		case s.writes(eventsFile) && s.paused():
 			return sinkListing{conflict: "A paused sink targets the events file.", fix: "Check sessionpipe sink list and resolve the paused sink before continuing."}, nil
 		case s.writes(eventsFile) && s.tier() == 0:
-			l.here = true
+			active = true
 		case s.writes(eventsFile):
-			l.here = false
+			var l sinkListing
 			l.conflict = "A sessionpipe sink already writes this file at tier " + strconv.Itoa(s.tier()) + ", which carries words and paths; looptender reads only tier 0."
 			l.fix = "Choose a separate private events file and check the list again."
 			return l, nil
 		case s.Name == sinkName:
-			l.conflict, l.fix = "sessionpipe already has a sink named "+sinkName+" that writes somewhere else.", again
+			nameConflict.conflict, nameConflict.fix = "sessionpipe already has a sink named "+sinkName+" that writes somewhere else.", again
 			if other, ok := strings.CutPrefix(s.URL, "file:"); ok && filepath.IsAbs(other) && s.tier() == 0 && !s.paused() {
-				l.conflict = "sessionpipe already has a sink named " + sinkName + ", and it writes another file: " + strconv.Quote(other) + "."
-				l.fix = "If you verify that the file is private and separate from setup files, you can reuse it. In " + strconv.Quote(cfgPath) + ", set sessionpipe.events_file to " + strconv.Quote(other) + ", and skip adding a sink. " + again
+				nameConflict.conflict = "sessionpipe already has a sink named " + sinkName + ", and it writes another file: " + strconv.Quote(other) + "."
+				nameConflict.fix = "If you verify that the file is private and separate from setup files, you can reuse it. In " + strconv.Quote(cfgPath) + ", set sessionpipe.events_file to " + strconv.Quote(other) + ", and skip adding a sink. " + again
 			}
 		}
 	}
-	if l.conflict != "" {
-		l.here = false
+	if active {
+		return sinkListing{here: true}, nil
 	}
-	return l, nil
+	return nameConflict, nil
 }
 
 func addSink(ctx context.Context, program, eventsFile string) error {

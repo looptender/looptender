@@ -60,12 +60,21 @@ what agent sessions are doing.
    looptender init --agent sessionpipe --session claude-code:<id>
    ```
 
-3. In VS Code's terminal, run the `looptender finish …` line it prints (from
-   v0.7.0). It [adds the sink and turns the loop on](sessionpipe.md#finishing-the-setup-in-one-review)
-   after one `yes`. Or run the `sessionpipe sink add …` and `enable` lines
-   yourself. Then send the chat one message.
-4. Run the line that keeps the checks running: `service install`, or
-   `start --background` in its place.
+3. On macOS or Linux, run the printed `looptender finish …` command in a
+   terminal that can discard queued input. [Review the sink and loop settings](sessionpipe.md#finishing-the-setup-in-one-review)
+   before typing `yes`. If it succeeds, skip manual setup.
+
+   For manual setup, run `sessionpipe sink list`. Stop if the list is
+   unavailable or shows conflicting writers for the file. Reuse an active
+   tier-0 sink by setting `sessionpipe.events_file` to its private file's
+   absolute path. A second chat can use the same `orchard.jsonl` as the first.
+   Skip the add if setup already added the sink. Only run the printed
+   `sessionpipe sink add` for an unused name and a private, unused destination.
+   A duplicate name [replaces the existing sink](sessionpipe.md#letting-setup-add-the-sink).
+   Run the printed `enable` command.
+
+4. Send the chat one message. Run the printed `service install` command or
+   `start --background` to keep checks running.
 5. Run the `doctor -c …` line it prints, and do what its last line says.
 6. Setup ends with a [short text for the chat](sessionpipe.md#the-text-for-the-chat),
    which tells its agent about the loop. Paste it if you ran setup in the terminal.

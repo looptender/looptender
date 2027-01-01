@@ -419,3 +419,28 @@ func TestSetupSinkRefusesSharedLinks(t *testing.T) {
 		t.Fatal("accepted linked file")
 	}
 }
+
+func TestSetupReusesAnActiveSinkWhenAnotherOwnsTheDefaultName(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		s := newStandInSinks(t)
+		events := filepath.Join(s.dir, "orchard.jsonl")
+		sinks := []string{
+			`{"name":"orchard","url":"file:` + events + `","tier":0}`,
+			`{"name":"looptender","url":"file:/example/grove.jsonl","tier":0}`,
+		}
+		if reverse {
+			slices.Reverse(sinks)
+		}
+		s.set("sinks", strings.Join(sinks, ","))
+		_, selected, out := s.setup("yes\n", "--events-file", events)
+		all, adds := s.calls()
+		if selected != events || len(all) != 1 || len(adds) != 0 || !strings.Contains(out, "already writes this events file") {
+			t.Errorf("reuse %v: calls %q selected %q output %s", reverse, all, selected, out)
+		}
+		for _, unsafe := range []string{"sink remove", "sink add", "set sessionpipe.events_file", "resolve the problem", "Type yes"} {
+			if strings.Contains(out, unsafe) {
+				t.Errorf("reuse %v suggests %q", reverse, unsafe)
+			}
+		}
+	}
+}

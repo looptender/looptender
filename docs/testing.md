@@ -2256,6 +2256,11 @@ never read or written. Node must be on `PATH`.
 | [`TestSetupAddsItsSinkToTheRealSessionpipeProgram`](../cmd/looptender/init_sessionpipe_sink_program_test.go) | Lists its sinks and adds one when setup runs its `sink add` command after a `yes` | With a sink of the same name for another file, setup runs nothing and sessionpipe's configuration is unchanged byte for byte. After `sink remove looptender`, setup adds it, and the session's next event is written to the new loop's events file |
 | [`TestFinishAddsItsSinkToTheRealSessionpipeProgram`](../cmd/looptender/init_sessionpipe_sink_program_test.go) | Adds the sink when `looptender finish` runs its `sink add` command after a `yes` | The loop is on, its lanes are on, sessionpipe lists the sink, and the session's next event reaches the loop's file |
 
+The setup tests supply answers through a test reader and simulate terminal
+eligibility. A Windows pass verifies the program interaction. Interactive
+confirmation requires a terminal that can discard and report queued input,
+currently supported on macOS and Linux.
+
 A nineteenth test needs no program:
 [`TestSessionpipeProgramPinIsTheNewestInspectedVersion`](../internal/adapter/capability/tested_versions_test.go)
 requires the [lockfile](../internal/testsessionpipe/program/package-lock.json)
