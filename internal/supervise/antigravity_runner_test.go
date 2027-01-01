@@ -420,37 +420,42 @@ func TestAntigravityGoalCopyIsTiedToTheSavedConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
-	for i, want := range []string{prompt.GoalFull, prompt.GoalShort, prompt.GoalShort} {
-		if res, err := w.tick(t, at.Add(time.Duration(i)*10*time.Minute)); err != nil || res.Action != string(decide.Wake) {
-			t.Fatalf("tick %d: res=%+v err=%v", i+1, res, err)
+	sends := 0
+	send := func(wantForm, wantConversation string) {
+		t.Helper()
+		if res, err := w.tick(t, at.Add(time.Duration(sends)*10*time.Minute)); err != nil || res.Action != string(decide.Wake) {
+			t.Fatalf("tick %d: res=%+v err=%v", sends+1, res, err)
 		}
+		sends++
 		w.waitNotRunning(t)
 		st, err := state.Load(w.dir)
-		if err != nil || st.LastPromptSend == nil || st.LastPromptSend.GoalForm != want {
-			t.Fatalf("send %d: %+v err=%v, want goal form %s", i+1, st.LastPromptSend, err, want)
-		}
-		wantConversation := ""
-		if i > 0 {
-			wantConversation = prompt.ConversationHash(superviseAGYSession)
+		if err != nil || st.LastPromptSend == nil || st.LastPromptSend.GoalForm != wantForm {
+			t.Fatalf("send %d: %+v err=%v, want goal form %s", sends, st.LastPromptSend, err, wantForm)
 		}
 		if st.GoalCopy == nil || st.GoalCopy.Conversation != wantConversation {
-			t.Fatalf("send %d: goal copy=%+v, want conversation %q", i+1, st.GoalCopy, wantConversation)
+			t.Fatalf("send %d: goal copy=%+v, want conversation %q", sends, st.GoalCopy, wantConversation)
 		}
 	}
-	if err := os.Remove(filepath.Join(w.targetDir, "acp-session.json")); err != nil {
-		t.Fatal(err)
+	saved := prompt.ConversationHash(superviseAGYSession)
+	send(prompt.GoalFull, "")
+	send(prompt.GoalShort, saved)
+	send(prompt.GoalShort, saved)
+	if had, err := w.newRunner(t).ResetSession(); !had || err != nil {
+		t.Fatalf("reset: had=%v err=%v", had, err)
 	}
 	if key, known := w.newRunner(t).ConversationKey(); key != "" || !known {
 		t.Fatalf("no saved conversation: key=%q known=%v", key, known)
 	}
-	st, err := state.Load(w.dir)
-	if err != nil {
-		t.Fatal(err)
+	send(prompt.GoalFull, "")
+	send(prompt.GoalShort, saved)
+	var opened []string
+	for _, e := range w.readLog(t) {
+		if op, _ := e["op"].(string); op == "session/new" || op == "session/resume" {
+			opened = append(opened, op)
+		}
 	}
-	form, reason := prompt.ChooseGoalForm(prompt.GoalFacts{Last: st.GoalCopy, Target: "primary", ConversationKnown: true,
-		GoalID: st.GoalCopy.GoalID, GoalRevision: st.GoalCopy.GoalRevision, Now: at.Add(30 * time.Minute)})
-	if form != prompt.GoalFull || reason != prompt.GoalReasonNewConversation {
-		t.Fatalf("after the saved conversation is gone: form=%s reason=%s", form, reason)
+	if got, want := strings.Join(opened, ","), "session/new,session/resume,session/resume,session/new,session/resume"; got != want {
+		t.Fatalf("sessions opened=%q want %q", got, want)
 	}
 }
 
