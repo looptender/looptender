@@ -581,8 +581,12 @@ Since v0.3.0, the panel `looptender panel` opens lets the page pause, stop and r
 
 | | By default | With `--allow-changes` |
 | --- | --- | --- |
-| Anyone using the window | Pause or stop loops, end away mode | The same, and raise a usage reserve |
-| Only a window a person opened | Resume loops, start lanes and coordinators, change the name a coordinator is shown under | The same, and archive and move loops, open their sessions, go away, edit routes, send allowances and timing, approve or reject handoff and local claim requests, review imported memory and account selections, start isolated provider sign-in, read Codex subscription quota or Claude usage (provider freshness unknown), remove accounts from the catalog, and change schedules, skills and settings |
+| Anyone using the window | Pause or stop loops, end away mode, record `deny` or `interrupt` for an eligible lane | The same, and raise a usage reserve |
+| Only a window a person opened | Resume loops, start lanes and coordinators, change the name a coordinator is shown under, change Ask settings, record `approve`, `reply` or `queue` for an eligible lane | The same, and archive and move loops, open their sessions, go away, edit routes, send allowances and timing, approve or reject handoff and local claim requests, review imported memory and account selections, start isolated provider sign-in, read Codex subscription quota or Claude usage (provider freshness unknown), remove accounts from the catalog, and change schedules, skills and settings |
+
+These lane actions require a review and a single-use form. Recording an
+action [does not deliver it to the lane](studio-api.md#lane-events-and-actions). Other settings
+require `--allow-changes`.
 
 A window counts as a person's when the process that asked for it, and its
 parents, carry no BB thread or supervisor marker. A resume is refused for a loop
