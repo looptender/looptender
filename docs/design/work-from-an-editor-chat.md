@@ -101,7 +101,9 @@ and a typed `yes` in a terminal.
   about 1 session id in 15, so a loop could not find its session.
 - *Trap:* Sessionpipe replaces a sink of the same name without asking, so setup
   looks first and changes nothing if `looptender` names another file.
-- *Undo:* `sessionpipe sink remove looptender`, then delete the file.
+- *Undo:* [Check the sink list again](../sessionpipe.md#undo-observed-setup).
+  Only remove a sink this setup added if it still writes to that file and
+  no other loop uses it. Keep shared and pre-existing files.
 
 Questions 1, 2, 5 and 6 were answered as recommended the same day; nothing from
 them is built.
