@@ -409,6 +409,7 @@ func TestDockPhrasesFollowEvidence(t *testing.T) {
 	}{
 		{state.Check{Action: "none", Outcome: "succeeded"}, "Checked; sent nothing"},
 		{state.Check{Action: "wake", Outcome: "succeeded"}, "Sent a wake"},
+		{state.Check{Action: "wake", Outcome: "succeeded", Reason: "nothing was sent: sessionpipe refused the wake (no_daemon)"}, "Checked; sent nothing"},
 		{state.Check{Action: "nudge", Outcome: "succeeded"}, "Sent a nudge"},
 		{state.Check{Action: "reprompt", Outcome: "succeeded"}, "Sent a re-prompt or retried the turn"},
 		{state.Check{Action: "await_user", Outcome: "succeeded"}, "Held the loop for a person"},
@@ -1052,6 +1053,7 @@ func TestDockLoopPagePhrasesFollowEvidence(t *testing.T) {
 		{"none", "succeeded", "unavailable", "Sent nothing", false},
 		{"none", "failed", "active", "The check failed: the session was working", false},
 		{"wake", "succeeded", "idle", "Sent a wake: the session was idle", false},
+		{"wake", "succeeded", "start_refused", "Sent nothing: the start was refused, so nothing was sent", false},
 		{"nudge", "succeeded", "stall", "Sent a nudge: no progress for a while", false},
 		{"await_user", "succeeded", "input", "Held the loop for a person: the agent is waiting on a person", false},
 		{"none", "succeeded", "limit_no_fallback", "Sent nothing: a usage limit with no other route able to take over", false},

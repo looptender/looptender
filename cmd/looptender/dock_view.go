@@ -2245,6 +2245,9 @@ func dockAction(c *state.Check) string {
 	case c.Outcome == "failed":
 		return verb + ", which failed"
 	}
+	if incident.Cause(c.Reason) == incident.StartRefusedCause {
+		return "Checked; sent nothing"
+	}
 	return verb
 }
 

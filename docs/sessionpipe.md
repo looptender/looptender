@@ -40,7 +40,8 @@ anything to that session.
 
 1. **Find the session's id.** In that Claude Code session, type
    `! echo $CLAUDE_CODE_SESSION_ID`. The session is `claude-code:` followed by
-   the id it prints. For another agent, take `session.id` from
+   the id it prints. In an editor's chat panel, which has no `!` shortcut, see
+   [a chat in VS Code](#a-chat-in-vs-code). For another agent, take `session.id` from
    `sessionpipe tail --tier 0 --json` while the session runs (the text form of
    `tail` shows only the id's first characters).
 2. **Set up the loop.** At a terminal:
@@ -116,6 +117,51 @@ delete the setup directory.
 
 To also have Looptender wake the session when it is idle, set the loop up with
 [`--wake-when-idle`](#turning-wakes-on-at-setup) in step 2 instead.
+
+<a id="a-chat-in-vs-code"></a>
+
+### A chat in VS Code
+
+The Claude Code and Codex extensions for VS Code and Cursor run the same hooks
+as their command line programs, so a loop can observe a chat in the editor. The
+steps are the five above, with these differences:
+
+- **The session's id.** The Claude Code panel has no `!` shortcut. Ask in the
+  chat instead: "Run `echo $CLAUDE_CODE_SESSION_ID` and show me the result." For
+  Codex, take `session.id` from `sessionpipe tail --tier 0 --json`.
+- **Codex: trust the hooks first.** Codex
+  [runs hooks only once a person trusts them](#codex-runs-hooks-only-once-trusted). Run
+  `codex` in a terminal and type `/hooks`, then start a new chat in the editor.
+  Until then only turn ends arrive, and the loop reads between turns even while
+  Codex works or waits for you.
+- **Permission questions.** The loop reads `waiting on a person` while a question
+  is open. After you answer, it keeps reading that until the turn ends, even
+  while Claude works: sessionpipe's tier-0 events do not say that a question was
+  answered. If your Claude Code settings already allow a tool, no question
+  appears, even with the panel in Manual mode.
+- **Quitting VS Code ends the session.** The loop is then held for you. VS Code
+  reopens with a new, empty chat: pick the earlier one under **Recent
+  sessions**, send it a message, then resume the loop. Hiding the Claude Code
+  panel, or starting another chat in it, does not end the session.
+- **Studio inside VS Code.** Run `looptender studio --no-open` in VS Code's
+  terminal and select the address it prints within 30 seconds. VS Code opens
+  such links in [its own browser](https://code.visualstudio.com/docs/debugtest/integrated-browser)
+  unless you changed that.
+- **Chats VS Code runs itself** (Copilot, and its built-in Claude and Codex) are
+  not covered here.
+
+**What was checked, on 2027-01-01.** One Claude Code chat inside VS Code on macOS
+(VS Code 1.151.1, Claude Code extension 2.1.358, sessionpipe 0.22.1, Looptender
+v0.6.0): the session's id, turns, a permission question, quitting, and resuming
+the loop after the chat was opened again all read as described above. Codex in a
+running editor, Cursor, Windows and Linux have not been checked. Studio opened in
+a tab inside VS Code the same day; its layout and controls there were not checked.
+
+Before that, the programs inside the two extensions
+(Claude Code 2.1.353, Codex 26.1215.41732), run on macOS in a scratch home with a
+stand-in model and sessionpipe 0.22.1. Claude Code's start, turns, wait for a
+permission and end were read correctly by a v0.6.0 loop. Codex's start, turns
+and end reached sessionpipe; its wait for a permission was not tried.
 
 <a id="watching-it-from-a-terminal"></a>
 
@@ -755,6 +801,7 @@ check is made as on any loop, since a wake waits for it.
 | `agent.<id>.sink` | no file sink writes the events file, or it sends above tier 0 (warning when it is paused) |
 | `agent.<id>.pool` | for `claude-code` only: `sessionpipe pool --json` shows the pool is on with its listener down (`error`, since pointed sessions get connection refused), or listening with all accounts limited, in error, or empty (`warning`). Counts and sanitized earliest reset only; no account labels, emails, UUIDs, paths or tokens are kept |
 | `agent.<id>.events_file` | the file is missing (a warning when the sink is set up and only no event was written yet) or not a regular file, or other users can write it (warning when they can read it and its folder, after following links, is not open to its owner only). Windows reports the DACL check instead of mode bits |
+| `agent.<id>.hooks_run` | for `codex` only: the session's last two events are turn ends with nothing of its own between them (warning), which is what arrives while Codex has [not been told to trust the hooks](#codex-runs-hooks-only-once-trusted). Unavailable until there is enough to tell |
 | `agent.<id>.limits_sink` | with `limits_file` only: no file sink writes the limits file, or it sends tier 0 (no limits) or above tier 1 (prompts and replies; refused). Warning when it is paused |
 | `agent.<id>.limits` | without `limits_file`, never: it says usage and error classes are not read. With it: the limits file is missing (a warning when the sink is set up), is not a regular file, or, on Unix, can be written by group or other users, or read by them while its folder, after following links, is not open to its owner only. That last one is an error, where the tier-0 events file gets a warning: looptender refuses the file. Windows reports the DACL check instead of mode bits and cannot confirm the file is private |
 | `agent.primary.session` | the session has ended and not started again, or it reads between turns, working, waiting on a person or errored while the loop is held for a person (both warnings; unavailable when its state is unknown). It reads the events file as a check does, keeps nothing, and leaves the loop's place in the file where it was. Printed after the steps above and not counted by `next` |
@@ -763,6 +810,20 @@ check is made as on any loop, since a wake waits for it.
 Without the `sessionpipe` command, doctor warns and still checks the file.
 `--offline` runs no command; it still reads the events file for the `session`
 check.
+
+<a id="codex-runs-hooks-only-once-trusted"></a>
+
+**Codex runs hooks only once a person trusts them.** Until then sessionpipe's
+fallback, Codex's `notify`, still reports each turn's end, and nothing else. A
+loop on such a session reads between turns at every check, also while Codex
+works or waits on a person, and with `send: wake_only` it may try to wake a
+session that is busy. `sessionpipe status` and `sessionpipe doctor` both call
+such hooks current. To trust them, run `codex` in a terminal and type `/hooks`;
+the Codex desktop app has Settings > Hooks. Codex asks again when the hooks
+change. Checked on 2027-01-01 with the Codex program inside the VS Code
+extension (0.179.0-alpha.5.1) and sessionpipe 0.22.1, in a scratch home with a
+stand-in model: untrusted, a turn gave one `turn.ended`; trusted, it gave
+`session.started`, `turn.started`, `turn.ended` and `session.ended`.
 
 <a id="how-doctor-reads-ask-status"></a>
 
