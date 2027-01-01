@@ -211,7 +211,8 @@ func TestAntigravityACPExchangeIncompleteAndBadReads(t *testing.T) {
 		"reader error":         {acpInjectedReadError{}, false, 1},
 		"invalid utf8":         {strings.NewReader("\xff\n"), false, 1},
 		"wrong session":        {strings.NewReader(acpExchangeStream(false, acpPermission(`1`, "wrong"))), false, 3},
-		"unsupported question": {strings.NewReader(acpExchangeStream(false, fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"elicitation/create","params":{"sessionId":%q,"mode":"form"}}`, acpFixtureSession))), false, 3},
+		"question then EOF":    {strings.NewReader(acpExchangeStream(false, fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"elicitation/create","params":{"sessionId":%q,"mode":"form"}}`, acpFixtureSession))), true, 5},
+		"unsupported question": {strings.NewReader(acpExchangeStream(false, fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"elicitation/create","params":{"sessionId":%q,"mode":"url"}}`, acpFixtureSession))), false, 3},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
