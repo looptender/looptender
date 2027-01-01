@@ -16,6 +16,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/billing"
+	"github.com/looptender/looptender/internal/codexreach"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/prompt"
@@ -41,6 +42,7 @@ type Request struct {
 	ID           string
 	Route        string
 	Agent        config.Agent
+	LoopAgents   []config.Agent
 	Repo         string
 	Base         string
 	Branch       string
@@ -68,7 +70,7 @@ type Deps struct {
 func RunGit(ctx context.Context, dir string, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false", "-C", dir}, args...)...)
 	winbatch.Quote(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -256,6 +258,13 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 		if _, dup := f.Find(r.ID); dup {
 			return false, fmt.Errorf("native lanes: lane %q already exists", r.ID)
 		}
+		if err := checkGitFolder(ctx, r, d, profile != nil); err != nil {
+			return false, err
+		}
+		from, err := laneSource(ctx, r, d, profile != nil)
+		if err != nil {
+			return false, err
+		}
 		if err := os.Mkdir(laneDir, 0o700); err != nil {
 			return false, fmt.Errorf("native lanes: lane directory: %w", err)
 		}
@@ -267,7 +276,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 			return false, err
 		}
 		if profile != nil {
-			if err := createLaneRepository(ctx, d, r, laneDir, worktree); err != nil {
+			if err := createLaneRepository(ctx, d, r, from, laneDir, worktree); err != nil {
 				_ = os.RemoveAll(filepath.Join(laneDir, LaneGitDirName))
 				_ = os.RemoveAll(worktree)
 				_ = os.Remove(filepath.Join(laneDir, PromptName))
@@ -275,7 +284,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 				_ = os.Remove(laneDir)
 				return false, err
 			}
-		} else if err := d.Git(ctx, r.Repo, "worktree", "add", "-b", r.Branch, "--", worktree, r.Base); err != nil {
+		} else if err := d.Git(ctx, from.repo, append(from.args, "worktree", "add", "-b", r.Branch, "--", worktree, from.base)...); err != nil {
 			_ = os.Remove(filepath.Join(laneDir, PromptName))
 			_ = os.Remove(OutDir(r.StateDir, r.ID))
 			_ = os.Remove(laneDir)
@@ -304,6 +313,23 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	return lane, err
 }
 
+func checkGitFolder(ctx context.Context, r Request, d Deps, laneGit bool) error {
+	gitOut := d.GitOutput
+	if gitOut == nil {
+		gitOut = RunGitOutput
+	}
+	read := func(args ...string) (string, error) { return gitOut(ctx, r.Repo, args...) }
+	reach := codexreach.Of(r.LoopAgents...)
+	check := reach.Repository
+	if laneGit {
+		check = reach.PersonalSettings
+	}
+	if err := check(r.Repo, read); err != nil {
+		return fmt.Errorf("native lanes: %w", err)
+	}
+	return nil
+}
+
 func newNonce(d Deps) (string, error) {
 	if d.Nonce == nil {
 		return NewProfileNonce()
@@ -318,7 +344,8 @@ func newNonce(d Deps) (string, error) {
 	return n, nil
 }
 
-func createLaneRepository(ctx context.Context, d Deps, r Request, laneDir, worktree string) error {
+func createLaneRepository(ctx context.Context, d Deps, r Request, from source, laneDir, worktree string) error {
+	r.Repo, r.Base = from.repo, from.base
 	gitOut := d.GitOutput
 	if gitOut == nil {
 		gitOut = RunGitOutput
@@ -371,7 +398,7 @@ func createLaneRepository(ctx context.Context, d Deps, r Request, laneDir, workt
 	if err != nil {
 		return fmt.Errorf("native lanes: setting the lane's origin: %w", err)
 	}
-	if err := d.Git(ctx, worktree, "switch", "--quiet", "--no-guess", "-c", r.Branch, base); err != nil {
+	if err := d.Git(ctx, worktree, append(from.args, "switch", "--quiet", "--no-guess", "-c", r.Branch, base)...); err != nil {
 		return fmt.Errorf("native lanes: creating the lane's branch: %w", err)
 	}
 	return nil

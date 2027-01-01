@@ -87,6 +87,7 @@ type Options struct {
 	InboxDir                string
 	MessagesDir             string
 	ProviderRestrictionsDir string
+	Notes                   []string
 }
 
 type ProbeNote struct {
@@ -320,6 +321,8 @@ type tick struct {
 	unidentifiedKept         bool
 	stepBeforeHandoff        func() (bool, error)
 	agentRead                *agentRead
+	quietObs                 *decide.Observation
+	personClaimed            bool
 	observeSpent             time.Duration
 	lateReports              int
 	lateProbed               bool
@@ -447,6 +450,9 @@ func Tick(ctx context.Context, cfg *config.Config, opts Options) (Result, error)
 	}
 	if opts.RoutineIgnored {
 		t.warn("routine identity ignored: --routine takes source/routine or source/routine/invocation; this check ran without it")
+	}
+	for _, note := range opts.Notes {
+		t.warn("%s", note)
 	}
 	t.graphSync()
 	err := t.run()
@@ -742,6 +748,7 @@ func (t *tick) run() error {
 		if pc == decide.PersonClaimHeld {
 			t.noticeLongClaim()
 		}
+		t.personClaimed = true
 		d := t.decide("person_claim", decide.Input{Control: gate, PersonClaim: pc})
 		res.Action, res.Reason = string(d.Action), d.Reason
 		res.State, res.Window = "not observed", "not checked"
@@ -874,6 +881,7 @@ func (t *tick) run() error {
 	}
 	t.countLanes(obs, target, agent)
 	obs = t.spendClass(target, obs)
+	t.quietObs = &obs
 	t.settleSpend(a, target, obs)
 	res.State = string(obs.State)
 	t.refreshBBConcurrency(a)
@@ -1903,11 +1911,11 @@ func (t *tick) quotaSwitchInput(target string) (decide.QuotaSwitch, *time.Time) 
 			probeUsage = e.Usage
 		}
 	}
-	pQS, pReset, pUsable := evalQuotaUsage(probeUsage, cand.SwitchAt, t.now, maxAge)
+	pQS, pReset, pUsable := evalQuotaUsage(probeUsage.ForModel(cand.Model()), cand.SwitchAt, t.now, maxAge)
 
 	if cand.Account != "" && t.opts.AccountQuota != nil {
 		if au, ok := t.opts.AccountQuota(cand.Account); ok && accountQuotaMatchesProvider(cand.Provider, au.Source) {
-			aQS, aReset, aUsable := evalQuotaUsage(&au, cand.SwitchAt, t.now, maxAge)
+			aQS, aReset, aUsable := evalQuotaUsage(au.ForModel(cand.Model()), cand.SwitchAt, t.now, maxAge)
 			if aUsable && (!pUsable || au.At.After(probeUsage.At)) {
 				return aQS, aReset
 			}
@@ -1967,6 +1975,7 @@ func evalQuotaUsage(u *probe.Usage, threshold float64, now time.Time, maxAge tim
 		MaxAge:           maxAge,
 		Stale:            activeWindows == 0,
 		Window:           winKey,
+		WindowName:       accounts.QuotaWindowName(winKey),
 	}
 	usable := activeWindows > 0 && maxAge > 0 && age >= 0 && age <= maxAge
 	return qs, winReset, usable
@@ -2643,13 +2652,17 @@ func (t *tick) wakeDisplayName(a adapter.Adapter) string {
 			thread = key
 		}
 	}
+	label, _ := t.shownName(thread)
+	return label
+}
+
+func (t *tick) shownName(thread string) (label, source string) {
 	name, nameErr := state.LoadDisplayName(t.loop.StateDir)
 	var title *state.ThreadTitle
 	if thread != "" {
 		title, _ = state.LoadThreadTitle(t.loop.StateDir)
 	}
-	label, _ := displayname.Resolve(t.loop.Name, thread, name, nameErr, title)
-	return label
+	return displayname.Resolve(t.loop.Name, thread, name, nameErr, title)
 }
 
 func conversationKey(a adapter.Adapter) (string, bool) {
@@ -2697,6 +2710,7 @@ func (t *tick) record(actErr error) error {
 	}
 	t.settleAgentRead()
 	t.settleAgentPending()
+	t.settleQuietLoop(actErr)
 	t.noteCheckGap()
 	state.NoteScheduleGap(&t.st, t.schedule, t.now)
 	reportGap := t.markCheckGap()

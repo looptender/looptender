@@ -4,10 +4,9 @@ import (
 	"context"
 	"math"
 	"slices"
-	"strings"
 	"time"
 
-	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
 )
@@ -17,7 +16,7 @@ type ClaudeLaneReader interface {
 }
 
 type ClaudeLaneUsage struct {
-	Windows  []runner.UsageReading
+	Windows  []accounts.ClaudeWindow
 	Current  func(config.Agent) bool
 	Disabled bool
 }
@@ -29,28 +28,33 @@ func (u ClaudeLaneUsage) scope(a config.Agent, now time.Time) ([]string, time.Ti
 	seen := map[string]bool{}
 	var families []string
 	var until time.Time
+	matched := false
 	for _, w := range u.Windows {
-		if seen[w.Key] || math.IsNaN(w.Used) || w.Used < 0 || w.Used > 100 || w.ResetsAt == nil || !w.ResetsAt.After(now) {
+		if seen[w.Key] || math.IsNaN(w.UsedPercent) || w.UsedPercent < 0 || w.UsedPercent > 100 || accounts.ClaudeWindowModel(w.Key) != w.Model {
 			return nil, time.Time{}, false
 		}
 		seen[w.Key] = true
+		if w.Model == "" && w.Key != "five_hour" && w.Key != "seven_day" && w.Key != "seven_day_oauth_apps" {
+			return nil, time.Time{}, false
+		}
+		if w.ResetsAt == nil && w.Model != "" && w.UsedPercent == 0 {
+			continue
+		}
+		if w.ResetsAt == nil || !w.ResetsAt.After(now) {
+			return nil, time.Time{}, false
+		}
 		if until.IsZero() || w.ResetsAt.Before(until) {
 			until = *w.ResetsAt
 		}
-		switch w.Key {
-		case "five_hour", "seven_day", "seven_day_oauth_apps":
-			if w.Used == 100 {
+		if w.UsedPercent == 100 {
+			if w.Model == "" {
 				return nil, time.Time{}, true
 			}
-		case "seven_day_opus", "seven_day_sonnet":
-			if w.Used == 100 {
-				families = append(families, strings.TrimPrefix(w.Key, "seven_day_"))
-			}
-		default:
-			return nil, time.Time{}, false
+			families = append(families, w.Key)
+			matched = matched || accounts.ClaudeModelMatches(w.Model, a.Model())
 		}
 	}
-	if !seen["five_hour"] || !seen["seven_day"] || !slices.ContainsFunc(families, func(s string) bool { return strings.Contains(strings.ToLower(a.Model()), s) }) {
+	if !seen["seven_day"] || !matched {
 		return nil, time.Time{}, false
 	}
 	slices.Sort(families)

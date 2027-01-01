@@ -53,11 +53,11 @@ func TestClaudeLaneUsageRequiresAnExistingGrant(t *testing.T) {
 				if scenario == "partial" {
 					return []byte(`{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":3},"unknown":{"utilization":10}}}`), nil
 				}
-				return []byte(`{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":4,"resets_at":"2030-01-02T00:00:00Z"}}}`), nil
+				return []byte(`{"rate_limits_available":true,"rate_limits":{"five_hour":null,"seven_day":{"utilization":4,"resets_at":"2030-01-02T00:00:00Z"},"limits":[{"kind":"weekly_scoped","group":"weekly","percent":100,"resets_at":"2030-01-02T00:00:00Z","scope":{"model":{"display_name":"Fable"}}}]}}`), nil
 			}}
 			u := reader.ReadClaudeLaneUsage(t.Context(), a)
 			if scenario == "on" {
-				if calls != 1 || len(u.Windows) != 1 || !u.Current(a) {
+				if calls != 1 || len(u.Windows) != 2 || u.Windows[1].Model != "Fable" || u.Windows[1].UsedPercent != 100 || !u.Current(a) {
 					t.Fatal("missing reading")
 				}
 				other := *a.Claude

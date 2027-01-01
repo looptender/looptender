@@ -639,6 +639,10 @@ Unreleased; offline fixtures only. The first route and the fallbacks, in the ord
 
 **Headless steps.** Each headless step keeps a session of its own. Going to another model starts a fresh session with a brief, also on the same login, and going back up resumes that step's earlier session. On a BB thread with `switch_in_place` the conversation stays the same.
 
+### What counts as a usage limit
+
+Unreleased; offline fixtures only. A limit is read only from structured fields: a known limit code, the agent's own rate-limit category, a blocked limit window, or HTTP 429. Some providers also send 429 for a spent budget, so a 429 beside a code looptender does not know counts only with one of the other signs. Without one the error is `unknown`: it gets the ordinary re-prompts, then the loop holds for a person, and it never moves to another route. A 429 with no code, or with one that says nothing about its cause (`unknown`, `api_error`, `server_error`, or Codex's codes for a failed connection and too many failed attempts), still counts. For Claude Code in a BB thread the `rate-limit` category is not always a second sign: when Claude Code names no error, BB takes that category from the 429 itself. So a spent budget reported that way still counts as a limit.
+
 ## Switch in place on the same thread
 
 **Since v0.5.0; offline fixtures with a fake `bb` only, nothing live.** BB 0.38.0 and later can change a thread's model and reasoning level in place: `bb thread update <id> --model <m> --reasoning-level <l>` is sticky and applies from the thread's next turn, within the thread's own provider, and `bb thread show <id> --json` reports what the next turn will use under `executionOptions`. A BB loop therefore has two ways to move to another route BB can run:
@@ -772,7 +776,7 @@ This is the only case in which looptender creates a conversation. It is opt-in p
 - the project and environment of the conversation being continued, read with `bb thread show` (or `bb.project` and `bb.environment` when you set them; they are required when the loop is leaving a target that is not a BB thread);
 - the candidate's `provider`, `model` and `reasoning`;
 - an explicit `--permission-mode` (see below), so the new thread never takes a project default;
-- the title `keepgoing: <loop name> (continued, <token>)`, so you can tell looptender started it; v0.4.0 prefixes a useful source title when available, as described in [successor thread titles](operations.md#bb-successor-thread-titles);
+- the loop's shown name, a coordinator's with the provider the loop moves to, then ` · continued <token>`, for example `Example Notes · Coordinator (Claude Code) · continued 0a1b2c3d` (through v0.6.0: `keepgoing: <loop ID> (continued, <token>)`, after the source title when there was one). See [successor thread titles](operations.md#bb-successor-thread-titles);
 - the handoff brief as the first prompt, on stdin, followed by the line `Continue from @thread:<id>.` naming the earlier conversation, and a fixed paragraph on loop ownership (see below).
 
 The new thread then becomes the active target and is supervised like any other. Each handoff to such a candidate creates a fresh thread; an earlier one is left where it is.

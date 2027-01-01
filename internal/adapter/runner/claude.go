@@ -377,7 +377,7 @@ func (r ClaudeResult) Class() decide.ErrorClass {
 	if r.Refused() {
 		refused = decide.ErrRefused
 	}
-	return adapter.Prefer(refused, adapter.Classify(status, r.APIError, r.TerminalReason, r.Subtype))
+	return adapter.Prefer(refused, adapter.Classify(status, r.APIError), adapter.Classify(r.TerminalReason, r.Subtype))
 }
 
 func claudeSettings(a config.Agent) (Settings, bool) {

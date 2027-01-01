@@ -2,8 +2,6 @@ package nativelane
 
 import (
 	"reflect"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/runner"
@@ -27,7 +25,7 @@ func (s *ClaudeScope) Apply(l Lane, now time.Time) Lane {
 		l.ID != s.Lane.ID || l.SessionID != s.Lane.SessionID || l.MoveLogin != s.Lane.MoveLogin || l.MoveSettings != s.Lane.MoveSettings ||
 		!l.Limit.Turn.Equal(s.Lane.Limit.Turn) || l.Limit.Model != s.Lane.Limit.Model ||
 		!s.Until.After(now) || s.Current == nil || !s.Current() || !validFamilies(s.Families, l.Limit.Model) ||
-		!slices.ContainsFunc(s.Families, func(f string) bool { return strings.Contains(strings.ToLower(l.Limit.Model), f) }) {
+		!(Limit{Families: s.Families}).Covers(l.Limit.Model) {
 		return l
 	}
 	limit := *l.Limit
