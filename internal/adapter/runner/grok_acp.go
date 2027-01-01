@@ -40,11 +40,19 @@ type GrokACPOutcome struct {
 	Usage         turnUsageCounts
 }
 
+type grokRetryEvidence uint8
+
+const (
+	grokNoRetry grokRetryEvidence = iota
+	grokLimitRetry
+	grokUncertainRetry
+)
+
 type GrokACPGate struct {
 	inner       *AntigravityACPGate
 	want        GrokACPSettings
 	setupFrames int
-	rateLimited bool
+	retry       grokRetryEvidence
 	out         GrokACPOutcome
 }
 
@@ -63,6 +71,7 @@ func NewGrokACPGate(saved string, want GrokACPSettings) (*GrokACPGate, error) {
 func (g *GrokACPGate) Outcome() GrokACPOutcome {
 	out := g.out
 	out.AntigravityACPOutcome = g.inner.Outcome()
+	out.SignInNeeded = out.AuthRequired
 	return out
 }
 
@@ -101,8 +110,8 @@ func (g *GrokACPGate) Receive(frame []byte) ([][]byte, error) {
 			if in.phase != "prompting" && in.phase != "cancelling" {
 				return nil, g.setupFrame()
 			}
-			if method == "_x.ai/session_notification" && grokRetryRateLimited(fields["params"], in.out.SessionID) {
-				g.rateLimited = true
+			if method == "_x.ai/session_notification" && in.phase == "prompting" {
+				g.retry = max(g.retry, grokRetryState(fields["params"], in.out.SessionID))
 			}
 			return nil, nil
 		}
@@ -117,13 +126,12 @@ func (g *GrokACPGate) Receive(frame []byte) ([][]byte, error) {
 	}
 	var usage turnUsageCounts
 	switch {
-	case in.phase == "opening":
-		if _, failed := fields["error"]; failed {
-			return nil, g.receiveOpenError(fields)
-		}
 	case in.phase == "prompting":
-		if _, failed := fields["error"]; failed {
-			return nil, g.receivePromptError(fields)
+		if raw, failed := fields["error"]; failed {
+			if ok, code := acpErrorCode(raw); ok && code == grokACPRateLimitedCode {
+				return nil, g.receiveQuotaError(fields)
+			}
+			return in.Receive(frame)
 		}
 		usage = grokPromptUsage(fields["result"])
 	case in.phase == "cancelling":
@@ -156,36 +164,17 @@ func (g *GrokACPGate) holdForPerson(fields map[string]json.RawMessage) ([][]byte
 	return in.deferToPerson(fields["id"], map[string]string{"outcome": "cancelled"}), nil
 }
 
-func (g *GrokACPGate) receiveOpenError(fields map[string]json.RawMessage) error {
-	_, result := fields["result"]
-	_, params := fields["params"]
-	if !acpStringEquals(fields, "id", "keepgoing-open") || result || params {
-		return g.fail()
-	}
-	body, err := cursorObject(fields["error"])
-	if err != nil {
-		return g.fail()
-	}
-	var code int
-	if json.Unmarshal(body["code"], &code) != nil || code != acpAuthRequiredCode {
-		return g.fail()
-	}
-	g.out.SignInNeeded = true
-	return g.fail()
-}
-
-func (g *GrokACPGate) receivePromptError(fields map[string]json.RawMessage) error {
+func (g *GrokACPGate) receiveQuotaError(fields map[string]json.RawMessage) error {
 	_, result := fields["result"]
 	_, params := fields["params"]
 	if !acpStringEquals(fields, "id", "keepgoing-prompt") || result || params {
 		return g.fail()
 	}
-	body, err := cursorObject(fields["error"])
-	if err != nil {
+	if g.retry == grokUncertainRetry || (g.retry == grokNoRetry && !g.inner.quota) {
 		return g.fail()
 	}
-	var code int
-	if json.Unmarshal(body["code"], &code) != nil || code != grokACPRateLimitedCode || !g.inner.quota && !g.rateLimited {
+	body, err := cursorObject(fields["error"])
+	if err != nil {
 		return g.fail()
 	}
 	g.out.RateLimited = true
@@ -195,19 +184,35 @@ func (g *GrokACPGate) receivePromptError(fields map[string]json.RawMessage) erro
 	return nil
 }
 
-func grokRetryRateLimited(raw json.RawMessage, session string) bool {
+func grokRetryState(raw json.RawMessage, session string) grokRetryEvidence {
 	params, err := cursorObject(raw)
-	if err != nil || !acpStringEquals(params, "sessionId", session) {
-		return false
+	var id string
+	if err != nil || !acpString(params, "sessionId", &id) || !acpIdentifier(id) {
+		return grokUncertainRetry
+	}
+	if id != session {
+		return grokNoRetry
 	}
 	update, err := cursorObject(params["update"])
-	if err != nil || !acpStringEquals(update, "sessionUpdate", "retry_state") {
-		return false
+	var kind string
+	if err != nil || !acpString(update, "sessionUpdate", &kind) || kind == "" {
+		return grokUncertainRetry
 	}
-	if _, typed := update["error_type"]; typed {
-		return acpStringEquals(update, "error_type", "rate_limited")
+	if kind != "retry_state" {
+		return grokNoRetry
 	}
-	return acpStringEquals(update, "type", "exhausted") && string(update["is_rate_limited"]) == "true"
+	_, typed := update["error_type"]
+	flag, flagged := update["is_rate_limited"]
+	if (typed && !acpStringEquals(update, "error_type", "rate_limited")) || (flagged && string(flag) != "true") {
+		return grokUncertainRetry
+	}
+	if acpStringEquals(update, "type", "exhausted") && flagged {
+		return grokLimitRetry
+	}
+	if typed && (acpStringEquals(update, "type", "retrying") || acpStringEquals(update, "type", "failed")) {
+		return grokLimitRetry
+	}
+	return grokUncertainRetry
 }
 
 func ExchangeGrokACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, prompt string, want GrokACPSettings, checkpoint func(context.Context, AntigravityACPCheckpoint) error) (GrokACPOutcome, error) {
@@ -400,6 +405,7 @@ func (a *Antigravity) classifyGrok(v antigravityView, failed decide.Observation)
 		}
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "grok_acp", Code: "rate_limited", ExitCode: exit})
 	case facts.signInNeeded:
+		failed.ErrorTurn = v.turn
 		failed.ErrorClass = decide.ErrAuth
 		failed.SignInTo = "Grok Build"
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "grok_acp", Code: "unauthenticated", ExitCode: exit})

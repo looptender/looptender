@@ -112,6 +112,56 @@ func TestGrokACPGateReadsOnlyA429AsALimit(t *testing.T) {
 	}
 }
 
+func TestGrokRetryEvidence(t *testing.T) {
+	opened := grokOpened(grokSession, "grok-example")
+	for name, conflict := range map[string]string{
+		"restriction":      strings.Replace(grokRetryAPI, `"api"`, `"account_restricted"`, 1),
+		"missing identity": strings.Replace(grokRetryAPI, grokSession, "", 1),
+		"api":              grokRetryAPI,
+		"negative":         strings.Replace(grokExhausted, "true", "false", 1),
+		"missing":          strings.Replace(grokExhausted, `,"is_rate_limited":true`, "", 1),
+		"wrong type":       strings.Replace(grokExhausted, "true", `"true"`, 1),
+		"contradiction":    strings.Replace(grokRetry, `"type"`, `"is_rate_limited":false,"type"`, 1),
+		"unknown variant":  strings.Replace(grokRetry, "retrying", "unknown", 1),
+		"duplicate":        strings.Replace(grokRetry, `"type"`, `"error_type":"api","type"`, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, init := range []string{grokInit, grokInitQuota} {
+				for _, pair := range [][]string{{grokRetry, conflict}, {conflict, grokRetry}, {grokExhausted, conflict}, {conflict, grokExhausted}} {
+					got, err, _ := grokExchange(t, "", GrokACPSettings{}, init, opened, pair[0], pair[1], grokSuspended)
+					if err == nil || got.RateLimited || !got.QuotaReset.IsZero() {
+						t.Fatalf("ambiguous suspension classified as limit: %+v", got)
+					}
+				}
+			}
+		})
+	}
+	foreign := strings.Replace(grokRetryAPI, grokSession, "other-session", 1)
+	got, err, _ := grokExchange(t, "", GrokACPSettings{}, grokInit, opened, grokRetry, foreign, grokExhausted, grokLimited)
+	if err != nil || !got.RateLimited {
+		t.Fatalf("consistent same-session evidence: %+v %v", got, err)
+	}
+}
+
+func TestGrokAuthIdentity(t *testing.T) {
+	opened := grokOpened(grokSession, "grok-example")
+	for phase, prefix := range map[string][]string{"init": nil, "open": {grokInit}, "prompt": {grokInitQuota, opened, grokRetry}} {
+		auth := strings.Replace(grokAuthNeeded, "keepgoing-open", "keepgoing-"+phase, 1)
+		for _, frame := range []string{auth, strings.Replace(auth, "keepgoing-"+phase, "other", 1), strings.Replace(auth, `"error"`, `"result":{},"error"`, 1), strings.Replace(auth, "-32000", `"-32000"`, 1)} {
+			got, err, written := grokExchange(t, "", GrokACPSettings{}, append(prefix, frame)...)
+			if err == nil || got.SignInNeeded != (frame == auth) || got.RateLimited || strings.Contains(written, "authenticate") {
+				t.Errorf("%s: %+v %v", phase, got, err)
+			}
+		}
+	}
+	for _, terminal := range []string{strings.Replace(grokAuthNeeded, "keepgoing-open", "keepgoing-prompt", 1), grokLimited} {
+		got, _, written := grokExchange(t, "", GrokACPSettings{}, grokInitQuota, opened, grokRetry, grokQuestion(grokACPQuestion, "1", grokSession), terminal)
+		if !got.NeedsUser || got.SignInNeeded || got.RateLimited || !strings.Contains(written, "session/cancel") {
+			t.Errorf("lost cancellation: %+v", got)
+		}
+	}
+}
+
 func TestGrokACPGateNeverStartsASignIn(t *testing.T) {
 	opened := grokOpened(grokSession, "grok-example")
 	got, err, written := grokExchange(t, "", GrokACPSettings{}, grokInit, opened, grokPromptOK)
@@ -249,6 +299,10 @@ func grokStandIn() {
 		}
 		switch req["method"] {
 		case "initialize":
+			if mode == "auth_init" {
+				send(strings.Replace(grokAuthNeeded, "keepgoing-open", "keepgoing-init", 1))
+				continue
+			}
 			send(grokSetup)
 			if strings.HasPrefix(mode, "limited") && mode != "limited_retry_state" && mode != "limited_bare" {
 				send(grokInitQuota)
@@ -283,6 +337,11 @@ func grokStandIn() {
 				send(grokRetry)
 			}
 			switch mode {
+			case "auth_prompt":
+				send(strings.Replace(grokAuthNeeded, "keepgoing-open", "keepgoing-prompt", 1))
+			case "mixed":
+				send(grokRetryAPI)
+				send(grokSuspended)
 			case "limited", "limited_retry_state", "limited_bare":
 				send(grokLimited)
 			case "suspended":
@@ -351,6 +410,7 @@ func TestGrokRunnerClassifiesOnlyARateLimit(t *testing.T) {
 		{"limited", true, decide.Error, decide.ErrRateLimit, true},
 		{"limited_retry_state", true, decide.Error, decide.ErrRateLimit, true},
 		{"limited_bare", true, decide.Error, decide.ErrUnknown, false},
+		{"mixed", true, decide.Error, decide.ErrUnknown, false},
 		{"suspended", true, decide.Error, decide.ErrUnknown, false},
 		{"overloaded", true, decide.Error, decide.ErrUnknown, false},
 		{"refused", true, decide.Error, decide.ErrRefused, false},
@@ -364,6 +424,9 @@ func TestGrokRunnerClassifiesOnlyARateLimit(t *testing.T) {
 			t.Fatalf("%s: send: %v", tc.mode, err)
 		}
 		obs := settle(t, a)
+		if tc.class != decide.ErrAuth && obs.ErrorTurn != "" {
+			t.Errorf("%s: unexpected error turn", tc.mode)
+		}
 		if obs.State != tc.state || obs.ErrorClass != tc.class || obs.ResetUnknown != tc.reset || !obs.ResetsAt.IsZero() {
 			t.Errorf("%s signed in %v: %+v", tc.mode, tc.signedIn, obs)
 		}
@@ -379,6 +442,8 @@ func TestGrokRunnerHoldsForAPersonToSignIn(t *testing.T) {
 		signInTo string
 	}{
 		{"signed in", "ok", true, decide.ErrNone, ""},
+		{"initialization", "auth_init", true, decide.ErrAuth, "Grok Build"},
+		{"prompt", "auth_prompt", true, decide.ErrAuth, "Grok Build"},
 		{"no stored login", "ok", false, decide.ErrAuth, "Grok Build"},
 		{"a stored login that no longer works", "auth_needed", true, decide.ErrAuth, "Grok Build"},
 	} {
@@ -386,8 +451,17 @@ func TestGrokRunnerHoldsForAPersonToSignIn(t *testing.T) {
 		if err := a.Send(context.Background(), "fictional task", "auto"); err != nil {
 			t.Fatalf("%s: send: %v", tc.name, err)
 		}
-		if obs := settle(t, a); obs.ErrorClass != tc.class || obs.SignInTo != tc.signInTo {
+		obs := settle(t, a)
+		if obs.ErrorClass != tc.class || obs.SignInTo != tc.signInTo {
 			t.Errorf("%s: %+v", tc.name, obs)
+		}
+		if tc.class == decide.ErrAuth {
+			v, err := a.view()
+			if err != nil || v.turn == "" || obs.ErrorTurn != v.turn {
+				t.Errorf("%s: sign-in did not identify the failed turn: %v", tc.name, err)
+			}
+		} else if obs.ErrorTurn != "" {
+			t.Errorf("%s: unexpected error turn", tc.name)
 		}
 		if _, err := os.Stat(filepath.Join(a.cfg.Workdir, "auth-sent")); err == nil {
 			t.Errorf("%s: a sign-in was started", tc.name)
