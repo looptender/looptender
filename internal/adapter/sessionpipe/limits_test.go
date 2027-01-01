@@ -439,3 +439,25 @@ func TestARefusedTurnIsStillReadAfterTheChatCloses(t *testing.T) {
 		t.Errorf("a good turn after the policy block: read as %s class %q, gone %v; want a plain closed chat", o.State, o.ErrorClass, o.Gone)
 	}
 }
+
+func TestReopenedRestrictionKeepsTheTurnUntilAnotherStarts(t *testing.T) {
+	at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+	for _, end := range []string{"session.ended", "session.forgotten"} {
+		f := newLimitsFixture(t, "codex")
+		f.both("codex", "turn.started", 1, at(1), map[string]any{"turn_id": "example-turn"}, nil)
+		f.both("codex", "turn.ended", 2, at(2), map[string]any{"reason": "error"}, map[string]any{"reason": "error", "error": "cyber_policy"})
+		f.both("codex", end, 3, at(3), nil, nil)
+		for _, gone := range []bool{true, false} {
+			if o := f.observe(at(5)); o.Gone != gone || o.State != decide.Error || o.ErrorClass != decide.ErrRestricted || o.ErrorTurn != idToken("example-turn") {
+				t.Fatalf("%s, want gone %v with matching restriction: %+v", end, gone, o)
+			}
+			if gone {
+				f.both("codex", "session.started", 4, at(4), nil, nil)
+			}
+		}
+		f.append(tierLine("codex", 0, "turn.started", 5, at(6), nil), tierLine("codex", 0, "turn.ended", 6, at(7), map[string]any{"reason": "stop"}))
+		if o := f.observe(at(8)); o.Gone || o.State != decide.Idle || o.ErrorClass != decide.ErrNone || o.ErrorTurn != "" {
+			t.Fatalf("successful later turn with delayed limits: %+v", o)
+		}
+	}
+}

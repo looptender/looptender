@@ -189,7 +189,12 @@ func (a *Adapter) applyLimits(line []byte, s *limitsState) error {
 	}
 	s.HasSeq, s.LastSeq = true, *e.Session.Seq
 	switch e.Type {
-	case "turn.started", "session.started":
+	case "session.started":
+		if decide.Declined(decide.ErrorClass(s.ErrorClass)) {
+			return nil
+		}
+		fallthrough
+	case "turn.started":
 		s.ErrorAt, s.ErrorClass = time.Time{}, ""
 	case "turn.ended":
 		var d turnEndClass
@@ -265,7 +270,7 @@ func (a *Adapter) observeLimits(o decide.Observation, events readState) decide.O
 	if err != nil || !caughtUp {
 		return o
 	}
-	return withLimits(o, s, events.LastTurnAt, a.now())
+	return withLimits(o, s, events, a.now())
 }
 
 func (a *Adapter) readLimits() (limitsState, bool, error) {
@@ -323,15 +328,17 @@ func (s limitsState) spent(now time.Time) (time.Time, decide.LimitWindow) {
 	return reset, window
 }
 
-func withLimits(o decide.Observation, s limitsState, lastTurnAt, now time.Time) decide.Observation {
+func withLimits(o decide.Observation, s limitsState, events readState, now time.Time) decide.Observation {
+	class := decide.ErrorClass(s.ErrorClass)
+	matches := s.ErrorClass != "" && !s.ErrorAt.IsZero() && s.ErrorAt.Equal(events.LastTurnAt)
 	switch {
-	case o.Gone:
-		if class := decide.ErrorClass(s.ErrorClass); decide.Declined(class) && !s.ErrorAt.IsZero() && s.ErrorAt.Equal(lastTurnAt) {
-			o.State, o.ErrorClass = decide.Error, class
-			o.Evidence = evidence.Clean(evidence.Detail{Source: EvidenceSource, Category: string(class), Code: string(class)})
+	case matches && decide.Declined(class) && o.State != decide.Unknown:
+		o.State, o.ErrorClass, o.ErrorTurn = decide.Error, class, events.TurnID
+		if o.ErrorTurn == "" {
+			o.ErrorTurn = idToken(s.ErrorAt.UTC().Format(time.RFC3339Nano))
 		}
-	case o.State == decide.Error && o.ErrorClass == decide.ErrUnknown && s.ErrorClass != "" && !s.ErrorAt.IsZero() && s.ErrorAt.Equal(lastTurnAt):
-		class := decide.ErrorClass(s.ErrorClass)
+		o.Evidence = evidence.Clean(evidence.Detail{Source: EvidenceSource, Category: string(class), Code: string(class)})
+	case matches && o.State == decide.Error && o.ErrorClass == decide.ErrUnknown:
 		o.ErrorClass = class
 		o.Evidence = evidence.Clean(evidence.Detail{Source: EvidenceSource, Category: string(class), Code: string(class)})
 		if class == decide.ErrRateLimit {
