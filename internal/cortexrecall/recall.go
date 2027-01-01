@@ -176,6 +176,7 @@ type front struct{ name, description, typ string }
 
 func frontMatter(text string) (front, string) {
 	var f front
+	text = strings.ReplaceAll(text, "\r\n", "\n")
 	if !strings.HasPrefix(text, "---\n") {
 		return f, text
 	}

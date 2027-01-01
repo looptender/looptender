@@ -1904,6 +1904,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.TurnUsage = describeTurnUsage(st.TurnUsage, st.Target(), targetReportsTurnUsage(cfg, st), now)
 	if ledger, ok := state.LoadUsageLedger(l.StateDir); ok {
 		out.UsageLedger = describeUsageLedger(ledger)
+		out.UsageLedger.limits = cfg.Loop.Limits
 	}
 	if probeHist, ok := state.LoadProbeHistory(l.StateDir); ok {
 		out.ProbeHistory = describeProbeHistory(probeHist)

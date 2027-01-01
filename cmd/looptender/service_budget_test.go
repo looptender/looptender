@@ -389,12 +389,8 @@ func TestServiceBudgetLegacyAndRetainedHistory(t *testing.T) {
 	if !legacyBudgetEvidence(b.f.host, b.p.StateDir) {
 		t.Fatal("armed legacy fallback")
 	}
-	definition, e := serviceDefinition(b.p)
-	if e != nil {
-		t.Fatal(e)
-	}
 	_, before := b.record(t)
-	if e = removeServiceFiles(b.f.host, b.p.StateDir, b.p, definition); e != nil {
+	if e := removeServiceFiles(b.f.host, b.p.StateDir, b.p); e != nil {
 		t.Fatal(e)
 	}
 	after, e := os.ReadFile(filepath.Join(b.p.StateDir, serviceBudgetName))
