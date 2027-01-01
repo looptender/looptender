@@ -770,8 +770,8 @@ set this way.
 
 From v0.7.0. Decided in the
 [Sessionpipe parity design](design/sessionpipe-parity.md#decided-2026-12-30)
-(answers 4, 5 and 6). Tested with stand-in agents only: no real observed
-session has started a lane.
+(answers 4, 5 and 6). A Claude Code chat in VS Code started two lanes on
+2027-01-01. The carry-on step at a usage limit has only fixture coverage.
 
 A loop that observes a session through [Sessionpipe](sessionpipe.md) has no
 route a lane can run on: its only route is the observed session. Such a loop
@@ -883,9 +883,10 @@ loop:
 
 From v0.7.0. When the last check read the observed session at a usage limit
 (this needs [`limits_file`](sessionpipe.md#limits-from-a-tier-1-file-opt-in)),
-`status` and `doctor` give you a ready `lanes spawn` command. You run it, from
-a terminal of your own; Looptender never does. The observed session is sent
-nothing and stays the loop's session.
+`status` and `doctor` can give you a ready `lanes spawn` command. Local Studio
+also lets you copy it when identifiers are visible. Run it in your own
+terminal. Starting the lane sends nothing to the observed session, which
+stays the loop's session.
 
 1. **Beforehand:** name a lane route on an account or provider with its own
    limit, and enable lanes. Looptender does not know which account the observed
