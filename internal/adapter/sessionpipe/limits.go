@@ -16,10 +16,11 @@ import (
 )
 
 const (
-	LimitsStateFile    = "sessionpipe-limits.json"
-	limitsStateVersion = 1
-	maxLimitWindows    = 8
-	maxResetAhead      = 35 * 24 * time.Hour
+	LimitsStateFile         = "sessionpipe-limits.json"
+	limitsStateVersion      = 1
+	limitsUnresolvedVersion = 2
+	maxLimitWindows         = 8
+	maxResetAhead           = 35 * 24 * time.Hour
 )
 
 var (
@@ -112,7 +113,8 @@ func (a *Adapter) loadLimits() limitsState {
 		return fresh
 	}
 	var s limitsState
-	if json.Unmarshal(b, &s) != nil || s.Version != limitsStateVersion || s.Binding != fresh.Binding || s.Offset < 0 ||
+	if json.Unmarshal(b, &s) != nil || (s.Version != limitsStateVersion && s.Version != limitsUnresolvedVersion) ||
+		s.Binding != fresh.Binding || s.Offset < 0 ||
 		s.LastSeq < 0 || s.LastSeq > (1<<53)-1 || (s.ErrorSeq != nil && (!s.HasSeq || *s.ErrorSeq < 0 || *s.ErrorSeq > s.LastSeq || s.ErrorAt.IsZero() || s.ErrorClass == "")) ||
 		len(s.Windows) > maxLimitWindows || (s.ErrorClass != "" && !knownClass(s.ErrorClass)) {
 		return fresh
@@ -126,7 +128,10 @@ func (a *Adapter) loadLimits() limitsState {
 }
 
 func (a *Adapter) saveLimits(s limitsState) error {
-	s.Version, s.Binding = limitsStateVersion, a.binding()
+	if s.Version != limitsUnresolvedVersion || s.ErrorSeq != nil || s.ErrorClass == "" {
+		s.Version = limitsStateVersion
+	}
+	s.Binding = a.binding()
 	if err := os.MkdirAll(a.dir, 0o700); err != nil {
 		return err
 	}
@@ -322,13 +327,16 @@ func (a *Adapter) readLimits(keep bool) (limitsState, bool, error) {
 	if rerr != nil {
 		return s, false, rerr
 	}
-	if caughtUp && s.ErrorClass != "" && s.ErrorSeq == nil {
+	if caughtUp && s.Version == limitsStateVersion && s.ErrorClass != "" && s.ErrorSeq == nil {
 		var prior limitsState
 		replayed := a.replayTail(f, s.Offset, size, &readState{}, func(line []byte, _ *readState) error {
 			return a.applyLimits(line, &prior)
 		})
 		if replayed && prior.LastSeq == previousSeq && prior.ErrorClass == s.ErrorClass && prior.ErrorAt.Equal(s.ErrorAt) {
 			s.ErrorSeq = prior.ErrorSeq
+		}
+		if s.ErrorSeq == nil {
+			s.Version = limitsUnresolvedVersion
 		}
 	}
 	if !keep {

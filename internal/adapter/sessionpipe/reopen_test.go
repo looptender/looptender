@@ -343,3 +343,83 @@ func TestReopenSuccessfulCloseReadOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestReopenLegacyLimitsRecoveryOnce(t *testing.T) {
+	for _, kind := range []string{"outside window", "recoverable", "ambiguous"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newLimitsFixture(t, "codex")
+			policy := map[string]any{"reason": "error", "error": "cyber_policy"}
+			f.both("codex", "turn.ended", 0, t0, map[string]any{"reason": "error", "turn_id": "first"}, policy)
+			f.both("codex", "session.ended", 1, t0, nil, nil)
+			if kind == "outside window" {
+				unrelated := lineFor(other, 1, "session.heartbeat", 1, t0, nil)
+				f.one(strings.Repeat(unrelated, MaxReadPerCheck/len(unrelated)+1))
+				f.observe(t0)
+			}
+			f.both("codex", "session.started", 2, t0, nil, nil)
+			if o := f.observe(t0); o.ErrorClass != decide.ErrRestricted {
+				t.Fatal(o)
+			}
+			legacy := f.a.loadLimits()
+			legacy.ErrorSeq = nil
+			if kind == "ambiguous" {
+				legacy.ErrorAt = t0.Add(-time.Second)
+			}
+			if err := f.a.saveLimits(legacy); err != nil {
+				t.Fatal(err)
+			}
+			record := func() string {
+				b, err := os.ReadFile(f.a.limitsStatePath())
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(b)
+			}
+			check := func(o decide.Observation) {
+				t.Helper()
+				want := decide.ErrUnknown
+				if kind == "recoverable" {
+					want = decide.ErrRestricted
+				}
+				if o.State != decide.Error || o.ErrorClass != want || o.Gone {
+					t.Fatal(o)
+				}
+			}
+			peek := func() {
+				t.Helper()
+				before := record()
+				o, err := f.a.Peek(t.Context())
+				if err != nil || record() != before {
+					t.Fatalf("peek changed the limits record or failed: %v", err)
+				}
+				check(o)
+			}
+			peek()
+			check(f.observe(t0))
+			saved := f.a.loadLimits()
+			if saved.ErrorClass != legacy.ErrorClass || !saved.ErrorAt.Equal(legacy.ErrorAt) || (saved.ErrorSeq != nil) != (kind == "recoverable") {
+				t.Fatal(saved)
+			}
+			for _, keep := range []bool{false, true} {
+				f.a.now = func() time.Time {
+					t.Errorf("replayed unchanged limits with keep=%v", keep)
+					return t0
+				}
+				if _, caughtUp, err := f.a.readLimits(keep); err != nil || !caughtUp {
+					t.Fatal(caughtUp, err)
+				}
+			}
+			f.a.CheckAt(t0)
+			peek()
+			check(f.observe(t0))
+			f.both("codex", "turn.ended", 5, t0, map[string]any{"reason": "error", "turn_id": "second"}, policy)
+			if o := f.observe(t0); o.ErrorClass != decide.ErrRestricted || o.ErrorTurn != idToken("second") {
+				t.Fatal(o)
+			}
+			f.both("codex", "turn.ended", 7, t0, map[string]any{"reason": "stop"}, map[string]any{"reason": "stop"})
+			if o := f.observe(t0); o.State != decide.Idle || o.ErrorClass != decide.ErrNone {
+				t.Fatal(o)
+			}
+		})
+	}
+}
