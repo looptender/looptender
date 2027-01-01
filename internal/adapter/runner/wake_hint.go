@@ -13,6 +13,10 @@ import (
 var wakeHintNow = time.Now
 
 func emitHeadlessExitWakeHint(dir string) {
+	emitTurnExitWakeHint(dir, headlessExitEventID(dir, turnKey))
+}
+
+func emitTurnExitWakeHint(dir, eventID string) {
 	stateDir, ok := loopStateDirForRunner(dir)
 	if !ok {
 		return
@@ -20,7 +24,7 @@ func emitHeadlessExitWakeHint(dir string) {
 	now := wakeHintNow().UTC()
 	_, _ = wakehint.Record(stateDir, wakehint.Hint{
 		Source:     wakehint.SourceHeadlessExit,
-		EventID:    headlessExitEventID(dir, turnKey),
+		EventID:    eventID,
 		ReceivedAt: now,
 	}, wakehint.Policy{}, now)
 }
@@ -51,6 +55,10 @@ func headlessExitEventID(dir, key string) string {
 	if rec, err := Dir(dir).record(); err == nil && rec.StopKey != "" {
 		seed = waitKey(rec)
 	}
+	return turnExitEventID(seed)
+}
+
+func turnExitEventID(seed string) string {
 	if seed == "" {
 		return ""
 	}

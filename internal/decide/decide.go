@@ -45,6 +45,7 @@ type Observation struct {
 	ErrorTurnOutput     bool
 	State               State
 	ErrorClass          ErrorClass
+	Unfamiliar          UnfamiliarError
 	Turn                *TurnActivity
 	TurnUnknown         bool
 	TurnCompletedAt     time.Time
@@ -122,6 +123,7 @@ type Input struct {
 	Failover Failover
 
 	SwitchBackReady     bool
+	ReturnKeepsLanes    bool
 	DeclineAcknowledged bool
 	AfterDecline        bool
 	RefusalStreak       int
@@ -143,6 +145,8 @@ type Input struct {
 
 	Reprompts         int
 	MaxReprompts      int
+	UnfamiliarTried   bool
+	UnfamiliarFor     time.Duration
 	SinceLastReprompt time.Duration
 	Backoff           time.Duration
 	BackoffKept       bool
@@ -667,7 +671,7 @@ func decideRules(in Input) Decision {
 					}
 					return d
 				}
-			} else if in.AssignmentReady <= 0 || !idle || o.ChildrenUnverified {
+			} else if !returnsWithLanesWorking(in) && (in.AssignmentReady <= 0 || !idle || o.ChildrenUnverified) {
 				online := in
 				online.NetworkDown = false
 				if in.AssignmentReady <= 0 && laneSlotsWake(online) {
@@ -712,7 +716,7 @@ func decideRules(in Input) Decision {
 		if hostOverloadWake(in) && !(o.ActiveChildren == 0 && idleHold(in)) {
 			return Decision{Action: Wake, Reason: HostOverloadWakeReason, HostOverloadWake: true}
 		}
-		if in.SwitchBackReady && o.ActiveChildren == 0 {
+		if in.SwitchBackReady && o.ActiveChildren == 0 || returnsWithLanesWorking(in) {
 			return Decision{Action: SwitchBack, Reason: "a more preferred route may be available"}
 		}
 		if qs, ok := decideQuotaSwitch(in); ok {
@@ -970,16 +974,16 @@ func decideError(in Input) Decision {
 	if o.ErrorClass == ErrAuth {
 		return Decision{Action: AwaitUser, Reason: "auth error"}
 	}
-	if in.Reprompts >= in.MaxReprompts {
+	if RepromptsSpent(in) {
 		if StoppedByTurnCap(o) {
 			return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: turnCapHoldReason(in)}
 		}
-		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: "error persisted after re-prompts"}
+		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: ErrorPersistedReason}
 	}
 	if o.ErrorClass == ErrRateLimit && in.NoResetWait > 0 {
 		return none(NoResetWaitReason)
 	}
-	if (in.Reprompts > 0 || in.BackoffKept) && in.SinceLastReprompt < in.Backoff {
+	if (in.Reprompts > 0 || in.BackoffKept) && in.SinceLastReprompt < in.Backoff || HasItsOwnReprompt(o) && in.UnfamiliarFor < in.Backoff {
 		return none("backing off after error")
 	}
 	if StoppedByTurnCap(o) {
@@ -1291,6 +1295,11 @@ func classOrUnknown(c ErrorClass) ErrorClass {
 		return ErrUnknown
 	}
 	return c
+}
+
+func returnsWithLanesWorking(in Input) bool {
+	o := in.Obs
+	return in.SwitchBackReady && in.ReturnKeepsLanes && o.State == Idle && !o.IdleUsageLimit && !o.ChildrenUnverified && o.Queued == 0 && o.Background == 0
 }
 
 func childrenWake(in Input) (Decision, bool) {

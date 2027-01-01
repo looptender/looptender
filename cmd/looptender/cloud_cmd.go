@@ -69,7 +69,7 @@ func readCloudSnapshot(ctx context.Context) ([]byte, error) {
 }
 
 func cloudSnapshotJSON(r dockReport) ([]byte, error) {
-	s := buildStudioSnapshot(r, "")
+	s := withoutAsLimit(buildStudioSnapshot(r, ""))
 	for i := range s.Loops {
 		s.Loops[i].Name = cloudLoopName(s.Loops[i].Name, s.Loops[i].InternalName)
 	}

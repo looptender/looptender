@@ -22,6 +22,8 @@ type limitsView struct {
 	off      bool
 	step     int
 	kept     bool
+
+	movesLanes bool
 }
 
 var limitsKindSaid = map[string][2]string{
@@ -77,6 +79,7 @@ func limitsViewOf(l config.Loop, x config.Candidate, step int) limitsView {
 		reach := limitsReachOf(x.Agent)
 		v.reach = &reach
 	}
+	v.movesLanes = x.BB.MovesLanes()
 	if x.BB != nil && x.BB.NewThread {
 		v.lanes(x.BB)
 	}
@@ -95,7 +98,7 @@ func (v *limitsView) lanes(b *config.BB) {
 }
 
 func limitsRouteView(rt config.Route, step int) limitsView {
-	v := limitsView{id: rt.ID, provider: rt.Provider, model: rt.Model, effort: rt.Effort, account: rt.Account, kind: rt.Enter, switchAt: rt.SwitchAt, off: rt.Disabled, step: step}
+	v := limitsView{id: rt.ID, provider: rt.Provider, model: rt.Model, effort: rt.Effort, account: rt.Account, kind: rt.Enter, switchAt: rt.SwitchAt, off: rt.Disabled, step: step, movesLanes: rt.Lanes == config.LanesSame}
 	if rt.Enter == config.EnterNewConversation {
 		b := &config.BB{NewThread: true, Model: rt.Model, Reasoning: rt.Effort, PermissionMode: rt.PermissionMode, ChildModel: rt.ChildModel, ChildReasoning: rt.ChildReasoning}
 		v.permission = limitsPermissionSaid[b.NewThreadPermission()]
@@ -224,6 +227,9 @@ func (s *limitsSetup) differences(before, after []limitsView, wants func(int) li
 		}
 		if old.lanesModel != now.lanesModel && old.lanesModel != "" && now.lanesModel != "" {
 			say("puts lanes on %s. It was %s.", now.lanesModel, old.lanesModel)
+		}
+		if old.movesLanes && !now.movesLanes {
+			say("no longer moves lanes that stop at a limit.")
 		}
 		switch was, is := limitsMovesEarly(old.switchAt), limitsMovesEarly(now.switchAt); {
 		case was && !is:

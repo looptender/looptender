@@ -250,7 +250,7 @@ looptender never reads the work it supervises: decisions come from structured st
 
 What holds today:
 
-- A failure that is not classified from a structured signal is `unknown`, and `unknown` never triggers a move to a fallback; after bounded re-prompts the loop holds for a person. A refusal that surfaces as an unclassified error is therefore not routed around.
+- A failure that is not classified from a structured signal is `unknown`, and `unknown` never triggers a move to a fallback unless a person says that error was a limit; after bounded re-prompts the loop holds for a person. A refusal that surfaces as an unclassified error is therefore not routed around.
 - A move happens only for the structured error classes a loop lists in `errors.failover_on`, and only to fallbacks a person configured. looptender never signs in by itself, creates accounts or copies a credential into another store or file, and its headless runners pass a permission mode, sandbox setting or extra arguments only when the loop's configuration sets them.
 
 What does not hold today:

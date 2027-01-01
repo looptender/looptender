@@ -85,6 +85,21 @@ type LaneRecoverer interface {
 	ForgetLanes()
 }
 
+type LaneSession interface {
+	ModelSetter
+	Send(ctx context.Context, prompt string, mode Mode) error
+}
+
+type LaneMover interface {
+	ParkedLane(ctx context.Context, id string) (decide.ParkedLane, error)
+	LaneNow(ctx context.Context, id string, last decide.ParkedLane) decide.ParkedLane
+	SessionLimits() []decide.BlockedLimit
+	SessionWorkedAt() time.Time
+	LaneWorkedAt(ctx context.Context, id string) time.Time
+	LaneSession(id string) (LaneSession, bool)
+	CancelLaneOwnRetry(ctx context.Context, id string, read OwnRetry) (bool, error)
+}
+
 type SignalExitReporter interface {
 	SignalExits() int
 }
@@ -95,6 +110,11 @@ type TurnRecorder interface {
 
 type TurnEndTeller interface {
 	TellsTurnEnd() bool
+}
+
+type TurnPoller interface {
+	TurnPollEvery() time.Duration
+	PollTurn(ctx context.Context) (decide.Observation, error)
 }
 
 type TurnEndReader interface {

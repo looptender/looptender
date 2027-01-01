@@ -86,8 +86,8 @@ Looptender with a fix for limits that is not in a release, a check every minute.
 - **A helper script the agent wrote played the round that was won.** It worked
   from the picture on the screen and sent keys and pointer moves, which the brief
   allowed. 2,100 points, no life lost, 1 minute 5 seconds.
-- The agent wrote a file to say that it was finished, and the loop was held for a
-  person. That is the agent's word.
+- The agent wrote a file to say that it was finished, and the loop then waited for
+  a person. That is the agent's word.
 
 **Cost of the three, counted apart:**
 

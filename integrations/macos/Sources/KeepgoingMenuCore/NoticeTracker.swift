@@ -30,6 +30,7 @@ public enum NoticeKinds {
         ("bound", "A deadline or send limit is reached"),
         ("host", "This computer's session or load"),
         ("model_step", "A conversation is stepped to another model"),
+        ("app_format", "An app changes what it sends"),
     ]
     public static let defaultOn: Set<String> = ["needs_you", "limit", "supervisor_gone", "host"]
 }
