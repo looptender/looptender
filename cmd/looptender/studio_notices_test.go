@@ -35,6 +35,9 @@ func everyNotice(t *testing.T) []panelNotice {
 	add("l21", step(state.ModelStep{Failed: true}))
 	add("l22", step(state.ModelStep{StoodDown: true, StoodDownAt: noticeNow}))
 	add("l23", step(state.ModelStep{StoodDown: true, StoodDownAt: noticeNow, StoodDownWhy: "looptender could not confirm the conversation's model"}))
+	add("l32", func(l *dockLoop) {
+		l.QuietLoop = &quietLoopOut{Since: noticeNow.Add(-3 * time.Hour), words: "a message is queued on the conversation and has not been taken up", action: "Open the conversation and send or delete the queued message."}
+	})
 	add("l33", step(state.ModelStep{NoReset: true}))
 	add("l34", step(state.ModelStep{NoReset: true, Failed: true}))
 	add("l24", func(l *dockLoop) { l.Waiting = &dockWaiting{Kind: "checks"} })

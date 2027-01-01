@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/allowance"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/health"
@@ -196,7 +197,7 @@ func (v usageView) projectionText() string {
 	parts := make([]string, 0, len(v.Windows))
 	note := false
 	for _, w := range v.Windows {
-		parts = append(parts, w.Projection.text(w.Key, w.ResetsAt))
+		parts = append(parts, w.Projection.text(accounts.QuotaWindowName(w.Key), w.ResetsAt))
 		note = note || w.Projection.needsReadings()
 	}
 	out := strings.Join(parts, "; ")
@@ -231,11 +232,12 @@ func (v usageView) text() string {
 	}
 	parts := make([]string, 0, len(v.Windows))
 	for _, w := range v.Windows {
+		name := accounts.QuotaWindowName(w.Key)
 		if w.Stale {
-			parts = append(parts, fmt.Sprintf("%s stale (window reset %s)", w.Key, w.ResetsAt.UTC().Format("2006-01-02 15:04Z")))
+			parts = append(parts, fmt.Sprintf("%s stale (window reset %s)", name, w.ResetsAt.UTC().Format("2006-01-02 15:04Z")))
 			continue
 		}
-		s := fmt.Sprintf("%s %d%%", w.Key, usagePercent(w.Used))
+		s := fmt.Sprintf("%s %d%%", name, usagePercent(w.Used))
 		if w.ResetsAt != nil {
 			s += " resets " + w.ResetsAt.UTC().Format("2006-01-02 15:04Z")
 		}

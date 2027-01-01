@@ -230,6 +230,13 @@ func usageQuota(views map[string]accounts.QuotaView, id string, now time.Time) (
 		at = s.RetrievedAt
 	}
 	text := strings.TrimSpace(s.Text)
+	if s.Source == accounts.ClaudeQuotaSource {
+		for _, row := range s.Rows {
+			if row.UsedPercent != nil {
+				text += " " + row.Name + " " + row.Text + "."
+			}
+		}
+	}
 	if text == "" {
 		text = "No quota reading is saved."
 	}
@@ -251,6 +258,9 @@ func printUsageLimit(w io.Writer, u *usageLimitStatus, now time.Time) {
 	fmt.Fprintln(w)
 	if a := u.Account; a != nil && a.Match == "route_account" {
 		fmt.Fprintf(w, "  account at the limit: %s (the account its route states)\n", a.Label)
+		if a.QuotaAt != nil && a.Quota != "" {
+			fmt.Fprintln(w, "  "+a.Quota)
+		}
 	} else if a != nil {
 		fmt.Fprintf(w, "  account at the limit: probably %s. %s\n", a.Label, a.Caveat)
 	} else {

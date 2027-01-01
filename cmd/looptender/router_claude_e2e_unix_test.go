@@ -40,6 +40,8 @@ type claudeRouterHarness struct {
 	keychain    *fakeKeychain
 }
 
+var turnTrust string
+
 type accountSeen struct {
 	mu       sync.Mutex
 	accounts []string
@@ -112,6 +114,8 @@ func newClaudeRouterHarness(t *testing.T, subs ...claudeSub) *claudeRouterHarnes
 	t.Setenv(control.SupervisedLoopVar, "")
 	h := &claudeRouterHarness{t: t, routerDir: shortRouterTestDir(t, "rclaude-"), up: &standin.Upstream{}, seen: &accountSeen{}}
 	h.keychain = &fakeKeychain{items: map[string][]byte{}, errs: map[string]error{}}
+	turnTrust = filepath.Join(h.routerDir, routerFrontCertName)
+	t.Cleanup(func() { turnTrust = "" })
 	base := t.TempDir()
 	h.accountsDir = filepath.Join(base, "accounts")
 	workDir := filepath.Join(base, "work")
@@ -208,8 +212,12 @@ func (h *claudeRouterHarness) startRouter() *runningCommand {
 }
 
 func (h *claudeRouterHarness) startFront(port string) (*runningCommand, string) {
-	rc := h.start("router", "front", "--dir", h.routerDir, "--port", port, "--upstream", h.provider.URL, "--drain", "1s")
-	return rc, h.waitFor(rc, `front: listening on (http://127\.0\.0\.1:\d+)`)
+	return h.startFrontAs(port, "--tls")
+}
+
+func (h *claudeRouterHarness) startFrontAs(port string, extra ...string) (*runningCommand, string) {
+	rc := h.start(append([]string{"router", "front", "--dir", h.routerDir, "--port", port, "--upstream", h.provider.URL, "--drain", "1s"}, extra...)...)
+	return rc, h.waitFor(rc, `front: listening on (https?://127\.0\.0\.1:\d+)`)
 }
 
 func (h *claudeRouterHarness) point(frontURL, settingsPath string) (baseURL, secret string) {
@@ -239,7 +247,7 @@ func sendTurn(t *testing.T, baseURL, secret, token, account, session string) (in
 	if secret != "" {
 		req.Header.Set(pointer.SecretHeader, secret)
 	}
-	resp, err := (&http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 10 * time.Second}).Do(req)
+	resp, err := trustingClient(t, turnTrust).Do(req)
 	if err != nil {
 		return 0, err.Error()
 	}
@@ -516,7 +524,7 @@ func TestPlanRouterOnWithTheDefaultLoginMark(t *testing.T) {
 			{ID: "fedcba9876543210fedcba9876543210", Label: "spare", Provider: login.ProviderClaude, Mode: "explicit_directory", Directory: spareDir},
 		}}
 	}
-	rec := routerServiceRecord{Port: 4242}
+	rec := routerServiceRecord{Port: 4242, TLS: true}
 	cases := []struct {
 		name     string
 		mark     bool
