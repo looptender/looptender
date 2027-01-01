@@ -56,8 +56,13 @@ what agent sessions are doing.
    looptender init --agent sessionpipe --session claude-code:<id>
    ```
 
-4. Run the `sessionpipe sink add …` line it prints, then send the chat one
-   message.
+4. Run `sessionpipe sink list`. Stop if the list is unavailable or the file
+   has conflicting writers. Reuse an active tier-0 sink by setting
+   `sessionpipe.events_file` to its private file's absolute path. For example,
+   a second chat can read the same `orchard.jsonl` as the first. Only run the
+   printed `sessionpipe sink add` command for an unused name and an unused
+   destination in a private folder. A duplicate name replaces the existing
+   sink. Then send the chat one message.
 5. Run the `doctor -c …` line it prints, and do what its last line says.
 6. Run the `start --foreground -c …` line it prints, with `--background` instead
    of `--foreground` to keep it running after the terminal closes. Then
