@@ -1,0 +1,1 @@
+- The guide to Looptender inside a smolvm machine now reports a 115-minute run of three loops under the memory limit, and what the loops did when every turn was refused at a spending limit.
