@@ -179,7 +179,7 @@ Limits: the rules are compared as text and Claude Code is not asked. A rule coun
 
 ## Grok Build diagnostics
 
-For a Grok Build loop, doctor resolves the configured `agent` executable and may read `--version`; `--offline` skips that call. It recognizes the date/hash version shape without treating it as a verified compatibility range. Account identity, login health and quota state remain unavailable. The `agent.<target>.capabilities` check also describes the missing IDE attachment, interactive permission bridge and quota/reset/fallback support. Doctor never runs Grok Build login, model-list or prompt commands. These source-only checks do not establish real-provider readiness; see [Grok Build evidence](cursor.md).
+For a Grok Build loop, doctor resolves the configured `agent` executable and may read `--version`; `--offline` skips that call. It recognizes the date/hash version shape and, on the ACP transport, the version `grok` prints, without treating it as a verified compatibility range. Account identity, login health and quota state remain unavailable. The `agent.<target>.capabilities` check also describes the missing IDE attachment, interactive permission bridge and quota/reset/fallback support. Doctor never runs Grok Build login, model-list or prompt commands. These source-only checks do not establish real-provider readiness; see [Grok Build evidence](cursor.md).
 
 ## BB automation diagnostics
 

@@ -899,6 +899,9 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 	version := ""
 	if err == nil {
 		version = doctorAgentVersion(a.Adapter, out)
+		if a.Cursor != nil && a.Cursor.ACP() && version == "" {
+			version = doctorGrokBinaryVersion(out)
+		}
 	}
 	printCursor := a.Cursor != nil && !a.Cursor.ACP()
 	grokBinary, cursorCLI := "", false
