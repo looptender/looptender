@@ -276,9 +276,11 @@ description text.
   before the token file was last written is ignored.
 - **A token in the environment** is judged apart from the saved one, since only
   the process that has it knows it. When it was refused, the text says so.
-  `telegram test` with an accepted token clears it. If you keep the token only
-  in a supervisor's environment, the saved token still reads as missing, and
-  the text says that the sending process may have it.
+  `telegram test` with an accepted token clears it. An outage is different: it
+  is about the connection and not the token, so the next answer to the saved
+  token also ends one that a process with another token recorded. If you keep
+  the token only in a supervisor's environment, the saved token still reads as
+  missing, and the text says that the sending process may have it.
 - **Never set up** is not a fault and shows nothing, unless a loop reports to
   Telegram and its last notice was refused or found no pairing: then `status`,
   Studio and the menu name that loop.

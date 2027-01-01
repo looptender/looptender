@@ -174,6 +174,32 @@ func TestATokenFromTheEnvironmentIsKeptApartFromTheSavedOne(t *testing.T) {
 	s.want(t, NoticesReady, false)
 }
 
+func TestAnAnswerToTheSavedTokenEndsAnEnvironmentTokensOutage(t *testing.T) {
+	s := newNoticeStandIn(t)
+	other := "654321:example-other"
+	s.answer("sendMessage", 500, `{"ok":false,"error_code":500}`)
+	s.send(s.client(t, other), 42, 0)
+	s.want(t, NoticesUnreachable, true)
+	s.send(s.client(t, noticeToken), 42, 0)
+	s.want(t, NoticesUnreachable, false)
+	s.mu.Lock()
+	delete(s.out, "sendMessage")
+	s.mu.Unlock()
+	s.send(s.client(t, noticeToken), 42, 0)
+	s.want(t, NoticesReady, false)
+}
+
+func TestAnAnswerToAnEnvironmentTokenKeepsTheSavedTokensOutage(t *testing.T) {
+	s := newNoticeStandIn(t)
+	s.answer("sendMessage", 500, `{"ok":false,"error_code":500}`)
+	s.send(s.client(t, noticeToken), 42, 0)
+	s.mu.Lock()
+	delete(s.out, "sendMessage")
+	s.mu.Unlock()
+	s.send(s.client(t, "654321:example-other"), 42, 0)
+	s.want(t, NoticesUnreachable, false)
+}
+
 func TestACancelledSendAndAnUnpairedDeviceRecordNothing(t *testing.T) {
 	s := newNoticeStandIn(t)
 	ctx, cancel := context.WithCancel(context.Background())
