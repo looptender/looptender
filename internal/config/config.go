@@ -575,7 +575,35 @@ func (l Loop) TickTimeoutWarning() string {
 	return fmt.Sprintf("loop.tick_timeout is %s, so a check may take up to %s; an external scheduler's own timeout must be longer than that, or a slow check is killed before it records anything", l.TickTimeout.Duration, l.TickTimeout.Duration+TickTail)
 }
 
+func checkAntigravityModes(raw []byte) error {
+	if !bytes.Contains(raw, []byte("antigravity")) {
+		return nil
+	}
+	type route struct {
+		Antigravity struct {
+			Mode yaml.Node `yaml:"mode"`
+		} `yaml:"antigravity"`
+	}
+	var doc struct {
+		Loop       route   `yaml:"loop"`
+		Candidates []route `yaml:"candidates"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return err
+	}
+	for _, a := range append(doc.Candidates, doc.Loop) {
+		n := a.Antigravity.Mode
+		if n.Kind != 0 && (n.Tag != "!!str" || !ValidAntigravityMode(n.Value)) {
+			return errors.New(AntigravityModeError)
+		}
+	}
+	return nil
+}
+
 func Parse(raw []byte) (*Config, error) {
+	if err := checkAntigravityModes(raw); err != nil {
+		return nil, err
+	}
 	var cfg Config
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)

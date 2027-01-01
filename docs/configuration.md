@@ -381,6 +381,10 @@ See [Grok Build supervision](cursor.md) for stdin transport, exact identity, out
 
 <a id="generic-acp-agent"></a>
 
+## Antigravity permission mode
+
+On an `adapter: antigravity` route you can add `mode` under `antigravity` in the loop or its fallback file (unreleased). Only `default`, `accept-edits` and `plan` are accepted. `accept-edits` covers file edits only. Commands still ask unless your own rules allow them. Omit the key to leave your own `agy` settings alone. If Looptender confirmed a non-default mode in this conversation, removing the key stops the turn before any prompt. Set `default` and wait for confirmation first, or remove the saved session. See [permission mode](antigravity.md#permission-mode) for resume checks and failures.
+
 ## Generic ACP agent
 
 From v0.6.0; **fixture-tested with stand-in agents only, no live third-party ACP agent has been verified end to end**. `adapter: acp` supervises any stdio Agent Client Protocol (ACP) agent through Looptender's detached ACP worker, without bespoke per-agent transport glue.
@@ -417,7 +421,7 @@ loop:
 
 - It reads the `configOptions` the agent returns when the session opens and finds the option by ACP category, `model` or `thought_level`. Only when no option has that category does it take the option whose `id` is `model` or `thought_level`, and only if that option names no other category.
 - When the option's current value differs, it sends `session/set_config_option` and checks that the agent's answer shows the configured value. It sends nothing when the value is already set.
-- The turn fails as `unknown`, and **no prompt is sent**, when the agent returns no such option, does not list the configured value, refuses the change, or answers with another value. A `session/load` answered with `null` carries no options, so it fails the same way. The reason is not recorded: `status` shows the failure as `unknown` with no code of its own, so check the agent's option list when a turn fails right after you set `acp.model` or `acp.effort`.
+- The turn fails as `unknown`, and **no prompt is sent**, when the agent returns no such option, does not list the configured value, refuses the change, or answers with another value. A `session/load` answered with `null` carries no options, so it fails the same way. When the agent returns no such option or does not list the configured value, the error evidence reads `source=acp, code=option_unavailable`: compare `acp.model` and `acp.effort` with the values the agent offers. The evidence does not say which of the two it was. A malformed option list, a refused change and an answer with another value have no code of their own. The code is a diagnostic only: the class stays `unknown`, which never moves a loop.
 - A `config_option_update` during the turn that shows another model fails the turn.
 - Nothing else can be set. There is no key for an agent's `mode` or for any other option, and Looptender never sends `session/set_config_option` for one: a mode is often a permission setting, and that stays the person's own configuration of the agent.
 
