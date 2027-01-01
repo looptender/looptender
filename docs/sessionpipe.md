@@ -295,8 +295,9 @@ lines of the one configured session and, of those, only these:
     With a [limits file](#limits-from-a-tier-1-file-opt-in), a turn the
     provider refused or restricted just before the chat closed still holds
     the loop.
-  - **Running lanes finish.** Their results wait: after the chat is opened
-    again, `looptender lanes wait` prints them.
+  - **Running lanes finish.** Give [`looptender lanes wait`](native-lanes.md)
+    the lane IDs to read earlier results, even while the chat is closed.
+    Without IDs it waits for a lane to end after the command starts.
   - **A loop an earlier build held** because its session ended stays held until
     a person resumes it. If resumed while the chat is closed, the loop waits
     for the same session. Opening the session alone does not clear that hold.

@@ -512,6 +512,8 @@ func doctorSessionpipeSession(ctx context.Context, r *doctorReport, id, stateDir
 		r.add(id, "warning", "The session has ended and has not started again, and the loop is held for a person.", "Read the hold reason in status. Reopening the same session does not clear a hold. "+resume)
 	case o.Gone && r.ControlState != "enabled":
 		r.add(id, "warning", "The chat is closed. Reopening it does not change the loop controls.", "Check the control state before relying on this loop.")
+	case o.Gone && decide.Declined(o.ErrorClass):
+		r.add(id, "warning", "The chat is closed. Its last turn shows a refusal or provider restriction.", "Check status for a hold before continuing. Reopening the chat does not clear a restriction.")
 	case o.Gone:
 		r.add(id, "warning", "The chat is closed. The loop is not held: checks go on and nothing is sent.", "Open the same session again in its own program and the loop carries on by itself. A new session has another id and does not count. If the work is finished, stop the loop.")
 	case o.State == decide.Unknown:
