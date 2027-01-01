@@ -542,7 +542,7 @@ func waitForNext(ctx context.Context, cfg *config.Config, sig string, monitor *d
 func waitForNextCheck(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, leases ...*ownerLease) (bool, time.Time) {
 	return waitForNextSeeingNetwork(ctx, cfg, sig, monitor, func(ctx context.Context) bool {
 		return pollWake(ctx, cfg, leases...)
-	})
+	}, leases...)
 }
 
 func waitForNextWithPoll(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, poll func(context.Context) bool) bool {
@@ -550,7 +550,7 @@ func waitForNextWithPoll(ctx context.Context, cfg *config.Config, sig string, mo
 	return next
 }
 
-func waitForNextSeeingNetwork(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, poll func(context.Context) bool) (bool, time.Time) {
+func waitForNextSeeingNetwork(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, poll func(context.Context) bool, leases ...*ownerLease) (bool, time.Time) {
 	if waitSignature(cfg.Loop.StateDir) != sig {
 		monitor.Update("waiting", nil)
 		return ctx.Err() == nil, time.Time{}
@@ -580,6 +580,12 @@ func waitForNextSeeingNetwork(ctx context.Context, cfg *config.Config, sig strin
 					return ctx.Err() == nil, time.Now().UTC()
 				}
 			}
+			if plan.turn != nil && !now.Before(plan.nextTurn) {
+				plan.nextTurn = now.Add(plan.turn.Every)
+				if pollTurnEnd(ctx, cfg, plan.turn, leases...) {
+					return ctx.Err() == nil, time.Time{}
+				}
+			}
 			if poll(ctx) || waitSignature(cfg.Loop.StateDir) != sig {
 				return ctx.Err() == nil, time.Time{}
 			}
@@ -592,9 +598,10 @@ var networkRecheck = time.Minute
 var connectivity = supervise.Connectivity
 
 type waitPlan struct {
-	deadline, nextNetwork time.Time
-	networkEvery          time.Duration
-	online                func(context.Context) bool
+	deadline, nextNetwork, nextTurn time.Time
+	networkEvery                    time.Duration
+	online                          func(context.Context) bool
+	turn                            *supervise.TurnPoll
 }
 
 func planWait(cfg *config.Config, now time.Time) waitPlan {
@@ -605,6 +612,9 @@ func planWait(cfg *config.Config, now time.Time) waitPlan {
 	}
 	if r := st.LimitResetsAt; r.After(now) && r.Before(p.deadline) {
 		p.deadline = r
+	}
+	if p.turn = supervise.NewTurnPoll(cfg, st); p.turn != nil {
+		p.nextTurn = now.Add(p.turn.Every)
 	}
 	if !st.NetworkDownSince.IsZero() {
 		if online := connectivity(cfg); online != nil {
@@ -628,6 +638,18 @@ func networkBack(ctx context.Context, cfg *config.Config, online func(context.Co
 }
 
 func pollWake(ctx context.Context, cfg *config.Config, leases ...*ownerLease) bool {
+	return pollAsOwner(cfg, leases, func() bool {
+		ctx, cancel := context.WithTimeout(ctx, cfg.Loop.Daemon.ControlPoll.Duration)
+		defer cancel()
+		return supervise.PollWake(ctx, cfg, nil)
+	})
+}
+
+func pollTurnEnd(ctx context.Context, cfg *config.Config, turn *supervise.TurnPoll, leases ...*ownerLease) bool {
+	return pollAsOwner(cfg, leases, func() bool { return turn.Ended(ctx, cfg, nil) })
+}
+
+func pollAsOwner(cfg *config.Config, leases []*ownerLease, poll func() bool) bool {
 	l, err := lock.Acquire(cfg.Loop.StateDir)
 	if err != nil {
 		return false
@@ -639,9 +661,7 @@ func pollWake(ctx context.Context, cfg *config.Config, leases ...*ownerLease) bo
 	if checkTransferSources(cfg, false) != nil {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(ctx, cfg.Loop.Daemon.ControlPoll.Duration)
-	defer cancel()
-	return supervise.PollWake(ctx, cfg, nil)
+	return poll()
 }
 
 func waitSignature(stateDir string) string {
@@ -727,6 +747,7 @@ type statusOut struct {
 	UsageMeasurement         usageMeasurement           `json:"usageMeasurement"`
 	Savings                  savingsStatus              `json:"savings"`
 	IdleSpacing              idleSpacingStatus          `json:"idleSpacing"`
+	EarlyChecks              *earlyChecksStatus         `json:"earlyChecks,omitempty"`
 	WakeCache                *wakeCacheStatus           `json:"wakeCache,omitempty"`
 	LaneUse                  *laneUseStatus             `json:"laneUse,omitempty"`
 	LaneModels               *laneModelsStatus          `json:"laneModels,omitempty"`
@@ -1130,6 +1151,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printUsageLimit(w, out.UsageLimit, now)
 		printRouteAccount(w, out.RouteAccount, now)
 		printIdleSpacing(w, out.IdleSpacing, now)
+		printEarlyChecks(w, out.EarlyChecks)
 		printWakeCache(w, out.WakeCache)
 	}
 	fmt.Fprintf(w, "progress flag: %s\n", noProgressText(out.NoProgress, loopHeld(out.Control, out.controlUnreadable)))
@@ -1804,6 +1826,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.ProviderRestriction = describeProviderRestriction(routeAgent)
 	out.AccountHold = describeAccountHold(routeAgent)
 	out.IdleSpacing = describeIdleSpacing(st, l.Progress, loadIdleRepeatRead(l.StateDir))
+	out.EarlyChecks = describeEarlyChecks(l.StateDir, l.Daemon.Interval.Duration)
 	wakeCache, wakeCacheErr := state.LoadWakeCache(l.StateDir)
 	out.WakeCache = describeWakeCache(wakeCache, wakeCacheErr, l.Progress)
 	out.LaneUse = laneUseOf(l)

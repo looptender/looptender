@@ -152,6 +152,19 @@ type Process struct {
 	ExitCodes     map[int]string    `yaml:"exit_codes,omitempty"`
 	Env           map[string]string `yaml:"env,omitempty"`
 	Timeout       Duration          `yaml:"timeout,omitempty"`
+	TurnEndPoll   *Duration         `yaml:"turn_end_poll,omitempty"`
+}
+
+const (
+	DefaultTurnEndPoll = 30 * time.Second
+	MinTurnEndPoll     = 15 * time.Second
+)
+
+func (p Process) TurnEndPollEvery() time.Duration {
+	if p.TurnEndPoll == nil {
+		return DefaultTurnEndPoll
+	}
+	return p.TurnEndPoll.Duration
 }
 
 type Claude struct {
@@ -418,6 +431,9 @@ func (a Agent) validate(where string) []error {
 		}
 		if len(a.Process.ResumeCommand) == 0 {
 			add("process.resume_command is required")
+		}
+		if every := a.Process.TurnEndPollEvery(); every != 0 && every < MinTurnEndPoll {
+			add("process.turn_end_poll must be 0s (off) or at least %s", MinTurnEndPoll)
 		}
 		for code, class := range a.Process.ExitCodes {
 			if !ValidErrorClass(class) {
