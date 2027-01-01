@@ -44,6 +44,8 @@ const (
 	LaneStayReturnOff     LaneStay = "return_off"
 	LaneStayNotTaken      LaneStay = "change_not_taken"
 	LaneStayNotIdle       LaneStay = "not_idle"
+	LaneStaySettling      LaneStay = "settling"
+	LaneStayNotTold       LaneStay = "not_told"
 )
 
 func (s LaneStay) Known() bool {
@@ -52,7 +54,7 @@ func (s LaneStay) Known() bool {
 		LaneStayAccountLimit, LaneStayBusy, LaneStayOtherProvider, LaneStayModelUnread, LaneStayModelChanged, LaneStayNotListed, LaneStayLastStep,
 		LaneStayStepsNotReady, LaneStayTried, LaneStayDayCap, LaneStaySendAllowance, LaneStayOtherLoop, LaneStayReplaced, LaneStayNotSeen, LaneStayUnknown,
 		LaneStayNotSetBack, LaneStayTurnUnread, LaneStayProvider, LaneStayMoved, LaneStayEffortUnread,
-		LaneStayBeforeReset, LaneStayStillLimited, LaneStayNoCheck, LaneStayPersonChose, LaneStayReturnOff, LaneStayNotTaken, LaneStayNotIdle:
+		LaneStayBeforeReset, LaneStayStillLimited, LaneStayNoCheck, LaneStayPersonChose, LaneStayReturnOff, LaneStayNotTaken, LaneStayNotIdle, LaneStaySettling, LaneStayNotTold:
 		return true
 	}
 	return false
@@ -75,6 +77,7 @@ type LaneFailure struct {
 	Class  ErrorClass
 	Model  string
 	Effort string
+	At     time.Time
 }
 
 type BlockedLimit struct {
@@ -205,6 +208,10 @@ func LaneStaysAtLimit(p ParkedLane, provider string, now time.Time, waitIfResetW
 	if why := LaneLimitPasses(p.Facts, now, waitIfResetWithin); why != "" {
 		return why
 	}
+	return LaneModelKept(p)
+}
+
+func LaneModelKept(p ParkedLane) LaneStay {
 	switch o, f := p.Options, p.Failure; {
 	case o.Model == "" || f.Model == "":
 		return LaneStayModelUnread

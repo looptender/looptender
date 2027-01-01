@@ -48,6 +48,10 @@ func (m *laneMoves) wayBack(t *tick, l state.LaneMove) (int, decide.LaneStay) {
 	if l.Return.Tries >= effortTries {
 		return -1, decide.LaneStayNotTaken
 	}
+	return decide.ChooseLaneReturn(m.waysBack(t, l), t.returnPolicy(), l.Return.Today(t.now), t.now)
+}
+
+func (m *laneMoves) waysBack(t *tick, l state.LaneMove) []decide.LaneWayBack {
 	ways := make([]decide.LaneWayBack, len(l.Back))
 	for i, b := range l.Back {
 		to := m.step(func(s decide.LaneStep) bool { return decide.SameModel(s.Model, b.Model) })
@@ -55,7 +59,7 @@ func (m *laneMoves) wayBack(t *tick, l state.LaneMove) (int, decide.LaneStay) {
 			GoesBack: m.step(func(s decide.LaneStep) bool { return s.ID == b.Step }).GoesBack,
 			Listed:   to.Usable, Limited: to.Usable && m.stillLimited(t, to, b)}
 	}
-	return decide.ChooseLaneReturn(ways, t.returnPolicy(), l.Return.Today(t.now), t.now)
+	return ways
 }
 
 func (m *laneMoves) stillLimited(t *tick, to decide.LaneStep, b state.LaneBack) bool {
@@ -320,19 +324,36 @@ func (w laneReturning) stepBack() {
 }
 
 func (t *tick) lanesBackText(m prompt.Message, told []string) (prompt.Message, []string) {
-	type way struct{ from, to string }
+	type way struct {
+		from, to string
+		goesOn   bool
+	}
 	hashes := map[way][]string{}
 	for h, l := range t.laneMoves.rec.Lanes {
-		if l.Phase == state.LaneMoveReturned && !l.Return.At.IsZero() && !l.Return.Told {
-			k := way{l.Return.From, l.Return.To}
+		switch {
+		case l.Phase == state.LaneMoveReturned && !l.Return.At.IsZero() && !l.Return.Told:
+			k := way{l.Return.From, l.Return.To, l.Return.GoesOn}
+			hashes[k] = append(hashes[k], h)
+		case l.Phase == state.LaneMoveContinued && !l.Told:
+			k := way{l.From, l.To, true}
 			hashes[k] = append(hashes[k], h)
 		}
 	}
 	ways := slices.SortedFunc(maps.Keys(hashes), func(a, b way) int {
-		return strings.Compare(a.from+"\x00"+a.to, b.from+"\x00"+b.to)
+		if n := strings.Compare(a.from+"\x00"+a.to, b.from+"\x00"+b.to); n != 0 || a.goesOn == b.goesOn {
+			return n
+		}
+		if a.goesOn {
+			return -1
+		}
+		return 1
 	})
 	for _, k := range ways[:min(len(ways), laneMoveNotices)] {
-		m = prompt.WithLanesBack(m, len(hashes[k]), k.from, k.to)
+		if k.goesOn {
+			m = prompt.WithLanesContinued(m, len(hashes[k]), k.from, k.to)
+		} else {
+			m = prompt.WithLanesBack(m, len(hashes[k]), k.from, k.to)
+		}
 		told = append(told, hashes[k]...)
 	}
 	return m, told

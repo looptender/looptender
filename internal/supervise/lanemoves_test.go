@@ -1033,7 +1033,7 @@ func (w *bbWorld) restore(t *testing.T, c laneCrash) *bbLane {
 	return l
 }
 
-func (w *bbWorld) crashes(t *testing.T, at time.Time, id string) []laneCrash {
+func (w *bbWorld) stops(t *testing.T, at time.Time, id string) ([]laneCrash, map[string][]byte) {
 	t.Helper()
 	first := stateFiles(t, w.dir)
 	var out []laneCrash
@@ -1047,6 +1047,12 @@ func (w *bbWorld) crashes(t *testing.T, at time.Time, id string) []laneCrash {
 	w.bb.before, w.bb.after = keep("before"), keep("after")
 	w.tick(t, at)
 	w.bb.before, w.bb.after = nil, nil
+	return out, first
+}
+
+func (w *bbWorld) crashes(t *testing.T, at time.Time, id string) []laneCrash {
+	t.Helper()
+	out, first := w.stops(t, at, id)
 	for _, c := range out {
 		if c.files[state.LaneMovesName] != nil && strings.HasSuffix(c.name, "before update") {
 			files := maps.Clone(c.files)

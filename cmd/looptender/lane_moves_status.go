@@ -22,6 +22,7 @@ type laneMovesStatus struct {
 	OtherLogins  string            `json:"otherProviders"`
 	Moved        []laneMovedCount  `json:"moved,omitempty"`
 	WentBack     []laneMovedCount  `json:"wentBack,omitempty"`
+	GoesOn       []laneOnCount     `json:"toldToGoOn,omitempty"`
 	NotBack      []laneStayedCount `json:"notBackYet,omitempty"`
 	GoingBack    []laneLeftCount   `json:"goingBack,omitempty"`
 	RetryGone    int               `json:"retryCancelledNotMoved,omitempty"`
@@ -38,6 +39,11 @@ type laneMovesStatus struct {
 
 type laneMovedCount struct {
 	From  string `json:"from"`
+	On    string `json:"on"`
+	Lanes int    `json:"lanes"`
+}
+
+type laneOnCount struct {
 	On    string `json:"on"`
 	Lanes int    `json:"lanes"`
 }
@@ -88,7 +94,7 @@ var laneStayWords = map[decide.LaneStay]string{
 	decide.LaneStayEffortUnread:  "its effort could not be read",
 	decide.LaneStayTurnUnread:    "which turn failed could not be read, or something was asked of it since",
 	decide.LaneStayProvider:      "its provider could not be read",
-	decide.LaneStayMoved:         "it was moved and told to continue, and no new turn has failed since",
+	decide.LaneStayMoved:         "it was already told to continue after its last failed turn, and no new turn has failed since",
 	decide.LaneStayModelChanged:  "its model or effort was changed after its last turn",
 	decide.LaneStayNotListed:     "its model is not on this loop's list",
 	decide.LaneStayLastStep:      "no later step of the list moves lanes",
@@ -100,6 +106,10 @@ var laneStayWords = map[decide.LaneStay]string{
 	decide.LaneStayReplaced:      "another lane replaced it",
 	decide.LaneStayNotSeen:       "it was not seen working since this was turned on",
 	decide.LaneStayUnknown:       "its model was changed, and it is not known whether it was told to continue; look at it in BB",
+	decide.LaneStayStillLimited:  "its limit has reset, but something newer shows its model at a limit, or a check of it failed",
+	decide.LaneStayNoCheck:       "no later reset was reported, and no check or turn of this loop has worked on its model since",
+	decide.LaneStaySettling:      "its limit reset or its turn failed less than 2 minutes ago, and BB may still go on with it itself",
+	decide.LaneStayNotTold:       "BB did not take the message to continue, 3 times for this failed turn; tell it to continue yourself",
 	decide.LaneStayNotSetBack:    "something else changed on it while its model was being changed, so it was left as it was and not told to continue; look at it in BB",
 }
 
@@ -110,7 +120,7 @@ var laneNotBackWords = map[decide.LaneStay]string{
 	decide.LaneStayPersonChose:  "its model, effort or permission was changed by something else, so it is never put back",
 	decide.LaneStayReturnOff:    "the step that moved it says that lanes stay, or moves none now",
 	decide.LaneStayNotTaken:     "BB did not take the earlier model and effort; it is tried 3 times, and again a day later",
-	decide.LaneStayNotIdle:      "it is working or stopped in an error, and only an idle lane goes back",
+	decide.LaneStayNotIdle:      "it is working or stopped in an error; only an idle lane, or one whose last turn failed at a usage limit, goes back",
 	decide.LaneStayNotListed:    "its earlier model is not on this loop's list, or may not be used now",
 	decide.LaneStayDayCap:       "it went back as often as switch_back.max_probes_per_day allows in a day without a reported reset",
 	decide.LaneStayNotSetBack:   "it was left on its earlier model at a higher effort than it had; look at it in BB",
@@ -156,13 +166,11 @@ func describeLaneMoves(l config.Loop, fb *config.Fallbacks, rec *state.LaneMoves
 	}
 	left, person := map[laneLeftCount]int{}, map[laneForPerson]int{}
 	moved, stays := map[laneMovedCount]int{}, map[decide.LaneStay]int{}
+	goesOn := map[string]int{}
 	back, notBack, going := map[laneMovedCount]int{}, map[decide.LaneStay]int{}, map[laneLeftCount]int{}
 	for _, m := range rec.Lanes {
-		waits, model := decide.LaneStayUnknown, m.On
-		switch m.Phase {
-		case state.LaneMoveSending:
-			model = m.To
-		case state.LaneMoveNotSetBack:
+		waits, model := decide.LaneStayUnknown, m.To
+		if m.Phase == state.LaneMoveNotSetBack {
 			waits, model = decide.LaneStayNotSetBack, m.Left
 		}
 		shown := m.ShownToPerson(now)
@@ -198,6 +206,9 @@ func describeLaneMoves(l config.Loop, fb *config.Fallbacks, rec *state.LaneMoves
 		if r := m.Return; on && !r.At.IsZero() && now.Sub(r.At) < state.LaneShownFor {
 			back[laneMovedCount{From: r.From, On: r.To}]++
 		}
+		if on && m.Phase == state.LaneMoveContinued && now.Sub(m.At) < state.LaneShownFor {
+			goesOn[m.To]++
+		}
 		if on && m.Released && m.Phase == state.LaneMoveFailed {
 			out.RetryGone++
 		}
@@ -214,6 +225,9 @@ func describeLaneMoves(l config.Loop, fb *config.Fallbacks, rec *state.LaneMoves
 		return a.Reason+"\x00"+a.On < b.Reason+"\x00"+b.On
 	})
 	out.Moved, out.WentBack = laneMovedCounts(moved), laneMovedCounts(back)
+	for _, model := range slices.Sorted(maps.Keys(goesOn)) {
+		out.GoesOn = append(out.GoesOn, laneOnCount{model, goesOn[model]})
+	}
 	out.LeftOn, out.GoingBack = laneLeftCounts(left), laneLeftCounts(going)
 	out.LeftAlone = laneStayedCounts(stays, func(why decide.LaneStay) string { return laneStayWords[why] })
 	out.NotBack = laneStayedCounts(notBack, func(why decide.LaneStay) string {
@@ -259,7 +273,7 @@ func printLaneMoves(w io.Writer, s *laneMovesStatus) {
 		printLaneMovesOff(w, s)
 		return
 	}
-	fmt.Fprintf(w, "lanes at a limit: a lane that stops at a usage limit moves down this loop's list to %s, in its own conversation on the same provider and login, and is told to continue; once that limit has passed, an idle lane goes back to the model and effort it had, unless the step says lanes_return: stay; %s\n", strings.Join(s.Models, ", then "), s.OtherLogins)
+	fmt.Fprintf(w, "lanes at a limit: a lane that stops at a usage limit moves down this loop's list to %s, in its own conversation on the same provider and login, and is told to continue; once that limit has passed, an idle lane goes back to the model and effort it had, unless the step says lanes_return: stay; a lane that stopped at a limit is told once to continue, on its earlier model when that is free again, or where it is when its limit has reset and no step is left; %s\n", strings.Join(s.Models, ", then "), s.OtherLogins)
 	switch s.Availability {
 	case "unavailable":
 		fmt.Fprintf(w, "  no lane is moved: the record (%s) cannot be read, contradicts itself or is not this build's; it is kept, because it holds what was sent and today's count\n", state.LaneMovesName)
@@ -284,6 +298,9 @@ func printLaneMoves(w io.Writer, s *laneMovesStatus) {
 	}
 	for _, m := range s.WentBack {
 		fmt.Fprintf(w, "  put back in the last 24 hours: %d on %s, from %s\n", m.Lanes, m.On, m.From)
+	}
+	for _, l := range s.GoesOn {
+		fmt.Fprintf(w, "  told to continue in the last 24 hours, after a limit passed: %d on %s\n", l.Lanes, l.On)
 	}
 	if s.Failed > 0 {
 		fmt.Fprintf(w, "  not moved: %d, because the model could not be changed or the lane could not be told to continue; its model is as it was\n", s.Failed)

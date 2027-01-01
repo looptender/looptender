@@ -63,7 +63,7 @@ func (c Cursor) failedTurn() decide.LaneFailure {
 	if t == nil || t.Request.Key == "" || c.Error == nil || c.Error.Seq <= t.Start || c.Error.WillRetry || c.TurnStartSeq != t.Start {
 		return decide.LaneFailure{}
 	}
-	f := decide.LaneFailure{Turn: decide.FailedTurn{Request: t.Request.Key, Start: t.Start, Error: c.Error.Seq}, Class: c.Error.Class, Model: t.Request.Model, Effort: t.Request.Effort}
+	f := decide.LaneFailure{Turn: decide.FailedTurn{Request: t.Request.Key, Start: t.Start, Error: c.Error.Seq}, Class: c.Error.Class, Model: t.Request.Model, Effort: t.Request.Effort, At: c.Error.At}
 	if n := c.NextRequest; n != nil {
 		if n.Seq > c.Error.Seq {
 			return decide.LaneFailure{}

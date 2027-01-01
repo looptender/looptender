@@ -715,7 +715,7 @@ In a [route list](routes.md) it is `lanes: same` on a route with `enter: same_co
 - The turn that failed did not fail at a usage limit. A refusal, a policy block, a restriction, a network error and an unknown error never move a lane, also when a limit from an earlier turn is still on record.
 - A message is queued on it, or one that was never delivered. Looptender cancels neither. BB's own retry is different: see below.
 - The whole login is at its limit, so another model on it would not help, whatever else is blocked and whichever resets later. Every lane a check looks at is read before any is moved, and a limit read later in the same check counts at once, so one lane's log can hold the others. Such a limit is kept for the later checks too, also while the lane that showed it is not looked at again yet. It ends at its reset, or `switch_back.retry_every` after it was logged when no reset was reported. It ends sooner when the coordinator, or a lane whose log is read for this, finishes a turn that started after it: the login works again, for example because a person switched it. The lane that stopped at that limit itself still waits for the reset, or for a person. **Lanes do not yet move to another provider or login.**
-- Its limit has reset, or resets within `errors.wait_if_reset_within`.
+- Its limit resets within `errors.wait_if_reset_within`, or has reset while a later step is still ready. With no step left, it [goes on](#a-stopped-lane-goes-on).
 - It waits for a person, something still runs on it, or its model, the variant of it or its effort was changed after that turn. That is a person's choice.
 - Its model is not on the list, or no later step is ready.
 - It could not be read. It is tried again no sooner than `errors.backoff` later, also when a move was left unfinished on it, so it does not use up the turns of other lanes.
@@ -743,7 +743,7 @@ Once the limit that moved a lane has passed, Looptender puts the lane back on th
 
 - **When the limit has passed.** The reset that was reported is behind us, and nothing newer shows that model at a limit: no lane, no failed check of that step, not the coordinator itself and no limit on the whole login. If no reset was reported, a check that worked, or a turn the coordinator finished, on that model is needed. It must be at least `switch_back.min_after` after the move, later after each such return (as for [switching back](#switching-back)), and there are at most `switch_back.max_probes_per_day` of these returns for a lane in a day. Looptender makes no check of its own for a lane. On a loop that never checks that model again, such a lane stays where it is, and `status` says why.
 - **Where to.** A lane that moved down more than once goes to the most preferred of its earlier models that is free, in one change. A step with `lanes_return: stay` ends that search.
-- **Only an idle lane.** Nothing is queued, pending or running on it. A lane that works goes back after its turn. One stopped in an error is not idle, so it does not go back, also when its first model is free again.
+- **Only an idle lane.** Nothing is queued, pending or running on it. A lane that works goes back after its turn. One stopped in an error is not idle, so it does not go back; only one whose last turn failed at a usage limit [goes on at its earlier model](#a-stopped-lane-goes-on).
 - **Only if nobody else changed it.** Its model, effort and permission must be exactly as Looptender last read them. If one differs, Looptender leaves the lane alone from then on, and `status` says so. A later turn that fails at a limit still moves it down.
 - **The effort** is the one it had before the move, or lower when BB keeps a lower one. If BB keeps a higher one and takes no lower one, the lane is set back to the model it was moved to.
 - **If BB does not take the change**, for example while it restarts, it is tried 3 times. A day after the last try it may be tried 3 times more, and so on. `status` says so in the meantime. Only a lane that is left at a higher effort than it had, and cannot be changed again, is left for a person.
@@ -752,6 +752,19 @@ Once the limit that moved a lane has passed, Looptender puts the lane back on th
 - **If a person stops or pauses the loop in the middle**, nothing more is changed, and `status` names the model the lane was left on. The next check that may act finishes it.
 - **What it costs.** The change itself is free. The lane's next turn reads its context without the provider's cache, because a cache belongs to one model. A lane that was idle for longer than the cache lives pays for that reading on either model.
 - **What the coordinator hears.** Its next ordinary wake says how many lanes went back, from which model to which. It is not woken for it.
+
+#### A stopped lane goes on
+
+Unreleased; offline fixtures only. A lane whose last turn failed at a usage limit does nothing until somebody tells it to. With `lanes: same`, Looptender tells it "Please continue." once for that failed turn:
+
+- **On its earlier model, when that one is free again.** A lane that was moved and then reached a limit on the step's model is put back on the most preferred earlier model that is free, at the effort it had there or a lower one, and told to continue. "Free" means the same as for [an idle lane](#lanes-go-back-again). This comes before the next step down. `lanes_return: stay` turns it off for a step. BB's own retry is cancelled first, under the same rules as before a move.
+- **On the model it is on, when that limit has reset.** This is for a lane with no step left to go to, moved before or not. The reported reset, or the failure if that is later, must be at least 2 minutes ago, nothing newer may show that model at a limit, and BB must have no retry queued: if it has one, BB goes on with the lane itself. If no reset was reported, a check that worked, or a turn the coordinator finished, on that model is needed, with the same waiting time and daily number as for going back. Its model, effort and permission are not touched.
+
+**While a later step is still ready**, a lane whose limit has reset is neither moved nor told to continue, and `status` says that its limit has reset. This can happen after a wait for a reset within `errors.wait_if_reset_within`, or after a pause.
+
+**Never two messages for one failed turn.** The failed turn is on record before the message is sent, and the lane is read again right before it. If BB queued its own retry meanwhile, a person or the coordinator started the lane again, something was asked of it, or its model, effort or permission changed, nothing is sent. If it is not known whether the message arrived, it is not sent again, and `status` says to look at the lane. A message that BB certainly did not take is tried 3 times.
+
+Everything else is as for a move: it counts toward the lanes of one check, the moves of the day and `limits.max_sends`, a stop or pause wins, and a refusal, a policy block, a restriction or an unknown error never causes it. While the loop itself is in another conversation, for example on another provider, its lanes are not told to go on.
 
 ### Open owner decisions
 

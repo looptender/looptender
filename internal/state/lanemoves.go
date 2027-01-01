@@ -45,6 +45,7 @@ const (
 	LaneMoveUnknown    LaneMovePhase = "unknown"
 	LaneMoveReturned   LaneMovePhase = "returned"
 	LaneMoveTheirs     LaneMovePhase = "theirs"
+	LaneMoveContinued  LaneMovePhase = "continued"
 )
 
 type LaneMoves struct {
@@ -152,6 +153,7 @@ type LaneReturn struct {
 	From     string          `json:"from,omitempty"`
 	To       string          `json:"to,omitempty"`
 	Told     bool            `json:"told,omitempty"`
+	GoesOn   bool            `json:"goesOn,omitempty"`
 	DayStart time.Time       `json:"dayStart,omitzero"`
 	InDay    int             `json:"inDay,omitempty"`
 }
@@ -165,11 +167,21 @@ func (r LaneReturn) Today(now time.Time) int {
 
 func (r LaneReturn) Kept() LaneReturn { return LaneReturn{DayStart: r.DayStart, InDay: r.InDay} }
 
+func (r LaneReturn) Counted(resetsAt, now time.Time) LaneReturn {
+	if resetsAt.IsZero() {
+		if r.Today(now) == 0 {
+			r.DayStart, r.InDay = now, 0
+		}
+		r.InDay++
+	}
+	return r
+}
+
 func (r LaneReturn) valid() bool {
 	if r.Stays != "" && !r.Stays.Known() || r.Tries < 0 || r.InDay < 0 || (r.InDay > 0) == r.DayStart.IsZero() {
 		return false
 	}
-	if r.At.IsZero() != (r.From == "") || r.At.IsZero() != (r.To == "") || r.Told && r.At.IsZero() || !r.At.IsZero() && (!PlainModelName(r.From) || !PlainModelName(r.To)) {
+	if r.At.IsZero() != (r.From == "") || r.At.IsZero() != (r.To == "") || (r.Told || r.GoesOn) && r.At.IsZero() || !r.At.IsZero() && (!PlainModelName(r.From) || !PlainModelName(r.To)) {
 		return false
 	}
 	if !r.Open {
@@ -183,6 +195,7 @@ type LaneMove struct {
 	Turn       decide.FailedTurn    `json:"turn,omitzero"`
 	Seq        int64                `json:"seq,omitempty"`
 	Step       string               `json:"step,omitempty"`
+	Up         bool                 `json:"up,omitempty"`
 	From       string               `json:"from,omitempty"`
 	To         string               `json:"to,omitempty"`
 	On         string               `json:"on,omitempty"`
@@ -210,7 +223,26 @@ type LaneMove struct {
 	Return     LaneReturn           `json:"return,omitzero"`
 }
 
-func (m LaneMove) Landed(phase LaneMovePhase) LaneMove {
+func (m LaneMove) Here() bool { return m.Phase != "" && m.From == m.To }
+
+func (m LaneMove) Landed(phase LaneMovePhase, now time.Time) LaneMove {
+	switch {
+	case m.Here():
+		if phase == LaneMoveMoved {
+			phase = LaneMoveContinued
+		}
+		m.Phase, m.Return = phase, m.Return.Counted(m.ResetsAt, now)
+		return m
+	case m.Up:
+		m.Return.Model, m.Return.Before.Model = m.To, m.From
+		if m = m.CameBack(m.Shown, now); m.Phase == LaneMoveReturned {
+			m.Return.GoesOn = true
+			if phase == LaneMoveUnknown {
+				m.Phase = phase
+			}
+		}
+		return m
+	}
 	m.Phase, m.On, m.Was = phase, m.To, m.From
 	m.Back = append(slices.Clone(m.Back), LaneBack{Model: m.From, Effort: m.Effort, Step: m.Step, At: m.At, ResetsAt: m.ResetsAt})
 	return m
@@ -218,7 +250,7 @@ func (m LaneMove) Landed(phase LaneMovePhase) LaneMove {
 
 func (m LaneMove) MayReturn(now time.Time) bool {
 	switch m.Phase {
-	case LaneMoveMoved, LaneMoveReturned, LaneMoveFailed:
+	case LaneMoveMoved, LaneMoveReturned, LaneMoveFailed, LaneMoveContinued:
 	case LaneMoveUnknown:
 		if m.ShownToPerson(now) {
 			return false
@@ -240,12 +272,7 @@ func (m LaneMove) CameBack(shown LaneOptions, now time.Time) LaneMove {
 		delete(m.Tried, b.Step)
 	}
 	r.At, r.From, r.To = now, m.Return.Before.Model, to.Model
-	if to.ResetsAt.IsZero() {
-		if r.Today(now) == 0 {
-			r.DayStart, r.InDay = now, 0
-		}
-		r.InDay++
-	}
+	r = r.Counted(to.ResetsAt, now)
 	m.Back, m.On, m.Was = slices.Clone(m.Back[:at]), "", ""
 	if at > 0 {
 		m.On, m.Was = to.Model, m.Back[at-1].Model
@@ -267,7 +294,7 @@ func (m LaneMove) LeftToPerson(why decide.LaneStay) LaneMove {
 }
 
 func (m LaneMove) Ended() bool {
-	return m.Phase == LaneMoveMoved || m.Phase == LaneMoveReturned || m.Phase == LaneMoveTheirs
+	return m.Phase == LaneMoveMoved || m.Phase == LaneMoveReturned || m.Phase == LaneMoveTheirs || m.Phase == LaneMoveContinued
 }
 
 func (m LaneMove) Unsettled() bool {
@@ -310,19 +337,33 @@ func (m LaneMove) valid() bool {
 	}
 	switch m.Phase {
 	case "":
-		return m.Return == (LaneReturn{}) && m.Back == nil && !m.Released && m.Releases == 0 && m.Step == "" && m.From == "" && m.To == "" && m.At.IsZero() && m.Seq == 0 && m.Left == "" && m.Turn == (decide.FailedTurn{}) && !m.Told && m.Shown == (LaneOptions{}) && !m.Updating
-	case LaneMoveChanging, LaneMoveUndoing, LaneMoveSending, LaneMoveMoved, LaneMoveFailed, LaneMoveNotSetBack, LaneMoveUnknown, LaneMoveReturned, LaneMoveTheirs:
+		return m.Return == (LaneReturn{}) && m.Back == nil && !m.Released && m.Releases == 0 && m.Step == "" && m.From == "" && m.To == "" && m.At.IsZero() && m.Seq == 0 && m.Left == "" && m.Turn == (decide.FailedTurn{}) && !m.Up && !m.Told && m.Shown == (LaneOptions{}) && !m.Updating
+	case LaneMoveChanging, LaneMoveUndoing, LaneMoveSending, LaneMoveMoved, LaneMoveFailed, LaneMoveNotSetBack, LaneMoveUnknown, LaneMoveReturned, LaneMoveTheirs, LaneMoveContinued:
 	default:
 		return false
 	}
-	if (m.Phase == LaneMoveMoved || m.Phase == LaneMoveUnknown) && (m.On != m.To || m.Was != m.From) {
+	if !m.landedFits() {
 		return false
 	}
 	if !m.shownModelFits() || m.Shown.Effort == "" || m.Updating && m.Phase != LaneMoveChanging && m.Phase != LaneMoveUndoing {
 		return false
 	}
 	return m.Step != "" && m.From != "" && m.To != "" && !m.At.IsZero() && m.Seq > 0 && m.Turn.Known() && m.Provider != "" && m.Effort != "" && m.Ceiling != "" &&
-		!decide.EffortRaised(m.Effort, m.Ceiling) && (m.Asked == "" || !decide.EffortRaised(m.Ceiling, m.Asked)) && (!m.Told || m.Phase == LaneMoveMoved)
+		(m.Up || !decide.EffortRaised(m.Effort, m.Ceiling)) && (m.Asked == "" || !decide.EffortRaised(m.Ceiling, m.Asked)) && (!m.Told || m.Phase == LaneMoveMoved || m.Phase == LaneMoveContinued)
+}
+
+func (m LaneMove) landedFits() bool {
+	if m.Up && m.Here() || m.Phase == LaneMoveMoved && (m.Up || m.Here()) || m.Phase == LaneMoveContinued && !m.Here() {
+		return false
+	}
+	switch m.Phase {
+	case LaneMoveMoved, LaneMoveUnknown, LaneMoveContinued:
+		if m.Up || m.Here() {
+			return m.On == "" || m.On == m.To
+		}
+		return m.On == m.To && m.Was == m.From
+	}
+	return true
 }
 
 func (m LaneMove) shownModelFits() bool {
