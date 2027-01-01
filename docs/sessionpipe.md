@@ -119,7 +119,8 @@ steps are the five above, with these differences:
 - **The session's id.** The Claude Code panel has no `!` shortcut. Ask in the
   chat instead: "Run `echo $CLAUDE_CODE_SESSION_ID` and show me the result." For
   Codex, take `session.id` from `sessionpipe tail --tier 0 --json`.
-- **Codex: trust the hooks first.** Codex runs them only once a person has. Run
+- **Codex: trust the hooks first.** Codex
+  [runs hooks only once a person trusts them](#codex-runs-hooks-only-once-trusted). Run
   `codex` in a terminal and type `/hooks`, then start a new chat in the editor.
   Until then only turn ends arrive, and the loop reads between turns even while
   Codex works or waits for you.
