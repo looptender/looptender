@@ -15,7 +15,7 @@ const modeArmedService = "armed service"
 
 func serviceRefusalLasts(reason string) bool {
 	switch reason {
-	case refusedOwner, refusedTransfer, refusedSuperseded, refusedUnwritable, refusedStateDirChanged:
+	case refusedOwner, refusedTransfer, refusedSuperseded, refusedUnwritable, refusedStateDirChanged, refusedConfigLocation:
 		return true
 	}
 	return false
@@ -82,6 +82,8 @@ func (r *startRefusal) serviceFix() string {
 		return "Another loop carries this work; remove this loop's service: `looptender service remove`."
 	case refusedUnwritable:
 		return "Give the service write access to that directory (on macOS, a protected folder such as Documents is a common cause) or move it, then " + reinstallService + "."
+	case refusedConfigLocation:
+		return "Run `looptender doctor`, which gives the command that moves it, then " + reinstallService + " with the new file."
 	case refusedStateDirChanged:
 		return "Remove the service for the directory it was installed for (`looptender service remove --state-dir <that directory>`), then `looptender service install`."
 	}

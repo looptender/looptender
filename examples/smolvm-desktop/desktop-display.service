@@ -1,0 +1,11 @@
+[Unit]
+Description=Virtual display for the machine's desktop
+
+[Service]
+Environment=DESKTOP_SIZE=1280x800
+ExecStart=/usr/bin/Xvfb :1 -screen 0 ${DESKTOP_SIZE}x24 -nolisten tcp
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=default.target

@@ -78,6 +78,9 @@ func adapterCommand(e env, args []string) int {
 		e.errf("adapter check: configuration unavailable or invalid; run validate for details")
 		return exitUsage
 	}
+	if refuseChangedConfig(e, cfg, "adapter check") {
+		return exitFailed
+	}
 	agent := cfg.Loop.Agent
 	if *target != state.Primary {
 		candidate, ok := cfg.FallbackSet.Find(*target)

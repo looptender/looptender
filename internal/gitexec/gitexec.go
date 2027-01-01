@@ -56,7 +56,7 @@ func Command(ctx context.Context, base []string, args ...string) *exec.Cmd {
 }
 
 func IsolatedArgs(args ...string) []string {
-	return Args(append([]string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull, "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all", "-c", "status.submoduleSummary=false", "-c", "log.showSignature=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.pager=cat"}, args...)...)
+	return Args(append([]string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull, "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all", "-c", "status.submoduleSummary=false", "-c", "log.showSignature=false", "-c", "log.mailmap=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.pager=cat"}, args...)...)
 }
 
 func Isolated(ctx context.Context, base []string, args ...string) *exec.Cmd {
@@ -80,33 +80,4 @@ func ProgressEnv(base []string) []string {
 	return append(append([]string(nil), base...), readOnlyEnv()...)
 }
 
-func ListFilters() []string {
-	return []string{"config", "--name-only", "-z", "--get-regexp", `^filter\.`}
-}
-
-func NoFilters(err error) bool {
-	var exit *exec.ExitError
-	return errors.As(err, &exit) && exit.ExitCode() == 1
-}
-
 var errFilterName = errors.New("a content filter has a name this build cannot turn off")
-
-func FiltersOff(listing string) ([]string, error) {
-	var off []string
-	seen := map[string]bool{}
-	for _, key := range strings.Split(listing, "\x00") {
-		first, last := strings.Index(key, "."), strings.LastIndex(key, ".")
-		if first < 0 || first == last {
-			continue
-		}
-		filter := key[:last]
-		if strings.ContainsAny(filter, "=\n") {
-			return nil, errFilterName
-		}
-		if !seen[filter] {
-			seen[filter] = true
-			off = append(off, "-c", filter+".clean=", "-c", filter+".smudge=", "-c", filter+".process=", "-c", filter+".required=false")
-		}
-	}
-	return off, nil
-}

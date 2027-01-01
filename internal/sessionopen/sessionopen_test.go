@@ -161,6 +161,28 @@ func TestUnsupportedSaysSoPlainly(t *testing.T) {
 	}
 }
 
+func TestAnObservedSessionpipeSessionGetsNoWayAndTheReason(t *testing.T) {
+	for _, session := range []string{fictionalSession, "0aaaaaaa-1111-4222-8333-444444444444", ""} {
+		for _, goos := range []string{"darwin", "linux", "windows"} {
+			r := Ways(Input{Adapter: "sessionpipe", Session: session, GOOS: goos, CLI: "claude", Workdir: "/fictional/project", UserHome: "/fictional/home",
+				Env: map[string]string{"CLAUDE_CONFIG_DIR": "/fictional/account"}, Home: Home{Value: "/fictional/account", Recorded: true}})
+			if len(r.Ways) != 0 || r.Provider != "" || r.Unsupported != SessionpipeObserved {
+				t.Errorf("%q on %s: %+v", session, goos, r)
+			}
+		}
+	}
+	for _, reason := range []string{"never ran the session", "folder or account folder", "still open where it runs", "Open it where it runs."} {
+		if !strings.Contains(SessionpipeObserved, reason) {
+			t.Errorf("the text lacks %q: %s", reason, SessionpipeObserved)
+		}
+	}
+	for _, e := range table {
+		if e.adapter == "sessionpipe" {
+			t.Errorf("way %s is offered for an observed sessionpipe session", e.id)
+		}
+	}
+}
+
 func TestNoWaysWithoutAUsableSession(t *testing.T) {
 	for _, s := range []string{"", "-rf", "a b", "x;rm", strings.Repeat("a", 200), "$(id)"} {
 		r := Ways(Input{Adapter: "claude", Session: s})

@@ -43,6 +43,7 @@ func (t *tick) withBacklog(a adapter.Adapter, m prompt.Message) (prompt.Message,
 		conversation = ""
 	}
 	fresh := t.newConversation(t.res.Target)
+	c.AdoptConversation(t.res.Target, conversation, fresh)
 	if !c.WantsNotice(digest, t.res.Target, conversation, fresh) {
 		return m, nil, true
 	}
