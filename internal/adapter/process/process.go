@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/config"
@@ -18,9 +19,19 @@ import (
 	"github.com/looptender/looptender/internal/winbatch"
 )
 
-type Adapter struct{ cfg config.Process }
+const (
+	pollTimeout   = 5 * time.Second
+	pollWaitDelay = time.Second
+	maxEndedAgo   = 366 * 24 * 60 * 60
+)
 
-func New(cfg config.Process) *Adapter { return &Adapter{cfg: cfg} }
+type Adapter struct {
+	cfg         config.Process
+	now         func() time.Time
+	turnEndedAt time.Time
+}
+
+func New(cfg config.Process) *Adapter { return &Adapter{cfg: cfg, now: time.Now} }
 
 func (a *Adapter) Name() string { return "process" }
 
@@ -31,10 +42,26 @@ type Status struct {
 	Background    int    `json:"background,omitempty"`
 	Gone          bool   `json:"gone,omitempty"`
 	AwaitingInput bool   `json:"awaitingInput,omitempty"`
+	EndedAgo      *int64 `json:"endedSecondsAgo,omitempty"`
+}
+
+func (a *Adapter) LastTurnEndedAt() (time.Time, bool) { return a.turnEndedAt, !a.turnEndedAt.IsZero() }
+
+func (a *Adapter) TurnPollEvery() time.Duration { return a.cfg.TurnEndPollEvery() }
+
+func (a *Adapter) PollTurn(ctx context.Context) (decide.Observation, error) {
+	ctx, cancel := context.WithTimeout(ctx, pollTimeout)
+	defer cancel()
+	return a.observe(ctx, pollWaitDelay)
 }
 
 func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
-	out, code, err := a.run(ctx, a.cfg.StatusCommand, "", nil)
+	return a.observe(ctx, 0)
+}
+
+func (a *Adapter) observe(ctx context.Context, waitDelay time.Duration) (decide.Observation, error) {
+	a.turnEndedAt = time.Time{}
+	out, code, err := a.run(ctx, a.cfg.StatusCommand, "", nil, waitDelay)
 	if err != nil && code < 0 {
 		return decide.Observation{State: decide.Unknown}, fmt.Errorf("status command: %w", err)
 	}
@@ -60,6 +87,9 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 		Gone:          st.Gone,
 		AwaitingInput: st.AwaitingInput,
 	}
+	if ago := st.EndedAgo; ago != nil && *ago >= 0 && *ago <= maxEndedAgo && (obs.State == decide.Idle || obs.State == decide.Error) {
+		a.turnEndedAt = a.now().Add(-time.Duration(*ago) * time.Second)
+	}
 	if obs.State == decide.Error {
 		obs.ErrorClass = decide.ErrUnknown
 		if st.ErrorClass != "" {
@@ -79,7 +109,7 @@ func reportsError(out []byte) bool {
 }
 
 func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) error {
-	_, code, err := a.run(ctx, a.cfg.ResumeCommand, prompt, envvar.Mode.Both(nil, string(mode)))
+	_, code, err := a.run(ctx, a.cfg.ResumeCommand, prompt, envvar.Mode.Both(nil, string(mode)), 0)
 	if errors.Is(err, winbatch.ErrUnsafe) {
 		return adapter.ErrNotStarted{Reason: err.Error()}
 	}
@@ -93,14 +123,14 @@ func (a *Adapter) Stop(ctx context.Context) error {
 	if len(a.cfg.StopCommand) == 0 {
 		return adapter.ErrUnsupported{Op: "stop"}
 	}
-	_, code, err := a.run(ctx, a.cfg.StopCommand, "", nil)
+	_, code, err := a.run(ctx, a.cfg.StopCommand, "", nil, 0)
 	if err != nil {
 		return fmt.Errorf("stop command (exit %d): %w", code, err)
 	}
 	return nil
 }
 
-func (a *Adapter) run(ctx context.Context, argv []string, stdin string, extra map[string]string) ([]byte, int, error) {
+func (a *Adapter) run(ctx context.Context, argv []string, stdin string, extra map[string]string, waitDelay time.Duration) ([]byte, int, error) {
 	timeout := a.cfg.Timeout.Duration
 	if timeout <= 0 {
 		timeout = config.DefaultProcessTimeout
@@ -108,6 +138,7 @@ func (a *Adapter) run(ctx context.Context, argv []string, stdin string, extra ma
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.WaitDelay = waitDelay
 	winbatch.Quote(cmd)
 	cmd.Env = envvar.WithoutSupervisorSession(os.Environ())
 	for k, v := range a.cfg.Env {

@@ -153,6 +153,7 @@ Any value other than `yes` leaves it off. When on, `turn.sh` starts Claude Code 
 | --- | --- | --- |
 | A turn is running | `active` | Waits |
 | The last turn finished | `idle` | Wakes the agent, within your limits |
+| The last turn ended and `/work/project/FINISHED` exists | `idle` with `awaitingInput: true` | Holds for you |
 | The last turn failed | `error`, class `unknown` | Prompts again, then holds, by your [error rules](configuration.md#errors) |
 | The machine is paused | `pending` | Waits. Work continues after you resume it. |
 | The machine is stopped, was killed or was deleted | `idle` with `gone: true` | Holds for you at its next check |
@@ -185,17 +186,8 @@ This is safe but silent on those versions. Looptender does nothing, counts nothi
 On January 1, 2027, a real agent [worked alone in a machine](whole-computer.md#a-real-agent-on-that-desktop) until its project was done. Three things made that work well:
 
 - **Give the work parts and a clear end.** A file in the project listed the parts. The prompt said: do the next open part, check it, tick it off, commit, end the turn.
-- **Let the agent say that it is finished.** Otherwise Looptender goes on waking a finished agent until `max_sends` is used up. Tell the agent in the prompt to create `/work/project/FINISHED` when everything is done, and add this to your own copy of `status.sh`, just before `if [ -f exit ]; then`:
-
-  ```sh
-  if [ -f exit ] && [ -e /work/project/FINISHED ]; then
-    echo "{\"state\":\"idle\",\"awaitingInput\":true}"
-    exit 0
-  fi
-  ```
-
-  Looptender then sends nothing more, and a loop with a [`report`](configuration.md#report-yield-daemon) section tells you once that it waits for you. **The agent writes this file, so it is the agent's word.** Nothing checks that the work is really done. To go on, delete the file.
-- **Check more often.** Looptender sees the end of a turn at its next check, every 5 minutes by default. With short turns, most of the time is spent waiting. `daemon: {interval: 1m}` shortens that. A second run used it: 75 seconds of waiting in 24 minutes, where the first waited 24 minutes of 34.
+- **Let the agent say that it is finished.** Otherwise Looptender goes on waking a finished agent until `max_sends` is used up. Tell the agent in the prompt to create `/work/project/FINISHED` when everything is done. `status.sh` then reports that the agent waits for a person. Looptender sends nothing more, and a loop with a [`report`](configuration.md#report-yield-daemon) section tells you once. **The agent writes this file, so it is the agent's word.** Nothing checks that the work is really done. To go on, delete the file and run `looptender resume`.
+- **Do not wait long between turns.** From v0.7.0, Looptender runs `status.sh` every 30 seconds while a turn may be running, and checks soon after it ends ([how](operations.md#early-checks-at-a-turns-end)). On v0.6.0 it sees the end at its next check, every 5 minutes by default; `daemon: {interval: 1m}` shortens that. In that run, on the older behaviour, the agent waited 24 minutes of 34. A second run with a check every minute waited 75 seconds in 24 minutes. The 30-second reads were tried with stand-ins only.
 
 Set `max_sends`, and a spending cap for each turn with `--max-budget-usd` in `turn.sh`. **Claude Code's reported cost adds up when a conversation is resumed:** each turn's figure includes the turns before it, so do not add them together.
 

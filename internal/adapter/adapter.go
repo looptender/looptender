@@ -78,6 +78,11 @@ type TurnEndTeller interface {
 	TellsTurnEnd() bool
 }
 
+type TurnPoller interface {
+	TurnPollEvery() time.Duration
+	PollTurn(ctx context.Context) (decide.Observation, error)
+}
+
 type TurnEndReader interface {
 	LastTurnEndedAt() (at time.Time, ok bool)
 }
