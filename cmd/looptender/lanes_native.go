@@ -172,6 +172,17 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 			return exitFailed
 		}
 	}
+	if code := lanesTurnOn(e, cfg, laneProvider, *maxActive, *maxPerDay, git); code != exitOK {
+		return code
+	}
+	if observed {
+		fmt.Fprintln(e.stdout)
+		printChatText(e.stdout, chatPasteHeading, cfg, currentShell(exec.LookPath), cfg.Path())
+	}
+	return exitOK
+}
+
+func lanesTurnOn(e env, cfg *config.Config, laneProvider string, maxActive, maxPerDay int, git nativelane.GitOptions) int {
 	if f, _, err := nativelane.Load(cfg.Loop.StateDir); err == nil && !f.Enabled {
 		refused, err := nativelane.RefusePending(cfg.Loop.StateDir, cfg.Loop.Name, time.Now(), "it was requested before lanes were enabled")
 		for _, r := range refused {
@@ -182,7 +193,7 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 			return exitFailed
 		}
 	}
-	if err := nativelane.EnableWith(cfg.Loop.StateDir, *maxActive, *maxPerDay, laneProvider, git); err != nil {
+	if err := nativelane.EnableWith(cfg.Loop.StateDir, maxActive, maxPerDay, laneProvider, git); err != nil {
 		e.errf("lanes enable: %v", err)
 		return exitUsage
 	}
@@ -199,11 +210,7 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 			gitNote = ", lane Git on, lane network on"
 		}
 	}
-	fmt.Fprintf(e.stdout, "lanes enabled for %s: provider %s, max-active %d, max-per-day %d%s\n", cfg.Loop.Name, laneProvider, *maxActive, *maxPerDay, gitNote)
-	if observed {
-		fmt.Fprintln(e.stdout)
-		printChatText(e.stdout, chatPasteHeading, cfg, currentShell(exec.LookPath), cfg.Path())
-	}
+	fmt.Fprintf(e.stdout, "lanes enabled for %s: provider %s, max-active %d, max-per-day %d%s\n", cfg.Loop.Name, laneProvider, maxActive, maxPerDay, gitNote)
 	return exitOK
 }
 

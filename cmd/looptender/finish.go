@@ -1,0 +1,568 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/nativelane"
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	finishUsage     = "usage: looptender finish LOOP | -c looptender.yaml [--task TEXT | --task-file FILE --max-sends N] [--max-active N --max-per-day N [--lane-repo DIR --lane-model MODEL]]"
+	finishLaneRoute = "lane-claude"
+	finishWakesHow  = "add --task-file FILE (the text each wake sends) and --max-sends N"
+	finishLanesHow  = "add --max-active N, --max-per-day N, --lane-repo DIR and --lane-model MODEL"
+)
+
+type finishPart struct {
+	title  string
+	chosen bool
+	write  func(io.Writer)
+}
+
+type finishSetup struct {
+	cfg       *config.Config
+	raw       []byte
+	program   string
+	wakeText  []byte
+	wakeFrom  string
+	maxSends  int64
+	laneRepo  string
+	laneModel string
+	maxActive int
+	maxPerDay int
+	provider  string
+
+	sink, wakes, lanes, on *finishPart
+}
+
+func turnLoopOn(e env, cfg *config.Config, note string, takeOver bool) int {
+	code := controlCmd(e, cfg, "enable", note, takeOver)
+	if code == exitOK {
+		noteSupervisor(cfg)
+		publishEnabledLoop(e, cfg)
+	}
+	return code
+}
+
+func finishCommand(e env, args []string, input io.Reader, lookPath func(string) (string, error), run doctorRun) int {
+	name := ""
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		name, args = args[0], args[1:]
+	}
+	fs := flag.NewFlagSet("finish", flag.ContinueOnError)
+	fs.SetOutput(e.stderr)
+	path := fs.String("c", "", configFlagHelp("path to the config file"))
+	var o initOptions
+	fs.StringVar(&o.task, "task", "", "the text each wake sends")
+	fs.StringVar(&o.taskFile, "task-file", "", "a file with the text each wake sends")
+	s := &finishSetup{}
+	fs.Int64Var(&s.maxSends, "max-sends", 0, "wakes sent before the loop holds for you")
+	fs.StringVar(&s.laneRepo, "lane-repo", "", "absolute path of the repository lanes work in")
+	fs.StringVar(&s.laneModel, "lane-model", "", "the model Claude Code lanes run on")
+	fs.IntVar(&s.maxActive, "max-active", 0, "lanes that may run at once (1-50)")
+	fs.IntVar(&s.maxPerDay, "max-per-day", 0, "lanes that may be started in any 24 hours (1-500)")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return exitOK
+		}
+		return exitUsage
+	}
+	visited := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if fs.NArg() != 0 || (name != "" && visited["c"]) {
+		e.errf("%s", finishUsage)
+		return exitUsage
+	}
+	refuse := func(format string, a ...any) int {
+		e.errf("finish refused, nothing changed: "+format, a...)
+		return exitFailed
+	}
+	switch {
+	case !startFirstSessionByPerson() || fromAgentSession():
+		return refuse("a person runs it from an ordinary terminal outside BB. This check is cooperative, not proof of a person")
+	case inChatShell():
+		return refuse("this is a chat's own shell. Run the same command in a terminal of your own")
+	case !initInputIsTerminal(input):
+		return refuse("it needs a terminal, where a person reads the review and types yes")
+	}
+	if name != "" {
+		p, err := registeredConfigPath(name, "")
+		if err != nil {
+			return refuse("%v. Or name its configuration with -c", err)
+		}
+		*path = p
+	} else if !configDefault(e, "finish", fs, path) {
+		return exitUsage
+	}
+	cfg, err := config.Load(*path)
+	if err != nil {
+		return refuse("config: %v", err)
+	}
+	s.cfg = cfg
+	if _, _, ok := observedSessionRef(cfg); !ok {
+		return refuse("loop %s does not observe a Sessionpipe session", cfg.Loop.Name)
+	}
+	if s.raw, err = os.ReadFile(cfg.Path()); err != nil {
+		return refuse("config: %v", err)
+	}
+	if refuseChangedConfig(e, cfg, "finish") || refuseReplacedStateFolder(e, cfg, "finish") {
+		return exitFailed
+	}
+	if _, archived := archivedNow(cfg.Loop.StateDir); archived {
+		return refuse("loop %s is archived", cfg.Loop.Name)
+	}
+	ctl, err := control.Load(cfg.Loop.StateDir)
+	if err != nil {
+		return refuse("the loop's control record cannot be read: %v", err)
+	}
+	if ctl.Stop || ctl.Paused || ctl.AwaitingUser || ctl.Completed || ctl.SupersededBy != "" {
+		held := ctl
+		held.Enabled = true
+		return refuse("loop %s is not new, it is %s, and finish does not change that", cfg.Loop.Name, held.Summary())
+	}
+	if !checkSecondLoop(e, cfg, "finish", false) {
+		return exitFailed
+	}
+	if code, ok := refuseStartForSuccession(e, cfg, "finish", false); !ok {
+		return code
+	}
+	if err := s.readWakes(o, visited); err != nil {
+		e.errf("finish: %v; nothing changed", err)
+		return exitUsage
+	}
+	if err := s.readLanes(visited); err != nil {
+		e.errf("finish: %v; nothing changed", err)
+		return exitUsage
+	}
+	if s.editsConfig() {
+		if ctl.Enabled {
+			return refuse("loop %s is already on, and finish changes the configuration only before that. Change it by hand, as docs/sessionpipe.md and docs/native-lanes.md show", cfg.Loop.Name)
+		}
+		if d := inspectDaemon(e.ctx, cfg.Loop.StateDir, version, false); d.State == "responsive" {
+			return refuse("a supervisor for loop %s is running, and the configuration must not change under it. Stop it first", cfg.Loop.Name)
+		}
+	}
+	return s.ask(e, bufio.NewReader(input), ctl.Enabled, lookPath, run)
+}
+
+func (s *finishSetup) readWakes(o initOptions, visited map[string]bool) error {
+	if !visited["task"] && !visited["task-file"] && !visited["max-sends"] {
+		return nil
+	}
+	switch {
+	case s.cfg.Loop.Agent.WakesObserved():
+		return errors.New("this loop already wakes its session, so --task, --task-file and --max-sends do not apply")
+	case visited["task"] && visited["task-file"]:
+		return errors.New("choose --task or --task-file, not both")
+	case !visited["task"] && !visited["task-file"]:
+		return errors.New("wakes need --task or --task-file: the text each wake sends")
+	case s.maxSends < 1:
+		return errors.New("wakes need --max-sends N, 1 or more: the loop holds for you after that many sends")
+	case s.cfg.Loop.Prompt != "" || s.cfg.Loop.PromptFile != "":
+		return errors.New("the configuration already names a prompt, which finish does not replace")
+	}
+	if _, err := os.Lstat(s.wakeFile()); !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%s already exists, and finish does not replace it", s.wakeFile())
+	}
+	var err error
+	if s.wakeText, s.wakeFrom, err = wakeText(o); err != nil {
+		return err
+	}
+	s.wakes = &finishPart{title: "Wake the session when it is idle", chosen: true}
+	return nil
+}
+
+func (s *finishSetup) wakeFile() string {
+	return filepath.Join(filepath.Dir(s.cfg.Path()), wakeTextFile)
+}
+
+func (s *finishSetup) readLanes(visited map[string]bool) error {
+	asked := false
+	for _, name := range []string{"lane-repo", "lane-model", "max-active", "max-per-day"} {
+		asked = asked || visited[name]
+	}
+	if !asked {
+		return nil
+	}
+	if harness, _, _ := observedSessionRef(s.cfg); harness != claudeCodeHarness {
+		return errors.New("lanes for an observed session need a Claude Code session")
+	}
+	f, _, err := nativelane.Load(s.cfg.Loop.StateDir)
+	if err != nil {
+		return fmt.Errorf("the lanes record cannot be read: %w", err)
+	}
+	if f.Enabled {
+		return errors.New("lanes are already on for this loop; lanes enable changes their limits")
+	}
+	if err := nativelane.ValidCaps(s.maxActive, s.maxPerDay); err != nil {
+		return err
+	}
+	if len(s.cfg.Loop.LaneRoutes) > 0 {
+		if visited["lane-repo"] || visited["lane-model"] {
+			return errors.New("the configuration already has lane routes, so --lane-repo and --lane-model do not apply")
+		}
+		if s.provider, err = observedLaneProvider(s.cfg); err != nil {
+			return err
+		}
+		if s.provider == "" {
+			return errors.New("the lane routes are on more than one provider; use lanes enable with --provider")
+		}
+	} else {
+		if s.laneModel = strings.TrimSpace(s.laneModel); s.laneRepo == "" || s.laneModel == "" {
+			return errors.New("lanes need --lane-repo DIR and --lane-model MODEL: where they work and on which model")
+		}
+		if !filepath.IsAbs(s.laneRepo) {
+			return errors.New("--lane-repo must be an absolute path")
+		}
+		if _, err := os.Stat(filepath.Join(s.laneRepo, ".git")); err != nil {
+			return errors.New("--lane-repo is not the top folder of a Git repository")
+		}
+		s.provider = claudeCodeHarness
+	}
+	s.lanes = &finishPart{title: "Turn lanes on, for work in parallel", chosen: true}
+	return nil
+}
+
+func (s *finishSetup) addsLaneRoute() bool {
+	return s.lanes != nil && len(s.cfg.Loop.LaneRoutes) == 0
+}
+
+func (s *finishSetup) editsConfig() bool {
+	return s.wakes != nil || s.addsLaneRoute()
+}
+
+func (s *finishSetup) edited(wakes, laneRoute bool) ([]byte, *config.Config, error) {
+	next := s.raw
+	if wakes || laneRoute {
+		var doc yaml.Node
+		if err := yaml.Unmarshal(s.raw, &doc); err != nil {
+			return nil, nil, err
+		}
+		loop := yamlMapValue(yamlRoot(&doc), "loop")
+		if loop == nil || loop.Kind != yaml.MappingNode {
+			return nil, nil, errors.New("the configuration is written in a way finish cannot change")
+		}
+		var err error
+		if wakes {
+			spacing, _ := setupIdleSpacing(false, false)
+			err = errors.Join(
+				finishSet(loop, config.SessionpipeSendWakeOnly, "sessionpipe", "send"),
+				finishSet(loop, wakeTextFile, "prompt_file"),
+				finishSet(loop, s.maxSends, "limits", "max_sends"),
+				finishSet(loop, spacing, "progress", "idle_spacing"))
+		}
+		if laneRoute {
+			repos := slices.Clone(s.cfg.Loop.Progress.Repositories)
+			if !slices.Contains(repos, s.laneRepo) {
+				repos = append(repos, s.laneRepo)
+			}
+			route := map[string]any{"id": finishLaneRoute, "adapter": "claude", "claude": map[string]any{"workdir": s.laneRepo, "model": s.laneModel}}
+			err = errors.Join(err,
+				finishSet(loop, repos, "progress", "repositories"),
+				finishSet(loop, []any{route}, "lane_routes"))
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if next, err = limitsWriteYAML(&doc, s.raw); err != nil {
+			return nil, nil, err
+		}
+	}
+	cfg, err := config.Parse(next)
+	if err != nil {
+		return nil, nil, fmt.Errorf("the configuration would not be valid: %w", err)
+	}
+	return next, cfg, nil
+}
+
+func finishSet(m *yaml.Node, value any, keys ...string) error {
+	for _, key := range keys[:len(keys)-1] {
+		child := yamlMapValue(m, key)
+		if child == nil {
+			child = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+			yamlMapSet(m, key, child)
+		}
+		if child.Kind != yaml.MappingNode {
+			return fmt.Errorf("the configuration's %s is written in a way finish cannot change", key)
+		}
+		m = child
+	}
+	var n yaml.Node
+	if err := n.Encode(value); err != nil {
+		return err
+	}
+	yamlMapSet(m, keys[len(keys)-1], &n)
+	return nil
+}
+
+func (s *finishSetup) review(enabled bool) ([]*finishPart, error) {
+	var parts []*finishPart
+	events := s.cfg.Loop.Agent.Sessionpipe.EventsFile
+	if s.program != "" {
+		s.sink = &finishPart{title: "Let sessionpipe write this loop's events file", chosen: true, write: func(w io.Writer) {
+			fmt.Fprintf(w, "Runs once:        %s\n", sessionpipeSinkLine(events))
+			printSinkFacts(w, events)
+		}}
+		parts = append(parts, s.sink)
+	}
+	_, full, err := s.edited(s.wakes != nil, s.addsLaneRoute())
+	if err != nil {
+		return nil, err
+	}
+	if s.wakes != nil {
+		wake, err := composedWake(full.Loop, s.wakeText)
+		if err != nil {
+			return nil, err
+		}
+		text, err := wakeReview(full.Loop, wake, s.wakeFrom)
+		if err != nil {
+			return nil, err
+		}
+		s.wakes.write = func(w io.Writer) {
+			fmt.Fprint(w, text)
+			fmt.Fprintf(w, "Changes:      sessionpipe.send, prompt_file, limits.max_sends and\n              progress.idle_spacing in the loop's configuration, and the new file\n              %s\n", s.wakeFile())
+		}
+		parts = append(parts, s.wakes)
+	}
+	if s.lanes != nil {
+		routes := lanesReviewRoutes(full, s.provider)
+		usable := slices.ContainsFunc(routes, func(r lanesReviewRoute) bool { return r.err == nil })
+		if !usable {
+			return nil, fmt.Errorf("no lane route of this loop can run %s lanes", s.provider)
+		}
+		s.lanes.write = func(w io.Writer) {
+			if s.addsLaneRoute() {
+				fmt.Fprintf(w, "Changes: lane_routes and progress.repositories in the loop's configuration.\nA lane works on a branch of its own, from %s.\n", s.laneRepo)
+			}
+			lanesWriteReview(w, full, s.provider, false, routes, s.maxActive, s.maxPerDay, nativelane.GitOptions{})
+		}
+		parts = append(parts, s.lanes)
+	}
+	if !enabled {
+		s.on = &finishPart{title: "Turn the loop on", chosen: true, write: func(w io.Writer) {
+			fmt.Fprintln(w, "Changes the loop's own control record. Its checks begin once its supervisor")
+			fmt.Fprintln(w, "runs, and starting that stays your step: the command is printed at the end.")
+			fmt.Fprintf(w, "To undo it: %s disable -c %s\n", initCommandPrefix(), commandQuote(s.cfg.Path()))
+		}}
+		parts = append(parts, s.on)
+	}
+	return parts, nil
+}
+
+func (s *finishSetup) ask(e env, r *bufio.Reader, enabled bool, lookPath func(string) (string, error), run doctorRun) int {
+	events := s.cfg.Loop.Agent.Sessionpipe.EventsFile
+	var found bytes.Buffer
+	program, sink := sinkToOffer(env{e.ctx, &found, e.stderr}, lookPath, events, s.cfg.Path())
+	s.program = program
+	parts, err := s.review(enabled)
+	if err != nil {
+		e.errf("finish refused, nothing changed: %v", err)
+		return exitFailed
+	}
+	fmt.Fprintf(e.stdout, "Finish the setup of loop %s\nSession:        %s\nConfiguration:  %s\n\n", s.cfg.Loop.Name, s.cfg.Loop.Agent.Sessionpipe.Session, s.cfg.Path())
+	if found.Len() > 0 {
+		fmt.Fprintf(e.stdout, "%s\n", found.String())
+	}
+	if enabled {
+		fmt.Fprintf(e.stdout, "The loop is already on.\n\n")
+	}
+	for i, p := range parts {
+		fmt.Fprintf(e.stdout, "%d. %s\n\n", i+1, p.title)
+		var b bytes.Buffer
+		p.write(&b)
+		fmt.Fprintf(e.stdout, "   %s\n\n", strings.ReplaceAll(strings.TrimRight(b.String(), "\n"), "\n", "\n   "))
+	}
+	s.printNotIncluded(e.stdout)
+	if len(parts) > 0 {
+		if ok := finishAnswer(e, r, parts); !ok {
+			fmt.Fprintln(e.stdout, "Nothing was changed.")
+			return exitFailed
+		}
+		var code int
+		if sink, code = s.apply(e, sink); code != exitOK {
+			return code
+		}
+	}
+	return s.close(e, sink, lookPath, run)
+}
+
+func (s *finishSetup) printNotIncluded(w io.Writer) {
+	if s.wakes == nil && !s.cfg.Loop.Agent.WakesObserved() {
+		fmt.Fprintf(w, "Not included: wakes. To include them, run this again and %s.\n", finishWakesHow)
+	}
+	if harness, _, _ := observedSessionRef(s.cfg); s.lanes == nil && harness == claudeCodeHarness {
+		if f, _, err := nativelane.Load(s.cfg.Loop.StateDir); err == nil && !f.Enabled {
+			how := finishLanesHow
+			if len(s.cfg.Loop.LaneRoutes) > 0 {
+				how = "add --max-active N and --max-per-day N"
+			}
+			fmt.Fprintf(w, "Not included: lanes. To include them, run this again and %s.\n", how)
+		}
+	}
+	fmt.Fprintln(w)
+}
+
+func finishAnswer(e env, r *bufio.Reader, parts []*finishPart) bool {
+	for {
+		var in, out []string
+		for i, p := range parts {
+			if p.chosen {
+				in = append(in, strconv.Itoa(i+1))
+			} else {
+				out = append(out, strconv.Itoa(i+1))
+			}
+		}
+		if len(in) == 0 {
+			fmt.Fprint(e.stdout, "Every part is left out. Type a part's number to put it back; any other answer changes nothing: ")
+		} else {
+			left := ""
+			if len(out) > 0 {
+				left = " Left out: " + strings.Join(out, ", ") + "."
+			}
+			fmt.Fprintf(e.stdout, "To do: %s.%s\nType yes to do it. Type a part's number to leave it out or put it back; any other answer changes nothing: ", strings.Join(in, ", "), left)
+		}
+		line, err := readInitLine(e.ctx, r)
+		fmt.Fprintln(e.stdout)
+		if err != nil {
+			return false
+		}
+		line = strings.TrimSpace(line)
+		if line == "yes" && len(in) > 0 {
+			return true
+		}
+		n, err := strconv.Atoi(line)
+		if err != nil || n < 1 || n > len(parts) {
+			return false
+		}
+		parts[n-1].chosen = !parts[n-1].chosen
+	}
+}
+
+func (p *finishPart) wanted() bool { return p != nil && p.chosen }
+
+func (s *finishSetup) apply(e env, sink sinkResult) (sinkResult, int) {
+	stopped := func(what string) int {
+		e.errf("finish stopped: %s. What is reported as done above stays; nothing after it was tried. Run finish again to see what is left", what)
+		return exitFailed
+	}
+	if s.sink.wanted() {
+		if sink = runSinkAdd(e, s.program, s.cfg.Loop.Agent.Sessionpipe.EventsFile, s.cfg.Path()); sink != sinkInPlace {
+			return sink, stopped("the sink is not confirmed")
+		}
+	}
+	wakes, laneRoute := s.wakes.wanted(), s.lanes.wanted() && s.addsLaneRoute()
+	if wakes || laneRoute {
+		if err := s.writeConfig(wakes, laneRoute); err != nil {
+			return sink, stopped(fmt.Sprintf("the configuration was not changed: %v", err))
+		}
+		fmt.Fprintln(e.stdout, "Done: the configuration is changed.")
+	}
+	if s.lanes.wanted() {
+		if lanesTurnOn(e, s.cfg, s.provider, s.maxActive, s.maxPerDay, nativelane.GitOptions{}) != exitOK {
+			return sink, stopped("lanes are not confirmed on")
+		}
+	}
+	if s.on.wanted() {
+		if turnLoopOn(e, s.cfg, "", false) != exitOK {
+			return sink, stopped("the loop was not turned on")
+		}
+	}
+	return sink, exitOK
+}
+
+func (s *finishSetup) writeConfig(wakes, laneRoute bool) error {
+	l, err := lock.Acquire(s.cfg.Loop.StateDir)
+	if err != nil {
+		return err
+	}
+	defer l.Release()
+	now, err := os.ReadFile(s.cfg.Path())
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(now, s.raw) {
+		return errors.New("it changed while you read the review")
+	}
+	ctl, err := control.Load(s.cfg.Loop.StateDir)
+	if err != nil {
+		return err
+	}
+	if ctl.Enabled {
+		return errors.New("the loop was turned on while you read the review")
+	}
+	next, _, err := s.edited(wakes, laneRoute)
+	if err != nil {
+		return err
+	}
+	if wakes {
+		if err := finishNewFile(s.wakeFile(), s.wakeText); err != nil {
+			return err
+		}
+	}
+	if err := replaceFile(s.cfg.Path(), next); err != nil {
+		if wakes {
+			err = errors.Join(err, os.Remove(s.wakeFile()))
+		}
+		return err
+	}
+	cfg, err := config.Load(s.cfg.Path())
+	if err != nil {
+		return fmt.Errorf("it was written but cannot be loaded: %w", err)
+	}
+	s.cfg = cfg
+	return nil
+}
+
+func finishNewFile(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		return errors.Join(err, os.Remove(path))
+	}
+	return nil
+}
+
+func (s *finishSetup) close(e env, sink sinkResult, lookPath func(string) (string, error), run doctorRun) int {
+	cfgPath := s.cfg.Path()
+	sh := currentShell(lookPath)
+	fmt.Fprintf(e.stdout, "\nWhat doctor says now. Steps that are still yours show here as missing:\n\n")
+	doctor(e, []string{"-c", cfgPath}, run)
+	fmt.Fprintf(e.stdout, "\nWhat is left for you, in this terminal. Looptender runs none of it:\n\n")
+	if sink != sinkInPlace {
+		printInitStep(e.stdout, sinkStep(sink), sessionpipeSinkLine(s.cfg.Loop.Agent.Sessionpipe.EventsFile))
+	}
+	if s.cfg.Loop.Agent.WakesObserved() {
+		printInitStep(e.stdout, "Let sessionpipe deliver the wakes, if you have not yet; until both are done every wake is refused:", wakeAskOn, wakeAllowFolder)
+	}
+	ctl, err := control.Load(s.cfg.Loop.StateDir)
+	if err != nil || !ctl.Enabled {
+		printInitStep(e.stdout, "Turn the loop on:", sh.command(cfgPath, "enable"))
+	}
+	if serviceInstallCommand(cfgPath) != nil {
+		printInitStep(e.stdout, "Keep its checks running, also across restarts, if you have not yet:", sh.command(cfgPath, "service", "install"))
+	} else {
+		printInitStep(e.stdout, "Keep its checks running after the terminal closes, if you have not yet:", sh.command(cfgPath, "start", "--background"))
+	}
+	printChatText(e.stdout, chatPasteHeading, s.cfg, sh, cfgPath)
+	return exitOK
+}

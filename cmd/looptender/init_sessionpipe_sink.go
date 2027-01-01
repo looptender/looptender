@@ -109,43 +109,41 @@ func sinkOffered(o initOptions, asJSON bool, input io.Reader) bool {
 	return !o.nonInteractive && !o.dryRun && !asJSON && initInputIsTerminal(input) && !fromAgentSession() && !inChatShell()
 }
 
-func offerSink(e env, r *bufio.Reader, lookPath func(string) (string, error), eventsFile, cfgPath string) sinkResult {
+func sinkToOffer(e env, lookPath func(string) (string, error), eventsFile, cfgPath string) (program string, already sinkResult) {
 	program, err := lookPath("sessionpipe")
 	if err != nil {
 		fmt.Fprintln(e.stdout, "The sessionpipe command was not found, so its one step is left for you.")
-		return sinkLeftToPerson
+		return "", sinkLeftToPerson
 	}
 	if program, err = filepath.Abs(program); err != nil {
-		return sinkLeftToPerson
+		return "", sinkLeftToPerson
 	}
 	before, err := readSinks(e.ctx, program, eventsFile, cfgPath)
 	switch {
 	case err != nil:
 		fmt.Fprintln(e.stdout, "sessionpipe did not give its list of sinks, so setup does not offer to add one.")
-		return sinkLeftToPerson
+		return "", sinkLeftToPerson
 	case before.conflict != "":
 		fmt.Fprintf(e.stdout, "%s Nothing was changed there: adding one of the same name would replace it.\n%s\n", before.conflict, before.fix)
-		return sinkTaken
+		return "", sinkTaken
 	case before.here:
 		fmt.Fprintln(e.stdout, "sessionpipe already writes this events file. Nothing was changed there.")
-		return sinkInPlace
+		return "", sinkInPlace
 	}
 	if runtime.GOOS != "windows" && !eventsFileIsPrivate(eventsFile) {
 		fmt.Fprintln(e.stdout, "Setup does not offer to add the sink: other users of this computer could read the events file in that folder. Make the folder private (chmod 700), or leave --events-file out.")
-		return sinkLeftToPerson
+		return "", sinkLeftToPerson
+	}
+	return program, sinkLeftToPerson
+}
+
+func offerSink(e env, r *bufio.Reader, lookPath func(string) (string, error), eventsFile, cfgPath string) sinkResult {
+	program, already := sinkToOffer(e, lookPath, eventsFile, cfgPath)
+	if program == "" {
+		return already
 	}
 	fmt.Fprintf(e.stdout, "\nTo see the session, sessionpipe must write its events to a file. Setup can run this one command for you:\n\n  %s\n\n", sessionpipeSinkLine(eventsFile))
-	fmt.Fprintf(e.stdout, "What it changes:  one entry named %s in sessionpipe's own configuration. Nothing else there is turned on.\n", sinkName)
-	fmt.Fprintf(e.stdout, "The file:         %s\n", eventsFile)
-	if runtime.GOOS == "windows" {
-		fmt.Fprintln(e.stdout, "                  It stays on this computer. Setup cannot tell who else can read it there; doctor reports its access list.")
-	} else {
-		fmt.Fprintln(e.stdout, "                  It stays on this computer, where only your account can read it.")
-	}
-	fmt.Fprintf(e.stdout, "What it holds:    %s\n", sinkHolds)
-	fmt.Fprintln(e.stdout, "How long:         sessionpipe may first write events it still has waiting, and adds to the file until you remove the sink.")
-	fmt.Fprintf(e.stdout, "To undo it:       %s\n", sinkUndo)
-	fmt.Fprintln(e.stdout, "                  The file stays; delete it yourself.")
+	printSinkFacts(e.stdout, eventsFile)
 	fmt.Fprint(e.stdout, "\nRun it now? Type yes to run it; any other answer leaves it for you: ")
 	answer, err := readInitLine(e.ctx, r)
 	fmt.Fprintln(e.stdout)
@@ -153,6 +151,24 @@ func offerSink(e env, r *bufio.Reader, lookPath func(string) (string, error), ev
 		fmt.Fprintln(e.stdout, "Not run. Nothing was changed in sessionpipe.")
 		return sinkLeftToPerson
 	}
+	return runSinkAdd(e, program, eventsFile, cfgPath)
+}
+
+func printSinkFacts(w io.Writer, eventsFile string) {
+	fmt.Fprintf(w, "What it changes:  one entry named %s in sessionpipe's own configuration. Nothing else there is turned on.\n", sinkName)
+	fmt.Fprintf(w, "The file:         %s\n", eventsFile)
+	if runtime.GOOS == "windows" {
+		fmt.Fprintln(w, "                  It stays on this computer. Setup cannot tell who else can read it there; doctor reports its access list.")
+	} else {
+		fmt.Fprintln(w, "                  It stays on this computer, where only your account can read it.")
+	}
+	fmt.Fprintf(w, "What it holds:    %s\n", sinkHolds)
+	fmt.Fprintln(w, "How long:         sessionpipe may first write events it still has waiting, and adds to the file until you remove the sink.")
+	fmt.Fprintf(w, "To undo it:       %s\n", sinkUndo)
+	fmt.Fprintln(w, "                  The file stays; delete it yourself.")
+}
+
+func runSinkAdd(e env, program, eventsFile, cfgPath string) sinkResult {
 	runErr := addSink(e.ctx, program, eventsFile)
 	after, listErr := readSinks(e.ctx, program, eventsFile, cfgPath)
 	var exit *exec.ExitError

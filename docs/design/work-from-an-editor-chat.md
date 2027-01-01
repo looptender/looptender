@@ -59,14 +59,15 @@ for one are not built. Its commands do get the right id, in `CODEX_SESSION_ID`
    The second sentence is the one used in the trial.
 
 3. In a terminal, run the one command the chat shows, `looptender finish <loop>`.
-   **Proposed, not built.** One review, one typed `yes`: the `sink add` command;
-   the wake text, limit and spacing; a lane route and its caps, off unless
-   chosen; the service. Then it runs `doctor`. Refused in a chat's own shell, a
-   BB thread and a supervised session.
-4. Run the two commands it prints, `sessionpipe ask on` and
-   `sessionpipe control folders add <folder>`.
+   **Built, except the service.** One review, one typed `yes`: the `sink add`
+   command; the wake text, limit and spacing; a lane route and its caps, off
+   unless chosen; turning the loop on. Then it runs `doctor`. Refused in a chat's
+   own shell, a BB thread and a supervised session
+   ([how it works](../sessionpipe.md#finishing-the-setup-in-one-review)).
+4. Run the commands it prints: `service install`, and for wakes
+   `sessionpipe ask on` and `sessionpipe control folders add <folder>`.
 
-`finish` is needed because the two slices being built do not add up: the chat's
+`finish` is needed because the two earlier slices do not add up: the chat's
 shell knows the session but must not change Sessionpipe, and the person's
 terminal may change it but does not know the session.
 
@@ -76,7 +77,8 @@ terminal may change it but does not know the session.
 | --- | --- | --- |
 | Main today | 8 | 17 |
 | The chat gives the session, or setup runs `sink add`, or wakes at setup: each alone | 7, 7, 8 | 16 |
-| With `finish` | 4 | 9, or 6 without the limit file |
+| With `finish`, service included (not built) | 4 | 9, or 6 without the limit file |
+| With `finish` as built, plus `service install` | 5 | 10, or 7 without the limit file |
 
 The 8: two installs, the id, `init`, `sink add`, `doctor`, `enable`,
 `service install`. The other 9: wake edit, `ask on`, folder, `sessionpipe wait`,
@@ -103,8 +105,10 @@ and a typed `yes` in a terminal.
   looks first and changes nothing if `looptender` names another file.
 - *Undo:* `sessionpipe sink remove looptender`, then delete the file.
 
-Questions 1, 2, 5 and 6 were answered as recommended the same day; nothing from
-them is built.
+Questions 1, 2, 5 and 6 were answered as recommended the same day. `finish` is
+built for 1 and 2, except that it prints `service install` and does not run it:
+`AGENTS.md` names the only cases in which Looptender installs its service, and
+this is not one of them. Question 5 is not built.
 
 | # | Question | Recommendation |
 | --- | --- | --- |

@@ -180,7 +180,8 @@ In Claude Code's terminal program you can also type
   asks for `--session`. Any process can set these variables, so check the id
   setup prints. In a BB thread or a supervised session they are not used.
 - **The next steps** are split: the commands only you should run, in a terminal
-  of your own (the sink, then turning the loop on), and the two the agent may
+  of your own ([`finish`](#finishing-the-setup-in-one-review), or the sink and then
+  turning the loop on one by one), and the two the agent may
   run at any time (`doctor` and `status`). Setup never adds the sink from here.
 - **Wakes.** Setup from a chat never turns them on, and `--wake-when-idle` is
   refused there: the refusal prints the command, with the chat's session, for
@@ -201,6 +202,46 @@ In Claude Code's terminal program you can also type
   `CODEX_THREAD_ID` differs. This setup has not been run in a real editor chat.
   A Codex sandbox may refuse to write the setup directory; then run it in a
   terminal with `--session`.
+
+<a id="finishing-the-setup-in-one-review"></a>
+
+### Finishing the setup in one review (from v0.7.0)
+
+Setup leaves a loop that is off. In a terminal of your own, run:
+
+```sh
+looptender finish <loop>
+```
+
+It shows one review, asks once, and then does what the review lists:
+
+1. adds the [sink](#letting-setup-add-the-sink), with the same facts and rules;
+2. turns on [wakes](#waking-an-observed-session-opt-in), only if you add
+   `--task-file FILE` (or `--task TEXT`) and `--max-sends N`;
+3. turns on [lanes](native-lanes.md#lanes-for-an-observed-coordinator), only if
+   you add `--max-active N`, `--max-per-day N`, `--lane-repo DIR` and
+   `--lane-model MODEL`. It adds one Claude Code lane route. If the
+   configuration already has lane routes, give only the two limits;
+4. turns the loop on.
+
+- **Leaving a part out.** Type its number, and again to put it back. Only `yes`
+  starts anything; every other answer changes nothing. Parts that are already
+  done are not asked about again.
+- **What stays yours.** It prints, and never runs, `sessionpipe ask on`,
+  `sessionpipe control folders add` and the command that keeps the checks
+  running (`service install`, or `start --background` on Windows). It does not
+  install Sessionpipe. It shows what `doctor` says and ends with the text for the
+  chat.
+- **Where it is refused.** Without a terminal, in a chat's own shell, in a BB
+  thread and in a supervised session. These checks are cooperative, not proof
+  that a person is there.
+- **What it does not touch.** A loop that is stopped, paused, waiting for you or
+  completed. On a loop that is already on, or whose supervisor is running, it
+  does not change the configuration, so wakes and lane routes are then
+  [edited by hand](#waking-an-observed-session-opt-in). It replaces no sink,
+  prompt or `wake.md` that is already there.
+- **If a part fails,** or its outcome is unknown, it stops there, says so and
+  tries nothing again. What was done before stays.
 
 <a id="a-chat-in-vs-code"></a>
 
