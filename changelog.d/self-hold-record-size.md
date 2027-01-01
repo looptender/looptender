@@ -1,0 +1,1 @@
+- A `wait` or `await-user` note too long for its withdrawal record is now reported as not recorded, leaving an ordinary await-user, instead of saving a record that cannot be read back, which could crash `wait`.
