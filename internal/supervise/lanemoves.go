@@ -862,6 +862,9 @@ func (w *laneMoving) undo() (decide.LaneStay, bool) {
 func (w *laneMoving) leave() (decide.LaneStay, bool) {
 	ours := slices.ContainsFunc(w.expected(), func(o decide.ThreadOptions) bool { return sameLaneOptions(o, w.from()) })
 	if ours && w.seen.Options.Read && sameLaneOptions(w.seen.Options, w.from()) {
+		if w.untouched() {
+			delete(w.move.Tried, w.move.Step)
+		}
 		w.move.Phase, w.move.Shown, w.move.Updating, w.move.Left = state.LaneMoveFailed, shownNow(w.from()), false, ""
 		w.keep()
 		w.m.note.Failed++

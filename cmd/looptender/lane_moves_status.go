@@ -109,7 +109,7 @@ var laneNotBackWords = map[decide.LaneStay]string{
 	decide.LaneStayNoCheck:      "no reset was reported, and no check or turn of this loop has worked on its earlier model since",
 	decide.LaneStayPersonChose:  "its model, effort or permission was changed by something else, so it is never put back",
 	decide.LaneStayReturnOff:    "the step that moved it says that lanes stay, or moves none now",
-	decide.LaneStayNotTaken:     "BB did not take the earlier model and effort; it is tried 3 times",
+	decide.LaneStayNotTaken:     "BB did not take the earlier model and effort; it is tried 3 times, and again a day later",
 	decide.LaneStayNotIdle:      "it is working or stopped in an error, and only an idle lane goes back",
 	decide.LaneStayNotListed:    "its earlier model is not on this loop's list, or may not be used now",
 	decide.LaneStayDayCap:       "it went back as often as switch_back.max_probes_per_day allows in a day without a reported reset",

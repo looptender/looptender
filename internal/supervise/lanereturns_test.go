@@ -423,6 +423,60 @@ func TestAReturnNeverLeavesAHigherEffort(t *testing.T) {
 	}
 }
 
+func TestAReturnThatBBRefusedIsTriedAgainADayLater(t *testing.T) {
+	w := movedBBWorld(t, "thr_lane")
+	l := w.lane("thr_lane")
+	l.refuse = true
+	w.ticks(t, laneReset, 11*time.Minute, 3)
+	last := laneReset.Add(22 * time.Minute)
+	for _, rested := range []time.Duration{time.Hour, 24*time.Hour - time.Second} {
+		w.tick(t, last.Add(rested))
+		if len(l.set) != 1+effortTries || w.returned(t, "thr_lane", "stays") != "change_not_taken" {
+			t.Fatalf("after %v: %+v %v", rested, l, w.saved(t))
+		}
+	}
+	w.ticks(t, last.Add(24*time.Hour), 11*time.Minute, 5)
+	if len(l.set) != 1+2*effortTries || w.returned(t, "thr_lane", "stays") != "change_not_taken" {
+		t.Fatalf("the second day: %+v %v", l, w.saved(t))
+	}
+	l.refuse = false
+	w.tick(t, last.Add(49*time.Hour))
+	if !wentBack(l) || w.record(t, "thr_lane", "phase") != "returned" {
+		t.Fatalf("%+v %v", l, w.saved(t))
+	}
+}
+
+func TestALaneGoesBackOnlyOnceTheLoopIsInItsOwnConversation(t *testing.T) {
+	w := movedBBWorld(t, "thr_lane")
+	l := w.lane("thr_lane")
+	w.bb.threads["thr_other"] = &bbLane{id: "thr_other", status: "active", provider: "codex", model: "example-other", effort: "high", permission: "accept-edits"}
+	other := config.Candidate{ID: "other", Probe: config.Probe{Kind: "command", Command: []string{"x"}}}
+	other.Agent = config.Agent{Adapter: "bb", Provider: "codex", Group: "other", BB: &config.BB{Thread: "thr_other", Model: "example-other", Reasoning: "high"}}
+	w.cfg.FallbackSet.Candidates = append(w.cfg.FallbackSet.Candidates, other)
+	w.probeOK["other"] = true
+	onRoute := func(target, parent string) {
+		st, err := state.Load(w.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st.ActiveTarget, l.parent = target, parent
+		if err := state.Save(w.dir, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	onRoute("other", "thr_other")
+	for i := range 4 {
+		if res := w.tick(t, laneReset.Add(time.Duration(i)*time.Hour)); res.Target != "other" || len(l.set) != 1 {
+			t.Fatalf("on the other conversation: %+v %+v", res, l)
+		}
+	}
+	onRoute(state.Primary, "thr_primary")
+	w.ticks(t, laneReset.Add(5*time.Hour), 11*time.Minute, 2)
+	if !wentBack(l) {
+		t.Fatalf("%+v %v", l, w.saved(t))
+	}
+}
+
 func TestALaneThatMovedTwiceGoesBackToTheHighestModelThatIsFree(t *testing.T) {
 	for name, c := range map[string]struct {
 		second time.Time

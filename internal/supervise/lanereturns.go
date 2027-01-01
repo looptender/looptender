@@ -99,6 +99,9 @@ func (t *tick) readyToReturn(m *laneMoves, hashes []string, idle map[string]stri
 		if !l.MayReturn(t.now) {
 			continue
 		}
+		if l.Return.Tries >= effortTries && t.now.Sub(l.Return.LookedAt) >= state.LaneTriedStepsFor {
+			l.Return.Tries = 0
+		}
 		at, why := m.wayBack(t, l)
 		switch {
 		case at < 0:
