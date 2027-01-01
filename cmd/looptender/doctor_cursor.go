@@ -79,22 +79,16 @@ func doctorCursorLogin(r *doctorReport, id string, raw []byte, cmdErr error) {
 	r.add(id, "unavailable", loginUnverified, fix)
 }
 
-const grokACPNotice = "Grok Build (formerly Cursor) runs through ACP (`grok agent --no-leader stdio`) in a separate conversation. Experimental. ACP authenticate is sent only with cursor.authenticate: true, after opening a session reports authentication required. JSON-RPC -32003 is a rate limit only when Grok Build advertises ACP's quota capability or its own retry state in that turn says rate_limited; otherwise it is unknown. A rate limit with no reset time moves to a confirmed fallback, or gets one re-prompt and then holds the loop for a person; a refusal never moves work; every other failure is unknown. Permission requests, plan approvals and questions Grok Build sends as requests hold the loop for a person; a question asked only in message text cannot be distinguished from a returned turn. Quota, reset times and the model catalog are not read."
+const grokACPNotice = "Grok Build (formerly Cursor) runs through ACP (`grok agent --no-leader stdio`) in a separate conversation. Experimental. Looptender never signs in: when Grok Build says it needs a sign-in, the loop holds for a person. JSON-RPC -32003 is a rate limit only when Grok Build advertises ACP's quota capability or its own retry state in that turn says rate_limited; otherwise it is unknown. A rate limit with no reset time moves to a confirmed fallback, or gets one re-prompt and then holds the loop for a person; a refusal never moves work; every other failure is unknown. Permission requests, plan approvals and questions Grok Build sends as requests hold the loop for a person; a question asked only in message text cannot be distinguished from a returned turn. Quota, reset times and the model catalog are not read."
 
-func doctorGrokACPLogin(r *doctorReport, id string, env map[string]string, optIn bool) {
-	const fix = "Sign in with Grok Build's own login command for this GROK_HOME; doctor never signs in or reads the credential."
-	stored := runner.GrokStoredLogin(env)
-	if !optIn {
-		state := "no stored Grok Build login file was found for this GROK_HOME"
-		if stored {
-			state = "a stored Grok Build login file exists for this GROK_HOME but was not read"
-		}
-		r.add(id, "unavailable", "cursor.authenticate is off, so looptender never sends ACP authenticate: a signed-in login runs turns, and a session whose open is answered with authentication required (-32000) ends as an auth failure. Whether authenticate is safe with a stored grok.com login is unverified; "+state+".", "Set cursor.authenticate: true only after checking by hand that authenticate with this login completes without starting a browser or device sign-in.")
+func doctorGrokACPLogin(r *doctorReport, id string, a config.Agent, env map[string]string) {
+	if a.Cursor.Authenticate {
+		r.add(id+".authenticate", "warning", grokAuthenticateNoEffect, "Remove cursor.authenticate from the configuration.")
+	}
+	fix := "To sign in, run " + grokLoginCommand(a) + " in a terminal of your own; only a person starts a sign-in."
+	if runner.GrokStoredLogin(env) {
+		r.add(id, "unavailable", "A stored Grok Build login file exists for this GROK_HOME. Only its presence was checked, not whether the login works. If Grok Build says it needs a sign-in, the loop holds for a person.", fix)
 		return
 	}
-	if stored {
-		r.add(id, "ok", "A stored Grok Build login file exists for this GROK_HOME, so authenticate may be sent once if opening a session reports authentication required. Only its presence was checked: the file was not read, so whether the login is valid, and what authenticate does with a stale one, is unknown.", "")
-		return
-	}
-	r.add(id, "unavailable", "No stored Grok Build login file was found for this GROK_HOME, so a turn whose open is answered with authentication required (-32000) ends as an auth failure without authenticate.", fix)
+	r.add(id, "unavailable", "No stored Grok Build login file was found for this GROK_HOME. If Grok Build says it needs a sign-in, the loop holds for a person.", fix)
 }

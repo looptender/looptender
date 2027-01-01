@@ -45,9 +45,6 @@ func grokExchange(t *testing.T, saved string, want GrokACPSettings, frames ...st
 	var out bytes.Buffer
 	in := strings.NewReader(strings.Join(frames, "\n") + "\n")
 	cwd := filepath.Join(t.TempDir(), "café-项目")
-	if want.Latch == nil {
-		want.Latch = func() error { return nil }
-	}
 	got, err := ExchangeGrokACP(context.Background(), in, &out, saved, cwd, "fictional task", want, func(context.Context, AntigravityACPCheckpoint) error { return nil })
 	return got, err, out.String()
 }
@@ -68,7 +65,6 @@ func methodsSent(t *testing.T, written string) []string {
 }
 
 func TestGrokACPGateReadsOnlyA429AsALimit(t *testing.T) {
-	signedIn := GrokACPSettings{Authenticate: true}
 	opened := grokOpened(grokSession, "grok-example")
 	for _, tc := range []struct {
 		name     string
@@ -106,7 +102,7 @@ func TestGrokACPGateReadsOnlyA429AsALimit(t *testing.T) {
 		{"-32003 as a string", []string{grokInit, opened, `{"jsonrpc":"2.0","id":"keepgoing-prompt","error":{"code":"-32003","message":"Rate limited"}}`}, false, false, true},
 		{"an x.ai request", []string{grokInit, opened, `{"jsonrpc":"2.0","id":7,"method":"_x.ai/fs/read_file","params":{"path":"/example"}}`}, false, false, true},
 	} {
-		got, err, _ := grokExchange(t, "", signedIn, tc.frames...)
+		got, err, _ := grokExchange(t, "", GrokACPSettings{}, tc.frames...)
 		if got.RateLimited != tc.limited || got.TurnReturned != tc.returned || (err != nil) != tc.failed {
 			t.Errorf("%s: limited=%v returned=%v err=%v", tc.name, got.RateLimited, got.TurnReturned, err)
 		}
@@ -116,62 +112,23 @@ func TestGrokACPGateReadsOnlyA429AsALimit(t *testing.T) {
 	}
 }
 
-func TestGrokACPGateAuthenticatesOnlyWhenTheOpenSaysSignInIsNeeded(t *testing.T) {
+func TestGrokACPGateNeverStartsASignIn(t *testing.T) {
 	opened := grokOpened(grokSession, "grok-example")
-	optIn := GrokACPSettings{Authenticate: true}
 	got, err, written := grokExchange(t, "", GrokACPSettings{}, grokInit, opened, grokPromptOK)
 	if err != nil || !got.TurnReturned || strings.Join(methodsSent(t, written), ",") != "initialize,session/new,session/prompt" {
-		t.Fatalf("a signed-in login runs a turn with the opt-in off: %+v %v %q", got, err, written)
+		t.Fatalf("a signed-in login runs a turn: %+v %v %q", got, err, written)
 	}
-	got, err, written = grokExchange(t, "", optIn, grokInit, opened, grokPromptOK)
-	if err != nil || !got.TurnReturned || strings.Contains(written, "authenticate") {
-		t.Fatalf("an offered method alone is never authenticated: %+v %v %q", got, err, written)
+	for name, init := range map[string]string{"one method": grokInit, "no method": grokInitNoAuth} {
+		got, err, written = grokExchange(t, "", GrokACPSettings{}, init, grokAuthNeeded, grokAuthOK, opened, grokPromptOK)
+		if err == nil || !got.SignInNeeded || got.TurnReturned || strings.Join(methodsSent(t, written), ",") != "initialize,session/new" {
+			t.Fatalf("%s, sign-in needed: %+v %v %q", name, got, err, written)
+		}
 	}
-	got, err, written = grokExchange(t, "", GrokACPSettings{}, grokInit, grokAuthNeeded, grokAuthOK, opened, grokPromptOK)
-	if err == nil || !got.SignInNeeded || strings.Contains(written, "authenticate") || strings.Contains(written, "session/prompt") {
-		t.Fatalf("sign-in needed with the opt-in off holds: %+v %v %q", got, err, written)
-	}
-	got, err, written = grokExchange(t, "", optIn, grokInit, grokAuthNeeded, grokAuthOK, opened, grokPromptOK)
-	if err != nil || !got.TurnReturned {
-		t.Fatalf("opted in: %+v %v", got, err)
-	}
-	if sent := methodsSent(t, written); strings.Join(sent, ",") != "initialize,session/new,authenticate,session/new,session/prompt" {
-		t.Fatalf("order: %v", sent)
-	}
-	got, err, written = grokExchange(t, "", optIn, grokInit, grokAuthNeeded, grokAuthOK, grokAuthNeeded, opened, grokPromptOK)
-	if err == nil || !got.SignInNeeded || strings.Count(written, "authenticate") != 1 {
-		t.Fatalf("authenticate is sent once: %+v %v %q", got, err, written)
-	}
-	got, err, written = grokExchange(t, "", optIn, grokInitNoAuth, grokAuthNeeded, opened, grokPromptOK)
-	if err == nil || !got.SignInNeeded || strings.Contains(written, "authenticate") {
-		t.Fatalf("no offered method: %+v %v", got, err)
-	}
-	other := strings.Replace(grokAuthNeeded, "-32000", "-32001", 1)
-	got, err, _ = grokExchange(t, "", optIn, grokInit, other, opened, grokPromptOK)
-	if err == nil || got.SignInNeeded {
-		t.Fatalf("another error code is not sign-in: %+v %v", got, err)
-	}
-	text := strings.Replace(grokAuthNeeded, `"code":-32000`, `"code":-32603`, 1)
-	got, err, _ = grokExchange(t, "", optIn, grokInit, text, opened, grokPromptOK)
-	if err == nil || got.SignInNeeded {
-		t.Fatalf("the message text alone is not sign-in: %+v %v", got, err)
-	}
-	got, err, _ = grokExchange(t, "", optIn, grokInit, grokAuthNeeded, `{"jsonrpc":"2.0","id":7,"method":"_x.ai/fs/read_file","params":{}}`)
-	if err == nil || got.SignInNeeded {
-		t.Fatalf("a protocol fault after authenticate is not a sign-in failure: %+v %v", got, err)
-	}
-	got, err, _ = grokExchange(t, "", optIn, grokInit, grokAuthNeeded)
-	if err == nil || !got.SignInNeeded {
-		t.Fatalf("an unanswered authenticate is a sign-in failure: %+v %v", got, err)
-	}
-	got, err, _ = grokExchange(t, "", optIn, grokInit, grokAuthNeeded, `{"jsonrpc":"2.0","id":"keepgoing-auth","error":{"code":-32000,"message":"Authentication required"}}`)
-	if err == nil || !got.SignInNeeded {
-		t.Fatalf("a refused sign-in: %+v %v", got, err)
-	}
-	two := strings.Replace(grokInit, `[{"id":"grok.com","name":"Example sign-in"}]`, `[{"id":"grok.com","name":"A"},{"id":"other","name":"B"}]`, 1)
-	got, err, written = grokExchange(t, "", optIn, two, grokAuthNeeded, grokAuthOK, opened, grokPromptOK)
-	if err == nil || got.SignInNeeded || got.TurnReturned || strings.Join(methodsSent(t, written), ",") != "initialize,session/new" {
-		t.Fatalf("two sign-in methods are never chosen between, and are not a sign-in failure: %+v %v %q", got, err, written)
+	for _, code := range []string{"-32001", "-32603"} {
+		got, err, _ = grokExchange(t, "", GrokACPSettings{}, grokInit, strings.Replace(grokAuthNeeded, "-32000", code, 1), opened, grokPromptOK)
+		if err == nil || got.SignInNeeded {
+			t.Fatalf("code %s with the same text is not sign-in: %+v %v", code, got, err)
+		}
 	}
 }
 
@@ -198,73 +155,48 @@ func TestGrokACPGateFollowsTheLoginStatesOfGrok116(t *testing.T) {
 		{"a token command and no login file", grokInit116(tagged, "null"), grokAuthNeeded, "initialize,session/new", false, true},
 		{"a token command and a login file", grokInit116(cached+","+tagged, `"cached_token"`), opened, "initialize,session/new,session/prompt", true, false},
 		{"a stored login file", grokInit116(cached+","+browser, `"cached_token"`), opened, "initialize,session/new,session/prompt", true, false},
-		{"several methods and sign-in needed", grokInit116(cached+","+browser, `"cached_token"`), grokAuthNeeded, "initialize,session/new", false, false},
+		{"several methods and sign-in needed", grokInit116(cached+","+browser, `"cached_token"`), grokAuthNeeded, "initialize,session/new", false, true},
+		{"a malformed method", grokInit116(cached+`,{"id":7}`, `"cached_token"`), opened, "initialize,session/new,session/prompt", true, false},
 	} {
-		for _, want := range []GrokACPSettings{{Model: "grok-example"}, {Model: "grok-example", Authenticate: true}} {
-			if tc.signIn && want.Authenticate {
-				continue
-			}
-			frames := []string{tc.init, grokSetup, tc.answer, grokPromptOK}
-			if !tc.turn {
-				frames = []string{tc.init, grokSetup, tc.answer, grokAuthOK, opened, grokPromptOK}
-			}
-			got, err, written := grokExchange(t, "", want, frames...)
-			if got.TurnReturned != tc.turn || (err == nil) != tc.turn || got.SignInNeeded != tc.signIn || strings.Join(methodsSent(t, written), ",") != tc.sent {
-				t.Errorf("%s (authenticate %v): %+v err=%v sent=%v", tc.name, want.Authenticate, got, err, methodsSent(t, written))
-			}
+		frames := []string{tc.init, grokSetup, tc.answer, grokPromptOK}
+		if !tc.turn {
+			frames = []string{tc.init, grokSetup, tc.answer, grokAuthOK, opened, grokPromptOK}
 		}
-	}
-	for name, methods := range map[string]string{
-		"an empty id":                    cached + `,{"id":"","name":"B"}`,
-		"an id that is not a string":     cached + `,{"id":7,"name":"B"}`,
-		"a method that is not an object": cached + `,"grok.com"`,
-		"no id":                          cached + `,{"name":"B"}`,
-		"a malformed entry first":        `{"id":7,"name":"B"},` + cached,
-	} {
-		got, err, written := grokExchange(t, "", GrokACPSettings{}, grokInit116(methods, `"cached_token"`), opened, grokPromptOK)
-		if err == nil || got.TurnReturned || strings.Join(methodsSent(t, written), ",") != "initialize" {
-			t.Errorf("%s: %+v err=%v sent=%v", name, got, err, methodsSent(t, written))
+		got, err, written := grokExchange(t, "", GrokACPSettings{Model: "grok-example"}, frames...)
+		if got.TurnReturned != tc.turn || (err == nil) != tc.turn || got.SignInNeeded != tc.signIn || strings.Join(methodsSent(t, written), ",") != tc.sent {
+			t.Errorf("%s: %+v err=%v sent=%v", tc.name, got, err, methodsSent(t, written))
 		}
-	}
-	many := strings.Repeat(cached+",", grokACPAuthMethodLimit) + browser
-	if got, err, written := grokExchange(t, "", GrokACPSettings{}, grokInit116(many, `"cached_token"`), opened, grokPromptOK); err == nil || got.TurnReturned || strings.Join(methodsSent(t, written), ",") != "initialize" {
-		t.Errorf("more methods than the limit: %+v err=%v sent=%v", got, err, methodsSent(t, written))
-	}
-	limit := strings.Repeat(cached+",", grokACPAuthMethodLimit-1) + browser
-	if got, err, written := grokExchange(t, "", GrokACPSettings{}, grokInit116(limit, `"cached_token"`), opened, grokPromptOK); err != nil || !got.TurnReturned || strings.Join(methodsSent(t, written), ",") != "initialize,session/new,session/prompt" {
-		t.Errorf("as many methods as the limit: %+v err=%v sent=%v", got, err, methodsSent(t, written))
 	}
 	several := grokInit116(cached+","+browser, `"cached_token"`)
-	for _, want := range []GrokACPSettings{{}, {Authenticate: true}} {
-		for _, code := range []string{"-32001", "-32002", "-32603"} {
-			other := strings.Replace(grokAuthNeeded, "-32000", code, 1)
-			if got, err, written := grokExchange(t, "", want, several, other, grokAuthOK, opened, grokPromptOK); err == nil || got.TurnReturned || got.SignInNeeded || strings.Join(methodsSent(t, written), ",") != "initialize,session/new" {
-				t.Errorf("several methods and open error %s (authenticate %v): %+v err=%v sent=%v", code, want.Authenticate, got, err, methodsSent(t, written))
-			}
+	want := GrokACPSettings{}
+	for _, code := range []string{"-32001", "-32002", "-32603"} {
+		other := strings.Replace(grokAuthNeeded, "-32000", code, 1)
+		if got, err, written := grokExchange(t, "", want, several, other, grokAuthOK, opened, grokPromptOK); err == nil || got.TurnReturned || got.SignInNeeded || strings.Join(methodsSent(t, written), ",") != "initialize,session/new" {
+			t.Errorf("several methods and open error %s: %+v err=%v sent=%v", code, got, err, methodsSent(t, written))
 		}
-		got, err, written := grokExchange(t, grokSession, want, several, opened, grokPromptOK)
-		if err != nil || !got.TurnReturned || got.SessionID != grokSession || strings.Join(methodsSent(t, written), ",") != "initialize,session/resume,session/prompt" {
-			t.Errorf("several methods on resume (authenticate %v): %+v err=%v sent=%v", want.Authenticate, got, err, methodsSent(t, written))
-		}
-		got, err, written = grokExchange(t, grokSession, want, several, grokAuthNeeded, grokAuthOK, opened, grokPromptOK)
-		if err == nil || got.TurnReturned || got.SignInNeeded || strings.Join(methodsSent(t, written), ",") != "initialize,session/resume" {
-			t.Errorf("several methods and sign-in needed on resume (authenticate %v): %+v err=%v sent=%v", want.Authenticate, got, err, methodsSent(t, written))
-		}
+	}
+	got, err, written := grokExchange(t, grokSession, want, several, opened, grokPromptOK)
+	if err != nil || !got.TurnReturned || got.SessionID != grokSession || strings.Join(methodsSent(t, written), ",") != "initialize,session/resume,session/prompt" {
+		t.Errorf("several methods on resume: %+v err=%v sent=%v", got, err, methodsSent(t, written))
+	}
+	got, err, written = grokExchange(t, grokSession, want, several, grokAuthNeeded, grokAuthOK, opened, grokPromptOK)
+	if err == nil || got.TurnReturned || !got.SignInNeeded || strings.Join(methodsSent(t, written), ",") != "initialize,session/resume" {
+		t.Errorf("several methods and sign-in needed on resume: %+v err=%v sent=%v", got, err, methodsSent(t, written))
 	}
 }
 
 func TestGrokACPGateChecksTheModelAndResumesExactly(t *testing.T) {
-	got, err, written := grokExchange(t, "", GrokACPSettings{Authenticate: true, Model: "grok-other"}, grokInit, grokOpened(grokSession, "grok-example"), grokPromptOK)
+	got, err, written := grokExchange(t, "", GrokACPSettings{Model: "grok-other"}, grokInit, grokOpened(grokSession, "grok-example"), grokPromptOK)
 	if err == nil || !got.ModelMismatch || strings.Contains(written, "session/prompt") {
 		t.Fatalf("another model is never prompted: %+v %v", got, err)
 	}
 	update := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + grokSession + `","update":{"sessionUpdate":"session_info_update"}}}`
-	got, err, written = grokExchange(t, grokSession, GrokACPSettings{Authenticate: true}, grokInit, update, grokOpened(grokSession, "grok-example"), grokPromptOK)
+	got, err, written = grokExchange(t, grokSession, GrokACPSettings{}, grokInit, update, grokOpened(grokSession, "grok-example"), grokPromptOK)
 	if err != nil || !got.TurnReturned || got.SessionID != grokSession || !strings.Contains(written, `"method":"session/resume"`) || strings.Contains(written, "session/new") {
 		t.Fatalf("resume: %+v %v %q", got, err, written)
 	}
 	foreign := strings.Replace(update, grokSession, "another-session", 1)
-	if _, err, _ = grokExchange(t, grokSession, GrokACPSettings{Authenticate: true}, grokInit, foreign, grokOpened(grokSession, "grok-example"), grokPromptOK); err == nil {
+	if _, err, _ = grokExchange(t, grokSession, GrokACPSettings{}, grokInit, foreign, grokOpened(grokSession, "grok-example"), grokPromptOK); err == nil {
 		t.Fatal("an update for another session during resume is refused")
 	}
 }
@@ -274,14 +206,14 @@ func TestGrokACPGateBoundsSetupNotifications(t *testing.T) {
 	for i := 0; i <= grokACPSetupFrameLimit; i++ {
 		frames = append(frames, grokSetup)
 	}
-	if _, err, _ := grokExchange(t, "", GrokACPSettings{Authenticate: true}, append(frames, grokOpened(grokSession, "grok-example"), grokPromptOK)...); err == nil {
+	if _, err, _ := grokExchange(t, "", GrokACPSettings{}, append(frames, grokOpened(grokSession, "grok-example"), grokPromptOK)...); err == nil {
 		t.Fatal("setup notifications are bounded")
 	}
 	frames = []string{grokInitQuota, grokOpened(grokSession, "grok-example")}
 	for i := 0; i <= grokACPSetupFrameLimit; i++ {
 		frames = append(frames, grokRetry)
 	}
-	if got, err, _ := grokExchange(t, "", GrokACPSettings{Authenticate: true}, append(frames, grokLimited)...); err != nil || !got.RateLimited {
+	if got, err, _ := grokExchange(t, "", GrokACPSettings{}, append(frames, grokLimited)...); err != nil || !got.RateLimited {
 		t.Fatalf("notifications during a turn are bounded per frame only: %+v %v", got, err)
 	}
 }
@@ -309,7 +241,7 @@ func grokStandIn() {
 	in := json.NewDecoder(os.Stdin)
 	send := func(s string) { _, _ = os.Stdout.WriteString(s + "\n") }
 	_, stored := os.Stat(filepath.Join(os.Getenv("GROK_HOME"), "auth.json"))
-	signedIn := stored == nil && mode != "auth_needed" && mode != "auth_hangs"
+	signedIn := stored == nil && mode != "auth_needed"
 	for {
 		var req map[string]any
 		if in.Decode(&req) != nil {
@@ -326,10 +258,6 @@ func grokStandIn() {
 		case "authenticate":
 			if f := os.Getenv("KEEPGOING_GROK_AUTH_LOG"); f != "" {
 				_ = os.WriteFile(f, []byte("authenticate"), 0o600)
-			}
-			if mode == "auth_hangs" {
-				time.Sleep(30 * time.Second)
-				os.Exit(0)
 			}
 			signedIn = true
 			send(grokAuthOK)
@@ -378,11 +306,6 @@ func grokStandIn() {
 
 func newGrokRunner(t *testing.T, mode string, signedIn bool) *Antigravity {
 	t.Helper()
-	return newGrokRunnerWith(t, mode, signedIn, true, 20*time.Second)
-}
-
-func newGrokRunnerWith(t *testing.T, mode string, signedIn, optIn bool, handshake time.Duration) *Antigravity {
-	t.Helper()
 	root := filepath.Join(t.TempDir(), "café-项目")
 	home := filepath.Join(root, "grok-home")
 	if err := os.MkdirAll(home, 0o700); err != nil {
@@ -396,7 +319,7 @@ func newGrokRunnerWith(t *testing.T, mode string, signedIn, optIn bool, handshak
 		t.Fatal(err)
 	}
 	env := map[string]string{"KEEPGOING_TEST_HELPER": "grok-acp", "KEEPGOING_GROK_MODE": mode, "GROK_HOME": home, "KEEPGOING_GROK_AUTH_LOG": filepath.Join(root, "auth-sent")}
-	a := NewAntigravity(AntigravityConfig{Command: []string{self, "agent", "--no-leader", "stdio"}, Workdir: root, Env: env, Profile: ACPProfileGrok, Authenticate: optIn, HandshakeTimeout: handshake, ExitTimeout: 10 * time.Second}, filepath.Join(root, "state", "targets", "primary"))
+	a := NewAntigravity(AntigravityConfig{Command: []string{self, "agent", "--no-leader", "stdio"}, Workdir: root, Env: env, Profile: ACPProfileGrok, HandshakeTimeout: 20 * time.Second, ExitTimeout: 10 * time.Second}, filepath.Join(root, "state", "targets", "primary"))
 	t.Cleanup(func() { _ = a.Stop(context.Background()) })
 	return a
 }
@@ -447,33 +370,27 @@ func TestGrokRunnerClassifiesOnlyARateLimit(t *testing.T) {
 	}
 }
 
-func TestGrokRunnerAuthenticatesOnlyWhenAPersonOptedIn(t *testing.T) {
+func TestGrokRunnerHoldsForAPersonToSignIn(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
-		mode          string
-		signedIn      bool
-		optIn         bool
-		class         decide.ErrorClass
-		authenticated bool
+		name     string
+		mode     string
+		signedIn bool
+		class    decide.ErrorClass
+		signInTo string
 	}{
-		{"signed in, no opt-in", "ok", true, false, decide.ErrNone, false},
-		{"signed in, opt-in", "ok", true, true, decide.ErrNone, false},
-		{"sign-in needed, no opt-in", "auth_needed", true, false, decide.ErrAuth, false},
-		{"sign-in needed, opt-in, no stored login", "ok", false, true, decide.ErrAuth, false},
-		{"sign-in needed, opt-in and stored login", "auth_needed", true, true, decide.ErrNone, true},
-		{"authenticate never answers", "auth_hangs", true, true, decide.ErrAuth, true},
+		{"signed in", "ok", true, decide.ErrNone, ""},
+		{"no stored login", "ok", false, decide.ErrAuth, "Grok Build"},
+		{"a stored login that no longer works", "auth_needed", true, decide.ErrAuth, "Grok Build"},
 	} {
-		a := newGrokRunnerWith(t, tc.mode, tc.signedIn, tc.optIn, 3*time.Second)
+		a := newGrokRunner(t, tc.mode, tc.signedIn)
 		if err := a.Send(context.Background(), "fictional task", "auto"); err != nil {
 			t.Fatalf("%s: send: %v", tc.name, err)
 		}
-		obs := settle(t, a)
-		if obs.ErrorClass != tc.class {
+		if obs := settle(t, a); obs.ErrorClass != tc.class || obs.SignInTo != tc.signInTo {
 			t.Errorf("%s: %+v", tc.name, obs)
 		}
-		_, err := os.Stat(filepath.Join(a.cfg.Workdir, "auth-sent"))
-		if (err == nil) != tc.authenticated {
-			t.Errorf("%s: authenticate sent %v", tc.name, err == nil)
+		if _, err := os.Stat(filepath.Join(a.cfg.Workdir, "auth-sent")); err == nil {
+			t.Errorf("%s: a sign-in was started", tc.name)
 		}
 	}
 }
@@ -544,65 +461,6 @@ func TestACPQuotaResetIsStrict(t *testing.T) {
 		if at, ok := acpFutureReset(tc.at, now); ok != tc.ok || (ok && !at.Equal(tc.at)) {
 			t.Errorf("%s: %v %v", name, at, ok)
 		}
-	}
-}
-
-func TestGrokGateLatchesBeforeAuthenticateAndReleasesAfterTheOpen(t *testing.T) {
-	opened := grokOpened(grokSession, "grok-example")
-	var calls []string
-	want := GrokACPSettings{Authenticate: true, Latch: func() error { calls = append(calls, "latch"); return nil }, Release: func() error { calls = append(calls, "release"); return nil }}
-	got, err, _ := grokExchange(t, "", want, grokInit, grokAuthNeeded, grokAuthOK, opened, grokPromptOK)
-	if err != nil || !got.TurnReturned || strings.Join(calls, ",") != "latch,release" {
-		t.Fatalf("signed in after authenticate: %+v %v %v", got, err, calls)
-	}
-	calls = nil
-	got, err, _ = grokExchange(t, "", want, grokInit, grokAuthNeeded, grokAuthOK, grokAuthNeeded)
-	if err == nil || !got.SignInNeeded || strings.Join(calls, ",") != "latch" {
-		t.Fatalf("still needs sign-in: the latch stays: %+v %v %v", got, err, calls)
-	}
-	calls = nil
-	got, err, written := grokExchange(t, "", GrokACPSettings{Authenticate: true, Latch: func() error { return os.ErrPermission }}, grokInit, grokAuthNeeded, grokAuthOK, opened, grokPromptOK)
-	if err == nil || !got.SignInNeeded || strings.Contains(written, "authenticate") {
-		t.Fatalf("a latch that cannot be recorded sends nothing: %+v %v %q", got, err, written)
-	}
-}
-
-func TestGrokAuthenticateIsLatchedUntilAPersonResumes(t *testing.T) {
-	a := newGrokRunnerWith(t, "auth_hangs", true, true, 3*time.Second)
-	state := filepath.Dir(filepath.Dir(string(a.dir)))
-	if err := a.Send(context.Background(), "fictional task", "auto"); err != nil {
-		t.Fatal(err)
-	}
-	if obs := settle(t, a); obs.ErrorClass != decide.ErrAuth || !a.dir.GrokAuthLatched() {
-		t.Fatalf("unanswered authenticate: %+v latched %v", obs, a.dir.GrokAuthLatched())
-	}
-	authLog := filepath.Join(a.cfg.Workdir, "auth-sent")
-	again := func() decide.Observation {
-		t.Helper()
-		_ = os.Remove(authLog)
-		cfg := a.cfg
-		cfg.Env = maps.Clone(a.cfg.Env)
-		cfg.Env["KEEPGOING_GROK_MODE"] = "auth_needed"
-		b := NewAntigravity(cfg, string(a.dir))
-		if err := b.Send(context.Background(), "fictional task", "auto"); err != nil {
-			t.Fatal(err)
-		}
-		return settle(t, b)
-	}
-	if obs := again(); obs.ErrorClass != decide.ErrAuth {
-		t.Fatalf("latched: %+v", obs)
-	}
-	if _, err := os.Stat(authLog); err == nil {
-		t.Fatal("authenticate was sent again while latched")
-	}
-	if err := ReleaseGrokAuthLatches(state); err != nil || a.dir.GrokAuthLatched() {
-		t.Fatalf("release: %v", err)
-	}
-	if obs := again(); obs.ErrorClass != decide.ErrNone {
-		t.Fatalf("after a person resumed: %+v", obs)
-	}
-	if _, err := os.Stat(authLog); err != nil || a.dir.GrokAuthLatched() {
-		t.Fatalf("after a person resumed authenticate is sent once and the latch released: %v latched %v", err, a.dir.GrokAuthLatched())
 	}
 }
 

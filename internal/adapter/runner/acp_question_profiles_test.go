@@ -83,7 +83,7 @@ func TestGenericAndGrokACPExchangesSaveTheHoldBeforeAnsweringAQuestion(t *testin
 		},
 		"grok": func(w *acpExchangeWriter, checkpoint func(context.Context, AntigravityACPCheckpoint) error) (bool, bool, error) {
 			stream := strings.Join([]string{grokInit, grokSetup, grokOpened(grokSession, "grok-example"), acpQuestion(`1`, grokSession, "form"), acpResult("cancelled")}, "\n") + "\n"
-			out, err := ExchangeGrokACP(context.Background(), strings.NewReader(stream), w, "", t.TempDir(), "fictional task", GrokACPSettings{Latch: func() error { return nil }}, checkpoint)
+			out, err := ExchangeGrokACP(context.Background(), strings.NewReader(stream), w, "", t.TempDir(), "fictional task", GrokACPSettings{}, checkpoint)
 			return out.NeedsUser, out.TurnReturned || out.Failed, err
 		},
 	} {

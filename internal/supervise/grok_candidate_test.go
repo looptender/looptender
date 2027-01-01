@@ -32,7 +32,7 @@ func TestGrokBuildCandidateTakesOverInANewConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	grok := func() *runner.Antigravity {
-		return grokStandIn(w, self, candidateDir, false, "")
+		return grokStandIn(w, self, candidateDir, "")
 	}
 	opts := w.opts(t0)
 	opts.NewAdapter = func(ag config.Agent, stateDir, target string) (adapter.Adapter, error) {
@@ -70,13 +70,13 @@ func TestGrokBuildCandidateTakesOverInANewConversation(t *testing.T) {
 	}
 }
 
-func grokStandIn(w *agySuperviseWorld, self, targetDir string, optIn bool, home string) *runner.Antigravity {
+func grokStandIn(w *agySuperviseWorld, self, targetDir, home string) *runner.Antigravity {
 	env := map[string]string{"KEEPGOING_SUPERVISE_AGY_HELPER": "1", "KEEPGOING_SUPERVISE_AGY_DIR": w.fixtureDir, "GORACE": "atexit_sleep_ms=0"}
 	if home != "" {
 		env["GROK_HOME"] = home
 	}
 	return runner.NewAntigravity(runner.AntigravityConfig{
-		Command: []string{self}, Workdir: w.workDir, Profile: runner.ACPProfileGrok, Authenticate: optIn,
+		Command: []string{self}, Workdir: w.workDir, Profile: runner.ACPProfileGrok,
 		HandshakeTimeout: 10 * time.Second, ExitTimeout: 5 * time.Second, CancelTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second,
 		Env: env,
 	}, targetDir)
@@ -110,7 +110,7 @@ func (a *agySuperviseWorld) ops(t *testing.T) string {
 	return strings.Join(ops, ",")
 }
 
-func TestGrokBuildCandidateHandoffAuthenticatesWithAStoredLoginAndOptIn(t *testing.T) {
+func TestGrokBuildCandidateThatNeedsASignInHoldsForAPerson(t *testing.T) {
 	w := newAGYSuperviseWorld(t, true)
 	w.setMode(t, "ok")
 	if err := os.WriteFile(filepath.Join(w.fixtureDir, "auth-methods"), []byte("1"), 0o600); err != nil {
@@ -131,7 +131,7 @@ func TestGrokBuildCandidateHandoffAuthenticatesWithAStoredLoginAndOptIn(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	grok := func() *runner.Antigravity { return grokStandIn(w, self, candidateDir, true, home) }
+	grok := func() *runner.Antigravity { return grokStandIn(w, self, candidateDir, home) }
 	opts := w.opts(t0)
 	opts.NewAdapter = func(ag config.Agent, stateDir, target string) (adapter.Adapter, error) {
 		if target == "grok-example" {
@@ -144,17 +144,24 @@ func TestGrokBuildCandidateHandoffAuthenticatesWithAStoredLoginAndOptIn(t *testi
 		t.Fatalf("handoff: %+v %v", res, err)
 	}
 	t.Cleanup(func() { _ = grok().Stop(context.Background()) })
-	waitGrokIdle(t, grok)
-	if got := w.ops(t); got != "session/new refused,authenticate,session/new,session/prompt" {
-		t.Fatalf("ops=%q, want authenticate before the new conversation", got)
-	}
-	for _, e := range w.readLog(t) {
-		if e["op"] == "authenticate" && e["methodId"] != "example.com" {
-			t.Fatalf("authenticate named %v", e["methodId"])
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		obs, err := grok().Observe(context.Background())
+		if err != nil || time.Now().After(deadline) {
+			t.Fatalf("the turn did not end: %+v %v", obs, err)
+		}
+		if obs.State == decide.Error {
+			break
 		}
 	}
-	if runner.Dir(candidateDir).GrokAuthLatched() {
-		t.Fatal("the authenticate latch stayed after the session opened")
+	w.cfg.Loop.Errors.FailoverOn = []string{"rate_limit", "auth"}
+	later := opts
+	later.Now = t0.Add(time.Hour)
+	res, err = Tick(context.Background(), w.cfg, later)
+	if err != nil || res.Action != string(decide.AwaitUser) || res.Target != "grok-example" || res.Reason != decide.SignInReason("Grok Build") {
+		t.Fatalf("sign-in needed: %+v %v", res, err)
+	}
+	if got := w.ops(t); got != "session/new refused" {
+		t.Fatalf("ops=%q, want no sign-in, retry or prompt", got)
 	}
 }
 
@@ -179,7 +186,7 @@ func TestSwitchBackToAGrokBuildPrimaryProbesItWithGrok(t *testing.T) {
 		t.Fatal(err)
 	}
 	primaryDir := filepath.Join(w.dir, "targets", "primary")
-	grok := func() *runner.Antigravity { return grokStandIn(w, self, primaryDir, false, home) }
+	grok := func() *runner.Antigravity { return grokStandIn(w, self, primaryDir, home) }
 	useRunner := false
 	var probed []config.Candidate
 	tick := func(at time.Time) Result {

@@ -71,6 +71,9 @@ func validate(e env, cfg *config.Config, path string, takeOver ...bool) int {
 	if notOwner {
 		fmt.Fprintln(e.stdout, "ownership: this caller is not the owner of the loop, so enable, start, daemon and resume would be refused for it; the configuration was checked and nothing was changed. Ownership moves only by a person's enable --take-over from the new owning thread.")
 	}
+	for _, w := range grokAuthenticateWarnings(cfg) {
+		e.errf("warning: %s", w)
+	}
 	for _, w := range sharedLoopWarnings(cfg, findOtherLoops(cfg)) {
 		e.errf("warning: %s", w)
 	}
@@ -2231,9 +2234,6 @@ func resumeEpisode(stateDir string, episodeHold bool, at time.Time, maxBriefs in
 	}
 	if len(briefs) > 0 {
 		st.SkipHandoffOnce = true
-	}
-	if err := runner.ReleaseGrokAuthLatches(stateDir); err != nil {
-		return err
 	}
 	if reflect.DeepEqual(before, st) {
 		return nil

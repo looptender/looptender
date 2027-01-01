@@ -18,8 +18,8 @@ func statusHoldStep(cfg *config.Config, st state.File, ctl control.File) string 
 	switch {
 	case ctl.Note == decide.DeferredInteractionReason && openSessionKeptACP(target.agent):
 		return "a person is needed: the agent asked for a permission or an answer, which was cancelled. Open the session with looptender open -c " + shellQuote(cfg.Path()) + ", settle it there, then resume"
-	case target.agent.Adapter == "cursor" && ctl.Note == decide.AuthErrorReason:
-		return "a person is needed: Grok Build is not signed in. Sign in with Grok Build's own login command for the GROK_HOME this route uses, then resume"
+	case target.agent.Adapter == "cursor" && (ctl.Note == decide.SignInReason("Grok Build") || ctl.Note == decide.AuthErrorReason):
+		return "a person is needed: sign in to Grok Build. Run " + grokLoginCommand(target.agent) + " in a terminal of your own, then resume"
 	}
 	return ""
 }

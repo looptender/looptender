@@ -53,6 +53,7 @@ type Observation struct {
 	Background          int
 	Gone                bool
 	SessionLost         bool
+	SignInTo            string
 	Retrying            bool
 	RetryExpired        bool
 	RetryDeclined       bool
@@ -406,6 +407,10 @@ func WithheldForReserve(reason string) bool {
 const SessionLostReason = "the saved session cannot be used, so looptender cannot tell which conversation to continue and will not start a new one by itself; run looptender session reset to start a new conversation on purpose, then resume"
 
 const AuthErrorReason = "auth error"
+
+func SignInReason(provider string) string {
+	return "sign in to " + provider + "; only a person starts a sign-in, and nothing is sent until the loop is resumed"
+}
 
 const DeferredInteractionReason = "agent interaction was cancelled and needs a person; nothing was approved"
 
@@ -952,6 +957,9 @@ func decideError(in Input) Decision {
 			return Decision{Action: Reprompt, Reason: DeclineAcknowledgedReason}
 		}
 		return Decision{Action: AwaitUser, Reason: RestrictedReason}
+	}
+	if o.ErrorClass == ErrAuth && o.SignInTo != "" {
+		return Decision{Action: AwaitUser, Reason: SignInReason(o.SignInTo)}
 	}
 	if in.RefusalStreak > 0 {
 		if f.ResetIn > 0 && o.ErrorClass != ErrUnknown && o.ErrorClass != ErrNone && o.ErrorClass != "" {

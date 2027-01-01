@@ -30,7 +30,7 @@ func (t *tick) gateHostSession(obs decide.Observation, in decide.Input, d decide
 		}
 		return d
 	}
-	signInHold := d.Action == decide.AwaitUser && d.Reason == "auth error"
+	signInHold := d.Action == decide.AwaitUser && (d.Reason == decide.AuthErrorReason || obs.SignInTo != "")
 	blocked := signInHold
 	switch d.Action {
 	case decide.Wake, decide.Nudge, decide.Reprompt, decide.Handoff, decide.SwitchBack:

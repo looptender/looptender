@@ -55,7 +55,7 @@ func ProbeGrokACP(ctx context.Context, r io.Reader, w io.Writer, want GrokACPSet
 		if err != nil || len(outgoing) > 0 {
 			return fail("protocol")
 		}
-		if g.readyToOpen() {
+		if g.inner.phase == "initialized" {
 			out.Ready = true
 			out.ModelListed = want.Model == "" || listed[want.Model]
 			return out, nil

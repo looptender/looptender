@@ -30,7 +30,6 @@ type antigravityTurnSpec struct {
 	Model       string `json:"model,omitempty"`
 	Effort      string `json:"effort,omitempty"`
 	Profile     string `json:"profile,omitempty"`
-	SignedIn    bool   `json:"signedIn,omitempty"`
 }
 
 const acpStopDrain = 2 * time.Second
@@ -277,7 +276,7 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	var grok GrokACPOutcome
 	switch spec.Profile {
 	case ACPProfileGrok:
-		grok, exErr = ExchangeGrokACP(context.Background(), fromAgent, writer, saved, cwd, string(prompt), GrokACPSettings{Model: spec.Model, Authenticate: spec.SignedIn && !d.GrokAuthLatched(), Latch: d.latchGrokAuth, Release: d.releaseGrokAuth}, checkpoint)
+		grok, exErr = ExchangeGrokACP(context.Background(), fromAgent, writer, saved, cwd, string(prompt), GrokACPSettings{Model: spec.Model}, checkpoint)
 		result = grok.AntigravityACPOutcome
 	case ACPProfileGeneric:
 		result, exErr = ExchangeGenericACPWith(context.Background(), fromAgent, writer, saved, cwd, string(prompt), GenericACPSettings{Model: spec.Model, Effort: spec.Effort}, checkpoint)

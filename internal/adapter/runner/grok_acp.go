@@ -21,19 +21,14 @@ const (
 
 	grokACPFactsName       = "acp-grok-facts.json"
 	grokACPSetupFrameLimit = 1024
-	grokACPAuthMethodLimit = 16
 	grokACPRateLimitedCode = acpQuotaExceededCode
-	grokACPAuthRequest     = "keepgoing-auth"
 	grokACPQuestion        = "_x.ai/ask_user_question"
 	grokACPPlanApproval    = "_x.ai/exit_plan_mode"
 	acpAuthRequiredCode    = -32000
 )
 
 type GrokACPSettings struct {
-	Model        string
-	Authenticate bool
-	Latch        func() error
-	Release      func() error
+	Model string
 }
 
 type GrokACPOutcome struct {
@@ -48,9 +43,6 @@ type GrokACPOutcome struct {
 type GrokACPGate struct {
 	inner       *AntigravityACPGate
 	want        GrokACPSettings
-	method      string
-	several     bool
-	auth        string
 	setupFrames int
 	rateLimited bool
 	out         GrokACPOutcome
@@ -75,22 +67,6 @@ func (g *GrokACPGate) Outcome() GrokACPOutcome {
 }
 
 func (g *GrokACPGate) fail() error { return g.inner.fail() }
-
-func (g *GrokACPGate) Authenticate() ([]byte, error) {
-	if g.auth != "pending" || g.inner.phase != "initialized" {
-		return nil, g.fail()
-	}
-	b, err := acpRequest(grokACPAuthRequest, "authenticate", map[string]string{"methodId": g.method})
-	if err != nil {
-		return nil, g.fail()
-	}
-	g.auth = "sent"
-	return b, nil
-}
-
-func (g *GrokACPGate) readyToOpen() bool {
-	return g.inner.phase == "initialized" && (g.auth == "" || g.auth == "done")
-}
 
 func (g *GrokACPGate) setupFrame() error {
 	if g.setupFrames >= grokACPSetupFrameLimit {
@@ -141,17 +117,6 @@ func (g *GrokACPGate) Receive(frame []byte) ([][]byte, error) {
 	}
 	var usage turnUsageCounts
 	switch {
-	case g.auth == "sent":
-		return nil, g.receiveAuth(fields)
-	case in.phase == "initializing":
-		if err := g.readAuthMethods(fields); err != nil {
-			return nil, err
-		}
-		outgoing, err := in.Receive(frame)
-		if err != nil {
-			return outgoing, err
-		}
-		return outgoing, nil
 	case in.phase == "opening":
 		if _, failed := fields["error"]; failed {
 			return nil, g.receiveOpenError(fields)
@@ -191,54 +156,6 @@ func (g *GrokACPGate) holdForPerson(fields map[string]json.RawMessage) ([][]byte
 	return in.deferToPerson(fields["id"], map[string]string{"outcome": "cancelled"}), nil
 }
 
-func (g *GrokACPGate) readAuthMethods(fields map[string]json.RawMessage) error {
-	payload, err := cursorObject(fields["result"])
-	if err != nil {
-		return nil
-	}
-	raw, ok := payload["authMethods"]
-	if !ok || string(raw) == "null" {
-		return nil
-	}
-	var methods []json.RawMessage
-	if json.Unmarshal(raw, &methods) != nil || len(methods) > grokACPAuthMethodLimit {
-		return g.fail()
-	}
-	ids := make([]string, len(methods))
-	for i, method := range methods {
-		m, err := cursorObject(method)
-		if err != nil || !acpString(m, "id", &ids[i]) || !acpIdentifier(ids[i]) {
-			return g.fail()
-		}
-	}
-	switch len(ids) {
-	case 0:
-	case 1:
-		g.method = ids[0]
-	default:
-		g.several = true
-	}
-	return nil
-}
-
-func (g *GrokACPGate) receiveAuth(fields map[string]json.RawMessage) error {
-	_, result := fields["result"]
-	_, rpcError := fields["error"]
-	_, params := fields["params"]
-	if !acpStringEquals(fields, "id", grokACPAuthRequest) || result == rpcError || params {
-		return g.fail()
-	}
-	if rpcError {
-		g.out.SignInNeeded = true
-		return g.fail()
-	}
-	if _, err := cursorObject(fields["result"]); err != nil {
-		return g.fail()
-	}
-	g.auth = "done"
-	return nil
-}
-
 func (g *GrokACPGate) receiveOpenError(fields map[string]json.RawMessage) error {
 	_, result := fields["result"]
 	_, params := fields["params"]
@@ -253,16 +170,8 @@ func (g *GrokACPGate) receiveOpenError(fields map[string]json.RawMessage) error 
 	if json.Unmarshal(body["code"], &code) != nil || code != acpAuthRequiredCode {
 		return g.fail()
 	}
-	if g.several {
-		return g.fail()
-	}
-	if g.auth != "" || g.method == "" || !g.want.Authenticate {
-		g.out.SignInNeeded = true
-		return g.fail()
-	}
-	g.auth = "pending"
-	g.inner.phase = "initialized"
-	return nil
+	g.out.SignInNeeded = true
+	return g.fail()
 }
 
 func (g *GrokACPGate) receivePromptError(fields map[string]json.RawMessage) error {
@@ -307,9 +216,6 @@ func ExchangeGrokACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, 
 		return GrokACPOutcome{AntigravityACPOutcome: AntigravityACPOutcome{Failed: true}}, errors.New("acp: exchange configuration failed")
 	}
 	fail := func(stage string) (GrokACPOutcome, error) {
-		if g.auth == "sent" && (stage == "read" || stage == "cancelled") {
-			g.out.SignInNeeded = true
-		}
 		_ = g.fail()
 		if stage == "cancelled" {
 			return g.Outcome(), errors.New("acp: exchange cancelled")
@@ -390,19 +296,7 @@ func ExchangeGrokACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, 
 			}
 		}
 		switch {
-		case g.auth == "pending":
-			if want.Latch == nil || want.Latch() != nil {
-				g.out.SignInNeeded = true
-				return fail("checkpoint")
-			}
-			frame, err := g.Authenticate()
-			if err != nil {
-				return fail("protocol")
-			}
-			if stage := write(frame); stage != "" {
-				return fail(stage)
-			}
-		case g.readyToOpen():
+		case g.inner.phase == "initialized":
 			frame, err := g.inner.OpenSession(cwd)
 			if err != nil {
 				return fail("configuration")
@@ -411,10 +305,6 @@ func ExchangeGrokACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, 
 				return fail(stage)
 			}
 		case g.inner.phase == "ready":
-			if g.auth == "done" && want.Release != nil {
-				_ = want.Release()
-				g.auth = "released"
-			}
 			frame, err := g.inner.Prompt(prompt)
 			if err != nil {
 				return fail("configuration")
@@ -511,6 +401,7 @@ func (a *Antigravity) classifyGrok(v antigravityView, failed decide.Observation)
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "grok_acp", Code: "rate_limited", ExitCode: exit})
 	case facts.signInNeeded:
 		failed.ErrorClass = decide.ErrAuth
+		failed.SignInTo = "Grok Build"
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "grok_acp", Code: "unauthenticated", ExitCode: exit})
 	}
 	return failed
