@@ -73,7 +73,7 @@ func TestCommandIsIsolatedInsideAnIsolatedContext(t *testing.T) {
 
 func TestIsolatedCommandTurnsOffDriversOverEveryConfigFile(t *testing.T) {
 	cmd := Isolated(context.Background(), nil, "status")
-	for _, want := range []string{"protocol.allow=never", "core.fsmonitor=false", "core.hooksPath=" + os.DevNull, "submodule.recurse=false", "diff.ignoreSubmodules=all", "log.showSignature=false", "gc.auto=0", "maintenance.auto=false"} {
+	for _, want := range []string{"protocol.allow=never", "core.fsmonitor=false", "core.hooksPath=" + os.DevNull, "submodule.recurse=false", "diff.ignoreSubmodules=all", "log.showSignature=false", "log.mailmap=false", "gc.auto=0", "maintenance.auto=false"} {
 		if !slices.Contains(cmd.Args, want) {
 			t.Fatalf("args %v lack %s", cmd.Args, want)
 		}

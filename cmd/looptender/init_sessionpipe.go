@@ -11,8 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"time"
 
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/userdir"
 	"gopkg.in/yaml.v3"
@@ -29,6 +32,26 @@ func sessionpipeLoopName(session string) string {
 	}
 	sum := sha256.Sum256([]byte(id))
 	return "observed-session-" + hex.EncodeToString(sum[:4])
+}
+
+func printSessionpipePicker(w io.Writer, eventsFile string, now time.Time) []sessionpipe.Listed {
+	l, err := sessionpipe.List(eventsFile, now)
+	if err != nil {
+		fmt.Fprintf(w, "No sessions are listed: %v.\n", err)
+		return nil
+	}
+	if len(l.Sessions) == 0 {
+		fmt.Fprintln(w, "No sessions are listed: the events file holds no session event yet.")
+		return nil
+	}
+	fmt.Fprintln(w, "Sessions in the events file (ids, states and times only; titles and folders are not read):")
+	for i, s := range l.Sessions {
+		fmt.Fprintf(w, "  %2d. %s  %s  last seen %s\n", i+1, s.Session, s.State, s.LastSeen.Format("2006-01-02 15:04Z"))
+	}
+	if l.Partial {
+		fmt.Fprintf(w, "The list is partial: it shows the newest %d sessions at most, from the end of the file.\n", sessionpipe.MaxListed)
+	}
+	return l.Sessions
 }
 
 type initSessionpipeReport struct {
@@ -58,7 +81,8 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		e.errf("init: "+format, args...)
 		return exitUsage
 	}
-	for _, f := range []string{"task", "task-file", "with-goal", "thread", "provider", "account-dir", "account", "group", "model", "routes", "fallback", "new-thread-provider", "project", "display-name", "succeeds", "succeeds-via", "accept-predecessor-hold", "decisions-record", "create-decisions-record", "no-decisions-record", "no-memory", "memory-dir", "no-memory-dir"} {
+	for _, f := range []string{"task", "task-file", "with-goal", "thread", "provider", "account-dir", "account", "group", "model", "routes", "fallback", "new-thread-provider", "project", "display-name", "succeeds", "succeeds-via", "accept-predecessor-hold", "decisions-record", "create-decisions-record", "no-decisions-record", "no-memory", "memory-dir", "no-memory-dir",
+		"wake-every", "stall-after", "backoff", "max-nudges", "max-reprompts", "max-sends"} {
 		if visited[f] {
 			return fail("--%s does not apply to --agent sessionpipe: an observed session is sent nothing and has no routes", f)
 		}
@@ -81,8 +105,26 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 			return nil
 		}
 		fmt.Fprintln(e.stdout, "An observed sessionpipe session: looptender reads its tier-0 events and never sends to, wakes or stops it.")
-		if err := ask("session", "Session, as <harness>:<id> (session.id in `sessionpipe tail --tier 0 --json`)", "", &session); err != nil {
+		var listed []sessionpipe.Listed
+		if !visited["session"] {
+			if visited["events-file"] {
+				listed = printSessionpipePicker(e.stdout, eventsFile, time.Now())
+			} else {
+				fmt.Fprintln(e.stdout, "To pick the session from a list, run this again with --events-file <the tier-0 file sessionpipe already writes>.")
+			}
+		}
+		label := "Session, as <harness>:<id> (session.id in `sessionpipe tail --tier 0 --json`)"
+		if len(listed) > 0 {
+			label = "Session, a number above or <harness>:<id>"
+		}
+		if err := ask("session", label, "", &session); err != nil {
 			return fail("%v", err)
+		}
+		if n, err := strconv.Atoi(session); err == nil && len(listed) > 0 {
+			if n < 1 || n > len(listed) {
+				return fail("there is no session %d in the list; nothing was created", n)
+			}
+			session = listed[n-1].Session
 		}
 		if err := ask("name", "Loop name", sessionpipeLoopName(session), &o.name); err != nil {
 			return fail("%v", err)
@@ -137,6 +179,12 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	}
 	loop := map[string]any{"name": o.name, "state_dir": filepath.Join(o.directory, "state"), "adapter": config.SessionpipeAdapter,
 		"sessionpipe": map[string]any{"session": session, "events_file": eventsFile}}
+	if visited["interval"] {
+		if o.interval < 10*time.Second {
+			return fail("--interval must be at least 10s")
+		}
+		loop["daemon"] = config.Daemon{Interval: config.Duration{Duration: o.interval}}
+	}
 	if o.memory != nil {
 		loop["memory"] = o.memory
 	}
@@ -190,6 +238,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	fmt.Fprintf(e.stdout, "Loop: %s\nTarget: %s\nEvents file: %s\nConfiguration: %s\nState: %s\n", o.name, cfg.Loop.Agent.Describe(), eventsFile, cfgPath, cfg.Loop.StateDir)
 	fmt.Fprintln(e.stdout, sessionpipeObservedNotice)
 	fmt.Fprintln(e.stdout, observedIdleSpacing().Text)
+	fmt.Fprintf(e.stdout, "Checks: every %s (--interval sets it)\n", cfg.Loop.Daemon.Interval.Duration)
 	printInitMemory(e.stdout, o)
 	if o.dryRun {
 		fmt.Fprintln(e.stdout, "Dry run: no files written.")

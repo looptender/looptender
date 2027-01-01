@@ -1,0 +1,1 @@
+- Docs: the security summary and the overview say that `init` makes one connectivity check from v0.7.0. The roadmap, support status and evidence page now cover the work merged on December 30, 2026 and the first scheduled Windows, Linux ARM and container test runs.

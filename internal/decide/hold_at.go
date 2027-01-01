@@ -1,12 +1,14 @@
 package decide
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"time"
 )
 
 type QuotaHold struct {
+	WindowName       string
 	Threshold        float64
 	Window           string
 	ReadingAvailable bool
@@ -46,10 +48,7 @@ func decideQuotaHold(in Input) (Decision, bool) {
 	if in.Failover.Available {
 		return Decision{}, false
 	}
-	win := h.MatchedWindow
-	if win == "" {
-		win = h.Window
-	}
+	win := cmp.Or(h.WindowName, h.MatchedWindow, h.Window)
 	reason := fmt.Sprintf("quota usage %.0f%% reached hold_at %.0f%% with no available fallback", h.Used*100, h.Threshold*100)
 	if win != "" {
 		reason = fmt.Sprintf("quota window %s usage %.0f%% reached hold_at %.0f%% with no available fallback", win, h.Used*100, h.Threshold*100)

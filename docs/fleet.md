@@ -113,7 +113,8 @@ them with each other. A coordinator or person still owns four areas:
 - Approving installations, binary upgrades, releases, and external
   publications.
 - Resolving account restrictions with the provider and clearing local
-  provider-wide holds from an ordinary terminal (`looptender accounts clear-restriction`),
+  provider-wide holds from an ordinary terminal (`looptender accounts clear-restriction`,
+  or `narrow-restriction` to hold only the refused account),
   and fixing an account's plan or billing and clearing its hold
   (`looptender accounts clear-hold`).
 - Running live verification. Offline tests with stand-in agents and fictional

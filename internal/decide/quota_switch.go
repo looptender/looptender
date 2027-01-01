@@ -1,12 +1,14 @@
 package decide
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"time"
 )
 
 type QuotaSwitch struct {
+	WindowName       string
 	Threshold        float64
 	ReadingAvailable bool
 	HighestUsed      float64
@@ -44,7 +46,7 @@ func decideQuotaSwitch(in Input) (Decision, bool) {
 	}
 	reason := fmt.Sprintf("quota usage %.0f%% reached switch_at %.0f%%", q.HighestUsed*100, q.Threshold*100)
 	if q.Window != "" {
-		reason = fmt.Sprintf("quota window %s usage %.0f%% reached switch_at %.0f%%", q.Window, q.HighestUsed*100, q.Threshold*100)
+		reason = fmt.Sprintf("quota window %s usage %.0f%% reached switch_at %.0f%%", cmp.Or(q.WindowName, q.Window), q.HighestUsed*100, q.Threshold*100)
 	}
 	return Decision{Action: Handoff, QuotaSwitch: true, Reason: reason}, true
 }
