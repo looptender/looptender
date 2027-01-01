@@ -3,9 +3,9 @@
 Status: **accepted on 1 January 2027, all seven recommendations, and built.**
 `looptender init --agent sessionpipe --wake-when-idle` shows a review and
 writes `sessionpipe.send: wake_only` after a typed `yes`.
-[How to use it](../sessionpipe.md#turning-wakes-on-at-setup). No setup made
-this way has delivered a wake to a real session. The rest of this page is the
-proposal as accepted, with source references for `main` at `88073d88e`;
+[How to use it](../sessionpipe.md#turning-wakes-on-at-setup). This setup
+itself was checked only as far as Sessionpipe's refusals. The rest of this page
+is the proposal as accepted, with source references for `main` at `88073d88e`;
 [what was built differently](#built-differently-from-the-proposal) comes first.
 
 ## Built differently from the proposal
@@ -15,10 +15,10 @@ review's fixed sentences changed where the proposal said more than Looptender
 can know, or left something out:
 
 - **Where a wake lands.** The proposal said a wake arrives in the open session
-  as a new message. By Sessionpipe's source it does not, unless the chat is
-  running `sessionpipe wait`: Sessionpipe answers from a copy of the session,
-  or refuses. The review says not to expect the wake in the open chat. The
-  [parity design](sessionpipe-parity.md) asks for this.
+  as a new message. It can only while that chat runs `sessionpipe wait`;
+  otherwise a copy of the session answers, or Sessionpipe refuses. The review
+  says so, and setup prints the words to type in the chat
+  ([seen once](../sessionpipe.md#a-wake-in-an-open-chat)).
 - **After a refusal.** The proposal said nothing is sent after a refusal, a
   policy block or a restriction. The tier-0 file carries no error class. The
   review says that nothing is sent after a turn that ended in error, whatever

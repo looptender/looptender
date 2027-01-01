@@ -547,10 +547,9 @@ nothing and writes nothing.
   is sent, how many times at most, the command that sends it, what is never
   sent, what you turn on in Sessionpipe, and how to stop it. Hidden characters
   in the text are shown as escapes.
-- **Where a wake lands.** Do not expect it in a chat you have open in a
-  window. By Sessionpipe's source, such a wake is answered by a copy of the
-  session, or refused, unless the chat is running `sessionpipe wait`. The
-  review says so.
+- **Where a wake lands.** In a chat you have open in a window, only while the
+  chat runs `sessionpipe wait`. The review and the printed steps give you the
+  words to type ([below](#a-wake-in-an-open-chat)).
 - **What it writes:** `send: wake_only`, your text as `wake.md` beside the
   configuration, `limits.max_sends` from `--max-sends`, and
   [`progress.idle_spacing`](configuration.md#spacing-idle-wakes-that-changed-nothing)
@@ -569,11 +568,30 @@ nothing and writes nothing.
 - **What you run yourself:** setup prints `sessionpipe ask on` and
   `sessionpipe control folders add <folder>` and runs neither. Until both are
   done Sessionpipe refuses every wake and nothing reaches the session.
-  `doctor` says when asking is off.
+  `doctor` says when asking is off. For a chat open in a window, setup also
+  prints the words to type in it.
 
 It makes a new loop. To turn wakes on for a loop you already have, edit its
 configuration as above. This path was run against the real program only as far
 as its refusals ([what was checked](testing.md#a-wake-setup-the-real-program-refuses)).
+
+<a id="a-wake-in-an-open-chat"></a>
+
+#### A wake in a chat you have open
+
+Type this in the chat first:
+
+```text
+Run `sessionpipe wait` in the background and keep it running.
+```
+
+Without it, a copy of the session answers the wake and the chat shows nothing.
+
+**Seen once, on 2027-01-01**, on macOS with VS Code 1.151.1, the Claude Code
+extension 2.1.358 and Sessionpipe 0.22.1: with `sessionpipe wait` running in
+the background of an open chat, Looptender's idle wake was answered in that
+same chat, in 13.5 seconds, with no copy. Claude started `sessionpipe wait`
+again by itself afterwards. Other agents and systems have not been checked.
 
 <a id="observed-children"></a>
 
@@ -986,7 +1004,8 @@ read either: a link taken from a file another program writes is not launched.
 - **Live acceptance.** Observing was run once against one real headless Claude
   Code session in an isolated lab ([evidence](testing.md#sessionpipe-observed-sessions-first-live-run-2026-11-24)):
   started, working and ended read as expected, and doctor's steps matched.
-  No wake has been delivered to a real session yet. The
+  One wake has been delivered to a real session, once
+  ([a wake in an open chat](#a-wake-in-an-open-chat)). The
   [real-program check](#checked-against-the-real-program) runs sessionpipe
   itself with fictional hook events and no agent. Everything else is
   tested with fixture files and a stand-in for the sessionpipe command.
@@ -1011,11 +1030,11 @@ read either: a link taken from a file another program writes is not launched.
     (BB's is one) is not found.
   - The session has never had a turn: until then Claude Code has written no
     transcript for sessionpipe to find it by.
-- **No wake has yet been delivered to a real session.** In the live run, once
+- **No wake was delivered in the first live run** (2026-11-24). Once
   both cases above were out of the way, sessionpipe's service failed the
   delivery: running with the lab's own `HOME`, it could not confirm the
-  session's login. A service running as the person, with their keychain, has
-  not been tried.
+  session's login. A wake was delivered later, on 2027-01-01
+  ([a wake in an open chat](#a-wake-in-an-open-chat)).
 - **Stopping an observed loop sends no `stop` report.** That report says a
   session was stopped, and an observed session never is; the stop ends the
   checks only.

@@ -306,11 +306,12 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	steps := []step{{"Once, at this computer's own terminal, tell sessionpipe to write the events file (looptender does not run this for you):", []string{sink}}}
 	start := "Start supervision (nothing is ever sent to the session):"
 	if o.wakeWhenIdle {
-		steps = append(steps, step{"Let sessionpipe deliver the wakes (looptender runs neither; until both are done every wake is refused):", []string{wakeAskOn, wakeAllowFolder}})
+		steps = append(steps, step{"Let sessionpipe deliver the wakes (looptender runs neither; until both are done every wake is refused):", []string{wakeAskOn, wakeAllowFolder}},
+			step{"If the session is a chat open in a window, type this in that chat. Without it a copy of the session answers and the chat shows nothing:", []string{wakeListenWords}})
 		start = "Start supervision (from then on the session is sent a wake when it is idle):"
 	}
 	steps = append(steps, step{"Check the setup; each failed check says what to do next:", []string{sh.command(cfgPath, "doctor")}}, step{start, []string{sh.command(cfgPath, "start", "--foreground")}})
-	fmt.Fprintf(e.stdout, "Created private setup. %s steps to try it:\n", map[int]string{3: "Three", 4: "Four"}[len(steps)])
+	fmt.Fprintf(e.stdout, "Created private setup. %s steps to try it:\n", map[int]string{3: "Three", 5: "Five"}[len(steps)])
 	for i, s := range steps {
 		printInitStep(e.stdout, strconv.Itoa(i+1)+". "+s.text, s.commands...)
 	}
