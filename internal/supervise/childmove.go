@@ -48,6 +48,7 @@ func (t *tick) planChildMove(candidate, from, to string) {
 		t.notices.Loud, t.notices.LoudAt = 0, time.Time{}
 		t.saveLaneNotices()
 	}
+	t.carryUnfinishedMove(from, to)
 	t.st.ChildMove = &state.ChildMove{From: from, To: to, Candidate: candidate, At: t.now}
 	if !t.saveChildMove() {
 		t.warn("the move of child threads could not be recorded in state.json; no child was moved")

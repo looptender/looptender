@@ -115,7 +115,10 @@ func TestACrashWhileLanesMoveLeavesNoneSilentOrBehind(t *testing.T) {
 			t.Run(name+", then "+hold, func(t *testing.T) {
 				w, p, _, f := createdWorld(t, lane("thr_lane_a", "active", "auto"), lane("thr_lane_b", "active", "auto"))
 				arm(f)
+				crashed := w.sessions
+				t.Cleanup(func() { closeCrashedFiles(t, crashed) })
 				crashes(t, w, func() { threadTick(t, w, f, t0, nil) })
+				w.sessions = t.TempDir()
 				f.onMove, f.onQuiet, f.onNotices = nil, nil, nil
 				if set != nil {
 					control.Update(w.dir, set)
@@ -344,5 +347,49 @@ func TestOnlyLanesThatFollowLetAReturnLeaveEarly(t *testing.T) {
 	}
 	if res := mustThreadTick(t, w, f, t0); res.Target != "claude-other" || len(p.sent) != 0 || len(f.moves) != 0 {
 		t.Fatalf("%+v", res)
+	}
+}
+
+func TestLanesOfAnUnfinishedMoveFollowToAnInBetweenRoute(t *testing.T) {
+	for name, c := range map[string]struct {
+		refused error
+		target  string
+		thread  string
+	}{
+		"the return goes through": {nil, "same-account", "thr_same-account"},
+		"the brief is refused":    {errors.New("bb thread tell: refused"), "claude-other", "thr_created_1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, p, _, f := createdWorld(t, lane("thr_lane_a", "active", "auto"))
+			w.probeOK["same-account"] = true
+			b := &fakeAdapter{obs: decide.Observation{State: decide.Idle}, sendErr: c.refused}
+			w.adapters["same-account"] = b
+			f.children["thr_primary"] = append(f.children["thr_primary"], lane("thr_late", "active", "auto"))
+			st, err := state.Load(w.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			st.PrimaryResetsAt = t0.Add(100 * time.Hour)
+			st.ChildMove = &state.ChildMove{From: "thr_primary", To: "thr_created_1", Candidate: "claude-other", At: t0.Add(-time.Minute), Listed: true, Remaining: []string{"thr_late"}}
+			if err := state.Save(w.dir, st); err != nil {
+				t.Fatal(err)
+			}
+			f.failMoves = map[string]bool{"thr_late": true}
+			res := mustThreadTick(t, w, f, t0)
+			if res.Target != c.target || len(b.sent) != 1 || len(p.sent) != 0 || lanesUnder(f, c.thread) != "thr_lane_a=auto" {
+				t.Fatalf("%+v %v", res, f.children)
+			}
+			if rec := laneNoticesOf(t, w.dir); len(rec.Carried) != 1 || strings.Join(rec.Carried[0].Remaining, ",") != "thr_late" {
+				t.Fatalf("the lane left behind is on no record: %+v", rec)
+			}
+			f.failMoves, w.probeOK["same-account"] = nil, false
+			mustThreadTick(t, w, f, t0.Add(time.Minute))
+			if lanesUnder(f, c.thread) != "thr_lane_a=auto thr_late=auto" || lanesUnder(f, "thr_primary") != "thr_own_lane=auto" {
+				t.Fatalf("%v", f.children)
+			}
+			if rec := laneNoticesOf(t, w.dir); len(rec.Carried) != 0 || len(rec.Lanes) != 0 {
+				t.Fatalf("%+v", rec)
+			}
+		})
 	}
 }

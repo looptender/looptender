@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/adapter"
 )
 
 func TestListChildrenReadsIDsAndArchivedOnly(t *testing.T) {
@@ -214,5 +216,26 @@ func TestALaneIsMovedWithItsNotificationsOffAndPutBack(t *testing.T) {
 	out, fails = `[{"id":"thr_lane","status":"active","parentNotifications":"auto"}]`, false
 	if l, err := a.ListChildren(ctx, "thr_parent"); err != nil || len(l) != 1 || l[0].Notices != "auto" {
 		t.Fatalf("%+v %v", l, err)
+	}
+}
+
+func TestABriefToABusyThreadIsReadAsSent(t *testing.T) {
+	a, _ := newFake(`{}`, `[]`, false)
+	var ran []string
+	a.run = func(_ context.Context, stdin string, args ...string) ([]byte, error) {
+		ran = append(ran, strings.Join(args, " ")+" < "+stdin)
+		return []byte(`{"threadId":"thr_x","ok":true,"delivery":"sent","messageSequence":49,"mode":"auto"}`), nil
+	}
+	if err := a.Send(context.Background(), "example brief", adapter.ModeAuto); err != nil {
+		t.Fatal(err)
+	}
+	if len(ran) != 1 || !strings.Contains(ran[0], "--message-file - --mode auto --json < example brief") {
+		t.Fatal(ran)
+	}
+	a.run = func(context.Context, string, ...string) ([]byte, error) {
+		return []byte(`{"ok":false,"error":{"code":"thread_not_found"}}`), errors.New("exit 1")
+	}
+	if err := a.Send(context.Background(), "example brief", adapter.ModeAuto); err == nil || errors.Is(err, adapter.ErrSendUnconfirmed) {
+		t.Fatal(err)
 	}
 }

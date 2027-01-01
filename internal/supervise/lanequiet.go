@@ -288,6 +288,7 @@ func (t *tick) moveLanesAhead(from, fromThread, toThread string) bool {
 		t.notices.Ahead = nil
 		return false
 	}
+	t.carryUnfinishedMove(fromThread, toThread)
 	before := t.st.ChildMove
 	t.st.ChildMove = &state.ChildMove{From: fromThread, To: toThread, Candidate: from, At: t.now}
 	if !t.saveChildMove() {
@@ -297,6 +298,41 @@ func (t *tick) moveLanesAhead(from, fromThread, toThread string) bool {
 	}
 	t.runChildMove()
 	return true
+}
+
+func (t *tick) carryUnfinishedMove(from, to string) {
+	m := t.st.ChildMove
+	if m == nil || m.Done || m.Left || m.Transfer != "" || m.Listed && len(m.Remaining) == 0 || m.From == from || m.From == to {
+		return
+	}
+	if !t.notices.Carry(*m) || !t.saveLaneNotices() {
+		t.warn("lanes of an earlier, unfinished move could not be recorded, so they stay with the conversation they were left in; look at them in BB")
+		return
+	}
+	t.afterSave = append(t.afterSave, t.finishCarriedMoves)
+}
+
+func (t *tick) finishCarriedMoves() {
+	active := t.activeThread()
+	if t.opts.DryRun || t.noticesUnread || len(t.notices.Carried) == 0 || active == "" {
+		return
+	}
+	for i := range t.notices.Carried {
+		m := &t.notices.Carried[i]
+		if m.From == active {
+			m.Done = true
+			continue
+		}
+		m.To = active
+		threads := t.opts.Threads(t.laneCLI(m.Candidate))
+		MoveChildren(t.ctx, threads, m, ChildMoveEnv{Left: t.left, Held: t.heldNow, Save: func() { t.saveLaneNotices() }, Warn: func(s string) { t.warn("%s", s) },
+			quiet: t.laneQuiet(threads, m.Candidate, m.From, m.To, t.left)})
+		if m.Failed > 0 {
+			t.warn("%d lane(s) of an earlier move could not be moved and stay with the conversation they were left in; look at them in BB", m.Failed)
+		}
+	}
+	t.notices.Carried = slices.DeleteFunc(t.notices.Carried, func(m state.ChildMove) bool { return m.Done })
+	t.saveLaneNotices()
 }
 
 func (t *tick) bringLanesBack() {

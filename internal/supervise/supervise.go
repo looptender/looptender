@@ -847,6 +847,7 @@ func (t *tick) run() error {
 
 	t.completeOwnerMove()
 	t.completeChildMove()
+	t.finishCarriedMoves()
 	if held := t.replaceBlockedChildren(); held {
 		res.State, res.Window = "not observed", "not checked"
 		return t.record(nil)
