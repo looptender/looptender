@@ -4,7 +4,7 @@ Put Looptender and the agent in one [smolvm](https://github.com/smol-machines/sm
 
 This is the other shape from [Run an agent inside a smolvm machine](smolvm.md), where Looptender stays on your computer and only the agent is in the machine. Choose between them by [what the agent can reach](#what-the-agent-can-reach): here the agent and Looptender share a machine, so Looptender's limits are not out of the agent's reach.
 
-**What has been tried.** One run in one machine on one Mac on December 30, 2026, with smolvm 1.46.4, the v0.6.0 Linux archive and a build of `main`, and a stand-in for Claude Code. No real agent, key or sign-in was used. [What was tested](#what-was-tested) lists it. Since then another agent session [reported a run with a real Claude Code](#a-real-claude-code-reported-separately).
+**What has been tried.** One run in one machine on one Mac on December 30, 2026, with smolvm 1.46.4, the v0.6.0 Linux archive and a build of `main`, and a stand-in for Claude Code. No real agent, key or sign-in was used. [What was tested](#what-was-tested) lists it. Since then a separate run with a real Claude Code [was reported](#a-real-claude-code-reported-separately).
 
 ## Set it up
 
@@ -410,7 +410,7 @@ The image was already downloaded in the first run. The first turn started within
 
 ### A real Claude Code, reported separately
 
-Reported by another agent session and not repeated here: Claude Code 2.1.358, supervised by Looptender in a machine of this kind, with the key given by `--credential`.
+From a separate run, reported and not repeated here: Claude Code 2.1.358, supervised by Looptender in a machine of this kind, with the key given by `--credential`.
 
 | Tried | Result |
 | --- | --- |
