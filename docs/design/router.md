@@ -313,6 +313,8 @@ Two inputs: its source, and an isolated lab that ran version 0.18.2 against a st
 | R26 | A stale private-channel socket file is left by a kill | The router removes it at start after confirming nobody answers on it. The front treats a dead channel as R1. | Nothing. |
 | R22 | Clock jumps | Holds and resets are compared against both wall time and the time they were set; a hold set "in the future" is cut to a minute. (Taken from sessionpipe's policy, which handles this well.) | Nothing. |
 
+As built, R5 differs: the front is also replaced when its program changed, and install waits a shorter time ([Installing a new version](#installing-a-new-version-as-built)).
+
 ## Fail-open, concretely
 
 ### The path of one request
@@ -465,7 +467,20 @@ The router and the front are registered in the login domain, `gui/<uid>`, with n
 
 **Not verified:** a restart with the new property lists on a real Mac, and a running router moved from the old domain on a real Mac. Both are covered with a stand-in `launchctl` only.
 
-An upgrade replaces the router at once. It replaces the front only when the front's protocol number differs, and then by the handover in R5.
+### Installing a new version, as built
+
+After `looptender router service install` both services run the installed program, except where the Linux points below say otherwise:
+
+- **macOS.** Install unloads both jobs and loads them again, as before.
+- **Linux.** Install restarts the router when its unit changed, or when the program it runs is not the installed one. That cuts nothing (R3). It restarts the front for a changed unit or an unusable key file at once, as before, and for a changed program only at an idle moment. When nothing changed, it restarts neither.
+- **How a changed program is known.** Install compares the SHA-256 digest of the program each service is running, read through `/proc/<pid>/exe` for the process systemd names, with that of the installed file. That link leads to the program the process was started from, also after the file at its path was replaced or deleted. It needs no record from an earlier install and nothing from the running version. When it cannot be read, install leaves that service running, says so and gives the `systemctl --user restart` command.
+- **The idle moment (R5).** Install asks the front how many requests are open and restarts it when there are none. It waits up to 30 seconds, not the 24 hours planned in R5, because a person is waiting for the command. If the front is busy, or slow to answer, for that long, it keeps running the earlier version. The install succeeds and says how many requests were open at the front's last answer. Run it again when no session is working. The front and router keep working together while their protocol number is the same; when it differs, sessions go on their own login until the front is replaced (R5).
+- **A front that is not there** is restarted after those 30 seconds: every attempt to reach it was refused or reset. A connection that opens and then gets no answer in time does not count, because the held port accepts connections for a front that is only slow.
+- **A request that never ends** keeps the front on the earlier version. `systemctl --user restart <front unit>` replaces it anyway and cuts every request open through it; the sessions have to send them again. The install message names the unit.
+- **A service set up with `--tls=false`** answers over plain HTTP, so the count is not proven to come from this front. A wrong answer can make install restart the front while requests are open, or leave the earlier version running; nothing else depends on it.
+- **A slow restart.** Install gives systemd 30 seconds for each restart; the units allow 10 seconds to stop. If systemd has not confirmed a restart by then, install fails but stops nothing and puts nothing back: the new units stay, the port stays held, and sessions wait or use their own login until the service is back. The message gives the command to run if it does not come back.
+
+**Checked by a live test on a hosted Linux runner only:** an install over v0.6.0, a new program at the same path, a front with an open request, and a router that takes longer than 10 seconds to stop. **Not checked under a real systemd:** a restart that systemd does not confirm within 30 seconds, and a front that is slow to answer. Tests with a stand-in service manager cover those.
 
 ## Credentials
 

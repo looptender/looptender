@@ -1127,7 +1127,11 @@ func limitsStepLanes(l config.Loop, c config.Candidate, kind, now string, life, 
 	case off != "":
 		return limitPlanStepLanes{What: "stay", Text: "Lanes stay where they are. This step is set to move them too, but " + off + "."}
 	case kind == limitsKindSame && c.BB.MovesLanes():
-		return limitPlanStepLanes{What: "stay", Text: "Lanes stay in their own conversations. One that stops at a limit on a model above this step changes to this model, keeps its permission and is told to continue."}
+		then := " Once that limit has passed, it goes back to the model and effort it had."
+		if !c.BB.LanesComeBack() {
+			then = " It stays on this model after the limit has passed."
+		}
+		return limitPlanStepLanes{What: "stay", Text: "Lanes stay in their own conversations. One that stops at a limit on a model above this step changes to this model, keeps its permission and is told to continue." + then}
 	case kind == limitsKindSame:
 		return limitPlanStepLanes{What: "stay", Text: "Lanes stay where they are, each on its own model and permission."}
 	case kind != limitsKindNew:

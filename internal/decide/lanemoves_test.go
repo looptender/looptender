@@ -11,29 +11,44 @@ func TestALaneStaysUnlessItStoppedAtALimitAnotherModelHelpsWith(t *testing.T) {
 		edit func(*ParkedLane)
 		want LaneStay
 	}{
-		"a limit of one model":         {func(*ParkedLane) {}, ""},
-		"a limit with no reset time":   {func(p *ParkedLane) { p.Facts.ResetsAt, p.Blocked = time.Time{}, nil }, ""},
-		"not verified":                 {func(p *ParkedLane) { p.Facts.Verified = false }, LaneStayUnread},
-		"working":                      {func(p *ParkedLane) { p.Facts.Errored = false }, LaneStayNotAtLimit},
-		"BB's own retry is queued":     {func(p *ParkedLane) { p.Facts.Queued, p.OnlyOwnRetry = 1, true }, LaneStayOwnRetry},
-		"a message is queued":          {func(p *ParkedLane) { p.Facts.Queued = 1 }, LaneStayQueued},
-		"a message queued since":       {func(p *ParkedLane) { p.Options.Queued = 1 }, LaneStayBusy},
-		"it asks a person":             {func(p *ParkedLane) { p.Facts.WaitingOnPerson = true }, LaneStayPerson},
-		"whether it asks is not known": {func(p *ParkedLane) { p.Facts.InputKnown = false }, LaneStayUnread},
-		"its log could not be read":    {func(p *ParkedLane) { p.Facts.ClassKnown = false }, LaneStayUnread},
-		"its counts are not shown":     {func(p *ParkedLane) { p.Counted = false }, LaneStayUnread},
-		"its options are not shown":    {func(p *ParkedLane) { p.Options.OptionsKnown = false }, LaneStayUnread},
-		"the failed turn is not known": {func(p *ParkedLane) { p.Failure.Turn = FailedTurn{} }, LaneStayTurnUnread},
-		"a refusal":                    {func(p *ParkedLane) { p.Failure.Class = ErrRefused }, LaneStayNotAtLimit},
-		"a restriction":                {func(p *ParkedLane) { p.Failure.Class = ErrRestricted }, LaneStayNotAtLimit},
-		"an unknown error":             {func(p *ParkedLane) { p.Failure.Class = ErrUnknown }, LaneStayNotAtLimit},
-		"a network error":              {func(p *ParkedLane) { p.Failure.Class = ErrNetwork }, LaneStayNotAtLimit},
-		"the provider still retries":   {func(p *ParkedLane) { p.Facts.Retrying = true }, LaneStayRetrying},
-		"a background agent runs":      {func(p *ParkedLane) { p.Options.Background = 1 }, LaneStayBusy},
-		"another provider":             {func(p *ParkedLane) { p.Options.Provider = "example-other" }, LaneStayOtherProvider},
-		"no provider":                  {func(p *ParkedLane) { p.Options.Provider = "" }, LaneStayProvider},
-		"the reset has passed":         {func(p *ParkedLane) { p.Facts.ResetsAt = now }, LaneStayResetPassed},
-		"the reset is near":            {func(p *ParkedLane) { p.Facts.ResetsAt = now.Add(20 * time.Minute) }, LaneStayResetSoon},
+		"a limit of one model":       {func(*ParkedLane) {}, ""},
+		"a limit with no reset time": {func(p *ParkedLane) { p.Facts.ResetsAt, p.Blocked = time.Time{}, nil }, ""},
+		"not verified":               {func(p *ParkedLane) { p.Facts.Verified = false }, LaneStayUnread},
+		"working":                    {func(p *ParkedLane) { p.Facts.Errored = false }, LaneStayNotAtLimit},
+		"BB's own retry is queued":   {func(p *ParkedLane) { p.Facts.Queued, p.Options.Queued, p.OnlyOwnRetry = 1, 1, true }, ""},
+		"its own retry, and the reset is near": {func(p *ParkedLane) {
+			p.Facts.Queued, p.Options.Queued, p.OnlyOwnRetry, p.Facts.ResetsAt = 1, 1, true, now.Add(20*time.Minute)
+		}, LaneStayOwnRetry},
+		"its own retry soon, and no reset": {func(p *ParkedLane) {
+			p.Facts.Queued, p.Options.Queued, p.OnlyOwnRetry, p.Facts.ResetsAt, p.Retry.SendAt = 1, 1, true, time.Time{}, now.Add(20*time.Minute)
+		}, LaneStayOwnRetry},
+		"its own retry later, and no reset": {func(p *ParkedLane) {
+			p.Facts.Queued, p.Options.Queued, p.OnlyOwnRetry, p.Facts.ResetsAt, p.Retry.SendAt = 1, 1, true, time.Time{}, now.Add(2*time.Hour)
+		}, ""},
+		"its own retry and a refusal": {func(p *ParkedLane) {
+			p.Facts.Queued, p.Options.Queued, p.OnlyOwnRetry, p.Facts.Class = 1, 1, true, ErrRefused
+		}, LaneStayOwnRetry},
+		"its own retry and one more row":    {func(p *ParkedLane) { p.Facts.Queued, p.OnlyOwnRetry = 2, true }, LaneStayOwnRetry},
+		"idle once the retry was cancelled": {func(p *ParkedLane) { p.Released, p.Facts.Errored, p.Options.State = true, false, Idle }, ""},
+		"idle":                              {func(p *ParkedLane) { p.Facts.Errored, p.Options.State = false, Idle }, LaneStayNotAtLimit},
+		"a message is queued":               {func(p *ParkedLane) { p.Facts.Queued = 1 }, LaneStayQueued},
+		"a message queued since":            {func(p *ParkedLane) { p.Options.Queued = 1 }, LaneStayBusy},
+		"it asks a person":                  {func(p *ParkedLane) { p.Facts.WaitingOnPerson = true }, LaneStayPerson},
+		"whether it asks is not known":      {func(p *ParkedLane) { p.Facts.InputKnown = false }, LaneStayUnread},
+		"its log could not be read":         {func(p *ParkedLane) { p.Facts.ClassKnown = false }, LaneStayUnread},
+		"its counts are not shown":          {func(p *ParkedLane) { p.Counted = false }, LaneStayUnread},
+		"its options are not shown":         {func(p *ParkedLane) { p.Options.OptionsKnown = false }, LaneStayUnread},
+		"the failed turn is not known":      {func(p *ParkedLane) { p.Failure.Turn = FailedTurn{} }, LaneStayTurnUnread},
+		"a refusal":                         {func(p *ParkedLane) { p.Failure.Class = ErrRefused }, LaneStayNotAtLimit},
+		"a restriction":                     {func(p *ParkedLane) { p.Failure.Class = ErrRestricted }, LaneStayNotAtLimit},
+		"an unknown error":                  {func(p *ParkedLane) { p.Failure.Class = ErrUnknown }, LaneStayNotAtLimit},
+		"a network error":                   {func(p *ParkedLane) { p.Failure.Class = ErrNetwork }, LaneStayNotAtLimit},
+		"the provider still retries":        {func(p *ParkedLane) { p.Facts.Retrying = true }, LaneStayRetrying},
+		"a background agent runs":           {func(p *ParkedLane) { p.Options.Background = 1 }, LaneStayBusy},
+		"another provider":                  {func(p *ParkedLane) { p.Options.Provider = "example-other" }, LaneStayOtherProvider},
+		"no provider":                       {func(p *ParkedLane) { p.Options.Provider = "" }, LaneStayProvider},
+		"the reset has passed":              {func(p *ParkedLane) { p.Facts.ResetsAt = now }, LaneStayResetPassed},
+		"the reset is near":                 {func(p *ParkedLane) { p.Facts.ResetsAt = now.Add(20 * time.Minute) }, LaneStayResetSoon},
 		"a limit of the whole login": {func(p *ParkedLane) {
 			p.Blocked = append(p.Blocked, BlockedLimit{Window: LimitWindow{Key: "five_hour"}, ResetsAt: now.Add(time.Hour)})
 		}, LaneStayAccountLimit},
@@ -163,6 +178,40 @@ func TestASavedLaneStepStandsOnlyWhereAFreshChoiceCouldTakeIt(t *testing.T) {
 	} {
 		if s, ok := LaneStepStands(x.steps, "example-b", "c", x.spent); ok != x.want || ok && s.ID != "c" {
 			t.Errorf("%s: %+v %v", name, s, ok)
+		}
+	}
+}
+
+func TestALaneThatIsParkedForAChangeHasNothingQueued(t *testing.T) {
+	p := ParkedLane{Facts: LaneFacts{Verified: true, Errored: true, InputKnown: true, ClassKnown: true, Class: ErrRateLimit, Queued: 1}, OnlyOwnRetry: true, Counted: true,
+		Options: ThreadOptions{Read: true, OptionsKnown: true, State: Error, Queued: 1, Provider: "example"}, Failure: LaneFailure{Turn: FailedTurn{Request: "example", Start: 2, Error: 4}, Class: ErrRateLimit}}
+	if got := LaneParked(p, "example"); got != LaneStayOwnRetry {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestWhatIsQueuedOnALaneSaysWhyItStays(t *testing.T) {
+	now := time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC)
+	limited := LaneFacts{Verified: true, Errored: true, InputKnown: true, ClassKnown: true, Class: ErrRateLimit, Queued: 1}
+	at := func(in time.Duration, queued int) LaneFacts {
+		f := limited
+		f.ResetsAt, f.Queued = now.Add(in), queued
+		return f
+	}
+	for name, c := range map[string]struct {
+		facts   LaneFacts
+		own     bool
+		want    LaneStay
+		release bool
+	}{
+		"nothing":                         {at(5*time.Hour, 0), false, "", false},
+		"its own retry, long before":      {at(5*time.Hour, 1), true, "", true},
+		"its own retry, the reset is due": {at(10*time.Minute, 1), true, LaneStayOwnRetry, false},
+		"a message":                       {at(5*time.Hour, 1), false, LaneStayQueued, false},
+	} {
+		why, release := LaneQueueStays(c.facts, c.own, c.facts.ResetsAt, now, 30*time.Minute)
+		if why != c.want || release != c.release {
+			t.Errorf("%s: %q %v, want %q %v", name, why, release, c.want, c.release)
 		}
 	}
 }

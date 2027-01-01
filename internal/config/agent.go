@@ -34,6 +34,7 @@ type BB struct {
 	NewThread              bool        `yaml:"new_thread,omitempty"`
 	SwitchInPlace          bool        `yaml:"switch_in_place,omitempty"`
 	Lanes                  string      `yaml:"lanes,omitempty"`
+	LanesReturn            string      `yaml:"lanes_return,omitempty"`
 	Project                string      `yaml:"project,omitempty"`
 	Environment            string      `yaml:"environment,omitempty"`
 	PermissionMode         string      `yaml:"permission_mode,omitempty"`
@@ -88,13 +89,20 @@ func (b *BB) LanesPerEpisode() int {
 const (
 	LanesStay = "stay"
 	LanesSame = "same"
+	LanesBack = "back"
 )
 
 func validLanes(v string) bool { return v == "" || v == LanesStay || v == LanesSame }
 
+func validLanesReturn(v, lanes string) bool {
+	return v == "" || lanes == LanesSame && (v == LanesBack || v == LanesStay)
+}
+
 func (b *BB) MovesLanes() bool {
 	return b != nil && b.SwitchInPlace && b.Model != "" && b.Lanes == LanesSame
 }
+
+func (b *BB) LanesComeBack() bool { return b.MovesLanes() && b.LanesReturn != LanesStay }
 
 const DefaultNewThreadPermission = "accept-edits"
 
@@ -384,6 +392,9 @@ func (a Agent) validate(where string) []error {
 		case a.BB.Lanes == LanesSame && a.BB.Model == "":
 			add("bb.lanes: %s needs bb.model: a lane that stopped at a usage limit moves to that model", LanesSame)
 		}
+		if !validLanesReturn(a.BB.LanesReturn, a.BB.Lanes) {
+			add("bb.lanes_return must be %s or %s, and needs bb.lanes: %s: it says whether a lane moved to this step goes back when the limit has passed", LanesBack, LanesStay, LanesSame)
+		}
 		if a.BB.ChildReasoning != "" && a.BB.ChildModel == "" {
 			add("bb.child_reasoning needs bb.child_model")
 		}
@@ -610,6 +621,8 @@ func (a Agent) Model() string {
 		return a.Custom.Values["model"]
 	case a.Antigravity != nil:
 		return a.Antigravity.Model
+	case a.ACP != nil:
+		return a.ACP.Model
 	}
 	return ""
 }

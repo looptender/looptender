@@ -15,6 +15,10 @@ func TestLanesNeedAStepInTheSameConversation(t *testing.T) {
 		"another word":               {BB{Thread: "thr_example", SwitchInPlace: true, Model: "example-small", Lanes: "all"}, "must be stay or same"},
 		"not a step in place":        {BB{Thread: "thr_example", Model: "example-small", Lanes: LanesSame}, "needs bb.switch_in_place"},
 		"with a new conversation":    {BB{NewThread: true, Model: "example-small", Lanes: LanesSame}, "needs bb.switch_in_place"},
+		"and back":                   {BB{Thread: "thr_example", SwitchInPlace: true, Model: "example-small", Lanes: LanesSame, LanesReturn: LanesBack}, ""},
+		"and no way back":            {BB{Thread: "thr_example", SwitchInPlace: true, Model: "example-small", Lanes: LanesSame, LanesReturn: LanesStay}, ""},
+		"another way back":           {BB{Thread: "thr_example", SwitchInPlace: true, Model: "example-small", Lanes: LanesSame, LanesReturn: "never"}, "must be back or stay"},
+		"a way back from nowhere":    {BB{Thread: "thr_example", SwitchInPlace: true, Model: "example-small", LanesReturn: LanesBack}, "needs bb.lanes"},
 		"a step that names no model": {BB{Thread: "thr_example", SwitchInPlace: true, Reasoning: "low", Lanes: LanesSame}, "needs bb.model"},
 	} {
 		errs := Agent{Adapter: "bb", Provider: "claude-code", BB: &c.bb}.validate("x.")
@@ -28,6 +32,14 @@ func TestLanesNeedAStepInTheSameConversation(t *testing.T) {
 	}
 	if (&BB{SwitchInPlace: true, Model: "example-small"}).MovesLanes() || (*BB)(nil).MovesLanes() {
 		t.Error("lanes move without being asked to")
+	}
+	for back, want := range map[string]bool{"": true, LanesBack: true, LanesStay: false} {
+		if got := (&BB{SwitchInPlace: true, Model: "example-small", Lanes: LanesSame, LanesReturn: back}).LanesComeBack(); got != want {
+			t.Errorf("%q: %v", back, got)
+		}
+	}
+	if (&BB{SwitchInPlace: true, Model: "example-small", LanesReturn: LanesBack}).LanesComeBack() || (*BB)(nil).LanesComeBack() {
+		t.Error("lanes come back without having moved")
 	}
 }
 
@@ -63,6 +75,20 @@ func TestAStandardRouteMovesLanesOnlyWhereTheWayBackIsKnown(t *testing.T) {
 	}
 	r := &Routes{Version: 1, Routes: []Route{{ID: "new", Provider: "codex", Model: "example", Group: "x", Enter: EnterNewConversation, Lanes: LanesSame}}}
 	if err := r.Validate(); err == nil || !strings.Contains(err.Error(), "applies only to a same_conversation route") {
+		t.Fatalf("%v", err)
+	}
+	stays := route("small", "example-small", "low", LanesSame)
+	stays.LanesReturn = LanesStay
+	l := Loop{Agent: Agent{Adapter: "bb", Provider: "claude-code", Group: "first", BB: &BB{Thread: "thr_example", Model: "example-large", Reasoning: "high"}}}
+	fb, _ := (&Routes{Version: 1, Routes: []Route{stays}}).Resolve(l)
+	if b := fb.Candidates[0].BB; !b.MovesLanes() || b.LanesComeBack() {
+		t.Fatalf("%+v", b)
+	}
+	if rt, ok := RouteOf(l, fb.Candidates[0]); !ok || rt.LanesReturn != LanesStay {
+		t.Fatalf("written back as %+v", rt)
+	}
+	stays.Lanes = ""
+	if err := (&Routes{Version: 1, Routes: []Route{stays}}).Validate(); err == nil || !strings.Contains(err.Error(), "applies only with lanes: same") {
 		t.Fatalf("%v", err)
 	}
 }

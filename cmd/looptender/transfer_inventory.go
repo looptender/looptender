@@ -115,6 +115,9 @@ func transferInventoryCommand(e env, args []string, run, listRun doctorRun) int 
 		e.errf("transfer: configuration unavailable or invalid; inspect it privately")
 		return exitUsage
 	}
+	if refuseChangedConfig(e, cfg, "transfer inventory") {
+		return exitFailed
+	}
 	a := cfg.Loop.Agent
 	if a.Adapter != "bb" || a.BB == nil || !transferThreadID.MatchString(a.BB.Thread) {
 		e.errf("transfer: inventory requires a BB primary with a valid thread ID")

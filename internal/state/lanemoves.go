@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -42,6 +43,8 @@ const (
 	LaneMoveFailed     LaneMovePhase = "failed"
 	LaneMoveNotSetBack LaneMovePhase = "not_set_back"
 	LaneMoveUnknown    LaneMovePhase = "unknown"
+	LaneMoveReturned   LaneMovePhase = "returned"
+	LaneMoveTheirs     LaneMovePhase = "theirs"
 )
 
 type LaneMoves struct {
@@ -122,6 +125,59 @@ type LaneOptions struct {
 	Effort string `json:"effort,omitempty"`
 }
 
+type LaneBack struct {
+	Model    string    `json:"model"`
+	Effort   string    `json:"effort"`
+	Step     string    `json:"step"`
+	At       time.Time `json:"at"`
+	ResetsAt time.Time `json:"resetsAt,omitzero"`
+}
+
+func (b LaneBack) valid() bool {
+	return PlainModelName(b.Model) && b.Effort != "" && b.Step != "" && !b.At.IsZero()
+}
+
+type LaneReturn struct {
+	Open     bool            `json:"open,omitempty"`
+	Model    string          `json:"model,omitempty"`
+	Effort   string          `json:"effort,omitempty"`
+	Before   LaneOptions     `json:"before,omitzero"`
+	Asked    string          `json:"asked,omitempty"`
+	Updating bool            `json:"updating,omitempty"`
+	Undoing  bool            `json:"undoing,omitempty"`
+	Tries    int             `json:"tries,omitempty"`
+	Stays    decide.LaneStay `json:"stays,omitempty"`
+	LookedAt time.Time       `json:"lookedAt,omitzero"`
+	At       time.Time       `json:"at,omitzero"`
+	From     string          `json:"from,omitempty"`
+	To       string          `json:"to,omitempty"`
+	Told     bool            `json:"told,omitempty"`
+	DayStart time.Time       `json:"dayStart,omitzero"`
+	InDay    int             `json:"inDay,omitempty"`
+}
+
+func (r LaneReturn) Today(now time.Time) int {
+	if now.Sub(r.DayStart) >= LaneTriedStepsFor {
+		return 0
+	}
+	return r.InDay
+}
+
+func (r LaneReturn) Kept() LaneReturn { return LaneReturn{DayStart: r.DayStart, InDay: r.InDay} }
+
+func (r LaneReturn) valid() bool {
+	if r.Stays != "" && !r.Stays.Known() || r.Tries < 0 || r.InDay < 0 || (r.InDay > 0) == r.DayStart.IsZero() {
+		return false
+	}
+	if r.At.IsZero() != (r.From == "") || r.At.IsZero() != (r.To == "") || r.Told && r.At.IsZero() || !r.At.IsZero() && (!PlainModelName(r.From) || !PlainModelName(r.To)) {
+		return false
+	}
+	if !r.Open {
+		return r.Model == "" && r.Effort == "" && r.Asked == "" && !r.Updating && !r.Undoing && r.Before == (LaneOptions{})
+	}
+	return PlainModelName(r.Model) && r.Effort != "" && r.Tries > 0 && PlainModelName(r.Before.Model) && r.Before.Effort != "" && (r.Asked == "" || !decide.EffortRaised(r.Effort, r.Asked))
+}
+
 type LaneMove struct {
 	Phase      LaneMovePhase        `json:"phase,omitempty"`
 	Turn       decide.FailedTurn    `json:"turn,omitzero"`
@@ -148,6 +204,70 @@ type LaneMove struct {
 	LookedAt   time.Time            `json:"lookedAt,omitzero"`
 	WorkedAt   time.Time            `json:"workedAt,omitzero"`
 	GoneAt     time.Time            `json:"goneAt,omitzero"`
+	Released   bool                 `json:"released,omitempty"`
+	Releases   int                  `json:"releases,omitempty"`
+	Back       []LaneBack           `json:"back,omitempty"`
+	Return     LaneReturn           `json:"return,omitzero"`
+}
+
+func (m LaneMove) Landed(phase LaneMovePhase) LaneMove {
+	m.Phase, m.On, m.Was = phase, m.To, m.From
+	m.Back = append(slices.Clone(m.Back), LaneBack{Model: m.From, Effort: m.Effort, Step: m.Step, At: m.At, ResetsAt: m.ResetsAt})
+	return m
+}
+
+func (m LaneMove) MayReturn(now time.Time) bool {
+	switch m.Phase {
+	case LaneMoveMoved, LaneMoveReturned, LaneMoveFailed:
+	case LaneMoveUnknown:
+		if m.ShownToPerson(now) {
+			return false
+		}
+	default:
+		return false
+	}
+	return len(m.Back) > 0 && !m.Return.Open
+}
+
+func (m LaneMove) CameBack(shown LaneOptions, now time.Time) LaneMove {
+	at := slices.IndexFunc(m.Back, func(b LaneBack) bool { return b.Model == m.Return.Model })
+	if at < 0 {
+		return m.LeftToPerson(decide.LaneStayPersonChose)
+	}
+	to, r := m.Back[at], m.Return.Kept()
+	m.Tried = maps.Clone(m.Tried)
+	for _, b := range m.Back[at:] {
+		delete(m.Tried, b.Step)
+	}
+	r.At, r.From, r.To = now, m.Return.Before.Model, to.Model
+	if to.ResetsAt.IsZero() {
+		if r.Today(now) == 0 {
+			r.DayStart, r.InDay = now, 0
+		}
+		r.InDay++
+	}
+	m.Back, m.On, m.Was = slices.Clone(m.Back[:at]), "", ""
+	if at > 0 {
+		m.On, m.Was = to.Model, m.Back[at-1].Model
+	} else {
+		m.Back = nil
+	}
+	m.Phase, m.Shown, m.Return = LaneMoveReturned, shown, r
+	m.Told, m.WorkedAt, m.Released = false, time.Time{}, false
+	return m
+}
+
+func (m LaneMove) LeftToPerson(why decide.LaneStay) LaneMove {
+	m.Phase, m.On, m.Was, m.Back = LaneMoveTheirs, "", "", nil
+	m.Told, m.WorkedAt, m.Released = false, time.Time{}, false
+	r := m.Return.Kept()
+	r.Stays, r.LookedAt = why, m.Return.LookedAt
+	m.Return = r
+	return m
+}
+
+func (m LaneMove) Ended() bool {
+	return m.Phase == LaneMoveMoved || m.Phase == LaneMoveReturned || m.Phase == LaneMoveTheirs
 }
 
 func (m LaneMove) Unsettled() bool {
@@ -179,21 +299,40 @@ func (m LaneMove) valid() bool {
 			return false
 		}
 	}
+	if !m.Return.valid() || m.Releases < 0 || len(m.Back) > maxLaneMoveTried || slices.ContainsFunc(m.Back, func(b LaneBack) bool { return !b.valid() }) {
+		return false
+	}
+	if n := len(m.Back); n > 0 && (m.On == "" || m.Back[n-1].Model != m.Was) {
+		return false
+	}
+	if r := m.Return; r.Open && (m.Unsettled() || m.Phase == LaneMoveNotSetBack || !slices.ContainsFunc(m.Back, func(b LaneBack) bool { return b.Model == r.Model && b.Effort == r.Effort })) {
+		return false
+	}
 	switch m.Phase {
 	case "":
-		return m.Step == "" && m.From == "" && m.To == "" && m.At.IsZero() && m.Seq == 0 && m.Left == "" && m.Turn == (decide.FailedTurn{}) && !m.Told && m.Shown == (LaneOptions{}) && !m.Updating
-	case LaneMoveChanging, LaneMoveUndoing, LaneMoveSending, LaneMoveMoved, LaneMoveFailed, LaneMoveNotSetBack, LaneMoveUnknown:
+		return m.Return == (LaneReturn{}) && m.Back == nil && !m.Released && m.Releases == 0 && m.Step == "" && m.From == "" && m.To == "" && m.At.IsZero() && m.Seq == 0 && m.Left == "" && m.Turn == (decide.FailedTurn{}) && !m.Told && m.Shown == (LaneOptions{}) && !m.Updating
+	case LaneMoveChanging, LaneMoveUndoing, LaneMoveSending, LaneMoveMoved, LaneMoveFailed, LaneMoveNotSetBack, LaneMoveUnknown, LaneMoveReturned, LaneMoveTheirs:
 	default:
 		return false
 	}
 	if (m.Phase == LaneMoveMoved || m.Phase == LaneMoveUnknown) && (m.On != m.To || m.Was != m.From) {
 		return false
 	}
-	if m.Shown.Model != m.From && m.Shown.Model != m.To || m.Shown.Effort == "" || m.Updating && m.Phase != LaneMoveChanging && m.Phase != LaneMoveUndoing {
+	if !m.shownModelFits() || m.Shown.Effort == "" || m.Updating && m.Phase != LaneMoveChanging && m.Phase != LaneMoveUndoing {
 		return false
 	}
 	return m.Step != "" && m.From != "" && m.To != "" && !m.At.IsZero() && m.Seq > 0 && m.Turn.Known() && m.Provider != "" && m.Effort != "" && m.Ceiling != "" &&
 		!decide.EffortRaised(m.Effort, m.Ceiling) && (m.Asked == "" || !decide.EffortRaised(m.Ceiling, m.Asked)) && (!m.Told || m.Phase == LaneMoveMoved)
+}
+
+func (m LaneMove) shownModelFits() bool {
+	switch {
+	case m.Return.Open:
+		return m.Shown.Model == m.Return.Model || m.Shown.Model == m.Return.Before.Model
+	case m.Phase == LaneMoveReturned || m.Phase == LaneMoveTheirs:
+		return PlainModelName(m.Shown.Model)
+	}
+	return m.Shown.Model == m.From || m.Shown.Model == m.To
 }
 
 func (m LaneMove) CanTry() bool { return len(m.Tried) < maxLaneMoveTried }
@@ -201,7 +340,7 @@ func (m LaneMove) CanTry() bool { return len(m.Tried) < maxLaneMoveTried }
 func (f *LaneMoves) Unsettled() bool {
 	if f != nil {
 		for _, m := range f.Lanes {
-			if m.Unsettled() {
+			if m.Unsettled() || m.Return.Open {
 				return true
 			}
 		}
