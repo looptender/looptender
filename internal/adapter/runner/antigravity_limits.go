@@ -35,6 +35,7 @@ type antigravityFacts struct {
 	quotaExceeded         bool
 	quotaResetsAt         time.Time
 	authRequired          bool
+	sessionNotFound       bool
 }
 
 func (d Dir) saveAntigravityFacts(f antigravityFacts) error {
@@ -61,7 +62,8 @@ func (d Dir) saveAntigravityFacts(f antigravityFacts) error {
 		QuotaExceeded bool   `json:"quotaExceeded"`
 		ResetsAtMs    int64  `json:"resetsAtMs"`
 		AuthRequired  bool   `json:"authRequired,omitempty"`
-	}{1, f.turn, f.model, f.refused, f.modelBlocked, f.promptError, f.errorCode, f.endedAt.UnixMilli(), f.quotaExceeded, resets, f.authRequired})
+		NotFound      bool   `json:"sessionNotFound,omitempty"`
+	}{1, f.turn, f.model, f.refused, f.modelBlocked, f.promptError, f.errorCode, f.endedAt.UnixMilli(), f.quotaExceeded, resets, f.authRequired, f.sessionNotFound && !f.authRequired})
 	if err != nil {
 		return err
 	}
@@ -104,7 +106,11 @@ func (d Dir) antigravityFacts(turn string) (antigravityFacts, bool) {
 		return antigravityFacts{}, false
 	}
 	var f antigravityFacts
-	if auth && (!acpFlag(fields, "authRequired", &f.authRequired) || !f.authRequired) {
+	if _, lost := fields["sessionNotFound"]; auth && lost {
+		if !acpFlag(fields, "sessionNotFound", &f.sessionNotFound) || !f.sessionNotFound {
+			return antigravityFacts{}, false
+		}
+	} else if auth && (!acpFlag(fields, "authRequired", &f.authRequired) || !f.authRequired) {
 		return antigravityFacts{}, false
 	}
 	var code, ended, resets int64
@@ -203,6 +209,10 @@ func (a *Antigravity) classifyFailed(ctx context.Context, v antigravityView, fai
 		return failed
 	case facts.modelBlocked:
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "antigravity_acp", Code: "model_not_allowed", ExitCode: exit})
+		return failed
+	case facts.sessionNotFound:
+		failed.SessionLost = !v.reset
+		failed.Evidence = evidence.Clean(evidence.Detail{Source: "antigravity_acp", Code: "not_found_error", ExitCode: exit})
 		return failed
 	case facts.authRequired:
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "antigravity_acp", Code: "unauthenticated", ExitCode: exit})

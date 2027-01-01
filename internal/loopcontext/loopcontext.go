@@ -47,6 +47,7 @@ type Input struct {
 	Now           time.Time
 	Caller        string
 	PersonClaim   *PersonClaim
+	MovesLanes    bool
 }
 
 type PersonClaim struct {
@@ -151,6 +152,7 @@ type Command struct {
 
 const (
 	laneNotSupervised = "Lanes, the conversations this session starts, are not supervised by implication: looptender does not message or create them, and this context does not cover them."
+	laneMovesOn       = "Lanes, the conversations this session starts, are not supervised by implication: looptender does not create them, and this context does not cover them. With lanes: same on a step of the list, looptender may change the model of a lane that stopped at a usage limit and tell it \"Please continue.\"; it sends a lane nothing else. Once that limit has passed it may put an idle lane back on the model and effort it had, and sends nothing for that; a lane whose last turn failed at a limit is told the same \"Please continue.\" once, when its earlier model is free again or its limit has reset."
 	laneRetryOff      = "Lane recovery is off: looptender does not retry a lane's failed turn."
 	laneStop          = "looptender stops a lane only for stop --lanes, which is for a person. looptender does not enforce this."
 )
@@ -192,7 +194,7 @@ func Build(in Input) View {
 	v.Target, v.TargetUnavailable = target(in)
 	v.Bounds = bounds(in)
 	v.Permissions = permissions(in)
-	v.Lanes = lanes(in.TargetAgent)
+	v.Lanes = lanes(in.TargetAgent, in.MovesLanes)
 	v.SessionCommands = commands(in.CommandPrefix, in.ConfigArg)
 	return v
 }
@@ -400,15 +402,22 @@ func permissions(in Input) Permissions {
 	return p
 }
 
-func lanes(a *config.Agent) LanePolicy {
+func lanes(a *config.Agent, moves bool) LanePolicy {
 	lp := LanePolicy{Text: []string{laneNotSupervised}}
+	if moves {
+		lp.Text[0] = laneMovesOn
+	}
 	var bb *config.BB
 	if a != nil {
 		bb = a.BB
 	}
 	if bb.RetryErroredLanes() {
 		lp.RetryErrored, lp.MaxPerCheck, lp.MaxPerEpisode = true, bb.LanesPerCheck(), bb.LanesPerEpisode()
-		lp.Text = append(lp.Text, fmt.Sprintf("Lane recovery is on (bb.children.retry_errored): looptender may ask BB to retry a lane's failed turn by reference, at most %d per check and %d per episode, and never sends a lane any text.", lp.MaxPerCheck, lp.MaxPerEpisode))
+		text := "never sends a lane any text"
+		if moves {
+			text = "sends no text with it"
+		}
+		lp.Text = append(lp.Text, fmt.Sprintf("Lane recovery is on (bb.children.retry_errored): looptender may ask BB to retry a lane's failed turn by reference, at most %d per check and %d per episode, and %s.", lp.MaxPerCheck, lp.MaxPerEpisode, text))
 	} else {
 		lp.Text = append(lp.Text, laneRetryOff)
 	}

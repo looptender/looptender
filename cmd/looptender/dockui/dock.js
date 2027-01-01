@@ -1168,7 +1168,8 @@
   var NOTICE_KINDS = [
     ["needs_you", "A loop needs you"], ["limit", "A usage limit is hit"], ["supervisor_gone", "A supervisor stops answering"],
     ["lane_failed", "A lane fails"], ["hold", "A hold is set or lifted"], ["install", "An install is adopted or refused"],
-    ["disk", "The disk is low"], ["bound", "A deadline or send limit is reached"], ["host", "This computer's session or load"], ["model_step", "A conversation is stepped to another model"]
+    ["disk", "The disk is low"], ["bound", "A deadline or send limit is reached"], ["host", "This computer's session or load"], ["model_step", "A conversation is stepped to another model"],
+    ["app_format", "An app changes what it sends"]
   ];
   var NOTICE_DEFAULT_ON = { needs_you: true, limit: true, supervisor_gone: true, host: true };
   var NOTICE_RECENT = 10;
@@ -3257,7 +3258,7 @@
       pane.appendChild(lwBox);
     }
     if (list(l.wakePolicy).length) pane.appendChild(el("p", "detail wake-policy", say(l.wakePolicy)));
-    if (l.permissionHistory === "permission_observed") pane.appendChild(el("p", "detail permission-history", "The runner saw a permission request during this turn. No request is saved for a reply. Cancellation delivery and the turn result are unknown."));
+    if (l.permissionHistory === "permission_observed") pane.appendChild(el("p", "detail permission-history", "The runner saw a permission request or a question during this turn. No request is saved for a reply. Cancellation delivery and the turn result are unknown."));
     if (l.permissionHistory === "unavailable") pane.appendChild(el("p", "detail permission-history", "Permission history for this turn is unavailable."));
     if (l.sessionpipeWake && l.sessionpipeWake.text) pane.appendChild(el("p", "detail sessionpipe-wake", "Wake: " + l.sessionpipeWake.text));
     var bgOutcome = supersededOutcomeBanner(d);

@@ -215,3 +215,82 @@ func TestOrdinaryIdleWakeNeedsTheIdleReason(t *testing.T) {
 		t.Fatalf("the idle rule's own wake: %+v", d)
 	}
 }
+
+func TestObservedLimitWaitsAndDeclinedTurnsHold(t *testing.T) {
+	h := time.Hour
+	for _, tc := range []struct {
+		name   string
+		mut    func(*Input)
+		want   Action
+		wait   LimitWait
+		reason string
+	}{
+		{"an errored turn at a limit with a reset waits", func(i *Input) {
+			i.Obs.State, i.Obs.ErrorClass, i.Failover.ResetIn = Error, ErrRateLimit, 3*h
+		}, None, WaitNoFallback, "resets in 3h0m0s"},
+		{"an idle session at a spent window is not woken", func(i *Input) {
+			i.Obs.State, i.Obs.ErrorClass, i.Obs.IdleUsageLimit, i.Failover.ResetIn = Error, ErrRateLimit, true, 3*h
+		}, None, WaitNoFallback, "resets in 3h0m0s"},
+		{"a limit with a fallback configured elsewhere is never handed off", func(i *Input) {
+			i.Obs.State, i.Obs.ErrorClass = Error, ErrRateLimit
+			i.Failover = Failover{Eligible: true, Available: true, ResetIn: 3 * h}
+		}, None, WaitNoFallback, "resets in 3h0m0s"},
+		{"a limit with no reset time is not woken", func(i *Input) {
+			i.Obs.State, i.Obs.ErrorClass, i.Obs.ResetUnknown = Error, ErrRateLimit, true
+		}, None, "", "no reported reset time"},
+		{"a restricted turn holds for a person", func(i *Input) {
+			i.Obs.State, i.Obs.ErrorClass = Error, ErrRestricted
+		}, AwaitUser, "", RestrictedReason},
+		{"a restricted turn with a reset time is not a limit", func(i *Input) {
+			i.Obs.State, i.Obs.ErrorClass, i.Failover.ResetIn = Error, ErrRestricted, 3*h
+			i.Failover.Eligible, i.Failover.Available = true, true
+		}, AwaitUser, "", RestrictedReason},
+		{"a refused turn holds for a person", func(i *Input) {
+			i.Obs.State, i.Obs.ErrorClass = Error, ErrRefused
+		}, AwaitUser, "", ObservedDeclinedReason},
+		{"a refused turn is never re-prompted after the spacing", func(i *Input) {
+			i.Obs.State, i.Obs.ErrorClass, i.SinceRefusal, i.RefusalStreak = Error, ErrRefused, 24*h, 1
+		}, AwaitUser, "", ObservedDeclinedReason},
+		{"a restricted turn a person resumed is left alone", func(i *Input) {
+			i.Obs.State, i.Obs.ErrorClass, i.DeclineAcknowledged = Error, ErrRestricted, true
+		}, None, "", ObservedDeclineResumedNote},
+		{"an unknown class stays an errored turn", func(i *Input) {
+			i.Obs.State, i.Obs.ErrorClass, i.Failover.ResetIn = Error, ErrUnknown, 3*h
+		}, None, "", "its last turn ended in error"},
+		{"pause wins over a declined turn", func(i *Input) {
+			i.Obs.State, i.Obs.ErrorClass, i.Control.Paused = Error, ErrRestricted, true
+		}, None, "", "paused"},
+		{"stop wins over a declined turn", func(i *Input) {
+			i.Obs.State, i.Obs.ErrorClass, i.Control.Stop = Error, ErrRefused, true
+		}, None, "", ObservedStopReason},
+		{"a hold already in place wins over a limit", func(i *Input) {
+			i.Obs.State, i.Obs.ErrorClass, i.Failover.ResetIn, i.Control.AwaitingUser = Error, ErrRateLimit, 3*h, true
+		}, None, "", "awaiting user"},
+	} {
+		for _, wakes := range []bool{false, true} {
+			in := base()
+			in.ObservedOnly, in.ObservedWake = true, wakes
+			tc.mut(&in)
+			d := Decide(in)
+			name := tc.name
+			if wakes {
+				name += " (wake_only)"
+			}
+			if d.Action != tc.want {
+				t.Errorf("%s: %s (%q), want %s", name, d.Action, d.Reason, tc.want)
+				continue
+			}
+			if !strings.Contains(d.Reason, tc.reason) {
+				t.Errorf("%s: the reason is %q, want it to contain %q", name, d.Reason, tc.reason)
+			}
+			if d.LimitWait != tc.wait {
+				t.Errorf("%s: limit wait %q, want %q", name, d.LimitWait, tc.wait)
+			}
+		}
+	}
+	in := base()
+	in.Obs.State, in.Obs.ErrorClass = Error, ErrRefused
+	if d := Decide(in); d.Action == AwaitUser && d.Reason == ObservedDeclinedReason {
+		t.Fatalf("control: an ordinary target takes the observed hold: %+v", d)
+	}
+}

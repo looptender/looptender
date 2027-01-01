@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 const auditRotateBytes = 1 << 20
@@ -53,7 +55,7 @@ func (a *Audit) Append(e AuditEntry) error {
 			return err
 		}
 	}
-	f, err := os.OpenFile(a.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := snapshot.OpenRegularFile(a.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
@@ -67,7 +69,7 @@ func (a *Audit) Append(e AuditEntry) error {
 
 func (a *Audit) Recent(n int) ([]AuditEntry, error) {
 	a.mu.Lock()
-	b, err := os.ReadFile(a.path)
+	b, err := snapshot.ReadFile(a.path)
 	a.mu.Unlock()
 	if os.IsNotExist(err) {
 		return nil, nil

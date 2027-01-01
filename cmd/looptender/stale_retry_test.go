@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/looptender/looptender/internal/incident"
 )
 
 func TestStaleRetrySignalJourneyRecoversHoldsAndExplains(t *testing.T) {
@@ -87,7 +90,10 @@ func TestStaleRetrySignalJourneyRecoversHoldsAndExplains(t *testing.T) {
 		t.Fatalf("turn retries=%d prompts=%d", retries, tells)
 	}
 
-	r := isolatedJourney(t, f, "enable,none,reprompt,none,none,reprompt,none,none,await_user,none")
+	r := isolatedJourney(t, f, "enable,none,reprompt,none,none,reprompt,none,none,question_raised,await_user,none")
+	r = slices.DeleteFunc(r, func(r incident.Record) bool {
+		return r.Kind == "control" && r.ControlChange.Operation == "question_raised"
+	})
 	var got []string
 	for _, check := range r[1:9] {
 		o := check.Observation

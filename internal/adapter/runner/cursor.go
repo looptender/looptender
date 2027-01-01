@@ -351,7 +351,7 @@ func (c *Cursor) turnVersion() string {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 128 {
 		return ""
 	}
-	b, err := os.ReadFile(c.dir.path(cursorTurnVersionName))
+	b, err := snapshot.ReadFile(c.dir.path(cursorTurnVersionName))
 	if err != nil {
 		return ""
 	}

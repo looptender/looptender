@@ -357,6 +357,9 @@ func doctor(e env, args []string, run doctorRun) int {
 				bbHostID = hostID
 			}
 		}
+		if id == state.Primary && a.Sessionpipe != nil {
+			doctorSessionpipeSession(e.ctx, &r, "agent."+id+".session", cfg.Loop.StateDir, *a.Sessionpipe, ctlErr == nil && ctl.AwaitingUser)
+		}
 		if id == state.Primary && a.WakesObserved() {
 			doctorSessionpipeWake(&r, "agent."+id+".wake", cfg.Loop.StateDir, *a.Sessionpipe, time.Now(), cfg.Loop.Progress.MinWakeInterval.Duration)
 		}
@@ -465,6 +468,7 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	doctorFailedChecks(&r, st, stateErr == nil)
 	doctorAgentPending(&r, cfg.Loop.StateDir, st.LastCheck)
+	doctorAppFormat(&r, cfg.Loop.StateDir, time.Now())
 	doctorReportChannel(&r, cfg.Loop.Report)
 	doctorUnreadWorktrees(&r, cfg.Loop)
 	doctorAgentReach(e.ctx, &r, cfg)
@@ -760,7 +764,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 	case a.Antigravity != nil:
 		cli, workdir, env = a.Antigravity.CLI, a.Antigravity.Workdir, a.Antigravity.Env
 		r.add(prefix+".account", "unavailable", "Antigravity login is inherited from the environment; doctor does not verify account identity or query /usage. Use `looptender accounts usage` for model-free quota reads.", "")
-		r.add(prefix+".capabilities", "unavailable", "Antigravity runs as a standalone ACP loop (`agy acp --stdio`). Permission requests hold the loop for a person; chat-only questions without ACP elicitation cannot be distinguished from a returned turn. Fallbacks and switch-back need antigravity.model.", "Review docs/antigravity.md before running unattended loops.")
+		r.add(prefix+".capabilities", "unavailable", "Antigravity runs as a standalone ACP loop (`agy acp --stdio`). Permission requests and questions sent as ACP forms hold the loop for a person; a question asked only in message text cannot be distinguished from a returned turn. Fallbacks and switch-back need antigravity.model.", "Review docs/antigravity.md before running unattended loops.")
 	case a.ACP != nil:
 		doctorACP(ctx, r, prefix, a.ACP, offline, timeout)
 		return

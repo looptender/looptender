@@ -1,0 +1,1 @@
+- `status` now lists the [errors Looptender does not know](docs/operations.md#an-error-looptender-does-not-know) that a loop ran into: their codes, how often and when each was seen, and the version of the agent's program. The error's message is not kept. Checked with fixtures only.

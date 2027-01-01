@@ -4,13 +4,13 @@ package snapshot
 
 import "os"
 
-func Open(path string) (*os.File, error) { return os.Open(path) }
+func Open(path string) (*os.File, error) { return OpenRegular(path) }
 
 func Replace(source, target string) error { return os.Rename(source, target) }
 
 func ReplaceStrict(source, target string) error { return os.Rename(source, target) }
 
-func OpenRecord(path string) (*os.File, error) { return os.Open(path) }
+func OpenRecord(path string) (*os.File, error) { return OpenRegular(path) }
 
 func Lstat(path string) (os.FileInfo, error) { return os.Lstat(path) }
 

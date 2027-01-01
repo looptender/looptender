@@ -51,6 +51,7 @@ func TestMain(m *testing.M) {
 	initBBPermission = func(context.Context, string, string) bbThreadPermission { return bbThreadPermission{} }
 	routerLiveStatus = func(context.Context) routerLive { return routerLive{} }
 	bbLoginSettings = func([]bbThreadRef, time.Time, bool) map[string]accountuse.BBSettings { return nil }
+	runner.SetLoopTurnDirForTest(guard.DefaultHome(), guard.Shared("running-turns"))
 	private := guard.Folder("keepgoing-test-user")
 	os.Setenv(registryDirEnv, filepath.Join(private, "registry"))
 	awayDir = func() (string, error) { return filepath.Join(private, "away"), nil }

@@ -18,7 +18,7 @@ Generic process adapters retain at most 1 MiB of command stdout in v0.3.0. Overf
 
 v0.3.0 adds `looptender session reset` to deliberately forget a saved Claude Code, Codex or resumable defined-agent session. It sends nothing and clears no hold; see [reset behavior and refusals](operations.md#starting-a-new-conversation-on-purpose).
 
-v0.3.0 CLI `pause` can preserve malformed control bytes in a restrictive freeze on macOS/Linux. Ownership remains unknown and no repair or resume is available. Windows refuses this operation. See [damaged-control limits](operations.md#damaged-control-pause-freeze).
+v0.3.0 CLI `pause` can preserve malformed control bytes in a restrictive freeze on macOS/Linux. Ownership remains unknown and no repair or resume is available. Windows has no such freeze: v0.6.0 and earlier refuse the pause, and from v0.7.0 it is [saved outside the controls](configuration.md#holds-saved-outside-the-controls). See [damaged-control limits](operations.md#damaged-control-pause-freeze).
 
 v0.3.0 headless runner completion requires wrapper protocol 3 (previously 2). Before upgrading from v0.2.0, stop supervision and let old detached turns finish, or use owned stop and confirm actual exit, then replace/restart. The handshake protects new launches only; see [completion and upgrade limits](operations.md#owned-headless-cancellation).
 

@@ -86,6 +86,92 @@ func TestRealProgramRefusesAWakeWithNoService(t *testing.T) {
 	}
 }
 
+func TestRealProgramTierOneFileGivesTheLimitAndNothingElse(t *testing.T) {
+	lab := testsessionpipe.Start(t)
+	limits := lab.AddLimitsSink()
+	dir := t.TempDir()
+	a := New(config.Sessionpipe{Session: lab.Session, EventsFile: lab.EventsFile, LimitsFile: limits}, dir)
+	prompt := map[string]any{"prompt": testsessionpipe.Prompt, "permission_mode": "default"}
+	observe := func(step string) decide.Observation {
+		t.Helper()
+		got, err := a.Observe(t.Context())
+		if err != nil {
+			t.Fatalf("%s: sessionpipe %s: %v", step, lab.Version, err)
+		}
+		if err := limitsRefusal(a); err != nil {
+			t.Fatalf("%s: sessionpipe %s: the limits file was not read: %v", step, lab.Version, err)
+		}
+		return got
+	}
+	usage := func(fiveHour, sevenDay float64, reset time.Time) map[string]any {
+		return map[string]any{"rate_limits": map[string]any{
+			"five_hour": map[string]any{"used_percentage": fiveHour, "resets_at": reset.Unix()},
+			"seven_day": map[string]any{"used_percentage": sevenDay, "resets_at": reset.Add(90 * time.Hour).Unix()}}}
+	}
+	reset := time.Now().Add(3 * time.Hour).Truncate(time.Second)
+
+	lab.Step("SessionStart", map[string]any{"source": "startup", "model": "example-model"}, "session.started", 1)
+	lab.Step("UserPromptSubmit", prompt, "turn.started", 1)
+	lab.Hook("PreToolUse", map[string]any{"tool_name": "FictionalTool", "tool_input": map[string]any{"file_path": "/example/fictional-private-path.txt"}, "tool_use_id": "toolu_fictional1"})
+	lab.WaitForLimits("tool.started", 1)
+	lab.Step("Notification", map[string]any{"notification_type": "permission_prompt", "message": "Fictional permission request"}, "attention.needed", 1)
+	lab.Step("Stop", map[string]any{"stop_hook_active": false, "last_assistant_message": "Fictional answer."}, "turn.ended", 1)
+	if got := observe("a turn that ended well"); got.State != decide.Idle || got.ErrorClass != decide.ErrNone {
+		t.Fatalf("sessionpipe %s: a turn that ended well read as state %q class %q, want idle", lab.Version, got.State, got.ErrorClass)
+	}
+
+	lab.Hook("StatusLine", usage(100, 41.5, reset))
+	lab.WaitForLimits("limits.observed", 1)
+	got := observe("an idle session with a spent window")
+	if got.State != decide.Error || got.ErrorClass != decide.ErrRateLimit || !got.IdleUsageLimit || !got.ResetsAt.Equal(reset) || got.LimitWindow.Key != "five_hour" {
+		t.Fatalf("sessionpipe %s: an idle session with a spent window read as state %q class %q idle limit %v reset %s window %q, want an idle usage limit on five_hour that resets %s",
+			lab.Version, got.State, got.ErrorClass, got.IdleUsageLimit, got.ResetsAt, got.LimitWindow.Key, reset)
+	}
+
+	lab.Step("UserPromptSubmit", prompt, "turn.started", 2)
+	lab.Step("StopFailure", map[string]any{"error": "rate_limit", "error_details": "Fictional error details"}, "turn.ended", 2)
+	got = observe("an errored turn at a limit")
+	if got.State != decide.Error || got.ErrorClass != decide.ErrRateLimit || got.IdleUsageLimit || !got.ResetsAt.Equal(reset) || got.LimitWindow.Key != "five_hour" {
+		t.Fatalf("sessionpipe %s: an errored turn at a limit read as state %q class %q idle limit %v reset %s window %q, want error, rate_limit, reset %s, five_hour",
+			lab.Version, got.State, got.ErrorClass, got.IdleUsageLimit, got.ResetsAt, got.LimitWindow.Key, reset)
+	}
+
+	lab.Step("UserPromptSubmit", prompt, "turn.started", 3)
+	lab.Step("StopFailure", map[string]any{"error": "server_error", "error_details": "Fictional error details"}, "turn.ended", 3)
+	if got := observe("an errored turn of an unlisted class"); got.State != decide.Error || got.ErrorClass != decide.ErrUnknown || !got.ResetsAt.IsZero() {
+		t.Fatalf("sessionpipe %s: an unlisted class read as state %q class %q reset %s, want error, unknown and no reset", lab.Version, got.State, got.ErrorClass, got.ResetsAt)
+	}
+
+	written, err := os.ReadFile(limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	private := []string{testsessionpipe.Folder, "Fictional", "FictionalTool", "toolu_fictional1", "example-model", "example-machine", "server_error"}
+	for _, word := range []string{"FictionalTool", "Fictional permission request", testsessionpipe.Folder} {
+		if !strings.Contains(string(written), word) {
+			t.Errorf("sessionpipe %s's tier-1 file does not hold %q, so this test does not show that it is dropped", lab.Version, word)
+		}
+	}
+	for _, name := range []string{ReadStateFile, LimitsStateFile} {
+		record, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, word := range private {
+			if strings.Contains(string(record), word) {
+				t.Errorf("%s keeps %q from sessionpipe %s's files", name, word, lab.Version)
+			}
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Errorf("the reader keeps %d files, want its two records only", len(entries))
+	}
+}
+
 func TestRealProgramDeliversAWakeToAStandInAgent(t *testing.T) {
 	standIn := testsessionpipe.BuildStandIn(t)
 	lab := testsessionpipe.StartFor(t, testsessionpipe.StandInHarness, testsessionpipe.SessionID)

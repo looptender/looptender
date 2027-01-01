@@ -43,7 +43,7 @@ func (t *tick) noResetStep(a adapter.Adapter, ms adapter.ModelSetter, obs decide
 	repeated := l != nil && l.Model == model && !l.BackAt.IsZero() && t.now.Sub(l.BackAt) <= decide.NoResetMemory
 	if repeated {
 		tries = l.Tries + 1
-	} else {
+	} else if !t.limitAnswered {
 		strike, wait, again := decide.CountLimit(limit.Strike, model, obs.ErrorTurn, t.now, t.loop.Errors.Backoff.Duration)
 		if !again {
 			limit.Strike, t.noResetWait = &strike, wait

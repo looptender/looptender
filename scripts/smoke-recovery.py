@@ -21,6 +21,7 @@ import time
 
 PRIVATE = "FICTIONAL_PRIVATE_RECOVERY_TASK"
 SCRIPT = Path(__file__).resolve()
+PERSON_MARKERS = ("BB_THREAD_ID", "LOOPTENDER_SUPERVISED_LOOP", "KEEPGOING_SUPERVISED_LOOP")
 CURSOR_SESSION = "00000000-0000-4000-8000-0000000000c1"
 
 
@@ -114,12 +115,15 @@ def fixture(kind, args):
         require(sys.stdin.read() == PRIVATE, "Unexpected fixture task.")
         good = (root / "recovered").exists()
         if kind == "claude":
-            print(json.dumps({"type": "result", "is_error": not good,
-                              "subtype": "success" if good else "connection_error",
-                              "session_id": "session_example", "result": PRIVATE}))
+            value = {"type": "result", "is_error": not good,
+                     "subtype": "success" if good else "connection_error",
+                     "session_id": "session_example", "result": PRIVATE}
+            if good:
+                value.update(total_cost_usd=0.01, usage={"input_tokens": 1, "output_tokens": 2})
+            print(json.dumps(value))
         else:
             print(json.dumps({"type": "thread.started", "thread_id": "session_example"}))
-            print(json.dumps({"type": "turn.completed"} if good else
+            print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 2}} if good else
                              {"type": "turn.failed", "error": {"code": "connection_error", "message": PRIVATE}}))
         return 0 if good else 1
     (root / "unexpected").touch()
@@ -217,12 +221,17 @@ class Loop:
         save(self.config, {"version": 1, "loop": loop})
 
     def cli(self, command, *args, expected=0, owner="thr_example_owner"):
+        environment = dict(self.environment, BB_THREAD_ID=owner)
+        if owner is None:
+            environment = {k: v for k, v in environment.items() if k not in PERSON_MARKERS}
         result = subprocess.run([str(self.binary), command, "-c", str(self.config), *args],
-                                cwd=self.root, env=dict(self.environment, BB_THREAD_ID=owner),
+                                cwd=self.root, env=environment,
                                 capture_output=True, text=True, timeout=30)
         require(not (self.root / "unexpected").exists(), "Unexpected fixture/provider command.")
         require(result.returncode == expected,
-                f"{self.kind}/{command}: exit {result.returncode}, expected {expected}: {result.stderr}")
+                f"{self.kind}/{command}: exit {result.returncode}, expected {expected}: {result.stderr}" +
+                (" This step is a person's: run the script from a terminal outside BB and outside a supervised session."
+                 if owner is None else ""))
         return result.stdout
 
     def observation(self, state, error="none"):
@@ -377,7 +386,7 @@ def exercise(loop):
         loop.observation("active")
     loop.tick(7, "none")
     require(load(loop.state / "control.json")["awaitingUser"], "Provider repair cleared the hold.")
-    loop.cli("resume")
+    loop.cli("resume", owner=None if loop.kind == "cursor" else "thr_example_owner")
     require(load(loop.state / "sends.json")["used"] == spent, "Resume refunded send allowance.")
     loop.tick(8, "reprompt" if headless else "none")
     if headless:

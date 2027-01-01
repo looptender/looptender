@@ -6,6 +6,8 @@ import (
 	"os"
 	"regexp"
 	"strings"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 var sessionIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -22,7 +24,7 @@ func (d Dir) InspectSession() (string, error) {
 	if !info.Mode().IsRegular() || info.Size() > 128 {
 		return "", errors.New("saved session metadata has an unsupported format")
 	}
-	f, err := os.Open(p)
+	f, err := snapshot.Open(p)
 	if err != nil {
 		return "", errors.New("saved session metadata is inaccessible")
 	}

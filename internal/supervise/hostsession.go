@@ -131,7 +131,7 @@ type hostEpisode struct {
 func (t *tick) hostEp() *hostEpisode {
 	if t.hostEpisode == nil {
 		t.hostEpisode = &hostEpisode{}
-		if b, err := os.ReadFile(filepath.Join(t.loop.StateDir, hostEpisodeName)); err == nil {
+		if b, err := snapshot.ReadFile(filepath.Join(t.loop.StateDir, hostEpisodeName)); err == nil {
 			_ = json.Unmarshal(b, t.hostEpisode)
 		}
 		t.hostEpisodeWas = *t.hostEpisode

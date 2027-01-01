@@ -513,3 +513,25 @@ func TestChildReportEpisodeEndsEvenWhenNoCheckSawTheRecovery(t *testing.T) {
 		}
 	}
 }
+
+func TestTheChildErrorReportAllowsForLanesMovedAtALimit(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		w := newBBWorld(t, "thr_lane")
+		w.cfg.Loop.Report = &config.Report{Events: []string{"child_error"}}
+		if !on {
+			for _, c := range w.cfg.FallbackSet.Candidates {
+				c.BB.Lanes = ""
+			}
+		}
+		w.tick(t, t0)
+		sent := childReports(w.world)
+		if len(sent) != 1 {
+			t.Fatalf("%v: %d reports", on, len(sent))
+		}
+		text := sent[0].Text
+		if strings.Contains(text, "keepgoing does not retry or message child threads") == on || strings.Contains(text, "does not otherwise retry or message child threads") != on ||
+			strings.Contains(text, "with lanes: same on a step it changes the model") != on {
+			t.Errorf("%v: %s", on, text)
+		}
+	}
+}

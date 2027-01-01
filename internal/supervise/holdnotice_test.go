@@ -479,7 +479,7 @@ func TestLoopsThatReportAtOnceReportAgainAfterAResume(t *testing.T) {
 	f := newHoldFleet(t)
 	holdNorth(t, f.dir)
 	docs, site := f.idle("orchard-docs", northAccount), f.idle("orchard-site", northAccount)
-	f.tick(docs, 0, reporterFunc(func(ctx context.Context, e report.Event) error {
+	f.tick(docs, 0, noticeReporter(func(ctx context.Context, e report.Event) error {
 		if e.Type == "await_user" {
 			f.held(site, 0, 1)
 		}
@@ -491,6 +491,6 @@ func TestLoopsThatReportAtOnceReportAgainAfterAResume(t *testing.T) {
 	}
 }
 
-type reporterFunc func(context.Context, report.Event) error
+type noticeReporter func(context.Context, report.Event) error
 
-func (r reporterFunc) Report(ctx context.Context, e report.Event) error { return r(ctx, e) }
+func (r noticeReporter) Report(ctx context.Context, e report.Event) error { return r(ctx, e) }

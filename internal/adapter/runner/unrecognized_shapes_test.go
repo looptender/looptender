@@ -68,7 +68,7 @@ func TestCodexUnrecognizedShapes(t *testing.T) {
 		`{"type":"thread.started","thread_id":"00000000-0000-4000-8000-0000000000c1"}` + "\n" +
 			`{"type":"turn.started"}` + "\n" +
 			`{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"done"}}` + "\n" +
-			`{"type":"turn.completed"}`,
+			`{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}`,
 	))
 	if len(known.UnrecognizedShapes) != 0 {
 		t.Fatalf("known Codex events produced unrecognized shapes: %+v", known.UnrecognizedShapes)
@@ -127,7 +127,7 @@ func TestHeadlessObserveExposesUnrecognizedShapes(t *testing.T) {
 		t.Fatalf("UnrecognizedShapes() = %+v, want %+v", got, want)
 	}
 
-	writeTurn(`{"type":"result","subtype":"success","is_error":false,"session_id":"00000000-0000-4000-8000-000000000003","stop_reason":"end_turn","terminal_reason":"completed"}`, "0")
+	writeTurn(`{"type":"result","subtype":"success","is_error":false,"session_id":"00000000-0000-4000-8000-000000000003","stop_reason":"end_turn","terminal_reason":"completed","total_cost_usd":0,"usage":{"input_tokens":1,"output_tokens":1}}`, "0")
 	if _, err := h.Observe(context.Background()); err != nil {
 		t.Fatalf("Observe(clean): %v", err)
 	}

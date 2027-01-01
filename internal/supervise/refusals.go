@@ -94,7 +94,10 @@ func (t *tick) reportRefusalStreak(streak int) {
 		map[string]any{"target": t.res.Target, "streak": streak, "longestStreak": g.LongestStreak, "total": g.Total, "recovered": g.Recovered, "lastDay": day, "recoveredLastDay": recovered})
 }
 
-func (t *tick) questionEvidence(kind string) []control.Evidence {
+func (t *tick) questionEvidence(kind string, usage *state.UsageAfterError) []control.Evidence {
+	if usage != nil {
+		return t.unknownErrorEvidence(usage)
+	}
 	ts := func(at time.Time) string { return at.UTC().Format(time.RFC3339) }
 	route := control.Evidence{Key: "route", Type: "route", Value: t.res.Target}
 	if kind == control.QuestionRestricted {

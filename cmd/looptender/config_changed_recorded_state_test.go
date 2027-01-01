@@ -152,6 +152,7 @@ func TestRegisteredStopAndPauseAreSavedInTheRecordedStateFolder(t *testing.T) {
 }
 
 func TestHoldsSayWhereTheyGoWhenTheRecordCannotBeRead(t *testing.T) {
+	ownWritableHome(t)
 	for _, command := range []string{"stop", "pause"} {
 		t.Run(command, func(t *testing.T) {
 			f := laneFixture(t)
@@ -163,9 +164,11 @@ func TestHoldsSayWhereTheyGoWhenTheRecordCannotBeRead(t *testing.T) {
 				t.Errorf("%d %s %+v", code, errs, ctl)
 			}
 			editAsTheAgent(t, f.cfg, "loop:\n", "loop: [\n")
-			if code, _, errs := f.run(command); code != exitUsage || !strings.Contains(errs, "Nothing was saved") {
+			if code, _, errs := f.run(command); code != exitOK || !strings.Contains(errs, "is not known. ") || !strings.Contains(errs, "the loop registry names for it is used: ") || !strings.Contains(errs, dir) {
 				t.Errorf("%d %s", code, errs)
 			}
+			t.Setenv(registryDirEnv, filepath.Join(t.TempDir(), "registry"))
+			holdIsSavedOutside(t, f, command)
 		})
 	}
 }
@@ -235,15 +238,17 @@ func TestTheRecordedLoopNameIsUsedWithTheRecordedStateFolder(t *testing.T) {
 	}
 }
 
-func TestAHoldSaysItWasNotSavedWithALocalControlRecord(t *testing.T) {
+func TestAHoldGoesOutsideTheControlsWithALocalControlRecord(t *testing.T) {
+	ownWritableHome(t)
 	for _, command := range []string{"stop", "pause"} {
 		t.Run(command, func(t *testing.T) {
 			f := localFixtureAt(t)
 			recordedBeforeAnEdit(t, f.cfg, mustLoad(t, f.cfg).Loop.StateDir, configChangedNote)
 			write(t, f.cfg, "loop: [\n", 0o600)
+			write(t, filepath.Join(f.runtime, control.FileName), string(f.wire[:len(f.wire)-1]), 0o600)
 			var out, errs bytes.Buffer
 			code := run(context.Background(), []string{command, "-c", f.cfg}, &out, &errs)
-			if code != exitFailed || !strings.Contains(errs.String(), "the "+command+" was not saved") || strings.Contains(errs.String(), "on record is used") {
+			if code != exitOK || !strings.Contains(errs.String(), "saved outside them") || strings.Contains(errs.String(), "on record is used") {
 				t.Errorf("%d %s%s", code, &out, &errs)
 			}
 		})

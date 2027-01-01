@@ -64,7 +64,7 @@ On the same day, Claude Code (Claude Opus 5.6, medium effort) used this desktop,
 - **Network:** only the provider's host was allowed. The machine could not reach the Mac's own services. The browser kept trying other hosts by itself, and was refused.
 - **Key:** the machine held only a placeholder, checked before and after.
 
-On the notes page, the agent worked for 10 of the 34 minutes. The rest was waiting: with the agent in a machine, Looptender sees the end of a turn only at its next check, every 5 minutes by default. The game ran with a check every minute, and waited 75 seconds in all. [How to set that](smolvm.md#leave-it-working-alone).
+On the notes page, the agent worked for 10 of the 34 minutes. The rest was waiting: with the agent in a machine, that build saw the end of a turn only at its next check, every 5 minutes by default. The game ran with a check every minute, and waited 75 seconds in all. [How to set that](smolvm.md#leave-it-working-alone).
 
 This was one agent, one model and one day, with small tasks. It shows that the setup works, not how well an agent does on larger work.
 

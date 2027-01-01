@@ -559,10 +559,11 @@ func (s *limitsSetup) defaultRoutes(path string, current *config.Routes, loops [
 			}
 			if moved >= 0 {
 				rt.Probe, rt.SwitchAt = config.RouteProbe{Model: current.Routes[moved].Probe.Model}, current.Routes[moved].SwitchAt
+				rt.Lanes, rt.LanesReturn = current.Routes[moved].Lanes, current.Routes[moved].LanesReturn
 			}
 			if at >= 0 {
 				old := current.Routes[at]
-				rt.ID, rt.Group, rt.Billing, rt.Probe, rt.SwitchAt = old.ID, old.Group, old.Billing, old.Probe, old.SwitchAt
+				rt.ID, rt.Group, rt.Billing, rt.Probe, rt.SwitchAt, rt.Lanes, rt.LanesReturn = old.ID, old.Group, old.Billing, old.Probe, old.SwitchAt, old.Lanes, old.LanesReturn
 				if step.Account == "" {
 					rt.Account, rt.AccountDir = old.Account, old.AccountDir
 				}

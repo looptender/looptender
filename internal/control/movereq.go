@@ -167,7 +167,7 @@ func readPrivateSmall(path, name string) ([]byte, error) {
 	if !ownedByUser(info) {
 		return nil, errors.New(name + " is not owned by this user")
 	}
-	f, err := os.Open(path)
+	f, err := snapshot.OpenRegular(path)
 	if err != nil {
 		return nil, err
 	}

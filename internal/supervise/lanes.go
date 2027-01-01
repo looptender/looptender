@@ -9,7 +9,6 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/config"
-	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/report"
@@ -239,7 +238,7 @@ func endLaneEpisode(rec *state.LaneRecovery) {
 }
 
 func (t *tick) lanesStillAllowed() bool {
-	ctl, err := control.Load(t.loop.StateDir)
+	ctl, err := t.loadControl()
 	if err != nil {
 		return false
 	}
@@ -277,7 +276,7 @@ func (t *tick) tryLane(lr adapter.LaneRecoverer, rec *state.LaneRecovery, check 
 		return true
 	}
 	facts := lr.InspectLane(ctx, id)
-	t.noteLaneLimit(facts)
+	t.noteLimitedLane(id, facts)
 	verdict := decide.LaneVerdictFor(facts)
 	switch verdict {
 	case decide.LaneUnverified, decide.LaneNotInError, decide.LaneQueued, decide.LaneWaitingPerson:
@@ -414,12 +413,12 @@ func (t *tick) reportLanes(rec *state.LaneRecovery, retried int, errored map[str
 }
 
 func (t *tick) lanesNotInRecovery(hashes []string) []string {
-	if len(t.lanesInRecovery) == 0 {
+	if len(t.lanesInRecovery)+len(t.lanesMoved) == 0 {
 		return hashes
 	}
 	out := make([]string, 0, len(hashes))
 	for _, h := range hashes {
-		if !t.lanesInRecovery[h] {
+		if !t.lanesInRecovery[h] && !t.lanesMoved[h] {
 			out = append(out, h)
 		}
 	}
