@@ -886,6 +886,9 @@ func (c *panelChanges) planStudioCoordinator(ctx context.Context, req studioCoor
 	if err := studioCoordinatorRuleFolders(append([]string{p.StateDir}, p.Writable...)); err != nil {
 		return p, err
 	}
+	if err := studioCoordinatorPathProblem(p); err != nil {
+		return p, err
+	}
 	p.Lanes = req.Lanes
 	if p.Lanes {
 		p.LaneSlots = min(studioCoordinatorLaneSlots, studioCoordinatorLaneMaxActive)
@@ -932,6 +935,21 @@ func studioCoordinatorDefaultRoot() (string, error) {
 		return "", err
 	}
 	return filepath.Join(filepath.Dir(projects), "coordinators"), nil
+}
+
+func studioCoordinatorPathProblem(p studioCoordinatorPlan) error {
+	claude := studioCoordinatorExpectedClaude(p)
+	folders := agentWritableFolders(&config.Config{Loop: config.Loop{StateDir: p.StateDir, Agent: config.Agent{Adapter: "claude", Claude: &claude}, Progress: config.Progress{Repositories: []string{p.Repo}}}})
+	folders.programs = append(folders.programs, "claude")
+	folders.unwritten = true
+	executable, err := launchExecutable()
+	if err != nil {
+		return err
+	}
+	if err := launchPathError(folders, executable, "studio"); err != nil {
+		return coordinatorProblem("project", "The coordinator's supervisor would run with this Studio's PATH and program. Stop Studio with looptender studio stop, then start it as shown here: %v", err)
+	}
+	return nil
 }
 
 func studioCoordinatorRuleFolders(folders []string) error {
@@ -1020,6 +1038,8 @@ func studioCoordinatorDigest(p studioCoordinatorPlan) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
+const studioCoordinatorLaneNetwork = "Lane network: Looptender adds no limit. Unless the route's own Claude Code settings do, lanes can reach any network address, and may reach the local services of your user on this computer, including this account's stored logins and Looptender's own router."
+
 func studioCoordinatorLines(p studioCoordinatorPlan, today int) []dockText {
 	memory := "Cortex memory for " + p.Slug + " (the files it lacks; none is overwritten)"
 	if !p.CortexKnown {
@@ -1059,6 +1079,11 @@ func studioCoordinatorLines(p studioCoordinatorPlan, today int) []dockText {
 	lines = append(lines, starts...)
 	lines = append(lines,
 		txt(lanes),
+	)
+	if p.Lanes {
+		lines = append(lines, txt(studioCoordinatorLaneNetwork))
+	}
+	lines = append(lines,
 		txt("Can run: "+strings.Join(p.Commands, ", ")+". Permission mode: accept edits. Can write: "+strings.Join(p.Writable, ", ")+", and its lanes' handoff and report files."),
 		txt("Cannot: skip permission checks, or edit files outside those folders with its edit tools. The commands above run as you, with your access."),
 		txt(talks),

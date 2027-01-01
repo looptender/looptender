@@ -775,7 +775,7 @@ func (w *limitsPlanWorld) limits(x limitPlanFacts, c config.Candidate, card stri
 			continue
 		}
 		window := decide.LimitWindow{Key: v.Key}
-		if m := window.Model(); m != "" && !strings.Contains(strings.ToLower(c.Model()), m) {
+		if m := accounts.ClaudeWindowModel(v.Key); m != "" && !accounts.ClaudeModelMatches(m, c.Model()) {
 			continue
 		}
 		at, used := u.At, min(100, max(0, usagePercent(v.Used)))
@@ -809,6 +809,9 @@ func limitsWindowLabel(provider string, w decide.LimitWindow) (scope, label stri
 		return "account", name + " weekly"
 	case "weekly_model":
 		return "model", dockCapital(strings.ReplaceAll(w.Model(), "_", " ")) + " weekly"
+	}
+	if model := accounts.ClaudeWindowModel(w.Key); model != "" {
+		return "model", model + " week"
 	}
 	if w.Label != "" {
 		return "unknown", w.Label

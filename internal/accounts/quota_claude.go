@@ -70,7 +70,7 @@ func validClaudeQuota(q QuotaFile) bool {
 				continue
 			}
 			d := a.Details
-			if d == nil || len(d.Buckets) == 0 || len(d.Buckets) > 5 || d.OrdinaryUsageAllowed != nil || d.Omitted != 0 {
+			if d == nil || len(d.Buckets) == 0 || len(d.Buckets) > MaxQuotaBuckets || d.OrdinaryUsageAllowed != nil || d.Omitted != 0 {
 				return false
 			}
 			for _, b := range d.Buckets {
@@ -78,9 +78,11 @@ func validClaudeQuota(q QuotaFile) bool {
 				switch b.Key {
 				case "five_hour":
 					minutes = 300
-				case "seven_day", "seven_day_oauth_apps", "seven_day_opus", "seven_day_sonnet":
+				case "seven_day", "seven_day_oauth_apps":
 				default:
-					return false
+					if ClaudeWindowModel(b.Key) == "" {
+						return false
+					}
 				}
 				if len(b.Windows) != 1 || b.Windows[0].Name != "primary" || b.Windows[0].DurationMinutes == nil || *b.Windows[0].DurationMinutes != minutes || b.Credits != nil || b.Individual != nil || b.SpendControlReached != nil {
 					return false
