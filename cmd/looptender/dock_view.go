@@ -215,6 +215,7 @@ type dockLoop struct {
 	nativeLanes       int
 	nativeUnsure      bool
 	atLimit           *atLimitFacts
+	unknownError      *studioUnknownError
 	move              *studioLoopMove
 	repoSlug          string
 	contextLimit      *studioLoopLimit
@@ -1602,6 +1603,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	use := dockUse(l, st)
 	l.Lanes = dockLaneList(in.Runs, in.RunsKnown, identifiers, use.Target != "", in.LaneTitles, now)
 	l.atLimit = in.AtLimit
+	l.unknownError = studioUnknownErrorOf(st, dockRouteNamesOf(in.Chain))
 	l.Chain = dockHandoffChain(in.Chain, use, dockTestingOf(dockNoteState(l), st, in.Chain), l.Fallbacks, now, identifiers)
 	l.RouteAccount = dockCurrentRouteAccount(l.Chain.Entries)
 	l.Away = dockAwayOf(st, in.Chain, l.Chain.Entries, in.Timeline, now)
@@ -1951,7 +1953,7 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 	}
 	if st != nil && st.UnknownError != nil && (hold == nil || !hold.Marked) {
 		n.Waiting, n.By = "asked", "check"
-		n.Reason = "Looptender does not recognise this error. " + st.UnknownError.usage()
+		n.Reason = unknownErrorReason + " " + st.UnknownError.usage()
 		n.Action = "Run looptender status to see what the error said. Resume tries again."
 		if slices.Contains(st.UnknownError.Answers, control.AnswerAsLimit) {
 			if peerChainReadable {

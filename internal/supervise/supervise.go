@@ -2457,6 +2457,13 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		if agent, ok := t.routeAgent(t.res.Target); ok && kind == "" && decide.AsksAboutUnknownError(d, t.decisionInput) {
 			kind, usage = control.QuestionUnknownError, t.usageAfterError(a, agent)
 		}
+		evidence := []control.Evidence(nil)
+		if kind != "" {
+			evidence = t.questionEvidence(kind, usage)
+		}
+		if usage != nil {
+			evidence = append(evidence, t.stepDownEvidence(a)...)
+		}
 		var raised, superseded string
 		if _, err := control.Update(loop.StateDir, func(f *control.File) {
 			f.AwaitingUser, f.Note, f.AwaitingOrigin = true, d.Reason, nil
@@ -2464,7 +2471,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			if kind == "" {
 				return
 			}
-			q, err := control.NewQuestion(kind, t.opts.Version, t.res.Target, t.now, t.questionEvidence(kind, usage), *f)
+			q, err := control.NewQuestion(kind, t.opts.Version, t.res.Target, t.now, evidence, *f)
 			if err != nil {
 				t.warn("the question for this hold could not be raised: %v", err)
 				return

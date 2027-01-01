@@ -24,7 +24,7 @@ func askUnknownError(t *testing.T, dir string, drop string) control.File {
 		q, err := control.NewQuestion(control.QuestionUnknownError, "v0", "primary", time.Now(), []control.Evidence{
 			{Key: "route", Type: "route", Value: "primary"}, {Key: "error_code", Type: "code", Value: "example_new_code"}, {Key: "error_turn", Type: "id", Value: "0011223344556677"},
 			{Key: "usage_window", Type: "text", Value: "seven_day"}, {Key: "usage_percent", Type: "percent", Value: "100"},
-			{Key: "usage_resets_at", Type: "time", Value: time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)}, {Key: "looks_like_a_limit", Type: "flag", Value: "true"}}, *c)
+			{Key: "usage_resets_at", Type: "time", Value: "2099-01-01T00:00:00Z"}, {Key: "looks_like_a_limit", Type: "flag", Value: "true"}}, *c)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,7 +138,7 @@ func TestTryAgainWorksWhereParentProcessesCannotBeRead(t *testing.T) {
 	asPerson(t)
 	withReplyChain(t, true)
 	before := askUnknownError(t, dir, "")
-	if code, _, errs := f.run("resume", "--as-limit", before.Question.ID); code != exitFailed || !strings.Contains(errs, "not available on this system") || strings.Contains(errs, "ordinary terminal") {
+	if code, _, errs := f.run("resume", "--as-limit", before.Question.ID); code != exitFailed || !strings.Contains(errs, "not available on this system") || strings.Contains(errs, "ordinary terminal") || strings.Contains(errs, "Studio") {
 		t.Fatalf("%d %s", code, errs)
 	}
 	if _, out, _ := f.run("status"); strings.Contains(out, "--as-limit") || !strings.Contains(out, "not available on this system") {

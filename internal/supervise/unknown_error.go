@@ -248,21 +248,34 @@ func (t *tick) limitAnswerHelps(a adapter.Adapter, u *state.UsageAfterError) boo
 }
 
 func (t *tick) canStepDown(a adapter.Adapter) bool {
+	_, to := t.stepDownModels(a)
+	return to != ""
+}
+
+func (t *tick) stepDownModels(a adapter.Adapter) (from, to string) {
 	obs := t.decisionInput.Obs
 	model := state.ModelFamily(obs.TurnModel)
 	if _, ok := a.(adapter.ModelSetter); !ok || t.res.Target != state.Primary || model == "" || obs.ErrorTurn == "" {
-		return false
+		return "", ""
 	}
 	setting, err := state.LoadModelStepSetting(t.loop.StateDir)
 	if err != nil || setting == nil {
-		return false
+		return "", ""
 	}
 	rec, err := state.LoadModelStep(t.loop.StateDir)
 	if err != nil {
-		return false
+		return "", ""
 	}
-	_, to, _ := nextModel(setting, rec, model)
-	return to != ""
+	from, to, _ = nextModel(setting, rec, model)
+	return from, to
+}
+
+func (t *tick) stepDownEvidence(a adapter.Adapter) []control.Evidence {
+	from, to := t.stepDownModels(a)
+	if to == "" {
+		return nil
+	}
+	return []control.Evidence{{Key: "step_from", Type: "text", Value: from}, {Key: "step_to", Type: "text", Value: to}}
 }
 
 func (t *tick) unknownErrorText(u *state.UsageAfterError) string {

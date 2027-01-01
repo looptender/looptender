@@ -20,6 +20,25 @@ var errWindowReset = errors.New("that window has reset; resume tries again")
 
 var errNotAsLimit = errors.New("there is no open question about an unknown error that offers it")
 
+const (
+	issueQuestionChanged = "question_changed"
+	issueNotOffered      = "as_limit_not_offered"
+	issueAnswerUnsaved   = "as_limit_unsaved"
+	issueWindowReset     = "window_reset"
+)
+
+func asLimitIssue(f control.File, question string, now time.Time) string {
+	switch q := f.Question; {
+	case q == nil || q.Kind != control.QuestionUnknownError || q.ID != question:
+		return issueQuestionChanged
+	case !q.Offers(control.AnswerAsLimit):
+		return issueNotOffered
+	case windowReset(q, now):
+		return issueWindowReset
+	}
+	return ""
+}
+
 const unknownErrorNotPerson = "an open question about an error Looptender does not know is a person's to answer: resume it from an ordinary terminal outside BB, with no BB thread identity and no loop supervisor marker in this process or any process that started it, or from Studio"
 
 var peerChainReadable = runtime.GOOS == "darwin" || runtime.GOOS == "linux"

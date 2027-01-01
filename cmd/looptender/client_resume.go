@@ -193,6 +193,10 @@ func clientResumeBinding(entry registry.Entry, cfg *config.Config, caller string
 }
 
 func clientResume(ctx context.Context, directory, id, operation, ticket string, private bool, caller, origin, expect string, now func() time.Time, afterConsume func() error, renewSends bool) (clientResumeReport, int) {
+	return clientResumeAnswering(ctx, directory, id, operation, ticket, private, caller, origin, expect, now, afterConsume, renewSends, "")
+}
+
+func clientResumeAnswering(ctx context.Context, directory, id, operation, ticket string, private bool, caller, origin, expect string, now func() time.Time, afterConsume func() error, renewSends bool, asLimit string) (clientResumeReport, int) {
 	r := clientResumeReport{clientHoldReport: clientHoldReport{SchemaVersion: 1, RegistrationID: id, Operation: operation, ControlSave: "not_attempted", Issues: []string{}}}
 	reject := errors.New("client resume rejected")
 	fail := func(code string) error { r.Issues = append(r.Issues, code); return reject }
@@ -244,6 +248,9 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			if unknownErrorResume(checked, clientResumeByPerson(origin, caller)) != nil {
 				return fail("supervised_session")
 			}
+			if issue := asLimitRefusal(checked, asLimit, origin, now().UTC()); issue != "" {
+				return fail(issue)
+			}
 			if resumeDeadlineRefusal(cfg, now().UTC()) != nil {
 				return fail("deadline_reached")
 			}
@@ -293,6 +300,9 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			if unknownErrorResume(checked, clientResumeByPerson(origin, caller)) != nil {
 				return fail("supervised_session")
 			}
+			if issue := asLimitRefusal(checked, asLimit, origin, now().UTC()); issue != "" {
+				return fail(issue)
+			}
 			if expect != "" && !expectDigestMatches(controlDigest(checked), expect) {
 				return fail("observation_changed")
 			}
@@ -330,9 +340,18 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			if a, aerr := control.LoadArchive(entry.StateDir); (a != nil || aerr != nil) && !f.Supervising() {
 				return fail("archived")
 			}
-			if state.DropLimitAnswer(entry.StateDir) != nil {
+			if settleLimitAnswer(entry.StateDir, *f, asLimit, at) != nil {
+				if asLimit != "" {
+					return fail(issueAnswerUnsaved)
+				}
 				return fail("new_episode_unconfirmed")
 			}
+			answered := asLimit != ""
+			defer func() {
+				if answered {
+					_ = state.DropLimitAnswer(entry.StateDir)
+				}
+			}()
 			if resumeEpisode(entry.StateDir, f.EpisodeHold, at, cfg.Loop.Errors.MaxReprompts, f.BriefHold...) != nil {
 				return fail("new_episode_unconfirmed")
 			}
@@ -345,7 +364,7 @@ func clientResume(ctx context.Context, directory, id, operation, ticket string, 
 			if f.Question != nil {
 				endedQuestion = f.Question.ID
 			}
-			newEpisode = clearForResume(f).NewEpisode
+			newEpisode, answered = clearForResume(f).NewEpisode, false
 			r.ControlSave = "unconfirmed"
 			return nil
 		}, func(f control.File, c *incident.ControlChange) {
