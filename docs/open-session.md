@@ -31,7 +31,7 @@ Every way lets a person type into the session, so every way waits for the same t
 | --- | --- | --- | --- | --- | --- |
 | `claude-code-terminal` | Claude Code | terminal | yes | `cd <workdir> && CLAUDE_CONFIG_DIR=<dir> claude --resume <id>`, or `env -u CLAUDE_CONFIG_DIR` on the default folder | [Sessions](https://code.claude.com/docs/en/sessions) |
 | `claude-desktop` | Claude Code | app | yes | `cd <workdir> && env -u CLAUDE_CONFIG_DIR claude --desktop --resume <id>` (default config folder only, [why](#claude-desktop)) | [Desktop: coming from the CLI](https://code.claude.com/docs/en/desktop#coming-from-the-cli) |
-| `codex-app` | Codex | app | yes | `open codex://threads/<id>` (default Codex home only) | [Codex commands](https://learn.chatgpt.com/docs/reference/commands) |
+| `codex-app` | Codex | app | yes | `open codex://threads/<id>` (default Codex home only; macOS only, withheld elsewhere) | [Codex commands](https://learn.chatgpt.com/docs/reference/commands) |
 | `codex-terminal` | Codex | terminal | unverified | `cd <workdir> && CODEX_HOME=<dir> codex resume <id>`, or `env -u CODEX_HOME` on the default home | [Codex CLI commands](https://learn.chatgpt.com/docs/developer-commands?surface=cli) |
 | `antigravity-terminal` | Antigravity | terminal | unverified | `cd <workdir> && agy --conversation <id>` | [Antigravity CLI reference](https://antigravity.google/docs/cli/reference/) |
 | `grok-build-terminal` | Grok Build (ACP or print mode) | terminal | ACP: yes; print mode: unverified | `cd <workdir> && GROK_HOME=<dir> grok --resume <id>`, or `env -u GROK_HOME` on the default home | [Grok Build CLI](https://docs.grok.com/build/cli/headless-scripting) |

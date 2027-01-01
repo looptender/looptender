@@ -24,6 +24,12 @@ no files or permissions, and never sends, holds, resumes or merges anything.
 Windows and other unsupported platforms refuse before selected-file acquisition;
 the private reader currently supports Darwin and Linux only.
 
+Loading a configuration can also read account settings. For each fallback or
+standard route that runs Claude Code with its own `CLAUDE_CONFIG_DIR`, it reads
+that folder's `settings.json` to check the route's billing, and the router's
+saved state when those settings name an address on this device. The private-file
+checks, the second pass and the byte limit below do not cover these reads.
+
 If a selected configuration follows standard routes, explicitly supply the absolute
 `--standard-routes` path. Missing or incomplete dependencies remain unavailable;
 no ambient standard source is selected. All comparison sources must be private
