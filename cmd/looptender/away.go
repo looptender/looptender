@@ -24,11 +24,12 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 )
 
-const afkUsage = "usage: looptender afk [--for DURATION | --until TIME] [--scope project:NAME | --scope loop:NAME ... | --scope all | --scope phone] [--level quiet|routine|extended] [--extra NAME ...] [--digest 1h|2h|4h|8h|off] [--directory DIR] [--json]"
+const afkUsage = "usage: looptender afk [--for DURATION | --24h | --until TIME] [--scope project:NAME | --scope loop:NAME ... | --scope all | --scope phone] [--level quiet|routine|extended] [--extra NAME ...] [--digest 1h|2h|4h|8h|off] [--directory DIR] [--json]"
 
 const backUsage = "usage: looptender back [--directory DIR] [--json]"
 
 const awayUsage = "usage: looptender away status [--json]\n" +
+	"       looptender away line [--from person|agent|looptender] [-c looptender.yaml]\n" +
 	"       looptender away ask --question-file FILE [--urgent] [-c looptender.yaml] [--json]\n" +
 	"       looptender away lower (--level quiet|routine | --drop-extra NAME) [--json]\n" +
 	"       looptender away summary [--id ID] [--directory DIR] [--json]\n" +
@@ -70,7 +71,7 @@ func afkCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("afk", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
 	level := fs.String("level", "", "how much is handed over: quiet (no decisions), routine (the decisions the project's rules already let a coordinator take) or extended (routine plus the extras you name; asks Touch ID or the password). Default: routine for a new absence, the current level when already away")
-	forFlag := fs.Duration("for", 0, "how long you are away (at most 72h, or 24h at extended)")
+	forFlag := fs.Duration("for", 0, "how long you are away (at most 72h, or 24h at extended); --24h is short for --for 24h, and any length works the same way")
 	untilFlag := fs.String("until", "", "when you are back: HH:MM (the next such time) or an RFC 3339 time")
 	digest := fs.String("digest", "", "how often a digest of counts is pushed while away: 1h, 2h, 4h, 8h or off (default 2h; running afk again keeps the current cadence)")
 	var scopes awayScopeFlag
@@ -79,6 +80,7 @@ func afkCommand(e env, args []string) int {
 	fs.Var(&extras, "extra", "with --level extended: "+strings.Join(away.Extras, ", ")+" (repeatable; replaces the current set)")
 	directory := fs.String("directory", "", "private registry directory (default: the registry in the user configuration directory)")
 	asJSON := fs.Bool("json", false, "print the away record as JSON")
+	short := awayShortLengths(fs, args)
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return exitOK
@@ -86,9 +88,12 @@ func afkCommand(e env, args []string) int {
 		e.errf("%s", afkUsage)
 		return exitUsage
 	}
-	if fs.NArg() != 0 || (*forFlag != 0 && *untilFlag != "") {
+	if fs.NArg() != 0 || (*forFlag != 0 && *untilFlag != "") || len(*short) > 1 || (len(*short) == 1 && (*forFlag != 0 || *untilFlag != "")) {
 		e.errf("%s", afkUsage)
 		return exitUsage
+	}
+	if len(*short) == 1 {
+		*forFlag = (*short)[0]
 	}
 	if !awayByPerson() {
 		e.errf("afk refused: %s", awayNotPerson)
@@ -209,6 +214,28 @@ func afkCommand(e env, args []string) int {
 	return exitOK
 }
 
+func awayShortLengths(fs *flag.FlagSet, args []string) *[]time.Duration {
+	lengths := &[]time.Duration{}
+	for _, arg := range args {
+		name, dashed := strings.CutPrefix(arg, "--")
+		if !dashed || name == "" || name[0] < '0' || name[0] > '9' || fs.Lookup(name) != nil {
+			continue
+		}
+		length, err := time.ParseDuration(name)
+		if err != nil || length <= 0 {
+			continue
+		}
+		fs.BoolFunc(name, "short for --for "+name, func(v string) error {
+			if v != "true" {
+				return errors.New("a length takes no value")
+			}
+			*lengths = append(*lengths, length)
+			return nil
+		})
+	}
+	return lengths
+}
+
 func backCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("back", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
@@ -237,7 +264,7 @@ func backCommand(e env, args []string) int {
 	now := awayNow().UTC()
 	r, ended, err := awayEndNow(dir, endedBy, now)
 	if errors.Is(err, away.ErrUnreadable) {
-		fmt.Fprintln(e.stdout, "not away: the away record could not be read, so it counts as ended; there is nothing to end")
+		fmt.Fprintln(e.stdout, "away state unknown: the away record could not be read, so it hands over nothing and there is nothing to end")
 		return exitOK
 	}
 	if errors.Is(err, errAwayNotAway) {
@@ -348,6 +375,8 @@ func awayCommand(e env, args []string) int {
 	switch args[0] {
 	case "status":
 		return awayStatusCommand(e, args[1:])
+	case "line":
+		return awayLineCommand(e, args[1:])
 	case "ask":
 		return awayAskCommand(e, args[1:])
 	case "lower":
@@ -444,7 +473,7 @@ func awayStatusCommand(e env, args []string) int {
 	}()
 	switch {
 	case unreadable:
-		fmt.Fprintln(e.stdout, "not away: the away record could not be read, so it counts as ended")
+		fmt.Fprintln(e.stdout, "away state unknown: the away record could not be read, so it hands over nothing")
 	case !active && r != nil:
 		fmt.Fprintf(e.stdout, "not away: %s ended %s (%s)\n", r.ID, r.EndedAt.Local().Format("2006-01-02 15:04"), awayEndedText(r.EndedBy))
 	case !active:
@@ -452,7 +481,7 @@ func awayStatusCommand(e env, args []string) int {
 	default:
 		fmt.Fprintf(e.stdout, "away: %s at %s, %s, since %s, until %s\n", r.ID, awayLevelText(*r), strings.Join(r.Scope, ", "), r.Since.Local().Format("2006-01-02 15:04"), awayEndText(*r))
 		if r.By.Check == away.CheckTelegram {
-			fmt.Fprintln(e.stdout, "started from Telegram: it ends at most 12 hours after it started, unless you extend it at the device")
+			fmt.Fprintln(e.stdout, "started from Telegram: it ends at most 12 hours after it started, or 24 with a length such as /afk --24h, unless you extend it at the device")
 		}
 		if !r.TelegramAt.IsZero() {
 			fmt.Fprintf(e.stdout, "last started, extended or lowered from Telegram: %s\n", r.TelegramAt.Local().Format("2006-01-02 15:04"))

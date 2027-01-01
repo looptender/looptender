@@ -50,7 +50,7 @@ var DefaultBotCommands = []BotCommand{
 	{Command: "pause", Description: "Pause a loop"},
 	{Command: "stop", Description: "Stop a loop"},
 	{Command: "resume", Description: "Resume a held loop with a ticket"},
-	{Command: "afk", Description: "Go away at Quiet or Routine, or lower to Quiet"},
+	{Command: "afk", Description: "Go away for 12 hours, or up to 24 (/afk --24h)"},
 	{Command: "back", Description: "End away mode"},
 	{Command: "help", Description: "Show available commands"},
 }
