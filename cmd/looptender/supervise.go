@@ -717,6 +717,7 @@ type statusOut struct {
 	UsageMeasurement         usageMeasurement           `json:"usageMeasurement"`
 	Savings                  savingsStatus              `json:"savings"`
 	IdleSpacing              idleSpacingStatus          `json:"idleSpacing"`
+	EarlyChecks              *earlyChecksStatus         `json:"earlyChecks,omitempty"`
 	WakeCache                *wakeCacheStatus           `json:"wakeCache,omitempty"`
 	LaneUse                  *laneUseStatus             `json:"laneUse,omitempty"`
 	LaneModels               *laneModelsStatus          `json:"laneModels,omitempty"`
@@ -1105,6 +1106,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printUsageLimit(w, out.UsageLimit, now)
 		printRouteAccount(w, out.RouteAccount, now)
 		printIdleSpacing(w, out.IdleSpacing, now)
+		printEarlyChecks(w, out.EarlyChecks)
 		printWakeCache(w, out.WakeCache)
 	}
 	fmt.Fprintf(w, "progress flag: %s\n", noProgressText(out.NoProgress, loopHeld(out.Control, out.controlUnreadable)))
@@ -1766,6 +1768,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.ProviderRestriction = describeProviderRestriction(routeAgent)
 	out.AccountHold = describeAccountHold(routeAgent)
 	out.IdleSpacing = describeIdleSpacing(st, l.Progress, loadIdleRepeatRead(l.StateDir))
+	out.EarlyChecks = describeEarlyChecks(l.StateDir, l.Daemon.Interval.Duration)
 	wakeCache, wakeCacheErr := state.LoadWakeCache(l.StateDir)
 	out.WakeCache = describeWakeCache(wakeCache, wakeCacheErr, l.Progress)
 	out.LaneUse = laneUseOf(l)

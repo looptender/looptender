@@ -219,6 +219,7 @@ type tick struct {
 	idleRepeat               *state.IdleRepeatRecord
 	idleRepeatAfterWake      string
 	idleRepeatUnchanged      bool
+	idleNow, idleAfterWake   string
 	idleTurns                adapter.TurnRecorder
 	idleFactParts            []string
 	idleReadAfterWake        bool

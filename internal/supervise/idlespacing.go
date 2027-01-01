@@ -60,7 +60,8 @@ func (t *tick) idleFactsVerified(obs decide.Observation, ctl control.File) (now,
 	}
 	turns := decide.IdleTurnFact(obs.Turns, last, recorded)
 	t.idleFactParts, t.idleReadAfterWake = parts, turns.ReadAfterWake
-	return idleDigest(parts, turns.Now), idleDigest(parts, turns.AfterWake), turns.Known && goal != "unavailable" && len(t.loop.Progress.Repositories) > 0
+	t.idleNow, t.idleAfterWake = idleDigest(parts, turns.Now), idleDigest(parts, turns.AfterWake)
+	return t.idleNow, t.idleAfterWake, turns.Known && goal != "unavailable" && len(t.loop.Progress.Repositories) > 0
 }
 
 func idleDigest(parts []string, turns string) string {
@@ -78,6 +79,7 @@ func (t *tick) idleFactsAfterStartedTurn() {
 		id, read = t.idleTurns.LastTurn()
 	}
 	after := idleDigest(t.idleFactParts, decide.IdleTurnAfterWake(id, read))
+	t.idleAfterWake = after
 	if t.idleFactsAfterWake != "" {
 		t.idleFactsAfterWake = after
 	}
@@ -89,6 +91,7 @@ func (t *tick) idleFactsAfterStartedTurn() {
 func (t *tick) idleSpacingInput(obs decide.Observation, ctl control.File) decide.IdleSpacing {
 	first, max := t.loop.Progress.IdleSpacingWaits()
 	t.idleFactsAfterWake, t.idleRepeat = "", nil
+	t.idleNow, t.idleAfterWake = "", ""
 	if max <= 0 || obs.State == decide.Error {
 		t.st.IdleSpacing = nil
 		if max <= 0 {
@@ -115,19 +118,18 @@ func (t *tick) idleRepeatInput(obs decide.Observation, ctl control.File) {
 		return
 	}
 	rec, err := state.LoadIdleRepeat(t.loop.StateDir)
-	if err != nil {
-		return
-	}
 	if obs.State == decide.Error {
-		if rec.Last != nil {
+		if err == nil && rec.Last != nil {
 			rec.Last = nil
 			t.saveIdleRepeat(rec)
 		}
 		return
 	}
-	t.idleRepeat = rec
-	var now string
-	now, t.idleRepeatAfterWake = t.idleFacts(obs, ctl)
+	now, after := t.idleFacts(obs, ctl)
+	if err != nil {
+		return
+	}
+	t.idleRepeat, t.idleRepeatAfterWake = rec, after
 	t.idleRepeatUnchanged = rec.Last != nil && rec.Last.Facts == now
 }
 
@@ -153,9 +155,23 @@ func (t *tick) recordIdleRepeat(childNotice bool) {
 	t.saveIdleRepeat(rec)
 }
 
+func (t *tick) recordEarlyChecks(childNotice bool) {
+	if t.opts.DryRun || t.idleNow == "" {
+		return
+	}
+	last, err := state.LoadEarlyChecks(t.loop.StateDir)
+	if err != nil {
+		last = state.EarlyChecks{}
+	}
+	if err := state.SaveEarlyChecks(t.loop.StateDir, last.AfterWake(t.idleNow, t.idleAfterWake, childNotice, t.now)); err != nil {
+		t.warn("the count that bounds early checks could not be saved: %v", err)
+	}
+}
+
 func (t *tick) recordIdleWake(in decide.Input, childNotice bool) {
 	t.idleFactsAfterStartedTurn()
 	t.recordIdleRepeat(childNotice)
+	t.recordEarlyChecks(childNotice)
 	if t.idleFactsAfterWake == "" {
 		return
 	}

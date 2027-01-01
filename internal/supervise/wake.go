@@ -13,6 +13,20 @@ import (
 	"github.com/looptender/looptender/internal/window"
 )
 
+const (
+	turnEndSpacing = 15 * time.Second
+	turnEndFresh   = 30 * time.Second
+)
+
+func turnEndDue(a adapter.Adapter, checkedAt, now time.Time) bool {
+	r, ok := a.(adapter.TurnEndReader)
+	if !ok {
+		return false
+	}
+	ended, known := r.LastTurnEndedAt()
+	return known && ended.After(checkedAt) && now.Sub(ended) <= turnEndFresh && now.Sub(checkedAt) >= turnEndSpacing
+}
+
 func PollWake(ctx context.Context, cfg *config.Config, newAdapter factory.Func) bool {
 	ctl, err := control.Load(cfg.Loop.StateDir)
 	if err != nil || !ctl.Gate().Enabled || ctl.Stop || ctl.Paused || ctl.Completed || ctl.AwaitingUser {
@@ -62,12 +76,19 @@ func PollWake(ctx context.Context, cfg *config.Config, newAdapter factory.Func) 
 		return false
 	}
 	p, ok := a.(adapter.WakePoller)
-	if !ok || !p.PollWake(ctx) {
+	if !ok {
+		return false
+	}
+	lanes := p.PollWake(ctx)
+	if !lanes && (!turnEndDue(a, st.CheckedAt, time.Now()) || state.EarlyChecksOff(cfg.Loop.StateDir)) {
 		return false
 	}
 	obs, err := a.Observe(ctx)
 	if err != nil || ctx.Err() != nil {
 		return false
+	}
+	if !lanes {
+		return obs.State != decide.Active
 	}
 	d := decide.Decide(decide.Input{Control: ctl.Gate(), Obs: obs, InWindow: inWindow, ObservedOnly: config.ObservedOnly(agent.Adapter), ObservedWake: agent.WakesObserved()})
 	return d.Action == decide.Wake || (d.Action == decide.AwaitUser && len(obs.AwaitingChildren) > 0)

@@ -2462,6 +2462,27 @@ Each notification poll shares the tick lock with normal ticks and retargets and 
 
 This acceleration applies to `keepgoing daemon` only. Cron, BB automations, and other external schedulers invoke `tick` on their own cadence; their timers are not changed. Fixtures cover completed/failed/interrupted notices, batching, deduplication, saved-cursor restart, control holds, other active lanes, pending parent interactions, lock contention, and bounded slow queries. No live lane turns or paid calls were started for this verification. Confirmed pending lane input discovered during an early completion check advances an escalation tick instead of a wake; the same hold rules apply.
 
+### Early checks at a turn's end
+
+The daemon does not wait a whole `interval` after a turn ends when Looptender can see the end. It brings the ordinary check forward, and that check applies every rule as usual.
+
+| Agent | How the end is seen |
+| --- | --- |
+| Headless Claude Code, Codex and custom agents | The turn's wrapper leaves a [wake hint](wake-hints.md) (v0.6.0) |
+| Antigravity, Grok Build and other agents over ACP | The same hint (from v0.7.0) |
+| BB | The daemon reads it in the log it already polls for lane outcomes, with or without the BB plugin (from v0.7.0). It needs the time BB gives the `turn/completed` event |
+| `process` | Not seen: the next check is at the ordinary interval |
+
+An early check comes at least 15 seconds after the one before. On BB it uses a turn end for up to 30 seconds; if the thread still shows active after that, the ordinary interval applies.
+
+#### When early checks stop
+
+From v0.7.0, after five idle wakes in a row that changed nothing Looptender can see, a turn's end no longer brings a check forward, for any agent. The daemon then checks at its ordinary interval until an idle wake follows a change. What counts as a change is the same as for [idle spacing](configuration.md#spacing-idle-wakes-that-changed-nothing), whether or not that is on: a commit or a change to a tracked file in `progress.repositories`, another turn, a lane's outcome or error, or a new goal, control or route.
+
+**A loop that lists no repository shows Looptender no work**, so its early checks stop after five turns even when every turn did something useful. List the repository in `progress.repositories` to keep them.
+
+`status` says so on an `early checks: off` line, and `status --json` in `earlyChecks`. A lane's outcome on BB still brings a check forward. The count is in `early-checks.json` in the state directory. If it cannot be read, the daemon uses the ordinary interval, and the next idle wake starts the count over.
+
 ### Free lane slots
 
 From v0.6.0, opt-in, fixture-tested only. While a lane works, an idle coordinator gets no ordinary wake, even when most of its lanes have finished. With `progress.lane_slots: 4` ([configuration](configuration.md)), a person says how many lanes the loop is expected to keep busy. `init --lane-slots 4` writes the key, and `--succeeds` carries it. **New coordinator** in Studio, with lanes on, writes 4 or its cap on running lanes when that is lower (2 today) and says so in the review; with lanes off it writes no key.

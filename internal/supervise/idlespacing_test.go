@@ -582,3 +582,51 @@ func TestIdleSpacingFactsWithoutATurnFactAreIncomplete(t *testing.T) {
 		t.Fatal("no turn counts and no runner record must stay incomplete")
 	}
 }
+
+func TestIdleWakesThatChangeNothingTurnEarlyChecksOff(t *testing.T) {
+	spacing := &config.IdleSpacing{First: config.Duration{Duration: time.Minute}, Max: config.Duration{Duration: time.Hour}}
+	for name, tc := range map[string]struct {
+		spacing  *config.IdleSpacing
+		counts   bool
+		unusable bool
+	}{
+		"spacing off":                          {nil, true, false},
+		"spacing on":                           {spacing, true, false},
+		"an adapter that cannot count turns":   {nil, false, false},
+		"the record of idle wakes is unusable": {nil, true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			loop := config.Loop{Name: "example-loop", StateDir: t.TempDir()}
+			loop.Progress.IdleSpacing = tc.spacing
+			if tc.unusable {
+				if err := os.WriteFile(filepath.Join(loop.StateDir, state.IdleRepeatFileName), []byte("{"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tk := &tick{loop: loop, now: t0}
+			obs, ctl := decide.Observation{State: decide.Idle}, control.File{UpdatedAt: t0.Add(-time.Hour)}
+			turns := int64(0)
+			wake := func() bool {
+				if tc.counts {
+					obs.Turns = &decide.TurnCounts{Requests: turns, Starts: turns}
+				}
+				tk.recordIdleWake(decide.Input{IdleSpacing: tk.idleSpacingInput(obs, ctl)}, false)
+				turns++
+				tk.now = tk.now.Add(time.Minute)
+				return state.EarlyChecksOff(loop.StateDir)
+			}
+			for i := 1; i <= state.MaxUnchangedEarlyChecks; i++ {
+				if wake() {
+					t.Fatalf("off at wake %d", i)
+				}
+			}
+			if !wake() {
+				t.Fatal("still on after five wakes that changed nothing")
+			}
+			ctl.UpdatedAt = tk.now
+			if wake() {
+				t.Fatal("a change did not turn early checks on again")
+			}
+		})
+	}
+}
