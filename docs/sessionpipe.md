@@ -259,7 +259,7 @@ lines of the one configured session and, of those, only these:
 
 | Event (tier 0) | Reads as |
 | --- | --- |
-| `session.started` | idle unless an unresolved permission, question or elicitation still waits on a person |
+| `session.started` | idle unless a question, permission or elicitation still waits on a person or the [limits reader](#limits-from-a-tier-1-file-opt-in) retains a failed turn |
 | `turn.started`, `session.heartbeat` | active (a heartbeat arrives at most once a minute while a turn runs) |
 | `turn.ended` with reason `stop` or `interrupt` | idle, with the `background` count it reports |
 | `turn.ended` with reason `error`, `attention.needed` of kind `error` | error, of class unknown (a loop that opted in to [limits](#limits-from-a-tier-1-file-opt-in) may read the turn's class) |
@@ -804,8 +804,10 @@ With a limits file configured, the events reader also keeps the failed turn's
 sequence number. The two readers match the end of the turn by sequence, even
 when two turns have the same timestamp. This assumes one sender for the
 session. An earlier reader record may lack the number. The reader looks for
-the end within its 4 MiB read window. It cannot reconstruct a turn an earlier
-build already discarded. Neither record keeps the error text.
+the end within its 4 MiB read window. If an older closed record cannot be
+matched safely, the reopened chat reads as unknown until a later turn. No
+wake or requested lane starts from that reading. Neither record keeps the
+error text. A reader cannot restore evidence an earlier build discarded.
 
 **The class table.** A class maps only for the harness that sends it, and only
 as written:
@@ -835,6 +837,8 @@ or switch-back, so a limit never moves it. A limit gives five things:
   a turn that ended at a limit goes on reading as one after `stale_after`, until
   the next turn. Closing and reopening the same chat does not reset the
   allowance or erase a used wake. Nothing is sent while the chat is closed.
+  A heartbeat after reopening means work is under way and prevents a wake,
+  even when the reset is due. A matched provider restriction still holds.
 - *A way to carry on.* `status` and `doctor` show a command that starts a lane
   meanwhile, which you run ([how](native-lanes.md#carry-on-at-a-limit)).
 - *No wake into a limit.* With `send: wake_only`, a session that is between
@@ -872,8 +876,8 @@ lane starts on that reading. A later turn supersedes it.
 
 When the limits file is missing or refused, the loop uses tier 0 alone.
 Reopening can then read as idle. Only doctor reports the file problem when
-a person runs it. A check keeps
-no record of why the limits file was not read, and `status`, Studio and the
+a person runs it. A check keeps no record of why the limits file was not
+read. `status`, Studio and the
 loop's history show nothing about it. Run doctor after opting in, and again
 when a loop that should read a limit reads unknown.
 

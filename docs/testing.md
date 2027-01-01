@@ -2290,7 +2290,17 @@ pass by name.
 | Session started again, then a prompt | With no `resume`, the checks read idle, then working; doctor's `session` check is ok |
 | Every doctor run | The reader's record is the same bytes before and after |
 
-**Local run, 2026-12-30.** Passed on macOS arm64 against the sessionpipe 0.22.1
+**Reopen checks with fictional files.** On 2027-01-01, the macOS race
+tests [for a restricted turn](../internal/supervise/observed_lanes_test.go)
+and [for a reset](../internal/supervise/observed_reset_test.go) passed with
+simulated sends. They cover staggered file updates, an older closed record
+outside the read window, a second unnamed turn, and a heartbeat after
+reopening with a due reset or a missing limits file. These checks do not
+run the Sessionpipe program.
+
+**Earlier local run, 2026-12-30.** This run predates the change from a hold
+to waiting for the same chat. It does not verify the revised expectations
+above. Passed on macOS arm64 against the sessionpipe 0.22.1
 npm package. Two controls were run by hand and failed as they should: with the
 doctor check not called, the test failed at the first `session` check; with the
 read keeping its place, it failed with "doctor changed the reader's record".

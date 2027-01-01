@@ -161,7 +161,7 @@ func TestObservedRestrictionSurvivesCloseAndResume(t *testing.T) {
 	admitted := LaneStartAdmitted
 	t.Cleanup(func() { LaneStartAdmitted = admitted })
 
-	for _, order := range []string{"events first", "unnamed second end", "limits first", "together", "still closed", "observe only without turn ids"} {
+	for _, order := range []string{"events first", "legacy closed backlog", "unnamed second end", "limits first", "together", "still closed", "observe only without turn ids"} {
 		t.Run(order, func(t *testing.T) {
 			LaneStartAdmitted = func() bool { t.Fatal("considered a lane start"); return false }
 			send := config.SessionpipeSendWakeOnly
@@ -177,12 +177,16 @@ func TestObservedRestrictionSurvivesCloseAndResume(t *testing.T) {
 			cfg.Session = "codex:example"
 			cfg.EventsFile = filepath.Join(w.dir, "events.jsonl")
 			cfg.LimitsFile = filepath.Join(w.dir, "limits.jsonl")
-			a := sessionpipe.New(*cfg, t.TempDir())
+			readerDir := t.TempDir()
+			a := sessionpipe.New(*cfg, readerDir)
 			p := w.primary(decide.Observation{})
 			write := func(tier int, count int) {
 				t.Helper()
 				var lines strings.Builder
 				for i, kind := range []string{"session.started", "turn.started", "turn.ended", "session.ended", "session.started", "turn.started", "turn.ended", "session.ended"}[:count] {
+					if order == "legacy closed backlog" && tier == 0 && i == 4 {
+						lines.WriteString(strings.Repeat(" ", sessionpipe.MaxReadPerCheck) + "\n")
+					}
 					if order == "unnamed second end" && i == 5 {
 						continue
 					}
@@ -229,6 +233,34 @@ func TestObservedRestrictionSurvivesCloseAndResume(t *testing.T) {
 				now = now.Add(time.Minute)
 			}
 			switch order {
+			case "legacy closed backlog":
+				write(0, 4)
+				write(1, 2)
+				check(false)
+				path := filepath.Join(readerDir, sessionpipe.ReadStateFile)
+				b, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var cursor map[string]any
+				if err := json.Unmarshal(b, &cursor); err != nil {
+					t.Fatal(err)
+				}
+				cursor["phase"] = "ended"
+				delete(cursor, "errorSeq")
+				writeRecord(t, path, cursor)
+				write(0, 5)
+				check(false)
+				check(false)
+				write(1, 5)
+				check(false)
+				if p.obs.State != decide.Unknown {
+					t.Fatalf("ambiguous old turn: %+v", p.obs)
+				}
+				write(0, 8)
+				write(1, 8)
+				check(true)
+				return
 			case "events first":
 				write(0, 4)
 				write(1, 2)
