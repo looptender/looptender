@@ -354,6 +354,8 @@ type cortexWriteResult struct {
 
 	AwayEndedAt time.Time `json:"awayEndedAt,omitzero"`
 	AwayEndedBy string    `json:"awayEndedBy,omitempty"`
+	AwayOn      string    `json:"awayOn,omitempty"`
+	AwayUnknown bool      `json:"awayUnknown,omitempty"`
 }
 
 func cortexWriteText(r cortexWriteResult) string {
@@ -744,6 +746,8 @@ func cortexDecisionCommand(e env, args []string, nowFn func() time.Time) int {
 		if endedBy, endedAt, ok := awayEndedOf(*awayID, now); ok {
 			r.AwayEndedAt, r.AwayEndedBy = endedAt, endedBy
 		}
+	} else if by.Kind != cortexjournal.ByPerson {
+		r.AwayOn, r.AwayUnknown = awayUnnamedOn(root, by.Loop, now)
 	}
 	out := cortexWriteText(r)
 	for _, op := range ops {
@@ -753,6 +757,9 @@ func cortexDecisionCommand(e env, args []string, nowFn func() time.Time) int {
 	}
 	if !r.AwayEndedAt.IsZero() {
 		out += "\n" + awayEndedDecisionText(*awayID, r.AwayEndedBy, r.AwayEndedAt)
+	}
+	if text := awayUnnamedText(r.AwayOn, r.AwayUnknown); text != "" {
+		out += "\n" + text
 	}
 	return cortexPrintResult(e, *f.asJSON, r, out)
 }

@@ -42,7 +42,7 @@ From v0.7.0. When a route's agent runs in a sandbox that may write some folders,
 
 | Route | Folders that count |
 | --- | --- |
-| Codex with `sandbox: workspace-write`, also when `extra_args` sets it | its working folder, `writable_roots`, `--add-dir` and `--cd` folders, and the temporary folders (`$TMPDIR` and `/tmp`) |
+| Codex with `sandbox: workspace-write`, also when `extra_args` sets it | its working folder, `writable_roots`, `--add-dir` and `--cd` folders, and the temporary folders (`/tmp` and `$TMPDIR`; the route's own `TMPDIR` when its `env` sets one) |
 | Antigravity with `sandbox: true` | its working folder and `add_dir` |
 | Codex lanes | the loop's lane folders |
 
@@ -93,11 +93,22 @@ What this does not cover:
 It is only a warning when:
 
 - the file is the prompt file;
-- the configuration does not say whether the agent may write there: a Codex route with no `sandbox` or with settings that disagree, or a BB thread whose project holds the file;
+- the configuration does not say whether the agent may write there: a Codex route with no `sandbox`, or with `workspace-write` in one place and a wider mode such as `danger-full-access` in another, or a BB thread whose project holds the file;
 - the agent may write every usual folder for these files, for example when its working folder is your home folder. Name a smaller working folder;
 - the standard route list gives this loop no route to copy.
 
 A BB thread's loop that names no project in `progress.repositories` cannot be checked; `status`, `start` and `doctor` say so.
+
+### A state directory the agent can write
+
+From v0.7.0, the folders in the [table above](#where-the-configuration-may-live) also count for the loop's `state_dir` and for Looptender's per-user state directory, because an agent that can write one of them can change its own stops, holds and records.
+
+- `init` refuses a loop whose Codex route gets `sandbox: workspace-write`, as with `--agent-permissions edit`, when one of these directories is in a folder that route may write, the temporary folders included. Choose another `--directory` outside them, or other permissions for the agent.
+- `status` and `doctor` (`sandbox.state_folder`) warn about it for an existing loop, with the folder and what to do. They look at the routes that are enabled, including Antigravity routes with `sandbox: true`, which `init` never sets. The loop keeps running, and `start` does not refuse it. Looptender has no command that moves a state directory: set up the loop again with a `state_dir` elsewhere, or change the route so that its sandbox cannot write there.
+- When the configuration does not say whether the agent may write there, `init`, `status` and `doctor` only warn: a Codex route with no `sandbox`, or with `workspace-write` in one place and a wider mode such as `danger-full-access` in another, or a BB thread whose project holds the directory. `workspace-write` together with `read-only` counts as `workspace-write`.
+- When nothing is found, `doctor` says so for the sandboxed routes only. A route without a sandbox is not checked, and it says that too.
+
+As a precaution, the temporary folders count even when Codex's own settings or the route's `extra_args` leave them out of its sandbox. This also applies to [content filters](native-lanes.md#content-filters-that-stand-alone): a filter in a temporary folder can stop a lane on any route of the loop, also one that does not use Codex.
 
 A route without a sandbox, or with a read-only one, is not checked unless the location was recorded earlier. A sandbox mode or folders that Codex gets from a profile (`--profile` or `-p`), a permission profile or its own `config.toml` are not seen. Symbolic links are followed. A hard link is not seen: a configuration outside the agent's folders that is the same file as one inside them passes. The check compares locations; it does not read file permissions.
 
@@ -162,7 +173,7 @@ The loop registry then names the new file. If the registry cannot be read or cha
 | Field | Required | Meaning |
 | --- | --- | --- |
 | `name` | yes | Lowercase letters, digits, and hyphens. It appears in every event and report. It is the loop's ID and is never changed after setup. From v0.7.0 the ID that setup proposes holds the project and the role only, never a provider or a model ([names](glossary.md#names)); a name you type is used as typed. |
-| `state_dir` | yes | Where control, state, health, log, lock, and turn files live. Keep it outside any repository. |
+| `state_dir` | yes | Where control, state, health, log, lock, and turn files live. Keep it outside any repository, and outside every folder a sandboxed agent of the loop may write: [`init` refuses such a folder](#a-state-directory-the-agent-can-write). |
 | `adapter` | yes | `bb`, `process`, `claude`, `codex`, or (v0.2.0) `cursor` or `custom` ([an agent defined in configuration](#an-agent-defined-in-configuration)), with the matching block below. Since v0.3.0: `sessionpipe`, an [observed target](#sessionpipe-observed) that is never woken, and `antigravity`. From v0.6.0: `acp`, a [generic stdio ACP agent](#generic-acp-agent). |
 | `provider`, `group` | no | `group` defaults to `provider`, then to `primary`. Set `group` so a limit on this account skips fallbacks that share it. |
 | `account` | no | The [accounts catalog](accounts.md#say-which-account-a-route-uses) ID of the account you state this route uses. Your statement only: never set or derived by looptender, and it changes nothing about how the loop runs. `validate` and `doctor` compare it with the catalog. A fallback in `fallbacks.yaml` and a route in the standard list take the same field. |
@@ -170,7 +181,7 @@ The loop registry then names the new file. If the registry cannot be read or cha
 | `metered` | none | The metered routes this loop may use: `daily_ceiling_usd` across all of them, and `allow`, a list of `route` (a route ID, or `primary`) with its own `daily_ceiling_usd`. US dollars per UTC day, estimated; both ceilings are required. A person must also run `looptender metered approve`. See [Allow a metered route](api-routes.md#allow-a-metered-route). |
 | `prompt_goal` | `false` | Explicitly append the latest private goal specification and revision to automatic messages, including handoffs. A valid goal for this loop is required before sending. See [current goal context](goals.md#current-goal-context-in-wake-messages). |
 | `memory` | absent | Optional resource mapping (v0.4.0) for manual selected-config inspection. No runtime prompt, hold, timer or enrollment effect. See [memory resources](#memory-resources). |
-| `pr_backlog` | off | v0.3.0. Explicit repository/WIP policy consulted only for an already-selected ordinary wake, using bounded cached GitHub reads. No extra wakes or branch-creation enforcement. See [PR backlog](pr-backlog.md). |
+| `pr_backlog` | off | v0.3.0. Explicit repository/WIP policy consulted only for an already-selected ordinary wake, using bounded cached GitHub reads. No extra wakes or branch-creation enforcement. [`init` can write it](setup.md#limit-open-pull-requests) for a new loop (unreleased). See [PR backlog](pr-backlog.md). |
 | `prompt_context` | `false` | Append the loop's supervision context, as `context -c` prints it, at the end of wakes, nudges, re-prompts and handoff briefs: with every brief, and otherwise only on the first send after it is turned on, after a control save (enable, resume, a change of owner), when the context changes, or into a new headless conversation. Never to the notice-only lane-error wake. Since v0.3.0. See [supervision context in sends](operations.md#supervision-context-in-sends). |
 | `lane_routes` | none | From v0.7.0. Only for an observed loop (`adapter: sessionpipe`): at most 8 headless routes, each with an `id` (not `primary`), `adapter: claude` or `adapter: codex` and that adapter's keys, used for [Looptender lanes](native-lanes.md#lanes-for-an-observed-coordinator) and for nothing else. Never a fallback, a handoff target or a route of the loop. `validate` refuses the key on any other loop, and a build before v0.7.0 refuses a configuration that has it. |
 | `lanes_own_folders_only` | `false` | From v0.6.0. `true`: a native lane does not inherit its route's writable folders, so a Claude Code lane drops every `--add-dir` in the route's `extra_args`, and an exact `Edit(//STATE/native-lanes/*/out/handoff.json)` or `.../report.md` rule is narrowed to that lane's own folder; every other rule stays as written. `init --role coordinator` writes `true`. Without it, a lane gets the route's `extra_args` exactly as configured, as before, and `validate` and `doctor` print one warning when native lanes are on with a Claude Code route that has `--add-dir`. Codex lanes never get `writable_roots` or `network_access` either way. |
@@ -338,7 +349,7 @@ looptender runs `codex exec --json` itself, one turn per send. Later turns resum
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `workdir` | required | Where the agent runs. With `sandbox: workspace-write`, `init` refuses a folder that contains Looptender's per-user state directory, such as the home folder, or the loop's own `state_dir`, and [a lane needs](native-lanes.md#git-folder-outside-the-sandbox) the repository to be this folder or outside it. The same holds for `writable_roots`. |
+| `workdir` | required | Where the agent runs. With `sandbox: workspace-write`, `init` refuses a folder that contains Looptender's per-user state directory, such as the home folder, or the loop's own `state_dir` ([more](#a-state-directory-the-agent-can-write)), and [a lane needs](native-lanes.md#git-folder-outside-the-sandbox) the repository to be this folder or outside it. The same holds for `writable_roots`. |
 | `cli` | `codex` | Path to the executable. |
 | `model` | none | Passed as `-m`. |
 | `sandbox` | none | Passed as `-s` on the first turn, and as a `sandbox_mode` override on resumed turns. |
@@ -381,6 +392,10 @@ See [Grok Build supervision](cursor.md) for stdin transport, exact identity, out
 
 <a id="generic-acp-agent"></a>
 
+## Antigravity permission mode
+
+On an `adapter: antigravity` route you can add `mode` under `antigravity` in the loop or its fallback file (unreleased). Only `default`, `accept-edits` and `plan` are accepted. `accept-edits` covers file edits only. Commands still ask unless your own rules allow them. Omit the key to leave your own `agy` settings alone. If Looptender confirmed a non-default mode in this conversation, removing the key stops the turn before any prompt. Set `default` and wait for confirmation first, or remove the saved session. See [permission mode](antigravity.md#permission-mode) for resume checks and failures.
+
 ## Generic ACP agent
 
 From v0.6.0; **fixture-tested with stand-in agents only, no live third-party ACP agent has been verified end to end**. `adapter: acp` supervises any stdio Agent Client Protocol (ACP) agent through Looptender's detached ACP worker, without bespoke per-agent transport glue.
@@ -417,7 +432,7 @@ loop:
 
 - It reads the `configOptions` the agent returns when the session opens and finds the option by ACP category, `model` or `thought_level`. Only when no option has that category does it take the option whose `id` is `model` or `thought_level`, and only if that option names no other category.
 - When the option's current value differs, it sends `session/set_config_option` and checks that the agent's answer shows the configured value. It sends nothing when the value is already set.
-- The turn fails as `unknown`, and **no prompt is sent**, when the agent returns no such option, does not list the configured value, refuses the change, or answers with another value. A `session/load` answered with `null` carries no options, so it fails the same way. The reason is not recorded: `status` shows the failure as `unknown` with no code of its own, so check the agent's option list when a turn fails right after you set `acp.model` or `acp.effort`.
+- The turn fails as `unknown`, and **no prompt is sent**, when the agent returns no such option, does not list the configured value, refuses the change, or answers with another value. A `session/load` answered with `null` carries no options, so it fails the same way. When the agent returns no such option or does not list the configured value, the error evidence reads `source=acp, code=option_unavailable`: compare `acp.model` and `acp.effort` with the values the agent offers. The evidence does not say which of the two it was. A malformed option list, a refused change and an answer with another value have no code of their own. The code is a diagnostic only: the class stays `unknown`, which never moves a loop.
 - A `config_option_update` during the turn that shows another model fails the turn.
 - Nothing else can be set. There is no key for an agent's `mode` or for any other option, and Looptender never sends `session/set_config_option` for one: a mode is often a permission setting, and that stays the person's own configuration of the agent.
 

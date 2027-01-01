@@ -231,6 +231,7 @@ type Antigravity struct {
 	CLI     string            `yaml:"cli,omitempty"`
 	Workdir string            `yaml:"workdir"`
 	Agent   string            `yaml:"agent,omitempty"`
+	Mode    string            `yaml:"mode,omitempty"`
 	Sandbox bool              `yaml:"sandbox,omitempty"`
 	AddDirs []string          `yaml:"add_dir,omitempty"`
 	Env     map[string]string `yaml:"env,omitempty"`
@@ -494,6 +495,9 @@ func (a Agent) validate(where string) []error {
 				add("antigravity.model %q: %s", m, AntigravityOpusRefusal)
 			}
 		}
+		if mode := a.Antigravity.Mode; mode != "" && !ValidAntigravityMode(mode) {
+			add(AntigravityModeError)
+		}
 		if e := a.Antigravity.Effort; e != "" && !ValidAntigravityOption(e) {
 			add("antigravity.effort must be an Antigravity thinking level such as medium")
 		}
@@ -667,6 +671,9 @@ func (a Agent) Describe() string {
 		s += " " + a.Cursor.Workdir
 	case a.Antigravity != nil:
 		s += " " + a.Antigravity.Workdir
+		if a.Antigravity.Mode != "" {
+			s += " (" + a.Antigravity.ModeDescription() + ")"
+		}
 	case a.ACP != nil:
 		s += " " + a.ACP.Workdir
 	case a.Sessionpipe != nil:

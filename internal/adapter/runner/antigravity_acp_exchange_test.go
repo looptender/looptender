@@ -437,3 +437,80 @@ func TestAntigravityACPExchangeConnectionLimits(t *testing.T) {
 		}
 	})
 }
+
+func TestAntigravityModeExchange(t *testing.T) {
+	const options = `,{"id":"mode","currentValue":"default","options":[{"value":"default"},{"value":"plan"},{"value":"accept-edits"},{"value":"skip-permissions"}]}`
+	const done = `{"jsonrpc":"2.0","id":"keepgoing-prompt","result":{"stopReason":"end_turn"}}`
+	for _, saved := range []string{"", acpFixtureSession} {
+		for name, tc := range map[string]struct {
+			mode, advert, reply string
+			fail                bool
+		}{
+			"unset":           {"", options, "", false},
+			"already current": {"default", options, "default", false},
+			"edits":           {"accept-edits", options, "accept-edits", false},
+			"plan":            {"plan", options, "plan", false},
+			"missing":         {"plan", "", "", true},
+			"unlisted":        {"plan", strings.Replace(options, "plan", "other", 1), "", true},
+			"wrong":           {"plan", options, "default", true},
+			"refused":         {"plan", options, "error", true},
+			"unsafe":          {"skip-permissions", options, "", true},
+			"own edits":       {"", strings.Replace(options, "default", "accept-edits", 1), "", false},
+			"own plan":        {"", strings.Replace(options, "default", "plan", 1), "", false},
+		} {
+			t.Run(fmt.Sprintf("%s/resume=%t", name, saved != ""), func(t *testing.T) {
+				want := AntigravityACPSettings{Mode: tc.mode}
+				cwd := t.TempDir()
+				run := func(advert string) (string, error) {
+					after := []string{}
+					if tc.mode == "" && advert != "" {
+						for _, mode := range []string{"plan", "accept-edits"} {
+							for _, update := range []string{`"sessionUpdate":"current_mode_update","currentModeId":"` + mode + `"`, `"sessionUpdate":"config_option_update","configOptions":[{"id":"mode","currentValue":"` + mode + `"}]`} {
+								after = append(after, `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"`+acpFixtureSession+`","update":{`+update+`}}}`)
+							}
+						}
+					}
+					if tc.reply == "error" {
+						after = append(after, `{"jsonrpc":"2.0","id":"keepgoing-config","error":{"code":-32003,"message":"fictional"}}`)
+					} else if tc.reply != "" {
+						after = append(after, `{"jsonrpc":"2.0","id":"keepgoing-config","result":{"configOptions":[{"id":"mode","currentValue":"`+tc.reply+`"}]}}`)
+					}
+					stream := strings.Replace(acpExchangeStream(saved != "", append(after, done)...), `"gemini-4-carbon"}`, `"gemini-4-carbon"}`+advert, 1)
+					var out bytes.Buffer
+					result, err := ExchangeAntigravityACPWith(context.Background(), strings.NewReader(stream), &out, saved, cwd, "example", want, func(context.Context, AntigravityACPCheckpoint) error { return nil })
+					if result.QuotaExceeded || result.PromptError || (err == nil && !result.TurnReturned) {
+						t.Fatal(result)
+					}
+					return out.String(), err
+				}
+				frames, err := run(tc.advert)
+				if tc.fail {
+					if err == nil || !strings.Contains(err.Error(), "antigravity.mode") || strings.Contains(frames, "session/prompt") {
+						t.Fatalf("%v %s", err, frames)
+					}
+					return
+				}
+				if err != nil || !strings.Contains(frames, "session/prompt") {
+					t.Fatalf("%v %s", err, frames)
+				}
+				if tc.mode == "" {
+					dir, _ := json.Marshal(cwd)
+					open := `{"id":"keepgoing-open","jsonrpc":"2.0","method":"session/new","params":{"cwd":` + string(dir) + `,"mcpServers":[]}}`
+					if saved != "" {
+						open = `{"id":"keepgoing-open","jsonrpc":"2.0","method":"session/resume","params":{"cwd":` + string(dir) + `,"mcpServers":[],"sessionId":"session-café-项目/opaque"}}`
+					}
+					original := `{"id":"keepgoing-init","jsonrpc":"2.0","method":"initialize","params":{"clientCapabilities":{"elicitation":{"form":{}}},"clientInfo":{"name":"keepgoing","version":"unreleased"},"protocolVersion":1}}
+` + open + `
+{"id":"keepgoing-prompt","jsonrpc":"2.0","method":"session/prompt","params":{"prompt":[{"text":"example","type":"text"}],"sessionId":"session-café-项目/opaque"}}
+`
+					legacy, e := run("")
+					if e != nil || original != frames || legacy != original {
+						t.Fatalf("requests changed %s", frames)
+					}
+				} else if !strings.Contains(frames, `"configId":"mode"`) || !strings.Contains(frames, `"value":"`+tc.mode+`"`) {
+					t.Fatal(frames)
+				}
+			})
+		}
+	}
+}

@@ -66,7 +66,13 @@ func TestTelegramAfkRefusesWhatOnlyTheDeviceMayDo(t *testing.T) {
 	for args, want := range map[string]string{
 		"extended":       "Extended is set only at the device",
 		"unleashed 1h":   "Unleashed is set only at the device",
-		"13h":            "at most 12 hours",
+		"25h":            "at most 24 hours",
+		"--25h":          "at most 24 hours",
+		"quiet —25h":     "at most 24 hours",
+		"--":             "Send /afk",
+		"--24":           "Send /afk",
+		"--0h":           "Send /afk",
+		"--24h 3h":       "Send /afk",
 		"routine sooner": "Send /afk",
 		"quiet routine":  "Send /afk",
 		"1m":             "at least 5 minutes",
@@ -83,32 +89,32 @@ func TestTelegramAfkRefusesWhatOnlyTheDeviceMayDo(t *testing.T) {
 	f.noAbsence(t)
 }
 
-func TestTelegramAfkStartsForThePhoneScopeAndEndsWithinTwelveHours(t *testing.T) {
+func TestTelegramAfkWithoutALengthEndsWithinTwelveHours(t *testing.T) {
 	f := newAwayFixture(t, awayT0)
 	tg := pairAwayTelegram(t, f)
 	f.savePhoneScope(t, "project:example-app")
 	got := f.phoneAfk(t, "")
-	if !strings.HasPrefix(got, "Away, routine, until ") || !strings.Contains(got, " · started from Telegram ") || !strings.HasSuffix(got, " · 1 project · 1 loop") || strings.Contains(got, "example") {
+	if !strings.HasPrefix(got, "Away, routine, until "+awayDayTime(12*time.Hour)+" · ") || !strings.Contains(got, " · started from Telegram ") || !strings.HasSuffix(got, " · 1 project · 1 loop") || strings.Contains(got, "example") {
 		t.Fatalf("/afk = %q", got)
 	}
 	r := f.record(t)
-	if r.By.Check != away.CheckTelegram || !r.Ceiling.Equal(awayT0.Add(away.TelegramMax)) || strings.Join(r.Scope, ",") != "project:example-app" || r.Level != away.Routine {
+	if r.By.Check != away.CheckTelegram || !r.Ceiling.Equal(awayT0.Add(12*time.Hour)) || strings.Join(r.Scope, ",") != "project:example-app" || r.Level != away.Routine {
 		t.Fatalf("record = %+v", r)
 	}
 	if len(tg.texts()) != 1 {
 		t.Fatalf("start notices = %q", tg.texts())
 	}
-	if got := f.phoneAfk(t, "routine 2h"); !strings.HasPrefix(got, "Still away, routine") || !strings.Contains(got, "The end did not move: an absence started from Telegram ends at most 12 hours after its start") {
+	if got := f.phoneAfk(t, "routine 2h"); !strings.HasPrefix(got, "Still away, routine") || !strings.Contains(got, "The end did not move: it already ends then or later") {
 		t.Fatalf("a shorter extend = %q", got)
 	}
 	awayNow = func() time.Time { return awayT0.Add(10 * time.Hour) }
-	if got := f.phoneAfk(t, "4h"); !strings.Contains(got, "Refused: that is past the most this absence may last") {
-		t.Fatalf("an extend past 12 hours = %q", got)
+	if got := f.phoneAfk(t, ""); !strings.Contains(got, "until "+awayDayTime(12*time.Hour)) || !strings.Contains(got, "The end did not move: without a length, /afk reaches at most 12 hours after the start. /afk --24h reaches at most 24 hours after it.") {
+		t.Fatalf("a plain extend = %q", got)
 	}
-	if r2 := f.record(t); !r2.Ceiling.Equal(r.Ceiling) || r2.Generation != r.Generation+1 {
-		t.Fatalf("a refused extend changed the record: %+v", r2)
+	if r2 := f.record(t); !r2.Ceiling.Equal(r.Ceiling) {
+		t.Fatalf("a plain extend moved the end: %+v", r2)
 	}
-	if code, out, errs := f.cmd("away", "status"); code != exitOK || !strings.Contains(out, "started from Telegram: it ends at most 12 hours after it started") {
+	if code, out, errs := f.cmd("away", "status"); code != exitOK || !strings.Contains(out, "started from Telegram: it ends at most 12 hours after it started, or 24 with a length such as /afk --24h") {
 		t.Fatalf("status = %d %s %s", code, out, errs)
 	}
 	if code, out, errs := f.cmd("afk", "--for", "20h"); code != exitOK {
@@ -131,7 +137,7 @@ func TestTelegramAfkLowersButNeverRaises(t *testing.T) {
 	if r.Level != away.Quiet || r.By.Check != away.CheckSession || !r.Until.Equal(awayT0.Add(30*time.Hour)) || strings.Join(r.Scope, ",") != "loop:example-loop" {
 		t.Fatalf("/afk quiet = %q %+v", got, r)
 	}
-	if !strings.Contains(got, "started at the device") || !strings.Contains(got, "The end did not move: it already ends later than that") {
+	if !strings.Contains(got, "started at the device") || !strings.Contains(got, "The end did not move: it already ends then or later") {
 		t.Fatalf("/afk quiet = %q", got)
 	}
 	if !r.TelegramAt.Equal(awayT0) {
@@ -159,7 +165,7 @@ func TestTelegramAfkLeavesAnExtendedAbsenceToTheDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := f.record(t)
-	for _, args := range []string{"", "quiet", "routine 1h"} {
+	for _, args := range []string{"", "quiet", "routine 1h", "--24h"} {
 		if got := f.phoneAfk(t, args); !strings.Contains(got, "is changed only at the device. /back ends it") {
 			t.Errorf("/afk %s at extended = %q", args, got)
 		}
@@ -430,5 +436,110 @@ func TestTelegramBackRepliesWhenTheReturnNoticeDidNotReachTelegram(t *testing.T)
 	got := telegramBack(context.Background(), filepath.Join(f.dir, "registry"))
 	if !strings.HasPrefix(got, "Back: away mode ended at ") || !strings.Contains(got, "need you") || strings.Contains(got, "example") {
 		t.Fatalf("/back = %q", got)
+	}
+}
+
+func awayDayTime(after time.Duration) string {
+	return awayT0.Add(after).Local().Format("Mon 2 Jan 15:04")
+}
+
+func TestTelegramAfkTakesALengthInEverySpelling(t *testing.T) {
+	for args, want := range map[string]struct {
+		level  string
+		length time.Duration
+	}{
+		"24h":           {away.Routine, 24 * time.Hour},
+		"--24h":         {away.Routine, 24 * time.Hour},
+		"-24h":          {away.Routine, 24 * time.Hour},
+		"—24h":          {away.Routine, 24 * time.Hour},
+		"–24h":          {away.Routine, 24 * time.Hour},
+		"--24H":         {away.Routine, 24 * time.Hour},
+		"quiet --24h":   {away.Quiet, 24 * time.Hour},
+		"--24h quiet":   {away.Quiet, 24 * time.Hour},
+		"quiet —24h":    {away.Quiet, 24 * time.Hour},
+		"routine --18h": {away.Routine, 18 * time.Hour},
+		"3h":            {away.Routine, 3 * time.Hour},
+		"--1h30m":       {away.Routine, 90 * time.Minute},
+	} {
+		t.Run(args, func(t *testing.T) {
+			f := newAwayFixture(t, awayT0)
+			tg := pairAwayTelegram(t, f)
+			f.savePhoneScope(t, "project:example-app")
+			got := f.phoneAfk(t, args)
+			if got != fmt.Sprintf("Away, %s, until %s · started from Telegram %s · 1 project · 1 loop", want.level, awayDayTime(want.length), awayT0.Local().Format("15:04")) {
+				t.Fatalf("/afk %s = %q", args, got)
+			}
+			if r := f.record(t); r.Level != want.level || !r.Until.Equal(awayT0.Add(want.length)) || r.By.Check != away.CheckTelegram {
+				t.Fatalf("record = %+v", r)
+			}
+			if len(tg.texts()) != 1 {
+				t.Fatalf("start notices = %q", tg.texts())
+			}
+		})
+	}
+}
+
+func TestTelegramAfkLengthExtendsATelegramAbsenceUpToADayFromItsStart(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	pairAwayTelegram(t, f)
+	f.savePhoneScope(t, "project:example-app")
+	f.phoneAfk(t, "")
+	awayNow = func() time.Time { return awayT0.Add(2 * time.Hour) }
+	got := f.phoneAfk(t, "--18h")
+	if r := f.record(t); !r.Until.Equal(awayT0.Add(20*time.Hour)) || !strings.Contains(got, "until "+awayDayTime(20*time.Hour)+" · ") || strings.Contains(got, "\n") {
+		t.Fatalf("/afk --18h = %q %+v", got, r)
+	}
+	got = f.phoneAfk(t, "--24h")
+	if r := f.record(t); !r.Until.Equal(awayT0.Add(24*time.Hour)) || !strings.Contains(got, "until "+awayDayTime(24*time.Hour)+" · ") || !strings.Contains(got, "Cut short: an absence started from Telegram ends at most 24 hours after its start. For longer, send /back, then /afk --24h, or extend it at the device.") || strings.Contains(got, "did not move") {
+		t.Fatalf("/afk --24h = %q %+v", got, r)
+	}
+	awayNow = func() time.Time { return awayT0.Add(15 * time.Hour) }
+	got = f.phoneAfk(t, "--24h")
+	if !strings.Contains(got, "The end did not move: an absence started from Telegram ends at most 24 hours after its start. For longer, send /back, then /afk --24h, or extend it at the device.") {
+		t.Fatalf("a second /afk --24h = %q", got)
+	}
+	got = f.phoneAfk(t, "")
+	if !strings.Contains(got, "The end did not move: an absence started from Telegram ends at most 24 hours after its start.") {
+		t.Fatalf("/afk after 15 hours = %q", got)
+	}
+	got = f.phoneAfk(t, "quiet")
+	if r := f.record(t); r.Level != away.Quiet || !r.End().Equal(awayT0.Add(24*time.Hour)) || !strings.HasPrefix(got, "Still away, quiet") {
+		t.Fatalf("/afk quiet after 15 hours = %q %+v", got, r)
+	}
+}
+
+func TestTelegramAfkSaysWhenItCutAPlainExtendShort(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	pairAwayTelegram(t, f)
+	f.savePhoneScope(t, "project:example-app")
+	f.phoneAfk(t, "3h")
+	awayNow = func() time.Time { return awayT0.Add(2 * time.Hour) }
+	got := f.phoneAfk(t, "")
+	if r := f.record(t); !r.End().Equal(awayT0.Add(12*time.Hour)) || !strings.Contains(got, "until "+awayDayTime(12*time.Hour)+" · ") || !strings.Contains(got, "Cut short: without a length, /afk reaches at most 12 hours after the start. /afk --24h reaches at most 24 hours after it.") {
+		t.Fatalf("/afk = %q %+v", got, r)
+	}
+}
+
+func TestTelegramAfkLengthExtendsADeviceAbsenceWithinTheDeviceLimit(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	pairAwayTelegram(t, f)
+	if code, out, errs := f.cmd("afk", "--level", "routine", "--for", "3h", "--scope", "loop:example-loop"); code != exitOK {
+		t.Fatalf("afk = %d %s %s", code, out, errs)
+	}
+	got := f.phoneAfk(t, "--24h")
+	if r := f.record(t); !r.Until.Equal(awayT0.Add(24*time.Hour)) || r.By.Check != away.CheckSession || !strings.Contains(got, "started at the device") || strings.Contains(got, "\n") {
+		t.Fatalf("/afk --24h = %q %+v", got, r)
+	}
+	if code, out, errs := f.cmd("afk", "--for", "70h", "--scope", "loop:example-loop"); code != exitOK {
+		t.Fatalf("afk = %d %s %s", code, out, errs)
+	}
+	awayNow = func() time.Time { return awayT0.Add(65 * time.Hour) }
+	got = f.phoneAfk(t, "--24h")
+	if r := f.record(t); !r.Until.Equal(awayT0.Add(72*time.Hour)) || !strings.Contains(got, "until "+awayDayTime(72*time.Hour)+" · ") || !strings.Contains(got, "Cut short: this absence ends at most 72 hours after its start. For longer, send /back, then /afk --24h.") {
+		t.Fatalf("/afk --24h near the device limit = %q %+v", got, r)
+	}
+	got = f.phoneAfk(t, "")
+	if !strings.Contains(got, "The end did not move: this absence ends at most 72 hours after its start.") {
+		t.Fatalf("/afk at the device limit = %q", got)
 	}
 }

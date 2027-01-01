@@ -37,6 +37,7 @@ MACOS_SENSITIVE_FILES = (
 )
 
 MACOS_SENSITIVE_INTERNAL = (
+    'internal/codexreach/',
     'internal/hostcheck/',
     'internal/servicebudget/',
     'internal/sharedpaths/',
