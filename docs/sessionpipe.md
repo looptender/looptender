@@ -288,13 +288,18 @@ lines of the one configured session and, of those, only these:
     in the same folder, and changes nothing.
   - **Every other hold wins and stays.** A stop, a pause, a hold for a person,
     the send limit, the no-progress limit and a declined turn are decided
-    first and are not cleared by opening the chat. With a
-    [limits file](#limits-from-a-tier-1-file-opt-in), a turn the provider
-    refused or restricted just before the chat closed still holds the loop.
+    first and are not cleared by opening the chat. With `wake_only`, provider
+    restrictions, account holds and token or cost limits still apply while the
+    chat is closed. If a copy answered a wake, opening the original chat alone
+    does not release the wake hold. Finish a turn there or resume the loop.
+    With a [limits file](#limits-from-a-tier-1-file-opt-in), a turn the
+    provider refused or restricted just before the chat closed still holds
+    the loop.
   - **Running lanes finish.** Their results wait: after the chat is opened
     again, `looptender lanes wait` prints them.
   - **A loop an earlier build held** because its session ended stays held until
-    a person resumes it. Opening the session again does not clear that hold.
+    a person resumes it. If resumed while the chat is closed, the loop waits
+    for the same session. Opening the session alone does not clear that hold.
   - **Only observed sessions.** A BB thread or a headless session that is gone
     still holds its loop for a person.
 - **Silence is unknown, never idle.** A session that has said nothing for

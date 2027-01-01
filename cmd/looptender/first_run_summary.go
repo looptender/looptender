@@ -80,7 +80,7 @@ func statusNextStep(out statusOut) string {
 		return "resume when you want it to continue"
 	case "awaiting user":
 		if observedSessionEnded(&out) {
-			return "open the session again in its own program, then resume (a resume before that is held again at the next check), or stop the loop if its work is finished"
+			return "open the session again in its own program, then resume (if you resume first, the loop waits for the same session), or stop the loop if its work is finished"
 		}
 		return "a person is needed: read the reason, act, then resume"
 	case "superseded":
@@ -89,11 +89,16 @@ func statusNextStep(out statusOut) string {
 		if out.Daemon.State != "responsive" {
 			return "no supervisor answers; run start, or check the service or scheduler that runs this loop's checks"
 		}
-		if observedChatClosed(&out) {
-			return "open the chat again in its own program and the loop carries on by itself, or stop the loop if its work is finished"
-		}
+		closed := observedChatClosed(&out)
 		if pw := out.SessionpipeWake; pw != nil && (pw.Held || pw.Outcome == sessionpipe.WakeNotSent) {
-			return sessionpipeWakeStep(pw.Outcome, pw.Code)
+			step := sessionpipeWakeStep(pw.Outcome, pw.Code)
+			if closed {
+				return "open the same chat again, then " + step
+			}
+			return step
+		}
+		if closed {
+			return "open the chat again in its own program and the loop carries on by itself, or stop the loop if its work is finished"
 		}
 	}
 	return ""

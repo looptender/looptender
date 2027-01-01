@@ -303,6 +303,8 @@ func TestAClosedChatWaitsAndEveryOtherHoldWins(t *testing.T) {
 		reason string
 	}{
 		{"closed", func(*Input) {}, None, ChatClosedReason},
+		{"deadline", func(in *Input) { in.DeadlineReached = true }, AwaitUser, "loop deadline reached; revise loop.limits.deadline before resuming"},
+		{"no progress", func(in *Input) { in.NoProgressReached = true }, AwaitUser, noProgressDecision(base()).Reason},
 		{"closed with a person's reply waiting", func(in *Input) { in.RepliesPending = 1 }, None, ChatClosedReason},
 		{"closed with a finished lane", func(in *Input) { in.UnannouncedLanes = 1 }, None, ChatClosedReason},
 		{"stopped", func(in *Input) { in.Control.Stop = true }, None, ObservedStopReason},
@@ -328,5 +330,32 @@ func TestAClosedChatWaitsAndEveryOtherHoldWins(t *testing.T) {
 	in.Obs.State, in.Obs.Gone = Idle, true
 	if d := Decide(in); d.Action != AwaitUser || d.Reason != TargetGoneReason {
 		t.Errorf("any other target that is gone: %s (%q), want it held for a person", d.Action, d.Reason)
+	}
+}
+
+func TestAClosedChatPreservesWakeOnlyHolds(t *testing.T) {
+	for _, tc := range []struct {
+		reason string
+		set    func(*Input)
+	}{
+		{ProviderRestrictedReason, func(in *Input) { in.ProviderRestricted = true }},
+		{ProviderRestrictionUnreadableReason, func(in *Input) { in.ProviderRestrictionUnreadable = true }},
+		{AccountHeldReason, func(in *Input) { in.AccountHeld = true }},
+		{AccountHoldsUnreadableReason, func(in *Input) { in.AccountHoldsUnreadable = true }},
+		{TokenLimitReason, func(in *Input) { in.MaxTokens, in.LedgerTokens = 5, 5 }},
+		{CostLimitReason, func(in *Input) { in.MaxCostEstimate, in.LedgerCostUSD = 1, 1 }},
+	} {
+		in := base()
+		in.ObservedOnly, in.ObservedWake = true, true
+		tc.set(&in)
+		open := Decide(in)
+		in.Obs.Gone = true
+		if d := Decide(in); d.Action != AwaitUser || d.Reason != tc.reason || d.ProviderRestricted != open.ProviderRestricted || d.BudgetLimitHold != open.BudgetLimitHold {
+			t.Errorf("closed: %+v, want %q with flags from %+v", d, tc.reason, open)
+		}
+		in.ObservedWake = false
+		if d := Decide(in); d.Action != None || d.Reason != ChatClosedReason {
+			t.Errorf("observation alone picked up %q: %+v", tc.reason, d)
+		}
 	}
 }

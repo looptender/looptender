@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
@@ -70,6 +72,11 @@ func TestStatusSaysTheObservedSessionEndedAndWhatToDo(t *testing.T) {
 					t.Errorf("%s: Studio says %q, %q", when, need.Reason, need.Action)
 				}
 				command("tick")
+			}
+			command("resume")
+			command("tick")
+			if out := command("status"); !strings.Contains(out, "enabled; chat closed") {
+				t.Fatalf("resumed while still closed: %s", out)
 			}
 		})
 	}
@@ -149,6 +156,11 @@ func TestTheNextStepForAClosedChatIsToOpenItAgain(t *testing.T) {
 	if got := statusNextStep(st); !strings.HasPrefix(got, want) {
 		t.Fatalf("next step %q", got)
 	}
+	copyHeld := st
+	copyHeld.SessionpipeWake = &sessionpipeWakeStatus{Held: true, Outcome: sessionpipe.WakeAnsweredByCopy}
+	if got := statusNextStep(copyHeld); !strings.Contains(got, "open the same chat") || !strings.Contains(got, "use the session yourself") {
+		t.Errorf("closed with a copy hold: %q", got)
+	}
 	for name, change := range map[string]func(*statusOut){
 		"paused":       func(s *statusOut) { s.ControlState = "paused" },
 		"not observed": func(s *statusOut) { s.TargetAgent.Observed = false },
@@ -159,5 +171,61 @@ func TestTheNextStepForAClosedChatIsToOpenItAgain(t *testing.T) {
 		if got := statusNextStep(other); strings.HasPrefix(got, want) {
 			t.Errorf("control: %s: next step %q", name, got)
 		}
+	}
+}
+
+func TestAClosedChatKeepsTheCopyHoldAndSettlesOldAttention(t *testing.T) {
+	for _, closeEvent := range []string{"session.ended", "session.forgotten"} {
+		t.Run(closeEvent, func(t *testing.T) {
+			dir := t.TempDir()
+			target := filepath.Join(dir, "targets", "primary")
+			if err := os.MkdirAll(target, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now()
+			record, err := json.Marshal(map[string]any{"startedAt": now.Add(-3 * time.Minute), "endedAt": now.Add(-2 * time.Minute), "outcome": "copy"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(target, "sessionpipe-ask.json"), string(record), 0o600)
+			cfg := config.Sessionpipe{Session: "claude-code:" + observedOwnSession, EventsFile: filepath.Join(dir, "events.jsonl")}
+			reader := sessionpipe.New(cfg, target)
+			var events string
+			seq := 0
+			read := func(kind string, data map[string]any, held bool) decide.Observation {
+				t.Helper()
+				seq++
+				events += observedEvent(kind, seq, now.Add(-time.Minute+time.Duration(seq)*time.Second), data)
+				write(t, cfg.EventsFile, events, 0o600)
+				o, err := reader.Observe(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				pw := pendingSessionpipeWake(dir, "primary", cfg, now, time.Hour)
+				if (pw != nil && pw.Held) != held {
+					t.Fatalf("after %s: wake %+v, want held %v", kind, pw, held)
+				}
+				return o
+			}
+			read("session.started", map[string]any{"source": "startup"}, true)
+			permission := func(id string) {
+				t.Helper()
+				o := read("attention.needed", map[string]any{"kind": "permission", "attention_id": id}, true)
+				d := decide.Decide(decide.Input{Control: decide.Control{Enabled: true}, Obs: o, ObservedOnly: true, ObservedWake: true, InWindow: true})
+				if !o.AwaitingInput || d.Action != decide.None || decide.StartRequestedLanes(d, o, true, now) {
+					t.Fatalf("permission: %+v, action %s", o, d.Action)
+				}
+			}
+			permission("old")
+			if o := read(closeEvent, map[string]any{"reason": "other"}, true); !o.Gone {
+				t.Fatalf("close: %+v", o)
+			}
+			if o := read("session.started", map[string]any{"source": "resume"}, true); o.AwaitingInput || o.State != decide.Idle {
+				t.Fatalf("reopen: %+v", o)
+			}
+			permission("new")
+			read("turn.started", map[string]any{"turn_id": "later"}, true)
+			read("turn.ended", map[string]any{"turn_id": "later", "reason": "stop"}, false)
+		})
 	}
 }
