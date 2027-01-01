@@ -17,6 +17,14 @@ func TestReadListsFilesUnderTheirRealNames(t *testing.T) {
 		untracked["line\nbreak.txt"] = `"line\nbreak.txt"`
 		added[`added "now".txt`] = `added "now".txt`
 		added["added\ttab.txt"] = `"added\ttab.txt"`
+		untracked["right\u202eleft.txt"] = `"right\u202eleft.txt"`
+		untracked["line\u2028separator.txt"] = `"line\u2028separator.txt"`
+		untracked["separator at the end\u2028"] = `"separator at the end\u2028"`
+		untracked["plain\u2028"] = `"plain\u2028"`
+		untracked["r\u00e9sum\u00e9.txt"] = "r\u00e9sum\u00e9.txt"
+		added["zero\u200bwidth.txt"] = `"zero\u200bwidth.txt"`
+		added["paragraph\u2029separator.txt"] = `"paragraph\u2029separator.txt"`
+		added["say \"\u2066hi\".txt"] = `"say \"\u2066hi\".txt"`
 	}
 	want := map[string]string{}
 	for status, names := range map[string]map[string]string{"untracked": untracked, "added": added} {

@@ -409,7 +409,7 @@ func parsePorcelainStatus(raw string) (staged, unstaged, untrackedCount int, unt
 		x, y := line[0], line[1]
 		if x == '?' && y == '?' {
 			untrackedCount++
-			p := filePath(strings.TrimSpace(line[3:]))
+			p := filePath(line[3:])
 			if p != "" {
 				untracked = append(untracked, p)
 			}
@@ -426,14 +426,22 @@ func parsePorcelainStatus(raw string) (staged, unstaged, untrackedCount int, unt
 }
 
 func filePath(p string) string {
-	if !strings.HasPrefix(p, `"`) {
-		return p
+	name := p
+	if strings.HasPrefix(p, `"`) {
+		unquoted, err := strconv.Unquote(p)
+		if err != nil {
+			return p
+		}
+		name = unquoted
 	}
-	name, err := strconv.Unquote(p)
-	if err != nil || strings.ContainsFunc(name, unicode.IsControl) {
-		return p
+	if strings.ContainsFunc(name, hiddenInName) {
+		return strconv.Quote(name)
 	}
 	return name
+}
+
+func hiddenInName(r rune) bool {
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
 }
 
 func mapGitStatus(code string) string {
