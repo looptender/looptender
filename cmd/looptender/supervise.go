@@ -721,6 +721,7 @@ type statusOut struct {
 	LaneUse                  *laneUseStatus             `json:"laneUse,omitempty"`
 	LaneModels               *laneModelsStatus          `json:"laneModels,omitempty"`
 	LaneMoves                *laneMovesStatus           `json:"laneMoves,omitempty"`
+	LaneNotices              *laneNoticesStatus         `json:"laneNotifications,omitempty"`
 	ModelPolicy              *modelPolicyStatus         `json:"modelPolicy,omitempty"`
 	Refusals                 refusalStatus              `json:"refusals"`
 	Lanes                    lanesStatus                `json:"laneRecovery"`
@@ -1077,6 +1078,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if m := out.ChildMove; m != nil && !out.stateUnreadable {
 		printChildMove(w, *m)
 	}
+	printLaneNotices(w, out.LaneNotices)
 	for _, p := range out.SuccessorPlans {
 		fmt.Fprintf(w, "successor lanes (on by default): %s\n", p.Text())
 	}
@@ -1780,6 +1782,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.LaneModels = loadLaneModelsStatus(l.StateDir)
 	laneMoves, laneMovesErr := state.LoadLaneMoves(l.StateDir)
 	out.LaneMoves = describeLaneMoves(l, cfg.FallbackSet, laneMoves, laneMovesErr, now)
+	out.LaneNotices = describeLaneNotices(l.StateDir)
 	policyTarget := st.Target()
 	if out.stateUnreadable {
 		policyTarget = ""

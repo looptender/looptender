@@ -1381,6 +1381,7 @@ systemctl --user daemon-reload
 | `lane-progress.json` | Since v0.5.0: with `progress.lanes`, the lane activity and extensions used against the no-progress timeout; an older build ignores the file |
 | `lane-slots.json` | From v0.6.0: with `progress.lane_slots`, which working lanes the last free lane slots notice was about; an older build ignores the file |
 | `lane-moves.json` | Unreleased: with `lanes: same` on a step, the [lanes moved at a limit](#lanes-at-a-usage-limit), their earlier models and the day's count; an older build ignores the file, but refuses a configuration with the `lanes` key |
+| `lane-notices.json` | Unreleased: lanes whose parent notifications are [off while they move](fallbacks.md#lanes-move-quietly-and-before-the-brief), and lanes that finished meanwhile. An older build ignores the file, so going back during a move can leave a lane's notifications off: `bb thread update <lane> --parent-notifications auto` turns them on |
 | `lane-idle.json` | Not in v0.6.0: with `progress.lane_slots`, how long checks have found [no lane working](#no-lanes-running); an older build ignores the file |
 | `git-unread.json`, `bb-program.json` | Since v0.5.0: the unread-worktree record (with worktree paths) and the recorded `bb` program and PATH; private; an older build ignores them |
 | `agent-unread.json` | From v0.6.0: since when checks could not [read the agent](#when-the-agent-cannot-be-read), and what was reported; an older build ignores it |

@@ -173,3 +173,46 @@ func TestListChildrenKeepsTheFirstPageWhenTheWholeListCannotBeRead(t *testing.T)
 		t.Error("a cancelled listing was taken as read")
 	}
 }
+
+func TestALaneIsMovedWithItsNotificationsOffAndPutBack(t *testing.T) {
+	var ran []string
+	out, fails := `{"ok":true}`, false
+	a, _ := newFake(`{}`, `[]`, false)
+	a.run = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		ran = append(ran, strings.Join(args, " "))
+		if fails {
+			return []byte(out), errors.New("exit 1")
+		}
+		return []byte(out), nil
+	}
+	ctx := context.Background()
+	if err := errors.Join(a.SetParentQuietly(ctx, "thr_lane", "thr_new"), a.SetNotices(ctx, "thr_lane", "auto")); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(ran, "|"); got != "thread update thr_lane --parent-thread thr_new --parent-notifications off --json|thread update thr_lane --parent-notifications auto --json" {
+		t.Fatal(got)
+	}
+	ran = nil
+	if a.SetNotices(ctx, "thr_lane", "off") == nil || a.SetNotices(ctx, "--all", "auto") == nil || a.SetParentQuietly(ctx, "thr_lane", "thr_lane") == nil || len(ran) != 0 {
+		t.Fatalf("accepted: %v", ran)
+	}
+	out = `{"thread":{"id":"thr_lane","status":"idle","parentNotifications":"off","title":"PRIVATE"}}`
+	if c, gone, err := a.ReadChild(ctx, "thr_lane"); err != nil || gone || c != (ListedChild{ID: "thr_lane", Status: "idle", Notices: "off"}) {
+		t.Fatalf("%+v %v %v", c, gone, err)
+	}
+	if _, gone, err := a.ReadChild(ctx, "thr_other"); err == nil || gone {
+		t.Fatal("another thread's answer was used")
+	}
+	out, fails = `{"ok":false,"error":{"code":"thread_not_found"}}`, true
+	if _, gone, err := a.ReadChild(ctx, "thr_lane"); err != nil || !gone {
+		t.Fatalf("%v %v", gone, err)
+	}
+	out = ``
+	if _, gone, err := a.ReadChild(ctx, "thr_lane"); err == nil || gone {
+		t.Fatal("no answer was read as a missing thread")
+	}
+	out, fails = `[{"id":"thr_lane","status":"active","parentNotifications":"auto"}]`, false
+	if l, err := a.ListChildren(ctx, "thr_parent"); err != nil || len(l) != 1 || l[0].Notices != "auto" {
+		t.Fatalf("%+v %v", l, err)
+	}
+}
