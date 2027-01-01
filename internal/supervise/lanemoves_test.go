@@ -168,7 +168,7 @@ func (b *fakeBB) answer(stdin string, args []string) ([]byte, error) {
 		}
 		return fmt.Appendf(nil, `[{"id":"qm_example2","threadId":%q,"state":"queued","payload":{"kind":"inline"}}]`, args[3]), nil
 	case "provider-retry explain":
-		return fmt.Appendf(nil, `{"threadId":%q,"diagnostic":{"requestId":"creq_example1","observedAt":1794990000000,"decision":{"kind":"retry","reason":"Rate limited","sendAt":1795000000000}}}`, args[2]), nil
+		return fmt.Appendf(nil, `{"threadId":%q,"diagnostic":{"requestId":"creq_example%d","observedAt":1794990000000,"decision":{"kind":"retry","reason":"Rate limited","sendAt":1795000000000}}}`, args[2], b.threads[args[2]].failed), nil
 	case "concurrency-limit status", "provider-retry status", "thread context":
 		return []byte("{}"), nil
 	}

@@ -563,7 +563,14 @@ func (w *laneMoving) here(why decide.LaneStay) (laneTarget, decide.LaneStay) {
 		return laneTarget{}, why
 	}
 	p, l := w.seen, w.move
-	if p.Facts.Queued != 0 || decide.LaneModelKept(p) != "" || !state.PlainModelName(p.Options.Model) {
+	changed := decide.LaneModelKept(p)
+	if p.Facts.Queued != 0 {
+		changed = decide.LaneStayOwnRetry
+	}
+	if changed != "" && why == decide.LaneStayResetPassed {
+		why = changed
+	}
+	if changed != "" || !state.PlainModelName(p.Options.Model) {
 		return laneTarget{}, why
 	}
 	if l.Here() && l.Turn.SameTurn(p.Failure.Turn) && l.Undos >= effortTries {

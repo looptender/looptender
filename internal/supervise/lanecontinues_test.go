@@ -113,7 +113,7 @@ func TestAStepThatSaysStayOnlyEndsTheWayUp(t *testing.T) {
 	}
 	w, l = limitedOnAStep(t)
 	w.cfg.FallbackSet.Candidates[0].BB.LanesReturn = config.LanesStay
-	w.noSteps(t)
+	w.cfg.FallbackSet.Candidates[1].Disabled = true
 	w.tick(t, laneReset.Add(5*time.Minute))
 	if l.model != laneSmall || len(l.sent) != 1 {
 		t.Fatalf("before its reset: %+v %v", l, w.saved(t))
