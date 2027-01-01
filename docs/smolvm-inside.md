@@ -8,6 +8,8 @@ This is the other shape from [Run an agent inside a smolvm machine](smolvm.md), 
 
 ## Set it up
 
+Four commands, and your own agent and project between the third and the fourth. In the test they took 46 seconds from no machine to a running service the first time, when smolvm downloads the image, and 25 seconds after that. The stand-in agent's first turn had finished 6 seconds later. See [the timing](#setting-up-timed).
+
 You need smolvm, this repository's [`examples/smolvm-inside`](../examples/smolvm-inside) folder, and the Looptender executable for Linux: `keepgoing` from the `linux_arm64` [release archive](install.md#release-archive) on a Mac with Apple silicon, `linux_amd64` on an Intel computer. [Check the download](releases/v0.6.0.md#check-your-download) first.
 
 ### 1. Create and start the machine
@@ -29,7 +31,7 @@ The last line of `create` is what the machine runs each time it starts. It waits
 examples/smolvm-inside/prepare.sh example-machine ~/Downloads/keepgoing_0.6.0_linux_arm64/keepgoing
 ```
 
-It took 19 seconds in the test. In the machine it:
+It took 19 to 37 seconds in the tests, nearly all of it Debian's package download. In the machine it:
 
 - installs systemd, D-Bus, `procps`, `ca-certificates` and Git with `apt-get`, when they are missing;
 - adds a user named `looptender` that is not root (give another name as a third argument);
@@ -37,6 +39,7 @@ It took 19 seconds in the test. In the machine it:
 - copies the executable to `/usr/local/bin/looptender`, checks the copy against the original by SHA-256, and runs its `version`;
 - installs `as-user`, which runs a command as that user with the user's systemd session;
 - installs `machine-init`, which starts systemd and shuts it down when the machine stops;
+- installs `set-up-loop`, which step 4 runs;
 - starts systemd and turns on [lingering](services.md#boot-time-start-detection-and-system-unit-template) for the user, so the user's services start with the machine.
 
 It refuses a machine that is not running and a user named `root`. It needs a Debian or Ubuntu image.
@@ -56,6 +59,22 @@ For a key or a subscription, the steps and limits in [Keys](smolvm.md#keys) and 
 ### 4. Set up the loop
 
 ```sh
+smolvm machine exec --name example-machine -- as-user set-up-loop \
+  example-machine-loop https://api.anthropic.com/ \
+  --agent claude --project /home/looptender/project --task "Continue the example task."
+```
+
+`set-up-loop` takes the loop's name, the [connectivity check](#the-connectivity-check), and then whatever you would give `looptender init`. The check is an `https://` address the machine may reach, `off`, or `default` to leave it as `init` wrote it. The project must be a Git repository with at least one commit. In the machine, as the user, the script:
+
+- runs `looptender init --non-interactive` with the name and your arguments;
+- writes the check into the new configuration, under `loop:`;
+- runs `doctor`, then `enable`, then `service install`, then `service status`, and prints what each prints.
+
+It stops at the first of these that fails and says what is left to run. It refuses a loop name that already has a configuration, and it changes no configuration but the one `init` just wrote. **It starts the loop:** once the service is installed, Looptender wakes the agent at its next check, so have the agent and the task ready first. `service status` should show `boot start: ok` and `service health: ok`.
+
+To do the same by hand, or to answer `init`'s questions yourself:
+
+```sh
 smolvm machine exec -it --name example-machine -- as-user looptender init
 ```
 
@@ -68,7 +87,7 @@ smolvm machine exec --name example-machine -- as-user looptender init \
   --network-url https://api.anthropic.com/
 ```
 
-`init` prints the path of the configuration and the next commands. The project must be a Git repository with at least one commit. `--network-url` sets the [connectivity check](#the-connectivity-check) in a build after v0.6.0; with v0.6.0, leave it out and set the check by hand. Then start the service:
+`init` prints the path of the configuration and the next commands. `--network-url` sets the [connectivity check](#the-connectivity-check) in a build after v0.6.0; with v0.6.0, leave it out and set the check by hand. Then start the service:
 
 ```sh
 smolvm machine exec --name example-machine -- as-user sh -c '
@@ -79,15 +98,13 @@ smolvm machine exec --name example-machine -- as-user sh -c '
   looptender service status -c "$config"'
 ```
 
-`service status` should show `boot start: ok` and `service health: ok`.
-
 To give the machine a graphical desktop that an agent can use and you can watch and record, see [A desktop in a smolvm machine](smolvm-desktop.md).
 
 ## The connectivity check
 
-**Without this step the loop sends nothing.** Before a wake, Looptender checks that the network is up by asking `https://api.github.com/zen`. A machine with an allow list cannot reach it, so the loop waits at "network down; waiting for connectivity". `doctor` names this as a `network.check` warning.
+**Without a check the machine can reach, the loop sends nothing.** `set-up-loop` asks for it for that reason. Before a wake, Looptender checks that the network is up by asking `https://api.github.com/zen`. A machine with an allow list cannot reach it, so the loop waits at "network down; waiting for connectivity". `doctor` names this as a `network.check` warning.
 
-Point the check at a host the machine may reach, for example your provider's. In a build after v0.6.0, `init --network-url https://api.anthropic.com/` writes it, and `init --no-network-check` turns the check off. With v0.6.0, or for a loop that exists, add this under `loop:` in the configuration, in the machine:
+Point the check at a host the machine may reach, for example your provider's. `set-up-loop` writes the setting below for you. By hand, in a build after v0.6.0, `init --network-url https://api.anthropic.com/` writes it, and `init --no-network-check` turns the check off. With v0.6.0, or for a loop that exists, add this under `loop:` in the configuration, in the machine:
 
 ```yaml
     network:
@@ -128,6 +145,19 @@ smolvm machine exec --name example-machine -- as-user sh -c '
 `lanes enable` prints its review of what a lane may write. `--yes` skips its question; leave it out and add `-it` after `exec` to be asked. Looptender refuses `lanes enable` from an agent's own session, but that check relies on the session's environment, and in one machine as one user nothing else stands between the agent and the command: see [what the agent can reach](#what-the-agent-can-reach).
 
 A machine stop ends a lane's turn with the machine. The lane is then recorded as an error, the coordinator is told once, and the lane is not started again.
+
+## Sessionpipe in the machine
+
+A loop in the machine can [observe a session through sessionpipe](sessionpipe.md#observed-sessions-in) as it does on a computer. sessionpipe needs Node 20 or later, which Debian 12 does not package: install Node your own way, and add its download host and `registry.npmjs.org` to the machine's allow list while you install. Then, as the user:
+
+```sh
+smolvm machine exec --name example-machine -- as-user sh -c '
+  mkdir -p ~/sessionpipe-program && cd ~/sessionpipe-program
+  npm install --ignore-scripts --no-audit --no-fund sessionpipe@0.22.1
+  node_modules/.bin/sessionpipe install --claude-code --no-status-line'
+```
+
+`--ignore-scripts` keeps npm from running any package's install script. The test installed the same version from this repository's lockfile with `npm ci --ignore-scripts`; the `npm install` line above was not run. Put `sessionpipe` on the user's `PATH` (a link in `/usr/local/bin`, as root), then follow [Try it in five minutes](sessionpipe.md#try-it-in-five-minutes) through `as-user`: `looptender init --agent sessionpipe --session …`, the `sessionpipe sink add` line it prints, `doctor`, and `service install` in place of `start --foreground`. The loop checks every five minutes unless `init` is given `--interval`, which v0.6.0 ignores for such a loop; `looptender tick` runs a check at once. Nothing here was run with a real agent: see [what was tested](#sessionpipe).
 
 ## Studio from your computer
 
@@ -261,6 +291,23 @@ In the same third machine, with the same build. The stand-in played the coordina
 
 The scripts also have tests with a stand-in for smolvm, which run with the project's other tests. The test of `machine-init` runs on Linux only.
 
+### Sessionpipe
+
+One run on December 30, 2026, in one machine (`debian:12`, 2 CPUs, 2048 MB, Linux arm64) with smolvm 1.46.4, Node 22.12.0 from nodejs.org with its checksum checked, sessionpipe 0.22.1 installed from this repository's [lockfile](../internal/testsessionpipe/program/package-lock.json) with `npm ci --ignore-scripts`, and a development build of Looptender. No agent ran: a script read the hook commands sessionpipe had written to the user's Claude Code settings and ran each with a fictional payload for one fictional session, as Claude Code would.
+
+| Tried | Result |
+| --- | --- |
+| The [real-program tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home), built for Linux arm64 and run in the machine against that program | `TestRealProgramTierZeroFileReadsAsEachState`, `TestRealProgramRefusesAWakeWithNoService` and `TestDoctorReadsTheRealSessionpipeProgram` passed. The fourth test reads this repository's lockfile, which is not in the machine |
+| `sessionpipe install --claude-code` as the machine's user | Hooks written to the user's settings; `doctor` reported the hooks as current |
+| `init --agent sessionpipe`, the printed `sink add` line, `doctor` | Command, version 0.22.1, hooks, sink and pool `ok`; the events file a warning until the first event |
+| `doctor` after the first event | sessionpipe had created the events file readable by other users, inside the setup folder only the user can open. `doctor` warned about the file and named it as the step needing attention. Fixed: it now reports `ok` when the file's folder is open to its owner only, and it did in the machine with the new build |
+| `enable`, `service install`, then one hook event and one check at a time | Between turns, working, waiting on a person, between turns, working, "its last turn ended in error", then the ended session held the loop for a person as gone. Nothing was sent |
+| `resume` after a new session start | Between turns again |
+| The state folder searched for the fictional prompt, model and folder words | None kept |
+| `machine stop` and `start`, then a prompt event and a check | Service back by itself; the loop read "working" |
+
+Two other things the run showed are fixed since: `init --agent sessionpipe` accepted `--interval 15s` and wrote no interval, without saying so; and `doctor` warned about the connectivity check and about having a single route, though this loop sends nothing. With the fix, in another machine on the same day, `--interval 15s` was written and kept by the service, and `doctor` gave neither warning.
+
 ### Reports, schedules and Cortex
 
 A fourth run the same day, in one machine prepared the same way, with a build of `main` (`65a8292ff`). Nothing left the machine but the connectivity check and Debian packages: the report receiver was a small listener on `localhost` in the machine, and the scheduled sessions ran the stand-in. The cut that was noticed used a build in which each connectivity check opens its own connection, as `main` has done since; with the build of `65a8292ff` the same cut was not noticed and wakes carried on.
@@ -281,6 +328,27 @@ A fourth run the same day, in one machine prepared the same way, with a build of
 
 A fifth machine the same day: `ubuntu:24.04` (Ubuntu 24.04.5, arm64), with `ports.ubuntu.com` on the allow list for its packages and as the connectivity check's host, and `prepare.sh` given the user name `example-user`. The image already has a user `ubuntu`, so `example-user` got the next user number. `prepare.sh`, `init`, `doctor`, `enable` and `service install` worked as on Debian, the stand-in's first turn ran, and after `machine stop` and `start` the service was back by itself with nothing sent twice.
 
+### Setting up, timed
+
+Three more runs on December 30, 2026, each from no machine, on the same Mac with smolvm 1.46.4 and the v0.6.0 `linux_arm64` archive. Each time is how long one command ran. Typing, downloading the archive and installing a real agent are not in them: the stand-in agent and an empty Git project went in with two commands that took a tenth of a second.
+
+| Command | By hand, as this guide had it | With `set-up-loop`, image not downloaded yet | With `set-up-loop`, image downloaded |
+| --- | --- | --- | --- |
+| `machine create` | 0.2 s | 0.1 s | 0.0 s |
+| `machine start` | 2.6 s | 21.8 s | 1.5 s |
+| `prepare.sh` | 37.2 s | 22.9 s | 22.7 s |
+| `init` | 0.1 s | | |
+| The connectivity check, edited into the configuration | 0.0 s | | |
+| `doctor`, `enable`, `service install`, `service status` | 0.5 s | | |
+| `set-up-loop` | | 0.8 s | 0.5 s |
+| **Commands typed**, without the agent and the project | **6** | **4** | **4** |
+| **No machine to a running service** | 40.7 s | 45.7 s | 24.8 s |
+| **The stand-in's first turn finished** | 46.8 s | 51.8 s | 30.9 s |
+
+The image was already downloaded in the first run. The first turn started within a second of the service being installed, and the stand-in takes five seconds to finish one. `prepare.sh` varied from 19 to 37 seconds across all the runs, with the package download.
+
+`set-up-loop` was also tried against what it should refuse, in the machine: a loop name that has a configuration, a run as root, an `http://` address, and an `init` that fails (a project that is not there, and a second loop for a project that has one). Each stopped with the reason and enabled nothing. With `off`, the configuration had `check: "off"` and `doctor` reported the check as off.
+
 ### Not tested
 
 - A real agent, a key or a subscription, and `--credential` with a turn Looptender starts in the machine.
@@ -292,3 +360,5 @@ A fifth machine the same day: `ubuntu:24.04` (Ubuntu 24.04.5, arm64), with `port
 - Two users in one machine, an Ubuntu release other than 24.04, an Intel computer, and Linux and Windows computers as the host.
 - A long run, a computer that sleeps, a branch, a checkpoint or a packed machine.
 - The interactive `init`, and the page Studio shows once the address is open.
+- With sessionpipe: a real agent's session, a harness other than Claude Code, a delivered wake, sessionpipe's background service, and the hooks run by Claude Code itself.
+- `set-up-loop` with `default`, with an agent other than `claude`, and with a build newer than v0.6.0.

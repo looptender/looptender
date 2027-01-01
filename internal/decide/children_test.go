@@ -22,6 +22,15 @@ func TestChildrenDoNotOverrideControlsOrPermitWakes(t *testing.T) {
 			i.Failover = Failover{Eligible: true, Available: true}
 		}, Handoff, "error: rate_limit"},
 		{"switch_back", func(i *Input) { i.SwitchBackReady = true }, None, "child work running"},
+		{"switch_back_in_its_conversation", func(i *Input) { i.SwitchBackReady, i.ReturnKeepsLanes = true, true }, SwitchBack, "a more preferred route may be available"},
+		{"switch_back_when_none_is_due", func(i *Input) { i.ReturnKeepsLanes = true }, None, "child work running"},
+		{"switch_back_mid_turn", func(i *Input) { i.Obs.State, i.SwitchBackReady, i.ReturnKeepsLanes = Active, true, true }, None, "child work running"},
+		{"switch_back_with_a_message_queued", func(i *Input) { i.Obs.Queued, i.SwitchBackReady, i.ReturnKeepsLanes = 1, true, true }, None, "child work running"},
+		{"switch_back_with_background_work", func(i *Input) { i.Obs.Background, i.SwitchBackReady, i.ReturnKeepsLanes = 1, true, true }, None, "child work running"},
+		{"switch_back_with_a_lane_unread", func(i *Input) { i.Obs.ChildrenUnverified, i.SwitchBackReady, i.ReturnKeepsLanes = true, true, true }, None, "child work running"},
+		{"switch_back_at_a_limit_while_idle", func(i *Input) { i.Obs.IdleUsageLimit, i.SwitchBackReady, i.ReturnKeepsLanes = true, true, true }, None, "child work running"},
+		{"switch_back_outside_the_window", func(i *Input) { i.InWindow, i.SwitchBackReady, i.ReturnKeepsLanes = false, true, true }, None, "outside window"},
+		{"switch_back_paused", func(i *Input) { i.Control.Paused, i.SwitchBackReady, i.ReturnKeepsLanes = true, true, true }, None, "paused"},
 		{"unknown_children", func(i *Input) { i.Obs.ActiveChildren = 0; i.Obs.ChildrenUnverified = true }, None, "child status unverified"},
 		{"stop_active", func(i *Input) { i.Control.Stop = true; i.Obs.State = Active }, Stop, "stop requested"},
 		{"stop_unverified", func(i *Input) {

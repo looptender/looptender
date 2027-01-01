@@ -30,6 +30,12 @@ type Lock struct {
 func Acquire(stateDir string) (*Lock, error) { return AcquireNamed(stateDir, Tick) }
 
 func AcquireNamed(stateDir, name string) (*Lock, error) {
+	if name == Control {
+		if err := os.MkdirAll(stateDir, 0o700); err != nil {
+			return nil, err
+		}
+		return acquireControlIn(stateDir)
+	}
 	l, err := acquireNamed(stateDir, name, lockFile)
 	if err == nil && name == Daemon {
 		l.initializeDiagnostic(stateDir)
@@ -41,11 +47,29 @@ func AcquireNamedShared(stateDir, name string) (*Lock, error) {
 	return acquireNamed(stateDir, name, lockFileShared)
 }
 
+func openLock(path string, flag int, perm os.FileMode) (*os.File, error) {
+	f, err := snapshot.OpenRegularFile(path, flag, perm)
+	if errors.Is(err, snapshot.ErrNotRegular) {
+		return nil, NotAFile(path)
+	}
+	return f, err
+}
+
+func NotAFile(path string) error { return notAFile{path} }
+
+type notAFile struct{ path string }
+
+func (e notAFile) Error() string {
+	return e.path + ": this lock file is not a regular file; remove it and run this again: looptender makes a new one"
+}
+
+func (notAFile) Unwrap() error { return snapshot.ErrNotRegular }
+
 func acquireNamed(stateDir, name string, try func(*os.File) error) (*Lock, error) {
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(filepath.Join(stateDir, name+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := openLock(filepath.Join(stateDir, name+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +108,7 @@ func Held(dir, name string) (bool, error) {
 }
 
 func HeldFile(path string) (bool, error) {
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	f, err := openLock(path, os.O_RDWR, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
@@ -102,7 +126,7 @@ func HeldFile(path string) (bool, error) {
 }
 
 func HoldFile(path string) (*Lock, error) {
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	f, err := openLock(path, os.O_RDWR, 0)
 	if err != nil {
 		return nil, err
 	}

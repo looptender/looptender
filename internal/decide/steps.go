@@ -71,12 +71,19 @@ type StepWait struct {
 	LastAt time.Time `json:"lastAt,omitzero"`
 }
 
-func (w StepWait) TryDue(p ReturnPolicy, resetsAt, now time.Time) bool {
-	last := w.Since
-	if w.LastAt.After(last) {
-		last = w.LastAt
+func (w StepWait) last() time.Time {
+	if w.LastAt.After(w.Since) {
+		return w.LastAt
 	}
-	return StepRecheckDue(p, StepChecks{LastAt: last, ResetsAt: resetsAt, Failed: w.Tries + 1}, now)
+	return w.Since
+}
+
+func (w StepWait) NextTry(p ReturnPolicy) time.Time {
+	return w.last().Add(ReturnBackoff(p, w.Tries+1))
+}
+
+func (w StepWait) TryDue(p ReturnPolicy, resetsAt, now time.Time) bool {
+	return StepRecheckDue(p, StepChecks{LastAt: w.last(), ResetsAt: resetsAt, Failed: w.Tries + 1}, now)
 }
 
 func LimitWaitOver(o Observation) bool {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 const timingUsage = "usage: looptender timing preview [-c looptender.yaml] [--since 168h] [--json]\n" +
@@ -453,7 +454,7 @@ func (r *timingReserveReview) apply(who config.TimingChanger, thread string, now
 	if code, err := fallbackAddAllowed(cfg); err != nil {
 		return out, false, &timingRefusal{code, fmt.Sprintf("timing set: %v; nothing written", err)}
 	}
-	if now, err := os.ReadFile(cfg.Path()); err != nil || string(now) != string(r.planned) {
+	if now, err := snapshot.ReadRegular(cfg.Path(), config.MaxFileBytes); err != nil || string(now) != string(r.planned) {
 		return out, false, &timingRefusal{exitSkipped, "timing set: the configuration changed since it was read; nothing written. Run the command again"}
 	}
 	if err := fallbackAddReplace(cfg.Path(), r.edited); err != nil {
@@ -515,7 +516,7 @@ func timingSetReserve(e env, cfgPath, loopName, reserve string, dryRun, asJSON b
 var errTimingReserveChanged = errors.New("the configuration changed since it was read")
 
 func timingReservePlan(cfg *config.Config, v float64) (raw, edited []byte, err error) {
-	raw, err = os.ReadFile(cfg.Path())
+	raw, err = snapshot.ReadRegular(cfg.Path(), config.MaxFileBytes)
 	if err != nil {
 		return nil, nil, errors.New("the configuration file cannot be read")
 	}

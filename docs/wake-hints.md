@@ -62,10 +62,10 @@ Rate-limit trigger timestamps are pruned to a rolling 1-hour window. Once a trig
 
 ## Headless turn-exit hints (E2)
 
-When Looptender's detached turn wrapper finishes a headless Claude Code or Codex turn inside a loop state directory (`<stateDir>/targets/<target>` with an existing `state.json` or `control.json`), it records a best-effort, payload-free wake hint immediately **after** the turn's `exit` file is durably published and the turn lock is released:
+When Looptender's detached turn wrapper finishes a headless Claude Code or Codex turn, or a turn over ACP (Antigravity, Grok Build and any other ACP agent; from v0.7.0), inside a loop state directory (`<stateDir>/targets/<target>` with an existing `state.json` or `control.json`), it records a best-effort, payload-free wake hint immediately **after** the turn's `exit` file is durably published and the turn lock is released:
 
 - `source` is `headless_exit`.
-- `eventId` is `"headless-exit:"` followed by an opaque SHA-256 turn digest derived only from the turn's stop key and start timestamp (no prompt, transcript, stdout, stderr, or filesystem path).
+- `eventId` is `"headless-exit:"` followed by an opaque SHA-256 turn digest derived only from the turn's stop key and start timestamp, or for ACP from the turn's random identifier (no prompt, transcript, stdout, stderr, or filesystem path).
 - Any error writing `wake-hint.json` is ignored so the wrapper's exit code, `exit` file, and turn outcome are never altered.
 - If the runner directory is not inside a loop state directory, no wake hint is written.
 
@@ -86,6 +86,7 @@ During its inter-tick wait loop, the daemon checks for a pending wake hint via `
 - If `wake-hint.json` does not exist, the check returns immediately without acquiring a lock or writing any file.
 - Stop, pause, disable, complete, await-user, and superseded controls always win: a pending wake hint never wakes a held or inactive loop early.
 - When the loop is active and both the minimum interval (`15s` default) and hourly cap (`60/hour` default) allow a trigger, the pending hint is atomically consumed (`pending: false`, `coalescedCount: 0`, trigger timestamp recorded) and the daemon breaks its wait early to run a normal check.
+- From v0.7.0, five short turns in a row that changed nothing Looptender can see turn early checks off: the hint stays `pending: true` and the daemon checks at its ordinary interval until a longer turn or a change ([when early checks stop](operations.md#when-early-checks-stop)).
 - When still inside cooldown or at the hourly cap, the hint stays `pending: true` and the daemon continues waiting without tight-looping.
 - If `wake-hint.json` is corrupt or unreadable, the daemon logs a warning once per wait and falls back to its normal scheduled interval.
 

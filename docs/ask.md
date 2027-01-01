@@ -33,8 +33,8 @@ A question runs one headless turn of the provider's own CLI on the chosen
 account.
 
 Ask finds that CLI the way usage reads do: the account's selected program,
-or the Claude Code launcher (`~/.local/bin/claude`) when the selected version
-was removed by an update. When neither can be used, it looks for the program
+or, when the selected version was removed by an update, the one its Claude Code
+launcher or standalone Codex now uses. When neither can be used, it looks for the program
 on Studio's `PATH`, then in `~/.local/bin`, `~/.claude/local`,
 `/opt/homebrew/bin` and `/usr/local/bin`; the menu app and a panel started
 from it run with only the system folders on `PATH`. A program is used only

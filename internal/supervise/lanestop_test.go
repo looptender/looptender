@@ -39,6 +39,7 @@ type laneTree struct {
 	dequeued    []string
 	cancels     []string
 	onCall      func()
+	listPart    bool
 }
 
 func newLaneTree(f *fakeAdapter) *laneTree {
@@ -66,6 +67,9 @@ func (l *laneTree) LaneChildren(_ context.Context, parent string, max int) ([]ad
 	}
 	if l.listFails[parent] > 0 {
 		l.listFails[parent]--
+		if l.listPart {
+			return append([]adapter.LaneInfo(nil), l.kids[parent][:1]...), 0, &adapter.LaneStopError{Class: "timeout", Err: fmt.Errorf("bb thread list: stopped at its time limit")}
+		}
 		return nil, 0, &adapter.LaneStopError{Class: "timeout", Err: fmt.Errorf("bb thread list: stopped at its time limit")}
 	}
 	all := l.kids[parent]
@@ -552,5 +556,21 @@ func TestLanesAskedForAfterAPlainStop(t *testing.T) {
 	r := w.stopReports()
 	if len(r) != 2 || !strings.Contains(r[1].Text, "primary was stopped by an earlier check for this stop; lanes: 3 stopped") {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestAPartOfAListingIsStoppedAtOnceAndTheRestIsTriedAgain(t *testing.T) {
+	w := newLaneStopWorld(t)
+	w.tree.add(laneRoot, "thr_lane_new", "active", 0)
+	w.tree.add(laneRoot, "thr_lane_old", "active", 0)
+	w.tree.listFails[laneRoot], w.tree.listPart = 1, true
+	w.askStop(t, true, t0)
+	res := w.tick(t, t0.Add(time.Minute))
+	if got := strings.Join(w.tree.laneStops, ","); got != "thr_lane_new" || res.LaneStop.Outcome != "incomplete" || len(w.stopReports()) != 0 {
+		t.Fatalf("stopped %s, %+v", got, res.LaneStop)
+	}
+	res = w.tick(t, t0.Add(2*time.Minute))
+	if got := strings.Join(w.tree.laneStops, ","); got != "thr_lane_new,thr_lane_old" || res.LaneStop.Outcome != "done" || res.LaneStop.Stopped != 2 || len(w.stopReports()) != 1 {
+		t.Fatalf("stopped %s, %+v", got, res.LaneStop)
 	}
 }

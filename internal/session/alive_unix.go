@@ -5,6 +5,8 @@ package session
 import (
 	"os"
 	"syscall"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 func alive(pid int) bool {
@@ -18,7 +20,7 @@ func ownedByMe(info os.FileInfo) bool {
 }
 
 func heldByOther(path string) bool {
-	f, err := os.Open(path)
+	f, err := snapshot.Open(path)
 	if err != nil {
 		return false
 	}

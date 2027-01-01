@@ -119,6 +119,9 @@ func moveConfig(cfg *config.Config, to, registryDir string) (configMoveOut, erro
 	record.addFolders(&writable)
 	writable.commons = nil
 	out.Changed = changed
+	if err := record.linkedElsewhere(cfg.Path()); err != nil {
+		return out, err
+	}
 	if p := writable.problem("the new folder", dir); p != "" {
 		return out, errors.New(p + ", so nothing would change; choose a folder the agent does not write")
 	}
@@ -158,9 +161,14 @@ func moveConfig(cfg *config.Config, to, registryDir string) (configMoveOut, erro
 		undo()
 		return out, err
 	}
+	if err := record.noteMove(cfg.Path(), out.Config); err != nil {
+		undo()
+		return out, err
+	}
 	rebased, err := rebaseMovedConfig(registryDir, cfg.Path(), out.Config)
 	if errors.Is(err, lock.ErrHeld) {
 		undo()
+		_ = record.noteMove(cfg.Path(), "")
 		return out, errors.New("the loop registry is in use; try again in a moment")
 	}
 	if err != nil {
@@ -245,7 +253,7 @@ func planConfigCopies(cfg *config.Config, dir string, writable serviceFolders) (
 		if c.data != nil {
 			continue
 		}
-		raw, err := os.ReadFile(c.from)
+		raw, err := snapshot.ReadRegular(c.from, config.MaxFileBytes)
 		if err == nil {
 			switch c.from {
 			case path:
@@ -277,7 +285,7 @@ func movePrompt(file, newConfig string) (movedPrompt, error) {
 		return movedPrompt{}, fmt.Errorf("the prompt file cannot be used (%s)", config.PromptFileProblem(err))
 	}
 	m := movedPrompt{text: raw, byHand: string(raw)}
-	if b, err := os.ReadFile(prompt.PolicyRecordPath(file)); err == nil {
+	if b, err := snapshot.ReadRegular(prompt.PolicyRecordPath(file), config.MaxFileBytes); err == nil {
 		m.record = b
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return movedPrompt{}, err

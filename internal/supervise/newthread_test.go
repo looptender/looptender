@@ -47,6 +47,59 @@ type fakeThreads struct {
 	ignoredMoves  map[string]bool
 	failMoves     map[string]bool
 	onMove        func(child string)
+	onQuiet       func(child string)
+	quietErr      error
+	onNotices     func(child string)
+	noticesErr    error
+	noticeCalls   []string
+}
+
+func (f *fakeThreads) child(id string) *bb.ListedChild {
+	for p := range f.children {
+		for i := range f.children[p] {
+			if f.children[p][i].ID == id {
+				return &f.children[p][i]
+			}
+		}
+	}
+	return nil
+}
+
+func (f *fakeThreads) SetParentQuietly(ctx context.Context, child, parent string) error {
+	f.noticeCalls = append(f.noticeCalls, "off "+child)
+	if f.quietErr != nil {
+		return f.quietErr
+	}
+	if err := f.SetParent(ctx, child, parent); err != nil {
+		return err
+	}
+	f.child(child).Notices = "off"
+	if f.onQuiet != nil {
+		f.onQuiet(child)
+	}
+	return nil
+}
+
+func (f *fakeThreads) SetNotices(_ context.Context, child, value string) error {
+	f.noticeCalls = append(f.noticeCalls, value+" "+child)
+	if f.onNotices != nil {
+		f.onNotices(child)
+	}
+	if f.noticesErr != nil {
+		return f.noticesErr
+	}
+	f.child(child).Notices = value
+	return nil
+}
+
+func (f *fakeThreads) ReadChild(_ context.Context, child string) (bb.ListedChild, bool, error) {
+	if f.childListErr != nil {
+		return bb.ListedChild{}, false, f.childListErr
+	}
+	if c := f.child(child); c != nil {
+		return *c, false, nil
+	}
+	return bb.ListedChild{}, true, nil
 }
 
 func (f *fakeThreads) SourceTitle(_ context.Context, source string) string {

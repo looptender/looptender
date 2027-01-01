@@ -289,7 +289,9 @@ Rules:
   `menu and panel closed`), the full sentence in `text`, and either the
   Accounts `action` that fixes it or, where Studio has none, `fix`: one
   sentence saying what the person does. Actions are `use_current_program`
-  (a missing Claude Code program, offered only when the installed launcher
+  (a missing Claude Code or Codex program; for Codex, offered when a
+  standalone Codex launcher is found, with no signature or version check;
+  for Claude Code, offered only when the installed launcher
   names a version the usage reader supports that carries Anthropic's code
   signature; the signature is checked once per build, keyed by the file's
   path, device, inode, size and modification and change times, and while
@@ -428,6 +430,16 @@ Rules:
     as distinct from a person's resume: `by` (`owner_thread`), `hold`
     (`transfer` or `owner_request`), `generation`, `at`, `text`, and `thread`
     only with identifiers. Omitted when it never has.
+  - `unknownError` (unreleased): the open question about an
+    [error Looptender does not know](operations.md#an-error-looptender-does-not-know),
+    only while the loop waits for a person. `question` (its id), `raisedAt`,
+    `routeText` and `usageText` (words for a person), `looksLikeALimit` and
+    `answers` (`as_limit`, `try_again`, `leave_held`), with optional
+    `httpStatus`, `exitCode`, `usageNotRead`,
+    `usedPercent` and `resetsAt`, all from structured fields. `route`,
+    `usageWindow`, `category` and `code` are sent only with identifiers.
+    `as_limit` is left out once the shown reset has passed, and always for a
+    remote session and in the cloud snapshot, which cannot give that answer.
   - `repository`: local `?identifiers=1` and local embedded Studio only
     (`path`, optional `paths` when multiple repositories are tracked, and
     optional GitHub `url` when `pr_backlog.repo` is configured as a valid
@@ -689,8 +701,31 @@ warnings of a route change, a held occurrence when enabling a schedule, a way
 to open a session that nobody has tried, "Account identity is not verified"
 when reviewing an account selection, and route-reference or incomplete-registry
 warnings when removing an account from the catalog. `Result` has `outcome` (`done`, `refused`, `review_again`,
-`succeeded`, `failed`, `unavailable`, `uncertain`), `text`, and `retry` when a
-fresh review may succeed.
+`succeeded`, `failed`, `unavailable`, `uncertain`), `text`, `retry` when a
+fresh review may succeed, and `code` for the refusals this document names.
+
+**Treat an error as a limit (unreleased).** While a loop's `unknownError.answers`
+has `as_limit`, `prepare` also takes
+`{"action": "resume", "asLimit": "<unknownError.question>"}`. The first line of
+the review says what the next check does when that is known: it steps down to a
+named model, moves to a named route (with its account, and "billed per use" for
+a metered one), or waits for a reset, sent as a time part. Otherwise one line
+names these and the fourth outcome: it tries again on the same route. The same
+line starts with the stop or pause the answer also ends, and says when
+supervision is off and nothing happens until it is enabled. The next lines say that
+the error counts as a limit once, that the counts of re-prompts and nudges start
+over, and that no new BB thread is created; the general lines about resuming are
+left out here. The loop's `reason` is one sentence while `unknownError` is sent,
+which has the usage. `confirm` takes `{"action":
+"resume"}` as usual; the question stays with the form, and `asLimit` there is
+refused with `400`. If the question was closed or replaced, at `prepare` or
+`confirm`, `result.outcome` is `refused` and `result.code` is
+`question_changed`; if it does not offer this answer, `as_limit_not_offered`;
+if the reset it showed has passed, `window_reset`; if the answer could not be
+saved, `as_limit_unsaved`. Nothing is changed in any of these cases. While this
+question is open, the review of a plain `resume` is titled and confirmed as
+"Try again". It follows the rules for `resume` below, and
+a remote session cannot send it (`400`).
 
 Stop and pause reviews from `api/v2` have exactly two `lines`, so that they are
 in view on a short phone screen: what a stop does to a running turn and that
@@ -717,13 +752,28 @@ loops on confirming as well as BB loops.
 
 The earlier panel (`api/v1`), the menu and the CLI keep their own wording.
 
+A stop or pause that a loop's own controls cannot take is
+[saved outside them](configuration.md#holds-saved-outside-the-controls), for one
+loop and for `all`: when a check holds the controls, when they or the
+configuration cannot be read, or when looptender does not know the loop's state
+folder. The review says so and why. For one loop `result.outcome` is `done`; for `all` it
+is `partial` when a running turn may go on, because the state folder is not known
+or the configuration cannot be used. Such a loop
+has `pause` and `stop` in `can` until that hold is saved, and its `reason` then
+says which one is. A page needs no change for this: it shows `lines`, `details`,
+`can` and `reason` as sent.
+
+A loop held by a saved hold that cannot be read has `state` `waiting_for_you`
+and `phrase` `Held`, and no `resume` in `can`. Its `reason` names the file and
+the command that ends this; without identifiers it gives the file's name and says
+to run `looptender status`.
+
 A review of `all` says first, in the same two lines, how many loops are left
-out and why: "mid-check" when looptender was checking the loop, "unreadable"
-when its control record could not be read, "with no readable configuration",
-and "under local control" when a local control record holds it, which only its
-own coordinator changes. They are named first in `details` and again in
-`result.lines`, `result.text` repeats the count, and `result.outcome` is then
-`partial`, never `done`. Loops already held or archived are not counted as left
+out: those "under local control", which only their own coordinator changes. They
+are named first in `details` and again in `result.lines`, `result.text` repeats
+the count, and `result.outcome` is then `partial`, never `done`. Loops whose
+hold is saved outside their controls are named next in `details`, however many
+there are. Loops already held or archived are not counted as left
 out. An observed loop is described as no longer checked, never as stopped.
 Queued lane messages that BB may still run are in the second line, and the
 first says when no supervisor is answering, because the next check may then not
@@ -779,7 +829,20 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   which is `routes.yaml` as written, never a projection: `rank`, `account`
   (the bound account's handle, absent when the route names none),
   `provider`, `providerName`, `model`, `effort`, `enter` and `off`, and no
-  route ids. `accounts.defaultRoutesDiffer` is `true` when the link is on
+  route ids. `accounts.holds` lists what a refusal holds on this device until
+  a person clears it, and is absent when nothing is held: `scope` (`provider`
+  or `account`), `provider`, `providerName`, `account` (the refused account's
+  handle, never its catalog id; absent when the route stated none),
+  `accountLabel` (`an account no longer listed` once it has left the catalog), `since`, `signal` (the structured code and
+  HTTP status), `severalRefused`, `setBy` (`signal` or `person`, account holds
+  only), `loops` (active loops whose current route is held; archived and
+  inactive loops are left out), `can` (`clear`, `narrow`) and `narrowBlocked`
+  (why narrowing is not offered). `accounts.holdsUnread` is `true` when a hold
+  record could not be read; loops hold then, and `holds` may be incomplete. While
+  account switching is off, a held account is never named as the next account;
+  while it is on, next is the router's own answer, which these holds do not
+  change.
+  `accounts.defaultRoutesDiffer` is `true` when the link is on
   and the linked account order would give a different order. That happens
   after `looptender accounts order` (which saves only the account order),
   after `routes move`, or when the link was turned on without the order being
@@ -992,7 +1055,12 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     not fix `program_missing`: when the selected program is gone, `prepare` is
     refused; use `use_current_program`.
   - `{"action": "use_current_program", "account": "<handle>"}` — strictly
-    local person-only, Claude Code only. `prepare` finds the Claude Code
+    local person-only, Claude Code and Codex only. For Codex, `prepare` finds
+    the standalone launcher (a `codex` link on this Studio's `PATH`, or
+    `~/.local/bin/codex`, that goes through `current` in
+    `.codex/packages/standalone`) and checks no signature or minimum
+    version, and the preview shows where the program and launcher are; the
+    rest is the same. For Claude Code, it finds the
     launcher (a `claude` link on this Studio's `PATH`, or
     `~/.local/bin/claude`) and offers it only when the build it names is one
     the usage reader would run: a supported version carrying Anthropic's code
@@ -1000,14 +1068,29 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     names a versioned file in the standard layout follows the launcher on its
     own and is not `program_missing`, so this is for a program outside that
     layout.
-    The preview is path-free: the old program's version, whether it is still
-    installed, and the launcher's current version. `confirm`
+    `confirm` uses the program the review named, or asks for a new review.
+    For Claude Code the preview is path-free: the old program's version,
+    whether it is still installed, and the launcher's current version. `confirm`
     (`{"action": "use_current_program"}`) makes the same change as
     `looptender accounts update --cli` with the launcher, pinned to the
     reviewed revision: provider, label, mode, account directory and working
     directory stay, the selection is rebound to this Studio's environment,
     and the sign-in check then runs once. No login, credential read or model
     request. Later Claude Code updates are followed through the launcher.
+  - `{"action": "clear_account_hold", "account": "<account>"}`,
+    `{"action": "clear_provider_restriction", "provider": "<provider>"}` and
+    `{"action": "narrow_provider_restriction", "provider": "<provider>", "account": "<account>"}`:
+    strictly local person-only (`403` otherwise). They act on an entry of
+    `accounts.holds`, with `provider` and `account` as it gives them, make the
+    same change as `looptender accounts clear-hold`,
+    `clear-restriction` and `narrow-restriction --account`, and resume no
+    loop. `prepare` changes nothing and names the loops that wait. An account
+    that is no longer in the catalog can still be cleared. `prepare` is
+    refused while either hold record cannot be read, and narrowing is refused
+    whenever `can` does not list `narrow`. `confirm` carries only the action.
+    It compares the hold with the reviewed one under the record's lock and
+    returns `review_again`, changing nothing, when the hold is gone, was
+    recorded again or names other evidence or accounts.
   - `{"action": "keep_usage_updated", "account": "<handle>"}` — strictly local
     person-only; the panel's **Poll usage…** grant for this
     selection. It also restarts updates that stopped after failed reads,

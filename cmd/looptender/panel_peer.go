@@ -24,18 +24,26 @@ func systemPanelPeerAgent(c net.Conn) bool {
 }
 
 func peerChainAgent(p peerProcess, pid, uid int) bool {
+	return peerChainMarked(p, pid, uid, false)
+}
+
+func peerChainMarked(p peerProcess, pid, uid int, passUnreadable bool) bool {
 	for range peerAncestorLimit {
 		if pid <= 1 {
 			return false
 		}
 		ppid, owner, err := p.parent(pid)
 		if err != nil {
-			return true
+			return !passUnreadable
 		}
 		if owner != uid {
 			return false
 		}
 		env, err := p.environ(pid)
+		if err != nil && passUnreadable {
+			pid = ppid
+			continue
+		}
 		if err != nil {
 			if ppid > 1 {
 				if _, parentOwner, perr := p.parent(ppid); perr == nil && parentOwner != uid {

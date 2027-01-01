@@ -36,6 +36,7 @@ const (
 
 var (
 	buildBackupLimit int64 = 64 << 20
+	buildFileLimit   int64 = 1 << 30
 	buildLockWait          = 10 * time.Second
 )
 
@@ -494,7 +495,7 @@ func (b *buildSession) undo(ctx context.Context, entry registry.Entry, now time.
 	if e != nil || u == nil {
 		return panelResult{Outcome: "refused", Text: "Private replacement record unavailable. Nothing was changed."}
 	}
-	old, e := os.ReadFile(filepath.Join(b.recordDir(entry), buildBackupsDir, u.Backup, buildBackupFile))
+	old, e := snapshot.ReadRegular(filepath.Join(b.recordDir(entry), buildBackupsDir, u.Backup, buildBackupFile), buildFileLimit)
 	sum := sha256.Sum256(old)
 	if e != nil || hex.EncodeToString(sum[:]) != u.FromSHA {
 		return panelResult{Outcome: "refused", Text: "The backup changed. Nothing was changed."}
@@ -574,7 +575,7 @@ func buildSkipState(name string) bool {
 }
 
 func buildCopyFile(src, dst string, mode os.FileMode) error {
-	b, err := snapshot.ReadFile(src)
+	b, err := snapshot.ReadRegular(src, buildFileLimit)
 	if err != nil {
 		return err
 	}

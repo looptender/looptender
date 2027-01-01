@@ -22,7 +22,7 @@ const (
 	noticeModelStep  = "model_step"
 )
 
-var noticeKinds = []string{noticeNeedsYou, noticeLimit, noticeSupervisor, noticeLane, noticeHold, noticeInstall, noticeDisk, noticeBound, noticeHost, noticeModelStep}
+var noticeKinds = []string{noticeNeedsYou, noticeLimit, noticeSupervisor, noticeLane, noticeHold, noticeInstall, noticeDisk, noticeBound, noticeHost, noticeModelStep, noticeAppFormat}
 var noticeDefaultOn = map[string]bool{noticeNeedsYou: true, noticeLimit: true, noticeSupervisor: true, noticeHost: true}
 
 const (
@@ -303,6 +303,7 @@ func reportNotices(loops []dockLoop, needs []dockNeed, now time.Time) []panelNot
 	for _, l := range loops {
 		out = append(out, noticesOf(l, n[l.Key], now)...)
 	}
+	out = append(out, appFormatNotices(loops)...)
 	sortNotices(out)
 	if len(out) > maxNotices {
 		out = out[:maxNotices]

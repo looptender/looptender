@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -356,6 +357,17 @@ func TestPanelHandoffApprovalContinueFlow(t *testing.T) {
 	succCfg, err := config.Load(succCfgPath)
 	if err != nil {
 		t.Fatalf("load created successor config: %v", err)
+	}
+	entries, err := registry.Load(regDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	succState, err := canonicalFuturePath(succCfg.Loop.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(entries.Entries, func(e registry.Entry) bool { return e.StateDir == succState }) {
+		t.Fatalf("the successor's state folder is not registered by its real path: %+v", entries.Entries)
 	}
 	succCtl, err := control.Load(succCfg.Loop.StateDir)
 	if err != nil {

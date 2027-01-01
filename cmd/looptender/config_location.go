@@ -101,6 +101,11 @@ func sandboxedFolders(cfg *config.Config) (writable, unsure serviceFolders) {
 	}
 	if f, ok, err := nativelane.Load(cfg.Loop.StateDir); err == nil && ok && f.Provider() == "codex" {
 		writable.add(nativelane.Dir(cfg.Loop.StateDir), "the loop's lane folders")
+		for _, a := range nativelane.LaneRouteAgents(cfg) {
+			if sandboxOf(a) == sandboxWrites {
+				writable.addRoute(a)
+			}
+		}
 	}
 	writable.commons, unsure.commons = nil, nil
 	return writable, unsure
@@ -299,6 +304,18 @@ func refuseServiceConfigLocation(e env, err error, installed, asJSON bool) int {
 }
 
 func doctorConfigLocation(r *doctorReport, cfg *config.Config) {
+	if f, replaced := replacedStateFolder(cfg, loadConfigRecord(cfg.Path())); replaced {
+		where := f.where()
+		r.add(stateFolderCheck, "error", strings.ToUpper(where[:1])+where[1:]+". No check runs anything until this is settled.", f.fix())
+	}
+	notes, err := savedHoldNotes(cfg.Path(), cfg)
+	if err != nil {
+		text := err.Error()
+		r.add(savedHoldCheck, "error", strings.ToUpper(text[:1])+text[1:]+".", "Look at what is there before you move or delete it.")
+	}
+	for i, note := range notes {
+		r.add(fmt.Sprintf("%s.%d", savedHoldCheck, i+1), "warning", strings.ToUpper(note[:1])+note[1:]+".", "Resume the loop if it should run.")
+	}
 	l := locateConfig(cfg)
 	if len(l.refused) > 0 {
 		if l.changed {

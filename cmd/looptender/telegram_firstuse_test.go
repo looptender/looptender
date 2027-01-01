@@ -606,3 +606,19 @@ func TestTelegramStatusSurfacesUsageLimitWaitAndOverdue(t *testing.T) {
 		t.Fatalf("expected usage limit and overdue in /status, got: %+v", msgs)
 	}
 }
+
+func TestTelegramOffersNoResumeWhenTheFileNamesAnotherConversation(t *testing.T) {
+	const tok = "123456789:EXAMPLE_FIRST_USE_TOKEN"
+	tgDir := setupPairedTelegramDir(t, tok, time.Now().UTC())
+	regDir, entry := clientFixture(t)
+	s := newTGStandin(t, tok, tgDir, regDir)
+	for thread, offered := range map[string]bool{"thr_example": true, "thr_moved": false} {
+		if err := control.Save(entry.StateDir, control.File{Enabled: true, AwaitingUser: true, BBTarget: thread}); err != nil {
+			t.Fatal(err)
+		}
+		sent := s.send(tgCommand("/status"))
+		if len(sent) == 0 || tgButton(t, sent, "Pause") == "" || (tgButton(t, sent, "Resume") != "") != offered {
+			t.Errorf("%s: %+v", thread, sent)
+		}
+	}
+}

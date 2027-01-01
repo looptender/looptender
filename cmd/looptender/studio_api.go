@@ -165,6 +165,7 @@ type studioLoop struct {
 	RouteMode      string                `json:"routeMode,omitempty"`
 	RouteCan       []string              `json:"routeCan,omitempty"`
 	AtLimit        *studioAtLimit        `json:"atLimit,omitempty"`
+	UnknownError   *studioUnknownError   `json:"unknownError,omitempty"`
 	MoveTo         []studioMoveTarget    `json:"moveTo,omitempty"`
 	MoveToProvider bool                  `json:"moveToProvider,omitempty"`
 	PersonMoves    *studioPersonMoves    `json:"personMoves,omitempty"`
@@ -236,6 +237,7 @@ type studioAccount struct {
 	Windows             []studioWindow       `json:"windows"`
 	Login               *accounts.LoginView  `json:"login,omitempty"`
 	SignInCheck         *studioSignInCheck   `json:"signInCheck,omitempty"`
+	held                bool
 }
 
 type studioSwitching struct {
@@ -276,6 +278,8 @@ type studioAccounts struct {
 	DefaultRoutesDiffer bool                 `json:"defaultRoutesDiffer,omitempty"`
 	Switching           *studioSwitching     `json:"switching,omitempty"`
 	Providers           []studioProviderUse  `json:"providers,omitempty"`
+	Holds               []studioAccountHold  `json:"holds,omitempty"`
+	HoldsUnread         bool                 `json:"holdsUnread,omitempty"`
 	Items               []studioAccount      `json:"items"`
 	Omitted             int                  `json:"omitted,omitempty"`
 }
@@ -545,9 +549,11 @@ func studioNeedNote(need *studioNeed, n dockNeed, identifiers bool) {
 func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out := studioSnapshot{SchemaVersion: studioSchemaVersion, ReadAt: r.ReadAt, Complete: r.Complete, Build: build,
 		NeedsYou: []studioNeed{}, Loops: []studioLoop{}, LaneDisk: r.LaneDisk}
-	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth, r.accountUpdating, r.claudeLauncher, r.ReadAt, r.accountLogins, r.accountSignInChecks)
+	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth, r.accountUpdating, r.accountLaunchers, r.ReadAt, r.accountLogins, r.accountSignInChecks)
 	out.Accounts.ConnectProviders = panelConnectProvidersFor(runtime.GOOS, runtime.GOARCH)
 	out.Accounts.Switching = r.routerSwitching
+	out.Accounts.Holds, out.Accounts.HoldsUnread = r.accountHolds, r.accountHoldsUnread
+	studioMarkHeld(&out.Accounts)
 	studioPlaceAccounts(&out.Accounts, r.AccountUse, studioLoopsRead{unknown: r.accountUnknown, all: r.accountLoopsRead}, r.routerSwitching, r.ReadAt)
 	accountOf := map[string]string{}
 	basisOf := map[string]string{}
@@ -607,6 +613,12 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 		}
 		if !row.Archived && !row.Inactive {
 			row.AtLimit = studioAtLimitOf(l.atLimit, r.routerSwitching, r.Identifiers)
+		}
+		if row.NeedsYou {
+			row.UnknownError = l.unknownError.shown(r.Identifiers)
+			if w := l.Waiting; row.UnknownError != nil && w != nil && strings.HasPrefix(w.Reason, unknownErrorReason) {
+				row.Reason = unknownErrorReason
+			}
 		}
 		row.setMove(l.move, r.Identifiers)
 		if u := l.UsageBurn; u != nil {
@@ -698,7 +710,7 @@ func studioLoopRouteCan(l dockLoop) []string {
 	return nil
 }
 
-func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRouteOrder bool, reserves map[string]int, canReauth map[string]bool, updating map[string]dockAccountUpdating, launcher dockClaudeLauncher, now time.Time, logins map[string]*accounts.LoginView, checks map[string]*studioSignInCheck) studioAccounts {
+func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRouteOrder bool, reserves map[string]int, canReauth map[string]bool, updating map[string]dockAccountUpdating, launchers map[string]dockLauncher, now time.Time, logins map[string]*accounts.LoginView, checks map[string]*studioSignInCheck) studioAccounts {
 	out := studioAccounts{State: "unavailable", DefaultRouteOrder: defaultRouteOrder, Items: []studioAccount{}}
 	if uses == nil {
 		return out
@@ -749,7 +761,7 @@ func studioAccountsOf(uses []accountuse.AccountUse, order []string, defaultRoute
 			row.Warning = a.Warning.Text
 		}
 		row.Windows = studioWindowsOf(a.Windows, a.QuotaState == "reported")
-		row.Updates = studioAccountUpdatesFor(a, updating, canReauth, launcher)
+		row.Updates = studioAccountUpdatesFor(a, updating, canReauth, launchers)
 		row.Stale = studioReadingStale(a.ReadAt, row.Updates, now)
 		row.Login = logins[a.Handle]
 		row.SignInCheck = checks[a.Handle]
@@ -852,6 +864,8 @@ func studioWindowsOf(windows []accountuse.WindowUse, reported bool) []studioWind
 	return out
 }
 
+type studioSnapshotKind struct{ identifiers, remote bool }
+
 type studioSnapshotCached struct {
 	at   time.Time
 	body []byte
@@ -877,12 +891,12 @@ type studioAPI struct {
 	touch           func()
 
 	mu      sync.Mutex
-	cache   map[bool]studioSnapshotCached
+	cache   map[studioSnapshotKind]studioSnapshotCached
 	streams int
 }
 
 func newStudioAPI(reader *dockReader, refresh time.Duration, dir string) (*studioAPI, error) {
-	s := &studioAPI{reader: reader, refresh: refresh, dir: dir, skills: newStudioSkillSource(reader), schedules: newStudioScheduleSource(), cache: map[bool]studioSnapshotCached{}}
+	s := &studioAPI{reader: reader, refresh: refresh, dir: dir, skills: newStudioSkillSource(reader), schedules: newStudioScheduleSource(), cache: map[studioSnapshotKind]studioSnapshotCached{}}
 	if dir != "" {
 		root, err := os.OpenRoot(dir)
 		if err != nil {
@@ -904,21 +918,26 @@ func (s *studioAPI) forget() {
 		return
 	}
 	s.mu.Lock()
-	s.cache = map[bool]studioSnapshotCached{}
+	s.cache = map[studioSnapshotKind]studioSnapshotCached{}
 	s.mu.Unlock()
 }
 
 func (s *studioAPI) snapshot(ctx context.Context) ([]byte, error) {
-	return s.snapshotFor(ctx, false)
+	return s.snapshotOf(ctx, studioSnapshotKind{remote: true})
 }
 
 func (s *studioAPI) snapshotFor(ctx context.Context, identifiers bool) ([]byte, error) {
+	return s.snapshotOf(ctx, studioSnapshotKind{identifiers: identifiers})
+}
+
+func (s *studioAPI) snapshotOf(ctx context.Context, kind studioSnapshotKind) ([]byte, error) {
+	identifiers := kind.identifiers
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.cache == nil {
-		s.cache = map[bool]studioSnapshotCached{}
+		s.cache = map[studioSnapshotKind]studioSnapshotCached{}
 	}
-	if c, ok := s.cache[identifiers]; ok && c.body != nil && time.Since(c.at) < studioCacheFor {
+	if c, ok := s.cache[kind]; ok && c.body != nil && time.Since(c.at) < studioCacheFor {
 		return c.body, nil
 	}
 	rctx, cancel := context.WithTimeout(ctx, dockReadTimeout)
@@ -929,6 +948,9 @@ func (s *studioAPI) snapshotFor(ctx context.Context, identifiers bool) ([]byte, 
 	}
 	var buf bytes.Buffer
 	snap := buildStudioSnapshot(report, dockBuildLabel(version))
+	if kind.remote {
+		snap = withoutAsLimit(snap)
+	}
 	snap.Work = buildStudioWork(report, readStudioNativeLanes(s.reader.directory))
 	snap.Away = studioAwaySnapshot(identifiers)
 	if identifiers {
@@ -941,7 +963,7 @@ func (s *studioAPI) snapshotFor(ctx context.Context, identifiers bool) ([]byte, 
 		return nil, errors.New("studio snapshot exceeds its bound")
 	}
 	body := buf.Bytes()
-	s.cache[identifiers] = studioSnapshotCached{at: time.Now(), body: body}
+	s.cache[kind] = studioSnapshotCached{at: time.Now(), body: body}
 	return body, nil
 }
 

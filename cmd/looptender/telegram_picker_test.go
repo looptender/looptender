@@ -55,7 +55,7 @@ func realPickerFixture(t *testing.T) (*refreshFixture, string) {
 	r := f.cfg.Refresh
 	r.Registry = registry.Load
 	r.Read = readTelegramStatusItem
-	r.Binding = func(e registry.Entry) bool { _, ok := clientConfig(e); return ok }
+	r.Binding = newTelegramRefreshRuntime().Binding
 	return f, dir
 }
 
@@ -257,7 +257,7 @@ func TestTelegramPickerAnArchivedLoopSaysSoWithoutItsConfiguration(t *testing.T)
 	}
 	f.say(t, 30, "/status")
 	card := f.sent[0]
-	if !strings.Contains(card.Text, "example-old: archived\n"+telegram.NoResumeText(telegram.NoResumeArchived)) || layoutLabels(card.ReplyMarkup) != "[Refresh]" {
+	if !strings.Contains(card.Text, "example-old: archived (holds: paused)\n"+telegram.NoResumeText(telegram.NoResumeArchived)) || layoutLabels(card.ReplyMarkup) != "[Stop] [Refresh]" {
 		t.Fatalf("%s\n%s", layoutLabels(card.ReplyMarkup), card.Text)
 	}
 }

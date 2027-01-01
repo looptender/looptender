@@ -520,9 +520,12 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 				}
 				result.accountSignInChecks = checks
 				launcherCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				result.claudeLauncher = studioClaudeLauncherOffer(launcherCtx, env)
+				result.accountLaunchers = studioLauncherOffers(launcherCtx, env)
 				cancel()
 			}
+		}
+		if dir, err := accountsDirectory(d.accountsDir); err == nil && ctx.Err() == nil {
+			result.accountHolds, result.accountHoldsUnread = studioReadHolds(dir, catalog, result.Loops)
 		}
 		dockLinkAccountRoutes(&view, result)
 		result.Accounts = &view

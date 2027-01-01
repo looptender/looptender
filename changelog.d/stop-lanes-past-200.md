@@ -1,0 +1,1 @@
+- `stop --lanes` no longer misses a working lane behind 200 newer ones. BB lists only the newest 200 threads unless asked for more; the stop now asks for the rest, and looks at working lanes before finished ones, so its bound of fifty threads is not used up by lanes with nothing to stop.

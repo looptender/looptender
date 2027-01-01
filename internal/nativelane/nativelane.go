@@ -172,7 +172,7 @@ func Load(stateDir string) (f File, exists bool, err error) {
 	if !fi.Mode().IsRegular() || fi.Size() > MaxFileBytes {
 		return File{}, true, ErrRecord
 	}
-	b, err := os.ReadFile(p)
+	b, err := snapshot.ReadFile(p)
 	if err != nil {
 		return File{}, true, err
 	}

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/lanedisk"
+	"github.com/looptender/looptender/internal/nativelane"
 )
 
 const (
@@ -144,6 +146,9 @@ func lanesCleanupCommand(e env, args []string, run, listRun doctorRun, nowFn fun
 	if err != nil {
 		e.errf("lanes: configuration unavailable or invalid; inspect it privately")
 		return exitUsage
+	}
+	if refuseChangedConfig(e, cfg, "lanes cleanup") {
+		return exitFailed
 	}
 	a := cfg.Loop.Agent
 	if a.Adapter != "bb" || a.BB == nil || !transferThreadID.MatchString(a.BB.Thread) {
@@ -296,6 +301,9 @@ func runLaneCleanup(ctx context.Context, spec laneCleanupSpec, fresh laneDiskInv
 		case f.Head != w.Head || f.Branch != w.Branch:
 			o.Kept = append(o.Kept, fmt.Sprintf("worktree %s: its commit or branch changed since the request", w.Path))
 			continue
+		case !sameThreads(f.Threads, w.Threads):
+			o.Kept = append(o.Kept, fmt.Sprintf("worktree %s: the lanes working in it changed since the request", w.Path))
+			continue
 		}
 		repo := repos[f.Repository]
 		if repo == "" {
@@ -338,6 +346,10 @@ func runLaneCleanup(ctx context.Context, spec laneCleanupSpec, fresh laneDiskInv
 	return o
 }
 
+func sameThreads(a, b []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
+}
+
 func realDirectoryUnder(root, p string) bool {
 	fi, err := os.Lstat(p)
 	if err != nil || !fi.IsDir() {
@@ -356,7 +368,7 @@ func realDirectoryUnder(root, p string) bool {
 }
 
 func cleanupReach(cfg *config.Config, inv transferInventory) codexreach.Set {
-	reach := codexreach.Of(codexreach.Routes(cfg)...)
+	reach := codexreach.Of(nativelane.LoopAgents(cfg)...)
 	for _, t := range append([]inventoryThread{inv.Target}, inv.Lanes...) {
 		if t.Provider == "codex" {
 			reach.AddFolder(t.Path)
@@ -456,8 +468,12 @@ func (c *panelChanges) prepareLaneCleanup(session, id, action string, req handof
 	}
 	add := func(s string) { p.Lines = append(p.Lines, txt(s)) }
 	if action != panelHandoffReject {
-		if _, _, refused := c.loadVerifiedHandoffPredecessor(req); refused != nil {
+		cfg, _, refused := c.loadVerifiedHandoffPredecessor(req)
+		if refused != nil {
 			return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "The loop this request names is not registered with that configuration and state directory. Nothing was removed."}}
+		}
+		if record, changed := configChanged(cfg); changed {
+			return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: record.note() + " Nothing was removed."}}
 		}
 	}
 	if action == panelHandoffReject {
@@ -497,6 +513,9 @@ func (c *panelChanges) executeLaneCleanup(dir string, req handoffRequest, now ti
 	}
 	if cfg.Loop.Agent.Adapter != "bb" || cfg.Loop.Agent.BB == nil {
 		return panelResult{Outcome: "refused", Text: "The loop's primary is no longer a BB thread. Nothing was removed."}
+	}
+	if record, changed := configChanged(cfg); changed {
+		return panelResult{Outcome: "refused", Text: record.note() + " Nothing was removed."}
 	}
 	run, listRun := c.laneRun, c.laneRun
 	if run == nil {

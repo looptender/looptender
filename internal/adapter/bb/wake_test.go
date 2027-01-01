@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func outcomeData(status string) string {
@@ -145,5 +146,32 @@ func TestChildNoticeCompleted(t *testing.T) {
 				t.Fatalf("got %v/%v want %v/%v", n, c, tc.notice, tc.completed)
 			}
 		})
+	}
+}
+
+func TestPollWakeReportsTheThreadsOwnTurnEndFromTheSameRead(t *testing.T) {
+	ended := now.Add(-5 * time.Second)
+	turn := func(end string) string {
+		return fmt.Sprintf(`[{"seq":1,"type":"turn/started","createdAt":%d,"data":{}}%s]`, now.Add(-time.Minute).UnixMilli(), end)
+	}
+	completed := fmt.Sprintf(`,{"seq":2,"type":"turn/completed","createdAt":%d,"data":{"status":"completed"}}`, ended.UnixMilli())
+	a, _ := newFake(`{"thread":{"status":"idle"}}`, turn(completed), false)
+	run, calls := a.run, 0
+	a.run = func(ctx context.Context, in string, args ...string) ([]byte, error) {
+		calls++
+		return run(ctx, in, args...)
+	}
+	if a.PollWake(context.Background()) {
+		t.Fatal("a turn end counted as a lane's outcome")
+	}
+	if at, ok := a.LastTurnEndedAt(); !ok || !at.Equal(ended) || calls != 1 {
+		t.Fatalf("ended %v %v after %d calls", at, ok, calls)
+	}
+	a, _ = newFake(`{"thread":{"status":"active"}}`, turn(""), false)
+	if a.PollWake(context.Background()) {
+		t.Fatal("a running turn woke the loop")
+	}
+	if at, ok := a.LastTurnEndedAt(); ok {
+		t.Fatalf("a running turn ended at %v", at)
 	}
 }

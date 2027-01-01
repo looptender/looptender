@@ -600,9 +600,10 @@ func (c *panelChanges) executeHandoffContinue(ctx context.Context, dir string, r
 	}
 
 	createdRegID := ""
-	if regDir, rerr := registryDirectory(c.registry); rerr != nil {
+	stateDir, serr := canonicalFuturePath(cfg.Loop.StateDir)
+	if regDir, rerr := registryDirectory(c.registry); rerr != nil || serr != nil {
 		warnings = append(warnings, "loop registry unavailable")
-	} else if entry, aerr := registry.Add(regDir, o.name, cfgPath, cfg.Loop.StateDir); aerr != nil {
+	} else if entry, aerr := registry.Add(regDir, o.name, cfgPath, stateDir); aerr != nil {
 		warnings = append(warnings, "new loop could not be registered")
 	} else {
 		createdRegID = entry.ID

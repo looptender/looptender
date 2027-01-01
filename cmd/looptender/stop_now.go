@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/session"
@@ -28,20 +29,37 @@ type stopNowResult struct {
 	Recorded   bool            `json:"recorded,omitempty"`
 	Lanes      *state.LaneStop `json:"lanes,omitempty"`
 	Warnings   []string        `json:"warnings,omitempty"`
+	TurnEnded  bool            `json:"turnEnded,omitempty"`
+	TurnAsked  bool            `json:"turnAsked,omitempty"`
 }
 
 func (r stopNowResult) failed(err error) bool {
 	switch {
 	case r.CarriedOut == "now":
 		return err != nil && !r.Recorded
-	case r.Why == "check_running", r.Why == "session_claimed", r.Why == "bb_not_found":
+	case r.Why == "check_running", r.Why == "session_claimed", r.Why == "bb_not_found", r.Why == configChangedReason:
 		return false
 	}
 	return true
 }
 
+func endedFromRecord() stopNowResult {
+	return stopNowResult{CarriedOut: "now", Action: "stop", Reason: "stop requested", TurnAsked: true, TurnEnded: true}
+}
+
 func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller string) (stopNowResult, error) {
 	r := stopNowResult{CarriedOut: "left_to_check"}
+	if record, changed := configChanged(cfg); changed {
+		r.Why = configChangedReason
+		if r.TurnAsked, r.TurnEnded = endRecordedTurn(ctx, cfg); r.TurnEnded {
+			return r, nil
+		}
+		return r, errors.New(record.note())
+	}
+	if targetChanged(cfg) {
+		r.CarriedOut, r.Why = "saved_only", targetChangedReason
+		return r, errTargetChanged
+	}
 	deadline := time.Now().Add(wait)
 	var l *lock.Lock
 	for {
@@ -52,6 +70,7 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 		}
 		if !errors.Is(err, lock.ErrHeld) {
 			r.Why = "lock_unavailable"
+			r.TurnAsked, r.TurnEnded = endNotedTurn(ctx, cfg.Loop.StateDir)
 			return r, err
 		}
 		if ctx.Err() != nil {
@@ -70,11 +89,15 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 	defer l.Release()
 	if err := checkTransferSources(cfg, true); err != nil {
 		r.Why = "sources_changed"
+		if _, changed := configFileChanged(cfg.Path()); changed {
+			r.Why = configChangedReason
+		}
+		asked, ended := endStoppedTurn(ctx, cfg)
+		if ended && r.Why != configChangedReason {
+			return endedFromRecord(), nil
+		}
+		r.TurnAsked, r.TurnEnded = asked, ended
 		return r, err
-	}
-	if record, changed := configChanged(cfg); changed {
-		r.Why = "sources_changed"
-		return r, errors.New(record.note())
 	}
 	if !supervise.StopReachable(cfg) {
 		r.Why = "bb_not_found"
@@ -88,7 +111,7 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 		}
 		rep = w
 	}
-	opts := supervise.Options{Version: version, Reporter: rep, StopOnly: true, CallerThread: caller}
+	opts := supervise.Options{Version: version, Reporter: rep, StopOnly: true, CallerThread: caller, SavedHold: savedHoldForAStop(cfg)}
 	if deadline, ok := ctx.Deadline(); ok {
 		opts.Deadline = deadline.Add(-2 * time.Second)
 	}
@@ -99,13 +122,46 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 		r.Why = "session_claimed"
 		return r, err
 	}
+	if err != nil && !res.Recorded {
+		if _, done := endStoppedTurn(ctx, cfg); done {
+			ended := endedFromRecord()
+			ended.Warnings = r.Warnings
+			return ended, nil
+		}
+	}
 	r.CarriedOut, r.Action, r.Reason, r.Recorded, r.Lanes = "now", res.Action, res.Reason, res.Recorded, res.LaneStop
+	if res.State == string(decide.Unknown) {
+		r.TurnAsked, r.TurnEnded = endNotedTurn(ctx, cfg.Loop.StateDir)
+	}
 	return r, err
 }
 
 func stopCmd(e env, cfg *config.Config, note string, lanes, dropQueued, now bool) int {
 	code := controlCmdLanes(e, cfg, "stop", note, lanes, dropQueued)
-	if code != exitOK || !now {
+	folder, folderErr := holdFolder(cfg)
+	if code == exitFailed && folderErr == nil && controlUnusableAsAFile(folder) {
+		if now {
+			e.errf("%s", turnWithoutControlLine(endTurnWithoutControl(e.ctx, cfg)))
+		} else {
+			e.errf("%s", controlUnusableTry)
+		}
+		return code
+	}
+	saved := code == exitOK || code == exitFailed && folderErr == nil && stopIsSaved(cfg)
+	if _, changed := configChanged(cfg); changed && saved {
+		r, _ := stopNow(e.ctx, cfg, stopNowWait, "")
+		printStopNow(e.stdout, cfg, r, lanes)
+		return code
+	}
+	if saved && targetChanged(cfg) {
+		fmt.Fprintln(e.stdout, stopTargetLine)
+		fmt.Fprintln(e.stdout, stopTargetEndIt)
+		if now {
+			return exitFailed
+		}
+		return code
+	}
+	if !saved || !now {
 		if code == exitOK && lanes {
 			fmt.Fprintln(e.stdout, "the next check carries out the stop, and stops the lanes")
 			if dropQueued {
@@ -119,19 +175,51 @@ func stopCmd(e env, cfg *config.Config, note string, lanes, dropQueued, now bool
 		fmt.Fprintf(e.stdout, "this command runs in BB thread %s; if the stop covers it, it is stopped last, and if that ends this command the next check finishes the rest\n", caller)
 	}
 	r, err := stopNow(e.ctx, cfg, stopNowWait, caller)
-	printStopNow(e.stdout, cfg, r)
+	printStopNow(e.stdout, cfg, r, lanes)
 	if r.failed(err) {
 		e.errf("stop saved, but not carried out now: %v; the next check carries it out", err)
 		return exitFailed
 	}
-	return exitOK
+	return code
 }
 
-func printStopNow(w io.Writer, cfg *config.Config, r stopNowResult) {
-	if r.CarriedOut == "now" {
+func stopChangedTurn(asked, ended bool) []string {
+	switch {
+	case ended:
+		return []string{stopTurnEnded}
+	case asked:
+		return []string{stopTurnAsked, stopChangedEndIt}
+	}
+	return []string{stopChangedLine, stopChangedEndIt}
+}
+
+func stopChangedLines(lanes, asked, ended bool) []string {
+	lines := stopChangedTurn(asked, ended)
+	if lanes {
+		lines = append(lines, stopChangedLanes)
+	}
+	lines = append(lines, stopChangedMove)
+	if !ended {
+		lines = append(lines, stopChangedEarlier)
+	}
+	return lines
+}
+
+func printStopNow(w io.Writer, cfg *config.Config, r stopNowResult, lanes bool) {
+	if r.Why == configChangedReason {
+		for _, line := range stopChangedLines(lanes, r.TurnAsked, r.TurnEnded) {
+			fmt.Fprintln(w, line)
+		}
+	} else if r.Why == targetChangedReason {
+		fmt.Fprintln(w, stopTargetLine)
+		fmt.Fprintln(w, stopTargetEndIt)
+	} else if r.CarriedOut == "now" {
 		fmt.Fprintf(w, "stop carried out now: %s (%s)\n", r.Action, r.Reason)
 	} else {
 		fmt.Fprintf(w, "stop saved and left to the loop's checks: %s\n", leftBecause(cfg, r.Why))
+	}
+	if r.Why != configChangedReason && r.TurnAsked {
+		fmt.Fprintln(w, turnWithoutControlLine(r.TurnAsked, r.TurnEnded))
 	}
 	if l := r.Lanes; l != nil {
 		fmt.Fprintln(w, describeLaneStop(*l))
@@ -204,7 +292,7 @@ func describeLaneStop(l state.LaneStop) string {
 		s += fmt.Sprintf("; %d stopped lane(s) still have messages queued that are not retries; BB may run them", l.OtherQueuedKept)
 	}
 	if l.ListingsUnread > 0 {
-		s += fmt.Sprintf("; %d listing(s) could not be read, so nothing below them was checked", l.ListingsUnread)
+		s += fmt.Sprintf("; %d listing(s) could not be read in full, so not every lane below them was checked", l.ListingsUnread)
 	}
 	if l.NotStarted > 0 {
 		s += fmt.Sprintf("; %d not started: %d queued message(s) kept; BB may run them", l.NotStarted, l.QueuedKept)

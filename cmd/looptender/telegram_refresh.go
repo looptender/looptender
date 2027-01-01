@@ -55,7 +55,7 @@ type telegramRefreshSeen struct {
 }
 
 func newTelegramRefreshRuntime() *telegramRefreshRuntime {
-	return &telegramRefreshRuntime{Clock: time.Now, Pairing: telegram.LoadPairing, Registry: registry.Load, Read: readTelegramStatusItem, Describe: describeTelegramLoop, Rank: rankTelegramLoop, Binding: func(e registry.Entry) bool { _, ok := clientConfig(e); return ok }}
+	return &telegramRefreshRuntime{Clock: time.Now, Pairing: telegram.LoadPairing, Registry: registry.Load, Read: readTelegramStatusItem, Describe: describeTelegramLoop, Rank: rankTelegramLoop, Binding: func(e registry.Entry) bool { _, ok := clientHoldConfig(e); return ok }}
 }
 
 func rankTelegramLoop(entry registry.Entry, now time.Time) int {
@@ -386,9 +386,10 @@ func formatTelegramStatusCard(device string, selection telegramStatusSelection, 
 	omitted := 0
 	used := reserve
 	for _, item := range items {
+		if expired {
+			item.CanPause, item.CanStop = false, false
+		}
 		if expired || item.Outcome == "unavailable" {
-			item.CanPause = false
-			item.CanStop = false
 			item.CanResume = false
 		}
 		name := telegram.RedactLoopName(item.Loop)

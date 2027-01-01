@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -115,6 +116,9 @@ func journeyCheckLines(t *testing.T, dir string, records []incident.Record) {
 		switch {
 		case r.Kind == "control":
 			want = [4]string{"controls " + controlsText(&checkControls{r.ControlBefore, r.ControlAfter}), r.ControlChange.Operation + ", by " + r.ControlChange.Caller, "-", "-"}
+			if r.ControlChange.Caller == "unavailable" {
+				want[1] = r.ControlChange.Operation + ", caller unavailable"
+			}
 			if r.ControlChange.NewEpisode {
 				want[1] += ", new error episode"
 			}
@@ -212,6 +216,7 @@ func TestIncidentJourneyBBRetryHoldResumeRecovery(t *testing.T) {
 
 func TestIncidentJourneyBBInterruptedCommandRecovery(t *testing.T) {
 	f := newFixture(t)
+	fromAPersonsTerminal(t)
 	journeyConfig(t, f, fmt.Sprintf("  adapter: bb\n  bb: {thread: thr_primary, cli: %q}", filepath.Join(f.dir, "bin", "bb")), 1)
 	show := filepath.Join(f.bbDir, "thr_primary.show")
 	log := filepath.Join(f.bbDir, "thr_primary.log")
@@ -255,7 +260,9 @@ func TestIncidentJourneyBBInterruptedCommandRecovery(t *testing.T) {
 	}
 	journeyCommand(t, f, "resume")
 	journeyTick(t, f, 6)
-	r := isolatedJourney(t, f, "enable,none,none,none,reprompt,await_user,none,resume,none")
+	r := slices.DeleteFunc(isolatedJourney(t, f, "enable,none,none,none,reprompt,question_raised,await_user,none,resume,question_withdrawn,none"), func(r incident.Record) bool {
+		return r.Kind == "control" && strings.HasPrefix(r.ControlChange.Operation, "question_")
+	})
 	for _, failed := range r[1:3] {
 		if failed.Observation.Availability != "unavailable" || failed.Outcome != "failed" || failed.Reprompts != 0 || len(failed.Decisions.Evaluations) != 0 {
 			t.Fatal("unavailable observation invented a decision or spent a retry", failed)
@@ -339,11 +346,11 @@ cat "$FAKE_BB/bad"
 exit 1
 `, 0700)
 			bad := `{"type":"result","is_error":true,"subtype":"connection_error","session_id":"session_private","result":"PRIVATE_JOURNEY_CONTENT"}`
-			good := `{"type":"result","is_error":false,"subtype":"success","session_id":"session_private","result":"PRIVATE_JOURNEY_CONTENT"}`
+			good := `{"type":"result","is_error":false,"subtype":"success","session_id":"session_private","total_cost_usd":0,"usage":{"input_tokens":1,"output_tokens":1},"result":"PRIVATE_JOURNEY_CONTENT"}`
 			source := "claude_result"
 			if kind == "codex" {
 				bad = "{\"type\":\"thread.started\",\"thread_id\":\"session_private\"}\n" + `{"type":"turn.failed","error":{"code":"connection_error","message":"PRIVATE_JOURNEY_CONTENT"}}`
-				good = "{\"type\":\"thread.started\",\"thread_id\":\"session_private\"}\n" + `{"type":"turn.completed","text":"PRIVATE_JOURNEY_CONTENT"}`
+				good = "{\"type\":\"thread.started\",\"thread_id\":\"session_private\"}\n" + `{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1},"text":"PRIVATE_JOURNEY_CONTENT"}`
 				source = "codex_events"
 			}
 			write(t, filepath.Join(f.bbDir, "bad"), bad, 0600)
