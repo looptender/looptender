@@ -153,6 +153,8 @@ After writing, setup prints the same three steps as today (the sink line,
 - `--wake-when-idle` without `--task` or `--task-file`, or without `--max-sends`.
 - `--wake-when-idle` with `--non-interactive` or `--json`.
 - `--wake-when-idle` from a session carrying a BB thread or supervisor marker.
+- `--wake-when-idle` in the shell of a Claude Code or Codex chat. The refusal
+  prints the command to run in a terminal instead.
 - A composed wake over 20,000 bytes.
 - Anything it refuses today: routes, fallbacks, a goal, memory import.
 

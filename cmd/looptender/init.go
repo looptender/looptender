@@ -241,6 +241,12 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	o.short = o.terminal && !o.advanced && o.succeeds == ""
 	visited := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if o.wakeWhenIdle && o.agent == config.SessionpipeAdapter {
+		if err := wakeSetupInsideAChatProblem(spSession); err != nil {
+			e.errf("init: %v", err)
+			return exitUsage
+		}
+	}
 	if o.wakeWhenIdle {
 		if err := wakeWhenIdleProblem(o, asJSON, visited); err != nil {
 			e.errf("init: %v; nothing was written", err)

@@ -190,3 +190,33 @@ func TestInitInAChatShellSplitsTheNextSteps(t *testing.T) {
 		}
 	}
 }
+
+func TestInitInAChatShellNeverTurnsWakesOn(t *testing.T) {
+	wake := []string{"--wake-when-idle", "--task", "Fictional text", "--max-sends", "3", "--name", "x", "--events-file", "/example/events.jsonl"}
+	other := "claude-code:0ccccccc-1111-4222-8333-777777777777"
+	for name, c := range map[string]struct {
+		vars map[string]string
+		args []string
+		want string
+	}{
+		"its own session": {map[string]string{"CLAUDE_CODE_SESSION_ID": chatID}, nil, " --session " + commandQuote("claude-code:"+chatID) + " --wake-when-idle "},
+		"a named session": {map[string]string{"CLAUDE_CODE_SESSION_ID": chatID}, []string{"--session", other}, " --session " + commandQuote(other) + " --wake-when-idle "},
+		"two sessions":    {map[string]string{"CLAUDE_CODE_SESSION_ID": chatID, "CODEX_SESSION_ID": chatCodexID}, nil, " --session <harness>:<id> --wake-when-idle "},
+		"a dry run":       {map[string]string{"CODEX_SESSION_ID": chatCodexID}, []string{"--dry-run"}, " --session " + commandQuote("codex:"+chatCodexID) + " --wake-when-idle "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			asPersonOutsideBB(t)
+			chatTerminal(t, true)
+			for k, v := range c.vars {
+				t.Setenv(k, v)
+			}
+			code, dir, out, errOut := runObservedInit(t, "yes\nyes\nyes\n", noCLI, append(append([]string{}, wake...), c.args...)...)
+			if code != exitUsage || !strings.Contains(errOut, "refused inside a chat") || !strings.Contains(errOut, c.want) || strings.Contains(out, "SEND") {
+				t.Errorf("exit %d, want %q: %s\n%s", code, c.want, errOut, out)
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Error("a refused setup left a directory")
+			}
+		})
+	}
+}

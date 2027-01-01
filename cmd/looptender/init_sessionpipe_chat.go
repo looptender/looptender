@@ -62,6 +62,23 @@ var chatInputIsTerminal = func(r io.Reader) bool {
 	return ok && isTerminal(f)
 }
 
+func wakeSetupInsideAChatProblem(session string) error {
+	if !inChatShell() {
+		return nil
+	}
+	if session == "" {
+		if found, err := chatShellSession(); err == nil {
+			session = found.session
+		}
+	}
+	if _, _, ok := config.SplitSessionpipeRef(session); !ok {
+		session = "<harness>:<id>"
+	} else {
+		session = commandQuote(session)
+	}
+	return fmt.Errorf("--wake-when-idle is refused inside a chat: a person reads the review and types yes in a terminal of their own. Nothing was created. There, run this with your own text file and limit:\n  %s init --agent sessionpipe --session %s --wake-when-idle --task-file <file> --max-sends <number>", initCommandPrefix(), session)
+}
+
 func (c chatSession) origin() string {
 	return "from " + c.variable + ", which " + c.program + " sets in this shell"
 }
@@ -79,5 +96,5 @@ func printChatShellSteps(w io.Writer, sh initShell, cfgPath, sink string) {
 		printInitStep(w, "2. Turn the loop on and keep its checks running after the terminal closes:", sh.command(cfgPath, "start", "--background"))
 	}
 	printInitStep(w, "For the chat's agent, at any time. These read and change nothing; doctor says what is still missing:", sh.command(cfgPath, "doctor"), sh.command(cfgPath, "status"))
-	fmt.Fprintln(w, "This setup never wakes the chat.")
+	fmt.Fprintln(w, "This setup never wakes the chat. Turning wakes on is yours to do in a terminal of your own; docs/sessionpipe.md says how.")
 }
