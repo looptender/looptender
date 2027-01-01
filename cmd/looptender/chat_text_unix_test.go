@@ -234,6 +234,9 @@ func TestInitEndsWithTheTextForTheChat(t *testing.T) {
 			for k, v := range c.vars {
 				t.Setenv(k, v)
 			}
+			if c.wait {
+				onTerminal(t, true)
+			}
 			code, dir, out, errOut := runObservedInit(t, c.input, noCLI, c.args...)
 			if code != exitOK {
 				t.Fatalf("exit %d: %s\n%s", code, errOut, out)

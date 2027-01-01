@@ -342,15 +342,31 @@ func (a *sinkReviewAnswer) Read(p []byte) (int, error) {
 }
 
 func TestSetupRechecksSinkBeforeAddingIt(t *testing.T) {
-	for _, name := range []string{"conflict", "listing", "privacy", "replacement"} {
+	for _, name := range []string{"conflict", "listing", "privacy", "replacement", "existing file", "folder"} {
 		t.Run(name, func(t *testing.T) {
 			s := newStandInSinks(t)
 			dir := t.TempDir()
 			if err := os.Chmod(dir, 0o700); err != nil {
 				t.Fatal(err)
 			}
+			events := filepath.Join(dir, "events")
+			if name == "existing file" {
+				if err := os.WriteFile(events, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			answer := &sinkReviewAnswer{change: func() error {
 				switch name {
+				case "folder":
+					if err := os.Rename(dir, dir+"-original"); err != nil {
+						return err
+					}
+					return os.Mkdir(dir, 0o700)
+				case "existing file":
+					if err := os.Rename(events, events+"-original"); err != nil {
+						return err
+					}
+					return os.WriteFile(events, nil, 0o600)
 				case "replacement":
 					return os.WriteFile(filepath.Join(dir, "events"), nil, 0600)
 				case "conflict":

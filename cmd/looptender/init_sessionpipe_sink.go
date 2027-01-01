@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/userdir"
 )
@@ -155,8 +156,8 @@ func offerSink(e env, p initPrompter, lookPath func(string) (string, error), eve
 	if program == "" {
 		return already
 	}
-	folder, folderErr := os.Stat(filepath.Dir(eventsFile))
-	file, fileErr := os.Lstat(eventsFile)
+	folder, folderErr := snapshot.Stat(filepath.Dir(eventsFile))
+	file, fileErr := snapshot.Lstat(eventsFile)
 	if folderErr != nil || (fileErr != nil && !errors.Is(fileErr, os.ErrNotExist)) {
 		return sinkTaken
 	}
@@ -174,11 +175,11 @@ func offerSink(e env, p initPrompter, lookPath func(string) (string, error), eve
 		return sinkLeftToPerson
 	}
 	return runSinkAdd(e, program, eventsFile, cfgPath, func() error {
-		current, err := os.Stat(filepath.Dir(eventsFile))
+		current, err := snapshot.Stat(filepath.Dir(eventsFile))
 		if err != nil || !os.SameFile(folder, current) {
 			return errors.New("the events folder changed during review")
 		}
-		now, err := os.Lstat(eventsFile)
+		now, err := snapshot.Lstat(eventsFile)
 		if file == nil && errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
@@ -273,8 +274,8 @@ func separateEventsFile(file, cfgPath string) bool {
 		if err != nil || strings.EqualFold(strings.TrimRight(path, ". "), other) || runtime.GOOS == "windows" && strings.Contains(filepath.Base(path), ":") {
 			return false
 		}
-		a, ea := os.Stat(file)
-		b, eb := os.Stat(target)
+		a, ea := snapshot.Stat(file)
+		b, eb := snapshot.Stat(target)
 		if ea == nil && eb == nil && os.SameFile(a, b) {
 			return false
 		}
