@@ -512,7 +512,7 @@ func (s *Service) SignInBegin(p Peer) (string, *protocol.CredentialAssertion, er
 	if err != nil {
 		return "", nil, err
 	}
-	s.challenges[id] = &challenge{purpose: purposeSignIn, data: *data, expires: s.now().Add(ChallengeTTL)}
+	s.addChallenge(id, &challenge{purpose: purposeSignIn, data: *data, expires: s.now().Add(ChallengeTTL)})
 	return id, assertion, nil
 }
 
@@ -550,6 +550,15 @@ func (s *Service) SignInFinish(p Peer, challengeID string, body io.Reader) (*Ses
 	s.sessions[id] = ss
 	s.record(AuditEntry{Action: "sign-in", Device: d.Name, Key: CredentialKey(d.CredentialID), Login: p.Login, Outcome: "done"})
 	return ss, nil
+}
+
+func (s *Service) addChallenge(id string, ch *challenge) {
+	for k, old := range s.challenges {
+		if !s.now().Before(old.expires) {
+			delete(s.challenges, k)
+		}
+	}
+	s.challenges[id] = ch
 }
 
 func (s *Service) takeChallenge(id string, purpose challengePurpose) *challenge {
@@ -713,7 +722,7 @@ func (s *Service) confirmBegin(sessionID string, p Peer, digest, loop, action st
 	if err != nil {
 		return "", nil, err
 	}
-	s.challenges[id] = &challenge{purpose: purposeConfirm, data: *data, expires: s.now().Add(ChallengeTTL), session: ss.ID, binding: binding}
+	s.addChallenge(id, &challenge{purpose: purposeConfirm, data: *data, expires: s.now().Add(ChallengeTTL), session: ss.ID, binding: binding})
 	return id, assertion, nil
 }
 
