@@ -27,6 +27,7 @@ const (
 )
 
 type laneWorld struct {
+	queue                                            string
 	show, interactions, log, explain, pending, retry string
 	calls                                            []string
 }
@@ -62,6 +63,8 @@ func newLane(t *testing.T) (*Adapter, *laneWorld) {
 			out = w.interactions
 		case args[0] == "thread" && args[1] == "log":
 			return pageLog(w.log, args), nil
+		case args[0] == "thread" && args[1] == "queue" && args[2] == "list":
+			out = w.queue
 		case args[0] == "provider-retry" && args[1] == "explain":
 			out = w.explain
 		case args[0] == "provider-retry" && args[1] == "status":
@@ -263,7 +266,7 @@ func TestLaneMessageTextIsNeverDecodedOrStored(t *testing.T) {
 }
 
 func TestDecodedFieldsAreAnAllowlist(t *testing.T) {
-	displayOnly := map[string][]string{"title": {"bb.go", "children.go", "titles.go"}, "titleFallback": {"titles.go"}, "label": {"bb.go"}}
+	displayOnly := map[string][]string{"title": {"bb.go", "children.go", "titles.go"}, "titleFallback": {"titles.go"}, "label": {"bb.go", "failedturn.go"}}
 	allowed := strings.Fields(`
 		archivedAt attempt category code complete count createdAt cursor data decision deletedAt delivery
 		diagnostic error errorInfo hashRefs httpStatusCode id initiator interaction item itemId kind lastEventAt lastSeq
@@ -271,8 +274,9 @@ func TestDecodedFieldsAreAnAllowlist(t *testing.T) {
 		rateLimits resetsAt resetsAtMs retries retryOfRequestId retrySchema scannedAt seq status systemMessageKind
 		systemMessageSubject thread threadId turnSeq turnStartedMs type willRetry windows childOutcomeSeq blocked key lanes answeringRequest
 		evidence at class retryKnown activeBackgroundAgentCount turnStartSeq outputTurnSeq openTools toolsUncertain fallbackSeq turnRequests turnStarts completedNotices openOutcomeSeq
-		title titleFallback label providerKey reachedReason window execution model providerId reasoningLevel turnEndedAt turnCompletedAt environment hostId lastMark requestId turnRequestKey limitModel
-		activity activeBackgroundCommandCount activeWorkflowCount hasPendingInteraction`)
+		title titleFallback label providerKey reachedReason window execution model providerId reasoningLevel turnEndedAt turnCompletedAt environment hostId lastMark requestId turnRequestKey limitModel limitSeq sharedLimit
+		activity activeBackgroundCommandCount activeWorkflowCount hasPendingInteraction unfamiliar
+		lastTurn nextRequest blockedWindows request start effort failedTurn turnRequestId limitAt workedAt`)
 	want := map[string]bool{}
 	for _, tag := range allowed {
 		want[tag] = true
@@ -280,7 +284,7 @@ func TestDecodedFieldsAreAnAllowlist(t *testing.T) {
 	got := map[string]bool{}
 	sites := map[string][]string{}
 	fset := token.NewFileSet()
-	for _, file := range []string{"cursor.go", "lanes.go", "retry_plugin.go", "children.go", "wake.go", "bb.go", "titles.go", "lanemodel.go"} {
+	for _, file := range []string{"cursor.go", "lanes.go", "retry_plugin.go", "children.go", "wake.go", "bb.go", "titles.go", "lanemodel.go", "failedturn.go", "lanemove.go"} {
 		f, err := parser.ParseFile(fset, file, nil, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -679,5 +683,22 @@ func TestRetryChecksBackgroundAgentsAgainstDiscovery(t *testing.T) {
 				t.Fatalf("lost pending input %+v", f)
 			}
 		})
+	}
+}
+
+func TestALaneIsNotLimitedByAReadingOfTheModelItLeft(t *testing.T) {
+	start := now.Add(-20 * time.Minute)
+	requested := func(model string) string {
+		return fmt.Sprintf(`{"type":"client/turn/requested","data":{"requestId":"creq_example","execution":{"model":%q}}}`, model)
+	}
+	blocked := fmt.Sprintf(`{"type":"provider/rateLimits/updated","data":{"rateLimits":{"status":"blocked","windows":[{"providerKey":"seven_day_example","status":"blocked","resetsAtMs":%d}]}}}`, now.Add(9*time.Hour).UnixMilli())
+	for model, want := range map[string]decide.ErrorClass{"claude-example-large": decide.ErrRateLimit, "claude-example-small": decide.ErrNetwork} {
+		a, w := newLane(t)
+		w.log = `[` + strings.Join([]string{at(requested("claude-example-large"), start), at(turnStarted, start), at(blocked, start.Add(time.Minute)),
+			at(requested(model), start.Add(2*time.Minute)), at(turnStarted, start.Add(2*time.Minute)),
+			at(providerError("network", nil, "network", false), start.Add(3*time.Minute)), at(turnFailed, start.Add(3*time.Minute))}, ",") + `]`
+		if f := a.InspectLane(context.Background(), laneID); f.Class != want || f.ResetsAt.IsZero() != (want == decide.ErrNetwork) {
+			t.Errorf("%s: %+v", model, f)
+		}
 	}
 }

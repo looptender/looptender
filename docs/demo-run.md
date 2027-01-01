@@ -73,7 +73,7 @@ Everything the rehearsal creates is in one folder: `looptender-demo-run` in your
 | Network cut | A cue file makes the command in `LOOPTENDER_NET_PROBE` fail | The [connectivity check](configuration.md#network) it runs before a wake |
 | Crash | `kill -KILL` on the recorded supervisor process | Its saved records, when it starts again |
 
-An answer Looptender cannot classify is `unknown`, and `unknown` never moves a loop or counts as a limit.
+An answer Looptender cannot classify is `unknown`, and `unknown` never moves a loop or counts as a limit unless a person says so for that error.
 
 ## What it does not show
 

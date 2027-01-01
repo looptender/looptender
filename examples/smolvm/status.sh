@@ -34,10 +34,14 @@ answer=$(smolvm machine exec --name "$name" -- sh -c '
   alive=no
   if [ "$(cat boot)" = "$now" ] && kill -0 "$(cat pid)" 2>/dev/null; then alive=yes; fi
   if [ -f exit ]; then
-    if [ "$(cat exit)" = 0 ]; then
-      echo "{\"state\":\"idle\"}"
+    ended=$(stat -c %Y exit) || exit 1
+    ago=$(( $(date +%s) - ended ))
+    if [ -e /work/project/FINISHED ]; then
+      echo "{\"state\":\"idle\",\"awaitingInput\":true,\"endedSecondsAgo\":$ago}"
+    elif [ "$(cat exit)" = 0 ]; then
+      echo "{\"state\":\"idle\",\"endedSecondsAgo\":$ago}"
     else
-      echo "{\"state\":\"error\",\"errorClass\":\"unknown\"}"
+      echo "{\"state\":\"error\",\"errorClass\":\"unknown\",\"endedSecondsAgo\":$ago}"
     fi
   elif [ "$alive" = yes ]; then
     echo "{\"state\":\"active\"}"

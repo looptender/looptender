@@ -345,3 +345,34 @@ func TestUnflaggedSameThreadSwitchBackSendFailureHolds(t *testing.T) {
 	}
 	stillHeld(t, w, t0.Add(3*time.Hour))
 }
+
+func TestAReturnWaitsForWorkingLanesOnlyWhenItLeavesTheConversation(t *testing.T) {
+	for name, c := range map[string]struct {
+		edit func(*world, *decide.Observation)
+		want string
+	}{
+		"the same conversation": {func(*world, *decide.Observation) {}, "switch_back"},
+		"a lane was not read":   {func(_ *world, o *decide.Observation) { o.ChildrenUnverified = true }, "none"},
+		"it works itself":       {func(_ *world, o *decide.Observation) { o.State = decide.Active }, "none"},
+		"its probe fails":       {func(w *world, _ *decide.Observation) { w.probeOK[state.Primary] = false }, "none"},
+		"another conversation": {func(w *world, _ *decide.Observation) {
+			w.cfg.FallbackSet.Candidates[1].BB = &config.BB{Thread: "thr_other", Model: "example-small-model"}
+		}, "none"},
+	} {
+		w, f := inPlaceWorld(t, decide.Observation{State: decide.Idle})
+		w.cfg.Loop.SwitchBack.Enabled, w.probeOK[state.Primary] = true, true
+		w.adapters[state.Primary].inPlace = []decide.InPlaceVerdict{decide.InPlaceConfirmed}
+		f.obs.ActiveChildren = 2
+		c.edit(w, &f.obs)
+		if err := state.Save(w.dir, state.File{ActiveTarget: "claude-other", TargetSetBy: state.SetByHandoff, LastHandoffAt: t0.Add(-48 * time.Hour), LastSendAttemptAt: t0.Add(-time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+		res := runTick(t, w, t0)
+		if res.Action != c.want || (res.Target == state.Primary) != (c.want == "switch_back") {
+			t.Errorf("%s: %+v", name, res)
+		}
+		if sent := len(w.adapters[state.Primary].sent); (sent == 1) != (c.want == "switch_back") {
+			t.Errorf("%s: %d briefs", name, sent)
+		}
+	}
+}

@@ -84,6 +84,7 @@ type Reading struct {
 	EndedNormally      bool
 	Waiting            bool
 	Class              decide.ErrorClass
+	Unfamiliar         decide.UnfamiliarError
 	ResetsAt           *time.Time
 	Evidence           evidence.Detail
 	Usage              *adapter.TurnUsage
@@ -160,6 +161,9 @@ func (s *Spec) ObservationInputs() []string {
 	}
 	if s.Capabilities.TellsTurnEnd {
 		in = append(in, "TurnCompletedAt")
+	}
+	if s.Capabilities.StructuredErrors {
+		in = append(in, "Unfamiliar")
 	}
 	sort.Strings(in)
 	return in
@@ -420,7 +424,7 @@ func (h *Headless) Observe(ctx context.Context) (obs decide.Observation, err err
 		}
 		return obs, nil
 	}
-	obs = decide.Observation{State: decide.Error, ErrorClass: r.Class, DeferredInteraction: waiting, Evidence: r.Evidence}
+	obs = decide.Observation{State: decide.Error, ErrorClass: r.Class, Unfamiliar: r.Unfamiliar, DeferredInteraction: waiting, Evidence: r.Evidence}
 	if r.Class == decide.ErrRateLimit && r.ResetsAt != nil && !r.ResetsAt.IsZero() {
 		obs.ResetsAt = r.ResetsAt.UTC()
 	}

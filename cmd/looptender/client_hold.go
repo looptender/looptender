@@ -62,6 +62,7 @@ type holdOptions struct {
 	DropQueued   bool
 	LeaveTurn    bool
 	CallerThread string
+	AsLimit      string
 }
 
 func clientHoldCommand(e env, args []string) int {

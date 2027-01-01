@@ -255,6 +255,7 @@ func readDefined(d config.Definition, workdir string, stdout []byte, code int, c
 		return r
 	}
 	r.Class, r.Evidence = class, detail
+	r.Unfamiliar = definedUnfamiliar(d, result, class, detail)
 	return r
 }
 
@@ -290,6 +291,17 @@ func definedErrorClass(d config.Definition, result map[string]any, code int, cod
 		byExit = decide.ErrorClass(class)
 	}
 	return adapter.Prefer(byCode, byStatus, byExit), evidence.Clean(detail), true
+}
+
+func definedUnfamiliar(d config.Definition, result map[string]any, class decide.ErrorClass, detail evidence.Detail) decide.UnfamiliarError {
+	if class != decide.ErrUnknown || d.Errors == nil || d.Errors.Field == "" {
+		return decide.UnfamiliarError{}
+	}
+	v, ok := fieldCode(result, d.Errors.Field)
+	if !ok || d.Errors.Classes[v] != "" {
+		return decide.UnfamiliarError{}
+	}
+	return adapter.Unfamiliar(detail.HTTPStatus, "", v)
 }
 
 func readSessionFile(path string) string {

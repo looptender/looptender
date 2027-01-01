@@ -36,10 +36,14 @@ func (o RetryOwner) NeverDelivered() bool { return o == RetryUndelivered || o ==
 
 func OwnRetry(e RetryEvidence) (RetryOwner, QueuedRow) {
 	var retries []QueuedRow
+	var latest time.Time
 	superseded := false
 	for _, r := range e.Rows {
 		if r.Retry {
 			retries = append(retries, r)
+			if r.SendAt.After(latest) {
+				latest = r.SendAt
+			}
 			superseded = superseded || r.WaitingOn == "superseded"
 		}
 	}
@@ -51,12 +55,12 @@ func OwnRetry(e RetryEvidence) (RetryOwner, QueuedRow) {
 	case superseded || e.AcceptanceKnown && !e.InputAccepted:
 		return RetryUndelivered, QueuedRow{}
 	case len(retries) > 1 || !e.AcceptanceKnown:
-		return RetryUnproven, QueuedRow{}
+		return RetryUnproven, QueuedRow{SendAt: latest}
 	}
 	r := retries[0]
 	if r.ID == "" || r.State != "scheduled" || r.SendAt.IsZero() || !r.SendAt.Equal(e.DecidedAt) ||
 		r.Reason == "" || r.Reason != e.DecidedReason || e.FailedRequest == "" || e.FailedRequest != e.DecidedRequest {
-		return RetryUnproven, QueuedRow{}
+		return RetryUnproven, QueuedRow{SendAt: latest}
 	}
 	return RetryOwn, r
 }

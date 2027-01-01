@@ -203,7 +203,7 @@ func networkSeenBackOf(ctx context.Context) time.Time {
 func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	return supervise.Options{Version: version, DryRun: dryRun, Reporter: reporter(e, cfg), Routine: suppliedRoutine(e.ctx),
 		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), NetworkSeenBack: networkSeenBackOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
-		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
+		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, RouteUsage: tickRouteUsage, AppVersion: tickAppVersion, UsageReadsOff: tickUsageReadsOff, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
 		ProviderRestrictionsDir: providerRestrictionsDir(), Notes: configLocationNotes(cfg), SavedHold: overlaySavedHold(cfg)}
 }
 
@@ -564,7 +564,7 @@ func waitForNext(ctx context.Context, cfg *config.Config, sig string, monitor *d
 func waitForNextCheck(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, leases ...*ownerLease) (bool, time.Time) {
 	return waitForNextSeeingNetwork(ctx, cfg, sig, monitor, func(ctx context.Context) bool {
 		return pollWake(ctx, cfg, leases...)
-	})
+	}, leases...)
 }
 
 func waitForNextWithPoll(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, poll func(context.Context) bool) bool {
@@ -572,7 +572,7 @@ func waitForNextWithPoll(ctx context.Context, cfg *config.Config, sig string, mo
 	return next
 }
 
-func waitForNextSeeingNetwork(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, poll func(context.Context) bool) (bool, time.Time) {
+func waitForNextSeeingNetwork(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, poll func(context.Context) bool, leases ...*ownerLease) (bool, time.Time) {
 	if waitSignature(cfg.Loop.StateDir) != sig {
 		monitor.Update("waiting", nil)
 		return ctx.Err() == nil, time.Time{}
@@ -602,6 +602,12 @@ func waitForNextSeeingNetwork(ctx context.Context, cfg *config.Config, sig strin
 					return ctx.Err() == nil, time.Now().UTC()
 				}
 			}
+			if plan.turn != nil && !now.Before(plan.nextTurn) {
+				plan.nextTurn = now.Add(plan.turn.Every)
+				if pollTurnEnd(ctx, cfg, plan.turn, leases...) {
+					return ctx.Err() == nil, time.Time{}
+				}
+			}
 			if poll(ctx) || waitSignature(cfg.Loop.StateDir) != sig {
 				return ctx.Err() == nil, time.Time{}
 			}
@@ -614,9 +620,10 @@ var networkRecheck = time.Minute
 var connectivity = supervise.Connectivity
 
 type waitPlan struct {
-	deadline, nextNetwork time.Time
-	networkEvery          time.Duration
-	online                func(context.Context) bool
+	deadline, nextNetwork, nextTurn time.Time
+	networkEvery                    time.Duration
+	online                          func(context.Context) bool
+	turn                            *supervise.TurnPoll
 }
 
 func planWait(cfg *config.Config, now time.Time) waitPlan {
@@ -627,6 +634,9 @@ func planWait(cfg *config.Config, now time.Time) waitPlan {
 	}
 	if r := st.LimitResetsAt; r.After(now) && r.Before(p.deadline) {
 		p.deadline = r
+	}
+	if p.turn = supervise.NewTurnPoll(cfg, st); p.turn != nil {
+		p.nextTurn = now.Add(p.turn.Every)
 	}
 	if !st.NetworkDownSince.IsZero() {
 		if online := connectivity(cfg); online != nil {
@@ -650,6 +660,18 @@ func networkBack(ctx context.Context, cfg *config.Config, online func(context.Co
 }
 
 func pollWake(ctx context.Context, cfg *config.Config, leases ...*ownerLease) bool {
+	return pollAsOwner(cfg, leases, func() bool {
+		ctx, cancel := context.WithTimeout(ctx, cfg.Loop.Daemon.ControlPoll.Duration)
+		defer cancel()
+		return supervise.PollWake(ctx, cfg, nil)
+	})
+}
+
+func pollTurnEnd(ctx context.Context, cfg *config.Config, turn *supervise.TurnPoll, leases ...*ownerLease) bool {
+	return pollAsOwner(cfg, leases, func() bool { return turn.Ended(ctx, cfg, nil) })
+}
+
+func pollAsOwner(cfg *config.Config, leases []*ownerLease, poll func() bool) bool {
 	l, err := lock.Acquire(cfg.Loop.StateDir)
 	if err != nil {
 		return false
@@ -661,9 +683,7 @@ func pollWake(ctx context.Context, cfg *config.Config, leases ...*ownerLease) bo
 	if checkTransferSources(cfg, false) != nil {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(ctx, cfg.Loop.Daemon.ControlPoll.Duration)
-	defer cancel()
-	return supervise.PollWake(ctx, cfg, nil)
+	return poll()
 }
 
 func waitSignature(stateDir string) string {
@@ -744,14 +764,20 @@ type statusOut struct {
 	UsageLedger              *usageLedgerStatus         `json:"usageLedger,omitempty"`
 	ProbeHistory             *probeHistoryStatus        `json:"probeHistory,omitempty"`
 	UnrecognizedShapes       *unrecognizedShapesStatus  `json:"unrecognizedShapes,omitempty"`
+	UnknownErrors            *unknownErrorsStatus       `json:"unknownErrors,omitempty"`
+	AppFormat                *appFormatStatus           `json:"appFormat,omitempty"`
 	UsageMeasurement         usageMeasurement           `json:"usageMeasurement"`
 	Savings                  savingsStatus              `json:"savings"`
 	IdleSpacing              idleSpacingStatus          `json:"idleSpacing"`
+	EarlyChecks              *earlyChecksStatus         `json:"earlyChecks,omitempty"`
 	WakeCache                *wakeCacheStatus           `json:"wakeCache,omitempty"`
 	LaneUse                  *laneUseStatus             `json:"laneUse,omitempty"`
 	LaneModels               *laneModelsStatus          `json:"laneModels,omitempty"`
+	LaneMoves                *laneMovesStatus           `json:"laneMoves,omitempty"`
+	LaneNotices              *laneNoticesStatus         `json:"laneNotifications,omitempty"`
 	ModelPolicy              *modelPolicyStatus         `json:"modelPolicy,omitempty"`
 	Refusals                 refusalStatus              `json:"refusals"`
+	UnknownError             *unknownErrorStatus        `json:"unknownError,omitempty"`
 	Lanes                    lanesStatus                `json:"laneRecovery"`
 	ChildErrorReport         childReportStatus          `json:"childErrorReport"`
 	NewThreads               newThreadStatus            `json:"newThreads"`
@@ -872,6 +898,7 @@ type childMoveStatus struct {
 	Pending  int       `json:"pending"`
 	Failed   int       `json:"failed"`
 	Skipped  int       `json:"skipped"`
+	Working  int       `json:"workingLeft,omitempty"`
 	Listed   bool      `json:"listed"`
 	Done     bool      `json:"done"`
 	Transfer bool      `json:"transfer,omitempty"`
@@ -1115,6 +1142,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if m := out.ChildMove; m != nil && !out.stateUnreadable {
 		printChildMove(w, *m)
 	}
+	printLaneNotices(w, out.LaneNotices)
 	for _, p := range out.SuccessorPlans {
 		fmt.Fprintf(w, "successor lanes (on by default): %s\n", p.Text())
 	}
@@ -1145,6 +1173,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printUsageLimit(w, out.UsageLimit, now)
 		printRouteAccount(w, out.RouteAccount, now)
 		printIdleSpacing(w, out.IdleSpacing, now)
+		printEarlyChecks(w, out.EarlyChecks)
 		printWakeCache(w, out.WakeCache)
 	}
 	fmt.Fprintf(w, "progress flag: %s\n", noProgressText(out.NoProgress, loopHeld(out.Control, out.controlUnreadable)))
@@ -1166,6 +1195,8 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printUsageLedger(w, out.UsageLedger)
 		printProbeHistory(w, out.ProbeHistory)
 		printUnrecognizedShapes(w, out.UnrecognizedShapes)
+		printUnknownErrors(w, out.UnknownErrors)
+		printAppFormat(w, out.AppFormat)
 		printSavings(w, out.Savings)
 		printUsageMeasurement(w, out.UsageMeasurement)
 	}
@@ -1186,6 +1217,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if !out.stateUnreadable {
 		printLanes(w, out.Lanes)
 		printLaneModels(w, out.LaneModels)
+		printLaneMoves(w, out.LaneMoves)
 		printChildReport(w, out.ChildErrorReport, loopHeld(out.Control, out.controlUnreadable))
 	}
 	printModelPolicy(w, out.ModelPolicy)
@@ -1289,6 +1321,11 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if s := out.CoordinatorStart; s != nil && out.Archived == nil {
 		fmt.Fprintf(w, "start:     %s\n", s.Text)
+	}
+	if out.UnknownError != nil && ctl.AwaitingUser {
+		for _, line := range out.UnknownError.lines(shellQuote(cfg.Path())) {
+			fmt.Fprintf(w, "question:  %s\n", line)
+		}
 	}
 	if line := awaitHoldLine(ctl, out.Wait != nil, out.Archived != nil, cfg.Path(), awaitHeldFor(cfg.Loop.StateDir, ctl, now)); line != "" {
 		fmt.Fprintln(w, line)
@@ -1491,6 +1528,11 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			does := "keepgoing does not retry or message them, and stops them only for stop --lanes"
 			if out.Lanes.Enabled {
 				does = "keepgoing does not message them, and stops them only for stop --lanes; lane recovery is on and may ask BB to retry a failed turn (see lane recovery above)"
+			}
+			if out.LaneMoves != nil && out.LaneMoves.On {
+				does = strings.Replace(does, "does not retry or message them", "does not otherwise retry or message them", 1)
+				does = strings.Replace(does, "does not message them", "does not otherwise message them", 1)
+				does += "; a lane at a usage limit may be moved and told to continue (see lanes at a limit above)"
 			}
 			fmt.Fprintf(w, "children:  %s direct child thread(s) in error at that check (historical); %s\n", count, does)
 		}
@@ -1806,10 +1848,14 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.ProviderRestriction = describeProviderRestriction(routeAgent)
 	out.AccountHold = describeAccountHold(routeAgent)
 	out.IdleSpacing = describeIdleSpacing(st, l.Progress, loadIdleRepeatRead(l.StateDir))
+	out.EarlyChecks = describeEarlyChecks(l.StateDir, l.Daemon.Interval.Duration)
 	wakeCache, wakeCacheErr := state.LoadWakeCache(l.StateDir)
 	out.WakeCache = describeWakeCache(wakeCache, wakeCacheErr, l.Progress)
 	out.LaneUse = laneUseOf(l)
 	out.LaneModels = loadLaneModelsStatus(l.StateDir)
+	laneMoves, laneMovesErr := state.LoadLaneMoves(l.StateDir)
+	out.LaneMoves = describeLaneMoves(l, cfg.FallbackSet, laneMoves, laneMovesErr, now)
+	out.LaneNotices = describeLaneNotices(l.StateDir)
 	policyTarget := st.Target()
 	if out.stateUnreadable {
 		policyTarget = ""
@@ -1832,6 +1878,8 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	if shapes, ok := state.LoadUnrecognizedShapes(l.StateDir); ok {
 		out.UnrecognizedShapes = describeUnrecognizedShapes(shapes)
 	}
+	out.UnknownErrors = unknownErrorsOf(l.StateDir)
+	out.AppFormat = appFormatOf(l.StateDir, now)
 	if l.UsageCollection {
 		out.UsageMeasurement = automaticUsageMeasurement(cfg, now)
 	} else {
@@ -1848,6 +1896,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.Savings.markHistoryMissing()
 	}
 	out.Refusals = describeRefusals(st.Refusals, ctl.Question, now)
+	out.UnknownError = describeUnknownError(ctl.Question, now)
 	out.Lanes = describeLanes(st.Lanes, activeBB(cfg, st.Target()))
 	out.State.Lanes = nil
 	out.ChildErrorReport = describeChildReport(st.ChildErrorReport, l)
@@ -1965,7 +2014,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		}
 	}
 	if m := st.ChildMove; m != nil && !m.Left {
-		out.ChildMove = &childMoveStatus{At: m.At, Moved: m.Moved, Pending: len(m.Remaining), Failed: m.Failed, Skipped: m.Skipped, Listed: m.Listed, Done: m.Done, Transfer: m.Transfer != ""}
+		out.ChildMove = &childMoveStatus{At: m.At, Moved: m.Moved, Pending: len(m.Remaining), Failed: m.Failed, Skipped: m.Skipped, Working: m.WorkingLeft, Listed: m.Listed, Done: m.Done, Transfer: m.Transfer != ""}
 	}
 	if !st.LastNewThreadAt.IsZero() {
 		next := st.LastNewThreadAt.Add(config.MinNewThreadInterval)
@@ -2124,6 +2173,9 @@ func resumeEpisode(stateDir string, episodeHold bool, at time.Time, maxBriefs in
 	before := st
 
 	if episodeHold {
+		if err := state.StartUnfamiliarTryOver(stateDir); err != nil {
+			return err
+		}
 		if err := state.SettleIntoEpisode(stateDir, &st); err != nil {
 			return err
 		}
@@ -2365,6 +2417,9 @@ func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued
 				}
 				return err
 			}
+			if err := unknownErrorResume(*f, answerByPerson); err != nil {
+				return fmt.Errorf("resume refused: %w; nothing changed", err)
+			}
 			holdErr := checkHoldClearer(cfg, os.Getenv("BB_THREAD_ID"))
 			if holdErr != nil {
 				hold, err := control.DecideSelfResume(control.SelfResumeRequest{Caller: caller, Control: *f, EarlierTransferHold: earlierTransferHold(cfg.Loop.StateDir, *f)})
@@ -2383,15 +2438,25 @@ func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued
 				control.ApplySelfResume(f, selfResumed, time.Now())
 				return nil
 			}
+			question, _ := e.ctx.Value(asLimitKey{}).(string)
+			if err := settleLimitAnswer(cfg.Loop.StateDir, *f, question, time.Now().UTC()); err != nil {
+				if question != "" {
+					return fmt.Errorf("resume --as-limit refused: %w; nothing changed, and the loop is still %s", err, f.Summary())
+				}
+				return fmt.Errorf("resume refused: an earlier answer to treat an error as a limit could not be removed: %w; the loop is still %s", err, f.Summary())
+			}
 			if err := resumeEpisode(cfg.Loop.StateDir, f.EpisodeHold, time.Now().UTC(), cfg.Loop.Errors.MaxReprompts, f.BriefHold...); err != nil {
+				_ = state.DropLimitAnswer(cfg.Loop.StateDir)
 				return fmt.Errorf("%w, so nothing was changed and the loop is still %s: %v", errEpisodeState, f.Summary(), err)
 			}
 			var err error
 			if renewal, err = renewProgressLimit(cfg, *f, replyByPerson, time.Now().UTC()); err != nil {
+				_ = state.DropLimitAnswer(cfg.Loop.StateDir)
 				return fmt.Errorf("resume refused: %w; the loop is still %s", err, f.Summary())
 			}
 			newEpisode, settledBriefs = f.EpisodeHold, f.BriefHold
 			if err := endHolds(cfg.Path(), cfg, ends); err != nil {
+				_ = state.DropLimitAnswer(cfg.Loop.StateDir)
 				return fmt.Errorf("resume refused: %w", err)
 			}
 		}
@@ -2511,6 +2576,9 @@ func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued
 	if cmd == "await-user" {
 		reportAwaitUser(e, cfg, f.Note, bbPushAwaitTransition)
 	}
+	if ends := endedByAnswer(before); cmd == "resume" && ends != "" && e.ctx.Value(asLimitKey{}) != nil {
+		fmt.Fprintf(e.stdout, "%s: this answer also ends %s\n", cfg.Loop.Name, ends)
+	}
 	fmt.Fprintf(e.stdout, "%s: %s\n", cfg.Loop.Name, f.Summary())
 	if cmd == "await-user" {
 		fmt.Fprintln(e.stdout, awaitStaysText)
@@ -2543,6 +2611,9 @@ func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued
 	}
 	if renewal != "" {
 		fmt.Fprintln(e.stdout, renewal)
+	}
+	if cmd == "resume" && e.ctx.Value(asLimitKey{}) != nil {
+		fmt.Fprintln(e.stdout, "the next check treats that error as a usage limit, once; it creates no new BB thread for it")
 	}
 	if cmd == "resume" && newEpisode {
 		fmt.Fprintln(e.stdout, "a new error episode starts: the re-prompt and nudge counts start over; loop-wide limits are unchanged")
@@ -2850,6 +2921,9 @@ func printChildMove(w io.Writer, m childMoveStatus) {
 	}
 	if m.Skipped > 0 {
 		fmt.Fprintf(w, "; %d left where they were (archived, gone, or beyond the %d moved per %s)", m.Skipped, state.MaxMovedChildren, what)
+	}
+	if m.Working > 0 {
+		fmt.Fprintf(w, "; %d of those left were still working", m.Working)
 	}
 	fmt.Fprintln(w, ". Only their parent changed; none was messaged, retried or stopped")
 }

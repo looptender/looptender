@@ -276,7 +276,7 @@ func (t *tick) tryLane(lr adapter.LaneRecoverer, rec *state.LaneRecovery, check 
 		return true
 	}
 	facts := lr.InspectLane(ctx, id)
-	t.noteLaneLimit(facts)
+	t.noteLimitedLane(id, facts)
 	verdict := decide.LaneVerdictFor(facts)
 	switch verdict {
 	case decide.LaneUnverified, decide.LaneNotInError, decide.LaneQueued, decide.LaneWaitingPerson:
@@ -413,12 +413,12 @@ func (t *tick) reportLanes(rec *state.LaneRecovery, retried int, errored map[str
 }
 
 func (t *tick) lanesNotInRecovery(hashes []string) []string {
-	if len(t.lanesInRecovery) == 0 {
+	if len(t.lanesInRecovery)+len(t.lanesMoved) == 0 {
 		return hashes
 	}
 	out := make([]string, 0, len(hashes))
 	for _, h := range hashes {
-		if !t.lanesInRecovery[h] {
+		if !t.lanesInRecovery[h] && !t.lanesMoved[h] {
 			out = append(out, h)
 		}
 	}

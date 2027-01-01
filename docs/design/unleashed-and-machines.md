@@ -335,7 +335,7 @@ person's to start:
 | 0, 1, 2 | As in the trial | | |
 | **2b. A free run, browser only** | The trial's machine, with permission prompts off in the person's own `turn.sh`, a throwaway project copied in and not mounted, the provider's host as the only one allowed, and the key capped at the provider. On the person's computer, away mode at Routine with a scope of that one loop, `max_sends` set, for two hours | Stage 2 passed; Q3 | The loop was woken and worked without the person; stopping the machine held the loop at once and the hold was pushed; the return summary lists the loop's sends and its hold; the allow-list held one host throughout |
 | 3 | As in the trial: the whole-desktop tool | | |
-| **3b. A free run, whole desktop** | Stage 2b with the whole-desktop agent | Stage 3 passed | As 2b |
+| **3b. A free run, whole desktop** ([ran on 2027-01-01](computer-use-trial.md#results-2027-01-01) without away mode, so the return summary was not seen) | Stage 2b with the whole-desktop agent | Stage 3 passed | As 2b |
 
 Stage 2b is also the first time a real agent would be seen receiving the away
 line, which roadmap AW3 still lists as not observed. It will show a known

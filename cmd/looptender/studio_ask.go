@@ -80,6 +80,7 @@ func newStudioAsk(api *studioAPI, accountsDir, panelDir string, now func() time.
 	a := &studioAsk{accountsDir: accountsDir}
 	a.resolve = a.account
 	a.svc = ask.NewService(ask.AskDir(filepath.Dir(panelDir)), studioAskEngines, studioAskReader{api: api}, a.resolve, exe, now)
+	a.svc.WithSetup(newLimitsAsk(api, now).plan)
 	a.svc.Prune()
 	return a
 }
@@ -317,6 +318,7 @@ type studioAskRequest struct {
 	Question     string      `json:"question"`
 	Conversation string      `json:"conversation"`
 	Larger       string      `json:"larger"`
+	Ticked       []string    `json:"ticked"`
 	Config       *ask.Config `json:"config"`
 }
 
@@ -354,7 +356,7 @@ func (a *studioAsk) servePost(w http.ResponseWriter, r *http.Request, h *panelHa
 	tail := strings.TrimPrefix(strings.TrimPrefix(rest, studioAskPath), "/")
 	switch {
 	case tail == "":
-		conv, ex, err := a.svc.Ask(req.Question, req.Conversation, req.Larger)
+		conv, ex, err := a.svc.AskTicked(req.Question, req.Conversation, req.Larger, req.Ticked)
 		if err != nil {
 			studioAskJSON(w, studioAskStatus(err), map[string]string{"error": err.Error()})
 			return

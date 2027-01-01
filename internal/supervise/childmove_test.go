@@ -123,7 +123,7 @@ func TestChildMoveWarnsWhenErroredOrActiveSkippedBeyondCap(t *testing.T) {
 		t.Fatalf("%+v", m)
 	}
 	joined := strings.Join(res.Warnings, "\n")
-	if !strings.Contains(joined, "2 child thread(s) left on the predecessor beyond the 50-child cap include 1 in error and 1 active") {
+	if !strings.Contains(joined, "2 child thread(s) left on the predecessor beyond the 50-child cap include 1 in error, 1 active and 0 with something queued") {
 		t.Fatalf("warnings=%q", joined)
 	}
 	if strings.Contains(joined, "thr_err_") || strings.Contains(joined, "thr_act_") {
@@ -351,5 +351,40 @@ func TestTransferChildMoveContinuedOnlyWhileBound(t *testing.T) {
 				t.Fatalf("moves=%v record=%+v", f.moves, st.ChildMove)
 			}
 		})
+	}
+}
+
+func TestChildMoveTakesWorkingLanesThenTheMostRecentlyActive(t *testing.T) {
+	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
+	sel := SelectChildrenForMove([]bb.ListedChild{
+		{ID: "thr_a_old", Status: "idle", ActiveAt: at(1)},
+		{ID: "thr_b_new", Status: "idle", ActiveAt: at(9)},
+		{ID: "thr_c_unknown", Status: "idle"},
+		{ID: "thr_d_queued", Status: "idle", Queued: true, ActiveAt: at(2)},
+		{ID: "thr_e_background", Status: "idle", Busy: true, ActiveAt: at(3)},
+		{ID: "thr_f_active", Status: "active", ActiveAt: at(5)},
+		{ID: "thr_g_error", Status: "error", Queued: true},
+	}, "", 6)
+	if got := strings.Join(sel.Move, " "); got != "thr_g_error thr_f_active thr_e_background thr_d_queued thr_b_new thr_a_old" || sel.WorkingLeft() != 0 || sel.SkippedBeyond != 1 {
+		t.Fatalf("%s %+v", got, sel)
+	}
+}
+
+func TestAHandoffSaysHowManyWorkingLanesStayed(t *testing.T) {
+	w, _, f := newThreadWorld(t)
+	f.children = map[string][]bb.ListedChild{}
+	for i := range state.MaxMovedChildren + 3 {
+		f.children["thr_primary"] = append(f.children["thr_primary"], bb.ListedChild{ID: fmt.Sprintf("thr_lane_%02d", i), Status: "active"})
+	}
+	res := mustThreadTick(t, w, f, t0)
+	if m := childMove(t, w.dir); m.WorkingLeft != 3 || m.Skipped != 3 {
+		t.Fatalf("%+v", m)
+	}
+	said := false
+	for _, r := range w.reports {
+		said = said || strings.Contains(r.Text, "3 working lane(s) stayed with the earlier conversation") && r.Data["workingLanesLeft"] == 3
+	}
+	if !said {
+		t.Fatalf("%+v %+v", w.reports, res)
 	}
 }

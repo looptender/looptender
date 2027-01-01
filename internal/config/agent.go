@@ -33,6 +33,8 @@ type BB struct {
 	Thread                 string      `yaml:"thread,omitempty"`
 	NewThread              bool        `yaml:"new_thread,omitempty"`
 	SwitchInPlace          bool        `yaml:"switch_in_place,omitempty"`
+	Lanes                  string      `yaml:"lanes,omitempty"`
+	LanesReturn            string      `yaml:"lanes_return,omitempty"`
 	Project                string      `yaml:"project,omitempty"`
 	Environment            string      `yaml:"environment,omitempty"`
 	PermissionMode         string      `yaml:"permission_mode,omitempty"`
@@ -84,6 +86,24 @@ func (b *BB) LanesPerEpisode() int {
 	return b.Children.MaxPerEpisode
 }
 
+const (
+	LanesStay = "stay"
+	LanesSame = "same"
+	LanesBack = "back"
+)
+
+func validLanes(v string) bool { return v == "" || v == LanesStay || v == LanesSame }
+
+func validLanesReturn(v, lanes string) bool {
+	return v == "" || lanes == LanesSame && (v == LanesBack || v == LanesStay)
+}
+
+func (b *BB) MovesLanes() bool {
+	return b != nil && b.SwitchInPlace && b.Model != "" && b.Lanes == LanesSame
+}
+
+func (b *BB) LanesComeBack() bool { return b.MovesLanes() && b.LanesReturn != LanesStay }
+
 const DefaultNewThreadPermission = "accept-edits"
 
 func (b BB) ReplacesChildren() bool {
@@ -132,6 +152,19 @@ type Process struct {
 	ExitCodes     map[int]string    `yaml:"exit_codes,omitempty"`
 	Env           map[string]string `yaml:"env,omitempty"`
 	Timeout       Duration          `yaml:"timeout,omitempty"`
+	TurnEndPoll   *Duration         `yaml:"turn_end_poll,omitempty"`
+}
+
+const (
+	DefaultTurnEndPoll = 30 * time.Second
+	MinTurnEndPoll     = 15 * time.Second
+)
+
+func (p Process) TurnEndPollEvery() time.Duration {
+	if p.TurnEndPoll == nil {
+		return DefaultTurnEndPoll
+	}
+	return p.TurnEndPoll.Duration
 }
 
 type Claude struct {
@@ -364,6 +397,17 @@ func (a Agent) validate(where string) []error {
 		case a.BB.SwitchInPlace && a.BB.Model == "" && a.BB.Reasoning == "":
 			add("bb.switch_in_place needs bb.model or bb.reasoning: a switch in place changes only those")
 		}
+		switch {
+		case !validLanes(a.BB.Lanes):
+			add("bb.lanes must be %s or %s", LanesStay, LanesSame)
+		case a.BB.Lanes != "" && !a.BB.SwitchInPlace:
+			add("bb.lanes needs bb.switch_in_place: it says what lanes do at a step that changes the model in the same conversation")
+		case a.BB.Lanes == LanesSame && a.BB.Model == "":
+			add("bb.lanes: %s needs bb.model: a lane that stopped at a usage limit moves to that model", LanesSame)
+		}
+		if !validLanesReturn(a.BB.LanesReturn, a.BB.Lanes) {
+			add("bb.lanes_return must be %s or %s, and needs bb.lanes: %s: it says whether a lane moved to this step goes back when the limit has passed", LanesBack, LanesStay, LanesSame)
+		}
 		if a.BB.ChildReasoning != "" && a.BB.ChildModel == "" {
 			add("bb.child_reasoning needs bb.child_model")
 		}
@@ -387,6 +431,9 @@ func (a Agent) validate(where string) []error {
 		}
 		if len(a.Process.ResumeCommand) == 0 {
 			add("process.resume_command is required")
+		}
+		if every := a.Process.TurnEndPollEvery(); every != 0 && every < MinTurnEndPoll {
+			add("process.turn_end_poll must be 0s (off) or at least %s", MinTurnEndPoll)
 		}
 		for code, class := range a.Process.ExitCodes {
 			if !ValidErrorClass(class) {

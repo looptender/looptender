@@ -174,6 +174,7 @@ type dockLoop struct {
 	Identifiers       *dockIdentifiers       `json:"identifiers,omitempty"`
 	NoProgress        *noProgressView        `json:"noProgress,omitempty"`
 	ModelStep         *modelStepView         `json:"-"`
+	FormatChanges     []state.FormatChange   `json:"-"`
 	QuietLoop         *quietLoopOut          `json:"-"`
 	ModelSwitch       *modelSwitchView       `json:"-"`
 	UsageBurn         *usageBurnView         `json:"usageBurn,omitempty"`
@@ -217,6 +218,7 @@ type dockLoop struct {
 	nativeLanes       int
 	nativeUnsure      bool
 	atLimit           *atLimitFacts
+	unknownError      *studioUnknownError
 	move              *studioLoopMove
 	repoSlug          string
 	contextLimit      *studioLoopLimit
@@ -1651,6 +1653,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	use := dockUse(l, st)
 	l.Lanes = dockLaneList(in.Runs, in.RunsKnown, identifiers, use.Target != "", in.LaneTitles, now)
 	l.atLimit = in.AtLimit
+	l.unknownError = studioUnknownErrorOf(st, dockRouteNamesOf(in.Chain))
 	l.Chain = dockHandoffChain(in.Chain, use, dockTestingOf(dockNoteState(l), st, in.Chain), l.Fallbacks, now, identifiers)
 	l.RouteAccount = dockCurrentRouteAccount(l.Chain.Entries)
 	l.Away = dockAwayOf(st, in.Chain, l.Chain.Entries, in.Timeline, now)
@@ -1677,6 +1680,9 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		np.Text = noProgressText(np, loopHeld(st.Control, st.controlUnreadable))
 		l.NoProgress = &np
 		l.ModelStep = st.ModelStep
+		if st.AppFormat != nil {
+			l.FormatChanges = st.AppFormat.Changes
+		}
 		l.QuietLoop = st.QuietLoop
 		l.ModelSwitch = st.ModelSwitch
 		l.UsageBurn = st.UsageBurn
@@ -1999,6 +2005,16 @@ func dockHoldNeed(st *statusOut, hold *dockHold, identifiers bool) *dockNeed {
 	if (cause == "" || cause == "other") && (hold == nil || !hold.Marked) && st != nil && st.State.LastCheck != nil && st.State.LastCheck.Action == "await_user" {
 		if reason, action := spendHoldNeed(st.State.LastCheck.Reason); reason != "" {
 			n.Waiting, n.By, n.Reason, n.Action = "limit", "check", reason, action
+		}
+	}
+	if st != nil && st.UnknownError != nil && (hold == nil || !hold.Marked) {
+		n.Waiting, n.By = "asked", "check"
+		n.Reason = unknownErrorReason + " " + st.UnknownError.usage()
+		n.Action = "Run looptender status to see what the error said. Resume tries again."
+		if slices.Contains(st.UnknownError.Answers, control.AnswerAsLimit) {
+			if peerChainReadable {
+				n.Action += " The resume --as-limit command that status prints, run from an ordinary terminal, treats it as a usage limit once."
+			}
 		}
 	}
 	if hold != nil && !hold.At.IsZero() {

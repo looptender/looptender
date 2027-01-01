@@ -60,6 +60,9 @@ func awaitOnlyResume(e env, cfg *config.Config, note, since string) int {
 		if err := resumeDeadlineRefusal(cfg, now); err != nil {
 			return fmt.Errorf("resume --await-user-only refused; nothing changed: %w", err)
 		}
+		if err := state.DropLimitAnswer(dir); err != nil {
+			return fmt.Errorf("resume --await-user-only refused: an earlier answer to treat an error as a limit could not be removed: %w; the loop is still %s", err, f.Summary())
+		}
 		if err := resumeEpisode(dir, f.EpisodeHold, now, cfg.Loop.Errors.MaxReprompts, f.BriefHold...); err != nil {
 			return fmt.Errorf("%w, so nothing was changed and the loop is still %s: %v", errEpisodeState, f.Summary(), err)
 		}

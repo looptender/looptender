@@ -311,7 +311,7 @@ func TestTransferPreviewReportsBeyondErroredAndActiveChildren(t *testing.T) {
 	if r.Children == nil || r.Children.WouldMove != state.MaxMovedChildren || r.Children.Beyond != 2 || r.Children.BeyondErrored != 1 || r.Children.BeyondActive != 1 {
 		t.Fatalf("%+v", r.Children)
 	}
-	if !strings.Contains(out, "Those left behind include 1 in error and 1 active.") {
+	if !strings.Contains(out, "Those left behind include 1 in error, 1 active and 0 with something queued.") {
 		t.Fatalf("%s", out)
 	}
 }

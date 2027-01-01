@@ -461,7 +461,7 @@ profile that cannot be read makes the loop behave as for an unreadable list
 - A refusal, policy block or account restriction is never a limit, so it
   never moves a loop within a profile either. The `decideError` classes are
   unchanged.
-- `unknown` never triggers failover.
+- `unknown` never triggers failover by itself.
 - Stop and pause win on the next check. A profile change applies at the next
   check, never mid-turn, as for the standard list.
 - Creating, editing, deleting and assigning a profile are a person's

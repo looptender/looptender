@@ -762,7 +762,9 @@ func (w *World) invariants(s *Step) {
 		plugin := len(c) == 4 && c[0] == "provider-retry" && (c[1] == "explain" || c[1] == "status") && c[3] == "--json"
 		providers := (len(c) == 3 && c[0] == "provider" && c[1] == "list" && c[2] == "--json") || (len(c) == 4 && c[0] == "provider" && c[1] == "models" && c[3] == "--json")
 		concurrency := len(c) == 3 && c[0] == "concurrency-limit" && c[1] == "status" && c[2] == "--json"
-		if !plugin && !providers && !concurrency && (len(c) < 2 || c[0] != "thread") {
+		usage := len(c) >= 4 && c[0] == "settings" && c[1] == "usage" && c[2] == "--refresh" && c[3] == "--json"
+		version := len(c) == 1 && c[0] == "--version"
+		if !plugin && !providers && !concurrency && !usage && !version && (len(c) < 2 || c[0] != "thread") {
 			w.Failf(s, "unexpected bb command %v", c)
 		}
 	}
@@ -943,6 +945,19 @@ func (th *Thread) Set(status string) {
 	}
 	env := map[string]any{"id": exampleEnvironment, "projectId": exampleProject, "hostId": "host_example", "path": th.w.Project}
 	th.w.writeJSON(th.ID+".show", map[string]any{"thread": t, "environment": env})
+}
+
+func (th *Thread) RunsModel(model string) {
+	th.w.writeJSON(th.ID+".options", map[string]string{"model": model, "reasoningLevel": "medium", "permissionMode": "accept-edits"})
+}
+
+func (th *Thread) Model() string {
+	var options map[string]string
+	b, err := os.ReadFile(filepath.Join(th.w.world, th.ID+".options"))
+	if err != nil || json.Unmarshal(b, &options) != nil {
+		th.w.t.Fatalf("%s has no model on record: %v", th.ID, err)
+	}
+	return options["model"]
 }
 
 func (th *Thread) Queue(n int) {

@@ -428,6 +428,16 @@ Rules:
     as distinct from a person's resume: `by` (`owner_thread`), `hold`
     (`transfer` or `owner_request`), `generation`, `at`, `text`, and `thread`
     only with identifiers. Omitted when it never has.
+  - `unknownError` (unreleased): the open question about an
+    [error Looptender does not know](operations.md#an-error-looptender-does-not-know),
+    only while the loop waits for a person. `question` (its id), `raisedAt`,
+    `routeText` and `usageText` (words for a person), `looksLikeALimit` and
+    `answers` (`as_limit`, `try_again`, `leave_held`), with optional
+    `httpStatus`, `exitCode`, `usageNotRead`,
+    `usedPercent` and `resetsAt`, all from structured fields. `route`,
+    `usageWindow`, `category` and `code` are sent only with identifiers.
+    `as_limit` is left out once the shown reset has passed, and always for a
+    remote session and in the cloud snapshot, which cannot give that answer.
   - `repository`: local `?identifiers=1` and local embedded Studio only
     (`path`, optional `paths` when multiple repositories are tracked, and
     optional GitHub `url` when `pr_backlog.repo` is configured as a valid
@@ -689,8 +699,31 @@ warnings of a route change, a held occurrence when enabling a schedule, a way
 to open a session that nobody has tried, "Account identity is not verified"
 when reviewing an account selection, and route-reference or incomplete-registry
 warnings when removing an account from the catalog. `Result` has `outcome` (`done`, `refused`, `review_again`,
-`succeeded`, `failed`, `unavailable`, `uncertain`), `text`, and `retry` when a
-fresh review may succeed.
+`succeeded`, `failed`, `unavailable`, `uncertain`), `text`, `retry` when a
+fresh review may succeed, and `code` for the refusals this document names.
+
+**Treat an error as a limit (unreleased).** While a loop's `unknownError.answers`
+has `as_limit`, `prepare` also takes
+`{"action": "resume", "asLimit": "<unknownError.question>"}`. The first line of
+the review says what the next check does when that is known: it steps down to a
+named model, moves to a named route (with its account, and "billed per use" for
+a metered one), or waits for a reset, sent as a time part. Otherwise one line
+names these and the fourth outcome: it tries again on the same route. The same
+line starts with the stop or pause the answer also ends, and says when
+supervision is off and nothing happens until it is enabled. The next lines say that
+the error counts as a limit once, that the counts of re-prompts and nudges start
+over, and that no new BB thread is created; the general lines about resuming are
+left out here. The loop's `reason` is one sentence while `unknownError` is sent,
+which has the usage. `confirm` takes `{"action":
+"resume"}` as usual; the question stays with the form, and `asLimit` there is
+refused with `400`. If the question was closed or replaced, at `prepare` or
+`confirm`, `result.outcome` is `refused` and `result.code` is
+`question_changed`; if it does not offer this answer, `as_limit_not_offered`;
+if the reset it showed has passed, `window_reset`; if the answer could not be
+saved, `as_limit_unsaved`. Nothing is changed in any of these cases. While this
+question is open, the review of a plain `resume` is titled and confirmed as
+"Try again". It follows the rules for `resume` below, and
+a remote session cannot send it (`400`).
 
 Stop and pause reviews from `api/v2` have exactly two `lines`, so that they are
 in view on a short phone screen: what a stop does to a running turn and that
@@ -3061,6 +3094,34 @@ proposal (`kind`, `action`, target fields `key` or `account` / `reservePercent`
 `confirmPath` / `confirmBody` with the person's session and `X-Keepgoing-Form`
 header; Ask never calls `prepare` or `confirm` itself, and invalid or
 disallowed proposals are dropped by the core.
+
+`answer.setup` is there when a person asked to
+[set fallbacks](ask.md#setting-fallbacks-by-asking). The core writes all of it,
+and `parts` with it; an answer has `setup` or `prepare`, never both.
+
+| Field | What |
+| --- | --- |
+| `kind` | `fallbacks` |
+| `op` | `replace` for a whole new list, or `add_first`, `add_last`, `add_before` or `remove` for one change to the list each coordinator has |
+| `pick` | every coordinator the [limits plan](#when-a-limit-hits) lists: `key`, `title`, `text`, `ticked`, `can` (false: it cannot be ticked, and `text` says why), `after` (the list it ends up with), and `other: true` for a loop that is not a coordinator, to list under its own heading. `text` names every step that goes |
+| `steps` | in order, each shown with its provider: `provider`, `providerName`, `model`, `modelName`, `effort`, `lanes` (`text`, and `keep` or `model` and `effort`), and `kind` when the default list has the model in more than one; send it on. Empty for the other four `op`s |
+| `changeText`, `change` | for those four: one sentence, and the `change` to pass to `prepare` as it is |
+| `default` | true when they asked about new coordinators: prepare with `loops: []` and `default: true` |
+| `guessed` | what the person's words left open and Looptender filled in: `coordinator`, `op` (what to do with the list, its order and its steps), `effort` or `lanes`, also when the form does not match the words. Mark those parts as a guess; `note` starts with a sentence for each. Absent when nothing was |
+| `note` | what else to know, in one line |
+| `question` | instead of `pick` and `steps`, which are then empty: `about` (`coordinator`, `model`, `effort` or `op`), `lead` (also the answer's text), `text`, and `choices` of `label`, `note` and `say`, the text to send as the next question |
+| `form` | the person's own words the answer was made from; a follow-up starts from it |
+
+A follow-up question can carry `ticked`, the keys ticked on the last answer.
+They count, also with `larger`, while the question is about the same
+coordinators as the last answer that had ticks. An answer that only asked a
+question does not count as one. They also stay when the new question names no
+coordinator, and "everyone" ticks everyone. Coordinators the new question leaves out or puts
+back are applied after them.
+
+To review it, send the ticked keys and the steps, or `change` instead of
+`steps`, to `POST api/v2/limits/prepare`, without `providerName`, `modelName` and
+`lanes.text`. Leave `lanes` out when only `text` was in it.
 
 ## Errors
 
