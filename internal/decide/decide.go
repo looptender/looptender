@@ -502,7 +502,7 @@ func observedReason(o Observation) string {
 const NetworkDownReason = "network down; waiting for connectivity"
 
 const TargetGoneReason = "target gone (archived, deleted, or not found)"
-const ObservedGoneReason = "target gone: the observed session ended"
+const ChatClosedReason = "chat closed; carries on when it is opened again"
 
 const HandoffDeferredReason = "handoff deferred: no fallback could be confirmed in this check; the next check retries"
 
@@ -517,7 +517,10 @@ func Decide(in Input) Decision {
 func decideUngated(in Input) Decision {
 	d := decideTarget(in)
 	if in.ObservedOnly && d.Reason == TargetGoneReason {
-		d.Reason = ObservedGoneReason
+		if declined, held := observedDeclined(in); held {
+			return declined
+		}
+		return none(ChatClosedReason)
 	}
 	return d
 }

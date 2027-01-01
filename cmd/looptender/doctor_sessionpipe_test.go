@@ -499,7 +499,7 @@ func TestDoctorSessionpipeSessionCheck(t *testing.T) {
 		{"no event yet", "", false, "unavailable", "state is unknown now"},
 		{"started", started, false, "ok", "reads between turns now"},
 		{"working", started + working, false, "ok", "reads working now"},
-		{"ended, not yet held", started + ended, false, "warning", "The next check holds the loop"},
+		{"ended, not held", started + ended, false, "warning", "The chat is closed. The loop is not held"},
 		{"ended and held", started + ended, true, "warning", "has not started again, and the loop is held"},
 		{"started again while held", started + ended + again, true, "warning", "reads between turns now, but the loop is held for a person"},
 		{"started again after a resume", started + ended + again, false, "ok", "reads between turns now"},

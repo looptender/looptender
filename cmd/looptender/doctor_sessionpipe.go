@@ -505,11 +505,11 @@ func doctorSessionpipeSession(ctx context.Context, r *doctorReport, id, stateDir
 	case o.Gone && held:
 		r.add(id, "warning", "The session has ended and has not started again, and the loop is held for a person.", "Open the session again under the same id in its own program, then resume the loop. "+resume)
 	case o.Gone:
-		r.add(id, "warning", "The session has ended and has not started again. The next check holds the loop for a person.", "Open the session again under the same id in its own program. If a check has held the loop by then, a person resumes it.")
+		r.add(id, "warning", "The chat is closed. The loop is not held: checks go on and nothing is sent.", "Open the same session again in its own program and the loop carries on by itself. A new session has another id and does not count. If the work is finished, stop the loop.")
 	case o.State == decide.Unknown:
 		r.add(id, "unavailable", "The session's state is unknown now: the events file has no event of this session yet, its last event is older than stale_after, or a long file is still being read.", "")
 	case held:
-		r.add(id, "warning", "The session reads "+sessionpipeReading(o)+" now, but the loop is held for a person, and a held loop reads nothing: status keeps the reason the hold was set for. A session that ended and was opened again under the same id reads this way.", "Read the hold's reason in status. If it was the session ending, the session is back. "+resume)
+		r.add(id, "warning", "The session reads "+sessionpipeReading(o)+" now, but the loop is held for a person, and a held loop reads nothing: status keeps the reason the hold was set for. A hold an earlier build set because the session ended also stays until a person resumes.", "Read the hold's reason in status. If it was the session ending, the session is back. "+resume)
 	default:
 		r.add(id, "ok", "The session reads "+sessionpipeReading(o)+" now. Doctor read the events file without moving the loop's place in it.", "")
 	}

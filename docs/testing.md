@@ -2243,9 +2243,9 @@ never read or written. Node must be on `PATH`.
 | [`TestRealProgramDeliversAWakeToAStandInAgent`](../internal/adapter/sessionpipe/real_program_test.go) | Answers the same command with its control service running, for a session of a [stand-in agent program](#a-wake-delivered-to-a-stand-in-agent) | A session written to a moment ago: refused with code `harness`, no turn started, the next wake held. The same session once idle: the stand-in runs one turn that starts with the wake text, the wake is recorded as answered, and the next wake is not held |
 | [`TestRealProgramHoldsASecondWakeWhileTheFirstIsAnswered`](../internal/adapter/sessionpipe/real_program_test.go) | Delivers a wake to the stand-in agent, which is kept answering | While the first wake is answered its record says delivering and a second wake is not started, so the stand-in gets one turn; once it answers, the record says answered and nothing is pending ([below](#a-second-wake-while-the-first-is-answered)) |
 | [`TestACheckWakesAnIdleSessionThroughTheRealSessionpipeProgram`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers the wake one `tick` of a waking loop sends, to the stand-in agent | The whole path from a check to the agent ([below](#a-check-that-wakes-a-session-end-to-end)) |
-| [`TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers that wake to a stand-in agent that fires the session's own hooks, and writes their events | Working during the turn, then gone and held ([below](#a-woken-turn-that-fires-the-sessions-own-hooks)) |
+| [`TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers that wake to a stand-in agent that fires the session's own hooks, and writes their events | Working during the turn, then closed: nothing held and nothing sent ([below](#a-woken-turn-that-fires-the-sessions-own-hooks)) |
 | [`TestRealProgramAskedSessionCountsAsChildWork`](../internal/adapter/sessionpipe/real_program_test.go) | Writes `delegated_by` on every tier-0 event of a second session whose hooks run with `SESSIONPIPE_ASKED_BY` naming the observed one: a start, a prompt, a permission notification, a stop, a second prompt and a session end | With [`children: observed`](sessionpipe.md#observed-children) the reader counts 0, 1, 1, 0, 1, then 0 working children while the observed session stays idle; a reader without the key counts none from the same file; the record keeps neither session id as written |
-| [`TestRealProgramSessionThatEndsAndStartsAgain`](../cmd/looptender/doctor_sessionpipe_session_program_test.go) | Writes a start, an end, a start with source `resume` under the same id, then a prompt | The loop holds at the end and reads on after a person's `resume`; doctor says what the session reads at each step ([below](#a-session-that-ends-and-starts-again)) |
+| [`TestRealProgramSessionThatEndsAndStartsAgain`](../cmd/looptender/doctor_sessionpipe_session_program_test.go) | Writes a start, an end, a start with source `resume` under the same id, then a prompt | The loop waits at the end and carries on by itself when the session starts again; doctor says what the session reads at each step ([below](#a-session-that-ends-and-starts-again)) |
 | [`TestDoctorReadsTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `--version`, `status --json`, `ask status` and `pool --json` | Doctor's version, hooks, sink, pool and send steps read them; the events file step changes once the first event is written; the program's version is the newest one the [tested-versions record](../internal/adapter/capability/tested_versions.go) names |
 | [`TestRealProgramAnswersAWakeFromACopy`](../internal/adapter/sessionpipe/real_program_test.go) | Answers the same command with its control service running, for a Claude Code session of the [stand-in agent program](#a-wake-answered-by-a-copy) | Nothing holds the session: the stand-in resumes it in place and the wake is recorded as answered. A live process holds it: sessionpipe runs the stand-in with `--fork-session`, its result names the copy, the wake is recorded as answered by a copy with no ID or text kept, the next wake is held with no time limit until a release, and nothing is sent to the copy. The look before a wake is replaced here, since it would stop both wakes; with it, the open session gets nothing |
 | [`TestRealProgramWakesASessionThatIsListening`](../internal/adapter/sessionpipe/real_program_test.go) | Runs `wait --session <id>` for the same open Claude Code session, and answers `control status --json` and the ask | Without the wait the session is not in `waiting`; with it, it is, the wait prints the wake, and no copy is started |
@@ -2277,7 +2277,7 @@ skipped test cannot pass it. Each run also carries four controls that must fail:
 ### A session that ends and starts again
 
 [`TestRealProgramSessionThatEndsAndStartsAgain`](../cmd/looptender/doctor_sessionpipe_session_program_test.go)
-runs `enable`, `tick`, `status`, `doctor` and `resume` on an observed loop
+runs `enable`, `tick`, `status` and `doctor` on an observed loop
 while the real program's hook writes one fictional session's events: a start,
 an end, a start with source `resume` under the same id, then a prompt. The
 workflow above runs it with the other real-program tests and requires it to
@@ -2286,9 +2286,8 @@ pass by name.
 | Step | What is checked |
 | --- | --- |
 | Session started | The check reads idle; doctor's `session` check is ok, "reads between turns now" |
-| Session ended | Doctor warns that the next check holds the loop; the check holds it for a person |
-| Session started again, loop still held | The check reads nothing ("not observed") and `status` still says awaiting user; doctor warns that the session reads between turns while the loop is held |
-| A person's `resume`, then a prompt | The checks read idle, then working; doctor's `session` check is ok |
+| Session ended | Doctor warns that the chat is closed and the loop is not held; the check and `status` say "chat closed; carries on when it is opened again" |
+| Session started again, then a prompt | With no `resume`, the checks read idle, then working; doctor's `session` check is ok |
 | Every doctor run | The reader's record is the same bytes before and after |
 
 **Local run, 2026-12-30.** Passed on macOS arm64 against the sessionpipe 0.22.1
@@ -2298,8 +2297,7 @@ read keeping its place, it failed with "doctor changed the reader's record".
 
 **Not covered.** A real agent ending and continuing a session: the hook
 payloads are fictional. Whether each harness keeps the same session id when a
-session is opened again is the harness's behaviour and is not tested here. The
-hold is not lifted automatically.
+session is opened again is the harness's behaviour and is not tested here.
 
 **To move to a newer sessionpipe:** change the version in
 [`package.json`](../internal/testsessionpipe/program/package.json), run
@@ -2515,8 +2513,8 @@ with source `resume`, `UserPromptSubmit`, then, once it answers, `Stop` and
 | --- | --- |
 | One `tick`, the session idle | The check wakes it; the stand-in runs one turn |
 | A `tick` while the stand-in answers | The check reads working and sends nothing |
-| The stand-in answers and its session ends | The next `tick` holds the loop for a person, "target gone: the observed session ended", and sends nothing |
-| A person's `resume`, the session not started again | The next `tick` holds the loop again; the stand-in has still run one turn |
+| The stand-in answers and its session ends | The next `tick` says "chat closed; carries on when it is opened again", holds nothing and sends nothing |
+| The session not started again | The stand-in has still run one turn |
 
 So a session whose woken turn ends the session takes one wake. The hook
 payloads are fictional and the order is taken from recordings of `codex exec`,
