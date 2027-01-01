@@ -172,6 +172,7 @@ type dockLoop struct {
 	Identifiers       *dockIdentifiers       `json:"identifiers,omitempty"`
 	NoProgress        *noProgressView        `json:"noProgress,omitempty"`
 	ModelStep         *modelStepView         `json:"-"`
+	QuietLoop         *quietLoopOut          `json:"-"`
 	ModelSwitch       *modelSwitchView       `json:"-"`
 	UsageBurn         *usageBurnView         `json:"usageBurn,omitempty"`
 	MigrationReview   dockMigrationReview    `json:"migrationReview"`
@@ -1627,6 +1628,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		np.Text = noProgressText(np, loopHeld(st.Control, st.controlUnreadable))
 		l.NoProgress = &np
 		l.ModelStep = st.ModelStep
+		l.QuietLoop = st.QuietLoop
 		l.ModelSwitch = st.ModelSwitch
 		l.UsageBurn = st.UsageBurn
 		if r := st.Refusals; r.Total > 0 || r.Question != "" {
@@ -2244,6 +2246,9 @@ func dockFallbackReadiness(st *statusOut, chain *dockChainInput) dockFallbacks {
 }
 
 func dockWindowName(key string) string {
+	if name := accounts.ClaudeWindowModel(key); name != "" {
+		return name + " week"
+	}
 	switch key {
 	case "five_hour":
 		return "5-hour"

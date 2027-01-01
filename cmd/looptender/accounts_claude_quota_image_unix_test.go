@@ -303,3 +303,95 @@ func TestClaudeCopyDirectoryAvoidsTheSharedTemporaryDirectory(t *testing.T) {
 		t.Fatalf("with TMPDIR the copies go to %q", got)
 	}
 }
+
+const fixtureProgram = "claude.app/Contents/MacOS/claude"
+
+var fixtureFiles = []string{fixtureProgram, "claude.app/Contents/Info.plist", "claude.app/Contents/CodeResources", "claude.app/Contents/_CodeSignature/CodeResources"}
+
+func claudeBundleFixture(t *testing.T) (string, *[]string) {
+	t.Helper()
+	_, checks := claudeImageFixture(t)
+	parent := t.TempDir()
+	for _, name := range []string{"claude.app", "claude.app/Contents", "claude.app/Contents/MacOS", "claude.app/Contents/_CodeSignature"} {
+		if err := os.Mkdir(filepath.Join(parent, name), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range fixtureFiles {
+		if err := os.WriteFile(filepath.Join(parent, name), []byte("example "+name), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return parent, checks
+}
+
+func TestClaudeReadAppBundle(t *testing.T) {
+	for _, kind := range []string{"unchanged", "changed", "link", "missing", "shared", "extra", "oversize", "during verification"} {
+		t.Run(kind, func(t *testing.T) {
+			parent, checks := claudeBundleFixture(t)
+			src := filepath.Join(parent, fixtureProgram)
+			plist := filepath.Join(parent, "claude.app/Contents/Info.plist")
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch kind {
+			case "link":
+				must(os.Remove(plist))
+				must(os.Symlink(filepath.Join(t.TempDir(), "outside"), plist))
+			case "missing":
+				must(os.Remove(plist))
+			case "shared":
+				must(os.Chmod(filepath.Dir(src), 0777))
+			case "extra":
+				must(os.WriteFile(filepath.Join(filepath.Dir(src), "other"), []byte("example"), 0600))
+			case "oversize":
+				must(os.Truncate(src, accountClaudeImageMaxBytes))
+			case "during verification":
+				accountClaudeSignature = func(_ context.Context, path string) error {
+					if strings.HasSuffix(path, ".app") {
+						must(os.Remove(filepath.Join(path, "Contents/Info.plist")))
+					}
+					return nil
+				}
+			}
+			image, unchanged, used, err := accountClaudeImages.verified(context.Background(), src)
+			if kind != "unchanged" && kind != "changed" {
+				if err == nil || image != "" || len(*checks) != 0 {
+					t.Fatalf("unexpected copy %q %v", image, err)
+				}
+				return
+			}
+			must(err)
+			defer used()
+			must(unchanged())
+			dir, ok := strings.CutSuffix(image, "/"+fixtureProgram)
+			if !ok || image == src || len(*checks) != 2 || (*checks)[0] != filepath.Join(dir, "claude.app") || (*checks)[1] != image {
+				t.Fatalf("unexpected checks %v", *checks)
+			}
+			for _, name := range fixtureFiles {
+				raw, err := os.ReadFile(filepath.Join(dir, name))
+				must(err)
+				if string(raw) != "example "+name {
+					t.Fatal(name)
+				}
+			}
+			if kind == "changed" {
+				must(os.Remove(filepath.Join(dir, "claude.app/Contents/CodeResources")))
+				if unchanged() == nil {
+					t.Fatal("changed resources accepted")
+				}
+				if _, err := accountClaudeImages.admitted(context.Background(), src); err == nil {
+					t.Fatal("changed cache accepted")
+				}
+				return
+			}
+			again, err := accountClaudeImages.admitted(context.Background(), src)
+			if err != nil || again != image || len(*checks) != 2 {
+				t.Fatal("copy not reused", err)
+			}
+		})
+	}
+}

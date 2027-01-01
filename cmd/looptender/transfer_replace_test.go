@@ -163,7 +163,7 @@ func TestTransferReplaceChildrenUnsettled(t *testing.T) {
 	m.spawnErr, m.unlisted = bb.ErrSpawnUncertain, true
 	code, _, errs := runReplace(t, path, "--model", "example-small-model")
 	st, _ := state.Load(dir)
-	if code != exitFailed || len(m.spawned) != 1 || st.ChildSuccessors.Intent == nil || !strings.Contains(errs, "lane (continued, ") {
+	if code != exitFailed || len(m.spawned) != 1 || st.ChildSuccessors.Intent == nil || !strings.Contains(errs, "lane · continued ") {
 		t.Fatal(code, errs, st.ChildSuccessors)
 	}
 	m.titles[st.ChildSuccessors.Intent.Title] = []string{"thr_found_lane"}

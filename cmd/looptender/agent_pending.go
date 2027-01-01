@@ -7,8 +7,6 @@ import (
 	"github.com/looptender/looptender/internal/state"
 )
 
-const agentPendingWarnAfter = 3 * time.Hour
-
 type agentPendingOut struct {
 	Target string    `json:"target"`
 	Since  time.Time `json:"since"`
@@ -35,7 +33,7 @@ func doctorAgentPending(r *doctorReport, dir string, last *state.Check) {
 		r.add("supervisor.agent_pending", "unavailable", "The agent reads pending, and since when is unavailable: "+err.Error()+".", "The next check starts the record again.")
 		return
 	}
-	if p == nil || p.Lasted() < agentPendingWarnAfter {
+	if p == nil || p.Lasted() < state.AgentPendingLong {
 		return
 	}
 	r.add("supervisor.agent_pending", "warning",

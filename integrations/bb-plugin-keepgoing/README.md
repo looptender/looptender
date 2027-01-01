@@ -291,7 +291,7 @@ An agent in a BB thread has a `looptender_add_this_thread` tool. When the person
 
 - It acts only on the thread it runs in; BB supplies that thread, and the tool takes none.
 - If the thread already has a loop it reports it and points the person to **Attach existing loop** on the card; it never attaches one itself. It never makes a second loop, never resumes, renews or clears a hold, and never changes routes or accounts.
-- Starting goes through the same path as the card's start, which may install that loop's user service (launchd or systemd) so it survives a restart.
+- Starting goes through the same path as the card's start, which may install that loop's user service (launchd or systemd) so it survives a restart. When looptender refuses the service because of a `PATH` entry or its own location, nothing is started and its message is shown ([details](../../docs/services.md#which-path-and-executable-a-service-may-record)).
 - An uncertain create, start or check afterwards is reported as incomplete with the `looptender status -c` command to check it, and is not retried.
 - It refuses a lane (its parent's loop covers it) and an archived thread.
 - It is off by default. While the setting **Let a thread's agent add its own thread** is off, new agent sessions are not given the tool or its instructions, and a call that still arrives is refused without naming the setting.

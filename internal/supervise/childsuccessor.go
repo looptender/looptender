@@ -2,8 +2,6 @@ package supervise
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -34,6 +32,7 @@ type laneRetryReleaser interface {
 
 type ReplacePlan struct {
 	Loop                   string
+	Name                   string
 	Coordinator            string
 	Provider               string
 	Model                  string
@@ -104,12 +103,14 @@ const (
 	successorFindTime    = 20 * time.Second
 )
 
-func successorTitle(loop string) (string, error) {
-	b := make([]byte, 4)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
+func successorName(p ReplacePlan, title string) string {
+	switch {
+	case title != "":
+		return title
+	case p.Name != "":
+		return p.Name + " · lane"
 	}
-	return fmt.Sprintf("keepgoing: %s lane (continued, %s)", loop, hex.EncodeToString(b)), nil
+	return p.Loop + " · lane"
 }
 
 func successorPrompt(loop, child, memoryDir string) string {
@@ -380,13 +381,12 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 			complete = false
 			break
 		}
-		title, err := successorTitle(p.Loop)
+		nameCtx, nameCancel := context.WithTimeout(ctx, newThreadPlaceTime)
+		title, err := continuedTitle(successorName(p, sourceTitle(nameCtx, maker, c.id)), p.Provider)
+		nameCancel()
 		if err != nil {
 			return res, errors.New("could not generate a title")
 		}
-		nameCtx, nameCancel := context.WithTimeout(ctx, newThreadPlaceTime)
-		title = continuationTitle(nameCtx, maker, c.id, title)
-		nameCancel()
 		if env.Held() || env.Left() < successorSpawnTime+successorFindTime {
 			complete = false
 			break
@@ -511,7 +511,8 @@ func (t *tick) replaceBlockedChildren() (held bool) {
 		return false
 	}
 	model, reasoning := c.BB.SuccessorModel()
-	p := ReplacePlan{Loop: t.loop.Name, Coordinator: coordinator, Provider: c.Provider, Model: model, Reasoning: reasoning, MemoryDir: prompt.ObserveSharedPointers(t.loop).MemoryDir,
+	name, _ := t.shownName(coordinator)
+	p := ReplacePlan{Loop: t.loop.Name, Name: name, Coordinator: coordinator, Provider: c.Provider, Model: model, Reasoning: reasoning, MemoryDir: prompt.ObserveSharedPointers(t.loop).MemoryDir,
 		Permission: c.BB.SuccessorPermission(), UnknownChildPermission: config.DefaultNewThreadPermission, Lifetime: t.loop.Limits.MaxChildSuccessors, DryRun: t.opts.DryRun,
 		Reserve:         func() error { _, err := t.reserveSend(childSuccessorAction, coordinator); return err },
 		PastQueuedRetry: true, WaitIfResetWithin: t.loop.Errors.WaitIfResetWithin.Duration,

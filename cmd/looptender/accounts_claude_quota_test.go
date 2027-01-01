@@ -18,6 +18,9 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/accountuse"
+	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/routeplan"
 	"github.com/looptender/looptender/internal/testexec"
 )
 
@@ -541,4 +544,119 @@ func TestClaudeSignatureRequirementIsExact(t *testing.T) {
 	if accountClaudeSignatureRequirement != want {
 		t.Fatalf("requirement changed: %s", accountClaudeSignatureRequirement)
 	}
+}
+
+func TestClaudeQuotaModelWeeks(t *testing.T) {
+	const reply = `{"rate_limits_available":true,"rate_limits":{"five_hour":null,"seven_day":{"utilization":60,"utilization_precise":59.6,"resets_at":"2030-01-08T22:00:00Z","limit_dollars":12345,"locked_reason":null},"seven_day_opus":null,"seven_day_sonnet":null,"seven_day_oauth_apps":{"utilization":100},"limits":[
+ {"kind":"weekly_all","group":"weekly","percent":60,"percent_precise":59.6,"resets_at":"2030-01-08T22:00:00+00:00","severity":"warning","is_active":false,"scope":null},
+ {"kind":"weekly_scoped","group":"weekly","percent":100,"percent_precise":100,"resets_at":"2030-01-08T22:00:00+00:00","severity":"critical","is_active":true,"scope":{"model":{"display_name":" Fable ","id":null},"surface":null},"scope_key":"private-example"},
+ {"kind":"weekly_scoped","group":"weekly","percent":32,"scope":{"model":{"display_name":"Example Next 3.5"}}}],
+ "model_scoped":[{"display_name":"Fable","utilization":100,"resets_at":"2030-01-08T22:00:00Z"}],"extra_usage":{"spend":12345},"pace":{},"seven_day_breakdown":{"private-example":1},"promo_credits":{},"future":true}}`
+	d, reason := accountClaudeQuotaParse([]byte(reply), nil)
+	if reason != "" || d == nil || d.Partial || !accounts.ValidQuotaDetails(d) {
+		t.Fatalf("%+v %s", d, reason)
+	}
+	windows := accounts.ClaudeWindows(d)
+	if len(windows) != 4 || windows[0].Key != "seven_day" || windows[0].UsedPercent != 60 || windows[1].Key != "seven_day_oauth_apps" || windows[1].Model != "" || windows[2].Model != "Fable" || windows[2].UsedPercent != 100 || windows[2].ResetsAt == nil || windows[3].Model != "Example Next 3.5" {
+		t.Fatal(windows)
+	}
+	raw, err := json.Marshal(d)
+	if err != nil || bytes.Contains(raw, []byte("private-example")) || bytes.Contains(raw, []byte("12345")) {
+		t.Fatal("unrelated data retained")
+	}
+	readAt := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
+	dir, entry := accountFixture(t, "claude-code")
+	view, err := accountQuotaRefresh(context.Background(), dir, entry.ID, nil, func(context.Context, string, string, []string, string) ([]byte, error) { return []byte(reply), nil }, os.Environ(), func() time.Time { return readAt })
+	if err != nil || view.State != "reported" || len(accounts.ClaudeWindows(view.Details)) != 4 {
+		t.Fatal("saved reading unavailable", err)
+	}
+	if studioWindowLabel(accountuse.WindowUse{Bucket: windows[2].Key}) != "Fable week" {
+		t.Fatal("model label lost")
+	}
+	v := accounts.QuotaView{State: "reported", Source: accounts.ClaudeQuotaSource, RetrievedAt: &readAt, Freshness: "provider_unknown", Details: d}
+	summary := accounts.SummarizeQuota(v, readAt)
+	v.Summary = &summary
+	text, _ := usageQuota(map[string]accounts.QuotaView{"example": v}, "example", readAt)
+	if summary.Partial || summary.Rows[2].Name != "Fable week" || !strings.Contains(text, "Fable week") || dockWindowName(windows[2].Key) != "Fable week" {
+		t.Fatal(summary, text)
+	}
+	if scope, label := limitsWindowLabel("claude-code", decide.LimitWindow{Key: windows[2].Key}); scope != "model" || label != "Fable week" {
+		t.Fatal(scope, label)
+	}
+	u, ok := quotaViewToProbeUsage("claude-code", v, readAt)
+	if !ok || len(u.Windows) != 4 || u.Windows[2].Key != windows[2].Key {
+		t.Fatal(u)
+	}
+	v.Details = &accounts.QuotaDetails{Buckets: []accounts.QuotaBucket{d.Buckets[0], d.Buckets[2]}}
+	meta := buildRoutePlanAccountMap(&accounts.File{Entries: []accounts.Entry{entry}}, accounts.View{}, map[string]accounts.QuotaView{entry.ID: v}, nil, readAt)[entry.ID]
+	for _, model := range []string{"claude-fable-1", "claude-other"} {
+		rung := routeplan.RungInput{Model: model}
+		applyAccountMetaToRung(&rung, meta, true)
+		if rung.Limit.Active != (model == "claude-fable-1") {
+			t.Errorf("wrong limit on %s", model)
+		}
+	}
+	duplicate := strings.ReplaceAll(reply, "Fable", "Opus")
+	duplicate = strings.Replace(duplicate, `"seven_day_opus":null`, `"seven_day_opus":{"utilization":100,"resets_at":"2030-01-08T22:00:00Z"}`, 1)
+	if got, reason := accountClaudeQuotaParse([]byte(duplicate), nil); reason != "" || got == nil || got.Partial || len(got.Buckets) != 4 {
+		t.Fatal("duplicate week", reason)
+	}
+	for _, tc := range [][2]string{{"weekly_all", "future_kind"}, {`"surface":null`, `"surface":"example"`}, {`"percent":60`, `"percent":61`}, {`"utilization":60`, `"utilization":null`}, {" Fable ", `Fa\nble`}, {"2030-01-08T22:00:00Z", "2030-01-09T22:00:00Z"}} {
+		changed := strings.Replace(reply, tc[0], tc[1], 1)
+		if got, reason := accountClaudeQuotaParse([]byte(changed), nil); reason != "" || got == nil || !got.Partial {
+			t.Errorf("missing partial for %q", tc)
+		}
+	}
+}
+
+func TestClaudeModelWeekAccountRoom(t *testing.T) {
+	now := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
+	catalog := accounts.File{Salt: strings.Repeat("ab", 32)}
+	cache := accountuse.QuotaCache{Views: map[string]accounts.QuotaView{}}
+	var loops []accountuse.LoopObservation
+	for i, used := range []int{60, 96} {
+		id := strings.Repeat(fmt.Sprint(i+1), 32)
+		catalog.Entries = append(catalog.Entries, accounts.Entry{ID: id, Label: fmt.Sprintf("Example %d", i), Provider: "claude-code"})
+		raw := fmt.Sprintf(`{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":%d},"limits":[{"kind":"weekly_scoped","group":"weekly","percent":100,"scope":{"model":{"display_name":"Fable"}}}]}}`, used)
+		d, reason := accountClaudeQuotaParse([]byte(raw), nil)
+		if reason != "" || d.Partial {
+			t.Fatal("incomplete reading", reason)
+		}
+		cache.Views[id] = accounts.QuotaView{State: "reported", Source: accounts.ClaudeQuotaSource, RetrievedAt: &now, Freshness: "provider_unknown", Details: d}
+		for _, name := range []string{"garden", "workshop"} {
+			loops = append(loops, accountuse.LoopObservation{Loop: fmt.Sprintf("%s-%d", name, i), ActiveProvider: "claude-code", StatedAccountID: id, StatedRouteValid: true})
+		}
+	}
+	uses := accountuse.Summarize(catalog, cache, loops, now)
+	if len(uses) != 2 || len(uses[0].Loops) != 2 || len(uses[0].Windows) != 2 {
+		t.Fatal(uses)
+	}
+	var report bytes.Buffer
+	writeAccountUseText(&report, accountUseReport{Catalog: "available", ReadAt: now, Accounts: uses})
+	if !strings.Contains(report.String(), "Fable week: 0% left") || strings.Contains(report.String(), accounts.ClaudeModelKey("Fable")) {
+		t.Fatal(report.String())
+	}
+	t.Run("Studio", func(t *testing.T) {
+		updating := map[string]dockAccountUpdating{uses[0].Handle: {updating: &accounts.UsageUpdating{State: "enabled"}}}
+		rows := studioAccountsOf(uses, nil, false, nil, nil, updating, dockClaudeLauncher{}, now, nil, nil)
+		acct := rows.Items[0]
+		if len(acct.Windows) != 2 || acct.Windows[0].Name != "Fable week" || acct.Windows[0].Kind != "other" || studioAccountRoom(acct, now) != studioRoomModel {
+			t.Errorf("room %v, windows %+v", studioAccountRoom(acct, now), acct.Windows)
+		}
+		raw, err := json.Marshal(studioSnapshot{Accounts: rows})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if room := studioWeeklyRoom(raw)[acct.ID]; room == nil || *room != 40 {
+			t.Fatal("wrong shared weekly room", room)
+		}
+	})
+	t.Run("shared warning", func(t *testing.T) {
+		if w := uses[0].Warning; w != nil {
+			t.Errorf("model week triggered shared warning: %s", w.Text)
+		}
+		if w := uses[1].Warning; w == nil || w.Window != "weekly window" || len(w.Alternatives) != 1 || w.Alternatives[0].Handle != uses[0].Handle || w.Alternatives[0].RemainingPercent != 40 {
+			t.Errorf("wrong shared warning or alternative: %+v", w)
+		}
+	})
 }
