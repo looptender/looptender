@@ -1,1 +1,2 @@
-- The Sessionpipe guide now records the first idle wake delivered to a real Claude Code agent: a session open in a window is answered by a copy of it, the loop cannot tell, and `max_sends` is what stops further wakes.
+- The Sessionpipe guide now records the first idle wakes delivered to a real Claude Code agent. With `sessionpipe wait` running in the chat, the wake is answered in that chat, seen in VS Code. Without it, a copy of the session answers, the loop cannot tell, and `max_sends` is what stops further wakes.
+- The lanes guide records the first lanes started by a real observed session, a Claude Code chat in VS Code, and gives the one line that tells such a chat about its loop.

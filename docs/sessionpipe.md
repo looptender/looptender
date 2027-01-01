@@ -879,7 +879,8 @@ read either: a link taken from a file another program writes is not launched.
     (BB's is one) is not found.
   - The session has never had a turn: until then Claude Code has written no
     transcript for sessionpipe to find it by.
-- **A wake to a Claude Code session open in a window is answered by a copy.**
+- **A wake to a Claude Code session open in a window is answered by a copy,
+  unless the session is waiting for one** ([below](#a-wake-that-lands-in-the-open-chat)).
   Seen live on 2027-01-01 with sessionpipe 0.22.1
   ([evidence](testing.md#sessionpipe-first-wake-to-a-real-agent-2027-01-01)):
   - sessionpipe ran `claude -p --resume <id> --fork-session` and the copy
@@ -889,6 +890,26 @@ read either: a link taken from a file another program writes is not launched.
     wake's record said `answered`. Nothing in `status` says a copy answered.
   - Until looptender notices copies, set a low `loop.limits.max_sends` on such a
     loop. Otherwise it can go on waking a session that never moves.
+- <a id="a-wake-that-lands-in-the-open-chat"></a>**A wake that lands in the open
+  chat.** Seen live on 2027-01-01 in a Claude Code chat in VS Code
+  ([evidence](testing.md#sessionpipe-a-wake-into-an-open-vs-code-chat-2027-01-01)).
+  Type this in the chat once:
+
+  ```text
+  Run `sessionpipe wait` in the background and keep it running.
+  ```
+
+  - While it runs, sessionpipe hands the wake to that command, the command ends,
+    and Claude Code starts a turn in the same chat. `sessionpipe control status
+    --json` lists the session under `waiting` when it is ready.
+  - Each wake ends the command, so it has to be started again. In both wakes
+    tried, Claude did that by itself. If it does not, the next wake is answered
+    by a copy. Looptender does not check for the waiter before it sends.
+  - Asking must be on and the folder allowed, as for any wake.
+  - The turn runs with the chat's own permissions.
+  - Closing the chat's tab ends the session and the command with it. The loop then
+    holds for a person. After reopening the chat, type the line again and run
+    `resume`.
 - **Sessionpipe's service must run as the person.** In the
   [first live run](testing.md#sessionpipe-observed-sessions-first-live-run-2026-11-24)
   it had the lab's own `HOME` and could not confirm the session's login, so the
