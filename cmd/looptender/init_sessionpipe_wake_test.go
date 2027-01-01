@@ -274,7 +274,7 @@ func TestWakeSetupWritesOnlyAfterATypedYes(t *testing.T) {
 }
 
 func TestWakeSetupUsesTheAdaptersSizeLimit(t *testing.T) {
-	a := sessionpipe.New(config.Sessionpipe{Session: spSession, EventsFile: "/example/events.jsonl", Send: config.SessionpipeSendWakeOnly, CLI: filepath.Join(t.TempDir(), "absent")}, t.TempDir())
+	a := sessionpipe.New(config.Sessionpipe{Session: "codex:"+chatCodexID, EventsFile: "/example/events.jsonl", Send: config.SessionpipeSendWakeOnly, CLI: filepath.Join(t.TempDir(), "absent")}, t.TempDir())
 	for size, want := range map[int]string{wakeTextLimit: "could not be run", wakeTextLimit + 1: "20,000-byte limit"} {
 		if err := a.Send(t.Context(), strings.Repeat("x", size), adapter.ModeAuto); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("the adapter given %d bytes: %v, want %q", size, err, want)
