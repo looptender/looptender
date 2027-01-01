@@ -262,9 +262,9 @@ description text.
 
 - **Where.** `looptender status`, `telegram status`, `away status`, `afk`, the
   away summary and a `telegram.notices` finding in `doctor` have a line with
-  the fix. Studio shows it in the notice about this computer, and the menu
-  among its notices. Studio's Settings lists the Telegram channel as off while
-  notices cannot be sent.
+  the fix. Studio's Overview shows it in the notice about this computer, and
+  the menu among its notices. Studio's Settings shows it under Notification
+  choices, and lists the Telegram channel as off while notices cannot be sent.
 - **An outage is not a broken pairing.** `unreachable` says that the pairing
   and token were not refused. `doctor` gives it as a warning, and Studio and
   the menu show it only once it has lasted 10 minutes. An answer without a Bot
