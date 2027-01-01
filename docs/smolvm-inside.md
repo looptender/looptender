@@ -92,7 +92,9 @@ EOF
 - **For a subscription token,** use `key=CLAUDE_CODE_OAUTH_TOKEN`.
 - **The real key is never written in the machine.** The command writes only a value that starts with `SMOL_PLACEHOLDER_`, and refuses anything else. smolvm keeps the same placeholder for the machine's lifetime, so the file still works after a stop and start. If you change the machine's credentials, delete the file and run the command again.
 
-Check it before you go on. This makes one small paid request:
+Looptender's own check of that host needs smolvm's certificate too: [add it](#the-check-and-a-credential) before step 4.
+
+Check the command before you go on. This makes one small paid request:
 
 ```sh
 smolvm machine exec --name example-machine -- as-user claude -p "Say ready."
@@ -155,7 +157,65 @@ Point the check at a host the machine may reach, for example your provider's. `s
 
 Any answer but a redirect counts as up. If that host stops answering, the loop waits and sends nothing until it answers again, as in any [network outage](operations.md#network-outages). Or add `api.github.com` to the allow list, or turn the check off with `check: "off"`. See [network](configuration.md#network). Set it before you install the service, or restart the service afterwards.
 
+<a id="the-check-and-a-credential"></a>**A check on the host your key belongs to.** With `--credential`, smolvm answers for that host with a certificate of its own. Looptender's check trusts only the machine's system store, so it says "network down; waiting for connectivity" although the network is up, until smolvm's certificate is in that store and the loop's service has been restarted. Add it once, before step 4:
+
+```sh
+smolvm machine exec --name example-machine -- sh -c '
+  cp /run/smol/credentials/ca.pem /usr/local/share/ca-certificates/smolvm.crt &&
+  update-ca-certificates'
+```
+
+If the service is already running, restart it:
+
+```sh
+smolvm machine exec --name example-machine -- as-user systemctl --user restart 'org.keepgoing.loop.*'
+```
+
+Leave out `as-user` in the first command, as for the [key](#give-the-agent-its-key). That the check needs both steps was reported from a run; these two commands were not run here. Or point the check at another host the machine may reach, which smolvm leaves alone.
+
 **A cut network, with the loop running.** When the check's host stops being reachable, the loop reads "network down; waiting for connectivity" at its next check and sends nothing. A turn that was running and needed the network fails, and its re-prompt waits with everything else. The loop keeps waiting across a machine stop and start, and smolvm keeps the allow list as you left it. When the host is back, the next check sends: 10 seconds later in the test. Looptender v0.6.0 and earlier can miss the cut while they check more often than every 90 seconds, because the check reused a connection it had open: in the test such a loop sent 11 more wakes in three minutes. That is fixed after v0.6.0, not in a release yet; with v0.6.0, use a check `command` that connects afresh, such as `curl`.
+
+## Limit the memory the agent can use
+
+**Do this before a real agent builds anything.** Without a limit, an agent's builds can lock up the whole machine. In a reported run, two agents compiling in a 2 GB machine did so for about 7 minutes: Linux killed nothing, and only a power cut brought the machine back. Git and Looptender's records were intact. Three plain Go builds did the same with no agent. The machine has no swap, so nothing gives when memory runs out.
+
+With a limit on the group the builds run in, Linux ends the largest program in that group and the rest of the machine keeps answering. Looptender's unit [sets `OOMPolicy=continue`](services.md#memory-kills), so the supervisor stays up when that happens.
+
+**Choose the number.** Take the machine's memory and leave about 500 MB for Linux, systemd and your commands: `1500M` for a 2 GB machine, `3500M` for 4 GB. The loops in the group share it. A limit keeps the machine alive; it does not make a big build fit. One package of a large Go project, Looptender's own, needs more than 1.5 GB to compile, so give such work a larger machine.
+
+Where the limit goes depends on the kind of service. Either way, stop and start the machine afterwards, so that everything runs inside it.
+
+**A service from `looptender service install`,** which is what this guide sets up, is a user service. systemd puts those in a group named `app.slice`, so limit that group:
+
+```sh
+smolvm machine exec --name example-machine -- as-user sh -c '
+  mkdir -p ~/.config/systemd/user/app.slice.d
+  printf "[Slice]\nMemoryMax=1500M\n" > ~/.config/systemd/user/app.slice.d/memory.conf'
+```
+
+After the start, this should print `MemoryMax=1572864000`:
+
+```sh
+smolvm machine exec --name example-machine -- as-user systemctl --user show app.slice -p MemoryMax
+```
+
+**Do not add a drop-in to the loop's own user service,** such as one with `Slice=`. Looptender refuses a service of its own that has a drop-in: `service status` cannot confirm it, and `service install` and `service remove` stop.
+
+**A system service,** from [`service print-system-unit`](services.md#boot-time-start-detection-and-system-unit-template) or written by you, can have one. As root, make a group with the limit in `/etc/systemd/system/agents.slice`:
+
+```ini
+[Slice]
+MemoryMax=1500M
+```
+
+Then put each loop's service in it, here for a unit named `example-loop.service`, in `/etc/systemd/system/example-loop.service.d/memory.conf`:
+
+```ini
+[Service]
+Slice=agents.slice
+```
+
+[What was reported](#a-real-claude-code-reported-separately) used a group named `agents.slice`. The `app.slice` form was not run.
 
 ## Stop, start and pause
 
@@ -165,6 +225,17 @@ Any answer but a redirect counts as up. If that host stops answering, the loop w
 - **Nothing starts the machine again** after your computer restarts. Start it yourself.
 
 The loop's state is in the user's home folder in the machine, on the machine's own disk. Deleting the machine deletes it.
+
+### Before you copy a machine or save a checkpoint
+
+**Pause the loop first.** A branch or a copy has the same loop, which carries on with the same work and spends twice. A machine made from an old checkpoint repeats work that was finished after it was saved. Looptender does not notice either.
+
+```sh
+smolvm machine exec --name example-machine -- as-user looptender pause \
+  -c /home/looptender/.config/looptender/loops/example-machine-loop/looptender.yaml
+```
+
+A pause does not end a turn that is running, so wait for it to finish. Then branch the machine or save the checkpoint: the copy starts with its loop paused as well. Run `looptender resume` in the one machine that should carry on. Before you resume a loop from an old checkpoint, look at what has been done since.
 
 ### In the middle of a turn
 
@@ -418,6 +489,12 @@ From a separate run, reported and not repeated here: Claude Code 2.1.358, superv
 | A `claude` command that sets the placeholder and the two certificate variables | Turns ran. The command on this page does the same; its text was run only outside a machine, with stand-in values |
 | Power cut seconds after a commit, five repositories each | 5 of 5 unreadable with Git's defaults; 5 of 5 intact with `core.fsync all` |
 | One of the service's programs killed for memory, four tries each, in test units | With `OOMPolicy=stop` the service went down 4 of 4 times; with `continue`, none. The loop's unit [now says `continue`](services.md#memory-kills) |
+| Two agents compiling in a 2 GB machine, no memory limit | The whole machine locked up for about 7 minutes; Linux killed nothing; back only after a power cut, with Git and Looptender's records intact. Three plain Go builds did the same |
+| The three Go builds in a group limited to 1400 MB | The machine answered 154 of 154 checks in 154 seconds; every loop's service stayed active |
+| Three loops with a real agent sharing a group with `MemoryMax=1500M`, in a 2 GB machine | In the first 8 minutes Linux killed three Go compiler processes of about 1.3 GB each in the group; all three services stayed active, with `NRestarts=0`. |
+| The same kind of kill on a real loop's service with systemd's default setting | The service went down in 2 of 4 kills and then in 2 of 2 with a stand-in agent, and once with the real agent. It came back after 30 seconds |
+| The connectivity check on the credential's host | "network down" until smolvm's certificate was in the system store and the service had been restarted |
+| A copy of a machine, and an old checkpoint, with the loop not paused | The copy did the same work and spent twice; the checkpoint repeated finished work |
 | The cost in `looptender status` | Several times the session's own total. [Fixed after v0.6.0](operations.md#ledger-turn-cost) |
 
 ### Not tested
@@ -430,7 +507,8 @@ From a separate run, reported and not repeated here: Claude Code 2.1.358, superv
 - A real agent's turn across a pause, a machine stop, a kill, a network cut or `looptender stop`.
 - A cut that takes away every host, a cut longer than five minutes, and your computer's own network going away.
 - Two users in one machine, an Ubuntu release other than 24.04, an Intel computer, and Linux and Windows computers as the host.
-- A long run, a computer that sleeps, a branch, a checkpoint or a packed machine.
+- A long run, a computer that sleeps or a packed machine.
+- The memory limit on `app.slice`, the commands that add smolvm's certificate, and a loop paused before a branch or checkpoint.
 - The interactive `init`, and the page Studio shows once the address is open.
 - With sessionpipe: a real agent's session, a harness other than Claude Code, a delivered wake, sessionpipe's background service, and the hooks run by Claude Code itself.
 - `set-up-loop` with `default`, with an agent other than `claude`, and with a build newer than v0.6.0.
