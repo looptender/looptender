@@ -24,7 +24,11 @@ func LoopAgents(cfg *config.Config) []config.Agent {
 		if l.ProfileNonce != "" {
 			dirs = append(dirs, filepath.Join(LaneDir(cfg.Loop.StateDir, l.ID), LaneGitDirName))
 		}
-		agents = append(agents, config.Agent{Adapter: l.Adapter, Codex: &config.Codex{Workdir: l.Worktree, Sandbox: CodexLaneSandbox, AddDirs: dirs}})
+		c := config.Codex{Workdir: l.Worktree, Sandbox: CodexLaneSandbox, AddDirs: dirs}
+		if route, ok := cfg.LaneRoute(l.Route); ok && route.Codex != nil {
+			c.Env = route.Codex.Env
+		}
+		agents = append(agents, config.Agent{Adapter: l.Adapter, Codex: &c})
 	}
 	return agents
 }

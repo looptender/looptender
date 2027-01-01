@@ -685,6 +685,14 @@ func initMemoryPlan(o *initOptions, files map[string][]byte) error {
 	return nil
 }
 func writeSelectedInit(o initOptions, files map[string][]byte, spec *control.GoalSpec) (*control.Goal, error) {
+	_, existed := os.Lstat(filepath.Join(o.directory, "state"))
+	goal, err := writeInitFiles(o, files, spec)
+	if err == nil && errors.Is(existed, os.ErrNotExist) {
+		_ = startAfterSavedHolds(filepath.Join(o.directory, config.FileName))
+	}
+	return goal, err
+}
+func writeInitFiles(o initOptions, files map[string][]byte, spec *control.GoalSpec) (*control.Goal, error) {
 	if o.memory == nil && o.coordinator != nil {
 		return writeInitDefaultWith(o.directory, files, spec, createCoordinatorBriefs)
 	}

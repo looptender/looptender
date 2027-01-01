@@ -62,6 +62,8 @@ type Observation struct {
 	ResetUnknown        bool
 	NoResetLimit        bool
 	LimitWindow         LimitWindow
+	MoveWindows         []string `json:"-"`
+	MoveLoginBlocked    bool     `json:"-"`
 	LimitModel          string
 	IdleUsageLimit      bool
 	TurnModel           string
@@ -329,6 +331,7 @@ type Failover struct {
 	StepTryDue        bool
 	ResetIn           time.Duration
 	WaitIfResetWithin time.Duration
+	WaitedOut         bool
 }
 
 type Action string
@@ -498,6 +501,9 @@ func observedReason(o Observation) string {
 
 const NetworkDownReason = "network down; waiting for connectivity"
 
+const TargetGoneReason = "target gone (archived, deleted, or not found)"
+const ObservedGoneReason = "target gone: the observed session ended"
+
 const HandoffDeferredReason = "handoff deferred: no fallback could be confirmed in this check; the next check retries"
 
 func Decide(in Input) Decision {
@@ -509,6 +515,14 @@ func Decide(in Input) Decision {
 }
 
 func decideUngated(in Input) Decision {
+	d := decideTarget(in)
+	if in.ObservedOnly && d.Reason == TargetGoneReason {
+		d.Reason = ObservedGoneReason
+	}
+	return d
+}
+
+func decideTarget(in Input) Decision {
 	if in.ObservedOnly && in.ObservedWake {
 		return observedWake(in)
 	}
@@ -608,7 +622,7 @@ func gate(in Input) (Decision, bool) {
 		return d, true
 	}
 	if o.Gone {
-		return Decision{Action: AwaitUser, Reason: "target gone (archived, deleted, or not found)"}, true
+		return Decision{Action: AwaitUser, Reason: TargetGoneReason}, true
 	}
 	if o.SessionLost {
 		return Decision{Action: AwaitUser, Reason: SessionLostReason}, true
@@ -948,6 +962,12 @@ func decideError(in Input) Decision {
 	if f.Eligible && o.ErrorClass != ErrUnknown && o.ErrorClass != ErrNone && o.ErrorClass != "" {
 		if f.ResetIn > 0 && f.ResetIn <= f.WaitIfResetWithin {
 			return limitWait(WaitResetSoon, "limit resets in "+f.ResetIn.Round(time.Minute).String()+"; waiting")
+		}
+		if f.WaitedOut && !StoppedByTurnCap(o) {
+			if (in.Reprompts > 0 || in.BackoffKept) && in.SinceLastReprompt < in.Backoff {
+				return none("backing off after error")
+			}
+			return Decision{Action: Reprompt, Reason: LimitPassedReason}
 		}
 		if f.Available {
 			if in.HandoffDeferred {

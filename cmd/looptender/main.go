@@ -147,7 +147,7 @@ Control:
                            --list [--show], --withdraw ID); only from a person's terminal
   claim                    claim session (-c FILE | --loop NAME) [--for 2h]: a person is in the loop's session, so
                            its wakes are withheld until --release or expiry (at most 12h); claim list [--json]
-  afk | back | away        afk [--for 2h | --until 18:30] [--scope project:NAME]: a person records that they are
+  afk | back | away        afk [--for 2h | --24h | --until 18:30] [--scope project:NAME]: a person records that they are
                            away, and agents in scope are told with their next wake (--level quiet|routine|extended);
                            back ends it and prints a summary built from records;
                            away status|line|hook|ask|lower|summary|history [--json]
@@ -692,17 +692,39 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	cfg, err := config.Load(*f.cfgPath)
 	hold := cmd == "stop" || cmd == "pause"
+	saveOutside := func() int {
+		if *f.dryRun || len(positional) != 0 {
+			return exitUsage
+		}
+		return holdUnreadableConfig(e, *f.cfgPath, cmd, *f.note, *f.lanes, *f.dropQueued, *f.immediately)
+	}
 	if hold || cmd == "status" {
 		if err != nil {
 			cfg = nil
+		}
+		if lost := lostStateFolder(*f.cfgPath, cfg); lost != "" {
+			if hold {
+				if *f.dryRun || len(positional) != 0 {
+					return exitUsage
+				}
+				return holdWithoutFolder(e, *f.cfgPath, cmd, *f.note, lost, *f.lanes, *f.dropQueued, *f.immediately)
+			}
+			e.errf("status: %s", lost)
+			savedHoldStatus(e, *f.cfgPath, cfg)
+			return exitFailed
 		}
 		if recorded, why := recordedStateConfig(*f.cfgPath, cfg); recorded != nil {
 			if err != nil {
 				e.errf("config: %v", err)
 			}
-			if req, local := configuredLocalHold(recorded, map[string]string{"stop": "stop", "pause": "paused"}[cmd]); hold && local && req.check == nil {
-				e.errf("the %s was not saved: the controls of this loop are a local control record in its state folder on record (%s), which takes a hold only with the configuration it was made for. Put your copy of the file back and run %s again. To end a running turn, stop it where it runs.", cmd, recorded.Loop.StateDir, cmd)
-				return exitFailed
+			registered, _ := registeredEntry(recorded.Path())
+			if req, local := configuredLocalHold(recorded, map[string]string{"stop": "stop", "pause": "paused"}[cmd], registered); hold && local && req.check == nil {
+				e.errf("the controls of this loop are a local control record in its state folder on record (%s), which cannot be read or was made for another configuration.", recorded.Loop.StateDir)
+				return saveOutside()
+			}
+			if dir, apart := registeredApartFrom(recorded); hold && apart {
+				e.errf(registeredApart, recorded.Loop.StateDir, dir)
+				return saveOutside()
 			}
 			e.errf("%s", why)
 			cfg, err = recorded, nil
@@ -710,10 +732,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			if err == nil {
 				e.errf(recordedDirUncertain+"This %s goes to the one the configuration names now, and nowhere else: %s", cmd, cfg.Loop.StateDir)
 			} else {
-				e.errf(recordedDirUncertain+"Nothing was saved, because the configuration cannot be loaded either. Repair the file and run %s again. To end a running turn, stop it where it runs, for example in BB.", cmd)
+				e.errf(recordedDirUncertain + "The configuration cannot be loaded either.")
+				return saveOutside()
 			}
 		} else if err != nil && hold {
-			e.errf("the %s was not saved", cmd)
+			e.errf("config: %v", err)
+			return saveOutside()
 		}
 	}
 	if err != nil {
@@ -737,11 +761,22 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if cmd == "stop" {
 			gate = "stop"
 		}
-		if req, ok := configuredLocalHold(cfg, gate); ok {
+		if note := holdIsForLoopNamedNow(cfg.Path(), cfg, cmd); note != "" {
+			e.errf("%s", note)
+		}
+		registered, _ := registeredEntry(cfg.Path())
+		if req, ok := configuredLocalHold(cfg, gate, registered); ok {
 			if *f.note != "" || *f.dryRun || *f.lanes || *f.dropQueued || *f.immediately || len(positional) != 0 {
 				return exitUsage
 			}
-			return localHoldResult(e, req)
+			also := alsoHoldOutside(e, cfg, cmd, "", false, false)
+			if code := localHoldResult(e, req); code == exitOK && !also {
+				return exitFailed
+			} else if code == exitOK || !holdOutsideControls(e, cfg.Path(), cfg, cmd, "", false, false) {
+				return code
+			}
+			fmt.Fprintf(e.stdout, "%s saved\n", cmd)
+			return exitOK
 		}
 	}
 	switch cmd {
@@ -749,6 +784,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if refuseOtherStateFolder(e, cfg, cmd) {
 			return exitFailed
 		}
+	}
+	also := !hold || alsoHoldOutside(e, cfg, cmd, *f.note, *f.lanes, *f.dropQueued)
+	saved := func(code int) int {
+		if code == exitOK && !also {
+			return exitFailed
+		}
+		return code
 	}
 	switch cmd {
 	case "validate":
@@ -766,7 +808,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			e.errf("status: stale-after must be positive")
 			return exitUsage
 		}
+		readable := savedHoldStatus(e, *f.cfgPath, cfg)
 		code := status(e, cfg, now, *f.asJSON, *f.staleAfter)
+		if !readable && code == exitOK {
+			code = exitFailed
+		}
 		noteClient(*f.client, "")
 		return code
 	case "context":
@@ -789,7 +835,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		return code
 	case "stop":
-		return stopCmd(e, cfg, *f.note, *f.lanes, *f.dropQueued, *f.immediately)
+		return saved(stopCmd(e, cfg, *f.note, *f.lanes, *f.dropQueued, *f.immediately))
 	case "archive":
 		if len(positional) != 0 || (*f.succeededBy != "" && *f.note != "") {
 			e.errf("usage: looptender archive [-c looptender.yaml] [--note TEXT | --succeeded-by NEW_CONFIG] [--json]")
@@ -840,7 +886,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if *f.asLimit != "" {
 			e.ctx = context.WithValue(e.ctx, asLimitKey{}, *f.asLimit)
 		}
-		return controlCmd(e, cfg, cmd, *f.note, *f.takeOver, *f.keepStop)
+		return saved(controlCmd(e, cfg, cmd, *f.note, *f.takeOver, *f.keepStop))
 	case "session reset":
 		if *f.dryRun {
 			e.errf("session reset does not support --dry-run; no session reset")

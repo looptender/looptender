@@ -99,11 +99,16 @@ func asLimitReview(r *panelReviewed, question string, now time.Time) *panelResul
 		refused := asLimitRefused(code)
 		return &refused
 	}
-	if controlDigest(ctl) != r.digest {
+	cfg, loaded := clientConfig(r.entry)
+	reviewed := ctl
+	if loaded {
+		reviewed = withSavedHold(r.entry.ConfigPath, cfg, ctl)
+	}
+	if controlDigest(reviewed) != r.digest {
 		return &panelResult{Outcome: "review_again", Text: "The loop changed while this review was prepared. Nothing was changed. Review it again.", Retry: true}
 	}
 	effect := txt(asLimitAnyEffect)
-	if cfg, ok := clientConfig(r.entry); ok {
+	if loaded {
 		effect = asLimitEffect(cfg, atLimitFactsRead(r.entry, cfg, now), ctl.Question, now)
 	}
 	if !ctl.Enabled {

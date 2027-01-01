@@ -20,12 +20,14 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/testtemp"
 )
 
 type setupFixture struct{ root, project, destination string }
 
 func newSetupFixture(t *testing.T) setupFixture {
 	t.Helper()
+	testtemp.Elsewhere(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

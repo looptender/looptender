@@ -18,6 +18,7 @@ import (
 	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/codexreach"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/snapshot"
@@ -34,6 +35,10 @@ var ErrWindowUnknown = errors.New("native lanes: " + state.UsageLimitFileName + 
 var ErrDisabled = errors.New("native lanes: not enabled for this loop; a person runs `looptender lanes enable`")
 
 type Request struct {
+	MoveRoutes   *config.Fallbacks
+	MoveClock    func() time.Time
+	SavedHold    func(*control.File) error
+	ClaudeScope  *ClaudeScope
 	StateDir     string
 	Loop         string
 	ID           string
@@ -119,7 +124,7 @@ func readPrompt(path string) (string, error) {
 	if !fi.Mode().IsRegular() {
 		return "", errors.New("native lanes: the prompt file is not a regular file")
 	}
-	f, err := os.Open(path)
+	f, err := snapshot.Open(path)
 	if err != nil {
 		return "", err
 	}
@@ -160,6 +165,11 @@ func ActiveOrUnknown(f File) int {
 func SpawnedSince(f File, since time.Time) int {
 	n := 0
 	for _, l := range f.Lanes {
+		for _, m := range l.Moves {
+			if m.At.After(since) {
+				n++
+			}
+		}
 		if l.SpawnedAt.After(since) {
 			n++
 		}
@@ -190,6 +200,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 	if err != nil {
 		return Lane{}, err
 	}
+	task := prompt
 	prompt = withAgreement(prompt, r.Agreement)
 	prompt += HandoffInstructions(r.ID)
 	laneDir := LaneDir(r.StateDir, r.ID)
@@ -209,6 +220,14 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 		getenv = os.Getenv
 	}
 	lane.SessionHome = SessionHomeOf(r.Agent, getenv)
+	login := loginOf(agent, getenv)
+	if r.MoveRoutes.AllowsNativeMoves() {
+		lane.MoveLogin = login
+		lane.ProviderRule = grantProviderSteps(r, lane, agent, task, getenv)
+		if lane.MoveLogin != "" && (lane.ProviderRule != nil || r.MoveRoutes.MovesNativeLanes()) {
+			lane.MoveSettings = settingsAtSpawn(agent, getenv)
+		}
+	}
 	err = update(r.StateDir, func(f *File) (bool, error) {
 		var profile []string
 		if f.Enabled {
@@ -217,6 +236,8 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 			}
 		}
 		if f.LaneGit && f.Enabled {
+			lane.MoveSettings = ""
+			lane.ProviderRule = nil
 			nonce, err := newNonce(d)
 			if err != nil {
 				return false, fmt.Errorf("native lanes: the lane's permission profile: %w", err)
@@ -256,20 +277,27 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 			_ = os.Remove(laneDir)
 			return false, fmt.Errorf("native lanes: handoff folder: %w", err)
 		}
-		if err := os.WriteFile(filepath.Join(laneDir, PromptName), []byte(prompt), 0o600); err != nil {
+		if err := snapshot.WriteRegular(filepath.Join(laneDir, PromptName), []byte(prompt), 0o600); err != nil {
 			return false, err
+		}
+		if lane.MoveLogin == "" && login != "" {
+			if err := snapshot.WriteRegular(filepath.Join(laneDir, spawnLoginName), []byte(lane.loginEvidence(login)), 0o600); err != nil {
+				return false, err
+			}
 		}
 		if profile != nil {
 			if err := createLaneRepository(ctx, d, r, from, laneDir, worktree); err != nil {
 				_ = os.RemoveAll(filepath.Join(laneDir, LaneGitDirName))
 				_ = os.RemoveAll(worktree)
 				_ = os.Remove(filepath.Join(laneDir, PromptName))
+				_ = os.Remove(filepath.Join(laneDir, spawnLoginName))
 				_ = os.Remove(OutDir(r.StateDir, r.ID))
 				_ = os.Remove(laneDir)
 				return false, err
 			}
 		} else if err := d.Git(ctx, from.repo, append(from.args, "worktree", "add", "-b", r.Branch, "--", worktree, from.base)...); err != nil {
 			_ = os.Remove(filepath.Join(laneDir, PromptName))
+			_ = os.Remove(filepath.Join(laneDir, spawnLoginName))
 			_ = os.Remove(OutDir(r.StateDir, r.ID))
 			_ = os.Remove(laneDir)
 			return false, fmt.Errorf("native lanes: git worktree add: %w", err)

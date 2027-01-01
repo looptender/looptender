@@ -179,6 +179,7 @@ const UNREADABLE_WHAT: Record<string, string> = {
   unsupported_control: "it contains an unsupported or unverifiable control envelope",
   not_json: "its content is not JSON",
   wrong_shape: "its content is JSON of the wrong shape",
+  too_large: "it is far larger than the record can be",
   not_a_file: "it is not a regular file",
   cannot_open: "it could not be opened",
 };

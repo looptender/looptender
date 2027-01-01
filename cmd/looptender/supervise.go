@@ -21,6 +21,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/adapter/factory"
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/away"
 	"github.com/looptender/looptender/internal/claim"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -76,6 +77,9 @@ func validate(e env, cfg *config.Config, path string, takeOver ...bool) int {
 	if fb := cfg.FallbackSet; fb != nil && !l.FollowsStandard() {
 		fmt.Fprintf(e.stdout, "ok: %s (%d candidates, min_healthy %d across %s)\n", l.Fallbacks, len(fb.Candidates), fb.Redundancy.MinHealthy, fb.Redundancy.Span)
 	}
+	if w := sharedLimitWarning(cfg); w != "" {
+		e.errf("warning: %s %s", w, sharedLimitFix)
+	}
 	if l.FollowsStandard() {
 		switch fb := cfg.FallbackSet; {
 		case cfg.RouteList.Unreadable:
@@ -101,6 +105,8 @@ func validate(e env, cfg *config.Config, path string, takeOver ...bool) int {
 	}
 	if limits := l.Limits.Configured(); len(limits) > 0 {
 		fmt.Fprintf(e.stdout, "bounds: %s\n", strings.Join(limits, ", "))
+	} else if l.SendsNothing() {
+		fmt.Fprintf(e.stdout, "bounds: %s\n", config.ObservedBoundsNote)
 	} else {
 		e.errf("warning: %s", config.UnboundedWarning)
 	}
@@ -203,8 +209,17 @@ func networkSeenBackOf(ctx context.Context) time.Time {
 func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	return supervise.Options{Version: version, DryRun: dryRun, Reporter: reporter(e, cfg), Routine: suppliedRoutine(e.ctx),
 		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), NetworkSeenBack: networkSeenBackOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
-		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, RouteUsage: tickRouteUsage, AppVersion: tickAppVersion, UsageReadsOff: tickUsageReadsOff, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
-		ProviderRestrictionsDir: providerRestrictionsDir(), Notes: configLocationNotes(cfg)}
+		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, ClaudeLaneUsage: claudeLaneReader{dir: usageWatchAccountsDir, supported: panelQuotaProviderSupported("claude-code"), read: accountClaudeQuotaRead}, RouteUsage: tickRouteUsage, AppVersion: tickAppVersion, UsageReadsOff: tickUsageReadsOff, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
+		ProviderRestrictionsDir: providerRestrictionsDir(), Notes: configLocationNotes(cfg), SavedHold: overlaySavedHold(cfg), PeerSavedHold: overlayPeerSavedHold, Away: awayStands}
+}
+
+func awayStands() bool {
+	dir, err := awayDir()
+	if err != nil {
+		return true
+	}
+	r, err := away.Current(dir, awayNow().UTC())
+	return err != nil || r != nil && r.Active()
 }
 
 var processExecutableImage = state.CaptureExecutableImage()
@@ -305,6 +320,12 @@ func daemon(e env, cfg *config.Config, cfgPath string, dryRun bool, takeOver ...
 }
 
 func daemonAs(e env, cfg *config.Config, cfgPath string, dryRun, takeOver bool, mode, expectedStateDir string) int {
+	if refuseReplacedStateFolder(e, cfg, mode) {
+		if !dryRun {
+			guardChangedConfig(e, cfg, false, nil)
+		}
+		return exitFailed
+	}
 	if err := checkTransferSources(cfg, false); err != nil {
 		return refusedStart(e, cfg.Loop.StateDir, cfg.Loop.Name, mode, err)
 	}
@@ -378,6 +399,9 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 	monitor.SetAdoption(adopter.followMode(cfg))
 	adopter.watch(monitor)
 	defer func() {
+		if _, replaced := replacedStateFolder(cfg, loadConfigRecord(cfg.Path())); replaced {
+			return
+		}
 		stopped := state.Event{Loop: cfg.Loop.Name, Event: "daemon", Reason: "stopped"}
 		if s := stopSignal(); s != "" {
 			stopped.Extra = map[string]any{"signal": s}
@@ -421,6 +445,19 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 		} else {
 			record, changed = configChanged(fresh)
 		}
+		if changed && record.replaced {
+			loop, dir, _ := record.state(cfgPath, fresh)
+			if dryRun {
+				e.errf("%s", record.note())
+			} else {
+				holdChangedConfig(e, record, cfgPath, loop, dir, nil)
+			}
+			monitor.Update("waiting", nil)
+			if !sleepContext(e.ctx, cfg.Loop.Daemon.ControlPoll.Duration) {
+				return exitOK
+			}
+			continue
+		}
 		if changed {
 			monitor.Update("checking", nil)
 		} else if err != nil {
@@ -460,7 +497,7 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 			} else if !samePath(dir, cfg.Loop.StateDir) {
 				held = nil
 			}
-			code = holdChangedConfig(pass, record, loop, dir, held)
+			code = holdChangedConfig(pass, record, cfgPath, loop, dir, held)
 			if _, own := configChanged(cfg); stop && sig != stopDone && !own {
 				code = stopFromLastConfig(pass, cfg, lease, true)
 			}
@@ -751,6 +788,7 @@ type statusOut struct {
 	WakeCache                *wakeCacheStatus           `json:"wakeCache,omitempty"`
 	LaneUse                  *laneUseStatus             `json:"laneUse,omitempty"`
 	LaneModels               *laneModelsStatus          `json:"laneModels,omitempty"`
+	UnknownNativeLaneStarts  []string                   `json:"unknownNativeLaneStarts,omitempty"`
 	LaneMoves                *laneMovesStatus           `json:"laneMoves,omitempty"`
 	LaneNotices              *laneNoticesStatus         `json:"laneNotifications,omitempty"`
 	ModelPolicy              *modelPolicyStatus         `json:"modelPolicy,omitempty"`
@@ -807,6 +845,7 @@ type statusOut struct {
 	TimingWould              *timingWould               `json:"timingWould,omitempty"`
 	TimingChanges            []timingChangeView         `json:"timingChanges,omitempty"`
 	Routes                   *supervise.RouteNote       `json:"routes,omitempty"`
+	SharedLimit              string                     `json:"sharedLimit,omitempty"`
 	BillingLeftOut           []skippedRoute             `json:"billingLeftOut,omitempty"`
 	FirstRouteBilling        *firstRouteBilling         `json:"firstRouteBilling,omitempty"`
 	RouteBilling             []routeBasis               `json:"routeBilling"`
@@ -1097,11 +1136,23 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		fmt.Fprintf(w, "goal: unavailable (%s)\n", out.GoalError)
 	}
 	if !out.stateUnreadable {
-		printPromptSend(w, out.PromptSend)
+		if out.PromptSend.Last == nil && out.PrimaryAgent.Observed && !out.PrimaryAgent.Wakes {
+			fmt.Fprintln(w, "last automatic prompt: none; an observed session is sent nothing")
+		} else {
+			printPromptSend(w, out.PromptSend)
+		}
 	}
 	printReplies(w, out.Replies)
 	printClaims(w, out.Claims)
 	printWakePolicy(w, out.WakePolicy)
+	if policy := cfg.Loop.PRBacklog; policy != nil && st.PRBacklog.Valid(policy.Policy(), now) {
+		c := st.PRBacklog
+		if c.CountOnly != nil {
+			fmt.Fprintf(w, "PR backlog at %s: %d open, details unavailable (%s)\n", when(c.AttemptedAt), *c.CountOnly, c.Failure)
+		} else if c.Failure != "" {
+			fmt.Fprintf(w, "PR backlog at %s: count unknown (%s)\n", when(c.AttemptedAt), c.Failure)
+		}
+	}
 	if n := out.NewThreads; !out.stateUnreadable && (n.Created > 0 || n.Pending || n.ByPersonMove > 0 || n.PersonBad) {
 		fmt.Fprintf(w, "new threads: keepgoing has used %d of at most %d BB thread creation(s) for handoffs", n.Created, n.Max)
 		if n.PersonBad {
@@ -1425,6 +1476,8 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if out.WorkBounds.Unbounded {
 		fmt.Fprintf(w, "bounds:    warning: %s\n", out.WorkBounds.Warning)
+	} else if len(out.WorkBounds.Limits) == 0 {
+		fmt.Fprintf(w, "bounds:    %s\n", config.ObservedBoundsNote)
 	} else {
 		fmt.Fprintf(w, "bounds:    %s\n", strings.Join(out.WorkBounds.Limits, ", "))
 	}
@@ -1578,6 +1631,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if line := lanesStatusLine(cfg.Loop.StateDir); line != "" {
 		fmt.Fprintln(w, line)
+		writeNativeMoveStatus(w, cfg)
 	}
 	if line := messagesStatusLine(cfg.Loop.StateDir); line != "" {
 		fmt.Fprintln(w, line)
@@ -1663,6 +1717,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			verdict = "handoffs refused"
 		}
 		fmt.Fprintf(w, "fallbacks: %d healthy, %d distinct by %s, need %d: %s\n", len(r.Healthy), r.Distinct, r.Span, r.Min, verdict)
+	}
+	if out.SharedLimit != "" {
+		fmt.Fprintf(w, "shared limit: %s\n", out.SharedLimit)
 	}
 	if b := out.TakeoverBriefs; len(b.Capped) > 0 {
 		fmt.Fprintf(w, "handoff briefs: %s rejected %d and will not be tried again this error episode; resume or retarget clears this\n", strings.Join(b.Capped, ", "), b.Cap)
@@ -1831,6 +1888,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.WakeCache = describeWakeCache(wakeCache, wakeCacheErr, l.Progress)
 	out.LaneUse = laneUseOf(l)
 	out.LaneModels = loadLaneModelsStatus(l.StateDir)
+	out.UnknownNativeLaneStarts = unknownNativeLaneStarts(l.StateDir)
 	laneMoves, laneMovesErr := state.LoadLaneMoves(l.StateDir)
 	out.LaneMoves = describeLaneMoves(l, cfg.FallbackSet, laneMoves, laneMovesErr, now)
 	out.LaneNotices = describeLaneNotices(l.StateDir)
@@ -1849,6 +1907,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.TurnUsage = describeTurnUsage(st.TurnUsage, st.Target(), targetReportsTurnUsage(cfg, st), now)
 	if ledger, ok := state.LoadUsageLedger(l.StateDir); ok {
 		out.UsageLedger = describeUsageLedger(ledger)
+		out.UsageLedger.limits = cfg.Loop.Limits
 	}
 	if probeHist, ok := state.LoadProbeHistory(l.StateDir); ok {
 		out.ProbeHistory = describeProbeHistory(probeHist)
@@ -1937,7 +1996,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	sort.Strings(out.TakeoverBriefs.Capped)
 	out.WorkBounds = workBoundsStatus{Limits: l.Limits.Configured()}
 	out.TickBudget = tickBudgetStatus{Timeout: l.TickTimeout.Duration.String(), Grown: l.TickTimeoutGrown(), Warning: l.TickTimeoutWarning()}
-	if len(out.WorkBounds.Limits) == 0 {
+	if l.Unbounded() {
 		out.WorkBounds.Unbounded, out.WorkBounds.Warning = true, config.UnboundedWarning
 	}
 	out.PrimaryAgent = refOf(l.Agent)
@@ -2062,6 +2121,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	for _, s := range billingLeftOut(cfg) {
 		out.BillingLeftOut = append(out.BillingLeftOut, skippedRoute{ID: s.ID, Reason: s.Reason})
 	}
+	out.SharedLimit = sharedLimitWarning(cfg)
 	out.FirstRouteBilling = firstRouteBillingOf(cfg)
 	fb, outsideList := supervise.EffectiveRoutes(cfg, st)
 	out.RouteBilling, out.Metered = routeBasesOf(cfg, fb), meteredStatusOf(cfg, now)
@@ -2240,6 +2300,19 @@ func controlCmd(e env, cfg *config.Config, cmd, note string, takeOver ...bool) i
 }
 
 func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQueued bool, takeOver ...bool) int {
+	saved := false
+	code := controlCmdIn(e, cfg, cmd, note, lanes, dropQueued, &saved, takeOver...)
+	if code == exitOK || saved || cmd != "stop" && cmd != "pause" {
+		return code
+	}
+	if !holdOutsideControls(e, cfg.Path(), cfg, cmd, note, lanes, dropQueued) {
+		return code
+	}
+	fmt.Fprintf(e.stdout, "%s: %s saved\n", cfg.Loop.Name, cmd)
+	return exitOK
+}
+
+func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued bool, holdSaved *bool, takeOver ...bool) int {
 	if cmd == "pause" {
 		if handled, code := pauseDamagedControl(e, cfg); handled {
 			return code
@@ -2292,6 +2365,14 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 	}
 	var completionDeclaredAt time.Time
+	var ends []foundHold
+	if cmd == "resume" {
+		var err error
+		if ends, err = holdsAResumeEnds(cfg.Path(), cfg); err != nil {
+			e.errf("resume refused: %v", err)
+			return exitFailed
+		}
+	}
 	fn := map[string]func(*control.File){
 		"enable":  func(f *control.File) { f.Enabled = true },
 		"disable": func(f *control.File) { f.Enabled = false },
@@ -2328,7 +2409,16 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			daemonBefore = &snap
 		}
 	}
-	f, err := updateControlAnnotated(cfg.Loop.StateDir, cmd, func(f *control.File) error {
+	updateControl, folder := updateControlFromAnnotated, cfg.Loop.StateDir
+	if cmd == "stop" || cmd == "pause" {
+		own, err := holdFolder(cfg)
+		if err != nil {
+			e.errf("%s", holdRefusal(err))
+			return exitFailed
+		}
+		updateControl, folder = updateHoldFromAnnotated, own
+	}
+	f, err := updateControl(folder, cmd, "", func(f *control.File) error {
 		newEpisode, openQuestion, settledBriefs, endedQuestion, renewal = false, false, nil, "", ""
 		bbPushAwaitTransition, selfResumed = false, ""
 		before = *f
@@ -2403,6 +2493,10 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 				return fmt.Errorf("resume refused: %w; the loop is still %s", err, f.Summary())
 			}
 			newEpisode, settledBriefs = f.EpisodeHold, f.BriefHold
+			if err := endHolds(cfg.Path(), cfg, ends); err != nil {
+				_ = state.DropLimitAnswer(cfg.Loop.StateDir)
+				return fmt.Errorf("resume refused: %w", err)
+			}
 		}
 		if cmd == "await-user" {
 			if err := checkAwaitAssignment(cfg, *f); err != nil {
@@ -2463,15 +2557,43 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			}
 			return reportLockDenied(e, cmd, "control lock")
 		}
-		e.errf("%v", err)
+		if (cmd == "stop" || cmd == "pause") && (errors.Is(err, snapshot.ErrNotRegular) || errors.Is(err, snapshot.ErrTooLarge)) {
+			unusable := controlUnusable
+			if controlLockIsNotAFile(folder) {
+				unusable = controlLockUnusable
+			}
+			e.errf(unusable, folder, err)
+			if cmd == "pause" {
+				e.errf("%s", controlUnusableGoesOn)
+			}
+			return exitFailed
+		}
+		if cmd == "stop" || cmd == "pause" {
+			e.errf("%s", holdRefusal(err))
+		} else {
+			e.errf("%v", err)
+		}
 		if errors.Is(err, lock.ErrHeld) {
 			return exitSkipped
 		}
 		return exitFailed
 	}
+	*holdSaved = true
+	if cmd == "stop" {
+		if err := replaceUnreadableHolds(cfg.Path(), cfg); err != nil {
+			e.errf("warning: %v", err)
+		}
+	}
+	if (cmd == "stop" || cmd == "pause") && !folderInPlace(folder) {
+		e.errf("warning: the loop's state folder was replaced just after the %s was saved in it, so it is not in the loop's history", cmd)
+		return exitOK
+	}
 	recordQuestionEnded(cfg.Loop.StateDir, endedQuestion)
 	if cmd == "await-user" {
 		noteOwnQuestion(e, cfg, before, f, note)
+	}
+	if said, _ := resumeEndsText(cfg.Path(), ends); said != "" && selfResumed == "" {
+		fmt.Fprintln(e.stdout, strings.TrimSpace(said))
 	}
 	action := cmd
 	if selfResumed != "" {
@@ -2481,8 +2603,12 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 	}
 	if err := state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: action, Reason: f.Summary()}); err != nil {
-		e.errf("%v", err)
-		return exitFailed
+		if cmd != "stop" && cmd != "pause" {
+			e.errf("%v", err)
+			return exitFailed
+		}
+		e.errf("warning: the %s is saved, but could not be written to the loop's history: %v", cmd, err)
+		historyFailed = true
 	}
 	reportCompletion(e, cfg, completionDeclaredAt, "", "")
 	if cmd == "await-user" {
@@ -2692,6 +2818,7 @@ func retarget(e env, cfg *config.Config, id, note string, discardPending bool) i
 		e.errf("%v", err)
 		return exitFailed
 	}
+	runner.ForgetLoopTurnExcept(cfg.Loop.StateDir, id)
 	state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "retarget", Reason: note, Target: id, Extra: map[string]any{"from": from}})
 	fmt.Fprintf(e.stdout, "%s: target %s (was %s)\n", cfg.Loop.Name, id, from)
 	if from == id {
@@ -2719,6 +2846,10 @@ func classifyRecord(dir, file string, err error) unreadableRecord {
 	var pathErr *fs.PathError
 	var sysErr *os.SyscallError
 	switch {
+	case errors.Is(err, snapshot.ErrNotRegular):
+		r.Problem = "not_a_file"
+	case errors.Is(err, snapshot.ErrTooLarge):
+		r.Problem = "too_large"
 	case errors.As(err, &pathErr) || errors.As(err, &sysErr):
 		r.Problem = "cannot_open"
 		if info, lerr := snapshot.Lstat(filepath.Join(dir, file)); lerr == nil && !info.Mode().IsRegular() {
@@ -2738,7 +2869,7 @@ func classifyRecord(dir, file string, err error) unreadableRecord {
 }
 
 func (r unreadableRecord) damaged() bool {
-	return r.Problem == "not_json" || r.Problem == "wrong_shape"
+	return r.Problem == "not_json" || r.Problem == "wrong_shape" || r.Problem == "too_large"
 }
 
 func (r unreadableRecord) describe() string {
@@ -2749,6 +2880,7 @@ func (r unreadableRecord) describe() string {
 		"not_json":            "its content is not JSON",
 		"wrong_shape":         "its content is JSON of the wrong shape",
 		"not_a_file":          "it is not a regular file",
+		"too_large":           "it is far larger than the record can be",
 		"cannot_open":         "it could not be opened",
 	}[r.Problem]
 	if r.Offset != nil {
@@ -2873,6 +3005,13 @@ func errorEvidenceLine(d *evidence.Detail) string {
 	}
 	c := evidence.Clean(*d)
 	parts := []string{"source=" + c.Source}
+	if c.Source == "antigravity_acp" && c.Code == "mode_reset_required" {
+		parts = append(parts, "Looptender set a mode in this conversation. Set antigravity.mode: default to reset it, or remove the saved session with looptender session reset.")
+	} else if c.Source == "antigravity_acp" && c.Code == "mode_unavailable" {
+		parts = append(parts, runner.AntigravityModeUnavailable)
+	} else if c.Source == "antigravity_acp" && c.Code == "mode_not_confirmed" {
+		parts = append(parts, runner.AntigravityModeFailure)
+	}
 	if c.Category != "unavailable" {
 		parts = append(parts, "category="+c.Category)
 	}

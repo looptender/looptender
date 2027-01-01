@@ -37,7 +37,12 @@ func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach super
 			txt(stopChangedLine + " " + stopChangedEndIt),
 			txt("Nothing is sent until you resume it. " + studioStopLanes(p.Stop, l.dockLoop)),
 		}
+		if p.endsTurn {
+			p.Lines[0] = txt(stopTurnEnds)
+		}
 		details = append(details, txt(stopChangedMove), txt(stopChangedEarlier))
+	case p.Action == "stop" && p.targetChanged:
+		p.Lines = []dockText{txt(stopTargetLine), txt(stopTargetEndIt)}
 	case p.Action == "stop":
 		p.Lines = []dockText{
 			txt(studioStopEffect(reach, l.dockLoop, stopNow, now)),
@@ -176,5 +181,6 @@ func studioHoldOutcome(action string, r clientHoldReport, stopNow bool) panelRes
 	if slices.Contains(r.Issues, "incident_history_unavailable") || slices.Contains(r.Issues, "run_history_unavailable") {
 		res.Text += " Its history could not record this change."
 	}
+	res.Text += alsoOutside(r)
 	return res
 }

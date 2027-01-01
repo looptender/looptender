@@ -11,7 +11,9 @@ import (
 	"github.com/looptender/looptender/internal/away"
 )
 
-const telegramAfkUsage = "Send /afk, /afk quiet or /afk routine, optionally with a length such as /afk routine 3h (at most 12 hours from Telegram). /back ends away mode."
+const telegramAfkUsage = "Send /afk, /afk quiet or /afk routine, optionally with a length such as /afk --24h or /afk routine 3h (12 hours without one, at most 24). /back ends away mode."
+
+const telegramDashes = "-\u2012\u2013\u2014\u2015\u2212"
 
 type telegramNoPresence struct{}
 
@@ -35,7 +37,7 @@ func parseTelegramAfk(args string) (string, time.Duration, error) {
 		case slices.Contains(away.Levels, word):
 			return "", 0, fmt.Errorf("%s is set only at the device, with Touch ID or the password. From Telegram, /afk starts or extends Quiet or Routine", strings.ToUpper(word[:1])+word[1:])
 		default:
-			d, err := time.ParseDuration(word)
+			d, err := time.ParseDuration(strings.TrimLeft(word, telegramDashes))
 			if err != nil || d <= 0 || length != 0 {
 				return "", 0, errors.New(telegramAfkUsage)
 			}
@@ -80,7 +82,7 @@ func telegramAfkPlan(registryDir, args string) (telegramAfkStart, string) {
 		return telegramAfkStart{}, err.Error()
 	}
 	if length > away.TelegramMax {
-		return telegramAfkStart{}, "Refused: from Telegram, away mode lasts at most 12 hours. Nothing changed."
+		return telegramAfkStart{}, "Refused: from Telegram, away mode lasts at most 24 hours. Nothing changed."
 	}
 	dir, err := awayDir()
 	if err != nil {
@@ -118,11 +120,7 @@ func telegramAfkPlan(registryDir, args string) (telegramAfkStart, string) {
 		}
 		scopes, known = p.Scope, p.Projects
 	}
-	plan, err := awayPlanStart(cur, level, nil, "", scopes, known, loops, time.Time{}, length, now)
-	if err == nil {
-		plan.start.By.Check = away.CheckTelegram
-		plan.result, _, err = away.Begin(cur, plan.start, now)
-	}
+	plan, err := awayPlanStartBy(away.CheckTelegram, cur, level, nil, "", scopes, known, loops, time.Time{}, length, now)
 	if err != nil {
 		return telegramAfkStart{}, "Refused: " + telegramAwayReason(err) + ". Nothing changed."
 	}
@@ -145,13 +143,13 @@ func telegramAfkRun(ctx context.Context, s telegramAfkStart) string {
 	case res.unseen:
 		return "Away mode ended at once: no channel accepted the start notice."
 	}
-	return strings.TrimSpace(telegramAwayText(*res.record, s.cur, res.extended, s.loops) + "\n" + awayUnusedCount(len(s.plan.unused)))
+	return strings.TrimSpace(telegramAwayText(*res.record, s, res.extended) + "\n" + awayUnusedCount(len(s.plan.unused)))
 }
 
 func telegramAwayReason(err error) string {
 	switch {
 	case errors.Is(err, away.ErrTooLong):
-		return "that is past the most this absence may last (from Telegram, 12 hours from its start)"
+		return "that is past the most this absence may last (from Telegram, 24 hours from its start)"
 	case errors.Is(err, away.ErrUntil):
 		return "the length must be at least 5 minutes"
 	case errors.Is(err, errAwayLoopNameShared):
@@ -162,13 +160,13 @@ func telegramAwayReason(err error) string {
 	return "the start was not accepted"
 }
 
-func telegramAwayText(r away.Record, before *away.Record, extended bool, loops []awayLoopRef) string {
+func telegramAwayText(r away.Record, s telegramAfkStart, extended bool) string {
 	where := "at the device"
 	if r.By.Check == away.CheckTelegram {
 		where = "from Telegram"
 	}
 	projects := map[string]bool{}
-	scoped := awayInScope(r, loops)
+	scoped := awayInScope(r, s.loops)
 	for _, l := range scoped {
 		projects[l.key] = true
 	}
@@ -176,15 +174,46 @@ func telegramAwayText(r away.Record, before *away.Record, extended bool, loops [
 	if extended {
 		verb = "Still away"
 	}
-	text := fmt.Sprintf("%s, %s, until %s · started %s %s · %s · %s", verb, awayLevelText(r), r.End().Local().Format("15:04"), where, r.Since.Local().Format("15:04"), awayCount(len(projects), "project", "projects"), awayLoopCount(len(scoped)))
-	if extended && before != nil && r.End().Equal(before.End()) {
-		if r.By.Check == away.CheckTelegram {
-			text += "\nThe end did not move: an absence started from Telegram ends at most 12 hours after its start."
-		} else {
-			text += "\nThe end did not move: it already ends later than that."
-		}
+	text := fmt.Sprintf("%s, %s, until %s · started %s %s · %s · %s", verb, awayLevelText(r), r.End().Local().Format("Mon 2 Jan 15:04"), where, r.Since.Local().Format("15:04"), awayCount(len(projects), "project", "projects"), awayLoopCount(len(scoped)))
+	if note := telegramEndNote(r, s, extended); note != "" {
+		text += "\n" + note
 	}
 	return text
+}
+
+func telegramEndNote(r away.Record, s telegramAfkStart, extended bool) string {
+	if !extended || s.cur == nil {
+		return ""
+	}
+	length, plain := s.plan.start.For, s.plan.start.For <= 0
+	if plain {
+		length = away.TelegramDefault
+	}
+	fromTelegram := r.By.Check == away.CheckTelegram
+	most := away.MaxFor(r.Level)
+	if fromTelegram {
+		most = away.TelegramMax
+	}
+	cut := r.End().Before(s.plan.now.Add(length))
+	atLimit := !r.End().Before(r.Since.Add(most))
+	stayed := r.End().Equal(s.cur.End())
+	why := ""
+	switch {
+	case cut && atLimit && fromTelegram:
+		why = "an absence started from Telegram ends at most 24 hours after its start. For longer, send /back, then /afk --24h, or extend it at the device."
+	case cut && atLimit:
+		why = fmt.Sprintf("this absence ends at most %d hours after its start. For longer, send /back, then /afk --24h.", int(most/time.Hour))
+	case cut && fromTelegram && plain:
+		why = "without a length, /afk reaches at most 12 hours after the start. /afk --24h reaches at most 24 hours after it."
+	case stayed:
+		why = "it already ends then or later."
+	default:
+		return ""
+	}
+	if stayed {
+		return "The end did not move: " + why
+	}
+	return "Cut short: " + why
 }
 
 func telegramBack(ctx context.Context, registryDir string) string {

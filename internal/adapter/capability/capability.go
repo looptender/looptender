@@ -63,10 +63,10 @@ var Adapters = []Adapter{
 			"ErrorTurn", "ErrorTurnOutput", "Gone", "HealthyChildren", "LimitModel", "LimitWindow", "ModelFallback", "NoResetLimit", "Queued", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "State", "Title", "Turn", "TurnCompletedAt", "TurnModel", "TurnUnknown", "Turns", "Unfamiliar"}},
 	{ID: "claude", Title: "Claude Code headless", Registered: true, SessionEvidence: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/claude.go", "internal/adapter/runner/spec.go"},
-		Inputs: []string{"ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt", "Unfamiliar"}},
+		Inputs: []string{"ErrorClass", "Evidence", "LimitWindow", "MoveLoginBlocked", "MoveWindows", "ResetsAt", "SessionLost", "State", "TurnCompletedAt", "Unfamiliar"}},
 	{ID: "codex", Title: "Codex headless", Registered: true, SessionEvidence: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/codex.go", "internal/adapter/runner/spec.go"},
-		Inputs: []string{"ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt", "Unfamiliar"}},
+		Inputs: []string{"ErrorClass", "Evidence", "LimitWindow", "MoveLoginBlocked", "ResetsAt", "SessionLost", "State", "TurnCompletedAt", "Unfamiliar"}},
 	{ID: "cursor", Title: "Grok Build (formerly Cursor) headless or ACP", Registered: true, SessionEvidence: true,
 		Files:  []string{"internal/adapter/runner/cursor.go", "internal/adapter/runner/grok_acp.go"},
 		Inputs: []string{"ErrorClass", "Evidence", "ResetUnknown", "ResetsAt", "State"}},
@@ -89,7 +89,7 @@ var Adapters = []Adapter{
 }
 
 var ObservationFields = []string{"ActiveChildIDs", "ActiveChildren", "AwaitingChildren", "AwaitingInput", "Background", "ChildOutcome", "ChildTitles", "ChildrenUnverified", "DeferredInteraction", "DirectChildren", "ErrorClass",
-	"ErrorTurn", "ErrorTurnOutput", "ErroredChildren", "Evidence", "Gone", "HealthyChildren", "IdleUsageLimit", "LimitModel", "LimitWindow", "ModelFallback", "NoResetLimit", "Queued", "ResetUnknown", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "SessionLost", "State", "Title", "Turn", "TurnCompletedAt", "TurnModel", "TurnUnknown", "Turns", "Unfamiliar"}
+	"ErrorTurn", "ErrorTurnOutput", "ErroredChildren", "Evidence", "Gone", "HealthyChildren", "IdleUsageLimit", "LimitModel", "LimitWindow", "ModelFallback", "MoveLoginBlocked", "MoveWindows", "NoResetLimit", "Queued", "ResetUnknown", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "SessionLost", "State", "Title", "Turn", "TurnCompletedAt", "TurnModel", "TurnUnknown", "Turns", "Unfamiliar"}
 
 type ProviderEvidence struct {
 	ClaudeCode, Codex Evidence
@@ -104,7 +104,7 @@ var BBByProvider = map[string]ProviderEvidence{
 	"retry_expiry":    {Fixture, Fixture, "The provider of the one live loop is not recorded, so neither provider column claims it."},
 	"child_awareness": {Live, Fixture, "Lanes under a Codex parent, or under a parent on another provider, have not been seen live."},
 	"handoff_source":  {Live, Fixture, "No handoff away from a BB Codex thread has been seen."},
-	"handoff_target":  {Live, Fixture, "No BB Codex thread has been seen taking work over."},
+	"handoff_target":  {Live, Live, "Codex took over in a new thread at a Claude Code weekly limit. Taking over in an existing Codex thread remains unverified."},
 	"probes":          {Live, Live, "A BB candidate is probed through its provider's CLI; the Claude Code and Codex probes have both run live."},
 	"quota":           {Live, Live, "Readings come from each provider's probe; both have been recorded live."},
 	"run_graph":       {Live, Fixture, "The live check's target was a BB Claude Code thread."},
@@ -196,7 +196,7 @@ var Matrix = []Behaviour{
 	{ID: "error_classes", Title: "Structured error classes", What: "Classify a failure as rate_limit, auth, restricted, refused, overloaded or network from structured fields. Anything else is unknown, and unknown never fails over.",
 		Cells: merge(map[string]Cell{
 			"bb":          {Yes, Live, "From real provider error and rate-limit events.", []Ref{d(providers), t(bbTest, "TestObserveStructuredRateLimit")}},
-			"claude":      {Yes, Fixture, "From api_error_status, terminal_reason and subtype, and from a rejected rate_limit_event, the only one that gives a reset time. A real usage-limit result has not been captured, so whether a real turn prints that event is not known.", []Ref{t(runnerTest, "TestClaudeErrorClassification"), t("internal/adapter/runner/claude_result_precedence_test.go", "TestClaudeStructuredFailureOverridesExitZero")}},
+			"claude":      {Yes, Fixture, "Recorded on Claude Code 2.1.337 at a weekly limit for all models with --output-format stream-json --verbose. The result had is_error true and api_error_status 429 despite subtype success. The rejected rate_limit_event supplied the reset time. Looptender requests json for turns and cannot rely on receiving that event.", []Ref{t(runnerTest, "TestClaudeErrorClassification"), t("internal/adapter/runner/claude_result_precedence_test.go", "TestClaudeStructuredFailureOverridesExitZero")}},
 			"codex":       {Yes, Live, "Live for a usage limit, read from the app-server's structured snapshot because the event stream carries it only as prose. Other classes are fixture-only.", []Ref{d(providers), t(runnerTest, "TestCodexTurnLimitClassifiedFromAppServerNotProse")}},
 			"cursor":      {Partial, Fixture, "With cursor.transport acp only: the JSON-RPC error -32003 answering session/prompt is rate_limit only when initialize advertised quota or Grok's _x.ai/session_notification retry_state in that turn had error_type rate_limited (Grok sent that retry state and -32003 for an HTTP 429 and for nothing else seen: 403, 500, 503 and 529 are -32603, with error_type api, and stay unknown); a -32003 with neither is unknown; its reset is read only from a future RFC 3339 data.resetsAt at most 35 days ahead, which Grok has not sent, so it is unknown in practice; a stored login missing or refused is auth. Stand-in frames only; a real limit has not been captured. The print transport has no structured error contract: a live usage limit and an untrusted directory were both an exit code and stderr text, so every failure there is unknown.", []Ref{d("docs/cursor.md#the-acp-transport"), t("internal/adapter/runner/grok_acp_test.go", "TestGrokACPGateReadsOnlyA429AsALimit"), t("internal/adapter/runner/grok_acp_test.go", "TestGrokRunnerClassifiesOnlyARateLimit"), t("internal/adapter/runner/grok_acp_test.go", "TestGrokReadsAQuotaResetOnlyWhenItIsAFutureRFC3339Time"), t(cursorTest, "TestCursorFailuresRemainUnknown")}},
 			"process":     {Yes, Fixture, "From errorClass in the status JSON or the exit_codes map.", []Ref{t(processTest, "TestObserveExitCodeMap")}},
@@ -293,7 +293,7 @@ var Matrix = []Behaviour{
 		})},
 	{ID: "handoff_target", Title: "Handoff to it", What: "Be a fallback candidate that takes the work over after an exact probe.",
 		Cells: merge(map[string]Cell{
-			"bb":          {Yes, Live, "An existing thread; its model can be switched before the brief.", []Ref{d(runsLive), t(bbTest, "TestSendStopActivate")}},
+			"bb":          {Yes, Live, "An existing thread, with an optional model switch before the brief, or a new thread when configured.", []Ref{d(runsLive), d("docs/live-account-journey.md#bb-handoff-to-codex-2027-01-01"), t(bbTest, "TestSendStopActivate")}},
 			"claude":      {Yes, Live, "Live once on macOS: it took over from Codex at a usage limit and ran two turns. Guided setup creates it; that path was run only against stand-in CLIs.", []Ref{d(limitMoveLive), d("docs/fallbacks.md")}},
 			"codex":       {Yes, Fixture, "Guided setup creates it; run only against stand-in CLIs.", []Ref{d("docs/fallbacks.md")}},
 			"cursor":      {Partial, Fixture, "With cursor.transport acp only, written by hand, with its own GROK_HOME for another account; confirmed by the model-free grok probe. Guided setup does not create it. Run only against stand-in agents.", []Ref{d("docs/cursor.md#the-acp-transport"), t("internal/config/cursor_test.go", "TestCursorFallbacksNeedTheACPTransport"), t("internal/probe/grok_test.go", "TestGrokProbeIsModelFree")}},

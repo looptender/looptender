@@ -46,6 +46,23 @@ func TestObserveRefusesAFIFOWithoutWaiting(t *testing.T) {
 	f.Close()
 }
 
+func TestAFIFOInPlaceOfTheSavedLimitsIsNotWaitedFor(t *testing.T) {
+	a := New(config.Sessionpipe{Session: harness + ":" + session, EventsFile: filepath.Join(t.TempDir(), "events.jsonl")}, t.TempDir())
+	if err := syscall.Mkfifo(a.limitsStatePath(), 0o600); err != nil {
+		t.Skipf("mkfifo: %v", err)
+	}
+	done := make(chan limitsState, 1)
+	go func() { done <- a.loadLimits() }()
+	select {
+	case s := <-done:
+		if s.Offset != 0 || s.Binding != a.binding() {
+			t.Errorf("%+v", s)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("reading the saved limits blocked on a FIFO")
+	}
+}
+
 func TestObserveRefusesAFileOthersCanWrite(t *testing.T) {
 	f := newFixture(t)
 	f.append(line("session.started", 1, t0, nil))

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import plugin from "./server.ts";
-import { reasonLines, boundedTitle, diagnosticLines, recordsUnreadable, type StatusDetails } from "./status-details.ts";
+import { unreadableHead, reasonLines, boundedTitle, diagnosticLines, recordsUnreadable, type StatusDetails } from "./status-details.ts";
 import { writeStandIn } from "./stand-in.ts";
 
 async function loopWith(status: object, exit = 0) {
@@ -172,4 +172,8 @@ test("disk probe evidence crosses the CLI boundary unchanged; legacy and unavail
       assert.ok(d.disk?.message); assert.ok(!JSON.stringify(d).includes("not-carried"));
     } finally { await w.dispose(); }
   }
+});
+
+test("a record that is too large is named as such", () => {
+  assert.equal(unreadableHead({ file: "state.json", problem: "too_large", remedy: "Restore it." }), "state.json could not be read (it is far larger than the record can be)");
 });

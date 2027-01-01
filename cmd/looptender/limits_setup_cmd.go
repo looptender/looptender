@@ -19,6 +19,7 @@ import (
 
 const limitsSetUsage = `usage: looptender limits set (--loop NAME ... | --default) --step STEP ... [--yes | --dry-run] [--json]
        looptender limits set --loop NAME ... --use-default [--yes | --dry-run] [--json]
+       looptender limits set --loop NAME ... --go-back automatic|person [--yes | --dry-run] [--json]
 
 Set the whole list of fallbacks, in order, for one or more coordinators. The
 list you give replaces the one they have: leave a step out to remove it, change
@@ -29,6 +30,8 @@ the order to reorder. It shows the change and asks before it saves.
   --use-default    give the coordinator the default list again
   --step STEP      PROVIDER:MODEL[:EFFORT][,OPTION...]; repeat, in order
   --lanes WHAT     same (the default), keep, or MODEL[:EFFORT], for every step
+  --go-back WHO    after the reset: automatic (by itself) or person (only when a
+                   person moves it back); alone it changes nothing else
   --yes            save without asking
   --dry-run        show the change and save nothing
   --json           print the review or the results as JSON; needs --yes or --dry-run
@@ -39,6 +42,7 @@ PROVIDER is claude-code or codex. Options of a step:
   network=on|off                      network access of a headless Codex step
   folders=coordinator|none            extra folders of a headless step
   lanes=same|keep|MODEL[/EFFORT]      this step's lanes
+  lanes=new-provider|stay             Looptender lanes on this headless step only
   account=HANDLE                      a saved account
   kind=same_conversation|new_conversation|headless
   switch-at=SHARE                     move before the limit, such as 0.8
@@ -100,7 +104,13 @@ func parseLimitsStep(value string, lanes *limitsSetupLanes) (limitsSetupStep, er
 		case "kind":
 			step.Kind = v
 		case "lanes":
-			step.Lanes = parseLimitsLanes(v, "/")
+			if v == "new-provider" || v == "stay" {
+				step.NativeLanes = v
+				step.Lanes = nil
+			} else {
+				step.NativeLanes = ""
+				step.Lanes = parseLimitsLanes(v, "/")
+			}
 		default:
 			return limitsSetupStep{}, fmt.Errorf("--step: %q is not an option of a step; looptender limits set --help lists them", bbLabel(name, 40))
 		}
@@ -115,6 +125,7 @@ func limitsSetCommand(e env, args []string, input io.Reader) int {
 	fs.Var(&loops, "loop", "")
 	fs.Var(&steps, "step", "")
 	asDefault, useDefault, lanes := fs.Bool("default", false, ""), fs.Bool("use-default", false, ""), fs.String("lanes", "same", "")
+	goBack := fs.String("go-back", "", "")
 	yes, dry, asJSON, dir := fs.Bool("yes", false, ""), fs.Bool("dry-run", false, ""), fs.Bool("json", false, ""), fs.String("directory", "", "")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		if errors.Is(err, flag.ErrHelp) {
@@ -124,7 +135,7 @@ func limitsSetCommand(e env, args []string, input io.Reader) int {
 		fmt.Fprint(e.stderr, limitsSetUsage)
 		return exitUsage
 	}
-	if len(loops) == 0 && !*asDefault || (len(steps) == 0) != *useDefault || *yes && *dry || *asJSON && !*yes && !*dry {
+	if len(loops) == 0 && !*asDefault || len(steps) > 0 && *useDefault || len(steps) == 0 && !*useDefault && (*goBack == "" || *asDefault) || *yes && *dry || *asJSON && !*yes && !*dry {
 		fmt.Fprint(e.stderr, limitsSetUsage)
 		return exitUsage
 	}
@@ -140,13 +151,16 @@ func limitsSetCommand(e env, args []string, input io.Reader) int {
 	if err != nil {
 		return refused("The list of coordinators cannot be read. Check it with looptender registry list, then try again.")
 	}
-	req := limitsSetupRequest{Default: *asDefault, UseDefault: *useDefault}
+	req := limitsSetupRequest{Default: *asDefault, UseDefault: *useDefault, GoBack: *goBack}
 	for _, name := range loops {
 		at := slices.IndexFunc(f.Entries, func(x registry.Entry) bool { return x.Loop == name })
 		if at < 0 {
 			return refused(fmt.Sprintf("No loop here is named %q (looptender registry list).", bbLabel(name, 64)))
 		}
 		req.Loops = append(req.Loops, dockKey(f.Entries[at].ID))
+	}
+	if *lanes == "new-provider" {
+		return refused("Choose lanes=new-provider on each headless step you want to allow.")
 	}
 	all := parseLimitsLanes(*lanes, ":")
 	for _, value := range steps {
@@ -209,6 +223,9 @@ func limitsSetCommand(e env, args []string, input io.Reader) int {
 	for _, r := range results {
 		fmt.Fprintf(e.stdout, "%s: %s\n", r.Title, r.Text)
 	}
+	if req.onlyGoBack() {
+		return code
+	}
 	fmt.Fprintln(e.stdout, "Check the steps now, with one small real request each: looptender routes check --loop NAME --exact")
 	return code
 }
@@ -251,7 +268,16 @@ func printLimitsPreview(w io.Writer, p limitsPreview, asDefault bool) {
 		default:
 			fmt.Fprintf(w, "\n  Before: %s\n  After:  %s", c.Before, c.After)
 		}
+		if c.GoBack != nil {
+			fmt.Fprintf(w, "\n  After the reset: %s", c.GoBack.Text)
+			if was := limitsBackSaid[c.GoBack.Before]; was != "" && c.GoBack.Before != c.GoBack.After {
+				fmt.Fprintf(w, " Before: %s.", was)
+			}
+		}
 		for _, change := range c.Changes {
+			if c.GoBack != nil && change == c.GoBack.Text {
+				continue
+			}
 			fmt.Fprintf(w, "\n  %s", change)
 		}
 		if c.Text != "" {

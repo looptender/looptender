@@ -26,6 +26,7 @@ import (
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/report"
 	"github.com/looptender/looptender/internal/session"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/userdir"
 	"gopkg.in/yaml.v3"
 )
@@ -730,7 +731,7 @@ func migrateNamesCurrent(places, todo []userdir.Place) []migrateRefusal {
 		if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
 			continue
 		}
-		raw, err := os.ReadFile(path)
+		raw, err := snapshot.ReadFile(path)
 		if err != nil {
 			continue
 		}

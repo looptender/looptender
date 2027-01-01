@@ -56,3 +56,31 @@ func TestControlAdmitsLanesOnlyWhenNothingIsSet(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeLaneMoveWhileCoordinatorIsLimited(t *testing.T) {
+	on := Control{Enabled: true}
+	limited := Observation{State: Error, ErrorClass: ErrRateLimit}
+	for _, c := range []struct {
+		name    string
+		control Control
+		obs     Observation
+		want    bool
+	}{
+		{"also limited", on, limited, true},
+		{"active", on, Observation{State: Active}, true},
+		{"idle", on, Observation{State: Idle}, true},
+		{"waiting", on, Observation{State: Idle, AwaitingInput: true}, false},
+		{"unknown", on, Observation{State: Error, ErrorClass: ErrUnknown}, false},
+		{"refusal", on, Observation{State: Error, ErrorClass: ErrRefused}, false},
+		{"restricted", on, Observation{State: Error, ErrorClass: ErrRestricted}, false},
+		{"held", Control{Enabled: true, AwaitingUser: true}, limited, false},
+		{"completed", Control{Enabled: true, Completed: true}, limited, false},
+		{"paused", Control{Enabled: true, Paused: true}, limited, false},
+		{"stopped", Control{Enabled: true, Stop: true}, limited, false},
+		{"off", Control{}, limited, false},
+	} {
+		if got := NativeLaneMoveAllowed(c.control, c.obs); got != c.want {
+			t.Errorf("%s: got %t", c.name, got)
+		}
+	}
+}

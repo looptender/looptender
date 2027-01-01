@@ -7,7 +7,6 @@ import (
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/allowance"
 	"github.com/looptender/looptender/internal/config"
-	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/incident"
 	"github.com/looptender/looptender/internal/state"
@@ -178,7 +177,7 @@ func (t *tick) applyStep(a adapter.Adapter, move state.TimingMove, note *TimingN
 		note.Outcome = "dry_run"
 		return a
 	}
-	if c, err := control.Load(l.StateDir); err != nil || !c.Gate().Enabled || c.Paused || c.Stop || c.AwaitingUser || c.Completed {
+	if c, err := t.loadControl(); err != nil || !c.Gate().Enabled || c.Paused || c.Stop || c.AwaitingUser || c.Completed {
 		note.Outcome = "held"
 		return a
 	}
@@ -318,7 +317,7 @@ func timingPast(text string) string {
 }
 
 func (t *tick) routeChangeAllowed() bool {
-	c, err := control.Load(t.loop.StateDir)
+	c, err := t.loadControl()
 	return err == nil && c.Gate().Enabled && !c.Paused && !c.Stop && !c.AwaitingUser && !c.Completed
 }
 

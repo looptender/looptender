@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +16,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/servicebudget"
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 const serviceRecordName = "service-launchd.json"
@@ -37,6 +37,8 @@ type serviceReport struct {
 	BootStart         string               `json:"bootStart,omitempty"`
 	BootStartFix      string               `json:"bootStartFix,omitempty"`
 	bootStartMessage  string
+	earlierDefinition bool
+	updateCommand     string
 	Execution         *serviceExecution `json:"execution,omitempty"`
 	Binding           *serviceBinding   `json:"binding,omitempty"`
 	Executable        *serviceBinary    `json:"executable,omitempty"`
@@ -118,6 +120,9 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 			return exitUsage
 		}
 		dir = cfg.Loop.StateDir
+	}
+	if op == "install" && refuseReplacedStateFolder(e, cfg, "service install") {
+		return exitFailed
 	}
 	dir, err = canonicalFuturePath(dir)
 	if err != nil {
@@ -212,10 +217,11 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 		return exitFailed
 	}
 	r.DefinitionPresent = present
-	if present && (!exists || !bytes.Equal(actual, definition)) {
+	if present && (!exists || !managedServiceDefinition(p, actual)) {
 		e.errf("service: definition is unrecorded or modified; refusing to manage it")
 		return exitFailed
 	}
+	r.earlierDefinition = present && earlierServiceDefinition(p, actual)
 	if op == "status" {
 		if exists {
 			r.Budget = inspectServiceBudget(dir, p)
@@ -256,6 +262,7 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 		if p.Backend == "systemd" {
 			r.Message = "Unit properties and loop daemon responsiveness are separate observations; see binding for any verified relationship. Unknown identity, overrides, or manager responses require inspection. Other timers are not inspected."
 		}
+		r.updateCommand = serviceUpdateCommand(p)
 		health := assessServiceHealth(r)
 		r.Health = &health
 		code := exitOK
@@ -267,6 +274,13 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 	if op == "remove" && !exists {
 		e.errf("service: no managed record; no service or file was removed")
 		return exitFailed
+	}
+	if op == "install" && r.earlierDefinition {
+		if *dry {
+			r.Message = "Would add OOMPolicy=continue to the unit file an earlier version wrote, and reload systemd. The service would not be restarted. No manager calls or file changes were made."
+			return printService(e, r, *asJSON, exitOK)
+		}
+		return updateSystemdService(e, h, p, definition, r, *asJSON)
 	}
 	if *dry {
 		if op == "install" && exists {
@@ -292,7 +306,7 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 		return installService(e, h, cfg, p, exists, definition, r, *asJSON)
 	}
 	if p.Backend == "systemd" {
-		return removeSystemdService(e, h, p, definition, r, *asJSON)
+		return removeSystemdService(e, h, p, r, *asJSON)
 	}
 	if err := serviceManager(e.ctx, h, "disable", p.target()); err != nil {
 		e.errf("service: %v; removal incomplete, files retained", err)
@@ -319,7 +333,7 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 		return exitFailed
 	}
 	defer daemonLock.Release()
-	if err := removeServiceFiles(h, dir, p, definition); err != nil {
+	if err := removeServiceFiles(h, dir, p); err != nil {
 		e.errf("service: %v; registration disabled, cleanup incomplete", err)
 		return exitFailed
 	}
@@ -502,7 +516,7 @@ func readServiceFileMode(path string, checkedClose bool) ([]byte, bool, error) {
 	if !info.Mode().IsRegular() || info.Size() > 65536 {
 		return nil, true, errors.New("service file must be a regular file of at most 64 KiB; symlinks are refused")
 	}
-	f, err := os.Open(path)
+	f, err := snapshot.Open(path)
 	if err != nil {
 		return nil, true, errors.New("service file cannot be read")
 	}
@@ -547,13 +561,13 @@ func writeServiceFile(path string, b []byte) error {
 	return err
 }
 
-func removeServiceFiles(h serviceHost, dir string, p servicePlan, definition []byte) error {
+func removeServiceFiles(h serviceHost, dir string, p servicePlan) error {
 	current, exists, err := readServicePlan(h, dir)
 	if err != nil || !exists || current != p {
 		return errors.New("service record changed during removal")
 	}
 	b, present, err := readServiceFile(p.Definition)
-	if err != nil || (present && !bytes.Equal(b, definition)) {
+	if err != nil || (present && !managedServiceDefinition(p, b)) {
 		return errors.New("service definition changed during removal")
 	}
 	if present {

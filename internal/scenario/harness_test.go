@@ -809,8 +809,6 @@ func (w *World) Known(s *Step, waiting []Waiting, name string, err error) {
 	w.t.Errorf("FIXED KNOWN FAILURE [%s] %s at %s: %s now passes; remove its Known marker so it is enforced", on, w.Name, s.At.Format(time.RFC3339), name)
 }
 
-func Waits(w ...Waiting) []Waiting { return w }
-
 func (w *World) Transcript() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "scenario journal for %s:\n", w.Name)

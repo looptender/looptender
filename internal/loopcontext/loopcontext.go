@@ -103,6 +103,7 @@ type Owner struct {
 
 type Bounds struct {
 	Unbounded bool    `json:"unbounded"`
+	Note      string  `json:"note,omitempty"`
 	Warning   string  `json:"warning,omitempty"`
 	Limits    []Bound `json:"limits"`
 	Window    Window  `json:"window"`
@@ -297,8 +298,10 @@ func bounds(in Input) Bounds {
 	l := in.Loop
 	lim := l.Limits
 	b := Bounds{Limits: []Bound{}, Window: in.Window}
-	if len(lim.Configured()) == 0 {
+	if l.Unbounded() {
 		b.Unbounded, b.Warning = true, config.UnboundedWarning
+	} else if len(lim.Configured()) == 0 {
+		b.Note = config.ObservedBoundsNote
 	}
 	stateGone := state.FileName + " could not be read"
 
@@ -388,6 +391,8 @@ func permissions(in Input) Permissions {
 			p.Sandbox += "; network on"
 		}
 		extra = a.Codex.ExtraArgs
+	case a.Antigravity != nil && a.Antigravity.Mode != "":
+		p.PermissionMode, p.PermissionModeSource = a.Antigravity.Mode, "antigravity.mode"
 	case a.BB != nil && in.TargetCreated:
 		p.PermissionMode = a.BB.NewThreadPermission()
 		if a.BB.PermissionMode != "" {
@@ -477,6 +482,8 @@ func (v View) Text() string {
 	}
 	if v.Bounds.Unbounded {
 		line("bounds", "warning: %s", v.Bounds.Warning)
+	} else if v.Bounds.Note != "" {
+		line("bounds", "%s", v.Bounds.Note)
 	}
 	for _, x := range v.Bounds.Limits {
 		fmt.Fprintf(&b, "  %s: %s\n", x.Key, x.Text)

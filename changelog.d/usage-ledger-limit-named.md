@@ -1,0 +1,1 @@
+- The `usage ledger:` line in `looptender status` no longer says that no decision uses it when `loop.limits.max_tokens` or `loop.limits.max_cost_estimate` is set. It names the limit that does.

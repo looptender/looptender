@@ -1,0 +1,1 @@
+- The PR backlog safeguard checks the open count first. If the details take too long, the count still guides the wake. `status` shows which read timed out. The state format rises to 19: going back to v0.6.0 after this build has run needs the documented [stop, restore and start](docs/operations.md#upgrading-and-rolling-back).

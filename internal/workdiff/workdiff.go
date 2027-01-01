@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/looptender/looptender/internal/gitexec"
@@ -408,7 +409,7 @@ func parsePorcelainStatus(raw string) (staged, unstaged, untrackedCount int, unt
 		x, y := line[0], line[1]
 		if x == '?' && y == '?' {
 			untrackedCount++
-			p := strings.TrimSpace(line[3:])
+			p := filePath(line[3:])
 			if p != "" {
 				untracked = append(untracked, p)
 			}
@@ -422,6 +423,25 @@ func parsePorcelainStatus(raw string) (staged, unstaged, untrackedCount int, unt
 		}
 	}
 	return staged, unstaged, untrackedCount, untracked
+}
+
+func filePath(p string) string {
+	name := p
+	if strings.HasPrefix(p, `"`) {
+		unquoted, err := strconv.Unquote(p)
+		if err != nil {
+			return p
+		}
+		name = unquoted
+	}
+	if strings.ContainsFunc(name, hiddenInName) {
+		return strconv.Quote(name)
+	}
+	return name
+}
+
+func hiddenInName(r rune) bool {
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
 }
 
 func mapGitStatus(code string) string {
@@ -469,7 +489,7 @@ func mergeFileStats(numstatRaw, nameStatusRaw string, untracked []string) []File
 		if len(parts) != 2 || parts[1] == "" {
 			continue
 		}
-		entry := ensure(parts[1])
+		entry := ensure(filePath(parts[1]))
 		entry.Status = mapGitStatus(strings.TrimSpace(parts[0]))
 	}
 	for _, line := range strings.Split(numstatRaw, "\n") {
@@ -481,7 +501,7 @@ func mergeFileStats(numstatRaw, nameStatusRaw string, untracked []string) []File
 		if len(parts) != 3 || parts[2] == "" {
 			continue
 		}
-		entry := ensure(parts[2])
+		entry := ensure(filePath(parts[2]))
 		if parts[0] == "-" || parts[1] == "-" {
 			entry.Binary = true
 			continue

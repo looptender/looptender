@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	snapfile "github.com/looptender/looptender/internal/snapshot"
 )
 
 const TimingReserveChangesName = "timing-reserve-changes.json"
@@ -30,7 +32,7 @@ type TimingReserveChanges struct {
 var ErrTimingReserveChangesUnreadable = errors.New(TimingReserveChangesName + " could not be read")
 
 func LoadTimingReserveChanges(stateDir string) (TimingReserveChanges, error) {
-	f, err := os.Open(filepath.Join(stateDir, TimingReserveChangesName))
+	f, err := snapfile.OpenRegular(filepath.Join(stateDir, TimingReserveChangesName))
 	if errors.Is(err, os.ErrNotExist) {
 		return TimingReserveChanges{Version: 1}, nil
 	}

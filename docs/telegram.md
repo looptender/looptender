@@ -237,8 +237,8 @@ so a device with no BB push can start away mode without the Touch ID or
 password check. With a poller running, the paired user may also
 [start, extend, lower and end](away-mode.md#from-telegram) away mode with
 `/afk` and `/back`: Quiet or Routine only, for the phone scope saved at the
-device, at most 12 hours from a start in Telegram. While away, a BB permission
-prompt in scope arrives as one message the paired user can
+device, for 12 hours or, with a length such as `/afk --24h`, up to 24. While away,
+a BB permission prompt in scope arrives as one message the paired user can
 [allow, deny or leave waiting](away-mode.md#permission-prompts-from-the-phone);
 the poller handles those taps. Without a poller, nothing answers them, and
 `afk` and `away status` say that Telegram is outgoing only.

@@ -298,7 +298,9 @@ looptender metered show                # today's estimated spend and any hold
   Otherwise it counts the whole amount reported, so a doubt counts too much
   rather than too little. After a turn with no cost, the next one's difference
   includes it. The first metered turn of a session that already has turns, or
-  that an earlier Looptender ran, counts the whole total once.
+  that an earlier Looptender ran, counts the whole total once. The loop's
+  [usage ledger](operations.md#ledger-turn-cost) takes the same difference on
+  every route, without the version list.
 - **Another Claude Code version.** Looptender asks for the version
   (`claude --version`) before each metered turn that resumes a session. On a
   version not in that list, or one that cannot be read, every such turn counts

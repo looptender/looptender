@@ -66,6 +66,7 @@ func New(a config.Agent, stateDir, target string) (adapter.Adapter, error) {
 			Env:          a.Antigravity.Env,
 			Model:        a.Antigravity.Model,
 			Effort:       a.Antigravity.Effort,
+			Mode:         a.Antigravity.Mode,
 			ReadUsage:    AntigravityUsage(cli, a.Antigravity.Env, a.Antigravity.Workdir),
 			PolledUsage:  AntigravityPolledUsage(a.Antigravity.Env, ""),
 			UsageBinding: AntigravityUsageBinding(cli, a.Antigravity.Env, a.Antigravity.Workdir, ""),

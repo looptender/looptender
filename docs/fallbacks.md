@@ -50,6 +50,8 @@ other agents, and a mix of them. `bb` does not need to be installed.
   holds for a person. Grok Build never gives a reset time.
 - When [subscription switching](accounts.md) is on for the sign-in it uses,
   another Claude subscription with room is used first, and the text says so.
+- When a coordinator moves at a limit but nobody has chosen whether it comes
+  back, "does not come back" is among the things to fix, with the command.
 - A step that is what the coordinator already runs, is switched off, or shares
   a usage limit with it is listed as not used, with the reason.
 - Usage that was not read is "unknown". When several limits are known, the one
@@ -66,6 +68,7 @@ and never decides what a loop does at a limit.
 
     looptender limits set --loop NAME --step STEP --step STEP ...
     looptender limits set --loop NAME --use-default
+    looptender limits set --loop NAME --go-back automatic|person
 
 This sets every step, in order, for one or more coordinators, headless or in
 BB. The list you give replaces the one they have. It shows the provider of each
@@ -81,6 +84,21 @@ review. You can also [ask for it in your own words](ask.md#setting-fallbacks-by-
 
 - `--default` also makes it the default list. `--use-default` gives a
   coordinator the default list again; its own file stays, unused.
+- **Going back after the reset.** The review says for each coordinator whether
+  it goes back to what it ran first by itself (`automatic`), or stays where it
+  moved until a person moves it back (`person`). That is the same for another
+  model and for another provider. A coordinator that gets its first list goes
+  back by itself, unless you say `--go-back person`. It goes back at the end of
+  a turn, at the first check after the reset the provider reported, when that
+  model answers again and the coordinator has been where it moved for 30 minutes.
+  With no reported reset, the first try comes an hour after the move.
+  [Switching back](#switching-back) has all the conditions and times. One that
+  has a list keeps what it has; when nobody has chosen, the review says so.
+  `--go-back` without steps changes only this. It is saved in the coordinator's
+  own `loop.switch_back.enabled`, so the default list
+  cannot hold it. When its first model cannot be checked, or is paid by use, it
+  cannot go back by itself, and the review names the reason and the fix. A
+  session Looptender only watches never moves.
 - A step without `permission=` gets the permission the coordinator has now, but
   never more than the list it replaces allowed. The same model on the same
   account, started the same way, is the same step and keeps the permission it
@@ -129,7 +147,7 @@ review. You can also [ask for it in your own words](ask.md#setting-fallbacks-by-
   coordinator moves to another provider in a new conversation, lanes the limit
   stopped continue in new lanes, on the step's model or the one you give, and
   come on top of the new conversations; on the same provider they move under it
-  as they are. At a headless step lanes are not moved. The review says which,
+  as they are. Headless steps have [separate lane settings](#move-lanes-at-a-limit-too). The review says which,
   with the counts.
 - Coordinators whose files name the same list are changed together or not at
   all: choose all of them.
@@ -262,7 +280,7 @@ Writes happen under the loop's tick lock with the guards `retarget` uses: the ca
 Without writing anything:
 
 - Grok Build, process or unknown agents, and any loop with a Grok Build primary.
-- A quota group equal to the primary's or another candidate's.
+- A quota group equal to the primary's or another candidate's. For a second model on the same login that has a limit of its own, name the model with `--model` and give it a new `--group`; the message says so.
 - The same login as an existing target with the same model. Logins are compared by provider and account directory (symlinks resolved); the CLI's current login counts as one login. With a different model the candidate is accepted with a warning, since it helps only when that model has its own limit. Only headless targets can be compared: a BB primary's account is not visible, which the preview states. Other credentials in the environment are not inspected.
 - A config path or fallbacks file that is a symbolic link, because relative paths resolve against the directory the file is opened from.
 - A repeated or invalid id, a missing account or project directory, a CLI that is not on `PATH`, an out-of-range position, a model containing spaces or starting with a hyphen, and `--probe-daily-cap` when the fallbacks file already exists.
@@ -349,7 +367,7 @@ candidates:
   - id: antigravity-gemini
     adapter: antigravity
     provider: antigravity            # probe.kind defaults to antigravity
-    antigravity: {workdir: /private/example-project, model: gemini-4-carbon, effort: medium}
+    antigravity: {workdir: /private/example-project, model: gemini-4-carbon, effort: medium, mode: default}
 ```
 
 The first takeover starts a new ACP conversation with the brief, and a later one resumes it; see [Antigravity routes and probes](antigravity.md#routes-and-probes). Opus is refused. One Antigravity login per device: Antigravity routes share one subscription and, by default, the `antigravity` group, so one never hands off to another, even between the Gemini and the Claude and GPT windows. An Antigravity route hands off only at a limit read from `/usage` before a send, never because a turn failed.
@@ -600,7 +618,7 @@ BB candidates still use the account selected by BB. Setting `probe.env` only cha
 A handoff happens only when all of these hold:
 
 1. The active target is in error, with a class listed in `errors.failover_on`. The default is `rate_limit` only. A `restricted` or `refused` error, which is a provider denying permission or a model or provider declining the turn, can never be listed and never causes a handoff: a restricted turn holds for a person, and a refused turn is continued in the same session until a long streak asks a person. A switch-back probe of the primary that comes back with either stops switch-back until a person acts.
-2. The provider did not report a reset within `errors.wait_if_reset_within`.
+2. The provider did not report a reset within `errors.wait_if_reset_within`. When a limit's reset has passed and nothing was sent since, the loop first tries the route it waited for again, once. It hands off only if that turn fails again (unreleased; offline fixtures only).
 3. The redundancy rule is met.
 4. A candidate passes its exact probe in the same tick.
 
@@ -619,7 +637,7 @@ Unreleased; offline fixtures only. The first route and the fallbacks, in the ord
 - A limit on one model leaves the other models of that login usable, so the next one passes its check.
 - A limit on the whole login makes the check of every step on that login fail, so the loop goes past them.
 
-**Steps on one login need groups of their own.** Steps that share a `group` are never moved between, because the group says they draw on one limit. Give each model its own group when it may have its own limit. `doctor` names steps that run different models in one group (`routes.shared_limit`).
+**Steps on one login need groups of their own.** Steps that share a `group` are never moved between, because the group says they draw on one limit. Give each model its own group when it may have its own limit. `doctor` (`routes.shared_limit`), `validate` and `status` (`shared limit:`, `sharedLimit` in its JSON) name steps that run different models in one group.
 
 **Steps that failed a check are checked again.** When a loop is at a limit and no step is confirmed, a step whose last check failed is checked again after `switch_back.retry_every` (30 minutes), doubling up to `switch_back.retry_max` (4 hours), or once the reset it reported has passed. A step whose check was refused or restricted is not checked again this way. Metered steps get no check, as before.
 
@@ -690,6 +708,20 @@ It then runs one `bb thread update <thread> --json --model <m> --reasoning-level
 **When no candidate on the loop's thread opts in,** same-thread fallbacks behave as before: the handoff runs `bb thread update` and sends the brief without reading the thread first or afterwards; only a failed send holds, as above.
 
 ### Move lanes at a limit too
+
+For [Looptender lanes](native-lanes.md#moving-at-a-usage-limit), put
+`lanes: same` beside `adapter: claude` or `adapter: codex` on a fallback
+candidate or beside `enter: headless` on a standard route. Only a step on
+the same configured login and agent can resume the session.
+
+A person can put `lanes: new-provider` on a headless Claude Code or
+Codex step in a coordinator's own fallback file. This is a separate rule
+for [a new session on the other provider](native-lanes.md#reviewing-a-provider-change).
+It is off by default. A lane that reaches a usage limit can continue
+its original task in the same worktree on that step's account. A second
+limit holds the lane. A change of login alone never starts a session.
+
+The following rules cover BB lanes.
 
 Unreleased; offline fixtures only, never run against a real BB thread or a real limit. **Off by default.** A lane is a conversation of its own, so changing the loop's model leaves a lane that stopped at the same limit where it is. With `lanes: same` on a step, Looptender changes that lane to the step's model as well, in the lane's own conversation, and tells it once to continue:
 
@@ -925,7 +957,7 @@ By default, returning to the primary is manual:
 keepgoing retarget primary
 ```
 
-To return automatically, turn on switch-back in `keepgoing.yaml`:
+To return automatically, use [`looptender limits set --go-back automatic`](#set-the-whole-list-at-once), which a first list proposes, or turn on switch-back in `keepgoing.yaml`:
 
 ```yaml
 loop:
@@ -933,7 +965,7 @@ loop:
   switch_back:
     enabled: true
     min_after: 1h             # when the provider reported no reset time
-    retry_every: 30m          # wait after a route's first failed probe; doubles with each failure
+    retry_every: 30m          # wait after a route's first failed probe; doubles with each failure; a reset that probe reported is used instead
     retry_max: 4h             # the longest that wait grows to
     min_on_route: 30m         # no return until the loop has been on its current route this long
     max_probes_per_day: 12    # switch-back probes over any 24 hours, across routes
@@ -952,8 +984,8 @@ Switch-back returns the loop to the **most preferred route available**: the prim
 1. A route a handoff chose (or a switch-back to an intermediate route) is active and has just finished a turn, with nothing queued and no background work of its own, so it is never interrupted mid-turn. A return within the same BB conversation (unreleased) does not wait for lanes: they stay under that conversation and go on working. Nor does a return from a created BB thread whose lanes [move with the loop](#lanes-move-quietly-and-before-the-brief) (unreleased): they move first. Any other return to another conversation or agent, and one with `bb.move_children: false`, still waits until no lane is working. A lane whose state cannot be read holds either kind. A route [usage-aware timing](configuration.md#timing) chose is not a fallback in this sense: timing returns from its own steps.
 2. The loop has been on its current route for `min_on_route`.
 3. The route's limit has had time to lift: the reset time the provider reported when the loop left it, or `min_after` since then when none was reported. With `early: true` the first probe comes at `min_after` even when the reported reset is later, and a reported reset that passes is probed at that reset, within the daily cap.
-4. After a failed probe of that route, `retry_every` has passed, doubled for each further failure up to `retry_max`. A scheduled probe of a fallback that failed since the loop arrived counts as such a failure, so it is not probed again at once.
-5. Fewer than `max_probes_per_day` switch-back probes ran in the last 24 hours.
+4. After a failed probe of that route, `retry_every` has passed, doubled for each further failure up to `retry_max`. A scheduled probe of a fallback that failed since the loop arrived counts as such a failure, so it is not probed again at once. When the failed probe itself reported a limit and its reset, the next probe comes at that reset instead, sooner or later than the spacing (unreleased; offline fixtures only). With `early: true` the spacing still applies before a later reset, and so it does for a route the loop left for your personal reserve.
+5. Fewer than `max_probes_per_day` switch-back probes ran in the last 24 hours. Once that many ran, a reset that passes is not probed either: the check warns `switch-back waits`, and the next probe comes when the oldest of them is 24 hours old.
 6. The route passes an exact probe right now.
 
 A fallback that is disabled, that would start a new conversation (`bb.new_thread`), or whose takeover briefs are spent is never returned to. A fallback that rejects switch-back briefs, or whose probe the provider refuses or restricts, is counted against itself alone, until a person resumes the loop or a handoff leaves that route again, so the primary can still be returned to; a rejection or refusal from the primary stops switch-back as before. A return to a fallback moves lanes as that route's settings say but never moves ownership. The route gets a short brief saying it is available again and the loop is back with it, and a `switch_back` report is sent. If the probe fails, the current route keeps working and switch-back tries again later. From an intermediate route the loop can return again, to the primary, once that is due.

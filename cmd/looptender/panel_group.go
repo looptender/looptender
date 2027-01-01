@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/registry"
@@ -35,6 +36,9 @@ type panelGroupItem struct {
 	reach         supervise.StopReach
 	cutsNow       bool
 	configChanged bool
+	targetChanged bool
+	endsTurn      bool
+	outside       string
 }
 
 func (it panelGroupItem) lanes() bool {
@@ -91,14 +95,22 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 	for _, e := range f.Entries {
 		it := panelGroupItem{Key: dockKey(e.ID), Name: clip(e.Loop, dockMaxText), ID: e.ID, reach: supervise.StopReachUnknown}
 		it.loop = seen[it.Key]
+		if heldOutside(e, action) {
+			it.why = "already"
+			items = append(items, it)
+			continue
+		}
+		if stateFolderUnknown(e) {
+			it.Fits, it.outside, it.configChanged = true, outsideFolder, true
+			items = append(items, it)
+			continue
+		}
 		ctl, why := panelReadControl(e.StateDir)
 		switch {
-		case why != "" && strings.HasPrefix(why, "looptender is in the middle"):
-			it.why = "busy"
 		case why != "" && panelGroupLocal(e, action):
 			it.why = "local"
 		case why != "":
-			it.why = "unreadable"
+			it.Fits, it.outside = true, outsideControls
 		case panelGroupArchived(e.StateDir, ctl):
 			it.why = "archived"
 		case action == "pause" && ctl.Paused, action == "stop" && ctl.Stop:
@@ -106,7 +118,7 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 		case panelGroupLocal(e, action):
 			it.why = "local"
 		case !panelGroupConfigured(e, action):
-			it.why = "config"
+			it.Fits, it.outside, it.configChanged = true, outsideConfig, true
 		default:
 			it.Fits, it.digest = true, controlDigest(ctl)
 		}
@@ -129,7 +141,7 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 	if action == "stop" {
 		panelGroupStopChoices(ctx, f.Entries, items)
 	}
-	fits, already, cannot, fixed, archived := 0, 0, 0, 0, 0
+	fits, already, fixed, archived := 0, 0, 0, 0
 	for _, it := range items {
 		switch {
 		case it.Fits:
@@ -138,27 +150,22 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 			archived++
 		case it.why == "already":
 			already++
-		case it.why == "config", it.why == "local":
-			fixed++
 		default:
-			cannot++
+			fixed++
 		}
 	}
 	var rest []string
 	if already > 0 {
 		rest = append(rest, fmt.Sprintf("%d %s already %s", already, plural(already, "is", "are"), panelGroupHeld[action]))
 	}
-	if cannot > 0 {
-		rest = append(rest, fmt.Sprintf("%d cannot be reviewed now", cannot))
-	}
 	if fixed > 0 {
-		rest = append(rest, fmt.Sprintf("%d cannot be %s from here until %s configuration is readable and no local control record holds %s", fixed, panelDone[action], plural(fixed, "its", "their"), plural(fixed, "it", "them")))
+		rest = append(rest, fmt.Sprintf("%d cannot be %s from here while a local control record holds %s", fixed, panelDone[action], plural(fixed, "it", "them")))
 	}
 	if archived > 0 {
 		rest = append(rest, fmt.Sprintf("%d %s archived and left as %s", archived, plural(archived, "is", "are"), plural(archived, "it is", "they are")))
 	}
 	if fits == 0 {
-		return panelGroupReviewed{}, &panelResult{Outcome: "refused", Text: "No loop can be " + panelDone[action] + " now: " + panelJoin(rest) + ". Nothing was changed." + panelGroupRetryNote(cannot, fixed), Retry: cannot > 0}
+		return panelGroupReviewed{}, &panelResult{Outcome: "refused", Text: "No loop can be " + panelDone[action] + " now: " + panelJoin(rest) + ". Nothing was changed."}
 	}
 	summary := fmt.Sprintf("%ss %d of %d %s", panelActions[action], fits, len(items), plural(len(items), "loop", "loops"))
 	if len(rest) > 0 {
@@ -204,14 +211,35 @@ func panelGroupItemLines(items []panelGroupItem, phrase map[string]string, actio
 
 const panelGroupUnendedReview = " will be sent nothing more, but a running turn is not ended: its configuration changed or its record cannot be read."
 
+const panelGroupTargetReview = " will be sent nothing more, but a running turn is not ended: its configuration names another conversation than the one the loop was moved to."
+
 func panelGroupUnendedLine(n int) string {
-	return fmt.Sprintf("A running turn of %d %s is not ended, because the configuration changed or its record cannot be read. Stop it where it runs, for example in BB.", n, plural(n, "loop", "loops"))
+	return fmt.Sprintf("A running turn of %d %s is not ended, because the configuration changed, names another conversation than the loop was moved to, or its record cannot be read. Stop it where it runs, for example in BB.", n, plural(n, "loop", "loops"))
+}
+
+func panelGroupAskedLine(n int) string {
+	return fmt.Sprintf("The running turn of %d %s was asked to end, but looptender did not see it end. Stop it where it runs, for example in BB.", n, plural(n, "loop", "loops"))
+}
+
+const panelGroupEndsReview = " will be stopped: the turn that is running now is ended when you confirm, from looptender's own records, because its configuration changed."
+
+func panelGroupEndsLine(items []panelGroupItem) string {
+	n := 0
+	for _, it := range items {
+		if it.Fits && it.endsTurn {
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("The running turn of %d %s whose configuration changed is ended when you confirm, from looptender's own records.", n, plural(n, "loop", "loops"))
 }
 
 func panelGroupUnended(items []panelGroupItem) int {
 	n := 0
 	for _, it := range items {
-		if it.Fits && it.configChanged {
+		if it.Fits && it.configChanged && !it.endsTurn {
 			n++
 		}
 	}
@@ -225,6 +253,12 @@ func panelGroupItemLine(it panelGroupItem, phrase, action string) string {
 		name += " (" + phrase + ")"
 	}
 	switch {
+	case it.Fits && it.outside != "":
+		return name + panelGroupOutsideReview(done, it.outside)
+	case it.Fits && action == "stop" && it.endsTurn:
+		return name + panelGroupEndsReview
+	case it.Fits && action == "stop" && it.targetChanged:
+		return name + panelGroupTargetReview
 	case it.Fits && action == "stop" && it.configChanged:
 		return name + panelGroupUnendedReview
 	case it.Fits && action == "stop" && it.stop != nil && it.stop.Lanes != nil && *it.stop.Lanes > 0:
@@ -244,14 +278,12 @@ func panelGroupItemLine(it panelGroupItem, phrase, action string) string {
 		return it.Name + " is already " + panelGroupHeld[action] + "."
 	case it.why == "archived":
 		return it.Name + " is archived and is left as it is."
-	case it.why == "busy":
-		return it.Name + " will not be " + done + ": looptender is in the middle of a check on it."
-	case it.why == "config":
-		return it.Name + " will not be " + done + ": its configuration could not be read."
-	case it.why == "local":
-		return it.Name + " will not be " + done + ": it is under a local control record."
 	}
-	return it.Name + " will not be " + done + ": its control record could not be read."
+	return it.Name + " will not be " + done + ": it is under a local control record."
+}
+
+func panelGroupOutsideReview(done, kind string) string {
+	return " will be " + done + "; that is saved outside its own controls, because " + strings.Replace(outsideWhy(kind), "this loop's", "its", 1) + "."
 }
 
 var panelGroupHeld = map[string]string{"pause": "paused", "stop": "stopped"}
@@ -264,7 +296,7 @@ func panelGroupStopChoices(ctx context.Context, entries []registry.Entry, items 
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, panelGroupParallel)
 	for i := range items {
-		if !items[i].Fits {
+		if !items[i].Fits || items[i].outside == outsideFolder {
 			continue
 		}
 		cfg, ok := clientHoldConfig(byID[items[i].ID])
@@ -278,6 +310,11 @@ func panelGroupStopChoices(ctx context.Context, entries []registry.Entry, items 
 			defer func() { <-slots }()
 			it.stop, _ = stopChoicesFor(ctx, cfg, nil)
 			if _, it.configChanged = configChanged(cfg); it.configChanged {
+				it.endsTurn = recordedTurnRuns(cfg)
+				return
+			}
+			if targetChanged(cfg) {
+				it.configChanged, it.targetChanged = true, true
 				return
 			}
 			it.reach = supervise.CurrentStopReach(cfg)
@@ -313,9 +350,15 @@ func panelGroupStopReview(items []panelGroupItem) (*stopChoices, []string) {
 	}
 	var lines []string
 	unended := panelGroupUnended(items)
-	timed := fits - unended
+	ends := panelGroupEndsLine(items)
+	timed := 0
+	for _, it := range items {
+		if it.Fits && !it.configChanged {
+			timed++
+		}
+	}
 	switch {
-	case timed == 0 && unended > 0:
+	case timed == 0 && fits > 0:
 	case now == timed:
 		lines = append(lines, "Each stop is carried out when you confirm, as a check does it; this review cannot confirm that the sessions stopped. If a check of a loop is running then, that check or the next one does it.")
 	case now == 0:
@@ -325,6 +368,9 @@ func panelGroupStopReview(items []panelGroupItem) (*stopChoices, []string) {
 	}
 	if unended > 0 {
 		lines = append(lines, panelGroupUnendedLine(unended))
+	}
+	if ends != "" {
+		lines = append(lines, ends)
 	}
 	var c *stopChoices
 	if now > 0 || withLanes+changedLanes > 0 {
@@ -388,6 +434,9 @@ type panelLoopTo struct {
 	unsure  bool
 	missed  bool
 	unended bool
+	outside string
+	ended   bool
+	asked   bool
 }
 
 func (g panelGroupResult) saved() bool {
@@ -399,15 +448,43 @@ func (g panelGroupResult) saved() bool {
 	return len(g.Loops) > 0
 }
 
-var panelGroupStopNow = stopNow
+var (
+	panelGroupStopNow  = stopNow
+	panelGroupSave     = panelApply
+	panelGroupStepWait = 5 * time.Second
+)
+
+func withinLimit[T any](ctx context.Context, limit time.Duration, step func(context.Context) T) (T, bool) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	done := make(chan T, 1)
+	go func() { done <- step(ctx) }()
+	select {
+	case got := <-done:
+		return got, true
+	case <-ctx.Done():
+	}
+	select {
+	case got := <-done:
+		return got, true
+	case <-time.After(200 * time.Millisecond):
+		var none T
+		return none, false
+	}
+}
 
 func panelGroupApply(ctx context.Context, registryDir, action, origin, caller string, targets []panelGroupTarget, names map[string]string, lanes bool) panelGroupResult {
-	out := panelGroupResult{}
+	out, save, endNow := panelGroupResult{}, panelGroupSave, panelGroupStopNow
 	type later struct {
 		i   int
 		cfg *config.Config
 	}
 	var carry []later
+	type askedTurn struct {
+		i    int
+		turn runner.LoopTurn
+	}
+	var asks []askedTurn
 	for _, t := range targets {
 		name := names[t.Key]
 		var res panelResult
@@ -422,12 +499,31 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 			opts := holdOptions{}
 			if action == "stop" {
 				loop.lanes = lanes && t.Lanes
-				opts = holdOptions{Lanes: loop.lanes}
+				opts = holdOptions{Lanes: loop.lanes, LeaveTurn: true}
 			}
-			r := panelApply(ctx, registryDir, entry.ID, action, origin, caller, t.Digest, opts)
+			r, answered := withinLimit(ctx, panelGroupStepWait, func(ctx context.Context) clientHoldReport {
+				return save(ctx, registryDir, entry.ID, action, origin, caller, t.Digest, opts)
+			})
 			res = panelOutcome(action, r)
+			if !answered {
+				res = panelResult{Outcome: "uncertain"}
+			}
+			loop.outside = r.outside
+			if action == "stop" && res.Outcome == "done" && outsideTurnGoesOn(r.outside) && !r.TurnEnded {
+				loop.unended, loop.why = true, r.LeftBecause
+			}
 			if r.ControlSave == "confirmed" && r.LeftBecause == configChangedReason {
 				loop.unended, res.Outcome = true, "done"
+				loop.why = configChangedReason
+				if cfg, ok := clientHoldConfig(entry); ok {
+					if turn, asked := askRecordedTurn(cfg); asked {
+						loop.asked = true
+						asks = append(asks, askedTurn{len(out.Loops), turn})
+					}
+				}
+			}
+			if r.ControlSave == "confirmed" && r.LeftBecause == targetChangedReason {
+				loop.unended, loop.why, res.Outcome = true, targetChangedReason, "done"
 			}
 			if !loop.unended && action == "stop" && res.Outcome == "done" && t.Now {
 				if cfg, ok := clientConfig(entry); ok {
@@ -444,15 +540,36 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 	}
 	sort.SliceStable(carry, func(i, j int) bool { return !out.Loops[carry[i].i].own && out.Loops[carry[j].i].own })
 	for _, c := range carry {
-		r, err := panelGroupStopNow(ctx, c.cfg, stopNowWait, caller)
+		type stopped struct {
+			r   stopNowResult
+			err error
+		}
+		got, answered := withinLimit(ctx, 2*stopNowWait, func(ctx context.Context) stopped {
+			r, err := endNow(ctx, c.cfg, stopNowWait, caller)
+			return stopped{r, err}
+		})
+		r, err := got.r, got.err
 		l := &out.Loops[c.i]
-		l.now, l.why, l.laneR, l.unended = r.CarriedOut == "now", r.Why, r.Lanes, r.Why == configChangedReason
+		if !answered {
+			l.missed = true
+			continue
+		}
+		l.now, l.why, l.laneR, l.unended = r.CarriedOut == "now" || r.TurnEnded, r.Why, r.Lanes, r.Why == configChangedReason && !r.TurnEnded
+		l.ended, l.asked = r.TurnEnded, r.TurnAsked
 		switch {
 		case err != nil && l.now:
 			l.now, l.unsure, l.Outcome = false, true, "uncertain"
 		case l.why == "cancelled":
 			l.missed = true
 		}
+	}
+	turns := make([]runner.LoopTurn, len(asks))
+	for i, a := range asks {
+		turns[i] = a.turn
+	}
+	for i, ended := range runner.LoopTurnsEnded(ctx, turns) {
+		l := &out.Loops[asks[i].i]
+		l.now, l.ended, l.unended = ended, ended, !ended
 	}
 	for i := range out.Loops {
 		l := &out.Loops[i]
@@ -467,15 +584,30 @@ func panelGroupLoopText(name, action string, res panelResult, l panelLoopTo) str
 		if l.own {
 			own = " (the loop of this conversation, stopped last)"
 		}
+		if l.outside != "" && !l.now && !l.asked && !l.missed {
+			text := outsideOutcome(action, l.outside)
+			return name + own + ": " + strings.ToLower(text[:1]) + text[1:]
+		}
 		if l.unended {
 			what := "a running turn is not ended"
-			if l.lanes {
-				what = "a running turn is not ended and its lanes keep running"
+			if l.asked {
+				what = "its running turn was asked to end and was not seen to end"
 			}
-			return name + own + ": stop saved, so nothing more is sent, but " + what + "; its configuration changed or its record cannot be read."
+			if l.lanes {
+				what += " and its lanes keep running"
+			}
+			why := "its configuration changed or its record cannot be read"
+			if l.why == targetChangedReason {
+				why = "its configuration names another conversation than the one the loop was moved to"
+			}
+			return name + own + ": stop saved, so nothing more is sent, but " + what + "; " + why + "."
 		}
 		if l.now {
-			return name + own + ": stopped now" + panelGroupLaneText(l) + "."
+			text := name + own + ": stopped now" + panelGroupLaneText(l) + "."
+			if l.outside != "" {
+				text += " " + savedOutsideText(action, l.outside)
+			}
+			return text
 		}
 		if l.missed {
 			return name + own + ": not stopped yet; the time to stop it here ran out. The stop is saved, so nothing more is sent, and its next check carries it out."
@@ -503,6 +635,10 @@ func panelGroupLoopText(name, action string, res panelResult, l panelLoopTo) str
 	}
 	switch res.Outcome {
 	case "done":
+		if l.outside != "" {
+			text := outsideOutcome(action, l.outside)
+			return name + ": " + strings.ToLower(text[:1]) + text[1:]
+		}
 		return name + ": " + panelDone[action] + "."
 	case "review_again":
 		return name + ": changed since you reviewed it, so it was not " + panelDone[action] + "; review it again."
@@ -515,6 +651,9 @@ func panelGroupLoopText(name, action string, res panelResult, l panelLoopTo) str
 func panelGroupLaneText(l panelLoopTo) string {
 	if !l.lanes {
 		return ""
+	}
+	if l.ended {
+		return "; its lanes are not stopped now and keep running until a check carries out the saved stop, because its configuration changed"
 	}
 	r := l.laneR
 	if r == nil {
@@ -553,7 +692,7 @@ func panelGroupLanesComplete(l panelLoopTo) bool {
 
 func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 	counts := map[string]int{}
-	now, requested, short, unended := 0, 0, 0, 0
+	now, requested, short, unended, asked, lanesLeft := 0, 0, 0, 0, 0, 0
 	for _, l := range out.Loops {
 		counts[l.Outcome]++
 		if l.Outcome == "done" && action == "stop" {
@@ -562,11 +701,17 @@ func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 				now++
 			case l.unended:
 				unended++
+				if l.asked {
+					asked++
+				}
 			default:
 				requested++
 			}
 			if !panelGroupLanesComplete(l) || l.missed {
 				short++
+				if l.ended {
+					lanesLeft++
+				}
 			}
 		}
 	}
@@ -605,8 +750,11 @@ func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 			parts = append(parts, fmt.Sprintf("%d with the stop saved", unended))
 		}
 		out.Text = fmt.Sprintf("Of %d %s: %s.", n, plural(n, "loop", "loops"), panelJoin(append(parts, failures...)))
-		if unended > 0 {
-			out.Text += " " + panelGroupUnendedLine(unended)
+		if unended > asked {
+			out.Text += " " + panelGroupUnendedLine(unended-asked)
+		}
+		if asked > 0 {
+			out.Text += " " + panelGroupAskedLine(asked)
 		}
 	case done == n:
 		out.Text = fmt.Sprintf("%s %d %s.", verb, n, plural(n, "loop", "loops"))
@@ -622,7 +770,10 @@ func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 	if missed > 0 {
 		out.Text += fmt.Sprintf(" %d %s not stopped in time here; %s next check stops %s.", missed, plural(missed, "was", "were"), plural(missed, "its", "their"), plural(missed, "it", "them"))
 	}
-	if lanes := short - missed; lanes > 0 {
+	if lanesLeft > 0 {
+		out.Text += fmt.Sprintf(" The lanes of %d of them keep running until a check carries out the saved stop, because %s configuration changed.", lanesLeft, plural(lanesLeft, "its", "their"))
+	}
+	if lanes := short - missed - lanesLeft; lanes > 0 {
 		out.Text += fmt.Sprintf(" Not every lane was reached for %d of them; %s next check goes on.", lanes, plural(lanes, "its", "their"))
 	}
 	switch {
@@ -661,13 +812,6 @@ func panelGroupTotal(action string, out panelGroupResult) panelGroupResult {
 	return out
 }
 
-func panelGroupRetryNote(cannot, fixed int) string {
-	if cannot > 0 && fixed > 0 {
-		return " Retry cannot fix a configuration or lift a local control record."
-	}
-	return ""
-}
-
 func panelGroupConfigured(e registry.Entry, _ string) bool {
 	_, ok := clientHoldConfig(e)
 	return ok
@@ -679,7 +823,7 @@ func panelGroupLocal(e registry.Entry, action string) bool {
 		return false
 	}
 	gate := map[string]string{"pause": "paused", "stop": "stop"}[action]
-	_, local := configuredLocalHold(cfg, gate)
+	_, local := configuredLocalHold(cfg, gate, e)
 	return local
 }
 

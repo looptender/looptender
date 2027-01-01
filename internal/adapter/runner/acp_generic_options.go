@@ -120,6 +120,7 @@ func (g *AntigravityACPGate) resolveGenericOptions(payload map[string]json.RawMe
 	for i, want := range g.genericWants {
 		o, found := acpFindOption(options, want.category)
 		if !found || !o.offered[want.value] {
+			g.out.OptionUnavailable = true
 			return g.fail()
 		}
 		g.genericWants[i].id = o.id

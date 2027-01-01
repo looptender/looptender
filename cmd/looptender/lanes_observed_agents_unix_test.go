@@ -137,9 +137,9 @@ func mustLoadObserved(t *testing.T, path string) *config.Config {
 func TestLaneRoutesNameTheirFoldersAndPrograms(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("TMPDIR", filepath.Join(root, "temporary"))
-	shared := sharedTemporaryFolder
-	sharedTemporaryFolder = filepath.Join(root, "shared")
-	t.Cleanup(func() { sharedTemporaryFolder = shared })
+	shared := codexreach.SharedTemporaryFolder
+	codexreach.SharedTemporaryFolder = filepath.Join(root, "shared")
+	t.Cleanup(func() { codexreach.SharedTemporaryFolder = shared })
 	at := func(name ...string) string { return filepath.Join(append([]string{root}, name...)...) }
 	state := at("state")
 	cfg := &config.Config{Loop: config.Loop{StateDir: state, Agent: config.Agent{Adapter: config.SessionpipeAdapter, Sessionpipe: &config.Sessionpipe{}}, LaneRoutes: []config.LaneRoute{

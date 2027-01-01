@@ -28,6 +28,9 @@ const (
 	SetupAddBefore = "add_before"
 	SetupRemove    = "remove"
 
+	SetupBackAutomatic = "automatic"
+	SetupBackPerson    = "person"
+
 	SetupAboutCoordinator = "coordinator"
 	SetupAboutModel       = "model"
 	SetupAboutEffort      = "effort"
@@ -51,6 +54,7 @@ type SetupForm struct {
 	Steps        []SetupStep `json:"steps"`
 	Before       *SetupStep  `json:"before,omitempty"`
 	Lanes        *SetupLanes `json:"lanes,omitempty"`
+	GoBack       string      `json:"goBack,omitempty"`
 	Also         []string    `json:"also,omitempty"`
 
 	Ticked  []string `json:"-"`
@@ -104,6 +108,7 @@ type Setup struct {
 	Pick    []SetupPick      `json:"pick"`
 	Steps   []SetupShownStep `json:"steps"`
 	Default bool             `json:"default,omitempty"`
+	GoBack  string           `json:"goBack,omitempty"`
 
 	ChangeText string          `json:"changeText,omitempty"`
 	Change     json.RawMessage `json:"change,omitempty"`
@@ -386,10 +391,11 @@ func readSetupForm(raw json.RawMessage, talk setupTalk) (SetupForm, string) {
 		return SetupForm{}, setupUnread("what to change")
 	}
 	f.Words = talk.latest()
+	talk.goBack(&f)
 	if problem := f.fit(); problem != "" {
 		return SetupForm{}, problem
 	}
-	if !talk.namesAModel(f) {
+	if len(f.Steps) > 0 && !talk.namesAModel(f) {
 		return SetupForm{}, setupUnread("which model to go to")
 	}
 	talk.who(&f)
@@ -430,6 +436,7 @@ func readSetupForm(raw json.RawMessage, talk setupTalk) (SetupForm, string) {
 			l.Which = SetupLanesSame
 		}
 	}
+	talk.missedEfforts(&f)
 	f.Added = setupAny(talk.latest(), setupAddWords)
 	if slices.Contains(talk.latest(), "permission") && !slices.Contains(f.Also, "permission") {
 		f.Also = append(f.Also, "permission")
@@ -482,6 +489,9 @@ func (f *SetupForm) fit() string {
 		}
 		f.Op = SetupReplace
 	}
+	if len(f.Steps) == 0 {
+		f.Op, f.Before, f.Lanes = SetupReplace, nil, nil
+	}
 	if f.Before != nil {
 		f.Before.Effort = ""
 	}
@@ -490,7 +500,7 @@ func (f *SetupForm) fit() string {
 			s.Model = s.Provider
 		}
 	}
-	if slices.ContainsFunc(f.Steps, func(s SetupStep) bool { return len(SetupWords(s.Model)) == 0 }) || len(f.Steps) == 0 {
+	if slices.ContainsFunc(f.Steps, func(s SetupStep) bool { return len(SetupWords(s.Model)) == 0 }) || len(f.Steps) == 0 && f.GoBack == "" {
 		return setupUnread("which model to go to")
 	}
 	if len(f.Steps) > setupMostSteps {

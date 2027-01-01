@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/codexreach"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/userdir"
@@ -45,8 +46,8 @@ const (
 func sandboxOf(a config.Agent) agentSandbox {
 	switch {
 	case a.Codex != nil:
-		_, mode := codexArgFolders(a.Codex.ExtraArgs, a.Codex.Sandbox)
-		switch mode {
+		sandbox := codexreach.Arguments(a.Codex.ExtraArgs, a.Codex.Sandbox)
+		switch sandbox.Widest {
 		case config.CodexWorkspaceWrite:
 			return sandboxWrites
 		case "":
@@ -54,7 +55,7 @@ func sandboxOf(a config.Agent) agentSandbox {
 		case "read-only":
 			return sandboxNone
 		}
-		if mode != "--yolo" && mode != "--dangerously-bypass-approvals-and-sandbox" && codexNamesWorkspaceWrite(*a.Codex) {
+		if sandbox.MayBeWorkspace {
 			return sandboxUnknown
 		}
 	case a.Antigravity != nil && a.Antigravity.Sandbox:
@@ -65,20 +66,6 @@ func sandboxOf(a config.Agent) agentSandbox {
 	return sandboxNone
 }
 
-func codexNamesWorkspaceWrite(c config.Codex) bool {
-	if c.Sandbox == config.CodexWorkspaceWrite {
-		return true
-	}
-	for i := range c.ExtraArgs {
-		for _, args := range [][]string{c.ExtraArgs[i : i+1], c.ExtraArgs[i:min(i+2, len(c.ExtraArgs))]} {
-			if _, mode := codexArgFolders(args, ""); mode == config.CodexWorkspaceWrite {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func sandboxedFolders(cfg *config.Config) (writable, unsure serviceFolders) {
 	routes := []config.Agent{cfg.Loop.Agent}
 	if cfg.FallbackSet != nil {
@@ -86,6 +73,10 @@ func sandboxedFolders(cfg *config.Config) (writable, unsure serviceFolders) {
 			routes = append(routes, c.Agent)
 		}
 	}
+	return sandboxedFoldersOf(cfg, routes)
+}
+
+func sandboxedFoldersOf(cfg *config.Config, routes []config.Agent) (writable, unsure serviceFolders) {
 	for _, a := range routes {
 		switch sandboxOf(a) {
 		case sandboxWrites:
@@ -304,6 +295,18 @@ func refuseServiceConfigLocation(e env, err error, installed, asJSON bool) int {
 }
 
 func doctorConfigLocation(r *doctorReport, cfg *config.Config) {
+	if f, replaced := replacedStateFolder(cfg, loadConfigRecord(cfg.Path())); replaced {
+		where := f.where()
+		r.add(stateFolderCheck, "error", strings.ToUpper(where[:1])+where[1:]+". No check runs anything until this is settled.", f.fix())
+	}
+	notes, err := savedHoldNotes(cfg.Path(), cfg)
+	if err != nil {
+		text := err.Error()
+		r.add(savedHoldCheck, "error", strings.ToUpper(text[:1])+text[1:]+".", "Look at what is there before you move or delete it.")
+	}
+	for i, note := range notes {
+		r.add(fmt.Sprintf("%s.%d", savedHoldCheck, i+1), "warning", strings.ToUpper(note[:1])+note[1:]+".", "Resume the loop if it should run.")
+	}
 	l := locateConfig(cfg)
 	if len(l.refused) > 0 {
 		if l.changed {
