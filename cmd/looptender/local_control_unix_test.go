@@ -105,7 +105,14 @@ func TestLocalControlCommand(t *testing.T) {
 		if err := os.Symlink(target+".retained", target); err != nil {
 			t.Fatal(err)
 		}
-		localInvoke(t, exitFailed, args...)
+		if name == "control.lock" {
+			localInvoke(t, exitOK, args...)
+			if info, err := os.Lstat(target); err != nil || !info.Mode().IsRegular() {
+				t.Fatal("the lock was not made fresh", err)
+			}
+		} else {
+			localInvoke(t, exitFailed, args...)
+		}
 		if err := os.Remove(target); err != nil {
 			t.Fatal(err)
 		}
@@ -242,27 +249,27 @@ func TestLocalControlConfiguredSourceChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, ok := configuredLocalHold(cfg, "paused")
+	req, ok := configuredLocalHold(cfg, "paused", registry.Entry{})
 	if !ok || req.check == nil {
 		t.Fatal("missing fixture binding")
 	}
 	err = saveLocalHold(context.Background(), req, func() { write(t, f.cfg, "# replaced", 0600) })
-	if !errors.Is(err, control.ErrLocalControl) {
-		t.Fatal("changed source admitted", err)
+	if err != nil {
+		t.Fatal("a hold was refused because the file changed", err)
 	}
-	data, err := os.ReadFile(filepath.Join(f.runtime, control.FileName))
-	if err != nil || !bytes.Equal(data, f.wire) {
-		t.Fatal("changed control")
+	if gates := localGates(t, f); !gates.Paused || gates.Stop {
+		t.Fatalf("%+v", gates)
 	}
 }
 
 func TestLocalControlConfiguredIdentity(t *testing.T) {
+	ownWritableHome(t)
 	f := localFixtureAt(t)
 	cfg, err := config.Load(f.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, ok := configuredLocalHold(cfg, "paused")
+	req, ok := configuredLocalHold(cfg, "paused", registry.Entry{})
 	if !ok || req.check == nil {
 		t.Fatal("missing fixture binding")
 	}
@@ -281,7 +288,10 @@ func TestLocalControlConfiguredIdentity(t *testing.T) {
 	if err := os.Symlink(f.cfg, alias); err != nil {
 		t.Fatal(err)
 	}
-	localInvoke(t, exitFailed, "pause", "-c", alias)
+	localInvoke(t, exitOK, "pause", "-c", alias)
+	if h, _, err := loadSavedHold(alias); err != nil || h == nil || !h.Paused {
+		t.Fatalf("%+v %v", h, err)
+	}
 	raw, err := os.ReadFile(p)
 	if err != nil || !bytes.Equal(raw, f.wire) {
 		t.Fatal("source mismatch changed control")

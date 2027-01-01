@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 	"time"
 
+	snapfile "github.com/looptender/looptender/internal/snapshot"
 	"gopkg.in/yaml.v3"
 )
 
@@ -73,7 +73,7 @@ func LoadFallbacks(path string) (*Fallbacks, error) {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := snapfile.ReadRegular(path, MaxFileBytes)
 	if err != nil {
 		return nil, err
 	}

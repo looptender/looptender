@@ -306,7 +306,13 @@ func TestFaultStopDamagedControl(t *testing.T) {
 			w.Advance(time.Minute)
 			w.setupWake(primaryThread)
 
+			w.Thread(primaryThread).FinishTurn()
+
 			path := filepath.Join(w.runtimeDir(), "control.json")
+			healthy, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if err := os.WriteFile(path, []byte(damaged), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -314,8 +320,8 @@ func TestFaultStopDamagedControl(t *testing.T) {
 			sends := filepath.Join(w.runtimeDir(), "sends.json")
 			beforeCalls, beforeSends := readFile(w, calls), readFile(w, sends)
 			r := w.Run("stop", "-c", w.Config)
-			if r.Code != 1 || r.Stdout != "" || r.Stderr != "control.json: invalid control record\n" {
-				t.Errorf("expected only the fixed control refusal, got exit %d, stdout %q, stderr %q", r.Code, r.Stdout, r.Stderr)
+			if r.Code != 0 || r.Stdout != "example-loop: stop saved\n" || !strings.HasPrefix(r.Stderr, "control.json: invalid control record\nthe stop could not be saved in the loop's own controls, so it is saved outside them") || strings.Contains(r.Stderr, "fictional") {
+				t.Errorf("expected the fixed control refusal and a stop saved outside, got exit %d, stdout %q, stderr %q", r.Code, r.Stdout, r.Stderr)
 			}
 			if readFile(w, path) != damaged {
 				t.Error("stop changed the damaged control record")
@@ -331,6 +337,7 @@ func TestFaultStopDamagedControl(t *testing.T) {
 			if len(probes) != w.probesSeen || w.Net.take() != 0 || len(w.Hooks.Events()) != w.hooksSeen {
 				t.Error("stop probed a provider, checked connectivity or sent a report")
 			}
+			w.checkHoldOutsideControls(&Step{Label: "stop with control.json " + name, At: w.Now, Result: r}, "stop", r, path, healthy, []byte(damaged))
 		})
 	}
 }
@@ -343,12 +350,10 @@ func TestFaultDamagedRecord(t *testing.T) {
 		tickExit                int
 		named                   string
 		statusWorks, pauseWorks bool
-		known                   map[string][]Waiting
 	}
+	freezes := runtime.GOOS == "darwin" || runtime.GOOS == "linux"
 	cases := []expect{
-		{file: "control.json", tickExit: 1, named: "control.json", pauseWorks: runtime.GOOS == "darwin" || runtime.GOOS == "linux", known: map[string][]Waiting{
-			pauseStillWorks: Waits(WaitStopDamagedControl),
-		}},
+		{file: "control.json", tickExit: 1, named: "control.json", pauseWorks: true},
 		{file: "state.json", tickExit: 1, named: "state.json", pauseWorks: true},
 		{file: "sends.json", tickExit: 0, named: "sends.json", statusWorks: true, pauseWorks: true},
 		{file: "progress.json", tickExit: 0, named: "progress.json", statusWorks: true, pauseWorks: true},
@@ -385,14 +390,6 @@ func TestFaultDamagedRecord(t *testing.T) {
 				if err := os.WriteFile(path, damaged, 0o600); err != nil {
 					t.Fatal(err)
 				}
-				expectFor := func(s *Step, name string, err error) {
-					t.Helper()
-					if waiting, ok := c.known[name]; ok {
-						w.Known(s, waiting, name, err)
-					} else {
-						w.Check(s, name, err)
-					}
-				}
 
 				w.Advance(time.Hour)
 				r := w.Run("tick", "-c", w.Config, "--now", w.stamp())
@@ -414,12 +411,14 @@ func TestFaultDamagedRecord(t *testing.T) {
 				if c.statusWorks {
 					w.Check(s, "status works", check(st.Code == 0, "status: exit %d %s", st.Code, st.Stderr))
 				} else {
-					expectFor(s, statusNamesIt, statusExplains(st, c.file))
+					w.Check(s, statusNamesIt, statusExplains(st, c.file))
 				}
 				p := w.Run("pause", "-c", w.Config)
 				if c.pauseWorks {
 					w.Check(s, "pause works", check(p.Code == 0, "pause: exit %d %s", p.Code, p.Stderr))
-					if c.file == "control.json" {
+					if c.file == "control.json" && !freezes {
+						w.checkHoldOutsideControls(s, "pause", p, path, b, damaged)
+					} else if c.file == "control.json" {
 						frozen, _ := os.ReadFile(path)
 						var records []struct {
 							Raw       []byte `json:"raw"`
@@ -439,24 +438,55 @@ func TestFaultDamagedRecord(t *testing.T) {
 					}
 				} else if c.file == "incidents.json" {
 					w.Check(s, "pause is saved, with a warning", check(p.Code == 1 && strings.Contains(p.Stderr, "warning: control saved"), "pause: exit %d %s", p.Code, p.Stderr))
-				} else {
-					if c.file == "control.json" {
-						const refusal = "control.json freeze unsupported on this platform; evidence unchanged; Pause not acknowledged\n"
-						w.Check(s, "pause refuses an unsupported freeze", check(p.Code == 1 && p.Stdout == "" && p.Stderr == refusal, "pause: exit %d, stdout %q, stderr %q", p.Code, p.Stdout, p.Stderr))
-						after, err := os.ReadFile(path)
-						w.Check(s, "pause preserves the damaged control record", check(err == nil && bytes.Equal(after, damaged), "control.json changed or could not be read: %v", err))
-					}
-					expectFor(s, pauseStillWorks, check(p.Code == 0, "pause: exit %d %s", p.Code, strings.TrimSpace(p.Stderr)))
 				}
 			})
 		}
 	}
 }
 
-const (
-	statusNamesIt   = "status names the damaged record, says what to do, and still prints what it can"
-	pauseStillWorks = "a person can still pause or stop the loop"
-)
+const statusNamesIt = "status names the damaged record, says what to do, and still prints what it can"
+
+func (w *World) checkHoldOutsideControls(s *Step, command string, saved Result, path string, healthy, damaged []byte) {
+	w.t.Helper()
+	outside := "the " + command + " could not be saved in the loop's own controls, so it is saved outside them"
+	w.Check(s, "the "+command+" says once that it is saved, and where", all(
+		check(saved.Code == 0 && saved.Stdout == "example-loop: "+command+" saved\n", "exit %d, stdout %q", saved.Code, saved.Stdout),
+		check(strings.HasPrefix(saved.Stderr, "control.json") && strings.Count(saved.Stderr, "\n") == 2 && strings.Count(saved.Stderr, outside) == 1, "stderr %q", saved.Stderr),
+		check(!strings.Contains(saved.Stderr, "not acknowledged") && !strings.Contains(saved.Stderr, "not saved"), "stderr contradicts itself: %q", saved.Stderr)))
+	unchanged := func() error {
+		now, err := os.ReadFile(path)
+		return check(err == nil && bytes.Equal(now, damaged), "control.json changed or could not be read: %v", err)
+	}
+	w.Check(s, "the "+command+" leaves the damaged control record", unchanged())
+	sent := w.sendsSince()
+	tick := func(name string, code int) Result {
+		w.Advance(time.Hour)
+		r := w.Run("tick", "-c", w.Config, "--now", w.stamp())
+		w.Check(s, name, all(check(r.Code == code, "exit %d, stdout %q, stderr %q", r.Code, r.Stdout, r.Stderr), check(w.sendsSince() == sent, "%d sends, want %d", w.sendsSince(), sent)))
+		return r
+	}
+	held := tick("a check with the damaged record starts nothing", 1)
+	w.Check(s, "that check names the "+command, check(strings.Contains(held.Stderr, "the saved "+command+" could not be moved into the loop's controls, so nothing starts"), "stderr %q", held.Stderr))
+	w.Check(s, "that check leaves the damaged control record", unchanged())
+	if err := os.WriteFile(path, healthy, 0o600); err != nil {
+		w.t.Fatal(err)
+	}
+	holds := func() (paused, stopped bool) {
+		var ctl struct{ Paused, Stop bool }
+		if b, err := os.ReadFile(path); err != nil || json.Unmarshal(b, &ctl) != nil {
+			w.Failf(s, "the controls cannot be read: %v", err)
+		}
+		return ctl.Paused, ctl.Stop
+	}
+	if paused, stopped := holds(); paused || stopped {
+		w.Failf(s, "the healthy record already holds the loop: paused %v, stopped %v", paused, stopped)
+	}
+	for _, name := range []string{"the first check with a healthy record holds the loop", "the check after it still holds the loop"} {
+		tick(name, 0)
+		paused, stopped := holds()
+		w.Check(s, name+" from its own controls", check(paused == (command == "pause") && stopped == (command == "stop"), "paused %v, stopped %v", paused, stopped))
+	}
+}
 
 func statusExplains(r Result, file string) error {
 	text := r.Stdout + r.Stderr
@@ -472,8 +502,6 @@ func (w *World) sendsSince() int {
 	readLines(w.t, filepath.Join(w.world, "sends.jsonl"), &sends)
 	return len(sends) - w.sendsSeen
 }
-
-const WaitStopDamagedControl Waiting = "stop with a damaged control.json, unassigned"
 
 const secondFallback = `  - id: claude-third-account
     adapter: bb

@@ -500,7 +500,7 @@ func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) e
 		}
 		h.dir.noteCumulativeResume(session, key)
 	}
-	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, key)
+	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, key, h.spec.Capabilities.Stoppable)
 	return err
 }
 

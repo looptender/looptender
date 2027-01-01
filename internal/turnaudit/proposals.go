@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 type Summary struct {
@@ -144,7 +146,7 @@ func AppendRunLog(memoryDir string, s Summary) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(filepath.Join(root, "runs.jsonl"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	f, err := snapshot.OpenRegularFile(filepath.Join(root, "runs.jsonl"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return errors.New("the audit log cannot be written")
 	}

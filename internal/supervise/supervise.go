@@ -18,6 +18,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/adapter/factory"
+	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -90,6 +91,7 @@ type Options struct {
 	MessagesDir             string
 	ProviderRestrictionsDir string
 	Notes                   []string
+	SavedHold               func(*control.File) error
 }
 
 type ProbeNote struct {
@@ -676,9 +678,17 @@ func (t *tick) childInput(a adapter.Adapter, gate decide.Control, obs decide.Obs
 	return t.record(actErr)
 }
 
+func (t *tick) loadControl() (control.File, error) {
+	f, err := control.Load(t.loop.StateDir)
+	if err == nil && t.opts.SavedHold != nil {
+		err = t.opts.SavedHold(&f)
+	}
+	return f, err
+}
+
 func (t *tick) run() error {
 	loop, res := t.loop, t.res
-	ctl, err := control.Load(loop.StateDir)
+	ctl, err := t.loadControl()
 	if err != nil {
 		return err
 	}
@@ -2834,6 +2844,9 @@ func (t *tick) record(actErr error) error {
 	t.saveRouteRecord()
 	if err := state.Save(t.loop.StateDir, t.st); err != nil {
 		return errors.Join(actErr, err)
+	}
+	if !t.opts.DryRun {
+		runner.ForgetLoopTurnExcept(t.loop.StateDir, t.st.Target())
 	}
 	if err := state.SaveErrorEvidence(t.loop.StateDir, t.now, t.res.ErrorEvidence); err != nil {
 		t.warn("structured error evidence could not be recorded: %v", err)

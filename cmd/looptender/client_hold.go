@@ -17,7 +17,14 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/registry"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
+)
+
+const (
+	controlLockIssue = "control_lock_not_a_file"
+	outsideSaveIssue = "outside_save_failed"
+	controlLockFix   = "Something other than a file is in place of control.lock in the loop's state folder, and looptender could not move it aside. Remove it, then try again: looptender makes a new one."
 )
 
 type clientHoldReport struct {
@@ -30,9 +37,19 @@ type clientHoldReport struct {
 	Lanes          *clientLanes    `json:"lanes,omitempty"`
 	CarriedOut     string          `json:"carriedOut,omitempty"`
 	LeftBecause    string          `json:"leftBecause,omitempty"`
+	TurnEnded      bool            `json:"turnEnded,omitempty"`
+	TurnAsked      bool            `json:"turnAsked,omitempty"`
 	Warnings       []string        `json:"warnings,omitempty"`
 	stop           stopNowResult
 	stopErr        error
+	outside        string
+	stays          string
+	staysShort     string
+	expect         string
+	notSaved       error
+	alsoIn         string
+	outsideErr     error
+	command        string
 }
 
 type clientLanes struct {
@@ -43,6 +60,7 @@ type clientLanes struct {
 type holdOptions struct {
 	Lanes, Now   bool
 	DropQueued   bool
+	LeaveTurn    bool
 	CallerThread string
 	AsLimit      string
 }
@@ -87,21 +105,35 @@ func clientHoldCommand(e env, args []string) int {
 		fmt.Fprintf(e.stdout, "Registration %s: %s control save %s\n", r.RegistrationID, r.Operation, r.ControlSave)
 		for _, issue := range r.Issues {
 			fmt.Fprintf(e.stdout, "issue: %s\n", issue)
+			if issue == controlLockIssue {
+				fmt.Fprintln(e.stdout, controlLockFix)
+			}
 		}
 		switch {
+		case r.ControlSave == "not_attempted" && (r.TurnAsked || r.TurnEnded):
+			fmt.Fprintln(e.stdout, "The stop was not saved. "+turnWithoutControlLine(r.TurnAsked, r.TurnEnded))
 		case r.CarriedOut == "now":
 			fmt.Fprintln(e.stdout, "Stop carried out in this command.")
 			if r.Lanes != nil && r.Lanes.Result != nil {
 				fmt.Fprintln(e.stdout, describeLaneStop(*r.Lanes.Result))
 			}
 		case r.ControlSave == "confirmed" && r.LeftBecause == configChangedReason:
-			for _, line := range stopChangedLines(r.Lanes != nil) {
+			for _, line := range stopChangedLines(r.Lanes != nil, r.TurnAsked, r.TurnEnded) {
 				fmt.Fprintln(e.stdout, line)
 			}
+		case r.ControlSave == "confirmed" && r.LeftBecause == targetChangedReason:
+			fmt.Fprintln(e.stdout, stopTargetLine)
+			fmt.Fprintln(e.stdout, stopTargetEndIt)
 		case r.ControlSave == "confirmed" && r.LeftBecause != "":
 			fmt.Fprintf(e.stdout, "Stop saved and left to the loop's checks: %s.\n", r.LeftBecause)
 		case r.ControlSave == "confirmed":
 			fmt.Fprintln(e.stdout, "Hold saved; provider action is not confirmed. Inspect status before another action.")
+		}
+		if r.alsoIn != "" {
+			fmt.Fprintf(e.stdout, registeredOnlyText+"\n", r.Operation, r.alsoIn)
+		}
+		if r.outsideErr != nil {
+			fmt.Fprintf(e.stdout, registeredOnlyLost+"\n", r.Operation, r.outsideErr)
 		}
 		for _, w := range r.Warnings {
 			fmt.Fprintf(e.stdout, "warning: %s\n", stopWarningWords(w))
@@ -125,7 +157,7 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 	if !opts.Lanes {
 		opts.DropQueued = false
 	}
-	var stopCfg *config.Config
+	var stopCfg, unusableCfg *config.Config
 	r := clientHoldReport{SchemaVersion: 1, RegistrationID: id, Operation: operation, ControlSave: "not_attempted", Issues: []string{}}
 	reject := errors.New("client hold rejected")
 	fail := func(issue string) error { r.Issues = append(r.Issues, issue); return reject }
@@ -137,19 +169,28 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		r.Issues = append(r.Issues, "registry_unavailable")
 		return r, exitFailed
 	}
+	var bound registry.Entry
+	var boundCfg *config.Config
 	err = registry.WithEntry(dir, id, func(entry registry.Entry) error {
 		if ctx.Err() != nil {
 			return fail("cancelled")
 		}
+		bound = entry
 		cfg, ok := clientHoldConfig(entry)
+		if ok {
+			boundCfg = cfg
+		}
 		if !ok {
+			if clientHoldWithoutFolder(ctx, entry, &r, opts) {
+				return nil
+			}
 			return fail("binding_unavailable")
 		}
 		gate := "stop"
 		if operation == "pause" {
 			gate = "paused"
 		}
-		if req, local := configuredLocalHold(cfg, gate); local {
+		if req, local := configuredLocalHold(cfg, gate, entry); local {
 			if opts.Now || opts.Lanes || opts.DropQueued || origin != "" || expect != "" || req.check == nil {
 				return fail("local_hold_unavailable")
 			}
@@ -159,7 +200,7 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 				return ok && current == entry && entry.StateDir == req.runtime && check(o)
 			}
 			r.ControlSave = "unconfirmed"
-			if err := saveLocalHold(ctx, req, nil); err != nil {
+			if _, err := whileControlsAreBusy(func() (control.File, error) { return control.File{}, saveLocalHold(ctx, req, nil) }); err != nil {
 				return err
 			}
 			r.ControlSave = "confirmed"
@@ -170,9 +211,10 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		}
 		var initial control.File
 		if readTransferRecord(entry.StateDir, control.FileName, &initial) != nil {
+			unusableCfg = cfg
 			return fail("control_unavailable")
 		}
-		f, err := updateControlFrom(entry.StateDir, operation, origin, func(f *control.File) error {
+		f, err := updateHoldFromAnnotated(entry.StateDir, operation, origin, func(f *control.File) error {
 			if ctx.Err() != nil {
 				return fail("cancelled")
 			}
@@ -202,9 +244,14 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 			}
 			r.ControlSave = "unconfirmed"
 			return nil
-		})
-		if err == nil || errors.Is(err, errControlHistory) {
+		}, nil)
+		inPlace := folderInPlace(entry.StateDir)
+		if inPlace && (err == nil || errors.Is(err, errControlHistory)) {
 			recordRegistration(entry.StateDir, entry.ID)
+		}
+		if errors.Is(err, snapshot.ErrNotRegular) && controlLockIsNotAFile(entry.StateDir) {
+			unusableCfg = cfg
+			return fail(controlLockIssue)
 		}
 		if err != nil && !errors.Is(err, errControlHistory) {
 			return err
@@ -215,11 +262,28 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		if errors.Is(err, errControlHistory) {
 			r.Issues = append(r.Issues, "incident_history_unavailable")
 		}
-		if state.Append(entry.StateDir, state.Event{Loop: entry.Loop, Event: "control", Action: operation, Reason: f.Summary()}) != nil {
+		if !inPlace || state.Append(entry.StateDir, state.Event{Loop: entry.Loop, Event: "control", Action: operation, Reason: f.Summary()}) != nil {
 			r.Issues = append(r.Issues, "run_history_unavailable")
 		}
 		return nil
 	})
+	if err != nil && clientHoldOutsideControls(ctx, bound, &r, opts, errors.Is(err, reject)) {
+		err, stopCfg = nil, boundCfg
+		if opts.Now && stopCfg == nil {
+			r.Issues = append(r.Issues, "stop_now_failed")
+		}
+	}
+	if err == nil && r.outside == "" && onlyRegistered(boundCfg) {
+		add := savedOutside(operation, "", opts.Lanes, opts.DropQueued)
+		add.heldLoop = heldLoopIn(bound.ConfigPath, bound.Loop, bound.StateDir)
+		if _, r.alsoIn, r.outsideErr = saveHoldForLater(bound.ConfigPath, add); r.outsideErr != nil {
+			r.ControlSave, r.alsoIn = "unconfirmed", ""
+			r.Issues = append(r.Issues, outsideSaveIssue)
+		}
+	}
+	if err != nil && operation == "stop" && opts.Now && !opts.LeaveTurn && unusableCfg != nil {
+		r.TurnAsked, r.TurnEnded = endTurnWithoutControl(ctx, unusableCfg)
+	}
 	if err != nil {
 		if errors.Is(err, lock.ErrHeld) {
 			r.Issues = append(r.Issues, "busy")
@@ -238,15 +302,28 @@ func applyClientHoldWith(ctx context.Context, directory, id, operation, origin, 
 		if stopCfg != nil {
 			if _, changed := configChanged(stopCfg); changed {
 				r.LeftBecause = configChangedReason
+				if r.ControlSave == "confirmed" && !opts.LeaveTurn {
+					now, _ := stopNow(ctx, stopCfg, stopNowWait, opts.CallerThread)
+					r.TurnAsked, r.TurnEnded = now.TurnAsked, now.TurnEnded
+				}
+			}
+		}
+		if (r.LeftBecause == "" || r.outside == outsideControls) && stopCfg != nil && targetChanged(stopCfg) {
+			if r.outside != "" {
+				r.outside = outsideTarget
+			}
+			r.CarriedOut, r.LeftBecause = "saved_only", targetChangedReason
+			if opts.Now {
+				r.Issues = append(r.Issues, "stop_now_failed")
 			}
 		}
 		if opts.Lanes {
 			r.Lanes = &clientLanes{Requested: true}
 		}
 	}
-	if operation == "stop" && opts.Now && stopCfg != nil && r.ControlSave == "confirmed" {
+	if operation == "stop" && opts.Now && stopCfg != nil && r.ControlSave == "confirmed" && r.LeftBecause != configChangedReason && r.LeftBecause != targetChangedReason {
 		now, err := stopNow(ctx, stopCfg, stopNowWait, opts.CallerThread)
-		r.CarriedOut, r.LeftBecause = now.CarriedOut, now.Why
+		r.CarriedOut, r.LeftBecause, r.TurnAsked, r.TurnEnded = now.CarriedOut, now.Why, now.TurnAsked, now.TurnEnded
 		r.stop, r.stopErr = now, err
 		for _, w := range now.Warnings {
 			if c := stopWarningCode(w); !slices.Contains(r.Warnings, c) {

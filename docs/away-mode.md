@@ -435,6 +435,19 @@ A digest is a short "So far" push of counts while you are away.
   once, as below, also when the loop reports to Telegram itself. Without a
   pairing, or when you are not away, no notice of it is sent: `status`, Studio
   and the log of the check show the hold.
+- **A changed or unreadable configuration under a project scope.** A loop's
+  project comes from its configuration. When that file changed in a folder its
+  agent may write, its record cannot be read, or the file does not load, the
+  project is not certain. While the scope names a project, such a loop then
+  counts for the notices that go to a paired Telegram at once, the digests and
+  the counts of `away status` and `back`, which also list its configuration as
+  not read. So a loop may be reported although it belongs to another project.
+  It counts for nothing else: no permission notice, no question and no away line
+  in a wake; it neither counts for "every loop in scope is held" nor sends that
+  notice; and its own notices are not held for the digest, so they go out as
+  they happen. Its decisions are not read, also under a scope of only loop
+  names, which otherwise matches it by name, as before. A state folder that was
+  replaced while the file stayed as recorded leaves the project certain.
 - **What a push carries.** The title "Looptender: so far" and a body such as
   "So far (Routine): 2 need you · 5 decided · 1 failed · 3 held · Device:
   example-device", built only from the level and four counts: what needs you

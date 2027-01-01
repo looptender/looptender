@@ -140,7 +140,12 @@ func TestClientStatusRejectsBindingsAndKeepsPartialEvidence(t *testing.T) {
 				t.Fatal("private raw record escaped", string(b))
 			}
 			switch scenario {
-			case "config_missing", "renamed", "runtime_changed", "pending", "bound_other_target":
+			case "config_missing", "bound_other_target":
+				want := map[string]string{"config_missing": "binding_unavailable", "bound_other_target": clientTargetMismatch}[scenario]
+				if r.Outcome != "partial" || r.Snapshot == nil || r.Snapshot.Controls == nil || r.Snapshot.Target != nil || r.Issues[0] != want {
+					t.Fatal(r)
+				}
+			case "renamed", "runtime_changed", "pending":
 				if r.Outcome != "unavailable" || r.Snapshot != nil {
 					t.Fatal(r)
 				}

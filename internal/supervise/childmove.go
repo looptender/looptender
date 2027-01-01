@@ -67,7 +67,7 @@ func (t *tick) saveChildMove() bool {
 }
 
 func (t *tick) heldNow() bool {
-	c, err := control.Load(t.loop.StateDir)
+	c, err := t.loadControl()
 	if err != nil {
 		return true
 	}

@@ -1291,7 +1291,7 @@ func planOwnChange(req routeChangeRequest, cfg *config.Config) (*fallbackEdit, r
 	v.NoRouteApplies = len(v.After) == 0
 	v.BelowMinHealthy = belowMinHealthy(cfg, after, after.Redundancy.MinHealthy, v.Current, req.now)
 	out.Loops = append(out.Loops, v)
-	raw, err := os.ReadFile(l.Fallbacks)
+	raw, err := snapshot.ReadRegular(l.Fallbacks, config.MaxFileBytes)
 	if err != nil {
 		return nil, out, refuseRoute("unreadable", "Loop %s's fallbacks file cannot be read.", req.loop)
 	}
@@ -1327,7 +1327,7 @@ func planFallbackToggle(cfg *config.Config, id string, off bool) (*fallbackEdit,
 	if off && p.active == id {
 		return nil, fmt.Errorf("The loop is running on %q right now. Move it first with: looptender retarget primary", id)
 	}
-	raw, err := os.ReadFile(cfg.Loop.Fallbacks)
+	raw, err := snapshot.ReadRegular(cfg.Loop.Fallbacks, config.MaxFileBytes)
 	if err != nil {
 		return nil, errors.New("The fallbacks file is unreadable.")
 	}
@@ -1600,7 +1600,7 @@ func planFallbackLadder(cfg *config.Config, order, disabled []string, switchAt m
 		p.unchanged = "The loop's route ladder matches the saved configuration."
 		return p, nil
 	}
-	raw, err := os.ReadFile(cfg.Loop.Fallbacks)
+	raw, err := snapshot.ReadRegular(cfg.Loop.Fallbacks, config.MaxFileBytes)
 	if err != nil {
 		return nil, errors.New("The fallbacks file is unreadable.")
 	}
