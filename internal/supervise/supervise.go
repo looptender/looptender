@@ -215,6 +215,7 @@ type tick struct {
 	incidentControl          *incident.Controls
 	incidentProbes           incident.Probes
 	incidentLimitWait        decide.LimitWait
+	stepWait                 bool
 	idleFactsAfterWake       string
 	idleRepeat               *state.IdleRepeatRecord
 	idleRepeatAfterWake      string
@@ -268,6 +269,7 @@ type tick struct {
 	inPlaceHold              string
 	inPlaceWaiting           bool
 	inPlaceUnsent            decide.UnsentHold
+	firstStep                bool
 	returnTo                 string
 	budgetWarned             bool
 	networkChecked           bool
@@ -304,6 +306,14 @@ type tick struct {
 	gap                      *state.Gap
 	stBeforeRecords          state.File
 	quietFailure             bool
+	noResetWait              time.Duration
+	queuedRetry              adapter.ProviderRetryReleaser
+	ownRetry                 adapter.OwnRetry
+	retryReleased            bool
+	retryKept                string
+	undeliveredKept          bool
+	unidentifiedKept         bool
+	stepBeforeHandoff        func() (bool, error)
 	agentRead                *agentRead
 	quietObs                 *decide.Observation
 	personClaimed            bool
@@ -1015,6 +1025,7 @@ func (t *tick) run() error {
 	} else if t.st.QueueDeferrals > 0 && !t.st.LastQueueDeferral.IsZero() {
 		sinceWake = min(sinceWake, t.now.Sub(t.st.LastQueueDeferral))
 	}
+	t.anotherErrorDuringTheWait(target, obs)
 	failover := t.failoverInput(obs, summary)
 	qsInput, qsResetsAt := t.quotaSwitchInput(target)
 	prInput, prResetsAt := t.personalReserveInput(target, obs, gate)
@@ -1029,12 +1040,12 @@ func (t *tick) run() error {
 		MaxCostEstimate: loop.Limits.MaxCostEstimate,
 		UnchangedFor:    unchangedFor, SinceWake: sinceWake,
 		ProgressTracked: len(loop.Progress.Repositories) > 0, RetrySilentFor: t.retrySilentFor(obs, target),
-		QueuedErrorFor: t.queuedErrorFor(obs, target),
+		QueuedErrorFor: t.queuedErrorFor(a, obs, target),
 		StallAfter:     loop.Progress.StallAfter.Duration, MinWakeInterval: loop.Progress.MinWakeInterval.Duration,
 		Failover: failover,
 		Nudges:   t.st.Nudges, HeldNudges: t.st.HeldNudges, QueueDeferrals: t.st.QueueDeferrals, MaxNudges: loop.Progress.MaxNudges,
 		Reprompts: t.st.Reprompts, MaxReprompts: loop.Errors.MaxReprompts, BackoffKept: t.st.Reprompts == 0 && !t.st.LastRepromptAt.IsZero(),
-		SinceLastReprompt: sinceReprompt, Backoff: loop.Errors.Backoff.Duration,
+		SinceLastReprompt: sinceReprompt, Backoff: loop.Errors.Backoff.Duration, NoResetWait: t.noResetWait,
 		SwitchBackReady: t.switchBackReady(target),
 		QuotaSwitch:     qsInput,
 		PersonalReserve: prInput,
@@ -1086,6 +1097,18 @@ func (t *tick) run() error {
 	}
 	refusals := t.gaugeRefusals(obs)
 	in.RefusalStreak, in.RefusalAskAfter = refusals.Streak, loop.Refusal.AskAfterCount()
+	if t.limitNeedsAStep(in) {
+		if !t.opts.DryRun && !t.admission.Defer {
+			summary = t.recheckSteps(target, agent.Group, summary)
+			t.firstStep = t.firstStepDue(target, agent.Group)
+			in.Failover.Available = summary.Meets || t.firstStep
+			if in.MeteredMove = t.meteredMove(summary); t.firstStep {
+				in.MeteredMove = nil
+			}
+		}
+		in.Failover.StepLater = t.aStepComesLater(target, agent.Group)
+		in.Failover.StepWaiting, in.Failover.StepTryDue = t.stepTry(target, obs)
+	}
 	if obs.State == decide.Error && obs.ErrorClass == decide.ErrRefused {
 		in.SinceRefusal = refusals.Since(t.now)
 	}
@@ -1110,6 +1133,8 @@ func (t *tick) run() error {
 	}
 	in.UnannouncedErroredChildren = len(unannounced)
 	in.ChildErrorNoticeAttempts, in.MaxChildErrorNotices = t.st.ChildErrorNoticeAttempts, loop.Errors.MaxReprompts
+	in.UndeliveredKept, in.UnidentifiedKept = t.undeliveredKept, t.unidentifiedKept
+	in.OnlyRetryQueued = t.onlyRetryQueued(a, in)
 	review := t.recoverLanes(a, agent, obs, decide.Decide(in), inWindow)
 	if review.unverified {
 		obs.ChildrenUnverified, obs.DirectChildren = true, nil
@@ -1194,6 +1219,11 @@ func (t *tick) run() error {
 		t.settleMove("refused", "gate_changed", "the move to "+t.move.Route+" was dropped: "+d.Reason)
 		personMoved = false
 	}
+	if !personMoved && !t.opts.DryRun && decide.StepBeforeHandoff(d, obs, t.stepBeforeHandoff != nil) {
+		if done, err := t.stepBeforeHandoff(); done {
+			return t.record(err)
+		}
+	}
 	handoffAttempted := d.Action == decide.Handoff
 	res.Action, res.Reason = string(d.Action), d.Reason
 	res.ChildErrorNote = decide.ChildErrorNote(in, d) > 0
@@ -1251,16 +1281,30 @@ func (t *tick) run() error {
 		if personMoved {
 			handoffReason = personMoveReason
 		}
-		moved, err := t.handoff(target, agent, obs, summary, handoffReason)
-		if moved && err == nil && !t.opts.DryRun {
-			left, resets := target, obs.ResetsAt
+		toFirst, err := false, error(nil)
+		if t.firstStep && !personMoved {
+			t.returnTo = state.Primary
+			if toFirst, err = t.switchBack(target); !toFirst {
+				in.MeteredMove = t.meteredMove(summary)
+			}
+		}
+		moved := toFirst
+		if !moved && err == nil && t.inPlaceHold == "" && t.retryKept == "" && (summary.Meets || personMoved || !t.firstStep) {
+			moved, err = t.handoff(target, agent, obs, summary, handoffReason)
+		}
+		left := target
+		if setBy == state.SetByTiming {
+			left = state.Primary
+		}
+		if moved && err == nil && !t.opts.DryRun && handoffReason == string(decide.ErrRateLimit) {
+			t.st.NoteLimitLeave(target, t.routeIdentity(target), t.now, obs.ResetsAt)
+		}
+		if moved && !toFirst && err == nil && !t.opts.DryRun {
+			resets := obs.ResetsAt
 			if d.QuotaSwitch && qsResetsAt != nil {
 				resets = *qsResetsAt
 			} else if d.ReserveSwitch && prResetsAt != nil {
 				resets = *prResetsAt
-			}
-			if setBy == state.SetByTiming {
-				left = state.Primary
 			}
 			if left == state.Primary {
 				t.st.PrimaryResetsAt = resets
@@ -1282,7 +1326,14 @@ func (t *tick) run() error {
 			if t.probesDeferred && !personMoved {
 				t.st.HandoffDeferrals++
 			}
+			if t.retryReleased {
+				in.Obs.Queued, in.OnlyRetryQueued = 0, false
+				t.decisionInput = in
+			}
 			switch {
+			case t.retryKept != "":
+				d = decide.Decision{Action: decide.None, Reason: t.retryKept}
+				why = ""
 			case t.inPlaceHold != "":
 				d = decide.Decision{Action: decide.AwaitUser, Reason: t.inPlaceHoldReason()}
 				why = ""
@@ -1301,7 +1352,7 @@ func (t *tick) run() error {
 				in.Failover.Available = false
 				d = t.decide("handoff_failed", in)
 				why = fmt.Sprintf(" (no fallback could be confirmed within the check's time budget in %d checks of this error episode; see probes and warnings)", t.st.HandoffDeferrals)
-			case t.newThreadCapped:
+			case t.newThreadCapped && !(handoffReason == string(decide.ErrRateLimit) && in.Failover.StepLater):
 				d = decide.Decision{Action: decide.AwaitUser, Reason: decide.NewThreadCapReason}
 				why = ""
 			case t.newThreadUnresolved && t.st.NewThreadIntent != nil:
@@ -1366,6 +1417,7 @@ func (t *tick) run() error {
 	if res.Action == string(d.Action) {
 		t.noteIdleSpacing(t.decisionInput, d)
 	}
+	t.noteStepWait(target, obs)
 	t.reportLongLimitWait(target, obs)
 	t.reportChildErrors(target, obs)
 	t.scanPeers()
@@ -1665,6 +1717,9 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 			continue
 		}
 		if isNewThread(c) {
+			if !t.releaseQueuedRetry() {
+				return false, nil
+			}
 			thread, err := t.createThread(from, fromAgent, c, brief, reason)
 			switch {
 			case errors.Is(err, state.ErrSendLimit) || errors.Is(err, state.ErrSendLedger) || errors.Is(err, state.ErrSendRecord) || errors.As(err, new(personClaimError)):
@@ -1691,6 +1746,9 @@ func (t *tick) handoff(from string, fromAgent config.Agent, obs decide.Observati
 		} else if err != nil {
 			note.Skipped = append(note.Skipped, id+": its session claim is unsafe ("+err.Error()+")")
 			continue
+		}
+		if !t.releaseQueuedRetry() {
+			return false, nil
 		}
 		c.Agent = t.switchedAgent(c.ID, c.Agent)
 		ta, err := t.newAdapter(c.Agent, t.loop.StateDir, c.ID)
@@ -1927,14 +1985,17 @@ func (t *tick) switchBackReady(target string) bool {
 		t.warn("switch-back stopped: a more preferred route rejected switch-back briefs, or the provider refused or restricted its probe (count %d); staying on %s until resume, retarget or the next handoff", t.st.SwitchBackRejected, target)
 		return false
 	}
+	routes := t.routesAbove(target)
+	for i := range routes {
+		if routes[i].Skip == "" && !t.stepRested(routes[i].ID) {
+			routes[i].Skip = decide.StepRestingReason
+		}
+	}
 	c := decide.ChooseReturn(decide.ReturnInput{
 		Now: t.now, OnRouteSince: t.st.LastHandoffAt,
 		ProbesLastDay: t.st.ReturnProbesInDay(t.now),
-		Routes:        t.routesAbove(target),
-		Policy: decide.ReturnPolicy{
-			MinAfter: sb.MinAfter.Duration, RetryEvery: sb.RetryEvery.Duration, RetryMax: sb.RetryMax.Duration,
-			MinOnRoute: sb.MinOnRoute.Duration, MaxProbesPerDay: sb.MaxProbesPerDay, Early: sb.Early,
-		},
+		Routes:        routes,
+		Policy:        t.returnPolicy(),
 	})
 	if c.Capped {
 		t.warn("switch-back waits: %s (%d in 24 hours); staying on %s", c.Reason, sb.MaxProbesPerDay, target)
@@ -2081,6 +2142,9 @@ func (t *tick) switchBack(from string) (bool, error) {
 		t.switchBackDeferred = true
 		return false, nil
 	}
+	if !t.releaseQueuedRetry() {
+		return false, nil
+	}
 	toAgent = t.switchedAgent(to, toAgent)
 	pa, err := t.newAdapter(toAgent, t.loop.StateDir, to)
 	if err != nil {
@@ -2221,6 +2285,9 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 	}
 	switch d.Action {
 	case decide.Wake, decide.Nudge, decide.Reprompt:
+		if d.StepWait {
+			t.noteStepTry()
+		}
 		reserved := false
 		if r, ok := a.(adapter.TurnRetrier); ok && decide.RecoverBy(d, t.decisionInput.Obs, true) == decide.RecoverByTurnRetry {
 			done, err := t.retryTurn(a, r, d)

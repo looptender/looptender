@@ -384,15 +384,21 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	checkAgent("primary", cfg.Loop.Agent)
 	defaultLogins := []loopRoute{{"primary", cfg.Loop.Agent}}
+	enabledCandidates := 0
 	if fb := currentRoutes(cfg); fb != nil {
 		for _, c := range fb.Candidates {
 			if c.Disabled {
 				continue
 			}
+			if cfg.Loop.Agent.Group == "" || c.Group != cfg.Loop.Agent.Group {
+				enabledCandidates++
+			}
 			checkAgent(c.ID, c.Agent)
+			doctorACPFallbackUse(&r, c.ID, 0)
 			defaultLogins = append(defaultLogins, loopRoute{c.ID, c.Agent})
 		}
 	}
+	doctorACPFallbackUse(&r, state.Primary, enabledCandidates)
 	if r.Archived == nil {
 		doctorDefaultLogins(&r, defaultLogins, d)
 	}
@@ -756,7 +762,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		r.add(prefix+".account", "unavailable", "Antigravity login is inherited from the environment; doctor does not verify account identity or query /usage. Use `looptender accounts usage` for model-free quota reads.", "")
 		r.add(prefix+".capabilities", "unavailable", "Antigravity runs as a standalone ACP loop (`agy acp --stdio`). Permission requests hold the loop for a person; chat-only questions without ACP elicitation cannot be distinguished from a returned turn. Fallbacks and switch-back need antigravity.model.", "Review docs/antigravity.md before running unattended loops.")
 	case a.ACP != nil:
-		doctorACP(r, prefix, a.ACP)
+		doctorACP(ctx, r, prefix, a.ACP, offline, timeout)
 		return
 	case a.Sessionpipe != nil:
 		doctorSessionpipe(ctx, r, prefix, a.Sessionpipe, offline, timeout, run)

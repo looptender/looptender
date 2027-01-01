@@ -40,6 +40,7 @@ const (
 	RouteBlockBrief      RouteBlock = "brief"
 	RouteBlockHeld       RouteBlock = "held"
 	RouteBlockMetered    RouteBlock = "metered"
+	RouteBlockResting    RouteBlock = "resting"
 	RouteBlockReserve    RouteBlock = "reserve"
 	RouteBlockNewThread  RouteBlock = "new_thread"
 	RouteBlockUnapproved RouteBlock = "unapproved"
@@ -76,6 +77,7 @@ type LimitOutlook struct {
 	SkipOnce    bool
 	Checked     map[string]bool
 	NothingMove decide.Decision
+	TriesLater  bool
 }
 
 type routeSkip struct {
@@ -118,6 +120,9 @@ func (t *tick) handoffSkip(from string, c config.Candidate, reason string, after
 	}
 	if g := t.meteredGate(c.ID); g != nil && g.Hold {
 		return routeSkip{RouteBlockMetered, g.Reason}
+	}
+	if reason != personMoveReason && !t.stepRested(c.ID) {
+		return routeSkip{RouteBlockResting, decide.StepRestingReason}
 	}
 	if reason == personalReserveReason {
 		if why := t.reserveTargetSkip(from, c, nil, afterProbe); why != "" {
@@ -203,6 +208,8 @@ func AtLimit(ctx context.Context, cfg *config.Config, ctl control.File, st state
 		return out, nil
 	}
 	in.Failover.Available = false
+	out.TriesLater = t.limitNeedsAStep(in) && t.aStepComesLater(target, agent.Group)
+	in.Failover.StepLater = out.TriesLater
 	out.NothingMove = t.decide("at_limit", in)
 	return out, nil
 }

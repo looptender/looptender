@@ -58,6 +58,13 @@ looptender lanes cleanup -c /private/example-loop/looptender.yaml            # d
 looptender lanes cleanup -c /private/example-loop/looptender.yaml --request  # ask a person
 ```
 
+The inventory, this command and the approval of a request refuse a
+configuration that changed in a folder the loop's agent may write, or whose
+record cannot be read; see
+[where the configuration may live](configuration.md#where-the-configuration-may-live).
+Nothing is removed then, and a filed request stays pending. It can still be
+rejected.
+
 Without `--request` the command is a dry run: it lists the reclaimable
 worktrees and caches, with sizes and the total, and changes nothing.
 
@@ -76,8 +83,8 @@ to eight worktrees (then how many more); it does not show cache paths.
 The loop the request names must be registered with that configuration and
 state directory, or the panel refuses it; the request's sizes must add up to
 its total. On approval the panel reads the lanes again, without sizes, and frees
-only the listed items that are still reclaimable, with the same commit and
-branch:
+only the listed items that are still reclaimable; a worktree also needs the
+same commit, branch and lanes working in it as in the request:
 
 - a worktree with `git worktree remove`, never with `--force`, so Git itself
   also refuses one with changed or untracked files or one that is locked. Git

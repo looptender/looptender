@@ -39,21 +39,73 @@ type rateLimitsResponse struct {
 }
 
 func readCodexLimits(ctx context.Context, cli string, env []string) (CodexLimits, error) {
+	var r rateLimitsResponse
+	if err := askCodexServer(ctx, cli, env, "account/rateLimits/read", map[string]any{"excludeResetCreditDetails": true}, &r); err != nil {
+		if errors.Is(err, errCodexReply) {
+			err = errors.New("codex app-server: unexpected rate-limit JSON")
+		}
+		return CodexLimits{}, err
+	}
+	return limitsFrom(r), nil
+}
+
+type CodexModel struct {
+	Model   string
+	Name    string
+	Efforts []string
+}
+
+var ReadCodexModels = readCodexModels
+
+func readCodexModels(ctx context.Context, cli string, env []string) ([]CodexModel, error) {
+	var r struct {
+		Data []struct {
+			Model       string `json:"model"`
+			DisplayName string `json:"displayName"`
+			Hidden      bool   `json:"hidden"`
+			Efforts     []struct {
+				Level string `json:"reasoningEffort"`
+			} `json:"supportedReasoningEfforts"`
+		} `json:"data"`
+	}
+	if err := askCodexServer(ctx, cli, env, "model/list", map[string]any{"limit": 100}, &r); err != nil {
+		if errors.Is(err, errCodexReply) {
+			err = errors.New("codex app-server: unexpected model JSON")
+		}
+		return nil, err
+	}
+	var out []CodexModel
+	for _, m := range r.Data {
+		if m.Hidden || m.Model == "" {
+			continue
+		}
+		next := CodexModel{Model: m.Model, Name: m.DisplayName}
+		for _, e := range m.Efforts {
+			next.Efforts = append(next.Efforts, e.Level)
+		}
+		out = append(out, next)
+	}
+	return out, nil
+}
+
+var errCodexReply = errors.New("codex app-server: unexpected JSON")
+
+func askCodexServer(ctx context.Context, cli string, env []string, method string, params map[string]any, reply any) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, cli, "app-server")
 	cmd.Env = append(envvar.WithoutSupervisorSession(os.Environ()), env...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return CodexLimits{}, err
+		return err
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return CodexLimits{}, err
+		return err
 	}
 	winbatch.Quote(cmd)
 	if err := cmd.Start(); err != nil {
-		return CodexLimits{}, err
+		return err
 	}
 	defer func() { cmd.Process.Kill(); cmd.Wait() }()
 	lines := bufio.NewScanner(stdout)
@@ -82,26 +134,25 @@ func readCodexLimits(ctx context.Context, cli string, env []string) (CodexLimits
 		return rpcMessage{}, errors.New("codex app-server closed before replying")
 	}
 	if err := send(map[string]any{"id": 1, "method": "initialize", "params": map[string]any{"clientInfo": map[string]string{"name": "keepgoing", "version": "1"}}}); err != nil {
-		return CodexLimits{}, err
+		return err
 	}
 	if _, err := await(1); err != nil {
-		return CodexLimits{}, err
+		return err
 	}
 	if err := send(map[string]any{"method": "initialized"}); err != nil {
-		return CodexLimits{}, err
+		return err
 	}
-	if err := send(map[string]any{"id": 2, "method": "account/rateLimits/read", "params": map[string]any{"excludeResetCreditDetails": true}}); err != nil {
-		return CodexLimits{}, err
+	if err := send(map[string]any{"id": 2, "method": method, "params": params}); err != nil {
+		return err
 	}
 	m, err := await(2)
 	if err != nil {
-		return CodexLimits{}, err
+		return err
 	}
-	var r rateLimitsResponse
-	if err := json.Unmarshal(m.Result, &r); err != nil {
-		return CodexLimits{}, errors.New("codex app-server: unexpected rate-limit JSON")
+	if json.Unmarshal(m.Result, reply) != nil {
+		return errCodexReply
 	}
-	return limitsFrom(r), nil
+	return nil
 }
 
 func limitsFrom(r rateLimitsResponse) CodexLimits {

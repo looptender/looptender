@@ -143,6 +143,9 @@ func lanesInventoryCommand(e env, args []string, run, listRun doctorRun) int {
 		e.errf("lanes: configuration unavailable or invalid; inspect it privately")
 		return exitUsage
 	}
+	if refuseChangedConfig(e, cfg, "lanes inventory") {
+		return exitFailed
+	}
 	a := cfg.Loop.Agent
 	if a.Adapter != "bb" || a.BB == nil || !transferThreadID.MatchString(a.BB.Thread) {
 		e.errf("lanes: inventory requires a BB primary with a valid thread ID")

@@ -201,11 +201,15 @@ func summarizeAccountUse(ctx context.Context, catalog accounts.File, loops []acc
 			break
 		}
 		lo := loopObservationForConfig(l.cfg, l.st.ActiveTarget, catalog)
-		if ref, ok := bbThreadForSettings(l.cfg, l.st.ActiveTarget, lo); ok && askBB {
-			bbRefs[len(loopObs)] = ref
+		if askBB {
+			if _, changed := configChanged(l.cfg); !changed {
+				if ref, ok := bbThreadForSettings(l.cfg, l.st.ActiveTarget, lo); ok {
+					bbRefs[len(loopObs)] = ref
+				}
+				sources = append(sources, bbProgramSource{stateDir: l.dir, recorded: l.st.BBPath})
+			}
 		}
 		loopObs = append(loopObs, lo)
-		sources = append(sources, bbProgramSource{stateDir: l.dir, recorded: l.st.BBPath})
 		h := l.health
 		if h == nil {
 			h, _ = health.Load(l.dir)

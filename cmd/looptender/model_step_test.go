@@ -96,3 +96,84 @@ func TestModelStepStandDownNoticeLapses(t *testing.T) {
 		t.Fatalf("not lapsed: %+v", got)
 	}
 }
+
+func TestAModelThatCouldNotBeSetBackIsSaid(t *testing.T) {
+	at := time.Date(2026, 3, 6, 9, 0, 0, 0, time.UTC)
+	step := state.ModelStep{From: "claude-opus-example", To: "claude-sonnet-example", ResetsAt: at.Add(time.Hour), At: at, SetBackError: "the loop was paused"}
+	view := &modelStepView{InForce: &step}
+	got := noticesNaming(dockLoop{Key: "lexample", Name: "example-loop", ModelStep: view}, "example-loop", false, at)
+	if len(got) != 1 || got[0].Severity != sevNormal || got[0].Group != noticeModelStep+".not_set_back" || !strings.Contains(got[0].Text, "it could not be set back") {
+		t.Fatalf("%+v", got)
+	}
+	var b strings.Builder
+	printModelStep(&b, view)
+	if !strings.Contains(b.String(), "the loop was paused, and the model could not be set back") {
+		t.Fatal(b.String())
+	}
+}
+
+func TestAFailedStepThatCouldNotBeSetBackSaysWhatRuns(t *testing.T) {
+	at := time.Date(2026, 3, 6, 9, 0, 0, 0, time.UTC)
+	back := state.ModelSetBack{Model: "claude-opus-example", Effort: "low", On: "claude-sonnet-example", OnEffort: "high", FailedStep: true, Tries: 1, LastAt: at}
+	step := state.ModelStep{From: "claude-opus-example", To: "claude-sonnet-example", ResetsAt: at.Add(time.Hour), At: at, SetBackError: "the change to claude-sonnet-example failed", SetBack: &back}
+	for unread, runs := range map[bool]string{false: "it runs on claude-sonnet-example at effort high", true: "it may be on claude-sonnet-example: what it runs on could not be read"} {
+		back.Unread = unread
+		view := &modelStepView{InForce: &step}
+		got := noticesNaming(dockLoop{Key: "lexample", Name: "example-loop", ModelStep: view}, "example-loop", false, at)
+		if len(got) != 1 || got[0].Severity != sevNormal || !strings.Contains(got[0].Text, runs) || !strings.Contains(got[0].Text, "set it back to claude-opus-example at effort low") || strings.Contains(got[0].Text, "a person stepped in") {
+			t.Fatalf("%+v", got)
+		}
+		var b strings.Builder
+		printModelStep(&b, view)
+		if !strings.Contains(b.String(), runs+": the change to claude-sonnet-example failed, and it could not be set back to claude-opus-example at effort low; that is tried again") {
+			t.Fatal(b.String())
+		}
+	}
+}
+
+func TestAStepIsNotSaidToRunOnAnotherRoute(t *testing.T) {
+	at := time.Date(2026, 3, 6, 9, 0, 0, 0, time.UTC)
+	base := state.ModelStep{From: "claude-opus-example", To: "claude-sonnet-example", ResetsAt: at.Add(time.Hour), At: at}
+	for name, c := range map[string]struct {
+		edit func(*state.ModelStep)
+		want string
+	}{
+		"a step in force": {func(*state.ModelStep) {}, "was left on "},
+		"no reset":        {func(s *state.ModelStep) { s.NoReset = true }, "was left on "},
+		"not set back":    {func(s *state.ModelStep) { s.SetBackError = "the loop was paused" }, "was left on "},
+		"a set-back that failed": {func(s *state.ModelStep) {
+			s.SetBackError = "the change failed"
+			s.SetBack = &state.ModelSetBack{Model: "claude-opus-example", Effort: "low", On: "claude-sonnet-example", OnEffort: "high", LastAt: at}
+		}, "first conversation was left on claude-sonnet-example at effort high"},
+		"a set-back that could not be read": {func(s *state.ModelStep) {
+			s.SetBackError = "the change failed"
+			s.SetBack = &state.ModelSetBack{Model: "claude-opus-example", On: "claude-sonnet-example", Unread: true, LastAt: at}
+		}, "first conversation may have been left on claude-sonnet-example"},
+		"a failed step": {func(s *state.ModelStep) { s.Failed, s.Failure = true, "refused" }, "could not step down"},
+	} {
+		step := base
+		c.edit(&step)
+		dir := t.TempDir()
+		if err := state.SaveModelStep(dir, &step); err != nil {
+			t.Fatal(err)
+		}
+		if v := describeModelStep(dir); v == nil || v.OtherRoute {
+			t.Fatalf("%s: on the first route: %+v", name, v)
+		}
+		if err := state.Save(dir, state.File{ActiveTarget: "claude-other"}); err != nil {
+			t.Fatal(err)
+		}
+		view := describeModelStep(dir)
+		got := noticesNaming(dockLoop{Key: "lexample", Name: "example-loop", ModelStep: view}, "example-loop", false, at)
+		if len(got) != 1 {
+			t.Fatalf("%s: %+v", name, got)
+		}
+		var b strings.Builder
+		printModelStep(&b, view)
+		for _, said := range []string{got[0].Text, b.String()} {
+			if !strings.Contains(said, c.want) || !strings.Contains(said, "on another route") || strings.Contains(said, "runs on") || strings.Contains(said, "waits for the reset") {
+				t.Errorf("%s: %q", name, said)
+			}
+		}
+	}
+}

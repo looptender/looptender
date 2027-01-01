@@ -43,7 +43,30 @@ Any virtual machine will do if it has these:
 - [A desktop in that machine](smolvm-desktop.md), which you can watch and record
 - [Only the agent in the machine](smolvm.md), with Looptender on your computer
 
-On January 1, 2027, the v0.6.0 release ran there with the desktop. A loop moved through three steps at usage limits and back up, also after the machine was stopped and started. Every turn saw the screen, on both providers. The agents were stand-ins; no real agent has driven this desktop.
+On January 1, 2027, the v0.6.0 release ran there with the desktop. A loop moved through three steps at usage limits and back up, also after the machine was stopped and started. Every turn saw the screen, on both providers. The agents in that run were stand-ins.
+
+### A real agent on that desktop
+
+On the same day, Claude Code (Claude Opus 5.6, medium effort) used this desktop, with full permission inside the machine and Looptender on the Mac. It saw the screen as pictures and used the pointer and the keyboard through a small script.
+
+| | What it did | Result |
+| --- | --- | --- |
+| **Short tasks** | Five tasks in Looptender Studio, with made-up loops: read the overview, find a held loop and why it is held, pause a loop, leave another alone | 15 of 15 runs passed. 8 to 24 seconds each, 0.51 USD together |
+| **More than a browser** | Read a name in Studio, open a terminal window, write the name to a file | Passed, one run, 32 seconds |
+| **Left alone** | Build a small notes page in seven parts and check each part in the browser | Finished in 34 minutes, 7 turns, 2.37 USD, with nobody touching it. It named one problem it could not solve |
+| **Left alone, a game** | Make a small brick breaking game, play it, fix what is wrong, and win a round | Finished in 24 minutes, 5 turns, 2.66 USD. It found and fixed 6 faults. **A helper script it wrote played the round that was won** |
+
+**About the won round.** The ball is too fast for an agent that looks at one picture at a time. So the agent wrote a small script outside the game that looks at the screen and presses keys. The brief allowed this. The script did not read the game's code. It won the round in 1 minute 5 seconds without losing a life. The agent made the game and the player; it did not play that round by hand.
+
+- **Stop:** `looptender stop` in the middle of a turn ended it in about a second. Nothing of the turn kept running.
+- **Delete:** deleting the machine in the middle of a turn took less than a second.
+- **The machine stops by itself:** at its next check, Looptender held the loop for a person and sent a notice.
+- **Network:** only the provider's host was allowed. The machine could not reach the Mac's own services. The browser kept trying other hosts by itself, and was refused.
+- **Key:** the machine held only a placeholder, checked before and after.
+
+On the notes page, the agent worked for 10 of the 34 minutes. The rest was waiting: with the agent in a machine, Looptender sees the end of a turn only at its next check, every 5 minutes by default. The game ran with a check every minute, and waited 75 seconds in all. [How to set that](smolvm.md#leave-it-working-alone).
+
+This was one agent, one model and one day, with small tasks. It shows that the setup works, not how well an agent does on larger work.
 
 **Other machines:**
 
@@ -77,7 +100,7 @@ On macOS, the system also asks you to allow Accessibility and Screen Recording.
 
 **This is not for loops that run by themselves.** Looptender starts a headless agent without an interactive session. None of these pages offers whole-desktop use there, on any system. Whether it works in a BB thread was not tried. So for now, a provider's own computer use is something you run yourself, beside Looptender.
 
-An agent in a loop can still use a screen through tools it calls, such as a command that takes a screenshot and clicks, or a tool server you install. Your agent's permissions decide whether it may. This too was tried only with stand-ins, in the machine above.
+An agent in a loop can still use a screen through tools it calls, such as a command that takes a screenshot and clicks, or a tool server you install. Your agent's permissions decide whether it may. That is how [the real agent](#a-real-agent-on-that-desktop) used the machine above. On a person's own desktop it was not tried.
 
 ## Known limit: moving on at a usage limit in v0.6.0
 
@@ -92,8 +115,23 @@ Looptender moves work to the next model or provider at a usage limit, and back w
 
 Neither brings the loop back to its *first* route while every route is at a limit: it waits for the limit of the route it is on. A fix for both is in review and is not in a release.
 
+**Measured on January 1, 2027,** in the machine above, with stand-in agents, default settings and loops of 65 to 74 minutes:
+
+| What happened | v0.6.0 | A build with the fix |
+| --- | --- | --- |
+| The first route is at a limit | Second route after 17 seconds, back 43 seconds after the limit ended | The same, 18 and 51 seconds |
+| Every route is at a limit, and another one opens first | Still stopped at the end, 32 minutes after that route opened | Goes on there after 139 seconds |
+| Every route is at a limit, and the first one opens first | Still stopped at the end, 26 minutes after it opened | Goes on there after 84 seconds |
+| A new limit, after every route was used up once | Still stopped at the end, with two routes open | Second route after 16 seconds |
+
+**With the fix and default settings, a loop can still do no work for up to about 12 minutes while another route is open.** If its own route opens within [`wait_if_reset_within`](configuration.md#errors), 30 minutes by default, it waits for that one. In two cases that cost 11 and 12 minutes. A lower value waits less and moves more often. Another route's reset is also noticed only at the next check, up to 5 minutes later.
+
+The build with the fix was commit `ac920b22d`. The pull request ([#1754](https://github.com/looptender/looptender/pull/1754)) has changed since: later work was merged into it, and that version was not run in the machine.
+
 ## Not tested
 
-- A real agent using a whole desktop, in a machine or on a person's own computer.
+- A real agent using a person's own desktop.
+- Any agent other than Claude Code on the machine's desktop, or a run longer than 34 minutes there.
+- A real usage limit from a provider on that desktop.
 - Any machine in the table above marked untested, and Windows or Linux as the host.
 - Whether a virtual machine holds against an agent that tries to get out of it.

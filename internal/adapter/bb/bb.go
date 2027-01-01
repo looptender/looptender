@@ -207,6 +207,7 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 		obs.ResetsAt, obs.LimitWindow, obs.LimitModel = sig.resetsAt, sig.window, sig.limitModel
 	}
 	obs.TurnModel = sig.model
+	obs.NoResetLimit = obs.State == decide.Error && obs.ErrorClass == decide.ErrRateLimit && obs.ResetsAt.IsZero() && sig.limitWithoutReset()
 	return obs, nil
 }
 
@@ -249,6 +250,8 @@ type signals struct {
 	resetsAt         time.Time
 	window           decide.LimitWindow
 	limitModel       string
+	limitSeq         int64
+	turnSeq          int64
 	model            string
 	pending          bool
 	ok               bool
@@ -264,9 +267,18 @@ type signals struct {
 	completedNotices int64
 }
 
+func (s signals) limitWithoutReset() bool {
+	if !s.ok || !s.hasError || s.class != decide.ErrRateLimit || s.turnStartSeq == 0 || s.turnSeq != s.turnStartSeq {
+		return false
+	}
+	reported := s.blocked && s.limitSeq >= s.turnStartSeq
+	return !reported || s.resetsAt.IsZero() && !s.window.AllModels()
+}
+
 func (a *Adapter) signals(ctx context.Context) signals {
 	c, ok := a.scan(ctx)
-	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, limitModel: c.LimitModel, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnCompletedAt: c.TurnCompletedAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey,
+	blocked, resetsAt, window := c.limitReading()
+	s := signals{class: decide.ErrUnknown, ok: ok, blocked: blocked, resetsAt: resetsAt, window: window, limitModel: c.LimitModel, limitSeq: c.LimitSeq, turnSeq: c.TurnSeq, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnCompletedAt: c.TurnCompletedAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey,
 		turnStartSeq: c.TurnStartSeq, turnOutput: c.TurnStartSeq > 0 && c.OutputTurnSeq == c.TurnStartSeq, toolsRunning: c.ToolsUncertain || len(c.OpenTools) > 0, fallbackSeq: c.FallbackSeq, childOutcome: c.ChildOutcomeSeq,
 		turnRequests: c.TurnRequests, turnStarts: c.TurnStarts, completedNotices: c.CompletedNotices}
 	if c.CompletedNotices > 0 {
@@ -285,7 +297,7 @@ func (a *Adapter) signals(ctx context.Context) signals {
 	return s
 }
 
-func rateLimits(raw json.RawMessage) (bool, time.Time, decide.LimitWindow) {
+func rateLimits(raw json.RawMessage) (bool, time.Time, decide.LimitWindow, *sharedLimit) {
 	var d struct {
 		RateLimits struct {
 			Status        string  `json:"status"`
@@ -299,21 +311,31 @@ func rateLimits(raw json.RawMessage) (bool, time.Time, decide.LimitWindow) {
 		} `json:"rateLimits"`
 	}
 	if json.Unmarshal(raw, &d) != nil || d.RateLimits.Status != "blocked" {
-		return false, time.Time{}, decide.LimitWindow{}
+		return false, time.Time{}, decide.LimitWindow{}, nil
 	}
 	var latest time.Time
 	key, label, reason := "", "", ""
 	if d.RateLimits.ReachedReason != nil {
 		reason = *d.RateLimits.ReachedReason
 	}
+	var shared *sharedLimit
 	for _, w := range d.RateLimits.Windows {
+		if own := decide.CleanLimitWindow(w.ProviderKey, w.Label, ""); w.Status == "blocked" && own.AllModels() {
+			at := time.Time{}
+			if w.ResetsAtMs > 0 {
+				at = time.UnixMilli(w.ResetsAtMs)
+			}
+			if shared == nil || at.After(shared.ResetsAt) {
+				shared = &sharedLimit{ResetsAt: at, Window: own}
+			}
+		}
 		if w.Status == "blocked" && w.ResetsAtMs > 0 {
 			if t := time.UnixMilli(w.ResetsAtMs); t.After(latest) {
 				latest, key, label = t, w.ProviderKey, w.Label
 			}
 		}
 	}
-	return true, latest, decide.CleanLimitWindow(key, label, reason)
+	return true, latest, decide.CleanLimitWindow(key, label, reason), shared
 }
 
 func httpCode(p *int) string {
@@ -439,8 +461,12 @@ func (a *Adapter) Activate(ctx context.Context) error {
 	return a.call(ctx, "", args...)
 }
 
-func (a *Adapter) SetModel(ctx context.Context, model string) error {
-	return a.call(ctx, "", "thread", "update", a.cfg.Thread, "--json", "--model", model)
+func (a *Adapter) SetModel(ctx context.Context, model, effort string) error {
+	args := []string{"thread", "update", a.cfg.Thread, "--json", "--model", model}
+	if effort != "" {
+		args = append(args, "--reasoning-level", effort)
+	}
+	return a.call(ctx, "", args...)
 }
 
 func (a *Adapter) call(ctx context.Context, stdin string, args ...string) error {

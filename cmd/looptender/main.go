@@ -202,6 +202,8 @@ Fallbacks:
                            Every fallbacks command takes --loop NAME in place of -c
   limits plan              What each coordinator does when a limit hits: what it runs now, its fallbacks in order,
                            whether each is ready, and what to fix; reads saved records only (--loop NAME, --json)
+  limits set               Set the whole list of fallbacks, in order, for coordinators or the default list;
+                           preview, then confirm (limits set --help)
   routes list              Show the standard route list and each registered loop's routes
   routes add|move|remove|off|on
                            Change the standard route list (a person only), or with
@@ -559,6 +561,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 				e.errf("config: %v", err)
 				return nil, false
 			}
+			if refuseOtherStateFolder(e, cfg, cmd) {
+				return nil, false
+			}
 			return cfg, true
 		})
 	}
@@ -667,6 +672,31 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	cfg, err := config.Load(*f.cfgPath)
+	hold := cmd == "stop" || cmd == "pause"
+	if hold || cmd == "status" {
+		if err != nil {
+			cfg = nil
+		}
+		if recorded, why := recordedStateConfig(*f.cfgPath, cfg); recorded != nil {
+			if err != nil {
+				e.errf("config: %v", err)
+			}
+			if req, local := configuredLocalHold(recorded, map[string]string{"stop": "stop", "pause": "paused"}[cmd]); hold && local && req.check == nil {
+				e.errf("the %s was not saved: the controls of this loop are a local control record in its state folder on record (%s), which takes a hold only with the configuration it was made for. Put your copy of the file back and run %s again. To end a running turn, stop it where it runs.", cmd, recorded.Loop.StateDir, cmd)
+				return exitFailed
+			}
+			e.errf("%s", why)
+			cfg, err = recorded, nil
+		} else if r := loadConfigRecord(*f.cfgPath); r != nil && r.unreadable && hold {
+			if err == nil {
+				e.errf(recordedDirUncertain+"This %s goes to the one the configuration names now, and nowhere else: %s", cmd, cfg.Loop.StateDir)
+			} else {
+				e.errf(recordedDirUncertain+"Nothing was saved, because the configuration cannot be loaded either. Repair the file and run %s again. To end a running turn, stop it where it runs, for example in BB.", cmd)
+			}
+		} else if err != nil && hold {
+			e.errf("the %s was not saved", cmd)
+		}
+	}
 	if err != nil {
 		e.errf("config: %v", err)
 		if cmd == "tick" {
@@ -693,6 +723,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 				return exitUsage
 			}
 			return localHoldResult(e, req)
+		}
+	}
+	switch cmd {
+	case "resume", "await-user", "complete", "enable", "disable", "archive", "unarchive", "display-name", "wait", "retarget", "session reset", "session clear-unconfirmed", "report flush", "report resume":
+		if refuseOtherStateFolder(e, cfg, cmd) {
+			return exitFailed
 		}
 	}
 	switch cmd {
@@ -867,9 +903,25 @@ func splitPositional(args []string) ([]string, []string) {
 	return pos, args
 }
 
+type unsentReport struct {
+	e      env
+	events *config.Report
+	note   string
+}
+
+func (u unsentReport) Report(_ context.Context, ev report.Event) error {
+	if u.events.ReportsEvent(ev.Type) {
+		u.e.errf("warning: the report was not sent: %s", u.note)
+	}
+	return nil
+}
+
 func reporter(e env, cfg *config.Config) report.Reporter {
 	if cfg.Loop.Report == nil {
 		return awayBatched(report.Nop{}, cfg)
+	}
+	if record, changed := configChanged(cfg); changed {
+		return awayBatched(unsentReport{e: e, events: cfg.Loop.Report, note: record.note()}, cfg)
 	}
 	w, err := report.NewRecorded(*cfg.Loop.Report, cfg.Loop.StateDir)
 	if err != nil {

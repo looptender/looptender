@@ -934,7 +934,7 @@ func (w *limitsPlanWorld) steps(x limitPlanFacts) ([]limitPlanStep, []limitPlanS
 		if w.opts.identifiers {
 			s.RouteID = c.ID
 		}
-		s.Lanes = limitsStepLanes(x, c, s.Kind)
+		s.Lanes = limitsStepLanes(c, s.Kind, x.cur.Provider, x.cfg.Loop.Limits.MaxChildSuccessors, x.st.ChildSuccessorsCreated)
 		s.Check = w.check(x, c, row.skipped)
 		s.blocked = x.outlook.Skipped[c.ID].Reason
 		s.Reason = w.readiness(x, row, s)
@@ -1083,6 +1083,8 @@ func (w *limitsPlanWorld) readiness(x limitPlanFacts, row limitPlanRow, s limitP
 	switch {
 	case skips && skip.Block == supervise.RouteBlockBrief:
 		return limitPlanLine{limitsReasonRejected, "It did not take over when it was last tried, so it is left out for now."}
+	case skips && skip.Block == supervise.RouteBlockResting:
+		return limitPlanLine{limitsReasonSpacing, "It reached a limit a short time ago, so it is left out until it can be tried again."}
 	case skips && skip.Block == supervise.RouteBlockNewThread && x.st.NewThreadIntent != nil:
 		return limitPlanLine{limitsGapUnconfirmed, "An earlier new conversation has not been confirmed."}
 	case skips && skip.Block == supervise.RouteBlockNewThread && skip.Reason == string(decide.NewThreadTooSoon):
@@ -1102,7 +1104,7 @@ func (w *limitsPlanWorld) readiness(x limitPlanFacts, row limitPlanRow, s limitP
 	return limitPlanLine{limitsReasonReady, "Ready; checked " + dockAgo(now, *s.Check.At) + "."}
 }
 
-func limitsStepLanes(x limitPlanFacts, c config.Candidate, kind string) limitPlanStepLanes {
+func limitsStepLanes(c config.Candidate, kind, now string, life, used int) limitPlanStepLanes {
 	switch {
 	case kind == limitsKindSame:
 		return limitPlanStepLanes{What: "stay", Text: "Lanes stay where they are, each on its own model and permission."}
@@ -1110,16 +1112,16 @@ func limitsStepLanes(x limitPlanFacts, c config.Candidate, kind string) limitPla
 		return limitPlanStepLanes{What: "stay", Text: "Lanes are not moved; one that reaches a limit holds for a person."}
 	case !c.BB.ChildrenFollow():
 		return limitPlanStepLanes{What: "stay", Text: "Lanes stay with the earlier conversation."}
-	case c.Provider == x.cur.Provider || !c.BB.ReplacesChildren():
+	case c.Provider == now || !c.BB.ReplacesChildren():
 		return limitPlanStepLanes{What: "follow", Follow: true, Text: "Lanes are moved under the new conversation and keep their own model and permission."}
 	}
 	model, effort := c.BB.SuccessorModel()
 	permission := c.BB.SuccessorPermission()
-	atOnce, life, used := config.ChildSuccessorsPerRun, x.cfg.Loop.Limits.MaxChildSuccessors, x.st.ChildSuccessorsCreated
+	atOnce := config.ChildSuccessorsPerRun
 	l := limitPlanStepLanes{What: "replaced", Model: clip(model, dockMaxText), Effort: clip(effort, 40), Permission: permission, AtOnce: &atOnce, OverLife: &life, Used: &used,
 		Follow: true, OwnModel: c.BB.ChildModel != ""}
-	l.Text = fmt.Sprintf("Lanes stopped by the limit continue in new lanes on %s, with at most %s permission and never more than the lane had: up to %d for each move, and %d over the loop's life (%d used).",
-		limitsWords(studioProviderName(c.Provider), firstNonEmptyText(limitsModelName(l.Model), l.Model), l.Effort), permission, atOnce, life, used)
+	l.Text = fmt.Sprintf("Lanes stopped by the limit continue in new lanes on %s, with this permission at most: %s, and never more than the lane had. Up to %d for each move, and %d over the loop's life (%d used).",
+		limitsWords(studioProviderName(c.Provider), firstNonEmptyText(limitsModelName(l.Model), l.Model), l.Effort), limitsPermissionSaid[permission], atOnce, life, used)
 	return l
 }
 
@@ -1157,12 +1159,12 @@ func limitsTriggers(x limitPlanFacts) limitPlanTriggers {
 	case can.SeesLimit == limitsAbilityNo:
 		out.Stays = append(out.Stays, limitPlanLine{limitsGapNotSeen, place + " does not tell Looptender that a limit was reached, so it cannot move for one."})
 	case can.SaysReset == limitsAbilityNo:
-		out.Stays = append(out.Stays, limitPlanLine{"reset_unknown", place + " does not say when a limit resets. With no step ready it is asked to go on again, and then holds for a person."})
+		out.Stays = append(out.Stays, limitPlanLine{"reset_unknown", place + " does not say when a limit resets. With no step ready it is asked to go on again. Then it tries again later if a step is only at a limit itself, and otherwise holds for a person."})
 	default:
-		out.Stays = append(out.Stays, limitPlanLine{"reset_unknown", "A limit that comes with no reset time, when no step is ready: it is asked to go on again, and then holds for a person."})
+		out.Stays = append(out.Stays, limitPlanLine{"reset_unknown", "A limit that comes with no reset time, when no step is ready: it is asked to go on again. Then it tries again later if a step is only at a limit itself, and otherwise holds for a person."})
 	}
 	if x.cur.BB != nil {
-		out.Stays = append(out.Stays, limitPlanLine{"provider_retry", "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry."})
+		out.Stays = append(out.Stays, limitPlanLine{"provider_retry", "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry. A retry BB queued for later, with nothing else queued, is cancelled just before the move."})
 	}
 	if x.next.Router {
 		out.Stays = append(out.Stays, limitPlanLine{"subscription_switching", limitsSwitchingText})

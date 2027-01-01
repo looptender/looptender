@@ -119,6 +119,9 @@ func moveConfig(cfg *config.Config, to, registryDir string) (configMoveOut, erro
 	record.addFolders(&writable)
 	writable.commons = nil
 	out.Changed = changed
+	if err := record.linkedElsewhere(cfg.Path()); err != nil {
+		return out, err
+	}
 	if p := writable.problem("the new folder", dir); p != "" {
 		return out, errors.New(p + ", so nothing would change; choose a folder the agent does not write")
 	}
@@ -158,9 +161,14 @@ func moveConfig(cfg *config.Config, to, registryDir string) (configMoveOut, erro
 		undo()
 		return out, err
 	}
+	if err := record.noteMove(cfg.Path(), out.Config); err != nil {
+		undo()
+		return out, err
+	}
 	rebased, err := rebaseMovedConfig(registryDir, cfg.Path(), out.Config)
 	if errors.Is(err, lock.ErrHeld) {
 		undo()
+		_ = record.noteMove(cfg.Path(), "")
 		return out, errors.New("the loop registry is in use; try again in a moment")
 	}
 	if err != nil {
