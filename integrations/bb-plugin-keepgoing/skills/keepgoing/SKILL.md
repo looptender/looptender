@@ -59,6 +59,8 @@ When a wake carries a line starting `[looptender:away`, the person has recorded 
   - deploy-on-merge: the coordinator may also merge a change that the project itself deploys on merge, where the project's rules let it merge; a deploy that needs the person's sign-in or a consent page waits.
   - publish-seen-drafts: the coordinator may also publish a draft that a decision record names as already seen by the person, unchanged since; anything new in the person's name waits.
 
+When a person writes to you, and after your conversation was summarized or resumed, do not rely on what you remember: run `looptender away line -c <the loop's looptender.yaml>`, with `--from person` when a person wrote (from v0.7.0; on an older build, `looptender away status --json`). It reads the state at that moment. `state=none` means no away state covers this loop, and `state=unknown` means it could not be read, so take no decision on the person's behalf. A message does not mean they are back: answer them as present for that message, ask once in this absence whether they are back, and run `looptender back` only on their word.
+
 Holds after a refusal, policy block or restriction, and every person-only step, still wait for the person. While away, keep `await-user` for the case where nothing on your task list can move without the person. To queue a question, write it to a plain text file (one question, at most 8 KiB, with what you will do meanwhile) and run `looptender away ask --question-file FILE -c <the loop's looptender.yaml>`; it holds nothing, and the answer may come as a person's reply with a later wake. Never describe a refusal, a policy block or an account restriction in a note, not even in paraphrase: an urgent question (`looptender away ask --urgent`) may send its text to the person's phone, and Looptender does not read it to check. Add `--urgent` only as a coordinator, and only for something that needs the person before their return and that they can act on; it sends the phone one fixed line with no text, at most once an hour and four times an absence per loop. If it is refused, keep the question in your own notes. Record a decision with `looptender cortex decision add --away <the id in the line>` from the loop's own project memory, with the reason in the text. At Routine or Extended you may defer an obligation that is due to the person until the end time with `looptender cortex obligation defer`. The line rides only Looptender's own wakes, never a lane's message or a person's turn, and the absence can end between wakes: before you act on its level, run `looptender away status --json` and go ahead only if `active` is true and `away.id` is the same id. When a later wake has no such line, the person is back or the time has passed: ask as usual. A decision recorded with `--away` after the absence ended is still recorded, and the command prints a line saying when it ended and that the person is back. Never start, raise or extend away mode; `looptender away lower` and `looptender back` are open to you.
 
 When you are in a supervised thread (including an Antigravity coordinator thread) and the next step is already authorized and non-destructive, proceed with that concrete action instead of ending a turn with confirmation questions like "Want me to..." or "Should I...". Reserve questions for genuine human gates via `looptender await-user` without relaxing holds, approvals, or permission boundaries.
@@ -125,6 +127,12 @@ an automatic supervisor creation rule. Do not infer completion from idle/error,
 archive, a superseded lane or repeated receipts. Preserve unfinished obligations,
 person gates, runtime holds, spend bounds and exclusive resources. A newer owner
 instruction can supersede an old coordinator park, but cannot clear a hold.
+
+Stay within the loop's limit on open work. At or above its open pull request
+limit, use free slots for authorized review, fixes and integration of existing
+work. State an explicit reason and your existing authority before starting
+another branch. If the count is unknown, inspect open pull requests before
+expanding work.
 
 Each lane brief names one shared build cache per language (for Go,
 `GOCACHE=~/.bb/thread-storage/_shared-gocache`) and the fallback to the lane's

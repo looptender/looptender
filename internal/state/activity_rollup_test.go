@@ -26,6 +26,7 @@ func TestActivityRollupClassifyAndRoundTrip(t *testing.T) {
 		{At: base.Add(6 * time.Minute), Action: "handoff", Cause: "limit_wait", Outcome: "succeeded"},
 		{At: base.Add(7 * time.Minute), Action: "wake", Cause: "idle", Outcome: "failed", ContextBytes: 256},
 		{At: base.Add(8 * time.Minute), Action: "wake", Cause: "idle", Outcome: "dry_run", DryRun: true, ContextBytes: 999},
+		{At: base.Add(9 * time.Minute), Action: "wake", Cause: "start_refused", Outcome: "succeeded", ControlEnabled: true, ObservedIdle: true},
 		{At: base.Add(24 * time.Hour), Action: "switch_back", Cause: "idle", Outcome: "succeeded"},
 	}
 	for _, c := range checks {
@@ -46,7 +47,7 @@ func TestActivityRollupClassifyAndRoundTrip(t *testing.T) {
 			Day:               "2026-11-10",
 			Sends:             map[string]int{"wake": 1, "turn_retry": 1, "handoff": 1},
 			WithheldWakes:     map[string]int{"idle": 1, "child_busy": 1},
-			ChecksSentNothing: map[string]int{"idle": 1, "child_busy": 1, "paused": 1, "nudge_held": 1},
+			ChecksSentNothing: map[string]int{"idle": 1, "child_busy": 1, "paused": 1, "nudge_held": 1, "start_refused": 1},
 			ContextBlocks:     2,
 			ContextBytes:      768,
 		},

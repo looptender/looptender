@@ -105,6 +105,8 @@ func validate(e env, cfg *config.Config, path string, takeOver ...bool) int {
 	}
 	if limits := l.Limits.Configured(); len(limits) > 0 {
 		fmt.Fprintf(e.stdout, "bounds: %s\n", strings.Join(limits, ", "))
+	} else if l.SendsNothing() {
+		fmt.Fprintf(e.stdout, "bounds: %s\n", config.ObservedBoundsNote)
 	} else {
 		e.errf("warning: %s", config.UnboundedWarning)
 	}
@@ -1133,11 +1135,23 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		fmt.Fprintf(w, "goal: unavailable (%s)\n", out.GoalError)
 	}
 	if !out.stateUnreadable {
-		printPromptSend(w, out.PromptSend)
+		if out.PromptSend.Last == nil && out.PrimaryAgent.Observed && !out.PrimaryAgent.Wakes {
+			fmt.Fprintln(w, "last automatic prompt: none; an observed session is sent nothing")
+		} else {
+			printPromptSend(w, out.PromptSend)
+		}
 	}
 	printReplies(w, out.Replies)
 	printClaims(w, out.Claims)
 	printWakePolicy(w, out.WakePolicy)
+	if policy := cfg.Loop.PRBacklog; policy != nil && st.PRBacklog.Valid(policy.Policy(), now) {
+		c := st.PRBacklog
+		if c.CountOnly != nil {
+			fmt.Fprintf(w, "PR backlog at %s: %d open, details unavailable (%s)\n", when(c.AttemptedAt), *c.CountOnly, c.Failure)
+		} else if c.Failure != "" {
+			fmt.Fprintf(w, "PR backlog at %s: count unknown (%s)\n", when(c.AttemptedAt), c.Failure)
+		}
+	}
 	if n := out.NewThreads; !out.stateUnreadable && (n.Created > 0 || n.Pending || n.ByPersonMove > 0 || n.PersonBad) {
 		fmt.Fprintf(w, "new threads: keepgoing has used %d of at most %d BB thread creation(s) for handoffs", n.Created, n.Max)
 		if n.PersonBad {
@@ -1461,6 +1475,8 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if out.WorkBounds.Unbounded {
 		fmt.Fprintf(w, "bounds:    warning: %s\n", out.WorkBounds.Warning)
+	} else if len(out.WorkBounds.Limits) == 0 {
+		fmt.Fprintf(w, "bounds:    %s\n", config.ObservedBoundsNote)
 	} else {
 		fmt.Fprintf(w, "bounds:    %s\n", strings.Join(out.WorkBounds.Limits, ", "))
 	}
@@ -1976,7 +1992,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	sort.Strings(out.TakeoverBriefs.Capped)
 	out.WorkBounds = workBoundsStatus{Limits: l.Limits.Configured()}
 	out.TickBudget = tickBudgetStatus{Timeout: l.TickTimeout.Duration.String(), Grown: l.TickTimeoutGrown(), Warning: l.TickTimeoutWarning()}
-	if len(out.WorkBounds.Limits) == 0 {
+	if l.Unbounded() {
 		out.WorkBounds.Unbounded, out.WorkBounds.Warning = true, config.UnboundedWarning
 	}
 	out.PrimaryAgent = refOf(l.Agent)

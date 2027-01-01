@@ -2429,7 +2429,11 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			usageCarried = false
 		}
 		if d.LaneSlotsWake {
-			text = prompt.LaneSlotsOnly(t.decisionInput.Obs.ActiveChildren, t.decisionInput.LaneSlots.Slots, t.recordedReadyAssignments())
+			var backlogStatus string
+			if loop.PRBacklog != nil {
+				backlogStatus = t.st.PRBacklog.Status(loop.PRBacklog.Policy(), t.now)
+			}
+			text = prompt.LaneSlotsOnly(t.decisionInput.Obs.ActiveChildren, t.decisionInput.LaneSlots.Slots, t.recordedReadyAssignments(), backlogStatus)
 			usageCarried, laneIDs = false, nil
 		}
 		t.planMessages(d)
@@ -2680,7 +2684,7 @@ func (t *tick) startRefused(reason string) error {
 		return err
 	}
 	t.res.Recovery = ""
-	t.res.Reason = "nothing was sent: " + reason
+	t.res.Reason = adapter.ErrNotStarted{Reason: reason}.Error()
 	if t.st.StartRefused != nil && t.st.StartRefused.Reason == reason {
 		return nil
 	}

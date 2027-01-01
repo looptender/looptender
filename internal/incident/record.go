@@ -586,7 +586,7 @@ func Cause(reason string) string {
 		return "stall_limit_held"
 	}
 	for _, c := range []struct{ prefix, code string }{
-		{"loop deadline reached;", "deadline"}, {"loop send limit reached;", "send_limit"},
+		{"nothing was sent: ", StartRefusedCause}, {"loop deadline reached;", "deadline"}, {"loop send limit reached;", "send_limit"},
 		{"no Git progress within ", "git_limit"}, {"no progress after ", "stall_limit"},
 		{"no progress for ", "stall"}, {"children waiting on a person ", "child_input"},
 		{decide.PersonInSessionReason, PersonInSessionCause}, {decide.PersonClaimUnreadableReason, PersonClaimUnreadableCause},
@@ -600,6 +600,7 @@ func Cause(reason string) string {
 	return "other"
 }
 
+const StartRefusedCause = "start_refused"
 const IdleHoldCause = "idle_unchanged_hold"
 const QueueDeferredCause = "nudge_queued_input"
 const QueueStallCause = "stall_limit_queued_input"
@@ -625,7 +626,7 @@ func DecisionCause(d decide.Decision) string {
 }
 
 func cleanCause(value string) string {
-	return oneOf(value, "unavailable", "disabled", "paused", "awaiting_user", "completed", "retrying", "retry_unverified", "retry_silent", "handoff_deferred", "network_down", "deadline", "send_limit", "git_limit", "stall_limit", "stall_limit_held", "nudge_held", "hung_wait", "stall", "idle", "active", "child_input", "child_busy", "child_error", "child_unverified", "input", "stop", "limit_wait", "limit_no_fallback", "limit_failover_disabled", "limit_refusal_unrecovered", "restricted", "refused_continue", "refused_wait", "refusal_ask", "decline_acknowledged", "limit_reset_unknown", "idle_unchanged", IdleHoldCause, QueueDeferredCause, QueueStallCause, PersonInSessionCause, PersonClaimUnreadableCause, PersonClaimUnsafeCause, PersonClaimNotInForceCause,
+	return oneOf(value, "unavailable", "disabled", "paused", "awaiting_user", "completed", "retrying", "retry_unverified", "retry_silent", "handoff_deferred", "network_down", "deadline", "send_limit", "git_limit", "stall_limit", "stall_limit_held", "nudge_held", "hung_wait", "stall", "idle", "active", "child_input", "child_busy", "child_error", "child_unverified", "input", "stop", StartRefusedCause, "limit_wait", "limit_no_fallback", "limit_failover_disabled", "limit_refusal_unrecovered", "restricted", "refused_continue", "refused_wait", "refusal_ask", "decline_acknowledged", "limit_reset_unknown", "idle_unchanged", IdleHoldCause, QueueDeferredCause, QueueStallCause, PersonInSessionCause, PersonClaimUnreadableCause, PersonClaimUnsafeCause, PersonClaimNotInForceCause,
 		TimingStepUp, TimingStepDown, TimingReturn, TimingRepair,
 		"near_reset_unused", "projected_over_down_at", "projected_into_reserve", "reset_passed", "runs_out_since_step_up", "into_reserve_since_step_up", "left_configuration", "unsettled_step", "route_left_configuration", "other")
 }

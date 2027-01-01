@@ -85,6 +85,9 @@ type initOptions struct {
 	laneProgress                                         bool
 	laneExtensions                                       int
 	laneSlots                                            int
+	prBacklogRepo                                        string
+	prBacklogMaxOpen                                     int
+	prBacklog                                            *initPRBacklog
 	idleSpacing                                          initIdleSpacing
 
 	role            string
@@ -198,6 +201,8 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.networkURL, "network-url", "", "the connectivity check asks this http or https address before a wake, instead of the default (loop.network.url); for a machine or network that cannot reach the default, name an address it can reach that answers a GET itself")
 	fs.BoolVar(&o.noNetworkCheck, "no-network-check", false, "turn the connectivity check off in the new configuration (loop.network.check: off): wakes are then attempted whatever the network is doing")
 	fs.IntVar(&o.laneSlots, "lane-slots", 0, fmt.Sprintf("opt in: how many lanes this coordinator is expected to keep busy, %d to %d (progress.lane_slots); an idle coordinator is told once per change in its working lanes that slots are free, and an ordinary wake says so when no lane has been working for 30 minutes. Neither grants anything. With --succeeds, the continued loop's number is carried unless this is given", decide.MinLaneSlots, decide.MaxLaneSlots))
+	fs.StringVar(&o.prBacklogRepo, "pr-backlog-repo", "", "opt in, with --pr-backlog-max-open: the github.com repository, as OWNER/NAME, whose open pull requests this loop limits (pr_backlog.repo). GitHub is read only at an ordinary wake, with the existing gh login")
+	fs.IntVar(&o.prBacklogMaxOpen, "pr-backlog-max-open", 0, "opt in, with --pr-backlog-repo: at this many open pull requests, drafts included, an ordinary wake asks the agent to finish existing work before starting more (pr_backlog.max_open). It blocks nothing and grants nothing. With --succeeds, the continued loop's setting is carried unless both are given")
 	fs.BoolVar(&o.laneProgress, "lane-progress", false, "opt in: also count a lane starting or finishing a turn as progress for --no-progress-timeout, a bounded number of times without Git progress (progress.lanes; for a coordinator whose lanes do the work; with --succeeds, the continued loop's setting is carried)")
 	fs.BoolVar(&o.allowShare, "allow-second-loop", false, "set up this loop even though another enabled loop supervises the same session")
 	fs.BoolVar(&o.confirmSecondAccount, "confirm-second-account", false, "confirm configuring more than one subscription account of the same provider (may conflict with provider terms)")
@@ -273,6 +278,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: %v", err)
 		return exitUsage
 	}
+	if err := initPRBacklogAdmission(o, visited); err != nil {
+		e.errf("init: %v; nothing was written", err)
+		return exitUsage
+	}
 	if err := initRoleAdmission(o, visited); err != nil {
 		e.errf("init: %v; nothing was written", err)
 		return exitUsage
@@ -345,6 +354,9 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	if err != nil {
 		e.errf("init: %v", err)
 		return exitUsage
+	}
+	if warning := initPRBacklogWarning(o); warning != "" {
+		e.errf("init: warning: %s", warning)
 	}
 	if problem := initProgramProblem(cfg, o.project, args); problem != "" {
 		e.errf("init refused, no setup written: %s", problem)
@@ -478,6 +490,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	if o.laneSlots > 0 {
 		fmt.Fprintf(e.stdout, "Lane slots: %d; an idle coordinator with fewer lanes working is told once per change in its working lanes, and in an ordinary wake when none has been working for 30 minutes\n", o.laneSlots)
 	}
+	printInitPRBacklog(e.stdout, o.prBacklog)
 	if o.laneProgress {
 		fmt.Fprintf(e.stdout, "Lane progress: on; a lane starting or finishing a turn extends the no-progress timeout, at most %d time(s) without Git progress\n", config.Progress{Lanes: true, LaneExtensions: o.laneExtensions}.LaneExtensionsAllowed())
 	}
@@ -646,7 +659,14 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 		}
 	}
 	fmt.Fprintf(e.stdout, "Detected CLIs: %s\n", strings.Join(installed, ", "))
+	_, missing := lookPath(config.SessionpipeAdapter)
+	if missing == nil && !visited["agent"] {
+		fmt.Fprintln(e.stdout, "sessionpipe is installed too: to watch a session you already have open, run init --agent sessionpipe instead.")
+	}
 	if len(installed) == 0 {
+		if missing == nil {
+			return errors.New("no agent CLI that looptender can start was found on PATH; to watch a session sessionpipe reports, run init --agent sessionpipe")
+		}
 		return errors.New("no supported CLI found on PATH (codex, claude, bb, Grok Build (formerly Cursor) CLI agent, or Antigravity CLI agy)")
 	}
 	if o.short {
@@ -872,6 +892,9 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 		}
 		*q.value = v
 	}
+	if err := askInitPRBacklog(e, o, p, visited); err != nil {
+		return err
+	}
 	if err := str("directory", "New private setup directory (blank uses user configuration directory)", &o.directory, ""); err != nil {
 		return err
 	}
@@ -910,6 +933,9 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	}
 	if o.laneSlots != 0 && (o.laneSlots < decide.MinLaneSlots || o.laneSlots > decide.MaxLaneSlots) {
 		return fail(fmt.Errorf("--lane-slots must be from %d to %d", decide.MinLaneSlots, decide.MaxLaneSlots))
+	}
+	if o.prBacklog, err = planInitPRBacklog(*o); err != nil {
+		return fail(err)
 	}
 	if lanes, extensions, ok := predecessorLaneProgress(o.succeeds); ok && lanes {
 		o.laneProgress, o.laneExtensions = true, extensions
@@ -1103,6 +1129,9 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 		"errors":   map[string]any{"max_reprompts": o.reprompts, "backoff": o.backoff.String(), "failover_on": []string{}}, "daemon": config.Daemon{Interval: config.Duration{Duration: o.interval}}}
 	if primary.Account != "" {
 		loop["account"] = primary.Account
+	}
+	if o.prBacklog != nil {
+		loop["pr_backlog"] = o.prBacklog.policy
 	}
 	if network != nil {
 		loop["network"] = network

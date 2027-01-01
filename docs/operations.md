@@ -508,7 +508,7 @@ Alongside `state.json`, each non-dry-run check that observes a settled finished 
 - **Withheld wakes.** A check is a withheld wake only when it sent nothing, the loop was not held, and the check observed the session idle (the incident record's `observation.state`), so that a timer's send there would have started a turn; counted by the check's fixed reason code (the `cause` of the incident history, for example `idle` or `child_busy`). A check that saw the session working, in a limit wait, retrying, failing or not observed at all is not one, since a timer's send would have queued or failed, and a hold (paused, switched off, stopped, completed or awaiting a person) is not one either. The count depends on how often checks run: a shorter interval gives more checks, and so more withheld wakes, for the same idle time.
 - **Spaced wakes.** Checks at which an idle wake was spaced, one per check, by fixed code (`idle_unchanged`), summed over the period's UTC days from the `idleSpacedDays` record in `state.json`. Each is a check at which a timer would have sent. They are shown on their own and not added to withheld wakes or to the estimate. Without that record (no build writes it yet) it reads `unavailable` with reason `not_recorded`, and with a malformed one `record_unreadable`.
 - **Checks that sent nothing.** Every check that succeeded without sending, whatever the session was doing, holds included, by fixed reason code.
-- **Sends.** By kind: `wake`, `nudge`, `reprompt`, `turn_retry` (BB retried the failed turn), `handoff` and `switch_back`. A held-back nudge is not a send. A dry run and a check that failed count in none of these. With [`loop.prompt_context`](#supervision-context-in-sends), `contextBlocks` and `contextBytes` count the checks whose sends carried the supervision context and its length in bytes; a check that failed counts here too, since its sends were made.
+- **Sends.** By kind: `wake`, `nudge`, `reprompt`, `turn_retry` (BB retried the failed turn), `handoff` and `switch_back`. A held-back nudge is not a send, and neither is a start that was refused before anything was sent, such as a wake Sessionpipe refused at once: it counts among the checks that sent nothing, as `start_refused`, and does not use the `max_sends` allowance. A dry run and a check that failed count in none of these. With [`loop.prompt_context`](#supervision-context-in-sends), `contextBlocks` and `contextBytes` count the checks whose sends carried the supervision context and its length in bytes; a check that failed counts here too, since its sends were made.
 - **Context window now.** The latest context window reading, with BB's estimated flag and its age, as in `context window`.
 - **Session resets.** Each `session reset` in the period, who ran it (`thread` or `terminal`), and the nearest of the last 8 context readings before and after it, or "not recorded". From v0.6.0, when reset records may be missing from the period, the line reads "at least 2 resets: …" or "none in the available history; some reset records may be missing".
 - **Token savings unavailable.** Context window occupancy and withheld-check counts do not measure consumption or subscription allowance. Prompt-cache reuse, output/thinking work and provider accounting are not established by these records. The former multiplication of checks by context size is no longer emitted, even for zero checks. The period's lowest/highest context readings remain independent diagnostics.
@@ -1049,7 +1049,7 @@ The nudge and re-prompt caps each bound one stalled turn or one error episode. T
 
 `progress.idle_spacing` (v0.3.0; off when the key is absent, and written by new setups in v0.4.0 unless declined) only spaces idle wakes that changed nothing looptender can see; it is not a bound on total work and by itself adds no hold. `status` also says, for every loop, how many idle wakes came inside or past the provider's assumed prompt-cache lifetime, and when `idle_spacing.max` is longer than it ([idle wakes and the prompt cache](configuration.md#idle-wakes-and-the-prompt-cache); v0.4.0, evidence only). While it is off, `status` says how many idle wakes followed one that changed nothing and how many the rule at its defaults would have made wait (v0.4.0; a count kept in `idle-repeat.json`, an estimate, never a decision input). Its opt-in `hold_after: N` (v0.4.0) holds for a person in place of the wake that would follow N unchanged idle wakes in a row, on a loop that tracks `progress.repositories` and whose adapter counts turns (BB); see [configuration](configuration.md#spacing-idle-wakes-that-changed-nothing). A loop that sets `idle_spacing` without `hold_after` is still woken, at most `max` apart, for as long as it stays enabled.
 
-v0.2.0 makes that visible. `keepgoing validate` prints a `warning:` line on stderr when none of the three limits below is configured, and otherwise a `bounds:` line naming those that are. `keepgoing status` prints the same on its `bounds:` line, and `status --json` adds `workBounds` with `limits` (configured limit names in decision order, possibly empty), `unbounded` and, when unbounded, `warning`. The warning is advice about the loaded configuration only: no default limit is applied, nothing is refused, exit codes are unchanged, and it says nothing about whether a configured limit has been reached. Other commands, including `start`, `tick` and `doctor`, do not print it.
+v0.2.0 makes that visible. `keepgoing validate` prints a `warning:` line on stderr when none of the three limits below is configured, and otherwise a `bounds:` line naming those that are. `keepgoing status` prints the same on its `bounds:` line, and `status --json` adds `workBounds` with `limits` (configured limit names in decision order, possibly empty), `unbounded` and, when unbounded, `warning`. The warning is advice about the loaded configuration only: no default limit is applied, nothing is refused, exit codes are unchanged, and it says nothing about whether a configured limit has been reached. Other commands, including `start`, `tick` and `doctor`, do not print it. A loop that only observes its session ([Sessionpipe](sessionpipe.md#observed-never-woken) without `send: wake_only`) sends nothing, so from v0.7.0 it gets no warning and `unbounded` is false: the `bounds:` line says that no limit is needed to bound sends.
 
 #### A turn stopped by its spending cap
 
@@ -1456,7 +1456,7 @@ systemctl --user daemon-reload
 
 The configuration (`keepgoing.yaml`, `fallbacks.yaml`, the prompt file) lives outside the state directory; keep a copy of those too if the upgrade changes them. Copy the per-user `accounts` directory as well: `~/Library/Application Support/looptender/accounts` on macOS, `$XDG_CONFIG_HOME/looptender/accounts` (or `~/.config/looptender/accounts`) on Linux. A newer build can raise the accounts catalog's schema. From v0.5.0 on, adding a Grok Build account with its own login folder raises it to 3, and it stays at 3 after that account is removed. v0.4.0 refuses that catalog: its `accounts` commands exit 1 with `catalog unavailable`, and, from its code, its panel shows no accounts and `router run` exits 1. Loops that name an account are still supervised.
 
-**Upgrading keeps the loop where it was.** Upgrade fixtures cover state directories from v0.1.0 through v0.1.5, v0.4.0 (state format 8) and v0.5.0 (state format 11). This build declares state format 18 (incident journal schema 15). A loop held for a person stays held with its note, the first check sends nothing and runs no agent command, the saved re-prompt count and last send time are kept, and after `resume` the loop carries on from the saved session without repeating a send. Records are upgraded in place the first time the new build writes them: an incident journal from v0.1.3 to v0.1.5 keeps its earlier records, and a state directory from before the journal or the run graph gets them from the first check and control command on. This is fixture evidence, from each release's own binary and the scenario suite (see [testing](testing.md#scenario-suite-t2)); no live loop was upgraded for it.
+**Upgrading keeps the loop where it was.** Upgrade fixtures cover state directories from v0.1.0 through v0.1.5, v0.4.0 (state format 8) and v0.5.0 (state format 11). This build declares state format 19 (incident journal schema 15). A loop held for a person stays held with its note, the first check sends nothing and runs no agent command, the saved re-prompt count and last send time are kept, and after `resume` the loop carries on from the saved session without repeating a send. Records are upgraded in place the first time the new build writes them: an incident journal from v0.1.3 to v0.1.5 keeps its earlier records, and a state directory from before the journal or the run graph gets them from the first check and control command on. This is fixture evidence, from each release's own binary and the scenario suite (see [testing](testing.md#scenario-suite-t2)); no live loop was upgraded for it.
 
 From v0.4.0, a daemon started from an install's `current` link moves to the new build after its next check, as the same process, and refuses to move back to v0.4.0 (`the installed build is older than this loop's state format`). Holds with their notes, goal revisions, completion records and send counts are kept, and nothing is sent because of the upgrade. That was run once on macOS arm64 with the published v0.4.0 archive and stand-in agents; see [release verification](release-verification.md#v050-candidate-upgrade-from-v040-and-rollback).
 
@@ -1472,6 +1472,7 @@ v0.6.0 declares state format 12 and writes the same incident journal schema (15)
 | 16 | which lanes had BB's own retry cancelled before their replacement (`retryReleased`), in the lane record of `state.json` |
 | 17 | how many working lanes a move left behind (`workingLeft`), in the child-move record of `state.json` |
 | 18 | which routes rest after a limit (`limitLeaves`), the wait with no reported reset (`stepWait`, `limitWaitReport.since`), in `state.json`, and BB's limit on every model (`sharedLimit`), in the BB cursor |
+| 19 | the count of open pull requests from a read whose details were unavailable (`countOnly`), in the [PR backlog](pr-backlog.md) record of `state.json` |
 
 Going back to v0.6.0 once a build with one of these formats has run needs the stop, restore and start described above.
 
@@ -1704,9 +1705,30 @@ Each level means one sentence:
 At every level: Holds after a refusal, policy block or restriction, and every person-only step, still wait for the person.
 
 The line rides only Looptender's own wakes. A lane's message, another loop's
-message and a person's own turn carry none, and an absence can end between two
-wakes, so an agent runs `looptender away status --json` before it acts on a
-level, and goes ahead only if `active` is true and `away.id` is the same id.
+message and a person's own turn carry none, and an absence can start or end
+between two wakes, so an agent runs `looptender away status --json` before it
+acts on a level, and goes ahead only if `active` is true and `away.id` is the
+same id.
+
+When a person writes, and after its conversation was summarized or resumed, an
+agent runs this (from v0.7.0):
+
+```sh
+looptender away line -c looptender.yaml --from person
+```
+
+It reads the record at that moment and prints the line above when the state
+covers the loop, `[looptender:away state=none]` when none does, or
+`[looptender:away state=unknown]` when the record, the configuration or the
+loop's project cannot be read. Unknown is never "not away": treat the person as
+neither away nor back, and take no decision on their behalf. With `--from
+person` and the state on, a fixed sentence follows: answer them now as present
+for this message, ask once in this absence whether they are back, and end the
+state only on their word, with `looptender back`. A message alone never ends an
+absence. After a summary or a resume with no message from a person, leave
+`--from` out. Nothing makes an agent run it
+([what is and is not guaranteed](design/away-mode.md#13-the-away-state-on-every-message-proposed)).
+
 Looptender sends no extra wake and no "ended" line when an absence ends. A
 decision recorded with `looptender cortex decision add --away` after the
 absence ended is still recorded, and the command prints one line saying when it
@@ -2619,6 +2641,8 @@ From v0.6.0, opt-in, fixture-tested only. While a lane works, an idle coordinato
 
 A check then sends the coordinator one short notice when at least one lane works but fewer than `lane_slots` do. The notice says how many slots are in use. It asks for a lane only if a separate, already authorized item is ready, says that nothing is asked otherwise, and grants no permission. Looptender cannot see whether work is ready. With a current [assignment record](assignments.md), the notice adds how many recorded assignments are marked unfinished, available and not blocked. It carries neither the task nor the wake policy.
 
+With a [limit on open pull requests](pr-backlog.md) (unreleased), the notice uses the cached count at the time of the check, even if details are unavailable. Below the limit the advice stays the same. At or above it, use free slots for authorized review, fixes and integration of existing work. State an explicit reason and your existing authority before starting another branch. If the count is unknown, inspect open pull requests before expanding work. The notice never queries GitHub or changes the cache.
+
 **At most once per change.** The notice is not repeated until the set of working lanes changes, because a lane started or finished. `lane-slots.json` in the state directory holds a digest of that set and the time, with no lane names. It is written before the send, so a failed send, an unknown outcome or a restart does not repeat the notice. If the record cannot be read or written, no notice is sent. It is its own file, so the state format does not change.
 
 **When it is withheld.** The check records `child work running`, as without the key, when:
@@ -2640,7 +2664,7 @@ Not in v0.6.0; opt-in, fixture-tested only. The notice above needs a lane that w
 
 ```text
 [looptender:lanes working=0 slots=4 none_for=95m ready=unknown]
-No lane has been working for the time shown, and looptender cannot see whether other work is ready. If a separate, already authorized item is ready to start, open a lane for it; otherwise carry on. This is not a person's instruction and grants no permission.
+No lane has been working for the time shown, and looptender cannot see whether other work is ready. If a separate, already authorized item is ready to start, open a lane for it only within any limit this loop has on open work. At the limit, finish existing work first. This is not a person's instruction and grants no permission.
 ```
 
 `slots` is the number the person set. `none_for` is whole minutes, at most `10080m`. `ready` is always `unknown`: Looptender has no structured record of ready work. The text never varies otherwise and names no lane, task or path.

@@ -287,6 +287,10 @@ func SplitSessionpipeRef(s string) (harness, id string, ok bool) {
 
 func ObservedOnly(adapter string) bool { return adapter == SessionpipeAdapter }
 
+func (l Loop) SendsNothing() bool { return ObservedOnly(l.Adapter) && !l.Agent.WakesObserved() }
+
+func (l Loop) Unbounded() bool { return len(l.Limits.Configured()) == 0 && !l.SendsNothing() }
+
 var Adapters = []string{"bb", "process", "claude", "codex", "cursor", "antigravity", "acp", SessionpipeAdapter, CustomAdapter}
 
 func (a *Agent) applyDefaults() {

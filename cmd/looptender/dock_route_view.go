@@ -107,6 +107,7 @@ var dockReasons = map[string]string{
 	"stall_limit_held":          "no progress after nudges held back because the turn looked hung",
 	"nudge_held":                "a nudge held back because the turn looked hung",
 	"hung_wait":                 "the turn looked hung; nudges are held back",
+	incident.StartRefusedCause:  "the start was refused, so nothing was sent",
 	"restricted":                "the provider denied permission for this request or account",
 	"refused_continue":          "the model or provider declined the turn; a continue was sent in the same session",
 	"refused_wait":              "the model or provider declined the turn; waiting before a continue",
@@ -138,7 +139,7 @@ func dockReason(cause string) string {
 
 func dockDecisionPhrase(action, outcome string, dryRun bool, cause string) string {
 	verb := dockAction(&state.Check{Action: action, Outcome: outcome, DryRun: dryRun})
-	if action == "none" && outcome == "succeeded" && !dryRun {
+	if (action == "none" || cause == incident.StartRefusedCause) && outcome == "succeeded" && !dryRun {
 		verb = "Sent nothing"
 	}
 	if reason := dockReason(cause); reason != "" {
@@ -520,6 +521,7 @@ func dockWordIncident(ev *dockEvent, r incident.Record, names dockRouteNames) {
 			ev.Tone = "hold"
 		case timelineLimitWait(r.Cause):
 			ev.Tone = "problem"
+		case r.Cause == incident.StartRefusedCause:
 		case r.Action == "wake" || r.Action == "nudge" || r.Action == "reprompt":
 			ev.Detail = "Delivery is not confirmed."
 		}

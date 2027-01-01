@@ -2466,7 +2466,7 @@ with source `resume`, `UserPromptSubmit`, then, once it answers, `Stop` and
 | --- | --- |
 | One `tick`, the session idle | The check wakes it; the stand-in runs one turn |
 | A `tick` while the stand-in answers | The check reads working and sends nothing |
-| The stand-in answers and its session ends | The next `tick` holds the loop for a person, "target gone", and sends nothing |
+| The stand-in answers and its session ends | The next `tick` holds the loop for a person, "target gone: the observed session ended", and sends nothing |
 | A person's `resume`, the session not started again | The next `tick` holds the loop again; the stand-in has still run one turn |
 
 So a session whose woken turn ends the session takes one wake. The hook
@@ -2681,6 +2681,7 @@ intermediate; this is not power-loss/filesystem hardware testing.
 - **Accounts catalog.** v0.6.0's `accounts list` exits 0 and leaves the file unchanged with a marked default login (schema 4) and with a metered account (schema 5). With the copy back it exits 0.
 - **Skipped stall nudges.** v0.6.0's check keeps `queueDeferrals` and `lastQueueDeferral`. With the copy back, `status` and a check exit 0.
 - **A BB thread's request.** This build writes a version 2 completion or hold request. v0.6.0 reads version 1 only: its check refuses and removes the file, neither completes nor holds the loop, and wakes it. v0.5.0 does not read the file and leaves it.
+- **Count of open pull requests.** This build saves a count whose details were unavailable (`countOnly`, state format 19). v0.6.0's `status` exits 0. Its next ordinary wake does not use the count: it asks a stand-in `gh` again and writes the record back as version 1 without it, which this build then reads.
 
 The first three parts fail with v0.5.0, which refuses or drops this state ([what it does](release-verification.md#v050-to-main-upgrade-and-rollback)). When a later build raises one of these formats, the part fails: pin what v0.6.0 then does, and say in the release notes what going back needs.
 

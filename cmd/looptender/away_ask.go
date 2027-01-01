@@ -240,6 +240,37 @@ func awayDecisionProblem(id, memory, loop string) string {
 	return "away_out_of_scope"
 }
 
+func awayUnnamedOn(memory, loop string, now time.Time) (id string, unknown bool) {
+	dir, err := awayDir()
+	if err != nil {
+		return "", true
+	}
+	r, err := away.Load(dir)
+	if err != nil {
+		return "", true
+	}
+	if r == nil || !r.Standing(now) {
+		return "", false
+	}
+	switch awayDecisionProblem(r.ID, memory, loop) {
+	case "":
+		return r.ID, false
+	case "away_unchecked":
+		return "", true
+	}
+	return "", false
+}
+
+func awayUnnamedText(id string, unknown bool) string {
+	if unknown {
+		return "The away state could not be read or checked, so whether an absence covers this decision is unknown; it was recorded without an away id."
+	}
+	if id == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s is on for this loop, and this decision was recorded without its id. If the person decided it, that is right. If you decided it for them, pass --away %s next time; the summary lists this one without the id.", id, id)
+}
+
 func awayEndedOf(id string, now time.Time) (string, time.Time, bool) {
 	dir, err := awayDir()
 	if err != nil {
