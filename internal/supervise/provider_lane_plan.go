@@ -52,7 +52,7 @@ func (t tick) planProviderStep(f nativelane.File, l nativelane.Lane, target stri
 	if !ok || step.Lanes != config.LanesNewProvider || t.routeHold(step.Agent) != "" || !t.reg.Healthy(step.ID, t.now, t.fb.Probe.TTL.Duration) {
 		return hold, false
 	}
-	return f.PlanProviderMove(l, t.cfg, step.ID, config.ReadLaneBounds(t.loop.ModelPolicy), t.opts.Clock(), moved)
+	return f.PlanProviderMove(l, t.cfg, step.ID, config.ReadLaneBounds(t.loop.ModelPolicy), t.opts.Clock(), moved, t.opts.SavedHold)
 }
 
 func (t *tick) tryProviderMove(f nativelane.File, l nativelane.Lane, target string, obs decide.Observation, moved int, scopes laneScopes, start nativelane.ProviderStart) (handled, charged bool, err error) {
@@ -84,6 +84,6 @@ func (t *tick) tryProviderMove(f nativelane.File, l nativelane.Lane, target stri
 	if !ready {
 		return false, false, nil
 	}
-	charged, err = nativelane.MoveProvider(t.ctx, t.loop.StateDir, l, plan, t.opts.Clock, check, start)
+	charged, err = nativelane.MoveProvider(t.ctx, t.loop.StateDir, l, plan, t.opts.Clock, check, start, t.opts.SavedHold)
 	return true, charged, err
 }

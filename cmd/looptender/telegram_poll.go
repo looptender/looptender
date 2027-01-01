@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -654,10 +654,27 @@ func readTelegramStatusItem(ctx context.Context, cfg telegramPollConfig, entry r
 				item.CanPause = true
 			}
 		}
-		if !slices.Contains(st.Issues, "binding_unavailable") {
+		if !holdsOnly(st.Issues) {
 			item.NoResume = telegramNoResume(ctl, item.Archived)
 		}
 		item.CanResume = item.NoResume == ""
+	}
+	if ctx.Err() == nil && st.holdsAnyway() {
+		item.CanStop, item.CanPause = !st.stopOutside, !st.pauseOutside && !item.Archived
+		item.Stop, item.Paused = st.stopOutside, st.pauseOutside
+	}
+	if (st.stopOutside || st.pauseOutside) && item.NoResume == telegram.NoResumeNotHeld {
+		if st.why.other {
+			item.CanResume, item.NoResume = true, ""
+		} else {
+			item.NoResume = telegram.NoResumeNextCheck
+		}
+	}
+	if st.why.short != "" && !item.Archived {
+		item.ControlState = cmp.Or(item.ControlState, "held") + "." + st.why.in(false)
+	}
+	if st.unread.text != "" && !item.Archived {
+		item.ControlState, item.CanResume, item.NoResume = "held. "+st.unread.short, false, telegram.NoResumeSavedHold
 	}
 	return item
 }
@@ -678,16 +695,34 @@ func telegramNoResume(ctl control.File, archived bool) string {
 
 func formatTelegramHoldOutcome(action string, r clientHoldReport, code int) (toast, summary string) {
 	if r.ControlSave == "confirmed" {
+		if r.outside != "" && !r.TurnEnded && !r.TurnAsked {
+			toast := map[string]string{telegram.ActionPause: "Pause saved", telegram.ActionStop: "Stop saved"}[action]
+			return toast, outsideOutcome(action, r.outside)
+		}
 		if action == telegram.ActionPause {
-			return "Paused", "Pause hold saved from Telegram. Provider action is not confirmed; send /status to inspect."
+			return "Paused", "Pause hold saved from Telegram. Provider action is not confirmed; send /status to inspect." + savedOutsideToo(r)
+		}
+		if r.TurnEnded {
+			return "Stopped", stopTurnEnded + alsoOutside(r) + savedOutsideToo(r)
 		}
 		if r.LeftBecause == configChangedReason {
-			return "Stop saved", stopChangedLine + " " + stopChangedEndIt
+			return "Stop saved", strings.Join(stopChangedTurn(r.TurnAsked, false), " ") + alsoOutside(r) + savedOutsideToo(r)
+		}
+		if r.LeftBecause == targetChangedReason {
+			return "Stop saved", stopTargetLine + " " + stopTargetEndIt
+		}
+		if r.CarriedOut == "saved_only" {
+			return "Stop saved", stopLocalSaved + savedOutsideToo(r)
 		}
 		return "Stop saved", "Stop hold saved from Telegram and left to the loop's checks. Send /status to inspect."
 	}
+	if r.notSaved != nil {
+		return "Not saved", "Hold not saved: neither the loop's own controls nor the place outside them could be written. Inspect the loop locally."
+	}
 	for _, issue := range r.Issues {
 		switch issue {
+		case outsideSaveIssue:
+			return "Check the loop", "Hold saved in the state folder the loop registry names, but not outside it as well. Check the loop on the computer once its configuration loads."
 		case "observation_changed":
 			return "State changed; send /status", "Hold refused because loop controls changed since this status message was sent. Send /status to review fresh controls."
 		case "busy":
@@ -724,9 +759,9 @@ func formatTelegramPrepareResumeFailure(r clientResumeReport, code int) (toast, 
 func formatTelegramResumeOutcome(r clientResumeReport, code int) (toast, summary string) {
 	if r.ControlSave == "confirmed" {
 		if r.progressRenewal != "" {
-			return "Resumed", "Resume saved from Telegram using the single-use ticket; " + r.progressRenewal + ". Other loop-wide limits are unchanged; send /status to inspect."
+			return "Resumed", "Resume saved from Telegram using the single-use ticket; " + r.progressRenewal + ". Other loop-wide limits are unchanged; send /status to inspect." + r.staysShort
 		}
-		return "Resumed", "Resume saved from Telegram using the single-use ticket. Loop-wide limits are unchanged; send /status to inspect."
+		return "Resumed", "Resume saved from Telegram using the single-use ticket. Loop-wide limits are unchanged; send /status to inspect." + r.staysShort
 	}
 	for _, issue := range r.Issues {
 		switch issue {

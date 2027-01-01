@@ -204,7 +204,7 @@ func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	return supervise.Options{Version: version, DryRun: dryRun, Reporter: reporter(e, cfg), Routine: suppliedRoutine(e.ctx),
 		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), NetworkSeenBack: networkSeenBackOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
 		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, ClaudeLaneUsage: claudeLaneReader{dir: usageWatchAccountsDir, supported: panelQuotaProviderSupported("claude-code"), read: accountClaudeQuotaRead}, RouteUsage: tickRouteUsage, AppVersion: tickAppVersion, UsageReadsOff: tickUsageReadsOff, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
-		ProviderRestrictionsDir: providerRestrictionsDir(), Notes: configLocationNotes(cfg)}
+		ProviderRestrictionsDir: providerRestrictionsDir(), Notes: configLocationNotes(cfg), SavedHold: overlaySavedHold(cfg)}
 }
 
 var processExecutableImage = state.CaptureExecutableImage()
@@ -305,6 +305,12 @@ func daemon(e env, cfg *config.Config, cfgPath string, dryRun bool, takeOver ...
 }
 
 func daemonAs(e env, cfg *config.Config, cfgPath string, dryRun, takeOver bool, mode, expectedStateDir string) int {
+	if refuseReplacedStateFolder(e, cfg, mode) {
+		if !dryRun {
+			guardChangedConfig(e, cfg, false, nil)
+		}
+		return exitFailed
+	}
 	if err := checkTransferSources(cfg, false); err != nil {
 		return refusedStart(e, cfg.Loop.StateDir, cfg.Loop.Name, mode, err)
 	}
@@ -378,6 +384,9 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 	monitor.SetAdoption(adopter.followMode(cfg))
 	adopter.watch(monitor)
 	defer func() {
+		if _, replaced := replacedStateFolder(cfg, loadConfigRecord(cfg.Path())); replaced {
+			return
+		}
 		stopped := state.Event{Loop: cfg.Loop.Name, Event: "daemon", Reason: "stopped"}
 		if s := stopSignal(); s != "" {
 			stopped.Extra = map[string]any{"signal": s}
@@ -421,6 +430,19 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 		} else {
 			record, changed = configChanged(fresh)
 		}
+		if changed && record.replaced {
+			loop, dir, _ := record.state(cfgPath, fresh)
+			if dryRun {
+				e.errf("%s", record.note())
+			} else {
+				holdChangedConfig(e, record, cfgPath, loop, dir, nil)
+			}
+			monitor.Update("waiting", nil)
+			if !sleepContext(e.ctx, cfg.Loop.Daemon.ControlPoll.Duration) {
+				return exitOK
+			}
+			continue
+		}
 		if changed {
 			monitor.Update("checking", nil)
 		} else if err != nil {
@@ -460,7 +482,7 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 			} else if !samePath(dir, cfg.Loop.StateDir) {
 				held = nil
 			}
-			code = holdChangedConfig(pass, record, loop, dir, held)
+			code = holdChangedConfig(pass, record, cfgPath, loop, dir, held)
 			if _, own := configChanged(cfg); stop && sig != stopDone && !own {
 				code = stopFromLastConfig(pass, cfg, lease, true)
 			}
@@ -542,7 +564,7 @@ func waitForNext(ctx context.Context, cfg *config.Config, sig string, monitor *d
 func waitForNextCheck(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, leases ...*ownerLease) (bool, time.Time) {
 	return waitForNextSeeingNetwork(ctx, cfg, sig, monitor, func(ctx context.Context) bool {
 		return pollWake(ctx, cfg, leases...)
-	})
+	}, leases...)
 }
 
 func waitForNextWithPoll(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, poll func(context.Context) bool) bool {
@@ -550,7 +572,7 @@ func waitForNextWithPoll(ctx context.Context, cfg *config.Config, sig string, mo
 	return next
 }
 
-func waitForNextSeeingNetwork(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, poll func(context.Context) bool) (bool, time.Time) {
+func waitForNextSeeingNetwork(ctx context.Context, cfg *config.Config, sig string, monitor *daemoninfo.Server, poll func(context.Context) bool, leases ...*ownerLease) (bool, time.Time) {
 	if waitSignature(cfg.Loop.StateDir) != sig {
 		monitor.Update("waiting", nil)
 		return ctx.Err() == nil, time.Time{}
@@ -580,6 +602,12 @@ func waitForNextSeeingNetwork(ctx context.Context, cfg *config.Config, sig strin
 					return ctx.Err() == nil, time.Now().UTC()
 				}
 			}
+			if plan.turn != nil && !now.Before(plan.nextTurn) {
+				plan.nextTurn = now.Add(plan.turn.Every)
+				if pollTurnEnd(ctx, cfg, plan.turn, leases...) {
+					return ctx.Err() == nil, time.Time{}
+				}
+			}
 			if poll(ctx) || waitSignature(cfg.Loop.StateDir) != sig {
 				return ctx.Err() == nil, time.Time{}
 			}
@@ -592,9 +620,10 @@ var networkRecheck = time.Minute
 var connectivity = supervise.Connectivity
 
 type waitPlan struct {
-	deadline, nextNetwork time.Time
-	networkEvery          time.Duration
-	online                func(context.Context) bool
+	deadline, nextNetwork, nextTurn time.Time
+	networkEvery                    time.Duration
+	online                          func(context.Context) bool
+	turn                            *supervise.TurnPoll
 }
 
 func planWait(cfg *config.Config, now time.Time) waitPlan {
@@ -605,6 +634,9 @@ func planWait(cfg *config.Config, now time.Time) waitPlan {
 	}
 	if r := st.LimitResetsAt; r.After(now) && r.Before(p.deadline) {
 		p.deadline = r
+	}
+	if p.turn = supervise.NewTurnPoll(cfg, st); p.turn != nil {
+		p.nextTurn = now.Add(p.turn.Every)
 	}
 	if !st.NetworkDownSince.IsZero() {
 		if online := connectivity(cfg); online != nil {
@@ -628,6 +660,18 @@ func networkBack(ctx context.Context, cfg *config.Config, online func(context.Co
 }
 
 func pollWake(ctx context.Context, cfg *config.Config, leases ...*ownerLease) bool {
+	return pollAsOwner(cfg, leases, func() bool {
+		ctx, cancel := context.WithTimeout(ctx, cfg.Loop.Daemon.ControlPoll.Duration)
+		defer cancel()
+		return supervise.PollWake(ctx, cfg, nil)
+	})
+}
+
+func pollTurnEnd(ctx context.Context, cfg *config.Config, turn *supervise.TurnPoll, leases ...*ownerLease) bool {
+	return pollAsOwner(cfg, leases, func() bool { return turn.Ended(ctx, cfg, nil) })
+}
+
+func pollAsOwner(cfg *config.Config, leases []*ownerLease, poll func() bool) bool {
 	l, err := lock.Acquire(cfg.Loop.StateDir)
 	if err != nil {
 		return false
@@ -639,9 +683,7 @@ func pollWake(ctx context.Context, cfg *config.Config, leases ...*ownerLease) bo
 	if checkTransferSources(cfg, false) != nil {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(ctx, cfg.Loop.Daemon.ControlPoll.Duration)
-	defer cancel()
-	return supervise.PollWake(ctx, cfg, nil)
+	return poll()
 }
 
 func waitSignature(stateDir string) string {
@@ -727,6 +769,7 @@ type statusOut struct {
 	UsageMeasurement         usageMeasurement           `json:"usageMeasurement"`
 	Savings                  savingsStatus              `json:"savings"`
 	IdleSpacing              idleSpacingStatus          `json:"idleSpacing"`
+	EarlyChecks              *earlyChecksStatus         `json:"earlyChecks,omitempty"`
 	WakeCache                *wakeCacheStatus           `json:"wakeCache,omitempty"`
 	LaneUse                  *laneUseStatus             `json:"laneUse,omitempty"`
 	LaneModels               *laneModelsStatus          `json:"laneModels,omitempty"`
@@ -1131,6 +1174,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printUsageLimit(w, out.UsageLimit, now)
 		printRouteAccount(w, out.RouteAccount, now)
 		printIdleSpacing(w, out.IdleSpacing, now)
+		printEarlyChecks(w, out.EarlyChecks)
 		printWakeCache(w, out.WakeCache)
 	}
 	fmt.Fprintf(w, "progress flag: %s\n", noProgressText(out.NoProgress, loopHeld(out.Control, out.controlUnreadable)))
@@ -1806,6 +1850,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.ProviderRestriction = describeProviderRestriction(routeAgent)
 	out.AccountHold = describeAccountHold(routeAgent)
 	out.IdleSpacing = describeIdleSpacing(st, l.Progress, loadIdleRepeatRead(l.StateDir))
+	out.EarlyChecks = describeEarlyChecks(l.StateDir, l.Daemon.Interval.Duration)
 	wakeCache, wakeCacheErr := state.LoadWakeCache(l.StateDir)
 	out.WakeCache = describeWakeCache(wakeCache, wakeCacheErr, l.Progress)
 	out.LaneUse = laneUseOf(l)
@@ -2220,6 +2265,19 @@ func controlCmd(e env, cfg *config.Config, cmd, note string, takeOver ...bool) i
 }
 
 func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQueued bool, takeOver ...bool) int {
+	saved := false
+	code := controlCmdIn(e, cfg, cmd, note, lanes, dropQueued, &saved, takeOver...)
+	if code == exitOK || saved || cmd != "stop" && cmd != "pause" {
+		return code
+	}
+	if !holdOutsideControls(e, cfg.Path(), cfg, cmd, note, lanes, dropQueued) {
+		return code
+	}
+	fmt.Fprintf(e.stdout, "%s: %s saved\n", cfg.Loop.Name, cmd)
+	return exitOK
+}
+
+func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued bool, holdSaved *bool, takeOver ...bool) int {
 	if cmd == "pause" {
 		if handled, code := pauseDamagedControl(e, cfg); handled {
 			return code
@@ -2272,6 +2330,14 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 	}
 	var completionDeclaredAt time.Time
+	var ends []foundHold
+	if cmd == "resume" {
+		var err error
+		if ends, err = holdsAResumeEnds(cfg.Path(), cfg); err != nil {
+			e.errf("resume refused: %v", err)
+			return exitFailed
+		}
+	}
 	fn := map[string]func(*control.File){
 		"enable":  func(f *control.File) { f.Enabled = true },
 		"disable": func(f *control.File) { f.Enabled = false },
@@ -2308,7 +2374,16 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			daemonBefore = &snap
 		}
 	}
-	f, err := updateControlAnnotated(cfg.Loop.StateDir, cmd, func(f *control.File) error {
+	updateControl, folder := updateControlFromAnnotated, cfg.Loop.StateDir
+	if cmd == "stop" || cmd == "pause" {
+		own, err := holdFolder(cfg)
+		if err != nil {
+			e.errf("%s", holdRefusal(err))
+			return exitFailed
+		}
+		updateControl, folder = updateHoldFromAnnotated, own
+	}
+	f, err := updateControl(folder, cmd, "", func(f *control.File) error {
 		newEpisode, openQuestion, settledBriefs, endedQuestion, renewal = false, false, nil, "", ""
 		bbPushAwaitTransition, selfResumed = false, ""
 		before = *f
@@ -2383,6 +2458,10 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 				return fmt.Errorf("resume refused: %w; the loop is still %s", err, f.Summary())
 			}
 			newEpisode, settledBriefs = f.EpisodeHold, f.BriefHold
+			if err := endHolds(cfg.Path(), cfg, ends); err != nil {
+				_ = state.DropLimitAnswer(cfg.Loop.StateDir)
+				return fmt.Errorf("resume refused: %w", err)
+			}
 		}
 		if cmd == "await-user" {
 			if err := checkAwaitAssignment(cfg, *f); err != nil {
@@ -2443,15 +2522,43 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			}
 			return reportLockDenied(e, cmd, "control lock")
 		}
-		e.errf("%v", err)
+		if (cmd == "stop" || cmd == "pause") && (errors.Is(err, snapshot.ErrNotRegular) || errors.Is(err, snapshot.ErrTooLarge)) {
+			unusable := controlUnusable
+			if controlLockIsNotAFile(folder) {
+				unusable = controlLockUnusable
+			}
+			e.errf(unusable, folder, err)
+			if cmd == "pause" {
+				e.errf("%s", controlUnusableGoesOn)
+			}
+			return exitFailed
+		}
+		if cmd == "stop" || cmd == "pause" {
+			e.errf("%s", holdRefusal(err))
+		} else {
+			e.errf("%v", err)
+		}
 		if errors.Is(err, lock.ErrHeld) {
 			return exitSkipped
 		}
 		return exitFailed
 	}
+	*holdSaved = true
+	if cmd == "stop" {
+		if err := replaceUnreadableHolds(cfg.Path(), cfg); err != nil {
+			e.errf("warning: %v", err)
+		}
+	}
+	if (cmd == "stop" || cmd == "pause") && !folderInPlace(folder) {
+		e.errf("warning: the loop's state folder was replaced just after the %s was saved in it, so it is not in the loop's history", cmd)
+		return exitOK
+	}
 	recordQuestionEnded(cfg.Loop.StateDir, endedQuestion)
 	if cmd == "await-user" {
 		noteOwnQuestion(e, cfg, before, f, note)
+	}
+	if said, _ := resumeEndsText(cfg.Path(), ends); said != "" && selfResumed == "" {
+		fmt.Fprintln(e.stdout, strings.TrimSpace(said))
 	}
 	action := cmd
 	if selfResumed != "" {
@@ -2461,8 +2568,12 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 	}
 	if err := state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: action, Reason: f.Summary()}); err != nil {
-		e.errf("%v", err)
-		return exitFailed
+		if cmd != "stop" && cmd != "pause" {
+			e.errf("%v", err)
+			return exitFailed
+		}
+		e.errf("warning: the %s is saved, but could not be written to the loop's history: %v", cmd, err)
+		historyFailed = true
 	}
 	reportCompletion(e, cfg, completionDeclaredAt, "", "")
 	if cmd == "await-user" {
@@ -2672,6 +2783,7 @@ func retarget(e env, cfg *config.Config, id, note string, discardPending bool) i
 		e.errf("%v", err)
 		return exitFailed
 	}
+	runner.ForgetLoopTurnExcept(cfg.Loop.StateDir, id)
 	state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "retarget", Reason: note, Target: id, Extra: map[string]any{"from": from}})
 	fmt.Fprintf(e.stdout, "%s: target %s (was %s)\n", cfg.Loop.Name, id, from)
 	if from == id {
@@ -2699,6 +2811,10 @@ func classifyRecord(dir, file string, err error) unreadableRecord {
 	var pathErr *fs.PathError
 	var sysErr *os.SyscallError
 	switch {
+	case errors.Is(err, snapshot.ErrNotRegular):
+		r.Problem = "not_a_file"
+	case errors.Is(err, snapshot.ErrTooLarge):
+		r.Problem = "too_large"
 	case errors.As(err, &pathErr) || errors.As(err, &sysErr):
 		r.Problem = "cannot_open"
 		if info, lerr := snapshot.Lstat(filepath.Join(dir, file)); lerr == nil && !info.Mode().IsRegular() {
@@ -2718,7 +2834,7 @@ func classifyRecord(dir, file string, err error) unreadableRecord {
 }
 
 func (r unreadableRecord) damaged() bool {
-	return r.Problem == "not_json" || r.Problem == "wrong_shape"
+	return r.Problem == "not_json" || r.Problem == "wrong_shape" || r.Problem == "too_large"
 }
 
 func (r unreadableRecord) describe() string {
@@ -2729,6 +2845,7 @@ func (r unreadableRecord) describe() string {
 		"not_json":            "its content is not JSON",
 		"wrong_shape":         "its content is JSON of the wrong shape",
 		"not_a_file":          "it is not a regular file",
+		"too_large":           "it is far larger than the record can be",
 		"cannot_open":         "it could not be opened",
 	}[r.Problem]
 	if r.Offset != nil {

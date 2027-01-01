@@ -497,6 +497,9 @@
         },
         "timeout": {
           "$ref": "#/$defs/duration"
+        },
+        "turn_end_poll": {
+          "$ref": "#/$defs/duration"
         }
       }
     },

@@ -66,7 +66,8 @@ func TestDoctorAndStatusWarnOfAFillingVolume(t *testing.T) {
 	}
 }
 
-func TestPauseOnAFullDiskFailsAndSaysSo(t *testing.T) {
+func TestAHoldOnAFullDiskIsSavedOutsideTheControlsOrFails(t *testing.T) {
+	ownWritableHome(t)
 	f := newDoctorFixture(t)
 	if err := os.MkdirAll(f.state, 0o700); err != nil {
 		t.Fatal(err)
@@ -84,12 +85,17 @@ func TestPauseOnAFullDiskFailsAndSaysSo(t *testing.T) {
 	t.Cleanup(func() { snapshot.InjectWriteFaults(nil) })
 	for _, cmd := range []string{"pause", "stop", "await-user"} {
 		var out bytes.Buffer
-		if code := run(context.Background(), []string{cmd, "-c", f.config}, &out, &out); code == exitOK || !strings.Contains(out.String(), "no space") {
+		if code := run(context.Background(), []string{cmd, "-c", f.config}, &out, &out); (code == exitOK) != (cmd != "await-user") || !strings.Contains(out.String(), "no space") {
 			t.Fatalf("%s on a full disk: %d %s", cmd, code, out.String())
 		}
 		if after, _ := os.ReadFile(filepath.Join(f.state, control.FileName)); !bytes.Equal(before, after) {
 			t.Fatalf("%s changed control.json", cmd)
 		}
+	}
+	snapshot.InjectWriteFaults(func(string) (int, error) { return 0, snapshot.ENOSPC })
+	var out bytes.Buffer
+	if code := run(context.Background(), []string{"stop", "-c", f.config}, &out, &out); code == exitOK || !strings.Contains(out.String(), "was not saved") {
+		t.Fatalf("stop with no space anywhere: %d %s", code, out.String())
 	}
 }
 

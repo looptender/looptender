@@ -59,7 +59,7 @@ func reserveMove(expected Lane, from config.Agent, to Request, setting string, n
 			if limit == nil || !limit.Turn.Equal(l.Limit.Turn) || !plan.fromUsage && limit.Covers(plan.Agent.Model()) {
 				return false, ErrMoveHeld
 			}
-			ctl, err := control.Load(to.StateDir)
+			ctl, err := control.LoadWithSavedHold(to.StateDir, to.SavedHold)
 			if err != nil || !decide.ControlAdmitsLanes(ctl.Gate()) {
 				return false, ErrMoveHeld
 			}

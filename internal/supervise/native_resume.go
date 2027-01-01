@@ -123,7 +123,7 @@ func (t *tick) moveNativeLanesWith(obs decide.Observation, target string, d deci
 		}
 		from, listed := resolve(l.Route)
 		step, ready := t.nativeLaneStep(l, target, obs, limited)
-		req := nativelane.Request{ClaudeScope: scope, MoveClock: t.opts.Clock, StateDir: dir, Loop: l.Loop, ID: l.ID, Route: step.ID, Agent: step.Agent, OwnFolders: t.loop.LanesOwnFoldersOnly, Bounds: config.ReadLaneBounds(t.loop.ModelPolicy)}
+		req := nativelane.Request{ClaudeScope: scope, MoveClock: t.opts.Clock, SavedHold: t.opts.SavedHold, StateDir: dir, Loop: l.Loop, ID: l.ID, Route: step.ID, Agent: step.Agent, OwnFolders: t.loop.LanesOwnFoldersOnly, Bounds: config.ReadLaneBounds(t.loop.ModelPolicy)}
 		if l.PendingMove != nil {
 			if _, matches := f.PlanMove(l, from, req, step.Lanes, t.opts.Clock(), moved); !matches {
 				if err := nativelane.ClearPendingMove(dir, l); err != nil {

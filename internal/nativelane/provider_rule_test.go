@@ -100,7 +100,7 @@ func TestProviderLanePlanBindsFailurePermissionAndTask(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, ok := f.PlanProviderMove(l, cfg, "next", config.LaneBounds{}, now, 0)
+		p, ok := f.PlanProviderMove(l, cfg, "next", config.LaneBounds{}, now, 0, nil)
 		if !ok || p.Agent.Adapter == l.Adapter || p.Pending.FromSession != l.SessionID || p.Agent.Effort() != cfg.FallbackSet.Candidates[0].Effort() || providerPermission(p.Agent, HandoffPath(dir, l.ID)) != "accept-edits" {
 			t.Fatal("wrong provider decision", ok, p.Pending)
 		}
@@ -117,7 +117,7 @@ func TestProviderLanePlanBindsFailurePermissionAndTask(t *testing.T) {
 		if err != nil || *got.Lanes[0].PendingMove != p.Pending {
 			t.Fatal("lost pending step", err)
 		}
-		if _, ok := got.PlanProviderMove(got.Lanes[0], cfg, "next", config.LaneBounds{}, now, 0); !ok {
+		if _, ok := got.PlanProviderMove(got.Lanes[0], cfg, "next", config.LaneBounds{}, now, 0, nil); !ok {
 			t.Fatal("pending step no longer qualifies")
 		}
 		l.PendingMove.FromSession = "00000000-0000-4000-8000-000000000002"
@@ -188,7 +188,7 @@ func TestProviderLaneRuleHoldsOnChange(t *testing.T) {
 				l.Limit.Final = true
 			}
 			f.Lanes[0] = l
-			if _, ok := f.PlanProviderMove(l, cfg, c.ID, bounds, now, moved); ok {
+			if _, ok := f.PlanProviderMove(l, cfg, c.ID, bounds, now, moved, nil); ok {
 				t.Fatal("planned after change")
 			}
 		})
@@ -200,7 +200,7 @@ func TestProviderLaneClaudeAutoHoldsOnCodexFull(t *testing.T) {
 	if l.ProviderRule != nil || cfg.FallbackSet.Candidates[0].Codex.Sandbox != "danger-full-access" {
 		t.Fatal("Claude auto must not grant a Codex full step")
 	}
-	if _, ok := f.PlanProviderMove(l, cfg, "next", config.LaneBounds{}, now, 0); ok {
+	if _, ok := f.PlanProviderMove(l, cfg, "next", config.LaneBounds{}, now, 0, nil); ok {
 		t.Fatal("Codex has no auto permission")
 	}
 }

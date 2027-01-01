@@ -17,7 +17,7 @@ type ProviderPlan struct {
 	Agent   config.Agent
 }
 
-func (f File) PlanProviderMove(l Lane, cfg *config.Config, step string, bounds config.LaneBounds, now time.Time, moved int) (ProviderPlan, bool) {
+func (f File) PlanProviderMove(l Lane, cfg *config.Config, step string, bounds config.LaneBounds, now time.Time, moved int, savedHold func(*control.File) error) (ProviderPlan, bool) {
 	var hold ProviderPlan
 	if cfg == nil || cfg.FallbackSet == nil || l.ProviderRule == nil || l.Loop != cfg.Loop.Name || l.Tried(step) || f.LaneGit || !f.canMove(l, now, moved, true) {
 		return hold, false
@@ -69,7 +69,7 @@ func (f File) PlanProviderMove(l Lane, cfg *config.Config, step string, bounds c
 	if _, ok := l.originalTask(dir); !ok {
 		return hold, false
 	}
-	ctl, err := control.Load(dir)
+	ctl, err := control.LoadWithSavedHold(dir, savedHold)
 	if err != nil || !decide.ControlAdmitsLanes(ctl.Gate()) {
 		return hold, false
 	}

@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -84,6 +85,9 @@ func clientResumeCommand(e env, args []string) int {
 			b, _ := json.MarshalIndent(r.Snapshot, "", "  ")
 			fmt.Fprintf(e.stdout, "Snapshot to review:\n%s\n", b)
 			fmt.Fprintln(e.stdout, "Resume explicitly clears pause, stop, awaiting-user and completion, and when the hold was raised because re-prompts or nudges were spent it starts a new error episode: those counts start over. "+r.limitsText+" It does not enable or start supervision.")
+		}
+		if r.stays != "" {
+			fmt.Fprintln(e.stdout, strings.TrimSpace(r.stays))
 		}
 		for _, issue := range r.Issues {
 			fmt.Fprintf(e.stdout, "issue: %s\n", issue)
@@ -178,13 +182,22 @@ func clientResumeBinding(entry registry.Entry, cfg *config.Config, caller string
 	if sources == "" {
 		return "", ctl, errClientResume
 	}
+	var holds []string
+	if ends, err := holdsAResumeEnds(entry.ConfigPath, cfg); err != nil {
+		return "", ctl, errClientResume
+	} else {
+		for _, h := range ends {
+			holds = append(holds, h.ID)
+		}
+	}
 	b, err := json.Marshal(struct {
 		Entry           registry.Entry
 		Sources, Caller string
 		Control         control.File
 		State           state.File
 		Goal            *control.Goal
-	}{entry, sources, caller, ctl, st, g})
+		Holds           []string `json:",omitempty"`
+	}{entry, sources, caller, ctl, st, g, holds})
 	if err != nil {
 		return "", ctl, errClientResume
 	}
@@ -223,6 +236,24 @@ func clientResumeAnswering(ctx context.Context, directory, id, operation, ticket
 		defer tick.Release()
 		if checkHoldClearer(cfg, caller) != nil {
 			return fail("supervised_session")
+		}
+		if operation == "prepare-resume" {
+			before, beforeErr := control.Load(entry.StateDir)
+			before = withSavedHold(entry.ConfigPath, cfg, before)
+			err := settleSavedHold(ctx, entry.ConfigPath, cfg)
+			if other, ok := asHeldForAnother(err); ok {
+				if other.supervisedHere() {
+					return fail("supervised_session")
+				}
+				err = nil
+			}
+			if err != nil {
+				return fail("control_unavailable")
+			}
+			after, afterErr := control.Load(entry.StateDir)
+			if expect != "" && beforeErr == nil && afterErr == nil && expectDigestMatches(controlDigest(before), expect) {
+				expect = controlDigest(after)
+			}
 		}
 		binding := func() (string, control.File, error) {
 			current, ok := clientEntry(dir, id)
@@ -281,7 +312,7 @@ func clientResumeAnswering(ctx context.Context, directory, id, operation, ticket
 				return fail("ticket_unavailable")
 			}
 			r.Ticket = t.ID
-			r.ExpiresAt = &t.ExpiresAt
+			r.ExpiresAt, r.expect = &t.ExpiresAt, expect
 			r.Snapshot = snapshot.Snapshot
 			r.limitsText = resumeLimitsText(runtime.GOOS, progressLimitToRenew(cfg, checked), clientResumeByPerson(origin, caller)())
 			return nil
@@ -364,6 +395,14 @@ func clientResumeAnswering(ctx context.Context, directory, id, operation, ticket
 			if f.Question != nil {
 				endedQuestion = f.Question.ID
 			}
+			ends, err := holdsAResumeEnds(entry.ConfigPath, cfg)
+			if err == nil {
+				err = endHolds(entry.ConfigPath, cfg, ends)
+			}
+			if err != nil {
+				return fail(resumeUnnotedIssue)
+			}
+			r.stays, r.staysShort = resumeEndsText(entry.ConfigPath, ends)
 			newEpisode, answered = clearForResume(f).NewEpisode, false
 			r.ControlSave = "unconfirmed"
 			return nil

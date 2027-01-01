@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/snapshot"
 	"gopkg.in/yaml.v3"
 )
 
@@ -31,12 +31,12 @@ func modelPolicyRefusalOf(whose string, p *config.ModelPolicy, outside []config.
 }
 
 func readModelPolicyFile(path string) (*config.ModelPolicy, error) {
-	b, err := os.ReadFile(path)
+	b, err := snapshot.ReadRegular(path, 64<<10)
+	if errors.Is(err, snapshot.ErrTooLarge) {
+		return nil, errors.New("--model-policy: the file is larger than 64 KiB")
+	}
 	if err != nil {
 		return nil, fmt.Errorf("--model-policy: the file cannot be read: %w", err)
-	}
-	if len(b) > 64<<10 {
-		return nil, errors.New("--model-policy: the file is larger than 64 KiB")
 	}
 	d := yaml.NewDecoder(bytes.NewReader(b))
 	d.KnownFields(true)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,16 @@ func TestProviderLaneUsesCurrentCoordinatorOrderWithoutStarting(t *testing.T) {
 
 func TestProviderLaneNeedsItsOwnLimitAfterALimitAnswer(t *testing.T) {
 	checkProviderStep(t, "answered")
+}
+
+func TestProviderLaneRespectsSavedHolds(t *testing.T) {
+	for _, when := range []string{"before", "during"} {
+		for _, hold := range []string{"stop", "pause", "unreadable"} {
+			t.Run(when+"/"+hold, func(t *testing.T) {
+				checkProviderStep(t, when+" "+hold)
+			})
+		}
+	}
 }
 
 func TestProviderLaneStartsOnceFromTheCurrentList(t *testing.T) {
@@ -135,6 +146,27 @@ func checkProviderStep(t *testing.T, why string) {
 		x.st.ExactCut = nil
 		attempts := 0
 		first := x.fb.Candidates[0]
+		when, hold, _ := strings.Cut(why, " ")
+		before := when == "before"
+		if before || when == "during" {
+			x.opts.SavedHold = func(f *control.File) error {
+				if !before && attempts == 0 {
+					return nil
+				}
+				switch hold {
+				case "stop":
+					f.Stop = true
+				case "pause":
+					f.Paused = true
+				case "unreadable":
+					return os.ErrPermission
+				}
+				return nil
+			}
+			if before {
+				check("")
+			}
+		}
 		start := func(_ context.Context, a config.Agent, path, prompt string, guard func() bool) error {
 			attempts++
 			if a.Model() != first.Model() || path == nativelane.TurnDir(dir, lane.ID) {
@@ -195,6 +227,12 @@ func checkProviderStep(t *testing.T, why string) {
 			x.moveNativeLanesWith(obs, state.Primary, decide.Decision{Action: decide.Wake}, true, nil, start)
 		}
 		stored, _, err := nativelane.Load(dir)
+		if before {
+			if err != nil || attempts != 0 || starts != 1 || len(stored.Lanes[0].Moves) != 0 {
+				t.Fatal(err, attempts, starts, stored.Lanes)
+			}
+			return
+		}
 		if err != nil || attempts != 1 || (starts == 2) != (why == "ready") || stored.Lanes[0].State != expected || len(stored.Lanes[0].Moves) != 1 {
 			t.Fatal(err, attempts, starts, stored.Lanes)
 		}

@@ -26,7 +26,7 @@ func TestProviderLaneStartAndSecondLimit(t *testing.T) {
 		dir := cfg.Loop.StateDir
 		clock := func() time.Time { return now }
 		check := func(file File, source Lane) (ProviderPlan, bool) {
-			return file.PlanProviderMove(source, cfg, "next", config.LaneBounds{}, now, 0)
+			return file.PlanProviderMove(source, cfg, "next", config.LaneBounds{}, now, 0, nil)
 		}
 		plan, ok := check(f, l)
 		if !ok {
@@ -62,7 +62,7 @@ func TestProviderLaneStartAndSecondLimit(t *testing.T) {
 			}
 			return nil
 		}
-		charged, err := MoveProvider(t.Context(), dir, l, plan, clock, check, start)
+		charged, err := MoveProvider(t.Context(), dir, l, plan, clock, check, start, nil)
 		if !charged || err != nil || starts != 1 {
 			t.Fatal(charged, err, starts)
 		}
@@ -80,20 +80,20 @@ func TestProviderLaneStartAndSecondLimit(t *testing.T) {
 		if done.Limit == nil || !done.Limit.Final || done.SessionID == l.SessionID || done.Adapter != plan.Agent.Adapter || !strings.Contains(NoticeLine(done, "example.yaml"), "held at another usage limit") || !RecordStatus(dir, l.ID).Written {
 			t.Fatal("wrong final result", done, RecordStatus(dir, l.ID))
 		}
-		if charged, _ := MoveProvider(t.Context(), dir, l, plan, clock, check, start); charged || starts != 1 {
+		if charged, _ := MoveProvider(t.Context(), dir, l, plan, clock, check, start, nil); charged || starts != 1 {
 			t.Fatal("started twice")
 		}
 	}
 }
 
 func TestProviderLaneChecksAgainBeforeStart(t *testing.T) {
-	for _, why := range []string{"stop", "pause", "hold", "lane stop", "task", "worktree", "handoff", "rule", "ceiling", "caps", "session", "turn", "unknown"} {
+	for _, why := range []string{"stop", "pause", "hold", "late saved stop", "lane stop", "task", "worktree", "handoff", "rule", "ceiling", "caps", "session", "turn", "unknown"} {
 		t.Run(why, func(t *testing.T) {
 			f, l, cfg, now := providerFixture(t, false)
 			dir := cfg.Loop.StateDir
 			bounds := config.LaneBounds{}
 			check := func(file File, source Lane) (ProviderPlan, bool) {
-				return file.PlanProviderMove(source, cfg, "next", bounds, now, 0)
+				return file.PlanProviderMove(source, cfg, "next", bounds, now, 0, nil)
 			}
 			plan, ok := check(f, l)
 			if !ok {
@@ -101,6 +101,14 @@ func TestProviderLaneChecksAgainBeforeStart(t *testing.T) {
 			}
 			clock := func() time.Time { return now }
 			attempts := 0
+			reads := 0
+			saved := func(f *control.File) error {
+				if why == "late saved stop" && attempts > 0 {
+					reads++
+					f.Stop = reads > 1
+				}
+				return nil
+			}
 			start := func(_ context.Context, _ config.Agent, path, _ string, guard func() bool) error {
 				attempts++
 				switch why {
@@ -143,7 +151,7 @@ func TestProviderLaneChecksAgainBeforeStart(t *testing.T) {
 				}
 				return ErrMoveHeld
 			}
-			if charged, err := MoveProvider(t.Context(), dir, l, plan, clock, check, start); !charged || err == nil || attempts != 1 {
+			if charged, err := MoveProvider(t.Context(), dir, l, plan, clock, check, start, saved); !charged || err == nil || attempts != 1 {
 				t.Fatal(charged, err, attempts)
 			}
 			restoreMoveFolder(t, dir)
@@ -154,7 +162,7 @@ func TestProviderLaneChecksAgainBeforeStart(t *testing.T) {
 			if err != nil || got.Lanes[0].State != Unknown || len(got.Lanes[0].Moves) != 1 || got.Lanes[0].Moves[0].Started {
 				t.Fatal("lost unknown reservation", err)
 			}
-			if charged, _ := MoveProvider(t.Context(), dir, l, plan, clock, check, start); charged || attempts != 1 {
+			if charged, _ := MoveProvider(t.Context(), dir, l, plan, clock, check, start, nil); charged || attempts != 1 {
 				t.Fatal("retried")
 			}
 		})
@@ -167,7 +175,7 @@ func TestProviderLaneRecoversOnlyBeforeReservation(t *testing.T) {
 			f, l, cfg, now := providerFixture(t, false)
 			dir := cfg.Loop.StateDir
 			check := func(file File, source Lane) (ProviderPlan, bool) {
-				return file.PlanProviderMove(source, cfg, "next", config.LaneBounds{}, now, 0)
+				return file.PlanProviderMove(source, cfg, "next", config.LaneBounds{}, now, 0, nil)
 			}
 			plan, ok := check(f, l)
 			if !ok {
@@ -204,7 +212,7 @@ func TestProviderLaneRecoversOnlyBeforeReservation(t *testing.T) {
 				starts++
 				return nil
 			}
-			charged, err := MoveProvider(t.Context(), dir, current.Lanes[0], plan, func() time.Time { return now }, check, start)
+			charged, err := MoveProvider(t.Context(), dir, current.Lanes[0], plan, func() time.Time { return now }, check, start, nil)
 			want := at == "pending" || at == "archived"
 			if charged != want || (err == nil) != want || (starts == 1) != want {
 				t.Fatal(charged, err, starts)
@@ -226,7 +234,7 @@ func TestProviderLaneStopBeforeReservation(t *testing.T) {
 			f, l, cfg, now := providerFixture(t, false)
 			dir := cfg.Loop.StateDir
 			check := func(file File, source Lane) (ProviderPlan, bool) {
-				return file.PlanProviderMove(source, cfg, "next", config.LaneBounds{}, now, 0)
+				return file.PlanProviderMove(source, cfg, "next", config.LaneBounds{}, now, 0, nil)
 			}
 			plan, ok := check(f, l)
 			if !ok {
@@ -241,7 +249,7 @@ func TestProviderLaneStopBeforeReservation(t *testing.T) {
 				t.Fatal("attempt after stop")
 				return nil
 			}
-			if charged, err := MoveProvider(t.Context(), dir, l, plan, func() time.Time { return now }, check, start); charged || !errors.Is(err, ErrMoveHeld) {
+			if charged, err := MoveProvider(t.Context(), dir, l, plan, func() time.Time { return now }, check, start, nil); charged || !errors.Is(err, ErrMoveHeld) {
 				t.Fatal(charged, err)
 			}
 			stored, _, err := Load(dir)

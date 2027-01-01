@@ -72,7 +72,7 @@ func (l Lane) reserveProvider(plan ProviderPlan, now time.Time) Lane {
 	return l
 }
 
-func MoveProvider(ctx context.Context, dir string, expected Lane, plan ProviderPlan, clock func() time.Time, check ProviderCheck, start ProviderStart) (bool, error) {
+func MoveProvider(ctx context.Context, dir string, expected Lane, plan ProviderPlan, clock func() time.Time, check ProviderCheck, start ProviderStart, savedHold func(*control.File) error) (bool, error) {
 	if ctx.Err() != nil || clock == nil || check == nil || start == nil || expected.Limit == nil || expected.ProviderRule == nil {
 		return false, ErrMoveHeld
 	}
@@ -96,7 +96,7 @@ func MoveProvider(ctx context.Context, dir string, expected Lane, plan ProviderP
 		if runner.Dir(TurnDir(dir, l.ID)).LaneStopRequested() {
 			return false
 		}
-		ctl, err := control.Load(dir)
+		ctl, err := control.LoadWithSavedHold(dir, savedHold)
 		return err == nil && decide.ControlAdmitsLanes(ctl.Gate())
 	}
 	var source, reserved Lane
@@ -150,7 +150,7 @@ func MoveProvider(ctx context.Context, dir string, expected Lane, plan ProviderP
 		if err != nil || !reflect.DeepEqual(f, latest) || runner.Dir(TurnDir(dir, source.ID)).LaneStopRequested() {
 			return false
 		}
-		ctl, err := control.Load(dir)
+		ctl, err := control.LoadWithSavedHold(dir, savedHold)
 		permitted = err == nil && decide.ControlAdmitsLanes(ctl.Gate()) && ctx.Err() == nil
 		return permitted
 	}

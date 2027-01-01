@@ -581,7 +581,7 @@ func (h *Headless) sendTurn(ctx context.Context, prompt string, mode adapter.Mod
 	if allowed != nil {
 		canStart = func() bool { return ctx.Err() == nil && allowed(windows) }
 	}
-	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, key, canStart)
+	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, key, h.spec.Capabilities.Stoppable, canStart)
 	return err
 }
 

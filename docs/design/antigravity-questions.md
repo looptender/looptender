@@ -1,6 +1,6 @@
 # Questions an Antigravity agent asks
 
-Status: accepted 2026-12-30 (coordinator decision #264); the answers are under Decisions. Nothing on this branch is built; the implementation is a separate pull request.
+Status: accepted 2026-12-30 (coordinator decision #264) and built as described in [a question sent as a form](../antigravity.md#a-question-sent-as-a-form), tested against stand-in agents only. No real `agy` has been seen sending a form.
 
 When an Antigravity agent needs an answer from a person, it asks in its message text and ends the turn normally. Looptender never reads message text, so the turn looks returned and the loop wakes the agent again instead of holding. This is the first of the [remaining permission and platform gates](../antigravity.md#what-blocks-registration) and the open half of roadmap item A2.
 
@@ -35,7 +35,7 @@ Treat a question exactly as a permission request is treated today: a structured 
 
 ## Risk
 
-Declaring a capability changes what `agy` sends. If `agy` sent a form in a shape or at a moment this design does not expect, turns that return today would end as `unknown` and hold. That fails closed, and it would show on the first turn, but it cannot be ruled out without one turn on a real account.
+Declaring a capability changes what `agy` sends. If `agy` sent a form in a shape or at a moment this design does not expect, turns that return today would end as `unknown`: re-prompted under `errors.max_reprompts`, then held for a person, never handed off. That fails closed, and it would show on the first turn, but it cannot be ruled out without one turn on a real account.
 
 ## Tests
 
@@ -43,7 +43,7 @@ Fixtures only, with the stand-in ACP agent: the declared capability per profile;
 
 ## Decisions
 
-1. **Declared by default** for the Antigravity profile, with no switch. Leaving it off keeps the silent re-wake, and the failure mode of on is a hold.
+1. **Declared by default** for the Antigravity profile, with no switch. Leaving it off keeps the silent re-wake, and the failure mode of on is an `unknown` turn, which is re-prompted and then held.
 2. **Landed fixture-tested.** The docs say no real question has been seen. A live check is one fictional turn on a real Antigravity account and is the owner's to allow.
 3. **The saved record does not tell a question from a permission request.** Recording it was wanted only if it needed no state format change. It does: the hold records are read strictly, and a build without the field reports a record carrying one as unavailable ([`TestHistoricalPermissionMalformedRecordsUnavailable`](../../cmd/looptender/historical_permission_test.go)). So it is left out, and status says "a permission request or a question".
-4. **Generic ACP and Grok Build over ACP** are left to the ACP track, with this page as the starting point.
+4. **Generic ACP and Grok Build over ACP** are left to the ACP track, with this page as the starting point. A later change gave both profiles the same declaration and the same rules, sharing this code; proposal 1's "keep declaring nothing" describes the state before it.

@@ -87,7 +87,7 @@ func MoveAtLimit(ctx context.Context, expected Lane, from config.Agent, to Reque
 		if !ok || !reflect.DeepEqual(l, plan.Lane) {
 			return false
 		}
-		ctl, err := control.Load(to.StateDir)
+		ctl, err := control.LoadWithSavedHold(to.StateDir, to.SavedHold)
 		return err == nil && decide.ControlAdmitsLanes(ctl.Gate())
 	}
 	if err := resume(ctx, plan, to.StateDir, guard); err != nil {

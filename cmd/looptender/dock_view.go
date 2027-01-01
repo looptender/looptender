@@ -95,7 +95,7 @@ type dockReport struct {
 	accountUpdating            map[string]dockAccountUpdating
 	routerSwitching            *studioSwitching
 	telegramNotices            []panelNotice
-	claudeLauncher             dockClaudeLauncher
+	accountLaunchers           map[string]dockLauncher
 }
 
 type dockRoutesLine struct {
@@ -1230,6 +1230,10 @@ func dockUnreadable(issues []string) *dockNeed {
 	return n
 }
 
+func holdsOnly(issues []string) bool {
+	return slices.Contains(issues, "binding_unavailable") || slices.Contains(issues, clientTargetMismatch)
+}
+
 type dockTesting struct {
 	notWhile string
 	off      bool
@@ -1302,9 +1306,20 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		if snap.Archived == nil {
 			l.Can = append(l.Can, "archive")
 		}
-		if slices.Contains(in.Client.Issues, "binding_unavailable") {
+		if holdsOnly(in.Client.Issues) {
 			l.Can = slices.DeleteFunc(l.Can, func(a string) bool { return a != "pause" && a != "stop" })
 		}
+	}
+	if in.Client.holdsAnyway() {
+		if !in.Client.pauseOutside {
+			l.Can = append(l.Can, "pause")
+		}
+		if !in.Client.stopOutside {
+			l.Can = append(l.Can, "stop")
+		}
+	}
+	if in.Client.unread.text != "" {
+		l.Can = slices.DeleteFunc(l.Can, func(a string) bool { return a == "resume" })
 	}
 	if identifiers {
 		l.Identifiers = &dockIdentifiers{RegistrationID: in.Entry.ID}
@@ -1451,10 +1466,14 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 	switch {
 	case snap == nil:
 		l.State, l.Phrase, l.Detail = "unknown", "Can't be read", "looptender could not read this loop, so nothing about it is shown."
+		l.Detail += heldDetail(in.Client, identifiers)
 		need = dockUnreadable(in.Client.Issues)
+		need.Reason += heldDetail(in.Client, identifiers)
 	case snap.Controls == nil:
 		l.State, l.Phrase, l.Detail = "unknown", "Unknown", "Its control record could not be read, so whether it is on, held or stopped is unknown."
+		l.Detail += heldDetail(in.Client, identifiers)
 		need = dockUnreadable([]string{"control_unavailable"})
+		need.Reason += heldDetail(in.Client, identifiers)
 	default:
 		word := dockControlWord(snap)
 		if word == "awaiting user" && snap.Controls.Completed {
@@ -1582,6 +1601,23 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		case need == nil && st != nil && st.State.LastCheck != nil && st.State.LastCheck.At.After(when) && st.State.LastCheck.Outcome == "failed":
 			need = &dockNeed{Kind: "build_replaced", Reason: "Its last check, since the file that runs its checks was replaced with another build, failed.",
 				Action: "Look at that check. If the new build is the cause, run looptender build undo from your own terminal.", Since: &when, SinceEvidence: "last_check"}
+		}
+	}
+	if snap != nil && snap.Controls != nil && snap.Archived == nil && (l.State == "stopped" || l.State == "paused") {
+		l.Detail += in.Client.why.in(identifiers)
+	}
+	if why := in.Client.unread; why.text != "" && l.State != "off" && (snap == nil || snap.Archived == nil) {
+		text := map[bool]string{true: why.text, false: why.short}[identifiers]
+		if snap != nil && snap.Controls != nil && snap.Controls.Enabled && !snap.Controls.Paused && !snap.Controls.Stop && !snap.Controls.Completed && !snap.Controls.AwaitingUser {
+			l.State, l.Phrase, l.Detail = "waiting_for_you", "Held", text
+			need = nil
+		} else {
+			l.Detail += " " + text
+		}
+		if need == nil {
+			need = &dockNeed{Kind: "unreadable", Reason: text, Action: "Look at that file, then run the command looptender status prints for it."}
+		} else {
+			need.Reason += " " + text
 		}
 	}
 	if snap != nil && snap.ControlState == "superseded" {
@@ -1716,7 +1752,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			l.State, l.Phrase, l.PickerState = "archived", "Archived", "Archived"
 			l.Detail = "Archived " + archiveSince(a) + ". It needs nobody and no daemon checks it; looptender unarchive lists it normally again and resumes nothing."
 			l.Can, l.AlsoWaiting, l.Waiting = []string{"unarchive"}, "", nil
-			if slices.Contains(in.Client.Issues, "binding_unavailable") {
+			if holdsOnly(in.Client.Issues) {
 				l.Can = []string{}
 			}
 			need = nil
@@ -1848,6 +1884,7 @@ func dockTool(adapter string) string {
 var dockIssues = map[string]string{
 	"registry_unavailable":     "The registry could not be read.",
 	"registration_unavailable": "This registration is no longer in the registry.",
+	resumeUnnotedIssue:         "The resume could not be written in the loop's state folder, so the loop stays held. Run looptender resume -c CONFIG on the computer: it says what is in the way.",
 	"binding_unavailable":      "Its configuration file is missing, invalid, or no longer names this loop.",
 	"binding_changed":          "Its configuration changed while it was being read.",
 	"registration_changed":     "Its registration changed while it was being read.",
@@ -1858,6 +1895,7 @@ var dockIssues = map[string]string{
 	"target_unavailable":       "Its current route is not in its configuration.",
 	"window_unavailable":       "Its operating hours could not be evaluated.",
 	"goal_unavailable":         "Its goal record could not be read.",
+	savedHoldUnreadIssue:       "A saved stop or pause that may be for this loop could not be read, so nothing starts.",
 	"cancelled":                "The read was cut off before this loop was read.",
 }
 

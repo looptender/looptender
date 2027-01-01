@@ -557,7 +557,7 @@ record is gone, `status` cannot tell the two apart. Version 1 readers should che
 
 If `control.json` or `state.json` in the state directory cannot be read, `status` says so on standard error, says what checks are doing meanwhile and what to do, then prints everything it could still read, and exits 1. The record may be damaged (empty, cut short, not JSON, or JSON of the wrong shape, such as a hand-edited time that is not in RFC 3339 form), or looptender may be unable to open it (permissions, something other than a regular file in its place, or Windows refusing it for longer than reads retry). Only an error from the filesystem counts as unable to open; once the bytes were read, any error is damaged content. Status never rewrites or moves the file.
 
-`status --json` lists such records under `unreadable`, each with `file`, a fixed `problem` (`not_json`, `wrong_shape`, `not_a_file` or `cannot_open`; never the file's content or the raw error), `offset` (the byte a parse stopped at, for the first two) and `remedy`. Nothing is shown that an empty record would fill in:
+`status --json` lists such records under `unreadable`, each with `file`, a fixed `problem` (`not_json`, `wrong_shape`, `too_large`, `not_a_file` or `cannot_open`; never the file's content or the raw error), `offset` (the byte a parse stopped at, for the first two) and `remedy`. Nothing is shown that an empty record would fill in:
 
 - With `control.json` unreadable, there is no `control` object, and the control state, activity and reason read `unavailable`: an empty record would read as a disabled loop, and a stopped loop as not stopped. The schedule is not judged (`schedule.notJudged` is `control_unreadable`), and the lane-stop line says it is unavailable.
 - With `state.json` unreadable, the target reads `unavailable`, `targetConfigured` is false, and everything taken from it is left out: `state`, `targetAgent`, `targetSession`, `newThreads`, `redundancy`, `promptSend`, `limitWait`, `turnRetry`, `context`, `savings`, `refusals`, `laneRecovery`, `childErrorReport` and `takeoverBriefs`. Activity and history read `unavailable`, and `schedule.notJudged` is `state_unreadable`. The text output prints one `state: unavailable` line for all of it.
@@ -565,7 +565,7 @@ If `control.json` or `state.json` in the state directory cannot be read, `status
 
 A damaged `sends.json` is reported differently, as `sendRecord` ([a send recorded before it is made](#a-send-recorded-before-it-is-made)), and does not by itself make `status` exit 1; when it is damaged beside `control.json` or `state.json`, the last line names all of them.
 
-What to do depends on the problem. **When the content is damaged** (`not_json`, `wrong_shape`): stop the daemon, service or scheduler, then restore the file from a copy of the state directory. Moving it aside instead (on Windows, [with its `.present` file](#control-change-detection)) loses what it held. A loop with no `control.json` reads as disabled, without its stop or pause (issue it again), a hold for a person, a completion, an open question, a pending transfer, the `bbTarget` binding, the supersession fence, the note and the owner, and the next `enable`, `pause` or `stop` writes a new one. A missing `state.json` is started again by the next check, without the re-prompt and nudge counts, the active target, the record of the last check and send, the new-thread count, the spacing between created threads and the hold on a creation whose outcome is unknown. **When it could not be opened** (`cannot_open`): the file may be intact. Fix its permissions, and do not move it aside or delete it. **When something other than a regular file is in its place** (`not_a_file`, such as a directory): find out what put it there before moving or deleting anything; the record itself may be elsewhere, or inside it.
+What to do depends on the problem. **When the content is damaged** (`not_json`, `wrong_shape`, `too_large`): stop the daemon, service or scheduler, then restore the file from a copy of the state directory. Moving it aside instead (on Windows, [with its `.present` file](#control-change-detection)) loses what it held. A loop with no `control.json` reads as disabled, without its stop or pause (issue it again), a hold for a person, a completion, an open question, a pending transfer, the `bbTarget` binding, the supersession fence, the note and the owner, and the next `enable`, `pause` or `stop` writes a new one. A missing `state.json` is started again by the next check, without the re-prompt and nudge counts, the active target, the record of the last check and send, the new-thread count, the spacing between created threads and the hold on a creation whose outcome is unknown. **When it could not be opened** (`cannot_open`): the file may be intact. Fix its permissions, and do not move it aside or delete it. **When something other than a regular file is in its place** (`not_a_file`, such as a directory): find out what put it there before moving or deleting anything; the record itself may be elsewhere, or inside it.
 
 While `control.json` is unreadable, checks send nothing, but `pause`, `stop` and `resume` cannot be saved either, so nothing looptender offers holds the loop: stop the process that runs it.
 
@@ -1565,7 +1565,7 @@ looptender session reset -c /private/example-loop/looptender.yaml
 looptender session reset --target example-fallback -c /private/example-loop/looptender.yaml
 ```
 
-`session reset` forgets the saved session of a headless target (Claude Code, Codex, or an agent defined in configuration with `exact_resume`), so that its next turn starts a new conversation. Without `--target` it acts on the active target. It is the way out when a saved session cannot be used, and it can also be used to leave a conversation behind deliberately. The agent's context in the old conversation is not carried over; the conversation itself is not deleted or touched.
+`session reset` forgets the saved session of a headless target (Claude Code, Codex, an agent defined in configuration with `exact_resume`, or, unreleased, an [Antigravity target](#resetting-an-antigravity-target)), so that its next turn starts a new conversation. Without `--target` it acts on the active target. It is the way out when a saved session cannot be used, and it can also be used to leave a conversation behind deliberately. The agent's context in the old conversation is not carried over; the conversation itself is not deleted or touched.
 
 It sends nothing, starts nothing and clears no hold: if the loop is held, run `looptender resume` afterwards. The turn that reported the old session cannot bring it back. The next turn's session is saved and continued as usual. Older binaries do not honor the reset marker and can restore the old session from its completed turn; do not downgrade between reset and the first completed turn of the new conversation. Reset does not change the protocol 3 upgrade requirements for running wrappers.
 
@@ -1575,7 +1575,7 @@ It refuses, and changes nothing:
 - while a check is running (exit code 75; try again);
 - from a BB thread that does not own the loop, as for the other control commands;
 - from the loop's own supervised session (a process the loop's supervisor started, which carries its marker) and from the BB thread the loop is supervising, with exit code 2: a session reset is a person's step. Any other caller is allowed and recorded. This is a cooperative check, as for clearing a hold, not proof of a person;
-- for a BB thread or process target, whose conversation looptender does not own; for a Grok Build target, whose runner keeps its own session rule; and for a defined agent without `exact_resume`, whose every turn already starts a new conversation.
+- for a BB thread or process target, whose conversation looptender does not own; for a Grok Build or generic ACP target, whose runner keeps its own session rule; and for a defined agent without `exact_resume`, whose every turn already starts a new conversation.
 
 Reset owns the existing exclusive turn lock from its status sample through fence publication and session deletion, including before the first turn. Observe rechecks the sampled generation before saving a reported session. Send retains the same guard through session-derived arguments and setup, releasing it at the protocol 3 handoff before waiting for its wrapper. Contention refuses reset without waiting; a short competing observation may make the target appear busy. Provider limit queries happen outside these guards. Ordinary same-loop CLI commands also serialize under the tick lock; these runner guards do not authorize another loop or caller to reset the target.
 
@@ -1584,6 +1584,22 @@ The per-turn fence is a bounded, canonical regular record: malformed, oversized,
 If recording history fails after the session is reset, the command reports failure and says the reset already happened; inspect before retrying. An unavailable reset marker prevents observation or sending from treating the old result as a fresh session.
 
 The reset is recorded. `runs.jsonl` gets a `session_reset` event with the target, whether a session was saved, the `--note` text, and who ran it: `by` is `thread` with the BB thread ID, or `terminal` when no thread identity was present. `timeline` shows it in words (`session reset by a BB thread` or `session reset from a terminal or scheduler`) without any identity or session identifier, and keeps it among the records of who had the loop. A build older than this change shows that record's operation as `unavailable`. `--json` prints a `session_reset` object with `target`, `hadSession`, `by` and the holds still in force.
+
+#### Resetting an Antigravity target
+
+Unreleased; fixture-tested with a stand-in agent only. The same command, with the same callers, record and holds, forgets an Antigravity target's saved conversation. It is the way out of the [lost-conversation hold](antigravity.md#a-conversation-agy-no-longer-has). It sends nothing to `agy`, starts nothing, and deletes nothing in Antigravity's own store.
+
+The paragraphs above about the turn lock and the per-turn fence describe the headless runner. An Antigravity target keeps its own records instead: reset holds the target's send lock, writes `acp-session-reset.json` naming the last turn, then removes `acp-session.json`. That record is what stops a later check from restoring the conversation from the last turn's own records; the next turn opens with `session/new`, and its conversation is saved and resumed as usual. After a reset, the turn that found the conversation missing is an ordinary `unknown` failure, so `looptender resume` leads to a new prompt in a new conversation.
+
+Besides the refusals above, it refuses and changes nothing:
+
+- while a send to that target is starting or its turn is running;
+- while the last turn's start is unconfirmed (run [`session clear-unconfirmed`](antigravity.md#detached-runner) first);
+- while a permission request interrupted the last turn and no check has recorded that hold yet (the next check records it; then reset).
+
+If the record is written but the saved conversation is not removed, because the removal failed or the command was interrupted between the two steps, the reset is unfinished: the command reports it when it can, and until `session reset` is run again every check and send on that target fails closed with an error that says to run it again. The second run finishes the removal and reports the conversation it removed (`hadSession: true`). A target with a saved conversation and no recorded turn is reset by removing the conversation alone.
+
+A build older than this change does not read `acp-session-reset.json`. Going back to an older build after a reset, before the new conversation's first turn has been recorded, may resume the old conversation: the older build restores it from the last turn's records.
 
 ## A wait that ends by itself
 
@@ -2560,6 +2576,29 @@ Each notification poll shares the tick lock with normal ticks and retargets and 
 
 This acceleration applies to `keepgoing daemon` only. Cron, BB automations, and other external schedulers invoke `tick` on their own cadence; their timers are not changed. Fixtures cover completed/failed/interrupted notices, batching, deduplication, saved-cursor restart, control holds, other active lanes, pending parent interactions, lock contention, and bounded slow queries. No live lane turns or paid calls were started for this verification. Confirmed pending lane input discovered during an early completion check advances an escalation tick instead of a wake; the same hold rules apply.
 
+### Early checks at a turn's end
+
+The daemon does not wait a whole `interval` after a turn ends when Looptender can see the end. It brings the ordinary check forward, and that check applies every rule as usual.
+
+| Agent | How the end is seen |
+| --- | --- |
+| Headless Claude Code, Codex and custom agents | The turn's wrapper leaves a [wake hint](wake-hints.md) (v0.6.0) |
+| Antigravity, Grok Build and other agents over ACP | The same hint (from v0.7.0) |
+| BB | The daemon reads it in the log it already polls for lane outcomes, with or without the BB plugin (from v0.7.0). It needs the time BB gives the `turn/completed` event |
+| `process` | The daemon runs the status command every 30 seconds while a turn may be running (from v0.7.0). [`process.turn_end_poll`](configuration.md#process) changes that, and `0s` turns it off |
+
+An early check comes at least 15 seconds after the one before. On BB it uses a turn end for up to 30 seconds; if the thread still shows active after that, the ordinary interval applies.
+
+**With `process`,** the daemon counts a turn as ended when it saw it running and then not running, or when the status command says with `endedSecondsAgo` that it ended after the last check. A turn that begins and ends between two reads, with no `endedSecondsAgo`, waits for the ordinary interval: without either sign, a status command that is slow to show a new turn would look like a turn that is over. A read that fails, or takes longer than 5 seconds, changes nothing. While it runs, a stop or a pause waits for it. Nothing is read while the loop is stopped, paused, held or completed, has used up its sends, or has no turn that may be running.
+
+#### When early checks stop
+
+From v0.7.0, after five short turns in a row that changed nothing Looptender can see, a turn's end no longer brings a check forward, for any agent. Only the early checks stop: the ordinary interval, the no-progress limit, the caps, stop and pause work as before. A turn is short when it ended less than 2 minutes after the wake that started it, by Looptender's own records. If either time is missing, it counts as short. With `process`, the end comes from `endedSecondsAgo`; **a status command that does not report it goes back to the ordinary interval after five turns that changed nothing**, however long they were. The count goes back to 0 when an idle wake follows a longer turn or a change. What counts as a change is the same as for [idle spacing](configuration.md#spacing-idle-wakes-that-changed-nothing), whether or not that is on: a commit or a change to a tracked file in `progress.repositories`, another turn, a lane's outcome or error, or a new goal, control or route.
+
+**An agent that does real work in turns under 2 minutes, with no repository listed, goes back to the ordinary interval after five turns.** Looptender cannot see that work. List the repository in `progress.repositories` to keep the early checks.
+
+`status` says so on an `early checks: off` line, and `status --json` in `earlyChecks`. A lane's outcome on BB still brings a check forward. The count is in `early-checks.json` in the state directory. If it cannot be read, the daemon uses the ordinary interval, and the next idle wake starts the count over.
+
 ### Free lane slots
 
 From v0.6.0, opt-in, fixture-tested only. While a lane works, an idle coordinator gets no ordinary wake, even when most of its lanes have finished. With `progress.lane_slots: 4` ([configuration](configuration.md)), a person says how many lanes the loop is expected to keep busy. `init --lane-slots 4` writes the key, and `--succeeds` carries it. **New coordinator** in Studio, with lanes on, writes 4 or its cap on running lanes when that is lower (2 today) and says so in the review; with lanes off it writes no key.
@@ -2768,7 +2807,7 @@ If another check holds the lock, the command waits at most five seconds for it. 
 
 Loop ownership follows the rules of `keepgoing stop`: anyone who may ask for a stop may have it carried out, and a different BB thread does not need to take the loop over. The check does only what the next check would do for the saved stop; if a resume has lifted the stop, it records a check that did nothing and leaves the counts of failed checks as they were. The panel and the menu act as no BB thread. Their stops are offered as options and carried out at once ([stop options](local-clients.md#reviewed-pause-stop-and-resume-client-review-client-apply)); a change there is given 20 seconds, which the stop check takes as its hard limit, so what it cannot reach in that time the next check finishes.
 
-The command exits 0 when the stop was carried out and recorded, even if the check could not observe the target, and when it was left to a running check or to another loop's live check on the session; it exits 1 when the stop was saved but could neither be carried out nor left to a check (the configuration changed on disk in any other folder, the lock could not be taken, or the check could not be recorded). When the configuration [changed in a folder the loop's agent may write](configuration.md#where-the-configuration-may-live), or its record cannot be read, the stop is saved and the command exits 0, but neither it nor the next check ends a running turn or stops the lanes; the command says so and how to end the turn. `keepgoing stop` and `keepgoing client stop` agree on this. The stop check's warnings are printed.
+The command exits 0 when the stop was carried out and recorded, even if the check could not observe the target, and when it was left to a running check or to another loop's live check on the session; it exits 1 when the stop was saved but could neither be carried out nor left to a check (the configuration changed on disk in any other folder, the lock could not be taken, or the check could not be recorded). When the configuration [changed in a folder the loop's agent may write](configuration.md#where-the-configuration-may-live), or its record cannot be read, the stop is saved and the command exits 0, but the next check carries nothing out. The command itself ends the running turn of a headless agent, from looptender's own records, and says so only when the turn's process group is gone (a program the agent started outside it may still run); it does not end a turn on a BB thread and does not stop the lanes. It says which of these happened, and how to end a turn it left running. `keepgoing stop` and `keepgoing client stop` agree on this. The stop check's warnings are printed.
 
 Studio's Stop and "Stop all" do the same on confirming, for an agent that can be stopped mid-turn. The lanes are stopped too only when you choose them in the review; otherwise they keep running. Its review says so before you confirm, and its result says whether the turn was cut off, no turn was seen running, or the stop was left to a check. When lanes were chosen, the result also counts them as `stop --lanes --immediately` does: stopped, already idle, left to another loop, failed and not checked. If any lane failed or was not checked, the outcome is `partial`, never `done`. "Stop all" names each loop it could not stop at once. A loop whose stop failed is `uncertain`, and one the 20 seconds did not reach is "not stopped yet", left to its next check. Either makes the group's outcome `partial` or `uncertain`.
 
@@ -3356,6 +3395,22 @@ is not a state-preserving restart; `stop` acts on the target and `resume` clears
 holds. This facility adds no combined restart operation. Source fixtures do not
 establish installed legacy migration, service restart or live-provider acceptance.
 
+## What a stop holds
+
+A stop holds the loop the person stopped until a person resumes it. A pause works the same way.
+
+A stop or pause [saved outside the loop's controls](configuration.md#holds-saved-outside-the-controls) has to find its loop again without them, so it holds by name and place:
+
+- **What is held.** Every loop with the stopped loop's name, and every loop that uses its configuration file or its state folder, also after you move, rename or copy the project. A loop of the same name that is not registered is held too, whether it was there before the stop or was made later.
+- **What is not held.** A separate loop of the same name that was registered when the stop was saved. Its configuration and state folder must have been readable then, and must never have belonged to the stopped loop. The stop writes down its path and the identity of its folder. If either changes later, for example because the folder was replaced or the project moved, that loop is held as well. When the stopped loop's configuration file and state folder are not both there at the stop, for example because an old registry entry was stopped, no loop is left out.
+- **How a hold ends.** One `resume` ends it for good for the loop you resume, and the reply names the stop it ended. Nothing else ends it: when the loop's controls lose the stop, for example because an earlier copy of the state folder was put back, the next check puts it there again. The other loops it holds stay held until you resume each of them. A later stop is a new one: it holds all of them again, except the separate loops that are registered by then.
+- **New loops.** `looptender init`, and a start from Studio or the BB plugin, make a loop that earlier stops of that name do not hold, unless it uses a place of a stopped loop. A project you copy or set up by hand needs one `resume`.
+- **While the configuration file names another loop.** Nothing starts from the file until you run `resume` there. That lets the other loop run, and the first one stays stopped. A stop given then is for the loop the file names. Once the file names the first loop again, that stop holds it too, until one `resume`.
+
+`status`, Studio and Telegram name the stop that holds a loop: which loop was stopped, when, and that one resume ends it. `status` names the newest one and says how many earlier ones there are.
+
+A resume is written down in the loop's state folder, with that folder's identity, so a copy of a resumed folder is held again. The resume still counts at the same path when the disk gets another number, as an external disk can. Only stops whose files are still there are kept in that list. On a disk that does not record when a folder was made, a new folder that gets the same path and number as a resumed one counts as that folder. If such a disk also gets another number each time it is connected, a resumed loop is held again each time.
+
 ## Damaged-control Pause freeze
 
 On macOS and Linux, CLI `pause` can persist a restrictive freeze when an existing
@@ -3365,13 +3420,16 @@ normal paused record. Ownership, prior holds and target bindings remain unknown;
 all original bytes are retained privately in the canonical record. The command
 preserves the existing policy that any calling thread may add a restrictive
 Pause; it records the unchanged caller as provenance without granting ownership.
-Windows and other platforms explicitly refuse this freeze without changing the
-record. Their damaged-control Pause acceptance remains open.
+Windows and other platforms have no such freeze. There the record is left
+unchanged and, since v0.7.0, the pause is
+[saved outside the controls](configuration.md#holds-saved-outside-the-controls).
 
 The freeze works the same when a [recorded configuration](configuration.md#where-the-configuration-may-live) can no longer be loaded: it goes to the state folder on record.
 
 Pause waits at most two seconds to drain the existing tick lock, then takes the
-control lock without waiting. A busy/refused drain does not acknowledge Pause.
+control lock without waiting. A busy/refused drain does not acknowledge Pause
+in the record: the pause is then [saved outside the controls](configuration.md#holds-saved-outside-the-controls),
+and the damaged record keeps the loop from starting anything.
 After checking the exact bytes, native file/directory identity and loaded source
 bindings again, it writes private staging, syncs and closes it, atomically renames
 it over the canonical record, and syncs the containing directory before reporting
@@ -3807,7 +3865,7 @@ All ownership fields are required:
 | `enrollmentRef` | Nonblank text, up to 2048 bytes, without control characters |
 | `coordinator` | Object with exactly `selectedConfig`, `canonicalConfig`, `runtime`, `target` and `sources` |
 
-The three paths must be clean absolute non-root paths of at most 4096 bytes, without control characters. Configured saves compare the selected config spelling (which governs relative inputs), its resolved canonical file, the resolved runtime, the Antigravity primary target and the configuration's full source digest. `target` is `primary`. `sources` is the 64-character lowercase SHA-256 digest of the configuration source snapshots, including fallback and route-list inputs. The runtime-only stop accepts the canonical directory itself, reads no configuration and compares the supplied incarnation to the stored claim. Filesystem access and the claim are cooperative local evidence. They do not authenticate a caller or grant permission over a provider session.
+The three paths must be clean absolute non-root paths of at most 4096 bytes, without control characters. A configured `pause` or `stop` compares the resolved runtime and the selected config spelling; a loop registered with that config and runtime also passes, for example after `config move`. What the file holds does not matter to them, so they work after it changed or when it cannot be loaded. Everything else done under the claim also compares the resolved canonical file, the Antigravity primary target and the configuration's full source digest. `target` is `primary`. `sources` is the 64-character lowercase SHA-256 digest of the configuration source snapshots, including fallback and route-list inputs. The runtime-only stop accepts the canonical directory itself, reads no configuration and compares the supplied incarnation to the stored claim. Filesystem access and the claim are cooperative local evidence. They do not authenticate a caller or grant permission over a provider session.
 
 The saver pins the existing directory, control file and lock with open descriptors. It checks the same lock inode and original control bytes under the lock, then stages, syncs and replaces the record relative to the directory descriptor. Missing runtime, control or lock files cannot be created by this command. Final symlinks and linked control or lock files are refused. Rechecks detect observed replacements. An identical filesystem restore is outside the evidence available here.
 

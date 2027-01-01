@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -111,11 +112,11 @@ func awayForward(parent context.Context, cfg *config.Config, e report.Event) {
 		return
 	}
 	loops, err := awayLoops("")
-	if err != nil || !awaySelfInScope(cfg, *r, loops) {
+	if err != nil || !awayReportsSelf(cfg, *r, loops) {
 		return
 	}
 	code := awayNeedsCode(cfg, e, *r, loops)
-	if code == "" {
+	if code == "" || code == "all_held" && !awaySelfInScope(cfg, *r, loops) {
 		return
 	}
 	print := ""
@@ -257,6 +258,17 @@ func awaySelfInScope(cfg *config.Config, r away.Record, loops []awayLoopRef) boo
 	return r.InScope(key, cfg.Loop.Name)
 }
 
+func awayReportsSelf(cfg *config.Config, r away.Record, loops []awayLoopRef) bool {
+	for _, l := range loops {
+		if filepath.Clean(l.entry.StateDir) == filepath.Clean(cfg.Loop.StateDir) {
+			return awayReports(r, l)
+		}
+	}
+	return awaySelfInScope(cfg, r, loops) || slices.ContainsFunc(loops, func(l awayLoopRef) bool {
+		return l.entry.Loop == cfg.Loop.Name && awayReports(r, l)
+	})
+}
+
 func awayAllHeld(r away.Record, loops []awayLoopRef, self string, selfWaits bool) bool {
 	scoped := awayInScope(r, loops)
 	if len(scoped) == 0 {
@@ -328,7 +340,7 @@ func awayDigestTick(e env, cfg *config.Config) {
 		e.errf("warning: away digest not sent: the loop registry could not be read: %v", err)
 		return
 	}
-	if !awaySelfInScope(cfg, *r, loops) {
+	if !awayReportsSelf(cfg, *r, loops) {
 		return
 	}
 	var claimed *away.Record

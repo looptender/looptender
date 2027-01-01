@@ -788,6 +788,15 @@ func TestLimitsPlacesCoverEveryAdapter(t *testing.T) {
 	}
 }
 
+func TestObservedLoopSeesALimitOnlyWithALimitsFile(t *testing.T) {
+	for file, want := range map[string]string{"": limitsAbilityNo, "limits.jsonl": limitsAbilitySometimes} {
+		got := limitsAbilitiesOf(config.Agent{Adapter: config.SessionpipeAdapter, Sessionpipe: &config.Sessionpipe{LimitsFile: file}})
+		if got.SeesLimit != want || got.SaysReset != want || got.MovesAway != limitsAbilityNo {
+			t.Errorf("limits_file %q: %+v, want limit and reset %s and no move", file, got, want)
+		}
+	}
+}
+
 func TestAskReadsTheLimitsPlanWithoutIdentifiers(t *testing.T) {
 	w := limitsFixtureWorld(t)
 	r := studioAskReader{api: &studioAPI{reader: &dockReader{directory: w.registry, accountsDir: filepath.Join(w.root, "accounts"), staleAfter: defaultStaleAfter}}}

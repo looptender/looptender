@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 type stopMessage struct {
@@ -32,7 +34,7 @@ func validStopID(s string) bool {
 
 func readStopMessage(path string) (stopMessage, error) {
 	var m stopMessage
-	f, err := os.Open(path)
+	f, err := snapshot.Open(path)
 	if err != nil {
 		return m, err
 	}

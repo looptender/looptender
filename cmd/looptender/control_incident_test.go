@@ -152,6 +152,7 @@ func TestControlHistoryFailurePreservesHoldsAndReports(t *testing.T) {
 }
 
 func TestControlHistoryRejectsUncommittedChange(t *testing.T) {
+	ownWritableHome(t)
 	f := newFixture(t)
 	dir := filepath.Join(f.dir, "state")
 	if code, _, errs := f.run("enable"); code != 0 {
@@ -168,9 +169,7 @@ func TestControlHistoryRejectsUncommittedChange(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, control.FileName), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, _ := f.run("pause"); code != exitFailed {
-		t.Fatal(code)
-	}
+	holdIsSavedOutside(t, f, "pause")
 	after, _ := os.ReadFile(filepath.Join(dir, incident.FileName))
 	if !bytes.Equal(before, after) {
 		t.Fatal("invented successful control save")

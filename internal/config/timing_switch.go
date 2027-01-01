@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	snapfile "github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/userdir"
 )
 
@@ -62,7 +63,7 @@ func (l Loop) TimingActive() bool {
 func (l Loop) TimingOwnerOff() bool { return l.TimingOn() && !l.TimingActive() }
 
 func LoadTimingSwitch(path string) (TimingSwitch, error) {
-	f, err := os.Open(path)
+	f, err := snapfile.OpenRegular(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return TimingSwitch{Version: 1}, nil
 	}

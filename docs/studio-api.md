@@ -289,7 +289,9 @@ Rules:
   `menu and panel closed`), the full sentence in `text`, and either the
   Accounts `action` that fixes it or, where Studio has none, `fix`: one
   sentence saying what the person does. Actions are `use_current_program`
-  (a missing Claude Code program, offered only when the installed launcher
+  (a missing Claude Code or Codex program; for Codex, offered when a
+  standalone Codex launcher is found, with no signature or version check;
+  for Claude Code, offered only when the installed launcher
   names a version the usage reader supports that carries Anthropic's code
   signature; the signature is checked once per build, keyed by the file's
   path, device, inode, size and modification and change times, and while
@@ -750,13 +752,28 @@ loops on confirming as well as BB loops.
 
 The earlier panel (`api/v1`), the menu and the CLI keep their own wording.
 
+A stop or pause that a loop's own controls cannot take is
+[saved outside them](configuration.md#holds-saved-outside-the-controls), for one
+loop and for `all`: when a check holds the controls, when they or the
+configuration cannot be read, or when looptender does not know the loop's state
+folder. The review says so and why. For one loop `result.outcome` is `done`; for `all` it
+is `partial` when a running turn may go on, because the state folder is not known
+or the configuration cannot be used. Such a loop
+has `pause` and `stop` in `can` until that hold is saved, and its `reason` then
+says which one is. A page needs no change for this: it shows `lines`, `details`,
+`can` and `reason` as sent.
+
+A loop held by a saved hold that cannot be read has `state` `waiting_for_you`
+and `phrase` `Held`, and no `resume` in `can`. Its `reason` names the file and
+the command that ends this; without identifiers it gives the file's name and says
+to run `looptender status`.
+
 A review of `all` says first, in the same two lines, how many loops are left
-out and why: "mid-check" when looptender was checking the loop, "unreadable"
-when its control record could not be read, "with no readable configuration",
-and "under local control" when a local control record holds it, which only its
-own coordinator changes. They are named first in `details` and again in
-`result.lines`, `result.text` repeats the count, and `result.outcome` is then
-`partial`, never `done`. Loops already held or archived are not counted as left
+out: those "under local control", which only their own coordinator changes. They
+are named first in `details` and again in `result.lines`, `result.text` repeats
+the count, and `result.outcome` is then `partial`, never `done`. Loops whose
+hold is saved outside their controls are named next in `details`, however many
+there are. Loops already held or archived are not counted as left
 out. An observed loop is described as no longer checked, never as stopped.
 Queued lane messages that BB may still run are in the second line, and the
 first says when no supervisor is answering, because the next check may then not
@@ -1038,7 +1055,12 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     not fix `program_missing`: when the selected program is gone, `prepare` is
     refused; use `use_current_program`.
   - `{"action": "use_current_program", "account": "<handle>"}` — strictly
-    local person-only, Claude Code only. `prepare` finds the Claude Code
+    local person-only, Claude Code and Codex only. For Codex, `prepare` finds
+    the standalone launcher (a `codex` link on this Studio's `PATH`, or
+    `~/.local/bin/codex`, that goes through `current` in
+    `.codex/packages/standalone`) and checks no signature or minimum
+    version, and the preview shows where the program and launcher are; the
+    rest is the same. For Claude Code, it finds the
     launcher (a `claude` link on this Studio's `PATH`, or
     `~/.local/bin/claude`) and offers it only when the build it names is one
     the usage reader would run: a supported version carrying Anthropic's code
@@ -1046,8 +1068,9 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     names a versioned file in the standard layout follows the launcher on its
     own and is not `program_missing`, so this is for a program outside that
     layout.
-    The preview is path-free: the old program's version, whether it is still
-    installed, and the launcher's current version. `confirm`
+    `confirm` uses the program the review named, or asks for a new review.
+    For Claude Code the preview is path-free: the old program's version,
+    whether it is still installed, and the launcher's current version. `confirm`
     (`{"action": "use_current_program"}`) makes the same change as
     `looptender accounts update --cli` with the launcher, pinned to the
     reviewed revision: provider, label, mode, account directory and working

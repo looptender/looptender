@@ -99,12 +99,12 @@ var (
 )
 
 func appendLine(path string, build func(locked bool) []byte, perm os.FileMode, sync bool) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, perm)
+	f, err := OpenRegularFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, perm)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	l, err := os.Open(path)
+	l, err := OpenRegular(path)
 	if err != nil {
 		return err
 	}
@@ -146,7 +146,7 @@ func appendLine(path string, build func(locked bool) []byte, perm os.FileMode, s
 	}
 	end := info.Size()
 	if end > 0 {
-		if r, err := os.Open(path); err == nil {
+		if r, err := OpenRegular(path); err == nil {
 			last := make([]byte, 1)
 			if _, err := r.ReadAt(last, end-1); err == nil && last[0] != '\n' {
 				line = append([]byte{'\n'}, line...)
@@ -159,7 +159,7 @@ func appendLine(path string, build func(locked bool) []byte, perm os.FileMode, s
 	}
 	if err := Write(f, line); err != nil {
 		if now, serr := f.Stat(); locked && serr == nil && now.Size() > end {
-			if w, oerr := os.OpenFile(path, os.O_WRONLY, 0); oerr == nil {
+			if w, oerr := OpenRegularFile(path, os.O_WRONLY, 0); oerr == nil {
 				_ = w.Truncate(end)
 				w.Close()
 			}
@@ -176,7 +176,7 @@ func HoldAppendLockForTest(path string) (release func(), err error) {
 	if !testing.Testing() {
 		panic("snapshot: HoldAppendLockForTest called outside a test binary")
 	}
-	l, err := os.Open(path)
+	l, err := OpenRegular(path)
 	if err != nil {
 		return nil, err
 	}

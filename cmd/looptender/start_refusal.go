@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/snapshot"
@@ -189,7 +190,7 @@ func loadStartRefusal(stateDir string) *startRefusal {
 }
 
 func readRefusal(path string) *startRefusal {
-	b, err := os.ReadFile(path)
+	b, err := snapshot.ReadRegular(path, config.MaxFileBytes)
 	if err != nil {
 		return nil
 	}
