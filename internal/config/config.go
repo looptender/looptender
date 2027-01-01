@@ -1331,6 +1331,8 @@ func resolveArgv(base string, argv []string) {
 	}
 }
 
+func ResolvePath(base, p string) string { return resolve(base, p) }
+
 func resolve(base, p string) string {
 	if strings.HasPrefix(p, "~/") {
 		if home, err := os.UserHomeDir(); err == nil {
