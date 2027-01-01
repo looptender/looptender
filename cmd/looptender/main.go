@@ -202,6 +202,8 @@ Fallbacks:
                            Every fallbacks command takes --loop NAME in place of -c
   limits plan              What each coordinator does when a limit hits: what it runs now, its fallbacks in order,
                            whether each is ready, and what to fix; reads saved records only (--loop NAME, --json)
+  limits set               Set the whole list of fallbacks, in order, for coordinators or the default list;
+                           preview, then confirm (limits set --help)
   routes list              Show the standard route list and each registered loop's routes
   routes add|move|remove|off|on
                            Change the standard route list (a person only), or with
