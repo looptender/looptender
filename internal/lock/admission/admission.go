@@ -123,7 +123,24 @@ func bound(io operations, path string, f *os.File) (os.FileInfo, error) {
 	}
 	return st, nil
 }
+
+const openAttempts = 3
+
+var errCreatedByPeer = errors.New("admission file was created by a peer")
+
 func openBound(ctx context.Context, io operations, path string, write, create bool) (*os.File, error) {
+	for attempt := 1; ; attempt++ {
+		f, e := openChecked(ctx, io, path, write, create)
+		if e != errCreatedByPeer {
+			return f, e
+		}
+		if attempt == openAttempts {
+			return nil, ErrUnknown
+		}
+	}
+}
+
+func openChecked(ctx context.Context, io operations, path string, write, create bool) (*os.File, error) {
 	before, e := io.lstat(path)
 	if canceled := check(ctx); canceled != nil {
 		return nil, canceled
@@ -145,6 +162,9 @@ func openBound(ctx context.Context, io operations, path string, write, create bo
 	if e != nil {
 		if canceled := check(ctx); canceled != nil {
 			return nil, canceled
+		}
+		if !exists && errors.Is(e, os.ErrExist) {
+			return nil, errCreatedByPeer
 		}
 		return nil, ErrUnknown
 	}
