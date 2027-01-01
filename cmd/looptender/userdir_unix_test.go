@@ -149,7 +149,7 @@ func TestPanelOpensTheRunningPanelAfterTheNameChanges(t *testing.T) {
 		t.Fatal("the earlier name is not in use")
 	}
 	code, out, errs := panelRunHere("--read-only", "--no-open")
-	if code != exitOK || !strings.Contains(out, "Open this address") || strings.Contains(errs, "another registry") {
+	if code != exitOK || !strings.Contains(out, "Open this link") || strings.Contains(errs, "another registry") {
 		t.Fatalf("open: %d %s %s", code, out, errs)
 	}
 	if held, _ := lock.Held(filepath.Join(state, "keepgoing", "panel"), panelServerLock); held {

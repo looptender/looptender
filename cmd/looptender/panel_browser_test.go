@@ -155,8 +155,8 @@ func TestPanelWithoutABrowserPrintsTheAddressAndLaunchesNothing(t *testing.T) {
 			t.Fatalf("%s: %d %s %s", platform, code, out.String(), errs.String())
 		}
 		text := out.String()
-		if !strings.HasPrefix(text, "No browser was started: ") || !strings.Contains(text, "could not be determined") || !strings.Contains(text, "Open this address in a browser on this computer within 30 seconds") ||
-			!strings.Contains(text, "Anyone who can read this terminal can use it") {
+		if !strings.Contains(text, "\nNo browser was started: ") || !strings.Contains(text, "could not be determined") || !strings.Contains(text, "Open this link within 30 seconds (it works once)") ||
+			!strings.Contains(text, "Anyone who can read this terminal can use the link until then.") {
 			t.Fatalf("%s: %s", platform, text)
 		}
 		address := text[strings.Index(text, "http://127.0.0.1:"):]

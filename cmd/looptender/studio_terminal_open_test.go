@@ -32,7 +32,7 @@ func runStudioTerminal(t *testing.T, o panelOptions) (*dockBuffer, func() string
 	t.Cleanup(cancel)
 	out, errs, done := &dockBuffer{}, &dockBuffer{}, make(chan int, 1)
 	go func() { done <- studioInTerminal(env{ctx, out, errs}, "studio", o, studioOpenKey, nil) }()
-	for end := time.Now().Add(30 * time.Second); !strings.Contains(out.String(), "Press Ctrl-C"); time.Sleep(10 * time.Millisecond) {
+	for end := time.Now().Add(30 * time.Second); !strings.Contains(out.String(), "press Ctrl-C"); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatalf("Studio did not start: %s %s", out.String(), errs.String())
 		}

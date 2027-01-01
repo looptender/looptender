@@ -50,7 +50,8 @@ Studio opens without leaving the editor too. `looptender studio
 --no-open` prints a `127.0.0.1` address, and VS Code opens such links from its
 terminal in its [own browser](https://code.visualstudio.com/docs/debugtest/integrated-browser)
 by default (**page**). Studio [opened in a tab there](#seen-in-vs-code-on-2027-01-01)
-(**seen**); its layout and controls in that tab were not reported.
+(**seen**), its Settings page was readable and moving between pages worked; its
+controls in that tab were not tried.
 
 ### Seen in VS Code on 2027-01-01
 
@@ -65,7 +66,7 @@ day, on macOS with the same VS Code and Looptender versions.
 | 2. Set up the loop | Ready to check | Yes. Before `enable`, a check says `disabled` |
 | 3. Leave a question open | `waiting on a person` | Yes |
 | 3. Answer, let the turn finish | `between turns` | Yes, but only once the turn ended. For the 20 seconds of work after the answer it still read `waiting on a person` |
-| 4. Open Studio in VS Code | A tab that shows the loop | Studio opened in a tab inside VS Code. Only the opening was seen: what the tab showed, its layout and its controls were not reported |
+| 4. Open Studio in VS Code | A tab that shows the loop | Studio opened in a tab inside VS Code. Its Settings page was readable with the file list, the terminal and a chat panel open, and moving between pages worked. Whether it showed the loop was not reported, and its controls were not tried |
 | 5. Close the chat | Held for a person | When VS Code quit, and when the chat's tab was closed ([seen later that day](../testing.md#lanes-from-a-vs-code-chat-2027-01-01)). Hiding the panel or starting another chat left the session running |
 | 5. Open it again, send a message, resume | `between turns` | Yes. The loop stayed held until it was resumed, from a terminal, not Studio |
 
@@ -108,7 +109,7 @@ Note the four versions. For Codex, trust the hooks first (`codex`, then
 | Need | What serves it | State |
 | --- | --- | --- |
 | Watch a chat | [Sessionpipe](../sessionpipe.md#observed-sessions), for every agent it hooks, in whatever editor runs it | Works; seen in VS Code with Claude Code only |
-| See loops, pause, resume and stop them | [Studio](../studio-api.md), in any browser, the editor's own included | Works; opened in a tab inside VS Code, its controls there not checked |
+| See loops, pause, resume and stop them | [Studio](../studio-api.md), in any browser, the editor's own included | Works; opened in a tab inside VS Code, its controls there not tried |
 | Supervise fully, with no editor chat | Agents Looptender starts itself, over [ACP](acp-adoption-and-conformance.md) or headless | As the [matrix](../adapters.md#matrix) says |
 
 A chat that is only watched gets no re-prompt, retry or move at a usage limit, and
@@ -170,7 +171,7 @@ checks, so count the record above as one of them, and add a Codex chat.
 
 ## Still to check
 
-- The rest of step 4: whether the loop, the layout and the controls work in
+- The rest of step 4: whether the loop shows and the controls work in
   Studio's tab inside VS Code. A person has to do it, because Studio is started
   by a person.
 - Codex in a running editor, including its wait for a permission.

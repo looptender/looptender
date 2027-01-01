@@ -29,7 +29,8 @@ results retain their existing handling.
 A loop with `adapter: sessionpipe` watches one session of any agent sessionpipe
 hooks (Claude Code, Codex, Gemini CLI, Antigravity, Devin and the others its
 README lists), including an interactive session looptender did not start and
-cannot reach. It reads one file and runs nothing during a check.
+cannot reach. It reads one file and runs nothing during a check. For a chat in
+VS Code, start with [Using Looptender with VS Code](vscode.md).
 
 ### Try it in five minutes
 
@@ -206,8 +207,9 @@ In Claude Code's terminal program you can also type
 ### A chat in VS Code
 
 The Claude Code and Codex extensions for VS Code and Cursor run the same hooks
-as their command line programs, so a loop can observe a chat in the editor. The
-steps are the five above, with these differences:
+as their command line programs, so a loop can observe a chat in the editor.
+[Using Looptender with VS Code](vscode.md) has the short steps. They are the five
+above, with these differences:
 
 - **The session's id.** The Claude Code panel has no `!` shortcut. From v0.7.0,
   ask the chat to [run setup itself](#setting-up-from-inside-the-chat). In
@@ -240,7 +242,8 @@ steps are the five above, with these differences:
 v0.6.0): the session's id, turns, a permission question, quitting, and resuming
 the loop after the chat was opened again all read as described above. Codex in a
 running editor, Cursor, Windows and Linux have not been checked. Studio opened in
-a tab inside VS Code the same day; its layout and controls there were not checked.
+a tab inside VS Code the same day; its Settings page was readable and moving
+between pages worked. Its controls there were not tried.
 
 Before that, the programs inside the two extensions
 (Claude Code 2.1.353, Codex 26.1215.41732), run on macOS in a scratch home with a
@@ -553,9 +556,14 @@ loop:
 - **What counts as sent.** Send waits 3 s.
   - **Refused within that time:** the refusal's code is kept, from a fixed set
     (`ask_off`, `folder`, `harness`, `loop`, `busy`, …; anything else counts as
-    `other`, and `no_daemon` means the service was not answering). Sessionpipe
-    0.22.1 refuses a wake to a session that is in use with `harness`. The wake
-    counts as not sent, and none of sessionpipe's words are kept.
+    `other`, and `no_daemon` means the service was not answering). The wake
+    counts as not sent, and none of sessionpipe's words are kept. In the
+    [stand-in check](testing.md#a-wake-delivered-to-a-stand-in-agent),
+    Sessionpipe 0.22.1 refused a wake to a Codex session that had just been
+    written to, with `harness`.
+  - **A Claude Code session open in a window is not refused.** A copy of it
+    answers, unless `sessionpipe wait` is running in the chat
+    ([a wake in an open chat](#a-wake-in-an-open-chat)).
   - **Still running then:** the wake is a delivery under way.
   - **Failed without a refusal code:** whether it reached the session is
     unknown, and it is not retried at once.

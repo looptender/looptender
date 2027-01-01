@@ -52,15 +52,24 @@ const panelExpiredPage = `<!doctype html>
   </div>
 </header>
 <main class="notice">
-  <h1>This link to the looptender panel has expired</h1>
-  <p class="lede">Run <code class="command" id="command">looptender panel</code> in a terminal to open the panel again.</p>
+  <h1>This Studio link has expired or was already used</h1>
+  <p class="lede">Run <code class="command" id="command">looptender studio</code> in a terminal to open Studio again.</p>
   <p class="copy" id="copy-row" hidden><button type="button" class="btn" id="copy">Copy the command</button> <span id="copied" role="status" aria-live="polite"></span></p>
-  <p>Each link opens the panel once, within 30 seconds. An open panel stops working when the browser session ends or the panel server stops.</p>
-  <p>Your loops are not affected. The panel only shows them.</p>
+  <p>Add <code>--no-open</code> to get a link instead of a browser window.</p>
+  <p>Each link opens Studio once, within 30 seconds. An open page stops working when the browser session ends or Studio is closed.</p>
+  <p>Your loops are not affected.</p>
 </main>
 </body>
 </html>
 `
+
+const studioTerminalExpiredLede = `  <p class="lede">Press Enter in the terminal that runs Studio to get a new link.</p>`
+
+var studioTerminalExpiredPage = func() string {
+	start := strings.Index(panelExpiredPage, `  <p class="lede">`)
+	end := strings.Index(panelExpiredPage, `  <p>Each link`)
+	return panelExpiredPage[:start] + studioTerminalExpiredLede + "\n" + panelExpiredPage[end:]
+}()
 
 type panelOpening struct {
 	expires time.Time
@@ -540,7 +549,11 @@ func (h *panelHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *panelHandler) expired(w http.ResponseWriter, status int) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	_, _ = io.WriteString(w, panelExpiredPage)
+	page := panelExpiredPage
+	if h.terminal != nil {
+		page = studioTerminalExpiredPage
+	}
+	_, _ = io.WriteString(w, page)
 }
 
 func (h *panelHandler) open(w http.ResponseWriter, r *http.Request) {
