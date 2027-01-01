@@ -3258,7 +3258,7 @@
       pane.appendChild(lwBox);
     }
     if (list(l.wakePolicy).length) pane.appendChild(el("p", "detail wake-policy", say(l.wakePolicy)));
-    if (l.permissionHistory === "permission_observed") pane.appendChild(el("p", "detail permission-history", "The runner saw a permission request during this turn. No request is saved for a reply. Cancellation delivery and the turn result are unknown."));
+    if (l.permissionHistory === "permission_observed") pane.appendChild(el("p", "detail permission-history", "The runner saw a permission request or a question during this turn. No request is saved for a reply. Cancellation delivery and the turn result are unknown."));
     if (l.permissionHistory === "unavailable") pane.appendChild(el("p", "detail permission-history", "Permission history for this turn is unavailable."));
     if (l.sessionpipeWake && l.sessionpipeWake.text) pane.appendChild(el("p", "detail sessionpipe-wake", "Wake: " + l.sessionpipeWake.text));
     var bgOutcome = supersededOutcomeBanner(d);

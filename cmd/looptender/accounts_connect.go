@@ -147,7 +147,7 @@ func accountConnectTemplate(f accounts.File, o accountConnectOptions) (accounts.
 	if err == nil {
 		resolved, err = filepath.Abs(resolved)
 	}
-	if _, launcher := accounts.ClaudeLauncherTarget(resolved); err == nil && !(launcher && o.provider == "claude-code") {
+	if _, launcher := accounts.LauncherTarget(o.provider, resolved); err == nil && !launcher {
 		resolved, err = filepath.EvalSymlinks(resolved)
 	}
 	if err != nil {

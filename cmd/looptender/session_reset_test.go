@@ -318,3 +318,86 @@ func TestSessionResetReportsPartialDiagnosticFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionResetAcceptsAnAntigravityTarget(t *testing.T) {
+	path, target := sessionResetFixture(t, func(text string) string {
+		return text[:strings.Index(text, "  adapter: custom")] + "  adapter: antigravity\n  antigravity:\n    cli: absent-example-agy\n    workdir: .\n    model: gemini-4-carbon\n"
+	})
+	if err := os.RemoveAll(target); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := runKeepgoing("session", "reset", "-c", path, "--json", "--note", "fictional reason")
+	var report sessionResetReport
+	if code != exitOK || json.Unmarshal([]byte(out), &report) != nil || report.Type != "session_reset" || report.Target != "primary" || report.HadSession || report.By != "terminal" {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+	events, _ := os.ReadFile(filepath.Join(filepath.Dir(path), "state", "runs.jsonl"))
+	if !strings.Contains(string(events), `"event":"session_reset"`) || !strings.Contains(string(events), `"hadSession":false`) || !strings.Contains(string(events), "fictional reason") {
+		t.Fatalf("event log: %s", events)
+	}
+	if entries, err := os.ReadDir(target); err == nil {
+		for _, entry := range entries {
+			if !strings.HasSuffix(entry.Name(), ".lock") {
+				t.Fatalf("a reset before any turn left %s", entry.Name())
+			}
+		}
+	}
+}
+
+func TestSessionResetForgetsAnAntigravityConversation(t *testing.T) {
+	path, target := sessionResetFixture(t, func(text string) string {
+		return text[:strings.Index(text, "  adapter: custom")] + "  adapter: antigravity\n  antigravity:\n    cli: absent-example-agy\n    workdir: .\n    model: gemini-4-carbon\n"
+	})
+	if err := os.RemoveAll(target); err != nil {
+		t.Fatal(err)
+	}
+	turn := strings.Repeat("0123456789abcdef", 4)
+	turnDir := filepath.Join(target, "acp-turns", turn)
+	if err := os.MkdirAll(turnDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	saved := `{"version":1,"sessionId":"fictional-session-1"}` + "\n"
+	for name, content := range map[string]string{
+		filepath.Join(target, "acp-session.json"):      saved,
+		filepath.Join(target, "acp-turn.json"):         `{"version":1,"turn":"` + turn + `"}` + "\n",
+		filepath.Join(turnDir, "acp-pending.json"):     `{"version":1,"turn":"` + turn + `","stopKey":"` + strings.Repeat("fedcba9876543210", 4) + `"}` + "\n",
+		filepath.Join(turnDir, "acp-not-started.json"): `{"version":1,"turn":"` + turn + `"}` + "\n",
+	} {
+		writeCustom(t, name, content, 0o600)
+	}
+	if code, _, errs := runKeepgoing("await-user", "-c", path, "--note", "fictional question"); code != exitOK {
+		t.Fatal(errs)
+	}
+	reset := func(wantHad bool) {
+		t.Helper()
+		code, out, errs := runKeepgoing("session", "reset", "-c", path, "--json")
+		var report sessionResetReport
+		if code != exitOK || json.Unmarshal([]byte(out), &report) != nil || report.Target != "primary" || report.HadSession != wantHad || len(report.Holds) != 1 || report.Holds[0] != "awaitingUser" {
+			t.Fatalf("%d %s %s", code, out, errs)
+		}
+		if _, err := os.Stat(filepath.Join(target, "acp-session.json")); !os.IsNotExist(err) {
+			t.Fatalf("the conversation is still saved: %v", err)
+		}
+	}
+	reset(true)
+	if marker, err := os.ReadFile(filepath.Join(target, "acp-session-reset.json")); err != nil || !strings.Contains(string(marker), turn) {
+		t.Fatalf("reset record: %s %v", marker, err)
+	}
+	_, status, _ := runKeepgoing("status", "-c", path, "--json")
+	if !strings.Contains(status, `"awaitingUser": true`) {
+		t.Fatalf("the hold was cleared: %s", status)
+	}
+	runKeepgoing("resume", "-c", path)
+	runKeepgoing("tick", "-c", path, "--dry-run")
+	if _, err := os.Stat(filepath.Join(target, "acp-session.json")); !os.IsNotExist(err) {
+		t.Fatalf("a check restored the forgotten conversation: %v", err)
+	}
+	runKeepgoing("await-user", "-c", path, "--note", "fictional question")
+	writeCustom(t, filepath.Join(target, "acp-session.json"), saved, 0o600)
+	reset(true)
+	reset(false)
+	events, _ := os.ReadFile(filepath.Join(filepath.Dir(path), "state", "runs.jsonl"))
+	if strings.Count(string(events), `"event":"session_reset"`) != 3 || strings.Count(string(events), `"hadSession":true`) != 2 || strings.Contains(string(events), "fictional-session-1") {
+		t.Fatalf("event log: %s", events)
+	}
+}

@@ -73,7 +73,7 @@ Your session stays in the agent tool. Looptender runs on the same machine and ne
 | **BB** | Supervise an existing thread, track its lanes and see loop status in the plugin. |
 | **Claude Code and Codex** | Start headless sessions and resume them by exact session ID. |
 | **[Grok Build](docs/cursor.md) and [Antigravity](docs/antigravity.md)** | Run a standalone CLI session. Route and quota support varies by release. |
-| **[sessionpipe](docs/sessionpipe.md)** | Observe a reported session. Waking an idle session is opt-in. |
+| **[sessionpipe](docs/sessionpipe.md)** | Observe a reported session. Waking an idle session and reading its limits are each opt-in. |
 | **[Other command-line agents](docs/configuration.md#an-agent-defined-in-configuration)** | Describe the tool's status and resume commands in configuration. |
 
 <details>

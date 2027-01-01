@@ -11,6 +11,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/probe"
+	"github.com/looptender/looptender/internal/state"
 )
 
 var doctorACPCapabilities = probe.ReadACPCapabilities
@@ -99,9 +100,31 @@ func doctorACPHandshake(ctx context.Context, r *doctorReport, prefix string, com
 	default:
 		r.add(prefix+".sessions", "error", "The agent advertises neither session/resume nor loadSession, so Looptender cannot continue a conversation with it: every turn fails as unknown after initialize, before a session is opened.", "Use an agent, version or argument that advertises agentCapabilities.sessionCapabilities.resume or agentCapabilities.loadSession.")
 	}
+	versionStatus, versionMessage, versionFix := acpVersionFinding(caps.AgentName, caps.AgentVersion)
+	r.add(prefix+".minimum_version", versionStatus, versionMessage, versionFix)
 	if caps.Quota {
 		r.add(prefix+".quota", "ok", "The agent advertises the ACP quota capability, so -32003 answering a prompt is recognized as a usage limit.", "")
 	} else {
 		r.add(prefix+".quota", "warning", "The agent does not advertise the ACP quota capability, so no usage limit is recognized: the loop neither hands off at a limit nor switches back.", "")
+	}
+}
+
+func doctorACPFallbackUse(r *doctorReport, id string, candidates int) {
+	quota := "agent." + id + ".quota"
+	missing := false
+	for _, c := range r.Checks {
+		if c.ID == quota && c.Status == "warning" {
+			missing = true
+		}
+	}
+	if !missing {
+		return
+	}
+	fix := "Use an agent, version or argument that advertises agentCapabilities.quota."
+	switch {
+	case id != state.Primary:
+		r.insertAfter(quota, doctorCheck{"agent." + id + ".fallback_use", "warning", "This fallback candidate is never chosen automatically: without the quota capability its acp probe reports unknown, and unknown never selects a route. A person can still move the loop to it.", fix + ""})
+	case candidates > 0:
+		r.insertAfter(quota, doctorCheck{"agent." + id + ".fallback_use", "warning", fmt.Sprintf("This loop has %d enabled fallback candidate(s) outside this route's quota group, but its first route recognizes no usage limit, so the loop never hands off to them at a limit and never switches back.", candidates), fix + " Until then a limit on this route is an unknown error."})
 	}
 }

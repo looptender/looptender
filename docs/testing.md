@@ -1604,7 +1604,7 @@ unsafe/saved-session conflict fences are weakened.
 
 The [process example](adapters.md#staging-a-fictional-process-in-a-checkout) exercises the same cases with a test wrapper in the checkout. Its negative control substitutes ordinary idle for structured waiting on a fresh subject. Both the waiting case and the check of the declaration must reject the substitution. The CLI remains limited to checking status.
 
-[Sessionpipe observation](../internal/adapter/conformance/sessionpipe_test.go) runs four shared cases and checks the structured waiting declaration against private fictional tier-0 events. The negative control replaces permission attention with idle attention and requires the waiting case to fail. The observation fixture skips eleven other cases.
+[Sessionpipe observation](../internal/adapter/conformance/sessionpipe_test.go) runs five shared cases and checks the structured waiting and structured errors declarations against private fictional events. Four read tier-0 events only. The fifth, `structured-errors-only`, runs with a fictional tier-1 limits file beside the tier-0 file: a turn that ends with class `rate_limit` reads as rate_limit, and one whose class is a sentence about a limit, or `server_error`, reads as unknown. The negative control replaces permission attention with idle attention and requires the waiting case to fail. The observation fixture skips ten other cases.
 
 Run `go test ./internal/adapter/conformance -run '^TestSessionpipeWakeOnly' -count=1`
 for the separate opt-in `send-once` case. A fictional `sessionpipe ask` receives
@@ -1931,11 +1931,13 @@ The Ubuntu suite includes these Go fixtures. Windows selects the Cursor command 
 
 ## Antigravity ACP internal gate
 
-`go test -race ./internal/adapter/runner -run '^TestAntigravityACP'` exercises a pure ACP v1 gate with fictional messages. Fixtures cover truthful capabilities, exact opaque session reuse, request correlation, cancellation-only permission replies, input evidence that remains latched through completion/error/EOF, invalid envelopes, Unicode ambiguity, bounded frames/connection/request counts and typed-looking model text. The gate has no process execution, factory registration, setup choice or automatic-loop eligibility. See the [contract and remaining gates](antigravity.md#internal-acp-permission-gate). Owned bidirectional transport, durable supervisor holds, question handoff, installed-version compatibility and live acceptance were not exercised by these tests.
+`go test -race ./internal/adapter/runner -run '^TestAntigravityACP'` exercises a pure ACP v1 gate with fictional messages. Fixtures cover truthful capabilities, exact opaque session reuse, request correlation, cancellation-only permission replies, input evidence that remains latched through completion/error/EOF, invalid envelopes, Unicode ambiguity, bounded frames/connection/request counts and typed-looking model text. The gate has no process execution, factory registration, setup choice or automatic-loop eligibility. See the [contract and remaining gates](antigravity.md#internal-acp-permission-gate). Owned bidirectional transport, durable supervisor holds, question handoff, installed-version compatibility and live acceptance were not exercised by these tests. `-run 'Question'` in the same package covers [a question sent as a form](antigravity.md#a-question-sent-as-a-form): the declared capability per profile, the hold saved before the cancel and the `cancel` reply, and every failing-closed shape; all against stand-in frames, none against a real `agy`.
 
 The internal ACP exchange adds injected stream tests and a two-way in-memory pipe peer. They verify fragmented LF framing, finite frame/connection reads, truncated EOF, local-input rejection before writes, prompt-attempt and permission-hold checkpoint ordering, checkpoint errors/cancellation, short writes without replay and redacted injected failures. Checkpoint callbacks are fakes: disk durability, supervisor hold recovery and process lifecycle were not exercised. The synchronous API has no wall-time bound for blocking reader/writer/callback implementations; the future owner must supply deadlines/closure. No provider was executed.
 
 The registered [detached runner](antigravity.md#detached-runner) has native fixtures in which the test binary is a stand-in ACP agent: two turns with exact resume after rebuilding the adapter, on-disk reservation and hold records checked by the stand-in before the frames they guard, a held permission request across rebuilt adapters, unknown-only failures, bounded setup and exit, owned stop with a forged saved process ID, a worker killed by its own agent right after the prompt, leaving an unconfirmed reservation; a turn recorded without a confirmed worker, which fails closed; a worker overtaken by a later turn, which neither prompts nor writes the shared exit record; and refused inconsistent records. A separate test shows that the variable selecting the ACP worker, inherited or set in a loop's env, cannot divert a Claude, Codex or Cursor turn. They run in the macOS/Linux full suite and the Windows native runner job. These fixtures use a stand-in, not an installed Antigravity CLI. Supervisor and conformance fixtures also exercise the real runner type with a stand-in; installed-version evidence is recorded separately in the [Antigravity walkthrough](antigravity.md#installed-testing-and-debugging).
+
+`go test ./internal/adapter/runner -run 'Question'` also covers the question hold for the generic ACP and Grok Build profiles: the capability each exchange declares (`TestACPGateDeclaresFormQuestionsForEveryProfile`), the generic gate's cancel-only answer and its failing-closed cases, the hold saved before anything is written in both exchanges, and a generic runner turn against the stand-in agent that holds, refuses a send and is adopted (`TestGenericACPRunnerHoldsOnATypedQuestion`).
 
 The [saved interaction hold](antigravity.md#saved-interaction-hold) has runner, decision and supervisor fixtures. A fictional permission exchange checks the on-disk records from its writer before the prompt and cancellation frames. Reconstructed readers then verify that a restarted exchange cannot reserve a second prompt, and that every refusal leaves file names and bytes unchanged and echoes no content, path or identity. Concurrent reservations admit one prompt, evidence without its own reservation is refused while another identity reserves, and saves succeed while readers hold every existing record open. No fixture places a reader between a record's publication and the removal of its temporary name; on Windows that window is reached only by chance in the concurrent cases, which tolerate a leftover temporary file there and fail on one elsewhere. Supervisor ticks rebuild a stand-in adapter over the real records each time: the awaiting-user hold is saved before the progress fingerprint in the default configuration, repeated restarts neither observe nor send, an explicit resume is not held again once adopted, and a simulated adoption failure costs one more resume instead of losing the hold. Stop, pause, dry runs, an unsaved hold and holds owned by other rules are table cases. The runner cases, including the open-reader and concurrency fixtures, run in the native Windows runner job as well as the macOS/Linux suite; the supervisor cases run on macOS/Linux only, and the unsaved-hold case needs symlinks. Not exercised: a registered adapter, an ACP subprocess, a killed process, power loss or a failed sync, filesystems without hard links, a configured no-progress timeout or yield ending the tick before observation, turn rollover, question handoff or any live provider.
 
@@ -1945,7 +1947,7 @@ The [saved interaction hold](antigravity.md#saved-interaction-hold) has runner, 
 
 `go test ./internal/adapter/runner -run 'TestACPGate(Answers|StillFailsOther|BoundsCustom|IgnoresACustom|StillHolds)|TestGenericACPRunner(SurvivesACustom|FailsOnOtherUnknown|StillFailsOnUnsafeTraffic)'` covers a custom ACP request the gate does not know, on the Antigravity and generic profiles: a `_`-prefixed request is answered with `-32601` carrying nothing from its parameters and the turn returns; a request without the underscore, an `fs/` or `terminal/` request, and a custom request with an unusable `id` still fail the turn; the seventeenth custom request fails it; a custom notification is answered with nothing; and a permission request after a custom request is still cancelled and held. A stand-in agent records the answer it received. Fictional data only.
 
-One [check against a real ACP program](configuration.md#generic-acp-real-programs) was run by hand on 2026-12-30 and is not part of the suite: Gemini CLI 0.70.0 (`gemini --acp`) under `env -i` with an empty scratch `HOME`, a scratch working directory and `sandbox-exec` denying all network access, driven by the generic ACP runner and the `acp` probe through a wrapper that recorded both directions. The runner sent `initialize` and `session/new` and nothing else. No test in the repository starts a real agent: a turn against a signed-in agent would send a prompt.
+Two [checks against real ACP programs](configuration.md#generic-acp-real-programs) were run by hand on 2026-12-30 and are not part of the suite: Gemini CLI 0.70.0 (`gemini --acp`) and Grok Build 1.0.116 (`grok agent --no-leader stdio`, as `adapter: acp`), each under `env -i` with an empty scratch `HOME`, a scratch working directory and `sandbox-exec` denying all network access, driven by the generic ACP runner and the `acp` probe through a wrapper that recorded both directions. For each, the runner sent `initialize` and `session/new` and nothing else. The probe sent `initialize` to each, and also `auth/status` to Grok Build, which advertises an `auth` capability without `auth.status` and answered `-32601`. No test in the repository starts a real agent: a turn against a signed-in agent would send a prompt.
 
 `go test ./internal/adapter/runner -run 'TestGenericACPRunner(Sets|SendsNoPrompt|FailsATurnWhose|LeavesOptions)|TestGenericACPGateRefusesInvalid|TestACPOptionValueRule'` covers [model and effort for a generic ACP route](configuration.md#generic-acp-model-and-effort) against a stand-in agent that offers config options: the option found by category, by id when no category is given, and among grouped values; the value set again after `session/resume` and `session/load`; nothing sent when it is already set; and no `mode` or boolean option ever set. It proves no prompt is sent when the option or the value is not offered, the options are malformed, the agent refuses or ignores the change, or setting effort moves the model, and that a model change during the turn fails it. With neither key no option is read or set. `go test ./internal/config -run ACP` covers the two keys and the refusal of `mode` and free-form options. `go test ./internal/config -run TestModelPolicyReadsAnACPRoutesModelAndEffort` and `go test ./cmd/looptender -run TestInitACP` cover an ACP route stating its model and effort to `model_policy`, and `init --agent acp --model` writing `acp.model` and nothing when the flag is absent. Which categories and ids released ACP agents use is not verified; no agent was run.
 
@@ -1953,7 +1955,13 @@ One [check against a real ACP program](configuration.md#generic-acp-real-program
 
 `go test ./internal/adapter/runner -run 'TestACPGateNames|TestACPGateBoundsNamed|TestGenericACPRunnerReportsUnknown|TestACPUnknownKindsRecord'` covers naming those kinds. The gate keeps each distinct name once, at most 16, and marks a name it cannot keep (a space, non-ASCII text, more than 32 characters, a `/`) or a seventeenth as unnamed. Through the detached runner the adapter then reports one `acp` / `enum_value` / `session_update:<kind>` shape that the unrecognized-shapes record accepts unchanged, `session_update_unnamed` for a name it cannot keep, and nothing after a turn with no unknown kind. The per-turn record is ignored when it names another turn, repeats a kind, has too many, has an extra field or holds text that is not a kind name. Fictional messages only.
 
-`go test ./internal/probe -run TestReadACPCapabilities` and `go test ./cmd/looptender -run TestDoctorACP` cover doctor's [ACP capability check](diagnostics.md#acp-capability-check). The first runs a stand-in ACP agent and proves the agent receives `initialize` and nothing else for each advertised combination, that text or `false` in place of a capability is not counted, that unprintable or over-long agent names are dropped, and that sign-in required, non-JSON output, an oversized frame, a malformed answer and no answer each fail closed. The second stubs that read and checks the findings doctor prints, that a failed handshake reports neither of the other two checks, that an environment value never appears, and that the agent is not started with `--offline`, with a BB thread or supervisor marker, or when the executable is missing. Fictional data only.
+`go test ./internal/probe -run TestReadACPCapabilities` and `go test ./cmd/looptender -run TestDoctorACP` cover doctor's [ACP capability check](diagnostics.md#acp-capability-check). The first runs a stand-in ACP agent and proves the agent receives `initialize` and nothing else for each advertised combination, that text or `false` in place of a capability is not counted, that unprintable or over-long agent names are dropped, and that sign-in required, non-JSON output, an oversized frame, a malformed answer and no answer each fail closed. The second stubs that read and checks the findings doctor prints, that a failed handshake reports neither of the other two checks, that an environment value never appears, and that the agent is not started with `--offline`, with a BB thread or supervisor marker, or when the executable is missing. `go test ./cmd/looptender -run 'TestACPVersionFinding|TestDoctorACPReportsTheMinimumVersion|TestDoctorACPComparesNoVersionWithoutAHandshake'` covers the minimum-version finding: the two scoped names at, above and below their minimum with numbers compared as numbers, the archived `codex-acp` 0.x, prerelease and other strings that are not compared, other and unnamed agents, and no finding without a version 1 handshake. No released adapter was run: the names and version format were read from the tagged source. Fictional data only.
+
+`go test ./internal/probe -run 'TestACPProbeAsksForSignInStatusOnlyWhenAdvertised|TestReadACPCapabilitiesReadsSignInStatusFromAuthStatusOnly'` covers when the `acp` probe may call `auth/status`: only when `initialize` advertised `agentCapabilities.auth.status` as an object, as ACP requires. A stand-in that advertises an empty `auth`, `auth` with only `logout`, `auth.status` as `null` or `true`, or an `authStatus` marker receives `initialize` and `quota/status` and no `auth/status`. The rule was changed after a check against a real program: Grok Build 1.0.116 (`grok agent --no-leader stdio`, scratch home, network denied, no sign-in) advertises `auth: {}` and answered the probe's `auth/status` with `-32601`.
+
+`go test ./internal/probe -run TestACPProbeNeedsASessionCapability` covers the same reading in the model-free `acp` [probe](fallbacks.md#probes), which shares it with doctor. A stand-in that advertises `session/resume` or only `loadSession` is asked `quota/status` and is healthy; one that advertises neither, with or without a sign-in capability, or gives a capability as text, fails as `unknown` after `initialize` with nothing else asked. Fictional data only.
+
+`go test ./cmd/looptender -run TestDoctorACPSaysWhatAMissingQuotaCapabilityMeansForFallbacks` covers the `agent.<target>.fallback_use` warning with a stubbed handshake: present for a fallback candidate and for a first route with an enabled candidate when that agent's quota capability is missing, including when only one of the two lacks it, placed after the quota finding, and absent when the capability is advertised, when the first route has no candidates, or when its only candidate is in its own quota group.
 
 ## Panel build replacement security review (phase 2a)
 
@@ -2199,14 +2207,14 @@ Capability/documentation review covers README, configuration, adapter reference,
 
 ## Sessionpipe: the real program in a scratch home
 
-Ten tests run the observed path against a real sessionpipe program instead of
+Thirteen tests run the observed path against a real sessionpipe program instead of
 fixture files and a stand-in command. They are skipped unless
 `LOOPTENDER_SESSIONPIPE_PROGRAM` names a sessionpipe program:
 
 ```sh
 LOOPTENDER_SESSIONPIPE_PROGRAM="$(command -v sessionpipe)" \
   go test ./internal/adapter/sessionpipe ./cmd/looptender \
-  -run '^(TestRealProgram|TestDoctorRead.*TheRealSessionpipeProgram$)' -count=1 -v
+  -run '^(TestRealProgram|TestDoctorRead.*TheReal(SessionpipeProgram|TierOneSink)$)' -count=1 -v
 ```
 
 The [helper](../internal/testsessionpipe/testsessionpipe.go) gives the program a
@@ -2233,10 +2241,13 @@ never read or written. Node must be on `PATH`.
 | [`TestACheckWakesAnIdleSessionThroughTheRealSessionpipeProgram`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers the wake one `tick` of a waking loop sends, to the stand-in agent | The whole path from a check to the agent ([below](#a-check-that-wakes-a-session-end-to-end)) |
 | [`TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers that wake to a stand-in agent that fires the session's own hooks, and writes their events | Working during the turn, then gone and held ([below](#a-woken-turn-that-fires-the-sessions-own-hooks)) |
 | [`TestRealProgramAskedSessionCountsAsChildWork`](../internal/adapter/sessionpipe/real_program_test.go) | Writes `delegated_by` on every tier-0 event of a second session whose hooks run with `SESSIONPIPE_ASKED_BY` naming the observed one: a start, a prompt, a permission notification, a stop, a second prompt and a session end | With [`children: observed`](sessionpipe.md#observed-children) the reader counts 0, 1, 1, 0, 1, then 0 working children while the observed session stays idle; a reader without the key counts none from the same file; the record keeps neither session id as written |
+| [`TestRealProgramSessionThatEndsAndStartsAgain`](../cmd/looptender/doctor_sessionpipe_session_program_test.go) | Writes a start, an end, a start with source `resume` under the same id, then a prompt | The loop holds at the end and reads on after a person's `resume`; doctor says what the session reads at each step ([below](#a-session-that-ends-and-starts-again)) |
 | [`TestDoctorReadsTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `--version`, `status --json`, `ask status` and `pool --json` | Doctor's version, hooks, sink, pool and send steps read them; the events file step changes once the first event is written; the program's version is the newest one the [tested-versions record](../internal/adapter/capability/tested_versions.go) names |
+| [`TestRealProgramTierOneFileGivesTheLimitAndNothingElse`](../internal/adapter/sessionpipe/real_program_test.go) | With a second sink at tier 1 on a file created private: writes both files for a turn with a tool call and a permission notification that ends well, a status-line usage reading with the five-hour window spent, a turn that fails with `rate_limit`, and a turn that fails with `server_error` | The reader reports idle, then an idle usage limit with the reading's reset time, then an errored turn of class rate_limit with that reset, then class unknown with no reset. The tier-1 file holds the tool name, the permission words and the folder; neither record keeps them, and the state folder holds only the two records |
+| [`TestDoctorReadsTheRealTierOneSink`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `status --json` with both sinks, then appends to the limits file | Doctor's sink step still reads the tier-0 sink, its limits sink step reads the tier-1 one, and off Windows the limits file is private before and after the program writes to it |
 | [`TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `ask status` and `pool --json` in each state it can be put in without an account | Doctor's send and pool steps name each state ([table below](#doctor-against-each-state-the-real-program-can-be-put-in)) |
 
-An eleventh test needs no program:
+A fourteenth test needs no program:
 [`TestSessionpipeProgramPinIsTheNewestInspectedVersion`](../internal/adapter/capability/tested_versions_test.go)
 requires the [lockfile](../internal/testsessionpipe/program/package-lock.json)
 to pin exactly the newest inspected version on record, with an integrity hash
@@ -2244,17 +2255,45 @@ and no other package.
 
 The [Sessionpipe program workflow](../.github/workflows/sessionpipe-program.yml)
 installs that pinned version from the lockfile with `npm ci --ignore-scripts`
-and runs the eleven tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
+and runs the fourteen tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
 request or a push to `main` that changes the adapter, doctor's Sessionpipe
 checks, the tested-versions record, the helper or the workflow, and by hand. It
-is not a required check. A job fails unless all eleven tests pass by name, so a
-skipped test cannot pass it. Each run also carries three controls that must fail:
+is not a required check. A job fails unless all fourteen tests pass by name, so a
+skipped test cannot pass it. Each run also carries four controls that must fail:
 
 | Control | Why it must fail |
 | --- | --- |
 | No program named, with `LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED` set | A run that lost its program would otherwise skip every test |
 | A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service, and the three delivered-wake tests would be skipped |
-| The real program's sink added at tier 1 (`LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER=1`, a switch only the helper reads) | The reader must refuse a file above tier 0 from the real program, and doctor must report the sink's tier |
+| The real program's sink added at tier 1 (`LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER=1`, a switch only the helper reads) | The reader must refuse a file above tier 0 from the real program, and doctor must report the sink's tier. This still holds with limits on: tier 1 is read only from the separate limits file |
+| The real program's limits sink added at tier 2 (`LOOPTENDER_SESSIONPIPE_PROGRAM_LIMITS_TIER=2`) | The limits reader must refuse a file above tier 1 from the real program, so no class is read, and doctor must report that sink's tier |
+
+### A session that ends and starts again
+
+[`TestRealProgramSessionThatEndsAndStartsAgain`](../cmd/looptender/doctor_sessionpipe_session_program_test.go)
+runs `enable`, `tick`, `status`, `doctor` and `resume` on an observed loop
+while the real program's hook writes one fictional session's events: a start,
+an end, a start with source `resume` under the same id, then a prompt. The
+workflow above runs it with the other real-program tests and requires it to
+pass by name.
+
+| Step | What is checked |
+| --- | --- |
+| Session started | The check reads idle; doctor's `session` check is ok, "reads between turns now" |
+| Session ended | Doctor warns that the next check holds the loop; the check holds it for a person |
+| Session started again, loop still held | The check reads nothing ("not observed") and `status` still says awaiting user; doctor warns that the session reads between turns while the loop is held |
+| A person's `resume`, then a prompt | The checks read idle, then working; doctor's `session` check is ok |
+| Every doctor run | The reader's record is the same bytes before and after |
+
+**Local run, 2026-12-30.** Passed on macOS arm64 against the sessionpipe 0.22.1
+npm package. Two controls were run by hand and failed as they should: with the
+doctor check not called, the test failed at the first `session` check; with the
+read keeping its place, it failed with "doctor changed the reader's record".
+
+**Not covered.** A real agent ending and continuing a session: the hook
+payloads are fictional. Whether each harness keeps the same session id when a
+session is opened again is the harness's behaviour and is not tested here. The
+hold is not lifted automatically.
 
 **To move to a newer sessionpipe:** change the version in
 [`package.json`](../internal/testsessionpipe/program/package.json), run
@@ -2262,10 +2301,19 @@ skipped test cannot pass it. Each run also carries three controls that must fail
 tests against that version, and add it to `Inspected` in the tested-versions
 record. The record is not changed on a version the tests did not pass against.
 
+**In a Linux arm64 machine, 2026-12-30.** The three tests that existed then passed inside a
+smolvm machine against sessionpipe 0.22.1 installed there with
+`npm ci --ignore-scripts`; the run and what else was tried there are in
+[Run Looptender inside a smolvm machine](smolvm-inside.md#sessionpipe).
+
 **Local run, 2026-12-30.** On macOS arm64 all three tests passed against the
 sessionpipe 0.22.1 npm package. Two controls were run by hand: with the reader's
 `turn.ended` case renamed, the state test failed at "between turns"; with the
-sink at tier 1, the state test and the doctor test failed. The harness test was
+sink at tier 1, the state test and the doctor test failed. The two tier-1
+tests passed the same day against the same package; with the limits sink at
+tier 2 both failed, the reader's with "above tier 1" and doctor's with "sends
+tier 2".
+The harness test was
 added the same day and passed for all nine harnesses on macOS arm64; without
 the id change it failed at the `devin` case's permission request.
 

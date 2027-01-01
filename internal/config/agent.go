@@ -255,6 +255,7 @@ func ValidACPOption(v string) bool {
 type Sessionpipe struct {
 	Session    string   `yaml:"session"`
 	EventsFile string   `yaml:"events_file"`
+	LimitsFile string   `yaml:"limits_file,omitempty"`
 	StaleAfter Duration `yaml:"stale_after,omitempty"`
 	CLI        string   `yaml:"cli,omitempty"`
 	Send       string   `yaml:"send,omitempty"`
@@ -542,6 +543,13 @@ func (a Agent) validate(where string) []error {
 		if d := a.Sessionpipe.StaleAfter.Duration; d != 0 && (d < 2*time.Minute || d > 7*24*time.Hour) {
 			add("sessionpipe.stale_after must be between 2m and 168h")
 		}
+		if l := a.Sessionpipe.LimitsFile; l != "" {
+			if strings.TrimSpace(l) == "" {
+				add("sessionpipe.limits_file must be a path or absent: the file given to `sessionpipe sink add file:PATH --tier 1`")
+			} else if filepath.Clean(l) == filepath.Clean(a.Sessionpipe.EventsFile) {
+				add("sessionpipe.limits_file must be a different file from sessionpipe.events_file: the tier-1 sink is kept separate from the tier-0 sink")
+			}
+		}
 		if s := a.Sessionpipe.Send; s != "" && s != SessionpipeSendWakeOnly {
 			add("sessionpipe.send must be %s or absent (absent never sends)", SessionpipeSendWakeOnly)
 		}
@@ -700,6 +708,9 @@ func (a *Agent) resolvePaths(base string) {
 	}
 	if a.Sessionpipe != nil {
 		a.Sessionpipe.EventsFile = resolve(base, a.Sessionpipe.EventsFile)
+		if strings.TrimSpace(a.Sessionpipe.LimitsFile) != "" {
+			a.Sessionpipe.LimitsFile = resolve(base, a.Sessionpipe.LimitsFile)
+		}
 		a.Sessionpipe.CLI = resolveExec(base, a.Sessionpipe.CLI)
 	}
 	if a.BB != nil {

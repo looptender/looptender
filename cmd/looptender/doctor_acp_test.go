@@ -312,3 +312,70 @@ func TestDoctorACPDoesNotStartTheAgentUnlessAPersonRunsItOnline(t *testing.T) {
 		})
 	}
 }
+
+func TestDoctorACPSaysWhatAMissingQuotaCapabilityMeansForFallbacks(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const first, second = "agent.primary.fallback_use", "agent.example-second.fallback_use"
+	for name, tc := range map[string]struct {
+		firstQuota, secondQuota bool
+		secondGroup             string
+		present, absent         []string
+	}{
+		"neither has quota":                    {false, false, "example-second", []string{first, second}, nil},
+		"only the first route lacks quota":     {false, true, "example-second", []string{first}, []string{second}},
+		"only the candidate lacks quota":       {true, false, "example-second", []string{second}, []string{first}},
+		"both have quota":                      {true, true, "example-second", nil, []string{first, second}},
+		"no candidate":                         {false, false, "", nil, []string{first}},
+		"candidate in the first route's group": {false, true, "example-first", nil, []string{first, second}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			project := t.TempDir()
+			f := acpDoctorFixture(t, []string{self, "--stdio"}, project, nil)
+			f.loop["group"] = "example-first"
+			if tc.secondGroup != "" {
+				fallbacks := filepath.Join(f.root, "fallbacks.yaml")
+				putProgram(t, fallbacks, "version: 1\ncandidates:\n  - id: example-second\n    provider: example\n    group: "+tc.secondGroup+"\n    adapter: acp\n    acp: {command: ["+self+", --second], workdir: "+project+"}\n")
+				f.loop["fallbacks"] = fallbacks
+			}
+			f.save(t)
+			previous := doctorACPCapabilities
+			doctorACPCapabilities = func(_ context.Context, command []string, _ map[string]string, _ string) (probe.ACPCapabilities, error) {
+				quota := tc.firstQuota
+				if command[len(command)-1] == "--second" {
+					quota = tc.secondQuota
+				}
+				return probe.ACPCapabilities{ProtocolVersion: 1, Resume: true, Quota: quota}, nil
+			}
+			t.Cleanup(func() { doctorACPCapabilities = previous })
+			code, report, raw := f.run(t, successfulDoctorRun)
+			if code != 0 {
+				t.Fatalf("doctor exited %d: %s", code, raw)
+			}
+			for _, id := range tc.absent {
+				for _, c := range report.Checks {
+					if c.ID == id {
+						t.Fatalf("%s reported without cause: %+v", id, c)
+					}
+				}
+			}
+			for _, id := range tc.present {
+				c := doctorCheckByID(t, report, id)
+				want := "never chosen automatically"
+				if id == first {
+					want = "1 enabled fallback candidate"
+				}
+				if c.Status != "warning" || !strings.Contains(c.Message, want) || !strings.Contains(c.Fix, "agentCapabilities.quota") {
+					t.Fatalf("%s = %+v", id, c)
+				}
+				for i, c := range report.Checks {
+					if c.ID == id && report.Checks[i-1].ID != strings.TrimSuffix(id, "fallback_use")+"quota" {
+						t.Fatalf("%s follows %s, not the quota finding", id, report.Checks[i-1].ID)
+					}
+				}
+			}
+		})
+	}
+}
