@@ -60,10 +60,12 @@ what agent sessions are doing.
    looptender init --agent sessionpipe --session claude-code:<id>
    ```
 
-3. In VS Code's terminal, run the `sessionpipe sink add …` line it prints, unless
-   setup already ran it for you after a `yes`. Then send the chat one message.
-4. Run the lines it prints for turning the loop on: `enable` and `service
-   install`, or `start --background` in their place.
+3. In VS Code's terminal, run the `looptender finish …` line it prints (from
+   v0.7.0). It [adds the sink and turns the loop on](sessionpipe.md#finishing-the-setup-in-one-review)
+   after one `yes`. Or run the `sessionpipe sink add …` and `enable` lines
+   yourself. Then send the chat one message.
+4. Run the line that keeps the checks running: `service install`, or
+   `start --background` in its place.
 5. Run the `doctor -c …` line it prints, and do what its last line says.
 6. Setup ends with a [short text for the chat](sessionpipe.md#the-text-for-the-chat),
    which tells its agent about the loop. Paste it if you ran setup in the terminal.

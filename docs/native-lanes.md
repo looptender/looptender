@@ -826,6 +826,9 @@ loop:
   whose `sessionpipe.session` is not `claude-code:<id>`. An observed Codex
   session runs in Codex's sandbox, which cannot write the lanes record, and
   Looptender adds no folder to a session it did not start.
+- **The first time.** For a loop that is not on yet,
+  [`looptender finish`](sessionpipe.md#finishing-the-setup-in-one-review) can write
+  one Claude Code lane route and enable lanes after the same review (from v0.7.0).
 - **Enable.** As for any loop, a person enables lanes from an ordinary
   terminal with both caps. The lane provider is the provider of the lane
   routes; when they are on both providers, `--provider` names one. The review
