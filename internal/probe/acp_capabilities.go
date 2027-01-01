@@ -139,9 +139,10 @@ func acpCapabilitiesFromInitialize(result map[string]json.RawMessage) (ACPCapabi
 	caps.LoadSession = string(advertised["loadSession"]) == "true"
 	_, err = acpProbeObject(advertised["quota"])
 	caps.Quota = err == nil
-	_, authErr := acpProbeObject(advertised["auth"])
-	_, authStatusErr := acpProbeObject(advertised["authStatus"])
-	caps.AuthStatus = authErr == nil || authStatusErr == nil
+	if auth, err := acpProbeObject(advertised["auth"]); err == nil {
+		_, err = acpProbeObject(auth["status"])
+		caps.AuthStatus = err == nil
+	}
 	return caps, nil
 }
 
