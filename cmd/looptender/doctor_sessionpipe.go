@@ -161,11 +161,11 @@ func doctorSessionpipeFile(r *doctorReport, id, path string) {
 	case perm&0o022 != 0:
 		r.add(id, "error", "Other users can write the sessionpipe events file, and so could make the session look waiting, ended or idle.", "Remove group and other write access (chmod go-w), and keep it in a folder only you can write. Doctor never changes permissions.")
 	case perm&0o044 != 0 && sessionpipe.FolderIsPrivate(path):
-		r.add(id, "ok", "The sessionpipe events file exists. Its mode lets other users read it, but its folder is open to its owner only, so they cannot reach it.", "")
+		r.add(id, "ok", "The sessionpipe events file exists. The folder mode excludes other accounts. Check access lists and other links to the file.", "")
 	case perm&0o044 != 0:
 		r.add(id, "warning", "Other users can read the sessionpipe events file. It holds tier-0 events: session state, folder, branch and title.", "Keep it private (chmod 600) or in a folder only you can read. Doctor never changes permissions.")
 	default:
-		r.add(id, "ok", "The sessionpipe events file exists and only its owner can read or write it.", "")
+		r.add(id, "ok", "The sessionpipe events file exists. The file mode excludes group and other read or write access. Check access lists.", "")
 	}
 }
 

@@ -914,6 +914,10 @@ can have none. `network.check` passes without making the request on a loop
 that sends nothing, and says it was not tested; with `send: wake_only` the
 check is made as on any loop, since a wake waits for it.
 
+On macOS and Linux, `doctor` checks mode bits for the events and limits
+files. Check access lists and other links to the files yourself. A passing
+mode check alone cannot tell you who can read the data.
+
 | Check | Fails when |
 | --- | --- |
 | `agent.<id>.observed` | never: it says the target is observed, never woken |
