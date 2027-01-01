@@ -110,6 +110,43 @@ func TestWorktreeRemovalKeepsAWorktreeWhoseFilterIsInATemporaryFolder(t *testing
 	}
 }
 
+func TestACleanupAssumesACodexThreadWritesTheTemporaryFolders(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the example filter is a shell script")
+	}
+	temporary := testtemp.Elsewhere(t)
+	f := gittest.FreshWorktreeWithAContentFilter(t)
+	programs := t.TempDir()
+	for _, folder := range []string{temporary, programs} {
+		if err := os.WriteFile(filepath.Join(folder, "example-filter"), []byte("#!/bin/sh\nexec tr A-Z a-z\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := &config.Config{Loop: config.Loop{Agent: config.Agent{Adapter: "bb", BB: &config.BB{Thread: "thr_example"}}}}
+	inventory := func(provider string) transferInventory {
+		return transferInventory{Target: inventoryThread{Provider: "claude-code", Path: t.TempDir()}, Lanes: []inventoryThread{{Provider: provider, Path: t.TempDir()}}}
+	}
+	clean := func(inv transferInventory) laneCleanupOutcome {
+		reach := cleanupReach(cfg, inv)
+		return runLaneCleanup(context.Background(), laneCleanupSpec{Worktrees: []laneCleanupWorktree{{Path: f.Tree}}},
+			laneDiskInventory{Worktrees: []laneDiskWorktree{{Path: f.Tree, Repository: 1, Reclaimable: true}}}, map[int]string{1: f.Repo},
+			func(ctx context.Context, repo, path string) error { return gitWorktreeRemove(ctx, reach, repo, path) })
+	}
+	for command, words := range map[string]string{
+		filepath.Join(temporary, "example-filter"):                                                          "Set filter.example.clean to a program",
+		filepath.Join(programs, "example-filter") + " --rules=" + filepath.Join(temporary, "example.rules"): "change the argument in filter.example.clean",
+	} {
+		personalSettings(t, "filter.example.clean", command)
+		o := clean(inventory("codex"))
+		if len(o.Kept) != 1 || !strings.Contains(o.Kept[0], "assumes this loop's Codex threads in BB can write") || !strings.Contains(o.Kept[0], words) {
+			t.Fatalf("%q: kept %q", command, o.Kept)
+		}
+	}
+	if o := clean(inventory("claude-code")); len(o.Kept) != 0 || o.Worktrees != 1 {
+		t.Fatalf("without a Codex thread: %+v", o)
+	}
+}
+
 func TestWorktreeRemovalRunsNoFilterFromTheWorktree(t *testing.T) {
 	c := gittest.RepositoryWithItsOwnConfiguration(t)
 	tree := filepath.Join(t.TempDir(), "example-lane")

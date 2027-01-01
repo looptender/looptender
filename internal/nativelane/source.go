@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/looptender/looptender/internal/codexreach"
@@ -104,11 +105,11 @@ func laneFilters(ctx context.Context, r Request, s source, shared gitexec.Shared
 
 func filterUsed(ctx context.Context, s source, shared gitexec.Shared, listing, name string, gitOut func(context.Context, string, ...string) (string, error)) (bool, error) {
 	rule := "filter=" + name
-	_, err := gitOut(ctx, s.repo, "grep", "-q", "-F", "-e", rule, s.base, "--", ":(glob)**/.gitattributes")
-	if err == nil {
+	lines, err := gitOut(ctx, s.repo, "grep", "-h", "-a", "--no-line-number", "--no-column", "--no-color", "-F", "-e", rule, s.base, "--", ":(glob)**/.gitattributes")
+	if err == nil && attributesUse(lines, rule) {
 		return true, nil
 	}
-	if exit := (*exec.ExitError)(nil); !errors.As(err, &exit) || exit.ExitCode() != 1 {
+	if exit := (*exec.ExitError)(nil); err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
 		return false, fmt.Errorf("native lanes: reading the repository's Git attributes: %w", err)
 	}
 	files := []string{filepath.Join(shared.Folder, "info", "attributes"), "/etc/gitattributes"}
@@ -127,9 +128,19 @@ func filterUsed(ctx context.Context, s source, shared gitexec.Shared, listing, n
 		if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		if body, err := os.ReadFile(file); err != nil || strings.Contains(string(body), rule) {
+		if body, err := os.ReadFile(file); err != nil || attributesUse(string(body), rule) {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+func attributesUse(attributes, rule string) bool {
+	for _, line := range strings.Split(attributes, "\n") {
+		words := strings.FieldsFunc(line, func(r rune) bool { return r == ' ' || r == '\t' || r == '\r' })
+		if len(words) > 1 && !strings.HasPrefix(words[0], "#") && slices.Contains(words[1:], rule) {
+			return true
+		}
+	}
+	return false
 }

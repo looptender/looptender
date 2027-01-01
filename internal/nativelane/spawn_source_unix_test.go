@@ -19,6 +19,7 @@ import (
 
 type sourceRig struct {
 	repo, tree, own, ran, global, state string
+	agents                              []config.Agent
 }
 
 func newSourceRig(t *testing.T, laneGit bool) sourceRig {
@@ -69,6 +70,9 @@ func (s sourceRig) spawn(t *testing.T, repo string) (Lane, error) {
 	d.Git = RunGit
 	r := codexLaneRequest(t, s.state, repo, "docs", "HEAD")
 	r.LoopAgents = []config.Agent{{Adapter: "codex", Codex: &config.Codex{Workdir: repo, Sandbox: CodexLaneSandbox}}}
+	if s.agents != nil {
+		r.LoopAgents = s.agents
+	}
 	lane, err := Spawn(context.Background(), r, d)
 	if _, statErr := os.Lstat(s.ran); !os.IsNotExist(statErr) {
 		t.Errorf("a program of the agent's ran: %v", statErr)
@@ -166,27 +170,126 @@ func TestAFilterNoFileUsesDoesNotStopALane(t *testing.T) {
 	})
 }
 
+func TestOnlyAnAttributeWithTheFiltersExactNameIsAUse(t *testing.T) {
+	for line, want := range map[string]bool{
+		"*.dat filter=example":                       true,
+		"*.dat\ttext filter=example -diff\r":         true,
+		"  \"two words.dat\" filter=example":         true,
+		"[attr]example-macro filter=example -text":   true,
+		"*.txt text\n*.dat filter=example\n":         true,
+		"# *.dat filter=example":                     false,
+		" \t# *.dat filter=example":                  false,
+		"*.dat filter=example2":                      false,
+		"*.dat filter=example-other my-filter=other": false,
+		"*.dat -filter !filter filter":               false,
+		"filter=example text":                        false,
+		"":                                           false,
+	} {
+		if got := attributesUse(line, "filter=example"); got != want {
+			t.Errorf("%q: %v", line, got)
+		}
+	}
+}
+
+func TestALaneStopsOnlyForAFilterItsAttributesName(t *testing.T) {
+	for name, tc := range map[string]struct {
+		repository, personal string
+		refused              bool
+	}{
+		"a comment and a longer name": {"# *.dat filter=unused\n*.dat filter=unused2\n", "# *.dat filter=unused\n", false},
+		"a macro":                     {"[attr]example-macro text filter=unused\n", "", true},
+		"the person's own attributes": {"", "*.dat filter=unused\n", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSourceRig(t, false)
+			runGitT(t, s.repo, "config", "--file", s.global, "filter.unused.smudge", filepath.Join(os.TempDir(), "example-filter"))
+			runGitT(t, s.repo, "config", "--file", s.global, "filter.example.smudge", "tr a-z A-Z")
+			runGitT(t, s.repo, "config", "--file", s.global, "color.ui", "always")
+			runGitT(t, s.repo, "config", "--file", s.global, "grep.lineNumber", "true")
+			attributes := filepath.Join(filepath.Dir(s.repo), "attributes")
+			s.write(t, attributes, tc.personal)
+			runGitT(t, s.repo, "config", "--file", s.global, "core.attributesFile", attributes)
+			s.write(t, filepath.Join(s.repo, ".gitattributes"), "notes.txt filter=example\n"+tc.repository)
+			runGitT(t, s.repo, "commit", "-q", "-m", "example attributes", "--", ".gitattributes")
+			_, err := s.spawn(t, s.repo)
+			if tc.refused {
+				s.requireRefused(t, err, "filter.unused.smudge")
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestAFilterInATemporaryFolderStopsALane(t *testing.T) {
 	eachLaneKind(t, func(t *testing.T, laneGit bool) {
 		s := newSourceRig(t, laneGit)
-		for _, tc := range []struct {
-			folder  string
-			refused bool
-		}{{os.TempDir(), true}, {codexreach.SharedTemporaryFolder, true}, {filepath.Join(filepath.Dir(s.repo), "programs"), false}} {
-			filter := filepath.Join(tc.folder, "example-filter")
-			s.write(t, filter, "#!/bin/sh\nexec tr a-z A-Z\n")
-			runGitT(t, s.repo, "config", "--file", s.global, "filter.example.smudge", filter)
-			lane, err := s.spawn(t, s.repo)
-			if tc.refused {
-				s.requireRefused(t, err, "filter.example.smudge")
-				continue
-			}
-			if err != nil {
+		root := filepath.Dir(s.repo)
+		programs, own := filepath.Join(root, "programs"), filepath.Join(root, "own-temporary")
+		for _, folder := range []string{os.TempDir(), codexreach.SharedTemporaryFolder, programs, own} {
+			s.write(t, filepath.Join(folder, "example-filter"), "#!/bin/sh\nexec tr a-z A-Z\n")
+			s.write(t, filepath.Join(folder, "example.rules"), "example\n")
+		}
+		for link, target := range map[string]string{filepath.Join(os.TempDir(), "out"): programs, filepath.Join(programs, "in"): os.TempDir()} {
+			if err := os.Symlink(target, link); err != nil {
 				t.Fatal(err)
 			}
-			if b, err := os.ReadFile(filepath.Join(lane.Worktree, "notes.txt")); err != nil || string(b) != "STORED\n" {
-				t.Fatalf("checked-out file %q, %v", b, err)
+		}
+		route := func(temporary string) config.Agent {
+			c := &config.Codex{Workdir: s.repo, Sandbox: CodexLaneSandbox}
+			if temporary != "" {
+				c.Env = map[string]string{"TMPDIR": temporary}
 			}
+			return config.Agent{Adapter: "codex", Codex: c}
+		}
+		inherited, ownOnly, both := []config.Agent{route("")}, []config.Agent{route(own)}, []config.Agent{route(""), route(own)}
+		in := func(folder string) string { return filepath.Join(folder, "example-filter") }
+		for _, tc := range []struct {
+			name, command string
+			agents        []config.Agent
+			words         string
+		}{
+			{"the inherited folder", in(os.TempDir()), inherited, "its program"},
+			{"the shared folder", in(codexreach.SharedTemporaryFolder), inherited, "its program"},
+			{"the shared folder of a route with its own", in(codexreach.SharedTemporaryFolder), ownOnly, "its program"},
+			{"a route's own folder", in(own), ownOnly, "its program"},
+			{"a fallback's own folder", in(own), both, "its program"},
+			{"a link out of the folder", in(filepath.Join(os.TempDir(), "out")), inherited, "its program"},
+			{"a link into the folder", in(filepath.Join(programs, "in")), inherited, "its program"},
+			{"only the argument", in(programs) + " " + filepath.Join(os.TempDir(), "example.rules"), inherited, "change the argument in filter.example.smudge"},
+			{"an argument through a link", in(programs) + " " + filepath.Join(os.TempDir(), "out", "example.rules"), inherited, "its argument"},
+		} {
+			runGitT(t, s.repo, "config", "--file", s.global, "filter.example.smudge", tc.command)
+			s.agents = tc.agents
+			_, err := s.spawn(t, s.repo)
+			t.Log(tc.name)
+			s.requireRefused(t, err, "filter.example.smudge")
+			s.requireRefused(t, err, tc.words)
+		}
+		runGitT(t, s.repo, "config", "--file", s.global, "filter.example.smudge", in(os.TempDir()))
+		s.agents = ownOnly
+		lane, err := s.spawn(t, s.repo)
+		if err != nil {
+			t.Fatalf("an inherited folder no route uses: %v", err)
+		}
+		if b, err := os.ReadFile(filepath.Join(lane.Worktree, "notes.txt")); err != nil || string(b) != "STORED\n" {
+			t.Fatalf("checked-out file %q, %v", b, err)
+		}
+	})
+}
+
+func TestAFilterOutsideTheTemporaryFoldersRuns(t *testing.T) {
+	eachLaneKind(t, func(t *testing.T, laneGit bool) {
+		s := newSourceRig(t, laneGit)
+		filter := filepath.Join(filepath.Dir(s.repo), "programs", "example-filter")
+		s.write(t, filter, "#!/bin/sh\nexec tr a-z A-Z\n")
+		runGitT(t, s.repo, "config", "--file", s.global, "filter.example.smudge", filter)
+		lane, err := s.spawn(t, s.repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(filepath.Join(lane.Worktree, "notes.txt")); err != nil || string(b) != "STORED\n" {
+			t.Fatalf("checked-out file %q, %v", b, err)
 		}
 	})
 }

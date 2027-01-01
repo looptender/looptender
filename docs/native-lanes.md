@@ -340,8 +340,8 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   temporary folders (`/tmp` and `$TMPDIR`, which Codex's workspace sandbox
   leaves writable by default). Looptender gives no warning about a repository
   there. Keep the loop's repositories out of them. The folders of other loops
-  and of a BB thread are not checked here either: when a BB loop's repository
-  is a subfolder of its thread's project, a lane starts without this check.
+  are not checked here either. For a BB loop, give the thread a project that
+  is the repository itself, not a folder above it.
 - A lane started from a linked worktree is created from the repository that
   worktree belongs to, at the commit `--base` names in the worktree. The
   worktree's own settings (`config.worktree`), a sparse checkout among them,
@@ -353,13 +353,17 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   absolute path, or a name found on `PATH`, outside the repository and every
   folder the loop's agent can write, and its arguments name no file there.
   For a Codex route in the workspace sandbox, or one that sets no sandbox,
-  those folders include the temporary folders (`/tmp` and `$TMPDIR`).
+  those folders include the temporary folders: `/tmp`, and `$TMPDIR` or the
+  route's own `TMPDIR` when its `env` sets one. A path that passes through a
+  link in one of these folders counts as inside it.
   A program that runs code from other files does not count: shells, `make`,
   `env`, `python`, `node` and other interpreters, package runners and version
   manager shims. Nor does a command with shell syntax such as pipes, variables
   or redirections. When the lane's files use a filter that does not pass, the
   lane is refused before anything is created, and the message names the
-  setting and the fix. A filter no file uses does not matter.
+  setting and the fix. When only an argument is the problem, move that file
+  and change the argument. A filter that no line in the Git attributes names
+  does not matter.
 
   Creating a lane runs a filter's `smudge` or `process` command, and removing
   a worktree its `clean` or `process` command; only those are checked. So a
@@ -368,12 +372,11 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   keep a worktree. The fix is to name the tool's own program instead, such as
   `nbstripout`, installed outside those folders.
 
-  Two limits. Looptender knows programs that run other code by name only: it
-  does not recognise one under another name, or a wrapper you wrote yourself,
-  so do not use one that loads code from the folder it runs in. And a lane
-  without its own Git also runs a filter set in the repository's own settings,
-  when it stands alone; only cleanups and lanes with their own Git keep to
-  your global and system settings.
+  Use a program that does not load code from the folder it runs in; this
+  includes a wrapper you wrote yourself. Keep filters in your global or system
+  settings. Before you enable lanes, list those in the repository's own
+  settings with `git config --local --get-regexp '^filter[.]'` and remove any
+  you do not need.
 - Grok Build, Antigravity and other ACP routes are refused as not supported
   yet.
 - `--branch` must be ASCII letters, digits, `-`, `_`, `.` and `/`, at most

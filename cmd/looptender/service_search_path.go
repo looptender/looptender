@@ -14,12 +14,12 @@ import (
 	"github.com/looptender/looptender/internal/codexreach"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/pathlinks"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/textfile"
 )
 
 const (
-	serviceMaxLinks     = 64
 	serviceGitFileBytes = 4096
 	servicePathReason   = "service_path"
 	servicePathFix      = "Run it again with this PATH"
@@ -182,7 +182,7 @@ func (f *serviceFolders) addRoute(a config.Agent) {
 		sandbox := codexreach.Arguments(a.Codex.ExtraArgs, a.Codex.Sandbox)
 		workdir, dirs = a.Codex.Workdir, append(sandbox.Folders, a.Codex.WritableRoots...)
 		if sandbox.Widest != "read-only" {
-			temporary = codexreach.TemporaryFolders()
+			temporary = codexreach.TemporaryFolders(a.Codex.Env)
 		}
 	case a.Cursor != nil:
 		workdir = a.Cursor.Workdir
@@ -282,7 +282,7 @@ func (f serviceFolders) holding(location string) (string, bool) {
 }
 
 func (f serviceFolders) place(path string) (folder, role string, held bool) {
-	for _, location := range pathLocations(path) {
+	for _, location := range pathlinks.Locations(path) {
 		if folder, role, held = f.holder(location); held {
 			return folder, role, true
 		}
@@ -316,50 +316,6 @@ func sameFolder(a, b string) bool {
 	x, err1 := snapshot.Stat(a)
 	y, err2 := snapshot.Stat(b)
 	return err1 == nil && err2 == nil && os.SameFile(x, y)
-}
-
-func pathLocations(path string) []string {
-	sep := string(filepath.Separator)
-	root := func(p string) (string, []string) {
-		volume := filepath.VolumeName(p)
-		return volume + sep, strings.Split(filepath.ToSlash(p[len(volume):]), "/")
-	}
-	at, rest := root(path)
-	var out []string
-	links := 0
-	for len(rest) > 0 {
-		name := rest[0]
-		rest = rest[1:]
-		switch name {
-		case "", ".":
-			continue
-		case "..":
-			at = filepath.Dir(at)
-			continue
-		}
-		next := filepath.Join(at, name)
-		info, err := os.Lstat(next)
-		if err != nil {
-			return append(out, filepath.Join(append([]string{next}, rest...)...))
-		}
-		if info.Mode()&os.ModeSymlink == 0 {
-			at = next
-			continue
-		}
-		out = append(out, next)
-		target, err := os.Readlink(next)
-		if links++; err != nil || links > serviceMaxLinks {
-			return out
-		}
-		if filepath.IsAbs(target) {
-			var parts []string
-			at, parts = root(target)
-			rest = append(parts, rest...)
-		} else {
-			rest = append(strings.Split(filepath.ToSlash(target), "/"), rest...)
-		}
-	}
-	return append(out, at)
 }
 
 func (f serviceFolders) problem(what, path string) string {
@@ -454,7 +410,7 @@ func (f serviceFolders) programProblem(name string, dirs []string) (dir, text st
 		if _, err := os.Lstat(path); err != nil {
 			continue
 		}
-		for _, location := range pathLocations(path) {
+		for _, location := range pathlinks.Locations(path) {
 			if folder, held := f.holding(location); held {
 				return dir, fmt.Sprintf("the program %s is the link %q, which leads into %s", name, path, folder)
 			}

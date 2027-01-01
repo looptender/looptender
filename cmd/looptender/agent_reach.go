@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"slices"
+	"runtime"
 	"time"
 
 	"github.com/looptender/looptender/internal/codexreach"
@@ -71,22 +71,29 @@ func (r stateReach) place() string {
 	return "outside the folders the agent can write"
 }
 
+func stateHome() string {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		return "a home folder "
+	}
+	return "a home folder, or an XDG_STATE_HOME, "
+}
+
 func (r stateReach) setupFix() string {
 	if r.loop {
-		return "Put loop.state_dir " + r.place() + ", or change the sandbox or the folders of the agent's route"
+		return "Choose another --directory " + r.place() + ", or other permissions for the agent"
 	}
-	return "Use a home folder, or an XDG_STATE_HOME, " + r.place() + ", or change the sandbox or the folders of the agent's route"
+	return "Use " + stateHome() + r.place() + ", or choose other permissions for the agent"
 }
 
 func (r stateReach) loopFix() string {
 	if r.loop {
 		return "Looptender cannot move a state directory. Set up the loop again with loop.state_dir " + r.place() + ", or change the agent's route in the configuration so that its sandbox cannot write there"
 	}
-	return "Looptender cannot move this directory. Change the agent's route in the configuration so that its sandbox cannot write there, or set up the loop again with a home folder, or an XDG_STATE_HOME, " + r.place()
+	return "Looptender cannot move this directory. Change the agent's route in the configuration so that its sandbox cannot write there, or set up the loop again with " + stateHome() + r.place()
 }
 
 func agentStateReach(cfg *config.Config) []stateReach {
-	writable, unsure := sandboxedFolders(cfg)
+	writable, unsure := sandboxedFoldersOf(cfg, codexreach.Routes(cfg))
 	var out []stateReach
 	shared, _ := userdir.State()
 	for _, r := range []stateReach{{name: "Looptender's state directory", path: shared}, {name: "this loop's state directory", path: cfg.Loop.StateDir, loop: true}} {
@@ -128,8 +135,18 @@ func refuseAgentWritingState(cfg *config.Config) error {
 	return nil
 }
 
-func stateReachKnown(cfg *config.Config) bool {
-	return slices.ContainsFunc(codexreach.Routes(cfg), func(a config.Agent) bool { return a.BB == nil && sandboxOf(a) != sandboxNone })
+func stateReachKnown(cfg *config.Config) (message string, known bool) {
+	message = "The sandboxes of this loop's enabled routes do not let an agent write Looptender's state directory, as far as the configuration shows."
+	open := false
+	for _, a := range codexreach.Routes(cfg) {
+		readOnly := a.Codex != nil && codexreach.Arguments(a.Codex.ExtraArgs, a.Codex.Sandbox).Widest == "read-only"
+		known = known || a.BB == nil && sandboxOf(a) != sandboxNone
+		open = open || sandboxOf(a) == sandboxNone && !readOnly
+	}
+	if open {
+		message += " A route without a sandbox was not checked."
+	}
+	return message, known
 }
 
 func doctorAgentReach(ctx context.Context, r *doctorReport, cfg *config.Config) {
@@ -142,11 +159,11 @@ func doctorAgentReach(ctx context.Context, r *doctorReport, cfg *config.Config) 
 		}
 		r.add("sandbox."+p.Kind, "warning", "Sandbox: "+p.Text+".", p.Fix+".")
 	}
-	if !found[agentReachState] && stateReachKnown(cfg) {
-		r.add("sandbox."+agentReachState, "ok", "The loop's agent cannot write Looptender's state directory, as far as its configuration shows.", "")
+	if message, known := stateReachKnown(cfg); known && !found[agentReachState] {
+		r.add("sandbox."+agentReachState, "ok", message, "")
 	}
 	if !found[agentReachGit] && !found[agentReachUnread] && len(nativelane.LoopRepos(cfg)) > 0 && !codexreach.Of(codexreach.Routes(cfg)...).Empty() {
-		r.add("sandbox."+agentReachGit, "ok", "The loop's Codex agent cannot write the Git folder of the loop's repositories, as far as its configuration shows.", "")
+		r.add("sandbox."+agentReachGit, "ok", "The loop's Codex agent cannot write the Git folder of the loop's repositories, as far as its configuration shows. Repositories below the temporary folders are not checked for this.", "")
 	}
 }
 

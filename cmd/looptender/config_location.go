@@ -73,6 +73,10 @@ func sandboxedFolders(cfg *config.Config) (writable, unsure serviceFolders) {
 			routes = append(routes, c.Agent)
 		}
 	}
+	return sandboxedFoldersOf(cfg, routes)
+}
+
+func sandboxedFoldersOf(cfg *config.Config, routes []config.Agent) (writable, unsure serviceFolders) {
 	for _, a := range routes {
 		switch sandboxOf(a) {
 		case sandboxWrites:

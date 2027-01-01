@@ -359,7 +359,7 @@ func cleanupReach(cfg *config.Config, inv transferInventory) codexreach.Set {
 	reach := codexreach.Of(codexreach.Routes(cfg)...)
 	for _, t := range append([]inventoryThread{inv.Target}, inv.Lanes...) {
 		if t.Provider == "codex" {
-			reach.AddFolder(t.Path)
+			reach.AddThread(t.Path)
 		}
 	}
 	return reach
@@ -413,7 +413,8 @@ func gitWorktreeRemove(ctx context.Context, reach codexreach.Set, repo, path str
 	if err != nil {
 		return err
 	}
-	places := gitexec.Places{Folders: []string{repo, main.Folder, path}, Writable: reach.WithTemporaryFolders().Holding, Programs: gitexec.ProgramFolders(programs)}
+	reach = reach.WithTemporaryFolders()
+	places := gitexec.Places{Folders: []string{repo, main.Folder, path}, Writable: reach.Holding, Note: reach.Note, Programs: gitexec.ProgramFolders(programs)}
 	if filepath.Base(main.Folder) == ".git" {
 		places.Folders = append(places.Folders, filepath.Dir(main.Folder))
 	}

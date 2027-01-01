@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -96,7 +97,7 @@ func TestAnAgentThatCanWriteTheStateDirectoryIsRefusedAtSetupAndReported(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := refuseAgentWritingState(cfg); err == nil || !strings.Contains(err.Error(), shared) || !strings.Contains(err.Error(), "XDG_STATE_HOME") {
+	if err := refuseAgentWritingState(cfg); err == nil || !strings.Contains(err.Error(), shared) || !strings.Contains(err.Error(), "home folder") || strings.Contains(err.Error(), "XDG_STATE_HOME") == (runtime.GOOS == "darwin" || runtime.GOOS == "windows") {
 		t.Fatalf("got %v", err)
 	}
 	if c := reachChecks(cfg)["sandbox.state_folder"]; c.Status != "warning" || !strings.Contains(c.Message, shared) {
@@ -117,7 +118,7 @@ func TestAnAgentThatCanWriteTheStateDirectoryIsRefusedAtSetupAndReported(t *test
 		t.Fatalf("a sandbox that is not set only warns: %v", err)
 	}
 	cfg.Loop.Agent.Codex.Sandbox = config.CodexWorkspaceWrite
-	if err := refuseAgentWritingState(cfg); err == nil || !strings.Contains(err.Error(), cfg.Loop.StateDir) || !strings.Contains(err.Error(), "loop.state_dir") {
+	if err := refuseAgentWritingState(cfg); err == nil || !strings.Contains(err.Error(), cfg.Loop.StateDir) || !strings.Contains(err.Error(), "--directory") {
 		t.Fatalf("the loop's own state: %v", err)
 	}
 	cfg.Loop.Agent.Codex.Sandbox = "read-only"
@@ -170,5 +171,63 @@ func TestTheStateDirectoryIsCheckedForEverySandbox(t *testing.T) {
 		if err := refuseAgentWritingState(cfg); (err != nil) != tc.refused || tc.refused && !strings.Contains(err.Error(), tc.fix) {
 			t.Errorf("%s: setup %v", tc.name, err)
 		}
+	}
+}
+
+func TestTheStateDirectoryIsCheckedAgainstEnabledRoutes(t *testing.T) {
+	cfg, _, repo := agentReachConfig(t, config.CodexWorkspaceWrite)
+	outside, own := cfg.Loop.StateDir, t.TempDir()
+	inherited := filepath.Join(os.TempDir(), "example-state")
+	route := func(sandbox, temporary string) config.Agent {
+		c := &config.Codex{Workdir: repo, Sandbox: sandbox}
+		if temporary != "" {
+			c.Env = map[string]string{"TMPDIR": temporary, "TMP": temporary, "TEMP": temporary}
+		}
+		return config.Agent{Adapter: "codex", Codex: c}
+	}
+	const workspace, unchecked = config.CodexWorkspaceWrite, "A route without a sandbox was not checked"
+	for _, tc := range []struct {
+		name     string
+		first    config.Agent
+		fallback config.Agent
+		disabled bool
+		state    string
+		status   string
+		partly   bool
+	}{
+		{"the inherited folder", route(workspace, ""), route("read-only", ""), false, inherited, "warning", false},
+		{"an inherited folder no route uses", route(workspace, own), route("read-only", ""), false, inherited, "ok", false},
+		{"a route's own folder", route(workspace, own), route("read-only", ""), false, filepath.Join(own, "state"), "warning", false},
+		{"a fallback's own folder", route("read-only", ""), route(workspace, own), false, filepath.Join(own, "state"), "warning", false},
+		{"a disabled fallback's own folder", route("read-only", ""), route(workspace, own), true, filepath.Join(own, "state"), "", false},
+		{"every route sandboxed", route("read-only", ""), route(workspace, own), false, outside, "ok", false},
+		{"a first route without a sandbox", route("danger-full-access", ""), route(workspace, own), false, outside, "ok", true},
+	} {
+		cfg.Loop.Agent, cfg.Loop.StateDir = tc.first, tc.state
+		cfg.FallbackSet = &config.Fallbacks{Candidates: []config.Candidate{{ID: "example-fallback", Agent: tc.fallback, Disabled: tc.disabled}}}
+		c := reachChecks(cfg)["sandbox.state_folder"]
+		if c.Status != tc.status || strings.Contains(c.Message, unchecked) != tc.partly {
+			t.Errorf("%s: %+v", tc.name, c)
+		}
+	}
+}
+
+func TestSetupRefusesAStateDirectoryInATemporaryFolder(t *testing.T) {
+	old := coordinatorProfileByPerson
+	t.Cleanup(func() { coordinatorProfileByPerson = old })
+	coordinatorProfileByPerson = func() bool { return true }
+	f := newSetupFixture(t)
+	f.destination = filepath.Join(os.TempDir(), "example-loop")
+	args := append(f.args(), "--agent-permissions", "edit")
+	code, _, errOut := f.run(t, args, "")
+	if code != exitUsage || !strings.Contains(errOut, "Choose another --directory outside the temporary folders") || strings.Contains(errOut, "loop.state_dir") {
+		t.Fatalf("%d: %s", code, errOut)
+	}
+	if _, err := os.Lstat(f.destination); !os.IsNotExist(err) {
+		t.Fatalf("a refused setup left a folder: %v", err)
+	}
+	f.destination = filepath.Join(f.root, "private", "example-loop")
+	if code, _, errOut := f.run(t, append(f.args(), "--agent-permissions", "edit"), ""); code != exitOK {
+		t.Fatalf("outside: %d: %s", code, errOut)
 	}
 }
