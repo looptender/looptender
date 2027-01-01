@@ -315,7 +315,7 @@ func TestRouterServiceSystemdAndValidation(t *testing.T) {
 			canonDir, _ := canonicalFuturePath(dir)
 			coreLabel, frontLabel := routerServiceIdentities("systemd", canonDir)
 			def := filepath.Join(h.definitionDir(), unit)
-			if unit != coreLabel && unit != frontLabel {
+			if unit != coreLabel && unit != frontLabel && unit != strings.TrimSuffix(frontLabel, ".service")+".socket" {
 				return nil, 1, nil
 			}
 			if enabled[unit] {

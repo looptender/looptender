@@ -74,4 +74,4 @@ A name says what the work is, not how it started.
 - A new loop's ID holds the project and the role only, never a provider or a model, so it stays right when the loop moves to another provider. An ID that is taken gets a number (`-2`, `-3`, or `-r2` for a later loop of the same coordinator). A provider's name stays in an ID only where it is part of the project's own name, as in `codex-tools-coordinator`. An ID made before v0.7.0 is never changed; the provider a loop is on is in its shown name.
 - Any other loop: `project · goal`, for example `example-app · release prep`.
 - A lane: `project · topic`.
-- A conversation looptender creates when it hands off to a new one keeps the recognisable title described in [fallbacks](fallbacks.md).
+- A conversation looptender creates when it hands off to a new one has the loop's shown name with the new provider, then ` · continued` and eight characters that let Looptender find it again: `Example Notes · Coordinator (Claude Code) · continued 0a1b2c3d`. That ending is not part of the loop's name. See [successor thread titles](operations.md#bb-successor-thread-titles).
