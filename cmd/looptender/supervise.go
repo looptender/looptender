@@ -76,6 +76,9 @@ func validate(e env, cfg *config.Config, path string, takeOver ...bool) int {
 	if fb := cfg.FallbackSet; fb != nil && !l.FollowsStandard() {
 		fmt.Fprintf(e.stdout, "ok: %s (%d candidates, min_healthy %d across %s)\n", l.Fallbacks, len(fb.Candidates), fb.Redundancy.MinHealthy, fb.Redundancy.Span)
 	}
+	if w := sharedLimitWarning(cfg); w != "" {
+		e.errf("warning: %s %s", w, sharedLimitFix)
+	}
 	if l.FollowsStandard() {
 		switch fb := cfg.FallbackSet; {
 		case cfg.RouteList.Unreadable:
@@ -741,6 +744,7 @@ type statusOut struct {
 	TimingWould              *timingWould               `json:"timingWould,omitempty"`
 	TimingChanges            []timingChangeView         `json:"timingChanges,omitempty"`
 	Routes                   *supervise.RouteNote       `json:"routes,omitempty"`
+	SharedLimit              string                     `json:"sharedLimit,omitempty"`
 	BillingLeftOut           []skippedRoute             `json:"billingLeftOut,omitempty"`
 	FirstRouteBilling        *firstRouteBilling         `json:"firstRouteBilling,omitempty"`
 	RouteBilling             []routeBasis               `json:"routeBilling"`
@@ -1561,6 +1565,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		}
 		fmt.Fprintf(w, "fallbacks: %d healthy, %d distinct by %s, need %d: %s\n", len(r.Healthy), r.Distinct, r.Span, r.Min, verdict)
 	}
+	if out.SharedLimit != "" {
+		fmt.Fprintf(w, "shared limit: %s\n", out.SharedLimit)
+	}
 	if b := out.TakeoverBriefs; len(b.Capped) > 0 {
 		fmt.Fprintf(w, "handoff briefs: %s rejected %d and will not be tried again this error episode; resume or retarget clears this\n", strings.Join(b.Capped, ", "), b.Cap)
 	}
@@ -1950,6 +1957,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	for _, s := range billingLeftOut(cfg) {
 		out.BillingLeftOut = append(out.BillingLeftOut, skippedRoute{ID: s.ID, Reason: s.Reason})
 	}
+	out.SharedLimit = sharedLimitWarning(cfg)
 	out.FirstRouteBilling = firstRouteBillingOf(cfg)
 	fb, outsideList := supervise.EffectiveRoutes(cfg, st)
 	out.RouteBilling, out.Metered = routeBasesOf(cfg, fb), meteredStatusOf(cfg, now)

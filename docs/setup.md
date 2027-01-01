@@ -437,7 +437,7 @@ Any failure or other answer means no provider is known, and setup is as before: 
 
 Give each independent quota pool a label using letters, digits, hyphens, underscores, or dots. Accounts sharing limits must share a label: changing a label or using a different directory does not create independent quota. Setup cannot verify which subscription a directory authenticates. It refuses fallback labels already used by an earlier target, since those targets cannot provide independent recovery.
 
-Repeat `--fallback ADAPTER[:GROUP][=ACCOUNT_DIR]` in preference order. Without an explicit group, the provider label is used (`codex` or `claude-code`). The wizard asks these fields separately. For three already authenticated independent accounts:
+Repeat `--fallback ADAPTER[:GROUP][=ACCOUNT_DIR]` in preference order. Without an explicit group, the provider label is used (`codex` or `claude-code`). `--fallback` names no model; for a second model on the same login that has a limit of its own, finish setup, then run `looptender fallbacks add` with `--model` and a new `--group`. The wizard asks these fields separately. For three already authenticated independent accounts:
 
 ```sh
 looptender init --non-interactive \

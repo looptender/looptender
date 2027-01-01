@@ -259,7 +259,7 @@ Writes happen under the loop's tick lock with the guards `retarget` uses: the ca
 Without writing anything:
 
 - Grok Build, process or unknown agents, and any loop with a Grok Build primary.
-- A quota group equal to the primary's or another candidate's.
+- A quota group equal to the primary's or another candidate's. For a second model on the same login that has a limit of its own, name the model with `--model` and give it a new `--group`; the message says so.
 - The same login as an existing target with the same model. Logins are compared by provider and account directory (symlinks resolved); the CLI's current login counts as one login. With a different model the candidate is accepted with a warning, since it helps only when that model has its own limit. Only headless targets can be compared: a BB primary's account is not visible, which the preview states. Other credentials in the environment are not inspected.
 - A config path or fallbacks file that is a symbolic link, because relative paths resolve against the directory the file is opened from.
 - A repeated or invalid id, a missing account or project directory, a CLI that is not on `PATH`, an out-of-range position, a model containing spaces or starting with a hyphen, and `--probe-daily-cap` when the fallbacks file already exists.
@@ -597,7 +597,7 @@ BB candidates still use the account selected by BB. Setting `probe.env` only cha
 A handoff happens only when all of these hold:
 
 1. The active target is in error, with a class listed in `errors.failover_on`. The default is `rate_limit` only. A `restricted` or `refused` error, which is a provider denying permission or a model or provider declining the turn, can never be listed and never causes a handoff: a restricted turn holds for a person, and a refused turn is continued in the same session until a long streak asks a person. A switch-back probe of the primary that comes back with either stops switch-back until a person acts.
-2. The provider did not report a reset within `errors.wait_if_reset_within`.
+2. The provider did not report a reset within `errors.wait_if_reset_within`. When a limit's reset has passed and nothing was sent since, the loop first tries the route it waited for again, once. It hands off only if that turn fails again (unreleased; offline fixtures only).
 3. The redundancy rule is met.
 4. A candidate passes its exact probe in the same tick.
 
@@ -612,7 +612,7 @@ Unreleased; offline fixtures only. The first route and the fallbacks, in the ord
 - A limit on one model leaves the other models of that login usable, so the next one passes its check.
 - A limit on the whole login makes the check of every step on that login fail, so the loop goes past them.
 
-**Steps on one login need groups of their own.** Steps that share a `group` are never moved between, because the group says they draw on one limit. Give each model its own group when it may have its own limit. `doctor` names steps that run different models in one group (`routes.shared_limit`).
+**Steps on one login need groups of their own.** Steps that share a `group` are never moved between, because the group says they draw on one limit. Give each model its own group when it may have its own limit. `doctor` (`routes.shared_limit`), `validate` and `status` (`shared limit:`, `sharedLimit` in its JSON) name steps that run different models in one group.
 
 **Steps that failed a check are checked again.** When a loop is at a limit and no step is confirmed, a step whose last check failed is checked again after `switch_back.retry_every` (30 minutes), doubling up to `switch_back.retry_max` (4 hours), or once the reset it reported has passed. A step whose check was refused or restricted is not checked again this way. Metered steps get no check, as before.
 
@@ -848,8 +848,8 @@ Switch-back returns the loop to the **most preferred route available**: the prim
 1. A route a handoff chose (or a switch-back to an intermediate route) is active and has just finished a turn, with no lane working, so it is never interrupted mid-turn. A route [usage-aware timing](configuration.md#timing) chose is not a fallback in this sense: timing returns from its own steps.
 2. The loop has been on its current route for `min_on_route`.
 3. The route's limit has had time to lift: the reset time the provider reported when the loop left it, or `min_after` since then when none was reported. With `early: true` the first probe comes at `min_after` even when the reported reset is later, and a reported reset that passes is probed at that reset, within the daily cap.
-4. After a failed probe of that route, `retry_every` has passed, doubled for each further failure up to `retry_max`. A scheduled probe of a fallback that failed since the loop arrived counts as such a failure, so it is not probed again at once.
-5. Fewer than `max_probes_per_day` switch-back probes ran in the last 24 hours.
+4. After a failed probe of that route, `retry_every` has passed, doubled for each further failure up to `retry_max`. A scheduled probe of a fallback that failed since the loop arrived counts as such a failure, so it is not probed again at once. When the failed probe itself reported a limit and its reset, the next probe comes at that reset instead, sooner or later than the spacing (unreleased; offline fixtures only). With `early: true` the spacing still applies before a later reset, and so it does for a route the loop left for your personal reserve.
+5. Fewer than `max_probes_per_day` switch-back probes ran in the last 24 hours. Once that many ran, a reset that passes is not probed either: the check warns `switch-back waits`, and the next probe comes when the oldest of them is 24 hours old.
 6. The route passes an exact probe right now.
 
 A fallback that is disabled, that would start a new conversation (`bb.new_thread`), or whose takeover briefs are spent is never returned to. A fallback that rejects switch-back briefs, or whose probe the provider refuses or restricts, is counted against itself alone, until a person resumes the loop or a handoff leaves that route again, so the primary can still be returned to; a rejection or refusal from the primary stops switch-back as before. A return to a fallback moves lanes as that route's settings say but never moves ownership. The route gets a short brief saying it is available again and the loop is back with it, and a `switch_back` report is sent. If the probe fails, the current route keeps working and switch-back tries again later. From an intermediate route the loop can return again, to the primary, once that is due.

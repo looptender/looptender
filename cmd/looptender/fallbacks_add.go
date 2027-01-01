@@ -439,17 +439,19 @@ func fallbackAddAccount(account string) (string, error) {
 	return dir, nil
 }
 
+const fallbackAddOwnGroup = "Use another account with a\n  group of its own. A second model on the same login works too when that model\n  has a limit of its own: name it with --model and give it a new --group."
+
 func fallbackAddGroup(cfg *config.Config, group string) error {
 	if group == "" || strings.Trim(group, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") != "" {
 		return errors.New("Quota group labels may contain only letters, digits, hyphens,\n  underscores and dots.")
 	}
 	if group == cfg.Loop.Group {
-		return fmt.Errorf("Quota group %q is the primary's. A fallback on the same\n  limit cannot take over: choose an independent account and its own group.", group)
+		return fmt.Errorf("Quota group %q is the primary's. A fallback on the same\n  limit cannot take over. %s", group, fallbackAddOwnGroup)
 	}
 	if cfg.FallbackSet != nil {
 		for _, c := range cfg.FallbackSet.Candidates {
 			if c.Group == group {
-				return fmt.Errorf("Quota group %q is already used by fallback %q.\n  Candidates sharing a limit cannot back each other up: choose an\n  independent account and its own group.", group, c.ID)
+				return fmt.Errorf("Quota group %q is already used by fallback %q.\n  Candidates sharing a limit cannot back each other up. %s", group, c.ID, fallbackAddOwnGroup)
 			}
 		}
 	}

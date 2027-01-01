@@ -16,6 +16,23 @@ func LimitNeedsAStep(o Observation, now time.Time, waitIfResetWithin time.Durati
 	return !o.ResetsAt.After(now) || o.ResetsAt.Sub(now) > waitIfResetWithin
 }
 
+const LimitPassedReason = "the limit this route waited for has reset; trying it again before any other route"
+
+func LimitWaitedOut(o Observation, lastSendAt, now time.Time) bool {
+	return o.State == Error && o.ErrorClass == ErrRateLimit && !o.ResetsAt.IsZero() && !o.ResetsAt.After(now) && lastSendAt.Before(o.ResetsAt)
+}
+
+func ResetFromCheck(r ReturnRoute, onRouteSince, checkedAt, resetsAt time.Time) time.Time {
+	left := r.LeftAt
+	if left.IsZero() {
+		left = onRouteSince
+	}
+	if checkedAt.Before(r.LastTry) || checkedAt.Before(left) || !resetsAt.After(checkedAt) {
+		return r.ResetsAt
+	}
+	return resetsAt
+}
+
 func StepRecheckDue(p ReturnPolicy, c StepChecks, now time.Time) bool {
 	switch {
 	case c.Declined:
