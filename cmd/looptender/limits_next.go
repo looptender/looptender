@@ -127,7 +127,7 @@ func limitsNext(x limitPlanFacts, r decide.AtLimit, can limitPlanAbilities, stal
 	if r.Kind != decide.AtLimitWaits {
 		why = decide.AtLimitWhyNoneReady
 	}
-	if o.NothingMove.Action == decide.Reprompt {
+	if o.NothingMove.Action == decide.Reprompt && !o.TriesLater {
 		return at(decide.AtLimitHolds, why)
 	}
 	return at(decide.AtLimitWaits, why)
@@ -153,6 +153,9 @@ func limitsNoResetText(x limitPlanFacts) string {
 func limitsWaitWords(x limitPlanFacts) string {
 	if x.next.Kind == decide.AtLimitHolds {
 		return limitsNoResetText(x)
+	}
+	if x.reset == nil && x.outlook.TriesLater && limitsAbilitiesOf(x.cur.Agent).SaysReset == limitsAbilityNo {
+		return "it is asked to go on again, and then tries again later and keeps checking its fallbacks"
 	}
 	return "it waits for the reset"
 }

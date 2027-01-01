@@ -184,6 +184,11 @@ func (a *Adapter) CancelLaneRetry(ctx context.Context, id string) (decide.RetryO
 	return decide.RetryOwn, nil
 }
 
+func (a *Adapter) LaneOptions(ctx context.Context, id string) decide.ThreadOptions {
+	info, _ := a.showLane(ctx, id, a.cfg.Thread)
+	return decide.ThreadOptions{Read: info.Verified, State: adapter.ParseState(info.Status), Queued: info.Queued}
+}
+
 const laneQueueMax = 50
 
 var queuedIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)

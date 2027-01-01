@@ -294,6 +294,12 @@ func TestTimingFailoverSwitchBackNoSecondStepUp(t *testing.T) {
 	if st.Target() == "example-large" || st.Target() == state.Primary || st.TargetSetBy != state.SetByHandoff || st.Timing.LastMove == nil {
 		t.Fatalf("no handoff from the step: %+v %+v", st, st.Timing)
 	}
+	if len(st.LimitLeaves) != 1 || st.LimitLeaves["example-large"].Times != 1 {
+		t.Fatalf("the rest is not the step's: %+v", st.LimitLeaves)
+	}
+	if resting := RestingSteps(w.cfg, st, t0.Add(20*time.Minute)); !resting["example-large"] || len(resting) != 1 {
+		t.Fatalf("%v", resting)
+	}
 	fallback := st.Target()
 	w.adapters[fallback].obs = decide.Observation{State: decide.Idle}
 	nearReset(t, w, t0.Add(20*time.Minute))

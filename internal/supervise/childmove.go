@@ -160,17 +160,34 @@ type ChildMoveSelection struct {
 	SkippedBeyond   int
 	SkippedErrored  int
 	SkippedActive   int
+	SkippedQueued   int
 }
 
-func childMovePriority(status string) int {
-	switch strings.ToLower(strings.TrimSpace(status)) {
+func (s ChildMoveSelection) WorkingLeft() int {
+	return s.SkippedErrored + s.SkippedActive + s.SkippedQueued
+}
+
+const (
+	childErrored = iota
+	childActive
+	childQueued
+	childResting
+)
+
+func childMovePriority(c bb.ListedChild) int {
+	switch strings.ToLower(strings.TrimSpace(c.Status)) {
 	case "error":
-		return 0
+		return childErrored
 	case "active", "running", "starting", "pending", "stopping":
-		return 1
-	default:
-		return 2
+		return childActive
 	}
+	switch {
+	case c.Busy:
+		return childActive
+	case c.Queued:
+		return childQueued
+	}
+	return childResting
 }
 
 func SelectChildrenForMove(children []bb.ListedChild, exclude string, limit int) ChildMoveSelection {
@@ -186,19 +203,24 @@ func SelectChildrenForMove(children []bb.ListedChild, exclude string, limit int)
 		}
 	}
 	sort.Slice(live, func(i, j int) bool {
-		pi, pj := childMovePriority(live[i].Status), childMovePriority(live[j].Status)
+		pi, pj := childMovePriority(live[i]), childMovePriority(live[j])
 		if pi != pj {
 			return pi < pj
+		}
+		if !live[i].ActiveAt.Equal(live[j].ActiveAt) {
+			return live[i].ActiveAt.After(live[j].ActiveAt)
 		}
 		return live[i].ID < live[j].ID
 	})
 	if limit > 0 && len(live) > limit {
 		for _, c := range live[limit:] {
-			switch childMovePriority(c.Status) {
-			case 0:
+			switch childMovePriority(c) {
+			case childErrored:
 				out.SkippedErrored++
-			case 1:
+			case childActive:
 				out.SkippedActive++
+			case childQueued:
+				out.SkippedQueued++
 			}
 		}
 		out.SkippedBeyond = len(live) - limit
@@ -286,8 +308,9 @@ func MoveChildren(ctx context.Context, threads ChildMover, m *state.ChildMove, e
 		}
 		sel := SelectChildrenForMove(from, m.To, state.MaxMovedChildren)
 		m.Skipped += sel.SkippedArchived + sel.SkippedBeyond
-		if sel.SkippedErrored > 0 || sel.SkippedActive > 0 {
-			env.Warn(fmt.Sprintf("%d child thread(s) left on the predecessor beyond the %d-child cap include %d in error and %d active; move or inspect them on the predecessor", sel.SkippedBeyond, state.MaxMovedChildren, sel.SkippedErrored, sel.SkippedActive))
+		m.WorkingLeft = sel.WorkingLeft()
+		if m.WorkingLeft > 0 {
+			env.Warn(fmt.Sprintf("%d child thread(s) left on the predecessor beyond the %d-child cap include %d in error, %d active and %d with something queued; move or inspect them on the predecessor", sel.SkippedBeyond, state.MaxMovedChildren, sel.SkippedErrored, sel.SkippedActive, sel.SkippedQueued))
 		}
 		m.Remaining, m.Listed = sel.Move, true
 		env.Save()
@@ -321,6 +344,15 @@ func MoveChildren(ctx context.Context, threads ChildMover, m *state.ChildMove, e
 	}
 	m.Done = len(m.Remaining) == 0
 	env.Save()
+}
+
+func (t *tick) workingLanesLeft(details map[string]any) string {
+	m := t.st.ChildMove
+	if m == nil || m.WorkingLeft == 0 || m.To != t.activeThread() {
+		return ""
+	}
+	details["workingLanesLeft"] = m.WorkingLeft
+	return fmt.Sprintf(". %d working lane(s) stayed with the earlier conversation: at most %d lanes move at once", m.WorkingLeft, state.MaxMovedChildren)
 }
 
 func childrenNote(o decide.Observation, replaces bool) string {

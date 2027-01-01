@@ -10,6 +10,7 @@ import (
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/probe"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/supervise"
 	"github.com/looptender/looptender/internal/timing"
 )
 
@@ -32,6 +33,7 @@ func timingWouldOf(cfg *config.Config, st state.File, ctl control.File, reg *hea
 		return nil
 	}
 	in := timing.FromRecords(cfg, st, reg, now)
+	in.Resting = supervise.RestingSteps(cfg, st, now)
 	if left {
 		in.Timing.Steps = []string{timing.First}
 	}
