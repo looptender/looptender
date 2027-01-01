@@ -48,6 +48,7 @@ type Cursor struct {
 	ResetsAt         time.Time          `json:"resetsAt,omitempty"`
 	Window           decide.LimitWindow `json:"window,omitempty"`
 	Model            string             `json:"model,omitempty"`
+	LimitModel       string             `json:"limitModel,omitempty"`
 	Pending          map[string]string  `json:"pending,omitempty"`
 	LastEventAt      time.Time          `json:"lastEventAt,omitempty"`
 	TurnEndedAt      time.Time          `json:"turnEndedAt,omitempty"`
@@ -297,6 +298,10 @@ func (c *Cursor) apply(e event, seenAt time.Time) {
 		}
 	case e.Type == "provider/rateLimits/updated":
 		c.Blocked, c.ResetsAt, c.Window = rateLimits(e.Data)
+		c.LimitModel = ""
+		if c.Blocked {
+			c.LimitModel = c.Model
+		}
 	case e.Type == "system/interaction/lifecycle":
 		var d struct {
 			Interaction struct {
@@ -364,7 +369,7 @@ func (c *Cursor) setError(sig *errorSignal) {
 	if c.Error != nil && adapter.Prefer(c.Error.Class, sig.Class) == c.Error.Class && decide.Declined(c.Error.Class) && c.Error.Class != sig.Class {
 		return
 	}
-	if c.Error != nil && c.Error.Class == decide.ErrRestricted && sig.Class == decide.ErrRestricted && !decide.PlanOrBillingRefusal(c.Error.Evidence) && decide.PlanOrBillingRefusal(sig.Evidence) {
+	if c.Error != nil && c.Error.Class == decide.ErrRestricted && sig.Class == decide.ErrRestricted && decide.WiderRestriction(sig.Evidence, c.Error.Evidence) {
 		sig.Evidence = c.Error.Evidence
 	}
 	c.Error = sig

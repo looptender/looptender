@@ -33,6 +33,11 @@ type sessionResetReport struct {
 }
 
 func sessionReset(e env, cfg *config.Config, target, note string, asJSON bool) int {
+	caller := os.Getenv("BB_THREAD_ID")
+	if err := checkHoldClearer(cfg, caller); err != nil {
+		e.errf("session reset is a person's step: it is refused from the loop's own supervised session and from the BB thread the loop is supervising; run it from an ordinary terminal or another thread")
+		return exitUsage
+	}
 	l, err := lock.Acquire(cfg.Loop.StateDir)
 	if errors.Is(err, lock.ErrHeld) {
 		e.errf("a check is running; try again in a moment")
@@ -108,7 +113,6 @@ func sessionReset(e env, cfg *config.Config, target, note string, asJSON bool) i
 		return exitFailed
 	}
 
-	caller := os.Getenv("BB_THREAD_ID")
 	report := sessionResetReport{SchemaVersion: 1, Type: "session_reset", Loop: cfg.Loop.Name, Target: target, HadSession: had, By: "terminal", Holds: []string{}}
 	operation := sessionResetByTerminal
 	extra := map[string]any{"hadSession": had, "by": "terminal"}

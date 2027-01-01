@@ -219,3 +219,27 @@ func TestPRBacklogOptionalBudgetAndStaleInvalidEvidence(t *testing.T) {
 		t.Fatal(m.Text)
 	}
 }
+
+func TestPRBacklogNoticeIsNotRepeatedOnAConversationsSecondSend(t *testing.T) {
+	w, p := backlogWorld(t)
+	p.convKnown = true
+	pol := w.cfg.Loop.PRBacklog.Policy()
+	c := prbacklog.Update(nil, pol, prbacklog.Report{Complete: true, Summary: &prbacklog.Summary{Open: 2, Oldest: t0.Add(-time.Hour)}}, t0)
+	if err := state.Save(w.dir, state.File{PRBacklog: c}); err != nil {
+		t.Fatal(err)
+	}
+	for i, key := range []string{"", "example-session-1", "example-session-1", "example-session-2"} {
+		p.convKey = key
+		o := w.opts(t0.Add(time.Duration(i) * time.Minute))
+		o.BacklogQuery = func(context.Context, ...string) ([]byte, error) { t.Fatal("fresh cache queried"); return nil, nil }
+		Tick(context.Background(), w.cfg, o)
+	}
+	if len(p.sent) != 4 {
+		t.Fatalf("sent=%d", len(p.sent))
+	}
+	for i, want := range []bool{true, false, false, true} {
+		if strings.Contains(p.sent[i], "integration_first") != want {
+			t.Fatalf("send %d: notice carried=%v, want %v", i+1, !want, want)
+		}
+	}
+}

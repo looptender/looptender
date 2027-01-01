@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/looptender/looptender/internal/control"
 	"os"
 	"path/filepath"
 	"strings"
@@ -172,6 +173,58 @@ func TestSessionResetRefusals(t *testing.T) {
 		t.Setenv("BB_THREAD_ID", "thr_example_owner")
 		if code, _, errs := runKeepgoing("session", "reset", "-c", path); code != exitOK {
 			t.Fatalf("the owner was refused: %d %s", code, errs)
+		}
+	})
+	t.Run("the loop's own supervised session", func(t *testing.T) {
+		path, target := sessionResetFixture(t, nil)
+		stateDir := filepath.Join(filepath.Dir(path), "state")
+		t.Setenv(control.SupervisedLoopVar, stateDir)
+		if code, _, errs := runKeepgoing("session", "reset", "-c", path); code != exitUsage || !strings.Contains(errs, "session reset is a person's step") {
+			t.Fatalf("%d %s", code, errs)
+		}
+		saved(t, target)
+		if events, _ := os.ReadFile(filepath.Join(stateDir, "runs.jsonl")); strings.Contains(string(events), `"event":"session_reset"`) {
+			t.Fatalf("a refused reset was recorded: %s", events)
+		}
+		t.Setenv(control.SupervisedLoopVar, filepath.Join(t.TempDir(), "another-loop"))
+		if code, _, errs := runKeepgoing("session", "reset", "-c", path); code != exitOK {
+			t.Fatalf("a session supervised by another loop was refused: %d %s", code, errs)
+		}
+	})
+	t.Run("the BB thread the loop is supervising", func(t *testing.T) {
+		path, _ := sessionResetFixture(t, nil)
+		dir := filepath.Dir(path)
+		bbLoop := filepath.Join(dir, "bb-loop.yaml")
+		writeCustom(t, bbLoop, `version: 1
+loop:
+  name: example-bb-loop
+  state_dir: bb-state
+  prompt: Continue the fictional loop.
+  fallbacks: bb-fallbacks.yaml
+  adapter: bb
+  bb: {thread: thr_example_owner, cli: absent-bb}
+`, 0o600)
+		writeCustom(t, filepath.Join(dir, "bb-fallbacks.yaml"), `version: 1
+candidates:
+  - id: codex-route
+    adapter: codex
+    provider: codex
+    codex: {cli: absent-codex, workdir: .}
+    probe: {kind: command, command: [absent-probe]}
+`, 0o600)
+		t.Setenv("BB_THREAD_ID", "thr_example_owner")
+		if code, _, errs := runKeepgoing("enable", "-c", bbLoop); code != exitOK {
+			t.Fatal(errs)
+		}
+		if code, _, errs := runKeepgoing("session", "reset", "-c", bbLoop, "--target", "codex-route"); code != exitUsage || !strings.Contains(errs, "session reset is a person's step") {
+			t.Fatalf("%d %s", code, errs)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "bb-state", "targets", "codex-route", "session-reset")); !os.IsNotExist(err) {
+			t.Fatalf("a reset was recorded: %v", err)
+		}
+		t.Setenv("BB_THREAD_ID", "")
+		if code, _, errs := runKeepgoing("session", "reset", "-c", bbLoop, "--target", "codex-route"); code != exitOK {
+			t.Fatalf("a terminal was refused: %d %s", code, errs)
 		}
 	})
 	for name, tc := range map[string]struct {

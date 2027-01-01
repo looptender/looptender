@@ -117,7 +117,7 @@ func (c *Config) leaveOutBillingMismatches() {
 			why = billingSkip(cand.Agent)
 		}
 		if why != "" {
-			c.RouteList.Skipped = append(c.RouteList.Skipped, RouteSkip{ID: cand.ID, Reason: why})
+			c.RouteList.Skipped = append(c.RouteList.Skipped, RouteSkip{ID: cand.ID, Reason: why, Candidate: &cand})
 			continue
 		}
 		kept = append(kept, cand)
