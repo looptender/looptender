@@ -144,12 +144,9 @@ checks). Native platform execution and deployment remain separate acceptance.
 
 ## The ACP transport
 
-**Experimental: offline fixtures only; not run against a live provider.** With `cursor.transport: acp`, looptender drives Grok Build through the Agent Client Protocol on the same runner as [Antigravity](antigravity.md), instead of print mode. The research behind it is [Grok Build through ACP](design/grok-build-acp.md).
+**Experimental: tried once with a real login, on macOS with `grok` 1.0.116.** With `cursor.transport: acp`, looptender drives Grok Build through the Agent Client Protocol on the same runner as [Antigravity](antigravity.md), instead of print mode. The research behind it is [Grok Build through ACP](design/grok-build-acp.md).
 
-Two of the checks the design note sets before this transport is relied on are **not met**. Until a person has done them, treat it as experimental:
-
-1. **A real permission request.** Seen from the real program, [offline with a stand-in model](#grok-questions-1-0-116), in the shape looptender expects. Not yet seen with a real login, and no person has answered one.
-2. **A first live turn and resume** on a real login.
+The [live check](#grok-live-check-1-0-116) of 2027-01-01 did a first turn, a permission hold, and a resume by a later check, with a real login. Keep treating the transport as experimental: a real usage limit, a refusal and an expired login have not been seen, and it has not run on Linux or Windows.
 
 The design note's third check, whether ACP `authenticate` is safe with a stored grok.com login, no longer applies: looptender never sends it.
 
@@ -326,7 +323,23 @@ What follows for looptender:
 - **A limit keeps resting on the retry state.** With no `quota` capability, a `-32003` is a limit only after Grok Build's own `rate_limited` retry state, as [the error rule](#the-acp-transport) says.
 - **`_meta.defaultAuthMethodId` and `_meta.external_provider` are structured fields** that say which method the binary would use and whether a method takes an external token. Nothing reads them.
 
-Not covered: a real grok.com login; a stored login that has expired or been revoked; a permission request, a resume or a limit over ACP with a login present; any other version.
+Not covered: a stored login that has expired or been revoked, and any other version. The [live check](#grok-live-check-1-0-116) covers a turn, a permission request and a resume with a real login, not what `initialize` offered then.
+
+<a id="grok-live-check-1-0-116"></a>
+
+### A live check over ACP with `grok` 1.0.116
+
+Run on 2027-01-01 on macOS (arm64), on a person's own signed-in Grok Build, with a throwaway loop in an empty scratch folder and no way to open a browser. Four short turns were used: three sent by looptender, one typed in Grok Build's own terminal program.
+
+| Step | What happened |
+| --- | --- |
+| First turn | It returned its answer. `looptender status` and `looptender open` named the session before the next check |
+| A turn asked to write one file | Grok Build asked for permission, the turn was cancelled and no file was written. The next check held the loop for a person, and `status` gave the `open` command as the next step |
+| Opening the session | The printed `grok --resume <id>` command showed the loop's conversation in a terminal. After one message the file was written. Grok Build's own auto-review mode approved it there, so no permission prompt was shown |
+| `looptender resume`, then a check | The check sent a turn in the same conversation, and it returned with the file's content |
+| Token counts | Recorded for all three turns looptender sent, the cancelled one included |
+
+Not seen: a usage limit, a refusal, an expired login, a question or a plan approval with a real login, a move to another route, a stop during a turn, a second `GROK_HOME`, Linux and Windows.
 
 <a id="grok-questions-1-0-116"></a>
 

@@ -14,9 +14,9 @@ const (
 	grokProgram        = "grok"
 	grokTransportPrint = "print"
 
-	initGrokACPNotice = "Grok Build (formerly Cursor) runs through ACP (grok agent stdio) in a separate conversation; existing IDE chats are not attached. Experimental: checked offline only, not yet tried with a real login. Looptender never signs in, so sign in with grok first. Permission requests hold the loop for a person. A rate limit Grok Build reports can move the loop to a confirmed fallback; its reset time is unknown. Existing permissions are inherited."
+	initGrokACPNotice = "Grok Build (formerly Cursor) runs through ACP (grok agent stdio) in a separate conversation; existing IDE chats are not attached. Experimental: tried once with a real login, on macOS; no real limit has been seen. Looptender never signs in, so sign in with grok first. Permission requests hold the loop for a person. A rate limit Grok Build reports can move the loop to a confirmed fallback; its reset time is unknown. Existing permissions are inherited."
 
-	grokTransportQuestion = "Grok Build can run its turns in two ways:\n  print  one agent -p command per turn. Limits, permission requests and refusals look like ordinary errors or finished turns, and there are no fallbacks.\n  acp    grok agent stdio. Looptender can see a rate limit, hold for permission requests and use fallbacks. Experimental: not yet tried with a real login."
+	grokTransportQuestion = "Grok Build can run its turns in two ways:\n  print  one agent -p command per turn. Limits, permission requests and refusals look like ordinary errors or finished turns, and there are no fallbacks.\n  acp    grok agent stdio. Looptender can see a rate limit, hold for permission requests and use fallbacks. Experimental: tried once with a real login, on macOS."
 )
 
 func grokTransportProblem(o *initOptions) string {

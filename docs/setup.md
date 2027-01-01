@@ -364,7 +364,7 @@ Grok Build can run its turns in two ways (unreleased). Setup asks which when bot
 | A rate limit Grok Build reports | an ordinary error | recognised, with no reset time |
 | A permission request | never reaches a person | holds the loop for a person |
 | `--fallback` and `--account-dir` (a `GROK_HOME` folder you signed in to) | refused, nothing is written | accepted |
-| Tried with a real login | once, with an older Cursor CLI | not yet: [experimental](cursor.md#the-acp-transport) |
+| Tried with a real login | once, with an older Cursor CLI | once, with `grok` 1.0.116 on macOS: [what was tried](cursor.md#grok-live-check-1-0-116). Still experimental; no real limit has been seen |
 
 This starts a separate CLI conversation on the first wake. Existing IDE chats, interactive permission bridging, quota/reset detection and automatic fallback recovery are unavailable in print mode. Text/JSON previews and doctor disclose these limits; reading a version string does not establish a supported version range. Review [Grok Build evidence and remaining live checks](cursor.md) before starting. Creation stays disabled, including with an optional goal.
 

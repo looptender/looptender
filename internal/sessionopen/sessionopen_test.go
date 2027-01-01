@@ -90,13 +90,17 @@ func TestOnlyPersonTestedWaysAreMarkedTried(t *testing.T) {
 	} {
 		in.Session, in.Home = fictionalSession, Home{Recorded: true}
 		for _, w := range Ways(in).Ways {
-			tried[w.ID] = w.Tried
+			name := w.ID
+			if in.Adapter == "cursor" && !in.ACP {
+				name += " print"
+			}
+			tried[name] = w.Tried
 			if !w.Tried && !strings.Contains(w.Evidence, "ocumented") {
 				t.Errorf("%s untried without saying so: %q", w.ID, w.Evidence)
 			}
 		}
 	}
-	want := map[string]bool{"claude-code-terminal": true, "claude-desktop": true, "codex-app": true, "codex-terminal": false, "antigravity-terminal": false, "grok-build-terminal": false}
+	want := map[string]bool{"claude-code-terminal": true, "claude-desktop": true, "codex-app": true, "codex-terminal": false, "antigravity-terminal": false, "grok-build-terminal": true, "grok-build-terminal print": false}
 	if !reflect.DeepEqual(tried, want) {
 		t.Fatalf("tried %v", tried)
 	}
