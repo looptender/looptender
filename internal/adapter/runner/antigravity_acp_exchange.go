@@ -107,11 +107,13 @@ func exchangeACPWithGate(ctx context.Context, g *AntigravityACPGate, r io.Reader
 			return fail("protocol")
 		}
 		if len(outgoing) > 0 {
-			if !g.out.NeedsUser {
-				return fail("protocol")
-			}
-			if stage := save(AntigravityACPCheckpoint{SessionID: g.out.SessionID, NeedsUser: true}); stage != "" {
-				return fail(stage)
+			if !g.takeCustomReply() {
+				if !g.out.NeedsUser {
+					return fail("protocol")
+				}
+				if stage := save(AntigravityACPCheckpoint{SessionID: g.out.SessionID, NeedsUser: true}); stage != "" {
+					return fail(stage)
+				}
 			}
 			for _, reply := range outgoing {
 				if stage := write(reply); stage != "" {

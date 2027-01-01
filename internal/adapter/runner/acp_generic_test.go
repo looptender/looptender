@@ -277,6 +277,17 @@ func genericACPStandIn() {
 						os.Exit(0)
 					}
 				}
+			case "custom-request":
+				send(map[string]any{"id": "custom-1", "method": "_example.com/ask", "params": map[string]any{"sessionId": "another-session", "text": "fictional private text"}})
+				nextLine, err := r.ReadBytes('\n')
+				if err != nil {
+					os.Exit(1)
+				}
+				var reply map[string]any
+				_ = json.Unmarshal(nextLine, &reply)
+				note(map[string]any{"reply": reply})
+				send(map[string]any{"id": f.ID, "result": map[string]any{"stopReason": "end_turn"}})
+				os.Exit(0)
 			case "permission":
 				send(map[string]any{
 					"id":     "perm-1",

@@ -1931,11 +1931,17 @@ The [saved interaction hold](antigravity.md#saved-interaction-hold) has runner, 
 
 `go test ./internal/adapter/runner -run TestGenericACPRunnerStop` covers stopping an ACP turn. A stand-in that answers `session/cancel` receives exactly one, for the turn's session, and exits by itself before the two-second drain ends. One that ignores the cancel, and one that answers it with a permission request, are ended with the process group about two seconds after the stop, record no permission hold and do not outlive the stop; `Stop` itself returns within a second. A stop before the prompt is sent sends no `session/cancel` and ends the turn at once. Fictional messages only.
 
-`go test ./internal/adapter/runner -run 'TestGenericACPRunner(Sets|SendsNoPrompt|FailsATurnWhose|LeavesOptions)|TestGenericACPGateRefusesInvalid|TestACPOptionValueRule'` covers [model and effort for a generic ACP route](configuration.md#generic-acp-model-and-effort) against a stand-in agent that offers config options: the option found by category, by id when no category is given, and among grouped values; the value set again after `session/resume` and `session/load`; nothing sent when it is already set; and no `mode` or boolean option ever set. It proves no prompt is sent when the option or the value is not offered, the options are malformed, the agent refuses or ignores the change, or setting effort moves the model, and that a model change during the turn fails it. With neither key no option is read or set. `go test ./internal/config -run ACP` covers the two keys and the refusal of `mode` and free-form options. Which categories and ids released ACP agents use is not verified; no agent was run.
+`go test ./internal/adapter/runner -run 'TestACPGate(Answers|StillFailsOther|BoundsCustom|IgnoresACustom|StillHolds)|TestGenericACPRunner(SurvivesACustom|FailsOnOtherUnknown|StillFailsOnUnsafeTraffic)'` covers a custom ACP request the gate does not know, on the Antigravity and generic profiles: a `_`-prefixed request is answered with `-32601` carrying nothing from its parameters and the turn returns; a request without the underscore, an `fs/` or `terminal/` request, and a custom request with an unusable `id` still fail the turn; the seventeenth custom request fails it; a custom notification is answered with nothing; and a permission request after a custom request is still cancelled and held. A stand-in agent records the answer it received. Fictional data only.
+
+One [check against a real ACP program](configuration.md#generic-acp-real-programs) was run by hand on 2026-12-30 and is not part of the suite: Gemini CLI 0.70.0 (`gemini --acp`) under `env -i` with an empty scratch `HOME`, a scratch working directory and `sandbox-exec` denying all network access, driven by the generic ACP runner and the `acp` probe through a wrapper that recorded both directions. The runner sent `initialize` and `session/new` and nothing else. No test in the repository starts a real agent: a turn against a signed-in agent would send a prompt.
+
+`go test ./internal/adapter/runner -run 'TestGenericACPRunner(Sets|SendsNoPrompt|FailsATurnWhose|LeavesOptions)|TestGenericACPGateRefusesInvalid|TestACPOptionValueRule'` covers [model and effort for a generic ACP route](configuration.md#generic-acp-model-and-effort) against a stand-in agent that offers config options: the option found by category, by id when no category is given, and among grouped values; the value set again after `session/resume` and `session/load`; nothing sent when it is already set; and no `mode` or boolean option ever set. It proves no prompt is sent when the option or the value is not offered, the options are malformed, the agent refuses or ignores the change, or setting effort moves the model, and that a model change during the turn fails it. With neither key no option is read or set. `go test ./internal/config -run ACP` covers the two keys and the refusal of `mode` and free-form options. `go test ./internal/config -run TestModelPolicyReadsAnACPRoutesModelAndEffort` and `go test ./cmd/looptender -run TestInitACP` cover an ACP route stating its model and effort to `model_policy`, and `init --agent acp --model` writing `acp.model` and nothing when the flag is absent. Which categories and ids released ACP agents use is not verified; no agent was run.
 
 `go test ./internal/adapter/runner -run 'TestACPGate(Drops|Bounds|StillFails|Counts)|TestGenericACPRunner(Survives|FailsOnAFlood)'` covers `session/update` kinds the gate does not know, on the Antigravity and generic gates. An unknown kind is dropped and the turn still returns, even when its content is shaped like a permission request; 16,384 are accepted and the next one fails the turn; during setup they count toward the 256-message limit. A missing, non-text, blank, over-long or control-character kind, another session's update, an update sent as a request and a permission request without an `id` or for another session still fail. Through the detached runner a stand-in's unknown kind leaves a healthy idle turn with nothing of the update on disk, and a flood fails the turn as `unknown`. Fictional messages only.
 
 `go test ./internal/adapter/runner -run 'TestACPGateNames|TestACPGateBoundsNamed|TestGenericACPRunnerReportsUnknown|TestACPUnknownKindsRecord'` covers naming those kinds. The gate keeps each distinct name once, at most 16, and marks a name it cannot keep (a space, non-ASCII text, more than 32 characters, a `/`) or a seventeenth as unnamed. Through the detached runner the adapter then reports one `acp` / `enum_value` / `session_update:<kind>` shape that the unrecognized-shapes record accepts unchanged, `session_update_unnamed` for a name it cannot keep, and nothing after a turn with no unknown kind. The per-turn record is ignored when it names another turn, repeats a kind, has too many, has an extra field or holds text that is not a kind name. Fictional messages only.
+
+`go test ./internal/probe -run TestReadACPCapabilities` and `go test ./cmd/looptender -run TestDoctorACP` cover doctor's [ACP capability check](diagnostics.md#acp-capability-check). The first runs a stand-in ACP agent and proves the agent receives `initialize` and nothing else for each advertised combination, that text or `false` in place of a capability is not counted, that unprintable or over-long agent names are dropped, and that sign-in required, non-JSON output, an oversized frame, a malformed answer and no answer each fail closed. The second stubs that read and checks the findings doctor prints, that a failed handshake reports neither of the other two checks, that an environment value never appears, and that the agent is not started with `--offline`, with a BB thread or supervisor marker, or when the executable is missing. Fictional data only.
 
 ## Panel build replacement security review (phase 2a)
 
@@ -2181,7 +2187,7 @@ Capability/documentation review covers README, configuration, adapter reference,
 
 ## Sessionpipe: the real program in a scratch home
 
-Seven tests run the observed path against a real sessionpipe program instead of
+Nine tests run the observed path against a real sessionpipe program instead of
 fixture files and a stand-in command. They are skipped unless
 `LOOPTENDER_SESSIONPIPE_PROGRAM` names a sessionpipe program:
 
@@ -2211,11 +2217,13 @@ never read or written. Node must be on `PATH`.
 | [`TestRealProgramReadsEachHarnessItsFixturesCover`](../internal/adapter/sessionpipe/real_program_harness_test.go) | Writes the tier-0 file for one fictional session of each of nine more harnesses, from hook payloads in each harness's own shape | The reader reports each state in turn, per harness ([table below](#harness-payloads-and-where-their-shapes-come-from)); its record keeps no folder, model, machine or prompt word |
 | [`TestRealProgramRefusesAWakeWithNoService`](../internal/adapter/sessionpipe/real_program_test.go) | Answers `ask <harness>:<id> --quiet --text -` with no background service | The wake is recorded as refused with code `no_daemon`, and the next wake is held |
 | [`TestRealProgramDeliversAWakeToAStandInAgent`](../internal/adapter/sessionpipe/real_program_test.go) | Answers the same command with its control service running, for a session of a [stand-in agent program](#a-wake-delivered-to-a-stand-in-agent) | A session written to a moment ago: refused with code `harness`, no turn started, the next wake held. The same session once idle: the stand-in runs one turn that starts with the wake text, the wake is recorded as answered, and the next wake is not held |
+| [`TestRealProgramHoldsASecondWakeWhileTheFirstIsAnswered`](../internal/adapter/sessionpipe/real_program_test.go) | Delivers a wake to the stand-in agent, which is kept answering | While the first wake is answered its record says delivering and a second wake is not started, so the stand-in gets one turn; once it answers, the record says answered and nothing is pending ([below](#a-second-wake-while-the-first-is-answered)) |
+| [`TestACheckWakesAnIdleSessionThroughTheRealSessionpipeProgram`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers the wake one `tick` of a waking loop sends, to the stand-in agent | The whole path from a check to the agent ([below](#a-check-that-wakes-a-session-end-to-end)) |
 | [`TestRealProgramAskedSessionCountsAsChildWork`](../internal/adapter/sessionpipe/real_program_test.go) | Writes `delegated_by` on every tier-0 event of a second session whose hooks run with `SESSIONPIPE_ASKED_BY` naming the observed one: a start, a prompt, a permission notification, a stop, a second prompt and a session end | With [`children: observed`](sessionpipe.md#observed-children) the reader counts 0, 1, 1, 0, 1, then 0 working children while the observed session stays idle; a reader without the key counts none from the same file; the record keeps neither session id as written |
 | [`TestDoctorReadsTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `--version`, `status --json`, `ask status` and `pool --json` | Doctor's version, hooks, sink, pool and send steps read them; the events file step changes once the first event is written; the program's version is the newest one the [tested-versions record](../internal/adapter/capability/tested_versions.go) names |
 | [`TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `ask status` and `pool --json` in each state it can be put in without an account | Doctor's send and pool steps name each state ([table below](#doctor-against-each-state-the-real-program-can-be-put-in)) |
 
-An eighth test needs no program:
+A tenth test needs no program:
 [`TestSessionpipeProgramPinIsTheNewestInspectedVersion`](../internal/adapter/capability/tested_versions_test.go)
 requires the [lockfile](../internal/testsessionpipe/program/package-lock.json)
 to pin exactly the newest inspected version on record, with an integrity hash
@@ -2223,16 +2231,16 @@ and no other package.
 
 The [Sessionpipe program workflow](../.github/workflows/sessionpipe-program.yml)
 installs that pinned version from the lockfile with `npm ci --ignore-scripts`
-and runs the eight tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
+and runs the ten tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
 request or a push to `main` that changes the adapter, doctor's Sessionpipe
 checks, the tested-versions record, the helper or the workflow, and by hand. It
-is not a required check. A job fails unless all eight tests pass by name, so a
+is not a required check. A job fails unless all ten tests pass by name, so a
 skipped test cannot pass it. Each run also carries three controls that must fail:
 
 | Control | Why it must fail |
 | --- | --- |
 | No program named, with `LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED` set | A run that lost its program would otherwise skip every test |
-| A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service, and the delivered-wake test would be skipped |
+| A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service, and the three delivered-wake tests would be skipped |
 | The real program's sink added at tier 1 (`LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER=1`, a switch only the helper reads) | The reader must refuse a file above tier 0 from the real program, and doctor must report the sink's tier |
 
 **To move to a newer sessionpipe:** change the version in
@@ -2330,8 +2338,53 @@ program is required.
 
 Not covered: a Claude Code session or any harness but Codex as the stand-in,
 a session open in a window (sessionpipe's waiter, Stop and inbox deliveries),
-a second wake sent while a turn runs, and anything a real agent does with the
-text.
+and anything a real agent does with the text.
+
+<a id="a-second-wake-while-the-first-is-answered"></a>
+
+### A second wake while the first is answered
+
+`TestRealProgramHoldsASecondWakeWhileTheFirstIsAnswered` keeps the stand-in
+agent answering (a file beside it holds its turn open) and sends a second wake
+through the adapter. Looptender does not run sessionpipe for it: the first
+wake's command is still running, so the send ends as not started ("the
+previous wake is still being delivered or answered"). The stand-in received
+one turn. When the hold is released, the first wake's record turns to
+answered and nothing is pending.
+
+**Why the guard is Looptender's.** Sessionpipe 0.22.1 does not refuse a second
+`ask` for a session whose turn it is running: it waits and runs the second
+after the first. Seen by hand against the same setup, with the second `ask`
+run directly: it printed nothing for six seconds, was ended, and the stand-in
+still got a second turn once the first was released. Without Looptender's
+guard, a check during a long answer would queue another wake behind it.
+
+Mutation that fails it: the pending check taken out of the adapter's send (the
+second wake reaches sessionpipe and the stand-in runs two turns).
+
+<a id="a-check-that-wakes-a-session-end-to-end"></a>
+
+### A check that wakes a session, end to end
+
+`TestACheckWakesAnIdleSessionThroughTheRealSessionpipeProgram` runs the command itself, not
+the adapter alone: a loop configured with `adapter: sessionpipe`,
+`send: wake_only`, a `prompt` and `max_sends`, enabled, then `tick`. The real
+program wrote the session's tier-0 file from a fictional Codex hook payload,
+and its control service delivers to the stand-in agent.
+
+| Step | What is checked |
+| --- | --- |
+| One `tick`, the session idle | The stand-in runs one turn for the session, and its prompt carries the loop's task |
+| `status` while the stand-in still answers | A `wake:` line that says since when |
+| A second `tick` meanwhile | Nothing more reaches the stand-in |
+| The stand-in answers | The `wake:` line goes, and `last send attempt:` names a time |
+
+Mutations that fail it: `status` printing no `wake:` line, and the service
+variable missing where the program is required.
+
+Not covered: the session's own events during the woken turn (the stand-in
+fires no hooks, so the tier-0 file still reads idle), a daemon instead of
+`tick`, and idle spacing between wakes.
 
 <a id="doctor-against-each-state-the-real-program-can-be-put-in"></a>
 

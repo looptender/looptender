@@ -15,6 +15,7 @@ func TestAwayTextIsBuiltOnlyFromItsFields(t *testing.T) {
 		{map[string]any{"level": "quiet", "needs": "spend"}, "Away mode (Quiet): a loop is held over metered spend"},
 		{map[string]any{"level": "quiet", "needs": "send_limit"}, "Away mode (Quiet): a loop reached its send limit"},
 		{map[string]any{"level": "quiet", "needs": "complete"}, "Away mode (Quiet): a loop finished"},
+		{map[string]any{"level": "quiet", "needs": "config_changed"}, "Away mode (Quiet): a loop is held because its configuration changed or its record cannot be read"},
 		{map[string]any{"level": "quiet", "needs": "all_held"}, "Away mode (Quiet): every loop in scope is held"},
 		{map[string]any{"level": "quiet", "needs": "example free text"}, "Away mode (Quiet): a loop needs you"},
 		{map[string]any{"level": "routine", "needs": "urgent", "waiting": 1}, "Away mode (Routine): a loop has an urgent question · 1 waiting"},

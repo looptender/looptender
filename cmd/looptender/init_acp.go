@@ -45,8 +45,8 @@ func validateInitACPFlags(o initOptions, visited map[string]bool) error {
 	if o.account != "" || o.accountID != "" || o.accountEntry != nil {
 		return errors.New("acp does not support --account-dir or --account; existing ACP agent login and environment are inherited")
 	}
-	if o.model != "" {
-		return errors.New("acp does not support --model; pass model arguments via --acp-arg or the agent's own configuration")
+	if o.model != "" && !config.ValidACPOption(o.model) {
+		return errors.New("--model for --agent acp must be one value the agent offers for its model option: at most 128 bytes with no spaces or control characters")
 	}
 	return nil
 }
@@ -118,6 +118,7 @@ func initACPAgent(o initOptions, lookPath func(string) (string, error)) (config.
 			Command: cmd,
 			Workdir: o.project,
 			Env:     env,
+			Model:   o.model,
 		},
 	}, nil
 }

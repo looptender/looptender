@@ -140,6 +140,10 @@ func RecordAccountHold(dir string, h AccountHold) error {
 }
 
 func ClearAccountHold(dir, account string) (removed AccountHold, cleared bool, err error) {
+	return ClearReviewedHold(dir, account, nil)
+}
+
+func ClearReviewedHold(dir, account string, reviewed func(AccountHold) bool) (removed AccountHold, cleared bool, err error) {
 	if !config.ValidAccountID(account) || checkDir(dir) != nil {
 		return AccountHold{}, false, ErrInvalid
 	}
@@ -150,6 +154,9 @@ func ClearAccountHold(dir, account string) (removed AccountHold, cleared bool, e
 	}
 	err = updateAccountHolds(dir, func(f *AccountHoldsFile) (bool, error) {
 		removed, cleared = f.Holds[account]
+		if cleared && reviewed != nil && !reviewed(removed) {
+			return false, ErrHoldChanged
+		}
 		delete(f.Holds, account)
 		return cleared, nil
 	})

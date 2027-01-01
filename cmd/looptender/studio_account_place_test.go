@@ -9,6 +9,10 @@ import (
 )
 
 func TestStudioPlaceAccounts(t *testing.T) {
+	held := func(a studioAccount) studioAccount {
+		a.held = true
+		return a
+	}
 	now := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
 	pct := func(v float64) *float64 { return &v }
 	row := func(id, provider string, used ...float64) studioAccount {
@@ -175,6 +179,20 @@ func TestStudioPlaceAccounts(t *testing.T) {
 			uses:  []accountuse.AccountUse{use("c1", accountuse.BasisObserved), use("c2"), use("c3")},
 			want:  []want{{provider: "claude-code", inUse: []string{"c1"}, basis: "loops", next: "c3", state: "account", text: "In use: Example c1. Next in order: Example c3, after nearly full Example c2."}},
 			uses2: map[string]string{"c1": studioUseInUse, "c3": studioUseNext},
+		},
+		{
+			name:  "a held account is passed over whatever its room reads",
+			items: []studioAccount{row("c1", "claude-code", 40), held(row("c2", "claude-code", 5)), row("c3", "claude-code", 10)},
+			uses:  []accountuse.AccountUse{use("c1", accountuse.BasisObserved), use("c2"), use("c3")},
+			want:  []want{{provider: "claude-code", inUse: []string{"c1"}, basis: "loops", next: "c3", state: "account", text: "In use: Example c1. Next in order: Example c3, after held Example c2."}},
+			uses2: map[string]string{"c1": studioUseInUse, "c3": studioUseNext},
+		},
+		{
+			name:  "with every other account held, there is no next",
+			items: []studioAccount{row("c1", "claude-code", 40), held(row("c2", "claude-code", 5))},
+			uses:  []accountuse.AccountUse{use("c1", accountuse.BasisObserved), use("c2")},
+			want:  []want{{provider: "claude-code", inUse: []string{"c1"}, basis: "loops", state: "none", text: "In use: Example c1. Next in order: none; Example c2 held."}},
+			uses2: map[string]string{"c1": studioUseInUse},
 		},
 		{
 			name:  "with only nearly full accounts left, the first is next",

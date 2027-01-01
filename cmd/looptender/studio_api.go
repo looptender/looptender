@@ -236,6 +236,7 @@ type studioAccount struct {
 	Windows             []studioWindow       `json:"windows"`
 	Login               *accounts.LoginView  `json:"login,omitempty"`
 	SignInCheck         *studioSignInCheck   `json:"signInCheck,omitempty"`
+	held                bool
 }
 
 type studioSwitching struct {
@@ -276,6 +277,8 @@ type studioAccounts struct {
 	DefaultRoutesDiffer bool                 `json:"defaultRoutesDiffer,omitempty"`
 	Switching           *studioSwitching     `json:"switching,omitempty"`
 	Providers           []studioProviderUse  `json:"providers,omitempty"`
+	Holds               []studioAccountHold  `json:"holds,omitempty"`
+	HoldsUnread         bool                 `json:"holdsUnread,omitempty"`
 	Items               []studioAccount      `json:"items"`
 	Omitted             int                  `json:"omitted,omitempty"`
 }
@@ -548,6 +551,8 @@ func buildStudioSnapshot(r dockReport, build string) studioSnapshot {
 	out.Accounts = studioAccountsOf(r.AccountUse, r.accountOrder, r.accountDefaultRouteOrder, r.accountReserves, r.accountCanReauth, r.accountUpdating, r.claudeLauncher, r.ReadAt, r.accountLogins, r.accountSignInChecks)
 	out.Accounts.ConnectProviders = panelConnectProvidersFor(runtime.GOOS, runtime.GOARCH)
 	out.Accounts.Switching = r.routerSwitching
+	out.Accounts.Holds, out.Accounts.HoldsUnread = r.accountHolds, r.accountHoldsUnread
+	studioMarkHeld(&out.Accounts)
 	studioPlaceAccounts(&out.Accounts, r.AccountUse, studioLoopsRead{unknown: r.accountUnknown, all: r.accountLoopsRead}, r.routerSwitching, r.ReadAt)
 	accountOf := map[string]string{}
 	basisOf := map[string]string{}
@@ -1048,6 +1053,12 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 			changes = h.changes
 		}
 		changes.serveStudioScheduleAddOptions(w, r, session)
+	case rest == studioLimitsSetupPath:
+		var changes *panelChanges
+		if h != nil {
+			changes = h.changes
+		}
+		changes.serveLimitsSetupRead(w, r, session)
 	case rest == studioLimitsPlanPath:
 		s.serveLimitsPlan(w, r, true)
 	case rest == studioRoutesPath:

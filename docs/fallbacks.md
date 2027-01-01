@@ -61,6 +61,106 @@ output. The JSON shape is in
 The record shows whether a loop is a coordinator (`role`). That is shown only,
 and never decides what a loop does at a limit.
 
+## Set the whole list at once
+
+    looptender limits set --loop NAME --step STEP --step STEP ...
+    looptender limits set --loop NAME --use-default
+
+This sets every step, in order, for one or more coordinators, headless or in
+BB. The list you give replaces the one they have. It shows the provider of each
+step, loops that are not coordinators under their own heading, and each one
+before and after, names every other change (account, permission, lanes, how a
+step starts, moving on early, a lost effort), says what still stops it and what
+saving allows, and asks before it saves. Studio does the same through its own review.
+
+    looptender limits set --loop example-atlas \
+      --step claude-code:claude-opus-5-6:medium \
+      --step codex:gpt-6.3-astra:medium
+
+- `--default` also makes it the default list. `--use-default` gives a
+  coordinator the default list again; its own file stays, unused.
+- A step without `permission=` gets the permission the coordinator has now, but
+  never more than the list it replaces allowed. The same model on the same
+  account, started the same way, is the same step and keeps the permission it
+  has, also when its effort changes. A new step gets at most the lowest in the
+  list, and its lanes at most what lanes had. The review says when that is lower
+  than the coordinator has now. Without a list, a step gets what the coordinator
+  has now. More is saved only when you choose it with `permission=`, which also
+  covers the lanes of that step. Full permission is always named in the review.
+  The default list follows the same rule. `--use-default` is refused when the
+  default list allows more than the coordinator has now or than its own list
+  did; give it those steps as a list of its own instead.
+- When a step that may only read (Claude Code `plan`, Codex `read-only`) or may
+  not use every tool (`--disallowedTools`, `--tools`) leaves the list, a new step is refused until you choose its permission, unless the
+  coordinator has the same limit itself. A
+  headless step with permission settings of its own that are none of the three
+  keeps them. A permission that the step's own `extra_args` override is refused,
+  and the argument is named. If the current one cannot be read, a step that needs it is
+  refused until you choose. The default list holds one permission for each
+  step, so it is refused there when its coordinators differ.
+- Choosing a permission for a step also covers the lanes of that step, never
+  more than what you chose, and the review says so. Lanes on the default list
+  may only edit files.
+- Network access (headless Codex) and extra folders (headless Codex and
+  `--add-dir` of headless Claude Code) follow the same rule. A new step gets the
+  lowest of what the coordinator has now and what the steps it replaces had; a
+  step that was in the list keeps its own; without a list a step gets what the
+  coordinator has. The review says when a step ends up with less than the
+  coordinator, and which of the two each step has. `network=on|off` and `folders=coordinator|none` choose for one
+  step. Settings in `extra_args` count too. The default list cannot hold either, and
+  `--use-default` is refused when it would open more than its own list did.
+- A new headless step gets the coordinator's `extra_args`, except those that may
+  allow more than the list it had, such as `--allowedTools`, a settings
+  file or a profile, and those
+  Looptender does not know. The review names what is left out. Add it to the
+  list's file yourself if the step needs it.
+- When a coordinator does not get a step of the default list, its row names the
+  step and says why.
+- The same conversation keeps its provider and permission, and the review says
+  so when that is more than the list had. Another provider
+  needs a new conversation, and saving allows that for the coordinator.
+- A headless step works in a session of its own, starting from a brief.
+- At a step in the same conversation, lanes stay where they are. When the
+  coordinator moves to another provider in a new conversation, lanes the limit
+  stopped continue in new lanes, on the step's model or the one you give, and
+  come on top of the new conversations; on the same provider they move under it
+  as they are. At a headless step lanes are not moved. The review says which,
+  with the counts.
+- Coordinators whose files name the same list are changed together or not at
+  all: choose all of them.
+- A coordinator on the default list that gets steps of its own, even the same
+  ones, has a list of its own from then on. Those lists are saved before the
+  default list. When one of them cannot be saved, the default list is not
+  saved either, because that coordinator would get its steps.
+- A step the coordinator already runs stays in the list and is passed over. The
+  same model twice on one account is refused.
+- Two models never share a usage-limit label unless you wrote it so yourself.
+- Giving a step another account changes the account and nothing else: its
+  spending limit, arguments, other variables, early switch and a label you
+  wrote stay. When the label is the one the coordinator runs on, the step gets
+  one of its own, and the review says so. When the list has the model on more
+  than one account and it is not clear which step is meant, it is refused.
+- A new step that may only edit files, or that gets auto permission, is named
+  in the review.
+- Adding a step leaves the others as they are. When a new step without an
+  effort means that another one can no longer wait for the turn to end before
+  it changes the model, the review names that step and the reason.
+- An archived coordinator that uses the same list, and one whose configuration
+  cannot be read, are named in the review, because the change may reach them.
+- When a coordinator on the default list cannot get a list of its own, the
+  review already says that the default list would not be saved.
+- A new step that would be paid by use, like the coordinator itself, is
+  refused; add it with `looptender routes add`.
+- A list with a step that is paid by use, on another tool, or in another
+  existing conversation is changed in its own file, not here.
+- An agent may run it for its own loop only, never for the default list, and
+  never to give a step more permission, network access or folders than it or the
+  coordinator has now. A
+  step whose own settings are none of the three counts as having less.
+- Comments in a list stay with their step.
+- It changes nothing for a loop it cannot check, and saves nothing for a loop
+  that changed after the review.
+
 ## Add a fallback with guided setup
 
 Released in v0.2.0; v0.1.5 does not include this command. For an existing loop:

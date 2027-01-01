@@ -55,7 +55,7 @@ func realPickerFixture(t *testing.T) (*refreshFixture, string) {
 	r := f.cfg.Refresh
 	r.Registry = registry.Load
 	r.Read = readTelegramStatusItem
-	r.Binding = func(e registry.Entry) bool { _, ok := clientConfig(e); return ok }
+	r.Binding = newTelegramRefreshRuntime().Binding
 	return f, dir
 }
 
