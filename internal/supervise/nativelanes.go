@@ -129,7 +129,7 @@ func (t *tick) laneNoticeText(d decide.Decision, text prompt.Message) (prompt.Me
 	}
 	lines := make([]string, 0, len(t.nativeLanes.Unannounced))
 	for _, l := range t.nativeLanes.Unannounced {
-		lines = append(lines, nativelane.NoticeLine(l, t.cfg.Path()))
+		lines = append(lines, nativelane.NoticeLine(l, t.cfg.Path(), t.cfg.Loop.StateDir))
 	}
 	if d.LaneSettledWake && in.Obs.ActiveChildren > 0 {
 		return prompt.LanesOnly(lines, in.Obs.ActiveChildren), t.nativeLanes.IDs()

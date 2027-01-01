@@ -143,7 +143,7 @@ After every new or resumed open, the worker checks that `configOptions` offers y
 
 **Removing the key** after Looptender confirmed `accept-edits` or `plan` stops the next turn before a prompt with `mode_reset_required`. Set `antigravity.mode: default` and wait for confirmation before removing the key, or [remove the saved session](operations.md#resetting-an-antigravity-target). Either clears the record. A mode chosen by `agy` alone never creates this record.
 
-See [Antigravity lanes](design/antigravity-lanes.md) for the separate lane decision. `lanes spawn` still refuses Antigravity.
+The [lane review](native-lanes.md#antigravity-lane-review) requires an explicit `accept-edits` on the route even if your own settings already allow edits. `lanes spawn` still refuses Antigravity pending the [live trial](design/antigravity-lanes.md#chosen).
 
 ## Model and effort
 
