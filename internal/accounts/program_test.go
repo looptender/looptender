@@ -105,3 +105,21 @@ func TestClaudeLauncherTargetIsNarrow(t *testing.T) {
 		}
 	}
 }
+
+func TestProgramPathClaudeBundle(t *testing.T) {
+	_, versions, launcher := installedClaude(t)
+	path := filepath.Join(versions, "bundles", "2.1.354@example", "claude.app", "Contents", "MacOS", "claude")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	current := filepath.Join(versions, "2.1.354")
+	point(t, current, path)
+	if err := os.Symlink(current, launcher); err != nil {
+		t.Fatal(err)
+	}
+	for _, cli := range []string{launcher, current, filepath.Join(versions, "2.1.326")} {
+		if got := ProgramPath(Entry{CLI: cli, Provider: "claude-code"}); got != path {
+			t.Fatalf("wrong program %q", got)
+		}
+	}
+}

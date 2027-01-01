@@ -60,6 +60,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/canary-cli"
           npm install --prefix "$RUNNER_TEMP/canary-cli" --no-audit --no-fund --no-save @anthropic-ai/claude-code@latest @openai/codex@latest || echo "upstream CLI install unavailable; canary will report unavailable for CLI help"
+      - name: Install the published sessionpipe into its own ephemeral temp prefix
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/canary-sessionpipe"
+          npm install --prefix "$RUNNER_TEMP/canary-sessionpipe" --ignore-scripts --no-audit --no-fund --no-save sessionpipe@latest || echo "sessionpipe install unavailable; canary will report unavailable for the Sessionpipe program"
       - name: Read the previous run's report on this branch
         shell: bash
         env:
@@ -84,6 +89,8 @@ jobs:
             --check-cli-help
             --cli-prefix "$RUNNER_TEMP/canary-cli"
             --check-contracts
+            --check-sessionpipe
+            --sessionpipe-prefix "$RUNNER_TEMP/canary-sessionpipe"
             --previous-report "$RUNNER_TEMP/previous/upstream-canary-report.json"
             --repo "$GITHUB_REPOSITORY"
             --run-url "$RUN_URL"
