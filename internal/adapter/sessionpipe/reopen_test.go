@@ -187,15 +187,7 @@ func TestReopenRecoversOlderCursors(t *testing.T) {
 	f := newLimitsFixture(t, "codex")
 	f.both("codex", "turn.ended", 0, t0, map[string]any{"reason": "error", "turn_id": "first"}, map[string]any{"reason": "error", "error": "cyber_policy"})
 	f.both("codex", "session.ended", 1, t0, nil, nil)
-	f.observe(t0)
-	events, limits := f.a.load(), f.a.loadLimits()
-	events.Phase, events.ErrorSeq, limits.ErrorSeq = "ended", nil, nil
-	if err := f.a.save(events); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.a.saveLimits(limits); err != nil {
-		t.Fatal(err)
-	}
+	legacyClose(t, f, idToken("first"))
 	f.both("codex", "session.started", 2, t0, nil, nil)
 	if o := f.observe(t0); o.Gone || o.ErrorClass != decide.ErrRestricted || o.ErrorTurn != idToken("first") {
 		t.Fatal(o)
@@ -204,5 +196,150 @@ func TestReopenRecoversOlderCursors(t *testing.T) {
 		if seq == nil || *seq != 0 {
 			t.Fatal("missing sequence zero")
 		}
+	}
+}
+
+func TestReopenHeartbeat(t *testing.T) {
+	for _, kind := range []string{"missing", "due", "restricted", "delayed"} {
+		t.Run(kind, func(t *testing.T) {
+			now := t0.Add(time.Hour)
+			var f *limitsFixture
+			policy := tierLine("codex", 1, "turn.ended", 3, now, map[string]any{"reason": "error", "error": "cyber_policy"})
+			switch kind {
+			case "restricted", "delayed":
+				f = newLimitsFixture(t, "codex")
+				f.append(tierLine("codex", 0, "turn.ended", 3, now, map[string]any{"reason": "error", "turn_id": "blocked"}))
+				if kind == "restricted" {
+					f.one(policy)
+				}
+			default:
+				f, _ = limitedFixture(t, "answer")
+				if kind == "missing" {
+					if err := os.Remove(f.limits); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			f.append(tierLine(f.a.harness, 0, "session.ended", 4, now, nil), tierLine(f.a.harness, 0, "session.started", 5, now, nil))
+			o := f.observe(now)
+			if kind == "missing" && o.State != decide.Idle || kind == "due" && o.ErrorClass != decide.ErrRateLimit {
+				t.Fatal(o)
+			}
+			f.append(tierLine(f.a.harness, 0, "session.heartbeat", 7, now, nil))
+			if kind == "delayed" {
+				if o := f.observe(now); o.State != decide.Error || o.ErrorClass != decide.ErrUnknown {
+					t.Fatal(o)
+				}
+				f.one(policy)
+			}
+			for range 2 {
+				o = f.observe(now)
+				if kind == "restricted" || kind == "delayed" {
+					if o.ErrorClass != decide.ErrRestricted || o.ErrorTurn != idToken("blocked") {
+						t.Fatal(o)
+					}
+				} else if o.State != decide.Active || !f.a.observedLimit.IsZero() {
+					t.Fatalf("working after reopen: %+v", o)
+				}
+			}
+		})
+	}
+}
+
+func legacyClose(t *testing.T, f *limitsFixture, turn string) {
+	t.Helper()
+	if o := f.observe(t0); !o.Gone {
+		t.Fatal(o)
+	}
+	events, limits := f.a.load(), f.a.loadLimits()
+	events.Phase, events.TurnID, events.ErrorSeq, limits.ErrorSeq = "ended", turn, nil, nil
+	if err := f.a.save(events); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.a.saveLimits(limits); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReopenLegacyOutsideWindow(t *testing.T) {
+	for _, order := range []string{"matched", "delayed"} {
+		t.Run(order, func(t *testing.T) {
+			f := newLimitsFixture(t, "codex")
+			f.append(tierLine("codex", 0, "turn.ended", 1, t0, map[string]any{"reason": "error"}), tierLine("codex", 0, "session.ended", 2, t0, nil))
+			policy := tierLine("codex", 1, "turn.ended", 1, t0, map[string]any{"reason": "error", "error": "cyber_policy"})
+			if order == "matched" {
+				f.one(policy)
+			}
+			legacyClose(t, f, idToken("previous"))
+			unrelated := lineFor(other, 0, "session.heartbeat", 1, t0, nil)
+			f.append(strings.Repeat(unrelated, MaxReadPerCheck/len(unrelated)+1), tierLine("codex", 0, "session.started", 3, t0, nil))
+			if o := f.observe(t0); o.State != decide.Unknown {
+				t.Fatal(o)
+			}
+			for i := range 3 {
+				if i == 1 && order == "delayed" {
+					f.one(policy)
+				}
+				if i == 2 {
+					f.append(tierLine("codex", 0, "session.heartbeat", 4, t0, nil))
+				}
+				o := f.observe(t0)
+				if o.Gone || o.State != decide.Unknown || o.ErrorTurn != "" {
+					t.Fatalf("ambiguous legacy end: %+v", o)
+				}
+			}
+			f.append(tierLine("codex", 0, "turn.ended", 6, t0, map[string]any{"reason": "stop"}))
+			if o := f.observe(t0); o.State != decide.Idle {
+				t.Fatal(o)
+			}
+		})
+	}
+}
+
+func TestReopenLegacyInheritedID(t *testing.T) {
+	f := newLimitsFixture(t, "codex")
+	policy := map[string]any{"reason": "error", "error": "cyber_policy"}
+	f.both("codex", "turn.ended", 1, t0, map[string]any{"reason": "error", "turn_id": "first"}, policy)
+	f.both("codex", "session.ended", 2, t0, nil, nil)
+	f.both("codex", "session.started", 3, t0, nil, nil)
+	f.both("codex", "turn.ended", 5, t0, map[string]any{"reason": "error"}, policy)
+	f.both("codex", "session.ended", 6, t0, nil, nil)
+	legacyClose(t, f, idToken("first"))
+	for range 2 {
+		if o := f.observe(t0); o.ErrorClass != decide.ErrRestricted || o.ErrorTurn == "" || o.ErrorTurn == idToken("first") {
+			t.Fatal(o)
+		}
+	}
+}
+
+func TestReopenSuccessfulCloseReadOnce(t *testing.T) {
+	for _, kind := range []string{"legacy", "current"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newLimitsFixture(t, harness)
+			f.append(line("turn.ended", 1, t0, map[string]any{"reason": "stop"}), line("session.ended", 2, t0, nil))
+			if kind == "legacy" {
+				legacyClose(t, f, "")
+			}
+			if o := f.observe(t0); !o.Gone {
+				t.Fatal(o)
+			}
+			f.a.now = func() time.Time {
+				t.Fatal("replayed an unchanged close")
+				return t0
+			}
+			s := f.a.load()
+			file, err := os.Open(f.file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			if ok, err := f.a.read(file, s.Size, &s); err != nil || !ok {
+				t.Fatal(ok, err)
+			}
+			f.append(line("session.started", 3, t0, nil))
+			if o := f.observe(t0); o.State != decide.Idle || o.Gone {
+				t.Fatal(o)
+			}
+		})
 	}
 }

@@ -272,6 +272,9 @@ func (a *Adapter) observeLimits(o decide.Observation, events readState, eventsCa
 		return o
 	}
 	matches := caughtUp && events.failedTurn() && events.ErrorSeq != nil && s.ErrorSeq != nil && *events.ErrorSeq == *s.ErrorSeq
+	if matches && events.Phase == "working_failed" {
+		return withLimits(o, s, events, matches, a.now())
+	}
 	if matches && o.State == decide.Unknown && !s.endedAtLimit().IsZero() {
 		if last := a.observationOf(events, eventsCaughtUp, false); !last.AwaitingInput {
 			o = last
