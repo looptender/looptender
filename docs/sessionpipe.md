@@ -222,7 +222,10 @@ In Claude Code's terminal program you can also type
 
 ### Finishing the setup in one review (from v0.7.0)
 
-Setup leaves a loop that is off. In a terminal of your own, run:
+Setup leaves a loop that is off. Run the following in your own macOS or
+Linux terminal. The terminal must support discarding queued input. Type each
+answer after the prompt appears. Changing the selection discards any answer
+pasted with it.
 
 ```sh
 looptender finish <loop>

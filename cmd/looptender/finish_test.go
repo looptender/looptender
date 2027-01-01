@@ -76,7 +76,7 @@ func (r *finishRig) finish(answer string, args ...string) (int, string, string) 
 	none := func(context.Context, string, []string, map[string]string, string) ([]byte, error) {
 		return nil, errors.New("not available in this test")
 	}
-	code := finishCommand(e, append([]string{"-c", r.path}, args...), strings.NewReader(answer), r.find, none)
+	code := finishCommand(e, append([]string{"-c", r.path}, args...), &typedLines{strings.Split(strings.TrimSuffix(answer, "\n"), "\n")}, r.find, none)
 	return code, out.String(), errOut.String()
 }
 
@@ -425,7 +425,7 @@ func (r *finishRig) after(change func(), args ...string) (int, string) {
 }
 
 func TestFinishRechecksBeforeAddingSink(t *testing.T) {
-	for _, name := range []string{"stop", "pause", "waiting", "completed", "superseded", "archive", "unreadable", "supervisor", "conflict", "listing", "privacy", "folder", "other setup"} {
+	for _, name := range []string{"stop", "pause", "waiting", "completed", "superseded", "archive", "unreadable", "supervisor", "conflict", "listing", "privacy", "events replaced", "folder", "other setup"} {
 		t.Run(name, func(t *testing.T) {
 			r := newFinishRig(t, spSession)
 			cfg := r.load()
@@ -464,6 +464,8 @@ func TestFinishRechecksBeforeAddingSink(t *testing.T) {
 					r.set("sinks", `{"name":"looptender","url":"file:/example/elsewhere","tier":0}`)
 				case "listing":
 					r.set("no-list", "")
+				case "events replaced":
+					err = os.WriteFile(cfg.Loop.Agent.Sessionpipe.EventsFile, nil, 0600)
 				case "privacy":
 					err = os.Chmod(filepath.Dir(cfg.Loop.Agent.Sessionpipe.EventsFile), 0755)
 				default:
@@ -633,4 +635,14 @@ func TestFinishReviewsExistingWakesAndSkipsConfiguredCommands(t *testing.T) {
 			t.Fatal("configured network command ran")
 		}
 	}
+}
+
+func TestFinishDropsConfirmationPastedWithAChange(t *testing.T) {
+	r := newFinishRig(t, spSession)
+	var out bytes.Buffer
+	code := finishCommand(env{ctx: t.Context(), stdout: &out, stderr: &out}, []string{"-c", r.path}, strings.NewReader("1\nyes\n"), r.find, nil)
+	if code == exitOK {
+		t.Fatal("accepted a pasted confirmation")
+	}
+	r.unchanged("pasted confirmation")
 }

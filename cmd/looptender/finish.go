@@ -39,10 +39,11 @@ type finishPart struct {
 type finishEnableKey struct{}
 
 type finishSetup struct {
-	folder        os.FileInfo
-	enabled       bool
-	reviewedLanes nativelane.File
-	reload        func(string) (*config.Config, error)
+	checkDestination func() error
+	folder           os.FileInfo
+	enabled          bool
+	reviewedLanes    nativelane.File
+	reload           func(string) (*config.Config, error)
 
 	cfg       *config.Config
 	raw       []byte
@@ -176,7 +177,9 @@ func finishCommand(e env, args []string, input io.Reader, lookPath func(string) 
 			return refuse("a supervisor for loop %s is running, and the configuration must not change under it. Stop it first", cfg.Loop.Name)
 		}
 	}
-	return s.ask(e, bufio.NewReader(input), ctl.Enabled, lookPath, run)
+	p := initPrompter{terminal: true, r: bufio.NewReader(input), e: e}
+	p.tty, _ = input.(*os.File)
+	return s.ask(e, p, ctl.Enabled, lookPath, run)
 }
 
 func (s *finishSetup) readWakes(o initOptions, visited map[string]bool) error {
@@ -391,10 +394,21 @@ func (s *finishSetup) review(enabled bool) ([]*finishPart, error) {
 	return parts, nil
 }
 
-func (s *finishSetup) ask(e env, r *bufio.Reader, enabled bool, lookPath func(string) (string, error), run doctorRun) int {
+func (s *finishSetup) ask(e env, reader initPrompter, enabled bool, lookPath func(string) (string, error), run doctorRun) int {
 	events := s.cfg.Loop.Agent.Sessionpipe.EventsFile
 	var found bytes.Buffer
 	program, sink := sinkToOffer(env{e.ctx, &found, e.stderr}, lookPath, events, s.cfg.Path())
+	if !separateEventsFile(events, s.cfg.Path()) {
+		e.errf("finish needs a separate events file")
+		return exitFailed
+	}
+	if program != "" {
+		s.checkDestination = reviewSinkDestination(events)
+		if s.checkDestination == nil {
+			e.errf("finish could not check the events file")
+			return exitFailed
+		}
+	}
 	s.program = program
 	parts, err := s.review(enabled)
 	if err != nil {
@@ -416,7 +430,7 @@ func (s *finishSetup) ask(e env, r *bufio.Reader, enabled bool, lookPath func(st
 	}
 	s.printNotIncluded(e.stdout)
 	if len(parts) > 0 {
-		if ok := finishAnswer(e, r, parts); !ok {
+		if ok := finishAnswer(e, reader, parts); !ok {
 			fmt.Fprintln(e.stdout, "Nothing was changed.")
 			return exitFailed
 		}
@@ -444,8 +458,12 @@ func (s *finishSetup) printNotIncluded(w io.Writer) {
 	fmt.Fprintln(w)
 }
 
-func finishAnswer(e env, r *bufio.Reader, parts []*finishPart) bool {
+func finishAnswer(e env, reader initPrompter, parts []*finishPart) bool {
 	for {
+		if !reader.flush() || !reader.canSeeTypedAhead() {
+			e.errf("finish requires a terminal that can discard earlier answers")
+			return false
+		}
 		var in, out []string
 		for i, p := range parts {
 			if p.chosen {
@@ -463,7 +481,7 @@ func finishAnswer(e env, r *bufio.Reader, parts []*finishPart) bool {
 			}
 			fmt.Fprintf(e.stdout, "To do: %s.%s\nType yes to do it. Type a part's number to leave it out or put it back; any other answer changes nothing: ", strings.Join(in, ", "), left)
 		}
-		line, err := readInitLine(e.ctx, r)
+		line, err := readInitLine(e.ctx, reader.r)
 		fmt.Fprintln(e.stdout)
 		if err != nil {
 			return false
@@ -584,7 +602,12 @@ func (s *finishSetup) apply(e env, sink sinkResult) (sinkResult, int) {
 		defer lease.Release()
 	}
 	if s.sink.wanted() {
-		if sink = runSinkAdd(e, s.program, s.cfg.Loop.Agent.Sessionpipe.EventsFile, s.cfg.Path(), s.check); sink != sinkInPlace {
+		if sink = runSinkAdd(e, s.program, s.cfg.Loop.Agent.Sessionpipe.EventsFile, s.cfg.Path(), func() error {
+			if err := s.check(); err != nil {
+				return err
+			}
+			return s.checkDestination()
+		}); sink != sinkInPlace {
 			return sink, stopped("the sink is not confirmed")
 		}
 	}
@@ -689,7 +712,11 @@ func (s *finishSetup) close(e env, sink sinkResult, lookPath func(string) (strin
 	doctor(e, []string{"-c", cfgPath, "--offline"}, run)
 	fmt.Fprintf(e.stdout, "\nWhat is left for you, in this terminal. Looptender runs none of it:\n\n")
 	if sink != sinkInPlace {
-		printInitStep(e.stdout, sinkStep(sink), sessionpipeSinkLine(s.cfg.Loop.Agent.Sessionpipe.EventsFile))
+		commands := []string{sinkList}
+		if sink == sinkLeftToPerson {
+			commands = append(commands, "\nOnly after checking the list and file access:", sessionpipeSinkLine(s.cfg.Loop.Agent.Sessionpipe.EventsFile))
+		}
+		printInitStep(e.stdout, sinkStep(sink), commands...)
 	}
 	if s.cfg.Loop.Agent.WakesObserved() {
 		printInitStep(e.stdout, "Let sessionpipe deliver the wakes, if you have not yet; until both are done nothing reaches the session:", wakeAskOn, wakeAllowFolder)

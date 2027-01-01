@@ -154,9 +154,8 @@ func offerSink(e env, p initPrompter, lookPath func(string) (string, error), eve
 	if program == "" {
 		return already
 	}
-	folder, folderErr := os.Stat(filepath.Dir(eventsFile))
-	file, fileErr := os.Lstat(eventsFile)
-	if folderErr != nil || (fileErr != nil && !errors.Is(fileErr, os.ErrNotExist)) {
+	check := reviewSinkDestination(eventsFile)
+	if check == nil {
 		return sinkTaken
 	}
 	fmt.Fprintf(e.stdout, "\nTo see the session, sessionpipe must write its events to a file. Setup can run this one command for you:\n\n  %s\n\n", sessionpipeSinkLine(eventsFile))
@@ -172,7 +171,16 @@ func offerSink(e env, p initPrompter, lookPath func(string) (string, error), eve
 		fmt.Fprintln(e.stdout, "Not run. Nothing was changed in sessionpipe.")
 		return sinkLeftToPerson
 	}
-	return runSinkAdd(e, program, eventsFile, cfgPath, func() error {
+	return runSinkAdd(e, program, eventsFile, cfgPath, check)
+}
+
+func reviewSinkDestination(eventsFile string) func() error {
+	folder, folderErr := os.Stat(filepath.Dir(eventsFile))
+	file, fileErr := os.Lstat(eventsFile)
+	if folderErr != nil || (fileErr != nil && !errors.Is(fileErr, os.ErrNotExist)) {
+		return nil
+	}
+	return func() error {
 		current, err := os.Stat(filepath.Dir(eventsFile))
 		if err != nil || !os.SameFile(folder, current) {
 			return errors.New("the events folder changed during review")
@@ -185,7 +193,7 @@ func offerSink(e env, p initPrompter, lookPath func(string) (string, error), eve
 			return errors.New("the events file changed during review")
 		}
 		return nil
-	})
+	}
 }
 
 func printSinkFacts(w io.Writer, eventsFile string) {
