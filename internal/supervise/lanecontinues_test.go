@@ -386,3 +386,73 @@ func TestTheCoordinatorIsToldOnceThatALaneGoesOn(t *testing.T) {
 		}
 	}
 }
+
+func TestALaneWithBBsRetryQueuedIsNotEvenCounted(t *testing.T) {
+	w, l := waitingBBWorld(t)
+	before := w.sends(t)
+	l.queued, l.ownRetry = 1, true
+	w.ticks(t, laneReset.Add(12*time.Minute), 11*time.Minute, 3)
+	if w.untouched(t, "with the retry queued", l.id); w.sends(t) != before || l.cancels != 0 {
+		t.Fatalf("%d sends counted: %+v %v", w.sends(t)-before, l, w.saved(t))
+	}
+}
+
+func TestBBsRetryQueuedDuringACrashStopsTheMessageToGoOn(t *testing.T) {
+	w, l := waitingBBWorld(t)
+	stops, _ := w.stops(t, laneReset.Add(12*time.Minute), l.id)
+	tried := 0
+	for _, c := range stops {
+		l := w.restore(t, c)
+		if w.record(t, l.id, "phase") != "changing" {
+			continue
+		}
+		tried++
+		l.queued, l.ownRetry = 1, true
+		w.ticks(t, laneReset.Add(24*time.Minute), 11*time.Minute, 3)
+		if len(l.sent) != 0 || len(l.set) != 0 || l.cancels != 0 {
+			t.Fatalf("%s: %+v %v", c.name, l, w.saved(t))
+		}
+	}
+	if tried == 0 {
+		t.Fatal("no stop between the record and the message")
+	}
+}
+
+func TestALaneToldToGoOnIsNotToldAgainWhileNoNewTurnShows(t *testing.T) {
+	w, l := waitingBBWorld(t)
+	l.unlogged = true
+	w.ticks(t, laneReset.Add(12*time.Minute), time.Hour, 5)
+	if len(l.sent) != 1 || w.record(t, l.id, "phase") != "continued" || w.record(t, l.id, "stays") != "already_moved" {
+		t.Fatalf("%+v %v", l, w.saved(t))
+	}
+}
+
+func TestALaneAPersonChangedOnItsStepDoesNotGoUp(t *testing.T) {
+	w := movedBBWorld(t, "thr_lane")
+	l := w.lane("thr_lane")
+	l.effort = "low"
+	l.start(laneReset.Add(-10*time.Minute), l.model, l.effort)
+	w.tick(t, laneReset.Add(-9*time.Minute))
+	l.blocked(laneReset.Add(time.Minute), blockedWindow{"seven_day_example", laneReset.Add(30 * time.Hour)})
+	l.fail(laneReset.Add(time.Minute), rateLimitError)
+	w.ticks(t, laneReset.Add(5*time.Minute), 11*time.Minute, 3)
+	if l.model == laneLarge || l.effort != "low" {
+		t.Fatalf("%+v %v", l, w.saved(t))
+	}
+}
+
+func TestAWayUpThatIsNoLongerAllowedIsUndone(t *testing.T) {
+	w, l := limitedOnAStep(t)
+	w.bb.onUpdate = func(*bbLane) { control.Update(w.dir, func(f *control.File) { f.Paused = true }) }
+	w.tick(t, laneReset.Add(5*time.Minute))
+	if l.model != laneLarge || len(l.sent) != 1 {
+		t.Fatalf("not held in the middle: %+v %v", l, w.saved(t))
+	}
+	w.bb.onUpdate = nil
+	w.cfg.FallbackSet.Candidates[0].BB.LanesReturn = config.LanesStay
+	control.Update(w.dir, func(f *control.File) { f.Paused = false })
+	w.tick(t, laneReset.Add(6*time.Minute))
+	if l.model != laneSmall || l.effort != "medium" || len(l.sent) != 1 {
+		t.Fatalf("%+v %v", l, w.saved(t))
+	}
+}
