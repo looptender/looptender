@@ -196,7 +196,7 @@ func (t *tick) findWaiting(n *holdNotice) {
 		if t.ctx.Err() != nil || t.left() < 2*minReportTime {
 			return
 		}
-		waits, holding := loopWaitsOn(e, n.hold, n.channel)
+		waits, holding := t.loopWaitsOn(e, n.hold, n.channel)
 		switch {
 		case !waits:
 			continue
@@ -211,7 +211,7 @@ func (t *tick) findWaiting(n *holdNotice) {
 	slices.Sort(n.named)
 }
 
-func loopWaitsOn(e registry.Entry, h standingHold, channel string) (waits, holding bool) {
+func (t *tick) loopWaitsOn(e registry.Entry, h standingHold, channel string) (waits, holding bool) {
 	cfg, ok := loadPeerConfig(e)
 	if !ok || sharedChannel(cfg.Loop.Report) != channel {
 		return false, false
@@ -222,6 +222,9 @@ func loopWaitsOn(e registry.Entry, h standingHold, channel string) (waits, holdi
 	}
 	ctl, err := control.Load(e.StateDir)
 	if err != nil || control.Archived(arch, ctl) {
+		return false, false
+	}
+	if t.opts.PeerSavedHold != nil && t.opts.PeerSavedHold(e.ConfigPath, cfg, &ctl) != nil {
 		return false, false
 	}
 	gate := ctl.Gate()

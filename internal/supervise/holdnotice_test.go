@@ -2,6 +2,8 @@ package supervise
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,6 +29,7 @@ type holdFleet struct {
 	dir   string
 	reg   string
 	away  bool
+	peer  func(string, *config.Config, *control.File) error
 	paths map[string]string
 	files string
 }
@@ -117,6 +120,7 @@ func (f *holdFleet) tick(w *world, minute int, reporter report.Reporter) Result 
 	opts := w.opts(t0.Add(time.Duration(minute) * time.Minute))
 	opts.ProviderRestrictionsDir, opts.RegistryDir = f.dir, f.reg
 	opts.Away = func() bool { return f.away }
+	opts.PeerSavedHold = f.peer
 	if reporter != nil {
 		opts.Reporter = reporter
 	}
@@ -494,3 +498,85 @@ func TestLoopsThatReportAtOnceReportAgainAfterAResume(t *testing.T) {
 type noticeReporter func(context.Context, report.Event) error
 
 func (r noticeReporter) Report(ctx context.Context, e report.Event) error { return r(ctx, e) }
+
+func TestANoticeLeavesOutALoopHeldOutsideItsControls(t *testing.T) {
+	for name, c := range map[string]struct {
+		saved func(*control.File) error
+		named bool
+	}{
+		"nothing saved":          {saved: func(*control.File) error { return nil }, named: true},
+		"a saved stop":           {saved: func(c *control.File) error { c.Stop = true; return nil }},
+		"a saved pause":          {saved: func(c *control.File) error { c.Paused = true; return nil }},
+		"a hold nobody can read": {saved: func(*control.File) error { return errors.New("example") }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newHoldFleet(t)
+			first, _ := refusedWorld(t, "orchard-export", northAccount, onHold)
+			f.enroll(first)
+			second := f.idle("orchard-site", northAccount)
+			f.peer = func(path string, cfg *config.Config, held *control.File) error {
+				if path != f.paths[cfg.Loop.Name] {
+					t.Errorf("asked about %s for %s", path, cfg.Loop.Name)
+				}
+				if cfg.Loop.Name != "orchard-site" {
+					return nil
+				}
+				return c.saved(held)
+			}
+			f.held(first, 0, 1)
+			if _, listed := first.reports[len(first.reports)-1].Data["waitingLoops"]; listed != c.named {
+				t.Fatalf("named = %v, want %v", listed, c.named)
+			}
+			want := 1
+			if c.named {
+				want = 0
+			}
+			f.held(second, 1, want)
+		})
+	}
+}
+
+func TestAHoldSavedOutsideTheControlsIsAnnouncedLikeOneInThem(t *testing.T) {
+	for name, c := range map[string]struct {
+		hold func(*control.File)
+		want string
+	}{
+		"stop":  {func(c *control.File) { c.Stop = true }, "stop"},
+		"pause": {func(c *control.File) { c.Paused = true }, ""},
+	} {
+		for _, outside := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s outside %v", name, outside), func(t *testing.T) {
+				w, p := idleWorld(t, "orchard-site", northAccount)
+				p.obs = decide.Observation{State: decide.Active}
+				inControls := func() {
+					if _, err := control.Update(w.cfg.Loop.StateDir, c.hold); err != nil {
+						t.Fatal(err)
+					}
+				}
+				saved := outside
+				if !outside {
+					inControls()
+				}
+				for minute := range 4 {
+					if minute == 2 && outside {
+						inControls()
+						saved = false
+					}
+					opts := w.opts(t0.Add(time.Duration(minute) * time.Minute))
+					opts.SavedHold = func(f *control.File) error {
+						if saved {
+							c.hold(f)
+						}
+						return nil
+					}
+					if _, err := Tick(context.Background(), w.cfg, opts); err != nil {
+						t.Fatal(err)
+					}
+					if got := w.reportTypes(); got != c.want {
+						t.Fatalf("reports after check %d = %q, want %q", minute+1, got, c.want)
+					}
+				}
+			})
+		}
+	}
+}

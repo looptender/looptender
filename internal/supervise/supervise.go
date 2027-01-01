@@ -93,6 +93,7 @@ type Options struct {
 	Away                    func() bool
 	Notes                   []string
 	SavedHold               func(*control.File) error
+	PeerSavedHold           func(string, *config.Config, *control.File) error
 }
 
 type ProbeNote struct {
