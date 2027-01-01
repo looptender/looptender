@@ -69,8 +69,9 @@ If a suitable sink exists, use its private file and skip the add.
    private setup directory and prints the three commands of the steps below,
    then how to keep the checks running after the terminal closes or across
    restarts, and the `status` command (the last two from v0.7.0). The events
-   file defaults to `sessionpipe-events.jsonl` inside that directory, which
-   only you can read. Pass `--events-file PATH` to choose another, and
+   file defaults to `sessionpipe-events.jsonl` inside that directory.
+   Check the file and folder access lists before sharing session activity
+   with the sink. Pass `--events-file PATH` to choose another file, and
    `--non-interactive` (with `--json` for a script) to be asked nothing. An id
    given without its harness is refused with the whole value to use, and plain
    `looptender init` names this command when sessionpipe is on `PATH` (both

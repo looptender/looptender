@@ -94,8 +94,10 @@ and a typed `yes` in a terminal.
   branch, model, link, account id and the computer's name. No conversation text,
   but a title can be the start of a first prompt. It starts no service and sends
   nothing away. What may still be in Sessionpipe's own outbox is written too.
-- *Where:* a file only the person's account can read; otherwise setup does not
-  offer to run the command. All of this is shown before the question.
+- *Where:* on macOS and Linux, setup checks that you own the folder and its
+  mode excludes other accounts. An existing file must be a regular file you
+  own with one link and no group or other write access. On every platform,
+  check access lists yourself before agreeing and after any changes.
 - *Writing less* is not possible at 0.22.1: no filter for one session or for
   fields. Its `--pii` leaves titles, folders and branches, and blanks part of
   about 1 session id in 15, so a loop could not find its session.

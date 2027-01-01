@@ -195,7 +195,7 @@ func printSinkFacts(w io.Writer, eventsFile string) {
 	if runtime.GOOS == "windows" {
 		fmt.Fprintln(w, "                  It stays on this computer. Setup cannot tell who else can read it there; doctor reports its access list.")
 	} else {
-		fmt.Fprintln(w, "                  The folder permissions currently restrict access to your account. Check access again if the file or folder changes.")
+		fmt.Fprintln(w, "                  The folder mode excludes other accounts. Check access lists yourself now and after any file or folder changes.")
 	}
 	fmt.Fprintf(w, "What it holds:    %s\n", sinkHolds)
 	fmt.Fprintln(w, "How long:         sessionpipe may first write events it still has waiting, and adds to the file until you remove the sink.")
