@@ -105,6 +105,30 @@ func TestACancelThatIsNotConfirmedMovesNoLaneAndIsNotRepeatedForEver(t *testing.
 	}
 }
 
+func TestBBsOwnRetryIsNotCancelledOnALaneThatChanged(t *testing.T) {
+	for name, change := range map[string]func(*bbWorld, *bbLane){
+		"another model":      func(_ *bbWorld, l *bbLane) { l.model = laneTiny },
+		"another permission": func(_ *bbWorld, l *bbLane) { l.permission = "full" },
+		"a background agent": func(_ *bbWorld, l *bbLane) { l.background = 1 },
+		"it asks a person":   func(_ *bbWorld, l *bbLane) { l.pending = true },
+		"a second message":   func(_ *bbWorld, l *bbLane) { l.queued = 2 },
+	} {
+		w := newBBWorld(t, "thr_lane")
+		l, changed := w.lane("thr_lane"), false
+		l.queued, l.ownRetry = 1, true
+		w.bb.after = func(args []string) {
+			if !changed && args[1] == "log" && args[2] == l.id {
+				changed = true
+				change(w, l)
+			}
+		}
+		w.tick(t, t0)
+		if !changed || l.cancels != 0 || len(l.set) != 0 || len(l.sent) != 0 {
+			t.Errorf("%s: %+v %v", name, l, w.saved(t))
+		}
+	}
+}
+
 func TestACrashAroundTheCancelStillMovesTheLaneOnce(t *testing.T) {
 	for _, after := range []string{"error", "idle"} {
 		w := newBBWorld(t, "thr_lane")
@@ -183,6 +207,18 @@ func TestALaneDoesNotGoBack(t *testing.T) {
 		}, "still_limited"},
 		"while the whole login is at a limit": {func(w *bbWorld, _ *bbLane) {
 			w.lane("thr_primary").blocked(laneReset, blockedWindow{"five_hour", laneReset.Add(time.Hour)})
+		}, "still_limited"},
+		"while another lane's log shows the login at a limit": {func(w *bbWorld, _ *bbLane) {
+			other := &bbLane{id: "thr_second", parent: "thr_primary", status: "active", provider: "claude-code", model: laneTiny, effort: "low", permission: "accept-edits"}
+			w.bb.threads[other.id] = other
+			w.tick(t, laneReset.Add(-time.Hour))
+			other.limited(laneReset.Add(-2*time.Minute), blockedWindow{"five_hour", laneReset.Add(2 * time.Hour)})
+			w.tick(t, laneReset.Add(-time.Minute))
+		}, "still_limited"},
+		"while the coordinator is stopped in an error there": {func(w *bbWorld, _ *bbLane) {
+			p := w.lane("thr_primary")
+			p.start(laneReset, p.model, p.effort)
+			p.fail(laneReset, unknownError)
 		}, "still_limited"},
 		"where the step says stay": {func(w *bbWorld, _ *bbLane) { w.cfg.FallbackSet.Candidates[0].BB.LanesReturn = config.LanesStay }, "return_off"},
 		"once the step moves no lanes": {func(w *bbWorld, _ *bbLane) {

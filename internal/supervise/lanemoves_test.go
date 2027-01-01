@@ -200,6 +200,8 @@ func (b *fakeBB) answer(stdin string, args []string) ([]byte, error) {
 			return []byte(`{"ok":false,"error":{"code":"example"}}`), nil
 		}
 		return []byte(`{"ok":true}`), nil
+	case "retry":
+		return fmt.Appendf(nil, `{"ok":true,"threadId":%q,"delivery":"sent","turnRequestId":"creq_example9","attempt":2}`, l.id), nil
 	case "stop":
 		l.status = "idle"
 		return []byte(`{"ok":true}`), nil
