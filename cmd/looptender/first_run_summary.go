@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -72,6 +73,9 @@ func statusNextStep(out statusOut) string {
 		if observedSessionEnded(&out) {
 			return "open the session again in its own program, then resume (a resume before that is held again at the next check), or stop the loop if its work is finished"
 		}
+		if out.holdStep != "" {
+			return out.holdStep
+		}
 		return "a person is needed: read the reason, act, then resume"
 	case "superseded":
 		return "none; another loop carries this work on"
@@ -79,7 +83,7 @@ func statusNextStep(out statusOut) string {
 		if out.Daemon.State != "responsive" {
 			return "no supervisor answers; run start, or check the service or scheduler that runs this loop's checks"
 		}
-		if pw := out.SessionpipeWake; pw != nil && pw.Held {
+		if pw := out.SessionpipeWake; pw != nil && (pw.Held || pw.Outcome == sessionpipe.WakeNotSent) {
 			return sessionpipeWakeStep(pw.Outcome, pw.Code)
 		}
 	}

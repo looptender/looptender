@@ -43,6 +43,9 @@ func targetReportsTurnUsage(cfg *config.Config, st state.File) bool {
 		}
 		a = c.Agent
 	}
+	if a.Adapter == "cursor" && a.Cursor.ACP() {
+		return true
+	}
 	spec, ok := runner.SpecFor(a.Adapter)
 	return ok && spec.Capabilities.TurnUsage
 }

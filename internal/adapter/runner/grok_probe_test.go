@@ -25,13 +25,12 @@ func TestGrokProbeSendsNoSessionOrPrompt(t *testing.T) {
 		listed bool
 	}{
 		{"listed", GrokACPSettings{Model: "grok-example"}, []string{grokInitListed, grokSetup}, true, true},
-		{"opted in, still no authenticate", GrokACPSettings{Model: "grok-example", Authenticate: true}, []string{grokInitListed}, true, true},
 		{"no model configured", GrokACPSettings{}, []string{grokInitListed}, true, true},
 		{"model not listed", GrokACPSettings{Model: "grok-other"}, []string{grokInitListed}, true, false},
 		{"model list missing", GrokACPSettings{Model: "grok-example"}, []string{grokInit}, true, false},
 		{"no sign-in offered", GrokACPSettings{}, []string{grokInitNoAuth}, true, true},
 		{"several sign-in methods", GrokACPSettings{}, []string{strings.Replace(grokInitListed, `[{"id":"grok.com","name":"Example sign-in"}]`, `[{"id":"grok.com","name":"A"},{"id":"other","name":"B"}]`, 1)}, true, true},
-		{"several sign-in methods, one malformed", GrokACPSettings{}, []string{strings.Replace(grokInitListed, `[{"id":"grok.com","name":"Example sign-in"}]`, `[{"id":"grok.com","name":"A"},{"id":7,"name":"B"}]`, 1)}, false, false},
+		{"several sign-in methods, one malformed", GrokACPSettings{}, []string{strings.Replace(grokInitListed, `[{"id":"grok.com","name":"Example sign-in"}]`, `[{"id":"grok.com","name":"A"},{"id":7,"name":"B"}]`, 1)}, true, true},
 		{"no answer", GrokACPSettings{}, nil, false, false},
 		{"an x.ai request", GrokACPSettings{}, []string{`{"jsonrpc":"2.0","id":3,"method":"_x.ai/fs/read_file","params":{}}`, grokInitListed}, false, false},
 	} {

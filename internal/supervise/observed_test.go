@@ -1,8 +1,10 @@
 package supervise
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -287,7 +289,7 @@ func TestObservedWakeGateUsesSuppliedResolvedIdentity(t *testing.T) {
 		want  decide.Action
 	}{{"resolved", resolved, decide.Wake}, {"primary", primary, decide.None}, {"missing", config.Agent{}, decide.None}, {"wrong-adapter", config.Agent{Adapter: "process", Sessionpipe: resolved.Sessionpipe}, decide.None}} {
 		t.Run(tc.name, func(t *testing.T) {
-			if d := tk.gateObservedWake(decide.Decision{Action: decide.Wake}, tc.agent); d.Action != tc.want {
+			if d := tk.gateObservedWake(&fakeAdapter{}, decide.Decision{Action: decide.Wake}, tc.agent); d.Action != tc.want {
 				t.Fatalf("got %s want %s", d.Action, tc.want)
 			}
 		})
@@ -372,5 +374,153 @@ func TestObservedLimitWaitsAndDeclinedTurnsHold(t *testing.T) {
 		if _, ok := accounts.ProviderRestrictionFor(recorded, provider); ok {
 			t.Errorf("a restricted observed turn holds every %s route", provider)
 		}
+	}
+}
+
+func TestAWakeAnsweredByACopySendsNoFurtherWakeUntilReleased(t *testing.T) {
+	w := newWorld(t, true, false)
+	w.cfg.Loop.Prompt = "Fictional wake text."
+	w.cfg.Loop.Agent = config.Agent{Adapter: config.SessionpipeAdapter, Provider: config.SessionpipeAdapter, Group: config.SessionpipeAdapter,
+		Sessionpipe: &config.Sessionpipe{Session: "claude-code:example", EventsFile: "/example/events.jsonl", Send: config.SessionpipeSendWakeOnly}}
+	target := filepath.Join(w.dir, "targets", "primary")
+	p := w.primary(decide.Observation{State: decide.Idle})
+	var now time.Time
+	p.onSend = func() {
+		_ = os.MkdirAll(target, 0o700)
+		b, _ := json.Marshal(map[string]any{"startedAt": now, "endedAt": now.Add(time.Minute), "outcome": sessionpipe.WakeAnsweredByCopy})
+		_ = os.WriteFile(filepath.Join(target, "sessionpipe-ask.json"), b, 0o600)
+	}
+	interval := w.cfg.Loop.Progress.MinWakeInterval.Duration
+	for i, at := range []time.Duration{0, 5 * time.Minute, interval + time.Minute, 5 * interval, 72 * time.Hour} {
+		now = t0.Add(at)
+		res := runTick(t, w, now)
+		if len(p.sent) != 1 {
+			t.Fatalf("check %d at +%s: %d wakes, want the one a copy answered and no more (%s: %q)", i, at, len(p.sent), res.Action, res.Reason)
+		}
+		if at > 0 && (res.Action != string(decide.None) || res.Reason != WakeCopyReason) {
+			t.Fatalf("check %d at +%s: %s %q, want nothing sent because a copy answered", i, at, res.Action, res.Reason)
+		}
+	}
+	if err := sessionpipe.ReleaseCopyHold(target); err != nil {
+		t.Fatal(err)
+	}
+	now = t0.Add(73 * time.Hour)
+	if res := runTick(t, w, now); len(p.sent) != 2 {
+		t.Fatalf("after a release: %d wakes, want a second (%s: %q)", len(p.sent), res.Action, res.Reason)
+	}
+}
+
+func TestAStopPauseHoldOrLimitWinsOverAWakeAnsweredByACopy(t *testing.T) {
+	idle := decide.Observation{State: decide.Idle}
+	limited := decide.Observation{State: decide.Error, ErrorClass: decide.ErrRateLimit, ResetsAt: t0.Add(3 * time.Hour)}
+	for name, tc := range map[string]struct {
+		obs   decide.Observation
+		set   func(*control.File)
+		saved func(*control.File) error
+		copy  bool
+	}{
+		"nothing else":      {obs: idle, copy: true},
+		"stopped":           {obs: idle, set: func(f *control.File) { f.Stop = true }},
+		"paused":            {obs: idle, set: func(f *control.File) { f.Paused = true }},
+		"held for a person": {obs: idle, set: func(f *control.File) { f.AwaitingUser = true }},
+		"a saved stop":      {obs: idle, saved: func(f *control.File) error { f.Stop = true; return nil }},
+		"a saved hold":      {obs: idle, saved: func(f *control.File) error { f.AwaitingUser = true; return nil }},
+		"a usage limit":     {obs: limited},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reasons := map[bool]string{}
+			for _, copied := range []bool{false, true} {
+				w := newWorld(t, true, false)
+				w.cfg.Loop.Prompt = "Fictional wake text."
+				w.cfg.Loop.Agent = config.Agent{Adapter: config.SessionpipeAdapter, Provider: config.SessionpipeAdapter, Group: config.SessionpipeAdapter,
+					Sessionpipe: &config.Sessionpipe{Session: "claude-code:example", EventsFile: "/example/events.jsonl", LimitsFile: "/example/limits.jsonl", Send: config.SessionpipeSendWakeOnly}}
+				p := w.primary(tc.obs)
+				target := filepath.Join(w.dir, "targets", "primary")
+				record := filepath.Join(target, "sessionpipe-ask.json")
+				var before []byte
+				if copied {
+					before, _ = json.Marshal(map[string]any{"startedAt": t0.Add(-3 * time.Hour), "endedAt": t0.Add(-2 * time.Hour), "outcome": sessionpipe.WakeAnsweredByCopy})
+					if err := errors.Join(os.MkdirAll(target, 0o700), os.WriteFile(record, before, 0o600)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tc.set != nil {
+					if _, err := control.Update(w.dir, tc.set); err != nil {
+						t.Fatal(err)
+					}
+				}
+				o := w.opts(t0)
+				o.SavedHold = tc.saved
+				res, err := Tick(context.Background(), w.cfg, o)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if sent := tc.copy && !copied; (len(p.sent) == 1) != sent {
+					t.Fatalf("copy %t: sent %v (%s: %q)", copied, p.sent, res.Action, res.Reason)
+				}
+				if got := res.Reason == WakeCopyReason; got != (tc.copy && copied) {
+					t.Fatalf("copy %t: %s %q", copied, res.Action, res.Reason)
+				}
+				if copied {
+					if after, err := os.ReadFile(record); err != nil || !bytes.Equal(after, before) {
+						t.Fatalf("the check changed the copy record: %s %v", after, err)
+					}
+				}
+				reasons[copied] = res.Action + ": " + res.Reason
+			}
+			if !tc.copy && reasons[false] != reasons[true] {
+				t.Fatalf("a copy record changed the decision: %q, want %q", reasons[true], reasons[false])
+			}
+		})
+	}
+}
+
+type listeningAdapter struct {
+	*fakeAdapter
+	why   string
+	looks int
+}
+
+func (l *listeningAdapter) WakeHeldBack(context.Context) (string, bool) {
+	l.looks++
+	return l.why, l.why != ""
+}
+
+func TestAWakeToAChatThatIsNotListeningCountsNothingAndHoldsNothing(t *testing.T) {
+	w := newWorld(t, true, false)
+	w.cfg.Loop.Prompt = "Fictional wake text."
+	w.cfg.Loop.Limits.MaxSends = 1
+	w.cfg.Loop.Agent = config.Agent{Adapter: config.SessionpipeAdapter, Provider: config.SessionpipeAdapter, Group: config.SessionpipeAdapter,
+		Sessionpipe: &config.Sessionpipe{Session: "claude-code:example", EventsFile: "/example/events.jsonl", Send: config.SessionpipeSendWakeOnly}}
+	p := w.primary(decide.Observation{State: decide.Idle})
+	chat := &listeningAdapter{fakeAdapter: p, why: sessionpipe.NotListeningText(sessionpipe.CodeNotListening)}
+	check := func(at time.Duration) Result {
+		t.Helper()
+		o := w.opts(t0.Add(at))
+		o.NewAdapter = func(config.Agent, string, string) (adapter.Adapter, error) { return chat, nil }
+		res, err := Tick(context.Background(), w.cfg, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	for i := range 5 {
+		if res := check(time.Duration(i) * 5 * time.Minute); res.Action != string(decide.None) || res.Reason != chat.why || len(p.sent) != 0 {
+			t.Fatalf("check %d: %s %q, sent %v; want nothing sent and the reason", i, res.Action, res.Reason, p.sent)
+		}
+	}
+	if ctl, err := control.Load(w.dir); err != nil || ctl.AwaitingUser {
+		t.Fatalf("the loop is held: %+v %v", ctl, err)
+	}
+	chat.why = ""
+	if res := check(25 * time.Minute); res.Action != string(decide.Wake) || len(p.sent) != 1 {
+		t.Fatalf("once the chat listens: %s %q, sent %v; want the one allowed wake at the next check", res.Action, res.Reason, p.sent)
+	}
+	if _, err := control.Update(w.dir, func(f *control.File) { f.Paused = true }); err != nil {
+		t.Fatal(err)
+	}
+	looks := chat.looks
+	if res := check(5 * time.Hour); len(p.sent) != 1 || chat.looks != looks {
+		t.Fatalf("paused: %s %q, sent %v, looked %d more times; want no look and no wake", res.Action, res.Reason, p.sent, chat.looks-looks)
 	}
 }

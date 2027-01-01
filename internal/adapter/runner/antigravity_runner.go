@@ -34,7 +34,6 @@ type AntigravityConfig struct {
 	PolledUsage      func() (time.Time, []AntigravityUsageBucket, bool)
 	UsageBinding     func() string
 	Profile          string
-	Authenticate     bool
 }
 
 type Antigravity struct {
@@ -59,10 +58,14 @@ func (a *Antigravity) Name() string {
 }
 
 func (a *Antigravity) evidenceSource() string {
-	if a.cfg.Profile == ACPProfileGeneric {
+	switch a.cfg.Profile {
+	case ACPProfileGrok:
+		return "grok_acp"
+	case ACPProfileGeneric:
 		return "acp"
+	default:
+		return "antigravity_acp"
 	}
-	return "antigravity_acp"
 }
 
 const (
@@ -634,7 +637,6 @@ func (a *Antigravity) Send(ctx context.Context, prompt string, mode adapter.Mode
 		Effort:      a.cfg.Effort,
 		Mode:        a.cfg.Mode,
 		Profile:     a.cfg.Profile,
-		SignedIn:    a.cfg.Profile == ACPProfileGrok && a.cfg.Authenticate && GrokStoredLogin(a.cfg.Env) && !a.dir.GrokAuthLatched(),
 	})
 	key, err := a.dir.startWithKey(a.cfg.Command, workdir, prompt, envList(a.cfg.Env), string(spec), stopKey)
 	if err != nil {

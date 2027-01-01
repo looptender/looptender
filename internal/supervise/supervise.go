@@ -1051,7 +1051,7 @@ func (t *tick) run() error {
 		t.endTurnEpisode()
 		t.endUnfamiliarTry()
 	}
-	if obs.State == decide.Error {
+	if obs.State == decide.Error && obs.SignInTo == "" {
 		t.turnWorked(obs)
 	}
 	if obs.State != decide.Active || t.st.Nudges == 0 {
@@ -1090,6 +1090,7 @@ func (t *tick) run() error {
 	}
 	in.MeteredTurn, in.MeteredMove = t.meteredGate(target), t.meteredMove(summary)
 	in.UnfamiliarTried, in.UnfamiliarFor = t.unfamiliarTry(target, obs)
+	in.SignInAcknowledged = t.signInAcknowledged(obs)
 	in.SpendAcknowledged = t.spendAcknowledged(a, obs)
 	in.AssignmentReady = t.assignmentObservation(a, obs)
 	in.UsageWarning = t.usageWatchObservation()
@@ -1215,7 +1216,7 @@ func (t *tick) run() error {
 	in.UnannouncedLanes, in.LaneNoticeAttempts, in.MaxLaneNotices = len(t.nativeLanes.Unannounced), t.nativeLanes.NoticeAttempts, loop.Errors.MaxReprompts
 	t.decisionInput = in
 	d := t.decide("normal", in)
-	if d.Action == decide.AwaitUser && obs.State == decide.Error && !decide.Declined(obs.ErrorClass) && decide.RepromptsSpent(in) && t.st.UnconfirmedReprompts > 0 {
+	if d.Action == decide.AwaitUser && obs.State == decide.Error && obs.SignInTo == "" && !decide.Declined(obs.ErrorClass) && decide.RepromptsSpent(in) && t.st.UnconfirmedReprompts > 0 {
 		if decide.StoppedByTurnCap(obs) {
 			d.Reason += fmt.Sprintf("; %d re-prompts were recorded but could not be confirmed as sent", t.st.UnconfirmedReprompts)
 		} else {
@@ -1245,7 +1246,7 @@ func (t *tick) run() error {
 		}
 	}
 	d = t.gateHostSession(obs, in, d)
-	d = t.gateObservedWake(d, agent)
+	d = t.gateObservedWake(a, d, agent)
 	d = decide.GateAdmission(t.admission, d)
 	d = t.claudeCredentialDecision(a, agent, obs, in.Control, d)
 	t.overloadNotice = d.HostOverloadWake
@@ -2598,6 +2599,11 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		}
 		if raised != "" {
 			t.questionRecord("question_raised", raised)
+		}
+		if obs := t.decisionInput.Obs; obs.SignInTo != "" && d.Reason == decide.SignInReason(obs.SignInTo) {
+			obs.ErrorTurn = signInHoldKey(obs.ErrorTurn, t.now)
+			obs.ErrorTurnOutput = false
+			t.turnWorked(obs)
 		}
 		if d.Reason == decide.SpendClassReason {
 			t.noteSpendHold(a)
