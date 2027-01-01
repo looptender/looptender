@@ -21,13 +21,14 @@ import (
 	"github.com/looptender/looptender/internal/cortexgaps"
 	"github.com/looptender/looptender/internal/cortexindex"
 	"github.com/looptender/looptender/internal/cortexjournal"
+	"github.com/looptender/looptender/internal/cortexrecall"
 )
 
 const (
 	cortexNoteUsage      = "usage: looptender cortex note append (--memory DIR | -c looptender.yaml) --file RELATIVE.md [--stamp=true|false] [--text TEXT] [--loop NAME] [--lane NAME | --automation] [--json] < text"
 	cortexIndexLineUsage = "usage: looptender cortex index line add|replace|digest (--memory DIR | -c looptender.yaml) [--line TEXT] [--expect DIGEST --old TEXT --new TEXT] [--loop NAME] [--lane NAME | --automation] [--json]"
 	cortexDecisionUsage  = "usage: looptender cortex decision add (--memory DIR | -c looptender.yaml) (--note NAME [--description TEXT] | --one-off) [--away ID] [--record RELATIVE.md] [--text TEXT] [--loop NAME] [--lane NAME | --automation] [--json] < text"
-	cortexCheckUsage     = "usage: looptender cortex check (--memory DIR | -c looptender.yaml) [--record RELATIVE.md ...] [--private] [--json]"
+	cortexCheckUsage     = "usage: looptender cortex check (--memory DIR | -c looptender.yaml) [--record RELATIVE.md ...] [--startup] [--private] [--json]"
 
 	cortexDefaultDecisionRecord = "coordinator/DECISIONS.md"
 	cortexMaxTextBytes          = 64 << 10
@@ -771,9 +772,10 @@ func (l *cortexRecordList) Set(v string) error { *l = append(*l, v); return nil 
 
 type cortexCheckOutput struct {
 	cortexgaps.Report
-	TrustBoundary string `json:"trustBoundary"`
-	SkippedFiles  int    `json:"skippedFiles"`
-	Truncated     bool   `json:"truncated"`
+	Startup       *cortexStartupReport `json:"startup,omitempty"`
+	TrustBoundary string               `json:"trustBoundary"`
+	SkippedFiles  int                  `json:"skippedFiles"`
+	Truncated     bool                 `json:"truncated"`
 }
 
 func cortexCheckCommand(e env, args []string) int {
@@ -782,6 +784,7 @@ func cortexCheckCommand(e env, args []string) int {
 	fl.SetOutput(io.Discard)
 	memDir := fl.String("memory", "", "project memory directory (a symbolic link to it is resolved once)")
 	cfgPath := fl.String("c", "", configFlagHelp("loop configuration path"))
+	startup := fl.Bool("startup", false, "show only actionable findings for a configured loop")
 	var records cortexRecordList
 	fl.Var(&records, "record", "decision record inside the memory; repeatable (default: coordinator/DECISIONS.md, coordinator/LEDGER.md, DECISIONS.md where present)")
 	private := fl.Bool("private", false, "name the notes and link targets")
@@ -794,7 +797,7 @@ func cortexCheckCommand(e env, args []string) int {
 		e.errf("%s", cortexCheckUsage)
 		return exitUsage
 	}
-	if fl.NArg() != 0 || (*memDir != "" && *cfgPath != "") {
+	if fl.NArg() != 0 || (*memDir != "" && (*cfgPath != "" || *startup)) {
 		e.errf("%s", cortexCheckUsage)
 		return exitUsage
 	}
@@ -806,13 +809,20 @@ func cortexCheckCommand(e env, args []string) int {
 		}
 		records[i] = rel
 	}
+	var cfg *config.Config
 	var root, code string
 	if *memDir != "" {
 		root, code = cortexResolveMemoryDir(*memDir)
 	} else if !configDefault(e, name, fl, cfgPath) {
 		return exitUsage
 	} else {
-		if root, code = cortexDedupeLoopDir(*cfgPath); code == "" {
+		var err error
+		cfg, err = config.Load(*cfgPath)
+		if err != nil {
+			e.errf("%s: config_unavailable", name)
+			return exitFailed
+		}
+		if root, code = cortexConfiguredMemory(cfg); code == "" {
 			root, code = cortexResolveMemoryDir(root)
 		}
 	}
@@ -820,7 +830,7 @@ func cortexCheckCommand(e env, args []string) int {
 		e.errf("%s: %s", name, code)
 		return exitFailed
 	}
-	out, code := cortexCheckRun(filepath.Clean(root), records, len(records) > 0)
+	out, code := cortexCheckRun(filepath.Clean(root), records, len(records) > 0, cfg, *private)
 	if code != "" {
 		e.errf("%s: %s", name, code)
 		return exitFailed
@@ -840,7 +850,12 @@ func cortexCheckCommand(e env, args []string) int {
 		}
 		fmt.Fprintln(e.stdout, string(b))
 	} else {
-		writeCortexCheckText(e.stdout, out)
+		if out.Startup != nil {
+			out.Startup.print(e.stdout)
+		}
+		if !*startup {
+			writeCortexCheckText(e.stdout, out)
+		}
 	}
 	if out.Total() > 0 {
 		return exitCortexGaps
@@ -848,19 +863,23 @@ func cortexCheckCommand(e env, args []string) int {
 	return exitOK
 }
 
-func cortexCheckRun(root string, records []string, named bool) (cortexCheckOutput, string) {
+func cortexCheckRun(root string, records []string, named bool, cfg *config.Config, private bool) (cortexCheckOutput, string) {
 	out := cortexCheckOutput{TrustBoundary: "paths, links and left-out marks only; note text is read only to judge a mark"}
 	index, err := readCortexRecordFile(filepath.Join(root, cortexindex.IndexName), cortexSafeMaxReadBytes)
 	if err != nil {
 		return out, "index_unavailable"
 	}
 	var files []cortexindex.File
+	var scan cortexrecall.Acquisition
 	skipped, err := walkCortexMarkdown(root, func(p, rel string) error {
 		if len(files) >= cortexindex.MaxFiles {
 			out.Truncated = true
 			return errStopCortexWalk
 		}
 		data, rerr := readCortexRecordFile(p, cortexSafeMaxReadBytes)
+		if cfg != nil && (len(data) > cortexrecall.MaxFileBytes || errors.Is(rerr, errCortexRecordTooLarge)) {
+			scan.SkipOversized(rel)
+		}
 		if rerr != nil {
 			out.SkippedFiles++
 			return nil
@@ -892,6 +911,10 @@ func cortexCheckRun(root string, records []string, named bool) (cortexCheckOutpu
 	}
 	marks, _, _ := cortexLeftOutMarks(files)
 	out.Report = cortexgaps.Check(cortexgaps.Input{Index: index, Files: files, LeftOut: marks, Records: records, Stat: cortexIndexStat(root)})
+	if cfg != nil {
+		out.TrustBoundary = "structural gaps: " + out.TrustBoundary + ". Startup also checks index size, file sizes, journal changes and unverified wake obligations"
+		out.Startup = cortexStartupCheck(root, cfg, index, files, scan, out, private)
+	}
 	return out, ""
 }
 
