@@ -4,7 +4,7 @@ Put Looptender and the agent in one [smolvm](https://github.com/smol-machines/sm
 
 This is the other shape from [Run an agent inside a smolvm machine](smolvm.md), where Looptender stays on your computer and only the agent is in the machine. Choose between them by [what the agent can reach](#what-the-agent-can-reach): here the agent and Looptender share a machine, so Looptender's limits are not out of the agent's reach.
 
-**What has been tried.** One run in one machine on one Mac on December 30, 2026, with smolvm 1.46.4, the v0.6.0 Linux archive and a build of `main`, and a stand-in for Claude Code. No real agent, key or sign-in was used. [What was tested](#what-was-tested) lists it.
+**What has been tried.** One run in one machine on one Mac on December 30, 2026, with smolvm 1.46.4, the v0.6.0 Linux archive and a build of `main`, and a stand-in for Claude Code. No real agent, key or sign-in was used. [What was tested](#what-was-tested) lists it. Since then another agent session [reported a run with a real Claude Code](#a-real-claude-code-reported-separately).
 
 ## Set it up
 
@@ -54,7 +54,41 @@ Install your agent in the machine the way its own documentation says, and copy o
 smolvm machine exec --name example-machine -- as-user git clone https://example.com/example/project.git
 ```
 
-For a key or a subscription, the steps and limits in [Keys](smolvm.md#keys) and [Use a Claude subscription](smolvm.md#use-a-claude-subscription) apply: smolvm keeps the value on your computer and you give it on every `start` and `resume`. A real agent was not tried in this setup.
+#### Give the agent its key
+
+[Keys](smolvm.md#keys) and [Use a Claude subscription](smolvm.md#use-a-claude-subscription) say how smolvm keeps the real value on your computer: name it with `--credential` in step 1, allow `api.anthropic.com`, and give the value on every `start` and `resume`. The machine gets a placeholder and a certificate to trust, as environment variables. `as-user` and the service start with a clean environment, so the agent does not see them, and Claude Code fails with `SELF_SIGNED_CERT_IN_CHAIN`. Put them in a small `claude` command in front of the real one, once, after you install Claude Code and before step 4:
+
+```sh
+smolvm machine exec --name example-machine -- sh -c '
+  key=ANTHROPIC_API_KEY
+  claude=/home/looptender/.local/bin/claude
+  eval "value=\${$key:-}"
+  case $value in
+    SMOL_PLACEHOLDER_*) ;;
+    *) echo "no placeholder in $key; nothing written" >&2; exit 1 ;;
+  esac
+  [ -x "$claude" ] && [ ! -e /usr/local/bin/claude ] || {
+    echo "check where claude is; nothing written" >&2; exit 1; }
+  cat > /usr/local/bin/claude <<EOF
+#!/bin/sh
+export $key=$value
+export SSL_CERT_FILE=/run/smolvm/ca-bundle.pem
+export NODE_EXTRA_CA_CERTS=/run/smolvm/ca-bundle.pem
+exec $claude "\$@"
+EOF
+  chmod 755 /usr/local/bin/claude'
+```
+
+- **Leave out `as-user` here.** Only a plain `machine exec` has smolvm's variables.
+- **`claude=`** is where the real program is. `/home/looptender/.local/bin/claude` is where Claude Code's own installer puts it for that user. If yours is already at `/usr/local/bin/claude`, the command writes nothing: install it somewhere else first.
+- **For a subscription token,** use `key=CLAUDE_CODE_OAUTH_TOKEN`.
+- **The real key is never written in the machine.** The command writes only a value that starts with `SMOL_PLACEHOLDER_`, and refuses anything else. smolvm keeps the same placeholder for the machine's lifetime, so the file still works after a stop and start. If you change the machine's credentials, delete the file and run the command again.
+
+Check it before you go on. This makes one small paid request:
+
+```sh
+smolvm machine exec --name example-machine -- as-user claude -p "Say ready."
+```
 
 ### 4. Set up the loop
 
@@ -181,7 +215,7 @@ examples/smolvm-inside/prepare.sh example-machine ~/Downloads/new/keepgoing
 smolvm machine exec --name example-machine -- as-user systemctl --user restart 'org.keepgoing.loop.*'
 ```
 
-A second run needs no network when the packages are already there. Until the restart the daemon stays on the old build, and `doctor` says so. To go back, do the same with the earlier executable. Read the [upgrade notes](operations.md#upgrading-and-rolling-back) first: saved state moves one way between some versions.
+A second run needs no network when the packages are already there. Until the restart the daemon stays on the old build, and `doctor` says so. A service that v0.6.0 installed also needs [one command](services.md#memory-kills) so that a memory kill of an agent's program does not stop the supervisor. To go back, do the same with the earlier executable. Read the [upgrade notes](operations.md#upgrading-and-rolling-back) first: saved state moves one way between some versions.
 
 ## Reports, schedules and Cortex
 
@@ -366,9 +400,20 @@ The image was already downloaded in the first run. The first turn started within
 
 `set-up-loop` was also tried against what it should refuse, in the machine: a loop name that has a configuration, a run as root, an `http://` address, and an `init` that fails (a project that is not there, and a second loop for a project that has one). Each stopped with the reason and enabled nothing. With `off`, the configuration had `check: "off"` and `doctor` reported the check as off.
 
+### A real Claude Code, reported separately
+
+Reported by another agent session and not repeated here: Claude Code 2.1.358, supervised by Looptender in a machine of this kind, with the key given by `--credential`.
+
+| Tried | Result |
+| --- | --- |
+| The steps as they were, without the `claude` command above | Claude Code failed with `SELF_SIGNED_CERT_IN_CHAIN` |
+| A `claude` command that sets the placeholder and the two certificate variables | Turns ran. The command on this page does the same; its text was run only outside a machine, with stand-in values |
+| One of the service's programs killed for memory, four tries each, in test units | With `OOMPolicy=stop` the service went down 4 of 4 times; with `continue`, none. The loop's unit [now says `continue`](services.md#memory-kills) |
+| The cost in `looptender status` | Several times the session's own total. [Fixed after v0.6.0](operations.md#ledger-turn-cost) |
+
 ### Not tested
 
-- A real agent, a key or a subscription, and `--credential` with a turn Looptender starts in the machine.
+- A subscription token, and the `claude` command on this page exactly as written, in a machine.
 - Codex lanes, lane Git, a lane the coordinator requests through its request folder, lane records with a signature, and the caps being reached.
 - Reports to a receiver outside the machine, the notification presets (Telegram, ntfy, Slack and the others), and a `network_wait` report at the default `verify_after` of one hour.
 - A Codex schedule, a command schedule, a schedule added from Studio, and a real agent in a scheduled session.
