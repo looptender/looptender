@@ -227,7 +227,7 @@ func (a *Adapter) readEvents(ctx context.Context, keep bool) (decide.Observation
 		return unknown(), rerr
 	}
 	if !keep {
-		return a.observation(s, caughtUp), nil
+		return a.observeLimits(a.observation(s, caughtUp), s, false), nil
 	}
 	if err := a.remember(f, size, &s); err != nil {
 		return unknown(), err
@@ -236,7 +236,7 @@ func (a *Adapter) readEvents(ctx context.Context, keep bool) (decide.Observation
 	if err := a.save(s); err != nil {
 		return unknown(), fmt.Errorf("the sessionpipe reader's record cannot be saved: %w", pathless(err))
 	}
-	return a.observeLimits(a.observation(s, caughtUp), s), nil
+	return a.observeLimits(a.observation(s, caughtUp), s, true), nil
 }
 
 func (a *Adapter) samePrefix(f *os.File, s readState) bool {
