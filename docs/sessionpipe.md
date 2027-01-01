@@ -239,7 +239,10 @@ It shows one review, asks once, and then does what the review lists:
 3. turns on [lanes](native-lanes.md#lanes-for-an-observed-coordinator), only if
    you add `--max-active N`, `--max-per-day N`, `--lane-repo DIR` and
    `--lane-model MODEL`. It adds one Claude Code lane route. If the
-   configuration already has lane routes, give only the two limits;
+   configuration already has lane routes, give only the two limits. Before
+   enabling lanes, it refuses earlier requests. It reports how many requests
+   were removed and how many refusals were recorded. A recording failure
+   leaves lanes off and does not restore removed requests.
 4. turns the loop on, records the observed session and registers the loop. If
    wakes are already configured, the review shows the session and send limit
    before you enable them.
@@ -263,7 +266,15 @@ It shows one review, asks once, and then does what the review lists:
   [edited by hand](#waking-an-observed-session-opt-in). It replaces no sink,
   prompt or `wake.md` that is already there.
 - **If a part fails,** or its outcome is unknown, it stops there, says so and
-  tries nothing again. What was done before stays.
+  tries nothing again. What was done before stays. If enable was saved,
+  a running supervisor can act even if history, the observed session record
+  or registration failed. Check `status` before continuing. Use `registry add`
+  with the configuration to restore a missing registry entry.
+- **Wake files.** Setup checks the new file's identity and reviewed bytes
+  before changing the configuration and again before later steps. If a step
+  fails, inspect any wake file left behind. Setup does not delete it, since
+  someone else may have replaced it. These checks cannot prevent independent
+  edits after verification.
 
 <a id="a-chat-in-vs-code"></a>
 
@@ -954,13 +965,19 @@ loop:
     limits_file: sessionpipe/limits.jsonl
 ```
 
-Create the file yourself first, private to your account, then add the sink
-once at this computer's terminal. sessionpipe creates a file sink's file
-readable by other users; it keeps the mode of a file that already exists.
+Run `sessionpipe sink list` first. Stop if the list is unavailable or the
+writers conflict. Reuse an active tier-1 file sink only after checking the
+file is private and separate from the tier-0 events. A duplicate name
+replaces the existing sink.
+
+For a new sink, choose an unused name and an unused path inside a private
+folder. Create the file yourself first. Sessionpipe keeps the mode of an
+existing file but creates a new one readable by others. This example uses
+a POSIX shell and stops if the file already exists.
 
 ```sh
-install -m 600 /dev/null /absolute/path/to/sessionpipe/limits.jsonl
-sessionpipe sink add file:/absolute/path/to/sessionpipe/limits.jsonl --tier 1 --name looptender-limits
+(umask 077 && set -C && : > /absolute/path/to/sessionpipe/limits.jsonl) &&
+  sessionpipe sink add file:/absolute/path/to/sessionpipe/limits.jsonl --tier 1 --name looptender-limits
 ```
 
 **What a tier-1 file holds.** For every session on this computer: tool names,

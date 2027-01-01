@@ -14,6 +14,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/session"
 	"github.com/looptender/looptender/internal/userdir"
 	"gopkg.in/yaml.v3"
 )
@@ -122,7 +123,7 @@ func TestFinishAddsTheSinkAndTurnsTheLoopOnAndNothingElse(t *testing.T) {
 			t.Errorf("the review lacks %q:\n%s", want, review)
 		}
 	}
-	if strings.Contains(after, "sessionpipe sink add ") || strings.Contains(after, wakeAskOn) || !strings.Contains(after, chatPasteHeading) {
+	if strings.Contains(rest, "sessionpipe sink add ") || !strings.Contains(rest, "next event") || strings.Contains(after, wakeAskOn) || !strings.Contains(after, chatPasteHeading) {
 		t.Errorf("what is left is wrong:\n%s", after)
 	}
 }
@@ -151,7 +152,7 @@ func TestFinishDoesEveryPartItListsAfterOneYes(t *testing.T) {
 	}
 	review, rest, _ := strings.Cut(out, "Type yes to do it.")
 	_, after, _ := strings.Cut(rest, "What is left for you")
-	for _, want := range []string{"This loop will SEND to a session", "| Fictional task: carry on", "at most 3 sends", "Caps            2 running, 5 a day", "example-model", "stored logins", repo} {
+	for _, want := range []string{"This loop will SEND to a session", "| Fictional task: carry on", "at most 3 sends", "Caps            2 running, 5 a day", "example-model", "stored logins", "earlier pending lane requests", repo} {
 		if !strings.Contains(review, want) {
 			t.Errorf("the review lacks %q:\n%s", want, review)
 		}
@@ -326,7 +327,7 @@ func TestFinishNeverReplacesAnotherSinkOrAWakeText(t *testing.T) {
 	r := newFinishRig(t, spSession)
 	r.set("sinks", `{"name":"looptender","url":"file:/example/other.jsonl","tier":0}`)
 	code, out, errOut := r.finish("yes\n")
-	if _, adds := r.calls(); code != exitOK || len(adds) > 0 || !strings.Contains(out, "1. Turn the loop on") || !strings.Contains(out, "/example/other.jsonl") {
+	if _, adds := r.calls(); code != exitOK || len(adds) > 0 || strings.Contains(out, "sessionpipe sink add ") || !strings.Contains(out, "1. Turn the loop on") || !strings.Contains(out, "/example/other.jsonl") {
 		t.Errorf("exit %d, sink %q: %s\n%s", code, adds, errOut, out)
 	}
 	r = newFinishRig(t, spSession)
@@ -645,4 +646,122 @@ func TestFinishDropsConfirmationPastedWithAChange(t *testing.T) {
 		t.Fatal("accepted a pasted confirmation")
 	}
 	r.unchanged("pasted confirmation")
+}
+
+func TestFinishRechecksWakeBeforeEnabling(t *testing.T) {
+	for _, mode := range []string{"edited", "replaced"} {
+		t.Run(mode, func(t *testing.T) {
+			r := newFinishRig(t, spSession)
+			s := finishSetup{cfg: r.load(), raw: []byte(r.before), wakeText: []byte("Example task"), maxSends: 3, wakes: &finishPart{chosen: true}, on: &finishPart{chosen: true}}
+			s.folder, _ = os.Stat(s.cfg.Loop.StateDir)
+			want := []byte("Other task")
+			s.reload = func(path string) (*config.Config, error) {
+				if mode == "replaced" {
+					if err := os.Rename(s.wakeFile(), s.wakeFile()+".previous"); err != nil {
+						t.Fatal(err)
+					}
+					want = s.wakeText
+				}
+				if err := os.WriteFile(s.wakeFile(), want, 0600); err != nil {
+					t.Fatal(err)
+				}
+				return config.Load(path)
+			}
+			var out bytes.Buffer
+			_, code := s.apply(env{ctx: t.Context(), stdout: &out, stderr: &out}, sinkInPlace)
+			got, err := os.ReadFile(s.wakeFile())
+			enabled, _, _ := r.state()
+			if code != exitFailed || enabled || err != nil || !bytes.Equal(got, want) || !strings.Contains(out.String(), "wake file changed") {
+				t.Fatalf("exit %d enabled %v file %v output %s", code, enabled, err, out.String())
+			}
+		})
+	}
+}
+
+func TestFinishReportsEnabledAfterHistoryFailure(t *testing.T) {
+	r := newFinishRig(t, spSession)
+	if err := os.MkdirAll(filepath.Join(r.load().Loop.StateDir, "runs.jsonl"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errs := r.finish("yes\n", "--task", "Example task", "--max-sends", "2")
+	enabled, _, _ := r.state()
+	if code != exitFailed || !enabled || !strings.Contains(errs, "enable was saved") || strings.Contains(errs, "not turned on") || !r.load().Loop.Agent.WakesObserved() {
+		t.Fatalf("exit %d enabled %v %s %s", code, enabled, errs, out)
+	}
+}
+
+func TestFinishReportsRegistrationFailures(t *testing.T) {
+	for key, want := range map[string]string{session.DirEnv: "recording the observed session failed", registryDirEnv: "registration failed"} {
+		t.Run(key, func(t *testing.T) {
+			r := newFinishRig(t, spSession)
+			s := finishSetup{cfg: r.load(), raw: []byte(r.before), wakeText: []byte("Example task"), maxSends: 3, wakes: &finishPart{chosen: true}, on: &finishPart{chosen: true}}
+			s.folder, _ = os.Stat(s.cfg.Loop.StateDir)
+			s.reload = func(path string) (*config.Config, error) {
+				t.Setenv(key, r.path)
+				return config.Load(path)
+			}
+			var out bytes.Buffer
+			_, code := s.apply(env{ctx: t.Context(), stdout: &out, stderr: &out}, sinkInPlace)
+			enabled, _, _ := r.state()
+			if code != exitFailed || !enabled || !strings.Contains(out.String(), "enable was saved") || !strings.Contains(out.String(), want) {
+				t.Fatalf("exit %d enabled %v %s", code, enabled, out.String())
+			}
+		})
+	}
+}
+
+func TestFinishOfflineDoctorMatchesWakeReview(t *testing.T) {
+	for _, wakes := range []bool{false, true} {
+		r := newFinishRig(t, spSession)
+		t.Setenv("PATH", r.dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		events := r.load().Loop.Agent.Sessionpipe.EventsFile
+		var args []string
+		if wakes {
+			args = []string{"--task", "Example task", "--max-sends", "2"}
+		}
+		if code, out, errs := r.finish("yes\n", args...); code != exitOK {
+			t.Fatalf("%d %s %s", code, out, errs)
+		}
+		if err := os.WriteFile(events, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		code, out, errs := r.finish("")
+		if code != exitOK || strings.Contains(out, "nothing is ever sent to the session") == wakes || !strings.Contains(out, "Every sessionpipe check") {
+			t.Errorf("wakes %v exit %d %s %s", wakes, code, out, errs)
+		}
+	}
+}
+
+type finishWriteHook func()
+
+func (h finishWriteHook) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("Done: wake text saved")) {
+		h()
+	}
+	return len(p), nil
+}
+
+func TestFinishLeavesAReplacementWhenConfigurationWriteStops(t *testing.T) {
+	r := newFinishRig(t, spSession)
+	s := finishSetup{cfg: r.load(), raw: []byte(r.before), wakeText: []byte("Example task"), maxSends: 3, wakes: &finishPart{chosen: true}, on: &finishPart{chosen: true}, reload: config.Load}
+	s.folder, _ = os.Stat(s.cfg.Loop.StateDir)
+	edited := r.before + "\n"
+	hook := finishWriteHook(func() {
+		if err := os.Rename(s.wakeFile(), s.wakeFile()+".previous"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(s.wakeFile(), []byte("Keep me"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(r.path, []byte(edited), 0600); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var out bytes.Buffer
+	_, code := s.apply(env{ctx: t.Context(), stdout: hook, stderr: &out}, sinkInPlace)
+	got, err := os.ReadFile(s.wakeFile())
+	enabled, _, _ := r.state()
+	if code != exitFailed || enabled || err != nil || string(got) != "Keep me" || r.config() != edited || !strings.Contains(out.String(), "wake file changed") {
+		t.Fatalf("exit %d enabled %v file %v output %s", code, enabled, err, out.String())
+	}
 }

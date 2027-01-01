@@ -20,6 +20,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/snapshot"
 	"gopkg.in/yaml.v3"
 )
 
@@ -49,6 +50,7 @@ type finishSetup struct {
 	raw       []byte
 	program   string
 	wakeText  []byte
+	wakeInfo  os.FileInfo
 	wakeFrom  string
 	maxSends  int64
 	laneRepo  string
@@ -365,6 +367,7 @@ func (s *finishSetup) review(enabled bool) ([]*finishPart, error) {
 			if s.addsLaneRoute() {
 				fmt.Fprintf(w, "Changes: lane_routes and progress.repositories in the loop's configuration.\nA lane works on a branch of its own, from %s.\n", s.laneRepo)
 			}
+			fmt.Fprintln(w, "Before enabling lanes, Looptender refuses and removes earlier pending lane requests. Those removals remain even if enabling fails.")
 			lanesWriteReview(w, full, s.provider, false, routes, s.maxActive, s.maxPerDay, nativelane.GitOptions{})
 		}
 		parts = append(parts, s.lanes)
@@ -520,6 +523,11 @@ func (s *finishSetup) checkControl(f control.File) error {
 }
 
 func (s *finishSetup) checkSources() error {
+	if s.wakeInfo != nil {
+		if err := s.checkWakeFile(); err != nil {
+			return err
+		}
+	}
 	if err := s.cfg.CheckSources(); err != nil {
 		return fmt.Errorf("configuration changed while you read the review: %w", err)
 	}
@@ -635,8 +643,18 @@ func (s *finishSetup) apply(e env, sink sinkResult) (sinkResult, int) {
 			return sink, stopped(err.Error())
 		}
 		e.ctx = context.WithValue(e.ctx, finishEnableKey{}, s.checkControl)
-		if turnLoopOn(e, s.cfg, "", false) != exitOK {
-			return sink, stopped("the loop was not turned on")
+		var saved bool
+		if controlCmdIn(e, s.cfg, "enable", "", false, false, &saved, false) != exitOK {
+			if saved {
+				return sink, stopped("enable was saved and a supervisor can send configured wakes, but recording the change failed. The session and registry steps were skipped. Check status before continuing")
+			}
+			return sink, stopped("enable was not confirmed. Check status before continuing")
+		}
+		if err := noteSupervisor(s.cfg); err != nil {
+			return sink, stopped("enable was saved, but recording the observed session failed. Registration was skipped. Check status and the session folder before continuing")
+		}
+		if !publishEnabledLoop(e, s.cfg) {
+			return sink, stopped("enable was saved and the observed session was recorded, but registration failed. Check status and use registry add to restore visibility")
 		}
 	}
 	return sink, exitOK
@@ -659,23 +677,18 @@ func (s *finishSetup) writeConfig(w io.Writer, wakes, laneRoute bool) error {
 		if err := s.check(); err != nil {
 			return err
 		}
-		if err := finishNewFile(s.wakeFile(), s.wakeText); err != nil {
+		if err := s.writeWakeFile(); err != nil {
 			return err
 		}
+		fmt.Fprintf(w, "Done: wake text saved in %s. It stays there if a later step fails.\n", s.wakeFile())
 	}
 	if err = s.check(); err == nil {
 		err = replaceFile(s.cfg.Path(), next)
 	}
 	if err != nil {
-		if wakes {
-			err = errors.Join(err, os.Remove(s.wakeFile()))
-		}
 		return err
 	}
 	fmt.Fprintln(w, "Done: the configuration is changed.")
-	if wakes {
-		fmt.Fprintf(w, "Done: wake text saved in %s.\n", s.wakeFile())
-	}
 	cfg, err := s.reload(s.cfg.Path())
 	if err != nil {
 		return fmt.Errorf("the configuration was written but cannot be loaded: %w", err)
@@ -690,17 +703,44 @@ func (s *finishSetup) writeConfig(w io.Writer, wakes, laneRoute bool) error {
 	return s.check()
 }
 
-func finishNewFile(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+func (s *finishSetup) writeWakeFile() error {
+	path := s.wakeFile()
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(data)
+	s.wakeInfo, err = f.Stat()
+	if err == nil {
+		_, err = f.Write(s.wakeText)
+	}
 	if err == nil {
 		err = f.Sync()
 	}
 	if err = errors.Join(err, f.Close()); err != nil {
-		return errors.Join(err, os.Remove(path))
+		return fmt.Errorf("the new wake file may be incomplete. Inspect %s before continuing: %w", path, err)
+	}
+	return s.checkWakeFile()
+}
+
+func (s *finishSetup) checkWakeFile() error {
+	path := s.wakeFile()
+	changed := fmt.Errorf("the wake file changed or cannot be verified. Inspect %s before continuing", path)
+	f, err := snapshot.OpenRegular(path)
+	if err != nil {
+		return changed
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !os.SameFile(info, s.wakeInfo) {
+		return changed
+	}
+	data, err := snapshot.ReadWithin(f, path, int64(len(s.wakeText)))
+	if err != nil || !bytes.Equal(data, s.wakeText) {
+		return changed
+	}
+	current, err := os.Lstat(path)
+	if err != nil || !current.Mode().IsRegular() || !os.SameFile(current, s.wakeInfo) {
+		return changed
 	}
 	return nil
 }

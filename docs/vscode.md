@@ -62,7 +62,9 @@ what agent sessions are doing.
 
 3. On macOS or Linux, run the printed `looptender finish …` command in a
    terminal that can discard queued input. [Review the sink and loop settings](sessionpipe.md#finishing-the-setup-in-one-review)
-   before typing `yes`. If it succeeds, skip manual setup.
+   before typing `yes`. Read the remaining steps even if the command succeeds.
+   Resolve sink conflicts and complete any steps you left out. Skip steps
+   already completed.
 
    For manual setup, run `sessionpipe sink list`. Stop if the list is
    unavailable or shows conflicting writers for the file. Reuse an active
