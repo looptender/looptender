@@ -533,3 +533,31 @@ func TestCursorConnectionLossKeepsSessionAndStaysUnknown(t *testing.T) {
 		t.Fatalf("recovered turn %+v %v", obs, err)
 	}
 }
+
+func TestCursorPrintModeRecordsTheGrokHomeOfItsSession(t *testing.T) {
+	for _, tc := range []struct {
+		name, process, route, want string
+	}{
+		{name: "default"},
+		{name: "supervisor environment", process: "/accounts/example-daemon", want: "/accounts/example-daemon"},
+		{name: "route", process: "/accounts/example-daemon", route: "/accounts/example-route", want: "/accounts/example-route"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GROK_HOME", tc.process)
+			c, _, _ := cursorFixture(t, cursorSuccess, "0", false)
+			if tc.route != "" {
+				c.cfg.Env["GROK_HOME"] = tc.route
+			}
+			if _, ok := c.dir.SessionHome("GROK_HOME"); ok {
+				t.Fatal("a folder on record before any turn")
+			}
+			if err := c.Send(context.Background(), "fictional task", adapter.ModeAuto); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, c.dir, Finished)
+			if got, ok := c.dir.SessionHome("GROK_HOME"); !ok || got != tc.want {
+				t.Fatalf("recorded %q %v, want %q", got, ok, tc.want)
+			}
+		})
+	}
+}
