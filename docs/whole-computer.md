@@ -58,7 +58,6 @@ On the same day, Claude Code (Claude Opus 5.6, medium effort) used this desktop,
 
 **About the won round.** The ball is too fast for an agent that looks at one picture at a time. So the agent wrote a small script outside the game that looks at the screen and presses keys. The brief allowed this. The script did not read the game's code. It won the round in 1 minute 5 seconds without losing a life. The agent made the game and the player; it did not play that round by hand.
 
-
 - **Stop:** `looptender stop` in the middle of a turn ended it in about a second. Nothing of the turn kept running.
 - **Delete:** deleting the machine in the middle of a turn took less than a second.
 - **The machine stops by itself:** at its next check, Looptender held the loop for a person and sent a notice.
