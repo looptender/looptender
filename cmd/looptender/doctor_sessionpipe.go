@@ -47,6 +47,7 @@ func doctorSessionpipe(ctx context.Context, r *doctorReport, prefix string, s *c
 	start := len(r.Checks)
 	sink := doctorSessionpipeTool(ctx, r, prefix, s, offline, timeout, run)
 	doctorSessionpipeFileStep(r, prefix+".events_file", s.EventsFile, sink)
+	doctorSessionpipeHooksRun(r, prefix+".hooks_run", s)
 	doctorSessionpipeLimits(r, prefix, s.LimitsFile)
 	doctorSessionpipeNext(r, prefix, start)
 }

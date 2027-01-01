@@ -683,6 +683,7 @@ check is made as on any loop, since a wake waits for it.
 | `agent.<id>.sink` | no file sink writes the events file, or it sends above tier 0 (warning when it is paused) |
 | `agent.<id>.pool` | for `claude-code` only: `sessionpipe pool --json` shows the pool is on with its listener down (`error`, since pointed sessions get connection refused), or listening with all accounts limited, in error, or empty (`warning`). Counts and sanitized earliest reset only; no account labels, emails, UUIDs, paths or tokens are kept |
 | `agent.<id>.events_file` | the file is missing (a warning when the sink is set up and only no event was written yet) or not a regular file, or other users can write it (warning when they can read it and its folder, after following links, is not open to its owner only). Windows reports the DACL check instead of mode bits |
+| `agent.<id>.hooks_run` | for `codex` only: the session's last two events are turn ends with nothing of its own between them (warning), which is what arrives while Codex has [not been told to trust the hooks](#codex-runs-hooks-only-once-trusted). Unavailable until there is enough to tell |
 | `agent.<id>.limits_sink` | with `limits_file` only: no file sink writes the limits file, or it sends tier 0 (no limits) or above tier 1 (prompts and replies; refused). Warning when it is paused |
 | `agent.<id>.limits` | without `limits_file`, never: it says usage and error classes are not read. With it: the limits file is missing (a warning when the sink is set up), is not a regular file, or, on Unix, can be written by group or other users, or read by them while its folder, after following links, is not open to its owner only. That last one is an error, where the tier-0 events file gets a warning: looptender refuses the file. Windows reports the DACL check instead of mode bits and cannot confirm the file is private |
 | `agent.primary.session` | the session has ended and not started again, or it reads between turns, working, waiting on a person or errored while the loop is held for a person (both warnings; unavailable when its state is unknown). It reads the events file as a check does, keeps nothing, and leaves the loop's place in the file where it was. Printed after the steps above and not counted by `next` |
@@ -691,6 +692,20 @@ check is made as on any loop, since a wake waits for it.
 Without the `sessionpipe` command, doctor warns and still checks the file.
 `--offline` runs no command; it still reads the events file for the `session`
 check.
+
+<a id="codex-runs-hooks-only-once-trusted"></a>
+
+**Codex runs hooks only once a person trusts them.** Until then sessionpipe's
+fallback, Codex's `notify`, still reports each turn's end, and nothing else. A
+loop on such a session reads between turns at every check, also while Codex
+works or waits on a person, and with `send: wake_only` it may try to wake a
+session that is busy. `sessionpipe status` and `sessionpipe doctor` both call
+such hooks current. To trust them, run `codex` in a terminal and type `/hooks`;
+the Codex desktop app has Settings > Hooks. Codex asks again when the hooks
+change. Checked on 2027-01-01 with the Codex program inside the VS Code
+extension (0.179.0-alpha.5.1) and sessionpipe 0.22.1, in a scratch home with a
+stand-in model: untrusted, a turn gave one `turn.ended`; trusted, it gave
+`session.started`, `turn.started`, `turn.ended` and `session.ended`.
 
 <a id="how-doctor-reads-ask-status"></a>
 
