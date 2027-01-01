@@ -9,7 +9,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 )
 
-const sessionpipeLimitsNotice = "Because this loop opted in with sessionpipe.limits_file, looptender also reads a separate tier-1 file and decodes from it only the usage windows and the error class of a turn; it decodes, keeps and shows no other tier-1 field. A known limit gives the wait and the reset time and stops wakes into the limit; the loop still has no fallbacks, and a turn the model or provider declined is held for a person, never treated as a limit."
+const sessionpipeLimitsNotice = "Because this loop opted in with sessionpipe.limits_file, looptender also reads a separate tier-1 file and reads event metadata and the turn end reason to match turns. From the payload it uses the usage windows and the error class of a turn. It skips tool names, paths and message text. A known limit gives the wait and the reset time and stops wakes into the limit; the loop still has no fallbacks, and a turn the model or provider declined is held for a person, never treated as a limit."
 
 const sessionpipeLimitsOffMessage = "sessionpipe reports usage limits and error classes only at tier 1, which also carries words and paths, so this target reads neither: an errored turn is of class unknown and no usage is read. A person can opt in for this loop with a second, separate tier-1 file sink and sessionpipe.limits_file."
 
@@ -70,8 +70,8 @@ func doctorSessionpipeLimits(r *doctorReport, prefix, path string) {
 		doctorACL(r, id+".acl", path, false, doctorACLMetadata)
 		r.add(id, "unavailable", "The limits file exists; Windows mode bits do not establish who can read it, so doctor cannot confirm it is private. See the separate DACL metadata check.", "Keep it in a folder only your account can read. It holds tier-1 events: tool names, changed paths and error text.")
 	case info.Mode().Perm()&0o077 != 0:
-		r.add(id, "ok", "The sessionpipe limits file exists. Its mode lets other users read it, but its folder is open to its owner only, so they cannot reach it. looptender decodes only the usage windows and the error class of a turn from it.", "")
+		r.add(id, "ok", "The sessionpipe limits file exists. Its mode lets other users read it, but its folder is open to its owner only, so they cannot reach it. Looptender uses event metadata, the turn end reason, usage windows and error class.", "")
 	default:
-		r.add(id, "ok", "The sessionpipe limits file exists and only its owner can read or write it. looptender decodes only the usage windows and the error class of a turn from it.", "")
+		r.add(id, "ok", "The sessionpipe limits file exists and only its owner can read or write it. Looptender uses event metadata, the turn end reason, usage windows and error class.", "")
 	}
 }

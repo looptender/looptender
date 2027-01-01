@@ -1,1 +1,1 @@
-- The Sessionpipe guide now records the first idle wake delivered to a real Claude Code agent: a session open in a window is answered by a copy of it, the loop cannot tell, and `max_sends` is what stops further wakes.
+- The Sessionpipe guide records a wake answered by a copy and an idle wake answered in the open Claude Code chat with `sessionpipe wait` running. Looptender now checks for a listener and holds further wakes when a copy answers.

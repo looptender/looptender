@@ -12,8 +12,9 @@ The release has two separate sessionpipe integrations:
   the person adds. By default the session is observed, never woken.
   [Explicit `wake_only`](#waking-an-observed-session-opt-in) is separate;
   observation alone never sends, re-prompts or stops it. A loop may also opt
-  in to [reading limits from a second, tier-1 file](#limits-from-a-tier-1-file-opt-in);
-  nothing but the usage windows and a turn's error class is decoded from it.
+  in to [reading limits from a second, tier-1 file](#limits-from-a-tier-1-file-opt-in).
+  Looptender uses event metadata and the turn end reason to match turns
+  and reads usage windows and the error class of a failed turn.
 - **OUT, reporting:** opt-in reports to a receiver the person runs, described
   from [Setup](#setup) on. The report format is not a supervision adapter. It
   cannot observe, wake, send to, stop or own an agent session, answer a hold, or
@@ -363,8 +364,7 @@ lines of the one configured session and, of those, only these:
   this loop until it is replaced: a higher tier carries words and paths. A line
   over 64 KiB or that is not JSON is skipped. This holds for every loop,
   including one that opted in to [limits](#limits-from-a-tier-1-file-opt-in):
-  tier-1 lines are read only from the separate limits file, and only two things
-  are decoded from them.
+  tier-1 lines are read only from the separate limits file.
 - **Only a regular file only you can write.** The path is checked before it is
   opened, following a link: a FIFO, device or directory is refused without
   being opened, so a check never waits on it, and on Unix the open does not
@@ -398,12 +398,11 @@ the loop is not paused and `resume` when a hold is set. Pause and resume change
 only whether looptender checks the session; nothing is ever sent. The panel list
 carries `observed`, `observedWakes` and `observedNote` on the loop's row, as the
 dock does. The web panel renders a plain "Observed, never woken" (or "Observed,
-woken only when idle") label on the row and loop page, shows `observedNote`
+wakes enabled") label on the row and loop page, shows `observedNote`
 beside the routes card, labels the controls "Pause checking…" and "Resume
 checking…" (with no Stop button), and states in hold advice and action previews
 that resuming continues checking without sending directly. The macOS menu and BB
-plugin similarly show "Observed, never woken" or "Observed, woken only when
-idle", omit Stop, and label pause/resume actions as checking controls.
+plugin similarly show "Observed, never woken" or "Observed, wakes enabled", omit Stop, and label pause/resume actions as checking controls.
 `looptender stop` is still accepted: it ends the checks and leaves the session
 alone. From v0.7.0 a stop, pause or hold also refuses the session's own
 `lanes spawn` ([lanes for an observed coordinator](native-lanes.md#lanes-for-an-observed-coordinator)).
@@ -770,8 +769,8 @@ changed file paths, error text, the words of permission requests and the start
 of what an ask asked, beside everything tier 0 has. That is the cost of this
 opt-in: those words are on disk in a file looptender opens.
 
-**What looptender decodes from it.** Of the configured session's lines, and
-nothing else:
+**What Looptender reads.** For the configured session, these fields supply
+the error class and usage windows.
 
 | Tier-1 field | Used for |
 | --- | --- |
@@ -1013,7 +1012,7 @@ version that passes is noted and is not thereby on record as inspected.
 The check runs no real agent: the payloads are fictional, no harness itself
 runs, and any wake goes only to a stand-in program the test makes. A live
 session of any harness but Claude Code, a child named by `parent_id`, a wake
-delivered to a real agent, and sessionpipe installed as a background service
+after a real limit reset, and sessionpipe installed as a background service
 remain unverified.
 
 <a id="opening-an-observed-session"></a>
@@ -1410,7 +1409,7 @@ BACK remains held, and this fictional evidence does not complete Sessionpipe acc
 | Acknowledgements | Only 202; accepted+duplicates exactly the sent event count, zero rejected, valid tier; duplicate acknowledgement accepted | Invalid/oversized/missing/rejected/mismatched responses remain unverified; no automatic resend or cursor advance. |
 | Restart / concurrency | Fresh CLI processes retain identity and sequences; private two-sequence reservation under nonwaiting delivery lock; separate nonwaiting report gate serializes sends/resume; rejected/corrupt state refuses send | Contention can lose a best-effort report. Default mode has no replay/outbox/indefinite retry or crash-before-POST recovery; pending mode adds only bounded explicit replay. Neither promises power-loss consistency. |
 | Evidence | Native macOS fictional Go receivers, race tests, optional built-core schema/data/privacy demo; [source-built GUI 0.8.12 fictional receiver/UI fixtures](#fictional-gui-receiverui-evidence-2026-11-27) with private inspected screenshots | Completion/stop declarations remain filtered from the board despite accepted receipts and direct-page visibility. [Current GUI issue drafts](sessionpipe-gui-issues.md) distinguish sender lifecycle correction from remaining reducer, board and control-copy gaps. No installed/live receiver, physical-phone/native-app/WebKit, notification repetition or full upstream conformance certification. |
-| IN | [Observed sessions](#observed-sessions): one session from a person-added tier-0 file sink, allowlisted types and words; [opt-in idle wakes](#waking-an-observed-session-opt-in) through `sessionpipe ask`; [the sessionpipe 0.22.1 program](#checked-against-the-real-program) run with fictional hook events of ten harnesses on Linux and Windows | No error classes or usage (tier 1 only); no stop, nudge, re-prompt or takeover; observing checked live once, no wake delivered live yet. |
+| IN | [Observed sessions](#observed-sessions): one session from a person-added tier-0 file sink, allowlisted types and words; [opt-in idle wakes](#waking-an-observed-session-opt-in) through `sessionpipe ask`; [the sessionpipe 0.22.1 program](#checked-against-the-real-program) run with fictional hook events of ten harnesses on Linux and Windows | Error classes and usage require the [limits file](#limits-from-a-tier-1-file-opt-in). No stop, nudge, re-prompt or takeover. [An open chat answered an idle wake](design/sessionpipe-parity.md#a-wake-answered-in-the-chat-itself). The reset wake was tested with fictional limits. |
 | BACK | None exposed; #233 remains held | Explicit authorization is still held. Current signed harness controls and GUI plugins do not grant looptender hold authority; recheck upstream before any future proposal. |
 
 ## Repeatable local demo and upstream documentation preparation
