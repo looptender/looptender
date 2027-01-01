@@ -12,7 +12,7 @@ From an existing Git project with at least one commit, run:
 looptender init
 ```
 
-Setup detects `codex`, `claude`, `bb`, Grok Build's `agent` and Antigravity's `agy` on `PATH`; the desktop `cursor` launcher is not a headless CLI. A BB target needs an existing thread ID; headless targets start a new session on their first wake and resume that session afterward. Setup does not attach to existing headless or IDE conversations.
+Setup detects `codex`, `claude`, `bb`, Grok Build's `agent` or `grok` and Antigravity's `agy` on `PATH`; the desktop `cursor` launcher is not a headless CLI. A BB target needs an existing thread ID; headless targets start a new session on their first wake and resume that session afterward. Setup does not attach to existing headless or IDE conversations.
 
 **On a terminal**, `init` asks four questions, and checks each answer as it is given, asking again when one cannot be used:
 
@@ -371,7 +371,18 @@ looptender-dev init --non-interactive --agent cursor \
   --task-file /private/example-task.md --with-goal --max-sends 10
 ```
 
-Setup resolves `agent` on `PATH` and saves that executable, the project directory and optional `--model`. It never runs the provider or checks/changes its login; run `looptender doctor` afterwards to check the CLI version and stored login. Existing Grok Build credentials and permissions are inherited, and Grok Build must already trust the project directory or the first turn fails before it starts. Setup writes the print transport. `--account-dir` and `--fallback` are rejected for Grok Build without writing a setup, the wizard skips those questions, and setup cannot add Grok Build as a fallback for another agent. The experimental [ACP transport](cursor.md#the-acp-transport) supports all three, written by hand. `--dry-run` and the private stdin/JSON path below work as for other targets.
+Setup resolves `agent` on `PATH` and saves that executable, the project directory and optional `--model`. It never runs the provider or checks/changes its login; run `looptender doctor` afterwards to check the CLI version and stored login. Existing Grok Build credentials and permissions are inherited, and Grok Build must already trust the project directory or the first turn fails before it starts. Setup cannot add Grok Build as a fallback for another agent; write that candidate [by hand](fallbacks.md#candidates). `--dry-run` and the private stdin/JSON path below work as for other targets.
+
+Grok Build can run its turns in two ways (unreleased). Setup asks which when both commands are on `PATH`; in a script, pass `--grok-transport`.
+
+| | `print` | `acp` |
+| --- | --- | --- |
+| Command on `PATH` | `agent` | `grok` |
+| Chosen without asking | when `agent` is found | when only `grok` is found |
+| A rate limit Grok Build reports | an ordinary error | recognised, with no reset time |
+| A permission request | never reaches a person | holds the loop for a person |
+| `--fallback` and `--account-dir` (a `GROK_HOME` folder you signed in to) | refused, nothing is written | accepted |
+| Tried with a real login | once, with an older Cursor CLI | once, with `grok` 1.0.116 on macOS: [what was tried](cursor.md#grok-live-check-1-0-116). Still experimental; no real limit has been seen |
 
 This starts a separate CLI conversation on the first wake. Existing IDE chats, interactive permission bridging, quota/reset detection and automatic fallback recovery are unavailable in print mode. Text/JSON previews and doctor disclose these limits; reading a version string does not establish a supported version range. Review [Grok Build evidence and remaining live checks](cursor.md) before starting. Creation stays disabled, including with an optional goal.
 

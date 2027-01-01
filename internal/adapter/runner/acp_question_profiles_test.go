@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"path/filepath"
@@ -82,7 +83,7 @@ func TestGenericAndGrokACPExchangesSaveTheHoldBeforeAnsweringAQuestion(t *testin
 		},
 		"grok": func(w *acpExchangeWriter, checkpoint func(context.Context, AntigravityACPCheckpoint) error) (bool, bool, error) {
 			stream := strings.Join([]string{grokInit, grokSetup, grokOpened(grokSession, "grok-example"), acpQuestion(`1`, grokSession, "form"), acpResult("cancelled")}, "\n") + "\n"
-			out, err := ExchangeGrokACP(context.Background(), strings.NewReader(stream), w, "", t.TempDir(), "fictional task", GrokACPSettings{Latch: func() error { return nil }}, checkpoint)
+			out, err := ExchangeGrokACP(context.Background(), strings.NewReader(stream), w, "", t.TempDir(), "fictional task", GrokACPSettings{}, checkpoint)
 			return out.NeedsUser, out.TurnReturned || out.Failed, err
 		},
 	} {
@@ -149,5 +150,55 @@ func TestGenericACPRunnerHoldsOnATypedQuestion(t *testing.T) {
 	}
 	if obs, err := restarted.Observe(context.Background()); err != nil || obs.DeferredInteraction {
 		t.Fatalf("after adopt: %+v %v", obs, err)
+	}
+}
+
+func grokQuestion(method, id, session string) string {
+	return fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"method":%q,"params":{"sessionId":%q,"toolCallId":"call-example","questions":[{"question":"fictional private question","options":[{"label":"Red"},{"label":"Blue"}],"multiSelect":false}],"mode":"default"}}`, id, method, session)
+}
+
+func TestGrokACPHoldsOnItsOwnQuestionAndPlanApproval(t *testing.T) {
+	for _, method := range []string{"_x.ai/ask_user_question", "_x.ai/exit_plan_mode"} {
+		t.Run(method, func(t *testing.T) {
+			saved := false
+			w := &acpExchangeWriter{}
+			stream := strings.Join([]string{grokInit, grokSetup, grokOpened(grokSession, "grok-example"), grokQuestion(method, `0`, grokSession), acpResult("cancelled")}, "\n") + "\n"
+			checkpoint := func(_ context.Context, c AntigravityACPCheckpoint) error {
+				if c.NeedsUser {
+					if strings.Contains(string(bytes.Join(w.frames, nil)), "session/cancel") {
+						t.Error("the question was answered before the hold was saved")
+					}
+					saved = true
+				}
+				return nil
+			}
+			out, err := ExchangeGrokACP(context.Background(), strings.NewReader(stream), w, "", t.TempDir(), "fictional task", GrokACPSettings{}, checkpoint)
+			if err != nil || !saved || !out.NeedsUser || out.TurnReturned || out.Failed {
+				t.Fatalf("out = %+v, saved = %v, err = %v", out, saved, err)
+			}
+			sent := string(bytes.Join(w.frames, nil))
+			if strings.Index(sent, `"session/cancel"`) < 0 || strings.Index(sent, `"session/cancel"`) > strings.Index(sent, `{"id":0,"jsonrpc":"2.0","result":{"outcome":"cancelled"}}`) || strings.Contains(sent, "fictional private question") {
+				t.Fatalf("sent = %s", sent)
+			}
+		})
+	}
+}
+
+func TestGrokACPFailsClosedOnAMalformedQuestion(t *testing.T) {
+	opened := grokOpened(grokSession, "grok-example")
+	good := grokQuestion("_x.ai/ask_user_question", `1`, grokSession)
+	for name, frames := range map[string][]string{
+		"another session":    {grokInit, opened, grokQuestion("_x.ai/ask_user_question", `1`, "other-session")},
+		"null request id":    {grokInit, opened, grokQuestion("_x.ai/ask_user_question", `null`, grokSession)},
+		"no tool call":       {grokInit, opened, strings.Replace(good, `"toolCallId":"call-example",`, "", 1)},
+		"before a prompt":    {grokInit, good, opened},
+		"an unknown request": {grokInit, opened, grokQuestion("_x.ai/other_question", `1`, grokSession)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err, sent := grokExchange(t, "", GrokACPSettings{}, frames...)
+			if err == nil || !out.Failed || out.NeedsUser || strings.Contains(sent, "session/cancel") {
+				t.Fatalf("out = %+v, err = %v, sent = %s", out, err, sent)
+			}
+		})
 	}
 }
