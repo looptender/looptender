@@ -73,6 +73,7 @@ type panelChanges struct {
 	scheduleRoutes  schedule.RouteLookup
 	scheduleAdding  sync.Mutex
 	scheduleSave    func(schedule.Store, schedule.Schedule) error
+	limitModels     limitsModelLists
 }
 
 type panelForm struct {
@@ -106,6 +107,7 @@ type panelForm struct {
 	studioScheduleAdd              *panelStudioScheduleAddReview
 	studioRoutes                   *panelStudioRouteReview
 	studioMemoryImport             *panelStudioMemoryImportReview
+	studioLimits                   *limitsReview
 }
 
 func newPanelChanges(ctx context.Context, registryDir string, reader *dockReader, since time.Time, now func() time.Time) (*panelChanges, error) {
@@ -220,6 +222,8 @@ type panelPreview struct {
 	Refused   string       `json:"refused"`
 	Stop      *stopChoices `json:"stop,omitempty"`
 
+	configChanged bool
+
 	LoopsAtLimit []studioReviewAtLimit `json:"loopsAtLimit,omitempty"`
 }
 
@@ -291,9 +295,9 @@ func (c *panelChanges) nonPersonSessionReason(session string) string {
 
 func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, session string) {
 	if c.controlsOnly {
-		for _, p := range []string{panelRoutesPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioLoopMovePrefix, studioLoopOpenPrefix, studioLoopArchivePrefix, studioSchedulesPrefix, studioSettingsPrefix, studioApprovalsPrefix, studioRoutesPrefix, studioMemoryImportsPrefix} {
+		for _, p := range []string{panelRoutesPrefix, studioAccountsPrefix, studioLoopRoutesPrefix, studioLoopMovePrefix, studioLoopOpenPrefix, studioLoopArchivePrefix, studioSchedulesPrefix, studioSettingsPrefix, studioApprovalsPrefix, studioRoutesPrefix, studioMemoryImportsPrefix, studioLimitsPrefix} {
 			if strings.HasPrefix(rest, p) {
-				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioLoopMovePrefix) || strings.HasPrefix(rest, studioLoopOpenPrefix) || strings.HasPrefix(rest, studioLoopArchivePrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioSettingsPrefix) || strings.HasPrefix(rest, studioApprovalsPrefix) || strings.HasPrefix(rest, studioRoutesPrefix) || strings.HasPrefix(rest, studioMemoryImportsPrefix) {
+				if strings.HasPrefix(rest, studioAccountsPrefix) || strings.HasPrefix(rest, studioLoopRoutesPrefix) || strings.HasPrefix(rest, studioLoopMovePrefix) || strings.HasPrefix(rest, studioLoopOpenPrefix) || strings.HasPrefix(rest, studioLoopArchivePrefix) || strings.HasPrefix(rest, studioSchedulesPrefix) || strings.HasPrefix(rest, studioSettingsPrefix) || strings.HasPrefix(rest, studioApprovalsPrefix) || strings.HasPrefix(rest, studioRoutesPrefix) || strings.HasPrefix(rest, studioMemoryImportsPrefix) || strings.HasPrefix(rest, studioLimitsPrefix) {
 					if !c.isPersonStudioSession(session) {
 						reason := c.nonPersonSessionReason(session)
 						if reason == "" {
@@ -368,6 +372,10 @@ func (c *panelChanges) serve(w http.ResponseWriter, r *http.Request, rest, sessi
 	}
 	if strings.HasPrefix(rest, studioRoutesPrefix) {
 		c.serveStudioRoutes(w, r, rest, session)
+		return
+	}
+	if strings.HasPrefix(rest, studioLimitsPrefix) {
+		c.serveStudioLimits(w, r, rest, session)
 		return
 	}
 	if isStudioNamesChangePath(rest) {
@@ -595,9 +603,11 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 	p.Key, p.ExpiresAt = key, expires
 	reach, stopNow := supervise.StopReachUnknown, false
 	if action == "stop" {
-		if cfg, ok := clientConfig(entry); ok {
-			reach = supervise.CurrentStopReach(cfg)
-			stopNow = studioStopsNow(cfg, reach)
+		if cfg, ok := clientHoldConfig(entry); ok {
+			if _, p.configChanged = configChanged(cfg); !p.configChanged {
+				reach = supervise.CurrentStopReach(cfg)
+				stopNow = studioStopsNow(cfg, reach)
+			}
 			p.Stop, p.Lines = stopChoicesFor(ctx, cfg, p.Lines)
 		}
 	}
@@ -974,6 +984,12 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 			text += " Its history could not record this change."
 		}
 		return panelResult{Outcome: outcome, Text: text}
+	case r.ControlSave == "confirmed" && action == "stop" && r.LeftBecause == configChangedReason:
+		text := stopChangedLine + " " + stopChangedEndIt
+		if r.Lanes != nil {
+			text += " " + stopChangedLanes
+		}
+		return panelResult{Outcome: "partial", Text: text + " " + stopChangedMove}
 	case r.ControlSave == "confirmed" && action == "stop" && r.LeftBecause != "":
 		text := "Stop requested: " + map[string]string{
 			"check_running":   "a check of this loop was running, so that check or the next one carries it out.",

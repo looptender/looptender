@@ -27,6 +27,7 @@ func (r *studioSwitchingRig) replaceFront(t *testing.T, start func(port string))
 	t.Helper()
 	r.fake.mu.Lock()
 	r.fake.loaded[r.fake.front].stop()
+	r.fake.release()
 	r.fake.mu.Unlock()
 	start(strconv.Itoa(routerDefaultPort(r.fake.host.uid)))
 }
@@ -144,7 +145,7 @@ func TestRouterServiceStatusSaysWhoAnswersOnThePort(t *testing.T) {
 	}
 	want("own", "installed and loaded.")
 	r.replaceFront(t, func(string) {})
-	want("not_answering", "not answering on port")
+	want("not_answering", "launchd does not hold port")
 	r.serveFront(t, "hello")(strconv.Itoa(routerDefaultPort(r.fake.host.uid)))
 	want("other_program", "held by another program")
 }
@@ -182,8 +183,10 @@ func TestTheFoldersOwnCertificateIdentifiesItsFront(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, d := range []string{dir, other} {
-		if err := os.WriteFile(filepath.Join(d, routerFrontCertName), pem, 0o600); err != nil {
-			t.Fatal(err)
+		for _, name := range []string{routerFrontCertName, routerFrontKeyName} {
+			if err := os.WriteFile(filepath.Join(d, name), pem, 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -228,7 +231,7 @@ func TestASystemdRepairRestartsWhatIsRunning(t *testing.T) {
 		return run(ctx, args...)
 	}
 	routerServiceApplyFix(t.Context(), h, routerServiceFix{need: routerFixRepair, record: rec})
-	if len(calls) < 2 || calls[0] != "disable --now "+rec.FrontLabel || calls[1] != "disable --now "+rec.CoreLabel {
+	if len(calls) < 3 || calls[0] != "disable --now "+rec.socketLabel() || calls[1] != "disable --now "+rec.FrontLabel || calls[2] != "disable --now "+rec.CoreLabel {
 		t.Fatalf("a repair left the running units as they were: %v", calls)
 	}
 }

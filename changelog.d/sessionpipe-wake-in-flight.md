@@ -1,0 +1,1 @@
+- The Sessionpipe real-program check covers a second wake sent while the first is still being answered: Looptender does not start it, and the stand-in agent gets one turn. Sessionpipe 0.22.1 itself would queue the second behind the first. See [a second wake while the first is answered](docs/testing.md#a-second-wake-while-the-first-is-answered).

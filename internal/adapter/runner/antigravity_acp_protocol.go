@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +22,11 @@ const (
 	antigravityACPConfigLimit      = 64
 	antigravityACPQuotaUpdateLimit = 256
 	acpIgnoredNotificationLimit    = 256
+	acpCustomRequestLimit          = 16
+	acpMethodNotFoundCode          = -32601
 	acpUnknownUpdateLimit          = 16384
+	acpUnknownKindNameLimit        = 16
+	acpUnknownKindNameBytes        = 32
 	acpSessionNotFoundCode         = -32002
 )
 
@@ -46,25 +51,29 @@ type AntigravityACPOutcome struct {
 	SessionNotFound            bool
 	NoSessionCapability        bool
 	UnsupportedProtocolVersion bool
+	UnknownKinds               []string
+	UnnamedKinds               bool
 }
 
 type AntigravityACPGate struct {
-	phase        string
-	saved        string
-	out          AntigravityACPOutcome
-	readyUpdates int
-	cancelFrames int
-	permissions  map[string]bool
-	pending      [][2]string
-	model        string
-	wantModel    string
-	quota        bool
-	quotaUpdates int
-	ignored      int
-	generic      bool
-	loadOnly     bool
-	genericWants []acpGenericWant
-	unknown      int
+	phase              string
+	saved              string
+	out                AntigravityACPOutcome
+	readyUpdates       int
+	cancelFrames       int
+	permissions        map[string]bool
+	pending            [][2]string
+	model              string
+	wantModel          string
+	quota              bool
+	quotaUpdates       int
+	ignored            int
+	customRequests     int
+	customReplyPending bool
+	generic            bool
+	loadOnly           bool
+	genericWants       []acpGenericWant
+	unknown            int
 }
 
 func NewGenericACPGate(saved string) (*AntigravityACPGate, error) {
@@ -325,6 +334,9 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		if !hasID && !acpHandledMethod(name) {
 			return nil, g.ignoreNotification(fields["params"])
 		}
+		if hasID && strings.HasPrefix(name, "_") {
+			return g.refuseCustomRequest(id)
+		}
 		if !params {
 			return nil, g.fail()
 		}
@@ -477,6 +489,30 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 	return nil, nil
 }
 
+func acpNameableKind(kind string) bool {
+	if kind == "" || len(kind) > acpUnknownKindNameBytes {
+		return false
+	}
+	for i := 0; i < len(kind); i++ {
+		c := kind[i]
+		if !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != '_' && c != '-' && c != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+func (g *AntigravityACPGate) noteUnknownKind(kind string) {
+	if slices.Contains(g.out.UnknownKinds, kind) {
+		return
+	}
+	if !acpNameableKind(kind) || len(g.out.UnknownKinds) >= acpUnknownKindNameLimit {
+		g.out.UnnamedKinds = true
+		return
+	}
+	g.out.UnknownKinds = append(g.out.UnknownKinds, kind)
+}
+
 func (g *AntigravityACPGate) replaying() bool {
 	return g.loadOnly && g.phase == "opening" && g.saved != ""
 }
@@ -502,6 +538,25 @@ func (g *AntigravityACPGate) countDuringSetup(count *int, limit int) error {
 	}
 	*count++
 	return nil
+}
+
+func (g *AntigravityACPGate) refuseCustomRequest(id json.RawMessage) ([][]byte, error) {
+	if _, valid := acpRequestID(id); !valid || g.customRequests >= acpCustomRequestLimit {
+		return nil, g.fail()
+	}
+	reply, err := acpEncode(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": acpMethodNotFoundCode, "message": "Method not found"}})
+	if err != nil {
+		return nil, g.fail()
+	}
+	g.customRequests++
+	g.customReplyPending = true
+	return [][]byte{reply}, nil
+}
+
+func (g *AntigravityACPGate) takeCustomReply() bool {
+	pending := g.customReplyPending
+	g.customReplyPending = false
+	return pending
 }
 
 func (g *AntigravityACPGate) ignoreNotification(params json.RawMessage) error {
@@ -565,6 +620,7 @@ func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id
 				return nil, g.fail()
 			}
 			g.unknown++
+			g.noteUnknownKind(kind)
 			return nil, nil
 		}
 	case "session/request_permission":

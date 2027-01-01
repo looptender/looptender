@@ -1328,7 +1328,8 @@ release recorded never takes an older account. Clearing the restriction removes
 its entry. `several` marks that another account, or a route that states none,
 was refused while the restriction stood. A person may replace the restriction
 with a hold on the one refused account, with
-[`looptender accounts narrow-restriction`](operations.md#holding-only-the-refused-account);
+[`looptender accounts narrow-restriction`](operations.md#holding-only-the-refused-account)
+or in Studio;
 the hold is saved before the restriction is removed.
 
 The same file keeps holds on single accounts, for refusals about
@@ -1336,10 +1337,10 @@ The same file keeps holds on single accounts, for refusals about
 the account's catalog ID, its provider, when the refusal was first seen, the
 loop name, the same sanitized evidence fields, and whether a signal or a person
 set the hold. It holds no name, prompt, message text, secret or path. An
-unreadable file holds every loop. Only a person from an ordinary terminal
-outside BB and supervised sessions may clear a hold, with
-`looptender accounts clear-hold --account <id>`; `looptender status` prints the
-ID.
+unreadable file holds every loop. Only a person may clear a hold: with
+**Clear…** on Studio's Accounts page, or from an ordinary terminal outside BB
+and supervised sessions with `looptender accounts clear-hold --account <id>`;
+`looptender status` prints the ID.
 
 Optional --directory selects another private location outside a Git checkout.
 Reads create nothing. Writers serialize with a nonwaiting lock and flush an
@@ -1498,7 +1499,8 @@ selected directory cannot be detected as an identity change by this mechanism.
 initiated native control exchange. It runs only Anthropic's own signed Claude
 Code, on macOS. The selected program is first resolved through the Claude Code
 launcher where one applies (see [following the Claude Code launcher](#following-the-claude-code-launcher)).
-The resolved file is opened nonblocking without following a final symlink,
+Looptender supports both the Claude Code app bundle and older single-file builds.
+For a single-file build, the resolved file is opened nonblocking without following a final symlink,
 checked to be a regular file, hashed (SHA-256) through that open handle, and copied
 through it into a private directory named by that hash (mode 0700, the copy 0500),
 inside a per-user directory that must be a real directory owned by the user with mode
@@ -1574,12 +1576,13 @@ Claude's experimental reply conceals whether quota came from a provider request,
 a cache or seeded evidence, and strips provider observation time and some error
 provenance. Successful output therefore has source `claude:get_usage`,
 `retrievedAt` and freshness `provider_unknown`, **never `observedAt` or fresh**.
-A new retrieval does not establish new provider evidence. Five-hour, seven-day,
-seven-day OAuth-app, seven-day Opus and seven-day Sonnet scopes retain their own
-explicit percentages and reset times. Missing values are not zero; unsupported
-scopes/extra-usage units make a recognized reading partial. Session tokens,
-costs, subscription/identity data, behavior output and raw display names are
-discarded. Existing dated Claude route observations remain separate.
+A new retrieval does not establish new provider evidence. Looptender shows the five-hour and weekly windows when reported, including
+the OAuth apps week and each model’s own week. A missing window has no reading.
+A full OAuth apps week may block the login. A model’s own week applies only to
+that model when deciding whether to move before a limit. An unreadable limit or
+conflicting readings for one window make the reading incomplete. Unrelated fields
+do not. Looptender keeps the model name, percentage and reset time for a model
+window and discards spending, breakdowns and subscription details. Existing dated Claude route observations remain separate.
 No live authenticated read is established by the offline fixture evidence.
 
 Claude evidence uses a separate private `claude-subscription-quota.json`, schema

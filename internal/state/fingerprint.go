@@ -36,6 +36,7 @@ type UnreadTree struct {
 	Repositories int    `json:"repositories"`
 	Worktree     int    `json:"worktree"`
 	Code         string `json:"code"`
+	Pipe         string `json:"pipe,omitempty"`
 }
 
 func (u UnreadTree) Problem() *GitProgressError {
@@ -212,7 +213,9 @@ func ReadProgress(ctx context.Context, repositories []string, plan ReadPlan) (Pr
 		case r.missing:
 			missing++
 		case r.code != "":
-			unread = append(unread, tree.unread(r.code))
+			u := tree.unread(r.code)
+			u.Pipe = r.pipe
+			unread = append(unread, u)
 			if r.code == GitReadingUnfinished && next == "" {
 				next = tree.key
 			}
@@ -298,6 +301,7 @@ type treeResult struct {
 	digest  string
 	code    string
 	missing bool
+	pipe    string
 }
 
 func digestTrees(ctx context.Context, trees []listedTree) []treeResult {
@@ -350,9 +354,14 @@ func readTree(ctx context.Context, tree listedTree) treeResult {
 	if missing || code != "" {
 		return treeResult{code: code, missing: missing}
 	}
-	digest, err := readTreeDigest(tctx, tree.path)
+	sctx, stop := untilPatternPipe(tctx, tree.path, ".gitattributes")
+	defer stop()
+	digest, err := readTreeDigest(sctx, tree.path)
 	if err == nil {
 		return treeResult{digest: digest}
+	}
+	if pipe := patternPipeIn(sctx); pipe != nil {
+		return treeResult{code: GitAttributesPipe, pipe: pipe.Name}
 	}
 	if code, ok := stopped(err); ok {
 		return treeResult{code: code}

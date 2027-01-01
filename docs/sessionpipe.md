@@ -326,7 +326,8 @@ that resuming continues checking without sending directly. The macOS menu and BB
 plugin similarly show "Observed, never woken" or "Observed, woken only when
 idle", omit Stop, and label pause/resume actions as checking controls.
 `looptender stop` is still accepted: it ends the checks and leaves the session
-alone.
+alone. From v0.7.0 a stop, pause or hold also refuses the session's own
+`lanes spawn` ([lanes for an observed coordinator](native-lanes.md#lanes-for-an-observed-coordinator)).
 
 <a id="waking-an-observed-session-opt-in"></a>
 
@@ -385,7 +386,8 @@ loop:
 - **What counts as sent.** Send waits 3 s.
   - **Refused within that time:** the refusal's code is kept, from a fixed set
     (`ask_off`, `folder`, `harness`, `loop`, `busy`, …; anything else counts as
-    `other`, and `no_daemon` means the service was not answering). The wake
+    `other`, and `no_daemon` means the service was not answering). Sessionpipe
+    0.22.1 refuses a wake to a session that is in use with `harness`. The wake
     counts as not sent, and none of sessionpipe's words are kept.
   - **Still running then:** the wake is a delivery under way.
   - **Failed without a refusal code:** whether it reached the session is
@@ -573,7 +575,7 @@ path was actually run against are 0.18.2 (the [first live run](testing.md#sessio
 and 0.22.1. `adapter check --json` lists them as `inspected`; a version from
 0.18.0 that is not listed was not run.
 
-For 0.22.1, [five tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
+For 0.22.1, [eight tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
 run the sessionpipe program itself in a scratch home, on Linux and Windows in
 CI and on request anywhere:
 
@@ -594,7 +596,16 @@ CI and on request anywhere:
   service, asking on with the service running, the pool on with no account,
   and the pool on with the service stopped;
 - a wake it refuses because no background service runs is recorded as
-  `no_daemon`.
+  `no_daemon`;
+- a wake is [delivered through its control service](testing.md#a-wake-delivered-to-a-stand-in-agent)
+  to a fictional Codex session whose agent is a stand-in program, and the same
+  session written to a moment before is refused with `harness`. No provider
+  program runs;
+- a second wake is [not started](testing.md#a-second-wake-while-the-first-is-answered)
+  while that stand-in is still answering the first. Sessionpipe itself would
+  queue it;
+- one `tick` of a waking loop [reaches the stand-in](testing.md#a-check-that-wakes-a-session-end-to-end)
+  with the loop's task, and `status` shows the `wake:` line until it answers.
 
 Between 0.18.6 and 0.22.1 the tier-0 event types, turn-end reasons, attention
 kinds and sequence rule did not change (release notes and
@@ -609,9 +620,15 @@ the refused wake and doctor's reading), and a loop observing one fictional
 session as a systemd user service, were also run once inside a Linux arm64
 [smolvm machine](smolvm-inside.md#sessionpipe).
 
-The check starts no agent and delivers no wake: the payloads are fictional and
-no harness itself runs. A live session of any harness but Claude Code, a child
-named by `parent_id`, a delivered wake, and sessionpipe's background service
+The [nightly canary](testing.md#the-published-sessionpipe-in-the-nightly-canary)
+runs the same file and wake tests against the newest published sessionpipe, so
+a release that breaks the observed path is reported the next morning. A newer
+version that passes is noted and is not thereby on record as inspected.
+
+The check runs no real agent: the payloads are fictional, no harness itself
+runs, and any wake goes only to a stand-in program the test makes. A live
+session of any harness but Claude Code, a child named by `parent_id`, a wake
+delivered to a real agent, and sessionpipe installed as a background service
 remain unverified.
 
 <a id="opening-an-observed-session"></a>
@@ -667,6 +684,13 @@ read either: a link taken from a file another program writes is not launched.
   lacks related control capabilities.
 - **Child identities and states, context window and per-turn usage.** Children
   are only counted, and only with [`children: observed`](#observed-children).
+- **Lanes through Sessionpipe.** From v0.7.0 an observed Claude Code session
+  can have [Looptender lanes](native-lanes.md#lanes-for-an-observed-coordinator)
+  on lane routes a person configures for the loop. Looptender starts and
+  reads those lanes itself: none is started through `sessionpipe ask` or a
+  trigger, a finished lane sends the observed session nothing, and the
+  session reads the result with `looptender lanes wait`. Lanes for an
+  observed Codex or other session are not built.
 - **Fallbacks, routes, switch-back and timing**, which configuration refuses.
 - **Live acceptance.** Observing was run once against one real headless Claude
   Code session in an isolated lab ([evidence](testing.md#sessionpipe-observed-sessions-first-live-run-2026-11-24)):

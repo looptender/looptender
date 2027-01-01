@@ -36,6 +36,7 @@ var adoptSchemaFingerprints = map[int]string{
 	11: "6e50a7d2014b9f95985ba199c701114f03b8402e9ae22e8d870dbea16a6f8ca8",
 	12: "29785242af3e4a63b4e8eb16675e45123a3b3ab35b2b534d4bb85a0b2a9c25d0",
 	13: "8226c56af9ab8819da8c394e53a11d01f73561b386e9900309a8f4f63d7cb4d3",
+	14: "63ed50bfd6439d2cdc890511ffa58edab11cc0617b70e8cb764d1b8fc8b27ccb",
 }
 
 func schemaFingerprint(roots ...reflect.Type) (string, []string) {

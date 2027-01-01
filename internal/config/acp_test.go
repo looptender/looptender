@@ -288,3 +288,35 @@ candidates:
 		})
 	}
 }
+
+func TestModelPolicyReadsAnACPRoutesModelAndEffort(t *testing.T) {
+	loop := func(settings string) string {
+		return "version: 1\nloop:\n  name: example-acp-loop\n  state_dir: state\n  prompt: Continue.\n  adapter: acp\n  provider: example-provider\n  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n" + settings + "  model_policy:\n    label: example-policy-2030-01\n    loop:\n      - {provider: example-provider, model: example-model-large, effort: [high]}\n"
+	}
+	for name, tc := range map[string]struct {
+		settings      string
+		model, effort string
+		want          PolicyVerdict
+	}{
+		"inside":         {"    model: example-model-large\n    effort: high\n", "example-model-large", "high", PolicyInside},
+		"another model":  {"    model: example-model-small\n    effort: high\n", "example-model-small", "high", PolicyOutside},
+		"another effort": {"    model: example-model-large\n    effort: low\n", "example-model-large", "low", PolicyOutside},
+		"no effort":      {"    model: example-model-large\n", "example-model-large", "", PolicyNotStated},
+		"neither":        {"", "", "", PolicyNotStated},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := Parse([]byte(loop(tc.settings)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			agent := cfg.Loop.Agent
+			if agent.Model() != tc.model || agent.Effort() != tc.effort {
+				t.Fatalf("model %q effort %q", agent.Model(), agent.Effort())
+			}
+			routes := cfg.ModelPolicyRoutes()
+			if len(routes) != 1 || routes[0].ID != "primary" || routes[0].Verdict != tc.want {
+				t.Fatalf("routes = %+v, want %s", routes, tc.want)
+			}
+		})
+	}
+}
