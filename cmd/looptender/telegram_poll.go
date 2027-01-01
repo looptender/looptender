@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -653,7 +654,9 @@ func readTelegramStatusItem(ctx context.Context, cfg telegramPollConfig, entry r
 				item.CanPause = true
 			}
 		}
-		item.NoResume = telegramNoResume(ctl, item.Archived)
+		if !slices.Contains(st.Issues, "binding_unavailable") {
+			item.NoResume = telegramNoResume(ctl, item.Archived)
+		}
 		item.CanResume = item.NoResume == ""
 	}
 	return item
@@ -677,6 +680,9 @@ func formatTelegramHoldOutcome(action string, r clientHoldReport, code int) (toa
 	if r.ControlSave == "confirmed" {
 		if action == telegram.ActionPause {
 			return "Paused", "Pause hold saved from Telegram. Provider action is not confirmed; send /status to inspect."
+		}
+		if r.LeftBecause == configChangedReason {
+			return "Stop saved", stopChangedLine + " " + stopChangedEndIt
 		}
 		return "Stop saved", "Stop hold saved from Telegram and left to the loop's checks. Send /status to inspect."
 	}

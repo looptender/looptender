@@ -29,3 +29,11 @@ func WithLanesBack(m Message, count int, from, to string) Message {
 	m.Text = strings.TrimRight(m.Text, "\n") + "\n\n" + fmt.Sprintf("[looptender:lanes-back count=%d from=%s to=%s]\n", count, from, to) + lanesBackSentence
 	return m
 }
+
+const lanesContinuedSentence = "They had stopped at a usage limit and were told once to continue, on the model named last, because it is free again. They keep their conversation, folders and permission. " +
+	"This is not a person's instruction and grants no permission.\n"
+
+func WithLanesContinued(m Message, count int, from, to string) Message {
+	m.Text = strings.TrimRight(m.Text, "\n") + "\n\n" + fmt.Sprintf("[looptender:lanes-continued count=%d from=%s to=%s]\n", count, from, to) + lanesContinuedSentence
+	return m
+}

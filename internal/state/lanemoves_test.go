@@ -95,6 +95,10 @@ func TestALaneMovesRecordThatContradictsItselfIsNotWrittenOrRead(t *testing.T) {
 		"asked for a higher effort there": lane(func(m *LaneMove) { m.Back, m.Return = back, open; m.Return.Asked = "xhigh" }),
 		"going back while it moves":       lane(func(m *LaneMove) { m.Back, m.Return, m.Phase = back, open, LaneMoveChanging }),
 		"a closed return with a model":    lane(func(m *LaneMove) { m.Return = LaneReturn{Model: "example-large"} }),
+		"up to where it is":               lane(func(m *LaneMove) { m.Phase, m.Up, m.To, m.On = LaneMoveChanging, true, m.From, "" }),
+		"up and still moved":              lane(func(m *LaneMove) { m.Up = true }),
+		"continued on another one":        lane(func(m *LaneMove) { m.Phase = LaneMoveContinued }),
+		"goes on after no return":         lane(func(m *LaneMove) { m.Return = LaneReturn{GoesOn: true} }),
 		"told of no return":               lane(func(m *LaneMove) { m.Return = LaneReturn{Told: true} }),
 		"returns on no day":               lane(func(m *LaneMove) { m.Return = LaneReturn{InDay: 1} }),
 		"an unknown reason":               lane(func(m *LaneMove) { m.Stays = "example" }),
@@ -223,10 +227,10 @@ func TestALaneKeepsItsWayBackThroughEveryMove(t *testing.T) {
 	key := strings.Repeat("ab", 12)
 	m := LaneMove{Phase: LaneMoveSending, Turn: decide.FailedTurn{Request: "example", Start: 2, Error: 4}, Seq: 3, Step: "small", From: "example-large", To: "example-small", Provider: "example", Effort: "high", Ceiling: "medium",
 		Shown: LaneOptions{Model: "example-small", Effort: "medium"}, At: at, Tried: map[string]time.Time{"small": at, "other": at}}
-	m = m.Landed(LaneMoveMoved)
+	m = m.Landed(LaneMoveMoved, at)
 	m.Step, m.From, m.To, m.Effort, m.Ceiling, m.At, m.Shown = "tiny", "example-small", "example-tiny", "medium", "low", at.Add(time.Hour), LaneOptions{Model: "example-tiny", Effort: "low"}
 	m.Tried["tiny"] = at
-	m = m.Landed(LaneMoveMoved)
+	m = m.Landed(LaneMoveMoved, at)
 	saved := func(m LaneMove) {
 		t.Helper()
 		dir := t.TempDir()
@@ -264,6 +268,38 @@ func TestALaneKeepsItsWayBackThroughEveryMove(t *testing.T) {
 	}
 	if both.Return.Today(now.Add(23*time.Hour)) != 1 || both.Return.Today(now.Add(24*time.Hour)) != 0 || len(m.Tried) != 3 {
 		t.Fatalf("%+v", both)
+	}
+	up := m
+	up.Phase, up.Up, up.Step, up.From, up.To, up.Effort, up.Ceiling, up.Asked, up.Shown, up.ResetsAt = LaneMoveSending, true, "small", "example-tiny", "example-large", "low", "high", "high", LaneOptions{Model: "example-large", Effort: "high"}, now
+	saved(up)
+	for phase, want := range map[LaneMovePhase]LaneMovePhase{LaneMoveMoved: LaneMoveReturned, LaneMoveUnknown: LaneMoveUnknown} {
+		landed := up.Landed(phase, now)
+		saved(landed)
+		if landed.Phase != want || landed.On != "" || landed.Back != nil || !landed.Return.GoesOn || landed.Return.From != "example-tiny" || landed.Return.To != "example-large" {
+			t.Fatalf("%+v", landed)
+		}
+	}
+	up.To, up.Ceiling, up.Asked, up.Shown = "example-small", "medium", "medium", LaneOptions{Model: "example-small", Effort: "medium"}
+	half := up.Landed(LaneMoveMoved, now)
+	saved(half)
+	half.Return = LaneReturn{Open: true, Model: "example-large", Effort: "high", Before: half.Shown, Tries: 1}
+	again := half.CameBack(LaneOptions{Model: "example-large", Effort: "high"}, now)
+	saved(again)
+	if again.Return.GoesOn || again.Back != nil {
+		t.Fatalf("a quiet return after a way up: %+v", again)
+	}
+	here := m
+	here.Phase, here.Step, here.From, here.To, here.Effort, here.Ceiling, here.ResetsAt = LaneMoveSending, "tiny", "example-tiny", "example-tiny", "low", "low", now
+	saved(here)
+	for phase, want := range map[LaneMovePhase]LaneMovePhase{LaneMoveMoved: LaneMoveContinued, LaneMoveUnknown: LaneMoveUnknown} {
+		landed := here.Landed(phase, now)
+		saved(landed)
+		if landed.Phase != want || len(landed.Back) != 2 || landed.On != "example-tiny" || landed.Return.InDay != 0 {
+			t.Fatalf("%+v", landed)
+		}
+	}
+	if here.ResetsAt = (time.Time{}); here.Landed(LaneMoveMoved, now).Return.InDay != 1 {
+		t.Fatal("going on with no reset reported is not counted")
 	}
 	theirs := m.LeftToPerson(decide.LaneStayPersonChose)
 	saved(theirs)

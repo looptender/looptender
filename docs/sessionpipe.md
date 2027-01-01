@@ -326,7 +326,8 @@ that resuming continues checking without sending directly. The macOS menu and BB
 plugin similarly show "Observed, never woken" or "Observed, woken only when
 idle", omit Stop, and label pause/resume actions as checking controls.
 `looptender stop` is still accepted: it ends the checks and leaves the session
-alone.
+alone. From v0.7.0 a stop, pause or hold also refuses the session's own
+`lanes spawn` ([lanes for an observed coordinator](native-lanes.md#lanes-for-an-observed-coordinator)).
 
 <a id="waking-an-observed-session-opt-in"></a>
 
@@ -574,7 +575,7 @@ path was actually run against are 0.18.2 (the [first live run](testing.md#sessio
 and 0.22.1. `adapter check --json` lists them as `inspected`; a version from
 0.18.0 that is not listed was not run.
 
-For 0.22.1, [six tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
+For 0.22.1, [eight tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
 run the sessionpipe program itself in a scratch home, on Linux and Windows in
 CI and on request anywhere:
 
@@ -599,7 +600,15 @@ CI and on request anywhere:
 - a wake is [delivered through its control service](testing.md#a-wake-delivered-to-a-stand-in-agent)
   to a fictional Codex session whose agent is a stand-in program, and the same
   session written to a moment before is refused with `harness`. No provider
-  program runs.
+  program runs;
+- a second wake is [not started](testing.md#a-second-wake-while-the-first-is-answered)
+  while that stand-in is still answering the first. Sessionpipe itself would
+  queue it;
+- one `tick` of a waking loop [reaches the stand-in](testing.md#a-check-that-wakes-a-session-end-to-end)
+  with the loop's task, and `status` shows the `wake:` line until it answers;
+- when that stand-in also [fires the session's own hooks](testing.md#a-woken-turn-that-fires-the-sessions-own-hooks)
+  in the order of a `codex exec` turn, the loop reads working during the
+  woken turn, then gone.
 
 Between 0.18.6 and 0.22.1 the tier-0 event types, turn-end reasons, attention
 kinds and sequence rule did not change (release notes and
@@ -673,6 +682,13 @@ read either: a link taken from a file another program writes is not launched.
   lacks related control capabilities.
 - **Child identities and states, context window and per-turn usage.** Children
   are only counted, and only with [`children: observed`](#observed-children).
+- **Lanes through Sessionpipe.** From v0.7.0 an observed Claude Code session
+  can have [Looptender lanes](native-lanes.md#lanes-for-an-observed-coordinator)
+  on lane routes a person configures for the loop. Looptender starts and
+  reads those lanes itself: none is started through `sessionpipe ask` or a
+  trigger, a finished lane sends the observed session nothing, and the
+  session reads the result with `looptender lanes wait`. Lanes for an
+  observed Codex or other session are not built.
 - **Fallbacks, routes, switch-back and timing**, which configuration refuses.
 - **Live acceptance.** Observing was run once against one real headless Claude
   Code session in an isolated lab ([evidence](testing.md#sessionpipe-observed-sessions-first-live-run-2026-11-24)):
@@ -686,6 +702,14 @@ read either: a link taken from a file another program writes is not launched.
   gone and the loop holds for a person. Only a session that stays open (an
   interactive one, or `claude -p --input-format stream-json` with its input
   kept open) is ever idle.
+- **A session whose woken turn ends the session takes one wake.** Sessionpipe
+  delivers a wake to a Codex session by running a headless turn. Its recorded
+  `codex exec` hook payloads end with `SessionEnd`; with a stand-in agent
+  firing hooks in that order through the real program, the check after the
+  woken turn reads gone and holds the loop for a person, and a `resume`
+  holds it again until the session starts again
+  ([test](testing.md#a-woken-turn-that-fires-the-sessions-own-hooks)). Not
+  confirmed with a real Codex turn.
 - **Two cases in which sessionpipe refuses a wake with `harness`** ("no Claude
   Code session … on this machine"), seen live:
   - Its background service does not know the session's Claude Code

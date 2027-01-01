@@ -2,6 +2,8 @@ package decide
 
 import "time"
 
+const LaneSettles = 2 * time.Minute
+
 type LaneWayBack struct {
 	At       time.Time
 	ResetsAt time.Time
@@ -49,6 +51,31 @@ func laneWayClosed(w LaneWayBack, p ReturnPolicy, inDay int, now time.Time) Lane
 	due := w.At.Add(max(p.MinAfter, ReturnBackoff(p, inDay)))
 	if now.Before(due) || w.WorkedAt.Before(due) {
 		return LaneStayNoCheck
+	}
+	return ""
+}
+
+func LaneLimitReset(resetsAt, failedAt time.Time) time.Time {
+	if !resetsAt.After(failedAt) {
+		return time.Time{}
+	}
+	return resetsAt
+}
+
+func LaneGoesOn(w LaneWayBack, p ReturnPolicy, inDay int, now time.Time) LaneStay {
+	if w.At.IsZero() || w.At.After(now) {
+		return LaneStayTurnUnread
+	}
+	w.ResetsAt = LaneLimitReset(w.ResetsAt, w.At)
+	if why := laneWayClosed(w, p, inDay, now); why != "" {
+		return why
+	}
+	since := w.At
+	if w.ResetsAt.After(since) {
+		since = w.ResetsAt
+	}
+	if now.Sub(since) < LaneSettles {
+		return LaneStaySettling
 	}
 	return ""
 }

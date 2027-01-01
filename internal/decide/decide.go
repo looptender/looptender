@@ -124,6 +124,7 @@ type Input struct {
 	Failover Failover
 
 	SwitchBackReady     bool
+	ReturnKeepsLanes    bool
 	DeclineAcknowledged bool
 	AfterDecline        bool
 	RefusalStreak       int
@@ -484,6 +485,7 @@ func observedWake(in Input) Decision {
 	ordinary := in
 	ordinary.ObservedOnly, ordinary.ObservedWake = false, false
 	ordinary.RepliesPending = 0
+	ordinary.UnannouncedLanes = 0
 	ordinary.IdleSpacing.HoldAfter = 0
 	d := decideRules(ordinary)
 	switch {
@@ -607,7 +609,7 @@ func decideRules(in Input) Decision {
 					}
 					return d
 				}
-			} else if in.AssignmentReady <= 0 || !idle || o.ChildrenUnverified {
+			} else if !returnsWithLanesWorking(in) && (in.AssignmentReady <= 0 || !idle || o.ChildrenUnverified) {
 				online := in
 				online.NetworkDown = false
 				if in.AssignmentReady <= 0 && laneSlotsWake(online) {
@@ -652,7 +654,7 @@ func decideRules(in Input) Decision {
 		if hostOverloadWake(in) && !(o.ActiveChildren == 0 && idleHold(in)) {
 			return Decision{Action: Wake, Reason: HostOverloadWakeReason, HostOverloadWake: true}
 		}
-		if in.SwitchBackReady && o.ActiveChildren == 0 {
+		if in.SwitchBackReady && o.ActiveChildren == 0 || returnsWithLanesWorking(in) {
 			return Decision{Action: SwitchBack, Reason: "a more preferred route may be available"}
 		}
 		if qs, ok := decideQuotaSwitch(in); ok {
@@ -1231,6 +1233,11 @@ func classOrUnknown(c ErrorClass) ErrorClass {
 		return ErrUnknown
 	}
 	return c
+}
+
+func returnsWithLanesWorking(in Input) bool {
+	o := in.Obs
+	return in.SwitchBackReady && in.ReturnKeepsLanes && o.State == Idle && !o.IdleUsageLimit && !o.ChildrenUnverified && o.Queued == 0 && o.Background == 0
 }
 
 func childrenWake(in Input) (Decision, bool) {

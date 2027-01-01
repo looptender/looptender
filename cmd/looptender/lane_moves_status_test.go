@@ -27,7 +27,7 @@ func TestStatusSaysWhatHappensToLanesAtALimit(t *testing.T) {
 		"a": {Phase: state.LaneMoveMoved, Step: "small", From: "example-large", To: "example-small", On: "example-small", Was: "example-large", At: now},
 		"b": {Stays: decide.LaneStayOwnRetry},
 		"c": {Stays: decide.LaneStayOwnRetry},
-		"d": {Phase: state.LaneMoveUnknown, On: "example-small", Was: "example-large", Stays: decide.LaneStayNotSeen},
+		"d": {Phase: state.LaneMoveUnknown, From: "example-large", To: "example-small", On: "example-small", Was: "example-large", Stays: decide.LaneStayNotSeen},
 		"e": {Phase: state.LaneMoveFailed, On: "example-small", Was: "example-large", From: "example-small", To: "example-tiny"},
 		"f": {Phase: state.LaneMoveNotSetBack, On: "example-small", Was: "example-large", From: "example-small", To: "example-tiny", Left: "example-chosen"},
 		"g": {Phase: state.LaneMoveChanging, From: "example-large", To: "example-small", Left: "example-small"},
@@ -61,13 +61,14 @@ func TestStatusSaysWhatHappensToLanesAtALimit(t *testing.T) {
 	for _, why := range []decide.LaneStay{decide.LaneStayUnread, decide.LaneStayNotAtLimit, decide.LaneStayOwnRetry, decide.LaneStayQueued, decide.LaneStayPerson, decide.LaneStayRetrying,
 		decide.LaneStayResetPassed, decide.LaneStayResetSoon, decide.LaneStayAccountLimit, decide.LaneStayBusy, decide.LaneStayOtherProvider, decide.LaneStayModelUnread, decide.LaneStayModelChanged,
 		decide.LaneStayNotListed, decide.LaneStayLastStep, decide.LaneStayStepsNotReady, decide.LaneStayTried, decide.LaneStayDayCap, decide.LaneStaySendAllowance, decide.LaneStayOtherLoop,
-		decide.LaneStayReplaced, decide.LaneStayNotSeen, decide.LaneStayUnknown, decide.LaneStayNotSetBack, decide.LaneStayTurnUnread, decide.LaneStayProvider, decide.LaneStayMoved, decide.LaneStayEffortUnread} {
+		decide.LaneStayReplaced, decide.LaneStayNotSeen, decide.LaneStayUnknown, decide.LaneStayNotSetBack, decide.LaneStayTurnUnread, decide.LaneStayProvider, decide.LaneStayMoved, decide.LaneStayEffortUnread,
+		decide.LaneStayStillLimited, decide.LaneStayNoCheck, decide.LaneStaySettling, decide.LaneStayNotTold} {
 		if laneStayWords[why] == "" {
 			t.Errorf("%s has no words", why)
 		}
 	}
-	if len(laneStayWords) != 28 || len(laneNotBackWords) != 10 {
-		t.Errorf("%d and %d reasons have words, and 28 and 10 are checked here", len(laneStayWords), len(laneNotBackWords))
+	if len(laneStayWords) != 32 || len(laneNotBackWords) != 10 {
+		t.Errorf("%d and %d reasons have words, and 32 and 10 are checked here", len(laneStayWords), len(laneNotBackWords))
 	}
 }
 
@@ -130,7 +131,7 @@ func TestStatusKeepsLanesForAPersonWhateverElseIsTrue(t *testing.T) {
 		"gone for a day":           {gone: 24 * time.Hour},
 		"never seen working since": {shown: true},
 	} {
-		m := state.LaneMove{Phase: state.LaneMoveUnknown, On: "example-small", Was: "example-large", Stays: decide.LaneStayUnknown}
+		m := state.LaneMove{Phase: state.LaneMoveUnknown, From: "example-large", To: "example-small", On: "example-small", Was: "example-large", Stays: decide.LaneStayUnknown}
 		if x.worked > 0 {
 			m.WorkedAt = now.Add(-x.worked)
 		}
@@ -223,11 +224,12 @@ func TestStatusSaysWhichLanesWentBackAndWhyOthersDidNot(t *testing.T) {
 	}
 	rec := &state.LaneMoves{Lanes: map[string]state.LaneMove{"a": back(time.Hour), "b": back(23 * time.Hour), "c": back(24 * time.Hour), "d": moved(decide.LaneStayBeforeReset), "e": moved(decide.LaneStayQueued),
 		"f": {Phase: state.LaneMoveTheirs, Return: state.LaneReturn{Stays: decide.LaneStayPersonChose}}, "g": going("", false), "h": going(decide.LaneStayUnread, true),
-		"i": {Phase: state.LaneMoveFailed, Released: true, Stays: decide.LaneStayTried}}}
+		"i": {Phase: state.LaneMoveFailed, Released: true, Stays: decide.LaneStayTried},
+		"j": {Phase: state.LaneMoveContinued, From: "example-tiny", To: "example-tiny", At: now.Add(-time.Hour)}, "k": {Phase: state.LaneMoveContinued, From: "example-tiny", To: "example-tiny", At: now.Add(-24 * time.Hour)}}}
 	for on, want := range map[bool][]string{
 		true: {"moved: 4 put on example-small, from example-large\n", "put back in the last 24 hours: 2 on example-large, from example-small\n", "not put back: 1 (the limit that moved it has not reset)", "not put back: 1 (a message is queued on it)",
 			"not put back: 1 (its model, effort or permission was changed by something else, so it is never put back)", "not finished: 1 left on example-large; the next check that may act finishes it; nothing is sent",
-			"not finished: 1 left on a model that could not be read; the last check could not read the lane", "BB's own retry was cancelled for it: 1; it does not go on by itself"},
+			"not finished: 1 left on a model that could not be read; the last check could not read the lane", "BB's own retry was cancelled for it: 1; it does not go on by itself", "told to continue in the last 24 hours, after a limit passed: 1 on example-tiny\n"},
 		false: {"moving lanes is off", "not finished: 1 left on example-large"},
 	} {
 		list := fb

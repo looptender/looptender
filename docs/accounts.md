@@ -1328,7 +1328,8 @@ release recorded never takes an older account. Clearing the restriction removes
 its entry. `several` marks that another account, or a route that states none,
 was refused while the restriction stood. A person may replace the restriction
 with a hold on the one refused account, with
-[`looptender accounts narrow-restriction`](operations.md#holding-only-the-refused-account);
+[`looptender accounts narrow-restriction`](operations.md#holding-only-the-refused-account)
+or in Studio;
 the hold is saved before the restriction is removed.
 
 The same file keeps holds on single accounts, for refusals about
@@ -1336,10 +1337,10 @@ The same file keeps holds on single accounts, for refusals about
 the account's catalog ID, its provider, when the refusal was first seen, the
 loop name, the same sanitized evidence fields, and whether a signal or a person
 set the hold. It holds no name, prompt, message text, secret or path. An
-unreadable file holds every loop. Only a person from an ordinary terminal
-outside BB and supervised sessions may clear a hold, with
-`looptender accounts clear-hold --account <id>`; `looptender status` prints the
-ID.
+unreadable file holds every loop. Only a person may clear a hold: with
+**Clear…** on Studio's Accounts page, or from an ordinary terminal outside BB
+and supervised sessions with `looptender accounts clear-hold --account <id>`;
+`looptender status` prints the ID.
 
 Optional --directory selects another private location outside a Git checkout.
 Reads create nothing. Writers serialize with a nonwaiting lock and flush an

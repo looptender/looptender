@@ -95,3 +95,49 @@ func (s *StandIn) Received() []Received {
 	}
 	return all
 }
+
+func (s *StandIn) Hold() (release func()) {
+	s.t.Helper()
+	hold := filepath.Join(filepath.Dir(s.program), "hold")
+	if err := os.WriteFile(hold, nil, 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+	released := false
+	release = func() {
+		if released {
+			return
+		}
+		released = true
+		if err := os.Remove(hold); err != nil {
+			s.t.Errorf("the stand-in agent's hold could not be released: %v", err)
+		}
+	}
+	s.t.Cleanup(release)
+	return release
+}
+
+func (s *StandIn) WaitForTurns(n int) {
+	s.t.Helper()
+	for until := time.Now().Add(time.Minute); time.Now().Before(until); time.Sleep(100 * time.Millisecond) {
+		if len(s.Received()) >= n {
+			return
+		}
+	}
+	s.t.Fatalf("the stand-in agent ran %d turns within a minute, want %d", len(s.Received()), n)
+}
+
+func (s *StandIn) FireHooks(l *Lab) {
+	s.t.Helper()
+	if s.rollout == "" {
+		s.t.Fatal("the stand-in agent joins the lab before it is told to fire hooks")
+	}
+	body, err := json.Marshal(map[string]any{
+		"node": l.node, "program": l.hook, "harness": l.Harness, "transcript": s.rollout, "folder": l.Work, "env": l.env,
+	})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(s.program), "hooks.json"), body, 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+}

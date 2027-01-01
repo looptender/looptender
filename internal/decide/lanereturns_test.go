@@ -95,3 +95,34 @@ func TestALimitWithNoResetIsFreshOnlyForTheRetryTime(t *testing.T) {
 		}
 	}
 }
+
+func TestWhenALaneGoesOnWhereItIs(t *testing.T) {
+	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	policy := ReturnPolicy{MinAfter: time.Hour, RetryEvery: 30 * time.Minute, RetryMax: 4 * time.Hour, MaxProbesPerDay: 4}
+	ago := func(d time.Duration) time.Time { return now.Add(-d) }
+	for name, c := range map[string]struct {
+		way   LaneWayBack
+		inDay int
+		want  LaneStay
+	}{
+		"the reset has passed":                 {LaneWayBack{At: ago(5 * time.Hour), ResetsAt: ago(LaneSettles)}, 9, ""},
+		"it passed just now":                   {LaneWayBack{At: ago(5 * time.Hour), ResetsAt: ago(LaneSettles - time.Second)}, 0, LaneStaySettling},
+		"it has not":                           {LaneWayBack{At: ago(5 * time.Hour), ResetsAt: now.Add(time.Second)}, 0, LaneStayBeforeReset},
+		"still limited":                        {LaneWayBack{At: ago(5 * time.Hour), ResetsAt: ago(time.Hour), Limited: true}, 0, LaneStayStillLimited},
+		"no time of the failure":               {LaneWayBack{ResetsAt: ago(time.Hour)}, 0, LaneStayTurnUnread},
+		"a failure in the future":              {LaneWayBack{At: now.Add(time.Second), ResetsAt: ago(time.Hour)}, 0, LaneStayTurnUnread},
+		"a reset from before the failure":      {LaneWayBack{At: ago(5 * time.Hour), ResetsAt: ago(6 * time.Hour)}, 0, LaneStayNoCheck},
+		"no reset and nothing has worked":      {LaneWayBack{At: ago(5 * time.Hour)}, 0, LaneStayNoCheck},
+		"no reset and a turn worked too early": {LaneWayBack{At: ago(5 * time.Hour), WorkedAt: ago(5*time.Hour - time.Minute)}, 0, LaneStayNoCheck},
+		"no reset and a later turn worked":     {LaneWayBack{At: ago(5 * time.Hour), WorkedAt: ago(time.Hour)}, 0, ""},
+		"no reset and the day is used up":      {LaneWayBack{At: ago(5 * time.Hour), WorkedAt: ago(time.Hour)}, 4, LaneStayDayCap},
+	} {
+		c.way.GoesBack, c.way.Listed = true, true
+		if got := LaneGoesOn(c.way, policy, c.inDay, now); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+	if got := LaneGoesOn(LaneWayBack{At: ago(5 * time.Hour), ResetsAt: ago(time.Hour)}, policy, 0, now); got != LaneStayNotListed {
+		t.Errorf("a model that may not be used: %q", got)
+	}
+}

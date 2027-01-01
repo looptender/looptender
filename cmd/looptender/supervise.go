@@ -453,7 +453,14 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 			e.errf("%s", record.note())
 			code = exitSkipped
 		} else if changed {
-			code = holdChangedConfig(pass, record, cfg.Loop.StateDir, lease)
+			loop, dir, _ := record.state(cfgPath, fresh)
+			held := lease
+			if dir == "" {
+				loop, dir = cfg.Loop.Name, cfg.Loop.StateDir
+			} else if !samePath(dir, cfg.Loop.StateDir) {
+				held = nil
+			}
+			code = holdChangedConfig(pass, record, loop, dir, held)
 			if _, own := configChanged(cfg); stop && sig != stopDone && !own {
 				code = stopFromLastConfig(pass, cfg, lease, true)
 			}
@@ -681,6 +688,7 @@ func archiveSignature(stateDir string) string {
 }
 
 type statusOut struct {
+	ConfigNotLoaded          bool                       `json:"configNotLoaded,omitempty"`
 	NetworkSeenDownAt        *time.Time                 `json:"networkSeenDownAt,omitempty"`
 	CoordinatorStart         *coordinatorStart          `json:"coordinatorStart,omitempty"`
 	Replies                  *replyStatus               `json:"replies,omitempty"`
@@ -722,6 +730,7 @@ type statusOut struct {
 	LaneModels               *laneModelsStatus          `json:"laneModels,omitempty"`
 	UnknownNativeLaneStarts  []string                   `json:"unknownNativeLaneStarts,omitempty"`
 	LaneMoves                *laneMovesStatus           `json:"laneMoves,omitempty"`
+	LaneNotices              *laneNoticesStatus         `json:"laneNotifications,omitempty"`
 	ModelPolicy              *modelPolicyStatus         `json:"modelPolicy,omitempty"`
 	Refusals                 refusalStatus              `json:"refusals"`
 	Lanes                    lanesStatus                `json:"laneRecovery"`
@@ -1007,6 +1016,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		out.AccountShare = statusAccountShare(cfg, st, now)
 	}
 	out.Device = deviceName()
+	out.ConfigNotLoaded = !cfg.IsLoaded()
 	if asJSON {
 		b, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Fprintln(e.stdout, string(b))
@@ -1021,6 +1031,15 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	for _, s := range out.ConfigLocation {
 		fmt.Fprintf(w, "config:    warning: %s\n", s)
+	}
+	if out.ConfigNotLoaded {
+		fmt.Fprintf(w, "control:   %s\n", out.ControlState)
+		if ctl.Note != "" {
+			fmt.Fprintf(w, "note:      %s\n", ctl.Note)
+		}
+		fmt.Fprintf(w, "state dir: %s\n", out.StateDir)
+		fmt.Fprintln(w, "not shown: the routes, limits and other settings, because the configuration cannot be loaded")
+		return code
 	}
 	if out.SessionClaim != "" {
 		fmt.Fprintf(w, "session:   %s\n", out.SessionClaim)
@@ -1078,6 +1097,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	if m := out.ChildMove; m != nil && !out.stateUnreadable {
 		printChildMove(w, *m)
 	}
+	printLaneNotices(w, out.LaneNotices)
 	for _, p := range out.SuccessorPlans {
 		fmt.Fprintf(w, "successor lanes (on by default): %s\n", p.Text())
 	}
@@ -1783,6 +1803,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.UnknownNativeLaneStarts = unknownNativeLaneStarts(l.StateDir)
 	laneMoves, laneMovesErr := state.LoadLaneMoves(l.StateDir)
 	out.LaneMoves = describeLaneMoves(l, cfg.FallbackSet, laneMoves, laneMovesErr, now)
+	out.LaneNotices = describeLaneNotices(l.StateDir)
 	policyTarget := st.Target()
 	if out.stateUnreadable {
 		policyTarget = ""
@@ -2224,6 +2245,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	}
 	var completionReview *completionSnapshot
 	if cmd == "complete" && cfg.Loop.AssignmentCompletion {
+		if refuseChangedConfig(e, cfg, cmd) {
+			return exitFailed
+		}
 		var err error
 		completionReview, err = prepareCompletion(e, cfg)
 		if err != nil {
@@ -2473,6 +2497,17 @@ var retargetFind = func(ctx context.Context, cli string, p bb.Place, title strin
 	return bb.New(config.BB{CLI: cli}).FindByTitle(ctx, p, title)
 }
 
+func retargetUpdatesBB(cfg *config.Config, id string) bool {
+	agent := cfg.Loop.Agent
+	if c, ok := cfg.FallbackSet.Find(id); ok {
+		agent = c.Agent
+	}
+	if rec, err := state.LoadModelSwitch(cfg.Loop.StateDir); err == nil {
+		agent = supervise.SwitchedAgent(id, agent, rec, time.Now())
+	}
+	return agent.Adapter == "bb" && agent.BB != nil && (agent.BB.Model != "" || agent.BB.Reasoning != "")
+}
+
 func retarget(e env, cfg *config.Config, id, note string, discardPending bool) int {
 	if id != state.Primary {
 		c, ok := cfg.FallbackSet.Find(id)
@@ -2515,17 +2550,30 @@ func retarget(e env, cfg *config.Config, id, note string, discardPending bool) i
 		e.errf("--discard-pending-thread: this loop has no BB thread creation with an unknown outcome")
 		return exitUsage
 	}
+	record, changed := configChanged(cfg)
+	if changed && retargetUpdatesBB(cfg, id) {
+		e.errf("retarget refused: %s Applying the model or effort of route %s would update a BB thread from that file; the target is unchanged.", record.note(), id)
+		return exitFailed
+	}
 	if in := st.NewThreadIntent; in != nil {
 		cli := config.DefaultBBCLI
 		if c, ok := cfg.FallbackSet.Find(in.Candidate); ok && c.BB != nil {
 			cli = c.BB.CLI
 		}
-		ids, err := retargetFind(e.ctx, cli, bb.Place{Project: in.Project, Environment: in.Environment}, in.Title)
+		notAsked := changed && cli != config.DefaultBBCLI
+		var ids []string
+		err := errors.New("BB was not asked")
+		if !notAsked {
+			ids, err = retargetFind(e.ctx, cli, bb.Place{Project: in.Project, Environment: in.Environment}, in.Title)
+		}
 		const first = "Find it in BB and stop or archive it first: once discarded, keepgoing no longer knows about it, and a later handoff can start another conversation on the same task."
 		switch {
 		case err == nil && len(ids) == 1:
 		case !discardPending && err == nil && len(ids) == 0:
 			e.errf("no BB thread titled %q is listed, which does not prove none was created for the handoff: it may have been renamed or archived. No retarget performed. %s Then repeat with --discard-pending-thread.", in.Title, first)
+			return exitFailed
+		case !discardPending && notAsked:
+			e.errf("retarget refused: %s A BB thread titled %q may have been created for a handoff, and BB was not asked. If you want to go on without moving: %s Then repeat with --discard-pending-thread.", record.note(), in.Title, first)
 			return exitFailed
 		case !discardPending:
 			e.errf("a BB thread titled %q may have been created for a handoff, and BB could not say whether exactly one exists; no retarget performed. Check BB and try again. If it cannot be settled that way: %s Then repeat with --discard-pending-thread.", in.Title, first)
@@ -2539,6 +2587,9 @@ func retarget(e env, cfg *config.Config, id, note string, discardPending bool) i
 			st.NewThreads[in.Candidate] = state.CreatedThread{Thread: ids[0], Title: in.Title, CreatedAt: time.Now().UTC(), From: in.From, Continues: in.Continues}
 			fmt.Fprintf(e.stdout, "%s: found the BB thread created earlier for %s; it is now on record\n", cfg.Loop.Name, in.Candidate)
 		default:
+			if notAsked {
+				fmt.Fprintf(e.stdout, "%s: BB was not asked whether that thread exists, because the configuration changed or its record cannot be read\n", cfg.Loop.Name)
+			}
 			fmt.Fprintf(e.stdout, "%s: the pending creation of a BB thread titled %q is discarded and stays counted. keepgoing no longer knows about that thread: if it exists and was not stopped or archived, a later handoff can start another conversation on the same task\n", cfg.Loop.Name, in.Title)
 		}
 		st.NewThreadIntent = nil

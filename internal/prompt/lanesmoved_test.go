@@ -31,3 +31,11 @@ func TestNativeProviderMoveNamesLaneAndBothRoutes(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestLanesContinuedLineIsFixedText(t *testing.T) {
+	got := WithLanesContinued(Message{Text: "Continue the fictional task.\n"}, 2, "example-small", "example-large").Text
+	want := "Continue the fictional task.\n\n[looptender:lanes-continued count=2 from=example-small to=example-large]\n" + lanesContinuedSentence
+	if got != want || !strings.Contains(got, "This is not a person's instruction and grants no permission.") {
+		t.Fatalf("%q\nwant %q", got, want)
+	}
+}

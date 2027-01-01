@@ -19,7 +19,6 @@ import (
 
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/billing"
-	"github.com/looptender/looptender/internal/codexreach"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
@@ -925,7 +924,7 @@ func (c *panelChanges) confirmStudioWorkNew(session, value string, req studioWor
 		Branch:     rv.branch,
 		PromptText: rv.brief,
 		OwnFolders: cfg.Loop.LanesOwnFoldersOnly,
-		LoopAgents: codexreach.Routes(cfg),
+		LoopAgents: nativelane.LoopAgents(cfg),
 		Agreement:  prompt.WorkingAgreementObserver(cfg.Loop.StateDir),
 	}, deps)
 	sessHash := studioWorkSessionRef(session)

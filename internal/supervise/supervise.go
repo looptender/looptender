@@ -237,6 +237,9 @@ type tick struct {
 	laneCharges              map[string]int64
 	lanesMoved               map[string]bool
 	laneMoves                *laneMoves
+	notices                  *state.LaneNotices
+	noticesUnread            bool
+	returnHeld               bool
 	lanesLimitUntil          time.Time
 	lanesLimitWindow         decide.LimitWindow
 	laneRecoveryOn           bool
@@ -697,6 +700,8 @@ func (t *tick) run() error {
 	if !ctl.Stop {
 		t.st.StopRequestedSent = false
 	}
+	t.loadLaneNotices()
+	t.restoreLaneNotices(ctl.Stop)
 	t.keepCurrentRoute()
 	t.loadMetered()
 	t.loadModelSwitch()
@@ -843,6 +848,7 @@ func (t *tick) run() error {
 
 	t.completeOwnerMove()
 	t.completeChildMove()
+	t.finishCarriedMoves()
 	if held := t.replaceBlockedChildren(); held {
 		res.State, res.Window = "not observed", "not checked"
 		return t.record(nil)
@@ -1052,7 +1058,7 @@ func (t *tick) run() error {
 		Nudges:   t.st.Nudges, HeldNudges: t.st.HeldNudges, QueueDeferrals: t.st.QueueDeferrals, MaxNudges: loop.Progress.MaxNudges,
 		Reprompts: t.st.Reprompts, MaxReprompts: loop.Errors.MaxReprompts, BackoffKept: t.st.Reprompts == 0 && !t.st.LastRepromptAt.IsZero(),
 		SinceLastReprompt: sinceReprompt, Backoff: loop.Errors.Backoff.Duration, NoResetWait: t.noResetWait,
-		SwitchBackReady: t.switchBackReady(target),
+		SwitchBackReady: t.switchBackReady(target), ReturnKeepsLanes: t.returnKeepsLanes(target, agent),
 		QuotaSwitch:     qsInput,
 		PersonalReserve: prInput,
 		HoldAt:          qhInput,
@@ -1276,6 +1282,9 @@ func (t *tick) run() error {
 			if t.inPlaceHold != "" {
 				d, why = decide.Decision{Action: decide.AwaitUser, Reason: t.inPlaceHoldReason()}, ""
 			}
+			if t.returnHeld {
+				d, why = decide.Decision{Action: decide.None, Reason: returnHeldReason}, ""
+			}
 			res.Action, res.Reason = string(d.Action), d.Reason+why
 			actErr = t.act(a, d)
 		}
@@ -1298,7 +1307,7 @@ func (t *tick) run() error {
 			}
 		}
 		moved := toFirst
-		if !moved && err == nil && t.inPlaceHold == "" && t.retryKept == "" && (summary.Meets || personMoved || !t.firstStep) {
+		if !moved && err == nil && t.inPlaceHold == "" && t.retryKept == "" && !t.returnHeld && (summary.Meets || personMoved || !t.firstStep) {
 			moved, err = t.handoff(target, agent, obs, summary, handoffReason)
 		}
 		left := target
@@ -1342,6 +1351,9 @@ func (t *tick) run() error {
 			switch {
 			case t.retryKept != "":
 				d = decide.Decision{Action: decide.None, Reason: t.retryKept}
+				why = ""
+			case t.returnHeld:
+				d = decide.Decision{Action: decide.None, Reason: returnHeldReason}
 				why = ""
 			case t.inPlaceHold != "":
 				d = decide.Decision{Action: decide.AwaitUser, Reason: t.inPlaceHoldReason()}
@@ -1428,6 +1440,7 @@ func (t *tick) run() error {
 	}
 	t.noteStepWait(target, obs)
 	t.reportLongLimitWait(target, obs)
+	t.tellLimitWaitBegan(target, obs)
 	t.reportChildErrors(target, obs)
 	t.scanPeers()
 	t.st.LastState = string(obs.State)
@@ -2013,6 +2026,24 @@ func (t *tick) switchBackReady(target string) bool {
 	return c.ID != ""
 }
 
+func (t *tick) returnKeepsLanes(target string, now config.Agent) bool {
+	if t.returnTo == "" || now.Adapter != "bb" || now.BB == nil || now.BB.Thread == "" {
+		return false
+	}
+	to := t.loop.Agent
+	if t.returnTo != state.Primary {
+		c, ok := t.fb.Find(t.returnTo)
+		if !ok || isNewThread(c) {
+			return false
+		}
+		to = c.Agent
+	}
+	if to.Adapter != "bb" || to.BB == nil || to.BB.Thread == "" {
+		return false
+	}
+	return to.BB.Thread == now.BB.Thread || t.lanesFollowBack(target)
+}
+
 func (t *tick) routesAbove(target string) []decide.ReturnRoute {
 	first := t.returnRoute(state.Primary)
 	switch {
@@ -2187,7 +2218,18 @@ func (t *tick) switchBack(from string) (bool, error) {
 		switched = setsModel(toAgent)
 		onRoute = switched
 	}
-	bbMove := to == state.Primary && fromAgent.Adapter == "bb" && fromAgent.BB != nil && toAgent.Adapter == "bb" && toAgent.BB != nil
+	bothBB := fromAgent.Adapter == "bb" && fromAgent.BB != nil && toAgent.Adapter == "bb" && toAgent.BB != nil
+	if bothBB && t.moveLanesAhead(from, fromAgent.BB.Thread, toAgent.BB.Thread) && t.heldNow() {
+		t.bringLanesBack()
+		t.returnHeld = true
+		return false, nil
+	}
+	var lanesFinished []string
+	if bothBB {
+		lanesFinished = slices.Clone(t.notices.Finished)
+		brief = prompt.WithLanesFinished(brief, lanesFinished)
+	}
+	bbMove := to == state.Primary && bothBB
 	ownerBefore, afterBefore := t.st.PendingOwnerMove, len(t.afterSave)
 	undoOwner := func() {
 		if bbMove {
@@ -2201,19 +2243,26 @@ func (t *tick) switchBack(from string) (bool, error) {
 	}
 	if _, err := t.reserveSend("switch_back", to); err != nil {
 		undoOwner()
+		t.bringLanesBack()
 		return false, err
 	}
 	if err := t.send(pa, brief, adapter.ModeAuto, to, "switch_back"); err != nil {
 		t.warn("switch-back: send to %s: %v", to, err)
 		undoOwner()
 		t.rejectSwitchBack(from, to)
-		if h := t.unsentBrief(fromAgent, toAgent, switched, onRoute, err); h != decide.UnsentNoHold {
+		h := t.unsentBrief(fromAgent, toAgent, switched, onRoute, err)
+		if h != decide.UnsentNoHold {
 			t.inPlaceHold, t.inPlaceUnsent = to, h
+		}
+		if h != decide.UnsentUnknown {
+			t.bringLanesBack()
 		}
 		return false, nil
 	}
+	t.lanesFinishedSent(lanesFinished, nil)
+	t.afterSave = append(t.afterSave, t.lanesArrived)
 	t.res.Handoff = &HandoffNote{From: from, To: to, Reason: "switch_back"}
-	if fromAgent.Adapter == "bb" && fromAgent.BB != nil && toAgent.Adapter == "bb" && toAgent.BB != nil {
+	if bothBB {
 		t.planChildMove(from, fromAgent.BB.Thread, toAgent.BB.Thread)
 	}
 	t.res.Target = to
@@ -2230,7 +2279,9 @@ func (t *tick) switchBack(from string) (bool, error) {
 	if to != state.Primary {
 		what = to + ", the most preferred route available"
 	}
-	t.report("switch_back", fmt.Sprintf("%s: switched back from %s to %s", t.loop.Name, from, what), map[string]any{"from": from, "to": to})
+	details := map[string]any{"from": from, "to": to}
+	left := t.workingLanesLeft(details)
+	t.report("switch_back", fmt.Sprintf("%s: switched back from %s to %s%s", t.loop.Name, from, what, left), details)
 	return true, nil
 }
 
@@ -2402,6 +2453,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		text = t.withLanesLine(d, text, usageCarried)
 		text, movedTold := t.lanesMovedText(d, text)
 		text, nativeTold := t.nativeMovesText(d, text)
+		text, finishedTold := t.lanesFinishedText(d, text)
 		text = t.carryMessages(text)
 		text.Text = reply.Compose(t.carried, text.Text)
 		err = t.send(a, text, mode, t.res.Target, string(d.Action))
@@ -2420,6 +2472,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 				t.warn("a lane move notice could not be saved and may be repeated")
 			}
 		}
+		t.lanesFinishedSent(finishedTold, err)
 		t.laneNoticeSent(laneIDs, err)
 		t.usageWarningSent(usageCarried, err)
 		t.res.LanesLine = t.lanes.carried && err == nil

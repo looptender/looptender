@@ -159,7 +159,13 @@ func RecordProviderRestriction(dir string, r ProviderRestriction) error {
 	return saveRestrictedAccount(dir, r)
 }
 
+var ErrHoldChanged = errors.New("the hold changed since it was reviewed")
+
 func ClearProviderRestriction(dir, provider string) (ProviderRestriction, bool, error) {
+	return ClearReviewedRestriction(dir, provider, nil)
+}
+
+func ClearReviewedRestriction(dir, provider string, reviewed func(ProviderRestriction) bool) (ProviderRestriction, bool, error) {
 	prov := CanonicalProvider(provider)
 	if prov == "" || checkDir(dir) != nil {
 		return ProviderRestriction{}, false, ErrInvalid
@@ -184,6 +190,9 @@ func ClearProviderRestriction(dir, provider string) (ProviderRestriction, bool, 
 	existing, ok := f.Restrictions[prov]
 	if !ok {
 		return ProviderRestriction{}, false, nil
+	}
+	if reviewed != nil && !reviewed(existing) {
+		return ProviderRestriction{}, false, ErrHoldChanged
 	}
 	delete(f.Restrictions, prov)
 	if err := saveProviderRestrictions(dir, f); err != nil {
@@ -216,14 +225,22 @@ func ReviewNarrowing(dir, provider string) (Narrowing, error) {
 	if !found {
 		return Narrowing{}, nil
 	}
+	return Narrowing{Found: true, Restriction: r, Verdict: NarrowVerdictOf(r)}, nil
+}
+
+func NarrowVerdictOf(r ProviderRestriction) decide.NarrowVerdict {
 	var d evdetail.Detail
 	if r.Evidence != nil {
 		d = *r.Evidence
 	}
-	return Narrowing{Found: true, Restriction: r, Verdict: decide.NarrowRestriction(d, r.Account != "", r.Several)}, nil
+	return decide.NarrowRestriction(d, r.Account != "", r.Several)
 }
 
 func NarrowProviderRestriction(dir, provider, account string) (Narrowing, error) {
+	return NarrowReviewedRestriction(dir, provider, account, nil)
+}
+
+func NarrowReviewedRestriction(dir, provider, account string, reviewed func(ProviderRestriction) bool) (Narrowing, error) {
 	prov := CanonicalProvider(provider)
 	if prov == "" || checkDir(dir) != nil {
 		return Narrowing{}, ErrInvalid
@@ -244,6 +261,9 @@ func NarrowProviderRestriction(dir, provider, account string) (Narrowing, error)
 	n, err := ReviewNarrowing(dir, prov)
 	if err != nil || !n.Found || n.Verdict != decide.NarrowAllowed || n.Restriction.Account != account {
 		return n, err
+	}
+	if reviewed != nil && !reviewed(n.Restriction) {
+		return n, ErrHoldChanged
 	}
 	holds, err := LoadAccountHolds(dir)
 	if err != nil {
