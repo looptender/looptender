@@ -212,6 +212,15 @@ func DeclareAssignmentWake(x *AssignmentRevision, b AssignmentBinding, selection
 	return nil
 }
 
+const clockCorrection = 2 * time.Second
+
+func attemptedBy(at, clock time.Time) time.Time {
+	if ahead := at.Sub(clock); ahead > 0 && ahead <= clockCorrection {
+		return clock
+	}
+	return at
+}
+
 func ConsumeAssignmentWake(dir, caller string, b AssignmentBinding, id string, revision uint64, grant, disposition string, now time.Time, age time.Duration) error {
 	_, err := WriteAssignments(dir, caller, b, id, revision, func(x *AssignmentRevision) error {
 		c, err := Load(dir)
@@ -228,7 +237,8 @@ func ConsumeAssignmentWake(dir, caller string, b AssignmentBinding, id string, r
 		if _, status := AssignmentWakeLocal(&AssignmentRecord{Revisions: []AssignmentRevision{*x}}, b, now, age); disposition != "superseded_by_ordinary_wake_attempt" && status != "declared_ready" {
 			return ErrAssignment
 		}
-		x.Wake.AttemptedAt = &now
+		at := attemptedBy(now, time.Now().UTC())
+		x.Wake.AttemptedAt = &at
 		x.Wake.Disposition = disposition
 		return nil
 	})
