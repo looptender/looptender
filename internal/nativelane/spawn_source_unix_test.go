@@ -170,6 +170,32 @@ func TestAFilterNoFileUsesDoesNotStopALane(t *testing.T) {
 	})
 }
 
+func TestAMissingBaseIsReportedWhateverFiltersAreSet(t *testing.T) {
+	eachLaneKind(t, func(t *testing.T, laneGit bool) {
+		s := newSourceRig(t, laneGit)
+		var reports []string
+		for _, settings := range []string{"", "[filter \"example\"]\n\tsmudge = sh tools/smudge.sh\n\trequired = true\n"} {
+			s.write(t, s.global, settings)
+			d := (&fakeSpawn{}).deps(time.Now())
+			d.Git = RunGit
+			_, err := Spawn(context.Background(), codexLaneRequest(t, s.state, s.repo, "docs", "origin/absent"), d)
+			if err == nil || strings.Contains(err.Error(), "attributes") || !strings.Contains(err.Error(), "origin/absent") {
+				t.Fatalf("with settings %q: %v", settings, err)
+			}
+			if _, err := os.Lstat(LaneDir(s.state, "docs")); !os.IsNotExist(err) {
+				t.Fatalf("a lane without a base left a folder: %v", err)
+			}
+			reports = append(reports, err.Error())
+		}
+		if reports[0] != reports[1] {
+			t.Errorf("a filter changed the report:\n%s\n%s", reports[0], reports[1])
+		}
+		if _, err := os.Lstat(s.ran); !os.IsNotExist(err) {
+			t.Errorf("a program of the repository ran: %v", err)
+		}
+	})
+}
+
 func TestOnlyAnAttributeWithTheFiltersExactNameIsAUse(t *testing.T) {
 	for line, want := range map[string]bool{
 		"*.dat filter=example":                       true,

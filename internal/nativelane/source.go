@@ -110,8 +110,10 @@ func filterUsed(ctx context.Context, s source, shared gitexec.Shared, listing, n
 	if err == nil && attributesUse(lines, rule) {
 		return true, nil
 	}
-	if exit := (*exec.ExitError)(nil); err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
-		return false, fmt.Errorf("native lanes: reading the repository's Git attributes: %w", err)
+	if err != nil && !foundNothing(err) {
+		if _, missing := gitOut(ctx, s.repo, "rev-parse", "--verify", "--quiet", "--end-of-options", s.base+"^{commit}"); !foundNothing(missing) {
+			return false, fmt.Errorf("native lanes: reading the repository's Git attributes: %w", err)
+		}
 	}
 	files := []string{filepath.Join(shared.Folder, "info", "attributes"), "/etc/gitattributes"}
 	if strings.Contains(listing, "\x00core.attributesfile\n") {
@@ -134,6 +136,11 @@ func filterUsed(ctx context.Context, s source, shared gitexec.Shared, listing, n
 		}
 	}
 	return false, nil
+}
+
+func foundNothing(err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == 1
 }
 
 func attributesUse(attributes, rule string) bool {
