@@ -54,6 +54,14 @@ Install your agent in the machine the way its own documentation says, and copy o
 smolvm machine exec --name example-machine -- as-user git clone https://example.com/example/project.git
 ```
 
+<a id="git-and-a-power-cut"></a>**Make Git write its work to disk.** Run this once, before the agent commits anything:
+
+```sh
+smolvm machine exec --name example-machine -- git config --system core.fsync all
+```
+
+By default [Git does not wait](https://git-scm.com/docs/git-config#Documentation/git-config.txt-corefsync) for new commits to reach the disk, on any computer, so a power cut or a killed machine can lose the last seconds of work and leave the repository unreadable. An agent commits often and nobody is watching. In a reported test that cut the power seconds after a commit, 5 of 5 repositories could not be read with the defaults, and 5 of 5 were intact with this setting. Commits take a little longer. It needs Git 2.36 or later; Debian 12 has 2.39.
+
 #### Give the agent its key
 
 [Keys](smolvm.md#keys) and [Use a Claude subscription](smolvm.md#use-a-claude-subscription) say how smolvm keeps the real value on your computer: name it with `--credential` in step 1, allow `api.anthropic.com`, and give the value on every `start` and `resume`. The machine gets a placeholder and a certificate to trust, as environment variables. `as-user` and the service start with a clean environment, so the agent does not see them, and Claude Code fails with `SELF_SIGNED_CERT_IN_CHAIN`. Put them in a small `claude` command in front of the real one, once, after you install Claude Code and before step 4:
@@ -408,6 +416,7 @@ Reported by another agent session and not repeated here: Claude Code 2.1.358, su
 | --- | --- |
 | The steps as they were, without the `claude` command above | Claude Code failed with `SELF_SIGNED_CERT_IN_CHAIN` |
 | A `claude` command that sets the placeholder and the two certificate variables | Turns ran. The command on this page does the same; its text was run only outside a machine, with stand-in values |
+| Power cut seconds after a commit, five repositories each | 5 of 5 unreadable with Git's defaults; 5 of 5 intact with `core.fsync all` |
 | One of the service's programs killed for memory, four tries each, in test units | With `OOMPolicy=stop` the service went down 4 of 4 times; with `continue`, none. The loop's unit [now says `continue`](services.md#memory-kills) |
 | The cost in `looptender status` | Several times the session's own total. [Fixed after v0.6.0](operations.md#ledger-turn-cost) |
 
