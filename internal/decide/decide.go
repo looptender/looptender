@@ -504,7 +504,7 @@ func observedReason(o Observation) string {
 const NetworkDownReason = "network down; waiting for connectivity"
 
 const TargetGoneReason = "target gone (archived, deleted, or not found)"
-const ObservedGoneReason = "target gone: the observed session ended"
+const ChatClosedReason = "chat closed; carries on when it is opened again"
 
 const HandoffDeferredReason = "handoff deferred: no fallback could be confirmed in this check; the next check retries"
 
@@ -519,7 +519,15 @@ func Decide(in Input) Decision {
 func decideUngated(in Input) Decision {
 	d := decideTarget(in)
 	if in.ObservedOnly && d.Reason == TargetGoneReason {
-		d.Reason = ObservedGoneReason
+		if declined, held := observedDeclined(in); held {
+			return declined
+		}
+		if in.ObservedWake {
+			if hold := standingHold(in); hold.Action == AwaitUser {
+				return hold
+			}
+		}
+		return none(ChatClosedReason)
 	}
 	return d
 }
@@ -682,17 +690,8 @@ func gate(in Input) (Decision, bool) {
 	return Decision{}, false
 }
 
-func decideRules(in Input) Decision {
-	if d, gated := gate(in); gated {
-		return d
-	}
+func standingHold(in Input) Decision {
 	o := in.Obs
-	if in.ObservedOnly {
-		if d, held := observedDeclined(in); held {
-			return d
-		}
-		return observedOnly(in)
-	}
 	if o.State == Idle || o.State == Error {
 		if in.MaxTokens > 0 && in.LedgerTokens >= in.MaxTokens {
 			return Decision{Action: AwaitUser, Reason: TokenLimitReason, BudgetLimitHold: true}
@@ -712,6 +711,23 @@ func decideRules(in Input) Decision {
 	}
 	if in.AccountHeld {
 		return Decision{Action: AwaitUser, Reason: AccountHeldReason}
+	}
+	return Decision{}
+}
+
+func decideRules(in Input) Decision {
+	if d, gated := gate(in); gated {
+		return d
+	}
+	o := in.Obs
+	if in.ObservedOnly {
+		if d, held := observedDeclined(in); held {
+			return d
+		}
+		return observedOnly(in)
+	}
+	if hold := standingHold(in); hold.Action == AwaitUser {
+		return hold
 	}
 	if len(o.AwaitingChildren) > 0 {
 		return Decision{Action: AwaitUser, Reason: "children waiting on a person (pending interaction): " + strings.Join(o.AwaitingChildren, ", ")}

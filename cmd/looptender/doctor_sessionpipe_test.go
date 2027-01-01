@@ -493,16 +493,22 @@ func TestDoctorSessionpipeSessionCheck(t *testing.T) {
 	for _, c := range []struct {
 		name          string
 		events        string
-		held          bool
+		control       string
 		status, words string
 	}{
-		{"no event yet", "", false, "unavailable", "state is unknown now"},
-		{"started", started, false, "ok", "reads between turns now"},
-		{"working", started + working, false, "ok", "reads working now"},
-		{"ended, not yet held", started + ended, false, "warning", "The next check holds the loop"},
-		{"ended and held", started + ended, true, "warning", "has not started again, and the loop is held"},
-		{"started again while held", started + ended + again, true, "warning", "reads between turns now, but the loop is held for a person"},
-		{"started again after a resume", started + ended + again, false, "ok", "reads between turns now"},
+		{"no event yet", "", "enabled", "unavailable", "state is unknown now"},
+		{"started", started, "enabled", "ok", "reads between turns now"},
+		{"working", started + working, "enabled", "ok", "reads working now"},
+		{"ended, not held", started + ended, "enabled", "warning", "The chat is closed. The loop is not held"},
+		{"closed with paused", started + ended, "paused", "warning", "Reopening it does not change the loop controls"},
+		{"closed with stop requested", started + ended, "stop requested", "warning", "Reopening it does not change the loop controls"},
+		{"closed with disabled", started + ended, "disabled", "warning", "Reopening it does not change the loop controls"},
+		{"closed with completed", started + ended, "completed", "warning", "Reopening it does not change the loop controls"},
+		{"closed with superseded", started + ended, "superseded", "warning", "Reopening it does not change the loop controls"},
+		{"closed with unreadable controls", started + ended, "", "warning", "Reopening it does not change the loop controls"},
+		{"ended and held", started + ended, "awaiting user", "warning", "has not started again, and the loop is held"},
+		{"started again while held", started + ended + again, "awaiting user", "warning", "reads between turns now, but the loop is held for a person"},
+		{"started again after a resume", started + ended + again, "enabled", "ok", "reads between turns now"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -510,8 +516,8 @@ func TestDoctorSessionpipeSessionCheck(t *testing.T) {
 			if err := os.WriteFile(file, []byte(c.events), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			var r doctorReport
-			doctorSessionpipeSession(t.Context(), &r, "agent.primary.session", filepath.Join(dir, "state"), config.Sessionpipe{Session: "claude-code:" + id, EventsFile: file}, c.held)
+			r := doctorReport{ControlState: c.control}
+			doctorSessionpipeSession(t.Context(), &r, "agent.primary.session", filepath.Join(dir, "state"), config.Sessionpipe{Session: "claude-code:" + id, EventsFile: file})
 			if len(r.Checks) != 1 || r.Checks[0].Status != c.status || !strings.Contains(r.Checks[0].Message, c.words) {
 				t.Fatalf("checks %+v, want one [%s] with %q", r.Checks, c.status, c.words)
 			}

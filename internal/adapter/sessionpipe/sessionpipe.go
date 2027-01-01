@@ -429,7 +429,7 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 	d := e.Data
 	switch e.Type {
 	case "session.started":
-		s.Phase, s.Background, s.TurnID = "idle", 0, ""
+		s.Phase, s.Background = "idle", 0
 	case "session.heartbeat":
 		if s.Phase != "ended" && s.Phase != "error" {
 			s.Phase = "active"

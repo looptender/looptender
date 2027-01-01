@@ -29,7 +29,7 @@ func TestObservedTargetIsNeverWoken(t *testing.T) {
 		{"waiting on a person", func(i *Input) { i.Obs.State, i.Obs.AwaitingInput = Active, true }, None},
 		{"unknown", func(i *Input) { i.Obs.State = Unknown }, None},
 		{"stop while active", func(i *Input) { i.Obs.State, i.Control.Stop = Active, true }, None},
-		{"gone", func(i *Input) { i.Obs.State, i.Obs.Gone = Idle, true }, AwaitUser},
+		{"gone", func(i *Input) { i.Obs.State, i.Obs.Gone = Idle, true }, None},
 		{"paused", func(i *Input) { i.Obs.State, i.Control.Paused = Idle, true }, None},
 	} {
 		in := base()
@@ -39,7 +39,7 @@ func TestObservedTargetIsNeverWoken(t *testing.T) {
 		if d.Action != tc.want {
 			t.Errorf("%s: %s (%q), want %s", tc.name, d.Action, d.Reason, tc.want)
 		}
-		if d.Action == None && !strings.Contains(d.Reason, "observed") && d.Reason != "paused" {
+		if d.Action == None && !strings.Contains(d.Reason, "observed") && d.Reason != "paused" && d.Reason != ChatClosedReason {
 			t.Errorf("%s: the reason %q does not say the session is observed", tc.name, d.Reason)
 		}
 		if tc.name == "idle" {
@@ -102,7 +102,7 @@ func TestObservedTargetWithWakeOnly(t *testing.T) {
 		{"stop", func(i *Input) { i.Obs.State, i.Control.Stop = Active, true }, None},
 		{"paused", func(i *Input) { i.Obs.State, i.Control.Paused = Idle, true }, None},
 		{"send limit holds", func(i *Input) { i.Obs.State, i.SendLimitReached = Idle, true }, AwaitUser},
-		{"gone holds", func(i *Input) { i.Obs.State, i.Obs.Gone = Idle, true }, AwaitUser},
+		{"gone waits", func(i *Input) { i.Obs.State, i.Obs.Gone = Idle, true }, None},
 		{"switch-back is never made", func(i *Input) { i.Obs.State, i.SwitchBackReady = Idle, true }, None},
 	} {
 		in := base()
@@ -295,24 +295,67 @@ func TestObservedLimitWaitsAndDeclinedTurnsHold(t *testing.T) {
 	}
 }
 
-func TestAnObservedSessionThatEndedIsNamedAsEnded(t *testing.T) {
+func TestAClosedChatWaitsAndEveryOtherHoldWins(t *testing.T) {
 	for _, tc := range []struct {
-		name            string
-		observed, wakes bool
-		want            string
+		name   string
+		change func(*Input)
+		action Action
+		reason string
 	}{
-		{"never woken", true, false, ObservedGoneReason},
-		{"wake only", true, true, ObservedGoneReason},
-		{"any other target", false, false, TargetGoneReason},
+		{"closed", func(*Input) {}, None, ChatClosedReason},
+		{"deadline", func(in *Input) { in.DeadlineReached = true }, AwaitUser, "loop deadline reached; revise loop.limits.deadline before resuming"},
+		{"no progress", func(in *Input) { in.NoProgressReached = true }, AwaitUser, noProgressDecision(base()).Reason},
+		{"closed with a person's reply waiting", func(in *Input) { in.RepliesPending = 1 }, None, ChatClosedReason},
+		{"closed with a finished lane", func(in *Input) { in.UnannouncedLanes = 1 }, None, ChatClosedReason},
+		{"stopped", func(in *Input) { in.Control.Stop = true }, None, ObservedStopReason},
+		{"turned off", func(in *Input) { in.Control.Enabled = false }, None, "disabled"},
+		{"paused", func(in *Input) { in.Control.Paused = true }, None, "paused"},
+		{"held for a person", func(in *Input) { in.Control.AwaitingUser = true }, None, "awaiting user"},
+		{"completed", func(in *Input) { in.Control.Completed = true }, None, "completed"},
+		{"send limit", func(in *Input) { in.SendLimitReached = true }, AwaitUser, SendLimitReason},
+		{"refused turn", func(in *Input) { in.Obs.State, in.Obs.ErrorClass = Error, ErrRefused }, AwaitUser, ObservedDeclinedReason},
+		{"restricted turn", func(in *Input) { in.Obs.State, in.Obs.ErrorClass = Error, ErrRestricted }, AwaitUser, RestrictedReason},
 	} {
-		in := base()
-		in.ObservedOnly, in.ObservedWake = tc.observed, tc.wakes
-		in.Obs.State, in.Obs.Gone = Idle, true
-		if d := Decide(in); d.Action != AwaitUser || d.Reason != tc.want {
-			t.Errorf("%s: %s (%q), want %s (%q)", tc.name, d.Action, d.Reason, AwaitUser, tc.want)
+		for _, wakes := range []bool{false, true} {
+			in := base()
+			in.ObservedOnly, in.ObservedWake = true, wakes
+			in.Obs.State, in.Obs.Gone = Idle, true
+			tc.change(&in)
+			if d := Decide(in); d.Action != tc.action || d.Reason != tc.reason {
+				t.Errorf("%s (wake_only %v): %s (%q), want %s (%q)", tc.name, wakes, d.Action, d.Reason, tc.action, tc.reason)
+			}
 		}
 	}
-	if !strings.HasPrefix(ObservedGoneReason, "target gone") || strings.Contains(ObservedGoneReason, "archived") {
-		t.Fatal(ObservedGoneReason)
+	in := base()
+	in.Obs.State, in.Obs.Gone = Idle, true
+	if d := Decide(in); d.Action != AwaitUser || d.Reason != TargetGoneReason {
+		t.Errorf("any other target that is gone: %s (%q), want it held for a person", d.Action, d.Reason)
+	}
+}
+
+func TestAClosedChatPreservesWakeOnlyHolds(t *testing.T) {
+	for _, tc := range []struct {
+		reason string
+		set    func(*Input)
+	}{
+		{ProviderRestrictedReason, func(in *Input) { in.ProviderRestricted = true }},
+		{ProviderRestrictionUnreadableReason, func(in *Input) { in.ProviderRestrictionUnreadable = true }},
+		{AccountHeldReason, func(in *Input) { in.AccountHeld = true }},
+		{AccountHoldsUnreadableReason, func(in *Input) { in.AccountHoldsUnreadable = true }},
+		{TokenLimitReason, func(in *Input) { in.MaxTokens, in.LedgerTokens = 5, 5 }},
+		{CostLimitReason, func(in *Input) { in.MaxCostEstimate, in.LedgerCostUSD = 1, 1 }},
+	} {
+		in := base()
+		in.ObservedOnly, in.ObservedWake = true, true
+		tc.set(&in)
+		open := Decide(in)
+		in.Obs.Gone = true
+		if d := Decide(in); d.Action != AwaitUser || d.Reason != tc.reason || d.ProviderRestricted != open.ProviderRestricted || d.BudgetLimitHold != open.BudgetLimitHold {
+			t.Errorf("closed: %+v, want %q with flags from %+v", d, tc.reason, open)
+		}
+		in.ObservedWake = false
+		if d := Decide(in); d.Action != None || d.Reason != ChatClosedReason {
+			t.Errorf("observation alone picked up %q: %+v", tc.reason, d)
+		}
 	}
 }
