@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,8 @@ const (
 	acpCustomRequestLimit          = 16
 	acpMethodNotFoundCode          = -32601
 	acpUnknownUpdateLimit          = 16384
+	acpUnknownKindNameLimit        = 16
+	acpUnknownKindNameBytes        = 32
 	acpSessionNotFoundCode         = -32002
 )
 
@@ -33,19 +36,23 @@ type AntigravityACPSettings struct {
 }
 
 type AntigravityACPOutcome struct {
-	SessionID       string
-	NeedsUser       bool
-	TurnReturned    bool
-	Failed          bool
-	Refused         bool
-	Model           string
-	ModelBlocked    bool
-	PromptError     bool
-	ErrorCode       int
-	QuotaExceeded   bool
-	QuotaResetsAt   time.Time
-	AuthRequired    bool
-	SessionNotFound bool
+	SessionID                  string
+	NeedsUser                  bool
+	TurnReturned               bool
+	Failed                     bool
+	Refused                    bool
+	Model                      string
+	ModelBlocked               bool
+	PromptError                bool
+	ErrorCode                  int
+	QuotaExceeded              bool
+	QuotaResetsAt              time.Time
+	AuthRequired               bool
+	SessionNotFound            bool
+	NoSessionCapability        bool
+	UnsupportedProtocolVersion bool
+	UnknownKinds               []string
+	UnnamedKinds               bool
 }
 
 type AntigravityACPGate struct {
@@ -368,6 +375,8 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 					}
 				}
 			}
+		} else if ok, code := acpErrorCode(fields["error"]); ok && code == acpAuthRequiredCode && len(g.permissions) == 0 && g.phase != "cancelling" {
+			g.out.AuthRequired = true
 		} else if g.phase == "prompting" && len(g.permissions) == 0 {
 			g.out.PromptError, g.out.ErrorCode = acpErrorCode(fields["error"])
 			if g.quota && g.out.PromptError && g.out.ErrorCode == acpQuotaExceededCode {
@@ -390,7 +399,11 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 	switch g.phase {
 	case "initializing":
 		var version int
-		if json.Unmarshal(payload["protocolVersion"], &version) != nil || version != 1 {
+		if json.Unmarshal(payload["protocolVersion"], &version) != nil {
+			return nil, g.fail()
+		}
+		if version != 1 {
+			g.out.UnsupportedProtocolVersion = true
 			return nil, g.fail()
 		}
 		capabilities, err := cursorObject(payload["agentCapabilities"])
@@ -408,6 +421,7 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		}
 		g.loadOnly = g.generic && !resume && string(capabilities["loadSession"]) == "true"
 		if !resume && !g.loadOnly {
+			g.out.NoSessionCapability = true
 			return nil, g.fail()
 		}
 		_, err = cursorObject(capabilities["quota"])
@@ -473,6 +487,30 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		}
 	}
 	return nil, nil
+}
+
+func acpNameableKind(kind string) bool {
+	if kind == "" || len(kind) > acpUnknownKindNameBytes {
+		return false
+	}
+	for i := 0; i < len(kind); i++ {
+		c := kind[i]
+		if !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != '_' && c != '-' && c != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+func (g *AntigravityACPGate) noteUnknownKind(kind string) {
+	if slices.Contains(g.out.UnknownKinds, kind) {
+		return
+	}
+	if !acpNameableKind(kind) || len(g.out.UnknownKinds) >= acpUnknownKindNameLimit {
+		g.out.UnnamedKinds = true
+		return
+	}
+	g.out.UnknownKinds = append(g.out.UnknownKinds, kind)
 }
 
 func (g *AntigravityACPGate) replaying() bool {
@@ -582,6 +620,7 @@ func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id
 				return nil, g.fail()
 			}
 			g.unknown++
+			g.noteUnknownKind(kind)
 			return nil, nil
 		}
 	case "session/request_permission":

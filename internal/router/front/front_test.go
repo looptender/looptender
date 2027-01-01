@@ -1027,7 +1027,7 @@ func TestServeTLSCountsHandshakes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go f.ServeTLS(ln, cert)
+	go f.ServeTLS(ln, servingOnly(cert))
 	defer f.Stop(context.Background())
 
 	get := func(roots *x509.CertPool) error {
@@ -1106,7 +1106,7 @@ func TestTLSFrontSurvivesPassingAcceptErrorsAndSilentPeers(t *testing.T) {
 	}
 	cert, certPEM, _ := loopcert.New(time.Now())
 	served := make(chan error, 1)
-	go func() { served <- f.ServeTLS(&passing{Listener: ln, fails: 3}, cert) }()
+	go func() { served <- f.ServeTLS(&passing{Listener: ln, fails: 3}, servingOnly(cert)) }()
 	defer f.Stop(context.Background())
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(certPEM)
@@ -1516,4 +1516,8 @@ func TestOwnForbiddenIsTypedOnlyOnTheRoutedPathWithTheProvidersError(t *testing.
 			}
 		})
 	}
+}
+
+func servingOnly(cert tls.Certificate) func() (*tls.Certificate, error) {
+	return func() (*tls.Certificate, error) { return &cert, nil }
 }

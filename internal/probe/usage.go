@@ -8,6 +8,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 )
@@ -58,6 +59,20 @@ type UsageWindow struct {
 	Used     float64    `json:"used"`
 	ResetsAt *time.Time `json:"resetsAt,omitempty"`
 	Status   string     `json:"status,omitempty"`
+}
+
+func (u *Usage) ForModel(model string) *Usage {
+	if u == nil || u.Source != UsageSourceClaude {
+		return u
+	}
+	filtered := *u
+	filtered.Windows = nil
+	for _, w := range u.Windows {
+		if name := accounts.ClaudeWindowModel(w.Key); name == "" || accounts.ClaudeModelMatches(name, model) {
+			filtered.Windows = append(filtered.Windows, w)
+		}
+	}
+	return &filtered
 }
 
 func (u *Usage) Available() bool {

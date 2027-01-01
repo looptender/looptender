@@ -1,0 +1,1 @@
+- `looptender router service install`, and Studio when it installs or repairs the router's services, now refuse a relative or empty `PATH` entry. The refusal names the entry, changes nothing and gives the command to run instead. [What a service may record](docs/services.md#which-path-and-executable-a-service-may-record)

@@ -158,7 +158,7 @@ func TestBlockedLanesAreReplacedAfterAHandoff(t *testing.T) {
 	for i, r := range s.successors {
 		child := fmt.Sprintf("thr_child_%02d", i)
 		if r.Provider != "codex" || r.Model != "example-small-model" || r.Reasoning != "low" || r.Permission != "accept-edits" || r.Parent != "thr_created_1" ||
-			r.Project != "proj_example" || !strings.HasPrefix(r.Title, "keepgoing: example-loop lane (continued, ") || !strings.HasSuffix(r.Prompt, "Continue from @thread:"+child+".\n") {
+			r.Project != "proj_example" || !strings.HasPrefix(r.Title, "example-loop · lane · continued ") || !strings.HasSuffix(r.Prompt, "Continue from @thread:"+child+".\n") {
 			t.Fatalf("%+v", r)
 		}
 	}
@@ -240,7 +240,7 @@ func TestUnprovenSuccessorHoldsAndIsSettledByTitle(t *testing.T) {
 	res := successorTick(t, w, f, s, t0.Add(time.Minute))
 	c, _ := control.Load(w.dir)
 	st, _ := state.Load(w.dir)
-	if res.Action != "await_user" || !c.AwaitingUser || len(s.successors) != 1 || st.ChildSuccessors.Intent == nil || st.ChildSuccessorsCreated != 1 || !strings.Contains(res.Reason, "lane (continued, ") {
+	if res.Action != "await_user" || !c.AwaitingUser || len(s.successors) != 1 || st.ChildSuccessors.Intent == nil || st.ChildSuccessorsCreated != 1 || !strings.Contains(res.Reason, "lane · continued ") {
 		t.Fatalf("%+v %+v", res, st.ChildSuccessors)
 	}
 	successorTick(t, w, f, s, t0.Add(2*time.Minute))
@@ -577,7 +577,7 @@ func TestLaneSuccessorCarriesSourceTitleOnce(t *testing.T) {
 	f.taskTitle = "Check the example parser"
 	w.adapters["claude-other"] = &fakeAdapter{obs: decide.Observation{State: decide.Idle}}
 	successorTick(t, w, f, s, t0.Add(time.Minute))
-	if len(s.successors) != 1 || !strings.HasPrefix(s.successors[0].Title, "From “Check the example parser” · keepgoing: example-loop lane (continued, ") {
+	if len(s.successors) != 1 || !strings.HasPrefix(s.successors[0].Title, "Check the example parser · continued ") {
 		t.Fatalf("successors %+v", s.successors)
 	}
 	if len(f.nameCalls) != 2 || f.nameCalls[1] != "thr_child_00" {

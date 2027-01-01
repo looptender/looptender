@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -16,6 +17,13 @@ func (e *studioWorkTestEnv) enableLanes(provider string, git bool) {
 	e.t.Helper()
 	if err := nativelane.EnableWith(e.entry.StateDir, 2, 6, provider, nativelane.GitOptions{On: git}); err != nil {
 		e.t.Fatal(err)
+	}
+}
+
+func (e *studioWorkTestEnv) makeRepository() {
+	e.t.Helper()
+	if out, err := exec.Command("git", "init", "-q", e.repo).CombinedOutput(); err != nil {
+		e.t.Fatalf("git init: %v %s", err, out)
 	}
 }
 

@@ -1,6 +1,6 @@
 # Renewing the send allowance
 
-Status: proposed in pull request #976. Fixture-tested only; no live loop was changed.
+Status: built in [#976](https://github.com/looptender/looptender/pull/976), merged 2026-12-10. Fixture-tested only; no live loop was changed.
 
 The coordinator decision of 2026-12-10T12:28Z, "A send cap must not stop a thread the person is actively steering", keeps `loop.limits.max_sends` as a bound on runaway automatic sends, but it is no longer counted for the loop's whole life. Under that decision and the one at 13:55Z:
 

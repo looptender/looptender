@@ -175,6 +175,24 @@ func (c *Cursor) ACP() bool { return c != nil && c.Transport == CursorTransportA
 
 var CursorVersionPattern = regexp.MustCompile(`^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]{7,40}$`)
 
+var grokVersionLinePattern = regexp.MustCompile(`^(grok [0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6} \([0-9a-f]{7,40}\))(?: \[[a-z]{1,16}\])?$`)
+
+var grokTurnVersionPattern = regexp.MustCompile(`^grok [0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6} \([0-9a-f]{7,40}\)$`)
+
+func ValidCursorTurnVersion(v string) bool {
+	return CursorVersionPattern.MatchString(v) || grokTurnVersionPattern.MatchString(v)
+}
+
+func CursorTurnVersion(answer string) string {
+	if CursorVersionPattern.MatchString(answer) {
+		return answer
+	}
+	if m := grokVersionLinePattern.FindStringSubmatch(answer); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
 type Antigravity struct {
 	CLI     string            `yaml:"cli,omitempty"`
 	Workdir string            `yaml:"workdir"`
@@ -207,9 +225,12 @@ type Sessionpipe struct {
 	StaleAfter Duration `yaml:"stale_after,omitempty"`
 	CLI        string   `yaml:"cli,omitempty"`
 	Send       string   `yaml:"send,omitempty"`
+	Children   string   `yaml:"children,omitempty"`
 }
 
 const SessionpipeSendWakeOnly = "wake_only"
+
+const SessionpipeChildrenObserved = "observed"
 
 func (a Agent) WakesObserved() bool {
 	return a.Sessionpipe != nil && a.Sessionpipe.Send == SessionpipeSendWakeOnly
@@ -394,8 +415,8 @@ func (a Agent) validate(where string) []error {
 			add("cursor.fresh_start_versions: at most 16 versions")
 		}
 		for _, v := range a.Cursor.FreshStartVersions {
-			if !CursorVersionPattern.MatchString(v) {
-				add("cursor.fresh_start_versions: each entry must be a Grok Build (formerly Cursor) CLI version such as 2030.01.02-abcdef0")
+			if !ValidCursorTurnVersion(v) {
+				add("cursor.fresh_start_versions: each entry must be a Grok Build (formerly Cursor) CLI version such as 2030.01.02-abcdef0 or grok 1.2.3 (0123456789ab)")
 				break
 			}
 		}
@@ -476,6 +497,9 @@ func (a Agent) validate(where string) []error {
 		}
 		if s := a.Sessionpipe.Send; s != "" && s != SessionpipeSendWakeOnly {
 			add("sessionpipe.send must be %s or absent (absent never sends)", SessionpipeSendWakeOnly)
+		}
+		if s := a.Sessionpipe.Children; s != "" && s != SessionpipeChildrenObserved {
+			add("sessionpipe.children must be %s or absent (absent reads no other session)", SessionpipeChildrenObserved)
 		}
 	case a.Adapter == "claude" && a.Claude != nil:
 		if a.Claude.Workdir == "" {
@@ -566,6 +590,8 @@ func (a Agent) Model() string {
 		return a.Custom.Values["model"]
 	case a.Antigravity != nil:
 		return a.Antigravity.Model
+	case a.ACP != nil:
+		return a.ACP.Model
 	}
 	return ""
 }
