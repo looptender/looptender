@@ -24,9 +24,14 @@ what agent sessions are doing.
 
 - It shows whether the agent is working, between turns or waiting for you, in
   `looptender status` and in Studio, beside your other loops.
-- If you turn it on, it can [wake the chat's session when it is idle](sessionpipe.md#waking-an-observed-session-opt-in).
-  Sessionpipe 0.22.1 refuses a wake while the session is in use, so do not
-  count on it for a chat that is open in the editor.
+- You can turn on [waking an idle session](sessionpipe.md#waking-an-observed-session-opt-in),
+  but today a wake does not reach the open chat: with Sessionpipe 0.22.1, a copy
+  of the Claude Code session answers it and the chat shows nothing. A way to
+  reach the open chat is being tested.
+- From v0.7.0, a Claude Code chat can hand work to
+  [lanes](native-lanes.md#lanes-for-an-observed-coordinator), separate agents in
+  the background, once you set them up for its loop. This has not been tried
+  from a chat in a real editor.
 
 **What it cannot do yet**
 
@@ -53,11 +58,12 @@ what agent sessions are doing.
 4. Run the `sessionpipe sink add …` line it prints, then send the chat one
    message.
 5. Run the `doctor -c …` line it prints, and do what its last line says.
-6. Run the `start --foreground -c …` line it prints. Then
-   [open Studio in a tab](#studio-in-a-tab) from a second terminal.
+6. Run the `start --foreground -c …` line it prints, with `--background` instead
+   of `--foreground` to keep it running after the terminal closes. Then
+   [open Studio in a tab](#studio-in-a-tab).
 
-[Sessionpipe integration](sessionpipe.md#observed-sessions) has the details,
-and what Looptender reads.
+[A chat in VS Code](sessionpipe.md#a-chat-in-vs-code) has the details: questions
+that wait for you, quitting VS Code, and Codex.
 
 <a id="hand-over-a-goal"></a>
 
@@ -103,6 +109,7 @@ The command is there from v0.6.0, and on Windows from v0.7.0, where
   list, the terminal and a chat panel open, and moving between pages worked.
 - **Not tried there:** Studio's controls, such as pause and stop, and whether it
   stays signed in.
-- **Not seen by anyone yet:** either path from start to end inside VS Code,
-  including watching a chat in a running editor, and any of this page in
-  VS Code on Linux or Windows.
+- **Watching a chat:** one Claude Code chat was watched inside the same VS Code
+  on macOS the same day ([what was seen](design/vscode.md#seen-in-vs-code-on-2027-01-01)).
+- **Not seen yet:** a Codex chat in a running editor, handing over a goal from
+  VS Code's terminal, and any of this page in VS Code on Windows or Linux.
