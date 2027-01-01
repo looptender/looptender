@@ -23,7 +23,7 @@ func TestPlanRouterOn(t *testing.T) {
 	main := accounts.Entry{ID: "a1", Label: "main", Provider: login.ProviderClaude, Mode: "inherited"}
 	spare := accounts.Entry{ID: "b2", Label: "spare", Provider: login.ProviderClaude, Mode: "explicit_directory", Directory: spareDir}
 	codex := accounts.Entry{ID: "c3", Label: "codex", Provider: login.ProviderCodex, Mode: "explicit_directory", Directory: spareDir}
-	rec := routerServiceRecord{Port: 28501}
+	rec := routerServiceRecord{Port: 28501, TLS: true}
 	two := &accounts.File{Entries: []accounts.Entry{main, spare}}
 	cases := []struct {
 		name    string
@@ -33,6 +33,7 @@ func TestPlanRouterOn(t *testing.T) {
 	}{
 		{name: "not installed", in: routerOnInputs{Catalog: two, UserHome: userHome}, refusal: "`looptender router service install`"},
 		{name: "no fixed port", in: routerOnInputs{Recorded: true, Catalog: two, UserHome: userHome}, refusal: "without a fixed port"},
+		{name: "no certificate", in: routerOnInputs{Recorded: true, Record: routerServiceRecord{Port: 28501}, Catalog: two, UserHome: userHome}, refusal: "installed without TLS"},
 		{name: "no catalog", in: routerOnInputs{Recorded: true, Record: rec, UserHome: userHome}, refusal: "`looptender accounts list`"},
 		{name: "one subscription", in: routerOnInputs{Recorded: true, Record: rec, Catalog: &accounts.File{Entries: []accounts.Entry{main, codex}}, UserHome: userHome}, refusal: "1 connected. Connect another with `looptender accounts connect --provider claude-code --label <name>`"},
 		{name: "default directory not connected", in: routerOnInputs{Recorded: true, Record: rec, Catalog: &accounts.File{Entries: []accounts.Entry{spare, {ID: "d4", Label: "other", Provider: login.ProviderClaude, Mode: "explicit_directory", Directory: filepath.Join(t.TempDir(), "x")}}}, UserHome: userHome}, refusal: "--selection inherited"},
@@ -40,9 +41,9 @@ func TestPlanRouterOn(t *testing.T) {
 		{name: "set of one", in: routerOnInputs{Recorded: true, Record: rec, Catalog: two, Set: []string{"a1"}, UserHome: userHome}, refusal: "`looptender router account add --account <label>`"},
 		{name: "home out of the set", in: routerOnInputs{Recorded: true, Record: rec, Catalog: &accounts.File{Entries: []accounts.Entry{main, spare, {ID: "e5", Label: "third", Provider: login.ProviderClaude, Mode: "explicit_directory", Directory: filepath.Join(t.TempDir(), "t")}}}, Set: []string{"b2", "e5"}, UserHome: userHome}, refusal: "`looptender router account add --account main`"},
 		{name: "default directory", in: routerOnInputs{Recorded: true, Record: rec, Catalog: two, UserHome: userHome},
-			want: routerOnPlan{FrontURL: "http://127.0.0.1:28501", Settings: filepath.Join(userHome, ".claude", "settings.json"), ClaudeDir: filepath.Join(userHome, ".claude"), Home: "a1", Order: []string{"main", "spare"}}},
-		{name: "named spare directory over TLS", in: routerOnInputs{Recorded: true, Record: routerServiceRecord{Port: 28501, TLS: true}, Catalog: two, ClaudeDir: spareDir, UserHome: userHome},
-			want: routerOnPlan{FrontURL: "https://127.0.0.1:28501", TLS: true, Settings: filepath.Join(spareDir, "settings.json"), ClaudeDir: spareDir, Home: "b2", Order: []string{"main", "spare"}}},
+			want: routerOnPlan{FrontURL: "https://127.0.0.1:28501", Settings: filepath.Join(userHome, ".claude", "settings.json"), ClaudeDir: filepath.Join(userHome, ".claude"), Home: "a1", Order: []string{"main", "spare"}}},
+		{name: "named spare directory", in: routerOnInputs{Recorded: true, Record: rec, Catalog: two, ClaudeDir: spareDir, UserHome: userHome},
+			want: routerOnPlan{FrontURL: "https://127.0.0.1:28501", Settings: filepath.Join(spareDir, "settings.json"), ClaudeDir: spareDir, Home: "b2", Order: []string{"main", "spare"}}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -53,7 +54,7 @@ func TestPlanRouterOn(t *testing.T) {
 				}
 				return
 			}
-			if refusal != "" || got.FrontURL != c.want.FrontURL || got.TLS != c.want.TLS || got.Settings != c.want.Settings || got.Home != c.want.Home || strings.Join(got.Order, ",") != strings.Join(c.want.Order, ",") {
+			if refusal != "" || got.FrontURL != c.want.FrontURL || got.Settings != c.want.Settings || got.Home != c.want.Home || strings.Join(got.Order, ",") != strings.Join(c.want.Order, ",") {
 				t.Fatalf("plan = %+v, %q; want %+v", got, refusal, c.want)
 			}
 		})
@@ -99,7 +100,7 @@ func TestRouterOnOneStep(t *testing.T) {
 		t.Fatalf("one-step on did not record the set it used: %v", st.Accounts)
 	}
 	env := readPointedSettingsEnv(t, filepath.Join(home.dir, "settings.json"))
-	if env[pointer.KeyBaseURL] != "http://127.0.0.1:"+strconv.Itoa(port) {
+	if env[pointer.KeyBaseURL] != "https://127.0.0.1:"+strconv.Itoa(port) || env[pointer.KeyTrust] != filepath.Join(h.routerDir, routerFrontCertName) {
 		t.Fatalf("pointed at %q", env[pointer.KeyBaseURL])
 	}
 	secret := extractClientSecret(t, env[pointer.KeyHeaders])
@@ -173,7 +174,7 @@ func TestRouterPicksUpNewlyConnectedSubscription(t *testing.T) {
 
 func writeTestServiceRecord(t *testing.T, dir, accountsDir string, port int) {
 	t.Helper()
-	if err := writePrivateJSON(filepath.Join(dir, routerServiceRecordName), routerServiceRecord{SchemaVersion: 1, Backend: "launchd", Dir: dir, AccountsDir: accountsDir, Port: port}); err != nil {
+	if err := writePrivateJSON(filepath.Join(dir, routerServiceRecordName), routerServiceRecord{SchemaVersion: 1, Backend: "launchd", Dir: dir, AccountsDir: accountsDir, Port: port, TLS: true}); err != nil {
 		t.Fatal(err)
 	}
 }

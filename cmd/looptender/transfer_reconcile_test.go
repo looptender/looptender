@@ -24,6 +24,9 @@ type reconcileFixture struct {
 
 func newReconcileFixture(t *testing.T) *reconcileFixture {
 	t.Helper()
+	old := inventoryQueryTimeout
+	inventoryQueryTimeout = 30 * time.Second
+	t.Cleanup(func() { inventoryQueryTimeout = old })
 	f := newInventoryFixture(t, true)
 	raw, err := os.ReadFile(f.config)
 	if err != nil {

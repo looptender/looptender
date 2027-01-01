@@ -3,20 +3,19 @@ package bb
 import (
 	"context"
 	"encoding/json"
-	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/looptender/looptender/internal/displayname"
 )
 
-var inheritedTitle = regexp.MustCompile(`^From “(.*)” · keepgoing: .+ \(continued, [a-f0-9]{8}\)$`)
-
-func (a *Adapter) ContinuationTitle(ctx context.Context, source, fallback string) string {
+func (a *Adapter) SourceTitle(ctx context.Context, source string) string {
 	if !childIDPattern.MatchString(source) {
-		return fallback
+		return ""
 	}
 	out, err := a.showThread(ctx, source)
 	if _, failed := envelopeError(out); failed || err != nil {
-		return fallback
+		return ""
 	}
 	var resp struct {
 		Thread *struct {
@@ -26,13 +25,10 @@ func (a *Adapter) ContinuationTitle(ctx context.Context, source, fallback string
 		} `json:"thread"`
 	}
 	if json.Unmarshal(out, &resp) != nil || resp.Thread == nil || resp.Thread.ID != source {
-		return fallback
+		return ""
 	}
 	for _, title := range []string{resp.Thread.Title, resp.Thread.Fallback} {
-		title = strings.TrimSpace(title)
-		if parts := inheritedTitle.FindStringSubmatch(title); parts != nil {
-			title = parts[1]
-		}
+		title = displayname.WithoutContinuation(strings.TrimSpace(title))
 		if title == "" || strings.HasPrefix(title, "Continue from ") || strings.HasPrefix(title, "keepgoing: ") || strings.HasPrefix(title, "From “") {
 			continue
 		}
@@ -43,7 +39,7 @@ func (a *Adapter) ContinuationTitle(ctx context.Context, source, fallback string
 		if len(runes) > 120 {
 			title = string(runes[:120]) + "…"
 		}
-		return "From “" + title + "” · " + fallback
+		return title
 	}
-	return fallback
+	return ""
 }
