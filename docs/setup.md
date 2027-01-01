@@ -371,7 +371,7 @@ looptender-dev init --non-interactive --agent cursor \
   --task-file /private/example-task.md --with-goal --max-sends 10
 ```
 
-Setup resolves `agent` on `PATH` and saves that executable, the project directory and optional `--model`. It never runs the provider or checks/changes its login; run `looptender doctor` afterwards to check the CLI version and stored login. Existing Grok Build credentials and permissions are inherited, and Grok Build must already trust the project directory or the first turn fails before it starts. Setup cannot add Grok Build as a fallback for another agent; write that candidate [by hand](fallbacks.md#candidates). `--dry-run` and the private stdin/JSON path below work as for other targets.
+Setup resolves `agent` on `PATH` and saves that executable, the project directory and optional `--model`. It never runs the provider or checks/changes its login; run `looptender doctor` afterwards to check the CLI version and stored login. Existing Grok Build credentials and permissions are inherited, and Grok Build must already trust the project directory or the first turn fails before it starts. `init --fallback` cannot add Grok Build as a fallback for another agent; use [`fallbacks add`](fallbacks.md#add-a-fallback-with-guided-setup) after setup. `--dry-run` and the private stdin/JSON path below work as for other targets.
 
 Grok Build can run its turns in two ways (unreleased). Setup asks which when both commands are on `PATH`; in a script, pass `--grok-transport`.
 

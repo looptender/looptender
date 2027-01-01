@@ -210,7 +210,7 @@ An Antigravity send only starts a detached worker, so most takeover failures hap
 
 The first handoff to an Antigravity candidate starts a new ACP conversation with the brief in that candidate's own target directory; later turns, and a later handoff to the same candidate, resume it. A switch-back to an Antigravity primary resumes its saved conversation; no test covers that yet. The probe does not read permission holds: a candidate holding an unadopted permission interruption can be probed healthy, and its send is then refused, which counts as a [rejected takeover](operations.md#rejected-takeover-briefs).
 
-Guided `fallbacks add` adds Claude Code, Codex and BB fallbacks to an Antigravity primary that names its model; an Antigravity candidate is written by hand, as in [Candidates](fallbacks.md#candidates).
+Guided `fallbacks add` adds Claude Code, Codex, Grok Build and BB fallbacks to an Antigravity primary that names its model; an Antigravity candidate is written by hand, as in [Candidates](fallbacks.md#candidates).
 
 ## Local and remote workspaces
 
