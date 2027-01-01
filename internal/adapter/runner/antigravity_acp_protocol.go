@@ -53,6 +53,7 @@ type AntigravityACPOutcome struct {
 	UnsupportedProtocolVersion bool
 	UnknownKinds               []string
 	UnnamedKinds               bool
+	Unopenable                 bool
 }
 
 type AntigravityACPGate struct {
@@ -399,6 +400,7 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 			}
 		} else if ok, code := acpErrorCode(fields["error"]); g.phase == "confirming" {
 			g.out.SessionNotFound = ok && code == acpSessionNotFoundCode
+			g.out.Unopenable = ok && code != acpSessionNotFoundCode && code != acpAuthRequiredCode
 		} else if ok && code == acpAuthRequiredCode && len(g.permissions) == 0 && g.phase != "cancelling" {
 			g.out.AuthRequired = true
 		} else if ok && g.phase == "opening" && g.saved != "" && g.confirmLost && g.canLoad {

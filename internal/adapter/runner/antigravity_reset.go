@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/snapshot"
@@ -20,7 +21,11 @@ var (
 var removeAntigravitySession = os.Remove
 
 func (d Dir) antigravityResetTurn() (string, error) {
-	fields, err := d.readAntigravityObject(antigravityResetName, 2)
+	return acpObjects(d.readAntigravityObject).antigravityResetTurn()
+}
+
+func (read acpObjects) antigravityResetTurn() (string, error) {
+	fields, err := read(antigravityResetName, 2)
 	if err != nil || fields == nil {
 		return "", err
 	}
@@ -54,7 +59,19 @@ func (d Dir) saveAntigravityReset(turn string) error {
 }
 
 func (a *Antigravity) ResetSession() (had bool, err error) {
-	if a.cfg.Profile != "" {
+	had, err = a.resetSession()
+	prefix := map[string]string{ACPProfileGeneric: "acp: ", ACPProfileGrok: "grok: "}[a.cfg.Profile]
+	if err == nil || prefix == "" || errors.Is(err, ErrTurnRunning) || errors.Is(err, ErrAntigravityResetUnconfirmed) || errors.Is(err, ErrAntigravityResetHeld) {
+		return had, err
+	}
+	if text, named := strings.CutPrefix(err.Error(), "antigravity: "); named {
+		return had, errors.New(prefix + text)
+	}
+	return had, err
+}
+
+func (a *Antigravity) resetSession() (had bool, err error) {
+	if a.cfg.Profile != "" && a.cfg.Profile != ACPProfileGeneric && a.cfg.Profile != ACPProfileGrok {
 		return false, adapter.ErrUnsupported{Op: "session reset for this ACP profile"}
 	}
 	sending, err := a.holdSend()
@@ -100,11 +117,14 @@ func (a *Antigravity) ResetSession() (had bool, err error) {
 
 func (a *Antigravity) forgetAntigravitySession() (removed bool, err error) {
 	err = removeAntigravitySession(a.dir.path(antigravitySessionName))
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false, errors.New("antigravity: the reset is recorded but the saved conversation could not be removed; run session reset again")
 	}
-	return true, nil
+	removed = err == nil
+	if a.cfg.Profile == ACPProfileGrok {
+		if err := removeAntigravitySession(a.dir.path(grokACPSessionHomeName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return removed, errors.New("antigravity: the saved conversation was forgotten but the GROK_HOME recorded with it could not be removed; run session reset again")
+		}
+	}
+	return removed, nil
 }

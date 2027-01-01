@@ -233,3 +233,29 @@ func TestAntigravityACPExchangeSavesTheHoldBeforeAnsweringAQuestion(t *testing.T
 		t.Fatalf("reply: %s", got)
 	}
 }
+
+func TestACPExchangeHoldsOnAQuestionStraightAfterACustomRequest(t *testing.T) {
+	saved := false
+	w := &acpExchangeWriter{}
+	w.before = func(p []byte) {
+		if (strings.Contains(string(p), `"session/cancel"`) || strings.Contains(string(p), `"action"`)) && !saved {
+			t.Errorf("wrote %s before the hold was saved", p)
+		}
+	}
+	stream := acpExchangeStream(false, `{"jsonrpc":"2.0","id":"custom-1","method":"_example.com/ask","params":{}}`, acpQuestion(`1`, acpFixtureSession, "form"), acpResult("cancelled"))
+	out, err := ExchangeAntigravityACP(context.Background(), strings.NewReader(stream), w, "", t.TempDir(), "fictional task", func(_ context.Context, c AntigravityACPCheckpoint) error {
+		if c.NeedsUser {
+			saved = true
+		}
+		return nil
+	})
+	if err != nil || !saved || !out.NeedsUser || out.TurnReturned || out.Failed || len(w.frames) != 6 {
+		t.Fatalf("outcome %+v err=%v saved=%v writes=%d", out, err, saved, len(w.frames))
+	}
+	if got := string(w.frames[3]); !strings.Contains(got, `"id":"custom-1"`) || !strings.Contains(got, "-32601") {
+		t.Fatalf("custom request answer: %s", got)
+	}
+	if got := string(w.frames[5]); !strings.Contains(got, `"result":{"action":"cancel"}`) || strings.Contains(got, "-32601") {
+		t.Fatalf("question answer: %s", got)
+	}
+}

@@ -145,7 +145,7 @@ func TestAntigravityResetRefusals(t *testing.T) {
 		}
 	})
 	t.Run("another ACP profile", func(t *testing.T) {
-		for _, profile := range []string{ACPProfileGeneric, ACPProfileGrok} {
+		for _, profile := range []string{"example-unknown-profile"} {
 			w := newAntigravityWorld(t, "ok", false)
 			w.a.cfg.Profile = profile
 			var unsupported adapter.ErrUnsupported

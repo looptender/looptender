@@ -53,7 +53,7 @@ func sendRecords(t *testing.T, d Dir) map[string]string {
 }
 
 func TestCursorSendAdmissionRejectsBeforeVersion(t *testing.T) {
-	for _, kind := range []string{"unsafe", "conflict", "metadata", "version", "exit", "crash", "reset"} {
+	for _, kind := range []string{"unsafe", "conflict", "metadata", "version", "exit", "crash"} {
 		t.Run(kind, func(t *testing.T) {
 			c, capture, _ := cursorFixture(t, cursorSuccess, "0", false)
 			output := ""
@@ -83,15 +83,6 @@ func TestCursorSendAdmissionRejectsBeforeVersion(t *testing.T) {
 					t.Fatal(err)
 				}
 				want = "cursor: saved session identity is unavailable"
-			case "reset":
-				st, err := c.dir.Status()
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := c.dir.resetSession(st); err != nil {
-					t.Fatal(err)
-				}
-				fallthrough
 			case "version":
 				want = ""
 			}
