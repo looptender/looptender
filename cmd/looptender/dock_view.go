@@ -2383,6 +2383,8 @@ func dockLimits(st *statusOut, now time.Time) []dockLimit {
 	}
 	if len(out) == 0 && st.WorkBounds.Unbounded {
 		out = append(out, dockLimit{Label: "", Phrase: "None set"})
+	} else if len(out) == 0 && len(st.WorkBounds.Limits) == 0 && st.PrimaryAgent.Observed && !st.PrimaryAgent.Wakes {
+		out = append(out, dockLimit{Label: "", Phrase: "None set; nothing is sent"})
 	}
 	for i := range out {
 		if len(out[i].Text) == 0 {
