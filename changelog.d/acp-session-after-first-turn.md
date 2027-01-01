@@ -1,0 +1,1 @@
+- A loop on the ACP transport (Grok Build, Antigravity or another ACP agent) that is paused right after its first turn can be opened: `status` and `looptender open` read the session from the finished turn, without waiting for another check.

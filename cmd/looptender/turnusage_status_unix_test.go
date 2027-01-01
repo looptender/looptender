@@ -78,6 +78,15 @@ func TestTargetReportsTurnUsageByAgent(t *testing.T) {
 	}
 }
 
+func TestGrokBuildReportsTurnUsageOnlyThroughACP(t *testing.T) {
+	for transport, want := range map[string]bool{"": false, "print": false, config.CursorTransportACP: true} {
+		cfg := &config.Config{Loop: config.Loop{StateDir: t.TempDir(), Agent: config.Agent{Adapter: "cursor", Cursor: &config.Cursor{Transport: transport}}}}
+		if got := targetReportsTurnUsage(cfg, state.File{}); got != want {
+			t.Errorf("transport %q: %v, want %v", transport, got, want)
+		}
+	}
+}
+
 func TestStatusJSONHasTurnUsage(t *testing.T) {
 	f := newFixture(t)
 	f.run("enable")

@@ -86,17 +86,21 @@ func TestWaysPerProvider(t *testing.T) {
 func TestOnlyPersonTestedWaysAreMarkedTried(t *testing.T) {
 	tried := map[string]bool{}
 	for _, in := range []Input{
-		{Adapter: "claude"}, {Adapter: "codex"}, {Adapter: "antigravity"}, {Adapter: "cursor", ACP: true},
+		{Adapter: "claude"}, {Adapter: "codex"}, {Adapter: "antigravity"}, {Adapter: "cursor", ACP: true}, {Adapter: "cursor"},
 	} {
 		in.Session, in.Home = fictionalSession, Home{Recorded: true}
 		for _, w := range Ways(in).Ways {
-			tried[w.ID] = w.Tried
+			name := w.ID
+			if in.Adapter == "cursor" && !in.ACP {
+				name += " print"
+			}
+			tried[name] = w.Tried
 			if !w.Tried && !strings.Contains(w.Evidence, "ocumented") {
 				t.Errorf("%s untried without saying so: %q", w.ID, w.Evidence)
 			}
 		}
 	}
-	want := map[string]bool{"claude-code-terminal": true, "claude-desktop": true, "codex-app": true, "codex-terminal": false, "antigravity-terminal": false, "grok-build-terminal": false}
+	want := map[string]bool{"claude-code-terminal": true, "claude-desktop": true, "codex-app": true, "codex-terminal": false, "antigravity-terminal": false, "grok-build-terminal": true, "grok-build-terminal print": false}
 	if !reflect.DeepEqual(tried, want) {
 		t.Fatalf("tried %v", tried)
 	}
@@ -153,7 +157,7 @@ func TestClaudeSetupNoteOnlyForAnAccountFolder(t *testing.T) {
 }
 
 func TestUnsupportedSaysSoPlainly(t *testing.T) {
-	for _, adapter := range []string{"bb", "process", "sessionpipe", "custom", "cursor", "fictional-agent"} {
+	for _, adapter := range []string{"bb", "process", "sessionpipe", "custom", "fictional-agent"} {
 		r := Ways(Input{Adapter: adapter, Session: fictionalSession})
 		if r.Unsupported == "" || len(r.Ways) != 0 {
 			t.Errorf("%s: %+v", adapter, r)
