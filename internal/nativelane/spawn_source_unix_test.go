@@ -210,7 +210,7 @@ func TestALaneStopsOnlyForAFilterItsAttributesName(t *testing.T) {
 			s.write(t, attributes, tc.personal)
 			runGitT(t, s.repo, "config", "--file", s.global, "core.attributesFile", attributes)
 			s.write(t, filepath.Join(s.repo, ".gitattributes"), "notes.txt filter=example\n"+tc.repository)
-			runGitT(t, s.repo, "commit", "-q", "-m", "example attributes", "--", ".gitattributes")
+			runGitT(t, s.repo, "commit", "-q", "--allow-empty", "-m", "example attributes", "--", ".gitattributes")
 			_, err := s.spawn(t, s.repo)
 			if tc.refused {
 				s.requireRefused(t, err, "filter.unused.smudge")
