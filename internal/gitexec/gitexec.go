@@ -2,6 +2,7 @@ package gitexec
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -29,7 +30,11 @@ func Env(base []string) []string {
 			out = append(out, kv)
 		}
 	}
-	return append(out, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL="+NoProtocol)
+	return append(out, readOnlyEnv()...)
+}
+
+func readOnlyEnv() []string {
+	return []string{"GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=" + NoProtocol}
 }
 
 func IsolatedEnv(base []string) []string {
@@ -51,7 +56,7 @@ func Command(ctx context.Context, base []string, args ...string) *exec.Cmd {
 }
 
 func IsolatedArgs(args ...string) []string {
-	return Args(append([]string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull, "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all", "-c", "status.submoduleSummary=false", "-c", "log.showSignature=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.pager=cat"}, args...)...)
+	return Args(append([]string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull, "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all", "-c", "status.submoduleSummary=false", "-c", "log.showSignature=false", "-c", "log.mailmap=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.pager=cat"}, args...)...)
 }
 
 func Isolated(ctx context.Context, base []string, args ...string) *exec.Cmd {
@@ -65,8 +70,14 @@ func Progress(ctx context.Context, base []string, args ...string) *exec.Cmd {
 	if Isolating(ctx) {
 		return Isolated(ctx, base, args...)
 	}
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Env = append(append([]string(nil), base...), "GIT_OPTIONAL_LOCKS=0")
+	cmd := exec.CommandContext(ctx, "git", IsolatedArgs(args...)...)
+	cmd.Env = ProgressEnv(base)
 	winbatch.Quote(cmd)
 	return cmd
 }
+
+func ProgressEnv(base []string) []string {
+	return append(append([]string(nil), base...), readOnlyEnv()...)
+}
+
+var errFilterName = errors.New("a content filter has a name this build cannot turn off")

@@ -1,10 +1,10 @@
 package supervise
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
@@ -48,14 +48,24 @@ func (t *tick) modelStep(a adapter.Adapter, target string, obs decide.Observatio
 		return false, nil
 	}
 	w := obs.LimitWindow
-	if obs.State != decide.Error || obs.ErrorClass != decide.ErrRateLimit || !obs.ResetsAt.After(t.now) || w.Kind() != "weekly_model" {
+	if obs.State != decide.Error || obs.ErrorClass != decide.ErrRateLimit || !obs.ResetsAt.After(t.now) || w.AllModels() {
 		return false, nil
 	}
 	r, canRetry := a.(adapter.TurnRetrier)
 	if !canRetry {
 		return false, nil
 	}
-	blocked := strings.ToLower(w.Model())
+	blocked := w.Model()
+	if blocked == "" {
+		blocked = state.ModelFamily(obs.LimitModel)
+		if blocked == "" {
+			t.warn("model step-down: the usage limit names no model and BB reported none for the turn that reached it, so the model was not changed")
+			return false, nil
+		}
+		if state.ModelFamily(obs.TurnModel) != blocked {
+			return false, nil
+		}
+	}
 	i := -1
 	for n, m := range setting.Models {
 		if blocked != "" && state.ModelFamily(m) == blocked {
@@ -75,7 +85,7 @@ func (t *tick) modelStep(a adapter.Adapter, target string, obs decide.Observatio
 		return false, nil
 	}
 	next := setting.Models[i+1]
-	step := state.ModelStep{From: setting.Models[i], To: next, Window: w.Key, ResetsAt: obs.ResetsAt.UTC(), At: t.now}
+	step := state.ModelStep{From: setting.Models[i], To: next, Window: cmp.Or(w.Key, w.Words()), ResetsAt: obs.ResetsAt.UTC(), At: t.now}
 	if rec != nil {
 		step.From, step.ResetsAt = rec.From, rec.ResetsAt
 	}
@@ -96,8 +106,8 @@ func (t *tick) modelStep(a adapter.Adapter, target string, obs decide.Observatio
 		return false, nil
 	}
 	t.res.ModelStep = "stepped_down"
-	t.saveModelStepNote(fmt.Sprintf("[keepgoing:model-step to=%s from=%s resets=%s]\nlooptender notice: this conversation now runs on %s instead of %s, on the same account, because %s's weekly limit was reached. It moves back to %s after that limit resets at %s.",
-		next, step.From, step.ResetsAt.Format(time.RFC3339), next, step.From, step.From, step.From, step.ResetsAt.Format(time.RFC3339)))
+	t.saveModelStepNote(fmt.Sprintf("[keepgoing:model-step to=%s from=%s resets=%s]\nlooptender notice: this conversation now runs on %s instead of %s, on the same account, because %s reached a usage limit (%s). It moves back to %s after that limit resets at %s.",
+		next, step.From, step.ResetsAt.Format(time.RFC3339), next, step.From, step.From, w.Words(), step.From, step.ResetsAt.Format(time.RFC3339)))
 	if _, err := t.reserveSend(string(decide.Reprompt), target); err != nil {
 		return true, err
 	}
@@ -155,7 +165,7 @@ func (t *tick) stepBack(ms adapter.ModelSetter, rec state.ModelStep, obs decide.
 	}
 	t.clearModelStep()
 	t.res.ModelStep = "stepped_back"
-	t.saveModelStepNote(fmt.Sprintf("[keepgoing:model-step to=%s from=%s]\nlooptender notice: this conversation is back on %s: the weekly limit that moved it to %s has reset.", rec.From, rec.To, rec.From, rec.To))
+	t.saveModelStepNote(fmt.Sprintf("[keepgoing:model-step to=%s from=%s]\nlooptender notice: this conversation is back on %s: the usage limit that moved it to %s has reset.", rec.From, rec.To, rec.From, rec.To))
 	return nil
 }
 

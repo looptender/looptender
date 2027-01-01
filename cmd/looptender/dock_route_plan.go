@@ -345,6 +345,8 @@ type routePlanAccountMeta struct {
 	limitActive         bool
 	limitResets         *time.Time
 	usedPercent         *float64
+	claudeModels        []accounts.ClaudeWindow
+	claudeFresh         bool
 	usedPercentByFamily map[string]float64
 	limitActiveByFamily map[string]bool
 	limitResetsByFamily map[string]*time.Time
@@ -432,6 +434,13 @@ func buildRoutePlanAccountMap(catalog *accounts.File, view accounts.View, qViews
 				}
 				if math.IsNaN(used) || math.IsInf(used, 0) || used < 0 || used > 100 {
 					return
+				}
+				if e.Provider == "claude-code" {
+					if model := accounts.ClaudeWindowModel(bucketKey); model != "" {
+						meta.claudeModels = append(meta.claudeModels, accounts.ClaudeWindow{Key: bucketKey, Model: model, UsedPercent: used, ResetsAt: resetsAt})
+						meta.claudeFresh = fresh
+						return
+					}
 				}
 				if e.Provider == "antigravity" {
 					fam := antigravityBucketFamily(bucketKey)
@@ -696,6 +705,20 @@ func applyAccountMetaToRung(r *routeplan.RungInput, meta routePlanAccountMeta, o
 			r.UsedPercent = &cp
 		}
 		return
+	}
+	for _, w := range meta.claudeModels {
+		if !accounts.ClaudeModelMatches(w.Model, r.Model) {
+			continue
+		}
+		if meta.claudeFresh && (meta.usedPercent == nil || *meta.usedPercent < w.UsedPercent) {
+			meta.usedPercent = &w.UsedPercent
+		}
+		if w.UsedPercent >= 100 {
+			meta.limitActive = true
+			if w.ResetsAt != nil && (meta.limitResets == nil || w.ResetsAt.Before(*meta.limitResets)) {
+				meta.limitResets = w.ResetsAt
+			}
+		}
 	}
 	if meta.limitActive {
 		r.Limit.Active = true

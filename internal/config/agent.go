@@ -175,6 +175,24 @@ func (c *Cursor) ACP() bool { return c != nil && c.Transport == CursorTransportA
 
 var CursorVersionPattern = regexp.MustCompile(`^[0-9]{4}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]{7,40}$`)
 
+var grokVersionLinePattern = regexp.MustCompile(`^(grok [0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6} \([0-9a-f]{7,40}\))(?: \[[a-z]{1,16}\])?$`)
+
+var grokTurnVersionPattern = regexp.MustCompile(`^grok [0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6} \([0-9a-f]{7,40}\)$`)
+
+func ValidCursorTurnVersion(v string) bool {
+	return CursorVersionPattern.MatchString(v) || grokTurnVersionPattern.MatchString(v)
+}
+
+func CursorTurnVersion(answer string) string {
+	if CursorVersionPattern.MatchString(answer) {
+		return answer
+	}
+	if m := grokVersionLinePattern.FindStringSubmatch(answer); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
 type Antigravity struct {
 	CLI     string            `yaml:"cli,omitempty"`
 	Workdir string            `yaml:"workdir"`
@@ -190,6 +208,15 @@ type ACPConfig struct {
 	Command []string          `yaml:"command"`
 	Workdir string            `yaml:"workdir"`
 	Env     map[string]string `yaml:"env,omitempty"`
+	Model   string            `yaml:"model,omitempty"`
+	Effort  string            `yaml:"effort,omitempty"`
+}
+
+func ValidACPOption(v string) bool {
+	if v == "" || len(v) > 128 || !utf8.ValidString(v) || strings.TrimSpace(v) != v {
+		return false
+	}
+	return strings.IndexFunc(v, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }) < 0
 }
 
 type Sessionpipe struct {
@@ -388,8 +415,8 @@ func (a Agent) validate(where string) []error {
 			add("cursor.fresh_start_versions: at most 16 versions")
 		}
 		for _, v := range a.Cursor.FreshStartVersions {
-			if !CursorVersionPattern.MatchString(v) {
-				add("cursor.fresh_start_versions: each entry must be a Grok Build (formerly Cursor) CLI version such as 2030.01.02-abcdef0")
+			if !ValidCursorTurnVersion(v) {
+				add("cursor.fresh_start_versions: each entry must be a Grok Build (formerly Cursor) CLI version such as 2030.01.02-abcdef0 or grok 1.2.3 (0123456789ab)")
 				break
 			}
 		}
@@ -451,6 +478,12 @@ func (a Agent) validate(where string) []error {
 				add("acp.env[%q] must be valid UTF-8 with no control characters", k)
 				break
 			}
+		}
+		if a.ACP.Model != "" && !ValidACPOption(a.ACP.Model) {
+			add("acp.model must be one value the agent offers for its model option: at most 128 bytes with no spaces or control characters")
+		}
+		if a.ACP.Effort != "" && !ValidACPOption(a.ACP.Effort) {
+			add("acp.effort must be one value the agent offers for its thought level option: at most 128 bytes with no spaces or control characters")
 		}
 	case a.Adapter == SessionpipeAdapter && a.Sessionpipe != nil:
 		if _, _, ok := SplitSessionpipeRef(a.Sessionpipe.Session); !ok {

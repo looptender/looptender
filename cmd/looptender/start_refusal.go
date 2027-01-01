@@ -28,6 +28,7 @@ const (
 	stoppedOwnerMoved      = "ownership_moved"
 	refusedUnwritable      = "not_writable"
 	refusedStateDirChanged = "state_dir_changed"
+	refusedConfigLocation  = configLocationReason
 )
 
 const modeStopped = "running"
@@ -40,6 +41,7 @@ var refusalText = map[string]string{
 	stoppedOwnerMoved:      "the loop's ownership moved to a BB thread this supervisor was not started for",
 	refusedUnwritable:      "it cannot write a directory the daemon must write",
 	refusedStateDirChanged: "the configuration names another state directory than the service was installed for",
+	refusedConfigLocation:  "the configuration or a route file is in a folder the loop's sandboxed agent may write",
 }
 
 type startRefusal struct {

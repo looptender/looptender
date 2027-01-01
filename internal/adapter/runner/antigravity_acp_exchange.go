@@ -29,7 +29,11 @@ func ExchangeAntigravityACPWith(ctx context.Context, r io.Reader, w io.Writer, s
 }
 
 func ExchangeGenericACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, prompt string, checkpoint func(context.Context, AntigravityACPCheckpoint) error) (AntigravityACPOutcome, error) {
-	g, err := NewGenericACPGate(saved)
+	return ExchangeGenericACPWith(ctx, r, w, saved, cwd, prompt, GenericACPSettings{}, checkpoint)
+}
+
+func ExchangeGenericACPWith(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, prompt string, want GenericACPSettings, checkpoint func(context.Context, AntigravityACPCheckpoint) error) (AntigravityACPOutcome, error) {
+	g, err := NewGenericACPGateWith(saved, want)
 	if err != nil {
 		return AntigravityACPOutcome{Failed: true}, errors.New("acp: exchange configuration failed")
 	}

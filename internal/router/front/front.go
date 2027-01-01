@@ -32,6 +32,7 @@ type Health struct {
 	Front  int    `json:"front"`
 	Open   int64  `json:"open"`
 	Folder string `json:"folder,omitempty"`
+	Held   bool   `json:"heldPort,omitempty"`
 }
 
 var ErrNoRouter = errors.New("no router is running")
@@ -95,6 +96,7 @@ type Config struct {
 	Port      int
 	Client    func(secret string) (client string, ok bool)
 	Folder    func() string
+	Held      bool
 	Transport http.RoundTripper
 	Now       func() time.Time
 
@@ -210,14 +212,17 @@ func (f *Front) Serve(ln net.Listener) error {
 	return nil
 }
 
-func (f *Front) ServeTLS(ln net.Listener, cert tls.Certificate) error {
+func (f *Front) ServeTLS(ln net.Listener, cert func() (*tls.Certificate, error)) error {
 	return f.Serve(&handshaking{
 		Listener: ln,
 		front:    f,
-		config:   &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
-		ready:    make(chan net.Conn),
-		done:     make(chan struct{}),
-		slots:    make(chan struct{}, maxHandshakes),
+		config: &tls.Config{
+			GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return cert() },
+			MinVersion:     tls.VersionTLS12,
+		},
+		ready: make(chan net.Conn),
+		done:  make(chan struct{}),
+		slots: make(chan struct{}, maxHandshakes),
 	})
 }
 
@@ -451,7 +456,7 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == HealthPath {
 		w.Header().Set("Content-Type", "application/json")
-		health := Health{Front: Protocol, Open: f.open.Load()}
+		health := Health{Front: Protocol, Open: f.open.Load(), Held: f.cfg.Held}
 		if f.cfg.Folder != nil {
 			health.Folder = f.cfg.Folder()
 		}

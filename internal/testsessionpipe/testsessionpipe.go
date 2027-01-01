@@ -43,8 +43,12 @@ type Lab struct {
 	t          testing.TB
 	Program    string
 	EventsFile string
+	Harness    string
+	ID         string
 	Session    string
 	Version    string
+	Work       string
+	Home       string
 	node       string
 	hook       string
 	work       string
@@ -52,6 +56,11 @@ type Lab struct {
 }
 
 func Start(t testing.TB) *Lab {
+	t.Helper()
+	return StartFor(t, Harness, SessionID)
+}
+
+func StartFor(t testing.TB, harness, id string) *Lab {
 	t.Helper()
 	program := os.Getenv(ProgramEnv)
 	if program == "" {
@@ -84,8 +93,9 @@ func Start(t testing.TB) *Lab {
 		}
 	})
 	home := filepath.Join(root, "home")
-	l := &Lab{t: t, Program: program, node: node, hook: hookProgram(t, program), Session: Harness + ":" + SessionID,
-		EventsFile: filepath.Join(root, "out", "events.jsonl"), work: filepath.Join(root, "work", Folder)}
+	l := &Lab{t: t, Program: program, node: node, hook: hookProgram(t, program), Harness: harness, ID: id, Session: harness + ":" + id,
+		EventsFile: filepath.Join(root, "out", "events.jsonl"), Work: filepath.Join(root, "work", Folder), Home: home}
+	l.work = l.Work
 	for _, dir := range []string{home, filepath.Dir(l.EventsFile), l.work, filepath.Join(root, "tmp")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -128,7 +138,7 @@ func Start(t testing.TB) *Lab {
 		t.Fatalf("sessionpipe --version: %v", err)
 	}
 	l.Version = strings.TrimSpace(string(version))
-	l.must("install", "--"+Harness, "--machine", "example-machine", "--no-status-line")
+	l.must("install", "--"+harness, "--machine", "example-machine", "--no-status-line")
 	tier := os.Getenv(SinkTierEnv)
 	if tier == "" {
 		tier = "0"
@@ -231,13 +241,23 @@ func (l *Lab) HookFor(session, askedBy, event string, extra map[string]any) {
 	for k, v := range extra {
 		payload[k] = v
 	}
+	l.send(askedBy, event, payload)
+}
+
+func (l *Lab) Send(event string, payload map[string]any) {
+	l.t.Helper()
+	l.send("", event, payload)
+}
+
+func (l *Lab) send(askedBy, event string, payload map[string]any) {
+	l.t.Helper()
 	body, err := json.Marshal(payload)
 	if err != nil {
 		l.t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(l.t.Context(), time.Minute)
 	defer cancel()
-	cmd := l.command(ctx, l.node, []string{l.hook, Harness, event})
+	cmd := l.command(ctx, l.node, []string{l.hook, l.Harness, event})
 	if askedBy != "" {
 		cmd.Env = append(append([]string(nil), l.env...), AskedByEnv+"="+askedBy)
 	}
@@ -262,11 +282,14 @@ func (l *Lab) types(session string) []string {
 	for lines.Scan() {
 		var e struct {
 			Type    string `json:"type"`
+			Harness struct {
+				Name string `json:"name"`
+			} `json:"harness"`
 			Session struct {
 				ID string `json:"id"`
 			} `json:"session"`
 		}
-		if json.Unmarshal(lines.Bytes(), &e) == nil && e.Session.ID == session {
+		if json.Unmarshal(lines.Bytes(), &e) == nil && e.Session.ID == session && e.Harness.Name == l.Harness {
 			types = append(types, e.Type)
 		}
 	}
@@ -275,7 +298,7 @@ func (l *Lab) types(session string) []string {
 
 func (l *Lab) WaitFor(eventType string, count int) {
 	l.t.Helper()
-	l.WaitForSession(SessionID, eventType, count)
+	l.WaitForSession(l.ID, eventType, count)
 }
 
 func (l *Lab) WaitForSession(session, eventType string, count int) {
@@ -301,3 +324,7 @@ func (l *Lab) Step(event string, extra map[string]any, eventType string, count i
 	l.Hook(event, extra)
 	l.WaitFor(eventType, count)
 }
+
+func (l *Lab) Types() []string { return l.types(l.ID) }
+
+func (l *Lab) HookEnv(name, value string) { l.env = append(l.env, name+"="+value) }
