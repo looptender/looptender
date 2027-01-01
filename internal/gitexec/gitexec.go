@@ -56,7 +56,7 @@ func Command(ctx context.Context, base []string, args ...string) *exec.Cmd {
 }
 
 func IsolatedArgs(args ...string) []string {
-	return Args(append([]string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull, "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all", "-c", "status.submoduleSummary=false", "-c", "log.showSignature=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.pager=cat"}, args...)...)
+	return Args(append([]string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull, "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all", "-c", "status.submoduleSummary=false", "-c", "log.showSignature=false", "-c", "log.mailmap=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.pager=cat"}, args...)...)
 }
 
 func Isolated(ctx context.Context, base []string, args ...string) *exec.Cmd {

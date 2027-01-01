@@ -1,0 +1,1046 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/looptender/looptender/docs/schemas/limits-plan-v1.schema.json",
+  "title": "When a limit hits: each coordinator's fallbacks, version 1",
+  "type": "object",
+  "description": "The record looptender limits plan --json prints and GET api/v2/limits/plan serves. It is read from saved records: nothing is checked, sent or changed.",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "readAt",
+    "identifiers",
+    "default",
+    "complete",
+    "summary",
+    "basis",
+    "notShown",
+    "loops"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "readAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "identifiers": {
+      "type": "boolean"
+    },
+    "default": {
+      "type": "object",
+      "description": "The default fallbacks.",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "followers"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "missing",
+            "unreadable"
+          ]
+        },
+        "revision": {
+          "type": "string",
+          "description": "Only with identifiers."
+        },
+        "followers": {
+          "type": "integer"
+        }
+      }
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "problem": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "basis": {
+      "type": "string",
+      "description": "One sentence for a person: this is what is known now, and the check at the limit decides. Show it with the plan."
+    },
+    "notShown": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "archived",
+        "off",
+        "completed",
+        "loops"
+      ],
+      "properties": {
+        "archived": {
+          "type": "integer"
+        },
+        "off": {
+          "type": "integer"
+        },
+        "completed": {
+          "type": "integer"
+        },
+        "loops": {
+          "type": "array",
+          "description": "The same loops by name, so a loop that is off, completed or archived is not taken for one that does not exist.",
+          "items": {
+            "$ref": "#/$defs/notShownLoop"
+          }
+        }
+      }
+    },
+    "loops": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/loop"
+      }
+    }
+  },
+  "$defs": {
+    "place": {
+      "type": "object",
+      "description": "Where a loop or step runs. Show text; code is a closed list.",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "text"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "bb_thread",
+            "claude_headless",
+            "codex_headless",
+            "grok_build",
+            "antigravity",
+            "acp",
+            "command",
+            "watched",
+            "defined_agent",
+            "unknown"
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "loop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "name",
+        "title",
+        "state",
+        "stateText",
+        "summary",
+        "outcome",
+        "runsIn",
+        "list",
+        "gaps",
+        "steps",
+        "skipped",
+        "triggers",
+        "historyState",
+        "history"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string",
+          "description": "Only with identifiers."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "working",
+            "idle",
+            "waiting",
+            "held",
+            "paused",
+            "stopped",
+            "off",
+            "completed",
+            "watched",
+            "unknown"
+          ]
+        },
+        "stateText": {
+          "type": "string"
+        },
+        "stateSince": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "note": {
+          "type": "string",
+          "description": "The hold's note. Only with identifiers."
+        },
+        "checkedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "next",
+            "waits",
+            "holds",
+            "held",
+            "stopped",
+            "unknown"
+          ],
+          "description": "What happens at a limit, as far as is known now, worked out by the rules a check uses. next: a step takes over. waits: it waits for the reset, for its working hours, or for one check to pass when a person resumed it after a message that may have been delivered. holds: it would hold for a person. held, stopped: nothing moves until a person or a restarted supervisor changes that. unknown: it cannot be told."
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "coordinator",
+            "other"
+          ],
+          "description": "Absent when no role was recorded. Loops with the role other come last."
+        },
+        "runsIn": {
+          "$ref": "#/$defs/place"
+        },
+        "list": {
+          "type": "string",
+          "enum": [
+            "default",
+            "own",
+            "profile",
+            "none",
+            "not_possible",
+            "unknown"
+          ],
+          "description": "Which fallbacks apply. profile: a named set of the default ones. not_possible: a session Looptender only watches."
+        },
+        "listName": {
+          "type": "string",
+          "description": "Only with identifiers."
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gap"
+          },
+          "description": "Most important first."
+        },
+        "now": {
+          "$ref": "#/$defs/now"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step"
+          },
+          "description": "The fallbacks that can be tried, in order."
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/skipped"
+          },
+          "description": "Entries never tried now: what it already runs, switched-off steps, and steps that cannot help."
+        },
+        "triggers": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "moves",
+            "stays"
+          ],
+          "properties": {
+            "moves": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/line"
+              }
+            },
+            "stays": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/line"
+              }
+            }
+          }
+        },
+        "return": {
+          "$ref": "#/$defs/return"
+        },
+        "caps": {
+          "$ref": "#/$defs/caps"
+        },
+        "lanes": {
+          "$ref": "#/$defs/laneWork"
+        },
+        "historyState": {
+          "type": "string",
+          "enum": [
+            "known",
+            "unknown"
+          ]
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/event"
+          },
+          "description": "Newest first."
+        },
+        "subscriptionSwitching": {
+          "type": "boolean",
+          "description": "Subscription switching is on for the sign-in it uses, so another Claude subscription with room is used before anything here happens. Absent when it is not."
+        }
+      }
+    },
+    "now": {
+      "type": "object",
+      "description": "What it runs now.",
+      "additionalProperties": false,
+      "required": [
+        "runsIn",
+        "accountLabel",
+        "accountBy",
+        "limits",
+        "firstRoute",
+        "can"
+      ],
+      "properties": {
+        "runsIn": {
+          "$ref": "#/$defs/place"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "modelName": {
+          "type": "string",
+          "description": "A readable name worked out from the model id. Absent when there is none; show model then."
+        },
+        "effort": {
+          "type": "string"
+        },
+        "effortText": {
+          "type": "string",
+          "description": "The effort to show: the level, or that none is set. Absent where Looptender does not know it."
+        },
+        "accountLabel": {
+          "type": "string"
+        },
+        "accountBy": {
+          "type": "string",
+          "enum": [
+            "bb",
+            "stated",
+            "observed",
+            "unnamed",
+            "own_sign_in",
+            "unknown"
+          ],
+          "description": "Where the account label comes from. bb: BB chooses the account."
+        },
+        "accountHandle": {
+          "type": "string",
+          "description": "Only with identifiers."
+        },
+        "permission": {
+          "type": "string",
+          "description": "Absent when Looptender does not set it; permissionText then says who does."
+        },
+        "permissionText": {
+          "type": "string"
+        },
+        "limits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/limit"
+          },
+          "description": "Empty when usage is unknown. Unknown is never shown as 0."
+        },
+        "firstRoute": {
+          "type": "boolean"
+        },
+        "routeId": {
+          "type": "string",
+          "description": "Only with identifiers."
+        },
+        "can": {
+          "$ref": "#/$defs/abilities"
+        }
+      }
+    },
+    "abilities": {
+      "type": "object",
+      "description": "What the place it runs in can do, from the adapter capability records.",
+      "additionalProperties": false,
+      "required": [
+        "seesLimit",
+        "saysReset",
+        "showsUsage",
+        "movesAway",
+        "takesOver",
+        "resumesOwnSession",
+        "lanes"
+      ],
+      "properties": {
+        "seesLimit": {
+          "type": "string",
+          "enum": [
+            "yes",
+            "sometimes",
+            "no"
+          ]
+        },
+        "saysReset": {
+          "type": "string",
+          "enum": [
+            "yes",
+            "sometimes",
+            "no"
+          ]
+        },
+        "showsUsage": {
+          "type": "string",
+          "enum": [
+            "yes",
+            "sometimes",
+            "no"
+          ]
+        },
+        "movesAway": {
+          "type": "string",
+          "enum": [
+            "yes",
+            "sometimes",
+            "no"
+          ]
+        },
+        "takesOver": {
+          "type": "string",
+          "enum": [
+            "yes",
+            "sometimes",
+            "no"
+          ]
+        },
+        "resumesOwnSession": {
+          "type": "string",
+          "enum": [
+            "yes",
+            "sometimes",
+            "no"
+          ]
+        },
+        "lanes": {
+          "type": "string",
+          "enum": [
+            "yes",
+            "sometimes",
+            "no"
+          ]
+        }
+      }
+    },
+    "limit": {
+      "type": "object",
+      "description": "One usage limit. next marks the one closest to stopping it.",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "label"
+      ],
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": [
+            "model",
+            "account",
+            "unknown"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "usedPercent": {
+          "type": "integer"
+        },
+        "resetsAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "readAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reached": {
+          "type": "boolean"
+        },
+        "next": {
+          "type": "boolean"
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runsIn",
+        "accountLabel",
+        "accountBy",
+        "limits",
+        "rank",
+        "kind",
+        "after",
+        "lanes",
+        "check",
+        "ready",
+        "reason",
+        "next"
+      ],
+      "properties": {
+        "rank": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "same_conversation",
+            "new_conversation",
+            "other_conversation",
+            "headless",
+            "command"
+          ],
+          "description": "headless: a session of its own that starts from a brief; it is not the same conversation."
+        },
+        "runsIn": {
+          "$ref": "#/$defs/place"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "modelName": {
+          "type": "string",
+          "description": "A readable name worked out from the model id. Absent when there is none; show model then."
+        },
+        "effort": {
+          "type": "string"
+        },
+        "effortText": {
+          "type": "string",
+          "description": "The effort to show: the level, or that none is set. Absent where Looptender does not know it."
+        },
+        "accountLabel": {
+          "type": "string"
+        },
+        "accountBy": {
+          "type": "string",
+          "enum": [
+            "bb",
+            "stated",
+            "observed",
+            "unnamed",
+            "own_sign_in",
+            "unknown"
+          ],
+          "description": "Where the account label comes from. bb: BB chooses the account."
+        },
+        "accountHandle": {
+          "type": "string",
+          "description": "Only with identifiers."
+        },
+        "permission": {
+          "type": "string",
+          "description": "Absent when Looptender does not set it; permissionText then says who does."
+        },
+        "permissionText": {
+          "type": "string"
+        },
+        "limits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/limit"
+          },
+          "description": "Empty when usage is unknown. Unknown is never shown as 0."
+        },
+        "id": {
+          "type": "string",
+          "description": "Only with identifiers."
+        },
+        "after": {
+          "type": "string",
+          "enum": [
+            "model",
+            "account",
+            "provider"
+          ],
+          "description": "What changes compared with the step before it, or with what runs now for the first step."
+        },
+        "lanes": {
+          "$ref": "#/$defs/stepLanes"
+        },
+        "check": {
+          "$ref": "#/$defs/check"
+        },
+        "ready": {
+          "type": "boolean",
+          "description": "As far as is known now, it would take over if the steps tried before it did not. The check at the limit decides. False whenever nothing would move, also when its own last check passed."
+        },
+        "reason": {
+          "$ref": "#/$defs/line",
+          "description": "Codes: ready, metered_not_checked (both ready), passed (its check passed but nothing moves now), too_soon, not_taken_last_time, or a gap code."
+        },
+        "next": {
+          "type": "boolean",
+          "description": "The step that would take over, as far as is known now. The check at the limit decides."
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "skipped": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runsIn",
+        "accountLabel",
+        "accountBy",
+        "limits",
+        "code",
+        "text"
+      ],
+      "properties": {
+        "runsIn": {
+          "$ref": "#/$defs/place"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "providerName": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "modelName": {
+          "type": "string",
+          "description": "A readable name worked out from the model id. Absent when there is none; show model then."
+        },
+        "effort": {
+          "type": "string"
+        },
+        "effortText": {
+          "type": "string",
+          "description": "The effort to show: the level, or that none is set. Absent where Looptender does not know it."
+        },
+        "accountLabel": {
+          "type": "string"
+        },
+        "accountBy": {
+          "type": "string",
+          "enum": [
+            "bb",
+            "stated",
+            "observed",
+            "unnamed",
+            "own_sign_in",
+            "unknown"
+          ],
+          "description": "Where the account label comes from. bb: BB chooses the account."
+        },
+        "accountHandle": {
+          "type": "string",
+          "description": "Only with identifiers."
+        },
+        "permission": {
+          "type": "string",
+          "description": "Absent when Looptender does not set it; permissionText then says who does."
+        },
+        "permissionText": {
+          "type": "string"
+        },
+        "limits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/limit"
+          },
+          "description": "Empty when usage is unknown. Unknown is never shown as 0."
+        },
+        "routeId": {
+          "type": "string",
+          "description": "Only with identifiers."
+        },
+        "code": {
+          "type": "string",
+          "enum": [
+            "in_use_now",
+            "switched_off",
+            "same_limit",
+            "not_usable_here",
+            "new_conversation_not_allowed"
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "stepLanes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "what",
+        "follow",
+        "ownModel",
+        "text"
+      ],
+      "properties": {
+        "what": {
+          "type": "string",
+          "enum": [
+            "stay",
+            "follow",
+            "replaced"
+          ],
+          "description": "stay: lanes are not moved. follow: they move with the coordinator and keep their model. replaced: new lanes continue on this step's provider."
+        },
+        "follow": {
+          "type": "boolean"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "permission": {
+          "type": "string"
+        },
+        "atOnce": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        },
+        "used": {
+          "type": "integer"
+        },
+        "ownModel": {
+          "type": "boolean"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "result",
+        "text"
+      ],
+      "properties": {
+        "result": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "failed",
+            "never"
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "problem": {
+          "type": "string"
+        },
+        "nextAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "line": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "text"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "return": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "by",
+        "text"
+      ],
+      "properties": {
+        "by": {
+          "type": "string",
+          "enum": [
+            "automatic",
+            "person"
+          ]
+        },
+        "after": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "caps": {
+      "type": "object",
+      "description": "Present only when a step starts a new conversation.",
+      "additionalProperties": false,
+      "required": [
+        "newConversations",
+        "spacingMinutes",
+        "text"
+      ],
+      "properties": {
+        "newConversations": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "used",
+            "max"
+          ],
+          "properties": {
+            "used": {
+              "type": "integer"
+            },
+            "max": {
+              "type": "integer"
+            }
+          }
+        },
+        "spacingMinutes": {
+          "type": "integer"
+        },
+        "lastAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "laneWork": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "working": {
+          "type": "integer",
+          "description": "Absent when unknown."
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "at",
+        "kind",
+        "text"
+      ],
+      "properties": {
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "move",
+            "wait"
+          ]
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "resetsAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "gapCode": {
+      "type": "string",
+      "enum": [
+        "unreadable",
+        "watched",
+        "held",
+        "not_checking",
+        "current_account_held",
+        "refusal_open",
+        "allowance_spent",
+        "person_in_session",
+        "outside_hours",
+        "conversation_unconfirmed",
+        "no_fallback",
+        "moving_off",
+        "limit_not_seen",
+        "cap_spent",
+        "too_few_ready",
+        "account_held",
+        "pay_per_use_blocked",
+        "same_limit",
+        "new_conversation_not_allowed",
+        "not_usable_here",
+        "check_failed",
+        "never_checked",
+        "check_too_old",
+        "one_account",
+        "more_lanes_than_can_move"
+      ]
+    },
+    "gap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "text",
+        "action"
+      ],
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/gapCode"
+        },
+        "step": {
+          "type": "integer",
+          "description": "The rank of the step it is about."
+        },
+        "text": {
+          "type": "string"
+        },
+        "action": {
+          "$ref": "#/$defs/action"
+        }
+      }
+    },
+    "action": {
+      "type": "object",
+      "description": "The one thing that fixes it.",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "label"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "none",
+            "inspect",
+            "resume",
+            "settle",
+            "repair_list",
+            "add_step",
+            "edit_step",
+            "edit_config",
+            "switch_on",
+            "allow_new_conversation",
+            "check_now",
+            "review_account",
+            "approve_spend"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        }
+      }
+    },
+    "notShownLoop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "name",
+        "title",
+        "state"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "off",
+            "completed",
+            "archived"
+          ]
+        }
+      }
+    }
+  }
+}

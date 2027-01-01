@@ -232,14 +232,14 @@ func (t *tick) reserveTargetSkip(from string, c config.Candidate, extra *probe.U
 	u := t.candidateUsage(c.ID, c, extra)
 	if u == nil {
 		if afterProbe || t.opts.DryRun {
-			return "no fresh usage reading confirming room above personal reserve"
+			return reserveRoomUnread
 		}
 		return ""
 	}
 	eval := decide.EvaluateReserveWindows(probeToReserveWindows(u), reserve, u.At, t.now, maxAge)
 	if !eval.ReadingAvailable || eval.Stale {
 		if afterProbe || t.opts.DryRun {
-			return "no fresh usage reading confirming room above personal reserve"
+			return reserveRoomUnread
 		}
 		return ""
 	}

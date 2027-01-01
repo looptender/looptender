@@ -396,6 +396,7 @@ var turns = map[string][]struct {
 	"claude": {
 		{`{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","session_id":"00000000-0000-4000-8000-0000000000aa"}`, "0"},
 		{`{"type":"result","subtype":"error_during_execution","is_error":true,"api_error_status":429,"terminal_reason":"rate_limit"}`, "1"},
+		{`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1900000000}}` + "\n" + `{"type":"result","subtype":"error_during_execution","is_error":true,"api_error_status":429,"terminal_reason":"rate_limit"}`, "1"},
 		{`{"type":"result","subtype":"error_during_execution","is_error":true}`, "1"},
 		{`fictional text`, "1"},
 	},
