@@ -20,6 +20,7 @@ type unreadWorktreeOut struct {
 	Since        time.Time `json:"since"`
 	LastCheck    time.Time `json:"lastCheck"`
 	path         string
+	pipe         string
 }
 
 func loadUnreadWorktrees(dir string) ([]unreadWorktreeOut, error) {
@@ -30,13 +31,20 @@ func loadUnreadWorktrees(dir string) ([]unreadWorktreeOut, error) {
 	var out []unreadWorktreeOut
 	for _, e := range rec.Worktrees {
 		out = append(out, unreadWorktreeOut{Repository: e.Repository, Repositories: e.Repositories, Worktree: e.Worktree, Code: e.Code,
-			Text: e.Problem().Sentence(), Checks: e.Checks, Since: e.Since, LastCheck: rec.At, path: e.Path})
+			Text: e.Problem().Sentence(), Checks: e.Checks, Since: e.Since, LastCheck: rec.At, path: e.Path, pipe: e.Pipe})
 	}
 	return out, nil
 }
 
 func (u unreadWorktreeOut) line() string {
-	return fmt.Sprintf("%s, unread for %s in a row since %s (last %s); count as unchanged: %s", u.Text, checksWords(u.Checks), when(u.Since), when(u.LastCheck), u.path)
+	return fmt.Sprintf("%s, unread for %s in a row since %s (last %s); count as unchanged: %s", u.Text, checksWords(u.Checks), when(u.Since), when(u.LastCheck), u.place())
+}
+
+func (u unreadWorktreeOut) place() string {
+	if u.pipe == "" {
+		return u.path
+	}
+	return fmt.Sprintf("%s (the pipe is %q in it)", u.path, u.pipe)
 }
 
 func checksWords(n int) string {
@@ -59,7 +67,7 @@ func doctorUnreadWorktrees(r *doctorReport, l config.Loop) {
 	var long []string
 	for _, u := range trees {
 		if u.Checks >= bound {
-			long = append(long, u.path+" ("+u.Text+", for "+checksWords(u.Checks)+" in a row)")
+			long = append(long, u.place()+" ("+u.Text+", for "+checksWords(u.Checks)+" in a row)")
 		}
 	}
 	if len(long) == 0 {
@@ -68,5 +76,5 @@ func doctorUnreadWorktrees(r *doctorReport, l config.Loop) {
 	}
 	r.add("progress.worktree_unread", "warning",
 		fmt.Sprintf("Git could not read %d worktree(s) of progress.repositories for %s or more in a row; checks count them as unchanged, so work there is not seen as progress: %s.", len(long), checksWords(bound), strings.Join(long, "; ")),
-		"Check that the worktree's volume is mounted and answers (`git -C <path> status`); move a worktree on a slow or busy disk to a faster one; remove one no longer used with `git worktree remove <path>`.")
+		"Check that the worktree's volume is mounted and answers (`git -C <path> status`); remove a named pipe it names; move a worktree on a slow or busy disk to a faster one; remove one no longer used with `git worktree remove <path>`.")
 }

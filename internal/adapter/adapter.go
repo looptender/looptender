@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"net/http"
 	"time"
 
 	"context"
@@ -237,11 +238,38 @@ func ClassifyCode(code string) decide.ErrorClass {
 
 func Classify(codes ...string) decide.ErrorClass {
 	classes := make([]decide.ErrorClass, len(codes))
+	unproven := UnprovenLimitStatus(codes...)
 	for i, c := range codes {
 		classes[i] = ClassifyCode(c)
+		if unproven && classes[i] == decide.ErrRateLimit {
+			classes[i] = decide.ErrUnknown
+		}
 	}
 	return Prefer(classes...)
 }
+
+func UnprovenLimitStatus(codes ...string) bool {
+	status, unfamiliar := false, false
+	for _, code := range codes {
+		c := strings.ToLower(strings.TrimSpace(code))
+		n, err := strconv.Atoi(c)
+		switch {
+		case err == nil && n == http.StatusTooManyRequests:
+			status = true
+		case c == "" || err == nil && n >= 100 && n <= 599 || codesThatSayNothing[c]:
+		case ClassifyCode(c) == decide.ErrRateLimit || limitNamesBesideA429[c]:
+			return false
+		case ClassifyCode(c) == decide.ErrUnknown:
+			unfamiliar = true
+		}
+	}
+	return status && unfamiliar
+}
+
+var codesThatSayNothing = map[string]bool{"unknown": true, "unavailable": true, "none": true, "null": true, "error": true, "api_error": true, "internal": true, "other": true, "server_error": true, "internalservererror": true,
+	"too-many-failed-attempts": true, "responsetoomanyfailedattempts": true, "connection-failed": true, "httpconnectionfailed": true, "responsestreamconnectionfailed": true}
+
+var limitNamesBesideA429 = map[string]bool{"rate_limit_exceeded": true, "ratelimitexceeded": true, "usage_limit_exceeded": true, "usagelimitexceeded": true, "resource_exhausted": true}
 
 func Prefer(classes ...decide.ErrorClass) decide.ErrorClass {
 	first, refused, auth := decide.ErrUnknown, false, false

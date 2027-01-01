@@ -1,10 +1,11 @@
 # One refused account must not hold every loop of its provider (design)
 
-Status: **accepted on 27 December 2026, in progress.** The owner accepted this
+Status: **accepted on 27 December 2026, partly built ([#1585](https://github.com/looptender/looptender/pull/1585)).** The owner accepted this
 page with its recommendations on questions 1 to 7. Question 8, a live capture,
 is left for later and is the owner's to start. Steps 1 and 2 of the
-[order of work](#order-of-work) are built and fixture-tested only; steps 3 and
-4 are not started. [As built](#as-built) lists what the build settled. The
+[order of work](#order-of-work) are built and fixture-tested only. Of step 3,
+a person can narrow a hold from a terminal; the Studio part is not started, and
+neither is step 4. [As built](#as-built) lists what the build settled. The
 source references are for `main` at `8fbfe32f7`, before the build.
 
 Owner decision, 25 December 2026: "One account refused by a provider for a
@@ -237,6 +238,7 @@ holds every loop, as the provider file does.
    reviews, the notice. Docs: [Studio API](../studio-api.md), accounts.
 4. **Capture and extend.** One real answer from an account whose plan does not
    include the product (question 8), kept as a fixture with its provenance.
+   [How it could be captured](refusal-capture.md).
    The closed list grows only if a field tells the case apart; if none does,
    the page says so and question 3 remains the way.
 
@@ -276,3 +278,43 @@ by hand and resume.
   `retarget` still works.
 - **The account is the stated one.** With the account router on, or on a BB
   thread, the refused subscription can differ from it.
+- **Narrowing is a terminal command first** (question 3):
+  `accounts narrow-restriction --provider`, with `--account` to apply what the
+  review showed. A pure function, `decide.NarrowRestriction`, decides whether it
+  is offered. It is refused after `account_on_hold`, a policy block, or a second
+  refused account, because each says the refusal may be about the person.
+- **A restriction remembers wider refusals.** While a restriction stood, a later
+  refusal's account and evidence were dropped. The record now keeps that another
+  route was refused, and `account_on_hold` replaces less certain evidence.
+
+## Signals by provider
+
+Read on 30 December 2026. Nothing here is a captured refusal.
+
+**Claude Code.**
+
+- One code says "billing": `billing_error`, on BB threads and in the streamed
+  assistant error. Claude Code sets it itself, from an HTTP 400 whose own code
+  is `invalid_request_error` ([API routes](../api-routes.md)).
+- In a headless result, Looptender reads `api_error_status` and not
+  `api_error_type`. A result with only a 402 is `unknown` and holds nothing
+  beyond its own loop.
+- A 403 names no reason. `account_on_hold` is a real restriction.
+
+**Codex.** No field tells a plan refusal apart.
+
+- The source of 0.177.4 (`to_codex_protocol_error` in
+  `codex-rs/protocol/src/error.rs`) reports `UsageNotIncluded`, a used-up quota
+  and a usage limit as the same code, `usageLimitExceeded`. On a BB thread that
+  arrives as a limit, so a Codex account whose plan does not include usage can
+  look like one at its limit, and may be handed off as one. Looptender cannot
+  see the difference without reading message text.
+- `WorkspaceAccessDenied` and `AccessProgramNotEnabled` are reported as a failed
+  connection with an HTTP status. A 403 there names no reason.
+- `codex exec` prints a failure as a message, which is `unknown`.
+
+**What follows.** No code joins the closed list. For a 403, a person narrows the
+hold. A Codex plan refusal needs a code of its own from Codex; until then it
+stays what it is. Reading `api_error_type` waits for the capture in question 8:
+taking `billing_error` from it would turn an `unknown` error into a restriction,
+which holds the whole provider on a route that states no account.

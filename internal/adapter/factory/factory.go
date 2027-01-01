@@ -44,11 +44,7 @@ func New(a config.Agent, stateDir, target string) (adapter.Adapter, error) {
 		if a.ACP == nil {
 			return nil, fmt.Errorf("the acp adapter needs its acp settings, and the agent definition has none")
 		}
-		return runner.NewGenericACP(runner.AntigravityConfig{
-			Command: append([]string(nil), a.ACP.Command...),
-			Workdir: a.ACP.Workdir,
-			Env:     a.ACP.Env,
-		}, dir), nil
+		return runner.NewGenericACP(GenericACPConfig(*a.ACP), dir), nil
 	case "antigravity":
 		cli := a.Antigravity.CLI
 		if cli == "" {
@@ -197,4 +193,14 @@ func PolledAntigravityBuckets(catalog accounts.File, quota accounts.QuotaFile) (
 		out = append(out, bucket)
 	}
 	return at, out, true
+}
+
+func GenericACPConfig(a config.ACPConfig) runner.AntigravityConfig {
+	return runner.AntigravityConfig{
+		Command: append([]string(nil), a.Command...),
+		Workdir: a.Workdir,
+		Env:     a.Env,
+		Model:   a.Model,
+		Effort:  a.Effort,
+	}
 }

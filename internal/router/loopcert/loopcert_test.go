@@ -12,6 +12,48 @@ import (
 	"time"
 )
 
+func TestLoadKeepsOnlyAUsableLoopbackPair(t *testing.T) {
+	now := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
+	cert, certPEM, err := New(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPEM, err := EncodeKey(cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, otherPEM, _ := New(now)
+	key := cert.PrivateKey.(*ecdsa.PrivateKey)
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(3), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(Life), DNSNames: []string{"localhost", "api.example.com"}, IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}, KeyUsage: x509.KeyUsageDigitalSignature, BasicConstraintsValid: true}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wide := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	for _, c := range []struct {
+		name      string
+		cert, key []byte
+		at        time.Time
+		ok        bool
+	}{
+		{"the pair it made", certPEM, keyPEM, now, true},
+		{"before the last thirty days", certPEM, keyPEM, now.Add(Life - Renew), true},
+		{"in the last thirty days", certPEM, keyPEM, now.Add(Life - Renew + time.Second), false},
+		{"another pair's certificate", otherPEM, keyPEM, now, false},
+		{"a certificate for another name too", wide, keyPEM, now, false},
+		{"two certificates", append(append([]byte{}, certPEM...), otherPEM...), keyPEM, now, false},
+		{"no key", certPEM, nil, now, false},
+	} {
+		got, err := Load(c.cert, c.key, c.at)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if c.ok && err == nil && !got.PrivateKey.(*ecdsa.PrivateKey).Equal(key) {
+			t.Errorf("%s: another key", c.name)
+		}
+	}
+}
+
 func TestNew(t *testing.T) {
 	now := time.Date(2030, 1, 7, 12, 0, 0, 0, time.UTC)
 	cert, certPEM, err := New(now)

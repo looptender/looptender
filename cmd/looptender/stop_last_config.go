@@ -10,7 +10,8 @@ import (
 	"github.com/looptender/looptender/internal/supervise"
 )
 
-func stopFromLastConfig(e env, cfg *config.Config, lease *ownerLease) int {
+func stopFromLastConfig(e env, cfg *config.Config, lease *ownerLease, changed ...bool) int {
+	replaced := len(changed) > 0 && changed[0]
 	l, err := lock.Acquire(cfg.Loop.StateDir)
 	if errors.Is(err, lock.ErrHeld) {
 		recordRuntimeEvent(e, cfg.Loop.StateDir, "check_refused", "lock_held", "", false, "failed")
@@ -37,7 +38,7 @@ func stopFromLastConfig(e env, cfg *config.Config, lease *ownerLease) int {
 		e.errf("the stop cannot reach bb from the last configuration read; no stop performed")
 		return exitSkipped
 	}
-	if !cfg.SourcesUnavailable() {
+	if !replaced && !cfg.SourcesUnavailable() {
 		recordRuntimeEvent(e, cfg.Loop.StateDir, "check_refused", "sources_unverified", "", false, "failed")
 		e.errf("configuration sources are readable or changed; no stop performed; reload and retry")
 		return exitSkipped
@@ -46,7 +47,11 @@ func stopFromLastConfig(e env, cfg *config.Config, lease *ownerLease) int {
 	if readAt.IsZero() {
 		readAt = time.Now()
 	}
-	e.errf("the configuration file cannot be read; carrying out the saved stop from the configuration read at %s", readAt.UTC().Format(time.RFC3339))
+	why := "cannot be read"
+	if replaced {
+		why = "changed in a folder the agent may write"
+	}
+	e.errf("the configuration file %s; carrying out the saved stop from the configuration read at %s", why, readAt.UTC().Format(time.RFC3339))
 	opts := tickOptions(e, cfg, false)
 	opts.StopOnly, opts.LastConfigReadAt = true, readAt
 	res, err := supervise.Tick(e.ctx, cfg, opts)

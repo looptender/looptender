@@ -1,6 +1,6 @@
 # Messages between loops
 
-Status: decided on 2026-12-12 (see [questions for the owner](#questions-for-the-owner)); the first slice is being built, slice 2 is not started. Target: v0.6.0 at
+Status: decided on 2026-12-12 (see [questions for the owner](#questions-for-the-owner)); the first slice is built ([#1063](https://github.com/looptender/looptender/pull/1063)), slice 2 is not started. Target: v0.6.0 at
 the earliest (see [release](#release)). A smaller [first slice](#first-slice-for-a-coordinator-without-bb)
 can come sooner, for a trial coordinator that runs without BB.
 

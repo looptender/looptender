@@ -426,3 +426,26 @@ func TestAnArchivedLoopNamesItsSuccessorAsTheSuccessorsOwnStatusDoes(t *testing.
 		t.Fatalf("the successor is shown as %q where its own status shows %q\n%s", name, own, text)
 	}
 }
+
+func TestAThreadAHandoffNamedShowsTheNameWithoutItsToken(t *testing.T) {
+	for _, tc := range []struct{ title, shown, inherited string }{
+		{"Example Notes · Coordinator (Claude Code) · continued 0a1b2c3d", "Example Notes · Coordinator (Claude Code)", "Example Notes · Coordinator"},
+		{"From “Repair the example index” · keepgoing: example-loop (continued, 0a1b2c3d)", "Repair the example index", "Repair the example index"},
+	} {
+		f := newFixture(t)
+		cfg, err := config.Load(f.cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := state.NoteThreadTitle(cfg.Loop.StateDir, "thr_primary", tc.title, nil, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		n := namingForConfig(cfg)
+		if n.DisplayName != tc.shown || n.TitleDiffers || n.ThreadTitle != tc.title {
+			t.Errorf("%q is shown as %+v", tc.title, n)
+		}
+		if got, source := inheritedName(cfg); got != tc.inherited || source != state.DisplayNameInheritedTitle {
+			t.Errorf("%q is inherited as %q (%s)", tc.title, got, source)
+		}
+	}
+}
