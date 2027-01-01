@@ -45,16 +45,18 @@ Cursor was not started.
 | Codex, run by VS Code itself | Probably, once trusted | **Source** (1.151.1): it uses `~/.codex` unless told otherwise. Not verified |
 | Copilot, in VS Code | Perhaps | **Page:** it reads `~/.copilot/hooks/` ([hooks](https://code.visualstudio.com/docs/agent-customization/hooks)), where sessionpipe writes its Copilot CLI hooks. Not verified |
 
-Studio can probably be used without leaving the editor too. `looptender studio
+Studio opens without leaving the editor too. `looptender studio
 --no-open` prints a `127.0.0.1` address, and VS Code opens such links from its
 terminal in its [own browser](https://code.visualstudio.com/docs/debugtest/integrated-browser)
-by default (**page**). Studio in that browser: not verified.
+by default (**page**). Studio [opened in a tab there](#seen-in-vs-code-on-2027-01-01)
+(**seen**); its layout and controls in that tab were not reported.
 
 ### Seen in VS Code on 2027-01-01
 
 VS Code 1.151.1, Claude Code extension 2.1.358, sessionpipe 0.22.1, Looptender
 v0.6.0. Steps 1, 2, 3 and 5 below, in an empty folder, in four short turns.
-Sessionpipe and its hooks were already installed.
+Sessionpipe and its hooks were already installed. A person did step 4 the same
+day, on macOS with the same VS Code and Looptender versions.
 
 | Step | Expected | Seen |
 | --- | --- | --- |
@@ -62,6 +64,7 @@ Sessionpipe and its hooks were already installed.
 | 2. Set up the loop | Ready to check | Yes. Before `enable`, a check says `disabled` |
 | 3. Leave a question open | `waiting on a person` | Yes |
 | 3. Answer, let the turn finish | `between turns` | Yes, but only once the turn ended. For the 20 seconds of work after the answer it still read `waiting on a person` |
+| 4. Open Studio in VS Code | A tab that shows the loop | Studio opened in a tab inside VS Code. Only the opening was seen: what the tab showed, its layout and its controls were not reported |
 | 5. Close the chat | Held for a person | Only when VS Code quit. Hiding the panel or starting another chat left the session running |
 | 5. Open it again, send a message, resume | `between turns` | Yes. The loop stayed held until it was resumed, from a terminal, not Studio |
 
@@ -104,7 +107,7 @@ Note the four versions. For Codex, trust the hooks first (`codex`, then
 | Need | What serves it | State |
 | --- | --- | --- |
 | Watch a chat | [Sessionpipe](../sessionpipe.md#observed-sessions), for every agent it hooks, in whatever editor runs it | Works; seen in VS Code with Claude Code only |
-| See loops, pause, resume and stop them | [Studio](../studio-api.md), in any browser, the editor's own included | Works; not tried in an editor's browser |
+| See loops, pause, resume and stop them | [Studio](../studio-api.md), in any browser, the editor's own included | Works; opened in a tab inside VS Code, its controls there not checked |
 | Supervise fully, with no editor chat | Agents Looptender starts itself, over [ACP](acp-adoption-and-conformance.md) or headless | As the [matrix](../adapters.md#matrix) says |
 
 A chat that is only watched gets no re-prompt, retry, lanes or move at a usage
@@ -160,11 +163,12 @@ Antigravity IDE 1.107.0 show no trace of it. Nothing connected to it.
 
 [K6](../roadmap.md#runner-kit-one-contract-for-every-command-line-agent) carries
 the decision. One proposal is left: v0.8.0 already asks for live Sessionpipe
-checks, so count the record above as one of them, and add step 4 and a Codex chat.
+checks, so count the record above as one of them, and add a Codex chat.
 
 ## Still to check
 
-- Step 4, Studio in VS Code's browser. A person has to do it, because Studio is
-  started by a person.
+- The rest of step 4: whether the loop, the layout and the controls work in
+  Studio's tab inside VS Code. A person has to do it, because Studio is started
+  by a person.
 - Codex in a running editor, including its wait for a permission.
 - Cursor, Windows and Linux.

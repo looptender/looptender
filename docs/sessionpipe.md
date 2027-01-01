@@ -151,8 +151,8 @@ steps are the five above, with these differences:
 (VS Code 1.151.1, Claude Code extension 2.1.358, sessionpipe 0.22.1, Looptender
 v0.6.0): the session's id, turns, a permission question, quitting, and resuming
 the loop after the chat was opened again all read as described above. Codex in a
-running editor, Cursor, Windows, Linux and Studio inside an editor have not been
-checked.
+running editor, Cursor, Windows and Linux have not been checked. Studio opened in
+a tab inside VS Code the same day; its layout and controls there were not checked.
 
 Before that, the programs inside the two extensions
 (Claude Code 2.1.353, Codex 26.1215.41732), run on macOS in a scratch home with a

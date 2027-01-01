@@ -20,11 +20,13 @@ Looptender does "today", it means before these stages were built.
 | 6. A nudge during a turn | Waits for a wake delivered to a real session | [Decision 8](#decided-2026-12-30) |
 | 7. Fallback from an observed session to a headless route | Not started. Stage 5 no longer blocks it; its own design page comes first | [Decision 9](#decided-2026-12-30) |
 
-Turning on wakes from `init`, with a review, is a separate draft that waits
-for the owner ([#1622](https://github.com/looptender/looptender/pull/1622)).
+Turning on wakes from `init`, with a review, is a separate design: accepted,
+not built ([#1622](https://github.com/looptender/looptender/pull/1622)).
 Since this page was accepted, the real program has delivered a wake to a
 [stand-in agent](../testing.md#a-wake-delivered-to-a-stand-in-agent). No wake
-has been delivered to a real agent.
+has been delivered to a real agent. Watching has been seen with a real agent: a
+Claude Code chat [inside VS Code](vscode.md#seen-in-vs-code-on-2027-01-01), on
+2027-01-01.
 
 ## The short answer
 
@@ -38,9 +40,9 @@ causes:
   reads: limits and error classes are tier 1, and nothing can stop a session
   that runs in a person's own window.
 - **Missing in Looptender (L).** Nothing forbids it; it was never built.
-  **Lanes are here.** No rule says an observed coordinator cannot have
-  Looptender lanes. They are refused because a lane runs on one of the loop's
-  own routes, and an observed loop has no route a lane can run on.
+  **Lanes were here until stage 3.** No rule said an observed coordinator could
+  not have Looptender lanes. They were refused because a lane ran on one of the
+  loop's own routes, and an observed loop had no route a lane could run on.
 - **Held (H).** A rule in AGENTS.md or an owner decision stops it: the send
   boundary (only an idle wake was approved, 2026-11-24), the hold on answering
   through Sessionpipe ("BACK", #233), and the rule that Looptender never
