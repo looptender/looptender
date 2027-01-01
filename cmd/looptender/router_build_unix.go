@@ -754,7 +754,6 @@ func routerLoginText(state, dir, provider string) string {
 type routerOnPlan struct {
 	IDs       []string
 	FrontURL  string
-	TLS       bool
 	Settings  string
 	ClaudeDir string
 	Home      string
@@ -768,6 +767,7 @@ type routerOnInputs struct {
 	Set       []string
 	ClaudeDir string
 	UserHome  string
+	Managed   string
 }
 
 type routerOnNeed struct {
@@ -786,6 +786,12 @@ func planRouterOnNeed(in routerOnInputs) (routerOnPlan, string, routerOnNeed) {
 	}
 	if in.Record.Port <= 0 {
 		return routerOnPlan{}, "the router service was installed without a fixed port. Install it again with `looptender router service install`, then run `looptender router on` again", routerOnNeed{}
+	}
+	if !in.Record.TLS {
+		return routerOnPlan{}, "the router service was installed without TLS, and sessions are switched only through a front with its own certificate. Install it again with `" + routerServiceInstallCommand(in.Record) + "`, then run `looptender router on` again", routerOnNeed{}
+	}
+	if in.Managed != "" {
+		return routerOnPlan{}, in.Managed, routerOnNeed{}
 	}
 	if in.Catalog == nil {
 		return routerOnPlan{}, "the accounts catalog cannot be read. Check it with `looptender accounts list`", routerOnNeed{}
@@ -818,13 +824,8 @@ func planRouterOnNeed(in routerOnInputs) (routerOnPlan, string, routerOnNeed) {
 		refusal, need := routerOnMissingHome(in, dir)
 		return routerOnPlan{}, refusal, need
 	}
-	scheme := "http"
-	if in.Record.TLS {
-		scheme = "https"
-	}
 	p := routerOnPlan{
-		FrontURL:  fmt.Sprintf("%s://127.0.0.1:%d", scheme, in.Record.Port),
-		TLS:       in.Record.TLS,
+		FrontURL:  fmt.Sprintf("https://127.0.0.1:%d", in.Record.Port),
 		Settings:  filepath.Join(dir, "settings.json"),
 		ClaudeDir: dir,
 		Home:      home,

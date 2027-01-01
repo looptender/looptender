@@ -103,7 +103,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 | --- | --- |
 | A session goes idle or a turn fails | Wakes the session or retries within your limits. You can set a deadline, cap sends and limit time without progress. |
 | An active session stalls with input already queued | From v0.6.0, Looptender [skips the extra nudge](docs/operations.md#bounds-on-repeated-work). The usual countdown to a hold continues. |
-| A provider reports a usage limit | Waits for a reset or moves to the next of your [preferred routes](docs/fallbacks.md) after checking it. A route is a model on an account at an effort level. A check can send a real model request. |
+| A provider reports a usage limit | Waits for a reset or moves to the next of your [preferred routes](docs/fallbacks.md) after checking it. A route is a model on an account at an effort level. A check can send a real model request. `looptender limits plan` shows what each coordinator would do. |
 | The network drops | Waits for connectivity before trying to recover. Existing holds remain in place. |
 | A person needs to decide | Puts the loop on **hold**. Supervision sends nothing until a person acts. |
 
@@ -145,7 +145,7 @@ A **loop** is a goal under supervision. You can run one session or let a coordin
 | I want to… | Read |
 | --- | --- |
 | Understand a loop | [Tour](docs/overview.md) · [Rehearsal, no account needed](docs/demo-run.md) · [Glossary](docs/glossary.md) · [Architecture](docs/architecture.md) |
-| Run unattended | [Configuration](docs/configuration.md) · [Agent in a smolvm machine](docs/smolvm.md) · [Looptender in a smolvm machine](docs/smolvm-inside.md) · [Services](docs/services.md) · [Schedules](docs/schedules.md) · [Diagnostics](docs/diagnostics.md) · [Headless sign-in](docs/headless-signin.md) |
+| Run unattended | [Configuration](docs/configuration.md) · [Agent in a smolvm machine](docs/smolvm.md) · [Looptender in a smolvm machine](docs/smolvm-inside.md) · [A desktop in a smolvm machine](docs/smolvm-desktop.md) · [Let the agent use the whole computer](docs/whole-computer.md) · [Services](docs/services.md) · [Schedules](docs/schedules.md) · [Diagnostics](docs/diagnostics.md) · [Headless sign-in](docs/headless-signin.md) |
 | Choose where work runs | [Accounts](docs/accounts.md) · [Routes](docs/fallbacks.md) · [Accounts, plans and provider terms](docs/accounts-and-provider-terms.md) |
 | Coordinate a project | [One loop vs. a fleet](docs/fleet.md) · [Goals](docs/goals.md) · [Lanes](docs/coordinating-lanes.md) · [Project memory](docs/project-work.md) · [Shared engineering workflow](integrations/bb-plugin-keepgoing/skills/keepgoing/references/agent-engineering-workflow.md) |
 | Use Studio | [Panel](docs/dock.md) · [Ask](docs/ask.md) · [Studio API](docs/studio-api.md) |

@@ -84,8 +84,8 @@ func TestEndToEndHandoffToANewThread(t *testing.T) {
 		}
 	}
 	if strings.Count(spawn, "\n") != 1 ||
-		!strings.HasPrefix(spawn, "thread spawn --project proj_example --environment env_example --provider claude-code --permission-mode accept-edits --title keepgoing: example-loop (continued, ") ||
-		!strings.Contains(spawn, ") --prompt-file - --json --model claude-fable-5-1 --reasoning-level medium\n") {
+		!strings.HasPrefix(spawn, "thread spawn --project proj_example --environment env_example --provider claude-code --permission-mode accept-edits --title example-loop · continued ") ||
+		!strings.Contains(spawn, " --prompt-file - --json --model claude-fable-5-1 --reasoning-level medium\n") {
 		t.Fatalf("spawn command: %q", spawn)
 	}
 	prompt := f.read("spawn.prompt")
@@ -167,7 +167,7 @@ func TestEndToEndCreatedButUnlistedThreadHoldsAndCounts(t *testing.T) {
 			write(t, filepath.Join(f.bbDir, "spawn.unlisted"), "", 0o600)
 			v := f.tick()
 			reason, _ := v["reason"].(string)
-			if v["action"] != "await_user" || !strings.Contains(reason, `titled "keepgoing: example-loop (continued, `) || !strings.Contains(reason, "cannot tell whether it exists") || f.hooks.types() != "keepgoing.await_user" {
+			if v["action"] != "await_user" || !strings.Contains(reason, `titled "example-loop · continued `) || !strings.Contains(reason, "cannot tell whether it exists") || f.hooks.types() != "keepgoing.await_user" {
 				t.Fatalf("%v webhooks=%s", v, f.hooks.types())
 			}
 			st, _ := state.Load(filepath.Join(f.dir, "state"))

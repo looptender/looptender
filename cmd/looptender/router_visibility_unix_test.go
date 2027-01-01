@@ -53,8 +53,9 @@ func TestRouterVisibilitySummaryDoctorAndDock(t *testing.T) {
 		t.Fatalf("unexpected untrusted summary: ok=%v %+v", ok, s)
 	}
 
+	makeFrontCertificate(t, routerDir)
 	if code, _, stderr := runRouterCLI(t, "on", "--allow-unstarted", "--dir", routerDir,
-		"--front-url", "http://127.0.0.1:43124", "--settings", settingsPath); code != exitOK {
+		"--front-url", "https://127.0.0.1:43124", "--settings", settingsPath); code != exitOK {
 		t.Fatalf("router on --allow-unstarted failed: %d %s", code, stderr)
 	}
 	t.Cleanup(func() { _, _, _ = runRouterCLI(t, "off", "--dir", routerDir) })

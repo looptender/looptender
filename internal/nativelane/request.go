@@ -415,6 +415,7 @@ type StartDeps struct {
 	SpentUntil   func(route string) (time.Time, error)
 	AllowedRepos []string
 	OwnFolders   bool
+	LoopAgents   []config.Agent
 	Agreement    func() prompt.WorkingAgreement
 	Bounds       func() config.LaneBounds
 }
@@ -521,7 +522,7 @@ func StartRequested(ctx context.Context, stateDir, loop string, resolve Resolver
 		if d.Bounds != nil {
 			bounds = d.Bounds()
 		}
-		lane, err := Spawn(ctx, Request{StateDir: stateDir, Loop: loop, ID: req.ID, Route: req.Route, Agent: agent,
+		lane, err := Spawn(ctx, Request{StateDir: stateDir, Loop: loop, ID: req.ID, Route: req.Route, Agent: agent, LoopAgents: d.LoopAgents,
 			Repo: req.Repo, Base: req.Base, Branch: req.Branch, PromptText: req.Prompt, SpentUntil: spentUntil, OwnFolders: d.OwnFolders, Agreement: agreement, Bounds: bounds}, deps)
 		switch {
 		case lane.ID != "":

@@ -104,7 +104,7 @@ func TestUnreadableListingIsTriedAgainBeforeItIsReported(t *testing.T) {
 	if l := st.LaneStop; l == nil || l.Outcome != "done" || l.ListingsUnread != 1 || !l.NotCheckedAtLeast || l.Failed != nil || len(w.tree.listed) != 3 {
 		t.Fatalf("%+v listed %d times", l, len(w.tree.listed))
 	}
-	if r := w.stopReports(); len(r) != 1 || !strings.Contains(r[0].Text, "1 listing(s) could not be read in 3 checks, so nothing below them was checked") {
+	if r := w.stopReports(); len(r) != 1 || !strings.Contains(r[0].Text, "1 listing(s) could not be read in full in 3 checks, so not every lane below them was checked") {
 		t.Fatalf("%+v", r)
 	}
 }

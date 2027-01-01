@@ -20,6 +20,9 @@ func (liveReader) MemoryIndex(context.Context) (json.RawMessage, error) {
 func (liveReader) MemoryRecall(_ context.Context, q string) (json.RawMessage, error) {
 	return json.Marshal(map[string]any{"query": q, "matches": []any{map[string]string{"id": "example-route-order", "title": "Route order for example loops", "line": "Owner 2026-12-01: Opus first, Sonnet as fallback, never a smaller model for code."}}})
 }
+func (liveReader) LimitsPlan(context.Context) (json.RawMessage, error) {
+	return json.RawMessage(`{}`), nil
+}
 func (liveReader) MemoryDue(context.Context) (json.RawMessage, error) {
 	return json.RawMessage(`{"due":[],"upcoming":[]}`), nil
 }

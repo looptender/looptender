@@ -12,6 +12,7 @@
 # Builds the daemon adoption scenario installs; a test killed before its
 # cleanup leaves them behind.
 /internal/scenario/.adopt-fixture-*
+/cmd/looptender/.rollback-handover-*
 
 # Python bytecode, wherever a script is run.
 __pycache__/
