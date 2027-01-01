@@ -404,6 +404,8 @@ func WithheldForReserve(reason string) bool {
 
 const SessionLostReason = "the saved session cannot be used, so looptender cannot tell which conversation to continue and will not start a new one by itself; run looptender session reset to start a new conversation on purpose, then resume"
 
+const AuthErrorReason = "auth error"
+
 const DeferredInteractionReason = "agent interaction was cancelled and needs a person; nothing was approved"
 
 func limitWait(kind LimitWait, reason string) Decision {
@@ -972,7 +974,7 @@ func decideError(in Input) Decision {
 		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: UnknownResetHoldReason}
 	}
 	if o.ErrorClass == ErrAuth {
-		return Decision{Action: AwaitUser, Reason: "auth error"}
+		return Decision{Action: AwaitUser, Reason: AuthErrorReason}
 	}
 	if RepromptsSpent(in) {
 		if StoppedByTurnCap(o) {

@@ -730,6 +730,7 @@ func archiveSignature(stateDir string) string {
 }
 
 type statusOut struct {
+	holdStep                 string
 	ConfigNotLoaded          bool                       `json:"configNotLoaded,omitempty"`
 	NetworkSeenDownAt        *time.Time                 `json:"networkSeenDownAt,omitempty"`
 	CoordinatorStart         *coordinatorStart          `json:"coordinatorStart,omitempty"`
@@ -1068,6 +1069,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		return code
 	}
 	w := e.stdout
+	out.holdStep = statusHoldStep(cfg, st, ctl)
 	printStatusSummary(w, out, st)
 	fmt.Fprintf(w, "loop:      %s\n", out.Loop)
 	printDevice(w, "device:    %s\n", out.Device)

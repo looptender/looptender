@@ -636,3 +636,12 @@ func TestGrokSessionIsBoundToTheGrokHomeItWasCreatedUnder(t *testing.T) {
 		t.Fatalf("a saved session with no recorded GROK_HOME is not resumed: %+v", obs)
 	}
 }
+
+func TestGrokRunnerNamesItsOwnEvidenceSource(t *testing.T) {
+	for profile, want := range map[string]string{ACPProfileGrok: "grok_acp", ACPProfileGeneric: "acp", "": "antigravity_acp"} {
+		a := &Antigravity{cfg: AntigravityConfig{Profile: profile}}
+		if got := a.evidenceSource(); got != want {
+			t.Errorf("profile %q: source %q, want %q", profile, got, want)
+		}
+	}
+}

@@ -52,6 +52,9 @@ func statusNextStep(out statusOut) string {
 	case "paused":
 		return "resume when you want it to continue"
 	case "awaiting user":
+		if out.holdStep != "" {
+			return out.holdStep
+		}
 		return "a person is needed: read the reason, act, then resume"
 	case "superseded":
 		return "none; another loop carries this work on"
