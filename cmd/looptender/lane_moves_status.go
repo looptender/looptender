@@ -273,7 +273,7 @@ func printLaneMoves(w io.Writer, s *laneMovesStatus) {
 		printLaneMovesOff(w, s)
 		return
 	}
-	fmt.Fprintf(w, "lanes at a limit: a lane that stops at a usage limit moves down this loop's list to %s, in its own conversation on the same provider and login, and is told to continue; once that limit has passed, an idle lane goes back to the model and effort it had, unless the step says lanes_return: stay; a lane that stopped at a limit is told once to continue, on its earlier model when that is free again, or where it is when its limit has reset and no step is left; %s\n", strings.Join(s.Models, ", then "), s.OtherLogins)
+	fmt.Fprintf(w, "lanes at a limit: a lane that stops at a usage limit moves down this loop's list to %s, in its own conversation on the same provider and login, and is told to continue; once that limit has passed, an idle lane goes back to the model and effort it had, unless the step says lanes_return: stay; a lane that stopped at a limit is told once to continue, on its earlier model when that is free again, or where it is when its limit has reset; %s\n", strings.Join(s.Models, ", then "), s.OtherLogins)
 	switch s.Availability {
 	case "unavailable":
 		fmt.Fprintf(w, "  no lane is moved: the record (%s) cannot be read, contradicts itself or is not this build's; it is kept, because it holds what was sent and today's count\n", state.LaneMovesName)

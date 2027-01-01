@@ -56,7 +56,7 @@ func (w *bbWorld) onceRead(id string, change func()) *bool {
 	return &done
 }
 
-func TestALaneWithNoStepLeftGoesOnOnceItsLimitHasReset(t *testing.T) {
+func TestALaneWithNoStepReadyGoesOnOnceItsLimitHasReset(t *testing.T) {
 	w, l := waitingBBWorld(t)
 	before := w.sends(t)
 	w.tick(t, laneReset.Add(time.Minute))
@@ -189,11 +189,22 @@ func TestALaneIsNotToldToGoOn(t *testing.T) {
 	}
 }
 
-func TestALaneIsNotToldToGoOnWhileAStepIsLeft(t *testing.T) {
+func TestALaneWhoseLimitHasResetGoesOnWhereItIsAlsoWhenAStepIsReady(t *testing.T) {
 	w := newBBWorld(t, "thr_lane")
-	w.tick(t, laneReset.Add(12*time.Minute))
-	if w.untouched(t, "a step is ready", "thr_lane"); w.record(t, "thr_lane", "stays") != "reset_passed" {
+	l := w.lane("thr_lane")
+	w.tick(t, laneReset.Add(-10*time.Minute))
+	if w.untouched(t, "shortly before the reset", l.id); w.record(t, l.id, "stays") != "resets_soon" {
 		t.Fatalf("%v", w.saved(t))
+	}
+	w.tick(t, laneReset.Add(12*time.Minute))
+	if len(l.sent) != 1 || len(l.set) != 0 || l.model != laneLarge || w.record(t, l.id, "phase") != "continued" {
+		t.Fatalf("%+v %v", l, w.saved(t))
+	}
+	l.blocked(laneReset.Add(20*time.Minute), blockedWindow{"seven_day_example", laneReset.Add(48 * time.Hour)})
+	l.fail(laneReset.Add(20*time.Minute), rateLimitError)
+	w.tick(t, laneReset.Add(31*time.Minute))
+	if len(l.sent) != 2 || l.model != laneSmall {
+		t.Fatalf("at the limit again, with a step ready: %+v %v", l, w.saved(t))
 	}
 }
 

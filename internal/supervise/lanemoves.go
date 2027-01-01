@@ -584,12 +584,6 @@ func (w *laneMoving) goesOn() (string, decide.LaneStay) {
 	t, m, p := w.t, w.m, w.seen
 	model := p.Options.Model
 	on := m.step(func(s decide.LaneStep) bool { return decide.SameModel(s.Model, model) })
-	switch _, why := decide.NextLaneStep(m.readySteps(t), model, m.limits(t), w.tried); why {
-	case "":
-		return "", decide.LaneStayResetPassed
-	case decide.LaneStayNotListed:
-		return "", why
-	}
 	b := state.LaneBack{Model: model, At: p.Failure.At, ResetsAt: decide.LaneLimitReset(p.Facts.ResetsAt, p.Failure.At)}
 	way := decide.LaneWayBack{At: b.At, ResetsAt: b.ResetsAt, WorkedAt: m.stepWorkedAt(t, on.ID), GoesBack: true, Listed: on.Usable, Limited: on.Usable && m.stillLimited(t, on, b)}
 	return on.ID, decide.LaneGoesOn(way, t.returnPolicy(), w.move.Return.Today(t.now), t.now)
