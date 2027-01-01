@@ -178,7 +178,8 @@ type Input struct {
 	MeteredTurn *SpendGate
 	MeteredMove *SpendGate
 
-	SpendAcknowledged bool
+	SpendAcknowledged  bool
+	SignInAcknowledged bool
 }
 
 type PersonClaim string
@@ -905,6 +906,7 @@ const (
 	RefusedContinueReason               = "the model or provider declined this turn; continuing in the same session"
 	RefusalWaitReason                   = "the model or provider declined this turn; waiting before continuing"
 	RefusalAskReason                    = "refusal streak: how should this loop proceed?"
+	SignInAcknowledgedReason            = "a person resumed after a sign-in request, trying the same route once"
 	DeclineAcknowledgedReason           = "resumed by a person after a restriction; one re-prompt"
 	UnknownResetHoldReason              = "rate limited with no reported reset time and no confirmed fallback; one re-prompt did not clear it, so waiting for a person"
 )
@@ -959,6 +961,9 @@ func decideError(in Input) Decision {
 		return Decision{Action: AwaitUser, Reason: RestrictedReason}
 	}
 	if o.ErrorClass == ErrAuth && o.SignInTo != "" {
+		if in.SignInAcknowledged {
+			return Decision{Action: Reprompt, Reason: SignInAcknowledgedReason}
+		}
 		return Decision{Action: AwaitUser, Reason: SignInReason(o.SignInTo)}
 	}
 	if in.RefusalStreak > 0 {

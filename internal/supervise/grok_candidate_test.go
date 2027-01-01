@@ -46,20 +46,7 @@ func TestGrokBuildCandidateTakesOverInANewConversation(t *testing.T) {
 		t.Fatalf("handoff: %+v %v", res, err)
 	}
 	t.Cleanup(func() { _ = grok().Stop(context.Background()) })
-	deadline := time.Now().Add(20 * time.Second)
-	for {
-		obs, err := grok().Observe(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if obs.State == decide.Idle {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("candidate turn did not return: %+v", obs)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitGrokState(t, grok, decide.Idle)
 	var ops []string
 	for _, e := range w.readLog(t) {
 		op, _ := e["op"].(string)
@@ -82,7 +69,7 @@ func grokStandIn(w *agySuperviseWorld, self, targetDir, home string) *runner.Ant
 	}, targetDir)
 }
 
-func waitGrokIdle(t *testing.T, a func() *runner.Antigravity) {
+func waitGrokState(t *testing.T, a func() *runner.Antigravity, want decide.State) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
@@ -90,7 +77,7 @@ func waitGrokIdle(t *testing.T, a func() *runner.Antigravity) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if obs.State == decide.Idle {
+		if obs.State == want {
 			return
 		}
 		if time.Now().After(deadline) {
@@ -144,15 +131,7 @@ func TestGrokBuildCandidateThatNeedsASignInHoldsForAPerson(t *testing.T) {
 		t.Fatalf("handoff: %+v %v", res, err)
 	}
 	t.Cleanup(func() { _ = grok().Stop(context.Background()) })
-	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		obs, err := grok().Observe(context.Background())
-		if err != nil || time.Now().After(deadline) {
-			t.Fatalf("the turn did not end: %+v %v", obs, err)
-		}
-		if obs.State == decide.Error {
-			break
-		}
-	}
+	waitGrokState(t, grok, decide.Error)
 	w.cfg.Loop.Errors.FailoverOn = []string{"rate_limit", "auth"}
 	later := opts
 	later.Now = t0.Add(time.Hour)
@@ -162,6 +141,31 @@ func TestGrokBuildCandidateThatNeedsASignInHoldsForAPerson(t *testing.T) {
 	}
 	if got := w.ops(t); got != "session/new refused" {
 		t.Fatalf("ops=%q, want no sign-in, retry or prompt", got)
+	}
+	personResumes(t, w.world, later.Now.Add(time.Minute))
+	later.Now = later.Now.Add(2 * time.Minute)
+	res, err = Tick(context.Background(), w.cfg, later)
+	if err != nil || res.Action != string(decide.Reprompt) || res.Target != "grok-example" {
+		t.Fatalf("retry on the same route: %s %s %s %v", res.Action, res.Target, res.Reason, err)
+	}
+	waitGrokState(t, grok, decide.Error)
+	later.Now = later.Now.Add(time.Hour)
+	res, err = Tick(context.Background(), w.cfg, later)
+	if err != nil || res.Action != string(decide.AwaitUser) || res.Reason != decide.SignInReason("Grok Build") {
+		t.Fatalf("a new failure must hold: %s %s %v", res.Action, res.Reason, err)
+	}
+	if err := os.Remove(filepath.Join(w.fixtureDir, "auth-methods")); err != nil {
+		t.Fatal(err)
+	}
+	personResumes(t, w.world, later.Now.Add(time.Minute))
+	later.Now = later.Now.Add(2 * time.Minute)
+	res, err = Tick(context.Background(), w.cfg, later)
+	if err != nil || res.Action != string(decide.Reprompt) || res.Target != "grok-example" {
+		t.Fatalf("repaired login: %s %s %s %v", res.Action, res.Target, res.Reason, err)
+	}
+	waitGrokState(t, grok, decide.Idle)
+	if got := w.ops(t); got != "session/new refused,session/new refused,session/new,session/prompt" {
+		t.Fatalf("unexpected requests: %s", got)
 	}
 }
 
@@ -229,7 +233,7 @@ func TestSwitchBackToAGrokBuildPrimaryProbesItWithGrok(t *testing.T) {
 	if primaryProbe == nil || primaryProbe.Probe.Kind != "grok" || !primaryProbe.Agent.Cursor.ACP() || primaryProbe.Agent.Cursor.Env["GROK_HOME"] != home {
 		t.Fatalf("primary probe: %+v", primaryProbe)
 	}
-	waitGrokIdle(t, grok)
+	waitGrokState(t, grok, decide.Idle)
 	if got := w.ops(t); got != "session/new,session/prompt" {
 		t.Fatalf("ops=%q, want the switch-back brief in the Grok Build primary", got)
 	}

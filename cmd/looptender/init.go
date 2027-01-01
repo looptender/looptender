@@ -157,7 +157,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.Int64Var(&o.maxSends, "max-sends", 0, "total automatic send attempts while this limit is enabled; zero disables")
 	fs.StringVar(&o.deadline, "deadline", "", "RFC3339 cutoff for future supervision; does not cancel running turns")
 	fs.StringVar(&o.agent, "agent", "", "bb, claude, codex, cursor, antigravity, acp, or sessionpipe (an observed session, never woken); detects installed CLIs")
-	fs.StringVar(&o.grokTransport, "grok-transport", "", "cursor (Grok Build): print runs one agent -p command per turn; acp runs grok agent stdio, which can report a rate limit, hold for permission requests and use fallbacks and --account-dir (experimental: not yet tried with a real login). Default: print when the agent command is on PATH, otherwise acp")
+	fs.StringVar(&o.grokTransport, "grok-transport", "", "cursor (Grok Build): print runs one agent -p command per turn; acp runs grok agent stdio, which can report a rate limit, hold for permission requests and use fallbacks and --account-dir (experimental: tried once with a real login, on macOS). Default: print when the agent command is on PATH, otherwise acp")
 	fs.StringVar(&o.acpCommand, "acp-command", "", "acp: explicit locally installed ACP agent executable name or path (never downloaded or auto-installed)")
 	fs.Func("acp-arg", "acp: argument passed to --acp-command; repeatable", func(s string) error {
 		o.acpArgs = append(o.acpArgs, s)

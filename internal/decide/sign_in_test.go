@@ -22,3 +22,13 @@ func TestASignInHoldsForAPersonAndNeverMoves(t *testing.T) {
 		})
 	}
 }
+
+func TestSignInResumeStaysOnTheSameRoute(t *testing.T) {
+	in := base()
+	in.Obs.State, in.Obs.ErrorClass, in.Obs.SignInTo = Error, ErrAuth, "Grok Build"
+	in.Failover = Failover{Eligible: true, Available: true}
+	in.SignInAcknowledged = true
+	if got := Decide(in); got.Action != Reprompt {
+		t.Fatalf("got %s %q", got.Action, got.Reason)
+	}
+}

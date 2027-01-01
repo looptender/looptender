@@ -30,7 +30,7 @@ func (t *tick) gateHostSession(obs decide.Observation, in decide.Input, d decide
 		}
 		return d
 	}
-	signInHold := d.Action == decide.AwaitUser && (d.Reason == decide.AuthErrorReason || obs.SignInTo != "")
+	signInHold := d.Action == decide.AwaitUser && (d.Reason == decide.AuthErrorReason || (obs.SignInTo != "" && d.Reason == decide.SignInReason(obs.SignInTo)))
 	blocked := signInHold
 	switch d.Action {
 	case decide.Wake, decide.Nudge, decide.Reprompt, decide.Handoff, decide.SwitchBack:
@@ -43,7 +43,7 @@ func (t *tick) gateHostSession(obs decide.Observation, in decide.Input, d decide
 		}
 		t.res.HostSession = "unavailable"
 		if t.now.Sub(ep.SessionDownSince) >= HostSessionBound {
-			if signInHold {
+			if signInHold && obs.SignInTo == "" {
 				d.Reason = HostSessionLongReason
 			}
 			return d
@@ -60,7 +60,7 @@ func (t *tick) gateHostSession(obs decide.Observation, in decide.Input, d decide
 	ep.SessionDownSince = time.Time{}
 	t.saveHostEpisode()
 	t.res.HostSession = "restored"
-	if !signInHold && !blocked {
+	if obs.SignInTo != "" || !blocked {
 		return d
 	}
 	in.Obs.ErrorClass = decide.ErrUnknown
