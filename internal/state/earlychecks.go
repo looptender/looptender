@@ -18,6 +18,8 @@ const EarlyChecksVersion = 1
 
 const MaxUnchangedEarlyChecks = 5
 
+const ShortTurn = 2 * time.Minute
+
 const maxEarlyChecksBytes = 4 << 10
 
 type EarlyChecks struct {
@@ -29,12 +31,23 @@ type EarlyChecks struct {
 
 func (r EarlyChecks) Off() bool { return r.Unchanged >= MaxUnchangedEarlyChecks }
 
-func (r EarlyChecks) AfterWake(before, after string, notice bool, at time.Time) EarlyChecks {
-	next := EarlyChecks{Version: EarlyChecksVersion, Facts: after, LastWakeAt: at}
-	if !notice && r.Facts != "" && r.Facts == before {
+type IdleWake struct {
+	Before, After string
+	Notice        bool
+	LastTurnEnded time.Time
+	At            time.Time
+}
+
+func (r EarlyChecks) AfterWake(w IdleWake) EarlyChecks {
+	next := EarlyChecks{Version: EarlyChecksVersion, Facts: w.After, LastWakeAt: w.At}
+	if !w.Notice && r.Facts != "" && r.Facts == w.Before && !r.longTurn(w.LastTurnEnded) {
 		next.Unchanged = r.Unchanged + 1
 	}
 	return next
+}
+
+func (r EarlyChecks) longTurn(ended time.Time) bool {
+	return !r.LastWakeAt.IsZero() && !ended.IsZero() && ended.Sub(r.LastWakeAt) >= ShortTurn
 }
 
 func EarlyChecksOff(stateDir string) bool {

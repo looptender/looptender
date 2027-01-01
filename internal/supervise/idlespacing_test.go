@@ -630,3 +630,27 @@ func TestIdleWakesThatChangeNothingTurnEarlyChecksOff(t *testing.T) {
 		})
 	}
 }
+
+func TestLongTurnsKeepEarlyChecksWithoutARepository(t *testing.T) {
+	for _, tc := range []struct {
+		turn time.Duration
+		off  bool
+	}{{3 * time.Minute, false}, {time.Minute, true}} {
+		t.Run(tc.turn.String(), func(t *testing.T) {
+			w := newWorld(t, true, false)
+			p := w.primary(decide.Observation{State: decide.Idle})
+			for i := range state.MaxUnchangedEarlyChecks + 1 {
+				at := t0.Add(time.Duration(i) * 10 * time.Minute)
+				if i > 0 {
+					p.turnEnded = at.Add(tc.turn - 10*time.Minute)
+				}
+				if r, err := Tick(context.Background(), w.cfg, w.opts(at)); err != nil || r.Action != "wake" {
+					t.Fatalf("check %d: %+v %v", i, r, err)
+				}
+			}
+			if off := state.EarlyChecksOff(w.cfg.Loop.StateDir); off != tc.off {
+				t.Fatalf("early checks off = %v after five turns of %s", off, tc.turn)
+			}
+		})
+	}
+}

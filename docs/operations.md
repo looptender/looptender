@@ -2477,9 +2477,9 @@ An early check comes at least 15 seconds after the one before. On BB it uses a t
 
 #### When early checks stop
 
-From v0.7.0, after five idle wakes in a row that changed nothing Looptender can see, a turn's end no longer brings a check forward, for any agent. The daemon then checks at its ordinary interval until an idle wake follows a change. What counts as a change is the same as for [idle spacing](configuration.md#spacing-idle-wakes-that-changed-nothing), whether or not that is on: a commit or a change to a tracked file in `progress.repositories`, another turn, a lane's outcome or error, or a new goal, control or route.
+From v0.7.0, after five short turns in a row that changed nothing Looptender can see, a turn's end no longer brings a check forward, for any agent. Only the early checks stop: the ordinary interval, the no-progress limit, the caps, stop and pause work as before. A turn is short when it ended less than 2 minutes after the wake that started it, by Looptender's own records. If either time is missing, it counts as short. The count goes back to 0 when an idle wake follows a longer turn or a change. What counts as a change is the same as for [idle spacing](configuration.md#spacing-idle-wakes-that-changed-nothing), whether or not that is on: a commit or a change to a tracked file in `progress.repositories`, another turn, a lane's outcome or error, or a new goal, control or route.
 
-**A loop that lists no repository shows Looptender no work**, so its early checks stop after five turns even when every turn did something useful. List the repository in `progress.repositories` to keep them.
+**An agent that does real work in turns under 2 minutes, with no repository listed, goes back to the ordinary interval after five turns.** Looptender cannot see that work. List the repository in `progress.repositories` to keep the early checks.
 
 `status` says so on an `early checks: off` line, and `status --json` in `earlyChecks`. A lane's outcome on BB still brings a check forward. The count is in `early-checks.json` in the state directory. If it cannot be read, the daemon uses the ordinary interval, and the next idle wake starts the count over.
 

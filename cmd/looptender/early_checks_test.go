@@ -20,7 +20,7 @@ func TestEarlyChecksStopAtTheBoundAndStatusSaysSo(t *testing.T) {
 	}{
 		{"no count yet", "", true, ""},
 		{"below the bound", `{"version":1,"facts":"same","unchanged":4}`, true, ""},
-		{"at the bound", `{"version":1,"facts":"same","unchanged":5}`, false, "early checks: off; 5 idle wakes in a row changed nothing looptender can see, so the daemon checks every 5m0s until something changes\n"},
+		{"at the bound", `{"version":1,"facts":"same","unchanged":5}`, false, "early checks: off; 5 turns in a row were short and changed nothing looptender can see, so the daemon checks every 5m0s until a longer turn or a change\n"},
 		{"a count that cannot be read", "{", false, "early checks: off; their count (early-checks.json) cannot be read, so the daemon checks every 5m0s until the next idle wake replaces it\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

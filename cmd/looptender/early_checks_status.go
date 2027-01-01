@@ -31,6 +31,6 @@ func printEarlyChecks(w io.Writer, s *earlyChecksStatus) {
 	case s.Reason == "record_unreadable":
 		fmt.Fprintf(w, "early checks: off; their count (%s) cannot be read, so the daemon checks every %s until the next idle wake replaces it\n", state.EarlyChecksFileName, s.Interval)
 	default:
-		fmt.Fprintf(w, "early checks: off; %d idle wakes in a row changed nothing looptender can see, so the daemon checks every %s until something changes\n", s.Unchanged, s.Interval)
+		fmt.Fprintf(w, "early checks: off; %d turns in a row were short and changed nothing looptender can see, so the daemon checks every %s until a longer turn or a change\n", s.Unchanged, s.Interval)
 	}
 }

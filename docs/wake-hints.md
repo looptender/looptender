@@ -86,7 +86,7 @@ During its inter-tick wait loop, the daemon checks for a pending wake hint via `
 - If `wake-hint.json` does not exist, the check returns immediately without acquiring a lock or writing any file.
 - Stop, pause, disable, complete, await-user, and superseded controls always win: a pending wake hint never wakes a held or inactive loop early.
 - When the loop is active and both the minimum interval (`15s` default) and hourly cap (`60/hour` default) allow a trigger, the pending hint is atomically consumed (`pending: false`, `coalescedCount: 0`, trigger timestamp recorded) and the daemon breaks its wait early to run a normal check.
-- From v0.7.0, five idle wakes in a row that changed nothing Looptender can see turn early checks off: the hint stays `pending: true` and the daemon checks at its ordinary interval until something changes ([when early checks stop](operations.md#when-early-checks-stop)).
+- From v0.7.0, five short turns in a row that changed nothing Looptender can see turn early checks off: the hint stays `pending: true` and the daemon checks at its ordinary interval until a longer turn or a change ([when early checks stop](operations.md#when-early-checks-stop)).
 - When still inside cooldown or at the hourly cap, the hint stays `pending: true` and the daemon continues waiting without tight-looping.
 - If `wake-hint.json` is corrupt or unreadable, the daemon logs a warning once per wait and falls back to its normal scheduled interval.
 

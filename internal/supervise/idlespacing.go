@@ -163,7 +163,8 @@ func (t *tick) recordEarlyChecks(childNotice bool) {
 	if err != nil {
 		last = state.EarlyChecks{}
 	}
-	if err := state.SaveEarlyChecks(t.loop.StateDir, last.AfterWake(t.idleNow, t.idleAfterWake, childNotice, t.now)); err != nil {
+	wake := state.IdleWake{Before: t.idleNow, After: t.idleAfterWake, Notice: childNotice, LastTurnEnded: t.turnEndedAt, At: t.now}
+	if err := state.SaveEarlyChecks(t.loop.StateDir, last.AfterWake(wake)); err != nil {
 		t.warn("the count that bounds early checks could not be saved: %v", err)
 	}
 }
