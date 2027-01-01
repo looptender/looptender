@@ -219,6 +219,10 @@ var (
 	errACPIncompleteFrame = errors.New("incomplete frame")
 )
 
+type acpUnexpectedMessage string
+
+func (m acpUnexpectedMessage) Error() string { return string(m) }
+
 func acpProbeCall(ctx context.Context, reader *bufio.Reader, w io.Writer, id, method string, params any) (acpProbeReply, error) {
 	frame, err := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
@@ -260,18 +264,21 @@ func acpProbeCall(ctx context.Context, reader *bufio.Reader, w io.Writer, id, me
 		_, hasError := fields["error"]
 		_, hasParams := fields["params"]
 		if hasMethod {
-			if hasID || hasResult || hasError {
-				return acpProbeReply{}, errors.New("unexpected request")
-			}
 			var noteMethod string
-			if !acpProbeString(fields, "method", &noteMethod) || noteMethod == "" || !acpProbeNotificationParams(fields["params"]) {
+			wellFormed := acpProbeString(fields, "method", &noteMethod) && noteMethod != "" && acpProbeNotificationParams(fields["params"]) && !hasResult && !hasError
+			switch {
+			case hasID && wellFormed:
+				return acpProbeReply{}, acpUnexpectedMessage("unexpected request")
+			case hasID || hasResult || hasError:
+				return acpProbeReply{}, errors.New("unexpected request")
+			case !wellFormed:
 				return acpProbeReply{}, errors.New("malformed notification")
 			}
 			if noteMethod == "session/update" || noteMethod == "session/request_permission" {
-				return acpProbeReply{}, errors.New("unexpected notification")
+				return acpProbeReply{}, acpUnexpectedMessage("unexpected notification")
 			}
 			if notifications >= acpProbeNotificationLimit {
-				return acpProbeReply{}, errors.New("too many notifications")
+				return acpProbeReply{}, acpUnexpectedMessage("too many notifications")
 			}
 			notifications++
 			continue
@@ -281,7 +288,7 @@ func acpProbeCall(ctx context.Context, reader *bufio.Reader, w io.Writer, id, me
 		}
 		var replyID string
 		if json.Unmarshal(fields["id"], &replyID) != nil || replyID != id {
-			return acpProbeReply{}, errors.New("mismatched id")
+			return acpProbeReply{}, acpUnexpectedMessage("mismatched id")
 		}
 		if hasError {
 			errObj, err := acpProbeObject(fields["error"])
@@ -292,7 +299,7 @@ func acpProbeCall(ctx context.Context, reader *bufio.Reader, w io.Writer, id, me
 		}
 		resObj, err := acpProbeObject(fields["result"])
 		if err != nil {
-			return acpProbeReply{}, errors.New("malformed result")
+			return acpProbeReply{}, acpUnexpectedMessage("malformed result")
 		}
 		return acpProbeReply{result: resObj}, nil
 	}

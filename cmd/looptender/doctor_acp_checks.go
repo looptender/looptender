@@ -96,6 +96,8 @@ func doctorACPCheck(r *doctorReport, prefix string, c probe.ACPCheck, fix string
 		r.add(id, "warning", fmt.Sprintf(text.deviates, detail), fix)
 	case probe.ACPCheckEnded:
 		r.add(id, "warning", fmt.Sprintf("The agent ended, or closed its output, before it answered %s, and the checks stopped there.", c.Method), "Run doctor --acp-checks again. If the agent ends at the same request, report it to the agent's maintainers.")
+	case probe.ACPCheckUnexpected:
+		r.add(id, "warning", fmt.Sprintf("Before it answered %s, the agent sent well-formed ACP output that these checks do not expect, such as a request, a session update, an answer to another request or a result that is not an object, and the checks stopped there. This says nothing about a turn.", c.Method), "Run doctor --acp-checks again. If it happens at the same request, report it to the agent's maintainers.")
 	case probe.ACPCheckSignIn:
 		r.add(id, "unavailable", "The agent asked for a sign-in before answering, so this could not be checked.", "Sign in with the agent's own tool and run doctor --acp-checks again; Looptender never signs in.")
 	case probe.ACPCheckUnanswered:

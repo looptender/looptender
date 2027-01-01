@@ -21,6 +21,7 @@ const (
 	ACPCheckUnanswered = "unanswered"
 	ACPCheckSignIn     = "sign_in_required"
 	ACPCheckEnded      = "ended"
+	ACPCheckUnexpected = "unexpected_message"
 
 	acpCheckFictionalSession = "00000000-0000-4000-8000-000000000001"
 	acpCheckExtensionMethod  = "_looptender/check"
@@ -223,11 +224,14 @@ func acpSupervisorChecksFromStream(ctx context.Context, r io.Reader, w io.Writer
 				*rest.into = unanswered
 				rest.into.Method = rest.method
 			}
+			var unexpected acpUnexpectedMessage
 			switch {
 			case ctx.Err() != nil:
 				checks.Framing = unanswered
 			case errors.Is(err, errACPIncompleteFrame), errors.Is(err, errACPWriteFailed):
 				checks.Framing = ACPCheck{Outcome: ACPCheckEnded, Method: s.method}
+			case errors.As(err, &unexpected):
+				checks.Framing = ACPCheck{Outcome: ACPCheckUnexpected, Method: s.method}
 			default:
 				checks.Framing = ACPCheck{Outcome: ACPCheckDeviates, Method: s.method}
 			}
