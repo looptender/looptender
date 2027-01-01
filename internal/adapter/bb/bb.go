@@ -204,7 +204,7 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 		}
 	}
 	if obs.ErrorClass == decide.ErrRateLimit && sig.resetsAt.After(a.now()) {
-		obs.ResetsAt, obs.LimitWindow = sig.resetsAt, sig.window
+		obs.ResetsAt, obs.LimitWindow, obs.LimitModel = sig.resetsAt, sig.window, sig.limitModel
 	}
 	obs.TurnModel = sig.model
 	return obs, nil
@@ -248,6 +248,7 @@ type signals struct {
 	blocked          bool
 	resetsAt         time.Time
 	window           decide.LimitWindow
+	limitModel       string
 	model            string
 	pending          bool
 	ok               bool
@@ -265,7 +266,7 @@ type signals struct {
 
 func (a *Adapter) signals(ctx context.Context) signals {
 	c, ok := a.scan(ctx)
-	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnCompletedAt: c.TurnCompletedAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey,
+	s := signals{class: decide.ErrUnknown, ok: ok, blocked: c.Blocked, resetsAt: c.ResetsAt, window: c.Window, limitModel: c.LimitModel, model: c.Model, pending: len(c.Pending) > 0, lastEventAt: c.LastEventAt, turnEndedAt: c.TurnEndedAt, turnCompletedAt: c.TurnCompletedAt, turnStartedMs: c.TurnStartedMs, turnRequestKey: c.TurnRequestKey,
 		turnStartSeq: c.TurnStartSeq, turnOutput: c.TurnStartSeq > 0 && c.OutputTurnSeq == c.TurnStartSeq, toolsRunning: c.ToolsUncertain || len(c.OpenTools) > 0, fallbackSeq: c.FallbackSeq, childOutcome: c.ChildOutcomeSeq,
 		turnRequests: c.TurnRequests, turnStarts: c.TurnStarts, completedNotices: c.CompletedNotices}
 	if c.CompletedNotices > 0 {

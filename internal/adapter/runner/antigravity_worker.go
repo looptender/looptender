@@ -300,6 +300,7 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	default:
 		_ = turnDir.saveAntigravityFacts(antigravityFacts{turn: spec.Turn, model: result.Model, refused: result.Refused, modelBlocked: result.ModelBlocked, promptError: result.PromptError, errorCode: result.ErrorCode, endedAt: time.Now(), quotaExceeded: result.QuotaExceeded, quotaResetsAt: result.QuotaResetsAt, authRequired: result.AuthRequired})
 	}
+	_ = turnDir.saveACPUnknownKinds(spec.Turn, result.UnknownKinds, result.UnnamedKinds)
 	saveErr := turnDir.saveAntigravityOutcome(out)
 
 	_ = toAgent.Close()

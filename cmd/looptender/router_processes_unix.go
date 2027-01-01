@@ -21,6 +21,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/router/channel"
 	"github.com/looptender/looptender/internal/router/front"
+	"github.com/looptender/looptender/internal/router/heldport"
 	"github.com/looptender/looptender/internal/router/loopcert"
 )
 
@@ -100,9 +101,14 @@ func routerFrontCommand(e env, args []string) int {
 	upstream := fs.String("upstream", "https://api.anthropic.com", "the address Claude Code requests are forwarded to")
 	codexUpstream := fs.String("codex-upstream", routerCodexUpstream, "the address Codex requests under "+routerCodexPrefix+" are forwarded to")
 	useTLS := fs.Bool("tls", false, "serve TLS with the loopback certificate kept in the directory, made there when it is missing or near its end")
+	held := fs.Bool("held-port", false, "take the listening socket launchd or systemd holds for the port, and never open it here")
 	drain := fs.Duration("drain", 20*time.Second, "how long open requests may finish at a stop")
 	if fs.Parse(args) != nil || fs.NArg() != 0 || *dir == "" {
-		e.errf("usage: __router-front --dir DIR [--port N] [--upstream URL] [--codex-upstream URL] [--tls]")
+		e.errf("usage: __router-front --dir DIR [--port N] [--upstream URL] [--codex-upstream URL] [--tls] [--held-port]")
+		return exitUsage
+	}
+	if *port < 0 || *port > 65535 || *held && *port == 0 {
+		e.errf("front: --port must be a port number, and --held-port needs one")
 		return exitUsage
 	}
 	u, err := url.Parse(*upstream)
@@ -115,7 +121,15 @@ func routerFrontCommand(e env, args []string) int {
 		e.errf("front: the Codex upstream address cannot be read")
 		return exitUsage
 	}
-	ln, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", *port))
+	listen := func() (net.Listener, error) { return net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", *port)) }
+	if *held {
+		listen = func() (net.Listener, error) { return heldPortListener(*port) }
+	}
+	ln, err := listen()
+	if err != nil && *held {
+		e.errf("front: port %d was not handed over, and it is not opened here: %v", *port, err)
+		return exitFailed
+	}
 	if err != nil {
 		e.errf("front: port %d on loopback cannot be listened on", *port)
 		return exitFailed
@@ -126,7 +140,7 @@ func routerFrontCommand(e env, args []string) int {
 		return id
 	}
 	mounts := []front.Mount{{Prefix: routerCodexPrefix, Profile: front.Codex(), Upstream: cu}}
-	f, err := front.New(front.Config{Upstream: u, Mounts: mounts, Port: ln.Addr().(*net.TCPAddr).Port, Client: clients.lookup, Folder: folder}, channel.NewClient(*dir))
+	f, err := front.New(front.Config{Upstream: u, Mounts: mounts, Port: ln.Addr().(*net.TCPAddr).Port, Client: clients.lookup, Folder: folder, Held: *held}, channel.NewClient(*dir))
 	if err != nil {
 		ln.Close()
 		e.errf("front: %v", err)
@@ -162,7 +176,10 @@ func routerFrontCommand(e env, args []string) int {
 	return exitOK
 }
 
-var frontClock = time.Now
+var (
+	frontClock       = time.Now
+	heldPortListener = heldport.Listen
+)
 
 const (
 	frontCertificateLock = "front-certificate"
@@ -213,8 +230,38 @@ func (k *frontCertificateKeeper) watch(ctx context.Context) {
 			return
 		case <-tick.C:
 			_, _ = k.current()
+			_ = k.copyAgain()
 		}
 	}
+}
+
+func (k *frontCertificateKeeper) copyAgain() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.held == nil {
+		return nil
+	}
+	l, err := acquireNamedLock(k.dir, frontCertificateLock, 20)
+	if err != nil {
+		return err
+	}
+	defer l.Release()
+	pair, err := readFrontFile(k.dir, routerFrontKeyName)
+	if err != nil || !bytes.Equal(loopcert.CertificateIn(pair), loopcert.EncodeCertificate(*k.held)) {
+		return err
+	}
+	return publishFrontCertificate(k.dir, *k.held)
+}
+
+func certificateCopyVerdict(trust string, copied []byte) frontVerdict {
+	pair, err := readFrontFile(filepath.Dir(trust), routerFrontKeyName)
+	switch {
+	case err != nil:
+		return frontUnproven
+	case !bytes.Equal(loopcert.CertificateIn(pair), copied):
+		return frontHeldByOther
+	}
+	return frontAnswers
 }
 
 func frontCertificate(dir string, now time.Time) (tls.Certificate, error) {
@@ -251,6 +298,11 @@ func publishFrontCertificate(dir string, cert tls.Certificate) error {
 		return nil
 	}
 	return writeFrontFile(dir, routerFrontCertName, want)
+}
+
+func frontKeyKept(dir string) bool {
+	_, err := readFrontFile(dir, routerFrontKeyName)
+	return err == nil
 }
 
 func readFrontFile(dir, name string) ([]byte, error) {

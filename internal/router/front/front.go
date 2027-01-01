@@ -32,6 +32,7 @@ type Health struct {
 	Front  int    `json:"front"`
 	Open   int64  `json:"open"`
 	Folder string `json:"folder,omitempty"`
+	Held   bool   `json:"heldPort,omitempty"`
 }
 
 var ErrNoRouter = errors.New("no router is running")
@@ -95,6 +96,7 @@ type Config struct {
 	Port      int
 	Client    func(secret string) (client string, ok bool)
 	Folder    func() string
+	Held      bool
 	Transport http.RoundTripper
 	Now       func() time.Time
 
@@ -454,7 +456,7 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == HealthPath {
 		w.Header().Set("Content-Type", "application/json")
-		health := Health{Front: Protocol, Open: f.open.Load()}
+		health := Health{Front: Protocol, Open: f.open.Load(), Held: f.cfg.Held}
 		if f.cfg.Folder != nil {
 			health.Folder = f.cfg.Folder()
 		}

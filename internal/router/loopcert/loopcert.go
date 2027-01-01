@@ -102,3 +102,16 @@ func Parse(certPEM []byte) (*x509.Certificate, error) {
 	}
 	return x509.ParseCertificate(block.Bytes)
 }
+
+func CertificateIn(pair []byte) []byte {
+	for {
+		block, rest := pem.Decode(pair)
+		if block == nil {
+			return nil
+		}
+		if block.Type == "CERTIFICATE" {
+			return encodeCertificate(block.Bytes)
+		}
+		pair = rest
+	}
+}

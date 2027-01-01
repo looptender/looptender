@@ -797,8 +797,10 @@ type statusOut struct {
 	ProviderRestriction      *providerRestrictionStatus `json:"providerRestriction,omitempty"`
 	AccountHold              *accountHoldStatus         `json:"accountHold,omitempty"`
 	AgentPending             *agentPendingOut           `json:"agentPending,omitempty"`
+	QuietLoop                *quietLoopOut              `json:"quietLoop,omitempty"`
 	GitProgress              *state.ProgressUnavailable `json:"gitProgress,omitempty"`
 	UnreadWorktrees          []unreadWorktreeOut        `json:"unreadWorktrees,omitempty"`
+	AgentReach               []agentReachProblem        `json:"agentReach,omitempty"`
 	DiskSpace                diskSpaceStatus            `json:"diskSpace"`
 	Host                     *hostStatus                `json:"host,omitempty"`
 	Admission                *state.Deferral            `json:"admission,omitempty"`
@@ -1429,6 +1431,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		if p := out.AgentPending; p != nil {
 			fmt.Fprintf(w, "pending:   %s\n", p.line())
 		}
+		if q := out.QuietLoop; q != nil {
+			fmt.Fprintf(w, "no finished turn: %s\n", q.line())
+		}
 		if line := errorEvidenceLine(out.ErrorEvidence); c.ObservedState == string(decide.Error) && line != "" {
 			fmt.Fprintf(w, "error evidence: %s\n", line)
 		}
@@ -1545,6 +1550,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		}
 		for _, u := range out.UnreadWorktrees {
 			fmt.Fprintf(w, "git:       %s\n", u.line())
+		}
+		for _, p := range out.AgentReach {
+			fmt.Fprintf(w, "sandbox:   %s. %s.\n", p.Text, p.Fix)
 		}
 		fmt.Fprintf(w, "progress:  %s\n", when(st.LastProgressAt))
 		lastSent := st.LastSentAt
@@ -1960,8 +1968,10 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.ErrorEvidence = state.LoadErrorEvidence(l.StateDir, st.LastCheck.At)
 	}
 	out.AgentPending = agentPendingOf(l.StateDir, st.LastCheck)
+	out.QuietLoop = quietLoopOf(l.StateDir, loopHeld(ctl, out.controlUnreadable))
 	out.GitProgress = state.LoadProgressUnavailable(l.StateDir, st.CheckedAt)
 	out.UnreadWorktrees, _ = loadUnreadWorktrees(l.StateDir)
+	out.AgentReach = agentReachProblems(ctx, cfg)
 	out.DiskSpace = describeDiskSpace(l.StateDir)
 	h := readHost(context.Background())
 	out.Host = &h
