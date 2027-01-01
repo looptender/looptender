@@ -206,3 +206,31 @@ func TestLevelChangesSayWhoAndWhen(t *testing.T) {
 		}
 	}
 }
+
+func TestTurnTextSeparatesOffFromUnknown(t *testing.T) {
+	key := keyOf("example-app")
+	project, loop := began(t, start(Routine, "project:example-app")), began(t, start(Routine, "loop:example-loop"))
+	unbuilt := project
+	unbuilt.Level = Unleashed
+	unknown := TurnUnknown + TurnUnknownMeans + "\n"
+	matched, unmatched := TurnLoop{Name: "example-loop", ProjectKey: key}, TurnLoop{Name: "example-loop", ProjectUnknown: true}
+	for _, c := range []struct {
+		name       string
+		r          *Record
+		unreadable bool
+		about      TurnLoop
+		want       string
+	}{
+		{"no record", nil, false, matched, TurnNone},
+		{"unreadable", nil, true, matched, unknown},
+		{"on", &project, false, matched, WakeLine(project, key, "example-loop", t0) + TurnPersonWrote + "\n"},
+		{"project not matched", &project, false, unmatched, unknown},
+		{"loop scope needs no project", &loop, false, unmatched, WakeLine(loop, "", "example-loop", t0) + TurnPersonWrote + "\n"},
+		{"another loop", &loop, false, TurnLoop{Name: "example-other", ProjectUnknown: true}, TurnNone},
+		{"a level not built", &unbuilt, false, matched, unknown},
+	} {
+		if got := TurnText(c.r, c.unreadable, c.about, FromPerson, t0); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}

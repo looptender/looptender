@@ -196,7 +196,7 @@ func telegramBack(ctx context.Context, registryDir string) string {
 	r, ended, err := awayEndNow(dir, away.EndPerson, now)
 	switch {
 	case errors.Is(err, away.ErrUnreadable):
-		return "Not away: the away record could not be read, so it counts as ended."
+		return "Away state unknown: the away record could not be read, so it hands over nothing."
 	case errors.Is(err, errAwayNotAway):
 		return "Not away."
 	case err != nil:

@@ -288,13 +288,22 @@ Away mode (Routine): a loop has an urgent question · 1 waiting
 
 The agent's own text on the phone is not built yet.
 
+## If you write while you are away
+
+A message from you does not end away mode: you may be on your phone. Agents are
+told to check the state when you write, answer you, ask once whether you are
+back, and end it only on your word. They can forget to check
+([what is guaranteed](design/away-mode.md#13-the-away-state-on-every-message-proposed)).
+
 ## Decisions taken for you
 
 `looptender cortex decision add --away aw-7f3c` records a decision with the
 absence it was taken under ([the option](cortex-safe-writes.md#decisions-taken-while-a-person-is-away)).
 The summary marks each one with that id. One recorded after the absence ended
 is listed as "after return" and is not in the decided count, and the command
-prints when the absence ended when it records it. Looptender does
+prints when the absence ended when it records it. One an agent
+records without the id while you are away gets a notice naming it, and is listed
+without the id. Looptender does
 not judge whether a decision fitted the level: read them.
 
 ## Permission prompts from the phone
