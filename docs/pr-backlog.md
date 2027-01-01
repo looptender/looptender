@@ -19,6 +19,8 @@ loop:
     superseded_label: workflow-superseded
 ```
 
+For a new loop, `looptender init` can write `repo` and `max_open`: it offers the limit on a terminal when the checkout has a remote on github.com, and takes `--pr-backlog-repo` with `--pr-backlog-max-open` (unreleased; see [setup](setup.md#limit-open-pull-requests)). It suggests no number. Setup never changes an existing configuration; add the block there by hand.
+
 `repo` and `max_open` are required. The threshold is inclusive: **five open PRs reaches a threshold of five**. All open PRs count, including drafts and those labelled held or superseded. This avoids hiding unfinished work by changing its label. `max_open` accepts 1–5000; the threshold uses GitHub’s total count even when there are more than 500 open PRs. `refresh_interval` defaults to 15 minutes and accepts 5 minutes–24 hours. `max_age` defaults to one hour and must be at least the refresh interval and at most 24 hours. Labels are optional, distinct, exact, case-sensitive strings of at most 100 bytes. Absent label configuration is reported explicitly, so zero matches never establishes that there is no held or superseded work. They declare workflow status only; a label is not an approval, runtime hold, verified supersession or permission.
 
 ## What an ordinary wake consults

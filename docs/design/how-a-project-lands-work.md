@@ -47,12 +47,16 @@ and control checks alone. No extra query, wake or lane. A wait for checks
 alone need not stop independent authorized work.
 
 **Then offer the limit in guided setup.** `cmd/looptender/init.go` offers
-`--lane-slots` today. It does not offer `loop.pr_backlog`. In terminal setup
+`--lane-slots`. It did not offer `loop.pr_backlog`. In terminal setup
 and Studio's New coordinator review, show the optional repository and
 `max_open` together, including what counts and when GitHub is read.
 Validate with the existing policy in `internal/config/prbacklog.go`. Write
 only on the person's choice for that loop. Leave existing settings alone.
 Skipping means off for new loops, with no GitHub read for this feature.
+
+**Command line implemented (unreleased).** [Terminal setup](../setup.md#limit-open-pull-requests)
+offers the limit when the checkout has a github.com remote, and `init` takes
+both values as flags. Studio's review does not offer it yet.
 
 Without GitHub pull requests, show no PR limit. A current assignment record
 can count declared unfinished assignments. It misses unassigned work and

@@ -82,7 +82,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		return exitUsage
 	}
 	for _, f := range []string{"task", "task-file", "with-goal", "thread", "provider", "account-dir", "account", "group", "model", "routes", "fallback", "new-thread-provider", "project", "display-name", "succeeds", "succeeds-via", "accept-predecessor-hold", "decisions-record", "create-decisions-record", "no-decisions-record", "no-memory", "memory-dir", "no-memory-dir",
-		"wake-every", "stall-after", "backoff", "max-nudges", "max-reprompts", "max-sends"} {
+		"wake-every", "stall-after", "backoff", "max-nudges", "max-reprompts", "max-sends", "pr-backlog-repo", "pr-backlog-max-open"} {
 		if visited[f] {
 			return fail("--%s does not apply to --agent sessionpipe: an observed session is sent nothing and has no routes", f)
 		}
