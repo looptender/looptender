@@ -200,20 +200,21 @@ type dockLoop struct {
 	ObservedNote      string                 `json:"observedNote,omitempty"`
 	PermissionHistory string                 `json:"permissionHistory,omitempty"`
 	SessionpipeWake   *sessionpipeWakeStatus `json:"sessionpipeWake,omitempty"`
-	Archived          *archiveView           `json:"archived,omitempty"`
-	ArchiveLapsed     *archiveView           `json:"archiveLapsed,omitempty"`
-	Inactive          bool                   `json:"inactive,omitempty"`
-	Naming            *loopNaming            `json:"naming,omitempty"`
-	Wait              *waitView              `json:"wait,omitempty"`
-	Lineage           *listLineage           `json:"lineage,omitempty"`
-	LanesFailed       string                 `json:"lanesFailed,omitempty"`
-	LanesRunning      int                    `json:"lanesRunning,omitempty"`
-	Cortex            *dockCortexView        `json:"cortex,omitempty"`
-	Timing            *dockTimingView        `json:"timing,omitempty"`
-	BillingLeftOut    []skippedRoute         `json:"billingLeftOut,omitempty"`
-	FirstRouteBilling *firstRouteBilling     `json:"firstRouteBilling,omitempty"`
-	RouteBilling      []routeBasis           `json:"routeBilling,omitempty"`
-	Metered           *meteredStatus         `json:"metered,omitempty"`
+	carryOn           *carryOnStep
+	Archived          *archiveView       `json:"archived,omitempty"`
+	ArchiveLapsed     *archiveView       `json:"archiveLapsed,omitempty"`
+	Inactive          bool               `json:"inactive,omitempty"`
+	Naming            *loopNaming        `json:"naming,omitempty"`
+	Wait              *waitView          `json:"wait,omitempty"`
+	Lineage           *listLineage       `json:"lineage,omitempty"`
+	LanesFailed       string             `json:"lanesFailed,omitempty"`
+	LanesRunning      int                `json:"lanesRunning,omitempty"`
+	Cortex            *dockCortexView    `json:"cortex,omitempty"`
+	Timing            *dockTimingView    `json:"timing,omitempty"`
+	BillingLeftOut    []skippedRoute     `json:"billingLeftOut,omitempty"`
+	FirstRouteBilling *firstRouteBilling `json:"firstRouteBilling,omitempty"`
+	RouteBilling      []routeBasis       `json:"routeBilling,omitempty"`
+	Metered           *meteredStatus     `json:"metered,omitempty"`
 	repositories      []string
 	nativeLanes       int
 	nativeUnsure      bool
@@ -1373,6 +1374,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		if s := st.TargetSession; s != nil && permissionHistoryText(s.PermissionHistory) != "" {
 			l.PermissionHistory = s.PermissionHistory
 		}
+		l.carryOn = st.CarryOn
 		if st.SessionpipeWake != nil {
 			l.SessionpipeWake = st.SessionpipeWake
 		}
@@ -2051,8 +2053,7 @@ func dockObservedHoldAdvice(n *dockNeed, st *statusOut, cause string) {
 	if n == nil || st == nil {
 		return
 	}
-	gone := (cause == "" || cause == "other") && st.State.LastCheck != nil &&
-		st.State.LastCheck.Action == "await_user" && strings.HasPrefix(st.State.LastCheck.Reason, "target gone")
+	gone := (cause == "" || cause == "other") && observedSessionEnded(st)
 	if gone {
 		n.Reason = "The observed session ended or was forgotten."
 	}
@@ -2061,7 +2062,7 @@ func dockObservedHoldAdvice(n *dockNeed, st *statusOut, cause string) {
 	if !wakes {
 		switch {
 		case gone:
-			n.Action = "Resume continues checking; nothing is sent."
+			n.Action = "Open the session again in its own program, then resume checking; if its work is finished, stop the loop. Nothing is sent."
 		case cause == "input":
 			n.Action = "Answer it in the session, then resume checking; nothing is sent."
 		case cause == "child_input":
@@ -2075,7 +2076,7 @@ func dockObservedHoldAdvice(n *dockNeed, st *statusOut, cause string) {
 	}
 	switch {
 	case gone:
-		n.Action = "Resume continues checking and idle wakes; nothing is sent by resuming."
+		n.Action = "Open the session again in its own program, then resume checking and idle wakes; if its work is finished, stop the loop. Nothing is sent by resuming."
 	case cause == "input":
 		n.Action = "Answer it in the session, then resume checking; nothing is sent by resuming."
 	case cause == "child_input":
@@ -2246,6 +2247,9 @@ func dockAction(c *state.Check) string {
 	case c.Outcome == "failed":
 		return verb + ", which failed"
 	}
+	if incident.Cause(c.Reason) == incident.StartRefusedCause {
+		return "Checked; sent nothing"
+	}
 	return verb
 }
 
@@ -2384,6 +2388,8 @@ func dockLimits(st *statusOut, now time.Time) []dockLimit {
 	}
 	if len(out) == 0 && st.WorkBounds.Unbounded {
 		out = append(out, dockLimit{Label: "", Phrase: "None set"})
+	} else if len(out) == 0 && len(st.WorkBounds.Limits) == 0 && st.PrimaryAgent.Observed && !st.PrimaryAgent.Wakes {
+		out = append(out, dockLimit{Label: "", Phrase: "None set; nothing is sent"})
 	}
 	for i := range out {
 		if len(out[i].Text) == 0 {

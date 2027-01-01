@@ -1,9 +1,11 @@
 package supervise
 
 import (
+	"context"
 	"path/filepath"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -73,7 +75,19 @@ func (t *tick) observedWake() bool {
 	return t.observedOnly() && t.loop.Agent.WakesObserved()
 }
 
+func (t *tick) observedReset(agent config.Agent) decide.ObservedReset {
+	if !t.observedWake() || agent.Adapter != config.SessionpipeAdapter || agent.Sessionpipe == nil {
+		return decide.ObservedResetNone
+	}
+	return sessionpipe.LimitReset(*agent.Sessionpipe, filepath.Join(t.loop.StateDir, "targets", t.res.Target), t.now)
+}
+
+const WakeCopyReason = "last wake answered by a copy: sessionpipe ran it in a copy of the session it made itself, not in the session; no further wake is sent until the session's next turn or a person resumes this loop, and nothing is ever sent to the copy"
+
 func WakeHoldReason(outcome, code string, until time.Time) string {
+	if outcome == sessionpipe.WakeAnsweredByCopy {
+		return WakeCopyReason
+	}
 	s := "last wake " + outcome
 	if code != "" {
 		s += ": " + code
@@ -81,7 +95,7 @@ func WakeHoldReason(outcome, code string, until time.Time) string {
 	return s + ", next attempt after " + until.UTC().Format(time.RFC3339) + " or the session's next turn"
 }
 
-func (t *tick) gateObservedWake(d decide.Decision, agent config.Agent) decide.Decision {
+func (t *tick) gateObservedWake(a adapter.Adapter, d decide.Decision, agent config.Agent) decide.Decision {
 	if d.Action != decide.Wake || !t.observedWake() || t.opts.DryRun {
 		return d
 	}
@@ -96,6 +110,13 @@ func (t *tick) gateObservedWake(d decide.Decision, agent config.Agent) decide.De
 	}
 	if held, outcome, code, until := sessionpipe.WakeHold(dir, target, t.now, t.loop.Progress.MinWakeInterval.Duration); held {
 		return decide.Decision{Action: decide.None, Reason: WakeHoldReason(outcome, code, until)}
+	}
+	if checks, ok := a.(interface {
+		WakeHeldBack(context.Context) (string, bool)
+	}); ok {
+		if text, heldBack := checks.WakeHeldBack(t.ctx); heldBack {
+			return decide.Decision{Action: decide.None, Reason: text}
+		}
 	}
 	return d
 }

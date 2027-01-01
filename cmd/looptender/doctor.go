@@ -199,6 +199,8 @@ func doctor(e env, args []string, run doctorRun) int {
 	wakePolicy := describeWakePolicy(cfg.Loop, cfg.Path())
 	if cfg.Loop.PromptFile != "" {
 		doctorPromptFile(&r, cfg.Loop.PromptFile, wakePolicy)
+	} else if cfg.Loop.SendsNothing() {
+		r.add("task", "ok", "No task is configured and none is needed: this loop only observes its session and sends it nothing.", "")
 	} else {
 		r.add("task", "ok", "Task is configured inline; its text is not displayed.", "")
 	}
@@ -512,6 +514,7 @@ func doctor(e env, args []string, run doctorRun) int {
 			}
 			noteTickCadence(&d, nil, sch, r.CheckedAt)
 			r.NextCheck = d.NextCheck
+			doctorCarryOn(&r, cfg, ctl, st, r.CheckedAt, *stale)
 		}
 	}
 	if _, err := state.LoadLedger(cfg.Loop.StateDir); err != nil {

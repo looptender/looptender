@@ -215,7 +215,7 @@ func fillTickLine(l *checkLine, r incident.Record, inputs bool) {
 	l.Sent = &checkSent{Action: "none", TurnRetry: r.TurnRetry, NewThread: r.NewThread, ContextBytes: r.ContextBytes, Lanes: r.Lanes, LimitWaitReport: r.LimitWaitReport}
 	switch r.Action {
 	case "wake", "nudge", "reprompt", "handoff", "switch_back":
-		if !l.Did.DryRun {
+		if !l.Did.DryRun && r.Cause != incident.StartRefusedCause {
 			l.Sent.Action = r.Action
 		}
 	}

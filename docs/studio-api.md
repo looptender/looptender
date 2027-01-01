@@ -1,6 +1,6 @@
 # Studio API, version 2
 
-The local API that Looptender Studio, IDE add-ons, the MCP server and, later,
+The local API that Looptender Studio, the MCP server and, later,
 Studio's remote path all use. Bodies are JSON and described by
 [studio-api.schema.json](studio-api.schema.json) (JSON Schema 2020-12). No
 surface gets a resource, field or word the others cannot get. The core
@@ -468,9 +468,17 @@ Rules:
     or last headless turn.
   - `sessionpipeWake`: `text`, and for a wake still being answered `since` and
     `forSeconds` in whole minutes, so a running wake changes the snapshot at
-    most once a minute; for a held one `held`, `outcome`, `code` and `until`. A
+    most once a minute; for a held one `held`, `outcome`, `code` and `until`
+    (a wake answered by a copy has `outcome: "copy"` and no `until`); for one
+    not sent because the chat is not listening `outcome: "not_sent"` and
+    `code`, without `held`. A
     `code` Looptender does not know is sent as `other`
     ([one wake at a time](sessionpipe.md)).
+  - `carryOn` (from v0.7.0): what a person can do while an observed session is
+    at a usage limit: `state` (`ready`, `needs_setup` or `routes_spent`), `text`,
+    `resetsAt` when known, `hasBrief`, and with identifiers also `command`, which
+    a person runs themselves
+    ([carry on at a limit](native-lanes.md#carry-on-at-a-limit)).
 
   `lineage` and `continuedIn` carry keys only, never a loop's name, thread or
   path, and the loop a key names may not be in `loops`. No `text` carries a

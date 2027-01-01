@@ -87,9 +87,10 @@ func (b *BB) LanesPerEpisode() int {
 }
 
 const (
-	LanesStay = "stay"
-	LanesSame = "same"
-	LanesBack = "back"
+	LanesStay        = "stay"
+	LanesSame        = "same"
+	LanesNewProvider = "new-provider"
+	LanesBack        = "back"
 )
 
 func validLanes(v string) bool { return v == "" || v == LanesStay || v == LanesSame }
@@ -285,6 +286,10 @@ func SplitSessionpipeRef(s string) (harness, id string, ok bool) {
 }
 
 func ObservedOnly(adapter string) bool { return adapter == SessionpipeAdapter }
+
+func (l Loop) SendsNothing() bool { return ObservedOnly(l.Adapter) && !l.Agent.WakesObserved() }
+
+func (l Loop) Unbounded() bool { return len(l.Limits.Configured()) == 0 && !l.SendsNothing() }
 
 var Adapters = []string{"bb", "process", "claude", "codex", "cursor", "antigravity", "acp", SessionpipeAdapter, CustomAdapter}
 

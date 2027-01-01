@@ -48,6 +48,7 @@ type Adapter struct {
 	ackWindow   time.Duration
 	extraEnv    []string
 	limitsFile  string
+	listens     func(context.Context) string
 }
 
 func New(c config.Sessionpipe, dir string) *Adapter {
@@ -60,9 +61,11 @@ func New(c config.Sessionpipe, dir string) *Adapter {
 	if cli == "" {
 		cli = "sessionpipe"
 	}
-	return &Adapter{harness: harness, id: id, file: c.EventsFile, staleAfter: stale, dir: dir, now: time.Now,
+	a := &Adapter{harness: harness, id: id, file: c.EventsFile, staleAfter: stale, dir: dir, now: time.Now,
 		cli: cli, wake: c.Send == config.SessionpipeSendWakeOnly, children: c.Children == config.SessionpipeChildrenObserved,
 		limitsFile: c.LimitsFile}
+	a.listens = a.listeningCode
+	return a
 }
 
 func (a *Adapter) CheckAt(t time.Time) { a.now = func() time.Time { return t } }
@@ -236,7 +239,7 @@ func (a *Adapter) readEvents(ctx context.Context, keep bool) (decide.Observation
 	if err := a.save(s); err != nil {
 		return unknown(), fmt.Errorf("the sessionpipe reader's record cannot be saved: %w", pathless(err))
 	}
-	return a.observeLimits(a.observation(s, caughtUp), s), nil
+	return a.observeLimits(a.observation(s, caughtUp), s, caughtUp), nil
 }
 
 func (a *Adapter) samePrefix(f *os.File, s readState) bool {
@@ -498,6 +501,10 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 }
 
 func (a *Adapter) observation(s readState, caughtUp bool) decide.Observation {
+	return a.observationOf(s, caughtUp, a.now().Sub(s.LastAt) > a.staleAfter)
+}
+
+func (a *Adapter) observationOf(s readState, caughtUp, silent bool) decide.Observation {
 	o := unknown()
 	if s.invalid || s.AttentionOverflow || !caughtUp || !s.Seen {
 		return o
@@ -506,7 +513,7 @@ func (a *Adapter) observation(s readState, caughtUp bool) decide.Observation {
 		o.State, o.Gone = decide.Idle, true
 		return o
 	}
-	if a.now().Sub(s.LastAt) > a.staleAfter {
+	if silent {
 		return o
 	}
 	o.Background = s.Background

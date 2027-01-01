@@ -10,8 +10,9 @@ Direction (owner, 2026-12-07): Looptender has its own interface, separate from
 every coding harness. Harness adapters stay, above all because they are how
 Looptender reads usage and limits and routes work across accounts and
 harnesses; harnesses are sources and targets, not Looptender's home. The
-interface is minimal. Other tools (the BB plugin, IDE add-ons, MCP agents) are
-thin surfaces over the same API.
+interface is minimal. Other tools (the BB plugin, MCP agents) are thin surfaces
+over the same API. There is no add-on for each editor
+([decided 2027-01-01](vscode.md#decided-2027-01-01)).
 
 ## Audit of the current panel
 
@@ -45,7 +46,7 @@ the records `status` reads. Studio takes every label and number from the core.
 ## Architecture
 
 ```text
- Looptender Studio (Go module: http.Handler,      thin surfaces: BB plugin, IDE add-ons,
+ Looptender Studio (Go module: http.Handler,      thin surfaces: BB plugin,
  embedded templates and assets)                    menu, MCP agents, redacted alerts
             │ in-process Backend interface                 │ HTTP or CLI --json
             ▼                                              ▼
@@ -63,8 +64,8 @@ the records `status` reads. Studio takes every label and number from the core.
   Studio talks to the core in-process through a `Backend` interface it
   declares, whose payloads are the Studio API's JSON
   ([details](../studio-api.md#looptender-studio-inside-the-core)).
-- **One API for everything else.** IDE add-ons, the MCP server and the remote
-  path use the same JSON over HTTP; scripts use the CLI.
+- **One API for everything else.** The MCP server and the remote path
+  use the same JSON over HTTP; scripts use the CLI.
 - **Guard against the agent, not the person.** Pause and stop from any
   session; resume and approvals only from a person's session, with the OS
   presence check for grants; agents (MCP, CLI) can confirm only pause and

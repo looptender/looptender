@@ -1,10 +1,37 @@
 # How far a Sessionpipe-observed loop can match a BB loop (design)
 
-Status: **accepted 2026-12-30. Nothing here is built.** The owner accepted
-every recommended answer ([decided](#decided-2026-12-30)). The page below is
+Status: **accepted 2026-12-30, partly built.** The owner accepted every
+recommended answer ([decided](#decided-2026-12-30)).
+[Where it stands](#where-it-stands-2027-01-01) lists each stage, and the
+[parity table](#1-parity-table) describes `main` on 2027-01-01. The rest is
 the proposal as it was put, answering the owner's question of 2026-12-30,
-"Why no lanes in sessionpipe etc like bb parity"; where it says nothing is
-decided, the last section now records the decision.
+"Why no lanes in sessionpipe etc like bb parity"; where it describes what
+Looptender does "today", it means before these stages were built.
+
+## Where it stands (2027-01-01)
+
+| Stage | State | Where |
+| --- | --- | --- |
+| 1. Say where a wake lands, and notice a copy | On main. A Claude Code session is woken only [while it listens](../sessionpipe.md#a-claude-code-chat-has-to-be-listening) | [#1631](https://github.com/looptender/looptender/pull/1631), [how it works](../sessionpipe.md#a-wake-answered-by-a-copy) |
+| 2. Observed children | On main, opt-in | [#1630](https://github.com/looptender/looptender/pull/1630), [how it works](../sessionpipe.md#observed-children) |
+| 3. Looptender lanes for an observed Claude Code coordinator, with lane routes and `lanes wait` | On main. Tested with stand-in agents; no real observed session has started a lane | [#1632](https://github.com/looptender/looptender/pull/1632), [how it works](../native-lanes.md#lanes-for-an-observed-coordinator) |
+| 4. The finished-lane wake for a `wake_only` loop | Not built. Its condition, a wake delivered to a real session, was [met once](#a-wake-answered-in-the-chat-itself) on 2027-01-01, with `sessionpipe wait` running in the chat. Whether to take it up is not decided | [Decision 5](#decided-2026-12-30) |
+| 5. Limits | The tier-1 half is on main, opt-in. No request for tier 0 is recorded as posted upstream; a post needs the owner's approval | [#1634](https://github.com/looptender/looptender/pull/1634), [how it works](../sessionpipe.md#limits-from-a-tier-1-file-opt-in) |
+| 6. A nudge during a turn | Not built. Its condition, a wake delivered to a real session, was [met once](#a-wake-answered-in-the-chat-itself) on 2027-01-01, with `sessionpipe wait` running in the chat. Whether to take it up is not decided | [Decision 8](#decided-2026-12-30) |
+| 7. Fallback from an observed session to a headless route | Decided 2027-01-01 as a lane the person starts from a ready command; built with its page, not yet on main. The loop itself is not moved | [Carrying on at a limit](observed-session-carry-on.md) |
+
+Turning on wakes from `init`, with a review, is a separate design: accepted,
+not built ([#1622](https://github.com/looptender/looptender/pull/1622)).
+Since this page was accepted, the real program has delivered a wake to a
+[stand-in agent](../testing.md#a-wake-delivered-to-a-stand-in-agent). On 2027-01-01
+one wake reached a real Claude Code agent, and a copy of the session answered it,
+not the session in the open window
+([evidence](../testing.md#sessionpipe-first-wake-to-a-real-agent-2027-01-01)).
+Later that day another was
+[answered in the open chat itself](#a-wake-answered-in-the-chat-itself), with
+`sessionpipe wait` running there. Watching has been seen with a real agent: a
+Claude Code chat [inside VS Code](vscode.md#seen-in-vs-code-on-2027-01-01), on
+2027-01-01.
 
 ## The short answer
 
@@ -18,9 +45,9 @@ causes:
   reads: limits and error classes are tier 1, and nothing can stop a session
   that runs in a person's own window.
 - **Missing in Looptender (L).** Nothing forbids it; it was never built.
-  **Lanes are here.** No rule says an observed coordinator cannot have
-  Looptender lanes. They are refused because a lane runs on one of the loop's
-  own routes, and an observed loop has no route a lane can run on.
+  **Lanes were here until stage 3.** No rule said an observed coordinator could
+  not have Looptender lanes. They were refused because a lane ran on one of the
+  loop's own routes, and an observed loop had no route a lane could run on.
 - **Held (H).** A rule in AGENTS.md or an owner decision stops it: the send
   boundary (only an idle wake was approved, 2026-11-24), the hold on answering
   through Sessionpipe ("BACK", #233), and the rule that Looptender never
@@ -30,8 +57,24 @@ One finding matters before any of the stages: at Sessionpipe 0.22.1, a wake
 sent to an idle Claude Code session that is open in a window, with no
 `sessionpipe wait` parked in it, is by upstream's own specification answered
 by **a copy of that session**, not by the session
-([section 2](#2-what-sessionpipe-0221-offers)). No wake has yet been delivered
-to a real session, so this is read, not observed.
+([section 2](#2-what-sessionpipe-0221-offers)). It was read first, and then
+[seen once](../testing.md#sessionpipe-first-wake-to-a-real-agent-2027-01-01) on 2027-01-01: the copy answered, and
+the session in the window had no new turn. Since stage 1, Looptender sends such
+a session nothing until it
+[listens](../sessionpipe.md#a-claude-code-chat-has-to-be-listening).
+
+### A wake answered in the chat itself
+
+Seen once, on 2027-01-01, on macOS with VS Code 1.151.1, the Claude Code
+extension 2.1.358 and Sessionpipe 0.22.1. With `sessionpipe wait` running in
+the background of an open chat, Looptender's idle wake was answered in that
+same chat, in 13.5 seconds, with no copy. The words typed in the chat were:
+
+> Run `sessionpipe wait` in the background and keep it running.
+
+Claude started it again by itself afterwards. Without it, a copy answers and
+the chat shows nothing; Looptender now sends no wake in that case. Other harnesses, a longer run and whether Claude always
+starts it again were not checked.
 
 Labels used for evidence:
 
@@ -45,6 +88,8 @@ Labels used for evidence:
 
 ## 1. Parity table
 
+Brought up to date on 2027-01-01; "on main" means not yet in a release.
+
 "BB loop" is a loop whose first route is `adapter: bb`. "Observed loop" is a
 loop with `adapter: sessionpipe`. Most rows are already kept true by the
 machine-checked [adapter matrix](../adapters.md#matrix)
@@ -54,25 +99,25 @@ each gap.
 | Capability | BB loop | Observed loop today | Gap | Evidence |
 | --- | --- | --- | --- | --- |
 | Observe state | Idle, working, waiting on a person, error, gone, from BB's typed thread record | The same five states from tier-0 events; silence past `stale_after` is unknown | None | [docs] [adapters](../adapters.md#observe-state), [observed sessions](../sessionpipe.md#observed-sessions). [test] `TestObserveIdle` (bb), `TestObserveTierZeroLifecycle`, `TestObserveWaitingOnPerson`, `TestObserveSilenceIsUnknown` |
-| Child work | Each direct child thread and its state | Only the count of background work a turn's end reports | **L** for sessions that carry `session.parent_id` at tier 0; **U** for Claude Code and Codex subagents, which are tier-1 events inside the parent session | [docs] [child-work awareness](../adapters.md#child-work-awareness). [test] `TestObserveActiveChildSuppressesParentUntilFinished`. [upstream] `spec/PROTOCOL.md` §3, `spec/ADAPTERS.md` |
+| Child work | Each direct child thread and its state | The count of background work a turn's end reports. With `children: observed` (on main), also a count of sessions in the same file that name the observed one | **U** for Claude Code and Codex subagents, which are tier-1 events inside the parent session. Only a count: no child is listed | [docs] [child-work awareness](../adapters.md#child-work-awareness). [test] `TestObserveActiveChildSuppressesParentUntilFinished`. [upstream] `spec/PROTOCOL.md` §3, `spec/ADAPTERS.md`, `TestObservedChildrenCountAsChildWork` |
 | Context window | Read | Not read | **U**: no context size at any tier we read | [code] `capability.go`, "sessionpipe reports no context window size" |
-| Limits, reset times, error class | Typed rate-limit events with the reset time; a limit wait; classes for refusal and restriction | Every error is class unknown; no limit, no reset time | **U** at tier 0. Tier 1 has them, with tool names, paths and error text beside them | [docs] [structured error classes](../adapters.md#structured-error-classes). [test] `TestObserveStructuredRateLimit`, `TestErrorTurnHasNoClass`. [code] `internal/adapter/sessionpipe/sessionpipe.go` (`decide.ErrUnknown`), `cmd/looptender/doctor_sessionpipe.go`. [upstream] `proto/sessionpipe/v1/events.proto` (`TurnEnded.error` at tier 1, `LimitsObserved` tier 1) |
-| Usage readings | From the provider probe | None | **U** at tier 0, as above | [docs] [usage readings](../fallbacks.md#usage-readings) |
-| Idle wake | Yes | Off by default; opt-in `send: wake_only` through `sessionpipe ask`. Never delivered to a real session | None once a person opts in (owner 2026-11-24); see the copy in [section 2](#2-what-sessionpipe-0221-offers) | [docs] [waking an observed session](../sessionpipe.md#waking-an-observed-session-opt-in). [test] `TestSendStopActivate`, `TestObservedTargetIsNeverWoken`, `TestObservedTargetWakeOnly`, `TestWakeIsDeliveredThroughAskAndTheAnswerIsNeverRead` |
+| Limits, reset times, error class | Typed rate-limit events with the reset time; a limit wait; classes for refusal and restriction | Off by default: every error is class unknown, with no limit and no reset time. With `limits_file` (on main), the class of an errored turn from a fixed table for Claude Code and Codex, a limit wait, and the reset time when the session's own usage windows were reported | **U** at tier 0. The opt-in file is tier 1, so it also holds tool names, paths and error text, which Looptender does not decode | [docs] [structured error classes](../adapters.md#structured-error-classes), [limits from a tier-1 file](../sessionpipe.md#limits-from-a-tier-1-file-opt-in). [test] `TestObserveStructuredRateLimit`, `TestErrorTurnHasNoClass`, `TestTierOneFileGivesTheClassOfTheErroredTurn`, `TestObservedLimitWaitsAndDeclinedTurnsHold`. [upstream] `proto/sessionpipe/v1/events.proto` (`TurnEnded.error` at tier 1, `LimitsObserved` tier 1) |
+| Usage readings | From the provider probe | None recorded. With `limits_file`, windows are read only to tell that one is spent and when it resets | **U** at tier 0, as above | [docs] [usage readings](../fallbacks.md#usage-readings) |
+| Idle wake | Yes | Off by default; opt-in `send: wake_only` through `sessionpipe ask`. The real program has delivered one to a stand-in agent, and [one to a real Claude Code agent](../testing.md#sessionpipe-first-wake-to-a-real-agent-2027-01-01), where a copy of the session answered; a second was [answered in the chat itself](#a-wake-answered-in-the-chat-itself) | None once a person opts in (owner 2026-11-24), but a session open in a window with no `sessionpipe wait` is answered by a copy, unnoticed; see [section 2](#2-what-sessionpipe-0221-offers) | [docs] [waking an observed session](../sessionpipe.md#waking-an-observed-session-opt-in). [test] `TestSendStopActivate`, `TestObservedTargetIsNeverWoken`, `TestObservedTargetWakeOnly`, `TestWakeIsDeliveredThroughAskAndTheAnswerIsNeverRead`, `TestRealProgramDeliversAWakeToAStandInAgent` |
 | Nudge during a turn | Queued behind the running turn | Never | **H**: the send boundary covers the idle wake only. Upstream can do it (an ask lands at the next Stop) | [test] `TestBusyQueueCountdown`, `TestWakeOnlyWhenOptedInAndNeverQueued`. [code] `internal/adapter/sessionpipe/send.go`. [upstream] `spec/CONTROL.md` §6, mode `turn` |
-| Re-prompt after an error; child-error and assignment wakes | Yes, bounded | Never | **H** (send boundary), and **U**: with no error class a restricted turn, which must hold at once, cannot be told from a failed one | [test] `TestErrorRepromptsThenAwaitsUser`, `TestObservedWakeIsAnAllowList`. [code] `internal/decide/decide.go` (`observedWake`, `OrdinaryIdleWake`) |
+| Re-prompt after an error; child-error and assignment wakes | Yes, bounded | Never | **H** (send boundary). Without `limits_file` also **U**: with no error class a restricted turn, which must hold at once, cannot be told from a failed one | [test] `TestErrorRepromptsThenAwaitsUser`, `TestObservedWakeIsAnAllowList`. [code] `internal/decide/decide.go` (`observedWake`, `OrdinaryIdleWake`) |
 | Stop | `bb thread stop` | A stop ends the checks; the session is not signalled | **U** for a session in a person's window: no command, signed or local, stops it. **H** for a turn Sessionpipe's own service runs: only a signed command from an enrolled device can cancel it | [docs] [what a stop does](../operations.md#what-a-stop-does-to-a-running-turn). [test] `TestStopReachFollowsEachAdapter`, `TestSendAndStopAreUnsupported`. [upstream] `spec/CONTROL.md` §6 `cancel` |
 | Permission answers | A person's answer from the phone, through BB's structured interface | Seen as waiting on a person; never answered | **H**: #233, and it needs a device key | [docs] [permission prompts from the phone](../away-mode.md#permission-prompts-from-the-phone), [design](permission-prompts.md). [test] `TestAllowFromThePhoneAnswersThatOnePromptOnce`. [code] `cmd/looptender/away_permission.go` (BB only) |
 | A person's reply | Delivered once with the next wake | Refused | **H**: owner 2026-12-13, Sessionpipe delivery off | [docs] [answering a waiting loop](../operations.md#answering-a-waiting-loop), [Studio reply](studio-reply.md). [test] `TestReplyFromATerminalReachesTheBBThreadOnce`, `TestReplyRefusal` |
-| Fallbacks and handoff, a person's move | Yes, with an exact probe; one new thread when opted in | Refused by configuration, as first route and as candidate | **L**, behind **U**: a handoff starts from a limit, and none is read | [docs] [handoff](../fallbacks.md#handoff), [person move](person-move.md). [test] `TestHandoffToFirstCandidatePassingExactProbe`, `TestSessionpipeTargetIsStandaloneAndPromptless`, `TestStudioMoveRefusesAnObservedOnlyRoute`. [code] `internal/config/config.go`, `internal/config/fallbacks.go` |
+| Fallbacks and handoff, a person's move | Yes, with an exact probe; one new thread when opted in | Refused by configuration, as first route and as candidate | **L**: limits can now be read with `limits_file`, and a handoff from one is stage 7, which needs its own design page | [docs] [handoff](../fallbacks.md#handoff), [person move](person-move.md). [test] `TestHandoffToFirstCandidatePassingExactProbe`, `TestSessionpipeTargetIsStandaloneAndPromptless`, `TestStudioMoveRefusesAnObservedOnlyRoute`. [code] `internal/config/config.go`, `internal/config/fallbacks.go` |
 | Switch-back | Yes | Refused by configuration | As fallbacks | [docs] [switching back](../fallbacks.md#switching-back). [test] `TestSwitchBackAfterThePrimaryResets` |
-| BB lanes: observe, retry a failed turn, stop | Yes; Looptender never creates, messages or moves one | No child list | **L** / **U**, as "Child work" | [docs] [BB lane awareness](../operations.md#bb-lane-awareness), [lane recovery](../operations.md#lane-recovery). [test] `TestStopWithLanesStopsTheRunningLanesOnce` |
-| Looptender lanes: enable, spawn, settle, finished-lane wake | Yes, with `--provider` when the thread names no provider | Refused at every entry point | **L**: [section 3](#3-lanes) | [docs] [Looptender lanes](../native-lanes.md). [test] `TestNativeLaneEndToEnd`, `TestCheckRouteKeepsTheProfileShownAtEnable`. [code] `cmd/looptender/lanes_native.go`, `internal/nativelane/profile.go` |
+| BB lanes: observe, retry a failed turn, stop | Yes; Looptender never creates, messages or moves one | No child list; at most the count under "Child work" | **L** / **U**, as "Child work" | [docs] [BB lane awareness](../operations.md#bb-lane-awareness), [lane recovery](../operations.md#lane-recovery). [test] `TestStopWithLanesStopsTheRunningLanesOnce` |
+| Looptender lanes: enable, spawn, settle, finished-lane wake | Yes, with `--provider` when the thread names no provider | On main for an observed Claude Code session, on lane routes the person configures. The session reads results with `lanes wait`; a finished lane sends it nothing. Refused for an observed Codex or other session | **L** for other harnesses; the finished-lane wake is stage 4 | [docs] [lanes for an observed coordinator](../native-lanes.md#lanes-for-an-observed-coordinator). [test] `TestNativeLaneEndToEnd`, `TestObservedCoordinatorLanesEndToEnd`, `TestAFinishedLaneSendsNothingToAnObservedSession`. [code] `cmd/looptender/lanes_observed.go` |
 | A message to a running lane | Not built for any coordinator | Not built | Not a parity gap | [docs] [not yet](../native-lanes.md#not-yet) |
 | Model switch | In place at a handoff; step-down at one model's weekly limit | None | **L**, behind routes; whether upstream can change the model of a session a window holds is [unknown] | [docs] [switch in place](../fallbacks.md#switch-in-place-on-the-same-thread). [test] `TestSwitchInPlace`, `TestModelStepDownAndBack`. [code] `cmd/looptender/model_step.go` |
 | Move between devices | Not built for any loop. `transfer` moves supervision between BB threads | `transfer` refuses a loop that is not BB | Not a parity gap for devices; **L** for transfer | [docs] [devices](../devices.md), [transfer](../transfer.md). [code] `cmd/looptender/transfer.go` |
-| Open in the provider's app | `open` says to open it in BB | `open` says to open it where it runs | **L**: tier 0 carries a `url` Looptender does not decode. Pull request #1619 records why | [docs] [open a session](../open-session.md). [test] `TestUnsupportedSaysSoPlainly` |
-| Studio views | Snapshot, history, Work page with lanes | Snapshot and history with `sessionpipeWake`; pause and resume worded as checking controls, and no Stop; the dock and menu say "Observed"; no lanes | **L**, follows lanes | [docs] [snapshot](../studio-api.md#snapshot). [test] `TestStudioServesASavedSessionpipeWake`, `TestDockSaysAnObservedTargetIsNeverWoken` |
+| Open in the provider's app | `open` says to open it in BB | `open` says to open it where it runs | **L** and **U**: the folder and the account folder are not known, and upstream has no command that opens a session ([why](../sessionpipe.md#opening-an-observed-session)) | [docs] [open a session](../open-session.md). [test] `TestUnsupportedSaysSoPlainly` |
+| Studio views | Snapshot, history, Work page with lanes | Snapshot and history with `sessionpipeWake`; pause and resume worded as checking controls, and no Stop; the dock and menu say "Observed". Studio's New lane was not tried with lane routes | **L**: whether Studio shows an observed coordinator's lanes as it shows a BB one's is not verified | [docs] [snapshot](../studio-api.md#snapshot). [test] `TestStudioServesASavedSessionpipeWake`, `TestDockSaysAnObservedTargetIsNeverWoken` |
 | Messages between loops | Carried in the receiving loop's wake | Rides a wake, so only a `wake_only` loop could receive one; untested | **L** (no test), and it follows the wake | [docs] [messages between loops](../operations.md#messages-between-loops), [design](loop-messages.md) |
 
 ## 2. What Sessionpipe 0.22.1 offers
@@ -136,34 +181,35 @@ Looptender's doctor reads its counts and nothing drives it.
 
 ## 3. Lanes
 
-### Can an observed coordinator use Looptender lanes today?
+### Could an observed coordinator use Looptender lanes before stage 3?
 
-No. Every entry point refuses, and none of the refusals is about the
-coordinator being observed [code]:
+No; since stage 3, [yes, from a Claude Code session](#where-it-stands-2027-01-01). Before stage 3 every entry point refused, and none of the
+refusals was about the coordinator being observed [code]:
 
-| Entry point | Result |
+| Entry point | Result before stage 3 |
 | --- | --- |
-| `lanes enable` | The lane provider defaults to the primary route's, here `sessionpipe`: "lanes on "sessionpipe" are not supported yet; this build runs Claude Code and Codex lanes only" (`cmd/looptender/lanes_native.go`, `nativelane.SupportedProvider`) |
-| `lanes enable --provider claude-code` | Passes that check, then finds no route: "no route of this loop can run claude-code lanes". Lane routes are `primary` and the enabled fallback candidates (`lanesReviewRoutes`), and configuration refuses fallbacks for an observed loop ("a sessionpipe target is observed: it cannot have fallbacks, routes or switch-back", `internal/config/config.go`) |
+| `lanes enable` | The lane provider defaulted to the primary route's, here `sessionpipe`: "lanes on "sessionpipe" are not supported yet; this build runs Claude Code and Codex lanes only" (`cmd/looptender/lanes_native.go`, `nativelane.SupportedProvider`) |
+| `lanes enable --provider claude-code` | Passed that check, then found no route: "no route of this loop can run claude-code lanes". Lane routes were `primary` and the enabled fallback candidates (`lanesReviewRoutes`), and configuration refused fallbacks for an observed loop ("a sessionpipe target is observed: it cannot have fallbacks, routes or switch-back", `internal/config/config.go`) |
 | `lanes spawn --route primary` | "route adapter "sessionpipe" … is not supported yet; this build runs headless Claude Code and Codex lanes only" (`internal/nativelane/profile.go`, `LaneAgentWith`) |
 | `lanes spawn --route NAME` | "route "NAME" is not the primary or an enabled candidate of this loop" |
-| A request file in the request folder | Refused, since lanes are not enabled; and the supervisor adds that folder only to Codex sessions it starts itself (`internal/supervise/nativelanes.go`, `coordinatorRequestFolder`) |
+| A request file in the request folder | Refused, since lanes were not enabled; and the supervisor added that folder only to Codex sessions it started itself (`internal/supervise/nativelanes.go`, `coordinatorRequestFolder`) |
 | Studio's New lane | "Lanes are not turned on for this coordinator." |
 
-No test covers an observed loop and lanes together; these are read from the
-code and were not run. Two more things would fail even if a route existed:
+No test covered an observed loop and lanes together; these were read from the
+code and were not run. Two more things would have failed even if a route had
+existed:
 
-- **The finished-lane wake never reaches an observed coordinator.** Without
-  `wake_only` no wake is made. With it, only the ordinary idle wake passes
-  (`OrdinaryIdleWake`), and a finished lane makes the engine choose the
-  separate finished-lane wake first (`internal/decide/decide.go`), which is
-  dropped. Read from the code; `TestObservedWakeIsAnAllowList` has no
+- **The finished-lane wake never reached an observed coordinator.** Without
+  `wake_only` no wake was made. With it, only the ordinary idle wake passed
+  (`OrdinaryIdleWake`), and a finished lane made the engine choose the
+  separate finished-lane wake first (`internal/decide/decide.go`), which was
+  dropped. Read from the code; `TestObservedWakeIsAnAllowList` had no
   finished-lane case. The earlier design's sentence that this wake "works for
   any parent adapter" ([native lanes](native-lanes.md#waking-the-parent))
-  does not hold for an observed parent.
-- **The coordinator is not recognizable.** `lanes spawn` tells the loop's own
+  did not hold for an observed parent.
+- **The coordinator was not recognizable.** `lanes spawn` told the loop's own
   session by a supervisor marker or a BB thread ID. An observed session
-  carries neither, so it reads as a person's terminal.
+  carries neither, so it read as a person's terminal.
 
 ### The three options
 
@@ -387,7 +433,8 @@ re-prompt before an error class is read.
 **Recommendation:** approve stages 1 to 3 now, in that order. They read, or
 use a case that exists, and stage 3 is what the question asked for. Stage 5
 waits for the owner's choice on limits; stages 4, 6 and 7 wait for a wake
-delivered to a real session, which has never happened.
+delivered to a real session. That has since
+[happened once](#a-wake-answered-in-the-chat-itself), on 2027-01-01.
 
 ## 6. Questions for the owner
 
@@ -425,14 +472,16 @@ delivered to a real session, which has never happened.
 - Nothing in Sessionpipe was run for this page. Every upstream statement is
   from the specification and source at v0.22.1, and a later release may
   differ.
-- No wake has been delivered to a real session, so the copy is a reading of
-  the specification, not an observation.
+- One wake has been [answered in a real session itself](#a-wake-answered-in-the-chat-itself),
+  and one by a copy ([evidence](../testing.md#sessionpipe-first-wake-to-a-real-agent-2027-01-01)),
+  both on 2027-01-01. Each was seen once.
 - The lane refusals for an observed loop were read from the code and have no
   test.
 - Whether `ask --model` or any upstream command changes the model of a session
   a window holds was not found.
-- How a copy appears in the tier-0 file, and whether a waiter can be relied
-  on in each harness, were not checked.
+- A copy's events arrive in the tier-0 file under another session id (seen on
+  2027-01-01 for Claude Code). Whether a waiter can be relied on over time, or
+  in any other harness, was not checked.
 - Whether an observed Claude Code session whose shell runs in a sandbox can
   write the lanes record was not checked.
 - Windows and Linux differences in Sessionpipe's service were not looked at.

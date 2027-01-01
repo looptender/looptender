@@ -21,6 +21,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/adapter/factory"
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/away"
 	"github.com/looptender/looptender/internal/claim"
 	"github.com/looptender/looptender/internal/config"
@@ -105,6 +106,8 @@ func validate(e env, cfg *config.Config, path string, takeOver ...bool) int {
 	}
 	if limits := l.Limits.Configured(); len(limits) > 0 {
 		fmt.Fprintf(e.stdout, "bounds: %s\n", strings.Join(limits, ", "))
+	} else if l.SendsNothing() {
+		fmt.Fprintf(e.stdout, "bounds: %s\n", config.ObservedBoundsNote)
 	} else {
 		e.errf("warning: %s", config.UnboundedWarning)
 	}
@@ -207,7 +210,7 @@ func networkSeenBackOf(ctx context.Context) time.Time {
 func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	return supervise.Options{Version: version, DryRun: dryRun, Reporter: reporter(e, cfg), Routine: suppliedRoutine(e.ctx),
 		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), NetworkSeenBack: networkSeenBackOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
-		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, RouteUsage: tickRouteUsage, AppVersion: tickAppVersion, UsageReadsOff: tickUsageReadsOff, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
+		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, ClaudeLaneUsage: claudeLaneReader{dir: usageWatchAccountsDir, supported: panelQuotaProviderSupported("claude-code"), read: accountClaudeQuotaRead}, RouteUsage: tickRouteUsage, AppVersion: tickAppVersion, UsageReadsOff: tickUsageReadsOff, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
 		ProviderRestrictionsDir: providerRestrictionsDir(), Notes: configLocationNotes(cfg), SavedHold: overlaySavedHold(cfg), PeerSavedHold: overlayPeerSavedHold, Away: awayStands}
 }
 
@@ -786,6 +789,7 @@ type statusOut struct {
 	WakeCache                *wakeCacheStatus           `json:"wakeCache,omitempty"`
 	LaneUse                  *laneUseStatus             `json:"laneUse,omitempty"`
 	LaneModels               *laneModelsStatus          `json:"laneModels,omitempty"`
+	UnknownNativeLaneStarts  []string                   `json:"unknownNativeLaneStarts,omitempty"`
 	LaneMoves                *laneMovesStatus           `json:"laneMoves,omitempty"`
 	LaneNotices              *laneNoticesStatus         `json:"laneNotifications,omitempty"`
 	ModelPolicy              *modelPolicyStatus         `json:"modelPolicy,omitempty"`
@@ -859,6 +863,7 @@ type statusOut struct {
 	Schedule                 scheduleStatus             `json:"schedule"`
 	TargetSession            *sessionStatus             `json:"targetSession,omitempty"`
 	SessionpipeWake          *sessionpipeWakeStatus     `json:"sessionpipeWake,omitempty"`
+	CarryOn                  *carryOnStep               `json:"carryOn,omitempty"`
 	Daemon                   daemonStatus               `json:"daemon"`
 	BuildAdoption            *buildAdoptionStatus       `json:"buildAdoption,omitempty"`
 	BuildFreshness           *buildFreshness            `json:"buildFreshness,omitempty"`
@@ -1133,7 +1138,11 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		fmt.Fprintf(w, "goal: unavailable (%s)\n", out.GoalError)
 	}
 	if !out.stateUnreadable {
-		printPromptSend(w, out.PromptSend)
+		if out.PromptSend.Last == nil && out.PrimaryAgent.Observed && !out.PrimaryAgent.Wakes {
+			fmt.Fprintln(w, "last automatic prompt: none; an observed session is sent nothing")
+		} else {
+			printPromptSend(w, out.PromptSend)
+		}
 	}
 	printReplies(w, out.Replies)
 	printClaims(w, out.Claims)
@@ -1461,6 +1470,8 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if out.WorkBounds.Unbounded {
 		fmt.Fprintf(w, "bounds:    warning: %s\n", out.WorkBounds.Warning)
+	} else if len(out.WorkBounds.Limits) == 0 {
+		fmt.Fprintf(w, "bounds:    %s\n", config.ObservedBoundsNote)
 	} else {
 		fmt.Fprintf(w, "bounds:    %s\n", strings.Join(out.WorkBounds.Limits, ", "))
 	}
@@ -1614,6 +1625,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if line := lanesStatusLine(cfg.Loop.StateDir); line != "" {
 		fmt.Fprintln(w, line)
+		writeNativeMoveStatus(w, cfg)
 	}
 	if line := messagesStatusLine(cfg.Loop.StateDir); line != "" {
 		fmt.Fprintln(w, line)
@@ -1801,6 +1813,9 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.Delivery = reader(cfg, now)
 	}
 	out.NoProgress = noProgressOf(cfg, flagState, ctl, journal, graph, now)
+	if !out.controlUnreadable && !out.stateUnreadable {
+		out.CarryOn = carryOnOf(cfg, ctl, st, journal, now, staleAfter)
+	}
 	out.UsageBurn = describeUsageBurn(l.StateDir, now)
 	out.UsageWatch = describeUsageWatch(l.StateDir)
 	out.LaunchJob = readLaunchJob(l.StateDir)
@@ -1870,6 +1885,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.WakeCache = describeWakeCache(wakeCache, wakeCacheErr, l.Progress)
 	out.LaneUse = laneUseOf(l)
 	out.LaneModels = loadLaneModelsStatus(l.StateDir)
+	out.UnknownNativeLaneStarts = unknownNativeLaneStarts(l.StateDir)
 	laneMoves, laneMovesErr := state.LoadLaneMoves(l.StateDir)
 	out.LaneMoves = describeLaneMoves(l, cfg.FallbackSet, laneMoves, laneMovesErr, now)
 	out.LaneNotices = describeLaneNotices(l.StateDir)
@@ -1976,7 +1992,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	sort.Strings(out.TakeoverBriefs.Capped)
 	out.WorkBounds = workBoundsStatus{Limits: l.Limits.Configured()}
 	out.TickBudget = tickBudgetStatus{Timeout: l.TickTimeout.Duration.String(), Grown: l.TickTimeoutGrown(), Warning: l.TickTimeoutWarning()}
-	if len(out.WorkBounds.Limits) == 0 {
+	if l.Unbounded() {
 		out.WorkBounds.Unbounded, out.WorkBounds.Warning = true, config.UnboundedWarning
 	}
 	out.PrimaryAgent = refOf(l.Agent)
@@ -2231,6 +2247,20 @@ func resumeEpisode(stateDir string, episodeHold bool, at time.Time, maxBriefs in
 	return saveEpisodeState(stateDir, st)
 }
 
+func releaseCopyHold(stateDir string, byPerson func() bool) error {
+	if !byPerson() {
+		return nil
+	}
+	st, err := state.Load(stateDir)
+	if err == nil {
+		err = sessionpipe.ReleaseCopyHold(filepath.Join(stateDir, "targets", st.Target()))
+	}
+	if err != nil {
+		return fmt.Errorf("the hold on wakes after a copy answered could not be released: %w", err)
+	}
+	return nil
+}
+
 var errEpisodeState = errors.New("the saved re-prompt and nudge counts could not be reset")
 
 func recordedCaller(f control.File) string {
@@ -2469,6 +2499,10 @@ func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued
 			}
 			var err error
 			if renewal, err = renewProgressLimit(cfg, *f, replyByPerson, time.Now().UTC()); err != nil {
+				_ = state.DropLimitAnswer(cfg.Loop.StateDir)
+				return fmt.Errorf("resume refused: %w; the loop is still %s", err, f.Summary())
+			}
+			if err := releaseCopyHold(cfg.Loop.StateDir, replyByPerson); err != nil {
 				_ = state.DropLimitAnswer(cfg.Loop.StateDir)
 				return fmt.Errorf("resume refused: %w; the loop is still %s", err, f.Summary())
 			}
