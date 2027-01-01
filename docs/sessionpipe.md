@@ -327,7 +327,8 @@ Every rule that would wake, nudge, re-prompt, stop, hand off or switch the loop
 records why it did not, and the reason ends "observed only: looptender never
 sends to, wakes or stops this session". A gone session holds for a person, as
 any gone target does. `status` prints an `observed:` line and reports `task:
-none`; its JSON marks `targetAgent.observed`. The dock and panel JSON set
+none`; from v0.7.0 neither it nor `doctor`, `validate` or `context` describes a
+prompt, a wake policy or repeated sends for such a loop, since it has none; its JSON marks `targetAgent.observed`. The dock and panel JSON set
 `observed` (and `observedWakes` when opted in to idle wakes) on the loop, and a
 loop's `can` never holds `stop` for an observed target: it holds `pause` when
 the loop is not paused and `resume` when a hold is set. Pause and resume change
