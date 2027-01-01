@@ -1,0 +1,1 @@
+- The memory gap check reads a code block that contains another code block correctly. Before, an example inside it could be reported as a missing note, and real references after it could be skipped.
