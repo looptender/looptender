@@ -32,13 +32,32 @@ func grokPromptUsage(result json.RawMessage) turnUsageCounts {
 	if raw, ok := usage["usageIsIncomplete"]; ok && string(raw) != "false" {
 		return turnUsageCounts{}
 	}
-	return turnUsageCounts{
+	counts := turnUsageCounts{
 		Input:           tokenCount(usage["inputTokens"]),
 		CachedInput:     tokenCount(usage["cachedReadTokens"]),
 		CacheWriteInput: tokenCount(usage["cacheCreationTokens"]),
 		Output:          tokenCount(usage["outputTokens"]),
 		ReasoningOutput: tokenCount(usage["reasoningTokens"]),
 	}
+	counts.Input = withoutCountedParts(counts.Input, counts.CachedInput, counts.CacheWriteInput)
+	counts.Output = withoutCountedParts(counts.Output, counts.ReasoningOutput)
+	return counts
+}
+
+func withoutCountedParts(whole *int64, parts ...*int64) *int64 {
+	if whole == nil {
+		return nil
+	}
+	rest := *whole
+	for _, part := range parts {
+		if part != nil {
+			rest -= *part
+		}
+	}
+	if rest < 0 {
+		return whole
+	}
+	return &rest
 }
 
 func (d Dir) saveGrokUsage(turn string, counts turnUsageCounts) error {
