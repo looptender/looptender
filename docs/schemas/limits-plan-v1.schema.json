@@ -951,7 +951,8 @@
         "never_checked",
         "check_too_old",
         "one_account",
-        "more_lanes_than_can_move"
+        "more_lanes_than_can_move",
+        "does_not_come_back"
       ]
     },
     "gap": {
@@ -1002,7 +1003,8 @@
             "allow_new_conversation",
             "check_now",
             "review_account",
-            "approve_spend"
+            "approve_spend",
+            "set_going_back"
           ]
         },
         "label": {

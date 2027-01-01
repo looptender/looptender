@@ -27,7 +27,7 @@ func (t *tick) limitNeedsAStep(in decide.Input) bool {
 		in.ProviderRestricted || in.AccountHeld || in.AccountHoldsUnreadable || held {
 		return false
 	}
-	return in.Failover.Eligible &&
+	return in.Failover.Eligible && !in.Failover.WaitedOut &&
 		decide.LimitNeedsAStep(in.Obs, t.now, in.Failover.WaitIfResetWithin, in.RefusalStreak)
 }
 

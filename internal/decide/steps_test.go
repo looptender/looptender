@@ -102,3 +102,69 @@ func TestAStepRestsLongerEachTimeItIsLeftAtALimit(t *testing.T) {
 		t.Fatal("a step is usable again at the reset it reported")
 	}
 }
+
+func TestALimitIsWaitedOutOnlyBeforeTheNextSend(t *testing.T) {
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	ago := func(d time.Duration) time.Time { return now.Add(-d) }
+	at := func(class ErrorClass, reset time.Time) Observation {
+		return Observation{State: Error, ErrorClass: class, ResetsAt: reset}
+	}
+	for name, c := range map[string]struct {
+		o    Observation
+		sent time.Time
+		want bool
+	}{
+		"reset passed since the last send": {at(ErrRateLimit, ago(time.Minute)), ago(time.Hour), true},
+		"reset is now":                     {at(ErrRateLimit, now), ago(time.Hour), true},
+		"never sent":                       {at(ErrRateLimit, ago(time.Minute)), time.Time{}, true},
+		"sent after the reset":             {at(ErrRateLimit, ago(time.Hour)), ago(time.Minute), false},
+		"reset ahead":                      {at(ErrRateLimit, now.Add(time.Minute)), ago(time.Hour), false},
+		"no reset":                         {at(ErrRateLimit, time.Time{}), ago(time.Hour), false},
+		"another error":                    {at(ErrUnknown, ago(time.Minute)), ago(time.Hour), false},
+	} {
+		if got := LimitWaitedOut(c.o, c.sent, now); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+func TestAWaitedOutLimitRepromptsBeforeAHandoff(t *testing.T) {
+	m := time.Minute
+	in := Input{Control: Control{Enabled: true}, InWindow: true, MaxReprompts: 3, Backoff: 10 * m, SinceLastReprompt: time.Hour,
+		Obs:      Observation{State: Error, ErrorClass: ErrRateLimit},
+		Failover: Failover{Eligible: true, Available: true, WaitIfResetWithin: 30 * m, WaitedOut: true}}
+	for name, c := range map[string]struct {
+		change func(*Input)
+		action Action
+	}{
+		"waited out":                  {func(*Input) {}, Reprompt},
+		"after every other re-prompt": {func(i *Input) { i.Reprompts = 3 }, Reprompt},
+		"within the backoff":          {func(i *Input) { i.Reprompts, i.SinceLastReprompt = 1, m }, None},
+		"not waited out":              {func(i *Input) { i.Failover.WaitedOut = false }, Handoff},
+		"stopped":                     {func(i *Input) { i.Control.Stop = true }, None},
+	} {
+		next := in
+		c.change(&next)
+		if d := Decide(next); d.Action != c.action {
+			t.Errorf("%s: %+v", name, d)
+		}
+	}
+}
+
+func TestACheckedResetCountsOnlyForThisStay(t *testing.T) {
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	left, old, reset := now.Add(-time.Hour), now.Add(-30*time.Minute), now.Add(20*time.Minute)
+	r := ReturnRoute{ID: "primary", LeftAt: left, ResetsAt: old, LastTry: now}
+	for name, c := range map[string]struct {
+		checked, reset, want time.Time
+	}{
+		"the last check":                    {now, reset, reset},
+		"a check before the last try":       {now.Add(-time.Minute), reset, old},
+		"a check from before the loop left": {left.Add(-time.Minute), reset, old},
+		"a reset already past":              {now, old, old},
+	} {
+		if got := ResetFromCheck(r, now, c.checked, c.reset); !got.Equal(c.want) {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
