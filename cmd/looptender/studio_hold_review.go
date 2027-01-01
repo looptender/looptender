@@ -32,6 +32,12 @@ func studioHoldReview(p panelPreview, l panelLoop, ctl control.File, reach super
 	details := []dockText{p.Lines[0]}
 	label := panelActions[p.Action]
 	switch {
+	case p.Action == "stop" && p.configChanged:
+		p.Lines = []dockText{
+			txt(stopChangedLine + " " + stopChangedEndIt),
+			txt("Nothing is sent until you resume it. " + studioStopLanes(p.Stop, l.dockLoop)),
+		}
+		details = append(details, txt(stopChangedMove), txt(stopChangedEarlier))
 	case p.Action == "stop":
 		p.Lines = []dockText{
 			txt(studioStopEffect(reach, l.dockLoop, stopNow, now)),

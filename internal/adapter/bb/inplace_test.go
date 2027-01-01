@@ -42,6 +42,18 @@ func (f *inPlaceBB) run(_ context.Context, _ string, args ...string) ([]byte, er
 	return nil, errors.New("unexpected command")
 }
 
+func TestSetModelSendsTheEffortOnlyWhenThereIsOne(t *testing.T) {
+	for effort, want := range map[string]string{
+		"":     "thread update thr_example123 --json --model example-small-model",
+		"high": "thread update thr_example123 --json --model example-small-model --reasoning-level high",
+	} {
+		f := inPlaceBB{update: `{"ok":true}`}
+		if err := NewWithRunner(config.BB{Thread: "thr_example123"}, f.run).SetModel(context.Background(), "example-small-model", effort); err != nil || len(f.calls) != 1 || f.calls[0] != want {
+			t.Errorf("%q: %v %q", effort, err, f.calls)
+		}
+	}
+}
+
 func TestSwitchInPlace(t *testing.T) {
 	want := decide.InPlaceWant{Provider: "claude-code", Model: "example-small-model", Reasoning: "low"}
 	large := showOptions("error", "claude-code", "example-large-model", "high")

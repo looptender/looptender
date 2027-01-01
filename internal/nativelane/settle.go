@@ -67,7 +67,7 @@ func RouteResolver(cfg *config.Config) Resolver {
 				}
 			}
 		}
-		return config.Agent{}, false
+		return cfg.LaneRoute(route)
 	}
 }
 

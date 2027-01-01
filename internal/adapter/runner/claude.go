@@ -25,7 +25,7 @@ var claudeSpec = &Spec{
 	SettingNames:         []string{"cli", "workdir", "model", "effort", "permission_mode", "max_budget_usd", "extra_args", "env"},
 	Prompt:               PromptStdin,
 	MaxOutput:            8 << 20,
-	Capabilities:         Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnSpend: true, TellsTurnEnd: true},
+	Capabilities:         Capabilities{ExactResume: true, Stoppable: true, StructuredErrors: true, TurnSpend: true, TellsTurnEnd: true, ReportsReset: true},
 	SessionTotalVersions: claudeSessionTotalVersions,
 	Argv:                 func(set Settings, session, _ string) []string { return claudeArgv(set, session) },
 	Read: func(turn Status) Reading {
@@ -377,7 +377,7 @@ func (r ClaudeResult) Class() decide.ErrorClass {
 	if r.Refused() {
 		refused = decide.ErrRefused
 	}
-	return adapter.Prefer(refused, adapter.Classify(status, r.APIError, r.TerminalReason, r.Subtype))
+	return adapter.Prefer(refused, adapter.Classify(status, r.APIError), adapter.Classify(r.TerminalReason, r.Subtype))
 }
 
 func claudeSettings(a config.Agent) (Settings, bool) {

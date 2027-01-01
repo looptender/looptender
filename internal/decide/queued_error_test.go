@@ -18,6 +18,7 @@ func TestQueuedAfterErrorIsBounded(t *testing.T) {
 		{"not yet observed", func(*Input) {}, None, "messages already queued after error"},
 		{"just under the patience waits", func(i *Input) { i.QueuedErrorFor = patience - time.Second }, None, "messages already queued after error"},
 		{"at the patience holds", func(i *Input) { i.QueuedErrorFor = patience }, AwaitUser, QueuedErrorHoldReason + " for 1h30m0s"},
+		{"never delivered says what to do", func(i *Input) { i.QueuedErrorFor, i.UndeliveredKept = patience, true }, AwaitUser, QueuedErrorHoldReason + " for 1h30m0s; " + UndeliveredHoldAdvice},
 		{"more nudges, more patience", func(i *Input) { i.QueuedErrorFor, i.MaxNudges = patience, 3 }, None, "messages already queued after error"},
 		{"network down never holds", func(i *Input) { i.QueuedErrorFor, i.NetworkDown = patience, true }, None, NetworkDownReason},
 		{"fresh provider retry waits", func(i *Input) { i.QueuedErrorFor, i.Obs.Retrying = patience, true }, None, "provider is retrying the turn"},

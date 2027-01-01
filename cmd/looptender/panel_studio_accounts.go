@@ -78,6 +78,7 @@ type panelStudioAccountReview struct {
 	markAccount       string
 	markKey           string
 	launcher          *studioLauncherReview
+	hold              *studioAccountHoldReview
 }
 
 type panelStudioLoopRouteReview struct {
@@ -104,6 +105,9 @@ func decodeStudioAccountRequest(body io.Reader, prepare bool) (studioAccountActi
 	}
 	if req.Label != "" && !(prepare && (req.Action == studioActionAddDefaultLogin || req.Action == studioActionAccountConnect)) {
 		return studioAccountActionRequest{}, false
+	}
+	if studioHoldAction(req.Action) {
+		return req, studioHoldRequestValid(req, prepare)
 	}
 	if req.Provider != "" && !(prepare && req.Action == studioActionAccountConnect) {
 		return studioAccountActionRequest{}, false
@@ -668,13 +672,16 @@ func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	strictPersonAction := req.Action == studioActionAccountRefreshQuota || req.Action == studioActionAccountReauth || req.Action == studioActionAccountConnect || req.Action == studioActionAccountReview ||
-		req.Action == studioActionAccountUseLauncher || req.Action == studioActionAccountKeepUpdated || req.Action == studioActionAccountPauseUpdates || req.Action == studioActionAccountCheck || req.Action == studioActionAccountRemove
+		req.Action == studioActionAccountUseLauncher || req.Action == studioActionAccountKeepUpdated || req.Action == studioActionAccountPauseUpdates || req.Action == studioActionAccountCheck || req.Action == studioActionAccountRemove || studioHoldAction(req.Action)
 	strictPersonDetail := "Only a person's local Studio session can refresh account quota, review a selection or re-authenticate an account."
 	if req.Action == studioActionAccountPauseUpdates {
 		strictPersonDetail = "Only a person's local Studio session can pause automatic usage updates. Usage update settings were not changed."
 	}
 	if req.Action == studioActionAccountRemove {
 		strictPersonDetail = "Only a person's local Studio session can remove an account from the catalog. Nothing was removed."
+	}
+	if studioHoldAction(req.Action) {
+		strictPersonDetail = studioHoldPersonOnly
 	}
 	if req.Action == studioActionAccountConnect {
 		strictPersonDetail = "Only a person's local Studio session can connect a new account. No sign-in was started."
@@ -691,7 +698,9 @@ func (c *panelChanges) serveStudioAccounts(w http.ResponseWriter, r *http.Reques
 				http.Error(w, c.studioStrictPersonRefusal(session, strictPersonDetail), http.StatusForbidden)
 				return
 			}
-			if req.Action == studioActionAccountConnect {
+			if studioHoldAction(req.Action) {
+				reply = c.prepareStudioHold(session, req)
+			} else if req.Action == studioActionAccountConnect {
 				reply = c.prepareStudioAccountConnect(session, req.Provider, req.Label)
 			} else {
 				accountID, handle, entry, status, msg := c.resolveStudioAccount(req.Account)
@@ -1175,6 +1184,12 @@ func (c *panelChanges) confirmStudioAccount(session, action, value string) panel
 		f.key, f.action = review.accountID, panelAccountSelectionAction
 		c.keep(value, f)
 		return c.confirmAccountSelection(session, review.accountID, value)
+
+	case studioActionClearAccountHold, studioActionClearRestriction, studioActionNarrowRestriction:
+		if !person {
+			return c.studioNonPersonRefused(session, studioHoldPersonOnly)
+		}
+		return c.confirmStudioHold(dir, action, review.hold)
 
 	case studioActionAccountRemove:
 		if !person {

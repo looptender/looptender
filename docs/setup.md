@@ -62,6 +62,31 @@ import explicitly. These checks are not a universal file-I/O deadline or an
 immutable snapshot against another process editing a regular file in place.
 No background reader, automatic splitting or input-file rewrite is performed.
 
+### Refused because of PATH
+
+`service install`, a background start in a BB thread and Studio's coordinator
+launch refuse a `PATH` that has a relative or empty entry, or an entry in a
+folder the loop's agent may write, such as the project's own `bin`, or a program
+such as `git` that is a link into one. Nothing is changed. The message names
+each one and ends with the same command and a `PATH` that passes. Copy and run that, for example:
+
+```sh
+PATH='/usr/local/bin:/usr/bin:/bin' /usr/local/bin/looptender service install -c /private/example-loop/looptender.yaml
+```
+
+`init` writes the full path of the agent program it finds on `PATH` into the
+configuration. When that program is in the project, or is a link into it, `init`
+writes nothing and ends with the same command and a `PATH` that finds another
+copy. It only warns about a program in another folder the agent may write, such
+as a temporary folder; `service install` refuses that. For an existing loop the
+message names the setting to change, for example `loop.claude.cli`.
+
+The service keeps that `PATH`, so check that the agent's program is still found
+in it. If the looptender program itself is in such a folder, install it
+elsewhere first, for example in `~/.local/bin`. For a refused coordinator
+launch, stop Studio and start it with the command shown. See
+[what a service may record](services.md#which-path-and-executable-a-service-may-record).
+
 ### When BB does not confirm the thread
 
 Setup tells these apart by whether `bb` started, its exit code and the error code in its JSON answer. It never prints `bb`'s own output.
@@ -358,11 +383,13 @@ looptender init --non-interactive --agent acp \
   --task-file /private/example-task.md
 ```
 
-Looptender **never downloads or auto-installs** agent binaries or packages. If a registry entry points to an uninstalled binary archive or only offers `npx` / `uvx` auto-installers, `init` refuses cleanly without writing files and directs you to install the agent yourself and pass `--acp-command <executable>` (plus optional `--acp-arg`). Incompatible options (`--routes standard`, `--account-dir`, `--account`, `--model`, `--role coordinator`, or combining `--acp-command` with `--acp-registry`) are refused without writing files.
+`--model <value>` writes `acp.model`, the value Looptender sets through ACP each time it opens the session ([model and effort](configuration.md#generic-acp-model-and-effort)); a turn fails before any prompt when the agent does not offer that value, so use a value the agent lists. Without `--model` the agent's own choice is left alone. Effort is `acp.effort` in the file; `--effort` applies only with `--role coordinator`, which ACP does not support.
+
+Looptender **never downloads or auto-installs** agent binaries or packages. If a registry entry points to an uninstalled binary archive or only offers `npx` / `uvx` auto-installers, `init` refuses cleanly without writing files and directs you to install the agent yourself and pass `--acp-command <executable>` (plus optional `--acp-arg`). Incompatible options (`--routes standard`, `--account-dir`, `--account`, `--role coordinator`, or combining `--acp-command` with `--acp-registry`) are refused without writing files.
 
 `--fallback` works as it does for Claude Code and Codex: it adds only the Claude Code or Codex fallbacks you name, and none by default. Without `--fallback` you can add them later with `looptender fallbacks add`. The loop hands off at a limit only if its agent advertises the ACP `quota` capability; without it Looptender cannot recognize the limit, and setup cannot tell, because it never runs the agent. If the agent uses the same subscription as a fallback, pass that fallback's quota group as `--group`: setup then refuses the fallback, because it would share the limit. Switch-back is off until you [turn it on](fallbacks.md#switching-back), and an ACP agent as a fallback candidate is [written by hand](fallbacks.md#candidates).
 
-Run `looptender doctor -c <config>` afterwards to verify that `acp.command[0]` resolves to an executable and `acp.workdir` exists and is a directory; `doctor` never invokes the ACP agent and never prints environment variable values.
+Run `looptender doctor -c <config>` afterwards to verify that `acp.command[0]` resolves to an executable and `acp.workdir` exists and is a directory, and to see what the agent advertises: `doctor` starts the agent, sends one `initialize` request and stops it ([the ACP capability check](diagnostics.md#acp-capability-check)). It opens no session, sends no prompt and never prints environment variable values; `doctor --offline` does not start the agent at all.
 
 ## Structured setup for integrations
 

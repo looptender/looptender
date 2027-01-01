@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
@@ -267,30 +268,74 @@ func doctorSessionpipeAsk(r *doctorReport, id string, out []byte, err error) {
 		r.add(id, "unavailable", "sessionpipe ask status failed, timed out, or exceeded its output limit, so whether a wake can be delivered is unknown.", "Run sessionpipe ask status yourself.")
 		return
 	}
-	var on, off, running, stopped bool
-	for _, l := range strings.Split(string(out), "\n") {
-		l = strings.TrimSpace(l)
-		switch {
-		case l == "ask: on":
-			on = true
-		case strings.HasPrefix(l, "ask: off"):
-			off = true
-		case strings.HasPrefix(l, "daemon: running"):
-			running = true
-		case strings.HasPrefix(l, "daemon: not running"):
-			stopped = true
-		}
-	}
+	page := readSessionpipeAskPage(out)
+	on, off, running, stopped := page.ask == askPageOn, page.ask == askPageOff, page.daemon == askPageRunning, page.daemon == askPageStopped
 	switch {
+	case page.ask == askPageConflict || page.daemon == askPageConflict:
+		r.add(id, "unavailable", "sessionpipe ask status printed an unrecognized page, so whether a wake can be delivered is unknown; raw output is withheld.", "Run sessionpipe ask status yourself.")
 	case off:
 		r.add(id, "error", "sessionpipe.send is wake_only, but asking is off in sessionpipe, so every wake would be refused (ask_off).", "Turn it on yourself, at this computer's terminal: sessionpipe ask on. looptender never runs it.")
 	case stopped:
 		r.add(id, "error", "sessionpipe.send is wake_only, but sessionpipe's background service is not running, so a wake cannot be delivered.", "Start it as sessionpipe describes (sessionpipe ask on installs it); looptender never starts it.")
+	case page.daemon == askPageBlocked:
+		r.add(id, "unavailable", "sessionpipe could not reach its background service from here (permission denied on its socket), so whether a wake can be delivered is unknown. A sandbox around this command is the usual reason.", "Run looptender doctor at this computer's own terminal.")
 	case on && running:
 		r.add(id, "ok", "Wakes are on: asking is on in sessionpipe and its background service is running. A wake still needs the session's folder on sessionpipe control folders; a refusal says so by its code.", "")
 	default:
 		r.add(id, "unavailable", "sessionpipe ask status printed an unrecognized page, so whether a wake can be delivered is unknown; raw output is withheld.", "Run sessionpipe ask status yourself.")
 	}
+}
+
+const (
+	askPageUnknown = iota
+	askPageOn
+	askPageOff
+	askPageRunning
+	askPageStopped
+	askPageBlocked
+	askPageConflict
+)
+
+type sessionpipeAskPage struct {
+	ask, daemon int
+}
+
+var askPageEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
+
+func askPageWords(value string) []string {
+	if cut := strings.IndexAny(value, "(.,;:"); cut >= 0 {
+		value = value[:cut]
+	}
+	return strings.Fields(strings.ToLower(value))
+}
+
+func readSessionpipeAskPage(out []byte) sessionpipeAskPage {
+	var page sessionpipeAskPage
+	set := func(field *int, value int) {
+		switch {
+		case value == askPageUnknown:
+			*field = askPageConflict
+		case *field == askPageUnknown || *field == value:
+			*field = value
+		default:
+			*field = askPageConflict
+		}
+	}
+	for _, line := range strings.Split(askPageEscape.ReplaceAllString(string(out), ""), "\n") {
+		line = strings.TrimLeftFunc(line, func(r rune) bool { return !unicode.IsLetter(r) })
+		key, value, found := strings.Cut(line, ":")
+		if !found {
+			continue
+		}
+		words := strings.Join(askPageWords(value), " ")
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "ask":
+			set(&page.ask, map[string]int{"on": askPageOn, "off": askPageOff}[words])
+		case "daemon":
+			set(&page.daemon, map[string]int{"running": askPageRunning, "not running": askPageStopped, "not reachable from here": askPageBlocked}[words])
+		}
+	}
+	return page
 }
 
 type sessionpipeWakeStatus struct {

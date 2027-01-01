@@ -45,9 +45,12 @@ func studioLeftOutWhy(items []panelGroupItem) string {
 }
 
 func studioGroupHoldReview(p panelPreview, items []panelGroupItem, summary string) panelPreview {
-	fits, now, queued, alone := 0, 0, 0, 0
+	fits, now, queued, alone, unended := 0, 0, 0, 0, panelGroupUnended(items)
 	for _, it := range items {
 		if !it.Fits {
+			continue
+		}
+		if it.configChanged {
 			continue
 		}
 		fits++
@@ -80,6 +83,15 @@ func studioGroupHoldReview(p panelPreview, items []panelGroupItem, summary strin
 		}
 		if alone > 0 {
 			when += fmt.Sprintf(" No supervisor is answering for %d of them, so the next check may not come.", alone)
+		}
+		if unended > 0 {
+			line := panelGroupUnendedLine(unended)
+			if fits == 0 {
+				when = line
+			} else {
+				when += " " + line
+			}
+			details = append(details, txt(stopChangedMove), txt(stopChangedEarlier))
 		}
 		p.Lines = []dockText{
 			txt(first + when + " This review cannot confirm that the sessions stopped."),
@@ -128,6 +140,8 @@ func studioGroupItemLine(it panelGroupItem, action string) string {
 		name += " (" + it.loop.Phrase + ")"
 	}
 	switch {
+	case it.configChanged:
+		return name + panelGroupUnendedReview
 	case it.loop.Observed || it.reach == supervise.StopOnlyChecks:
 		return name + " will no longer be checked; its session is never stopped."
 	case it.reach == supervise.StopOnlyNextSend:
