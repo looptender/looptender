@@ -37,6 +37,9 @@ var layouts = map[string]string{
 	"windows, no env":        "{\r\n  \"model\": \"example\"\r\n}\r\n",
 	"own headers":            "{\n  \"env\": {\n    \"ANTHROPIC_CUSTOM_HEADERS\": \"X-Example: one\\nX-Other: two\"\n  }\n}\n",
 	"own certificate bundle": "{\n  \"env\": {\n    \"NODE_EXTRA_CA_CERTS\": \"/etc/example/corporate.pem\"\n  }\n}\n",
+	"space in an empty env":  "{\n  \"env\": { },\n  \"model\": \"example\"\n}\n",
+	"headers, line at end":   "{\n  \"env\": {\n    \"ANTHROPIC_CUSTOM_HEADERS\": \"X-Example: one\\n\"\n  }\n}\n",
+	"headers with escapes":   "{\"env\": {\"ANTHROPIC_CUSTOM_HEADERS\": \"\\u0058-Example: caf\\u00e9\\n\\nX-Other: \\/two\", \"EDITOR\": \"vi\"}}",
 	"unicode and escapes":    "{\n  \"note\": \"caf\\u00e9 ü \\\\ \\/ <tag>\",\n  \"env\": {\n    \"GREETING\": \"héllo\"\n  }\n}\n",
 }
 
@@ -64,7 +67,7 @@ func TestPointAndRemoveRestoreTheOriginalBytes(t *testing.T) {
 			json.Unmarshal([]byte(original), &before)
 			for k, v := range before.Env {
 				if k == KeyHeaders {
-					if !strings.HasPrefix(e[k], v+"\n") {
+					if !strings.HasPrefix(e[k], strings.TrimSuffix(v, "\n")+"\n") {
 						t.Fatalf("the person's own headers were lost: %q", e[k])
 					}
 				} else if e[k] != v {
@@ -89,7 +92,7 @@ func TestPointAndRemoveRestoreTheOriginalBytes(t *testing.T) {
 
 func TestPointLeavesEveryOtherByte(t *testing.T) {
 	for name, original := range layouts {
-		if original == "" || name == "own headers" || !strings.Contains(original, "\n") {
+		if original == "" || strings.Contains(original, KeyHeaders) || !strings.Contains(original, "\n") {
 			continue
 		}
 		p := made
@@ -102,7 +105,7 @@ func TestPointLeavesEveryOtherByte(t *testing.T) {
 		}
 		text := string(pointed)
 		for _, line := range strings.FieldsFunc(original, func(r rune) bool { return r == '\n' || r == '\r' }) {
-			if strings.TrimSpace(line) == "" || strings.TrimSpace(line) == "}" || strings.TrimSpace(line) == "{}" || strings.Contains(line, "\"env\": {}") {
+			if strings.TrimSpace(line) == "" || strings.TrimSpace(line) == "}" || strings.TrimSpace(line) == "{}" || strings.Contains(line, "\"env\": {}") || strings.Contains(line, "\"env\": { }") {
 				continue
 			}
 			if !strings.Contains(text, strings.TrimRight(line, ",")) {
@@ -142,7 +145,7 @@ func TestUnpointRewritesAndRemovesNothing(t *testing.T) {
 			t.Fatalf("%s was removed: a running session keeps a value whose key disappears", key)
 		}
 	}
-	if !rec2.Unpointed || rec2.Written == rec.Written {
+	if !rec2.Unpointed || rec2.Pointed == rec.Pointed {
 		t.Fatalf("record %+v", rec2)
 	}
 	again, _, err := Unpoint(unpointed, rec2)

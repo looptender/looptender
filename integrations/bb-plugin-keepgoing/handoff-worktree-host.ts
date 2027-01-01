@@ -1,52 +1,13 @@
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
-import { execProgram } from "./executable.ts";
 import { worktreeHostInput, worktreeHostResult } from "./handoff-workflow-contract.ts";
+import type { GitStatusRun } from "./private-git-read.ts";
 import type { z } from "zod";
-
-export type GitStatusRun = (
-  path: string,
-  signal?: AbortSignal,
-) => Promise<{ code: number; stdout: string; toplevel?: string; timedOut: boolean }>;
-
-const GIT_STATUS_TIMEOUT_MS = 10_000;
-const GIT_TOPLEVEL_MAX_BUFFER = 64 * 1024;
-const GIT_STATUS_MAX_BUFFER = 256 * 1024;
-
-export const defaultGitStatusRun: GitStatusRun = async (path, signal) => {
-  const top = await execProgram("git", ["-C", path, "rev-parse", "--show-toplevel"], {
-    timeout: GIT_STATUS_TIMEOUT_MS,
-    maxBuffer: GIT_TOPLEVEL_MAX_BUFFER,
-    ...(signal ? { signal } : {}),
-  });
-  if (top.error) {
-    return {
-      code: typeof top.error.code === "number" && top.error.code !== 0 ? top.error.code : 1,
-      stdout: "",
-      timedOut: top.error.killed === true,
-    };
-  }
-  const toplevel = top.stdout.trim();
-  if (!toplevel) {
-    return { code: 1, stdout: "", timedOut: false };
-  }
-  const st = await execProgram("git", ["-C", path, "status", "--porcelain"], {
-    timeout: GIT_STATUS_TIMEOUT_MS,
-    maxBuffer: GIT_STATUS_MAX_BUFFER,
-    ...(signal ? { signal } : {}),
-  });
-  return {
-    code: st.error ? (typeof st.error.code === "number" && st.error.code !== 0 ? st.error.code : 1) : 0,
-    stdout: st.stdout,
-    toplevel,
-    timedOut: !!st.error && st.error.killed === true,
-  };
-};
 
 export async function checkWorktreesOnHost(
   raw: z.infer<typeof worktreeHostInput>,
-  signal?: AbortSignal,
-  runGit: GitStatusRun = defaultGitStatusRun,
+  signal: AbortSignal | undefined,
+  runGit: GitStatusRun,
 ): Promise<z.infer<typeof worktreeHostResult>> {
   const { paths } = worktreeHostInput.parse(raw);
   const results: z.infer<typeof worktreeHostResult>["results"] = [];

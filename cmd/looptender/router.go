@@ -256,6 +256,15 @@ func routerDirectLine(d pointerEntry) string {
 	if d.DirectReason == frontOther {
 		why = "the front's port was held by another program, or its certificate was not trusted"
 	}
+	next := "When the router answers again, run this yourself, in Terminal: "
+	if d.DirectReason == frontNoTLS {
+		why = "it was pointed at the router's front without TLS"
+		next = "Once the router service is installed with its certificate, run this yourself, in Terminal: "
+	}
+	if d.DirectReason == frontNoKey {
+		why = "the front's certificate could not be checked"
+		next = "Install the router service again with `looptender router service install`, then run this yourself, in Terminal: "
+	}
 	when := ""
 	if d.DirectAt != nil {
 		when = " since " + d.DirectAt.Local().Format("Jan 2 15:04")
@@ -266,7 +275,7 @@ func routerDirectLine(d pointerEntry) string {
 	} else if home, err := os.UserHomeDir(); err != nil || filepath.Dir(d.Path) != filepath.Join(home, ".claude") {
 		again += " --claude-dir " + shellQuote(filepath.Dir(d.Path))
 	}
-	return d.Path + " goes to the provider" + when + ", because " + why + ". Its sessions are not switched. When the router answers again, run this yourself, in Terminal: " + again
+	return d.Path + " goes to the provider" + when + ", because " + why + ". Its sessions are not switched. " + next + again
 }
 
 func readRouterStatus(dir string) routerStatusOut {
@@ -359,8 +368,8 @@ func routerOnCommand(e env, args []string) int {
 	fs := flag.NewFlagSet("router on", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
 	dirFlag := fs.String("dir", "", "the router's private directory")
-	frontURL := fs.String("front-url", "", "loopback URL of the running front (for example http://127.0.0.1:PORT)")
-	useTLS := fs.Bool("tls", false, "include front-cert.pem from the router directory in pointed settings")
+	frontURL := fs.String("front-url", "", "loopback URL of the running front (for example https://127.0.0.1:PORT)")
+	useTLS := fs.Bool("tls", false, "accepted for earlier scripts: pointed settings always name front-cert.pem from the router directory")
 	allowUnstarted := fs.Bool("allow-unstarted", false, "enable even when the router socket is not currently answering")
 	accountsFlag := fs.String("accounts", "", "accounts catalog whose Claude Code subscriptions form the router's set when none is chosen yet (default: the service's, else the default catalog)")
 	claudeDir := fs.String("claude-dir", "", "Claude Code directory whose sessions are switched (default ~/.claude; BB's Claude threads are covered when BB's CLAUDE_CONFIG_DIR is unset or is that folder)")
@@ -378,6 +387,13 @@ func routerOnCommand(e env, args []string) int {
 	if *codexHome != "" && (*claudeDir != "" || len(settingsFiles) > 0 || *frontURL != "" || *useTLS) {
 		e.errf("router: --codex-home cannot be combined with --claude-dir, --settings, --front-url or --tls")
 		return exitUsage
+	}
+
+	if *codexHome == "" {
+		if refusal := routerManagedRefusal(); refusal != "" {
+			e.errf("router: not turned on, nothing changed: %s.", refusal)
+			return exitFailed
+		}
 	}
 
 	dir, err := resolveRouterDir(*dirFlag)
@@ -424,7 +440,7 @@ func routerOnCommand(e env, args []string) int {
 				return exitFailed
 			}
 		}
-		*frontURL, *useTLS = p.FrontURL, true
+		*frontURL = p.FrontURL
 		settingsFiles = stringListFlag{p.Profile}
 		codexPlan = &p
 	} else if len(settingsFiles) == 0 && *frontURL == "" {
@@ -454,7 +470,7 @@ func routerOnCommand(e env, args []string) int {
 				return exitFailed
 			}
 		}
-		*frontURL, *useTLS = p.FrontURL, p.TLS
+		*frontURL = p.FrontURL
 		settingsFiles = stringListFlag{p.Settings}
 		plan = &p
 	}
@@ -472,14 +488,23 @@ func routerOnCommand(e env, args []string) int {
 		_ = c.Close()
 	}
 
+	*frontURL = strings.TrimSuffix(strings.TrimSpace(*frontURL), "/")
 	if len(settingsFiles) > 0 && codexPlan == nil {
 		if err := validateLoopbackURL(*frontURL); err != nil {
 			e.errf("router: %v", err)
 			return exitUsage
 		}
+		if u, err := url.Parse(*frontURL); err != nil || u.Hostname() == "::1" {
+			e.errf("router: the front listens on 127.0.0.1, and its certificate covers 127.0.0.1 and localhost only; name one of those in --front-url")
+			return exitUsage
+		}
 	}
 	trustFile := ""
-	if *useTLS {
+	if len(settingsFiles) > 0 {
+		if !strings.HasPrefix(*frontURL, "https://") {
+			e.errf("router: sessions are pointed only at an https front, which has the certificate in the router directory; start it with `looptender router front --tls`")
+			return exitUsage
+		}
 		trustFile = filepath.Join(dir, routerFrontCertName)
 		if st, err := os.Lstat(trustFile); err != nil || !st.Mode().IsRegular() {
 			e.errf("router: front certificate %s not found", trustFile)
@@ -499,6 +524,23 @@ func routerOnCommand(e env, args []string) int {
 	if err != nil {
 		e.errf("router: cannot read pointer state: %v", err)
 		return exitFailed
+	}
+
+	for _, file := range settingsFiles {
+		absPath, err := filepath.Abs(file)
+		if err != nil {
+			e.errf("router: invalid settings path")
+			return exitFailed
+		}
+		if was, ok := ps.Entries[absPath]; ok && !was.Record.Unpointed && (was.Record.BaseURL != *frontURL || was.Record.TrustFile != trustFile) {
+			e.errf("router: not turned on, nothing changed: %s is still pointed at %s, not at %s with its certificate. Run `looptender router off` first, then this again", absPath, was.Record.BaseURL, *frontURL)
+			return exitFailed
+		}
+	}
+
+	for path, entry := range ps.Entries {
+		entry.Record = pointer.WithoutCopyFile(entry.Path, entry.Record)
+		ps.Entries[path] = entry
 	}
 
 	var applied []pointerEntry
@@ -595,6 +637,11 @@ func routerOnCommand(e env, args []string) int {
 	if setNote != "" {
 		fmt.Fprintln(e.stdout, setNote)
 	}
+	if codexPlan == nil && len(settingsFiles) > 0 {
+		if note := routerTrustReplaced("in this shell", strings.Join(settingsFiles, ", ")); note != "" {
+			fmt.Fprintln(e.stdout, note)
+		}
+	}
 	if codexPlan != nil {
 		fmt.Fprintf(e.stdout, "Subscription switching is on for Codex sessions that use %s and start with its looptender profile and the router's certificate:\n", codexPlan.CodexHome)
 		fmt.Fprintf(e.stdout, "  %s\n", envCommand("codex -p "+pointer.CodexProfile, shellline.Var{Name: "CODEX_HOME", Value: codexPlan.CodexHome}, shellline.Var{Name: pointer.CodexTrustEnv, Value: trustFile}))
@@ -670,13 +717,15 @@ func routerOffCommand(e env, args []string) int {
 				continue
 			}
 			failed++
+			entry.Record = pointer.WithoutCopyFile(entry.Path, entry.Record)
+			ps.Entries[path] = entry
 			e.errf("router: could not unpoint %s: %v", path, err)
 			continue
 		}
 		if rerr := pointer.RemoveFile(entry.Path, nextRec, entry.OriginalMode); rerr != nil {
 			failed++
 			e.errf("router: could not remove pointer from %s: %v", path, rerr)
-			entry.Record = nextRec
+			entry.Record = pointer.WithoutCopyFile(entry.Path, nextRec)
 			ps.Entries[path] = entry
 			continue
 		}

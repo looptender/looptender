@@ -47,6 +47,7 @@ type accountClaudeImageCache struct {
 	mu      sync.Mutex
 	sources map[string]accountClaudeSource
 	images  map[string]accountClaudeFileID
+	bundles map[string]claudeBundleID
 }
 
 var accountClaudeImages = &accountClaudeImageCache{}
@@ -59,8 +60,18 @@ func (c *accountClaudeImageCache) verified(ctx context.Context, path string) (st
 	dir := filepath.Dir(image)
 	c.mu.Lock()
 	want := c.images[image]
+	bundle, bundled := c.bundles[image]
+	if bundled {
+		dir, _ = claudeBundleParent(image)
+	}
 	c.mu.Unlock()
 	unchanged := func() error {
+		if bundled {
+			if current, err := claudeBundleSnapshot(dir, true); err != nil || current != bundle {
+				return errClaudeImage
+			}
+			return nil
+		}
 		var st unix.Stat_t
 		if accountClaudePrivateDir(dir) != nil || unix.Lstat(image, &st) != nil || accountClaudeFileIDOf(&st) != want {
 			c.mu.Lock()
@@ -90,6 +101,9 @@ func (c *accountClaudeImageCache) admitted(ctx context.Context, path string) (st
 	root := accountClaudeImageRoot()
 	if err := accountClaudePrivateRoot(root); err != nil {
 		return "", unverified
+	}
+	if parent, ok := claudeBundleParent(path); ok {
+		return c.admitBundle(ctx, root, parent)
 	}
 	f, err := accountClaudeQuotaOpen(path)
 	if err != nil {
@@ -198,6 +212,9 @@ func (c *accountClaudeImageCache) prune(root, keep string) {
 			continue
 		}
 		path := filepath.Join(root, name)
+		if _, inUse := c.bundles[filepath.Join(path, claudeBundleProgram)]; inUse {
+			continue
+		}
 		if _, inUse := c.images[filepath.Join(path, "claude")]; inUse {
 			continue
 		}

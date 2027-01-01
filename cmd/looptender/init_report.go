@@ -207,6 +207,9 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	if text := requestFolderSetupText(cfg); text != "" {
 		r.Limitations = append(r.Limitations, text)
 	}
+	for _, p := range agentReachProblems(e.ctx, cfg) {
+		r.Limitations = append(r.Limitations, "Sandbox: "+p.Text+". "+p.Fix+".")
+	}
 	if o.withGoal {
 		r.TaskPath = filepath.Join(o.directory, "task.md")
 		r.Goal = &initGoalReport{PromptContext: true, TitleSource: "loop_name", SpecificationSource: "task_snapshot"}
