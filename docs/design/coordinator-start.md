@@ -3,8 +3,9 @@
 Status: **decided by the owner on 2026-12-15**: "As recommended" for questions
 2 to 6 and 8, then "agree everything" for questions 1 and 7. All eight are
 answered as recommended. Slice 1 is built and carried the AGENTS.md wording
-from section 5. Slice 2, a section per project, is built in the plugin; the
-other slices are not.
+from section 5. Slice 2, a section per project, is built in the plugin. Of
+slice 6, the title is built; placing the thread in the old thread's section is
+not. The other slices are not.
 
 In short:
 
@@ -68,7 +69,7 @@ becomes the permanent ID `example-nots-coordinator`.
 | `looptender init` | Unchanged | `--display-name`, else the BB title at the first check, else the ID (`init.go:112`) | Typed; the folder name is offered (`init_short.go:231`) | Not placed |
 | `init --succeeds` | Unchanged | The earlier loop's name (`succession.go:105`) | Typed | Not placed |
 | Attach, or move supervision here | Unchanged | The loop keeps its own | Unchanged | Not placed |
-| A handoff or Studio move that creates a thread | `From “<old title>” · keepgoing: <loop> (continued, <token>)` (`internal/supervise/newthread.go:39`, `internal/adapter/bb/titles.go:46`) | Unchanged | Unchanged | BB's default, outside every section: `bb thread spawn` is given no `--section` (`internal/adapter/bb/spawn.go:171`) |
+| A handoff or Studio move that creates a thread (before the title of slice 6) | `From “<old title>” · keepgoing: <loop> (continued, <token>)` (`internal/supervise/newthread.go:39`, `internal/adapter/bb/titles.go:46`) | Unchanged | Unchanged | BB's default, outside every section: `bb thread spawn` is given no `--section` (`internal/adapter/bb/spawn.go:171`) |
 | By hand, pasting `start --background -c …` | Unchanged | Whatever `init` was given | Whatever `init` was given | Not placed, also after **Attach** |
 
 What is checked is the same everywhere: an ID is 1 to 64 lowercase letters,
@@ -421,8 +422,9 @@ Quoted from AGENTS.md, with what each means here.
   [quoted wording](studio-new-coordinator.md#the-proposal) is unchanged here and
   still shown to the owner before it is applied.
 - "It never creates a conversation otherwise, and never stops, archives,
-  re-parents or messages the conversation it leaves." Looptender
-  itself still does none of these. In the plugin, a person can already tick
+  re-parents or messages the conversation it leaves", with one exception since
+  2026-12-31: BB's own queued retry, before a move at a usage limit. Looptender
+  itself still does nothing else of this. In the plugin, a person can already tick
   **Continue existing**'s steps that rename the earlier thread "(retired)" or
   archive it; that stays, and the list of existing names adds another tick.
   AGENTS.md does not mention titles or sections; the plugin's README does, and

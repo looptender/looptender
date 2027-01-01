@@ -100,12 +100,13 @@ func awayPushCount(v any) (int, bool) {
 var awayPushEnds = map[string]string{"end_time": " at its end time", "ceiling": " at its time limit", "agent_lowered": " by an agent", "stop": "", "unreadable": "", "person": ""}
 
 var awayPushNeeds = map[string]string{
-	"refused":    "a loop is held after a refusal or an account restriction",
-	"spend":      "a loop is held over metered spend",
-	"send_limit": "a loop reached its send limit",
-	"complete":   "a loop finished",
-	"all_held":   "every loop in scope is held",
-	"urgent":     "a loop has an urgent question",
+	"refused":        "a loop is held after a refusal or an account restriction",
+	"spend":          "a loop is held over metered spend",
+	"send_limit":     "a loop reached its send limit",
+	"config_changed": "a loop is held because its configuration changed or its record cannot be read",
+	"complete":       "a loop finished",
+	"all_held":       "every loop in scope is held",
+	"urgent":         "a loop has an urgent question",
 }
 
 func AwayText(data map[string]any) string {

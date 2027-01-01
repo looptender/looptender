@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -24,19 +25,21 @@ const laneRoot = "thr_primary"
 
 type laneTree struct {
 	*fakeAdapter
-	kids      map[string][]adapter.LaneInfo
-	stopErr   map[string]error
-	pending   map[string]bool
-	noCancel  bool
-	listed    []string
-	laneStops []string
-	order     []string
-	stopFails error
-	listFails map[string]int
-	queued    map[string]int
-	dequeued  []string
-	cancels   []string
-	onCall    func()
+	kids        map[string][]adapter.LaneInfo
+	stopErr     map[string]error
+	pending     map[string]bool
+	noCancel    bool
+	undelivered map[string]decide.RetryOwner
+	listed      []string
+	laneStops   []string
+	order       []string
+	stopFails   error
+	listFails   map[string]int
+	queued      map[string]int
+	dequeued    []string
+	cancels     []string
+	onCall      func()
+	listPart    bool
 }
 
 func newLaneTree(f *fakeAdapter) *laneTree {
@@ -64,6 +67,9 @@ func (l *laneTree) LaneChildren(_ context.Context, parent string, max int) ([]ad
 	}
 	if l.listFails[parent] > 0 {
 		l.listFails[parent]--
+		if l.listPart {
+			return append([]adapter.LaneInfo(nil), l.kids[parent][:1]...), 0, &adapter.LaneStopError{Class: "timeout", Err: fmt.Errorf("bb thread list: stopped at its time limit")}
+		}
 		return nil, 0, &adapter.LaneStopError{Class: "timeout", Err: fmt.Errorf("bb thread list: stopped at its time limit")}
 	}
 	all := l.kids[parent]
@@ -107,14 +113,19 @@ func (l *laneTree) DeleteLaneQueue(_ context.Context, id string) (int, error) {
 	return n, nil
 }
 
-func (l *laneTree) CancelLaneRetry(_ context.Context, id string) (bool, error) {
+func (l *laneTree) CancelLaneRetry(_ context.Context, id string) (decide.RetryOwner, error) {
 	l.cancels = append(l.cancels, id)
 	if l.noCancel {
-		return false, adapter.ErrUnsupported{Op: "provider retry cancel"}
+		return decide.RetryUnproven, adapter.ErrUnsupported{Op: "thread queue"}
 	}
-	ok := l.pending[id]
+	if owner := l.undelivered[id]; owner != "" {
+		return owner, nil
+	}
+	if !l.pending[id] {
+		return decide.RetryUnproven, nil
+	}
 	delete(l.pending, id)
-	return ok, nil
+	return decide.RetryOwn, nil
 }
 
 type laneStopWorld struct {
@@ -452,6 +463,34 @@ func TestLaneStopIsNotApplicableWithoutLanes(t *testing.T) {
 	}
 }
 
+func TestStopWithLanesSaysWhatStaysQueuedInALane(t *testing.T) {
+	for owner, c := range map[decide.RetryOwner]struct {
+		want       state.LaneStop
+		text, none string
+	}{
+		decide.RetryUndelivered: {state.LaneStop{UndeliveredKept: 1}, "1 message(s) that were never delivered were kept; " + LaneMayStartAgain, BBNeverSendsIt},
+		decide.RetrySuperseded:  {state.LaneStop{SupersededKept: 1}, "1 message(s) that were never delivered were kept; " + BBNeverSendsIt, LaneMayStartAgain},
+		decide.RetryUnproven:    {state.LaneStop{QueuedNotCancelled: 1}, "1 queued retry(s) were not cancelled; " + LaneMayStartAgain, BBNeverSendsIt},
+		decide.RetryAbsent:      {state.LaneStop{OtherQueuedKept: 1}, "1 stopped lane(s) still have messages queued that are not retries; BB may run them", "retry(s)"},
+		decide.RetryGone:        {state.LaneStop{}, "lanes: 3 stopped", "queued"},
+	} {
+		t.Run(string(owner), func(t *testing.T) {
+			w := newLaneStopWorld(t)
+			plantLanes(t, w)
+			w.tree.undelivered = map[string]decide.RetryOwner{"thr_lane_c": owner}
+			w.askStop(t, true, t0)
+			l := w.tick(t, t0.Add(time.Minute)).LaneStop
+			got := state.LaneStop{UndeliveredKept: l.UndeliveredKept, SupersededKept: l.SupersededKept, QueuedNotCancelled: l.QueuedNotCancelled, OtherQueuedKept: l.OtherQueuedKept, RetriesCancelled: l.RetriesCancelled}
+			if !reflect.DeepEqual(got, c.want) || l.Stopped != 3 || len(w.tree.dequeued) != 0 {
+				t.Fatalf("%+v", l)
+			}
+			if r := w.stopReports(); len(r) != 1 || !strings.Contains(r[0].Text, c.text) || strings.Contains(r[0].Text, c.none) {
+				t.Fatalf("%+v", r)
+			}
+		})
+	}
+}
+
 func TestLaneStopFailuresAreCountedByClass(t *testing.T) {
 	w := newLaneStopWorld(t)
 	plantLanes(t, w)
@@ -466,7 +505,7 @@ func TestLaneStopFailuresAreCountedByClass(t *testing.T) {
 	if !strings.Contains(strings.Join(res.Warnings, "\n"), "queued retries are not cancelled") {
 		t.Fatalf("%v", res.Warnings)
 	}
-	if r := w.stopReports(); len(r) != 1 || !strings.Contains(r[0].Text, "thread_host_offline 1") || !strings.Contains(r[0].Text, "1 queued retry(s) were not cancelled") {
+	if r := w.stopReports(); len(r) != 1 || !strings.Contains(r[0].Text, "thread_host_offline 1") || !strings.Contains(r[0].Text, "1 queued retry(s) were not cancelled; "+LaneMayStartAgain) {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -517,5 +556,21 @@ func TestLanesAskedForAfterAPlainStop(t *testing.T) {
 	r := w.stopReports()
 	if len(r) != 2 || !strings.Contains(r[1].Text, "primary was stopped by an earlier check for this stop; lanes: 3 stopped") {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestAPartOfAListingIsStoppedAtOnceAndTheRestIsTriedAgain(t *testing.T) {
+	w := newLaneStopWorld(t)
+	w.tree.add(laneRoot, "thr_lane_new", "active", 0)
+	w.tree.add(laneRoot, "thr_lane_old", "active", 0)
+	w.tree.listFails[laneRoot], w.tree.listPart = 1, true
+	w.askStop(t, true, t0)
+	res := w.tick(t, t0.Add(time.Minute))
+	if got := strings.Join(w.tree.laneStops, ","); got != "thr_lane_new" || res.LaneStop.Outcome != "incomplete" || len(w.stopReports()) != 0 {
+		t.Fatalf("stopped %s, %+v", got, res.LaneStop)
+	}
+	res = w.tick(t, t0.Add(2*time.Minute))
+	if got := strings.Join(w.tree.laneStops, ","); got != "thr_lane_new,thr_lane_old" || res.LaneStop.Outcome != "done" || res.LaneStop.Stopped != 2 || len(w.stopReports()) != 1 {
+		t.Fatalf("stopped %s, %+v", got, res.LaneStop)
 	}
 }

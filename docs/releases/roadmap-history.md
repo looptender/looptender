@@ -20,6 +20,20 @@ Every 0.x release is alpha. The version number says what a release promises as a
 
 ## Reconciliation snapshots
 
+Later upkeep passes add their snapshot at the top.
+
+### Reconciliation snapshot — 2026-12-30 (after the roadmap restructure)
+
+Reconciled with main at `65a8292ff` (the [#1627](https://github.com/looptender/looptender/pull/1627) merge), for the 18 pull requests merged since the pass below that no snapshot listed. No box was checked or unchecked, and one open box was added. The latest release is v0.6.0; everything below is on main for v0.7.0 and in no release. No provider or real agent was run.
+
+- **The plan.** The [review of the roadmap to 1.0](../design/roadmap-to-1-0-review.md) was accepted ([#1597](https://github.com/looptender/looptender/pull/1597)) and the roadmap restructured around it ([#1601](https://github.com/looptender/looptender/pull/1601)).
+- **Inside a machine.** [A guide and scripts](../smolvm-inside.md) run Looptender as a service in a smolvm machine ([#1602](https://github.com/looptender/looptender/pull/1602)), and a machine stop now shuts it down cleanly ([#1613](https://github.com/looptender/looptender/pull/1613)). Both were run on one Mac with a stand-in agent. `init` names a connectivity check it cannot reach ([#1612](https://github.com/looptender/looptender/pull/1612)), so `init` now makes [one network request](../diagnostics.md#what-goes-over-the-network).
+- **ACP.** An agent that offers only `session/load` can be resumed ([#1598](https://github.com/looptender/looptender/pull/1598)), and a stopped turn is cancelled before its process is ended ([#1604](https://github.com/looptender/looptender/pull/1604)).
+- **Sessionpipe.** The observed path is checked against the real program ([#1599](https://github.com/looptender/looptender/pull/1599)), the reader's tests run in a required Windows job ([#1609](https://github.com/looptender/looptender/pull/1609)), the guide shows how to watch a session ([#1627](https://github.com/looptender/looptender/pull/1627)), and the [parity design](../design/sessionpipe-parity.md) was accepted, with nothing built ([#1624](https://github.com/looptender/looptender/pull/1624)).
+- **Lanes and models.** `lanes spawn` follows the model policy and the effort ceiling ([#1595](https://github.com/looptender/looptender/pull/1595)) and the loop's controls ([#1629](https://github.com/looptender/looptender/pull/1629)). An ordinary wake can say that no lane is working ([#1586](https://github.com/looptender/looptender/pull/1586)). A person can set a model for a while on one BB loop ([#1583](https://github.com/looptender/looptender/pull/1583), [#1600](https://github.com/looptender/looptender/pull/1600)).
+- **Checks.** The race tests run in four partitions with room before their limits ([#1607](https://github.com/looptender/looptender/pull/1607)). The weekly runs fired on schedule for the first time and passed: [Windows](https://github.com/looptender/looptender/actions/runs/52104403131) and [Linux ARM](https://github.com/looptender/looptender/actions/runs/52088089277) on 2026-12-27, and [the container](https://github.com/looptender/looptender/actions/runs/52535922704) on 2026-12-29.
+- **Plugin.** The BB plugin on main is 0.8.0; the released one is 0.7.0 ([#1596](https://github.com/looptender/looptender/pull/1596)).
+
 ### Reconciliation snapshot — 2026-12-30 (after the Homebrew update)
 
 Reconciled with main at `1bbbc5351` (the [#1585](https://github.com/looptender/looptender/pull/1585) merge), for the eight pull requests merged since the pass below and its own. No box in this file was checked or unchecked. The latest release is v0.6.0; everything below except the release follow-up is on main for v0.7.0 and in no release. It is tested with fixtures and stand-ins only, and nothing was run live.

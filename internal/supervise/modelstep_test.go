@@ -18,13 +18,43 @@ import (
 
 type steppingAdapter struct {
 	*retryingAdapter
-	models []string
-	setErr error
+	models  []string
+	setErr  error
+	queue   adapter.OwnRetry
+	readErr error
+	gone    bool
+	cancels int
+	order   []string
+	onStep  func(what string)
 }
 
-func (s *steppingAdapter) SetModel(_ context.Context, m string) error {
+func (s *steppingAdapter) OwnRetry(context.Context) (adapter.OwnRetry, error) {
+	s.did("read")
+	return s.queue, s.readErr
+}
+
+func (s *steppingAdapter) CancelOwnRetry(_ context.Context, read adapter.OwnRetry) (bool, error) {
+	s.cancels++
+	s.did("cancel")
+	return !s.gone && read == s.queue, nil
+}
+
+func (s *steppingAdapter) Send(ctx context.Context, text string, mode adapter.Mode) error {
+	s.order = append(s.order, "send")
+	return s.retryingAdapter.Send(ctx, text, mode)
+}
+
+func (s *steppingAdapter) SetModel(_ context.Context, m, _ string) error {
 	s.models = append(s.models, m)
+	s.did("model")
 	return s.setErr
+}
+
+func (s *steppingAdapter) did(what string) {
+	s.order = append(s.order, what)
+	if s.onStep != nil {
+		s.onStep(what)
+	}
 }
 
 func steppingWorld(t *testing.T, obs decide.Observation) (*world, *steppingAdapter) {
@@ -60,7 +90,7 @@ func TestModelStepDownAndBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := stepTick(t, w, s, t0)
-	if res.ModelStep != "stepped_down" || res.Action != "reprompt" || len(s.models) != 1 || s.models[0] != "claude-sonnet-example" || s.retries != 1 || len(s.sent) != 0 {
+	if res.ModelStep != "stepped_down" || res.Action != "reprompt" || len(s.models) != 1 || s.models[0] != "claude-sonnet-example" || s.retries != 0 || len(s.sent) != 1 || !strings.Contains(s.sent[0], "[keepgoing:model-step to=claude-sonnet-example from=claude-opus-example") {
 		t.Fatalf("%+v models %v retries %d sent %q", res, s.models, s.retries, s.sent)
 	}
 	rec, err := state.LoadModelStep(w.dir)
@@ -75,7 +105,7 @@ func TestModelStepDownAndBack(t *testing.T) {
 		t.Fatalf("stepped back mid-turn: %+v", res)
 	}
 	s.obs = decide.Observation{State: decide.Idle, TurnModel: "claude-sonnet-example"}
-	if res := stepTick(t, w, s, t0.Add(2*time.Hour)); res.Action != "wake" || len(s.sent) != 1 || !strings.Contains(s.sent[0], "[keepgoing:model-step to=claude-sonnet-example from=claude-opus-example") {
+	if res := stepTick(t, w, s, t0.Add(2*time.Hour)); res.Action != "wake" || len(s.sent) != 2 || strings.Contains(s.sent[1], "[keepgoing:model-step") {
 		t.Fatalf("%+v %q", res, s.sent)
 	}
 	if n, _ := state.LoadModelStepNote(w.dir); n != nil {
@@ -128,6 +158,147 @@ func TestModelStepOnlyForAModelWindowItCanLeave(t *testing.T) {
 	}
 }
 
+func TestModelStepContinuesWithAMessageAndNotARetryOfTheOldModelsTurn(t *testing.T) {
+	reset := t0.Add(30 * time.Hour)
+	for name, c := range map[string]struct {
+		queue   adapter.OwnRetry
+		readErr error
+		gone    bool
+		order   string
+	}{
+		"nothing queued":              {adapter.OwnRetry{}, nil, false, "model send"},
+		"BB queued its own retry":     {adapter.OwnRetry{Owner: decide.RetryOwn, ID: "qm_example1", Queued: 1}, nil, false, "read model cancel send"},
+		"it went away meanwhile":      {adapter.OwnRetry{Owner: decide.RetryOwn, ID: "qm_example1", Queued: 1}, nil, true, "read model cancel send"},
+		"only a person's message":     {adapter.OwnRetry{Owner: decide.RetryAbsent, Queued: 1}, nil, false, "read model send"},
+		"a person's message too":      {adapter.OwnRetry{Owner: decide.RetryOwn, ID: "qm_example1", Queued: 2}, nil, false, "read"},
+		"a message never delivered":   {adapter.OwnRetry{Owner: decide.RetryUndelivered, Queued: 1}, nil, false, "read"},
+		"a retry a person scheduled":  {adapter.OwnRetry{Owner: decide.RetryUnproven, Queued: 1}, nil, false, "read"},
+		"the queue could not be read": {adapter.OwnRetry{Owner: decide.RetryUnproven, Queued: 1}, errors.New("fictional"), false, "read"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			obs := modelLimit("seven_day_opus", reset)
+			obs.Queued = c.queue.Queued
+			w, s := steppingWorld(t, obs)
+			s.queue, s.readErr, s.gone = c.queue, c.readErr, c.gone
+			w.cfg.Loop.Limits.MaxSends = 5
+			if err := state.SaveModelStepSetting(w.dir, &state.ModelStepSetting{Models: []string{"claude-opus-example", "claude-sonnet-example"}, SetAt: t0}); err != nil {
+				t.Fatal(err)
+			}
+			res := stepTick(t, w, s, t0)
+			sends, err := state.LoadSends(w.dir)
+			waits := c.order == "read"
+			if got := strings.Join(s.order, " "); got != c.order || s.retries != 0 || err != nil || (sends == 0) != waits || waits != (res.ModelStep == "") || !waits && res.Recovery != string(decide.RecoverByPrompt) {
+				t.Fatalf("order %q retries %d sends %d %v %+v", got, s.retries, sends, err, res)
+			}
+			if rec, err := state.LoadModelStep(w.dir); err != nil || (rec == nil) != waits {
+				t.Fatalf("record %+v %v", rec, err)
+			}
+		})
+	}
+}
+
+func TestModelStepLeavesTheSessionToAPersonWhoStepsIn(t *testing.T) {
+	models := []string{"claude-opus-example", "claude-sonnet-example"}
+	controls := func(change func(*control.File)) func(*testing.T, *world) {
+		return func(t *testing.T, w *world) {
+			if _, err := control.Update(w.dir, change); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	claimed := func(t *testing.T, w *world) { setClaim(t, w.dir, t0, t0.Add(time.Hour)) }
+	paused := controls(func(f *control.File) { f.Paused = true })
+	for name, c := range map[string]struct {
+		at     string
+		step   func(*testing.T, *world)
+		setErr bool
+		order  string
+		kept   bool
+	}{
+		"claimed before the model changes":   {"read", claimed, false, "read", false},
+		"paused before the model changes":    {"read", paused, false, "read", false},
+		"claimed before the cancel":          {"model", claimed, false, "read model model", false},
+		"paused before the cancel":           {"model", paused, false, "read model model", false},
+		"claimed, and it cannot be set back": {"model", claimed, true, "read model model", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			obs := modelLimit("seven_day_opus", t0.Add(30*time.Hour))
+			obs.Queued = 1
+			w, s := steppingWorld(t, obs)
+			s.queue = adapter.OwnRetry{Owner: decide.RetryOwn, ID: "qm_example1", Queued: 1}
+			if err := state.SaveModelStepSetting(w.dir, &state.ModelStepSetting{Models: models, SetAt: t0}); err != nil {
+				t.Fatal(err)
+			}
+			done := false
+			s.onStep = func(what string) {
+				if what == c.at && !done {
+					done = true
+					c.step(t, w)
+				} else if what == "model" && c.setErr {
+					s.setErr = errors.New("fictional")
+				}
+			}
+			res := stepTick(t, w, s, t0)
+			sends, err := state.LoadSends(w.dir)
+			if got := strings.Join(s.order, " "); got != c.order || s.cancels != 0 || sends != 0 || err != nil {
+				t.Fatalf("order %q cancels %d sends %d %v %+v", got, s.cancels, sends, err, res)
+			}
+			if n := len(s.models); n == 2 && s.models[1] != models[0] {
+				t.Fatalf("set back to %v", s.models)
+			}
+			if rec, err := state.LoadModelStep(w.dir); err != nil || (rec != nil) != c.kept || (res.ModelStep != "") != c.kept {
+				t.Fatalf("record %+v %v %q", rec, err, res.ModelStep)
+			}
+		})
+	}
+}
+
+func TestModelStepAtALimitThatNamesNoModel(t *testing.T) {
+	reset := t0.Add(40 * time.Hour)
+	order := []string{"claude-example-large", "claude-sample-medium", "claude-specimen-small"}
+	for name, c := range map[string]struct {
+		key, limit, turn string
+		class            decide.ErrorClass
+		steps            []string
+		want             string
+	}{
+		"the reported key":                {"seven_day_overage_included", order[0], order[0], decide.ErrRateLimit, order, order[1]},
+		"a key nobody has seen":           {"example_monthly_requests", order[1], order[1], decide.ErrRateLimit, order, order[2]},
+		"no key at all":                   {"", order[0], order[0], decide.ErrRateLimit, order, order[1]},
+		"the word in the key is no model": {"seven_day_sample", order[0], order[0], decide.ErrRateLimit, order, order[1]},
+		"control: all models":             {"seven_day", order[0], order[0], decide.ErrRateLimit, order, ""},
+		"control: five hours":             {"five_hour", order[0], order[0], decide.ErrRateLimit, order, ""},
+		"control: Codex windows":          {"secondary", order[0], order[0], decide.ErrRateLimit, order, ""},
+		"control: last in order":          {"seven_day_overage_included", order[2], order[2], decide.ErrRateLimit, order, ""},
+		"control: not in order":           {"seven_day_overage_included", "claude-other-one", "claude-other-one", decide.ErrRateLimit, order, ""},
+		"control: no model reported":      {"seven_day_overage_included", "", "", decide.ErrRateLimit, order, ""},
+		"control: a later turn moved on":  {"seven_day_overage_included", order[0], order[1], decide.ErrRateLimit, order, ""},
+		"control: an unknown error":       {"seven_day_overage_included", order[0], order[0], decide.ErrUnknown, order, ""},
+		"control: a refusal":              {"seven_day_overage_included", order[0], order[0], decide.ErrRefused, order, ""},
+		"control: a restriction":          {"seven_day_overage_included", order[0], order[0], decide.ErrRestricted, order, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			obs := modelLimit(c.key, reset)
+			obs.LimitModel, obs.TurnModel, obs.ErrorClass = c.limit, c.turn, c.class
+			w, s := steppingWorld(t, obs)
+			if err := state.SaveModelStepSetting(w.dir, &state.ModelStepSetting{Models: c.steps, SetAt: t0}); err != nil {
+				t.Fatal(err)
+			}
+			res := stepTick(t, w, s, t0)
+			if c.want == "" {
+				if res.ModelStep != "" || len(s.models) != 0 {
+					t.Fatalf("%+v models %v", res, s.models)
+				}
+				return
+			}
+			rec, err := state.LoadModelStep(w.dir)
+			if res.ModelStep != "stepped_down" || len(s.models) != 1 || s.models[0] != c.want || err != nil || rec == nil || rec.From != c.turn || rec.Window == "" || !rec.ResetsAt.Equal(reset) {
+				t.Fatalf("%+v models %v record %+v %v", res, s.models, rec, err)
+			}
+		})
+	}
+}
+
 func TestModelStepBackStandsDownForAPersonsChoice(t *testing.T) {
 	reset := t0.Add(30 * time.Hour)
 	for name, c := range map[string]struct {
@@ -159,6 +330,7 @@ func TestFailedModelStepIsNotRetriedEachCheck(t *testing.T) {
 	reset := t0.Add(30 * time.Hour)
 	w, s := steppingWorld(t, modelLimit("seven_day_opus", reset))
 	s.setErr = errors.New("model not available")
+	w.cfg.Loop.Limits.MaxSends = 5
 	if err := state.SaveModelStepSetting(w.dir, &state.ModelStepSetting{Models: []string{"claude-opus-example", "claude-sonnet-example"}, SetAt: t0}); err != nil {
 		t.Fatal(err)
 	}

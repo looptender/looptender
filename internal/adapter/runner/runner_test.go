@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -350,5 +351,22 @@ fi`)
 	obs, err := c.Observe(context.Background())
 	if err != nil || obs.ErrorClass != decide.ErrRateLimit || obs.ResetsAt.IsZero() {
 		t.Fatalf("limit check used wrong account: %+v %v", obs, err)
+	}
+}
+
+func TestReadCodexModelsListsWhatCodexOffers(t *testing.T) {
+	server := `read -r a
+printf '%s\n' '{"id":1,"result":{}}'
+read -r b
+read -r c
+case "$c" in *model/list*) ;; *) exit 3 ;; esac
+printf '%s\n' '{"id":2,"result":{"data":[{"model":"gpt-6.3-astra","displayName":"GPT-6.3-Astra","hidden":false,"supportedReasoningEfforts":[{"reasoningEffort":"low","description":""},{"reasoningEffort":"medium","description":""}]},{"model":"gpt-example-hidden","displayName":"Hidden","hidden":true,"supportedReasoningEfforts":[]}],"nextCursor":null}}'
+read -r d`
+	got, err := readCodexModels(context.Background(), fakeCLI(t, server), nil)
+	if err != nil || len(got) != 1 || got[0].Model != "gpt-6.3-astra" || !slices.Equal(got[0].Efforts, []string{"low", "medium"}) {
+		t.Fatalf("models = %+v, %v", got, err)
+	}
+	if _, err := readCodexModels(context.Background(), fakeCLI(t, "exit 1"), nil); err == nil {
+		t.Fatal("a program that answers nothing gave models")
 	}
 }

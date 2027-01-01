@@ -81,6 +81,9 @@ func transferReconcileCommand(e env, args []string, run, listRun doctorRun) int 
 		e.errf("predecessor configuration unavailable; inspect privately")
 		return exitUsage
 	}
+	if refuseChangedConfig(e, source, "transfer reconcile") || refuseChangedConfig(e, cfg, "transfer reconcile") {
+		return exitFailed
+	}
 	from, err := reconcileIdentity(*sourcePath, source)
 	if err != nil {
 		e.errf("predecessor must have private configuration/state and a valid BB primary")

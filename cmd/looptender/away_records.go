@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -116,6 +117,44 @@ func awayTelegramChannel() (awayChannel, bool) {
 	}}, true
 }
 
+func awayUnusedReports(loops []awayLoopRef, r away.Record) []string {
+	var names []string
+	for _, l := range loops {
+		if l.cfg == nil || l.cfg.Loop.Report == nil || awayChannelNames[l.cfg.Loop.Report.Format] == "" || !r.InScope(l.key, l.entry.Loop) {
+			continue
+		}
+		if _, changed := configChanged(l.cfg); changed {
+			names = append(names, l.entry.Loop)
+		}
+	}
+	return names
+}
+
+func awayUnusedLine(name string) string {
+	return "the report channel of loop " + name + " was not used: its configuration changed or its record cannot be read"
+}
+
+const awayUnusedShown = 5
+
+func awayUnusedNote(names []string) string {
+	switch n := len(names); {
+	case n == 0:
+		return ""
+	case n == 1:
+		return "The report channel of loop " + names[0] + " was not used: its configuration changed or its record cannot be read."
+	case n > awayUnusedShown:
+		names = append(slices.Clone(names[:awayUnusedShown]), fmt.Sprintf("%d more", n-awayUnusedShown))
+	}
+	return "The report channels of loops " + panelJoin(names) + " were not used: their configuration changed or their record cannot be read."
+}
+
+func awayUnusedCount(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("The report channel of %d %s was not used: the configuration changed or its record cannot be read. `looptender away status` at the device names %s.", n, plural(n, "loop", "loops"), plural(n, "it", "them"))
+}
+
 func awayChannels(loops []awayLoopRef, r away.Record) []awayChannel {
 	seen := map[string]bool{}
 	var out []awayChannel
@@ -125,6 +164,9 @@ func awayChannels(loops []awayLoopRef, r away.Record) []awayChannel {
 	}
 	for _, l := range loops {
 		if l.cfg == nil || l.cfg.Loop.Report == nil || !r.InScope(l.key, l.entry.Loop) {
+			continue
+		}
+		if _, changed := configChanged(l.cfg); changed {
 			continue
 		}
 		format := l.cfg.Loop.Report.Format

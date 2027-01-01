@@ -13,6 +13,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/displayname"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -27,21 +28,32 @@ type ThreadCreator interface {
 
 func bbThreads(cli string) ThreadCreator { return bb.New(config.BB{CLI: cli}) }
 
-func continuationTitle(ctx context.Context, maker any, source, fallback string) string {
-	if namer, ok := maker.(interface {
-		ContinuationTitle(context.Context, string, string) string
+func sourceTitle(ctx context.Context, maker any, source string) string {
+	if reader, ok := maker.(interface {
+		SourceTitle(context.Context, string) string
 	}); ok && source != "" {
-		return namer.ContinuationTitle(ctx, source, fallback)
+		return reader.SourceTitle(ctx, source)
 	}
-	return fallback
+	return ""
 }
 
-func newThreadTitle(loop string) (string, error) {
+func continuedTitle(name, provider string) (string, error) {
 	b := make([]byte, 4)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("keepgoing: %s (continued, %s)", loop, hex.EncodeToString(b)), nil
+	return displayname.ContinuedTitle(name, provider, hex.EncodeToString(b)), nil
+}
+
+func (t *tick) handoffName(ctx context.Context, maker any, continues string) string {
+	label, source := t.shownName(continues)
+	if source != "slug" && !state.AutoDisplayNameSource(source) {
+		return label
+	}
+	if title := sourceTitle(ctx, maker, continues); title != "" {
+		return title
+	}
+	return label
 }
 
 const (
@@ -134,11 +146,10 @@ func (t *tick) createThread(from string, fromAgent config.Agent, c config.Candid
 			place.Environment = seen.Environment
 		}
 	}
-	title, err := newThreadTitle(t.loop.Name)
+	title, err := continuedTitle(t.handoffName(metadataCtx, creator, continues), c.Provider)
 	if err != nil {
 		return "", errors.New("could not generate a title")
 	}
-	title = continuationTitle(metadataCtx, creator, continues, title)
 	metadataCancel()
 	previous := t.st.LastNewThreadAt
 	intent := &state.NewThreadIntent{Candidate: c.ID, Title: title, Project: place.Project, Environment: place.Environment,
@@ -226,8 +237,9 @@ func (t *tick) moveToCreated(in *state.NewThreadIntent, thread string, note *Han
 	t.res.Target = in.Candidate
 	t.followOwner(in.Continues, thread, "new_thread")
 	t.planChildMove(in.Candidate, in.Continues, thread)
-	t.report("handoff", fmt.Sprintf("%s: handed off from %s to %s, a new BB thread keepgoing created for this handoff, after a %s error", t.loop.Name, in.From, in.Candidate, in.Reason),
-		map[string]any{"from": in.From, "to": in.Candidate, "reason": in.Reason, "tried": note.Tried, "newThread": true})
+	details := map[string]any{"from": in.From, "to": in.Candidate, "reason": in.Reason, "tried": note.Tried, "newThread": true}
+	left := t.workingLanesLeft(details)
+	t.report("handoff", fmt.Sprintf("%s: handed off from %s to %s, a new BB thread keepgoing created for this handoff, after a %s error%s", t.loop.Name, in.From, in.Candidate, in.Reason, left), details)
 }
 
 func unsettledReason(in *state.NewThreadIntent) string {
@@ -284,6 +296,12 @@ func (t *tick) reconcileNewThread() (moved, held bool) {
 }
 
 func (t *tick) newThreadGate(c config.Candidate, reason string) string {
+	v := t.newThreadBlock(c, reason)
+	t.newThreadCapped = t.newThreadCapped || v == string(decide.NewThreadCapped) && reason != personMoveReason
+	return v
+}
+
+func (t *tick) newThreadBlock(c config.Candidate, reason string) string {
 	if !isNewThread(c) {
 		return ""
 	}
@@ -295,11 +313,7 @@ func (t *tick) newThreadGate(c config.Candidate, reason string) string {
 		persons, err := control.LoadPersonThreads(t.loop.StateDir)
 		return gateText(decide.PersonNewThreadGate(since, config.MinNewThreadInterval, any, persons.Created, t.loop.Limits.PersonThreads(), err == nil))
 	}
-	v := decide.NewThreadGate(t.st.NewThreadsCreated, t.loop.Limits.MaxNewThreads, since, config.MinNewThreadInterval, any)
-	if v == decide.NewThreadCapped {
-		t.newThreadCapped = true
-	}
-	return gateText(v)
+	return gateText(decide.NewThreadGate(t.st.NewThreadsCreated, t.loop.Limits.MaxNewThreads, since, config.MinNewThreadInterval, any))
 }
 
 func gateText(v decide.NewThreadVerdict) string {

@@ -38,11 +38,12 @@ type original struct {
 var device = map[string]original{}
 
 type Guard struct {
-	root    string
-	home    string
-	runs    string
-	shared  string
-	folders []string
+	root     string
+	home     string
+	runs     string
+	shared   string
+	folders  []string
+	gitReads string
 }
 
 func Main(m *testing.M) {
@@ -79,10 +80,38 @@ func Isolate() *Guard {
 		replace("PATH", g.programs()+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
 	replace(markerEnv, root)
+	g.allowGitReads()
 	if err := os.Chmod(g.home, 0o500); err != nil {
 		panic(err)
 	}
 	return g
+}
+
+func (g *Guard) allowGitReads() {
+	state := g.home
+	switch runtime.GOOS {
+	case "darwin":
+		state = filepath.Join(g.home, "Library", "Application Support")
+	case "windows":
+	default:
+		state = filepath.Join(g.home, ".local", "state")
+	}
+	g.gitReads = filepath.Join(state, "looptender", "git-reads")
+	if err := os.MkdirAll(g.gitReads, 0o700); err != nil {
+		panic(err)
+	}
+	for dir := filepath.Dir(g.gitReads); dir != g.home; dir = filepath.Dir(dir) {
+		if err := os.Chmod(dir, 0o500); err != nil {
+			panic(err)
+		}
+	}
+}
+
+func (g *Guard) openFolders() {
+	for dir := filepath.Dir(g.gitReads); dir != g.home; dir = filepath.Dir(dir) {
+		_ = os.Chmod(dir, 0o700)
+	}
+	_ = os.Chmod(g.home, 0o700)
 }
 
 func (g *Guard) Folder(prefix string) string {
@@ -109,7 +138,7 @@ func (g *Guard) Finish(code int) int {
 		fmt.Fprintf(os.Stderr, "FAIL: a test ran an agent CLI found on PATH instead of a stand-in:\n%s", ran)
 		code = failed(code)
 	}
-	_ = os.Chmod(g.home, 0o700)
+	g.openFolders()
 	_ = os.RemoveAll(g.root)
 	return code
 }
@@ -194,6 +223,9 @@ func (g *Guard) written() []string {
 			return nil
 		}
 		if path == tools && d.IsDir() {
+			return filepath.SkipDir
+		}
+		if path == g.gitReads {
 			return filepath.SkipDir
 		}
 		rel, _ := filepath.Rel(g.home, path)

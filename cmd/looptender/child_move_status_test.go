@@ -19,7 +19,7 @@ func TestStatusShowsTheChildMove(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	m := &state.ChildMove{From: "thr_example_left", To: "thr_example_new", Candidate: "c", At: now, Listed: true, Remaining: []string{"thr_example_child"}, Moved: 14, Failed: 1, Skipped: 1}
+	m := &state.ChildMove{From: "thr_example_left", To: "thr_example_new", Candidate: "c", At: now, Listed: true, Remaining: []string{"thr_example_child"}, Moved: 14, Failed: 1, Skipped: 1, WorkingLeft: 1}
 	if err := state.Save(f.state, state.File{ChildMove: m}); err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestStatusShowsTheChildMove(t *testing.T) {
 		t.Fatal(out.String())
 	}
 	text := out.String()
-	for _, want := range []string{"child threads: 14 of the left conversation's direct children moved", "1 still to move", "1 could not be moved after 3 attempts", "1 left where they were", "none was messaged, retried or stopped"} {
+	for _, want := range []string{"child threads: 14 of the left conversation's direct children moved", "1 still to move", "1 could not be moved after 3 attempts", "1 left where they were", "1 of those left were still working", "none was messaged, retried or stopped"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("status lacks %q:\n%s", want, text)
 		}

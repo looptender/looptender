@@ -77,59 +77,62 @@ type File struct {
 	TurnUsage            *TurnUsageRecord `json:"turnUsage,omitempty"`
 	LaneStop             *LaneStop        `json:"laneStop,omitempty"`
 
-	ActiveTarget             string                   `json:"activeTarget,omitempty"`
-	ReapplyRoute             bool                     `json:"reapplyRoute,omitempty"`
-	TargetSetBy              string                   `json:"targetSetBy,omitempty"`
-	Timing                   *TimingRecord            `json:"timing,omitempty"`
-	LastHandoffAt            time.Time                `json:"lastHandoffAt,omitempty"`
-	Handoffs                 int                      `json:"handoffs,omitempty"`
-	Degraded                 bool                     `json:"degraded,omitempty"`
-	RoutesUnreadable         bool                     `json:"routesUnreadable,omitempty"`
-	DaemonConfigUnavailable  *DaemonConfigUnavailable `json:"daemonConfigUnavailable,omitempty"`
-	RoutesDigest             string                   `json:"routesDigest,omitempty"`
-	ClaimUnavailable         bool                     `json:"claimUnavailable,omitempty"`
-	ClaimReport              *OnceReport              `json:"claimReport,omitempty"`
-	StuckClaimReport         *OnceReport              `json:"stuckClaimReport,omitempty"`
-	PrimaryResetsAt          time.Time                `json:"primaryResetsAt,omitempty"`
-	LastSwitchBackTry        time.Time                `json:"lastSwitchBackTry,omitempty"`
-	HandoffBriefs            map[string]BriefRecord   `json:"handoffBriefs,omitempty"`
-	SwitchBackRejected       int                      `json:"switchBackRejected,omitempty"`
-	Returns                  map[string]ReturnRecord  `json:"returns,omitempty"`
-	ReturnProbes             []time.Time              `json:"returnProbes,omitempty"`
-	DeclineHeldTarget        string                   `json:"declineHeldTarget,omitempty"`
-	DeclineHeldAt            time.Time                `json:"declineHeldAt,omitempty"`
-	Refusals                 RefusalGauge             `json:"refusals,omitzero"`
-	ChildErrorsAnnounced     []decide.CoveredChild    `json:"childErrorsNoticed,omitempty"`
-	ChildErrorsAnnouncedV1   []string                 `json:"childErrorsAnnounced,omitempty"`
-	ChildHashesKeyed         bool                     `json:"childHashesKeyed,omitempty"`
-	ChildErrorNoticeFor      string                   `json:"childErrorNoticeFor,omitempty"`
-	ChildErrorNoticeAttempts int                      `json:"childErrorNoticeAttempts,omitempty"`
-	AwaitingReported         bool                     `json:"awaitingReported,omitempty"`
-	LimitWaitReport          *LimitWaitReport         `json:"limitWaitReport,omitempty"`
-	LimitResetsAt            time.Time                `json:"limitResetsAt,omitempty"`
-	LastTurnRetry            *TurnRetry               `json:"lastTurnRetry,omitempty"`
-	Lanes                    *LaneRecovery            `json:"lanes,omitempty"`
-	SendsRecorded            int64                    `json:"sendsRecorded,omitempty"`
-	SendRecordUnreadable     bool                     `json:"sendRecordUnreadable,omitempty"`
-	SkipHandoffOnce          bool                     `json:"skipHandoffOnce,omitempty"`
-	ResumedBriefs            []Brief                  `json:"resumedBriefs,omitempty"`
-	UnconfirmedReprompts     int                      `json:"unconfirmedReprompts,omitempty"`
-	ResumeEpisodes           int                      `json:"resumeEpisodes,omitempty"`
-	LastResumeEpisodeAt      time.Time                `json:"lastResumeEpisodeAt,omitempty"`
-	HungTurn                 *HungTurn                `json:"hungTurn,omitempty"`
-	TurnRetryNoOps           int                      `json:"turnRetryNoOps,omitempty"`
-	NewThreads               map[string]CreatedThread `json:"newThreads,omitempty"`
-	NewThreadsCreated        int                      `json:"newThreadsCreated,omitempty"`
-	LastNewThreadAt          time.Time                `json:"lastNewThreadAt,omitempty"`
-	NewThreadIntent          *NewThreadIntent         `json:"newThreadIntent,omitempty"`
-	PendingOwnerMove         *OwnerMove               `json:"pendingOwnerMove,omitempty"`
-	ChildMove                *ChildMove               `json:"childMove,omitempty"`
-	ChildSuccessors          *ChildSuccessors         `json:"childSuccessors,omitempty"`
-	ChildSuccessorsCreated   int                      `json:"childSuccessorsCreated,omitempty"`
-	ChildErrorReport         *ChildErrorReport        `json:"childErrorReport,omitempty"`
-	IdleSpacing              *IdleSpacing             `json:"idleSpacing,omitempty"`
-	IdleSpacedDays           []IdleSpacedDay          `json:"idleSpacedDays,omitempty"`
-	ContextSent              *ContextSent             `json:"contextSent,omitempty"`
+	ActiveTarget             string                       `json:"activeTarget,omitempty"`
+	ReapplyRoute             bool                         `json:"reapplyRoute,omitempty"`
+	TargetSetBy              string                       `json:"targetSetBy,omitempty"`
+	Timing                   *TimingRecord                `json:"timing,omitempty"`
+	LastHandoffAt            time.Time                    `json:"lastHandoffAt,omitempty"`
+	Handoffs                 int                          `json:"handoffs,omitempty"`
+	Degraded                 bool                         `json:"degraded,omitempty"`
+	RoutesUnreadable         bool                         `json:"routesUnreadable,omitempty"`
+	DaemonConfigUnavailable  *DaemonConfigUnavailable     `json:"daemonConfigUnavailable,omitempty"`
+	RoutesDigest             string                       `json:"routesDigest,omitempty"`
+	ClaimUnavailable         bool                         `json:"claimUnavailable,omitempty"`
+	ClaimReport              *OnceReport                  `json:"claimReport,omitempty"`
+	StuckClaimReport         *OnceReport                  `json:"stuckClaimReport,omitempty"`
+	PrimaryResetsAt          time.Time                    `json:"primaryResetsAt,omitempty"`
+	LastSwitchBackTry        time.Time                    `json:"lastSwitchBackTry,omitempty"`
+	HandoffBriefs            map[string]BriefRecord       `json:"handoffBriefs,omitempty"`
+	RetryRelease             *RetryRelease                `json:"retryRelease,omitempty"`
+	SwitchBackRejected       int                          `json:"switchBackRejected,omitempty"`
+	Returns                  map[string]ReturnRecord      `json:"returns,omitempty"`
+	LimitLeaves              map[string]decide.LimitLeave `json:"limitLeaves,omitempty"`
+	StepWait                 *decide.StepWait             `json:"stepWait,omitempty"`
+	ReturnProbes             []time.Time                  `json:"returnProbes,omitempty"`
+	DeclineHeldTarget        string                       `json:"declineHeldTarget,omitempty"`
+	DeclineHeldAt            time.Time                    `json:"declineHeldAt,omitempty"`
+	Refusals                 RefusalGauge                 `json:"refusals,omitzero"`
+	ChildErrorsAnnounced     []decide.CoveredChild        `json:"childErrorsNoticed,omitempty"`
+	ChildErrorsAnnouncedV1   []string                     `json:"childErrorsAnnounced,omitempty"`
+	ChildHashesKeyed         bool                         `json:"childHashesKeyed,omitempty"`
+	ChildErrorNoticeFor      string                       `json:"childErrorNoticeFor,omitempty"`
+	ChildErrorNoticeAttempts int                          `json:"childErrorNoticeAttempts,omitempty"`
+	AwaitingReported         bool                         `json:"awaitingReported,omitempty"`
+	LimitWaitReport          *LimitWaitReport             `json:"limitWaitReport,omitempty"`
+	LimitResetsAt            time.Time                    `json:"limitResetsAt,omitempty"`
+	LastTurnRetry            *TurnRetry                   `json:"lastTurnRetry,omitempty"`
+	Lanes                    *LaneRecovery                `json:"lanes,omitempty"`
+	SendsRecorded            int64                        `json:"sendsRecorded,omitempty"`
+	SendRecordUnreadable     bool                         `json:"sendRecordUnreadable,omitempty"`
+	SkipHandoffOnce          bool                         `json:"skipHandoffOnce,omitempty"`
+	ResumedBriefs            []Brief                      `json:"resumedBriefs,omitempty"`
+	UnconfirmedReprompts     int                          `json:"unconfirmedReprompts,omitempty"`
+	ResumeEpisodes           int                          `json:"resumeEpisodes,omitempty"`
+	LastResumeEpisodeAt      time.Time                    `json:"lastResumeEpisodeAt,omitempty"`
+	HungTurn                 *HungTurn                    `json:"hungTurn,omitempty"`
+	TurnRetryNoOps           int                          `json:"turnRetryNoOps,omitempty"`
+	NewThreads               map[string]CreatedThread     `json:"newThreads,omitempty"`
+	NewThreadsCreated        int                          `json:"newThreadsCreated,omitempty"`
+	LastNewThreadAt          time.Time                    `json:"lastNewThreadAt,omitempty"`
+	NewThreadIntent          *NewThreadIntent             `json:"newThreadIntent,omitempty"`
+	PendingOwnerMove         *OwnerMove                   `json:"pendingOwnerMove,omitempty"`
+	ChildMove                *ChildMove                   `json:"childMove,omitempty"`
+	ChildSuccessors          *ChildSuccessors             `json:"childSuccessors,omitempty"`
+	ChildSuccessorsCreated   int                          `json:"childSuccessorsCreated,omitempty"`
+	ChildErrorReport         *ChildErrorReport            `json:"childErrorReport,omitempty"`
+	IdleSpacing              *IdleSpacing                 `json:"idleSpacing,omitempty"`
+	IdleSpacedDays           []IdleSpacedDay              `json:"idleSpacedDays,omitempty"`
+	ContextSent              *ContextSent                 `json:"contextSent,omitempty"`
 }
 
 type ContextSent struct {
@@ -246,6 +249,7 @@ type LimitWaitReport struct {
 	Target        string    `json:"target"`
 	ResetsAt      time.Time `json:"resetsAt"`
 	DetectedAt    time.Time `json:"detectedAt"`
+	Since         time.Time `json:"since,omitzero"`
 	Outcome       string    `json:"outcome"`
 	Reason        string    `json:"reason,omitempty"`
 	ReportSection string    `json:"reportSection,omitempty"`
@@ -269,20 +273,21 @@ type OwnerMove struct {
 }
 
 type ChildMove struct {
-	From      string         `json:"from"`
-	To        string         `json:"to"`
-	Transfer  string         `json:"transfer,omitempty"`
-	Left      bool           `json:"left,omitempty"`
-	Candidate string         `json:"candidate"`
-	At        time.Time      `json:"at"`
-	Listed    bool           `json:"listed,omitempty"`
-	Remaining []string       `json:"remaining,omitempty"`
-	Attempts  map[string]int `json:"attempts,omitempty"`
-	MovedIDs  []string       `json:"movedIds,omitempty"`
-	Moved     int            `json:"moved,omitempty"`
-	Failed    int            `json:"failed,omitempty"`
-	Skipped   int            `json:"skipped,omitempty"`
-	Done      bool           `json:"done,omitempty"`
+	From        string         `json:"from"`
+	To          string         `json:"to"`
+	Transfer    string         `json:"transfer,omitempty"`
+	Left        bool           `json:"left,omitempty"`
+	Candidate   string         `json:"candidate"`
+	At          time.Time      `json:"at"`
+	Listed      bool           `json:"listed,omitempty"`
+	Remaining   []string       `json:"remaining,omitempty"`
+	Attempts    map[string]int `json:"attempts,omitempty"`
+	MovedIDs    []string       `json:"movedIds,omitempty"`
+	Moved       int            `json:"moved,omitempty"`
+	Failed      int            `json:"failed,omitempty"`
+	Skipped     int            `json:"skipped,omitempty"`
+	WorkingLeft int            `json:"workingLeft,omitempty"`
+	Done        bool           `json:"done,omitempty"`
 }
 
 type ChildSuccessors struct {
@@ -295,6 +300,7 @@ type ChildSuccessors struct {
 	SkippedLife     int                       `json:"skippedLife,omitempty"`
 	Done            bool                      `json:"done,omitempty"`
 	InspectFailures map[string]int            `json:"inspectFailures,omitempty"`
+	RetryReleased   map[string]bool           `json:"retryReleased,omitempty"`
 }
 
 const MaxSuccessorInspectFailures = 3
@@ -380,6 +386,12 @@ type OnceReport struct {
 }
 
 const MaxOnceAttempts = 3
+
+type RetryRelease struct {
+	Retry  string    `json:"retry"`
+	Failed int       `json:"failed"`
+	LastAt time.Time `json:"lastAt"`
+}
 
 type BriefRecord struct {
 	Failed int       `json:"failed"`
@@ -559,6 +571,16 @@ func (f *File) NoteLeftRoute(id string, at, resetsAt time.Time) {
 	f.Returns[id] = ReturnRecord{LeftAt: at, ResetsAt: resetsAt}
 }
 
+func (f *File) NoteLimitLeave(id, route string, at, resetsAt time.Time) {
+	kept := map[string]decide.LimitLeave{id: f.LimitLeaves[id].Again(at, resetsAt, route)}
+	for other, l := range f.LimitLeaves {
+		if other != id && at.Sub(l.At) < decide.LimitLeaveMemory {
+			kept[other] = l
+		}
+	}
+	f.LimitLeaves = kept
+}
+
 func (f *File) NoteReturnProbe(id string, at time.Time, ok bool) {
 	f.ReturnProbes = append(f.returnProbesSince(at.Add(-24*time.Hour)), at)
 	if f.Returns == nil {
@@ -615,6 +637,7 @@ func (f *File) ClearBriefs() {
 
 func (f *File) RetryRepaired() {
 	f.ChildErrorNoticeAttempts = 0
+	f.LimitLeaves, f.StepWait = nil, nil
 	f.ClearBriefs()
 	for id, r := range f.Returns {
 		r.Rejected, r.Declined = 0, false
@@ -814,6 +837,9 @@ type LaneStop struct {
 	NotCheckedAtLeast  bool              `json:"notCheckedAtLeast,omitempty"`
 	RetriesCancelled   int               `json:"retriesCancelled,omitempty"`
 	QueuedNotCancelled int               `json:"queuedNotCancelled,omitempty"`
+	UndeliveredKept    int               `json:"undeliveredKept,omitempty"`
+	SupersededKept     int               `json:"supersededKept,omitempty"`
+	OtherQueuedKept    int               `json:"otherQueuedKept,omitempty"`
 	ListingsUnread     int               `json:"listingsUnread,omitempty"`
 	NotStarted         int               `json:"notStarted,omitempty"`
 	QueuedKept         int               `json:"queuedKept,omitempty"`

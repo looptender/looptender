@@ -53,8 +53,14 @@ func systemdDefinition(p servicePlan) []byte {
 	return []byte("[Unit]\nDescription=keepgoing loop supervisor\n\n[Service]\nType=exec\nExecStart=" + strings.Join(args, " ") + "\nWorkingDirectory=" + strings.ReplaceAll(filepath.Dir(p.Config)+"/", "%", "%%") + "\nEnvironment=" + systemdQuote("PATH="+p.SearchPath) + " \"BB_THREAD_ID=\"\nRestart=on-failure\nRestartSec=30s\nTimeoutStopSec=10s\nKillMode=process\nStandardOutput=null\nStandardError=null\n\n[Install]\nWantedBy=default.target\n")
 }
 
+const systemctlLimit = 10 * time.Second
+
 func systemctlQuery(ctx context.Context, args ...string) ([]byte, int, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	return systemctlWithin(ctx, systemctlLimit, args...)
+}
+
+func systemctlWithin(ctx context.Context, limit time.Duration, args ...string) ([]byte, int, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	out, err := doctorExec(ctx, "/usr/bin/systemctl", append([]string{"--user", "--no-pager", "--no-ask-password"}, args...), nil, "")
 	if ctx.Err() != nil {

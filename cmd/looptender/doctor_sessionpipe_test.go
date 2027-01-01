@@ -195,21 +195,58 @@ func TestDoctorCommandOnAnObservedTarget(t *testing.T) {
 }
 
 func TestDoctorSessionpipeAskStatus(t *testing.T) {
+	const (
+		on      = "  ask: on\n"
+		off     = "  ask: off (`sessionpipe ask on` turns it on)\n"
+		running = "  daemon: running (pid 1, 0.22.1)\n"
+		stopped = "  daemon: not running (`sessionpipe ask on` installs it as a service)\n"
+		blocked = "  daemon: not reachable from here (permission denied on its socket). this command was stopped on its way to this computer's background service\n"
+		rest    = "  agents: claude-code\n  folders: /x\n"
+	)
 	for name, tc := range map[string]struct {
 		out    string
 		err    error
 		status string
+		words  string
 	}{
-		"on and running": {"  ask: on\n  daemon: running (pid 1, 0.18.2)\n  agents: claude-code\n  folders: /x\n", nil, "ok"},
-		"off":            {"  ask: off (`sessionpipe ask on` turns it on)\n  daemon: running (pid 1, 0.18.2)\n", nil, "error"},
-		"no daemon":      {"  ask: on\n  daemon: not running (`sessionpipe ask on` installs it as a service)\n", nil, "error"},
-		"odd page":       {"something else\n", nil, "unavailable"},
-		"failed":         {"", errors.New("exit status 1"), "unavailable"},
+		"on and running":                     {on + running + rest, nil, "ok", "Wakes are on"},
+		"off":                                {off + running, nil, "error", "asking is off"},
+		"off and no daemon":                  {off + stopped + rest, nil, "error", "asking is off"},
+		"no daemon":                          {on + stopped, nil, "error", "is not running"},
+		"blocked by a sandbox":               {on + blocked + rest, nil, "unavailable", "permission denied on its socket"},
+		"failed":                             {"", errors.New("exit status 1"), "unavailable", "failed, timed out"},
+		"capitals and no indent":             {"Ask: ON\nDaemon: Running (pid 1, 0.23.0)\n", nil, "ok", "Wakes are on"},
+		"spaces round the colon":             {"ask :  on\ndaemon :  running\n", nil, "ok", "Wakes are on"},
+		"a tick before each line":            {"  ✓ ask: on\n  ✓ daemon: running (pid 1, 0.23.0)\n", nil, "ok", "Wakes are on"},
+		"colour codes":                       {"\x1b[32m  ask: on\x1b[0m\n\x1b[32m  daemon: running\x1b[0m (pid 1)\n", nil, "ok", "Wakes are on"},
+		"carriage returns":                   {"  ask: on\r\n  daemon: running (pid 1, 0.23.0)\r\n", nil, "ok", "Wakes are on"},
+		"a note after on":                    {"  ask: on (since today)\n" + running, nil, "ok", "Wakes are on"},
+		"lines in another order":             {rest + running + on, nil, "ok", "Wakes are on"},
+		"off with a full stop":               {"ask: off.\n" + running, nil, "error", "asking is off"},
+		"not running, reworded after":        {on + "  daemon: not running; start it with sessionpipe control run\n", nil, "error", "is not running"},
+		"odd page":                           {"something else\n", nil, "unavailable", "unrecognized page"},
+		"empty page":                         {"", nil, "unavailable", "unrecognized page"},
+		"on with no daemon line":             {on + rest, nil, "unavailable", "unrecognized page"},
+		"running with no ask line":           {running + rest, nil, "unavailable", "unrecognized page"},
+		"on and off both":                    {on + off + running, nil, "unavailable", "unrecognized page"},
+		"running and not running both":       {on + running + stopped, nil, "unavailable", "unrecognized page"},
+		"an unknown ask word":                {"  ask: paused\n" + running, nil, "unavailable", "unrecognized page"},
+		"an unknown ask word after a known":  {on + "  ask: paused\n" + running, nil, "unavailable", "unrecognized page"},
+		"on hold":                            {"  ask: on hold\n" + running, nil, "unavailable", "unrecognized page"},
+		"an unknown daemon word":             {on + "  daemon: starting\n", nil, "unavailable", "unrecognized page"},
+		"running late":                       {on + "  daemon: running late\n", nil, "unavailable", "unrecognized page"},
+		"not quite running":                  {on + "  daemon: not quite running\n", nil, "unavailable", "unrecognized page"},
+		"another key that ends in ask":       {"  task: on\n" + running, nil, "unavailable", "unrecognized page"},
+		"the words in a folder line":         {"  folders: /x/ask: on\n" + running, nil, "unavailable", "unrecognized page"},
+		"prose that mentions both":           {"asking is on and the daemon is running\n", nil, "unavailable", "unrecognized page"},
+		"json instead of the page":           {`{"ask":"on","daemon":"running"}` + "\n", nil, "unavailable", "unrecognized page"},
+		"off with an unknown daemon word":    {off + "  daemon: starting\n", nil, "unavailable", "unrecognized page"},
+		"no daemon with an unknown ask word": {"  ask: paused\n" + stopped, nil, "unavailable", "unrecognized page"},
 	} {
 		var r doctorReport
 		doctorSessionpipeAsk(&r, "agent.primary.send", []byte(tc.out), tc.err)
-		if len(r.Checks) != 1 || r.Checks[0].Status != tc.status || strings.Contains(r.Checks[0].Message+r.Checks[0].Fix, "/x") {
-			t.Errorf("%s: %+v, want %s", name, r.Checks, tc.status)
+		if len(r.Checks) != 1 || r.Checks[0].Status != tc.status || !strings.Contains(r.Checks[0].Message, tc.words) || strings.Contains(r.Checks[0].Message+r.Checks[0].Fix, "/x") {
+			t.Errorf("%s: %+v, want %s with %q", name, r.Checks, tc.status, tc.words)
 		}
 	}
 }
@@ -401,6 +438,51 @@ func TestSessionpipeWakeHoldRuntimeDisplayParity(t *testing.T) {
 			askAfter, _ := os.ReadFile(askPath)
 			if !bytes.Equal(before, after) || !bytes.Equal(askBefore, askAfter) {
 				t.Fatal("projection mutated records")
+			}
+		})
+	}
+}
+
+func TestDoctorSessionpipeSessionCheck(t *testing.T) {
+	const id = "8c132906-8c3f-4814-870a-afc3d05e1d2e"
+	now := time.Now().UTC()
+	event := func(typ string, seq int, data string) string {
+		return `{"protocol":1,"id":"01JD0000000000000000000000","type":"` + typ + `","time":"` + now.Format("2006-01-02T15:04:05.000Z") +
+			`","tier":0,"harness":{"name":"claude-code","version":"2.1.0"},"session":{"id":"` + id + `","seq":` + spItoa(seq) +
+			`,"machine":"example-machine"},"privacy":{"rulesets":[],"pii":false},"data":` + data + "}\n"
+	}
+	started, ended := event("session.started", 1, `{"source":"startup"}`), event("session.ended", 2, `{"reason":"other"}`)
+	again, working := event("session.started", 3, `{"source":"resume"}`), event("turn.started", 4, `{"turn_id":"turn-1","submitted_by":"user"}`)
+	for _, c := range []struct {
+		name          string
+		events        string
+		held          bool
+		status, words string
+	}{
+		{"no event yet", "", false, "unavailable", "state is unknown now"},
+		{"started", started, false, "ok", "reads between turns now"},
+		{"working", started + working, false, "ok", "reads working now"},
+		{"ended, not yet held", started + ended, false, "warning", "The next check holds the loop"},
+		{"ended and held", started + ended, true, "warning", "has not started again, and the loop is held"},
+		{"started again while held", started + ended + again, true, "warning", "reads between turns now, but the loop is held for a person"},
+		{"started again after a resume", started + ended + again, false, "ok", "reads between turns now"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, "events.jsonl")
+			if err := os.WriteFile(file, []byte(c.events), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var r doctorReport
+			doctorSessionpipeSession(t.Context(), &r, "agent.primary.session", filepath.Join(dir, "state"), config.Sessionpipe{Session: "claude-code:" + id, EventsFile: file}, c.held)
+			if len(r.Checks) != 1 || r.Checks[0].Status != c.status || !strings.Contains(r.Checks[0].Message, c.words) {
+				t.Fatalf("checks %+v, want one [%s] with %q", r.Checks, c.status, c.words)
+			}
+			if strings.Contains(r.Checks[0].Message+r.Checks[0].Fix, dir) {
+				t.Errorf("the check prints the events file's folder: %+v", r.Checks[0])
+			}
+			if _, err := os.Stat(filepath.Join(dir, "state")); !os.IsNotExist(err) {
+				t.Errorf("the check wrote under the state folder (stat error %v)", err)
 			}
 		})
 	}

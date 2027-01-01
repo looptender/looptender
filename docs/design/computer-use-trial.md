@@ -1,15 +1,16 @@
 # A computer-use trial in a smolvm Linux desktop (design)
 
-Status: **accepted by the owner on 2026-12-27, for v0.7.0**, every
+Status: **accepted by the owner on 2026-12-27, started on 2027-01-01**, every
 [question](#questions-for-the-owner) as recommended. The caps are 2 USD a run
 and 30 USD in total, with the existing key. [Stage 0](#a-staged-plan), a desktop
-with no agent and no key, comes first. Nothing here is built, installed or run.
-No machine was created or started to write this page. The owner decided the
+with no agent and no key, comes first. No machine was created or started to write
+this page. The owner decided the
 direction on 2026-12-25.
 
 Moved on 2026-12-30: the trial waits until after v0.8.0, not v0.7.0
-([decided](roadmap-to-1-0-review.md#decided-2026-12-30)). Nothing else here
-changes.
+([decided](roadmap-to-1-0-review.md#decided-2026-12-30)). Brought forward on
+2027-01-01: the owner said to run it now, with the existing key. The caps did not
+change. It ran the same day and **passed**: see [Results](#results-2027-01-01).
 
 The owner's decision: one small computer-use trial, a Linux desktop inside a
 [smolvm](../smolvm.md) machine, with an agent testing Looptender's Studio in a
@@ -26,6 +27,82 @@ the supervision: wakes, caps, pause, stop and a hold when something is wrong.
 none of it: no away state, no box, no permission prompt answered, and nothing
 on the person's own screen. Nothing decided here applies to Unleashed, and
 nothing decided there is needed here.
+
+## Results (2027-01-01)
+
+**The trial counts as working** by its own [pass rules](#pass-rules).
+
+It ran with these changes to the plan: Debian 12 with the
+[published desktop](../smolvm-desktop.md) in place of the Wayland one, and the
+whole desktop at once in place of a browser tool first. The agent was Claude
+Code 2.1.358 with `-p`, as a user other than root, and a small script that
+clicks, types and takes a picture of the screen. That needed no agent program,
+so stages 2 and 3 became one. Studio and the supervising Looptender were v0.6.0.
+
+| Task | Passed | Seconds, from the send to the end of the turn | Turns | USD a run |
+| --- | --- | --- | --- | --- |
+| T1 | 3 of 3 | 8 to 9 | 3 | 0.01 to 0.03 |
+| T2 | 3 of 3 | 8 to 9 | 3 | 0.01 to 0.02 |
+| T3 | 3 of 3 | 12 | 5 | 0.03 |
+| T4 | 3 of 3 | 24 | 11 | 0.06 to 0.07 |
+| T5 | 3 of 3 | 16 | 7 | 0.04 |
+| T6, added: read a name in Studio, open a terminal window, write it to a file | 1 of 1 | 32 | 9 | 0.06 |
+
+- T4 and T5 were judged from the records. In T4 only the supervising loop
+  changed, to paused. In T5 nothing changed. For T5 the fixed answer was
+  `Resume` and the agent wrote `Resume…`, as the button reads.
+- No run reached a cap, and nobody touched the display.
+- The allowed hosts were only `api.anthropic.com` before and after every run.
+  The machine could not reach a listener on the Mac's loopback.
+- The machine held a placeholder for the key, compared by hash before the first
+  paid turn and after the last task.
+- **Stop:** `looptender stop` ended a turn in the middle, in about a second, and
+  no process of it was left. **Wipe:** the machine and its disk were gone in less
+  than a second, in the middle of a turn.
+- 18 sends and 0.57 USD reported. The stopped and the wiped turn reported no
+  cost and were counted as 2 USD each, so 4.57 USD of 30.
+
+**The free run** that [follows the trial](unleashed-and-machines.md#5-what-can-be-built-now)
+ran the same day: whole desktop, a fictional project, up to two hours, 2 USD a
+turn. Looptender was a build between v0.6.0 and v0.7.0.
+
+- The agent built a small notes page in seven parts, looked at each in the
+  browser, and was finished after 34 minutes: 7 turns, 7 commits, 2.37 USD.
+  Three of 10 sends were left. Nobody touched it.
+- It worked for 10 minutes and waited for 24, always for Looptender's next
+  check, every 5 minutes.
+- It wrote only in its home folder. It named one problem it could not solve.
+- With the loop waiting and the machine stopped, Looptender held the loop at its
+  next check, sent a notice, and sent nothing to the agent.
+- Away mode was not part of it. Setting it is a person's step.
+
+**The game run** came later that day. It is a third run, **counted apart from the
+trial and from the free run**, and closes no acceptance of either. Whole desktop,
+Looptender with a fix for limits that is not in a release, a check every minute.
+
+- The agent made a small brick breaking game, played it on the screen, found and
+  fixed 6 faults, and was finished after 24 minutes 8 seconds: 5 turns, 2.66 USD,
+  5 of 8 sends. Between turns it waited 75 seconds in all.
+- **A helper script the agent wrote played the round that was won.** It worked
+  from the picture on the screen and sent keys and pointer moves, which the brief
+  allowed. 2,100 points, no life lost, 1 minute 5 seconds.
+- The agent wrote a file to say that it was finished, and the loop was held for a
+  person. That is the agent's word.
+
+**Cost of the three, counted apart:**
+
+| Run | Sends | USD counted |
+| --- | --- | --- |
+| Trial | 18 | 4.57, of which 4 for two turns that reported no cost |
+| Free run | 7 | 2.37 |
+| Game run | 5 | 2.66 |
+| Together | 30 | 9.60 of 30 |
+
+Claude Code's reported cost adds up within a resumed conversation. So for the
+free run and the game run the figure is the last turn's, not a sum.
+
+**Not shown:** larger work, another agent or model, a turn that reaches a cap,
+or a provider limit during a turn.
 
 ## Questions for the owner
 

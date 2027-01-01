@@ -46,7 +46,7 @@ func (t *tick) turnWorked(obs decide.Observation) {
 	if !restart {
 		return
 	}
-	t.st.Reprompts = 0
+	t.st.Reprompts, t.st.StepWait = 0, nil
 	t.st.HandoffBriefs = nil
 	t.st.ClearDeferrals()
 	t.res.NewEpisode = NewEpisodeTurnWorked

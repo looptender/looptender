@@ -81,6 +81,10 @@ func runProbeACPStandIn() {
 		push()
 		switch req.Method {
 		case "initialize":
+			if raw := os.Getenv("KEEPGOING_PROBE_ACP_INIT"); raw != "" {
+				send(map[string]any{"id": req.ID, "result": json.RawMessage(raw)})
+				continue
+			}
 			if mode == "init-auth-error" {
 				send(map[string]any{"id": req.ID, "error": map[string]any{"code": -32000, "message": "auth required"}})
 				return

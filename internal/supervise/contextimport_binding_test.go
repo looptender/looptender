@@ -148,3 +148,26 @@ func TestTheImportLineIsBoundToTheConversation(t *testing.T) {
 		})
 	}
 }
+
+func TestTheImportWaitsWhileTheTargetCannotSayItsConversation(t *testing.T) {
+	w := newWorld(t, true, false)
+	w.cfg.Loop.BB = nil
+	p := w.primary(decide.Observation{State: decide.Idle})
+	req := importRequest()
+	req.Conversation = prompt.ConversationHash("example-session-1")
+	if err := control.SaveContextImport(w.dir, req); err != nil {
+		t.Fatal(err)
+	}
+	runTick(t, w, t0)
+	if len(p.sent) != 1 || carried(p.sent) != 0 {
+		t.Fatalf("carried while the conversation was unknown: %q", p.sent)
+	}
+	if r, _ := control.LoadContextImport(w.dir); r == nil || r.State != control.ContextImportRequested {
+		t.Fatalf("the request did not survive: %+v", r)
+	}
+	p.convKey, p.convKnown = "example-session-1", true
+	runTick(t, w, t0.Add(2*time.Hour))
+	if carried(p.sent) != 1 {
+		t.Fatalf("not carried once the conversation was known: %q", p.sent)
+	}
+}
