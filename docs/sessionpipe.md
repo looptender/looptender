@@ -29,7 +29,8 @@ results retain their existing handling.
 A loop with `adapter: sessionpipe` watches one session of any agent sessionpipe
 hooks (Claude Code, Codex, Gemini CLI, Antigravity, Devin and the others its
 README lists), including an interactive session looptender did not start and
-cannot reach. It reads one file and runs nothing during a check.
+cannot reach. It reads one file and runs nothing during a check. For a chat in
+VS Code, start with [Using Looptender with VS Code](vscode.md).
 
 ### Try it in five minutes
 
