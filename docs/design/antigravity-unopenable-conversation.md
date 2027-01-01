@@ -1,6 +1,6 @@
 # A saved Antigravity conversation that will not open
 
-Status: accepted 2026-12-30 (coordinator decision #267); the answers are under Decisions. Nothing on this branch is built; the implementation is a separate pull request.
+Status: accepted 2026-12-30 (coordinator decision #267) and built as described in [a saved conversation that will not open](../antigravity.md#a-saved-conversation-that-will-not-open), tested against stand-in agents only.
 
 [A conversation `agy` no longer has](antigravity-lost-conversation.md) covers one reason a saved conversation fails to resume: it is gone, `session/load` says so with `-32002`, and the loop holds at once. This note covers the other reasons: the conversation is still in `agy`'s store but cannot be opened.
 
