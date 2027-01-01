@@ -214,6 +214,11 @@ type acpProbeReply struct {
 	rpcErr map[string]json.RawMessage
 }
 
+var (
+	errACPWriteFailed     = errors.New("write failed")
+	errACPIncompleteFrame = errors.New("incomplete frame")
+)
+
 func acpProbeCall(ctx context.Context, reader *bufio.Reader, w io.Writer, id, method string, params any) (acpProbeReply, error) {
 	frame, err := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
@@ -230,7 +235,7 @@ func acpProbeCall(ctx context.Context, reader *bufio.Reader, w io.Writer, id, me
 	}
 	n, err := w.Write(frame)
 	if err != nil || n != len(frame) {
-		return acpProbeReply{}, errors.New("write failed")
+		return acpProbeReply{}, errACPWriteFailed
 	}
 
 	notifications := 0
@@ -312,7 +317,7 @@ func acpProbeReadFrame(ctx context.Context, r *bufio.Reader, limit int) ([]byte,
 			return bytes.TrimSpace(frame), nil
 		}
 		if !errors.Is(err, bufio.ErrBufferFull) {
-			return nil, errors.New("incomplete frame")
+			return nil, errACPIncompleteFrame
 		}
 	}
 }
