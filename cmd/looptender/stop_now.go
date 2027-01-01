@@ -56,6 +56,10 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 		}
 		return r, errors.New(record.note())
 	}
+	if targetChanged(cfg) {
+		r.CarriedOut, r.Why = "saved_only", targetChangedReason
+		return r, errTargetChanged
+	}
 	deadline := time.Now().Add(wait)
 	var l *lock.Lock
 	for {
@@ -149,6 +153,14 @@ func stopCmd(e env, cfg *config.Config, note string, lanes, dropQueued, now bool
 		printStopNow(e.stdout, cfg, r, lanes)
 		return code
 	}
+	if saved && targetChanged(cfg) {
+		fmt.Fprintln(e.stdout, stopTargetLine)
+		fmt.Fprintln(e.stdout, stopTargetEndIt)
+		if now {
+			return exitFailed
+		}
+		return code
+	}
 	if !saved || !now {
 		if code == exitOK && lanes {
 			fmt.Fprintln(e.stdout, "the next check carries out the stop, and stops the lanes")
@@ -198,6 +210,9 @@ func printStopNow(w io.Writer, cfg *config.Config, r stopNowResult, lanes bool) 
 		for _, line := range stopChangedLines(lanes, r.TurnAsked, r.TurnEnded) {
 			fmt.Fprintln(w, line)
 		}
+	} else if r.Why == targetChangedReason {
+		fmt.Fprintln(w, stopTargetLine)
+		fmt.Fprintln(w, stopTargetEndIt)
 	} else if r.CarriedOut == "now" {
 		fmt.Fprintf(w, "stop carried out now: %s (%s)\n", r.Action, r.Reason)
 	} else {

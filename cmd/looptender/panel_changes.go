@@ -221,6 +221,7 @@ type panelPreview struct {
 	Stop      *stopChoices `json:"stop,omitempty"`
 
 	configChanged bool
+	targetChanged bool
 	endsTurn      bool
 
 	LoopsAtLimit []studioReviewAtLimit `json:"loopsAtLimit,omitempty"`
@@ -623,7 +624,8 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 		if cfg, ok := clientHoldConfig(entry); ok {
 			_, p.configChanged = configChanged(cfg)
 			p.endsTurn = p.configChanged && recordedTurnRuns(cfg)
-			if !p.configChanged {
+			p.targetChanged = !p.configChanged && targetChanged(cfg)
+			if !p.configChanged && !p.targetChanged {
 				reach = supervise.CurrentStopReach(cfg)
 				stopNow = studioStopsNow(cfg, reach)
 			}
@@ -1011,7 +1013,11 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 	has := func(code string) bool { return slices.Contains(r.Issues, code) }
 	switch {
 	case r.ControlSave == "confirmed" && r.outside != "" && r.CarriedOut != "now" && !r.TurnEnded && !r.TurnAsked:
-		return panelResult{Outcome: "done", Text: outsideOutcome(action, r.outside)}
+		outcome := "done"
+		if r.outside == outsideTarget {
+			outcome = "partial"
+		}
+		return panelResult{Outcome: outcome, Text: outsideOutcome(action, r.outside)}
 	case r.ControlSave == "confirmed" && action == "stop" && r.CarriedOut == "now":
 		text, outcome := "Stopped now, as a check would stop it.", "done"
 		if r.Lanes != nil && r.Lanes.Result != nil {
@@ -1032,7 +1038,11 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 		if r.Lanes != nil {
 			text, outcome = text+" "+stopChangedLanes, "partial"
 		}
-		return panelResult{Outcome: outcome, Text: text + alsoOutside(r) + " " + stopChangedMove}
+		return panelResult{Outcome: outcome, Text: text + alsoOutside(r) + " " + stopChangedMove + savedOutsideToo(r)}
+	case r.ControlSave == "confirmed" && action == "stop" && r.LeftBecause == targetChangedReason:
+		return panelResult{Outcome: "partial", Text: stopTargetLine + " " + stopTargetEndIt}
+	case r.ControlSave == "confirmed" && action == "stop" && r.CarriedOut == "saved_only":
+		return panelResult{Outcome: "partial", Text: stopLocalSaved + savedOutsideToo(r)}
 	case r.ControlSave == "confirmed" && action == "stop" && r.LeftBecause != "":
 		text := "Stop requested: " + map[string]string{
 			"check_running":   "a check of this loop was running, so that check or the next one carries it out.",
@@ -1060,7 +1070,9 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 		if action == "resume" {
 			text += r.stays
 		}
-		return panelResult{Outcome: "done", Text: text + alsoOutside(r)}
+		return panelResult{Outcome: "done", Text: text + alsoOutside(r) + savedOutsideToo(r)}
+	case r.outsideErr != nil:
+		return panelResult{Outcome: "uncertain", Text: "The " + action + " is saved in the state folder the loop registry names, but it could not be saved outside it as well. If the configuration names another folder once it loads, the loop is not held there: check its state then."}
 	case r.ControlSave == "unconfirmed", has("ticket_consumption_unconfirmed"), has("interrupted_after_consumption"):
 		return panelResult{Outcome: "uncertain", Text: "looptender could not confirm whether this loop was " + panelDone[action] + ". Check its state before doing anything else."}
 	case has("busy"):

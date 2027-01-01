@@ -388,8 +388,8 @@ func TestAStopIsNeverSavedInAFolderThatTakesThePlaceOfTheLoopsOwn(t *testing.T) 
 	if holdsOf(t, fresh).Stop {
 		t.Error("a stop was saved in the folder that took the place of the loop's own")
 	}
-	if saved > 0 && !holdsOf(t, own).Stop {
-		t.Error("a stop was reported as saved and is not in the loop's own folder")
+	if saved > 0 && !holdsOf(t, own).Stop && !keptOutside(t, r.cfg) {
+		t.Error("a stop was reported as saved and is neither in the loop's own folder nor saved outside it")
 	}
 }
 

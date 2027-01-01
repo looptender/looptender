@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -107,6 +108,10 @@ func (h *savedHold) apply(f *control.File) {
 }
 
 func savedHoldKey(path string) (string, error) {
+	if _, linked := linkedToAnother(path); linked {
+		names := namedPaths(path)
+		return spelledOnDisk(names[len(names)-1]), nil
+	}
 	real, err := canonicalFuturePath(path)
 	if err != nil {
 		return "", err
@@ -220,6 +225,9 @@ func holdsFor(path string, cfg *config.Config) ([]foundHold, error) {
 }
 
 func heldLoopName(path string, cfg *config.Config) string {
+	if l, linked := linkedToAnother(path); linked {
+		return l.loop
+	}
 	if cfg != nil && cfg.Loop.Name != "" {
 		return cfg.Loop.Name
 	}
@@ -411,6 +419,9 @@ func savedHoldUnreadable(path string, err error) string {
 }
 
 func stopsAnotherToo(path string) string {
+	if _, linked := linkedToAnother(path); linked {
+		return ""
+	}
 	entry, ok := registeredEntry(path)
 	if !ok {
 		return ""
@@ -446,6 +457,9 @@ func registeredForHold(file string) (registry.Entry, bool) {
 }
 
 func ownFolderNow(path string, cfg *config.Config) string {
+	if _, linked := linkedToAnother(path); linked {
+		return ""
+	}
 	r := loadConfigRecord(path)
 	var dir string
 	switch {
@@ -468,6 +482,14 @@ func settleSavedHold(ctx context.Context, path string, cfg *config.Config) error
 	found, err := holdsFor(path, cfg)
 	if err != nil {
 		return errors.New(savedHoldUnreadable(path, err))
+	}
+	if l, linked := linkedToAnother(path); linked {
+		i := slices.IndexFunc(found, func(f foundHold) bool { return !f.settled })
+		if i < 0 {
+			return nil
+		}
+		f := found[i]
+		return fmt.Errorf(linkedHeldText, f.words(), cmp.Or(f.Loop, l.loop), f.file, l.loop, path, l.other)
 	}
 	own := ownFolderNow(path, cfg)
 	if len(found) == 0 || own == "" {
@@ -630,6 +652,9 @@ func savedHoldNotes(path string, cfg *config.Config) ([]string, error) {
 	if f.local {
 		end = localHoldEnds(path)
 	}
+	if l, linked := linkedToAnother(path); linked {
+		return []string{fmt.Sprintf("a %s is saved for %s (%s)%s%s. %s", f.words(), f.described(), f.file, f.because(), earlier, l.holdEnds(path))}, nil
+	}
 	switch {
 	case f.other:
 		return []string{heldForAnother{path, f.loop, []foundHold{f}}.Error() + strings.Replace(earlier, ", and", ". It is held by", 1) + map[bool]string{true: ". " + localHoldEnds(path)}[f.local]}, nil
@@ -673,6 +698,21 @@ func holdOutsideControls(e env, path string, cfg *config.Config, cmd, note strin
 		return false
 	}
 	e.errf("the %s could not be saved in the loop's own controls, so it is saved outside them, in %s. Every check reads it before it starts anything, and moves it into the loop's controls as soon as they can be written.", cmd, file)
+	return true
+}
+
+func alsoHoldOutside(e env, cfg *config.Config, cmd, note string, lanes, dropQueued bool) bool {
+	if !onlyRegistered(cfg) {
+		return true
+	}
+	add := savedOutside(cmd, note, lanes, dropQueued)
+	add.heldLoop = heldLoopAt(cfg.Path(), cfg)
+	_, file, err := saveHoldForLater(cfg.Path(), add)
+	if err != nil {
+		e.errf(registeredOnlyLost, cmd, err)
+		return false
+	}
+	e.errf(registeredOnlyText, cmd, file)
 	return true
 }
 
@@ -782,6 +822,7 @@ const (
 	outsideFolder   = "folder"
 	outsideControls = "controls"
 	outsideConfig   = "config"
+	outsideTarget   = "target"
 )
 
 func stateFolderUnknown(entry registry.Entry) bool {
@@ -846,7 +887,9 @@ func outsideWhy(kind string) string {
 	return "this loop's own controls cannot be used now"
 }
 
-func outsideTurnGoesOn(kind string) bool { return kind == outsideFolder || kind == outsideConfig }
+func outsideTurnGoesOn(kind string) bool {
+	return kind == outsideFolder || kind == outsideConfig || kind == outsideTarget
+}
 
 func outsideReviewLines(action, kind string) []string {
 	lines := []string{"The " + action + " is saved outside the loop's own controls, because " + outsideWhy(kind) + ". Nothing starts while it is saved there, and it goes into the loop's controls once they can be used."}
@@ -866,6 +909,8 @@ func savedOutsideText(action, kind string) string {
 func outsideOutcome(action, kind string) string {
 	text := savedOutsideText(action, kind)
 	switch {
+	case kind == outsideTarget:
+		text += " Its configuration names another conversation than the one the loop was moved to, so no check ends a running turn while it does. " + stopTargetEndIt
 	case outsideTurnGoesOn(kind):
 		text += " A turn that is running goes on, and so do its lanes: stop them where they run, for example in BB."
 	case action == "stop":

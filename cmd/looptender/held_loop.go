@@ -85,7 +85,11 @@ func leadsToFolder(dir, folder string) bool {
 func heldLoopIn(path, loop, folder string) heldLoop {
 	l := heldLoop{Loop: loop}
 	key, _ := savedHoldKey(path)
-	l.Configs, l.Files = addNew(nil, key), addNew(nil, fileIdentity(path))
+	l.Configs = addNew(nil, key)
+	_, linked := linkedToAnother(path)
+	if !linked {
+		l.Files = addNew(nil, fileIdentity(path))
+	}
 	if folder != "" {
 		at, _ := canonicalFuturePath(folder)
 		l.Folders = addNew(nil, filepath.Clean(folder), at)
@@ -108,13 +112,16 @@ func heldLoopIn(path, loop, folder string) heldLoop {
 			l.Configs = addNew(l.Configs, moved)
 		}
 	}
-	if name, dir, _, err := config.MainFile(path); err == nil {
+	if name, dir, _, err := config.MainFile(path); err == nil && !linked {
 		also(name, dir)
 	}
 	return l
 }
 
 func heldLoopAt(path string, cfg *config.Config) heldLoop {
+	if l, linked := linkedToAnother(path); linked {
+		return heldLoopIn(path, l.loop, l.dir)
+	}
 	loop, folder := heldLoopName(path, cfg), ownFolderNow(path, cfg)
 	if folder != "" {
 		return heldLoopIn(path, loop, folder)
@@ -480,8 +487,9 @@ func whyHeld(entry registry.Entry, found []foundHold) unreadHold {
 	if len(found) == 0 {
 		return unreadHold{}
 	}
+	l, linked := linkedToAnother(entry.ConfigPath)
 	cfg, err := config.Load(entry.ConfigPath)
-	if err == nil && cfg.Loop.Name != entry.Loop && !leadsToFolder(cfg.Loop.StateDir, entry.StateDir) {
+	if !linked && err == nil && cfg.Loop.Name != entry.Loop && !leadsToFolder(cfg.Loop.StateDir, entry.StateDir) {
 		now, own := telegram.RedactLoopName(cfg.Loop.Name), telegram.RedactLoopName(entry.Loop)
 		say := func(file, resume string) string {
 			return fmt.Sprintf("%s names %s now. To let %s run from it: %s. That leaves %s held. To run %s again, make the file its configuration again, then resume it.", file, now, now, resume, own, own)
@@ -497,6 +505,9 @@ func whyHeld(entry registry.Entry, found []foundHold) unreadHold {
 	}
 	if more := len(found) - shown; more > 0 {
 		long, short = long+fmt.Sprintf("And by %d more. ", more), short+fmt.Sprintf("And by %d more. ", more)
+	}
+	if linked {
+		return unreadHold{text: long + l.holdEnds(entry.ConfigPath) + ".", short: short + fmt.Sprintf(linkedHoldShort, telegram.RedactLoopName(l.other))}
 	}
 	if found[0].local {
 		return unreadHold{text: long + localHoldEnds(entry.ConfigPath) + ".", short: short + "Its controls are a local control record, which resume does not change. Run looptender status -c CONFIG on the computer: it prints the commands that end this."}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -29,6 +30,9 @@ const stopCountTimeout = 8 * time.Second
 func stopChoicesFor(ctx context.Context, cfg *config.Config, lines []dockText) (*stopChoices, []dockText) {
 	if _, changed := configChanged(cfg); changed {
 		return stopChoicesUnread(cfg, lines)
+	}
+	if targetChanged(cfg) {
+		return nil, replaceStopLines(replaceNextCheck(lines), false, nil)
 	}
 	ctx, cancel := context.WithTimeout(ctx, stopCountTimeout)
 	defer cancel()
@@ -84,7 +88,12 @@ const (
 	stopChangedLanes    = "Its lanes are not stopped now: they keep running until a check carries out the saved stop, because its configuration changed or its record cannot be read."
 	stopChangedOption   = "Stop It and Its Lanes saves the request for its lanes too, but they keep running until a check carries out the saved stop, because its configuration changed or its record cannot be read."
 	stopChangedNotAsked = "How many of its lanes are running was not asked, for the same reason."
+	stopTargetLine      = "Its configuration names another conversation than the one the loop was moved to, so no check ends a running turn while it does. The stop is saved and nothing more is sent."
+	stopTargetEndIt     = "A turn that is running goes on, and so do its lanes: stop them where they run, for example in BB."
+	targetChangedReason = "target_changed"
 )
+
+var errTargetChanged = errors.New("its configuration names another conversation than the one the loop was moved to, so nothing was stopped")
 
 func stopChoicesUnread(cfg *config.Config, lines []dockText) (*stopChoices, []dockText) {
 	out := make([]dockText, 0, len(lines)+3)
@@ -104,6 +113,18 @@ func stopChoicesUnread(cfg *config.Config, lines []dockText) (*stopChoices, []do
 	}
 	c := &stopChoices{Options: []stopOption{{Label: "Stop the Conversation"}, {Label: "Stop It and Its Lanes", Lanes: true}}}
 	return c, replaceStopLines(out, false, []dockText{txt(stopChangedOption), txt(stopChangedNotAsked)})
+}
+
+func replaceNextCheck(lines []dockText) []dockText {
+	var out []dockText
+	for _, l := range lines {
+		if strings.HasPrefix(l.render(time.Time{}), stopNextCheckLine) {
+			out = append(out, txt(stopTargetLine), txt(stopTargetEndIt))
+			continue
+		}
+		out = append(out, l)
+	}
+	return out
 }
 
 const (

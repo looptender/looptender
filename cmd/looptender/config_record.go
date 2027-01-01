@@ -90,10 +90,22 @@ func configRecordPaths(path string) []string {
 		}
 	}
 	for i, name := range names {
-		sum := sha256.Sum256([]byte(name))
-		names[i] = filepath.Join(dir, hex.EncodeToString(sum[:])+".json")
+		names[i] = configRecordIn(dir, name)
 	}
 	return names
+}
+
+func configRecordIn(dir, name string) string {
+	sum := sha256.Sum256([]byte(name))
+	return filepath.Join(dir, hex.EncodeToString(sum[:])+".json")
+}
+
+func configRecordFile(name string) string {
+	dir, err := configRecordDir()
+	if err != nil {
+		return ""
+	}
+	return configRecordIn(dir, name)
 }
 
 func spelledOnDisk(path string) string {
@@ -124,6 +136,9 @@ func spelledOnDisk(path string) string {
 }
 
 func loadConfigRecord(path string) *configRecord {
+	if l, linked := linkedToAnother(path); linked {
+		return l.record
+	}
 	var broken *configRecord
 	for _, file := range configRecordPaths(path) {
 		r, err := readConfigRecord(file)
@@ -182,6 +197,9 @@ func (r *configRecord) folder(path, dir string) stateFolder {
 }
 
 func lostStateFolder(path string, cfg *config.Config) string {
+	if l, linked := linkedToAnother(path); linked {
+		return l.lost(path)
+	}
 	r := loadConfigRecord(path)
 	var dir string
 	switch {
@@ -216,6 +234,9 @@ func (r *configRecord) mainFileHolds(sum string) bool {
 }
 
 func recordedStateConfig(path string, cfg *config.Config) (*config.Config, string) {
+	if l, linked := linkedToAnother(path); linked {
+		return l.state(path)
+	}
 	r := loadConfigRecord(path)
 	if cfg == nil && (r == nil || r.unreadable) {
 		return unrecordedStateConfig(path, r != nil)
@@ -288,6 +309,9 @@ func registeredElsewhere(path, dir string) string {
 func clientHoldConfig(entry registry.Entry) (*config.Config, bool) {
 	if cfg, ok := clientConfig(entry); ok {
 		return cfg, true
+	}
+	if _, linked := linkedToAnother(entry.ConfigPath); linked {
+		return config.NotLoaded(entry.ConfigPath, entry.Loop, entry.StateDir), folderInPlace(entry.StateDir)
 	}
 	r := loadConfigRecord(entry.ConfigPath)
 	loop, recorded := entry.Loop, entry.StateDir

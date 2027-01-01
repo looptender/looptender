@@ -700,13 +700,19 @@ func formatTelegramHoldOutcome(action string, r clientHoldReport, code int) (toa
 			return toast, outsideOutcome(action, r.outside)
 		}
 		if action == telegram.ActionPause {
-			return "Paused", "Pause hold saved from Telegram. Provider action is not confirmed; send /status to inspect."
+			return "Paused", "Pause hold saved from Telegram. Provider action is not confirmed; send /status to inspect." + savedOutsideToo(r)
 		}
 		if r.TurnEnded {
-			return "Stopped", stopTurnEnded + alsoOutside(r)
+			return "Stopped", stopTurnEnded + alsoOutside(r) + savedOutsideToo(r)
 		}
 		if r.LeftBecause == configChangedReason {
-			return "Stop saved", strings.Join(stopChangedTurn(r.TurnAsked, false), " ") + alsoOutside(r)
+			return "Stop saved", strings.Join(stopChangedTurn(r.TurnAsked, false), " ") + alsoOutside(r) + savedOutsideToo(r)
+		}
+		if r.LeftBecause == targetChangedReason {
+			return "Stop saved", stopTargetLine + " " + stopTargetEndIt
+		}
+		if r.CarriedOut == "saved_only" {
+			return "Stop saved", stopLocalSaved + savedOutsideToo(r)
 		}
 		return "Stop saved", "Stop hold saved from Telegram and left to the loop's checks. Send /status to inspect."
 	}
@@ -715,6 +721,8 @@ func formatTelegramHoldOutcome(action string, r clientHoldReport, code int) (toa
 	}
 	for _, issue := range r.Issues {
 		switch issue {
+		case outsideSaveIssue:
+			return "Check the loop", "Hold saved in the state folder the loop registry names, but not outside it as well. Check the loop on the computer once its configuration loads."
 		case "observation_changed":
 			return "State changed; send /status", "Hold refused because loop controls changed since this status message was sent. Send /status to review fresh controls."
 		case "busy":

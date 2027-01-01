@@ -36,6 +36,7 @@ type panelGroupItem struct {
 	reach         supervise.StopReach
 	cutsNow       bool
 	configChanged bool
+	targetChanged bool
 	endsTurn      bool
 	outside       string
 }
@@ -210,8 +211,10 @@ func panelGroupItemLines(items []panelGroupItem, phrase map[string]string, actio
 
 const panelGroupUnendedReview = " will be sent nothing more, but a running turn is not ended: its configuration changed or its record cannot be read."
 
+const panelGroupTargetReview = " will be sent nothing more, but a running turn is not ended: its configuration names another conversation than the one the loop was moved to."
+
 func panelGroupUnendedLine(n int) string {
-	return fmt.Sprintf("A running turn of %d %s is not ended, because the configuration changed or its record cannot be read. Stop it where it runs, for example in BB.", n, plural(n, "loop", "loops"))
+	return fmt.Sprintf("A running turn of %d %s is not ended, because the configuration changed, names another conversation than the loop was moved to, or its record cannot be read. Stop it where it runs, for example in BB.", n, plural(n, "loop", "loops"))
 }
 
 func panelGroupAskedLine(n int) string {
@@ -254,6 +257,8 @@ func panelGroupItemLine(it panelGroupItem, phrase, action string) string {
 		return name + panelGroupOutsideReview(done, it.outside)
 	case it.Fits && action == "stop" && it.endsTurn:
 		return name + panelGroupEndsReview
+	case it.Fits && action == "stop" && it.targetChanged:
+		return name + panelGroupTargetReview
 	case it.Fits && action == "stop" && it.configChanged:
 		return name + panelGroupUnendedReview
 	case it.Fits && action == "stop" && it.stop != nil && it.stop.Lanes != nil && *it.stop.Lanes > 0:
@@ -306,6 +311,10 @@ func panelGroupStopChoices(ctx context.Context, entries []registry.Entry, items 
 			it.stop, _ = stopChoicesFor(ctx, cfg, nil)
 			if _, it.configChanged = configChanged(cfg); it.configChanged {
 				it.endsTurn = recordedTurnRuns(cfg)
+				return
+			}
+			if targetChanged(cfg) {
+				it.configChanged, it.targetChanged = true, true
 				return
 			}
 			it.reach = supervise.CurrentStopReach(cfg)
@@ -513,6 +522,9 @@ func panelGroupApply(ctx context.Context, registryDir, action, origin, caller st
 					}
 				}
 			}
+			if r.ControlSave == "confirmed" && r.LeftBecause == targetChangedReason {
+				loop.unended, loop.why, res.Outcome = true, targetChangedReason, "done"
+			}
 			if !loop.unended && action == "stop" && res.Outcome == "done" && t.Now {
 				if cfg, ok := clientConfig(entry); ok {
 					id, isSession := session.Of(cfg.Loop.Agent)
@@ -584,7 +596,11 @@ func panelGroupLoopText(name, action string, res panelResult, l panelLoopTo) str
 			if l.lanes {
 				what += " and its lanes keep running"
 			}
-			return name + own + ": stop saved, so nothing more is sent, but " + what + "; its configuration changed or its record cannot be read."
+			why := "its configuration changed or its record cannot be read"
+			if l.why == targetChangedReason {
+				why = "its configuration names another conversation than the one the loop was moved to"
+			}
+			return name + own + ": stop saved, so nothing more is sent, but " + what + "; " + why + "."
 		}
 		if l.now {
 			text := name + own + ": stopped now" + panelGroupLaneText(l) + "."
