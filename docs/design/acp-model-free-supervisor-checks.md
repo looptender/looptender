@@ -10,9 +10,9 @@ Two real programs were checked on 2026-12-30 through the generic ACP path, witho
 
 - Neither advertises the `quota` capability, so the `acp` probe reports `unknown` for both and neither is ever chosen automatically, as a fallback or as a switch-back target.
 - Asked to reopen a session they do not have, both answer `-32603`, not `-32002`: Gemini CLI to `session/load`, Grok Build to `session/resume`. A loop then re-prompts, up to `errors.max_reprompts`, a request that can never succeed, instead of holding at once with the lost-session reason.
-- Grok Build advertises an `auth` capability without `auth.status` and answers `auth/status` with `-32601`.
+- Grok Build advertises `auth` without `auth.status`. An [earlier probe](../testing.md) sent `auth/status` anyway and received `-32601`.
 
-The first is visible in `initialize`, which doctor's [capability check](../diagnostics.md#acp-capability-check) reads. The other two need one more request each. Without these checks a person learns them from a held loop.
+Doctor’s [capability check](../diagnostics.md#acp-capability-check) reads the advertised capabilities from `initialize`. The optional checks ask each program to reopen a fictional session to see how it reports a lost session. They skip `auth/status` for both programs because neither advertises it.
 
 ## What can be asked without a model
 
@@ -34,7 +34,7 @@ What cannot be checked without a model, and stays with the upstream profile and 
 
 1. **Where.** `looptender doctor --acp-checks`, for `adapter: acp` targets only. Off unless the flag is given. Without the flag `doctor` behaves as before. The checks run only for a target whose capability check passed.
 2. **Who.** Only a person. With `--offline`, or from a session carrying a BB thread or supervisor marker (a cooperative check), doctor refuses the flag and runs nothing, where the capability check alone is reported as `unavailable`. No check, daemon or `start` runs it.
-3. **What is sent.** `initialize`, then only the requests in the table that the agent's own capabilities allow, in a fixed order and with fixed fictional values. At most five requests in all, within one shared limit of five times `--timeout`; the first request left unanswered ends the checks. No `session/new`, no `session/prompt`, no `authenticate`, no `session/set_config_option`.
+3. **What is sent.** The ordinary capability check sends `initialize` with its own `--timeout`. For each target that passes, doctor starts the agent again and sends `initialize` followed by the applicable requests in table order. The reopen request carries a fixed fictional session id, the configured `acp.workdir` as `cwd` and an empty `mcpServers` list. This second process receives at most five requests within a shared limit of five times `--timeout`, for at most six requests across both starts per target. The first unanswered request ends the checks. Doctor never sends `session/new`, `session/prompt`, `authenticate` or `session/set_config_option`.
 4. **What is read.** For each answer: whether it is a result or an error, and the error code. For `auth/status`, also whether a sign-in state is present, not which one. Message text and error `data`, `resetsAt` included, are not read, stored or shown.
 5. **What is reported.** How many requests were sent, then one finding per check, `ok`, `warning` or `unavailable` (not asked, sign-in required, or unanswered, with the reason), each saying what the result means for a loop: for example, "a discarded session shows as an unknown error and is re-prompted before a person is asked". Nothing is stored. A `--json` report uses doctor's existing shape.
 6. **What it changes.** Nothing. No finding changes how a loop runs, which routes are used, or what a turn sends. A wrong answer is never worked around in the runner.
