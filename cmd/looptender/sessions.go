@@ -338,9 +338,17 @@ func noteSupervisor(cfg *config.Config) {
 	_ = session.Note(dir, id, session.Supervisor{Loop: cfg.Loop.Name, Config: cfg.Path(), StateDir: cfg.Loop.StateDir, SeenAt: time.Now().UTC()}, 2*time.Second)
 }
 
+func alreadyOnBeforeFolderClaims(cfg *config.Config) bool {
+	if a := cfg.Loop.Agent.Adapter; a != "antigravity" && a != "acp" {
+		return false
+	}
+	ctl, err := control.Load(cfg.Loop.StateDir)
+	return err == nil && ctl.Enabled
+}
+
 func checkSecondLoop(e env, cfg *config.Config, command string, allow bool, asJSON ...bool) bool {
 	others := findOtherLoops(cfg)
-	if msg := refuseSecondLoop(cfg, others, command); msg != "" && !allow {
+	if msg := refuseSecondLoop(cfg, others, command); msg != "" && !allow && !alreadyOnBeforeFolderClaims(cfg) {
 		e.errf("%s", msg)
 		if len(asJSON) > 0 && asJSON[0] {
 			printSecondLoopRefusal(e, secondLoopConflict(cfg, others))
