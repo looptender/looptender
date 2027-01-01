@@ -116,25 +116,24 @@ func studioInTerminal(e env, name string, o panelOptions, key string, input io.R
 	}
 	state.dir = folder
 	defer owneronly.Remove(folder)
-	why := "No browser was started, because --no-open was given. "
+	why := ""
 	opened := false
 	if !o.noOpen {
 		if err := studioTerminalOpen(ctx, state, terminal, key, person); err != nil {
-			why = fmt.Sprintf("No browser was started: %v. ", err)
+			why = fmt.Sprintf("No browser was started: %v.", err)
 		} else {
 			opened = true
 		}
 	}
-	running := fmt.Sprintf("Press Ctrl-C to stop Studio. It also stops by itself %s after the last page stops reading from it. Supervision is not affected.", o.idle)
 	if opened {
-		fmt.Fprintf(e.stdout, "Looptender Studio is running in this terminal, read-only apart from Ask, for this computer only. Its page was sent to your default browser. If no page opened, press Enter for an address to open yourself.\n%s\n", running)
+		fmt.Fprint(e.stdout, studioTerminalText("", "", person))
 	} else {
 		address, _, err := state.mintFor(key, false, person)
 		if err != nil {
 			e.errf("%s: %v", name, err)
 			return exitFailed
 		}
-		fmt.Fprintf(e.stdout, "Looptender Studio is running in this terminal, read-only apart from Ask, for this computer only. %sOpen this address in a browser on this computer within 30 seconds. It works once:\n\n  %s\n\nAnyone who can read this terminal can use it during those 30 seconds. Press Enter for a new one.\n%s\n", why, address, running)
+		fmt.Fprint(e.stdout, studioTerminalText(address, why, person))
 	}
 	go studioTerminalAddresses(ctx, e.stdout, state, key, person, input)
 	idle := make(chan struct{})

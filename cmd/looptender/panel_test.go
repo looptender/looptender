@@ -167,7 +167,7 @@ func TestPanelOpeningAddressWorksOnceAndBecomesASessionCookie(t *testing.T) {
 	var pages []string
 	for _, used := range []string{address, base + "/open/" + strings.Repeat("0", 64), base + "/open/"} {
 		resp, body := dockRequest(t, http.MethodGet, used, nil)
-		if resp.StatusCode != http.StatusGone || len(resp.Cookies()) != 0 || !strings.Contains(body, `id="command">looptender panel</code>`) || strings.Contains(body, "style=") || strings.Contains(body, "<script>") || strings.Count(body, "<script") != 1 {
+		if resp.StatusCode != http.StatusGone || len(resp.Cookies()) != 0 || !strings.Contains(body, `id="command">looptender studio</code>`) || strings.Contains(body, "style=") || strings.Contains(body, "<script>") || strings.Count(body, "<script") != 1 {
 			t.Fatalf("reused address: %d %q", resp.StatusCode, body)
 		}
 		pages = append(pages, body)
@@ -194,7 +194,7 @@ func TestPanelOpeningAddressWorksOnceAndBecomesASessionCookie(t *testing.T) {
 	for name, edit := range refusedCookies {
 		for _, path := range []string{"", studioPagePrefix, studioAPIPrefix, studioAPIPrefix + "snapshot", dockAPIPath, "dock.js"} {
 			resp, body := dockRequest(t, http.MethodGet, base+pagePath+path, edit)
-			if resp.StatusCode != http.StatusForbidden || strings.Contains(body, "schemaVersion") || !strings.Contains(body, "looptender panel") {
+			if resp.StatusCode != http.StatusForbidden || strings.Contains(body, "schemaVersion") || !strings.Contains(body, "looptender studio") {
 				t.Fatalf("%s, %q: %d %q", name, path, resp.StatusCode, body)
 			}
 		}
@@ -917,11 +917,11 @@ func TestPanelCommandStartsOneServerReusesItAndStops(t *testing.T) {
 		t.Fatalf("status before: %d %s", code, out)
 	}
 	code, out, errs := w.open()
-	if code != exitOK || !strings.Contains(out, "Started the looptender panel") {
+	if code != exitOK || !strings.Contains(out, "Started Studio and opened it in your browser.") {
 		t.Fatalf("first open: %d %s %s", code, out, errs)
 	}
 	first := w.record()
-	if code, out, errs := w.open(); code != exitOK || !strings.HasPrefix(out, "Opened the looptender panel") {
+	if code, out, errs := w.open(); code != exitOK || !strings.HasPrefix(out, "Opened Studio in your browser.") {
 		t.Fatalf("second open: %d %s %s", code, out, errs)
 	}
 	if again := w.record(); again != first {
@@ -983,7 +983,7 @@ func TestPanelCommandStartsOneServerReusesItAndStops(t *testing.T) {
 
 	list := buildPanelList((&dockReader{directory: w.registry, refresh: dockDefaultRefresh, staleAfter: defaultStaleAfter, query: inspectDaemon}).read(context.Background(), false))
 	code, out, errs = w.open("--no-open", "--loop", list.Loops[0].Name)
-	if code != exitOK || !strings.Contains(out, prefix) || !strings.Contains(out, "within 30 seconds") || !strings.Contains(out, "Anyone who can read this terminal can use it") || len(w.launched(2)) != 2 {
+	if code != exitOK || !strings.Contains(out, prefix) || !strings.Contains(out, "within 30 seconds") || !strings.Contains(out, "Anyone who can read this terminal can use the link until then.") || len(w.launched(2)) != 2 {
 		t.Fatalf("--no-open: %d %s %s", code, out, errs)
 	}
 	printed := out[strings.Index(out, prefix):]
