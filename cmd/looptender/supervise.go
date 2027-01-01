@@ -72,6 +72,9 @@ func validate(e env, cfg *config.Config, path string, takeOver ...bool) int {
 	if notOwner {
 		fmt.Fprintln(e.stdout, "ownership: this caller is not the owner of the loop, so enable, start, daemon and resume would be refused for it; the configuration was checked and nothing was changed. Ownership moves only by a person's enable --take-over from the new owning thread.")
 	}
+	for _, w := range grokAuthenticateWarnings(cfg) {
+		e.errf("warning: %s", w)
+	}
 	for _, w := range sharedLoopWarnings(cfg, findOtherLoops(cfg)) {
 		e.errf("warning: %s", w)
 	}
@@ -746,6 +749,7 @@ func archiveSignature(stateDir string) string {
 }
 
 type statusOut struct {
+	holdStep                 string
 	ConfigNotLoaded          bool                       `json:"configNotLoaded,omitempty"`
 	NetworkSeenDownAt        *time.Time                 `json:"networkSeenDownAt,omitempty"`
 	CoordinatorStart         *coordinatorStart          `json:"coordinatorStart,omitempty"`
@@ -1087,6 +1091,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		return code
 	}
 	w := e.stdout
+	out.holdStep = statusHoldStep(cfg, st, ctl)
 	printStatusSummary(w, out, st)
 	fmt.Fprintf(w, "loop:      %s\n", out.Loop)
 	printDevice(w, "device:    %s\n", out.Device)
@@ -2246,9 +2251,6 @@ func resumeEpisode(stateDir string, episodeHold bool, at time.Time, maxBriefs in
 	}
 	if len(briefs) > 0 {
 		st.SkipHandoffOnce = true
-	}
-	if err := runner.ReleaseGrokAuthLatches(stateDir); err != nil {
-		return err
 	}
 	if reflect.DeepEqual(before, st) {
 		return nil

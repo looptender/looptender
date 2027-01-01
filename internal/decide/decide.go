@@ -53,6 +53,7 @@ type Observation struct {
 	Background          int
 	Gone                bool
 	SessionLost         bool
+	SignInTo            string
 	Retrying            bool
 	RetryExpired        bool
 	RetryDeclined       bool
@@ -180,7 +181,8 @@ type Input struct {
 	MeteredTurn *SpendGate
 	MeteredMove *SpendGate
 
-	SpendAcknowledged bool
+	SpendAcknowledged  bool
+	SignInAcknowledged bool
 }
 
 type PersonClaim string
@@ -408,6 +410,12 @@ func WithheldForReserve(reason string) bool {
 }
 
 const SessionLostReason = "the saved session cannot be used, so looptender cannot tell which conversation to continue and will not start a new one by itself; run looptender session reset to start a new conversation on purpose, then resume"
+
+const AuthErrorReason = "auth error"
+
+func SignInReason(provider string) string {
+	return "sign in to " + provider + "; only a person starts a sign-in, and nothing is sent until the loop is resumed"
+}
 
 const DeferredInteractionReason = "agent interaction was cancelled and needs a person; nothing was approved"
 
@@ -952,6 +960,7 @@ const (
 	RefusedContinueReason               = "the model or provider declined this turn; continuing in the same session"
 	RefusalWaitReason                   = "the model or provider declined this turn; waiting before continuing"
 	RefusalAskReason                    = "refusal streak: how should this loop proceed?"
+	SignInAcknowledgedReason            = "a person resumed after a sign-in request, trying the same route once"
 	DeclineAcknowledgedReason           = "resumed by a person after a restriction; one re-prompt"
 	UnknownResetHoldReason              = "rate limited with no reported reset time and no confirmed fallback; one re-prompt did not clear it, so waiting for a person"
 )
@@ -1005,6 +1014,12 @@ func decideError(in Input) Decision {
 		}
 		return Decision{Action: AwaitUser, Reason: RestrictedReason}
 	}
+	if o.ErrorClass == ErrAuth && o.SignInTo != "" {
+		if in.SignInAcknowledged {
+			return Decision{Action: Reprompt, Reason: SignInAcknowledgedReason}
+		}
+		return Decision{Action: AwaitUser, Reason: SignInReason(o.SignInTo)}
+	}
 	if in.RefusalStreak > 0 {
 		if f.ResetIn > 0 && o.ErrorClass != ErrUnknown && o.ErrorClass != ErrNone && o.ErrorClass != "" {
 			return limitWait(WaitRefusalUnrecovered, "limit resets in "+f.ResetIn.Round(time.Minute).String()+"; no handoff while a refusal on this route is unrecovered")
@@ -1044,7 +1059,7 @@ func decideError(in Input) Decision {
 		return Decision{Action: AwaitUser, EpisodeSpent: true, Reason: UnknownResetHoldReason}
 	}
 	if o.ErrorClass == ErrAuth {
-		return Decision{Action: AwaitUser, Reason: "auth error"}
+		return Decision{Action: AwaitUser, Reason: AuthErrorReason}
 	}
 	if RepromptsSpent(in) {
 		if StoppedByTurnCap(o) {

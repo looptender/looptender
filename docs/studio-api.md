@@ -107,8 +107,8 @@ scoped to `/s/<segment>/`, obtained once from the one-time opening address.
 }
 ```
 
-- `changes`: `off` (a `--read-only` panel), `controls` (pause, stop and
-  resume, the default), `all` (a panel started with `--allow-changes`) or
+- `changes`: `off` (a `--read-only` panel), `controls` (the default:
+  pause, stop, resume, and starting lanes and coordinators), `all` (a panel started with `--allow-changes`) or
   `remote` (a session through `looptender studio remote`).
 - `person`: whether this session was opened by a person (no agent identity on
   the opening process), which resume needs on a panel a person started.

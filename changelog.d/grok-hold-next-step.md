@@ -1,0 +1,1 @@
+- `looptender status` says what to do when a Grok Build or Antigravity loop is held: open the session and settle the cancelled question or permission there, or sign in to Grok Build, then resume. An unclassified Grok Build error over ACP is now labelled `grok_acp` in `status` and the check record, not `antigravity_acp`.
