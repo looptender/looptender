@@ -19,6 +19,7 @@ import (
 	"github.com/looptender/looptender/internal/envvar"
 	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/lanedisk"
+	"github.com/looptender/looptender/internal/nativelane"
 )
 
 const (
@@ -356,7 +357,7 @@ func realDirectoryUnder(root, p string) bool {
 }
 
 func cleanupReach(cfg *config.Config, inv transferInventory) codexreach.Set {
-	reach := codexreach.Of(codexreach.Routes(cfg)...)
+	reach := codexreach.Of(nativelane.LoopAgents(cfg)...)
 	for _, t := range append([]inventoryThread{inv.Target}, inv.Lanes...) {
 		if t.Provider == "codex" {
 			reach.AddFolder(t.Path)

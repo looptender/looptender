@@ -344,6 +344,10 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   leaves writable by default). Looptender does not see those folders and gives
   no warning. Keep the loop's repositories out of them. The folders of other
   loops and of a BB thread are not checked here either.
+  For an [observed coordinator](#lanes-for-an-observed-coordinator), the
+  folders counted are the ones its Codex lanes write: each recorded lane's
+  worktree and handoff folder, and its own Git folder with lane Git. The lane
+  route's `workdir` and `writable_roots` are not counted; no lane gets them.
 - A lane started from a linked worktree is created from the repository that
   worktree belongs to, at the commit `--base` names in the worktree. The
   worktree's own settings (`config.worktree`), a sparse checkout among them,

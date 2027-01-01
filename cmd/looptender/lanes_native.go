@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/admission"
-	"github.com/looptender/looptender/internal/codexreach"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
@@ -442,7 +441,7 @@ func lanesSpawnCommand(e env, args []string) int {
 	req := nativelane.Request{
 		AllowedRepos: nativelane.LoopRepos(cfg),
 		OwnFolders:   cfg.Loop.LanesOwnFoldersOnly,
-		LoopAgents:   codexreach.Routes(cfg),
+		LoopAgents:   nativelane.LoopAgents(cfg),
 		Agreement:    prompt.WorkingAgreementObserver(cfg.Loop.StateDir),
 		StateDir:     cfg.Loop.StateDir, Loop: cfg.Loop.Name, ID: *id, Route: *route, Agent: agent,
 		Repo: *repo, Base: *base, Branch: *branch, PromptFile: *promptFile, SpentUntil: spentUntil,

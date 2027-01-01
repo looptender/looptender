@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/admission"
-	"github.com/looptender/looptender/internal/codexreach"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
@@ -28,7 +27,7 @@ func (t *tick) startRequestedLanes(ctx context.Context) {
 		SpentUntil:   func(route string) (time.Time, error) { return nativelane.SpentUntil(t.loop.StateDir, route, t.now) },
 		AllowedRepos: nativelane.LoopRepos(t.cfg),
 		OwnFolders:   t.cfg.Loop.LanesOwnFoldersOnly,
-		LoopAgents:   codexreach.Routes(t.cfg),
+		LoopAgents:   nativelane.LoopAgents(t.cfg),
 		Bounds:       func() config.LaneBounds { return config.ReadLaneBounds(t.cfg.Loop.ModelPolicy) },
 		Agreement:    func() prompt.WorkingAgreement { return prompt.WorkingAgreementObserver(t.loop.StateDir) },
 	})
