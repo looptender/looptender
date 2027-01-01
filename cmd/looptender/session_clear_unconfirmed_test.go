@@ -102,7 +102,7 @@ func TestSessionClearUnconfirmedAntigravity(t *testing.T) {
 	out.Reset()
 	errOut.Reset()
 	recorded := clearUnconfirmedHistory(t, stateDir)
-	if !strings.Contains(recorded, "session_clear_unconfirmed") {
+	if !strings.Contains(recorded, `"event":"session_clear_unconfirmed"`) || !strings.Contains(recorded, `"operation":"session_clear_unconfirmed_by_terminal"`) {
 		t.Fatalf("the clearing was not recorded: %s", recorded)
 	}
 	code = run(context.Background(), []string{"session", "clear-unconfirmed", "--json", "-c", cfgPath}, &out, &errOut)
