@@ -1,0 +1,1 @@
+- A memory note saved with Windows line endings keeps its name, description and type in `cortex recall`, Studio and the checks that protect rule notes. Before, they were read as ordinary text.
