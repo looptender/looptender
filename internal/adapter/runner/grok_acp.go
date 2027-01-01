@@ -284,7 +284,13 @@ func grokRetryRateLimited(raw json.RawMessage, session string) bool {
 		return false
 	}
 	update, err := cursorObject(params["update"])
-	return err == nil && acpStringEquals(update, "sessionUpdate", "retry_state") && acpStringEquals(update, "error_type", "rate_limited")
+	if err != nil || !acpStringEquals(update, "sessionUpdate", "retry_state") {
+		return false
+	}
+	if _, typed := update["error_type"]; typed {
+		return acpStringEquals(update, "error_type", "rate_limited")
+	}
+	return acpStringEquals(update, "type", "exhausted") && string(update["is_rate_limited"]) == "true"
 }
 
 func ExchangeGrokACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, prompt string, want GrokACPSettings, checkpoint func(context.Context, AntigravityACPCheckpoint) error) (GrokACPOutcome, error) {
