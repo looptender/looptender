@@ -79,6 +79,25 @@ func runProbeACPStandIn() {
 			note(req.Method)
 		}
 		push()
+		if raw := os.Getenv("KEEPGOING_PROBE_ACP_ANSWERS"); raw != "" && req.Method != "initialize" {
+			var answers map[string]json.RawMessage
+			_ = json.Unmarshal([]byte(raw), &answers)
+			answer, ok := answers[req.Method]
+			switch {
+			case !ok || string(answer) == `"silent"`:
+				continue
+			case string(answer) == `"noise"`:
+				_, _ = os.Stdout.WriteString("fictional stray output\n")
+				continue
+			case string(answer) == `"exit"`:
+				os.Exit(0)
+			}
+			var body map[string]any
+			_ = json.Unmarshal(answer, &body)
+			body["id"] = req.ID
+			send(body)
+			continue
+		}
 		switch req.Method {
 		case "initialize":
 			if raw := os.Getenv("KEEPGOING_PROBE_ACP_INIT"); raw != "" {
@@ -96,7 +115,7 @@ func runProbeACPStandIn() {
 				caps["quota"] = map[string]any{}
 			}
 			if strings.HasPrefix(mode, "auth-") {
-				caps["auth"] = map[string]any{}
+				caps["auth"] = map[string]any{"status": map[string]any{}}
 			}
 			send(map[string]any{
 				"id": req.ID,

@@ -38,6 +38,10 @@ func everyNotice(t *testing.T) []panelNotice {
 	add("l32", func(l *dockLoop) {
 		l.QuietLoop = &quietLoopOut{Since: noticeNow.Add(-3 * time.Hour), words: "a message is queued on the conversation and has not been taken up", action: "Open the conversation and send or delete the queued message."}
 	})
+	add("l33", step(state.ModelStep{NoReset: true}))
+	add("l34", step(state.ModelStep{NoReset: true, Failed: true}))
+	add("l35", step(state.ModelStep{SetBackError: "the loop was paused, stopped or held while this check ran"}))
+	add("l36", step(state.ModelStep{SetBackError: "the change to claude-sonnet-example failed", SetBack: &state.ModelSetBack{Model: "claude-opus-example", Effort: "low", On: "claude-sonnet-example", OnEffort: "high"}}))
 	add("l24", func(l *dockLoop) { l.Waiting = &dockWaiting{Kind: "checks"} })
 	add("l25", func(l *dockLoop) { l.Waiting = &dockWaiting{Kind: "held", Reason: "private hold note"} })
 	add("l26", func(l *dockLoop) { l.State, l.Away = "waiting_on_limit", &dockAway{} })

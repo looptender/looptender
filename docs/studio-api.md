@@ -3047,6 +3047,34 @@ proposal (`kind`, `action`, target fields `key` or `account` / `reservePercent`
 header; Ask never calls `prepare` or `confirm` itself, and invalid or
 disallowed proposals are dropped by the core.
 
+`answer.setup` is there when a person asked to
+[set fallbacks](ask.md#setting-fallbacks-by-asking). The core writes all of it,
+and `parts` with it; an answer has `setup` or `prepare`, never both.
+
+| Field | What |
+| --- | --- |
+| `kind` | `fallbacks` |
+| `op` | `replace` for a whole new list, or `add_first`, `add_last`, `add_before` or `remove` for one change to the list each coordinator has |
+| `pick` | every coordinator the [limits plan](#when-a-limit-hits) lists: `key`, `title`, `text`, `ticked`, `can` (false: it cannot be ticked, and `text` says why), `after` (the list it ends up with), and `other: true` for a loop that is not a coordinator, to list under its own heading. `text` names every step that goes |
+| `steps` | in order, each shown with its provider: `provider`, `providerName`, `model`, `modelName`, `effort`, `lanes` (`text`, and `keep` or `model` and `effort`), and `kind` when the default list has the model in more than one; send it on. Empty for the other four `op`s |
+| `changeText`, `change` | for those four: one sentence, and the `change` to pass to `prepare` as it is |
+| `default` | true when they asked about new coordinators: prepare with `loops: []` and `default: true` |
+| `guessed` | what the person's words left open and Looptender filled in: `coordinator`, `op` (what to do with the list, its order and its steps), `effort` or `lanes`, also when the form does not match the words. Mark those parts as a guess; `note` starts with a sentence for each. Absent when nothing was |
+| `note` | what else to know, in one line |
+| `question` | instead of `pick` and `steps`, which are then empty: `about` (`coordinator`, `model`, `effort` or `op`), `lead` (also the answer's text), `text`, and `choices` of `label`, `note` and `say`, the text to send as the next question |
+| `form` | the person's own words the answer was made from; a follow-up starts from it |
+
+A follow-up question can carry `ticked`, the keys ticked on the last answer.
+They count, also with `larger`, while the question is about the same
+coordinators as the last answer that had ticks. An answer that only asked a
+question does not count as one. They also stay when the new question names no
+coordinator, and "everyone" ticks everyone. Coordinators the new question leaves out or puts
+back are applied after them.
+
+To review it, send the ticked keys and the steps, or `change` instead of
+`steps`, to `POST api/v2/limits/prepare`, without `providerName`, `modelName` and
+`lanes.text`. Leave `lanes` out when only `text` was in it.
+
 ## Errors
 
 A refused request is `403` with a short plain-text body; an unknown path is

@@ -6,15 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
-	"os/exec"
-	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/looptender/looptender/internal/envvar"
-	"github.com/looptender/looptender/internal/winbatch"
 )
 
 var (
@@ -37,62 +30,17 @@ type ACPCapabilities struct {
 }
 
 func ReadACPCapabilities(ctx context.Context, command []string, extraEnv map[string]string, workdir string) (ACPCapabilities, error) {
-	if len(command) == 0 || strings.TrimSpace(command[0]) == "" {
-		return ACPCapabilities{}, ErrACPNotRunnable
-	}
-	env := envvar.WithoutSupervisorSession(os.Environ())
-	for k, v := range extraEnv {
-		env = append(env, k+"="+v)
-	}
-	cmd := exec.Command(command[0], command[1:]...)
-	configureACPProbeProcess(cmd)
-	cmd.Dir, cmd.Env = workdir, env
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return ACPCapabilities{}, ErrACPNotRunnable
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		_ = stdin.Close()
-		return ACPCapabilities{}, ErrACPNotRunnable
-	}
-	winbatch.Quote(cmd)
-	if err := cmd.Start(); err != nil {
-		_ = stdin.Close()
-		return ACPCapabilities{}, ErrACPNotRunnable
-	}
-	waited := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(waited)
-	}()
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-ctx.Done():
-			killACPProbeProcess(cmd)
-			_ = stdin.Close()
-		case <-done:
-		}
-	}()
-
-	caps, err := acpCapabilitiesFromStream(ctx, stdout, stdin)
-
-	close(done)
-	_ = stdin.Close()
-	go func() { _, _ = io.Copy(io.Discard, stdout) }()
-	exitTimer := time.NewTimer(acpProbeExitGrace)
-	select {
-	case <-waited:
-		exitTimer.Stop()
-	case <-exitTimer.C:
-		killACPProbeProcess(cmd)
-		<-waited
+	var caps ACPCapabilities
+	var streamErr error
+	if err := withACPProbeProcess(ctx, command, extraEnv, workdir, func(r io.Reader, w io.Writer) {
+		caps, streamErr = acpCapabilitiesFromStream(ctx, r, w)
+	}); err != nil {
+		return ACPCapabilities{}, err
 	}
 	if ctx.Err() != nil {
 		return ACPCapabilities{}, ErrACPTimedOut
 	}
-	return caps, err
+	return caps, streamErr
 }
 
 func acpCapabilitiesFromStream(ctx context.Context, r io.Reader, w io.Writer) (ACPCapabilities, error) {
@@ -110,20 +58,24 @@ func acpCapabilitiesFromStream(ctx context.Context, r io.Reader, w io.Writer) (A
 		}
 		return ACPCapabilities{}, ErrACPHandshake
 	}
+	return acpCapabilitiesFromInitialize(reply.result)
+}
+
+func acpCapabilitiesFromInitialize(result map[string]json.RawMessage) (ACPCapabilities, error) {
 	var caps ACPCapabilities
-	if json.Unmarshal(reply.result["protocolVersion"], &caps.ProtocolVersion) != nil || caps.ProtocolVersion < 1 {
+	if json.Unmarshal(result["protocolVersion"], &caps.ProtocolVersion) != nil || caps.ProtocolVersion < 1 {
 		return ACPCapabilities{}, ErrACPHandshake
 	}
-	if info, err := acpProbeObject(reply.result["agentInfo"]); err == nil {
+	if info, err := acpProbeObject(result["agentInfo"]); err == nil {
 		caps.AgentName = acpAgentInfoText(info, "name")
 		caps.AgentVersion = acpAgentInfoText(info, "version")
 	}
 	if caps.ProtocolVersion != 1 {
 		return caps, nil
 	}
-	advertised, err := acpProbeObject(reply.result["agentCapabilities"])
+	advertised, err := acpProbeObject(result["agentCapabilities"])
 	if err != nil {
-		if _, present := reply.result["agentCapabilities"]; present {
+		if _, present := result["agentCapabilities"]; present {
 			return ACPCapabilities{}, ErrACPHandshake
 		}
 		return caps, nil
@@ -135,9 +87,10 @@ func acpCapabilitiesFromStream(ctx context.Context, r io.Reader, w io.Writer) (A
 	caps.LoadSession = string(advertised["loadSession"]) == "true"
 	_, err = acpProbeObject(advertised["quota"])
 	caps.Quota = err == nil
-	_, authErr := acpProbeObject(advertised["auth"])
-	_, authStatusErr := acpProbeObject(advertised["authStatus"])
-	caps.AuthStatus = authErr == nil || authStatusErr == nil
+	if auth, err := acpProbeObject(advertised["auth"]); err == nil {
+		_, err = acpProbeObject(auth["status"])
+		caps.AuthStatus = err == nil
+	}
 	return caps, nil
 }
 

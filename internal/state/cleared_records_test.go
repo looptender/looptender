@@ -27,6 +27,7 @@ func TestStateSnapshotClearedRecordsReadAsAbsent(t *testing.T) {
 		AgentPendingName:      func(d string) error { return SaveAgentPending(d, nil) },
 		AdmissionFileName:     func(d string) error { return SaveDeferral(d, nil) },
 		ModelStepName:         func(d string) error { return SaveModelStep(d, nil) },
+		ModelLimitName:        func(d string) error { return SaveModelLimit(d, ModelLimit{}) },
 		ModelStepNoteName:     func(d string) error { return SaveModelStepNote(d, nil) },
 		ModelStepSettingName:  func(d string) error { return SaveModelStepSetting(d, nil) },
 

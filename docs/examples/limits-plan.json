@@ -191,11 +191,11 @@
           },
           {
             "code": "reset_unknown",
-            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again, and then holds for a person."
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again. Then it tries again later if a step is only at a limit itself, and otherwise holds for a person."
           },
           {
             "code": "provider_retry",
-            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry."
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry. A retry BB queued for later, with nothing else queued, is cancelled just before the move."
           },
           {
             "code": "refusal",
@@ -337,11 +337,11 @@
           },
           {
             "code": "reset_unknown",
-            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again, and then holds for a person."
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again. Then it tries again later if a step is only at a limit itself, and otherwise holds for a person."
           },
           {
             "code": "provider_retry",
-            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry."
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry. A retry BB queued for later, with nothing else queued, is cancelled just before the move."
           },
           {
             "code": "refusal",
@@ -494,11 +494,11 @@
           },
           {
             "code": "reset_unknown",
-            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again, and then holds for a person."
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again. Then it tries again later if a step is only at a limit itself, and otherwise holds for a person."
           },
           {
             "code": "provider_retry",
-            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry."
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry. A retry BB queued for later, with nothing else queued, is cancelled just before the move."
           },
           {
             "code": "refusal",
@@ -680,11 +680,11 @@
           },
           {
             "code": "reset_unknown",
-            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again, and then holds for a person."
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again. Then it tries again later if a step is only at a limit itself, and otherwise holds for a person."
           },
           {
             "code": "provider_retry",
-            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry."
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry. A retry BB queued for later, with nothing else queued, is cancelled just before the move."
           },
           {
             "code": "refusal",
@@ -838,11 +838,11 @@
           },
           {
             "code": "reset_unknown",
-            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again, and then holds for a person."
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again. Then it tries again later if a step is only at a limit itself, and otherwise holds for a person."
           },
           {
             "code": "provider_retry",
-            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry."
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry. A retry BB queued for later, with nothing else queued, is cancelled just before the move."
           },
           {
             "code": "refusal",
@@ -1011,7 +1011,7 @@
           },
           {
             "code": "reset_unknown",
-            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again, and then holds for a person."
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again. Then it tries again later if a step is only at a limit itself, and otherwise holds for a person."
           },
           {
             "code": "refusal",
@@ -1183,11 +1183,11 @@
           },
           {
             "code": "reset_unknown",
-            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again, and then holds for a person."
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again. Then it tries again later if a step is only at a limit itself, and otherwise holds for a person."
           },
           {
             "code": "provider_retry",
-            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry."
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry. A retry BB queued for later, with nothing else queued, is cancelled just before the move."
           },
           {
             "code": "refusal",
@@ -1347,11 +1347,11 @@
           },
           {
             "code": "reset_unknown",
-            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again, and then holds for a person."
+            "text": "A limit that comes with no reset time, when no step is ready: it is asked to go on again. Then it tries again later if a step is only at a limit itself, and otherwise holds for a person."
           },
           {
             "code": "provider_retry",
-            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry."
+            "text": "A turn that BB or the provider is still retrying: it waits for that retry when no reset time is known or a message is queued. When the reset time is known, it does not wait for the retry. A retry BB queued for later, with nothing else queued, is cancelled just before the move."
           },
           {
             "code": "refusal",

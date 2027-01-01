@@ -414,7 +414,7 @@ func resetTransferState(dir string, providerChange bool) error {
 	st.AwaitingReported = false
 	st.PrimaryResetsAt = time.Time{}
 	st.LastSwitchBackTry = time.Time{}
-	st.Returns, st.ReturnProbes = nil, nil
+	st.Returns, st.ReturnProbes, st.LimitLeaves, st.StepWait = nil, nil, nil, nil
 	st.ClearBriefs()
 	st.ClearChildErrors()
 	if state.Save(dir, st) != nil {

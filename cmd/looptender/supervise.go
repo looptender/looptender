@@ -850,6 +850,7 @@ type childMoveStatus struct {
 	Pending  int       `json:"pending"`
 	Failed   int       `json:"failed"`
 	Skipped  int       `json:"skipped"`
+	Working  int       `json:"workingLeft,omitempty"`
 	Listed   bool      `json:"listed"`
 	Done     bool      `json:"done"`
 	Transfer bool      `json:"transfer,omitempty"`
@@ -1943,7 +1944,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		}
 	}
 	if m := st.ChildMove; m != nil && !m.Left {
-		out.ChildMove = &childMoveStatus{At: m.At, Moved: m.Moved, Pending: len(m.Remaining), Failed: m.Failed, Skipped: m.Skipped, Listed: m.Listed, Done: m.Done, Transfer: m.Transfer != ""}
+		out.ChildMove = &childMoveStatus{At: m.At, Moved: m.Moved, Pending: len(m.Remaining), Failed: m.Failed, Skipped: m.Skipped, Working: m.WorkingLeft, Listed: m.Listed, Done: m.Done, Transfer: m.Transfer != ""}
 	}
 	if !st.LastNewThreadAt.IsZero() {
 		next := st.LastNewThreadAt.Add(config.MinNewThreadInterval)
@@ -2757,6 +2758,9 @@ func printChildMove(w io.Writer, m childMoveStatus) {
 	}
 	if m.Skipped > 0 {
 		fmt.Fprintf(w, "; %d left where they were (archived, gone, or beyond the %d moved per %s)", m.Skipped, state.MaxMovedChildren, what)
+	}
+	if m.Working > 0 {
+		fmt.Fprintf(w, "; %d of those left were still working", m.Working)
 	}
 	fmt.Fprintln(w, ". Only their parent changed; none was messaged, retried or stopped")
 }
