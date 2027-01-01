@@ -181,7 +181,10 @@ The guide asks for:
 
 Every record's `provenance.sourceRef` is `import:<harness>:<digest>@<date>`,
 where the digest is the first 8 hex digits of a SHA-256 of the ID of the
-conversation the line was carried to. The check accepts only that exact
+conversation the line was carried to. The digest is unsalted, and it is
+written to the memory folder, which may be a repository. That holds for every
+route that can name its conversation: a BB thread, a headless Claude Code or
+Codex session and, unreleased, an Antigravity or other ACP conversation. The check accepts only that exact
 value for the import: any other source, including another conversation's
 `import:` reference, is rejected (`source_ref_mismatch`). The provenance kind
 is `agent_claim`, or `recorded_person_statement` for the person's words.

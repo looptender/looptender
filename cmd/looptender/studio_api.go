@@ -790,8 +790,6 @@ func studioWindowMoreConstrained(a, b accountuse.WindowUse) bool {
 var studioBucketWindows = map[string]string{
 	"five_hour":            "5h",
 	"seven_day":            "Week",
-	"seven_day_opus":       "Opus week",
-	"seven_day_sonnet":     "Sonnet week",
 	"seven_day_oauth_apps": "Apps week",
 	"gemini-5h":            "Gemini 5h",
 	"gemini-weekly":        "Gemini week",
@@ -800,6 +798,9 @@ var studioBucketWindows = map[string]string{
 }
 
 func studioWindowLabel(w accountuse.WindowUse) string {
+	if name := accounts.ClaudeWindowModel(w.Bucket); name != "" {
+		return name + " week"
+	}
 	if l, ok := studioBucketWindows[w.Bucket]; ok {
 		return l
 	}
@@ -1047,6 +1048,8 @@ func (s *studioAPI) serveGet(w http.ResponseWriter, r *http.Request, h *panelHan
 			changes = h.changes
 		}
 		changes.serveStudioScheduleAddOptions(w, r, session)
+	case rest == studioLimitsPlanPath:
+		s.serveLimitsPlan(w, r, true)
 	case rest == studioRoutesPath:
 		s.serveRoutes(w, r, true)
 	case rest == studioRoutesPreviewPath:

@@ -52,14 +52,24 @@ func newPointerRig(t *testing.T) *pointerRig {
 	if err := os.WriteFile(r.settings, []byte(personSettings), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	makeFrontCertificate(t, r.dir)
 	if code, _, stderr := runRouterCLI(t, r.on()...); code != exitOK {
 		t.Fatalf("router on: %d %s", code, stderr)
 	}
 	return r
 }
 
+func makeFrontCertificate(t *testing.T, dir string) tls.Certificate {
+	t.Helper()
+	cert, err := frontCertificate(dir, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cert
+}
+
 func (r *pointerRig) on() []string {
-	return []string{"on", "--allow-unstarted", "--dir", r.dir, "--front-url", fmt.Sprintf("http://127.0.0.1:%d", r.port), "--settings", r.settings}
+	return []string{"on", "--allow-unstarted", "--dir", r.dir, "--front-url", fmt.Sprintf("https://127.0.0.1:%d", r.port), "--settings", r.settings}
 }
 
 func (r *pointerRig) checker() pointerChecker {
@@ -100,8 +110,8 @@ func (r *pointerRig) serve(h http.HandlerFunc) func() {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	srv := &http.Server{Handler: h}
-	go srv.Serve(ln)
+	srv := &http.Server{Handler: h, TLSConfig: &tls.Config{Certificates: []tls.Certificate{makeFrontCertificate(r.t, r.dir)}, MinVersion: tls.VersionTLS12}, ErrorLog: log.New(io.Discard, "", 0)}
+	go srv.ServeTLS(ln, "", "")
 	stop := func() { srv.Close() }
 	r.t.Cleanup(stop)
 	return stop
@@ -119,7 +129,7 @@ func (r *pointerRig) wantUntouched(before string) {
 func (r *pointerRig) wantDirect(before string) {
 	r.t.Helper()
 	secret := extractClientSecret(r.t, settingsEnv(r.t, before)[pointer.KeyHeaders])
-	want := strings.Replace(before, fmt.Sprintf("http://127.0.0.1:%d", r.port), pointer.ProviderURL, 1)
+	want := strings.Replace(before, fmt.Sprintf("https://127.0.0.1:%d", r.port), pointer.ProviderURL, 1)
 	want = strings.Replace(want, secret, pointer.Unpointed, 1)
 	if got := r.text(); got != want {
 		r.t.Fatalf("got\n%s\nwant\n%s", got, want)
@@ -292,9 +302,14 @@ func TestProbeFrontOverTLS(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, pem, 0o600); err != nil {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o700); err != nil {
 			t.Fatal(err)
+		}
+		path := filepath.Join(dir, name, routerFrontCertName)
+		for _, file := range []string{path, filepath.Join(dir, name, routerFrontKeyName)} {
+			if err := os.WriteFile(file, pem, 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		return path, func(ln net.Listener, h http.Handler) {
 			srv := &http.Server{Handler: h, TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}, ErrorLog: log.New(io.Discard, "", 0)}
@@ -302,8 +317,8 @@ func TestProbeFrontOverTLS(t *testing.T) {
 			t.Cleanup(func() { srv.Close() })
 		}
 	}
-	own, serve := write("own.pem")
-	other, _ := write("other.pem")
+	own, serve := write("own")
+	other, _ := write("other")
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

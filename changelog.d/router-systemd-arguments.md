@@ -1,0 +1,1 @@
+- On Linux, systemd now starts the account router's services with the right arguments. Each argument had a `:` in front, which looptender did not understand, so services set up with `looptender router service install` never answered. If you set them up with v0.6.0 or earlier, run that command again.

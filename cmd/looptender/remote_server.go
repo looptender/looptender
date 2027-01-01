@@ -350,6 +350,8 @@ func (s *remoteServer) get(w http.ResponseWriter, r *http.Request, sess *remote.
 		s.studio.serveSchedules(w, r, false)
 	case path == "/"+studioScheduleAddOptions:
 		remoteRefuse(w, http.StatusForbidden, "Schedules are not added from a remote device. "+openStudioLocally)
+	case path == "/"+studioLimitsPlanPath:
+		s.studio.serveLimitsPlan(w, r, false)
 	case path == "/api/v2/routes":
 		s.studio.serveRoutes(w, r, false)
 	case path == "/api/v2/routes/preview":
