@@ -235,9 +235,8 @@ func armedServiceEntry(e env, h serviceHost, path, dir, binding string, ops serv
 		}
 		return ops.stop(e, cfg)
 	}
-	want, err := serviceDefinition(p)
 	actual, present, readErr := readBudgetServiceFile(p.Definition)
-	if err != nil || readErr != nil || !present || !bytes.Equal(want, actual) {
+	if readErr != nil || !present || !managedServiceDefinition(p, actual) {
 		return budgetRefusal(e, "definition missing or changed")
 	}
 	r, _, err := readServiceBudget(dir, p)

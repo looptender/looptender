@@ -1,0 +1,1 @@
+- The duplicate-memory check no longer proposes two notes as duplicates when their version numbers use the same digits differently, such as `1.2` and `2.1`, or `1.1` and `1.1.1`.

@@ -1,0 +1,1 @@
+- The guide to [running Looptender inside a smolvm machine](docs/smolvm-inside.md) now says how to make Git write commits to disk, so that a power cut does not lose the last ones.

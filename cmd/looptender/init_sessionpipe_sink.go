@@ -78,7 +78,7 @@ func readSinks(ctx context.Context, program, eventsFile, cfgPath string) (sinkLi
 	}
 	var nameConflict sinkListing
 	var active bool
-	again := "Check all loops using it. Only if none needs it, run " + sinkUndo + " and check the list again before adding a sink."
+	again := "Keep the existing sink. For manual setup, check sessionpipe sink list and choose an unused name and a new private file."
 	for _, s := range *status.Sinks {
 		switch {
 		case s.writes(eventsFile) && s.paused():
@@ -207,8 +207,10 @@ func printSinkFacts(w io.Writer, eventsFile string) {
 	}
 	fmt.Fprintf(w, "What it holds:    %s\n", sinkHolds)
 	fmt.Fprintln(w, "How long:         sessionpipe may first write events it still has waiting, and adds to the file until you remove the sink.")
-	fmt.Fprintf(w, "To undo it:       %s\n", sinkUndo)
-	fmt.Fprintln(w, "                  The file stays; delete it yourself.")
+	fmt.Fprintln(w, "To undo it:       Run sessionpipe sink list first. Only if this setup added the sink,")
+	fmt.Fprintln(w, "                  it still writes to this file and no other loop uses it, run")
+	fmt.Fprintf(w, "                  %s\n", sinkUndo)
+	fmt.Fprintln(w, "                  Keep shared or pre-existing files.")
 }
 
 func runSinkAdd(e env, program, eventsFile, cfgPath string, check func() error) sinkResult {

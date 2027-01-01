@@ -106,6 +106,7 @@ func TestSetupAddsTheSinkOnceAfterATypedYes(t *testing.T) {
 	}
 	review, after, _ := strings.Cut(out, "Type yes to run it")
 	for _, want := range []string{"\n  " + sessionpipeSinkLine(events) + "\n", events, "sessionpipe sink remove looptender",
+		"sessionpipe sink list", "still writes to this file", "no other loop uses it", "Keep shared or pre-existing files",
 		"every agent session on this computer, not only this one", "title, folder, repository, branch, model, link and account id", "this computer's name", "no conversation text", "currently restrict access to your account", "start of a first prompt"} {
 		if !strings.Contains(review, want) {
 			t.Errorf("the review lacks %q:\n%s", want, review)
@@ -183,8 +184,8 @@ func TestSetupNeverReplacesAnotherSink(t *testing.T) {
 		sinks, events string
 		want          []string
 	}{
-		"same name, another file": {`{"name":"looptender","url":"file:/example/other.jsonl","tier":0}`, "", []string{"already has a sink named looptender", strconv.Quote("/example/other.jsonl"), "set sessionpipe.events_file", "sessionpipe sink remove looptender"}},
-		"same name, a receiver":   {`{"name":"looptender","url":"https://receiver.example.com/FICTIONAL","tier":2}`, "", []string{"writes somewhere else", "sessionpipe sink remove looptender"}},
+		"same name, another file": {`{"name":"looptender","url":"file:/example/other.jsonl","tier":0}`, "", []string{"already has a sink named looptender", strconv.Quote("/example/other.jsonl"), "set sessionpipe.events_file", "Keep the existing sink"}},
+		"same name, a receiver":   {`{"name":"looptender","url":"https://receiver.example.com/FICTIONAL","tier":2}`, "", []string{"writes somewhere else", "Keep the existing sink"}},
 		"this file, above tier 0": {`{"name":"mine","url":"file:EVENTS","tier":1}`, "events.jsonl", []string{"already writes this file at tier 1"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -205,8 +206,8 @@ func TestSetupNeverReplacesAnotherSink(t *testing.T) {
 					t.Errorf("output lacks %q:\n%s", want, out)
 				}
 			}
-			if strings.Contains(out, "FICTIONAL") || strings.Contains(out, "Type yes") {
-				t.Errorf("the output asks, or shows a receiver's address:\n%s", out)
+			if strings.Contains(out, "FICTIONAL") || strings.Contains(out, "Type yes") || strings.Contains(out, "sink remove") {
+				t.Errorf("the output asks, recommends removal or shows a receiver's address:\n%s", out)
 			}
 		})
 	}
