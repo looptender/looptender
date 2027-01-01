@@ -1,0 +1,1 @@
+- The Sessionpipe guide now records the first idle wake delivered to a real Claude Code agent: a session open in a window is answered by a copy of it, the loop cannot tell, and `max_sends` is what stops further wakes.
