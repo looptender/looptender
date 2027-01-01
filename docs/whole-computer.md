@@ -125,7 +125,9 @@ Neither brings the loop back to its *first* route while every route is at a limi
 | Every route is at a limit, and the first one opens first | Still stopped at the end, 26 minutes after it opened | Goes on there after 84 seconds |
 | A new limit, after every route was used up once | Still stopped at the end, with two routes open | Second route after 16 seconds |
 
-With the fix, a loop can still wait while another route is open: if its own route opens within [`wait_if_reset_within`](configuration.md#errors), 30 minutes by default, it waits for that one. In two cases that cost 11 and 12 minutes. A lower value waits less and moves more often.
+**With the fix and default settings, a loop can still do no work for up to about 12 minutes while another route is open.** If its own route opens within [`wait_if_reset_within`](configuration.md#errors), 30 minutes by default, it waits for that one. In two cases that cost 11 and 12 minutes. A lower value waits less and moves more often. Another route's reset is also noticed only at the next check, up to 5 minutes later.
+
+The build with the fix was commit `ac920b22d`. The pull request ([#1754](https://github.com/looptender/looptender/pull/1754)) has changed since: later work was merged into it, and that version was not run in the machine.
 
 ## Not tested
 
