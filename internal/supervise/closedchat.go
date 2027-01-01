@@ -20,7 +20,13 @@ func (t *tick) chatStayedClosed(since time.Time, target string, agent config.Age
 	}
 	ctx, cancel := context.WithTimeout(t.ctx, observeTimeout)
 	defer cancel()
-	obs, err := a.Observe(ctx)
+	reader, ok := a.(interface {
+		Peek(context.Context) (decide.Observation, error)
+	})
+	if !ok {
+		return false
+	}
+	obs, err := reader.Peek(ctx)
 	return err == nil && ctx.Err() == nil && obs.Gone
 }
 

@@ -116,3 +116,33 @@ func TestAnUnreadableClosedChatLeavesNothingOut(t *testing.T) {
 		t.Fatalf("saved %+v (%v), want nothing left out", saved, err)
 	}
 }
+
+func (f *fakeAdapter) Peek(context.Context) (decide.Observation, error) {
+	return f.obs, f.obsErr
+}
+
+func TestClosedChatProgressDoesNotAdvanceTheReader(t *testing.T) {
+	w, p := closedChatWorld(t, "")
+	p.obs = closedChat
+	progressTick(t, w, t0, "same")
+	before := p.observed
+	progressTick(t, w, t0.Add(5*time.Minute), "same")
+	if got := p.observed - before; got != 1 {
+		t.Fatalf("saving observations on the second closed check: got %d, want 1", got)
+	}
+}
+
+func TestClosedChatProgressHoldLeavesTheReaderUntouched(t *testing.T) {
+	w, p := closedChatWorld(t, "")
+	for i := range 11 {
+		progressTick(t, w, t0.Add(time.Duration(i)*5*time.Minute), "same")
+	}
+	p.obs = closedChat
+	progressTick(t, w, t0.Add(55*time.Minute), "same")
+	before := p.observed
+	p.obs = openChat
+	res := progressTick(t, w, t0.Add(time.Hour), "same")
+	if res.Action != string(decide.AwaitUser) || p.observed != before {
+		t.Fatalf("reopened at the progress limit: action %s, saving observations %d", res.Action, p.observed-before)
+	}
+}
