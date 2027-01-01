@@ -21,6 +21,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/evidence"
+	"github.com/looptender/looptender/internal/state"
 )
 
 func TestObservedTargetNeverSendsOrStops(t *testing.T) {
@@ -219,6 +220,23 @@ func TestRefusedWakeIsTriedOncePerInterval(t *testing.T) {
 		if at > 0 && at < interval && !strings.Contains(res.Reason, "last wake refused: ask_off, next attempt after ") {
 			t.Fatalf("check %d: reason %q", i, res.Reason)
 		}
+	}
+	if used, err := state.LoadSends(w.dir); err != nil || used != 0 {
+		t.Fatalf("two refused wakes used %d of the allowance (%v)", used, err)
+	}
+	counts, ok := state.LoadActivityRollup(w.dir)
+	if !ok {
+		t.Fatal("the checks were not counted")
+	}
+	sent, refused := 0, 0
+	for _, d := range counts.Days {
+		refused += d.ChecksSentNothing["start_refused"]
+		for _, n := range d.Sends {
+			sent += n
+		}
+	}
+	if sent != 0 || refused != 2 {
+		t.Fatalf("two refused wakes are counted as %d sends and %d refused starts: %+v", sent, refused, counts.Days)
 	}
 	events := filepath.Join(t.TempDir(), "events.jsonl")
 	b, _ := json.Marshal(map[string]any{"protocol": 1, "tier": 0, "type": "turn.ended", "time": now.Add(time.Minute).Format(time.RFC3339Nano), "harness": map[string]any{"name": "claude-code"}, "session": map[string]any{"id": "example", "seq": 1}, "data": map[string]any{"reason": "stop"}})

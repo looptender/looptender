@@ -152,7 +152,7 @@ func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) er
 		return adapter.ErrNotStarted{Reason: "the target's state directory cannot be written"}
 	}
 	if text, heldBack := a.WakeHeldBack(ctx); heldBack {
-		return adapter.ErrNotStarted{Reason: text}
+		return adapter.ErrNotStarted{Reason: strings.TrimPrefix(text, nothingSent)}
 	}
 	cmd := exec.Command(a.cli, "ask", a.harness+":"+a.id, "--quiet", "--json", "--text", "-")
 	cmd.Stdin = strings.NewReader(prompt)

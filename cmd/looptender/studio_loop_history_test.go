@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/cloud"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -343,7 +344,7 @@ func TestStudioServesASavedSessionpipeWake(t *testing.T) {
 	in.Status = &st
 	l := studioHistoryServed(t, buildDockReport([]dockInput{in}, dockNow, 15*time.Second, 30*time.Minute, false, true, 0, true)).Loops[0]
 	until := dockNow.Add(20 * time.Minute).UTC().Format(time.RFC3339)
-	want := `{"text":"last wake refused: folder, next attempt after ` + until + ` or the session's next turn; nothing is sent until then","held":true,"outcome":"refused","code":"folder","until":"` + until + `"}`
+	want := `{"text":"last wake refused: folder, next attempt after ` + until + ` or the session's next turn; nothing is sent until then. What to do: ` + sessionpipeWakeStep("refused", "folder") + `","held":true,"outcome":"refused","code":"folder","until":"` + until + `"}`
 	if got := string(l["sessionpipeWake"]); got != want {
 		t.Errorf("wake = %s, want %s", got, want)
 	}
@@ -359,6 +360,10 @@ func TestAWakeNotSentToAChatThatIsNotListeningShowsWhatToType(t *testing.T) {
 	}
 	if got := studioSessionpipeWakeOf(pw); got.Held || got.Outcome != "not_sent" || got.Code != "not_listening" || got.Since != nil || got.ForSeconds != nil || got.Text != pw.Text {
 		t.Fatalf("Studio: %+v", got)
+	}
+	out := statusOut{ControlState: "enabled", Daemon: daemonStatus{State: "responsive"}, SessionpipeWake: pw}
+	if got := statusNextStep(out); got != sessionpipe.StartListening {
+		t.Fatalf("status's next step: %q", got)
 	}
 	var r doctorReport
 	doctorSessionpipeWake(&r, "agent.primary.wake", dir, target, dockNow, time.Hour)

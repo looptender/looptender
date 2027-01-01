@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -13,7 +14,11 @@ import (
 const summaryIndent = "           "
 
 func printStatusSummary(w io.Writer, out statusOut, st state.File) {
-	fmt.Fprintf(w, "summary:   %s; %s\n", out.ControlState, out.Runtime.Reason)
+	reason := out.Runtime.Reason
+	if out.ControlState == "awaiting user" && observedSessionEnded(&out) {
+		reason = "the observed session ended; " + reason
+	}
+	fmt.Fprintf(w, "summary:   %s; %s\n", out.ControlState, reason)
 	switch c := st.LastCheck; {
 	case out.stateUnreadable:
 		fmt.Fprintf(w, "%slast check: unavailable (state.json could not be read)\n", summaryIndent)
@@ -27,6 +32,19 @@ func printStatusSummary(w io.Writer, out statusOut, st state.File) {
 		fmt.Fprintf(w, "%snext step: %s\n", summaryIndent, step)
 	}
 	fmt.Fprintln(w, "details:")
+}
+
+const targetGonePrefix = "target gone"
+
+func observedSessionEnded(out *statusOut) bool {
+	if !out.TargetAgent.Observed {
+		return false
+	}
+	if out.Control.Note != "" {
+		return strings.HasPrefix(out.Control.Note, targetGonePrefix)
+	}
+	c := out.State.LastCheck
+	return c != nil && c.Action == "await_user" && strings.HasPrefix(c.Reason, targetGonePrefix)
 }
 
 func statusNextStep(out statusOut) string {
@@ -52,12 +70,18 @@ func statusNextStep(out statusOut) string {
 	case "paused":
 		return "resume when you want it to continue"
 	case "awaiting user":
+		if observedSessionEnded(&out) {
+			return "open the session again in its own program, then resume (a resume before that is held again at the next check), or stop the loop if its work is finished"
+		}
 		return "a person is needed: read the reason, act, then resume"
 	case "superseded":
 		return "none; another loop carries this work on"
 	case "enabled":
 		if out.Daemon.State != "responsive" {
 			return "no supervisor answers; run start, or check the service or scheduler that runs this loop's checks"
+		}
+		if pw := out.SessionpipeWake; pw != nil && (pw.Held || pw.Outcome == sessionpipe.WakeNotSent) {
+			return sessionpipeWakeStep(pw.Outcome, pw.Code)
 		}
 	}
 	return ""

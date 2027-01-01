@@ -106,6 +106,8 @@ func validate(e env, cfg *config.Config, path string, takeOver ...bool) int {
 	}
 	if limits := l.Limits.Configured(); len(limits) > 0 {
 		fmt.Fprintf(e.stdout, "bounds: %s\n", strings.Join(limits, ", "))
+	} else if l.SendsNothing() {
+		fmt.Fprintf(e.stdout, "bounds: %s\n", config.ObservedBoundsNote)
 	} else {
 		e.errf("warning: %s", config.UnboundedWarning)
 	}
@@ -1135,7 +1137,11 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		fmt.Fprintf(w, "goal: unavailable (%s)\n", out.GoalError)
 	}
 	if !out.stateUnreadable {
-		printPromptSend(w, out.PromptSend)
+		if out.PromptSend.Last == nil && out.PrimaryAgent.Observed && !out.PrimaryAgent.Wakes {
+			fmt.Fprintln(w, "last automatic prompt: none; an observed session is sent nothing")
+		} else {
+			printPromptSend(w, out.PromptSend)
+		}
 	}
 	printReplies(w, out.Replies)
 	printClaims(w, out.Claims)
@@ -1463,6 +1469,8 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if out.WorkBounds.Unbounded {
 		fmt.Fprintf(w, "bounds:    warning: %s\n", out.WorkBounds.Warning)
+	} else if len(out.WorkBounds.Limits) == 0 {
+		fmt.Fprintf(w, "bounds:    %s\n", config.ObservedBoundsNote)
 	} else {
 		fmt.Fprintf(w, "bounds:    %s\n", strings.Join(out.WorkBounds.Limits, ", "))
 	}
@@ -1980,7 +1988,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	sort.Strings(out.TakeoverBriefs.Capped)
 	out.WorkBounds = workBoundsStatus{Limits: l.Limits.Configured()}
 	out.TickBudget = tickBudgetStatus{Timeout: l.TickTimeout.Duration.String(), Grown: l.TickTimeoutGrown(), Warning: l.TickTimeoutWarning()}
-	if len(out.WorkBounds.Limits) == 0 {
+	if l.Unbounded() {
 		out.WorkBounds.Unbounded, out.WorkBounds.Warning = true, config.UnboundedWarning
 	}
 	out.PrimaryAgent = refOf(l.Agent)

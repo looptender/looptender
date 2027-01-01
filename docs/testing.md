@@ -2515,7 +2515,7 @@ with source `resume`, `UserPromptSubmit`, then, once it answers, `Stop` and
 | --- | --- |
 | One `tick`, the session idle | The check wakes it; the stand-in runs one turn |
 | A `tick` while the stand-in answers | The check reads working and sends nothing |
-| The stand-in answers and its session ends | The next `tick` holds the loop for a person, "target gone", and sends nothing |
+| The stand-in answers and its session ends | The next `tick` holds the loop for a person, "target gone: the observed session ended", and sends nothing |
 | A person's `resume`, the session not started again | The next `tick` holds the loop again; the stand-in has still run one turn |
 
 So a session whose woken turn ends the session takes one wake. The hook

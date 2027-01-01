@@ -47,6 +47,7 @@ func doctorSessionpipe(ctx context.Context, r *doctorReport, prefix string, s *c
 	start := len(r.Checks)
 	sink := doctorSessionpipeTool(ctx, r, prefix, s, offline, timeout, run)
 	doctorSessionpipeFileStep(r, prefix+".events_file", s.EventsFile, sink)
+	doctorSessionpipeHooksRun(r, prefix+".hooks_run", s)
 	doctorSessionpipeLimits(r, prefix, s.LimitsFile)
 	doctorSessionpipeNext(r, prefix, start)
 }
@@ -400,7 +401,36 @@ func sessionpipeWakeHeldText(outcome, code string, until time.Time) string {
 	if outcome == sessionpipe.WakeAnsweredByCopy {
 		return supervise.WakeCopyReason
 	}
+	return sessionpipeWakeHeldFact(outcome, code, until) + ". What to do: " + sessionpipeWakeStep(outcome, code)
+}
+
+func sessionpipeWakeHeldFact(outcome, code string, until time.Time) string {
 	return supervise.WakeHoldReason(outcome, code, until) + "; nothing is sent until then"
+}
+
+func sessionpipeWakeStep(outcome, code string) string {
+	switch outcome {
+	case sessionpipe.WakeNotSent:
+		return sessionpipe.ListeningStep(sessionpipe.KnownWakeCode(code))
+	case sessionpipe.WakeAnsweredByCopy:
+		return "use the session yourself, or run looptender resume for this loop; to keep wakes in the chat, " + sessionpipe.StartListening
+	}
+	if outcome != "refused" {
+		return "look at the session to see whether the last wake reached it, and run looptender doctor to check sessionpipe's side"
+	}
+	switch sessionpipe.KnownWakeCode(code) {
+	case "no_daemon":
+		return "sessionpipe's background service did not answer: run sessionpipe ask status at this computer's own terminal, and sessionpipe ask on if asking is off (it also installs the service)"
+	case "ask_off":
+		return "asking is off in sessionpipe: run sessionpipe ask on at this computer's own terminal"
+	case "folder":
+		return "sessionpipe does not allow the session's folder: run sessionpipe control folders add with that folder at this computer's own terminal"
+	case "harness":
+		return "sessionpipe could not reach the session now: it is in use, has not had a turn yet, or is not one its background service can find"
+	case "start_limit", "copy_limit", "busy":
+		return "sessionpipe is at one of its own limits for now; nothing needs changing unless it goes on"
+	}
+	return "run looptender doctor, and sessionpipe doctor, to see why sessionpipe did not take the wake"
 }
 
 func doctorSessionpipeWake(r *doctorReport, id, stateDir string, configured config.Sessionpipe, now time.Time, interval time.Duration) {
@@ -409,12 +439,11 @@ func doctorSessionpipeWake(r *doctorReport, id, stateDir string, configured conf
 	case pw == nil:
 		r.add(id, "ok", "No wake is outstanding.", "")
 	case pw.Outcome == sessionpipe.WakeNotSent:
-		r.add(id, "warning", "At the last check that had a wake to send, "+pw.Text, "Looptender wakes a Claude Code session only while a `sessionpipe wait` runs in it, because sessionpipe answers from a copy otherwise. Every check looks again; nothing was counted as sent and nothing needs a resume.")
+		r.add(id, "warning", "The last wake did not go out: "+pw.Text, "Looptender wakes a Claude Code session only while a `sessionpipe wait` runs in it, because sessionpipe answers from a copy otherwise. Every check looks again; nothing was counted as sent and nothing needs a resume.")
 	case pw.Held && pw.Outcome == sessionpipe.WakeAnsweredByCopy:
 		r.add(id, "warning", "The next wake is held: "+pw.Text+".", "sessionpipe answers from a copy when a live process holds the idle session and nothing in the session takes the message, for Claude Code a session open in a window with no `sessionpipe wait` parked in it. The session itself did not get the wake. Use the session yourself, which lets wakes go on after its next turn, or run looptender resume for this loop; the next wake is answered by a copy again unless that changes.")
 	case pw.Held:
-		fix := "Look at why sessionpipe did not take it; a refusal's code says what to change in sessionpipe (ask_off: sessionpipe ask on; folder: sessionpipe control folders add; harness: the session is not one sessionpipe can reach)."
-		r.add(id, "warning", "The next wake is held: "+pw.Text+".", fix)
+		r.add(id, "warning", "The next wake is held: "+sessionpipeWakeHeldFact(pw.Outcome, pw.Code, *pw.Until)+".", sessionpipeWakeStep(pw.Outcome, pw.Code)+".")
 	case time.Duration(pw.ForSeconds)*time.Second >= time.Hour:
 		r.add(id, "warning", "A wake has been outstanding for a long time: "+pw.Text, "Look at the session: sessionpipe delivered the wake and the agent is still answering, or the delivery is stuck in sessionpipe. Wakes resume once it ends.")
 	default:

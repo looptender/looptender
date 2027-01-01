@@ -219,6 +219,8 @@ func (l Limits) Configured() []string {
 	return names
 }
 
+const ObservedBoundsNote = "no loop-wide limit is configured, and none is needed to bound sends: an observed session is sent nothing"
+
 const UnboundedWarning = "no loop-wide limit is configured (loop.limits deadline, max_sends or no_progress_timeout); automatic sends repeat until complete, stop, pause or a hold"
 
 type SwitchBack struct {

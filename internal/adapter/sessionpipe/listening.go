@@ -27,20 +27,33 @@ const (
 
 const StartListening = "type in the chat: \"Run `sessionpipe wait` in the background and keep it running.\""
 
+const nothingSent = "nothing was sent: "
+
 func ListeningCode(ctx context.Context, target config.Sessionpipe) string {
 	return New(target, "").listeningCode(ctx)
 }
 
 func NotListeningText(code string) string {
+	why := "sessionpipe control status could not be read, so it is not known whether the chat is listening"
 	switch code {
 	case CodeNotListening:
-		return "no wake was sent: the chat is not listening; " + StartListening
+		why = "the chat is not listening"
 	case CodeNoDaemon:
-		return "no wake was sent: sessionpipe's background service is not answering (no_daemon), so the chat cannot be listening; run sessionpipe doctor, then " + StartListening
+		why = "sessionpipe's background service is not answering (no_daemon), so the chat cannot be listening"
 	case CodeSessionpipeTooOld:
-		return "no wake was sent: this sessionpipe does not say which chats are listening; update it (sessionpipe update), then " + StartListening
+		why = "this sessionpipe does not say which chats are listening"
 	}
-	return "no wake was sent: sessionpipe control status could not be read, so it is not known whether the chat is listening; run sessionpipe doctor, then " + StartListening
+	return nothingSent + why + "; " + ListeningStep(code)
+}
+
+func ListeningStep(code string) string {
+	switch code {
+	case CodeNotListening:
+		return StartListening
+	case CodeSessionpipeTooOld:
+		return "update it (sessionpipe update), then " + StartListening
+	}
+	return "run sessionpipe doctor, then " + StartListening
 }
 
 func (a *Adapter) WakeHeldBack(ctx context.Context) (string, bool) {

@@ -42,44 +42,44 @@ type listedSession struct {
 	s readState
 }
 
-func List(path string, now time.Time) (Listing, error) {
+func tailLines(path string) (lines [][]byte, partial bool, err error) {
 	before, err := snapshot.Stat(path)
 	if err != nil {
-		return Listing{}, fmt.Errorf("the sessionpipe events file cannot be read: %w", pathless(err))
+		return nil, false, fmt.Errorf("the sessionpipe events file cannot be read: %w", pathless(err))
 	}
 	if !before.Mode().IsRegular() {
-		return Listing{}, ErrNotRegular
+		return nil, false, ErrNotRegular
 	}
 	if refused, known := othersCanWrite(path, before); known && refused {
-		return Listing{}, ErrWritableByOthers
+		return nil, false, ErrWritableByOthers
 	}
 	f, err := openEvents(path)
 	if err != nil {
-		return Listing{}, fmt.Errorf("the sessionpipe events file cannot be read: %w", pathless(err))
+		return nil, false, fmt.Errorf("the sessionpipe events file cannot be read: %w", pathless(err))
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return Listing{}, fmt.Errorf("the sessionpipe events file cannot be read: %w", pathless(err))
+		return nil, false, fmt.Errorf("the sessionpipe events file cannot be read: %w", pathless(err))
 	}
 	if !info.Mode().IsRegular() || !os.SameFile(before, info) {
-		return Listing{}, errors.New("the sessionpipe events file changed while it was opened")
+		return nil, false, errors.New("the sessionpipe events file changed while it was opened")
 	}
 	size, start := info.Size(), int64(0)
-	partial := size > MaxReadPerCheck
+	partial = size > MaxReadPerCheck
 	if partial {
 		start = size - MaxReadPerCheck
 	}
 	buf := make([]byte, size-start)
 	n, rerr := f.ReadAt(buf, start)
 	if rerr != nil && !errors.Is(rerr, io.EOF) {
-		return Listing{}, fmt.Errorf("the sessionpipe events file cannot be read: %w", pathless(rerr))
+		return nil, false, fmt.Errorf("the sessionpipe events file cannot be read: %w", pathless(rerr))
 	}
 	buf = buf[:n]
 	if partial {
 		nl := bytes.IndexByte(buf, '\n')
 		if nl < 0 {
-			return Listing{Partial: true}, nil
+			return nil, true, nil
 		}
 		buf = buf[nl+1:]
 	}
@@ -88,9 +88,17 @@ func List(path string, now time.Time) (Listing, error) {
 	} else {
 		buf = buf[:last+1]
 	}
+	return bytes.Split(buf, []byte{'\n'}), partial, nil
+}
+
+func List(path string, now time.Time) (Listing, error) {
+	lines, partial, err := tailLines(path)
+	if err != nil {
+		return Listing{}, err
+	}
 	seen := map[string]*listedSession{}
 	var order []string
-	for _, line := range bytes.Split(buf, []byte{'\n'}) {
+	for _, line := range lines {
 		if len(line) > MaxLine || len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
