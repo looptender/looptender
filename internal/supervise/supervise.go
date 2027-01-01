@@ -1051,7 +1051,7 @@ func (t *tick) run() error {
 		Nudges:   t.st.Nudges, HeldNudges: t.st.HeldNudges, QueueDeferrals: t.st.QueueDeferrals, MaxNudges: loop.Progress.MaxNudges,
 		Reprompts: t.st.Reprompts, MaxReprompts: loop.Errors.MaxReprompts, BackoffKept: t.st.Reprompts == 0 && !t.st.LastRepromptAt.IsZero(),
 		SinceLastReprompt: sinceReprompt, Backoff: loop.Errors.Backoff.Duration, NoResetWait: t.noResetWait,
-		SwitchBackReady: t.switchBackReady(target),
+		SwitchBackReady: t.switchBackReady(target), ReturnKeepsLanes: t.returnKeepsLanes(agent),
 		QuotaSwitch:     qsInput,
 		PersonalReserve: prInput,
 		HoldAt:          qhInput,
@@ -2008,6 +2008,21 @@ func (t *tick) switchBackReady(target string) bool {
 	}
 	t.returnTo = c.ID
 	return c.ID != ""
+}
+
+func (t *tick) returnKeepsLanes(now config.Agent) bool {
+	if t.returnTo == "" || now.Adapter != "bb" || now.BB == nil || now.BB.Thread == "" {
+		return false
+	}
+	to := t.loop.Agent
+	if t.returnTo != state.Primary {
+		c, ok := t.fb.Find(t.returnTo)
+		if !ok || isNewThread(c) {
+			return false
+		}
+		to = c.Agent
+	}
+	return to.Adapter == "bb" && to.BB != nil && to.BB.Thread == now.BB.Thread
 }
 
 func (t *tick) routesAbove(target string) []decide.ReturnRoute {
