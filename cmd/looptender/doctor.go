@@ -150,6 +150,10 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	r.Loop = cfg.Loop.Name
 	r.add("config", "ok", "Configuration and configured fallbacks validate.", "")
+	if _, changed := configChanged(cfg); changed {
+		doctorConfigLocation(&r, cfg)
+		return printDoctor(e, r, *asJSON)
+	}
 	if advice := laneRouteFoldersAdvice(cfg); advice != "" {
 		r.add("lanes.route_folders", "warning", strings.ToUpper(advice[:1])+advice[1:]+".", strings.ToUpper(laneRouteFoldersFix[:1])+laneRouteFoldersFix[1:]+".")
 	}
@@ -179,6 +183,7 @@ func doctor(e env, args []string, run doctorRun) int {
 		r.add("session.directory", status, message, fix)
 	}
 	doctorFile(&r, "config.permissions", *path, false)
+	doctorConfigLocation(&r, cfg)
 	if cfg.Loop.Fallbacks != "" {
 		doctorFile(&r, "fallbacks.permissions", cfg.Loop.Fallbacks, false)
 	}
@@ -418,6 +423,8 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	r.add("scheduler", schedulerStatus, d.Message, "Service installation and external schedulers are not verified; a responding daemon can still be waiting on a stuck check.")
 	doctorServiceBootStart(e.ctx, &r, cfg.Loop.StateDir, *offline)
+	doctorServicePath(&r, cfg)
+	doctorConfiguredPrograms(&r, cfg)
 	r.add("supervisor.live_version", buildStatus, "Live daemon build comparison: "+d.BinaryComparison+".", "A different build label does not establish which is newer; empty and dev labels cannot identify a build.")
 	if b := describeBuildAdoption(cfg.Loop.StateDir, d, time.Now()); b != nil {
 		status, fix := "ok", ""
@@ -452,7 +459,9 @@ func doctor(e env, args []string, run doctorRun) int {
 	}
 	doctorFailedChecks(&r, st, stateErr == nil)
 	doctorAgentPending(&r, cfg.Loop.StateDir, st.LastCheck)
+	doctorReportChannel(&r, cfg.Loop.Report)
 	doctorUnreadWorktrees(&r, cfg.Loop)
+	doctorAgentReach(e.ctx, &r, cfg)
 	doctorDaemonClaims(&r, st, stateErr == nil, d)
 	held := loopHeld(ctl, ctlErr != nil)
 	if r.Archived != nil {
@@ -539,6 +548,9 @@ func doctorTickBudget(r *doctorReport, l config.Loop) {
 func doctorNetworkCheck(ctx context.Context, r *doctorReport, l config.Loop, st state.File, offline bool, cfgPath string) {
 	timeout := l.NetworkCheckTimeout()
 	switch {
+	case config.ObservedOnly(l.Adapter) && !l.Agent.WakesObserved():
+		r.add("network.check", "ok", "This loop only observes its session and sends it nothing, so it never makes the connectivity check; it was not tested.", "")
+		return
 	case !l.Network.Enabled():
 		r.add("network.check", "ok", "The connectivity check is off; wakes, re-prompts, handoffs and probes are attempted whatever the network is doing.", "")
 		return
@@ -744,7 +756,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		r.add(prefix+".account", "unavailable", "Antigravity login is inherited from the environment; doctor does not verify account identity or query /usage. Use `looptender accounts usage` for model-free quota reads.", "")
 		r.add(prefix+".capabilities", "unavailable", "Antigravity runs as a standalone ACP loop (`agy acp --stdio`). Permission requests hold the loop for a person; chat-only questions without ACP elicitation cannot be distinguished from a returned turn. Fallbacks and switch-back need antigravity.model.", "Review docs/antigravity.md before running unattended loops.")
 	case a.ACP != nil:
-		doctorACP(r, prefix, a.ACP)
+		doctorACP(ctx, r, prefix, a.ACP, offline, timeout)
 		return
 	case a.Sessionpipe != nil:
 		doctorSessionpipe(ctx, r, prefix, a.Sessionpipe, offline, timeout, run)
@@ -856,9 +868,21 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		return run(cmdCtx, resolved, args, env, workdir)
 	}
 	out, err := call("--version")
+	version := ""
+	if err == nil {
+		version = doctorAgentVersion(a.Adapter, out)
+	}
+	printCursor := a.Cursor != nil && !a.Cursor.ACP()
+	grokBinary, cursorCLI := "", false
+	if err == nil && printCursor {
+		grokBinary = doctorGrokBinaryVersion(out)
+		cursorCLI = version != ""
+	}
 	if err != nil {
 		r.add(prefix+".version", "unavailable", "CLI version command failed, timed out, or exceeded its output limit.", "Check the executable and supported --version interface; raw output is withheld.")
-	} else if v := doctorAgentVersion(a.Adapter, out); v != "" && a.Cursor != nil && !a.Cursor.ACP() {
+	} else if grokBinary != "" {
+		doctorCursorGrokBinaryVersion(r, prefix+".version", grokBinary, a.Cursor.FreshStartVersions)
+	} else if v := version; v != "" && printCursor {
 		doctorCursorVersion(r, prefix+".version", v)
 	} else if v != "" {
 		doctorAgentTestedVersion(r, prefix+".version", a, v)
@@ -888,6 +912,10 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 	} else if a.Cursor != nil {
 		if doctorCursorEnvCredential(env) {
 			r.add(prefix+".login", "unavailable", "A Grok Build API key or token is supplied through the environment. The status command describes the stored login, which may not be the credential a turn uses, so it was not queried.", "Verify the key with Grok Build; doctor does not read or test it.")
+		} else if grokBinary != "" {
+			r.add(prefix+".login", "unavailable", "Login status was not queried: this executable is the Grok binary, which has no status command and would read the word as a prompt.", "Check the login with Grok Build's own commands; doctor never signs in or out. With cursor.transport: acp, doctor reports the stored login file instead.")
+		} else if !cursorCLI {
+			r.add(prefix+".login", "unavailable", "Login status was not queried: the executable did not identify itself as an agent CLI version whose status command is known.", "Check the installed CLI version and its login by hand; doctor never signs in or out.")
 		} else {
 			out, err := call("status", "--format", "json")
 			doctorCursorLogin(r, prefix+".login", out, err)
@@ -895,6 +923,13 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 	} else if a.Codex != nil {
 		_, err := call("login", "status")
 		doctorCodexLogin(r, prefix+".login", err)
+	} else if a.Antigravity != nil {
+		if !doctorVersionAtLeast(version, antigravityLoginStatusSince) {
+			r.add(prefix+".login", "unavailable", "Login status was not queried: `agy login --status` is documented from agy "+antigravityLoginStatusSince+", and this CLI did not report that version or a later one.", antigravityLoginFix)
+		} else {
+			_, err := call("login", "--status")
+			doctorAntigravityLogin(r, prefix+".login", err)
+		}
 	}
 	return workspace, resolvedBBCLI, bbHostID, permission
 }

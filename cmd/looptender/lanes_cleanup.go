@@ -8,17 +8,19 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/codexreach"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/diskspace"
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/lanedisk"
-	"github.com/looptender/looptender/internal/winbatch"
+	"github.com/looptender/looptender/internal/nativelane"
 )
 
 const (
@@ -144,6 +146,9 @@ func lanesCleanupCommand(e env, args []string, run, listRun doctorRun, nowFn fun
 	if err != nil {
 		e.errf("lanes: configuration unavailable or invalid; inspect it privately")
 		return exitUsage
+	}
+	if refuseChangedConfig(e, cfg, "lanes cleanup") {
+		return exitFailed
 	}
 	a := cfg.Loop.Agent
 	if a.Adapter != "bb" || a.BB == nil || !transferThreadID.MatchString(a.BB.Thread) {
@@ -296,13 +301,25 @@ func runLaneCleanup(ctx context.Context, spec laneCleanupSpec, fresh laneDiskInv
 		case f.Head != w.Head || f.Branch != w.Branch:
 			o.Kept = append(o.Kept, fmt.Sprintf("worktree %s: its commit or branch changed since the request", w.Path))
 			continue
+		case !sameThreads(f.Threads, w.Threads):
+			o.Kept = append(o.Kept, fmt.Sprintf("worktree %s: the lanes working in it changed since the request", w.Path))
+			continue
 		}
 		repo := repos[f.Repository]
 		if repo == "" {
 			o.Kept = append(o.Kept, fmt.Sprintf("worktree %s: its progress repository is not configured", w.Path))
 			continue
 		}
-		if err := removeTree(ctx, repo, w.Path); err != nil {
+		err := removeTree(ctx, repo, w.Path)
+		if exposed := (*codexreach.Exposure)(nil); errors.As(err, &exposed) {
+			o.Kept = append(o.Kept, fmt.Sprintf("worktree %s: %s. %s, or remove the worktree yourself", w.Path, exposed.Found(), exposed.Fix()))
+			continue
+		}
+		if refused := (*gitexec.Refusal)(nil); errors.As(err, &refused) {
+			o.Kept = append(o.Kept, fmt.Sprintf("worktree %s: %s. %s, or remove the worktree yourself", w.Path, refused.Reason, refused.Fix))
+			continue
+		}
+		if err != nil {
 			o.Kept = append(o.Kept, fmt.Sprintf("worktree %s: git worktree remove refused it", w.Path))
 			continue
 		}
@@ -329,6 +346,10 @@ func runLaneCleanup(ctx context.Context, spec laneCleanupSpec, fresh laneDiskInv
 	return o
 }
 
+func sameThreads(a, b []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
+}
+
 func realDirectoryUnder(root, p string) bool {
 	fi, err := os.Lstat(p)
 	if err != nil || !fi.IsDir() {
@@ -346,13 +367,89 @@ func realDirectoryUnder(root, p string) bool {
 	return err == nil && filepath.Clean(resolved) == filepath.Join(resolvedRoot, rel)
 }
 
-func gitWorktreeRemove(ctx context.Context, repo, path string) error {
-	cmd := exec.CommandContext(ctx, "git", "-C", repo, "worktree", "remove", "--", path)
-	cmd.Env = envvar.WithoutSupervisorSession(os.Environ())
-	cmd.WaitDelay = time.Second
-	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
-	winbatch.Quote(cmd)
-	return cmd.Run()
+func cleanupReach(cfg *config.Config, inv transferInventory) codexreach.Set {
+	reach := codexreach.Of(nativelane.LoopAgents(cfg)...)
+	for _, t := range append([]inventoryThread{inv.Target}, inv.Lanes...) {
+		if t.Provider == "codex" {
+			reach.AddFolder(t.Path)
+		}
+	}
+	return reach
+}
+
+func gitWorktreeRemove(ctx context.Context, reach codexreach.Set, repo, path string) error {
+	for _, dir := range []string{repo, path} {
+		if err := reach.Repository(dir, gitReader(ctx, dir)); err != nil {
+			return err
+		}
+	}
+	main, err := gitexec.SharedFolder(repo)
+	if err != nil {
+		return err
+	}
+	tree, err := gitexec.SharedFolder(path)
+	if err != nil {
+		return err
+	}
+	if !tree.Linked || tree.Folder != main.Folder {
+		return &gitexec.Refusal{Reason: "it is not a worktree of the loop's repository", Fix: "Check the repository the loop's progress settings name"}
+	}
+	env := append(gitexec.WithoutRepository(envvar.WithoutSupervisorSession(os.Environ())), "GIT_COMMON_DIR="+main.Folder)
+	run := func(args ...string) (string, string, error) {
+		cmd := gitexec.Progress(ctx, env, args...)
+		var stdout, stderr strings.Builder
+		cmd.WaitDelay = time.Second
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		return stdout.String(), stderr.String(), err
+	}
+	listing, _, err := run("-C", main.Folder, "config", "--list", "--show-scope", "-z")
+	if err != nil {
+		return err
+	}
+	if err := gitexec.OwnSettings(listing, func() (string, error) {
+		file := filepath.Join(tree.Own, "config.worktree")
+		if _, err := os.Lstat(file); err != nil {
+			return "", err
+		}
+		own, _, err := run("-C", main.Folder, "config", "--file", file, "--no-includes", "--list", "-z")
+		return own, err
+	}); err != nil {
+		return err
+	}
+	filters, err := gitexec.Filters(listing, true)
+	if err != nil {
+		return err
+	}
+	programs, _, err := run("-C", main.Folder, "--exec-path")
+	if err != nil {
+		return err
+	}
+	places := gitexec.Places{Folders: []string{repo, main.Folder, path}, Writable: reach.Holding, Programs: gitexec.ProgramFolders(programs)}
+	if filepath.Base(main.Folder) == ".git" {
+		places.Folders = append(places.Folders, filepath.Dir(main.Folder))
+	}
+	var args []string
+	refused := map[string]*gitexec.Refusal{}
+	for _, f := range filters {
+		if !f.Personal {
+			args = append(args, f.Off()...)
+		} else if why := f.Refused(places, "clean", "process"); why != nil {
+			refused[f.Name] = why
+			args = append(args, f.Stop()...)
+		} else {
+			args = append(args, f.Pin()...)
+		}
+	}
+	_, said, err := run(append(args, "-C", main.Folder, "worktree", "remove", "--", tree.Top)...)
+	if err != nil {
+		for name, why := range refused {
+			if strings.Contains(said, "'"+name+"'") {
+				return why
+			}
+		}
+	}
+	return err
 }
 
 func (c *panelChanges) prepareLaneCleanup(session, id, action string, req handoffRequest, now time.Time) panelChangeReply {
@@ -371,8 +468,12 @@ func (c *panelChanges) prepareLaneCleanup(session, id, action string, req handof
 	}
 	add := func(s string) { p.Lines = append(p.Lines, txt(s)) }
 	if action != panelHandoffReject {
-		if _, _, refused := c.loadVerifiedHandoffPredecessor(req); refused != nil {
+		cfg, _, refused := c.loadVerifiedHandoffPredecessor(req)
+		if refused != nil {
 			return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: "The loop this request names is not registered with that configuration and state directory. Nothing was removed."}}
+		}
+		if record, changed := configChanged(cfg); changed {
+			return panelChangeReply{Result: &panelResult{Outcome: "refused", Text: record.note() + " Nothing was removed."}}
 		}
 	}
 	if action == panelHandoffReject {
@@ -413,15 +514,21 @@ func (c *panelChanges) executeLaneCleanup(dir string, req handoffRequest, now ti
 	if cfg.Loop.Agent.Adapter != "bb" || cfg.Loop.Agent.BB == nil {
 		return panelResult{Outcome: "refused", Text: "The loop's primary is no longer a BB thread. Nothing was removed."}
 	}
+	if record, changed := configChanged(cfg); changed {
+		return panelResult{Outcome: "refused", Text: record.note() + " Nothing was removed."}
+	}
 	run, listRun := c.laneRun, c.laneRun
 	if run == nil {
 		run, listRun = doctorExec, doctorExecLimit(inventoryListLimit)
 	}
+	inv, fresh := readLaneDisk(ctx, cfg, "", "gh", req.LaneCleanup.ThreadStorage, 10*time.Second, run, listRun, false)
 	removeTree := c.laneRemove
 	if removeTree == nil {
-		removeTree = gitWorktreeRemove
+		reach := cleanupReach(cfg, inv)
+		removeTree = func(ctx context.Context, repo, path string) error {
+			return gitWorktreeRemove(ctx, reach, repo, path)
+		}
 	}
-	inv, fresh := readLaneDisk(ctx, cfg, "", "gh", req.LaneCleanup.ThreadStorage, 10*time.Second, run, listRun, false)
 	o := runLaneCleanup(ctx, *req.LaneCleanup, fresh, inventoryRepoPaths(inv), removeTree)
 	if err := resolveHandoffRequestWithRetry(dir, req.ID, req.Digest, handoffStatusApproved, "", "", "", now); err != nil {
 		o.Kept = append(o.Kept, "the request could not be marked approved; refresh the panel")

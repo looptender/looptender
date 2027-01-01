@@ -84,6 +84,9 @@ func transferReplaceChildren(e env, args []string) int {
 		e.errf("transfer replace-children: configuration unavailable; inspect it privately")
 		return exitUsage
 	}
+	if refuseChangedConfig(e, cfg, "transfer replace-children") {
+		return exitFailed
+	}
 	if cfg.Loop.Adapter != "bb" || cfg.Loop.BB == nil || cfg.Loop.HasRouteList() {
 		return fail(errors.New("supported only for a single BB primary without fallbacks; a fallback uses bb.replace_blocked_children"))
 	}
@@ -121,7 +124,7 @@ func transferReplaceChildren(e env, args []string) int {
 		perm = config.DefaultNewThreadPermission
 	}
 	deadline := time.Now().Add(replaceChildrenBudget)
-	p := supervise.ReplacePlan{Loop: cfg.Loop.Name, Coordinator: cfg.Loop.BB.Thread, Provider: cfg.Loop.Provider, Model: *model, Reasoning: *reasoning,
+	p := supervise.ReplacePlan{Loop: cfg.Loop.Name, Name: namingForConfig(cfg).DisplayName, Coordinator: cfg.Loop.BB.Thread, Provider: cfg.Loop.Provider, Model: *model, Reasoning: *reasoning,
 		Permission: perm, AllOldProvider: *all, Lifetime: cfg.Loop.Limits.MaxChildSuccessors, DryRun: *dryRun, MemoryDir: prompt.ObserveSharedPointers(cfg.Loop).MemoryDir, Only: onlyLanes}
 	envm := supervise.ChildMoveEnv{
 		Left: func() time.Duration { return time.Until(deadline) },

@@ -113,14 +113,15 @@ func run(world string, args []string) int {
 		case "status":
 			return emit(world, args[2]+".retries", `{"retries":[]}`)
 		case "cancel":
-			if _, err := os.Stat(filepath.Join(world, args[2]+".retry-pending")); err != nil {
-				fmt.Println(`{"ok":false,"error":{"code":"no_pending_retry","message":"fictional"}}`)
-				return 1
+			var rows []map[string]any
+			readJSON(filepath.Join(world, args[2]+".queue"), &rows)
+			for _, r := range rows {
+				if p, _ := r["payload"].(map[string]any); p["kind"] == "retry" {
+					return deleteQueued(world, args[2], fmt.Sprint(r["id"]))
+				}
 			}
-			os.Remove(filepath.Join(world, args[2]+".retry-pending"))
-			b, _ := json.Marshal(map[string]any{"ok": true, "threadId": args[2], "queuedMessageId": "qm_example1"})
-			fmt.Println(string(b))
-			return 0
+			fmt.Println(`{"ok":false,"error":{"code":"no_pending_retry","message":"fictional"}}`)
+			return 1
 		}
 	}
 	if len(args) == 3 && args[0] == "concurrency-limit" && args[1] == "status" && args[2] == "--json" {
@@ -153,9 +154,16 @@ func run(world string, args []string) int {
 		return emit(world, arg(args, 2)+".show", `{"thread":{"status":"idle"}}`)
 	case "list":
 		if p := flagValue(args, "--parent-thread"); p != "" {
-			return emit(world, p+".children", `[]`)
+			return listChildren(world, p, flagValue(args, "--limit"))
 		}
 		return emit(world, "place.list", `[]`)
+	case "queue":
+		switch arg(args, 2) {
+		case "list":
+			return emit(world, arg(args, 3)+".queue", `[]`)
+		case "delete":
+			return deleteQueued(world, arg(args, 3), arg(args, 4))
+		}
 	case "interactions":
 		return emit(world, arg(args, 3)+".interactions", `[]`)
 	case "log":
@@ -175,6 +183,31 @@ func run(world string, args []string) int {
 		if parent := flagValue(args, "--parent-thread"); parent != "" {
 			return moveChild(world, arg(args, 2), parent)
 		}
+	}
+	fmt.Println(`{"ok":true}`)
+	return 0
+}
+
+func deleteQueued(world, thread, id string) int {
+	path := filepath.Join(world, thread+".queue")
+	var rows []map[string]any
+	readJSON(path, &rows)
+	kept := []map[string]any{}
+	for _, r := range rows {
+		if r["id"] != id {
+			kept = append(kept, r)
+		}
+	}
+	if len(kept) == len(rows) {
+		fmt.Println(`{"ok":false,"error":{"code":"invalid_request","message":"fictional"}}`)
+		return 1
+	}
+	writeJSON(path, kept)
+	var show map[string]map[string]any
+	readJSON(filepath.Join(world, thread+".show"), &show)
+	if n, ok := show["thread"]["queuedMessageCount"].(float64); ok && n > 0 {
+		show["thread"]["queuedMessageCount"] = n - 1
+		writeJSON(filepath.Join(world, thread+".show"), show)
 	}
 	fmt.Println(`{"ok":true}`)
 	return 0
@@ -206,6 +239,24 @@ func killDue(path string) bool {
 	}
 	os.WriteFile(path, []byte(strconv.Itoa(n-1)), 0o600)
 	return false
+}
+
+func listChildren(world, parent, limit string) int {
+	var listed []json.RawMessage
+	readJSON(filepath.Join(world, parent+".children"), &listed)
+	page := 200
+	if n, err := strconv.Atoi(limit); err == nil {
+		page = n
+	}
+	if len(listed) <= page {
+		return emit(world, parent+".children", `[]`)
+	}
+	out, err := json.Marshal(listed[:page])
+	if err != nil {
+		return 1
+	}
+	fmt.Println(string(out))
+	return 0
 }
 
 func moveChild(world, child, parent string) int {
@@ -534,6 +585,15 @@ func turn(world, cli string, args []string) int {
 	if mode == "" {
 		mode = readMode(filepath.Join(world, "net.mode"), "online")
 	}
+	if mode == "limit" {
+		if resets, ok := limitResets(world); ok {
+			if !time.Now().Before(resets) {
+				mode = "online"
+			} else if cli == "claude" {
+				fmt.Printf(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":%d}}`+"\n", resets.Unix())
+			}
+		}
+	}
 	if declined(cli, mode) {
 		if cli == "claude" && mode == "refused" {
 			return 0
@@ -547,6 +607,7 @@ func turn(world, cli string, args []string) int {
 		fmt.Println("<html><body>Fictional sign-in page</body></html>")
 		return 1
 	case "online":
+		workStep(world)
 		switch cli {
 		case "claude":
 			fmt.Printf(`{"type":"result","subtype":"success","is_error":false,"session_id":%q,"api_error_status":null}`+"\n", HeadlessSession)
@@ -567,6 +628,42 @@ func turn(world, cli string, args []string) int {
 		fmt.Printf(`{"type":"thread.started","thread_id":%q}`+"\n"+`{"type":"turn.failed","error":{"type":"stream_disconnected"}}`+"\n", HeadlessSession)
 	}
 	return 1
+}
+
+func limitResets(world string) (time.Time, bool) {
+	path := filepath.Join(world, "limit.resets")
+	seconds, err := strconv.ParseInt(readMode(path, ""), 10, 64)
+	if err == nil && seconds > 0 {
+		return time.Unix(seconds, 0), true
+	}
+	lasts, err := time.ParseDuration(readMode(filepath.Join(world, "limit.lasts"), ""))
+	if err != nil || lasts <= 0 {
+		return time.Time{}, false
+	}
+	resets := time.Unix(time.Now().Add(lasts).Unix(), 0)
+	if os.WriteFile(path, []byte(strconv.FormatInt(resets.Unix(), 10)), 0o600) != nil {
+		return time.Time{}, false
+	}
+	return resets, true
+}
+
+func workStep(world string) {
+	tasks, err := os.ReadFile(filepath.Join(world, "tasks.txt"))
+	if err != nil {
+		return
+	}
+	done, _ := os.ReadFile(filepath.Join(world, "done.txt"))
+	list := strings.Split(strings.TrimSpace(string(tasks)), "\n")
+	finished := strings.Count(string(done), "\n")
+	if finished >= len(list) {
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(world, "done.txt"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	fmt.Fprintf(f, "%s finished step %d of %d: %s\n", time.Now().UTC().Format("15:04:05Z"), finished+1, len(list), list[finished])
+	f.Close()
 }
 
 func readMode(path, fallback string) string {

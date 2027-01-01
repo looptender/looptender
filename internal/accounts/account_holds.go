@@ -24,6 +24,7 @@ const (
 type RestrictedAccount struct {
 	Account    string    `json:"account"`
 	RecordedAt time.Time `json:"recordedAt"`
+	Several    bool      `json:"several,omitempty"`
 }
 
 const (
@@ -139,6 +140,10 @@ func RecordAccountHold(dir string, h AccountHold) error {
 }
 
 func ClearAccountHold(dir, account string) (removed AccountHold, cleared bool, err error) {
+	return ClearReviewedHold(dir, account, nil)
+}
+
+func ClearReviewedHold(dir, account string, reviewed func(AccountHold) bool) (removed AccountHold, cleared bool, err error) {
 	if !config.ValidAccountID(account) || checkDir(dir) != nil {
 		return AccountHold{}, false, ErrInvalid
 	}
@@ -149,6 +154,9 @@ func ClearAccountHold(dir, account string) (removed AccountHold, cleared bool, e
 	}
 	err = updateAccountHolds(dir, func(f *AccountHoldsFile) (bool, error) {
 		removed, cleared = f.Holds[account]
+		if cleared && reviewed != nil && !reviewed(removed) {
+			return false, ErrHoldChanged
+		}
 		delete(f.Holds, account)
 		return cleared, nil
 	})
@@ -196,7 +204,7 @@ func nameRestrictedAccounts(dir string, f ProviderRestrictionsFile) {
 	}
 	for provider, r := range f.Restrictions {
 		if a, ok := holds.RestrictedAccounts[provider]; ok && a.RecordedAt.Equal(r.RecordedAt) {
-			r.Account = a.Account
+			r.Account, r.Several = a.Account, a.Several
 			f.Restrictions[provider] = r
 		}
 	}
@@ -213,7 +221,7 @@ func saveRestrictedAccount(dir string, r ProviderRestriction) error {
 	if f.RestrictedAccounts == nil {
 		f.RestrictedAccounts = map[string]RestrictedAccount{}
 	}
-	f.RestrictedAccounts[r.Provider] = RestrictedAccount{Account: r.Account, RecordedAt: r.RecordedAt}
+	f.RestrictedAccounts[r.Provider] = RestrictedAccount{Account: r.Account, RecordedAt: r.RecordedAt, Several: r.Several}
 	return saveAccountHolds(dir, f)
 }
 

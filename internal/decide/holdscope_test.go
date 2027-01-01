@@ -73,7 +73,9 @@ func TestWidestRestrictionCode(t *testing.T) {
 		{"billing_error", []string{"", "unavailable", "rate_limit", "refusal"}, "billing_error"},
 		{"billing_error", []string{"billing_error", "account_on_hold"}, "account_on_hold"},
 		{"account_on_hold", []string{"billing_error"}, "account_on_hold"},
-		{"rate_limit", []string{"account_on_hold"}, "rate_limit"},
+		{"rate_limit", []string{"account_on_hold"}, "account_on_hold"},
+		{"permission_error", []string{"billing_error", "account_on_hold"}, "account_on_hold"},
+		{"permission_error", []string{"billing_error", "forbidden"}, "permission_error"},
 	} {
 		if got := WidestRestrictionCode(tc.current, tc.others...); got != tc.want {
 			t.Errorf("%q with %q: %q, want %q", tc.current, tc.others, got, tc.want)
@@ -146,6 +148,50 @@ func TestPersonMoveRefusesAHeldAccount(t *testing.T) {
 		}
 		if got == MoveAccountHeld && got.Reason("south") == MoveVerdict("").Reason("south") {
 			t.Errorf("%s: no reason of its own", tc.name)
+		}
+	}
+}
+
+func TestNarrowRestriction(t *testing.T) {
+	forbidden := evidence.Detail{Source: "claude_result", HTTPStatus: evidence.Number(403)}
+	coded := func(category, code string) evidence.Detail {
+		return evidence.Detail{Source: "bb_provider_error", Category: category, Code: code}
+	}
+	for _, tc := range []struct {
+		name            string
+		d               evidence.Detail
+		stated, several bool
+		want            NarrowVerdict
+	}{
+		{"a bare 403", forbidden, true, false, NarrowAllowed},
+		{"permission_error", coded("", "permission_error"), true, false, NarrowAllowed},
+		{"permission_denied", coded("", "permission_denied"), true, false, NarrowAllowed},
+		{"forbidden", coded("", "forbidden"), true, false, NarrowAllowed},
+		{"oauth_org_not_allowed", coded("", "oauth_org_not_allowed"), true, false, NarrowAllowed},
+		{"billing beside a 403", evidence.Detail{Source: "claude_result", Code: "billing_error", HTTPStatus: evidence.Number(403)}, true, false, NarrowAllowed},
+		{"no evidence", evidence.Detail{}, true, false, NarrowAllowed},
+		{"no stated account", forbidden, false, false, NarrowNoAccount},
+		{"a second account refused", forbidden, true, true, NarrowSeveralAccounts},
+		{"account on hold", coded("", "account_on_hold"), true, false, NarrowRealRestriction},
+		{"account on hold as the category", coded("account_on_hold", "permission_error"), true, false, NarrowRealRestriction},
+		{"a policy block as the category", coded("policy", "permission_error"), true, false, NarrowRealRestriction},
+		{"a policy code", coded("", "cyberPolicy"), true, false, NarrowRealRestriction},
+		{"on hold wins over the other reasons", coded("", "account_on_hold"), false, true, NarrowRealRestriction},
+	} {
+		if got := NarrowRestriction(tc.d, tc.stated, tc.several); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestWiderRestriction(t *testing.T) {
+	d := func(code string) evidence.Detail { return evidence.Detail{Source: "codex_events", Code: code} }
+	order := []evidence.Detail{d("billing_error"), d("permission_error"), d("account_on_hold")}
+	for i, current := range order {
+		for j, next := range order {
+			if got := WiderRestriction(current, next); got != (j > i) {
+				t.Errorf("%s then %s: %v", current.Code, next.Code, got)
+			}
 		}
 	}
 }

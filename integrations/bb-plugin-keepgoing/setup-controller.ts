@@ -5,7 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { goalDetails } from "./status-details.ts";
 import { shownNameOf } from "./loop-label.ts";
-import { SetupProjectRequiredError, cleanDisplayName, conversationTask, checkSchema, failureMessage, refusalMessage, refusedReportSchema, setupInput, targetOf, statusFollowsStandard, type ContinuationCandidate, type HandoffRequestSummary, type Refusal, type SetupFailure, type SetupTarget, type SetupPlan, type SetupRecord, type SetupResult, type ThreadSetupMeta, type DecisionsChoice, type NamingFacts, type TitleChange, type TitleOutcome } from "./setup-contract.ts";
+import { SetupProjectRequiredError, cleanDisplayName, conversationTask, checkSchema, failureMessage, refusalMessage, refusedReportSchema, servicePathRefusal, setupInput, targetOf, statusFollowsStandard, type ContinuationCandidate, type HandoffRequestSummary, type Refusal, type SetupFailure, type SetupTarget, type SetupPlan, type SetupRecord, type SetupResult, type ThreadSetupMeta, type DecisionsChoice, type NamingFacts, type TitleChange, type TitleOutcome } from "./setup-contract.ts";
 import { planBounds, sameBounds, type Bounds } from "./new-thread-contract.ts";
 import type { TakeoverChoice } from "./setup-host.ts";
 import { lineageOf, pickPredecessor, type Predecessor, type ThreadLinks } from "./predecessor.ts";
@@ -154,6 +154,8 @@ export function createSetupController(d: SetupDependencies) {
       const start = await d.command(bin, existing, "start", json);
       const startRefused = start.code !== 0 ? refusedReportSchema.safeParse(start.data) : undefined;
       if (startRefused?.success) { d.changed(); return { ...result, ok: false, canStart: false, started: false, refused: startRefused.data.refusal, message: refusalMessage(startRefused.data.refusal, "start") }; }
+      const pathRefusal = start.code !== 0 ? servicePathRefusal(start.data) : undefined;
+      if (pathRefusal) { d.changed(); return { ...result, ok: false, started: false, serviceRefused: true, message: pathRefusal }; }
       d.changed();
       const confirmed = start.code === 0 && (!json || startedReport.safeParse(start.data).success);
       let publicationSaved = true;

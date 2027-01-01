@@ -79,7 +79,7 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 	var laneNetwork *string
 	if enable {
 		laneGit = fs.Bool("lane-git", false, "give each Codex lane its own repository and a permission profile that lets it commit there")
-		laneNetwork = fs.String("lane-network", "off", "with --lane-git: on lets lanes reach any network address")
+		laneNetwork = fs.String("lane-network", "off", "with --lane-git: on lets lanes reach any network address, and may let them reach this computer's local services, including your stored logins")
 	}
 	cfg, code := lanesNativeParse(e, name, fs, path, args)
 	if code >= 0 {
@@ -109,9 +109,22 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 	if cfg.Loop.Agent.Adapter == "bb" && cfg.Loop.Agent.Provider == "" {
 		primaryProvider = ""
 	}
+	observed := config.ObservedOnly(cfg.Loop.Adapter)
+	if observed {
+		p, err := observedLaneProvider(cfg)
+		if err != nil {
+			e.errf("lanes enable refused, nothing written: %v", err)
+			return exitFailed
+		}
+		primaryProvider = p
+	}
 	laneProvider, chosen := primaryProvider, false
 	if *provider != "" {
 		laneProvider, chosen = *provider, *provider != primaryProvider
+	}
+	if laneProvider == "" && observed {
+		e.errf("lanes enable: the loop's lane routes are on more than one provider; name the lane provider with --provider claude-code or --provider codex")
+		return exitUsage
 	}
 	if laneProvider == "" {
 		e.errf("lanes enable: the primary route names no provider; name the lane provider with --provider claude-code or --provider codex")
@@ -190,9 +203,10 @@ func lanesEnableCommand(e env, args []string, enable bool) int {
 }
 
 type lanesReviewRoute struct {
-	id    string
-	agent config.Agent
-	err   error
+	id       string
+	agent    config.Agent
+	err      error
+	laneOnly bool
 }
 
 func lanesReviewRoutes(cfg *config.Config, provider string) []lanesReviewRoute {
@@ -205,25 +219,35 @@ func lanesReviewRoutes(cfg *config.Config, provider string) []lanesReviewRoute {
 			}
 		}
 	}
+	own := len(ids)
+	for _, r := range cfg.Loop.LaneRoutes {
+		ids = append(ids, r.ID)
+	}
 	var out []lanesReviewRoute
-	for _, id := range ids {
+	for i, id := range ids {
 		a, ok := resolve(id)
 		if !ok || nativelane.RouteProvider(a) != provider {
 			continue
 		}
-		out = append(out, lanesReviewRoute{id: id, agent: a, err: nativelane.CheckRoute(a, provider)})
+		out = append(out, lanesReviewRoute{id: id, agent: a, err: nativelane.CheckRoute(a, provider), laneOnly: i >= own})
 	}
 	return out
 }
 
 func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen bool, routes []lanesReviewRoute, maxActive, maxPerDay int, git nativelane.GitOptions) {
+	observed := config.ObservedOnly(cfg.Loop.Adapter)
 	whose := "the coordinator's own"
-	if chosen {
+	switch {
+	case chosen:
 		whose = "chosen by you"
+	case observed:
+		whose = "the provider of the lane routes you configured"
 	}
 	fmt.Fprintf(w, "Lanes for loop %s\n", cfg.Loop.Name)
 	fmt.Fprintf(w, "  Lane provider   %s, %s\n", provider, whose)
-	fmt.Fprintf(w, "  Coordinator Git Codex permission profile selector on the primary route: %s\n", coordinatorProfilePresence(cfg.Loop.Agent))
+	if !observed {
+		fmt.Fprintf(w, "  Coordinator Git Codex permission profile selector on the primary route: %s\n", coordinatorProfilePresence(cfg.Loop.Agent))
+	}
 	if cfg.Loop.Agent.Adapter == "codex" {
 		fmt.Fprintln(w, "                  Only codex.extra_args checked. Effective Git access is unknown.")
 		fmt.Fprintln(w, "                  For a recommendation, run looptender lanes codex-profile --coordinator -c CONFIG")
@@ -244,6 +268,9 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 			model = ", " + r.agent.Claude.Model
 		}
 		line := fmt.Sprintf("%s (%s%s)", r.id, r.agent.Adapter, model)
+		if r.laneOnly {
+			line += ", a lane route: used for lanes only, not a route of the loop"
+		}
 		if r.err != nil {
 			line += " refused: " + strings.TrimPrefix(r.err.Error(), "native lanes: ")
 		}
@@ -253,6 +280,8 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 		lanesWriteGitReview(w, cfg, git)
 	} else if provider == "codex" {
 		fmt.Fprintf(w, "  Sandbox         %s, network as each route's Codex configuration sets it\n", nativelane.CodexLaneSandbox)
+		fmt.Fprintln(w, "  Network         where a route's configuration turns it on, lanes can reach any network address")
+		lanesWriteLocalServices(w, "                  ")
 		fmt.Fprintln(w, "  A lane writes   its worktree; its handoff folder; temporary folders (/tmp, $TMPDIR);")
 		fmt.Fprintln(w, "                  and any writable folders your own Codex configuration adds")
 		fmt.Fprintln(w, "  Your config     not read by Looptender: its writable roots, MCP servers, trusted projects")
@@ -260,12 +289,18 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 	} else {
 		fmt.Fprintln(w, "  Permissions     each route's own Claude Code settings")
 		fmt.Fprintln(w, "  A lane writes   what those settings allow; its handoff goes in its handoff folder")
+		fmt.Fprintln(w, "  Network         Looptender adds no limit: unless those settings do, lanes can reach any network address")
+		lanesWriteLocalServices(w, "                  ")
 	}
-	if provider == "codex" {
+	lanesWriteGitFolderReview(w, cfg, git.On)
+	switch {
+	case observed:
+		lanesWriteObservedReview(w, cfg, provider)
+	case provider == "codex":
 		fmt.Fprintln(w, "  Started by      this loop's supervisor, when the coordinator asks; at once when you run lanes spawn")
 		fmt.Fprintf(w, "  Coordinator     also writes its lane request folder, %s, from its next new Codex session\n", nativelane.RequestsDir(cfg.Loop.StateDir))
 		fmt.Fprintf(w, "  Requests        wait through pauses and holds; refused unstarted after %s, and when the loop is stopped\n", nativelane.RequestTTL)
-	} else {
+	default:
 		fmt.Fprintln(w, "  Started by      lanes spawn, when the coordinator or you run it")
 		if ids, _ := codexRoutes(cfg.Loop.Agent, cfg.FallbackSet); len(ids) > 0 {
 			fmt.Fprintf(w, "  Coordinator     its new Codex sessions also write the request folder, %s;\n", nativelane.RequestsDir(cfg.Loop.StateDir))
@@ -274,6 +309,27 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 	}
 	fmt.Fprintf(w, "  Caps            %d running, %d a day\n", maxActive, maxPerDay)
 	fmt.Fprintln(w, "  Never           another provider, sandbox bypass, approval flags; a lane at a limit is held")
+}
+
+func lanesWriteObservedReview(w io.Writer, cfg *config.Config, provider string) {
+	if provider == "codex" {
+		fmt.Fprintln(w, "  Started by      this loop's supervisor, when the observed session asks; at once when you run lanes spawn")
+		fmt.Fprintf(w, "  Requests        written to %s by lanes spawn in the observed session, if its own\n", nativelane.RequestsDir(cfg.Loop.StateDir))
+		fmt.Fprintln(w, "                  permissions allow; Looptender adds no folder to a session it did not start;")
+		fmt.Fprintf(w, "                  refused unstarted after %s, and when the loop is stopped\n", nativelane.RequestTTL)
+	} else {
+		fmt.Fprintln(w, "  Started by      lanes spawn, when the observed session or you run it; refused for the session")
+		fmt.Fprintln(w, "                  while the loop is not enabled, stopped, paused, waiting for a person or completed")
+	}
+	fmt.Fprintf(w, "  Own session     the session whose %s equals the ID in sessionpipe.session;\n", claudeCodeSessionVar)
+	fmt.Fprintln(w, "                  a cooperative check, not proof. Any other Claude Code session is refused")
+	fmt.Fprintln(w, "  Finished lanes  read with lanes wait, lanes list and lanes show; nothing is sent to the")
+	fmt.Fprintln(w, "                  observed session, and no lane is started through Sessionpipe")
+}
+
+func lanesWriteLocalServices(w io.Writer, indent string) {
+	fmt.Fprintln(w, indent+"and may reach the local services of your user on this computer, including this account's")
+	fmt.Fprintln(w, indent+"stored logins and Looptender's own router")
 }
 
 func lanesWriteGitReview(w io.Writer, cfg *config.Config, git nativelane.GitOptions) {
@@ -290,6 +346,7 @@ func lanesWriteGitReview(w io.Writer, cfg *config.Config, git nativelane.GitOpti
 	fmt.Fprintln(w, "                  never your repository, another lane's folder or anything of the coordinator's")
 	if git.Network {
 		fmt.Fprintln(w, "  Network         on: lanes can reach any network address")
+		lanesWriteLocalServices(w, "                  ")
 	} else {
 		fmt.Fprintln(w, "  Network         off: the coordinator fetches a lane's branch from its folder and pushes it")
 	}
@@ -308,28 +365,36 @@ func lanesSpawnCaller(cfg *config.Config) error {
 	if id := os.Getenv("BB_THREAD_ID"); id != "" && id != bbThreadOf(cfg) {
 		return errors.New("a BB thread can spawn lanes only for the loop it is the session of")
 	}
+	if observedLaneCaller(cfg) == observedCallerOtherSession {
+		return errObservedOtherSession
+	}
 	return nil
 }
 
 func lanesSpawnControl(cfg *config.Config) (string, error) {
 	ctl, err := control.Load(cfg.Loop.StateDir)
-	if err != nil {
-		return "", fmt.Errorf("the loop's control record cannot be read: %w", err)
+	agent := fromAgentSession() || observedLaneCaller(cfg) == observedCallerOwnSession
+	return lanesSpawnControlDecision(agent, ctl.Gate(), ctl.Summary(), err, cfg.Path())
+}
+
+func lanesSpawnControlDecision(agent bool, gate decide.Control, summary string, loadErr error, configPath string) (string, error) {
+	if loadErr != nil {
+		return "", fmt.Errorf("the loop's control record cannot be read: %w", loadErr)
 	}
-	if decide.ControlAdmitsLanes(ctl.Gate()) {
+	if decide.ControlAdmitsLanes(gate) {
 		return "", nil
 	}
-	if fromAgentSession() {
-		return "", fmt.Errorf("the loop's control state is %q, and an agent's session cannot start lanes in that state", ctl.Summary())
+	if agent {
+		return "", fmt.Errorf("the loop's control state is %q, and an agent's session cannot start lanes in that state", summary)
 	}
-	if ctl.Stop {
-		return "", fmt.Errorf("the loop is stopped; to resume it, run looptender resume -c %s", cfg.Path())
+	if gate.Stop {
+		return "", fmt.Errorf("the loop is stopped; to resume it, run looptender resume -c %s", configPath)
 	}
-	return fmt.Sprintf("the loop's control state is %q; the lane started because a person ran this command", ctl.Summary()), nil
+	return fmt.Sprintf("the loop's control state is %q; the lane started because a person ran this command", summary), nil
 }
 
 func lanesSpawnRequests(cfg *config.Config) bool {
-	if !ownSession(cfg) {
+	if !ownSession(cfg) && observedLaneCaller(cfg) != observedCallerOwnSession {
 		return false
 	}
 	f, _, err := nativelane.Load(cfg.Loop.StateDir)
@@ -339,7 +404,7 @@ func lanesSpawnRequests(cfg *config.Config) bool {
 func lanesSpawnCommand(e env, args []string) int {
 	fs, path := lanesNativeFlags("spawn")
 	id := fs.String("id", "", "lane ID, unique in this loop: lowercase letters, digits and dashes")
-	route := fs.String("route", "", "a configured route: primary, or a candidate ID in the loop's fallbacks file")
+	route := fs.String("route", "", "a configured route: primary, a candidate ID in the loop's fallbacks file, or a lane route ID of an observed loop")
 	repo := fs.String("repo", "", "absolute path of the repository to branch")
 	base := fs.String("base", "", "base to branch from, for example origin/main")
 	branch := fs.String("branch", "", "new branch for the lane's worktree")
@@ -352,13 +417,16 @@ func lanesSpawnCommand(e env, args []string) int {
 		e.errf("usage: looptender lanes spawn -c CONFIG --id ID --route ROUTE --repo DIR --base REF --branch NAME --prompt-file FILE")
 		return exitUsage
 	}
+	if refuseChangedConfig(e, cfg, "lanes spawn") {
+		return exitFailed
+	}
 	if err := lanesSpawnCaller(cfg); err != nil {
 		e.errf("lanes spawn refused, nothing started: %v", err)
 		return exitFailed
 	}
 	agent, ok := nativelane.RouteResolver(cfg)(*route)
 	if !ok {
-		e.errf("lanes spawn: route %q is not the primary or an enabled candidate of this loop", *route)
+		e.errf("lanes spawn: route %q is not the primary, an enabled candidate or a lane route of this loop", *route)
 		return exitUsage
 	}
 	if ok, reason := lanesAdmitted(); !ok {
@@ -373,6 +441,7 @@ func lanesSpawnCommand(e env, args []string) int {
 	req := nativelane.Request{
 		AllowedRepos: nativelane.LoopRepos(cfg),
 		OwnFolders:   cfg.Loop.LanesOwnFoldersOnly,
+		LoopAgents:   nativelane.LoopAgents(cfg),
 		Agreement:    prompt.WorkingAgreementObserver(cfg.Loop.StateDir),
 		StateDir:     cfg.Loop.StateDir, Loop: cfg.Loop.Name, ID: *id, Route: *route, Agent: agent,
 		Repo: *repo, Base: *base, Branch: *branch, PromptFile: *promptFile, SpentUntil: spentUntil,

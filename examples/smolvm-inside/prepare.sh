@@ -19,7 +19,7 @@ case $user in
   root | '' | *[!a-z0-9_-]* | [!a-z_]*) fail "USER must be an unprivileged account name, not \"$user\"" ;;
 esac
 [ -f "$binary" ] && [ -r "$binary" ] || fail "no readable Looptender binary at $binary"
-for helper in machine-init.sh as-user.sh; do
+for helper in machine-init.sh as-user.sh set-up-loop.sh; do
   [ -f "$here/$helper" ] || fail "$helper is missing beside prepare.sh"
 done
 
@@ -84,10 +84,12 @@ guest '
 
 guest_file as-user /usr/local/bin/as-user "$here/as-user.sh" || fail 'could not copy as-user'
 guest_file machine-init /usr/local/sbin/machine-init "$here/machine-init.sh" || fail 'could not copy machine-init'
+guest_file set-up-loop /usr/local/bin/set-up-loop "$here/set-up-loop.sh" || fail 'could not copy set-up-loop'
 guest '
   set -eu
   mv /usr/local/bin/as-user.new /usr/local/bin/as-user
   mv /usr/local/sbin/machine-init.new /usr/local/sbin/machine-init
+  mv /usr/local/bin/set-up-loop.new /usr/local/bin/set-up-loop
 ' helpers || fail 'could not install the helpers'
 
 guest '

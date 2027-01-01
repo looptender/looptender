@@ -10,6 +10,9 @@ import (
 )
 
 func singleRouteWarning(cfg *config.Config) string {
+	if config.ObservedOnly(cfg.Loop.Adapter) {
+		return ""
+	}
 	routes := 0
 	if cfg.FallbackSet != nil {
 		for _, c := range cfg.FallbackSet.Candidates {

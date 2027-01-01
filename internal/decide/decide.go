@@ -60,6 +60,7 @@ type Observation struct {
 	ResetsAt            time.Time
 	ResetUnknown        bool
 	LimitWindow         LimitWindow
+	LimitModel          string
 	IdleUsageLimit      bool
 	TurnModel           string
 	AwaitingInput       bool
@@ -432,6 +433,10 @@ func observedReason(o Observation) string {
 		s = "working"
 	case o.State == Idle && o.Background > 0:
 		s = "between turns, with background work running"
+	case o.State == Idle && o.ActiveChildren > 0:
+		s = "between turns, with child work running"
+	case o.State == Idle && o.ChildrenUnverified:
+		s = "between turns, with child work unverified"
 	case o.State == Idle:
 		s = "between turns"
 	default:
@@ -468,6 +473,7 @@ func observedWake(in Input) Decision {
 	ordinary := in
 	ordinary.ObservedOnly, ordinary.ObservedWake = false, false
 	ordinary.RepliesPending = 0
+	ordinary.UnannouncedLanes = 0
 	ordinary.IdleSpacing.HoldAfter = 0
 	d := decideRules(ordinary)
 	switch {

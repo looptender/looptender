@@ -52,6 +52,29 @@ func TestObservedTargetIsNeverWoken(t *testing.T) {
 	if got := observedReason(Observation{State: Error}); got != "its last turn ended in error"+ObservedReasonSuffix {
 		t.Fatal(got)
 	}
+	for _, tc := range []struct {
+		name string
+		obs  Observation
+		want string
+	}{
+		{"idle", Observation{State: Idle}, "between turns"},
+		{"background work", Observation{State: Idle, Background: 1}, "between turns, with background work running"},
+		{"child work", Observation{State: Idle, ActiveChildren: 2}, "between turns, with child work running"},
+		{"child work unverified", Observation{State: Idle, ChildrenUnverified: true}, "between turns, with child work unverified"},
+		{"child work running and unverified", Observation{State: Idle, ActiveChildren: 1, ChildrenUnverified: true}, "between turns, with child work running"},
+		{"working with child work", Observation{State: Active, ActiveChildren: 1}, "working"},
+		{"waiting with child work", Observation{State: Active, AwaitingInput: true, ActiveChildren: 1}, "waiting on a person"},
+		{"unknown with child work unverified", Observation{State: Unknown, ChildrenUnverified: true}, "status unknown"},
+	} {
+		if got := observedReason(tc.obs); got != tc.want+ObservedReasonSuffix {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want+ObservedReasonSuffix)
+		}
+		in := base()
+		in.ObservedOnly, in.Obs = true, tc.obs
+		if d := Decide(in); d.Action != None || d.Reason != tc.want+ObservedReasonSuffix {
+			t.Errorf("%s: an observed loop gets %s (%q)", tc.name, d.Action, d.Reason)
+		}
+	}
 }
 
 func TestObservedTargetWithWakeOnly(t *testing.T) {
@@ -72,6 +95,9 @@ func TestObservedTargetWithWakeOnly(t *testing.T) {
 		}, None},
 		{"waiting on a person", func(i *Input) { i.Obs.State, i.Obs.AwaitingInput = Active, true }, None},
 		{"background work", func(i *Input) { i.Obs.State, i.Obs.Background = Idle, 1 }, None},
+		{"child work running", func(i *Input) { i.Obs.State, i.Obs.ActiveChildren = Idle, 1 }, None},
+		{"child work unverified", func(i *Input) { i.Obs.State, i.Obs.ChildrenUnverified = Idle, true }, None},
+		{"child work running and unverified", func(i *Input) { i.Obs.State, i.Obs.ActiveChildren, i.Obs.ChildrenUnverified = Idle, 2, true }, None},
 		{"unknown", func(i *Input) { i.Obs.State = Unknown }, None},
 		{"stop", func(i *Input) { i.Obs.State, i.Control.Stop = Active, true }, None},
 		{"paused", func(i *Input) { i.Obs.State, i.Control.Paused = Idle, true }, None},
@@ -138,6 +164,44 @@ func TestObservedWakeIsAnAllowList(t *testing.T) {
 		if d := Decide(in); d.Action != None {
 			t.Errorf("%s: an observed target gets %s (%q)", name, d.Action, d.Reason)
 		}
+	}
+}
+
+func TestAFinishedLaneNeitherWakesNorStarvesAnObservedTarget(t *testing.T) {
+	for name, tc := range map[string]struct {
+		state    State
+		children int
+		want     Action
+	}{
+		"idle, no lane running":   {Idle, 0, Wake},
+		"idle, a lane running":    {Idle, 1, None},
+		"working, no lane":        {Active, 0, None},
+		"errored, a lane settled": {Error, 0, None},
+	} {
+		in := base()
+		in.Obs.State, in.Obs.ActiveChildren = tc.state, tc.children
+		if tc.state == Error {
+			in.Obs.ErrorClass = ErrUnknown
+		}
+		in.UnannouncedLanes, in.MaxLaneNotices = 2, 3
+		in.ObservedOnly, in.ObservedWake = true, true
+		d := Decide(in)
+		if d.Action != tc.want || d.LaneSettledWake {
+			t.Errorf("%s: %s (%q), lane wake %v; want %s and never the finished-lane wake", name, d.Action, d.Reason, d.LaneSettledWake, tc.want)
+		}
+		if tc.want == Wake && !OrdinaryIdleWake(d) {
+			t.Errorf("%s: the wake is not the ordinary idle wake: %+v", name, d)
+		}
+		in.ObservedWake = false
+		if d := Decide(in); d.Action != None {
+			t.Errorf("%s: a target that is never woken gets %s (%q)", name, d.Action, d.Reason)
+		}
+	}
+	in := base()
+	in.Obs.State = Idle
+	in.UnannouncedLanes, in.MaxLaneNotices = 2, 3
+	if d := Decide(in); !d.LaneSettledWake {
+		t.Fatalf("the ordinary rules no longer choose the finished-lane wake: %+v", d)
 	}
 }
 

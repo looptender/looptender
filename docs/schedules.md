@@ -321,7 +321,9 @@ build too; disable it and add the sweep again.
 
 No service registration for `schedule daemon`, no `status` line, no editing or
 deleting a schedule, no retries or bounded catch-up, no import or adoption of
-external schedules.
+external schedules. On Linux a user unit you write yourself keeps the executor
+running across a restart; [one that was tried in a virtual machine](smolvm-inside.md#schedules)
+is in the smolvm guide.
 
 For running one bounded **loop** check on a wake hint via `systemd` or `launchd`
 without a resident `looptender daemon` (while keeping a periodic schedule as the

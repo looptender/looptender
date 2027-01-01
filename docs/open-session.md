@@ -42,7 +42,7 @@ On Windows the command is printed for PowerShell (from v0.6.0): `Set-Location` i
 
 The route's own CLI and working directory are used. The account variable is always set or removed explicitly, in the printed command and in a launch alike, so a variable in the person's own shell cannot send the session to another folder. Other environment variables the route sets are not shown or passed; `open` says when there are any.
 
-Not supported, and `open` says so: BB threads (open them in BB), Grok Build on the print transport, sessions driven by status commands, Sessionpipe-observed sessions and agents defined in configuration.
+Not supported, and `open` says so: BB threads (open them in BB), Grok Build on the print transport, sessions driven by status commands, Sessionpipe-observed sessions ([why, per harness](sessionpipe.md#opening-an-observed-session)) and agents defined in configuration.
 
 **App ways need the recorded folder.** The Codex app and Claude desktop each read one folder for the whole app. They are offered only when the runner's record says the session was saved in the default folder. With no record yet (a loop whose last turn started on an older build), or a session saved under its own folder, the app way is listed and withheld with the reason, and the terminal command is the way to open it. Whether the Codex app honours a non-default `CODEX_HOME` is not verified.
 

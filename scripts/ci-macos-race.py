@@ -47,6 +47,7 @@ PLATFORM_PACKAGES = (
     './internal/testexec',
     './internal/router/channel',
     './internal/router/core',
+    './internal/router/heldport',
     './internal/router/login',
     './internal/telegram',
     './internal/adapter/sessionpipe',
@@ -125,6 +126,11 @@ CMD_TEST_GLOBS = (
     'cmd/looptender/memory_setup_inventory_test.go',
     'cmd/looptender/memory_setup_references_test.go',
     'cmd/looptender/memory_config_test.go',
+    'cmd/looptender/config_changed*_test.go',
+    'cmd/looptender/config_location_test.go',
+    'cmd/looptender/config_move_link_test.go',
+    'cmd/looptender/config_unloaded*_test.go',
+    'cmd/looptender/state_folder_test.go',
 )
 
 TEST_FUNC = re.compile(r'^func ((?:Test|Example|Fuzz)\w*)\(', re.M)
