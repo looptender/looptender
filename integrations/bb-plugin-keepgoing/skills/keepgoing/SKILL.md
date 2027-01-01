@@ -126,6 +126,12 @@ archive, a superseded lane or repeated receipts. Preserve unfinished obligations
 person gates, runtime holds, spend bounds and exclusive resources. A newer owner
 instruction can supersede an old coordinator park, but cannot clear a hold.
 
+Stay within the loop's limit on open work. At or above its open pull request
+limit, use free slots for authorized review, fixes and integration of existing
+work. State an explicit reason and your existing authority before starting
+another branch. If the count is unknown, inspect open pull requests before
+expanding work.
+
 Each lane brief names one shared build cache per language (for Go,
 `GOCACHE=~/.bb/thread-storage/_shared-gocache`) and the fallback to the lane's
 own `$BB_THREAD_STORAGE/gocache` when its sandbox refuses that write; a cache

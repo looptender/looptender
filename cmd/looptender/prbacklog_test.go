@@ -7,6 +7,11 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/prbacklog"
+	"github.com/looptender/looptender/internal/state"
 )
 
 func TestPRBacklogCLIThresholdUnknownAndNoPrivateText(t *testing.T) {
@@ -23,7 +28,11 @@ func TestPRBacklogCLIThresholdUnknownAndNoPrivateText(t *testing.T) {
 			calls := 0
 			e := env{ctx: context.Background(), stdout: &out, stderr: &errout}
 			code := prBacklogCommand(e, []string{"--repo", "example/project", "--max-open", "1", "--json"}, func(context.Context, ...string) ([]byte, error) { calls++; return []byte(tc.raw), tc.err })
-			if code != tc.code || calls != 1 {
+			wantCalls := 1
+			if tc.name == "threshold" || tc.name == "partial" {
+				wantCalls = 2
+			}
+			if code != tc.code || calls != wantCalls {
 				t.Fatalf("code=%d calls=%d %s", code, calls, errout.String())
 			}
 			var result map[string]any
@@ -54,6 +63,59 @@ func TestPRBacklogCLIValidationAndHelp(t *testing.T) {
 	}
 	out.Reset()
 	if run(context.Background(), []string{"pr-backlog"}, &out, &out) != exitUsage || !strings.Contains(out.String(), "pr-backlog:") {
+		t.Fatal(out.String())
+	}
+}
+
+func TestPRBacklogStatusTimeout(t *testing.T) {
+	f := newDoctorFixture(t)
+	f.loop["pr_backlog"] = map[string]any{"repo": "example/project", "max_open": 2}
+	f.save(t)
+	cfg, err := config.Load(f.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	count := 300
+	for _, tc := range []struct {
+		count *int
+		want  string
+	}{
+		{nil, "count unknown (timeout)"}, {&count, "300 open, details unavailable (timeout)"},
+	} {
+		c := prbacklog.Update(nil, cfg.Loop.PRBacklog.Policy(), prbacklog.Report{CountOnly: tc.count, Failure: "timeout"}, now)
+		if err := state.Save(f.state, state.File{PRBacklog: c}); err != nil {
+			t.Fatal(err)
+		}
+		for _, asJSON := range []bool{false, true} {
+			var out bytes.Buffer
+			if status(env{context.Background(), &out, &out}, cfg, now, asJSON, defaultStaleAfter) != exitOK {
+				t.Fatal(out.String())
+			}
+			if asJSON {
+				var v struct{ State state.File }
+				if json.Unmarshal(out.Bytes(), &v) != nil || v.State.PRBacklog == nil || v.State.PRBacklog.Failure != "timeout" || (v.State.PRBacklog.CountOnly == nil) != (tc.count == nil) {
+					t.Fatal(out.String())
+				}
+			} else if !strings.Contains(out.String(), tc.want) {
+				t.Fatal(out.String())
+			}
+		}
+	}
+}
+
+func TestPRBacklogCLICountOnly(t *testing.T) {
+	var out bytes.Buffer
+	calls := 0
+	code := prBacklogCommand(env{context.Background(), &out, &out}, []string{"--repo", "example/project", "--max-open", "301", "--json"}, func(context.Context, ...string) ([]byte, error) {
+		calls++
+		if calls == 1 {
+			return []byte(`{"data":{"repository":{"nameWithOwner":"example/project","pullRequests":{"totalCount":300}}}}`), nil
+		}
+		return nil, context.DeadlineExceeded
+	})
+	var report prbacklog.Report
+	if code != exitOK || calls != 2 || json.Unmarshal(out.Bytes(), &report) != nil || report.Complete || report.Summary != nil || report.CountOnly == nil || *report.CountOnly != 300 || report.Failure != "timeout" {
 		t.Fatal(out.String())
 	}
 }
