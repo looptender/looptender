@@ -43,7 +43,7 @@ func (a *Adapter) ParkedLane(ctx context.Context, id string) (decide.ParkedLane,
 	var failed error
 	p.Facts = a.inspectLane(ctx, id, func(queued int) bool {
 		if queued != 1 {
-			return false
+			return queued == 0
 		}
 		own, failed = a.readOwnRetry(ctx, id)
 		if errors.As(failed, new(adapter.ErrUnsupported)) {
@@ -51,7 +51,9 @@ func (a *Adapter) ParkedLane(ctx context.Context, id string) (decide.ParkedLane,
 		}
 		return failed == nil && own.Only()
 	})
-	p.OnlyOwnRetry = own.Only()
+	if p.OnlyOwnRetry = own.Only(); p.OnlyOwnRetry {
+		p.Retry = decide.QueuedRow{ID: own.ID, SendAt: own.SendAt}
+	}
 	if failed != nil || !p.Facts.Verified {
 		return p, failed
 	}
@@ -80,6 +82,7 @@ func (a *Adapter) LaneNow(ctx context.Context, id string, last decide.ParkedLane
 	}
 	p.Facts.Verified, p.Facts.Errored, p.Facts.Queued = true, t.Status == "error", *t.Queued
 	p.Facts.WaitingOnPerson = pending
+	p.OnlyOwnRetry = last.OnlyOwnRetry && last.Facts.Queued == 1 && *t.Queued == 1
 	p.Facts.InputKnown = !unknown && (t.Pending == nil || string(t.Pending) == strconv.FormatBool(pending))
 	p.Options, p.Counted = shownOptions(out)
 	if p.ShownTurn = shownFailedTurn(raw); p.ShownTurn != last.ShownTurn {

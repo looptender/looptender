@@ -40,6 +40,7 @@ type routerServiceHost struct {
 	query      func(context.Context, ...string) ([]byte, int, error)
 	run        func(context.Context, ...string) (int, error)
 	portFree   func(int) bool
+	program    func(int) string
 }
 
 func localRouterServiceHost() routerServiceHost {
@@ -58,8 +59,9 @@ func localRouterServiceHost() routerServiceHost {
 		portFree:   loopbackPortFree,
 	}
 	if h.platform == "linux" {
+		h.program = linuxProcessProgram
 		h.run = func(ctx context.Context, args ...string) (int, error) {
-			_, code, err := systemctlQuery(ctx, args...)
+			_, code, err := systemctlWithin(ctx, routerSystemctlLimit(args), args...)
 			return code, err
 		}
 	}
@@ -752,6 +754,7 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 		return exitFailed
 	}
 
+	left, unconfirmed := "", []string(nil)
 	if rec.Backend == "launchd" {
 		routerServiceUnload(e.ctx, h, rec)
 		if !routerBackgroundUnloaded(e.ctx, h, rec) {
@@ -789,6 +792,13 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 			e.errf("router service: systemctl daemon-reload failed (exit %d, err %v)", code, err)
 			return exitFailed
 		}
+		coreProgram, frontProgram := programNotRunning, programNotRunning
+		if hadCore {
+			coreProgram = routerRunningProgram(e.ctx, h, rec, rec.CoreLabel)
+		}
+		if hadFront {
+			frontProgram = routerRunningProgram(e.ctx, h, rec, rec.FrontLabel)
+		}
 		if code, err := h.run(e.ctx, "enable", "--now", rec.CoreLabel); err != nil || code != 0 {
 			rollbackFiles()
 			e.errf("router service: systemctl enable core failed (exit %d, err %v)", code, err)
@@ -818,12 +828,43 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 			e.errf("router service: systemctl enable front failed (exit %d, err %v)%s", code, err, routerServicesStopped)
 			return exitFailed
 		}
-		if hadFront && (!bytes.Equal(prevFront, frontDef) || !keyKept) && (socketDef == nil || sameSocket) {
-			if code, err := h.run(e.ctx, "restart", rec.FrontLabel); err != nil || code != 0 {
+		restart := func(label, name string) bool {
+			code, err := h.run(e.ctx, "restart", label)
+			if err != nil {
+				unconfirmed = append(unconfirmed, label)
+				return true
+			}
+			if code != 0 {
 				routerServiceUnload(e.ctx, h, rec)
 				rollbackFiles()
-				e.errf("router service: systemctl restart front failed (exit %d, err %v)%s", code, err, routerServicesStopped)
+				e.errf("router service: systemctl restart %s failed (exit %d)%s", name, code, routerServicesStopped)
+			}
+			return code == 0
+		}
+		stopped := socketDef != nil && !sameSocket
+		replaced := hadFront && !stopped && (!bytes.Equal(prevFront, frontDef) || !keyKept)
+		if replaced && !restart(rec.FrontLabel, "front") {
+			return exitFailed
+		}
+		if coreProgram == programDifferent || coreProgram != programNotRunning && !bytes.Equal(prevCore, coreDef) {
+			if !restart(rec.CoreLabel, "core") {
 				return exitFailed
+			}
+		} else if coreProgram == programUnknown {
+			left += routerProgramUnread(rec, rec.CoreLabel)
+		}
+		if !replaced && !stopped && len(unconfirmed) == 0 {
+			switch frontProgram {
+			case programDifferent:
+				if idle, open := routerFrontIdle(e, rec); idle {
+					if !restart(rec.FrontLabel, "front") {
+						return exitFailed
+					}
+				} else if routerRunningProgram(e.ctx, h, rec, rec.FrontLabel) != programInstalled {
+					left += routerFrontLeft(rec, open)
+				}
+			case programUnknown:
+				left += routerProgramUnread(rec, rec.FrontLabel)
 			}
 		}
 		if h.linger != nil {
@@ -844,12 +885,18 @@ func routerServiceInstall(e env, h routerServiceHost, rec routerServiceRecord, r
 		return exitFailed
 	}
 
+	if len(unconfirmed) != 0 {
+		e.errf("router service: %s", routerRestartUnconfirmed(rec, unconfirmed))
+		return exitFailed
+	}
+
 	rep.Recorded = true
 	rep.Core.DefinitionPresent = true
 	rep.Front.DefinitionPresent = true
 	rep.Core.Registration = "loaded"
 	rep.Front.Registration = "loaded"
 	rep.Message = "Installed and started router core and front services."
+	rep.Message += left
 	if holder == portHeldUnknown {
 		rep.PortHeld = holder
 		rep.Message += " Whether " + h.backend() + " holds port " + strconv.Itoa(rec.Port) + " is unknown; check with `looptender router service status`."
@@ -1265,7 +1312,7 @@ func routerServiceApplyFix(ctx context.Context, h routerServiceHost, fix routerS
 		}
 		return "the previous service could not be registered again; run `looptender router service status`"
 	}
-	if wasLoaded && rec.Backend == "systemd" {
+	if was != serviceAbsent && rec.Backend == "systemd" {
 		routerServiceUnload(ctx, h, rec)
 	}
 	args := []string{"install", "--dir", rec.Dir, "--port", strconv.Itoa(rec.Port)}

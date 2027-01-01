@@ -77,7 +77,7 @@ func saveCurrentRoute(stateDir string, rt config.Route) error {
 	if billing.Of(rt.Billing) != billing.Metered {
 		rt.Billing = ""
 	}
-	rt.Lanes = ""
+	rt.Lanes, rt.LanesReturn = "", ""
 	raw, err := yaml.Marshal(currentRoute{Version: 1, Route: rt})
 	if err != nil || len(raw) > currentRouteLimit {
 		return errors.New("current route record could not be written")
