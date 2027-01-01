@@ -274,7 +274,7 @@ func TestSessionpipeWakeOnlySendOnce(t *testing.T) {
 	if err != nil || len(sent) != 1 {
 		t.Fatalf("want one ask, got %d, error %v", len(sent), err)
 	}
-	want := []string{"ask", "claude-code:12345678-1234-4123-8123-123456789abc", "--quiet", "--text", "-"}
+	want := []string{"ask", "claude-code:12345678-1234-4123-8123-123456789abc", "--quiet", "--json", "--text", "-"}
 	if !slices.Equal(sent[0].Argv, want) {
 		t.Fatalf("unexpected ask arguments %q", sent[0].Argv)
 	}

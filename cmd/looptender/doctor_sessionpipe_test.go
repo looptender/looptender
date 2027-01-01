@@ -14,6 +14,8 @@ import (
 
 	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/supervise"
 )
 
 type fakeSessionpipe struct {
@@ -520,5 +522,62 @@ func TestDoctorSessionpipeSessionCheck(t *testing.T) {
 				t.Errorf("the check wrote under the state folder (stat error %v)", err)
 			}
 		})
+	}
+}
+
+func TestSessionpipeWakeAnsweredByACopyShowsUntilAPersonResumes(t *testing.T) {
+	stateDir := t.TempDir()
+	if err := state.Save(stateDir, state.File{}); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(stateDir, "targets", "primary")
+	if err := os.MkdirAll(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	b, _ := json.Marshal(map[string]any{"startedAt": now.Add(-20 * time.Minute), "endedAt": now.Add(-10 * time.Minute), "outcome": "copy"})
+	if err := os.WriteFile(filepath.Join(target, "sessionpipe-ask.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []time.Time{now, now.Add(72 * time.Hour)} {
+		pw := pendingSessionpipeWake(stateDir, "primary", config.Sessionpipe{}, at, time.Hour)
+		if pw == nil || !pw.Held || pw.Outcome != "copy" || pw.Code != "" || pw.Until != nil || pw.Text != supervise.WakeCopyReason {
+			t.Fatalf("at %s the wake reads %+v, want held as answered by a copy with no time", at, pw)
+		}
+		shown, err := json.Marshal(pw)
+		if err != nil || strings.Contains(string(shown), `"until"`) {
+			t.Fatalf("status JSON %s %v, want no until", shown, err)
+		}
+		studio := studioSessionpipeWakeOf(pw)
+		if !studio.Held || studio.Outcome != "copy" || studio.Until != nil || studio.Text != supervise.WakeCopyReason {
+			t.Fatalf("Studio shows %+v", studio)
+		}
+		var r doctorReport
+		doctorSessionpipeWake(&r, "agent.primary.wake", stateDir, config.Sessionpipe{}, at, time.Hour)
+		if r.Checks[0].Status != "warning" || !strings.Contains(r.Checks[0].Message, "answered by a copy") || !strings.Contains(r.Checks[0].Fix, "looptender resume") || strings.Contains(r.Checks[0].Fix, "ask_off") {
+			t.Fatalf("doctor: %+v", r.Checks)
+		}
+	}
+	for _, want := range []string{"answered by a copy", "not in the session", "next turn", "a person resumes", "nothing is ever sent to the copy"} {
+		if !strings.Contains(supervise.WakeCopyReason, want) {
+			t.Errorf("the reason %q does not say %q", supervise.WakeCopyReason, want)
+		}
+	}
+	if err := releaseCopyHold(stateDir, func() bool { return false }); err != nil {
+		t.Fatal(err)
+	}
+	if pw := pendingSessionpipeWake(stateDir, "primary", config.Sessionpipe{}, now, time.Hour); pw == nil || !pw.Held {
+		t.Fatalf("a resume that is not a person's released the hold: %+v", pw)
+	}
+	if err := releaseCopyHold(stateDir, func() bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	if pw := pendingSessionpipeWake(stateDir, "primary", config.Sessionpipe{}, now, time.Hour); pw != nil {
+		t.Fatalf("after a person's resume the wake still reads %+v", pw)
+	}
+	var r doctorReport
+	doctorSessionpipeWake(&r, "agent.primary.wake", stateDir, config.Sessionpipe{}, now, time.Hour)
+	if r.Checks[0].Status != "ok" {
+		t.Fatalf("doctor after a person's resume: %+v", r.Checks)
 	}
 }
