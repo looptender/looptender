@@ -87,9 +87,10 @@ func (b *BB) LanesPerEpisode() int {
 }
 
 const (
-	LanesStay = "stay"
-	LanesSame = "same"
-	LanesBack = "back"
+	LanesStay        = "stay"
+	LanesSame        = "same"
+	LanesNewProvider = "new-provider"
+	LanesBack        = "back"
 )
 
 func validLanes(v string) bool { return v == "" || v == LanesStay || v == LanesSame }

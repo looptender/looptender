@@ -85,12 +85,23 @@ func TestClaudeTurnLifecycle(t *testing.T) {
 	}
 }
 
+func claudeWeeklyLimit(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("testdata/claude-weekly-limit.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(b))
+}
+
 func TestClaudeErrorClassification(t *testing.T) {
+	weekly := claudeWeeklyLimit(t)
 	for _, tc := range []struct {
 		out  string
 		exit string
 		want decide.ErrorClass
 	}{
+		{weekly, "0", decide.ErrRateLimit},
 		{claudeLimited, "1", decide.ErrRateLimit},
 		{claudeProseOnly, "1", decide.ErrUnknown},
 		{claudeForbidden, "1", decide.ErrRestricted},
@@ -106,6 +117,9 @@ func TestClaudeErrorClassification(t *testing.T) {
 		}
 		waitPhase(t, c.dir, Finished)
 		obs, _ := c.Observe(context.Background())
+		if tc.out == weekly && (obs.ResetsAt.Unix() != 1900000000 || !obs.TurnCompletedAt.IsZero()) {
+			t.Errorf("weekly reset or completion %+v", obs)
+		}
 		if obs.State != decide.Error || obs.ErrorClass != tc.want {
 			t.Errorf("%s: %+v want %s", tc.out[:20], obs, tc.want)
 		}
@@ -368,5 +382,144 @@ read -r d`
 	}
 	if _, err := readCodexModels(context.Background(), fakeCLI(t, "exit 1"), nil); err == nil {
 		t.Fatal("a program that answers nothing gave models")
+	}
+}
+
+func TestResumeLimitedBindsTheFailureToItsSession(t *testing.T) {
+	const session = "00000000-0000-4000-8000-000000000001"
+	for _, agent := range []string{"claude", "codex"} {
+		t.Run(agent, func(t *testing.T) {
+			dir := t.TempDir()
+			out := `{"type":"rate_limit_event","rate_limit_info":{"rateLimitType":"seven_day_first","status":"rejected"}}` + "\n" + claudeLimited
+			if agent == "codex" {
+				out = `{"type":"thread.started","thread_id":"` + session + `"}` + "\n" + `{"type":"turn.failed","error":{"code":"usage_limit_reached"}}`
+			}
+			cli := fakeCLI(t, `echo "$@" >> args
+cat > input
+echo '`+out+`'`)
+			newRunner := func(model string) *Headless {
+				target := filepath.Join(dir, "target")
+				if agent == "codex" {
+					return NewCodex(config.Codex{CLI: cli, Workdir: dir, Model: model, Sandbox: "workspace-write"}, target)
+				}
+				return NewClaude(config.Claude{CLI: cli, Workdir: dir, Model: model}, target)
+			}
+			first := newRunner("first")
+			ctx := context.Background()
+			if err := first.Send(ctx, "initial", adapter.ModeAuto); err != nil {
+				t.Fatal(err)
+			}
+			turn := waitPhase(t, first.dir, Finished).Record.StartedAt
+			if err := first.dir.SaveSession(session); err != nil {
+				t.Fatal(err)
+			}
+			second := newRunner("second")
+			yes := func([]string) bool { return true }
+			if second.ResumeLimited(ctx, "wrong", "other", turn, yes) == nil || second.ResumeLimited(ctx, "wrong", session, turn.Add(time.Second), yes) == nil || second.ResumeLimited(ctx, "wrong", session, turn, func([]string) bool { return false }) == nil {
+				t.Fatal("resumed without matching session, turn and permission")
+			}
+			if err := second.ResumeLimited(ctx, "continue", session, turn, yes); err != nil {
+				t.Fatal(err)
+			}
+			waitPhase(t, second.dir, Finished)
+			if second.ResumeLimited(ctx, "twice", session, turn, yes) == nil {
+				t.Fatal("used a failed turn twice")
+			}
+			b, err := os.ReadFile(filepath.Join(dir, "args"))
+			args := strings.Split(strings.TrimSpace(string(b)), "\n")
+			if err != nil || len(args) != 2 || !strings.Contains(args[1], session) || !strings.Contains(args[1], "resume") || !strings.Contains(args[1], "second") {
+				t.Fatalf("args %q %v", b, err)
+			}
+		})
+	}
+}
+
+func TestHeadlessLimitScopeAndConflictingTurn(t *testing.T) {
+	const id = "00000000-0000-4000-8000-000000000001"
+	orig := ReadCodexLimits
+	defer func() { ReadCodexLimits = orig }()
+	ReadCodexLimits = func(context.Context, string, []string) (CodexLimits, error) {
+		return CodexLimits{Blocked: true, Windows: []LimitWindow{{Name: "primary", UsedPercent: 100}}}, nil
+	}
+	for _, kind := range []string{"claude", "codex"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := t.TempDir()
+			cli := fakeCLI(t, "exit 1")
+			h := NewClaude(config.Claude{CLI: cli, Workdir: dir}, dir)
+			body := `{"type":"rate_limit_event","rate_limit_info":{"status":" rejected ","rateLimitType":" five_hour ","resetsAt":1900000000}}` + "\n" + claudeLimited
+			mixed := claudeRefused + "\n" + body
+			if kind == "codex" {
+				h = NewCodex(config.Codex{CLI: cli, Workdir: dir}, dir)
+				body = `{"type":"thread.started","thread_id":"` + id + `"}` + "\n" + `{"type":"turn.failed","error":{"status":429}}`
+				mixed = strings.Replace(body, id, "00000000-0000-4000-8000-000000000002", 1) + "\n" + strings.Split(body, "\n")[0]
+			}
+			for name, b := range map[string]string{"run.json": `{"startedAt":"2030-01-03T11:01:00Z"}`, "exit": "1", "stdout": body, "session": id} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(b), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			obs, err := h.ObserveForLaneMoves(context.Background())
+			if err != nil || obs.ErrorClass != decide.ErrRateLimit || !obs.LimitWindow.AllModels() {
+				t.Errorf("scope %+v %v", obs, err)
+			}
+			if kind == "claude" {
+				if err := os.WriteFile(filepath.Join(dir, "stdout"), []byte(claudeLimited), 0600); err != nil {
+					t.Fatal(err)
+				}
+				scoped, err := h.ObserveForLaneMoves(t.Context())
+				if err != nil || !scoped.MoveLoginBlocked {
+					t.Error("missing window did not hold the login")
+				}
+				opus := `{"type":"rate_limit_event","rate_limit_info":{"rateLimitType":"seven_day_opus","status":"rejected"}}` + "\n"
+				sonnet := strings.Replace(opus, "opus", "sonnet", 1)
+				for _, events := range []string{opus + sonnet, sonnet + opus} {
+					if err := os.WriteFile(filepath.Join(dir, "stdout"), []byte(events+claudeLimited), 0600); err != nil {
+						t.Fatal(err)
+					}
+					scoped, err := h.ObserveForLaneMoves(t.Context())
+					if err != nil || !slices.Equal(scoped.MoveWindows, []string{"seven_day_opus", "seven_day_sonnet"}) {
+						t.Error("lost a rejected window", err)
+					}
+				}
+			}
+			conflict := strings.Replace(body, `"api_error_status":429`, `"api_error_status":429,"api_error":"connection_error"`, 1)
+			if kind == "codex" {
+				conflict = strings.Replace(body, `"status":429`, `"code":"usage_limit_reached","type":"connection_error"`, 1)
+			}
+			for _, stream := range []string{mixed, conflict} {
+				if err := os.WriteFile(filepath.Join(dir, "stdout"), []byte(stream), 0600); err != nil {
+					t.Fatal(err)
+				}
+				called := false
+				if err := h.ResumeLimited(context.Background(), "continue", id, time.Date(2030, 1, 3, 11, 1, 0, 0, time.UTC), func([]string) bool { called = true; return false }); err == nil || called {
+					t.Error("accepted conflicting stream")
+				}
+			}
+		})
+	}
+}
+
+func TestFreshLaneRequiresEmptyTurnAndLastCheck(t *testing.T) {
+	dir := t.TempDir()
+	cli := fakeCLI(t, `echo "$@" > args
+cat > input`)
+	h := NewClaude(config.Claude{CLI: cli, Workdir: dir, Model: "example"}, filepath.Join(dir, "turn"))
+	calls := 0
+	if err := h.StartFreshLane(t.Context(), "example", func() bool { calls++; return false }); err == nil || calls != 1 {
+		t.Fatal(err, calls)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "args")); !os.IsNotExist(err) {
+		t.Fatal("started before permission")
+	}
+	allow := func() bool { return true }
+	if err := h.StartFreshLane(t.Context(), "original task", allow); err != nil {
+		t.Fatal(err)
+	}
+	waitPhase(t, h.dir, Finished)
+	if b, err := os.ReadFile(filepath.Join(dir, "args")); err != nil || strings.Contains(string(b), "resume") {
+		t.Fatal("resumed", err)
+	}
+	if err := h.StartFreshLane(t.Context(), "again", allow); err == nil {
+		t.Fatal("reused turn")
 	}
 }

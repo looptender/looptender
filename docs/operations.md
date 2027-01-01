@@ -2925,6 +2925,13 @@ This can still miss a duplicate: a state directory that was moved or deleted, an
 
 ### Lanes at a usage limit
 
+For [Looptender lanes](native-lanes.md#moving-at-a-usage-limit), a headless
+step with `lanes: same` can resume the lane on the same login. Check
+`status` or `lanes show` for the models and any unknown start. Moves use
+the lane caps. The history lives in `native-lanes/lanes.json`.
+
+The following rules cover BB lanes.
+
 Unreleased; offline fixtures only, and off by default. With [`lanes: same`](fallbacks.md#move-lanes-at-a-limit-too) on a step of the list, a lane that stopped at a usage limit is given that step's model and told to continue, and [goes back](fallbacks.md#lanes-go-back-again) once that limit has passed. That section has the rules; this one says where it shows.
 
 - **`status`** prints a `lanes at a limit:` block (`laneMoves` in JSON): the models lanes may move to, which model each moved lane is on now and which it came from, how many are not put back yet and why (`notBackYet`), how many went back in the last 24 hours (`wentBack`), how many were told to [go on](fallbacks.md#a-stopped-lane-goes-on) on the model they were on (`toldToGoOn`), returns that are not finished (`goingBack`), lanes that were not moved although BB's own retry was cancelled for it (`retryCancelledNotMoved`), how many are left alone and why, which model a lane was left on when its move was not finished and it was not told to continue, and the moves used today. While the whole login is at a limit that a lane's log showed, it says until when lanes wait and why (`loginLimits` in JSON). Lanes a person should look at in BB (`forPerson` in JSON, each with a `reason`, the model and what to do) are named whatever else keeps them where they are until a day after a check first saw the lane without an error again, or no longer among the loop's lanes. The record itself stays while the lane does, so nothing is sent twice. They, and moves left unfinished (`leftOn`, with `unread` when the last check could not read the lane), are also shown while moving lanes is off (`on` is false). The counts are as last recorded, not read from BB at that moment. It always says that lanes do not yet move to another provider. `availability` is `recorded`, `none_yet` or `unavailable`.

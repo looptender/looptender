@@ -91,6 +91,130 @@ parent loop name and config path, route id, adapter, repository, base,
 branch, worktree path, spawned-at time, state, the handoff outcome once read,
 announced-at time and notice attempts. It holds no prompt text and no output.
 
+### Reserving a move at a usage limit
+
+Unreleased. A check can resume a [Looptender lane](../native-lanes.md#moving-at-a-usage-limit)
+after reserving its move. The runner checks the session and failed turn
+under the turn lock. The supervisor checks the current step, limits and
+controls again before starting. Only a confirmed start changes `unknown`
+to `running`. The next ordinary wake can carry the move notice.
+
+Only a finished turn with a structured `rate_limit` and a known session
+can qualify. The coordinator can be at a usage limit in the same check.
+The decision uses the coordinator's order and checks for the later steps,
+leaving out models already at a limit and steps this lane has tried. The
+chosen step must say `lanes: same` for a resume. A different agent
+requires the separate rule below. A login change alone holds. A lane with its own Codex permission profile also holds.
+
+Version 4 of `native-lanes/lanes.json` adds five optional fields.
+
+- `moveLogin` identifies the provider and login folder for comparing limits.
+  With no move rule, the digest is kept in `spawn-login.sha256` beside
+  the prompt, bound to the loop, lane, route, adapter and spawn time.
+  If a later check collects a limit, it copies the identity into the
+  record with the limit. A different login on the route prevents a live
+  lookup. Evidence from the original
+  turn still counts against the original login. Without a saved login it
+  counts against every login of the lane's provider. Identity alone never
+  permits a move.
+
+- `moveSettings` is a digest of the route settings as applied to the lane.
+  It includes the home folder and environment names. It excludes credential
+  values and their hashes. An endpoint for the provider in the route or
+  loop environment rules out a move, even if both steps set it. An
+  inherited login or billing override outside the route also rules it out.
+  The digest detects changes to names and folders. It cannot detect a
+  change to another environment value under the same name. A missing
+  digest or inherited login folder leaves the lane held.
+  A build that adds a field to these settings can change the digest too.
+  In that case waiting lanes hold. It cannot detect a person changing the login inside the same folder.
+- `limit` identifies a failed turn by the runner's start time within this
+  session and records any reset, model family or whole-login limit. Only a
+  direct limit on the Claude Code result or Codex failed turn qualifies.
+  The reader requires one session and one terminal failure. For an unfamiliar
+  `seven_day_` window the suffix counts as a family only when it occurs in
+  the failed model name. Other unfamiliar windows cover the failed model.
+  A Claude result without a named rejected window holds the whole login
+  unless a [fresh usage reading](../native-lanes.md) identifies the
+  blocked family for lane moves. Version 5 saves `scope` on such a
+  failure. It starts at `pending`, changes to `retry` before the first
+  attempt and `spent` before the second. The previous reader refuses the
+  new field and version. The reading stays in memory for that check.
+  Reservation and start require the same failed turn, still without
+  a named window, and the same usage grant. A move keeps the blocked
+  families. No reset is inferred for the coordinator.
+  A result with `is_error: true` can have subtype `success`. The terminal
+  reason `api_error` and stop reason `stop_sequence` do not identify a
+  cause. All reported causes must agree on a usage limit.
+  A blocked window alone cannot turn an unknown or network error into a move.
+- `pendingMove` binds that failure to a step and its settings before the
+  handoff is archived. Recovery checks the same turn, step, settings,
+  controls and limits again. No slot or daily start has been charged yet.
+- `moves` records each reservation in order, with both route IDs and models,
+  whether the turn started and the coordinator was told, the time, the reset if known and the effort for the next turn.
+  A different failed turn is required for another move. The lane keeps
+  its ID, branch, worktree, session and every tried step for its lifetime.
+  Each reservation uses
+  a running slot and counts against the rolling 24-hour lane cap. The limit
+  is five per check. The loop's send count stays unchanged.
+
+Under the lanes lock, the reservation saves any old handoff as
+`out/handoff.before-move-N.json`. It links the file there before removing
+the old name. If both names refer to one file, recovery finishes removing the old name.
+If they name different files, the lane holds and keeps both.
+If interrupted after removal but before saving the record, the next
+reservation can proceed with the earlier result still in the archive.
+When the pending step no longer qualifies, it can be cleared before a
+new decision. The old handoff stays archived. The failed turn names the
+archive so the final record can digest that result if the move is abandoned.
+A lane with a final record can never move. The reservation reads the clock
+under the lane lock.
+The record then changes the route and sets the lane to `unknown` in one
+write. An interruption after that write leaves the slot taken and the
+lane held, even if no turn started. No check retries it.
+
+Older records without these fields keep their existing version until a new lane or limit needs them. The previous
+reader rejects unknown fields and checks the version against the contents,
+so it refuses version 4 on read and cannot rewrite it. The separate
+installed state format stays at 18. See [rollback](../native-lanes.md#enable-with-caps).
+
+### A lane rule for another provider
+
+Version 6 of the lane file adds `providerRule` only for lanes with a
+qualifying destination at spawn. The version 5 reader refuses the new
+fields and the version. The adoption format is separate. A rule holds
+the digest of the original task, its length before trailing line feeds,
+their count and a settings digest per approved step. The task is the
+prefix of the saved prompt before the working agreement and handoff
+instructions. Restoring its trailing line feeds and checking the digest
+lets the decision reject changed tasks without saving a second copy.
+The rule contains no transcript or credential.
+
+The decision uses the current list and checks a step against its saved
+digest. It checks the source session and finished turn again, verifies
+the original task and proposes a pending step tied to that session and
+turn. A pending step for another provider cannot authorize a resume.
+Before archiving a handoff, the check saves the pending step and the
+archive name. Recovery can still choose again before a start is charged.
+Under the lane lock the check validates the proposal again and reserves
+the start as `unknown`. This writes version 7. Version 6 refuses the
+new move fields. The reservation saves the source adapter, login digest,
+session ID and limit scope. Earlier moves count against that same source
+login. The destination becomes the lane's route and gets a fresh turn
+folder, `provider-turn`. The old turn folder stays intact.
+
+Immediately before launch the runner checks the reservation and repeats
+the decision with the charged slot and daily start accounted for once.
+The worktree must still match the Git link recorded at spawn. The original
+task must still match its digest. The old runner must still show the same
+finished failure and no stop request. The control record is read again.
+Only a confirmed launch changes the reservation to `running`. A crash or
+unknown outcome leaves the charge in place and permits no retry.
+
+Settlement reads the destination turn, keeps the original lane ID and
+writes one final result. A limit on this session is final. The usual
+finished-lane notice includes both providers.
+
 ### Assignment model
 
 The lane writes the same handoff document as any other lane
