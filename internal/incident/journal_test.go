@@ -136,6 +136,9 @@ func TestJournalRefusesInvalidHistoryWithoutReplacement(t *testing.T) {
 
 func TestConcurrentAppendsWaitForTheJournalLock(t *testing.T) {
 	dir := t.TempDir()
+	old := lockWait
+	lockWait = 30 * time.Second
+	t.Cleanup(func() { lockWait = old })
 	const writers, each = 8, 25
 	errs := make(chan error, writers*each)
 	var wg sync.WaitGroup

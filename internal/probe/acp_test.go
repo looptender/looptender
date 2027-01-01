@@ -89,6 +89,21 @@ func runProbeACPStandIn() {
 			case string(answer) == `"noise"`:
 				_, _ = os.Stdout.WriteString("fictional stray output\n")
 				continue
+			case string(answer) == `"update"`:
+				send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": "fictional", "update": map[string]any{"sessionUpdate": "agent_message_chunk"}}})
+				continue
+			case string(answer) == `"request"`:
+				send(map[string]any{"id": 7, "method": "fs/read_text_file", "params": map[string]any{"path": "fictional"}})
+				continue
+			case string(answer) == `"null result"`:
+				send(map[string]any{"id": req.ID, "result": nil})
+				continue
+			case string(answer) == `"other id"`:
+				send(map[string]any{"id": "fictional-other", "result": map[string]any{}})
+				continue
+			case string(answer) == `"request with a result"`:
+				send(map[string]any{"id": 7, "method": "fs/read_text_file", "result": map[string]any{}})
+				continue
 			case string(answer) == `"exit"`:
 				os.Exit(0)
 			}

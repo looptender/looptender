@@ -687,33 +687,33 @@ func (a *Antigravity) Stop(ctx context.Context) error {
 	return a.dir.requestStop(st.Record.StopKey)
 }
 
-func (a *Antigravity) ClearUnconfirmed(ctx context.Context) error {
+func (a *Antigravity) ClearUnconfirmed(ctx context.Context) (bool, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 	if _, ok, err := a.dir.antigravityTurn(); err != nil || !ok {
-		return errAntigravityRecords
+		return false, errAntigravityRecords
 	}
 	sending, err := a.holdSend()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer sending.Release()
 	turn, ok, err := a.dir.antigravityTurn()
 	if err != nil || !ok {
-		return errAntigravityRecords
+		return false, errAntigravityRecords
 	}
 	turnDir := a.dir.antigravityTurnDir(turn)
 	_, pendingKey, started, notStarted, cleared, err := turnDir.antigravityStart(turn)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if started || notStarted || cleared {
-		return nil
+		return false, nil
 	}
 	st, err := a.dir.statusWithOutputLimit(antigravityStdoutLimit)
 	if err != nil {
-		return errAntigravityRecords
+		return false, errAntigravityRecords
 	}
 	if st.Phase == Running {
 		stopKey := st.Record.StopKey
@@ -721,39 +721,39 @@ func (a *Antigravity) ClearUnconfirmed(ctx context.Context) error {
 			stopKey = pendingKey
 		}
 		if !validStopID(stopKey) {
-			return errAntigravityUnconfirmed
+			return false, errAntigravityUnconfirmed
 		}
 		if err := a.dir.requestStop(stopKey); err != nil {
-			return err
+			return false, err
 		}
 		deadline := time.Now().Add(3 * time.Second)
 		for {
 			if err := ctx.Err(); err != nil {
-				return err
+				return false, err
 			}
 			st, err = a.dir.statusWithOutputLimit(antigravityStdoutLimit)
 			if err != nil {
-				return errAntigravityRecords
+				return false, errAntigravityRecords
 			}
 			if st.Phase != Running {
 				break
 			}
 			if time.Now().After(deadline) {
-				return errAntigravityUnconfirmed
+				return false, errAntigravityUnconfirmed
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
 	}
 	hold, hasHold, err := turnDir.AntigravityACPHold()
 	if err != nil {
-		return errAntigravityRecords
+		return false, errAntigravityRecords
 	}
 	if hasHold {
 		if hold.Turn != turn {
-			return errAntigravityRecords
+			return false, errAntigravityRecords
 		}
 		if err := a.dir.rememberAntigravitySession(hold.SessionID); err != nil {
-			return err
+			return false, err
 		}
 	}
 	b, _ := json.Marshal(struct {
@@ -761,9 +761,9 @@ func (a *Antigravity) ClearUnconfirmed(ctx context.Context) error {
 		Turn    string `json:"turn"`
 	}{1, turn})
 	if created, err := turnDir.publishAntigravityOnce(antigravityClearedName, b); err != nil || !created {
-		return errAntigravityRecords
+		return false, errAntigravityRecords
 	}
-	return nil
+	return true, nil
 }
 
 func (a *Antigravity) AdoptInteraction(ctx context.Context) error {
