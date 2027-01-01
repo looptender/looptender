@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -25,6 +26,7 @@ func newStandInSinks(t *testing.T) *standInSinks {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in is a shell script; the real program covers Windows")
 	}
+	ownWritableHome(t)
 	asPersonOutsideBB(t)
 	onTerminal(t, true)
 	dir := t.TempDir()
@@ -324,5 +326,46 @@ func TestSetupThatWakesAsksForTheSinkSeparately(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Error("a refused wake setup left a directory")
+	}
+}
+
+type sinkReviewAnswer struct {
+	change func() error
+	err    error
+}
+
+func (a *sinkReviewAnswer) Read(p []byte) (int, error) {
+	a.err = a.change()
+	return copy(p, "yes\n"), nil
+}
+
+func TestSetupRechecksSinkBeforeAddingIt(t *testing.T) {
+	for _, name := range []string{"conflict", "listing", "privacy"} {
+		t.Run(name, func(t *testing.T) {
+			s := newStandInSinks(t)
+			dir := t.TempDir()
+			if err := os.Chmod(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			answer := &sinkReviewAnswer{change: func() error {
+				switch name {
+				case "conflict":
+					return os.WriteFile(filepath.Join(s.dir, "sinks"), []byte(`{"name":"looptender","url":"file:/example/other","tier":0}`), 0o600)
+				case "listing":
+					return os.WriteFile(filepath.Join(s.dir, "no-list"), nil, 0o600)
+				default:
+					return os.Chmod(dir, 0o755)
+				}
+			}}
+			var out strings.Builder
+			e := env{ctx: t.Context(), stdout: &out, stderr: &out}
+			result := offerSink(e, bufio.NewReader(answer), s.find, filepath.Join(dir, "events"), filepath.Join(dir, "example.yaml"))
+			if answer.err != nil {
+				t.Fatal(answer.err)
+			}
+			if _, adds := s.calls(); len(adds) != 0 || result == sinkInPlace || !strings.Contains(out.String(), "Type yes") {
+				t.Fatalf("got %v, adds %q: %s", result, adds, out.String())
+			}
+		})
 	}
 }

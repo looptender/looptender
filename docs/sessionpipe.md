@@ -155,7 +155,10 @@ Setup runs it only after it has shown you the command and you have typed `yes`.
   name without asking, so setup first reads its list of sinks. If one named
   `looptender` writes another file, setup changes nothing and says what to do:
   that file can serve this loop too. If a sink already writes this loop's file
-  at tier 0, nothing needs adding.
+  at tier 0, nothing needs adding. After you type `yes`, setup checks the
+  list and file access again before adding the sink. Only one Looptender
+  setup on this account can add a sink at a time. Other programs can still
+  change Sessionpipe settings during setup.
 - **The result.** Setup runs the command once, with a time limit, no shell and
   the same reduced environment as a [wake](#waking-an-observed-session-opt-in).
   It then reads the list of sinks again and says whether the sink is there, was
