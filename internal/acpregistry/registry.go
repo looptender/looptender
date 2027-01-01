@@ -369,7 +369,10 @@ func validateBinaryCommand(agentID, raw string) (string, error) {
 		return "", fmt.Errorf("agent %q: binary cmd %q must be a bare executable name, ./<name>, or absolute path", agentID, raw)
 	}
 	base := strings.ToLower(filepath.Base(lookup))
-	base = strings.TrimSuffix(base, ".exe")
+	switch ext := filepath.Ext(base); ext {
+	case ".exe", ".cmd", ".bat", ".com":
+		base = strings.TrimSuffix(base, ext)
+	}
 	if shellWrappers[base] {
 		return "", fmt.Errorf("agent %q: binary cmd %q uses a refused shell or package runner wrapper", agentID, raw)
 	}
