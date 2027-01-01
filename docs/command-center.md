@@ -140,7 +140,7 @@ Not chosen. A hosted service is reasonable for cloud sessions whose vendor issue
 
 One supervisor per tool, built as an IDE extension or feature.
 
-- No IDE documents a way for an outside process to observe and continue a chat already open in its window (looptender's [documentation review](adapters.md#chats-already-open-in-an-ide), 2026-11-13). An in-IDE supervisor would be per vendor.
+- No IDE documents a way for an outside process to observe and continue a chat already open in its window (looptender's [documentation review](adapters.md#chats-already-open-in-an-ide), 2026-11-13; VS Code's source [describes one](adapters.md#review-of-2027-01-01) for its own chats). An in-IDE supervisor would be per vendor.
 - Moving work between providers and accounts on a limit, looptender's fallback chain, needs one place above all of them.
 - Supervision would stop when the IDE closes. Vendors are adding their own continuation (Claude Code's auto-continue and `/goal`, above); looptender defers to those where they exist and covers the gaps between them.
 

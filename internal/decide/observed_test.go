@@ -294,3 +294,25 @@ func TestObservedLimitWaitsAndDeclinedTurnsHold(t *testing.T) {
 		t.Fatalf("control: an ordinary target takes the observed hold: %+v", d)
 	}
 }
+
+func TestAnObservedSessionThatEndedIsNamedAsEnded(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		observed, wakes bool
+		want            string
+	}{
+		{"never woken", true, false, ObservedGoneReason},
+		{"wake only", true, true, ObservedGoneReason},
+		{"any other target", false, false, TargetGoneReason},
+	} {
+		in := base()
+		in.ObservedOnly, in.ObservedWake = tc.observed, tc.wakes
+		in.Obs.State, in.Obs.Gone = Idle, true
+		if d := Decide(in); d.Action != AwaitUser || d.Reason != tc.want {
+			t.Errorf("%s: %s (%q), want %s (%q)", tc.name, d.Action, d.Reason, AwaitUser, tc.want)
+		}
+	}
+	if !strings.HasPrefix(ObservedGoneReason, "target gone") || strings.Contains(ObservedGoneReason, "archived") {
+		t.Fatal(ObservedGoneReason)
+	}
+}

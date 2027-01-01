@@ -646,7 +646,14 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 		}
 	}
 	fmt.Fprintf(e.stdout, "Detected CLIs: %s\n", strings.Join(installed, ", "))
+	_, missing := lookPath(config.SessionpipeAdapter)
+	if missing == nil && !visited["agent"] {
+		fmt.Fprintln(e.stdout, "sessionpipe is installed too: to watch a session you already have open, run init --agent sessionpipe instead.")
+	}
 	if len(installed) == 0 {
+		if missing == nil {
+			return errors.New("no agent CLI that looptender can start was found on PATH; to watch a session sessionpipe reports, run init --agent sessionpipe")
+		}
 		return errors.New("no supported CLI found on PATH (codex, claude, bb, Grok Build (formerly Cursor) CLI agent, or Antigravity CLI agy)")
 	}
 	if o.short {

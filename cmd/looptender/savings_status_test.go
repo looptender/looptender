@@ -55,6 +55,7 @@ func TestSavingsCountsFromTheirRecords(t *testing.T) {
 		{"hold cause with an enabled gate", savingsTick(in, "none", "completed"), nil, map[string]int{"completed": 1}, nil, nil},
 		{"no control record", savingsWith(savingsTick(in, "none", "idle"), func(r *incident.Record) { r.ControlBefore = nil }), nil, map[string]int{"idle": 1}, nil, nil},
 		{"wake sent", savingsTick(in, "wake", "idle"), nil, nil, map[string]int{"wake": 1}, nil},
+		{"a refused wake is not a send", savingsTick(in, "wake", "start_refused"), nil, map[string]int{"start_refused": 1}, nil, nil},
 		{"nudge sent", savingsTick(in, "nudge", "stall"), nil, nil, map[string]int{"nudge": 1}, nil},
 		{"re-prompt sent", savingsTick(in, "reprompt", "other"), nil, nil, map[string]int{"reprompt": 1}, nil},
 		{"failed turn retried by BB", savingsWith(savingsTick(in, "reprompt", "other"), func(r *incident.Record) { r.TurnRetry = "retried" }), nil, nil, map[string]int{"turn_retry": 1}, nil},
