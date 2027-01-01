@@ -216,6 +216,16 @@ lines of the one configured session and, of those, only these:
   and session ends retain their existing mappings. This corrects new reads; it
   cannot reconstruct attention already discarded by an older reader's cursor.
   The ordering and continuity limits below still apply.
+- **A session that ends and starts again stays held until a person resumes.**
+  A person closes the agent's program and opens the same session again, or a
+  headless turn ends and a later one continues under the same id: the file
+  holds `session.ended`, then `session.started` for the same session. The
+  check that reads the end holds the loop for a person, and a held loop reads
+  nothing, so `status` keeps "target gone" after the session is back.
+  Doctor's `session` check reads the file without moving the loop's place in
+  it and says what the session reads now. After a person's `resume` the next
+  check reads between turns or working again. Looptender does not lift the
+  hold itself: a hold is a person's to clear.
 - **Silence is unknown, never idle.** A session that has said nothing for
   `stale_after` reads unknown, so does one not yet seen, and so does the file
   while a backlog over 4 MiB is being read over several checks. None of these is
@@ -524,7 +534,7 @@ loop:
 
 ### Doctor
 
-`doctor` runs only `sessionpipe --version`, `sessionpipe status --json`, `sessionpipe ask status` (with `send: wake_only`), and `sessionpipe pool --json` (for `claude-code` targets), and prints none of their raw outputs, account names or emails, the events file's path, or anything in it. The checks
+`doctor` runs only `sessionpipe --version`, `sessionpipe status --json`, `sessionpipe ask status` (with `send: wake_only`), and `sessionpipe pool --json` (for `claude-code` targets), and prints none of their raw outputs, account names or emails, the events file's path, or anything in it beyond the state its `session` check names. The checks
 run in setup order, and the last, `next`, names the first one that failed
 (an error before a warning) with its next step, or says every check passed:
 
@@ -545,10 +555,12 @@ check is made as on any loop, since a wake waits for it.
 | `agent.<id>.pool` | for `claude-code` only: `sessionpipe pool --json` shows the pool is on with its listener down (`error`, since pointed sessions get connection refused), or listening with all accounts limited, in error, or empty (`warning`). Counts and sanitized earliest reset only; no account labels, emails, UUIDs, paths or tokens are kept |
 | `agent.<id>.events_file` | the file is missing (a warning when the sink is set up and only no event was written yet) or not a regular file, or other users can write it (warning when they can read it and its folder, after following links, is not open to its owner only). Windows reports the DACL check instead of mode bits |
 | `agent.<id>.limits` | never: it says usage and error classes are not read |
+| `agent.primary.session` | the session has ended and not started again, or it reads between turns, working, waiting on a person or errored while the loop is held for a person (both warnings; unavailable when its state is unknown). It reads the events file as a check does, keeps nothing, and leaves the loop's place in the file where it was. Printed after the steps above and not counted by `next` |
 | `agent.<id>.next` | some step above needs attention: it repeats that step's fix |
 
 Without the `sessionpipe` command, doctor warns and still checks the file.
-`--offline` runs nothing.
+`--offline` runs no command; it still reads the events file for the `session`
+check.
 
 <a id="how-doctor-reads-ask-status"></a>
 
@@ -609,6 +621,11 @@ CI and on request anywhere:
 - when that stand-in also [fires the session's own hooks](testing.md#a-woken-turn-that-fires-the-sessions-own-hooks)
   in the order of a `codex exec` turn, the loop reads working during the
   woken turn, then gone.
+
+A further test runs a whole observed loop against the program: a session that
+[ends and starts again](testing.md#a-session-that-ends-and-starts-again) under
+the same id holds the loop, doctor says when it is back, and a person's
+`resume` continues the checks.
 
 Between 0.18.6 and 0.22.1 the tier-0 event types, turn-end reasons, attention
 kinds and sequence rule did not change (release notes and

@@ -440,3 +440,39 @@ func TestObserveSequenceZeroGapsAndJSONSafeMaximum(t *testing.T) {
 		t.Fatalf("lower sequence replay changed state: %+v", o)
 	}
 }
+
+func TestPeekReadsWithoutMovingTheReader(t *testing.T) {
+	f := newFixture(t)
+	f.append(line("session.started", 1, t0, map[string]any{"source": "startup"}))
+	if o := f.observe(t0.Add(time.Second)); o.State != decide.Idle || o.Gone {
+		t.Fatalf("after session.started: %s gone %v, want idle", o.State, o.Gone)
+	}
+	record := filepath.Join(filepath.Dir(f.file), "state", "targets", "primary", ReadStateFile)
+	kept, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peek := func(at time.Time) decide.Observation {
+		t.Helper()
+		f.a.CheckAt(at)
+		o, err := f.a.Peek(t.Context())
+		if err != nil {
+			t.Fatalf("peek: %v", err)
+		}
+		if now, _ := os.ReadFile(record); string(now) != string(kept) {
+			t.Fatalf("a peek changed the reader's record from %s to %s", kept, now)
+		}
+		return o
+	}
+	f.append(line("session.ended", 2, t0.Add(2*time.Second), map[string]any{"reason": "other"}))
+	if o := peek(t0.Add(3 * time.Second)); !o.Gone {
+		t.Fatalf("a peek after session.ended: %s gone %v, want gone", o.State, o.Gone)
+	}
+	f.append(line("session.started", 3, t0.Add(4*time.Second), map[string]any{"source": "resume"}))
+	if o := peek(t0.Add(5 * time.Second)); o.State != decide.Idle || o.Gone {
+		t.Fatalf("a peek after the session started again: %s gone %v, want idle", o.State, o.Gone)
+	}
+	if o := f.observe(t0.Add(6 * time.Second)); o.State != decide.Idle || o.Gone {
+		t.Fatalf("the check after two peeks: %s gone %v, want idle, since it reads the end and the second start itself", o.State, o.Gone)
+	}
+}
