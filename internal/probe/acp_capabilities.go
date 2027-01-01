@@ -110,20 +110,24 @@ func acpCapabilitiesFromStream(ctx context.Context, r io.Reader, w io.Writer) (A
 		}
 		return ACPCapabilities{}, ErrACPHandshake
 	}
+	return acpCapabilitiesFromInitialize(reply.result)
+}
+
+func acpCapabilitiesFromInitialize(result map[string]json.RawMessage) (ACPCapabilities, error) {
 	var caps ACPCapabilities
-	if json.Unmarshal(reply.result["protocolVersion"], &caps.ProtocolVersion) != nil || caps.ProtocolVersion < 1 {
+	if json.Unmarshal(result["protocolVersion"], &caps.ProtocolVersion) != nil || caps.ProtocolVersion < 1 {
 		return ACPCapabilities{}, ErrACPHandshake
 	}
-	if info, err := acpProbeObject(reply.result["agentInfo"]); err == nil {
+	if info, err := acpProbeObject(result["agentInfo"]); err == nil {
 		caps.AgentName = acpAgentInfoText(info, "name")
 		caps.AgentVersion = acpAgentInfoText(info, "version")
 	}
 	if caps.ProtocolVersion != 1 {
 		return caps, nil
 	}
-	advertised, err := acpProbeObject(reply.result["agentCapabilities"])
+	advertised, err := acpProbeObject(result["agentCapabilities"])
 	if err != nil {
-		if _, present := reply.result["agentCapabilities"]; present {
+		if _, present := result["agentCapabilities"]; present {
 			return ACPCapabilities{}, ErrACPHandshake
 		}
 		return caps, nil
