@@ -2246,6 +2246,9 @@ func dockFallbackReadiness(st *statusOut, chain *dockChainInput) dockFallbacks {
 }
 
 func dockWindowName(key string) string {
+	if name := accounts.ClaudeWindowModel(key); name != "" {
+		return name + " week"
+	}
 	switch key {
 	case "five_hour":
 		return "5-hour"
