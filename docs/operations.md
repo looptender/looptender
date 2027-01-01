@@ -1935,6 +1935,16 @@ On Windows the commands that set an account folder are printed for PowerShell (f
   - `panel list --json` (`usageLimit` on each loop, in codes only: the window, reset, the account's handle and `match`, how many other accounts there are, and the kinds of action; the words behind the codes once at the top, in `usageLimitWords`; the accounts, with labels and quota readings, once in `accountQuotas`). So a list of many loops at one limit does not repeat the catalog per loop.
 - **Lanes.** With [lane recovery](#lane-recovery) on, the lanes it inspects in a check are also counted when they are at a usage limit. A child-error wake then adds one line: `[keepgoing:lanes-limited count=N resets=…]`, with how many are at a usage limit, which window, and the latest reset. Nothing reads a lane for it: with lane recovery off, or for a lane lane recovery does not inspect, a lane's log is never read and no such line is added. No lane is retried, messaged or stopped for it.
 
+### Told at once when no route is left
+
+Unreleased; **offline fixtures only**. When a check starts to wait at a usage limit and no other route can take over, one `limit_wait` report goes out at that check. It says why no route can take over, what the loop waits for and when it tries again: at the reported reset, or, with no reported reset, at the next try (`switch_back.retry_every`). It changes no decision, and it uses the report settings you already have: `limit_wait` in `report.events` covers it, and nothing else turns it on or off. Its data holds `start: true`, `target`, `reason` and, when known, `tryAgainAt` and `resetsAt`.
+
+- **Once per wait, and at most once an hour.** It is saved in `limit-notice.json` before it is sent and is never sent again for that wait, also when sending fails. A wait that starts within an hour of the last notice is told when that hour is over, if it still lasts.
+- **The report of a long wait stays.** With a reset further away than `errors.report_wait_after`, that report already goes out at the first check, so this one does not. With no reported reset, this one goes out at the start and the other after `errors.report_wait_after`.
+- **A reset you chose to wait for is not told.** Within `errors.wait_if_reset_within` (30 minutes) the loop waits without checking its other routes. This notice goes out for such a wait only when the loop has no other route.
+- **A hold is told as a hold.** Where the loop does not wait but holds for a person, `await_user` says so, as before.
+- A record that cannot be read sends nothing: the check warns and names the file, and the file is kept.
+
 ### A long limit wait with no way out
 
 Released in v0.2.0; **offline fixtures only**. A provider limit with a reported reset is waited out without prompts when no handoff can happen: failover is off for that error class, or no fallback is confirmed. That wait can last days. When the reported reset is further away than `errors.report_wait_after` (default `6h`), looptender sends one `limit_wait` report for that wait, saying which target is waiting, when the limit resets and why no handoff is possible.
