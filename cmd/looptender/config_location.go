@@ -92,6 +92,11 @@ func sandboxedFoldersOf(cfg *config.Config, routes []config.Agent) (writable, un
 	}
 	if f, ok, err := nativelane.Load(cfg.Loop.StateDir); err == nil && ok && f.Provider() == "codex" {
 		writable.add(nativelane.Dir(cfg.Loop.StateDir), "the loop's lane folders")
+		for _, a := range nativelane.LaneRouteAgents(cfg) {
+			if sandboxOf(a) == sandboxWrites {
+				writable.addRoute(a)
+			}
+		}
 	}
 	writable.commons, unsure.commons = nil, nil
 	return writable, unsure

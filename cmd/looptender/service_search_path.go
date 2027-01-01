@@ -166,6 +166,11 @@ func agentWritableFolders(cfg *config.Config) serviceFolders {
 	for _, a := range routes {
 		f.addRoute(a)
 	}
+	project := f.project
+	for _, a := range nativelane.LaneRouteAgents(cfg) {
+		f.addRoute(a)
+	}
+	f.project = project
 	return f
 }
 
@@ -512,6 +517,10 @@ func configuredPrograms(cfg *config.Config) []configuredProgram {
 				add("probe.cli", name)
 			}
 		}
+	}
+	for _, r := range cfg.Loop.LaneRoutes {
+		where = func(key string) string { return key + " of lane route " + r.ID }
+		route(r.Agent)
 	}
 	return out
 }

@@ -293,3 +293,34 @@ func TestAFilterOutsideTheTemporaryFoldersRuns(t *testing.T) {
 		}
 	})
 }
+
+func TestAnObservedLoopsLanesCountTheirRoutesTemporaryFolder(t *testing.T) {
+	eachLaneKind(t, func(t *testing.T, laneGit bool) {
+		s := newSourceRig(t, laneGit)
+		own := filepath.Join(filepath.Dir(s.repo), "own-temporary")
+		for _, folder := range []string{own, os.TempDir()} {
+			s.write(t, filepath.Join(folder, "example-filter"), "#!/bin/sh\nexec tr a-z A-Z\n")
+		}
+		cfg := &config.Config{Loop: config.Loop{StateDir: s.state, Agent: config.Agent{Adapter: config.SessionpipeAdapter, Sessionpipe: &config.Sessionpipe{}},
+			LaneRoutes: []config.LaneRoute{{ID: "primary", Agent: config.Agent{Adapter: "codex", Codex: &config.Codex{Env: map[string]string{"TMPDIR": own}}}}}}}
+		if _, err := s.spawn(t, s.repo); err != nil {
+			t.Fatal(err)
+		}
+		next := func(id, folder string) error {
+			runGitT(t, s.repo, "config", "--file", s.global, "filter.example.smudge", filepath.Join(folder, "example-filter"))
+			d := (&fakeSpawn{}).deps(time.Now())
+			d.Git = RunGit
+			r := codexLaneRequest(t, s.state, s.repo, id, "HEAD")
+			r.LoopAgents = LoopAgents(cfg)
+			_, err := Spawn(context.Background(), r, d)
+			return err
+		}
+		var refused *gitexec.Refusal
+		if err := next("tests", own); !errors.As(err, &refused) || !strings.Contains(err.Error(), "filter.example.smudge") {
+			t.Fatalf("the lane route's own folder: %v", err)
+		}
+		if err := next("guide", os.TempDir()); err != nil {
+			t.Fatalf("an inherited folder no lane uses: %v", err)
+		}
+	})
+}

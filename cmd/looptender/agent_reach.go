@@ -40,7 +40,7 @@ func agentReachProblems(ctx context.Context, cfg *config.Config) []agentReachPro
 		return nil
 	}
 	out := agentStateProblems(cfg)
-	reach := codexreach.Of(codexreach.Routes(cfg)...)
+	reach := codexreach.Of(nativelane.LoopAgents(cfg)...)
 	if reach.Empty() {
 		return out
 	}
@@ -93,7 +93,7 @@ func (r stateReach) loopFix() string {
 }
 
 func agentStateReach(cfg *config.Config) []stateReach {
-	writable, unsure := sandboxedFoldersOf(cfg, codexreach.Routes(cfg))
+	writable, unsure := sandboxedFoldersOf(cfg, nativelane.LoopAgents(cfg))
 	var out []stateReach
 	shared, _ := userdir.State()
 	for _, r := range []stateReach{{name: "Looptender's state directory", path: shared}, {name: "this loop's state directory", path: cfg.Loop.StateDir, loop: true}} {
@@ -137,11 +137,15 @@ func refuseAgentWritingState(cfg *config.Config) error {
 
 func stateReachKnown(cfg *config.Config) (message string, known bool) {
 	message = "The sandboxes of this loop's enabled routes do not let an agent write Looptender's state directory, as far as the configuration shows."
-	open := false
-	for _, a := range codexreach.Routes(cfg) {
+	open, observed := false, false
+	for _, a := range nativelane.LoopAgents(cfg) {
 		readOnly := a.Codex != nil && codexreach.Arguments(a.Codex.ExtraArgs, a.Codex.Sandbox).Widest == "read-only"
 		known = known || a.BB == nil && sandboxOf(a) != sandboxNone
-		open = open || sandboxOf(a) == sandboxNone && !readOnly
+		observed = observed || config.ObservedOnly(a.Adapter)
+		open = open || sandboxOf(a) == sandboxNone && !readOnly && !config.ObservedOnly(a.Adapter)
+	}
+	if observed {
+		message += " The observed coordinator was not checked."
 	}
 	if open {
 		message += " A route without a sandbox was not checked."
@@ -162,7 +166,7 @@ func doctorAgentReach(ctx context.Context, r *doctorReport, cfg *config.Config) 
 	if message, known := stateReachKnown(cfg); known && !found[agentReachState] {
 		r.add("sandbox."+agentReachState, "ok", message, "")
 	}
-	if !found[agentReachGit] && !found[agentReachUnread] && len(nativelane.LoopRepos(cfg)) > 0 && !codexreach.Of(codexreach.Routes(cfg)...).Empty() {
+	if !found[agentReachGit] && !found[agentReachUnread] && len(nativelane.LoopRepos(cfg)) > 0 && !codexreach.Of(nativelane.LoopAgents(cfg)...).Empty() {
 		r.add("sandbox."+agentReachGit, "ok", "The loop's Codex agent cannot write the Git folder of the loop's repositories, as far as its configuration shows. Repositories below the temporary folders are not checked for this.", "")
 	}
 }
