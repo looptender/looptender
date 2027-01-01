@@ -63,6 +63,7 @@ const (
 	limitsGapTooFewReady   = "too_few_ready"
 	limitsGapUnconfirmed   = "conversation_unconfirmed"
 	limitsGapUnreadable    = "unreadable"
+	limitsGapStaysAway     = "does_not_come_back"
 	limitsReasonReady      = "ready"
 	limitsReasonCurrent    = "in_use_now"
 	limitsReasonOff        = "switched_off"
@@ -90,7 +91,7 @@ var limitsSkippedCodes = []string{limitsReasonCurrent, limitsReasonOff, limitsGa
 
 var limitsGapCodes = []string{
 	limitsGapUnreadable, limitsGapWatched, limitsGapHeld, limitsGapNotChecking, limitsGapCurrentHeld, limitsGapRefusal, limitsGapAllowance, limitsGapPersonHere, limitsGapHours, limitsGapUnconfirmed, limitsGapNoFallback, limitsGapMovingOff, limitsGapNotSeen, limitsGapCapSpent, limitsGapTooFewReady,
-	limitsGapAccountHeld, limitsGapPayPerUse, limitsGapSameLimit, limitsGapNotAllowed, limitsGapNotUsable, limitsGapCheckFailed, limitsGapNeverChecked, limitsGapCheckOld, limitsGapOneAccount, limitsGapLanes,
+	limitsGapAccountHeld, limitsGapPayPerUse, limitsGapSameLimit, limitsGapNotAllowed, limitsGapNotUsable, limitsGapCheckFailed, limitsGapNeverChecked, limitsGapCheckOld, limitsGapOneAccount, limitsGapLanes, limitsGapStaysAway,
 }
 
 const limitsBasisText = "This is what is known now. The check at the limit decides: it tries a step once more before moving to it, and goes on to the next one if that fails."
@@ -219,16 +220,18 @@ type limitPlanStep struct {
 }
 
 type limitPlanStepLanes struct {
-	What       string `json:"what"`
-	Follow     bool   `json:"follow"`
-	Model      string `json:"model,omitempty"`
-	Effort     string `json:"effort,omitempty"`
-	Permission string `json:"permission,omitempty"`
-	AtOnce     *int   `json:"atOnce,omitempty"`
-	OverLife   *int   `json:"total,omitempty"`
-	Used       *int   `json:"used,omitempty"`
-	Text       string `json:"text"`
-	OwnModel   bool   `json:"ownModel"`
+	Rows       []providerLaneRow `json:"rows,omitempty"`
+	Notice     string            `json:"notice,omitempty"`
+	What       string            `json:"what"`
+	Follow     bool              `json:"follow"`
+	Model      string            `json:"model,omitempty"`
+	Effort     string            `json:"effort,omitempty"`
+	Permission string            `json:"permission,omitempty"`
+	AtOnce     *int              `json:"atOnce,omitempty"`
+	OverLife   *int              `json:"total,omitempty"`
+	Used       *int              `json:"used,omitempty"`
+	Text       string            `json:"text"`
+	OwnModel   bool              `json:"ownModel"`
 }
 
 type limitPlanCheck struct {
@@ -333,6 +336,7 @@ type limitPlanFacts struct {
 	cur     config.Candidate
 	here    config.Agent
 	working *int
+	raw     []byte
 }
 
 func buildLimitsPlan(ctx context.Context, o limitsPlanOptions) (limitsPlan, error) {
@@ -514,6 +518,9 @@ func (w *limitsPlanWorld) loop(ctx context.Context, entry registry.Entry) limitP
 		return limitsUnreadableLoop(entry, "This loop's working hours cannot be read.")
 	}
 	x.working = w.workingLanes(entry)
+	if x.raw, err = fallbackAddReadFile(cfg.Path()); err != nil {
+		return limitsUnreadableLoop(entry, "This loop's configuration cannot be read.")
+	}
 	return w.describe(x)
 }
 
@@ -934,7 +941,11 @@ func (w *limitsPlanWorld) steps(x limitPlanFacts) ([]limitPlanStep, []limitPlanS
 		if w.opts.identifiers {
 			s.RouteID = c.ID
 		}
-		s.Lanes = limitsStepLanes(x.cfg.Loop, c, s.Kind, x.cur.Provider, x.cfg.Loop.Limits.MaxChildSuccessors, x.st.ChildSuccessorsCreated)
+		if s.Kind == limitsKindHeadless && c.Lanes == config.LanesNewProvider {
+			s.Lanes = providerLaneReview(x.cfg.Loop, c, s.AccountLabel)
+		} else {
+			s.Lanes = limitsStepLanes(x.cfg.Loop, c, s.Kind, x.cur.Provider, x.cfg.Loop.Limits.MaxChildSuccessors, x.st.ChildSuccessorsCreated)
+		}
 		s.Check = w.check(x, c, row.skipped)
 		s.blocked = x.outlook.Skipped[c.ID].Reason
 		s.Reason = w.readiness(x, row, s)
@@ -1122,6 +1133,8 @@ func limitsStepLanes(l config.Loop, c config.Candidate, kind, now string, life, 
 		off = lanesMoveOff(l, c)
 	}
 	switch {
+	case kind == limitsKindHeadless && !c.Disabled && c.Lanes == config.LanesSame:
+		return limitPlanStepLanes{What: "stay", Text: nativeStepReview(l.Errors.FailoverOn)}
 	case off != "":
 		return limitPlanStepLanes{What: "stay", Text: "Lanes stay where they are. This step is set to move them too, but " + off + "."}
 	case kind == limitsKindSame && c.BB.MovesLanes():
@@ -1210,7 +1223,7 @@ func limitsReturn(x limitPlanFacts) *limitPlanReturn {
 	}
 	if x.cfg.Loop.SwitchBack.Enabled {
 		out.By = "automatic"
-		out.Text = "It goes back to what it ran first by itself, once that limit has reset and a check passes, while the conversation is idle and no lane is working."
+		out.Text = "It goes back to what it ran first by itself, at the end of a turn, once that limit has reset and a check passes. When that is another conversation, it may first wait until no lane is working."
 	} else {
 		out.Text = "It stays where it moved until a person moves it back."
 	}

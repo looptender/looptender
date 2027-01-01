@@ -90,6 +90,7 @@ func (t *tick) failoverInput(obs decide.Observation, summary health.Summary) dec
 		Eligible:          contains(t.loop.Errors.FailoverOn, string(obs.ErrorClass)),
 		Available:         t.fb != nil && summary.Meets,
 		WaitIfResetWithin: t.loop.Errors.WaitIfResetWithin.Duration,
+		WaitedOut:         decide.LimitWaitedOut(obs, t.st.LastSendAttemptAt, t.now),
 	}
 	if obs.ResetsAt.After(t.now) {
 		f.ResetIn = obs.ResetsAt.Sub(t.now)

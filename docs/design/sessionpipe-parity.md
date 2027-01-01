@@ -12,7 +12,7 @@ Looptender does "today", it means before these stages were built.
 
 | Stage | State | Where |
 | --- | --- | --- |
-| 1. Say where a wake lands, and notice a copy | Not on main. A draft waits for the owner, because it edits AGENTS.md | [#1631](https://github.com/looptender/looptender/pull/1631) |
+| 1. Say where a wake lands, and notice a copy | On main. A Claude Code session is woken only [while it listens](../sessionpipe.md#a-claude-code-chat-has-to-be-listening) | [#1631](https://github.com/looptender/looptender/pull/1631), [how it works](../sessionpipe.md#a-wake-answered-by-a-copy) |
 | 2. Observed children | On main, opt-in | [#1630](https://github.com/looptender/looptender/pull/1630), [how it works](../sessionpipe.md#observed-children) |
 | 3. Looptender lanes for an observed Claude Code coordinator, with lane routes and `lanes wait` | On main. Tested with stand-in agents; no real observed session has started a lane | [#1632](https://github.com/looptender/looptender/pull/1632), [how it works](../native-lanes.md#lanes-for-an-observed-coordinator) |
 | 4. The finished-lane wake for a `wake_only` loop | Not built. Its condition, a wake delivered to a real session, was [met once](#a-wake-answered-in-the-chat-itself) on 2027-01-01, with `sessionpipe wait` running in the chat. Whether to take it up is not decided | [Decision 5](#decided-2026-12-30) |
@@ -59,7 +59,9 @@ sent to an idle Claude Code session that is open in a window, with no
 by **a copy of that session**, not by the session
 ([section 2](#2-what-sessionpipe-0221-offers)). It was read first, and then
 [seen once](../testing.md#sessionpipe-first-wake-to-a-real-agent-2027-01-01) on 2027-01-01: the copy answered, and
-the session in the window had no new turn.
+the session in the window had no new turn. Since stage 1, Looptender sends such
+a session nothing until it
+[listens](../sessionpipe.md#a-claude-code-chat-has-to-be-listening).
 
 ### A wake answered in the chat itself
 
@@ -71,7 +73,7 @@ same chat, in 13.5 seconds, with no copy. The words typed in the chat were:
 > Run `sessionpipe wait` in the background and keep it running.
 
 Claude started it again by itself afterwards. Without it, a copy answers and
-the chat shows nothing. Other harnesses, a longer run and whether Claude always
+the chat shows nothing; Looptender now sends no wake in that case. Other harnesses, a longer run and whether Claude always
 starts it again were not checked.
 
 Labels used for evidence:

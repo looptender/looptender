@@ -48,6 +48,7 @@ type Adapter struct {
 	ackWindow   time.Duration
 	extraEnv    []string
 	limitsFile  string
+	listens     func(context.Context) string
 }
 
 func New(c config.Sessionpipe, dir string) *Adapter {
@@ -60,9 +61,11 @@ func New(c config.Sessionpipe, dir string) *Adapter {
 	if cli == "" {
 		cli = "sessionpipe"
 	}
-	return &Adapter{harness: harness, id: id, file: c.EventsFile, staleAfter: stale, dir: dir, now: time.Now,
+	a := &Adapter{harness: harness, id: id, file: c.EventsFile, staleAfter: stale, dir: dir, now: time.Now,
 		cli: cli, wake: c.Send == config.SessionpipeSendWakeOnly, children: c.Children == config.SessionpipeChildrenObserved,
 		limitsFile: c.LimitsFile}
+	a.listens = a.listeningCode
+	return a
 }
 
 func (a *Adapter) CheckAt(t time.Time) { a.now = func() time.Time { return t } }

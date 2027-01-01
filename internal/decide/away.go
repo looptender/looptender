@@ -35,7 +35,7 @@ func CarriesAwayLine(d Decision, in Input) bool {
 		if d.Reason == TurnCapReason {
 			return StoppedByTurnCap(in.Obs)
 		}
-		if d.Reason == StepTryReason {
+		if d.Reason == StepTryReason || d.Reason == LimitPassedReason {
 			return in.Obs.ErrorClass == ErrRateLimit
 		}
 		switch class := classOrUnknown(in.Obs.ErrorClass); class {

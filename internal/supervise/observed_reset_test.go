@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter"
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
@@ -135,5 +136,44 @@ func TestObservedLimitResetWakeKeepsTheControls(t *testing.T) {
 	w, p, _ := limitedObservedWorld(t, t0.Add(-30*time.Second))
 	if runTick(t, w, t0); len(p.sent) != 1 {
 		t.Fatalf("control: sent %v", p.sent)
+	}
+}
+
+func TestObservedLimitResetWakeWaitsForAListeningChat(t *testing.T) {
+	w, p, dir := limitedObservedWorld(t, t0.Add(-30*time.Second))
+	chat := &listeningAdapter{fakeAdapter: p, why: sessionpipe.NotListeningText(sessionpipe.CodeNotListening)}
+	record := filepath.Join(dir, "sessionpipe-ask.json")
+	check := func(now time.Time) Result {
+		t.Helper()
+		o := w.opts(now)
+		o.NewAdapter = func(config.Agent, string, string) (adapter.Adapter, error) { return chat, nil }
+		p.onSend = func() {
+			writeRecord(t, record, map[string]any{"startedAt": now, "outcome": "answered", "limitAt": t0.Add(-time.Minute)})
+		}
+		res, err := Tick(context.Background(), w.cfg, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	for i := range 5 {
+		now := t0.Add(time.Duration(i) * 5 * time.Minute)
+		if res := check(now); res.Action != string(decide.None) || res.Reason != chat.why || len(p.sent) != 0 || chat.looks != i+1 {
+			t.Fatalf("check %d: %s %q, sent %v, looks %d", i, res.Action, res.Reason, p.sent, chat.looks)
+		}
+		writeRecord(t, record, map[string]any{"startedAt": now, "outcome": sessionpipe.WakeNotSent, "code": sessionpipe.CodeNotListening})
+	}
+	if used, err := state.LoadSends(w.dir); err != nil || used != 0 {
+		t.Fatalf("used %d of the allowance (%v), want none", used, err)
+	}
+	chat.why = ""
+	if res := check(t0.Add(25 * time.Minute)); res.Action != string(decide.Wake) || res.Reason != decide.LimitResetWakeReason || len(p.sent) != 1 {
+		t.Fatalf("once the chat listens: %s %q, sent %v", res.Action, res.Reason, p.sent)
+	}
+	for i := range 4 {
+		check(t0.Add(time.Duration(i+1) * 2 * time.Hour))
+	}
+	if len(p.sent) != 1 {
+		t.Fatalf("sent %v, want one wake for the limit", p.sent)
 	}
 }

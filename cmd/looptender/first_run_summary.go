@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -82,7 +83,7 @@ func statusNextStep(out statusOut) string {
 		if out.CarryOn != nil {
 			return out.CarryOn.line()
 		}
-		if pw := out.SessionpipeWake; pw != nil && pw.Held {
+		if pw := out.SessionpipeWake; pw != nil && (pw.Held || pw.Outcome == sessionpipe.WakeNotSent) {
 			return sessionpipeWakeStep(pw.Outcome, pw.Code)
 		}
 	}

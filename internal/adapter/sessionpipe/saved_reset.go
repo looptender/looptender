@@ -41,6 +41,13 @@ func (s limitsState) endedAtLimit() time.Time {
 	return s.ErrorAt
 }
 
+func (r askRecord) usedLimit() time.Time {
+	if r.Outcome == "refused" {
+		return time.Time{}
+	}
+	return r.LimitAt
+}
+
 func LimitReset(target config.Sessionpipe, dir string, now time.Time) decide.ObservedReset {
 	if target.LimitsFile == "" {
 		return decide.ObservedResetNone
@@ -55,7 +62,7 @@ func LimitReset(target config.Sessionpipe, dir string, now time.Time) decide.Obs
 	mu := askLock(dir)
 	mu.Lock()
 	defer mu.Unlock()
-	if r, ok := a.loadAsk(); ok && r.LimitAt.Equal(limit) && r.Outcome != "refused" {
+	if r, ok := a.loadAsk(); ok && r.usedLimit().Equal(limit) {
 		return decide.ObservedResetUsed
 	}
 	return decide.ObservedResetDue

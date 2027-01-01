@@ -3,6 +3,7 @@ package sessionpipe
 import (
 	"errors"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -170,5 +171,53 @@ func TestALimitOutlastsTheSilenceAfterIt(t *testing.T) {
 	f.both(harness, "turn.started", 4, t0.Add(73*time.Hour), nil, nil)
 	if o := observeAt(t, f, t0.Add(74*time.Hour)); o.State != decide.Unknown {
 		t.Errorf("a later turn that went silent: %s", o.State)
+	}
+}
+
+func TestTheWakeForALimitWaitsForAChatThatListens(t *testing.T) {
+	after := t0.Add(61 * time.Minute)
+	f, target := limitedFixture(t, "answer")
+	observeAt(t, f, after)
+	listening := f.a.extraEnv
+	f.a.extraEnv = append(slices.Clone(listening), `FAKE_SESSIONPIPE_STATUS={"version":"0.22.1","waiting":[]}`)
+	log := f.dir + ".log"
+	for i := range 3 {
+		at := after.Add(time.Duration(i) * time.Minute)
+		f.a.CheckAt(at)
+		if _, heldBack := f.a.WakeHeldBack(t.Context()); !heldBack {
+			t.Fatalf("look %d: a chat that is not listening is not held back", i)
+		}
+		var notStarted adapter.ErrNotStarted
+		if err := f.a.Send(t.Context(), "Fictional wake text.", adapter.ModeAuto); !errors.As(err, &notStarted) {
+			t.Fatalf("send %d: %v", i, err)
+		}
+		if _, err := os.Stat(log); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("send %d: sessionpipe ask was run: %v", i, err)
+		}
+		if got := LimitReset(target, f.dir, at); got != decide.ObservedResetDue {
+			t.Fatalf("send %d: a wake that was not sent is %q, want still due", i, got)
+		}
+		if held, outcome, _, _ := WakeHold(f.dir, target, at, time.Hour); held {
+			t.Fatalf("send %d: the next wake is held (%s)", i, outcome)
+		}
+	}
+	silent := f.a.extraEnv
+	f.a.extraEnv = listening
+	f.a.CheckAt(after.Add(3 * time.Minute))
+	if err := f.a.Send(t.Context(), "Fictional wake text.", adapter.ModeAuto); err != nil {
+		t.Fatalf("once the chat listens: %v", err)
+	}
+	if _, err := os.Stat(log); err != nil {
+		t.Fatalf("once the chat listens, sessionpipe ask was not run: %v", err)
+	}
+	if got := LimitReset(target, f.dir, after.Add(3*time.Minute)); got != decide.ObservedResetUsed {
+		t.Fatalf("after the wake: %q, want used", got)
+	}
+	f.a.extraEnv = silent
+	if _, heldBack := f.a.WakeHeldBack(t.Context()); !heldBack {
+		t.Fatal("a later look is not held back")
+	}
+	if got := LimitReset(target, f.dir, after.Add(4*time.Minute)); got != decide.ObservedResetUsed {
+		t.Fatalf("a later look gave the limit a second wake: %q", got)
 	}
 }

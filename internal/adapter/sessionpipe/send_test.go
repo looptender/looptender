@@ -24,6 +24,9 @@ func TestMain(m *testing.M) {
 }
 
 func fakeSessionpipe(mode string) int {
+	if strings.Join(os.Args[1:], " ") == "control status --json" {
+		return fakeControlStatus(os.Getenv("FAKE_SESSIONPIPE_STATUS"))
+	}
 	in, _ := io.ReadAll(os.Stdin)
 	_, chained := os.LookupEnv("SESSIONPIPE_ASK_CHAIN")
 	_, fromSession := os.LookupEnv("CLAUDE_CODE_SESSION_ID")
@@ -38,6 +41,10 @@ func fakeSessionpipe(mode string) int {
 		return 0
 	case mode == "answer":
 		fmt.Println("FICTIONAL-ANSWER-TEXT")
+		return 0
+	case strings.HasPrefix(mode, "json:"):
+		fmt.Printf(`{"ask_id":"01FICTIONALASK","session":%q,"reply":"FICTIONAL-ANSWER-TEXT %s","ms":12}`+"\n",
+			strings.TrimPrefix(mode, "json:"), strings.Repeat("FICTIONAL words. ", 20000))
 		return 0
 	case strings.HasPrefix(mode, "refuse:"):
 		fmt.Fprintf(os.Stderr, "sessionpipe ask: refused (%s): FICTIONAL daemon words about /a/folder\n", strings.TrimPrefix(mode, "refuse:"))
@@ -115,7 +122,7 @@ func TestWakeIsDeliveredThroughAskAndTheAnswerIsNeverRead(t *testing.T) {
 		t.Fatalf("Send waited %s: it must return after the acknowledgement window, not after the answer", d)
 	}
 	got := w.logged(t)
-	for _, want := range []string{"args=ask " + harness + ":" + session + " --quiet --text -", "stdin=Fictional wake text.", "chained=false", "from=false", "test=false", "token=false", "home=true"} {
+	for _, want := range []string{"args=ask " + harness + ":" + session + " --quiet --json --text -", "stdin=Fictional wake text.", "chained=false", "from=false", "test=false", "token=false", "home=true"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the ask got %q; want %q", got, want)
 		}
@@ -354,7 +361,7 @@ func TestLateEndedDoesNotOverwriteNewerWake(t *testing.T) {
 		t.Fatal(err)
 	}
 	older := askRecord{PID: os.Getpid() + 999999, StartedAt: tOld, Outcome: "delivering"}
-	_ = a.ended(older, errors.New("exit status 1"), []byte("sessionpipe ask: no control daemon is answering\n"))
+	_ = a.ended(older, errors.New("exit status 1"), []byte("sessionpipe ask: no control daemon is answering\n"), answererUnknown)
 	got, ok := a.loadAsk()
 	if !ok || got.Outcome != "delivering" || !got.StartedAt.Equal(tNew) || got.PID != newer.PID {
 		t.Fatalf("newer wake overwritten: %+v (ok=%v)", got, ok)
@@ -390,7 +397,7 @@ func TestWakeByteLimitPreservesAcceptedStdin(t *testing.T) {
 				t.Fatal("accepted stdin was changed or truncated")
 			}
 			args, _, _ := strings.Cut(log, "\n")
-			if args != "args=ask "+harness+":"+session+" --quiet --text -" {
+			if args != "args=ask "+harness+":"+session+" --quiet --json --text -" {
 				t.Fatalf("unexpected arguments: %q", args)
 			}
 		})

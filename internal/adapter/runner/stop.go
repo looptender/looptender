@@ -133,3 +133,12 @@ func watchStop(d Dir, key string, terminate func() error, done <-chan struct{}) 
 		}
 	}
 }
+
+func (d Dir) LaneStopRequested() bool {
+	for _, name := range []string{"stop-request.json", "stop-ack.json"} {
+		if _, err := os.Lstat(d.path(name)); !errors.Is(err, os.ErrNotExist) {
+			return true
+		}
+	}
+	return false
+}

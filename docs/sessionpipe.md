@@ -140,6 +140,9 @@ steps are the five above, with these differences:
   reopens with a new, empty chat: pick the earlier one under **Recent
   sessions**, send it a message, then resume the loop. Hiding the Claude Code
   panel, or starting another chat in it, does not end the session.
+- **Wakes.** If the loop may wake the chat (`send: wake_only`), a Claude Code
+  chat [has to be listening](#a-claude-code-chat-has-to-be-listening). Type in
+  the chat: "Run `sessionpipe wait` in the background and keep it running."
 - **Studio inside VS Code.** Run `looptender studio --no-open` in VS Code's
   terminal and select the address it prints within 30 seconds. VS Code opens
   such links in [its own browser](https://code.visualstudio.com/docs/debugtest/integrated-browser)
@@ -453,14 +456,94 @@ loop:
     does not guarantee downstream acceptance; encoded-request overflow remains
     unresolved. These are pinned CLI/transport constraints, not provider capacity.
 - **How it is delivered.** A wake runs
-  `sessionpipe ask <harness>:<id> --quiet --text -` with the prompt on stdin,
-  in its own process group. The environment it gets carries no
+  `sessionpipe ask <harness>:<id> --quiet --json --text -` with the prompt on
+  stdin, in its own process group. The environment it gets carries no
   `CLAUDE_CODE_SESSION_ID`, `CODEX_SESSION_ID` or `SESSIONPIPE_ASK_CHAIN`, so
   the wake is never treated as one session asking another.
-  - sessionpipe's background service delivers it the way the session allows: a
-    parked waiter, the next Stop, the session's inbox, or a headless resume.
-  - The command then waits for the agent's whole answer. looptender never reads
-    it: the command's standard output goes to the null device.
+  - The command then waits for the agent's whole answer and prints one result,
+    `{ask_id, session, reply, ms}`. looptender decodes `session` and nothing
+    else ([below](#a-wake-answered-by-a-copy)).
+<a id="a-claude-code-chat-has-to-be-listening"></a>
+
+- **A Claude Code chat has to be listening.** Type this in the chat:
+  "Run `sessionpipe wait` in the background and keep it running."
+  - Before a wake to a Claude Code session, looptender runs
+    `sessionpipe control status --json` and reads its `waiting` list. It sends
+    only when the list names exactly this session, and looks once more just
+    before it sends.
+  - Otherwise nothing is sent: the session is not in the list, the service is
+    not answering, the output cannot be read, or this sessionpipe's status has
+    no such list (then update sessionpipe).
+  - A wake held back this way is not counted as a send and holds nothing: the
+    next check looks again. `status`, doctor's `wake` check and Studio say why
+    and what to type.
+  - **The cost.** sessionpipe's status does not say whether a process still
+    has the session. So a Claude Code session whose process died without an
+    end event gets no wake until it is opened again and listens.
+  - Other harnesses are woken as before: sessionpipe 0.22.1 makes copies of
+    Claude Code sessions only, and resumes the others in place or refuses.
+  - The wait can end between the look and the send. Then sessionpipe may still
+    answer from a copy, and the [copy record](#a-wake-answered-by-a-copy)
+    notices it.
+- **Where it lands.** sessionpipe's background service picks the first way
+  the named session allows. Read from sessionpipe 0.22.1's specification and
+  source (`spec/CONTROL.md` §6 and §13, `packages/cli/src/control/route.ts`
+  and `daemon.ts` at tag v0.22.1); the last two rows were also
+  [run against the real program](testing.md#a-wake-answered-by-a-copy):
+
+  | The named session | The wake |
+  | --- | --- |
+  | Has a `sessionpipe wait` parked in it, or was started with `sessionpipe channel`, and is idle | Goes into the session itself |
+  | Is mid-turn | Lands at its next Stop. looptender sends no wake to a working session, so this happens only when a turn began after the check read idle |
+  | No live process holds it | A headless resume of the session, run by sessionpipe's service |
+  | Claude Code, idle, held by a live process (open in a window), nothing parked in it | **A copy of the session** that sessionpipe makes (`claude -p --resume <id> --fork-session`). The copy answers; the session itself gets nothing until, by sessionpipe's specification, it is told at its next prompt what the copy was asked and answered |
+  | Another harness, idle, in use | Refused. A Codex session written to in the last 90 seconds is refused with `harness` |
+
+  looptender sends to a Claude Code session only in the first row's case, as
+  said above; the rest of the table is what sessionpipe itself would do.
+
+  An ask never takes the session's own inbox, which an earlier version of
+  this page listed. Once a session has a copy, sessionpipe sends later
+  messages for it to that copy until the session itself is written to again,
+  and it caps how many copies it makes in a day (`copy_limit`).
+
+<a id="a-wake-answered-by-a-copy"></a>
+
+- **A wake answered by a copy.** looptender asks for one session and never
+  for a copy. When the command's result names another session than the one
+  the loop is configured for, the wake is recorded as answered by a copy:
+  - **What is read.** At most the first 1 KiB of the command's standard
+    output is held in memory, and only up to the end of the `session` value
+    is looked at. The reply is not decoded, kept, logged or shown, and
+    nothing is written to disk. A result with no `session`, with one that is
+    not `<harness>:<id>`, or cut off before it, records the wake as answered,
+    as before: a copy is recorded only from a session the result names.
+  - **What is kept.** The outcome `copy` and when the answer came. The copy's
+    ID is not kept anywhere, so nothing can be sent to it.
+  - **What it holds.** That loop gets no further wake until the session's
+    next turn event after the answer, read by the same rule as
+    [wake spacing](#what-it-reads), or until a person runs
+    `looptender resume` for the loop. Studio and the menu offer Resume only
+    for a loop with a hold of its own, where it releases this one as well.
+    The hold has no time limit. A resume from a BB thread or a supervised
+    session does not release it (a cooperative check, not proof of a person);
+    nor does `looptender resume` on Windows, where only a resume from the
+    paired Telegram chat does, as for the no-progress limit. A stop, a pause, a hold on the loop and
+    a usage limit are decided first and win over this one.
+  - **Where it shows.** Every check records "last wake answered by a copy:
+    …" and sends nothing. `status` prints it on its `wake:` line; its JSON
+    has `sessionpipeWake` with `held` and `outcome: "copy"` and no `until`,
+    as do the dock, the panel and Studio's snapshot. Doctor's `wake` check
+    warns and says what to change.
+  - **What to change.** Use the session yourself, and keep a
+    `sessionpipe wait` [running in it](#a-claude-code-chat-has-to-be-listening),
+    so a wake goes into the session. Without one the next wake is not sent.
+  - **Limits.** The wake counts against `loop.limits.max_sends` like any
+    sent wake. A one-shot `tick` that exits before the answer comes records
+    no outcome, as before. Any other session ID in the result counts, so a
+    Codex session sessionpipe knows under two IDs and answers under the
+    other would be held as well; that was not seen. A build from before this
+    change does not know the outcome `copy` and does not hold on it.
 - **What counts as sent.** Send waits 3 s.
   - **Refused within that time:** the refusal's code is kept, from a fixed set
     (`ask_off`, `folder`, `harness`, `loop`, `busy`, …; anything else counts as
@@ -492,8 +575,9 @@ loop:
   (that is, the agent is still answering), the next is not sent.
   - The record, `targets/<id>/sessionpipe-ask.json`, holds the process ID and
     its start time, when the wake started, how it ended, the refusal code and,
-    for a wake after a usage limit, when that limit ended the turn. It holds
-    no text. Non-regular, oversized, corrupt or future-dated records do not
+    for a wake after a usage limit, when that limit ended the turn. For a wake
+    a copy answered it holds when the answer came. It holds no text and no
+    session ID. Non-regular, oversized, corrupt or future-dated records do not
     hold wakes pending. A process ID that now names another process does not count.
   - A check cancelled while an ask is in flight still waits in the background
     to record that ask's final outcome without overwriting any newer wake.
@@ -509,7 +593,9 @@ loop:
   sessionpipe's own `SESSIONPIPE_CONFIG`, `_STATE`, `_SOCKET` and `_DATA`, and
   what Windows needs to run a program. No token, no session identity and no
   test switch. Its standard error is read through a pipe: at most 4 KiB is
-  kept in memory, for the refusal code, and nothing is written to disk.
+  kept in memory, for the refusal code, and nothing is written to disk. Its
+  standard output is read the same way, 1 KiB at most, for the answering
+  session's ID.
 - **What you set up.** In sessionpipe: `sessionpipe ask on`, and the session's
   folder on `sessionpipe control folders`. looptender runs neither; doctor's
   `send` check says when asking is off or the service is not running.
@@ -554,9 +640,11 @@ ordinary wake text once after that limit has reset.
   window, the deadline, `max_sends`, the connectivity check, child and
   background work, and at least `min_wake_interval` since the last send.
   `idle_spacing` starts over after an error, so it does not delay this wake.
-- **Where it lands** is the same as for any wake: in the chat if it is
-  [listening](design/sessionpipe-parity.md#a-wake-answered-in-the-chat-itself),
-  otherwise possibly in a copy.
+- **The chat has to be listening**, as for
+  [any wake to a Claude Code chat](#a-claude-code-chat-has-to-be-listening). If
+  it is not, nothing is sent and the wake for this limit is not used: each check
+  looks again, and the wake goes out once the chat listens. A wake that a copy
+  answered all the same is used.
 
 A session that is between turns when its window is spent is not in error, and
 this wake is not for it. Like any silent session it reads unknown after
@@ -847,7 +935,7 @@ path was actually run against are 0.18.2 (the [first live run](testing.md#sessio
 and 0.22.1. `adapter check --json` lists them as `inspected`; a version from
 0.18.0 that is not listed was not run.
 
-For 0.22.1, [twelve tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
+For 0.22.1, [fifteen tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
 run the sessionpipe program itself in a scratch home, on Linux and Windows in
 CI and on request anywhere:
 
@@ -879,6 +967,12 @@ CI and on request anywhere:
   to a fictional Codex session whose agent is a stand-in program, and the same
   session written to a moment before is refused with `harness`. No provider
   program runs;
+- a wake to a fictional Claude Code session that a live process holds is
+  [answered by a copy](testing.md#a-wake-answered-by-a-copy) the control
+  service makes with a stand-in program, and is recorded as answered by a
+  copy; the same session with nothing holding it answers in place;
+- the same open session gets no wake until a `sessionpipe wait` runs for it,
+  and then the wait prints the wake and no copy is started;
 - a second wake is [not started](testing.md#a-second-wake-while-the-first-is-answered)
   while that stand-in is still answering the first. Sessionpipe itself would
   queue it;
@@ -1010,21 +1104,13 @@ read either: a link taken from a file another program writes is not launched.
     (BB's is one) is not found.
   - The session has never had a turn: until then Claude Code has written no
     transcript for sessionpipe to find it by.
-- **A wake to a Claude Code session open in a window is answered by a copy,
-  unless `sessionpipe wait` is running in that chat.** With it running in the
-  background, one wake was
+- **A Claude Code chat that does not listen is not woken.** Looptender
+  [looks first](#a-claude-code-chat-has-to-be-listening). With
+  `sessionpipe wait` running in the background of an open chat, one wake was
   [answered in the chat itself](design/sessionpipe-parity.md#a-wake-answered-in-the-chat-itself)
-  on 2027-01-01. To start it, type in the chat: "Run `sessionpipe wait` in the
-  background and keep it running." Without it:
-  Seen live on 2027-01-01 with sessionpipe 0.22.1
-  ([evidence](testing.md#sessionpipe-first-wake-to-a-real-agent-2027-01-01)):
-  - sessionpipe ran `claude -p --resume <id> --fork-session` and the copy
-    answered. Nothing appeared in the open window, and the original session had
-    no new turn.
-  - The loop watches the original, so it read `idle` again at once and the
-    wake's record said `answered`. Nothing in `status` says a copy answered.
-  - Until looptender notices copies, set a low `loop.limits.max_sends` on such a
-    loop. Otherwise it can go on waking a session that never moves.
+  on 2027-01-01. Without it sessionpipe 0.22.1 answered from a copy and the
+  chat showed nothing, seen the same day before looptender looked first
+  ([evidence](testing.md#sessionpipe-first-wake-to-a-real-agent-2027-01-01)).
 - **Sessionpipe's service must run as the person.** In the
   [first live run](testing.md#sessionpipe-observed-sessions-first-live-run-2026-11-24)
   it had the lab's own `HOME` and could not confirm the session's login, so the

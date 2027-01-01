@@ -32,6 +32,13 @@ const maxStderr = 4 << 10
 
 const maxAskRecord = 64 << 10
 
+const maxAnswerHead = 1 << 10
+
+const (
+	outcomeCopy         = "copy"
+	outcomeCopyReleased = "copy_released"
+)
+
 var askDirLocks sync.Map
 
 func askLock(dir string) *sync.Mutex {
@@ -51,10 +58,13 @@ type askRecord struct {
 	Outcome   string    `json:"outcome"`
 	Code      string    `json:"code,omitempty"`
 	LimitAt   time.Time `json:"limitAt,omitzero"`
+	EndedAt   time.Time `json:"endedAt,omitempty"`
 }
 
 var refusalCodes = map[string]bool{"ask_off": true, "folder": true, "harness": true, "permission": true, "start_limit": true,
 	"copy_limit": true, "bad_fields": true, "loop": true, "busy": true, "unsupported": true, "depth": true}
+
+var ownCodes = map[string]bool{"usage": true, CodeNoDaemon: true, CodeNotListening: true, CodeListeningUnknown: true, CodeSessionpipeTooOld: true}
 
 var refusedRE = regexp.MustCompile(`sessionpipe ask: refused \(([a-z_]{1,32})\)`)
 
@@ -142,9 +152,15 @@ func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) er
 	if err := os.MkdirAll(a.dir, 0o700); err != nil {
 		return adapter.ErrNotStarted{Reason: "the target's state directory cannot be written"}
 	}
-	cmd := exec.Command(a.cli, "ask", a.harness+":"+a.id, "--quiet", "--text", "-")
+	if text, heldBack := a.WakeHeldBack(ctx); heldBack {
+		return adapter.ErrNotStarted{Reason: strings.TrimPrefix(text, nothingSent)}
+	}
+	cmd := exec.Command(a.cli, "ask", a.harness+":"+a.id, "--quiet", "--json", "--text", "-")
 	cmd.Stdin = strings.NewReader(prompt)
-	cmd.Stdout = nil
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return adapter.ErrNotStarted{Reason: "sessionpipe could not be run"}
+	}
 	env := askEnv(os.Environ())
 	if a.extraEnv != nil {
 		env = append(env, a.extraEnv...)
@@ -172,19 +188,28 @@ func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) er
 	mu.Unlock()
 	if saveErr != nil {
 		_ = cmd.Process.Kill()
+		go func() { _, _ = io.Copy(io.Discard, stdout) }()
 		_, _ = io.Copy(io.Discard, stderr)
 		_ = cmd.Wait()
 		return adapter.ErrNotStarted{Reason: "the wake's record cannot be saved"}
 	}
 	type result struct {
-		err    error
-		stderr []byte
+		err      error
+		stderr   []byte
+		answerer answerer
 	}
+	answered := make(chan answerer, 1)
+	go func() {
+		head, _ := io.ReadAll(io.LimitReader(stdout, maxAnswerHead))
+		_, _ = io.Copy(io.Discard, stdout)
+		answered <- answeredBy(a.harness, a.id, head)
+	}()
 	done := make(chan result, 1)
 	go func() {
 		head, _ := io.ReadAll(io.LimitReader(stderr, maxStderr))
 		_, _ = io.Copy(io.Discard, stderr)
-		done <- result{cmd.Wait(), head}
+		by := <-answered
+		done <- result{cmd.Wait(), head, by}
 	}()
 	window := a.ackWindow
 	if window <= 0 {
@@ -194,17 +219,17 @@ func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) er
 	defer timer.Stop()
 	select {
 	case r := <-done:
-		return a.ended(rec, r.err, r.stderr)
+		return a.ended(rec, r.err, r.stderr, r.answerer)
 	case <-timer.C:
 		go func() {
 			r := <-done
-			_ = a.ended(rec, r.err, r.stderr)
+			_ = a.ended(rec, r.err, r.stderr, r.answerer)
 		}()
 		return nil
 	case <-ctx.Done():
 		go func() {
 			r := <-done
-			_ = a.ended(rec, r.err, r.stderr)
+			_ = a.ended(rec, r.err, r.stderr, r.answerer)
 		}()
 		return nil
 	}
@@ -237,7 +262,7 @@ func (a *Adapter) claimLimit(started time.Time) (limitAt time.Time, undo func(),
 	}, nil
 }
 
-func (a *Adapter) ended(rec askRecord, waitErr error, stderr []byte) error {
+func (a *Adapter) ended(rec askRecord, waitErr error, stderr []byte, by answerer) error {
 	code := 0
 	var exit *exec.ExitError
 	switch {
@@ -251,6 +276,9 @@ func (a *Adapter) ended(rec askRecord, waitErr error, stderr []byte) error {
 	switch code {
 	case 0:
 		rec.Outcome = "answered"
+		if by == answeredByAnother {
+			rec.Outcome, rec.EndedAt = outcomeCopy, a.now().UTC()
+		}
 	case 1:
 		if c := refusal(stderr); c != "" {
 			rec.Outcome, rec.Code = "refused", c
@@ -293,7 +321,7 @@ func refusal(b []byte) string {
 }
 
 func KnownWakeCode(code string) string {
-	if code == "" || code == "usage" || code == "no_daemon" || refusalCodes[code] {
+	if code == "" || ownCodes[code] || refusalCodes[code] {
 		return code
 	}
 	return "other"
@@ -305,21 +333,54 @@ func WakeHold(dir string, target config.Sessionpipe, now time.Time, interval tim
 	a := &Adapter{dir: dir}
 	r, ok := a.loadAsk()
 	mu.Unlock()
-	if !ok || (r.Outcome != "refused" && r.Outcome != "failed" && r.Outcome != "unknown") {
+	if !ok {
 		return false, "", "", time.Time{}
 	}
-	until = r.StartedAt.Add(interval)
-	if r.StartedAt.After(now) || !now.Before(until) {
-		return false, "", "", time.Time{}
-	}
-	if _, _, valid := config.SplitSessionpipeRef(target.Session); valid {
-		reader := New(target, dir)
-		reader.CheckAt(now)
-		s := reader.load()
-		o := reader.observation(s, s.Offset == s.Size && !s.Skipping)
-		if o.State == decide.Idle && !o.Gone && s.LastTurnAt.After(r.StartedAt) && !s.LastTurnAt.After(now) {
+	since := r.StartedAt
+	switch r.Outcome {
+	case outcomeCopy:
+		if r.EndedAt.After(since) {
+			since = r.EndedAt
+		}
+		if r.StartedAt.After(now) {
 			return false, "", "", time.Time{}
 		}
+	case "refused", "failed", "unknown":
+		until = r.StartedAt.Add(interval)
+		if r.StartedAt.After(now) || !now.Before(until) {
+			return false, "", "", time.Time{}
+		}
+	default:
+		return false, "", "", time.Time{}
+	}
+	if turnedSince(dir, target, now, since) {
+		return false, "", "", time.Time{}
 	}
 	return true, r.Outcome, r.Code, until
+}
+
+func turnedSince(dir string, target config.Sessionpipe, now, since time.Time) bool {
+	if _, _, valid := config.SplitSessionpipeRef(target.Session); !valid {
+		return false
+	}
+	reader := New(target, dir)
+	reader.CheckAt(now)
+	s := reader.load()
+	o := reader.observation(s, s.Offset == s.Size && !s.Skipping)
+	return o.State == decide.Idle && !o.Gone && s.LastTurnAt.After(since) && !s.LastTurnAt.After(now)
+}
+
+const WakeAnsweredByCopy = outcomeCopy
+
+func ReleaseCopyHold(dir string) error {
+	mu := askLock(dir)
+	mu.Lock()
+	defer mu.Unlock()
+	a := &Adapter{dir: dir}
+	r, ok := a.loadAsk()
+	if !ok || r.Outcome != outcomeCopy {
+		return nil
+	}
+	r.Outcome = outcomeCopyReleased
+	return a.saveAsk(r)
 }
