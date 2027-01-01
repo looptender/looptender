@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 const Version = "0.170.0"
@@ -12,6 +13,10 @@ const Version = "0.170.0"
 const Reply = "Fictional reply from the stand-in agent"
 
 const ReceivedFile = "received.jsonl"
+
+const HoldFile = "hold"
+
+const holdLimit = 2 * time.Minute
 
 type Received struct {
 	Thread string   `json:"thread"`
@@ -58,6 +63,12 @@ func turn(args []string) int {
 	}
 	if err := f.Close(); err != nil {
 		return 4
+	}
+	hold := filepath.Join(filepath.Dir(exe), HoldFile)
+	for until := time.Now().Add(holdLimit); time.Now().Before(until); time.Sleep(50 * time.Millisecond) {
+		if _, err := os.Stat(hold); err != nil {
+			break
+		}
 	}
 	for _, event := range []map[string]any{
 		{"type": "thread.started", "thread_id": got.Thread},

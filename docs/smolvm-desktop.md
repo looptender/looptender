@@ -94,7 +94,7 @@ To change the size, add a [drop-in](https://www.freedesktop.org/software/systemd
 This page gives a display. Driving it is the agent's part, and no real agent was tried here.
 
 - **A turn Looptender starts sees the display.** In the test, a stand-in for the `claude` command, started by Looptender's service in the machine, had `DISPLAY=:1` and moved the pointer with `xdotool`. `doctor`, run through `as-user`, starts the agent's command without the display, which is harmless.
-- **The providers' own computer use is not for this.** As documented on December 30, 2026, Codex computer use is in the desktop app on macOS and Windows, and Claude Code's is on macOS in an interactive session. Neither lists Linux or a session started without a terminal, which is how Looptender starts a headless agent. Check their current documentation.
+- **The providers' own computer use is not for this.** As documented on December 30, 2026, Codex computer use is in the desktop app on macOS and Windows, and Claude Code's is on macOS in an interactive session. Neither lists Linux or a session started without a terminal, which is how Looptender starts a headless agent. [Which agents offer it](whole-computer.md#which-agents-offer-it) was checked again on January 1, 2027.
 - **What is left is tools the agent calls:** shell commands such as `xdotool` with screenshots, or a browser-automation or desktop-control tool server you install. The agent's own sandbox and permission settings decide whether it may run them and reach the display. Looptender does not change those settings, and this example does not either.
 
 ## What the view exposes

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/billing"
-	"github.com/looptender/looptender/internal/codexreach"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
@@ -749,7 +748,7 @@ func (s *studioAPI) confirmWorkCheckpoint(ctx context.Context, loopKey, laneID s
 		Branch:     f.successorBranch,
 		PromptText: f.packet.SummaryText,
 		OwnFolders: cfg.Loop.LanesOwnFoldersOnly,
-		LoopAgents: codexreach.Routes(cfg),
+		LoopAgents: nativelane.LoopAgents(cfg),
 		Agreement:  prompt.WorkingAgreementObserver(cfg.Loop.StateDir),
 	}, deps)
 	if serr != nil {

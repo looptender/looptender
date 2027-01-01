@@ -779,7 +779,20 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
   which is `routes.yaml` as written, never a projection: `rank`, `account`
   (the bound account's handle, absent when the route names none),
   `provider`, `providerName`, `model`, `effort`, `enter` and `off`, and no
-  route ids. `accounts.defaultRoutesDiffer` is `true` when the link is on
+  route ids. `accounts.holds` lists what a refusal holds on this device until
+  a person clears it, and is absent when nothing is held: `scope` (`provider`
+  or `account`), `provider`, `providerName`, `account` (the refused account's
+  handle, never its catalog id; absent when the route stated none),
+  `accountLabel` (`an account no longer listed` once it has left the catalog), `since`, `signal` (the structured code and
+  HTTP status), `severalRefused`, `setBy` (`signal` or `person`, account holds
+  only), `loops` (active loops whose current route is held; archived and
+  inactive loops are left out), `can` (`clear`, `narrow`) and `narrowBlocked`
+  (why narrowing is not offered). `accounts.holdsUnread` is `true` when a hold
+  record could not be read; loops hold then, and `holds` may be incomplete. While
+  account switching is off, a held account is never named as the next account;
+  while it is on, next is the router's own answer, which these holds do not
+  change.
+  `accounts.defaultRoutesDiffer` is `true` when the link is on
   and the linked account order would give a different order. That happens
   after `looptender accounts order` (which saves only the account order),
   after `routes move`, or when the link was turned on without the order being
@@ -1008,6 +1021,20 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     directory stay, the selection is rebound to this Studio's environment,
     and the sign-in check then runs once. No login, credential read or model
     request. Later Claude Code updates are followed through the launcher.
+  - `{"action": "clear_account_hold", "account": "<account>"}`,
+    `{"action": "clear_provider_restriction", "provider": "<provider>"}` and
+    `{"action": "narrow_provider_restriction", "provider": "<provider>", "account": "<account>"}`:
+    strictly local person-only (`403` otherwise). They act on an entry of
+    `accounts.holds`, with `provider` and `account` as it gives them, make the
+    same change as `looptender accounts clear-hold`,
+    `clear-restriction` and `narrow-restriction --account`, and resume no
+    loop. `prepare` changes nothing and names the loops that wait. An account
+    that is no longer in the catalog can still be cleared. `prepare` is
+    refused while either hold record cannot be read, and narrowing is refused
+    whenever `can` does not list `narrow`. `confirm` carries only the action.
+    It compares the hold with the reviewed one under the record's lock and
+    returns `review_again`, changing nothing, when the hold is gone, was
+    recorded again or names other evidence or accounts.
   - `{"action": "keep_usage_updated", "account": "<handle>"}` — strictly local
     person-only; the panel's **Poll usage…** grant for this
     selection. It also restarts updates that stopped after failed reads,

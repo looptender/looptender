@@ -167,6 +167,44 @@ func TestObservedWakeIsAnAllowList(t *testing.T) {
 	}
 }
 
+func TestAFinishedLaneNeitherWakesNorStarvesAnObservedTarget(t *testing.T) {
+	for name, tc := range map[string]struct {
+		state    State
+		children int
+		want     Action
+	}{
+		"idle, no lane running":   {Idle, 0, Wake},
+		"idle, a lane running":    {Idle, 1, None},
+		"working, no lane":        {Active, 0, None},
+		"errored, a lane settled": {Error, 0, None},
+	} {
+		in := base()
+		in.Obs.State, in.Obs.ActiveChildren = tc.state, tc.children
+		if tc.state == Error {
+			in.Obs.ErrorClass = ErrUnknown
+		}
+		in.UnannouncedLanes, in.MaxLaneNotices = 2, 3
+		in.ObservedOnly, in.ObservedWake = true, true
+		d := Decide(in)
+		if d.Action != tc.want || d.LaneSettledWake {
+			t.Errorf("%s: %s (%q), lane wake %v; want %s and never the finished-lane wake", name, d.Action, d.Reason, d.LaneSettledWake, tc.want)
+		}
+		if tc.want == Wake && !OrdinaryIdleWake(d) {
+			t.Errorf("%s: the wake is not the ordinary idle wake: %+v", name, d)
+		}
+		in.ObservedWake = false
+		if d := Decide(in); d.Action != None {
+			t.Errorf("%s: a target that is never woken gets %s (%q)", name, d.Action, d.Reason)
+		}
+	}
+	in := base()
+	in.Obs.State = Idle
+	in.UnannouncedLanes, in.MaxLaneNotices = 2, 3
+	if d := Decide(in); !d.LaneSettledWake {
+		t.Fatalf("the ordinary rules no longer choose the finished-lane wake: %+v", d)
+	}
+}
+
 func TestOrdinaryIdleWakeNeedsTheIdleReason(t *testing.T) {
 	if OrdinaryIdleWake(Decision{Action: Wake, Reason: "some future wake", IdleWake: true}) {
 		t.Fatal("a wake with IdleWake and another reason is allowed")

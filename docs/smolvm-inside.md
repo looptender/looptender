@@ -8,6 +8,8 @@ This is the other shape from [Run an agent inside a smolvm machine](smolvm.md), 
 
 ## Set it up
 
+Four commands, and your own agent and project between the third and the fourth. In the test they took 46 seconds from no machine to a running service the first time, when smolvm downloads the image, and 25 seconds after that. The stand-in agent's first turn had finished 6 seconds later. See [the timing](#setting-up-timed).
+
 You need smolvm, this repository's [`examples/smolvm-inside`](../examples/smolvm-inside) folder, and the Looptender executable for Linux: `keepgoing` from the `linux_arm64` [release archive](install.md#release-archive) on a Mac with Apple silicon, `linux_amd64` on an Intel computer. [Check the download](releases/v0.6.0.md#check-your-download) first.
 
 ### 1. Create and start the machine
@@ -29,7 +31,7 @@ The last line of `create` is what the machine runs each time it starts. It waits
 examples/smolvm-inside/prepare.sh example-machine ~/Downloads/keepgoing_0.6.0_linux_arm64/keepgoing
 ```
 
-It took 19 seconds in the test. In the machine it:
+It took 19 to 37 seconds in the tests, nearly all of it Debian's package download. In the machine it:
 
 - installs systemd, D-Bus, `procps`, `ca-certificates` and Git with `apt-get`, when they are missing;
 - adds a user named `looptender` that is not root (give another name as a third argument);
@@ -37,6 +39,7 @@ It took 19 seconds in the test. In the machine it:
 - copies the executable to `/usr/local/bin/looptender`, checks the copy against the original by SHA-256, and runs its `version`;
 - installs `as-user`, which runs a command as that user with the user's systemd session;
 - installs `machine-init`, which starts systemd and shuts it down when the machine stops;
+- installs `set-up-loop`, which step 4 runs;
 - starts systemd and turns on [lingering](services.md#boot-time-start-detection-and-system-unit-template) for the user, so the user's services start with the machine.
 
 It refuses a machine that is not running and a user named `root`. It needs a Debian or Ubuntu image.
@@ -56,6 +59,22 @@ For a key or a subscription, the steps and limits in [Keys](smolvm.md#keys) and 
 ### 4. Set up the loop
 
 ```sh
+smolvm machine exec --name example-machine -- as-user set-up-loop \
+  example-machine-loop https://api.anthropic.com/ \
+  --agent claude --project /home/looptender/project --task "Continue the example task."
+```
+
+`set-up-loop` takes the loop's name, the [connectivity check](#the-connectivity-check), and then whatever you would give `looptender init`. The check is an `https://` address the machine may reach, `off`, or `default` to leave it as `init` wrote it. The project must be a Git repository with at least one commit. In the machine, as the user, the script:
+
+- runs `looptender init --non-interactive` with the name and your arguments;
+- writes the check into the new configuration, under `loop:`;
+- runs `doctor`, then `enable`, then `service install`, then `service status`, and prints what each prints.
+
+It stops at the first of these that fails and says what is left to run. It refuses a loop name that already has a configuration, and it changes no configuration but the one `init` just wrote. **It starts the loop:** once the service is installed, Looptender wakes the agent at its next check, so have the agent and the task ready first. `service status` should show `boot start: ok` and `service health: ok`.
+
+To do the same by hand, or to answer `init`'s questions yourself:
+
+```sh
 smolvm machine exec -it --name example-machine -- as-user looptender init
 ```
 
@@ -68,7 +87,7 @@ smolvm machine exec --name example-machine -- as-user looptender init \
   --network-url https://api.anthropic.com/
 ```
 
-`init` prints the path of the configuration and the next commands. The project must be a Git repository with at least one commit. `--network-url` sets the [connectivity check](#the-connectivity-check) in a build after v0.6.0; with v0.6.0, leave it out and set the check by hand. Then start the service:
+`init` prints the path of the configuration and the next commands. `--network-url` sets the [connectivity check](#the-connectivity-check) in a build after v0.6.0; with v0.6.0, leave it out and set the check by hand. Then start the service:
 
 ```sh
 smolvm machine exec --name example-machine -- as-user sh -c '
@@ -79,15 +98,13 @@ smolvm machine exec --name example-machine -- as-user sh -c '
   looptender service status -c "$config"'
 ```
 
-`service status` should show `boot start: ok` and `service health: ok`.
-
 To give the machine a graphical desktop that an agent can use and you can watch and record, see [A desktop in a smolvm machine](smolvm-desktop.md).
 
 ## The connectivity check
 
-**Without this step the loop sends nothing.** Before a wake, Looptender checks that the network is up by asking `https://api.github.com/zen`. A machine with an allow list cannot reach it, so the loop waits at "network down; waiting for connectivity". `doctor` names this as a `network.check` warning.
+**Without a check the machine can reach, the loop sends nothing.** `set-up-loop` asks for it for that reason. Before a wake, Looptender checks that the network is up by asking `https://api.github.com/zen`. A machine with an allow list cannot reach it, so the loop waits at "network down; waiting for connectivity". `doctor` names this as a `network.check` warning.
 
-Point the check at a host the machine may reach, for example your provider's. In a build after v0.6.0, `init --network-url https://api.anthropic.com/` writes it, and `init --no-network-check` turns the check off. With v0.6.0, or for a loop that exists, add this under `loop:` in the configuration, in the machine:
+Point the check at a host the machine may reach, for example your provider's. `set-up-loop` writes the setting below for you. By hand, in a build after v0.6.0, `init --network-url https://api.anthropic.com/` writes it, and `init --no-network-check` turns the check off. With v0.6.0, or for a loop that exists, add this under `loop:` in the configuration, in the machine:
 
 ```yaml
     network:
@@ -281,6 +298,27 @@ A fourth run the same day, in one machine prepared the same way, with a build of
 
 A fifth machine the same day: `ubuntu:24.04` (Ubuntu 24.04.5, arm64), with `ports.ubuntu.com` on the allow list for its packages and as the connectivity check's host, and `prepare.sh` given the user name `example-user`. The image already has a user `ubuntu`, so `example-user` got the next user number. `prepare.sh`, `init`, `doctor`, `enable` and `service install` worked as on Debian, the stand-in's first turn ran, and after `machine stop` and `start` the service was back by itself with nothing sent twice.
 
+### Setting up, timed
+
+Three more runs on December 30, 2026, each from no machine, on the same Mac with smolvm 1.46.4 and the v0.6.0 `linux_arm64` archive. Each time is how long one command ran. Typing, downloading the archive and installing a real agent are not in them: the stand-in agent and an empty Git project went in with two commands that took a tenth of a second.
+
+| Command | By hand, as this guide had it | With `set-up-loop`, image not downloaded yet | With `set-up-loop`, image downloaded |
+| --- | --- | --- | --- |
+| `machine create` | 0.2 s | 0.1 s | 0.0 s |
+| `machine start` | 2.6 s | 21.8 s | 1.5 s |
+| `prepare.sh` | 37.2 s | 22.9 s | 22.7 s |
+| `init` | 0.1 s | | |
+| The connectivity check, edited into the configuration | 0.0 s | | |
+| `doctor`, `enable`, `service install`, `service status` | 0.5 s | | |
+| `set-up-loop` | | 0.8 s | 0.5 s |
+| **Commands typed**, without the agent and the project | **6** | **4** | **4** |
+| **No machine to a running service** | 40.7 s | 45.7 s | 24.8 s |
+| **The stand-in's first turn finished** | 46.8 s | 51.8 s | 30.9 s |
+
+The image was already downloaded in the first run. The first turn started within a second of the service being installed, and the stand-in takes five seconds to finish one. `prepare.sh` varied from 19 to 37 seconds across all the runs, with the package download.
+
+`set-up-loop` was also tried against what it should refuse, in the machine: a loop name that has a configuration, a run as root, an `http://` address, and an `init` that fails (a project that is not there, and a second loop for a project that has one). Each stopped with the reason and enabled nothing. With `off`, the configuration had `check: "off"` and `doctor` reported the check as off.
+
 ### Not tested
 
 - A real agent, a key or a subscription, and `--credential` with a turn Looptender starts in the machine.
@@ -292,3 +330,4 @@ A fifth machine the same day: `ubuntu:24.04` (Ubuntu 24.04.5, arm64), with `port
 - Two users in one machine, an Ubuntu release other than 24.04, an Intel computer, and Linux and Windows computers as the host.
 - A long run, a computer that sleeps, a branch, a checkpoint or a packed machine.
 - The interactive `init`, and the page Studio shows once the address is open.
+- `set-up-loop` with `default`, with an agent other than `claude`, and with a build newer than v0.6.0.
