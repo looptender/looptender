@@ -332,6 +332,9 @@ func limitsShortTitle(title string) string { return strings.TrimSuffix(title, " 
 
 func (r *limitsReview) planDefault(entries, chosen []registry.Entry, source string) (*limitsDefaultChange, *config.Routes, error) {
 	s := r.setup
+	if slices.ContainsFunc(s.req.asked(), func(x limitsSetupStep) bool { return x.NativeLanes != "" }) {
+		return nil, nil, errors.New("Choose each coordinator separately for a lane provider rule.")
+	}
 	if s.agentAsks() {
 		return nil, nil, errors.New("Only a person can change the default list, in Studio or a terminal.")
 	}

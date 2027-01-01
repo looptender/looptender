@@ -63,10 +63,10 @@ var Adapters = []Adapter{
 			"ErrorTurn", "ErrorTurnOutput", "Gone", "HealthyChildren", "LimitModel", "LimitWindow", "ModelFallback", "NoResetLimit", "Queued", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "State", "Title", "Turn", "TurnCompletedAt", "TurnModel", "TurnUnknown", "Turns", "Unfamiliar"}},
 	{ID: "claude", Title: "Claude Code headless", Registered: true, SessionEvidence: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/claude.go", "internal/adapter/runner/spec.go"},
-		Inputs: []string{"ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt", "Unfamiliar"}},
+		Inputs: []string{"ErrorClass", "Evidence", "LimitWindow", "MoveLoginBlocked", "MoveWindows", "ResetsAt", "SessionLost", "State", "TurnCompletedAt", "Unfamiliar"}},
 	{ID: "codex", Title: "Codex headless", Registered: true, SessionEvidence: true, TurnRecorder: true,
 		Files:  []string{"internal/adapter/runner/codex.go", "internal/adapter/runner/spec.go"},
-		Inputs: []string{"ErrorClass", "Evidence", "ResetsAt", "SessionLost", "State", "TurnCompletedAt", "Unfamiliar"}},
+		Inputs: []string{"ErrorClass", "Evidence", "LimitWindow", "MoveLoginBlocked", "ResetsAt", "SessionLost", "State", "TurnCompletedAt", "Unfamiliar"}},
 	{ID: "cursor", Title: "Grok Build (formerly Cursor) headless or ACP", Registered: true, SessionEvidence: true,
 		Files:  []string{"internal/adapter/runner/cursor.go", "internal/adapter/runner/grok_acp.go"},
 		Inputs: []string{"ErrorClass", "ErrorTurn", "Evidence", "ResetUnknown", "ResetsAt", "SignInTo", "State"}},
@@ -89,7 +89,7 @@ var Adapters = []Adapter{
 }
 
 var ObservationFields = []string{"ActiveChildIDs", "ActiveChildren", "AwaitingChildren", "AwaitingInput", "Background", "ChildOutcome", "ChildTitles", "ChildrenUnverified", "DeferredInteraction", "DirectChildren", "ErrorClass",
-	"ErrorTurn", "ErrorTurnOutput", "ErroredChildren", "Evidence", "Gone", "HealthyChildren", "IdleUsageLimit", "LimitModel", "LimitWindow", "ModelFallback", "NoResetLimit", "Queued", "ResetUnknown", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "SessionLost", "SignInTo", "State", "Title", "Turn", "TurnCompletedAt", "TurnModel", "TurnUnknown", "Turns", "Unfamiliar"}
+	"ErrorTurn", "ErrorTurnOutput", "ErroredChildren", "Evidence", "Gone", "HealthyChildren", "IdleUsageLimit", "LimitModel", "LimitWindow", "ModelFallback", "MoveLoginBlocked", "MoveWindows", "NoResetLimit", "Queued", "ResetUnknown", "ResetsAt", "RetryDeclined", "RetryExpired", "RetryKnown", "RetryUnverified", "Retrying", "SessionLost", "SignInTo", "State", "Title", "Turn", "TurnCompletedAt", "TurnModel", "TurnUnknown", "Turns", "Unfamiliar"}
 
 type ProviderEvidence struct {
 	ClaudeCode, Codex Evidence
@@ -196,7 +196,7 @@ var Matrix = []Behaviour{
 	{ID: "error_classes", Title: "Structured error classes", What: "Classify a failure as rate_limit, auth, restricted, refused, overloaded or network from structured fields. Anything else is unknown, and unknown never fails over.",
 		Cells: merge(map[string]Cell{
 			"bb":          {Yes, Live, "From real provider error and rate-limit events.", []Ref{d(providers), t(bbTest, "TestObserveStructuredRateLimit")}},
-			"claude":      {Yes, Fixture, "From api_error_status, terminal_reason and subtype, and from a rejected rate_limit_event, the only one that gives a reset time. A real usage-limit result has not been captured, so whether a real turn prints that event is not known.", []Ref{t(runnerTest, "TestClaudeErrorClassification"), t("internal/adapter/runner/claude_result_precedence_test.go", "TestClaudeStructuredFailureOverridesExitZero")}},
+			"claude":      {Yes, Fixture, "Recorded on Claude Code 2.1.337 at a weekly limit for all models with --output-format stream-json --verbose. The result had is_error true and api_error_status 429 despite subtype success. The rejected rate_limit_event supplied the reset time. Looptender requests json for turns and cannot rely on receiving that event.", []Ref{t(runnerTest, "TestClaudeErrorClassification"), t("internal/adapter/runner/claude_result_precedence_test.go", "TestClaudeStructuredFailureOverridesExitZero")}},
 			"codex":       {Yes, Live, "Live for a usage limit, read from the app-server's structured snapshot because the event stream carries it only as prose. Other classes are fixture-only.", []Ref{d(providers), t(runnerTest, "TestCodexTurnLimitClassifiedFromAppServerNotProse")}},
 			"cursor":      {Partial, Fixture, "With cursor.transport acp, -32003 on session/prompt is a limit only with advertised quota or a rate-limited retry_state for that turn. Conflicting or uncertain retry evidence makes it unknown even with quota. A reset needs a future RFC 3339 data.resetsAt within 35 days. A -32000 reply to initialize, session/new, session/resume or session/prompt identifies the failed turn and holds for sign-in. A person can resume that turn once on the same route. Stand-in frames only. Print mode failures remain unknown.", []Ref{d("docs/cursor.md#the-acp-transport"), t("internal/adapter/runner/grok_acp_test.go", "TestGrokACPGateReadsOnlyA429AsALimit"), t("internal/adapter/runner/grok_acp_test.go", "TestGrokRunnerClassifiesOnlyARateLimit"), t("internal/adapter/runner/grok_acp_test.go", "TestGrokReadsAQuotaResetOnlyWhenItIsAFutureRFC3339Time"), t("internal/adapter/runner/grok_acp_test.go", "TestGrokAuthIdentity"), t("internal/adapter/runner/grok_acp_test.go", "TestGrokRetryEvidence"), t("internal/supervise/hostsession_test.go", "TestSignInResumeAppliesOnceToTheHeldTurn"), t(cursorTest, "TestCursorFailuresRemainUnknown")}},
 			"process":     {Yes, Fixture, "From errorClass in the status JSON or the exit_codes map.", []Ref{t(processTest, "TestObserveExitCodeMap")}},

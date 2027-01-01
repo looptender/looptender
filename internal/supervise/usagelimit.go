@@ -8,6 +8,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
+	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -36,6 +37,15 @@ func (t *tick) noteUsageLimit(target string, agent config.Agent, obs decide.Obse
 	var u *state.UsageLimit
 	if limited {
 		u = &state.UsageLimit{Target: target, Provider: agent.Provider, Window: obs.LimitWindow, ResetsAt: obs.ResetsAt.UTC(), ObservedAt: t.now}
+		if agent.Adapter == "claude" || agent.Adapter == "codex" {
+			u.Provider = nativelane.RouteProvider(agent)
+			u.MoveLogin = nativelane.MoveLogin(agent)
+			u.MoveWindows = obs.MoveWindows
+			u.MoveLoginBlocked = obs.MoveLoginBlocked
+			if state.PlainModelName(agent.Model()) {
+				u.MoveModel = agent.Model()
+			}
+		}
 		if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" && filepath.IsAbs(dir) && len(dir) <= 4096 {
 			u.ConfigDir = filepath.Clean(dir)
 		}

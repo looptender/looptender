@@ -20,6 +20,7 @@ import (
 )
 
 type Turn struct {
+	Limit   *Limit
 	Read    bool
 	Running bool
 	Clean   bool
@@ -72,7 +73,11 @@ func RouteResolver(cfg *config.Config) Resolver {
 }
 
 func readTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver) Turn {
-	st, err := runner.Dir(TurnDir(stateDir, l.ID)).Status()
+	return inspectTurn(ctx, stateDir, l, resolve, l.MoveSettings != "")
+}
+
+func inspectTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver, collect bool) Turn {
+	st, err := runner.Dir(l.currentTurn(stateDir)).Status()
 	if err != nil || st.Phase == runner.NeverRun {
 		return Turn{}
 	}
@@ -81,22 +86,52 @@ func readTurn(ctx context.Context, stateDir string, l Lane, resolve Resolver) Tu
 	}
 	route, found := resolve(l.Route)
 	agent := observeAgent(route, found, l, HandoffPath(stateDir, l.ID))
-	h, ok := runner.New(agent, TurnDir(stateDir, l.ID))
+	h, ok := runner.New(agent, l.currentTurn(stateDir))
 	if !ok {
 		return Turn{}
 	}
-	obs, err := h.Observe(ctx)
+	sameLogin := found && route.Adapter == l.Adapter && l.MoveLogin != "" && MoveLogin(route) == l.MoveLogin
+	observe := h.Observe
+	if !sameLogin || l.ProviderChange() != nil {
+		observe = h.ObserveRecordedTurn
+	} else if collect {
+		observe = h.ObserveForLaneMoves
+	}
+	obs, err := observe(ctx)
 	if err != nil {
 		return Turn{}
 	}
-	ended, _ := runner.Dir(TurnDir(stateDir, l.ID)).FinishedAt()
+	ended, _ := runner.Dir(l.currentTurn(stateDir)).FinishedAt()
 	switch obs.State {
 	case decide.Active:
 		return Turn{Read: true, Running: true}
 	case decide.Idle:
 		return Turn{Read: true, Clean: true, EndedAt: ended}
 	case decide.Error:
-		return Turn{Read: true, Class: obs.ErrorClass, EndedAt: ended}
+		turn := Turn{Read: true, Class: obs.ErrorClass, EndedAt: ended}
+		if collect && obs.ErrorClass == decide.ErrRateLimit && !obs.SessionLost && !obs.DeferredInteraction {
+			session, _ := runner.Dir(l.currentTurn(stateDir)).InspectSession()
+			if l.SessionID != "" && session != l.SessionID {
+				return turn
+			}
+			model := ""
+			if sameLogin {
+				model = route.Model()
+			}
+			turn.Limit = turnLimit(st, l.Adapter, session, model)
+			if turn.Limit == nil || !l.freshTurn(turn.Limit.Turn) {
+				turn.Limit = nil
+				return turn
+			}
+			if sameLogin && l.Adapter == "claude" && l.ProviderChange() == nil && l.MoveSettings != "" && model != "" && turn.Limit.AllModels && !obs.LimitWindow.Known() {
+				turn.Limit.Scope = ScopePending
+			}
+			turn.Limit.AllModels = !sameLogin || obs.MoveLoginBlocked || turn.Limit.AllModels || obs.LimitWindow.AllModels()
+			if !obs.ResetsAt.IsZero() {
+				turn.Limit.ResetsAt = &obs.ResetsAt
+			}
+		}
+		return turn
 	}
 	return Turn{}
 }
@@ -204,34 +239,48 @@ func (s Summary) IDs() []string {
 }
 
 func Settle(ctx context.Context, stateDir string, resolve Resolver, now time.Time, write bool) (Summary, error) {
+	return SettleWithLimitEvidence(ctx, stateDir, resolve, now, write, false)
+}
+
+func SettleWithLimitEvidence(ctx context.Context, stateDir string, resolve Resolver, now time.Time, write, collect bool) (Summary, error) {
 	f, exists, err := Load(stateDir)
 	if err != nil || !exists {
 		return Summary{Exists: exists}, err
 	}
 	type read struct {
-		state, outcome, class, session string
-		at                             time.Time
+		moves                                 int
+		limit                                 *Limit
+		state, outcome, class, session, login string
+		at                                    time.Time
 	}
 	reads := map[string]read{}
 	for _, l := range f.Lanes {
 		if l.State != Running {
 			continue
 		}
-		turn := readTurn(ctx, stateDir, l, resolve)
+		if collect {
+			l.MoveLogin = l.loginForLimits(stateDir)
+		}
+		turn := inspectTurn(ctx, stateDir, l, resolve, collect || l.MoveSettings != "")
 		state, outcome, class := Classify(turn, readHandoff(stateDir, l.ID))
 		if state != Running {
-			session, _ := runner.Dir(TurnDir(stateDir, l.ID)).InspectSession()
-			reads[l.ID] = read{state, outcome, class, session, SettledTime(turn.EndedAt, l.SpawnedAt, now)}
+			session, _ := runner.Dir(l.currentTurn(stateDir)).InspectSession()
+			reads[l.ID] = read{len(l.Moves), turn.Limit, state, outcome, class, session, l.MoveLogin, SettledTime(turn.EndedAt, l.lastStart(), now)}
 		}
 	}
 	apply := func(f *File) bool {
 		changed := false
 		for i := range f.Lanes {
 			r, ok := reads[f.Lanes[i].ID]
-			if !ok || f.Lanes[i].State != Running {
+			if !ok || f.Lanes[i].State != Running || len(f.Lanes[i].Moves) != r.moves {
 				continue
 			}
 			at := r.at
+			if r.limit != nil && (f.Lanes[i].MoveSettings == "" || f.Lanes[i].ProviderChange() != nil) {
+				r.limit.Final = true
+				f.Lanes[i].MoveLogin = r.login
+			}
+			f.Lanes[i].Limit = r.limit
 			f.Lanes[i].State, f.Lanes[i].Outcome, f.Lanes[i].ErrorClass, f.Lanes[i].SettledAt = r.state, r.outcome, r.class, &at
 			if r.session != "" {
 				f.Lanes[i].SessionID = r.session
@@ -256,10 +305,18 @@ func Settle(ctx context.Context, stateDir string, resolve Resolver, now time.Tim
 	}
 	s := summarize(f)
 	if write {
-		s.Records = recordFinished(ctx, stateDir, f, now)
+		ready := File{}
+		for _, l := range f.Lanes {
+			if l.Limit == nil || l.Limit.Final || l.Limit.AllModels && l.Limit.Scope == "" && l.ProviderRule == nil || l.AnnouncedAt != nil || l.NoticeAttempts > 0 {
+				ready.Lanes = append(ready.Lanes, l)
+			}
+		}
+		s.Records = recordFinished(ctx, stateDir, ready, now)
 	}
 	return s, nil
 }
+
+func (f File) Summary() Summary { return summarize(f) }
 
 func summarize(f File) Summary {
 	s := Summary{Exists: true}
@@ -311,6 +368,15 @@ func NoticeLine(l Lane, configPath string) string {
 		what = "turn ended without a valid handoff"
 	case Errored:
 		what = "turn ended in error (" + l.ErrorClass + ")"
+		if l.Limit != nil && l.Limit.Scope != "" {
+			what = "Claude usage limit, held without resuming"
+		}
+	}
+	if change := l.ProviderChange(); change != nil {
+		what += fmt.Sprintf(" on %s after moving from %s", l.Adapter, change.FromAdapter)
+		if l.Limit != nil {
+			what += ", held at another usage limit"
+		}
 	}
 	return fmt.Sprintf("Looptender lane %s: %s. Details: looptender lanes show -c %s %s", l.ID, what, configPath, l.ID)
 }

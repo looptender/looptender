@@ -23,7 +23,8 @@ type limitsView struct {
 	step     int
 	kept     bool
 
-	movesLanes bool
+	movesLanes   bool
+	providerRule bool
 }
 
 var limitsKindSaid = map[string][2]string{
@@ -83,7 +84,8 @@ func limitsViewOf(l config.Loop, x config.Candidate, step int) limitsView {
 		reach := limitsReachOf(x.Agent)
 		v.reach = &reach
 	}
-	v.movesLanes = x.BB.MovesLanes()
+	v.providerRule = x.Lanes == config.LanesNewProvider
+	v.movesLanes = x.BB.MovesLanes() || x.Lanes == config.LanesSame
 	if x.BB != nil && x.BB.NewThread {
 		v.lanes(x.BB)
 	}
@@ -142,6 +144,9 @@ func (s *limitsSetup) lines(before, after []limitsView) (string, string) {
 				return o.kind != v.kind && o.provider == v.provider && strings.EqualFold(o.model, v.model) && o.effort == v.effort && o.account == v.account
 			}) {
 				words += " " + limitsKindStarts[v.kind]
+			}
+			if v.providerRule {
+				words += " (new provider for lanes)"
 			}
 			if v.off {
 				words += " (off)"
@@ -231,6 +236,9 @@ func (s *limitsSetup) differences(before, after []limitsView, wants func(int) li
 		}
 		if old.lanesModel != now.lanesModel && old.lanesModel != "" && now.lanesModel != "" {
 			say("puts lanes on %s. It was %s.", now.lanesModel, old.lanesModel)
+		}
+		if old.providerRule && !now.providerRule {
+			say("no longer allows a new session for lanes from another provider.")
 		}
 		if old.movesLanes && !now.movesLanes {
 			say("no longer moves lanes that stop at a limit.")

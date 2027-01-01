@@ -63,6 +63,8 @@ type Observation struct {
 	ResetUnknown        bool
 	NoResetLimit        bool
 	LimitWindow         LimitWindow
+	MoveWindows         []string `json:"-"`
+	MoveLoginBlocked    bool     `json:"-"`
 	LimitModel          string
 	IdleUsageLimit      bool
 	TurnModel           string

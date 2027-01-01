@@ -53,17 +53,18 @@ type limitsSetupRequest struct {
 }
 
 type limitsSetupStep struct {
-	Account    string            `json:"account,omitempty"`
-	Provider   string            `json:"provider"`
-	Model      string            `json:"model"`
-	Effort     string            `json:"effort,omitempty"`
-	Kind       string            `json:"kind,omitempty"`
-	Lanes      *limitsSetupLanes `json:"lanes,omitempty"`
-	Permission string            `json:"permission,omitempty"`
-	Network    *bool             `json:"network,omitempty"`
-	Folders    string            `json:"folders,omitempty"`
-	Off        bool              `json:"off,omitempty"`
-	SwitchAt   *float64          `json:"switchAt,omitempty"`
+	Account     string            `json:"account,omitempty"`
+	Provider    string            `json:"provider"`
+	Model       string            `json:"model"`
+	Effort      string            `json:"effort,omitempty"`
+	Kind        string            `json:"kind,omitempty"`
+	NativeLanes string            `json:"nativeLanes,omitempty"`
+	Lanes       *limitsSetupLanes `json:"lanes,omitempty"`
+	Permission  string            `json:"permission,omitempty"`
+	Network     *bool             `json:"network,omitempty"`
+	Folders     string            `json:"folders,omitempty"`
+	Off         bool              `json:"off,omitempty"`
+	SwitchAt    *float64          `json:"switchAt,omitempty"`
 }
 
 type limitsSetupLanes struct {
@@ -140,6 +141,9 @@ func checkLimitsRequest(r limitsSetupRequest) error {
 		}
 		if at := s.SwitchAt; at != nil && !(*at >= 0 && *at <= 1) {
 			return fmt.Errorf("Step %d: switching early takes a share between 0 and 1.", n)
+		}
+		if s.NativeLanes != "" && (r.Default || s.Lanes != nil || s.NativeLanes != config.LanesNewProvider && s.NativeLanes != config.LanesStay) {
+			return fmt.Errorf("Step %d: choose new-provider or stay on a headless step in a coordinator's own list.", n)
 		}
 		if l := s.Lanes; l != nil {
 			if l.Keep && (l.Model != "" || l.Effort != "") || l.Model == "" && l.Effort != "" || len(l.Model) > 128 || fallbackAddModelName("model", l.Model) != nil {
@@ -356,6 +360,9 @@ func (s *limitsSetup) loop(entry registry.Entry) *limitsLoopChange {
 		}
 		list = built
 	}
+	if s.agentAsks() && (hasProviderRule(list) || hasProviderRule(c.candidates())) {
+		return c.refuse("Only a person in Studio or a terminal can change a list that lets lanes move to another provider.")
+	}
 	c.Before, c.After = s.lines(c.views(c.candidates(), nil), c.views(list, nil))
 	if text := c.leavesOut(list); text != "" {
 		return c.refuse(text)
@@ -540,6 +547,14 @@ func (s *limitsSetup) candidates(c *limitsLoopChange) ([]config.Candidate, error
 		if step.SwitchAt != nil {
 			next.SwitchAt = *step.SwitchAt
 		}
+		if step.NativeLanes != "" {
+			if kind != limitsKindHeadless {
+				return nil, fail(errors.New("a provider change for Looptender lanes needs a headless step"))
+			}
+			next.Lanes = step.NativeLanes
+		} else if next.Lanes == config.LanesNewProvider && moved {
+			next.Lanes = ""
+		}
 		next.Disabled = step.Off
 		if kind == limitsKindHeadless && mode != "" && limitsPermissionWord(next.Agent) != mode {
 			return nil, fail(errors.New(limitsFixedPermission(next.Agent)))
@@ -550,6 +565,9 @@ func (s *limitsSetup) candidates(c *limitsLoopChange) ([]config.Candidate, error
 			}
 		} else if step.picksReach() {
 			return nil, fail(errors.New("a conversation in BB has no setting for the network or extra folders. Leave them out for this step"))
+		}
+		if next.Lanes == config.LanesNewProvider && (next.Agent.Effort() == "" || !next.Agent.EffortReadable() || limitsPermissionWord(next.Agent) == "") {
+			return nil, fail(errors.New("choose an effort and a permission that can be compared for a lane on another provider"))
 		}
 		if next.BillingBasis() == billing.Metered {
 			return nil, fail(errors.New("it would be paid by use, like the coordinator itself, and such a step is added with looptender routes add"))
@@ -963,11 +981,7 @@ func (s *limitsSetup) headlessAgent(cfg *config.Config, step limitsSetupStep, ac
 }
 
 func limitsHeadlessPermission(adapter, word string) (string, bool) {
-	mode := map[string]string{
-		"claude/" + limitsPermissionEdit: "acceptEdits", "claude/" + limitsPermissionAuto: "auto", "claude/" + limitsPermissionFull: "bypassPermissions",
-		"codex/" + limitsPermissionEdit: config.CodexWorkspaceWrite, "codex/" + limitsPermissionFull: "danger-full-access",
-	}[adapter+"/"+word]
-	return mode, mode != ""
+	return config.HeadlessPermissionMode(adapter, word)
 }
 
 func limitsHeadlessPermissionOf(a config.Agent) string {
@@ -1015,6 +1029,13 @@ func (s *limitsSetup) describe(c *limitsLoopChange, list []config.Candidate, ste
 	l, active := c.cfg.Loop, c.active
 	before, after := c.views(c.candidates(), nil), c.views(list, step)
 	c.Changes = append(s.differences(before, after, c.wants), c.forced...)
+	for i, x := range list {
+		if x.Lanes == config.LanesNewProvider {
+			lines := providerLaneReview(l, x, providerLaneAccount(x, s.accountSaid(x.Account))).lines()
+			lines[0] = fmt.Sprintf("Step %d. %s", step(i)+1, lines[0])
+			c.Changes = append(c.Changes, lines...)
+		}
+	}
 	own := func(format string, a ...any) { c.own = append(c.own, fmt.Sprintf(format, a...)) }
 	note := func(format string, a ...any) { c.notes = append(c.notes, fmt.Sprintf(format, a...)) }
 	had := "Had " + c.Before + "."
@@ -1088,10 +1109,12 @@ func (s *limitsSetup) describe(c *limitsLoopChange, list []config.Candidate, ste
 			note("Step %d works in a session of its own, starting from a brief.", n)
 		}
 		lanes := limitsStepLanes(saved, x, kind, active.Provider, l.Limits.MaxChildSuccessors, c.st.ChildSuccessorsCreated)
-		note("Step %d: %s", n, limitsLowerFirst(lanes.Text))
+		if x.Lanes != config.LanesNewProvider {
+			note("Step %d: %s", n, limitsLowerFirst(lanes.Text))
+		}
 		if kind != limitsKindNew && wants.Lanes != nil && wants.Lanes.Model != "" {
 			why := "they stay on their own model there"
-			if x.BB.MovesLanes() && lanesMoveOff(saved, x) == "" {
+			if x.BB.MovesLanes() && lanesMoveOff(saved, x) == "" || kind == limitsKindHeadless && x.Lanes == config.LanesSame && slices.Contains(saved.Errors.FailoverOn, "rate_limit") {
 				why = "no new lane starts there; a lane that is moved takes the step's own model"
 			}
 			note("Step %d: %s is not saved for lanes, because %s.", n, limitsShortWords(x.Provider, wants.Lanes.Model, wants.Lanes.Effort), why)
@@ -1341,7 +1364,7 @@ func limitsOtherThanFirst(l config.Loop, list []config.Candidate) []config.Candi
 
 func limitsSameSteps(a, b []config.Candidate) bool {
 	return slices.EqualFunc(a, b, func(x, y config.Candidate) bool {
-		if x.Adapter != y.Adapter || x.Provider != y.Provider || !strings.EqualFold(x.Model(), y.Model()) || x.Agent.Effort() != y.Agent.Effort() || x.Account != y.Account || x.SwitchAt != y.SwitchAt || limitsHeadlessPermissionOf(x.Agent) != limitsHeadlessPermissionOf(y.Agent) || !limitsSameReach(x.Agent, y.Agent) {
+		if x.Lanes != y.Lanes || x.Adapter != y.Adapter || x.Provider != y.Provider || !strings.EqualFold(x.Model(), y.Model()) || x.Agent.Effort() != y.Agent.Effort() || x.Account != y.Account || x.SwitchAt != y.SwitchAt || limitsHeadlessPermissionOf(x.Agent) != limitsHeadlessPermissionOf(y.Agent) || !limitsSameReach(x.Agent, y.Agent) {
 			return false
 		}
 		if x.BB == nil {

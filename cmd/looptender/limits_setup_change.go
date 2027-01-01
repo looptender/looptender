@@ -139,6 +139,9 @@ func limitsOverlay(p limitsPlanned, asked limitsSetupStep) limitsPlanned {
 	if asked.Folders != "" {
 		next.Folders = asked.Folders
 	}
+	if asked.NativeLanes != "" {
+		next.NativeLanes = asked.NativeLanes
+	}
 	if asked.Lanes != nil {
 		next.Lanes = asked.Lanes
 	}
@@ -146,7 +149,7 @@ func limitsOverlay(p limitsPlanned, asked limitsSetupStep) limitsPlanned {
 		next.SwitchAt = asked.SwitchAt
 	}
 	next.Off = asked.Off
-	p.same = next.Effort == p.step.Effort && next.Permission == p.step.Permission && next.Network == p.step.Network && next.Folders == p.step.Folders && next.Lanes == p.step.Lanes && next.SwitchAt == p.step.SwitchAt && next.Off == p.step.Off
+	p.same = next.NativeLanes == p.step.NativeLanes && next.Effort == p.step.Effort && next.Permission == p.step.Permission && next.Network == p.step.Network && next.Folders == p.step.Folders && next.Lanes == p.step.Lanes && next.SwitchAt == p.step.SwitchAt && next.Off == p.step.Off
 	if !p.same {
 		p.step = next
 	}

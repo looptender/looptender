@@ -220,16 +220,18 @@ type limitPlanStep struct {
 }
 
 type limitPlanStepLanes struct {
-	What       string `json:"what"`
-	Follow     bool   `json:"follow"`
-	Model      string `json:"model,omitempty"`
-	Effort     string `json:"effort,omitempty"`
-	Permission string `json:"permission,omitempty"`
-	AtOnce     *int   `json:"atOnce,omitempty"`
-	OverLife   *int   `json:"total,omitempty"`
-	Used       *int   `json:"used,omitempty"`
-	Text       string `json:"text"`
-	OwnModel   bool   `json:"ownModel"`
+	Rows       []providerLaneRow `json:"rows,omitempty"`
+	Notice     string            `json:"notice,omitempty"`
+	What       string            `json:"what"`
+	Follow     bool              `json:"follow"`
+	Model      string            `json:"model,omitempty"`
+	Effort     string            `json:"effort,omitempty"`
+	Permission string            `json:"permission,omitempty"`
+	AtOnce     *int              `json:"atOnce,omitempty"`
+	OverLife   *int              `json:"total,omitempty"`
+	Used       *int              `json:"used,omitempty"`
+	Text       string            `json:"text"`
+	OwnModel   bool              `json:"ownModel"`
 }
 
 type limitPlanCheck struct {
@@ -941,7 +943,11 @@ func (w *limitsPlanWorld) steps(x limitPlanFacts) ([]limitPlanStep, []limitPlanS
 		if w.opts.identifiers {
 			s.RouteID = c.ID
 		}
-		s.Lanes = limitsStepLanes(x.cfg.Loop, c, s.Kind, x.cur.Provider, x.cfg.Loop.Limits.MaxChildSuccessors, x.st.ChildSuccessorsCreated)
+		if s.Kind == limitsKindHeadless && c.Lanes == config.LanesNewProvider {
+			s.Lanes = providerLaneReview(x.cfg.Loop, c, s.AccountLabel)
+		} else {
+			s.Lanes = limitsStepLanes(x.cfg.Loop, c, s.Kind, x.cur.Provider, x.cfg.Loop.Limits.MaxChildSuccessors, x.st.ChildSuccessorsCreated)
+		}
 		s.Check = w.check(x, c, row.skipped)
 		s.blocked = x.outlook.Skipped[c.ID].Reason
 		s.Reason = w.readiness(x, row, s)
@@ -1129,6 +1135,8 @@ func limitsStepLanes(l config.Loop, c config.Candidate, kind, now string, life, 
 		off = lanesMoveOff(l, c)
 	}
 	switch {
+	case kind == limitsKindHeadless && !c.Disabled && c.Lanes == config.LanesSame:
+		return limitPlanStepLanes{What: "stay", Text: nativeStepReview(l.Errors.FailoverOn)}
 	case off != "":
 		return limitPlanStepLanes{What: "stay", Text: "Lanes stay where they are. This step is set to move them too, but " + off + "."}
 	case kind == limitsKindSame && c.BB.MovesLanes():
