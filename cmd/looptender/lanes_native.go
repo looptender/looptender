@@ -194,11 +194,21 @@ func lanesTurnOn(e env, cfg *config.Config, laneProvider string, maxActive, maxP
 			return nil
 		}
 		refused, err := nativelane.RefusePending(cfg.Loop.StateDir, cfg.Loop.Name, time.Now(), "it was requested before lanes were enabled")
+		removed, recorded := 0, 0
 		for _, r := range refused {
+			if r.RequestRemoved {
+				removed++
+			}
+			if r.RefusalRecorded {
+				recorded++
+			}
 			err = errors.Join(err, r.Err)
 		}
+		if len(refused) > 0 {
+			fmt.Fprintf(e.stdout, "Earlier lane requests removed: %d. Refusals recorded: %d.\n", removed, recorded)
+		}
 		if err != nil {
-			pendingErr = fmt.Errorf("lanes enable refused, nothing enabled: an earlier lane request could not be cleared: %w", err)
+			pendingErr = fmt.Errorf("lanes enable refused, nothing enabled: %w", err)
 			return pendingErr
 		}
 		if check != nil {
