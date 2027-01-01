@@ -793,7 +793,7 @@ func (t *tick) run() error {
 		return t.record(t.sendAllowanceFailure(err))
 	}
 	if timeout := loop.Limits.NoProgressTimeout.Duration; timeout > 0 {
-		p, err := t.observeProgress()
+		p, err := t.observeProgress(target, agent)
 		if err != nil {
 			res.State, res.Window, res.Reason = "not observed", "not checked", "progress allowance unavailable; no automatic provider work"
 			if u := state.ProgressUnavailableOf(err); u != nil {
@@ -3369,10 +3369,14 @@ func (t *tick) savedProgress() (*state.Progress, error) {
 	return previous, nil
 }
 
-func (t *tick) observeProgress() (state.Progress, error) {
+func (t *tick) observeProgress(target string, agent config.Agent) (state.Progress, error) {
 	previous, err := t.savedProgress()
 	if err != nil {
 		return state.Progress{}, err
+	}
+	if previous != nil && t.chatStayedClosed(previous.ObservedAt, target, agent) {
+		previous.Held += t.progressCounted
+		t.progressCounted = 0
 	}
 	repositories := state.ProgressRepositories(t.loop.Progress.Repositories)
 	carried := ""

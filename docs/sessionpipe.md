@@ -303,7 +303,7 @@ lines of the one configured session and, of those, only these:
     with exactly this session's id counts. A new session has another id, also
     in the same folder, and changes nothing.
   - **Every other hold wins and stays.** A stop, a pause, a hold for a person,
-    the send limit, the no-progress limit and a declined turn are decided
+    the send limit, the deadline and a declined turn are decided
     first and are not cleared by opening the chat. With `wake_only`, provider
     restrictions, account holds and token or cost limits still apply while the
     chat is closed. If a copy answered a wake, opening the original chat alone
@@ -311,6 +311,12 @@ lines of the one configured session and, of those, only these:
     With a [limits file](#limits-from-a-tier-1-file-opt-in), a turn the
     provider refused or restricted just before the chat closed still holds
     the loop.
+  - **The no-progress limit waits too.** Time between two checks that both read
+    the chat as closed does not count toward
+    [`no_progress_timeout`](operations.md#no-progress-timeout). After the chat
+    is opened again, the loop has the time it had left. A limit already reached
+    still holds the loop, and time in which the supervisor was not running is
+    not added as closed time.
   - **Running lanes finish.** Give [`looptender lanes wait`](native-lanes.md)
     the lane IDs to read earlier results, even while the chat is closed.
     Without IDs it waits for a lane to end after the command starts.
