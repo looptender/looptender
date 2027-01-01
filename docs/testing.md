@@ -1945,6 +1945,8 @@ Two [checks against real ACP programs](configuration.md#generic-acp-real-program
 
 `go test ./internal/probe -run TestACPProbeNeedsASessionCapability` covers the same reading in the model-free `acp` [probe](fallbacks.md#probes), which shares it with doctor. A stand-in that advertises `session/resume` or only `loadSession` is asked `quota/status` and is healthy; one that advertises neither, with or without a sign-in capability, or gives a capability as text, fails as `unknown` after `initialize` with nothing else asked. Fictional data only.
 
+`go test ./cmd/looptender -run TestDoctorACPSaysWhatAMissingQuotaCapabilityMeansForFallbacks` covers the `agent.<target>.fallback_use` warning with a stubbed handshake: present for a fallback candidate and for a first route with an enabled candidate when that agent's quota capability is missing, including when only one of the two lacks it, placed after the quota finding, and absent when the capability is advertised, when the first route has no candidates, or when its only candidate is in its own quota group.
+
 ## Panel build replacement security review (phase 2a)
 
 This rebuild follows the rejected development implementation at `8c280f2` (based on `d390a41`). Independent follow-up code and fixture review of `495a05c` closed the four blocking findings below; that review is not live install acceptance. No scheduler, provider, installed binary, daemon or service is changed by the validation below.
