@@ -118,7 +118,7 @@ func TestFinishAddsTheSinkAndTurnsTheLoopOnAndNothingElse(t *testing.T) {
 	}
 	review, rest, _ := strings.Cut(out, "Type yes to do it.")
 	_, after, _ := strings.Cut(rest, "What is left for you")
-	for _, want := range []string{"1. Let sessionpipe", "2. Turn the loop on", sinkHolds, sinkUndo, sessionpipeSinkLine(r.load().Loop.Agent.Sessionpipe.EventsFile), "Not included: wakes", "Not included: lanes", " disable -c "} {
+	for _, want := range []string{"1. Let sessionpipe", "2. Turn the loop on", sinkHolds, sinkUndo, "still writes to this file", "no other loop uses it", "Keep shared or pre-existing files", sessionpipeSinkLine(r.load().Loop.Agent.Sessionpipe.EventsFile), "Not included: wakes", "Not included: lanes", " disable -c "} {
 		if !strings.Contains(review, want) {
 			t.Errorf("the review lacks %q:\n%s", want, review)
 		}
