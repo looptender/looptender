@@ -113,7 +113,7 @@ func (s *limitsSetup) review(source string) (*limitsReview, error) {
 		}
 		s.readPermissions(known)
 	}
-	if !s.req.UseDefault && (s.req.Default || !s.agentAsks()) {
+	if !s.req.UseDefault && !s.req.onlyGoBack() && (s.req.Default || !s.agentAsks()) {
 		change, routes, err := r.planDefault(entries, chosen, source)
 		switch {
 		case err != nil && s.req.Default:
@@ -407,6 +407,9 @@ func (r *limitsReview) planDefault(entries, chosen []registry.Entry, source stri
 			fb = &config.Fallbacks{}
 		}
 		c.steps = planned
+		if err := c.planGoBack(""); err != nil {
+			return nil, nil, err
+		}
 		c.Before, c.After = s.lines(c.views(c.candidates(), nil), c.views(fb.Candidates, func(i int) int { return steps[fb.Candidates[i].ID] }))
 		if text := c.leavesOut(fb.Candidates); text != "" {
 			c.refuse(text)
@@ -487,10 +490,26 @@ func (s *limitsSetup) defaultFor(c *limitsLoopChange) (*config.Fallbacks, error)
 	if !l.AllowsNewConversation() {
 		l.RoutesAllow = []string{config.EnterNewConversation}
 	}
-	fb, _ := routes.Resolve(l)
+	fb, skipped := routes.Resolve(l)
 	if fb == nil {
 		return nil, errors.New("No step of the default list fits it, so it would have no fallbacks. Give it a list of its own.")
 	}
+	planned, steps := []limitsPlanned{}, map[string]int{}
+	for i, step := range s.shownRoutes(routes, false) {
+		account := routes.Routes[i].Account
+		at := slices.IndexFunc(planned, func(p limitsPlanned) bool {
+			return p.step.Provider == step.Provider && strings.EqualFold(p.step.Model, step.Model) && p.from == account
+		})
+		if at < 0 {
+			at = len(planned)
+			planned = append(planned, limitsPlanned{step: step.limitsSetupStep, from: account})
+		}
+		steps[routes.Routes[i].ID] = at
+	}
+	for _, x := range fb.Candidates {
+		c.numbers = append(c.numbers, steps[x.ID])
+	}
+	c.own = append(c.own, limitsNotUsed(l, planned, routes.Routes, fb.Candidates, skipped, steps)...)
 	return fb, nil
 }
 
@@ -791,7 +810,7 @@ func limitsWrite(c *limitsLoopChange) (string, string) {
 			if c.listYAML == nil {
 				return "It could not be written. Nothing was saved for it.", limitsRefused
 			}
-			return "Its steps were saved, but moving at a usage limit could not be turned on. Look at it before trying again.", limitsUnknown
+			return "Its steps were saved, but its other settings, such as moving at a usage limit or going back, could not be. Look at it before trying again.", limitsUnknown
 		}
 	}
 	return "", limitsSaved

@@ -568,7 +568,11 @@ default, loops, accounts}`:
 
 - `default`: `{state: ok|missing|unreadable, can, text?, steps}`.
 - `loops[]`: `{key, title, stateText, list: default|own|none, can, text?,
-  other?, permission?, steps}`. `can: false` comes with the reason in `text`.
+  other?, permission?, goBack?, steps}`. `can: false` comes with the reason in `text`.
+  `goBack` is `{by: automatic|person, chosen, can, text?}`: who takes it back
+  after the reset, whether that was chosen, and whether it could go back by
+  itself, with the reason and the fix in `text` when not. Propose `automatic`
+  for a coordinator with no list when `chosen` is false and `can` is true.
 - `steps[]`: a step as `prepare` takes it, with `modelName`, `providerName` and
   `accountLabel`. Every step is listed, switched-off ones too. A step has a
   `permission` only when it differs from the coordinator's. A step of the
@@ -586,7 +590,10 @@ current permission and lists models. Without it, those are left out.
 `POST api/v2/limits/prepare`, with the `X-Keepgoing-Form` header, takes
 `{loops, steps, default?}`, or `{loops, change, default?}` for one change to
 each one's own list, or `{loops, useDefault: true}` to give coordinators
-the default list again. `change` is `{op: add_first|add_last|add_before|remove,
+the default list again. `goBack` (`automatic` or `person`) can be added to each
+of these, or sent alone with `loops` to change only that; it needs `loops`,
+because the default list cannot hold it. Left out, a saved choice stays, and a
+coordinator that gets its first list goes back by itself. `change` is `{op: add_first|add_last|add_before|remove,
 steps, before?}`, with `before: {provider, model?}` for `add_before`. A model
 that is already in a list is moved, not added twice; every other step stays as
 it is. A step is `{provider, model, effort?, account?, kind?,
@@ -622,7 +629,10 @@ confirmation?, expiresAt?, preview}`:
   more than one way, such as "in a new conversation"; show it on the row. Show the provider of each one. Empty when a `change` gives
   coordinators different lists.
 - `loops[]`: `{key, title, change: changed|same|refused, before, after, text,
-  changes, other?}`. `changes` has one sentence for each change of a step's
+  changes, goBack?, other?}`. `goBack` is `{before?, after, text}`: show `text`,
+  one sentence on what happens after the reset, for every coordinator that is
+  not refused. `before` is left out when it had no list. When saving changes it, the same sentence is in `changes` too; show it
+  once. `changes` has one sentence for each change of a step's
   account, permission, kind, lanes or moving on early, for an effort it loses
   and for a change in how it switches the model, and one for the account a new
   step was given. It is always
@@ -3116,6 +3126,7 @@ and `parts` with it; an answer has `setup` or `prepare`, never both.
 | `pick` | every coordinator the [limits plan](#when-a-limit-hits) lists: `key`, `title`, `text`, `ticked`, `can` (false: it cannot be ticked, and `text` says why), `after` (the list it ends up with), and `other: true` for a loop that is not a coordinator, to list under its own heading. `text` names every step that goes |
 | `steps` | in order, each shown with its provider: `provider`, `providerName`, `model`, `modelName`, `effort`, `lanes` (`text`, and `keep` or `model` and `effort`), and `kind` when the default list has the model in more than one; send it on. Empty for the other four `op`s |
 | `changeText`, `change` | for those four: one sentence, and the `change` to pass to `prepare` as it is |
+| `goBack` | when they said it: `automatic` or `person`, to pass to `prepare` as it is. With no `steps` and no `change`, only that changes; `changeText` says it, and `prepare` takes `{loops, goBack}` |
 | `default` | true when they asked about new coordinators: prepare with `loops: []` and `default: true` |
 | `guessed` | what the person's words left open and Looptender filled in: `coordinator`, `op` (what to do with the list, its order and its steps), `effort` or `lanes`, also when the form does not match the words. Mark those parts as a guess; `note` starts with a sentence for each. Absent when nothing was |
 | `note` | what else to know, in one line |
