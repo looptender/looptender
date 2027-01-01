@@ -1,0 +1,1 @@
+- A generic ACP turn (`adapter: acp`) that fails because the agent does not offer the configured `acp.model` or `acp.effort` now says so in its error evidence: `option_unavailable`. No prompt is sent, the failure is still `unknown`, and it still never moves a loop. Tested with stand-in agents only.

@@ -53,6 +53,7 @@ type AntigravityACPOutcome struct {
 	SessionNotFound            bool
 	NoSessionCapability        bool
 	UnsupportedProtocolVersion bool
+	OptionUnavailable          bool
 	UnknownKinds               []string
 	UnnamedKinds               bool
 	Unopenable                 bool
