@@ -1946,6 +1946,15 @@ extend at the device replaces `by`.
   - `/back` ends;
   - `/afk quiet` lowers.
 
+**Changed by the owner, 2027-01-01.** "we should add a flag to afk like /afk
+--24h otherwise default to 12". A length the person types may be up to 24 hours;
+`/afk` alone keeps the 12 hours above. With a length, an absence started from
+Telegram ends at most 24 hours after its start, and an extend of one started at
+the device moves its end to at most 24 hours after the extend, within that
+absence's own ceiling. A length past the limit of the running absence is cut to
+it, not refused, and the reply says so. Levels, phone scope, refusals and caps
+are unchanged.
+
 **What it never does**
 
 - Raising an active level, starting or extending Extended, ticking a
@@ -2140,6 +2149,9 @@ timers, which Looptender reads itself.
 - raising, and starting or extending Extended, need the device.
 
 Alternative: Telegram may only end and lower.
+
+*Changed by the owner, 2027-01-01:* a typed length may be up to 24 hours instead
+of 12; see [12.6](#126-typed-afk-and-back).
 
 **35. What `/afk` from Telegram covers.** *Decided 2026-12-15, "as recommended
 by you".* Recommended: a saved phone scope, as described in
