@@ -212,7 +212,7 @@ const outsideDetails = (w, re) => [...w.document.querySelectorAll("#pane p, #pan
 const target = (d, fn) => { const l = d.loops[0]; fn(track(l)); return l; };
 const expectations = [
   ...[
-    ["permission_observed", "The runner saw a permission request during this turn. No request is saved for a reply. Cancellation delivery and the turn result are unknown."],
+    ["permission_observed", "The runner saw a permission request or a question during this turn. No request is saved for a reply. Cancellation delivery and the turn result are unknown."],
     ["unavailable", "Permission history for this turn is unavailable."],
     ["private-permission-canary", ""],
     [undefined, ""],

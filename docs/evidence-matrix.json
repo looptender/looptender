@@ -566,7 +566,7 @@
       "liveEvidenceLabel": "",
       "fullWalkthroughPassed": false,
       "versionsTested": "Go 1.27.5, ubuntu-24.04-arm CI",
-      "verificationBoundary": "Weekly native Go tests with fixture event files and stand-in sessionpipe CLI only; no live observed session or receiver run on Linux ARM."
+      "verificationBoundary": "Weekly native Go tests with fixture event files and stand-in sessionpipe CLI. Once, on 2026-12-30, the pinned sessionpipe 0.22.1 program ran in a Linux arm64 smolvm machine with fictional hook events: the three real-program tests passed and a loop read each state (docs/smolvm-inside.md). No agent ran; no live observed session or receiver run on Linux ARM."
     },
     {
       "platformId": "linux-arm64",

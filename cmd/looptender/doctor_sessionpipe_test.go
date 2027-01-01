@@ -136,18 +136,53 @@ func TestDoctorSessionpipeFilePrivacy(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix mode bits; Windows reports the DACL check instead")
 	}
-	file := filepath.Join(t.TempDir(), "events.jsonl")
-	for mode, want := range map[os.FileMode]string{0o600: "ok", 0o644: "warning", 0o664: "error", 0o602: "error"} {
+	for _, tc := range []struct {
+		folder, file os.FileMode
+		linked       bool
+		want, text   string
+	}{
+		{0o755, 0o600, false, "ok", "only its owner can read or write it"},
+		{0o700, 0o600, false, "ok", "only its owner can read or write it"},
+		{0o755, 0o644, false, "warning", "Other users can read"},
+		{0o750, 0o644, false, "warning", "Other users can read"},
+		{0o701, 0o644, false, "warning", "Other users can read"},
+		{0o700, 0o644, false, "ok", "its folder is open to its owner only"},
+		{0o700, 0o640, false, "ok", "its folder is open to its owner only"},
+		{0o755, 0o664, false, "error", "Other users can write"},
+		{0o700, 0o664, false, "error", "Other users can write"},
+		{0o700, 0o602, false, "error", "Other users can write"},
+		{0o755, 0o644, true, "warning", "Other users can read"},
+		{0o700, 0o644, true, "ok", "its folder is open to its owner only"},
+	} {
+		folder := filepath.Join(t.TempDir(), "events")
+		if err := os.Mkdir(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(folder, "events.jsonl")
 		if err := os.WriteFile(file, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chmod(file, mode); err != nil {
+		if err := os.Chmod(file, tc.file); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.Chmod(folder, tc.folder); err != nil {
+			t.Fatal(err)
+		}
+		path := file
+		if tc.linked {
+			private := filepath.Join(t.TempDir(), "private")
+			if err := os.Mkdir(private, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			path = filepath.Join(private, "events.jsonl")
+			if err := os.Symlink(file, path); err != nil {
+				t.Fatal(err)
+			}
+		}
 		var r doctorReport
-		doctorSessionpipeFile(&r, "f", file)
-		if len(r.Checks) != 1 || r.Checks[0].Status != want {
-			t.Errorf("mode %o: %+v, want %s", mode, r.Checks, want)
+		doctorSessionpipeFile(&r, "f", path)
+		if len(r.Checks) != 1 || r.Checks[0].Status != tc.want || !strings.Contains(r.Checks[0].Message, tc.text) {
+			t.Errorf("folder %o, file %o, linked %t: %+v, want %s with %q", tc.folder, tc.file, tc.linked, r.Checks, tc.want, tc.text)
 		}
 	}
 }

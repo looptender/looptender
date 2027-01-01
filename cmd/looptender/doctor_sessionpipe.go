@@ -151,6 +151,8 @@ func doctorSessionpipeFile(r *doctorReport, id, path string) {
 	switch perm := info.Mode().Perm(); {
 	case perm&0o022 != 0:
 		r.add(id, "error", "Other users can write the sessionpipe events file, and so could make the session look waiting, ended or idle.", "Remove group and other write access (chmod go-w), and keep it in a folder only you can write. Doctor never changes permissions.")
+	case perm&0o044 != 0 && sessionpipeFolderIsPrivate(path):
+		r.add(id, "ok", "The sessionpipe events file exists. Its mode lets other users read it, but its folder is open to its owner only, so they cannot reach it.", "")
 	case perm&0o044 != 0:
 		r.add(id, "warning", "Other users can read the sessionpipe events file. It holds tier-0 events: session state, folder, branch and title.", "Keep it private (chmod 600) or in a folder only you can read. Doctor never changes permissions.")
 	default:
@@ -184,6 +186,15 @@ func (s sessionpipeSink) tier() int {
 
 func (s sessionpipeSink) paused() bool {
 	return len(s.Paused) > 0 && string(s.Paused) != "null" && string(s.Paused) != "false"
+}
+
+func sessionpipeFolderIsPrivate(path string) bool {
+	file, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	folder, err := os.Stat(filepath.Dir(file))
+	return err == nil && folder.IsDir() && folder.Mode().Perm()&0o077 == 0
 }
 
 func doctorSessionpipeStatus(r *doctorReport, prefix string, raw []byte, harness, eventsFile, limitsFile string) sinkState {

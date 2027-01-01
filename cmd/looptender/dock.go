@@ -520,7 +520,7 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 				}
 				result.accountSignInChecks = checks
 				launcherCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				result.claudeLauncher = studioClaudeLauncherOffer(launcherCtx, env)
+				result.accountLaunchers = studioLauncherOffers(launcherCtx, env)
 				cancel()
 			}
 		}

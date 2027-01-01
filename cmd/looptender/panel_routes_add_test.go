@@ -444,6 +444,29 @@ func TestPanelLoopAddResolvedCLITargetIsFrozen(t *testing.T) {
 	}
 }
 
+func TestPanelLoopAddTakesTheProgramAnAccountFollows(t *testing.T) {
+	codex, claude := newCodexInstall(t, t.TempDir()), newClaudeInstall(t)
+	codex.update(t, "0.177.4", "#!/bin/sh\n")
+	claude.update(t, "2.1.341", "#!/bin/sh\n")
+	for name, tc := range map[string]struct {
+		candidate config.Candidate
+		entry     accounts.Entry
+	}{
+		"codex":  {config.Candidate{Agent: config.Agent{Codex: &config.Codex{CLI: codex.launcher, Workdir: codex.root}}}, accounts.Entry{Provider: "codex", CLI: codex.program("0.163.0"), Workdir: codex.root}},
+		"claude": {config.Candidate{Agent: config.Agent{Claude: &config.Claude{CLI: claude.launcher, Workdir: claude.root}}}, accounts.Entry{Provider: "claude-code", CLI: filepath.Join(claude.versions, "2.1.326"), Workdir: claude.root}},
+	} {
+		p := &fallbackAddPlan{candidate: tc.candidate}
+		if !panelLoopAddContext(p, tc.entry) {
+			t.Errorf("%s: a followed account was refused", name)
+		}
+		other := tc.entry
+		other.CLI = filepath.Join(codex.root, "elsewhere", "program")
+		if panelLoopAddContext(p, other) {
+			t.Errorf("%s: another program was accepted", name)
+		}
+	}
+}
+
 func TestPanelLoopAddOwnerAndWireAuthority(t *testing.T) {
 	for _, actor := range []string{"owner", "visitor", "unclaimed"} {
 		t.Run(actor, func(t *testing.T) {
