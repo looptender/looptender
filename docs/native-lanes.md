@@ -751,8 +751,18 @@ set this way.
 
 From v0.7.0. Decided in the
 [Sessionpipe parity design](design/sessionpipe-parity.md#decided-2026-12-30)
-(answers 4, 5 and 6). Tested with stand-in agents only: no real observed
-session has started a lane.
+(answers 4, 5 and 6). Tested with stand-in agents, and once with a
+[real chat in VS Code](testing.md#lanes-from-a-vs-code-chat-2027-01-01) that
+started two lanes.
+
+**Tell the session about its loop.** Nothing does that for you yet: `init` does
+not mention lanes, `looptender --help` does not list `lanes spawn` or `lanes
+wait`, and `context --here` does not find an observed session's loop. Say it once
+in the chat:
+
+```text
+Use Looptender lanes for this. The loop for this chat is /private/example/looptender.yaml, and the commands are looptender lanes spawn and looptender lanes wait.
+```
 
 A loop that observes a session through [Sessionpipe](sessionpipe.md) has no
 route a lane can run on: its only route is the observed session. Such a loop

@@ -2591,6 +2591,185 @@ is not in the workflow. This is not sessionpipe conformance certification.
 
 **Not verified.** A wake actually delivered to a session: the lab's isolation kept sessionpipe's service from the real login. Also not verified: a `busy` refusal, a real receiver or the board, a phone, Linux, Windows, and an interactive session. The two throwaway transcripts Claude Code wrote are under `projects/` in BB's login directory.
 
+## Sessionpipe: first wake to a real agent (2027-01-01)
+
+**Result.** Looptender's own idle wake reached a real Claude Code agent, once. A
+copy of the session answered it, not the session in the open window.
+
+**What ran.** One throwaway session on macOS arm64, in an empty folder:
+- looptender built from main `ac36b3d4b`, with its own `HOME`, one loop,
+  `send: wake_only` and `max_sends: 1`.
+- sessionpipe 0.22.1, run in the foreground with `sessionpipe control run` and
+  its own `SESSIONPIPE_CONFIG`, `_STATE`, `_SOCKET` and `_DATA`, but the person's
+  `HOME` and existing Claude login. No service was installed.
+- An interactive `claude` window on Claude Opus 5.6. The window ran Claude Code
+  2.1.354. Claude Code updated itself during the run, so the copy ran 2.1.358.
+- Two model turns: one to give the session a transcript, and the wake.
+
+**Refused first, with nothing delivered.**
+
+| Case | Recorded | `status` |
+| --- | --- | --- |
+| Asking off | `refused`, `ask_off` | `last wake refused: ask_off, next attempt after … or the session's next turn; nothing is sent until then`; `last send attempt: never` |
+| Folder not allowed | `refused`, `folder` | the same, with `folder` |
+
+Neither counted against `max_sends`. A check three seconds after the first
+refusal sent nothing. The session had no new turn.
+
+**The wake.** With the folder allowed, a supervisor started with
+`start --foreground` sent it at its first check.
+
+| When | What looptender said |
+| --- | --- |
+| Before | `enabled; nothing was sent: sessionpipe refused the wake (folder)` |
+| During, about 7 seconds | `enabled; idle`, and `wake: a wake has been running since …: the agent has not finished answering it, so the next wake waits` |
+| After | the record's outcome `answered`, and `enabled; idle` |
+| Next check | held for a person: `loop send limit reached` |
+
+- **How it was delivered:** a headless run in a copy (sessionpipe's `fork`).
+  Its service logged "ran in a copy, because the session was open in Claude Code
+  on this computer", and "delivered via fork" after 6.6 seconds. It ran the copy
+  with `--permission-mode dontAsk`.
+- **Where it landed:** the copy's events arrived under another session id:
+  `session.started` with source `fork`, one turn, `session.ended`. The original
+  had no event, its transcript gained no turn and its window did not change.
+- **The answer was never read.** The ask command's standard output was
+  `/dev/null` while it ran. The answer was a word that was not in the prompt; it
+  was in the copy's transcript and in none of looptender's files.
+
+**What this shows is missing.** The loop cannot tell that a copy answered. It
+reads the original, which never moved, so only `max_sends` stopped a further
+wake here.
+
+**A trap for the next run.** With asking off and no receiver, `sessionpipe control
+run` exits at once and the refusal is `no_daemon`. To see `ask_off`, turn asking
+off while it runs. That was done by editing the run's own `control.json`:
+`sessionpipe ask off` can also remove the background service.
+
+**Not verified.** A wake answered at a running turn's Stop, or by a resume of a
+session nothing holds, a second wake to the same session, a wake to Codex or any
+other agent, Linux and Windows. A wake to a parked waiter is
+[the next record](#sessionpipe-a-wake-into-an-open-vs-code-chat-2027-01-01).
+
+## Sessionpipe: a wake into an open VS Code chat (2027-01-01)
+
+**Result.** Looptender's idle wake was answered in the chat that was open in
+VS Code, once, because `sessionpipe wait` was running in it. No copy was made.
+
+**What ran.** One throwaway chat in the Claude Code extension on macOS arm64,
+Claude Code 2.1.358, Claude Opus 5.6, in a small fictional Git repository:
+- sessionpipe 0.22.1 in the foreground, set up as in the
+  [first wake](#sessionpipe-first-wake-to-a-real-agent-2027-01-01), with asking on
+  and only that folder allowed.
+- looptender built from `fda188af0`, a branch not yet on main whose wake record
+  tells `answered` from `copy`. Its own `HOME`, `send: wake_only`,
+  `max_sends: 1`.
+- Two model turns: one typed, and the wake.
+
+**Setting it up.** The typed line was "Run `sessionpipe wait` in the background
+and keep it running." Claude ran it in the background and set no timeout. It
+asked for no permission, because that account's settings already allow shell
+commands; others may be asked. The chat showed a running command and "1 task".
+
+| Check | Before the wake | After |
+| --- | --- | --- |
+| Session under `waiting` in `sessionpipe control status --json` | yes | yes, again |
+| Loop | `enabled; between turns` | held for a person: the send limit of 1 was reached |
+| Turns in the original session | 1 | 2; the second has `injected: true` |
+| Other sessions in the events file | none | none |
+| Wake record | none | `answered` |
+
+- **Timing.** sessionpipe handed it over in 19 ms; the turn ended 13.5 seconds
+  after the send.
+- **What the person saw.** The command finished, Claude read its output, a
+  one-line summary said another session had asked, and the answer followed. The
+  wake's own text was not shown as a message.
+- **Afterwards.** Claude started `sessionpipe wait` again by itself, this time
+  with a timeout of 10 minutes.
+- **The answer was never read.** It was in none of looptender's files.
+
+**The time limit.** The waiter Claude restarted with a 10-minute timeout was
+still running and still listed after 10 minutes 40 seconds. That agrees with Claude
+Code's [tools reference](https://code.claude.com/docs/en/tools-reference), which
+says background commands have no time limit in a local session in the terminal,
+the desktop app or the VS Code extension. Unattended sessions (`-p`, the Agent
+SDK, CI) have one: 30 minutes by default and 2 hours at most. Hours of waiting in
+VS Code were not tried.
+
+**What the events file holds.** Every event named the session's folder, branch,
+machine and account id. The chat's title and the model came with later events.
+There was no prompt or answer text. A tier-0 file sink receives every session
+whose hooks report to that sessionpipe, not only the one a loop observes.
+
+**Not verified.** A chat that does not start the waiter again, a waiter left for
+hours, and Linux and Windows. A later wake to the same chat, with looptender built
+from main, is in [the next record](#lanes-from-a-vs-code-chat-2027-01-01).
+
+## Lanes from a VS Code chat (2027-01-01)
+
+**Result.** A real chat in VS Code started two lanes, got their results back in
+the same chat and reported them correctly. It needed one line that Looptender's
+setup does not give.
+
+**What ran.** The chat and repository of the
+[record above](#sessionpipe-a-wake-into-an-open-vs-code-chat-2027-01-01): a small
+Python file with two independent faults and a failing test for each.
+- looptender built from main `ac36b3d4b`, with its own `HOME`, a 10-second check
+  interval and one lane route on Claude Opus 5.6 at medium effort.
+- Lanes enabled by the owner with `--max-active 2 --max-per-day 2`.
+- Five turns in the chat (three typed, one started by `lanes wait`, one wake) and
+  two lanes. No permission was asked for: the account's settings already allow
+  edits and shell commands, and the lanes ran with the same settings.
+
+**What the person had to do outside the chat.**
+- Set up the loop, add `lane_routes` and `progress.repositories` to its
+  configuration by hand, and start it. `init` mentions neither lanes nor lane
+  routes.
+- Run `lanes enable` in a terminal. It refused the agent that tried it first, as
+  it should.
+- Run `resume` once. The chat's tab had been closed and the same chat reopened;
+  closing it ended the session, so the loop
+  [held for a person](sessionpipe.md#what-it-reads) and stayed held. VS
+  Code's own terminal was accepted for this.
+
+**With no hint.** The message was "Fix these two faults in parallel using
+Looptender lanes, then tell me what changed." The agent fixed both faults itself
+in 36 seconds and said that it had used no lanes, and why:
+- `looptender --help` lists `lanes inventory` and `lanes cleanup`, but not
+  `spawn`, `wait`, `list`, `show` or `enable`.
+- `looptender context --here` said no loop targets a session in that folder. It
+  looks for a BB thread ID or a headless agent's folder, never for an observed
+  session.
+
+**With one line.** It was told to undo the edits, the path of the loop's
+configuration, and the names `looptender lanes spawn` and `looptender lanes wait`.
+
+| Seconds after the message | What happened |
+| --- | --- |
+| 16 and 18 | The two lanes started, each in its own worktree and on its own branch |
+| 25 | The turn ended with a table of the lanes and "Studio → Work". The person could type again |
+| 46 and 48 | The lanes ended, one commit each |
+| 56 | `lanes wait` returned after the loop's next check, and the same chat started a turn |
+| 68 | The report: what changed, the branch and commit of each lane, both tests passing with the branches combined, `main` untouched, and a question whether to merge |
+
+Each commit changed one line. The report matched Git. Nothing was merged or
+pushed.
+
+**What looptender said meanwhile.** `status` read `working` and `lanes: 2
+running, 0 finished`. `lanes list` named both lanes, then showed `settled
+(complete)`, and kept saying "not yet announced", as
+[documented](native-lanes.md#lanes-for-an-observed-coordinator). `client status
+--json` named no lanes. Studio was not opened.
+
+**Then one idle wake, from main's build.** With `send: wake_only` and
+`max_sends: 1`, it was answered in the same chat in 7.8 seconds, through the
+waiter. Claude started the waiter again and said it was waiting for an answer
+about the merge. The loop then held at its send limit.
+
+**Not verified.** An account whose settings ask before shell commands, a lane
+that fails or reaches a usage limit, lanes that end far apart, Studio's view of
+these lanes, and Linux and Windows.
+
 ## Explicit assignment lifecycle fixtures (v0.4.0)
 
 Provider-free command fixtures exercise an initial idle-child inventory, missing handoffs,
