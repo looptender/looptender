@@ -54,7 +54,7 @@ The first check, or a refused `start` or `service install`, records the location
 - While the files are the same as recorded, checks go on with the warning.
 - When a recorded file has changed, no check runs anything it names. The loop is held for you, and `status` and `doctor` give the `config move` command; `doctor` runs none of its other checks. A daemon that still has the earlier configuration carries out a saved stop from it; `stop` does not act at once. Resuming without moving the file holds the loop again at the next check. Your own edits to such a file, also from Studio, count as changes.
 
-A `tick` that cannot read a changed file as a configuration holds the loop too. `fallbacks check`, `routes check --loop`, `lanes spawn`, `adapter check` and a lane started from Studio refuse a changed file. A record that is there but cannot be read counts as a change. The record is found by the file's real path, also when you name the file in another letter case or through a link.
+A `tick` that cannot read a changed file as a configuration holds the loop too. `fallbacks check`, `routes check --loop`, `lanes spawn`, `adapter check` and a lane started from Studio refuse a changed file. So do `open --launch` and opening a session from Studio, `fallbacks add`, `fallbacks arm`, and the `transfer` commands that ask BB: `preview` (except with `--offline`), `inventory`, `apply`, `recover`, `replace-children` (except with `--discard-pending-successor`) and `reconcile` (except `reconcile show`). The one edit that does not count as a change is the one `transfer apply` or `transfer recover` makes itself, to a file that was the same as recorded just before. A record that is there but cannot be read counts as a change. The record is found by the file's real path, also when you name the file in another letter case or through a link.
 
 What this does not cover:
 
@@ -62,7 +62,7 @@ What this does not cover:
 - BB threads are only warned about, and nothing is recorded for them.
 - A script beside the configuration, such as one that `busy_command` runs, and the prompt file can still be edited while the configuration stays the same. Keep them outside the agent's folders too.
 - On macOS the user state directory and the usual configuration folder have the same parent (`~/Library/Application Support/looptender`). An agent that may write that parent may write the record as well, and gets only the warning.
-- Other commands that you run yourself, such as `open --launch` and `transfer`, use the file as it is.
+- Other commands that you run yourself, such as `lanes cleanup`, and Studio's list of models for a move use the file as it is.
 
 It is only a warning when:
 
