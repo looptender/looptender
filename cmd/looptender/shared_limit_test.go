@@ -46,7 +46,9 @@ func TestValidateAndStatusNameASharedLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, f.fallbacks, strings.Replace(string(raw), "group: example-small", "group: codex", 1), 0o600)
+	if err := os.WriteFile(f.fallbacks, []byte(strings.Replace(string(raw), "group: example-small", "group: codex", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, command := range []string{"validate", "status"} {
 		if got := output(command); !strings.Contains(got, shared) {
 			t.Fatalf("%s does not name the shared limit:\n%s", command, got)
