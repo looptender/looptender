@@ -209,7 +209,7 @@
       },
       "return": {
         "by": "automatic",
-        "text": "It goes back to what it ran first by itself, once that limit has reset and a check passes, while the conversation is idle and no lane is working."
+        "text": "It goes back to what it ran first by itself, at the end of a turn, once that limit has reset and a check passes. When that is another conversation, it may first wait until no lane is working."
       },
       "caps": {
         "newConversations": {

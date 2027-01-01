@@ -1215,7 +1215,7 @@ func limitsReturn(x limitPlanFacts) *limitPlanReturn {
 	}
 	if x.cfg.Loop.SwitchBack.Enabled {
 		out.By = "automatic"
-		out.Text = "It goes back to what it ran first by itself, once that limit has reset and a check passes, while the conversation is idle and no lane is working."
+		out.Text = "It goes back to what it ran first by itself, at the end of a turn, once that limit has reset and a check passes. When that is another conversation, it may first wait until no lane is working."
 	} else {
 		out.Text = "It stays where it moved until a person moves it back."
 	}

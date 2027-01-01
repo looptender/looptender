@@ -88,10 +88,14 @@ review. You can also [ask for it in your own words](ask.md#setting-fallbacks-by-
   it goes back to what it ran first by itself (`automatic`), or stays where it
   moved until a person moves it back (`person`). That is the same for another
   model and for another provider. A coordinator that gets its first list goes
-  back by itself, with the [usual times](#switching-back), unless you say
-  `--go-back person`. One that has a list keeps what it has; when nobody has
-  chosen, the review says so. `--go-back` without steps changes only this. It is
-  saved in the coordinator's own `loop.switch_back.enabled`, so the default list
+  back by itself, unless you say `--go-back person`. It goes back at the end of
+  a turn, at the first check after the reset the provider reported, when that
+  model answers again and the coordinator has been where it moved for 30 minutes.
+  With no reported reset, the first try comes an hour after the move.
+  [Switching back](#switching-back) has all the conditions and times. One that
+  has a list keeps what it has; when nobody has chosen, the review says so.
+  `--go-back` without steps changes only this. It is saved in the coordinator's
+  own `loop.switch_back.enabled`, so the default list
   cannot hold it. When its first model cannot be checked, or is paid by use, it
   cannot go back by itself, and the review names the reason and the fix. A
   session Looptender only watches never moves.
@@ -947,7 +951,7 @@ loop:
   switch_back:
     enabled: true
     min_after: 1h             # when the provider reported no reset time
-    retry_every: 30m          # wait after a route's first failed probe; doubles with each failure
+    retry_every: 30m          # wait after a route's first failed probe; doubles with each failure; a reset that probe reported is used instead
     retry_max: 4h             # the longest that wait grows to
     min_on_route: 30m         # no return until the loop has been on its current route this long
     max_probes_per_day: 12    # switch-back probes over any 24 hours, across routes
