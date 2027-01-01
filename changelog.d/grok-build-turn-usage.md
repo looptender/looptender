@@ -1,0 +1,1 @@
+- `looptender status` shows the tokens each turn used for a Grok Build loop on the ACP transport, and `loop.limits.max_tokens` counts them, so that limit now takes effect on such a loop. Seen with `grok` 1.0.116 offline with a stand-in model ([turn usage](docs/operations.md#turn-usage-reading)).
