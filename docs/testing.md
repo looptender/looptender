@@ -697,6 +697,8 @@ it. "Fixed" means damage was read as nothing recorded before this change.
 | `model-step.json`, `model-step-setting.json` (`TestADamagedModelStepRecordChangesNoModel`) | no step in force; step-down off | no model is changed either way; the check names the file; bytes kept until a person runs `model-step` again | already safe |
 | `model-limit.json` (`TestADamagedModelLimitRecordStartsAgain`) | no usage limit without a reset was counted | the check names the file and the count starts again, so one more re-prompt is sent before a step; the file is replaced | new record |
 | `model-switch.json` (`TestADamagedModelSwitchRecordChangesNoModel`) | no switch | no model is changed, timing stays, and the check and `status` name the file; bytes kept until a person moves it aside | new record |
+| `limit-answer.json`, `usage-after-error.json` (`TestDamagedUnknownErrorRecordsMoveNothingAndAreKept`) | no answer; no reading taken yet | the error stays unknown, nothing moves, and no usage is read; the check names the file; bytes kept | new records |
+| `unfamiliar-try.json` (`TestADamagedTryRecordCountsEveryReprompt`) | no re-prompt used yet | an unfamiliar error is re-prompted only if the episode had no re-prompt at all; the check names the file; bytes kept | new record |
 | `wait.json` (`TestADamagedWaitRecordKeepsTheHold`) | an ordinary hold for a person | the same: the wait does not end by itself and a person resumes it; bytes kept | already safe |
 | `admission.json` (`TestADamagedDeferralRecordDecidesNothing`) | no deferral shown | decides nothing: each check reads the load itself, then replaces or removes the file; the time the deferral began is lost | display only |
 | `turned-away.json` (`TestADamagedTurnedAwayRecordReadsAsNone`) | no check was turned away | read as missing, so `status` can blame the scheduler for a hung check; the next turned-away check replaces it | display only |
@@ -725,7 +727,7 @@ of the tests found none.
 | What a person or another loop left | `replies.json`, `pairs.json`, the away state (`state.json` in the away folder), `queue.jsonl` | `loop-messages.json`, `forwards-unrecorded.json`, `inbox.jsonl` |
 | Sends, turns and spend | `turn-episode.json`, `hung-stop.json`, `send-window.json`, `spend.json`, `idle-repeat.json`, `git-progress.json`, `git-unread.json`, the headless session ID | `model-step-note.json`, `usage-watch.json` and its setting, `agreement-sent.json`, `host-episode.json`, `limit-notice.json` |
 | Lanes | `bb-successor-lanes.json`, `lane-models.json`, `lane-moves.json`, `lane-notices.json`, `lane-idle.json`, `lane-progress.json`, `lane-slots.json`, `lane-titles.json`, `request-seen.json` | `spawn.json`, `bb-lanes.json` |
-| Kept mainly for display | `activity-rollup.json`, `probe-history.json`, `usage-ledger.json`, `wake-cache.json`, `error-evidence.json`, `unrecognized-shapes.json`, `route-account.json`, `model-switch-changes.json` | |
+| Kept mainly for display | `activity-rollup.json`, `probe-history.json`, `usage-ledger.json`, `wake-cache.json`, `error-evidence.json`, `unrecognized-shapes.json`, `unknown-errors.json`, `format-changes.json`, `route-account.json`, `model-switch-changes.json` | |
 | Schedule executor | the standard route list | |
 
 One of these is known to read damage as absence. A damaged

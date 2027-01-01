@@ -60,7 +60,7 @@ func (t *tick) modelStep(a adapter.Adapter, target string, obs decide.Observatio
 		return t.noResetStep(a, ms, obs, setting, rec, limit)
 	}
 	w := obs.LimitWindow
-	if obs.State != decide.Error || obs.ErrorClass != decide.ErrRateLimit || !obs.ResetsAt.After(t.now) || w.AllModels() {
+	if obs.State != decide.Error || obs.ErrorClass != decide.ErrRateLimit || !obs.ResetsAt.After(t.now) || w.AllModels() || t.answerForAllModels {
 		return false, nil
 	}
 	blocked := w.Model()

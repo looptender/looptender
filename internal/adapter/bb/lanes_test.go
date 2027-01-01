@@ -275,7 +275,7 @@ func TestDecodedFieldsAreAnAllowlist(t *testing.T) {
 		systemMessageSubject thread threadId turnSeq turnStartedMs type willRetry windows childOutcomeSeq blocked key lanes answeringRequest
 		evidence at class retryKnown activeBackgroundAgentCount turnStartSeq outputTurnSeq openTools toolsUncertain fallbackSeq turnRequests turnStarts completedNotices openOutcomeSeq
 		title titleFallback label providerKey reachedReason window execution model providerId reasoningLevel turnEndedAt turnCompletedAt environment hostId lastMark requestId turnRequestKey limitModel limitSeq sharedLimit
-		activity activeBackgroundCommandCount activeWorkflowCount hasPendingInteraction
+		activity activeBackgroundCommandCount activeWorkflowCount hasPendingInteraction unfamiliar
 		lastTurn nextRequest blockedWindows request start effort failedTurn turnRequestId limitAt workedAt`)
 	want := map[string]bool{}
 	for _, tag := range allowed {

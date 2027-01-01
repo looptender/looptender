@@ -21,6 +21,10 @@ func TestProviderLaneUsesCurrentCoordinatorOrderWithoutStarting(t *testing.T) {
 	checkProviderStep(t, "blocked")
 }
 
+func TestProviderLaneNeedsItsOwnLimitAfterALimitAnswer(t *testing.T) {
+	checkProviderStep(t, "answered")
+}
+
 func TestProviderLaneStartsOnceFromTheCurrentList(t *testing.T) {
 	for _, why := range []string{"ready", "changed", "login", "paused", "lane stop", "other lane"} {
 		t.Run(why, func(t *testing.T) { checkProviderStep(t, why) })
@@ -98,6 +102,24 @@ func checkProviderStep(t *testing.T, why string) {
 		}
 	}
 	check("second")
+	if why == "answered" {
+		unknown := decide.Observation{State: decide.Error, ErrorClass: decide.ErrUnknown, Unfamiliar: decide.UnfamiliarError{Code: "example_error"}}
+		answer := state.LimitAnswer{Question: "example", Target: state.Primary, Model: x.loop.Agent.Model(), Account: accountKey(x.loop.Agent), Turn: errorTurnKey(unknown.ErrorTurn), Error: errorSaid(unknown), At: now}
+		if err := state.SaveLimitAnswer(dir, answer); err != nil {
+			t.Fatal(err)
+		}
+		obs = x.answeredLimit(state.Primary, unknown)
+		if !x.limitAnswered || obs.ErrorClass != decide.ErrRateLimit {
+			t.Fatal("answer was not applied")
+		}
+		check("second")
+		result := `{"type":"result","subtype":"error_during_execution","is_error":true,"api_error":"example_error","session_id":"00000000-0000-4000-8000-000000000001"}`
+		if err := os.WriteFile(filepath.Join(nativelane.TurnDir(dir, lane.ID), "stdout"), []byte(result), 0600); err != nil {
+			t.Fatal(err)
+		}
+		check("")
+		return
+	}
 	x.fb.Candidates[0].Lanes = config.LanesStay
 	check("")
 	x.fb.Candidates[0].Disabled = true

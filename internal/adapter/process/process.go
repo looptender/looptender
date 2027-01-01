@@ -66,7 +66,7 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 			if config.ValidErrorClass(st.ErrorClass) {
 				obs.ErrorClass = decide.ErrorClass(st.ErrorClass)
 			} else {
-				obs.ErrorClass = adapter.ClassifyCode(st.ErrorClass)
+				obs.ErrorClass, obs.Unfamiliar = adapter.ClassifyCode(st.ErrorClass), adapter.Unfamiliar(nil, "", st.ErrorClass)
 			}
 		}
 	}

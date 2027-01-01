@@ -1203,7 +1203,7 @@ func limitsTriggers(x limitPlanFacts) limitPlanTriggers {
 	}
 	return limitPlanTriggers{Moves: out.Moves, Stays: append(out.Stays,
 		limitPlanLine{"refusal", "A refusal, a policy block or an account restriction: that is not a limit, and it never moves anything."},
-		limitPlanLine{"unknown_error", "An error Looptender cannot classify: it never moves anything."})}
+		limitPlanLine{"unknown_error", "An error Looptender cannot classify: it never moves anything by itself. When trying again does not help, the loop asks a person, who may say that this one error was a limit."})}
 }
 
 func limitsReturn(x limitPlanFacts) *limitPlanReturn {

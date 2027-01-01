@@ -45,6 +45,7 @@ var studioNoticeKindLabels = map[string]string{
 	noticeBound:      "Loop bounds",
 	noticeHost:       "Host load and session",
 	noticeModelStep:  "Model step-down",
+	noticeAppFormat:  "App format changes",
 }
 
 var studioReportPresetLabels = map[string]string{

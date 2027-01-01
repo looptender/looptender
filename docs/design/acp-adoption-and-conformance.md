@@ -114,7 +114,7 @@ Delivery follows a strict three-phase sequence: **Supervisor-Grade Conformance â
 3. **ACP v1 + v2 capability and version negotiation:**
    - Start with `protocolVersion: 1` (already implemented in `antigravity_acp_protocol.go`) and follow [DR8](../roadmap.md#upstream-drift): check advertised `agentCapabilities` (`quota`, `sessionCapabilities.resume`, `auth/status`, and v2 `session/resume` + `replayFrom` / `idempotency-keys` when available) rather than hardcoding version heuristics.
 4. **Fail-closed defaults:**
-   - Unclassified **`-32603`** errors and omitted optional error/quota metadata map to `decide.ErrorUnknown` and **never trigger failover** ([DR7](../roadmap.md#upstream-drift)).
+   - Unclassified **`-32603`** errors and omitted optional error/quota metadata map to `decide.ErrorUnknown` and **never trigger failover by themselves** ([DR7](../roadmap.md#upstream-drift)).
    - A discarded session returning **`-32002`** on `session/resume` **fails closed and holds for a person** â€” never silently minting a fresh conversation via `session/new`.
    - Refusals (`stopReason: "refusal"` or future typed policy-refusal / account-restriction error codes from PR `#2755`) always obey P8: stay on the current route and hold/escalate to a person, never route around.
 
@@ -162,7 +162,7 @@ Contribute or publish the Apache-2.0 supervisor-grade unattended conformance pro
 
 1. **Zero transcript reading:** Neither the conformance suite nor Looptender's ACP supervisor client reads prompt text, assistant prose, or tool outputs to classify errors, detect waiting states, or trigger routing. Every supervision decision comes from structured JSON-RPC error codes, fields, exit codes, and declared capabilities.
 2. **Never extending reach:** Looptender never installs, updates, or executes unapproved binaries from `agentclientprotocol/registry` without explicit owner action; never creates accounts, signs in automatically, or copies/refreshes provider credentials; and never widens an agent's sandbox or permission mode beyond what the person configured.
-3. **Fail-closed on `-32002` and `-32603`:** A discarded session (`-32002` on `session/resume`) holds for a person and never silently falls back to `session/new`. Unclassified `-32603` errors remain `unknown` and never trigger failover.
+3. **Fail-closed on `-32002` and `-32603`:** A discarded session (`-32002` on `session/resume`) holds for a person and never silently falls back to `session/new`. Unclassified `-32603` errors remain `unknown` and never trigger failover by themselves; only a person may say that one such error was a limit, once.
 4. **P8 refusals and restrictions are never routed around:** A `stopReason: "refusal"` or typed policy-refusal / account-restriction error holds or continues strictly on the current route for a person to review. Treating refusals as non-routable is an **auditable compliance feature** for both providers and enterprise operators, not an obstacle to work around.
 5. **No multi-account ToS evasion framing:** Routes represent accounts the person already holds and is entitled to use. Neither the conformance profile nor the ACP Registry client promotes account rotation, identity disguise, or provider-limit evasion.
 6. **Explicit non-goals:**

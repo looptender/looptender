@@ -308,6 +308,9 @@ func (t *tick) newThreadBlock(c config.Candidate, reason string) string {
 	if t.st.NewThreadIntent != nil {
 		return "new_thread_pending"
 	}
+	if t.limitAnswered && reason != personMoveReason {
+		return limitAnswerNoConversation
+	}
 	since, any := t.now.Sub(t.st.LastNewThreadAt), !t.st.LastNewThreadAt.IsZero()
 	if reason == personMoveReason {
 		persons, err := control.LoadPersonThreads(t.loop.StateDir)

@@ -203,7 +203,7 @@ func networkSeenBackOf(ctx context.Context) time.Time {
 func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	return supervise.Options{Version: version, DryRun: dryRun, Reporter: reporter(e, cfg), Routine: suppliedRoutine(e.ctx),
 		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), NetworkSeenBack: networkSeenBackOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
-		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, ClaudeLaneUsage: claudeLaneReader{dir: usageWatchAccountsDir, supported: panelQuotaProviderSupported("claude-code"), read: accountClaudeQuotaRead}, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
+		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, ClaudeLaneUsage: claudeLaneReader{dir: usageWatchAccountsDir, supported: panelQuotaProviderSupported("claude-code"), read: accountClaudeQuotaRead}, RouteUsage: tickRouteUsage, AppVersion: tickAppVersion, UsageReadsOff: tickUsageReadsOff, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
 		ProviderRestrictionsDir: providerRestrictionsDir(), Notes: configLocationNotes(cfg)}
 }
 
@@ -722,6 +722,8 @@ type statusOut struct {
 	UsageLedger              *usageLedgerStatus         `json:"usageLedger,omitempty"`
 	ProbeHistory             *probeHistoryStatus        `json:"probeHistory,omitempty"`
 	UnrecognizedShapes       *unrecognizedShapesStatus  `json:"unrecognizedShapes,omitempty"`
+	UnknownErrors            *unknownErrorsStatus       `json:"unknownErrors,omitempty"`
+	AppFormat                *appFormatStatus           `json:"appFormat,omitempty"`
 	UsageMeasurement         usageMeasurement           `json:"usageMeasurement"`
 	Savings                  savingsStatus              `json:"savings"`
 	IdleSpacing              idleSpacingStatus          `json:"idleSpacing"`
@@ -733,6 +735,7 @@ type statusOut struct {
 	LaneNotices              *laneNoticesStatus         `json:"laneNotifications,omitempty"`
 	ModelPolicy              *modelPolicyStatus         `json:"modelPolicy,omitempty"`
 	Refusals                 refusalStatus              `json:"refusals"`
+	UnknownError             *unknownErrorStatus        `json:"unknownError,omitempty"`
 	Lanes                    lanesStatus                `json:"laneRecovery"`
 	ChildErrorReport         childReportStatus          `json:"childErrorReport"`
 	NewThreads               newThreadStatus            `json:"newThreads"`
@@ -1149,6 +1152,8 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		printUsageLedger(w, out.UsageLedger)
 		printProbeHistory(w, out.ProbeHistory)
 		printUnrecognizedShapes(w, out.UnrecognizedShapes)
+		printUnknownErrors(w, out.UnknownErrors)
+		printAppFormat(w, out.AppFormat)
 		printSavings(w, out.Savings)
 		printUsageMeasurement(w, out.UsageMeasurement)
 	}
@@ -1273,6 +1278,11 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if s := out.CoordinatorStart; s != nil && out.Archived == nil {
 		fmt.Fprintf(w, "start:     %s\n", s.Text)
+	}
+	if out.UnknownError != nil && ctl.AwaitingUser {
+		for _, line := range out.UnknownError.lines(shellQuote(cfg.Path())) {
+			fmt.Fprintf(w, "question:  %s\n", line)
+		}
 	}
 	if line := awaitHoldLine(ctl, out.Wait != nil, out.Archived != nil, cfg.Path(), awaitHeldFor(cfg.Loop.StateDir, ctl, now)); line != "" {
 		fmt.Fprintln(w, line)
@@ -1826,6 +1836,8 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	if shapes, ok := state.LoadUnrecognizedShapes(l.StateDir); ok {
 		out.UnrecognizedShapes = describeUnrecognizedShapes(shapes)
 	}
+	out.UnknownErrors = unknownErrorsOf(l.StateDir)
+	out.AppFormat = appFormatOf(l.StateDir, now)
 	if l.UsageCollection {
 		out.UsageMeasurement = automaticUsageMeasurement(cfg, now)
 	} else {
@@ -1842,6 +1854,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.Savings.markHistoryMissing()
 	}
 	out.Refusals = describeRefusals(st.Refusals, ctl.Question, now)
+	out.UnknownError = describeUnknownError(ctl.Question, now)
 	out.Lanes = describeLanes(st.Lanes, activeBB(cfg, st.Target()))
 	out.State.Lanes = nil
 	out.ChildErrorReport = describeChildReport(st.ChildErrorReport, l)
@@ -2118,6 +2131,9 @@ func resumeEpisode(stateDir string, episodeHold bool, at time.Time, maxBriefs in
 	before := st
 
 	if episodeHold {
+		if err := state.StartUnfamiliarTryOver(stateDir); err != nil {
+			return err
+		}
 		if err := state.SettleIntoEpisode(stateDir, &st); err != nil {
 			return err
 		}
@@ -2329,6 +2345,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 				}
 				return err
 			}
+			if err := unknownErrorResume(*f, answerByPerson); err != nil {
+				return fmt.Errorf("resume refused: %w; nothing changed", err)
+			}
 			holdErr := checkHoldClearer(cfg, os.Getenv("BB_THREAD_ID"))
 			if holdErr != nil {
 				hold, err := control.DecideSelfResume(control.SelfResumeRequest{Caller: caller, Control: *f, EarlierTransferHold: earlierTransferHold(cfg.Loop.StateDir, *f)})
@@ -2347,11 +2366,20 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 				control.ApplySelfResume(f, selfResumed, time.Now())
 				return nil
 			}
+			question, _ := e.ctx.Value(asLimitKey{}).(string)
+			if err := settleLimitAnswer(cfg.Loop.StateDir, *f, question, time.Now().UTC()); err != nil {
+				if question != "" {
+					return fmt.Errorf("resume --as-limit refused: %w; nothing changed, and the loop is still %s", err, f.Summary())
+				}
+				return fmt.Errorf("resume refused: an earlier answer to treat an error as a limit could not be removed: %w; the loop is still %s", err, f.Summary())
+			}
 			if err := resumeEpisode(cfg.Loop.StateDir, f.EpisodeHold, time.Now().UTC(), cfg.Loop.Errors.MaxReprompts, f.BriefHold...); err != nil {
+				_ = state.DropLimitAnswer(cfg.Loop.StateDir)
 				return fmt.Errorf("%w, so nothing was changed and the loop is still %s: %v", errEpisodeState, f.Summary(), err)
 			}
 			var err error
 			if renewal, err = renewProgressLimit(cfg, *f, replyByPerson, time.Now().UTC()); err != nil {
+				_ = state.DropLimitAnswer(cfg.Loop.StateDir)
 				return fmt.Errorf("resume refused: %w; the loop is still %s", err, f.Summary())
 			}
 			newEpisode, settledBriefs = f.EpisodeHold, f.BriefHold
@@ -2440,6 +2468,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	if cmd == "await-user" {
 		reportAwaitUser(e, cfg, f.Note, bbPushAwaitTransition)
 	}
+	if ends := endedByAnswer(before); cmd == "resume" && ends != "" && e.ctx.Value(asLimitKey{}) != nil {
+		fmt.Fprintf(e.stdout, "%s: this answer also ends %s\n", cfg.Loop.Name, ends)
+	}
 	fmt.Fprintf(e.stdout, "%s: %s\n", cfg.Loop.Name, f.Summary())
 	if cmd == "await-user" {
 		fmt.Fprintln(e.stdout, awaitStaysText)
@@ -2472,6 +2503,9 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 	}
 	if renewal != "" {
 		fmt.Fprintln(e.stdout, renewal)
+	}
+	if cmd == "resume" && e.ctx.Value(asLimitKey{}) != nil {
+		fmt.Fprintln(e.stdout, "the next check treats that error as a usage limit, once; it creates no new BB thread for it")
 	}
 	if cmd == "resume" && newEpisode {
 		fmt.Fprintln(e.stdout, "a new error episode starts: the re-prompt and nudge counts start over; loop-wide limits are unchanged")

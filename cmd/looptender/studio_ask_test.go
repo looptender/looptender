@@ -319,7 +319,7 @@ func TestStudioAskProposalEndToEndPrepareAndConfirm(t *testing.T) {
 	}
 
 	w.h.studio.mu.Lock()
-	w.h.studio.cache = map[bool]studioSnapshotCached{}
+	w.h.studio.cache = map[studioSnapshotKind]studioSnapshotCached{}
 	w.h.studio.mu.Unlock()
 
 	stub.text = fmt.Sprintf(`{"parts":[{"t":"Ready to resume."}],"cites":[],"prepare":{"kind":"loop","action":"resume","key":%q}}`, loopKey)

@@ -44,6 +44,7 @@ type holdOptions struct {
 	Lanes, Now   bool
 	DropQueued   bool
 	CallerThread string
+	AsLimit      string
 }
 
 func clientHoldCommand(e env, args []string) int {
