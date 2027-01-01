@@ -85,7 +85,7 @@ func TestContextHereFindsTheLoopThatObservesTheChat(t *testing.T) {
 					t.Errorf("text lacks %q:\n%s", want, text)
 				}
 			}
-			if strings.Contains(text, "lanes spawn") || strings.Contains(text, chatWaitLine) {
+			if strings.Contains(text, "lanes spawn") || strings.Contains(text, wakeListenWords) {
 				t.Errorf("lanes or wakes are offered though both are off:\n%s", text)
 			}
 			if after := snapshotTree(t, o.dir); after != before {
@@ -202,7 +202,7 @@ func TestChatTextIsTrueForTheLoop(t *testing.T) {
 			if !strings.HasPrefix(text, "The Looptender loop for this chat is ") || !strings.Contains(text, filepath.Base(path)) {
 				t.Errorf("the text does not name the configuration: %s", text)
 			}
-			for what, shown := range map[string]bool{" lanes spawn -c ": c.wantLanes, " lanes wait -c ": c.wantLanes, "--route is lane-docs": c.wantLanes, chatWaitLine: c.wait} {
+			for what, shown := range map[string]bool{" lanes spawn -c ": c.wantLanes, " lanes wait -c ": c.wantLanes, "--route is lane-docs": c.wantLanes, wakeListenWords: c.wait} {
 				if strings.Contains(text, what) != shown {
 					t.Errorf("%q shown: %v, want %v:\n%s", what, !shown, shown, text)
 				}
@@ -238,7 +238,7 @@ func TestInitEndsWithTheTextForTheChat(t *testing.T) {
 				t.Fatalf("exit %d: %s\n%s", code, errOut, out)
 			}
 			before, text, ok := strings.Cut(out, "\n  The Looptender loop for this chat is ")
-			if !ok || !strings.Contains(text, filepath.Base(dir)) || strings.Contains(strings.ToLower(text), " lane") || strings.Contains(text, chatWaitLine) != c.wait {
+			if !ok || !strings.Contains(text, filepath.Base(dir)) || strings.Contains(strings.ToLower(text), " lane") || strings.Contains(text, wakeListenWords) != c.wait {
 				t.Errorf("the last text is not true for this loop:\n%s", out)
 			}
 			if got := strings.Contains(before, "Turning them on is your step") && strings.Contains(before, " lanes enable -c "); got != c.enable {

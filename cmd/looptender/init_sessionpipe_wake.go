@@ -20,6 +20,7 @@ const (
 	wakeTextLimit    = 20000
 	wakeAskOn        = "sessionpipe ask on"
 	wakeAllowFolder  = "sessionpipe control folders add <folder>"
+	wakeListenWords  = "Run `sessionpipe wait` in the background and keep it running."
 )
 
 var wakeReviewedFlags = []string{"agent", "session", "events-file", "name", "directory", "interval", "dry-run", wakeWhenIdleFlag, "task", "task-file", "max-sends"}
@@ -99,9 +100,9 @@ func wakeReview(loop config.Loop, wake, source string) (string, error) {
 	b.WriteString("This loop will SEND to a session. Read before you answer.\n\n")
 	row("Session:", session,
 		"An observed session is usually one you have open and type into.",
-		"Do not expect the wake in that open chat. Sessionpipe answers it from a",
-		"copy it makes of the session, or refuses it, unless the chat is running",
-		"sessionpipe wait. What the copy does is not shown in the chat.")
+		"The wake can reach that open chat only while it runs sessionpipe wait.",
+		"Otherwise a copy of the session answers, or sessionpipe refuses, and",
+		"the chat shows nothing.")
 	row("The message:", fmt.Sprintf("%s, %s, from %s (limit %s bytes)", counted(int64(strings.Count(wake, "\n")+1), "line"), counted(int64(len(wake)), "byte"), visibleText(source), grouped(wakeTextLimit)), "---")
 	for _, line := range strings.Split(visibleText(wake), "\n") {
 		row("", "| "+line)
@@ -124,7 +125,9 @@ func wakeReview(loop config.Loop, wake, source string) (string, error) {
 	row("You set up:", wakeAskOn, wakeAllowFolder,
 		"with the folder the session works in.",
 		"looptender runs neither. Until both are done every wake is",
-		"refused and nothing reaches the session.")
+		"refused and nothing reaches the session.",
+		"If the session is a chat open in a window, also type this in it:",
+		wakeListenWords)
 	row("Stop it:", "looptender pause or stop, at any time; or remove the send and",
 		"prompt_file lines. A wake already sent is not taken back.")
 	row("Older builds:", "a looptender from before v0.3.0 refuses this configuration and",

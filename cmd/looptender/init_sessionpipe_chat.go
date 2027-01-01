@@ -103,5 +103,5 @@ func printChatShellSteps(w io.Writer, sh initShell, cfg *config.Config, cfgPath,
 	printInitStep(w, "For the chat's agent, at any time. These read and change nothing; doctor says what is still missing:", sh.command(cfgPath, "doctor"), sh.command(cfgPath, "status"))
 	fmt.Fprintln(w, "This setup never wakes the chat. Turning wakes on is yours to do in a terminal of your own; docs/sessionpipe.md says how.")
 	fmt.Fprintln(w)
-	printChatText(w, "For the chat's agent to remember. Paste it again if the agent forgets:", cfg, sh, cfgPath)
+	printChatText(w, "For the chat's agent to remember. Paste it again if the agent forgets.", cfg, sh, cfgPath)
 }

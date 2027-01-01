@@ -9,9 +9,7 @@ import (
 	"github.com/looptender/looptender/internal/nativelane"
 )
 
-const chatPasteHeading = "Paste this into the chat once, so that its agent knows its loop:"
-
-const chatWaitLine = "Run `sessionpipe wait` in the background and keep it running."
+const chatPasteHeading = "Paste this into the chat once, so that its agent knows its loop."
 
 func chatText(cfg *config.Config, sh initShell, cfgPath string) string {
 	harness, _, ok := observedSessionRef(cfg)
@@ -23,7 +21,7 @@ func chatText(cfg *config.Config, sh initShell, cfgPath string) string {
 		lines = append(lines, "To work in parallel, start Looptender lanes with `"+sh.command(cfgPath, "lanes", "spawn")+"` (`"+sh.program()+" lanes spawn --help` lists the options; its --route is "+strings.Join(routes, " or ")+"), then run `"+sh.command(cfgPath, "lanes", "wait")+"` in the background to get their results.")
 	}
 	if harness == claudeCodeHarness && cfg.Loop.Agent.WakesObserved() {
-		lines = append(lines, chatWaitLine)
+		lines = append(lines, wakeListenWords)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -47,6 +45,9 @@ func observedLaneRoutesReady(cfg *config.Config) []string {
 
 func printChatText(w io.Writer, heading string, cfg *config.Config, sh initShell, cfgPath string) {
 	if text := chatText(cfg, sh, cfgPath); text != "" {
+		if strings.Contains(text, wakeListenWords) {
+			heading += " Until sessionpipe wait runs in the chat, a copy of the session answers a wake and the chat shows nothing."
+		}
 		fmt.Fprintf(w, "%s\n\n  %s\n\n", heading, strings.ReplaceAll(text, "\n", "\n  "))
 	}
 }

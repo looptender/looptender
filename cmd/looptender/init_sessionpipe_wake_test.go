@@ -140,7 +140,7 @@ func TestWakeReviewIsMadeFromTheConfiguration(t *testing.T) {
 				t.Errorf("%s: the review lacks %q:\n%s", c.name, want, got)
 			}
 		}
-		if !strings.Contains(got, "Do not expect the wake in that open chat.") || strings.Contains(got, "arrives there") {
+		if !strings.Contains(got, "only while it runs sessionpipe wait.") || !strings.Contains(got, "              Run `sessionpipe wait` in the background and keep it running.\n") || strings.Contains(got, "arrives there") {
 			t.Errorf("%s: the review promises the wake in the open chat:\n%s", c.name, got)
 		}
 	}
@@ -250,7 +250,7 @@ func TestWakeSetupWritesOnlyAfterATypedYes(t *testing.T) {
 			t.Errorf("the review does not show the line %q", line)
 		}
 	}
-	for _, want := range []string{"Four steps", "  sessionpipe ask on\n  sessionpipe control folders add <folder>\n", "Observed, woken only when idle"} {
+	for _, want := range []string{"Four steps", "  Run `sessionpipe wait` in the background and keep it running.\n", "  sessionpipe ask on\n  sessionpipe control folders add <folder>\n", "Observed, woken only when idle"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the next steps lack %q:\n%s", want, out)
 		}
