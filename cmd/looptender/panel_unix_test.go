@@ -64,7 +64,7 @@ func TestPanelSuspendedServerIsRunningButNotAnswering(t *testing.T) {
 		t.Fatalf("%d server processes: a second one was started beside the suspended one", n)
 	}
 	resume()
-	if code, out, errs := w.open("--no-open"); code != exitOK || !strings.HasPrefix(out, "Open this address") {
+	if code, out, errs := w.open("--no-open"); code != exitOK || !strings.HasPrefix(out, "Studio is ready. Open this link") {
 		t.Fatalf("open after it resumed: %d %s %s", code, out, errs)
 	}
 	if again := w.record(); again != rec {
@@ -131,7 +131,7 @@ func TestPanelServerWhoseLockFileIsDeletedExitsAndLeavesTheNewOneWorking(t *test
 		t.Fatal(err)
 	}
 	code, out, errs := w.open("--no-open")
-	if code != exitOK || !strings.Contains(out, "Open this address") {
+	if code != exitOK || !strings.Contains(out, "Open this link") {
 		t.Fatalf("open after the lock file was deleted: %d %s %s", code, out, errs)
 	}
 	second := w.record()
