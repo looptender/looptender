@@ -1,0 +1,1 @@
+- `looptender context` lists an Antigravity route's permission mode, sandbox setting and added folders, instead of saying looptender set none.
