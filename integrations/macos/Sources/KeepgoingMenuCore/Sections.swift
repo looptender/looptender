@@ -109,7 +109,7 @@ extension MenuBuilder {
 
     static func observedRole(_ loop: PanelLoop) -> String {
         guard loop.observed == true else { return "" }
-        return loop.observedWakes == true ? "Observed, woken only when idle" : "Observed, never woken"
+        return loop.observedWakes == true ? "Observed, wakes enabled" : "Observed, never woken"
     }
 
     static func loopFacts(_ loop: PanelLoop, installed: String?, now: Date) -> [MenuRow] {
