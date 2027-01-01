@@ -20,8 +20,9 @@ Looptender does "today", it means before these stages were built.
 | 6. A nudge during a turn | Waits for a wake delivered to a real session | [Decision 8](#decided-2026-12-30) |
 | 7. Fallback from an observed session to a headless route | Not started. Stage 5 no longer blocks it; its own design page comes first | [Decision 9](#decided-2026-12-30) |
 
-Turning on wakes from `init`, with a review, is a separate draft that waits
-for the owner ([#1622](https://github.com/looptender/looptender/pull/1622)).
+Turning on wakes from `init`, with a review, was accepted on 2027-01-01
+([#1622](https://github.com/looptender/looptender/pull/1622)) and is built
+([how it works](../sessionpipe.md#turning-wakes-on-at-setup)).
 Since this page was accepted, the real program has delivered a wake to a
 [stand-in agent](../testing.md#a-wake-delivered-to-a-stand-in-agent). No wake
 has been delivered to a real agent.

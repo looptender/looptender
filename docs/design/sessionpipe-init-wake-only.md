@@ -1,9 +1,45 @@
 # Setup that turns on wakes for an observed Sessionpipe session (design)
 
-Status: **proposed on 30 December 2026. Nothing is built.** This page asks
-whether `looptender init --agent sessionpipe` may write
-`sessionpipe.send: wake_only`, behind an explicit flag, and what a person sees
-before it does. The source references are for `main` at `88073d88e`.
+Status: **accepted on 1 January 2027, all seven recommendations, and built.**
+`looptender init --agent sessionpipe --wake-when-idle` shows a review and
+writes `sessionpipe.send: wake_only` after a typed `yes`.
+[How to use it](../sessionpipe.md#turning-wakes-on-at-setup). No setup made
+this way has delivered a wake to a real session. The rest of this page is the
+proposal as accepted, with source references for `main` at `88073d88e`;
+[what was built differently](#built-differently-from-the-proposal) comes first.
+
+## Built differently from the proposal
+
+The flag, the refusals, the limits and the steps are as proposed. The
+review's fixed sentences changed where the proposal said more than Looptender
+can know, or left something out:
+
+- **Where a wake lands.** The proposal said a wake arrives in the open session
+  as a new message. By Sessionpipe's source it does not, unless the chat is
+  running `sessionpipe wait`: Sessionpipe answers from a copy of the session,
+  or refuses. The review says not to expect the wake in the open chat. The
+  [parity design](sessionpipe-parity.md) asks for this.
+- **After a refusal.** The proposal said nothing is sent after a refusal, a
+  policy block or a restriction. The tier-0 file carries no error class. The
+  review says that nothing is sent after a turn that ended in error, whatever
+  the error, and that a refusal that ended as an ordinary turn cannot be seen.
+- **Lines Looptender adds.** A wake may carry short fixed lines, such as the
+  away state. The review says so. They count toward the size limit when the
+  wake is sent, so a text just under the limit can be refused then.
+- **Turning it off.** Removing only the `send` line leaves a configuration
+  that is refused, because a loop that sends nothing may have no prompt. The
+  review names both lines.
+- **Hidden characters** in the text are shown as escapes, and each of its
+  lines starts with `| `, so a text cannot hide or imitate part of the review.
+- **Flags the review does not show** are refused with `--wake-when-idle`, such
+  as `--deadline`, `--no-idle-spacing` and the WORK memory flags.
+- **The text is copied** to `wake.md` in the new setup directory. Later edits
+  to the original file change nothing.
+
+The open question about spacing is answered: on an observed loop with no
+repository, `idle_spacing` of 10 and 50 minutes sends at minutes 0, 10, 30,
+70, 120 and 170, and a send limit of 3 holds the loop after the third
+(`TestIdleSpacingSpacesAnObservedSessionsWakesWithNoRepository`).
 
 It changes no rule in [AGENTS.md](../../AGENTS.md) and no part of the
 documented [wake](../sessionpipe.md#waking-an-observed-session-opt-in): the
@@ -14,7 +50,7 @@ message a session through Sessionpipe.
 
 ## Questions for the owner
 
-Each has a recommendation. "Otherwise" says what the other answer costs.
+All were answered as recommended. Each has a recommendation. "Otherwise" says what the other answer costs.
 
 | # | Question | Recommendation | Otherwise |
 | --- | --- | --- | --- |
@@ -26,7 +62,7 @@ Each has a recommendation. "Otherwise" says what the other answer costs.
 | 6 | Does setup run anything in sessionpipe? | **No.** It prints `sessionpipe ask on` and `sessionpipe control folders add <folder>` for the person to run, as it prints the sink line today, and `doctor` reports what is missing. | Running `ask on` installs sessionpipe's user service and allows a folder. That is the person's decision in sessionpipe, and AGENTS.md has Looptender install nothing but its own services |
 | 7 | Does this need a sentence in AGENTS.md? | **No.** It adds no send, no conversation and no reach: the wake exists, and this is a reviewed way to opt one loop in. | If the owner reads it as widening what Looptender may do, the sentence comes first and this waits for it |
 
-## What happens today
+## What happened before this was built
 
 - `init --agent sessionpipe` writes an observed loop: `adapter: sessionpipe`,
   the session and the events file. It refuses `--task`, `--task-file`,
@@ -132,7 +168,9 @@ nothing.
 - Studio. A Studio form for this would be its own design, since a Studio
   session started from a BB thread must not be able to confirm it.
 
-## Order of work, if accepted
+## Order of work
+
+All four steps are done.
 
 1. The flag, its refusals and the review, with `--dry-run` only: nothing can be
    written yet. Tests: each refusal; the review names the session, the byte
@@ -154,10 +192,6 @@ nothing.
   stop could be added to the review later.
 - A way to turn wakes on for an existing observed loop. `init` creates loops;
   changing one is the route editor's or a hand edit.
-- Whether `progress.idle_spacing` behaves as the review says on a loop with
-  no repository to fingerprint. The configuration reference lists sessionpipe
-  among the adapters it applies to; step 1 must show it with a table test
-  before the review may state the spacing.
 - Whether the review should show sessionpipe's present state (asking on, the
   service running). That would have setup run `sessionpipe ask status`, which
   it does not do today; `doctor` does.

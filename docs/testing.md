@@ -2211,7 +2211,7 @@ Capability/documentation review covers README, configuration, adapter reference,
 
 ## Sessionpipe: the real program in a scratch home
 
-Thirteen tests run the observed path against a real sessionpipe program instead of
+Fourteen tests run the observed path against a real sessionpipe program instead of
 fixture files and a stand-in command. They are skipped unless
 `LOOPTENDER_SESSIONPIPE_PROGRAM` names a sessionpipe program:
 
@@ -2244,6 +2244,7 @@ never read or written. Node must be on `PATH`.
 | [`TestRealProgramHoldsASecondWakeWhileTheFirstIsAnswered`](../internal/adapter/sessionpipe/real_program_test.go) | Delivers a wake to the stand-in agent, which is kept answering | While the first wake is answered its record says delivering and a second wake is not started, so the stand-in gets one turn; once it answers, the record says answered and nothing is pending ([below](#a-second-wake-while-the-first-is-answered)) |
 | [`TestACheckWakesAnIdleSessionThroughTheRealSessionpipeProgram`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers the wake one `tick` of a waking loop sends, to the stand-in agent | The whole path from a check to the agent ([below](#a-check-that-wakes-a-session-end-to-end)) |
 | [`TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers that wake to a stand-in agent that fires the session's own hooks, and writes their events | Working during the turn, then gone and held ([below](#a-woken-turn-that-fires-the-sessions-own-hooks)) |
+| [`TestAWakeSetupIsRefusedByTheRealSessionpipeProgramUntilBothStepsAreDone`](../cmd/looptender/init_sessionpipe_wake_program_test.go) | Refuses the wakes of a loop made with `init --wake-when-idle` | `ask_off`, then `folder`, and nothing delivered ([below](#a-wake-setup-the-real-program-refuses)) |
 | [`TestRealProgramAskedSessionCountsAsChildWork`](../internal/adapter/sessionpipe/real_program_test.go) | Writes `delegated_by` on every tier-0 event of a second session whose hooks run with `SESSIONPIPE_ASKED_BY` naming the observed one: a start, a prompt, a permission notification, a stop, a second prompt and a session end | With [`children: observed`](sessionpipe.md#observed-children) the reader counts 0, 1, 1, 0, 1, then 0 working children while the observed session stays idle; a reader without the key counts none from the same file; the record keeps neither session id as written |
 | [`TestRealProgramSessionThatEndsAndStartsAgain`](../cmd/looptender/doctor_sessionpipe_session_program_test.go) | Writes a start, an end, a start with source `resume` under the same id, then a prompt | The loop holds at the end and reads on after a person's `resume`; doctor says what the session reads at each step ([below](#a-session-that-ends-and-starts-again)) |
 | [`TestDoctorReadsTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `--version`, `status --json`, `ask status` and `pool --json` | Doctor's version, hooks, sink, pool and send steps read them; the events file step changes once the first event is written; the program's version is the newest one the [tested-versions record](../internal/adapter/capability/tested_versions.go) names |
@@ -2251,7 +2252,7 @@ never read or written. Node must be on `PATH`.
 | [`TestDoctorReadsTheRealTierOneSink`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `status --json` with both sinks, then appends to the limits file | Doctor's sink step still reads the tier-0 sink, its limits sink step reads the tier-1 one, and off Windows the limits file is private before and after the program writes to it |
 | [`TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `ask status` and `pool --json` in each state it can be put in without an account | Doctor's send and pool steps name each state ([table below](#doctor-against-each-state-the-real-program-can-be-put-in)) |
 
-A fourteenth test needs no program:
+A fifteenth test needs no program:
 [`TestSessionpipeProgramPinIsTheNewestInspectedVersion`](../internal/adapter/capability/tested_versions_test.go)
 requires the [lockfile](../internal/testsessionpipe/program/package-lock.json)
 to pin exactly the newest inspected version on record, with an integrity hash
@@ -2259,18 +2260,39 @@ and no other package.
 
 The [Sessionpipe program workflow](../.github/workflows/sessionpipe-program.yml)
 installs that pinned version from the lockfile with `npm ci --ignore-scripts`
-and runs the fourteen tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
+and runs the fifteen tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
 request or a push to `main` that changes the adapter, doctor's Sessionpipe
-checks, the tested-versions record, the helper or the workflow, and by hand. It
-is not a required check. A job fails unless all fourteen tests pass by name, so a
+checks, the Sessionpipe setup, the tested-versions record, the helper or the workflow, and by hand. It
+is not a required check. A job fails unless all fifteen tests pass by name, so a
 skipped test cannot pass it. Each run also carries four controls that must fail:
 
 | Control | Why it must fail |
 | --- | --- |
 | No program named, with `LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED` set | A run that lost its program would otherwise skip every test |
-| A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service, and the three delivered-wake tests would be skipped |
+| A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service, and the three delivered-wake tests and the refused wake setup would be skipped |
 | The real program's sink added at tier 1 (`LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER=1`, a switch only the helper reads) | The reader must refuse a file above tier 0 from the real program, and doctor must report the sink's tier. This still holds with limits on: tier 1 is read only from the separate limits file |
 | The real program's limits sink added at tier 2 (`LOOPTENDER_SESSIONPIPE_PROGRAM_LIMITS_TIER=2`) | The limits reader must refuse a file above tier 1 from the real program, so no class is read, and doctor must report that sink's tier |
+
+### A wake setup the real program refuses
+
+[`TestAWakeSetupIsRefusedByTheRealSessionpipeProgramUntilBothStepsAreDone`](../cmd/looptender/init_sessionpipe_wake_program_test.go)
+makes a loop with `init --agent sessionpipe --wake-when-idle`, answers `yes`,
+and runs `enable`, `tick` and `status` on it. It never delivers a wake: no
+folder is allowed at any point, and the session belongs to the
+[stand-in agent](#a-wake-delivered-to-a-stand-in-agent), which must receive
+nothing.
+
+| Step | What is checked |
+| --- | --- |
+| Asking off, the service running | The check's wake is refused as `ask_off`; the next check and `status` say so |
+| Asking on, no folder allowed, then a turn of the session | The next wake is refused as `folder`; the next check and `status` say so |
+| The end | The stand-in agent received no turn, and the session's events are only those of the test's own hooks |
+
+The service does not start while asking is off and nothing else needs it, so
+the test starts it with asking on and then changes `ask` in the scratch home's
+own `control.json`. It does not run `sessionpipe ask off`, which can also remove
+the person's background service. On a computer where asking was never turned
+on, the refusal is `no_daemon`.
 
 ### A session that ends and starts again
 

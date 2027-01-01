@@ -80,6 +80,7 @@ type initOptions struct {
 	goalGiven, limitsGiven                               bool
 	prompter                                             initPrompter
 	noIdleSpacing                                        bool
+	wakeWhenIdle                                         bool
 	networkURL                                           string
 	noNetworkCheck                                       bool
 	laneProgress                                         bool
@@ -152,7 +153,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.DurationVar(&o.noProgressTimeout, "no-progress-timeout", 0, "hold after this time without verified Git changes; zero disables")
 	fs.Int64Var(&o.maxSends, "max-sends", 0, "total automatic send attempts while this limit is enabled; zero disables")
 	fs.StringVar(&o.deadline, "deadline", "", "RFC3339 cutoff for future supervision; does not cancel running turns")
-	fs.StringVar(&o.agent, "agent", "", "bb, claude, codex, cursor, antigravity, acp, or sessionpipe (an observed session, never woken); detects installed CLIs")
+	fs.StringVar(&o.agent, "agent", "", "bb, claude, codex, cursor, antigravity, acp, or sessionpipe (an observed session, never woken unless --wake-when-idle); detects installed CLIs")
 	fs.StringVar(&o.acpCommand, "acp-command", "", "acp: explicit locally installed ACP agent executable name or path (never downloaded or auto-installed)")
 	fs.Func("acp-arg", "acp: argument passed to --acp-command; repeatable", func(s string) error {
 		o.acpArgs = append(o.acpArgs, s)
@@ -163,6 +164,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	var spSession, spEventsFile string
 	fs.StringVar(&spSession, "session", "", "sessionpipe: the session to observe, as <harness>:<id>")
 	fs.StringVar(&spEventsFile, "events-file", "", "sessionpipe: the tier-0 events file sessionpipe writes (default: inside the new setup directory)")
+	fs.BoolVar(&o.wakeWhenIdle, wakeWhenIdleFlag, false, "sessionpipe: also wake the session when it is idle, with the text of --task or --task-file and at most --max-sends times; shows what it will send and writes only after you type yes (a person's choice, refused from an agent session)")
 	fs.StringVar(&o.thread, "thread", "", "existing BB thread ID; required for bb")
 	fs.StringVar(&o.provider, "provider", "", "existing BB thread provider label; required for bb")
 	fs.StringVar(&o.account, "account-dir", "", "existing Claude Code or Codex account configuration directory")
@@ -237,12 +239,18 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	}
 	o.terminal = !o.nonInteractive && initInputIsTerminal(input)
 	o.short = o.terminal && !o.advanced && o.succeeds == ""
+	visited := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
+	if o.wakeWhenIdle {
+		if err := wakeWhenIdleProblem(o, asJSON, visited); err != nil {
+			e.errf("init: %v; nothing was written", err)
+			return exitUsage
+		}
+	}
 	if (asJSON || o.taskFile == "-") && !o.nonInteractive {
 		e.errf("init: --json and stdin task input require --non-interactive")
 		return exitUsage
 	}
-	visited := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
 	o.goalGiven = visited["with-goal"]
 	if provider := strings.TrimSpace(o.provider); initLooksLikeThread(provider) {
 		e.errf("init: --provider: %v; give the thread with --thread; no setup written", initThreadAsProvider(provider))
