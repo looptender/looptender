@@ -1500,7 +1500,7 @@ looptender session reset -c /private/example-loop/looptender.yaml
 looptender session reset --target example-fallback -c /private/example-loop/looptender.yaml
 ```
 
-`session reset` forgets the saved session of a headless target (Claude Code, Codex, an agent defined in configuration with `exact_resume`, or, unreleased, an [Antigravity or generic ACP target, or a Grok Build target through ACP](#resetting-an-antigravity-target)), so that its next turn starts a new conversation. Without `--target` it acts on the active target. It is the way out when a saved session cannot be used, and it can also be used to leave a conversation behind deliberately. The agent's context in the old conversation is not carried over; the conversation itself is not deleted or touched.
+`session reset` forgets the saved session of a headless target (Claude Code, Codex, an agent defined in configuration with `exact_resume`, or, unreleased, an [Antigravity or generic ACP target](#resetting-an-antigravity-target) or a [Grok Build target](cursor.md), through ACP or print mode), so that its next turn starts a new conversation. Without `--target` it acts on the active target. It is the way out when a saved session cannot be used, and it can also be used to leave a conversation behind deliberately. The agent's context in the old conversation is not carried over; the conversation itself is not deleted or touched.
 
 It sends nothing, starts nothing and clears no hold: if the loop is held, run `looptender resume` afterwards. The turn that reported the old session cannot bring it back. The next turn's session is saved and continued as usual. Older binaries do not honor the reset marker and can restore the old session from its completed turn; do not downgrade between reset and the first completed turn of the new conversation. Reset does not change the protocol 3 upgrade requirements for running wrappers.
 
@@ -1510,7 +1510,7 @@ It refuses, and changes nothing:
 - while a check is running (exit code 75; try again);
 - from a BB thread that does not own the loop, as for the other control commands;
 - from the loop's own supervised session (a process the loop's supervisor started, which carries its marker) and from the BB thread the loop is supervising, with exit code 2: a session reset is a person's step. Any other caller is allowed and recorded. This is a cooperative check, as for clearing a hold, not proof of a person;
-- for a BB thread or process target, whose conversation looptender does not own; for a Grok Build target, whose runner keeps its own session rule; and for a defined agent without `exact_resume`, whose every turn already starts a new conversation.
+- for a BB thread or process target, whose conversation looptender does not own; and for a defined agent without `exact_resume`, whose every turn already starts a new conversation.
 
 Reset owns the existing exclusive turn lock from its status sample through fence publication and session deletion, including before the first turn. Observe rechecks the sampled generation before saving a reported session. Send retains the same guard through session-derived arguments and setup, releasing it at the protocol 3 handoff before waiting for its wrapper. Contention refuses reset without waiting; a short competing observation may make the target appear busy. Provider limit queries happen outside these guards. Ordinary same-loop CLI commands also serialize under the tick lock; these runner guards do not authorize another loop or caller to reset the target.
 
