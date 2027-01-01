@@ -57,11 +57,15 @@ func Load(stateDir string) (*Registry, error) {
 	if r.Candidates == nil {
 		r.Candidates = map[string]*Entry{}
 	}
-	for _, e := range r.Candidates {
-		if e != nil && !e.Usage.Available() {
+	for id, e := range r.Candidates {
+		if e == nil {
+			delete(r.Candidates, id)
+			continue
+		}
+		if !e.Usage.Available() {
 			e.Usage = nil
 		}
-		if e != nil && e.UsageHistory != nil && len(e.UsageHistory.Windows) == 0 {
+		if e.UsageHistory != nil && len(e.UsageHistory.Windows) == 0 {
 			e.UsageHistory = nil
 		}
 	}

@@ -1,0 +1,1 @@
+- A `null` entry in a loop's `health.json` no longer crashes looptender. The entry is ignored.
