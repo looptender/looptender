@@ -11,6 +11,9 @@ import (
 )
 
 func awayLineCommand(e env, args []string) int {
+	if len(args) > 0 && args[0] == "--hook" {
+		return awayLineHook(e, args)
+	}
 	fs := flag.NewFlagSet("away line", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
 	cfgPath := fs.String("c", "", configFlagHelp("the loop's configuration file"))

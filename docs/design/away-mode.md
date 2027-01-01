@@ -2320,7 +2320,7 @@ Not verified: none of this is built. The secret patterns were written for the
 work log and were not checked against short free text; the Telegram limits
 above are the ones in [away mode](../away-mode.md#digests-while-away) today.
 
-## 13. The away state on every message (proposed)
+## 13. The away state on every message
 
 Owner direction, 2027-01-01: an agent must always know whether the person is
 away, also when the person writes to it. The line in [section 3](#3-how-the-delegation-reaches-agents)
@@ -2354,45 +2354,75 @@ person` prints the text above, on any harness with a shell and with no hook.
 when a person writes and after a summary or a resume. This is an instruction,
 not a guarantee: an agent can forget it.
 
-**Not built: a hook that prints it.** It needs the sentence in 13.4 first. It
-would be opt-in and printed for the person to add, like the
-[route-account hook](../accounts.md#record-it-at-each-turn), with two entries:
+**Built: an opt-in Claude Code hook prints it.** `looptender away hook print
+claude-code` prints two entries for the person to add to Claude Code's settings,
+as with the [route-account hook](../accounts.md#record-it-at-each-turn).
+Looptender never writes them.
 
-- `UserPromptSubmit`, for every turn. The existing route-account entry cannot
-  carry it: that one is asynchronous and discards its output.
+- `UserPromptSubmit`, for every turn.
 - `SessionStart`, for a conversation that starts, resumes or was summarized.
   Nobody is known to have written there, so it prints the line alone.
 
-It would find the loop from the session records, print nothing for a session no
-loop owns (a lane included), and never open the prompt field.
+Each entry says which event it is in its own command and gives the command no
+input, so the prompt field is never opened. The command finds the loop from the
+session records and reads the away state at that moment. It writes nothing,
+always exits 0 and stops itself after 4 seconds. When the state cannot be read,
+or reading stalls, it prints `[looptender:away state=unknown]` alone: the
+sentence in 13.4 allows one added sentence, and only for a person's message.
+
+It prints nothing for a session it cannot tie to one loop: a lane, a thread the
+loop has left, a superseded loop, a thread several loops claim, or session
+records it cannot read. It also prints nothing in a Claude Code session outside
+BB that Looptender did not start, because a folder alone does not show that a
+session is the loop's.
 
 **Who started the turn.** In BB, the newest `client/turn/requested` event has
 `initiator`. `user` alone does **not** mean a person. Looptender sends with the
 thread identity removed, so BB records its wakes as `user`, with a
 `senderUserId`; the first turn of a thread an agent spawned was also seen as
-`user`. The hook would therefore:
+`user`. The hook asks BB only while the state is on, and decides:
 
-- treat `agent` and `system` as such;
-- treat `user` as Looptender when Looptender's own record shows a send at that
-  time. That record must be written before the send, which is new work:
-  `sends.json` exists only with `max_sends` on;
-- treat a spawned first turn, or an event it cannot read, as unknown;
-- treat any other `user` turn as a person.
+| The newest request | Taken as |
+| --- | --- |
+| `agent` | Another agent |
+| `user`, sent with `tell`, and Looptender's own record has a send to the agent in the 2 minutes before it | Looptender |
+| `user`, sent with `tell`, and no such send | A person |
+| `system`, a spawned first turn, any other source, a request over a minute old, or anything that cannot be read | Unknown |
 
-Agent, Looptender and unknown get the line without the sentence, so a wrong
-guess loses the question and never the state. Outside BB, a session carrying
-the supervisor marker is Looptender's; any other typed prompt is a person's.
+Only a person's message gets the sentence. **No new record was needed:**
+Looptender already saves each send in `sends.json` before it makes it, with or
+without `max_sends`, and the last one in `state.json`. (An earlier version of
+this page said otherwise.)
+
+The 2 minutes cover the time between the start of a check, which is what the
+record holds, and its send. Two errors remain. A person who writes within 2
+minutes of a wake gets the line without the question. A check that takes longer
+than that before it sends can have its wake taken for a person's message, and
+the agent then asks a question nobody prompted. In both cases the state itself
+is right. A script that runs `bb thread tell` outside a thread also looks like a
+person.
+
+Looptender asks for the thread's log, and BB returns whole events. Only the type,
+time, `initiator` and `source` are decoded; the text is neither decoded nor kept.
 
 | Where | At a person's message | After a summary or resume | Guaranteed |
 | --- | --- | --- | --- |
 | Any harness, no hook | The agent runs `away line` | The same, or the next wake | No |
-| Claude Code, with the hook | `UserPromptSubmit` output joins the context | `SessionStart` | Only while the hook is installed, runs inside its time limit and can read the files. A message steered into a running turn is not checked |
-| Codex, Grok Build, Gemini CLI and others with hooks | Sessionpipe sees their prompt and start events; whether hook output reaches the model is not checked | Not checked | No |
+| Claude Code in a loop's BB thread, with the hook | The line, and the sentence when it is clear a person wrote | The line | Only while the hook is installed, hooks are not turned off, and `looptender` is found and finishes in time. A message that joins a running turn is not checked |
+| Claude Code that Looptender starts headless, with the hook | Looptender starts every turn; the line | The line | The same |
+| Claude Code opened by hand outside BB | The agent runs `away line` | The same | No |
+| Codex, Grok Build, Gemini CLI and others with hooks | No hook is built; the agent runs `away line` | The same | No |
 | The BB plugin | Cannot: `message.dispatch` may let a message go, hold or reject it, not add to it | `agents.configure` instructions apply only when a provider session is built, so they would go stale | No |
 | Antigravity and other harnesses with no hook | The agent runs `away line` | The same | No |
 
-So no harness is fully covered today. The plugin must not put the state in its
-instructions: that would be the stale copy this section removes.
+Even where the line is delivered, what the agent does with it is not guaranteed.
+The plugin must not put the state in its instructions: that would be the stale
+copy this section removes.
+
+`doctor` reports whether both entries are in the settings files it reads: the
+account folder's `settings.json` and the project's `.claude` settings. For a BB
+route it can say so only from that route's own thread. It does not ask Claude
+Code whether the hook runs.
 
 ### 13.3 A decision recorded without the away id
 
@@ -2407,13 +2437,14 @@ entry already written keeps no id; the summary still lists it.
 
 ### 13.4 The AGENTS.md sentence
 
-AGENTS.md is not edited here. Today its first sentence on this reads:
+Approved by the owner on 2027-01-01 and in AGENTS.md, word for word. The first
+sentence on this read:
 
 > A person's away state reaches a loop's agent only as one fixed wake line of
 > enum values, times, the away state's opaque id and a fixed record name, naming
 > the level and the advisory extras the person ticked.
 
-Proposed, with every later sentence unchanged:
+It now reads, with every later sentence unchanged:
 
 > A person's away state reaches a loop's agent only as one fixed line of enum
 > values, times, the away state's opaque id and a fixed record name, naming the
@@ -2427,13 +2458,24 @@ Proposed, with every later sentence unchanged:
 
 "Causes no wake or send" stays true: the line joins a turn that already exists.
 
-### 13.5 Not verified
+### 13.5 Verified and not verified
 
-- No hook was installed or run. That hook output reaches the model in a thread
-  BB drives rests on Claude Code's documentation.
-- That BB records the event before the hook runs was not tested. In one thread
-  it was recorded about four seconds before the turn started.
-- Whether agents follow the instruction to run `away line` was not tested.
+Claude Code 2.1.354 on macOS was run on 2027-01-01 against a fake endpoint, in
+the [sandboxed check](../testing.md#the-real-claude-code-against-a-fake-endpoint),
+with a stand-in for `looptender`. With the two printed entries in its settings,
+the text of both reached the model's request on a first turn and on a resumed
+one. After `/compact` the older lines were gone from the request and the text of
+the new `SessionStart` was there.
+
+Not verified:
+
+- The hook in a thread BB drives: that BB's Claude sessions load the settings
+  file, and that the hook sees `BB_THREAD_ID` there. If either is false, it
+  prints nothing.
+- That BB always records the request before the hook asks. In three turns of one
+  thread the request came first, by 7 ms to 4 s.
+- A message that joins a running turn, an automatic summary, and Windows.
+- Whether agents follow the line, the sentence or the instruction.
 
 ## Not verified
 
@@ -2552,5 +2594,10 @@ only at the device; a Telegram extend never shortens an absence.
 2027-01-01, proposed:
 
 - Section 13, the away state on every message. `away line` and the notice for a
-  decision without an away id are built; the hook waits for the owner's word on
-  the AGENTS.md sentence in 13.4.
+  decision without an away id are built.
+
+2027-01-01, approved:
+
+- The owner approved the AGENTS.md sentence in 13.4. The opt-in Claude Code hook
+  in 13.2 is built. Corrected: telling Looptender's own sends apart needs no new
+  record.

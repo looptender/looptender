@@ -30,6 +30,7 @@ const backUsage = "usage: looptender back [--directory DIR] [--json]"
 
 const awayUsage = "usage: looptender away status [--json]\n" +
 	"       looptender away line [--from person|agent|looptender] [-c looptender.yaml]\n" +
+	"       looptender away hook print claude-code\n" +
 	"       looptender away ask --question-file FILE [--urgent] [-c looptender.yaml] [--json]\n" +
 	"       looptender away lower (--level quiet|routine | --drop-extra NAME) [--json]\n" +
 	"       looptender away summary [--id ID] [--directory DIR] [--json]\n" +
@@ -350,6 +351,8 @@ func awayCommand(e env, args []string) int {
 		return awayStatusCommand(e, args[1:])
 	case "line":
 		return awayLineCommand(e, args[1:])
+	case "hook":
+		return awayHookCommand(e, args[1:])
 	case "ask":
 		return awayAskCommand(e, args[1:])
 	case "lower":
