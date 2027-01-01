@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/looptender/looptender/internal/pathlinks"
 )
 
 type Filter struct {
@@ -22,6 +24,7 @@ type Filter struct {
 type Places struct {
 	Folders  []string
 	Writable func(path string) (string, bool)
+	Note     func(folder string) string
 	Programs []string
 	InTree   func(words []string) bool
 }
@@ -101,13 +104,16 @@ func (f Filter) Refused(p Places, settings ...string) *Refusal {
 		if command == "" {
 			continue
 		}
-		if why := p.refuses(command); why != "" {
-			key := "filter." + f.Name + "." + setting
-			return &Refusal{
-				Reason: fmt.Sprintf("the content filter %q was not run, because %s (%s)", f.Name, why, key),
-				Fix:    "Set " + key + " to a program outside the repository and outside every folder the agent can write, by absolute path or by a name on PATH, with no file of the repository in its arguments",
-			}
+		key := "filter." + f.Name + "." + setting
+		why, argument := p.refuses(command)
+		if why == "" {
+			continue
 		}
+		fix := "Set " + key + " to a program outside the repository and outside every folder the agent can write, by absolute path or by a name on PATH, with no file of the repository in its arguments"
+		if argument {
+			fix = "Move that file outside the repository and outside every folder the agent can write, and change the argument in " + key + " to its new absolute path"
+		}
+		return &Refusal{Reason: fmt.Sprintf("the content filter %q was not run, because %s (%s)", f.Name, why, key), Fix: fix}
 	}
 	return nil
 }
@@ -125,36 +131,36 @@ func isRunner(path string) bool {
 	return runners.MatchString(name) || runners.MatchString(version.ReplaceAllString(name, ""))
 }
 
-func (p Places) refuses(command string) string {
+func (p Places) refuses(command string) (why string, argument bool) {
 	words, ok := plainWords(command)
 	if !ok || strings.Contains(words[0], "=") {
-		return "its command is more than one program with plain arguments"
+		return "its command is more than one program with plain arguments", false
 	}
 	name, args := words[0], words[1:]
 	if isRunner(name) {
-		return fmt.Sprintf("its program %q runs code from other files", name)
+		return fmt.Sprintf("its program %q runs code from other files", name), false
 	}
 	path, why := p.program(name)
 	if why != "" {
-		return why
+		return why, false
 	}
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return fmt.Sprintf("its program %q could not be read", name)
+		return fmt.Sprintf("its program %q could not be read", name), false
 	}
 	base := strings.ToLower(filepath.Base(real))
 	if isRunner(real) && base != "busybox" && base != "toybox" || slices.Contains(strings.Split(filepath.ToSlash(path), "/"), "shims") {
-		return fmt.Sprintf("its program %q runs code from other files", name)
+		return fmt.Sprintf("its program %q runs code from other files", name), false
 	}
 	for _, at := range []string{path, real} {
-		if root, held := p.holds(at); held {
-			return fmt.Sprintf("its program %q is inside %q", at, root)
+		if folder, note, held := p.holds(at); held {
+			return fmt.Sprintf("its program %q is inside %q%s", at, folder, note), false
 		}
 	}
 	if strings.EqualFold(program.ReplaceAllString(filepath.Base(path), ""), "git-lfs") && slices.Contains(lfsArguments, strings.Join(args, " ")) {
-		return ""
+		return "", false
 	}
-	return p.arguments(args)
+	return p.arguments(args), true
 }
 
 func (p Places) program(name string) (path, why string) {
@@ -172,8 +178,8 @@ func (p Places) program(name string) (path, why string) {
 			return "", "PATH has a relative entry"
 		}
 		at := filepath.Join(dir, name)
-		if root, held := p.holds(at); held {
-			return "", fmt.Sprintf("PATH looks for its program in %q, inside %q", dir, root)
+		if folder, note, held := p.holds(at); held {
+			return "", fmt.Sprintf("PATH looks for its program in %q, inside %q%s", dir, folder, note)
 		}
 		if found, err := exec.LookPath(at); err == nil {
 			return found, ""
@@ -182,16 +188,21 @@ func (p Places) program(name string) (path, why string) {
 	return "", fmt.Sprintf("its program %q was not found on PATH", name)
 }
 
-func (p Places) holds(path string) (string, bool) {
+func (p Places) holds(path string) (folder, note string, held bool) {
+	locations := append(pathlinks.Locations(path), path)
 	for _, folder := range p.Folders {
-		if inside(folder, path) {
-			return folder, true
+		if slices.ContainsFunc(locations, func(at string) bool { return inside(folder, at) }) {
+			return folder, "", true
 		}
 	}
-	if p.Writable != nil {
-		return p.Writable(path)
+	if p.Writable == nil {
+		return "", "", false
 	}
-	return "", false
+	folder, held = p.Writable(path)
+	if held && p.Note != nil {
+		note = p.Note(folder)
+	}
+	return folder, note, held
 }
 
 func (p Places) arguments(args []string) string {
@@ -203,12 +214,12 @@ func (p Places) arguments(args []string) string {
 		for _, word := range pathsIn(arg) {
 			refusal := fmt.Sprintf("its argument %q names a file the agent may be able to write", arg)
 			if filepath.IsAbs(word) {
-				if _, held := p.holds(word); held {
-					return refusal
+				if _, note, held := p.holds(word); held {
+					return refusal + note
 				}
 				if real, err := filepath.EvalSymlinks(word); err == nil {
-					if _, held := p.holds(real); held {
-						return refusal
+					if _, note, held := p.holds(real); held {
+						return refusal + note
 					}
 				}
 				continue

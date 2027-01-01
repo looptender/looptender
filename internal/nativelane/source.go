@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/looptender/looptender/internal/codexreach"
@@ -72,7 +73,7 @@ func laneFilters(ctx context.Context, r Request, s source, shared gitexec.Shared
 	}
 	places := gitexec.Places{
 		Folders:  []string{r.Repo, shared.Folder},
-		Writable: codexreach.Of(r.LoopAgents...).Holding,
+		Writable: codexreach.Of(r.LoopAgents...).WithTemporaryFolders().Holding,
 		Programs: gitexec.ProgramFolders(programs),
 		InTree: func(words []string) bool {
 			out, err := gitOut(ctx, s.repo, append([]string{"ls-tree", "-z", "--name-only", "--full-tree", s.base, "--"}, words...)...)
@@ -105,12 +106,14 @@ func laneFilters(ctx context.Context, r Request, s source, shared gitexec.Shared
 
 func filterUsed(ctx context.Context, s source, shared gitexec.Shared, listing, name string, gitOut func(context.Context, string, ...string) (string, error)) (bool, error) {
 	rule := "filter=" + name
-	_, err := gitOut(ctx, s.repo, "grep", "-q", "-F", "-e", rule, s.base, "--", ":(glob)**/.gitattributes")
-	if err == nil {
+	lines, err := gitOut(ctx, s.repo, "grep", "-h", "-a", "--no-line-number", "--no-column", "--no-color", "-F", "-e", rule, s.base, "--", ":(glob)**/.gitattributes")
+	if err == nil && attributesUse(lines, rule) {
 		return true, nil
 	}
-	if exit := (*exec.ExitError)(nil); !errors.As(err, &exit) || exit.ExitCode() != 1 {
-		return false, fmt.Errorf("native lanes: reading the repository's Git attributes: %w", err)
+	if err != nil && !foundNothing(err) {
+		if _, missing := gitOut(ctx, s.repo, "rev-parse", "--verify", "--quiet", "--end-of-options", s.base+"^{commit}"); !foundNothing(missing) {
+			return false, fmt.Errorf("native lanes: reading the repository's Git attributes: %w", err)
+		}
 	}
 	files := []string{filepath.Join(shared.Folder, "info", "attributes"), "/etc/gitattributes"}
 	if strings.Contains(listing, "\x00core.attributesfile\n") {
@@ -128,9 +131,24 @@ func filterUsed(ctx context.Context, s source, shared gitexec.Shared, listing, n
 		if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		if body, err := snapshot.ReadFile(file); err != nil || strings.Contains(string(body), rule) {
+		if body, err := snapshot.ReadFile(file); err != nil || attributesUse(string(body), rule) {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+func foundNothing(err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == 1
+}
+
+func attributesUse(attributes, rule string) bool {
+	for _, line := range strings.Split(attributes, "\n") {
+		words := strings.FieldsFunc(line, func(r rune) bool { return r == ' ' || r == '\t' || r == '\r' })
+		if len(words) > 1 && !strings.HasPrefix(words[0], "#") && slices.Contains(words[1:], rule) {
+			return true
+		}
+	}
+	return false
 }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -148,9 +149,176 @@ func TestArgumentsNameTheirFoldersAndSandbox(t *testing.T) {
 		{[]string{"-s", "read-only", "--approve-for-me"}, "", nil, "workspace-write", true},
 		{[]string{"-s", "danger-full-access", "-c", "sandbox_mode=workspace-write"}, "", nil, "danger-full-access", true},
 		{[]string{"--yolo"}, "workspace-write", nil, "--yolo", false},
+		{[]string{"-s", "danger-full-access", "--yolo"}, "workspace-write", nil, "danger-full-access", false},
+		{[]string{"-c", "sandbox_mode=read-only"}, "workspace-write", nil, "workspace-write", true},
+		{[]string{"-c", `sandbox_mode="read-only"`, "-C", "/a"}, "", []string{"/a"}, "read-only", false},
 	} {
 		if got := Arguments(tc.args, tc.configured); !slices.Equal(got.Folders, tc.folders) || got.Widest != tc.widest || got.MayBeWorkspace != tc.workspace {
 			t.Errorf("%q with %q: %+v", tc.args, tc.configured, got)
+		}
+	}
+}
+
+func TestTemporaryFoldersCountOnlyForASandboxThatWritesThem(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(name ...string) string { return filepath.Join(append([]string{root}, name...)...) }
+	for _, dir := range []string{at("work"), at("temporary", "example-app", ".git"), at("shared")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, at("temporary"))
+	}
+	shared := SharedTemporaryFolder
+	SharedTemporaryFolder = at("shared")
+	t.Cleanup(func() { SharedTemporaryFolder = shared })
+	lane := Set{}
+	lane.AddThread(at("work"))
+	for name, tc := range map[string]struct {
+		set  Set
+		want bool
+	}{
+		"workspace-write": {Of(codexAgent(at("work"))), true},
+		"not set":         {Of(config.Agent{Codex: &config.Codex{Workdir: at("work")}}), true},
+		"a thread's own":  {lane, true},
+		"read-only":       {Of(config.Agent{Codex: &config.Codex{Workdir: at("work"), Sandbox: "read-only"}}), false},
+		"no sandbox":      {Of(config.Agent{Codex: &config.Codex{Workdir: at("work"), Sandbox: "danger-full-access"}}), false},
+		"another agent":   {Of(config.Agent{Claude: &config.Claude{Workdir: at("work")}}), false},
+	} {
+		counted := tc.set.WithTemporaryFolders()
+		if root, held := counted.Holding(at("temporary", "tool")); held != tc.want || held && root != at("temporary") {
+			t.Errorf("%s: the temporary folder: %q, %v", name, root, held)
+		}
+		if _, held := counted.Holding(at("shared", "tool")); held != (tc.want && runtime.GOOS != "windows") {
+			t.Errorf("%s: the shared temporary folder: %v", name, held)
+		}
+		if _, held := tc.set.Holding(at("temporary", "tool")); held {
+			t.Errorf("%s: counted without being asked for", name)
+		}
+	}
+	project := at("temporary", "example-app")
+	if _, held := Of(codexAgent(project)).WithTemporaryFolders().Holding(filepath.Join(project, ".git", "config")); held {
+		t.Error("the working folder's own Git folder counts as writable")
+	}
+}
+
+func TestTemporaryFoldersAreTheOnesEachRouteUses(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(name string) string { return filepath.Join(root, name) }
+	for _, name := range []string{"work", "inherited", "first", "second"} {
+		if err := os.Mkdir(at(name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, at("inherited"))
+	}
+	shared := SharedTemporaryFolder
+	SharedTemporaryFolder = at("shared")
+	t.Cleanup(func() { SharedTemporaryFolder = shared })
+	route := func(temporary string) config.Agent {
+		a := codexAgent(at("work"))
+		if temporary != "" {
+			a.Codex.Env = map[string]string{"TMPDIR": temporary, "TMP": temporary, "TEMP": temporary}
+		}
+		return a
+	}
+	readOnly := route(at("second"))
+	readOnly.Codex.Sandbox = "read-only"
+	for name, tc := range map[string]struct {
+		agents []config.Agent
+		held   []string
+	}{
+		"inherited":               {[]config.Agent{route("")}, []string{"inherited"}},
+		"its own":                 {[]config.Agent{route(at("first"))}, []string{"first"}},
+		"a fallback with its own": {[]config.Agent{route(""), route(at("second"))}, []string{"inherited", "second"}},
+		"each with its own":       {[]config.Agent{route(at("first")), route(at("second"))}, []string{"first", "second"}},
+		"a read-only fallback":    {[]config.Agent{route(at("first")), readOnly}, []string{"first"}},
+	} {
+		set := Of(tc.agents...).WithTemporaryFolders()
+		for _, folder := range []string{"inherited", "first", "second"} {
+			if _, held := set.Holding(filepath.Join(at(folder), "tool")); held != slices.Contains(tc.held, folder) {
+				t.Errorf("%s: %s counts: %v", name, folder, held)
+			}
+		}
+	}
+	empty := route(at("first"))
+	empty.Codex.Env = map[string]string{"TMPDIR": ""}
+	if _, held := Of(empty).WithTemporaryFolders().Holding(filepath.Join(at("inherited"), "tool")); held != (runtime.GOOS == "windows") {
+		t.Errorf("an empty value: the inherited folder counts: %v", held)
+	}
+}
+
+func TestLinksOnTheWayToAPathCount(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(parts ...string) string { return filepath.Join(append([]string{root}, parts...)...) }
+	for _, dir := range []string{at("work", "tools"), at("outside", "tools")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{at("work", "out"): at("outside", "tools"), at("outside", "in"): at("work", "tools"), at("alias"): at("work"), at("other"): at("outside")} {
+		if err := os.Symlink(target, link); err != nil {
+			t.Skipf("links are not available: %v", err)
+		}
+	}
+	set := Of(codexAgent(at("work")))
+	for path, want := range map[string]bool{
+		at("work", "out", "tool"):           true,
+		at("outside", "in", "tool"):         true,
+		at("alias", "out", "tool"):          true,
+		at("alias", "tools", "new", "tool"): true,
+		at("outside", "tools", "tool"):      false,
+		at("other", "tools", "tool"):        false,
+	} {
+		if folder, held := set.Holding(path); held != want || held && folder != at("work") {
+			t.Errorf("%s: %q, %v", path, folder, held)
+		}
+	}
+	if runtime.GOOS == "darwin" {
+		set := Of(codexAgent(at("work"))).WithTemporaryFolders()
+		for _, path := range []string{"/tmp/example-missing/tool", "/private/tmp/example-missing/tool"} {
+			if folder, held := set.Holding(path); !held || folder != "/private/tmp" {
+				t.Errorf("%s: %q, %v", path, folder, held)
+			}
+		}
+	}
+}
+
+func TestOnlyFoldersAssumedForThreadsAreNoted(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, root)
+	}
+	work := filepath.Join(root, "work")
+	threads := Set{}
+	threads.AddThread(work)
+	both := Of(codexAgent(work))
+	both.AddThread(work)
+	for name, tc := range map[string]struct {
+		set   Set
+		noted bool
+	}{"a thread": {threads, true}, "a route and a thread": {both, false}, "a route": {Of(codexAgent(work)), false}} {
+		set := tc.set.WithTemporaryFolders()
+		folder, held := set.Holding(filepath.Join(root, "tool"))
+		if !held || (set.Note(folder) != "") != tc.noted {
+			t.Errorf("%s: %q, %v, %q", name, folder, held, set.Note(folder))
+		}
+		if set.Note(work) != "" {
+			t.Errorf("%s: the thread's own folder is noted", name)
 		}
 	}
 }
