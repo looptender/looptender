@@ -605,7 +605,10 @@ CI and on request anywhere:
   while that stand-in is still answering the first. Sessionpipe itself would
   queue it;
 - one `tick` of a waking loop [reaches the stand-in](testing.md#a-check-that-wakes-a-session-end-to-end)
-  with the loop's task, and `status` shows the `wake:` line until it answers.
+  with the loop's task, and `status` shows the `wake:` line until it answers;
+- when that stand-in also [fires the session's own hooks](testing.md#a-woken-turn-that-fires-the-sessions-own-hooks)
+  in the order of a `codex exec` turn, the loop reads working during the
+  woken turn, then gone.
 
 Between 0.18.6 and 0.22.1 the tier-0 event types, turn-end reasons, attention
 kinds and sequence rule did not change (release notes and
@@ -699,6 +702,14 @@ read either: a link taken from a file another program writes is not launched.
   gone and the loop holds for a person. Only a session that stays open (an
   interactive one, or `claude -p --input-format stream-json` with its input
   kept open) is ever idle.
+- **A session whose woken turn ends the session takes one wake.** Sessionpipe
+  delivers a wake to a Codex session by running a headless turn. Its recorded
+  `codex exec` hook payloads end with `SessionEnd`; with a stand-in agent
+  firing hooks in that order through the real program, the check after the
+  woken turn reads gone and holds the loop for a person, and a `resume`
+  holds it again until the session starts again
+  ([test](testing.md#a-woken-turn-that-fires-the-sessions-own-hooks)). Not
+  confirmed with a real Codex turn.
 - **Two cases in which sessionpipe refuses a wake with `harness`** ("no Claude
   Code session … on this machine"), seen live:
   - Its background service does not know the session's Claude Code

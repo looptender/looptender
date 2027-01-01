@@ -125,3 +125,19 @@ func (s *StandIn) WaitForTurns(n int) {
 	}
 	s.t.Fatalf("the stand-in agent ran %d turns within a minute, want %d", len(s.Received()), n)
 }
+
+func (s *StandIn) FireHooks(l *Lab) {
+	s.t.Helper()
+	if s.rollout == "" {
+		s.t.Fatal("the stand-in agent joins the lab before it is told to fire hooks")
+	}
+	body, err := json.Marshal(map[string]any{
+		"node": l.node, "program": l.hook, "harness": l.Harness, "transcript": s.rollout, "folder": l.Work, "env": l.env,
+	})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(s.program), "hooks.json"), body, 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+}
