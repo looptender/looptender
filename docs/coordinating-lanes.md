@@ -60,6 +60,9 @@ Keep each lane to one pull request or bounded task. A lane waits for CI or
 review inside one blocking command, runs that wait again in the same turn if it
 times out, and reports only when a pull request opens, when blocked or when
 done. For CI that command is [`looptender ci-wait`](#wait-for-ci-with-one-command).
+A coordinator that started Looptender lanes waits for the first one to end with
+[`looptender lanes wait`](native-lanes.md#wait-for-a-lane), run in the
+background: it is read-only and prints one pointer line per ended lane.
 A coordinator never polls lanes or CI and takes no turn only to check
 status. It does not hand coordination off because of context size where the
 provider compacts a long conversation automatically: the same conversation and

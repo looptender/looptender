@@ -23,6 +23,8 @@ func observeRouterPointers(_ context.Context, _ string) pointerCheckResult {
 	return pointerCheckResult{}
 }
 
+func plainServiceFront(_ string) (foreignFront, bool) { return foreignFront{}, false }
+
 func superviseRouterPointers(_ env) {}
 
 type pointerCheckResult struct {

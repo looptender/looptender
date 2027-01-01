@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/health"
@@ -43,12 +44,12 @@ func (t *tick) quotaHoldInput(target string) decide.QuotaHold {
 			probeUsage = e.Usage
 		}
 	}
-	pQH, pUsable := evalQuotaHoldUsage(probeUsage, h.Share, h.Window, t.now, maxAge)
+	pQH, pUsable := evalQuotaHoldUsage(probeUsage.ForModel(cand.Model()), h.Share, h.Window, t.now, maxAge)
 
 	acct := t.candidateAccount(target, cand)
 	if acct != "" && t.opts.AccountQuota != nil {
 		if au, ok := t.opts.AccountQuota(acct); ok && accountQuotaMatchesProvider(cand.Provider, au.Source) {
-			aQH, aUsable := evalQuotaHoldUsage(&au, h.Share, h.Window, t.now, maxAge)
+			aQH, aUsable := evalQuotaHoldUsage(au.ForModel(cand.Model()), h.Share, h.Window, t.now, maxAge)
 			if aUsable && (!pUsable || au.At.After(probeUsage.At)) {
 				return aQH
 			}
@@ -105,6 +106,7 @@ func evalQuotaHoldUsage(u *probe.Usage, threshold float64, window string, now ti
 			MaxAge:           maxAge,
 			Stale:            false,
 			MatchedWindow:    window,
+			WindowName:       accounts.QuotaWindowName(window),
 		}
 		usable := maxAge > 0 && age >= 0 && age <= maxAge
 		return qh, usable
@@ -135,6 +137,7 @@ func evalQuotaHoldUsage(u *probe.Usage, threshold float64, window string, now ti
 		MaxAge:           maxAge,
 		Stale:            activeWindows == 0,
 		MatchedWindow:    winKey,
+		WindowName:       accounts.QuotaWindowName(winKey),
 	}
 	usable := activeWindows > 0 && maxAge > 0 && age >= 0 && age <= maxAge
 	return qh, usable

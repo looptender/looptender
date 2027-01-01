@@ -10,6 +10,12 @@ func TestLimitWindowWords(t *testing.T) {
 		{"seven_day", "Weekly limit", "seven_day", "weekly", "", "weekly limit (all models)"},
 		{"seven_day_opus", "Weekly limit (Opus)", "", "weekly_model", "opus", "weekly limit for opus"},
 		{"", "", "seven_day", "weekly", "", "weekly limit (all models)"},
+		{"seven_day_sonnet", "", "", "weekly_model", "sonnet", "weekly limit for sonnet"},
+		{"seven_day_overage_included", "Weekly included overage", "seven_day_overage_included", "other", "", "Weekly included overage"},
+		{"seven_day_example_plan", "", "", "other", "", "usage limit"},
+		{"seven_day_oauth_apps", "", "", "other", "", "usage limit"},
+		{"seven_day_example_plan", "Example plan", "five_hour", "five_hour", "", "5-hour limit"},
+		{"example_monthly", "Monthly requests", "", "other", "", "Monthly requests"},
 		{"overage", "Extra usage", "", "other", "", "Extra usage"},
 		{"", "", "", "", "", "usage limit"},
 	} {
@@ -20,5 +26,19 @@ func TestLimitWindowWords(t *testing.T) {
 	}
 	if w := CleanLimitWindow("Seven Day!", "see https://example.com/x", "a b"); w.Known() {
 		t.Errorf("kept %+v", w)
+	}
+}
+
+func TestLimitWindowAllModels(t *testing.T) {
+	for _, c := range []struct {
+		key, reason string
+		all         bool
+	}{
+		{"five_hour", "", true}, {"seven_day", "", true}, {"primary", "", true}, {"secondary", "rate_limit_reached", true}, {"seven_day_example_plan", "seven_day", true},
+		{"seven_day_opus", "", false}, {"seven_day_overage_included", "seven_day_overage_included", false}, {"example_monthly", "", false}, {"", "", false},
+	} {
+		if got := CleanLimitWindow(c.key, "", c.reason).AllModels(); got != c.all {
+			t.Errorf("%q %q: %v", c.key, c.reason, got)
+		}
 	}
 }

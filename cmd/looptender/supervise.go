@@ -205,7 +205,7 @@ func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	return supervise.Options{Version: version, DryRun: dryRun, Reporter: reporter(e, cfg), Routine: suppliedRoutine(e.ctx),
 		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), NetworkSeenBack: networkSeenBackOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
 		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
-		ProviderRestrictionsDir: providerRestrictionsDir(), Away: awayStands}
+		ProviderRestrictionsDir: providerRestrictionsDir(), Notes: configLocationNotes(cfg), Away: awayStands}
 }
 
 func awayStands() bool {
@@ -227,6 +227,9 @@ func checkExecutable() string {
 }
 
 func tickOnce(e env, cfg *config.Config, now time.Time, dryRun, fixedNow bool, leases ...*ownerLease) int {
+	if code, stop := guardChangedConfig(e, cfg, dryRun, firstLease(leases)); stop {
+		return code
+	}
 	if !dryRun {
 		at := now
 		if at.IsZero() {
@@ -342,6 +345,9 @@ func daemonOwned(e env, cfg *config.Config, cfgPath string, dryRun, takeOver boo
 		if err := checkDaemonWritable(cfg); err != nil {
 			return unwritableRefused(e, cfg.Loop.StateDir, cfg.Loop.Name, refusing, err)
 		}
+		if err := checkConfigLocation(e, cfg, refusing); err != nil {
+			return configLocationRefused(e, cfg, refusing, err)
+		}
 	}
 	defer markSupervised(cfg.Loop.StateDir)()
 	lease, err := bindDaemonOwner(cfg.Loop.StateDir, takeOver)
@@ -417,7 +423,17 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 	var networkSeenBack time.Time
 	for {
 		loaded := false
-		if fresh, err := config.Load(cfgPath); err != nil {
+		var record *configRecord
+		changed := false
+		fresh, err := config.Load(cfgPath)
+		if err != nil {
+			record, changed = configFileChanged(cfgPath)
+		} else {
+			record, changed = configChanged(fresh)
+		}
+		if changed {
+			monitor.Update("checking", nil)
+		} else if err != nil {
 			e.errf("config reload failed; retaining timing and diagnostics, provider work requires verified sources: %v", err)
 		} else if fresh.Loop.StateDir != cfg.Loop.StateDir {
 			e.errf("config reload changes state_dir; restart the daemon to apply it; retaining timing and diagnostics, skipping provider work")
@@ -443,7 +459,15 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 		networkSeenBack = time.Time{}
 		stop := stopRequested(cfg.Loop.StateDir)
 		var code int
-		if stop && sig != stopDone && !dryRun && cfg.SourcesUnavailable() {
+		if changed && dryRun {
+			e.errf("%s", record.note())
+			code = exitSkipped
+		} else if changed {
+			code = holdChangedConfig(pass, record, cfg.Loop.StateDir, lease)
+			if _, own := configChanged(cfg); stop && sig != stopDone && !own {
+				code = stopFromLastConfig(pass, cfg, lease, true)
+			}
+		} else if stop && sig != stopDone && !dryRun && cfg.SourcesUnavailable() {
 			code = stopFromLastConfig(pass, cfg, lease)
 		} else {
 			code = tickOnce(pass, cfg, time.Time{}, dryRun, false, lease)
@@ -461,6 +485,13 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 			e.errf("loop %s is archived (since %s); this daemon checks nothing more and exits. `looptender unarchive -c %s` lists it normally again and resumes nothing.", cfg.Loop.Name, a.At.UTC().Format(time.RFC3339), shellQuote(cfgPath))
 			_ = state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "daemon", Reason: "archived"})
 			return exitOK
+		}
+		if changed {
+			monitor.Update("waiting", nil)
+			if !sleepContext(e.ctx, cfg.Loop.Daemon.ControlPoll.Duration) {
+				return exitOK
+			}
+			continue
 		}
 		var reportDeferred bool
 		configUnavailableSince, reportDeferred = updateDaemonConfigurationDeferred(pass, cfg, loaded, dryRun, lease, configUnavailableSince)
@@ -675,6 +706,7 @@ type statusOut struct {
 	ModelStep                *modelStepView             `json:"modelStep,omitempty"`
 	ModelSwitch              *modelSwitchView           `json:"modelSwitch,omitempty"`
 	SharedWith               []string                   `json:"sharedWith,omitempty"`
+	ConfigLocation           []string                   `json:"configLocation,omitempty"`
 	AccountShare             *accountShareStatus        `json:"accountShare,omitempty"`
 	SessionClaim             string                     `json:"sessionClaim,omitempty"`
 	PromptSend               promptSendStatus           `json:"promptSend"`
@@ -775,8 +807,10 @@ type statusOut struct {
 	ProviderRestriction      *providerRestrictionStatus `json:"providerRestriction,omitempty"`
 	AccountHold              *accountHoldStatus         `json:"accountHold,omitempty"`
 	AgentPending             *agentPendingOut           `json:"agentPending,omitempty"`
+	QuietLoop                *quietLoopOut              `json:"quietLoop,omitempty"`
 	GitProgress              *state.ProgressUnavailable `json:"gitProgress,omitempty"`
 	UnreadWorktrees          []unreadWorktreeOut        `json:"unreadWorktrees,omitempty"`
+	AgentReach               []agentReachProblem        `json:"agentReach,omitempty"`
 	DiskSpace                diskSpaceStatus            `json:"diskSpace"`
 	Host                     *hostStatus                `json:"host,omitempty"`
 	Admission                *state.Deferral            `json:"admission,omitempty"`
@@ -967,6 +1001,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}()
 	ctl, st := out.Control, out.State
 	out.SharedWith = sharedLoopWarnings(cfg, findOtherLoops(cfg))
+	out.ConfigLocation = locateConfig(cfg).warnings()
 	out.SessionClaim = sessionClaimText(cfg, now)
 	if out.Host != nil {
 		if lim := cachedBBConcurrency(cfg, st.Target(), now); lim != nil {
@@ -990,6 +1025,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	printDevice(w, "device:    %s\n", out.Device)
 	for _, s := range out.SharedWith {
 		fmt.Fprintf(w, "shared:    %s\n", s)
+	}
+	for _, s := range out.ConfigLocation {
+		fmt.Fprintf(w, "config:    warning: %s\n", s)
 	}
 	if out.SessionClaim != "" {
 		fmt.Fprintf(w, "session:   %s\n", out.SessionClaim)
@@ -1403,6 +1441,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		if p := out.AgentPending; p != nil {
 			fmt.Fprintf(w, "pending:   %s\n", p.line())
 		}
+		if q := out.QuietLoop; q != nil {
+			fmt.Fprintf(w, "no finished turn: %s\n", q.line())
+		}
 		if line := errorEvidenceLine(out.ErrorEvidence); c.ObservedState == string(decide.Error) && line != "" {
 			fmt.Fprintf(w, "error evidence: %s\n", line)
 		}
@@ -1519,6 +1560,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 		}
 		for _, u := range out.UnreadWorktrees {
 			fmt.Fprintf(w, "git:       %s\n", u.line())
+		}
+		for _, p := range out.AgentReach {
+			fmt.Fprintf(w, "sandbox:   %s. %s.\n", p.Text, p.Fix)
 		}
 		fmt.Fprintf(w, "progress:  %s\n", when(st.LastProgressAt))
 		lastSent := st.LastSentAt
@@ -1934,8 +1978,10 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.ErrorEvidence = state.LoadErrorEvidence(l.StateDir, st.LastCheck.At)
 	}
 	out.AgentPending = agentPendingOf(l.StateDir, st.LastCheck)
+	out.QuietLoop = quietLoopOf(l.StateDir, loopHeld(ctl, out.controlUnreadable))
 	out.GitProgress = state.LoadProgressUnavailable(l.StateDir, st.CheckedAt)
 	out.UnreadWorktrees, _ = loadUnreadWorktrees(l.StateDir)
+	out.AgentReach = agentReachProblems(ctx, cfg)
 	out.DiskSpace = describeDiskSpace(l.StateDir)
 	h := readHost(context.Background())
 	out.Host = &h

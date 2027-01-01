@@ -163,7 +163,7 @@ func replacedExactly(w *World, lanes ...string) error {
 	}
 	for _, m := range successorSpawns(w) {
 		if m.Parent != successor || m.Provider != "codex" || m.Model != childModel || m.Reasoning != childReasoning || m.Mode != "accept-edits" ||
-			!strings.HasPrefix(m.Title, "keepgoing: example-loop lane (continued, ") {
+			!strings.HasPrefix(m.Title, "example-loop · lane · continued ") {
 			return fmt.Errorf("successor %s: parent %s provider %s model %s reasoning %s mode %s title %q", m.Thread, m.Parent, m.Provider, m.Model, m.Reasoning, m.Mode, m.Title)
 		}
 	}

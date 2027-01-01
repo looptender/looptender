@@ -32,34 +32,37 @@ func CleanLimitWindow(key, label, reason string) LimitWindow {
 
 func (w LimitWindow) Known() bool { return w.Key != "" || w.Label != "" || w.Reason != "" }
 
-func (w LimitWindow) Kind() string {
-	k := w.Key
-	if k == "" {
-		k = w.Reason
+var modelWindows = map[string]string{"seven_day_opus": "opus", "seven_day_sonnet": "sonnet"}
+
+var accountWindows = map[string]bool{"five_hour": true, "seven_day": true, "primary": true, "secondary": true}
+
+func (w LimitWindow) listed() string {
+	for _, k := range []string{w.Key, w.Reason} {
+		if modelWindows[k] != "" || accountWindows[k] {
+			return k
+		}
 	}
+	return ""
+}
+
+func (w LimitWindow) Kind() string {
+	k := w.listed()
 	switch {
-	case k == "":
-		return ""
 	case k == "five_hour":
 		return "five_hour"
 	case k == "seven_day":
 		return "weekly"
-	case strings.HasPrefix(k, "seven_day_"):
+	case modelWindows[k] != "":
 		return "weekly_model"
+	case w.Key == "" && w.Reason == "":
+		return ""
 	}
 	return "other"
 }
 
-func (w LimitWindow) Model() string {
-	k := w.Key
-	if k == "" {
-		k = w.Reason
-	}
-	if m, ok := strings.CutPrefix(k, "seven_day_"); ok {
-		return m
-	}
-	return ""
-}
+func (w LimitWindow) Model() string { return modelWindows[w.listed()] }
+
+func (w LimitWindow) AllModels() bool { return accountWindows[w.listed()] }
 
 func (w LimitWindow) Words() string {
 	switch w.Kind() {

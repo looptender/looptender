@@ -78,8 +78,11 @@ func TestRouterProcessesByHand(t *testing.T) {
 	if st, _ := os.Stat(filepath.Join(dir, routerFrontCertName)); st.Mode().Perm() != 0o600 {
 		t.Fatalf("certificate mode %v", st.Mode())
 	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 2 {
-		t.Fatalf("the directory holds %d files: the socket and the certificate are all there should be (no key)", len(entries))
+	if st, err := os.Lstat(filepath.Join(dir, routerFrontKeyName)); err != nil || !st.Mode().IsRegular() || st.Mode().Perm() != 0o600 {
+		t.Fatalf("the certificate's key: %v %v", st, err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 4 {
+		t.Fatalf("the directory holds %d files: the socket, the certificate, its key and their empty lock are all there should be", len(entries))
 	}
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(certPEM)
@@ -144,7 +147,7 @@ func TestFrontCertificateIsNotWrittenThroughALink(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(dir, routerFrontCertName)); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeFrontCertificate(dir, []byte("made-up certificate")); err != nil {
+	if err := writeFrontFile(dir, routerFrontCertName, []byte("made-up certificate")); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(outside); string(b) != "untouched" {
@@ -159,7 +162,7 @@ func TestFrontCertificateIsNotWrittenThroughALink(t *testing.T) {
 	}
 	open := t.TempDir()
 	os.Chmod(open, 0o755)
-	if err := writeFrontCertificate(open, []byte("x")); err == nil {
+	if err := writeFrontFile(open, routerFrontCertName, []byte("x")); err == nil {
 		t.Fatal("written into a directory that is not closed")
 	}
 	if entries, _ := os.ReadDir(open); len(entries) != 0 {
