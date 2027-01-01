@@ -17,8 +17,12 @@ to wake the open chat, and it cannot carry the chat on at a usage limit.**
 | At a limit | Another model, account or provider | Stays stopped until the person types, even after the reset |
 
 The wake row is read from Sessionpipe 0.22.1's source, not tried in an editor.
-Claude Code ends a background command after 30 minutes, 2 hours at most by
-default, and each end costs a turn.
+How long `sessionpipe wait` may run is unsettled. Claude Code's
+[documentation](https://code.claude.com/docs/en/tools-reference#time-limit-for-background-commands)
+(read 2027-01-01, no version named) sets no limit in a local terminal, the
+desktop app or the VS Code extension; only unattended runs get 30 minutes, 2
+hours at most. Sessionpipe's specification names that limit for Claude Code
+2.1.286 with no such exception. The live trial decides.
 
 ## First minute to second day
 
@@ -47,8 +51,8 @@ for one are not built. Its commands do get the right id, in `CODEX_SESSION_ID`
 2. In the chat, say:
 
    > Run `looptender init --agent sessionpipe` and show me what it prints. Then
-   > run `sessionpipe wait` in the background with the longest timeout you can,
-   > and start it again whenever it ends.
+   > run `sessionpipe wait` in the background, and start it again whenever it
+   > ends.
 
 3. In a terminal, run the one command the chat shows, `looptender finish <loop>`.
    **Proposed, not built.** One review, one typed `yes`: the `sink add` command;
@@ -84,23 +88,30 @@ lane edit, `lanes enable`, limit file, its sink, limit edit.
 and a typed `yes` in a terminal.
 
 - *Changes:* one entry in Sessionpipe's `config.json`. Sessionpipe then appends
-  every session's activity on this computer to that file: states and times, and
-  titles, folders, branches and models. No conversation text, but a title can be
-  the start of a first prompt. It starts no service and sends nothing away.
+  the activity of **every** agent session on this computer to that file, not only
+  this one: states and times, and each session's title, folder, repository,
+  branch, model, link, account id and the computer's name. No conversation text,
+  but a title can be the start of a first prompt. It starts no service and sends
+  nothing away. What may still be in Sessionpipe's own outbox is written too.
+- *Writing less:* not possible at 0.22.1. `sink add` has no filter for one
+  session and none for fields, and tier 0 is the lowest. Its `--pii` drops the
+  account id and blanks email addresses and phone numbers, but it also reads
+  about 1 session id in 15 as a phone number and blanks part of it, so a loop
+  could not find its session. Titles, folders and branches stay either way.
 - *Trap:* Sessionpipe replaces a sink of the same name without asking, so setup
   looks first and changes nothing if `looptender` names another file.
 - *Undo:* `sessionpipe sink remove looptender`, then delete the file.
 
-Open:
+Questions 1, 2 and 6 were answered as recommended the same day.
 
 | # | Question | Recommendation |
 | --- | --- | --- |
-| 1 | Build `finish`, one `yes` for several consents? | **Yes.** Each part is listed and can be left out |
-| 2 | May it turn lanes on? | **Yes, off unless chosen**, with the text and caps of `lanes enable` |
+| 1 | Build `finish`, one `yes` for several consents? | **Yes, decided.** Each part is listed and can be left out |
+| 2 | May it turn lanes on? | **Yes, decided: off unless chosen**, with the text and caps of `lanes enable` |
 | 3 | May the guide tell people to ask the chat for `sessionpipe wait`? | **Yes, after one real trial in an editor** |
 | 4 | At a limit, may a session Looptender starts carry on the work? | **Design it next** ([stage 7](sessionpipe-parity.md#where-it-stands-2027-01-01)). It is the largest gap with BB |
 | 5 | After the reset, may Looptender wake a chat whose last turn ended at that limit? | **Yes, once per limit**, only on the class in the opt-in file. It widens the one send allowed today |
-| 6 | May Looptender install Sessionpipe? | **No.** Setup prints the command; two installs stay |
+| 6 | May Looptender install Sessionpipe? | **No, decided.** Setup prints the command; two installs stay |
 
 **Not verified:** a wake, `sessionpipe wait` or a lane in a real editor chat;
 Codex in a running editor; Cursor, Windows and Linux.
