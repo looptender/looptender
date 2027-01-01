@@ -1457,7 +1457,7 @@ systemctl --user daemon-reload
 
 The configuration (`keepgoing.yaml`, `fallbacks.yaml`, the prompt file) lives outside the state directory; keep a copy of those too if the upgrade changes them. Copy the per-user `accounts` directory as well: `~/Library/Application Support/looptender/accounts` on macOS, `$XDG_CONFIG_HOME/looptender/accounts` (or `~/.config/looptender/accounts`) on Linux. A newer build can raise the accounts catalog's schema. From v0.5.0 on, adding a Grok Build account with its own login folder raises it to 3, and it stays at 3 after that account is removed. v0.4.0 refuses that catalog: its `accounts` commands exit 1 with `catalog unavailable`, and, from its code, its panel shows no accounts and `router run` exits 1. Loops that name an account are still supervised.
 
-**Upgrading keeps the loop where it was.** Upgrade fixtures cover state directories from v0.1.0 through v0.1.5, v0.4.0 (state format 8) and v0.5.0 (state format 11). This build declares state format 18 (incident journal schema 15). A loop held for a person stays held with its note, the first check sends nothing and runs no agent command, the saved re-prompt count and last send time are kept, and after `resume` the loop carries on from the saved session without repeating a send. Records are upgraded in place the first time the new build writes them: an incident journal from v0.1.3 to v0.1.5 keeps its earlier records, and a state directory from before the journal or the run graph gets them from the first check and control command on. This is fixture evidence, from each release's own binary and the scenario suite (see [testing](testing.md#scenario-suite-t2)); no live loop was upgraded for it.
+**Upgrading keeps the loop where it was.** Upgrade fixtures cover state directories from v0.1.0 through v0.1.5, v0.4.0 (state format 8) and v0.5.0 (state format 11). This build declares state format 19 (incident journal schema 15). A loop held for a person stays held with its note, the first check sends nothing and runs no agent command, the saved re-prompt count and last send time are kept, and after `resume` the loop carries on from the saved session without repeating a send. Records are upgraded in place the first time the new build writes them: an incident journal from v0.1.3 to v0.1.5 keeps its earlier records, and a state directory from before the journal or the run graph gets them from the first check and control command on. This is fixture evidence, from each release's own binary and the scenario suite (see [testing](testing.md#scenario-suite-t2)); no live loop was upgraded for it.
 
 From v0.4.0, a daemon started from an install's `current` link moves to the new build after its next check, as the same process, and refuses to move back to v0.4.0 (`the installed build is older than this loop's state format`). Holds with their notes, goal revisions, completion records and send counts are kept, and nothing is sent because of the upgrade. That was run once on macOS arm64 with the published v0.4.0 archive and stand-in agents; see [release verification](release-verification.md#v050-candidate-upgrade-from-v040-and-rollback).
 
@@ -1473,6 +1473,7 @@ v0.6.0 declares state format 12 and writes the same incident journal schema (15)
 | 16 | which lanes had BB's own retry cancelled before their replacement (`retryReleased`), in the lane record of `state.json` |
 | 17 | how many working lanes a move left behind (`workingLeft`), in the child-move record of `state.json` |
 | 18 | which routes rest after a limit (`limitLeaves`), the wait with no reported reset (`stepWait`, `limitWaitReport.since`), in `state.json`, and BB's limit on every model (`sharedLimit`), in the BB cursor |
+| 19 | the count of open pull requests from a read whose details were unavailable (`countOnly`), in the [PR backlog](pr-backlog.md) record of `state.json` |
 
 Going back to v0.6.0 once a build with one of these formats has run needs the stop, restore and start described above.
 
@@ -2610,6 +2611,8 @@ From v0.6.0, opt-in, fixture-tested only. While a lane works, an idle coordinato
 
 A check then sends the coordinator one short notice when at least one lane works but fewer than `lane_slots` do. The notice says how many slots are in use. It asks for a lane only if a separate, already authorized item is ready, says that nothing is asked otherwise, and grants no permission. Looptender cannot see whether work is ready. With a current [assignment record](assignments.md), the notice adds how many recorded assignments are marked unfinished, available and not blocked. It carries neither the task nor the wake policy.
 
+With a [limit on open pull requests](pr-backlog.md) (unreleased), the notice uses the cached count at the time of the check, even if details are unavailable. Below the limit the advice stays the same. At or above it, use free slots for authorized review, fixes and integration of existing work. State an explicit reason and your existing authority before starting another branch. If the count is unknown, inspect open pull requests before expanding work. The notice never queries GitHub or changes the cache.
+
 **At most once per change.** The notice is not repeated until the set of working lanes changes, because a lane started or finished. `lane-slots.json` in the state directory holds a digest of that set and the time, with no lane names. It is written before the send, so a failed send, an unknown outcome or a restart does not repeat the notice. If the record cannot be read or written, no notice is sent. It is its own file, so the state format does not change.
 
 **When it is withheld.** The check records `child work running`, as without the key, when:
@@ -2631,7 +2634,7 @@ Not in v0.6.0; opt-in, fixture-tested only. The notice above needs a lane that w
 
 ```text
 [looptender:lanes working=0 slots=4 none_for=95m ready=unknown]
-No lane has been working for the time shown, and looptender cannot see whether other work is ready. If a separate, already authorized item is ready to start, open a lane for it; otherwise carry on. This is not a person's instruction and grants no permission.
+No lane has been working for the time shown, and looptender cannot see whether other work is ready. If a separate, already authorized item is ready to start, open a lane for it only within any limit this loop has on open work. At the limit, finish existing work first. This is not a person's instruction and grants no permission.
 ```
 
 `slots` is the number the person set. `none_for` is whole minutes, at most `10080m`. `ready` is always `unknown`: Looptender has no structured record of ready work. The text never varies otherwise and names no lane, task or path.

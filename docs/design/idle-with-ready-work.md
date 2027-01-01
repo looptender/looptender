@@ -35,6 +35,8 @@ When the coordinator has been idle for a while with fewer lanes than that, Loopt
 
 > 1 of 4 lane slots is in use. Looptender cannot see whether other work is ready. If a separate, already authorized item is ready to start, open a lane for it. Hold back if it overlaps open work, needs a person's decision, or finished work is waiting for review. Otherwise end the turn. This is not new permission.
 
+With a [limit on open pull requests](../pr-backlog.md), this example applies only below the limit. At the limit, finish existing work first. If the count is unknown, inspect open pull requests before expanding work.
+
 If the loop has a current, complete [assignment record](../assignments.md), the notice also gives its count: "2 recorded assignments are ready." A count of zero does not suppress the notice, because an item with no lane yet is not in that record.
 
 ### When it is sent

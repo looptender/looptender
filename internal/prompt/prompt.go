@@ -554,7 +554,7 @@ func HostOverloadOnly(running int) Message {
 		"looptender has not paused, stopped or messaged any lane. This is not an instruction to continue the task.\n", running, lanes)}
 }
 
-func LaneSlotsOnly(working, slots, ready int) Message {
+func LaneSlotsOnly(working, slots, ready int, backlogStatus string) Message {
 	used := fmt.Sprintf("%d of %d lane slots are in use", working, slots)
 	if working == 1 {
 		used = fmt.Sprintf("1 of %d lane slots is in use", slots)
@@ -566,13 +566,23 @@ func LaneSlotsOnly(working, slots, ready int) Message {
 	case ready > 1:
 		work = fmt.Sprintf("%d recorded assignments are marked unfinished, available and not blocked. ", ready)
 	}
+	var advice string
+	switch backlogStatus {
+	case "", "below_threshold":
+		advice = "If a separate, already authorized item is ready to start, open a lane for it. " +
+			"Hold back if it overlaps open work, needs a person's decision, or finished work is waiting for review. "
+	case "integration_first":
+		advice = "This loop has reached its limit on open pull requests. " +
+			"Use the free slots for authorized review, fixes and integration of existing work. " +
+			"Before starting another branch, state an explicit reason and your existing authority to do so. "
+	default:
+		advice = "Inspect the open pull requests before expanding work. "
+	}
 	return Message{NoticeOnly: true, Text: fmt.Sprintf("[looptender:lane-slots used=%d slots=%d]\n"+
-		"looptender notice: %s. %s"+
-		"If a separate, already authorized item is ready to start, open a lane for it. "+
-		"Hold back if it overlaps open work, needs a person's decision, or finished work is waiting for review. "+
+		"looptender notice: %s. %s%s"+
 		"If no authorized work is ready, nothing is asked of you: end the turn. "+
 		"This notice grants no permission, and looptender has not started, stopped or messaged any lane. "+
-		"It is not sent again until a lane starts or finishes.\n", working, slots, used, work)}
+		"It is not sent again until a lane starts or finishes.\n", working, slots, used, work, advice)}
 }
 
 const ContextImportLine = "Context import: the person asked you to write proposed project memory from this conversation before continuing. Run `looptender cortex import guide` and follow it. Write only to the staging folder it names. Do not open transcript files. Then continue the task.\n"

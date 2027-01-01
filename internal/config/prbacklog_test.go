@@ -26,3 +26,18 @@ func TestPRBacklogConfigOptInAndBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestNewPRBacklogUsesThePolicyAndLeavesDefaultsOut(t *testing.T) {
+	p, err := NewPRBacklog("example/project", 7)
+	if err != nil || *p != (PRBacklog{Repo: "example/project", MaxOpen: 7}) {
+		t.Fatalf("%+v %v", p, err)
+	}
+	for _, c := range []struct {
+		repo  string
+		limit int
+	}{{"", 7}, {"example", 7}, {"https://github.com/example/project", 7}, {"example/project", 0}, {"example/project", -1}, {"example/project", 5001}} {
+		if p, err := NewPRBacklog(c.repo, c.limit); err == nil {
+			t.Fatalf("accepted %+v", p)
+		}
+	}
+}

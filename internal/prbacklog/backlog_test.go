@@ -26,6 +26,9 @@ func response(total int, next bool, cursor string, prs ...map[string]any) []byte
 	b, _ := json.Marshal(map[string]any{"data": map[string]any{"repository": map[string]any{"nameWithOwner": "example/project", "pullRequests": map[string]any{"totalCount": total, "pageInfo": map[string]any{"hasNextPage": next, "endCursor": cursor}, "nodes": nodes}}}})
 	return b
 }
+func countResponse(n int) []byte {
+	return []byte(fmt.Sprintf(`{"data":{"repository":{"nameWithOwner":"example/project","pullRequests":{"totalCount":%d}}}}`, n))
+}
 func collect(t *testing.T, p Policy, pages ...[]byte) Report {
 	t.Helper()
 	calls := 0
@@ -34,6 +37,12 @@ func collect(t *testing.T, p Policy, pages ...[]byte) Report {
 			t.Fatal("missing deadline")
 		}
 		joined := strings.Join(args, " ")
+		if calls == 0 && (strings.Contains(joined, "nodes") || !strings.Contains(joined, "totalCount")) {
+			t.Fatal(joined)
+		}
+		if calls > 0 && !strings.Contains(joined, fmt.Sprintf("pullRequests(first:%d,", pageSize)) {
+			t.Fatal(joined)
+		}
 		for _, bad := range []string{"mutation", "title", "body", "comments", "statusCheckRollup"} {
 			if strings.Contains(joined, bad) {
 				t.Fatalf("unwanted query %s", bad)
@@ -61,7 +70,7 @@ func TestInventoryThresholdAndPrivacy(t *testing.T) {
 	a["isDraft"] = true
 	b["baseRefName"] = "cb/example-1"
 	b["mergeStateStatus"] = "BEHIND"
-	r := collect(t, p, response(2, true, "second", a), response(2, false, "", b))
+	r := collect(t, p, countResponse(2), response(2, true, "second", a), response(2, false, "", b))
 	if !r.Complete || r.Summary.Open != 2 || r.Summary.Draft != 1 || r.Summary.Held != 1 || r.Summary.Superseded != 1 || r.Summary.Dependencies != 1 || r.Summary.Blocked != 2 || len(r.Rows[1].DependsOn) != 1 || r.Rows[1].DependsOn[0] != 1 {
 		t.Fatalf("%+v %+v", r, r.Summary)
 	}
@@ -85,17 +94,24 @@ func TestInventoryUnknownBoundaries(t *testing.T) {
 	}{
 		{"null", [][]byte{[]byte(`{"data":{"repository":null}}`)}, "invalid_response"},
 		{"graphql-error", [][]byte{[]byte(`{"errors":[{"message":"private-secret"}],"data":null}`)}, "invalid_response"},
-		{"changed", [][]byte{response(2, true, "second", pr(1)), response(1, false, "", pr(2))}, "inventory_changed"},
-		{"duplicate", [][]byte{response(2, true, "second", pr(1)), response(2, false, "", pr(1))}, "inventory_changed"},
-		{"missing", [][]byte{response(1, false, "")}, "inventory_changed"},
-		{"cursor", [][]byte{response(2, true, "", pr(1))}, "invalid_response"},
+		{"changed", [][]byte{countResponse(2), response(2, true, "second", pr(1)), response(1, false, "", pr(2))}, "inventory_changed"},
+		{"duplicate", [][]byte{countResponse(2), response(2, true, "second", pr(1)), response(2, false, "", pr(1))}, "inventory_changed"},
+		{"missing", [][]byte{countResponse(1), response(1, false, "")}, "inventory_changed"},
+		{"cursor", [][]byte{countResponse(2), response(2, true, "", pr(1))}, "invalid_response"},
 		{"labels", func() [][]byte {
 			v := pr(1)
 			v["labels"] = map[string]any{"totalCount": 101, "nodes": []any{}}
-			return [][]byte{response(1, false, "", v)}
+			return [][]byte{countResponse(1), response(1, false, "", v)}
 		}(), "partial_labels"},
-		{"required", func() [][]byte { v := pr(1); delete(v, "additions"); return [][]byte{response(1, false, "", v)} }(), "invalid_response"},
-		{"cap", [][]byte{response(501, true, "a", pr(1)), response(501, true, "b", pr(2)), response(501, true, "c", pr(3)), response(501, true, "d", pr(4)), response(501, true, "e", pr(5))}, "inventory_capped"},
+		{"required", func() [][]byte {
+			v := pr(1)
+			delete(v, "additions")
+			return [][]byte{countResponse(1), response(1, false, "", v)}
+		}(), "invalid_response"},
+		{"cap", [][]byte{countResponse(501)}, "inventory_capped"},
+		{"missing count", [][]byte{[]byte(`{"data":{"repository":{"nameWithOwner":"example/project","pullRequests":{}}}}`)}, "invalid_response"},
+		{"negative count", [][]byte{countResponse(-1)}, "invalid_response"},
+		{"changed after count", [][]byte{countResponse(2), response(1, false, "", pr(1))}, "inventory_changed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := policy()
@@ -105,7 +121,8 @@ func TestInventoryUnknownBoundaries(t *testing.T) {
 				t.Fatalf("%+v", r)
 			}
 			text, _ := Notice(p, Update(nil, p, r, at), at)
-			if strings.Contains(text, "below_threshold") || strings.Contains(text, "private-secret") {
+			known := tc.name == "cap" || tc.name == "cursor" || tc.name == "labels" || tc.name == "required"
+			if strings.Contains(text, "below_threshold") != known || strings.Contains(text, "private-secret") {
 				t.Fatal(text)
 			}
 		})
@@ -121,7 +138,7 @@ func TestZeroForeignDependencyAndUnknownStates(t *testing.T) {
 	b["baseRefName"] = "cb/example-1"
 	b["mergeStateStatus"] = "NEW_STATUS"
 	b["reviewDecision"] = nil
-	r = collect(t, policy(), response(2, false, "", a, b))
+	r = collect(t, policy(), countResponse(2), response(2, false, "", a, b))
 	if !r.Complete || r.Summary.Dependencies != 0 || r.Summary.Unknown != 1 {
 		t.Fatal(r)
 	}
@@ -268,12 +285,12 @@ func TestLabelEvidenceRequiresNodesAndNames(t *testing.T) {
 			v := pr(1)
 			v["labels"] = labels
 			p := policy()
-			r := collect(t, p, response(1, false, "", v))
+			r := collect(t, p, countResponse(1), response(1, false, "", v))
 			if r.Complete || r.Failure != "invalid_response" {
 				t.Fatalf("malformed label evidence accepted: %+v", r)
 			}
 			text, _ := Notice(p, Update(nil, p, r, at), at)
-			if !strings.Contains(text, "status=unknown") {
+			if !strings.Contains(text, "status=below_threshold") || !strings.Contains(text, "Details unavailable") {
 				t.Fatal(text)
 			}
 		})
@@ -281,13 +298,13 @@ func TestLabelEvidenceRequiresNodesAndNames(t *testing.T) {
 }
 
 func TestInventoryCompleteAtAcquisitionCap(t *testing.T) {
-	pages := [][]byte{}
-	for page := 0; page < 5; page++ {
+	pages := [][]byte{countResponse(MaxRows)}
+	for page := 0; page < MaxRows/pageSize; page++ {
 		rows := []map[string]any{}
-		for i := 1; i <= 100; i++ {
-			rows = append(rows, pr(page*100+i))
+		for i := 1; i <= pageSize; i++ {
+			rows = append(rows, pr(page*pageSize+i))
 		}
-		pages = append(pages, response(MaxRows, page < 4, fmt.Sprintf("page-%d", page), rows...))
+		pages = append(pages, response(MaxRows, page < MaxRows/pageSize-1, fmt.Sprintf("page-%d", page), rows...))
 	}
 	p := policy()
 	p.MaxOpen = 5000
@@ -335,4 +352,49 @@ func TestADeliveredNoticeIsNotRepeatedWhenItsConversationBecomesKnown(t *testing
 	}
 	var none *Cache
 	none.AdoptConversation("primary", "example", false)
+}
+
+func TestCountOnlyCacheTransitions(t *testing.T) {
+	p := policy()
+	c := Update(nil, p, Report{Complete: true, Summary: &Summary{}}, at)
+	c.Version = 1
+	if !c.Valid(p, at) {
+		t.Fatal("version 1 cache rejected")
+	}
+	now := at.Add(p.Interval)
+	n := 300
+	c = Update(c, p, Report{CountOnly: &n, Failure: "timeout"}, now)
+	text, digest := Notice(p, c, now)
+	if c.Version != 2 || c.Good == nil || !c.GoodAt.Equal(at) || strings.Contains(text, "0 draft") || !strings.Contains(text, "status=integration_first") {
+		t.Fatal(text)
+	}
+	if c.Status(p, now.Add(p.MaxAge+time.Second)) != "unknown" {
+		t.Fatal("expired count used")
+	}
+	n2 := 301
+	c = Update(c, p, Report{CountOnly: &n2, Failure: "timeout"}, now.Add(p.Interval))
+	if _, next := Notice(p, c, now.Add(p.Interval)); next == digest {
+		t.Fatal("new count suppressed")
+	}
+	c = Update(c, p, Report{Failure: "timeout"}, now.Add(2*p.Interval))
+	if c.CountOnly != nil || c.Status(p, now.Add(2*p.Interval)) != "unknown" {
+		t.Fatal("failed count reused")
+	}
+}
+
+func TestVersion1CacheWithoutCountOnlyLoads(t *testing.T) {
+	p := policy()
+	for _, tc := range []struct{ name, good, goodAt, failure, want string }{
+		{"complete", `{"open":3,"draft":1,"held":0,"superseded":0,"blocked":0,"unknown":0,"branchDependencies":0,"oldest":"2026-01-02T11:00:00Z","additions":12,"deletions":3,"files":2}`, "2026-01-02T12:00:00Z", "", "integration_first"},
+		{"failed", "null", "0001-01-01T00:00:00Z", "query_failed", "unknown"},
+	} {
+		raw := fmt.Sprintf(`{"version":1,"binding":%q,"attemptedAt":"2026-01-02T12:00:00Z","goodAt":%q,"good":%s,"failure":%q,"notice":null}`, p.Binding(), tc.goodAt, tc.good, tc.failure)
+		var c Cache
+		if err := json.Unmarshal([]byte(raw), &c); err != nil {
+			t.Fatal(tc.name, err)
+		}
+		if !c.Valid(p, at) || c.CountOnly != nil || c.Due(p, at.Add(p.Interval-time.Second)) || c.Status(p, at) != tc.want {
+			t.Fatalf("%s: %+v status=%s", tc.name, c, c.Status(p, at))
+		}
+	}
 }
