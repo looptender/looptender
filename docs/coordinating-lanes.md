@@ -170,6 +170,8 @@ Go: GOCACHE=~/.bb/thread-storage/_shared-gocache for every go command; if the sa
 
 ## Put Cortex first in every brief
 
+For a loop with project memory, run `looptender cortex check -c <config> --startup --private` once when the coordinator starts, takes over or resumes after its conversation was summarized. Skip routine wakes. Keep the report local. Review warnings, then read the handoff and the decisions relevant to the next action. A clean result grants nothing. On an older build without `--startup`, use `cortex check -c <config>` and read the records directly.
+
 An agent reads what its first message points at. Given only a thread to
 continue, it reads that thread's history, and a decision recorded since in
 Cortex is missed. Every brief a coordinator writes (a lane brief, a handoff or

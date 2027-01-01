@@ -176,6 +176,15 @@ same decision recorded on a later day is a new row. An existing note that is
 empty (a 0-byte file left by an older build or another tool) is written as a
 new note, with front matter.
 
+### If the model hits a limit or the turn ends
+
+A local write already running needs no more model calls. If the process dies,
+each file keeps its old or new contents. A decision can stop between the note,
+index, decision row and journal. A successor should check all four before
+retrying. A journal difference can also mean someone edited a file directly.
+If the agent never started the write, there is no trace in memory. Verify the
+decision at its source before relying on it.
+
 ### Decisions taken while a person is away
 
 `--away ID` records that the decision was taken under a person's
@@ -206,9 +215,43 @@ an older build ignores the field.
 
 ## `cortex check`
 
-Lists, from paths and links, the structural gaps behind missing decisions. It
-reads a note's text for one purpose: to judge whether a note marked as left out
-of the index may be.
+The structural check looks for missing decisions using paths, links and
+the marks on notes deliberately left out of the index. It reads the note
+text to judge those marks. With a loop configuration the command also
+checks the journal and reads obligation records for the wake cue.
+
+### Coordinator startup
+
+The startup report is new since v0.6.0.
+
+```sh
+looptender cortex check -c /private/example/looptender.yaml --startup --private
+```
+
+Run once when a coordinator starts, takes over or returns after its
+conversation was summarized. Skip routine wakes. The check reads locally
+without calling a model, sending a wake or writing to memory. A clean report
+is `memory ok` and a newline (10 bytes). Otherwise `memory needs attention: N`
+counts the action lines that follow. Check the latest handoff and relevant
+decisions even after a clean result. The check cannot prove that a note
+is current or that every decision was recorded.
+
+The report includes [index size](cortex-index.md#index-size) warnings,
+Markdown over [recall’s limit](cortex-recall.md), journal discrepancies and
+the number of [obligations due at wake](cortex-obligations.md), including
+the same deferral handling as `cortex due --at wake`. It reports when the
+scan or record set prevents checking obligations. Use `--private` locally
+for up to eight sorted relative paths of oversized files and up to eight
+wake obligation IDs. Other names are counted. Keep private output out of shared reports.
+
+With `-c`, omit `--startup` to include the existing detailed report after
+the summary. JSON retains the structural fields and adds `startup`, including
+the action lines in `attention`. A null `wakeDue` means the check could
+not establish a count. The directory-only form (`--memory`) still
+performs just the structural check. Only structural gaps cause exit 3.
+Other warnings leave a successful check at exit 0.
+
+### Structural gaps
 
 | Gap | When |
 | --- | --- |
