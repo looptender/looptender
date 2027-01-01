@@ -93,6 +93,7 @@ type Input struct {
 	LaneSlots         LaneSlots
 	ObservedOnly      bool
 	ObservedWake      bool
+	ObservedReset     ObservedReset
 	Obs               Observation
 	Control           Control
 	InWindow          bool
@@ -377,6 +378,7 @@ type Decision struct {
 	HeldNudge           bool
 	StopHungTurn        bool
 	IdleWake            bool
+	LimitResetWake      bool
 	IdleWait            IdleWait
 	IdleHold            bool
 	SendReserveWithheld bool
@@ -543,6 +545,11 @@ func observedWake(in Input) Decision {
 	if d, held := observedDeclined(in); held {
 		return d
 	}
+	resetDue := observedResetDue(in)
+	if resetDue {
+		ordinary.Obs.State, ordinary.Obs.ErrorClass, ordinary.Obs.ResetUnknown = Idle, ErrNone, false
+		ordinary.HostOverload = false
+	}
 	d := decideRules(ordinary)
 	if d.Action == AwaitUser {
 		return d
@@ -554,10 +561,52 @@ func observedWake(in Input) Decision {
 	case d.Action == None:
 		return d
 	case OrdinaryIdleWake(d):
+		if resetDue && in.SinceWake < in.MinWakeInterval {
+			return none(LimitResetSpacingReason)
+		}
+		if resetDue {
+			d.Reason, d.LimitResetWake = LimitResetWakeReason, true
+		}
 		return d
 	}
 	s := observedReason(in.Obs)
+	if observedLimitEnded(in) {
+		s = observedLimitEndedReason(in.ObservedReset)
+	}
 	return none(strings.TrimSuffix(s, ObservedReasonSuffix) + ObservedWakeSuffix)
+}
+
+type ObservedReset string
+
+const (
+	ObservedResetNone ObservedReset = ""
+	ObservedResetDue  ObservedReset = "due"
+	ObservedResetUsed ObservedReset = "used"
+)
+
+const LimitResetWakeReason = "its usage limit has reset; one wake for that limit"
+const LimitResetSpacingReason = "its usage limit has reset; the one wake for that limit waits for loop.progress.min_wake_interval after the last send"
+
+func observedLimitEnded(in Input) bool {
+	return in.Obs.State == Error && in.Obs.ErrorClass == ErrRateLimit && !in.Obs.IdleUsageLimit && in.Failover.ResetIn <= 0
+}
+
+func observedResetDue(in Input) bool {
+	return in.ObservedReset == ObservedResetDue && observedLimitEnded(in)
+}
+
+func observedLimitEndedReason(reset ObservedReset) string {
+	switch reset {
+	case ObservedResetUsed:
+		return "its usage limit has reset and the one wake for that limit is used; continue the chat yourself"
+	case ObservedResetDue:
+		return "its usage limit has reset"
+	}
+	return "at a usage limit with no reported reset time, so no wake is sent for it; continue the chat yourself"
+}
+
+func LimitResetWake(d Decision) bool {
+	return d.Action == Wake && d.LimitResetWake && d.Reason == LimitResetWakeReason
 }
 
 const IdleWakeReason = "idle"

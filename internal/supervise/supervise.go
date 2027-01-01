@@ -1087,6 +1087,7 @@ func (t *tick) run() error {
 		HoldAt:          qhInput,
 		ObservedOnly:    t.observedOnly(),
 		ObservedWake:    t.observedWake(),
+		ObservedReset:   t.observedReset(agent),
 	}
 	in.MeteredTurn, in.MeteredMove = t.meteredGate(target), t.meteredMove(summary)
 	in.UnfamiliarTried, in.UnfamiliarFor = t.unfamiliarTry(target, obs)

@@ -257,13 +257,18 @@ func FolderIsPrivate(path string) bool {
 	return err == nil && folder.IsDir() && folder.Mode().Perm()&0o077 == 0
 }
 
-func (a *Adapter) observeLimits(o decide.Observation, events readState) decide.Observation {
+func (a *Adapter) observeLimits(o decide.Observation, events readState, eventsCaughtUp bool) decide.Observation {
 	if a.limitsFile == "" {
 		return o
 	}
 	s, caughtUp, err := a.readLimits()
 	if err != nil || !caughtUp {
 		return o
+	}
+	if limit := s.endedAtLimit(); o.State == decide.Unknown && !limit.IsZero() && limit.Equal(events.LastTurnAt) {
+		if last := a.observationOf(events, eventsCaughtUp, false); last.State == decide.Error {
+			o = last
+		}
 	}
 	return withLimits(o, s, events.LastTurnAt, a.now())
 }

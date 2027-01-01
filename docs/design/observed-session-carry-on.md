@@ -125,8 +125,9 @@ sends the observed session nothing about the lane.
 
 On a loop with `send: wake_only`, a running lane counts as child work, so the
 session is not given an idle wake while the lane works. Once the lane ends, the
-ordinary idle wake can come. It does not mention the lane; that would be
-stage 4, which is still held.
+ordinary idle wake can come, or the
+[one wake after the limit resets](../sessionpipe.md#one-wake-after-a-limit-resets).
+Neither mentions the lane; that would be stage 4, which is not built.
 
 ## If the person types in the observed session meanwhile
 

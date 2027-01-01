@@ -50,6 +50,7 @@ type askRecord struct {
 	StartedAt time.Time `json:"startedAt"`
 	Outcome   string    `json:"outcome"`
 	Code      string    `json:"code,omitempty"`
+	LimitAt   time.Time `json:"limitAt,omitzero"`
 }
 
 var refusalCodes = map[string]bool{"ask_off": true, "folder": true, "harness": true, "permission": true, "start_limit": true,
@@ -156,10 +157,15 @@ func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) er
 	detach(cmd)
 	started := a.now()
 	winbatch.Quote(cmd)
+	limitAt, undo, err := a.claimLimit(started)
+	if err != nil {
+		return adapter.ErrNotStarted{Reason: "the wake's record cannot be saved"}
+	}
 	if err := cmd.Start(); err != nil {
+		undo()
 		return adapter.ErrNotStarted{Reason: "sessionpipe could not be run: " + pathless(err).Error()}
 	}
-	rec := askRecord{PID: cmd.Process.Pid, ProcStart: readProcStart(cmd.Process.Pid), StartedAt: started, Outcome: "delivering"}
+	rec := askRecord{PID: cmd.Process.Pid, ProcStart: readProcStart(cmd.Process.Pid), StartedAt: started, Outcome: "delivering", LimitAt: limitAt}
 	mu := askLock(a.dir)
 	mu.Lock()
 	saveErr := a.saveAsk(rec)
@@ -202,6 +208,33 @@ func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) er
 		}()
 		return nil
 	}
+}
+
+func (a *Adapter) claimLimit(started time.Time) (limitAt time.Time, undo func(), err error) {
+	undo = func() {}
+	if a.limitsFile == "" {
+		return time.Time{}, undo, nil
+	}
+	limitAt = a.loadLimits().endedAtLimit()
+	if limitAt.IsZero() {
+		return time.Time{}, undo, nil
+	}
+	mu := askLock(a.dir)
+	mu.Lock()
+	defer mu.Unlock()
+	previous, had := a.loadAsk()
+	if err := a.saveAsk(askRecord{StartedAt: started, Outcome: "starting", LimitAt: limitAt}); err != nil {
+		return time.Time{}, undo, err
+	}
+	return limitAt, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if !had {
+			_ = os.Remove(a.askPath())
+			return
+		}
+		_ = a.saveAsk(previous)
+	}, nil
 }
 
 func (a *Adapter) ended(rec askRecord, waitErr error, stderr []byte) error {

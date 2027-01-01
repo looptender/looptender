@@ -73,6 +73,13 @@ func (t *tick) observedWake() bool {
 	return t.observedOnly() && t.loop.Agent.WakesObserved()
 }
 
+func (t *tick) observedReset(agent config.Agent) decide.ObservedReset {
+	if !t.observedWake() || agent.Adapter != config.SessionpipeAdapter || agent.Sessionpipe == nil {
+		return decide.ObservedResetNone
+	}
+	return sessionpipe.LimitReset(*agent.Sessionpipe, filepath.Join(t.loop.StateDir, "targets", t.res.Target), t.now)
+}
+
 func WakeHoldReason(outcome, code string, until time.Time) string {
 	s := "last wake " + outcome
 	if code != "" {

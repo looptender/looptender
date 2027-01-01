@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/decide"
 )
 
 func SavedReset(target config.Sessionpipe, dir string, now time.Time) (resetsAt time.Time, passed bool) {
@@ -16,10 +17,46 @@ func SavedReset(target config.Sessionpipe, dir string, now time.Time) (resetsAt 
 	if resetsAt, _ = s.spent(now); !resetsAt.IsZero() {
 		return resetsAt, false
 	}
+	return time.Time{}, s.resetPassed(now)
+}
+
+func (s limitsState) resetPassed(now time.Time) bool {
+	passed := false
 	for _, w := range s.Windows {
-		if w.UsedPercent >= 100 && !w.ResetsAt.IsZero() && !w.ResetsAt.After(now) && w.ResetsAt.After(s.ErrorAt) {
-			return time.Time{}, true
+		switch {
+		case w.UsedPercent < 100:
+		case w.ResetsAt.IsZero() || w.ResetsAt.After(now):
+			return false
+		case w.ResetsAt.After(s.ErrorAt):
+			passed = true
 		}
 	}
-	return time.Time{}, false
+	return passed
+}
+
+func (s limitsState) endedAtLimit() time.Time {
+	if s.ErrorClass != string(decide.ErrRateLimit) {
+		return time.Time{}
+	}
+	return s.ErrorAt
+}
+
+func LimitReset(target config.Sessionpipe, dir string, now time.Time) decide.ObservedReset {
+	if target.LimitsFile == "" {
+		return decide.ObservedResetNone
+	}
+	a := New(target, dir)
+	a.CheckAt(now)
+	s := a.loadLimits()
+	limit := s.endedAtLimit()
+	if limit.IsZero() || !s.resetPassed(now) {
+		return decide.ObservedResetNone
+	}
+	mu := askLock(dir)
+	mu.Lock()
+	defer mu.Unlock()
+	if r, ok := a.loadAsk(); ok && r.LimitAt.Equal(limit) && r.Outcome != "refused" {
+		return decide.ObservedResetUsed
+	}
+	return decide.ObservedResetDue
 }

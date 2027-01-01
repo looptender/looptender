@@ -288,7 +288,8 @@ lines of the one configured session and, of those, only these:
   check reads between turns or working again. Looptender does not lift the
   hold itself: a hold is a person's to clear.
 - **Silence is unknown, never idle.** A session that has said nothing for
-  `stale_after` reads unknown, so does one not yet seen, and so does the file
+  `stale_after` reads unknown (except one whose last turn
+  [ended at a usage limit](#limits-from-a-tier-1-file-opt-in)), so does one not yet seen, and so does the file
   while a backlog over 4 MiB is being read over several checks. None of these is
   counted or reported as an outage; an events file that cannot be read
   [is](operations.md#when-the-agent-cannot-be-read) (from v0.6.0). Some harnesses
@@ -421,13 +422,15 @@ loop:
 ```
 
 - **Which rules apply.** With `send: wake_only` the ordinary decision rules run.
-  Only an ordinary wake of an idle session, and the holds, are acted on.
+  Only an ordinary wake of an idle session, one wake after a usage limit
+  resets, and the holds are acted on.
   - A nudge, a re-prompt, a child-error or assignment wake, a stop, a handoff
     and a switch-back are still never made. The reason recorded says so.
   - Idle spacing, the send limit, the deadline, pause, stop and every hold apply
     as for any loop.
   - Nothing is sent while the session waits on a person, is working, has
-    background work, is in error, or reads unknown.
+    background work, is in error, or reads unknown. The one exception is
+    [one wake after a usage limit resets](#one-wake-after-a-limit-resets).
   - Nothing is sent while the [connectivity check](operations.md#idle-wakes-and-the-network)
     fails (from v0.6.0).
   - Nothing is sent while this computer's login session is unavailable to
@@ -488,8 +491,9 @@ loop:
 - **One wake at a time.** While the previous wake's command is still running
   (that is, the agent is still answering), the next is not sent.
   - The record, `targets/<id>/sessionpipe-ask.json`, holds the process ID and
-    its start time, when the wake started, how it ended and the refusal code,
-    and no text. Non-regular, oversized, corrupt or future-dated records do not
+    its start time, when the wake started, how it ended, the refusal code and,
+    for a wake after a usage limit, when that limit ended the turn. It holds
+    no text. Non-regular, oversized, corrupt or future-dated records do not
     hold wakes pending. A process ID that now names another process does not count.
   - A check cancelled while an ask is in flight still waits in the background
     to record that ask's final outcome without overwriting any newer wake.
@@ -519,6 +523,48 @@ loop:
   it. Such a build stops checking that loop: it neither observes nor sends.
   Add `send: wake_only` only once every supervisor of the loop runs a build
   that has it; to go back, remove the line first.
+
+<a id="one-wake-after-a-limit-resets"></a>
+
+### One wake after a limit resets
+
+From v0.7.0. A session whose last turn ended at a usage limit reads as an error
+and not as idle, so the idle wake never reaches it. With `send: wake_only` and a
+[`limits_file`](#limits-from-a-tier-1-file-opt-in), Looptender sends the loop's
+ordinary wake text once after that limit has reset.
+
+- **When.** The last turn ended with the harness's own usage-limit class, the
+  last reading showed a spent window with a reset time, and every spent window
+  has reset. The next check then sends the wake.
+- **No reported reset time.** Nothing is sent. `status` says so and that the
+  person has to continue the chat.
+- **Once for each limit.** The wake's record keeps the time of the turn that
+  ended at the limit, written before the command runs, so a restart or another
+  build does not send it again. If Looptender stops between the two, the wake
+  counts as used. A later turn that ends at a limit is a new limit.
+  - *Answered, failed without a code, or of unknown outcome:* used. The message
+    may have arrived, so it is not repeated. `status` then says the person has
+    to continue the chat.
+  - *Refused:* not used, because Sessionpipe says nothing reached the agent. The
+    rule for [a wake that did not get through](#waking-an-observed-session-opt-in)
+    applies: the next try waits for `loop.progress.min_wake_interval`.
+- **Nothing is sent** if the chat has had a turn since, or after a refusal, a
+  policy block, a restriction, a sign-in error or an unknown error.
+- **Everything else stays in force:** stop, pause, every hold, the operating
+  window, the deadline, `max_sends`, the connectivity check, child and
+  background work, and at least `min_wake_interval` since the last send.
+  `idle_spacing` starts over after an error, so it does not delay this wake.
+- **Where it lands** is the same as for any wake: in the chat if it is
+  [listening](design/sessionpipe-parity.md#a-wake-answered-in-the-chat-itself),
+  otherwise possibly in a copy.
+
+A session that is between turns when its window is spent is not in error, and
+this wake is not for it. Like any silent session it reads unknown after
+`stale_after` (10 minutes by default), so its ordinary idle wake comes after the
+reset only if `stale_after` is longer than the wait.
+
+Tested with fixture files and a stand-in for the sessionpipe command. No real
+limited session has been woken.
 
 <a id="observed-children"></a>
 
@@ -666,18 +712,22 @@ policy class in a turn's error, so a declined Claude Code turn still reads as
 unknown or as finished.
 
 **What a known limit changes.** An observed loop still has no fallbacks, routes
-or switch-back, so a limit never moves it. A limit gives three things:
+or switch-back, so a limit never moves it. A limit gives five things:
 
 - *The wait and the reset time.* An errored turn of class rate_limit, with a
   spent window whose reset is ahead, is recorded as a limit wait: the reason
   reads "at a usage limit that resets in …". With no spent window in the session's last reading,
   the reset time is unknown and the reason says so.
+- *The limit outlasts the silence.* A session at a limit says nothing more, so
+  a turn that ended at a limit goes on reading as one after `stale_after`, until
+  the session's next event. Every other silent session still reads unknown.
 - *A way to carry on.* `status` and `doctor` show a command that starts a lane
   meanwhile, which you run ([how](native-lanes.md#carry-on-at-a-limit)).
 - *No wake into a limit.* With `send: wake_only`, a session that is between
   turns while its last reading shows a spent window is not woken until that
   window's reset. A turn that ended well after the reading, or a later reading
   with room, clears this.
+- *One wake after the reset*, with `send: wake_only` ([below](#one-wake-after-a-limit-resets)).
 
 A reset more than 35 days ahead is not believed. When several windows are
 spent, the latest reset counts.
@@ -933,8 +983,9 @@ read either: a link taken from a file another program writes is not launched.
 - **Live acceptance.** Observing was run once against one real headless Claude
   Code session in an isolated lab ([evidence](testing.md#sessionpipe-observed-sessions-first-live-run-2026-11-24)):
   started, working and ended read as expected, and doctor's steps matched.
-  One wake was delivered to a real agent on 2027-01-01, in a copy of the
-  session ([evidence](testing.md#sessionpipe-first-wake-to-a-real-agent-2027-01-01)). The
+  On 2027-01-01 one wake was answered by a copy of the session
+  ([evidence](testing.md#sessionpipe-first-wake-to-a-real-agent-2027-01-01))
+  and one [in the chat itself](design/sessionpipe-parity.md#a-wake-answered-in-the-chat-itself). The
   [real-program check](#checked-against-the-real-program) runs sessionpipe
   itself with fictional hook events and no agent. Everything else is
   tested with fixture files and a stand-in for the sessionpipe command.
@@ -959,7 +1010,12 @@ read either: a link taken from a file another program writes is not launched.
     (BB's is one) is not found.
   - The session has never had a turn: until then Claude Code has written no
     transcript for sessionpipe to find it by.
-- **A wake to a Claude Code session open in a window is answered by a copy.**
+- **A wake to a Claude Code session open in a window is answered by a copy,
+  unless `sessionpipe wait` is running in that chat.** With it running in the
+  background, one wake was
+  [answered in the chat itself](design/sessionpipe-parity.md#a-wake-answered-in-the-chat-itself)
+  on 2027-01-01. To start it, type in the chat: "Run `sessionpipe wait` in the
+  background and keep it running." Without it:
   Seen live on 2027-01-01 with sessionpipe 0.22.1
   ([evidence](testing.md#sessionpipe-first-wake-to-a-real-agent-2027-01-01)):
   - sessionpipe ran `claude -p --resume <id> --fork-session` and the copy

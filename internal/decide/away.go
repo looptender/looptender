@@ -23,7 +23,7 @@ func CarriesAwayLine(d Decision, in Input) bool {
 	switch d.Action {
 	case Wake:
 		switch d.Reason {
-		case IdleWakeReason, ReplyWakeReason, LaneSettledWakeReason, AssignmentWakeReason:
+		case IdleWakeReason, ReplyWakeReason, LaneSettledWakeReason, AssignmentWakeReason, LimitResetWakeReason:
 			return true
 		}
 	case Nudge:
