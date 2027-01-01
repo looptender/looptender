@@ -660,3 +660,53 @@ func TestAwayNoticeNamesTheDayWhenTheEndIsNotToday(t *testing.T) {
 		t.Fatalf("push data until = %v", got)
 	}
 }
+
+func TestAfkTakesALengthAsAShortFlag(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		end  time.Duration
+	}{
+		{[]string{"afk", "--24h"}, 24 * time.Hour},
+		{[]string{"afk", "--level", "quiet", "--36h"}, 36 * time.Hour},
+		{[]string{"afk", "--1h30m", "--level", "quiet"}, 90 * time.Minute},
+		{[]string{"afk"}, away.DefaultCeiling},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			f := newAwayFixture(t, awayT0)
+			pairAwayTelegram(t, f)
+			if code, out, errs := f.cmd(append(tc.args, "--scope", "loop:example-loop")...); code != exitOK {
+				t.Fatalf("%v = %d %s %s", tc.args, code, out, errs)
+			}
+			if r := f.record(t); !r.End().Equal(awayT0.Add(tc.end)) {
+				t.Fatalf("%v ends %s", tc.args, r.End())
+			}
+		})
+	}
+}
+
+func TestAfkShortLengthIsNeverTakenFromAnotherFlagsValue(t *testing.T) {
+	for _, args := range [][]string{
+		{"afk", "--scope", "--24h"},
+		{"afk", "--24h", "--for", "3h", "--scope", "loop:example-loop"},
+		{"afk", "--24h", "--until", "18:30", "--scope", "loop:example-loop"},
+		{"afk", "--24h", "--3h", "--scope", "loop:example-loop"},
+		{"afk", "--24h", "--24h", "--scope", "loop:example-loop"},
+		{"afk", "--73h", "--scope", "loop:example-loop"},
+		{"afk", "--0h", "--scope", "loop:example-loop"},
+		{"afk", "--24", "--scope", "loop:example-loop"},
+		{"afk", "--24h=false", "--scope", "loop:example-loop"},
+		{"afk", "--24h", "--24h=false", "--scope", "loop:example-loop"},
+		{"afk", "--scope", "loop:example-loop", "--", "--24h"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			f := newAwayFixture(t, awayT0)
+			pairAwayTelegram(t, f)
+			if code, out, errs := f.cmd(args...); code != exitUsage {
+				t.Fatalf("%v = %d %s %s", args, code, out, errs)
+			}
+			if r, err := away.Load(f.awayDir); err != nil || r != nil {
+				t.Fatalf("%v wrote %+v %v", args, r, err)
+			}
+		})
+	}
+}

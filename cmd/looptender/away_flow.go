@@ -49,6 +49,10 @@ func (e *awayPresenceRefused) Error() string {
 }
 
 func awayPlanStart(cur *away.Record, level string, extras []string, digest string, scopes []string, known []away.Project, loops []awayLoopRef, until time.Time, length time.Duration, now time.Time) (awayStartPlan, error) {
+	return awayPlanStartBy(away.CheckSession, cur, level, extras, digest, scopes, known, loops, until, length, now)
+}
+
+func awayPlanStartBy(check string, cur *away.Record, level string, extras []string, digest string, scopes []string, known []away.Project, loops []awayLoopRef, until time.Time, length time.Duration, now time.Time) (awayStartPlan, error) {
 	projects, err := awayCheckScopes(scopes, loops, known)
 	if err != nil {
 		return awayStartPlan{}, err
@@ -58,7 +62,7 @@ func awayPlanStart(cur *away.Record, level string, extras []string, digest strin
 		return awayStartPlan{}, err
 	}
 	level = away.StartLevel(cur, level, now)
-	start := away.Start{Level: level, Extras: away.StartExtras(cur, level, extras, now), Scope: scopes, Projects: projects, Until: until, For: length, By: away.By{Kind: away.ByPerson, Device: awayDevice(), Check: away.CheckSession}, ID: id, Digest: digest}
+	start := away.Start{Level: level, Extras: away.StartExtras(cur, level, extras, now), Scope: scopes, Projects: projects, Until: until, For: length, By: away.By{Kind: away.ByPerson, Device: awayDevice(), Check: check}, ID: id, Digest: digest, Loops: awayReadableLoops(loops)}
 	trying := start
 	if level == away.Extended {
 		trying.By.Check = away.CheckPresence

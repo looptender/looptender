@@ -74,7 +74,7 @@ func Update(dir string, fn func(cur *Record, unreadable bool) (Change, error)) (
 		return cur, nil
 	}
 	next := *c.Next
-	next.Version = Version
+	next.Version = next.format()
 	if !next.Valid() {
 		return cur, errors.New("refusing to write an invalid away record")
 	}

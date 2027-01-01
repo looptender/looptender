@@ -12,6 +12,7 @@ later.
 ```sh
 looptender afk                      # until you are back (at most 24 hours)
 looptender afk --for 3h
+looptender afk --24h                # short for --for 24h; any length works
 looptender afk --level quiet        # quiet, routine (the default) or extended
 looptender afk --level extended --extra deploy-on-merge   # asks Touch ID or your password
 looptender afk --until 18:30        # the next 18:30, or an RFC 3339 time
@@ -64,7 +65,8 @@ looptender afk --digest 4h              # 1h, 2h (the default), 4h, 8h or off
   when it was saved; with `--json`, `phoneScopeUnreadable` says the saved
   file could not be read, which refuses Telegram like none saved. It is the
   scope a start from Telegram uses, and Telegram never widens it.
-- **Ends.** `--for` and `--until` set the end; it may be at most 72
+- **Ends.** `--for`, its short form (`--24h`, `--90m`) and `--until` set the
+  end, one of them at a time; it may be at most 72
   hours after you went away, or 24 at Extended. With neither, the state ends when you come back,
   or after 24 hours, whichever is first.
 - **A person's step.** `afk` is refused from an agent's session, a BB thread or
@@ -109,7 +111,8 @@ the paired chat may send:
 ```text
 /afk                 # Routine (or the current level) for the saved phone scope
 /afk quiet           # quiet or routine; while away, /afk quiet lowers
-/afk routine 3h      # with a length, at most 12 hours
+/afk --24h           # with a length, at most 24 hours; /afk 24h is the same
+/afk quiet --18h     # a level and a length, in either order
 /back                # end away mode
 ```
 
@@ -120,13 +123,20 @@ the paired chat may send:
 - **Quiet and Routine only.** Telegram never starts or extends Extended, never
   raises a level and never changes an Extended absence: those are done at the
   device. `/afk quiet` lowers Routine. `/back` ends any absence.
-- **12 hours.** An absence started from Telegram ends at most 12 hours after
-  it started, however often Telegram extends it; `away status` marks it
-  "started from Telegram". An extend from Telegram of an absence started at
-  the device moves its end to at most 12 hours after the extend, within the
-  device's own limit, and never earlier: when the absence already ends later,
-  the end stays and the reply says so. An extend at the device takes the
-  device's limits, including for an absence started from Telegram. The
+- **12 hours, or up to 24 with a length.** `/afk` alone starts an absence that
+  ends at most 12 hours later. A length you type, such as `/afk --24h`, may be
+  up to 24 hours; a longer one is refused. The hyphens are optional, and a dash
+  your phone puts in their place works too (`/afk —24h`). `away status` marks
+  the absence "started from Telegram".
+- **Extending.** While you are away, a length moves the end to that long after
+  your message, and `/afk` alone to 12 hours after it. However often Telegram
+  extends it, an absence started from Telegram ends at most 24 hours after it
+  started, and `/afk` alone never takes it past 12. An absence started at the
+  device keeps the device's own limit. The end never moves earlier. When a
+  limit cuts the length short, or the end does not move, the reply says so and
+  how to get longer: `/back`, then `/afk --24h`, or extend at the device. An
+  extend at the device takes the device's limits, including for an absence
+  started from Telegram. The
   record keeps who started it and notes when Telegram last started, extended
   or lowered it (`telegramAt`), which `away status` shows.
 - **Checked under the lock.** If away mode is started, lowered, raised or
@@ -134,8 +144,9 @@ the paired chat may send:
   mode changed while this was being checked") and nothing changes; send it
   again.
 - **The reply** has counts and times only, such as "Away, routine, until
-  18:30 · started from Telegram 06:30 · 2 projects · 5 loops"; no project or
-  loop name goes to Telegram. The start notice still goes to every channel, as
+  Tue 15 Dec 18:30 · started from Telegram 06:30 · 2 projects · 5 loops"; no
+  project or loop name goes to Telegram. The start notice still goes to every
+  channel, as
   for `afk`. `/back` sends the usual return notice of counts, or a short reply
   of counts when that notice did not reach Telegram.
 - **Nobody else.** Messages from any other user or chat are ignored. The
@@ -152,8 +163,9 @@ the paired chat may send:
   installed one, and otherwise names it a different or unknown build, with the command
   that restarts it ([which build answers](telegram.md#keeping-the-poller-running)).
 
-Older builds read an absence started from Telegram as unreadable, which counts
-as ended. Run one build on the device.
+v0.6.0 reads an absence of more than 12 hours started from Telegram as
+unreadable, and builds from before `/afk` read any absence started from Telegram
+that way; an unreadable absence counts as ended. Run one build on the device.
 
 ## What agents are told
 
@@ -288,13 +300,22 @@ Away mode (Routine): a loop has an urgent question · 1 waiting
 
 The agent's own text on the phone is not built yet.
 
+## If you write while you are away
+
+A message from you does not end away mode: you may be on your phone. Agents are
+told to check the state when you write, answer you, ask once whether you are
+back, and end it only on your word. They can forget to check
+([what is guaranteed](design/away-mode.md#13-the-away-state-on-every-message-proposed)).
+
 ## Decisions taken for you
 
 `looptender cortex decision add --away aw-7f3c` records a decision with the
 absence it was taken under ([the option](cortex-safe-writes.md#decisions-taken-while-a-person-is-away)).
 The summary marks each one with that id. One recorded after the absence ended
 is listed as "after return" and is not in the decided count, and the command
-prints when the absence ended when it records it. Looptender does
+prints when the absence ended when it records it. One an agent
+records without the id while you are away gets a notice naming it, and is listed
+without the id. Looptender does
 not judge whether a decision fitted the level: read them.
 
 ## Permission prompts from the phone
@@ -405,6 +426,33 @@ Allow may cover the rest of this agent's turn in BB.
   an agent's included; Looptender adds no such ability. Nothing answers a
   prompt by itself.
 
+## Which loops were covered at the start
+
+When the scope names a project, the away record also keeps a list, `loops`, of
+the registered loops whose project could be read at the start: each loop's
+registration id and whether the scope covered it. It holds no names and no
+paths. A loop that names no repository, or whose configuration changed or could
+not be read, is not listed.
+
+The list decides one thing: whether a loop whose configuration [later changed or
+cannot be read](#digests-while-away) is reported. A loop whose configuration
+reads and did not change is decided by its own project, and the list is not
+consulted for it. A loop added later, or a replacement that keeps its name, is
+covered as before. A scope of only loop names has no list; the name decides.
+
+- **Running `afk` again** during an absence keeps the loops already listed as
+  they are and adds those whose project can be read then. With another scope,
+  the list starts again, because the old one says what the old scope covered.
+- **At most 128 loops** are listed, as many as the registry holds. Past that,
+  which takes loops removed and added within one absence, no list is saved, and
+  every loop whose project is not certain is reported, as for one not listed.
+- **Older builds.** A record with the list has `"version": 2`; one without it
+  stays at 1. A build from before the list cannot read version 2: it treats
+  away mode as ended, says that the record could not be read, and hands over
+  nothing. It also leaves such an absence out of `away history`. Its loops are
+  still checked. If you go back to such a build while away, run `looptender
+  afk` again from it.
+
 ## Digests while away
 
 A digest is a short "So far" push of counts while you are away.
@@ -415,6 +463,13 @@ A digest is a short "So far" push of counts while you are away.
   without `--digest` keeps the cadence you chose; with it, the new cadence
   applies and the count so far carries over. `away status` shows the cadence,
   how many have gone out and how many notices are waiting.
+- **Over 24 hours.** At the default cadence 11 digests go out, within the 12.
+  At `1h` the twelfth goes out after 12 hours. After that no digest comes, and
+  each notice pushes as it happens instead of waiting. The other limits also
+  count per absence, whatever its length. Of the 24 Telegram notices, the last
+  6 are kept for refusal, restriction and spend holds; the rest are then held
+  back and counted in the next digest. Past 24 permission prompts, a prompt
+  waits in BB and `away status` counts it.
 - **When it goes out.** A loop in scope checks for a due digest after each of
   its checks (not on a dry run). It claims the digest in the away record before
   it reads anything, so two loops never send the same one, and a digest whose
@@ -438,10 +493,13 @@ A digest is a short "So far" push of counts while you are away.
 - **A changed or unreadable configuration under a project scope.** A loop's
   project comes from its configuration. When that file changed in a folder its
   agent may write, its record cannot be read, or the file does not load, the
-  project is not certain. While the scope names a project, such a loop then
-  counts for the notices that go to a paired Telegram at once, the digests and
-  the counts of `away status` and `back`, which also list its configuration as
-  not read. So a loop may be reported although it belongs to another project.
+  project is not certain. While the scope names a project, [what was so when
+  away mode started](#which-loops-were-covered-at-the-start) decides such a
+  loop. One that was covered then, or that was not recorded, counts for the
+  notices that go to a paired Telegram at once, the digests and the counts of
+  `away status` and `back`, which also list its configuration as not read. One
+  that was not covered then does not count. So only a loop that was not
+  recorded may be reported although it belongs to another project.
   It counts for nothing else: no permission notice, no question and no away line
   in a wake; it neither counts for "every loop in scope is held" nor sends that
   notice; and its own notices are not held for the digest, so they go out as
@@ -567,9 +625,10 @@ read. A loop whose controls, state, lanes, log or configuration cannot be read
 is named under "Could not read", and the heading says how many loops that is.
 Lists are cut to their newest 50 rows.
 
-A registered loop whose configuration cannot be read has no known project, so
-with a project scope it counts as unread even when it belongs elsewhere, and
-"All clear" does not show. Repair its configuration, or, if the loop is gone,
+A registered loop whose configuration cannot be read has no known project. With
+a project scope, [the list from the start](#which-loops-were-covered-at-the-start)
+decides whether it counts; one that is not listed counts as unread even when it
+belongs elsewhere, and "All clear" does not show. Repair its configuration, or, if the loop is gone,
 find its id with `looptender registry list` and drop it with `looptender
 registry remove --id ID`. With loop scopes only, the name decides and other
 loops are ignored.
