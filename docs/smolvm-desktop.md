@@ -6,7 +6,7 @@ Give a [smolvm](https://github.com/smol-machines/smolvm) machine a graphical des
 
 **What it does not give you.** It does not make an agent use the desktop. Looptender does not look at the desktop, drive it or record it: the scripts are an example you run. Whether your agent can drive a Linux desktop is up to the agent: see [What an agent needs](#what-an-agent-needs).
 
-**What has been tried.** One run in one machine on one Mac on December 30, 2026, with smolvm 1.46.4, with scripted pointer movement and a stand-in for Claude Code. No real agent, key or sign-in was used. [What was tested](#what-was-tested) lists it.
+**What has been tried.** One run in one machine on one Mac on December 30, 2026, with smolvm 1.46.4, with scripted pointer movement and a stand-in for Claude Code. No real agent, key or sign-in was used in that run. [What was tested](#what-was-tested) lists it. On January 1, 2027, [a real agent used this desktop](whole-computer.md#a-real-agent-on-that-desktop), with Looptender on the Mac.
 
 ## Set it up
 
