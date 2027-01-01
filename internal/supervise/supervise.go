@@ -90,8 +90,10 @@ type Options struct {
 	InboxDir                string
 	MessagesDir             string
 	ProviderRestrictionsDir string
+	Away                    func() bool
 	Notes                   []string
 	SavedHold               func(*control.File) error
+	PeerSavedHold           func(string, *config.Config, *control.File) error
 }
 
 type ProbeNote struct {
@@ -354,6 +356,7 @@ type tick struct {
 	accountHolds             accounts.AccountHoldsFile
 	accountHoldsErr          error
 	refusedAccount           string
+	observedAgent            config.Agent
 	limitAnswered            bool
 	answerForAllModels       bool
 }
@@ -1116,6 +1119,7 @@ func (t *tick) run() error {
 	}
 	in.AfterDecline = !t.st.DeclineHeldAt.IsZero()
 	in.DeclineAcknowledged = restricted && t.st.DeclineHeldTarget == target
+	t.observedAgent = agent
 	if restricted {
 		t.refusedAccount = agent.Account
 	}
@@ -2633,7 +2637,17 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		if usage != nil {
 			text = t.unknownErrorText(usage)
 		}
-		t.report("await_user", text, data)
+		notice := t.holdNoticeFor(d.Reason)
+		if t.alreadyTold(notice) {
+			return nil
+		}
+		if notice != nil {
+			t.findWaiting(notice)
+			text = notice.describe(text, data)
+		}
+		if sent, _ := t.reportSent("await_user", text, data); sent {
+			t.noteHoldNotice(notice)
+		}
 	case decide.Stop:
 		if _, err := t.reserveSend("stop", t.res.Target); err != nil {
 			t.warn("the stop could not be recorded before it was made, so a later check may make it again: %v", err)
