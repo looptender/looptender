@@ -41,6 +41,7 @@ type initOptions struct {
 	maxSends                                             int64
 	name, project, directory, task, taskFile             string
 	displayName                                          string
+	grokTransport                                        string
 	succeeds                                             string
 	reviewCarry                                          *reviewLevelCarryPlan
 	decisionsPath                                        string
@@ -157,6 +158,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.Int64Var(&o.maxSends, "max-sends", 0, "total automatic send attempts while this limit is enabled; zero disables")
 	fs.StringVar(&o.deadline, "deadline", "", "RFC3339 cutoff for future supervision; does not cancel running turns")
 	fs.StringVar(&o.agent, "agent", "", "bb, claude, codex, cursor, antigravity, acp, or sessionpipe (an observed session, never woken unless --wake-when-idle); detects installed CLIs")
+	fs.StringVar(&o.grokTransport, "grok-transport", "", "cursor (Grok Build): print runs one agent -p command per turn; acp runs grok agent stdio, which can report a rate limit, hold for permission requests and use fallbacks and --account-dir (experimental: tried once with a real login, on macOS). Default: print when the agent command is on PATH, otherwise acp")
 	fs.StringVar(&o.acpCommand, "acp-command", "", "acp: explicit locally installed ACP agent executable name or path (never downloaded or auto-installed)")
 	fs.Func("acp-arg", "acp: argument passed to --acp-command; repeatable", func(s string) error {
 		o.acpArgs = append(o.acpArgs, s)
@@ -170,7 +172,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.BoolVar(&o.wakeWhenIdle, wakeWhenIdleFlag, false, "sessionpipe: also wake the session when it is idle, with the text of --task or --task-file and at most --max-sends times; shows what it will send and writes only after you type yes (a person's choice, refused from an agent session)")
 	fs.StringVar(&o.thread, "thread", "", "existing BB thread ID; required for bb")
 	fs.StringVar(&o.provider, "provider", "", "existing BB thread provider label; required for bb")
-	fs.StringVar(&o.account, "account-dir", "", "existing Claude Code or Codex account configuration directory")
+	fs.StringVar(&o.account, "account-dir", "", "existing Claude Code or Codex account configuration directory, or with --grok-transport acp a Grok Build home")
 	fs.StringVar(&o.accountID, "account", "", "accounts catalog ID of the account you name for the first route (looptender accounts list); fills --account-dir from it and writes account: ID")
 	fs.StringVar(&o.group, "group", "", "primary quota pool label (default: the named account's label, else provider)")
 	fs.StringVar(&o.model, "model", "", "headless model (default: CLI configuration)")
@@ -236,6 +238,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	}
 	if o.advanced && o.nonInteractive {
 		e.errf("init: --advanced applies to the questions; --non-interactive asks none")
+		return exitUsage
+	}
+	if problem := grokTransportProblem(&o); problem != "" {
+		e.errf("init: %s", problem)
 		return exitUsage
 	}
 	if o.report != "" && o.report != initReportTelegram && o.report != initReportOff {
@@ -484,7 +490,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	}
 	fmt.Fprintln(e.stdout, initBindingNotice(o))
 	if o.agent == "cursor" {
-		fmt.Fprintln(e.stdout, initCursorNotice)
+		fmt.Fprintln(e.stdout, initGrokNotice(o.grokTransport))
 	}
 	if o.agent == "antigravity" {
 		fmt.Fprintln(e.stdout, initAntigravityNotice)
@@ -668,7 +674,7 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 	}
 	var installed []string
 	for _, a := range []string{"codex", "claude", "bb", "cursor", "antigravity"} {
-		if _, err := lookPath(initCLIName(a)); err == nil {
+		if _, err := lookPath(initCLIName(a)); err == nil || a == "cursor" && initFound(grokProgram, lookPath) {
 			installed = append(installed, a)
 		}
 	}
@@ -681,7 +687,7 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 		if missing == nil {
 			return errors.New("no agent CLI that looptender can start was found on PATH; to watch a session sessionpipe reports, run init --agent sessionpipe")
 		}
-		return errors.New("no supported CLI found on PATH (codex, claude, bb, Grok Build (formerly Cursor) CLI agent, or Antigravity CLI agy)")
+		return errors.New("no supported CLI found on PATH (codex, claude, bb, Grok Build (formerly Cursor) CLI agent or grok, or Antigravity CLI agy)")
 	}
 	if o.short {
 		return collectShortInit(e, o, p, installed, lookPath, visited)
@@ -752,7 +758,9 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 	} else {
 		switch o.agent {
 		case "cursor":
-			fmt.Fprintln(e.stdout, "Grok Build (formerly Cursor) uses the agent CLI and inherits its existing login. Setup writes print mode, which has no separate account directories or fallbacks; cursor.transport: acp has both, written by hand after setup (docs/cursor.md#the-acp-transport).")
+			if err := askGrokTransport(e.stdout, o, p, lookPath, visited); err != nil {
+				return err
+			}
 		case "antigravity":
 			fmt.Fprintln(e.stdout, "Antigravity uses the agy CLI over ACP and inherits its existing login. Separate account directories are unsupported. Fallbacks are added after setup and need a model: pass --model to init, then use looptender fallbacks add.")
 		default:
@@ -838,8 +846,12 @@ func collectInit(e env, o *initOptions, input io.Reader, lookPath func(string) (
 			}
 		}
 	}
-	if !visited["fallback"] && o.agent != "cursor" && o.agent != "antigravity" && o.routes != config.RoutesStandard && (o.newThread.Provider == "" || o.newThread.Provider == "none") {
-		fmt.Fprintln(e.stdout, "Optional fallbacks use existing logins. Use the same quota label for accounts sharing limits. Blank keeps a single agent. To add a second model on the same login, finish setup, then run looptender fallbacks add with --model and a --group of its own.")
+	if !visited["fallback"] && (o.agent != "cursor" || o.grokTransport == config.CursorTransportACP) && o.agent != "antigravity" && o.routes != config.RoutesStandard && (o.newThread.Provider == "" || o.newThread.Provider == "none") {
+		fmt.Fprint(e.stdout, "Optional fallbacks use existing logins. Use the same quota label for accounts sharing limits. Blank keeps a single agent.")
+		if o.agent != "cursor" {
+			fmt.Fprint(e.stdout, " To add a second model on the same login, finish setup, then run looptender fallbacks add with --model and a --group of its own.")
+		}
+		fmt.Fprintln(e.stdout)
 		for {
 			a, err := ask("Next fallback agent (claude/codex, blank to finish)", "")
 			if err != nil {
@@ -923,8 +935,9 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 		return nil, nil, err
 	}
 	var err error
-	if o.agent == "cursor" && len(o.fallbacks) > 0 {
-		return fail(errors.New("cursor does not support --fallback in init, which writes print mode; set up the loop, then set cursor.transport: acp by hand to use fallbacks (docs/cursor.md#the-acp-transport)"))
+	chooseGrokTransport(o, lookPath)
+	if o.agent == "cursor" && o.grokTransport != config.CursorTransportACP && len(o.fallbacks) > 0 {
+		return fail(errors.New("Grok Build in print mode cannot have --fallback; add --grok-transport acp to use fallbacks (docs/cursor.md#the-acp-transport)"))
 	}
 	if o.agent == "antigravity" && len(o.fallbacks) > 0 {
 		return fail(errors.New("antigravity does not support --fallback in init; set up the loop, then add fallbacks with fallbacks add (antigravity.model must be set)"))
@@ -1043,6 +1056,8 @@ func planInit(ctx context.Context, o *initOptions, lookPath func(string) (string
 	var primary config.Agent
 	if o.agent == "acp" {
 		primary, err = initACPAgent(*o, lookPath)
+	} else if o.agent == "cursor" && o.grokTransport == config.CursorTransportACP {
+		primary, err = initGrokACPAgent(*o, lookPath)
 	} else {
 		primary, err = initAgent(o.agent, o.account, o.group, o.model, o.project, lookPath)
 	}
@@ -1273,7 +1288,7 @@ func initAgent(kind, account, group, model, project string, lookPath func(string
 		return a, errors.New("agent must be bb, claude, codex, cursor, or antigravity")
 	}
 	if kind == "cursor" && account != "" {
-		return a, errors.New("cursor does not support --account-dir; existing Grok Build (formerly Cursor) CLI login and environment are inherited")
+		return a, errors.New("Grok Build in print mode does not support --account-dir and inherits the existing login; add --grok-transport acp to use a Grok Build home")
 	}
 	if kind == "antigravity" && account != "" {
 		return a, errors.New("antigravity does not support --account-dir; existing Antigravity CLI login and environment are inherited")

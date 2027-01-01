@@ -17,7 +17,7 @@ import (
 
 const initTaskLimit = 1 << 20
 
-const initCursorNotice = "Grok Build (formerly Cursor) starts a separate CLI conversation; existing IDE chats are not attached. Interactive permission bridging, quota/reset detection and fallback recovery are unavailable in print mode; cursor.transport: acp, written by hand, can have fallbacks. Existing permissions are inherited. Doctor can check the stored login; models, quota and permissions stay unverified. One CLI version has been inspected and walked through live once on macOS; other versions and platforms are unverified."
+const initCursorNotice = "Grok Build (formerly Cursor) starts a separate CLI conversation; existing IDE chats are not attached. Interactive permission bridging, quota/reset detection and fallback recovery are unavailable in print mode; --grok-transport acp holds for permission requests and can have fallbacks. Existing permissions are inherited. Doctor can check the stored login; models, quota and permissions stay unverified. One CLI version has been inspected and walked through live once on macOS; other versions and platforms are unverified."
 
 const initTaskBindingNotice = "Task binding: snapshot imported into prompt.md at creation. Later edits to the original task source are not tracked; supervision rereads the saved prompt.md when preparing task prompts."
 
@@ -196,7 +196,7 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 		r.Limitations = append(r.Limitations, notice)
 	}
 	if o.agent == "cursor" {
-		r.Limitations = append(r.Limitations, initCursorNotice)
+		r.Limitations = append(r.Limitations, initGrokNotice(o.grokTransport))
 	}
 	if o.agent == "antigravity" {
 		r.Limitations = append(r.Limitations, initAntigravityNotice)

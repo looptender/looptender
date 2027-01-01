@@ -1,0 +1,1 @@
+- A Grok Build loop on the ACP transport now recognises a usage limit that Grok Build reports without retrying first. Before, that limit counted as an unexplained failure, so a confirmed fallback did not take over. Seen with `grok` 1.0.116 offline with a stand-in endpoint; a real limit has not been seen ([details](docs/cursor.md#the-acp-transport)).

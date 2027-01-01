@@ -137,7 +137,7 @@ func controlWithout(t *testing.T, b []byte, lift bool) control.File {
 func (f *openFixture) recordHome(t *testing.T, name, value string) {
 	t.Helper()
 	file, body := "session-home.json", ""
-	if name == "GROK_HOME" {
+	if settings, _ := f.loop["cursor"].(map[string]any); name == "GROK_HOME" && settings["transport"] == "acp" {
 		file, body = "acp-grok-home", value+"\n"
 	} else {
 		b, _ := json.Marshal(map[string]any{"version": 1, "name": name, "value": value})
@@ -184,6 +184,7 @@ func TestOpenEveryProviderWithAStandIn(t *testing.T) {
 		{"codex", nil, "CODEX_HOME", "codex-app", "codex://threads/" + openExampleSession, ""},
 		{"antigravity", nil, "", "antigravity-terminal", "--conversation " + openExampleSession, ""},
 		{"cursor", map[string]any{"transport": "acp"}, "GROK_HOME", "grok-build-terminal", "--resume " + openExampleSession, "grok:/accounts/example-grok\n"},
+		{"cursor", nil, "GROK_HOME", "grok-build-terminal", "--resume " + openExampleSession, "grok:/accounts/example-grok\n"},
 	} {
 		t.Run(tc.way, func(t *testing.T) {
 			old := openGOOS
@@ -293,7 +294,11 @@ func TestOpenAppNeedsTheRecordedFolder(t *testing.T) {
 }
 
 func TestOpenUnsupportedProviderSaysSo(t *testing.T) {
-	f := newOpenFixture(t, "cursor", nil)
+	f := newOpenFixture(t, "claude", nil)
+	delete(f.loop, "claude")
+	f.loop["adapter"] = "process"
+	f.loop["process"] = map[string]any{"status_command": []string{f.cli}, "resume_command": []string{f.cli}}
+	f.save(t)
 	r := f.report(t)
 	if r.Unsupported == "" || len(r.Ways) != 0 {
 		t.Fatalf("%+v", r)

@@ -107,7 +107,7 @@ func TestSetupAddsTheSinkOnceAfterATypedYes(t *testing.T) {
 	review, after, _ := strings.Cut(out, "Type yes to run it")
 	for _, want := range []string{"\n  " + sessionpipeSinkLine(events) + "\n", events, "sessionpipe sink remove looptender",
 		"sessionpipe sink list", "still writes to this file", "no other loop uses it", "Keep shared or pre-existing files",
-		"every agent session on this computer, not only this one", "title, folder, repository, branch, model, link and account id", "this computer's name", "no conversation text", "currently restrict access to your account", "start of a first prompt"} {
+		"every agent session on this computer, not only this one", "title, folder, repository, branch, model, link and account id", "this computer's name", "no conversation text", "folder mode excludes other accounts", "Check access lists", "start of a first prompt"} {
 		if !strings.Contains(review, want) {
 			t.Errorf("the review lacks %q:\n%s", want, review)
 		}

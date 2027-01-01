@@ -39,8 +39,10 @@ You need sessionpipe 0.18.0 or later with its hooks installed
 Claude Code session of your own that you can type into. Nothing below sends
 anything to that session.
 
-From v0.7.0 steps 1 and 2 are one command when it runs
-[inside the chat itself](#setting-up-from-inside-the-chat).
+From v0.7.0, one command [inside the chat](#setting-up-from-inside-the-chat)
+can identify the session and write the loop configuration. You still need
+to run `sessionpipe sink list` in your own terminal before adding a sink.
+If a suitable sink exists, use its private file and skip the add.
 
 1. **Find the session's id.** In that Claude Code session, type
    `! echo $CLAUDE_CODE_SESSION_ID`. The session is `claude-code:` followed by
@@ -67,8 +69,9 @@ From v0.7.0 steps 1 and 2 are one command when it runs
    private setup directory and prints the three commands of the steps below,
    then how to keep the checks running after the terminal closes or across
    restarts, and the `status` command (the last two from v0.7.0). The events
-   file defaults to `sessionpipe-events.jsonl` inside that directory, which
-   only you can read. Pass `--events-file PATH` to choose another, and
+   file defaults to `sessionpipe-events.jsonl` inside that directory.
+   Check the file and folder access lists before sharing session activity
+   with the sink. Pass `--events-file PATH` to choose another file, and
    `--non-interactive` (with `--json` for a script) to be asked nothing. An id
    given without its harness is refused with the whole value to use, and plain
    `looptender init` names this command when sessionpipe is on `PATH` (both
@@ -121,6 +124,8 @@ From v0.7.0 steps 1 and 2 are one command when it runs
    terminal. Use `--background` to keep the checks running after it closes, or
    on macOS and Linux `enable` and then `service install` to keep them running
    across restarts; `init` prints each command.
+
+<a id="undo-observed-setup"></a>
 
 To undo setup, stop this loop and run `sessionpipe sink list` again.
 Leave reused sinks and shared files in place. Remove a sink with
