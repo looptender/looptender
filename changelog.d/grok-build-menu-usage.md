@@ -1,0 +1,1 @@
+- The macOS menu's usage list includes Grok Build accounts. It shows a figure only when Grok Build reported one, and **Not reported** otherwise. An older menu keeps working with this build and does not show them.

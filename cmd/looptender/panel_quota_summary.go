@@ -8,6 +8,7 @@ type panelQuotaList struct {
 	Complete       bool                `json:"complete"`
 	Accounts       []panelQuotaAccount `json:"accounts"`
 	Omitted        int                 `json:"omitted"`
+	GrokAccounts   []panelQuotaAccount `json:"grokAccounts,omitempty"`
 }
 type panelQuotaAccount struct {
 	UsageUpdating *accounts.UsageUpdating `json:"usageUpdating,omitempty"`
@@ -55,10 +56,11 @@ func panelQuotaSummary(r dockReport) *panelQuotaList {
 				out.WorkerEligible = true
 			}
 		}
+		list := &out.Accounts
 		if c.Provider == "cursor" {
-			continue
+			list = &out.GrokAccounts
 		}
-		if len(out.Accounts) >= 16 {
+		if len(*list) >= 16 {
 			out.Omitted++
 			continue
 		}
@@ -66,7 +68,7 @@ func panelQuotaSummary(r dockReport) *panelQuotaList {
 		if q == nil {
 			q = &accounts.QuotaView{State: "unavailable", Reason: "unsupported_provider", Freshness: "unavailable"}
 		}
-		out.Accounts = append(out.Accounts, panelQuotaAccount{UsageUpdating: menuUsageUpdating(c.UsageUpdating), ID: c.Handle, Label: clip(c.Label, 120), Provider: c.Provider, Summary: accounts.SummarizeQuota(q.Polled(), r.ReadAt)})
+		*list = append(*list, panelQuotaAccount{UsageUpdating: menuUsageUpdating(c.UsageUpdating), ID: c.Handle, Label: clip(c.Label, 120), Provider: c.Provider, Summary: accounts.SummarizeQuota(q.Polled(), r.ReadAt)})
 	}
 	return out
 }
