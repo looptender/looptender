@@ -2353,7 +2353,7 @@ Positive evidence is preferred over a gap: an error state, or a connectivity che
 keepgoing net-retry --max-wait 2h --attempts 6 -- git push origin cb/example
 ```
 
-This reruns the command only when it failed while the network was down. When `--attempts` runs out while still offline, it returns the command's own exit code. A failure while the network is reachable is returned at once, so a rejected push or merge is never repeated blindly. Connectivity is an HTTP GET to `LOOPTENDER_NET_PROBE_URL`, which defaults to `https://api.github.com/zen`. Set `LOOPTENDER_NET_PROBE` to a shell command to check connectivity your own way. Both are also read under their [earlier name](configuration.md#environment-variables)s.
+This reruns the command only when it failed while the network was down. When `--attempts` runs out while still offline, or `net-retry` is interrupted, it returns the command's own exit code. A failure while the network is reachable is returned at once, so a rejected push or merge is never repeated blindly. Connectivity is an HTTP GET to `LOOPTENDER_NET_PROBE_URL`, which defaults to `https://api.github.com/zen`. Set `LOOPTENDER_NET_PROBE` to a shell command to check connectivity your own way. Both are also read under their [earlier name](configuration.md#environment-variables)s.
 
 ### Saved headless resume IDs
 
