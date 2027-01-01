@@ -319,6 +319,10 @@ See [Grok Build supervision](cursor.md) for stdin transport, exact identity, out
 
 <a id="generic-acp-agent"></a>
 
+## Antigravity permission mode
+
+On an `adapter: antigravity` route you can add `mode` under `antigravity` in the loop or its fallback file (unreleased). Only `default`, `accept-edits` and `plan` are accepted. `accept-edits` covers file edits only. Commands still ask unless your own rules allow them. Omit the key to send no mode request. Set `default` explicitly to reset a saved mode. See [permission mode](antigravity.md#permission-mode) for resume checks and failures.
+
 ## Generic ACP agent
 
 From v0.6.0; **fixture-tested with stand-in agents only, no live third-party ACP agent has been verified end to end**. `adapter: acp` supervises any stdio Agent Client Protocol (ACP) agent through Looptender's detached ACP worker, without bespoke per-agent transport glue.

@@ -83,7 +83,14 @@ func antigravityStandIn() {
 		current["model"] = "claude-opus-5-5"
 	}
 	options := func() []any {
-		return []any{map[string]any{"id": "model", "currentValue": current["model"]}, map[string]any{"id": "thought_level", "currentValue": current["thought_level"]}}
+		out := []any{map[string]any{"id": "model", "currentValue": current["model"]}, map[string]any{"id": "thought_level", "currentValue": current["thought_level"]}}
+		if mode == "offer-mode" || mode == "refuse-mode" {
+			if current["mode"] == "" {
+				current["mode"] = "default"
+			}
+			out = append(out, map[string]any{"id": "mode", "currentValue": current["mode"], "options": []any{map[string]string{"value": "accept-edits"}}})
+		}
+		return out
 	}
 	for {
 		f, ok := read()
@@ -94,6 +101,10 @@ func antigravityStandIn() {
 		case "session/set_config_option":
 			id, value := text(f.Params["configId"]), text(f.Params["value"])
 			note(map[string]any{"event": "config", "id": id, "value": value})
+			if mode == "refuse-mode" && id == "mode" {
+				send(map[string]any{"id": f.ID, "error": map[string]any{"code": -32003, "message": "fictional"}})
+				continue
+			}
 			if mode != "ignore-config" {
 				current[id] = value
 			}
@@ -1142,5 +1153,36 @@ func TestAntigravityRunnerClearUnconfirmedStopsAndRecovers(t *testing.T) {
 	waitFor(t, w.a.dir, Finished)
 	if obs := w.observe(t); obs.State != decide.Idle {
 		t.Fatalf("resumed turn after clear: %+v", obs)
+	}
+}
+
+func TestAntigravityRunnerMode(t *testing.T) {
+	for _, scenario := range []string{"offer-mode", "refuse-mode", "missing-mode"} {
+		t.Run(scenario, func(t *testing.T) {
+			w := newAntigravityWorld(t, scenario, false)
+			w.a.cfg.Model, w.a.cfg.Effort, w.a.cfg.Mode = "gemini-4-neon", "medium", "accept-edits"
+			for i := 0; i < 2; i++ {
+				w.send(t, "example")
+				waitFor(t, w.a.dir, Finished)
+				obs := w.observe(t)
+				if scenario != "offer-mode" {
+					want := "mode_not_confirmed"
+					if scenario == "missing-mode" {
+						want = "mode_unavailable"
+					}
+					if obs.ErrorClass != decide.ErrUnknown || obs.Evidence.Code != want || len(w.named(t, "prompt")) != 0 {
+						t.Fatalf("%+v %v", obs, w.events(t))
+					}
+					return
+				}
+				if obs.State != decide.Idle {
+					t.Fatal(obs)
+				}
+			}
+			requests := w.named(t, "config")
+			if len(requests) != 6 || requests[2]["id"] != "mode" || requests[5]["value"] != "accept-edits" || len(w.named(t, "resume")) != 1 || len(w.named(t, "prompt")) != 2 {
+				t.Fatal(w.events(t))
+			}
+		})
 	}
 }

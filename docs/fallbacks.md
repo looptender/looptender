@@ -349,7 +349,7 @@ candidates:
   - id: antigravity-gemini
     adapter: antigravity
     provider: antigravity            # probe.kind defaults to antigravity
-    antigravity: {workdir: /private/example-project, model: gemini-4-carbon, effort: medium}
+    antigravity: {workdir: /private/example-project, model: gemini-4-carbon, effort: medium, mode: default}
 ```
 
 The first takeover starts a new ACP conversation with the brief, and a later one resumes it; see [Antigravity routes and probes](antigravity.md#routes-and-probes). Opus is refused. One Antigravity login per device: Antigravity routes share one subscription and, by default, the `antigravity` group, so one never hands off to another, even between the Gemini and the Claude and GPT windows. An Antigravity route hands off only at a limit read from `/usage` before a send, never because a turn failed.

@@ -959,6 +959,8 @@ func limitsHeadlessPermissionOf(a config.Agent) string {
 		return a.Claude.PermissionMode
 	case a.Codex != nil:
 		return a.Codex.Sandbox
+	case a.Antigravity != nil:
+		return a.Antigravity.Mode
 	}
 	return ""
 }

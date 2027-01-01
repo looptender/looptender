@@ -39,6 +39,9 @@ var limitsKindStarts = map[string]string{
 }
 
 func limitsPermissionText(a config.Agent) string {
+	if a.Antigravity != nil {
+		return a.Antigravity.ModeDescription()
+	}
 	if said := limitsPermissionSaid[limitsPermissionWord(a)]; said != "" {
 		return said
 	}

@@ -133,6 +133,16 @@ On 2026-12-30 the installed `agy 1.6.5` was run as `agy acp --stdio` against a s
 
 Not checked on `1.6.5`: a real turn, `/usage`, `agy login --status`, permission requests, refusals and limits. Each needs the real account.
 
+## Permission mode
+
+Unreleased, tested with stand-ins. A person can set `antigravity.mode` on a primary or fallback route. Choose `default` to use the agent's normal permission rules, `plan` for planning or `accept-edits` for file edits only. Commands still ask unless your own rules allow them. Looptender cancels a permission request and holds for you. It never selects a mode on its own.
+
+After every new or resumed open, the worker checks that `configOptions` offers your choice. After model and effort setup it sends `session/set_config_option` with `configId: "mode"`, even if the reported mode already matches. A missing choice, refusal or different echo stops the turn before any prompt. A missing choice shows `mode_unavailable`. A refusal or different echo shows `mode_not_confirmed`. Both stay `unknown` and cause no handoff.
+
+**To reset a saved mode, set `mode: default` explicitly.** Removing the key sends no mode request. The [ACP resume response](https://agentclientprotocol.com/protocol/v1/schema#resumesessionresponse) can report the current value in `configOptions` or `modes.currentModeId`. With no key, a reported non-default mode stops the turn. If neither field reports a mode, Looptender keeps the existing behaviour and cannot tell whether the agent retained an earlier choice.
+
+See [Antigravity lanes](design/antigravity-lanes.md) for the separate lane decision. `lanes spawn` still refuses Antigravity.
+
 ## Model and effort
 
 `antigravity.model` and `antigravity.effort` name an ACP config option value, for example `gemini-4-carbon` and `medium` (the values `session/new` lists under `configOptions`, not the `agy models` IDs with an effort suffix). Before every prompt the worker sends `session/set_config_option` for each one that differs and waits for the agent to echo the requested value; a refusal or a different echo ends the turn before the prompt is sent. A resumed session starts on the agent's default model again (seen with `agy` 1.5.28), which is why the model is set every turn.
@@ -217,6 +227,7 @@ loop:
   antigravity:
     cli: agy           # optional; defaults to "agy"
     workdir: ./project # required
+    mode: default
     sandbox: true      # optional; passes --sandbox
     agent: ""          # optional; passes --agent <name>
     add_dir: []        # optional; repeatable --add-dir (max 16)

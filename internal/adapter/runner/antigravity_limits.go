@@ -29,6 +29,7 @@ const (
 type antigravityFacts struct {
 	turn, model           string
 	refused, modelBlocked bool
+	modeFailure           string
 	promptError           bool
 	errorCode             int
 	endedAt               time.Time
@@ -56,6 +57,7 @@ func (d Dir) saveAntigravityFacts(f antigravityFacts) error {
 		Turn          string `json:"turn"`
 		Model         string `json:"model"`
 		Refused       bool   `json:"refused"`
+		ModeFailure   string `json:"modeFailure,omitempty"`
 		ModelBlocked  bool   `json:"modelBlocked"`
 		PromptError   bool   `json:"promptError"`
 		ErrorCode     int    `json:"errorCode"`
@@ -65,7 +67,7 @@ func (d Dir) saveAntigravityFacts(f antigravityFacts) error {
 		AuthRequired  bool   `json:"authRequired,omitempty"`
 		NotFound      bool   `json:"sessionNotFound,omitempty"`
 		Unopenable    bool   `json:"sessionUnopenable,omitempty"`
-	}{1, f.turn, f.model, f.refused, f.modelBlocked, f.promptError, f.errorCode, f.endedAt.UnixMilli(), f.quotaExceeded, resets, f.authRequired, f.sessionNotFound && !f.authRequired, f.unopenable && !f.authRequired && !f.sessionNotFound})
+	}{1, f.turn, f.model, f.refused, f.modeFailure, f.modelBlocked, f.promptError, f.errorCode, f.endedAt.UnixMilli(), f.quotaExceeded, resets, f.authRequired, f.sessionNotFound && !f.authRequired, f.unopenable && !f.authRequired && !f.sessionNotFound})
 	if err != nil {
 		return err
 	}
@@ -108,7 +110,11 @@ func (d Dir) antigravityFacts(turn string) (antigravityFacts, bool) {
 		return antigravityFacts{}, false
 	}
 	var f antigravityFacts
-	if _, lost := fields["sessionNotFound"]; auth && lost {
+	if _, mode := fields["modeFailure"]; auth && mode {
+		if !acpString(fields, "modeFailure", &f.modeFailure) || (f.modeFailure != "mode_unavailable" && f.modeFailure != "mode_not_confirmed") {
+			return antigravityFacts{}, false
+		}
+	} else if _, lost := fields["sessionNotFound"]; auth && lost {
 		if !acpFlag(fields, "sessionNotFound", &f.sessionNotFound) || !f.sessionNotFound {
 			return antigravityFacts{}, false
 		}
@@ -212,6 +218,9 @@ func (a *Antigravity) classifyFailed(ctx context.Context, v antigravityView, fai
 	case facts.refused:
 		failed.ErrorClass = decide.ErrRefused
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "antigravity_acp", Code: "refusal", ExitCode: exit})
+		return failed
+	case facts.modeFailure != "":
+		failed.Evidence = evidence.Clean(evidence.Detail{Source: "antigravity_acp", Code: facts.modeFailure, ExitCode: exit})
 		return failed
 	case facts.modelBlocked:
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "antigravity_acp", Code: "model_not_allowed", ExitCode: exit})
