@@ -61,6 +61,7 @@ type Options struct {
 	DryRun                  bool
 	BacklogQuery            prbacklog.Query
 	UsageRead               UsageReadFunc
+	ClaudeLaneUsage         ClaudeLaneReader
 	RouteUsage              RouteUsageFunc
 	AppVersion              func(ctx context.Context, agent config.Agent) string
 	UsageReadsOff           func(accountID string) bool
@@ -682,11 +683,7 @@ func (t *tick) childInput(a adapter.Adapter, gate decide.Control, obs decide.Obs
 }
 
 func (t *tick) loadControl() (control.File, error) {
-	f, err := control.Load(t.loop.StateDir)
-	if err == nil && t.opts.SavedHold != nil {
-		err = t.opts.SavedHold(&f)
-	}
-	return f, err
+	return control.LoadWithSavedHold(t.loop.StateDir, t.opts.SavedHold)
 }
 
 func (t *tick) run() error {
@@ -1198,6 +1195,8 @@ func (t *tick) run() error {
 	if len(obs.AwaitingChildren) > 0 {
 		return t.childInput(a, gate, obs)
 	}
+	obs = t.moveNativeLanes(obs, target, decide.Decide(in), inWindow, nativelane.ResumeHeadless)
+	in.Obs = obs
 	t.moveLanes(a, agent, obs, decide.Decide(in), inWindow, summary)
 	unannounced = t.lanesNotInRecovery(unannounced)
 	t.childNoticeKept, t.childNoticeNew = kept, unannounced
@@ -2490,6 +2489,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		}
 		text = t.withLanesLine(d, text, usageCarried)
 		text, movedTold := t.lanesMovedText(d, text)
+		text, nativeTold := t.nativeMovesText(d, text)
 		text, finishedTold := t.lanesFinishedText(d, text)
 		text = t.carryMessages(text)
 		text.Text = reply.Compose(t.carried, text.Text)
@@ -2504,6 +2504,11 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		}
 		t.childNoticeSent(childErrors, err)
 		t.lanesMovedSent(movedTold, err)
+		if err == nil && len(nativeTold) > 0 {
+			if nativelane.MovesTold(loop.StateDir, nativeTold) != nil {
+				t.warn("a lane move notice could not be saved and may be repeated")
+			}
+		}
 		t.lanesFinishedSent(finishedTold, err)
 		t.laneNoticeSent(laneIDs, err)
 		t.usageWarningSent(usageCarried, err)
@@ -3454,7 +3459,13 @@ func (t *tick) observe(a adapter.Adapter) (decide.Observation, error) {
 	if k, ok := a.(adapter.SignalExitReporter); ok {
 		signals, before = k, k.SignalExits()
 	}
-	obs, err := a.Observe(ctx)
+	observe := a.Observe
+	if scoped, ok := a.(interface {
+		ObserveForLaneMoves(context.Context) (decide.Observation, error)
+	}); ok && t.cfg != nil && t.cfg.FallbackSet.AllowsNativeMoves() && !t.opts.StopOnly {
+		observe = scoped.ObserveForLaneMoves
+	}
+	obs, err := observe(ctx)
 	if signals != nil {
 		if n := signals.SignalExits() - before; n > 0 {
 			t.warn("%d provider command(s) during this observation terminated by a Unix signal outside the adapter timeout/cancellation; signal source and cause are unknown; affected reads remain unverified", n)
