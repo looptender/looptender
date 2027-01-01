@@ -45,3 +45,25 @@ func TestCodexRestrictionScope(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAccountOnHoldIsKeptOverAnAmbiguousRefusal(t *testing.T) {
+	for name, events := range map[string]string{
+		"beside it":     `{"type":"turn.failed","code":"permission_error","error":{"code":"account_on_hold"}}`,
+		"in a later":    `{"type":"error","code":"permission_error"}` + "\n" + `{"type":"turn.failed","error":{"code":"account_on_hold"}}`,
+		"in an earlier": `{"type":"error","code":"account_on_hold"}` + "\n" + `{"type":"turn.failed","error":{"code":"permission_error"}}`,
+	} {
+		if o := ParseCodexEvents([]byte(events)); decide.NarrowRestriction(o.Evidence, true, false) != decide.NarrowRealRestriction {
+			t.Errorf("codex, %s: evidence %+v", name, o.Evidence)
+		}
+	}
+	for name, fields := range map[string]string{
+		"beside a permission code": `"terminal_reason":"permission_error","api_error":"account_on_hold","api_error_status":403`,
+		"beside a general code":    `"terminal_reason":"api_error","api_error":"account_on_hold","api_error_status":403`,
+	} {
+		out := `{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"00000000-0000-4000-8000-000000000001",` + fields + `}`
+		r := claudeSpec.Read(Status{Phase: Finished, ExitCodeKnown: true, ExitCode: 1, Stdout: []byte(out)})
+		if r.Class != decide.ErrRestricted || decide.NarrowRestriction(r.Evidence, true, false) != decide.NarrowRealRestriction {
+			t.Errorf("claude, %s: %s evidence %+v", name, r.Class, r.Evidence)
+		}
+	}
+}

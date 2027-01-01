@@ -300,3 +300,39 @@ func TestInventoryCompleteAtAcquisitionCap(t *testing.T) {
 		t.Fatal(text)
 	}
 }
+
+func TestADeliveredNoticeIsNotRepeatedWhenItsConversationBecomesKnown(t *testing.T) {
+	p := policy()
+	_, d := Notice(p, Update(nil, p, Report{Failure: "query_failed"}, at), at)
+	fresh := func(delivered bool) *Cache {
+		c := Update(nil, p, Report{Failure: "query_failed"}, at)
+		c.Note(d, "primary", "", false, delivered)
+		return c
+	}
+	c := fresh(true)
+	if !c.WantsNotice(d, "primary", "example", false) {
+		t.Fatal("control: without adoption the notice is repeated")
+	}
+	c.AdoptConversation("primary", "example", false)
+	if c.WantsNotice(d, "primary", "example", false) {
+		t.Fatal("repeated in the conversation it was delivered to")
+	}
+	if !c.WantsNotice(d, "primary", "another", false) {
+		t.Fatal("another conversation suppressed")
+	}
+	for name, c := range map[string]*Cache{"undelivered": fresh(false), "new conversation": fresh(true), "another target": fresh(true)} {
+		switch name {
+		case "new conversation":
+			c.AdoptConversation("primary", "example", true)
+		case "another target":
+			c.AdoptConversation("fallback", "example", false)
+		default:
+			c.AdoptConversation("primary", "example", false)
+		}
+		if c.Notice.Conversation != "" {
+			t.Fatalf("%s: adopted", name)
+		}
+	}
+	var none *Cache
+	none.AdoptConversation("primary", "example", false)
+}

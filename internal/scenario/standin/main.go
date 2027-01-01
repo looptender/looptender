@@ -534,6 +534,15 @@ func turn(world, cli string, args []string) int {
 	if mode == "" {
 		mode = readMode(filepath.Join(world, "net.mode"), "online")
 	}
+	if mode == "limit" {
+		if resets, ok := limitResets(world); ok {
+			if !time.Now().Before(resets) {
+				mode = "online"
+			} else if cli == "claude" {
+				fmt.Printf(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":%d}}`+"\n", resets.Unix())
+			}
+		}
+	}
 	if declined(cli, mode) {
 		if cli == "claude" && mode == "refused" {
 			return 0
@@ -547,6 +556,7 @@ func turn(world, cli string, args []string) int {
 		fmt.Println("<html><body>Fictional sign-in page</body></html>")
 		return 1
 	case "online":
+		workStep(world)
 		switch cli {
 		case "claude":
 			fmt.Printf(`{"type":"result","subtype":"success","is_error":false,"session_id":%q,"api_error_status":null}`+"\n", HeadlessSession)
@@ -567,6 +577,42 @@ func turn(world, cli string, args []string) int {
 		fmt.Printf(`{"type":"thread.started","thread_id":%q}`+"\n"+`{"type":"turn.failed","error":{"type":"stream_disconnected"}}`+"\n", HeadlessSession)
 	}
 	return 1
+}
+
+func limitResets(world string) (time.Time, bool) {
+	path := filepath.Join(world, "limit.resets")
+	seconds, err := strconv.ParseInt(readMode(path, ""), 10, 64)
+	if err == nil && seconds > 0 {
+		return time.Unix(seconds, 0), true
+	}
+	lasts, err := time.ParseDuration(readMode(filepath.Join(world, "limit.lasts"), ""))
+	if err != nil || lasts <= 0 {
+		return time.Time{}, false
+	}
+	resets := time.Unix(time.Now().Add(lasts).Unix(), 0)
+	if os.WriteFile(path, []byte(strconv.FormatInt(resets.Unix(), 10)), 0o600) != nil {
+		return time.Time{}, false
+	}
+	return resets, true
+}
+
+func workStep(world string) {
+	tasks, err := os.ReadFile(filepath.Join(world, "tasks.txt"))
+	if err != nil {
+		return
+	}
+	done, _ := os.ReadFile(filepath.Join(world, "done.txt"))
+	list := strings.Split(strings.TrimSpace(string(tasks)), "\n")
+	finished := strings.Count(string(done), "\n")
+	if finished >= len(list) {
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(world, "done.txt"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	fmt.Fprintf(f, "%s finished step %d of %d: %s\n", time.Now().UTC().Format("15:04:05Z"), finished+1, len(list), list[finished])
+	f.Close()
 }
 
 func readMode(path, fallback string) string {
