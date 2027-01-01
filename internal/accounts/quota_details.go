@@ -224,7 +224,10 @@ func SummarizeQuota(v QuotaView, now time.Time) QuotaSummary {
 			used, remaining := w.UsedPercent, QuotaRemaining(w.UsedPercent)
 			row := QuotaSummaryRow{Name: label + " · " + name, Text: QuotaPercentText(used) + " used · " + QuotaPercentText(remaining) + " remaining", UsedPercent: &used, RemainingPercent: &remaining, ResetsAt: w.ResetsAt}
 			if claude || router {
-				row.Name = map[string]string{"five_hour": "5-hour", "seven_day": "7-day", "seven_day_oauth_apps": "7-day OAuth apps", "seven_day_opus": "7-day Opus", "seven_day_sonnet": "7-day Sonnet"}[b.Key]
+				row.Name = map[string]string{"five_hour": "5-hour", "seven_day": "7-day", "seven_day_oauth_apps": "7-day OAuth apps"}[b.Key]
+				if model := ClaudeWindowModel(b.Key); model != "" {
+					row.Name = model + " week"
+				}
 				if row.Name == "" {
 					s.Partial = true
 					continue

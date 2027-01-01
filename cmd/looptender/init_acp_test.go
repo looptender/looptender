@@ -269,7 +269,8 @@ func TestInitACPRefusesIncompatibleOptionsWithoutWrites(t *testing.T) {
 		{"acp as a fallback", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--fallback", "acp:other"}, "fallback must be claude or codex"},
 		{"routes standard refused", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--routes", "standard"}, "--routes standard covers bb, claude and codex loops"},
 		{"account dir refused", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--account-dir", "/tmp/example"}, "does not support --account-dir"},
-		{"model refused", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--model", "example-model"}, "does not support --model"},
+		{"model with a space", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--model", "example model"}, "--model for --agent acp must be one value the agent offers"},
+		{"effort refused", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--effort", "high"}, "--toolchain and --effort apply only with --role coordinator"},
 		{"thread refused", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--thread", "thr_example"}, "only used with bb"},
 		{"coordinator role refused", []string{"--agent", "acp", "--acp-command", "example-acp-agent", "--role", "coordinator"}, "--role coordinator needs a headless --agent claude or codex; acp is not supported"},
 		{"missing executable", []string{"--agent", "acp", "--acp-command", "missing-acp-agent"}, "never downloads or auto-installs"},
@@ -368,5 +369,63 @@ func TestInitNoticesStateWhatFallbacksNeed(t *testing.T) {
 		if !strings.Contains(tc.notice, tc.need) || strings.Contains(tc.notice, "fallbacks, switch-back") {
 			t.Errorf("%s notice = %q", name, tc.notice)
 		}
+	}
+}
+
+func TestInitACPWritesTheModel(t *testing.T) {
+	f := newSetupFixture(t)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup := func(name string) (string, error) {
+		if name == "example-acp-agent" {
+			return self, nil
+		}
+		return "", exec.ErrNotFound
+	}
+	run := func(extra ...string) *config.Config {
+		t.Helper()
+		args := append(f.args(), append([]string{"--agent", "acp", "--acp-command", "example-acp-agent", "--json"}, extra...)...)
+		var out, errOut bytes.Buffer
+		if code := setupLoop(env{context.Background(), &out, &errOut}, args, strings.NewReader(""), lookup); code != 0 {
+			t.Fatalf("setup %d: %s %s", code, &out, &errOut)
+		}
+		cfg, err := config.Load(filepath.Join(f.destination, "looptender.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	cfg := run("--model", "example-model-large")
+	if cfg.Loop.ACP == nil || cfg.Loop.ACP.Model != "example-model-large" || cfg.Loop.ACP.Effort != "" || cfg.Loop.Agent.Model() != "example-model-large" {
+		t.Fatalf("acp = %+v", cfg.Loop.ACP)
+	}
+	raw, err := os.ReadFile(filepath.Join(f.destination, "looptender.yaml"))
+	if err != nil || !strings.Contains(string(raw), "model: example-model-large") {
+		t.Fatalf("configuration = %s %v", raw, err)
+	}
+}
+
+func TestInitACPWithoutAModelWritesNone(t *testing.T) {
+	f := newSetupFixture(t)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup := func(name string) (string, error) {
+		if name == "example-acp-agent" {
+			return self, nil
+		}
+		return "", exec.ErrNotFound
+	}
+	args := append(f.args(), "--agent", "acp", "--acp-command", "example-acp-agent", "--json")
+	var out, errOut bytes.Buffer
+	if code := setupLoop(env{context.Background(), &out, &errOut}, args, strings.NewReader(""), lookup); code != 0 {
+		t.Fatalf("setup %d: %s %s", code, &out, &errOut)
+	}
+	raw, err := os.ReadFile(filepath.Join(f.destination, "looptender.yaml"))
+	if err != nil || strings.Contains(string(raw), "model:") || strings.Contains(string(raw), "effort:") {
+		t.Fatalf("configuration = %s %v", raw, err)
 	}
 }

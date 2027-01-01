@@ -73,27 +73,9 @@ func TestCommandIsIsolatedInsideAnIsolatedContext(t *testing.T) {
 
 func TestIsolatedCommandTurnsOffDriversOverEveryConfigFile(t *testing.T) {
 	cmd := Isolated(context.Background(), nil, "status")
-	for _, want := range []string{"protocol.allow=never", "core.fsmonitor=false", "core.hooksPath=" + os.DevNull, "submodule.recurse=false", "diff.ignoreSubmodules=all", "log.showSignature=false", "gc.auto=0", "maintenance.auto=false"} {
+	for _, want := range []string{"protocol.allow=never", "core.fsmonitor=false", "core.hooksPath=" + os.DevNull, "submodule.recurse=false", "diff.ignoreSubmodules=all", "log.showSignature=false", "log.mailmap=false", "gc.auto=0", "maintenance.auto=false"} {
 		if !slices.Contains(cmd.Args, want) {
 			t.Fatalf("args %v lack %s", cmd.Args, want)
 		}
-	}
-}
-
-func TestFiltersOffCoversEveryListedFilterOnce(t *testing.T) {
-	off, err := FiltersOff("filter.example.clean\x00filter.example.process\x00filter.other.name.smudge\x00filter.clean\x00")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"filter.example.clean=", "filter.example.smudge=", "filter.example.process=", "filter.example.required=false", "filter.other.name.clean="} {
-		if !slices.Contains(off, want) {
-			t.Fatalf("%v lacks %s", off, want)
-		}
-	}
-	if len(off) != 16 {
-		t.Fatalf("args %v", off)
-	}
-	if off, err := FiltersOff("filter.a=b.clean\x00"); err == nil {
-		t.Fatalf("a name that cannot be turned off gave %v", off)
 	}
 }

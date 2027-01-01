@@ -41,6 +41,7 @@ candidates:
 func newStartsLaneEnv(t *testing.T) (*studioWorkTestEnv, string) {
 	t.Helper()
 	env, base := newSuccessorAskEnv(t, "claude-opus-5-5", "high")
+	env.makeRepository()
 	if err := os.WriteFile(env.routesPath, []byte(startsLaneStandardRoutes), 0o600); err != nil {
 		t.Fatal(err)
 	}

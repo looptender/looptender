@@ -346,6 +346,13 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		e.errf("init: %v", err)
 		return exitUsage
 	}
+	if problem := initProgramProblem(cfg, o.project, args); problem != "" {
+		e.errf("init refused, no setup written: %s", problem)
+		return exitFailed
+	}
+	if warning := initProgramWarning(cfg); warning != "" {
+		e.errf("init: warning: %s; service install will refuse it", warning)
+	}
 	if err := planInitDecisions(e, &o, cfg); err != nil {
 		e.errf("init: %v", err)
 		return exitUsage
@@ -368,6 +375,10 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 		if errors.Is(err, errAgreementNotPerson) {
 			return exitFailed
 		}
+		return exitUsage
+	}
+	if err := refuseAgentWritingState(cfg); err != nil {
+		e.errf("init: %v; nothing was written", err)
 		return exitUsage
 	}
 	planInitFeedbackRecords(e, &o, cfg)
@@ -521,6 +532,9 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	printReviewLevelCarry(e.stdout, o.reviewCarry)
 	printInitMemoryDir(e.stdout, o)
 	printRequestFolderSetup(e.stdout, cfg)
+	for _, p := range agentReachProblems(e.ctx, cfg) {
+		fmt.Fprintf(e.stdout, "Sandbox: %s. %s.\n", p.Text, p.Fix)
+	}
 	printInitAgreement(e.stdout, o)
 	if o.importCost != nil {
 		fmt.Fprintf(e.stdout, "Context import cost: %s\n", o.importCost.Text)
