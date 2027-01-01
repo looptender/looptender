@@ -32,6 +32,7 @@ func newCodexInstall(t *testing.T, root string) codexInstall {
 	if err != nil {
 		t.Fatal(err)
 	}
+	useCodexHomebrew(t)
 	home := filepath.Join(root, "home")
 	c := codexInstall{root: root, home: home, standalone: filepath.Join(home, ".codex", "packages", "standalone"), launcher: filepath.Join(home, ".local", "bin", "codex")}
 	if err := os.MkdirAll(filepath.Dir(c.launcher), 0o700); err != nil {
@@ -41,6 +42,29 @@ func newCodexInstall(t *testing.T, root string) codexInstall {
 		t.Fatal(err)
 	}
 	return c
+}
+
+func useCodexHomebrew(t *testing.T, prefixes ...string) {
+	t.Helper()
+	old := accounts.HomebrewPrefixes
+	accounts.HomebrewPrefixes = prefixes
+	t.Cleanup(func() { accounts.HomebrewPrefixes = old })
+}
+
+func (c codexInstall) brew(t *testing.T, prefix, version, body string) (link, path string) {
+	t.Helper()
+	link, path = filepath.Join(prefix, "bin", "codex"), filepath.Join(prefix, "Caskroom", "codex", version, "bin", "codex")
+	for _, d := range []string{filepath.Dir(link), filepath.Dir(path)} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	testexec.Script(t, path, body)
+	_ = os.Remove(link)
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	return link, path
 }
 
 func (c codexInstall) program(version string) string {
@@ -323,7 +347,85 @@ func TestStudioUseCurrentCodexRepointsOnlyTheProgram(t *testing.T) {
 	}
 }
 
+func TestCodexFollowsAHomebrewUpgrade(t *testing.T) {
+	c := newCodexInstall(t, t.TempDir())
+	prefix := filepath.Join(c.root, "homebrew")
+	useCodexHomebrew(t, prefix)
+	link, recorded := c.brew(t, prefix, "0.173.0", "#!/bin/sh\n")
+	for _, cli := range []string{link, recorded} {
+		made, err := accountConnectTemplate(accounts.File{}, accountConnectOptions{provider: "codex", cli: cli, workdir: c.root})
+		if err != nil || made.CLI != cli {
+			t.Fatalf("%s recorded as %q %v", cli, made.CLI, err)
+		}
+	}
+	dir, e := c.selection(t, recorded)
+	before, err := accountQuotaCapture(dir, e.ID, os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, current := c.brew(t, prefix, "0.180.0", "#!/bin/sh\nexit 0\n")
+	if checked, read := codexPrograms(t, dir, e.ID); checked != recorded || read != recorded {
+		t.Fatalf("an installed version was not kept: checked %q, read %q", checked, read)
+	}
+	if err := os.RemoveAll(filepath.Dir(filepath.Dir(recorded))); err != nil {
+		t.Fatal(err)
+	}
+	if checked, read := codexPrograms(t, dir, e.ID); checked != current || read != current {
+		t.Fatalf("checked %q and read %q, want %q", checked, read, current)
+	}
+	after, err := accountQuotaCapture(dir, e.ID, os.Environ())
+	if err != nil || after.Bound != before.Bound || after.Entry.CLI != recorded || after.Entry.Revision != e.Revision {
+		t.Fatalf("the selection changed: %v", err)
+	}
+}
+
+func TestStudioOffersTheHomebrewCodex(t *testing.T) {
+	w, acctDir, _, handle, _, _, _ := setupStudioAccountCLIFixture(t, true, true)
+	c := newCodexInstall(t, filepath.Dir(acctDir))
+	prefix := filepath.Join(c.root, "homebrew")
+	useCodexHomebrew(t, prefix)
+	link, path := c.brew(t, prefix, "0.180.0", "#!/bin/sh\n")
+	w.h.changes.quotaEnv = []string{"HOME=" + c.home, "PATH=" + filepath.Join(c.root, "empty")}
+	w.h.changes.checkRun = func(context.Context, string, []string, []string, string) ([]byte, error) {
+		return nil, errors.New("example")
+	}
+	if got := studioCodexLauncherOffer(w.h.changes.quotaEnv); got != (dockLauncher{version: "0.180.0", supported: true}) {
+		t.Fatalf("offer = %+v", got)
+	}
+	var info studioInfo
+	if rec := w.request(http.MethodGet, studioAPIPrefix, "", nil); json.Unmarshal(rec.Body.Bytes(), &info) != nil {
+		t.Fatal(rec.Body)
+	}
+	body := fmt.Sprintf(`{"action":"use_current_program","account":%q}`, handle)
+	prep := studioPost(t, w, studioAccountsPrefix+"prepare", body, info.Form)
+	raw, _ := json.Marshal(prep)
+	if prep.Preview == nil || !strings.Contains(string(raw), path) || !strings.Contains(string(raw), link) || strings.Contains(string(raw), "tandalone") {
+		t.Fatalf("prepare: %s", raw)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	c.brew(t, prefix, "0.180.0", "#!/bin/sh\nexit 1\n")
+	if got := studioPost(t, w, studioAccountsPrefix+"confirm", `{"action":"use_current_program"}`, prep.Preview.Form); got.Result == nil || got.Result.Outcome != "review_again" {
+		t.Fatalf("confirm after the program was replaced: %+v", got.Result)
+	}
+	prep = studioPost(t, w, studioAccountsPrefix+"prepare", body, info.Form)
+	if prep.Preview == nil {
+		t.Fatalf("prepare: %+v", prep.Result)
+	}
+	if got := studioPost(t, w, studioAccountsPrefix+"confirm", `{"action":"use_current_program"}`, prep.Preview.Form); got.Result == nil || got.Result.Outcome != "done" {
+		t.Fatalf("confirm: %+v", got.Result)
+	}
+	f, _ := accounts.Load(acctDir)
+	for _, e := range f.Entries {
+		if f.Handle(e.ID) == handle && e.CLI != link {
+			t.Fatalf("recorded %q", e.CLI)
+		}
+	}
+}
+
 func TestStudioUseCurrentCodexNeedsTheStandaloneLauncher(t *testing.T) {
+	useCodexHomebrew(t)
 	w, _, _, handle, _, _, _ := setupStudioAccountCLIFixture(t, true, true)
 	w.h.changes.quotaEnv = []string{"HOME=" + t.TempDir()}
 	var info studioInfo

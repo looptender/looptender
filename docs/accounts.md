@@ -1115,6 +1115,12 @@ across updates without being changed:
   recorded path, and so its binding.
 - Any other path is used as recorded, as before.
 
+Newer versions install as an app bundle: `versions/<version>` is then a link into
+`versions/bundles/<version>@<build>/claude.app`. Looptender takes the version it
+shows from that folder's name. `accounts add` and `accounts update` record the
+program inside the bundle when given `versions/<version>`, and such a selection
+follows the launcher by the same rules as a versioned file.
+
 The binding records the selection's path, so it holds across updates. The selection
 snapshot and the usage grant's stamp record the resolved build's own file, so an
 update counts as a changed program: a read in progress when the build changes is
@@ -1128,7 +1134,9 @@ that selection at the Claude Code launcher found on the search path or in
 `~/.local/bin`, as `accounts update --cli` would, through a review and a
 confirmation. It is offered only when the launcher names a build the usage reader
 admits (signed by Anthropic and at least the minimum version), shows only versions
-(no paths), keeps every other field, and runs the sign-in check once afterwards. It
+(no paths), keeps every other field, and runs the sign-in check once afterwards. If
+the version cannot be read from the install, the row says so and names
+`looptender accounts update --cli` instead. It
 is a person's action, in a local Studio started with `--allow-changes`.
 
 The sign-in check (`--version`, `auth status --json`) runs the resolved build.
@@ -1155,8 +1163,8 @@ follows it the way it follows Claude Code:
   program no longer exists and only to a release in the same `releases` directory. A
   release that is still installed stays pinned. Nothing is rewritten: the selection
   keeps its recorded path, and so its binding.
-- Any other path is used as recorded. Other links, such as those of npm or
-  Homebrew or one straight to a release, are resolved when the account is added.
+- Any other path is used as recorded. Other links, such as npm's or one straight to
+  a release, are resolved when the account is added.
 - With a custom `CODEX_HOME`, the launcher is not kept: the release it names is
   recorded, and is followed as above once it is gone.
 - If a recorded launcher later goes somewhere else, the account says its program is
@@ -1165,8 +1173,16 @@ follows it the way it follows Claude Code:
 An update counts as a changed program, as for Claude Code. looptender does not check
 Codex's signature: sign-in checks and quota reads run the release as installed.
 
+Codex installed as a Homebrew cask is followed in the same way, in Homebrew's
+default prefixes only (`/opt/homebrew`, `/usr/local` and
+`/home/linuxbrew/.linuxbrew`). Homebrew links `<prefix>/bin/codex` to
+`<prefix>/Caskroom/codex/<version>/bin/codex`, points the link at the new version on
+an upgrade and removes the old folder. That link is kept as the launcher, and a
+selection that names a version which is gone follows the link of the same prefix. A
+version that is still installed stays pinned.
+
 In Studio, a Codex row whose program is missing offers **Use current Codex…** when a
-standalone launcher is on the search path or in `~/.local/bin`. It makes the same
+launcher is found on the search path, in `~/.local/bin` or in Homebrew's prefixes. It makes the same
 change as **Use current Claude Code…**, without the signature and version
 conditions. The review names the program it will use, and confirm uses that one.
 Without such a launcher, the row says to use `looptender accounts update --cli`.

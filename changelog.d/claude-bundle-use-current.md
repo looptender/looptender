@@ -1,0 +1,1 @@
+- Studio's **Use current Claude Code…** works with Claude Code installed as an app bundle. It said such an install was older than the usage reader supports. If the version cannot be read, Studio now says that instead. Fixture-tested only.

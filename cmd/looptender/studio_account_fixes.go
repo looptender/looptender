@@ -20,10 +20,11 @@ const (
 )
 
 type dockLauncher struct {
-	version   string
-	supported bool
-	unsigned  bool
-	unchecked bool
+	version     string
+	supported   bool
+	unsigned    bool
+	unchecked   bool
+	unversioned bool
 }
 
 func studioLauncherName(provider string) (product, command string) {
@@ -40,7 +41,7 @@ func studioLauncherVersion(provider, target string) string {
 	if provider == "codex" {
 		return accounts.CodexReleaseVersion(target)
 	}
-	return filepath.Base(target)
+	return accounts.ClaudeProgramVersion(target)
 }
 
 type studioProgramKey struct {
@@ -149,6 +150,11 @@ func studioLauncher(provider string, env []string) (launcher, target string, ok 
 	if home := envValue(env, "HOME"); filepath.IsAbs(home) {
 		candidates = append(candidates, filepath.Join(home, ".local", "bin", command))
 	}
+	if provider == "codex" {
+		for _, prefix := range accounts.HomebrewPrefixes {
+			candidates = append(candidates, filepath.Join(prefix, "bin", command))
+		}
+	}
 	for _, path := range candidates {
 		target, isLauncher := accounts.LauncherTarget(provider, path)
 		if !isLauncher {
@@ -177,7 +183,7 @@ func studioCodexLauncherOffer(env []string) dockLauncher {
 
 func studioNoLauncher(provider string) string {
 	if provider == "codex" {
-		return "No standalone Codex launcher was found on PATH or at ~/.local/bin/codex. Select the current program with looptender accounts update --cli."
+		return "No standalone or Homebrew Codex launcher was found. Select the current program with looptender accounts update --cli."
 	}
 	return "No Claude Code launcher was found on PATH or at ~/.local/bin/claude. Install or update Claude Code, then try again."
 }
@@ -187,7 +193,11 @@ func studioClaudeLauncherOffer(ctx context.Context, env []string) dockLauncher {
 	if !ok {
 		return dockLauncher{}
 	}
-	l := dockLauncher{version: filepath.Base(target)}
+	l := dockLauncher{version: studioLauncherVersion("claude-code", target)}
+	if l.version == "" {
+		l.unversioned = true
+		return l
+	}
 	if !accountClaudeVersionSupported(l.version) {
 		return l
 	}
@@ -199,25 +209,33 @@ func studioClaudeLauncherOffer(ctx context.Context, env []string) dockLauncher {
 }
 
 func studioProgramName(e accounts.Entry) string {
-	name := filepath.Base(e.CLI)
-	if e.Provider == "claude-code" && accountClaudeVersionPattern.MatchString(name) {
-		return "Claude Code " + name
+	if version := accounts.ClaudeProgramVersion(e.CLI); e.Provider == "claude-code" && version != "" {
+		return "Claude Code " + version
 	}
 	if version := accounts.CodexReleaseVersion(e.CLI); e.Provider == "codex" && version != "" {
 		return "Codex " + version
 	}
 	if target, ok := accounts.LauncherTarget(e.Provider, e.CLI); ok {
 		product, _ := studioLauncherName(e.Provider)
-		return "the " + product + " launcher (now " + studioLauncherVersion(e.Provider, target) + ")"
+		version := studioLauncherVersion(e.Provider, target)
+		if version == "" {
+			version = "a version that could not be read"
+		}
+		return "the " + product + " launcher (now " + version + ")"
 	}
-	return name
+	return filepath.Base(e.CLI)
 }
+
+const studioClaudeUnversioned = "Looptender could not read which version of Claude Code is installed, so it cannot tell whether the usage reader supports it. Select the program with looptender accounts update --cli."
 
 func studioLauncherRefusal(ctx context.Context, provider, target string) string {
 	if provider != "claude-code" {
 		return ""
 	}
-	version := filepath.Base(target)
+	version := studioLauncherVersion(provider, target)
+	if version == "" {
+		return studioClaudeUnversioned + " Nothing was changed."
+	}
 	if !accountClaudeVersionSupported(version) {
 		return "The installed Claude Code (" + version + ") is older than the usage reader supports (" + accountClaudeQuotaMinimumVersion + " or later), so it is not offered. Update Claude Code, then try again. Nothing was changed."
 	}
@@ -261,7 +279,7 @@ func (c *panelChanges) prepareStudioLauncher(session, accountID, handle string, 
 	}
 	old := studioProgramName(entry)
 	if _, err := os.Lstat(entry.CLI); err == nil && accounts.ProgramMissing(entry) {
-		old += ", which no longer goes to the standalone Codex"
+		old += ", which now goes somewhere else"
 	} else if accounts.ProgramMissing(entry) {
 		old += ", no longer installed"
 	}
@@ -275,7 +293,7 @@ func (c *panelChanges) prepareStudioLauncher(session, accountID, handle string, 
 	if entry.Provider == "codex" {
 		build, check = "Reads and the sign-in check run this program as installed; Looptender does not check its signature.", "codex login status"
 		now = "Codex " + version + " at " + studioShownPath(c.quotaEnv, target) + ", through the launcher " + studioShownPath(c.quotaEnv, launcher)
-		follows = "Later updates of this standalone Codex are followed on their own."
+		follows = "Later updates of this Codex are followed on their own."
 	}
 	return panelChangeReply{Preview: &panelPreview{Action: studioActionAccountUseLauncher, Key: handle,
 		Title:   "Use current " + product + " for " + entry.Label + "?",
