@@ -133,6 +133,18 @@ On 2026-12-30 the installed `agy 1.6.5` was run as `agy acp --stdio` against a s
 
 Not checked on `1.6.5`: a real turn, `/usage`, `agy login --status`, permission requests, refusals and limits. Each needs the real account.
 
+## Permission mode
+
+Unreleased, tested with stand-ins. A person can set `antigravity.mode` on a primary or fallback route. Choose `default` to use the agent's normal permission rules, `plan` for planning or `accept-edits` for file edits only. Commands still ask unless your own rules allow them. Looptender cancels a permission request and holds for you. It never selects a mode on its own.
+
+After every new or resumed open, the worker checks that `configOptions` offers your choice. After model and effort setup it sends `session/set_config_option` with `configId: "mode"`, even if the reported mode already matches. A missing choice, refusal or different echo stops the turn before any prompt. A missing choice shows `mode_unavailable`. A refusal or different echo shows `mode_not_confirmed`. Both stay `unknown` and cause no handoff.
+
+**Without the key**, Looptender sends no mode request and leaves your own `agy` settings alone. It ignores modes reported on open and during a turn. The [ACP resume response](https://agentclientprotocol.com/protocol/v1/schema#resumesessionresponse) can omit the mode, so Looptender keeps track of the non-default mode it last set and confirmed for the saved conversation.
+
+**Removing the key** after Looptender confirmed `accept-edits` or `plan` stops the next turn before a prompt with `mode_reset_required`. Set `antigravity.mode: default` and wait for confirmation before removing the key, or [remove the saved session](operations.md#resetting-an-antigravity-target). Either clears the record. A mode chosen by `agy` alone never creates this record.
+
+See [Antigravity lanes](design/antigravity-lanes.md) for the separate lane decision. `lanes spawn` still refuses Antigravity.
+
 ## Model and effort
 
 `antigravity.model` and `antigravity.effort` name an ACP config option value, for example `gemini-4-carbon` and `medium` (the values `session/new` lists under `configOptions`, not the `agy models` IDs with an effort suffix). Before every prompt the worker sends `session/set_config_option` for each one that differs and waits for the agent to echo the requested value; a refusal or a different echo ends the turn before the prompt is sent. A resumed session starts on the agent's default model again (seen with `agy` 1.5.28), which is why the model is set every turn.
@@ -217,6 +229,7 @@ loop:
   antigravity:
     cli: agy           # optional; defaults to "agy"
     workdir: ./project # required
+    mode: default
     sandbox: true      # optional; passes --sandbox
     agent: ""          # optional; passes --agent <name>
     add_dir: []        # optional; repeatable --add-dir (max 16)
@@ -255,6 +268,7 @@ After building and installing `looptender` from `main` (for example `go install 
 5. **Debugging turn state on disk** (under `<state_dir>/targets/primary/`):
    - `acp-turn.json` — current turn identity.
    - `acp-session.json` — exact opaque conversation ID written once on the first prompt reservation.
+   - `acp-session-mode.json` — the session ID and last non-default mode confirmed for this route, stored separately so older versions can still read the session.
    - `acp-session-reset.json` — the turn whose conversation a person forgot with `session reset`; present only after one.
    - `acp-turns/<turn>/` — per-turn records (current and immediately preceding turn are retained; older turn directories are pruned automatically):
      - `acp-pending.json` — stop key recorded before worker spawn.

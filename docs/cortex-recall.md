@@ -55,8 +55,18 @@ looptender cortex recall -c /private/example-loop/looptender.yaml --mcp
   at 512 files or 8 MiB and records why in `incomplete`. Files are opened with
   the no-follow reader that `cortex records` uses, so the command runs on
   macOS and Linux and refuses elsewhere.
+- **Files too large to search.** In both the CLI and MCP result,
+  `skippedFiles` still counts all skipped reads. When a regular Markdown file
+  exceeds 256 KiB, `oversizedPaths` names up to eight of those files in
+  alphabetical order, relative to the memory directory. `oversizedMore` counts
+  the rest, including names that did not fit the output budget.
+  `oversizedNotice` says “These files exceeded 256 KiB and were not searched,
+  so search them directly.” Check those files for decisions even when recall
+  returned a match. Increasing `--max-bytes` cannot make recall search them.
+  Hidden files, links and other read failures are never named as oversized.
+  The new fields are optional and absent when empty. `recallVersion` stays 1.
 - **Without a query** it returns a digest. The index `MEMORY.md` comes first,
-  then each other file's path with the `name`, `description` and `type` from
+  then each other scanned file's path with the `name`, `description` and `type` from
   its front matter.
 - **With a query** it splits the query into at most 16 terms. It returns the
   files that match any term, ranked by matches in the path and front matter

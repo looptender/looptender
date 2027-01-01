@@ -48,6 +48,7 @@ type Adapter struct {
 	ackWindow   time.Duration
 	extraEnv    []string
 	limitsFile  string
+	listens     func(context.Context) string
 }
 
 func New(c config.Sessionpipe, dir string) *Adapter {
@@ -60,9 +61,11 @@ func New(c config.Sessionpipe, dir string) *Adapter {
 	if cli == "" {
 		cli = "sessionpipe"
 	}
-	return &Adapter{harness: harness, id: id, file: c.EventsFile, staleAfter: stale, dir: dir, now: time.Now,
+	a := &Adapter{harness: harness, id: id, file: c.EventsFile, staleAfter: stale, dir: dir, now: time.Now,
 		cli: cli, wake: c.Send == config.SessionpipeSendWakeOnly, children: c.Children == config.SessionpipeChildrenObserved,
 		limitsFile: c.LimitsFile}
+	a.listens = a.listeningCode
+	return a
 }
 
 func (a *Adapter) CheckAt(t time.Time) { a.now = func() time.Time { return t } }
@@ -227,7 +230,7 @@ func (a *Adapter) readEvents(ctx context.Context, keep bool) (decide.Observation
 		return unknown(), rerr
 	}
 	if !keep {
-		return a.observation(s, caughtUp), nil
+		return a.observeLimits(a.observation(s, caughtUp), s, false), nil
 	}
 	if err := a.remember(f, size, &s); err != nil {
 		return unknown(), err
@@ -236,7 +239,7 @@ func (a *Adapter) readEvents(ctx context.Context, keep bool) (decide.Observation
 	if err := a.save(s); err != nil {
 		return unknown(), fmt.Errorf("the sessionpipe reader's record cannot be saved: %w", pathless(err))
 	}
-	return a.observeLimits(a.observation(s, caughtUp), s), nil
+	return a.observeLimits(a.observation(s, caughtUp), s, true), nil
 }
 
 func (a *Adapter) samePrefix(f *os.File, s readState) bool {

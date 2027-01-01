@@ -61,6 +61,7 @@ type Options struct {
 	DryRun                  bool
 	BacklogQuery            prbacklog.Query
 	UsageRead               UsageReadFunc
+	ClaudeLaneUsage         ClaudeLaneReader
 	RouteUsage              RouteUsageFunc
 	AppVersion              func(ctx context.Context, agent config.Agent) string
 	UsageReadsOff           func(accountID string) bool
@@ -682,11 +683,7 @@ func (t *tick) childInput(a adapter.Adapter, gate decide.Control, obs decide.Obs
 }
 
 func (t *tick) loadControl() (control.File, error) {
-	f, err := control.Load(t.loop.StateDir)
-	if err == nil && t.opts.SavedHold != nil {
-		err = t.opts.SavedHold(&f)
-	}
-	return f, err
+	return control.LoadWithSavedHold(t.loop.StateDir, t.opts.SavedHold)
 }
 
 func (t *tick) run() error {
@@ -1054,7 +1051,7 @@ func (t *tick) run() error {
 		t.endTurnEpisode()
 		t.endUnfamiliarTry()
 	}
-	if obs.State == decide.Error {
+	if obs.State == decide.Error && obs.SignInTo == "" {
 		t.turnWorked(obs)
 	}
 	if obs.State != decide.Active || t.st.Nudges == 0 {
@@ -1093,6 +1090,7 @@ func (t *tick) run() error {
 	}
 	in.MeteredTurn, in.MeteredMove = t.meteredGate(target), t.meteredMove(summary)
 	in.UnfamiliarTried, in.UnfamiliarFor = t.unfamiliarTry(target, obs)
+	in.SignInAcknowledged = t.signInAcknowledged(obs)
 	in.SpendAcknowledged = t.spendAcknowledged(a, obs)
 	in.AssignmentReady = t.assignmentObservation(a, obs)
 	in.UsageWarning = t.usageWatchObservation()
@@ -1198,6 +1196,8 @@ func (t *tick) run() error {
 	if len(obs.AwaitingChildren) > 0 {
 		return t.childInput(a, gate, obs)
 	}
+	obs = t.moveNativeLanes(obs, target, decide.Decide(in), inWindow, nativelane.ResumeHeadless)
+	in.Obs = obs
 	t.moveLanes(a, agent, obs, decide.Decide(in), inWindow, summary)
 	unannounced = t.lanesNotInRecovery(unannounced)
 	t.childNoticeKept, t.childNoticeNew = kept, unannounced
@@ -1216,7 +1216,7 @@ func (t *tick) run() error {
 	in.UnannouncedLanes, in.LaneNoticeAttempts, in.MaxLaneNotices = len(t.nativeLanes.Unannounced), t.nativeLanes.NoticeAttempts, loop.Errors.MaxReprompts
 	t.decisionInput = in
 	d := t.decide("normal", in)
-	if d.Action == decide.AwaitUser && obs.State == decide.Error && !decide.Declined(obs.ErrorClass) && decide.RepromptsSpent(in) && t.st.UnconfirmedReprompts > 0 {
+	if d.Action == decide.AwaitUser && obs.State == decide.Error && obs.SignInTo == "" && !decide.Declined(obs.ErrorClass) && decide.RepromptsSpent(in) && t.st.UnconfirmedReprompts > 0 {
 		if decide.StoppedByTurnCap(obs) {
 			d.Reason += fmt.Sprintf("; %d re-prompts were recorded but could not be confirmed as sent", t.st.UnconfirmedReprompts)
 		} else {
@@ -1246,7 +1246,7 @@ func (t *tick) run() error {
 		}
 	}
 	d = t.gateHostSession(obs, in, d)
-	d = t.gateObservedWake(d, agent)
+	d = t.gateObservedWake(a, d, agent)
 	d = decide.GateAdmission(t.admission, d)
 	d = t.claudeCredentialDecision(a, agent, obs, in.Control, d)
 	t.overloadNotice = d.HostOverloadWake
@@ -2429,7 +2429,11 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			usageCarried = false
 		}
 		if d.LaneSlotsWake {
-			text = prompt.LaneSlotsOnly(t.decisionInput.Obs.ActiveChildren, t.decisionInput.LaneSlots.Slots, t.recordedReadyAssignments())
+			var backlogStatus string
+			if loop.PRBacklog != nil {
+				backlogStatus = t.st.PRBacklog.Status(loop.PRBacklog.Policy(), t.now)
+			}
+			text = prompt.LaneSlotsOnly(t.decisionInput.Obs.ActiveChildren, t.decisionInput.LaneSlots.Slots, t.recordedReadyAssignments(), backlogStatus)
 			usageCarried, laneIDs = false, nil
 		}
 		t.planMessages(d)
@@ -2486,6 +2490,7 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		}
 		text = t.withLanesLine(d, text, usageCarried)
 		text, movedTold := t.lanesMovedText(d, text)
+		text, nativeTold := t.nativeMovesText(d, text)
 		text, finishedTold := t.lanesFinishedText(d, text)
 		text = t.carryMessages(text)
 		text.Text = reply.Compose(t.carried, text.Text)
@@ -2500,6 +2505,11 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		}
 		t.childNoticeSent(childErrors, err)
 		t.lanesMovedSent(movedTold, err)
+		if err == nil && len(nativeTold) > 0 {
+			if nativelane.MovesTold(loop.StateDir, nativeTold) != nil {
+				t.warn("a lane move notice could not be saved and may be repeated")
+			}
+		}
 		t.lanesFinishedSent(finishedTold, err)
 		t.laneNoticeSent(laneIDs, err)
 		t.usageWarningSent(usageCarried, err)
@@ -2589,6 +2599,11 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		}
 		if raised != "" {
 			t.questionRecord("question_raised", raised)
+		}
+		if obs := t.decisionInput.Obs; obs.SignInTo != "" && d.Reason == decide.SignInReason(obs.SignInTo) {
+			obs.ErrorTurn = signInHoldKey(obs.ErrorTurn, t.now)
+			obs.ErrorTurnOutput = false
+			t.turnWorked(obs)
 		}
 		if d.Reason == decide.SpendClassReason {
 			t.noteSpendHold(a)
@@ -2680,7 +2695,7 @@ func (t *tick) startRefused(reason string) error {
 		return err
 	}
 	t.res.Recovery = ""
-	t.res.Reason = "nothing was sent: " + reason
+	t.res.Reason = adapter.ErrNotStarted{Reason: reason}.Error()
 	if t.st.StartRefused != nil && t.st.StartRefused.Reason == reason {
 		return nil
 	}
@@ -3450,7 +3465,13 @@ func (t *tick) observe(a adapter.Adapter) (decide.Observation, error) {
 	if k, ok := a.(adapter.SignalExitReporter); ok {
 		signals, before = k, k.SignalExits()
 	}
-	obs, err := a.Observe(ctx)
+	observe := a.Observe
+	if scoped, ok := a.(interface {
+		ObserveForLaneMoves(context.Context) (decide.Observation, error)
+	}); ok && t.cfg != nil && t.cfg.FallbackSet.AllowsNativeMoves() && !t.opts.StopOnly {
+		observe = scoped.ObserveForLaneMoves
+	}
+	obs, err := observe(ctx)
 	if signals != nil {
 		if n := signals.SignalExits() - before; n > 0 {
 			t.warn("%d provider command(s) during this observation terminated by a Unix signal outside the adapter timeout/cancellation; signal source and cause are unknown; affected reads remain unverified", n)

@@ -106,7 +106,7 @@ func TestOpeningThePanelAgainStrengthensItsMode(t *testing.T) {
 		t.Fatalf("%+v", ro)
 	}
 	code, out, errs := w.open("--no-open")
-	if code != exitOK || !strings.Contains(out, "Restarted the running panel") || !strings.Contains(out, "The page can pause, stop and resume loops") {
+	if code != exitOK || !strings.Contains(out, "Restarted the running panel") || !strings.Contains(out, "This page can pause, stop, resume and start loops.") {
 		t.Fatalf("default: %d %s %s", code, out, errs)
 	}
 	ctl := w.record()
@@ -140,14 +140,14 @@ func TestOpeningThePanelAgainStrengthensItsMode(t *testing.T) {
 func TestOpeningStudioWithAllowChangesUpgradesRunningControlsPanel(t *testing.T) {
 	w := newPanelProcessWorld(t)
 	w.env = append(w.env, "BB_THREAD_ID=")
-	if code, out, errs := w.open("--studio", "--no-open"); code != exitOK || !strings.Contains(out, "The page can pause, stop and resume loops") {
+	if code, out, errs := w.open("--studio", "--no-open"); code != exitOK || !strings.Contains(out, "This page can pause, stop, resume and start loops.") {
 		t.Fatalf("controls studio: %d %s %s", code, out, errs)
 	}
 	ctl := w.record()
 	if ctl.mode() != panelControlsMode {
 		t.Fatalf("expected controls mode, got %+v", ctl)
 	}
-	if code, out, errs := w.open("--allow-changes", "--studio", "--no-open"); code != exitOK || !strings.Contains(out, "Restarted the running panel") || !strings.Contains(out, "Changes are allowed from the page") {
+	if code, out, errs := w.open("--allow-changes", "--studio", "--no-open"); code != exitOK || !strings.Contains(out, "Restarted the running panel") || !strings.Contains(out, "This page can change loops, accounts and settings.") {
 		t.Fatalf("upgrade studio: %d %s %s", code, out, errs)
 	}
 	full := w.record()

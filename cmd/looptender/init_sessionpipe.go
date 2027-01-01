@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -20,6 +21,8 @@ import (
 	"github.com/looptender/looptender/internal/userdir"
 	"gopkg.in/yaml.v3"
 )
+
+var sessionIDAlone = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
 
 func sessionpipeSinkLine(eventsFile string) string {
 	return "sessionpipe sink add " + commandQuote("file:"+eventsFile) + " --tier 0 --name looptender"
@@ -82,7 +85,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		return exitUsage
 	}
 	for _, f := range []string{"task", "task-file", "with-goal", "thread", "provider", "account-dir", "account", "group", "model", "routes", "fallback", "new-thread-provider", "project", "display-name", "succeeds", "succeeds-via", "accept-predecessor-hold", "decisions-record", "create-decisions-record", "no-decisions-record", "no-memory", "memory-dir", "no-memory-dir",
-		"wake-every", "stall-after", "backoff", "max-nudges", "max-reprompts", "max-sends"} {
+		"wake-every", "stall-after", "backoff", "max-nudges", "max-reprompts", "max-sends", "pr-backlog-repo", "pr-backlog-max-open"} {
 		if visited[f] {
 			return fail("--%s does not apply to --agent sessionpipe: an observed session is sent nothing and has no routes", f)
 		}
@@ -113,6 +116,9 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 				fmt.Fprintln(e.stdout, "To pick the session from a list, run this again with --events-file <the tier-0 file sessionpipe already writes>.")
 			}
 		}
+		if !visited["session"] && len(listed) == 0 {
+			fmt.Fprintln(e.stdout, "To find a Claude Code session's id, type this in that session: ! echo $CLAUDE_CODE_SESSION_ID. Then enter claude-code:<the id it prints>.")
+		}
 		label := "Session, as <harness>:<id> (session.id in `sessionpipe tail --tier 0 --json`)"
 		if len(listed) > 0 {
 			label = "Session, a number above or <harness>:<id>"
@@ -140,6 +146,9 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		return fail("%v", err)
 	}
 	if _, _, ok := config.SplitSessionpipeRef(session); !ok {
+		if sessionIDAlone.MatchString(session) {
+			return fail("--session needs the name of the agent's harness before the id: claude-code:%s for a Claude Code session, codex:%s for a Codex one; nothing was created", session, session)
+		}
 		return fail("--session must be <harness>:<id> as sessionpipe names the session, for example claude-code:8c132906-8c3f-4814-870a-afc3d05e1d2e")
 	}
 	var err error
@@ -249,5 +258,11 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	printInitStep(e.stdout, "1. Once, at this computer's own terminal, tell sessionpipe to write the events file (looptender does not run this for you):", sink)
 	printInitStep(e.stdout, "2. Check the setup; each failed check says what to do next:", sh.command(cfgPath, "doctor"))
 	printInitStep(e.stdout, "3. Start supervision (nothing is ever sent to the session):", sh.command(cfgPath, "start", "--foreground"))
+	fmt.Fprintln(e.stdout, "That runs until you press Ctrl-C or close the terminal. Use --background instead of --foreground to keep it running after the terminal closes.")
+	if serviceInstallCommand(cfgPath) != nil {
+		printInitStep(e.stdout, "Or, instead of start, keep checks running across restarts with a service. It does not enable the loop, so enable it first:",
+			sh.command(cfgPath, "enable"), sh.command(cfgPath, "service", "install"))
+	}
+	printInitStep(e.stdout, "To see what the session is doing, from any terminal:", sh.command(cfgPath, "status"))
 	return exitOK
 }

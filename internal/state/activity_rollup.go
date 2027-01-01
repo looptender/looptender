@@ -23,6 +23,8 @@ const (
 	maxActivityKeyLen      = 64
 )
 
+const startRefusedCause = "start_refused"
+
 var ActivitySendKinds = []string{"wake", "nudge", "reprompt", "turn_retry", "handoff", "switch_back"}
 
 type ActivityCheck struct {
@@ -71,8 +73,11 @@ func ClassifyActivityCheck(c ActivityCheck) ActivityClass {
 	if c.Outcome != "succeeded" {
 		return out
 	}
+	refusedStart := c.Cause == startRefusedCause && IsActivitySendKind(c.Action)
 	heldNudge := c.Action == "nudge" && c.Cause == "nudge_held"
 	switch {
+	case refusedStart:
+		out.NothingReason = c.Cause
 	case c.Action == "none" || c.Action == "await_user" || heldNudge:
 		out.NothingReason = c.Cause
 		if c.Action != "await_user" && c.ControlEnabled && !isActivityHoldCause(c.Cause) && c.ObservedIdle {

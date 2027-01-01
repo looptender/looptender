@@ -196,7 +196,7 @@ func TestCursorTransportIsPrintOrACP(t *testing.T) {
 	}
 }
 
-func TestCursorAuthenticateIsAnACPOptIn(t *testing.T) {
+func TestCursorAuthenticateStillLoads(t *testing.T) {
 	acp := strings.Replace(cursorConfig, "  cursor:\n", "  cursor:\n    transport: acp\n", 1)
 	for _, tc := range []struct {
 		raw string

@@ -25,7 +25,7 @@ const sessionpipeMinVersion = "0.18.0"
 
 const sessionpipeObservedNotice = "Observed, never woken: looptender reads this session's tier-0 sessionpipe events and never sends to, wakes, re-prompts or stops it. Pause and resume change only whether looptender checks it; nothing is ever sent. A stop ends the checks and leaves the session alone."
 
-const sessionpipeWakeNotice = "Observed, woken only when idle: looptender reads this session's tier-0 sessionpipe events and, because this loop opted in, wakes it through sessionpipe ask when it is between turns, within the loop's send limits and holds. It never nudges, re-prompts or stops it, and never reads the answer. Pause stops checks and wakes; resume starts them again. A stop ends the checks and leaves the session alone."
+const sessionpipeWakeNotice = "Observed, woken only when idle: looptender reads this session's tier-0 sessionpipe events and, because this loop opted in, wakes it through sessionpipe ask when it is between turns, within the loop's send limits and holds, and a Claude Code session only while `sessionpipe wait` runs in it. It never nudges, re-prompts or stops it, and never reads the answer. Pause stops checks and wakes; resume starts them again. A stop ends the checks and leaves the session alone."
 
 func observedNotice(wakes bool) string {
 	if wakes {
@@ -47,6 +47,7 @@ func doctorSessionpipe(ctx context.Context, r *doctorReport, prefix string, s *c
 	start := len(r.Checks)
 	sink := doctorSessionpipeTool(ctx, r, prefix, s, offline, timeout, run)
 	doctorSessionpipeFileStep(r, prefix+".events_file", s.EventsFile, sink)
+	doctorSessionpipeHooksRun(r, prefix+".hooks_run", s)
 	doctorSessionpipeLimits(r, prefix, s.LimitsFile)
 	doctorSessionpipeNext(r, prefix, start)
 }
@@ -362,7 +363,7 @@ func readSessionpipeAskPage(out []byte) sessionpipeAskPage {
 }
 
 type sessionpipeWakeStatus struct {
-	Since      time.Time  `json:"since"`
+	Since      time.Time  `json:"since,omitzero"`
 	ForSeconds int64      `json:"forSeconds"`
 	Text       string     `json:"text"`
 	Held       bool       `json:"held,omitempty"`
@@ -376,8 +377,14 @@ func pendingSessionpipeWake(stateDir, target string, configured config.Sessionpi
 	since, pending := sessionpipe.PendingWake(dir, now)
 	if !pending {
 		if held, outcome, code, until := sessionpipe.WakeHold(dir, configured, now, interval); held {
-			return &sessionpipeWakeStatus{Held: true, Outcome: outcome, Code: code, Until: &until,
-				Text: sessionpipeWakeHeldText(outcome, code, until)}
+			status := &sessionpipeWakeStatus{Held: true, Outcome: outcome, Code: code, Text: sessionpipeWakeHeldText(outcome, code, until)}
+			if !until.IsZero() {
+				status.Until = &until
+			}
+			return status
+		}
+		if code, notSent := sessionpipe.LastWakeNotSent(dir, configured, now); notSent {
+			return &sessionpipeWakeStatus{Outcome: sessionpipe.WakeNotSent, Code: code, Text: sessionpipe.NotListeningText(code)}
 		}
 		return nil
 	}
@@ -391,7 +398,39 @@ func sessionpipeWakeRunningText(since time.Time, d time.Duration) string {
 }
 
 func sessionpipeWakeHeldText(outcome, code string, until time.Time) string {
+	if outcome == sessionpipe.WakeAnsweredByCopy {
+		return supervise.WakeCopyReason
+	}
+	return sessionpipeWakeHeldFact(outcome, code, until) + ". What to do: " + sessionpipeWakeStep(outcome, code)
+}
+
+func sessionpipeWakeHeldFact(outcome, code string, until time.Time) string {
 	return supervise.WakeHoldReason(outcome, code, until) + "; nothing is sent until then"
+}
+
+func sessionpipeWakeStep(outcome, code string) string {
+	switch outcome {
+	case sessionpipe.WakeNotSent:
+		return sessionpipe.ListeningStep(sessionpipe.KnownWakeCode(code))
+	case sessionpipe.WakeAnsweredByCopy:
+		return "use the session yourself, or run looptender resume for this loop; to keep wakes in the chat, " + sessionpipe.StartListening
+	}
+	if outcome != "refused" {
+		return "look at the session to see whether the last wake reached it, and run looptender doctor to check sessionpipe's side"
+	}
+	switch sessionpipe.KnownWakeCode(code) {
+	case "no_daemon":
+		return "sessionpipe's background service did not answer: run sessionpipe ask status at this computer's own terminal, and sessionpipe ask on if asking is off (it also installs the service)"
+	case "ask_off":
+		return "asking is off in sessionpipe: run sessionpipe ask on at this computer's own terminal"
+	case "folder":
+		return "sessionpipe does not allow the session's folder: run sessionpipe control folders add with that folder at this computer's own terminal"
+	case "harness":
+		return "sessionpipe could not reach the session now: it is in use, has not had a turn yet, or is not one its background service can find"
+	case "start_limit", "copy_limit", "busy":
+		return "sessionpipe is at one of its own limits for now; nothing needs changing unless it goes on"
+	}
+	return "run looptender doctor, and sessionpipe doctor, to see why sessionpipe did not take the wake"
 }
 
 func doctorSessionpipeWake(r *doctorReport, id, stateDir string, configured config.Sessionpipe, now time.Time, interval time.Duration) {
@@ -399,9 +438,12 @@ func doctorSessionpipeWake(r *doctorReport, id, stateDir string, configured conf
 	switch {
 	case pw == nil:
 		r.add(id, "ok", "No wake is outstanding.", "")
+	case pw.Outcome == sessionpipe.WakeNotSent:
+		r.add(id, "warning", "The last wake did not go out: "+pw.Text, "Looptender wakes a Claude Code session only while a `sessionpipe wait` runs in it, because sessionpipe answers from a copy otherwise. Every check looks again; nothing was counted as sent and nothing needs a resume.")
+	case pw.Held && pw.Outcome == sessionpipe.WakeAnsweredByCopy:
+		r.add(id, "warning", "The next wake is held: "+pw.Text+".", "sessionpipe answers from a copy when a live process holds the idle session and nothing in the session takes the message, for Claude Code a session open in a window with no `sessionpipe wait` parked in it. The session itself did not get the wake. Use the session yourself, which lets wakes go on after its next turn, or run looptender resume for this loop; the next wake is answered by a copy again unless that changes.")
 	case pw.Held:
-		fix := "Look at why sessionpipe did not take it; a refusal's code says what to change in sessionpipe (ask_off: sessionpipe ask on; folder: sessionpipe control folders add; harness: the session is not one sessionpipe can reach)."
-		r.add(id, "warning", "The next wake is held: "+pw.Text+".", fix)
+		r.add(id, "warning", "The next wake is held: "+sessionpipeWakeHeldFact(pw.Outcome, pw.Code, *pw.Until)+".", sessionpipeWakeStep(pw.Outcome, pw.Code)+".")
 	case time.Duration(pw.ForSeconds)*time.Second >= time.Hour:
 		r.add(id, "warning", "A wake has been outstanding for a long time: "+pw.Text, "Look at the session: sessionpipe delivered the wake and the agent is still answering, or the delivery is stuck in sessionpipe. Wakes resume once it ends.")
 	default:
@@ -443,6 +485,11 @@ func sessionpipeReading(o decide.Observation) string {
 	switch {
 	case o.AwaitingInput:
 		return "waiting on a person"
+	case o.State == decide.Error && o.ErrorClass == decide.ErrRateLimit:
+		if left := time.Until(o.ResetsAt).Round(time.Minute); left > 0 {
+			return "at a usage limit that resets in " + left.String()
+		}
+		return "at a usage limit with no reported reset time"
 	case o.State == decide.Error:
 		return "its last turn ended in error"
 	case o.State == decide.Active:
@@ -469,6 +516,6 @@ func doctorSessionpipeSession(ctx context.Context, r *doctorReport, id, stateDir
 	case held:
 		r.add(id, "warning", "The session reads "+sessionpipeReading(o)+" now, but the loop is held for a person, and a held loop reads nothing: status keeps the reason the hold was set for. A session that ended and was opened again under the same id reads this way.", "Read the hold's reason in status. If it was the session ending, the session is back. "+resume)
 	default:
-		r.add(id, "ok", "The session reads "+sessionpipeReading(o)+" now. Doctor read the events file without moving the loop's place in it.", "")
+		r.add(id, "ok", "The session reads "+sessionpipeReading(o)+" now. Doctor read the session's files without moving the loop's place in them.", "")
 	}
 }

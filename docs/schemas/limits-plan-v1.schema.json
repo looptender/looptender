@@ -730,9 +730,10 @@
           "enum": [
             "stay",
             "follow",
+            "new-provider",
             "replaced"
           ],
-          "description": "stay: lanes are not moved. follow: they move with the coordinator and keep their model. replaced: new lanes continue on this step's provider."
+          "description": "stay: lanes are not moved. new-provider: a lane may continue in a fresh session at its own limit. follow: they move with the coordinator and keep their model. replaced: new lanes continue on this step's provider."
         },
         "follow": {
           "type": "boolean"
@@ -754,6 +755,21 @@
         },
         "used": {
           "type": "integer"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "value"],
+            "properties": {
+              "label": {"type": "string"},
+              "value": {"type": "string"}
+            }
+          }
+        },
+        "notice": {
+          "type": "string"
         },
         "ownModel": {
           "type": "boolean"

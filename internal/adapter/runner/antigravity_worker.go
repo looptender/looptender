@@ -28,9 +28,9 @@ type antigravityTurnSpec struct {
 	CancelMs    int64  `json:"cancelMs"`
 	WriteMs     int64  `json:"writeMs"`
 	Model       string `json:"model,omitempty"`
+	Mode        string `json:"mode,omitempty"`
 	Effort      string `json:"effort,omitempty"`
 	Profile     string `json:"profile,omitempty"`
-	SignedIn    bool   `json:"signedIn,omitempty"`
 }
 
 const acpStopDrain = 2 * time.Second
@@ -130,6 +130,16 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	saved, err := d.antigravitySession()
 	if err != nil {
 		return fail(2)
+	}
+	if spec.Profile == "" && spec.Mode == "" && saved != "" {
+		set, err := d.antigravityModeSet(saved)
+		if err != nil {
+			return fail(2)
+		}
+		if set {
+			_ = turnDir.saveAntigravityFacts(antigravityFacts{turn: spec.Turn, modeFailure: "mode_reset_required", endedAt: time.Now()})
+			return fail(2)
+		}
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -265,6 +275,11 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 			if !current() {
 				return errAntigravityRecords
 			}
+			if spec.Profile == "" && spec.Mode != "" {
+				if err := d.saveAntigravityMode(c.SessionID, spec.Mode); err != nil {
+					return err
+				}
+			}
 		}
 		err := hold(ctx, c)
 		if err == nil && c.NeedsUser {
@@ -277,12 +292,12 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	var grok GrokACPOutcome
 	switch spec.Profile {
 	case ACPProfileGrok:
-		grok, exErr = ExchangeGrokACP(context.Background(), fromAgent, writer, saved, cwd, string(prompt), GrokACPSettings{Model: spec.Model, Authenticate: spec.SignedIn && !d.GrokAuthLatched(), Latch: d.latchGrokAuth, Release: d.releaseGrokAuth}, checkpoint)
+		grok, exErr = ExchangeGrokACP(context.Background(), fromAgent, writer, saved, cwd, string(prompt), GrokACPSettings{Model: spec.Model}, checkpoint)
 		result = grok.AntigravityACPOutcome
 	case ACPProfileGeneric:
 		result, exErr = ExchangeGenericACPWith(context.Background(), fromAgent, writer, saved, cwd, string(prompt), GenericACPSettings{Model: spec.Model, Effort: spec.Effort}, checkpoint)
 	default:
-		result, exErr = ExchangeAntigravityACPWith(context.Background(), fromAgent, writer, saved, cwd, string(prompt), AntigravityACPSettings{Model: spec.Model, Effort: spec.Effort}, checkpoint)
+		result, exErr = ExchangeAntigravityACPWith(context.Background(), fromAgent, writer, saved, cwd, string(prompt), AntigravityACPSettings{Mode: spec.Mode, Model: spec.Model, Effort: spec.Effort}, checkpoint)
 	}
 	close(exchangeDone)
 	timers.Wait()
@@ -298,10 +313,11 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	switch spec.Profile {
 	case ACPProfileGrok:
 		_ = turnDir.saveGrokFacts(grokFacts{turn: spec.Turn, rateLimited: grok.RateLimited, resetsAt: grok.QuotaReset, signInNeeded: grok.SignInNeeded, modelMismatch: grok.ModelMismatch, refused: grok.Refused})
+		_ = turnDir.saveGrokUsage(spec.Turn, grok.Usage)
 	case ACPProfileGeneric:
-		_ = turnDir.saveGenericACPFacts(genericACPFacts{turn: spec.Turn, refused: result.Refused, authRequired: result.AuthRequired, sessionNotFound: result.SessionNotFound, quotaExceeded: result.QuotaExceeded, quotaResetsAt: result.QuotaResetsAt, noSessionCapability: result.NoSessionCapability, unsupportedProtocolVersion: result.UnsupportedProtocolVersion})
+		_ = turnDir.saveGenericACPFacts(genericACPFacts{turn: spec.Turn, refused: result.Refused, authRequired: result.AuthRequired, sessionNotFound: result.SessionNotFound, quotaExceeded: result.QuotaExceeded, quotaResetsAt: result.QuotaResetsAt, noSessionCapability: result.NoSessionCapability, unsupportedProtocolVersion: result.UnsupportedProtocolVersion, optionUnavailable: result.OptionUnavailable})
 	default:
-		_ = turnDir.saveAntigravityFacts(antigravityFacts{turn: spec.Turn, model: result.Model, refused: result.Refused, modelBlocked: result.ModelBlocked, promptError: result.PromptError, errorCode: result.ErrorCode, endedAt: time.Now(), quotaExceeded: result.QuotaExceeded, quotaResetsAt: result.QuotaResetsAt, authRequired: result.AuthRequired, sessionNotFound: result.SessionNotFound, unopenable: result.Unopenable})
+		_ = turnDir.saveAntigravityFacts(antigravityFacts{turn: spec.Turn, model: result.Model, refused: result.Refused, modelBlocked: result.ModelBlocked, modeFailure: result.ModeFailure, promptError: result.PromptError, errorCode: result.ErrorCode, endedAt: time.Now(), quotaExceeded: result.QuotaExceeded, quotaResetsAt: result.QuotaResetsAt, authRequired: result.AuthRequired, sessionNotFound: result.SessionNotFound, unopenable: result.Unopenable})
 	}
 	_ = turnDir.saveACPUnknownKinds(spec.Turn, result.UnknownKinds, result.UnnamedKinds)
 	saveErr := turnDir.saveAntigravityOutcome(out)

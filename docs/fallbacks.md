@@ -147,7 +147,7 @@ review. You can also [ask for it in your own words](ask.md#setting-fallbacks-by-
   coordinator moves to another provider in a new conversation, lanes the limit
   stopped continue in new lanes, on the step's model or the one you give, and
   come on top of the new conversations; on the same provider they move under it
-  as they are. At a headless step lanes are not moved. The review says which,
+  as they are. Headless steps have [separate lane settings](#move-lanes-at-a-limit-too). The review says which,
   with the counts.
 - Coordinators whose files name the same list are changed together or not at
   all: choose all of them.
@@ -367,7 +367,7 @@ candidates:
   - id: antigravity-gemini
     adapter: antigravity
     provider: antigravity            # probe.kind defaults to antigravity
-    antigravity: {workdir: /private/example-project, model: gemini-4-carbon, effort: medium}
+    antigravity: {workdir: /private/example-project, model: gemini-4-carbon, effort: medium, mode: default}
 ```
 
 The first takeover starts a new ACP conversation with the brief, and a later one resumes it; see [Antigravity routes and probes](antigravity.md#routes-and-probes). Opus is refused. One Antigravity login per device: Antigravity routes share one subscription and, by default, the `antigravity` group, so one never hands off to another, even between the Gemini and the Claude and GPT windows. An Antigravity route hands off only at a limit read from `/usage` before a send, never because a turn failed.
@@ -708,6 +708,20 @@ It then runs one `bb thread update <thread> --json --model <m> --reasoning-level
 **When no candidate on the loop's thread opts in,** same-thread fallbacks behave as before: the handoff runs `bb thread update` and sends the brief without reading the thread first or afterwards; only a failed send holds, as above.
 
 ### Move lanes at a limit too
+
+For [Looptender lanes](native-lanes.md#moving-at-a-usage-limit), put
+`lanes: same` beside `adapter: claude` or `adapter: codex` on a fallback
+candidate or beside `enter: headless` on a standard route. Only a step on
+the same configured login and agent can resume the session.
+
+A person can put `lanes: new-provider` on a headless Claude Code or
+Codex step in a coordinator's own fallback file. This is a separate rule
+for [a new session on the other provider](native-lanes.md#reviewing-a-provider-change).
+It is off by default. A lane that reaches a usage limit can continue
+its original task in the same worktree on that step's account. A second
+limit holds the lane. A change of login alone never starts a session.
+
+The following rules cover BB lanes.
 
 Unreleased; offline fixtures only, never run against a real BB thread or a real limit. **Off by default.** A lane is a conversation of its own, so changing the loop's model leaves a lane that stopped at the same limit where it is. With `lanes: same` on a step, Looptender changes that lane to the step's model as well, in the lane's own conversation, and tells it once to continue:
 

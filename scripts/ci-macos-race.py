@@ -34,6 +34,7 @@ DARWIN_WORD = re.compile(r'\bdarwin\b')
 DARWIN_GOOS_LINE = re.compile(r'^[^\n]*\bruntime\.GOOS\b[^\n]*"darwin"')
 
 PLATFORM_PACKAGES = (
+    './internal/codexreach',
     './internal/hostcheck',
     './internal/servicebudget',
     './internal/sharedpaths',
@@ -79,6 +80,7 @@ UNIX_TEST_GLOBS = {
 }
 
 CMD_TEST_GLOBS = (
+    'cmd/looptender/agent_reach_test.go',
     'cmd/looptender/shared_paths*_test.go',
     'cmd/looptender/goal_duplicates_test.go',
     'cmd/looptender/dock_delivery_read_test.go',
@@ -95,6 +97,7 @@ CMD_TEST_GLOBS = (
     'cmd/looptender/migrate_admission_unix_test.go',
     'cmd/looptender/cortex_records_test.go',
     'cmd/looptender/cortex_recall_test.go',
+    'cmd/looptender/cortex_startup_test.go',
     'cmd/looptender/cortex_check_turn_config_test.go',
     'cmd/looptender/cortex_lesson_test.go',
     'cmd/looptender/cortex_obligations_test.go',

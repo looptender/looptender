@@ -87,6 +87,7 @@ func renderSystemdSystemUnit(username, group, binaryPath, configPath, workdir st
 		"RestartSec=30s\n" +
 		"TimeoutStopSec=10s\n" +
 		"KillMode=process\n" +
+		systemdKeepAfterMemoryKill +
 		"StandardOutput=null\n" +
 		"StandardError=journal\n" +
 		"\n" +
@@ -332,4 +333,7 @@ func doctorServiceBootStart(ctx context.Context, r *doctorReport, stateDir strin
 		status = "warning"
 	}
 	r.add("service.boot_start", status, bs.Message, bs.Fix)
+	if b, present, err := readServiceFile(p.Definition); err == nil && present && earlierServiceDefinition(p, b) {
+		r.add("service.memory_policy", "warning", serviceMemoryKillWarning, "Run: "+serviceUpdateCommand(p))
+	}
 }

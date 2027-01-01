@@ -18,6 +18,7 @@ import (
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/registry"
 	"github.com/looptender/looptender/internal/state"
+	"github.com/looptender/looptender/internal/testtemp"
 )
 
 const (
@@ -38,14 +39,11 @@ func newLocationFixture(t *testing.T) locationFixture {
 	home := filepath.Join(root, "home")
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("TMPDIR", filepath.Join(root, "temporary"))
-	shared := sharedTemporaryFolder
-	sharedTemporaryFolder = filepath.Join(root, "shared")
-	t.Cleanup(func() { sharedTemporaryFolder = shared })
+	testtemp.Elsewhere(t)
 	t.Setenv(registryDirEnv, filepath.Join(home, "registry"))
 	f := locationFixture{project: filepath.Join(root, "example-project"), state: filepath.Join(home, "state"), outside: filepath.Join(home, "loop")}
 	f.inside = filepath.Join(f.project, "loop")
-	for _, dir := range []string{f.inside, f.outside, f.state, os.TempDir()} {
+	for _, dir := range []string{f.inside, f.outside, f.state} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}

@@ -171,7 +171,7 @@ func initAgentLabel(agent string) string {
 	case "bb":
 		return "an existing BB thread (bb)"
 	case "cursor":
-		return "Grok Build (formerly Cursor), a new headless session (agent)"
+		return "Grok Build (formerly Cursor), a new headless session (agent or grok)"
 	case "antigravity":
 		return "Antigravity, a new headless session (agy)"
 	}
@@ -269,7 +269,7 @@ func collectShortInit(e env, o *initOptions, p initPrompter, installed []string,
 	if !p.canSeeTypedAhead() {
 		return errInitTerminalBlind
 	}
-	fmt.Fprintln(e.stdout, "Four questions: a name, the task, the agent and then, for a BB thread, its ID or, for a headless Claude Code or Codex agent, whether it may change files. One more comes only when this directory is not a Git checkout with a commit, or when BB cannot confirm the thread; for a BB thread you are also asked whether to bring its context into project memory. Everything else takes a default, shown before anything is written; looptender init --advanced asks every question.")
+	fmt.Fprintln(e.stdout, "Four questions: a name, the task, the agent and then, for a BB thread, its ID or, for a headless Claude Code or Codex agent, whether it may change files. Grok Build asks how to run its turns when both of its commands are installed. One more comes only when this directory is not a Git checkout with a commit, or when BB cannot confirm the thread; for a BB thread you are also asked whether to bring its context into project memory. When the checkout has a GitHub remote, setup also offers a limit on open pull requests; leave it blank for none. Everything else takes a default, shown before anything is written; looptender init --advanced asks every question.")
 	if o.project == "" {
 		cwd, err := os.Getwd()
 		if err != nil {
@@ -318,6 +318,14 @@ func collectShortInit(e env, o *initOptions, p initPrompter, installed []string,
 		if err := initAskContextImport(e.ctx, o, lookPath, visited, p.ask, e.stdout); err != nil {
 			return err
 		}
+	}
+	if o.agent == "cursor" {
+		if err := askGrokTransport(e.stdout, o, p, lookPath, visited); err != nil {
+			return err
+		}
+	}
+	if err := askInitPRBacklog(e, o, p, visited); err != nil {
+		return err
 	}
 	if !visited["with-goal"] {
 		o.withGoal = true

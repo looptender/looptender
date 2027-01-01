@@ -5,18 +5,25 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/pathlinks"
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
+var SharedTemporaryFolder = "/tmp"
+
 type Set struct {
-	roots []string
-	Unset bool
+	roots     []string
+	temporary []string
+	assumed   []string
+	threads   bool
+	Unset     bool
 }
 
 func Of(agents ...config.Agent) Set {
@@ -30,6 +37,7 @@ func Of(agents ...config.Agent) Set {
 			continue
 		}
 		s.Unset = s.Unset || sandbox.Widest == ""
+		s.temporary = append(s.temporary, TemporaryFolders(a.Codex.Env)...)
 		s.add(a.Codex.Workdir)
 		for _, dir := range slices.Concat(sandbox.Folders, a.Codex.WritableRoots, a.Codex.AddDirs) {
 			if !filepath.IsAbs(dir) {
@@ -53,7 +61,58 @@ func Routes(cfg *config.Config) []config.Agent {
 	return agents
 }
 
-func (s *Set) AddFolder(dir string) { s.add(dir) }
+func (s *Set) AddThread(dir string) {
+	s.threads = true
+	s.add(dir)
+}
+
+func TemporaryFolders(env map[string]string) []string {
+	if runtime.GOOS != "windows" {
+		own, set := env["TMPDIR"]
+		if !set {
+			own = os.TempDir()
+		}
+		return []string{own, SharedTemporaryFolder}
+	}
+	var folders []string
+	for _, name := range []string{"TMP", "TEMP"} {
+		value := os.Getenv(name)
+		for key, own := range env {
+			if strings.EqualFold(key, name) {
+				value = own
+			}
+		}
+		if value != "" {
+			folders = append(folders, value)
+		}
+	}
+	if len(folders) == 0 {
+		folders = []string{os.TempDir()}
+	}
+	return folders
+}
+
+func (s Set) WithTemporaryFolders() Set {
+	s.roots = slices.Clone(s.roots)
+	for _, dir := range s.temporary {
+		s.add(dir)
+	}
+	if s.threads {
+		known := len(s.roots)
+		for _, dir := range TemporaryFolders(nil) {
+			s.add(dir)
+		}
+		s.assumed = s.roots[known:]
+	}
+	return s
+}
+
+func (s Set) Note(folder string) string {
+	if !slices.Contains(s.assumed, folder) {
+		return ""
+	}
+	return ", a temporary folder that Looptender assumes this loop's Codex threads in BB can write"
+}
 
 func (s *Set) add(dir string) {
 	if !filepath.IsAbs(dir) {
@@ -70,16 +129,10 @@ func (s Set) Holding(path string) (string, bool) {
 	if !filepath.IsAbs(path) {
 		return "", false
 	}
-	path = filepath.Join(canonical(filepath.Dir(path)), filepath.Base(path))
-	paths := []string{path}
-	if target := canonical(path); target != path {
-		paths = append(paths, target)
-	}
+	locations := append(pathlinks.Locations(path), canonical(path))
 	for _, root := range s.roots {
-		for _, p := range paths {
-			if s.writable(root, p) {
-				return root, true
-			}
+		if slices.ContainsFunc(locations, func(at string) bool { return s.writable(root, at) }) {
+			return root, true
 		}
 	}
 	return "", false
@@ -137,15 +190,11 @@ func (e *Exposure) Error() string { return e.Found() + ". " + e.Fix() }
 
 const assumed = " (codex.sandbox is not set, so Looptender assumes workspace-write; set it to read-only if that is what the agent has)"
 
-func (s Set) Assumption() string {
-	if s.Unset {
-		return assumed
-	}
-	return ""
-}
-
 func (e *Exposure) Found() string {
-	note := Set{Unset: e.Unset}.Assumption()
+	note := ""
+	if e.Unset {
+		note = assumed
+	}
 	if e.Settings {
 		return fmt.Sprintf("the loop's Codex agent can write a Git settings file this repository uses, %q: it is inside %q, a folder its sandbox can write%s", e.Path, e.Root, note)
 	}

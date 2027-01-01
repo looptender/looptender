@@ -707,6 +707,7 @@ func runPanelCommand(e env, args []string, name string) int {
 				usage = studioUsage
 			}
 			fmt.Fprintln(e.stdout, usage)
+			fmt.Fprintln(e.stdout, studioModesHelp(name))
 			fs.SetOutput(e.stdout)
 			fs.PrintDefaults()
 			return exitOK
@@ -816,53 +817,44 @@ func runPanelCommand(e env, args []string, name string) int {
 		fmt.Fprintf(e.stdout, "Took over from the panel an agent started at %s: nothing was in flight, so it stopped and this one replaces it; a page open on it ends. Recorded in %s.\n", takeover.Replaced.StartedAt.Local().Format("15:04"), filepath.Join(dir, panelTakeoverName))
 	}
 	if err != nil {
-		e.errf("%s: %v", name, err)
+		e.errf("%s: %s", name, studioNamed(err.Error(), name))
 		return exitFailed
 	}
 	if restarted {
-		fmt.Fprintln(e.stdout, "Restarted the running panel so the page can change loops: a page already open on it ends; this one replaces it.")
+		fmt.Fprintln(e.stdout, "Restarted the running panel so the page can do more. A page already open on it ends.")
 	}
 	var browser func(page string) []string
 	why := ""
 	if !*noOpen {
 		if browser, err = panelBrowser(e.ctx); err != nil {
-			why = fmt.Sprintf("No browser was started: %v. ", err)
+			why = fmt.Sprintf("No browser was started: %v.", err)
 		}
 	}
 	opening, fellBack, err := panelOpeningOrStudio(func(k string) (string, error) { return panelRequestOpening(e.ctx, dir, rec, k, browser != nil) }, key)
 	if err != nil {
-		e.errf("%s: %v", name, err)
+		e.errf("%s: %s", name, studioNamed(err.Error(), name))
 		return exitFailed
 	}
 	switch fellBack {
 	case studioOpeningKey(studioAccountsPage):
-		fmt.Fprintln(e.stdout, panelEarlierAccountNotice)
+		fmt.Fprintln(e.stdout, studioNamed(panelEarlierAccountNotice, name))
 	case studioOpenKey:
-		fmt.Fprintln(e.stdout, panelEarlierBuildNotice)
+		fmt.Fprintln(e.stdout, studioNamed(panelEarlierBuildNotice, name))
 	}
-	mode := ""
-	switch rec.mode() {
-	case panelFullMode:
-		mode = " Changes are allowed from the page. " + panelFullModeNotice + " " + panelExposure + " looptender panel stop turns them off."
-	case panelControlsMode:
-		mode = " The page can pause, stop and resume loops, each after a review. " + panelControlsExposure + " looptender panel --read-only opens a panel that cannot."
-	}
+	said := studioOpenMessage{name: name, started: started, mode: rec.mode(), again: studioAgainCommand(name, fs), stop: studioStopCommand(name, *panelDir)}
 	if browser == nil {
-		fmt.Fprintf(e.stdout, why+"Open this address in a browser on this computer within 30 seconds. It works once:\n\n  %s\n\nAnyone who can read this terminal can use it during those 30 seconds. Run looptender panel again for a new one. looptender panel stop ends the panel's background process; supervision is not affected.%s\n", opening, mode)
+		said.address, said.why = opening, why
+		fmt.Fprint(e.stdout, said.text())
 		return exitOK
 	}
 	argv := browser(opening)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	if err := cmd.Start(); err != nil {
-		e.errf("%s: could not start a browser. Run looptender %s --no-open and open the address it prints.", name, name)
+		e.errf("%s: could not start a browser. Run %s and open the link it prints.", name, said.again)
 		return exitFailed
 	}
 	go func() { _ = cmd.Wait() }()
-	what := "Opened the looptender panel in your browser."
-	if started {
-		what = "Started the looptender panel and opened it in your browser."
-	}
-	fmt.Fprintf(e.stdout, "%s It stops by itself %s after the last page stops reading from it; supervision is not affected.%s\n", what, time.Duration(rec.IdleSeconds)*time.Second, mode)
+	fmt.Fprint(e.stdout, said.text())
 	return exitOK
 }
 

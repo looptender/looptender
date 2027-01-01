@@ -199,6 +199,8 @@ func doctor(e env, args []string, run doctorRun) int {
 	wakePolicy := describeWakePolicy(cfg.Loop, cfg.Path())
 	if cfg.Loop.PromptFile != "" {
 		doctorPromptFile(&r, cfg.Loop.PromptFile, wakePolicy)
+	} else if cfg.Loop.SendsNothing() {
+		r.add("task", "ok", "No task is configured and none is needed: this loop only observes its session and sends it nothing.", "")
 	} else {
 		r.add("task", "ok", "Task is configured inline; its text is not displayed.", "")
 	}
@@ -778,6 +780,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		}
 	case a.Antigravity != nil:
 		cli, workdir, env = a.Antigravity.CLI, a.Antigravity.Workdir, a.Antigravity.Env
+		r.add(prefix+".mode", "ok", a.Antigravity.ModeDescription(), "")
 		r.add(prefix+".account", "unavailable", "Antigravity login is inherited from the environment; doctor does not verify account identity or query /usage. Use `looptender accounts usage` for model-free quota reads.", "")
 		r.add(prefix+".capabilities", "unavailable", "Antigravity runs as a standalone ACP loop (`agy acp --stdio`). Permission requests and questions sent as ACP forms hold the loop for a person; a question asked only in message text cannot be distinguished from a returned turn. Fallbacks and switch-back need antigravity.model.", "Review docs/antigravity.md before running unattended loops.")
 	case a.ACP != nil:
@@ -933,7 +936,7 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 		out, err := call("auth", "status", "--json")
 		doctorClaudeLoginWithBasis(r, prefix+".login", out, err, a.BillingBasis())
 	} else if a.Cursor != nil && a.Cursor.ACP() {
-		doctorGrokACPLogin(r, prefix+".login", env, a.Cursor.Authenticate)
+		doctorGrokACPLogin(r, prefix+".login", a, env)
 	} else if a.Cursor != nil {
 		if doctorCursorEnvCredential(env) {
 			r.add(prefix+".login", "unavailable", "A Grok Build API key or token is supplied through the environment. The status command describes the stored login, which may not be the credential a turn uses, so it was not queried.", "Verify the key with Grok Build; doctor does not read or test it.")

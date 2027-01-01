@@ -56,6 +56,9 @@ func Do(ctx context.Context, opts Options, fn func() error) error {
 		if err == nil {
 			return nil
 		}
+		if ctx.Err() != nil {
+			return errors.Join(ctx.Err(), err)
+		}
 		if opts.Online(ctx) {
 			return err
 		}
@@ -66,7 +69,10 @@ func Do(ctx context.Context, opts Options, fn func() error) error {
 		opts.Log("run " + itoa(run) + " failed and the network is down; waiting to reconnect")
 		delay := 5 * time.Second
 		for !opts.Online(ctx) {
-			if time.Now().After(deadline) || ctx.Err() != nil {
+			if ctx.Err() != nil {
+				return errors.Join(ctx.Err(), err)
+			}
+			if time.Now().After(deadline) {
 				return errors.Join(ErrNetworkGone, err)
 			}
 			opts.Sleep(ctx, delay)

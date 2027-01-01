@@ -1,0 +1,1 @@
+- `looptender reply` is refused when the loop's reply record is full. Before, sending and withdrawing thousands of replies within 30 days could make the record too large to read back, and no reply to that loop was sent any more.

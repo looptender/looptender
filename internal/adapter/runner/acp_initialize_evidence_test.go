@@ -84,6 +84,8 @@ func TestGenericACPFactsReadTheEarlierRecord(t *testing.T) {
 	}{
 		"earlier record":      {`{"version":1,"turn":"` + turn + `","refused":true,"authRequired":false,"sessionNotFound":false,"quotaExceeded":false,"resetsAtMs":0}`, true, genericACPFacts{turn: turn, refused: true}},
 		"current record":      {`{"version":1,"turn":"` + turn + `","refused":false,"authRequired":false,"sessionNotFound":false,"quotaExceeded":false,"resetsAtMs":0,"noSessionCapability":true,"unsupportedProtocolVersion":false}`, true, genericACPFacts{turn: turn, noSessionCapability: true}},
+		"option unavailable":  {`{"version":1,"turn":"` + turn + `","refused":false,"authRequired":false,"sessionNotFound":false,"quotaExceeded":false,"resetsAtMs":0,"noSessionCapability":false,"unsupportedProtocolVersion":false,"optionUnavailable":true}`, true, genericACPFacts{turn: turn, optionUnavailable: true}},
+		"option as text":      {`{"version":1,"turn":"` + turn + `","refused":false,"authRequired":false,"sessionNotFound":false,"quotaExceeded":false,"resetsAtMs":0,"noSessionCapability":false,"unsupportedProtocolVersion":false,"optionUnavailable":"true"}`, false, genericACPFacts{}},
 		"flag as text":        {`{"version":1,"turn":"` + turn + `","refused":false,"authRequired":false,"sessionNotFound":false,"quotaExceeded":false,"resetsAtMs":0,"noSessionCapability":"true","unsupportedProtocolVersion":false}`, false, genericACPFacts{}},
 		"one flag missing":    {`{"version":1,"turn":"` + turn + `","refused":false,"authRequired":false,"sessionNotFound":false,"quotaExceeded":false,"resetsAtMs":0,"noSessionCapability":true}`, false, genericACPFacts{}},
 		"another turn":        {`{"version":1,"turn":"turn-example-0002","refused":false,"authRequired":false,"sessionNotFound":false,"quotaExceeded":false,"resetsAtMs":0,"noSessionCapability":true,"unsupportedProtocolVersion":false}`, false, genericACPFacts{}},
@@ -99,5 +101,21 @@ func TestGenericACPFactsReadTheEarlierRecord(t *testing.T) {
 				t.Fatalf("genericACPFacts = %+v, %v", got, ok)
 			}
 		})
+	}
+}
+
+func TestGenericACPFactsKeepTheEarlierShapeUnlessAnOptionIsUnavailable(t *testing.T) {
+	for _, unavailable := range []bool{false, true} {
+		dir := Dir(t.TempDir())
+		want := genericACPFacts{turn: "turn-example-0001", refused: !unavailable, optionUnavailable: unavailable}
+		if err := dir.saveGenericACPFacts(want); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := dir.genericACPFacts(want.turn); !ok || got != want {
+			t.Fatalf("genericACPFacts = %+v, %v, want %+v", got, ok, want)
+		}
+		if fields, err := dir.readAntigravityObject(genericACPFactsName, 9); (err == nil && fields != nil) == unavailable {
+			t.Fatalf("unavailable %v: read with the earlier shape = %v, %v", unavailable, fields, err)
+		}
 	}
 }

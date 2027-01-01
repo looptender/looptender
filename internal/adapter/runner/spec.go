@@ -150,6 +150,12 @@ type ProbeVerdict struct {
 
 func (s *Spec) ObservationInputs() []string {
 	in := []string{"ErrorClass", "Evidence", "State"}
+	switch s.Name {
+	case "claude":
+		in = append(in, "LimitWindow", "MoveLoginBlocked", "MoveWindows")
+	case "codex":
+		in = append(in, "LimitWindow", "MoveLoginBlocked")
+	}
 	if s.Capabilities.StructuredWaiting {
 		in = append(in, "DeferredInteraction")
 	}
@@ -349,7 +355,19 @@ var ErrTurnRunning = errors.New("a turn is running or its state is busy")
 
 var errSessionLost = errors.New("the saved session is not usable; refusing to start a new conversation in its place")
 
-func (h *Headless) Observe(ctx context.Context) (obs decide.Observation, err error) {
+func (h *Headless) Observe(ctx context.Context) (decide.Observation, error) {
+	return h.observeTurn(ctx, false, true)
+}
+
+func (h *Headless) ObserveForLaneMoves(ctx context.Context) (decide.Observation, error) {
+	return h.observeTurn(ctx, true, true)
+}
+
+func (h *Headless) ObserveRecordedTurn(ctx context.Context) (decide.Observation, error) {
+	return h.observeTurn(ctx, true, false)
+}
+
+func (h *Headless) observeTurn(ctx context.Context, scope, lookup bool) (obs decide.Observation, err error) {
 	h.setTurnEndedAt(time.Time{})
 	h.setUnrecognizedShapes(nil)
 	h.setCredentialSource("")
@@ -428,8 +446,21 @@ func (h *Headless) Observe(ctx context.Context) (obs decide.Observation, err err
 	if r.Class == decide.ErrRateLimit && r.ResetsAt != nil && !r.ResetsAt.IsZero() {
 		obs.ResetsAt = r.ResetsAt.UTC()
 	}
-	if l := h.spec.Limits; l != nil && obs.ErrorClass == decide.ErrUnknown && !sessionLost {
-		if limits, err := l.Read(ctx, h.set.CLI, envList(h.set.Env)); err == nil && limits.Blocked {
+	if scope && obs.ErrorClass == decide.ErrRateLimit && h.spec.Name == "claude" {
+		claudeMoveScope(&obs, st, r.Session)
+	}
+	if l := h.spec.Limits; lookup && l != nil && (obs.ErrorClass == decide.ErrUnknown || scope && obs.ErrorClass == decide.ErrRateLimit) && !sessionLost {
+		limits, err := l.Read(ctx, h.set.CLI, envList(h.set.Env))
+		if scope {
+			codexMoveScope(&obs, limits, err)
+		}
+		if err == nil && limits.Blocked {
+			if obs.ErrorClass != decide.ErrUnknown {
+				if !limits.ResetsAt.IsZero() {
+					obs.ResetsAt = limits.ResetsAt
+				}
+				return obs, nil
+			}
 			obs.ErrorClass, obs.ResetsAt = decide.ErrRateLimit, limits.ResetsAt
 			obs.Evidence = evidence.Clean(evidence.Detail{Source: l.EvidenceSource, Code: l.EvidenceCode, ExitCode: runnerEvidence(st).ExitCode})
 		}
@@ -442,6 +473,26 @@ func (h *Headless) waiting(r Reading) bool {
 }
 
 func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) error {
+	return h.sendTurn(ctx, prompt, mode, "", time.Time{}, nil)
+}
+
+func (h *Headless) StartFreshLane(ctx context.Context, prompt string, allowed func() bool) error {
+	if allowed == nil {
+		return errors.New("runner: missing lane start check")
+	}
+	return h.sendTurn(ctx, prompt, adapter.ModeAuto, "", time.Time{}, func([]string) bool {
+		return allowed() && !h.dir.LaneStopRequested()
+	})
+}
+
+func (h *Headless) ResumeLimited(ctx context.Context, prompt, session string, turn time.Time, allowed func([]string) bool) error {
+	if allowed == nil || session == "" || turn.IsZero() {
+		return errors.New("runner: missing lane resume details")
+	}
+	return h.sendTurn(ctx, prompt, adapter.ModeAuto, session, turn, allowed)
+}
+
+func (h *Headless) sendTurn(ctx context.Context, prompt string, mode adapter.Mode, expected string, turn time.Time, allowed func([]string) bool) error {
 	st, unread, err := h.status()
 	if err != nil {
 		return err
@@ -464,6 +515,29 @@ func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) e
 	if err != nil {
 		return err
 	}
+	if expected == "" && allowed != nil {
+		id, err := h.dir.InspectSession()
+		if err != nil || id != "" || st.Phase != NeverRun || reset || h.dir.LaneStopRequested() {
+			return errors.New("runner: the lane needs a fresh turn folder")
+		}
+	}
+	var windows []string
+	if expected != "" {
+		st, err = h.dir.sampleStatus(h.spec.MaxOutput, guard)
+		if err != nil {
+			return err
+		}
+		current, err := h.dir.InspectSession()
+		if err != nil || current != expected || st.Phase != Finished || !st.Record.StartedAt.Equal(turn) || unread || reset || !st.ExitCodeKnown || st.Record.Abandoned || st.Incomplete {
+			return errors.New("runner: the lane turn or session changed")
+		}
+		var strict bool
+		windows, strict = LimitedTurnWindows(st, h.spec.Name, expected)
+		reading, ok := readStoppedTurn(h.spec, st)
+		if !strict || !ok || reading.Completed || reading.Session != expected || reading.Class != decide.ErrRateLimit {
+			return errors.New("runner: no matching usage limit on the failed turn")
+		}
+	}
 	if st.Phase == Finished && !unread && !reset {
 		r, _ := readStoppedTurn(h.spec, st)
 		id, err := admitTurnIdentity(h.spec, h.dir, r)
@@ -478,7 +552,10 @@ func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) e
 	if err := admitSendIdentity(h.spec, st, sendIdentity{session: session, lost: lost, reset: reset}); err != nil {
 		return err
 	}
-	argv := h.Args()
+	if allowed != nil && session != expected {
+		return errors.New("runner: lane session changed")
+	}
+	argv := h.spec.Argv(h.set, session, h.dir.path("prompt"))
 	if afterSessionCommit != nil {
 		afterSessionCommit()
 	}
@@ -500,7 +577,11 @@ func (h *Headless) Send(ctx context.Context, prompt string, mode adapter.Mode) e
 		}
 		h.dir.noteCumulativeResume(session, key)
 	}
-	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, key, h.spec.Capabilities.Stoppable)
+	var canStart func() bool
+	if allowed != nil {
+		canStart = func() bool { return ctx.Err() == nil && allowed(windows) }
+	}
+	_, err = h.dir.startTurnGuarded(argv, h.set.Workdir, prompt, withUnset(envList(h.set.Env), h.set.Unset), "", h.spec.Prompt == PromptFile, guard, key, h.spec.Capabilities.Stoppable, canStart)
 	return err
 }
 
@@ -542,6 +623,9 @@ func (h *Headless) LatestLedgerTurnUsage() (adapter.TurnUsage, bool) {
 		return adapter.TurnUsage{}, false
 	}
 	out := *u
+	if h.spec.Capabilities.TurnSpend {
+		out.CostUSD = h.dir.sessionCostBefore(st).ledgerCost(h.spec.Read(st))
+	}
 	sum := sha256.Sum256([]byte(waitKey(st.Record)))
 	out.ID = hex.EncodeToString(sum[:16])
 	return out, true

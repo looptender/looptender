@@ -220,6 +220,10 @@ mechanical change, if at all.
 
 ### Gates before stage 1 ships
 
+Update, 2027-01-01: looptender never sends `authenticate`, so gate 3 no longer
+applies, and the [live check](../cursor.md#grok-live-check-1-0-116) met gate 1
+and gate 2 except for a stop.
+
 1. A real `session/request_permission` frame, observed in a scratch project.
 2. A first turn, an exact resume and a stop, on a real login (the owner's word,
    as for the [C4 walkthrough](../cursor.md#live-walkthrough-c4)).

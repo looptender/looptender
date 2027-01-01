@@ -133,6 +133,10 @@
             "maximum": 1,
             "description": "share of any reported quota window in (0, 1] at or above which the loop switches to the next confirmed fallback at turn end; 0 disables it"
           },
+          "lanes": {
+            "enum": ["stay", "same", "new-provider"],
+            "description": "On a headless Claude Code or Codex step, same lets a lane resume on this model at a usage limit, on the same login only. new-provider records a rule for a fresh session on the other provider with this step's effort. This build does not start it. By default the lane stays."
+          },
           "disabled": {
             "type": "boolean"
           },
@@ -240,7 +244,7 @@
         "authenticate": {
           "type": "boolean",
           "default": false,
-          "description": "acp only: send ACP authenticate once when opening a session answers authentication required (-32000), the agent offers one sign-in method and a stored login file exists in GROK_HOME; off until a person has checked it is safe with their login"
+          "description": "acp only, and without effect: looptender never starts a Grok Build sign-in; accepted so an existing configuration still loads"
         }
       }
     },
@@ -260,6 +264,9 @@
         },
         "agent": {
           "type": "string"
+        },
+        "mode": {
+          "enum": ["default", "accept-edits", "plan"]
         },
         "sandbox": {
           "type": "boolean"

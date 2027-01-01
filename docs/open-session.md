@@ -1,6 +1,6 @@
 # Open a loop's session
 
-A headless loop (Claude Code, Codex, Antigravity, or Grok Build on the ACP transport) runs its agent with no window, so no app shows it by default. `looptender open` shows whether a turn is running now, the saved session ID, and how to open that session in the provider's own app or terminal.
+A headless loop (Claude Code, Codex, Antigravity, or Grok Build) runs its agent with no window, so no app shows it by default. `looptender open` shows whether a turn is running now, the saved session ID, and how to open that session in the provider's own app or terminal.
 
 > From v0.6.0.
 
@@ -18,7 +18,7 @@ Studio shows the same thing in a headless loop's detail, with an **Open in…** 
 
 - **Turn now.** Whether a turn is running is read from the runner's turn lock when you ask, not from the observation the last check took. A first turn shows as running even though the last check said idle, and so does a turn in its first seconds, before its process has taken the lock.
 - **Session.** The resume ID the runner saved after a turn. A first turn saves it only when it ends, so a loop on its first turn shows "none saved yet".
-- **Where the session was saved.** At the start of every headless turn the runner records the config folder the turn ran with (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`, from the route or else the supervisor's own environment; empty for the default folder) in `targets/<id>/session-home.json`. Grok Build on ACP already records its home. The ways below use that record, not the configuration, because the configuration can change after the session was saved. Older builds neither write nor read the file.
+- **Where the session was saved.** At the start of every headless turn the runner records the config folder the turn ran with (`CLAUDE_CONFIG_DIR`, `CODEX_HOME` or, in print mode, `GROK_HOME`, from the route or else the supervisor's own environment; empty for the default folder) in `targets/<id>/session-home.json`. Grok Build records its `GROK_HOME` in both modes. The ways below use that record, not the configuration, because the configuration can change after the session was saved. Older builds neither write nor read the file.
 - No transcript or output text is read or shown, and no login file is read.
 - `status` shows the same two lines (`session:` and `turn now:`), and `runs --json` carries them as `activeTarget.turn` and `activeTarget.session`.
 - Studio reads the session only while a loop's detail is open, on Overview or Work, not on every refresh. With changes off it shows the session read-only and says why its actions are not offered.
@@ -34,15 +34,15 @@ Every way lets a person type into the session, so every way waits for the same t
 | `codex-app` | Codex | app | yes | `open codex://threads/<id>` (default Codex home only; macOS only, withheld elsewhere) | [Codex commands](https://learn.chatgpt.com/docs/reference/commands) |
 | `codex-terminal` | Codex | terminal | unverified | `cd <workdir> && CODEX_HOME=<dir> codex resume <id>`, or `env -u CODEX_HOME` on the default home | [Codex CLI commands](https://learn.chatgpt.com/docs/developer-commands?surface=cli) |
 | `antigravity-terminal` | Antigravity | terminal | unverified | `cd <workdir> && agy --conversation <id>` | [Antigravity CLI reference](https://antigravity.google/docs/cli/reference/) |
-| `grok-build-terminal` | Grok Build (ACP transport) | terminal | unverified | `cd <workdir> && GROK_HOME=<dir> grok --resume <id>`, or `env -u GROK_HOME` on the default home | [Grok Build CLI](https://docs.grok.com/build/cli/headless-scripting) |
+| `grok-build-terminal` | Grok Build (ACP or print mode) | terminal | ACP: yes; print mode: unverified | `cd <workdir> && GROK_HOME=<dir> grok --resume <id>`, or `env -u GROK_HOME` on the default home | [Grok Build CLI](https://docs.grok.com/build/cli/headless-scripting) |
 
 On Windows the command is printed for PowerShell (from v0.6.0): `Set-Location` instead of `cd`, and the account variable set, or removed, only until the command ends. Those commands were run in Windows PowerShell and PowerShell 7 with stand-in programs, not with a provider's own.
 
-**Tried** means a person opened a loop's saved session that way on 2026-12-12. **Unverified** ways rest on the provider's documentation only, and `open`, Studio and the launch review label them so. For Antigravity and Grok Build nobody has yet checked that the ID the loop saves over ACP is the one `agy --conversation` and `grok --resume` accept.
+**Tried** means a loop's saved session was opened that way: by a person on 2026-12-12, or, for Grok Build over ACP, in a [live check](cursor.md#grok-live-check-1-0-116) on 2027-01-01. **Unverified** ways rest on the provider's documentation only, and `open`, Studio and the launch review label them so. For Antigravity nobody has yet checked that the ID the loop saves over ACP is the one `agy --conversation` accepts. `grok` 1.0.116 was checked offline on 2027-01-01, on macOS, with a scratch home, a made-up token and a stand-in model: `grok --resume <id>` showed the conversation of a session made over ACP and of one made in print mode. No print-mode loop's own session has been opened that way. With the older Cursor CLI the same command is documented and was not tried.
 
 The route's own CLI and working directory are used. The account variable is always set or removed explicitly, in the printed command and in a launch alike, so a variable in the person's own shell cannot send the session to another folder. Other environment variables the route sets are not shown or passed; `open` says when there are any.
 
-Not supported, and `open` says so: BB threads (open them in BB), Grok Build on the print transport, sessions driven by status commands, Sessionpipe-observed sessions ([why, per harness](sessionpipe.md#opening-an-observed-session)) and agents defined in configuration.
+Not supported, and `open` says so: BB threads (open them in BB), sessions driven by status commands, Sessionpipe-observed sessions ([why, per harness](sessionpipe.md#opening-an-observed-session)) and agents defined in configuration.
 
 **App ways need the recorded folder.** The Codex app and Claude desktop each read one folder for the whole app. They are offered only when the runner's record says the session was saved in the default folder. With no record yet (a loop whose last turn started on an older build), or a session saved under its own folder, the app way is listed and withheld with the reason, and the terminal command is the way to open it. Whether the Codex app honours a non-default `CODEX_HOME` is not verified.
 

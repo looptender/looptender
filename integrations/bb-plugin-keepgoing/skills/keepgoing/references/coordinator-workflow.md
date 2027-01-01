@@ -50,7 +50,10 @@ host or permission mode to get a refused operation through.
    python3 -B scripts/coordinator.py --grant <absolute-private-grant> --journal <absolute-private-journal> --assignment-revision <current-revision> --private
    ```
 
-   Inspect typed blocked actions and independent work. Within the already
+   Inspect typed blocked actions and independent work. Respect the loop's
+   [limit on open work](../SKILL.md#coordinator-delegation-under-existing-owner-authorization)
+   before dispatch. At the limit, finish existing work first. If the count
+   is unknown, inspect open pull requests before expanding work. Within the already
    authorized scope, run the same command with `--execute`. It advances at most
    one new child, with visible ownership and an assignment mapping. Review each
    resulting assignment revision before the next advance. Do not ask again for
