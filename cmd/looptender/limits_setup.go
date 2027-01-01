@@ -826,7 +826,7 @@ func (c *limitsLoopChange) switchInPlace(list []config.Candidate, added map[stri
 		bb := *x.BB
 		bb.SwitchInPlace = why == ""
 		if !bb.SwitchInPlace {
-			bb.Lanes = ""
+			bb.Lanes, bb.LanesReturn = "", ""
 		}
 		if why != "" && !added[x.ID] {
 			c.forced = append(c.forced, fmt.Sprintf("Step %d no longer waits for the turn to end to change the model, because %s.", c.number(i)+1, why))

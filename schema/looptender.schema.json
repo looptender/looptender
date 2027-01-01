@@ -952,6 +952,7 @@
           "description": "fallback candidates only; it says how the loop moves to that candidate"
         },
         "lanes": false,
+        "lanes_return": false,
         "project": false,
         "environment": false,
         "permission_mode": false,

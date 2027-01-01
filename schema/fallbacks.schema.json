@@ -357,6 +357,11 @@
           "default": "stay",
           "description": "with switch_in_place: what direct lanes do when they stop at a usage limit on a model above this step: stay (the default) or same, which moves such a lane to this model in its own conversation and tells it to continue. same needs model. Opt-in; same provider and login only."
         },
+        "lanes_return": {
+          "enum": ["back", "stay"],
+          "default": "back",
+          "description": "with lanes: same: whether a lane moved to this step goes back to the model and effort it had once the limit that moved it has passed: back (the default) or stay, which leaves it on this model."
+        },
         "new_thread": {
           "type": "boolean",
           "description": "instead of thread: at handoff, create a new BB thread on this candidate's provider and model. Opt-in; the only case in which keepgoing creates a thread. Requires provider."

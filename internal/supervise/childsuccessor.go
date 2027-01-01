@@ -293,17 +293,13 @@ func ReplaceChildren(ctx context.Context, maker ChildSuccessorMaker, rec **state
 			unknown(id, SkipInputUnknown)
 			continue
 		}
-		resetIn := time.Duration(0)
-		if !f.ResetsAt.IsZero() {
-			resetIn = f.ResetsAt.Sub(now)
-		}
-		inTheWay := decide.LaneRetryInTheWay(f, own.Only(), resetIn, own.SendAt.Sub(now), p.WaitIfResetWithin)
+		queueStays, inTheWay := decide.LaneQueueStays(f, own.Only(), own.SendAt, now, p.WaitIfResetWithin)
 		parked := inTheWay || releaser != nil && f.Queued == 0 && r.RetryReleased[id]
 		switch {
 		case f.WaitingOnPerson:
 			skip(id, SkipWaiting)
 			continue
-		case f.Queued > 0 && !inTheWay:
+		case queueStays != "":
 			skip(id, SkipQueued)
 			continue
 		case f.Retrying && !parked:

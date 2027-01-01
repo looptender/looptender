@@ -28,14 +28,17 @@ type LaneMovesNote struct {
 	Unknown int            `json:"unknown,omitempty"`
 	Stays   map[string]int `json:"stays,omitempty"`
 	Waiting string         `json:"waiting,omitempty"`
+	Back    int            `json:"back,omitempty"`
 }
 
 type laneMoves struct {
-	rec   *state.LaneMoves
-	mover adapter.LaneMover
-	steps []decide.LaneStep
-	note  *LaneMovesNote
-	spent decide.SpentModels
+	rec     *state.LaneMoves
+	mover   adapter.LaneMover
+	steps   []decide.LaneStep
+	note    *LaneMovesNote
+	spent   decide.SpentModels
+	blocked []decide.BlockedLimit
+	obs     decide.Observation
 }
 
 type laneAtLimit struct {
@@ -50,7 +53,7 @@ func MovesLanes(l config.Loop, fb *config.Fallbacks) bool {
 		})
 }
 
-func (t *tick) laneSteps(fb *config.Fallbacks, target string, obs decide.Observation, summary health.Summary) (steps []decide.LaneStep, limits decide.SpentModels) {
+func (t *tick) laneSteps(fb *config.Fallbacks, target string, obs decide.Observation, summary health.Summary) (steps []decide.LaneStep, limits decide.SpentModels, blocked []decide.BlockedLimit) {
 	first := t.loop.PrimaryCandidate()
 	spent := map[string]bool{}
 	latest, others, err := state.LoadUsageLimits(t.loop.StateDir)
@@ -65,9 +68,13 @@ func (t *tick) laneSteps(fb *config.Fallbacks, target string, obs decide.Observa
 			continue
 		}
 		spent[u.Target] = true
-		limits = limits.With([]decide.BlockedLimit{{Window: u.Window, ResetsAt: u.ResetsAt}}, t.now)
+		blocked = append(blocked, decide.BlockedLimit{Window: u.Window, ResetsAt: u.ResetsAt})
 	}
-	steps = []decide.LaneStep{{ID: state.Primary, Model: first.BB.Model, Effort: first.BB.Reasoning, Group: first.Group}}
+	limits = limits.With(blocked, t.now)
+	usable := func(c config.Candidate) bool {
+		return !c.Disabled && !c.BillingBasis().API() && t.routeHold(c.Agent) == ""
+	}
+	steps = []decide.LaneStep{{ID: state.Primary, Model: first.BB.Model, Effort: first.BB.Reasoning, Group: first.Group, Usable: usable(first), Spent: err != nil || spent[state.Primary]}}
 	for _, c := range fb.Candidates {
 		if c.Adapter != "bb" || c.BB == nil || c.BB.Thread != first.BB.Thread {
 			continue
@@ -79,21 +86,21 @@ func (t *tick) laneSteps(fb *config.Fallbacks, target string, obs decide.Observa
 		} else {
 			ready = ready && summary.Meets && slices.Contains(summary.Healthy, c.ID)
 		}
-		steps = append(steps, decide.LaneStep{ID: c.ID, Model: c.BB.Model, Effort: c.BB.Reasoning, Group: c.Group, MovesLanes: moves, Ready: ready})
+		steps = append(steps, decide.LaneStep{ID: c.ID, Model: c.BB.Model, Effort: c.BB.Reasoning, Group: c.Group, MovesLanes: moves, Ready: ready,
+			GoesBack: moves && !c.Disabled && c.BB.LanesComeBack(), Usable: c.Provider == first.Provider && usable(c), Spent: err != nil || spent[c.ID]})
 	}
-	return steps, limits
+	return steps, limits, blocked
 }
 
 func (m *laneMoves) limited(model string, now time.Time, retry time.Duration) bool {
-	for _, l := range m.rec.Lanes {
-		if !decide.SameModel(l.From, model) {
-			continue
-		}
-		until := l.ResetsAt
+	shut := func(from string, at, until time.Time) bool {
 		if until.IsZero() {
-			until = l.At.Add(retry)
+			until = at.Add(retry)
 		}
-		if until.After(now) {
+		return decide.SameModel(from, model) && until.After(now)
+	}
+	for _, l := range m.rec.Lanes {
+		if shut(l.From, l.At, l.ResetsAt) || slices.ContainsFunc(l.Back, func(b state.LaneBack) bool { return shut(b.Model, b.At, b.ResetsAt) }) {
 			return true
 		}
 	}
@@ -146,15 +153,45 @@ func (t *tick) moveLanes(a adapter.Adapter, agent config.Agent, obs decide.Obser
 	if !t.saveLaneMoves() {
 		return
 	}
-	if len(ids) == 0 || t.admission.Defer || !decide.LanesAllowed(d.Action, obs.State, inWindow, obs.AwaitingInput) {
+	idle := map[string]string{}
+	for _, id := range obs.HealthyChildren {
+		h := state.LaneHash(key, id)
+		if idle[h] = id; rec.Lanes[h].Released && !rec.Lanes[h].Ended() && !rec.Lanes[h].ForPerson() {
+			ids[h] = id
+		}
+	}
+	listed := maps.Clone(idle)
+	maps.Copy(listed, ids)
+	for _, id := range obs.ActiveChildIDs {
+		delete(idle, state.LaneHash(key, id))
+	}
+	for _, id := range obs.AwaitingChildren {
+		listed[state.LaneHash(key, id)] = id
+	}
+	open, wayBack := m.returning(listed, on, t.now)
+	if len(ids)+len(open)+len(wayBack) == 0 || t.admission.Defer || !decide.LanesAllowed(d.Action, obs.State, inWindow, obs.AwaitingInput) {
 		return
 	}
-	m.steps, m.spent = t.laneSteps(configured, t.res.Target, obs, summary)
+	m.obs = obs
+	m.steps, m.spent, m.blocked = t.laneSteps(configured, t.res.Target, obs, summary)
+	m.blocked = append(m.blocked, mover.SessionLimits()...)
 	m.spent = m.spent.With(mover.SessionLimits(), t.now)
+	room := t.loop.BB.LanesPerCheck()
+	if len(open) > 0 {
+		if t.networkDown() {
+			m.note.Waiting = "network"
+		} else if !t.returnLanes(m, open, listed, &room) {
+			t.noteLaneMoves(m)
+			return
+		}
+	}
 	due := make([]string, 0, len(ids))
 	unread := func(l state.LaneMove) bool { return l.Stays == decide.LaneStayUnread }
 	for h := range ids {
 		l := rec.Lanes[h]
+		if l.Return.Open {
+			continue
+		}
 		rested := l.LookedAt.IsZero() || t.now.Sub(l.LookedAt) >= t.loop.Errors.Backoff.Duration
 		if l.Unsettled() && !unread(l) || (on || l.Unsettled()) && rested {
 			due = append(due, h)
@@ -174,7 +211,8 @@ func (t *tick) moveLanes(a adapter.Adapter, agent config.Agent, obs decide.Obser
 		m.note.Waiting = "network"
 		due = nil
 	}
-	due = due[:min(len(due), t.loop.BB.LanesPerCheck())]
+	due = due[:min(len(due), room)]
+	room -= len(due)
 	t.loginStillLimited(m, key, obs, len(due) > 0)
 	read := t.readLanes(m, due, ids)
 	if !t.saveLaneMoves() {
@@ -204,10 +242,22 @@ func (t *tick) moveLanes(a adapter.Adapter, agent config.Agent, obs decide.Obser
 			m.note.Stays[string(stays)]++
 		}
 		if !t.saveLaneMoves() || !goOn {
+			wayBack = nil
 			break
 		}
 	}
-	if m.note.Moved+m.note.Failed+m.note.Unknown+len(m.note.Stays) > 0 || m.note.Waiting != "" {
+	if ready := t.readyToReturn(m, wayBack, idle); len(ready) > 0 && m.note.Waiting == "" {
+		if t.networkDown() {
+			m.note.Waiting = "network"
+		} else {
+			t.returnLanes(m, ready, listed, &room)
+		}
+	}
+	t.noteLaneMoves(m)
+}
+
+func (t *tick) noteLaneMoves(m *laneMoves) {
+	if m.note.Moved+m.note.Failed+m.note.Unknown+m.note.Back+len(m.note.Stays) > 0 || m.note.Waiting != "" {
 		t.res.LaneMoves = m.note
 	}
 }
@@ -285,6 +335,11 @@ func (t *tick) readLane(m *laneMoves, hash, id string) laneRead {
 		r.stays = decide.LaneStayUnread
 		return r
 	}
+	p.Released = l.Released && p.Failure.Turn.SameTurn(l.Turn)
+	if l.Released && !p.Released && p.Facts.ClassKnown {
+		l.Released = false
+		m.rec.Lanes[hash] = l
+	}
 	t.noteLimitedLane(id, p.Facts)
 	m.fold(t, hash, p)
 	session, ok := m.mover.LaneSession(id)
@@ -301,6 +356,7 @@ func (m *laneMoves) fold(t *tick, hash string, p decide.ParkedLane) {
 	}
 	m.worked(t, p.WorkedAt)
 	for _, b := range p.Blocked {
+		m.blocked = append(m.blocked, b)
 		if !b.Window.AllModels() {
 			m.spent = m.spent.With([]decide.BlockedLimit{b}, t.now)
 			continue
@@ -356,17 +412,20 @@ func (t *tick) followLanes(rec *state.LaneMoves, key []byte, obs decide.Observat
 			continue
 		}
 		if l.Phase == state.LaneMoveSending {
-			l.Phase, l.On, l.Was = state.LaneMoveUnknown, l.To, l.From
+			l = l.Landed(state.LaneMoveUnknown)
 			t.warn("a lane was given another model, and it is not known whether it was told to continue; it is left alone")
 		}
 		if !failed && listed[h] {
 			l.Stays = ""
 			if l.Unsettled() && working[h] {
-				l.Phase, l.On, l.Was, l.Left, l.Updating = state.LaneMoveNotSetBack, "", "", "", false
+				l.Phase, l.On, l.Was, l.Back, l.Left, l.Updating = state.LaneMoveNotSetBack, "", "", nil, "", false
 				t.warn("a lane started working while its model was being changed; it is left as it is")
 			}
-			if well[h] && l.ForPerson() && l.WorkedAt.IsZero() {
+			if well[h] && l.ForPerson() && l.WorkedAt.IsZero() && (working[h] || !l.Released) {
 				l.WorkedAt = t.now
+			}
+			if working[h] {
+				l.Released = false
 			}
 		}
 		rec.Lanes[h] = l
@@ -416,18 +475,21 @@ func (t *tick) moveLane(m *laneMoves, r laneRead) (stays decide.LaneStay, goOn b
 	}
 	if p.Failure.Turn.SameTurn(l.Turn) {
 		switch l.Phase {
-		case state.LaneMoveMoved:
+		case state.LaneMoveMoved, state.LaneMoveReturned, state.LaneMoveTheirs:
 			return decide.LaneStayMoved, true
 		case state.LaneMoveUnknown:
 			return decide.LaneStayUnknown, true
 		case state.LaneMoveNotSetBack:
 			return decide.LaneStayNotSetBack, true
 		}
-	} else if held := l.Phase == state.LaneMoveMoved || l.Phase == state.LaneMoveUnknown || l.Phase == state.LaneMoveNotSetBack; held && !p.Failure.Turn.Known() {
+	} else if held := l.Ended() || l.Phase == state.LaneMoveUnknown || l.Phase == state.LaneMoveNotSetBack; held && !p.Failure.Turn.Known() {
 		if why := decide.LaneParked(p, t.loop.Provider); why != "" && why != decide.LaneStayTurnUnread {
 			return why, true
 		}
-		return map[state.LaneMovePhase]decide.LaneStay{state.LaneMoveMoved: decide.LaneStayMoved, state.LaneMoveUnknown: decide.LaneStayUnknown, state.LaneMoveNotSetBack: decide.LaneStayNotSetBack}[l.Phase], true
+		if l.Ended() {
+			return decide.LaneStayMoved, true
+		}
+		return map[state.LaneMovePhase]decide.LaneStay{state.LaneMoveUnknown: decide.LaneStayUnknown, state.LaneMoveNotSetBack: decide.LaneStayNotSetBack}[l.Phase], true
 	}
 	if _, seen := m.rec.Seen[r.hash]; !seen {
 		return decide.LaneStayNotSeen, true
@@ -491,16 +553,73 @@ func (w *laneMoving) start() (decide.LaneStay, bool) {
 		tried = map[string]time.Time{}
 	}
 	tried[step.ID] = t.now
-	w.move = state.LaneMove{Phase: state.LaneMoveChanging, Turn: w.seen.Failure.Turn, Seq: seq, Step: step.ID, From: o.Model, To: step.Model, On: old.On, Was: old.Was,
+	releases := 0
+	if old.Turn.SameTurn(w.seen.Failure.Turn) {
+		releases = old.Releases
+	}
+	w.move = state.LaneMove{Phase: state.LaneMoveChanging, Released: w.seen.Released, Releases: releases, Back: old.Back, Return: old.Return.Kept(), Turn: w.seen.Failure.Turn, Seq: seq, Step: step.ID, From: o.Model, To: step.Model, On: old.On, Was: old.Was,
 		Provider: o.Provider, Effort: o.Reasoning, Ceiling: decide.LaneEffort(o.Reasoning, step.Effort), Permission: o.Permission, Shown: shownNow(o),
 		At: at, ResetsAt: w.seen.Facts.ResetsAt, Tried: tried, LookedAt: t.now}
 	if old.On != "" && old.On != o.Model {
-		w.move.On, w.move.Was = "", ""
+		w.move.On, w.move.Was, w.move.Back = "", "", nil
 	}
 	if !w.save() {
 		return "", false
 	}
-	return w.change()
+	return w.pastRetry()
+}
+
+func (w *laneMoving) pastRetry() (decide.LaneStay, bool) {
+	t, l := w.t, &w.move
+	if w.seen.Facts.Queued == 0 {
+		return w.change()
+	}
+	if l.Releases >= effortTries {
+		return w.retryKept(decide.LaneStayOwnRetry)
+	}
+	if g := w.check(); g != laneSame {
+		return w.stopped(g)
+	}
+	if w.seen.Facts.Queued == 0 {
+		return w.change()
+	}
+	if l.Released, l.Releases, l.Left = true, l.Releases+1, ""; !w.save() {
+		return "", false
+	}
+	own := adapter.OwnRetry{Owner: decide.RetryOwn, ID: w.seen.Retry.ID, SendAt: w.seen.Retry.SendAt, Queued: 1}
+	kept, after := cancelReadRetry(w.ctx, t.left,
+		func(ctx context.Context) (bool, error) { return w.m.mover.CancelLaneOwnRetry(ctx, w.id, own) },
+		func(context.Context) decide.ThreadOptions {
+			if !w.look() {
+				return decide.ThreadOptions{}
+			}
+			return w.seen.Options
+		})
+	if kept == "" {
+		return w.change()
+	}
+	t.warn("a lane at a limit was not moved: %s", kept)
+	why := decide.LaneStayOwnRetry
+	switch after {
+	case decide.RetryTurnRunning:
+		l.Released, why = false, decide.LaneStayBusy
+	case decide.RetryMessageWaiting:
+		l.Released, why = false, decide.LaneStayQueued
+	case decide.RetryNotCancelled:
+		l.Released = false
+	}
+	return w.retryKept(why)
+}
+
+func (w *laneMoving) retryKept(why decide.LaneStay) (decide.LaneStay, bool) {
+	w.move.Phase = state.LaneMoveFailed
+	delete(w.move.Tried, w.move.Step)
+	w.keep()
+	return why, true
+}
+
+func (w *laneMoving) untouched() bool {
+	return w.move.Phase == state.LaneMoveChanging && w.move.Asked == ""
 }
 
 func shownNow(o decide.ThreadOptions) state.LaneOptions {
@@ -525,6 +644,9 @@ func (w *laneMoving) resume() (decide.LaneStay, bool) {
 	}
 	if l.Shown.Model == l.To && !decide.EffortRaised(l.Ceiling, l.Shown.Effort) {
 		return w.tell()
+	}
+	if w.untouched() {
+		return w.pastRetry()
 	}
 	return w.change()
 }
@@ -577,7 +699,11 @@ func sameLaneOptions(a, b decide.ThreadOptions) bool {
 
 func (w *laneMoving) guard(p decide.ParkedLane, as []decide.ThreadOptions) laneGuard {
 	t := w.t
-	switch decide.LaneParked(p, t.loop.Provider) {
+	stays := decide.LaneParked(p, t.loop.Provider)
+	if w.untouched() {
+		stays = decide.LaneParkedPastRetry(p, t.loop.Provider, t.now, t.loop.Errors.WaitIfResetWithin.Duration)
+	}
+	switch stays {
 	case "":
 	case decide.LaneStayUnread:
 		return laneUnread
@@ -609,6 +735,7 @@ func (w *laneMoving) look() bool {
 	if err != nil {
 		p = decide.ParkedLane{}
 	}
+	p.Released = w.move.Released && p.Failure.Turn.SameTurn(w.move.Turn)
 	w.seen = p
 	w.m.fold(w.t, w.hash, p)
 	return err == nil && p.Options.Read && p.Options.OptionsKnown
@@ -683,7 +810,7 @@ func (w *laneMoving) tell() (decide.LaneStay, bool) {
 	err := w.session.Send(w.ctx, prompt.LaneContinue, adapter.ModeAuto)
 	switch {
 	case err == nil:
-		l.Phase, l.Told, l.On, l.Was = state.LaneMoveMoved, false, l.To, l.From
+		w.move = l.Landed(state.LaneMoveMoved)
 		w.keep()
 		w.m.note.Moved++
 		t.laneMoved(w.id)
@@ -696,7 +823,7 @@ func (w *laneMoving) tell() (decide.LaneStay, bool) {
 		}
 		return w.undo()
 	}
-	l.Phase, l.On, l.Was = state.LaneMoveUnknown, l.To, l.From
+	w.move = l.Landed(state.LaneMoveUnknown)
 	w.keep()
 	w.m.note.Unknown++
 	t.warn("a lane was given another model, and it is not known whether it was told to continue; it is left alone")
@@ -740,7 +867,7 @@ func (w *laneMoving) leave() (decide.LaneStay, bool) {
 		w.m.note.Failed++
 		return decide.LaneStayBusy, true
 	}
-	w.move.Phase, w.move.On, w.move.Was, w.move.Updating = state.LaneMoveNotSetBack, "", "", false
+	w.move.Phase, w.move.On, w.move.Was, w.move.Back, w.move.Updating = state.LaneMoveNotSetBack, "", "", nil, false
 	w.leftOn()
 	w.m.note.Failed++
 	w.t.warn("something else changed on a lane while its model was being changed; it is left as it is and not told to continue")
@@ -808,7 +935,7 @@ func (t *tick) lanesMovedText(d decide.Decision, m prompt.Message) (prompt.Messa
 		m = prompt.WithLanesMoved(m, len(hashes[k]), k.from, k.to, resets[k])
 		told = append(told, hashes[k]...)
 	}
-	return m, told
+	return t.lanesBackText(m, told)
 }
 
 func (t *tick) lanesMovedSent(told []string, err error) {
@@ -817,7 +944,7 @@ func (t *tick) lanesMovedSent(told []string, err error) {
 	}
 	for _, h := range told {
 		l := t.laneMoves.rec.Lanes[h]
-		l.Told = true
+		l.Told, l.Return.Told = l.Phase == state.LaneMoveMoved, l.Phase == state.LaneMoveReturned
 		t.laneMoves.rec.Lanes[h] = l
 	}
 	if err := state.SaveLaneMoves(t.loop.StateDir, t.laneMoves.rec); err != nil {

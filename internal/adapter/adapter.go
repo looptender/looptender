@@ -96,6 +96,7 @@ type LaneMover interface {
 	SessionWorkedAt() time.Time
 	LaneWorkedAt(ctx context.Context, id string) time.Time
 	LaneSession(id string) (LaneSession, bool)
+	CancelLaneOwnRetry(ctx context.Context, id string, read OwnRetry) (bool, error)
 }
 
 type SignalExitReporter interface {

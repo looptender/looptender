@@ -44,7 +44,10 @@ type bbLane struct {
 	pending, unreadable, silent  bool
 	unlogged, nolog              bool
 	failed                       int
-	ownRetry                     bool
+	ownRetry, unaccepted         bool
+	cancels                      int
+	keepRetry                    bool
+	onCancel                     func(l *bbLane)
 	events                       []string
 	requests                     int
 	sent, set                    []string
@@ -145,6 +148,21 @@ func (b *fakeBB) answer(stdin string, args []string) ([]byte, error) {
 		}
 		return []byte("[]"), nil
 	case "thread queue":
+		if args[2] == "delete" {
+			l := b.threads[args[3]]
+			l.cancels++
+			if l.keepRetry {
+				return []byte(`{"ok":false,"error":{"code":"example"}}`), nil
+			}
+			l.queued, l.ownRetry = 0, false
+			if l.onCancel != nil {
+				l.onCancel(l)
+			}
+			return []byte(`{"ok":true}`), nil
+		}
+		if b.threads[args[3]].queued == 0 {
+			return []byte("[]"), nil
+		}
 		if b.threads[args[3]].ownRetry {
 			return fmt.Appendf(nil, `[{"id":"qm_example1","threadId":%q,"state":"scheduled","sendAt":1795000000000,"waitingOn":{"kind":"time"},"payload":{"kind":"retry","reason":"Rate limited"}}]`, args[3]), nil
 		}
@@ -225,7 +243,7 @@ func (l *bbLane) show() ([]byte, error) {
 		thread["providerId"] = l.provider
 	}
 	if l.failed > 0 && l.status == "error" {
-		thread["failedTurn"] = map[string]any{"turnRequestId": fmt.Sprintf("creq_example%d", l.failed), "inputAccepted": true, "retryQueued": l.ownRetry}
+		thread["failedTurn"] = map[string]any{"turnRequestId": fmt.Sprintf("creq_example%d", l.failed), "inputAccepted": !l.unaccepted, "retryQueued": l.ownRetry}
 	}
 	return json.Marshal(map[string]any{"thread": thread, "executionOptions": options})
 }
@@ -398,7 +416,12 @@ func TestALaneIsLeftAlone(t *testing.T) {
 		edit func(*bbWorld, *bbLane)
 		want string
 	}{
-		"BB has its own retry queued":                 {func(_ *bbWorld, l *bbLane) { l.queued, l.ownRetry = 1, true }, "own_retry_queued"},
+		"BB has its own retry queued and the limit resets soon": {func(_ *bbWorld, l *bbLane) {
+			l.blocked(t0.Add(-9*time.Minute), blockedWindow{"seven_day_example", t0.Add(20 * time.Minute)})
+			l.queued, l.ownRetry = 1, true
+		}, "own_retry_queued"},
+		"a turn that was never delivered is queued":   {func(_ *bbWorld, l *bbLane) { l.queued, l.ownRetry, l.unaccepted = 1, true, true }, "queued"},
+		"BB keeps its own retry":                      {func(_ *bbWorld, l *bbLane) { l.queued, l.ownRetry, l.keepRetry = 1, true, true }, "own_retry_queued"},
 		"a message is queued":                         {func(_ *bbWorld, l *bbLane) { l.queued = 1 }, "queued"},
 		"a refusal":                                   {func(_ *bbWorld, l *bbLane) { again(l, refusalError) }, "not_at_limit"},
 		"a network error with the window still shut":  {func(_ *bbWorld, l *bbLane) { again(l, networkError) }, "not_at_limit"},
@@ -552,6 +575,9 @@ func TestNothingMoreHappensOnceSomethingElseChangedOnTheLane(t *testing.T) {
 	}
 	for name, change := range drift {
 		for _, refused := range []bool{true, false} {
+			if refused && name == "BB queued its own retry" {
+				continue
+			}
 			t.Run(fmt.Sprintf("%s, refused %v", name, refused), func(t *testing.T) {
 				w := newBBWorld(t, "thr_lane")
 				l := w.lane("thr_lane")
@@ -700,6 +726,12 @@ func TestAChangeWhileTheLogIsReadStopsTheNextStep(t *testing.T) {
 					t.Fatal("the log was not read")
 				}
 				for i := range 4 {
+					if i > 0 && point == "before the first change" && name == "BB queued its retry" {
+						if len(l.sent) != 1 || l.cancels != 1 || l.model != laneSmall {
+							t.Fatalf("a later check did not cancel it and move the lane: %+v %v", l, w.saved(t))
+						}
+						return
+					}
 					if len(l.set) != sets || len(l.sent) != 0 || l.model != want.model || l.effort != want.effort || l.permission != want.permission {
 						t.Fatalf("check %d: %+v, was %+v; %v", i, l, want, w.saved(t))
 					}

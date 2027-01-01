@@ -54,6 +54,7 @@ type Route struct {
 	Billing        string     `yaml:"billing,omitempty"`
 	Enter          string     `yaml:"enter"`
 	Lanes          string     `yaml:"lanes,omitempty"`
+	LanesReturn    string     `yaml:"lanes_return,omitempty"`
 	PermissionMode string     `yaml:"permission_mode,omitempty"`
 	ChildModel     string     `yaml:"child_model,omitempty"`
 	ChildReasoning string     `yaml:"child_reasoning,omitempty"`
@@ -347,6 +348,9 @@ func (r *Routes) Validate() error {
 		if !validLanes(rt.Lanes) || rt.Lanes != "" && rt.Enter != EnterSameConversation {
 			add("%slanes is %s or %s, and applies only to a %s route", where, LanesStay, LanesSame, EnterSameConversation)
 		}
+		if !validLanesReturn(rt.LanesReturn, rt.Lanes) {
+			add("%slanes_return is %s or %s, and applies only with lanes: %s", where, LanesBack, LanesStay, LanesSame)
+		}
 		if rt.ChildReasoning != "" && rt.ChildModel == "" {
 			add("%schild_reasoning needs child_model", where)
 		}
@@ -497,7 +501,7 @@ func (fb *Fallbacks) keepLanesWithoutTheWayBack(l Loop) {
 	}
 	for i := range fb.Candidates {
 		if b := fb.Candidates[i].BB; b != nil && b.SwitchInPlace {
-			b.SwitchInPlace, b.Lanes = false, ""
+			b.SwitchInPlace, b.Lanes, b.LanesReturn = false, "", ""
 		}
 	}
 }
@@ -542,7 +546,7 @@ func resolveRoute(l Loop, rt Route, red Redundancy, probe ProbePolicy) (Candidat
 			c.Adapter = "bb"
 			c.BB = &BB{Thread: l.BB.Thread, CLI: l.BB.CLI, Model: rt.Model, Reasoning: rt.Effort}
 			if rt.Lanes == LanesSame {
-				c.BB.SwitchInPlace, c.BB.Lanes = true, rt.Lanes
+				c.BB.SwitchInPlace, c.BB.Lanes, c.BB.LanesReturn = true, rt.Lanes, rt.LanesReturn
 			}
 		case EnterNewConversation:
 			if !l.AllowsNewConversation() {
@@ -645,7 +649,7 @@ func RouteOf(l Loop, c Candidate) (Route, bool) {
 	case c.BB != nil && c.BB.NewThread:
 		rt.Enter, rt.Model, rt.Effort, rt.PermissionMode = EnterNewConversation, c.BB.Model, c.BB.Reasoning, c.BB.PermissionMode
 	case c.BB != nil:
-		rt.Enter, rt.Model, rt.Effort, rt.Lanes = EnterSameConversation, c.BB.Model, c.BB.Reasoning, c.BB.Lanes
+		rt.Enter, rt.Model, rt.Effort, rt.Lanes, rt.LanesReturn = EnterSameConversation, c.BB.Model, c.BB.Reasoning, c.BB.Lanes, c.BB.LanesReturn
 	case c.Claude != nil:
 		rt.Enter, rt.Model, rt.Effort, rt.AccountDir = EnterHeadless, c.Claude.Model, c.Claude.Effort, account(c.Claude.Env)
 	case c.Codex != nil:
