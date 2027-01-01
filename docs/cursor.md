@@ -154,7 +154,7 @@ With `loop.prompt_goal_on_change`, the session saved for this transport (hashed)
 
 Grok Build does not offer ACP's `auth/status`, a read-only request for the sign-in state: in the [same stand-in run](#grok-acp-sign-in-1-0-116), `grok` 1.0.116 advertised an empty `auth` capability and answered `auth/status` with `-32601` (method not found). Other versions, and a run with a real sign-in, are unverified. If a later version offers it, a change could let the probe ask it instead of leaving a needed sign-in for a turn to find; today the `grok` probe does not send `auth/status`.
 
-**Several sign-in methods (`grok` 1.0.116).** With a login file present, that build's `initialize` offers two sign-in methods and opens a session without `authenticate`. What `initialize` offers is not read: only the answer to opening the session says whether a sign-in is needed. The [evidence](#grok-acp-sign-in-1-0-116) is below.
+**Several sign-in methods (`grok` 1.0.116).** With a login file present, that build's `initialize` offers two sign-in methods and opens a session without `authenticate`. An offer of sign-in methods alone does not trigger a hold. Looptender recognizes an authentication-required reply during initialization, when opening or resuming the session, and when sending the prompt. The [evidence](#grok-acp-sign-in-1-0-116) is below.
 
 ```yaml
   adapter: cursor
