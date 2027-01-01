@@ -89,6 +89,10 @@ func (a *Acquisition) SkipOversized(path string) {
 	}
 }
 
+func (a Acquisition) Oversized() ([]string, int) {
+	return a.oversizedPaths, a.oversizedCount - len(a.oversizedPaths)
+}
+
 func Recall(files []File, acq Acquisition, req Request) ([]byte, error) {
 	if req.MaxBytes == 0 {
 		req.MaxBytes = DefaultMaxBytes
@@ -125,8 +129,7 @@ func Recall(files []File, acq Acquisition, req Request) ([]byte, error) {
 			break
 		}
 	}
-	res.OversizedPaths = acq.oversizedPaths
-	res.OversizedMore -= len(res.OversizedPaths)
+	res.OversizedPaths, res.OversizedMore = acq.Oversized()
 	for {
 		b, err := json.Marshal(res)
 		if err != nil {
