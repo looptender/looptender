@@ -257,11 +257,11 @@ func FolderIsPrivate(path string) bool {
 	return err == nil && folder.IsDir() && folder.Mode().Perm()&0o077 == 0
 }
 
-func (a *Adapter) observeLimits(o decide.Observation, events readState, eventsCaughtUp bool) decide.Observation {
+func (a *Adapter) observeLimits(o decide.Observation, events readState, eventsCaughtUp, keep bool) decide.Observation {
 	if a.limitsFile == "" {
 		return o
 	}
-	s, caughtUp, err := a.readLimits()
+	s, caughtUp, err := a.readLimits(keep)
 	if err != nil || !caughtUp {
 		return o
 	}
@@ -273,7 +273,7 @@ func (a *Adapter) observeLimits(o decide.Observation, events readState, eventsCa
 	return withLimits(o, s, events.LastTurnAt, a.now())
 }
 
-func (a *Adapter) readLimits() (limitsState, bool, error) {
+func (a *Adapter) readLimits(keep bool) (limitsState, bool, error) {
 	s := a.loadLimits()
 	before, err := CheckLimitsFile(a.limitsFile)
 	if err != nil {
@@ -300,6 +300,9 @@ func (a *Adapter) readLimits() (limitsState, bool, error) {
 	caughtUp, rerr := a.readLines(f, size, &cursor, func(line []byte, _ *readState) error { return a.applyLimits(line, &s) })
 	if rerr != nil {
 		return s, false, rerr
+	}
+	if !keep {
+		return s, caughtUp, nil
 	}
 	if err := a.remember(f, size, &cursor); err != nil {
 		return s, false, err

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/looptender/looptender/internal/codexreach"
@@ -15,12 +16,11 @@ import (
 )
 
 const (
-	agentReachGit          = "git_folder"
-	agentReachState        = "state_folder"
-	agentReachUnread       = "git_unread"
-	agentReachTimeout      = 5 * time.Second
-	agentReachStateFix     = "Name a smaller codex.workdir or codex.writable_roots that does not contain it"
-	agentReachLoopStateFix = "Put loop.state_dir outside the folders the agent can write, or name a smaller codex.workdir or codex.writable_roots"
+	agentReachGit     = "git_folder"
+	agentReachState   = "state_folder"
+	agentReachUnread  = "git_unread"
+	agentReachTimeout = 5 * time.Second
+	stateReachMeans   = "the agent can change stops, holds, records and what a progress check reads"
 )
 
 type agentReachProblem struct {
@@ -39,13 +39,13 @@ func agentReachProblems(ctx context.Context, cfg *config.Config) []agentReachPro
 	if cfg == nil {
 		return nil
 	}
+	out := agentStateProblems(cfg)
 	reach := codexreach.Of(nativelane.LoopAgents(cfg)...)
 	if reach.Empty() {
-		return nil
+		return out
 	}
 	ctx, cancel := context.WithTimeout(ctx, agentReachTimeout)
 	defer cancel()
-	out := agentStateProblems(reach, cfg.Loop.StateDir)
 	for _, repo := range nativelane.LoopRepos(cfg) {
 		err := reach.Repository(repo, gitReader(ctx, repo))
 		var e *codexreach.Exposure
@@ -59,44 +59,101 @@ func agentReachProblems(ctx context.Context, cfg *config.Config) []agentReachPro
 	return out
 }
 
-func agentStateProblems(reach codexreach.Set, stateDir string) []agentReachProblem {
-	var out []agentReachProblem
+type stateReach struct {
+	name, path, folder, role string
+	loop, sure               bool
+}
+
+func (r stateReach) place() string {
+	if r.role == temporaryFolderRole {
+		return "outside the temporary folders"
+	}
+	return "outside the folders the agent can write"
+}
+
+func stateHome() string {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		return "a home folder "
+	}
+	return "a home folder, or an XDG_STATE_HOME, "
+}
+
+func (r stateReach) setupFix() string {
+	if r.loop {
+		return "Choose another --directory " + r.place() + ", or other permissions for the agent"
+	}
+	return "Use " + stateHome() + r.place() + ", or choose other permissions for the agent"
+}
+
+func (r stateReach) loopFix() string {
+	if r.loop {
+		return "Looptender cannot move a state directory. Set up the loop again with loop.state_dir " + r.place() + ", or change the agent's route in the configuration so that its sandbox cannot write there"
+	}
+	return "Looptender cannot move this directory. Change the agent's route in the configuration so that its sandbox cannot write there, or set up the loop again with " + stateHome() + r.place()
+}
+
+func agentStateReach(cfg *config.Config) []stateReach {
+	writable, unsure := sandboxedFoldersOf(cfg, nativelane.LoopAgents(cfg))
+	var out []stateReach
 	shared, _ := userdir.State()
-	for _, dir := range []struct{ path, name, fix string }{{shared, "Looptender's state directory", agentReachStateFix}, {stateDir, "this loop's state directory", agentReachLoopStateFix}} {
-		root, ok := reach.Holding(dir.path)
-		if !ok {
+	for _, r := range []stateReach{{name: "Looptender's state directory", path: shared}, {name: "this loop's state directory", path: cfg.Loop.StateDir, loop: true}} {
+		if !filepath.IsAbs(r.path) {
 			continue
 		}
-		out = append(out, agentReachProblem{Kind: agentReachState, Path: dir.path, Folder: root,
-			Text: fmt.Sprintf("the loop's Codex agent can write %s, %q: it is inside %q, a folder its sandbox can write, so the agent can change stops, holds, records and what a progress check reads%s", dir.name, dir.path, root, reach.Assumption()),
-			Fix:  dir.fix})
-		if shared != "" && pathWithin(filepath.Clean(shared), filepath.Clean(stateDir)) {
-			break
+		held := false
+		if r.folder, r.role, held = writable.place(r.path); held {
+			r.sure = true
+		} else if r.folder, r.role, held = unsure.place(r.path); !held {
+			continue
 		}
+		if r.loop && len(out) > 0 && out[0].sure == r.sure && pathWithin(filepath.Clean(shared), filepath.Clean(r.path)) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func agentStateProblems(cfg *config.Config) []agentReachProblem {
+	var out []agentReachProblem
+	for _, r := range agentStateReach(cfg) {
+		text := fmt.Sprintf("the loop's agent runs in a sandbox that can write %s, %q: it is inside %q, %s, so %s", r.name, r.path, r.folder, r.role, stateReachMeans)
+		if !r.sure {
+			text = fmt.Sprintf("the loop's agent may be able to write %s, %q: it is inside %q, %s, and the configuration does not say whether the agent may write there. If it may, %s", r.name, r.path, r.folder, r.role, stateReachMeans)
+		}
+		out = append(out, agentReachProblem{Kind: agentReachState, Path: r.path, Folder: r.folder, Text: text, Fix: r.loopFix()})
 	}
 	return out
 }
 
 func refuseAgentWritingState(cfg *config.Config) error {
-	reach := codexreach.Of(nativelane.LoopAgents(cfg)...)
-	if reach.Unset {
-		return nil
-	}
-	if shared, err := userdir.State(); err == nil {
-		if root, ok := reach.Holding(shared); ok {
-			return fmt.Errorf("the Codex agent could write Looptender's state directory, %q: it is inside %q, a folder its sandbox can write, so the agent could change its own stops, holds and records. %s", shared, root, agentReachStateFix)
+	for _, r := range agentStateReach(cfg) {
+		if r.sure {
+			return fmt.Errorf("the agent's sandbox could write %s, %q: it is inside %q, %s, so the agent could change its own stops, holds and records. %s", r.name, r.path, r.folder, r.role, r.setupFix())
 		}
-	}
-	if root, ok := reach.Holding(cfg.Loop.StateDir); ok {
-		return fmt.Errorf("the Codex agent could write this loop's state directory, %q: it is inside %q, a folder its sandbox can write, so the agent could change the loop's stops, holds and records. %s", cfg.Loop.StateDir, root, agentReachLoopStateFix)
 	}
 	return nil
 }
 
-func doctorAgentReach(ctx context.Context, r *doctorReport, cfg *config.Config) {
-	if codexreach.Of(nativelane.LoopAgents(cfg)...).Empty() {
-		return
+func stateReachKnown(cfg *config.Config) (message string, known bool) {
+	message = "The sandboxes of this loop's enabled routes do not let an agent write Looptender's state directory, as far as the configuration shows."
+	open, observed := false, false
+	for _, a := range nativelane.LoopAgents(cfg) {
+		readOnly := a.Codex != nil && codexreach.Arguments(a.Codex.ExtraArgs, a.Codex.Sandbox).Widest == "read-only"
+		known = known || a.BB == nil && sandboxOf(a) != sandboxNone
+		observed = observed || config.ObservedOnly(a.Adapter)
+		open = open || sandboxOf(a) == sandboxNone && !readOnly && !config.ObservedOnly(a.Adapter)
 	}
+	if observed {
+		message += " The observed coordinator was not checked."
+	}
+	if open {
+		message += " A route without a sandbox was not checked."
+	}
+	return message, known
+}
+
+func doctorAgentReach(ctx context.Context, r *doctorReport, cfg *config.Config) {
 	found := map[string]bool{}
 	for _, p := range agentReachProblems(ctx, cfg) {
 		found[p.Kind] = true
@@ -106,11 +163,11 @@ func doctorAgentReach(ctx context.Context, r *doctorReport, cfg *config.Config) 
 		}
 		r.add("sandbox."+p.Kind, "warning", "Sandbox: "+p.Text+".", p.Fix+".")
 	}
-	if !found[agentReachState] {
-		r.add("sandbox."+agentReachState, "ok", "The loop's Codex agent cannot write Looptender's state directory, as far as its configuration shows.", "")
+	if message, known := stateReachKnown(cfg); known && !found[agentReachState] {
+		r.add("sandbox."+agentReachState, "ok", message, "")
 	}
-	if !found[agentReachGit] && !found[agentReachUnread] && len(nativelane.LoopRepos(cfg)) > 0 {
-		r.add("sandbox."+agentReachGit, "ok", "The loop's Codex agent cannot write the Git folder of the loop's repositories, as far as its configuration shows.", "")
+	if !found[agentReachGit] && !found[agentReachUnread] && len(nativelane.LoopRepos(cfg)) > 0 && !codexreach.Of(nativelane.LoopAgents(cfg)...).Empty() {
+		r.add("sandbox."+agentReachGit, "ok", "The loop's Codex agent cannot write the Git folder of the loop's repositories, as far as its configuration shows. Repositories below the temporary folders are not checked for this.", "")
 	}
 }
 

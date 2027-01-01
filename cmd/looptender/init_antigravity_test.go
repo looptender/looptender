@@ -205,12 +205,15 @@ func TestDoctorSaysWhatAntigravityFallbacksNeed(t *testing.T) {
 	f := newDoctorFixture(t)
 	f.loop = map[string]any{
 		"name": "example-loop", "state_dir": f.state, "prompt": doctorPrivate, "adapter": "antigravity",
-		"antigravity": map[string]any{"cli": "example-missing-agy", "workdir": t.TempDir()},
+		"antigravity": map[string]any{"cli": "example-missing-agy", "workdir": t.TempDir(), "mode": "accept-edits"},
 	}
 	f.save(t)
 	_, report, _ := f.run(t, func(context.Context, string, []string, map[string]string, string) ([]byte, error) {
 		return nil, os.ErrInvalid
 	}, "--offline")
+	if c := doctorCheckByID(t, report, "agent.primary.mode"); !strings.Contains(c.Message, "accept-edits (file edits only, commands still ask") {
+		t.Fatal(c)
+	}
 	if c := doctorCheckByID(t, report, "agent.primary.capabilities"); !strings.Contains(c.Message, "Fallbacks and switch-back need antigravity.model") || strings.Contains(c.Message, "are unavailable") {
 		t.Fatalf("capabilities = %+v", c)
 	}
@@ -272,5 +275,18 @@ func TestDoctorReadsAntigravityLoginFromTheExitStatus(t *testing.T) {
 func TestDoctorAntigravityExitHelper(t *testing.T) {
 	if code, err := strconv.Atoi(os.Getenv("DOCTOR_AGY_EXIT")); err == nil {
 		os.Exit(code)
+	}
+}
+
+func TestAntigravityRouteModeReview(t *testing.T) {
+	a := config.Agent{Adapter: "antigravity", Antigravity: &config.Antigravity{Mode: "accept-edits"}}
+	b := config.Agent{Adapter: "antigravity", Antigravity: &config.Antigravity{Mode: "plan"}}
+	unset := config.Agent{Adapter: "antigravity", Antigravity: &config.Antigravity{}}
+	if mode, text := limitsPermission(unset, b, false); mode != "" || text != "the program's own default" || limitsPermissionText(unset) != text || !strings.Contains(unset.Antigravity.ModeDescription(), "your own agy settings") {
+		t.Fatal(mode, text)
+	}
+	mode, text := limitsPermission(a, b, false)
+	if mode != "accept-edits" || !strings.Contains(text, "commands still ask") || limitsPermissionText(a) != text || limitsHeadlessPermissionOf(a) == limitsHeadlessPermissionOf(b) {
+		t.Fatal(mode, text)
 	}
 }
