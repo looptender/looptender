@@ -1,6 +1,6 @@
 # Supervisor checks on an ACP agent that need no model
 
-Status: accepted 2026-12-30 (coordinator decision #271, deciding for lanes on the owner's delegation): yes to all four questions as recommended, with the limits under [Decided](#decided-2026-12-30). Built by #1700 as `looptender doctor --acp-checks`; [diagnostics](../diagnostics.md#acp-supervisor-checks) describes the command. Where building it settled a detail differently from the proposal, this page now says what the command does.
+Status: accepted 2026-12-30: yes to all four questions as recommended, with the limits under [Decided](#decided-2026-12-30). Built by #1700 as `looptender doctor --acp-checks`; [diagnostics](../diagnostics.md#acp-supervisor-checks) describes the command. Where building it settled a detail differently from the proposal, this page now says what the command does.
 
 The [ACP adoption and conformance design](acp-adoption-and-conformance.md) lists eight supervisor-grade checks, to be contributed upstream as a profile of `agentclientprotocol/acp-tck`. That profile drives an agent through whole turns. This note is about the smaller part a person can run locally against the agent they configured, before a loop depends on it, without a prompt, a session or a model request.
 
@@ -38,7 +38,7 @@ What cannot be checked without a model, and stays with the upstream profile and 
 4. **What is read.** For each answer: whether it is a result or an error, and the error code. For `auth/status`, also whether a sign-in state is present, not which one. Message text and error `data`, `resetsAt` included, are not read, stored or shown.
 5. **What is reported.** How many requests were sent, then one finding per check, `ok`, `warning` or `unavailable` (not asked, sign-in required, or unanswered, with the reason), each saying what the result means for a loop: for example, "a discarded session shows as an unknown error and is re-prompted before a person is asked". Nothing is stored. A `--json` report uses doctor's existing shape.
 6. **What it changes.** Nothing. No finding changes how a loop runs, which routes are used, or what a turn sends. A wrong answer is never worked around in the runner.
-7. **Deviations found** in an outside program are reported as reproductions through the upstream coordinator, as the Gemini CLI one was. Nothing is posted by the check.
+7. **Deviations found** in an outside program are reported upstream as reproductions, as the Gemini CLI one was. Nothing is posted by the check.
 
 ## Risks
 
