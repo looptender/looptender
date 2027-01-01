@@ -60,6 +60,44 @@ func TestDoctorReadsTheRealSessionpipeProgram(t *testing.T) {
 	}
 }
 
+func TestDoctorReadsTheRealTierOneSink(t *testing.T) {
+	lab := testsessionpipe.Start(t)
+	limits := lab.AddLimitsSink()
+	run := func(ctx context.Context, cli string, args []string, _ map[string]string, _ string) ([]byte, error) {
+		return lab.Output(ctx, cli, args)
+	}
+	target := &config.Sessionpipe{Session: lab.Session, EventsFile: lab.EventsFile, LimitsFile: limits, CLI: lab.Program}
+	var r doctorReport
+	doctorSessionpipe(t.Context(), &r, "agent.primary", target, false, time.Minute, run)
+	got := map[string]doctorCheck{}
+	for _, c := range r.Checks {
+		got[strings.TrimPrefix(c.ID, "agent.primary.")] = c
+	}
+	for step, want := range map[string][2]string{
+		"sink":        {"ok", "tier-0 sessionpipe file sink writes the events file"},
+		"limits_sink": {"ok", "tier-1 sessionpipe file sink writes the limits file"},
+	} {
+		if c, ok := got[step]; !ok || c.Status != want[0] || !strings.Contains(c.Message, want[1]) {
+			t.Errorf("sessionpipe %s: check %s is [%s] %q (present %v), want [%s] with %q", lab.Version, step, c.Status, c.Message, ok, want[0], want[1])
+		}
+	}
+	if runtime.GOOS != "windows" {
+		if c := got["limits"]; c.Status != "ok" {
+			t.Errorf("sessionpipe %s: a limits file created private is [%s] %q", lab.Version, c.Status, c.Message)
+		}
+	}
+	lab.Step("SessionStart", map[string]any{"source": "startup"}, "session.started", 1)
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("sessionpipe %s changed the limits file's mode to %o when it wrote to it; a file created private must stay private", lab.Version, info.Mode().Perm())
+		}
+	}
+}
+
 func TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram(t *testing.T) {
 	lab := testsessionpipe.Start(t)
 	run := func(ctx context.Context, cli string, args []string, _ map[string]string, _ string) ([]byte, error) {

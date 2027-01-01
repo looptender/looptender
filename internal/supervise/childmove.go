@@ -3,6 +3,7 @@ package supervise
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -43,6 +44,11 @@ func (t *tick) planChildMove(candidate, from, to string) {
 		}
 		return
 	}
+	if t.notices.Loud > 0 {
+		t.notices.Loud, t.notices.LoudAt = 0, time.Time{}
+		t.saveLaneNotices()
+	}
+	t.carryUnfinishedMove(from, to)
 	t.st.ChildMove = &state.ChildMove{From: from, To: to, Candidate: candidate, At: t.now}
 	if !t.saveChildMove() {
 		t.warn("the move of child threads could not be recorded in state.json; no child was moved")
@@ -69,8 +75,11 @@ func (t *tick) heldNow() bool {
 }
 
 func (t *tick) completeChildMove() {
+	if t.opts.DryRun || t.settleLanesAhead() {
+		return
+	}
 	m := t.st.ChildMove
-	if m == nil || m.Done || m.Left || t.opts.DryRun {
+	if m == nil || m.Done || m.Left {
 		return
 	}
 	switch t.childMoveCurrent(m) {
@@ -102,15 +111,24 @@ func (t *tick) childMoveCurrent(m *state.ChildMove) childMoveVerdict {
 	created := t.st.NewThreads[m.Candidate]
 	switch {
 	case m.Candidate == "" || active != m.To || active == "":
-	case t.st.Target() == m.Candidate && created.Thread == m.To && created.Continues == m.From:
+	case t.st.Target() == m.Candidate && created.Thread == m.To && (created.Continues == m.From || t.isRouteThread(m.From)):
 		return childMoveRun
-	case t.st.Target() == state.Primary && created.Thread == m.From:
+	case t.st.Target() != m.Candidate && created.Thread == m.From:
 		return childMoveRun
 	}
 	if in := t.st.NewThreadIntent; in != nil && in.Candidate == m.Candidate && in.Continues == m.From && in.From == t.st.Target() {
 		return childMoveDefer
 	}
 	return childMoveDrop
+}
+
+func (t *tick) isRouteThread(thread string) bool {
+	if a := t.loop.Agent; a.Adapter == "bb" && a.BB != nil && a.BB.Thread == thread {
+		return true
+	}
+	return t.fb != nil && slices.ContainsFunc(t.fb.Candidates, func(c config.Candidate) bool {
+		return c.Adapter == "bb" && c.BB != nil && !c.BB.NewThread && c.BB.Thread == thread
+	})
 }
 
 func TransferMoveCurrent(stateDir string, m *state.ChildMove) bool {
@@ -137,20 +155,17 @@ type ChildMoveEnv struct {
 	Save        func()
 	SaveChecked func() error
 	Warn        func(string)
+	quiet       *laneQuiet
 }
 
 func (t *tick) runChildMove() {
 	m := t.st.ChildMove
-	cli := config.DefaultBBCLI
-	if t.fb != nil {
-		if c, ok := t.fb.Find(m.Candidate); ok && c.BB != nil && c.BB.CLI != "" {
-			cli = c.BB.CLI
-		}
+	threads := t.opts.Threads(t.laneCLI(m.Candidate))
+	env := ChildMoveEnv{Left: t.left, Held: t.heldNow, Save: func() { t.saveChildMove() }, Warn: func(s string) { t.warn("%s", s) }}
+	if m.Transfer == "" {
+		env.quiet = t.laneQuiet(threads, m.Candidate, m.From, m.To, t.left)
 	}
-	if m.Candidate == "" && t.loop.Agent.BB != nil && t.loop.Agent.BB.CLI != "" {
-		cli = t.loop.Agent.BB.CLI
-	}
-	MoveChildren(t.ctx, t.opts.Threads(cli), m, ChildMoveEnv{Left: t.left, Held: t.heldNow, Save: func() { t.saveChildMove() }, Warn: func(s string) { t.warn("%s", s) }})
+	MoveChildren(t.ctx, threads, m, env)
 	t.res.ChildrenMoved, t.res.ChildrenPending = m.Moved, len(m.Remaining)
 }
 
@@ -178,11 +193,9 @@ func childMovePriority(c bb.ListedChild) int {
 	switch strings.ToLower(strings.TrimSpace(c.Status)) {
 	case "error":
 		return childErrored
-	case "active", "running", "starting", "pending", "stopping":
-		return childActive
 	}
 	switch {
-	case c.Busy:
+	case laneTurnRunning(c.Status), c.Busy:
 		return childActive
 	case c.Queued:
 		return childQueued
@@ -244,6 +257,9 @@ func MoveChildren(ctx context.Context, threads ChildMover, m *state.ChildMove, e
 		if err != nil {
 			env.Warn("moving children to the new thread: could not list them; a later check tries again")
 			return nil, false
+		}
+		if env.quiet != nil {
+			env.quiet.see(children)
 		}
 		return children, true
 	}
@@ -322,18 +338,28 @@ func MoveChildren(ctx context.Context, threads ChildMover, m *state.ChildMove, e
 		settle(place, 0)
 		env.Save()
 	}
+	needed := func() time.Duration { return childMoveTime + 2*childListTime }
+	setParent := func(child string) error {
+		ctx, cancel := context.WithTimeout(ctx, childMoveTime)
+		defer cancel()
+		return threads.SetParent(ctx, child, m.To)
+	}
+	if env.quiet != nil {
+		needed, setParent = env.quiet.timeForMove, env.quiet.setParent
+	}
 	tried := 0
 	for tried < len(m.Remaining) {
-		if env.Left() < childMoveTime+2*childListTime || env.Held() {
+		if env.Left() < needed() || env.Held() {
 			break
 		}
-		ctx, cancel := context.WithTimeout(ctx, childMoveTime)
-		err := threads.SetParent(ctx, m.Remaining[tried], m.To)
-		cancel()
+		err := setParent(m.Remaining[tried])
 		if err != nil {
 			env.Warn(fmt.Sprintf("moving a child to the new thread failed: %v", err))
 		}
 		tried++
+	}
+	if tried > 0 && env.quiet != nil {
+		env.quiet.restore()
 	}
 	if tried > 0 {
 		place, ok := placeOf()

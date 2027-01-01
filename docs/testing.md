@@ -357,7 +357,8 @@ Scenarios:
   - `TestScenarioIncidentCrash`: the handoff check is killed after `bb thread spawn` answered, while the `handoff` report arrives (children already moved, nothing saved), between saving `state.json` and changing `control.json` (that state is rebuilt from the finished check's files, since no external command runs in between), and after the second of five parent changes. The next check converges on the same end state: no second thread, the owner never lost, each child moved once and only to the created thread.
   - `TestScenarioIncidentHolds`: a person's `pause`, `stop` or `await-user` before the handoff, after each of those crash points, and after the handoff. Held checks create, move, send and report nothing, leave the owner where it was, and leave an unrecorded creation unsettled. A stop reaches the created thread at every point after it was created, recorded or not. After `resume` the loop converges. `TestScenarioStopFindsTheUnrecordedThread` covers the stop's lookup by title: several threads listed under it are all stopped, none listed is not guessed at and the tick output says to stop it by hand, and a lookup that fails is made again by the next check.
   - `TestScenarioIncidentNoFallback`: the incident as it happened, with no fallback and no `report` section. Nothing is created, moved, sent or reported. `status --json` records the wait (`limit_failover_disabled`, `reportConfigured: false`, the reset and `resetIn`), `status` prints `LONG LIMIT WAIT` and `NOBODY WAS TOLD`, `doctor` gives `limit_wait` and `routes.single`, and the page's data (`api/v2/snapshot` from a read-only `panel --offline --idle 1m` it starts and stops, or `api/v1/dock` from `dock --offline` on Windows, read once) says `waiting_on_limit` and that nobody was told. This journey runs a few hours behind the wall clock, which doctor and the panel read.
-  - `TestScenarioIncidentSwitchBack`: with switch-back on, the loop returns to the coordinator at the reset, once the working children have finished (active children hold back a switch-back). Ownership returns at generation 3, all six children (including one the created thread started) move back, and the created thread's `resume` and `enable` are refused. When the check is killed in the middle of the moves back, after the brief, the ownership move is already saved and the next check holds for a person. After the documented `retarget primary` and `resume`, the children finish moving, ownership returns at generation 3, and the coordinator is not briefed again.
+  - `TestScenarioIncidentSwitchBack`: with switch-back on, the loop returns to the coordinator at the reset, after all six children (including one the created thread started) moved back. Ownership returns at generation 3, and the created thread's `resume` and `enable` are refused. When the check is killed in the middle of the moves back, which is before the brief, nothing was sent; the next check brings the moved children back first, then moves all six and sends the one brief.
+  - `TestScenarioLanesMoveQuietlyOutAndBack` (in `lanes_quiet_test.go`): the stand-in `bb` shows and takes the parent-notification setting. Every lane has it off only while it moves. A return with lanes still working is killed during the first change; a paused check puts the setting back and moves nothing; after `resume` the return goes through.
   - `TestScenarioIncidentWakePolicy`: the prompt file is the first wording setup wrote (version 1). With a record of exactly that file, the first wake, the created thread's first prompt and a later wake carry the current wording and the task. With the record of a different file they carry the file exactly as written. `status` names the source.
   - `TestScenarioIncidentAdoptsInstalledBuild` (macOS and Linux; skipped with `-short`; its install tree is beside the package's sources, because the daemon refuses a launch path through a shared temporary directory such as `/tmp`, and with `CI` set a refusal of those directories fails the test instead of skipping it): a real background daemon on the wall clock, started from the coordinator's thread through a `current` link. A new build (the same source with another version label, linked once per package run with the same flags as the launched build, so it reuses its compiled packages, and copied into each test's own install tree) is installed just before the handoff check, in which two parent changes fail. The daemon hands off, follows the new owner and adopts the build as the same process, and the new build finishes the moves. A build that declares an older state format is then refused and the daemon carries on. Before the fix in the same change, this daemon refused every build installed after the handoff, because the candidate's `validate` ran as the thread that no longer owned the loop.
 
@@ -696,6 +697,8 @@ it. "Fixed" means damage was read as nothing recorded before this change.
 | `model-step.json`, `model-step-setting.json` (`TestADamagedModelStepRecordChangesNoModel`) | no step in force; step-down off | no model is changed either way; the check names the file; bytes kept until a person runs `model-step` again | already safe |
 | `model-limit.json` (`TestADamagedModelLimitRecordStartsAgain`) | no usage limit without a reset was counted | the check names the file and the count starts again, so one more re-prompt is sent before a step; the file is replaced | new record |
 | `model-switch.json` (`TestADamagedModelSwitchRecordChangesNoModel`) | no switch | no model is changed, timing stays, and the check and `status` name the file; bytes kept until a person moves it aside | new record |
+| `limit-answer.json`, `usage-after-error.json` (`TestDamagedUnknownErrorRecordsMoveNothingAndAreKept`) | no answer; no reading taken yet | the error stays unknown, nothing moves, and no usage is read; the check names the file; bytes kept | new records |
+| `unfamiliar-try.json` (`TestADamagedTryRecordCountsEveryReprompt`) | no re-prompt used yet | an unfamiliar error is re-prompted only if the episode had no re-prompt at all; the check names the file; bytes kept | new record |
 | `wait.json` (`TestADamagedWaitRecordKeepsTheHold`) | an ordinary hold for a person | the same: the wait does not end by itself and a person resumes it; bytes kept | already safe |
 | `admission.json` (`TestADamagedDeferralRecordDecidesNothing`) | no deferral shown | decides nothing: each check reads the load itself, then replaces or removes the file; the time the deferral began is lost | display only |
 | `turned-away.json` (`TestADamagedTurnedAwayRecordReadsAsNone`) | no check was turned away | read as missing, so `status` can blame the scheduler for a hung check; the next turned-away check replaces it | display only |
@@ -722,9 +725,9 @@ of the tests found none.
 | --- | --- | --- |
 | Controls and holds | `archive.json`, `assignments.json`, `goal.json`, `own-question.json`, `person-threads.json`, `move-request.json`, `model-switch-request.json`, `provider-restrictions.json`, `account-holds.json`, `restriction-recorded.json`, session and project claims | `await-user.request` (only its size limit) |
 | What a person or another loop left | `replies.json`, `pairs.json`, the away state (`state.json` in the away folder), `queue.jsonl` | `loop-messages.json`, `forwards-unrecorded.json`, `inbox.jsonl` |
-| Sends, turns and spend | `turn-episode.json`, `hung-stop.json`, `send-window.json`, `spend.json`, `idle-repeat.json`, `early-checks.json`, `git-progress.json`, `git-unread.json`, the headless session ID | `model-step-note.json`, `usage-watch.json` and its setting, `agreement-sent.json`, `host-episode.json` |
-| Lanes | `bb-successor-lanes.json`, `lane-models.json`, `lane-idle.json`, `lane-progress.json`, `lane-slots.json`, `lane-titles.json`, `request-seen.json` | `spawn.json`, `bb-lanes.json` |
-| Kept mainly for display | `activity-rollup.json`, `probe-history.json`, `usage-ledger.json`, `wake-cache.json`, `error-evidence.json`, `unrecognized-shapes.json`, `route-account.json`, `model-switch-changes.json` | |
+| Sends, turns and spend | `turn-episode.json`, `hung-stop.json`, `send-window.json`, `spend.json`, `idle-repeat.json`, `early-checks.json`, `git-progress.json`, `git-unread.json`, the headless session ID | `model-step-note.json`, `usage-watch.json` and its setting, `agreement-sent.json`, `host-episode.json`, `limit-notice.json` |
+| Lanes | `bb-successor-lanes.json`, `lane-models.json`, `lane-moves.json`, `lane-notices.json`, `lane-idle.json`, `lane-progress.json`, `lane-slots.json`, `lane-titles.json`, `request-seen.json` | `spawn.json`, `bb-lanes.json` |
+| Kept mainly for display | `activity-rollup.json`, `probe-history.json`, `usage-ledger.json`, `wake-cache.json`, `error-evidence.json`, `unrecognized-shapes.json`, `unknown-errors.json`, `format-changes.json`, `route-account.json`, `model-switch-changes.json` | |
 | Schedule executor | the standard route list | |
 
 One of these is known to read damage as absence. A damaged
@@ -1591,7 +1594,7 @@ unsafe/saved-session conflict fences are weakened.
 
 The [process example](adapters.md#staging-a-fictional-process-in-a-checkout) exercises the same cases with a test wrapper in the checkout. Its negative control substitutes ordinary idle for structured waiting on a fresh subject. Both the waiting case and the check of the declaration must reject the substitution. The CLI remains limited to checking status.
 
-[Sessionpipe observation](../internal/adapter/conformance/sessionpipe_test.go) runs four shared cases and checks the structured waiting declaration against private fictional tier-0 events. The negative control replaces permission attention with idle attention and requires the waiting case to fail. The observation fixture skips eleven other cases.
+[Sessionpipe observation](../internal/adapter/conformance/sessionpipe_test.go) runs five shared cases and checks the structured waiting and structured errors declarations against private fictional events. Four read tier-0 events only. The fifth, `structured-errors-only`, runs with a fictional tier-1 limits file beside the tier-0 file: a turn that ends with class `rate_limit` reads as rate_limit, and one whose class is a sentence about a limit, or `server_error`, reads as unknown. The negative control replaces permission attention with idle attention and requires the waiting case to fail. The observation fixture skips ten other cases.
 
 Run `go test ./internal/adapter/conformance -run '^TestSessionpipeWakeOnly' -count=1`
 for the separate opt-in `send-once` case. A fictional `sessionpipe ask` receives
@@ -2198,14 +2201,14 @@ Capability/documentation review covers README, configuration, adapter reference,
 
 ## Sessionpipe: the real program in a scratch home
 
-Eleven tests run the observed path against a real sessionpipe program instead of
+Thirteen tests run the observed path against a real sessionpipe program instead of
 fixture files and a stand-in command. They are skipped unless
 `LOOPTENDER_SESSIONPIPE_PROGRAM` names a sessionpipe program:
 
 ```sh
 LOOPTENDER_SESSIONPIPE_PROGRAM="$(command -v sessionpipe)" \
   go test ./internal/adapter/sessionpipe ./cmd/looptender \
-  -run '^(TestRealProgram|TestDoctorRead.*TheRealSessionpipeProgram$)' -count=1 -v
+  -run '^(TestRealProgram|TestDoctorRead.*TheReal(SessionpipeProgram|TierOneSink)$)' -count=1 -v
 ```
 
 The [helper](../internal/testsessionpipe/testsessionpipe.go) gives the program a
@@ -2234,9 +2237,11 @@ never read or written. Node must be on `PATH`.
 | [`TestRealProgramAskedSessionCountsAsChildWork`](../internal/adapter/sessionpipe/real_program_test.go) | Writes `delegated_by` on every tier-0 event of a second session whose hooks run with `SESSIONPIPE_ASKED_BY` naming the observed one: a start, a prompt, a permission notification, a stop, a second prompt and a session end | With [`children: observed`](sessionpipe.md#observed-children) the reader counts 0, 1, 1, 0, 1, then 0 working children while the observed session stays idle; a reader without the key counts none from the same file; the record keeps neither session id as written |
 | [`TestRealProgramSessionThatEndsAndStartsAgain`](../cmd/looptender/doctor_sessionpipe_session_program_test.go) | Writes a start, an end, a start with source `resume` under the same id, then a prompt | The loop holds at the end and reads on after a person's `resume`; doctor says what the session reads at each step ([below](#a-session-that-ends-and-starts-again)) |
 | [`TestDoctorReadsTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `--version`, `status --json`, `ask status` and `pool --json` | Doctor's version, hooks, sink, pool and send steps read them; the events file step changes once the first event is written; the program's version is the newest one the [tested-versions record](../internal/adapter/capability/tested_versions.go) names |
+| [`TestRealProgramTierOneFileGivesTheLimitAndNothingElse`](../internal/adapter/sessionpipe/real_program_test.go) | With a second sink at tier 1 on a file created private: writes both files for a turn with a tool call and a permission notification that ends well, a status-line usage reading with the five-hour window spent, a turn that fails with `rate_limit`, and a turn that fails with `server_error` | The reader reports idle, then an idle usage limit with the reading's reset time, then an errored turn of class rate_limit with that reset, then class unknown with no reset. The tier-1 file holds the tool name, the permission words and the folder; neither record keeps them, and the state folder holds only the two records |
+| [`TestDoctorReadsTheRealTierOneSink`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `status --json` with both sinks, then appends to the limits file | Doctor's sink step still reads the tier-0 sink, its limits sink step reads the tier-1 one, and off Windows the limits file is private before and after the program writes to it |
 | [`TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `ask status` and `pool --json` in each state it can be put in without an account | Doctor's send and pool steps name each state ([table below](#doctor-against-each-state-the-real-program-can-be-put-in)) |
 
-A twelfth test needs no program:
+A fourteenth test needs no program:
 [`TestSessionpipeProgramPinIsTheNewestInspectedVersion`](../internal/adapter/capability/tested_versions_test.go)
 requires the [lockfile](../internal/testsessionpipe/program/package-lock.json)
 to pin exactly the newest inspected version on record, with an integrity hash
@@ -2244,17 +2249,18 @@ and no other package.
 
 The [Sessionpipe program workflow](../.github/workflows/sessionpipe-program.yml)
 installs that pinned version from the lockfile with `npm ci --ignore-scripts`
-and runs the twelve tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
+and runs the fourteen tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
 request or a push to `main` that changes the adapter, doctor's Sessionpipe
 checks, the tested-versions record, the helper or the workflow, and by hand. It
-is not a required check. A job fails unless all twelve tests pass by name, so a
-skipped test cannot pass it. Each run also carries three controls that must fail:
+is not a required check. A job fails unless all fourteen tests pass by name, so a
+skipped test cannot pass it. Each run also carries four controls that must fail:
 
 | Control | Why it must fail |
 | --- | --- |
 | No program named, with `LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED` set | A run that lost its program would otherwise skip every test |
 | A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service, and the three delivered-wake tests would be skipped |
-| The real program's sink added at tier 1 (`LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER=1`, a switch only the helper reads) | The reader must refuse a file above tier 0 from the real program, and doctor must report the sink's tier |
+| The real program's sink added at tier 1 (`LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER=1`, a switch only the helper reads) | The reader must refuse a file above tier 0 from the real program, and doctor must report the sink's tier. This still holds with limits on: tier 1 is read only from the separate limits file |
+| The real program's limits sink added at tier 2 (`LOOPTENDER_SESSIONPIPE_PROGRAM_LIMITS_TIER=2`) | The limits reader must refuse a file above tier 1 from the real program, so no class is read, and doctor must report that sink's tier |
 
 ### A session that ends and starts again
 
@@ -2297,7 +2303,11 @@ smolvm machine against sessionpipe 0.22.1 installed there with
 **Local run, 2026-12-30.** On macOS arm64 all three tests passed against the
 sessionpipe 0.22.1 npm package. Two controls were run by hand: with the reader's
 `turn.ended` case renamed, the state test failed at "between turns"; with the
-sink at tier 1, the state test and the doctor test failed. The harness test was
+sink at tier 1, the state test and the doctor test failed. The two tier-1
+tests passed the same day against the same package; with the limits sink at
+tier 2 both failed, the reader's with "above tier 1" and doctor's with "sends
+tier 2".
+The harness test was
 added the same day and passed for all nine harnesses on macOS arm64; without
 the id change it failed at the `devin` case's permission request.
 

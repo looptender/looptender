@@ -96,7 +96,7 @@ func (a *Adapter) observe(ctx context.Context, waitDelay time.Duration) (decide.
 			if config.ValidErrorClass(st.ErrorClass) {
 				obs.ErrorClass = decide.ErrorClass(st.ErrorClass)
 			} else {
-				obs.ErrorClass = adapter.ClassifyCode(st.ErrorClass)
+				obs.ErrorClass, obs.Unfamiliar = adapter.ClassifyCode(st.ErrorClass), adapter.Unfamiliar(nil, "", st.ErrorClass)
 			}
 		}
 	}

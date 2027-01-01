@@ -47,6 +47,7 @@ type Adapter struct {
 	children    bool
 	ackWindow   time.Duration
 	extraEnv    []string
+	limitsFile  string
 }
 
 func New(c config.Sessionpipe, dir string) *Adapter {
@@ -60,7 +61,8 @@ func New(c config.Sessionpipe, dir string) *Adapter {
 		cli = "sessionpipe"
 	}
 	return &Adapter{harness: harness, id: id, file: c.EventsFile, staleAfter: stale, dir: dir, now: time.Now,
-		cli: cli, wake: c.Send == config.SessionpipeSendWakeOnly, children: c.Children == config.SessionpipeChildrenObserved}
+		cli: cli, wake: c.Send == config.SessionpipeSendWakeOnly, children: c.Children == config.SessionpipeChildrenObserved,
+		limitsFile: c.LimitsFile}
 }
 
 func (a *Adapter) CheckAt(t time.Time) { a.now = func() time.Time { return t } }
@@ -234,7 +236,7 @@ func (a *Adapter) readEvents(ctx context.Context, keep bool) (decide.Observation
 	if err := a.save(s); err != nil {
 		return unknown(), fmt.Errorf("the sessionpipe reader's record cannot be saved: %w", pathless(err))
 	}
-	return a.observation(s, caughtUp), nil
+	return a.observeLimits(a.observation(s, caughtUp), s), nil
 }
 
 func (a *Adapter) samePrefix(f *os.File, s readState) bool {
@@ -270,6 +272,10 @@ func hash(b []byte) string {
 }
 
 func (a *Adapter) read(f *os.File, size int64, s *readState) (caughtUp bool, err error) {
+	return a.readLines(f, size, s, a.apply)
+}
+
+func (a *Adapter) readLines(f *os.File, size int64, s *readState, apply func([]byte, *readState) error) (caughtUp bool, err error) {
 	want := size - s.Offset
 	if want <= 0 {
 		return true, nil
@@ -304,7 +310,7 @@ func (a *Adapter) read(f *os.File, size int64, s *readState) (caughtUp bool, err
 		} else if len(line) > MaxLine {
 			s.Skipped++
 		} else if len(bytes.TrimSpace(line)) > 0 {
-			if err := a.apply(line, s); err != nil {
+			if err := apply(line, s); err != nil {
 				return false, err
 			}
 		}

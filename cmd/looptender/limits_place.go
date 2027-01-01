@@ -66,6 +66,9 @@ func limitsAbilitiesOf(a config.Agent) limitPlanAbilities {
 	if a.Adapter == "cursor" && !a.Cursor.ACP() || a.Custom != nil && a.Custom.Definition.Errors == nil {
 		out.SeesLimit, out.SaysReset, out.MovesAway = limitsAbilityNo, limitsAbilityNo, limitsAbilityNo
 	}
+	if a.Adapter == config.SessionpipeAdapter && (a.Sessionpipe == nil || a.Sessionpipe.LimitsFile == "") {
+		out.SeesLimit, out.SaysReset = limitsAbilityNo, limitsAbilityNo
+	}
 	return out
 }
 

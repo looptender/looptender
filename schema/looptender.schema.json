@@ -998,6 +998,8 @@
           "const": false,
           "description": "fallback candidates only; it says how the loop moves to that candidate"
         },
+        "lanes": false,
+        "lanes_return": false,
         "project": false,
         "environment": false,
         "permission_mode": false,
@@ -1343,6 +1345,11 @@
           "type": "string",
           "minLength": 1,
           "description": "the path given to sessionpipe sink add file:PATH --tier 0"
+        },
+        "limits_file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "opt-in: the path given to a second sink, sessionpipe sink add file:PATH --tier 1, kept separate from events_file; only the usage windows and a turn's error class are decoded from it"
         },
         "stale_after": {
           "$ref": "#/$defs/duration",
