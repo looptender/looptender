@@ -139,7 +139,7 @@ func finishCommand(e env, args []string, input io.Reader, lookPath func(string) 
 	if refuseChangedConfig(e, cfg, "finish") || refuseReplacedStateFolder(e, cfg, "finish") {
 		return exitFailed
 	}
-	if s.folder, err = os.Stat(cfg.Loop.StateDir); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if s.folder, err = snapshot.Stat(cfg.Loop.StateDir); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return refuse("%v", err)
 	}
 	if _, archived := archivedNow(cfg.Loop.StateDir); archived {
@@ -535,7 +535,7 @@ func (s *finishSetup) checkSources() error {
 	if !ok || sum != fmt.Sprintf("%x", sha256.Sum256(s.raw)) {
 		return errors.New("the configuration no longer matches the review")
 	}
-	now, err := os.Stat(s.cfg.Loop.StateDir)
+	now, err := snapshot.Stat(s.cfg.Loop.StateDir)
 	if s.folder == nil && errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -597,7 +597,7 @@ func (s *finishSetup) apply(e env, sink sinkResult) (sinkResult, int) {
 			return sink, stopped(err.Error())
 		}
 		var err error
-		if s.folder, err = os.Stat(dir); err != nil {
+		if s.folder, err = snapshot.Stat(dir); err != nil {
 			return sink, stopped(err.Error())
 		}
 	}
@@ -738,7 +738,7 @@ func (s *finishSetup) checkWakeFile() error {
 	if err != nil || !bytes.Equal(data, s.wakeText) {
 		return changed
 	}
-	current, err := os.Lstat(path)
+	current, err := snapshot.Lstat(path)
 	if err != nil || !current.Mode().IsRegular() || !os.SameFile(current, s.wakeInfo) {
 		return changed
 	}
