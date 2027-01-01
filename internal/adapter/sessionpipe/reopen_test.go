@@ -113,6 +113,16 @@ func TestReopenLimitReset(t *testing.T) {
 			if got := LimitReset(target, f.dir, now); got != want {
 				t.Errorf("reset %q, want %q", got, want)
 			}
+			limit, _, err := f.a.claimLimit(now)
+			if kind == "due" {
+				if err != nil || !limit.Equal(t0.Add(2*time.Minute)) {
+					t.Fatalf("claim %v, %v", limit, err)
+				}
+				_, _, err = f.a.claimLimit(now)
+			}
+			if err == nil {
+				t.Fatal("accepted a wake without an unused reset")
+			}
 		})
 	}
 }
@@ -162,10 +172,37 @@ func TestReopenBeyondEvidenceTail(t *testing.T) {
 	f.both(harness, "session.ended", 2, t0, nil, nil)
 	f.observe(t0)
 	f.append(strings.Repeat(" ", MaxReadPerCheck)+"\n", line("session.started", 3, t0, nil))
+	f.one(strings.Repeat(" ", MaxReadPerCheck)+"\n", tierLine(harness, 1, "session.started", 3, t0, nil))
 	if o := f.observe(t0); o.State != decide.Unknown {
 		t.Fatalf("backlog: %+v", o)
 	}
-	if o := f.observe(t0); o.State != decide.Error || o.ErrorClass != decide.ErrUnknown {
-		t.Fatalf("end outside the bounded read: %+v", o)
+	for range 2 {
+		if o := f.observe(t0); o.State != decide.Error || o.ErrorClass != decide.ErrRateLimit || !o.ResetUnknown {
+			t.Fatalf("end outside the bounded read: %+v", o)
+		}
+	}
+}
+
+func TestReopenRecoversOlderCursors(t *testing.T) {
+	f := newLimitsFixture(t, "codex")
+	f.both("codex", "turn.ended", 0, t0, map[string]any{"reason": "error", "turn_id": "first"}, map[string]any{"reason": "error", "error": "cyber_policy"})
+	f.both("codex", "session.ended", 1, t0, nil, nil)
+	f.observe(t0)
+	events, limits := f.a.load(), f.a.loadLimits()
+	events.Phase, events.ErrorSeq, limits.ErrorSeq = "ended", nil, nil
+	if err := f.a.save(events); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.a.saveLimits(limits); err != nil {
+		t.Fatal(err)
+	}
+	f.both("codex", "session.started", 2, t0, nil, nil)
+	if o := f.observe(t0); o.Gone || o.ErrorClass != decide.ErrRestricted || o.ErrorTurn != idToken("first") {
+		t.Fatal(o)
+	}
+	for _, seq := range []*int64{f.a.load().ErrorSeq, f.a.loadLimits().ErrorSeq} {
+		if seq == nil || *seq != 0 {
+			t.Fatal("missing sequence zero")
+		}
 	}
 }

@@ -69,7 +69,7 @@ type limitWindow struct {
 }
 
 type limitsState struct {
-	errorSeq   *int64
+	ErrorSeq   *int64        `json:"errorSeq,omitempty"`
 	Version    int           `json:"version"`
 	Binding    string        `json:"binding"`
 	Offset     int64         `json:"offset"`
@@ -87,7 +87,7 @@ type limitsState struct {
 }
 
 func (s *limitsState) forget() {
-	s.errorSeq = nil
+	s.ErrorSeq = nil
 	s.Offset, s.Size, s.PrefixLen = 0, 0, 0
 	s.FileID, s.Prefix, s.Skipping = "", "", false
 	s.HasSeq, s.LastSeq = false, 0
@@ -113,7 +113,8 @@ func (a *Adapter) loadLimits() limitsState {
 	}
 	var s limitsState
 	if json.Unmarshal(b, &s) != nil || s.Version != limitsStateVersion || s.Binding != fresh.Binding || s.Offset < 0 ||
-		s.LastSeq < 0 || s.LastSeq > (1<<53)-1 || len(s.Windows) > maxLimitWindows || (s.ErrorClass != "" && !knownClass(s.ErrorClass)) {
+		s.LastSeq < 0 || s.LastSeq > (1<<53)-1 || (s.ErrorSeq != nil && (!s.HasSeq || *s.ErrorSeq < 0 || *s.ErrorSeq > s.LastSeq || s.ErrorAt.IsZero() || s.ErrorClass == "")) ||
+		len(s.Windows) > maxLimitWindows || (s.ErrorClass != "" && !knownClass(s.ErrorClass)) {
 		return fresh
 	}
 	for _, w := range s.Windows {
@@ -192,10 +193,10 @@ func (a *Adapter) applyLimits(line []byte, s *limitsState) error {
 	s.HasSeq, s.LastSeq = true, *e.Session.Seq
 	switch e.Type {
 	case "turn.started":
-		s.errorSeq = nil
+		s.ErrorSeq = nil
 		s.ErrorAt, s.ErrorClass = time.Time{}, ""
 	case "turn.ended":
-		s.errorSeq = nil
+		s.ErrorSeq = nil
 		s.ErrorAt, s.ErrorClass = time.Time{}, ""
 		var d turnEndClass
 		if json.Unmarshal(e.Data, &d) != nil {
@@ -207,7 +208,7 @@ func (a *Adapter) applyLimits(line []byte, s *limitsState) error {
 		case "error":
 			if class := HarnessClass(a.harness, d.Error); class != decide.ErrUnknown {
 				s.ErrorAt, s.ErrorClass = at, string(class)
-				s.errorSeq = e.Session.Seq
+				s.ErrorSeq = e.Session.Seq
 			}
 		}
 	case "limits.observed":
@@ -270,7 +271,7 @@ func (a *Adapter) observeLimits(o decide.Observation, events readState, eventsCa
 	if err != nil {
 		return o
 	}
-	matches := caughtUp && events.failedTurn() && events.errorSeq != nil && s.errorSeq != nil && *events.errorSeq == *s.errorSeq
+	matches := caughtUp && events.failedTurn() && events.ErrorSeq != nil && s.ErrorSeq != nil && *events.ErrorSeq == *s.ErrorSeq
 	if matches && o.State == decide.Unknown && !s.endedAtLimit().IsZero() {
 		if last := a.observationOf(events, eventsCaughtUp, false); !last.AwaitingInput {
 			o = last
@@ -318,13 +319,13 @@ func (a *Adapter) readLimits(keep bool) (limitsState, bool, error) {
 	if rerr != nil {
 		return s, false, rerr
 	}
-	if caughtUp && s.ErrorClass != "" && s.errorSeq == nil {
+	if caughtUp && s.ErrorClass != "" && s.ErrorSeq == nil {
 		var prior limitsState
 		replayed := a.replayTail(f, s.Offset, size, &readState{}, func(line []byte, _ *readState) error {
 			return a.applyLimits(line, &prior)
 		})
 		if replayed && prior.LastSeq == previousSeq && prior.ErrorClass == s.ErrorClass && prior.ErrorAt.Equal(s.ErrorAt) {
-			s.errorSeq = prior.errorSeq
+			s.ErrorSeq = prior.ErrorSeq
 		}
 	}
 	if !keep {

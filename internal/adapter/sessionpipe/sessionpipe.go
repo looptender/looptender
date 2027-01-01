@@ -83,7 +83,7 @@ type readState struct {
 	Version           int    `json:"version"`
 	Binding           string `json:"binding,omitempty"`
 	invalid           bool
-	errorSeq          *int64
+	ErrorSeq          *int64    `json:"errorSeq,omitempty"`
 	Offset            int64     `json:"offset"`
 	Size              int64     `json:"size,omitempty"`
 	FileID            string    `json:"fileId,omitempty"`
@@ -128,7 +128,8 @@ func (a *Adapter) load() readState {
 	var s readState
 	if err != nil || json.Unmarshal(b, &s) != nil || s.Offset < 0 ||
 		s.Version < 2 || s.Version > childStateVersion || (s.Version >= readStateVersion && s.Binding == "") ||
-		s.LastSeq < 0 || s.LastSeq > (1<<53)-1 || len(s.Attention) > maxAttentions ||
+		s.LastSeq < 0 || s.LastSeq > (1<<53)-1 || (s.ErrorSeq != nil && (!s.HasSeq || *s.ErrorSeq < 0 || *s.ErrorSeq > s.LastSeq)) ||
+		len(s.Attention) > maxAttentions ||
 		len(s.Children) > maxChildren || (s.Version < childStateVersion && (len(s.Children) > 0 || s.ChildOverflow)) {
 		fresh.invalid = true
 		return fresh
@@ -278,10 +279,10 @@ func hash(b []byte) string {
 }
 
 func (a *Adapter) read(f *os.File, size int64, s *readState) (bool, error) {
-	if a.limitsFile != "" && (s.failedTurn() || s.Phase == "error" || s.Phase == "ended") && size-s.Offset < MaxReadPerCheck {
+	if a.limitsFile != "" && s.ErrorSeq == nil && (s.failedTurn() || s.Phase == "error" || s.Phase == "ended") && size-s.Offset < MaxReadPerCheck {
 		var prior readState
 		if a.replayTail(f, s.Offset, size, &prior, a.apply) && prior.failedTurn() && prior.LastSeq == s.LastSeq {
-			s.errorSeq = prior.errorSeq
+			s.ErrorSeq = prior.ErrorSeq
 			switch s.Phase {
 			case "ended":
 				s.Phase = "closed_failed"
@@ -470,9 +471,9 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 		}
 	case "turn.started":
 		s.Phase, s.Background, s.Attention, s.TurnID = "active", 0, nil, ""
+		s.ErrorSeq = nil
 		if a.limitsFile != "" {
 			s.Phase = "turn"
-			s.errorSeq = nil
 		}
 		if opaqueID(d.TurnID) {
 			s.TurnID = idToken(d.TurnID)
@@ -487,14 +488,14 @@ func (a *Adapter) applyType(e event, s *readState) bool {
 		default:
 			return false
 		}
+		s.ErrorSeq = nil
 		if a.limitsFile != "" {
-			s.errorSeq = nil
 			if !started {
 				s.TurnID = ""
 			}
 			if d.Reason == "error" {
 				s.Phase = "failed"
-				s.errorSeq = e.Session.Seq
+				s.ErrorSeq = e.Session.Seq
 				if s.TurnID == "" {
 					s.TurnID = idToken(fmt.Sprintf("end\x00%d", *e.Session.Seq))
 				}

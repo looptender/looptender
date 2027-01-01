@@ -798,7 +798,14 @@ which session and which turn a line belongs to. Every other field, including
 of a tool, is dropped unparsed: it is never decoded, kept, logged or shown.
 The reader's record, `targets/<id>/sessionpipe-limits.json` (owner-only),
 holds its position in the file, the mapped class of the last errored turn with
-that turn's time, and the last reading's windows.
+that turn's time and sequence number, and the last reading's windows.
+
+With a limits file configured, the events reader also keeps the failed turn's
+sequence number. The two readers match the end of the turn by sequence, even
+when two turns have the same timestamp. This assumes one sender for the
+session. An earlier reader record may lack the number. The reader looks for
+the end within its 4 MiB read window. It cannot reconstruct a turn an earlier
+build already discarded. Neither record keeps the error text.
 
 **The class table.** A class maps only for the harness that sends it, and only
 as written:
@@ -826,7 +833,8 @@ or switch-back, so a limit never moves it. A limit gives five things:
   the reset time is unknown and the reason says so.
 - *The limit outlasts the silence.* A session at a limit says nothing more, so
   a turn that ended at a limit goes on reading as one after `stale_after`, until
-  the session's next event. Every other silent session still reads unknown.
+  the next turn. Closing and reopening the same chat does not reset the
+  allowance or erase a used wake. Nothing is sent while the chat is closed.
 - *A way to carry on.* `status` and `doctor` show a command that starts a lane
   meanwhile, which you run ([how](native-lanes.md#carry-on-at-a-limit)).
 - *No wake into a limit.* With `send: wake_only`, a session that is between
@@ -858,9 +866,13 @@ loops on this device hold until a person clears it.
   one and doctor reports the DACL check and cannot confirm the file is private.
 - The same path as `events_file`.
 
-When the limits file is missing, refused or not yet caught up, the loop reads
-exactly as a loop that did not opt in: tier-0 state, every error of class
-unknown. Only doctor reports it, and only when a person runs it: a check keeps
+If the limits file is readable but the matching error has yet to arrive, the
+failed turn stays unclassified across a close and reopen. No wake or requested
+lane starts on that reading. A later turn supersedes it.
+
+When the limits file is missing or refused, the loop uses tier 0 alone.
+Reopening can then read as idle. Only doctor reports the file problem when
+a person runs it. A check keeps
 no record of why the limits file was not read, and `status`, Studio and the
 loop's history show nothing about it. Run doctor after opting in, and again
 when a loop that should read a limit reads unknown.
