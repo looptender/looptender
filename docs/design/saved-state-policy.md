@@ -288,7 +288,7 @@ what it reads) and its reader: **S**, **V** or **N** as
 | `spend.json` | 1 | S | Unreadable: metered routes hold |
 | `progress.json`, `lane-progress.json` | 1 | V | |
 | `progress-holds.json` | none | N | Unreadable: read as no intervals |
-| `send-window.json`, `turn-episode.json`, `hung-stop.json`, `idle-repeat.json`, `lane-slots.json`, `lane-idle.json` | 1 | V | |
+| `send-window.json`, `turn-episode.json`, `hung-stop.json`, `idle-repeat.json`, `early-checks.json`, `lane-slots.json`, `lane-idle.json` | 1 | V | |
 | `agent-unread.json`, `agent-pending.json`, `network-wake.json`, `network-seen.json`, `restriction-recorded.json`, `git-unread.json`, `bb-program.json`, `route-account.json` | 1 | V | |
 | `host-episode.json`, `turned-away.json`, `admission.json`, `bb-concurrency.json`, `error-evidence.json`, `git-progress.json` | none | N | |
 | `health.json` | none | N | Follows the state format |

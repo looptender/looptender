@@ -176,6 +176,14 @@ func unknown() decide.Observation {
 }
 
 func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
+	return a.readEvents(ctx, true)
+}
+
+func (a *Adapter) Peek(ctx context.Context) (decide.Observation, error) {
+	return a.readEvents(ctx, false)
+}
+
+func (a *Adapter) readEvents(ctx context.Context, keep bool) (decide.Observation, error) {
 	if err := ctx.Err(); err != nil {
 		return unknown(), err
 	}
@@ -215,6 +223,9 @@ func (a *Adapter) Observe(ctx context.Context) (decide.Observation, error) {
 	caughtUp, rerr := a.read(f, size, &s)
 	if rerr != nil {
 		return unknown(), rerr
+	}
+	if !keep {
+		return a.observation(s, caughtUp), nil
 	}
 	if err := a.remember(f, size, &s); err != nil {
 		return unknown(), err

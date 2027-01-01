@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/wakehint"
 )
 
@@ -37,6 +38,9 @@ func (p *daemonWakeHintPoller) check(now time.Time) bool {
 	}
 	ctl, err := control.Load(p.stateDir)
 	if err != nil || !ctl.Enabled || ctl.Stop || ctl.Paused || ctl.Completed || ctl.AwaitingUser || ctl.SupersededBy != "" {
+		return false
+	}
+	if state.EarlyChecksOff(p.stateDir) {
 		return false
 	}
 	consumed, _, err := wakehint.ConsumePending(p.stateDir, p.policy, now)

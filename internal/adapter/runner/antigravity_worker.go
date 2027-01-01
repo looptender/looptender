@@ -107,6 +107,8 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 		if os.WriteFile(tmp, []byte(strconv.Itoa(code)+"\n"), 0o600) == nil {
 			if !current() || publishExit(dir, tmp) != nil {
 				os.Remove(tmp)
+			} else {
+				emitTurnExitWakeHint(dir, turnExitEventID(spec.Turn))
 			}
 		}
 		return code

@@ -722,7 +722,7 @@ of the tests found none.
 | --- | --- | --- |
 | Controls and holds | `archive.json`, `assignments.json`, `goal.json`, `own-question.json`, `person-threads.json`, `move-request.json`, `model-switch-request.json`, `provider-restrictions.json`, `account-holds.json`, `restriction-recorded.json`, session and project claims | `await-user.request` (only its size limit) |
 | What a person or another loop left | `replies.json`, `pairs.json`, the away state (`state.json` in the away folder), `queue.jsonl` | `loop-messages.json`, `forwards-unrecorded.json`, `inbox.jsonl` |
-| Sends, turns and spend | `turn-episode.json`, `hung-stop.json`, `send-window.json`, `spend.json`, `idle-repeat.json`, `git-progress.json`, `git-unread.json`, the headless session ID | `model-step-note.json`, `usage-watch.json` and its setting, `agreement-sent.json`, `host-episode.json` |
+| Sends, turns and spend | `turn-episode.json`, `hung-stop.json`, `send-window.json`, `spend.json`, `idle-repeat.json`, `early-checks.json`, `git-progress.json`, `git-unread.json`, the headless session ID | `model-step-note.json`, `usage-watch.json` and its setting, `agreement-sent.json`, `host-episode.json` |
 | Lanes | `bb-successor-lanes.json`, `lane-models.json`, `lane-idle.json`, `lane-progress.json`, `lane-slots.json`, `lane-titles.json`, `request-seen.json` | `spawn.json`, `bb-lanes.json` |
 | Kept mainly for display | `activity-rollup.json`, `probe-history.json`, `usage-ledger.json`, `wake-cache.json`, `error-evidence.json`, `unrecognized-shapes.json`, `route-account.json`, `model-switch-changes.json` | |
 | Schedule executor | the standard route list | |
@@ -2198,7 +2198,7 @@ Capability/documentation review covers README, configuration, adapter reference,
 
 ## Sessionpipe: the real program in a scratch home
 
-Ten tests run the observed path against a real sessionpipe program instead of
+Eleven tests run the observed path against a real sessionpipe program instead of
 fixture files and a stand-in command. They are skipped unless
 `LOOPTENDER_SESSIONPIPE_PROGRAM` names a sessionpipe program:
 
@@ -2232,10 +2232,11 @@ never read or written. Node must be on `PATH`.
 | [`TestACheckWakesAnIdleSessionThroughTheRealSessionpipeProgram`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers the wake one `tick` of a waking loop sends, to the stand-in agent | The whole path from a check to the agent ([below](#a-check-that-wakes-a-session-end-to-end)) |
 | [`TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers that wake to a stand-in agent that fires the session's own hooks, and writes their events | Working during the turn, then gone and held ([below](#a-woken-turn-that-fires-the-sessions-own-hooks)) |
 | [`TestRealProgramAskedSessionCountsAsChildWork`](../internal/adapter/sessionpipe/real_program_test.go) | Writes `delegated_by` on every tier-0 event of a second session whose hooks run with `SESSIONPIPE_ASKED_BY` naming the observed one: a start, a prompt, a permission notification, a stop, a second prompt and a session end | With [`children: observed`](sessionpipe.md#observed-children) the reader counts 0, 1, 1, 0, 1, then 0 working children while the observed session stays idle; a reader without the key counts none from the same file; the record keeps neither session id as written |
+| [`TestRealProgramSessionThatEndsAndStartsAgain`](../cmd/looptender/doctor_sessionpipe_session_program_test.go) | Writes a start, an end, a start with source `resume` under the same id, then a prompt | The loop holds at the end and reads on after a person's `resume`; doctor says what the session reads at each step ([below](#a-session-that-ends-and-starts-again)) |
 | [`TestDoctorReadsTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `--version`, `status --json`, `ask status` and `pool --json` | Doctor's version, hooks, sink, pool and send steps read them; the events file step changes once the first event is written; the program's version is the newest one the [tested-versions record](../internal/adapter/capability/tested_versions.go) names |
 | [`TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `ask status` and `pool --json` in each state it can be put in without an account | Doctor's send and pool steps name each state ([table below](#doctor-against-each-state-the-real-program-can-be-put-in)) |
 
-An eleventh test needs no program:
+A twelfth test needs no program:
 [`TestSessionpipeProgramPinIsTheNewestInspectedVersion`](../internal/adapter/capability/tested_versions_test.go)
 requires the [lockfile](../internal/testsessionpipe/program/package-lock.json)
 to pin exactly the newest inspected version on record, with an integrity hash
@@ -2243,10 +2244,10 @@ and no other package.
 
 The [Sessionpipe program workflow](../.github/workflows/sessionpipe-program.yml)
 installs that pinned version from the lockfile with `npm ci --ignore-scripts`
-and runs the eleven tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
+and runs the twelve tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
 request or a push to `main` that changes the adapter, doctor's Sessionpipe
 checks, the tested-versions record, the helper or the workflow, and by hand. It
-is not a required check. A job fails unless all eleven tests pass by name, so a
+is not a required check. A job fails unless all twelve tests pass by name, so a
 skipped test cannot pass it. Each run also carries three controls that must fail:
 
 | Control | Why it must fail |
@@ -2255,11 +2256,43 @@ skipped test cannot pass it. Each run also carries three controls that must fail
 | A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service, and the three delivered-wake tests would be skipped |
 | The real program's sink added at tier 1 (`LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER=1`, a switch only the helper reads) | The reader must refuse a file above tier 0 from the real program, and doctor must report the sink's tier |
 
+### A session that ends and starts again
+
+[`TestRealProgramSessionThatEndsAndStartsAgain`](../cmd/looptender/doctor_sessionpipe_session_program_test.go)
+runs `enable`, `tick`, `status`, `doctor` and `resume` on an observed loop
+while the real program's hook writes one fictional session's events: a start,
+an end, a start with source `resume` under the same id, then a prompt. The
+workflow above runs it with the other real-program tests and requires it to
+pass by name.
+
+| Step | What is checked |
+| --- | --- |
+| Session started | The check reads idle; doctor's `session` check is ok, "reads between turns now" |
+| Session ended | Doctor warns that the next check holds the loop; the check holds it for a person |
+| Session started again, loop still held | The check reads nothing ("not observed") and `status` still says awaiting user; doctor warns that the session reads between turns while the loop is held |
+| A person's `resume`, then a prompt | The checks read idle, then working; doctor's `session` check is ok |
+| Every doctor run | The reader's record is the same bytes before and after |
+
+**Local run, 2026-12-30.** Passed on macOS arm64 against the sessionpipe 0.22.1
+npm package. Two controls were run by hand and failed as they should: with the
+doctor check not called, the test failed at the first `session` check; with the
+read keeping its place, it failed with "doctor changed the reader's record".
+
+**Not covered.** A real agent ending and continuing a session: the hook
+payloads are fictional. Whether each harness keeps the same session id when a
+session is opened again is the harness's behaviour and is not tested here. The
+hold is not lifted automatically.
+
 **To move to a newer sessionpipe:** change the version in
 [`package.json`](../internal/testsessionpipe/program/package.json), run
 `npm install --package-lock-only --ignore-scripts` in that folder, run the
 tests against that version, and add it to `Inspected` in the tested-versions
 record. The record is not changed on a version the tests did not pass against.
+
+**In a Linux arm64 machine, 2026-12-30.** The three tests that existed then passed inside a
+smolvm machine against sessionpipe 0.22.1 installed there with
+`npm ci --ignore-scripts`; the run and what else was tried there are in
+[Run Looptender inside a smolvm machine](smolvm-inside.md#sessionpipe).
 
 **Local run, 2026-12-30.** On macOS arm64 all three tests passed against the
 sessionpipe 0.22.1 npm package. Two controls were run by hand: with the reader's

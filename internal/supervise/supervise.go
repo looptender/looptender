@@ -220,6 +220,8 @@ type tick struct {
 	idleRepeat               *state.IdleRepeatRecord
 	idleRepeatAfterWake      string
 	idleRepeatUnchanged      bool
+	idleNow, idleAfterWake   string
+	turnEndedAt              time.Time
 	idleTurns                adapter.TurnRecorder
 	idleFactParts            []string
 	idleReadAfterWake        bool
@@ -1060,6 +1062,9 @@ func (t *tick) run() error {
 	in.HostOverload = t.hostOverloadObservation(obs)
 	in.LaneSlots = t.laneSlotsInput(obs)
 	t.idleTurns, _ = a.(adapter.TurnRecorder)
+	if r, ok := a.(adapter.TurnEndReader); ok {
+		t.turnEndedAt, _ = r.LastTurnEndedAt()
+	}
 	in.IdleSpacing = t.idleSpacingInput(obs, ctl)
 	in.SendsNearCap, in.IdleUnchanged = t.sendWindowInput(obs, ctl, target, in.IdleSpacing)
 	in.RepliesPending = t.repliesDueAtStart
