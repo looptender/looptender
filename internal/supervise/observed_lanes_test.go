@@ -161,7 +161,7 @@ func TestObservedRestrictionSurvivesCloseAndResume(t *testing.T) {
 	admitted := LaneStartAdmitted
 	t.Cleanup(func() { LaneStartAdmitted = admitted })
 
-	for _, order := range []string{"events first", "limits first", "together", "still closed", "observe only without turn ids"} {
+	for _, order := range []string{"events first", "unnamed second end", "limits first", "together", "still closed", "observe only without turn ids"} {
 		t.Run(order, func(t *testing.T) {
 			LaneStartAdmitted = func() bool { t.Fatal("considered a lane start"); return false }
 			send := config.SessionpipeSendWakeOnly
@@ -183,10 +183,13 @@ func TestObservedRestrictionSurvivesCloseAndResume(t *testing.T) {
 				t.Helper()
 				var lines strings.Builder
 				for i, kind := range []string{"session.started", "turn.started", "turn.ended", "session.ended", "session.started", "turn.started", "turn.ended", "session.ended"}[:count] {
+					if order == "unnamed second end" && i == 5 {
+						continue
+					}
 					data := map[string]string{}
 					if kind == "turn.ended" {
 						data["reason"] = "error"
-						if tier == 0 && send != "" {
+						if tier == 0 && send != "" && !(order == "unnamed second end" && i == 6) {
 							data["turn_id"] = []string{"first", "second"}[i/4]
 						}
 						if tier == 1 {
@@ -229,6 +232,8 @@ func TestObservedRestrictionSurvivesCloseAndResume(t *testing.T) {
 			case "events first":
 				write(0, 4)
 				write(1, 2)
+				check(false)
+				write(0, 5)
 				check(false)
 			case "limits first":
 				write(0, 2)
