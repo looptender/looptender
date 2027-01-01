@@ -2255,6 +2255,11 @@ never read or written. Node must be on `PATH`.
 | [`TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `ask status` and `pool --json` in each state it can be put in without an account | Doctor's send and pool steps name each state ([table below](#doctor-against-each-state-the-real-program-can-be-put-in)) |
 | [`TestSetupAddsItsSinkToTheRealSessionpipeProgram`](../cmd/looptender/init_sessionpipe_sink_program_test.go) | Lists its sinks and adds one when setup runs its `sink add` command after a `yes` | With a sink of the same name for another file, setup runs nothing and sessionpipe's configuration is unchanged byte for byte. After `sink remove looptender`, setup adds it, and the session's next event is written to the new loop's events file |
 
+The setup tests supply answers through a test reader and simulate terminal
+eligibility. A Windows pass verifies the program interaction. Interactive
+confirmation requires a terminal that can discard and report queued input,
+currently supported on macOS and Linux.
+
 An eighteenth test needs no program:
 [`TestSessionpipeProgramPinIsTheNewestInspectedVersion`](../internal/adapter/capability/tested_versions_test.go)
 requires the [lockfile](../internal/testsessionpipe/program/package-lock.json)

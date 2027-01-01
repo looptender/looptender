@@ -88,8 +88,12 @@ Looptender. Use an empty folder and no private work. It costs a few short turns.
 1. Run `sessionpipe install`. In VS Code, start a new Claude Code chat and send:
    "Run `echo $CLAUDE_CODE_SESSION_ID` and show me the result." Allow it.
 2. In a terminal, run `looptender init --agent sessionpipe --session
-   claude-code:<id>`, then the `sessionpipe sink add` line it prints, then
-   `looptender enable -c` with the configuration path it printed.
+   claude-code:<id>`, then `sessionpipe sink list`. Stop if the list is
+   unavailable or shows a conflict. Reuse an active tier-0 sink by pointing
+   `sessionpipe.events_file` at its private events file. If setup added one,
+   skip the add. Only use the [manual add](../sessionpipe.md#letting-setup-add-the-sink)
+   with an unused name and a private, unused destination. Run
+   `looptender enable -c` with the configuration path printed by setup.
 3. Ask the chat to create a file, in a mode that asks first, and leave the
    question open. Run `looptender tick -c …` and `looptender status -c …`.
    **Expected:** `waiting on a person`. Answer it, let the turn finish and run

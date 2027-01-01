@@ -60,8 +60,15 @@ what agent sessions are doing.
    looptender init --agent sessionpipe --session claude-code:<id>
    ```
 
-3. In VS Code's terminal, run the `sessionpipe sink add …` line it prints, unless
-   setup already ran it for you after a `yes`. Then send the chat one message.
+3. In VS Code's terminal, run `sessionpipe sink list`. Stop if the list is
+   unavailable or shows conflicting destinations. Reuse an active tier-0 sink
+   that writes a private events file. For example, if a second chat can use
+   `orchard.jsonl`, set its `sessionpipe.events_file` to that file's absolute
+   path. Leave the first chat's sink in place. If setup already added the sink,
+   skip the add. Only run the printed `sessionpipe sink add` command if the
+   name is unused and the destination is private and unused. A duplicate name
+   [replaces the existing sink](sessionpipe.md#letting-setup-add-the-sink).
+   Then send the chat one message.
 4. Run the lines it prints for turning the loop on: `enable` and `service
    install`, or `start --background` in their place.
 5. Run the `doctor -c …` line it prints, and do what its last line says.
