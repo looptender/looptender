@@ -1,9 +1,11 @@
 # Unleashed, and full computer use inside a machine (design)
 
 Status: **questions 1 to 3 accepted by the owner on 2026-12-27**, as
-recommended. Question 4 is not started, and Unleashed's own parts stay parked;
+recommended. The answer to question 2 changed on 2027-01-01, and its page is
+written: [Let the agent use the whole computer](../whole-computer.md); see
+[Changed (2027-01-01)](#changed-2027-01-01). Question 4 is not started, and Unleashed's own parts stay parked;
 see [Decided (2026-12-27)](#decided-2026-12-27). Question 5 was answered on
-2026-12-25; see [Decided (2026-12-25)](#decided-2026-12-25). Nothing here is
+2026-12-25; see [Decided (2026-12-25)](#decided-2026-12-25). Nothing else here is
 built, installed or run, and no machine was created or started to write this
 page. It changes no rule and no code.
 
@@ -42,14 +44,31 @@ and Q5 is [answered](#decided-2026-12-25).
 | | Question | Recommendation | Cost of the other answer |
 | --- | --- | --- | --- |
 | Q1 | How do Unleashed and a machine fit together? | **[Option (a)](#3-the-proposal): full computer use in a machine needs no Unleashed.** It is your own setup, as in the trial. Unleashed stays about Looptender acting for you on your own computer. No AGENTS.md change. | (b) adds a box that Looptender does nothing under, or gives Looptender control of a machine, a new authority. (c) loosens limits on a statement Looptender cannot check. Both wait for the sealed away state, so neither comes sooner. |
-| Q2 | Is a machine the only place Looptender's docs offer an agent a whole screen? | **Yes.** The decided option of [an agent that sees your own screen and clicks](permission-prompts.md#6-option-3-an-agent-that-sees-the-screen-and-clicks) stays listed last and unbuilt, and its entry points to a machine instead. | Building it on your own Mac needs accessibility and screen recording grants, and its worst case is everything you could do at your unlocked Mac. |
+| Q2 | Is a machine the only place Looptender's docs offer an agent a whole screen? | *Changed 2027-01-01: no, the docs describe both ([Changed](#changed-2027-01-01)).* The recommendation was: **Yes.** The decided option of [an agent that sees your own screen and clicks](permission-prompts.md#6-option-3-an-agent-that-sees-the-screen-and-clicks) stays listed last and unbuilt, and its entry points to a machine instead. | Building it on your own Mac needs accessibility and screen recording grants, and its worst case is everything you could do at your unlocked Mac. |
 | Q3 | After the trial's capped stage passes, add a free run in the same kind of machine? | **Yes, as [stage 2b and 3b](#5-what-can-be-built-now):** permission prompts off, a throwaway project copied in, one allowed host, a provider-capped key, your away state at Routine, for two hours. No new code. | Without it the trial shows only that an agent can test Studio, not that one can be left alone in a machine. |
 | Q4 | Start the three parts of Unleashed that need no signing? | **Yes, smallest first:** a read-only check of two BB facts, a record of who switched lanes off, and the refusal rules for box requests as a tested function that no command reaches. Each is its own pull request after v0.6.0. | Waiting costs nothing now; all of it then starts from zero on the day the sealed state exists. Starting means some code with no user for a while. |
 | Q5 | *Answered 2026-12-25: yes, as an individual, no date ([Decided](#decided-2026-12-25)).* The sealed away state needs your own Apple developer account. Get one? | **Yes, in your own time.** It is the one step nothing else can replace. Nothing is signed, and no spike starts, until you say the account exists. | Every Unleashed box stays unbuilt for as long as there is no account. The trial and freedom inside a machine are not affected. |
 
+## Changed (2027-01-01)
+
+**Question 2.** The owner's direction: an agent that has the whole computer is a
+main way to use Looptender, as an option and never forced, and any virtual
+machine will do, not only smolvm. So the docs describe two ways side by side, a
+virtual machine and the person's own desktop, on
+[one page](../whole-computer.md).
+
+- **Still true:** Looptender changes no permission, starts no machine and
+  clicks nothing. On their own desktop the person turns computer use on in
+  their own agent. The option where
+  [Looptender would answer permission prompts by clicking](permission-prompts.md#6-option-3-an-agent-that-sees-the-screen-and-clicks)
+  stays last and unbuilt. AGENTS.md does not change.
+- **Different:** the docs no longer send a person only to a machine. They say
+  plainly what an agent on the person's own desktop can reach.
+
 ## Decided (2026-12-27)
 
-- **Questions 1 to 3:** accepted as recommended.
+- **Questions 1 to 3:** accepted as recommended. Question 2 has
+  [changed since](#changed-2027-01-01).
 - **Question 4:** not started. The three parts of Unleashed that need no signing
   are parked with the rest of Unleashed, so the
   [Unleashed track](#on-the-unleashed-track-with-no-signing) below describes
