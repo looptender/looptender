@@ -51,6 +51,12 @@ overlaps open work, needs a person's decision, or finished work is waiting for
 your own review. Work that waits only for CI, a runner or a merge queue is no
 reason to hold back. Standing wake policy version 17 carries this wording (15
 and 16 said only "already waiting for review"); it authorizes nothing.
+Keep new lanes within any limit the loop has on open work. At the
+[open pull request limit](pr-backlog.md) or above it, use free slots for
+authorized review, fixes and integration of existing work. Before starting
+another branch, state an explicit reason and your existing authority. If the
+count is unknown, inspect open pull requests before expanding work.
+
 Respect configured concurrency and spending bounds. Before starting a new lane or
 a heavy test suite, run `looptender admission check`; exit 75 means wait until
 load drops. Reuse a lane only for its own unfinished task; start a fresh lane

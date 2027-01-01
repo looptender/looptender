@@ -12,6 +12,7 @@ type Cache struct {
 	Binding     string    `json:"binding"`
 	AttemptedAt time.Time `json:"attemptedAt"`
 	GoodAt      time.Time `json:"goodAt"`
+	CountOnly   *int      `json:"countOnly,omitempty"`
 	Good        *Summary  `json:"good"`
 	Failure     string    `json:"failure"`
 	Notice      *Delivery `json:"notice"`
@@ -69,11 +70,17 @@ func (c *Cache) UnmarshalJSON(b []byte) error {
 }
 
 func (c *Cache) Valid(p Policy, now time.Time) bool {
-	if c == nil || c.Invalid || c.Version != 1 || c.Binding != p.Binding() || c.AttemptedAt.IsZero() || c.AttemptedAt.After(now) {
+	if c == nil || c.Invalid || (c.Version != 1 && c.Version != 2) || c.Binding != p.Binding() || c.AttemptedAt.IsZero() || c.AttemptedAt.After(now) {
+		return false
+	}
+	if c.Version == 1 && (c.CountOnly != nil || c.Failure == "timeout") {
+		return false
+	}
+	if c.CountOnly != nil && (*c.CountOnly <= 0 || c.Failure == "" || c.Failure == "inventory_changed" || c.Failure == "budget_unavailable") {
 		return false
 	}
 	switch c.Failure {
-	case "", "query_failed", "invalid_response", "output_limit", "inventory_changed", "partial_labels", "inventory_capped", "budget_unavailable":
+	case "", "timeout", "query_failed", "invalid_response", "output_limit", "inventory_changed", "partial_labels", "inventory_capped", "budget_unavailable":
 	default:
 		return false
 	}
@@ -101,8 +108,10 @@ func (c *Cache) Due(p Policy, now time.Time) bool {
 
 func Update(c *Cache, p Policy, r Report, now time.Time) *Cache {
 	if !c.Valid(p, now) {
-		c = &Cache{Version: 1, Binding: p.Binding()}
+		c = &Cache{Binding: p.Binding()}
 	}
+	c.Version = 2
+	c.CountOnly = r.CountOnly
 	c.AttemptedAt = now
 	c.Failure = r.Failure
 	if r.Complete && r.Failure == "" && r.Summary != nil && r.Summary.Valid() {

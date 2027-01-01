@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/accounts"
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/prbacklog"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/testexec"
 )
@@ -49,6 +51,7 @@ func TestPreviousReleaseReadsTheStateThisBuildWrites(t *testing.T) {
 	t.Run("lanes record", func(t *testing.T) { rollbackLanesRecord(t, binary) })
 	t.Run("accounts catalog", func(t *testing.T) { rollbackAccountsCatalog(t, binary) })
 	t.Run("skipped stall nudges", func(t *testing.T) { rollbackSkippedNudges(t, binary) })
+	t.Run("count of open pull requests", func(t *testing.T) { rollbackPRBacklogCount(t, binary) })
 	t.Run("a BB thread's request", func(t *testing.T) { rollbackThreadRequest(t, binary) })
 }
 
@@ -234,4 +237,44 @@ func rollbackSkippedNudges(t *testing.T, binary string) {
 	expectRelease(t, "status with the copy restored", code, exitOK, out, "example-loop")
 	code, out = release.run(t, f, "tick")
 	expectRelease(t, "a check with the copy restored", code, exitOK, out, `"loop":"example-loop"`)
+}
+
+func rollbackPRBacklogCount(t *testing.T, binary string) {
+	f, release := newRollbackFixture(t, binary)
+	write(t, f.cfg, string(mustReadFile(t, f.cfg))+"  network: {check: \"off\"}\n  pr_backlog: {repo: example/project, max_open: 2}\n", 0o600)
+	asked := filepath.Join(f.dir, "gh-asked")
+	write(t, filepath.Join(f.dir, "bin", "gh"), "#!/bin/sh\n: > '"+asked+"'\nexit 1\n", 0o700)
+	mustRunHere(t, "enable", "-c", f.cfg)
+	cfg, err := config.Load(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := cfg.Loop.PRBacklog.Policy()
+	dir := filepath.Join(f.dir, "state")
+	path := filepath.Join(dir, state.FileName)
+	count := 300
+	now := time.Now().UTC()
+	saved := prbacklog.Update(nil, policy, prbacklog.Report{CountOnly: &count, Failure: "timeout"}, now)
+	if err := state.Save(dir, state.File{PRBacklog: saved}); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(mustReadFile(t, path), []byte(`"countOnly":300`)) {
+		t.Fatal("this build did not save the count")
+	}
+	code, out := release.run(t, f, "status")
+	expectRelease(t, "status on state with a count", code, exitOK, out, "example-loop")
+
+	write(t, filepath.Join(f.bbDir, "thr_primary.show"), `{"thread":{"status":"idle"}}`, 0o600)
+	code, out = release.run(t, f, "tick")
+	expectRelease(t, "a check on state with a count", code, exitOK, out, `"loop":"example-loop"`)
+	if _, err := os.Stat(asked); err != nil {
+		t.Fatalf("previous release used the saved count instead of asking again: %v\n%s", err, out)
+	}
+	st, err := state.Load(dir)
+	if err != nil || st.PRBacklog == nil {
+		t.Fatalf("this build cannot read the state the previous release wrote: %+v %v", st.PRBacklog, err)
+	}
+	if c := st.PRBacklog; c.Version != 1 || c.CountOnly != nil || !c.Valid(policy, time.Now()) || c.Status(policy, time.Now()) != "unknown" {
+		t.Fatalf("previous release left %+v", c)
+	}
 }

@@ -6,13 +6,16 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/nativelane"
+	"github.com/looptender/looptender/internal/prbacklog"
 	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -209,6 +212,71 @@ func TestLooptenderLanesCountTowardTheCapsAndTheSet(t *testing.T) {
 			ids, atCap, ok := tk.workingNativeLanes()
 			if len(ids) != tc.ids || atCap != tc.atCap || !ok {
 				t.Fatalf("%v, at cap %t, read %t", ids, atCap, ok)
+			}
+		})
+	}
+}
+
+func TestLaneSlotsNoticeUsesCachedBacklog(t *testing.T) {
+	const usual = "If a separate, already authorized item is ready to start, open a lane for it. " +
+		"Hold back if it overlaps open work, needs a person's decision, or finished work is waiting for review. "
+	const reached = "This loop has reached its limit on open pull requests. Use the free slots for authorized review, fixes and integration of existing work. Before starting another branch, state an explicit reason and your existing authority to do so. "
+	const unknown = "Inspect the open pull requests before expanding work. "
+	limit := &config.PRBacklog{Repo: "example/project", MaxOpen: 5, RefreshInterval: config.Duration{Duration: 15 * time.Minute}, MaxAge: config.Duration{Duration: time.Hour}}
+	policy := limit.Policy()
+	other := policy
+	other.Repo = "example/other"
+	observed := t0.Add(-30 * time.Minute)
+	full := func(open int, at time.Time) *prbacklog.Cache {
+		return prbacklog.Update(nil, policy, prbacklog.Report{Complete: true, Summary: &prbacklog.Summary{Open: open, Oldest: at.Add(-time.Hour)}}, at)
+	}
+	count := 5
+	for _, tc := range []struct {
+		name     string
+		settings *config.PRBacklog
+		cache    *prbacklog.Cache
+		advice   string
+	}{
+		{"no limit", nil, full(5, observed), usual},
+		{"below", limit, full(4, observed), usual},
+		{"at", limit, full(5, observed), reached},
+		{"above", limit, full(6, observed), reached},
+		{"count only", limit, prbacklog.Update(nil, policy, prbacklog.Report{CountOnly: &count, Failure: "timeout"}, observed), reached},
+		{"missing", limit, nil, unknown},
+		{"expired", limit, full(4, t0.Add(-time.Hour-time.Second)), unknown},
+		{"failed", limit, prbacklog.Update(full(4, observed), policy, prbacklog.Report{Failure: "query_failed"}, t0), unknown},
+		{"other settings", limit, prbacklog.Update(nil, other, prbacklog.Report{CountOnly: &count, Failure: "timeout"}, observed), unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, p := laneSlotsWorld(t, "thr_example_a")
+			w.cfg.Loop.PRBacklog = tc.settings
+			if err := state.Save(w.dir, state.File{PRBacklog: tc.cache}); err != nil {
+				t.Fatal(err)
+			}
+			before, err := state.Load(w.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts := w.opts(t0)
+			opts.BacklogQuery = func(context.Context, ...string) ([]byte, error) {
+				t.Fatal("lane slots notice queried GitHub")
+				return nil, nil
+			}
+			res, err := Tick(context.Background(), w.cfg, opts)
+			if err != nil || res.Reason != decide.LaneSlotsWakeReason || len(p.sent) != 1 {
+				t.Fatalf("%+v sent=%d err=%v", res, len(p.sent), err)
+			}
+			after, err := state.Load(w.dir)
+			if err != nil || !reflect.DeepEqual(before.PRBacklog, after.PRBacklog) {
+				t.Fatalf("cache changed from %+v to %+v: %v", before.PRBacklog, after.PRBacklog, err)
+			}
+			want := "[looptender:lane-slots used=1 slots=4]\n" +
+				"looptender notice: 1 of 4 lane slots is in use. looptender cannot see whether other work is ready. " + tc.advice +
+				"If no authorized work is ready, nothing is asked of you: end the turn. " +
+				"This notice grants no permission, and looptender has not started, stopped or messaged any lane. " +
+				"It is not sent again until a lane starts or finishes.\n"
+			if p.sent[0] != want {
+				t.Fatalf("got %q, want %q", p.sent[0], want)
 			}
 		})
 	}
