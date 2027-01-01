@@ -755,14 +755,26 @@ From v0.7.0. Decided in the
 [real chat in VS Code](testing.md#lanes-from-a-vs-code-chat-2027-01-01) that
 started two lanes.
 
-**Tell the session about its loop.** Nothing does that for you yet: `init` does
-not mention lanes, `looptender --help` does not list `lanes spawn` or `lanes
-wait`, and `context --here` does not find an observed session's loop. Say it once
-in the chat:
+**Tell the session about its loop.** `lanes enable` ends with one short text to
+paste into the chat. It names the loop's configuration, `lanes spawn` with the
+lane routes that can run, and `lanes wait`:
 
 ```text
-Use Looptender lanes for this. The loop for this chat is /private/example/looptender.yaml, and the commands are looptender lanes spawn and looptender lanes wait.
+The Looptender loop for this chat is /private/example/looptender.yaml. To see its state, run `looptender status -c /private/example/looptender.yaml`.
+To work in parallel, start Looptender lanes with `looptender lanes spawn -c /private/example/looptender.yaml` (`looptender lanes spawn --help` lists the options; its --route is lane-docs), then run `looptender lanes wait -c /private/example/looptender.yaml` in the background to get their results.
 ```
+
+[Setup](sessionpipe.md#the-text-for-the-chat) prints the same text without the
+lane line, because lanes are off then, and names `lanes enable` as your step. An
+agent that was told nothing can find all of it: `looptender --help` lists the lane
+commands, and [`looptender context --here`](operations.md#which-loop-supervises-this-session)
+finds the loop that observes the chat and prints this text.
+
+The [trial](testing.md#lanes-from-a-vs-code-chat-2027-01-01) ran before these
+three existed. Asked only to use Looptender lanes, the chat found no way to start
+one and did the work itself. Given the configuration's path and the names of the
+two commands, it started both lanes. The text above has not been tried in a real
+chat.
 
 A loop that observes a session through [Sessionpipe](sessionpipe.md) has no
 route a lane can run on: its only route is the observed session. Such a loop

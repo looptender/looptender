@@ -14,20 +14,22 @@ Looptender does "today", it means before these stages were built.
 | --- | --- | --- |
 | 1. Say where a wake lands, and notice a copy | Not on main. A draft waits for the owner, because it edits AGENTS.md | [#1631](https://github.com/looptender/looptender/pull/1631) |
 | 2. Observed children | On main, opt-in | [#1630](https://github.com/looptender/looptender/pull/1630), [how it works](../sessionpipe.md#observed-children) |
-| 3. Looptender lanes for an observed Claude Code coordinator, with lane routes and `lanes wait` | On main. Tested with stand-in agents; no real observed session has started a lane | [#1632](https://github.com/looptender/looptender/pull/1632), [how it works](../native-lanes.md#lanes-for-an-observed-coordinator) |
-| 4. The finished-lane wake for a `wake_only` loop | Waits for a wake delivered to a real session | [Decision 5](#decided-2026-12-30) |
+| 3. Looptender lanes for an observed Claude Code coordinator, with lane routes and `lanes wait` | On main. Tested with stand-in agents, and a [real chat in VS Code](../testing.md#lanes-from-a-vs-code-chat-2027-01-01) started two lanes on 2027-01-01 | [#1632](https://github.com/looptender/looptender/pull/1632), [how it works](../native-lanes.md#lanes-for-an-observed-coordinator) |
+| 4. The finished-lane wake for a `wake_only` loop | Not started. The wake to a real session it waited for came on 2027-01-01 | [Decision 5](#decided-2026-12-30) |
 | 5. Limits | The tier-1 half is on main, opt-in. No request for tier 0 is recorded as posted upstream; a post needs the owner's approval | [#1634](https://github.com/looptender/looptender/pull/1634), [how it works](../sessionpipe.md#limits-from-a-tier-1-file-opt-in) |
-| 6. A nudge during a turn | Waits for a wake delivered to a real session | [Decision 8](#decided-2026-12-30) |
+| 6. A nudge during a turn | Not started. To be asked again, now that wakes have reached a real session | [Decision 8](#decided-2026-12-30) |
 | 7. Fallback from an observed session to a headless route | Not started. Stage 5 no longer blocks it; its own design page comes first | [Decision 9](#decided-2026-12-30) |
 
 Turning on wakes from `init`, with a review, was accepted on 2027-01-01
 ([#1622](https://github.com/looptender/looptender/pull/1622)) and is built
 ([how it works](../sessionpipe.md#turning-wakes-on-at-setup)).
 Since this page was accepted, the real program has delivered a wake to a
-[stand-in agent](../testing.md#a-wake-delivered-to-a-stand-in-agent). No wake
-has been delivered to a real agent. Watching has been seen with a real agent: a
-Claude Code chat [inside VS Code](vscode.md#seen-in-vs-code-on-2027-01-01), on
-2027-01-01.
+[stand-in agent](../testing.md#a-wake-delivered-to-a-stand-in-agent). Three
+wakes reached a real Claude Code session on 2027-01-01: a copy answered the
+first, and the chat open in VS Code answered the other two, with
+`sessionpipe wait` running in it
+([what was seen](../sessionpipe.md#a-wake-in-an-open-chat)). Watching was seen in
+[VS Code](vscode.md#seen-in-vs-code-on-2027-01-01) the same day.
 
 ## The short answer
 
@@ -53,8 +55,8 @@ One finding matters before any of the stages: at Sessionpipe 0.22.1, a wake
 sent to an idle Claude Code session that is open in a window, with no
 `sessionpipe wait` parked in it, is by upstream's own specification answered
 by **a copy of that session**, not by the session
-([section 2](#2-what-sessionpipe-0221-offers)). No wake has yet been delivered
-to a real session, so this is read, not observed.
+([section 2](#2-what-sessionpipe-0221-offers)). This was read when the
+page was written, and [seen on 2027-01-01](../sessionpipe.md#a-wake-in-an-open-chat).
 
 Labels used for evidence:
 
@@ -83,7 +85,7 @@ each gap.
 | Context window | Read | Not read | **U**: no context size at any tier we read | [code] `capability.go`, "sessionpipe reports no context window size" |
 | Limits, reset times, error class | Typed rate-limit events with the reset time; a limit wait; classes for refusal and restriction | Off by default: every error is class unknown, with no limit and no reset time. With `limits_file` (on main), the class of an errored turn from a fixed table for Claude Code and Codex, a limit wait, and the reset time when the session's own usage windows were reported | **U** at tier 0. The opt-in file is tier 1, so it also holds tool names, paths and error text, which Looptender does not decode | [docs] [structured error classes](../adapters.md#structured-error-classes), [limits from a tier-1 file](../sessionpipe.md#limits-from-a-tier-1-file-opt-in). [test] `TestObserveStructuredRateLimit`, `TestErrorTurnHasNoClass`, `TestTierOneFileGivesTheClassOfTheErroredTurn`, `TestObservedLimitWaitsAndDeclinedTurnsHold`. [upstream] `proto/sessionpipe/v1/events.proto` (`TurnEnded.error` at tier 1, `LimitsObserved` tier 1) |
 | Usage readings | From the provider probe | None recorded. With `limits_file`, windows are read only to tell that one is spent and when it resets | **U** at tier 0, as above | [docs] [usage readings](../fallbacks.md#usage-readings) |
-| Idle wake | Yes | Off by default; opt-in `send: wake_only` through `sessionpipe ask`. The real program has delivered one to a stand-in agent, never to a real one | None once a person opts in (owner 2026-11-24); see the copy in [section 2](#2-what-sessionpipe-0221-offers) | [docs] [waking an observed session](../sessionpipe.md#waking-an-observed-session-opt-in). [test] `TestSendStopActivate`, `TestObservedTargetIsNeverWoken`, `TestObservedTargetWakeOnly`, `TestWakeIsDeliveredThroughAskAndTheAnswerIsNeverRead`, `TestRealProgramDeliversAWakeToAStandInAgent` |
+| Idle wake | Yes | Off by default; opt-in `send: wake_only` through `sessionpipe ask`. The real program has delivered one to a stand-in agent, and three to a real one on 2027-01-01 | None once a person opts in (owner 2026-11-24); see the copy in [section 2](#2-what-sessionpipe-0221-offers) | [docs] [waking an observed session](../sessionpipe.md#waking-an-observed-session-opt-in). [test] `TestSendStopActivate`, `TestObservedTargetIsNeverWoken`, `TestObservedTargetWakeOnly`, `TestWakeIsDeliveredThroughAskAndTheAnswerIsNeverRead`, `TestRealProgramDeliversAWakeToAStandInAgent` |
 | Nudge during a turn | Queued behind the running turn | Never | **H**: the send boundary covers the idle wake only. Upstream can do it (an ask lands at the next Stop) | [test] `TestBusyQueueCountdown`, `TestWakeOnlyWhenOptedInAndNeverQueued`. [code] `internal/adapter/sessionpipe/send.go`. [upstream] `spec/CONTROL.md` §6, mode `turn` |
 | Re-prompt after an error; child-error and assignment wakes | Yes, bounded | Never | **H** (send boundary). Without `limits_file` also **U**: with no error class a restricted turn, which must hold at once, cannot be told from a failed one | [test] `TestErrorRepromptsThenAwaitsUser`, `TestObservedWakeIsAnAllowList`. [code] `internal/decide/decide.go` (`observedWake`, `OrdinaryIdleWake`) |
 | Stop | `bb thread stop` | A stop ends the checks; the session is not signalled | **U** for a session in a person's window: no command, signed or local, stops it. **H** for a turn Sessionpipe's own service runs: only a signed command from an enrolled device can cancel it | [docs] [what a stop does](../operations.md#what-a-stop-does-to-a-running-turn). [test] `TestStopReachFollowsEachAdapter`, `TestSendAndStopAreUnsupported`. [upstream] `spec/CONTROL.md` §6 `cancel` |
@@ -451,8 +453,8 @@ delivered to a real session, which has never happened.
 - Nothing in Sessionpipe was run for this page. Every upstream statement is
   from the specification and source at v0.22.1, and a later release may
   differ.
-- No wake has been delivered to a real session, so the copy is a reading of
-  the specification, not an observation.
+- When this page was written no wake had been delivered to a real session, so
+  the copy was a reading of the specification. It was seen on 2027-01-01.
 - The lane refusals for an observed loop were read from the code and have no
   test.
 - Whether `ask --model` or any upstream command changes the model of a session

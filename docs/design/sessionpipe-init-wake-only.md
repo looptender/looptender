@@ -18,7 +18,7 @@ can know, or left something out:
   as a new message. It can only while that chat runs `sessionpipe wait`;
   otherwise a copy of the session answers, or Sessionpipe refuses. The review
   says so, and setup prints the words to type in the chat
-  ([seen once](../sessionpipe.md#a-wake-in-an-open-chat)).
+  ([what was seen](../sessionpipe.md#a-wake-in-an-open-chat)).
 - **After a refusal.** The proposal said nothing is sent after a refusal, a
   policy block or a restriction. The tier-0 file carries no error class. The
   review says that nothing is sent after a turn that ended in error, whatever

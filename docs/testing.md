@@ -2709,7 +2709,7 @@ from main, is in [the next record](#lanes-from-a-vs-code-chat-2027-01-01).
 
 **Result.** A real chat in VS Code started two lanes, got their results back in
 the same chat and reported them correctly. It needed one line that Looptender's
-setup does not give.
+setup did not give then. [Setup and `context --here` give it now](native-lanes.md#lanes-for-an-observed-coordinator).
 
 **What ran.** The chat and repository of the
 [record above](#sessionpipe-a-wake-into-an-open-vs-code-chat-2027-01-01): a small
