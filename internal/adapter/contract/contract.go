@@ -130,7 +130,7 @@ var contracts = map[string]Contract{
 		Completion: Source{true, "the last result object (is_error false, subtype success) and exit code 0"},
 		Waiting:    notEstablished,
 		Errors:     Source{true, "result is_error, subtype, api_error_status and terminal_reason"},
-		Limits:     Source{From: "no structured reset time; a limit is only an error class"},
+		Limits:     Source{true, "a rejected rate_limit_event in the turn's output gives the limit and its reset; without one a limit is only an error class. Fixture only: no real turn has been seen to print it"},
 		Stop:       StopOwnedProcess,
 		Continuity: Continuity{SameSession: Supported, AttachExisting: Unsupported, ExplicitTransfer: Unsupported, SuccessorLink: NotEstablished, HostCoordination: Unsupported},
 		Suite:      Conformance{Runs: true},

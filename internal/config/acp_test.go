@@ -151,6 +151,26 @@ func TestACPConfigValidation(t *testing.T) {
 			want: "acp.env[\"EXAMPLE_VAR\"] must be valid UTF-8 with no control characters",
 		},
 		{
+			name: "model with a space",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n    model: \"example model\"\n", ""),
+			want: "acp.model must be one value the agent offers for its model option",
+		},
+		{
+			name: "effort with a control character",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n    effort: \"high\\n\"\n", ""),
+			want: "acp.effort must be one value the agent offers for its thought level option",
+		},
+		{
+			name: "mode is not a setting",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n    mode: auto\n", ""),
+			want: "field mode not found",
+		},
+		{
+			name: "free-form options are not a setting",
+			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n    options:\n      example: value\n", ""),
+			want: "field options not found",
+		},
+		{
 			name: "unknown field under acp",
 			yaml: base("  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n    shell: true\n", ""),
 			want: "field shell not found",
@@ -264,6 +284,38 @@ candidates:
 			_, err := ParseFallbacks([]byte(tc.yaml))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("ParseFallbacks error = %v, want substring %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestModelPolicyReadsAnACPRoutesModelAndEffort(t *testing.T) {
+	loop := func(settings string) string {
+		return "version: 1\nloop:\n  name: example-acp-loop\n  state_dir: state\n  prompt: Continue.\n  adapter: acp\n  provider: example-provider\n  acp:\n    command: [example-acp-agent, --stdio]\n    workdir: /example/project\n" + settings + "  model_policy:\n    label: example-policy-2030-01\n    loop:\n      - {provider: example-provider, model: example-model-large, effort: [high]}\n"
+	}
+	for name, tc := range map[string]struct {
+		settings      string
+		model, effort string
+		want          PolicyVerdict
+	}{
+		"inside":         {"    model: example-model-large\n    effort: high\n", "example-model-large", "high", PolicyInside},
+		"another model":  {"    model: example-model-small\n    effort: high\n", "example-model-small", "high", PolicyOutside},
+		"another effort": {"    model: example-model-large\n    effort: low\n", "example-model-large", "low", PolicyOutside},
+		"no effort":      {"    model: example-model-large\n", "example-model-large", "", PolicyNotStated},
+		"neither":        {"", "", "", PolicyNotStated},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := Parse([]byte(loop(tc.settings)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			agent := cfg.Loop.Agent
+			if agent.Model() != tc.model || agent.Effort() != tc.effort {
+				t.Fatalf("model %q effort %q", agent.Model(), agent.Effort())
+			}
+			routes := cfg.ModelPolicyRoutes()
+			if len(routes) != 1 || routes[0].ID != "primary" || routes[0].Verdict != tc.want {
+				t.Fatalf("routes = %+v, want %s", routes, tc.want)
 			}
 		})
 	}

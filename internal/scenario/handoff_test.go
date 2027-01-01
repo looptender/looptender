@@ -214,7 +214,7 @@ func settledOnNewThread(w *World, s *Step) {
 		w.Check(s, "new conversation request", all(
 			check(m.Kind == "spawn", "kind %s", m.Kind),
 			check(m.Mode == "accept-edits", "permission mode %q", m.Mode),
-			check(strings.HasPrefix(m.Title, "keepgoing: example-loop (continued, "), "title %q", m.Title),
+			check(strings.HasPrefix(m.Title, "example-loop · continued "), "title %q", m.Title),
 			check(strings.Contains(m.Message, "Continue from @thread:"+primaryThread+"."), "first prompt does not continue the primary"),
 		))
 	}

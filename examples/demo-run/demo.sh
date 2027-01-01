@@ -35,6 +35,14 @@ scratch_env() {
   export HOME XDG_CONFIG_HOME XDG_STATE_HOME LOOPTENDER_NET_PROBE SCENARIO_WORLD
 }
 
+ignore_host_load() {
+  case $(uname -s) in
+  Darwin) settings="$HOME/Library/Application Support/looptender" ;;
+  *) settings=$XDG_CONFIG_HOME/looptender ;;
+  esac
+  mkdir -p "$settings" && printf 'load:\n  defer_at: off\n' >"$settings/admission.yaml"
+}
+
 need_demo() {
   [ -f "$marker" ] || fail "no rehearsal in $root; run: $0 start"
   bin=$root/bin/looptender
@@ -94,6 +102,7 @@ start() {
   fi
   chmod 700 "$bin" "$root/bin/claude" || exit 1
   scratch_env
+  ignore_host_load || fail "could not write the rehearsal's own load setting"
   cp "$here/tasks.txt" "$world/tasks.txt" || exit 1
   echo "${DEMO_STEP_SECONDS:-3}s" >"$world/turn.lasts"
   (
