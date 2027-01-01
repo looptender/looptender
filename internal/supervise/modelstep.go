@@ -37,12 +37,20 @@ func (t *tick) modelStep(a adapter.Adapter, target string, obs decide.Observatio
 	}
 	ms, canSet := a.(adapter.ModelSetter)
 	limit := t.loadModelLimit(obs)
+	if rec != nil && rec.SetBack != nil && (!canSet || !t.settleSetBack(ms, rec, obs)) {
+		return false, nil
+	}
 	if rec != nil && !t.now.Before(rec.ResetsAt) {
 		if rec.Failed {
 			t.clearModelStep()
 			rec = nil
 		} else if obs.State == decide.Idle && canSet {
 			return false, t.stepBack(ms, *rec, obs, setting, limit)
+		}
+	}
+	if rec != nil && rec.Unsent && inWindow {
+		if done, err := t.sendAfterFailedSetBack(a, rec, obs); done {
+			return true, err
 		}
 	}
 	if setting == nil || !canSet || !inWindow {
@@ -72,13 +80,13 @@ func (t *tick) modelStep(a adapter.Adapter, target string, obs decide.Observatio
 	}
 	step := state.ModelStep{From: from, To: to, Window: cmp.Or(w.Key, w.Words()), ResetsAt: obs.ResetsAt.UTC(), At: t.now}
 	if rec != nil {
-		step.From, step.ResetsAt, step.NoReset = rec.From, rec.ResetsAt, rec.NoReset
+		step.From, step.ResetsAt, step.NoReset, step.Effort = rec.From, rec.ResetsAt, rec.NoReset, rec.Effort
 	}
 	own, ok := t.queueForStep(a, obs)
 	if !ok {
 		return false, nil
 	}
-	return t.applyModelStep(a, ms, obs, step, w.Words(), own, func(why string) bool { return t.undoModelStep(ms, from, rec, why) })
+	return t.applyModelStep(a, ms, obs, step, from, w.Words(), own, rec)
 }
 
 func nextModel(setting *state.ModelStepSetting, rec *state.ModelStep, blocked string) (from, to string, inForce *state.ModelStep) {
@@ -86,37 +94,60 @@ func nextModel(setting *state.ModelStepSetting, rec *state.ModelStep, blocked st
 	if rec != nil && rec.StoodDown {
 		rec = nil
 	}
-	if i < 0 || i+1 >= len(setting.Models) || rec != nil && (rec.Failed || setting.Models[i] != rec.To) {
+	if i < 0 || i+1 >= len(setting.Models) || rec != nil && (rec.Failed || rec.NextFailed || setting.Models[i] != rec.To) {
 		return "", "", rec
 	}
 	return setting.Models[i], setting.Models[i+1], rec
 }
 
-func (t *tick) applyModelStep(a adapter.Adapter, ms adapter.ModelSetter, obs decide.Observation, step state.ModelStep, limit string, own *adapter.OwnRetry, undo func(why string) bool) (bool, error) {
+func (t *tick) applyModelStep(a adapter.Adapter, ms adapter.ModelSetter, obs decide.Observation, step state.ModelStep, from, limit string, own *adapter.OwnRetry, before *state.ModelStep) (bool, error) {
 	dir := t.loop.StateDir
 	if why := t.steppedInMeanwhile(); why != "" {
 		t.warn("model step-down waits: %s; the model was not changed", why)
 		return false, nil
 	}
+	was, err := t.optionsNow(ms)
+	if err != nil {
+		t.warn("model step-down waits: %v; the model was not changed", err)
+		return false, nil
+	}
+	from, effort := cmp.Or(was.Model, from), was.Reasoning
+	if before == nil || step.Effort == "" {
+		step.Effort = effort
+	}
 	if err := state.SaveModelStep(dir, &step); err != nil {
 		t.warn("the model step-down could not be recorded, so the model was not changed: %v", err)
 		return false, nil
 	}
-	ctx, cancel := context.WithTimeout(t.ctx, min(modelStepTimeout, t.left()))
-	err := ms.SetModel(ctx, step.To)
-	cancel()
+	step.EffortAfter, err = t.changeModel(ms, from, step.To, effort, effort)
 	if err != nil {
-		step.Failed, step.Failure = true, "the model could not be changed"
-		if serr := state.SaveModelStep(dir, &step); serr != nil {
+		failed := step
+		if before != nil {
+			failed = *before
+			failed.NextFailed = true
+		}
+		if t.keepSetBack(&failed, err, "the change to "+step.To+" failed") {
+			failed.SetBack.FailedStep = before == nil
+		} else if before == nil {
+			failed.Failed, failed.Failure = true, stepFailure
+		}
+		if serr := state.SaveModelStep(dir, &failed); serr != nil {
 			t.warn("the failed model step-down could not be recorded: %v", serr)
 		}
 		t.warn("model step-down to %s failed: %v; not tried again until %s", step.To, err, step.ResetsAt.Format(time.RFC3339))
 		t.res.ModelStep = "step_failed"
 		return false, nil
 	}
+	if err := state.SaveModelStep(dir, &step); err != nil {
+		t.warn("the effort after the model step-down could not be recorded, so it stays as it is when the model moves back: %v", err)
+	}
 	why := t.steppedInMeanwhile()
-	if why != "" && undo(why) {
-		return false, nil
+	if why != "" {
+		undone, err := t.undoModelStep(ms, from, step.To, effort, before, why)
+		if undone {
+			return false, nil
+		}
+		t.keepSetBack(&step, err, "")
 	}
 	t.res.ModelStep = "stepped_down"
 	if step.NoReset {
@@ -130,10 +161,46 @@ func (t *tick) applyModelStep(a adapter.Adapter, ms adapter.ModelSetter, obs dec
 	t.saveModelStepNote(fmt.Sprintf("[keepgoing:model-step to=%s from=%s resets=%s]\nlooptender notice: this conversation now runs on %s instead of %s, on the same account, because %s reached a usage limit (%s). %s",
 		step.To, step.From, resetField(step), step.To, step.From, step.From, limit, back))
 	if why != "" {
+		step.Unsent, step.SetBackError = true, why
+		if err := state.SaveModelStep(dir, &step); err != nil {
+			t.warn("the model step-down could not be recorded as not sent: %v", err)
+		}
 		return false, nil
 	}
 	t.cancelOwnRetry(a, own)
 	d := decide.Decision{Action: decide.Reprompt, Reason: fmt.Sprintf("%s reached; stepped down to %s on the same account, %s", limit, step.To, until)}
+	t.res.Action, t.res.Reason = string(d.Action), d.Reason
+	t.decisionInput = decide.Input{Obs: obs}
+	return true, t.act(a, d)
+}
+
+func (t *tick) sendAfterFailedSetBack(a adapter.Adapter, rec *state.ModelStep, obs decide.Observation) (bool, error) {
+	model := state.ModelFamily(obs.TurnModel)
+	atLimit := obs.State == decide.Error && obs.ErrorClass == decide.ErrRateLimit && (model == "" || model != state.ModelFamily(rec.To))
+	if obs.State == decide.Unknown || obs.State == decide.Stopping || obs.State == decide.Pending || rec.StoodDown || atLimit && !t.now.Before(rec.ResetsAt) {
+		return false, nil
+	}
+	var own *adapter.OwnRetry
+	if atLimit {
+		var ok bool
+		if own, ok = t.queueForStep(a, obs); !ok {
+			return false, nil
+		}
+		if why := t.steppedInMeanwhile(); why != "" {
+			t.warn("model step-down waits: %s; nothing was sent", why)
+			return false, nil
+		}
+	}
+	rec.Unsent = false
+	if err := state.SaveModelStep(t.loop.StateDir, rec); err != nil {
+		t.warn("the model step-down record could not be saved, so nothing was sent on %s: %v", rec.To, err)
+		return false, nil
+	}
+	if !atLimit {
+		return false, nil
+	}
+	t.cancelOwnRetry(a, own)
+	d := decide.Decision{Action: decide.Reprompt, Reason: fmt.Sprintf("this conversation already runs on %s, and nothing was sent on it yet", rec.To)}
 	t.res.Action, t.res.Reason = string(d.Action), d.Reason
 	t.decisionInput = decide.Input{Obs: obs}
 	return true, t.act(a, d)
@@ -156,18 +223,20 @@ func (t *tick) steppedInMeanwhile() string {
 	return ""
 }
 
-func (t *tick) undoModelStep(ms adapter.ModelSetter, model string, before *state.ModelStep, why string) bool {
-	ctx, cancel := context.WithTimeout(t.ctx, min(modelStepTimeout, t.left()))
-	defer cancel()
-	if err := ms.SetModel(ctx, model); err != nil {
+func (t *tick) undoModelStep(ms adapter.ModelSetter, model, now, effort string, before *state.ModelStep, why string) (bool, error) {
+	current, err := t.optionsNow(ms)
+	if err == nil {
+		_, err = t.changeModel(ms, cmp.Or(current.Model, now), model, current.Reasoning, effort)
+	}
+	if err != nil {
 		t.warn("model step-down: %s; the model could not be set back to %s: %v; nothing was cancelled or sent", why, model, err)
-		return false
+		return false, err
 	}
 	t.warn("model step-down waits: %s; the model was set back to %s, and nothing was cancelled or sent", why, model)
 	if err := state.SaveModelStep(t.loop.StateDir, before); err != nil {
 		t.warn("the model step-down record could not be cleared: %v", err)
 	}
-	return true
+	return true, nil
 }
 
 func (t *tick) queueForStep(a adapter.Adapter, obs decide.Observation) (own *adapter.OwnRetry, ok bool) {
@@ -241,10 +310,14 @@ func (t *tick) stepBack(ms adapter.ModelSetter, rec state.ModelStep, obs decide.
 		t.warn("model step-down: not moved back to %s: the conversation is no longer on %s, or step-down is off; it stays on the model it is on", rec.From, rec.To)
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(t.ctx, min(modelStepTimeout, t.left()))
-	err := ms.SetModel(ctx, rec.From)
-	cancel()
+	was, err := t.optionsNow(ms)
+	if err == nil {
+		_, err = t.changeModel(ms, cmp.Or(was.Model, rec.To), rec.From, was.Reasoning, decide.EffortToRestore(rec.Effort, rec.EffortAfter, was.Reasoning))
+	}
 	if err != nil {
+		if t.keepSetBack(&rec, err, "the change back to "+rec.From+" failed") {
+			t.saveSetBack(&rec)
+		}
 		t.warn("stepping the model back to %s failed: %v", rec.From, err)
 		return nil
 	}

@@ -57,7 +57,7 @@ type ThreadOptionsReader interface {
 }
 
 type ModelSetter interface {
-	SetModel(ctx context.Context, model string) error
+	SetModel(ctx context.Context, model, effort string) error
 }
 
 type OwnRetry struct {
@@ -83,6 +83,21 @@ type LaneRecoverer interface {
 	InspectLane(ctx context.Context, id string) decide.LaneFacts
 	RetryLane(ctx context.Context, id string) (TurnRetry, error)
 	ForgetLanes()
+}
+
+type LaneSession interface {
+	ModelSetter
+	Send(ctx context.Context, prompt string, mode Mode) error
+}
+
+type LaneMover interface {
+	ParkedLane(ctx context.Context, id string) (decide.ParkedLane, error)
+	LaneNow(ctx context.Context, id string, last decide.ParkedLane) decide.ParkedLane
+	SessionLimits() []decide.BlockedLimit
+	SessionWorkedAt() time.Time
+	LaneWorkedAt(ctx context.Context, id string) time.Time
+	LaneSession(id string) (LaneSession, bool)
+	CancelLaneOwnRetry(ctx context.Context, id string, read OwnRetry) (bool, error)
 }
 
 type SignalExitReporter interface {

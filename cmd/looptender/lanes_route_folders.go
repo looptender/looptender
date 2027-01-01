@@ -32,6 +32,9 @@ func laneRouteFoldersAdvice(cfg *config.Config) string {
 			routes = append(routes, c.Agent)
 		}
 	}
+	for _, r := range cfg.Loop.LaneRoutes {
+		routes = append(routes, r.Agent)
+	}
 	for _, a := range routes {
 		if a.Adapter == "claude" && a.Claude != nil && claudeArgsAddDirs(a.Claude.ExtraArgs) {
 			return "native lanes on this loop still inherit the --add-dir folders in a Claude Code lane route's extra_args, such as a coordinator's memory directory or briefs folder"

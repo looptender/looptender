@@ -357,7 +357,8 @@ Scenarios:
   - `TestScenarioIncidentCrash`: the handoff check is killed after `bb thread spawn` answered, while the `handoff` report arrives (children already moved, nothing saved), between saving `state.json` and changing `control.json` (that state is rebuilt from the finished check's files, since no external command runs in between), and after the second of five parent changes. The next check converges on the same end state: no second thread, the owner never lost, each child moved once and only to the created thread.
   - `TestScenarioIncidentHolds`: a person's `pause`, `stop` or `await-user` before the handoff, after each of those crash points, and after the handoff. Held checks create, move, send and report nothing, leave the owner where it was, and leave an unrecorded creation unsettled. A stop reaches the created thread at every point after it was created, recorded or not. After `resume` the loop converges. `TestScenarioStopFindsTheUnrecordedThread` covers the stop's lookup by title: several threads listed under it are all stopped, none listed is not guessed at and the tick output says to stop it by hand, and a lookup that fails is made again by the next check.
   - `TestScenarioIncidentNoFallback`: the incident as it happened, with no fallback and no `report` section. Nothing is created, moved, sent or reported. `status --json` records the wait (`limit_failover_disabled`, `reportConfigured: false`, the reset and `resetIn`), `status` prints `LONG LIMIT WAIT` and `NOBODY WAS TOLD`, `doctor` gives `limit_wait` and `routes.single`, and the page's data (`api/v2/snapshot` from a read-only `panel --offline --idle 1m` it starts and stops, or `api/v1/dock` from `dock --offline` on Windows, read once) says `waiting_on_limit` and that nobody was told. This journey runs a few hours behind the wall clock, which doctor and the panel read.
-  - `TestScenarioIncidentSwitchBack`: with switch-back on, the loop returns to the coordinator at the reset, once the working children have finished (active children hold back a switch-back). Ownership returns at generation 3, all six children (including one the created thread started) move back, and the created thread's `resume` and `enable` are refused. When the check is killed in the middle of the moves back, after the brief, the ownership move is already saved and the next check holds for a person. After the documented `retarget primary` and `resume`, the children finish moving, ownership returns at generation 3, and the coordinator is not briefed again.
+  - `TestScenarioIncidentSwitchBack`: with switch-back on, the loop returns to the coordinator at the reset, after all six children (including one the created thread started) moved back. Ownership returns at generation 3, and the created thread's `resume` and `enable` are refused. When the check is killed in the middle of the moves back, which is before the brief, nothing was sent; the next check brings the moved children back first, then moves all six and sends the one brief.
+  - `TestScenarioLanesMoveQuietlyOutAndBack` (in `lanes_quiet_test.go`): the stand-in `bb` shows and takes the parent-notification setting. Every lane has it off only while it moves. A return with lanes still working is killed during the first change; a paused check puts the setting back and moves nothing; after `resume` the return goes through.
   - `TestScenarioIncidentWakePolicy`: the prompt file is the first wording setup wrote (version 1). With a record of exactly that file, the first wake, the created thread's first prompt and a later wake carry the current wording and the task. With the record of a different file they carry the file exactly as written. `status` names the source.
   - `TestScenarioIncidentAdoptsInstalledBuild` (macOS and Linux; skipped with `-short`; its install tree is beside the package's sources, because the daemon refuses a launch path through a shared temporary directory such as `/tmp`, and with `CI` set a refusal of those directories fails the test instead of skipping it): a real background daemon on the wall clock, started from the coordinator's thread through a `current` link. A new build (the same source with another version label, linked once per package run with the same flags as the launched build, so it reuses its compiled packages, and copied into each test's own install tree) is installed just before the handoff check, in which two parent changes fail. The daemon hands off, follows the new owner and adopts the build as the same process, and the new build finishes the moves. A build that declares an older state format is then refused and the daemon carries on. Before the fix in the same change, this daemon refused every build installed after the handoff, because the candidate's `validate` ran as the thread that no longer owned the loop.
 
@@ -724,8 +725,8 @@ of the tests found none.
 | --- | --- | --- |
 | Controls and holds | `archive.json`, `assignments.json`, `goal.json`, `own-question.json`, `person-threads.json`, `move-request.json`, `model-switch-request.json`, `provider-restrictions.json`, `account-holds.json`, `restriction-recorded.json`, session and project claims | `await-user.request` (only its size limit) |
 | What a person or another loop left | `replies.json`, `pairs.json`, the away state (`state.json` in the away folder), `queue.jsonl` | `loop-messages.json`, `forwards-unrecorded.json`, `inbox.jsonl` |
-| Sends, turns and spend | `turn-episode.json`, `hung-stop.json`, `send-window.json`, `spend.json`, `idle-repeat.json`, `git-progress.json`, `git-unread.json`, the headless session ID | `model-step-note.json`, `usage-watch.json` and its setting, `agreement-sent.json`, `host-episode.json` |
-| Lanes | `bb-successor-lanes.json`, `lane-models.json`, `lane-idle.json`, `lane-progress.json`, `lane-slots.json`, `lane-titles.json`, `request-seen.json` | `spawn.json`, `bb-lanes.json` |
+| Sends, turns and spend | `turn-episode.json`, `hung-stop.json`, `send-window.json`, `spend.json`, `idle-repeat.json`, `git-progress.json`, `git-unread.json`, the headless session ID | `model-step-note.json`, `usage-watch.json` and its setting, `agreement-sent.json`, `host-episode.json`, `limit-notice.json` |
+| Lanes | `bb-successor-lanes.json`, `lane-models.json`, `lane-moves.json`, `lane-notices.json`, `lane-idle.json`, `lane-progress.json`, `lane-slots.json`, `lane-titles.json`, `request-seen.json` | `spawn.json`, `bb-lanes.json` |
 | Kept mainly for display | `activity-rollup.json`, `probe-history.json`, `usage-ledger.json`, `wake-cache.json`, `error-evidence.json`, `unrecognized-shapes.json`, `unknown-errors.json`, `format-changes.json`, `route-account.json`, `model-switch-changes.json` | |
 | Schedule executor | the standard route list | |
 
@@ -750,7 +751,8 @@ damaged control.
 
 The [nightly workflow](../.github/workflows/upstream-canary.yml) runs the
 [canary](../scripts/upstream-canary.py) in project CI. It checks published
-versions, CLI help, the ACP registry schema and offline contracts. Run
+versions, CLI help, the ACP registry schema, offline contracts and
+[the published sessionpipe program](#the-published-sessionpipe-in-the-nightly-canary). Run
 `python3 -B -m unittest scripts/upstream-canary-test.py` to exercise the
 [offline fixtures](../scripts/upstream-canary-test.py).
 
@@ -812,6 +814,50 @@ modules inside the limit. With the same old cache, a [manual run](https://github
 took 125.7 seconds to build the login tests and 0.3 seconds to run them. The report
 gives the build and run time of each contract.
 
+<a id="the-published-sessionpipe-in-the-nightly-canary"></a>
+
+**The published sessionpipe.** Each night the canary installs `sessionpipe@latest`
+from npm into a scratch folder, with install scripts off, and runs the
+`TestRealProgram` tests of the [real-program check](#sessionpipe-the-real-program-in-a-scratch-home)
+against it: the tier-0 file of a fictional session of each of ten harnesses,
+and how sessionpipe answers a wake. A release is therefore checked the morning
+after it is published, where the pull request workflow only checks the pinned
+version. The tests get the program's path and must not skip; they get no
+GitHub token. No real agent is run, and any wake goes only to a stand-in
+program the test makes. The run sets `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE`,
+so a test that needs sessionpipe's control service may start it in its scratch
+home.
+
+| Finding | Summary | Issue |
+| --- | --- | --- |
+| The published version is on record as inspected and the tests pass | `ok` | Not opened, not held open |
+| It is newer than every inspected version and the tests pass | `newer`: "the real-program tests passed against it; the record is unchanged" | Not opened, not held open |
+| The tests fail, do not build or match no test, on any version | `drift`, naming the version and the failed tests | Opened or held open |
+| It is older than the newest inspected version and not on record, or the record names no inspected version | `drift` | Opened or held open |
+| npm could not be read, the program could not be installed or run, the tests ran out of time, or they ran on another version than the published one | `unavailable` | Left as it is, until it happens twice in a row |
+
+A failure goes only to the canary's one existing issue, the way every other
+check's does: no second issue, no other label, no message to anyone. A passing
+newer version changes nothing in the repository. The tested-versions record,
+the pin and what `adapter check --json` shows move only in a pull request,
+after [the steps to move to a newer sessionpipe](#sessionpipe-the-real-program-in-a-scratch-home).
+Doctor is not part of the nightly run, since its test requires the pinned
+version.
+
+On 2026-12-30 two manual runs showed both outcomes, with sessionpipe 0.22.1
+published and on record. Neither ran from `main`, so neither could write to the
+issue, and none was opened or changed.
+
+| Run | Commit | `sessionpipe_program` | Overall |
+| --- | --- | --- | --- |
+| [Passing](https://github.com/looptender/looptender/actions/runs/52667047746) | `dfe7d1ed1`, the change | `ok`: installed 0.22.1, tests passed in 13.0 s | `ok` |
+| [Control](https://github.com/looptender/looptender/actions/runs/52667093477) | `2a0ded164`, the change with the reader ignoring `turn.ended`, on a branch since deleted | `drift`: "the real-program tests failed against sessionpipe 0.22.1 (exit 1): TestRealProgramReadsEachHarnessItsFixturesCover, TestRealProgramTierZeroFileReadsAsEachState" | `drift` |
+
+The job itself succeeded both times: the canary reports drift in its summary
+and its issue and does not fail the run. A scheduled run, a version newer than
+the record, and the issue write for a Sessionpipe failure have not been seen on
+GitHub; the last two are covered by the canary's unit tests only.
+
 **Manual runs.** A manual run writes to the issue only from `main` and only with
 `sync_issue` ticked. On any other branch it never does, and it cannot cancel a run
 on `main`.
@@ -860,6 +906,8 @@ Reproduce before changing anything: repeat the one test with `-count`, then add 
 `TestDemoRunPlaysLimitWaitWakeAndRecovery` (`cmd/looptender`, not on Windows) builds the command and the scenario stand-in and runs [`examples/demo-run/demo.sh play`](demo-run.md) as a person would, with real time and a 10 second check interval, so it takes about a minute; `go test -short` skips it. It asserts from `status --json` and `timeline --json` only: the usage limit and its reset time while the loop waits, a check that read `rate_limit` with HTTP status 429 from the stand-in's result and sent nothing, no send before the reset, a re-prompt at the first check after it, a second supervisor start in between, a check that found the network down and sent nothing, and a wake after it. It also checks that the one loop registry written is inside the rehearsal's own folder and that `remove` deletes the folder. `TestDemoRunTouchesOnlyAFolderItCreated` shows that every command refuses a folder the rehearsal did not create and changes nothing in it.
 
 A check saves what it saw in steps: the usage limit first, then `state.json`, then its line in the journal that `timeline` reads. `play` therefore waits until the check that saw the limit is in the journal before it reads `status` or kills the supervisor. Waiting for the limit in `status` alone let it catch a check halfway, with the limit shown beside the previous check's result.
+
+`demo.sh` also turns [load admission](operations.md#load-admission) off in the rehearsal's own home folder. With the default, a computer at 2 or more per core defers the re-prompt after the reset, so the first check after it does nothing and the test fails on a busy machine. The test checks in the supervisor's log that no check could defer for load, so it fails without the setting on an idle machine too.
 
 For this the stand-in (`internal/scenario/standin`) gained two things, both off unless their file is in its world folder: `limit.resets`, a time in Unix seconds, makes a headless turn in `limit` mode print Claude Code's rejected limit event with that reset before its 429 result, and answer normally once the time has passed (`limit.lasts`, a duration such as `30s`, sets that time at the first limited answer, so a slow check does not use up the wait); `tasks.txt` makes each normal turn record the next line as a finished step in `done.txt`.
 
@@ -1691,8 +1739,15 @@ The weights of 2026-12-30 for the command and scenario tests and the packages co
 - PRs that change `tools/coordinator-workflow/`, `tools/continuation-handoff/` or `tools/cortex-feedback-workflow/` (other than Markdown alone) also run `BB plugin typecheck`, because that job runs those tests. Changes to the skill scripts they import, under `integrations/bb-plugin-keepgoing/`, already select it.
 - Panel-UI-only PRs (`cmd/looptender/dockui/`) run `BB plugin typecheck` and `TestDock|TestPanel` under `-race` on Ubuntu. If one changes `index.html`, `dock.js` or `routes-help.html`, which only the Windows program contains, `Windows access diagnostics (storage and controls)` runs too. That job vets the Windows build with those files in it and runs the `TestDockPRDelivery` tests. It also serves `index.html`, `dock.css` and `dock.js` from the Windows program, and fails if one is empty or if any page file refers to another site. It does not run the page's script; Ubuntu does. The other three Windows jobs stay skipped, and changes to `dock.css` or `expired.js` alone select none.
 - macOS-menu-only PRs (`integrations/macos/`) run `Other checks` on Ubuntu and `macos-26` (with cached `integrations/macos/.build`).
+- Any other draft PR gets a [light run](#draft-light-runs).
 - Ready PRs skip `Other checks (macos-26)` when only portable shared Go packages changed, skip Swift build/test when `integrations/macos/` and menu contracts did not change, skip `Windows` when only Darwin/Unix/Linux-only Go files changed, and skip redundant `ready_for_review` re-runs when the same SHA already passed on Ubuntu and requires no macOS job.
 - `merge_group`, non-duplicate pushes to `main`, manual full runs, and any error or file-list truncation run everything (`full` Ubuntu race + `ci-macos-race.py` + `smoke` + cached Swift + all four Windows jobs + `BB plugin typecheck`). The required `Build and test (ubuntu-24.04)` and `Build and test (macos-15)` gate jobs continue to wait on every job in `checks.yml`. When GitHub has no macOS runner they also wait for the later tries described below.
+
+<a id="draft-light-runs"></a>**Light runs on drafts.** The organisation can run 20 jobs at once, and drafts took about a third of the runner time on 2026-12-30. So a draft whose changes would need more than the documentation-, plugin-, panel- or macOS-menu-only sets above gets a light run: `Other checks (ubuntu-24.04)`, the rollback check and, where the files need it, `BB plugin typecheck`. The Go race partitions, the four Windows jobs and the macOS race suite do not run. If macOS menu files changed, `Other checks (macos-26)` still runs for the menu. The race partitions are the only jobs that run the whole Go suite, so **a green light run does not mean the Go tests passed**: run the tests for your change locally, and expect race and Windows failures only once the pull request is marked ready. Marking it ready starts the full run on the same commit.
+
+To tell a light run from a full one, read the names of its gates. A light run reports `Draft light run - Build and test (ubuntu-24.04)` and `Draft light run - Build and test (macos-15)`, and the summary of `Plan the run` begins with `LIGHT RUN`. It never reports `Build and test (ubuntu-24.04)` or `Build and test (macos-15)`, the names branch protection requires, so on a head whose only run was light GitHub treats the required checks as missing. Anything that decides whether a pull request may be queued must look for the two exact required names, not for a green run or for a name that contains them. A plan that cannot tell whether the pull request is a draft, or which files it changes, runs everything under the ordinary names.
+
+A light run also never counts as the earlier pass that lets a `ready_for_review` run be skipped: `scripts/ci-plan.py` reads that run's jobs and wants both exact gate names. That skip does not happen at present in any case, because the plan looks the run up by the pull request's merge commit while GitHub lists runs by the head commit.
 
 **The push after a merge.** The merge queue has already checked the commit that lands, so the push to `main` does no work when `scripts/ci-plan.py` finds a `merge_group` run of `checks.yml` on exactly that commit that passed. It reads that run's jobs, not its conclusion, because a queue run whose first macOS try got no runner ends as `failure` with both gates green. In the 30 merges to 2026-12-23 this happened 8 times, and each push started the whole run again. A run counts only if both `Build and test` gates are listed once and succeeded, and the gate's own rule (`verdict` in `scripts/ci-gate.py`), applied again to the listed jobs, accepts them with nothing planned away. A failure, a job stopped at its time limit, a macOS job cancelled after it had steps, three tries without a runner, a skipped job, a missing gate, another commit, event or workflow, and an answer that cannot be read all run everything. `scripts/ci-plan-test.py` checks this against job lists recorded from six queue runs (`scripts/testdata/ci-merge-queue-runs.json`). The push run saves no artifact that a release or another workflow reads: release builds start from a tag and build their own files.
 
@@ -1878,7 +1933,17 @@ The [saved interaction hold](antigravity.md#saved-interaction-hold) has runner, 
 
 `go test ./internal/adapter/runner -run TestGenericACPRunnerStop` covers stopping an ACP turn. A stand-in that answers `session/cancel` receives exactly one, for the turn's session, and exits by itself before the two-second drain ends. One that ignores the cancel, and one that answers it with a permission request, are ended with the process group about two seconds after the stop, record no permission hold and do not outlive the stop; `Stop` itself returns within a second. A stop before the prompt is sent sends no `session/cancel` and ends the turn at once. Fictional messages only.
 
+`go test ./internal/adapter/runner -run 'TestACPGate(Answers|StillFailsOther|BoundsCustom|IgnoresACustom|StillHolds)|TestGenericACPRunner(SurvivesACustom|FailsOnOtherUnknown|StillFailsOnUnsafeTraffic)'` covers a custom ACP request the gate does not know, on the Antigravity and generic profiles: a `_`-prefixed request is answered with `-32601` carrying nothing from its parameters and the turn returns; a request without the underscore, an `fs/` or `terminal/` request, and a custom request with an unusable `id` still fail the turn; the seventeenth custom request fails it; a custom notification is answered with nothing; and a permission request after a custom request is still cancelled and held. A stand-in agent records the answer it received. Fictional data only.
+
+One [check against a real ACP program](configuration.md#generic-acp-real-programs) was run by hand on 2026-12-30 and is not part of the suite: Gemini CLI 0.70.0 (`gemini --acp`) under `env -i` with an empty scratch `HOME`, a scratch working directory and `sandbox-exec` denying all network access, driven by the generic ACP runner and the `acp` probe through a wrapper that recorded both directions. The runner sent `initialize` and `session/new` and nothing else. No test in the repository starts a real agent: a turn against a signed-in agent would send a prompt.
+
+`go test ./internal/adapter/runner -run 'TestGenericACPRunner(Sets|SendsNoPrompt|FailsATurnWhose|LeavesOptions)|TestGenericACPGateRefusesInvalid|TestACPOptionValueRule'` covers [model and effort for a generic ACP route](configuration.md#generic-acp-model-and-effort) against a stand-in agent that offers config options: the option found by category, by id when no category is given, and among grouped values; the value set again after `session/resume` and `session/load`; nothing sent when it is already set; and no `mode` or boolean option ever set. It proves no prompt is sent when the option or the value is not offered, the options are malformed, the agent refuses or ignores the change, or setting effort moves the model, and that a model change during the turn fails it. With neither key no option is read or set. `go test ./internal/config -run ACP` covers the two keys and the refusal of `mode` and free-form options. `go test ./internal/config -run TestModelPolicyReadsAnACPRoutesModelAndEffort` and `go test ./cmd/looptender -run TestInitACP` cover an ACP route stating its model and effort to `model_policy`, and `init --agent acp --model` writing `acp.model` and nothing when the flag is absent. Which categories and ids released ACP agents use is not verified; no agent was run.
+
 `go test ./internal/adapter/runner -run 'TestACPGate(Drops|Bounds|StillFails|Counts)|TestGenericACPRunner(Survives|FailsOnAFlood)'` covers `session/update` kinds the gate does not know, on the Antigravity and generic gates. An unknown kind is dropped and the turn still returns, even when its content is shaped like a permission request; 16,384 are accepted and the next one fails the turn; during setup they count toward the 256-message limit. A missing, non-text, blank, over-long or control-character kind, another session's update, an update sent as a request and a permission request without an `id` or for another session still fail. Through the detached runner a stand-in's unknown kind leaves a healthy idle turn with nothing of the update on disk, and a flood fails the turn as `unknown`. Fictional messages only.
+
+`go test ./internal/adapter/runner -run 'TestACPGateNames|TestACPGateBoundsNamed|TestGenericACPRunnerReportsUnknown|TestACPUnknownKindsRecord'` covers naming those kinds. The gate keeps each distinct name once, at most 16, and marks a name it cannot keep (a space, non-ASCII text, more than 32 characters, a `/`) or a seventeenth as unnamed. Through the detached runner the adapter then reports one `acp` / `enum_value` / `session_update:<kind>` shape that the unrecognized-shapes record accepts unchanged, `session_update_unnamed` for a name it cannot keep, and nothing after a turn with no unknown kind. The per-turn record is ignored when it names another turn, repeats a kind, has too many, has an extra field or holds text that is not a kind name. Fictional messages only.
+
+`go test ./internal/probe -run TestReadACPCapabilities` and `go test ./cmd/looptender -run TestDoctorACP` cover doctor's [ACP capability check](diagnostics.md#acp-capability-check). The first runs a stand-in ACP agent and proves the agent receives `initialize` and nothing else for each advertised combination, that text or `false` in place of a capability is not counted, that unprintable or over-long agent names are dropped, and that sign-in required, non-JSON output, an oversized frame, a malformed answer and no answer each fail closed. The second stubs that read and checks the findings doctor prints, that a failed handshake reports neither of the other two checks, that an environment value never appears, and that the agent is not started with `--offline`, with a BB thread or supervisor marker, or when the executable is missing. Fictional data only.
 
 ## Panel build replacement security review (phase 2a)
 
@@ -2124,7 +2189,7 @@ Capability/documentation review covers README, configuration, adapter reference,
 
 ## Sessionpipe: the real program in a scratch home
 
-Six tests run the observed path against a real sessionpipe program instead of
+Ten tests run the observed path against a real sessionpipe program instead of
 fixture files and a stand-in command. They are skipped unless
 `LOOPTENDER_SESSIONPIPE_PROGRAM` names a sessionpipe program:
 
@@ -2142,7 +2207,7 @@ Node and the system folders, so it finds no agent program. It runs
 there, then pipes fictional Claude Code hook payloads to the program's own hook
 for one fictional session, and in one test for a second one whose hooks run
 with `SESSIONPIPE_ASKED_BY` naming the first. It installs no service, pairs nothing, has no
-receiver, and starts no agent. Only where
+receiver, and starts no agent; one test gives it a [stand-in agent program](#a-wake-delivered-to-a-stand-in-agent) of the repository's own. Only where
 `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` is also set does it run sessionpipe's
 control service, as a child process of the test (`control run`) in that
 scratch home, stopped by its process when the test ends ([below](#doctor-against-each-state-the-real-program-can-be-put-in)). The person's own sessionpipe configuration is
@@ -2153,11 +2218,15 @@ never read or written. Node must be on `PATH`.
 | [`TestRealProgramTierZeroFileReadsAsEachState`](../internal/adapter/sessionpipe/real_program_test.go) | Writes the tier-0 file for a start, a prompt, a permission notification, a stop, a second prompt, a failed stop and a session end | The reader reports idle, working, waiting on a person, idle, working, error of class unknown, then gone; its record keeps no folder, model, machine or prompt word |
 | [`TestRealProgramReadsEachHarnessItsFixturesCover`](../internal/adapter/sessionpipe/real_program_harness_test.go) | Writes the tier-0 file for one fictional session of each of nine more harnesses, from hook payloads in each harness's own shape | The reader reports each state in turn, per harness ([table below](#harness-payloads-and-where-their-shapes-come-from)); its record keeps no folder, model, machine or prompt word |
 | [`TestRealProgramRefusesAWakeWithNoService`](../internal/adapter/sessionpipe/real_program_test.go) | Answers `ask <harness>:<id> --quiet --text -` with no background service | The wake is recorded as refused with code `no_daemon`, and the next wake is held |
+| [`TestRealProgramDeliversAWakeToAStandInAgent`](../internal/adapter/sessionpipe/real_program_test.go) | Answers the same command with its control service running, for a session of a [stand-in agent program](#a-wake-delivered-to-a-stand-in-agent) | A session written to a moment ago: refused with code `harness`, no turn started, the next wake held. The same session once idle: the stand-in runs one turn that starts with the wake text, the wake is recorded as answered, and the next wake is not held |
+| [`TestRealProgramHoldsASecondWakeWhileTheFirstIsAnswered`](../internal/adapter/sessionpipe/real_program_test.go) | Delivers a wake to the stand-in agent, which is kept answering | While the first wake is answered its record says delivering and a second wake is not started, so the stand-in gets one turn; once it answers, the record says answered and nothing is pending ([below](#a-second-wake-while-the-first-is-answered)) |
+| [`TestACheckWakesAnIdleSessionThroughTheRealSessionpipeProgram`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers the wake one `tick` of a waking loop sends, to the stand-in agent | The whole path from a check to the agent ([below](#a-check-that-wakes-a-session-end-to-end)) |
+| [`TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded`](../cmd/looptender/sessionpipe_wake_program_test.go) | Delivers that wake to a stand-in agent that fires the session's own hooks, and writes their events | Working during the turn, then gone and held ([below](#a-woken-turn-that-fires-the-sessions-own-hooks)) |
 | [`TestRealProgramAskedSessionCountsAsChildWork`](../internal/adapter/sessionpipe/real_program_test.go) | Writes `delegated_by` on every tier-0 event of a second session whose hooks run with `SESSIONPIPE_ASKED_BY` naming the observed one: a start, a prompt, a permission notification, a stop, a second prompt and a session end | With [`children: observed`](sessionpipe.md#observed-children) the reader counts 0, 1, 1, 0, 1, then 0 working children while the observed session stays idle; a reader without the key counts none from the same file; the record keeps neither session id as written |
 | [`TestDoctorReadsTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `--version`, `status --json`, `ask status` and `pool --json` | Doctor's version, hooks, sink, pool and send steps read them; the events file step changes once the first event is written; the program's version is the newest one the [tested-versions record](../internal/adapter/capability/tested_versions.go) names |
 | [`TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `ask status` and `pool --json` in each state it can be put in without an account | Doctor's send and pool steps name each state ([table below](#doctor-against-each-state-the-real-program-can-be-put-in)) |
 
-A seventh test needs no program:
+An eleventh test needs no program:
 [`TestSessionpipeProgramPinIsTheNewestInspectedVersion`](../internal/adapter/capability/tested_versions_test.go)
 requires the [lockfile](../internal/testsessionpipe/program/package-lock.json)
 to pin exactly the newest inspected version on record, with an integrity hash
@@ -2165,16 +2234,16 @@ and no other package.
 
 The [Sessionpipe program workflow](../.github/workflows/sessionpipe-program.yml)
 installs that pinned version from the lockfile with `npm ci --ignore-scripts`
-and runs the seven tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
+and runs the eleven tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
 request or a push to `main` that changes the adapter, doctor's Sessionpipe
 checks, the tested-versions record, the helper or the workflow, and by hand. It
-is not a required check. A job fails unless all seven tests pass by name, so a
+is not a required check. A job fails unless all eleven tests pass by name, so a
 skipped test cannot pass it. Each run also carries three controls that must fail:
 
 | Control | Why it must fail |
 | --- | --- |
 | No program named, with `LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED` set | A run that lost its program would otherwise skip every test |
-| A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service |
+| A program named and required, without `LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE` | The doctor state test would otherwise stop after the two states that need no service, and the three delivered-wake tests would be skipped |
 | The real program's sink added at tier 1 (`LOOPTENDER_SESSIONPIPE_PROGRAM_SINK_TIER=1`, a switch only the helper reads) | The reader must refuse a file above tier 0 from the real program, and doctor must report the sink's tier |
 
 **To move to a newer sessionpipe:** change the version in
@@ -2230,6 +2299,121 @@ What the run showed about the harnesses:
 - **Autopilot's session id is renamed.** Sessionpipe writes the `_` in
   Autopilot's own session id as `.`. `sessionpipe.session` takes the id as
   sessionpipe writes it, which is what `sessionpipe tail --tier 0 --json` shows.
+
+<a id="a-wake-delivered-to-a-stand-in-agent"></a>
+
+### A wake delivered to a stand-in agent
+
+`TestRealProgramDeliversAWakeToAStandInAgent` sends a wake the way a check
+does (`sessionpipe ask codex:<id> --quiet --text -`, through the adapter's own
+send) and has the real control service deliver it. No provider program runs
+and nothing leaves the computer:
+
+- **The agent is a stand-in.** The test builds
+  [`internal/testsessionpipe/standin`](../internal/testsessionpipe/standin/main.go),
+  a Go program that answers the three command lines sessionpipe 0.22.1 runs
+  for a Codex session: `--version`, `login status` and
+  `exec resume --json … -- <id> <prompt>`. For a turn it records the id and
+  the prompt in a file beside itself and prints three fictional result lines.
+  It opens no connection and reads no login.
+- **Sessionpipe is pointed at it** with its own `SESSIONPIPE_CODEX` setting,
+  in the environment of the control process the test starts.
+- **The session is a file.** A fictional rollout file in the scratch home's
+  `.codex/sessions` names the session's id and its folder, which
+  `ask on --no-service` allowed. That is how sessionpipe finds a Codex
+  session it did not start.
+
+| Case | How the test sets it up | What sessionpipe 0.22.1 does | What is checked |
+| --- | --- | --- | --- |
+| In use | The rollout file was written a moment ago | Refuses with code `harness` ("written to in the last 90 seconds"), and runs nothing | The send is not started, the record is refused with `harness`, the stand-in ran no turn, the next wake is held |
+| Idle | The rollout file was last written an hour ago | Runs the stand-in's `exec resume` with the wake text and returns its reply | The stand-in ran one turn for that id whose prompt starts with the wake text, the record is answered, the next wake is not held |
+
+**No `busy` code.** Sessionpipe 0.22.1 answers a wake to a session in use with
+`harness`, as above; its `ask` has no refusal named `busy`. Looptender keeps
+`busy` in its list of known codes, where it matches nothing in this version.
+The in-use case runs first: once sessionpipe has run a session's turn itself,
+it takes a recent write to that session's file as its own and delivers.
+
+Mutations that fail it: the wake text not passed to the command (the stand-in's
+prompt does not start with it), `harness` taken out of the known codes (the
+refusal is recorded as `other`), and the service variable missing where the
+program is required.
+
+Not covered: a Claude Code session or any harness but Codex as the stand-in,
+a session open in a window (sessionpipe's waiter, Stop and inbox deliveries),
+and anything a real agent does with the text.
+
+<a id="a-second-wake-while-the-first-is-answered"></a>
+
+### A second wake while the first is answered
+
+`TestRealProgramHoldsASecondWakeWhileTheFirstIsAnswered` keeps the stand-in
+agent answering (a file beside it holds its turn open) and sends a second wake
+through the adapter. Looptender does not run sessionpipe for it: the first
+wake's command is still running, so the send ends as not started ("the
+previous wake is still being delivered or answered"). The stand-in received
+one turn. When the hold is released, the first wake's record turns to
+answered and nothing is pending.
+
+**Why the guard is Looptender's.** Sessionpipe 0.22.1 does not refuse a second
+`ask` for a session whose turn it is running: it waits and runs the second
+after the first. Seen by hand against the same setup, with the second `ask`
+run directly: it printed nothing for six seconds, was ended, and the stand-in
+still got a second turn once the first was released. Without Looptender's
+guard, a check during a long answer would queue another wake behind it.
+
+Mutation that fails it: the pending check taken out of the adapter's send (the
+second wake reaches sessionpipe and the stand-in runs two turns).
+
+<a id="a-check-that-wakes-a-session-end-to-end"></a>
+
+### A check that wakes a session, end to end
+
+`TestACheckWakesAnIdleSessionThroughTheRealSessionpipeProgram` runs the command itself, not
+the adapter alone: a loop configured with `adapter: sessionpipe`,
+`send: wake_only`, a `prompt` and `max_sends`, enabled, then `tick`. The real
+program wrote the session's tier-0 file from a fictional Codex hook payload,
+and its control service delivers to the stand-in agent.
+
+| Step | What is checked |
+| --- | --- |
+| One `tick`, the session idle | The stand-in runs one turn for the session, and its prompt carries the loop's task |
+| `status` while the stand-in still answers | A `wake:` line that says since when |
+| A second `tick` meanwhile | Nothing more reaches the stand-in |
+| The stand-in answers | The `wake:` line goes, and `last send attempt:` names a time |
+
+Mutations that fail it: `status` printing no `wake:` line, and the service
+variable missing where the program is required.
+
+Not covered: a daemon instead of `tick`, and idle spacing between wakes. In
+this test the stand-in fires no hooks, so the tier-0 file still reads idle;
+the [next test](#a-woken-turn-that-fires-the-sessions-own-hooks) covers the
+session's own events during the woken turn.
+
+<a id="a-woken-turn-that-fires-the-sessions-own-hooks"></a>
+
+### A woken turn that fires the session's own hooks
+
+`TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded` is the same loop, with
+the stand-in agent told to run sessionpipe's own hook program during its turn,
+in the order sessionpipe's recorded `codex exec` payloads have: `SessionStart`
+with source `resume`, `UserPromptSubmit`, then, once it answers, `Stop` and
+`SessionEnd`. The real program writes each to the tier-0 file.
+
+| Step | What is checked |
+| --- | --- |
+| One `tick`, the session idle | The check wakes it; the stand-in runs one turn |
+| A `tick` while the stand-in answers | The check reads working and sends nothing |
+| The stand-in answers and its session ends | The next `tick` holds the loop for a person, "target gone", and sends nothing |
+| A person's `resume`, the session not started again | The next `tick` holds the loop again; the stand-in has still run one turn |
+
+So a session whose woken turn ends the session takes one wake. The hook
+payloads are fictional and the order is taken from recordings of `codex exec`,
+not of `codex exec resume`; one real Codex turn woken through sessionpipe
+would confirm it, and none was run.
+
+Mutation that fails it: the stand-in told to fire no hooks (no second
+`session.started` is written).
 
 <a id="doctor-against-each-state-the-real-program-can-be-put-in"></a>
 

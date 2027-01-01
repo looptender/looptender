@@ -39,18 +39,23 @@ func (t *tick) onlyRetryQueued(a adapter.Adapter, in decide.Input) bool {
 	return true
 }
 
-func (t *tick) undeliveredQueued(a adapter.Adapter) (undelivered, unread bool) {
+func (t *tick) undeliveredQueued(a adapter.Adapter) (undelivered, unidentified, later, unread bool) {
 	r, ok := a.(adapter.ProviderRetryCanceller)
 	if !ok {
-		return false, false
+		return false, false, false, false
 	}
 	ctx, cancel := context.WithTimeout(t.ctx, min(turnRetryTimeout, t.left()))
 	defer cancel()
 	own, err := r.OwnRetry(ctx)
 	if errors.As(err, new(adapter.ErrUnsupported)) {
-		return false, false
+		return false, false, false, false
 	}
-	return err == nil && own.Owner.NeverDelivered(), err != nil
+	if err != nil {
+		return false, false, false, true
+	}
+	unidentified = own.Owner == decide.RetryUnproven
+	later = unidentified && own.SendAt.After(t.now)
+	return own.Owner.NeverDelivered(), unidentified && !later, later, false
 }
 
 func (t *tick) releaseAttempts(id string) decide.BriefAttempts {

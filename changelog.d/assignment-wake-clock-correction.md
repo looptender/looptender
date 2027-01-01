@@ -1,0 +1,1 @@
+- A check no longer fails, without sending, when the computer corrects its clock while an assignment wake is being recorded. The attempt could look a few milliseconds later than its own record and was refused; up to 2 seconds of that are now taken as a clock correction.

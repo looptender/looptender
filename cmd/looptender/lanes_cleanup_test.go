@@ -199,6 +199,34 @@ func TestRunLaneCleanupChecksEachItemAgain(t *testing.T) {
 	}
 }
 
+func TestRunLaneCleanupKeepsAWorktreeWhoseLanesChanged(t *testing.T) {
+	head := strings.Repeat("a", 40)
+	for _, tc := range []struct {
+		name            string
+		requested, read []string
+		removed         bool
+	}{
+		{"the same lane", []string{"thr_a"}, []string{"thr_a"}, true},
+		{"the same lanes in another order", []string{"thr_a", "thr_b"}, []string{"thr_b", "thr_a"}, true},
+		{"a lane joined", []string{"thr_a"}, []string{"thr_a", "thr_b"}, false},
+		{"a lane left", []string{"thr_a", "thr_b"}, []string{"thr_a"}, false},
+		{"another lane", []string{"thr_a"}, []string{"thr_b"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := laneCleanupSpec{Worktrees: []laneCleanupWorktree{{Repository: "/example/repo", Path: "/example/tree", Branch: "b", Head: head, Threads: tc.requested}}}
+			fresh := laneDiskInventory{Complete: true, Worktrees: []laneDiskWorktree{{Repository: 1, Path: "/example/tree", Branch: "b", Head: head, Threads: tc.read, Reclaimable: true}}}
+			calls := 0
+			o := runLaneCleanup(context.Background(), spec, fresh, map[int]string{1: "/example/repo"}, func(context.Context, string, string) error {
+				calls++
+				return nil
+			})
+			if (calls == 1) != tc.removed || (o.Worktrees == 1) != tc.removed || !tc.removed && (len(o.Kept) != 1 || !strings.Contains(o.Kept[0], "the lanes working in it changed")) {
+				t.Fatalf("%d calls, %+v", calls, o)
+			}
+		})
+	}
+}
+
 func TestLaneCleanupSpecRefusesPathsOutsideItsBounds(t *testing.T) {
 	head := strings.Repeat("a", 40)
 	good := laneCleanupSpec{ReadAt: time.Now(), ThreadStorage: testpath.Abs("/example/storage"), UsedBytes: 100, ReclaimableBytes: 30, Worktrees: []laneCleanupWorktree{{Repository: testpath.Abs("/example/repo"), Path: testpath.Abs("/example/tree"), Branch: "b", Head: head, Bytes: 20}}, Caches: []laneCleanupCache{{Thread: "thr_lane", Path: testpath.Abs("/example/storage/thr_lane/gocache"), Bytes: 10}}}

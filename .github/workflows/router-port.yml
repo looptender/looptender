@@ -1,0 +1,59 @@
+name: Router port held by the service manager
+on:
+  pull_request:
+    paths:
+      - 'cmd/looptender/router_service*.go'
+      - 'cmd/looptender/router_processes_unix.go'
+      - 'cmd/looptender/router_front_identity_unix.go'
+      - 'cmd/looptender/router_pointer_check_unix.go'
+      - 'internal/router/heldport/**'
+      - '.github/workflows/router-port.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'cmd/looptender/router_service*.go'
+      - 'cmd/looptender/router_processes_unix.go'
+      - 'cmd/looptender/router_front_identity_unix.go'
+      - 'cmd/looptender/router_pointer_check_unix.go'
+      - 'internal/router/heldport/**'
+      - '.github/workflows/router-port.yml'
+permissions:
+  contents: read
+concurrency:
+  group: router-port-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  held-port:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - name: Build this version and the earlier release without cgo
+        run: |
+          mkdir -p "$HOME/live-bin/now" "$HOME/live-bin/earlier"
+          CGO_ENABLED=0 go build -o "$HOME/live-bin/now/looptender" ./cmd/looptender
+          git worktree add --detach "$RUNNER_TEMP/earlier" v0.6.0
+          cd "$RUNNER_TEMP/earlier"
+          CGO_ENABLED=0 go build -o "$HOME/live-bin/earlier/looptender" ./cmd/looptender
+      - name: Start a systemd user session
+        if: runner.os == 'Linux'
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+      - name: Kill, fail, move and remove a real front service
+        run: |
+          LIVE_ROUTER_BINARY="$HOME/live-bin/now/looptender" LIVE_ROUTER_EARLIER_BINARY="$HOME/live-bin/earlier/looptender" \
+            go test -count=1 -v -timeout 12m -run '^TestLiveServiceManagerHoldsThePort$' ./cmd/looptender | tee live.txt
+          grep -q '^--- PASS: TestLiveServiceManagerHoldsThePort' live.txt

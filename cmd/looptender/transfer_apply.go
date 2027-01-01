@@ -135,6 +135,9 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 		e.errf("transfer: configuration unavailable; inspect it privately")
 		return exitUsage
 	}
+	if refuseChangedConfig(e, cfg, "transfer "+cmd) {
+		return exitFailed
+	}
 	if cfg.Loop.Adapter != "bb" || cfg.Loop.BB == nil || cfg.Loop.HasRouteList() {
 		return fail(errors.New("apply/recover support only a single BB primary without fallbacks"))
 	}
@@ -304,6 +307,9 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 		return pendingFail(err)
 	}
 	if edit != nil {
+		if planRecordedConfigEdit(cfg, p.After) != nil {
+			return pendingFail(errors.New("the replacement could not be recorded, so the configuration was not changed"))
+		}
 		if err := edit.Commit(); err != nil {
 			return pendingFail(err)
 		}
@@ -314,6 +320,9 @@ func transferApply(e env, args []string, run doctorRun, afterStep func(string) e
 	fresh, err := config.Load(*path)
 	if err != nil || fresh.Loop.StateDir != cfg.Loop.StateDir || fresh.SourceDigest() != p.After {
 		return pendingFail(errors.New("replacement configuration could not be verified"))
+	}
+	if settleRecordedConfigEdit(fresh) != nil {
+		return pendingFail(errors.New("the replacement could not be recorded"))
 	}
 	f, err := updateControlFrom(cfg.Loop.StateDir, "transfer_finish", origin, func(f *control.File) error {
 		if f.PendingTransfer == nil || *f.PendingTransfer != p || !f.AwaitingUser {

@@ -68,6 +68,25 @@ func TestAssignmentWakeDurableAttemptAndReconciliation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+func TestAssignmentWakeAttemptSurvivesASlowedClock(t *testing.T) {
+	for ahead, kept := range map[time.Duration]bool{500 * time.Millisecond: true, time.Minute: false} {
+		dir, b, r := assignmentWakeFixture(t)
+		revision, wake := uint64(len(r.Revisions)), r.Revisions[len(r.Revisions)-1].Wake
+		err := ConsumeAssignmentWake(dir, b.Owner, b, r.ID, revision, wake.ID, "assignment_notice_attempt", time.Now().UTC().Add(ahead), time.Hour)
+		saved, loadErr := LoadAssignments(dir)
+		if loadErr != nil {
+			t.Fatal(loadErr)
+		}
+		last := saved.Revisions[len(saved.Revisions)-1]
+		if (err == nil) != kept || (last.Wake.AttemptedAt != nil) != kept {
+			t.Fatalf("%v ahead: %v %+v", ahead, err, last.Wake)
+		}
+		if kept && last.Wake.AttemptedAt.After(last.RecordedAt) {
+			t.Fatalf("attempted after it was recorded: %v %v", last.Wake.AttemptedAt, last.RecordedAt)
+		}
+	}
+}
+
 func TestAssignmentWakeMalformedHistoryRetainsBytes(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

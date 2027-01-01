@@ -62,13 +62,19 @@ func (a *Adapter) ownRetry(ctx context.Context, id string) (decide.RetryOwner, d
 	}
 	var e decide.RetryEvidence
 	retry := false
+	var latest time.Time
+	unknown := false
 	for _, r := range rows {
-		if r.Payload == nil {
-			return decide.RetryUnproven, decide.QueuedRow{}, len(rows), nil
-		}
 		row := r.read()
+		if row.SendAt.After(latest) {
+			latest = row.SendAt
+		}
+		unknown = unknown || r.Payload == nil
 		retry = retry || row.Retry
 		e.Rows = append(e.Rows, row)
+	}
+	if unknown {
+		return decide.RetryUnproven, decide.QueuedRow{SendAt: latest}, len(rows), nil
 	}
 	if retry {
 		a.failedTurn(ctx, id, &e)

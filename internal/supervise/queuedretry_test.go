@@ -391,7 +391,8 @@ func TestAMessageNeverDeliveredEndsInAHoldWithoutAReset(t *testing.T) {
 		"never delivered, no fallback":  {decide.RetryUndelivered, 1, false, -1, patience},
 		"never delivered, and another":  {decide.RetryUndelivered, 2, true, -1, patience},
 		"one check could not read it":   {decide.RetryUndelivered, 1, true, 30 * time.Minute, patience + 10*time.Minute},
-		"a retry that cannot be proven": {decide.RetryUnproven, 1, true, -1, 0},
+		"a retry that cannot be proven": {decide.RetryUnproven, 1, true, -1, patience},
+		"cannot be proven, no fallback": {decide.RetryUnproven, 1, false, -1, patience},
 		"a person's message":            {decide.RetryAbsent, 1, true, -1, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -413,7 +414,11 @@ func TestAMessageNeverDeliveredEndsInAHoldWithoutAReset(t *testing.T) {
 				}
 				if res.Action == "await_user" {
 					held = d
-					if !strings.Contains(res.Reason, decide.UndeliveredHoldAdvice) {
+					advice := decide.UndeliveredHoldAdvice
+					if c.owner == decide.RetryUnproven {
+						advice = decide.UnidentifiedHoldAdvice
+					}
+					if !strings.Contains(res.Reason, advice) {
 						t.Fatal(res.Reason)
 					}
 				}

@@ -90,6 +90,8 @@ type dockReport struct {
 	accountCanReauth           map[string]bool
 	accountLogins              map[string]*accounts.LoginView
 	accountSignInChecks        map[string]*studioSignInCheck
+	accountHolds               []studioAccountHold
+	accountHoldsUnread         bool
 	accountUpdating            map[string]dockAccountUpdating
 	routerSwitching            *studioSwitching
 	telegramNotices            []panelNotice
@@ -173,6 +175,7 @@ type dockLoop struct {
 	NoProgress        *noProgressView        `json:"noProgress,omitempty"`
 	ModelStep         *modelStepView         `json:"-"`
 	FormatChanges     []state.FormatChange   `json:"-"`
+	QuietLoop         *quietLoopOut          `json:"-"`
 	ModelSwitch       *modelSwitchView       `json:"-"`
 	UsageBurn         *usageBurnView         `json:"usageBurn,omitempty"`
 	MigrationReview   dockMigrationReview    `json:"migrationReview"`
@@ -219,6 +222,8 @@ type dockLoop struct {
 	move              *studioLoopMove
 	repoSlug          string
 	contextLimit      *studioLoopLimit
+	heldProvider      string
+	heldAccount       string
 }
 
 type dockCortexView struct {
@@ -1297,6 +1302,9 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		if snap.Archived == nil {
 			l.Can = append(l.Can, "archive")
 		}
+		if slices.Contains(in.Client.Issues, "binding_unavailable") {
+			l.Can = slices.DeleteFunc(l.Can, func(a string) bool { return a != "pause" && a != "stop" })
+		}
 	}
 	if identifiers {
 		l.Identifiers = &dockIdentifiers{RegistrationID: in.Entry.ID}
@@ -1328,6 +1336,12 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			}
 		}
 		l.contextLimit = studioContextLimitOf(st)
+		if p := st.ProviderRestriction; p != nil && p.Active {
+			l.heldProvider = p.Provider
+		}
+		if h := st.AccountHold; h != nil && h.Active {
+			l.heldAccount = h.Account
+		}
 	}
 	if snap != nil && st == nil && len(l.Issues) < dockMaxIssues {
 		l.Issues = append(l.Issues, "Its full status could not be read; some details are unknown.")
@@ -1633,6 +1647,7 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		if st.AppFormat != nil {
 			l.FormatChanges = st.AppFormat.Changes
 		}
+		l.QuietLoop = st.QuietLoop
 		l.ModelSwitch = st.ModelSwitch
 		l.UsageBurn = st.UsageBurn
 		if r := st.Refusals; r.Total > 0 || r.Question != "" {
@@ -1701,6 +1716,9 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			l.State, l.Phrase, l.PickerState = "archived", "Archived", "Archived"
 			l.Detail = "Archived " + archiveSince(a) + ". It needs nobody and no daemon checks it; looptender unarchive lists it normally again and resumes nothing."
 			l.Can, l.AlsoWaiting, l.Waiting = []string{"unarchive"}, "", nil
+			if slices.Contains(in.Client.Issues, "binding_unavailable") {
+				l.Can = []string{}
+			}
 			need = nil
 		}
 	}
@@ -2260,6 +2278,9 @@ func dockFallbackReadiness(st *statusOut, chain *dockChainInput) dockFallbacks {
 }
 
 func dockWindowName(key string) string {
+	if name := accounts.ClaudeWindowModel(key); name != "" {
+		return name + " week"
+	}
 	switch key {
 	case "five_hour":
 		return "5-hour"

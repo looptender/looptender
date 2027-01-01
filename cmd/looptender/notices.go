@@ -101,6 +101,21 @@ func noticesOf(l dockLoop, needs bool, now time.Time) []panelNotice {
 	return out
 }
 
+func stepNoticeOnAnotherRoute(n panelNotice, s *state.ModelStep, name string) panelNotice {
+	n.Group += ".other_route"
+	switch {
+	case s.Failed:
+		n.Text = name + " could not step down a model at a usage limit and is on another route now."
+	case s.SetBack != nil:
+		n.Text = name + " is on another route. After a failed change of model its first conversation " + s.SetBack.LeftOn() + ". Looptender sets it back to " + state.ModelAt(s.SetBack.Model, s.SetBack.Effort) + " when the loop returns to it."
+		n.GroupText = "{n} loops are on another route, and their first conversation was left on another model."
+	default:
+		n.Text = name + " is on another route. Its first conversation was left on a weaker model and goes back to its stronger one when the loop has returned to it, after " + noticeTime(s.ResetsAt) + "."
+		n.GroupText = "{n} loops are on another route, and their first conversation was left on a weaker model."
+	}
+	return n
+}
+
 func noticesNaming(l dockLoop, name string, needs bool, now time.Time) []panelNotice {
 	var out []panelNotice
 	mid := noticeMid(name)
@@ -127,6 +142,14 @@ func noticesNaming(l dockLoop, name string, needs bool, now time.Time) []panelNo
 			n.GroupText = "{n} loops run on a weaker model after a usage limit that reported no reset."
 		}
 		switch {
+		case s.SetBack != nil:
+			n.Severity, n.Group, n.ID = sevNormal, noticeModelStep+".set_back_due", noticeID(noticeModelStep, l.Key, s.At, "set_back_due")
+			n.Text = name + ": a change of model at a usage limit failed; " + s.SetBack.RunsOn() + ". Looptender tries again to set it back to " + state.ModelAt(s.SetBack.Model, s.SetBack.Effort) + "."
+			n.GroupText = "{n} loops could not be set back after a failed change of model."
+		case s.SetBackError != "" && !s.StoodDown && !s.Failed:
+			n.Severity, n.Group, n.ID = sevNormal, noticeModelStep+".not_set_back", noticeID(noticeModelStep, l.Key, s.At, "not_set_back")
+			n.Text = name + " stays on a weaker model for now: a person stepped in while it was changed, and it could not be set back. It returns to its stronger model after " + noticeTime(s.ResetsAt) + "."
+			n.GroupText = "{n} loops stay on a weaker model that could not be set back."
 		case s.StoodDown:
 			n.Severity, n.Group, n.ID = sevNormal, noticeModelStep+".stayed", noticeID(noticeModelStep, l.Key, s.At, "stayed")
 			n.Text, n.GroupText = name+" stays on the model it is on: it was not moved back to its stronger model after the limit reset, because it was no longer on the weaker one or step-down is off.", "{n} loops were not moved back to their stronger model after a limit reset."
@@ -140,7 +163,15 @@ func noticesNaming(l dockLoop, name string, needs bool, now time.Time) []panelNo
 				n.Text = name + " could not step down a model at a usage limit that reported no reset; it is not tried again before " + noticeTime(s.ResetsAt) + "."
 			}
 		}
+		if v.OtherRoute && !s.StoodDown {
+			n = stepNoticeOnAnotherRoute(n, s, name)
+		}
 		add(n)
+	}
+	if q := l.QuietLoop; q != nil && !needs {
+		add(panelNotice{Kind: noticeNeedsYou, Severity: sevHigh, Since: q.Since, ID: noticeID(noticeNeedsYou, l.Key, q.Since, "quiet"),
+			Text: name + " has finished no turn since " + noticeTime(q.Since.In(now.Location())) + ": " + q.words + ". " + q.action, Group: noticeNeedsYou + ".quiet",
+			GroupText: "{n} loops have finished no turn for hours.", EndText: name + " is finishing turns again."})
 	}
 	if n, ok := modelSwitchNotice(l, name, now); ok {
 		add(n)

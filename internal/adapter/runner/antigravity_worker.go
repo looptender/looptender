@@ -277,7 +277,7 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 		grok, exErr = ExchangeGrokACP(context.Background(), fromAgent, writer, saved, cwd, string(prompt), GrokACPSettings{Model: spec.Model, Authenticate: spec.SignedIn && !d.GrokAuthLatched(), Latch: d.latchGrokAuth, Release: d.releaseGrokAuth}, checkpoint)
 		result = grok.AntigravityACPOutcome
 	case ACPProfileGeneric:
-		result, exErr = ExchangeGenericACP(context.Background(), fromAgent, writer, saved, cwd, string(prompt), checkpoint)
+		result, exErr = ExchangeGenericACPWith(context.Background(), fromAgent, writer, saved, cwd, string(prompt), GenericACPSettings{Model: spec.Model, Effort: spec.Effort}, checkpoint)
 	default:
 		result, exErr = ExchangeAntigravityACPWith(context.Background(), fromAgent, writer, saved, cwd, string(prompt), AntigravityACPSettings{Model: spec.Model, Effort: spec.Effort}, checkpoint)
 	}
@@ -300,6 +300,7 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	default:
 		_ = turnDir.saveAntigravityFacts(antigravityFacts{turn: spec.Turn, model: result.Model, refused: result.Refused, modelBlocked: result.ModelBlocked, promptError: result.PromptError, errorCode: result.ErrorCode, endedAt: time.Now(), quotaExceeded: result.QuotaExceeded, quotaResetsAt: result.QuotaResetsAt, authRequired: result.AuthRequired})
 	}
+	_ = turnDir.saveACPUnknownKinds(spec.Turn, result.UnknownKinds, result.UnnamedKinds)
 	saveErr := turnDir.saveAntigravityOutcome(out)
 
 	_ = toAgent.Close()

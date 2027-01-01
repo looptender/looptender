@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -147,7 +148,7 @@ func SettleIntoEpisode(dir string, f *File) error {
 			f.SendsRecorded = max(f.SendsRecorded, p.Seq)
 			continue
 		}
-		agentSend := p.Action != "stop" && !strings.HasPrefix(p.Action, "stop:") && p.Action != "new_thread" && !strings.HasPrefix(p.Action, "report:")
+		agentSend := p.Action != LaneMoveAction && p.Action != "stop" && !strings.HasPrefix(p.Action, "stop:") && p.Action != "new_thread" && !strings.HasPrefix(p.Action, "report:")
 		if agentSend && p.At.After(f.LastSendAttemptAt) {
 			f.LastSendAttemptAt = p.At
 		}
@@ -157,6 +158,8 @@ func SettleIntoEpisode(dir string, f *File) error {
 }
 
 const LaneRetryAction = "child_retry"
+
+const LaneMoveAction = "child_model_move"
 
 func trimPending(p []SendIntent, limit int) []SendIntent {
 	drop := func(match func(SendIntent) bool) {
@@ -195,6 +198,17 @@ func RefundSend(dir string, max, seq int64) error {
 		return ErrSendLedger
 	}
 	return nil
+}
+
+func SendReserved(dir string, seq, recorded int64) bool {
+	l, err := LoadLedger(dir)
+	if err != nil || seq <= 0 || seq > l.Seq {
+		return false
+	}
+	if seq <= max(recorded, l.Settled) {
+		return true
+	}
+	return slices.ContainsFunc(l.Pending, func(p SendIntent) bool { return p.Seq == seq && p.Action == LaneMoveAction })
 }
 
 func saveAllowance(dir, name string, b []byte) error {

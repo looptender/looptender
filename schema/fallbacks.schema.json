@@ -314,6 +314,20 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^\\S+$",
+          "description": "optional; a value the agent offers for its model session option (ACP category model, else id model). Set after every session open; the turn fails before the prompt when the agent does not offer it"
+        },
+        "effort": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^\\S+$",
+          "description": "optional; a value the agent offers for its thought level session option (ACP category thought_level, else id thought_level). Set after every session open; the turn fails before the prompt when the agent does not offer it"
         }
       }
     },
@@ -351,6 +365,16 @@
         "switch_in_place": {
           "type": "boolean",
           "description": "with thread set to the loop's own thread (loop.bb.thread): move the loop to and from this candidate by changing only that thread's model and reasoning level, at a turn boundary, verified from the thread's executionOptions; an unverified switch holds the loop for a person and is never retried. Opt-in; creates no conversation and never changes provider, account or permission mode. Needs model or reasoning."
+        },
+        "lanes": {
+          "enum": ["stay", "same"],
+          "default": "stay",
+          "description": "with switch_in_place: what direct lanes do when they stop at a usage limit on a model above this step: stay (the default) or same, which moves such a lane to this model in its own conversation and tells it to continue. same needs model. Opt-in; same provider and login only."
+        },
+        "lanes_return": {
+          "enum": ["back", "stay"],
+          "default": "back",
+          "description": "with lanes: same: whether a lane moved to this step goes back to the model and effort it had once the limit that moved it has passed: back (the default) or stay, which leaves it on this model."
         },
         "new_thread": {
           "type": "boolean",

@@ -110,18 +110,20 @@ type Input struct {
 	MaxTokens              int64
 	MaxCostEstimate        float64
 
-	UnchangedFor    time.Duration
-	ProgressTracked bool
-	RetrySilentFor  time.Duration
-	QueuedErrorFor  time.Duration
-	UndeliveredKept bool
-	SinceWake       time.Duration
-	StallAfter      time.Duration
-	MinWakeInterval time.Duration
+	UnchangedFor     time.Duration
+	ProgressTracked  bool
+	RetrySilentFor   time.Duration
+	QueuedErrorFor   time.Duration
+	UndeliveredKept  bool
+	UnidentifiedKept bool
+	SinceWake        time.Duration
+	StallAfter       time.Duration
+	MinWakeInterval  time.Duration
 
 	Failover Failover
 
 	SwitchBackReady     bool
+	ReturnKeepsLanes    bool
 	DeclineAcknowledged bool
 	AfterDecline        bool
 	RefusalStreak       int
@@ -484,6 +486,7 @@ func observedWake(in Input) Decision {
 	ordinary := in
 	ordinary.ObservedOnly, ordinary.ObservedWake = false, false
 	ordinary.RepliesPending = 0
+	ordinary.UnannouncedLanes = 0
 	ordinary.IdleSpacing.HoldAfter = 0
 	d := decideRules(ordinary)
 	switch {
@@ -607,7 +610,7 @@ func decideRules(in Input) Decision {
 					}
 					return d
 				}
-			} else if in.AssignmentReady <= 0 || !idle || o.ChildrenUnverified {
+			} else if !returnsWithLanesWorking(in) && (in.AssignmentReady <= 0 || !idle || o.ChildrenUnverified) {
 				online := in
 				online.NetworkDown = false
 				if in.AssignmentReady <= 0 && laneSlotsWake(online) {
@@ -652,7 +655,7 @@ func decideRules(in Input) Decision {
 		if hostOverloadWake(in) && !(o.ActiveChildren == 0 && idleHold(in)) {
 			return Decision{Action: Wake, Reason: HostOverloadWakeReason, HostOverloadWake: true}
 		}
-		if in.SwitchBackReady && o.ActiveChildren == 0 {
+		if in.SwitchBackReady && o.ActiveChildren == 0 || returnsWithLanesWorking(in) {
 			return Decision{Action: SwitchBack, Reason: "a more preferred route may be available"}
 		}
 		if qs, ok := decideQuotaSwitch(in); ok {
@@ -748,14 +751,17 @@ func limitOutranksRetry(in Input) bool {
 }
 
 const (
-	QueuedErrorHoldReason = "messages queued after error were not dispatched"
-	UndeliveredHoldAdvice = "one of them was never delivered: send or delete it in BB, or move the loop from Studio"
+	QueuedErrorHoldReason  = "messages queued after error were not dispatched"
+	UndeliveredHoldAdvice  = "one of them was never delivered: send or delete it in BB, or move the loop from Studio"
+	UnidentifiedHoldAdvice = "looptender cannot tell what one of them waits for: look at it in BB, then send or delete it, or move the loop from Studio"
 )
 
 func queuedErrorHoldReason(in Input) string {
 	reason := QueuedErrorHoldReason + " for " + in.QueuedErrorFor.Truncate(time.Minute).String()
 	if in.UndeliveredKept {
 		reason += "; " + UndeliveredHoldAdvice
+	} else if in.UnidentifiedKept {
+		reason += "; " + UnidentifiedHoldAdvice
 	}
 	return reason
 }
@@ -1228,6 +1234,11 @@ func classOrUnknown(c ErrorClass) ErrorClass {
 		return ErrUnknown
 	}
 	return c
+}
+
+func returnsWithLanesWorking(in Input) bool {
+	o := in.Obs
+	return in.SwitchBackReady && in.ReturnKeepsLanes && o.State == Idle && !o.IdleUsageLimit && !o.ChildrenUnverified && o.Queued == 0 && o.Background == 0
 }
 
 func childrenWake(in Input) (Decision, bool) {

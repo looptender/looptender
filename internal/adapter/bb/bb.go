@@ -470,8 +470,12 @@ func (a *Adapter) Activate(ctx context.Context) error {
 	return a.call(ctx, "", args...)
 }
 
-func (a *Adapter) SetModel(ctx context.Context, model string) error {
-	return a.call(ctx, "", "thread", "update", a.cfg.Thread, "--json", "--model", model)
+func (a *Adapter) SetModel(ctx context.Context, model, effort string) error {
+	args := []string{"thread", "update", a.cfg.Thread, "--json", "--model", model}
+	if effort != "" {
+		args = append(args, "--reasoning-level", effort)
+	}
+	return a.call(ctx, "", args...)
 }
 
 func (a *Adapter) call(ctx context.Context, stdin string, args ...string) error {

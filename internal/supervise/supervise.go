@@ -89,6 +89,7 @@ type Options struct {
 	InboxDir                string
 	MessagesDir             string
 	ProviderRestrictionsDir string
+	Notes                   []string
 }
 
 type ProbeNote struct {
@@ -136,6 +137,7 @@ type Result struct {
 	Recovery                string           `json:"recovery,omitempty"`
 	ModelStep               string           `json:"modelStep,omitempty"`
 	Lanes                   *state.LaneCheck `json:"lanes,omitempty"`
+	LaneMoves               *LaneMovesNote   `json:"laneMoves,omitempty"`
 	LaneStop                *state.LaneStop  `json:"laneStop,omitempty"`
 	ErroredChildren         int              `json:"erroredChildren,omitempty"`
 	ErroredChildrenPartial  bool             `json:"erroredChildrenPartial,omitempty"`
@@ -234,6 +236,13 @@ type tick struct {
 	incidentTimingCause      string
 	lanesRetried             int
 	lanesAtLimit             int
+	limitedLanes             []laneAtLimit
+	laneCharges              map[string]int64
+	lanesMoved               map[string]bool
+	laneMoves                *laneMoves
+	notices                  *state.LaneNotices
+	noticesUnread            bool
+	returnHeld               bool
 	lanesLimitUntil          time.Time
 	lanesLimitWindow         decide.LimitWindow
 	laneRecoveryOn           bool
@@ -315,8 +324,11 @@ type tick struct {
 	retryReleased            bool
 	retryKept                string
 	undeliveredKept          bool
+	unidentifiedKept         bool
 	stepBeforeHandoff        func() (bool, error)
 	agentRead                *agentRead
+	quietObs                 *decide.Observation
+	personClaimed            bool
 	observeSpent             time.Duration
 	lateReports              int
 	lateProbed               bool
@@ -446,6 +458,9 @@ func Tick(ctx context.Context, cfg *config.Config, opts Options) (Result, error)
 	}
 	if opts.RoutineIgnored {
 		t.warn("routine identity ignored: --routine takes source/routine or source/routine/invocation; this check ran without it")
+	}
+	for _, note := range opts.Notes {
+		t.warn("%s", note)
 	}
 	t.graphSync()
 	err := t.run()
@@ -690,6 +705,8 @@ func (t *tick) run() error {
 	if !ctl.Stop {
 		t.st.StopRequestedSent = false
 	}
+	t.loadLaneNotices()
+	t.restoreLaneNotices(ctl.Stop)
 	t.keepCurrentRoute()
 	t.loadMetered()
 	t.loadModelSwitch()
@@ -741,6 +758,7 @@ func (t *tick) run() error {
 		if pc == decide.PersonClaimHeld {
 			t.noticeLongClaim()
 		}
+		t.personClaimed = true
 		d := t.decide("person_claim", decide.Input{Control: gate, PersonClaim: pc})
 		res.Action, res.Reason = string(d.Action), d.Reason
 		res.State, res.Window = "not observed", "not checked"
@@ -835,6 +853,7 @@ func (t *tick) run() error {
 
 	t.completeOwnerMove()
 	t.completeChildMove()
+	t.finishCarriedMoves()
 	if held := t.replaceBlockedChildren(); held {
 		res.State, res.Window = "not observed", "not checked"
 		return t.record(nil)
@@ -875,6 +894,7 @@ func (t *tick) run() error {
 	t.countLanes(obs, target, agent)
 	obs = t.spendClass(target, obs)
 	obs = t.answeredLimit(target, obs)
+	t.quietObs = &obs
 	t.settleSpend(a, target, obs)
 	res.State = string(obs.State)
 	t.refreshBBConcurrency(a)
@@ -1049,7 +1069,7 @@ func (t *tick) run() error {
 		Nudges:   t.st.Nudges, HeldNudges: t.st.HeldNudges, QueueDeferrals: t.st.QueueDeferrals, MaxNudges: loop.Progress.MaxNudges,
 		Reprompts: t.st.Reprompts, MaxReprompts: loop.Errors.MaxReprompts, BackoffKept: t.st.Reprompts == 0 && !t.st.LastRepromptAt.IsZero(),
 		SinceLastReprompt: sinceReprompt, Backoff: loop.Errors.Backoff.Duration, NoResetWait: t.noResetWait,
-		SwitchBackReady: t.switchBackReady(target),
+		SwitchBackReady: t.switchBackReady(target), ReturnKeepsLanes: t.returnKeepsLanes(target, agent),
 		QuotaSwitch:     qsInput,
 		PersonalReserve: prInput,
 		HoldAt:          qhInput,
@@ -1137,7 +1157,7 @@ func (t *tick) run() error {
 	}
 	in.UnannouncedErroredChildren = len(unannounced)
 	in.ChildErrorNoticeAttempts, in.MaxChildErrorNotices = t.st.ChildErrorNoticeAttempts, loop.Errors.MaxReprompts
-	in.UndeliveredKept = t.undeliveredKept
+	in.UndeliveredKept, in.UnidentifiedKept = t.undeliveredKept, t.unidentifiedKept
 	in.OnlyRetryQueued = t.onlyRetryQueued(a, in)
 	review := t.recoverLanes(a, agent, obs, decide.Decide(in), inWindow)
 	if review.unverified {
@@ -1159,6 +1179,7 @@ func (t *tick) run() error {
 	if len(obs.AwaitingChildren) > 0 {
 		return t.childInput(a, gate, obs)
 	}
+	t.moveLanes(a, agent, obs, decide.Decide(in), inWindow, summary)
 	unannounced = t.lanesNotInRecovery(unannounced)
 	t.childNoticeKept, t.childNoticeNew = kept, unannounced
 	if !t.opts.DryRun {
@@ -1271,6 +1292,9 @@ func (t *tick) run() error {
 			if t.inPlaceHold != "" {
 				d, why = decide.Decision{Action: decide.AwaitUser, Reason: t.inPlaceHoldReason()}, ""
 			}
+			if t.returnHeld {
+				d, why = decide.Decision{Action: decide.None, Reason: returnHeldReason}, ""
+			}
 			res.Action, res.Reason = string(d.Action), d.Reason+why
 			actErr = t.act(a, d)
 		}
@@ -1293,7 +1317,7 @@ func (t *tick) run() error {
 			}
 		}
 		moved := toFirst
-		if !moved && err == nil && t.inPlaceHold == "" && t.retryKept == "" && (summary.Meets || personMoved || !t.firstStep) {
+		if !moved && err == nil && t.inPlaceHold == "" && t.retryKept == "" && !t.returnHeld && (summary.Meets || personMoved || !t.firstStep) {
 			moved, err = t.handoff(target, agent, obs, summary, handoffReason)
 		}
 		left := target
@@ -1301,7 +1325,7 @@ func (t *tick) run() error {
 			left = state.Primary
 		}
 		if moved && err == nil && !t.opts.DryRun && handoffReason == string(decide.ErrRateLimit) {
-			t.st.NoteLimitLeave(left, t.routeIdentity(left), t.now, obs.ResetsAt)
+			t.st.NoteLimitLeave(target, t.routeIdentity(target), t.now, obs.ResetsAt)
 		}
 		if moved && !toFirst && err == nil && !t.opts.DryRun {
 			resets := obs.ResetsAt
@@ -1337,6 +1361,9 @@ func (t *tick) run() error {
 			switch {
 			case t.retryKept != "":
 				d = decide.Decision{Action: decide.None, Reason: t.retryKept}
+				why = ""
+			case t.returnHeld:
+				d = decide.Decision{Action: decide.None, Reason: returnHeldReason}
 				why = ""
 			case t.inPlaceHold != "":
 				d = decide.Decision{Action: decide.AwaitUser, Reason: t.inPlaceHoldReason()}
@@ -1423,6 +1450,7 @@ func (t *tick) run() error {
 	}
 	t.noteStepWait(target, obs)
 	t.reportLongLimitWait(target, obs)
+	t.tellLimitWaitBegan(target, obs)
 	t.reportChildErrors(target, obs)
 	t.scanPeers()
 	t.st.LastState = string(obs.State)
@@ -1906,11 +1934,11 @@ func (t *tick) quotaSwitchInput(target string) (decide.QuotaSwitch, *time.Time) 
 			probeUsage = e.Usage
 		}
 	}
-	pQS, pReset, pUsable := evalQuotaUsage(probeUsage, cand.SwitchAt, t.now, maxAge)
+	pQS, pReset, pUsable := evalQuotaUsage(probeUsage.ForModel(cand.Model()), cand.SwitchAt, t.now, maxAge)
 
 	if cand.Account != "" && t.opts.AccountQuota != nil {
 		if au, ok := t.opts.AccountQuota(cand.Account); ok && accountQuotaMatchesProvider(cand.Provider, au.Source) {
-			aQS, aReset, aUsable := evalQuotaUsage(&au, cand.SwitchAt, t.now, maxAge)
+			aQS, aReset, aUsable := evalQuotaUsage(au.ForModel(cand.Model()), cand.SwitchAt, t.now, maxAge)
 			if aUsable && (!pUsable || au.At.After(probeUsage.At)) {
 				return aQS, aReset
 			}
@@ -1970,6 +1998,7 @@ func evalQuotaUsage(u *probe.Usage, threshold float64, now time.Time, maxAge tim
 		MaxAge:           maxAge,
 		Stale:            activeWindows == 0,
 		Window:           winKey,
+		WindowName:       accounts.QuotaWindowName(winKey),
 	}
 	usable := activeWindows > 0 && maxAge > 0 && age >= 0 && age <= maxAge
 	return qs, winReset, usable
@@ -2005,6 +2034,24 @@ func (t *tick) switchBackReady(target string) bool {
 	}
 	t.returnTo = c.ID
 	return c.ID != ""
+}
+
+func (t *tick) returnKeepsLanes(target string, now config.Agent) bool {
+	if t.returnTo == "" || now.Adapter != "bb" || now.BB == nil || now.BB.Thread == "" {
+		return false
+	}
+	to := t.loop.Agent
+	if t.returnTo != state.Primary {
+		c, ok := t.fb.Find(t.returnTo)
+		if !ok || isNewThread(c) {
+			return false
+		}
+		to = c.Agent
+	}
+	if to.Adapter != "bb" || to.BB == nil || to.BB.Thread == "" {
+		return false
+	}
+	return to.BB.Thread == now.BB.Thread || t.lanesFollowBack(target)
 }
 
 func (t *tick) routesAbove(target string) []decide.ReturnRoute {
@@ -2181,7 +2228,18 @@ func (t *tick) switchBack(from string) (bool, error) {
 		switched = setsModel(toAgent)
 		onRoute = switched
 	}
-	bbMove := to == state.Primary && fromAgent.Adapter == "bb" && fromAgent.BB != nil && toAgent.Adapter == "bb" && toAgent.BB != nil
+	bothBB := fromAgent.Adapter == "bb" && fromAgent.BB != nil && toAgent.Adapter == "bb" && toAgent.BB != nil
+	if bothBB && t.moveLanesAhead(from, fromAgent.BB.Thread, toAgent.BB.Thread) && t.heldNow() {
+		t.bringLanesBack()
+		t.returnHeld = true
+		return false, nil
+	}
+	var lanesFinished []string
+	if bothBB {
+		lanesFinished = slices.Clone(t.notices.Finished)
+		brief = prompt.WithLanesFinished(brief, lanesFinished)
+	}
+	bbMove := to == state.Primary && bothBB
 	ownerBefore, afterBefore := t.st.PendingOwnerMove, len(t.afterSave)
 	undoOwner := func() {
 		if bbMove {
@@ -2195,19 +2253,26 @@ func (t *tick) switchBack(from string) (bool, error) {
 	}
 	if _, err := t.reserveSend("switch_back", to); err != nil {
 		undoOwner()
+		t.bringLanesBack()
 		return false, err
 	}
 	if err := t.send(pa, brief, adapter.ModeAuto, to, "switch_back"); err != nil {
 		t.warn("switch-back: send to %s: %v", to, err)
 		undoOwner()
 		t.rejectSwitchBack(from, to)
-		if h := t.unsentBrief(fromAgent, toAgent, switched, onRoute, err); h != decide.UnsentNoHold {
+		h := t.unsentBrief(fromAgent, toAgent, switched, onRoute, err)
+		if h != decide.UnsentNoHold {
 			t.inPlaceHold, t.inPlaceUnsent = to, h
+		}
+		if h != decide.UnsentUnknown {
+			t.bringLanesBack()
 		}
 		return false, nil
 	}
+	t.lanesFinishedSent(lanesFinished, nil)
+	t.afterSave = append(t.afterSave, t.lanesArrived)
 	t.res.Handoff = &HandoffNote{From: from, To: to, Reason: "switch_back"}
-	if fromAgent.Adapter == "bb" && fromAgent.BB != nil && toAgent.Adapter == "bb" && toAgent.BB != nil {
+	if bothBB {
 		t.planChildMove(from, fromAgent.BB.Thread, toAgent.BB.Thread)
 	}
 	t.res.Target = to
@@ -2224,7 +2289,9 @@ func (t *tick) switchBack(from string) (bool, error) {
 	if to != state.Primary {
 		what = to + ", the most preferred route available"
 	}
-	t.report("switch_back", fmt.Sprintf("%s: switched back from %s to %s", t.loop.Name, from, what), map[string]any{"from": from, "to": to})
+	details := map[string]any{"from": from, "to": to}
+	left := t.workingLanesLeft(details)
+	t.report("switch_back", fmt.Sprintf("%s: switched back from %s to %s%s", t.loop.Name, from, what, left), details)
 	return true, nil
 }
 
@@ -2394,6 +2461,8 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			t.res.Recovery = string(decide.RecoverByPrompt)
 		}
 		text = t.withLanesLine(d, text, usageCarried)
+		text, movedTold := t.lanesMovedText(d, text)
+		text, finishedTold := t.lanesFinishedText(d, text)
 		text = t.carryMessages(text)
 		text.Text = reply.Compose(t.carried, text.Text)
 		err = t.send(a, text, mode, t.res.Target, string(d.Action))
@@ -2406,6 +2475,8 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 			return t.startRefused(refused.Reason)
 		}
 		t.childNoticeSent(childErrors, err)
+		t.lanesMovedSent(movedTold, err)
+		t.lanesFinishedSent(finishedTold, err)
 		t.laneNoticeSent(laneIDs, err)
 		t.usageWarningSent(usageCarried, err)
 		t.res.LanesLine = t.lanes.carried && err == nil
@@ -2655,13 +2726,17 @@ func (t *tick) wakeDisplayName(a adapter.Adapter) string {
 			thread = key
 		}
 	}
+	label, _ := t.shownName(thread)
+	return label
+}
+
+func (t *tick) shownName(thread string) (label, source string) {
 	name, nameErr := state.LoadDisplayName(t.loop.StateDir)
 	var title *state.ThreadTitle
 	if thread != "" {
 		title, _ = state.LoadThreadTitle(t.loop.StateDir)
 	}
-	label, _ := displayname.Resolve(t.loop.Name, thread, name, nameErr, title)
-	return label
+	return displayname.Resolve(t.loop.Name, thread, name, nameErr, title)
 }
 
 func conversationKey(a adapter.Adapter) (string, bool) {
@@ -2709,6 +2784,7 @@ func (t *tick) record(actErr error) error {
 	}
 	t.settleAgentRead()
 	t.settleAgentPending()
+	t.settleQuietLoop(actErr)
 	t.noteCheckGap()
 	state.NoteScheduleGap(&t.st, t.schedule, t.now)
 	reportGap := t.markCheckGap()
@@ -2873,7 +2949,7 @@ func (t *tick) reserveSend(action, target string, key ...string) (int64, error) 
 	if t.admission.Defer && !notSend && !t.overloadNotice {
 		return 0, fmt.Errorf("%w: %s", ErrDeferredByLoad, t.admission.Reason)
 	}
-	if !notSend && action != laneRetryAction && action != laneStopAction && action != childSuccessorAction {
+	if !notSend && action != laneRetryAction && action != state.LaneMoveAction && action != laneStopAction && action != childSuccessorAction {
 		if pc := PersonClaimOf(t.loop.StateDir, t.now); pc != decide.PersonClaimNone {
 			return 0, personClaimError{claim: pc}
 		}
@@ -3118,6 +3194,12 @@ func (t *tick) countUnrecordedSends() error {
 		case "handoff", "switch_back":
 		case "new_thread", childSuccessorAction:
 			agentSend = false
+		case state.LaneMoveAction:
+			agentSend = false
+			if t.laneCharges == nil {
+				t.laneCharges = map[string]int64{}
+			}
+			t.laneCharges[p.Key] = p.Seq
 		case laneRetryAction:
 			agentSend = false
 			if _, agent := t.resolve(t.st.Target()); agent.BB.RetryErroredLanes() && t.st.Lanes != nil {

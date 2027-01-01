@@ -44,11 +44,11 @@ func (t *tick) queuedErrorFor(a adapter.Adapter, obs decide.Observation, target 
 		q = &copy
 	}
 	waiting := obs.State == decide.Error && obs.Queued > 0 && !obs.Retrying
-	unread := false
+	later, unread := false, false
 	if waiting && obs.ErrorClass == decide.ErrRateLimit && !obs.ResetsAt.After(t.now) && !t.networkGated {
-		t.undeliveredKept, unread = t.undeliveredQueued(a)
+		t.undeliveredKept, t.unidentifiedKept, later, unread = t.undeliveredQueued(a)
 	}
-	scheduled := obs.ErrorClass == decide.ErrRateLimit && (obs.ResetsAt.IsZero() && !t.undeliveredKept || obs.ResetsAt.After(t.now))
+	scheduled := obs.ErrorClass == decide.ErrRateLimit && (later || obs.ResetsAt.IsZero() && !t.undeliveredKept && !t.unidentifiedKept || obs.ResetsAt.After(t.now))
 	switch {
 	case obs.RetryUnverified || obs.State == decide.Unknown || unread && q != nil && obs.ResetsAt.IsZero():
 		if q != nil && !t.st.CheckedAt.IsZero() && t.now.After(t.st.CheckedAt) {

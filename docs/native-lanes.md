@@ -11,7 +11,9 @@ handoff folder, the usage-window check at spawn, and records.
 
 A Looptender lane is a working tree and a headless agent session that
 Looptender starts for a loop and records with that loop as its parent. It
-works for a coordinator on any harness, not only BB. The design and the
+works for a coordinator on any harness, not only BB, and from v0.7.0 for a
+Claude Code session that is only
+[observed](#lanes-for-an-observed-coordinator). The design and the
 decisions it asks for are in
 [docs/design/native-lanes.md](design/native-lanes.md), and lanes on other
 providers in [docs/design/lanes-every-provider.md](design/lanes-every-provider.md).
@@ -231,9 +233,10 @@ The review then shows the exact rules in place of the sandbox lines:
   folder.
 - `--shared` depends on the person's repository keeping the base's objects;
   a `git gc --prune` there after the base becomes unreachable would break the
-  lane's repository. The repository's own hooks do not run in the lane;
-  hooks from a global `core.hooksPath` in the person's Git configuration
-  still do, as for any Git command the person runs.
+  lane's repository. The repository's own hooks do not run in the lane.
+  A global `core.hooksPath` in the person's Git configuration does not apply
+  to the Git commands Looptender runs to create the lane; it still applies to
+  the ones the lane's agent runs.
 - Turning lane Git on, or spawning a lane with it, writes the lanes record as
   version 3. Builds before this one cannot read it: restore `lanes.json` from
   a backup before rolling back, as for version 2.
@@ -255,7 +258,8 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
 ```
 
 - `--route` is `primary` or the ID of an enabled candidate in the loop's
-  fallbacks file, on the loop's lane provider (`adapter: claude` or
+  fallbacks file, or for an observed loop one of its
+  [lane routes](#lanes-for-an-observed-coordinator), on the loop's lane provider (`adapter: claude` or
   `adapter: codex`). The route's account, model, effort, permission mode,
   budget and environment are used as configured. Only its working directory
   becomes the lane's worktree.
@@ -317,6 +321,51 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   folders. Network fetch and push were blocked with network off.
 - With [lane Git](#git-for-codex-lanes), the generated profile
   sets the writable folders and network access for the lane instead.
+- <a id="git-folder-outside-the-sandbox"></a>**The repository's Git folder must
+  be outside what the loop's agent can write.** Codex's workspace sandbox
+  protects a Git folder only at the top of a writable folder. When the primary
+  or an enabled fallback is a Codex route with that sandbox, and the
+  repository, one of its worktrees or a Git settings file it uses is below
+  one of the route's writable folders (`codex.workdir`, `writable_roots`, or
+  a folder in `extra_args`), Looptender does not create the lane, nothing is
+  written, and the message names the file or folder and the writable folder.
+  The fix: make the repository itself the working folder or writable root, or
+  keep it outside them. A repository that is one of them is protected even
+  when a folder above it is writable too; a second repository below that
+  folder is not. Lanes with [their own Git](#git-for-codex-lanes) do
+  not use the repository's settings and are created; for them only the
+  person's own Git settings files must be outside those folders. A route that
+  sets no sandbox is treated as `workspace-write`. `init`, `lanes enable`,
+  `status` and `doctor` (`sandbox.git_folder`) say so ahead of time. The
+  check reads Looptender's configuration only. **Not protected:** a
+  repository below a folder that Codex can write for another reason, such as
+  `writable_roots` in Codex's own `config.toml`, a permission profile, or the
+  temporary folders (`/tmp` and `$TMPDIR`, which Codex's workspace sandbox
+  leaves writable by default). Looptender does not see those folders and gives
+  no warning. Keep the loop's repositories out of them. The folders of other
+  loops and of a BB thread are not checked here either.
+  For an [observed coordinator](#lanes-for-an-observed-coordinator), the
+  folders counted are the ones its Codex lanes write: each recorded lane's
+  worktree and handoff folder, and its own Git folder with lane Git. The lane
+  route's `workdir` and `writable_roots` are not counted; no lane gets them.
+- A lane started from a linked worktree is created from the repository that
+  worktree belongs to, at the commit `--base` names in the worktree. The
+  worktree's own settings (`config.worktree`), a sparse checkout among them,
+  do not carry over. A worktree whose Git folder names another shared Git
+  folder (`commondir`) is refused.
+- <a id="content-filters-that-stand-alone"></a>**Content filters must stand
+  alone.** Checking out the lane's files runs the content filters they use,
+  such as Git LFS. Looptender lets a filter run only when its program is an
+  absolute path, or a name found on `PATH`, outside the repository and every
+  folder the loop's agent can write, and its arguments name no file there.
+  A program that runs code from other files does not count: shells, `make`,
+  `env`, `python`, `node` and other interpreters, package runners and version
+  manager shims. Nor does a command with shell syntax such as pipes, variables
+  or redirections. When the lane's files use a filter that does not pass, the
+  lane is refused before anything is created, and the message names the
+  setting and the fix. A filter no file uses does not matter. Looptender knows
+  such programs by name only: do not use a filter program that loads code from
+  the folder it runs in under another name.
 - Grok Build, Antigravity and other ACP routes are refused as not supported
   yet.
 - `--branch` must be ASCII letters, digits, `-`, `_`, `.` and `/`, at most
@@ -330,7 +379,11 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
 - The worktree is `<state_dir>/native-lanes/<id>/worktree`, on a new branch
   made with `git worktree add -b`, or with lane Git a repository of the
   lane's own (above). Looptender never commits, pushes, merges or deletes
-  anything there.
+  anything there. The Git commands it runs to create the lane run no hooks,
+  so a `post-checkout` hook that prepares a new worktree does not run: put
+  that step in the lane's brief. Checkout filters such as Git LFS do run, when they
+  [stand alone](#content-filters-that-stand-alone), so filtered files are
+  checked out as usual.
 - The session is given `LOOPTENDER_LANE_ID` and `LOOPTENDER_LANE_HANDOFF`.
   The lane writes its [handoff document](assignments.md#lane-document-coordinator-import-acknowledgement)
   to that path, with `declaredBy` set to its lane ID. The path is in the
@@ -370,10 +423,13 @@ looptender lanes spawn -c /private/example/looptender.yaml --id docs --route pri
   unknown lane stays in the record as history and keeps counting toward the
   per-day cap for 24 hours. Do not edit `lanes.json` by hand.
 - Only the loop's own session (or a person) may spawn for a loop. A lane
-  cannot spawn lanes.
+  cannot spawn lanes. For an observed loop the own session is told by
+  [its session ID](#lanes-for-an-observed-coordinator).
 - After v0.6.0: just before it starts a lane, `lanes spawn` reads the loop's
   control record. What it does depends on who runs it. A session that carries
-  a BB thread or supervised-loop marker counts as an agent's; this is a
+  a BB thread or supervised-loop marker counts as an agent's, and so does an
+  observed loop's own session, told by
+  [its session ID](#lanes-for-an-observed-coordinator); this is a
   cooperative check, not proof of a person.
 
   | Control record | An agent's session | A person's terminal |
@@ -691,11 +747,123 @@ these differences:
 A person can undo either outcome with `resume`. The thread cannot lift a hold
 set this way.
 
+## Lanes for an observed coordinator
+
+From v0.7.0. Decided in the
+[Sessionpipe parity design](design/sessionpipe-parity.md#decided-2026-12-30)
+(answers 4, 5 and 6). Tested with stand-in agents only: no real observed
+session has started a lane.
+
+A loop that observes a session through [Sessionpipe](sessionpipe.md) has no
+route a lane can run on: its only route is the observed session. Such a loop
+may name **lane routes**, headless Claude Code or Codex routes that are used
+for lanes and for nothing else:
+
+```yaml
+loop:
+  adapter: sessionpipe
+  sessionpipe:
+    session: claude-code:8c132906-8c3f-4814-870a-afc3d05e1d2e
+    events_file: /private/example/sessionpipe/tier0.jsonl
+  progress:
+    repositories: [/work/example-app]
+  lane_routes:
+    - id: lane-docs
+      adapter: claude
+      claude:
+        workdir: /work/example-app
+        model: example-model
+```
+
+- **What a lane route is.** A route a person configured for that loop's
+  lanes. It is never a fallback, a handoff target or a route of the loop, and
+  nothing but a lane runs on it. At most 8, each `adapter: claude` or
+  `adapter: codex`, with the keys a route of that adapter takes. Only an
+  observed loop may have them; any other loop runs lanes on its own routes.
+  The key is in [configuration](configuration.md#loop).
+- **Claude Code coordinators first.** `lanes enable` refuses an observed loop
+  whose `sessionpipe.session` is not `claude-code:<id>`. An observed Codex
+  session runs in Codex's sandbox, which cannot write the lanes record, and
+  Looptender adds no folder to a session it did not start.
+- **Enable.** As for any loop, a person enables lanes from an ordinary
+  terminal with both caps. The lane provider is the provider of the lane
+  routes; when they are on both providers, `--provider` names one. The review
+  lists each lane route and says how the session is told apart and how a
+  finished lane is read:
+
+  ```text
+  Lanes for loop example-observed
+    Lane provider   claude-code, the provider of the lane routes you configured
+    Routes          lane-docs (claude, example-model), a lane route: used for lanes only, not a route of the loop
+    Permissions     each route's own Claude Code settings
+    A lane writes   what those settings allow; its handoff goes in its handoff folder
+    Network         Looptender adds no limit: unless those settings do, lanes can reach any network address
+                    and may reach the local services of your user on this computer, including this account's
+                    stored logins and Looptender's own router
+    Started by      lanes spawn, when the observed session or you run it; refused for the session
+                    while the loop is not enabled, stopped, paused, waiting for a person or completed
+    Own session     the session whose CLAUDE_CODE_SESSION_ID equals the ID in sessionpipe.session;
+                    a cooperative check, not proof. Any other Claude Code session is refused
+    Finished lanes  read with lanes wait, lanes list and lanes show; nothing is sent to the
+                    observed session, and no lane is started through Sessionpipe
+    Caps            2 running, 12 a day
+    Never           another provider, sandbox bypass, approval flags; a lane at a limit is held
+  ```
+
+- **Spawn.** `lanes spawn --route lane-docs ...`, with the same options,
+  caps, load check, spent-window refusal, model policy and effort ceiling as
+  any lane. `--route primary` is refused: the observed session is not a
+  headless route. `--repo` rules are unchanged.
+- **Which session is the loop's own.** Claude Code gives the commands it runs
+  `CLAUDE_CODE_SESSION_ID`. `lanes spawn` compares it with the ID in
+  `sessionpipe.session`:
+  - equal: the loop's own session;
+  - set and different: refused, "a Claude Code session can spawn lanes only
+    for the observed loop it is the session of";
+  - not set: a person's terminal.
+
+  Any process can set the variable, so this is a cooperative check, like the
+  supervisor marker and the BB thread ID. Looptender reads only that
+  variable, never the session or its transcript.
+- **Stop and pause win.** The loop's own session is an agent's session for
+  the [control record read](#spawn) just before a start: it is refused when
+  the loop is not enabled, stopped, paused, waiting for a person, completed
+  or superseded, or when the record cannot be read. A person's terminal
+  follows the person's column there: refused on a stopped loop, started with
+  the loop's state printed otherwise.
+- **Codex lane routes.** When the lane provider is Codex, `lanes spawn` in
+  the loop's own session starts nothing and writes a request, and the loop's
+  supervisor starts it under the rules for
+  [requests](#a-codex-coordinator-requests-the-supervisor-starts). The
+  observed session needs its own permission to write
+  `<state_dir>/native-lanes/requests`; Looptender does not add it. As for
+  any request, it can be written while the loop is paused or held and waits;
+  the supervisor reads the control record before it starts anything.
+- **Unknown outcome and limits.** Unchanged: a start that cannot be confirmed
+  is an `unknown` lane that holds its slot, counts toward both caps and is
+  never started again; a lane at a usage limit, a refusal, a policy block or
+  an account restriction is held and never moved to another route.
+- **A finished lane sends nothing.** Running and requested lanes count as
+  child work, as for any loop. When a lane's turn ends, the next check
+  records it, and that is all: no finished-lane wake is made for an observed
+  loop, with or without `sessionpipe.send: wake_only`, and the ordinary idle
+  wake of a `wake_only` loop carries no lane line. `lanes list` therefore
+  keeps saying "not yet announced" for such a loop's finished lanes. The
+  coordinator reads the result with [`lanes wait`](#wait-for-a-lane),
+  `lanes list` and `lanes show`.
+- **Nothing through Sessionpipe.** No lane is started, messaged or stopped
+  through Sessionpipe, its `ask` or its triggers, and Looptender does not run
+  the `sessionpipe` program for lanes.
+- **Not yet.** Lanes for an observed Codex or other session, the
+  finished-lane wake for a `wake_only` loop, and `doctor` checks of a lane
+  route's program. Studio's New lane was not tried with lane routes.
+
 ## Watch and finish
 
 ```sh
 looptender lanes list -c /private/example/looptender.yaml [--json]
 looptender lanes show -c /private/example/looptender.yaml [--json] docs
+looptender lanes wait -c /private/example/looptender.yaml [ID ...]
 ```
 
 `lanes spawn`, `lanes list` and `lanes show` give each lane's place in Studio,
@@ -707,6 +875,42 @@ nothing here starts it. A coordinator that starts lanes, or is asked about
 them, lists them with their state and that place; the finished-lanes notice
 in its wake says so in one sentence. This is guidance only and grants
 nothing.
+
+<a id="wait-for-a-lane"></a>
+
+### Wait for a lane
+
+From v0.7.0.
+
+```sh
+looptender lanes wait -c /private/example/looptender.yaml [--timeout 30m] [ID ...]
+```
+
+One blocking, read-only command, for any loop with lanes. A coordinator runs
+it in the background; when it exits, the coordinator's own harness tells the
+session. Looptender sends nothing.
+
+- **What it waits for.** Without IDs, the first lane to end after the command
+  started. With IDs, the first of those lanes to end; a named lane that has
+  already ended is printed at once. A lane has ended when the lanes record
+  says `settled`, `no_handoff`, `error` or `unknown`.
+- **What it prints.** One fixed line per ended lane, the same pointer the
+  finished-lane wake carries, never the lane's output:
+
+  ```text
+  Looptender lane docs: settled, outcome complete. Details: looptender lanes show -c /private/example/looptender.yaml docs
+  ```
+
+- **It reads, and only reads.** The lanes record, the request folder and the
+  loop's control record, every five seconds. A lane is recorded as ended by
+  the loop's next check, so the command returns after that check, not at the
+  moment the turn ends. It marks nothing announced and changes no lane, wake,
+  hold or route.
+- **Exit codes.** 0: a lane ended. 75: no lane is running or requested, so
+  there is nothing to wait for. 124: the time ran out (`--timeout`, default
+  30 minutes, at most 24 hours); run it again. 1: the loop is stopped, so no
+  check will record its lanes until a person resumes it; a named lane does
+  not exist; or the lanes record cannot be read.
 
 ### A lane that waits for CI
 
@@ -810,7 +1014,9 @@ record, wake, hold or route. Studio does not show it yet. Handoffs of BB and
 ACP lanes, imported with `assignment handoff`, are not looked up: Looptender
 did not create their worktrees.
 
-A turn ending is not completion. The coordinator is woken once for finished
+A turn ending is not completion. Except for an
+[observed loop](#lanes-for-an-observed-coordinator), which is sent nothing,
+the coordinator is woken once for finished
 lanes it has not been told about, under the same conditions as any idle wake:
 inside the window, nothing queued, the minimum wake interval kept. Every hold,
 pause and stop still wins. The wake carries one fixed line per lane, never
