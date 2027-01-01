@@ -242,10 +242,19 @@ func CheckLimitsFile(path string) (os.FileInfo, error) {
 	if !info.Mode().IsRegular() {
 		return nil, ErrLimitsNotRegular
 	}
-	if refused, known := othersCanWrite(path, info); known && (refused || info.Mode().Perm()&0o077 != 0) {
+	if refused, known := othersCanWrite(path, info); known && (refused || info.Mode().Perm()&0o077 != 0 && !FolderIsPrivate(path)) {
 		return nil, ErrLimitsOpenToOthers
 	}
 	return info, nil
+}
+
+func FolderIsPrivate(path string) bool {
+	file, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	folder, err := os.Stat(filepath.Dir(file))
+	return err == nil && folder.IsDir() && folder.Mode().Perm()&0o077 == 0
 }
 
 func (a *Adapter) observeLimits(o decide.Observation, events readState) decide.Observation {

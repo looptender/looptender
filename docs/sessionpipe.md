@@ -630,10 +630,11 @@ loops on this device hold until a person clears it.
 - A limits file that says anything above tier 1, or another protocol, on any
   line: it is not read until it is replaced. Tier 2 and 3 carry prompts and
   replies.
-- On Unix, a limits file that group or other users can read or write: it is not
-  read, and [doctor](#doctor) reports an error, not a warning. On Windows mode
-  bits do not say who can read a file, so a check does not refuse one and
-  doctor reports the DACL check and cannot confirm the file is private.
+- On Unix, a limits file that group or other users can write, or that they can
+  read unless its folder, after following links, is open to its owner only: it
+  is not read, and [doctor](#doctor) reports an error, not a warning. On
+  Windows mode bits do not say who can read a file, so a check does not refuse
+  one and doctor reports the DACL check and cannot confirm the file is private.
 - The same path as `events_file`.
 
 When the limits file is missing, refused or not yet caught up, the loop reads
@@ -683,7 +684,7 @@ check is made as on any loop, since a wake waits for it.
 | `agent.<id>.pool` | for `claude-code` only: `sessionpipe pool --json` shows the pool is on with its listener down (`error`, since pointed sessions get connection refused), or listening with all accounts limited, in error, or empty (`warning`). Counts and sanitized earliest reset only; no account labels, emails, UUIDs, paths or tokens are kept |
 | `agent.<id>.events_file` | the file is missing (a warning when the sink is set up and only no event was written yet) or not a regular file, or other users can write it (warning when they can read it and its folder, after following links, is not open to its owner only). Windows reports the DACL check instead of mode bits |
 | `agent.<id>.limits_sink` | with `limits_file` only: no file sink writes the limits file, or it sends tier 0 (no limits) or above tier 1 (prompts and replies; refused). Warning when it is paused |
-| `agent.<id>.limits` | without `limits_file`, never: it says usage and error classes are not read. With it: the limits file is missing (a warning when the sink is set up), is not a regular file, or, on Unix, can be read or written by group or other users. That last one is an error, where the tier-0 events file gets a warning: looptender refuses the file. Windows reports the DACL check instead of mode bits and cannot confirm the file is private |
+| `agent.<id>.limits` | without `limits_file`, never: it says usage and error classes are not read. With it: the limits file is missing (a warning when the sink is set up), is not a regular file, or, on Unix, can be written by group or other users, or read by them while its folder, after following links, is not open to its owner only. That last one is an error, where the tier-0 events file gets a warning: looptender refuses the file. Windows reports the DACL check instead of mode bits and cannot confirm the file is private |
 | `agent.primary.session` | the session has ended and not started again, or it reads between turns, working, waiting on a person or errored while the loop is held for a person (both warnings; unavailable when its state is unknown). It reads the events file as a check does, keeps nothing, and leaves the loop's place in the file where it was. Printed after the steps above and not counted by `next` |
 | `agent.<id>.next` | some step above needs attention: it repeats that step's fix |
 

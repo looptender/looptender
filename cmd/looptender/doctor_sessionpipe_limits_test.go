@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -111,6 +112,21 @@ func TestDoctorRefusesALimitsFileOthersCanRead(t *testing.T) {
 		}
 		if strings.Contains(r.Checks[0].Message+r.Checks[0].Fix, "FICTIONAL") {
 			t.Errorf("mode %o: the check names the file: %+v", mode, r.Checks[0])
+		}
+	}
+	private := filepath.Join(dir, "private")
+	if err := os.Mkdir(private, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for mode, want := range map[os.FileMode]string{0o644: "ok", 0o664: "error"} {
+		inside := filepath.Join(private, "FICTIONAL-limits.jsonl")
+		if err := errors.Join(os.WriteFile(inside, nil, 0o600), os.Chmod(inside, mode)); err != nil {
+			t.Fatal(err)
+		}
+		var r doctorReport
+		doctorSessionpipeLimits(&r, "p", inside)
+		if r.Checks[0].Status != want || want == "ok" && !strings.Contains(r.Checks[0].Message, "its folder is open to its owner only") {
+			t.Errorf("mode %o in an owner-only folder: %+v, want %s", mode, r.Checks[0], want)
 		}
 	}
 	var events doctorReport

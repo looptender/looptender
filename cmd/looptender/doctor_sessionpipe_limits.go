@@ -54,21 +54,23 @@ func doctorSessionpipeLimits(r *doctorReport, prefix, path string) {
 			sinkReady = true
 		}
 	}
-	_, err := sessionpipe.CheckLimitsFile(path)
+	info, err := sessionpipe.CheckLimitsFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist) && sinkReady:
-		r.add(id, "warning", "The tier-1 file sink is set up, but the limits file does not exist yet. sessionpipe would create it readable by other users, and looptender does not read it then.", "Create it yourself, private to your account (install -m 600 /dev/null PATH, with PATH the path in sessionpipe.limits_file), then run doctor again.")
+		r.add(id, "warning", "The tier-1 file sink is set up, but the limits file does not exist yet. sessionpipe would create it readable by other users, and looptender does not read it then unless its folder is open to its owner only.", "Create it yourself, private to your account (install -m 600 /dev/null PATH, with PATH the path in sessionpipe.limits_file), then run doctor again.")
 	case errors.Is(err, os.ErrNotExist):
 		r.add(id, "error", "The sessionpipe limits file does not exist yet, so no limit is read.", sessionpipeLimitsCreateFix+sessionpipeLimitsSinkCommand()+", with PATH the absolute path in sessionpipe.limits_file.")
 	case errors.Is(err, sessionpipe.ErrLimitsNotRegular):
 		r.add(id, "error", "The sessionpipe limits file is not a regular file.", "Point sessionpipe.limits_file at the tier-1 file sink's file.")
 	case errors.Is(err, sessionpipe.ErrLimitsOpenToOthers):
-		r.add(id, "error", "Other users can read or write the sessionpipe limits file. It holds tier-1 events: tool names, changed paths, error text and the words of permission requests. looptender refuses it and reads no limit until it is private.", "Make it private to your account (chmod 600). Doctor never changes permissions.")
+		r.add(id, "error", "Other users can read or write the sessionpipe limits file. It holds tier-1 events: tool names, changed paths, error text and the words of permission requests. looptender refuses it and reads no limit until it is private.", "Make it private to your account (chmod 600), or remove group and other write access and keep it in a folder open to its owner only. Doctor never changes permissions.")
 	case err != nil:
 		r.add(id, "error", "The sessionpipe limits file is inaccessible.", "Check its access permissions.")
 	case runtime.GOOS == "windows":
 		doctorACL(r, id+".acl", path, false, doctorACLMetadata)
 		r.add(id, "unavailable", "The limits file exists; Windows mode bits do not establish who can read it, so doctor cannot confirm it is private. See the separate DACL metadata check.", "Keep it in a folder only your account can read. It holds tier-1 events: tool names, changed paths and error text.")
+	case info.Mode().Perm()&0o077 != 0:
+		r.add(id, "ok", "The sessionpipe limits file exists. Its mode lets other users read it, but its folder is open to its owner only, so they cannot reach it. looptender decodes only the usage windows and the error class of a turn from it.", "")
 	default:
 		r.add(id, "ok", "The sessionpipe limits file exists and only its owner can read or write it. looptender decodes only the usage windows and the error class of a turn from it.", "")
 	}

@@ -92,3 +92,34 @@ func TestLimitsFileOthersCanReadIsNotRead(t *testing.T) {
 		t.Fatalf("a private limits file: %v, class %q", limitsRefusal(f.a), o.ErrorClass)
 	}
 }
+
+func TestLimitsFileInAnOwnerOnlyFolder(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(folder, "limits.jsonl")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link.jsonl")
+	if err := os.Symlink(file, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		folder, file os.FileMode
+		refused      bool
+	}{
+		{0o700, 0o644, false}, {0o700, 0o640, false}, {0o700, 0o664, true}, {0o700, 0o602, true},
+		{0o710, 0o644, true}, {0o701, 0o644, true}, {0o755, 0o644, true}, {0o755, 0o600, false},
+	} {
+		if err := errors.Join(os.Chmod(folder, tc.folder), os.Chmod(file, tc.file)); err != nil {
+			t.Fatal(err)
+		}
+		for name, path := range map[string]string{"file": file, "link": link} {
+			if _, err := CheckLimitsFile(path); errors.Is(err, ErrLimitsOpenToOthers) != tc.refused || !tc.refused && err != nil {
+				t.Errorf("%s, folder %o, file %o: %v, want refused %v", name, tc.folder, tc.file, err, tc.refused)
+			}
+		}
+	}
+}
