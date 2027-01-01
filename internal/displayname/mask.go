@@ -22,7 +22,7 @@ var noteIdentifiers = []noteShape{
 	{re: noteAbsolutePath, lead: true},
 	{re: noteEncodedPath},
 	{re: noteRelativePath, lead: true, when: noteReachingPath},
-	{re: regexp.MustCompile(`\[[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*\](:\d{1,5})?|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}`), when: noteIPv6},
+	{re: regexp.MustCompile(`\[[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*\](:\d{1,5})?|(?:[0-9A-Fa-f]{0,4}:){2,7}(?:(?:\d{1,3}\.){3}\d{1,3}|[0-9A-Fa-f]{0,4})`), when: noteIPv6},
 	{re: regexp.MustCompile(`\b(thr|loop|proj|env|host)_[A-Za-z0-9_-]+`)},
 	{re: regexp.MustCompile(`\b\d+(\.\d+)+(:\d{1,5})?\b`), when: noteIPv4},
 	{re: regexp.MustCompile(`[A-Za-z0-9_-]{20,}`), when: noteLongCode},
@@ -101,7 +101,11 @@ func noteIPv6(m string) bool {
 		return true
 	}
 	groups := strings.Split(m, ":")
-	if len(groups) != 8 {
+	want := 8
+	if last := len(groups) - 1; strings.Contains(groups[last], ".") {
+		groups, want = groups[:last], 6
+	}
+	if len(groups) != want {
 		return false
 	}
 	for _, g := range groups {

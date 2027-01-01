@@ -55,7 +55,7 @@ func (c sessionCost) turnCost(r Reading, checked []string) (cost *float64, basis
 		return full(decide.CountedVersionFailed)
 	case c.Device == deviceUnreadable, !slices.Contains(checked, c.Version) && c.Device != devicePassed:
 		return full(decide.CountedVersionNotChecked)
-	case c.Tokens <= 0 || *r.CostUSD < c.USD || r.SessionTokens < c.Tokens+r.TurnTokens:
+	case !c.continuedBy(r):
 		return full(decide.CountedTotalNotConfirmed)
 	}
 	own := *r.CostUSD - c.USD
@@ -64,6 +64,27 @@ func (c sessionCost) turnCost(r Reading, checked []string) (cost *float64, basis
 		counted = decide.CountedDifferenceOnDevice
 	}
 	return &own, priceBasis(own, r.Models, c.Models, c.Models), counted
+}
+
+func (c sessionCost) continuedBy(r Reading) bool {
+	if c.New || c.Session == "" || c.Tokens <= 0 || *r.CostUSD < c.USD {
+		return false
+	}
+	if r.CapCrossedAtOnce && (*r.CostUSD <= c.USD || r.SessionTokens <= c.Tokens) {
+		return false
+	}
+	return r.SessionTokens >= c.Tokens+r.TurnTokens
+}
+
+func (c sessionCost) ledgerCost(r Reading) *float64 {
+	if r.CostUSD == nil || r.NoUsage != "" {
+		return nil
+	}
+	if !c.continuedBy(r) {
+		return r.CostUSD
+	}
+	own := *r.CostUSD - c.USD
+	return &own
 }
 
 const (

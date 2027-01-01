@@ -1,0 +1,1 @@
+- Names and notes hide the whole of an IPv6 address that ends in an IPv4 address, such as `::ffff:192.0.2.1`. Before, its last three numbers stayed visible.

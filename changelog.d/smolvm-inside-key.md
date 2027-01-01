@@ -1,0 +1,1 @@
+- The guide to [running Looptender inside a smolvm machine](docs/smolvm-inside.md) now says how to give Claude Code its key there without writing the real key in the machine.

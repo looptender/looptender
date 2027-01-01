@@ -1,0 +1,1 @@
+- The turn check reads a code block that contains another code block correctly. Before, an example inside it could count as something the agent or person said.

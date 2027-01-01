@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 func (h serviceHost) backend() string {
@@ -44,13 +46,25 @@ func serviceDefinition(p servicePlan) ([]byte, error) {
 func systemdQuote(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, `%`, `%%`).Replace(s) + `"`
 }
+
+const systemdKeepAfterMemoryKill = "OOMPolicy=continue\n"
+
 func systemdDefinition(p servicePlan) []byte {
 	args := serviceArguments(p)
 	args[0] = ":" + args[0]
 	for i := range args {
 		args[i] = systemdQuote(args[i])
 	}
-	return []byte("[Unit]\nDescription=keepgoing loop supervisor\n\n[Service]\nType=exec\nExecStart=" + strings.Join(args, " ") + "\nWorkingDirectory=" + strings.ReplaceAll(filepath.Dir(p.Config)+"/", "%", "%%") + "\nEnvironment=" + systemdQuote("PATH="+p.SearchPath) + " \"BB_THREAD_ID=\"\nRestart=on-failure\nRestartSec=30s\nTimeoutStopSec=10s\nKillMode=process\nStandardOutput=null\nStandardError=null\n\n[Install]\nWantedBy=default.target\n")
+	return []byte("[Unit]\nDescription=keepgoing loop supervisor\n\n[Service]\nType=exec\nExecStart=" + strings.Join(args, " ") + "\nWorkingDirectory=" + strings.ReplaceAll(filepath.Dir(p.Config)+"/", "%", "%%") + "\nEnvironment=" + systemdQuote("PATH="+p.SearchPath) + " \"BB_THREAD_ID=\"\nRestart=on-failure\nRestartSec=30s\nTimeoutStopSec=10s\nKillMode=process\n" + systemdKeepAfterMemoryKill + "StandardOutput=null\nStandardError=null\n\n[Install]\nWantedBy=default.target\n")
+}
+
+func earlierServiceDefinition(p servicePlan, actual []byte) bool {
+	return p.Backend == "systemd" && bytes.Equal(actual, bytes.Replace(systemdDefinition(p), []byte("\n"+systemdKeepAfterMemoryKill), []byte("\n"), 1))
+}
+
+func managedServiceDefinition(p servicePlan, actual []byte) bool {
+	current, err := serviceDefinition(p)
+	return err == nil && (bytes.Equal(actual, current) || earlierServiceDefinition(p, actual))
 }
 
 const systemctlLimit = 10 * time.Second
@@ -180,7 +194,48 @@ func activateSystemdService(e env, h serviceHost, p servicePlan, r serviceReport
 	return printService(e, r, asJSON, exitOK)
 }
 
-func removeSystemdService(e env, h serviceHost, p servicePlan, definition []byte, r serviceReport, asJSON bool) int {
+func systemdMemoryKillPolicy(ctx context.Context, h serviceHost, p servicePlan) string {
+	out, code, err := h.query(ctx, "show", "--property=OOMPolicy", p.Label)
+	if err != nil || code != 0 {
+		return ""
+	}
+	value, _ := strings.CutPrefix(strings.TrimSpace(string(out)), "OOMPolicy=")
+	return value
+}
+
+func updateSystemdService(e env, h serviceHost, p servicePlan, definition []byte, r serviceReport, asJSON bool) int {
+	s := inspectSystemd(e.ctx, h, p)
+	if s.registration != "loaded" {
+		e.errf("service: the unit was written by an earlier version, but its registration could not be verified; nothing changed; inspect service status")
+		return exitFailed
+	}
+	if b, present, err := readServiceFile(p.Definition); err != nil || !present || !earlierServiceDefinition(p, b) {
+		e.errf("service: definition changed during the update; nothing changed")
+		return exitFailed
+	}
+	if err := snapshot.WriteFileAtomic(p.Definition, definition, 0o600, true); err != nil {
+		e.errf("service: cannot write the updated definition; the earlier one is unchanged")
+		return exitFailed
+	}
+	if err := serviceManager(e.ctx, h, "daemon-reload"); err != nil {
+		e.errf("service: %v; the unit file is updated but systemd has not read it; run systemctl --user daemon-reload", err)
+		return exitFailed
+	}
+	s = inspectSystemd(e.ctx, h, p)
+	r.Registration, r.ActiveState, r.UnitFileState = s.registration, s.active, s.unitFile
+	if s.registration != "loaded" {
+		e.errf("service: the unit file is updated, but its registration could not be verified afterwards; inspect service status")
+		return exitFailed
+	}
+	if systemdMemoryKillPolicy(e.ctx, h, p) != "continue" {
+		e.errf("service: the unit file is updated, but systemd does not report OOMPolicy=continue for it; systemd 243 or later is needed")
+		return exitFailed
+	}
+	r.Message = "User unit updated in place and reloaded; systemd reports OOMPolicy=continue. The service was not restarted, and its recorded paths, loop controls and ownership are unchanged."
+	return printService(e, r, asJSON, exitOK)
+}
+
+func removeSystemdService(e env, h serviceHost, p servicePlan, r serviceReport, asJSON bool) int {
 	fail := func() int {
 		e.errf("service: removal incomplete; recovery record retained; inspect service status/remove")
 		return exitFailed
@@ -231,7 +286,7 @@ func removeSystemdService(e env, h serviceHost, p servicePlan, definition []byte
 		return fail()
 	}
 	b, present, err := readServiceFile(p.Definition)
-	if err != nil || (present && !bytes.Equal(b, definition)) {
+	if err != nil || (present && !managedServiceDefinition(p, b)) {
 		return fail()
 	}
 	if present {
@@ -246,7 +301,7 @@ func removeSystemdService(e env, h serviceHost, p servicePlan, definition []byte
 	if inspectSystemd(e.ctx, h, p).registration != "absent" {
 		return fail()
 	}
-	if err := removeServiceFiles(h, p.StateDir, p, definition); err != nil {
+	if err := removeServiceFiles(h, p.StateDir, p); err != nil {
 		return fail()
 	}
 	r.Recorded, r.DefinitionPresent, r.Registration = false, false, "absent"

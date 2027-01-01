@@ -1,0 +1,1 @@
+- `ci-wait` counts each workflow separately when two share a name. Before, only the newest run under that name counted, so the command could report success while the other workflow had failed or was still running.

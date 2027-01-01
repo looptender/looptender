@@ -151,14 +151,13 @@ func Prose(text string) string {
 	for _, line := range strings.Split(text, "\n") {
 		trimmed := strings.TrimLeft(line, " \t")
 		if fence != "" {
-			if strings.HasPrefix(trimmed, fence) {
+			if f := fenceOf(trimmed); strings.HasPrefix(f, fence) && f == strings.TrimSpace(trimmed) {
 				fence = ""
 			}
 			b.WriteString("\n")
 			continue
 		}
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			fence = trimmed[:3]
+		if fence = fenceOf(trimmed); fence != "" {
 			b.WriteString("\n")
 			continue
 		}
@@ -170,6 +169,15 @@ func Prose(text string) string {
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+func fenceOf(line string) string {
+	for _, mark := range []string{"`", "~"} {
+		if run := len(line) - len(strings.TrimLeft(line, mark)); run >= 3 {
+			return line[:run]
+		}
+	}
+	return ""
 }
 
 func listItem(trimmed string) bool {
