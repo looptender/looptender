@@ -374,8 +374,8 @@ The Grok Build CLI adapter is in v0.2.0, not v0.1.5. It accepts `transport` (`pr
 
 Fallbacks and switch-back depend on the transport:
 
-- **`print`:** the loop runs alone. A route list, an enabled `switch_back` and a print-mode Grok Build fallback candidate are refused, because print mode reports no structured error classes or reset times and every failure stays `unknown`. `init --agent cursor` writes this transport.
-- **`acp`:** the loop may have `fallbacks` and `switch_back`, and Grok Build may be a fallback candidate, written by hand ([candidates](fallbacks.md#candidates)). A refusal is classified, and so is a rate limit that carries a structured sign of one. Experimental: tested only with stand-in agents. See [the ACP transport](cursor.md#the-acp-transport).
+- **`print`:** the loop runs alone. A route list, an enabled `switch_back` and a print-mode Grok Build fallback candidate are refused, because print mode reports no structured error classes or reset times and every failure stays `unknown`. `init --agent cursor` writes this transport when `agent` is on `PATH`.
+- **`acp`:** the loop may have `fallbacks` and `switch_back`, and Grok Build may be a fallback candidate, written by hand ([candidates](fallbacks.md#candidates)). A refusal is classified, and so is a rate limit that carries a structured sign of one. `init --agent cursor --grok-transport acp` writes this transport. Experimental: tested only with stand-in agents. See [the ACP transport](cursor.md#the-acp-transport).
 
 See [Grok Build supervision](cursor.md) for stdin transport, exact identity, output bounds, permission behavior and unverified live acceptance.
 
