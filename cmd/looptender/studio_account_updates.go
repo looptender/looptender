@@ -30,12 +30,13 @@ type studioAccountUpdates struct {
 }
 
 type studioFixContext struct {
-	provider          string
-	canReauth         bool
-	launcherVersion   string
-	launcherSupported bool
-	launcherUnsigned  bool
-	launcherUnchecked bool
+	provider            string
+	canReauth           bool
+	launcherVersion     string
+	launcherSupported   bool
+	launcherUnsigned    bool
+	launcherUnchecked   bool
+	launcherUnversioned bool
 }
 
 type dockAccountUpdating struct {
@@ -143,7 +144,7 @@ func studioAccountUpdatesFor(a accountuse.AccountUse, updating map[string]dockAc
 		if !ok {
 			continue
 		}
-		got := studioUpdatesOf(u.updating, u.status, studioFixContext{provider: a.Provider, canReauth: canReauth[h], launcherVersion: launcher.version, launcherSupported: launcher.supported, launcherUnsigned: launcher.unsigned, launcherUnchecked: launcher.unchecked})
+		got := studioUpdatesOf(u.updating, u.status, studioFixContext{provider: a.Provider, canReauth: canReauth[h], launcherVersion: launcher.version, launcherSupported: launcher.supported, launcherUnsigned: launcher.unsigned, launcherUnchecked: launcher.unchecked, launcherUnversioned: launcher.unversioned})
 		if studioUpdatesRefresh(got.State) {
 			return got
 		}
@@ -165,6 +166,9 @@ func studioFixFor(state, reason string, status accounts.Status, fc studioFixCont
 		}
 		if fc.launcherSupported {
 			return studioActionAccountUseLauncher, ""
+		}
+		if fc.launcherUnversioned {
+			return "", studioClaudeUnversioned
 		}
 		if fc.launcherUnchecked {
 			return "", "Checking the installed Claude Code (" + fc.launcherVersion + "); the fix appears here once that check finishes."

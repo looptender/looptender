@@ -123,3 +123,36 @@ func TestProgramPathClaudeBundle(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeProgramVersion(t *testing.T) {
+	bundles := filepath.Join("example", "versions", "bundles")
+	program := filepath.Join("claude.app", "Contents", "MacOS", "claude")
+	for path, want := range map[string]string{
+		filepath.Join("example", "versions", "2.1.341"):                                        "2.1.341",
+		filepath.Join(bundles, "2.1.354@example.1a2b", program):                                "2.1.354",
+		filepath.Join(bundles, "2.1.354", program):                                             "2.1.354",
+		filepath.Join(bundles, "2.1@example", program):                                         "",
+		filepath.Join(bundles, "example", program):                                             "",
+		filepath.Join(bundles, "2.1.354@example", "other.app", "Contents", "MacOS", "claude"):  "",
+		filepath.Join(bundles, "2.1.354@example", "claude.app", "Contents", "other", "claude"): "",
+		filepath.Join("example", "bin", "claude"):                                              "",
+		"": "",
+	} {
+		if got := ClaudeProgramVersion(path); got != want {
+			t.Errorf("%q: %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestClaudeBundleElsewhereIsNotFollowed(t *testing.T) {
+	home, versions, launcher := installedClaude(t)
+	path := filepath.Join(home, "elsewhere", "2.1.354@example", "claude.app", "Contents", "MacOS", "claude")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	point(t, launcher, path)
+	gone := filepath.Join(versions, "2.1.326")
+	if got := ProgramPath(Entry{CLI: gone, Provider: "claude-code"}); got != gone {
+		t.Fatalf("followed %q", got)
+	}
+}

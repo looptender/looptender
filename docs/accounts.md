@@ -1115,6 +1115,10 @@ across updates without being changed:
   recorded path, and so its binding.
 - Any other path is used as recorded, as before.
 
+Newer versions install as an app bundle: `versions/<version>` is then a link into
+`versions/bundles/<version>@<build>/claude.app`. Looptender takes the version it
+shows from that folder's name.
+
 The binding records the selection's path, so it holds across updates. The selection
 snapshot and the usage grant's stamp record the resolved build's own file, so an
 update counts as a changed program: a read in progress when the build changes is
@@ -1128,7 +1132,9 @@ that selection at the Claude Code launcher found on the search path or in
 `~/.local/bin`, as `accounts update --cli` would, through a review and a
 confirmation. It is offered only when the launcher names a build the usage reader
 admits (signed by Anthropic and at least the minimum version), shows only versions
-(no paths), keeps every other field, and runs the sign-in check once afterwards. It
+(no paths), keeps every other field, and runs the sign-in check once afterwards. If
+the version cannot be read from the install, the row says so and names
+`looptender accounts update --cli` instead. It
 is a person's action, in a local Studio started with `--allow-changes`.
 
 The sign-in check (`--version`, `auth status --json`) runs the resolved build.

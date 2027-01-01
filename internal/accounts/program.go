@@ -6,7 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
+
+var ClaudeVersion = regexp.MustCompile(`^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}$`)
 
 var codexRelease = regexp.MustCompile(`^([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)(?:-(?:aarch64|x86_64)-[0-9A-Za-z_-]+)?$`)
 
@@ -112,11 +115,27 @@ func claudeInstalledLauncher(path string) (string, bool) {
 			return target, true
 		}
 	}
-	bundle := filepath.Dir(filepath.Dir(filepath.Dir(target)))
-	if filepath.Dir(filepath.Dir(bundle)) != filepath.Join(versions, "bundles") || filepath.Base(bundle) != "claude.app" || target != filepath.Join(bundle, "Contents", "MacOS", "claude") {
+	if build, ok := claudeBundleFolder(target); !ok || filepath.Dir(build) != filepath.Join(versions, "bundles") {
 		return "", false
 	}
 	return target, true
+}
+
+func claudeBundleFolder(program string) (string, bool) {
+	bundle := filepath.Dir(filepath.Dir(filepath.Dir(program)))
+	build := filepath.Dir(bundle)
+	return build, filepath.Base(bundle) == "claude.app" && program == filepath.Join(bundle, "Contents", "MacOS", "claude")
+}
+
+func ClaudeProgramVersion(program string) string {
+	name := filepath.Base(program)
+	if build, ok := claudeBundleFolder(program); ok {
+		name, _, _ = strings.Cut(filepath.Base(build), "@")
+	}
+	if !ClaudeVersion.MatchString(name) {
+		return ""
+	}
+	return name
 }
 
 func codexInstalledRelease(path string) (string, bool) {
