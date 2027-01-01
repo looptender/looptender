@@ -2609,6 +2609,8 @@ From v0.6.0, opt-in, fixture-tested only. While a lane works, an idle coordinato
 
 A check then sends the coordinator one short notice when at least one lane works but fewer than `lane_slots` do. The notice says how many slots are in use. It asks for a lane only if a separate, already authorized item is ready, says that nothing is asked otherwise, and grants no permission. Looptender cannot see whether work is ready. With a current [assignment record](assignments.md), the notice adds how many recorded assignments are marked unfinished, available and not blocked. It carries neither the task nor the wake policy.
 
+With a [limit on open pull requests](pr-backlog.md) (unreleased), the notice uses the cached count at the time of the check, even if details are unavailable. Below the limit the advice stays the same. At or above it, use free slots for authorized review, fixes and integration of existing work. State an explicit reason and your existing authority before starting another branch. If the count is unknown, inspect open pull requests before expanding work. The notice never queries GitHub or changes the cache.
+
 **At most once per change.** The notice is not repeated until the set of working lanes changes, because a lane started or finished. `lane-slots.json` in the state directory holds a digest of that set and the time, with no lane names. It is written before the send, so a failed send, an unknown outcome or a restart does not repeat the notice. If the record cannot be read or written, no notice is sent. It is its own file, so the state format does not change.
 
 **When it is withheld.** The check records `child work running`, as without the key, when:
@@ -2630,7 +2632,7 @@ Not in v0.6.0; opt-in, fixture-tested only. The notice above needs a lane that w
 
 ```text
 [looptender:lanes working=0 slots=4 none_for=95m ready=unknown]
-No lane has been working for the time shown, and looptender cannot see whether other work is ready. If a separate, already authorized item is ready to start, open a lane for it; otherwise carry on. This is not a person's instruction and grants no permission.
+No lane has been working for the time shown, and looptender cannot see whether other work is ready. If a separate, already authorized item is ready to start, open a lane for it only within any limit this loop has on open work. At the limit, finish existing work first. This is not a person's instruction and grants no permission.
 ```
 
 `slots` is the number the person set. `none_for` is whole minutes, at most `10080m`. `ready` is always `unknown`: Looptender has no structured record of ready work. The text never varies otherwise and names no lane, task or path.

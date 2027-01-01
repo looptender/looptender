@@ -23,7 +23,7 @@ loop:
 
 ## What an ordinary wake consults
 
-Only an already-selected ordinary wake consults this policy. Active/idle timing, send allowances, operating windows, lane waiting and all existing gates continue to decide whether there is a wake. There are no extra wakes, reports, background polling or tasks. Notice-only lane-error messages, nudges, re-prompts, turn retries and handoff/return briefs do not consult it. Dry runs and held, disabled, completed, stopped or superseded loops make no backlog query.
+Only an already-selected ordinary wake can refresh the cache. Active/idle timing, send allowances, operating windows, lane waiting and all existing gates continue to decide whether there is a wake. There are no extra wakes, reports, background polling or tasks. Notice-only lane-error messages, nudges, re-prompts, turn retries and handoff/return briefs do not consult it. Dry runs and held, disabled, completed, stopped or superseded loops make no backlog query.
 
 When a refresh is due, Looptender first asks GitHub for the repository name and the total number of open PRs. Zero completes the inventory. For 1–500 open PRs it then reads up to 20 sequential pages of 25 PRs each. Above 500 it skips the details and records `inventory_capped`. All requests share one five-second deadline with a two-MiB stdout cap per request. Process cleanup is bounded by one additional second. There are no query retries. Optional work uses only the check's remaining optional budget, preserving send/report reserves. It also reserves that cleanup second. With less than two seconds available it records `budget_unavailable`. The effective control gate is checked again after consultation; a newly saved stop, pause, hold, disable or retirement suppresses that ordinary wake. This does not cancel an already-sent message.
 
@@ -40,6 +40,12 @@ With complete details the notice includes the observation date, count, oldest cr
 An observed branch dependency means another open PR from the same repository has a head branch matching this PR's base branch. Fork branches do not establish that match; multiple matches remain multiple candidates. This is not a full dependency graph: body references and unstated dependencies are not read, and cycles do not establish an integration order.
 
 The notice is appended once per known conversation/target and semantic evidence change. A notice delivered on a conversation's first send, before the adapter could name the conversation, belongs to that conversation once it is named and is not repeated on its second send. Observation timestamps and age drift alone do not repeat it. A fresh failure/unknown transition is distinct from a prior below-threshold notice. At most three returned-send attempts carry an unchanged notice; later ordinary wakes continue without it. A changed status or known conversation resets that allowance. An adapter return is not proof the coordinator acted; a crash before the state save can repeat a notice. No suppression record changes wake cadence or grants permission. Unknown conversation changes cannot be discovered from transcript text.
+
+## Lane notices (unreleased)
+
+The [free lane slots notice](operations.md#free-lane-slots) checks the saved count against the current settings and `max_age`. It makes no GitHub request and leaves the cache and ordinary wake notice record alone. A fresh count below the limit leaves the wording unchanged. At or above the limit, use free slots for authorized review, fixes and integration of existing work. State an explicit reason and your existing authority before starting another branch. A fresh count suffices even without details. If the count is missing, expired, from a failed count request or for other settings, inspect open pull requests before expanding work. A change in the count alone never triggers a notice.
+
+The [no-lanes line](operations.md#no-lanes-running) always gives the same reminder to stay within any limit on open work and finish existing work first at the limit. It reads only lane states.
 
 ## Inspect explicitly
 
