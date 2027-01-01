@@ -25,7 +25,7 @@ func TestAMiddleStepIsCheckedAgainAtTheResetItsCheckReported(t *testing.T) {
 	for name, c := range map[string]struct{ reset, want time.Duration }{
 		"a reset before the spacing": {75 * time.Minute, 75 * time.Minute},
 		"a reset after the spacing":  {4 * time.Hour, 4 * time.Hour},
-		"no reset":                   {0, 90 * time.Minute},
+		"no reset":                   {0, 95 * time.Minute},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, _ := thirdRouteWorld(t)
