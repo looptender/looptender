@@ -140,7 +140,9 @@ func TestWakeReviewIsMadeFromTheConfiguration(t *testing.T) {
 				t.Errorf("%s: the review lacks %q:\n%s", c.name, want, got)
 			}
 		}
-		if !strings.Contains(got, "only while it runs sessionpipe wait.") || !strings.Contains(got, "              Run `sessionpipe wait` in the background and keep it running.\n") || strings.Contains(got, "arrives there") {
+		claude := strings.HasPrefix(c.loop.Agent.Sessionpipe.Session, "claude-code:")
+		if strings.Contains(got, "only while it runs sessionpipe wait.") != claude || strings.Contains(got, "              Run `sessionpipe wait` in the background and keep it running.\n") != claude || strings.Contains(got, "sessionpipe wait") != claude ||
+			strings.Contains(got, "An open Codex chat is not known to answer a wake.\n              Sessionpipe may refuse it.\n") == claude || strings.Contains(got, "arrives there") {
 			t.Errorf("%s: the review promises the wake in the open chat:\n%s", c.name, got)
 		}
 	}

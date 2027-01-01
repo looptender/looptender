@@ -640,7 +640,7 @@ nothing and writes nothing.
   is sent, how many times at most, the command that sends it, what is never
   sent, what you turn on in Sessionpipe, and how to stop it. Hidden characters
   in the text are shown as escapes.
-- **Where a wake lands.** In a chat you have open in a window, only while the
+- **Where a wake lands.** In a Claude Code chat you have open in a window, only while the
   chat runs `sessionpipe wait`. The review shows the words to type, and setup ends with
   them ([below](#a-wake-in-an-open-chat)).
 - **What it writes:** `send: wake_only`, your text as `wake.md` beside the
@@ -702,7 +702,9 @@ wakes reached a real session. A copy answered
 [the first](testing.md#sessionpipe-first-wake-to-a-real-agent-2027-01-01). The
 other two were answered in a chat open in VS Code, with `sessionpipe wait`
 running in it: [one in 13.5 seconds](testing.md#sessionpipe-a-wake-into-an-open-vs-code-chat-2027-01-01),
-[one in 7.8](testing.md#lanes-from-a-vs-code-chat-2027-01-01). Other agents, Linux
+[one in 7.8](testing.md#lanes-from-a-vs-code-chat-2027-01-01). An open Codex chat is
+not known to answer a wake, and sessionpipe may refuse it: the review says so, and
+setup does not print the words for it. Other agents, Linux
 and Windows have not been checked.
 
 <a id="observed-children"></a>

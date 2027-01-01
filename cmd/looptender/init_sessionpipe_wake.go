@@ -98,11 +98,25 @@ func wakeReview(loop config.Loop, wake, source string) (string, error) {
 		}
 	}
 	b.WriteString("This loop will SEND to a session. Read before you answer.\n\n")
-	row("Session:", session,
-		"An observed session is usually one you have open and type into.",
-		"The wake can reach that open chat only while it runs sessionpipe wait.",
-		"Otherwise a copy of the session answers, or sessionpipe refuses, and",
-		"the chat shows nothing.")
+	open := []string{session, "An observed session is usually one you have open and type into."}
+	setUp := []string{wakeAskOn, wakeAllowFolder,
+		"with the folder the session works in.",
+		"looptender runs neither. Until both are done every wake is",
+		"refused and nothing reaches the session."}
+	if waitReachesChat(session) {
+		open = append(open,
+			"The wake can reach that open chat only while it runs sessionpipe wait.",
+			"Otherwise a copy of the session answers, or sessionpipe refuses, and",
+			"the chat shows nothing.")
+		setUp = append(setUp,
+			"If the session is a chat open in a window, also type this in it:",
+			wakeListenWords)
+	} else {
+		open = append(open,
+			"An open "+chatName(session)+" is not known to answer a wake.",
+			"Sessionpipe may refuse it.")
+	}
+	row("Session:", open...)
 	row("The message:", fmt.Sprintf("%s, %s, from %s (limit %s bytes)", counted(int64(strings.Count(wake, "\n")+1), "line"), counted(int64(len(wake)), "byte"), visibleText(source), grouped(wakeTextLimit)), "---")
 	for _, line := range strings.Split(visibleText(wake), "\n") {
 		row("", "| "+line)
@@ -122,17 +136,24 @@ func wakeReview(loop config.Loop, wake, source string) (string, error) {
 	row("Never:", "no nudge, re-prompt, stop, handoff or move to another route.",
 		"Nothing is sent after a turn that ended in error, whatever the error.",
 		"looptender cannot see a refusal that ended as an ordinary turn.")
-	row("You set up:", wakeAskOn, wakeAllowFolder,
-		"with the folder the session works in.",
-		"looptender runs neither. Until both are done every wake is",
-		"refused and nothing reaches the session.",
-		"If the session is a chat open in a window, also type this in it:",
-		wakeListenWords)
+	row("You set up:", setUp...)
 	row("Stop it:", "looptender pause or stop, at any time; or remove the send and",
 		"prompt_file lines. A wake already sent is not taken back.")
 	row("Older builds:", "a looptender from before v0.3.0 refuses this configuration and",
 		"stops checking the loop.")
 	return b.String(), nil
+}
+
+func waitReachesChat(session string) bool {
+	harness, _, ok := config.SplitSessionpipeRef(session)
+	return ok && harness == claudeCodeHarness
+}
+
+func chatName(session string) string {
+	if harness, _, ok := config.SplitSessionpipeRef(session); ok && harness == "codex" {
+		return "Codex chat"
+	}
+	return "chat of this agent"
 }
 
 func visibleText(s string) string {

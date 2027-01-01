@@ -43,7 +43,7 @@ VS Code extension; hours of waiting were not tried.
 | Day 2 | Reopens that chat, sends a message, resumes the loop | `between turns` | Yes | | |
 
 **A plain terminal** is the same. **Codex is watched only:** its hooks must be
-trusted first, Sessionpipe refuses a wake to an open Codex session, and lanes
+trusted first, an open Codex chat is not known to answer a wake, and lanes
 for one are not built. Its commands do get the right id, in `CODEX_SESSION_ID`
 (source, 0.177.4).
 

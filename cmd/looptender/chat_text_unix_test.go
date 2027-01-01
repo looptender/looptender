@@ -253,3 +253,36 @@ func TestInitEndsWithTheTextForTheChat(t *testing.T) {
 		t.Errorf("json: exit %d %q %s", code, r.ChatText, errOut)
 	}
 }
+
+func TestContextSaysWhatLooptenderDoesWithItsLanes(t *testing.T) {
+	const old = "looptender does not message or create them"
+	o := newObservedLoops(t)
+	cfg := filepath.Join(o.dir, "example-chat.yaml")
+	lanes := fmt.Sprintf("  progress: {repositories: [%s]}\n  lane_routes:\n    - id: lane-docs\n      adapter: claude\n      claude: {workdir: %s, cli: /example/claude}\n", o.dir, o.dir)
+	write(t, cfg, o.body("example-chat", "claude-code:"+observedOwnSession, lanes), 0o600)
+	o.cli(exitOK, "enable", "-c", cfg)
+	t.Setenv("CLAUDE_CODE_SESSION_ID", observedOwnSession)
+	says := func(name string, on bool) {
+		t.Helper()
+		_, _, text, _ := o.here()
+		if strings.Contains(text, old) == on || strings.Contains(text, "starts one only when this session or a person asks") != on || strings.Contains(text, " lanes spawn -c ") != on {
+			t.Errorf("%s:\n%s", name, text)
+		}
+	}
+	says("before lanes are enabled", false)
+	stateDir := filepath.Join(o.dir, "example-chat-state")
+	if err := nativelane.EnableWith(stateDir, 1, 2, "claude-code", nativelane.GitOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	says("lanes on", true)
+	if err := nativelane.Disable(stateDir); err != nil {
+		t.Fatal(err)
+	}
+	says("lanes off again", false)
+	record, err := filepath.Glob(filepath.Join(nativelane.Dir(stateDir), "*.json"))
+	if err != nil || len(record) != 1 {
+		t.Fatalf("the lanes record: %v %v", record, err)
+	}
+	write(t, record[0], "{not json", 0o600)
+	says("an unreadable record", false)
+}
