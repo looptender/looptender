@@ -102,7 +102,7 @@ One fixed line of numbers and enum values, then one fixed sentence:
 
 ```text
 [looptender:lanes working=0 slots=4 none_for=95m ready=unknown]
-No lane has been working for the time shown, and looptender cannot see whether other work is ready. If a separate, already authorized item is ready to start, open a lane for it; otherwise carry on. This is not a person's instruction and grants no permission.
+No lane has been working for the time shown, and looptender cannot see whether other work is ready. If a separate, already authorized item is ready to start, open a lane for it only within any limit this loop has on open work. At the limit, finish existing work first. This is not a person's instruction and grants no permission.
 ```
 
 | Field | Values |

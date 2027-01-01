@@ -1147,6 +1147,14 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	printReplies(w, out.Replies)
 	printClaims(w, out.Claims)
 	printWakePolicy(w, out.WakePolicy)
+	if policy := cfg.Loop.PRBacklog; policy != nil && st.PRBacklog.Valid(policy.Policy(), now) {
+		c := st.PRBacklog
+		if c.CountOnly != nil {
+			fmt.Fprintf(w, "PR backlog at %s: %d open, details unavailable (%s)\n", when(c.AttemptedAt), *c.CountOnly, c.Failure)
+		} else if c.Failure != "" {
+			fmt.Fprintf(w, "PR backlog at %s: count unknown (%s)\n", when(c.AttemptedAt), c.Failure)
+		}
+	}
 	if n := out.NewThreads; !out.stateUnreadable && (n.Created > 0 || n.Pending || n.ByPersonMove > 0 || n.PersonBad) {
 		fmt.Fprintf(w, "new threads: keepgoing has used %d of at most %d BB thread creation(s) for handoffs", n.Created, n.Max)
 		if n.PersonBad {
