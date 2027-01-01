@@ -253,7 +253,7 @@ func planConfigCopies(cfg *config.Config, dir string, writable serviceFolders) (
 		if c.data != nil {
 			continue
 		}
-		raw, err := os.ReadFile(c.from)
+		raw, err := snapshot.ReadRegular(c.from, config.MaxFileBytes)
 		if err == nil {
 			switch c.from {
 			case path:
@@ -285,7 +285,7 @@ func movePrompt(file, newConfig string) (movedPrompt, error) {
 		return movedPrompt{}, fmt.Errorf("the prompt file cannot be used (%s)", config.PromptFileProblem(err))
 	}
 	m := movedPrompt{text: raw, byHand: string(raw)}
-	if b, err := os.ReadFile(prompt.PolicyRecordPath(file)); err == nil {
+	if b, err := snapshot.ReadRegular(prompt.PolicyRecordPath(file), config.MaxFileBytes); err == nil {
 		m.record = b
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return movedPrompt{}, err

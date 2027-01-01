@@ -231,6 +231,8 @@ type panelPreview struct {
 	Stop      *stopChoices `json:"stop,omitempty"`
 
 	configChanged bool
+	targetChanged bool
+	endsTurn      bool
 
 	LoopsAtLimit []studioReviewAtLimit `json:"loopsAtLimit,omitempty"`
 }
@@ -587,7 +589,19 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 	if !ok {
 		return panelReviewed{}, &panelResult{Outcome: "refused", Text: "This loop is no longer registered. Nothing was changed."}
 	}
+	hold := action == "stop" || action == "pause"
+	if hold && stateFolderUnknown(entry) {
+		return panelOutsideReview(ctx, reader, dir, entry, all, key, action, outsideFolder, now), nil
+	}
 	ctl, why := panelReadControl(entry.StateDir)
+	if hold && !panelGroupLocal(entry, action) {
+		if why != "" {
+			return panelOutsideReview(ctx, reader, dir, entry, all, key, action, outsideControls, now), nil
+		}
+		if !panelGroupConfigured(entry, action) && !panelGroupArchived(entry.StateDir, ctl) {
+			return panelOutsideReview(ctx, reader, dir, entry, all, key, action, outsideConfig, now), nil
+		}
+	}
 	if why != "" {
 		return panelReviewed{}, &panelResult{Outcome: "refused", Text: why, Retry: true}
 	}
@@ -603,6 +617,16 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 	if action == "resume" {
 		if cfg, ok := clientConfig(entry); ok && resumeDeadlineRefusal(cfg, now) != nil {
 			return panelReviewed{}, &panelResult{Outcome: "refused", Text: resumeDeadlineMessage + " Nothing was changed."}
+		}
+	}
+	stays := ""
+	if action == "resume" {
+		if _, _, unread, _ := outsideHolds(entry); unread.text != "" {
+			return panelReviewed{}, &panelResult{Outcome: "refused", Text: unread.short + " Nothing was changed.", Retry: true}
+		}
+		if cfg, ok := clientConfig(entry); ok {
+			ctl = withSavedHold(entry.ConfigPath, cfg, ctl)
+			_, stays = resumeEndsAt(entry.ConfigPath, cfg)
 		}
 	}
 	loop := panelLoopNow(ctx, reader, dir, entry, all, now)
@@ -622,12 +646,18 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 	reach, stopNow := supervise.StopReachUnknown, false
 	if action == "stop" {
 		if cfg, ok := clientHoldConfig(entry); ok {
-			if _, p.configChanged = configChanged(cfg); !p.configChanged {
+			_, p.configChanged = configChanged(cfg)
+			p.endsTurn = p.configChanged && recordedTurnRuns(cfg)
+			p.targetChanged = !p.configChanged && targetChanged(cfg)
+			if !p.configChanged && !p.targetChanged {
 				reach = supervise.CurrentStopReach(cfg)
 				stopNow = studioStopsNow(cfg, reach)
 			}
 			p.Stop, p.Lines = stopChoicesFor(ctx, cfg, p.Lines)
 		}
+	}
+	if stays != "" {
+		p.Lines = append(p.Lines, txt(strings.TrimSpace(stays)))
 	}
 	if action == "resume" {
 		if cfg, ok := clientConfig(entry); ok {
@@ -640,6 +670,22 @@ func panelReviewForCaller(ctx context.Context, registryDir string, reader *dockR
 		}
 	}
 	return panelReviewed{preview: p, studio: studioHoldReview(p, loop, ctl, reach, stopNow, now), stopNow: stopNow, entry: entry, loop: loop.Name, digest: controlDigest(ctl)}, nil
+}
+
+func panelOutsideReview(ctx context.Context, reader *dockReader, dir string, entry registry.Entry, all []registry.Entry, key, action, kind string, now time.Time) panelReviewed {
+	loop := panelLoopNow(ctx, reader, dir, entry, all, now)
+	expires := now.Add(panelHoldFormTTL)
+	p := panelPreviewOf(action, loop, control.File{}, expires, now)
+	p.Key, p.ExpiresAt, p.Lines = key, expires, []dockText{}
+	for _, line := range outsideReviewLines(action, kind) {
+		p.Lines = append(p.Lines, txt(line))
+	}
+	p.Lines = append(p.Lines, txt("If the loop's own controls can be used again when you confirm, the "+action+" is saved in them."))
+	studio := p
+	studio.Confirm = panelActions[action]
+	studio.Details = []dockText{txt("This review expires at ", tm(expires, "clock"), ".")}
+	p.Lines = append(p.Lines, txt("This review expires ", dockUntil(now, expires), "."))
+	return panelReviewed{preview: p, studio: studio, entry: entry, loop: loop.Name}
 }
 
 func (c *panelChanges) keep(value string, f panelForm) {
@@ -714,7 +760,7 @@ func panelApply(ctx context.Context, registryDir, id, action, origin, caller, ex
 		if prepared.Ticket == "" {
 			return prepared.clientHoldReport
 		}
-		done, _ := clientResumeAnswering(ctx, registryDir, id, "resume", prepared.Ticket, false, caller, origin, expect, time.Now, nil, true, opts.AsLimit)
+		done, _ := clientResumeAnswering(ctx, registryDir, id, "resume", prepared.Ticket, false, caller, origin, prepared.expect, time.Now, nil, true, opts.AsLimit)
 		return done.clientHoldReport
 	}
 	if action == "archive" || action == "unarchive" {
@@ -1008,6 +1054,12 @@ func panelJoin(words []string) string {
 func panelOutcome(action string, r clientHoldReport) panelResult {
 	has := func(code string) bool { return slices.Contains(r.Issues, code) }
 	switch {
+	case r.ControlSave == "confirmed" && r.outside != "" && r.CarriedOut != "now" && !r.TurnEnded && !r.TurnAsked:
+		outcome := "done"
+		if r.outside == outsideTarget {
+			outcome = "partial"
+		}
+		return panelResult{Outcome: outcome, Text: outsideOutcome(action, r.outside)}
 	case r.ControlSave == "confirmed" && action == "stop" && r.CarriedOut == "now":
 		text, outcome := "Stopped now, as a check would stop it.", "done"
 		if r.Lanes != nil && r.Lanes.Result != nil {
@@ -1019,13 +1071,20 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 		if has("incident_history_unavailable") || has("run_history_unavailable") {
 			text += " Its history could not record this change."
 		}
-		return panelResult{Outcome: outcome, Text: text}
+		return panelResult{Outcome: outcome, Text: text + alsoOutside(r)}
 	case r.ControlSave == "confirmed" && action == "stop" && r.LeftBecause == configChangedReason:
-		text := stopChangedLine + " " + stopChangedEndIt
-		if r.Lanes != nil {
-			text += " " + stopChangedLanes
+		text, outcome := strings.Join(stopChangedTurn(r.TurnAsked, r.TurnEnded), " "), "partial"
+		if r.TurnEnded {
+			outcome = "done"
 		}
-		return panelResult{Outcome: "partial", Text: text + " " + stopChangedMove}
+		if r.Lanes != nil {
+			text, outcome = text+" "+stopChangedLanes, "partial"
+		}
+		return panelResult{Outcome: outcome, Text: text + alsoOutside(r) + " " + stopChangedMove + savedOutsideToo(r)}
+	case r.ControlSave == "confirmed" && action == "stop" && r.LeftBecause == targetChangedReason:
+		return panelResult{Outcome: "partial", Text: stopTargetLine + " " + stopTargetEndIt}
+	case r.ControlSave == "confirmed" && action == "stop" && r.CarriedOut == "saved_only":
+		return panelResult{Outcome: "partial", Text: stopLocalSaved + savedOutsideToo(r)}
 	case r.ControlSave == "confirmed" && action == "stop" && r.LeftBecause != "":
 		text := "Stop requested: " + map[string]string{
 			"check_running":   "a check of this loop was running, so that check or the next one carries it out.",
@@ -1050,13 +1109,21 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 		if has("incident_history_unavailable") || has("run_history_unavailable") {
 			text += " Its history could not record this change."
 		}
-		return panelResult{Outcome: "done", Text: text}
+		if action == "resume" {
+			text += r.stays
+		}
+		return panelResult{Outcome: "done", Text: text + alsoOutside(r) + savedOutsideToo(r)}
+	case r.outsideErr != nil:
+		return panelResult{Outcome: "uncertain", Text: "The " + action + " is saved in the state folder the loop registry names, but it could not be saved outside it as well. If the configuration names another folder once it loads, the loop is not held there: check its state then."}
 	case r.ControlSave == "unconfirmed", has("ticket_consumption_unconfirmed"), has("interrupted_after_consumption"):
 		return panelResult{Outcome: "uncertain", Text: "looptender could not confirm whether this loop was " + panelDone[action] + ". Check its state before doing anything else."}
 	case has("busy"):
 		return panelResult{Outcome: "refused", Text: "looptender is in the middle of a check on this loop. Nothing was changed.", Retry: true}
 	case has("observation_changed"), has("ticket_unavailable_or_expired"):
 		return panelResult{Outcome: "review_again", Text: "The loop changed since you reviewed it, or the review expired. Nothing was changed. Review it again.", Retry: true}
+	}
+	if r.notSaved != nil {
+		return panelResult{Outcome: "refused", Text: "Nothing was changed: the " + action + " could be saved neither in the loop's own controls nor outside them: " + r.notSaved.Error() + ".", Retry: true}
 	}
 	for _, code := range []string{issueQuestionChanged, issueNotOffered, issueWindowReset} {
 		if has(code) {
@@ -1088,6 +1155,8 @@ func panelOutcome(action string, r clientHoldReport) panelResult {
 			why = "A review could not be prepared."
 		case "cancelled":
 			why = "The request was cut off before anything was saved."
+		case controlLockIssue:
+			why = controlLockFix
 		case "control_or_registration_unavailable":
 			why = "Its control record or registration could not be read."
 		default:

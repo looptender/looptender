@@ -119,7 +119,7 @@ func readPrompt(path string) (string, error) {
 	if !fi.Mode().IsRegular() {
 		return "", errors.New("native lanes: the prompt file is not a regular file")
 	}
-	f, err := os.Open(path)
+	f, err := snapshot.Open(path)
 	if err != nil {
 		return "", err
 	}
@@ -256,7 +256,7 @@ func Spawn(ctx context.Context, r Request, d Deps) (Lane, error) {
 			_ = os.Remove(laneDir)
 			return false, fmt.Errorf("native lanes: handoff folder: %w", err)
 		}
-		if err := os.WriteFile(filepath.Join(laneDir, PromptName), []byte(prompt), 0o600); err != nil {
+		if err := snapshot.WriteRegular(filepath.Join(laneDir, PromptName), []byte(prompt), 0o600); err != nil {
 			return false, err
 		}
 		if profile != nil {

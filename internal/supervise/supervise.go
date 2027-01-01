@@ -18,6 +18,7 @@ import (
 	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/adapter/factory"
+	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/billing"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -89,7 +90,10 @@ type Options struct {
 	InboxDir                string
 	MessagesDir             string
 	ProviderRestrictionsDir string
+	Away                    func() bool
 	Notes                   []string
+	SavedHold               func(*control.File) error
+	PeerSavedHold           func(string, *config.Config, *control.File) error
 }
 
 type ProbeNote struct {
@@ -352,6 +356,7 @@ type tick struct {
 	accountHolds             accounts.AccountHoldsFile
 	accountHoldsErr          error
 	refusedAccount           string
+	observedAgent            config.Agent
 	limitAnswered            bool
 	answerForAllModels       bool
 }
@@ -676,9 +681,17 @@ func (t *tick) childInput(a adapter.Adapter, gate decide.Control, obs decide.Obs
 	return t.record(actErr)
 }
 
+func (t *tick) loadControl() (control.File, error) {
+	f, err := control.Load(t.loop.StateDir)
+	if err == nil && t.opts.SavedHold != nil {
+		err = t.opts.SavedHold(&f)
+	}
+	return f, err
+}
+
 func (t *tick) run() error {
 	loop, res := t.loop, t.res
-	ctl, err := control.Load(loop.StateDir)
+	ctl, err := t.loadControl()
 	if err != nil {
 		return err
 	}
@@ -1106,6 +1119,7 @@ func (t *tick) run() error {
 	}
 	in.AfterDecline = !t.st.DeclineHeldAt.IsZero()
 	in.DeclineAcknowledged = restricted && t.st.DeclineHeldTarget == target
+	t.observedAgent = agent
 	if restricted {
 		t.refusedAccount = agent.Account
 	}
@@ -2623,7 +2637,17 @@ func (t *tick) act(a adapter.Adapter, d decide.Decision) error {
 		if usage != nil {
 			text = t.unknownErrorText(usage)
 		}
-		t.report("await_user", text, data)
+		notice := t.holdNoticeFor(d.Reason)
+		if t.alreadyTold(notice) {
+			return nil
+		}
+		if notice != nil {
+			t.findWaiting(notice)
+			text = notice.describe(text, data)
+		}
+		if sent, _ := t.reportSent("await_user", text, data); sent {
+			t.noteHoldNotice(notice)
+		}
 	case decide.Stop:
 		if _, err := t.reserveSend("stop", t.res.Target); err != nil {
 			t.warn("the stop could not be recorded before it was made, so a later check may make it again: %v", err)
@@ -2834,6 +2858,9 @@ func (t *tick) record(actErr error) error {
 	t.saveRouteRecord()
 	if err := state.Save(t.loop.StateDir, t.st); err != nil {
 		return errors.Join(actErr, err)
+	}
+	if !t.opts.DryRun {
+		runner.ForgetLoopTurnExcept(t.loop.StateDir, t.st.Target())
 	}
 	if err := state.SaveErrorEvidence(t.loop.StateDir, t.now, t.res.ErrorEvidence); err != nil {
 		t.warn("structured error evidence could not be recorded: %v", err)

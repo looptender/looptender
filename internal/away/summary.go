@@ -72,6 +72,7 @@ type Loop struct {
 	StateUnread     bool
 	LanesUnread     bool
 	ConfigUnread    bool
+	ConfigChanged   bool
 }
 
 type Counts struct {
@@ -205,12 +206,8 @@ func Build(r Record, loops []Loop, approvals int, now time.Time) Summary {
 	s.ForwardsFolded = r.ForwardsFolded()
 	for _, l := range loops {
 		inScope := r.InScope(l.ProjectKey, l.Name)
-		if l.ConfigUnread && !inScope {
-			s.Unread = append(s.Unread, l.Name+": configuration, so its project is unknown")
-			s.UnreadLoops++
-			continue
-		}
-		if !inScope {
+		unsure := !inScope && (l.ConfigUnread || l.ConfigChanged) && r.ScopesProject()
+		if !inScope && !unsure {
 			continue
 		}
 		unread := len(s.Unread)
@@ -218,8 +215,13 @@ func Build(r Record, loops []Loop, approvals int, now time.Time) Summary {
 		if l.Hold != "" {
 			s.NeedsYou = append(s.NeedsYou, Need{Loop: l.Name, Key: l.Key, Kind: l.Hold, Since: l.HoldSince})
 		}
-		if l.ConfigUnread {
+		switch {
+		case unsure && l.ConfigUnread:
+			s.Unread = append(s.Unread, l.Name+": configuration, so its project is unknown")
+		case l.ConfigUnread:
 			s.Unread = append(s.Unread, l.Name+": configuration")
+		case l.ConfigChanged:
+			s.Unread = append(s.Unread, l.Name+": configuration, which changed, so its project may be another and its decisions were not read")
 		}
 		if l.ControlUnread {
 			s.Unread = append(s.Unread, l.Name+": controls and holds")

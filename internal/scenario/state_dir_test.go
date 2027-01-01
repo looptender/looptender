@@ -119,13 +119,17 @@ func TestScenarioUnwritableStateDirectory(t *testing.T) {
 			w.Check(s, "status still works", check(st.Code == 0, "status: exit %d %s", st.Code, st.Stderr))
 			p := w.Run("pause", "-c", w.Config)
 			s = w.record("pause", p, nil)
-			w.Check(s, "pause fails loudly", all(exit(s, 1), check(strings.Contains(p.Stderr, "permission denied"), "stderr %q", p.Stderr), holds(s)))
+			w.Check(s, "pause is saved outside the state directory", all(exit(s, 0), check(strings.Contains(p.Stderr, "permission denied") && strings.Contains(p.Stderr, "saved outside them"), "stderr %q", p.Stderr), holds(s)))
 			w.Check(s, "records untouched", w.recordsIntact(before))
 
 			if err := os.Chmod(w.stateDir(), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			sentBefore := w.sendsTotal
+			w.Advance(time.Minute)
+			s = w.Tick()
+			w.Check(s, "the pause applies once the directory is writable", all(exit(s, 0), holds(s, "paused"), nothingSent(s)))
+			w.Control("resume")
 			w.Advance(15 * time.Minute)
 			s = w.Tick()
 			w.Check(s, "recovers when the directory is writable", all(exit(s, 0), action(s, "reprompt"), sentExactly(s, Send{Kind: "retry", Thread: primaryThread})))

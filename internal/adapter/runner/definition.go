@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/snapshot"
 	"io"
 	"os"
 	"os/exec"
@@ -308,7 +309,7 @@ func readSessionFile(path string) string {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > customSessionFile {
 		return ""
 	}
-	f, err := os.Open(path)
+	f, err := snapshot.Open(path)
 	if err != nil {
 		return ""
 	}

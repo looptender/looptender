@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -27,7 +28,22 @@ type clientStatusReport struct {
 	Outcome        string          `json:"outcome"`
 	Issues         []string        `json:"issues"`
 	Snapshot       *clientSnapshot `json:"snapshot,omitempty"`
+	stopOutside    bool
+	pauseOutside   bool
+	unread         unreadHold
+	why            unreadHold
 }
+
+func (r clientStatusReport) holdsAnyway() bool {
+	switch {
+	case r.Snapshot == nil:
+		return slices.Contains(r.Issues, "binding_unavailable")
+	case r.Snapshot.Controls == nil:
+		return slices.Contains(r.Issues, clientControlUnavailable)
+	}
+	return false
+}
+
 type clientSnapshot struct {
 	ActivityAt         *time.Time           `json:"activityAt,omitempty"`
 	Loop               string               `json:"loop"`
@@ -231,7 +247,10 @@ func clientConfig(entry registry.Entry) (*config.Config, bool) {
 	return cfg, true
 }
 
-const clientControlUnavailable = "control_unavailable"
+const (
+	clientControlUnavailable = "control_unavailable"
+	clientTargetMismatch     = "target_binding_mismatch"
+)
 
 func clientControl(entry registry.Entry, cfg *config.Config) (control.File, string) {
 	var ctl control.File
@@ -241,7 +260,7 @@ func clientControl(entry registry.Entry, cfg *config.Config) (control.File, stri
 	case ctl.PendingTransfer != nil:
 		return ctl, "transfer_pending"
 	case ctl.BBTarget != "" && cfg.IsLoaded() && (cfg.Loop.BB == nil || ctl.BBTarget != cfg.Loop.BB.Thread || !transferThreadID.MatchString(ctl.BBTarget)):
-		return ctl, "target_binding_mismatch"
+		return ctl, clientTargetMismatch
 	}
 	return ctl, ""
 }
@@ -276,6 +295,7 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 	if !ok {
 		return unavailable("registration_unavailable")
 	}
+	r.stopOutside, r.pauseOutside, r.unread, r.why = outsideHolds(entry)
 	cfg, ok := clientHoldConfig(entry)
 	if !ok {
 		return unavailable("binding_unavailable")
@@ -290,8 +310,19 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 	if !cfg.IsLoaded() {
 		issue("binding_unavailable")
 	}
+	if r.unread.text != "" {
+		issue(savedHoldUnreadIssue)
+	}
 	ctl, controlIssue := clientControl(entry, cfg)
+	loaded := cfg
+	if controlIssue == clientTargetMismatch {
+		issue(controlIssue)
+		cfg, controlIssue = config.NotLoaded(entry.ConfigPath, entry.Loop, entry.StateDir), ""
+	}
 	controlOK := controlIssue == ""
+	if controlOK {
+		ctl.Stop, ctl.Paused = ctl.Stop || r.stopOutside, ctl.Paused || r.pauseOutside
+	}
 	if controlIssue == clientControlUnavailable {
 		issue(controlIssue)
 		s.CompletionEvidence = "unavailable"
@@ -431,7 +462,7 @@ func readClientStatus(ctx context.Context, directory, id string, private, offlin
 		return unavailable("registration_changed")
 	}
 	fresh, ok := clientHoldConfig(entry)
-	if !ok || fresh.IsLoaded() != cfg.IsLoaded() || cfg.IsLoaded() && (cfg.CheckSources() != nil || fresh.CheckSources() != nil) {
+	if !ok || fresh.IsLoaded() != loaded.IsLoaded() || loaded.IsLoaded() && (loaded.CheckSources() != nil || fresh.CheckSources() != nil) {
 		return unavailable("binding_changed")
 	}
 	return r

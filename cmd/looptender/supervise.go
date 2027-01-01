@@ -21,6 +21,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/adapter/factory"
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/away"
 	"github.com/looptender/looptender/internal/claim"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -204,7 +205,16 @@ func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	return supervise.Options{Version: version, DryRun: dryRun, Reporter: reporter(e, cfg), Routine: suppliedRoutine(e.ctx),
 		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), NetworkSeenBack: networkSeenBackOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
 		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, RouteUsage: tickRouteUsage, AppVersion: tickAppVersion, UsageReadsOff: tickUsageReadsOff, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
-		ProviderRestrictionsDir: providerRestrictionsDir(), Notes: configLocationNotes(cfg)}
+		ProviderRestrictionsDir: providerRestrictionsDir(), Notes: configLocationNotes(cfg), SavedHold: overlaySavedHold(cfg), PeerSavedHold: overlayPeerSavedHold, Away: awayStands}
+}
+
+func awayStands() bool {
+	dir, err := awayDir()
+	if err != nil {
+		return true
+	}
+	r, err := away.Current(dir, awayNow().UTC())
+	return err != nil || r != nil && r.Active()
 }
 
 var processExecutableImage = state.CaptureExecutableImage()
@@ -305,6 +315,12 @@ func daemon(e env, cfg *config.Config, cfgPath string, dryRun bool, takeOver ...
 }
 
 func daemonAs(e env, cfg *config.Config, cfgPath string, dryRun, takeOver bool, mode, expectedStateDir string) int {
+	if refuseReplacedStateFolder(e, cfg, mode) {
+		if !dryRun {
+			guardChangedConfig(e, cfg, false, nil)
+		}
+		return exitFailed
+	}
 	if err := checkTransferSources(cfg, false); err != nil {
 		return refusedStart(e, cfg.Loop.StateDir, cfg.Loop.Name, mode, err)
 	}
@@ -378,6 +394,9 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 	monitor.SetAdoption(adopter.followMode(cfg))
 	adopter.watch(monitor)
 	defer func() {
+		if _, replaced := replacedStateFolder(cfg, loadConfigRecord(cfg.Path())); replaced {
+			return
+		}
 		stopped := state.Event{Loop: cfg.Loop.Name, Event: "daemon", Reason: "stopped"}
 		if s := stopSignal(); s != "" {
 			stopped.Extra = map[string]any{"signal": s}
@@ -421,6 +440,19 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 		} else {
 			record, changed = configChanged(fresh)
 		}
+		if changed && record.replaced {
+			loop, dir, _ := record.state(cfgPath, fresh)
+			if dryRun {
+				e.errf("%s", record.note())
+			} else {
+				holdChangedConfig(e, record, cfgPath, loop, dir, nil)
+			}
+			monitor.Update("waiting", nil)
+			if !sleepContext(e.ctx, cfg.Loop.Daemon.ControlPoll.Duration) {
+				return exitOK
+			}
+			continue
+		}
 		if changed {
 			monitor.Update("checking", nil)
 		} else if err != nil {
@@ -460,7 +492,7 @@ func daemonLoop(e env, cfg *config.Config, cfgPath string, dryRun bool, lease *o
 			} else if !samePath(dir, cfg.Loop.StateDir) {
 				held = nil
 			}
-			code = holdChangedConfig(pass, record, loop, dir, held)
+			code = holdChangedConfig(pass, record, cfgPath, loop, dir, held)
 			if _, own := configChanged(cfg); stop && sig != stopDone && !own {
 				code = stopFromLastConfig(pass, cfg, lease, true)
 			}
@@ -2240,6 +2272,19 @@ func controlCmd(e env, cfg *config.Config, cmd, note string, takeOver ...bool) i
 }
 
 func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQueued bool, takeOver ...bool) int {
+	saved := false
+	code := controlCmdIn(e, cfg, cmd, note, lanes, dropQueued, &saved, takeOver...)
+	if code == exitOK || saved || cmd != "stop" && cmd != "pause" {
+		return code
+	}
+	if !holdOutsideControls(e, cfg.Path(), cfg, cmd, note, lanes, dropQueued) {
+		return code
+	}
+	fmt.Fprintf(e.stdout, "%s: %s saved\n", cfg.Loop.Name, cmd)
+	return exitOK
+}
+
+func controlCmdIn(e env, cfg *config.Config, cmd, note string, lanes, dropQueued bool, holdSaved *bool, takeOver ...bool) int {
 	if cmd == "pause" {
 		if handled, code := pauseDamagedControl(e, cfg); handled {
 			return code
@@ -2292,6 +2337,14 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 	}
 	var completionDeclaredAt time.Time
+	var ends []foundHold
+	if cmd == "resume" {
+		var err error
+		if ends, err = holdsAResumeEnds(cfg.Path(), cfg); err != nil {
+			e.errf("resume refused: %v", err)
+			return exitFailed
+		}
+	}
 	fn := map[string]func(*control.File){
 		"enable":  func(f *control.File) { f.Enabled = true },
 		"disable": func(f *control.File) { f.Enabled = false },
@@ -2328,7 +2381,16 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			daemonBefore = &snap
 		}
 	}
-	f, err := updateControlAnnotated(cfg.Loop.StateDir, cmd, func(f *control.File) error {
+	updateControl, folder := updateControlFromAnnotated, cfg.Loop.StateDir
+	if cmd == "stop" || cmd == "pause" {
+		own, err := holdFolder(cfg)
+		if err != nil {
+			e.errf("%s", holdRefusal(err))
+			return exitFailed
+		}
+		updateControl, folder = updateHoldFromAnnotated, own
+	}
+	f, err := updateControl(folder, cmd, "", func(f *control.File) error {
 		newEpisode, openQuestion, settledBriefs, endedQuestion, renewal = false, false, nil, "", ""
 		bbPushAwaitTransition, selfResumed = false, ""
 		before = *f
@@ -2403,6 +2465,10 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 				return fmt.Errorf("resume refused: %w; the loop is still %s", err, f.Summary())
 			}
 			newEpisode, settledBriefs = f.EpisodeHold, f.BriefHold
+			if err := endHolds(cfg.Path(), cfg, ends); err != nil {
+				_ = state.DropLimitAnswer(cfg.Loop.StateDir)
+				return fmt.Errorf("resume refused: %w", err)
+			}
 		}
 		if cmd == "await-user" {
 			if err := checkAwaitAssignment(cfg, *f); err != nil {
@@ -2463,15 +2529,43 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 			}
 			return reportLockDenied(e, cmd, "control lock")
 		}
-		e.errf("%v", err)
+		if (cmd == "stop" || cmd == "pause") && (errors.Is(err, snapshot.ErrNotRegular) || errors.Is(err, snapshot.ErrTooLarge)) {
+			unusable := controlUnusable
+			if controlLockIsNotAFile(folder) {
+				unusable = controlLockUnusable
+			}
+			e.errf(unusable, folder, err)
+			if cmd == "pause" {
+				e.errf("%s", controlUnusableGoesOn)
+			}
+			return exitFailed
+		}
+		if cmd == "stop" || cmd == "pause" {
+			e.errf("%s", holdRefusal(err))
+		} else {
+			e.errf("%v", err)
+		}
 		if errors.Is(err, lock.ErrHeld) {
 			return exitSkipped
 		}
 		return exitFailed
 	}
+	*holdSaved = true
+	if cmd == "stop" {
+		if err := replaceUnreadableHolds(cfg.Path(), cfg); err != nil {
+			e.errf("warning: %v", err)
+		}
+	}
+	if (cmd == "stop" || cmd == "pause") && !folderInPlace(folder) {
+		e.errf("warning: the loop's state folder was replaced just after the %s was saved in it, so it is not in the loop's history", cmd)
+		return exitOK
+	}
 	recordQuestionEnded(cfg.Loop.StateDir, endedQuestion)
 	if cmd == "await-user" {
 		noteOwnQuestion(e, cfg, before, f, note)
+	}
+	if said, _ := resumeEndsText(cfg.Path(), ends); said != "" && selfResumed == "" {
+		fmt.Fprintln(e.stdout, strings.TrimSpace(said))
 	}
 	action := cmd
 	if selfResumed != "" {
@@ -2481,8 +2575,12 @@ func controlCmdLanes(e env, cfg *config.Config, cmd, note string, lanes, dropQue
 		}
 	}
 	if err := state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "control", Action: action, Reason: f.Summary()}); err != nil {
-		e.errf("%v", err)
-		return exitFailed
+		if cmd != "stop" && cmd != "pause" {
+			e.errf("%v", err)
+			return exitFailed
+		}
+		e.errf("warning: the %s is saved, but could not be written to the loop's history: %v", cmd, err)
+		historyFailed = true
 	}
 	reportCompletion(e, cfg, completionDeclaredAt, "", "")
 	if cmd == "await-user" {
@@ -2692,6 +2790,7 @@ func retarget(e env, cfg *config.Config, id, note string, discardPending bool) i
 		e.errf("%v", err)
 		return exitFailed
 	}
+	runner.ForgetLoopTurnExcept(cfg.Loop.StateDir, id)
 	state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "retarget", Reason: note, Target: id, Extra: map[string]any{"from": from}})
 	fmt.Fprintf(e.stdout, "%s: target %s (was %s)\n", cfg.Loop.Name, id, from)
 	if from == id {
@@ -2719,6 +2818,10 @@ func classifyRecord(dir, file string, err error) unreadableRecord {
 	var pathErr *fs.PathError
 	var sysErr *os.SyscallError
 	switch {
+	case errors.Is(err, snapshot.ErrNotRegular):
+		r.Problem = "not_a_file"
+	case errors.Is(err, snapshot.ErrTooLarge):
+		r.Problem = "too_large"
 	case errors.As(err, &pathErr) || errors.As(err, &sysErr):
 		r.Problem = "cannot_open"
 		if info, lerr := snapshot.Lstat(filepath.Join(dir, file)); lerr == nil && !info.Mode().IsRegular() {
@@ -2738,7 +2841,7 @@ func classifyRecord(dir, file string, err error) unreadableRecord {
 }
 
 func (r unreadableRecord) damaged() bool {
-	return r.Problem == "not_json" || r.Problem == "wrong_shape"
+	return r.Problem == "not_json" || r.Problem == "wrong_shape" || r.Problem == "too_large"
 }
 
 func (r unreadableRecord) describe() string {
@@ -2749,6 +2852,7 @@ func (r unreadableRecord) describe() string {
 		"not_json":            "its content is not JSON",
 		"wrong_shape":         "its content is JSON of the wrong shape",
 		"not_a_file":          "it is not a regular file",
+		"too_large":           "it is far larger than the record can be",
 		"cannot_open":         "it could not be opened",
 	}[r.Problem]
 	if r.Offset != nil {

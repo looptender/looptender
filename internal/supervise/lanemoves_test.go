@@ -251,6 +251,7 @@ func (l *bbLane) show() ([]byte, error) {
 }
 
 type bbWorld struct {
+	savedHold func(*control.File) error
 	*world
 	bb *fakeBB
 }
@@ -307,6 +308,12 @@ func (w *bbWorld) tick(t *testing.T, at time.Time) Result {
 	t.Helper()
 	w.bb.now = at
 	opts := w.opts(at)
+	opts.SavedHold = func(f *control.File) error {
+		if w.savedHold == nil {
+			return nil
+		}
+		return w.savedHold(f)
+	}
 	opts.NewAdapter = func(agent config.Agent, dir, _ string) (adapter.Adapter, error) {
 		a := bb.NewWithRunner(*agent.BB, w.bb.run).WithStateDir(dir)
 		a.CheckAt(at)
@@ -551,6 +558,34 @@ func TestLanesStayWhenNobodyTurnedItOnOrTheLoopIsHeld(t *testing.T) {
 	w.bb.threads["thr_old"] = l
 	w.tick(t, t0)
 	w.untouched(t, "a lane never seen working", "thr_old")
+}
+
+func TestAHoldSavedOutsideTheControlsStopsALaneMove(t *testing.T) {
+	for name, hold := range map[string]func(*control.File) error{
+		"stopped":        func(f *control.File) error { f.Stop = true; return nil },
+		"paused":         func(f *control.File) error { f.Paused = true; return nil },
+		"cannot be read": func(*control.File) error { return errors.New("example: the saved hold cannot be read") },
+	} {
+		w := newBBWorld(t, "thr_lane")
+		l := w.lane("thr_lane")
+		w.bb.onUpdate = func(*bbLane) { w.savedHold = hold }
+		w.tick(t, t0)
+		if len(l.set) != 1 || len(l.sent) != 0 {
+			t.Errorf("%s during the move: changed %q, sent %q", name, l.set, l.sent)
+		}
+		if name == "cannot be read" {
+			continue
+		}
+		w = newBBWorld(t, "thr_lane")
+		w.savedHold = hold
+		w.tick(t, t0)
+		w.untouched(t, name+" before the move", "thr_lane")
+		w.savedHold = nil
+		w.tick(t, t0.Add(time.Minute))
+		if l := w.lane("thr_lane"); len(l.sent) != 1 || l.model != laneSmall {
+			t.Errorf("%s, then resumed: %+v", name, l)
+		}
+	}
 }
 
 func TestNothingMoreHappensOnceSomethingElseChangedOnTheLane(t *testing.T) {

@@ -105,7 +105,7 @@ func knownClass(c string) bool {
 
 func (a *Adapter) loadLimits() limitsState {
 	fresh := limitsState{Version: limitsStateVersion, Binding: a.binding()}
-	b, err := os.ReadFile(a.limitsStatePath())
+	b, err := snapshot.ReadFile(a.limitsStatePath())
 	if err != nil {
 		return fresh
 	}

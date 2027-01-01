@@ -12,6 +12,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 func goalCommand(e env, args []string) int {
@@ -101,7 +102,7 @@ func goalCommand(e env, args []string) int {
 		e.errf("goal input must be a readable regular file")
 		return exitUsage
 	}
-	f, err := os.Open(*file)
+	f, err := snapshot.OpenRegular(*file)
 	if err != nil {
 		e.errf("cannot read goal input file")
 		return exitUsage

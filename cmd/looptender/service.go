@@ -17,6 +17,7 @@ import (
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/servicebudget"
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 const serviceRecordName = "service-launchd.json"
@@ -118,6 +119,9 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 			return exitUsage
 		}
 		dir = cfg.Loop.StateDir
+	}
+	if op == "install" && refuseReplacedStateFolder(e, cfg, "service install") {
+		return exitFailed
 	}
 	dir, err = canonicalFuturePath(dir)
 	if err != nil {
@@ -502,7 +506,7 @@ func readServiceFileMode(path string, checkedClose bool) ([]byte, bool, error) {
 	if !info.Mode().IsRegular() || info.Size() > 65536 {
 		return nil, true, errors.New("service file must be a regular file of at most 64 KiB; symlinks are refused")
 	}
-	f, err := os.Open(path)
+	f, err := snapshot.Open(path)
 	if err != nil {
 		return nil, true, errors.New("service file cannot be read")
 	}

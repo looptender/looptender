@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/looptender/looptender/internal/snapshot"
 )
 
 var promptExecutable = keepgoingExecutable
@@ -103,7 +105,7 @@ func sameFileBytes(a, b string) bool {
 }
 
 func fileDigest(path string) (string, error) {
-	f, err := os.Open(path)
+	f, err := snapshot.OpenRegular(path)
 	if err != nil {
 		return "", err
 	}

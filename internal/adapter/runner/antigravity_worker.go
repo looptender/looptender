@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/winbatch"
 )
 
@@ -104,7 +105,7 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 			return code
 		}
 		tmp := d.path("exit.tmp-" + spec.Turn)
-		if os.WriteFile(tmp, []byte(strconv.Itoa(code)+"\n"), 0o600) == nil {
+		if snapshot.WriteRegular(tmp, []byte(strconv.Itoa(code)+"\n"), 0o600) == nil {
 			if !current() || publishExit(dir, tmp) != nil {
 				os.Remove(tmp)
 			} else {
@@ -134,7 +135,7 @@ func runAntigravityACPTurn(dir string, argv []string, raw string) int {
 	if err != nil {
 		return fail(2)
 	}
-	stderr, err := os.OpenFile(d.path("stderr"), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	stderr, err := snapshot.OpenRegularFile(d.path("stderr"), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return fail(2)
 	}
@@ -343,7 +344,7 @@ func exitCodeOf(err error) int {
 }
 
 func readBounded(path string, limit int64) ([]byte, error) {
-	f, err := os.Open(filepath.Clean(path))
+	f, err := snapshot.Open(filepath.Clean(path))
 	if err != nil {
 		return nil, err
 	}

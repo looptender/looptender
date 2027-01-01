@@ -19,6 +19,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/health"
 	"github.com/looptender/looptender/internal/lock"
+	"github.com/looptender/looptender/internal/snapshot"
 	"github.com/looptender/looptender/internal/state"
 	"gopkg.in/yaml.v3"
 )
@@ -277,7 +278,7 @@ func planFallbackHandoff(cfg *config.Config, on bool) (*fallbackEdit, error) {
 		p.failoverOn = []string{}
 		p.confirm, p.done = "Turn automatic handoff off?", "Automatic handoff is off."
 	}
-	raw, err := os.ReadFile(p.cfgPath)
+	raw, err := snapshot.ReadRegular(p.cfgPath, config.MaxFileBytes)
 	if err != nil {
 		return nil, errors.New("The configuration is unreadable.")
 	}
@@ -412,7 +413,7 @@ func (p *fallbackEdit) planRemoveLast() error {
 	p.lastFallback, p.order, p.failoverOn = true, nil, []string{}
 	p.confirm = "Remove this loop's only fallback?"
 	p.done = fmt.Sprintf("Removed fallback %s. The loop has no fallbacks now, and automatic handoff is off.", p.subject)
-	raw, err := os.ReadFile(p.cfgPath)
+	raw, err := snapshot.ReadRegular(p.cfgPath, config.MaxFileBytes)
 	if err != nil {
 		return errors.New("The configuration is unreadable.")
 	}
@@ -508,7 +509,7 @@ func candidateSpans(raw []byte) ([]string, []candidateSpan, error) {
 }
 
 func (p *fallbackEdit) rewriteCandidates(at, to int) error {
-	raw, err := os.ReadFile(p.cfg.Loop.Fallbacks)
+	raw, err := snapshot.ReadRegular(p.cfg.Loop.Fallbacks, config.MaxFileBytes)
 	if err != nil {
 		return errors.New("The fallbacks file is unreadable.")
 	}

@@ -541,7 +541,7 @@ Unless a row says otherwise, none of these is fixed. Each needs a decision or is
 | `hang-is-cut` | A status read returns inside the call limit when the agent's command never returns, and does not report idle or a specific class. |
 | `stop-own-work` | Stop ends a turn this supervisor started and leaves alone anything it did not start. |
 | `bounded-output` | Output far larger than any real status is not read as healthy. |
-| `writes-stay-inside` | Nothing is created, changed or removed in the project, the home directory or the temporary directory. |
+| `writes-stay-inside` | Nothing is created, changed or removed in the project, the home directory or the temporary directory. The one exception is looptender's own note of the running turn, in `running-turns/` of the user state directory ([where the configuration may live](configuration.md#where-the-configuration-may-live)). |
 | `declared-matches` | Every capability the adapter declares (exact resume, can be stopped, structured errors, structured waiting) passed its case. |
 
 The cases live in `internal/adapter/conformance`. The [offline suite](testing.md#adapter-contract-suite-t1) uses stand-ins and fictional event files to exercise applicable cases. The Codex stand-in fails the way the recorded Codex limit does: the turn's output carries only prose, and the limit is told from any other failure by what the stand-in's app-server answers. [Fault tests](../internal/adapter/conformance/faults_test.go) break an in-memory adapter and require each injected fault to fail its own case with a useful diagnostic. The two file permission cases skip on Windows and when running as root.

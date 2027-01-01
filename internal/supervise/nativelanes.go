@@ -6,7 +6,6 @@ import (
 
 	"github.com/looptender/looptender/internal/admission"
 	"github.com/looptender/looptender/internal/config"
-	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
@@ -38,7 +37,7 @@ func (t *tick) startRequestedLanes(ctx context.Context) {
 }
 
 func (t *tick) controlAdmitsLanes() bool {
-	ctl, err := control.Load(t.loop.StateDir)
+	ctl, err := t.loadControl()
 	return err == nil && decide.ControlAdmitsLanes(ctl.Gate())
 }
 
