@@ -1,0 +1,1 @@
+- `pr ready` gives the same reason each time for the same reviews. Before, it could alternate between two.
