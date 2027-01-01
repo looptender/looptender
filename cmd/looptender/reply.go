@@ -275,7 +275,11 @@ func replySendCmd(e env, cfg *config.Config, resume bool) int {
 		if err := reply.Admit(settled, now); err != nil {
 			return false, err
 		}
-		f.Replies = append(f.Replies, r)
+		next, err := reply.Append(*f, r)
+		if err != nil {
+			return false, err
+		}
+		*f = next
 		return true, nil
 	}); err != nil {
 		e.errf("reply refused: %v; nothing stored", err)

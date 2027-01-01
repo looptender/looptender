@@ -118,6 +118,10 @@ func cortexDedupeLoopDir(cfgPath string) (string, string) {
 	if err != nil {
 		return "", "config_unavailable"
 	}
+	return cortexConfiguredMemory(cfg)
+}
+
+func cortexConfiguredMemory(cfg *config.Config) (string, string) {
 	ref, err := control.LoadMemoryDir(cfg.Loop.StateDir)
 	if err != nil {
 		return "", "memory_dir_unavailable"

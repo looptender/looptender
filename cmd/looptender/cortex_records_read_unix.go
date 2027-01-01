@@ -55,8 +55,11 @@ func readCortexRecordFile(path string, max int64) (data []byte, err error) {
 		}
 	}()
 	before, e := f.Stat()
-	if e != nil || !before.Mode().IsRegular() || before.Size() < 0 || before.Size() > max {
+	if e != nil || !before.Mode().IsRegular() || before.Size() < 0 {
 		return nil, refused
+	}
+	if before.Size() > max {
+		return nil, errCortexRecordTooLarge
 	}
 	data, e = io.ReadAll(io.LimitReader(f, max+1))
 	if e != nil || int64(len(data)) > max {

@@ -9,6 +9,8 @@ import (
 
 var datePattern = regexp.MustCompile(`\b\d{4}-\d{2}-\d{2}(?:[tT][0-9:.]+[zZ]?)?\b`)
 
+var dottedNumber = regexp.MustCompile(`\b\d+(?:\.\d+)+\b`)
+
 var stopwords = setOf(
 	"a", "an", "and", "are", "as", "at", "be", "been", "but", "by", "for", "from", "has", "have",
 	"in", "into", "is", "it", "its", "of", "on", "or", "so", "that", "the", "their", "them", "then",
@@ -111,6 +113,9 @@ func analyse(text string) features {
 			seen[t] = true
 			f.tokens = append(f.tokens, t)
 		}
+	}
+	for _, n := range dottedNumber.FindAllString(lowered, -1) {
+		numbers[n] = true
 	}
 	sort.Strings(f.tokens)
 	f.numbers = joinKeys(numbers)

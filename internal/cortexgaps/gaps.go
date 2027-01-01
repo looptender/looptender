@@ -92,7 +92,7 @@ func DecisionRefs(content []byte) []Ref {
 	for i, raw := range lines {
 		n := i + 1
 		trimmed := strings.TrimSpace(raw)
-		if f := fenceMarker(trimmed); f != "" && (fence == "" || strings.HasPrefix(trimmed, fence)) {
+		if f := fenceMarker(trimmed); f != "" && (fence == "" || f == trimmed && strings.HasPrefix(f, fence)) {
 			if fence == "" {
 				fence = f
 			} else {
@@ -189,8 +189,9 @@ func tableCells(row string) []string {
 
 func fenceMarker(line string) string {
 	for _, m := range []string{"```", "~~~"} {
-		if strings.HasPrefix(line, m) && !strings.Contains(line[len(m):], m) {
-			return m
+		run := len(line) - len(strings.TrimLeft(line, m[:1]))
+		if run >= len(m) && !strings.Contains(line[run:], m) {
+			return line[:run]
 		}
 	}
 	return ""

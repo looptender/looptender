@@ -1,0 +1,1 @@
+- A week with almost no usage is no longer projected to run out before its reset on computers with an Intel or AMD processor. The time left was too large to compute there and came out in the past.

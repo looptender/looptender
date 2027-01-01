@@ -20,6 +20,7 @@ const (
 	MaxBytes   = 8 << 10
 	MaxPending = 4
 	MaxPerDay  = 20
+	maxRecords = 4 * MaxPerDay * 31
 
 	PendingFor  = 7 * 24 * time.Hour
 	KeepTextFor = 24 * time.Hour
@@ -48,6 +49,7 @@ var (
 	ErrHidden      = errors.New("the reply contains an invisible formatting character (a direction override, a zero-width character or a line or paragraph separator), which could make it read differently from what was typed")
 	ErrPendingCap  = fmt.Errorf("this loop already has %d replies waiting; withdraw one or wait until they are sent", MaxPending)
 	ErrDayCap      = fmt.Errorf("this loop has had %d replies today (UTC); try again tomorrow", MaxPerDay)
+	ErrRecordFull  = errors.New("this loop's reply record is full; a reply leaves it 30 days after it was sent, withdrawn or otherwise settled")
 	ErrNotFound    = errors.New("no reply with that id")
 	ErrNotPending  = errors.New("that reply is no longer waiting")
 	ErrBadID       = errors.New("not a reply id")
@@ -220,7 +222,7 @@ func (r Reply) Valid() bool {
 }
 
 func (f File) Valid() bool {
-	if f.Version != Version || len(f.Replies) > 4*MaxPerDay*31 {
+	if f.Version != Version || len(f.Replies) > maxRecords {
 		return false
 	}
 	seen := map[string]bool{}

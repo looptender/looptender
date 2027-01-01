@@ -542,6 +542,9 @@ func (h *Headless) LatestLedgerTurnUsage() (adapter.TurnUsage, bool) {
 		return adapter.TurnUsage{}, false
 	}
 	out := *u
+	if h.spec.Capabilities.TurnSpend {
+		out.CostUSD = h.dir.sessionCostBefore(st).ledgerCost(h.spec.Read(st))
+	}
 	sum := sha256.Sum256([]byte(waitKey(st.Record)))
 	out.ID = hex.EncodeToString(sum[:16])
 	return out, true
