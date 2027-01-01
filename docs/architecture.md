@@ -106,6 +106,7 @@ internal/cortexgaps         pure structural memory check: decision-record note r
 internal/cortexpack         pure built-in starter rules and the planned `AGENTS.md` section: which bytes change, and whether a person edited it; no IO, used only by `cortex pack`
 internal/cortexplacement    pure index proposals for `cortex index propose`: usage events, notes and records in, lines to add, remove or swap out, with evidence and reasons for proposing nothing; also judges which notes marked `left_out_of_index` may stay out, for `cortex index check` and `cortex check`; no IO or authority
 internal/cortexsync         pure metadata-only Cortex sync manifest builder and case-collision-aware diff (`BuildManifest`, `Diff`); no IO, no network, no credentials, no prose
+internal/codexreach         which folders a loop's Codex routes can write by their configuration, and whether a repository's Git folder or settings, or a state directory, is among them; reads paths and Git's settings listing, writes nothing
 internal/gitexec            every Git command Looptender runs: isolated settings, and the private Git folder that status and diff read through
 internal/state              state.json, sends.json, progress.json, runs.jsonl, the progress fingerprint, and read-only worktree listings
 internal/window             weekly time windows
@@ -352,6 +353,7 @@ Runtime records live in `state_dir`, outside any repository. Managed service def
 | `progress.json` | the tool | versioned Git source/fingerprint hashes, last verified change, observation time and excluded duration (time on hold, and time before a person's Resume renewed the limit) for the optional no-progress timeout, independent of diagnostic counters |
 | `progress-holds.json` | control updates | most recent 64 intervals paused or awaiting a person, for the [no-progress timeout](operations.md#no-progress-timeout) |
 | `agent-unread.json` | the tool | while checks cannot read the agent: the target, since when, the number of checks, the kinds of cause and the delivery of its report; removed when the agent is read again. No provider text; never a decision input |
+| `quiet-loop.json` | the tool | while [no turn finishes](operations.md#when-no-turn-finishes): the target, since when, the kind of cause and the delivery of its report; removed when a turn finishes or the loop is held. No provider text; never a decision input |
 | `agent-pending.json` | the tool | while checks read the agent as `pending`: the target, a hash of its session, since when, the last such check and the number of checks; removed when another known state is read. Never a decision input |
 | `lane-progress.json` | the tool | with `progress.lanes`: an identity of the target and its session, when its continuous record began, the last verified direct-lane list (hashed lane keys and execution states) and lanes that left it with when they left (together at most 200, oldest departures dropped first), the newest lane activity seen, the check that held the loop, the lane activity that last extended `progress.json`, the extensions used, when the last was made, the last Git progress before them and when a check last saw Git progress; never lane ids, titles or text |
 | `lane-slots.json` | the tool | with `progress.lane_slots`: a version, a digest of the working lanes the last [free lane slots notice](operations.md#free-lane-slots) was about, and when; written before the send; names no lane; outside the adopt schema roots, so no state-format change |
@@ -720,7 +722,9 @@ custom and ambiguous legacy inheritance remain pinned. No control, archive,
 creation or lifecycle policy changes with display naming. `loop-role.json`,
 written by `init --role coordinator`, records the role and, for a name that
 follows the coordinator rule, its project and number. Display code alone reads
-it (`internal/displayname.WithRole`, a source test holds that): while
+it (`internal/displayname.WithRole` and the limits plan, a source test holds
+that). The limits plan shows the role and lists other loops last; the role
+never decides what a loop does at a limit. While
 `display-name.json` still holds that rule's name for that project and number,
 the name is shown with the provider of the route the loop is on now. A missing,
 unreadable or unknown-version role record reads as "role unknown" and leaves

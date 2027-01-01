@@ -245,6 +245,9 @@ func fallbacksAdd(e env, args []string, input io.Reader, lookPath func(string) (
 		e.errf("config: %v", err)
 		return exitUsage
 	}
+	if refuseChangedConfig(e, cfg, "fallbacks add") {
+		return exitFailed
+	}
 	if cfg.Loop.Adapter == "cursor" && (cfg.Loop.Cursor == nil || !cfg.Loop.Cursor.ACP()) {
 		return refuse(errors.New("A Grok Build (formerly Cursor) primary takes fallbacks only with cursor.transport: acp; print mode reports no failure classes."))
 	}

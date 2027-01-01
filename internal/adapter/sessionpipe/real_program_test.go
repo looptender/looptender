@@ -86,6 +86,59 @@ func TestRealProgramRefusesAWakeWithNoService(t *testing.T) {
 	}
 }
 
+func TestRealProgramDeliversAWakeToAStandInAgent(t *testing.T) {
+	standIn := testsessionpipe.BuildStandIn(t)
+	lab := testsessionpipe.StartFor(t, testsessionpipe.StandInHarness, testsessionpipe.SessionID)
+	if !lab.ServiceAllowed() {
+		if os.Getenv(testsessionpipe.RequiredEnv) != "" {
+			t.Fatalf("%s is set but %s is not, so a wake delivered through sessionpipe's control service was not checked", testsessionpipe.RequiredEnv, testsessionpipe.ServiceEnv)
+		}
+		t.Skipf("set %s to run sessionpipe's control service in the scratch home and deliver a wake through it", testsessionpipe.ServiceEnv)
+	}
+	standIn.Join(lab)
+	lab.Run("ask", "on", "--no-service")
+	lab.StartService()
+	target := config.Sessionpipe{Session: lab.Session, EventsFile: lab.EventsFile, Send: config.SessionpipeSendWakeOnly, CLI: lab.Program}
+	const wake = "Fictional wake: continue the example task"
+
+	standIn.LastWritten(time.Now())
+	inUse := t.TempDir()
+	b := New(target, inUse)
+	b.ackWindow = time.Minute
+	err := b.Send(t.Context(), wake, adapter.ModeAuto)
+	var refused adapter.ErrNotStarted
+	if !errors.As(err, &refused) || !strings.Contains(refused.Reason, "(harness)") {
+		t.Fatalf("a wake through sessionpipe %s to a session written to a moment ago ended as %v, want a refusal with code harness", lab.Version, err)
+	}
+	if rec, ok := b.loadAsk(); !ok || rec.Outcome != "refused" || rec.Code != "harness" {
+		t.Errorf("the refused wake's record is %+v (read %v), want refused with code harness", rec, ok)
+	}
+	if again := standIn.Received(); len(again) != 0 {
+		t.Errorf("the stand-in agent ran %d turns, want the refused wake to start none", len(again))
+	}
+	if held, outcome, code, _ := WakeHold(inUse, target, time.Now(), time.Hour); !held || outcome != "refused" || code != "harness" {
+		t.Errorf("after the refusal the next wake is held %v (%s, %s), want held as refused, harness", held, outcome, code)
+	}
+
+	standIn.LastWritten(time.Now().Add(-time.Hour))
+	dir := t.TempDir()
+	a := New(target, dir)
+	a.ackWindow = time.Minute
+	if err := a.Send(t.Context(), wake, adapter.ModeAuto); err != nil {
+		t.Fatalf("a wake through sessionpipe %s to an idle stand-in session ended as %v, want it delivered", lab.Version, err)
+	}
+	got := standIn.Received()
+	if len(got) != 1 || got[0].Thread != lab.ID || !strings.HasPrefix(got[0].Prompt, wake) {
+		t.Fatalf("the stand-in agent received %+v, want one turn for session %s that starts with the wake text", got, lab.ID)
+	}
+	if rec, ok := a.loadAsk(); !ok || rec.Outcome != "answered" || rec.Code != "" {
+		t.Errorf("the delivered wake's record is %+v (read %v), want answered with no code", rec, ok)
+	}
+	if held, outcome, code, _ := WakeHold(dir, target, time.Now(), time.Hour); held {
+		t.Errorf("after a delivered wake the next one is held (%s, %s), want it not held", outcome, code)
+	}
+}
+
 func TestRealProgramAskedSessionCountsAsChildWork(t *testing.T) {
 	lab := testsessionpipe.Start(t)
 	dir := t.TempDir()
