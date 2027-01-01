@@ -1,0 +1,1 @@
+- Studio's Accounts page lists what a provider's refusal holds on this device: the account or provider, since when, the structured signal and the loops that wait. A person can clear a hold there, or hold only the refused account instead of the whole provider, each after a review. Both are refused for a session no person opened, and nothing resumes by itself. Fixture-tested only.

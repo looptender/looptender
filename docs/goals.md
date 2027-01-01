@@ -181,7 +181,7 @@ A wake, nudge or re-prompt carries the goal in full when any of these holds, and
 - there is no record of a full copy whose adapter call returned, or the record is unreadable; a full send that failed clears it;
 - the goal ID or revision differs from the copy's;
 - the target differs from the copy's, as after a handoff or switch-back to another target;
-- the adapter reports that the next turn starts a new conversation: a headless agent with no saved session (after `looptender session reset`, or one that never resumes a session), or a different conversation than the copy went to (another saved session, another BB thread). An adapter that cannot say (process adapters, Grok Build) relies on the other rules;
+- the adapter reports that the next turn starts a new conversation: a headless agent with no saved session (after `looptender session reset`, or one that never resumes a session), an ACP route (Antigravity, a generic ACP agent, Grok Build through its ACP transport) with no saved conversation, or a different conversation than the copy went to (another saved session, another BB thread). An adapter that cannot say (process adapters, Grok Build's own CLI adapter) relies on the other rules;
 - 12 short sends have returned since the copy;
 - the copy is 4 hours old, or its time is in the future.
 

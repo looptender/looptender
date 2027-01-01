@@ -45,6 +45,10 @@ type serviceReport struct {
 	Daemon            *daemonStatus     `json:"daemon,omitempty"`
 }
 
+func supervisedSession() bool {
+	return os.Getenv(control.SupervisedLoopVar) != "" || os.Getenv("KEEPGOING_SUPERVISED_LOOP") != ""
+}
+
 func serviceCommand(e env, args []string, h serviceHost) int {
 	if len(args) == 0 {
 		e.errf("usage: looptender service install|remove|status|budget|print-system-unit [-c config] [--dry-run] [--json]")
@@ -88,6 +92,10 @@ func serviceCommand(e env, args []string, h serviceHost) int {
 	if budgetSelected && (op != "install" || *budgetMax <= 0 || *budgetWindow <= 0) || (op != "install" && (*budgetMax != 0 || *budgetWindow != 0)) || (*budgetMax == 0) != (*budgetWindow == 0) || *budgetWindow%time.Second != 0 || fs.NArg() != 0 || (*statePath != "" && (op == "install" || explicitConfig)) || (*dry && op == "status") {
 		e.errf("service: --state-dir is for remove/status instead of -c; --dry-run is for install/remove; no positional arguments")
 		return exitUsage
+	}
+	if op == "install" && supervisedSession() {
+		e.errf("service install refused, nothing changed: this session is supervised by a loop; run it yourself in an ordinary terminal")
+		return exitFailed
 	}
 	if (h.platform != "darwin" && h.platform != "linux") || h.uid < 0 || h.home == "" {
 		e.errf("service: user-service management currently supports macOS GUI LaunchAgents and Linux systemd user services; use start or an external scheduler on this platform")

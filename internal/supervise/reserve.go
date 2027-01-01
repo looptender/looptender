@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/probe"
@@ -109,6 +110,7 @@ func (t *tick) candidateUsage(target string, cand config.Candidate, extra *probe
 	var bestUsable *probe.Usage
 	var fallback *probe.Usage
 	consider := func(u *probe.Usage) {
+		u = u.ForModel(cand.Model())
 		if u == nil {
 			return
 		}
@@ -181,6 +183,7 @@ func (t *tick) personalReserveInput(target string, obs decide.Observation, gate 
 		MaxAge:            maxAge,
 		Stale:             eval.Stale,
 		Window:            eval.MostConstrainedWindow,
+		WindowName:        accounts.QuotaWindowName(eval.MostConstrainedWindow),
 		TimingStepDownDue: t.timingStepDownDue(obs, gate),
 	}, eval.LatestReset
 }
@@ -232,14 +235,14 @@ func (t *tick) reserveTargetSkip(from string, c config.Candidate, extra *probe.U
 	u := t.candidateUsage(c.ID, c, extra)
 	if u == nil {
 		if afterProbe || t.opts.DryRun {
-			return "no fresh usage reading confirming room above personal reserve"
+			return reserveRoomUnread
 		}
 		return ""
 	}
 	eval := decide.EvaluateReserveWindows(probeToReserveWindows(u), reserve, u.At, t.now, maxAge)
 	if !eval.ReadingAvailable || eval.Stale {
 		if afterProbe || t.opts.DryRun {
-			return "no fresh usage reading confirming room above personal reserve"
+			return reserveRoomUnread
 		}
 		return ""
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"runtime"
 	"strings"
 	"testing"
@@ -57,4 +58,53 @@ func TestDoctorReadsTheRealSessionpipeProgram(t *testing.T) {
 	if c := after["events_file"]; strings.Contains(c.Message, "has not written") || c.Status == "error" {
 		t.Errorf("sessionpipe %s on %s: after the session's first event the events file check is [%s] %q", lab.Version, runtime.GOOS, c.Status, c.Message)
 	}
+}
+
+func TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram(t *testing.T) {
+	lab := testsessionpipe.Start(t)
+	run := func(ctx context.Context, cli string, args []string, _ map[string]string, _ string) ([]byte, error) {
+		return lab.Output(ctx, cli, args)
+	}
+	target := &config.Sessionpipe{Session: lab.Session, EventsFile: lab.EventsFile, CLI: lab.Program, Send: config.SessionpipeSendWakeOnly}
+	expect := func(state, step, status, words string) {
+		t.Helper()
+		var r doctorReport
+		doctorSessionpipe(t.Context(), &r, "agent.primary", target, false, time.Minute, run)
+		for _, c := range r.Checks {
+			if c.ID != "agent.primary."+step {
+				continue
+			}
+			if c.Status != status || !strings.Contains(c.Message, words) {
+				t.Errorf("sessionpipe %s, %s: check %s is [%s] %q, want [%s] with %q", lab.Version, state, step, c.Status, c.Message, status, words)
+			}
+			return
+		}
+		t.Errorf("sessionpipe %s, %s: no %s check", lab.Version, state, step)
+	}
+
+	expect("a new home", "send", "error", "asking is off in sessionpipe")
+	expect("a new home", "pool", "ok", "pool is off")
+
+	lab.Run("ask", "on", "--no-service")
+	expect("asking on, no service", "send", "error", "background service is not running")
+	expect("asking on, no service", "pool", "ok", "pool is off")
+
+	if !lab.ServiceAllowed() {
+		if os.Getenv(testsessionpipe.RequiredEnv) != "" {
+			t.Fatalf("%s is set but %s is not, so the states that need sessionpipe's control service were not checked", testsessionpipe.RequiredEnv, testsessionpipe.ServiceEnv)
+		}
+		t.Logf("set %s to also run sessionpipe's control service in the scratch home; it looks for agent programs in this computer's usual folders", testsessionpipe.ServiceEnv)
+		return
+	}
+	stop := lab.StartService()
+	expect("asking on, service running", "send", "ok", "Wakes are on")
+	expect("asking on, service running", "pool", "ok", "pool is off")
+
+	lab.Run("pool", "on")
+	expect("pool on with no account", "send", "ok", "Wakes are on")
+	expect("pool on with no account", "pool", "warning", "has no enabled accounts")
+
+	stop()
+	expect("pool on, service stopped", "send", "error", "background service is not running")
+	expect("pool on, service stopped", "pool", "error", "its listener is down")
 }

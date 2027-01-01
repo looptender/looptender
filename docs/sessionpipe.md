@@ -185,6 +185,14 @@ the setup (below); `tick` and `daemon` then supervise it like any loop.
 `looptender init --agent sessionpipe` writes the same configuration for you
 and prints the sink line with your path.
 
+`--interval` sets how often it checks (`loop.daemon.interval`, `10s` at the
+least); setup prints the interval it wrote. Before this change the flag was
+accepted and dropped, so the loop checked every 5 minutes whatever it was
+given. The flags that only shape sends (`--wake-every`, `--stall-after`,
+`--backoff`, `--max-nudges`, `--max-reprompts`, `--max-sends`) are refused,
+as `--task` is, instead of being dropped: setup writes a loop that sends
+nothing.
+
 ### What it reads
 
 The sink writes every session's events on this computer. looptender keeps the
@@ -218,7 +226,11 @@ lines of the one configured session and, of those, only these:
   protocol, type, time, tier, harness name, session id and sequence, and the
   data keys `reason`, `kind`, `attention_id`, `background` and `turn_id`. Each
   value must be one of the protocol's words or an id of its character set.
-  Turn and attention ids are kept only as a short digest, never as written.
+  A turn or attention id is any printable characters without a space, at most
+  128 (from v0.7.0; before, only letters, digits and `. _ : -`, which skipped
+  Devin's permission requests, whose ids hold a `#`). An id with a space or a
+  character outside ASCII is still skipped. Turn and attention ids are kept
+  only as a short digest, never as written.
   The session's title (by default the first prompt, cut short), folder,
   repository, branch, model, account and every other key are never decoded,
   stored, logged or shown. Unknown and extension event types are ignored.
@@ -314,7 +326,8 @@ that resuming continues checking without sending directly. The macOS menu and BB
 plugin similarly show "Observed, never woken" or "Observed, woken only when
 idle", omit Stop, and label pause/resume actions as checking controls.
 `looptender stop` is still accepted: it ends the checks and leaves the session
-alone.
+alone. From v0.7.0 a stop, pause or hold also refuses the session's own
+`lanes spawn` ([lanes for an observed coordinator](native-lanes.md#lanes-for-an-observed-coordinator)).
 
 <a id="waking-an-observed-session-opt-in"></a>
 
@@ -373,7 +386,8 @@ loop:
 - **What counts as sent.** Send waits 3 s.
   - **Refused within that time:** the refusal's code is kept, from a fixed set
     (`ask_off`, `folder`, `harness`, `loop`, `busy`, …; anything else counts as
-    `other`, and `no_daemon` means the service was not answering). The wake
+    `other`, and `no_daemon` means the service was not answering). Sessionpipe
+    0.22.1 refuses a wake to a session that is in use with `harness`. The wake
     counts as not sent, and none of sessionpipe's words are kept.
   - **Still running then:** the wake is a delivery under way.
   - **Failed without a refusal code:** whether it reached the session is
@@ -514,13 +528,19 @@ loop:
 run in setup order, and the last, `next`, names the first one that failed
 (an error before a warning) with its next step, or says every check passed:
 
+Two of doctor's general checks do not apply to an observed loop and no longer
+warn on one. `routes.single` is left out: an observed loop has no routes and
+can have none. `network.check` passes without making the request on a loop
+that sends nothing, and says it was not tested; with `send: wake_only` the
+check is made as on any loop, since a wake waits for it.
+
 | Check | Fails when |
 | --- | --- |
 | `agent.<id>.observed` | never: it says the target is observed, never woken |
 | `agent.<id>.cli` | the `sessionpipe` command is not found (warning: the file is still checked) |
 | `agent.<id>.version` | sessionpipe is older than 0.18.0 |
 | `agent.<id>.hooks` | sessionpipe has no current hooks for the session's harness |
-| `agent.<id>.send` | with `send: wake_only` only: asking is off in sessionpipe, or its background service is not running. It reads `sessionpipe ask status` and prints none of it |
+| `agent.<id>.send` | with `send: wake_only` only: asking is off in sessionpipe, or its background service is not running. It reads `sessionpipe ask status` and prints none of it ([how the page is read](#how-doctor-reads-ask-status)) |
 | `agent.<id>.sink` | no file sink writes the events file, or it sends above tier 0 (warning when it is paused) |
 | `agent.<id>.pool` | for `claude-code` only: `sessionpipe pool --json` shows the pool is on with its listener down (`error`, since pointed sessions get connection refused), or listening with all accounts limited, in error, or empty (`warning`). Counts and sanitized earliest reset only; no account labels, emails, UUIDs, paths or tokens are kept |
 | `agent.<id>.events_file` | the file is missing (a warning when the sink is set up and only no event was written yet) or not a regular file, or other users can write it (warning when they can read it). Windows reports the DACL check instead of mode bits |
@@ -529,6 +549,22 @@ run in setup order, and the last, `next`, names the first one that failed
 
 Without the `sessionpipe` command, doctor warns and still checks the file.
 `--offline` runs nothing.
+
+<a id="how-doctor-reads-ask-status"></a>
+
+**How doctor reads `ask status`.** sessionpipe has no JSON form of this page,
+so doctor reads its `ask:` and `daemon:` lines. From v0.7.0 the read allows for
+what a later release might change without changing the meaning: capitals,
+spacing, a mark or colour before a line, the order of lines, and anything after
+the state in brackets or after punctuation. It takes exactly these states:
+`ask: on`, `ask: off`, `daemon: running`, `daemon: not running`, and
+`daemon: not reachable from here`, which sessionpipe prints when a sandbox
+closes its socket and doctor reports as unavailable, not as stopped. It says
+wakes are on only when the page has `ask: on` and `daemon: running` and
+nothing that contradicts them. Any other word after `ask:` or `daemon:`, a
+missing line, or two lines that disagree make the page unrecognized: doctor
+reports the step as unavailable, never as ok, and prints none of the page.
+Before v0.7.0 a line such as `daemon: running late` read as running.
 
 <a id="checked-against-the-real-program"></a>
 
@@ -539,19 +575,35 @@ path was actually run against are 0.18.2 (the [first live run](testing.md#sessio
 and 0.22.1. `adapter check --json` lists them as `inspected`; a version from
 0.18.0 that is not listed was not run.
 
-For 0.22.1, [four tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
+For 0.22.1, [seven tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
 run the sessionpipe program itself in a scratch home, on Linux and Windows in
 CI and on request anywhere:
 
 - its tier-0 file for one fictional Claude Code session reads as idle, working,
   waiting on a person, error and gone;
+- the same for Codex, Gemini CLI, Antigravity, Devin, Grok Build, Autopilot,
+  Cursor, Copilot CLI and OpenCode, with hook payloads
+  [shaped as sessionpipe's own conformance fixtures](testing.md#harness-payloads-and-where-their-shapes-come-from),
+  as far as those fixtures go: Antigravity never reports a session's end, and
+  neither Antigravity nor Cursor has a fixture for waiting on a person;
 - a second fictional session whose hooks run with `SESSIONPIPE_ASKED_BY` naming
   the first carries `delegated_by` in that file and counts as
   [child work](#observed-children) while it works or waits on a person, and
   not once it answered or ended;
 - doctor reads its `--version`, `status --json`, `ask status` and `pool --json`;
+- doctor names [each state](testing.md#doctor-against-each-state-the-real-program-can-be-put-in)
+  the program can be put in without an account: asking off, asking on with no
+  service, asking on with the service running, the pool on with no account,
+  and the pool on with the service stopped;
 - a wake it refuses because no background service runs is recorded as
-  `no_daemon`.
+  `no_daemon`;
+- a wake is [delivered through its control service](testing.md#a-wake-delivered-to-a-stand-in-agent)
+  to a fictional Codex session whose agent is a stand-in program, and the same
+  session written to a moment before is refused with `harness`. No provider
+  program runs;
+- a second wake is [not started](testing.md#a-second-wake-while-the-first-is-answered)
+  while that stand-in is still answering the first. Sessionpipe itself would
+  queue it.
 
 Between 0.18.6 and 0.22.1 the tier-0 event types, turn-end reasons, attention
 kinds and sequence rule did not change (release notes and
@@ -561,9 +613,56 @@ with [`children: observed`](#observed-children). It does not use the added
 harnesses, the OTLP sink, the MCP door, skills, the Windows background service,
 or triggers that start a session from a receiver's notice or a clock.
 
-The check starts no agent and delivers no wake. Harnesses other than Claude
-Code, a child named by `parent_id`, a delivered wake, and sessionpipe's
-background service remain unverified.
+The [nightly canary](testing.md#the-published-sessionpipe-in-the-nightly-canary)
+runs the same file and wake tests against the newest published sessionpipe, so
+a release that breaks the observed path is reported the next morning. A newer
+version that passes is noted and is not thereby on record as inspected.
+
+The check runs no real agent: the payloads are fictional, no harness itself
+runs, and any wake goes only to a stand-in program the test makes. A live
+session of any harness but Claude Code, a child named by `parent_id`, a wake
+delivered to a real agent, and sessionpipe installed as a background service
+remain unverified.
+
+<a id="opening-an-observed-session"></a>
+
+### Opening an observed session
+
+`looptender open` offers no way to open an observed session, and says why
+(the full sentence from v0.7.0). For a headless loop, [`open`](open-session.md)
+prints the provider's own resume command or app link for the session Looptender
+itself ran. For an observed session, each thing those ways rest on is missing:
+
+| What a way needs | A headless loop | An observed session |
+| --- | --- | --- |
+| The folder the session runs in | The route's `workdir` | Not known. Tier 0 carries a folder, and it is one of the fields the reader [never decodes](#what-it-reads) |
+| The account folder it was saved under (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`) | Recorded by the runner at the start of every turn | Not known. No event carries it. Under the wrong folder an app way [opened a different conversation](open-session.md#claude-desktop) |
+| That nobody else has it open | The loop is held and its own turn lock is free | Not knowable. The session is usually open in the person's own terminal or app already, which is why it is observed. Tier 0 says idle or working, not whether its program still runs. Claude Code's documentation says it does not move a session that is open in another terminal or still running |
+| An ID the provider's command accepts | The resume ID the runner saved | Sessionpipe's name for the session. It is not always the harness's own ID: sessionpipe 0.22.1 writes an Autopilot session's `_` as `.` |
+
+Per harness, the provider's open path Looptender already uses for other routes:
+
+| Harness | Open path used for a headless loop | For an observed session |
+| --- | --- | --- |
+| `claude-code` | `claude --resume <id>`, and `claude --desktop --resume <id>` on the default folder | Not offered: folder, account folder and whether it is open elsewhere are unknown |
+| `codex` | `codex://threads/<id>` on the default home, `codex resume <id>` | Not offered: the same three |
+| `antigravity` | `agy --conversation <id>`, untried even for a headless loop | Not offered: the same three, and whether sessionpipe's ID is the conversation ID is unknown |
+| `grok-build` | `grok --resume <id>`, untried even for a headless loop | Not offered: the same |
+| `gemini-cli`, `devin`, `autopilot`, `cursor`, `copilot-cli`, `opencode` | None: Looptender opens no session of these for any route | Not offered: there is no open path to reuse |
+
+So no harness has a way that runs only an open path already in use and is known
+to open the right conversation. `open` therefore prints the reason and no
+command, `--launch` refuses every way, and Studio's API carries the same
+sentence.
+Open the session where it runs.
+
+Two things would change this, and both are decisions, not fixes. Reading the
+folder from tier 0 would widen [what is read](#what-it-reads). A command in
+sessionpipe that opens a session by its own name would be sessionpipe's path,
+not a provider's; sessionpipe 0.22.1 has none (`ask`, `tail`, `wait`, `top`,
+`status`, `doctor` and its setup and service commands open no session). Tier 0
+also carries a link, by sessionpipe's own description of the tier, which is not
+read either: a link taken from a file another program writes is not launched.
 
 ### Not in this slice
 
@@ -578,6 +677,13 @@ background service remain unverified.
   lacks related control capabilities.
 - **Child identities and states, context window and per-turn usage.** Children
   are only counted, and only with [`children: observed`](#observed-children).
+- **Lanes through Sessionpipe.** From v0.7.0 an observed Claude Code session
+  can have [Looptender lanes](native-lanes.md#lanes-for-an-observed-coordinator)
+  on lane routes a person configures for the loop. Looptender starts and
+  reads those lanes itself: none is started through `sessionpipe ask` or a
+  trigger, a finished lane sends the observed session nothing, and the
+  session reads the result with `looptender lanes wait`. Lanes for an
+  observed Codex or other session are not built.
 - **Fallbacks, routes, switch-back and timing**, which configuration refuses.
 - **Live acceptance.** Observing was run once against one real headless Claude
   Code session in an isolated lab ([evidence](testing.md#sessionpipe-observed-sessions-first-live-run-2026-11-24)):
@@ -892,7 +998,7 @@ BACK remains held, and this fictional evidence does not complete Sessionpipe acc
 | Acknowledgements | Only 202; accepted+duplicates exactly the sent event count, zero rejected, valid tier; duplicate acknowledgement accepted | Invalid/oversized/missing/rejected/mismatched responses remain unverified; no automatic resend or cursor advance. |
 | Restart / concurrency | Fresh CLI processes retain identity and sequences; private two-sequence reservation under nonwaiting delivery lock; separate nonwaiting report gate serializes sends/resume; rejected/corrupt state refuses send | Contention can lose a best-effort report. Default mode has no replay/outbox/indefinite retry or crash-before-POST recovery; pending mode adds only bounded explicit replay. Neither promises power-loss consistency. |
 | Evidence | Native macOS fictional Go receivers, race tests, optional built-core schema/data/privacy demo; [source-built GUI 0.8.12 fictional receiver/UI fixtures](#fictional-gui-receiverui-evidence-2026-11-27) with private inspected screenshots | Completion/stop declarations remain filtered from the board despite accepted receipts and direct-page visibility. [Current GUI issue drafts](sessionpipe-gui-issues.md) distinguish sender lifecycle correction from remaining reducer, board and control-copy gaps. No installed/live receiver, physical-phone/native-app/WebKit, notification repetition or full upstream conformance certification. |
-| IN | [Observed sessions](#observed-sessions): one session from a person-added tier-0 file sink, allowlisted types and words; [opt-in idle wakes](#waking-an-observed-session-opt-in) through `sessionpipe ask`; [the sessionpipe 0.22.1 program](#checked-against-the-real-program) run with fictional hook events on Linux and Windows | No error classes or usage (tier 1 only); no stop, nudge, re-prompt or takeover; observing checked live once, no wake delivered live yet. |
+| IN | [Observed sessions](#observed-sessions): one session from a person-added tier-0 file sink, allowlisted types and words; [opt-in idle wakes](#waking-an-observed-session-opt-in) through `sessionpipe ask`; [the sessionpipe 0.22.1 program](#checked-against-the-real-program) run with fictional hook events of ten harnesses on Linux and Windows | No error classes or usage (tier 1 only); no stop, nudge, re-prompt or takeover; observing checked live once, no wake delivered live yet. |
 | BACK | None exposed; #233 remains held | Explicit authorization is still held. Current signed harness controls and GUI plugins do not grant looptender hold authority; recheck upstream before any future proposal. |
 
 ## Repeatable local demo and upstream documentation preparation

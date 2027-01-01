@@ -1,0 +1,1 @@
+- An error with HTTP 429 and a provider code Looptender does not know is no longer taken for a usage limit by itself. [It needs a second structured sign](docs/fallbacks.md#what-counts-as-a-usage-limit), because some providers also send 429 for a spent budget. A 429 without a code still counts. Checked with fixtures only.

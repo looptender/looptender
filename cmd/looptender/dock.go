@@ -524,6 +524,9 @@ func (d *dockReader) read(ctx context.Context, identifiers bool) (result dockRep
 				cancel()
 			}
 		}
+		if dir, err := accountsDirectory(d.accountsDir); err == nil && ctx.Err() == nil {
+			result.accountHolds, result.accountHoldsUnread = studioReadHolds(dir, catalog, result.Loops)
+		}
 		dockLinkAccountRoutes(&view, result)
 		result.Accounts = &view
 		result.AccountUses, result.AccountUsesOmitted = dockAccountUses(result, view, catalog, identifiers, d.clock())

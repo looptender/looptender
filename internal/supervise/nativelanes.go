@@ -26,6 +26,7 @@ func (t *tick) startRequestedLanes(ctx context.Context) {
 		SpentUntil:   func(route string) (time.Time, error) { return nativelane.SpentUntil(t.loop.StateDir, route, t.now) },
 		AllowedRepos: nativelane.LoopRepos(t.cfg),
 		OwnFolders:   t.cfg.Loop.LanesOwnFoldersOnly,
+		LoopAgents:   nativelane.LoopAgents(t.cfg),
 		Bounds:       func() config.LaneBounds { return config.ReadLaneBounds(t.cfg.Loop.ModelPolicy) },
 		Agreement:    func() prompt.WorkingAgreement { return prompt.WorkingAgreementObserver(t.loop.StateDir) },
 	})
@@ -122,7 +123,7 @@ func (t *tick) wakeFacts() prompt.WakeFacts {
 
 func (t *tick) laneNoticeText(d decide.Decision, text prompt.Message) (prompt.Message, []string) {
 	in := t.decisionInput
-	if d.Action != decide.Wake || len(t.nativeLanes.Unannounced) == 0 || in.LaneNoticeAttempts >= in.MaxLaneNotices {
+	if d.Action != decide.Wake || t.observedOnly() || len(t.nativeLanes.Unannounced) == 0 || in.LaneNoticeAttempts >= in.MaxLaneNotices {
 		return text, nil
 	}
 	lines := make([]string, 0, len(t.nativeLanes.Unannounced))

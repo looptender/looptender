@@ -78,6 +78,7 @@ type CodexOutcome struct {
 
 func ParseCodexEvents(stdout []byte) CodexOutcome {
 	out := CodexOutcome{Class: decide.ErrUnknown}
+	var turnCodes []string
 	seenShapes := make(map[adapter.UnrecognizedShape]struct{})
 	addShape := func(kind, key string) {
 		if key == "" {
@@ -146,6 +147,7 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 			if detail.HTTPStatus != nil && (e.Error == nil || e.Error.Status == nil) {
 				codes = append(codes, fmt.Sprint(*detail.HTTPStatus))
 			}
+			turnCodes = append(turnCodes, codes...)
 			cleaned := evidence.Clean(detail)
 			if out.Class == decide.ErrUnknown && (out.Evidence.Source == "" || hasStructuredEvidence(cleaned) || !hasStructuredEvidence(out.Evidence)) {
 				out.Evidence = cleaned
@@ -153,7 +155,7 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 			if cl := adapter.Classify(codes...); cl != decide.ErrUnknown && (!decide.Declined(out.Class) || cl != out.Class && adapter.Prefer(out.Class, cl) == cl) {
 				out.Class = cl
 				out.Evidence = cleaned
-			} else if cl == decide.ErrRestricted && decide.PlanOrBillingRefusal(out.Evidence) && !decide.PlanOrBillingRefusal(cleaned) {
+			} else if cl == decide.ErrRestricted && decide.WiderRestriction(out.Evidence, cleaned) {
 				out.Evidence = cleaned
 			}
 		default:
@@ -161,6 +163,9 @@ func ParseCodexEvents(stdout []byte) CodexOutcome {
 				addShape("event_type", e.Type)
 			}
 		}
+	}
+	if out.Class == decide.ErrRateLimit && adapter.Classify(turnCodes...) == decide.ErrUnknown {
+		out.Class = decide.ErrUnknown
 	}
 	return out
 }

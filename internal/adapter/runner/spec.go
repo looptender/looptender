@@ -63,6 +63,7 @@ type Capabilities struct {
 	CumulativeTurnUsage bool
 	TurnSpend           bool
 	TellsTurnEnd        bool
+	ReportsReset        bool
 }
 
 type Settings struct {
@@ -151,7 +152,7 @@ func (s *Spec) ObservationInputs() []string {
 	if s.Capabilities.StructuredWaiting {
 		in = append(in, "DeferredInteraction")
 	}
-	if s.Limits != nil {
+	if s.Limits != nil || s.Capabilities.ReportsReset {
 		in = append(in, "ResetsAt")
 	}
 	if s.ValidSession != nil || s.Capabilities.ExactResume {

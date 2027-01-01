@@ -95,6 +95,8 @@ func lanesCommand(e env, args []string, run, listRun doctorRun) int {
 			return lanesListCommand(e, args[1:], false)
 		case "show":
 			return lanesListCommand(e, args[1:], true)
+		case "wait":
+			return lanesWaitCommand(e, args[1:])
 		case "record":
 			return lanesRecordCommand(e, args[1:])
 		case "records":
@@ -107,7 +109,7 @@ func lanesCommand(e env, args []string, run, listRun doctorRun) int {
 			return lanesEnableCommand(e, args[1:], false)
 		}
 	}
-	e.errf("usage: looptender lanes inventory|cleanup|spawn|list|show|record|records|codex-profile|enable|disable; see lanes <command> --help")
+	e.errf("usage: looptender lanes inventory|cleanup|spawn|list|show|wait|record|records|codex-profile|enable|disable; see lanes <command> --help")
 	return exitUsage
 }
 
@@ -220,6 +222,8 @@ func lanePullRequests(ctx context.Context, gh, repo string, timeout time.Duratio
 	return out, true
 }
 
+const laneUncounted = "uncommitted work could not be counted"
+
 func laneWorktreeVerdict(w inventoryWorktree, main bool, changed *int, idle map[string]bool, prs map[string][]lanePR) (bool, string, *lanePR) {
 	switch {
 	case main:
@@ -239,7 +243,7 @@ func laneWorktreeVerdict(w inventoryWorktree, main bool, changed *int, idle map[
 		}
 	}
 	if changed == nil {
-		return false, "uncommitted work could not be counted", nil
+		return false, laneUncounted, nil
 	}
 	if *changed != 0 {
 		return false, fmt.Sprintf("%d uncommitted or untracked files", *changed), nil
@@ -295,14 +299,20 @@ func buildLaneDiskInventory(ctx context.Context, inv transferInventory, prs map[
 			}
 			lw := laneDiskWorktree{Repository: repo.Index, Path: w.Path, Branch: w.Branch, Head: w.Head, Threads: w.Threads}
 			var changed *int
+			var pipe *state.PatternPipe
 			if !w.Prunable {
 				qctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 				if n, err := state.ChangedCount(qctx, w.Path); err == nil {
 					changed = &n
+				} else {
+					errors.As(err, &pipe)
 				}
 				cancel()
 			}
 			lw.Reclaimable, lw.Reason, lw.PullRequest = laneWorktreeVerdict(w, j == 0, changed, idle, list)
+			if pipe != nil && lw.Reason == laneUncounted {
+				lw.Reason += ": " + pipe.Error()
+			}
 			if !w.Prunable && measure {
 				u := sizes.Measure(ctx, w.Path)
 				lw.Bytes, lw.Freeable, lw.SizeComplete = u.Bytes, u.Freeable, u.Complete
