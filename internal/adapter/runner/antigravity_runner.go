@@ -58,10 +58,14 @@ func (a *Antigravity) Name() string {
 }
 
 func (a *Antigravity) evidenceSource() string {
-	if a.cfg.Profile == ACPProfileGeneric {
+	switch a.cfg.Profile {
+	case ACPProfileGrok:
+		return "grok_acp"
+	case ACPProfileGeneric:
 		return "acp"
+	default:
+		return "antigravity_acp"
 	}
-	return "antigravity_acp"
 }
 
 const (
