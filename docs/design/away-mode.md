@@ -2320,6 +2320,121 @@ Not verified: none of this is built. The secret patterns were written for the
 work log and were not checked against short free text; the Telegram limits
 above are the ones in [away mode](../away-mode.md#digests-while-away) today.
 
+## 13. The away state on every message (proposed)
+
+Owner direction, 2027-01-01: an agent must always know whether the person is
+away, also when the person writes to it. The line in [section 3](#3-how-the-delegation-reaches-agents)
+rides only a Looptender wake, so a busy coordinator, one a person writes to
+directly, or one whose context was just summarized can hold an old belief for
+hours.
+
+**Two facts, kept apart.** The away state is what the person set, and the only
+authority. That a person wrote is a separate fact. It is not proof of a return
+(they may write from a phone), so it never ends the state. It makes the agent
+look, and ask once.
+
+### 13.1 What the agent sees
+
+| State, read from `away/state.json` at that moment | Fixed text |
+| --- | --- |
+| On, and it covers this loop | The same line as on a wake |
+| The same, and a person wrote | That line, then: "The person wrote this message while their away state is on: answer them now as present for this message, ask once in this absence whether they are back, and end the state only on their word, with `looptender back`." |
+| Off, ended, past its end, or for other loops only | `[looptender:away state=none]`, so an old belief that the person is away is corrected too |
+| The record, the configuration or the loop's project cannot be read | `[looptender:away state=unknown]`, then: "The away state could not be read: treat the person as neither away nor back, and take no decision on their behalf." |
+
+Nothing is cached and reading writes nothing. An unreadable state still hands
+over nothing; it is only no longer called "not away".
+
+### 13.2 How it gets there
+
+**Built: the agent asks.** `looptender away line -c looptender.yaml --from
+person` prints the text above, on any harness with a shell and with no hook.
+`--from` is the caller's own statement of who wrote. The skill and
+[operations](../operations.md#when-the-person-is-away) tell agents to run it
+when a person writes and after a summary or a resume. This is an instruction,
+not a guarantee: an agent can forget it.
+
+**Not built: a hook that prints it.** It needs the sentence in 13.4 first. It
+would be opt-in and printed for the person to add, like the
+[route-account hook](../accounts.md#record-it-at-each-turn), with two entries:
+
+- `UserPromptSubmit`, for every turn. The existing route-account entry cannot
+  carry it: that one is asynchronous and discards its output.
+- `SessionStart`, for a conversation that starts, resumes or was summarized.
+  Nobody is known to have written there, so it prints the line alone.
+
+It would find the loop from the session records, print nothing for a session no
+loop owns (a lane included), and never open the prompt field.
+
+**Who started the turn.** In BB, the newest `client/turn/requested` event has
+`initiator`. `user` alone does **not** mean a person. Looptender sends with the
+thread identity removed, so BB records its wakes as `user`, with a
+`senderUserId`; the first turn of a thread an agent spawned was also seen as
+`user`. The hook would therefore:
+
+- treat `agent` and `system` as such;
+- treat `user` as Looptender when Looptender's own record shows a send at that
+  time. That record must be written before the send, which is new work:
+  `sends.json` exists only with `max_sends` on;
+- treat a spawned first turn, or an event it cannot read, as unknown;
+- treat any other `user` turn as a person.
+
+Agent, Looptender and unknown get the line without the sentence, so a wrong
+guess loses the question and never the state. Outside BB, a session carrying
+the supervisor marker is Looptender's; any other typed prompt is a person's.
+
+| Where | At a person's message | After a summary or resume | Guaranteed |
+| --- | --- | --- | --- |
+| Any harness, no hook | The agent runs `away line` | The same, or the next wake | No |
+| Claude Code, with the hook | `UserPromptSubmit` output joins the context | `SessionStart` | Only while the hook is installed, runs inside its time limit and can read the files. A message steered into a running turn is not checked |
+| Codex, Grok Build, Gemini CLI and others with hooks | Sessionpipe sees their prompt and start events; whether hook output reaches the model is not checked | Not checked | No |
+| The BB plugin | Cannot: `message.dispatch` may let a message go, hold or reject it, not add to it | `agents.configure` instructions apply only when a provider session is built, so they would go stale | No |
+| Antigravity and other harnesses with no hook | The agent runs `away line` | The same | No |
+
+So no harness is fully covered today. The plugin must not put the state in its
+instructions: that would be the stale copy this section removes.
+
+### 13.3 A decision recorded without the away id
+
+`looptender cortex decision add` without `--away`, from an agent's session,
+while a state covers that loop and memory: the decision is recorded as before
+and one line names the id. A state that cannot be read or checked says so.
+
+The notice is safer than adding the id. A person can write while away is on and
+decide something themselves; adding the id would record their own decision as
+one taken for them. Only the agent knows which it was. The cost is that the
+entry already written keeps no id; the summary still lists it.
+
+### 13.4 The AGENTS.md sentence
+
+AGENTS.md is not edited here. Today its first sentence on this reads:
+
+> A person's away state reaches a loop's agent only as one fixed wake line of
+> enum values, times, the away state's opaque id and a fixed record name, naming
+> the level and the advisory extras the person ticked.
+
+Proposed, with every later sentence unchanged:
+
+> A person's away state reaches a loop's agent only as one fixed line of enum
+> values, times, the away state's opaque id and a fixed record name, naming the
+> level and the advisory extras the person ticked, or saying that no away state
+> covers the loop or that it could not be read: on a wake, when the agent asks
+> for it, when its conversation starts, resumes or was summarized, and on a turn
+> someone else started, where, if that was a person, one fixed sentence may
+> follow telling the agent to answer them as present for that message, ask once
+> whether they are back and end the state only on their word; for this
+> Looptender reads who started the turn and never the message.
+
+"Causes no wake or send" stays true: the line joins a turn that already exists.
+
+### 13.5 Not verified
+
+- No hook was installed or run. That hook output reaches the model in a thread
+  BB drives rests on Claude Code's documentation.
+- That BB records the event before the hook runs was not tested. In one thread
+  it was recorded about four seconds before the turn started.
+- Whether agents follow the instruction to run `away line` was not tested.
+
 ## Not verified
 
 - No code exists. The record names, commands and flags are proposals.
@@ -2433,3 +2548,9 @@ only at the device; a Telegram extend never shortens an absence.
   told and places it in the instructions about the wake line, not in the line
   itself, which stays values only. The owner sees the sentence and its place
   before the first code slice.
+
+2027-01-01, proposed:
+
+- Section 13, the away state on every message. `away line` and the notice for a
+  decision without an away id are built; the hook waits for the owner's word on
+  the AGENTS.md sentence in 13.4.
