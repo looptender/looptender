@@ -23,12 +23,13 @@ only on eligible wakes and suppresses repeated advice. The separate
 While some lanes work, `LaneSlotsOnly` in `internal/prompt/prompt.go` can ask
 for another. With none working for 30 minutes, `internal/decide/laneline.go`
 and `internal/prompt/laneline.go` can add a similar suggestion to an ordinary
-wake. Neither knows that the limit was reached.
+wake. Previously both could suggest new work even at the limit.
 
-**Next slice.** Make those two messages agree
-for loops already using the safeguard. For free slots, use the same cached
-status as the backlog notice even when its text was suppressed. No refresh
-on this path. A count can change between observations.
+**First slice implemented (unreleased).** Both messages now account for limits on open work.
+
+The free slots notice uses the same cached status as the backlog notice
+even when its text was suppressed. It never refreshes the cache.
+A count can change between observations.
 
 | Evidence | What the coordinator sees |
 | --- | --- |
@@ -36,11 +37,11 @@ on this path. A count can change between observations.
 | Fresh count at or above, even without details | Use spare capacity for authorized review, fixes and integration. Give a reason and the existing authority before starting more branches. |
 | Count unknown, stale or for another policy | Inspect the backlog before expanding work. |
 
-Keep the zero-lane line independent of backlog data as required by
-[the project rules](../../AGENTS.md#engineering). Give it one fixed
-qualification on every wake that carries it. Start separate work only
-within any configured backlog limit, inspect an unknown backlog first
-and finish existing work at the limit. Do the same in standing lane guidance.
+The zero-lane line stays independent of backlog data as required by
+[the project rules](../../AGENTS.md#engineering). Its fixed reminder says
+to open a lane only within any limit the loop has on open work and to finish
+existing work first at the limit. The free slots notice and standing lane
+guidance also ask for inspection when the count is unknown.
 Leave the lane-use fields, spacing, once-per-working-set rule, send limits
 and control checks alone. No extra query, wake or lane. A wait for checks
 alone need not stop independent authorized work.
