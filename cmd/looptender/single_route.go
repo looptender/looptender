@@ -38,6 +38,8 @@ func singleRouteWarning(cfg *config.Config) string {
 	return fmt.Sprintf("This loop has a single route: %s. Any provider usage limit stops its work for the limit's full length, which can be days for a weekly limit: it waits and sends nothing until the limit lifts.%s", why, told)
 }
 
+const sharedLimitFix = "Give each route whose model may have a limit of its own its own group. The check before a move still tells whether that model can run."
+
 func sharedLimitWarning(cfg *config.Config) string {
 	if cfg.FallbackSet == nil {
 		return ""
@@ -69,7 +71,7 @@ func doctorRoutes(r *doctorReport, cfg *config.Config, cfgPath string, st state.
 		r.add("routes.single", "warning", w, singleRouteFix(cfg, cfgPath))
 	}
 	if w := sharedLimitWarning(cfg); w != "" {
-		r.add("routes.shared_limit", "warning", w, "Give each route whose model may have a limit of its own its own group. The check before a move still tells whether that model can run.")
+		r.add("routes.shared_limit", "warning", w, sharedLimitFix)
 	}
 	for _, p := range successorPlans(cfg) {
 		r.add("routes.successors."+p.Candidate, "warning", p.Text(), "Leave it on to have blocked lanes continued on the new provider, or set bb.replace_blocked_children: false.")

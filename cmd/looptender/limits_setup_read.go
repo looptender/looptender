@@ -48,6 +48,7 @@ type limitsSetupLoop struct {
 	Can        bool              `json:"can"`
 	Text       string            `json:"text,omitempty"`
 	Other      bool              `json:"other,omitempty"`
+	GoBack     *limitsGoBackNow  `json:"goBack,omitempty"`
 	Steps      []limitsShownStep `json:"steps"`
 }
 
@@ -250,6 +251,9 @@ func (s *limitsSetup) read(ctx context.Context, o limitsPlanOptions, identifiers
 		if identifiers && c.active.ID != "" {
 			row.Permission = s.permissionNow(c)
 		}
+		if can[c.Key] {
+			row.GoBack = limitsBackNow(c.cfg.Loop, c.raw)
+		}
 		if c.cfg != nil {
 			switch {
 			case c.cfg.Loop.FollowsStandard():
@@ -347,6 +351,9 @@ func limitsRoutesFor(l config.Loop, routes *config.Routes) *config.Routes {
 
 func (s *limitsSetup) shownCandidate(c *limitsLoopChange, x config.Candidate, now string, identifiers bool) limitsShownStep {
 	step := limitsSetupStep{Provider: x.Provider, Model: x.Model(), Effort: x.Agent.Effort(), Off: x.Disabled, SwitchAt: limitsShare(x.SwitchAt)}
+	if x.Lanes == config.LanesNewProvider {
+		step.NativeLanes = x.Lanes
+	}
 	kind := limitsKind(x.Agent, c.cfg.Loop.Agent)
 	if usual, err := s.kind(c.cfg.Loop, step); err == nil && usual != kind && kind != limitsKindOther && kind != limitsKindCommand {
 		step.Kind = kind

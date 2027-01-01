@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/prompt"
 )
@@ -20,7 +21,6 @@ const (
 	wakeTextLimit    = 20000
 	wakeAskOn        = "sessionpipe ask on"
 	wakeAllowFolder  = "sessionpipe control folders add <folder>"
-	wakeListenWords  = "Run `sessionpipe wait` in the background and keep it running."
 )
 
 var wakeReviewedFlags = []string{"agent", "session", "events-file", "name", "directory", "interval", "dry-run", wakeWhenIdleFlag, "task", "task-file", "max-sends"}
@@ -101,16 +101,13 @@ func wakeReview(loop config.Loop, wake, source string) (string, error) {
 	open := []string{session, "An observed session is usually one you have open and type into."}
 	setUp := []string{wakeAskOn, wakeAllowFolder,
 		"with the folder the session works in.",
-		"looptender runs neither. Until both are done every wake is",
-		"refused and nothing reaches the session."}
+		"looptender runs neither. Until both are done nothing reaches",
+		"the session."}
 	if waitReachesChat(session) {
 		open = append(open,
-			"The wake can reach that open chat only while it runs sessionpipe wait.",
-			"Otherwise a copy of the session answers, or sessionpipe refuses, and",
-			"the chat shows nothing.")
-		setUp = append(setUp,
-			"If the session is a chat open in a window, also type this in it:",
-			wakeListenWords)
+			"A wake is sent only while the chat runs sessionpipe wait. Otherwise",
+			"nothing is sent, and looptender status says so.")
+		setUp = append(setUp, "Then "+sessionpipe.StartListening)
 	} else {
 		open = append(open,
 			"An open "+chatName(session)+" is not known to answer a wake.",
@@ -130,9 +127,10 @@ func wakeReview(loop config.Loop, wake, source string) (string, error) {
 		"because looptender cannot see whether a wake changed anything.",
 		"It checks every "+spelledWait(loop.Daemon.Interval.Duration)+".")
 	row("How many:", "at most "+counted(loop.Limits.MaxSends, "send")+", then the loop holds for you.",
-		"A wake sessionpipe refuses is not counted.")
-	row("How:", visibleText(cli)+" ask "+session+" --quiet --text -",
-		"on this computer. looptender never reads the answer.")
+		"A wake that is refused or held back is not counted.")
+	row("How:", visibleText(cli)+" ask "+session+" --quiet --json --text -",
+		"on this computer. looptender reads which session answered, never the",
+		"answer itself.")
 	row("Never:", "no nudge, re-prompt, stop, handoff or move to another route.",
 		"Nothing is sent after a turn that ended in error, whatever the error.",
 		"looptender cannot see a refusal that ended as an ordinary turn.")

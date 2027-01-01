@@ -347,7 +347,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	}
 	start := "Start supervision (nothing is ever sent to the session):"
 	if o.wakeWhenIdle {
-		steps = append(steps, step{"Let sessionpipe deliver the wakes (looptender runs neither; until both are done every wake is refused):", []string{wakeAskOn, wakeAllowFolder}})
+		steps = append(steps, step{"Let sessionpipe deliver the wakes (looptender runs neither; until both are done nothing reaches the session):", []string{wakeAskOn, wakeAllowFolder}})
 		start = "Start supervision (from then on the session is sent a wake when it is idle):"
 	}
 	steps = append(steps, step{"Check the setup; each failed check says what to do next:", []string{sh.command(cfgPath, "doctor")}}, step{start, []string{sh.command(cfgPath, "start", "--foreground")}})

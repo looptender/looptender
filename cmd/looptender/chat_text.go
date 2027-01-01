@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/looptender/looptender/internal/adapter/sessionpipe"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/nativelane"
 )
@@ -20,7 +21,7 @@ func chatText(cfg *config.Config, sh initShell, cfgPath string) string {
 		lines = append(lines, "To work in parallel, start Looptender lanes with `"+sh.command(cfgPath, "lanes", "spawn")+"` (`"+sh.program()+" lanes spawn --help` lists the options; its --route is "+strings.Join(routes, " or ")+"), then run `"+sh.command(cfgPath, "lanes", "wait")+"` in the background to get their results.")
 	}
 	if cfg.Loop.Agent.WakesObserved() && waitReachesChat(cfg.Loop.Agent.Sessionpipe.Session) {
-		lines = append(lines, wakeListenWords)
+		lines = append(lines, sessionpipe.ListenWords)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -44,8 +45,8 @@ func observedLaneRoutesReady(cfg *config.Config) []string {
 
 func printChatText(w io.Writer, heading string, cfg *config.Config, sh initShell, cfgPath string) {
 	if text := chatText(cfg, sh, cfgPath); text != "" {
-		if strings.Contains(text, wakeListenWords) {
-			heading += " Until sessionpipe wait runs in the chat, a copy of the session answers a wake and the chat shows nothing."
+		if strings.Contains(text, sessionpipe.ListenWords) {
+			heading += " A wake is sent to the chat only while sessionpipe wait runs in it."
 		}
 		fmt.Fprintf(w, "%s\n\n  %s\n\n", heading, strings.ReplaceAll(text, "\n", "\n  "))
 	}

@@ -70,6 +70,9 @@ func awaitOnlyResume(e env, cfg *config.Config, note, since string) int {
 		if renewal, err = renewProgressLimit(cfg, *f, replyByPerson, now); err != nil {
 			return fmt.Errorf("resume --await-user-only refused: %w; the loop is still %s", err, f.Summary())
 		}
+		if err := releaseCopyHold(dir, replyByPerson); err != nil {
+			return fmt.Errorf("resume --await-user-only refused: %w; the loop is still %s", err, f.Summary())
+		}
 		if f.Question != nil {
 			endedQuestion = f.Question.ID
 		}

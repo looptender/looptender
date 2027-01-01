@@ -15,8 +15,9 @@ review's fixed sentences changed where the proposal said more than Looptender
 can know, or left something out:
 
 - **Where a wake lands.** The proposal said a wake arrives in the open session
-  as a new message. It can only while that chat runs `sessionpipe wait`;
-  otherwise a copy of the session answers, or Sessionpipe refuses. The review
+  as a new message. A Claude Code chat is woken only while it runs
+  `sessionpipe wait`; otherwise
+  [nothing is sent](../sessionpipe.md#a-claude-code-chat-has-to-be-listening). The review
   says so, and setup prints the words to type in the chat
   ([what was seen](../sessionpipe.md#a-wake-in-an-open-chat)).
 - **After a refusal.** The proposal said nothing is sent after a refusal, a

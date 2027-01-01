@@ -738,6 +738,7 @@ func (s *studioAPI) confirmWorkCheckpoint(ctx context.Context, loopKey, laneID s
 		base = "origin/main"
 	}
 	lane, serr := nativelane.Spawn(spawnCtx, nativelane.Request{
+		MoveRoutes: cfg.FallbackSet,
 		StateDir:   cfg.Loop.StateDir,
 		Loop:       cfg.Loop.Name,
 		ID:         f.successorID,

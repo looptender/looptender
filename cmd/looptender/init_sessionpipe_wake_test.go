@@ -127,9 +127,9 @@ func TestWakeReviewIsMadeFromTheConfiguration(t *testing.T) {
 		want []string
 	}{
 		{"one set of values", loop("codex:example-one", "", 10*time.Minute, 50*time.Minute, 5*time.Minute, 20), "One.\n\nThree.",
-			[]string{"Session:      codex:example-one\n", "3 lines, 12 bytes, from notes.md", "              | One.\n              |\n              | Three.\n", "spaced from 10 minutes up to 50 minutes,", "It checks every 5 minutes.", "at most 20 sends, then", "sessionpipe ask codex:example-one --quiet --text -"}},
+			[]string{"Session:      codex:example-one\n", "3 lines, 12 bytes, from notes.md", "              | One.\n              |\n              | Three.\n", "spaced from 10 minutes up to 50 minutes,", "It checks every 5 minutes.", "at most 20 sends, then", "sessionpipe ask codex:example-one --quiet --json --text -"}},
 		{"another set", loop("claude-code:example-two", "/opt/example/sessionpipe", 90*time.Second, 2*time.Hour, 30*time.Second, 1), strings.Repeat("x", 1184),
-			[]string{"Session:      claude-code:example-two\n", "1 line, 1,184 bytes, from notes.md", "spaced from 1m30s up to 120 minutes,", "It checks every 30s.", "at most 1 send, then", "/opt/example/sessionpipe ask claude-code:example-two --quiet --text -"}},
+			[]string{"Session:      claude-code:example-two\n", "1 line, 1,184 bytes, from notes.md", "spaced from 1m30s up to 120 minutes,", "It checks every 30s.", "at most 1 send, then", "/opt/example/sessionpipe ask claude-code:example-two --quiet --json --text -"}},
 	} {
 		got, err := wakeReview(c.loop, c.wake, "notes.md")
 		if err != nil {
@@ -141,7 +141,7 @@ func TestWakeReviewIsMadeFromTheConfiguration(t *testing.T) {
 			}
 		}
 		claude := strings.HasPrefix(c.loop.Agent.Sessionpipe.Session, "claude-code:")
-		if strings.Contains(got, "only while it runs sessionpipe wait.") != claude || strings.Contains(got, "              Run `sessionpipe wait` in the background and keep it running.\n") != claude || strings.Contains(got, "sessionpipe wait") != claude ||
+		if strings.Contains(got, "only while the chat runs sessionpipe wait. Otherwise\n              nothing is sent") != claude || strings.Contains(got, "              Then "+sessionpipe.StartListening+"\n") != claude || strings.Contains(got, "copy of the session") || strings.Contains(got, "sessionpipe wait") != claude ||
 			strings.Contains(got, "An open Codex chat is not known to answer a wake.\n              Sessionpipe may refuse it.\n") == claude || strings.Contains(got, "arrives there") {
 			t.Errorf("%s: the review promises the wake in the open chat:\n%s", c.name, got)
 		}

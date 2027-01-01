@@ -54,7 +54,8 @@ Lanes for loop example-coordinator
   Coordinator     also writes its lane request folder, /private/example/state/native-lanes/requests, from its next new Codex session
   Requests        wait through pauses and holds; refused unstarted after 24h0m0s, and when the loop is stopped
   Caps            2 running, 12 a day
-  Never           another provider, sandbox bypass, approval flags; a lane at a limit is held
+  Never           sandbox bypass, approval flags
+  Usage limits    A lane at a limit is held.
 Enable lanes for example-coordinator? [y/N]
 ```
 
@@ -986,13 +987,12 @@ ended is recorded from structured fields only:
 | --- | --- | --- |
 | ended cleanly | valid | `settled`, with its outcome |
 | ended cleanly | missing or invalid | `no_handoff` |
-| ended with an error | any | `error`, with the error class |
+| ended at a usage limit | any | `error`, held unless a [move](#moving-at-a-usage-limit) starts |
+| ended with another error | any | `error`, with the error class |
 
 For a Codex lane the turn is read from the runner's exit status and Codex's
-`turn.completed`, `turn.failed` and `error` events. A lane that ends at a
-usage limit, a refusal, a policy block or an account restriction settles as
-`error` with that class and is held: it is never started again and never moved
-to another route, account or provider. An unclassified failure is `unknown`
+`turn.completed`, `turn.failed` and `error` events. A refusal, a policy block or an account restriction
+settles as `error` with that class and holds the lane without a move. An unclassified failure is `unknown`
 and triggers nothing.
 
 For a `no_handoff` lane, `lanes show` reads the handoff file again and adds
@@ -1051,6 +1051,151 @@ Looptender lane docs: settled, outcome complete. Details: looptender lanes show 
 A send the agent did not accept is tried again at later wakes, up to
 `loop.errors.max_reprompts` times.
 
+## Moving at a usage limit
+
+Unreleased and off by default. Before starting lanes, put `lanes: same`
+on a headless destination in the loop's fallback file or standard list.
+Leave `rate_limit` in `errors.failover_on`. The review at `lanes enable`
+explains the caps and the same-login rule. A [separate rule](#reviewing-a-provider-change)
+allows a new session on the other provider. A Codex lane with its own permission profile holds
+until keeping that profile on resume has been verified.
+
+When the lane's own finished turn reports a usage limit, a check can
+resume the same session on a different model, even if the coordinator
+also reached a limit. The check uses the coordinator's choice among
+later available steps, skipping limited models and steps the lane
+already tried. For a resume, the step must allow the move, use the same agent and login,
+be unmetered and keep or narrow the lane’s access. A limit
+on the whole login stops moves on it. Unknown and network errors never
+qualify. On a resume, effort can only stay the same or fall.
+
+The branch, worktree and unfinished changes stay in place. The old
+handoff, if any, stays in `out/handoff.before-move-N.json`. The fixed
+message asks the lane to check what is done, continue the task and
+write the handoff. The lane finishes on the new step, even if the
+original limit resets while it works.
+Each move takes a running slot and one start in the last 24 hours.
+It leaves `max_sends` unchanged. At most five lanes move per check.
+Each step is tried once per lane. Looptender reads the loop's control
+record and the current effort ceiling again just before the start.
+A pause does not end a turn that already started. Before another start,
+the check looks for turns that have just finished. If a lane has just
+hit a limit, other starts on that login wait for the next check to read
+its scope. A limit counts even when the lane reporting it cannot move.
+Looptender keeps every rejected model family. An explicit denial of
+ordinary usage holds the whole login even without a full window.
+An unknown start counts and holds indefinitely, even after later activity.
+
+Use `status` or `lanes show` to see moves. Even with moves off,
+`status --json` lists lanes with an uncertain move in
+`unknownNativeLaneStarts`. A different route configuration,
+including new agent settings added by an update, can leave a waiting lane
+held. Both commands say when the saved settings no longer match. The
+check compares the configured login and folder. It cannot detect a login
+replaced inside the same folder. Lanes started before opt-in or with an
+inherited login folder hold. An inherited login, billing or endpoint
+override outside the route also rules out a move, as does a change of
+home folder. A provider endpoint in the loop or route environment always
+rules out a move. The router writes its address in the tool's settings
+file, which does not by itself trigger this rule.
+
+With no move rule enabled, an ordinary new lane keeps the version 2
+record that v0.6.0 reads. Lane Git keeps version 3. Enabling a rule
+later does not let those lanes move.
+
+Each new lane saves a digest of the provider and login folder. With moves
+off it stays in a separate file beside the prompt, so an older build can
+still read the lane record. If moves are enabled later, a check can use
+that digest to tell whose limit applies. It grants no permission to move.
+Neither file stores a key or token or a digest of either.
+A limit with no saved login counts for every login of the saved provider.
+Older builds refuse the [version 4 lane
+record](design/native-lanes.md#reserving-a-move-at-a-usage-limit).
+Claude Code 2.1.337 reported a weekly limit for all models and its reset
+with `--output-format stream-json --verbose`. Looptender requests
+`--output-format json` for turns. A result alone does not establish
+which window is blocked. A live lane resume remains unverified.
+
+When a Claude lane reports a clear limit without a window, the check
+holds the login unless an allowed usage reading identifies a family
+limit. On a Mac with Apple silicon, assign the route to the same account,
+executable and login folder and check **Usage updates** in Accounts.
+Without a matching account and usage updates, or on another platform,
+the lane holds. Looptender never turns updates on for a lane.
+
+The check uses Claude Code's model-free usage reader at most once per
+login, after the failure, with 15 seconds for the reading and time left
+to act. A dry run makes no reading. The shared weekly window must
+show room. A missing five-hour window is fine. Any exhausted shared
+window, including the OAuth apps window, holds the login. The reading
+must show an exhausted model window whose name matches whole words in
+the failed model ID. A model window at zero with no reset is ignored.
+A used window without a reset leaves the reading unclear.
+No exhausted family can take the lane. A shared limit in the turn
+always wins. A reading never creates or clears a limit or changes how
+long the coordinator waits.
+
+An unclear or failed reading, including an unfamiliar window, leaves one
+more chance at the next check. A check with too little time uses a chance
+without starting the reader. See `status` for a waiting lane. If the
+window is still unclear, the result becomes final and the coordinator
+gets the ordinary finished-lane notice. Older builds refuse version 5
+while the lane file contains this reading history.
+
+### Reviewing a provider change
+
+Unreleased and off by default.
+A person can choose `lanes: new-provider` for a headless step on the other
+provider in a loop's own fallback list. With `limits set`, add
+`lanes=new-provider` to that step, for example
+`--step codex:gpt-5.3-codex:medium,permission=accept-edits,lanes=new-provider`.
+Review the whole list because the command replaces it. Use `lanes=stay`
+to take the rule off a step. The default list and BB settings do not
+offer this rule. A BB thread or supervised session cannot use
+`limits set` to grant it.
+
+Approval covers future tasks without another prompt per task. The new
+session receives the original task and reads unfinished work in the
+same worktree. It receives no transcript. Check the destination account,
+model, effort, permission, folders and caps in the review. Its own account
+settings can also allow tools, network access and writable folders.
+Looptender adds only the worktree and handoff folder. Codex also has
+temporary folders. Each move uses one running slot and one daily
+start, at most five moves in a check and each step once per lane.
+
+The decision uses the lower permission of the lane and the destination,
+with the same comparison as the coordinator. Settings that cannot be
+compared hold. For example, a Claude lane on `auto` holds at a Codex
+step with full permission. The lower permission is `auto`, and Codex
+has no such setting. The review flags this when you set up the step.
+`status` lists the destination account and model for each rule. See
+`limits plan` for the full review.
+
+The destination uses the effort chosen for that step,
+subject to the loop's lane rules and the current ceiling. A metered
+route, a provider endpoint override or a Codex lane with its own
+permission profile rules out the move. A change of account on the same
+provider is outside this rule. Earlier lanes without a saved rule hold.
+
+Only the lane's own finished turn can trigger the change. A limit on
+the entire source login can still allow a step on the other provider.
+Looptender checks the current list, the destination login and its limits,
+the original task, the worktree, the caps and the loop controls again
+just before starting. A stop request for the lane also prevents a start.
+The old session is left alone. The new one uses the same branch and
+handoff folder. It gets the usual handoff instructions.
+
+A reservation counts even if the check is interrupted before the start.
+An unknown outcome holds the lane and is never retried. Check `status`
+for the source and destination providers and models. The next ordinary
+wake can tell the coordinator about a confirmed move. When the lane
+finishes, the coordinator gets the usual lane result with both providers.
+A usage limit on the second provider ends the attempt. The lane holds,
+with no further automatic move or return after a reset.
+
+The first reservation for a new provider writes lane file version 7.
+Earlier builds refuse it. A lane with only the saved rule uses version 6.
+
 <a id="records-unreleased"></a>
 
 ## Records
@@ -1058,7 +1203,12 @@ A send the agent did not accept is tried again at later wakes, up to
 From v0.6.0.
 
 When a lane has settled (`settled`, `no_handoff` or `error`), the next
-writing check writes one record of what the lane produced. A record is
+writing check writes one record of what the lane produced. For a lane at a
+limit, the result becomes final when a move is ruled out or the resumed
+lane finishes. This does not wait for a coordinator wake. If a pending
+move is abandoned, the failed turn keeps its archived handoff. The
+record uses that file for the handoff digest and `lanes show` gives its
+path. A lane with a final record cannot move again. A record is
 unsigned unless a person created this device's signing key and turned
 signing on for the loop ([signing](#signing-a-record)). Nothing is
 sent anywhere. The design is in
