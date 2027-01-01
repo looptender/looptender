@@ -76,6 +76,31 @@ turn. Looptender was a build between v0.6.0 and v0.7.0.
   next check, sent a notice, and sent nothing to the agent.
 - Away mode was not part of it. Setting it is a person's step.
 
+**The game run** came later that day. It is a third run, **counted apart from the
+trial and from the free run**, and closes no acceptance of either. Whole desktop,
+Looptender with a fix for limits that is not in a release, a check every minute.
+
+- The agent made a small brick breaking game, played it on the screen, found and
+  fixed 6 faults, and was finished after 24 minutes 8 seconds: 5 turns, 2.66 USD,
+  5 of 8 sends. Between turns it waited 75 seconds in all.
+- **A helper script the agent wrote played the round that was won.** It worked
+  from the picture on the screen and sent keys and pointer moves, which the brief
+  allowed. 2,100 points, no life lost, 1 minute 5 seconds.
+- The agent wrote a file to say that it was finished, and the loop was held for a
+  person. That is the agent's word.
+
+**Cost of the three, counted apart:**
+
+| Run | Sends | USD counted |
+| --- | --- | --- |
+| Trial | 18 | 4.57, of which 4 for two turns that reported no cost |
+| Free run | 7 | 2.37 |
+| Game run | 5 | 2.66 |
+| Together | 30 | 9.60 of 30 |
+
+Claude Code's reported cost adds up within a resumed conversation. So for the
+free run and the game run the figure is the last turn's, not a sum.
+
 **Not shown:** larger work, another agent or model, a turn that reaches a cap,
 or a provider limit during a turn.
 

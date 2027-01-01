@@ -54,6 +54,10 @@ On the same day, Claude Code (Claude Opus 5.6, medium effort) used this desktop,
 | **Short tasks** | Five tasks in Looptender Studio, with made-up loops: read the overview, find a held loop and why it is held, pause a loop, leave another alone | 15 of 15 runs passed. 8 to 24 seconds each, 0.51 USD together |
 | **More than a browser** | Read a name in Studio, open a terminal window, write the name to a file | Passed, one run, 32 seconds |
 | **Left alone** | Build a small notes page in seven parts and check each part in the browser | Finished in 34 minutes, 7 turns, 2.37 USD, with nobody touching it. It named one problem it could not solve |
+| **Left alone, a game** | Make a small brick breaking game, play it, fix what is wrong, and win a round | Finished in 24 minutes, 5 turns, 2.66 USD. It found and fixed 6 faults. **A helper script it wrote played the round that was won** |
+
+**About the won round.** The ball is too fast for an agent that looks at one picture at a time. So the agent wrote a small script outside the game that looks at the screen and presses keys. The brief allowed this. The script did not read the game's code. It won the round in 1 minute 5 seconds without losing a life. The agent made the game and the player; it did not play that round by hand.
+
 
 - **Stop:** `looptender stop` in the middle of a turn ended it in about a second. Nothing of the turn kept running.
 - **Delete:** deleting the machine in the middle of a turn took less than a second.
@@ -61,7 +65,7 @@ On the same day, Claude Code (Claude Opus 5.6, medium effort) used this desktop,
 - **Network:** only the provider's host was allowed. The machine could not reach the Mac's own services. The browser kept trying other hosts by itself, and was refused.
 - **Key:** the machine held only a placeholder, checked before and after.
 
-Left alone, the agent worked for 10 of the 34 minutes. The rest was waiting: with the agent in a machine, Looptender sees the end of a turn only at its next check, every 5 minutes by default. [A shorter interval](smolvm.md#leave-it-working-alone) cuts that.
+On the notes page, the agent worked for 10 of the 34 minutes. The rest was waiting: with the agent in a machine, Looptender sees the end of a turn only at its next check, every 5 minutes by default. The game ran with a check every minute, and waited 75 seconds in all. [How to set that](smolvm.md#leave-it-working-alone).
 
 This was one agent, one model and one day, with small tasks. It shows that the setup works, not how well an agent does on larger work.
 
@@ -112,9 +116,21 @@ Looptender moves work to the next model or provider at a usage limit, and back w
 
 Neither brings the loop back to its *first* route while every route is at a limit: it waits for the limit of the route it is on. A fix for both is in review and is not in a release.
 
+**Measured on January 1, 2027,** in the machine above, with stand-in agents, default settings and loops of 65 to 74 minutes:
+
+| What happened | v0.6.0 | A build with the fix |
+| --- | --- | --- |
+| The first route is at a limit | Second route after 17 seconds, back 43 seconds after the limit ended | The same, 18 and 51 seconds |
+| Every route is at a limit, and another one opens first | Still stopped at the end, 32 minutes after that route opened | Goes on there after 139 seconds |
+| Every route is at a limit, and the first one opens first | Still stopped at the end, 26 minutes after it opened | Goes on there after 84 seconds |
+| A new limit, after every route was used up once | Still stopped at the end, with two routes open | Second route after 16 seconds |
+
+With the fix, a loop can still wait while another route is open: if its own route opens within [`wait_if_reset_within`](configuration.md#errors), 30 minutes by default, it waits for that one. In two cases that cost 11 and 12 minutes. A lower value waits less and moves more often.
+
 ## Not tested
 
 - A real agent using a person's own desktop.
 - Any agent other than Claude Code on the machine's desktop, or a run longer than 34 minutes there.
+- A real usage limit from a provider on that desktop.
 - Any machine in the table above marked untested, and Windows or Linux as the host.
 - Whether a virtual machine holds against an agent that tries to get out of it.

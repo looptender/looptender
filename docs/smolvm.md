@@ -195,7 +195,7 @@ On January 1, 2027, a real agent [worked alone in a machine](whole-computer.md#a
   ```
 
   Looptender then sends nothing more, and a loop with a [`report`](configuration.md#report-yield-daemon) section tells you once that it waits for you. **The agent writes this file, so it is the agent's word.** Nothing checks that the work is really done. To go on, delete the file.
-- **Check more often.** Looptender sees the end of a turn at its next check, every 5 minutes by default. With short turns, most of the time is spent waiting. `daemon: {interval: 1m}` shortens that. It was not part of that run.
+- **Check more often.** Looptender sees the end of a turn at its next check, every 5 minutes by default. With short turns, most of the time is spent waiting. `daemon: {interval: 1m}` shortens that. A second run used it: 75 seconds of waiting in 24 minutes, where the first waited 24 minutes of 34.
 
 Set `max_sends`, and a spending cap for each turn with `--max-budget-usd` in `turn.sh`. **Claude Code's reported cost adds up when a conversation is resumed:** each turn's figure includes the turns before it, so do not add them together.
 
