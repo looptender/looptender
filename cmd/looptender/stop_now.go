@@ -72,6 +72,10 @@ func stopNow(ctx context.Context, cfg *config.Config, wait time.Duration, caller
 		r.Why = "sources_changed"
 		return r, err
 	}
+	if record, changed := configChanged(cfg); changed {
+		r.Why = "sources_changed"
+		return r, errors.New(record.note())
+	}
 	if !supervise.StopReachable(cfg) {
 		r.Why = "bb_not_found"
 		return r, nil
@@ -188,10 +192,19 @@ func describeLaneStop(l state.LaneStop) string {
 		s += fmt.Sprintf("; %d queued provider retry(s) cancelled", l.RetriesCancelled)
 	}
 	if l.QueuedNotCancelled > 0 {
-		s += fmt.Sprintf("; %d queued retry(s) not cancelled", l.QueuedNotCancelled)
+		s += fmt.Sprintf("; %d queued retry(s) not cancelled; "+supervise.LaneMayStartAgain, l.QueuedNotCancelled)
+	}
+	if l.UndeliveredKept > 0 {
+		s += fmt.Sprintf("; kept %d message(s) that were never delivered; "+supervise.LaneMayStartAgain, l.UndeliveredKept)
+	}
+	if l.SupersededKept > 0 {
+		s += fmt.Sprintf("; kept %d message(s) that were never delivered; "+supervise.BBNeverSendsIt, l.SupersededKept)
+	}
+	if l.OtherQueuedKept > 0 {
+		s += fmt.Sprintf("; %d stopped lane(s) still have messages queued that are not retries; BB may run them", l.OtherQueuedKept)
 	}
 	if l.ListingsUnread > 0 {
-		s += fmt.Sprintf("; %d listing(s) could not be read, so nothing below them was checked", l.ListingsUnread)
+		s += fmt.Sprintf("; %d listing(s) could not be read in full, so not every lane below them was checked", l.ListingsUnread)
 	}
 	if l.NotStarted > 0 {
 		s += fmt.Sprintf("; %d not started: %d queued message(s) kept; BB may run them", l.NotStarted, l.QueuedKept)

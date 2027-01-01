@@ -17,6 +17,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/loopmsg"
 	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/projectnames"
@@ -76,6 +77,14 @@ func newCoordinatorLaunchTest(t *testing.T) *coordinatorLaunchTest {
 		x.gitArgs = append(x.gitArgs, append([]string{repo}, args...))
 		x.mu.Unlock()
 		return realGit(ctx, repo, args...)
+	}
+	realViewGit := studioCoordinatorViewGit
+	t.Cleanup(func() { studioCoordinatorViewGit = realViewGit })
+	studioCoordinatorViewGit = func(ctx context.Context, view *gitexec.View, repo string, args ...string) (string, error) {
+		x.mu.Lock()
+		x.gitArgs = append(x.gitArgs, append([]string{repo}, args...))
+		x.mu.Unlock()
+		return realViewGit(ctx, view, repo, args...)
 	}
 	studioCoordinatorTelegram = func() bool { return x.telegram }
 	oldModels := studioCoordinatorListModels
@@ -197,7 +206,7 @@ func TestStudioCoordinatorLaunchHappyPath(t *testing.T) {
 	}
 	p := rep.Preview
 	text := coordinatorPreviewText(p)
-	for _, want := range []string{"Example App · Coordinator (Claude Code)", "with no fetch", head[:12], "Lanes: on", "idle with fewer than 2 working, it is told once that lane slots are free", "Example API · Coordinator (Claude Code) (messages, both ways)", "Reports: to the Telegram chat", "1 of 6", "node", "accept edits"} {
+	for _, want := range []string{"Example App · Coordinator (Claude Code)", "with no fetch", head[:12], "Lanes: on", "idle with fewer than 2 working, it is told once that lane slots are free", "Lane network: Looptender adds no limit.", "lanes can reach any network address, and may reach the local services of your user on this computer, including this account's stored logins and Looptender's own router.", "Example API · Coordinator (Claude Code) (messages, both ways)", "Reports: to the Telegram chat", "1 of 6", "node", "accept edits"} {
 		if !strings.Contains(text, want) && !strings.Contains(p.Name, want) {
 			t.Errorf("review lacks %q:\n%s", want, text)
 		}
@@ -300,6 +309,9 @@ func TestStudioCoordinatorLaunchWithoutLanesTalkOrReports(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("review lacks %q:\n%s", want, text)
 		}
+	}
+	if strings.Contains(text, "Lane network") {
+		t.Fatalf("a review without lanes describes their network:\n%s", text)
 	}
 	if strings.Contains(text, "node") || !strings.Contains(rep.Preview.FirstMessage, "Lanes are off for this loop") {
 		t.Fatalf("review %s\n%s", text, rep.Preview.FirstMessage)

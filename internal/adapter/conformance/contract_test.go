@@ -105,8 +105,8 @@ func TestContractsMatchTheirRunnerSpec(t *testing.T) {
 		if string(c.Prompt) != string(spec.Prompt) {
 			t.Errorf("%s: contract passes the prompt by %s, runner.Spec by %s", id, c.Prompt, spec.Prompt)
 		}
-		if c.Limits.Structured != (spec.Limits != nil) {
-			t.Errorf("%s: contract structured limits %v; runner.Spec has a limit lookup: %v", id, c.Limits.Structured, spec.Limits != nil)
+		if reads := spec.Limits != nil || caps.ReportsReset; c.Limits.Structured != reads {
+			t.Errorf("%s: contract structured limits %v; runner.Spec has a limit lookup or reports a reset: %v", id, c.Limits.Structured, reads)
 		}
 		if c.Transport != contract.TurnPerProcess || c.Stop != contract.StopOwnedProcess {
 			t.Errorf("%s: a runner.Spec agent runs one owned process per turn", id)

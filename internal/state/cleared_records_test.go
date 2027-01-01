@@ -23,6 +23,7 @@ func TestStateSnapshotClearedRecordsReadAsAbsent(t *testing.T) {
 		UsageWatchSettingName: func(d string) error { return SaveUsageWatchSetting(d, nil) },
 		BBConcurrencyFileName: func(d string) error { return SaveBBConcurrency(d, nil) },
 		AgentUnreadName:       func(d string) error { return SaveAgentUnread(d, nil) },
+		QuietLoopName:         func(d string) error { return SaveQuietLoop(d, nil) },
 		AgentPendingName:      func(d string) error { return SaveAgentPending(d, nil) },
 		AdmissionFileName:     func(d string) error { return SaveDeferral(d, nil) },
 		ModelStepName:         func(d string) error { return SaveModelStep(d, nil) },

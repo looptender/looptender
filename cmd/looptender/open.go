@@ -248,6 +248,9 @@ func openCommand(e env, args []string) int {
 	case *handBack:
 		return openHandBack(e, cfg)
 	}
+	if *launch != "" && refuseChangedConfig(e, cfg, "open --launch") {
+		return exitFailed
+	}
 	r, err := buildOpenReport(cfg)
 	if err != nil {
 		e.errf("open: %v", err)

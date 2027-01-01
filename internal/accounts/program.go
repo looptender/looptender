@@ -114,7 +114,8 @@ func launcherTarget(path, name string) (string, bool) {
 }
 
 func claudeInstalledLauncher(path string) (string, bool) {
-	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+	info, err := os.Lstat(path)
+	if !errors.Is(err, fs.ErrNotExist) && (err != nil || info.Mode()&os.ModeSymlink == 0) {
 		return "", false
 	}
 	versions := filepath.Dir(path)
@@ -123,8 +124,20 @@ func claudeInstalledLauncher(path string) (string, bool) {
 	if filepath.Base(versions) != "versions" || filepath.Base(filepath.Dir(versions)) != "claude" || filepath.Base(share) != "share" || filepath.Base(local) != ".local" {
 		return "", false
 	}
-	target, ok := ClaudeLauncherTarget(filepath.Join(local, "bin", "claude"))
-	if !ok || filepath.Dir(target) != versions {
+	var target string
+	if err == nil {
+		target, err = filepath.EvalSymlinks(path)
+		if err != nil {
+			return "", false
+		}
+	} else {
+		target, _ = ClaudeLauncherTarget(filepath.Join(local, "bin", "claude"))
+		if filepath.Dir(target) == versions {
+			return target, true
+		}
+	}
+	bundle := filepath.Dir(filepath.Dir(filepath.Dir(target)))
+	if filepath.Dir(filepath.Dir(bundle)) != filepath.Join(versions, "bundles") || filepath.Base(bundle) != "claude.app" || target != filepath.Join(bundle, "Contents", "MacOS", "claude") {
 		return "", false
 	}
 	return target, true

@@ -60,6 +60,8 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
                            Opt-in timing preview only, not acted on; multi-step previews need
                            the loop's own fallbacks file (standard routes exclude its allowance)
   validate                 Check the configuration file and its fallbacks file
+  config move --to DIR     Copy the configuration, fallbacks and prompt files to another folder and
+                           point the loop registry at the copy; changes no loop control
   memory setup|inspect|brief  Manual memory setup preview, inspection and brief
                            Optional --source-root selects a trusted development override
                            Explicit setup --apply upgrades one private config; direct-only scope
@@ -198,6 +200,8 @@ Fallbacks:
   fallbacks check          Probe candidates now (--dry-run previews; --id ID, --exact)
   fallbacks list           Show recorded health and the redundancy picture
                            Every fallbacks command takes --loop NAME in place of -c
+  limits plan              What each coordinator does when a limit hits: what it runs now, its fallbacks in order,
+                           whether each is ready, and what to fix; reads saved records only (--loop NAME, --json)
   routes list              Show the standard route list and each registered loop's routes
   routes add|move|remove|off|on
                            Change the standard route list (a person only), or with
@@ -343,6 +347,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return accountsCommand(e, rest, accountExec)
 	case "routes":
 		return routesCommand(e, rest)
+	case "limits":
+		return limitsCommand(e, rest)
 	case "successor":
 		return successorCommand(e, rest)
 	case "handoff-request":
@@ -395,6 +401,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return goalCommand(e, rest)
 	case "prompt-policy":
 		return promptPolicyCommand(e, rest)
+	case "config":
+		return configCommand(e, rest)
 	case "service":
 		return serviceCommand(e, rest, localServiceHost())
 	case "schedule":
@@ -661,6 +669,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	cfg, err := config.Load(*f.cfgPath)
 	if err != nil {
 		e.errf("config: %v", err)
+		if cmd == "tick" {
+			if code, held := holdUnloadedConfig(e, *f.cfgPath, *f.dryRun); held {
+				return code
+			}
+		}
 		return exitUsage
 	}
 	now := time.Now()
@@ -800,6 +813,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if len(positional) != 0 {
 			e.errf("fallbacks check: use --id to select a candidate; positional arguments are not accepted")
 			return exitUsage
+		}
+		if refuseChangedConfig(e, cfg, cmd) {
+			return exitFailed
 		}
 		return fallbacksCheck(e, cfg, now, *f.id, *f.exact, *f.asJSON, *f.dryRun)
 	case "fallbacks list":

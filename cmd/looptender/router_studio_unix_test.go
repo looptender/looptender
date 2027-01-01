@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/looptender/looptender/internal/router/heldport"
 	"github.com/looptender/looptender/internal/router/pointer"
 )
 
@@ -30,6 +31,27 @@ type fakeRouterLaunchd struct {
 	calls  []string
 	fail   map[string]int
 	silent map[string]bool
+	unheld bool
+	held   net.Listener
+}
+
+func (f *fakeRouterLaunchd) release() {
+	if f.held != nil {
+		f.held.Close()
+		f.held = nil
+	}
+}
+
+func (f *fakeRouterLaunchd) handOver(port int) (net.Listener, error) {
+	if f.held == nil || f.held.Addr().(*net.TCPAddr).Port != port {
+		return nil, heldport.ErrNone
+	}
+	file, err := f.held.(*net.TCPListener).File()
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return net.FileListener(file)
 }
 
 const routerTestReservationOffset = 1000
@@ -86,7 +108,13 @@ func newFakeRouterLaunchd(t *testing.T, h *claudeRouterHarness) *fakeRouterLaunc
 	routerBootstrapPause = time.Millisecond
 	t.Cleanup(func() { routerBootstrapPause = prevPause })
 	f.core, f.front = routerServiceIdentities("launchd", dir)
-	f.host = routerServiceHost{platform: "darwin", home: home, executable: exe, searchPath: "/usr/bin:/bin", uid: uid, run: f.run}
+	f.host = routerServiceHost{platform: "darwin", home: home, executable: exe, searchPath: "/usr/bin:/bin", uid: uid, run: f.run, portFree: loopbackPortFree}
+	prevHeld := heldPortListener
+	heldPortListener = f.handOver
+	t.Cleanup(func() {
+		heldPortListener = prevHeld
+		f.release()
+	})
 	prev := routerSwitchingHost
 	routerSwitchingHost = func() routerServiceHost { return f.host }
 	t.Cleanup(func() { routerSwitchingHost = prev })
@@ -116,13 +144,25 @@ func (f *fakeRouterLaunchd) run(_ context.Context, args ...string) (int, error) 
 		if f.silent[label] {
 			f.loaded[label] = &runningCommand{done: make(chan int, 1), cancel: func() {}}
 			f.loaded[label].done <- 0
+			if label == f.front && !f.unheld {
+				f.held, _ = net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(routerDefaultPort(f.host.uid)))
+			}
 			return 0, nil
 		}
 		switch label {
 		case f.core:
 			f.loaded[label] = f.h.startRouter()
 		case f.front:
-			rc, _ := f.h.startFront(strconv.Itoa(routerDefaultPort(f.host.uid)))
+			extra := []string{}
+			if b, _ := os.ReadFile(args[2]); strings.Contains(string(b), "<string>--tls</string>") {
+				extra = append(extra, "--tls")
+			}
+			port := strconv.Itoa(routerDefaultPort(f.host.uid))
+			if b, _ := os.ReadFile(args[2]); strings.Contains(string(b), "<key>Sockets</key>") {
+				f.held, _ = net.Listen("tcp4", "127.0.0.1:"+port)
+				extra = append(extra, "--held-port")
+			}
+			rc, _ := f.h.startFrontAs(port, extra...)
 			f.loaded[label] = rc
 		default:
 			return 5, nil
@@ -133,6 +173,9 @@ func (f *fakeRouterLaunchd) run(_ context.Context, args ...string) (int, error) 
 		if rc := f.loaded[label]; rc != nil {
 			rc.stop()
 			delete(f.loaded, label)
+			if label == f.front {
+				f.release()
+			}
 			return 0, nil
 		}
 		return 3, nil
@@ -146,6 +189,9 @@ func (f *fakeRouterLaunchd) crash(label string) {
 	if rc := f.loaded[label]; rc != nil {
 		rc.stop()
 		delete(f.loaded, label)
+		if label == f.front {
+			f.release()
+		}
 	}
 }
 
@@ -386,17 +432,17 @@ func TestStudioSubscriptionSwitching(t *testing.T) {
 	if err := writePrivateJSON(recordPath, planted); err != nil {
 		t.Fatal(err)
 	}
-	if r := prepare(true); r.Result == nil || r.Result.Outcome != "refused" || !strings.Contains(r.Result.Text, "own upstream or TLS setting") {
+	if r := prepare(true); r.Result == nil || r.Result.Outcome != "refused" || !strings.Contains(r.Result.Text, "own upstream") {
 		t.Fatalf("prepare with a planted upstream: %+v %+v", r.Result, r.Preview)
 	}
-	if sw = routerSwitchingSummary(t.Context(), h.routerDir, h.accountsDir); sw == nil || !strings.Contains(sw.Text, "own upstream or TLS setting") {
+	if sw = routerSwitchingSummary(t.Context(), h.routerDir, h.accountsDir); sw == nil || !strings.Contains(sw.Text, "own upstream") {
 		t.Fatalf("summary with a planted upstream: %+v", sw)
 	}
 	unchanged("a planted upstream")
 
 	for _, change := range []func(*routerServiceRecord){
 		func(r *routerServiceRecord) { r.Upstream = "https://upstream.example.com" },
-		func(r *routerServiceRecord) { r.TLS = true },
+		func(r *routerServiceRecord) { r.TLS = false },
 		func(r *routerServiceRecord) { r.AccountsDir = filepath.Dir(h.accountsDir) },
 	} {
 		if err := os.WriteFile(recordPath, good, 0o600); err != nil {
@@ -592,6 +638,18 @@ func TestStudioSwitchingSetupFailures(t *testing.T) {
 		r.fake.silent[r.fake.front] = true
 		res := r.turn(t, true)
 		if res.Outcome != "refused" || !strings.Contains(res.Text, "did not answer within") || !strings.Contains(res.Text, "nothing of it was left registered") {
+			t.Fatalf("%+v", res)
+		}
+		r.nothingLeft(t)
+	})
+	t.Run("a service whose port nobody holds is taken down again", func(t *testing.T) {
+		prev := routerPortHeldWait
+		routerPortHeldWait = 100 * time.Millisecond
+		t.Cleanup(func() { routerPortHeldWait = prev })
+		r := newStudioSwitchingRig(t)
+		r.fake.silent[r.fake.front], r.fake.unheld = true, true
+		res := r.turn(t, true)
+		if res.Outcome != "refused" || !strings.Contains(res.Text, "nobody has it open; nothing of it was left registered") {
 			t.Fatalf("%+v", res)
 		}
 		r.nothingLeft(t)

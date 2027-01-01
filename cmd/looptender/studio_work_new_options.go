@@ -6,14 +6,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/looptender/looptender/internal/envvar"
+	"github.com/looptender/looptender/internal/gitexec"
 	"github.com/looptender/looptender/internal/nativelane"
-	"github.com/looptender/looptender/internal/winbatch"
 )
 
 const (
@@ -54,12 +53,10 @@ type studioGitRunner func(ctx context.Context, repo string, args ...string) (str
 func studioRunGit(ctx context.Context, repo string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, studioWorkNewGitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", repo}, args...)...)
-	cmd.Env = append(envvar.WithoutSupervisorSession(os.Environ()), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0")
+	cmd := gitexec.Progress(ctx, envvar.WithoutSupervisorSession(os.Environ()), append([]string{"-C", repo}, args...)...)
 	cmd.WaitDelay = time.Second
 	var out bytes.Buffer
 	cmd.Stdout = &out
-	winbatch.Quote(cmd)
 	if err := cmd.Run(); err != nil {
 		return "", err
 	}

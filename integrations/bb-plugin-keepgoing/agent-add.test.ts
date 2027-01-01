@@ -85,6 +85,15 @@ test("partial failure: an uncertain create or start is reported with the one com
   assert.equal(u.outcome, "incomplete"); assert.equal(starts, 1);
   assert.match(u.text, /could not be confirmed, and it was not tried again.*looptender status -c/);
 
+  const refusedStart = stand({ setup: async (input): Promise<SetupResult> => {
+    if (input.action === "preview") return { ok: true, message: "", ticket: "ticket-example", plan };
+    if (input.action === "create") return { ok: true, message: "", record, canStart: true };
+    return { ok: false, message: "service install refused, nothing changed: PATH entry \"tools/bin\" is not an absolute path.", started: false, serviceRefused: true };
+  } });
+  const s = await refusedStart.add.call(ctx, {});
+  assert.equal(s.outcome, "incomplete");
+  assert.match(s.text, /its start was refused: service install refused.*"tools\/bin" is not an absolute path/);
+
   const notRunning = stand({ verify: async () => ({ daemon: "unavailable", controlState: "enabled", onCard: true }) });
   const v = await notRunning.add.call(ctx, {});
   assert.equal(v.outcome, "incomplete"); assert.match(v.text, /do not start it again/);

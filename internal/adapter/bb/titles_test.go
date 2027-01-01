@@ -8,9 +8,8 @@ import (
 	"testing"
 )
 
-func TestContinuationTitleMetadata(t *testing.T) {
-	const fallback = "keepgoing: example-loop (continued, 0a1b2c3d)"
-	const useful = "From “Repair the example index” · " + fallback
+func TestSourceTitleMetadata(t *testing.T) {
+	const useful = "Repair the example index"
 	for _, tc := range []struct {
 		name, out string
 		fail      bool
@@ -19,19 +18,20 @@ func TestContinuationTitleMetadata(t *testing.T) {
 		{"custom source name", `{"thread":{"id":"thr_source","title":"Repair the example index","titleFallback":"Ignore this fallback"}}`, false, useful},
 		{"fallback name", `{"thread":{"id":"thr_source","title":null,"titleFallback":"Repair the example index"}}`, false, useful},
 		{"default name", `{"thread":{"id":"thr_source","title":"Continue from @thread:thr_before.","titleFallback":"Repair the example index"}}`, false, useful},
-		{"generic fallback", `{"thread":{"id":"thr_source","titleFallback":"Continue from @thread:thr_before."}}`, false, fallback},
-		{"no metadata", `{"thread":{"id":"thr_source"}}`, false, fallback},
-		{"empty metadata", `{"thread":{"id":"thr_source","title":"  ","titleFallback":null}}`, false, fallback},
-		{"wrong thread", `{"thread":{"id":"thr_other","title":"Repair the example index"}}`, false, fallback},
-		{"missing thread", `{}`, false, fallback},
-		{"malformed", `{`, false, fallback},
-		{"wrong title type", `{"thread":{"id":"thr_source","title":3}}`, false, fallback},
-		{"structured error", `{"ok":false,"error":{"code":"thread_not_found","message":"fixture detail"}}`, false, fallback},
-		{"command error", `{"thread":{"id":"thr_source","title":"Repair the example index"}}`, true, fallback},
-		{"control characters", `{"thread":{"id":"thr_source","title":"Repair\nindex"}}`, false, fallback},
-		{"legacy generated", `{"thread":{"id":"thr_source","title":"keepgoing: example-loop (continued, 12345678)"}}`, false, fallback},
+		{"generic fallback", `{"thread":{"id":"thr_source","titleFallback":"Continue from @thread:thr_before."}}`, false, ""},
+		{"no metadata", `{"thread":{"id":"thr_source"}}`, false, ""},
+		{"empty metadata", `{"thread":{"id":"thr_source","title":"  ","titleFallback":null}}`, false, ""},
+		{"wrong thread", `{"thread":{"id":"thr_other","title":"Repair the example index"}}`, false, ""},
+		{"missing thread", `{}`, false, ""},
+		{"malformed", `{`, false, ""},
+		{"wrong title type", `{"thread":{"id":"thr_source","title":3}}`, false, ""},
+		{"structured error", `{"ok":false,"error":{"code":"thread_not_found","message":"fixture detail"}}`, false, ""},
+		{"command error", `{"thread":{"id":"thr_source","title":"Repair the example index"}}`, true, ""},
+		{"control characters", `{"thread":{"id":"thr_source","title":"Repair\nindex"}}`, false, ""},
+		{"legacy generated", `{"thread":{"id":"thr_source","title":"keepgoing: example-loop (continued, 12345678)"}}`, false, ""},
 		{"successive handoff", `{"thread":{"id":"thr_source","title":"From “Repair the example index” · keepgoing: example-loop (continued, 12345678)"}}`, false, useful},
-		{"model is attributed to source", `{"thread":{"id":"thr_source","title":"Coordinator (example-model high)"}}`, false, "From “Coordinator (example-model high)” · " + fallback},
+		{"continued by name", `{"thread":{"id":"thr_source","title":"Repair the example index · continued 12345678"}}`, false, useful},
+		{"model is attributed to source", `{"thread":{"id":"thr_source","title":"Coordinator (example-model high)"}}`, false, "Coordinator (example-model high)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, _ := newFake(`{}`, `[]`, false)
@@ -46,7 +46,7 @@ func TestContinuationTitleMetadata(t *testing.T) {
 				}
 				return []byte(tc.out), nil
 			}
-			if got := a.ContinuationTitle(context.Background(), "thr_source", fallback); got != tc.want {
+			if got := a.SourceTitle(context.Background(), "thr_source"); got != tc.want {
 				t.Fatalf("got %q want %q", got, tc.want)
 			}
 			if calls != 1 {
@@ -56,19 +56,18 @@ func TestContinuationTitleMetadata(t *testing.T) {
 	}
 }
 
-func TestContinuationTitleBoundsAndInvalidSource(t *testing.T) {
+func TestSourceTitleBoundsAndInvalidSource(t *testing.T) {
 	a, _ := newFake(`{}`, `[]`, false)
 	calls := 0
 	a.run = func(_ context.Context, _ string, _ ...string) ([]byte, error) {
 		calls++
 		return []byte(`{"thread":{"id":"thr_source","title":"` + strings.Repeat("界", 200) + `"}}`), nil
 	}
-	const fallback = "keepgoing: example-loop (continued, 0a1b2c3d)"
-	if got := a.ContinuationTitle(context.Background(), "--help", fallback); got != fallback || calls != 0 {
+	if got := a.SourceTitle(context.Background(), "--help"); got != "" || calls != 0 {
 		t.Fatalf("invalid source %q calls %d", got, calls)
 	}
-	want := "From “" + strings.Repeat("界", 120) + "…” · " + fallback
-	if got := a.ContinuationTitle(context.Background(), "thr_source", fallback); got != want {
+	want := strings.Repeat("界", 120) + "…"
+	if got := a.SourceTitle(context.Background(), "thr_source"); got != want {
 		t.Fatalf("bounded title %q", got)
 	}
 }

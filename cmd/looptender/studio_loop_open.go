@@ -226,7 +226,7 @@ func (c *panelChanges) prepareStudioLoopOpen(session, key string, req studioOpen
 	if c.studioAccountWho(session).Caller != "person" {
 		return c.studioNonPersonRefused(session, studioOpenPersonOnly)
 	}
-	entry, _, r, refused := c.studioOpenLoop(key)
+	entry, cfg, r, refused := c.studioOpenLoop(key)
 	if refused != "" {
 		return studioAccountRefused(refused)
 	}
@@ -258,6 +258,9 @@ func (c *panelChanges) prepareStudioLoopOpen(session, key string, req studioOpen
 		}
 		c.keep(value, panelForm{session: session, key: key, action: req.Action, expires: expires, studioLoopOpen: review})
 		return panelChangeReply{Preview: &panelPreview{Action: req.Action, Key: key, Title: "Hand " + entry.Loop + "'s session back?", Lines: lines, Confirm: "Hand back", Form: value, ExpiresAt: expires}}
+	}
+	if record, changed := configChanged(cfg); changed {
+		return studioAccountRefused(record.note() + " Nothing was opened.")
 	}
 	w, refused := studioOpenWayOf(r, req.Way)
 	if refused != "" {
@@ -329,6 +332,9 @@ func (c *panelChanges) confirmStudioLoopOpen(session, key string, req studioOpen
 			text += " " + still
 		}
 		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: text}}
+	}
+	if record, changed := configChanged(cfg); changed {
+		return studioAccountRefused(record.note() + " Nothing was opened.")
 	}
 	w, refused := studioOpenWayOf(r, review.way)
 	if refused != "" {
