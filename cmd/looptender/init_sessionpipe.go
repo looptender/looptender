@@ -85,12 +85,15 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		e.errf("init: "+format, args...)
 		return exitUsage
 	}
-	for _, f := range []string{"task", "task-file", "with-goal", "thread", "provider", "account-dir", "account", "group", "model", "routes", "fallback", "new-thread-provider", "project", "display-name", "succeeds", "succeeds-via", "accept-predecessor-hold", "decisions-record", "create-decisions-record", "no-decisions-record", "no-memory", "memory-dir", "no-memory-dir",
-		"wake-every", "stall-after", "backoff", "max-nudges", "max-reprompts", "max-sends"} {
-		if visited[f] {
-			return fail("--%s does not apply to --agent sessionpipe: an observed session is sent nothing and has no routes", f)
+	if !o.wakeWhenIdle {
+		for _, f := range []string{"task", "task-file", "with-goal", "thread", "provider", "account-dir", "account", "group", "model", "routes", "fallback", "new-thread-provider", "project", "display-name", "succeeds", "succeeds-via", "accept-predecessor-hold", "decisions-record", "create-decisions-record", "no-decisions-record", "no-memory", "memory-dir", "no-memory-dir",
+			"wake-every", "stall-after", "backoff", "max-nudges", "max-reprompts", "max-sends"} {
+			if visited[f] {
+				return fail("--%s does not apply to --agent sessionpipe: an observed session is sent nothing and has no routes", f)
+			}
 		}
 	}
+	ask := !o.nonInteractive && !(o.wakeWhenIdle && o.dryRun)
 	r := bufio.NewReader(input)
 	chat := inChatShell()
 	defaultsAtEnd := chat && !chatInputIsTerminal(input)
@@ -110,8 +113,8 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 			fmt.Fprintf(e.stdout, "Session: %s (%s)\n", session, found.origin())
 		}
 	}
-	if !o.nonInteractive {
-		ask := func(flag, label, def string, value *string) error {
+	if ask {
+		question := func(flag, label, def string, value *string) error {
 			if visited[flag] {
 				return nil
 			}
@@ -130,7 +133,11 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 			*value = s
 			return nil
 		}
-		fmt.Fprintln(e.stdout, "An observed sessionpipe session: looptender reads its tier-0 events and never sends to, wakes or stops it.")
+		if o.wakeWhenIdle {
+			fmt.Fprintln(e.stdout, "An observed sessionpipe session that looptender wakes when it is idle. You see what it will send before anything is written.")
+		} else {
+			fmt.Fprintln(e.stdout, "An observed sessionpipe session: looptender reads its tier-0 events and never sends to, wakes or stops it.")
+		}
 		var listed []sessionpipe.Listed
 		if !visited["session"] {
 			if visited["events-file"] {
@@ -148,7 +155,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		if len(listed) > 0 {
 			label = "Session, a number above or <harness>:<id>"
 		}
-		if err := ask("session", label, found.session, &session); err != nil {
+		if err := question("session", label, found.session, &session); err != nil {
 			return fail("%v", err)
 		}
 		if n, err := strconv.Atoi(session); err == nil && len(listed) > 0 {
@@ -157,7 +164,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 			}
 			session = listed[n-1].Session
 		}
-		if err := ask("name", "Loop name", sessionpipeLoopName(session), &o.name); err != nil {
+		if err := question("name", "Loop name", sessionpipeLoopName(session), &o.name); err != nil {
 			return fail("%v", err)
 		}
 	}
@@ -197,7 +204,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	if _, err := os.Lstat(o.directory); !errors.Is(err, os.ErrNotExist) {
 		return fail("setup directory must be new: %s", o.directory)
 	}
-	if !o.nonInteractive && !visited["events-file"] {
+	if ask && !visited["events-file"] {
 		def := filepath.Join(o.directory, "sessionpipe-events.jsonl")
 		fmt.Fprintf(e.stdout, "Events file sessionpipe will write [%s]: ", def)
 		s, err := readInitLine(e.ctx, r)
@@ -214,8 +221,22 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	if eventsFile, err = filepath.Abs(eventsFile); err != nil {
 		return fail("%v", err)
 	}
-	loop := map[string]any{"name": o.name, "state_dir": filepath.Join(o.directory, "state"), "adapter": config.SessionpipeAdapter,
-		"sessionpipe": map[string]any{"session": session, "events_file": eventsFile}}
+	target := map[string]any{"session": session, "events_file": eventsFile}
+	loop := map[string]any{"name": o.name, "state_dir": filepath.Join(o.directory, "state"), "adapter": config.SessionpipeAdapter, "sessionpipe": target}
+	files := map[string][]byte{}
+	wakeSource := ""
+	if o.wakeWhenIdle {
+		text, source, err := wakeText(o)
+		if err != nil {
+			return fail("%v; no setup written", err)
+		}
+		files[wakeTextFile], wakeSource = text, source
+		spacing, _ := setupIdleSpacing(false, false)
+		target["send"] = config.SessionpipeSendWakeOnly
+		loop["prompt_file"] = wakeTextFile
+		loop["limits"] = config.Limits{MaxSends: o.maxSends}
+		loop["progress"] = map[string]any{"idle_spacing": spacing}
+	}
 	if visited["interval"] {
 		if o.interval < 10*time.Second {
 			return fail("--interval must be at least 10s")
@@ -237,7 +258,29 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	sink := sessionpipeSinkLine(eventsFile)
 	doctorCmd := initCommandPrefix() + " doctor -c " + commandQuote(cfgPath)
 	startCmd := initCommandPrefix() + " start --foreground -c " + commandQuote(cfgPath)
-	files := map[string][]byte{config.FileName: b}
+	files[config.FileName] = b
+	if o.wakeWhenIdle {
+		wake, err := composedWake(cfg.Loop, files[wakeTextFile])
+		if err != nil {
+			return fail("%v; no setup written", err)
+		}
+		review, err := wakeReview(cfg.Loop, wake, wakeSource)
+		if err != nil {
+			return fail("%v; no setup written", err)
+		}
+		fmt.Fprintf(e.stdout, "\n%s\n", review)
+		if o.dryRun {
+			fmt.Fprintf(e.stdout, "Configuration, %s:\n\n%s\nDry run: no files written.\n", cfgPath, b)
+			return exitOK
+		}
+		fmt.Fprint(e.stdout, "Write this setup? Type yes to write it: ")
+		answer, err := readInitLine(e.ctx, r)
+		fmt.Fprintln(e.stdout)
+		if err != nil || strings.TrimSpace(answer) != "yes" {
+			e.errf("init: the answer was not yes; no setup written")
+			return exitFailed
+		}
+	}
 	if err := initMemoryPlan(&o, files); err != nil {
 		e.errf("init: %v", err)
 		return exitFailed
@@ -273,8 +316,10 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		return exitOK
 	}
 	fmt.Fprintf(e.stdout, "Loop: %s\nTarget: %s\nEvents file: %s\nConfiguration: %s\nState: %s\n", o.name, cfg.Loop.Agent.Describe(), eventsFile, cfgPath, cfg.Loop.StateDir)
-	fmt.Fprintln(e.stdout, sessionpipeObservedNotice)
-	fmt.Fprintln(e.stdout, observedIdleSpacing().Text)
+	fmt.Fprintln(e.stdout, observedNotice(o.wakeWhenIdle))
+	if !o.wakeWhenIdle {
+		fmt.Fprintln(e.stdout, observedIdleSpacing().Text)
+	}
 	fmt.Fprintf(e.stdout, "Checks: every %s (--interval sets it)\n", cfg.Loop.Daemon.Interval.Duration)
 	printInitMemory(e.stdout, o)
 	if o.dryRun {
@@ -286,10 +331,21 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		printChatShellSteps(e.stdout, sh, cfgPath, sink)
 		return exitOK
 	}
-	fmt.Fprintln(e.stdout, "Created private setup. Three steps to try it:")
-	printInitStep(e.stdout, "1. Once, at this computer's own terminal, tell sessionpipe to write the events file (looptender does not run this for you):", sink)
-	printInitStep(e.stdout, "2. Check the setup; each failed check says what to do next:", sh.command(cfgPath, "doctor"))
-	printInitStep(e.stdout, "3. Start supervision (nothing is ever sent to the session):", sh.command(cfgPath, "start", "--foreground"))
+	type step struct {
+		text     string
+		commands []string
+	}
+	steps := []step{{"Once, at this computer's own terminal, tell sessionpipe to write the events file (looptender does not run this for you):", []string{sink}}}
+	start := "Start supervision (nothing is ever sent to the session):"
+	if o.wakeWhenIdle {
+		steps = append(steps, step{"Let sessionpipe deliver the wakes (looptender runs neither; until both are done every wake is refused):", []string{wakeAskOn, wakeAllowFolder}})
+		start = "Start supervision (from then on the session is sent a wake when it is idle):"
+	}
+	steps = append(steps, step{"Check the setup; each failed check says what to do next:", []string{sh.command(cfgPath, "doctor")}}, step{start, []string{sh.command(cfgPath, "start", "--foreground")}})
+	fmt.Fprintf(e.stdout, "Created private setup. %s steps to try it:\n", map[int]string{3: "Three", 4: "Four"}[len(steps)])
+	for i, s := range steps {
+		printInitStep(e.stdout, strconv.Itoa(i+1)+". "+s.text, s.commands...)
+	}
 	fmt.Fprintln(e.stdout, "That runs until you press Ctrl-C or close the terminal. Use --background instead of --foreground to keep it running after the terminal closes.")
 	if serviceInstallCommand(cfgPath) != nil {
 		printInitStep(e.stdout, "Or, instead of start, keep checks running across restarts with a service. It does not enable the loop, so enable it first:",

@@ -118,6 +118,9 @@ From v0.7.0 steps 1 and 2 are one command when it runs
 To undo it, remove the sink with `sessionpipe sink remove looptender` and
 delete the setup directory.
 
+To also have Looptender wake the session when it is idle, set the loop up with
+[`--wake-when-idle`](#turning-wakes-on-at-setup) in step 2 instead.
+
 <a id="setting-up-from-inside-the-chat"></a>
 
 ### Setting up from inside the chat (from v0.7.0)
@@ -138,8 +141,10 @@ In Claude Code's terminal program you can also type
   setup prints. In a BB thread or a supervised session they are not used.
 - **The next steps** are split: the commands only you should run, in a terminal
   of your own (the sink, then turning the loop on), and the two the agent may
-  run at any time (`doctor` and `status`). Setup never adds the sink or wakes
-  the chat from here.
+  run at any time (`doctor` and `status`). Setup never adds the sink from here.
+- **Wakes.** Setup from a chat never turns them on, and `--wake-when-idle` is
+  refused there: the refusal prints the command, with the chat's session, for
+  you to run [in a terminal of your own](#turning-wakes-on-at-setup).
 - **What was checked.** Codex's variable was read in its source at 0.177.4: it
   equals the id its hooks report, also inside a subagent, where
   `CODEX_THREAD_ID` differs. This setup has not been run in a real editor chat.
@@ -278,7 +283,8 @@ accepted and dropped, so the loop checked every 5 minutes whatever it was
 given. The flags that only shape sends (`--wake-every`, `--stall-after`,
 `--backoff`, `--max-nudges`, `--max-reprompts`, `--max-sends`) are refused,
 as `--task` is, instead of being dropped: setup writes a loop that sends
-nothing.
+nothing. With [`--wake-when-idle`](#turning-wakes-on-at-setup), `--task`,
+`--task-file` and `--max-sends` apply.
 
 ### What it reads
 
@@ -452,6 +458,9 @@ loop:
     send: wake_only
 ```
 
+`init` can write this for a new loop after you read what it will send:
+[turning wakes on at setup](#turning-wakes-on-at-setup).
+
 - **Which rules apply.** With `send: wake_only` the ordinary decision rules run.
   Only an ordinary wake of an idle session, and the holds, are acted on.
   - A nudge, a re-prompt, a child-error or assignment wake, a stop, a handoff
@@ -472,8 +481,8 @@ loop:
   byte limit explicitly.
   - With `loop.prompt_goal`, the goal text counts toward this limit;
     `prompt_goal_on_change` sends the full goal only when it may be new.
-    Setup refuses `--with-goal`, `--task` and `--task-file` for
-    `--agent sessionpipe`, so none of them shortens a wake.
+    Setup refuses `--with-goal` for `--agent sessionpipe`. With
+    `--wake-when-idle` it refuses a text that makes the wake too large.
   - The audited Sessionpipe 0.18.6 source separately limits ask text to 20,000
     UTF-16 code units ([text check](https://github.com/spacesheep-dev/sessionpipe/blob/a41f397d8f9ab61cfc2bf39a98cc73715d5933d1/packages/cli/src/ask.ts#L149-L151)).
     Its local daemon also bounds the decoded JSON request to 65,536 UTF-16 code
@@ -550,7 +559,55 @@ loop:
   build, or the copy a rollback restores) refuses a configuration that has
   it. Such a build stops checking that loop: it neither observes nor sends.
   Add `send: wake_only` only once every supervisor of the loop runs a build
-  that has it; to go back, remove the line first.
+  that has it; to go back, remove the line first, and the loop's `prompt` or
+  `prompt_file` with it.
+
+<a id="turning-wakes-on-at-setup"></a>
+
+#### Turning wakes on at setup (from v0.7.0)
+
+```sh
+looptender init --agent sessionpipe --session claude-code:<id> \
+  --wake-when-idle --task-file wake.md --max-sends 20
+```
+
+Setup asks what it asks for any observed session, then prints a review and
+writes only after you type `yes`. Any other answer, or the end of the input,
+writes nothing. `--dry-run` prints the review and the configuration, asks
+nothing and writes nothing.
+
+- **What the review shows**, read from the configuration about to be written:
+  the session, the whole text of the wake with its size, when and how often it
+  is sent, how many times at most, the command that sends it, what is never
+  sent, what you turn on in Sessionpipe, and how to stop it. Hidden characters
+  in the text are shown as escapes.
+- **Where a wake lands.** Do not expect it in a chat you have open in a
+  window. By Sessionpipe's source, such a wake is answered by a copy of the
+  session, or refused, unless the chat is running `sessionpipe wait`. The
+  review says so.
+- **What it writes:** `send: wake_only`, your text as `wake.md` beside the
+  configuration, `limits.max_sends` from `--max-sends`, and
+  [`progress.idle_spacing`](configuration.md#spacing-idle-wakes-that-changed-nothing)
+  of `first: 10m`, `max: 50m`. An idle session is then woken at the first idle
+  check, after 10, 20 and 40 minutes, and every 50 minutes after that, until
+  the send limit holds the loop for you. Looptender cannot see whether a wake
+  changed anything, so the spacing does not start over when you use the
+  session yourself.
+- **What it needs:** `--task` or `--task-file`, and `--max-sends` of at least
+  1. There is no default limit.
+- **What it refuses:** `--non-interactive` and `--json`; a wake over 20,000
+  bytes; any flag the review does not show, such as `--with-goal`,
+  `--fallback`, `--deadline` or `--no-idle-spacing`; and a BB thread or a
+  supervised session. That last check is cooperative: it is not proof that a
+  person is there, and the configuration can still be edited by hand.
+- **What you run yourself:** setup prints `sessionpipe ask on` and
+  `sessionpipe control folders add <folder>` and runs neither. Until both are
+  done Sessionpipe refuses every wake and nothing reaches the session.
+  `doctor` says when asking is off.
+
+It makes a new loop. To turn wakes on for a loop you already have, edit its
+configuration as above. This path was run against the real program only as far
+as its refusals ([what was checked](testing.md#a-wake-setup-the-real-program-refuses)).
 
 <a id="observed-children"></a>
 

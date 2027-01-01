@@ -471,7 +471,7 @@ Not checked with any real program: a signed-in turn, the replay after `session/l
 
 ## sessionpipe (observed, v0.3.0)
 
-An observed target: one agent session that [sessionpipe](sessionpipe.md#observed-sessions) reports, read from a tier-0 file sink. looptender never sends to, wakes, re-prompts or stops it.
+An observed target: one agent session that [sessionpipe](sessionpipe.md#observed-sessions) reports, read from a tier-0 file sink. looptender never re-prompts or stops it, and sends it nothing unless `send` opts in to idle wakes.
 
 | Field | Required | Meaning |
 | --- | --- | --- |
@@ -480,7 +480,7 @@ An observed target: one agent session that [sessionpipe](sessionpipe.md#observed
 | `limits_file` | no | Opt-in: the file given to a second sink, `sessionpipe sink add file:PATH --tier 1`, kept separate from `events_file`. From it looptender decodes only the session's usage windows and the error class of an errored turn, and no other tier-1 field; see [limits from a tier-1 file](sessionpipe.md#limits-from-a-tier-1-file-opt-in). It must be a different file from `events_file`, and on Unix private to your account. Absent, the default, reads no limit. |
 | `stale_after` | no | How long the session may say nothing before its state reads unknown (default `10m`, between `2m` and `168h`). Silence is never idle. |
 | `cli` | no | The `sessionpipe` command, default `sessionpipe`. `doctor` runs it (`--version`, `status --json`, and with `send` also `ask status`), and a wake runs `ask`. Observing never does. |
-| `send` | no | `wake_only` opts in to [waking the session when it is idle](sessionpipe.md#waking-an-observed-session-opt-in), through `sessionpipe ask`, with the loop's prompt. Absent, the default, never sends. |
+| `send` | no | `wake_only` opts in to [waking the session when it is idle](sessionpipe.md#waking-an-observed-session-opt-in), through `sessionpipe ask`, with the loop's prompt. Absent, the default, never sends. From v0.7.0 `init --wake-when-idle` [writes it after a review](sessionpipe.md#turning-wakes-on-at-setup). |
 | `children` | no | From v0.7.0. `observed` opts in to [counting the sessions that name this one](sessionpipe.md#observed-children) as `parent_id` or `delegated_by` in the same file as child work. Read-only: nothing is adopted, sent or created. Absent, the default, reads no other session. |
 
 Without `send`, the loop must have no `prompt` or `prompt_file`; with `send: wake_only` it needs one. Either way it may have no `fallbacks` or `routes`, no `switch_back` and no `timing`, and a sessionpipe target cannot be a fallback candidate.
