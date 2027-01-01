@@ -152,7 +152,7 @@ type Command struct {
 
 const (
 	laneNotSupervised = "Lanes, the conversations this session starts, are not supervised by implication: looptender does not message or create them, and this context does not cover them."
-	laneMovesOn       = "Lanes, the conversations this session starts, are not supervised by implication: looptender does not create them, and this context does not cover them. With lanes: same on a step of the list, looptender may change the model of a lane that stopped at a usage limit and tell it \"Please continue.\"; it sends a lane nothing else."
+	laneMovesOn       = "Lanes, the conversations this session starts, are not supervised by implication: looptender does not create them, and this context does not cover them. With lanes: same on a step of the list, looptender may change the model of a lane that stopped at a usage limit and tell it \"Please continue.\"; it sends a lane nothing else. Once that limit has passed it may put an idle lane back on the model and effort it had, and sends nothing for that."
 	laneRetryOff      = "Lane recovery is off: looptender does not retry a lane's failed turn."
 	laneStop          = "looptender stops a lane only for stop --lanes, which is for a person. looptender does not enforce this."
 )

@@ -37,6 +37,13 @@ const (
 	LaneStayProvider      LaneStay = "provider_unknown"
 	LaneStayMoved         LaneStay = "already_moved"
 	LaneStayEffortUnread  LaneStay = "effort_unread"
+	LaneStayBeforeReset   LaneStay = "before_reset"
+	LaneStayStillLimited  LaneStay = "still_limited"
+	LaneStayNoCheck       LaneStay = "no_check_since"
+	LaneStayPersonChose   LaneStay = "changed_by_person"
+	LaneStayReturnOff     LaneStay = "return_off"
+	LaneStayNotTaken      LaneStay = "change_not_taken"
+	LaneStayNotIdle       LaneStay = "not_idle"
 )
 
 func (s LaneStay) Known() bool {
@@ -44,7 +51,8 @@ func (s LaneStay) Known() bool {
 	case LaneStayUnread, LaneStayNotAtLimit, LaneStayOwnRetry, LaneStayQueued, LaneStayPerson, LaneStayRetrying, LaneStayResetPassed, LaneStayResetSoon,
 		LaneStayAccountLimit, LaneStayBusy, LaneStayOtherProvider, LaneStayModelUnread, LaneStayModelChanged, LaneStayNotListed, LaneStayLastStep,
 		LaneStayStepsNotReady, LaneStayTried, LaneStayDayCap, LaneStaySendAllowance, LaneStayOtherLoop, LaneStayReplaced, LaneStayNotSeen, LaneStayUnknown,
-		LaneStayNotSetBack, LaneStayTurnUnread, LaneStayProvider, LaneStayMoved, LaneStayEffortUnread:
+		LaneStayNotSetBack, LaneStayTurnUnread, LaneStayProvider, LaneStayMoved, LaneStayEffortUnread,
+		LaneStayBeforeReset, LaneStayStillLimited, LaneStayNoCheck, LaneStayPersonChose, LaneStayReturnOff, LaneStayNotTaken, LaneStayNotIdle:
 		return true
 	}
 	return false
@@ -78,6 +86,8 @@ type BlockedLimit struct {
 type ParkedLane struct {
 	Facts        LaneFacts
 	OnlyOwnRetry bool
+	Retry        QueuedRow
+	Released     bool
 	Options      ThreadOptions
 	Counted      bool
 	Failure      LaneFailure
@@ -109,26 +119,49 @@ func (s SpentModels) Covers(model string) bool {
 	return s.All || slices.ContainsFunc(s.Families, func(f string) bool { return strings.Contains(strings.ToLower(model), f) })
 }
 
-func LaneQueueStays(queued int, onlyOwnRetry bool) LaneStay {
-	switch {
-	case queued > 0 && onlyOwnRetry:
-		return LaneStayOwnRetry
-	case queued > 0:
-		return LaneStayQueued
+func LaneQueueStays(f LaneFacts, onlyOwnRetry bool, retryAt, now time.Time, waitIfResetWithin time.Duration) (why LaneStay, release bool) {
+	resetIn := time.Duration(0)
+	if !f.ResetsAt.IsZero() {
+		resetIn = f.ResetsAt.Sub(now)
 	}
-	return ""
+	switch {
+	case f.Queued <= 0:
+		return "", false
+	case LaneRetryInTheWay(f, onlyOwnRetry, resetIn, retryAt.Sub(now), waitIfResetWithin):
+		return "", true
+	case onlyOwnRetry:
+		return LaneStayOwnRetry, false
+	}
+	return LaneStayQueued, false
 }
 
-func LaneParked(p ParkedLane, provider string) LaneStay {
+func (p ParkedLane) RetryMayGo(now time.Time, waitIfResetWithin time.Duration) bool {
+	_, release := LaneQueueStays(p.Facts, p.OnlyOwnRetry, p.Retry.SendAt, now, waitIfResetWithin)
+	return release
+}
+
+func LaneParked(p ParkedLane, provider string) LaneStay { return laneParked(p, provider, false) }
+
+func LaneParkedPastRetry(p ParkedLane, provider string, now time.Time, waitIfResetWithin time.Duration) LaneStay {
+	return laneParked(p, provider, p.RetryMayGo(now, waitIfResetWithin))
+}
+
+func laneParked(p ParkedLane, provider string, pastRetry bool) LaneStay {
 	f := p.Facts
 	if !f.Verified {
 		return LaneStayUnread
 	}
-	if !f.Errored {
+	if !f.Errored && !p.Released {
 		return LaneStayNotAtLimit
 	}
-	if why := LaneQueueStays(f.Queued, p.OnlyOwnRetry); why != "" {
-		return why
+	queued := 0
+	switch {
+	case pastRetry:
+		queued = 1
+	case f.Queued > 0 && p.OnlyOwnRetry:
+		return LaneStayOwnRetry
+	case f.Queued > 0:
+		return LaneStayQueued
 	}
 	switch o := p.Options; {
 	case f.WaitingOnPerson:
@@ -139,9 +172,9 @@ func LaneParked(p ParkedLane, provider string) LaneStay {
 		return LaneStayTurnUnread
 	case p.Failure.Class != ErrRateLimit:
 		return LaneStayNotAtLimit
-	case f.Retrying:
+	case f.Retrying && !pastRetry && !p.Released:
 		return LaneStayRetrying
-	case o.State != Error, o.Queued != 0, o.Background != 0:
+	case o.State != Error && (o.State != Idle || !p.Released), o.Queued != queued, o.Background != 0:
 		return LaneStayBusy
 	case provider == "" || o.Provider == "":
 		return LaneStayProvider
@@ -163,7 +196,7 @@ func LaneLimitPasses(f LaneFacts, now time.Time, waitIfResetWithin time.Duration
 }
 
 func LaneStaysAtLimit(p ParkedLane, provider string, now time.Time, waitIfResetWithin time.Duration) LaneStay {
-	if why := LaneParked(p, provider); why != "" {
+	if why := LaneParkedPastRetry(p, provider, now, waitIfResetWithin); why != "" {
 		return why
 	}
 	if (SpentModels{}).With(p.Blocked, now).All {
@@ -190,6 +223,9 @@ type LaneStep struct {
 	Group      string
 	MovesLanes bool
 	Ready      bool
+	GoesBack   bool
+	Usable     bool
+	Spent      bool
 }
 
 func NextLaneStep(steps []LaneStep, model string, spent SpentModels, tried func(id string) bool) (LaneStep, LaneStay) {

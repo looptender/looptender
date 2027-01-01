@@ -1,6 +1,7 @@
 package decide
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"time"
@@ -96,6 +97,7 @@ func EvaluateReserveWindows(windows []ReserveWindow, reserve float64, readingAt,
 }
 
 type PersonalReserve struct {
+	WindowName        string
 	Reserve           float64
 	ReadingAvailable  bool
 	HighestUsed       float64
@@ -140,7 +142,7 @@ func decideReserveSwitch(in Input) (Decision, bool) {
 	}
 	reason := fmt.Sprintf("personal reserve %.0f%% reached (usage %.0f%%)", r.Reserve*100, r.HighestUsed*100)
 	if r.Window != "" {
-		reason = fmt.Sprintf("personal reserve %.0f%% reached on %s (usage %.0f%%)", r.Reserve*100, r.Window, r.HighestUsed*100)
+		reason = fmt.Sprintf("personal reserve %.0f%% reached on %s (usage %.0f%%)", r.Reserve*100, cmp.Or(r.WindowName, r.Window), r.HighestUsed*100)
 	}
 	return Decision{Action: Handoff, ReserveSwitch: true, Reason: reason}, true
 }

@@ -1,0 +1,1 @@
+- **Draft pull requests get a light CI run.** The Go race partitions and the Windows jobs wait until the pull request is marked ready, which starts the full run. A light run's gates have names of their own, so it never satisfies a required check ([details](docs/testing.md#draft-light-runs)).
