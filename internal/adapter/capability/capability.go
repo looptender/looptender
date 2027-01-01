@@ -104,7 +104,7 @@ var BBByProvider = map[string]ProviderEvidence{
 	"retry_expiry":    {Fixture, Fixture, "The provider of the one live loop is not recorded, so neither provider column claims it."},
 	"child_awareness": {Live, Fixture, "Lanes under a Codex parent, or under a parent on another provider, have not been seen live."},
 	"handoff_source":  {Live, Fixture, "No handoff away from a BB Codex thread has been seen."},
-	"handoff_target":  {Live, Fixture, "No BB Codex thread has been seen taking work over."},
+	"handoff_target":  {Live, Live, "Codex took over in a new thread at a Claude Code weekly limit. Taking over in an existing Codex thread remains unverified."},
 	"probes":          {Live, Live, "A BB candidate is probed through its provider's CLI; the Claude Code and Codex probes have both run live."},
 	"quota":           {Live, Live, "Readings come from each provider's probe; both have been recorded live."},
 	"run_graph":       {Live, Fixture, "The live check's target was a BB Claude Code thread."},
@@ -293,7 +293,7 @@ var Matrix = []Behaviour{
 		})},
 	{ID: "handoff_target", Title: "Handoff to it", What: "Be a fallback candidate that takes the work over after an exact probe.",
 		Cells: merge(map[string]Cell{
-			"bb":          {Yes, Live, "An existing thread; its model can be switched before the brief.", []Ref{d(runsLive), t(bbTest, "TestSendStopActivate")}},
+			"bb":          {Yes, Live, "An existing thread, with an optional model switch before the brief, or a new thread when configured.", []Ref{d(runsLive), d("docs/live-account-journey.md#bb-handoff-to-codex-2027-01-01"), t(bbTest, "TestSendStopActivate")}},
 			"claude":      {Yes, Live, "Live once on macOS: it took over from Codex at a usage limit and ran two turns. Guided setup creates it; that path was run only against stand-in CLIs.", []Ref{d(limitMoveLive), d("docs/fallbacks.md")}},
 			"codex":       {Yes, Fixture, "Guided setup creates it; run only against stand-in CLIs.", []Ref{d("docs/fallbacks.md")}},
 			"cursor":      {Partial, Fixture, "With cursor.transport acp only, written by hand, with its own GROK_HOME for another account; confirmed by the model-free grok probe. Guided setup does not create it. Run only against stand-in agents.", []Ref{d("docs/cursor.md#the-acp-transport"), t("internal/config/cursor_test.go", "TestCursorFallbacksNeedTheACPTransport"), t("internal/probe/grok_test.go", "TestGrokProbeIsModelFree")}},
