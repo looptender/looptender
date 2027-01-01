@@ -381,3 +381,20 @@ func TestCountOnlyCacheTransitions(t *testing.T) {
 		t.Fatal("failed count reused")
 	}
 }
+
+func TestVersion1CacheWithoutCountOnlyLoads(t *testing.T) {
+	p := policy()
+	for _, tc := range []struct{ name, good, goodAt, failure, want string }{
+		{"complete", `{"open":3,"draft":1,"held":0,"superseded":0,"blocked":0,"unknown":0,"branchDependencies":0,"oldest":"2026-01-02T11:00:00Z","additions":12,"deletions":3,"files":2}`, "2026-01-02T12:00:00Z", "", "integration_first"},
+		{"failed", "null", "0001-01-01T00:00:00Z", "query_failed", "unknown"},
+	} {
+		raw := fmt.Sprintf(`{"version":1,"binding":%q,"attemptedAt":"2026-01-02T12:00:00Z","goodAt":%q,"good":%s,"failure":%q,"notice":null}`, p.Binding(), tc.goodAt, tc.good, tc.failure)
+		var c Cache
+		if err := json.Unmarshal([]byte(raw), &c); err != nil {
+			t.Fatal(tc.name, err)
+		}
+		if !c.Valid(p, at) || c.CountOnly != nil || c.Due(p, at.Add(p.Interval-time.Second)) || c.Status(p, at) != tc.want {
+			t.Fatalf("%s: %+v status=%s", tc.name, c, c.Status(p, at))
+		}
+	}
+}
