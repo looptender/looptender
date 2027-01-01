@@ -2680,7 +2680,7 @@ func (t *tick) startRefused(reason string) error {
 		return err
 	}
 	t.res.Recovery = ""
-	t.res.Reason = "nothing was sent: " + reason
+	t.res.Reason = adapter.ErrNotStarted{Reason: reason}.Error()
 	if t.st.StartRefused != nil && t.st.StartRefused.Reason == reason {
 		return nil
 	}

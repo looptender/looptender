@@ -620,19 +620,21 @@ Use only trusted test code, synthetic prompts and temporary fixture files. Recei
 
 A different question from the adapters above: can an outside process observe and continue a chat that is already open in an IDE window, through a documented interface? The answers below come only from the vendors' published documentation, read on 2026-11-13. Nothing was reverse engineered and no application storage was read. The pages were read through a fetching tool that summarises long pages; the sentences quoted were each checked a second time against the page, except where marked.
 
+**Corrected on 2027-01-01** for VS Code, Claude Code and Codex; see [the review of that date](#review-of-2027-01-01). The other entries were not checked again.
+
 **At the review dates, no documented open-window interface was found for any of the thirteen entries** (the first five reviewed on 2026-11-13, eight more on 2026-11-14). None of the vendor pages reviewed on those dates documented an interface that let a separate program attach to the chat open in a local window, read its state on demand and send it a message at a time of the program's choosing. Three vendors document hooks, which the IDE itself runs at fixed points; one documents an open protocol that reaches a different host process, not the open window; three document handing a conversation over to their own CLI.
 
 | IDE | Observe an open chat from outside | Continue it from outside | What is documented instead |
 | --- | --- | --- | --- |
 | Cursor | No documented interface. Hooks only. | No documented interface. Hooks only. | CLI, ACP, SDK and Cloud Agents API, each for its own sessions |
 | Antigravity | No documented interface. Hooks only. | No documented interface. Hooks only. | Headless CLI and SDK for their own sessions; a browser remote control for people |
-| VS Code agent chat | Not for the open window. | Not for the open window. | An open protocol for a standalone or remote Agent Host |
+| VS Code agent chat | Yes for chats its local Agent Host runs, described in VS Code's source and not on its documentation site ([2027-01-01](#review-of-2027-01-01)). No adapter is planned; not tried here. | The same. | An open protocol, for local, standalone and remote Agent Hosts |
 | Windsurf (now Devin Desktop) | No documented interface. Hooks only. | No documented interface. Hooks only. | Devin CLI and ACP server for their own sessions |
 | Zed | No documented interface. | No documented interface. | Zed runs other agents over ACP; nothing drives Zed's own thread |
-| Claude Code (VS Code, JetBrains) | No live interface. | Handover to the CLI: `claude --resume` | The extension and the CLI share conversation history; the docs warn against using one conversation in two places at once |
+| Claude Code (VS Code, JetBrains) | No interface to query. Its hooks run in the extension, so [sessionpipe](sessionpipe.md#observed-sessions) can report the chat ([2027-01-01](#review-of-2027-01-01)). | Handover to the CLI: `claude --resume` | The extension and the CLI share conversation history; the docs warn against using one conversation in two places at once |
 | Kiro | No documented interface. | Handover to the CLI (experimental) | "Open with Kiro CLI" resumes an IDE session in Kiro CLI; a session is active in one process at a time |
 | Devin Desktop | No live interface. | Handover to the CLI: `devin -r` | Sessions are shared between Devin Desktop and the Devin CLI; a session open elsewhere can be force-opened |
-| Codex IDE extension | No documented interface for the open window. | Not documented. | The app-server powers the VS Code extension and lists its threads; attaching to the server an open editor runs is not documented |
+| Codex IDE extension | No documented interface for the open window. Its program runs hooks a person has trusted, so sessionpipe can report the chat ([2027-01-01](#review-of-2027-01-01)). | Not documented. | The app-server powers the VS Code extension and lists its threads; attaching to the server an open editor runs is not documented |
 | Cline | Not documented for the shipped extension. | Not documented for the shipped extension. | Its SDK's hub lets several clients attach to one session; the docs do not say the VS Code extension uses it |
 | JetBrains AI Assistant and Junie | No documented interface. | No documented interface. | ACP lets the IDE start outside agents; Junie's remote mode covers CLI sessions only |
 | Visual Studio (Copilot chat) | No documented interface. | No documented interface. | An in-IDE history panel, and MCP servers the chat can call |
@@ -642,7 +644,7 @@ A different question from the adapters above: can an outside process observe and
 
 **Antigravity.** The [hooks page](https://antigravity.google/docs/hooks/) says "Hooks allow you to run custom scripts or shell commands at specific points during Antigravity's execution loop" and lists the App, the CLI and the IDE under "Available on". A hook can return `injectSteps`, a "List of steps to inject into the conversation trajectory", including a user message. As with Cursor, this runs only at hook time, inside Antigravity's own loop. The [headless CLI](https://antigravity.google/docs/cli/headless/) and the [SDK](https://antigravity.google/docs/sdk/overview/) run their own conversations; no page says an IDE conversation is reachable from them. [Remote control](https://antigravity.google/docs/remote-control/) is a browser interface for a person and lists the App and CLI, not the IDE. The ACP pages for the CLI and IDE extensions were not read.
 
-**VS Code agent chat.** VS Code documents the most. The [Agent Host page](https://code.visualstudio.com/docs/agents/concepts/agent-host) says "The Agent Host is a dedicated process that runs agent harnesses and manages their sessions" and "multiple clients can observe and control the same session, staying in sync." The [Agent Host Protocol](https://microsoft.github.io/agent-host-protocol/) is published with client libraries, and says "A client sends a message by issuing `chat/turnStarted` as a `dispatchAction`". But the documented way in for another client is a host you start yourself: "To run your own standalone Agent Host, use `code agent host`. By default, the command starts a server on localhost and protects it with a connection token." The page does not say that a third-party client can connect to the host behind an editor window that is already open, and gives no address or token for one. So a supervisor could, on the documentation, run and drive its own Agent Host session; it could not attach to the chat a person already has open. The [extension API](https://code.visualstudio.com/api/references/vscode-api) gives an extension only its own participant's messages in the current session (the part of the reference that was read), and [`code chat`](https://code.visualstudio.com/docs/configure/command-line) opens a new session.
+**VS Code agent chat.** VS Code documents the most. The [Agent Host page](https://code.visualstudio.com/docs/agents/concepts/agent-host) says "The Agent Host is a dedicated process that runs agent harnesses and manages their sessions" and "multiple clients can observe and control the same session, staying in sync." The [Agent Host Protocol](https://microsoft.github.io/agent-host-protocol/) is published with client libraries, and says "A client sends a message by issuing `chat/turnStarted` as a `dispatchAction`". But the documented way in for another client is a host you start yourself: "To run your own standalone Agent Host, use `code agent host`. By default, the command starts a server on localhost and protects it with a connection token." The page does not say that a third-party client can connect to the host behind an editor window that is already open, and gives no address or token for one. So a supervisor could, on that page, run and drive its own Agent Host session; the page gives it no way to attach to the chat a person already has open. VS Code's source does ([2027-01-01](#review-of-2027-01-01)). The [extension API](https://code.visualstudio.com/api/references/vscode-api) gives an extension only its own participant's messages in the current session (the part of the reference that was read), and [`code chat`](https://code.visualstudio.com/docs/configure/command-line) opens a new session.
 
 **Windsurf.** The Windsurf documentation now redirects to Devin Desktop, whose [Cascade page](https://docs.devin.ai/desktop/cascade.md) says "Cascade is the legacy agent in Devin Desktop. Devin Desktop no longer starts new Cascade conversations and no longer opens old ones." For Devin Desktop's current agent, [lifecycle hooks](https://docs.devin.ai/cli/extensibility/hooks/lifecycle-hooks.md) fire in the desktop app, the CLI and cloud sessions, including a permission-request event and a stop event that can block with a reason. They are hooks, as above. The [Devin CLI](https://docs.devin.ai/cli/reference/commands.md) has print mode, `--resume` and an ACP server for its own sessions; no page says it can resume a desktop session. The hooks and CLI pages were read through the summarising tool only.
 
@@ -670,7 +672,37 @@ Eight more products were checked from their vendors' documentation, and the gaps
 
 **Still unverified:** the Junie plugin's Marketplace page did not render; a search result claiming that the Codex desktop app and IDE "share active chats" was not found on any vendor page; whether Kiro's IDE can stay on a conversation handed to its CLI is not documented. For Cursor, VS Code's Agent Host and Zed, "unchanged since 2026-11-13" was checked against the current pages, not against a saved copy (VS Code's page is dated 2026-11-11).
 
-What this means for looptender: the dated review found no documented way to supervise a chat while it remains open in one of these IDEs. The currently supported headless adapters supervise sessions looptender starts through their supported command-line interfaces. For the three vendors whose reviewed pages documented hooks, a user-installed hook reporting turn ends to looptender is a design option, not something implemented or tested. A third option follows from the handover above: for Claude Code, a person could close an extension conversation and hand it to a looptender loop, which resumes sessions by identifier already. Neither v0.2.0 nor this source revision has a command to adopt a session it did not start; `looptender session adopt` is planned for a headless Claude Code loop. Kiro's and Devin Desktop's handovers are documented by those vendors and not supported by looptender.
+### Review of 2027-01-01
+
+Only VS Code, Claude Code and Codex were reviewed. What it means for a person is
+in [Looptender for people who work in VS Code](design/vscode.md).
+
+- **VS Code has a way in to an open window, for the chats it runs itself.** Its
+  source ([LOCAL_ENDPOINT.md at 1.151.1](https://github.com/microsoft/vscode/blob/1.151.1/src/vs/platform/agentHost/LOCAL_ENDPOINT.md))
+  says: "VS Code's local agent host exposes the Agent Host Protocol (AHP) to
+  other processes running as the same user." Each host, an editor window's
+  included, writes its address and a token to a private file. That file has been
+  in the repository since 2026-07-23, so the November reviews, which read only
+  the documentation site, missed it. It covers chats in VS Code's own Agent Host
+  (Copilot, Claude, Codex), not the Anthropic or OpenAI extensions' panels.
+  Looptender has no adapter for it and plans none: on 2027-01-01 the owner
+  [decided](design/vscode.md#decided-2027-01-01) against an extension or adapter
+  for each editor. Nothing was run against it.
+- **Claude Code's hooks run in its extension.** The [hooks page](https://code.claude.com/docs/en/hooks)
+  says: "Hooks run in the terminal, IDE extensions, the Desktop app, and cloud
+  sessions." The program inside extension 2.1.353, run in a scratch home with a
+  stand-in model, gave sessionpipe 0.22.1 the session's start, turns, a wait for
+  a permission and its end, and a Looptender v0.6.0 loop read `working` and then
+  `waiting on a person`.
+- **Codex's hooks run in its extension's program once trusted.** The program
+  inside extension 26.1215.41732 (`codex app-server`, 0.179.0-alpha.5.1), run the
+  same way, reported only turn ends until its hooks were trusted, and then the
+  session's start, turns and end.
+
+A Claude Code chat was then watched [inside a running VS Code](design/vscode.md#seen-in-vs-code-on-2027-01-01);
+Codex was not.
+
+What this means for looptender: apart from VS Code's own chats, the dated review found no documented way to supervise a chat while it remains open in one of these IDEs. The currently supported headless adapters supervise sessions looptender starts through their supported command-line interfaces. For the three vendors whose reviewed pages documented hooks, looptender has no hook of its own. Sessionpipe installs hooks for several of these tools, and a loop can [observe](sessionpipe.md#observed-sessions) what they report; for an editor's chat that was tested only as the review above says. A third option follows from the handover above: for Claude Code, a person could close an extension conversation and hand it to a looptender loop, which resumes sessions by identifier already. Neither v0.2.0 nor this source revision has a command to adopt a session it did not start; `looptender session adopt` is planned for a headless Claude Code loop. Kiro's and Devin Desktop's handovers are documented by those vendors and not supported by looptender.
 
 ## Sessionpipe: an observed target and a report format
 

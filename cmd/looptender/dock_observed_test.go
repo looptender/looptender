@@ -120,10 +120,10 @@ func TestDockObservedWakeHoldAdviceAndReviewWording(t *testing.T) {
 		if need == nil || need.Reason != "The observed session ended or was forgotten." {
 			t.Fatalf("wakes=%v: gone need=%+v", wakes, need)
 		}
-		if !wakes && need.Action != "Resume continues checking; nothing is sent." {
+		if !wakes && need.Action != "Open the session again in its own program, then resume checking; if its work is finished, stop the loop. Nothing is sent." {
 			t.Fatalf("never-woken gone advice=%q", need.Action)
 		}
-		if wakes && need.Action != "Resume continues checking and idle wakes; nothing is sent by resuming." {
+		if wakes && need.Action != "Open the session again in its own program, then resume checking and idle wakes; if its work is finished, stop the loop. Nothing is sent by resuming." {
 			t.Fatalf("wake_only gone advice=%q", need.Action)
 		}
 		list := buildPanelList(dockReport{Loops: []dockLoop{l}})
