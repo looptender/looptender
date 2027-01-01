@@ -161,6 +161,57 @@ func TestALaneIsReadAgainWithoutItsLog(t *testing.T) {
 	}
 }
 
+func TestBBsOwnRetryIsReadOnAParkedLane(t *testing.T) {
+	own := strings.ReplaceAll(ownRow, "thr_lane_a", laneID)
+	person := strings.ReplaceAll(personRow, "thr_lane_a", laneID)
+	shown := func(queued int, failed string) string {
+		return strings.TrimSuffix(laneShow("error", fmt.Sprintf(`,"queuedMessageCount":%d,"activeBackgroundAgentCount":0,"providerId":"claude-code"%s`, queued, failed)), "}") +
+			`,"executionOptions":{"model":"example-large","reasoningLevel":"medium","permissionMode":"accept-edits"}}`
+	}
+	for name, c := range map[string]struct {
+		rows, failed string
+		queued       int
+		own, log     bool
+	}{
+		"alone":                     {"[" + own + "]", accepted, 1, true, true},
+		"beside a person's message": {"[" + own + "," + person + "]", accepted, 2, false, false},
+		"a person's message":        {"[" + person + "]", accepted, 1, false, false},
+		"of a turn never accepted":  {"[" + own + "]", neverTaken, 1, false, false},
+	} {
+		a, w := newLane(t)
+		w.show, w.queue, w.explain = shown(c.queued, c.failed), c.rows, strings.ReplaceAll(decided, "thr_lane_a", laneID)
+		p, err := a.ParkedLane(context.Background(), laneID)
+		if err != nil || p.OnlyOwnRetry != c.own || p.Facts.ClassKnown != c.log {
+			t.Fatalf("%s: %+v %v", name, p, err)
+		}
+		want := decide.QueuedRow{}
+		if c.own {
+			want = decide.QueuedRow{ID: "qm_example1", SendAt: time.UnixMilli(1795000000000).UTC()}
+		}
+		if p.Retry != want {
+			t.Errorf("%s: %+v", name, p.Retry)
+		}
+		for queued, still := range map[int]bool{0: false, 1: c.own, 2: false} {
+			w.show = shown(queued, c.failed)
+			if again := a.LaneNow(context.Background(), laneID, p); again.OnlyOwnRetry != still || again.Facts.Queued != queued {
+				t.Errorf("%s: read again with %d queued: %+v", name, queued, again)
+			}
+		}
+		if strings.Contains(strings.Join(w.calls, "\n"), "queue delete") {
+			t.Errorf("%s: reading cancelled it", name)
+		}
+	}
+}
+
+func TestAnIdleLanesLogIsRead(t *testing.T) {
+	a, w := newLane(t)
+	w.show = laneShow("idle", `,"queuedMessageCount":0,"activeBackgroundAgentCount":0,"providerId":"claude-code"`)
+	p, err := a.ParkedLane(context.Background(), laneID)
+	if err != nil || !p.Facts.Verified || p.Facts.Errored || !p.Facts.ClassKnown || !p.Counted || p.Options.State != decide.Idle {
+		t.Fatalf("%+v %v", p, err)
+	}
+}
+
 func TestALogSaysSinceWhenTheLoginWorksAndWhenItWasBlocked(t *testing.T) {
 	start := now.Add(-20 * time.Minute)
 	done := `{"type":"turn/completed","data":{"providerThreadId":"p1","status":"completed"}}`

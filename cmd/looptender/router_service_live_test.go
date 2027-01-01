@@ -3,11 +3,15 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,15 +32,19 @@ type liveRouter struct {
 	t   *testing.T
 	dir string
 	acc string
+	up  string
 }
 
 func (l liveRouter) service(binary string, args ...string) (routerServiceReport, string, error) {
 	l.t.Helper()
-	ctx, cancel := context.WithTimeout(l.t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(l.t.Context(), 2*time.Minute)
 	defer cancel()
 	args = append([]string{"router", "service", args[0], "--json", "--dir", l.dir}, args[1:]...)
 	if args[2] == "install" {
 		args = append(args, "--accounts", l.acc, "--port", strconv.Itoa(liveRouterPort))
+		if l.up != "" {
+			args = append(args, "--upstream", l.up)
+		}
 	}
 	cmd := exec.CommandContext(ctx, binary, args...)
 	var errs strings.Builder
@@ -61,9 +69,14 @@ func (l liveRouter) must(binary string, args ...string) routerServiceReport {
 
 func (l liveRouter) pid(rep routerServiceReport) int {
 	l.t.Helper()
-	command, pattern := []string{"launchctl", "print", "gui/" + strconv.Itoa(os.Getuid()) + "/" + rep.Front.Label}, `(?m)^\s*pid = (\d+)$`
+	return l.pidOf(rep.Front.Label)
+}
+
+func (l liveRouter) pidOf(label string) int {
+	l.t.Helper()
+	command, pattern := []string{"launchctl", "print", "gui/" + strconv.Itoa(os.Getuid()) + "/" + label}, `(?m)^\s*pid = (\d+)$`
 	if runtime.GOOS == "linux" {
-		command, pattern = []string{"systemctl", "--user", "show", "--property=MainPID", rep.Front.Label}, `(?m)^MainPID=([1-9]\d*)$`
+		command, pattern = []string{"systemctl", "--user", "show", "--property=MainPID", label}, `(?m)^MainPID=([1-9]\d*)$`
 	}
 	for range 400 {
 		out, _ := exec.Command(command[0], command[1:]...).Output()
@@ -73,8 +86,122 @@ func (l liveRouter) pid(rep routerServiceReport) int {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	l.t.Fatal("the front's service has no process")
+	l.t.Fatalf("%s has no process", label)
 	return 0
+}
+
+func (l liveRouter) image(label, binary, what string) int {
+	l.t.Helper()
+	want, state := serviceBinaryDigest(l.t.Context(), binary)
+	if state != "available" {
+		l.t.Fatalf("%s: %s", binary, state)
+	}
+	pid := l.pidOf(label)
+	path, _ := os.Readlink(linuxProcessProgram(pid))
+	got, state := serviceBinaryDigest(l.t.Context(), linuxProcessProgram(pid))
+	if state != "available" || got != want {
+		l.t.Errorf("%s: %s, process %d, runs %s (%s), which is not the program of %s", what, label, pid, path, state, binary)
+	}
+	l.t.Logf("%s: %s is process %d", what, label, pid)
+	return pid
+}
+
+func (l liveRouter) runs(binary, what string, rep routerServiceReport) [2]int {
+	l.t.Helper()
+	return [2]int{l.image(rep.Core.Label, binary, what), l.image(rep.Front.Label, binary, what)}
+}
+
+func (l liveRouter) replacedAtTheSamePath(binary, base string, rep routerServiceReport) {
+	l.t.Helper()
+	program := filepath.Join(base, "bin", "looptender")
+	slow := filepath.Join(rep.Core.Definition+".d", "slow.conf")
+	for _, d := range []string{filepath.Dir(program), filepath.Dir(slow)} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			l.t.Fatal(err)
+		}
+	}
+	defer os.RemoveAll(filepath.Dir(slow))
+	content, err := os.ReadFile(binary)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	put := func(path string, b []byte) {
+		if err := os.WriteFile(path+".new", b, 0o700); err != nil {
+			l.t.Fatal(err)
+		}
+		if err := os.Rename(path+".new", path); err != nil {
+			l.t.Fatal(err)
+		}
+	}
+	one, two := append(bytes.Clone(content), "one"...), append(bytes.Clone(content), "two"...)
+	earlier := filepath.Join(base, "bin", "earlier")
+	put(earlier, one)
+
+	finish := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "first\n")
+		_ = http.NewResponseController(w).Flush()
+		select {
+		case <-finish:
+			_, _ = io.WriteString(w, "last\n")
+		case <-r.Context().Done():
+		}
+	}))
+	defer upstream.Close()
+	l.up = upstream.URL
+	put(program, one)
+	l.must(program, "install")
+	l.comesUp("version one at one path")
+	first := l.runs(program, "version one at one path", rep)
+
+	session := trustingClient(l.t, filepath.Join(l.dir, routerFrontCertName))
+	session.Timeout = 4 * time.Minute
+	resp, err := session.Get(fmt.Sprintf("https://127.0.0.1:%d/v1/models", liveRouterPort))
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	stream := bufio.NewReader(resp.Body)
+	if line, err := stream.ReadString('\n'); err != nil || line != "first\n" {
+		l.t.Fatalf("an open request: %q %v", line, err)
+	}
+
+	put(program, two)
+	if err := os.WriteFile(slow, []byte("[Service]\nExecStop=/bin/sleep 60\n"), 0o600); err != nil {
+		l.t.Fatal(err)
+	}
+	start := time.Now()
+	busy := l.must(program, "install")
+	took := time.Since(start)
+	l.t.Logf("version two with a request open and a router slow to stop: install took %.1fs", took.Seconds())
+	if took < 40*time.Second {
+		l.t.Errorf("control: the router stopped at once or the front was not waited for: %s", took)
+	}
+	if !strings.Contains(busy.Message, "requests are still open through it (1 ") {
+		l.t.Errorf("version two with a request open: %s", busy.Message)
+	}
+	core := l.image(rep.Core.Label, program, "version two with a request open")
+	if front := l.image(rep.Front.Label, earlier, "version two with a request open"); front != first[1] || core == first[0] {
+		l.t.Errorf("version two with a request open: router %d then %d, front %d then %d", first[0], core, first[1], front)
+	}
+	close(finish)
+	if rest, err := io.ReadAll(stream); err != nil || string(rest) != "last\n" {
+		l.t.Errorf("the open request was cut: %q %v", rest, err)
+	}
+	if err := os.RemoveAll(filepath.Dir(slow)); err != nil {
+		l.t.Fatal(err)
+	}
+
+	l.must(program, "install")
+	l.comesUp("version two once idle")
+	second := l.runs(program, "version two once idle", rep)
+	if second[0] != core || second[1] == first[1] {
+		l.t.Errorf("version two once idle: router %d then %d, front %d then %d", core, second[0], first[1], second[1])
+	}
+	l.must(program, "install")
+	if now := l.runs(program, "the same version at one path", rep); now != second {
+		l.t.Errorf("an install that changes nothing started them again: %v, then %v", second, now)
+	}
 }
 
 func (l liveRouter) freeWithin(d time.Duration, free func(int) bool) bool {
@@ -280,8 +407,18 @@ func TestLiveServiceManagerHoldsThePort(t *testing.T) {
 		t.Errorf("status: %+v", rep)
 	}
 
+	var running [2]int
+	if runtime.GOOS == "linux" {
+		running = l.runs(binary, "over an earlier version", rep)
+	}
+
 	l.reinstall(binary, "the same install at once", rep)
 	l.comesUp("after the same install at once")
+	if runtime.GOOS == "linux" {
+		if now := l.runs(binary, "after the same install at once", rep); now != running {
+			t.Errorf("an install that changes nothing started them again: %v, then %v", running, now)
+		}
+	}
 
 	for round := range 2 {
 		if err := syscall.Kill(l.pid(rep), syscall.SIGKILL); err != nil {
@@ -321,6 +458,9 @@ func TestLiveServiceManagerHoldsThePort(t *testing.T) {
 	l.comesUp("after the same install again")
 	if rep = l.must(binary, "status"); rep.PortHeld != "service_manager" || rep.FrontPort != "own" {
 		t.Errorf("status after the same install again: %+v", rep)
+	}
+	if runtime.GOOS == "linux" {
+		l.replacedAtTheSamePath(binary, base, rep)
 	}
 	l.must(binary, "remove")
 	if !l.freeWithin(15*time.Second, loopbackPortFree) {

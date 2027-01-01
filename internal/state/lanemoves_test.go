@@ -62,6 +62,8 @@ func TestALaneMovesRecordThatContradictsItselfIsNotWrittenOrRead(t *testing.T) {
 			f.Lanes[key] = m
 		}
 	}
+	back := []LaneBack{{Model: "example-large", Effort: "high", Step: "small", At: at}}
+	open := LaneReturn{Open: true, Model: "example-large", Effort: "high", Before: LaneOptions{Model: "example-small", Effort: "medium"}, Tries: 1}
 	for name, edit := range map[string]func(*LaneMoves){
 		"moves on no day":             func(f *LaneMoves) { f.DayStart = time.Time{} },
 		"a day with no moves":         func(f *LaneMoves) { f.DayMoves = 0 },
@@ -84,7 +86,18 @@ func TestALaneMovesRecordThatContradictsItselfIsNotWrittenOrRead(t *testing.T) {
 		"options but no phase": func(f *LaneMoves) {
 			f.Lanes[key] = LaneMove{Shown: LaneOptions{Model: "example-small", Effort: "medium"}}
 		},
-		"an unknown reason": lane(func(m *LaneMove) { m.Stays = "example" }),
+		"a way back from no model": lane(func(m *LaneMove) {
+			m.Back = []LaneBack{{Model: "example-other", Effort: "high", Step: "small", At: at}}
+		}),
+		"a way back with no effort":       lane(func(m *LaneMove) { m.Back = []LaneBack{{Model: "example-large", Step: "small", At: at}} }),
+		"going back to nowhere":           lane(func(m *LaneMove) { m.Return = open }),
+		"going back to a higher effort":   lane(func(m *LaneMove) { m.Back, m.Return = back, open; m.Return.Effort = "xhigh" }),
+		"asked for a higher effort there": lane(func(m *LaneMove) { m.Back, m.Return = back, open; m.Return.Asked = "xhigh" }),
+		"going back while it moves":       lane(func(m *LaneMove) { m.Back, m.Return, m.Phase = back, open, LaneMoveChanging }),
+		"a closed return with a model":    lane(func(m *LaneMove) { m.Return = LaneReturn{Model: "example-large"} }),
+		"told of no return":               lane(func(m *LaneMove) { m.Return = LaneReturn{Told: true} }),
+		"returns on no day":               lane(func(m *LaneMove) { m.Return = LaneReturn{InDay: 1} }),
+		"an unknown reason":               lane(func(m *LaneMove) { m.Stays = "example" }),
 		"too many steps tried": lane(func(m *LaneMove) {
 			for i := range maxLaneMoveTried {
 				m.Tried[fmt.Sprintf("step-%d", i)] = at
@@ -202,5 +215,67 @@ func TestALaneMoveIsNotASendToTheAgent(t *testing.T) {
 	}
 	if used, err := LoadSends(dir); err != nil || used != 1 {
 		t.Fatalf("%d %v", used, err)
+	}
+}
+
+func TestALaneKeepsItsWayBackThroughEveryMove(t *testing.T) {
+	at := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	key := strings.Repeat("ab", 12)
+	m := LaneMove{Phase: LaneMoveSending, Turn: decide.FailedTurn{Request: "example", Start: 2, Error: 4}, Seq: 3, Step: "small", From: "example-large", To: "example-small", Provider: "example", Effort: "high", Ceiling: "medium",
+		Shown: LaneOptions{Model: "example-small", Effort: "medium"}, At: at, Tried: map[string]time.Time{"small": at, "other": at}}
+	m = m.Landed(LaneMoveMoved)
+	m.Step, m.From, m.To, m.Effort, m.Ceiling, m.At, m.Shown = "tiny", "example-small", "example-tiny", "medium", "low", at.Add(time.Hour), LaneOptions{Model: "example-tiny", Effort: "low"}
+	m.Tried["tiny"] = at
+	m = m.Landed(LaneMoveMoved)
+	saved := func(m LaneMove) {
+		t.Helper()
+		dir := t.TempDir()
+		in := &LaneMoves{DayStart: at, DayMoves: 2, Lanes: map[string]LaneMove{key: m}}
+		if err := SaveLaneMoves(dir, in); err != nil {
+			t.Fatalf("%v: %+v", err, m)
+		}
+		if out, err := LoadLaneMoves(dir); err != nil || !reflect.DeepEqual(in, out) {
+			t.Fatalf("%v: %+v", err, out)
+		}
+	}
+	saved(m)
+	if len(m.Back) != 2 || !m.MayReturn(at) {
+		t.Fatalf("%+v", m)
+	}
+	opened := func(model, effort string) LaneMove {
+		o := m
+		o.Return = LaneReturn{Open: true, Model: model, Effort: effort, Before: m.Shown, Tries: 1}
+		saved(o)
+		if o.MayReturn(at) {
+			t.Fatal("a second return may start")
+		}
+		return o
+	}
+	now := at.Add(2 * time.Hour)
+	one := opened("example-small", "medium").CameBack(LaneOptions{Model: "example-small", Effort: "medium"}, now)
+	saved(one)
+	if one.On != "example-small" || one.Was != "example-large" || len(one.Back) != 1 || len(one.Tried) != 2 || one.Return.InDay != 1 || !one.MayReturn(now) {
+		t.Fatalf("%+v", one)
+	}
+	both := opened("example-large", "high").CameBack(LaneOptions{Model: "example-large", Effort: "high"}, now)
+	saved(both)
+	if both.On != "" || both.Back != nil || len(both.Tried) != 1 || both.Return.From != "example-tiny" || both.Return.To != "example-large" || both.MayReturn(now) {
+		t.Fatalf("%+v", both)
+	}
+	if both.Return.Today(now.Add(23*time.Hour)) != 1 || both.Return.Today(now.Add(24*time.Hour)) != 0 || len(m.Tried) != 3 {
+		t.Fatalf("%+v", both)
+	}
+	theirs := m.LeftToPerson(decide.LaneStayPersonChose)
+	saved(theirs)
+	if theirs.MayReturn(now) || theirs.Return.Stays != decide.LaneStayPersonChose {
+		t.Fatalf("%+v", theirs)
+	}
+	unknown := m
+	unknown.Phase = LaneMoveUnknown
+	if unknown.MayReturn(now) {
+		t.Fatal("while a person is asked to look at it")
+	}
+	if unknown.WorkedAt = now; unknown.MayReturn(now.Add(23*time.Hour)) || !unknown.MayReturn(now.Add(24*time.Hour)) {
+		t.Fatal("a day after it worked again")
 	}
 }
