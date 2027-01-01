@@ -2051,8 +2051,7 @@ func dockObservedHoldAdvice(n *dockNeed, st *statusOut, cause string) {
 	if n == nil || st == nil {
 		return
 	}
-	gone := (cause == "" || cause == "other") && st.State.LastCheck != nil &&
-		st.State.LastCheck.Action == "await_user" && strings.HasPrefix(st.State.LastCheck.Reason, "target gone")
+	gone := (cause == "" || cause == "other") && observedSessionEnded(st)
 	if gone {
 		n.Reason = "The observed session ended or was forgotten."
 	}
@@ -2061,7 +2060,7 @@ func dockObservedHoldAdvice(n *dockNeed, st *statusOut, cause string) {
 	if !wakes {
 		switch {
 		case gone:
-			n.Action = "Resume continues checking; nothing is sent."
+			n.Action = "Open the session again in its own program, then resume checking; if its work is finished, stop the loop. Nothing is sent."
 		case cause == "input":
 			n.Action = "Answer it in the session, then resume checking; nothing is sent."
 		case cause == "child_input":
@@ -2075,7 +2074,7 @@ func dockObservedHoldAdvice(n *dockNeed, st *statusOut, cause string) {
 	}
 	switch {
 	case gone:
-		n.Action = "Resume continues checking and idle wakes; nothing is sent by resuming."
+		n.Action = "Open the session again in its own program, then resume checking and idle wakes; if its work is finished, stop the loop. Nothing is sent by resuming."
 	case cause == "input":
 		n.Action = "Answer it in the session, then resume checking; nothing is sent by resuming."
 	case cause == "child_input":

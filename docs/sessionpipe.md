@@ -223,7 +223,13 @@ lines of the one configured session and, of those, only these:
   headless turn ends and a later one continues under the same id: the file
   holds `session.ended`, then `session.started` for the same session. The
   check that reads the end holds the loop for a person, and a held loop reads
-  nothing, so `status` keeps "target gone" after the session is back.
+  nothing, so `status` keeps saying the session ended after it is back. Its
+  summary and its next step name the ended session and what to do: open it
+  again in its own program and then resume, or stop the loop if its work is
+  finished. A resume before the session is back is held again at the next
+  check. Studio says the same, and goes on saying it after later checks of the
+  held loop (before v0.7.0 it fell back to "held for a person", and `status`
+  spoke of a target "archived, deleted, or not found").
   Doctor's `session` check reads the file without moving the loop's place in
   it and says what the session reads now. After a person's `resume` the next
   check reads between turns or working again. Looptender does not lift the
