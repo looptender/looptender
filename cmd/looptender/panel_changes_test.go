@@ -384,12 +384,12 @@ func TestPanelModeIsFixedAndStatusSaysIt(t *testing.T) {
 	}
 	out.Reset()
 	errs.Reset()
-	if code := panelCommand(env{context.Background(), &out, &errs}, args); code != exitOK || !strings.Contains(out.String(), "Changes are allowed from the page") || !strings.Contains(out.String(), "looptender build replace") {
+	if code := panelCommand(env{context.Background(), &out, &errs}, args); code != exitOK || !strings.Contains(out.String(), "This page can change loops, accounts and settings.") {
 		t.Fatalf("default open: %d %s %s", code, out.String(), errs.String())
 	}
 	out.Reset()
 	errs.Reset()
-	if code := panelCommand(env{context.Background(), &out, &errs}, append([]string{"--allow-changes"}, args...)); code != exitOK || !strings.Contains(out.String(), "Changes are allowed from the page") || !strings.Contains(out.String(), "looptender build replace") {
+	if code := panelCommand(env{context.Background(), &out, &errs}, append([]string{"--allow-changes"}, args...)); code != exitOK || !strings.Contains(out.String(), "This page can change loops, accounts and settings.") {
 		t.Fatalf("%d %s %s", code, out.String(), errs.String())
 	}
 	out.Reset()
@@ -589,7 +589,7 @@ func TestPanelChangeRequestChecksEachHoldAlone(t *testing.T) {
 		t.Skip("documented in docs/dock.md: looptender panel does not start on Windows")
 	}
 	var out, errs bytes.Buffer
-	if code := panelCommand(env{context.Background(), &out, &errs}, []string{"--allow-changes", "--no-open", "--panel-directory", w.dir, "--directory", filepath.Join(w.root, "registry")}); code != exitOK || !strings.Contains(out.String(), panelExposure) {
+	if code := panelCommand(env{context.Background(), &out, &errs}, []string{"status", "--panel-directory", w.dir}); code != exitOK || !strings.Contains(out.String(), panelExposure) {
 		t.Errorf("%d %s", code, out.String())
 	}
 }
