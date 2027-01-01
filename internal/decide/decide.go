@@ -62,6 +62,8 @@ type Observation struct {
 	ResetUnknown        bool
 	NoResetLimit        bool
 	LimitWindow         LimitWindow
+	MoveWindows         []string `json:"-"`
+	MoveLoginBlocked    bool     `json:"-"`
 	LimitModel          string
 	IdleUsageLimit      bool
 	TurnModel           string
@@ -329,6 +331,7 @@ type Failover struct {
 	StepTryDue        bool
 	ResetIn           time.Duration
 	WaitIfResetWithin time.Duration
+	WaitedOut         bool
 }
 
 type Action string
@@ -959,6 +962,12 @@ func decideError(in Input) Decision {
 	if f.Eligible && o.ErrorClass != ErrUnknown && o.ErrorClass != ErrNone && o.ErrorClass != "" {
 		if f.ResetIn > 0 && f.ResetIn <= f.WaitIfResetWithin {
 			return limitWait(WaitResetSoon, "limit resets in "+f.ResetIn.Round(time.Minute).String()+"; waiting")
+		}
+		if f.WaitedOut && !StoppedByTurnCap(o) {
+			if (in.Reprompts > 0 || in.BackoffKept) && in.SinceLastReprompt < in.Backoff {
+				return none("backing off after error")
+			}
+			return Decision{Action: Reprompt, Reason: LimitPassedReason}
 		}
 		if f.Available {
 			if in.HandoffDeferred {

@@ -21,6 +21,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter/bb"
 	"github.com/looptender/looptender/internal/adapter/factory"
 	"github.com/looptender/looptender/internal/adapter/runner"
+	"github.com/looptender/looptender/internal/away"
 	"github.com/looptender/looptender/internal/claim"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
@@ -75,6 +76,9 @@ func validate(e env, cfg *config.Config, path string, takeOver ...bool) int {
 	}
 	if fb := cfg.FallbackSet; fb != nil && !l.FollowsStandard() {
 		fmt.Fprintf(e.stdout, "ok: %s (%d candidates, min_healthy %d across %s)\n", l.Fallbacks, len(fb.Candidates), fb.Redundancy.MinHealthy, fb.Redundancy.Span)
+	}
+	if w := sharedLimitWarning(cfg); w != "" {
+		e.errf("warning: %s %s", w, sharedLimitFix)
 	}
 	if l.FollowsStandard() {
 		switch fb := cfg.FallbackSet; {
@@ -205,8 +209,17 @@ func networkSeenBackOf(ctx context.Context) time.Time {
 func tickOptions(e env, cfg *config.Config, dryRun bool) supervise.Options {
 	return supervise.Options{Version: version, DryRun: dryRun, Reporter: reporter(e, cfg), Routine: suppliedRoutine(e.ctx),
 		RoutineIgnored: e.ctx.Value(routineIgnoredKey{}) != nil, Daemon: daemonOf(e.ctx), NetworkSeenBack: networkSeenBackOf(e.ctx), Executable: checkExecutable(), ExecutableImage: processExecutableImage,
-		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, RouteUsage: tickRouteUsage, AppVersion: tickAppVersion, UsageReadsOff: tickUsageReadsOff, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
-		ProviderRestrictionsDir: providerRestrictionsDir(), Notes: configLocationNotes(cfg), SavedHold: overlaySavedHold(cfg)}
+		CommandPrefix: initCommandPrefix(), UsageRead: tickUsageRead, ClaudeLaneUsage: claudeLaneReader{dir: usageWatchAccountsDir, supported: panelQuotaProviderSupported("claude-code"), read: accountClaudeQuotaRead}, RouteUsage: tickRouteUsage, AppVersion: tickAppVersion, UsageReadsOff: tickUsageReadsOff, AccountQuota: tickAccountQuota, AccountReserve: tickAccountReserve, AccountCheck: tickAccountCheck,
+		ProviderRestrictionsDir: providerRestrictionsDir(), Notes: configLocationNotes(cfg), SavedHold: overlaySavedHold(cfg), PeerSavedHold: overlayPeerSavedHold, Away: awayStands}
+}
+
+func awayStands() bool {
+	dir, err := awayDir()
+	if err != nil {
+		return true
+	}
+	r, err := away.Current(dir, awayNow().UTC())
+	return err != nil || r != nil && r.Active()
 }
 
 var processExecutableImage = state.CaptureExecutableImage()
@@ -775,6 +788,7 @@ type statusOut struct {
 	WakeCache                *wakeCacheStatus           `json:"wakeCache,omitempty"`
 	LaneUse                  *laneUseStatus             `json:"laneUse,omitempty"`
 	LaneModels               *laneModelsStatus          `json:"laneModels,omitempty"`
+	UnknownNativeLaneStarts  []string                   `json:"unknownNativeLaneStarts,omitempty"`
 	LaneMoves                *laneMovesStatus           `json:"laneMoves,omitempty"`
 	LaneNotices              *laneNoticesStatus         `json:"laneNotifications,omitempty"`
 	ModelPolicy              *modelPolicyStatus         `json:"modelPolicy,omitempty"`
@@ -831,6 +845,7 @@ type statusOut struct {
 	TimingWould              *timingWould               `json:"timingWould,omitempty"`
 	TimingChanges            []timingChangeView         `json:"timingChanges,omitempty"`
 	Routes                   *supervise.RouteNote       `json:"routes,omitempty"`
+	SharedLimit              string                     `json:"sharedLimit,omitempty"`
 	BillingLeftOut           []skippedRoute             `json:"billingLeftOut,omitempty"`
 	FirstRouteBilling        *firstRouteBilling         `json:"firstRouteBilling,omitempty"`
 	RouteBilling             []routeBasis               `json:"routeBilling"`
@@ -1130,6 +1145,14 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	printReplies(w, out.Replies)
 	printClaims(w, out.Claims)
 	printWakePolicy(w, out.WakePolicy)
+	if policy := cfg.Loop.PRBacklog; policy != nil && st.PRBacklog.Valid(policy.Policy(), now) {
+		c := st.PRBacklog
+		if c.CountOnly != nil {
+			fmt.Fprintf(w, "PR backlog at %s: %d open, details unavailable (%s)\n", when(c.AttemptedAt), *c.CountOnly, c.Failure)
+		} else if c.Failure != "" {
+			fmt.Fprintf(w, "PR backlog at %s: count unknown (%s)\n", when(c.AttemptedAt), c.Failure)
+		}
+	}
 	if n := out.NewThreads; !out.stateUnreadable && (n.Created > 0 || n.Pending || n.ByPersonMove > 0 || n.PersonBad) {
 		fmt.Fprintf(w, "new threads: keepgoing has used %d of at most %d BB thread creation(s) for handoffs", n.Created, n.Max)
 		if n.PersonBad {
@@ -1608,6 +1631,7 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 	}
 	if line := lanesStatusLine(cfg.Loop.StateDir); line != "" {
 		fmt.Fprintln(w, line)
+		writeNativeMoveStatus(w, cfg)
 	}
 	if line := messagesStatusLine(cfg.Loop.StateDir); line != "" {
 		fmt.Fprintln(w, line)
@@ -1693,6 +1717,9 @@ func status(e env, cfg *config.Config, now time.Time, asJSON bool, staleAfter ti
 			verdict = "handoffs refused"
 		}
 		fmt.Fprintf(w, "fallbacks: %d healthy, %d distinct by %s, need %d: %s\n", len(r.Healthy), r.Distinct, r.Span, r.Min, verdict)
+	}
+	if out.SharedLimit != "" {
+		fmt.Fprintf(w, "shared limit: %s\n", out.SharedLimit)
 	}
 	if b := out.TakeoverBriefs; len(b.Capped) > 0 {
 		fmt.Fprintf(w, "handoff briefs: %s rejected %d and will not be tried again this error episode; resume or retarget clears this\n", strings.Join(b.Capped, ", "), b.Cap)
@@ -1861,6 +1888,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.WakeCache = describeWakeCache(wakeCache, wakeCacheErr, l.Progress)
 	out.LaneUse = laneUseOf(l)
 	out.LaneModels = loadLaneModelsStatus(l.StateDir)
+	out.UnknownNativeLaneStarts = unknownNativeLaneStarts(l.StateDir)
 	laneMoves, laneMovesErr := state.LoadLaneMoves(l.StateDir)
 	out.LaneMoves = describeLaneMoves(l, cfg.FallbackSet, laneMoves, laneMovesErr, now)
 	out.LaneNotices = describeLaneNotices(l.StateDir)
@@ -1879,6 +1907,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	out.TurnUsage = describeTurnUsage(st.TurnUsage, st.Target(), targetReportsTurnUsage(cfg, st), now)
 	if ledger, ok := state.LoadUsageLedger(l.StateDir); ok {
 		out.UsageLedger = describeUsageLedger(ledger)
+		out.UsageLedger.limits = cfg.Loop.Limits
 	}
 	if probeHist, ok := state.LoadProbeHistory(l.StateDir); ok {
 		out.ProbeHistory = describeProbeHistory(probeHist)
@@ -2092,6 +2121,7 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 	for _, s := range billingLeftOut(cfg) {
 		out.BillingLeftOut = append(out.BillingLeftOut, skippedRoute{ID: s.ID, Reason: s.Reason})
 	}
+	out.SharedLimit = sharedLimitWarning(cfg)
 	out.FirstRouteBilling = firstRouteBillingOf(cfg)
 	fb, outsideList := supervise.EffectiveRoutes(cfg, st)
 	out.RouteBilling, out.Metered = routeBasesOf(cfg, fb), meteredStatusOf(cfg, now)
@@ -2975,6 +3005,13 @@ func errorEvidenceLine(d *evidence.Detail) string {
 	}
 	c := evidence.Clean(*d)
 	parts := []string{"source=" + c.Source}
+	if c.Source == "antigravity_acp" && c.Code == "mode_reset_required" {
+		parts = append(parts, "Looptender set a mode in this conversation. Set antigravity.mode: default to reset it, or remove the saved session with looptender session reset.")
+	} else if c.Source == "antigravity_acp" && c.Code == "mode_unavailable" {
+		parts = append(parts, runner.AntigravityModeUnavailable)
+	} else if c.Source == "antigravity_acp" && c.Code == "mode_not_confirmed" {
+		parts = append(parts, runner.AntigravityModeFailure)
+	}
 	if c.Category != "unavailable" {
 		parts = append(parts, "category="+c.Category)
 	}

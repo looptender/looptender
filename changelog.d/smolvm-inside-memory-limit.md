@@ -1,0 +1,1 @@
+- The guide to [running Looptender inside a smolvm machine](docs/smolvm-inside.md) now says how to limit the memory the agent's builds can use, why the connectivity check can report the network down on the host a smolvm credential belongs to, and why to pause the loop before copying a machine or saving a checkpoint.

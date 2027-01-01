@@ -14,6 +14,16 @@ type PRBacklog struct {
 	SupersededLabel string   `yaml:"superseded_label,omitempty"`
 }
 
+func NewPRBacklog(repo string, maxOpen int) (*PRBacklog, error) {
+	p := PRBacklog{Repo: repo, MaxOpen: maxOpen}
+	checked := p
+	checked.defaults()
+	if err := checked.Policy().Validate(); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
 func (p PRBacklog) Policy() prbacklog.Policy {
 	return prbacklog.Policy{Repo: p.Repo, MaxOpen: p.MaxOpen, HeldLabel: p.HeldLabel, SupersededLabel: p.SupersededLabel, Interval: p.RefreshInterval.Duration, MaxAge: p.MaxAge.Duration}
 }

@@ -649,3 +649,21 @@ func TestStudioAndTelegramSaveAHoldTheControlsCannotTake(t *testing.T) {
 		}
 	}
 }
+
+func TestACheckReadsAHoldSavedForAnotherLoop(t *testing.T) {
+	r := newRunningTurn(t, state.Primary, codexStandIn)
+	peer := tickOptions(env{ctx: t.Context()}, mustLoad(t, r.cfg), false).PeerSavedHold
+	if peer == nil {
+		t.Fatal("a check does not look for holds saved for other loops")
+	}
+	cfg, f := mustLoad(t, r.cfg), holdsOf(t, r.dir)
+	if err := peer(r.cfg, cfg, &f); err != nil || f.Stop {
+		t.Fatalf("%+v %v", f, err)
+	}
+	if _, _, err := saveHoldForLater(r.cfg, savedHold{Stop: true, heldLoop: heldLoopAt(r.cfg, cfg)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := peer(r.cfg, cfg, &f); err != nil || !f.Stop {
+		t.Fatalf("the saved stop is not seen: %+v %v", f, err)
+	}
+}

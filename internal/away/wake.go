@@ -43,3 +43,48 @@ func WakeLine(r Record, projectKey, loop string, now time.Time) string {
 	}
 	return fmt.Sprintf("[looptender:away id=%s level=%s until=%s extras=%s record=%s]\n", r.ID, r.Level, r.End().UTC().Format("2006-01-02T15:04Z"), extras, WakeRecordName)
 }
+
+const (
+	FromPerson     = "person"
+	FromAgent      = "agent"
+	FromLooptender = "looptender"
+)
+
+var TurnStarters = []string{FromPerson, FromAgent, FromLooptender}
+
+const (
+	TurnNone         = "[looptender:away state=none]\n"
+	TurnUnknown      = "[looptender:away state=unknown]\n"
+	TurnUnknownMeans = "The away state could not be read: treat the person as neither away nor back, and take no decision on their behalf."
+	TurnPersonWrote  = "The person wrote this message while their away state is on: answer them now as present for this message, ask once in this absence whether they are back, and end the state only on their word, with `looptender back`."
+)
+
+type TurnLoop struct {
+	Name           string
+	ProjectKey     string
+	ProjectUnknown bool
+}
+
+func TurnText(r *Record, unreadable bool, loop TurnLoop, from string, now time.Time) string {
+	unknown := TurnUnknown + TurnUnknownMeans + "\n"
+	if unreadable {
+		return unknown
+	}
+	if r == nil || !r.Standing(now) {
+		return TurnNone
+	}
+	if !r.InScope(loop.ProjectKey, loop.Name) {
+		if loop.ProjectUnknown && r.ScopesProject() {
+			return unknown
+		}
+		return TurnNone
+	}
+	line := WakeLine(*r, loop.ProjectKey, loop.Name, now)
+	if line == "" {
+		return unknown
+	}
+	if from == FromPerson {
+		line += TurnPersonWrote + "\n"
+	}
+	return line
+}

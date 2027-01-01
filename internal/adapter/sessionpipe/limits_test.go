@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -401,6 +402,62 @@ func TestLimitsFileProblemsLeaveTheTierZeroReading(t *testing.T) {
 }
 
 func limitsRefusal(a *Adapter) error {
-	_, _, err := a.readLimits()
+	_, _, err := a.readLimits(true)
 	return err
+}
+
+func TestPeekReadsALimitAsACheckDoesAndKeepsNothing(t *testing.T) {
+	at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+	for name, tc := range map[string]struct {
+		end, limits map[string]any
+		idle        bool
+	}{
+		"between turns at a spent window": {map[string]any{"reason": "stop"}, map[string]any{"reason": "stop"}, true},
+		"a turn that ended at a limit":    {map[string]any{"reason": "error"}, map[string]any{"reason": "error", "error": "rate_limit"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLimitsFixture(t, harness)
+			f.both(harness, "session.started", 1, at(0), nil, nil)
+			f.both(harness, "turn.started", 2, at(1), nil, nil)
+			records := func() string {
+				t.Helper()
+				var all strings.Builder
+				for _, record := range []string{ReadStateFile, LimitsStateFile} {
+					b, err := os.ReadFile(filepath.Join(f.dir, record))
+					if err != nil && !os.IsNotExist(err) {
+						t.Fatal(err)
+					}
+					all.Write(b)
+				}
+				return all.String()
+			}
+			peek := func() decide.Observation {
+				t.Helper()
+				before := records()
+				f.a.CheckAt(at(6))
+				o, err := f.a.Peek(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if after := records(); after != before {
+					t.Fatalf("a peek changed the records from %s to %s", before, after)
+				}
+				return o
+			}
+			peek()
+			if _, err := os.Stat(f.dir); !os.IsNotExist(err) {
+				t.Fatalf("a peek before any check made the state folder (%v)", err)
+			}
+			f.observe(at(2))
+			f.both(harness, "turn.ended", 3, at(3), tc.end, tc.limits)
+			f.one(tierLine(harness, 1, "limits.observed", 4, at(4), windows(t0, 100, 40, time.Hour)))
+			peeked := peek()
+			if peeked.ErrorClass != decide.ErrRateLimit || peeked.IdleUsageLimit != tc.idle || !peeked.ResetsAt.Equal(t0.Add(time.Hour)) {
+				t.Fatalf("a peek read %+v, want a usage limit that resets at %s", peeked, t0.Add(time.Hour))
+			}
+			if checked := f.observe(at(6)); !reflect.DeepEqual(peeked, checked) {
+				t.Fatalf("a peek read %+v and the check after it %+v", peeked, checked)
+			}
+		})
+	}
 }

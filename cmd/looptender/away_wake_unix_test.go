@@ -77,6 +77,25 @@ func TestAwayLineOnBothWakePathsWhileItStands(t *testing.T) {
 	}
 }
 
+func TestHoldNoticesAreNotSharedWhileAway(t *testing.T) {
+	f := newAwayFixture(t, awayT0)
+	stands := tickOptions(env{ctx: t.Context()}, f.loadConfig(t, f.cfg), false).Away
+	if stands() {
+		t.Fatal("away before anyone set it")
+	}
+	f.afk(t)
+	if !stands() {
+		t.Fatal("not away after afk")
+	}
+	if code, _, errs := f.cmd("back"); code != exitOK || stands() {
+		t.Fatalf("still away after back: %s", errs)
+	}
+	write(t, filepath.Join(f.awayDir, away.StateName), "{", 0o600)
+	if !stands() {
+		t.Fatal("an unreadable away record lets notices be shared")
+	}
+}
+
 func TestAwayLineOnlyForLoopsInScope(t *testing.T) {
 	f := newAwayFixture(t, awayT0)
 	f.addLoop(t, "example-other")

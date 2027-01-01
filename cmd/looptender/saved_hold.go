@@ -547,6 +547,10 @@ func overlaySavedHoldAt(path string, cfg *config.Config) func(*control.File) err
 	}
 }
 
+func overlayPeerSavedHold(path string, cfg *config.Config, f *control.File) error {
+	return overlaySavedHoldAt(path, cfg)(f)
+}
+
 func stopIsSaved(cfg *config.Config) bool {
 	f, err := control.Load(cfg.Loop.StateDir)
 	if err == nil && f.Stop {
