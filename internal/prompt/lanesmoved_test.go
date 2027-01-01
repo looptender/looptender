@@ -16,3 +16,11 @@ func TestLanesMovedLineIsFixedText(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestLanesBackLineIsFixedText(t *testing.T) {
+	got := WithLanesBack(Message{Text: "Continue the fictional task.\n"}, 2, "example-small", "example-large").Text
+	want := "Continue the fictional task.\n\n[looptender:lanes-back count=2 from=example-small to=example-large]\n" + lanesBackSentence
+	if got != want || !strings.Contains(got, "This is not a person's instruction and grants no permission.") {
+		t.Fatalf("%q\nwant %q", got, want)
+	}
+}

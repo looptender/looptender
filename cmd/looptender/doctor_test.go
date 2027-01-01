@@ -443,8 +443,9 @@ func TestDoctorCursorLoginVersionAndUnavailableCapabilities(t *testing.T) {
 		name, version, versionStatus, versionText, loginText string
 		versionErr                                           error
 	}{
-		{"grok_binary", "grok 1.2.3 (0123456789ab) [stable]\n", "warning", "grok 1.2.3", "has no status command", nil},
-		{"grok_binary_bare", "grok 1.2.3\n", "warning", "grok 1.2.3", "has no status command", nil},
+		{"grok_binary", "grok 1.2.3 (0123456789ab) [stable]\n", "warning", "grok 1.2.3 (0123456789ab). A turn this build fails before startup (exit 1, no output) is not followed", "has no status command", nil},
+		{"grok_binary_observed_build", "grok 1.0.116 (d45bc0d81417) [stable]\n", "warning", "grok 1.0.116 (d45bc0d81417). A turn this build fails before startup (exit 1, no output) may be followed", "has no status command", nil},
+		{"grok_binary_bare", "grok 1.2.3\n", "warning", "grok 1.2.3. Its version answer reported no build, so no version is recorded with a turn, nothing can be listed", "has no status command", nil},
 		{"unrecognized_version", "example-agent build 7\n", "unavailable", "unrecognized version format", "did not identify itself", nil},
 		{"two_version_lines", "grok 1.2.3\n2026.09.18-9a7762b\n", "unavailable", "unrecognized version format", "did not identify itself", nil},
 		{"version_failed", "", "unavailable", "version command failed", "did not identify itself", failed},
@@ -470,11 +471,26 @@ func TestDoctorCursorLoginVersionAndUnavailableCapabilities(t *testing.T) {
 			if login.Status != "unavailable" || !strings.Contains(login.Message, "was not queried") || !strings.Contains(login.Message, tc.loginText) {
 				t.Fatalf("login %+v", login)
 			}
-			if strings.Contains(raw, "0123456789ab") || strings.Contains(raw, "example-agent build") {
+			if strings.Contains(raw, "[stable]") || strings.Contains(raw, "example-agent build") {
 				t.Fatal("report contains raw version output")
 			}
 		})
 	}
+
+	t.Run("listed_grok_build_may_start_again", func(t *testing.T) {
+		f := cursorDoctorFixture(t, map[string]any{"fresh_start_versions": []string{"grok 1.2.3 (0123456789ab)"}})
+		code, r, _ := f.run(t, func(_ context.Context, _ string, args []string, _ map[string]string, _ string) ([]byte, error) {
+			if reflect.DeepEqual(args, []string{"--version"}) {
+				return []byte("grok 1.2.3 (0123456789ab) [stable]\n"), nil
+			}
+			t.Fatalf("doctor ran %v", args)
+			return nil, nil
+		})
+		version := doctorCheckByID(t, r, "agent.primary.version")
+		if code != 0 || version.Status != "warning" || !strings.Contains(version.Message, "grok 1.2.3 (0123456789ab). A turn this build fails before startup (exit 1, no output) may be followed") {
+			t.Fatalf("%d %+v", code, version)
+		}
+	})
 
 	t.Run("offline_queries_nothing", func(t *testing.T) {
 		f := cursorDoctorFixture(t, map[string]any{})

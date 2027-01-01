@@ -22,12 +22,14 @@ func NewGenericACP(cfg AntigravityConfig, dir string) *Antigravity {
 }
 
 type genericACPFacts struct {
-	turn            string
-	refused         bool
-	authRequired    bool
-	sessionNotFound bool
-	quotaExceeded   bool
-	quotaResetsAt   time.Time
+	turn                       string
+	refused                    bool
+	authRequired               bool
+	sessionNotFound            bool
+	quotaExceeded              bool
+	quotaResetsAt              time.Time
+	noSessionCapability        bool
+	unsupportedProtocolVersion bool
 }
 
 func (d Dir) saveGenericACPFacts(f genericACPFacts) error {
@@ -36,14 +38,16 @@ func (d Dir) saveGenericACPFacts(f genericACPFacts) error {
 		resets = f.quotaResetsAt.UnixMilli()
 	}
 	b, err := json.Marshal(struct {
-		Version         int    `json:"version"`
-		Turn            string `json:"turn"`
-		Refused         bool   `json:"refused"`
-		AuthRequired    bool   `json:"authRequired"`
-		SessionNotFound bool   `json:"sessionNotFound"`
-		QuotaExceeded   bool   `json:"quotaExceeded"`
-		ResetsAtMs      int64  `json:"resetsAtMs"`
-	}{1, f.turn, f.refused, f.authRequired, f.sessionNotFound, f.quotaExceeded, resets})
+		Version                    int    `json:"version"`
+		Turn                       string `json:"turn"`
+		Refused                    bool   `json:"refused"`
+		AuthRequired               bool   `json:"authRequired"`
+		SessionNotFound            bool   `json:"sessionNotFound"`
+		QuotaExceeded              bool   `json:"quotaExceeded"`
+		ResetsAtMs                 int64  `json:"resetsAtMs"`
+		NoSessionCapability        bool   `json:"noSessionCapability"`
+		UnsupportedProtocolVersion bool   `json:"unsupportedProtocolVersion"`
+	}{1, f.turn, f.refused, f.authRequired, f.sessionNotFound, f.quotaExceeded, resets, f.noSessionCapability, f.unsupportedProtocolVersion})
 	if err != nil {
 		return err
 	}
@@ -52,12 +56,19 @@ func (d Dir) saveGenericACPFacts(f genericACPFacts) error {
 }
 
 func (d Dir) genericACPFacts(turn string) (genericACPFacts, bool) {
-	fields, err := d.readAntigravityObject(genericACPFactsName, 7)
+	fields, err := d.readAntigravityObject(genericACPFactsName, 9)
+	handshake := err == nil
+	if err != nil {
+		fields, err = d.readAntigravityObject(genericACPFactsName, 7)
+	}
 	if err != nil || fields == nil {
 		return genericACPFacts{}, false
 	}
 	var f genericACPFacts
 	var resets int64
+	if handshake && (!acpFlag(fields, "noSessionCapability", &f.noSessionCapability) || !acpFlag(fields, "unsupportedProtocolVersion", &f.unsupportedProtocolVersion)) {
+		return genericACPFacts{}, false
+	}
 	if !acpString(fields, "turn", &f.turn) || f.turn != turn ||
 		!acpFlag(fields, "refused", &f.refused) ||
 		!acpFlag(fields, "authRequired", &f.authRequired) ||
@@ -99,6 +110,10 @@ func (a *Antigravity) classifyGenericACP(v antigravityView, failed decide.Observ
 			failed.ResetUnknown = true
 		}
 		failed.Evidence = evidence.Clean(evidence.Detail{Source: "acp", Code: "quota_exceeded", ExitCode: exit})
+	case facts.noSessionCapability:
+		failed.Evidence = evidence.Clean(evidence.Detail{Source: "acp", Code: "no_session_capability", ExitCode: exit})
+	case facts.unsupportedProtocolVersion:
+		failed.Evidence = evidence.Clean(evidence.Detail{Source: "acp", Code: "unsupported_protocol_version", ExitCode: exit})
 	}
 	return failed
 }

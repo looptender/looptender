@@ -103,7 +103,7 @@ func RemoveFile(path string, rec Record, originalMode os.FileMode) error {
 	if !exists {
 		return nil
 	}
-	restored := digest(b) == rec.Written
+	restored := rec.untouched(b)
 	out, absent, err := Remove(b, rec)
 	if err != nil {
 		return err

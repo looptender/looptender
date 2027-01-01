@@ -45,7 +45,7 @@ func alreadyDirect(current []byte, rec Record) (Record, bool) {
 		rec.Written = digest(codexProfile(CodexProviderURL, Unpointed))
 		return rec, digest(current) == rec.Written
 	}
-	rec.Written = ""
+	rec.Written, rec.Pointed, rec.OriginalDigest, rec.Inserted = "", "", "", nil
 	is, err := ours(current, rec)
 	return rec, err == nil && is
 }

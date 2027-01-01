@@ -17,7 +17,7 @@ func TestFallbacksAddBBNewThread(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Thread:", "none yet: a new thread, created at handoff",
-		`creates a BB thread titled "keepgoing: `, "(bb thread spawn) with the handoff message as its first prompt",
+		"creates a BB thread (bb thread spawn) titled with this loop's name,", `" · continued" with a short token,`, "with the handoff message as its first prompt",
 		"Nothing is created now.",
 		"A handoff to this fallback makes keepgoing create a BB", "At most 3 such threads per loop (loop.limits.max_new_threads), and at most one an hour",
 		"Permissions:", "accept-edits (set on the new thread; never a project default)",

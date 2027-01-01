@@ -155,6 +155,8 @@ func (a Agent) Effort() string {
 		return a.Custom.Values["effort"]
 	case a.Antigravity != nil:
 		return a.Antigravity.Effort
+	case a.ACP != nil:
+		return a.ACP.Effort
 	}
 	return ""
 }

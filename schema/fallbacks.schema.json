@@ -226,10 +226,10 @@
         "fresh_start_versions": {
           "type": "array",
           "maxItems": 16,
-          "description": "further Cursor CLI versions confirmed to write their first stream records before submitting a prompt",
+          "description": "further Cursor CLI versions (2030.01.02-abcdef0) or Grok binary versions with their build (grok 1.2.3 (0123456789ab)) confirmed to write their first stream records before submitting a prompt",
           "items": {
             "type": "string",
-            "pattern": "^[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}-[0-9a-f]{7,40}$"
+            "pattern": "^(?:[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}-[0-9a-f]{7,40}|grok [0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6} \\([0-9a-f]{7,40}\\))$"
           }
         },
         "transport": {
@@ -318,6 +318,20 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^\\S+$",
+          "description": "optional; a value the agent offers for its model session option (ACP category model, else id model). Set after every session open; the turn fails before the prompt when the agent does not offer it"
+        },
+        "effort": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^\\S+$",
+          "description": "optional; a value the agent offers for its thought level session option (ACP category thought_level, else id thought_level). Set after every session open; the turn fails before the prompt when the agent does not offer it"
         }
       }
     },
@@ -360,6 +374,11 @@
           "enum": ["stay", "same"],
           "default": "stay",
           "description": "with switch_in_place: what direct lanes do when they stop at a usage limit on a model above this step: stay (the default) or same, which moves such a lane to this model in its own conversation and tells it to continue. same needs model. Opt-in; same provider and login only."
+        },
+        "lanes_return": {
+          "enum": ["back", "stay"],
+          "default": "back",
+          "description": "with lanes: same: whether a lane moved to this step goes back to the model and effort it had once the limit that moved it has passed: back (the default) or stay, which leaves it on this model."
         },
         "new_thread": {
           "type": "boolean",

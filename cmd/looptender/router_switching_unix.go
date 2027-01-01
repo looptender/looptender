@@ -35,7 +35,7 @@ func routerSwitchingInputs(routerDir, accountsDir string) (string, routerOnInput
 	st, _ := readRouterState(dir)
 	ps, _ := readPointerState(dir)
 	userHome, _ := os.UserHomeDir()
-	return dir, routerOnInputs{Record: rec, Recorded: recorded, Catalog: cat, Set: st.Accounts, UserHome: userHome}, st, ps, defAcc
+	return dir, routerOnInputs{Record: rec, Recorded: recorded, Catalog: cat, Set: st.Accounts, UserHome: userHome, Managed: routerManagedRefusal()}, st, ps, defAcc
 }
 
 func routerSwitchingService(ctx context.Context, dir, defAcc string, in *routerOnInputs, probe bool) (routerServiceFix, bool) {
@@ -119,7 +119,14 @@ func routerSwitchingSummary(ctx context.Context, routerDir, accountsDir string) 
 		if refusal == "" {
 			out.Text += " Order: " + strings.Join(plan.Order, ", ") + "."
 		}
-		for _, f := range observeRouterPointers(ctx, dir).Foreign {
+		if in.Managed != "" {
+			out.Problems = append(out.Problems, "Account router: "+in.Managed+".")
+		}
+		found := observeRouterPointers(ctx, dir)
+		for _, p := range found.Problems {
+			out.Problems = append(out.Problems, "Account router: "+p+".")
+		}
+		for _, f := range found.Foreign {
 			out.Problems = append(out.Problems, f.text()+".")
 		}
 		if status := readRouterStatus(dir); status.Answering {
@@ -206,22 +213,23 @@ func routerSwitchingPrepare(ctx context.Context, routerDir, accountsDir string, 
 	}
 	lines := []string{}
 	host := routerSwitchingHost()
-	switch fix.need {
-	case routerFixInstall:
-		lines = append(lines, "First installs the router service: two "+host.managerWords()+" that run "+fix.record.Executable+", start at login and keep running when BB or Studio quits. The front listens on "+plan.FrontURL+" only and forwards to the provider's own address.")
-	case routerFixRepair:
-		lines = append(lines, "First repairs the router service: registers its two "+host.managerWords()+" again to run "+fix.record.Executable+". The front listens on "+plan.FrontURL+" only and forwards to the provider's own address.")
+	if fix.need != "" {
+		lines = append(lines, host.reviewWords(fix.need, fix.record.Executable, plan.FrontURL))
 	}
 	if managed && in.Record.AccountsDir != "" {
 		lines = append(lines, "Subscriptions come from the accounts catalog in "+in.Record.AccountsDir+".")
 	}
 	lines = append(lines,
 		"Points "+plan.Settings+" at the local router, so Claude Code sessions that use "+plan.ClaudeDir+" continue on the next subscription with room when theirs is at a limit. BB's Claude threads are among them when BB's CLAUDE_CONFIG_DIR is unset or is that folder.",
+		"The same settings name the front's certificate, so those sessions refuse any other program on its port. It covers 127.0.0.1 and localhost only.",
 		"Order: "+strings.Join(plan.Order, ", ")+". New sessions are covered; sessions already running are covered after they restart.",
 		routerSpreadLine,
 		"A refusal, a policy block or an account restriction never moves a session.",
 		routerPlanTermsLine,
 	)
+	if note := routerTrustReplaced("where Studio runs", plan.Settings); note != "" {
+		lines = append(lines, note)
+	}
 	return lines, "", "", routerPlanKey(plan) + "\x00" + fix.key()
 }
 
