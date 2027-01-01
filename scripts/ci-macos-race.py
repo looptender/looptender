@@ -261,6 +261,11 @@ COMMAND_PACKAGE = 'github.com/looptender/looptender/cmd/looptender'
 COMMAND_SHARES = 3
 COMMAND_SHARE_LIMIT = 480
 SLOWEST_SHOWN = 5
+SLOW_COMMAND_TESTS = (
+    'TestPanelSuspendedServerIsRunningButNotAnswering',
+    'TestBuildSecuritySwapsAndRunsRealBinary',
+    'TestDemoRunPlaysLimitWaitWakeAndRecovery',
+)
 
 
 def _eval_build_expr(expr, goos, *, cgo=True):
@@ -428,9 +433,26 @@ def verify_test2json_execution(log_path, expected_names):
         raise ValueError(f'{log_path}: executed tests differ from expected macOS test inventory')
 
 
-def split_command_tests(names, shares=COMMAND_SHARES):
-    ordered = sorted(set(names))
+def split_command_tests(names, shares=COMMAND_SHARES, slow=SLOW_COMMAND_TESTS):
+    known = set(names)
+    first = [name for name in slow if name in known]
+    ordered = first + sorted(known - set(first))
     return [ordered[i::shares] for i in range(shares)]
+
+
+def verify_command_shares(names, shares):
+    dealt = collections.Counter(name for share in shares for name in share)
+    wrong = sorted(name for name in dealt.keys() | set(names) if dealt[name] != 1 or name not in names)
+    if wrong:
+        raise ValueError(f'not in exactly one cmd/looptender share: {", ".join(wrong)}')
+
+
+def verify_slow_command_tests(names, shares, slow=SLOW_COMMAND_TESTS):
+    missing = [name for name in slow if name not in names]
+    if missing:
+        raise ValueError(f'no selected cmd/looptender test is named {", ".join(missing)}: remove it from SLOW_COMMAND_TESTS')
+    if any(sum(name in share for name in slow) > 1 for share in shares):
+        raise ValueError('two tests of SLOW_COMMAND_TESTS are in one share: list at most one for each share')
 
 
 def slowest_tests(log_path, count=SLOWEST_SHOWN):
@@ -454,6 +476,7 @@ def describe_share(index, shares, tests, seconds, slowest, limit=COMMAND_SHARE_L
 
 def run_command_shares(root, binary, build, names, run=subprocess.run):
     shares = split_command_tests(names)
+    verify_command_shares(names, shares)
     for index, share in enumerate(shares):
         if not share:
             raise ValueError(f'cmd/looptender share {index + 1} of {len(shares)} has no tests')
@@ -521,7 +544,11 @@ def main(argv):
     if argv == ['--check']:
         verify_coverage(ROOT)
         verify_linux_race_only(ROOT)
-        print(f'ci-macos-race: all darwin files covered ({len(command_tests(ROOT))} cmd/looptender OS/service tests selected, '
+        names = command_tests(ROOT)
+        shares = split_command_tests(names)
+        verify_command_shares(names, shares)
+        verify_slow_command_tests(names, shares)
+        print(f'ci-macos-race: all darwin files covered ({len(names)} cmd/looptender OS/service tests selected, '
               f'{sum(map(len, LINUX_RACE_ONLY.values()))} more run under the race detector on Linux only).')
         return 0
     if not argv:

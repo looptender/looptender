@@ -452,6 +452,37 @@ class MacOSRaceTests(unittest.TestCase):
         self.assertEqual(shares, macos_race.split_command_tests(list(reversed(names))))
         self.assertEqual(macos_race.split_command_tests(['TestB', 'TestD', 'TestA', 'TestC']), [['TestA', 'TestD'], ['TestB'], ['TestC']])
 
+    def test_the_known_slow_tests_exist_and_run_in_different_shares(self):
+        names = macos_race.command_tests()
+        shares = macos_race.split_command_tests(names)
+        macos_race.verify_command_shares(names, shares)
+        macos_race.verify_slow_command_tests(names, shares)
+        slow = macos_race.SLOW_COMMAND_TESTS
+        self.assertEqual(len(set(slow)), len(slow))
+        self.assertLessEqual(set(slow), set(names))
+        where = [index for name in slow for index, share in enumerate(shares) if name in share]
+        self.assertEqual(len(where), len(slow))
+        self.assertEqual(len(set(where)), len(slow))
+        self.assertLessEqual(max(map(len, shares)) - min(map(len, shares)), 1)
+
+    def test_slow_tests_are_dealt_out_first_and_the_rest_by_name(self):
+        names = ['TestE', 'TestA', 'TestB', 'TestC', 'TestD', 'TestF']
+        shares = macos_race.split_command_tests(names, slow=('TestA', 'TestD', 'TestGone'))
+        self.assertEqual(shares, [['TestA', 'TestC'], ['TestD', 'TestE'], ['TestB', 'TestF']])
+
+    def test_shares_that_do_not_hold_each_test_once_are_refused(self):
+        names = ['TestA', 'TestB']
+        macos_race.verify_command_shares(names, [['TestA'], ['TestB']])
+        for shares, wrong in (([['TestA'], []], 'TestB'), ([['TestA', 'TestB'], ['TestA']], 'TestA'), ([['TestA', 'TestB'], ['TestC']], 'TestC')):
+            with self.subTest(shares=shares), self.assertRaisesRegex(ValueError, 'exactly one.*' + wrong):
+                macos_race.verify_command_shares(names, shares)
+
+    def test_slow_tests_that_are_gone_or_share_a_share_are_refused(self):
+        with self.assertRaisesRegex(ValueError, 'named TestGone'):
+            macos_race.verify_slow_command_tests(['TestA'], [['TestA']], slow=('TestA', 'TestGone'))
+        with self.assertRaisesRegex(ValueError, 'in one share'):
+            macos_race.verify_slow_command_tests(['TestA', 'TestB'], [['TestA', 'TestB'], []], slow=('TestA', 'TestB'))
+
     def run_shares(self, names, behave):
         calls = []
 
