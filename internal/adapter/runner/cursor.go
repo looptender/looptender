@@ -374,6 +374,7 @@ func (c *Cursor) sendOwned(ctx context.Context, prompt string, mode adapter.Mode
 	if err := removeCursorVersion(c.dir.path(cursorTurnVersionName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return adapter.ErrNotStarted{Reason: "cursor: previous launch version could not be cleared"}
 	}
+	c.dir.recordSessionHome("GROK_HOME", c.cfg.Env)
 	if err := start(c.args(session), c.cfg.Workdir, prompt, envList(c.cfg.Env)); err != nil {
 		var absent notSpawned
 		var none adapter.ErrNotStarted

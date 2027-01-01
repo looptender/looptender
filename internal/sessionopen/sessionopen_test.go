@@ -86,7 +86,7 @@ func TestWaysPerProvider(t *testing.T) {
 func TestOnlyPersonTestedWaysAreMarkedTried(t *testing.T) {
 	tried := map[string]bool{}
 	for _, in := range []Input{
-		{Adapter: "claude"}, {Adapter: "codex"}, {Adapter: "antigravity"}, {Adapter: "cursor", ACP: true},
+		{Adapter: "claude"}, {Adapter: "codex"}, {Adapter: "antigravity"}, {Adapter: "cursor", ACP: true}, {Adapter: "cursor"},
 	} {
 		in.Session, in.Home = fictionalSession, Home{Recorded: true}
 		for _, w := range Ways(in).Ways {
@@ -153,7 +153,7 @@ func TestClaudeSetupNoteOnlyForAnAccountFolder(t *testing.T) {
 }
 
 func TestUnsupportedSaysSoPlainly(t *testing.T) {
-	for _, adapter := range []string{"bb", "process", "sessionpipe", "custom", "cursor", "fictional-agent"} {
+	for _, adapter := range []string{"bb", "process", "sessionpipe", "custom", "fictional-agent"} {
 		r := Ways(Input{Adapter: adapter, Session: fictionalSession})
 		if r.Unsupported == "" || len(r.Ways) != 0 {
 			t.Errorf("%s: %+v", adapter, r)
