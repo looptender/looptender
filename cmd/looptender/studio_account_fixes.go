@@ -20,10 +20,11 @@ const (
 )
 
 type dockLauncher struct {
-	version   string
-	supported bool
-	unsigned  bool
-	unchecked bool
+	version     string
+	supported   bool
+	unsigned    bool
+	unchecked   bool
+	unversioned bool
 }
 
 func studioLauncherName(provider string) (product, command string) {
@@ -40,7 +41,7 @@ func studioLauncherVersion(provider, target string) string {
 	if provider == "codex" {
 		return accounts.CodexReleaseVersion(target)
 	}
-	return filepath.Base(target)
+	return accounts.ClaudeProgramVersion(target)
 }
 
 type studioProgramKey struct {
@@ -192,7 +193,11 @@ func studioClaudeLauncherOffer(ctx context.Context, env []string) dockLauncher {
 	if !ok {
 		return dockLauncher{}
 	}
-	l := dockLauncher{version: filepath.Base(target)}
+	l := dockLauncher{version: studioLauncherVersion("claude-code", target)}
+	if l.version == "" {
+		l.unversioned = true
+		return l
+	}
 	if !accountClaudeVersionSupported(l.version) {
 		return l
 	}
@@ -204,25 +209,33 @@ func studioClaudeLauncherOffer(ctx context.Context, env []string) dockLauncher {
 }
 
 func studioProgramName(e accounts.Entry) string {
-	name := filepath.Base(e.CLI)
-	if e.Provider == "claude-code" && accountClaudeVersionPattern.MatchString(name) {
-		return "Claude Code " + name
+	if version := accounts.ClaudeProgramVersion(e.CLI); e.Provider == "claude-code" && version != "" {
+		return "Claude Code " + version
 	}
 	if version := accounts.CodexReleaseVersion(e.CLI); e.Provider == "codex" && version != "" {
 		return "Codex " + version
 	}
 	if target, ok := accounts.LauncherTarget(e.Provider, e.CLI); ok {
 		product, _ := studioLauncherName(e.Provider)
-		return "the " + product + " launcher (now " + studioLauncherVersion(e.Provider, target) + ")"
+		version := studioLauncherVersion(e.Provider, target)
+		if version == "" {
+			version = "a version that could not be read"
+		}
+		return "the " + product + " launcher (now " + version + ")"
 	}
-	return name
+	return filepath.Base(e.CLI)
 }
+
+const studioClaudeUnversioned = "Looptender could not read which version of Claude Code is installed, so it cannot tell whether the usage reader supports it. Select the program with looptender accounts update --cli."
 
 func studioLauncherRefusal(ctx context.Context, provider, target string) string {
 	if provider != "claude-code" {
 		return ""
 	}
-	version := filepath.Base(target)
+	version := studioLauncherVersion(provider, target)
+	if version == "" {
+		return studioClaudeUnversioned + " Nothing was changed."
+	}
 	if !accountClaudeVersionSupported(version) {
 		return "The installed Claude Code (" + version + ") is older than the usage reader supports (" + accountClaudeQuotaMinimumVersion + " or later), so it is not offered. Update Claude Code, then try again. Nothing was changed."
 	}

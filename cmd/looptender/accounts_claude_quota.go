@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -25,8 +24,6 @@ import (
 const accountClaudeQuotaMinimumVersion = "2.1.326"
 
 const accountClaudeSignatureRequirement = `anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "Q6L2SF6YDW" and identifier "com.anthropic.claude-code"`
-
-var accountClaudeVersionPattern = regexp.MustCompile(`^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,6}$`)
 
 var accountClaudeSignature = accountClaudeCodesign
 
@@ -152,7 +149,7 @@ func accountClaudeSignatureDetails(text string) bool {
 }
 
 func accountClaudeVersionSupported(version string) bool {
-	if !accountClaudeVersionPattern.MatchString(version) {
+	if !accounts.ClaudeVersion.MatchString(version) {
 		return false
 	}
 	have, least := strings.Split(version, "."), strings.Split(accountClaudeQuotaMinimumVersion, ".")

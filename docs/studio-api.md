@@ -304,7 +304,7 @@ Rules:
   `confirm`. Reasons with only a `fix`: a lapsed login the CLI reports no
   quota for, not signed in without isolated sign-in, the menu and panel
   closed, unreadable settings, an installed Claude Code older than the
-  usage reader supports, and a stop that turning updates on again cannot heal
+  usage reader supports or whose version could not be read, and a stop that turning updates on again cannot heal
   (a program the reader does not run, Claude Code refusing an isolated read
   because of a managed hook policy, the environment the menu or panel runs
   in, or a session it did not confirm as isolated, a login that is not a subscription, or an answer this looptender cannot
@@ -1017,7 +1017,8 @@ controls through the same two-step `prepare` / `confirm` flow and single-use
     launcher (a `claude` link on this Studio's `PATH`, or
     `~/.local/bin/claude`) and offers it only when the build it names is one
     the usage reader would run: a supported version carrying Anthropic's code
-    signature. Otherwise it is refused and names the build. A selection that
+    signature. Otherwise it is refused and names the build, or says that the
+    version could not be read. A selection that
     names a versioned file in the standard layout follows the launcher on its
     own and is not `program_missing`, so this is for a program outside that
     layout.
