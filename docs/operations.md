@@ -1395,13 +1395,22 @@ systemctl --user daemon-reload
 
 The configuration (`keepgoing.yaml`, `fallbacks.yaml`, the prompt file) lives outside the state directory; keep a copy of those too if the upgrade changes them. Copy the per-user `accounts` directory as well: `~/Library/Application Support/looptender/accounts` on macOS, `$XDG_CONFIG_HOME/looptender/accounts` (or `~/.config/looptender/accounts`) on Linux. A newer build can raise the accounts catalog's schema. From v0.5.0 on, adding a Grok Build account with its own login folder raises it to 3, and it stays at 3 after that account is removed. v0.4.0 refuses that catalog: its `accounts` commands exit 1 with `catalog unavailable`, and, from its code, its panel shows no accounts and `router run` exits 1. Loops that name an account are still supervised.
 
-**Upgrading keeps the loop where it was.** Upgrade fixtures cover state directories from v0.1.0 through v0.1.5, v0.4.0 (state format 8) and v0.5.0 (state format 11). This build declares state format 13 (incident journal schema 15). A loop held for a person stays held with its note, the first check sends nothing and runs no agent command, the saved re-prompt count and last send time are kept, and after `resume` the loop carries on from the saved session without repeating a send. Records are upgraded in place the first time the new build writes them: an incident journal from v0.1.3 to v0.1.5 keeps its earlier records, and a state directory from before the journal or the run graph gets them from the first check and control command on. This is fixture evidence, from each release's own binary and the scenario suite (see [testing](testing.md#scenario-suite-t2)); no live loop was upgraded for it.
+**Upgrading keeps the loop where it was.** Upgrade fixtures cover state directories from v0.1.0 through v0.1.5, v0.4.0 (state format 8) and v0.5.0 (state format 11). This build declares state format 14 (incident journal schema 15). A loop held for a person stays held with its note, the first check sends nothing and runs no agent command, the saved re-prompt count and last send time are kept, and after `resume` the loop carries on from the saved session without repeating a send. Records are upgraded in place the first time the new build writes them: an incident journal from v0.1.3 to v0.1.5 keeps its earlier records, and a state directory from before the journal or the run graph gets them from the first check and control command on. This is fixture evidence, from each release's own binary and the scenario suite (see [testing](testing.md#scenario-suite-t2)); no live loop was upgraded for it.
 
 From v0.4.0, a daemon started from an install's `current` link moves to the new build after its next check, as the same process, and refuses to move back to v0.4.0 (`the installed build is older than this loop's state format`). Holds with their notes, goal revisions, completion records and send counts are kept, and nothing is sent because of the upgrade. That was run once on macOS arm64 with the published v0.4.0 archive and stand-in agents; see [release verification](release-verification.md#v050-candidate-upgrade-from-v040-and-rollback).
 
 The same holds from v0.5.0, which refuses nothing at the upgrade: its lanes record stays at version 1 and its accounts catalog keeps its schema until something new is written to them. That was run with the published v0.5.0 archives and stand-in agents on macOS arm64 and Linux amd64; see [release verification](release-verification.md#v050-to-main-upgrade-and-rollback). Stop v0.5.0 with its own `daemon-shutdown` and take the copy before you install: v0.5.0 and a newer build refuse each other's `daemon-shutdown`, and once a running daemon has moved to the new build, a new copy is no longer a way back.
 
-v0.6.0 declares state format 12 and writes the same incident journal schema (15) as this build. Format 13 changes no file: it marks that v0.6.0 ignores [account holds](#a-plan-or-billing-refusal-holds-one-account). A daemon on this build therefore refuses to move back to v0.6.0 by itself, and a v0.6.0 daemon moves to this build with its holds kept. v0.6.0 started by hand, by a service or by a scheduler still ignores account holds, and a loop resumed there can send on a held account.
+v0.6.0 declares state format 12 and writes the same incident journal schema (15) as this build. The formats after v0.6.0, all unreleased, and why a build with a lower number would lose something:
+
+| State format | What it protects |
+|---|---|
+| 13 | `account-holds.json`, which v0.6.0 ignores |
+| 14 | the `laneStop` counts of [messages kept in a lane](#a-message-that-was-never-delivered) in `state.json` |
+
+Going back to v0.6.0 once a build with one of these formats has run needs the stop, restore and start described above.
+
+Format 13 changes no file: it marks that v0.6.0 ignores [account holds](#a-plan-or-billing-refusal-holds-one-account). A daemon on this build therefore refuses to move back to v0.6.0 by itself, and a v0.6.0 daemon moves to this build with its holds kept. v0.6.0 started by hand, by a service or by a scheduler still ignores account holds, and a loop resumed there can send on a held account.
 
 **Claude usage after going back to v0.6.0.** If a saved reading includes a model week
 that v0.6.0 does not recognize, it shows no readings for any Claude account and
@@ -2598,7 +2607,7 @@ keepgoing stop --lanes --drop-queued --immediately -c /private/example-loop/keep
 | A verified thread that is | What the stop does |
 | --- | --- |
 | active or starting | stops it with `bb thread stop`, the command the supervised thread's own stop uses |
-| in error with a message queued (a retry waiting its turn) | cancels a waiting provider retry with `bb provider-retry cancel <thread> --json`, then stops it. A queued row that is not a provider retry (a retry asked for by looptender or a person) is not cancelled, and the report counts it |
+| in error with a message queued (a retry waiting its turn) | cancels BB's own waiting retry, by its row ID with `bb thread queue delete`, then stops it. Anything else queued is kept: see [a message that was never delivered](#a-message-that-was-never-delivered) |
 | pending, or idle with messages queued | nothing by default: it is counted as not started, with its queued messages kept, and BB may run them. A pending lane has no session yet: no message has cleared dispatch, and `bb thread stop` has no transition from pending. With `--drop-queued` (only with `--lanes`), its queued messages are deleted with `bb thread queue delete`, each lane recorded first, reading only each queued row's ID and thread. Their text is not kept anywhere, which is why this needs its own consent. The supervised thread's own queue is never touched |
 | idle with nothing queued, stopping, or in error with nothing queued | nothing: a lane that is not working and has nothing waiting to run needs no stop. Its lanes are still looked at |
 | supervised by another looptender loop | nothing, and nothing below it is looked at: that loop's own stop is the way to stop it. "Another loop's" means another loop's session record names it, or another loop's check holds its session claim now ([one loop per session](#one-loop-per-session)) |
@@ -2608,7 +2617,25 @@ keepgoing stop --lanes --drop-queued --immediately -c /private/example-loop/keep
 
 Another loop's BB fallback thread is in no session record until that loop has been on it, so a lane that is such a fallback, and has never been active as one, is not recognised as another loop's.
 
-A lane is sent nothing but these: a stop, a `bb provider-retry cancel` when a provider retry waits in it, and, only with `--drop-queued`, `bb thread queue delete` for each message queued in a lane that has not started or is idle. No message, no retry. `starting` and `pending` have the meanings BB gives them, which differ from lane discovery's: discovery counts neither as active work, while a stop stops a starting lane (its session is starting) and leaves a pending one alone unless `--drop-queued` asks for its queue to be deleted; the supervised thread's own stop stops it when it is pending. Stop wins: lanes are stopped whether the loop is paused, held, completed or disabled, and whether or not the supervised thread itself was running. A dry run looks at nothing and says so.
+<a id="a-message-that-was-never-delivered"></a>
+**`stop --lanes` keeps a message that was never delivered.** Unreleased; offline fixtures and a stand-in `bb` only. When a turn fails before the provider accepted its input, BB's queued retry holds the only copy of that message. v0.2.0 to v0.6.0 cancelled it with `bb provider-retry cancel`, which deletes any queued retry without looking at which one it is. Now a retry is cancelled only when all of this can be read and agrees (`bb thread queue list`, `bb thread show`, `bb provider-retry explain`; checked against the source of BB 0.52.0):
+
+- it is the only queued retry on that thread, and is scheduled for a time. An ordinary message a person queued may stand beside it: the person asked the lane to stop, that message is kept, and only BB's own "Please continue." goes;
+- BB says the provider accepted the failed turn's input (`failedTurn.inputAccepted`);
+- its time and its reason are the ones BB's retry plugin recorded for that failed turn, so a person neither scheduled nor moved it.
+
+The queue is read once more right before the delete, and nothing is cancelled if that row changed or is gone. BB has no delete that depends on the row being unchanged, so a move in that last moment is not seen.
+
+Otherwise nothing is cancelled. The lane is still stopped now, but **BB may still send what stays queued at its time, which starts the lane again. Delete it in BB to prevent that.** From BB's source, a stop of a thread in error leaves its queue alone. The output and the `stop` report say which case it is (counts in `laneStop` in JSON):
+
+| What stays queued | Count | Does BB send it? |
+|---|---|---|
+| a message that was never delivered | `undeliveredKept` | at its time, which starts the lane again |
+| the same, overtaken by a newer turn (`superseded`) | `supersededKept` | never by itself; send or delete it in BB |
+| a retry that could not be told to be BB's own, or was not cancelled | `queuedNotCancelled` | at its time, which starts the lane again |
+| only messages that are not retries | `otherQueuedKept` | BB may run them |
+
+A lane is sent nothing but these: a stop, a `bb thread queue delete` for BB's own retry when one waits in it, and, only with `--drop-queued`, the same for each message queued in a lane that has not started or is idle. No message, no retry. `starting` and `pending` have the meanings BB gives them, which differ from lane discovery's: discovery counts neither as active work, while a stop stops a starting lane (its session is starting) and leaves a pending one alone unless `--drop-queued` asks for its queue to be deleted; the supervised thread's own stop stops it when it is pending. Stop wins: lanes are stopped whether the loop is paused, held, completed or disabled, and whether or not the supervised thread itself was running. A dry run looks at nothing and says so.
 
 **Past the bounds.** Nothing past three levels or fifty threads is stopped. The threads there are counted as not checked; the count says "at least" when some were never listed, which is so below anything past a bound. Running `stop --lanes` again after the first lanes are stopped reaches no further: the bounds are counted from the supervised thread each time.
 

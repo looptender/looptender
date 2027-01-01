@@ -814,6 +814,9 @@ type LaneStop struct {
 	NotCheckedAtLeast  bool              `json:"notCheckedAtLeast,omitempty"`
 	RetriesCancelled   int               `json:"retriesCancelled,omitempty"`
 	QueuedNotCancelled int               `json:"queuedNotCancelled,omitempty"`
+	UndeliveredKept    int               `json:"undeliveredKept,omitempty"`
+	SupersededKept     int               `json:"supersededKept,omitempty"`
+	OtherQueuedKept    int               `json:"otherQueuedKept,omitempty"`
 	ListingsUnread     int               `json:"listingsUnread,omitempty"`
 	NotStarted         int               `json:"notStarted,omitempty"`
 	QueuedKept         int               `json:"queuedKept,omitempty"`
