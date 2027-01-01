@@ -890,7 +890,8 @@ qualify. Effort can only stay the same or fall.
 The branch, worktree and unfinished changes stay in place. The old
 handoff, if any, stays in `out/handoff.before-move-N.json`. The fixed
 message asks the lane to check what is done, continue the task and
-write the handoff. The lane stays on the new step after reset.
+write the handoff. The lane finishes on the new step, even if the
+original limit resets while it works.
 Each move takes a running slot and one start in the last 24 hours.
 It leaves `max_sends` unchanged. At most five lanes move per check.
 Each step is tried once per lane. Looptender reads the loop's control
@@ -936,8 +937,12 @@ the lane holds. Looptender never turns updates on for a lane.
 
 The check uses Claude Code's model-free usage reader at most once per
 login, after the failure, with 15 seconds for the reading and time left
-to act. A dry run makes no reading. The reading must show room in the
-shared windows and an exhausted family covering the failed model.
+to act. A dry run makes no reading. The shared weekly window must
+show room. A missing five-hour window is fine. Any exhausted shared
+window, including the OAuth apps window, holds the login. The reading
+must show an exhausted model window whose name matches whole words in
+the failed model ID. A model window at zero with no reset is ignored.
+A used window without a reset leaves the reading unclear.
 No exhausted family can take the lane. A shared limit in the turn
 always wins. A reading never creates or clears a limit or changes how
 long the coordinator waits.

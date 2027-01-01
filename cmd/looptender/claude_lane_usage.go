@@ -116,11 +116,9 @@ func (r claudeLaneReader) ReadClaudeLaneUsage(ctx context.Context, a config.Agen
 	if ctx.Err() != nil || reason != "" || details == nil || details.Partial || !current(a) {
 		return supervise.ClaudeLaneUsage{}
 	}
-	u := supervise.ClaudeLaneUsage{Current: current}
-	for _, b := range details.Buckets {
-		for _, w := range b.Windows {
-			u.Windows = append(u.Windows, runner.UsageReading{Key: b.Key, Used: w.UsedPercent, ResetsAt: w.ResetsAt})
-		}
+	windows := accounts.ClaudeWindows(details)
+	if len(windows) != len(details.Buckets) {
+		return supervise.ClaudeLaneUsage{}
 	}
-	return u
+	return supervise.ClaudeLaneUsage{Current: current, Windows: windows}
 }

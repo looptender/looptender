@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/accounts"
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
@@ -53,7 +54,10 @@ func (l *Limit) block(key string) {
 
 func validFamilies(names []string, model string) bool {
 	for i, name := range names {
-		if familyOf(decide.LimitWindow{Key: "seven_day_" + name}, model) != name || name == "" || i > 0 && names[i-1] >= name {
+		if name == "" || i > 0 && names[i-1] >= name {
+			return false
+		}
+		if accounts.ClaudeWindowModel(name) == "" && familyOf(decide.LimitWindow{Key: "seven_day_" + name}, model) != name {
 			return false
 		}
 	}
@@ -72,8 +76,12 @@ func WindowLimit(w decide.LimitWindow, models ...string) Limit {
 }
 
 func (l Limit) Covers(model string) bool {
-	model = strings.ToLower(model)
-	return l.AllModels || slices.ContainsFunc(l.Families, func(name string) bool { return strings.Contains(model, name) })
+	return l.AllModels || slices.ContainsFunc(l.Families, func(name string) bool {
+		if family := accounts.ClaudeWindowModel(name); family != "" {
+			return accounts.ClaudeModelMatches(family, model)
+		}
+		return strings.Contains(strings.ToLower(model), name)
+	})
 }
 
 func (l Lane) freshTurn(at time.Time) bool {
