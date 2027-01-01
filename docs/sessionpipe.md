@@ -95,12 +95,13 @@ From v0.7.0 steps 1 and 2 are one command when it runs
    line above tier 0 or of another protocol, is not a regular file, or can be
    written by other users; a typed session is still accepted then, and
    `doctor` reports the file. Nothing is listed with `--non-interactive`, and
-   setup still runs no sessionpipe command.
-3. **Add the sink.** Run the `sessionpipe sink add file:… --tier 0 --name looptender`
-   line that init printed, exactly as printed, once, at the computer's own
-   terminal. looptender never runs it: it changes sessionpipe's configuration,
-   which is yours. sessionpipe may first write what its outbox already holds;
-   looptender reads a backlog over several checks.
+   listing runs no sessionpipe command.
+3. **Add the sink.** From v0.7.0, setup at a terminal shows the one
+   `sessionpipe sink add file:… --tier 0 --name looptender` command and
+   [runs it if you type `yes`](#letting-setup-add-the-sink). Otherwise run that
+   line yourself, exactly as printed, once, at the computer's own terminal.
+   sessionpipe may first write what its outbox already holds; looptender reads
+   a backlog over several checks.
 4. **Check it.** Run the `doctor -c …` command init printed. Its checks go in
    setup order (the sessionpipe command, its version, its hooks, the sink, the
    events file) and its last line, `next`, names the first step that needs
@@ -120,6 +121,44 @@ delete the setup directory.
 
 To also have Looptender wake the session when it is idle, set the loop up with
 [`--wake-when-idle`](#turning-wakes-on-at-setup) in step 2 instead.
+
+<a id="letting-setup-add-the-sink"></a>
+
+### Letting setup add the sink (from v0.7.0)
+
+`sessionpipe sink add` changes sessionpipe's configuration, which is yours.
+Setup runs it only after it has shown you the command and you have typed `yes`.
+
+- **What the file holds.** sessionpipe writes the activity of **every** agent
+  session on this computer to it, not only the one you chose: states and times,
+  and each session's title, folder, repository, branch, model, link and account
+  id, and this computer's name. It holds no conversation text, but a title can
+  be the start of a first prompt. Looptender keeps only the chosen session's
+  states and times ([what it reads](#what-it-reads)). sessionpipe 0.22.1 cannot
+  write less: a sink has no filter for one session or for fields. Do not add
+  `--pii` to this sink: it can blank part of a session's id, and the loop then
+  never finds its session.
+- **Who can read it.** The file stays on this computer. Setup offers to run the
+  command only where your account alone can read the file: the default place is
+  such a folder. On Windows it cannot tell, and says so.
+- **What it changes.** One entry named `looptender` in sessionpipe's
+  configuration. Setup turns on nothing else there: `sessionpipe ask on` and
+  `sessionpipe control folders add` stay yours to run.
+- **To undo it:** `sessionpipe sink remove looptender`, then delete the file.
+- **When setup does not offer it.** Without a terminal, with
+  `--non-interactive`, `--json` or `--dry-run`, in a BB thread or a supervised
+  session, and in the shell of a Claude Code or Codex chat. The command is then
+  printed for you (`--dry-run` prints none). These checks are cooperative, not
+  proof that a person is there.
+- **A sink that is already there.** sessionpipe replaces a sink of the same
+  name without asking, so setup first reads its list of sinks. If one named
+  `looptender` writes another file, setup changes nothing and says what to do:
+  that file can serve this loop too. If a sink already writes this loop's file
+  at tier 0, nothing needs adding.
+- **The result.** Setup runs the command once, with a time limit, no shell and
+  the same reduced environment as a [wake](#waking-an-observed-session-opt-in).
+  It then reads the list of sinks again and says whether the sink is there, was
+  not added, or that the outcome is unknown. It never tries again.
 
 <a id="setting-up-from-inside-the-chat"></a>
 

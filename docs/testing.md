@@ -2211,7 +2211,7 @@ Capability/documentation review covers README, configuration, adapter reference,
 
 ## Sessionpipe: the real program in a scratch home
 
-Fourteen tests run the observed path against a real sessionpipe program instead of
+Fifteen tests run the observed path against a real sessionpipe program instead of
 fixture files and a stand-in command. They are skipped unless
 `LOOPTENDER_SESSIONPIPE_PROGRAM` names a sessionpipe program:
 
@@ -2251,8 +2251,9 @@ never read or written. Node must be on `PATH`.
 | [`TestRealProgramTierOneFileGivesTheLimitAndNothingElse`](../internal/adapter/sessionpipe/real_program_test.go) | With a second sink at tier 1 on a file created private: writes both files for a turn with a tool call and a permission notification that ends well, a status-line usage reading with the five-hour window spent, a turn that fails with `rate_limit`, and a turn that fails with `server_error` | The reader reports idle, then an idle usage limit with the reading's reset time, then an errored turn of class rate_limit with that reset, then class unknown with no reset. The tier-1 file holds the tool name, the permission words and the folder; neither record keeps them, and the state folder holds only the two records |
 | [`TestDoctorReadsTheRealTierOneSink`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `status --json` with both sinks, then appends to the limits file | Doctor's sink step still reads the tier-0 sink, its limits sink step reads the tier-1 one, and off Windows the limits file is private before and after the program writes to it |
 | [`TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram`](../cmd/looptender/doctor_sessionpipe_program_test.go) | Prints `ask status` and `pool --json` in each state it can be put in without an account | Doctor's send and pool steps name each state ([table below](#doctor-against-each-state-the-real-program-can-be-put-in)) |
+| [`TestSetupAddsItsSinkToTheRealSessionpipeProgram`](../cmd/looptender/init_sessionpipe_sink_program_test.go) | Lists its sinks and adds one when setup runs its `sink add` command after a `yes` | With a sink of the same name for another file, setup runs nothing and sessionpipe's configuration is unchanged byte for byte. After `sink remove looptender`, setup adds it, and the session's next event is written to the new loop's events file |
 
-A fifteenth test needs no program:
+A sixteenth test needs no program:
 [`TestSessionpipeProgramPinIsTheNewestInspectedVersion`](../internal/adapter/capability/tested_versions_test.go)
 requires the [lockfile](../internal/testsessionpipe/program/package-lock.json)
 to pin exactly the newest inspected version on record, with an integrity hash
@@ -2260,10 +2261,10 @@ and no other package.
 
 The [Sessionpipe program workflow](../.github/workflows/sessionpipe-program.yml)
 installs that pinned version from the lockfile with `npm ci --ignore-scripts`
-and runs the fifteen tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
+and runs the sixteen tests on `ubuntu-24.04` and `windows-2022`. It runs on a pull
 request or a push to `main` that changes the adapter, doctor's Sessionpipe
 checks, the Sessionpipe setup, the tested-versions record, the helper or the workflow, and by hand. It
-is not a required check. A job fails unless all fifteen tests pass by name, so a
+is not a required check. A job fails unless all sixteen tests pass by name, so a
 skipped test cannot pass it. Each run also carries four controls that must fail:
 
 | Control | Why it must fail |

@@ -10,8 +10,6 @@ import (
 
 const codexRootSessionVar = "CODEX_SESSION_ID"
 
-const sinkHolds = "That file will hold the activity of every agent session on this computer, not only this one: states and times, and each session's title, folder, repository, branch, model, link and account id, and this computer's name. It holds no conversation text, but a title can be the start of a first prompt. looptender keeps only this session's states and times."
-
 type chatSession struct {
 	session, variable, program string
 }

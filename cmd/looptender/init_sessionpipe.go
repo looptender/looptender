@@ -331,18 +331,25 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		printChatShellSteps(e.stdout, sh, cfgPath, sink)
 		return exitOK
 	}
+	result := sinkLeftToPerson
+	if sinkOffered(o, asJSON, input) {
+		result = offerSink(e, r, lookPath, eventsFile, cfgPath)
+	}
 	type step struct {
 		text     string
 		commands []string
 	}
-	steps := []step{{"Once, at this computer's own terminal, tell sessionpipe to write the events file (looptender does not run this for you):", []string{sink}}}
+	var steps []step
+	if result != sinkInPlace {
+		steps = append(steps, step{sinkStep(result), []string{sink}})
+	}
 	start := "Start supervision (nothing is ever sent to the session):"
 	if o.wakeWhenIdle {
 		steps = append(steps, step{"Let sessionpipe deliver the wakes (looptender runs neither; until both are done every wake is refused):", []string{wakeAskOn, wakeAllowFolder}})
 		start = "Start supervision (from then on the session is sent a wake when it is idle):"
 	}
 	steps = append(steps, step{"Check the setup; each failed check says what to do next:", []string{sh.command(cfgPath, "doctor")}}, step{start, []string{sh.command(cfgPath, "start", "--foreground")}})
-	fmt.Fprintf(e.stdout, "Created private setup. %s steps to try it:\n", map[int]string{3: "Three", 4: "Four"}[len(steps)])
+	fmt.Fprintf(e.stdout, "Created private setup. %s steps to try it:\n", map[int]string{2: "Two", 3: "Three", 4: "Four"}[len(steps)])
 	for i, s := range steps {
 		printInitStep(e.stdout, strconv.Itoa(i+1)+". "+s.text, s.commands...)
 	}

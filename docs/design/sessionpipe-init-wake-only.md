@@ -166,7 +166,7 @@ nothing.
 - The reader, the tier-0 rule and what is kept.
 - The wake itself: `internal/adapter/sessionpipe/send.go` is not touched.
 - The decision engine. `wake_only` already runs the ordinary rules.
-- Setup runs no sessionpipe command.
+- Setup runs neither `sessionpipe ask on` nor `sessionpipe control folders add`.
 - Studio. A Studio form for this would be its own design, since a Studio
   session started from a BB thread must not be able to confirm it.
 
