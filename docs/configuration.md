@@ -344,7 +344,7 @@ loop:
 - A `config_option_update` during the turn that shows another model fails the turn.
 - Nothing else can be set. There is no key for an agent's `mode` or for any other option, and Looptender never sends `session/set_config_option` for one: a mode is often a permission setting, and that stays the person's own configuration of the agent.
 
-With neither key, Looptender reads no option and sends no `session/set_config_option`, as before. `init --agent acp` does not accept `--model` yet, and `model_policy` and `status` do not read these keys yet. Which categories and ids released ACP agents use for model and effort has not been checked against a real agent; the behaviour follows the ACP specification and is tested with stand-in agents only. The decision is recorded in the design note in [#1618](https://github.com/looptender/looptender/pull/1618).
+With neither key, Looptender reads no option and sends no `session/set_config_option`, as before. `init --agent acp --model <value>` writes `acp.model`; effort is set in the file. An ACP route that names them states its model and effort like any other route: `status` and `routes` show them, and [`model_policy`](#model_policy) and the owner's effort ceiling compare them. An ACP route with neither key is still reported as not compared. The shared route list (`routes add`) takes Claude Code and Codex routes only, so it has no ACP form. Which categories and ids released ACP agents use for model and effort has not been checked against a real agent; the behaviour follows the ACP specification and is tested with stand-in agents only. The decision is recorded in the design note in [#1618](https://github.com/looptender/looptender/pull/1618).
 
 Setup and diagnostics:
 
