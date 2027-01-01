@@ -1,0 +1,1 @@
+- A Grok Build loop on the ACP transport now waits for you when Grok Build asks a question or wants a plan approved. Before, such a turn counted as an unexplained failure and the loop asked the agent again until its re-prompts ran out. Seen with `grok` 1.0.116 offline with a stand-in model; not tried with a real login ([details](docs/cursor.md#grok-questions-1-0-116)).
