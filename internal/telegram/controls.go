@@ -551,7 +551,7 @@ func FormatHelpMessage(mode string) string {
 	return strings.Join([]string{
 		fmt.Sprintf("looptender commands (mode: %s)", m),
 		"/status: loops and their buttons",
-		"/afk: go away, extend, or /afk quiet",
+		"/afk: away 12h; /afk --24h, /afk quiet",
 		"/back: end away mode",
 		"/resume: how to resume a loop",
 		"/help: this list",

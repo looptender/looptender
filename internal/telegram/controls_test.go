@@ -302,6 +302,9 @@ func TestHelpIsOneShortLinePerCommand(t *testing.T) {
 		}
 		commands = append(commands, strings.SplitN(line, ":", 2)[0])
 	}
+	if !strings.Contains(FormatHelpMessage(""), "\n/afk: away 12h; /afk --24h, /afk quiet\n") {
+		t.Fatalf("help does not name the length = %q", lines)
+	}
 	if fmt.Sprint(commands) != "[/status /afk /back /resume /help]" {
 		t.Fatalf("help commands = %v", commands)
 	}
