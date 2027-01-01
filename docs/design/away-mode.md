@@ -1946,9 +1946,8 @@ extend at the device replaces `by`.
   - `/back` ends;
   - `/afk quiet` lowers.
 
-**Changed by the owner, 2027-01-01.** "we should add a flag to afk like /afk
---24h otherwise default to 12". A length the person types may be up to 24 hours;
-`/afk` alone keeps the 12 hours above. With a length, an absence started from
+**Changed by the owner, 2027-01-01.** A length the person types may be up to 24
+hours, as in `/afk --24h`; `/afk` alone keeps the 12 hours above. With a length, an absence started from
 Telegram ends at most 24 hours after its start, and an extend of one started at
 the device moves its end to at most 24 hours after the extend, within that
 absence's own ceiling. A length past the limit of the running absence is cut to
