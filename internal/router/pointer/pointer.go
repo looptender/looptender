@@ -39,22 +39,28 @@ type Pointer struct {
 }
 
 type Record struct {
-	Kind          string `json:"kind,omitempty"`
-	Original      []byte `json:"original"`
-	Absent        bool   `json:"absent,omitempty"`
-	Written       string `json:"written"`
-	BaseURL       string `json:"baseUrl"`
-	TrustFile     string `json:"trustFile,omitempty"`
-	SecretDigest  string `json:"secretDigest"`
-	HeadersBefore string `json:"headersBefore,omitempty"`
-	HadHeaders    bool   `json:"hadHeaders,omitempty"`
-	HadEnv        bool   `json:"hadEnv,omitempty"`
-	Unpointed     bool   `json:"unpointed,omitempty"`
+	Kind           string `json:"kind,omitempty"`
+	Original       []byte `json:"original,omitempty"`
+	OriginalDigest string `json:"originalDigest,omitempty"`
+	Inserted       []Cut  `json:"inserted,omitempty"`
+	Absent         bool   `json:"absent,omitempty"`
+	Written        string `json:"written"`
+	Pointed        string `json:"pointed,omitempty"`
+	BaseURL        string `json:"baseUrl"`
+	TrustFile      string `json:"trustFile,omitempty"`
+	SecretDigest   string `json:"secretDigest"`
+	HadEnv         bool   `json:"hadEnv,omitempty"`
+	Unpointed      bool   `json:"unpointed,omitempty"`
 }
 
 func digest(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
+}
+
+func (rec Record) untouched(settings []byte) bool {
+	d := digest(settings)
+	return d == rec.Written || d == rec.Pointed
 }
 
 func quoted(s string) []byte {
@@ -122,6 +128,65 @@ func withoutOurs(v string) []string {
 	return keep
 }
 
+func secretIn(headers string) string {
+	secret := ""
+	for _, line := range strings.Split(headers, "\n") {
+		if name, v, ok := strings.Cut(line, ":"); ok && strings.EqualFold(strings.TrimSpace(name), SecretHeader) {
+			secret = strings.TrimSpace(v)
+		}
+	}
+	return secret
+}
+
+func inString(s string) []byte {
+	q := quoted(s)
+	return q[1 : len(q)-1]
+}
+
+func addHeader(settings []byte, secret string) ([]byte, error) {
+	_, at, err := env(settings)
+	if err != nil {
+		return nil, err
+	}
+	headers, had, err := value(settings, at, KeyHeaders)
+	if err != nil {
+		return nil, err
+	}
+	if !had {
+		return setEnv(settings, KeyHeaders, headerLine(secret))
+	}
+	m, _, err := find(settings, at, KeyHeaders)
+	if err != nil {
+		return nil, err
+	}
+	line := headerLine(secret)
+	if headers != "" && !strings.HasSuffix(headers, "\n") {
+		line = "\n" + line
+	}
+	return splice(settings, m.valEnd-1, m.valEnd-1, inString(line)), nil
+}
+
+func replaceSecret(settings []byte, secret string) ([]byte, error) {
+	_, at, err := env(settings)
+	if err != nil {
+		return nil, err
+	}
+	headers, _, err := value(settings, at, KeyHeaders)
+	if err != nil {
+		return nil, err
+	}
+	m, _, err := find(settings, at, KeyHeaders)
+	if err != nil {
+		return nil, err
+	}
+	old, raw := inString(headerLine(secretIn(headers))), settings[m.valStart:m.valEnd]
+	if bytes.Count(raw, old) == 1 {
+		i := m.valStart + bytes.Index(raw, old)
+		return splice(settings, i, i+len(old), inString(headerLine(secret))), nil
+	}
+	return setEnv(settings, KeyHeaders, strings.Join(append(withoutOurs(headers), headerLine(secret)), "\n"))
+}
+
 func hasOurs(v string) bool {
 	for _, line := range strings.Split(v, "\n") {
 		if name, _, ok := strings.Cut(line, ":"); ok && strings.EqualFold(strings.TrimSpace(name), SecretHeader) {
@@ -138,7 +203,7 @@ func Point(settings []byte, p Pointer) ([]byte, Record, error) {
 	if p.BaseURL == "" || p.Secret == "" || strings.ContainsAny(p.Secret, "\r\n") {
 		return nil, Record{}, errors.New("a pointer needs an address and a secret")
 	}
-	rec := Record{Original: append([]byte(nil), settings...), Absent: len(bytes.TrimSpace(settings)) == 0, BaseURL: p.BaseURL, TrustFile: p.TrustFile, SecretDigest: digest([]byte(p.Secret))}
+	rec := Record{Absent: len(bytes.TrimSpace(settings)) == 0, BaseURL: p.BaseURL, TrustFile: p.TrustFile, SecretDigest: digest([]byte(p.Secret))}
 	out := settings
 	if rec.Absent {
 		out = []byte("{}\n")
@@ -164,22 +229,38 @@ func Point(settings []byte, p Pointer) ([]byte, Record, error) {
 	if had && hasOurs(headers) {
 		return nil, Record{}, fmt.Errorf("%w: %s already carries %s", ErrForeign, KeyHeaders, SecretHeader)
 	}
-	rec.HeadersBefore, rec.HadHeaders = headers, had
+	var cuts []Cut
+	step := func(next []byte, err error) error {
+		if err != nil {
+			return ErrSettings
+		}
+		out, cuts = next, track(cuts, out, next)
+		return nil
+	}
 	if at < 0 {
-		if out, err = set(out, top, "env", []byte("{}")); err != nil {
-			return nil, Record{}, ErrSettings
+		if err := step(set(out, top, "env", []byte("{}"))); err != nil {
+			return nil, Record{}, err
 		}
 	}
-	settingsOf := [][2]string{{KeyBaseURL, p.BaseURL}, {KeyHeaders, strings.Join(append(withoutOurs(headers), headerLine(p.Secret)), "\n")}, {KeyFirstParty, "1"}}
+	if err := step(setEnv(out, KeyBaseURL, p.BaseURL)); err != nil {
+		return nil, Record{}, err
+	}
+	if err := step(addHeader(out, p.Secret)); err != nil {
+		return nil, Record{}, err
+	}
+	settingsOf := [][2]string{{KeyFirstParty, "1"}}
 	if p.TrustFile != "" {
 		settingsOf = append(settingsOf, [2]string{KeyTrust, p.TrustFile})
 	}
 	for _, kv := range settingsOf {
-		if out, err = setEnv(out, kv[0], kv[1]); err != nil {
-			return nil, Record{}, ErrSettings
+		if err := step(setEnv(out, kv[0], kv[1])); err != nil {
+			return nil, Record{}, err
 		}
 	}
-	rec.Written = digest(out)
+	rec.Pointed = digest(out)
+	if !rec.Absent && onlyInserted(cuts) {
+		rec.OriginalDigest, rec.Inserted = digest(settings), cuts
+	}
 	return out, rec, nil
 }
 
@@ -196,12 +277,7 @@ func ours(settings []byte, rec Record) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	secret := ""
-	for _, line := range strings.Split(headers, "\n") {
-		if name, v, ok := strings.Cut(line, ":"); ok && strings.EqualFold(strings.TrimSpace(name), SecretHeader) {
-			secret = strings.TrimSpace(v)
-		}
-	}
+	secret := secretIn(headers)
 	if rec.Unpointed {
 		return hasBase && base == ProviderURL && secret == Unpointed, nil
 	}
@@ -221,29 +297,46 @@ func Unpoint(settings []byte, rec Record) ([]byte, Record, error) {
 	if is, err := ours(settings, rec); err != nil || !is {
 		return nil, rec, ErrChanged
 	}
-	_, at, _ := env(settings)
-	headers, _, _ := value(settings, at, KeyHeaders)
-	out, err := setEnv(settings, KeyBaseURL, ProviderURL)
-	if err == nil {
-		out, err = setEnv(out, KeyHeaders, strings.Join(append(withoutOurs(headers), headerLine(Unpointed)), "\n"))
-	}
+	base, err := setEnv(settings, KeyBaseURL, ProviderURL)
 	if err != nil {
 		return nil, rec, ErrSettings
 	}
-	untouched := digest(settings) == rec.Written
-	rec.Unpointed, rec.Written = true, ""
-	if untouched {
-		rec.Written = digest(out)
+	out, err := replaceSecret(base, Unpointed)
+	if err != nil {
+		return nil, rec, ErrSettings
 	}
-	return out, rec, nil
+	next := rec
+	next.Unpointed, next.Written, next.Pointed, next.OriginalDigest, next.Inserted = true, "", "", "", nil
+	switch {
+	case !rec.untouched(settings):
+	case len(rec.Original) > 0:
+		next.Written = digest(out)
+	default:
+		next.Pointed = digest(out)
+		if rec.OriginalDigest == "" || !within(rec.Inserted, len(settings)) {
+			break
+		}
+		if cuts := track(track(rec.Inserted, settings, base), base, out); onlyInserted(cuts) {
+			next.OriginalDigest, next.Inserted = rec.OriginalDigest, cuts
+		}
+	}
+	return out, next, nil
 }
 
 func Remove(settings []byte, rec Record) (out []byte, absent bool, err error) {
 	if rec.Kind == KindCodex {
 		return removeCodex(settings, rec)
 	}
-	if digest(settings) == rec.Written {
-		return append([]byte(nil), rec.Original...), rec.Absent, nil
+	if rec.untouched(settings) {
+		if rec.Absent {
+			return nil, true, nil
+		}
+		if len(rec.Original) > 0 {
+			return append([]byte(nil), rec.Original...), false, nil
+		}
+		if out, ok := restore(settings, rec); ok {
+			return out, false, nil
+		}
 	}
 	_, at, err := env(settings)
 	if err != nil {

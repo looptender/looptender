@@ -583,7 +583,11 @@ func TestASystemdInstallRestartsAFrontWhoseSetupChanged(t *testing.T) {
 		}
 		return n
 	}
-	if first, moved, again := restarts("--tls=false"), restarts(), restarts(); first != 0 || moved != 1 || again != 0 {
+	first, moved := restarts("--tls=false"), restarts()
+	if _, err := frontCertificate(dir, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if again := restarts(); first != 0 || moved != 1 || again != 0 {
 		t.Fatalf("restarts: first %d, moved to TLS %d, unchanged %d", first, moved, again)
 	}
 }
@@ -621,4 +625,48 @@ func TestRemovingTheServiceRemovesItsKeyOnceNothingIsPointed(t *testing.T) {
 	if present() != 0 {
 		t.Error("the key or the certificate stayed")
 	}
+}
+
+func TestACertificateFileThatIsNotTheFrontsOwnIsNotTrusted(t *testing.T) {
+	r := newPointerRig(t)
+	r.serve(healthyFront)
+	path := filepath.Join(r.dir, routerFrontCertName)
+	own, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, other, err := loopcert.New(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := entryTarget(r.entry())
+	k := &frontCertificateKeeper{dir: r.dir, now: time.Now}
+	if _, err := k.current(); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string][]byte{"another certificate": other, "one more certificate": append(append([]byte(nil), own...), other...)} {
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if v := checkFront(t.Context(), r.dir, target, ownFrontLimit); v != frontHeldByOther {
+			t.Errorf("%s: verdict %d", name, v)
+		}
+		if err := k.copyAgain(); err != nil {
+			t.Fatal(err)
+		}
+		if now, _ := os.ReadFile(path); string(now) != string(own) {
+			t.Errorf("%s: not written again", name)
+		}
+		if v := checkFront(t.Context(), r.dir, target, ownFrontLimit); v != frontAnswers {
+			t.Errorf("%s, written again: verdict %d", name, v)
+		}
+	}
+	if err := os.WriteFile(path, append(append([]byte(nil), own...), other...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := r.text()
+	if out := r.after(0); out.Direct != 1 {
+		t.Errorf("the pointer check: %+v", out)
+	}
+	r.wantDirect(before)
 }

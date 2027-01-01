@@ -213,11 +213,8 @@ func routerSwitchingPrepare(ctx context.Context, routerDir, accountsDir string, 
 	}
 	lines := []string{}
 	host := routerSwitchingHost()
-	switch fix.need {
-	case routerFixInstall:
-		lines = append(lines, "First installs the router service: two "+host.managerWords()+" that run "+fix.record.Executable+", start at login and keep running when BB or Studio quits. The front listens on "+plan.FrontURL+" only, with a certificate made on this computer, and forwards to the provider's own address.")
-	case routerFixRepair:
-		lines = append(lines, "First repairs the router service: registers its two "+host.managerWords()+" again to run "+fix.record.Executable+". The front listens on "+plan.FrontURL+" only, with a certificate made on this computer, and forwards to the provider's own address.")
+	if fix.need != "" {
+		lines = append(lines, host.reviewWords(fix.need, fix.record.Executable, plan.FrontURL))
 	}
 	if managed && in.Record.AccountsDir != "" {
 		lines = append(lines, "Subscriptions come from the accounts catalog in "+in.Record.AccountsDir+".")

@@ -207,6 +207,8 @@ The same check applies when `start --background` in a BB thread hands the daemon
 
 `service install` also refuses a configuration, fallbacks file or followed route list that a sandboxed agent may write, with `reason: "config_location"` in the JSON ([where the configuration may live](configuration.md#where-the-configuration-may-live)). A service whose daemon is refused for this [stops](#a-refused-service-stops-instead-of-restarting), so that its manager does not restart it into the same refusal; one with an armed entry budget fails instead, and its budget counts the refusal. A location that was refused once stays refused, whatever the file says later.
 
+`looptender router service install`, and Studio when it installs or repairs the router's services, refuse a relative or empty `PATH` entry in the same way. The router belongs to no loop, so its `PATH` is not compared with any loop's folders. Router services that are already installed keep running and are not checked.
+
 A loop whose configuration names no project folder, such as a BB loop without `progress.repositories`, cannot be checked against its project. `service install` then installs and warns, and `doctor` warns too; add the project under `progress.repositories`. Windows records no service.
 
 ## Environment and lifecycle

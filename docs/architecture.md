@@ -106,6 +106,7 @@ internal/cortexgaps         pure structural memory check: decision-record note r
 internal/cortexpack         pure built-in starter rules and the planned `AGENTS.md` section: which bytes change, and whether a person edited it; no IO, used only by `cortex pack`
 internal/cortexplacement    pure index proposals for `cortex index propose`: usage events, notes and records in, lines to add, remove or swap out, with evidence and reasons for proposing nothing; also judges which notes marked `left_out_of_index` may stay out, for `cortex index check` and `cortex check`; no IO or authority
 internal/cortexsync         pure metadata-only Cortex sync manifest builder and case-collision-aware diff (`BuildManifest`, `Diff`); no IO, no network, no credentials, no prose
+internal/codexreach         which folders a loop's Codex routes can write by their configuration, and whether a repository's Git folder or settings, or a state directory, is among them; reads paths and Git's settings listing, writes nothing
 internal/gitexec            every Git command Looptender runs: isolated settings, and the private Git folder that status and diff read through
 internal/state              state.json, sends.json, progress.json, runs.jsonl, the progress fingerprint, and read-only worktree listings
 internal/window             weekly time windows
