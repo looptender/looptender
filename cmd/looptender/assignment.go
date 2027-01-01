@@ -215,6 +215,9 @@ func assignmentCommand(e env, args []string, run doctorRun) int {
 			inv = control.AssignmentInventory{Coverage: "partial", Lanes: []control.AssignmentLane{}, ObservedAt: time.Now().UTC()}
 			inv.Domains = &control.AssignmentDomains{BB: "partial", Selected: selected}
 		} else {
+			if refuseChangedConfig(e, cfg, "assignment "+cmd) {
+				return exitFailed
+			}
 			inv = assignmentInventory(e.ctx, cfg.Loop.BB.CLI, b.Coordinator, run)
 		}
 		if selected != nil && !local {

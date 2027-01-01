@@ -362,12 +362,16 @@ func (c *panelChanges) prepareStudioAway(session string, req studioAwayRequest, 
 			add("This " + verb + " the current level, " + cur.Level + ", to " + trial.Level + ".")
 		}
 		add("Digests: " + awayDigestText(trial) + ".")
+		unused := awayUnusedNote(plan.unused)
+		if unused != "" {
+			add(unused)
+		}
 		if len(plan.channels) > 0 {
 			add("A notice goes to " + awayChannelList(plan.channels) + ": “" + awayNoticeFor(trial, cur != nil && cur.Active(), plan.loops, now).Text() + "”. It names no project or loop.")
 			add("If no channel accepts it, the system asks for your password or Touch ID, and without it away mode ends at once.")
 		} else {
 			if err := c.presenceVerifier().Available(); err != nil {
-				return studioAwayRefused("refused", "No channel is set up to tell you (a Telegram pairing, or a report channel on a loop in scope), so nobody would be told, and the password or Touch ID check is not available here ("+err.Error()+"). Nothing was changed.")
+				return studioAwayRefused("refused", "No channel is set up to tell you (a Telegram pairing, or a report channel on a loop in scope), so nobody would be told, and the password or Touch ID check is not available here ("+err.Error()+"). "+strings.TrimSpace(unused+" Nothing was changed."))
 			}
 			add("No channel is set up to tell you, so the system will ask for your password or Touch ID.")
 		}
@@ -433,6 +437,10 @@ func (c *panelChanges) confirmStudioAway(session string, req studioAwayRequest, 
 	defer cancel()
 	res, err := awayRunStart(ctx, plan, dir, c.presenceVerifier())
 	level := studioAwayLevelName(plan.level)
+	unused := ""
+	if note := awayUnusedNote(plan.unused); note != "" {
+		unused = " " + note
+	}
 	var refusedPresence *awayPresenceRefused
 	switch {
 	case errors.As(err, &refusedPresence):
@@ -442,13 +450,13 @@ func (c *panelChanges) confirmStudioAway(session string, req studioAwayRequest, 
 	case err != nil:
 		return studioAwayRefused("uncertain", "Away mode started, but "+err.Error()+". Check its state before doing anything else.")
 	case res.unseen:
-		return studioAwayRefused("refused", "Away mode ended at once: no channel accepted the start notice, so nobody was told, and the password or Touch ID check did not confirm it.")
+		return studioAwayRefused("refused", "Away mode ended at once: no channel accepted the start notice, so nobody was told, and the password or Touch ID check did not confirm it."+unused)
 	case res.noChannel:
-		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Away mode is on at " + level + ". No channel is set up to tell you; you confirmed with your password or Touch ID."}}
+		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Away mode is on at " + level + ". No channel is set up to tell you; you confirmed with your password or Touch ID." + unused}}
 	case !res.accepted:
-		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Away mode is on at " + level + ". No channel accepted the start notice; you confirmed with your password or Touch ID."}}
+		return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Away mode is on at " + level + ". No channel accepted the start notice; you confirmed with your password or Touch ID." + unused}}
 	}
-	return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Away mode is on at " + level + ". " + awayAcceptedBy(res.results) + " accepted the notice, which does not prove it reached you."}}
+	return panelChangeReply{Result: &panelResult{Outcome: "done", Text: "Away mode is on at " + level + ". " + awayAcceptedBy(res.results) + " accepted the notice, which does not prove it reached you." + unused}}
 }
 
 func (c *panelChanges) serveStudioAway(w http.ResponseWriter, r *http.Request, rest, session string) {

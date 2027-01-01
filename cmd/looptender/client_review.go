@@ -233,7 +233,7 @@ func clientApply(ctx context.Context, directory, key, action, expect, caller str
 	defer cancel()
 	res := panelOutcome(action, panelApply(ctx, directory, entry.ID, action, "", caller, digest, opts))
 	switch {
-	case res.Outcome == "done":
+	case res.Outcome == "done", action == "stop" && res.Outcome == "partial":
 		return clientReviewReply{Result: &res}, exitOK
 	case res.Outcome == "refused" && res.Retry:
 		return clientReviewReply{Result: &res}, exitSkipped
@@ -367,7 +367,7 @@ func clientGroupApply(ctx context.Context, directory, action string, expects []s
 	g.Loops = append(refused, g.Loops...)
 	g = panelGroupTotal(action, g)
 	res := &panelResult{Outcome: g.Outcome, Text: g.Text, Retry: g.Retry, Lines: g.Lines}
-	if g.Outcome == "done" {
+	if g.Outcome == "done" || action == "stop" && g.saved() {
 		return clientGroupReply{Result: res}, exitOK
 	}
 	return clientGroupReply{Result: res}, exitFailed

@@ -27,6 +27,9 @@ type stopOption struct {
 const stopCountTimeout = 8 * time.Second
 
 func stopChoicesFor(ctx context.Context, cfg *config.Config, lines []dockText) (*stopChoices, []dockText) {
+	if _, changed := configChanged(cfg); changed {
+		return stopChoicesUnread(cfg, lines)
+	}
 	ctx, cancel := context.WithTimeout(ctx, stopCountTimeout)
 	defer cancel()
 	n := supervise.CountLanes(ctx, cfg, supervise.Options{})
@@ -68,6 +71,32 @@ func stopChoicesFor(ctx context.Context, cfg *config.Config, lines []dockText) (
 			txt("The last choice deletes those messages. What was written in them is not kept anywhere."))
 	}
 	return c, replaceStopLines(lines, true, lanes)
+}
+
+const (
+	stopChangedLine     = "Its configuration changed or its record cannot be read, so looptender does not end a running turn from it. The stop is saved and nothing more is sent."
+	stopChangedEndIt    = "To end a running turn, stop it where it runs, for example in BB."
+	stopChangedMove     = "Once you have moved the configuration (looptender status prints the command) and started the loop from the copy, a check carries out the saved stop."
+	stopChangedEarlier  = "A supervisor started before the change still has the earlier configuration and may end the turn at its next check."
+	stopChangedLanes    = "Its lanes are not stopped now either, for the same reason: they keep running until a check carries out the saved stop."
+	stopChangedOption   = "Stop It and Its Lanes saves the request for its lanes too, but for the same reason they keep running until a check carries out the saved stop."
+	stopChangedNotAsked = "How many of its lanes are running was not asked, for the same reason."
+)
+
+func stopChoicesUnread(cfg *config.Config, lines []dockText) (*stopChoices, []dockText) {
+	out := make([]dockText, 0, len(lines)+3)
+	for _, l := range lines {
+		if strings.HasPrefix(l.render(time.Time{}), stopNextCheckLine) {
+			out = append(out, txt(stopChangedLine), txt(stopChangedEndIt), txt(stopChangedMove))
+			continue
+		}
+		out = append(out, l)
+	}
+	if agent := activeAgent(cfg); agent.BB == nil {
+		return nil, out
+	}
+	c := &stopChoices{Options: []stopOption{{Label: "Stop the Conversation"}, {Label: "Stop It and Its Lanes", Lanes: true}}}
+	return c, replaceStopLines(out, false, []dockText{txt(stopChangedOption), txt(stopChangedNotAsked)})
 }
 
 const (

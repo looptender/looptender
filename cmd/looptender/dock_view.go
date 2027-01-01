@@ -1300,6 +1300,9 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 		if snap.Archived == nil {
 			l.Can = append(l.Can, "archive")
 		}
+		if slices.Contains(in.Client.Issues, "binding_unavailable") {
+			l.Can = slices.DeleteFunc(l.Can, func(a string) bool { return a != "pause" && a != "stop" })
+		}
 	}
 	if identifiers {
 		l.Identifiers = &dockIdentifiers{RegistrationID: in.Entry.ID}
@@ -1707,6 +1710,9 @@ func projectDockLoop(in dockInput, now time.Time, staleAfter time.Duration, iden
 			l.State, l.Phrase, l.PickerState = "archived", "Archived", "Archived"
 			l.Detail = "Archived " + archiveSince(a) + ". It needs nobody and no daemon checks it; looptender unarchive lists it normally again and resumes nothing."
 			l.Can, l.AlsoWaiting, l.Waiting = []string{"unarchive"}, "", nil
+			if slices.Contains(in.Client.Issues, "binding_unavailable") {
+				l.Can = []string{}
+			}
 			need = nil
 		}
 	}

@@ -160,6 +160,13 @@ func afkCommand(e env, args []string) int {
 		return exitFailed
 	}
 	r, extended, results, accepted := res.record, res.extended, res.results, res.accepted
+	for _, name := range awayUnusedReports(loops, *r) {
+		to := e.stdout
+		if *asJSON {
+			to = e.stderr
+		}
+		fmt.Fprintf(to, "notice: %s; `looptender status` says what to do\n", awayUnusedLine(name))
+	}
 	if !res.noChannel && !accepted {
 		fmt.Fprintln(e.stdout, "notice: no channel accepted the start notice, so nobody was told that away mode started")
 		for _, n := range results {
@@ -377,12 +384,14 @@ func awayStatusCommand(e env, args []string) int {
 		meaning = away.Meaning(r.Level, r.Extras...)
 	}
 	var channels []awayChannelView
+	var unused []string
 	var progress *away.ProgressBar
 	var prompts []away.PermissionRow
 	if active {
 		prompts = awayPermissionRows(*r, awayNow().UTC())
 		if loops, err := awayLoops(""); err == nil {
 			channels = awayChannelViews(awayChannels(loops, *r))
+			unused = awayUnusedReports(loops, *r)
 		}
 		progress = awayLoadProgressBar(*r)
 	}
@@ -408,7 +417,8 @@ func awayStatusCommand(e env, args []string) int {
 
 			PermissionNotices []away.PermissionRow  `json:"permissionNotices,omitempty"`
 			TelegramNotices   *telegram.NoticeState `json:"telegramNotices,omitempty"`
-		}{active, unreadable, meaning, r, channels, phone, phoneErr != nil, poller.State, poller.Restart, progress, prompts, telegramNoticesProblem(notices)})
+			UnusedReports     []string              `json:"unusedReports,omitempty"`
+		}{active, unreadable, meaning, r, channels, phone, phoneErr != nil, poller.State, poller.Restart, progress, prompts, telegramNoticesProblem(notices), unused})
 	}
 	defer func() {
 		if line := telegramNoticesLine(notices); line != "" {
@@ -455,6 +465,9 @@ func awayStatusCommand(e env, args []string) int {
 			fmt.Fprintf(e.stdout, "digests sent: %d of %d; notices held since the last: %d\n", r.Digest.Sent, away.MaxDigests, r.Digest.Held)
 		}
 		fmt.Fprintf(e.stdout, "channels: %s\n", awayChannelsText(channels))
+		for _, name := range unused {
+			fmt.Fprintf(e.stdout, "not used: %s\n", awayUnusedLine(name))
+		}
 		if n, at := r.ForwardsFailed(); n > 0 {
 			fmt.Fprintln(e.stdout, awayForwardsFailedText(n, at))
 		}
