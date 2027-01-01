@@ -393,7 +393,7 @@ The same check was run on 2026-12-30 against a second program, Grok Build 1.0.11
 | `session/new`, not signed in | `-32000` | The turn failed as `auth` (`source=acp, code=unauthenticated`), and no `session/prompt` was sent. |
 | `acp` probe | the same `initialize` answer; `-32601` to `auth/status` | The probe sent `auth/status`, ignored the `-32601`, and reported `unknown`, "quota capability not advertised": it can be a first route, but not a fallback candidate or a switch-back target. |
 
-That program advertises an `auth` capability without `auth.status` and answers `auth/status` with `-32601`, which ACP allows: a client may call `auth/status` only when `agentCapabilities.auth.status` is advertised. The probe sent it because it then treated any `auth` capability as that one; that is Looptender's defect, and a separate change stops the probe from asking unless `auth.status` is advertised.
+That program advertises an `auth` capability without `auth.status` and answers `auth/status` with `-32601`, which ACP allows: a client may call `auth/status` only when `agentCapabilities.auth.status` is advertised. The probe sent it because it then treated any `auth` capability as that one; that was Looptender's defect, and the probe now asks only when `auth.status` is advertised.
 
 Not checked with any real program: a signed-in turn, the replay after `session/load`, permission requests, config options and limits.
 
