@@ -1,6 +1,6 @@
 # Studio API, version 2
 
-The local API that Looptender Studio, IDE add-ons, the MCP server and, later,
+The local API that Looptender Studio, the MCP server and, later,
 Studio's remote path all use. Bodies are JSON and described by
 [studio-api.schema.json](studio-api.schema.json) (JSON Schema 2020-12). No
 surface gets a resource, field or word the others cannot get. The core

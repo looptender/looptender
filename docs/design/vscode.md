@@ -129,14 +129,11 @@ It does not reach the Anthropic or OpenAI extensions' panels. The
 does not describe this way in. The installed files of Cursor 3.35.11 and
 Antigravity IDE 1.107.0 show no trace of it. Nothing was run against it.
 
-## Proposed roadmap wording
+## Roadmap
 
-- **K6 (IDE chats)**, in place of "nothing to implement until an IDE documents
-  an interface": no extension and no adapter per editor (decided 2027-01-01).
-  Editor chats are watched through Sessionpipe. Control inside editors waits for
-  the decision on the ACP go-between. `looptender session adopt` stays in K6.
-- **v0.8.0** already asks for live Sessionpipe checks: add the five steps above
-  as one more live record.
+[K6](../roadmap.md#runner-kit-one-contract-for-every-command-line-agent) carries
+the decision. One proposal is left: v0.8.0 already asks for live Sessionpipe
+checks, so add the five steps above to them as one more live record.
 
 ## Question for the owner
 
