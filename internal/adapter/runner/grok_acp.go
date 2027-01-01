@@ -24,6 +24,8 @@ const (
 	grokACPAuthMethodLimit = 16
 	grokACPRateLimitedCode = acpQuotaExceededCode
 	grokACPAuthRequest     = "keepgoing-auth"
+	grokACPQuestion        = "_x.ai/ask_user_question"
+	grokACPPlanApproval    = "_x.ai/exit_plan_mode"
 	acpAuthRequiredCode    = -32000
 )
 
@@ -113,6 +115,9 @@ func (g *GrokACPGate) Receive(frame []byte) ([][]byte, error) {
 			return nil, g.fail()
 		}
 		if strings.HasPrefix(method, "_x.ai/") || strings.HasPrefix(method, "x.ai/") {
+			if hasID && (method == grokACPQuestion || method == grokACPPlanApproval) {
+				return g.holdForPerson(fields)
+			}
 			if hasID {
 				return nil, g.fail()
 			}
@@ -160,6 +165,22 @@ func (g *GrokACPGate) Receive(frame []byte) ([][]byte, error) {
 		return nil, g.fail()
 	}
 	return outgoing, err
+}
+
+func (g *GrokACPGate) holdForPerson(fields map[string]json.RawMessage) ([][]byte, error) {
+	in := g.inner
+	if in.phase != "prompting" && in.phase != "cancelling" {
+		return nil, g.fail()
+	}
+	key, valid := acpRequestID(fields["id"])
+	params, err := cursorObject(fields["params"])
+	var toolID string
+	if err != nil || !valid || in.permissions[key] || len(in.permissions) >= antigravityACPPermissionLimit ||
+		!acpStringEquals(params, "sessionId", in.out.SessionID) || !acpString(params, "toolCallId", &toolID) || !acpIdentifier(toolID) {
+		return nil, g.fail()
+	}
+	in.permissions[key] = true
+	return in.deferToPerson(fields["id"], map[string]string{"outcome": "cancelled"}), nil
 }
 
 func (g *GrokACPGate) readAuthMethods(fields map[string]json.RawMessage) error {
