@@ -2,6 +2,7 @@ package nativelane
 
 import (
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/looptender/looptender/internal/adapter/runner"

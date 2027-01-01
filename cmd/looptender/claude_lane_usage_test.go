@@ -51,9 +51,9 @@ func TestClaudeLaneUsageRequiresAnExistingGrant(t *testing.T) {
 					revoke()
 				}
 				if scenario == "partial" {
-					return []byte(`{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":3},"unknown":{"utilization":10}}}`), nil
+					return []byte(`{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":3},"limits":[{"kind":"unknown","group":"weekly","percent":10}]}}`), nil
 				}
-				return []byte(`{"rate_limits_available":true,"rate_limits":{"five_hour":null,"seven_day":{"utilization":4,"resets_at":"2030-01-02T00:00:00Z"},"limits":[{"kind":"weekly_scoped","group":"weekly","percent":100,"resets_at":"2030-01-02T00:00:00Z","scope":{"model":{"display_name":"Fable"}}}]}}`), nil
+				return []byte(`{"rate_limits_available":true,"rate_limits":{"future":true,"five_hour":null,"seven_day":{"utilization":4,"resets_at":"2030-01-02T00:00:00Z"},"limits":[{"kind":"weekly_scoped","group":"weekly","percent":100,"resets_at":"2030-01-02T00:00:00Z","scope":{"model":{"display_name":"Fable"}}}]}}`), nil
 			}}
 			u := reader.ReadClaudeLaneUsage(t.Context(), a)
 			if scenario == "on" {
