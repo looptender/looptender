@@ -66,6 +66,7 @@ type initSessionpipeReport struct {
 	Adapter       string           `json:"adapter"`
 	Observed      bool             `json:"observed"`
 	Session       string           `json:"session"`
+	SessionFrom   string           `json:"sessionFrom,omitempty"`
 	EventsFile    string           `json:"eventsFile"`
 	ConfigPath    string           `json:"configPath"`
 	StateDir      string           `json:"stateDir"`
@@ -91,6 +92,24 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		}
 	}
 	r := bufio.NewReader(input)
+	chat := inChatShell()
+	defaultsAtEnd := chat && !chatInputIsTerminal(input)
+	var found chatSession
+	if !visited["session"] {
+		var err error
+		if found, err = chatShellSession(); err != nil {
+			if o.nonInteractive || defaultsAtEnd {
+				return fail("%v; nothing was created", err)
+			}
+			fmt.Fprintf(e.stdout, "Setup does not propose a session: %v.\n", err)
+		}
+	}
+	if o.nonInteractive && found.session != "" {
+		session = found.session
+		if !asJSON {
+			fmt.Fprintf(e.stdout, "Session: %s (%s)\n", session, found.origin())
+		}
+	}
 	if !o.nonInteractive {
 		ask := func(flag, label, def string, value *string) error {
 			if visited[flag] {
@@ -98,6 +117,10 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 			}
 			fmt.Fprintf(e.stdout, "%s [%s]: ", label, def)
 			s, err := readInitLine(e.ctx, r)
+			if errors.Is(err, io.EOF) && defaultsAtEnd {
+				fmt.Fprintln(e.stdout)
+				err = nil
+			}
 			if err != nil {
 				return fmt.Errorf("input ended; no setup written (use --non-interactive for scripts): %w", err)
 			}
@@ -112,18 +135,20 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		if !visited["session"] {
 			if visited["events-file"] {
 				listed = printSessionpipePicker(e.stdout, eventsFile, time.Now())
-			} else {
+			} else if found.session == "" {
 				fmt.Fprintln(e.stdout, "To pick the session from a list, run this again with --events-file <the tier-0 file sessionpipe already writes>.")
 			}
 		}
-		if !visited["session"] && len(listed) == 0 {
+		if found.session != "" {
+			fmt.Fprintf(e.stdout, "This chat's session is %s (%s).\n", found.session, found.origin())
+		} else if !visited["session"] && len(listed) == 0 {
 			fmt.Fprintln(e.stdout, "To find a Claude Code session's id, type this in that session: ! echo $CLAUDE_CODE_SESSION_ID. Then enter claude-code:<the id it prints>.")
 		}
 		label := "Session, as <harness>:<id> (session.id in `sessionpipe tail --tier 0 --json`)"
 		if len(listed) > 0 {
 			label = "Session, a number above or <harness>:<id>"
 		}
-		if err := ask("session", label, "", &session); err != nil {
+		if err := ask("session", label, found.session, &session); err != nil {
 			return fail("%v", err)
 		}
 		if n, err := strconv.Atoi(session); err == nil && len(listed) > 0 {
@@ -135,6 +160,9 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		if err := ask("name", "Loop name", sessionpipeLoopName(session), &o.name); err != nil {
 			return fail("%v", err)
 		}
+	}
+	if found.session != session {
+		found = chatSession{}
 	}
 	if session == "" {
 		return fail("--agent sessionpipe needs --session <harness>:<id>")
@@ -227,7 +255,7 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 	}
 	if asJSON {
 		r := initSessionpipeReport{Memory: memoryInitReport(o, runtime.GOOS), SchemaVersion: 1, Version: version, Outcome: "created", Loop: o.name, Adapter: config.SessionpipeAdapter, Observed: true,
-			Session: session, EventsFile: eventsFile, ConfigPath: cfgPath, StateDir: cfg.Loop.StateDir, SinkCommand: sink,
+			Session: session, SessionFrom: found.variable, EventsFile: eventsFile, ConfigPath: cfgPath, StateDir: cfg.Loop.StateDir, SinkCommand: sink,
 			IdleSpacing: observedIdleSpacing(),
 			Next:        []string{sink, doctorCmd, startCmd},
 			Limitations: []string{sessionpipeObservedNotice, "Setup runs no sessionpipe command and changes nothing in sessionpipe; the sink is yours to add.", "Error classes and usage limits are not read: sessionpipe sends them only above tier 0. A second, separate tier-1 file sink and sessionpipe.limits_file opt in; see docs/sessionpipe.md."}}
@@ -254,6 +282,10 @@ func setupSessionpipe(e env, o initOptions, session, eventsFile string, input io
 		return exitOK
 	}
 	sh := currentShell(lookPath)
+	if chat {
+		printChatShellSteps(e.stdout, sh, cfgPath, sink)
+		return exitOK
+	}
 	fmt.Fprintln(e.stdout, "Created private setup. Three steps to try it:")
 	printInitStep(e.stdout, "1. Once, at this computer's own terminal, tell sessionpipe to write the events file (looptender does not run this for you):", sink)
 	printInitStep(e.stdout, "2. Check the setup; each failed check says what to do next:", sh.command(cfgPath, "doctor"))

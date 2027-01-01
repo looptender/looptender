@@ -161,7 +161,7 @@ func setupLoopWithCreation(e env, args []string, input io.Reader, lookPath func(
 	fs.StringVar(&o.acpRegistry, "acp-registry", "", "acp: local agent.json or registry.json manifest file path (used with --acp-agent; never fetched over the network)")
 	fs.StringVar(&o.acpAgent, "acp-agent", "", "acp: agent ID to select from --acp-registry")
 	var spSession, spEventsFile string
-	fs.StringVar(&spSession, "session", "", "sessionpipe: the session to observe, as <harness>:<id>")
+	fs.StringVar(&spSession, "session", "", "sessionpipe: the session to observe, as <harness>:<id> (default: the chat's own session, when run in the shell of a Claude Code or Codex chat)")
 	fs.StringVar(&spEventsFile, "events-file", "", "sessionpipe: the tier-0 events file sessionpipe writes (default: inside the new setup directory)")
 	fs.StringVar(&o.thread, "thread", "", "existing BB thread ID; required for bb")
 	fs.StringVar(&o.provider, "provider", "", "existing BB thread provider label; required for bb")

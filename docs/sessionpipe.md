@@ -38,6 +38,9 @@ You need sessionpipe 0.18.0 or later with its hooks installed
 Claude Code session of your own that you can type into. Nothing below sends
 anything to that session.
 
+From v0.7.0 steps 1 and 2 are one command when it runs
+[inside the chat itself](#setting-up-from-inside-the-chat).
+
 1. **Find the session's id.** In that Claude Code session, type
    `! echo $CLAUDE_CODE_SESSION_ID`. The session is `claude-code:` followed by
    the id it prints. In an editor's chat panel, which has no `!` shortcut, see
@@ -115,6 +118,34 @@ anything to that session.
 To undo it, remove the sink with `sessionpipe sink remove looptender` and
 delete the setup directory.
 
+<a id="setting-up-from-inside-the-chat"></a>
+
+### Setting up from inside the chat (from v0.7.0)
+
+In a Claude Code or Codex chat, in an editor or a terminal, ask the agent:
+
+> Run `looptender init --agent sessionpipe` and show me what it prints.
+
+In Claude Code's terminal program you can also type
+`! looptender init --agent sessionpipe` yourself.
+
+- **The session.** Setup takes the chat's own session from the variable the
+  agent's program sets for its commands, and says so: `CLAUDE_CODE_SESSION_ID`
+  for Claude Code, `CODEX_SESSION_ID` for Codex. At a terminal it is the
+  proposed answer; where no one can answer, it is used. `--session` wins. If
+  both are set, or the value is not a session id, setup proposes nothing and
+  asks for `--session`. Any process can set these variables, so check the id
+  setup prints. In a BB thread or a supervised session they are not used.
+- **The next steps** are split: the commands only you should run, in a terminal
+  of your own (the sink, then turning the loop on), and the two the agent may
+  run at any time (`doctor` and `status`). Setup never adds the sink or wakes
+  the chat from here.
+- **What was checked.** Codex's variable was read in its source at 0.177.4: it
+  equals the id its hooks report, also inside a subagent, where
+  `CODEX_THREAD_ID` differs. This setup has not been run in a real editor chat.
+  A Codex sandbox may refuse to write the setup directory; then run it in a
+  terminal with `--session`.
+
 <a id="a-chat-in-vs-code"></a>
 
 ### A chat in VS Code
@@ -123,9 +154,10 @@ The Claude Code and Codex extensions for VS Code and Cursor run the same hooks
 as their command line programs, so a loop can observe a chat in the editor. The
 steps are the five above, with these differences:
 
-- **The session's id.** The Claude Code panel has no `!` shortcut. Ask in the
-  chat instead: "Run `echo $CLAUDE_CODE_SESSION_ID` and show me the result." For
-  Codex, take `session.id` from `sessionpipe tail --tier 0 --json`.
+- **The session's id.** The Claude Code panel has no `!` shortcut. From v0.7.0,
+  ask the chat to [run setup itself](#setting-up-from-inside-the-chat). In
+  earlier versions, ask: "Run `echo $CLAUDE_CODE_SESSION_ID` and show me the
+  result." For Codex, take `session.id` from `sessionpipe tail --tier 0 --json`.
 - **Codex: trust the hooks first.** Codex
   [runs hooks only once a person trusts them](#codex-runs-hooks-only-once-trusted). Run
   `codex` in a terminal and type `/hooks`, then start a new chat in the editor.
