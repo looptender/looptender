@@ -2257,6 +2257,11 @@ skipped test cannot pass it. Each run also carries three controls that must fail
 tests against that version, and add it to `Inspected` in the tested-versions
 record. The record is not changed on a version the tests did not pass against.
 
+**In a Linux arm64 machine, 2026-12-30.** The three tests that existed then passed inside a
+smolvm machine against sessionpipe 0.22.1 installed there with
+`npm ci --ignore-scripts`; the run and what else was tried there are in
+[Run Looptender inside a smolvm machine](smolvm-inside.md#sessionpipe).
+
 **Local run, 2026-12-30.** On macOS arm64 all three tests passed against the
 sessionpipe 0.22.1 npm package. Two controls were run by hand: with the reader's
 `turn.ended` case renamed, the state test failed at "between turns"; with the

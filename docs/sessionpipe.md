@@ -543,7 +543,7 @@ check is made as on any loop, since a wake waits for it.
 | `agent.<id>.send` | with `send: wake_only` only: asking is off in sessionpipe, or its background service is not running. It reads `sessionpipe ask status` and prints none of it ([how the page is read](#how-doctor-reads-ask-status)) |
 | `agent.<id>.sink` | no file sink writes the events file, or it sends above tier 0 (warning when it is paused) |
 | `agent.<id>.pool` | for `claude-code` only: `sessionpipe pool --json` shows the pool is on with its listener down (`error`, since pointed sessions get connection refused), or listening with all accounts limited, in error, or empty (`warning`). Counts and sanitized earliest reset only; no account labels, emails, UUIDs, paths or tokens are kept |
-| `agent.<id>.events_file` | the file is missing (a warning when the sink is set up and only no event was written yet) or not a regular file, or other users can write it (warning when they can read it). Windows reports the DACL check instead of mode bits |
+| `agent.<id>.events_file` | the file is missing (a warning when the sink is set up and only no event was written yet) or not a regular file, or other users can write it (warning when they can read it and its folder, after following links, is not open to its owner only). Windows reports the DACL check instead of mode bits |
 | `agent.<id>.limits` | never: it says usage and error classes are not read |
 | `agent.<id>.next` | some step above needs attention: it repeats that step's fix |
 
@@ -617,6 +617,11 @@ added, this target uses only the parent ids for Antigravity subagents, and only
 with [`children: observed`](#observed-children). It does not use the added
 harnesses, the OTLP sink, the MCP door, skills, the Windows background service,
 or triggers that start a session from a receiver's notice or a clock.
+
+Three of these tests as they stood on December 30, 2026 (the Claude Code states,
+the refused wake and doctor's reading), and a loop observing one fictional
+session as a systemd user service, were also run once inside a Linux arm64
+[smolvm machine](smolvm-inside.md#sessionpipe).
 
 The [nightly canary](testing.md#the-published-sessionpipe-in-the-nightly-canary)
 runs the same file and wake tests against the newest published sessionpipe, so
