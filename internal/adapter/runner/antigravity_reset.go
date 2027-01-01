@@ -124,6 +124,11 @@ func (a *Antigravity) forgetAntigravitySession(recorded bool) (removed bool, err
 		return false, errors.New("antigravity: the reset is recorded but the saved conversation could not be removed; run session reset again")
 	}
 	removed = err == nil
+	if a.cfg.Profile == "" {
+		if err := a.dir.clearAntigravityMode(); err != nil {
+			return removed, errors.New("antigravity: the saved conversation was forgotten but its mode could not be removed. Run session reset again")
+		}
+	}
 	if a.cfg.Profile == ACPProfileGrok {
 		if err := removeAntigravitySession(a.dir.path(grokACPSessionHomeName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return removed, errors.New("antigravity: the saved conversation was forgotten but the GROK_HOME recorded with it could not be removed; run session reset again")

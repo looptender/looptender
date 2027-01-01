@@ -747,6 +747,8 @@ func limitsPermission(a, own config.Agent, current bool) (string, string) {
 		return a.Claude.PermissionMode, a.Claude.PermissionMode
 	case a.Codex != nil && a.Codex.Sandbox != "":
 		return a.Codex.Sandbox, a.Codex.Sandbox
+	case a.Antigravity != nil && a.Antigravity.Mode != "":
+		return a.Antigravity.Mode, a.Antigravity.ModeDescription()
 	}
 	return "", "the program's own default"
 }

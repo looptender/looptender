@@ -130,6 +130,8 @@ func TestAntigravityPrimaryWithModelTakesFallbacksAndSwitchBack(t *testing.T) {
 
 func TestAntigravityCandidates(t *testing.T) {
 	for name, tc := range map[string]string{
+		"valid mode":      "    antigravity: {workdir: /example/project, model: gemini-4-carbon, mode: plan}\n|",
+		"empty mode":      "    antigravity: {workdir: /example/project, model: gemini-4-carbon, mode: null}\n|antigravity.mode must be default, accept-edits or plan",
 		"with a model":    "    antigravity: {workdir: /example/project, model: gemini-4-carbon}\n|",
 		"without a model": "    antigravity: {workdir: /example/project}\n|antigravity.model is required for an Antigravity candidate",
 		"opus":            "    antigravity: {workdir: /example/project, model: claude-opus-5-5}\n|Opus is not used on Antigravity",
@@ -188,5 +190,21 @@ func TestAntigravityModelAndEffort(t *testing.T) {
 		if got := AntigravityModelFamily(model); got != family {
 			t.Fatalf("%s: %q", model, got)
 		}
+	}
+}
+
+func TestAntigravityMode(t *testing.T) {
+	for value, valid := range map[string]bool{"default": true, "plan": true, "accept-edits": true, "auto": false, "skip-permissions": false, "acceptEdits": false, "null": false, "''": false, "[plan]": false, "' plan'": false} {
+		t.Run(value, func(t *testing.T) {
+			raw := "version: 1\nloop:\n  name: example\n  state_dir: state\n  prompt: example\n  adapter: antigravity\n  antigravity: {workdir: project, mode: " + value + "}\n"
+			cfg, err := Parse([]byte(raw))
+			if valid {
+				if err != nil || !strings.Contains(cfg.Loop.Describe(), "antigravity.mode: "+value) {
+					t.Fatalf("mode %s: %v", value, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "antigravity.mode must be default, accept-edits or plan") {
+				t.Fatalf("unexpected error %v", err)
+			}
+		})
 	}
 }

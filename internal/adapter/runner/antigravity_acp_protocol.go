@@ -33,6 +33,7 @@ const (
 type AntigravityACPSettings struct {
 	Model  string
 	Effort string
+	Mode   string
 }
 
 type AntigravityACPOutcome struct {
@@ -43,6 +44,7 @@ type AntigravityACPOutcome struct {
 	Refused                    bool
 	Model                      string
 	ModelBlocked               bool
+	ModeFailure                string
 	PromptError                bool
 	ErrorCode                  int
 	QuotaExceeded              bool
@@ -51,6 +53,7 @@ type AntigravityACPOutcome struct {
 	SessionNotFound            bool
 	NoSessionCapability        bool
 	UnsupportedProtocolVersion bool
+	OptionUnavailable          bool
 	UnknownKinds               []string
 	UnnamedKinds               bool
 	Unopenable                 bool
@@ -66,6 +69,8 @@ type AntigravityACPGate struct {
 	pending            [][2]string
 	model              string
 	wantModel          string
+	wantMode           string
+	modeConfirmed      bool
 	quota              bool
 	quotaUpdates       int
 	ignored            int
@@ -114,7 +119,7 @@ func NewAntigravityACPGateWith(saved string, want AntigravityACPSettings) (*Anti
 	if err := want.check(); err != nil {
 		return nil, err
 	}
-	g := &AntigravityACPGate{phase: "new", saved: saved, permissions: map[string]bool{}, wantModel: want.Model}
+	g := &AntigravityACPGate{phase: "new", saved: saved, permissions: map[string]bool{}, wantModel: want.Model, wantMode: want.Mode}
 	if want.Model != "" {
 		g.pending = append(g.pending, [2]string{"model", want.Model})
 	}
@@ -125,6 +130,9 @@ func NewAntigravityACPGateWith(saved string, want AntigravityACPSettings) (*Anti
 }
 
 func (s AntigravityACPSettings) check() error {
+	if s.Mode != "" && !config.ValidAntigravityMode(s.Mode) {
+		return errors.New(config.AntigravityModeError)
+	}
 	if (s.Model != "" && !config.ValidAntigravityOption(s.Model)) || (s.Effort != "" && !config.ValidAntigravityOption(s.Effort)) {
 		return errors.New("acp: invalid model or effort setting")
 	}
@@ -224,6 +232,49 @@ func (g *AntigravityACPGate) Configure() ([]byte, error) {
 	return b, nil
 }
 
+const AntigravityModeUnavailable = "Antigravity does not offer the configured antigravity.mode."
+
+const AntigravityModeFailure = "Antigravity could not confirm antigravity.mode. Check the route or set default to reset the saved mode."
+
+func (g *AntigravityACPGate) failMode() error {
+	g.out.ModeFailure = "mode_not_confirmed"
+	_ = g.fail()
+	return errors.New(AntigravityModeFailure)
+}
+
+func (g *AntigravityACPGate) acceptsMode(mode string) bool {
+	return config.ValidAntigravityMode(mode) && (!g.modeConfirmed || mode == g.wantMode)
+}
+
+func (g *AntigravityACPGate) checkMode(payload map[string]json.RawMessage, options map[string]string) error {
+	if g.wantMode == "" {
+		return nil
+	}
+	if value, ok := options["mode"]; ok && !g.acceptsMode(value) {
+		return g.failMode()
+	}
+	if raw, ok := payload["modes"]; ok && string(raw) != "null" {
+		state, err := cursorObject(raw)
+		var current string
+		if err != nil || !acpString(state, "currentModeId", &current) || !g.acceptsMode(current) {
+			return g.failMode()
+		}
+	}
+	if g.phase == "opening" {
+		all, ok := acpGenericOptions(payload)
+		mode, found := acpOptionByID(all, "mode")
+		if !ok {
+			return g.failMode()
+		}
+		if !found || !mode.offered[g.wantMode] {
+			g.out.ModeFailure = "mode_unavailable"
+			_ = g.fail()
+			return errors.New(AntigravityModeUnavailable)
+		}
+	}
+	return nil
+}
+
 func (g *AntigravityACPGate) settle(options map[string]string) error {
 	kept := g.pending[:0]
 	for _, option := range g.pending {
@@ -232,6 +283,9 @@ func (g *AntigravityACPGate) settle(options map[string]string) error {
 		}
 	}
 	g.pending = kept
+	if len(g.pending) == 0 && g.wantMode != "" && !g.modeConfirmed {
+		g.pending = append(g.pending, [2]string{"mode", g.wantMode})
+	}
 	if len(g.pending) > 0 {
 		g.phase = "configuring"
 		return nil
@@ -253,6 +307,9 @@ func (g *AntigravityACPGate) modelUpdate(update map[string]json.RawMessage) erro
 	options, ok := acpConfigOptions(update)
 	if !ok {
 		return g.fail()
+	}
+	if err := g.checkMode(update, options); err != nil {
+		return err
 	}
 	model, reported := options["model"]
 	if !reported || model == g.model {
@@ -380,6 +437,9 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		return nil, g.fail()
 	}
 	if rpcError {
+		if !g.generic && g.phase == "setting" && len(g.pending) > 0 && g.pending[0][0] == "mode" {
+			return nil, g.failMode()
+		}
 		if g.generic && len(g.permissions) == 0 {
 			ok, code := acpErrorCode(fields["error"])
 			if ok {
@@ -486,6 +546,9 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 		if !ok {
 			return nil, g.fail()
 		}
+		if err := g.checkMode(payload, options); err != nil {
+			return nil, err
+		}
 		g.out.SessionID, g.model = session, options["model"]
 		if err := g.settle(options); err != nil {
 			return nil, err
@@ -498,6 +561,15 @@ func (g *AntigravityACPGate) Receive(frame []byte) ([][]byte, error) {
 			break
 		}
 		options, ok := acpConfigOptions(payload)
+		if len(g.pending) > 0 && g.pending[0][0] == "mode" {
+			if !ok || options["mode"] != g.wantMode {
+				return nil, g.failMode()
+			}
+			g.modeConfirmed = true
+		}
+		if err := g.checkMode(payload, options); err != nil {
+			return nil, err
+		}
 		if !ok || len(g.pending) == 0 || options[g.pending[0][0]] != g.pending[0][1] {
 			return nil, g.fail()
 		}
@@ -648,6 +720,12 @@ func (g *AntigravityACPGate) receiveMethod(fields map[string]json.RawMessage, id
 		var kind string
 		if !acpString(update, "sessionUpdate", &kind) {
 			return nil, g.fail()
+		}
+		if kind == "current_mode_update" && g.wantMode != "" {
+			var current string
+			if !acpString(update, "currentModeId", &current) || !g.acceptsMode(current) {
+				return nil, g.failMode()
+			}
 		}
 		if kind == "config_option_update" {
 			if g.generic {

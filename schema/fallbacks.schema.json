@@ -261,6 +261,9 @@
         "agent": {
           "type": "string"
         },
+        "mode": {
+          "enum": ["default", "accept-edits", "plan"]
+        },
         "sandbox": {
           "type": "boolean"
         },

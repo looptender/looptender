@@ -108,6 +108,7 @@ internal/cortexplacement    pure index proposals for `cortex index propose`: usa
 internal/cortexsync         pure metadata-only Cortex sync manifest builder and case-collision-aware diff (`BuildManifest`, `Diff`); no IO, no network, no credentials, no prose
 internal/codexreach         which folders a loop's Codex routes can write by their configuration, and whether a repository's Git folder or settings, or a state directory, is among them; reads paths and Git's settings listing, writes nothing
 internal/gitexec            every Git command Looptender runs: isolated settings, and the private Git folder that status and diff read through
+internal/pathlinks          every place a path passes through: each symbolic link on the way, and where it ends; reads links only, writes nothing
 internal/state              state.json, sends.json, progress.json, runs.jsonl, the progress fingerprint, and read-only worktree listings
 internal/window             weekly time windows
 internal/lock               named advisory locks for ticks, daemon, controls, and services
@@ -115,6 +116,7 @@ internal/lock/admission     fixed-file Cursor sender reservation/nonmutating que
 internal/snapshot           read-only opens and atomic replacement that do not block each other on Windows; `Lstat` and `Stat` that read a file's identity at once, for every check that a file or folder was not replaced; used for the records in the state directory that one command replaces while another reads; also where the records a check saves (state, the send ledger, controls, the incident and delivery journals) are flushed to the device before they are published, which only a test binary can turn off
 internal/shellline          commands printed for a person that set or clear environment variables: POSIX shell text, or PowerShell on Windows
 internal/testexec           test-only installer for shell stand-in CLIs; see testing.md
+internal/testtemp           test-only: moves the temporary folders a Codex sandbox may write away from the test's own files
 internal/testaccess         test-only privacy check and read-only folder that work on Windows too; see testing.md
 internal/testkill           test-only way to kill a process and recognise that it was killed, on Windows too; see testing.md
 internal/testnpm            test-only stand-in for a program npm installed, a `.cmd` file on Windows, and the check that every outside program is started through winbatch; see testing.md
