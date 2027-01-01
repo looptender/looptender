@@ -25,11 +25,13 @@ const sessionpipeMinVersion = "0.18.0"
 
 const sessionpipeObservedNotice = "Observed, never woken: looptender reads this session's tier-0 sessionpipe events and never sends to, wakes, re-prompts or stops it. Pause and resume change only whether looptender checks it; nothing is ever sent. A stop ends the checks and leaves the session alone."
 
-const sessionpipeWakeNotice = "Observed, woken only when idle: looptender reads this session's tier-0 sessionpipe events and, because this loop opted in, wakes it through sessionpipe ask when it is between turns, within the loop's send limits and holds, and a Claude Code session only while `sessionpipe wait` runs in it. It never nudges, re-prompts or stops it, and never reads the answer. Pause stops checks and wakes; resume starts them again. A stop ends the checks and leaves the session alone."
+const resetWakeReview = "With the limits file, Looptender can send one wake after a known usage limit resets. No wake follows an unknown reset, an unknown error, a refusal or a restriction."
+
+const sessionpipeWakeNotice = "Observed, wakes enabled: looptender reads this session's tier-0 sessionpipe events and, because this loop opted in, wakes it through sessionpipe ask when it is between turns, within the loop's send limits and holds, and a Claude Code session only while `sessionpipe wait` runs in it. It never nudges, re-prompts or stops it, and never reads the answer. Pause stops checks and wakes; resume starts them again. A stop ends the checks and leaves the session alone."
 
 func observedNotice(wakes bool) string {
 	if wakes {
-		return sessionpipeWakeNotice
+		return sessionpipeWakeNotice + " If a limits file is configured, one wake can also follow a known usage limit reset."
 	}
 	return sessionpipeObservedNotice
 }
@@ -39,7 +41,13 @@ func sessionpipeSinkCommand() string {
 }
 
 func doctorSessionpipe(ctx context.Context, r *doctorReport, prefix string, s *config.Sessionpipe, offline bool, timeout time.Duration, run doctorRun) {
-	notice := observedNotice(s.Send == config.SessionpipeSendWakeOnly)
+	notice := sessionpipeObservedNotice
+	if s.Send == config.SessionpipeSendWakeOnly {
+		notice = sessionpipeWakeNotice
+		if s.LimitsFile != "" {
+			notice += " " + resetWakeReview
+		}
+	}
 	if s.LimitsFile != "" {
 		notice += " " + sessionpipeLimitsNotice
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -218,6 +219,7 @@ func newestRuns(out []byte, sha string) (map[string]*Run, error) {
 			HeadSHA    string `json:"head_sha"`
 			Status     string `json:"status"`
 			Conclusion string `json:"conclusion"`
+			WorkflowID int64  `json:"workflow_id"`
 			Workflow   string `json:"name"`
 			URL        string `json:"html_url"`
 		} `json:"workflow_runs"`
@@ -230,7 +232,11 @@ func newestRuns(out []byte, sha string) (map[string]*Run, error) {
 		if r.HeadSHA != sha {
 			continue
 		}
-		cur, ok := latest[r.Workflow]
+		key := r.Workflow
+		if r.WorkflowID != 0 {
+			key = strconv.FormatInt(r.WorkflowID, 10)
+		}
+		cur, ok := latest[key]
 		if ok && cur.ID > r.ID {
 			cur.Superseded = append(cur.Superseded, r.ID)
 			continue
@@ -239,7 +245,7 @@ func newestRuns(out []byte, sha string) (map[string]*Run, error) {
 		if ok {
 			nr.Superseded = append(cur.Superseded, cur.ID)
 		}
-		latest[r.Workflow] = nr
+		latest[key] = nr
 	}
 	return latest, nil
 }
@@ -249,7 +255,12 @@ func sortedRuns(latest map[string]*Run) []Run {
 	for _, r := range latest {
 		runs = append(runs, *r)
 	}
-	sort.Slice(runs, func(i, j int) bool { return runs[i].Workflow < runs[j].Workflow })
+	sort.Slice(runs, func(i, j int) bool {
+		if runs[i].Workflow != runs[j].Workflow {
+			return runs[i].Workflow < runs[j].Workflow
+		}
+		return runs[i].ID < runs[j].ID
+	})
 	return runs
 }
 

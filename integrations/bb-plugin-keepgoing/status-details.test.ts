@@ -240,8 +240,8 @@ test("observed sessionpipe loops project session ref, observed/wakes role, and s
     assert.equal(lv.details?.sessionpipeWake?.code, "folder");
 
     const diag = diagnosticLines(lv.details, lv.target, lv.supervising).join("\n");
-    assert.match(diag, /Current target: claude-code:8c132906-8c3f-4814-870a-afc3d05e1d2e \(primary\); Observed, woken only when idle/);
-    assert.match(diag, /Mode: Observed, woken only when idle/);
+    assert.match(diag, /Current target: claude-code:8c132906-8c3f-4814-870a-afc3d05e1d2e \(primary\); Observed, wakes enabled/);
+    assert.match(diag, /Mode: Observed, wakes enabled/);
     assert.match(diag, /Wake: last wake refused: folder/);
     assert.ok(reasonLines(lv.controlState, lv.note, lv.details).some(l => l.startsWith("Wake: last wake refused: folder")));
 

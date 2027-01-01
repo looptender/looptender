@@ -491,7 +491,7 @@ final class MenuTests: XCTestCase {
         XCTAssertFalse(neverWoken.submenu.contains { $0.title.hasPrefix("Stop") || $0.command == .review(.stop, key: "l000000000001") })
 
         let wakeOnly = try XCTUnwrap(model.rows.first { $0.title == "observed-claude-code-22222222" })
-        XCTAssertTrue(wakeOnly.submenu.contains { $0.title == "Observed, woken only when idle" })
+        XCTAssertTrue(wakeOnly.submenu.contains { $0.title == "Observed, wakes enabled" })
         XCTAssertTrue(wakeOnly.submenu.contains { $0.title == "Pause checking…" })
         XCTAssertTrue(wakeOnly.submenu.contains { $0.title == "Resume checking…" && $0.command == .review(.resume, key: "l000000000002") })
         XCTAssertFalse(wakeOnly.submenu.contains { $0.title.hasPrefix("Stop") || $0.command == .review(.stop, key: "l000000000002") })

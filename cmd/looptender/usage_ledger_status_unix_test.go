@@ -59,3 +59,29 @@ func TestUsageLedgerStatusSurfacesWhenPresent(t *testing.T) {
 		t.Fatalf("status text missing usage ledger line:\n%s", text)
 	}
 }
+
+func TestTheUsageLedgerLineNamesTheLimitsThatUseIt(t *testing.T) {
+	for _, tc := range []struct{ name, limits, want string }{
+		{"neither", "", "diagnostic only, no decision uses it"},
+		{"another limit", "{max_sends: 5}", "diagnostic only, no decision uses it"},
+		{"tokens", "{max_tokens: 1000}", "the limit max_tokens uses it"},
+		{"cost", "{max_cost_estimate: 2.5}", "the limit max_cost_estimate uses it"},
+		{"both", "{max_tokens: 1000, max_cost_estimate: 2.5}", "the limits max_tokens and max_cost_estimate use it"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			if tc.limits != "" {
+				f.edit("  state_dir: state\n", "  state_dir: state\n  limits: "+tc.limits+"\n")
+			}
+			at := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+			if err := state.RecordUsageLedger(filepath.Join(f.dir, "state"), state.UsageLedgerEntry{At: at, Target: "primary", TurnID: "turn-example-1", Input: i64p(100)}); err != nil {
+				t.Fatal(err)
+			}
+			_, text, errs := f.run("status")
+			want := "usage ledger: input 100 tokens; partial coverage: 1 turn without cost (since 2026-12-11); " + tc.want + "\n"
+			if !strings.Contains(text, want) {
+				t.Fatalf("status lacks %q:\n%s%s", want, text, errs)
+			}
+		})
+	}
+}

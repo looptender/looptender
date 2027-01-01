@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/state"
 )
 
@@ -16,6 +17,7 @@ type usageLedgerStatus struct {
 	Totals  state.UsageLedgerSums  `json:"totals"`
 	Days    []state.UsageLedgerDay `json:"days"`
 	Text    string                 `json:"text"`
+	limits  config.Limits
 }
 
 func describeUsageLedger(l *state.UsageLedger) *usageLedgerStatus {
@@ -79,5 +81,17 @@ func printUsageLedger(w io.Writer, u *usageLedgerStatus) {
 	if u == nil {
 		return
 	}
-	fmt.Fprintf(w, "usage ledger: %s (since %s); diagnostic only, no decision uses it\n", u.Text, u.Since.UTC().Format(time.DateOnly))
+	fmt.Fprintf(w, "usage ledger: %s (since %s); %s\n", u.Text, u.Since.UTC().Format(time.DateOnly), usageLedgerUse(u.limits))
+}
+
+func usageLedgerUse(l config.Limits) string {
+	switch {
+	case l.MaxTokens > 0 && l.MaxCostEstimate > 0:
+		return "the limits max_tokens and max_cost_estimate use it"
+	case l.MaxTokens > 0:
+		return "the limit max_tokens uses it"
+	case l.MaxCostEstimate > 0:
+		return "the limit max_cost_estimate uses it"
+	}
+	return "diagnostic only, no decision uses it"
 }

@@ -41,6 +41,8 @@ func TestCommitments(t *testing.T) {
 		{"make sure always", "I'll make sure to always link the run.", []string{"I'll make sure to always"}},
 		{"inline code", "The hook matches `from now on I'll` in replies.", nil},
 		{"fenced code", "Example:\n```\nFrom now on I'll test first.\n```\nDone.", nil},
+		{"fence in a longer fence", "````md\n```\nFrom now on I'll test first.\n```\n````\nDone.", nil},
+		{"tagged fence in a fence", "```md\n```go\nFrom now on I'll test first.\n```\nDone.", nil},
 		{"tilde fence", "~~~text\nI'll always do this\n~~~\n", nil},
 		{"blockquote", "> From now on I'll keep the notes short.\nRecorded above.", nil},
 		{"double quoted", "You said \"from now on I'll want short replies\", and I saved it.", nil},

@@ -229,7 +229,7 @@ Option names were checked against smolvm v1.45.0: [credential substitution](http
 
 ## Known limits
 
-- **A branch is a second working copy.** If you branch a machine in the middle of a task and supervise both, both copies finish the same task and Looptender wakes both. It does not notice that they share a history.
+- **A branch is a second working copy.** If you branch a machine in the middle of a task and supervise both, both copies finish the same task and Looptender wakes both. It does not notice that they share a history. [Pause the loop](smolvm-inside.md#before-you-copy-a-machine-or-save-a-checkpoint) before you branch a machine or save a checkpoint.
 - **Nothing starts a machine again after your computer restarts.** Start it yourself, as above.
 - **One long pause was tried,** of 90 minutes, and otherwise 25 seconds at most. A computer that sleeps was not: the Mac was kept awake. Looptender sent no notice about a paused machine.
 - **Linux and Windows computers were not tried.** The scripts need a POSIX shell.
