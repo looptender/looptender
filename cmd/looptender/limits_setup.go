@@ -48,6 +48,8 @@ type limitsSetupRequest struct {
 	Default bool               `json:"default,omitempty"`
 
 	UseDefault bool `json:"useDefault,omitempty"`
+
+	GoBack string `json:"goBack,omitempty"`
 }
 
 type limitsSetupStep struct {
@@ -87,6 +89,9 @@ func checkLimitsRequest(r limitsSetupRequest) error {
 	if len(r.Loops) > studioRoutesMaxLoops {
 		return fmt.Errorf("Choose at most %d coordinators at a time.", studioRoutesMaxLoops)
 	}
+	if err := checkLimitsGoBack(r); err != nil {
+		return err
+	}
 	steps := r.asked()
 	if r.Change != nil {
 		if len(r.Steps) > 0 || r.UseDefault {
@@ -99,7 +104,7 @@ func checkLimitsRequest(r limitsSetupRequest) error {
 	if r.UseDefault && (r.Default || len(steps) > 0) {
 		return errors.New("A coordinator either uses the default list or gets steps, not both.")
 	}
-	if len(steps) == 0 && !r.UseDefault {
+	if len(steps) == 0 && !r.UseDefault && (!r.onlyGoBack() || r.Default) {
 		return errors.New("Add at least one step.")
 	}
 	if len(steps) > limitsMaxSteps {
@@ -170,6 +175,9 @@ type limitsLoopChange struct {
 
 	Changes []string `json:"changes"`
 
+	GoBack *limitsGoBack `json:"goBack,omitempty"`
+
+	setBack    string
 	raw        []byte
 	steps      []limitsPlanned
 	moved      map[string]string
@@ -296,7 +304,7 @@ func (s *limitsSetup) base(entry registry.Entry) (*limitsLoopChange, bool) {
 		}
 		c.active = found
 	}
-	if cfg.FallbackSet != nil {
+	if cfg.FallbackSet != nil && !s.req.onlyGoBack() {
 		for _, x := range cfg.FallbackSet.Candidates {
 			if x.Provider != "claude-code" && x.Provider != "codex" || x.BB == nil && x.Claude == nil && x.Codex == nil {
 				return refuse("Its list has a step on " + limitsPlaceOf(x.Agent).said + ", which can only be changed in its own file.")
@@ -313,13 +321,22 @@ func (s *limitsSetup) base(entry registry.Entry) (*limitsLoopChange, bool) {
 }
 
 func (c *limitsLoopChange) refuse(text string) *limitsLoopChange {
-	c.Change, c.Text, c.Changes = limitsRefused, text, []string{}
+	c.Change, c.Text, c.Changes, c.GoBack = limitsRefused, text, []string{}, nil
 	return c
 }
 
 func (s *limitsSetup) loop(entry registry.Entry) *limitsLoopChange {
 	c, ok := s.base(entry)
 	if !ok {
+		return c
+	}
+	if err := c.planGoBack(s.req.GoBack); err != nil {
+		return c.refuse(err.Error())
+	}
+	if s.req.onlyGoBack() {
+		if err := s.goBackOnly(c); err != nil {
+			return c.refuse(err.Error())
+		}
 		return c
 	}
 	var list []config.Candidate
@@ -489,7 +506,7 @@ func (s *limitsSetup) candidates(c *limitsLoopChange) ([]config.Candidate, error
 		switch replaces := agent.BB != nil && kind == limitsKindNew && agent.BB.ReplacesChildren(); {
 		case replaces && lanes != mode:
 			c.own = append(c.own, fmt.Sprintf("Step %d gives lanes at most %s, as in the list it had.", n, limitsPermissionSaid[lanes]))
-		case replaces && step.Permission != "":
+		case replaces && step.Permission != "" && !(old != nil && old.BB != nil && old.BB.NewThreadPermission() == mode && old.BB.ReplacesChildren() && old.BB.SuccessorPermission() == lanes):
 			c.own = append(c.own, fmt.Sprintf("The permission chosen for step %d also covers its lanes: at most %s.", n, limitsPermissionSaid[lanes]))
 		}
 		if at >= 0 {
@@ -557,9 +574,9 @@ func (s *limitsSetup) defaultAllowsMore(c *limitsLoopChange, list []config.Candi
 			continue
 		}
 		if word, now := limitsPermissionWord(x.Agent), s.permissionNow(c); word != "" && now == "" && config.PermissionRank(word) > 0 {
-			return fmt.Sprintf("Step %d of the default list has a permission, %s, that cannot be compared with what the coordinator has now. Give it these steps as a list of its own, and choose the permission there.", i+1, limitsPermissionText(x.Agent))
+			return fmt.Sprintf("Step %d of the default list has a permission, %s, that cannot be compared with what the coordinator has now. Give it these steps as a list of its own, and choose the permission there.", c.number(i)+1, limitsPermissionText(x.Agent))
 		} else if now != "" && config.PermissionRank(word) > config.PermissionRank(now) {
-			return fmt.Sprintf("Step %d of the default list has more permission than the coordinator has now: %s. Give it these steps as a list of its own, and choose the permission there.", i+1, limitsPermissionText(x.Agent))
+			return fmt.Sprintf("Step %d of the default list has more permission than the coordinator has now: %s. Give it these steps as a list of its own, and choose the permission there.", c.number(i)+1, limitsPermissionText(x.Agent))
 		}
 		old := slices.DeleteFunc(slices.Clone(c.candidates()), func(o config.Candidate) bool {
 			return limitsKind(o.Agent, l.Agent) != limitsKind(x.Agent, l.Agent) || o.Provider != x.Provider || !strings.EqualFold(o.Model(), x.Model())
@@ -572,17 +589,17 @@ func (s *limitsSetup) defaultAllowsMore(c *limitsLoopChange, list []config.Candi
 			continue
 		}
 		if slices.ContainsFunc(old, func(o config.Candidate) bool { return !limitsKeepsToolLimits(o.Agent, x.Agent) }) {
-			return fmt.Sprintf("Step %d of the default list may use tools that its own list did not allow. Give it these steps as a list of its own, and choose the permission there.", i+1)
+			return fmt.Sprintf("Step %d of the default list may use tools that its own list did not allow. Give it these steps as a list of its own, and choose the permission there.", c.number(i)+1)
 		}
 		word := limitsPermissionWord(x.Agent)
 		if had.unread || word == "" && had.step != "" {
-			return fmt.Sprintf("Step %d of the default list has a permission that cannot be compared with its own list. Give it these steps as a list of its own, and choose the permission there.", i+1)
+			return fmt.Sprintf("Step %d of the default list has a permission that cannot be compared with its own list. Give it these steps as a list of its own, and choose the permission there.", c.number(i)+1)
 		}
 		if had.step != "" && config.PermissionRank(word) > config.PermissionRank(had.step) {
-			return fmt.Sprintf("Step %d of the default list has more permission than its own list allowed: %s. Give it these steps as a list of its own, and choose the permission there.", i+1, limitsPermissionText(x.Agent))
+			return fmt.Sprintf("Step %d of the default list has more permission than its own list allowed: %s. Give it these steps as a list of its own, and choose the permission there.", c.number(i)+1, limitsPermissionText(x.Agent))
 		}
 		if more := limitsDefaultReaches(x, old); more != "" {
-			return fmt.Sprintf("Step %d of the default list would get %s, which its own list did not allow. Give it these steps as a list of its own, and choose that there.", i+1, more)
+			return fmt.Sprintf("Step %d of the default list would get %s, which its own list did not allow. Give it these steps as a list of its own, and choose that there.", c.number(i)+1, more)
 		}
 	}
 	return ""
@@ -1262,7 +1279,7 @@ func (s *limitsSetup) followFiles(c *limitsLoopChange, list []config.Candidate) 
 
 func (s *limitsSetup) seal(c *limitsLoopChange, raw, listRaw, next []byte) error {
 	classes := c.cfg.Loop.Errors.FailoverOn
-	if !slices.Contains(classes, string(decide.ErrRateLimit)) {
+	if !slices.Contains(classes, string(decide.ErrRateLimit)) && !s.req.onlyGoBack() {
 		classes = append(slices.Clone(classes), string(decide.ErrRateLimit))
 		if edited, ok := setInlineFailoverOn(next, classes); ok {
 			next = edited
@@ -1271,6 +1288,14 @@ func (s *limitsSetup) seal(c *limitsLoopChange, raw, listRaw, next []byte) error
 		} else {
 			return errors.New("Its configuration file is written in a way that cannot be changed here. Change it by hand.")
 		}
+	}
+	if c.setBack != "" {
+		edited, err := limitsSetGoBack(next, c.setBack)
+		if err != nil {
+			return errors.New("Its configuration file is written in a way that cannot be changed here. Change it by hand.")
+		}
+		next, c.Change = edited, limitsChanged
+		c.Changes = append(c.Changes, c.GoBack.Text)
 	}
 	if string(next) != string(raw) {
 		c.configYAML = next
@@ -1281,7 +1306,7 @@ func (s *limitsSetup) seal(c *limitsLoopChange, raw, listRaw, next []byte) error
 	}
 	material, _ := json.Marshal([]any{"limits_setup/2", c.entry, c.st.Target(), raw, listRaw, c.listYAML, c.configYAML, c.listPath, c.create, c.removed})
 	c.expect = fmt.Sprintf("%x", sha256.Sum256(material))
-	c.says = fmt.Sprintf("%q %q %q %+v", c.Before, c.After, c.Changes, c.grants)
+	c.says = fmt.Sprintf("%q %q %q %+v %+v", c.Before, c.After, c.Changes, c.grants, *c.GoBack)
 	return nil
 }
 

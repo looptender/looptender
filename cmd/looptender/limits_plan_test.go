@@ -327,7 +327,7 @@ func TestLimitsPlanGaps(t *testing.T) {
 			}
 		})
 	}
-	tested := []string{limitsGapLanes, limitsGapNotChecking}
+	tested := []string{limitsGapLanes, limitsGapNotChecking, limitsGapStaysAway}
 	for _, c := range limitsCompareCases() {
 		tested = append(tested, c.gap)
 	}
@@ -361,7 +361,7 @@ func TestLimitsPlanMoreLanesThanCanMove(t *testing.T) {
 	if got := loop(seven, 0); !slices.Contains(got, limitsGapLanes) {
 		t.Fatalf("7 lanes with room for 5: %v", got)
 	}
-	if got := loop(five, 0); len(got) != 0 {
+	if got := loop(five, 0); slices.Contains(got, limitsGapLanes) {
 		t.Fatalf("5 lanes with room for 5: %v", got)
 	}
 	if got := loop(two, cfg.Loop.Limits.MaxChildSuccessors-1); !slices.Contains(got, limitsGapLanes) {
@@ -390,7 +390,7 @@ func TestLimitsPlanSkipsWhatItAlreadyRuns(t *testing.T) {
 	if len(l.Skipped) != 2 || l.Skipped[0].Code != limitsReasonCurrent || l.Skipped[1].Code != limitsReasonOff {
 		t.Fatalf("skipped = %+v", l.Skipped)
 	}
-	if len(l.Gaps) != 0 || l.List != limitsListDefault {
+	if !slices.Equal(limitsCodes(l), []string{limitsGapStaysAway}) || l.List != limitsListDefault {
 		t.Fatalf("list %s gaps %+v", l.List, l.Gaps)
 	}
 	if want := "At a Claude limit: Claude Code Sonnet 5.5 medium takes over in the same conversation. Ready; checked 20 min ago."; l.Summary != want {
@@ -435,7 +435,7 @@ func limitsFixtureWorld(t *testing.T) *limitsTestWorld {
 	w := newLimitsTestWorld(t, limitsTestDefault)
 	standard := "  routes: standard\n  routes_allow:\n    - new_conversation\n"
 	reset, soon := w.now.Add(52*time.Hour), w.now.Add(3*time.Hour)
-	atlas := limitsTestLoop{name: "example-atlas", routes: standard, control: limitsOn(), health: w.passed("claude-medium", "codex-new")}
+	atlas := limitsTestLoop{name: "example-atlas", routes: standard, control: limitsOn(), health: w.passed("claude-medium", "codex-new"), extra: "  switch_back: {enabled: true}\n"}
 	w.add(t, atlas)
 	atlas.health["primary"] = &health.Entry{Usage: &probe.Usage{At: w.now.Add(-6 * time.Minute), Source: probe.UsageSourceClaude, Identity: probe.UsageIdentity(w.cfgs["example-atlas"].Loop.PrimaryCandidate()), Windows: []probe.UsageWindow{
 		{Key: "five_hour", Used: 0.35, ResetsAt: &soon}, {Key: "seven_day", Used: 0.41, ResetsAt: &reset}, {Key: "seven_day_opus", Used: 0.83, ResetsAt: &reset}}}}
@@ -451,7 +451,7 @@ func limitsFixtureWorld(t *testing.T) *limitsTestWorld {
 	w.add(t, limitsTestLoop{name: "example-ember", routes: standard, control: control.File{Enabled: true, AwaitingUser: true, Note: "Choose the fictional release date"}, health: w.passed("claude-medium", "codex-new")})
 	w.add(t, limitsTestLoop{name: "example-fjord", own: limitsTestOwn, control: control.File{Enabled: true, Paused: true}, health: map[string]*health.Entry{"codex-new": w.checked(-time.Hour, false, "rate_limit")}})
 	w.add(t, limitsTestLoop{name: "example-grove", own: limitsTestOwn, control: control.File{Enabled: true, Completed: true}})
-	w.add(t, limitsTestLoop{name: "example-harbor", agent: limitsTestClaudeHeadless, own: limitsTestHeadlessSteps, control: limitsOn(), health: w.passed("claude-medium", "codex-headless")})
+	w.add(t, limitsTestLoop{name: "example-harbor", agent: limitsTestClaudeHeadless, own: limitsTestHeadlessSteps, control: limitsOn(), health: w.passed("claude-medium", "codex-headless"), extra: "  switch_back: {enabled: false}\n"})
 	w.add(t, limitsTestLoop{name: "example-inlet", own: limitsTestMixed, control: limitsOn(), health: w.passed("codex-headless")})
 	w.add(t, limitsTestLoop{name: "example-juniper", agent: limitsTestWatched, control: limitsOn()})
 	for i, name := range []string{"example-atlas", "example-harbor"} {
@@ -741,7 +741,7 @@ func TestLimitsPlanHeadless(t *testing.T) {
 	w := newLimitsTestWorld(t, limitsTestDefault)
 	t.Setenv("PATH", t.TempDir())
 	l := w.one(t, limitsTestLoop{name: "example-harbor", agent: limitsTestClaudeHeadless, own: limitsTestHeadlessSteps, control: limitsOn(), health: w.passed("claude-medium", "codex-headless")})
-	if l.RunsIn.Code != "claude_headless" || len(l.Steps) != 2 || len(l.Gaps) != 0 || l.Caps != nil {
+	if l.RunsIn.Code != "claude_headless" || len(l.Steps) != 2 || !slices.Equal(limitsCodes(l), []string{limitsGapStaysAway}) || l.Caps != nil {
 		t.Fatalf("headless = %+v", l)
 	}
 	first, second := l.Steps[0], l.Steps[1]

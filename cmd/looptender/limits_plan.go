@@ -63,6 +63,7 @@ const (
 	limitsGapTooFewReady   = "too_few_ready"
 	limitsGapUnconfirmed   = "conversation_unconfirmed"
 	limitsGapUnreadable    = "unreadable"
+	limitsGapStaysAway     = "does_not_come_back"
 	limitsReasonReady      = "ready"
 	limitsReasonCurrent    = "in_use_now"
 	limitsReasonOff        = "switched_off"
@@ -90,7 +91,7 @@ var limitsSkippedCodes = []string{limitsReasonCurrent, limitsReasonOff, limitsGa
 
 var limitsGapCodes = []string{
 	limitsGapUnreadable, limitsGapWatched, limitsGapHeld, limitsGapNotChecking, limitsGapCurrentHeld, limitsGapRefusal, limitsGapAllowance, limitsGapPersonHere, limitsGapHours, limitsGapUnconfirmed, limitsGapNoFallback, limitsGapMovingOff, limitsGapNotSeen, limitsGapCapSpent, limitsGapTooFewReady,
-	limitsGapAccountHeld, limitsGapPayPerUse, limitsGapSameLimit, limitsGapNotAllowed, limitsGapNotUsable, limitsGapCheckFailed, limitsGapNeverChecked, limitsGapCheckOld, limitsGapOneAccount, limitsGapLanes,
+	limitsGapAccountHeld, limitsGapPayPerUse, limitsGapSameLimit, limitsGapNotAllowed, limitsGapNotUsable, limitsGapCheckFailed, limitsGapNeverChecked, limitsGapCheckOld, limitsGapOneAccount, limitsGapLanes, limitsGapStaysAway,
 }
 
 const limitsBasisText = "This is what is known now. The check at the limit decides: it tries a step once more before moving to it, and goes on to the next one if that fails."
@@ -333,6 +334,7 @@ type limitPlanFacts struct {
 	cur     config.Candidate
 	here    config.Agent
 	working *int
+	raw     []byte
 }
 
 func buildLimitsPlan(ctx context.Context, o limitsPlanOptions) (limitsPlan, error) {
@@ -514,6 +516,9 @@ func (w *limitsPlanWorld) loop(ctx context.Context, entry registry.Entry) limitP
 		return limitsUnreadableLoop(entry, "This loop's working hours cannot be read.")
 	}
 	x.working = w.workingLanes(entry)
+	if x.raw, err = fallbackAddReadFile(cfg.Path()); err != nil {
+		return limitsUnreadableLoop(entry, "This loop's configuration cannot be read.")
+	}
 	return w.describe(x)
 }
 
