@@ -34,7 +34,7 @@ func updateHoldFromAnnotated(dir, operation, origin string, fn func(*control.Fil
 	return updateControlWith(dir, operation, origin, true, fn, annotate, routine...)
 }
 
-const busyControlsWait = 2 * time.Second
+var busyControlsWait = 2 * time.Second
 
 func whileControlsAreBusy(save func() (control.File, error)) (control.File, error) {
 	for until := time.Now().Add(busyControlsWait); ; time.Sleep(20 * time.Millisecond) {

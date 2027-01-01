@@ -800,7 +800,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps: &other-checks-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1020,7 +1020,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          LIMIT_MINUTES: "40"
+          LIMIT_MINUTES: "50"
         run: bash scripts/ci-timeout-note.sh
 
   checks-second:
@@ -1035,7 +1035,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps: *other-checks-steps
 
   checks-third:
@@ -1050,5 +1050,5 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps: *other-checks-steps

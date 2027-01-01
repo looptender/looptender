@@ -770,8 +770,8 @@ class WorkflowTests(unittest.TestCase):
                 ('failure-retried', "needs.checks.result == 'abandoned'", "needs.checks.result == 'failure'"),
                 ('other-image', '        os: [macos-26]', '        os: [ubuntu-24.04]'),
                 ('write', '      actions: read', '      actions: write'),
-                ('optional', '    timeout-minutes: 40\n', '    timeout-minutes: 40\n    continue-on-error: true\n'),
-                ('limit', '    timeout-minutes: 40\n', '    timeout-minutes: 60\n')):
+                ('optional', '    timeout-minutes: 50\n', '    timeout-minutes: 50\n    continue-on-error: true\n'),
+                ('limit', '    timeout-minutes: 50\n', '    timeout-minutes: 60\n')):
             later = WORKFLOW[cut:]
             self.assertIn(old, later)
             with self.subTest(mutation=name), self.assertRaises(AssertionError):

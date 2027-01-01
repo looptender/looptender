@@ -51,14 +51,23 @@ func shutControls(t *testing.T, dir, how string) (open func()) {
 		}
 		return func() { _ = os.Chmod(at, 0o600) }
 	case "locked by another process":
-		held, err := lock.AcquireNamed(dir, lock.Control)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return func() { _ = held.Release() }
+		release, full := lockControls(t, dir), busyControlsWait
+		busyControlsWait = 100 * time.Millisecond
+		open := func() { release(); busyControlsWait = full }
+		t.Cleanup(open)
+		return open
 	}
 	t.Fatal(how)
 	return nil
+}
+
+func lockControls(t *testing.T, dir string) (release func()) {
+	t.Helper()
+	held, err := lock.AcquireNamed(dir, lock.Control)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func() { _ = held.Release() }
 }
 
 func startsOf(t *testing.T, r *runningTurn) int {
@@ -147,8 +156,7 @@ func TestAStopSavedOutsideTheControlsEndsTheRunningTurn(t *testing.T) {
 func TestAStopWaitsAShortTimeForBusyControls(t *testing.T) {
 	r := newRunningTurn(t, state.Primary, codexStandIn)
 	r.kill(t)
-	open := shutControls(t, r.dir, "locked by another process")
-	time.AfterFunc(300*time.Millisecond, open)
+	time.AfterFunc(300*time.Millisecond, lockControls(t, r.dir))
 	if code, text := r.stop("stop"); code != exitOK || !holdsOf(t, r.dir).Stop {
 		t.Errorf("%d %s", code, text)
 	}
