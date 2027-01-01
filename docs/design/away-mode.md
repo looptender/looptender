@@ -2383,7 +2383,11 @@ sentence in 13.4 allows one added sentence, and only for a person's message.
 
 It prints nothing for a session it cannot tie to one loop: a lane, a thread the
 loop has left, a superseded loop, a thread several loops claim, or session
-records it cannot read. It also prints nothing in a Claude Code session outside
+records it cannot read. In BB the active route must name the requesting
+thread, the configured primary must match any transfer binding, and any
+recorded owner must match the thread. The hook checks again after looking
+up the turn. A pending transfer or ownership move suppresses the line.
+It also prints nothing in a Claude Code session outside
 BB that Looptender did not start, because a folder alone does not show that a
 session is the loop's.
 

@@ -347,3 +347,95 @@ func TestAwayHookPrintAndDoctor(t *testing.T) {
 	t.Setenv("BB_THREAD_ID", "thr_example")
 	says("unavailable", "only from this route's own BB thread")
 }
+
+func TestAwayHookVerifiesCurrentThreadBeforeReadingBB(t *testing.T) {
+	f := newAwayHookFixture(t)
+	f.afk(t)
+	line := awayWakeLine(f.loadConfig(t, f.cfg).Loop)
+	check := func(want string) {
+		t.Helper()
+		for _, event := range []string{away.HookEventStart, away.HookEventTurn} {
+			if got := f.hook(t, event); got != want {
+				t.Errorf("%s: got %q, want %q", event, got, want)
+			}
+		}
+	}
+	bind := func(id string) {
+		t.Helper()
+		if _, err := control.Update(f.stateDir, func(c *control.File) {
+			if err := control.BindBBTarget(c, id); err != nil {
+				t.Fatal(err)
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bind("thr_next")
+	check("")
+	raw, err := os.ReadFile(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, f.cfg, strings.ReplaceAll(string(raw), awayHookThread, "thr_next"), 0o600)
+	check("")
+	if _, err := os.Stat(filepath.Join(f.bbDir, "calls")); !os.IsNotExist(err) {
+		t.Error("queried BB for the previous thread")
+	}
+	f.supervise(t, session.Identity{Kind: "bb", ID: "thr_next"}, awayT0.Add(time.Minute))
+	t.Setenv("BB_THREAD_ID", "thr_next")
+	check(line)
+	write(t, filepath.Join(f.stateDir, control.FileName), "{", 0o600)
+	check("")
+}
+
+func TestAwayHookChecksTheActiveFallback(t *testing.T) {
+	f := newAwayHookFixture(t)
+	f.afk(t)
+	if err := state.Save(f.stateDir, state.File{ActiveTarget: "claude-other-account"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.hook(t, away.HookEventStart); got != "" {
+		t.Errorf("inactive primary: %q", got)
+	}
+	f.supervise(t, session.Identity{Kind: "bb", ID: "thr_alt"}, awayT0.Add(time.Minute))
+	t.Setenv("BB_THREAD_ID", "thr_alt")
+	var c control.File
+	if err := control.BindBBTarget(&c, awayHookThread); err != nil {
+		t.Fatal(err)
+	}
+	if err := control.Save(f.stateDir, c); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.hook(t, away.HookEventStart); got != "" {
+		t.Errorf("ownership has not followed the fallback: %q", got)
+	}
+	if moved, err := control.FollowHandoff(&c, awayHookThread, c.Ownership.Generation, "thr_alt", awayT0); err != nil || !moved {
+		t.Fatalf("handoff: %v %v", moved, err)
+	}
+	if err := control.Save(f.stateDir, c); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.hook(t, away.HookEventStart); got != awayWakeLine(f.loadConfig(t, f.cfg).Loop) {
+		t.Errorf("current fallback: %q", got)
+	}
+}
+
+func TestAwayHookUnknownAfterReadingBB(t *testing.T) {
+	f := newAwayHookFixture(t)
+	f.afk(t)
+	t.Setenv("EXAMPLE_AWAY_RECORD", filepath.Join(f.awayDir, away.StateName))
+	testexec.Script(t, filepath.Join(f.dir, "bin", "bb"), "#!/bin/sh\nprintf '{' > \"$EXAMPLE_AWAY_RECORD\"\necho '[]'\n")
+	if got := f.hook(t, away.HookEventTurn); got != away.TurnUnknown {
+		t.Errorf("changed away record: %q", got)
+	}
+}
+
+func TestAwayHookChecksOwnershipAgainAfterReadingBB(t *testing.T) {
+	f := newAwayHookFixture(t)
+	f.afk(t)
+	t.Setenv("EXAMPLE_CONTROL", filepath.Join(f.stateDir, control.FileName))
+	testexec.Script(t, filepath.Join(f.dir, "bin", "bb"), "#!/bin/sh\nprintf '{' > \"$EXAMPLE_CONTROL\"\necho '[]'\n")
+	if got := f.hook(t, away.HookEventTurn); got != "" {
+		t.Errorf("changed control record: %q", got)
+	}
+}

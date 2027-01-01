@@ -101,7 +101,7 @@ func awayHookLoop() (found *session.Supervisor, supervised bool) {
 			return nil, false
 		}
 		for _, s := range recorded {
-			if last, _, ok := session.LastSupervised(dir, s.StateDir); ok && last == id && !awayHookSuperseded(s.StateDir) {
+			if last, _, ok := session.LastSupervised(dir, s.StateDir); ok && last == id {
 				list = append(list, s)
 			}
 		}
@@ -119,15 +119,30 @@ func awayHookLoop() (found *session.Supervisor, supervised bool) {
 	return &list[0], supervised
 }
 
-func awayHookSuperseded(stateDir string) bool {
-	c, err := control.Load(stateDir)
-	return err == nil && c.SupersededBy != ""
+func awayHookCurrent(cfg *config.Config, thread string) bool {
+	c, err := control.Load(cfg.Loop.StateDir)
+	if err != nil || control.CheckTransferReady(c) != nil || control.CheckOwner(c, thread, false) != nil {
+		return false
+	}
+	if c.BBTarget != "" && c.BBTarget != bbThreadOf(cfg) {
+		return false
+	}
+	st, err := state.Load(cfg.Loop.StateDir)
+	if err != nil || st.PendingOwnerMove != nil {
+		return false
+	}
+	active, _, missing := currentTargetThread(cfg, st)
+	return missing == "" && active == thread && cfg.CheckSources() == nil
 }
 
 func awayHookText(ctx context.Context, s session.Supervisor, supervised bool, event string) string {
 	cfg, err := config.Load(s.Config)
 	if err != nil || session.CleanPath(cfg.Loop.StateDir) != session.CleanPath(s.StateDir) {
 		return away.TurnUnknown
+	}
+	thread := os.Getenv("BB_THREAD_ID")
+	if !supervised && !awayHookCurrent(cfg, thread) {
+		return ""
 	}
 	line := awayTurnText(cfg.Loop, "")
 	if strings.HasPrefix(line, away.TurnUnknown) {
@@ -138,7 +153,15 @@ func awayHookText(ctx context.Context, s session.Supervisor, supervised bool, ev
 	}
 	ctx, cancel := context.WithTimeout(ctx, awayHookStarterLimit)
 	defer cancel()
-	return awayTurnText(cfg.Loop, awayHookStarter(ctx, cfg.Loop, os.Getenv("BB_THREAD_ID")))
+	from := awayHookStarter(ctx, cfg.Loop, thread)
+	line = awayTurnText(cfg.Loop, from)
+	if !awayHookCurrent(cfg, thread) {
+		return ""
+	}
+	if strings.HasPrefix(line, away.TurnUnknown) {
+		return away.TurnUnknown
+	}
+	return line
 }
 
 func awayHookStarter(ctx context.Context, loop config.Loop, thread string) string {
