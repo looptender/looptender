@@ -22,10 +22,10 @@ exist today, with their release and verification status.
 | Concern | One loop (Looptender) | A fleet of loops and lanes (coordinator or person) |
 | --- | --- | --- |
 | **Session health and wakes** | Observes structured state; wakes idle turns, nudges stalled turns, and re-prompts failures within caps. | Decides which loops should exist, when to start or retire them, and whether an idle lane's work is actually done. |
-| **Bounds and spend** | Enforces per-loop `max_sends`, `deadline`, and `no_progress_timeout` (with per-loop token/estimate limits planned in [B2](roadmap.md#spend)). | Allocates shared provider quota, disk space, and host capacity across loops; pauses lower-priority loops when resources get tight. |
+| **Bounds and spend** | Enforces per-loop `max_sends`, `deadline`, and `no_progress_timeout`, and from v0.6.0 (fixture-tested only) `max_tokens` and `max_cost_estimate`, checked when a turn ends. | Allocates shared provider quota, disk space, and host capacity across loops; pauses lower-priority loops when resources get tight. |
 | **Routes and limits** | Probes candidates, moves on a proven usage limit or `switch_at`, and returns after reset. | Chooses lane models and effort levels, and balances multi-loop demand across accounts. |
 | **Safety and holds** | Enforces `stop` and `pause` first; holds on account restrictions and pending questions; never treats a refusal as a limit, nor an unknown error by itself (a person may say that one error was a limit, once). | Clears provider restrictions after resolving them, answers human gates, and approves external actions. |
-| **Code and Git** | Reads Git metadata for progress; never edits, commits, or merges project repositories (beyond opt-in lane worktrees or a confirmed coordinator worktree). | Assigns disjoint file and worktree ownership, resolves conflicts, reviews diffs and tests, sequences stacked PRs, and merges. |
+| **Code and Git** | Reads Git metadata for progress; never edits, commits, or merges project repositories (beyond opt-in lane worktrees, a confirmed coordinator worktree, starter rules a person applies with [`cortex pack apply`](cortex-pack.md), or a [lane cleanup](lane-disk.md#cleanup-a-person-frees-what-the-inventory-lists) a person approves). | Assigns disjoint file and worktree ownership, resolves conflicts, reviews diffs and tests, sequences stacked PRs, and merges. |
 | **Verification** | Runs structured adapter and probe checks; records private local metadata. | Performs independent review, verifies CI on the exact head and base, and runs live acceptance checks. |
 
 ## What Looptender does automatically for one loop
@@ -39,9 +39,10 @@ Within a single supervised loop on one [device](glossary.md), each
   what to do.
 - **Bounded wakes and recovery.** Idle sessions are woken, stalled turns are
   nudged, and failed turns are re-prompted within explicit per-loop caps:
-  `max_sends`, `deadline`, and `no_progress_timeout`. Per-loop token and cost
-  estimate limits (`max_tokens`, `max_cost_estimate`) remain planned on the
-  [roadmap](roadmap.md#spend) (`B2`).
+  `max_sends`, `deadline`, and `no_progress_timeout`. From v0.6.0
+  (fixture-tested only), `max_tokens` and `max_cost_estimate` also hold the loop
+  when a turn ends over the [limit](configuration.md#limits); a running turn is
+  never cancelled.
 - **Stop and pause precedence.** Once configuration is verified, `stop` and
   `pause` win on the next check over every other rule, including wakes, probes,
   and route moves.

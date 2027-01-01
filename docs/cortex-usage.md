@@ -135,7 +135,8 @@ that has a usage setting. For each project:
 
 - **Sessions**: how many sessions first touched Cortex (index, recall, a
   record or `due`) and how many first read conversation history. A session
-  where neither was seen is counted as not observed.
+  with neither leaves no event in the log, so the report cannot count it and
+  `not observed` reads 0.
 - **Reads**: index reads, record files opened, history reads.
 - **Recall**: queries, and how many returned no records. Query text is shown
   only with `--private`, in text and in JSON.
