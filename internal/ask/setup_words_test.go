@@ -46,7 +46,7 @@ func TestSetupSaysWhenAnEffortIsAGuess(t *testing.T) {
 		"this is high priority: active ones go to opus 5.6":     "",
 		"all high priority coordinators go to opus 5.6":         "",
 		"active ones go to opus 5.6":                            "",
-		"active ones go to opus 5.6 on extra high":              "",
+		"active ones go to opus 5.6 on extra high":              ", a guess",
 		"active ones go to opus 5.6, since the stakes are high": "high, a guess",
 	} {
 		f, problem := readSetupForm([]byte(setupTestSteps(`{"model":"opus 5.6","effort":"high"}`)), setupTalkOf(Conversation{}, typed))

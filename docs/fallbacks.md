@@ -50,6 +50,8 @@ other agents, and a mix of them. `bb` does not need to be installed.
   holds for a person. Grok Build never gives a reset time.
 - When [subscription switching](accounts.md) is on for the sign-in it uses,
   another Claude subscription with room is used first, and the text says so.
+- When a coordinator moves at a limit but nobody has chosen whether it comes
+  back, "does not come back" is among the things to fix, with the command.
 - A step that is what the coordinator already runs, is switched off, or shares
   a usage limit with it is listed as not used, with the reason.
 - Usage that was not read is "unknown". When several limits are known, the one
@@ -66,6 +68,7 @@ and never decides what a loop does at a limit.
 
     looptender limits set --loop NAME --step STEP --step STEP ...
     looptender limits set --loop NAME --use-default
+    looptender limits set --loop NAME --go-back automatic|person
 
 This sets every step, in order, for one or more coordinators, headless or in
 BB. The list you give replaces the one they have. It shows the provider of each
@@ -81,6 +84,17 @@ review. You can also [ask for it in your own words](ask.md#setting-fallbacks-by-
 
 - `--default` also makes it the default list. `--use-default` gives a
   coordinator the default list again; its own file stays, unused.
+- **Going back after the reset.** The review says for each coordinator whether
+  it goes back to what it ran first by itself (`automatic`), or stays where it
+  moved until a person moves it back (`person`). That is the same for another
+  model and for another provider. A coordinator that gets its first list goes
+  back by itself, with the [usual times](#switching-back), unless you say
+  `--go-back person`. One that has a list keeps what it has; when nobody has
+  chosen, the review says so. `--go-back` without steps changes only this. It is
+  saved in the coordinator's own `loop.switch_back.enabled`, so the default list
+  cannot hold it. When its first model cannot be checked, or is paid by use, it
+  cannot go back by itself, and the review names the reason and the fix. A
+  session Looptender only watches never moves.
 - A step without `permission=` gets the permission the coordinator has now, but
   never more than the list it replaces allowed. The same model on the same
   account, started the same way, is the same step and keeps the permission it
@@ -925,7 +939,7 @@ By default, returning to the primary is manual:
 keepgoing retarget primary
 ```
 
-To return automatically, turn on switch-back in `keepgoing.yaml`:
+To return automatically, use [`looptender limits set --go-back automatic`](#set-the-whole-list-at-once), which a first list proposes, or turn on switch-back in `keepgoing.yaml`:
 
 ```yaml
 loop:
