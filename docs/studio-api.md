@@ -470,6 +470,11 @@ Rules:
     most once a minute; for a held one `held`, `outcome`, `code` and `until`. A
     `code` Looptender does not know is sent as `other`
     ([one wake at a time](sessionpipe.md)).
+  - `carryOn` (from v0.7.0): what a person can do while an observed session is
+    at a usage limit: `state` (`ready`, `needs_setup` or `routes_spent`), `text`,
+    `resetsAt` when known, `hasBrief`, and with identifiers also `command`, which
+    a person runs themselves
+    ([carry on at a limit](native-lanes.md#carry-on-at-a-limit)).
 
   `lineage` and `continuedIn` carry keys only, never a loop's name, thread or
   path, and the loop a key names may not be in `loops`. No `text` carries a

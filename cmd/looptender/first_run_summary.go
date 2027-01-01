@@ -79,6 +79,9 @@ func statusNextStep(out statusOut) string {
 		if out.Daemon.State != "responsive" {
 			return "no supervisor answers; run start, or check the service or scheduler that runs this loop's checks"
 		}
+		if out.CarryOn != nil {
+			return out.CarryOn.line()
+		}
 		if pw := out.SessionpipeWake; pw != nil && pw.Held {
 			return sessionpipeWakeStep(pw.Outcome, pw.Code)
 		}

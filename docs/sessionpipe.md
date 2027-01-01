@@ -666,12 +666,14 @@ policy class in a turn's error, so a declined Claude Code turn still reads as
 unknown or as finished.
 
 **What a known limit changes.** An observed loop still has no fallbacks, routes
-or switch-back, so a limit never moves it. A limit gives two things:
+or switch-back, so a limit never moves it. A limit gives three things:
 
 - *The wait and the reset time.* An errored turn of class rate_limit, with a
   spent window whose reset is ahead, is recorded as a limit wait: the reason
   reads "at a usage limit that resets in …". With no spent window in the session's last reading,
   the reset time is unknown and the reason says so.
+- *A way to carry on.* `status` and `doctor` show a command that starts a lane
+  meanwhile, which you run ([how](native-lanes.md#carry-on-at-a-limit)).
 - *No wake into a limit.* With `send: wake_only`, a session that is between
   turns while its last reading shows a spent window is not woken until that
   window's reset. A turn that ended well after the reading, or a later reading

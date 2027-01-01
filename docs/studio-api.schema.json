@@ -499,6 +499,9 @@
         "sessionpipeWake": {
           "$ref": "#/$defs/loopSessionpipeWake"
         },
+        "carryOn": {
+          "$ref": "#/$defs/loopCarryOn"
+        },
         "sends": {
           "type": "object",
           "required": [
@@ -1680,6 +1683,39 @@
         },
         "until": {
           "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "loopCarryOn": {
+      "type": "object",
+      "description": "Unreleased. What a person can do while the observed session is at a usage limit: start a lane themselves. Absent when the last check read no limit, a lane is running, requested or unknown, or the loop is not enabled. Looptender never runs the command.",
+      "required": [
+        "state",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": [
+            "ready",
+            "needs_setup",
+            "routes_spent"
+          ],
+          "description": "ready: a lane can be started. needs_setup: no lane route, no repository or lanes not enabled. routes_spent: no lane route can start now."
+        },
+        "text": {
+          "type": "string"
+        },
+        "resetsAt": {
+          "$ref": "#/$defs/time"
+        },
+        "hasBrief": {
+          "type": "boolean",
+          "description": "True when the brief file is there. Its content is never read for this."
+        },
+        "command": {
+          "type": "string",
+          "description": "The command a person runs in a terminal. Sent only with identifiers, since it names paths."
         }
       }
     },
