@@ -2506,6 +2506,29 @@ Each notification poll shares the tick lock with normal ticks and retargets and 
 
 This acceleration applies to `keepgoing daemon` only. Cron, BB automations, and other external schedulers invoke `tick` on their own cadence; their timers are not changed. Fixtures cover completed/failed/interrupted notices, batching, deduplication, saved-cursor restart, control holds, other active lanes, pending parent interactions, lock contention, and bounded slow queries. No live lane turns or paid calls were started for this verification. Confirmed pending lane input discovered during an early completion check advances an escalation tick instead of a wake; the same hold rules apply.
 
+### Early checks at a turn's end
+
+The daemon does not wait a whole `interval` after a turn ends when Looptender can see the end. It brings the ordinary check forward, and that check applies every rule as usual.
+
+| Agent | How the end is seen |
+| --- | --- |
+| Headless Claude Code, Codex and custom agents | The turn's wrapper leaves a [wake hint](wake-hints.md) (v0.6.0) |
+| Antigravity, Grok Build and other agents over ACP | The same hint (from v0.7.0) |
+| BB | The daemon reads it in the log it already polls for lane outcomes, with or without the BB plugin (from v0.7.0). It needs the time BB gives the `turn/completed` event |
+| `process` | The daemon runs the status command every 30 seconds while a turn may be running (from v0.7.0). [`process.turn_end_poll`](configuration.md#process) changes that, and `0s` turns it off |
+
+An early check comes at least 15 seconds after the one before. On BB it uses a turn end for up to 30 seconds; if the thread still shows active after that, the ordinary interval applies.
+
+**With `process`,** the daemon counts a turn as ended when it saw it running and then not running, or when the status command says with `endedSecondsAgo` that it ended after the last check. A turn that begins and ends between two reads, with no `endedSecondsAgo`, waits for the ordinary interval: without either sign, a status command that is slow to show a new turn would look like a turn that is over. A read that fails, or takes longer than 5 seconds, changes nothing. While it runs, a stop or a pause waits for it. Nothing is read while the loop is stopped, paused, held or completed, has used up its sends, or has no turn that may be running.
+
+#### When early checks stop
+
+From v0.7.0, after five short turns in a row that changed nothing Looptender can see, a turn's end no longer brings a check forward, for any agent. Only the early checks stop: the ordinary interval, the no-progress limit, the caps, stop and pause work as before. A turn is short when it ended less than 2 minutes after the wake that started it, by Looptender's own records. If either time is missing, it counts as short. With `process`, the end comes from `endedSecondsAgo`; **a status command that does not report it goes back to the ordinary interval after five turns that changed nothing**, however long they were. The count goes back to 0 when an idle wake follows a longer turn or a change. What counts as a change is the same as for [idle spacing](configuration.md#spacing-idle-wakes-that-changed-nothing), whether or not that is on: a commit or a change to a tracked file in `progress.repositories`, another turn, a lane's outcome or error, or a new goal, control or route.
+
+**An agent that does real work in turns under 2 minutes, with no repository listed, goes back to the ordinary interval after five turns.** Looptender cannot see that work. List the repository in `progress.repositories` to keep the early checks.
+
+`status` says so on an `early checks: off` line, and `status --json` in `earlyChecks`. A lane's outcome on BB still brings a check forward. The count is in `early-checks.json` in the state directory. If it cannot be read, the daemon uses the ordinary interval, and the next idle wake starts the count over.
+
 ### Free lane slots
 
 From v0.6.0, opt-in, fixture-tested only. While a lane works, an idle coordinator gets no ordinary wake, even when most of its lanes have finished. With `progress.lane_slots: 4` ([configuration](configuration.md)), a person says how many lanes the loop is expected to keep busy. `init --lane-slots 4` writes the key, and `--succeeds` carries it. **New coordinator** in Studio, with lanes on, writes 4 or its cap on running lanes when that is lower (2 today) and says so in the review; with lanes off it writes no key.

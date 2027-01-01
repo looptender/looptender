@@ -3,12 +3,18 @@ package bb
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
 
 func (a *Adapter) PollWake(ctx context.Context) bool {
 	before := a.loadCursor().LastSeq
 	c, ok := a.scan(ctx)
-	return ok && ctx.Err() == nil && c.ChildOutcomeSeq > before && c.ChildOutcomeSeq >= c.TurnSeq
+	a.turnEndedAt = time.Time{}
+	if !ok || ctx.Err() != nil {
+		return false
+	}
+	a.turnEndedAt = c.TurnEndedAt
+	return c.ChildOutcomeSeq > before && c.ChildOutcomeSeq >= c.TurnSeq
 }
 
 func childOutcome(e event, parent string) bool {
