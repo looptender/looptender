@@ -155,8 +155,8 @@ Any value other than `yes` leaves it off. When on, `turn.sh` starts Claude Code 
 | The last turn finished | `idle` | Wakes the agent, within your limits |
 | The last turn failed | `error`, class `unknown` | Prompts again, then holds, by your [error rules](configuration.md#errors) |
 | The machine is paused | `pending` | Waits. Work continues after you resume it. |
-| The machine is stopped, was killed or was deleted | `idle` with `gone: true` | Holds for you at once |
-| The machine restarted in the middle of a turn | `idle` with `gone: true` | Holds for you at once |
+| The machine is stopped, was killed or was deleted | `idle` with `gone: true` | Holds for you at its next check |
+| The machine restarted in the middle of a turn | `idle` with `gone: true` | Holds for you at its next check |
 | The machine cannot be reached | nothing, exit 1 | Sends nothing and counts a failed check |
 
 **Why the script compares boot ids.** Files survive a stop and start. The agent does not. `send.sh` saves the machine's boot id with each turn, and `status.sh` compares it with the current one. Without that, a file left from before the restart would make a dead agent look busy.
@@ -179,6 +179,25 @@ cannot_read() {
 ```
 
 This is safe but silent on those versions. Looptender does nothing, counts nothing and sends no notice, however long the machine is out of reach. Check on the loop yourself.
+
+## Leave it working alone
+
+On January 1, 2027, a real agent [worked alone in a machine](whole-computer.md#a-real-agent-on-that-desktop) until its project was done. Three things made that work well:
+
+- **Give the work parts and a clear end.** A file in the project listed the parts. The prompt said: do the next open part, check it, tick it off, commit, end the turn.
+- **Let the agent say that it is finished.** Otherwise Looptender goes on waking a finished agent until `max_sends` is used up. Tell the agent in the prompt to create `/work/project/FINISHED` when everything is done, and add this to your own copy of `status.sh`, just before `if [ -f exit ]; then`:
+
+  ```sh
+  if [ -f exit ] && [ -e /work/project/FINISHED ]; then
+    echo "{\"state\":\"idle\",\"awaitingInput\":true}"
+    exit 0
+  fi
+  ```
+
+  Looptender then sends nothing more, and a loop with a [`report`](configuration.md#report-yield-daemon) section tells you once that it waits for you. **The agent writes this file, so it is the agent's word.** Nothing checks that the work is really done. To go on, delete the file.
+- **Check more often.** Looptender sees the end of a turn at its next check, every 5 minutes by default. With short turns, most of the time is spent waiting. `daemon: {interval: 1m}` shortens that. It was not part of that run.
+
+Set `max_sends`, and a spending cap for each turn with `--max-budget-usd` in `turn.sh`. **Claude Code's reported cost adds up when a conversation is resumed:** each turn's figure includes the turns before it, so do not add them together.
 
 ## Pause, resume and restart
 

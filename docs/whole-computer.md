@@ -43,7 +43,27 @@ Any virtual machine will do if it has these:
 - [A desktop in that machine](smolvm-desktop.md), which you can watch and record
 - [Only the agent in the machine](smolvm.md), with Looptender on your computer
 
-On January 1, 2027, the v0.6.0 release ran there with the desktop. A loop moved through three steps at usage limits and back up, also after the machine was stopped and started. Every turn saw the screen, on both providers. The agents were stand-ins; no real agent has driven this desktop.
+On January 1, 2027, the v0.6.0 release ran there with the desktop. A loop moved through three steps at usage limits and back up, also after the machine was stopped and started. Every turn saw the screen, on both providers. The agents in that run were stand-ins.
+
+### A real agent on that desktop
+
+On the same day, Claude Code (Claude Opus 5.6, medium effort) used this desktop, with full permission inside the machine and Looptender on the Mac. It saw the screen as pictures and used the pointer and the keyboard through a small script.
+
+| | What it did | Result |
+| --- | --- | --- |
+| **Short tasks** | Five tasks in Looptender Studio, with made-up loops: read the overview, find a held loop and why it is held, pause a loop, leave another alone | 15 of 15 runs passed. 8 to 24 seconds each, 0.51 USD together |
+| **More than a browser** | Read a name in Studio, open a terminal window, write the name to a file | Passed, one run, 32 seconds |
+| **Left alone** | Build a small notes page in seven parts and check each part in the browser | Finished in 34 minutes, 7 turns, 2.37 USD, with nobody touching it. It named one problem it could not solve |
+
+- **Stop:** `looptender stop` in the middle of a turn ended it in about a second. Nothing of the turn kept running.
+- **Delete:** deleting the machine in the middle of a turn took less than a second.
+- **The machine stops by itself:** at its next check, Looptender held the loop for a person and sent a notice.
+- **Network:** only the provider's host was allowed. The machine could not reach the Mac's own services. The browser kept trying other hosts by itself, and was refused.
+- **Key:** the machine held only a placeholder, checked before and after.
+
+Left alone, the agent worked for 10 of the 34 minutes. The rest was waiting: with the agent in a machine, Looptender sees the end of a turn only at its next check, every 5 minutes by default. [A shorter interval](smolvm.md#leave-it-working-alone) cuts that.
+
+This was one agent, one model and one day, with small tasks. It shows that the setup works, not how well an agent does on larger work.
 
 **Other machines:**
 
@@ -77,7 +97,7 @@ On macOS, the system also asks you to allow Accessibility and Screen Recording.
 
 **This is not for loops that run by themselves.** Looptender starts a headless agent without an interactive session. None of these pages offers whole-desktop use there, on any system. Whether it works in a BB thread was not tried. So for now, a provider's own computer use is something you run yourself, beside Looptender.
 
-An agent in a loop can still use a screen through tools it calls, such as a command that takes a screenshot and clicks, or a tool server you install. Your agent's permissions decide whether it may. This too was tried only with stand-ins, in the machine above.
+An agent in a loop can still use a screen through tools it calls, such as a command that takes a screenshot and clicks, or a tool server you install. Your agent's permissions decide whether it may. That is how [the real agent](#a-real-agent-on-that-desktop) used the machine above. On a person's own desktop it was not tried.
 
 ## Known limit: moving on at a usage limit in v0.6.0
 
@@ -94,6 +114,7 @@ Neither brings the loop back to its *first* route while every route is at a limi
 
 ## Not tested
 
-- A real agent using a whole desktop, in a machine or on a person's own computer.
+- A real agent using a person's own desktop.
+- Any agent other than Claude Code on the machine's desktop, or a run longer than 34 minutes there.
 - Any machine in the table above marked untested, and Windows or Linux as the host.
 - Whether a virtual machine holds against an agent that tries to get out of it.
