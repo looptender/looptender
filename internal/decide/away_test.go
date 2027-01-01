@@ -36,6 +36,7 @@ var promptKinds = []promptKind{
 	{`Nudge "no progress for " + in.UnchangedFor.Truncate(time.Minute).String()`, Decision{Action: Nudge, Reason: "no progress for 30m0s"}, Active, "", true},
 	{"Reprompt RefusedContinueReason", Decision{Action: Reprompt, Reason: RefusedContinueReason}, Error, ErrRefused, false},
 	{"Reprompt DeclineAcknowledgedReason", Decision{Action: Reprompt, Reason: DeclineAcknowledgedReason}, Error, ErrRestricted, false},
+	{"Reprompt SignInAcknowledgedReason", Decision{Action: Reprompt, Reason: SignInAcknowledgedReason}, Error, ErrAuth, false},
 	{"Reprompt SpendAcknowledgedReason", Decision{Action: Reprompt, Reason: SpendAcknowledgedReason}, Error, ErrSpend, true},
 	{`Reprompt "error: " + string(classOrUnknown(o.ErrorClass))`, Decision{Action: Reprompt, Reason: "error: overloaded"}, Error, ErrOverloaded, true},
 	{`Reprompt fmt.Sprintf("%s reached; stepped down to %s on the same account, %s", limit, step.To, until)`, Decision{Action: Reprompt, Reason: "a usage limit reached; stepped down to claude-sample-medium on the same account, until it resets"}, Error, ErrRateLimit, false},

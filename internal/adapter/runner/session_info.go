@@ -50,8 +50,30 @@ func (d Dir) InspectAntigravitySession() (string, error) {
 	if err != nil {
 		return "", errors.New("saved ACP session metadata is inaccessible or unrecognized")
 	}
+	if id == "" {
+		id = d.sessionOfFinishedTurn()
+	}
 	if id != "" && !sessionIDPattern.MatchString(id) {
 		return "", errors.New("saved ACP session identifier has an unrecognized format")
 	}
 	return id, nil
+}
+
+func (d Dir) sessionOfFinishedTurn() string {
+	turn, ok, err := d.antigravityTurn()
+	if err != nil || !ok {
+		return ""
+	}
+	if reset, err := d.antigravityResetTurn(); err != nil || reset == turn {
+		return ""
+	}
+	turnDir := d.antigravityTurnDir(turn)
+	if _, done, err := turnDir.antigravityOutcome(); err != nil || !done {
+		return ""
+	}
+	hold, ok, err := turnDir.AntigravityACPHold()
+	if err != nil || !ok || hold.Turn != turn {
+		return ""
+	}
+	return hold.SessionID
 }
