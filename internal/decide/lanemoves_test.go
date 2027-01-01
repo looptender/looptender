@@ -189,3 +189,29 @@ func TestALaneThatIsParkedForAChangeHasNothingQueued(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestWhatIsQueuedOnALaneSaysWhyItStays(t *testing.T) {
+	now := time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC)
+	limited := LaneFacts{Verified: true, Errored: true, InputKnown: true, ClassKnown: true, Class: ErrRateLimit, Queued: 1}
+	at := func(in time.Duration, queued int) LaneFacts {
+		f := limited
+		f.ResetsAt, f.Queued = now.Add(in), queued
+		return f
+	}
+	for name, c := range map[string]struct {
+		facts   LaneFacts
+		own     bool
+		want    LaneStay
+		release bool
+	}{
+		"nothing":                         {at(5*time.Hour, 0), false, "", false},
+		"its own retry, long before":      {at(5*time.Hour, 1), true, "", true},
+		"its own retry, the reset is due": {at(10*time.Minute, 1), true, LaneStayOwnRetry, false},
+		"a message":                       {at(5*time.Hour, 1), false, LaneStayQueued, false},
+	} {
+		why, release := LaneQueueStays(c.facts, c.own, c.facts.ResetsAt, now, 30*time.Minute)
+		if why != c.want || release != c.release {
+			t.Errorf("%s: %q %v, want %q %v", name, why, release, c.want, c.release)
+		}
+	}
+}
