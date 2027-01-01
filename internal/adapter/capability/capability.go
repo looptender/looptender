@@ -99,17 +99,18 @@ type ProviderEvidence struct {
 var BBProviders = []struct{ ID, Title string }{{"claude-code", "Claude Code"}, {"codex", "Codex"}}
 
 var BBByProvider = map[string]ProviderEvidence{
-	"observe":         {Live, Live, "A supervised coordinator has run on a BB Codex thread for several days, as well as on BB Claude Code threads."},
-	"error_classes":   {Live, Fixture, "No Codex limit inside a BB thread has been seen classified by looptender."},
-	"retry_expiry":    {Fixture, Fixture, "The provider of the one live loop is not recorded, so neither provider column claims it."},
-	"child_awareness": {Live, Fixture, "Lanes under a Codex parent, or under a parent on another provider, have not been seen live."},
-	"handoff_source":  {Live, Fixture, "No handoff away from a BB Codex thread has been seen."},
-	"handoff_target":  {Live, Live, "Codex took over in a new thread at a Claude Code weekly limit. Taking over in an existing Codex thread remains unverified."},
-	"probes":          {Live, Live, "A BB candidate is probed through its provider's CLI; the Claude Code and Codex probes have both run live."},
-	"quota":           {Live, Live, "Readings come from each provider's probe; both have been recorded live."},
-	"run_graph":       {Live, Fixture, "The live check's target was a BB Claude Code thread."},
-	"stop":            {Live, Fixture, "No stop of a BB Codex thread has been seen."},
-	"permissions":     {Live, Live, "Permission prompts have been seen on BB threads on both providers."},
+	"observe":          {Live, Live, "A supervised coordinator has run on a BB Codex thread for several days, as well as on BB Claude Code threads."},
+	"error_classes":    {Live, Fixture, "No Codex limit inside a BB thread has been seen classified by looptender."},
+	"retry_expiry":     {Fixture, Fixture, "The provider of the one live loop is not recorded, so neither provider column claims it."},
+	"child_awareness":  {Live, Fixture, "BB listed 50 lanes under the new Codex parent. That list does not show whether a check withheld a wake while a lane was working."},
+	"new_conversation": {Fixture, Live, "The January 1 handoff created a Codex thread. Claude Code was the source. Taking over in a new Claude Code thread remains unverified."},
+	"handoff_source":   {Live, Fixture, "No handoff away from a BB Codex thread has been seen."},
+	"handoff_target":   {Live, Live, "Codex took over in a new thread at a Claude Code weekly limit. Taking over in an existing Codex thread remains unverified."},
+	"probes":           {Live, Live, "A BB candidate is probed through its provider's CLI; the Claude Code and Codex probes have both run live."},
+	"quota":            {Live, Live, "Readings come from each provider's probe; both have been recorded live."},
+	"run_graph":        {Live, Fixture, "The live check's target was a BB Claude Code thread."},
+	"stop":             {Live, Fixture, "No stop of a BB Codex thread has been seen."},
+	"permissions":      {Live, Live, "Permission prompts have been seen on BB threads on both providers."},
 }
 
 func (p ProviderEvidence) For(id string) Evidence {
@@ -351,7 +352,7 @@ var Matrix = []Behaviour{
 		}, same(Cell{Missing, None, "Unavailable: the agent reports no per-turn token counts that are read.", nil}, "bb", "cursor", "process"))},
 	{ID: "new_conversation", Title: "Handoff into a new conversation", What: "Take the work over in a conversation that did not exist before the handoff.",
 		Cells: merge(map[string]Cell{
-			"bb":      {Yes, Fixture, "Opt-in: a candidate with bb.new_thread has looptender create the thread, within loop.limits.max_new_threads.", []Ref{t("internal/supervise/newthread_test.go", "TestHandoffToANewThreadCreatesItOnce"), d("docs/fallbacks.md")}},
+			"bb":      {Yes, Live, "A candidate with bb.new_thread can receive a handoff in a new thread within loop.limits.max_new_threads.", []Ref{d("docs/live-account-journey.md#bb-handoff-to-codex-2027-01-01"), t("internal/supervise/newthread_test.go", "TestHandoffToANewThreadCreatesItOnce"), d("docs/fallbacks.md")}},
 			"claude":  {Yes, Fixture, "A headless candidate has no saved session, so the handoff brief starts one.", []Ref{t(runnerTest, "TestClaudeTurnLifecycle")}},
 			"codex":   {Yes, Fixture, "A headless candidate has no saved session, so the handoff brief starts one.", []Ref{t(runnerTest, "TestCodexTurn")}},
 			"cursor":  {Partial, Fixture, "With cursor.transport acp only: a candidate has no saved session, so the handoff brief opens one with session/new. A stand-in ACP agent took over through a supervisor tick, once through authenticate with the opt-in and a stored login.", []Ref{t("internal/supervise/grok_candidate_test.go", "TestGrokBuildCandidateTakesOverInANewConversation"), t("internal/supervise/grok_candidate_test.go", "TestGrokBuildCandidateHandoffAuthenticatesWithAStoredLoginAndOptIn")}},
