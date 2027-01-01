@@ -45,7 +45,11 @@ anything to that session.
    [a chat in VS Code](#a-chat-in-vs-code). For another agent, take `session.id` from
    `sessionpipe tail --tier 0 --json` while the session runs (the text form of
    `tail` shows only the id's first characters).
-2. **Set up the loop.** At a terminal:
+2. **Check the sinks before setup.** Run `sessionpipe sink list` at a terminal.
+   Stop if the list is unavailable or writers conflict. If an active tier-0
+   sink already writes to a suitable private file, add `--events-file PATH`
+   to the command below with that file's absolute path. Multiple loops can
+   read the same file.
 
    ```sh
    looptender init --agent sessionpipe --session claude-code:<id>
@@ -94,11 +98,12 @@ anything to that session.
    written by other users; a typed session is still accepted then, and
    `doctor` reports the file. Nothing is listed with `--non-interactive`, and
    setup still runs no sessionpipe command.
-3. **Add the sink.** Run the `sessionpipe sink add file:… --tier 0 --name looptender`
-   line that init printed, exactly as printed, once, at the computer's own
-   terminal. looptender never runs it: it changes sessionpipe's configuration,
-   which is yours. sessionpipe may first write what its outbox already holds;
-   looptender reads a backlog over several checks.
+3. **Reuse or add the sink.** Skip the add if you reused a sink. Otherwise
+   run `sessionpipe sink list` again. Stop if it fails or writers conflict.
+   Run the printed `sessionpipe sink add` only for an unused name and a new
+   destination in a private folder. Reusing a name replaces its sink. If
+   `looptender` is taken, choose an unused name for `--name`. Sessionpipe may
+   first write its backlog. Looptender reads it over several checks.
 4. **Check it.** Run the `doctor -c …` command init printed. Its checks go in
    setup order (the sessionpipe command, its version, its hooks, the sink, the
    events file) and its last line, `next`, names the first step that needs
@@ -113,8 +118,12 @@ anything to that session.
    on macOS and Linux `enable` and then `service install` to keep them running
    across restarts; `init` prints each command.
 
-To undo it, remove the sink with `sessionpipe sink remove looptender` and
-delete the setup directory.
+To undo setup, stop this loop and run `sessionpipe sink list` again.
+Leave reused sinks and shared files in place. Remove a sink with
+`sessionpipe sink remove NAME` only if you created it for this setup,
+its name still points to the same file and no other loop uses it. Delete
+the setup directory only if you created it for this loop and no other
+loop or sink uses anything in it. If you cannot verify that, keep it.
 
 <a id="a-chat-in-vs-code"></a>
 
@@ -214,8 +223,11 @@ while ($true) {
 ### Set up an observed session by hand
 
 Requires sessionpipe 0.18.0 or later with its hooks installed for the agent
-(`sessionpipe install`). Add a tier-0 file sink once, at the computer's own
-terminal, with an absolute path in a folder only you can read:
+(`sessionpipe install`). Run `sessionpipe sink list` first. Stop if the
+list is unavailable or writers conflict. Reuse a suitable active tier-0
+sink by setting `events_file` to its private file. Otherwise, check that
+both the name and the destination are unused. Use an absolute path in a
+private folder. Reusing a name replaces the existing sink.
 
 ```sh
 sessionpipe sink add file:/home/example/.local/state/looptender-sessionpipe/events.jsonl --tier 0 --name looptender
@@ -630,12 +642,15 @@ loop:
     limits_file: sessionpipe/limits.jsonl
 ```
 
-Create the file yourself first, private to your account, then add the sink
-once at this computer's terminal. sessionpipe creates a file sink's file
-readable by other users; it keeps the mode of a file that already exists.
+Run `sessionpipe sink list`. Stop if it fails or writers conflict. Reuse
+an active tier-1 sink only after verifying that it writes to a private file
+separate from the events file. For a new sink, choose an unused name and a
+new file in a private folder. Reusing a name replaces the existing sink.
+Sessionpipe preserves the mode of an existing file, so create the new file
+privately first. This shell example stops if the file already exists.
 
 ```sh
-install -m 600 /dev/null /absolute/path/to/sessionpipe/limits.jsonl
+(umask 077 && set -C && : > /absolute/path/to/sessionpipe/limits.jsonl) &&
 sessionpipe sink add file:/absolute/path/to/sessionpipe/limits.jsonl --tier 1 --name looptender-limits
 ```
 
