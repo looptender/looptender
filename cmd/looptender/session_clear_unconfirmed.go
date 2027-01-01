@@ -28,6 +28,7 @@ type sessionClearUnconfirmedReport struct {
 	Loop          string   `json:"loop"`
 	Target        string   `json:"target"`
 	By            string   `json:"by"`
+	Cleared       bool     `json:"cleared"`
 	Holds         []string `json:"holds"`
 	Message       string   `json:"message"`
 }
@@ -95,7 +96,8 @@ func sessionClearUnconfirmed(e env, cfg *config.Config, target, note string, asJ
 	if grok {
 		a = runner.NewAntigravity(runner.AntigravityConfig{Profile: runner.ACPProfileGrok}, targetDir)
 	}
-	if err := a.ClearUnconfirmed(e.ctx); err != nil {
+	cleared, err := a.ClearUnconfirmed(e.ctx)
+	if err != nil {
 		text := err.Error()
 		if rest, named := strings.CutPrefix(text, "antigravity: "); named && generic {
 			text = "acp: " + rest
@@ -112,6 +114,7 @@ func sessionClearUnconfirmed(e env, cfg *config.Config, target, note string, asJ
 		Loop:          cfg.Loop.Name,
 		Target:        target,
 		By:            "terminal",
+		Cleared:       cleared,
 		Holds:         []string{},
 	}
 	operation := sessionClearUnconfirmedByTerminal
@@ -129,18 +132,26 @@ func sessionClearUnconfirmed(e env, cfg *config.Config, target, note string, asJ
 		}
 	}
 	report.Message = fmt.Sprintf("unconfirmed turn cleared for %s; any saved session and holds were preserved", target)
+	if !cleared {
+		report.Message = fmt.Sprintf("nothing to clear for %s: its last turn has no unconfirmed start, and nothing was changed", target)
+	}
 	if len(report.Holds) > 0 {
 		report.Message += "; nothing is sent while the loop is held, so run looptender resume when you are ready"
 	}
-	if err := state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "session_clear_unconfirmed", Reason: note, Target: target, Extra: extra}); err != nil {
-		e.errf("session clear-unconfirmed: done; event history write failed; diagnostic evidence is incomplete")
-		return exitFailed
+	if cleared {
+		if err := state.Append(cfg.Loop.StateDir, state.Event{Loop: cfg.Loop.Name, Event: "session_clear_unconfirmed", Reason: note, Target: target, Extra: extra}); err != nil {
+			e.errf("session clear-unconfirmed: done; event history write failed; diagnostic evidence is incomplete")
+			return exitFailed
+		}
 	}
 	if asJSON {
 		b, _ := json.MarshalIndent(report, "", "  ")
 		fmt.Fprintln(e.stdout, string(b))
 	} else {
 		fmt.Fprintf(e.stdout, "%s: session clear-unconfirmed; %s\n", cfg.Loop.Name, report.Message)
+	}
+	if !cleared {
+		return exitOK
 	}
 	gate := incident.Gate(ctl.Gate())
 	if err := incident.Append(cfg.Loop.StateDir, incident.Record{

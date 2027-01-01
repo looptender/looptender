@@ -1,0 +1,1 @@
+- `looptender session clear-unconfirmed` no longer says "unconfirmed turn cleared", or records that it cleared one, when the last turn has no unconfirmed start. It now says there is nothing to clear and changes nothing; the exit status is still 0. `--json` has a new `cleared` field that tells the two apart.

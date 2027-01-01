@@ -1123,14 +1123,14 @@ func TestAntigravityRunnerClearUnconfirmedStopsAndRecovers(t *testing.T) {
 	if err := w.rebuilt().Send(ctx, "blocked", adapter.ModeAuto); !errors.Is(err, errAntigravityUnconfirmed) {
 		t.Fatalf("send succeeded over unconfirmed turn: %v", err)
 	}
-	if err := w.rebuilt().ClearUnconfirmed(ctx); err != nil {
-		t.Fatalf("ClearUnconfirmed: %v", err)
+	if cleared, err := w.rebuilt().ClearUnconfirmed(ctx); err != nil || !cleared {
+		t.Fatalf("ClearUnconfirmed: cleared=%v %v", cleared, err)
 	}
 	if obs := w.observe(t); !unknownError(obs) {
 		t.Fatalf("cleared turn observation: %+v", obs)
 	}
-	if err := w.rebuilt().ClearUnconfirmed(ctx); err != nil {
-		t.Fatalf("second ClearUnconfirmed: %v", err)
+	if cleared, err := w.rebuilt().ClearUnconfirmed(ctx); err != nil || cleared {
+		t.Fatalf("second ClearUnconfirmed: cleared=%v %v", cleared, err)
 	}
 	if err := os.WriteFile(w.release, nil, 0o600); err != nil {
 		t.Fatal(err)

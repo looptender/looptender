@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/incident"
+	"github.com/looptender/looptender/internal/state"
 )
 
 func TestSessionClearUnconfirmedAntigravity(t *testing.T) {
@@ -79,7 +81,7 @@ func TestSessionClearUnconfirmedAntigravity(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
 		t.Fatalf("decode report: %v\n%s", err, out.String())
 	}
-	if report.Type != "session_clear_unconfirmed" || report.Loop != "example-antigravity" || report.Target != "primary" || report.By != "terminal" {
+	if !strings.Contains(out.String(), `"cleared": true`) || report.Type != "session_clear_unconfirmed" || report.Loop != "example-antigravity" || report.Target != "primary" || report.By != "terminal" {
 		t.Fatalf("unexpected report: %+v", report)
 	}
 	if len(report.Holds) != 2 || report.Holds[0] != "disabled" || report.Holds[1] != "awaitingUser" {
@@ -99,10 +101,34 @@ func TestSessionClearUnconfirmedAntigravity(t *testing.T) {
 
 	out.Reset()
 	errOut.Reset()
-	code = run(context.Background(), []string{"session", "clear-unconfirmed", "-c", cfgPath}, &out, &errOut)
-	if code != exitOK || !strings.Contains(out.String(), "session clear-unconfirmed") {
+	recorded := clearUnconfirmedHistory(t, stateDir)
+	if !strings.Contains(recorded, "session_clear_unconfirmed") {
+		t.Fatalf("the clearing was not recorded: %s", recorded)
+	}
+	code = run(context.Background(), []string{"session", "clear-unconfirmed", "--json", "-c", cfgPath}, &out, &errOut)
+	report = sessionClearUnconfirmedReport{}
+	if err := json.Unmarshal(out.Bytes(), &report); code != exitOK || err != nil {
 		t.Fatalf("second clear-unconfirmed: code=%d out=%q err=%q", code, out.String(), errOut.String())
 	}
+	if strings.Contains(report.Message, "turn cleared") || !strings.Contains(out.String(), `"cleared": false`) || !strings.Contains(report.Message, "nothing to clear for primary") {
+		t.Fatalf("second clear-unconfirmed says %q", report.Message)
+	}
+	if after := clearUnconfirmedHistory(t, stateDir); after != recorded {
+		t.Fatalf("clearing nothing was recorded:\n%s", after)
+	}
+}
+
+func clearUnconfirmedHistory(t *testing.T, stateDir string) string {
+	t.Helper()
+	var all strings.Builder
+	for _, name := range []string{state.LogName, incident.FileName} {
+		b, err := os.ReadFile(filepath.Join(stateDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		all.Write(b)
+	}
+	return all.String()
 }
 
 func TestSessionClearUnconfirmedRejectsNonAntigravityAndFreshTarget(t *testing.T) {
