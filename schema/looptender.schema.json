@@ -1305,6 +1305,20 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^\\S+$",
+          "description": "optional; a value the agent offers for its model session option (ACP category model, else id model). Set after every session open; the turn fails before the prompt when the agent does not offer it"
+        },
+        "effort": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^\\S+$",
+          "description": "optional; a value the agent offers for its thought level session option (ACP category thought_level, else id thought_level). Set after every session open; the turn fails before the prompt when the agent does not offer it"
         }
       }
     },

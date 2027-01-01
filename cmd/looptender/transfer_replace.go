@@ -121,7 +121,7 @@ func transferReplaceChildren(e env, args []string) int {
 		perm = config.DefaultNewThreadPermission
 	}
 	deadline := time.Now().Add(replaceChildrenBudget)
-	p := supervise.ReplacePlan{Loop: cfg.Loop.Name, Coordinator: cfg.Loop.BB.Thread, Provider: cfg.Loop.Provider, Model: *model, Reasoning: *reasoning,
+	p := supervise.ReplacePlan{Loop: cfg.Loop.Name, Name: namingForConfig(cfg).DisplayName, Coordinator: cfg.Loop.BB.Thread, Provider: cfg.Loop.Provider, Model: *model, Reasoning: *reasoning,
 		Permission: perm, AllOldProvider: *all, Lifetime: cfg.Loop.Limits.MaxChildSuccessors, DryRun: *dryRun, MemoryDir: prompt.ObserveSharedPointers(cfg.Loop).MemoryDir, Only: onlyLanes}
 	envm := supervise.ChildMoveEnv{
 		Left: func() time.Duration { return time.Until(deadline) },

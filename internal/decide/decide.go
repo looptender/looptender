@@ -60,6 +60,7 @@ type Observation struct {
 	ResetsAt            time.Time
 	ResetUnknown        bool
 	LimitWindow         LimitWindow
+	LimitModel          string
 	IdleUsageLimit      bool
 	TurnModel           string
 	AwaitingInput       bool

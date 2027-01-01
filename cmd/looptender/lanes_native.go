@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/admission"
+	"github.com/looptender/looptender/internal/codexreach"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/decide"
@@ -292,6 +293,7 @@ func lanesWriteReview(w io.Writer, cfg *config.Config, provider string, chosen b
 		fmt.Fprintln(w, "  Network         Looptender adds no limit: unless those settings do, lanes can reach any network address")
 		lanesWriteLocalServices(w, "                  ")
 	}
+	lanesWriteGitFolderReview(w, cfg, git.On)
 	switch {
 	case observed:
 		lanesWriteObservedReview(w, cfg, provider)
@@ -416,6 +418,9 @@ func lanesSpawnCommand(e env, args []string) int {
 		e.errf("usage: looptender lanes spawn -c CONFIG --id ID --route ROUTE --repo DIR --base REF --branch NAME --prompt-file FILE")
 		return exitUsage
 	}
+	if refuseChangedConfig(e, cfg, "lanes spawn") {
+		return exitFailed
+	}
 	if err := lanesSpawnCaller(cfg); err != nil {
 		e.errf("lanes spawn refused, nothing started: %v", err)
 		return exitFailed
@@ -437,6 +442,7 @@ func lanesSpawnCommand(e env, args []string) int {
 	req := nativelane.Request{
 		AllowedRepos: nativelane.LoopRepos(cfg),
 		OwnFolders:   cfg.Loop.LanesOwnFoldersOnly,
+		LoopAgents:   codexreach.Routes(cfg),
 		Agreement:    prompt.WorkingAgreementObserver(cfg.Loop.StateDir),
 		StateDir:     cfg.Loop.StateDir, Loop: cfg.Loop.Name, ID: *id, Route: *route, Agent: agent,
 		Repo: *repo, Base: *base, Branch: *branch, PromptFile: *promptFile, SpentUntil: spentUntil,
