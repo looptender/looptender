@@ -1,6 +1,6 @@
 # Tell a coordinator when it has no lanes running
 
-Status: **accepted 2026-12-27, as recommended on all eight questions. The first pull request ([stage 1](#stage-1-the-line-one-pull-request-in-core)) is in progress;** stages 2 to 4 are not built. In its wake, a coordinator is told when it has no lanes running. This page settles what Looptender can say from structured state, and when. [What is built](../operations.md#no-lanes-running) is described in operations.
+Status: **accepted 2026-12-27, as recommended on all eight questions. [Stage 1](#stage-1-the-line-one-pull-request-in-core) is built ([#1586](https://github.com/looptender/looptender/pull/1586)), fixture-tested only;** stages 2 to 4 are not built. In its wake, a coordinator is told when it has no lanes running. This page settles what Looptender can say from structured state, and when. [What is built](../operations.md#no-lanes-running) is described in operations.
 
 ## Questions for the owner
 

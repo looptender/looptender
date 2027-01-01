@@ -36,6 +36,7 @@ type UnreadTree struct {
 	Repositories int    `json:"repositories"`
 	Worktree     int    `json:"worktree"`
 	Code         string `json:"code"`
+	Pipe         string `json:"pipe,omitempty"`
 }
 
 func (u UnreadTree) Problem() *GitProgressError {
@@ -212,7 +213,9 @@ func ReadProgress(ctx context.Context, repositories []string, plan ReadPlan) (Pr
 		case r.missing:
 			missing++
 		case r.code != "":
-			unread = append(unread, tree.unread(r.code))
+			u := tree.unread(r.code)
+			u.Pipe = r.pipe
+			unread = append(unread, u)
 			if r.code == GitReadingUnfinished && next == "" {
 				next = tree.key
 			}
@@ -298,6 +301,7 @@ type treeResult struct {
 	digest  string
 	code    string
 	missing bool
+	pipe    string
 }
 
 func digestTrees(ctx context.Context, trees []listedTree) []treeResult {
@@ -350,9 +354,14 @@ func readTree(ctx context.Context, tree listedTree) treeResult {
 	if missing || code != "" {
 		return treeResult{code: code, missing: missing}
 	}
-	digest, err := readTreeDigest(tctx, tree.path)
+	sctx, stop := untilPatternPipe(tctx, tree.path, ".gitattributes")
+	defer stop()
+	digest, err := readTreeDigest(sctx, tree.path)
 	if err == nil {
 		return treeResult{digest: digest}
+	}
+	if pipe := patternPipeIn(sctx); pipe != nil {
+		return treeResult{code: GitAttributesPipe, pipe: pipe.Name}
 	}
 	if code, ok := stopped(err); ok {
 		return treeResult{code: code}
@@ -375,12 +384,17 @@ func treeDigest(ctx context.Context, tree string) (string, error) {
 		return "", fmt.Errorf("%s: git log: unexpected output", tree)
 	}
 	fmt.Fprintf(h, "%s\x00", commit)
-	status, err := git(ctx, tree, "status", "--porcelain", "--untracked-files=no")
+	view, err := openView(ctx, tree)
+	if err != nil {
+		return "", fmt.Errorf("%s: git folder: %w", tree, err)
+	}
+	defer view.Close()
+	status, err := gitStatus(ctx, tree, view, "--untracked-files=no")
 	if err != nil {
 		return "", fmt.Errorf("%s: git status: %w", tree, err)
 	}
 	fmt.Fprintf(h, "%s\x00", status)
-	out, err := git(ctx, tree, "diff", "--name-only", "-z", "HEAD")
+	out, err := gitView(ctx, tree, view, "diff", "--ignore-submodules=all", "--no-renames", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "HEAD")
 	if err != nil {
 		return "", fmt.Errorf("%s: git diff: %w", tree, err)
 	}
@@ -403,6 +417,23 @@ func treeDigest(ctx context.Context, tree string) (string, error) {
 		fmt.Fprintf(h, "%s:%d:%d\x00", name, info.Size(), info.ModTime().UnixNano())
 	}
 	return committed + "." + dirty + "." + hex.EncodeToString(h.Sum(nil)[:16]), nil
+}
+
+func openView(ctx context.Context, tree string) (*gitexec.View, error) {
+	return gitexec.OpenView(ctx, tree, func(v *gitexec.View, args ...string) (string, error) {
+		if v != nil {
+			return gitView(ctx, tree, v, args...)
+		}
+		return git(ctx, tree, args...)
+	})
+}
+
+func gitStatus(ctx context.Context, tree string, view *gitexec.View, untracked string) (string, error) {
+	return gitView(ctx, tree, view, "status", "--porcelain", "--ignore-submodules=all", "--no-renames", untracked)
+}
+
+func gitView(ctx context.Context, tree string, view *gitexec.View, args ...string) (string, error) {
+	return runGit(ctx, tree, func(ctx context.Context, env []string) *exec.Cmd { return view.Command(ctx, env, args...) })
 }
 
 func digestParts(digest string) (committed int64, dirty bool, ok bool) {
@@ -729,6 +760,10 @@ func abandonGit(dir string, done <-chan error) {
 }
 
 func git(ctx context.Context, dir string, args ...string) (string, error) {
+	return runGit(ctx, dir, func(ctx context.Context, env []string) *exec.Cmd { return gitexec.Progress(ctx, env, args...) })
+}
+
+func runGit(ctx context.Context, dir string, command func(ctx context.Context, env []string) *exec.Cmd) (string, error) {
 	abandonedGit.Lock()
 	refused := abandonedGit.dirs[dir] > 0 || abandonedGit.total >= maxAbandonedGit
 	abandonedGit.Unlock()
@@ -737,7 +772,7 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
-	cmd := gitexec.Progress(ctx, envvar.WithoutSupervisorSession(os.Environ()), args...)
+	cmd := command(ctx, envvar.WithoutSupervisorSession(os.Environ()))
 	cmd.Dir = dir
 	cmd.WaitDelay = gitWaitDelay
 	gitProcessGroup(cmd)

@@ -63,23 +63,32 @@ func ListWorktrees(ctx context.Context, repo string) ([]Worktree, error) {
 }
 
 func DirtyCount(ctx context.Context, tree string) (int, error) {
-	out, err := git(ctx, tree, "status", "--porcelain", "--untracked-files=no")
-	if err != nil {
-		return 0, err
-	}
-	if out == "" {
-		return 0, nil
-	}
-	return len(strings.Split(out, "\n")), nil
+	return countStatus(ctx, tree, "--untracked-files=no", ".gitattributes")
 }
 
 func ChangedCount(ctx context.Context, tree string) (int, error) {
-	out, err := git(ctx, tree, "status", "--porcelain", "--untracked-files=normal")
+	return countStatus(ctx, tree, "--untracked-files=normal", ".gitattributes", ".gitignore")
+}
+
+func countStatus(ctx context.Context, tree, untracked string, patterns ...string) (int, error) {
+	ctx, stop := untilPatternPipe(ctx, tree, patterns...)
+	defer stop()
+	n, err := countChanges(ctx, tree, untracked)
+	if pipe := patternPipeIn(ctx); err != nil && pipe != nil {
+		return 0, pipe
+	}
+	return n, err
+}
+
+func countChanges(ctx context.Context, tree, untracked string) (int, error) {
+	view, err := openView(ctx, tree)
 	if err != nil {
 		return 0, err
 	}
-	if out == "" {
-		return 0, nil
+	defer view.Close()
+	out, err := gitStatus(ctx, tree, view, untracked)
+	if err != nil || out == "" {
+		return 0, err
 	}
 	return len(strings.Split(out, "\n")), nil
 }

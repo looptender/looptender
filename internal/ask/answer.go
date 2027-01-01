@@ -31,6 +31,7 @@ type Answer struct {
 	Parts      []Part    `json:"parts"`
 	Sources    []Source  `json:"sources"`
 	Prepare    *Proposal `json:"prepare,omitempty"`
+	Setup      *Setup    `json:"setup,omitempty"`
 	Structured bool      `json:"structured"`
 }
 

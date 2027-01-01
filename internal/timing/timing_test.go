@@ -127,6 +127,13 @@ func decideRows() []decideRow {
 		}), Stay, "", RuleNothingDue, CannotProject},
 
 		{"projected to run out", with(risingWeek), Down, "example-small", RuleStepDown, ProjectedOverDownAt},
+		{"projected to run out, the cheaper step rests", with(func(in *Input) { risingWeek(in); in.Resting = map[string]bool{"example-small": true} }), Stay, "", RuleStepDown, StepResting},
+		{"near the reset, the ceiling rests", with(func(in *Input) { nearWeek(in); in.Resting = map[string]bool{"example-large": true} }), Stay, "", RuleStepUp, StepResting},
+		{"stepped down, reset passed, every step rests", with(func(in *Input) {
+			in.Current = "example-small"
+			in.Resting = map[string]bool{"example-small": true, "example-large": true}
+			in.LastMove = &Move{At: h(-50), From: First, To: "example-small", Action: Down, Window: "seven_day", ResetsAt: h(-0.5)}
+		}), Back, First, RuleReturnAtReset, ResetPassed},
 		{"projected exactly at down_at", with(func(in *Input) {
 			in.Usage = reading(0, win{"seven_day", 0.47, 48})
 			in.History = history("seven_day", 48, [2]float64{-12, 0.35}, [2]float64{-6, 0.41}, [2]float64{0, 0.47})

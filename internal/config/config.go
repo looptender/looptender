@@ -45,6 +45,7 @@ type Config struct {
 	TimingStepsUnavailable string      `yaml:"-"`
 	routesSource           sourceSnapshot
 	source                 sourceSnapshot
+	notLoaded              bool
 	readAt                 time.Time
 }
 
@@ -57,14 +58,15 @@ type Loop struct {
 	StateDir               string                  `yaml:"state_dir"`
 	Agent                  `yaml:",inline"`
 
-	Prompt              string     `yaml:"prompt,omitempty"`
-	PromptFile          string     `yaml:"prompt_file,omitempty"`
-	PromptGoal          bool       `yaml:"prompt_goal,omitempty"`
-	PromptGoalOnChange  bool       `yaml:"prompt_goal_on_change,omitempty"`
-	LanesOwnFoldersOnly bool       `yaml:"lanes_own_folders_only,omitempty"`
-	PRBacklog           *PRBacklog `yaml:"pr_backlog,omitempty"`
-	PromptContext       bool       `yaml:"prompt_context,omitempty"`
-	HandoffFile         string     `yaml:"handoff_file,omitempty"`
+	Prompt              string      `yaml:"prompt,omitempty"`
+	PromptFile          string      `yaml:"prompt_file,omitempty"`
+	PromptGoal          bool        `yaml:"prompt_goal,omitempty"`
+	PromptGoalOnChange  bool        `yaml:"prompt_goal_on_change,omitempty"`
+	LanesOwnFoldersOnly bool        `yaml:"lanes_own_folders_only,omitempty"`
+	LaneRoutes          []LaneRoute `yaml:"lane_routes,omitempty"`
+	PRBacklog           *PRBacklog  `yaml:"pr_backlog,omitempty"`
+	PromptContext       bool        `yaml:"prompt_context,omitempty"`
+	HandoffFile         string      `yaml:"handoff_file,omitempty"`
 
 	UsageCollection      bool         `yaml:"usage_collection,omitempty"`
 	Progress             Progress     `yaml:"progress"`
@@ -524,6 +526,9 @@ func parseResolvedConfig(path string, raw []byte) (*Config, error) {
 		l.Progress.Repositories[i] = resolve(base, r)
 	}
 	l.Agent.resolvePaths(base)
+	for i := range l.LaneRoutes {
+		l.LaneRoutes[i].Agent.resolvePaths(base)
+	}
 	l.Probe.CLI = resolveExec(base, l.Probe.CLI)
 	resolveArgv(base, l.Probe.Command)
 	if l.Probe.Workdir != "" {
@@ -596,6 +601,9 @@ func namesRouteProfile(raw []byte) bool {
 func (c *Config) applyDefaults() {
 	l := &c.Loop
 	l.Agent.applyDefaults()
+	for i := range l.LaneRoutes {
+		l.LaneRoutes[i].Agent.applyDefaults()
+	}
 	if l.Group == "" {
 		l.Group = "primary"
 	}
@@ -778,6 +786,7 @@ func (c *Config) Validate() error {
 		add("%s", err)
 	}
 	keyShapedEnv(l, "loop.", add)
+	errs = append(errs, l.laneRouteProblems()...)
 	for _, p := range l.meteredProblems() {
 		add("loop.metered: %s", p)
 	}

@@ -1,0 +1,1 @@
+- The [rehearsal](docs/demo-run.md) no longer stalls on a busy computer. It turns off load admission in its own scratch home folder, so Looptender does not defer the stand-in's turns while the computer is busy. Your own setting and Looptender's default are unchanged.

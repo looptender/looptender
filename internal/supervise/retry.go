@@ -3,6 +3,7 @@ package supervise
 import (
 	"time"
 
+	"github.com/looptender/looptender/internal/adapter"
 	"github.com/looptender/looptender/internal/decide"
 	"github.com/looptender/looptender/internal/state"
 )
@@ -36,16 +37,20 @@ func (t *tick) retrySilentFor(obs decide.Observation, target string) time.Durati
 	return max(time.Duration(0), t.now.Sub(s.Since))
 }
 
-func (t *tick) queuedErrorFor(obs decide.Observation, target string) time.Duration {
+func (t *tick) queuedErrorFor(a adapter.Adapter, obs decide.Observation, target string) time.Duration {
 	var q *state.QueuedError
 	if old := t.st.QueuedError; old != nil && old.Target == target {
 		copy := *old
 		q = &copy
 	}
 	waiting := obs.State == decide.Error && obs.Queued > 0 && !obs.Retrying
-	scheduled := obs.ErrorClass == decide.ErrRateLimit && (obs.ResetsAt.IsZero() || obs.ResetsAt.After(t.now))
+	later, unread := false, false
+	if waiting && obs.ErrorClass == decide.ErrRateLimit && !obs.ResetsAt.After(t.now) && !t.networkGated {
+		t.undeliveredKept, t.unidentifiedKept, later, unread = t.undeliveredQueued(a)
+	}
+	scheduled := obs.ErrorClass == decide.ErrRateLimit && (later || obs.ResetsAt.IsZero() && !t.undeliveredKept && !t.unidentifiedKept || obs.ResetsAt.After(t.now))
 	switch {
-	case obs.RetryUnverified || obs.State == decide.Unknown:
+	case obs.RetryUnverified || obs.State == decide.Unknown || unread && q != nil && obs.ResetsAt.IsZero():
 		if q != nil && !t.st.CheckedAt.IsZero() && t.now.After(t.st.CheckedAt) {
 			if q.Since = q.Since.Add(t.now.Sub(t.st.CheckedAt)); q.Since.After(t.now) {
 				q.Since = t.now

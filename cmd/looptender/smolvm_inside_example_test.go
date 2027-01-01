@@ -8,8 +8,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 const smolvmInsideExamples = "../../examples/smolvm-inside"
@@ -116,6 +119,7 @@ func TestSmolvmPrepareInstallsInOrder(t *testing.T) {
 		"example-machine verify /usr/local/bin/looptender " + hex.EncodeToString(sum[:]),
 		"example-machine as-user /usr/local/bin/as-user",
 		"example-machine machine-init /usr/local/sbin/machine-init",
+		"example-machine set-up-loop /usr/local/bin/set-up-loop",
 		"example-machine helpers ",
 		"example-machine linger looptender",
 	}
@@ -126,6 +130,7 @@ func TestSmolvmPrepareInstallsInOrder(t *testing.T) {
 		"binary":       binary,
 		"as-user":      filepath.Join(smolvmInsideExamples, "as-user.sh"),
 		"machine-init": filepath.Join(smolvmInsideExamples, "machine-init.sh"),
+		"set-up-loop":  filepath.Join(smolvmInsideExamples, "set-up-loop.sh"),
 	} {
 		sent, err := os.ReadFile(filepath.Join(run.dir, step+".stdin"))
 		if err != nil {
@@ -152,8 +157,8 @@ func TestSmolvmPrepareNamesTheChosenUser(t *testing.T) {
 	if run.code != 0 {
 		t.Fatalf("exit %d: %s", run.code, run.output)
 	}
-	if len(run.calls) != 8 || run.calls[1] != "example-machine packages example-machine example_user" ||
-		run.calls[7] != "example-machine linger example_user" {
+	if len(run.calls) != 9 || run.calls[1] != "example-machine packages example-machine example_user" ||
+		run.calls[8] != "example-machine linger example_user" {
 		t.Fatalf("calls: %q", run.calls)
 	}
 }
@@ -207,7 +212,9 @@ func TestSmolvmPrepareStopsAtTheFirstFailedStep(t *testing.T) {
 		{"binary", 3, "could not copy the binary"},
 		{"verify", 4, "the binary was not installed"},
 		{"machine-init", 6, "could not copy machine-init"},
-		{"linger", 8, "systemd or the user manager is not ready"},
+		{"set-up-loop", 7, "could not copy set-up-loop"},
+		{"helpers", 8, "could not install the helpers"},
+		{"linger", 9, "systemd or the user manager is not ready"},
 	} {
 		t.Run(tc.step, func(t *testing.T) {
 			run := runSmolvmPrepare(t, "running", tc.step, "example-machine", binary)
@@ -299,13 +306,271 @@ func TestSmolvmAsUserEntersTheUserSession(t *testing.T) {
 	}
 }
 
-func TestSmolvmMachineInitStartsSystemdInItsOwnNamespace(t *testing.T) {
-	published, err := os.ReadFile(filepath.Join(smolvmInsideExamples, "machine-init.sh"))
-	if err != nil {
+func TestSmolvmMachineInitPowersSystemdOffWhenTheMachineStops(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("machine-init.sh sends a Linux real-time signal")
+	}
+	work, bin := t.TempDir(), t.TempDir()
+	manager := exec.Command("sleep", "60")
+	if err := manager.Start(); err != nil {
 		t.Fatal(err)
 	}
-	const want = "#!/bin/sh\nexec unshare --pid --fork --mount-proc /lib/systemd/systemd\n"
-	if string(published) != want {
-		t.Errorf("machine-init.sh is %q, want %q", published, want)
+	managerDone := make(chan error, 1)
+	go func() { managerDone <- manager.Wait() }()
+	t.Cleanup(func() { manager.Process.Kill() })
+	pid := strconv.Itoa(manager.Process.Pid)
+	started := filepath.Join(work, "unshare")
+	for path, text := range map[string]string{
+		filepath.Join(bin, "pgrep"):   "#!/bin/sh\necho " + pid + "\n",
+		filepath.Join(bin, "unshare"): "#!/bin/sh\necho \"$*\" >" + started + "\nwhile kill -0 " + pid + " 2>/dev/null; do sleep 0.1; done\n",
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	machineInit := exec.Command("sh", filepath.Join(smolvmInsideExamples, "machine-init.sh"))
+	machineInit.Env = []string{"PATH=" + bin + ":/usr/bin:/bin"}
+	if err := machineInit.Start(); err != nil {
+		t.Fatal(err)
+	}
+	initDone := make(chan error, 1)
+	go func() { initDone <- machineInit.Wait() }()
+	t.Cleanup(func() { machineInit.Process.Kill() })
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if args, err := os.ReadFile(started); err == nil && len(args) > 0 {
+			if got := strings.TrimSpace(string(args)); got != "--pid --fork --mount-proc /lib/systemd/systemd" {
+				t.Fatalf("unshare was given %q", got)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("machine-init.sh did not start systemd")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	select {
+	case err := <-initDone:
+		t.Fatalf("machine-init.sh ended while systemd ran: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := machineInit.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-managerDone:
+		exit, ok := err.(*exec.ExitError)
+		if !ok {
+			t.Fatalf("systemd's stand-in ended with %v", err)
+		}
+		status, ok := exit.Sys().(syscall.WaitStatus)
+		if !ok || !status.Signaled() || int(status.Signal()) != 38 {
+			t.Fatalf("systemd's stand-in ended with %v, want signal 38 (SIGRTMIN+4, power off)", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("systemd's stand-in was not told to power off")
+	}
+	select {
+	case <-initDone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("machine-init.sh did not end after systemd did")
+	}
+}
+
+const looptenderStandIn = `#!/bin/sh
+echo "$*" >>"$HOME/calls"
+if [ "$1" = init ] && [ "$STANDIN_INIT" != none ]; then
+  mkdir -p "$HOME/.config/looptender/loops/example-loop"
+  printf '%s\n' "$STANDIN_CONFIG" >"$HOME/.config/looptender/loops/example-loop/looptender.yaml"
+  chmod "$STANDIN_MODE" "$HOME/.config/looptender/loops/example-loop/looptender.yaml"
+fi
+case "$1 $2" in
+"$STANDIN_FAIL "* | "$STANDIN_FAIL")
+  exit 1
+  ;;
+esac
+`
+
+func TestSmolvmSetUpLoop(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("set-up-loop.sh needs a POSIX shell")
+	}
+	const written = "version: 1\nloop:\n    adapter: claude\n    prompt_file: prompt.md"
+	const configPath = ".config/looptender/loops/example-loop/looptender.yaml"
+	initCall := "init --non-interactive --name example-loop --agent claude --task Continue the example task."
+	all := []string{initCall, "doctor -c CONFIG", "enable -c CONFIG", "service install -c CONFIG", "service status -c CONFIG"}
+	for _, tc := range []struct {
+		name, check, config, fail string
+		existing                  bool
+		code                      int
+		calls                     []string
+		wantConfig, message       string
+	}{
+		{
+			name: "an address", check: "https://api.example.com/", config: written, calls: all,
+			wantConfig: "version: 1\nloop:\n    network:\n        url: https://api.example.com/\n    adapter: claude\n    prompt_file: prompt.md\n",
+			message:    "Loop example-loop is set up.",
+		},
+		{
+			name: "the check off", check: "off", config: written, calls: all,
+			wantConfig: "version: 1\nloop:\n    network:\n        check: \"off\"\n    adapter: claude\n    prompt_file: prompt.md\n",
+			message:    "Loop example-loop is set up.",
+		},
+		{
+			name: "the default check", check: "default", config: written, calls: all,
+			wantConfig: written + "\n", message: "Loop example-loop is set up.",
+		},
+		{
+			name: "two space indentation", check: "https://api.example.com/", config: "loop:\n  adapter: claude", calls: all,
+			wantConfig: "loop:\n  network:\n    url: https://api.example.com/\n  adapter: claude\n",
+			message:    "Loop example-loop is set up.",
+		},
+		{
+			name: "a network setting already there", check: "off", config: "loop:\n    network:\n        check: \"on\"",
+			code: 1, calls: []string{initCall}, wantConfig: "loop:\n    network:\n        check: \"on\"\n",
+			message: "already has a network setting",
+		},
+		{
+			name: "no loop section", check: "off", config: "version: 1", code: 1, calls: []string{initCall},
+			wantConfig: "version: 1\n", message: "found no loop: section",
+		},
+		{
+			name: "an existing loop", check: "off", config: written, existing: true, code: 1,
+			wantConfig: "kept\n", message: "already has a configuration",
+		},
+		{name: "init fails", check: "off", config: written, fail: "init", code: 1, calls: []string{initCall}, message: "init did not create the loop"},
+		{name: "init writes nothing", check: "off", config: "none", code: 1, calls: []string{initCall}, message: "init wrote no configuration"},
+		{
+			name: "doctor fails", check: "off", config: written, fail: "doctor", code: 1, calls: all[:2],
+			message: "the loop is not enabled",
+		},
+		{
+			name: "enable fails", check: "off", config: written, fail: "enable", code: 1, calls: all[:3],
+			message: "no service was installed",
+		},
+		{
+			name: "service install fails", check: "off", config: written, fail: "service install", code: 1, calls: all[:4],
+			message: "service install failed",
+		},
+		{name: "a plain http address", check: "http://example.com/", code: 1, message: "CHECK must be an https:// address"},
+		{name: "an address with a space", check: "https://example.com/ x", code: 1, message: "CHECK has a character"},
+		{name: "an address with a quote", check: "https://example.com/\"", code: 1, message: "CHECK has a character"},
+		{name: "an address with a line break", check: "https://example.com/\nname: other", code: 1, message: "CHECK has a character"},
+		{name: "an empty address", check: "https://", code: 1, message: "CHECK must be an https:// address"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, bin := t.TempDir(), t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "looptender"), []byte(looptenderStandIn), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			config := filepath.Join(home, configPath)
+			if tc.existing {
+				if err := os.MkdirAll(filepath.Dir(config), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(config, []byte("kept\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command("sh", filepath.Join(smolvmInsideExamples, "set-up-loop.sh"),
+				"example-loop", tc.check, "--agent", "claude", "--task", "Continue the example task.")
+			cmd.Env = []string{
+				"PATH=" + bin + ":/usr/bin:/bin",
+				"HOME=" + home,
+				"STANDIN_CONFIG=" + tc.config,
+				"STANDIN_INIT=" + tc.config,
+				"STANDIN_FAIL=" + tc.fail,
+				"STANDIN_MODE=600",
+			}
+			out, err := cmd.CombinedOutput()
+			code := 0
+			if err != nil {
+				exit, ok := err.(*exec.ExitError)
+				if !ok {
+					t.Fatalf("set-up-loop.sh: %v: %s", err, out)
+				}
+				code = exit.ExitCode()
+			}
+			if code != tc.code {
+				t.Errorf("exit %d, want %d: %s", code, tc.code, out)
+			}
+			if !strings.Contains(string(out), tc.message) {
+				t.Errorf("output lacks %q: %s", tc.message, out)
+			}
+			if tc.code != 0 && strings.Contains(string(out), "is set up") {
+				t.Errorf("a failed run reported a loop that is set up: %s", out)
+			}
+			var calls []string
+			if recorded, err := os.ReadFile(filepath.Join(home, "calls")); err == nil {
+				calls = strings.Split(strings.TrimSpace(string(recorded)), "\n")
+			}
+			var want []string
+			for _, call := range tc.calls {
+				want = append(want, strings.Replace(call, "CONFIG", config, 1))
+			}
+			if strings.Join(calls, "\n") != strings.Join(want, "\n") {
+				t.Errorf("looptender was called with:\n%s\nwant:\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
+			}
+			got, err := os.ReadFile(config)
+			if tc.wantConfig == "" {
+				if err == nil && tc.fail == "" {
+					t.Errorf("a configuration was written: %s", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tc.wantConfig {
+				t.Errorf("configuration:\n%s\nwant:\n%s", got, tc.wantConfig)
+			}
+			if tc.existing {
+				return
+			}
+			info, err := os.Stat(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode := info.Mode().Perm(); mode != 0o600 {
+				t.Errorf("the configuration has mode %o after the run; init wrote it with 600", mode)
+			}
+		})
+	}
+}
+
+func TestSmolvmSetUpLoopRefusesBadArguments(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("set-up-loop.sh needs a POSIX shell")
+	}
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		code    int
+		message string
+	}{
+		{"no arguments", nil, 2, "usage: set-up-loop LOOP CHECK [init arguments]"},
+		{"no check", []string{"example-loop"}, 2, "usage:"},
+		{"a name with a slash", []string{"../example", "off"}, 1, "LOOP must be a plain loop name"},
+		{"a name starting with a dash", []string{"-example", "off"}, 1, "LOOP must be a plain loop name"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, bin := t.TempDir(), t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "looptender"), []byte(looptenderStandIn), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("sh", append([]string{filepath.Join(smolvmInsideExamples, "set-up-loop.sh")}, tc.args...)...)
+			cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + home}
+			out, err := cmd.CombinedOutput()
+			exit, ok := err.(*exec.ExitError)
+			if !ok || exit.ExitCode() != tc.code {
+				t.Errorf("got %v, want exit %d: %s", err, tc.code, out)
+			}
+			if !strings.Contains(string(out), tc.message) {
+				t.Errorf("output lacks %q: %s", tc.message, out)
+			}
+			if _, err := os.Stat(filepath.Join(home, "calls")); err == nil {
+				t.Error("looptender was called")
+			}
+		})
 	}
 }

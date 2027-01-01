@@ -27,7 +27,11 @@ func ExchangeAntigravityACPWith(ctx context.Context, r io.Reader, w io.Writer, s
 }
 
 func ExchangeGenericACP(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, prompt string, checkpoint func(context.Context, AntigravityACPCheckpoint) error) (AntigravityACPOutcome, error) {
-	g, err := NewGenericACPGate(saved)
+	return ExchangeGenericACPWith(ctx, r, w, saved, cwd, prompt, GenericACPSettings{}, checkpoint)
+}
+
+func ExchangeGenericACPWith(ctx context.Context, r io.Reader, w io.Writer, saved, cwd, prompt string, want GenericACPSettings, checkpoint func(context.Context, AntigravityACPCheckpoint) error) (AntigravityACPOutcome, error) {
+	g, err := NewGenericACPGateWith(saved, want)
 	if err != nil {
 		return AntigravityACPOutcome{Failed: true}, errors.New("acp: exchange configuration failed")
 	}
@@ -101,11 +105,13 @@ func exchangeACPWithGate(ctx context.Context, g *AntigravityACPGate, r io.Reader
 			return fail("protocol")
 		}
 		if len(outgoing) > 0 {
-			if !g.out.NeedsUser {
-				return fail("protocol")
-			}
-			if stage := save(AntigravityACPCheckpoint{SessionID: g.out.SessionID, NeedsUser: true}); stage != "" {
-				return fail(stage)
+			if !g.takeCustomReply() {
+				if !g.out.NeedsUser {
+					return fail("protocol")
+				}
+				if stage := save(AntigravityACPCheckpoint{SessionID: g.out.SessionID, NeedsUser: true}); stage != "" {
+					return fail(stage)
+				}
 			}
 			for _, reply := range outgoing {
 				if stage := write(reply); stage != "" {

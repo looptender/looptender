@@ -151,6 +151,14 @@
           ],
           "description": "for a new_conversation route"
         },
+        "child_model": {
+          "type": "string",
+          "description": "for a new_conversation route: model of the lanes that continue there; default the route's model"
+        },
+        "child_reasoning": {
+          "type": "string",
+          "description": "for a new_conversation route, with child_model: effort of those lanes"
+        },
         "account_dir": {
           "type": "string",
           "description": "absolute path of an existing account directory, for a headless route"

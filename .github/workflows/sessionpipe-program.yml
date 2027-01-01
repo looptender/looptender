@@ -11,6 +11,7 @@ on:
       - internal/winbatch/**
       - cmd/looptender/doctor.go
       - cmd/looptender/doctor_sessionpipe*.go
+      - cmd/looptender/sessionpipe_wake_program_test.go
       - go.mod
       - go.sum
       - scripts/ci-go-test-ran.py
@@ -78,14 +79,15 @@ jobs:
           fi
           test -f "$program"
           echo "LOOPTENDER_SESSIONPIPE_PROGRAM=$program" >> "$GITHUB_ENV"
-      - name: Read a fictional session through the real program, check doctor and a refused wake, in a scratch home
+      - name: Read a fictional session of each harness through the real program, check doctor, a refused wake and a delivered one, in a scratch home
         shell: bash
         env:
           LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED: "1"
-          CI_GO_EXPECT_PASS: TestRealProgramTierZeroFileReadsAsEachState TestRealProgramRefusesAWakeWithNoService TestDoctorReadsTheRealSessionpipeProgram TestSessionpipeProgramPinIsTheNewestInspectedVersion
+          LOOPTENDER_SESSIONPIPE_PROGRAM_SERVICE: "1"
+          CI_GO_EXPECT_PASS: TestRealProgramTierZeroFileReadsAsEachState TestRealProgramReadsEachHarnessItsFixturesCover TestRealProgramRefusesAWakeWithNoService TestRealProgramAskedSessionCountsAsChildWork TestRealProgramDeliversAWakeToAStandInAgent TestRealProgramHoldsASecondWakeWhileTheFirstIsAnswered TestDoctorReadsTheRealSessionpipeProgram TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram TestACheckWakesAnIdleSessionThroughTheRealSessionpipeProgram TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded TestSessionpipeProgramPinIsTheNewestInspectedVersion
           PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
         run: |
-          "$PYTHON" scripts/ci-go-test-ran.py go test -v -count=1 -timeout=10m ./internal/adapter/sessionpipe ./internal/adapter/capability ./cmd/looptender -run '^(TestRealProgram|TestDoctorReadsTheRealSessionpipeProgram$|TestSessionpipeProgramPinIsTheNewestInspectedVersion$)'
+          "$PYTHON" scripts/ci-go-test-ran.py go test -v -count=1 -timeout=10m ./internal/adapter/sessionpipe ./internal/adapter/capability ./cmd/looptender -run '^(TestRealProgram|TestDoctorReadsTheRealSessionpipeProgram$|TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram$|TestACheckWakesAnIdleSessionThroughTheRealSessionpipeProgram$|TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded$|TestSessionpipeProgramPinIsTheNewestInspectedVersion$)'
       - name: Control, no program named, where the same tests fail instead of being skipped
         shell: bash
         env:
@@ -100,6 +102,35 @@ jobs:
             exit 1
           fi
           grep -F 'names no sessionpipe program' "$log"
+      - name: Control, the control service not allowed, where the doctor state test and the delivered-wake test fail instead of stopping early
+        shell: bash
+        env:
+          LOOPTENDER_SESSIONPIPE_PROGRAM_REQUIRED: "1"
+        run: |
+          set -uo pipefail
+          log="$RUNNER_TEMP/control-no-service.log"
+          if go test -count=1 -timeout=10m ./cmd/looptender -run '^TestDoctorReadsEachAskAndPoolStateOfTheRealSessionpipeProgram$' > "$log" 2>&1; then
+            cat "$log"
+            echo "The control passed: the states that need the control service could be skipped unnoticed."
+            exit 1
+          fi
+          grep -F 'the states that need sessionpipe'"'"'s control service were not checked' "$log"
+          wake="$RUNNER_TEMP/control-no-service-wake.log"
+          if go test -count=1 -timeout=10m ./internal/adapter/sessionpipe -run '^(TestRealProgramDeliversAWakeToAStandInAgent|TestRealProgramHoldsASecondWakeWhileTheFirstIsAnswered)$' > "$wake" 2>&1; then
+            cat "$wake"
+            echo "The control passed: a wake delivered through the control service could be skipped unnoticed."
+            exit 1
+          fi
+          grep -F 'a wake delivered through sessionpipe'"'"'s control service was not checked' "$wake"
+          grep -F 'a wake sent while another is answered was not checked' "$wake"
+          check="$RUNNER_TEMP/control-no-service-check.log"
+          if go test -count=1 -timeout=10m ./cmd/looptender -run '^(TestACheckWakesAnIdleSessionThroughTheRealSessionpipeProgram|TestAWokenTurnThatFiresItsHooksReadsWorkingThenEnded)$' > "$check" 2>&1; then
+            cat "$check"
+            echo "The control passed: a check that wakes a session through the control service could be skipped unnoticed."
+            exit 1
+          fi
+          grep -F 'a check that wakes a session through sessionpipe'"'"'s control service was not run' "$check"
+          grep -F 'a woken turn that fires its hooks was not run' "$check"
       - name: Control, the real program writing a tier-1 file, where the reader and doctor tests fail
         shell: bash
         env:
