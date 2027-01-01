@@ -95,3 +95,33 @@ func (s *StandIn) Received() []Received {
 	}
 	return all
 }
+
+func (s *StandIn) Hold() (release func()) {
+	s.t.Helper()
+	hold := filepath.Join(filepath.Dir(s.program), "hold")
+	if err := os.WriteFile(hold, nil, 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+	released := false
+	release = func() {
+		if released {
+			return
+		}
+		released = true
+		if err := os.Remove(hold); err != nil {
+			s.t.Errorf("the stand-in agent's hold could not be released: %v", err)
+		}
+	}
+	s.t.Cleanup(release)
+	return release
+}
+
+func (s *StandIn) WaitForTurns(n int) {
+	s.t.Helper()
+	for until := time.Now().Add(time.Minute); time.Now().Before(until); time.Sleep(100 * time.Millisecond) {
+		if len(s.Received()) >= n {
+			return
+		}
+	}
+	s.t.Fatalf("the stand-in agent ran %d turns within a minute, want %d", len(s.Received()), n)
+}

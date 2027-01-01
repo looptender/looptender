@@ -575,7 +575,7 @@ path was actually run against are 0.18.2 (the [first live run](testing.md#sessio
 and 0.22.1. `adapter check --json` lists them as `inspected`; a version from
 0.18.0 that is not listed was not run.
 
-For 0.22.1, [six tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
+For 0.22.1, [seven tests](testing.md#sessionpipe-the-real-program-in-a-scratch-home)
 run the sessionpipe program itself in a scratch home, on Linux and Windows in
 CI and on request anywhere:
 
@@ -600,7 +600,10 @@ CI and on request anywhere:
 - a wake is [delivered through its control service](testing.md#a-wake-delivered-to-a-stand-in-agent)
   to a fictional Codex session whose agent is a stand-in program, and the same
   session written to a moment before is refused with `harness`. No provider
-  program runs.
+  program runs;
+- a second wake is [not started](testing.md#a-second-wake-while-the-first-is-answered)
+  while that stand-in is still answering the first. Sessionpipe itself would
+  queue it.
 
 Between 0.18.6 and 0.22.1 the tier-0 event types, turn-end reasons, attention
 kinds and sequence rule did not change (release notes and

@@ -590,6 +590,8 @@ func (a Agent) Model() string {
 		return a.Custom.Values["model"]
 	case a.Antigravity != nil:
 		return a.Antigravity.Model
+	case a.ACP != nil:
+		return a.ACP.Model
 	}
 	return ""
 }
