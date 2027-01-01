@@ -39,7 +39,7 @@ func agentReachProblems(ctx context.Context, cfg *config.Config) []agentReachPro
 	if cfg == nil {
 		return nil
 	}
-	reach := codexreach.Of(codexreach.Routes(cfg)...)
+	reach := codexreach.Of(nativelane.LoopAgents(cfg)...)
 	if reach.Empty() {
 		return nil
 	}
@@ -78,7 +78,7 @@ func agentStateProblems(reach codexreach.Set, stateDir string) []agentReachProbl
 }
 
 func refuseAgentWritingState(cfg *config.Config) error {
-	reach := codexreach.Of(codexreach.Routes(cfg)...)
+	reach := codexreach.Of(nativelane.LoopAgents(cfg)...)
 	if reach.Unset {
 		return nil
 	}
@@ -94,7 +94,7 @@ func refuseAgentWritingState(cfg *config.Config) error {
 }
 
 func doctorAgentReach(ctx context.Context, r *doctorReport, cfg *config.Config) {
-	if codexreach.Of(codexreach.Routes(cfg)...).Empty() {
+	if codexreach.Of(nativelane.LoopAgents(cfg)...).Empty() {
 		return
 	}
 	found := map[string]bool{}
