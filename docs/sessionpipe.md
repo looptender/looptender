@@ -124,9 +124,15 @@ steps are the five above, with these differences:
   `codex` in a terminal and type `/hooks`, then start a new chat in the editor.
   Until then only turn ends arrive, and the loop reads between turns even while
   Codex works or waits for you.
-- **Closing the chat may end the session.** When the extension's program ends,
-  the session ends and the loop is held for you. Open the same chat again, send
-  it a message, then resume the loop.
+- **Permission questions.** The loop reads `waiting on a person` while a question
+  is open. After you answer, it keeps reading that until the turn ends, even
+  while Claude works: sessionpipe's tier-0 events do not say that a question was
+  answered. If your Claude Code settings already allow a tool, no question
+  appears, even with the panel in Manual mode.
+- **Quitting VS Code ends the session.** The loop is then held for you. VS Code
+  reopens with a new, empty chat: pick the earlier one under **Recent
+  sessions**, send it a message, then resume the loop. Hiding the Claude Code
+  panel, or starting another chat in it, does not end the session.
 - **Studio inside VS Code.** Run `looptender studio --no-open` in VS Code's
   terminal and select the address it prints within 30 seconds. VS Code opens
   such links in [its own browser](https://code.visualstudio.com/docs/debugtest/integrated-browser)
@@ -134,12 +140,18 @@ steps are the five above, with these differences:
 - **Chats VS Code runs itself** (Copilot, and its built-in Claude and Codex) are
   not covered here.
 
-**What was checked, on 2027-01-01.** The programs inside the two extensions
+**What was checked, on 2027-01-01.** One Claude Code chat inside VS Code on macOS
+(VS Code 1.151.1, Claude Code extension 2.1.358, sessionpipe 0.22.1, Looptender
+v0.6.0): the session's id, turns, a permission question, quitting, and resuming
+the loop after the chat was opened again all read as described above. Codex in a
+running editor, Cursor, Windows, Linux and Studio inside an editor have not been
+checked.
+
+Before that, the programs inside the two extensions
 (Claude Code 2.1.353, Codex 26.1215.41732), run on macOS in a scratch home with a
 stand-in model and sessionpipe 0.22.1. Claude Code's start, turns, wait for a
 permission and end were read correctly by a v0.6.0 loop. Codex's start, turns
-and end reached sessionpipe; its wait for a permission was not tried. Nobody has
-yet checked this, or Studio, inside a running editor.
+and end reached sessionpipe; its wait for a permission was not tried.
 
 <a id="watching-it-from-a-terminal"></a>
 

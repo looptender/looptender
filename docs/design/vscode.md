@@ -1,8 +1,8 @@
 # Looptender for people who work in VS Code (design)
 
-Status: **direction decided 2027-01-01.** One
-[question](#question-for-the-owner) is open. This page changes no rule in
-AGENTS.md.
+Status: **direction decided 2027-01-01**, and a Claude Code chat was
+[watched in VS Code](#seen-in-vs-code-on-2027-01-01) the same day. This page
+changes no rule in AGENTS.md.
 
 ## Decided 2027-01-01
 
@@ -16,28 +16,29 @@ The owner decided:
 An extension for VS Code was considered and not chosen: each editor would need
 its own, kept current for good.
 
-**Where that leaves a person in VS Code.** Looptender can very likely watch
-their Claude Code or Codex chat today, with no new code, through
-[Sessionpipe](../sessionpipe.md#a-chat-in-vs-code). The programs inside both
-editor extensions were run for this note and were seen correctly. Nobody has yet
-looked inside a running editor. Looptender cannot steer such a chat.
+**Where that leaves a person in VS Code.** Looptender can watch their Claude Code
+chat today, with no new code, through
+[Sessionpipe](../sessionpipe.md#a-chat-in-vs-code): this was seen in a running
+VS Code. Codex very likely works too; only the program inside its extension was
+run. Looptender cannot steer such a chat.
 
 ## How each claim is marked
 
+- **Seen:** in a running VS Code on macOS arm64 on 2027-01-01, with a real
+  Claude Code sign-in.
 - **Ran:** the vendor's real program, in a sealed scratch home with a stand-in
   model, no sign-in and no internet, on macOS arm64 on 2027-01-01.
 - **Source:** the vendor's published source at a named version.
 - **Page:** the vendor's documentation, read 2027-01-01.
 - **Not verified:** none of these.
 
-VS Code was not run: it is not installed on the computer used. Cursor was not
-started.
+Cursor was not started.
 
 ## What works today
 
 | Kind of chat | Seen by Looptender? | Evidence |
 | --- | --- | --- |
-| Claude Code extension | Yes: between turns, working, waiting on a person, ended | **Page:** "Hooks run in the terminal, IDE extensions, the Desktop app, and cloud sessions" ([hooks](https://code.claude.com/docs/en/hooks)); hooks are settings "that the extension shares with the CLI" ([settings](https://code.claude.com/docs/en/vs-code-settings)). **Ran:** the program inside extension 2.1.353, sessionpipe 0.22.1 and a Looptender v0.6.0 loop, from first message to a permission wait to the end |
+| Claude Code extension | Yes: between turns, working, waiting on a person, ended | **Page:** "Hooks run in the terminal, IDE extensions, the Desktop app, and cloud sessions" ([hooks](https://code.claude.com/docs/en/hooks)); hooks are settings "that the extension shares with the CLI" ([settings](https://code.claude.com/docs/en/vs-code-settings)). **Ran:** the program inside extension 2.1.353, sessionpipe 0.22.1 and a Looptender v0.6.0 loop, from first message to a permission wait to the end. **Seen:** [below](#seen-in-vs-code-on-2027-01-01) |
 | The same, in a folder the person has not trusted | Yes | **Ran:** with only the person's own settings loaded, which is what the extension then asks for; the events were the same |
 | Codex extension | Yes, once the person trusts the hooks. Before that, only turn ends arrive, and the loop wrongly reads "between turns" all the time | **Ran:** the program inside extension 26.1215.41732, started as the extension starts it. A wait for a permission was not tried. The [hooks page](https://learn.chatgpt.com/docs/hooks) says where to trust them (`/hooks` in the CLI, or the desktop app) and does not mention the extension |
 | Claude, run by VS Code itself | Probably | **Source** (1.151.1): it loads the person's Claude settings, where the hooks are. Not verified |
@@ -48,6 +49,31 @@ Studio can probably be used without leaving the editor too. `looptender studio
 --no-open` prints a `127.0.0.1` address, and VS Code opens such links from its
 terminal in its [own browser](https://code.visualstudio.com/docs/debugtest/integrated-browser)
 by default (**page**). Studio in that browser: not verified.
+
+### Seen in VS Code on 2027-01-01
+
+VS Code 1.151.1, Claude Code extension 2.1.358, sessionpipe 0.22.1, Looptender
+v0.6.0. Steps 1, 2, 3 and 5 below, in an empty folder, in four short turns.
+Sessionpipe and its hooks were already installed.
+
+| Step | Expected | Seen |
+| --- | --- | --- |
+| 1. Ask for the session's id | The chat shows it | Yes, and it matched the events. No permission question: that person's settings already allowed the command |
+| 2. Set up the loop | Ready to check | Yes. Before `enable`, a check says `disabled` |
+| 3. Leave a question open | `waiting on a person` | Yes |
+| 3. Answer, let the turn finish | `between turns` | Yes, but only once the turn ended. For the 20 seconds of work after the answer it still read `waiting on a person` |
+| 5. Close the chat | Held for a person | Only when VS Code quit. Hiding the panel or starting another chat left the session running |
+| 5. Open it again, send a message, resume | `between turns` | Yes. The loop stayed held until it was resumed, from a terminal, not Studio |
+
+**The late update** comes from the events: at tier 0, sessionpipe 0.22.1 sent
+nothing between the question and the end of the turn. Its
+[protocol](https://github.com/spacesheep-dev/sessionpipe/blob/970809835d3b00ff64daf9e0354a48ee8d3ca0c4/spec/PROTOCOL.md) has an event for an answered
+question, which it says no sender emits yet. Until one does, a long turn can look
+stuck on a question already answered.
+
+**What a new person may trip over:** broad allow rules in their Claude Code
+settings mean no question appears for those tools, and VS Code reopens with an
+empty chat, not the earlier one.
 
 ### Five steps to prove it
 
@@ -77,7 +103,7 @@ Note the four versions. For Codex, trust the hooks first (`codex`, then
 
 | Need | What serves it | State |
 | --- | --- | --- |
-| Watch a chat | [Sessionpipe](../sessionpipe.md#observed-sessions), for every agent it hooks, in whatever editor runs it | Works; not yet seen inside an editor |
+| Watch a chat | [Sessionpipe](../sessionpipe.md#observed-sessions), for every agent it hooks, in whatever editor runs it | Works; seen in VS Code with Claude Code only |
 | See loops, pause, resume and stop them | [Studio](../studio-api.md), in any browser, the editor's own included | Works; not tried in an editor's browser |
 | Supervise fully, with no editor chat | Agents Looptender starts itself, over [ACP](acp-adoption-and-conformance.md) or headless | As the [matrix](../adapters.md#matrix) says |
 
@@ -126,17 +152,19 @@ host writes a private file with its address and a token. The
 can report a chat's state, start and cancel a turn and answer a tool request.
 It does not reach the Anthropic or OpenAI extensions' panels. The
 [documentation page](https://code.visualstudio.com/docs/agents/concepts/agent-host)
-does not describe this way in. The installed files of Cursor 3.35.11 and
-Antigravity IDE 1.107.0 show no trace of it. Nothing was run against it.
+does not describe this way in. VS Code 1.151.1 did write that private file when
+it ran here. The installed files of Cursor 3.35.11 and
+Antigravity IDE 1.107.0 show no trace of it. Nothing connected to it.
 
 ## Roadmap
 
 [K6](../roadmap.md#runner-kit-one-contract-for-every-command-line-agent) carries
 the decision. One proposal is left: v0.8.0 already asks for live Sessionpipe
-checks, so add the five steps above to them as one more live record.
+checks, so count the record above as one of them, and add step 4 and a Codex chat.
 
-## Question for the owner
+## Still to check
 
-**May someone run the five steps in VS Code?** It needs VS Code installed and a
-few short Claude Code turns on a real account. *Recommendation: yes, on a
-computer or virtual machine you choose, before we tell people it works.*
+- Step 4, Studio in VS Code's browser. A person has to do it, because Studio is
+  started by a person.
+- Codex in a running editor, including its wait for a permission.
+- Cursor, Windows and Linux.

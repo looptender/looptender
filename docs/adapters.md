@@ -699,7 +699,8 @@ in [Looptender for people who work in VS Code](design/vscode.md).
   same way, reported only turn ends until its hooks were trusted, and then the
   session's start, turns and end.
 
-None of this was seen inside a running editor.
+A Claude Code chat was then watched [inside a running VS Code](design/vscode.md#seen-in-vs-code-on-2027-01-01);
+Codex was not.
 
 What this means for looptender: apart from VS Code's own chats, the dated review found no documented way to supervise a chat while it remains open in one of these IDEs. The currently supported headless adapters supervise sessions looptender starts through their supported command-line interfaces. For the three vendors whose reviewed pages documented hooks, looptender has no hook of its own. Sessionpipe installs hooks for several of these tools, and a loop can [observe](sessionpipe.md#observed-sessions) what they report; for an editor's chat that was tested only as the review above says. A third option follows from the handover above: for Claude Code, a person could close an extension conversation and hand it to a looptender loop, which resumes sessions by identifier already. Neither v0.2.0 nor this source revision has a command to adopt a session it did not start; `looptender session adopt` is planned for a headless Claude Code loop. Kiro's and Devin Desktop's handovers are documented by those vendors and not supported by looptender.
 
