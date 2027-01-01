@@ -28,6 +28,8 @@ type fakeSystemd struct {
 	before                  func([]string)
 	properties              map[string]string
 	raw                     *string
+	read                    []byte
+	ignoresMemoryPolicy     bool
 }
 
 func (f *fakeSystemd) query(ctx context.Context, args ...string) ([]byte, int, error) {
@@ -46,6 +48,15 @@ func (f *fakeSystemd) query(ctx context.Context, args ...string) ([]byte, int, e
 	link := filepath.Join(filepath.Dir(f.p.Definition), "default.target.wants", f.p.Label)
 	switch args[0] {
 	case "show":
+		if reflect.DeepEqual(args, []string{"show", "--property=OOMPolicy", f.p.Label}) {
+			switch {
+			case f.ignoresMemoryPolicy:
+				return []byte("\n"), 0, nil
+			case bytes.Contains(f.read, []byte("\nOOMPolicy=continue\n")):
+				return []byte("OOMPolicy=continue\n"), 0, nil
+			}
+			return []byte("OOMPolicy=stop\n"), 0, nil
+		}
 		execution := reflect.DeepEqual(args, []string{"show", "--all", "--property=" + systemdExecutionProperties, f.p.Label})
 		binding := reflect.DeepEqual(args, []string{"show", "--all", "--property=" + systemdBindingProperties, f.p.Label})
 		if !binding && !execution && !reflect.DeepEqual(args, []string{"show", "--all", "--property=Id,LoadState,ActiveState,UnitFileState,FragmentPath,DropInPaths", f.p.Label}) {
@@ -87,6 +98,7 @@ func (f *fakeSystemd) query(ctx context.Context, args ...string) ([]byte, int, e
 		return []byte(out.String()), 0, nil
 	case "daemon-reload":
 		f.loaded = present
+		f.read, _ = os.ReadFile(f.p.Definition)
 	case "enable":
 		f.enabled = true
 		if err := os.MkdirAll(filepath.Dir(link), 0700); err != nil {
@@ -365,7 +377,7 @@ func TestSystemdDefinitionNativeValidation(t *testing.T) {
 		t.Fatal("XDG ignored")
 	}
 	b := systemdDefinition(p)
-	for _, s := range []string{`%%h $HOME ${NAME} \"quote\" \\ backslash ' ü.yaml`, `ExecStart=":`, `"BB_THREAD_ID="`, "KillMode=process", "Restart=on-failure"} {
+	for _, s := range []string{`%%h $HOME ${NAME} \"quote\" \\ backslash ' ü.yaml`, `ExecStart=":`, `"BB_THREAD_ID="`, "KillMode=process", "OOMPolicy=continue", "Restart=on-failure"} {
 		if !bytes.Contains(b, []byte(s)) {
 			t.Fatalf("missing %q in %s", s, b)
 		}

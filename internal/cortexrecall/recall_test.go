@@ -106,3 +106,20 @@ func TestClipKeepsRuneBoundaries(t *testing.T) {
 		t.Fatal("clip split a rune")
 	}
 }
+
+func TestOversizedPathsRespectRecallBudget(t *testing.T) {
+	acq := Acquisition{Skipped: 1}
+	for _, prefix := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
+		acq.SkipOversized(prefix + strings.Repeat("&", 180) + ".md")
+	}
+	files := fictionalFiles()
+	b, err := Recall(files, acq, Request{MaxBytes: MinMaxBytes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := decode(t, b)
+	if len(b) > MinMaxBytes+1 || len(r.OversizedPaths) >= 8 || len(r.OversizedPaths)+r.OversizedMore != 8 ||
+		r.SkippedFiles != 9 || r.OversizedNotice == "" || len(r.Records) != len(files) {
+		t.Fatalf("size %d, result %+v", len(b), r)
+	}
+}

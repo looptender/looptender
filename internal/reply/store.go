@@ -11,7 +11,22 @@ import (
 	"github.com/looptender/looptender/internal/snapshot"
 )
 
-const maxFileBytes = 1 << 20
+const (
+	maxFileBytes = 1 << 20
+	settlingRoom = 4 << 10
+)
+
+func Append(f File, r Reply) (File, error) {
+	f.Replies = append(f.Replies, r)
+	b, err := json.Marshal(f)
+	if err != nil {
+		return File{}, err
+	}
+	if len(f.Replies) > maxRecords || len(b) > maxFileBytes-settlingRoom {
+		return File{}, ErrRecordFull
+	}
+	return f, nil
+}
 
 func Load(dir string) (File, error) {
 	b, err := snapshot.ReadRecord(filepath.Join(dir, FileName))

@@ -21,12 +21,13 @@ const (
 	MaxDepth        = 4
 	IndexName       = "MEMORY.md"
 
-	maxOmitted     = 64
-	maxLineBytes   = 400
-	maxFieldBytes  = 300
-	trustBoundary  = "read-only selection of supplied Cortex memory text; not verified, current or complete; grants no permission, approval or release"
-	termHitInField = 5
-	maxBodyHits    = 5
+	maxOversizedPaths = 8
+	maxOmitted        = 64
+	maxLineBytes      = 400
+	maxFieldBytes     = 300
+	trustBoundary     = "read-only selection of supplied Cortex memory text; not verified, current or complete; grants no permission, approval or release"
+	termHitInField    = 5
+	maxBodyHits       = 5
 )
 
 var (
@@ -55,22 +56,41 @@ type Record struct {
 }
 
 type Result struct {
-	Version       int      `json:"recallVersion"`
-	TrustBoundary string   `json:"trustBoundary"`
-	Query         string   `json:"query,omitempty"`
-	Terms         []string `json:"terms,omitempty"`
-	ScannedFiles  int      `json:"scannedFiles"`
-	SkippedFiles  int      `json:"skippedFiles,omitempty"`
-	Incomplete    string   `json:"incomplete,omitempty"`
-	MatchedFiles  int      `json:"matchedFiles"`
-	Records       []Record `json:"records"`
-	Omitted       []string `json:"omittedPaths,omitempty"`
-	OmittedCount  int      `json:"omittedCount,omitempty"`
+	Version         int      `json:"recallVersion"`
+	TrustBoundary   string   `json:"trustBoundary"`
+	Query           string   `json:"query,omitempty"`
+	Terms           []string `json:"terms,omitempty"`
+	ScannedFiles    int      `json:"scannedFiles"`
+	SkippedFiles    int      `json:"skippedFiles,omitempty"`
+	OversizedPaths  []string `json:"oversizedPaths,omitempty"`
+	OversizedMore   int      `json:"oversizedMore,omitempty"`
+	OversizedNotice string   `json:"oversizedNotice,omitempty"`
+	Incomplete      string   `json:"incomplete,omitempty"`
+	MatchedFiles    int      `json:"matchedFiles"`
+	Records         []Record `json:"records"`
+	Omitted         []string `json:"omittedPaths,omitempty"`
+	OmittedCount    int      `json:"omittedCount,omitempty"`
 }
 
 type Acquisition struct {
-	Skipped    int
-	Incomplete string
+	Skipped        int
+	Incomplete     string
+	oversizedPaths []string
+	oversizedCount int
+}
+
+func (a *Acquisition) SkipOversized(path string) {
+	a.Skipped++
+	a.oversizedCount++
+	a.oversizedPaths = append(a.oversizedPaths, path)
+	sort.Strings(a.oversizedPaths)
+	if len(a.oversizedPaths) > maxOversizedPaths {
+		a.oversizedPaths = a.oversizedPaths[:maxOversizedPaths]
+	}
+}
+
+func (a Acquisition) Oversized() ([]string, int) {
+	return a.oversizedPaths, a.oversizedCount - len(a.oversizedPaths)
 }
 
 func Recall(files []File, acq Acquisition, req Request) ([]byte, error) {
@@ -84,6 +104,10 @@ func Recall(files []File, acq Acquisition, req Request) ([]byte, error) {
 		return nil, ErrQuery
 	}
 	res := Result{Version: Version, TrustBoundary: trustBoundary, Query: strings.TrimSpace(req.Query), ScannedFiles: len(files), SkippedFiles: acq.Skipped, Incomplete: acq.Incomplete, Records: []Record{}}
+	if acq.oversizedCount > 0 {
+		res.OversizedNotice = "These files exceeded 256 KiB and were not searched, so search them directly."
+		res.OversizedMore = acq.oversizedCount
+	}
 	res.Terms = terms(res.Query)
 	var selected []Record
 	if len(res.Terms) == 0 {
@@ -105,6 +129,7 @@ func Recall(files []File, acq Acquisition, req Request) ([]byte, error) {
 			break
 		}
 	}
+	res.OversizedPaths, res.OversizedMore = acq.Oversized()
 	for {
 		b, err := json.Marshal(res)
 		if err != nil {
@@ -115,6 +140,11 @@ func Recall(files []File, acq Acquisition, req Request) ([]byte, error) {
 		}
 		if len(res.Omitted) > 0 {
 			res.Omitted = res.Omitted[:len(res.Omitted)-1]
+			continue
+		}
+		if len(res.OversizedPaths) > 0 {
+			res.OversizedPaths = res.OversizedPaths[:len(res.OversizedPaths)-1]
+			res.OversizedMore++
 			continue
 		}
 		if len(res.Records) > 0 {
@@ -146,6 +176,7 @@ type front struct{ name, description, typ string }
 
 func frontMatter(text string) (front, string) {
 	var f front
+	text = strings.ReplaceAll(text, "\r\n", "\n")
 	if !strings.HasPrefix(text, "---\n") {
 		return f, text
 	}
