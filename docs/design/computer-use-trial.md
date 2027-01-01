@@ -1,15 +1,16 @@
 # A computer-use trial in a smolvm Linux desktop (design)
 
-Status: **accepted by the owner on 2026-12-27, now for after v0.8.0**, every
+Status: **accepted by the owner on 2026-12-27, started on 2027-01-01**, every
 [question](#questions-for-the-owner) as recommended. The caps are 2 USD a run
 and 30 USD in total, with the existing key. [Stage 0](#a-staged-plan), a desktop
-with no agent and no key, comes first. Nothing here is built, installed or run.
-No machine was created or started to write this page. The owner decided the
+with no agent and no key, comes first. No machine was created or started to write
+this page. The owner decided the
 direction on 2026-12-25.
 
 Moved on 2026-12-30: the trial waits until after v0.8.0, not v0.7.0
-([decided](roadmap-to-1-0-review.md#decided-2026-12-30)). Nothing else here
-changes.
+([decided](roadmap-to-1-0-review.md#decided-2026-12-30)). Brought forward on
+2027-01-01: the owner said to run it now, with the existing key. The caps do not
+change. Results are not in yet.
 
 The owner's decision: one small computer-use trial, a Linux desktop inside a
 [smolvm](../smolvm.md) machine, with an agent testing Looptender's Studio in a
