@@ -21,7 +21,11 @@ var (
 var removeAntigravitySession = os.Remove
 
 func (d Dir) antigravityResetTurn() (string, error) {
-	fields, err := d.readAntigravityObject(antigravityResetName, 2)
+	return acpObjects(d.readAntigravityObject).antigravityResetTurn()
+}
+
+func (read acpObjects) antigravityResetTurn() (string, error) {
+	fields, err := read(antigravityResetName, 2)
 	if err != nil || fields == nil {
 		return "", err
 	}

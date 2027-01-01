@@ -20,7 +20,7 @@ type AntigravityAssignment struct {
 
 func (d Dir) InspectAntigravityAssignment() (AntigravityAssignment, error) {
 	s, err := d.inspectAntigravityTurn()
-	if err != nil || s.assignment.Session == "" {
+	if err != nil || s.assignment.Session == "" || s.reset {
 		return AntigravityAssignment{}, errAntigravityRecords
 	}
 	return s.assignment, nil
@@ -37,6 +37,7 @@ func (d Dir) InspectAntigravityPermission(displayedSession string) (bool, error)
 type inspectedTurn struct {
 	assignment AntigravityAssignment
 	permission bool
+	reset      bool
 }
 
 type runnerRecord struct {
@@ -175,6 +176,10 @@ func (d Dir) inspectAntigravityTurn() (inspectedTurn, error) {
 	if err != nil || (hasHold && saved != "" && saved != hold.SessionID) {
 		return empty, errAntigravityRecords
 	}
+	resetTurn, err := top.antigravityResetTurn()
+	if err != nil || (resetTurn == turn && saved != "") {
+		return empty, errAntigravityRecords
+	}
 	outcome, found, err := row.antigravityOutcome()
 	if err != nil || (found && (outcome.turn != turn || (hasHold && outcome.session != "" && outcome.session != hold.SessionID) || (outcome.returned && (!hasHold || outcome.session == "" || outcome.failed || outcome.needsUser || hold.NeedsUser)) || (outcome.needsUser && !hold.NeedsUser))) {
 		return empty, errAntigravityRecords
@@ -189,5 +194,5 @@ func (d Dir) inspectAntigravityTurn() (inspectedTurn, error) {
 		return empty, nil
 	}
 	sum := sha256.Sum256([]byte(turn + key))
-	return inspectedTurn{AntigravityAssignment{Session: hold.SessionID, Revision: hex.EncodeToString(sum[:])}, hold.NeedsUser}, nil
+	return inspectedTurn{AntigravityAssignment{Session: hold.SessionID, Revision: hex.EncodeToString(sum[:])}, hold.NeedsUser, resetTurn == turn}, nil
 }

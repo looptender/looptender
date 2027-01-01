@@ -1,0 +1,1 @@
+- After `looptender session reset` on an Antigravity target, an assignment review no longer names the conversation the reset discarded: the observation is unavailable until the next turn reserves its prompt in the new conversation. While a reset is unfinished or its record is unreadable, the permission history for that turn reads as unavailable.
