@@ -88,7 +88,7 @@ func (a *Antigravity) resetSession() (had bool, err error) {
 		if reset, err := a.dir.antigravityResetTurn(); err != nil {
 			return false, err
 		} else if reset == turn {
-			return a.forgetAntigravitySession()
+			return a.forgetAntigravitySession(true)
 		}
 	}
 	v, err := a.settledView(true)
@@ -112,12 +112,15 @@ func (a *Antigravity) resetSession() (had bool, err error) {
 			return false, errors.New("antigravity: the reset could not be recorded; nothing was changed")
 		}
 	}
-	return a.forgetAntigravitySession()
+	return a.forgetAntigravitySession(v.hasTurn)
 }
 
-func (a *Antigravity) forgetAntigravitySession() (removed bool, err error) {
+func (a *Antigravity) forgetAntigravitySession(recorded bool) (removed bool, err error) {
 	err = removeAntigravitySession(a.dir.path(antigravitySessionName))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if !recorded {
+			return false, errors.New("antigravity: the saved conversation could not be removed; nothing was changed; run session reset again")
+		}
 		return false, errors.New("antigravity: the reset is recorded but the saved conversation could not be removed; run session reset again")
 	}
 	removed = err == nil
