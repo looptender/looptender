@@ -957,7 +957,7 @@ func TestStartGoalPreviewRefusesWhatItCannotShow(t *testing.T) {
 		{"a memory folder that cannot be named", initOptions{memoryDir: &initMemoryDirPlan{Path: filepath.Join("relative", "memory")}}, "memory folder cannot be named"},
 	} {
 		var out, errOut bytes.Buffer
-		text, err := startGoalPreview(env{context.Background(), &out, &errOut}, c.plan, cfg, "Example standing text.", spec)
+		text, err := startGoalPreview(env{context.Background(), &out, &errOut}, c.plan, cfg, "Example standing text.", spec, "")
 		if err == nil || !strings.Contains(err.Error(), c.want) || text != "" {
 			t.Errorf("%s: %q %v", c.name, text, err)
 		}

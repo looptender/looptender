@@ -18,12 +18,12 @@ import (
 )
 
 type fictionalGoalSource struct {
-	f     goalSourceFacts
-	ended []goalinbox.State
+	f    goalSourceFacts
+	told []goalinbox.State
 }
 
 func (s *fictionalGoalSource) facts(goalOfferEntry, time.Time) goalSourceFacts { return s.f }
-func (s *fictionalGoalSource) ended(e goalOfferEntry)                          { s.ended = append(s.ended, e.State) }
+func (s *fictionalGoalSource) ended(e goalOfferEntry)                          { s.told = append(s.told, e.State) }
 
 type goalsReviewFixture struct {
 	goalFixture
@@ -151,8 +151,8 @@ func TestGoalReviewOfAnOfferedGoalStartsALoopThatCarriesItsText(t *testing.T) {
 	if strings.Contains(goalOffersFileText(t, f.offers), "fictional-offered") {
 		t.Error("the record of offers keeps the text of a started goal")
 	}
-	if len(f.src.ended) != 1 || f.src.ended[0] != goalinbox.Started {
-		t.Errorf("the source was told: %v", f.src.ended)
+	if len(f.src.told) != 1 || f.src.told[0] != goalinbox.Started {
+		t.Errorf("the source was told: %v", f.src.told)
 	}
 	if code, out, _ := f.review("yes"); code != exitOK || !strings.Contains(out, "No goal is waiting for a review.") || *f.starts != 1 {
 		t.Errorf("a second run: %d %s", code, out)
@@ -321,7 +321,7 @@ func TestGoalReviewShowsALongGoalInFullOnRequest(t *testing.T) {
 		t.Fatalf("%d\n%s\n%s", code, out, errOut)
 	}
 	first := out[:strings.Index(out, "Type yes")]
-	if !strings.Contains(first, "The first 12 of 41 lines") || strings.Contains(first, "fictional-last") || !strings.Contains(first, "goal to read the whole goal") {
+	if !strings.Contains(first, "The first 12 of 41 lines") || strings.Contains(first, "fictional-last") || !strings.Contains(first, "Type goal to read all of it") || !strings.Contains(out, "or goal to read the whole goal") {
 		t.Fatalf("the review of a long goal\n%s", first)
 	}
 	if !strings.Contains(out[len(first):], "The fictional-last line.\n----- end -----") {
