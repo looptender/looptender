@@ -291,7 +291,14 @@ func startGoalLoop(e env, o startGoalOptions, name, project string, cfg *config.
 		}
 		return code
 	}
+	refused := false
+	plain.ctx = withStartNothingRan(plain.ctx, &refused)
 	code := startResolved(plain, cfgPath, true, false, nil)
+	if code != exitOK && slot.pending() && refused {
+		_ = slot.end(coordinatorLaunchFailed, plainStartRefused)
+		e.errf("start --goal: loop %s is set up, but no supervisor was started and the loop is not held. This attempt is counted as one of the day's coordinator launches. After fixing what is reported above, run the same command again", name)
+		return code
+	}
 	if code != exitOK && slot.pending() {
 		e.errf("start --goal: %s. To go on after checking it, run the same command again, then looptender resume -c %s", unclearTerminalStartText(name, cfgPath, holdUnclearTerminalStart(slot, cfg.Loop.StateDir)), shellQuote(cfgPath))
 		return code

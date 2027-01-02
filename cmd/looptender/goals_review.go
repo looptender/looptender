@@ -545,7 +545,15 @@ func goalsReview(e env, o goalsReviewOptions, input io.Reader, lookPath func(str
 	plain := e
 	plain.ctx = withLaunchCounted(plain.ctx)
 	plain.stderr = &startGoalErrors{e.stderr, cfg.Path()}
+	refused := false
+	plain.ctx = withStartNothingRan(plain.ctx, &refused)
 	if code := startResolved(plain, cfg.Path(), true, false, nil); code != exitOK {
+		if refused {
+			_ = slot.end(coordinatorLaunchFailed, plainStartRefused)
+			r.finish(goalinbox.LaunchFailed, name, cfg.Loop.StateDir)
+			e.errf("goals review: loop %s is set up, but no supervisor was started and the loop is not held. This attempt is counted as one of the day's coordinator launches. After fixing what is reported above, start it with: looptender start -c %s", name, shellQuote(cfg.Path()))
+			return code
+		}
 		holdErr := holdUnclearTerminalStart(slot, cfg.Loop.StateDir)
 		r.finish(goalinbox.LaunchUnknown, name, cfg.Loop.StateDir)
 		e.errf("goals review: %s", unclearTerminalStartText(name, cfg.Path(), holdErr))

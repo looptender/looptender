@@ -722,6 +722,7 @@ func (s *finishSetup) apply(e env, sink sinkResult) (sinkResult, int) {
 			}
 			return sink, stopped("enable was not confirmed. Check status before continuing")
 		}
+		admitFirstSessionByPerson(s.cfg, firstSessionByFinish)
 		if err := noteSupervisor(s.cfg); err != nil {
 			return sink, stopped("enable was saved, but recording the observed session failed. Registration was skipped. Check status and the session folder before continuing")
 		}

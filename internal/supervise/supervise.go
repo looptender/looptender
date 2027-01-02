@@ -71,6 +71,8 @@ type Options struct {
 	Fingerprint             func([]string) (string, error)
 	ReadProgress            func(repositories []string, plan state.ReadPlan) (state.ProgressRead, error)
 	NewAdapter              factory.Func
+	BeforeSend              func(target string) error
+	AfterSend               func(target string, err error)
 	Probe                   ProbeFunc
 	Reporter                report.Reporter
 	Busy                    func(ctx context.Context, y config.Yield) (bool, error)
@@ -2735,6 +2737,13 @@ func (t *tick) childNoticeSent(childErrors int, err error) {
 	}
 }
 
+func (t *tick) admitSend(target string) error {
+	if t.opts.BeforeSend == nil {
+		return nil
+	}
+	return t.opts.BeforeSend(target)
+}
+
 func (t *tick) send(a adapter.Adapter, message prompt.Message, mode adapter.Mode, target, action string) error {
 	var sentContext *state.ContextSent
 	if t.loop.PromptContext && !message.NoticeOnly {
@@ -2745,10 +2754,16 @@ func (t *tick) send(a adapter.Adapter, message prompt.Message, mode adapter.Mode
 	}
 	attempt := t.graphBegin(target, action, string(mode), message)
 	conversation, _ := conversationKey(a)
-	finishSpend, err := t.beginSpend(a, target)
+	err := t.admitSend(target)
 	if err == nil {
-		err = a.Send(t.ctx, message.Text, mode)
-		finishSpend(err)
+		var finishSpend func(error)
+		if finishSpend, err = t.beginSpend(a, target); err == nil {
+			err = a.Send(t.ctx, message.Text, mode)
+			finishSpend(err)
+		}
+		if t.opts.AfterSend != nil {
+			t.opts.AfterSend(target, err)
+		}
 	}
 	outcome := "adapter_returned"
 	var refused adapter.ErrNotStarted

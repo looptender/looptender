@@ -116,6 +116,7 @@ func sessionReset(e env, cfg *config.Config, target, note string, asJSON bool) i
 		return exitFailed
 	}
 
+	firstSessionAfterReset(cfg, target)
 	report := sessionResetReport{SchemaVersion: 1, Type: "session_reset", Loop: cfg.Loop.Name, Target: target, HadSession: had, By: "terminal", Holds: []string{}}
 	operation := sessionResetByTerminal
 	extra := map[string]any{"hadSession": had, "by": "terminal"}

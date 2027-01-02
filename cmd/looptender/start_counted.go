@@ -63,3 +63,22 @@ func plainStartSlot(e env, cfg *config.Config, ready startReady, asJSON bool) (*
 	}
 	return nil, false
 }
+
+func startAdmitsFirstSession(e env, cfg *config.Config, ready startReady, slot *coordinatorLaunchSlot) (admitted, ok bool) {
+	if ready != nil || (slot == nil && !launchCounted(e.ctx)) {
+		return false, true
+	}
+	if first, err := startOpensFirstSession(cfg); !first && err == nil {
+		return false, true
+	}
+	by := firstSessionByStart
+	if studioCoordinatorLaunchRun(e.ctx) {
+		by = firstSessionByStudio
+	}
+	if err := saveFirstSession(cfg.Loop.StateDir, firstSessionRecord{AdmittedAt: coordinatorLaunchNow().UTC(), By: by, Admitted: true, Counted: true}); err != nil {
+		_ = slot.end(coordinatorLaunchFailed, plainStartNotRecorded)
+		e.errf("start refused: %s.", firstSessionUnsaved)
+		return false, false
+	}
+	return true, true
+}

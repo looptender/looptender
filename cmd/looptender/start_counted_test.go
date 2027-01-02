@@ -215,7 +215,14 @@ var startResolvedCallers = map[string]string{
 	"runStudioCoordinatorStart": "its caller holds the place and marks the start with withStudioCoordinatorLaunch",
 }
 
-func TestEveryCallerOfTheSharedStartIsListedWithItsPlace(t *testing.T) {
+var checkCallers = map[string]string{
+	"run":         "the tick command; the check reads who called it before it marks itself supervised",
+	"hintCommand": "hint --check; the same check, so the same gate",
+	"daemonLoop":  "daemon, a service, and the supervisor start runs; the caller is read before the supervisor marks itself",
+}
+
+func callersOf(t *testing.T, callee string) map[string]bool {
+	t.Helper()
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
@@ -237,7 +244,7 @@ func TestEveryCallerOfTheSharedStartIsListedWithItsPlace(t *testing.T) {
 			}
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
 				if call, ok := n.(*ast.CallExpr); ok {
-					if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "startResolved" {
+					if id, ok := call.Fun.(*ast.Ident); ok && id.Name == callee {
 						found[fn.Name.Name] = true
 					}
 				}
@@ -245,14 +252,60 @@ func TestEveryCallerOfTheSharedStartIsListedWithItsPlace(t *testing.T) {
 			})
 		}
 	}
-	for name := range found {
-		if startResolvedCallers[name] == "" {
-			t.Errorf("%s calls startResolved but has no row saying how its first-session start is counted once; add the row and a case to TestEachStartPathIsCountedOnce", name)
+	return found
+}
+
+func TestEveryCallerOfTheSharedStartIsListedWithItsPlace(t *testing.T) {
+	tables := map[string]map[string]string{"startResolved": startResolvedCallers, "tickOnce": checkCallers}
+	for callee, rows := range tables {
+		found := callersOf(t, callee)
+		for name := range found {
+			if rows[name] == "" {
+				t.Errorf("%s calls %s but has no row saying how a first session it starts is admitted and counted once; add the row and a test case for the path", name, callee)
+			}
+		}
+		for name := range rows {
+			if !found[name] {
+				t.Errorf("%s is listed but no longer calls %s", name, callee)
+			}
 		}
 	}
-	for name := range startResolvedCallers {
-		if !found[name] {
-			t.Errorf("%s is listed but no longer calls startResolved", name)
+}
+
+func TestOnlyTheCheckAndTheStopsRunTheSupervisorsPass(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"tickOnce": true, "stopFromLastConfig": true, "stopNow": true}
+	fset := token.NewFileSet()
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		parsed, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range parsed.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				sel, ok := call.Fun.(*ast.SelectorExpr)
+				if !ok || sel.Sel.Name != "Tick" {
+					return true
+				}
+				if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "supervise" && !want[fn.Name.Name] {
+					t.Errorf("%s runs the supervisor's pass; only the check passes the first-session gate, so a new sender needs it too", fn.Name.Name)
+				}
+				return true
+			})
 		}
 	}
 }
