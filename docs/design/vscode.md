@@ -20,7 +20,8 @@ its own, kept current for good.
 chat today, with no new code, through
 [Sessionpipe](../sessionpipe.md#a-chat-in-vs-code): this was seen in a running
 VS Code. Codex very likely works too; only the program inside its extension was
-run. Looptender cannot steer such a chat.
+run. Looptender can wake such a chat and give it lanes, both opt-in, and cannot
+steer it otherwise.
 
 ## How each claim is marked
 
@@ -66,7 +67,7 @@ day, on macOS with the same VS Code and Looptender versions.
 | 3. Leave a question open | `waiting on a person` | Yes |
 | 3. Answer, let the turn finish | `between turns` | Yes, but only once the turn ended. For the 20 seconds of work after the answer it still read `waiting on a person` |
 | 4. Open Studio in VS Code | A tab that shows the loop | Studio opened in a tab inside VS Code. Its Settings page was readable with the file list, the terminal and a chat panel open, and moving between pages worked. Whether it showed the loop was not reported, and its controls were not tried |
-| 5. Close the chat | Held for a person | Only when VS Code quit. Hiding the panel or starting another chat left the session running |
+| 5. Close the chat | Held for a person | When VS Code quit, and when the chat's tab was closed ([seen later that day](../testing.md#lanes-from-a-vs-code-chat-2027-01-01)). Hiding the panel or starting another chat left the session running |
 | 5. Open it again, send a message, resume | `between turns` | Yes. The loop stayed held until it was resumed, from a terminal, not Studio |
 
 **The late update** comes from the events: at tier 0, sessionpipe 0.22.1 sent
@@ -88,11 +89,11 @@ Looptender. Use an empty folder and no private work. It costs a few short turns.
    "Run `echo $CLAUDE_CODE_SESSION_ID` and show me the result." Allow it.
 2. In a terminal, run `looptender init --agent sessionpipe --session
    claude-code:<id>`, then `sessionpipe sink list`. Stop if the list is
-   unavailable or the file has conflicting writers. Reuse an active tier-0
-   sink by setting `sessionpipe.events_file` to its private file's absolute
-   path. Only run the printed `sessionpipe sink add` for an unused name and
-   an unused destination in a private folder. A duplicate name replaces the
-   existing sink. Run `looptender enable -c` with the printed configuration path.
+   unavailable or shows a conflict. Reuse an active tier-0 sink by pointing
+   `sessionpipe.events_file` at its private events file. If setup added one,
+   skip the add. Only use the [manual add](../sessionpipe.md#letting-setup-add-the-sink)
+   with an unused name and a private, unused destination. Run
+   `looptender enable -c` with the configuration path printed by setup.
 3. Ask the chat to create a file, in a mode that asks first, and leave the
    question open. Run `looptender tick -c …` and `looptender status -c …`.
    **Expected:** `waiting on a person`. Answer it, let the turn finish and run
@@ -100,7 +101,7 @@ Looptender. Use an empty folder and no private work. It costs a few short turns.
 4. In VS Code's terminal, run `looptender studio --no-open` and select the
    address within 30 seconds. **Expected:** Studio opens in an editor tab and
    shows the loop.
-5. Close the chat, and run `tick` and `status`. **Expected:** the loop is held
+5. Close the chat's tab (hiding the panel is not enough), and run `tick` and `status`. **Expected:** the loop is held
    for a person, because the session ended. Open the same chat, send a message,
    resume the loop in Studio and run both again. **Expected:** `between turns`.
 
@@ -115,15 +116,11 @@ Note the four versions. For Codex, trust the hooks first (`codex`, then
 | See loops, pause, resume and stop them | [Studio](../studio-api.md), in any browser, the editor's own included | Works; opened in a tab inside VS Code, its controls there not tried |
 | Supervise fully, with no editor chat | Agents Looptender starts itself, over [ACP](acp-adoption-and-conformance.md) or headless | As the [matrix](../adapters.md#matrix) says |
 
-A chat that is only watched gets no re-prompt, retry or move at a usage limit,
-and Looptender cannot stop it. From v0.7.0 a Claude Code session can have
-[lanes](../native-lanes.md#lanes-for-an-observed-coordinator) a person sets up,
-not tried from an editor chat. An idle wake is opt-in. With Sessionpipe 0.22.1, a
-copy of a Claude Code session open in a window answers it, and the open chat
-shows nothing (seen 2027-01-01), unless `sessionpipe wait` runs in the background
-of that chat. With it, the wake was
-[answered in the same chat](../vscode.md#what-has-been-seen) (seen once, the same
-day).
+A chat that is only watched gets no re-prompt, retry or move at a usage limit, and
+Looptender cannot stop it. Two things are opt-in, and both worked in a Claude Code
+chat in VS Code on 2027-01-01: [an idle wake](../sessionpipe.md#a-wake-in-an-open-chat),
+answered in the chat while `sessionpipe wait` runs there, and
+[lanes](../testing.md#lanes-from-a-vs-code-chat-2027-01-01) the chat starts itself.
 
 ### Control inside an editor: one shared candidate
 

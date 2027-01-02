@@ -11,6 +11,7 @@ import (
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
 	"github.com/looptender/looptender/internal/loopcontext"
+	"github.com/looptender/looptender/internal/nativelane"
 	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/window"
@@ -30,9 +31,14 @@ func ProgressAt(dir string, ctl *control.File, now time.Time) (*state.Progress, 
 	return p, err
 }
 
+func spawnsLanes(stateDir string) bool {
+	f, exists, err := nativelane.Load(stateDir)
+	return err == nil && exists && f.Enabled
+}
+
 func ContextInput(cfg *config.Config, prefix, cfgArg string, ctl *control.File, st *state.File, now time.Time) loopcontext.Input {
 	l := cfg.Loop
-	in := loopcontext.Input{Loop: l, CommandPrefix: prefix, ConfigArg: cfgArg, Control: ctl, State: st, Now: now, MovesLanes: MovesLanes(l, cfg.FallbackSet)}
+	in := loopcontext.Input{Loop: l, CommandPrefix: prefix, ConfigArg: cfgArg, Control: ctl, State: st, Now: now, MovesLanes: MovesLanes(l, cfg.FallbackSet), SpawnsLanes: spawnsLanes(l.StateDir)}
 	if st != nil {
 		if st.Target() == state.Primary {
 			a := l.Agent
