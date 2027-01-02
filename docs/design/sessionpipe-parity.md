@@ -15,10 +15,10 @@ Looptender does "today", it means before these stages were built.
 | 1. Say where a wake lands, and notice a copy | On main. A Claude Code session is woken only [while it listens](../sessionpipe.md#a-claude-code-chat-has-to-be-listening) | [#1631](https://github.com/looptender/looptender/pull/1631), [how it works](../sessionpipe.md#a-wake-answered-by-a-copy) |
 | 2. Observed children | On main, opt-in | [#1630](https://github.com/looptender/looptender/pull/1630), [how it works](../sessionpipe.md#observed-children) |
 | 3. Looptender lanes for an observed Claude Code coordinator, with lane routes and `lanes wait` | On main. Tested with stand-in agents, and a [real chat in VS Code](../testing.md#lanes-from-a-vs-code-chat-2027-01-01) started two lanes on 2027-01-01 | [#1632](https://github.com/looptender/looptender/pull/1632), [how it works](../native-lanes.md#lanes-for-an-observed-coordinator) |
-| 4. The finished-lane wake for a `wake_only` loop | Not started. The wake to a real session it waited for came on 2027-01-01 | [Decision 5](#decided-2026-12-30) |
+| 4. The finished-lane wake for a `wake_only` loop | Not built. Its condition, a wake delivered to a real session, was [first met](#a-wake-answered-in-the-chat-itself) on 2027-01-01, with `sessionpipe wait` running in the chat. Whether to take it up is not decided | [Decision 5](#decided-2026-12-30) |
 | 5. Limits | The tier-1 half is on main, opt-in. No request for tier 0 is recorded as posted upstream; a post needs the owner's approval | [#1634](https://github.com/looptender/looptender/pull/1634), [how it works](../sessionpipe.md#limits-from-a-tier-1-file-opt-in) |
-| 6. A nudge during a turn | Not started. To be asked again, now that wakes have reached a real session | [Decision 8](#decided-2026-12-30) |
-| 7. Fallback from an observed session to a headless route | Not started. Stage 5 no longer blocks it; its own design page comes first | [Decision 9](#decided-2026-12-30) |
+| 6. A nudge during a turn | Not built. Its condition, a wake delivered to a real session, was [first met](#a-wake-answered-in-the-chat-itself) on 2027-01-01, with `sessionpipe wait` running in the chat. Whether to take it up is not decided | [Decision 8](#decided-2026-12-30) |
+| 7. Fallback from an observed session to a headless route | Decided 2027-01-01 as a lane the person starts from a ready command; built with its page, not yet on main. The loop itself is not moved | [Carrying on at a limit](observed-session-carry-on.md) |
 
 Turning on wakes from `init`, with a review, was accepted on 2027-01-01
 ([#1622](https://github.com/looptender/looptender/pull/1622)) and is built
@@ -55,8 +55,28 @@ One finding matters before any of the stages: at Sessionpipe 0.22.1, a wake
 sent to an idle Claude Code session that is open in a window, with no
 `sessionpipe wait` parked in it, is by upstream's own specification answered
 by **a copy of that session**, not by the session
-([section 2](#2-what-sessionpipe-0221-offers)). This was read when the
-page was written, and [seen on 2027-01-01](../sessionpipe.md#a-wake-in-an-open-chat).
+([section 2](#2-what-sessionpipe-0221-offers)). It was read first, and then
+[seen once](../testing.md#sessionpipe-first-wake-to-a-real-agent-2027-01-01) on 2027-01-01: the copy answered, and
+the session in the window had no new turn. Since stage 1, Looptender sends such
+a session nothing until it
+[listens](../sessionpipe.md#a-claude-code-chat-has-to-be-listening).
+
+### A wake answered in the chat itself
+
+The first of [two wakes in the chat](../sessionpipe.md#a-wake-in-an-open-chat), the [wake trial](../testing.md#sessionpipe-a-wake-into-an-open-vs-code-chat-2027-01-01), was seen on 2027-01-01, on macOS with VS Code 1.151.1, the Claude Code
+extension 2.1.358 and Sessionpipe 0.22.1. With `sessionpipe wait` running in
+the background of an open chat, Looptender's idle wake was answered in that
+same chat, in 13.5 seconds, with no copy. The words typed in the chat were:
+
+> Run `sessionpipe wait` in the background and keep it running.
+
+Claude started it again by itself afterwards. Without it, a copy answers and
+the chat shows nothing; Looptender now sends no wake in that case. Other harnesses, a longer run and whether Claude always
+starts it again were not checked.
+
+The second wake in the chat came the same day, in the
+[lanes trial](../testing.md#lanes-from-a-vs-code-chat-2027-01-01), and was
+answered in 7.8 seconds.
 
 Labels used for evidence:
 
@@ -415,7 +435,8 @@ re-prompt before an error class is read.
 **Recommendation:** approve stages 1 to 3 now, in that order. They read, or
 use a case that exists, and stage 3 is what the question asked for. Stage 5
 waits for the owner's choice on limits; stages 4, 6 and 7 wait for a wake
-delivered to a real session, which has never happened.
+delivered to a real session. That has since
+[happened once](#a-wake-answered-in-the-chat-itself), on 2027-01-01.
 
 ## 6. Questions for the owner
 
@@ -453,14 +474,14 @@ delivered to a real session, which has never happened.
 - Nothing in Sessionpipe was run for this page. Every upstream statement is
   from the specification and source at v0.22.1, and a later release may
   differ.
-- When this page was written no wake had been delivered to a real session, so
-  the copy was a reading of the specification. It was seen on 2027-01-01.
+- On 2027-01-01, [two wakes reached the open chat and one reached a copy](../sessionpipe.md#a-wake-in-an-open-chat).
 - The lane refusals for an observed loop were read from the code and have no
   test.
 - Whether `ask --model` or any upstream command changes the model of a session
   a window holds was not found.
-- How a copy appears in the tier-0 file, and whether a waiter can be relied
-  on in each harness, were not checked.
+- A copy's events arrive in the tier-0 file under another session id (seen on
+  2027-01-01 for Claude Code). Whether a waiter can be relied on over time, or
+  in any other harness, was not checked.
 - Whether an observed Claude Code session whose shell runs in a sandbox can
   write the lanes record was not checked.
 - Windows and Linux differences in Sessionpipe's service were not looked at.

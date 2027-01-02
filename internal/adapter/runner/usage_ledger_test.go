@@ -172,7 +172,7 @@ func TestHeadlessLatestLedgerTurnUsageClaudeAndCodex(t *testing.T) {
 	if xu.CostUSD != nil {
 		t.Fatalf("Codex CostUSD = %v, want nil", *xu.CostUSD)
 	}
-	checkInt64Ptr(t, "Codex Input", xu.Input, i64p(100))
+	checkInt64Ptr(t, "Codex Input", xu.Input, i64p(75))
 	checkInt64Ptr(t, "Codex CachedInput", xu.CachedInput, i64p(25))
 	checkInt64Ptr(t, "Codex Output", xu.Output, i64p(15))
 }

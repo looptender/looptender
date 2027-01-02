@@ -25,11 +25,13 @@ const sessionpipeMinVersion = "0.18.0"
 
 const sessionpipeObservedNotice = "Observed, never woken: looptender reads this session's tier-0 sessionpipe events and never sends to, wakes, re-prompts or stops it. Pause and resume change only whether looptender checks it; nothing is ever sent. A stop ends the checks and leaves the session alone."
 
-const sessionpipeWakeNotice = "Observed, woken only when idle: looptender reads this session's tier-0 sessionpipe events and, because this loop opted in, wakes it through sessionpipe ask when it is between turns, within the loop's send limits and holds, and a Claude Code session only while `sessionpipe wait` runs in it. It never nudges, re-prompts or stops it, and never reads the answer. Pause stops checks and wakes; resume starts them again. A stop ends the checks and leaves the session alone."
+const resetWakeReview = "With the limits file, Looptender can send one wake after a known usage limit resets. No wake follows an unknown reset, an unknown error, a refusal or a restriction."
+
+const sessionpipeWakeNotice = "Observed, wakes enabled: looptender reads this session's tier-0 sessionpipe events and, because this loop opted in, wakes it through sessionpipe ask when it is between turns, within the loop's send limits and holds, and a Claude Code session only while `sessionpipe wait` runs in it. It never nudges, re-prompts or stops it, and never reads the answer. Pause stops checks and wakes; resume starts them again. A stop ends the checks and leaves the session alone."
 
 func observedNotice(wakes bool) string {
 	if wakes {
-		return sessionpipeWakeNotice
+		return sessionpipeWakeNotice + " If a limits file is configured, one wake can also follow a known usage limit reset."
 	}
 	return sessionpipeObservedNotice
 }
@@ -37,7 +39,13 @@ func observedNotice(wakes bool) string {
 const checkEventsSink = "Run sessionpipe sink list. If an active tier-0 sink already writes this file, wait for the session's next event. Stop if the list is unavailable or writers conflict. Only add a sink with an unused name and an unused file in a private folder. Reusing a name replaces its sink."
 
 func doctorSessionpipe(ctx context.Context, r *doctorReport, prefix string, s *config.Sessionpipe, offline bool, timeout time.Duration, run doctorRun) {
-	notice := observedNotice(s.Send == config.SessionpipeSendWakeOnly)
+	notice := sessionpipeObservedNotice
+	if s.Send == config.SessionpipeSendWakeOnly {
+		notice = sessionpipeWakeNotice
+		if s.LimitsFile != "" {
+			notice += " " + resetWakeReview
+		}
+	}
 	if s.LimitsFile != "" {
 		notice += " " + sessionpipeLimitsNotice
 	}
@@ -155,11 +163,11 @@ func doctorSessionpipeFile(r *doctorReport, id, path string) {
 	case perm&0o022 != 0:
 		r.add(id, "error", "Other users can write the sessionpipe events file, and so could make the session look waiting, ended or idle.", "Remove group and other write access (chmod go-w), and keep it in a folder only you can write. Doctor never changes permissions.")
 	case perm&0o044 != 0 && sessionpipe.FolderIsPrivate(path):
-		r.add(id, "ok", "The sessionpipe events file exists. Its mode lets other users read it, but its folder is open to its owner only, so they cannot reach it.", "")
+		r.add(id, "ok", "The sessionpipe events file exists. The folder mode excludes other accounts. Check access lists and other links to the file.", "")
 	case perm&0o044 != 0:
 		r.add(id, "warning", "Other users can read the sessionpipe events file. It holds tier-0 events: session state, folder, branch and title.", "Keep it private (chmod 600) or in a folder only you can read. Doctor never changes permissions.")
 	default:
-		r.add(id, "ok", "The sessionpipe events file exists and only its owner can read or write it.", "")
+		r.add(id, "ok", "The sessionpipe events file exists. The file mode excludes group and other read or write access. Check access lists.", "")
 	}
 }
 

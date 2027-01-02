@@ -601,7 +601,10 @@ func (h *Headless) LatestTurnUsage() (adapter.TurnUsage, bool) {
 	sum := sha256.Sum256([]byte(waitKey(st.Record)))
 	id := hex.EncodeToString(sum[:16])
 	if h.spec.Capabilities.CumulativeTurnUsage {
-		return h.cumulativeTurnUsageDelta(st, r, id, u)
+		delta, ok := h.cumulativeTurnUsageDelta(st, r, id, u)
+		delta.Input = withoutCountedParts(delta.Input, delta.CachedInput)
+		delta.Output = withoutCountedParts(delta.Output, delta.ReasoningOutput)
+		return delta, ok
 	}
 	u.ID = id
 	return u, true

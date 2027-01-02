@@ -109,7 +109,7 @@ extension MenuBuilder {
 
     static func observedRole(_ loop: PanelLoop) -> String {
         guard loop.observed == true else { return "" }
-        return loop.observedWakes == true ? "Observed, woken only when idle" : "Observed, never woken"
+        return loop.observedWakes == true ? "Observed, wakes enabled" : "Observed, never woken"
     }
 
     static func loopFacts(_ loop: PanelLoop, installed: String?, now: Date) -> [MenuRow] {
@@ -171,7 +171,7 @@ extension MenuBuilder {
 
     static func accountsThatMatter(_ quota: AccountQuotaList, now: Date = Date()) -> [MenuRow] {
         guard quota.state == "available" else { return [] }
-        let candidates: [(index: Int, account: AccountQuota, peak: Double)] = quota.accounts.enumerated().compactMap { index, account in
+        let candidates: [(index: Int, account: AccountQuota, peak: Double)] = quota.all.enumerated().compactMap { index, account in
             guard account.summary.state == "reported" else { return nil }
             let peak = account.summary.rows
                 .filter { !quotaEnded($0, now: now) }

@@ -57,6 +57,7 @@ type askRecord struct {
 	StartedAt time.Time `json:"startedAt"`
 	Outcome   string    `json:"outcome"`
 	Code      string    `json:"code,omitempty"`
+	LimitAt   time.Time `json:"limitAt,omitzero"`
 	EndedAt   time.Time `json:"endedAt,omitempty"`
 }
 
@@ -108,17 +109,34 @@ var readProcStart = procStart
 func (a *Adapter) askPath() string { return filepath.Join(a.dir, AskRecordFile) }
 
 func (a *Adapter) loadAsk() (askRecord, bool) {
+	r, err := a.readAsk()
+	return r, err == nil && r.Outcome != ""
+}
+
+func (a *Adapter) readAsk() (askRecord, error) {
 	p := a.askPath()
 	info, err := os.Lstat(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return askRecord{}, nil
+	}
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxAskRecord {
-		return askRecord{}, false
+		return askRecord{}, errors.New("cannot read the previous wake record")
 	}
 	b, err := snapshot.ReadFile(p)
 	var r askRecord
-	if err != nil || json.Unmarshal(b, &r) != nil {
-		return askRecord{}, false
+	if err != nil || json.Unmarshal(b, &r) != nil || r.StartedAt.IsZero() {
+		return askRecord{}, errors.New("cannot read the previous wake record")
 	}
-	return r, true
+	switch r.Outcome {
+	case "starting":
+		if r.LimitAt.IsZero() {
+			return askRecord{}, errors.New("the reset wake record is missing its limit time")
+		}
+		return r, nil
+	case "delivering", "answered", "refused", "failed", "unknown", outcomeCopy, outcomeCopyReleased, WakeNotSent:
+		return r, nil
+	}
+	return askRecord{}, errors.New("unrecognized wake outcome")
 }
 
 func (a *Adapter) saveAsk(r askRecord) error {
@@ -156,8 +174,14 @@ func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) er
 	}
 	cmd := exec.Command(a.cli, "ask", a.harness+":"+a.id, "--quiet", "--json", "--text", "-")
 	cmd.Stdin = strings.NewReader(prompt)
+	started := a.now()
+	limitAt, undo, err := a.claimLimit(started)
+	if err != nil {
+		return adapter.ErrNotStarted{Reason: err.Error()}
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		undo()
 		return adapter.ErrNotStarted{Reason: "sessionpipe could not be run"}
 	}
 	env := askEnv(os.Environ())
@@ -167,15 +191,17 @@ func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) er
 	cmd.Env = env
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
+		undo()
+		_ = stdout.Close()
 		return adapter.ErrNotStarted{Reason: "sessionpipe could not be run"}
 	}
 	detach(cmd)
-	started := a.now()
 	winbatch.Quote(cmd)
 	if err := cmd.Start(); err != nil {
+		undo()
 		return adapter.ErrNotStarted{Reason: "sessionpipe could not be run: " + pathless(err).Error()}
 	}
-	rec := askRecord{PID: cmd.Process.Pid, ProcStart: readProcStart(cmd.Process.Pid), StartedAt: started, Outcome: "delivering"}
+	rec := askRecord{PID: cmd.Process.Pid, ProcStart: readProcStart(cmd.Process.Pid), StartedAt: started, Outcome: "delivering", LimitAt: limitAt}
 	mu := askLock(a.dir)
 	mu.Lock()
 	saveErr := a.saveAsk(rec)
@@ -227,6 +253,47 @@ func (a *Adapter) Send(ctx context.Context, prompt string, mode adapter.Mode) er
 		}()
 		return nil
 	}
+}
+
+func (a *Adapter) claimLimit(started time.Time) (limitAt time.Time, undo func(), err error) {
+	undo = func() {}
+	if a.limitsFile == "" {
+		return time.Time{}, undo, nil
+	}
+	mu := askLock(a.dir)
+	mu.Lock()
+	defer mu.Unlock()
+	s := a.loadLimits()
+	limitAt = s.endedAtLimit()
+	if !limitAt.Equal(a.observedLimit) || !limitAt.IsZero() && !s.resetPassed(started) {
+		return time.Time{}, undo, errors.New("the saved limit no longer confirms the observed reset")
+	}
+	if limitAt.IsZero() {
+		return time.Time{}, undo, nil
+	}
+	previous, err := a.readAsk()
+	if err != nil {
+		return time.Time{}, undo, err
+	}
+	if previous.usedLimit().Equal(limitAt) {
+		return time.Time{}, undo, errors.New("the wake for this limit is already used")
+	}
+	if err := a.saveAsk(askRecord{StartedAt: started, Outcome: "starting", LimitAt: limitAt}); err != nil {
+		return time.Time{}, undo, errors.New("the wake's record cannot be saved")
+	}
+	return limitAt, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		cur, ok := a.loadAsk()
+		if !ok || cur.Outcome != "starting" || !cur.StartedAt.Equal(started) || !cur.LimitAt.Equal(limitAt) {
+			return
+		}
+		if previous.Outcome == "" {
+			_ = os.Remove(a.askPath())
+			return
+		}
+		_ = a.saveAsk(previous)
+	}, nil
 }
 
 func (a *Adapter) ended(rec askRecord, waitErr error, stderr []byte, by answerer) error {

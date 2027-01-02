@@ -28,7 +28,7 @@ type LanesLine struct {
 }
 
 func OrdinaryWake(d Decision) bool {
-	return OrdinaryIdleWake(d) || d.Action == Wake && d.LaneSettledWake && d.Reason == LaneSettledWakeReason
+	return OrdinaryIdleWake(d) || LimitResetWake(d) || d.Action == Wake && d.LaneSettledWake && d.Reason == LaneSettledWakeReason
 }
 
 func LanesLineDue(u LaneUse) (LanesLine, bool) {

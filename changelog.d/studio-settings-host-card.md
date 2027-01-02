@@ -1,0 +1,1 @@
+- Studio's Settings shows a Telegram problem under Notification choices. It was in the host load and disk card and gave that card a warning. `doctor`, `status` and Studio now give the memory reading in plain words, such as "memory 76% free".

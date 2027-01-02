@@ -372,6 +372,8 @@ func lanesWriteObservedReview(w io.Writer, cfg *config.Config, provider string) 
 	}
 	fmt.Fprintf(w, "  Own session     the session whose %s equals the ID in sessionpipe.session;\n", claudeCodeSessionVar)
 	fmt.Fprintln(w, "                  a cooperative check, not proof. Any other Claude Code session is refused")
+	fmt.Fprintf(w, "  At its limit    status shows a lanes spawn command; keep its brief in %s\n", carryOnBriefPath(cfg))
+	fmt.Fprintln(w, "                  you or the session write it; Looptender checks only that it is there and when it changed")
 	fmt.Fprintln(w, "  Finished lanes  read with lanes wait, lanes list and lanes show; nothing is sent to the")
 	fmt.Fprintln(w, "                  observed session, and no lane is started through Sessionpipe")
 }

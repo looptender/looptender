@@ -28,6 +28,10 @@ type SendIntent struct {
 	Key    string    `json:"key,omitempty"`
 }
 
+func (p SendIntent) ToAgent() bool {
+	return p.Action != LaneMoveAction && p.Action != "stop" && !strings.HasPrefix(p.Action, "stop:") && p.Action != "new_thread" && !strings.HasPrefix(p.Action, "report:")
+}
+
 type Ledger struct {
 	Version int          `json:"version"`
 	Used    *int64       `json:"used"`
@@ -148,8 +152,7 @@ func SettleIntoEpisode(dir string, f *File) error {
 			f.SendsRecorded = max(f.SendsRecorded, p.Seq)
 			continue
 		}
-		agentSend := p.Action != LaneMoveAction && p.Action != "stop" && !strings.HasPrefix(p.Action, "stop:") && p.Action != "new_thread" && !strings.HasPrefix(p.Action, "report:")
-		if agentSend && p.At.After(f.LastSendAttemptAt) {
+		if p.ToAgent() && p.At.After(f.LastSendAttemptAt) {
 			f.LastSendAttemptAt = p.At
 		}
 		f.SendsRecorded = max(f.SendsRecorded, p.Seq)

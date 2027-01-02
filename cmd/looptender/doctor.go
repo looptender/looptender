@@ -351,6 +351,7 @@ func doctor(e env, args []string, run doctorRun) int {
 			doctorAccountBilling(&r, id, a)
 			doctorHeadlessPermission(&r, id, a, id != state.Primary && cfg.Loop.FollowsStandard())
 			doctorAllowList(&r, id, a, cfg.Loop)
+			doctorAwayHook(&r, id, a)
 			doctorTaskAccess(&r, id, a, cfg.Loop)
 			doctorRequestFolder(&r, id, a, cfg.Loop.StateDir)
 			doctorCodexCompletion(&r, id, a, cfg.Loop.StateDir)
@@ -514,6 +515,7 @@ func doctor(e env, args []string, run doctorRun) int {
 			}
 			noteTickCadence(&d, nil, sch, r.CheckedAt)
 			r.NextCheck = d.NextCheck
+			doctorCarryOn(&r, cfg, ctl, st, r.CheckedAt, *stale)
 		}
 	}
 	if _, err := state.LoadLedger(cfg.Loop.StateDir); err != nil {
@@ -899,6 +901,9 @@ func doctorAgentWithBB(ctx context.Context, r *doctorReport, id string, a config
 	version := ""
 	if err == nil {
 		version = doctorAgentVersion(a.Adapter, out)
+		if a.Cursor != nil && a.Cursor.ACP() && version == "" {
+			version = doctorGrokBinaryVersion(out)
+		}
 	}
 	printCursor := a.Cursor != nil && !a.Cursor.ACP()
 	grokBinary, cursorCLI := "", false

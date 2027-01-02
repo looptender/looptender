@@ -20,7 +20,7 @@ browser session opened through `looptender panel` can reach:
 | --- | --- |
 | `/s/<segment>/api/v2/` | `Info` |
 | `/s/<segment>/api/v2/snapshot` | `Snapshot` |
-| `/s/<segment>/api/v2/activity` | [Device activity](#device-activity) on request in local Studio |
+| `/s/<segment>/api/v2/activity` | [Device activity](#device-activity) in local Studio |
 | `/s/<segment>/api/v2/limits/plan` | what each coordinator does when a limit hits ([below](#when-a-limit-hits)) |
 | `/s/<segment>/api/v2/limits/setup` | the lists, accounts and models for changing fallbacks, for a person's local session ([below](#setting-fallbacks)) |
 | `/s/<segment>/api/v2/limits/prepare`, `/confirm` | `POST`: review a whole list of fallbacks for one or more coordinators, then save it once |
@@ -390,7 +390,8 @@ Rules:
   empty when `level` is `ok` or `unknown`. `notices` and `message` also carry
   one fixed sentence, at `level` `warning` or above, when this device's
   [Telegram notices cannot be sent](telegram.md#when-notices-cannot-be-sent),
-  or when Telegram has been unreachable for 10 minutes. No filesystem paths, hostnames, or
+  or when Telegram has been unreachable for 10 minutes. The settings document's
+  `host` leaves that sentence out and carries it as `notifications.problem`. No filesystem paths, hostnames, or
   secrets are included.
 - **Notices.** `notices` (from v0.6.0) is the [list `panel list` and the
   macOS menu read](dock.md#what-the-page-shows), most severe first, then newest first,
@@ -473,6 +474,11 @@ Rules:
     `code`, without `held`. A
     `code` Looptender does not know is sent as `other`
     ([one wake at a time](sessionpipe.md)).
+  - `carryOn` (from v0.7.0): what a person can do while an observed session is
+    at a usage limit: `state` (`ready`, `needs_setup` or `routes_spent`), `text`,
+    `resetsAt` when known, `hasBrief`, and with identifiers also `command`, which
+    a person runs themselves
+    ([carry on at a limit](native-lanes.md#carry-on-at-a-limit)).
 
   `lineage` and `continuedIn` carry keys only, never a loop's name, thread or
   path, and the loop a key names may not be in `loops`. No `text` carries a
@@ -1597,10 +1603,11 @@ In-process, a core that serves these also implements Studio's optional
 ## Device activity
 
 From v0.6.0, `GET api/v2/activity` reads the current device's
-registered loops on request in a local Studio session, including read-only
+registered loops in a local Studio session, including read-only
 sessions. It takes no query parameters. Identifiers can stay hidden.
 Remote Studio, shared snapshots, events and cloud reports omit this read.
-Do not poll the endpoint or save its result in browser storage.
+Read it after the page has loaded, at most every ten minutes while Overview
+is open. Do not save its result in browser storage.
 
 The `deviceActivity` response (schema 2, at most 512 bytes) covers the
 seven UTC dates from midnight at `from` through `readAt`. Show both
@@ -1628,7 +1635,8 @@ no individual loop, account, route, prompt or context details.
 One scan runs at a time. A busy scan, a registry that changes or cannot be
 reconfirmed, or a changed contributing binding returns 409. An
 unavailable initial inventory, expired
-scan or unsafe count returns 503. Offer a manual retry. Checks before
+scan or unsafe count returns 503. Show no totals then, and wait at least a
+minute before another read. Checks before
 and after reading are point-in-time observations. Files can change
 between checks. The 20-second budget is checked between entries and phases
 and cannot interrupt a filesystem call already in progress.
@@ -2577,7 +2585,11 @@ remote Studio sessions (`remote: true`, `canEdit: false`). A direct `POST` to
     (`name`, `preset`, `scheme`, `scope`, optional `loop` display name,
     optional `mode`, `enabled`, `events`; capped at 64 with `omitted`). The
     device's Telegram channel stays listed with `enabled: false` while its
-    saved pairing or token cannot be used or was refused. Never
+    saved pairing or token cannot be used or was refused.
+  - `problem`: the same fixed sentence the snapshot's host notice has while
+    Telegram notices cannot be sent or Telegram has been unreachable for 10
+    minutes; absent otherwise.
+  - Never
     returns webhook URLs, tokens, secret environment variable names or values,
     secret file paths, chat IDs, user IDs, usernames, or thread IDs.
 - **Identifiers preference metadata (`identifiers`).** Reports whether

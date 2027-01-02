@@ -22,8 +22,9 @@ combined.
 
 ## What it compares
 
-It reads the same Markdown files recall reads, skipping hidden entries and
-symbolic links, and builds two kinds of item:
+It reads Markdown files as recall does, skipping hidden entries and symbolic
+links, but without recall's limits of 512 files and 8 MiB in total. It builds two
+kinds of item:
 
 - **Notes**: a file whose front matter has a `description`. Its kind is
   `note:<type>`, from the front matter `type`. The text compared is the name
@@ -31,7 +32,8 @@ symbolic links, and builds two kinds of item:
 - **Records**: each fenced [Cortex record](cortex-records.md). Its kind is
   `record:<kind>`, or `record:feedback:<stage>` for feedback records. The text
   compared is the claim. The whole record set is validated first, and a set
-  the validator refuses stops the run with `records_refused`.
+  the validator refuses, such as one in more than 32 files, stops the run with
+  `records_refused`.
 
 Items are compared only within one kind. Text is lower-cased, dates are
 removed, common words dropped and a trailing plural `s` trimmed; the score is
@@ -64,8 +66,8 @@ notes still indexed, notes with the same name) is the
 - A note's body: only its name and description are compared.
 - Files below the recall depth limit, hidden entries, symbolic links, files
   that are not `.md`, and files over 256 KiB (counted as `skipped_files`).
-- Items past the first 4,096: the walk stops there and the report says
-  `truncated=true`.
+- Files left once 4,096 notes have been read: the scan stops there and the
+  report says `truncated=true`. Records do not count toward that number.
 
 Comparing 1,000 items takes well under a second; candidate pairs come from an
 inverted word index, not from every pair.

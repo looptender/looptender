@@ -114,6 +114,7 @@ type studioNotificationSummary struct {
 	Kinds    []studioNotificationKind    `json:"kinds"`
 	Channels []studioNotificationChannel `json:"channels"`
 	Omitted  int                         `json:"omitted,omitempty"`
+	Problem  string                      `json:"problem,omitempty"`
 }
 
 type studioIdentifiersSettings struct {
@@ -475,11 +476,13 @@ func (s *studioAPI) settingsDoc(ctx context.Context, remoteMode, canEdit, identi
 		disk = &d
 	}
 	loops := readStudioActiveLoopDisks(registryDir)
-	var telegramExtra []panelNotice
+	telegramProblem := ""
 	if dir, err := s.settingsTelegramDir(); err == nil {
-		telegramExtra = telegramHostNotices(telegram.InspectNotices(dir), now)
+		for _, n := range telegramHostNotices(telegram.InspectNotices(dir), now) {
+			telegramProblem = n.Text
+		}
 	}
-	host := buildStudioHostNotice(&h, loops, disk, now, telegramExtra...)
+	host := buildStudioHostNotice(&h, loops, disk, now)
 
 	nst := readNotifyState(panelDir, now)
 	kinds := make([]studioNotificationKind, 0, len(noticeKinds))
@@ -534,6 +537,7 @@ func (s *studioAPI) settingsDoc(ctx context.Context, remoteMode, canEdit, identi
 			Kinds:    kinds,
 			Channels: channels,
 			Omitted:  omitted,
+			Problem:  telegramProblem,
 		},
 		Identifiers: identifiers,
 	}

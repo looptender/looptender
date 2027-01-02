@@ -13,7 +13,7 @@ enum QuotaJSON {
         func child(_ key: String) -> Context {
             switch (self, key) {
             case (.root, "accountQuotas"): return .quotaList
-            case (.quotaList, "accounts"): return .accounts
+            case (.quotaList, "accounts"), (.quotaList, "grokAccounts"): return .accounts
             case (.account, "summary"): return .summary
             case (.summary, "provenance"): return .provenance
             default: return .other
@@ -22,7 +22,7 @@ enum QuotaJSON {
         func guarded(_ key: String) -> Bool {
             switch self {
             case .root: return key == "accountQuotas"
-            case .quotaList: return key == "accounts"
+            case .quotaList: return key == "accounts" || key == "grokAccounts"
             case .account: return key == "summary"
             case .summary: return key == "provenance"
             case .provenance: return true

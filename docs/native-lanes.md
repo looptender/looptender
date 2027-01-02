@@ -772,7 +772,7 @@ From v0.7.0. Decided in the
 [Sessionpipe parity design](design/sessionpipe-parity.md#decided-2026-12-30)
 (answers 4, 5 and 6). Tested with stand-in agents, and once with a
 [real chat in VS Code](testing.md#lanes-from-a-vs-code-chat-2027-01-01) that
-started two lanes.
+started two lanes. The carry-on step at a usage limit has only fixture coverage.
 
 **Tell the session about its loop.** `lanes enable` ends with one short text to
 paste into the chat. It names the loop's configuration, `lanes spawn` with the
@@ -901,6 +901,35 @@ loop:
 - **Not yet.** Lanes for an observed Codex or other session, the
   finished-lane wake for a `wake_only` loop, and `doctor` checks of a lane
   route's program. Studio's New lane was not tried with lane routes.
+
+<a id="carry-on-at-a-limit"></a>
+
+### Carry on while the observed session is at its limit
+
+From v0.7.0. When the last check read the observed session at a usage limit
+(this needs [`limits_file`](sessionpipe.md#limits-from-a-tier-1-file-opt-in)),
+`status` and `doctor` can give you a ready `lanes spawn` command. Local Studio
+also lets you copy it when identifiers are visible. Run it in your own
+terminal. Starting the lane sends nothing to the observed session, which
+stays the loop's session.
+
+1. **Beforehand:** name a lane route on an account or provider with its own
+   limit, and enable lanes. Looptender does not know which account the observed
+   session uses, so it cannot check that for you. Ask the session to keep a
+   brief in `<loop name>-carry-on.md` beside the loop's configuration, for
+   example: "Keep a short brief of this task, what is done and what comes next
+   in that file, for someone who takes over." `lanes enable` prints the path.
+2. **At the limit:** commit what the lane needs, since it starts from the last
+   commit. Check the brief, and run the command.
+3. **Afterwards:** the lane leaves a branch, a handoff document and a report.
+   Once the limit has reset, ask your session to read
+   `looptender lanes show`, then review and merge the branch as for any lane.
+
+The step is not shown while a lane is running, requested or `unknown`, while
+the loop is paused, held, stopped or completed, or once the reset time has
+passed. If you type in the session meanwhile, nothing stops: the lane has its
+own worktree, but the two may do the same work twice. The reasons are in the
+[design](design/observed-session-carry-on.md).
 
 ## Watch and finish
 

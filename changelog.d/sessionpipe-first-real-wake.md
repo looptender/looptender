@@ -1,2 +1,2 @@
-- The Sessionpipe guide now records the first idle wakes delivered to a real Claude Code agent. With `sessionpipe wait` running in the chat, the wake is answered in that chat, seen in VS Code. A wake sent without it was answered by a copy of the session.
+- The Sessionpipe guide now records the first idle wakes delivered to a real Claude Code agent. With `sessionpipe wait` running in the chat, the wake is answered in that chat, seen in VS Code. A wake sent without it was answered by a copy of the session. Looptender now checks for a listener and holds further wakes when a copy answers.
 - The lanes guide records the first lanes started by a real observed session, a Claude Code chat in VS Code, and what the chat needed to be told.

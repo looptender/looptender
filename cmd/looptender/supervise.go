@@ -867,6 +867,7 @@ type statusOut struct {
 	Schedule                 scheduleStatus             `json:"schedule"`
 	TargetSession            *sessionStatus             `json:"targetSession,omitempty"`
 	SessionpipeWake          *sessionpipeWakeStatus     `json:"sessionpipeWake,omitempty"`
+	CarryOn                  *carryOnStep               `json:"carryOn,omitempty"`
 	Daemon                   daemonStatus               `json:"daemon"`
 	BuildAdoption            *buildAdoptionStatus       `json:"buildAdoption,omitempty"`
 	BuildFreshness           *buildFreshness            `json:"buildFreshness,omitempty"`
@@ -1825,6 +1826,9 @@ func readStatusWithOptions(ctx context.Context, cfg *config.Config, now time.Tim
 		out.Delivery = reader(cfg, now)
 	}
 	out.NoProgress = noProgressOf(cfg, flagState, ctl, journal, graph, now)
+	if !out.controlUnreadable && !out.stateUnreadable {
+		out.CarryOn = carryOnOf(cfg, ctl, st, journal, now, staleAfter)
+	}
 	out.UsageBurn = describeUsageBurn(l.StateDir, now)
 	out.UsageWatch = describeUsageWatch(l.StateDir)
 	out.LaunchJob = readLaunchJob(l.StateDir)

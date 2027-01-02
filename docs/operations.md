@@ -474,7 +474,7 @@ The decision is `contextwindow.Propose`, a pure function of the latest recorded 
 
 ### Turn usage reading
 
-For a Codex target, a check records the token counts Codex reports for each finished turn on the `turn.completed` event of `codex exec --json` and `codex exec resume --json`: input, cached input, cache write input, output and reasoning output tokens. They are the agent's own counts for one turn. They are not the size of the context window (see [context window reading](#context-window-reading)), not an account's usage window, and not money. It is a diagnostic: no decision, send, allowance or hold reads it, and a check decides, sends and saves the same state with or without it.
+For a Codex target, a check records the token counts Codex reports for each finished turn on the `turn.completed` event of `codex exec --json` and `codex exec resume --json`: input, cached input, cache write input, output and reasoning output tokens. They are the agent's own counts for one turn, with [each token counted once](#codex-tokens-counted-once). They are not the size of the context window (see [context window reading](#context-window-reading)), not an account's usage window, and not money. It is a diagnostic: no decision, send, allowance or hold reads it, and a check decides, sends and saves the same state with or without it.
 
 - **When.** At a check that observed the target's turn ended (idle or in error), after the check's action, unless the check is a dry run, a stop, or moved the loop to another route. A paused, stopped, held or switched-off check reads nothing. It reads the turn's saved output only; no provider is asked.
 - **What.** The typed `usage` object only, never message text. A count is kept only when it is a plain JSON integer from 0 to 10,000,000,000; a negative, fractional, quoted, null or larger figure is absent, and a usage object with no usable count is no reading. A missing count is never estimated. A malformed usage value never changes how the turn itself is read.
@@ -484,6 +484,10 @@ For a Codex target, a check records the token counts Codex reports for each fini
   - A counter that decreases (`cur < prev`) is excluded for that turn (neither negative nor zero) and its watermark is reset to `cur`; if every reported counter decreases, no reading is recorded for that turn.
   - A new `session_id` (such as after a session reset) resets the watermark for the new session.
   - On upgrade of an already-resumed Codex session that has no watermark yet, the first resumed turn seeds the watermark without emitting the session's historical cumulative total as a single turn; subsequent turns emit normal per-turn deltas.
+<a id="codex-tokens-counted-once"></a>
+
+- **Codex: each token once (unreleased).** Codex includes cached input in its input and reasoning tokens in its output. Looptender takes them out of each turn's figures, so `input` is the uncached input and `output` is the output without reasoning. Before this, both were counted twice towards `loop.limits.max_tokens`. Checked on 2027-01-01 against token counts that Codex had saved on one Mac: in all 3,179 records with counts, the total was input plus output, and neither part exceeded its whole. No record had cache write tokens, so whether Codex includes those in its input is not verified and they are added as reported. When a part is larger than its whole, the two are taken as separate.
+- **After an upgrade.** Totals already saved are left as they are, in the usage ledger and in the daily sums, so a Codex loop's earlier turns keep their double count and only new turns are counted once. A loop with `max_tokens` therefore reaches its limit later than before, but not as late as if it had started on this build. A day that spans the upgrade mixes both ways of counting.
 - **Grok Build through ACP (unreleased).** With `cursor.transport: acp`, the counts come from `_meta.usage` in the answer to `session/prompt`: `inputTokens`, `cachedReadTokens`, `cacheCreationTokens`, `outputTokens` and `reasoningTokens`. They are the turn's own counts, not session totals. Grok Build includes cached and cache write tokens in its input and reasoning tokens in its output; looptender takes them out again, so `input` is the uncached input, `output` is the output without reasoning, and each token is counted once. When a part is larger than its whole, the two are taken as separate. They also fill the [usage ledger](#per-loop-usage-ledger), so `loop.limits.max_tokens` can hold such a loop, where it had no effect before. A turn that failed at a limit reports none. Seen with `grok` 1.0.116, offline with a stand-in model and in a [live check](cursor.md#grok-live-check-1-0-116).
 - **Counted once.** A turn is named by a digest of its run record, so a turn read by several checks is counted once, and the digest keeps the record's stop key out of saved state.
 - **Where it is kept.** One record, `state.turnUsage` (layout `version` 1), for one target: the latest turn with the time of the check that recorded it, and one sum per UTC day (of that check) with the number of turns and, for each count, its total and how many turns reported it, for at most 31 days, the oldest dropped first. A handoff, a switch-back, a retarget or a transfer clears it with the target's other observations, and a turn of another target starts a new record.
@@ -1730,13 +1734,32 @@ person` and the state on, a fixed sentence follows: answer them now as present
 for this message, ask once in this absence whether they are back, and end the
 state only on their word, with `looptender back`. A message alone never ends an
 absence. After a summary or a resume with no message from a person, leave
-`--from` out. Nothing makes an agent run it
-([what is and is not guaranteed](design/away-mode.md#13-the-away-state-on-every-message-proposed)).
+`--from` out. Without the hook below, nothing makes an agent run it
+([what is and is not guaranteed](design/away-mode.md#13-the-away-state-on-every-message)).
 
 Looptender sends no extra wake and no "ended" line when an absence ends. A
 decision recorded with `looptender cortex decision add --away` after the
 absence ended is still recorded, and the command prints one line saying when it
 ended and that the person is back ([details](cortex-safe-writes.md#decisions-taken-while-a-person-is-away)).
+
+**Claude Code can be given the line at each message.** From v0.7.0, this prints
+two hook entries, `UserPromptSubmit` and `SessionStart`:
+
+```sh
+looptender away hook print claude-code
+```
+
+Merge them into the `hooks` section of the settings in the account folder the
+loop's Claude Code uses (for BB, the one BB gives its threads), or into the
+project's `.claude/settings.local.json`. One copy serves every loop. Looptender
+never writes settings. In a loop's own BB thread, or a session Looptender
+started, each message then carries the line, `state=none` or `state=unknown`, and
+so does a start, a resume or a summary. The fixed sentence follows only when it
+is clear that a person wrote. Any other session gets nothing. The command reads
+no prompt, writes nothing, always exits 0 and ends within 4 seconds, and asks BB
+who started the turn only while you are away. `doctor` says whether both entries
+are present. To remove the hook, delete them.
+[What is and is not guaranteed](design/away-mode.md#132-how-it-gets-there).
 
 The line goes to every adapter with the same text, because it is part of the
 composed wake. It causes no wake or send, changes no spacing and no hold, and

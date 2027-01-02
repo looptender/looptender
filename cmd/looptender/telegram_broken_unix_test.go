@@ -107,7 +107,19 @@ func (s studioAwayWorld) telegramSurfaces(t *testing.T) map[string]string {
 	out["studio snapshot"] = strings.Join(snap.Host.Notices, "\n")
 	set := s.w.request(http.MethodGet, studioSettingsPath, "", nil)
 	studioValidateServed(t, "settingsDoc", set.Body.Bytes())
-	out["studio settings"] = set.Body.String()
+	var settings struct {
+		Host          json.RawMessage `json:"host"`
+		Notifications struct {
+			Problem string `json:"problem"`
+		} `json:"notifications"`
+	}
+	if err := json.Unmarshal(set.Body.Bytes(), &settings); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(settings.Host), "Telegram") {
+		t.Errorf("the settings host card speaks of Telegram: %s", settings.Host)
+	}
+	out["studio settings"] = settings.Notifications.Problem
 	var menu []string
 	for _, n := range s.w.h.changes.reader.read(t.Context(), false).Notices {
 		menu = append(menu, n.Text)

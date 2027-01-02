@@ -253,7 +253,7 @@ func TestWakeSetupWritesOnlyAfterATypedYes(t *testing.T) {
 			t.Errorf("the review does not show the line %q", line)
 		}
 	}
-	for _, want := range []string{"Four steps", "  Run `sessionpipe wait` in the background and keep it running.\n", "  sessionpipe ask on\n  sessionpipe control folders add <folder>\n", "Observed, woken only when idle"} {
+	for _, want := range []string{"Four steps", "  Run `sessionpipe wait` in the background and keep it running.\n", "  sessionpipe ask on\n  sessionpipe control folders add <folder>\n", "Observed, wakes enabled"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the next steps lack %q:\n%s", want, out)
 		}
