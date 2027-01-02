@@ -151,7 +151,7 @@ Every surface confirms the same offer with the same id, and the first valid conf
 
 ### The terminal review, as built
 
-`looptender goals review` shows the next waiting goal in a terminal and starts its loop on a typed `yes`. No source is built yet, so today it always answers that no goal is waiting; it is checked with fixtures only.
+`looptender goals review` shows the next waiting goal in a terminal and starts its loop on a typed `yes`. The one source built so far is [Apple Notes on a Mac](../notes-source.md), read only when a person runs `looptender notes read`; without it nothing is offered. Both are checked with fixtures and a stand-in for the Notes app only.
 
 - It is refused from a BB thread or a supervised session, when its output is not a terminal, and when the terminal cannot throw away what was typed before the question (cooperative checks).
 - The review lists the permissions first, then where the goal came from, the project and the route, then the first message in full, exactly as the agent receives it, and the limits. The goal is the last part of that message and is shown there once: whole, or its first lines with `goal` to read all of it. Any answer but `yes` declines the goal.
