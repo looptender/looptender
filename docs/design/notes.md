@@ -1,8 +1,9 @@
 # A note as the place to write a goal and watch it get done
 
 Status: design for a decision, with a stand-in trial. Nothing here is released, and `AGENTS.md` is unchanged.
-Findings marked **unverified** come from reading the files Notes ships with macOS 26.4, not from a real try.
-The real tries are prepared and wait for a person to run them; this document is updated when they have run.
+Findings marked **seen** were observed in a real try on one scratch note, on one Mac with macOS 26.4, through
+AppleScript. Findings marked **unverified** come from reading the files Notes ships with that system. The
+Shortcuts half of the tries has not been run.
 
 Scope: this source is **macOS with iCloud Notes only**. For every other system, and for any editor, the source
 is a plain synced folder of text files, designed with the shared pick-up core in `docs/design/goal-inbox.md`
@@ -31,20 +32,68 @@ and the tap. From the Mac it is two acts for each goal: Share ▸ Start with Loo
 
 ## What Notes allows
 
+Seen, through AppleScript, on one Mac with macOS 26.4:
+
 | Question | Finding |
 | --- | --- |
-| Tick a real checklist item | **Unverified, likely yes.** Notes ships a Shortcuts action "Set Checklist Items Checked" (check, uncheck or toggle items of one note). AppleScript has no checklist at all. |
-| Fallback if ticking fails | A mark in front of the line (☐ to ☑). It needs a whole-body write, which is the unsafe way below. |
-| What a program reads | AppleScript gives a note's name, its body as HTML and a read-only plain text. Whether a checklist item differs from a bullet in either is **unverified**. |
-| What is lost on write-back | AppleScript can only replace the whole body. Real checkboxes are expected to come back as plain bullets. **Unverified.** |
-| A person edits while a program writes | A whole-body write replaces what the person typed since the read; expected to lose text. The Shortcuts actions change one item or add at the end, and are the candidates for a write that cannot lose a person's text. **Unverified.** |
-| Handing over exactly one note | Candidates: a Shortcut shown in the Share menu, the Services menu, or a menu-bar item that takes the note selected in Notes. What the Share menu hands to a Shortcut is **unverified**. |
-| Prompts | Expected: the app that runs the command asks to control "Notes" (once); Shortcuts may ask before a Shortcut uses Notes. Exact wording and app names are **unverified**. |
+| Creating and naming one note | **Seen.** A program can create a note and gets an id back; every later read and write used that id and touched nothing else. |
+| What a program reads | **Seen.** The name, a body as HTML, and a plain text. The plain text has one line per paragraph and no list marks at all: a bullet, a numbered item and a plain line read the same. Headings read as bold text of a larger size. |
+| Writing formatting in | **Seen, lossy.** A numbered list written in came back as bullets, merged into the bullet list before it. A checklist written as a marked list came back as a plain bullet. Checkbox inputs came back as plain lines. A link kept its words and lost its target. Headings became bold text. |
+| Writing the body back unchanged | **Seen.** The first write-back did not return the same HTML (line breaks were added after the headings); the second did. The plain text stayed the same. |
+| A mark in front of a line (☐ to ☑) | **Seen.** The characters survive, and replacing one in the body works. It is a whole-body write. |
+| Adding a line by writing the body plus a line | **Seen.** It works when nobody is editing. It is a whole-body write. |
+| Prompts | None appeared: the terminal used had been allowed to control Notes before. The prompt's wording is still **unverified**. |
+
+What this means: **AppleScript is fit for reading and unfit for writing into a person's note.** Its only
+write replaces the whole body through the same conversion that turned a numbered list into bullets and
+dropped a link's target. A person's own formatting would be damaged by any such write, and a numbered list
+is exactly what writing steps as "1. 2. 3." produces, because Notes turns those into an automatic list.
+That a list made by a person in Notes is damaged in the same way on write-back is the expected consequence,
+not yet seen directly: the try wrote its lists in as HTML. Adding a line or a mark by rewriting the body is
+therefore dropped from the design, including the ☐ to ☑ fallback.
+
+Still unverified, all of it in the Shortcuts half:
+
+| Question | Finding |
+| --- | --- |
+| Tick a real checklist item | **Unverified, likely yes.** Notes ships a Shortcuts action "Set Checklist Items Checked". |
+| Add a line without touching the rest | **Unverified.** Notes ships "Append to Note" and "Append Checklist Item". |
+| A person edits while a program writes | **Unverified** for the Shortcuts actions. A whole-body write is already ruled out. |
+| How a real checklist or a person's numbered list reads | **Unverified.** |
+| Handing over exactly one note | Candidates: a Shortcut shown in the Share menu, the Services menu, or a menu-bar item that takes the note selected in Notes. **Unverified.** |
 | Sync to another device | Not measured here; the person looks at this. |
 
 The largest open question is how a later write names the one note. AppleScript addresses a note by its id.
 The Shortcuts actions take a note that a person picked or that arrived as input, and it is **unverified**
 whether a saved id can stand in for that.
+
+### The candidate, and what the next try must show
+
+The candidate is: **read by AppleScript, write only through the Shortcuts actions** ("Append to Note" for a
+line, "Set Checklist Items Checked" for a tick). For that to stand, the Shortcuts half must show, on a note
+that holds a numbered list and a link a person made by hand:
+
+1. After "Append to Note", the body read back is the same as before, plus the new line: the numbered list is
+   still numbered, the link still has its target, real checkboxes are still checkboxes.
+2. The same after a tick, with only that item changed.
+3. Nothing a person types while either runs is lost or moved.
+4. A Shortcut can be told which note to act on without a person picking it each time.
+5. It runs from the loop's background service.
+
+### If no write into the person's note is safe
+
+Two fallbacks were weighed:
+
+- **A note of Looptender's own, beside the person's (recommended fallback).** On a start Looptender creates
+  one note in the same folder, named after the goal with "progress" added, and writes only there: the steps
+  with ☐ and ☑, and one status line that it replaces, so it never piles up. Whole-body writes are safe in a
+  note no person formats or types in, so this needs no Shortcut at all and setup stays at four acts. The
+  person's note is read and never written. The cost is the heart of the experience: the checklist the person
+  wrote does not tick itself; a second note does. It also needs a rule that lets Looptender create that one
+  note, and the watch ignores it by its id.
+- **Plain "1." lines that Notes is told not to turn into a list.** Not recommended. It asks every person to
+  change a Notes setting on every device and to write in a particular way, it protects nothing else in the
+  note (a link, a checklist, a heading), and a single formatted line brings the damage back.
 
 ## Starting from the Mac (built first)
 
@@ -226,8 +275,8 @@ matters, and most of it is **unknown** until tried:
 | Does `shortcuts run` work from the loop's background service? | **Unknown.** The service runs as the person's own launchd user service, which is the likely case to work while they are logged in; with nobody logged in it is expected to fail. Which app a macOS prompt names when a background service asks is also **unknown**. |
 
 Best case: one more act (Add Shortcut) and perhaps one more prompt, five or six acts in all. If real ticks
-turn out to need hand-made Shortcuts, the recommendation is to drop real ticks and add a line for each
-finished step at the end of the note instead, which needs no Shortcut.
+turn out to need hand-made Shortcuts, the recommendation is to drop writing into the person's note and use
+a note of Looptender's own, which needs no Shortcut (see "If no write into the person's note is safe").
 
 ## How progress reaches the note
 
@@ -249,8 +298,10 @@ finished step at the end of the note instead, which needs no Shortcut.
   ticks only when that commit exists in the project. It is not recommended as the rule, because a step such
   as "check the links" has no commit and would never tick. The commit may be recorded beside the step
   number in Looptender's own records, for a person who wants to look, without changing what a tick means.
-- Looptender never deletes or rewrites the person's text. If the tries show that no write is safe while a
-  person types, the design falls back to lines added at the end only, and says so here.
+- Looptender never deletes or rewrites the person's text. It never writes a note's whole body when that note
+  is a person's: the try showed that doing so damages formatting. If the Shortcuts actions turn out not to
+  be safe either, progress goes to a note of Looptender's own (see "If no write into the person's note is
+  safe").
 
 ## Limits
 
