@@ -19,6 +19,7 @@ type Proposal struct {
 	ID                   string         `json:"id,omitempty"`
 	Account              string         `json:"account,omitempty"`
 	ReservePercent       *int           `json:"reservePercent,omitempty"`
+	Allowance            *int64         `json:"allowance,omitempty"`
 	Enabled              *bool          `json:"enabled,omitempty"`
 	Target               string         `json:"target"`
 	Title                string         `json:"title"`
@@ -52,8 +53,9 @@ type CatalogSchedule struct {
 }
 
 type Records struct {
-	Schedules    []CatalogSchedule
-	StartAtLogin bool
+	Schedules      []CatalogSchedule
+	StartAtLogin   bool
+	SendAllowances map[string]int64
 }
 
 type Catalog struct {
@@ -63,6 +65,7 @@ type Catalog struct {
 	AwayActive        bool
 	Schedules         []CatalogSchedule
 	StartAtLogin      bool
+	SendAllowances    map[string]int64
 }
 
 func (c Catalog) WithRecords(r Records) Catalog {
@@ -73,6 +76,12 @@ func (c Catalog) WithRecords(r Records) Catalog {
 		}
 	}
 	c.StartAtLogin = r.StartAtLogin
+	c.SendAllowances = make(map[string]int64, len(r.SendAllowances))
+	for key, current := range r.SendAllowances {
+		if _, ok := c.Loops[key]; ok && current >= 0 {
+			c.SendAllowances[key] = current
+		}
+	}
 	return c
 }
 
@@ -145,6 +154,7 @@ type rawProposal struct {
 	Account        string `json:"account"`
 	ReservePercent *int   `json:"reservePercent"`
 	Enabled        *bool  `json:"enabled"`
+	Allowance      *int64 `json:"allowance"`
 }
 
 func isNullJSON(raw json.RawMessage) bool {
@@ -185,6 +195,8 @@ func ValidateProposal(raw json.RawMessage, catalog Catalog) *Proposal {
 		return nil
 	}
 }
+
+const maxSendAllowance = 1_000_000
 
 const notChangedYet = "Not changed yet · review and confirm on this device."
 
@@ -288,6 +300,33 @@ func validateLoopProposal(in rawProposal, catalog Catalog) *Proposal {
 	preparePath := "api/v2/loops/" + loop.Key + "/prepare"
 	confirmPath := "api/v2/loops/" + loop.Key + "/confirm"
 
+	if in.Action == "set_send_allowance" {
+		current, known := catalog.SendAllowances[loop.Key]
+		if in.Mode != "" || in.Allowance == nil || !known {
+			return nil
+		}
+		lower := *in.Allowance
+		if lower <= 0 || lower > maxSendAllowance || (current != 0 && lower >= current) {
+			return nil
+		}
+		return &Proposal{
+			Kind:                 "loop",
+			Action:               "set_send_allowance",
+			Key:                  loop.Key,
+			Allowance:            &lower,
+			Target:               target,
+			Title:                fmt.Sprintf("Lower the send allowance for %s to %d", target, lower),
+			Summary:              notChangedYet,
+			PreparePath:          "api/v2/routes/prepare",
+			ConfirmPath:          "api/v2/routes/confirm",
+			PrepareBody:          map[string]any{"action": "set_send_allowance", "loop": loop.Key, "allowance": lower, "lowerOnly": true},
+			ConfirmBody:          map[string]any{"action": "set_send_allowance", "loop": loop.Key},
+			RequiresAllowChanges: true,
+		}
+	}
+	if in.Allowance != nil {
+		return nil
+	}
 	switch in.Action {
 	case "pause", "stop", "resume":
 		if in.Mode != "" || !slices.Contains(loop.Can, in.Action) {
@@ -357,7 +396,7 @@ func validateLoopProposal(in rawProposal, catalog Catalog) *Proposal {
 }
 
 func validateAccountProposal(in rawProposal, catalog Catalog) *Proposal {
-	if !catalog.AccountsAvailable || in.Key != "" || in.Mode != "" || in.Name != "" {
+	if !catalog.AccountsAvailable || in.Key != "" || in.Mode != "" || in.Name != "" || in.Allowance != nil {
 		return nil
 	}
 	switch in.Action {

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -54,6 +55,14 @@ func (r studioAskReader) Records(ctx context.Context) ask.Records {
 		if doc, err := r.api.schedules.build(false); err == nil {
 			for _, item := range doc.Schedules {
 				out.Schedules = append(out.Schedules, ask.CatalogSchedule{ID: item.ID, Name: item.Name, Enabled: item.Enabled})
+			}
+		}
+	}
+	if doc, err := r.api.buildRoutes(false); err == nil {
+		out.SendAllowances = map[string]int64{}
+		for _, loop := range doc.Loops {
+			if sa := loop.SendAllowance; sa != nil && !sa.Unreadable && slices.Contains(loop.Can, panelSendAllowanceAction) {
+				out.SendAllowances[loop.Key] = sa.Max
 			}
 		}
 	}

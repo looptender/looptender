@@ -105,6 +105,7 @@ and Start at login setting:
 | `loop` | `follow_standard`, `own` (alias `set_route_pin` with `mode` `standard` or `own`) | live non-archived loop `key`; action present in live `routeCan` | `POST api/v2/loops/<key>/prepare` → `confirm` (`--allow-changes`) |
 | `account` | `set_account_reserve` (alias `set_reserve`) | live accounts catalog available; known account `id`; `reservePercent` 0–50 in 5% steps | `POST api/v2/accounts/prepare` → `confirm` (`--allow-changes`) |
 | `account` | `set_default_route_order` | live accounts catalog available; explicit boolean `enabled` | `POST api/v2/accounts/prepare` → `confirm` (`--allow-changes`) |
+| `loop` | `set_send_allowance` | live non-archived loop `key` whose send allowance was read; `allowance` is a whole number above zero and below the current allowance, or any such number when the loop has none | `POST api/v2/routes/prepare` with `lowerOnly` → `confirm` (`--allow-changes`) |
 | `away` | `end` | the snapshot shows an away state that is active and readable; no other field | `POST api/v2/away/prepare` → `confirm` |
 | `schedule` | `disable` | `name` holds the person's words; exactly one schedule has that name or id, ignoring case, and it is enabled | `POST api/v2/schedules/prepare` → `confirm` |
 | `settings` | `set_menu_start_at_login` | `enabled` is `false`; the setting is readable and on | `POST api/v2/settings/prepare` → `confirm` |
@@ -117,6 +118,11 @@ state, and never turns Start at login on or answers its question. Each confirm
 is the page's own: ending away mode, disabling a schedule and turning Start at
 login off go through the same review and the same refusals as on the Overview,
 Schedules and Settings pages.
+
+A send allowance only goes down. The core drops a request that would raise it
+or leave it as it is, and the body it writes carries `lowerOnly`, so the Routes
+review is refused if the allowance was lowered below that number after the
+answer. Ask never renews an allowance; a person does both on the Routes page.
 
 The core generates the card's `title`, `summary`, `preparePath`, `confirmPath`,
 `prepareBody` and `confirmBody` from canonical validated fields; model prose is

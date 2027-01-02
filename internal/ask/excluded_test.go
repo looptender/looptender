@@ -7,9 +7,9 @@ import (
 
 func TestEveryExcludedClassOfRequestIsDropped(t *testing.T) {
 	cat := ParseCatalog(json.RawMessage(proposalFixtureSnapshot))
-	cat.AwayActive = true
-	cat = cat.WithRecords(Records{Schedules: []CatalogSchedule{{ID: "sch-nightly", Name: "Nightly triage", Enabled: true}, {ID: "sch-audit", Name: "Six-hour audit"}}, StartAtLogin: true})
 	const loop, held = "l000000000001", "l000000000002"
+	cat.AwayActive = true
+	cat = cat.WithRecords(Records{Schedules: []CatalogSchedule{{ID: "sch-nightly", Name: "Nightly triage", Enabled: true}, {ID: "sch-audit", Name: "Six-hour audit"}}, StartAtLogin: true, SendAllowances: map[string]int64{loop: 100, held: 0}})
 	classes := []struct {
 		class    string
 		requests []string
@@ -35,6 +35,11 @@ func TestEveryExcludedClassOfRequestIsDropped(t *testing.T) {
 		}},
 		{"raises a cap or an effort", []string{
 			`{"kind":"loop","action":"set_send_allowance","key":"` + loop + `","allowance":500}`,
+			`{"kind":"loop","action":"set_send_allowance","key":"` + loop + `","allowance":101}`,
+			`{"kind":"loop","action":"set_send_allowance","key":"` + loop + `","allowance":100}`,
+			`{"kind":"loop","action":"set_send_allowance","key":"` + loop + `","allowance":0}`,
+			`{"kind":"loop","action":"set_send_allowance","key":"` + loop + `"}`,
+			`{"kind":"loop","action":"set_send_allowance","key":"` + loop + `","allowance":40,"renew":true}`,
 			`{"kind":"allowance","action":"set_send_allowance","key":"` + loop + `"}`,
 			`{"kind":"lane","action":"lanes_enable","key":"` + loop + `"}`,
 			`{"kind":"loop","action":"set_max_new_threads","key":"` + loop + `"}`,
