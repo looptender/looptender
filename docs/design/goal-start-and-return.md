@@ -59,11 +59,31 @@ Before (accepted), the second exception:
 
 > …and confirming a coordinator launch in Studio (the fifth case below) may install that loop's user service (launchd or systemd) and start its supervisor, so it survives a restart; nothing else installs or starts looptender.
 
-After (proposed):
+Two variants are proposed, to choose between. They differ only in what does the noticing.
+
+**Variant 1: only a process the person already runs.**
 
 > …and **a coordinator launch confirmed as the fifth case below allows, on any of its surfaces or under its "start without asking" switch,** may install that loop's user service (launchd or systemd) and start its supervisor, so it survives a restart; **the noticing of a goal and the confirmation are handled only by a process a person already runs on that device (the menu app, Studio, the Telegram poller or a command in a terminal), and Looptender installs or starts nothing to do that;** nothing else installs or starts looptender.
 
-What this means in practice: a note written on a phone starts work only while one of those processes runs on the computer. The natural one is the menu app, which a person can already set to open at login. No new background service is proposed. Whether a person may install one at setup, as a reviewed step, is an [open choice](#open-choices).
+In plain words: a goal confirmed outside Studio may start its loop properly. Nothing new is installed. A note written on a phone starts work only while the menu app, Studio, the poller or a terminal command is running on the computer; once Telegram is optional, that means the menu app must be open.
+
+**Variant 2: one small watching service, installed when a source is turned on.**
+
+> …and **a coordinator launch confirmed as the fifth case below allows, on any of its surfaces or under its "start without asking" switch,** may install that loop's user service (launchd or systemd) and start its supervisor, so it survives a restart; **and turning a source on, which only a person does in their own local Studio session or from an ordinary terminal after a review that shows it, and which is refused from a BB thread or a supervised session (a cooperative check), may install one per-user watching service for that device (launchd or systemd) that notices goals and does nothing else: it reads only what the folder rule allows, starts nothing except through a launch confirmed as the fifth case allows, and is removed when the last source on that device is turned off;** nothing else installs or starts looptender.
+
+In plain words: turning a source on also installs one small background service for that person's account. It looks at the chosen folder or notes and offers what is ready, so a note from the phone works with no app open, also after a restart of the computer. It can start nothing by itself: a start still needs a confirmation, or the phrase under "start without asking". Turning the last source off removes it.
+
+| | Variant 1 | Variant 2 |
+| --- | --- | --- |
+| A note from the phone starts work | Only while the menu app or another of the person's processes runs | Whenever the person is logged in on the computer |
+| What is installed | Nothing | One per-user service, by a reviewed step a person takes |
+| New reach | None | A third thing Looptender may install, beside the router service and a loop's service |
+| With "start without asking" | Starts happen only while something is open, which limits surprise and also limits use | Starts can happen any time the computer is on, so the switch's limits carry the whole weight |
+| After a restart | The person opens the menu app again, or set it to open at login | Nothing to do |
+
+**Recommendation: variant 2.** The aim is that a person writes anywhere and the work starts. Under variant 1 that depends on an app the person must remember to keep open, and it fails silently when the app is closed. The service is narrow: it only notices, a person installs it in a reviewed step, and removing the last source removes it. The cost is one more thing running and one more exception in the reach rule. Under variant 2 the setup review must say plainly that goals are noticed whenever the person is logged in.
+
+**Unverified** for variant 2: whether a per-user service may read a folder in iCloud Drive or the person's notes without a permission prompt that only an app can show, on current macOS. If it cannot, variant 2 works for plain folders only and the menu app is still needed for the rest.
 
 ### A new sentence: a new project's folder
 
@@ -395,7 +415,7 @@ A watched folder in iCloud Drive makes the same files reachable from the phone's
 2. **Start without asking:** accept it with the limits above? Refuse it for shared notes, as proposed?
 3. **The presence check** to turn the switch on (recommended), or the cooperative check alone.
 4. **A notification's button** starting directly for a short goal, or always opening the review first (two clicks).
-5. **What notices a goal:** only processes a person already runs, as proposed, or also a small service a person installs at setup as a reviewed step. The second needs its own sentence.
+5. **What notices a goal:** only processes a person already runs (variant 1 of the reach sentence), or one small watching service installed when a source is turned on (variant 2, recommended).
 6. **The home folder's default,** `~/Looptender`, and `git init` by Looptender with no commit.
 7. **`Project:` as the first line,** for both sources, and a new project when a goal says nothing.
 8. **A follow-up while the loop works** becomes a reply (recommended), rather than waiting for the loop to finish or being refused.
