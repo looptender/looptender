@@ -57,6 +57,22 @@ type ReadPlan struct {
 	StartAt  string
 	Lists    map[string]RecordedList
 	Except   func(path string) bool
+	ExceptIn string
+}
+
+func treeHolds(tree, path string) bool {
+	top, err := os.Stat(tree)
+	if err != nil {
+		return false
+	}
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		if info, err := os.Stat(dir); err == nil && os.SameFile(top, info) {
+			return true
+		}
+		if dir == filepath.Dir(dir) {
+			return false
+		}
+	}
 }
 
 type exceptKey struct{}
@@ -150,9 +166,6 @@ func ReadProgress(ctx context.Context, repositories []string, plan ReadPlan) (Pr
 	}
 	ctx, cancel := context.WithTimeout(ctx, FingerprintTimeout)
 	defer cancel()
-	if plan.Except != nil {
-		ctx = context.WithValue(ctx, exceptKey{}, plan.Except)
-	}
 	repos := distinctRepositories(repositories)
 	read := ProgressRead{Lists: map[string]RecordedList{}, Repos: len(repos)}
 	var unread []UnreadTree
@@ -204,6 +217,9 @@ func ReadProgress(ctx context.Context, repositories []string, plan ReadPlan) (Pr
 				continue
 			}
 			tree.repository, tree.repositories, tree.key = i+1, len(repos), treeKey(tree.path)
+			if plan.Except != nil && (plan.ExceptIn == "" || treeHolds(tree.path, plan.ExceptIn)) {
+				tree.except = plan.Except
+			}
 			if plan.LeaveOut[tree.key] {
 				unread = append(unread, tree.unread(GitBackedOff))
 				continue
@@ -367,6 +383,9 @@ func readTree(ctx context.Context, tree listedTree) treeResult {
 	}
 	sctx, stop := untilPatternPipe(tctx, tree.path, ".gitattributes")
 	defer stop()
+	if tree.except != nil {
+		sctx = context.WithValue(sctx, exceptKey{}, tree.except)
+	}
 	digest, err := readTreeDigest(sctx, tree.path)
 	if err == nil {
 		return treeResult{digest: digest}
@@ -641,6 +660,7 @@ type listedTree struct {
 	prunable, bare, recorded bool
 	repository, repositories int
 	key                      string
+	except                   func(string) bool
 }
 
 func (t listedTree) unread(code string) UnreadTree {

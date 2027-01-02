@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
@@ -316,20 +315,7 @@ func refreshProgressFile(cfg *config.Config, res supervise.Result, tickErr error
 	return unsaved
 }
 
-var progressUnsaved = struct {
-	sync.Mutex
-	told map[string]bool
-}{told: map[string]bool{}}
-
-func progressUnsavedOnce(stateDir string) bool {
-	progressUnsaved.Lock()
-	defer progressUnsaved.Unlock()
-	if progressUnsaved.told[stateDir] {
-		return false
-	}
-	progressUnsaved.told[stateDir] = true
-	return true
-}
+const progressUnsavedLine = "looptender's record of this loop's progress files could not be saved (%v); a progress file may be out of date, and status may not say why. Each check says this until the record can be saved"
 
 func createProgressFile(cfg *config.Config, goal string, now time.Time) (string, error) {
 	path := progressFilePath(cfg.Path())

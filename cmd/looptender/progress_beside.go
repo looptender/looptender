@@ -183,7 +183,7 @@ var progressRecordSave = saveProgressRecord
 
 var progressBesideWrite = func(f *os.File, text []byte) (int, error) { return f.Write(text) }
 
-func progressBesideExcept(cfg *config.Config) func([]string, state.ReadPlan) (state.ProgressRead, error) {
+func progressBesideExcept(cfg *config.Config, dryRun bool) func([]string, state.ReadPlan) (state.ProgressRead, error) {
 	rec := loadProgressRecord(cfg.Loop.StateDir)
 	if !progressRecordOurs(cfg, rec) || !progressBesideOurs(rec) || !rec.Beside.created() || rec.Beside.Problem != "" && rec.Beside.Problem != besideManyNames {
 		return nil
@@ -192,6 +192,7 @@ func progressBesideExcept(cfg *config.Config) func([]string, state.ReadPlan) (st
 	return func(repositories []string, plan state.ReadPlan) (state.ProgressRead, error) {
 		var mu sync.Mutex
 		names := map[string]bool{}
+		plan.ExceptIn = b.Path
 		plan.Except = func(path string) bool {
 			if !progressBesideIsFile(path, b.Device, b.Inode, progressBesideStarted(rec.Loop, b.Mark, b.Empty)) {
 				return false
@@ -202,6 +203,9 @@ func progressBesideExcept(cfg *config.Config) func([]string, state.ReadPlan) (st
 			return true
 		}
 		read, err := state.ReadProgress(context.Background(), repositories, plan)
+		if dryRun {
+			return read, err
+		}
 		problem := ""
 		if len(names) > 1 {
 			problem = besideManyNames

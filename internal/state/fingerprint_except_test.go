@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 )
 
@@ -108,5 +109,37 @@ func TestReadProgressCarriesTheExceptionThroughTheDigestSeam(t *testing.T) {
 	}
 	if _, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{}); err != nil || !plain {
 		t.Fatalf("%v plain=%v", err, plain)
+	}
+}
+
+func TestReadProgressAsksOnlyTheTreeThatHoldsTheFile(t *testing.T) {
+	repo := worktreesRepo(t, 2)
+	lane := filepath.Join(filepath.Dir(repo), "lane-1")
+	if err := os.Mkdir(filepath.Join(lane, "notes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	asked := map[string]bool{}
+	swapTreeDigest(t, 1, func(ctx context.Context, tree string) (string, error) {
+		mu.Lock()
+		asked[filepath.Base(tree)] = exceptOf(ctx) != nil
+		mu.Unlock()
+		return treeDigest(ctx, tree)
+	})
+	never := func(string) bool { return false }
+	if _, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{Except: never, ExceptIn: filepath.Join(lane, "notes", "plan.progress.md")}); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 3 || asked["project"] || asked["lane-0"] || !asked["lane-1"] {
+		t.Fatalf("trees asked about the file: %v", asked)
+	}
+	asked = map[string]bool{}
+	if _, err := ReadProgress(context.Background(), []string{repo}, ReadPlan{Except: never, ExceptIn: filepath.Join(t.TempDir(), "plan.progress.md")}); err != nil {
+		t.Fatal(err)
+	}
+	for tree, was := range asked {
+		if was {
+			t.Fatalf("%s was asked about a file it does not hold", tree)
+		}
 	}
 }
