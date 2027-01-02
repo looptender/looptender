@@ -17,6 +17,9 @@ func setupGoalSpec(o initOptions) *control.GoalSpec {
 		return nil
 	}
 	taskPath := filepath.Join(o.directory, "task.md")
+	if o.goalFile != "" {
+		taskPath = o.goalFile
+	}
 	return &control.GoalSpec{Title: o.name, ObjectiveRefs: []string{taskPath}, AcceptanceRefs: []string{taskPath}}
 }
 
@@ -38,7 +41,48 @@ const initGoalBindingNotice = "Task binding: snapshot imported once into private
 
 const initInlineTaskBindingNotice = "Task binding: snapshot imported once. The agent gets the text from prompt.md in every turn, and private task.md keeps a copy that a recorded goal titled with the loop name refers to. The original input is not tracked; to change the task later, edit it in both files. Goal metadata is not verified acceptance."
 
+const initGoalFileBindingNotice = "Task binding: a recorded goal titled with the loop name refers to the goal file where it is; nothing is copied. The agent is told to read that file at the start of every turn, so a saved edit reaches its next turn. looptender checks the file once, at setup, and does not read or track it afterwards. Goal metadata is not verified acceptance; editing the file does not revise the goal."
+
+const initGoalFileTask = "Read the objective and acceptance references in the current goal context appended to this message before choosing work. They name one file, which a person wrote and may change while you work: read it in full at the start of every turn and follow its current text, not an earlier reading. Do not edit that file unless it says you may. If it is unavailable or the completion criteria are unclear, request clarification; do not invent requirements. Goal metadata does not grant new permissions or independently verify completion."
+
+func initGoalFileAdmission(o *initOptions, visited map[string]bool) error {
+	if o.goalFile == "" {
+		if visited["goal-file"] {
+			return errors.New("--goal-file needs a file")
+		}
+		return nil
+	}
+	switch {
+	case !o.nonInteractive:
+		return errors.New("--goal-file requires --non-interactive; from a terminal, looptender start --goal FILE sets up and starts a loop from a goal file")
+	case o.task != "" || o.taskFile != "":
+		return errors.New("choose --goal-file or a task (--task, --task-file), not both")
+	case visited["with-goal"] && !o.withGoal:
+		return errors.New("--goal-file records a goal, so it does not go with --with-goal=false")
+	case o.succeeds != "" || o.memoryWork != "" || o.role == initRoleCoordinator:
+		return errors.New("--goal-file does not go with --succeeds, --memory-work or --role coordinator")
+	case o.agent == config.SessionpipeAdapter:
+		return errors.New("--goal-file does not apply to --agent sessionpipe, which is sent nothing")
+	}
+	o.withGoal = true
+	return nil
+}
+
+func admitGoalFile(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", errors.New("goal file: its path cannot be resolved")
+	}
+	if _, err := readSetupTask(abs); err != nil {
+		return "", errors.New("goal file: " + strings.Replace(strings.Replace(err.Error(), "task input", "it", 1), "task must", "it must", 1) + "; no setup written")
+	}
+	return abs, nil
+}
+
 func initBindingNotice(o initOptions) string {
+	if o.goalFile != "" {
+		return initGoalFileBindingNotice
+	}
 	if o.withGoal && o.taskInline {
 		return initInlineTaskBindingNotice
 	}
@@ -58,6 +102,9 @@ func initInlineTaskText(task string) string {
 
 func initGoalPrompt(o initOptions) string {
 	cfgPath := filepath.Join(o.directory, config.FileName)
+	if o.goalFile != "" {
+		return initPrompt(initGoalFileTask, cfgPath)
+	}
 	if o.taskInline {
 		return initPrompt(initInlineTaskText(o.task), cfgPath)
 	}

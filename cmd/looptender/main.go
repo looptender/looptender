@@ -39,7 +39,7 @@ Supervision (read -c FILE; default ./looptender.yaml, or ./keepgoing.yaml when o
   local enroll --request|--show|--approve DIGEST|--reject DIGEST  File, show, or (a person only) approve or reject a local claim enrollment, advance, re-enrollment or withdrawal
   tick                     Run one pass and exit (cron, launchd, CI, BB automations)
   hint                     Record a payload-free wake hint (--source; --check runs one bounded pass)
-  start                    Validate, enable, and run (--foreground or --background)
+  start                    Validate, enable, and run (--foreground or --background); --goal FILE sets up and starts a loop from a text file
   service install|remove|status|budget|print-system-unit  Manage a macOS/Linux user service or print a Linux system unit
   daemon                   Run passes on an interval; control changes act within seconds
   daemon-shutdown          Shut down only the owned supervisor; preserve loop controls
