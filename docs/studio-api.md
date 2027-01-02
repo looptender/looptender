@@ -822,6 +822,13 @@ supervised-loop, `--studio-dir`, and remote Studio sessions. Bulk `pause` and
 `remote-audit.jsonl`, available on both `/api/v2/loops/all/...` and
 `/api/loops/all/...`).
 
+A review of pausing on `all` may carry `"only": ["<loop key>", ...]`, one to
+sixteen different loop keys: the review then shows and pauses only those
+loops, under the title "Pause N loops?", and is refused when a key is not a
+loop. `only` is read on the review of `pause` alone; any other action with it,
+a list on one loop's review and a list on a confirm are `400`. The confirm
+pauses what the review showed.
+
 A resume is refused, as `client resume` refuses it, for a loop whose own
 conversation, or anything its supervisor started, asks to clear its hold. A
 local resume from a session no person opened, or on a panel a BB thread or a

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -20,6 +21,8 @@ import (
 const (
 	panelGroupKey   = "all"
 	panelGroupShown = 8
+
+	panelGroupOnlyMax = 16
 )
 
 var panelGroupActions = map[string]bool{"pause": true, "stop": true}
@@ -73,6 +76,13 @@ func plural(n int, one, many string) string {
 }
 
 func panelGroupReview(ctx context.Context, registryDir string, reader *dockReader, action string, now time.Time) (panelGroupReviewed, *panelResult) {
+	return panelGroupReviewOnly(ctx, registryDir, reader, action, now, nil)
+}
+
+func panelGroupReviewOnly(ctx context.Context, registryDir string, reader *dockReader, action string, now time.Time, only []string) (panelGroupReviewed, *panelResult) {
+	if len(only) > 0 && action != "pause" {
+		return panelGroupReviewed{}, &panelResult{Outcome: "refused", Text: "Only a pause can be reviewed for a list of loops. Nothing was changed."}
+	}
 	if !panelGroupActions[action] {
 		return panelGroupReviewed{}, &panelResult{Outcome: "refused", Text: "This change cannot be made to every loop at once. Nothing was changed."}
 	}
@@ -124,6 +134,18 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 		}
 		items = append(items, it)
 	}
+	if len(only) > 0 {
+		var named []panelGroupItem
+		for _, it := range items {
+			if slices.Contains(only, it.Key) {
+				named = append(named, it)
+			}
+		}
+		if len(named) != len(only) {
+			return panelGroupReviewed{}, &panelResult{Outcome: "refused", Text: "A loop on this list is no longer registered. Ask again. Nothing was changed.", Retry: true}
+		}
+		items = named
+	}
 	if len(items) == 0 {
 		return panelGroupReviewed{}, &panelResult{Outcome: "refused", Text: "No loops are registered. Nothing was changed."}
 	}
@@ -173,7 +195,11 @@ func panelGroupReview(ctx context.Context, registryDir string, reader *dockReade
 	}
 	summary += "."
 	expires := now.Add(panelHoldFormTTL)
-	p := panelPreview{Action: action, Key: panelGroupKey, Title: panelActions[action] + " all loops?", Lines: []dockText{},
+	title := panelActions[action] + " all loops?"
+	if len(only) > 0 {
+		title = fmt.Sprintf("%s %d %s?", panelActions[action], fits, plural(fits, "loop", "loops"))
+	}
+	p := panelPreview{Action: action, Key: panelGroupKey, Title: title, Lines: []dockText{},
 		Confirm: fmt.Sprintf("%s %d %s", panelActions[action], fits, plural(fits, "Loop", "Loops")), ExpiresAt: expires,
 		Lost:    "looptender could not confirm which loops were " + panelDone[action] + ". Check each loop's state before doing anything else.",
 		Refused: "The panel refused this request before doing anything. Nothing was changed."}

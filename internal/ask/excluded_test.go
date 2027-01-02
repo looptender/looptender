@@ -133,6 +133,7 @@ func TestEveryExcludedClassOfRequestIsDropped(t *testing.T) {
 func TestEveryRequestAskTakesIsListedWithItsClassAndWhyItIsAllowed(t *testing.T) {
 	allowed := map[string]struct{ nearest, why string }{
 		"loop/pause":                       {"none", "pausing sends a loop nothing; it starts, loosens, raises and renews nothing"},
+		"loops/pause":                      {"none", "the same pause for two to sixteen loops the person named, or for every loop when they said all; it starts, loosens, raises and renews nothing"},
 		"loop/stop":                        {"none", "stopping ends work; it starts, loosens, raises and renews nothing"},
 		"loop/resume":                      {"resumes or renews", "the design keeps the resume of one loop, behind a Review button and the resume review; no other resume or renewal is taken"},
 		"loop/follow_standard":             {"none", "a loop follows the standard route order a person already set; no route, effort or permission is added"},

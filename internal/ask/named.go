@@ -119,6 +119,27 @@ func (c Catalog) namesLoop(key string) bool {
 	return c.names([]string{loop.Name, loop.Key}, everything)
 }
 
+var everyLoopWords = []string{"all", "every", "everything", "each"}
+
+func (c Catalog) namesLoops(keys map[string]bool) bool {
+	each := true
+	for key := range keys {
+		each = each && c.namesLoop(key)
+	}
+	if each {
+		return true
+	}
+	if !slices.ContainsFunc(everyLoopWords, func(w string) bool { return c.typed([]string{w}) }) {
+		return false
+	}
+	for key, loop := range c.Loops {
+		if !loop.Archived && slices.Contains(loop.Can, "pause") && !keys[key] {
+			return false
+		}
+	}
+	return true
+}
+
 func (c Catalog) namesAccount(id string) bool {
 	acct, ok := c.Accounts[id]
 	if !ok {
