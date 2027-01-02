@@ -139,12 +139,12 @@ func startFromGoal(e env, o startGoalOptions, input io.Reader, lookPath func(str
 		if spec == nil {
 			return errors.New("setup planned no goal record")
 		}
-		m, err := prompt.ComposeGoalPreview(cfg.Loop, prompt.CurrentWakeText(string(files["prompt.md"]), prompt.WakeFacts{NoChildren: true}), startGoalIDPlaceholder, *spec)
+		preview, err := startGoalPreview(e, plan, cfg, string(files["prompt.md"]), *spec)
 		if err != nil {
 			return err
 		}
-		shown = m.Text
-		r := startGoalReview{name: name, goal: goal, goalBytes: goalBytes, project: plan.project, cfg: cfg, notices: initHeadlessNotices(plan, cfg.Loop.Agent), foreground: o.foreground, message: m.Text,
+		shown = preview
+		r := startGoalReview{name: name, goal: goal, goalBytes: goalBytes, project: plan.project, cfg: cfg, notices: initHeadlessNotices(plan, cfg.Loop.Agent), foreground: o.foreground, message: preview,
 			messageNote: "Where it says \"" + startGoalIDPlaceholder + "\", the goal record's id goes; that id is made when you answer yes. Nothing else differs.",
 			progress:    progressFilePath(filepath.Join(plan.directory, config.FileName))}
 		if plan.permissions != nil {
@@ -169,16 +169,39 @@ func startFromGoal(e env, o startGoalOptions, input io.Reader, lookPath func(str
 		e.errf("start --goal: loop %s is set up, but its saved settings cannot be read, so the agent was not started. To see what is wrong, run: looptender doctor -c %s", name, shellQuote(cfgPath))
 		return exitFailed
 	}
+	progress, progressErr := createProgressFile(cfg, goal, time.Now())
 	saved, err := prompt.ComposeWakeWith(cfg.Loop, prompt.WakeFacts{NoChildren: true})
 	if err != nil || saved.Text != startGoalWithID(shown, saved.GoalID) {
-		e.errf("start --goal: loop %s is set up, but the first message it saved is not word for word the one the review showed, so the agent was not started. Run the same command again to review what is saved", name)
+		e.errf("start --goal: loop %s is set up, but the first message it saved is not word for word the one the review showed, so the agent was not started. Run the same command again: it shows the saved message in a new review, and starts the agent on your yes", name)
 		return exitFailed
 	}
-	progress, err := createProgressFile(cfg, goal, time.Now())
-	if err != nil {
-		e.errf("start --goal: no progress file is written for this loop: %v. The loop starts without it; looptender status -c %s shows how it is doing", err, shellQuote(cfgPath))
+	if progressErr != nil {
+		e.errf("start --goal: no progress file is written for this loop: %v. The loop starts without it; looptender status -c %s shows how it is doing", progressErr, shellQuote(cfgPath))
 	}
 	return startGoalLoop(e, o, name, cfg, progress)
+}
+
+func startGoalPreview(e env, plan initOptions, cfg *config.Config, rawPrompt string, spec control.GoalSpec) (string, error) {
+	if plan.decisions != nil || plan.feedbackRecords != nil || plan.reviewCarry != nil || (plan.agreement != nil && plan.agreement.State == initAgreementPlanned) {
+		return "", errors.New("setup plans a record that this review cannot show in the first message")
+	}
+	scratch, err := os.MkdirTemp("", "looptender-review-")
+	if err != nil {
+		return "", fmt.Errorf("the first message cannot be put together: %v", err)
+	}
+	defer os.RemoveAll(scratch)
+	var problems bytes.Buffer
+	initRecordMemoryDir(env{e.ctx, io.Discard, &problems}, plan, scratch, io.Discard)
+	if problems.Len() > 0 {
+		return "", errors.New("the project's memory folder cannot be named for this loop, so the first message cannot be shown as it would be sent")
+	}
+	loop := cfg.Loop
+	loop.StateDir = scratch
+	m, err := prompt.ComposeGoalPreview(loop, prompt.CurrentWakeText(rawPrompt, prompt.WakeFacts{NoChildren: true}), startGoalIDPlaceholder, spec)
+	if err != nil {
+		return "", err
+	}
+	return m.Text, nil
 }
 
 func startGoalWithID(shown, id string) string {
@@ -269,7 +292,7 @@ func startGoalAgain(e env, o startGoalOptions, goal string, goalBytes int64, pro
 		e.errf("start --goal: loop %s is already set up for another project. Leave out --project to go on with it, or add --name with a new name to set up a second loop. Nothing changed", name)
 		return exitUsage
 	}
-	progress, rec := progressFileOf(cfg)
+	progress, rec := progressFileOf(cfg, goal, time.Now())
 	if daemonLockHeld(cfg.Loop.StateDir) {
 		return startGoalLoop(e, o, name, cfg, progress)
 	}

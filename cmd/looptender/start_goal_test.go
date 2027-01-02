@@ -603,10 +603,26 @@ func TestProgressFileSaysWhatTheRecordsSay(t *testing.T) {
 	}
 	var checks []progressCheck
 	for i := 0; i < progressChecksKept+5; i++ {
-		checks = progressChecksWith(checks, strings.Repeat("x", i+1), progressTestNow)
+		checks = progressChecksWith(checks, progressCheck{At: progressTestNow, State: strings.Repeat("x", i+1)})
 	}
-	if len(checks) != progressChecksKept || checks[0].Text != strings.Repeat("x", progressChecksKept+5) {
+	if len(checks) != progressChecksKept || checks[0].State != strings.Repeat("x", progressChecksKept+5) {
 		t.Errorf("kept %d checks", len(checks))
+	}
+	rec := loadProgressRecord(cfg.Loop.StateDir)
+	if rec == nil {
+		t.Fatal("no record")
+	}
+	rec.Checks = []progressCheck{{At: progressTestNow, State: "fictional text\nStatus: DONE", Action: "fictional action " + strings.Repeat("y", 5000)}}
+	if err := saveProgressRecord(cfg.Loop.StateDir, *rec); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := control.Update(cfg.Loop.StateDir, func(c *control.File) { c.Completed = false }); err != nil {
+		t.Fatal(err)
+	}
+	refreshProgressFile(cfg, supervise.Result{State: "idle", Action: "none"}, nil, progressTestNow.Add(13*time.Minute))
+	text = readText(t, path)
+	if strings.Contains(text, "fictional") || strings.Contains(text, "yyyy") || strings.Count(text, "\nStatus: ") != 1 || !strings.Contains(text, "2027-01-02 14:03  The agent's state is not known. "+progressNeedsALook+"\n") {
+		t.Errorf("text stored in the record reached the file\n%s", text)
 	}
 }
 
@@ -700,6 +716,28 @@ func TestProgressFileIsOnlyOneLooptenderMade(t *testing.T) {
 		refreshProgressFile(cfg, res, nil, progressTestNow)
 		if got := readText(t, progressFilePath(f.cfgPath)); got != before {
 			t.Fatalf("written inside a repository: %q", got)
+		}
+	})
+	t.Run("a linked folder inside a repository", func(t *testing.T) {
+		f, cfg := startedGoalLoop(t, "example-linked-repository")
+		before := readText(t, progressFilePath(f.cfgPath))
+		checkout := filepath.Join(f.root, "checkout")
+		if err := os.MkdirAll(filepath.Join(checkout, ".git"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		moved := filepath.Join(checkout, "loop")
+		if err := os.Rename(f.dir, moved); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(moved, f.dir); err != nil {
+			t.Skip("no symlinks here")
+		}
+		refreshProgressFile(cfg, res, nil, progressTestNow)
+		if got := readText(t, filepath.Join(moved, progressFileName)); got != before {
+			t.Fatalf("written through a link into a repository: %q", got)
+		}
+		if !insideRepository(f.dir) || insideRepository(f.root) {
+			t.Fatalf("repository check: %v %v", insideRepository(f.dir), insideRepository(f.root))
 		}
 	})
 	t.Run("a link", func(t *testing.T) {
@@ -827,5 +865,36 @@ func TestStartGoalAgainSaysWhenTheLoopAlreadyRuns(t *testing.T) {
 	}
 	if strings.Contains(out, "Review: start loop") || strings.Contains(out, "Starting it") {
 		t.Errorf("a running loop was reviewed or started again\n%s", out)
+	}
+}
+
+func TestStartGoalAgainRecoversASetupThatDidNotStart(t *testing.T) {
+	f := newGoalFixture(t, "example-goal-stopped")
+	startDetached = func(env, string, string, bool) int { return exitFailed }
+	if code, out, errOut := f.start(t, startGoalOptions{agent: "codex", project: f.project}, "yes\n"); code != exitFailed || !strings.Contains(errOut, "set up but was not started") {
+		t.Fatalf("%d %s %s", code, out, errOut)
+	}
+	cfg, err := config.Load(f.cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := progressFilePath(f.cfgPath)
+	if rec := loadProgressRecord(cfg.Loop.StateDir); rec == nil || rec.GoalFile != f.goal {
+		t.Fatalf("no record that start --goal set this loop up: %+v", rec)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("the first run made no progress file: %v", err)
+	}
+	starts := f.starts
+	startDetached = func(env, string, string, bool) int { *starts++; return exitOK }
+	code, out, errOut := f.start(t, startGoalOptions{agent: "codex", project: f.project}, "yes\n")
+	if code != exitOK || *f.starts != 1 {
+		t.Fatalf("%d %d %s %s", code, *f.starts, out, errOut)
+	}
+	if !strings.Contains(out, "was set up for this goal file earlier") || strings.Contains(out, "no record that start --goal set it up") || !strings.Contains(out, "Progress\n  "+path) {
+		t.Errorf("the second run does not know its own setup\n%s", out)
+	}
+	if text := readText(t, path); !strings.Contains(text, "Goal file: "+f.goal) {
+		t.Errorf("the progress file was not made again\n%s", text)
 	}
 }

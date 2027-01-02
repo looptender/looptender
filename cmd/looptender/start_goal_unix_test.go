@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/prompt"
 	"github.com/looptender/looptender/internal/testexec"
 )
 
@@ -25,8 +27,8 @@ if [ -n "$input" ]; then printf '%s\n' "$input" > "$EXAMPLE_RECEIVED"; fi
 echo '{"type":"result","subtype":"success","is_error":false,"session_id":"00000000-0000-4000-8000-000000000002","result":"OK"}'
 `
 
-func TestStartGoalShowsTheMessageTheAgentReceives(t *testing.T) {
-	f := newGoalFixture(t, "example-goal-received")
+func shownAndReceived(t *testing.T, f goalFixture) (string, string) {
+	t.Helper()
 	standIn, _ := f.lookPath("claude")
 	if err := os.MkdirAll(filepath.Dir(standIn), 0o700); err != nil {
 		t.Fatal(err)
@@ -34,10 +36,10 @@ func TestStartGoalShowsTheMessageTheAgentReceives(t *testing.T) {
 	testexec.Script(t, standIn, standInClaudeReceiving)
 	received := filepath.Join(f.root, "received.txt")
 	t.Setenv("EXAMPLE_RECEIVED", received)
-	t.Setenv("PATH", filepath.Dir(standIn)+":/usr/bin:/bin")
+	t.Setenv("PATH", filepath.Dir(standIn)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	code, out, errOut := f.start(t, startGoalOptions{agent: "claude", project: f.project}, "show\nyes\n")
-	if code != exitOK {
-		t.Fatalf("%d %s %s", code, out, errOut)
+	if code != exitOK || *f.starts != 1 {
+		t.Fatalf("%d %d %s %s", code, *f.starts, out, errOut)
 	}
 	_, rest, found := strings.Cut(out, "----- first message -----\n")
 	shown, _, ended := strings.Cut(rest, "\n----- end -----")
@@ -64,7 +66,8 @@ func TestStartGoalShowsTheMessageTheAgentReceives(t *testing.T) {
 	if err != nil || goal == nil {
 		t.Fatalf("goal: %v", err)
 	}
-	if want := startGoalWithID(shown, goal.ID); strings.TrimRight(string(got), "\n") != strings.TrimRight(want, "\n") {
+	want := startGoalWithID(shown, goal.ID)
+	if strings.TrimRight(string(got), "\n") != strings.TrimRight(want, "\n") {
 		t.Errorf("the agent received a message the review did not show.\nshown:\n%s\n\nreceived:\n%s", want, got)
 	}
 	if !strings.Contains(shown, startGoalIDPlaceholder) || strings.Contains(string(got), startGoalIDPlaceholder) {
@@ -73,6 +76,68 @@ func TestStartGoalShowsTheMessageTheAgentReceives(t *testing.T) {
 	if progress := readText(t, progressFilePath(f.cfgPath)); !strings.Contains(progress, "Looptender woke the agent.") || strings.Contains(progress, "NOT STARTED") {
 		t.Errorf("the check did not write the progress file\n%s", progress)
 	}
+	return shown, string(got)
+}
+
+func registerExampleProject(t *testing.T, f goalFixture) string {
+	t.Helper()
+	code, out, errOut := runCLIForCortexInitTest("cortex", "init", "--project", f.project, "--slug", "example-app", "--private", "--json")
+	if code != exitOK {
+		t.Fatalf("cortex init failed (%d): %s", code, errOut)
+	}
+	var rep cortexInitReport
+	if err := json.Unmarshal([]byte(out), &rep); err != nil || rep.Canonical.Path == "" {
+		t.Fatalf("cortex init report: %v %s", err, out)
+	}
+	return rep.Canonical.Path
+}
+
+func TestStartGoalShowsTheMessageTheAgentReceives(t *testing.T) {
+	t.Run("a plain project", func(t *testing.T) {
+		shown, _ := shownAndReceived(t, newGoalFixture(t, "example-goal-received"))
+		if strings.Contains(shown, "memoryDir") {
+			t.Errorf("a memory folder in a project that has none\n%s", shown)
+		}
+	})
+	t.Run("a project registered with Cortex", func(t *testing.T) {
+		setupCortexInitTestEnv(t)
+		f := newGoalFixture(t, "example-goal-cortex")
+		memory := registerExampleProject(t, f)
+		shown, got := shownAndReceived(t, f)
+		if !strings.Contains(shown, memory) || !strings.Contains(got, memory) {
+			t.Errorf("the memory folder %s is not in the first message\n%s", memory, shown)
+		}
+	})
+	t.Run("a project with a working agreement", func(t *testing.T) {
+		setupCortexInitTestEnv(t)
+		f := newGoalFixture(t, "example-goal-agreement")
+		digests := filepath.Join(f.root, "agreement-digests")
+		prevDir, prevPerson, prevNow, prevInput := agreementDigestDir, agreementByPerson, agreementNow, agreementInput
+		t.Cleanup(func() {
+			agreementDigestDir, agreementByPerson, agreementNow, agreementInput = prevDir, prevPerson, prevNow, prevInput
+		})
+		agreementDigestDir = func() (string, error) { return digests, nil }
+		agreementByPerson = func() bool { return true }
+		agreementNow = func() time.Time { return time.Date(2030, 1, 5, 9, 30, 0, 0, time.UTC) }
+		agreementInput = func() io.Reader { return strings.NewReader("") }
+		memory := registerExampleProject(t, f)
+		if code, _, errOut := runCLIForCortexInitTest("project", "agreement", "set", "--slug", "example-app", "--preset", "local"); code != exitOK {
+			t.Fatalf("agreement set failed (%d): %s", code, errOut)
+		}
+		plain := prompt.WorkingAgreement{}.WakeText("")
+		shown, got := shownAndReceived(t, f)
+		cfg, err := config.Load(f.cfgPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		agreed := prompt.WorkingAgreementObserver(cfg.Loop.StateDir).WakeText("")
+		if agreed == plain || strings.TrimSpace(agreed) == "" {
+			t.Fatalf("the fixture's agreement adds nothing to a wake: %q", agreed)
+		}
+		if !strings.Contains(shown, strings.TrimSpace(agreed)) || !strings.Contains(got, strings.TrimSpace(agreed)) || !strings.Contains(shown, memory) {
+			t.Errorf("the working agreement is not in the first message\n%s", shown)
+		}
+	})
 }
 
 func TestStartGoalDiscardsAYesTypedBeforeTheReview(t *testing.T) {
