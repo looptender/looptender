@@ -24,8 +24,11 @@ type GoalView struct {
 
 func View(goal string, removed int) GoalView {
 	text, more := Clean(goal)
+	if more > removed {
+		removed = more
+	}
 	text = trimGoal(text)
-	v := GoalView{ControlRemoved: removed + more, Chars: utf8.RuneCountInString(text)}
+	v := GoalView{ControlRemoved: removed, Chars: utf8.RuneCountInString(text)}
 	if text == "" {
 		v.Whole = true
 		return v
@@ -64,19 +67,22 @@ func GoalDigest(goal string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+const EarlierUnknownNotice = "An earlier start of this goal ended with an unknown outcome and may still be running. Check that loop before you answer yes."
+
 type ReviewFacts struct {
-	Source  string
-	Device  string
-	Project string
-	Route   string
-	Preset  string
-	Limits  string
-	Goal    string
+	Source         string
+	Device         string
+	Project        string
+	Route          string
+	Preset         string
+	Limits         string
+	Goal           string
+	EarlierUnknown bool
 }
 
 func ReviewDigest(f ReviewFacts) string {
 	h := sha256.New()
-	for _, part := range []string{f.Source, f.Device, f.Project, f.Route, f.Preset, f.Limits, f.Goal} {
+	for _, part := range []string{f.Source, f.Device, f.Project, f.Route, f.Preset, f.Limits, f.Goal, strconv.FormatBool(f.EarlierUnknown)} {
 		h.Write([]byte(strconv.Itoa(len(part))))
 		h.Write([]byte{':'})
 		h.Write([]byte(part))

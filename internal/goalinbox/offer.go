@@ -23,6 +23,7 @@ const (
 	RefusedSourceOff  Refusal = "source_off"
 	RefusedPaused     Refusal = "paused"
 	RefusedProject    Refusal = "project_not_enabled"
+	RefusedStopped    Refusal = "project_stopped"
 	RefusedNotText    Refusal = "not_utf8"
 	RefusedEmpty      Refusal = "empty"
 	RefusedTooLarge   Refusal = "too_large"
@@ -49,17 +50,19 @@ type Settings struct {
 	SourceOn       bool
 	Paused         bool
 	ProjectEnabled bool
+	ProjectStopped bool
 	ReviewsToday   int
 }
 
 type Admission struct {
-	Refusal     Refusal
-	Wait        Wait
-	Goal        string
-	Removed     int
-	Readiness   Readiness
-	NeedsPerson bool
-	Held        bool
+	Refusal        Refusal
+	Wait           Wait
+	Goal           string
+	Removed        int
+	Readiness      Readiness
+	NeedsPerson    bool
+	EarlierUnknown bool
+	Held           bool
 }
 
 func Admit(o Offer, s Settings) Admission {
@@ -74,6 +77,9 @@ func Admit(o Offer, s Settings) Admission {
 	}
 	if !s.ProjectEnabled {
 		return Admission{Refusal: RefusedProject}
+	}
+	if s.ProjectStopped {
+		return Admission{Refusal: RefusedStopped}
 	}
 	if len(o.Content) > MaxGoalBytes {
 		return Admission{Refusal: RefusedTooLarge}
@@ -93,7 +99,7 @@ func Admit(o Offer, s Settings) Admission {
 	case s.ReviewsToday >= ReviewsPerDay:
 		return Admission{Refusal: RefusedDayCap}
 	}
-	return Admission{Goal: r.Goal, Removed: r.Removed, Readiness: r.Readiness, NeedsPerson: r.NeedsPerson}
+	return Admission{Goal: r.Goal, Removed: r.Removed, Readiness: r.Readiness, NeedsPerson: r.NeedsPerson, EarlierUnknown: r.EarlierUnknown}
 }
 
 func ReviewsSince(opened []time.Time, now time.Time) int {
@@ -274,6 +280,9 @@ type Confirmation struct {
 	ProjectStopped     bool
 	Standing           Standing
 	DigestMatches      bool
+	NeedsPerson        bool
+	EarlierUnknown     bool
+	UnknownShown       bool
 }
 
 type Answer string
@@ -295,6 +304,8 @@ const (
 	AnswerGoalUnread     Answer = "goal_unread"
 	AnswerReviewChanged  Answer = "review_changed"
 	AnswerClock          Answer = "clock"
+	AnswerNeedsPerson    Answer = "needs_a_person"
+	AnswerUnknownUnshown Answer = "earlier_unknown_not_shown"
 )
 
 type Verdict struct {
@@ -309,6 +320,8 @@ func DecideConfirm(c Confirmation) Verdict {
 		return Verdict{Answer: AnswerAgentSession}
 	case c.Surface == SurfaceTelegram:
 		return Verdict{Answer: AnswerSurfaceWaits}
+	case c.NeedsPerson && c.Surface == SurfaceReadyPhrase:
+		return Verdict{Answer: AnswerNeedsPerson}
 	case !SurfaceAllowed(c.Surface, c.StartWithoutAsking):
 		return Verdict{Answer: AnswerSurface}
 	case !c.IDPresented || !c.IDMatches:
@@ -335,6 +348,8 @@ func DecideConfirm(c Confirmation) Verdict {
 		return Verdict{Answer: AnswerGoalUnread}
 	case !c.DigestMatches:
 		return Verdict{Answer: AnswerReviewChanged, Event: ReviewChanged}
+	case c.EarlierUnknown && !c.UnknownShown:
+		return Verdict{Answer: AnswerUnknownUnshown}
 	}
 	return Verdict{Answer: AnswerStart, Event: Confirm}
 }
