@@ -1,0 +1,1 @@
+- Copying a file that grows while it is read is reported as changed also when the file started at the size limit.

@@ -311,10 +311,14 @@ func Disconnect(ctx context.Context, d Dir, secrets SecretStore, client Client) 
 		settings = DefaultSettings()
 	}
 	note := "Disconnected: sending is off and this device's online Studio secrets are deleted."
-	if s, lerr := secrets.Load(); lerr == nil && client.BaseURL != "" {
+	s, lerr := secrets.Load()
+	switch {
+	case lerr == nil && client.BaseURL != "":
 		if err := client.Disconnect(ctx, s); err != nil {
 			note += " The service could not be told (" + oneLine(err.Error()) + "); its token stays valid there until you revoke this device in the online Studio."
 		}
+	case lerr != nil && !errors.Is(lerr, ErrNoSecrets):
+		note = "Sending is off. " + oneLine(lerr.Error()) + ", so the service was not told; its token stays valid there until you revoke this device in the online Studio."
 	}
 	settings.Enabled = false
 	settings.DeviceID = ""

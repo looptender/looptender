@@ -443,16 +443,20 @@ func TestRealProgramWakesASessionThatIsListening(t *testing.T) {
 	}
 	standIn.Join(lab)
 	lab.Run("ask", "on", "--no-service")
-	lab.StartService()
+	stopService := lab.StartService()
 	standIn.OpenInAWindow(lab)
 	target := config.Sessionpipe{Session: lab.Session, EventsFile: lab.EventsFile, Send: config.SessionpipeSendWakeOnly, CLI: lab.Program}
 	if code := ListeningCode(t.Context(), target); code != CodeNotListening {
 		t.Fatalf("with no wait in it, sessionpipe %s's status read as %q, want %q", lab.Version, code, CodeNotListening)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-	defer cancel()
 	heard := make(chan string, 1)
+	defer func() {
+		cancel()
+		<-heard
+	}()
 	go func() {
+		defer close(heard)
 		out, err := lab.Output(ctx, lab.Program, []string{"wait", "--session", lab.Session})
 		if err != nil {
 			out = []byte("the wait failed: " + err.Error())
@@ -474,13 +478,7 @@ func TestRealProgramWakesASessionThatIsListening(t *testing.T) {
 	if err := a.Send(t.Context(), wake, adapter.ModeAuto); err != nil {
 		t.Fatalf("a wake through sessionpipe %s to a listening session ended as %v, want it under way", lab.Version, err)
 	}
-	t.Cleanup(func() {
-		if rec, ok := a.loadAsk(); ok && rec.PID > 0 {
-			if p, err := os.FindProcess(rec.PID); err == nil {
-				_ = p.Kill()
-			}
-		}
-	})
+	cleanupListeningWake(t, a, stopService)
 	select {
 	case got := <-heard:
 		if !strings.Contains(got, wake) {
@@ -491,5 +489,44 @@ func TestRealProgramWakesASessionThatIsListening(t *testing.T) {
 	}
 	if got := standIn.Received(); len(got) != 0 {
 		t.Errorf("the stand-in agent was started %d times, want the wake to go into the session and no copy", len(got))
+	}
+}
+
+func cleanupListeningWake(t *testing.T, a *Adapter, stopService func()) {
+	t.Helper()
+	t.Cleanup(func() {
+		mu := askLock(a.dir)
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			mu.Lock()
+			rec, ok := a.loadAsk()
+			mu.Unlock()
+			if ok && rec.PID == 0 && rec.Outcome != "" && rec.Outcome != "delivering" {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("after stopping the service the wake record is %+v (read %v), want a final outcome", rec, ok)
+			}
+		}
+	})
+	t.Cleanup(stopService)
+}
+
+func TestListeningWakeCleanupWaitsForFinalRecord(t *testing.T) {
+	w := newWakeFixture(t, "slow-nodaemon")
+	t.Run("wake", func(t *testing.T) {
+		if err := w.a.Send(t.Context(), "Fictional wake", adapter.ModeAuto); err != nil {
+			t.Fatal(err)
+		}
+		cleanupListeningWake(t, w.a, func() {
+			if err := os.WriteFile(w.log+".release", nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if rec, ok := w.a.loadAsk(); !ok || rec.Outcome != "delivering" {
+			t.Fatalf("before cleanup got %+v, want a pending ask", rec)
+		}
+	})
+	if rec, ok := w.a.loadAsk(); !ok || rec.Outcome != "refused" || rec.Code != CodeNoDaemon || rec.PID != 0 {
+		t.Errorf("cleanup returned with %+v, want the final no-daemon refusal", rec)
 	}
 }

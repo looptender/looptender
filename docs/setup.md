@@ -331,14 +331,14 @@ A native lane never gets the coordinator's writable folders. The profile writes 
 
 - The 50-minute cap is setup's choice, not the key's default: `idle_spacing: {}` still means `first: 10m`, `max: 2h`. The cap is kept under an assumed one-hour prompt-cache lifetime, so a spaced wake starts its turn while the provider probably still holds the conversation's cache. That lifetime is an assumption and the saving is unmeasured.
 - `--no-idle-spacing` leaves the key out; the loop is then woken at every eligible check, as every loop was before. Removing the key from the file later does the same. `hold_after` is never written by setup.
-- It is left out, with the reason stated, where it could do nothing: an observed session (`--agent sessionpipe`), which looptender does not wake by default ([wake options](sessionpipe.md#waking-an-observed-session-opt-in)).
+- It is left out, with the reason stated, where it could do nothing: an observed session (`--agent sessionpipe`), which looptender does not wake by default ([wake options](sessionpipe.md#waking-an-observed-session-opt-in)). With [`--wake-when-idle`](sessionpipe.md#turning-wakes-on-at-setup) it is written, and `--no-idle-spacing` is refused.
 
 **The connectivity check in a new setup (after v0.6.0, not in a release yet).** By default `init` writes no [`network`](configuration.md#network) setting, so the loop asks the default address before a wake. Two options write one into the new configuration, for a machine or network that cannot reach the default, such as a virtual machine or a container with an allow list:
 
 - `--network-url URL` writes `network: {url: URL}`: an `http` or `https` address with a host, which that environment can reach and which answers a GET itself.
 - `--no-network-check` writes `network: {check: "off"}`: wakes are then attempted whatever the network is doing.
 
-They exclude each other, and `init` refuses both for an observed session (`--agent sessionpipe`), which is sent nothing. `init` prints one "Connectivity check:" line saying what it wrote. Its [check at setup](operations.md#network-outages) then asks the address you gave, once, and warns if it does not answer; with `--no-network-check` it asks nothing. The interactive questions do not ask for either.
+They exclude each other, and `init` refuses both for an observed session (`--agent sessionpipe`). `init` prints one "Connectivity check:" line saying what it wrote. Its [check at setup](operations.md#network-outages) then asks the address you gave, once, and warns if it does not answer; with `--no-network-check` it asks nothing. The interactive questions do not ask for either.
 
 The key itself shipped in v0.3.0. A supervisor from v0.3.0 or later loads a file written this way; a build from before v0.3.0 refuses a configuration that has the key, so do not run a loop set up by this build under an older binary (remove the key first, or set up with `--no-idle-spacing`).
 

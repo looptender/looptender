@@ -72,7 +72,7 @@ var (
 )
 
 var secretPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]+ PRIVATE KEY-----.*?-----END [A-Z0-9 ]+ PRIVATE KEY-----`),
+	regexp.MustCompile(`(?s)-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----.*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----`),
 	regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{12,}\b`),
 	regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{16,}\b`),
 	regexp.MustCompile(`\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b`),

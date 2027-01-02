@@ -105,10 +105,14 @@ WINDOWS_SAVED_HOLDS = (
 )
 
 
+WINDOWS_COMMAND_NAMES = (
+    'TestShellAndPackageWrappersAreRefusedWithAnyWindowsExtension', 'TestParseRejectsInvalidManifests',
+)
 WINDOWS_GUARDED_SLICES = (
     (WINDOWS_STUDIO_OPEN_AND_ASK, './cmd/looptender', 'Windows Studio browser and Ask'),
     (WINDOWS_ASK_TURNS, './internal/proctree ./internal/owneronly ./internal/ask', 'Windows Ask turn'),
     (WINDOWS_SAVED_HOLDS, './cmd/looptender', 'Windows saved hold'),
+    (WINDOWS_COMMAND_NAMES, './internal/acpregistry', 'Windows command name'),
 )
 
 

@@ -253,7 +253,9 @@ nothing to the provider and does not move to the next route.
   usage. Tool results are not stored.
 - History is kept for 30 days or 500 conversations, whichever comes first.
   **Clear history** deletes it; **Don't keep history** stops writing it and
-  keeps answers only while Studio runs. Ask's history is never written to
+  keeps answers only while Studio runs. A conversation begun while history was
+  not kept is never written, even after history is turned on again: it stays
+  in memory with its follow-ups until Studio stops. Ask's history is never written to
   Cortex and never read by a loop. It is sent nowhere except to the provider
   that answers a follow-up, as above.
 - Usage is kept in `ask/usage.json` (last 14 days): questions per day and per

@@ -48,6 +48,7 @@ type Input struct {
 	Caller        string
 	PersonClaim   *PersonClaim
 	MovesLanes    bool
+	SpawnsLanes   bool
 }
 
 type PersonClaim struct {
@@ -152,10 +153,14 @@ type Command struct {
 }
 
 const (
-	laneNotSupervised = "Lanes, the conversations this session starts, are not supervised by implication: looptender does not message or create them, and this context does not cover them."
-	laneMovesOn       = "Lanes, the conversations this session starts, are not supervised by implication: looptender does not create them, and this context does not cover them. With lanes: same on a step of the list, looptender may change the model of a lane that stopped at a usage limit and tell it \"Please continue.\"; it sends a lane nothing else. Once that limit has passed it may put an idle lane back on the model and effort it had, and sends nothing for that; a lane whose last turn failed at a limit is told the same \"Please continue.\" once, when its earlier model is free again or its limit has reset."
-	laneRetryOff      = "Lane recovery is off: looptender does not retry a lane's failed turn."
-	laneStop          = "looptender stops a lane only for stop --lanes, which is for a person. looptender does not enforce this."
+	laneNotSupervised  = "Lanes, the conversations this session starts, are not supervised by implication: looptender does not message or create them, and this context does not cover them."
+	laneMovesOn        = "Lanes, the conversations this session starts, are not supervised by implication: looptender does not create them, and this context does not cover them. With lanes: same on a step of the list, looptender may change the model of a lane that stopped at a usage limit and tell it \"Please continue.\"; it sends a lane nothing else. Once that limit has passed it may put an idle lane back on the model and effort it had, and sends nothing for that; a lane whose last turn failed at a limit is told the same \"Please continue.\" once, when its earlier model is free again or its limit has reset."
+	laneSpawnsOn       = "Looptender lanes are on for this loop. looptender starts one only when this session or a person asks, with lanes spawn or, for a person, in Studio, and only within the caps a person set. This context does not list them; lanes list does."
+	laneFinishedSilent = " looptender sends this session nothing about a finished lane: lanes wait, lanes list and lanes show give its result."
+	laneFinishedWakes  = " A wake can name lanes that have finished; lanes list and lanes show give their results."
+	laneBBFollows      = "For the BB threads this session starts itself, which are not Looptender lanes: "
+	laneRetryOff       = "Lane recovery is off: looptender does not retry a lane's failed turn."
+	laneStop           = "looptender stops a lane only for stop --lanes, which is for a person. looptender does not enforce this."
 )
 
 func Quote(s string) string {
@@ -195,7 +200,7 @@ func Build(in Input) View {
 	v.Target, v.TargetUnavailable = target(in)
 	v.Bounds = bounds(in)
 	v.Permissions = permissions(in)
-	v.Lanes = lanes(in.TargetAgent, in.MovesLanes)
+	v.Lanes = lanes(in.TargetAgent, in.MovesLanes, in.SpawnsLanes, config.ObservedOnly(in.Loop.Adapter))
 	v.SessionCommands = commands(in.CommandPrefix, in.ConfigArg)
 	return v
 }
@@ -391,8 +396,16 @@ func permissions(in Input) Permissions {
 			p.Sandbox += "; network on"
 		}
 		extra = a.Codex.ExtraArgs
-	case a.Antigravity != nil && a.Antigravity.Mode != "":
-		p.PermissionMode, p.PermissionModeSource = a.Antigravity.Mode, "antigravity.mode"
+	case a.Antigravity != nil:
+		if a.Antigravity.Mode != "" {
+			p.PermissionMode, p.PermissionModeSource = a.Antigravity.Mode, "antigravity.mode"
+		}
+		if a.Antigravity.Sandbox {
+			p.Sandbox, p.SandboxSource = "on", "antigravity.sandbox"
+		}
+		if len(a.Antigravity.AddDirs) > 0 {
+			p.Sandbox += "; also added: " + strings.Join(a.Antigravity.AddDirs, ", ")
+		}
 	case a.BB != nil && in.TargetCreated:
 		p.PermissionMode = a.BB.NewThreadPermission()
 		if a.BB.PermissionMode != "" {
@@ -407,9 +420,18 @@ func permissions(in Input) Permissions {
 	return p
 }
 
-func lanes(a *config.Agent, moves bool) LanePolicy {
+func lanes(a *config.Agent, moves, spawns, observed bool) LanePolicy {
 	lp := LanePolicy{Text: []string{laneNotSupervised}}
-	if moves {
+	switch {
+	case spawns && observed:
+		lp.Text[0] = laneSpawnsOn + laneFinishedSilent
+	case spawns:
+		lp.Text[0] = laneSpawnsOn + laneFinishedWakes
+	}
+	switch {
+	case moves && spawns:
+		lp.Text = append(lp.Text, laneBBFollows+laneMovesOn)
+	case moves:
 		lp.Text[0] = laneMovesOn
 	}
 	var bb *config.BB

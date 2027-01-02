@@ -1,0 +1,1 @@
+- While a loop's own service or daemon restarts, `status` and `doctor` no longer say that its checks are run by an external scheduler or by hand.

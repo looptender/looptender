@@ -532,9 +532,20 @@ func (t *tick) claim(a config.Agent) error {
 
 const ReasonClaimUnsafe = "session claim unsafe; no action taken"
 
+func (t *tick) noteSession(id session.Identity) {
+	if !t.opts.DryRun && t.cfg.Path() != "" {
+		_ = session.Note(t.sessionDir, id, session.Supervisor{Loop: t.loop.Name, Config: t.cfg.Path(), StateDir: t.loop.StateDir, SeenAt: t.now}, 100*time.Millisecond)
+	}
+}
+
 func (t *tick) claimActive(a config.Agent) error {
 	id, ok := session.Of(a)
 	if !ok {
+		if observed, yes := session.Observed(a); yes && !t.opts.DryRun {
+			if _, err := t.sessionDirectory(); err == nil {
+				t.noteSession(observed)
+			}
+		}
 		return nil
 	}
 	err := t.claim(a)
@@ -559,9 +570,7 @@ func (t *tick) claimActive(a config.Agent) error {
 		t.res.State, t.res.Window, t.res.Reason = "not observed", "not checked", ReasonClaimUnsafe
 		return t.record(fmt.Errorf("session claim: %v; no action taken", err))
 	default:
-		if !t.opts.DryRun && t.cfg.Path() != "" {
-			_ = session.Note(t.sessionDir, id, session.Supervisor{Loop: t.loop.Name, Config: t.cfg.Path(), StateDir: t.loop.StateDir, SeenAt: t.now}, 100*time.Millisecond)
-		}
+		t.noteSession(id)
 	}
 	t.noteClaimEpisode(undetermined)
 	return nil

@@ -76,7 +76,7 @@ func TestContextHereFixedSentences(t *testing.T) {
 		}
 	}
 	c, ids := hereCallerOf("", "/example/project")
-	if c.Source != "working_directory" || len(ids) != 4 {
+	if c.Source != "working_directory" || len(ids) != 6 {
 		t.Fatalf("%+v %v", c, ids)
 	}
 	for _, id := range ids {

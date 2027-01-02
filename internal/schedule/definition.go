@@ -277,6 +277,9 @@ func revisionOf(s Schedule, digest string, r Route) string {
 		Trigger                                                  Trigger
 		Route                                                    Route
 	}{s.Name, s.PromptFile, digest, s.Workdir, s.Missed, s.Timeout, s.Trigger, r})
+	if s.Trigger.singleStep() {
+		raw = append(raw, "single value steps to the field maximum"...)
+	}
 	sum := sha256.Sum256(raw)
 	return "r" + hex.EncodeToString(sum[:8])
 }

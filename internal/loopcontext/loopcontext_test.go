@@ -306,6 +306,32 @@ func TestBuild(t *testing.T) {
 				t.Fatalf("lane text %q", l.Text)
 			}
 		}},
+		{"Looptender lanes on, a session that gets wakes", func(in *Input) { in.SpawnsLanes = true }, func(t *testing.T, v View) {
+			if v.Lanes.Supervised || !reflect.DeepEqual(v.Lanes.Text, []string{laneSpawnsOn + laneFinishedWakes, laneRetryOff, laneStop}) {
+				t.Fatalf("lanes %+v", v.Lanes)
+			}
+		}},
+		{"Looptender lanes on, an observed session", func(in *Input) {
+			in.SpawnsLanes, in.Loop.Adapter = true, config.SessionpipeAdapter
+			in.TargetAgent = &config.Agent{Adapter: config.SessionpipeAdapter, Sessionpipe: &config.Sessionpipe{Session: "claude-code:example"}}
+		}, func(t *testing.T, v View) {
+			if !reflect.DeepEqual(v.Lanes.Text, []string{laneSpawnsOn + laneFinishedSilent, laneRetryOff, laneStop}) || strings.Contains(strings.Join(v.Lanes.Text, " "), "does not message or create") {
+				t.Fatalf("lanes %+v", v.Lanes)
+			}
+		}},
+		{"Looptender lanes off, an observed session", func(in *Input) {
+			in.Loop.Adapter = config.SessionpipeAdapter
+			in.TargetAgent = &config.Agent{Adapter: config.SessionpipeAdapter, Sessionpipe: &config.Sessionpipe{Session: "claude-code:example"}}
+		}, func(t *testing.T, v View) {
+			if !reflect.DeepEqual(v.Lanes.Text, []string{laneNotSupervised, laneRetryOff, laneStop}) {
+				t.Fatalf("lanes %+v", v.Lanes)
+			}
+		}},
+		{"Looptender lanes on and BB lanes move at a limit", func(in *Input) { in.SpawnsLanes, in.MovesLanes = true, true }, func(t *testing.T, v View) {
+			if !reflect.DeepEqual(v.Lanes.Text, []string{laneSpawnsOn + laneFinishedWakes, laneBBFollows + laneMovesOn, laneRetryOff, laneStop}) {
+				t.Fatalf("lanes %+v", v.Lanes)
+			}
+		}},
 		{"lanes move at a limit", func(in *Input) { in.MovesLanes = true }, func(t *testing.T, v View) {
 			if v.Lanes.Supervised || !reflect.DeepEqual(v.Lanes.Text, []string{laneMovesOn, laneRetryOff, laneStop}) || strings.Contains(laneMovesOn, "does not message") {
 				t.Fatalf("lanes %+v", v.Lanes)

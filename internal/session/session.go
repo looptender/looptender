@@ -120,7 +120,7 @@ func Lookup() (dir string, exists bool, err error) {
 	return dir, true, nil
 }
 
-var HeadlessKinds = []string{"claude", "codex", "cursor", "custom"}
+var HeadlessKinds = []string{"claude", "codex", "cursor", "custom", "antigravity", "acp"}
 
 func Private(dir string) bool {
 	info, err := os.Lstat(dir)
@@ -152,6 +152,13 @@ func Of(a config.Agent) (Identity, bool) {
 	return Identity{}, false
 }
 
+func Observed(a config.Agent) (Identity, bool) {
+	if a.Adapter != config.SessionpipeAdapter || a.Sessionpipe == nil || a.Sessionpipe.Session == "" {
+		return Identity{}, false
+	}
+	return Identity{Kind: config.SessionpipeAdapter, ID: a.Sessionpipe.Session}, true
+}
+
 func Workdir(a config.Agent) string {
 	var dir string
 	switch {
@@ -163,6 +170,10 @@ func Workdir(a config.Agent) string {
 		dir = a.Cursor.Workdir
 	case a.Custom != nil:
 		dir = a.Custom.Workdir
+	case a.Antigravity != nil:
+		dir = a.Antigravity.Workdir
+	case a.ACP != nil:
+		dir = a.ACP.Workdir
 	}
 	return CleanPath(dir)
 }
@@ -192,6 +203,8 @@ func (i Identity) Describe() string {
 		return "BB thread " + i.ID
 	case "process":
 		return "the process session this loop's resume command continues"
+	case config.SessionpipeAdapter:
+		return "the observed session " + i.ID
 	}
 	return i.Kind + " session in " + i.ID
 }

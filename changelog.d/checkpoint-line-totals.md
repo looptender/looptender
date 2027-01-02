@@ -1,0 +1,1 @@
+- A work checkpoint counts the added and removed lines of every changed file, also of those left out of its list.

@@ -1,0 +1,1 @@
+- The work log hides a private key block whose first line names no key type, as it hides the others.

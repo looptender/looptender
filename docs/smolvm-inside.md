@@ -493,6 +493,8 @@ From a separate run, reported and not repeated here: Claude Code 2.1.358, superv
 | The three Go builds in a group limited to 1400 MB | The machine answered 154 of 154 checks in 154 seconds; every loop's service stayed active |
 | Three loops with a real agent sharing a group with `MemoryMax=1500M`, in a 2 GB machine | In the first 8 minutes Linux killed three Go compiler processes of about 1.3 GB each in the group; all three services stayed active, with `NRestarts=0`. |
 | The same kind of kill on a real loop's service with systemd's default setting | The service went down in 2 of 4 kills and then in 2 of 2 with a stand-in agent, and once with the real agent. It came back after 30 seconds |
+| Three loops for 115 minutes in a 2 GB machine, with the memory limit and `OOMPolicy=continue` | Five memory kills, no service restart, and the machine answered 230 of 230 checks |
+| Every turn refused at a spending limit | Each loop sent three re-prompts and then waited for a person |
 | The connectivity check on the credential's host | "network down" until smolvm's certificate was in the system store and the service had been restarted |
 | A copy of a machine, and an old checkpoint, with the loop not paused | The copy did the same work and spent twice; the checkpoint repeated finished work |
 | The cost in `looptender status` | Several times the session's own total. [Fixed after v0.6.0](operations.md#ledger-turn-cost) |

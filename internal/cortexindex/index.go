@@ -158,7 +158,12 @@ func Check(in Input) Report {
 		state := TargetNotChecked
 		if l.wiki {
 			if p := resolve(target); p != "" {
-				target, firstKey, state = p, p, TargetPresent
+				target, firstKey = p, p
+				if _, known := byPath[p]; known {
+					state = TargetPresent
+				} else if _, _, local := localTarget(p); local && in.Stat != nil {
+					state = in.Stat(p)
+				}
 			} else {
 				state = TargetMissing
 			}

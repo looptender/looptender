@@ -49,6 +49,8 @@ func projectNameProblem(err error) string {
 	switch {
 	case errors.Is(err, projectnames.ErrProject):
 		return "the project must be an existing folder; nothing written"
+	case errors.Is(err, projectnames.ErrPathText):
+		return "a folder whose path is not valid UTF-8 cannot be given a name; nothing written"
 	case errors.Is(err, projectnames.ErrName):
 		return "a project name needs printable text of at most 80 characters; nothing written"
 	case errors.Is(err, projectnames.ErrCheckout):
