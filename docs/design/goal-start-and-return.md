@@ -1,6 +1,6 @@
 # Starting a goal with less asking, and what comes back (design)
 
-Status: **sentences 1, 2, 3 and 5 accepted on 2027-01-02, as written; sentence 4 is not decided; nothing here is built or released.** The four accepted sentences (rule A reworded, rule B's choice of a project by a first line, rule C with appending and agent-supplied text, and a new project's folder) are now in `AGENTS.md`, with two existing sentences amended to agree. They permit what later pull requests build; they add no behaviour by themselves. Sentence 4, on what may start a new loop's supervisor after a confirmation outside Studio and what notices a goal, is still a proposal with two variants. Until it is accepted, a click on the menu app or a notification, a tap in Telegram, and a start under "start without asking" cannot be built, because nothing may yet start the loop's supervisor for them. Findings marked **unverified** were not tried.
+Status: **sentences 1, 2, 3 and 5 accepted on 2027-01-02, as written; a review then found that they contradict other rules in six places, and [the smallest fix for each](#contradictions-found-in-review) waits for a decision; sentence 4 is not decided; nothing here is built or released.** The four accepted sentences (rule A reworded, rule B's choice of a project by a first line, rule C with appending and agent-supplied text, and a new project's folder) are now in `AGENTS.md`, with two existing sentences amended to agree. They permit what later pull requests build; they add no behaviour by themselves. Sentence 4, on what may start a new loop's supervisor after a confirmation outside Studio and what notices a goal, is still a proposal with two variants. Until it is accepted, a click on the menu app or a notification, a tap in Telegram, and a start under "start without asking" cannot be built, because nothing may yet start the loop's supervisor for them. Findings marked **unverified** were not tried.
 
 The direction this page works out, decided in substance and not yet as rule text:
 
@@ -13,16 +13,35 @@ Points 3 and 4 open real risks. This page names them and proposes limits. It als
 
 ## The proposed sentences
 
-Each is shown against the text `AGENTS.md` had before. Changed words are in bold in the "after" text. The "after" text of rules A, B and C and of the new project's folder is what `AGENTS.md` now says; the reach rule is unchanged and its two variants remain proposals.
+Each is shown against the text `AGENTS.md` had before. Changed words are in bold in the "after" text. The "after" text of rules A, B and C and of the new project's folder is what this pull request puts into `AGENTS.md`; the reach rule is unchanged and its two variants remain proposals. The two amended sentences in the next table were not on the page that was accepted, so they need their own yes.
 
 ### Sentences amended to agree
 
 | Where | Before | After | Why |
 | --- | --- | --- | --- |
 | The fifth case, its first sentence | "…or confirms a review prepared from a goal a source offers, as described below." | "…or confirms a review prepared from a goal a source offers, or has turned on \"start without asking\" for that source, as described below." | Under the switch the ready phrase is the confirmation, and no review is confirmed |
-| The fifth case, what a launch may create in a repository | "…and the progress file and marker file the first rule of this section allows." | "…and what the first rule of this section allows Looptender to write in a goal file or beside it." | Rule C now allows appended blocks and, where appending is off, a progress file; a goal file may be inside a project |
+| The fifth case, what a launch may create in a repository | "…and the progress file and marker file the first rule of this section allows." | "…and what the first rule of this section allows Looptender to write in a goal file or beside it." | Rule C now allows appended blocks and, where appending is off, a progress file; a goal file may be inside a project. A review found this widening contradicts the first Engineering sentence; see [fix i-b and fix 1](#contradictions-found-in-review) |
 
 The rule on a person's reply was left as it is. It refuses a reply from an agent's session; text read from a note or a file cannot be checked that way, and rule C says it is delivered under that rule and carries no more authority than a reply has.
+
+### Contradictions found in review
+
+A review of the four accepted sentences against the rest of `AGENTS.md` found the points below. Each row gives the smallest change that removes the contradiction by narrowing what is allowed, never by widening it. The four accepted sentences stay word for word as accepted: every fix is a sentence added beside them or a change to another sentence. None of these is in `AGENTS.md` yet; each needs a yes.
+
+| # | What contradicts | Where the fix goes | Before | After |
+| --- | --- | --- | --- | --- |
+| i-a | The fifth case says a coordinator is "started only when a person confirms a review…". Under "start without asking" no review is confirmed. This pull request amended that sentence, and the amendment was not on the page that was accepted | The fifth case, its first sentence | "…or runs `start` from an ordinary terminal, or confirms a review prepared from a goal a source offers, as described below." | "…or runs `start` from an ordinary terminal, or confirms a review prepared from a goal a source offers, **or has turned on \"start without asking\" for that source,** as described below." (as this pull request has it; with fix 2 the switch's own review is what "described below" points to) |
+| i-b | This pull request also widened what a launch may write in a repository, to "what the first rule of this section allows Looptender to write in a goal file or beside it". That was not on the accepted page | The fifth case, the sentence on what a launch may create in a repository | "…and what the first rule of this section allows Looptender to write in a goal file or beside it." (this pull request) | "…and the progress file and marker file the first rule of this section allows." (as on `main`; with fix 1 nothing more is written in a repository, so no amendment is needed) |
+| 1 | Rule C lets Looptender append blocks to "a goal file". `start --goal FILE` accepts a file inside a project repository, which the first Engineering sentence forbids editing, and its agent reads that file as its goal every turn, so it would read appended agent-supplied text as its goal | A new sentence right after rule C | (no sentence) | "**Looptender appends only to a goal file or note that is outside every project repository, in a place the person set aside for goals, and never to a file an agent is told to read as its goal; for a goal file inside a repository, or one its agent reads, it writes only that loop's progress file beside it.**" |
+| 2 | Under the switch there is no review, yet the fifth case says "the session gets no permission, writable folder or instruction the review did not show" | A new sentence right after rule A | (no sentence) | "**Under \"start without asking\", the review the person read when they turned the switch on stands in for the launch review: it shows the route, the standard preset's permissions and writable folders, the caps and the projects a goal there may choose, and a session started under the switch gets no permission or writable folder beyond what it showed, and no instruction beyond Looptender's fixed first message and the goal's own text, which nobody was shown before the start.**" |
+| 3 | Rule C delivers text added after the newest block "under the reply rule". The reply rule is about a person's reply and refuses one from an agent's session; under the switch the text comes from whoever can write the source | The reply rule, one sentence added at its end | "…and is refused from an agent's session (a cooperative check). Details are in docs/operations.md." | "…and is refused from an agent's session (a cooperative check). **Text added to a goal file or note after Looptender's newest block is a person's reply only when a person confirmed it in a review, on a surface that may confirm a first goal; the ready phrase under \"start without asking\" never makes it a reply, and such text waits for that confirmation.** Details are in docs/operations.md." |
+| 4 | Rule A accepts one click on the menu app. The menu rule says a menu opened at an agent's request carries no person authority, and rule A does not exclude it | The menu rule, in the rule on Looptender's reach | "…it shows state and notices, may pause and stop, and opens Studio only as a session that is refused every person-only action, until a person passes the presence check in that menu or quits it and opens it themselves;" | "…it shows state and notices, may pause and stop, **never confirms a goal's review, by a click in it or on a notification it posts,** and opens Studio only as a session that is refused every person-only action, until a person passes the presence check in that menu or quits it and opens it themselves;" |
+| 6 | Rule B says a first line "can choose only among projects the person enabled, and otherwise chooses nothing". The new-folder sentence names a folder from the goal's first line | A new sentence right after the new-folder sentence | (no sentence) | "**Rule B's limit wins: a first line never chooses a folder. Where it names a project the person enabled, that project is used and no folder is created; otherwise the new folder's name is only a label made from that line, cut to letters, digits and hyphens, and it can name nothing outside the home folder.**" |
+
+Two further points from that review need no rule text here:
+
+- **The switch has only a cooperative check.** Turning on "start without asking" is refused from a BB thread or a supervised session by a cooperative check, while the fifth case says anything a review loosens beyond the standard preset needs the OS presence check. Whether the switch needs that check is choice 3 below, and it is still open. Until it is decided, the switch is not built.
+- **With fix 1, a goal started with `start --goal FILE` keeps today's behaviour:** a progress file beside the goal file, and the goal file never written. Appending is for goals that come from a goal folder or a note, where the agent is sent a stored copy and never reads the file.
 
 ### Rule A: the confirmation
 
@@ -62,23 +81,25 @@ The part about a note also needs the Notes design's own rules (draft pull reques
 
 ### The reach rule: what starts the new loop's supervisor
 
-Today only a launch confirmed in Studio may install a loop's user service and start its supervisor, and the rule ends "nothing else installs or starts looptender". A click on a notification, a tap, and a start under the switch all need something to start the supervisor.
+Today only a launch confirmed in Studio may install a loop's user service and start its supervisor, and the list of exceptions ends "nothing else installs or starts looptender". A click on a notification, a tap, and a start under the switch all need something to start the supervisor.
 
-Before (accepted), the second exception:
+The rule now has four exceptions: the router service, a coordinator launch confirmed in Studio, Start at login for the menu app, and opening the menu app at an agent's request. Both variants change only the second one. The other three, and the sentences on a menu opened at an agent's request, stay word for word as they are; the "…" in the quotes below stands for them and must not be dropped when a variant is put into `AGENTS.md`.
 
-> …and confirming a coordinator launch in Studio (the fifth case below) may install that loop's user service (launchd or systemd) and start its supervisor, so it survives a restart; nothing else installs or starts looptender.
+Before (as on `main`), the second exception and the words around it:
+
+> Four exceptions: … ; confirming a coordinator launch in Studio (the fifth case below) may install that loop's user service (launchd or systemd) and start its supervisor, so it survives a restart; a person may turn on Start at login for the menu app on macOS, … ; and on macOS an agent's session may ask Looptender to open the menu app, … ; nothing else installs or starts looptender.
 
 Two variants are proposed, to choose between. They differ only in what does the noticing.
 
 **Variant 1: only a process the person already runs.**
 
-> …and **a coordinator launch confirmed as the fifth case below allows, on any of its surfaces or under its "start without asking" switch,** may install that loop's user service (launchd or systemd) and start its supervisor, so it survives a restart; **the noticing of a goal and the confirmation are handled only by a process a person already runs on that device (the menu app, Studio, the Telegram poller or a command in a terminal), and Looptender installs or starts nothing to do that;** nothing else installs or starts looptender.
+> Four exceptions: … ; **a coordinator launch confirmed as the fifth case below allows, on any of its surfaces or under its "start without asking" switch,** may install that loop's user service (launchd or systemd) and start its supervisor, so it survives a restart; **the noticing of a goal and the confirmation are handled only by a process a person already runs on that device (the menu app, Studio, the Telegram poller or a command in a terminal), and Looptender installs or starts nothing to do that;** a person may turn on Start at login for the menu app on macOS, … ; and on macOS an agent's session may ask Looptender to open the menu app, … ; nothing else installs or starts looptender.
 
 In plain words: a goal confirmed outside Studio may start its loop properly. Nothing new is installed. A note written on a phone starts work only while the menu app, Studio, the poller or a terminal command is running on the computer; once Telegram is optional, that means the menu app must be open.
 
 **Variant 2: one small watching service, installed when a source is turned on.**
 
-> …and **a coordinator launch confirmed as the fifth case below allows, on any of its surfaces or under its "start without asking" switch,** may install that loop's user service (launchd or systemd) and start its supervisor, so it survives a restart; **and turning a source on, which only a person does in their own local Studio session or from an ordinary terminal after a review that shows it, and which is refused from a BB thread or a supervised session (a cooperative check), may install one per-user watching service for that device (launchd or systemd) that notices goals and does nothing else: it reads only what the folder rule allows, starts nothing except through a launch confirmed as the fifth case allows, and is removed when the last source on that device is turned off;** nothing else installs or starts looptender.
+> **Five** exceptions: … ; **a coordinator launch confirmed as the fifth case below allows, on any of its surfaces or under its "start without asking" switch,** may install that loop's user service (launchd or systemd) and start its supervisor, so it survives a restart; **turning a source on, which only a person does in their own local Studio session or from an ordinary terminal after a review that shows it, and which is refused from a BB thread, a supervised session and a menu an agent asked for (a cooperative check), may install one per-user watching service for that device (launchd or systemd) that notices goals and does nothing else: it reads only what the folder rule allows, starts nothing except through a launch confirmed as the fifth case allows, and is removed when the last source on that device is turned off;** a person may turn on Start at login for the menu app on macOS, … ; and on macOS an agent's session may ask Looptender to open the menu app, … ; nothing else installs or starts looptender.
 
 In plain words: turning a source on also installs one small background service for that person's account. It looks at the chosen folder or notes and offers what is ready, so a note from the phone works with no app open, also after a restart of the computer. It can start nothing by itself: a start still needs a confirmation, or the phrase under "start without asking". Turning the last source off removes it.
 
@@ -86,7 +107,7 @@ In plain words: turning a source on also installs one small background service f
 | --- | --- | --- |
 | A note from the phone starts work | Only while the menu app or another of the person's processes runs | Whenever the person is logged in on the computer |
 | What is installed | Nothing | One per-user service, by a reviewed step a person takes |
-| New reach | None | A third thing Looptender may install, beside the router service and a loop's service |
+| New reach | None | A fifth exception: one more thing Looptender may install, beside the router service, a loop's service and the menu app's start at login |
 | With "start without asking" | Starts happen only while something is open, which limits surprise and also limits use | Starts can happen any time the computer is on, so the switch's limits carry the whole weight |
 | After a restart | The person opens the menu app again, or set it to open at login | Nothing to do |
 
@@ -422,9 +443,9 @@ A watched folder in iCloud Drive makes the same files reachable from the phone's
 
 | # | Choice | State |
 | --- | --- | --- |
-| 1 | The sentences | Rules A, B and C and the new project's folder accepted on 2027-01-02, as written. The reach sentence is open |
+| 1 | The sentences | Rules A, B and C and the new project's folder accepted on 2027-01-02, as written. [Six fixes found in review](#contradictions-found-in-review) and the reach sentence are open |
 | 2 | Start without asking, with its limits | Accepted, in rule A. Refusing it for notes that report they are shared is this page's proposal, used as written when it is built |
-| 3 | The presence check to turn the switch on | Open |
+| 3 | The presence check to turn the switch on | Open. The switch has only a cooperative check today, while other loosening needs the OS presence check; the switch is not built until this is decided |
 | 4 | A notification's button starting directly for a short goal, or always opening the review first | Open |
 | 5 | What notices a goal: only processes a person already runs, or one small watching service (recommended) | Open; it is the reach sentence |
 | 6 | The home folder's default, `~/Looptender`, and `git init` by Looptender with no commit | `git init` with no commit is accepted, in the new sentence. The default name is open |
