@@ -7,9 +7,9 @@ The direction this page works out, decided in substance and not yet as rule text
 1. **Telegram is optional.** It is for a person who wants pings or a tap from the phone, and no part of the ordinary flow.
 2. **One click on the computer.** The default confirmation of a goal's review is a click on Looptender's menu app, or on a system notification it posts ("Start building Greeting page?"). Studio and a terminal still work.
 3. **Start without asking.** A switch only a person turns on, off by default, for one source. With it on, the ready phrase as the last line of a goal is the confirmation, and there is no second act.
-4. **What comes back goes where the person wrote.** Progress, results, the agent's question and the person's typed answer appear in the progress file beside a goal file, or in blocks Looptender appends to the note, in the order things happened. The person's own text is never edited.
+4. **What comes back goes where the person wrote.** Progress, results, the agent's question and the person's typed answer appear in blocks Looptender appends to the note or file, in the order things happened. The person's own text is never edited.
 
-Points 3 and 4 open real risks. This page names them and proposes limits. It also covers three questions that follow: where the result is and how a person sees it, where a project that does not exist yet goes, and how a person continues a goal in the same note or file.
+Points 3 and 4 open real risks. This page names them and proposes limits. It also covers what follows from them: where the result is and how a person sees it, where a project that does not exist yet goes, how a person continues a goal or asks a question in the same note or file, and what must be tested before a text file is promised the same experience as a note.
 
 ## The proposed sentences
 
@@ -45,7 +45,9 @@ Before (accepted):
 
 After (proposed):
 
-> For a loop a person started from a goal file **or note**, Looptender may write that loop's one progress file beside the goal file, **or append blocks of its own at the end of that note,** and in a goal folder its one marker file; it never writes, moves or deletes the goal file, **only ever appends at the end of a note and never changes, moves or removes anything already in it,** follows no link, and writes nothing else there. **A block in a note begins and ends with fixed lines that mark it as Looptender's, and after a run finishes Looptender may append one fixed heading with an empty first item as the place for the person's next request. What it writes comes from its own structured records, from a copy of the person's own handled request in the progress file, and, in two fixed places, from text the loop's agent supplies through a structured report: result lines (a short sentence, a path or a link) and one question for the person. Text an agent supplies is limited in length and number, has control and direction characters removed, is written as plain text, and is labelled as the agent's; Looptender never makes a link of it and never reads transcript text for it. Nothing Looptender wrote, in a block or in the progress file, is ever read as a person's instruction, as a goal or as the ready phrase: what counts as the person's text is decided from Looptender's own record of what it appended, never from the marking lines. Text a person adds after Looptender's newest block, ending with the ready phrase, is a new request for the same project: confirmed like a first goal, then delivered once under the reply rule while the loop is working or waiting, or as a new goal revision when it has finished.**
+> For a loop a person started from a goal file **or note**, Looptender may **append blocks of its own at the end of that file or note,** and in a goal folder **write** its one marker file, **one starter file at setup, and one fixed line in a file of its own beside a file it cannot read; where the person turned appending off, it writes that loop's one progress file beside the goal file instead. It only ever appends at the end of a goal file or note: it never changes, moves or removes anything already there, never replaces the file, and never moves or deletes it. It reads the content again just before it appends, and if the content changed it appends to the new content or holds, and never overwrites.** It follows no link, and writes nothing else there. **A block begins and ends with fixed lines that mark it as Looptender's, and may be followed by one fixed heading with a started list as the place for the person's next request or answer. What it writes comes from its own structured records and, in fixed places, from text the loop's agent supplies through a structured report: result lines (a short sentence, a path or a link), an answer, and one question for the person. Text an agent supplies is limited in length and number, has control and direction characters removed, is written as plain text, and is labelled as the agent's; Looptender never makes a link of it and never reads transcript text for it. Nothing Looptender wrote is ever read as a person's instruction, as a goal or as the ready phrase: what counts as the person's text is decided from Looptender's own record of what it appended, never from the marking lines. Text a person adds after Looptender's newest block, ending with the ready phrase, is a new request or an answer for the same project: confirmed like a first goal, then delivered once under the reply rule while the loop is working or waiting, or as a new goal revision when it has finished. Nothing is picked up from such text without the ready phrase.**
+
+The accepted sentence says Looptender "never writes, moves or deletes the goal file". This proposal changes "never writes" to "only appends, never edits or moves what is above", for files as for notes, so that a text file gives the same experience as a note.
 
 The part about a note also needs the Notes design's own rules (draft pull request #1790), which are not decided. Accepting this sentence does not accept them.
 
@@ -135,6 +137,7 @@ The menu app already posts system notifications. The proposal: when a review is 
 | Started, working, waiting for you, paused, done, a usage limit and its reset | Looptender's own records, in fixed sentences | As today |
 | Where the work is | The project folder's path, from Looptender's configuration | One line |
 | **Result lines** | Text the agent supplies in a structured report | At most 5 lines kept, newest last; each at most 300 characters on one line |
+| **An answer** | Text the agent supplies in a structured report, when the goal was a question | One per run; at most 1,000 characters |
 | **A question** | Text the agent supplies in a structured report, when the loop is waiting for a person | One open question; at most 1,000 characters |
 
 For agent-supplied text:
@@ -145,11 +148,13 @@ For agent-supplied text:
 - A link is kept only if it is `http` or `https` and fits the length. It is written as text. **Some apps turn any address into something tappable by themselves; Looptender cannot stop that.** The label tells the person the address came from the agent. An agent can report a misleading address, and this is the main risk of showing agent text at all.
 - None of it is ever read back: not as an instruction, not as a goal, not as the ready phrase, not to decide anything.
 
-### The person's answer
+### A question and its answer
 
-A question and its answer sit in the order they happened. Looptender appends a block with the question, then the fixed heading "Answer" with an empty line under it. The person types there and ends with the ready phrase. That is the same act as a [follow-up](#changing-or-continuing-a-goal-in-the-same-note-or-file), and it is handled the same way: the new text is delivered once as a reply under the existing reply rule. The reply carries no authority over controls, holds or caps, and is never read to decide anything.
+A question follows the same flow as everything else. It appears in Looptender's block where it came up. Looptender then appends the heading `Answer` with a started list, `1. `. The person writes under it and ends with the ready phrase on its own last line. The work continues in a new Looptender block below. While it waits, the loop is held for the person, as today.
 
-The reply rule today refuses a reply from an agent's session. A reply read from a note or a file cannot be checked that way, so the same honest statement applies as for the phrase: whoever can write to the source can answer. With the switch off, the answer waits for the same one-click confirmation as a goal.
+- **An answer is sent only when the ready phrase is there.** There is no pick-up after a pause, and no "Looks ready?" question for an answer.
+- The answer is delivered once as a reply under the existing reply rule. It carries no authority over controls, holds or caps, and is never read to decide anything.
+- The reply rule today refuses a reply from an agent's session. A reply read from a note or a file cannot be checked that way, so the same honest statement applies as for the phrase: whoever can write to the source can answer. With "start without asking" off, the answer waits for the same one-click confirmation as a goal.
 
 ## Where the result is and how you see it
 
@@ -180,7 +185,7 @@ At a confirmed start of a goal that names no existing project, Looptender create
 
 | Question | Proposal |
 | --- | --- |
-| The name | From the goal's first non-empty line: lower case; letters and digits kept; everything else becomes a hyphen; repeated hyphens become one; none at either end; at most 40 characters. A line that leaves nothing gives `goal` |
+| The name | From the goal's first non-empty line, without a list number in front: lower case; letters and digits kept; everything else becomes a hyphen; repeated hyphens become one; none at either end; at most 40 characters. A line that leaves nothing gives `goal` |
 | A name that exists | A number is added: `greeting-page-2`, up to `-99`, then the start is refused with the reason. An existing folder is never used, empty or not |
 | Names never used | `.` and `..`, names starting with a dot, and the names Windows reserves |
 | Links | None followed. If the home folder or the new path is a link, the start is refused |
@@ -210,30 +215,37 @@ Reading the first line to choose a project is a second thing read from a goal's 
 - Using, emptying or deleting an existing folder.
 - A commit, a remote, a push, or any file in the new folder written by Looptender.
 
-## Changing or continuing a goal in the same note or file
+## One convention, in a note and in a file
 
-The accepted page says an edit after the start changes nothing for the running loop, and a changed goal gets in only by a person's confirmed act. That stays. This section adds the act.
+A note and a text file work the same way and look the same. Each is one conversation, read from top to bottom in the order things happened.
 
-### The rule
+### What the person writes
 
-A note reads from top to bottom in the order things happened: the goal, Looptender's block for it, the next request, Looptender's block for that, and so on.
+Whatever the person writes, a first goal, a change or an answer, is a numbered list, `1.` `2.` `3.`, ended by the ready phrase on its own last line. The default phrase is `build it`.
 
-- **Looptender only appends.** It writes at the end of the note and never changes, moves or removes anything above, its own earlier blocks included.
-- **A block** begins with one fixed line and ends with another, so a reader sees which lines are Looptender's. A block holds few lines: started and where, results, a question, done. Looptender does not append a line for every check.
-- **The place to write next.** When a run finishes, Looptender appends the heading `Change` with an empty first item, `1. `. When the agent asks something, it appends `Answer` with an empty line. The person writes there and ends with the ready phrase.
-- **What counts as the person's text** is everything after the end of what Looptender last appended. Looptender knows where that is from its own record: the length and digest of the note up to that point. The marking lines decide nothing. So a person, or anyone else, who types a line that looks like a block's first line gains nothing by it, and a ready phrase inside a block is never a confirmation.
-- **The new request is ready** when its own last non-empty line is the ready phrase, or gets the one "Looks ready?" review after ten quiet minutes. An empty `1. ` is not a request.
-- **Confirmation** is the same as for a first goal: a review and one click, or the phrase alone when "start without asking" is on.
+- **The numbers are offered, not required.** Looptender's headings always start the list (`1. `), and the starter file shows the shape. A person who writes plain lines without numbers gets exactly the same result. Looptender never reads the numbers to decide anything.
+- **A first line `Project: name`** sends the conversation to an existing project a person enabled. No such line means a [new project folder](#where-a-new-project-goes).
+- **The ready phrase is what sends it.** A change or an answer is never picked up without it.
+- **"Looks ready?" after ten quiet minutes** is kept only for a first goal, and only while "start without asking" is off. That is the case where a person new to this forgets the phrase, and the question costs one click. It is never asked for a change or an answer, where a half-written line must not be sent. Dropping it altogether is an [open choice](#open-choices).
 
-### When the note is not as Looptender left it
+### What Looptender writes
 
-| What the person did | What Looptender does |
+- **It only appends.** It writes at the end of the note or file and never changes, moves or removes anything above, its own earlier blocks included.
+- **A block** begins with one fixed line and ends with another, so a reader sees which lines are Looptender's. A block holds few lines: started and where, its own status lines for that loop, results or an answer, a question, done. Looptender does not append a line for every check.
+- **The place to write next.** When a run finishes, Looptender appends the heading `Change` with a started list, `1. `. When the agent asks something, it appends `Answer` with `1. `.
+- **What counts as the person's text** is everything after the end of what Looptender last appended. Looptender knows where that is from its own record: the length and digest of the content up to that point. The marking lines decide nothing. So anyone who types a line that looks like a block's first line gains nothing by it, and a ready phrase inside a block is never a confirmation. An empty `1. ` is not a request.
+- **Confirmation** of a change is the same as for a first goal: a review and one click, or the phrase alone when "start without asking" is on.
+
+### When the note or file is not as Looptender left it
+
+| What happened | What Looptender does |
 | --- | --- |
-| Wrote the request under the newest heading | Handles it |
-| Wrote after the newest block but not under a heading, or removed the heading | Handles it the same way: the heading is a convenience, not a rule |
-| Wrote a request somewhere above, edited earlier text, or deleted a block | The note no longer begins with what Looptender recorded, so it can no longer tell its own lines from the person's by its record. Nothing starts by itself, also with "start without asking" on. The whole note is offered as a review a person must confirm; the review leaves out lines between marking lines, says the earlier text changed, and shows what would be sent. After a confirmation Looptender records the note as it is and carries on appending |
-| Typed while Looptender was about to append | Looptender reads the note again just before it writes and appends after whatever is there. The person's new text is then above that block and is handled as the text after the previous block |
-| Deleted everything Looptender wrote | As for an edit: a review, and nothing by itself |
+| The person wrote under the newest heading | Handles it |
+| The person wrote after the newest block but not under a heading, or removed the heading | Handles it the same way: the heading is a convenience |
+| The content changed between Looptender's read and its append | It never overwrites. It reads again and appends after whatever is there now. The person's new text is then above that block and is handled as the text after the previous block |
+| Looptender's newest block is gone and everything before it is intact (an editor saved its older copy over it) | It appends that block again, once. If it disappears again, it holds and says so in Studio and on the device, and stops appending until a person looks |
+| The person wrote somewhere above, edited earlier text, or deleted an earlier block | The content no longer begins with what Looptender recorded, so it can no longer tell its own lines from the person's by its record. Nothing starts by itself, also with "start without asking" on. The whole content is offered as a review a person must confirm; the review leaves out lines between marking lines, says the earlier text changed, and shows what would be sent. After a confirmation Looptender records the content as it is and carries on appending |
+| The file was replaced by a sync tool's conflict copy | The copy is a different file and is treated as a new conversation only if it ends with the ready phrase after text Looptender never handled; the review shows its name |
 
 ### What happens, by the loop's state
 
@@ -242,35 +254,37 @@ A note reads from top to bottom in the order things happened: the goal, Looptend
 | Working, or idle with work left | A reply, delivered once with the next wake under the reply rule. The goal's revision does not change |
 | Waiting for a person with a question | The same: a reply. This is how a question is answered |
 | Finished | A resume with a new goal revision: the new request, with the earlier requests given as context and marked as earlier. Counted as a start against the day's cap |
-| Held for a person (an unknown outcome, a refusal, a restriction, a stop or a pause) | Refused. One line is written saying why and that the loop's own controls are needed |
+| Held for a person for another reason (an unknown outcome, a refusal, a restriction, a stop or a pause) | Refused. One line is appended saying why and that the loop's own controls are needed |
 | Gone (its folder or its records were removed) | Refused with a line. A new note or file starts fresh |
 
 ### What the agent receives
 
-The new lines, as the request. When it is a new revision, the earlier requests follow as context under a fixed heading, oldest first, all within the 64 KiB cap. The phrase lines are never included, and nothing Looptender wrote is.
+The new text, as the request. When it is a new revision, the earlier requests follow as context under a fixed heading, oldest first, all within the 64 KiB cap. The phrase lines and a `Project:` line are never included, and nothing Looptender wrote is.
 
 ### Caps
 
-- Each confirmed follow-up counts as one review (12 a day per device). A follow-up that becomes a new revision also counts as one start.
+- Each confirmed change or answer counts as one review (12 a day per device). A change that becomes a new revision also counts as one start.
 - Replies from a source are capped at the review cap as well, so a writer cannot flood a loop.
-- Per round, the per-goal caps apply again: three reviews with the phrase, one without.
+- Per round, three reviews with the phrase. The one review without the phrase exists only for a first goal.
 
-### A note, after a question and a change
+### Worked example: a note, or a text file, after a question and a change
+
+The same text is what a note in Notes and a file `greeting.txt` opened in TextEdit would show.
 
 ```text
-Greeting page
-
-Add a page that greets the visitor by name.
-Done when the example tests pass.
+1. Add a greeting page.
+2. It greets the visitor by name.
+3. Done when the example tests pass.
 build it
 
 — Looptender —
-Started 14:02 on example-mac. Working in ~/Looptender/greeting-page.
+Started 14:02 on example-mac. Working in ~/Looptender/add-a-greeting-page.
 The agent asks: Should the name come from the address or from a form?
+Waiting for you.
 — end —
 
 Answer
-From a form.
+1. From a form.
 build it
 
 — Looptender —
@@ -289,70 +303,77 @@ New request taken 16:10 (revision 2). Working.
 — end —
 ```
 
-The goal, both headings' contents and the three phrase lines are the person's. The blocks, and the two heading lines `Answer` and `Change` with their empty first line, are appended by Looptender. Nothing was ever changed above the end.
+The three numbered lists and the three phrase lines are the person's. The blocks, and the heading lines `Answer` and `Change` with their `1. `, are appended by Looptender. Nothing above the end was ever changed.
 
-**Unverified, and the main doubt for Notes:** whether Looptender can append to a note while the person is typing in it without losing their words or making a conflict copy. Appending only at the end, and only a few times per run, lowers the chance and does not remove it. The accepted page advised against writing into a note for this reason. It must be tried before this is built; if it fails, a note gets a separate progress note, which reads as the text-file case below does.
+### Worked example: a question about an existing project
 
-### A text file: two files, and the progress file reads as the conversation
-
-Now that order matters, there are two ways for a text file.
-
-| | One file that reads as the conversation | Goal file and progress file (recommended) |
-| --- | --- | --- |
-| How it reads | Exactly as the note above | The progress file reads as the note above, because Looptender copies each handled request into it in order. The goal file holds only the person's text |
-| Where the person writes | At the end of the one file | At the end of the goal file |
-| The danger | A plain-text editor keeps its own copy of the file. When the person saves, what Looptender appended meanwhile is overwritten without a warning, and a sync tool may make a conflict copy. Notes merges edits; a text file does not | None of that: each file has one writer |
-| What rule C would need | "It never writes the goal file" would become "it only appends to the goal file" | Nothing changes: it never writes the goal file |
-
-**Recommendation:** two files. One writer per file is what keeps a person's words safe in a plain file, and the progress file still gives the conversation in order. The one-file way stays an [open choice](#open-choices).
-
-`greeting.txt`, which only the person writes:
+A question is a goal whose result is an answer. There is one phrase and one path: the note is handed to an agent, under the same confirmation, preset and caps as any goal.
 
 ```text
-Add a page that greets the visitor by name.
-Done when the example tests pass.
+Project: example-app
+1. What is the status of this project?
 build it
 
-From a form.
-build it
+— Looptender —
+Started 09:15 on example-mac. Working in the project example-app.
+Looptender's own records: no other loop for this project is running; last check 09:15.
+The agent answers: The main branch builds. Two tasks in the plan are open: the sign-in page and its tests.
+Done 09:19. The agent says the goal is complete; Looptender did not check the work.
+— end —
 
 Change
-1. Make the greeting depend on the time of day.
-2. Keep the tests passing.
-build it
+1. 
 ```
 
-`greeting.progress.md`, which only Looptender writes, and which is never read back:
+- The answer comes back as agent-supplied text, under the same sentence and limits as result lines and questions.
+- Looptender's block may always include its own structured status lines for that loop and project. They come from its records, not from an agent.
+- Because it is a goal, the agent has the standard preset and could change files. Nothing here guarantees that a question changes nothing; the person sees what the agent reports and what Git shows.
 
-```text
-WORKING
+A possible later option, not part of this proposal: a person could ask for a read-only run, in which the agent is given no permission to write. It would need its own way to be asked for and its own sentence.
 
-You wrote (14:02):
-  Add a page that greets the visitor by name.
-  Done when the example tests pass.
+## Text files: the same experience as Notes
 
-Started 14:02 on example-mac because greeting.txt ended with build it.
-Project: ~/Looptender/greeting-page
-The agent asks: Should the name come from the address or from a form?
-To answer, add your answer at the end of greeting.txt and end with build it.
+The text-file case is not a lesser variant. It is one watched folder, the twin on disk of the Notes folder, with one file per conversation and the same shape in the file itself.
 
-You wrote (14:09):
-  From a form.
+| | One file that reads as the conversation (recommended, the default) | Goal file and a separate progress file (the fallback) |
+| --- | --- | --- |
+| When | Always, unless the person turned appending off for the folder | When the person turned appending off |
+| How it reads | As the worked example above | The goal file holds the person's text; the progress file beside it holds Looptender's lines |
+| What Looptender writes in the goal file | Appends at the end only | Nothing |
 
-Answer sent 14:09.
-The agent reports: Page added at pages/greeting, tests pass.
-Done 14:31. The agent says the goal is complete; Looptender did not check the work.
-To change something, add it at the end of greeting.txt and end with build it.
+### Plain text first
 
-You wrote (16:10):
-  Change
-  1. Make the greeting depend on the time of day.
-  2. Keep the tests passing.
+TextEdit saves rich text (`.rtf`) by default, and the accepted page reads only `.txt` and `.md`. The proposal is plain text first:
 
-New request taken 16:10 (revision 2).
-```
+- **A starter file.** Setup puts one file in the watched folder, a `.txt` that holds the numbered-list shape. Opening or duplicating it in TextEdit stays plain text, so nobody has to find Format, then Make Plain Text.
+- **An `.rtf` file is noticed by its name and never opened or modified.** Looptender answers it with one fixed line in a `.txt` of its own beside it, saying how to make the file plain text. It writes that line once per file.
+- **Reading or appending rich text is a later option,** only if the experiments below show it is safe. Appending to an `.rtf` would mean writing inside its formatting codes, before the closing brace, in a file whose structure another program owns. That is editing, not appending, and it is not proposed.
 
-In the goal file the same record rule applies: what counts as new is the text after the last handled phrase line, known from the recorded length and digest of the file up to it. If the earlier text was edited, the whole file is offered as a review a person must confirm.
+### What must be tested before this is promised
+
+None of this was tried. A person has to run these, because an agent's session cannot drive TextEdit.
+
+| # | Experiment | What it decides |
+| --- | --- | --- |
+| 1 | Open the starter `.txt` in TextEdit, type, save. Duplicate it and save the copy | Whether the file stays plain text and keeps its `.txt` name |
+| 2 | With a file open in TextEdit and **no unsaved edits**, append a line to it from Terminal | Whether TextEdit shows the new text by itself, and how soon |
+| 3 | With a file open and **unsaved edits**, append a line from Terminal, then save in TextEdit | Whether TextEdit warns that the file changed, keeps both, or silently saves its older copy over the appended line |
+| 4 | Repeat 3 with autosave: type, wait without saving, append from Terminal | Whether autosave writes the older copy over the appended line, and whether Versions keeps the lost text |
+| 5 | Repeat 2 to 4 with the folder in iCloud Drive | Whether sync adds a delay, a conflict copy or a second prompt |
+| 6 | Edit the same file in the Files app on a phone while it is open in TextEdit on the computer | What each side shows, and whether a conflict copy appears |
+| 7 | Save a file on the phone and time how long until the computer's folder has its final content | How late a start can be, and whether a half-arrived file is ever readable |
+| 8 | Set up the same folder on two computers within a minute | How long the marker file takes to reach the other computer, which is the window in which both would watch |
+| 9 | Repeat 2 to 4 with one other common editor | Whether the answers are TextEdit's or general |
+
+What Looptender does whatever the answers are: it never overwrites, it reads again just before it appends, it appends a lost block once more and then holds, and a changed beginning always needs a person's confirmation. If experiment 3 or 4 shows that a person's unsaved words or Looptender's lines are lost often, the default for files becomes the fallback, two files with one writer each.
+
+### iCloud Drive and two devices
+
+A watched folder in iCloud Drive makes the same files reachable from the phone's Files app. Sync delay matters in three places:
+
+- **A goal arrives late.** The block's first line states when the file was saved and when it was started.
+- **The marker file,** which names the one device that watches, reaches another computer only after a sync. Two computers set up within that delay could both watch for a while. The accepted page states this window and it stays.
+- **Looptender's appended block** reaches the phone after a sync, so a person on the phone may write before they see it. The rule for changed content covers it: Looptender appends after whatever is there and never overwrites.
 
 ## The risks, in plain words
 
@@ -364,7 +385,8 @@ In the goal file the same record rule applies: what counts as new is the text af
 | An agent shows the person a misleading link or sentence | Length limits, plain text, a fixed label, no markup | The person may still follow a bad address |
 | Someone else answers the agent's question | Same confirmation as a goal; a reply has no authority over controls | With the switch on, a writer to the source can steer the work within the project |
 | A new folder lands somewhere unexpected | Only directly in one home folder, never an existing folder, no links, path shown first | None known |
-| Writing into a note loses the person's words | Appending only, at the end, a few times per run; to be tried first | Unverified; may rule out writing into a note |
+| Writing into a note or file loses the person's words, or Looptender's lines | Appending only, at the end, a few times per run; never overwriting; a lost block appended once more, then a hold; nine experiments to run first | Unverified; may make two files the default for text files, or rule out writing into a note |
+| A question changes something | None: a question is a goal, with the standard preset | The agent may change files when asked only a question. A read-only run is a possible later option |
 | Looptender's own lines are taken for the person's | What is the person's is decided from Looptender's record of what it appended, never from the marking lines; a changed note needs a person's confirmation | A person who edits old text gets a review instead of an automatic start |
 
 ## Open choices
@@ -377,10 +399,12 @@ In the goal file the same record rule applies: what counts as new is the text af
 6. **The home folder's default,** `~/Looptender`, and `git init` by Looptender with no commit.
 7. **`Project:` as the first line,** for both sources, and a new project when a goal says nothing.
 8. **A follow-up while the loop works** becomes a reply (recommended), rather than waiting for the loop to finish or being refused.
-9. **A text file:** two files with a progress file that reads as the conversation (recommended), or one file Looptender appends to, which changes "never writes the goal file".
-10. **The headings** Looptender appends as the place to write: `Change` with an empty first item, and `Answer`.
-11. **Numbers:** 5 result lines of 300 characters, one question of 1,000 characters, a 40-character folder name.
-12. **How the result is seen:** (a), then (b), then (c) as an opt-in with its own design; (d) not offered.
+9. **A text file is one file that reads as the conversation,** which changes "never writes the goal file" to "only appends to it"; two files only when a person turns appending off. Whether it stays the default depends on the experiments.
+10. **The headings** Looptender appends as the place to write: `Change` and `Answer`, each with a started list.
+11. **"Looks ready?"** kept for a first goal only while "start without asking" is off (recommended), or dropped.
+12. **Plain text first:** the starter file, and one fixed line beside an `.rtf` file.
+13. **Numbers:** 5 result lines of 300 characters, one question of 1,000 characters, a 40-character folder name.
+14. **How the result is seen:** (a), then (b), then (c) as an opt-in with its own design; (d) not offered.
 
 ## Undecided, whatever is chosen
 
