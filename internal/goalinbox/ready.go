@@ -50,8 +50,18 @@ const (
 	WaitBadRecord  Wait = "bad_record"
 )
 
+func unseen(r rune) bool {
+	switch {
+	case r >= 0xFE00 && r <= 0xFE0F, r >= 0xE0100 && r <= 0xE01EF:
+		return true
+	case r == 0x034F, r == 0x115F, r == 0x1160, r == 0x3164, r == 0xFFA0:
+		return true
+	}
+	return false
+}
+
 func hidden(r rune) bool {
-	return r == utf8.RuneError || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r >= 0xE0000 && r <= 0xE007F
+	return r == utf8.RuneError || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r >= 0xE0000 && r <= 0xE007F || unseen(r)
 }
 
 func Clean(text string) (clean string, removed int) {
@@ -157,19 +167,20 @@ type Seen struct {
 }
 
 type Ready struct {
-	Readiness   Readiness
-	Wait        Wait
-	Goal        string
-	Removed     int
-	NeedsPerson bool
-	Held        bool
+	Readiness      Readiness
+	Wait           Wait
+	Goal           string
+	Removed        int
+	NeedsPerson    bool
+	EarlierUnknown bool
+	Held           bool
 }
 
 func Decide(s Seen) Ready {
 	if _, ok := NormalPhrase(s.Phrase); !ok {
 		return Ready{Readiness: NotReady, Wait: WaitBadPhrase}
 	}
-	needsPerson := false
+	needsPerson, earlierUnknown := false, false
 	switch s.LastEnd {
 	case "", Declined, Expired, Void:
 	case Started:
@@ -178,7 +189,7 @@ func Decide(s Seen) Ready {
 		if !s.ChangedSinceLast {
 			return Ready{Readiness: NotReady, Wait: WaitUnknown, Held: true}
 		}
-		needsPerson = true
+		needsPerson, earlierUnknown = true, true
 	case Failed:
 		if !s.ChangedSinceLast {
 			return Ready{Readiness: NotReady, Wait: WaitFailed}
@@ -198,7 +209,7 @@ func Decide(s Seen) Ready {
 		if s.ReviewsWithPhrase >= ReviewsPerGoalWithPhrase {
 			return Ready{Readiness: NotReady, Wait: WaitGoalCap}
 		}
-		return Ready{Readiness: ReadyPhrase, Goal: goal, Removed: removed, NeedsPerson: needsPerson}
+		return Ready{Readiness: ReadyPhrase, Goal: goal, Removed: removed, NeedsPerson: needsPerson, EarlierUnknown: earlierUnknown}
 	}
 	if s.ReviewsWithoutPhrase >= ReviewsPerGoalWithoutPhrase {
 		return Ready{Readiness: NotReady, Wait: WaitAskedOnce}
@@ -209,5 +220,5 @@ func Decide(s Seen) Ready {
 	if s.Now.Sub(s.UnchangedSince) < QuietWait {
 		return Ready{Readiness: NotReady, Wait: WaitQuiet}
 	}
-	return Ready{Readiness: ReadyQuiet, Goal: goal, Removed: removed, NeedsPerson: needsPerson}
+	return Ready{Readiness: ReadyQuiet, Goal: goal, Removed: removed, NeedsPerson: needsPerson, EarlierUnknown: earlierUnknown}
 }

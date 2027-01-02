@@ -127,7 +127,7 @@ The review is the coordinator launch review, produced as plain text so every sur
 - the goal: **whole** when it is short (up to 1,500 characters), otherwise its first lines (at most 12 whole lines within 1,500 characters), its length in lines and characters, and a way to read the rest before confirming;
 - the caps, and that an unknown outcome holds.
 
-Goal text is always shown as plain text, never as markup, links or buttons. **The text shown is the text sent.** Before anything else the core makes one cleaned text: line ends become plain line ends (including the Unicode line and paragraph separators); control characters and every invisible format character are removed (zero-width characters, the byte-order mark, the soft hyphen, direction marks, the tag characters); blank lines at the start and white space at the end are dropped. That cleaned text is what the review shows, what is stored, what the digest covers and what the agent receives. The review says how many characters were removed. Removing zero-width joiners can change how some emoji and some scripts are drawn; that is accepted so that a review cannot hide text.
+Goal text is always shown as plain text, never as markup, links or buttons. **The text shown is the text sent.** Before anything else the core makes one cleaned text: line ends become plain line ends (including the Unicode line and paragraph separators); control characters, every invisible format character (zero-width characters, the byte-order mark, the soft hyphen, direction marks, the tag characters) and these other characters that draw nothing are removed: the variation selectors (U+FE00 to U+FE0F and U+E0100 to U+E01EF), the combining grapheme joiner (U+034F) and the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0); blank lines at the start and white space at the end are dropped. That cleaned text is what the review shows, what is stored, what the digest covers and what the agent receives. The review says how many characters were removed. Removing zero-width joiners and variation selectors can change how some emoji and some scripts are drawn; that is accepted so that a review cannot hide text.
 
 | Surface | How the review appears | How it is confirmed | Reading the rest of a long goal |
 | --- | --- | --- | --- |
@@ -149,20 +149,21 @@ Every surface confirms the same offer with the same id, and the first valid conf
 | Launches | The existing coordinator launch caps: one at a time per device, capped per day | One set of caps for every way a coordinator starts |
 | Goal size | 64 KiB | Matches Notes; a goal is a page, not a document |
 
-A cap that is used up refuses new offers until the next day and tells the person once, not once per file.
+A cap that is used up refuses new offers until enough earlier reviews are more than 24 hours old, and tells the person once, not once per file.
 
 ### Details the core fixes
 
 These follow from the rules above and are how the core's package decides. Each has a table test.
 
 - **A goal's identity is its source and its file, not its content.** The counts per goal are kept under the source's name and the file's identity as the source gives it, so editing a goal does not reset them.
-- **Never retried holds for the goal, not only for one offer.** A goal whose start ended with an unknown outcome or failed is not offered again while its content is unchanged. After the content changes it may be offered again, and then only a person's own confirmation can start it. An unknown outcome also holds for a person. A goal that started is never offered again.
+- **Never retried holds for the goal, not only for one offer.** A goal whose start ended with an unknown outcome or failed is not offered again while its content is unchanged. After the content changes it may be offered again, marked as needing a person: it starts only on a person's own yes in a review, never from the ready phrase alone, whatever switch is on. When the earlier outcome was unknown, the offer also carries a fixed flag that the earlier start may still be running; the review shows one fixed sentence saying so, the review's digest covers it, and a confirmation is refused if the review did not show it. An unknown outcome also holds for a person. A goal that started is never offered again.
 - **A confirmed offer with no recorded outcome** (the process ended between the confirmation and the launch's result) reads as outcome unknown when it is next loaded, and never launches again.
 - **The day's count cannot be freed by the clock.** Reviews stamped in the future, or with no time, count against the day.
-- **A clock set back does not extend a review.** The review records when it opened; a confirmation at a time before that is refused.
+- **A clock set back does not extend a review.** The review records when it opened; a confirmation at a time before that is refused. While the clock stays before the opening, the review neither confirms nor expires; that is accepted, since it ends when the clock is right again.
 - **A refused confirmation does not keep the one open slot.** When the project is no longer enabled or has a standing stop, the review is void with that reason. A paused inbox leaves the review open, since a pause is lifted.
+- **A stopped or paused goal uses no review.** An offer for a project with a standing stop, or while the inbox is paused, is refused when it is offered, with that reason, before any review opens, so it uses neither the goal's count nor the day's.
 - **Readiness is the core's own finding.** A source does not tell the core that a goal is ready; the core reads the phrase, the quiet wait and the counts itself, and refuses a phrase that is not allowed.
-- **The ready phrase** may not contain invisible format characters. Runs of spaces and a non-breaking space inside the line count as one space.
+- **The ready phrase** may not contain any character the cleaning removes. Runs of spaces and a non-breaking space inside the line count as one space.
 - **Surfaces the code refuses for now.** The Telegram tap is in rule A, but what may start the new loop's supervisor after a tap is not decided, so the core refuses that surface with a fixed reason until that sentence is accepted. A click on the menu app or a notification, and the ready phrase as the confirmation under a "start without asking" switch, are proposals; the core takes the surface and the switch as inputs and refuses them until their rule text is in `AGENTS.md`.
 
 ### What a confirmation proves

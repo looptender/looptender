@@ -172,7 +172,7 @@ func TestDecide(t *testing.T) {
 		{"a phrase that is not allowed", Seen{Text: "Add a page.\nx", Phrase: "x", UnchangedSince: noon, Now: noon.Add(time.Hour)}, Ready{Readiness: NotReady, Wait: WaitBadPhrase}},
 		{"a phrase with an invisible character", Seen{Text: text, Phrase: "build\u200b it"}, Ready{Readiness: NotReady, Wait: WaitBadPhrase}},
 		{"the last start's outcome is unknown", Seen{Text: text, Phrase: "build it", LastEnd: Unknown}, Ready{Readiness: NotReady, Wait: WaitUnknown, Held: true}},
-		{"unknown, and the goal changed since", Seen{Text: text, Phrase: "build it", LastEnd: Unknown, ChangedSinceLast: true}, Ready{Readiness: ReadyPhrase, Goal: goal, NeedsPerson: true}},
+		{"unknown, and the goal changed since", Seen{Text: text, Phrase: "build it", LastEnd: Unknown, ChangedSinceLast: true}, Ready{Readiness: ReadyPhrase, Goal: goal, NeedsPerson: true, EarlierUnknown: true}},
 		{"the last start failed", Seen{Text: text, Phrase: "build it", LastEnd: Failed}, Ready{Readiness: NotReady, Wait: WaitFailed}},
 		{"failed, and the goal changed since", Seen{Text: text, Phrase: "build it", LastEnd: Failed, ChangedSinceLast: true}, Ready{Readiness: ReadyPhrase, Goal: goal, NeedsPerson: true}},
 		{"failed, changed, no phrase, ten minutes quiet", Seen{Text: goal, Phrase: "build it", LastEnd: Failed, ChangedSinceLast: true, UnchangedSince: noon, Now: noon.Add(10 * m)}, Ready{Readiness: ReadyQuiet, Goal: goal, NeedsPerson: true}},
@@ -239,6 +239,10 @@ func TestAdmit(t *testing.T) {
 		{"the last start's outcome is unknown", with(text, func(o *Offer) { o.LastEnd = Unknown }), on, Admission{Refusal: RefusedNotReady, Wait: WaitUnknown, Held: true}},
 		{"the last start failed", with(text, func(o *Offer) { o.LastEnd = Failed }), on, Admission{Refusal: RefusedNotReady, Wait: WaitFailed}},
 		{"failed, and the goal changed since", with(text, func(o *Offer) { o.LastEnd, o.ChangedSinceLast = Failed, true }), on, Admission{Goal: "Add a page.", Readiness: ReadyPhrase, NeedsPerson: true}},
+		{"unknown, and the goal changed since", with(text, func(o *Offer) { o.LastEnd, o.ChangedSinceLast = Unknown, true }), on, Admission{Goal: "Add a page.", Readiness: ReadyPhrase, NeedsPerson: true, EarlierUnknown: true}},
+		{"the project has a standing stop", with(text, func(*Offer) {}), Settings{SourceOn: true, ProjectEnabled: true, ProjectStopped: true}, Admission{Refusal: RefusedStopped}},
+		{"a standing stop is found before the day's count is", with(text, func(*Offer) {}), Settings{SourceOn: true, ProjectEnabled: true, ProjectStopped: true, ReviewsToday: ReviewsPerDay}, Admission{Refusal: RefusedStopped}},
+		{"a paused inbox is found before a standing stop", with(text, func(*Offer) {}), Settings{SourceOn: true, ProjectEnabled: true, ProjectStopped: true, Paused: true}, Admission{Refusal: RefusedPaused}},
 		{"already started", with(text, func(o *Offer) { o.LastEnd = Started }), on, Admission{Refusal: RefusedNotReady, Wait: WaitStarted}},
 		{"confirmed with no outcome recorded", with(text, func(o *Offer) { o.LastEnd = Confirmed }), on, Admission{Refusal: RefusedNotReady, Wait: WaitUnfinished}},
 	} {
@@ -407,6 +411,12 @@ func TestDecideConfirm(t *testing.T) {
 		{"the ready phrase alone confirms nothing", with(func(c *Confirmation) { c.Surface = SurfaceReadyPhrase }), Verdict{Answer: AnswerSurface}},
 		{"the ready phrase with the switch on still confirms nothing", with(func(c *Confirmation) { c.Surface, c.StartWithoutAsking = SurfaceReadyPhrase, true }), Verdict{Answer: AnswerSurface}},
 		{"the switch on changes nothing for a terminal", with(func(c *Confirmation) { c.StartWithoutAsking = true }), Verdict{Answer: AnswerStart, Event: Confirm}},
+		{"a goal that needs a person is never started by the ready phrase", with(func(c *Confirmation) { c.NeedsPerson, c.Surface, c.StartWithoutAsking = true, SurfaceReadyPhrase, true }), Verdict{Answer: AnswerNeedsPerson}},
+		{"a goal that needs a person starts on a person's yes in a terminal", with(func(c *Confirmation) { c.NeedsPerson = true }), Verdict{Answer: AnswerStart, Event: Confirm}},
+		{"a goal that needs a person starts on a person's yes in Studio with the switch on", with(func(c *Confirmation) { c.NeedsPerson, c.Surface, c.StartWithoutAsking = true, SurfaceStudio, true }), Verdict{Answer: AnswerStart, Event: Confirm}},
+		{"an earlier unknown outcome the review did not show", with(func(c *Confirmation) { c.NeedsPerson, c.EarlierUnknown = true, true }), Verdict{Answer: AnswerUnknownUnshown}},
+		{"an earlier unknown outcome the review showed", with(func(c *Confirmation) { c.NeedsPerson, c.EarlierUnknown, c.UnknownShown = true, true, true }), Verdict{Answer: AnswerStart, Event: Confirm}},
+		{"a review that neither confirms nor expires while the clock is before its opening", with(func(c *Confirmation) { c.Now = c.Opened.Add(-time.Hour) }), Verdict{Answer: AnswerClock}},
 		{"no surface named", with(func(c *Confirmation) { c.Surface = "" }), Verdict{Answer: AnswerSurface}},
 		{"a surface that does not exist", with(func(c *Confirmation) { c.Surface = "email" }), Verdict{Answer: AnswerSurface}},
 		{"a surface that is not allowed learns nothing about the review", with(func(c *Confirmation) { c.Surface, c.State, c.IDMatches = SurfaceMenu, Void, false }), Verdict{Answer: AnswerSurface}},
@@ -550,6 +560,10 @@ func TestClean(t *testing.T) {
 		{"a line separator becomes a line end", "One.\u2028Two.", "One.\nTwo.", 0},
 		{"a paragraph separator becomes a line end", "One.\u2029Two.", "One.\nTwo.", 0},
 		{"a replacement character", "A\ufffdB", "AB", 1},
+		{"variation selectors", "A\ufe00B\ufe0fC\U000E0100D\U000E01EFE", "ABCDE", 4},
+		{"a combining grapheme joiner", "A\u034fB", "AB", 1},
+		{"Hangul fillers", "A\u115fB\u1160C\u3164D\uffa0E", "ABCDE", 4},
+		{"the characters beside the removed ranges stay", "\ufe10\ufe20\u1161\u3165\uffa1", "\ufe10\ufe20\u1161\u3165\uffa1", 0},
 		{"a non-breaking space stays", "A\u00a0B", "A\u00a0B", 0},
 		{"accents and other scripts stay", "Café 日本語", "Café 日本語", 0},
 		{"markup stays as text", "<b>[link](https://example.com)</b>", "<b>[link](https://example.com)</b>", 0},
@@ -587,6 +601,8 @@ func TestView(t *testing.T) {
 		{"twenty lines of 99", twenty, 0, GoalView{Shown: twelve, ShownLines: 12, Lines: 20, Chars: 1999}},
 		{"a long second line is left out whole", "First.\n" + strings.Repeat("c", 1600), 0, GoalView{Shown: "First.", ShownLines: 1, Lines: 2, Chars: 1607}},
 		{"control characters are counted", "Add\x1b a page.\x00", 0, GoalView{Whole: true, Shown: "Add a page.", ShownLines: 1, Lines: 1, Chars: 11, ControlRemoved: 2}},
+		{"text not yet cleaned, with the count of that same text, is not counted twice", "Add\x1b a page.\x00", 2, GoalView{Whole: true, Shown: "Add a page.", ShownLines: 1, Lines: 1, Chars: 11, ControlRemoved: 2}},
+		{"variation selectors and fillers are removed and counted", "Add\ufe0f a\u3164 page.", 0, GoalView{Whole: true, Shown: "Add a page.", ShownLines: 1, Lines: 1, Chars: 11, ControlRemoved: 2}},
 		{"the count from admission is shown", "Add a page.", 3, GoalView{Whole: true, Shown: "Add a page.", ShownLines: 1, Lines: 1, Chars: 11, ControlRemoved: 3}},
 		{"zero-width and tag characters are removed and counted", "A\u200bdd\U000E0041 a page.", 0, GoalView{Whole: true, Shown: "Add a page.", ShownLines: 1, Lines: 1, Chars: 11, ControlRemoved: 2}},
 		{"a line separator is a line end", "One.\u2028Two.", 0, GoalView{Whole: true, Shown: "One.\nTwo.", ShownLines: 2, Lines: 2, Chars: 9}},
@@ -624,13 +640,14 @@ func TestDigests(t *testing.T) {
 		t.Fatalf("review digest is not stable: %q", want)
 	}
 	for name, change := range map[string]func(*ReviewFacts){
-		"source":  func(f *ReviewFacts) { f.Source = "notes" },
-		"device":  func(f *ReviewFacts) { f.Device = "example-laptop" },
-		"project": func(f *ReviewFacts) { f.Project = "example-site" },
-		"route":   func(f *ReviewFacts) { f.Route = "codex" },
-		"preset":  func(f *ReviewFacts) { f.Preset = "local" },
-		"limits":  func(f *ReviewFacts) { f.Limits = "41 sends" },
-		"goal":    func(f *ReviewFacts) { f.Goal = "Add a page!" },
+		"source":          func(f *ReviewFacts) { f.Source = "notes" },
+		"device":          func(f *ReviewFacts) { f.Device = "example-laptop" },
+		"project":         func(f *ReviewFacts) { f.Project = "example-site" },
+		"route":           func(f *ReviewFacts) { f.Route = "codex" },
+		"preset":          func(f *ReviewFacts) { f.Preset = "local" },
+		"limits":          func(f *ReviewFacts) { f.Limits = "41 sends" },
+		"goal":            func(f *ReviewFacts) { f.Goal = "Add a page!" },
+		"earlier unknown": func(f *ReviewFacts) { f.EarlierUnknown = true },
 		"text moved between fields": func(f *ReviewFacts) {
 			f.Source, f.Device = "fileexample", "-mac"
 		},
@@ -658,6 +675,32 @@ func TestValidID(t *testing.T) {
 	} {
 		if got := ValidID(c.id); got != c.want {
 			t.Errorf("%s: got %v", c.name, got)
+		}
+	}
+}
+
+func TestAnEarlierUnknownOutcomeIsCarriedToTheReview(t *testing.T) {
+	offer := Offer{Goal: GoalKey{Source: "file", Identity: "plan.txt"}, Device: "example-mac", Project: "example-app",
+		Content: []byte("Add a page.\nbuild it\n"), Phrase: "build it", LastEnd: Unknown, ChangedSinceLast: true}
+	a := Admit(offer, Settings{SourceOn: true, ProjectEnabled: true})
+	if a.Refusal != Accepted || !a.NeedsPerson || !a.EarlierUnknown {
+		t.Fatalf("got %+v", a)
+	}
+	offer.LastEnd = Failed
+	if a := Admit(offer, Settings{SourceOn: true, ProjectEnabled: true}); a.Refusal != Accepted || !a.NeedsPerson || a.EarlierUnknown {
+		t.Fatalf("after a failed start: %+v", a)
+	}
+	if !strings.Contains(EarlierUnknownNotice, "unknown outcome") || !strings.Contains(EarlierUnknownNotice, "may still be running") {
+		t.Errorf("the notice: %q", EarlierUnknownNotice)
+	}
+}
+
+func TestAStoppedProjectUsesNoReview(t *testing.T) {
+	offer := Offer{Goal: GoalKey{Source: "file", Identity: "plan.txt"}, Device: "example-mac", Project: "example-app",
+		Content: []byte("Add a page.\nbuild it\n"), Phrase: "build it"}
+	for i := 0; i < ReviewsPerGoalWithPhrase+2; i++ {
+		if a := Admit(offer, Settings{SourceOn: true, ProjectEnabled: true, ProjectStopped: true}); a.Refusal != RefusedStopped || a.Goal != "" || a.Readiness != "" {
+			t.Fatalf("offer %d: %+v", i, a)
 		}
 	}
 }
