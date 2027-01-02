@@ -201,7 +201,17 @@ func startResolved(e env, path string, background, allowShare bool, ready startR
 			e.errf("start: cannot locate the keepgoing executable")
 			return exitFailed
 		}
-		return startViaService(e, executable, abs, cfg, allowShare)
+		slot, ok := plainStartSlot(e, cfg, ready, asJSON)
+		if !ok {
+			return exitFailed
+		}
+		code := startViaService(e, executable, abs, cfg, allowShare)
+		if code != exitOK && slot.pending() {
+			e.errf("start: %s. To go on after checking it, run: looptender resume -c %s", unclearTerminalStartText(cfg.Loop.Name, abs, holdUnclearTerminalStart(slot, cfg.Loop.StateDir)), shellQuote(abs))
+			return code
+		}
+		_ = slot.end(coordinatorLaunchDone, "")
+		return code
 	}
 	return startForeground(e, cfg, abs, ready, allowShare)
 }
@@ -342,6 +352,11 @@ func startForeground(e env, cfg *config.Config, path string, ready startReady, a
 		e.errf("start: %v; run doctor for diagnostics", err)
 		return exitFailed
 	}
+	slot, ok := plainStartSlot(e, cfg, ready, false)
+	if !ok {
+		return exitFailed
+	}
+	defer func() { _ = slot.end(coordinatorLaunchFailed, plainStartNotEnabled) }()
 	monitor, err := daemoninfo.StartWithLease(cfg.Loop.StateDir, version, false, l.DiagnosticLease())
 	if err != nil {
 		e.errf("start: cannot open live daemon diagnostics; supervision was not enabled")
@@ -369,6 +384,7 @@ func startForeground(e env, cfg *config.Config, path string, ready startReady, a
 	noteSupervisor(cfg)
 	registered := publishEnabledLoop(e, cfg)
 	_ = tick.Release()
+	_ = slot.end(coordinatorLaunchDone, "")
 	startAcknowledged(e.ctx)
 	if ready != nil {
 		if err := ready(f, registered); err != nil {

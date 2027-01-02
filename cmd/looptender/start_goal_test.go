@@ -51,8 +51,9 @@ func newGoalFixture(t *testing.T, name string) goalFixture {
 	t.Cleanup(func() {
 		initInputIsTerminal, coordinatorProfileByPerson, startDetached, startFirstSessionByPerson, startGoalOutputIsTerminal = oldTerminal, oldPerson, oldDetached, oldFirst, oldOutput
 	})
-	oldLaunches, oldOffers := coordinatorLaunchesDir, goalOffersDir
-	t.Cleanup(func() { coordinatorLaunchesDir, goalOffersDir = oldLaunches, oldOffers })
+	oldLaunches, oldOffers, oldPlain := coordinatorLaunchesDir, goalOffersDir, plainStartLaunch
+	t.Cleanup(func() { coordinatorLaunchesDir, goalOffersDir, plainStartLaunch = oldLaunches, oldOffers, oldPlain })
+	plainStartLaunch = productionPlainStartLaunch
 	ownState := filepath.Join(f.root, "own-state")
 	coordinatorLaunchesDir = func() (string, error) { return filepath.Join(ownState, "coordinator-launches"), nil }
 	goalOffersDir = func() (string, error) { return filepath.Join(ownState, "goal-offers"), nil }

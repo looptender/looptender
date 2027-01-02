@@ -1,0 +1,52 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/state"
+)
+
+const (
+	plainStartLaunchReason = "coordinator_launch_refused"
+	plainStartNotRecorded  = "the launch could not be recorded, so nothing is started"
+	plainStartNotEnabled   = "the start from a terminal did not turn supervision on"
+)
+
+type launchCountedKey struct{}
+
+func withLaunchCounted(ctx context.Context) context.Context {
+	return context.WithValue(ctx, launchCountedKey{}, true)
+}
+
+func launchCounted(ctx context.Context) bool {
+	counted, _ := ctx.Value(launchCountedKey{}).(bool)
+	return counted || studioCoordinatorLaunchRun(ctx)
+}
+
+var plainStartLaunch = terminalCoordinatorLaunch
+
+func plainStartSlot(e env, cfg *config.Config, ready startReady, asJSON bool) (*coordinatorLaunchSlot, bool) {
+	if ready != nil || launchCounted(e.ctx) {
+		return nil, true
+	}
+	if first, err := startOpensFirstSession(cfg); !first && err == nil {
+		return nil, true
+	}
+	slot, why := plainStartLaunch()
+	if why == "" {
+		if err := slot.begin(terminalCoordinatorLaunchEntry(cfg.Loop.Name, "", state.Primary, cfg.Loop.Agent.Account, "")); err != nil {
+			slot.Release()
+			why = plainStartNotRecorded
+		}
+	}
+	if why == "" {
+		return slot, true
+	}
+	e.errf("start refused, nothing changed: loop %s has no agent session yet, so this start counts as a coordinator launch: %s. Run the same command again later.", cfg.Loop.Name, why)
+	if asJSON {
+		_ = json.NewEncoder(e.stdout).Encode(startJSON{SchemaVersion: 1, Outcome: "failed", ExitCode: exitFailed, Reason: plainStartLaunchReason})
+	}
+	return nil, false
+}
