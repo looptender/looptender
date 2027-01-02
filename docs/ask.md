@@ -96,7 +96,8 @@ answer can mislead but cannot act.
 Ask never executes state-changing actions itself. When a person asks for a
 supported change, Ask's structured answer may carry at most one `prepare`
 proposal validated by the core against a live snapshot of the loop registry and
-account catalog:
+account catalog, the away state in that snapshot, and the device's schedules
+and Start at login setting:
 
 | Kind | Allowed actions | Validation | Studio flow |
 | --- | --- | --- | --- |
@@ -104,13 +105,32 @@ account catalog:
 | `loop` | `follow_standard`, `own` (alias `set_route_pin` with `mode` `standard` or `own`) | live non-archived loop `key`; action present in live `routeCan` | `POST api/v2/loops/<key>/prepare` → `confirm` (`--allow-changes`) |
 | `account` | `set_account_reserve` (alias `set_reserve`) | live accounts catalog available; known account `id`; `reservePercent` 0–50 in 5% steps | `POST api/v2/accounts/prepare` → `confirm` (`--allow-changes`) |
 | `account` | `set_default_route_order` | live accounts catalog available; explicit boolean `enabled` | `POST api/v2/accounts/prepare` → `confirm` (`--allow-changes`) |
+| `away` | `end` | the snapshot shows an away state that is active and readable; no other field | `POST api/v2/away/prepare` → `confirm` |
+| `schedule` | `disable` | `name` holds the person's words; exactly one schedule has that name or id, ignoring case, and it is enabled | `POST api/v2/schedules/prepare` → `confirm` |
+| `settings` | `set_menu_start_at_login` | `enabled` is `false`; the setting is readable and on | `POST api/v2/settings/prepare` → `confirm` |
+
+A schedule is named in the person's words, and the core finds it. The core
+then checks, as for a loop, that the person typed that schedule's name or id in
+their own messages: a name that came only from a tool result, such as a loop
+title or a memory record, gives no card. The schedules and the Start at login
+setting are read only when an answer carries a request, not for an answer that
+only links to a page. A review that ends away mode ends only the away state it
+showed: if away mode was ended and started again before the confirm, the
+review is refused. Two schedules
+with the same name, a part of a name, or a schedule that is already off give no
+card. Ask never enables or runs a schedule, never starts or raises an away
+state, and never turns Start at login on or answers its question. Each confirm
+is the page's own: ending away mode, disabling a schedule and turning Start at
+login off go through the same review and the same refusals as on the Overview,
+Schedules and Settings pages.
 
 The core generates the card's `title`, `summary`, `preparePath`, `confirmPath`,
 `prepareBody` and `confirmBody` from canonical validated fields; model prose is
 never used as the confirm payload. Proposals with unknown fields, batches,
 unknown or archived targets, ineligible actions, unavailable snapshots, or any
 disallowed kind (authority, grants, lane caps, send allowances, predecessor
-overrides, review level, shared rules, decisions, settings, builds/installs, or
+overrides, review level, shared rules, decisions, any setting but turning Start
+at login off, builds/installs, or
 Ask's own routes and caps) are dropped before the answer is stored or returned.
 
 On Windows, Studio refuses these changes, so an answer there never carries a

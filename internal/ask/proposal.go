@@ -16,6 +16,7 @@ type Proposal struct {
 	Kind                 string         `json:"kind"`
 	Action               string         `json:"action"`
 	Key                  string         `json:"key,omitempty"`
+	ID                   string         `json:"id,omitempty"`
 	Account              string         `json:"account,omitempty"`
 	ReservePercent       *int           `json:"reservePercent,omitempty"`
 	Enabled              *bool          `json:"enabled,omitempty"`
@@ -44,12 +45,37 @@ type CatalogAccount struct {
 	ReservePercent int
 }
 
+type CatalogSchedule struct {
+	ID      string
+	Name    string
+	Enabled bool
+}
+
+type Records struct {
+	Schedules    []CatalogSchedule
+	StartAtLogin bool
+}
+
 type Catalog struct {
 	Loops             map[string]CatalogLoop
 	AccountsAvailable bool
 	Accounts          map[string]CatalogAccount
+	AwayActive        bool
+	Schedules         []CatalogSchedule
+	StartAtLogin      bool
 	Typed             [][]string
 	anyName           bool
+}
+
+func (c Catalog) WithRecords(r Records) Catalog {
+	c.Schedules = nil
+	for _, s := range r.Schedules {
+		if proposalTokenPattern.MatchString(s.ID) {
+			c.Schedules = append(c.Schedules, CatalogSchedule{ID: s.ID, Name: strings.TrimSpace(s.Name), Enabled: s.Enabled})
+		}
+	}
+	c.StartAtLogin = r.StartAtLogin
+	return c
 }
 
 func ParseCatalog(snapshot json.RawMessage) Catalog {
@@ -70,6 +96,10 @@ func ParseCatalog(snapshot json.RawMessage) Catalog {
 				ReservePercent int    `json:"reservePercent"`
 			} `json:"items"`
 		} `json:"accounts"`
+		Away *struct {
+			Active     bool `json:"active"`
+			Unreadable bool `json:"unreadable"`
+		} `json:"away"`
 	}
 	if len(snapshot) == 0 || json.Unmarshal(snapshot, &snap) != nil {
 		return Catalog{}
@@ -78,6 +108,7 @@ func ParseCatalog(snapshot json.RawMessage) Catalog {
 		Loops:             make(map[string]CatalogLoop, len(snap.Loops)),
 		AccountsAvailable: snap.Accounts.State == "available",
 		Accounts:          make(map[string]CatalogAccount, len(snap.Accounts.Items)),
+		AwayActive:        snap.Away != nil && snap.Away.Active && !snap.Away.Unreadable,
 	}
 	for _, l := range snap.Loops {
 		if !proposalTokenPattern.MatchString(l.Key) {
@@ -112,6 +143,7 @@ type rawProposal struct {
 	Action         string `json:"action"`
 	Key            string `json:"key"`
 	Mode           string `json:"mode"`
+	Name           string `json:"name"`
 	Account        string `json:"account"`
 	ReservePercent *int   `json:"reservePercent"`
 	Enabled        *bool  `json:"enabled"`
@@ -129,6 +161,7 @@ func validReservePercent(pct int) bool {
 var proposalActions = []string{
 	"loop/pause", "loop/stop", "loop/resume", "loop/follow_standard", "loop/own", "loop/set_route_pin",
 	"account/set_account_reserve", "account/set_reserve", "account/set_default_route_order",
+	"away/end", "schedule/disable", "settings/set_menu_start_at_login",
 }
 
 func ProposalActions() []string { return slices.Clone(proposalActions) }
@@ -155,13 +188,103 @@ func ValidateProposal(raw json.RawMessage, catalog Catalog) *Proposal {
 		return validateLoopProposal(in, catalog)
 	case "account":
 		return validateAccountProposal(in, catalog)
+	case "away":
+		return validateAwayProposal(in, catalog)
+	case "schedule":
+		return validateScheduleProposal(in, catalog)
+	case "settings":
+		return validateSettingsProposal(in, catalog)
 	default:
 		return nil
 	}
 }
 
+const notChangedYet = "Not changed yet · review and confirm on this device."
+
+func validateAwayProposal(in rawProposal, catalog Catalog) *Proposal {
+	if in != (rawProposal{Kind: "away", Action: "end"}) || !catalog.AwayActive {
+		return nil
+	}
+	return &Proposal{
+		Kind:        "away",
+		Action:      "end",
+		Target:      "Away mode",
+		Title:       "End away mode",
+		Summary:     "Not ended yet · review and confirm on this device.",
+		PreparePath: "api/v2/away/prepare",
+		ConfirmPath: "api/v2/away/confirm",
+		PrepareBody: map[string]any{"action": "end"},
+		ConfirmBody: map[string]any{"action": "end"},
+	}
+}
+
+func scheduleNamed(words string, schedules []CatalogSchedule) (CatalogSchedule, bool) {
+	words = strings.TrimSpace(words)
+	if words == "" || len(words) > 120 {
+		return CatalogSchedule{}, false
+	}
+	var found []CatalogSchedule
+	for _, s := range schedules {
+		if strings.EqualFold(words, s.ID) || (s.Name != "" && strings.EqualFold(words, s.Name)) {
+			found = append(found, s)
+		}
+	}
+	if len(found) != 1 {
+		return CatalogSchedule{}, false
+	}
+	return found[0], true
+}
+
+func validateScheduleProposal(in rawProposal, catalog Catalog) *Proposal {
+	if in != (rawProposal{Kind: "schedule", Action: "disable", Name: in.Name}) {
+		return nil
+	}
+	s, ok := scheduleNamed(in.Name, catalog.Schedules)
+	if !ok || !s.Enabled || !catalog.namesSchedule(s.ID) {
+		return nil
+	}
+	target := s.Name
+	if target == "" {
+		target = s.ID
+	}
+	return &Proposal{
+		Kind:        "schedule",
+		Action:      "disable",
+		ID:          s.ID,
+		Target:      target,
+		Title:       "Disable the schedule " + target,
+		Summary:     "Not disabled yet · review and confirm on this device.",
+		PreparePath: "api/v2/schedules/prepare",
+		ConfirmPath: "api/v2/schedules/confirm",
+		PrepareBody: map[string]any{"action": "disable", "id": s.ID},
+		ConfirmBody: map[string]any{"action": "disable", "id": s.ID},
+	}
+}
+
+func validateSettingsProposal(in rawProposal, catalog Catalog) *Proposal {
+	if in.Enabled == nil || *in.Enabled || !catalog.StartAtLogin {
+		return nil
+	}
+	if in != (rawProposal{Kind: "settings", Action: "set_menu_start_at_login", Enabled: in.Enabled}) {
+		return nil
+	}
+	off := false
+	return &Proposal{
+		Kind:        "settings",
+		Action:      "set_menu_start_at_login",
+		Enabled:     &off,
+		Target:      "Start at login",
+		Title:       "Stop starting the menu at login",
+		Summary:     notChangedYet,
+		PreparePath: "api/v2/settings/prepare",
+		ConfirmPath: "api/v2/settings/confirm",
+		PrepareBody: map[string]any{"action": "set_menu_start_at_login", "enabled": false},
+		ConfirmBody: map[string]any{"action": "set_menu_start_at_login"},
+	}
+}
+
 func validateLoopProposal(in rawProposal, catalog Catalog) *Proposal {
-	if in.Account != "" || in.ReservePercent != nil || in.Enabled != nil {
+	if in.Account != "" || in.ReservePercent != nil || in.Enabled != nil || in.Name != "" {
 		return nil
 	}
 	if !proposalTokenPattern.MatchString(in.Key) {
@@ -247,7 +370,7 @@ func validateLoopProposal(in rawProposal, catalog Catalog) *Proposal {
 }
 
 func validateAccountProposal(in rawProposal, catalog Catalog) *Proposal {
-	if !catalog.AccountsAvailable || in.Key != "" || in.Mode != "" {
+	if !catalog.AccountsAvailable || in.Key != "" || in.Mode != "" || in.Name != "" {
 		return nil
 	}
 	switch in.Action {

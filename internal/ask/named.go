@@ -130,6 +130,18 @@ func (c Catalog) namesAccount(id string) bool {
 	return c.names([]string{acct.Label, acct.ID}, everything)
 }
 
+func (c Catalog) namesSchedule(id string) bool {
+	var target []string
+	everything := make([][]string, 0, len(c.Schedules))
+	for _, s := range c.Schedules {
+		everything = append(everything, []string{s.Name, s.ID})
+		if s.ID == id {
+			target = []string{s.Name, s.ID}
+		}
+	}
+	return target != nil && c.names(target, everything)
+}
+
 func unnamedOnly(raw []byte, c Catalog) bool {
 	c.anyName = true
 	return ValidateProposal(raw, c) != nil

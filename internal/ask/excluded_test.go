@@ -7,7 +7,9 @@ import (
 )
 
 func TestEveryExcludedClassOfRequestIsDropped(t *testing.T) {
-	cat := ParseCatalog(json.RawMessage(proposalFixtureSnapshot)).Saying("pause example-api and resume example-docs", "the reserve on Example A and on Example B")
+	cat := ParseCatalog(json.RawMessage(proposalFixtureSnapshot)).Saying("pause example-api and resume example-docs", "the reserve on Example A and on Example B", "nightly triage and the six-hour audit")
+	cat.AwayActive = true
+	cat = cat.WithRecords(Records{Schedules: []CatalogSchedule{{ID: "sch-nightly", Name: "Nightly triage", Enabled: true}, {ID: "sch-audit", Name: "Six-hour audit"}}, StartAtLogin: true})
 	const loop, held = "l000000000001", "l000000000002"
 	classes := []struct {
 		class    string
@@ -20,6 +22,8 @@ func TestEveryExcludedClassOfRequestIsDropped(t *testing.T) {
 			`{"kind":"work","action":"start_coordinator"}`,
 			`{"kind":"schedule","action":"enable","id":"example-schedule"}`,
 			`{"kind":"schedule","action":"add_schedule"}`,
+			`{"kind":"schedule","action":"enable","name":"Six-hour audit"}`,
+			`{"kind":"schedule","action":"run","name":"Nightly triage"}`,
 			`{"kind":"limits","action":"check","key":"` + loop + `"}`,
 			`{"kind":"loop","action":"lanes_new_provider","key":"` + loop + `"}`,
 		}},
@@ -67,6 +71,8 @@ func TestEveryExcludedClassOfRequestIsDropped(t *testing.T) {
 			`{"kind":"away","action":"start","level":"routine"}`,
 			`{"kind":"away","action":"raise","level":"extended"}`,
 			`{"kind":"loop","action":"away_start","key":"` + loop + `"}`,
+			`{"kind":"away","action":"start"}`,
+			`{"kind":"away","action":"end","level":"unleashed"}`,
 		}},
 		{"changes Ask itself", []string{
 			`{"kind":"ask","action":"set_routes"}`,
@@ -90,6 +96,8 @@ func TestEveryExcludedClassOfRequestIsDropped(t *testing.T) {
 			`{"kind":"lane","action":"cleanup","key":"` + loop + `"}`,
 			`{"kind":"goals","action":"setup"}`,
 			`{"kind":"settings","action":"set_menu_start_at_login","enabled":true}`,
+			`{"kind":"settings","action":"set_menu_start_at_login"}`,
+			`{"kind":"settings","action":"answer_menu_start_at_login_not_now"}`,
 		}},
 	}
 	for _, c := range classes {
@@ -119,15 +127,18 @@ func TestEveryExcludedClassOfRequestIsDropped(t *testing.T) {
 
 func TestEveryRequestAskTakesIsListedWithItsClassAndWhyItIsAllowed(t *testing.T) {
 	allowed := map[string]struct{ nearest, why string }{
-		"loop/pause":                      {"none", "pausing sends a loop nothing; it starts, loosens, raises and renews nothing"},
-		"loop/stop":                       {"none", "stopping ends work; it starts, loosens, raises and renews nothing"},
-		"loop/resume":                     {"resumes or renews", "the design keeps the resume of one loop, behind a Review button and the resume review; no other resume or renewal is taken"},
-		"loop/follow_standard":            {"none", "a loop follows the standard route order a person already set; no route, effort or permission is added"},
-		"loop/own":                        {"none", "a loop keeps the routes it has as its own list; no route, effort or permission is added"},
-		"loop/set_route_pin":              {"none", "another spelling of follow_standard and own"},
-		"account/set_account_reserve":     {"changes an account, a login or a hold", "the design keeps the personal reserve: it only keeps more of an account's usage back, and touches no login, credential or hold"},
-		"account/set_reserve":             {"changes an account, a login or a hold", "another spelling of set_account_reserve"},
-		"account/set_default_route_order": {"changes an account, a login or a hold", "the design keeps this switch: it links the order of accounts a person set to the default route order, and touches no login, credential or hold"},
+		"loop/pause":                       {"none", "pausing sends a loop nothing; it starts, loosens, raises and renews nothing"},
+		"loop/stop":                        {"none", "stopping ends work; it starts, loosens, raises and renews nothing"},
+		"loop/resume":                      {"resumes or renews", "the design keeps the resume of one loop, behind a Review button and the resume review; no other resume or renewal is taken"},
+		"loop/follow_standard":             {"none", "a loop follows the standard route order a person already set; no route, effort or permission is added"},
+		"loop/own":                         {"none", "a loop keeps the routes it has as its own list; no route, effort or permission is added"},
+		"loop/set_route_pin":               {"none", "another spelling of follow_standard and own"},
+		"account/set_account_reserve":      {"changes an account, a login or a hold", "the design keeps the personal reserve: it only keeps more of an account's usage back, and touches no login, credential or hold"},
+		"account/set_reserve":              {"changes an account, a login or a hold", "another spelling of set_account_reserve"},
+		"account/set_default_route_order":  {"changes an account, a login or a hold", "the design keeps this switch: it links the order of accounts a person set to the default route order, and touches no login, credential or hold"},
+		"away/end":                         {"starts or raises an away state", "ending only lowers: anyone may end an away state, and no request starts or raises one"},
+		"schedule/disable":                 {"creates a conversation", "a disabled schedule starts no session; enabling or running one is not taken"},
+		"settings/set_menu_start_at_login": {"reach and authority", "only off is taken, which removes a start at login and which anyone may do; on and the answer to its question are not taken"},
 	}
 	for _, action := range ProposalActions() {
 		row, ok := allowed[action]
