@@ -40,7 +40,7 @@ var menuOriginAllowed = map[string]func(rest []string) bool{
 	},
 	"__panel-server": menuOriginAny,
 	"menu": func(rest []string) bool {
-		return menuOriginWord(rest, 0, "status") || (menuOriginWord(rest, 0, "login") && menuOriginWord(rest, 1, menuOriginLoginVerbs...))
+		return menuOriginWord(rest, 0, "status", "quit-recorded") || (menuOriginWord(rest, 0, "login") && menuOriginWord(rest, 1, menuOriginLoginVerbs...))
 	},
 	"registry": func(rest []string) bool { return menuOriginWord(rest, 0, "list") },
 	"accounts": func(rest []string) bool { return menuOriginWord(rest, 0, "usage-worker") },

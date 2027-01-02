@@ -31,6 +31,7 @@ type notifyMenuBeat struct {
 	At        time.Time `json:"at"`
 	Notifying bool      `json:"notifying"`
 	PID       int       `json:"pid,omitempty"`
+	Limited   bool      `json:"limited,omitempty"`
 }
 
 type notifyState struct {
@@ -153,7 +154,7 @@ func notifyBeat(dir string, notifying bool, pid int, now time.Time) error {
 			return nil
 		}
 	}
-	return notifyWrite(dir, notifyMenuFile, notifyMenuBeat{Version: 1, At: now.UTC(), Notifying: notifying, PID: pid})
+	return notifyWrite(dir, notifyMenuFile, notifyMenuBeat{Version: 1, At: now.UTC(), Notifying: notifying, PID: pid, Limited: pid > 0 && menuOriginMarked()})
 }
 
 func panelNotifyCommand(e env, args []string) int {
@@ -191,6 +192,7 @@ func panelNotifyCommand(e env, args []string) int {
 			e.errf("panel notify: could not save")
 			return exitFailed
 		}
+		menuAgentsBeat(*pid)
 		if *notifying {
 			checkRouterPointers(e.ctx, "")
 		}

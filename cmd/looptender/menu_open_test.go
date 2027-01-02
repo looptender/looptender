@@ -23,8 +23,12 @@ type menuOpenFake struct {
 	launchOK bool
 	beatPID  int
 	launched []string
-	verified int
-	desktops int
+	forAgent []bool
+	loop     string
+
+	otherFirst bool
+	verified   int
+	desktops   int
 }
 
 func newMenuOpenFake(t *testing.T, goos string, person, withApp bool) *menuOpenFake {
@@ -38,8 +42,9 @@ func newMenuOpenFake(t *testing.T, goos string, person, withApp bool) *menuOpenF
 		beatPID:  4242,
 	}
 	menuLoginInstall(t, withApp)
-	old, oldDir := menuOpenSys, menuOpenDir
-	t.Cleanup(func() { menuOpenSys, menuOpenDir = old, oldDir })
+	old, oldDir, oldLoop := menuOpenSys, menuOpenDir, menuOpenLoop
+	t.Cleanup(func() { menuOpenSys, menuOpenDir, menuOpenLoop = old, oldDir, oldLoop })
+	menuOpenLoop = func() string { return f.loop }
 	menuOpenDir = func() string { return f.dir }
 	menuOpenSys = menuOpenSystem{
 		verifyApp: func(_ context.Context, app, program string) string {
@@ -53,13 +58,17 @@ func newMenuOpenFake(t *testing.T, goos string, person, withApp bool) *menuOpenF
 			f.desktops++
 			return f.desktop
 		},
-		launch: func(_ context.Context, app string) error {
+		launch: func(_ context.Context, app string, forAgent bool) error {
 			f.launched = append(f.launched, app)
+			f.forAgent = append(f.forAgent, forAgent)
 			if !f.launchOK {
 				return errors.New("the launcher failed")
 			}
 			if f.beatPID != 0 {
-				f.beat(f.beatPID, f.now)
+				f.alive[f.beatPID] = true
+				if err := notifyWrite(f.dir, notifyMenuFile, notifyMenuBeat{Version: 1, At: f.now, Notifying: true, PID: f.beatPID, Limited: forAgent != f.otherFirst}); err != nil {
+					t.Fatal(err)
+				}
 			}
 			return nil
 		},
@@ -102,8 +111,25 @@ func TestDecideMenuOpen(t *testing.T) {
 		{"a person at the computer", ready, menuOpenDecision{launch: true}},
 		{"linux", with(func(f *menuOpenFacts) { f.os = "linux" }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenNoSystem}},
 		{"windows, even with a menu said to be running", with(func(f *menuOpenFacts) { f.os, f.running = "windows", true }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenNoSystem}},
-		{"an agent's session", with(func(f *menuOpenFacts) { f.person = false }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenAgentAsked}},
-		{"an agent's session while a menu runs", with(func(f *menuOpenFacts) { f.person, f.running = false, true }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenAgentAsked}},
+		{"an agent's session", with(func(f *menuOpenFacts) { f.person = false }), menuOpenDecision{launch: true}},
+		{"an agent's session while a menu runs", with(func(f *menuOpenFacts) { f.person, f.running, f.agents, f.quit = false, true, menuOpenAgentsOff, true }), menuOpenDecision{outcome: menuOpenRunning}},
+		{"an agent's session on linux", with(func(f *menuOpenFacts) { f.person, f.os = false, "linux" }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenNoSystem}},
+		{"an agent's session on an install without the app", with(func(f *menuOpenFacts) { f.person, f.app = false, "" }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenNoApp}},
+		{"agents turned off", with(func(f *menuOpenFacts) { f.person, f.agents = false, menuOpenAgentsOff }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenAgentsOff}},
+		{"a setting that cannot be read", with(func(f *menuOpenFacts) { f.person, f.agents = false, menuOpenNoSetting }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenNoSetting}},
+		{"quit from its own menu", with(func(f *menuOpenFacts) { f.person, f.quit = false, true }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenQuit}},
+		{"an earlier start that was never confirmed", with(func(f *menuOpenFacts) { f.person, f.earlier = false, true }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenEarlier}},
+		{"a loop that is stopped, paused or held", with(func(f *menuOpenFacts) { f.person, f.loop = false, menuOpenLoopHeld }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenLoopHeld}},
+		{"a second request inside ten minutes", with(func(f *menuOpenFacts) { f.person, f.tooSoon = false, true }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenTooSoon}},
+		{"the day's cap", with(func(f *menuOpenFacts) { f.person, f.dayFull = false, true }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenDayCap}},
+		{"turned off wins over a quit and the caps", with(func(f *menuOpenFacts) { f.person, f.agents, f.quit, f.dayFull = false, menuOpenAgentsOff, true, true }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenAgentsOff}},
+		{"an agent and an app that fails its checks", with(func(f *menuOpenFacts) { f.person, f.appProblem = false, "the app's signature does not verify" }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenAppFailed}},
+		{"an agent and no desktop session", with(func(f *menuOpenFacts) { f.person, f.desktop = false, "a remote login" }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenNoDesktop}},
+		{"an agent and a damaged record", with(func(f *menuOpenFacts) { f.person, f.recordProblem = false, menuLoginProblemUnreadable }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenBadRecord}},
+		{"an agent and a newer record", with(func(f *menuOpenFacts) { f.person, f.recordProblem = false, menuLoginProblemNewer }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenNoRecord}},
+		{"a person is never refused by what holds an agent back", with(func(f *menuOpenFacts) {
+			f.agents, f.quit, f.earlier, f.loop, f.tooSoon, f.dayFull = menuOpenAgentsOff, true, true, menuOpenLoopHeld, true, true
+		}), menuOpenDecision{launch: true}},
 		{"an install without the app", with(func(f *menuOpenFacts) { f.app = "" }), menuOpenDecision{outcome: menuOpenRefused, reason: menuOpenNoApp}},
 		{"a menu already running", with(func(f *menuOpenFacts) { f.running = true }), menuOpenDecision{outcome: menuOpenRunning}},
 		{"a menu already running wins over a remote login", with(func(f *menuOpenFacts) { f.running, f.desktop = true, "a remote login" }), menuOpenDecision{outcome: menuOpenRunning}},
@@ -200,8 +226,26 @@ func TestMenuOpenRefusesWithoutStartingAnything(t *testing.T) {
 		reason, line    string
 		recorded        bool
 	}{
-		{"an agent's session", "darwin", false, true, nil, menuOpenAgentAsked, "The person can open it themselves: run looptender menu open in their own terminal", false},
-		{"an agent's session while a menu runs", "darwin", false, true, func(f *menuOpenFake) { f.beat(100, f.now) }, menuOpenAgentAsked, "run looptender menu open", false},
+		{"an agent's session on linux", "linux", false, true, nil, menuOpenNoSystem, "There is no menu app on this system.", false},
+		{"an agent's session on an install without the app", "darwin", false, false, nil, menuOpenNoApp, "this install has no menu app", false},
+		{"agents turned off", "darwin", false, true, func(f *menuOpenFake) {
+			if err := setMenuAgents(f.dir, false, false, f.now); err != nil {
+				f.t.Fatal(err)
+			}
+		}, menuOpenAgentsOff, "turned off for agents", false},
+		{"a setting that cannot be read", "darwin", false, true, func(f *menuOpenFake) {
+			if err := os.WriteFile(filepath.Join(f.dir, menuAgentsFile), []byte("{"), 0o600); err != nil {
+				f.t.Fatal(err)
+			}
+		}, menuOpenNoSetting, "could not be read", false},
+		{"quit from its own menu", "darwin", false, true, func(f *menuOpenFake) {
+			if err := menuAgentsQuit(f.dir, 100, f.now.Add(-time.Hour)); err != nil {
+				f.t.Fatal(err)
+			}
+		}, menuOpenQuit, "agents do not reopen it", false},
+		{"a loop that is stopped, paused or held", "darwin", false, true, func(f *menuOpenFake) { f.loop = menuOpenLoopHeld }, menuOpenLoopHeld, "this session's loop is stopped, paused", false},
+		{"an agent and a remote login", "darwin", false, true, func(f *menuOpenFake) { f.desktop = "a remote login" }, menuOpenNoDesktop, "no desktop session", false},
+		{"an agent and an app that fails its checks", "darwin", false, true, func(f *menuOpenFake) { f.verify = "the app's signature does not verify" }, menuOpenAppFailed, "did not pass its checks", false},
 		{"linux", "linux", true, true, nil, menuOpenNoSystem, "There is no menu app on this system. Open Studio with `looptender panel`.", false},
 		{"windows", "windows", true, false, nil, menuOpenNoSystem, "There is no menu app on this system.", false},
 		{"an install without the app", "darwin", true, false, nil, menuOpenNoApp, "this install has no menu app", false},
@@ -220,8 +264,14 @@ func TestMenuOpenRefusesWithoutStartingAnything(t *testing.T) {
 			if line := menuOpenLine(rec, f.dir); !strings.Contains(line, tc.line) || menuOpenExit(rec) != exitFailed {
 				t.Fatalf("%q", line)
 			}
-			if !tc.person && (f.verified != 0 || f.desktops != 0 || rec.AskedBy != menuOpenByAgent) {
-				t.Fatalf("an agent's request ran checks or was recorded as a person's: %+v, %d, %d", rec, f.verified, f.desktops)
+			if !tc.person && rec.AskedBy != menuOpenByAgent {
+				t.Fatalf("an agent's request was recorded as a person's: %+v", rec)
+			}
+			if !tc.person && tc.reason != menuOpenNoDesktop && tc.reason != menuOpenAppFailed && (f.verified != 0 || f.desktops != 0) {
+				t.Fatalf("a request refused for an agent still ran the app checks: %d, %d", f.verified, f.desktops)
+			}
+			if agents, problem := readMenuAgents(f.dir); problem == "" && len(agents.Starts) != 0 {
+				t.Fatalf("a refused request was counted as a start: %+v", agents)
 			}
 			if saved := f.saved(); (saved != nil) != tc.recorded {
 				t.Fatalf("saved %+v, want recorded %v", saved, tc.recorded)
@@ -243,12 +293,15 @@ func TestMenuOpenRefusalOfAnAgentWritesNothing(t *testing.T) {
 	}
 	menuLoginByPerson = func() bool { return false }
 	t.Setenv("BB_THREAD_ID", "thr_example0001")
+	if err := setMenuAgents(f.dir, false, false, f.now); err != nil {
+		t.Fatal(err)
+	}
 	rec := openMenu(context.Background(), f.dir)
 	after, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rec.Outcome != menuOpenRefused || rec.Reason != menuOpenAgentAsked || string(after) != string(before) || len(f.launched) != 1 {
+	if rec.Outcome != menuOpenRefused || rec.Reason != menuOpenAgentsOff || string(after) != string(before) || len(f.launched) != 1 {
 		t.Fatalf("an agent's refused request changed the person's record: %+v\n%s\n%s", rec, before, after)
 	}
 	if saved := f.saved(); saved == nil || saved.AskedBy != menuOpenByPerson || saved.Outcome != menuOpenUnknown {
@@ -392,13 +445,13 @@ func TestMenuOpenAndStatusCommands(t *testing.T) {
 		return code, out.String()
 	}
 	f := newMenuOpenFake(t, "darwin", true, true)
-	if code, out := run(f, "status"); code != exitOK || out != "Menu: not running. Open it with looptender menu open.\nLast request: none recorded.\n" {
+	if code, out := run(f, "status"); code != exitOK || out != "Menu: not running. Open it with looptender menu open.\nLast request: none recorded.\n"+menuAgentsOnLine+"\n" {
 		t.Fatalf("status before any request: %d %q", code, out)
 	}
 	if code, out := run(f, "open"); code != exitOK || out != "Menu: opened. It is in the menu bar.\n" {
 		t.Fatalf("open: %d %q", code, out)
 	}
-	if code, out := run(f, "status"); code != exitOK || out != "Menu: running.\nLast request: 2027-01-02T09:00:00Z, by a person: started.\n" {
+	if code, out := run(f, "status"); code != exitOK || out != "Menu: running.\nLast request: 2027-01-02T09:00:00Z, by a person: started.\n"+menuAgentsOnLine+"\n" {
 		t.Fatalf("status after a start: %d %q", code, out)
 	}
 	var st menuStatus
@@ -416,11 +469,19 @@ func TestMenuOpenAndStatusCommands(t *testing.T) {
 	}
 
 	agent := newMenuOpenFake(t, "darwin", false, true)
-	if code, out := run(agent, "open"); code != exitFailed || !strings.Contains(out, "The person can open it themselves: run looptender menu open") {
+	if code, out := run(agent, "open"); code != exitOK || out != "Menu: opened at your agent's request, limited. It is in the menu bar. Quit it and open Looptender yourself for full controls. To stop agents opening it: looptender menu agents off.\n" {
 		t.Fatalf("open from an agent's session: %d %q", code, out)
 	}
-	if code, out := run(agent, "status"); code != exitOK || !strings.Contains(out, "Last request: none recorded.") {
+	if code, out := run(agent, "status"); code != exitOK || !strings.Contains(out, "by an agent's session: started.") {
 		t.Fatalf("status after an agent's request: %d %q", code, out)
+	}
+	for _, args := range [][]string{{"open", "--opened-for-agent"}, {"open", "--args", "x"}, {"open", "--env", "X=1"}} {
+		if code, _ := run(agent, args...); code != exitUsage {
+			t.Errorf("%v: exit %d, want usage", args, code)
+		}
+	}
+	if len(agent.launched) != 1 {
+		t.Fatalf("launched %d times for the agent", len(agent.launched))
 	}
 
 	linux := newMenuOpenFake(t, "linux", true, false)
@@ -463,7 +524,11 @@ func TestInitOffersTheMenuOnlyToAPersonAtATerminal(t *testing.T) {
 		{"no answer at all", true, true, initOptions{terminal: true}, false, "", true, 0, ""},
 		{"a run that cannot ask", true, true, initOptions{}, false, "yes\n", false, 0, menuOpenNotAskedLine + "\n"},
 		{"--no-menu", true, true, initOptions{terminal: true, noMenu: true}, false, "yes\n", false, 0, ""},
-		{"an agent's session", false, true, initOptions{terminal: true}, false, "yes\n", false, 0, ""},
+		{"an agent's session is not asked and gets a limited menu", false, true, initOptions{terminal: true}, false, "no\n", false, 1, "Menu: opened at your agent's request, limited. It is in the menu bar. Quit it and open Looptender yourself for full controls. To stop agents opening it: looptender menu agents off.\n"},
+		{"an agent's session that cannot ask", false, true, initOptions{}, false, "", false, 1, "limited. It is in the menu bar. Quit it and open Looptender yourself for full controls. To stop agents opening it: looptender menu agents off.\n"},
+		{"an agent's session with --no-menu", false, true, initOptions{noMenu: true}, false, "", false, 0, ""},
+		{"an agent's session while a menu runs", false, true, initOptions{}, true, "", false, 0, "Menu: already running. To stop agents asking for it: looptender menu agents off.\n"},
+		{"an agent's session on an install without the app", false, false, initOptions{}, false, "", false, 0, "Menu: not opened (this install has no menu app). Open Studio with looptender panel.\n"},
 		{"a menu already running", true, true, initOptions{terminal: true}, true, "yes\n", false, 0, ""},
 		{"an install without the app", true, false, initOptions{terminal: true}, false, "yes\n", false, 0, ""},
 	} {
@@ -479,6 +544,10 @@ func TestInitOffersTheMenuOnlyToAPersonAtATerminal(t *testing.T) {
 				f.dir = base
 			}
 			out := offer(f, tc.options, tc.answer)
+			if stated := strings.HasPrefix(out, menuAgentsInitLine+"\n"); stated != (tc.person && tc.withApp && !tc.options.noMenu) {
+				t.Fatalf("the line about agents: %q", out)
+			}
+			out = strings.TrimPrefix(out, menuAgentsInitLine+"\n")
 			if strings.Contains(out, menuOpenQuestion) != tc.asked || len(f.launched) != tc.launches || !strings.HasSuffix(out, tc.last) || (tc.last == "" && !tc.asked && out != "") {
 				t.Fatalf("%q, launched %d", out, len(f.launched))
 			}

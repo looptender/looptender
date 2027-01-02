@@ -369,6 +369,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let command = (sender.representedObject as? Command)?.value else { return }
         switch command {
         case .quit:
+            do {
+                try client.open(.quitRecorded(pid: ProcessInfo.processInfo.processIdentifier))
+            } catch {
+                fputs(MenuQuit.notRecorded + "\n", stderr)
+            }
             NSApplication.shared.terminate(nil)
             return
         case .relaunchMenu:

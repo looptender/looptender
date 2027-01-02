@@ -83,14 +83,19 @@ public struct LocalClient {
     }
     public func open(_ command: MenuCommand) throws {
         switch command {
-        case .openStudio, .openPanel, .openAccount, .openAccountWithChanges, .openLoop, .openWork, .openLoopWithChanges, .openWorkWithChanges, .stopPanel, .notifySet, .notifyHeartbeat, .loginStart, .loginReport: break
+        case .openStudio, .openPanel, .openAccount, .openAccountWithChanges, .openLoop, .openWork, .openLoopWithChanges, .openWorkWithChanges, .stopPanel, .notifySet, .notifyHeartbeat, .quitRecorded, .loginStart, .loginReport: break
         default: throw ClientFailure.unavailable
         }
         guard var arguments = MenuBuilder.arguments(command) else { throw ClientFailure.unavailable }
-        if let panelDirectory { arguments += ["--panel-directory", panelDirectory] }
         var takesRegistry = command != .stopPanel
-        switch command { case .notifySet, .notifyHeartbeat, .loginStart, .loginReport: takesRegistry = false; default: break }
-        let (_, code) = try run(arguments, timeout: 20, registry: takesRegistry)
+        var timeout: TimeInterval = 20
+        switch command { case .notifySet, .notifyHeartbeat, .quitRecorded, .loginStart, .loginReport: takesRegistry = false; default: break }
+        if case .quitRecorded = command {
+            timeout = MenuQuit.wait
+        } else if let panelDirectory {
+            arguments += ["--panel-directory", panelDirectory]
+        }
+        let (_, code) = try run(arguments, timeout: timeout, registry: takesRegistry)
         guard code == 0 else { throw ClientFailure.unavailable }
     }
     public func review(_ action: LoopAction, key: String) throws -> ReviewReading {

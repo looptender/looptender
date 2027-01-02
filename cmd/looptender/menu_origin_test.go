@@ -92,7 +92,7 @@ func TestMenuOriginClosedCommandList(t *testing.T) {
 		{"client", "status", "--id", "example", "--json"}, {"client", "review", "pause", "--loop", "l000000000001", "--json"},
 		{"client", "review", "stop", "--all", "--json"}, {"client", "apply", "pause", "--loop", "l000000000001", "--expect", "abc", "--json"},
 		{"client", "apply", "stop", "--all", "--expect", "l000000000001=abc", "--json"},
-		{"menu", "status"}, {"menu", "login", "status"}, {"menu", "login", "off", "--from", "menu"}, {"menu", "login", "off", "--from", "system"},
+		{"menu", "status"}, {"menu", "quit-recorded", "--pid", "4242"}, {"menu", "login", "status"}, {"menu", "login", "off", "--from", "menu"}, {"menu", "login", "off", "--from", "system"},
 		{"menu", "login", "registered", "--from", "system"}, {"menu", "login", "register-unconfirmed", "--from", "system"},
 		{"menu", "login", "register-failed", "--from", "system", "--error", "other:1"},
 	}
@@ -104,7 +104,7 @@ func TestMenuOriginClosedCommandList(t *testing.T) {
 		{"client", "apply", "unarchive", "--loop", "l000000000001", "--expect", "abc", "--json"}, {"client", "review", "unarchive", "--loop", "l000000000001", "--json"},
 		{"client", "apply", "--loop", "l000000000001", "pause"}, {"studio"}, {"studio", "--allow-changes"},
 		{"panel", "notify", "set", "--kind", "limit", "--off"}, {"panel", "notify", "set", "--kind", "limit", "--on"}, {"panel", "notify"}, {"panel", "takeover"},
-		{"menu", "login"}, {"menu", "login", "on", "--from", "menu"}, {"menu", "login", "not-now", "--from", "menu"}, {"menu", "login", "on"},
+		{"menu", "agents", "on"}, {"menu", "agents", "off"}, {"menu", "agents", "status"}, {"menu", "login"}, {"menu", "login", "on", "--from", "menu"}, {"menu", "login", "not-now", "--from", "menu"}, {"menu", "login", "on"},
 		{"lanes", "spawn"}, {"schedule", "enable"}, {"router", "service", "install"}, {"service", "install"}, {"cortex", "pack", "apply"}, {"no-such-command"},
 	}
 	for _, args := range allowed {

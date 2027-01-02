@@ -89,6 +89,7 @@ type initReport struct {
 	CoordinatorProfile     *initCoordinatorProfile `json:"coordinatorProfile,omitempty"`
 	WorkingAgreement       string                  `json:"workingAgreement,omitempty"`
 	MenuLogin              *initMenuLoginReport    `json:"menuLogin,omitempty"`
+	MenuAgents             *initMenuAgentsReport   `json:"menuAgents,omitempty"`
 	WorkingAgreementPreset string                  `json:"workingAgreementPreset,omitempty"`
 	WorkingAgreementReason string                  `json:"workingAgreementReason,omitempty"`
 	AgentPermissions       *initAgentPermissions   `json:"agentPermissions,omitempty"`
@@ -185,6 +186,7 @@ func printInitJSON(e env, o initOptions, cfg *config.Config, goal *control.Goal)
 	}
 	if !o.dryRun {
 		r.MenuLogin = initMenuLoginJSON()
+		r.MenuAgents = initMenuAgentsJSON()
 	}
 	if o.memory != nil {
 		r.Limitations[1] = "This invocation does not enable or start supervision; current destination state is not a continuing guarantee."

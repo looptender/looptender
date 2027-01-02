@@ -120,8 +120,10 @@ Local client discovery:
                            --apply moves them and leaves a link, --undo --apply moves them back
   dock                     Windows only: serve the read-only old panel page on 127.0.0.1; elsewhere use panel
   panel                    Open Looptender Studio in your browser, starting it when needed; also status, stop, list
-  menu open                macOS: open the menu app of this install in the menu bar, for a person in their own
-                           terminal at the computer; never a second menu; an agent's session is told how the person can
+  menu open                macOS: open the menu app of this install in the menu bar, only at the computer and never
+                           a second menu; from an agent's session it opens a limited menu, within limits
+  menu agents              macOS: show or change whether agents may open the menu (status, on, off);
+                           on only from a person's terminal, off from anywhere
   menu status              macOS: say whether the menu is running and what the last request to open it did (--json)
   menu login               macOS: show or change whether the menu app starts at login (status, on, off, not-now);
                            on and not-now only from a person's terminal, off from anywhere
