@@ -275,6 +275,7 @@ what it reads) and its reader: **S**, **V** or **N** as
 | `continued-from.json`, `succeeded-by.json`, `successor-thread.json` | 1 | V | |
 | `decisions-record.json`, `shared-rules-record.json`, `feedback-records.json`, `memory-dir.json`, `review-level.json`, `context-import.json` | 1 | V | |
 | `goal.json` | 1 | S | Follows the state format |
+| `goal-text.json`, with the text it describes in `goal.md` | 1 | S | Unreleased. Does not follow the state format. A record of another version, or with a field this build does not know, is not read or rewritten: nothing is sent and the loop holds for a person. `goal.md` is plain text with no version; it is sent only while it matches the record's digest and length |
 | `assignments.json` | 1 to 4 | S | |
 | `migration-review.json` | 1 | S | |
 | `replies.json` | 1 | V | |
@@ -303,6 +304,7 @@ what it reads) and its reader: **S**, **V** or **N** as
 | `graph.json` | 1 to 3 | S | Unreadable: a warning, exit 0 |
 | `deliveries.json` | 1 to 2 | S | Follows the state format |
 | `runs.jsonl` | none | N | Append only |
+| `progress-file.json` | 1 | V | Looptender's record of the progress file it made for a loop started from a goal file, and of the one beside the goal (`beside`: path, device, inode, mark, empty, problem). Unreadable or another version: no progress file is written. Not in a release yet; a build without `beside` drops it when it saves a check, and the file beside the goal is then not written again |
 | `activity-rollup.json`, `usage-ledger.json`, `probe-history.json`, `unrecognized-shapes.json`, `wake-cache.json` | 1 | S | |
 | `lane-models.json`, `lane-titles.json`, `thread-title.json`, `display-name.json`, `display-name-previous.json`, `loop-role.json`, `agreement-sent.json`, `check-executable.json` | 1 | S | |
 | `build-adoption.json`, `supervisor-start-refused.json`, `person-open.json`, `usage-collection.json`, PR backlog cache | 1 | V | |
@@ -354,6 +356,7 @@ what it reads) and its reader: **S**, **V** or **N** as
 | **Router** | `router.json`, `pointer-state.json`, `pointer-check.json` | none | N |
 | | `service-router.json` | 1 | V |
 | **Lane record key** | `records-key/device.json` | 1 | S |
+| **Goals a source offers** | `goal-offers/goal-offers.json`. Unreleased. Another version, or a field this build does not know: refused and left as it is, and no goal is offered or reviewed | 1 | S |
 
 ### Studio and the panel
 

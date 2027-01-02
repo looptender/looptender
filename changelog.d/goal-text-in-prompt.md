@@ -1,0 +1,1 @@
+- A loop can carry the goal a person confirmed, in their own words: with `loop.goal_text_file`, [every full copy of the goal ends with that text](docs/goals.md#the-goal-in-the-persons-own-words), and a text that is missing or no longer matches its recorded digest sends nothing and holds the loop for a person. Nothing sets the key yet. Checked with fixtures only.

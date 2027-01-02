@@ -142,13 +142,13 @@ func TestDoctorRefusesALimitsFileOthersCanRead(t *testing.T) {
 
 	var r doctorReport
 	doctorSessionpipeLimits(&r, "p", filepath.Join(dir, "absent.jsonl"))
-	if r.Checks[0].Status != "error" || !strings.Contains(r.Checks[0].Fix, "install -m 600") || !strings.Contains(r.Checks[0].Fix, "--tier 1") {
+	if r.Checks[0].Status != "error" || !strings.Contains(r.Checks[0].Fix, "sessionpipe sink list") || strings.Contains(r.Checks[0].Fix, "sink add") || !strings.Contains(r.Checks[0].Fix, "--tier 1") {
 		t.Errorf("a missing limits file: %+v", r.Checks[0])
 	}
 	r = doctorReport{}
 	r.add("p.limits_sink", "ok", "", "")
 	doctorSessionpipeLimits(&r, "p", filepath.Join(dir, "absent.jsonl"))
-	if got := r.Checks[1]; got.Status != "warning" || !strings.Contains(got.Fix, "install -m 600") {
+	if got := r.Checks[1]; got.Status != "warning" || !strings.Contains(got.Fix, "Never overwrite") {
 		t.Errorf("a sink with no file yet: %+v", got)
 	}
 	r = doctorReport{}
@@ -221,8 +221,11 @@ func TestDoctorSessionCheckSaysTheSessionIsAtALimitAndWritesNothing(t *testing.T
 					return all.String()
 				}
 				before := contents()
-				var r doctorReport
-				doctorSessionpipeSession(t.Context(), &r, "agent.primary.session", filepath.Join(dir, "state"), target, c.held)
+				r := doctorReport{ControlState: "enabled"}
+				if c.held {
+					r.ControlState = "awaiting user"
+				}
+				doctorSessionpipeSession(t.Context(), &r, "agent.primary.session", filepath.Join(dir, "state"), target)
 				if len(r.Checks) != 1 || r.Checks[0].Status != c.status || !strings.Contains(r.Checks[0].Message, c.words) {
 					t.Errorf("checks %+v, want one [%s] with %q", r.Checks, c.status, c.words)
 				}

@@ -36,6 +36,8 @@ func decisionsRecordFiles() []decisionsSource {
 		{path: filepath.Join(cmd, "cortex_check_turn_paths.go")},
 		{path: filepath.Join("..", "prompt", "prompt.go"), only: "ComposeGoal"},
 		{path: filepath.Join("..", "prompt", "prompt.go"), only: "composeGoal"},
+		{path: filepath.Join("..", "prompt", "prompt.go"), only: "ComposeGoalPreview"},
+		{path: filepath.Join("..", "prompt", "prompt.go"), only: "goalContextMessage"},
 		{path: filepath.Join("..", "prompt", "prompt.go"), only: "ObserveSharedPointers"},
 		{path: filepath.Join("..", "prompt", "prompt.go"), only: "PointerLines"},
 		{path: filepath.Join("..", "handoff", "handoff.go"), only: "ComposeBrief"},
@@ -111,8 +113,8 @@ var decisionsSamePackage = map[string][]string{
 		"lookupCortexForRepos", "formatCortexErr",
 		"pathWithin",
 	},
-	"prompt.go": {"ComposeGoal", "composeGoal", "WorkingAgreementObserver", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "SharedRulesRecordObserver", "FeedbackRecordsObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "feedbackRecordsUnusable", "memoryDirUnusable", "memoryWorkUnusable", "reviewLevelWakeLine", "AwayWakeLine",
-		"lanesPolicy"},
+	"prompt.go": {"ComposeGoal", "composeGoal", "ComposeGoalPreview", "goalContextMessage", "WorkingAgreementObserver", "ObserveSharedPointers", "PointerLines", "DecisionsRecordObserver", "SharedRulesRecordObserver", "FeedbackRecordsObserver", "MemoryDirObserver", "decisionsRecordUnusable", "sharedRulesRecordUnusable", "feedbackRecordsUnusable", "memoryDirUnusable", "memoryWorkUnusable", "reviewLevelWakeLine", "AwayWakeLine",
+		"lanesPolicy", "confirmedGoalText"},
 	"handoff.go": {"composeBrief"},
 }
 

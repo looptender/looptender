@@ -206,7 +206,7 @@
       "liveEvidenceLabel": "First live observed-session run (partial)",
       "fullWalkthroughPassed": false,
       "versionsTested": "sessionpipe 0.18.2, Claude Code 2.1.326, looptender main 8fc05870, macOS arm64",
-      "verificationBoundary": "Partial live lab verified tier-0 observation and doctor against headless Claude Code; live wake delivery, real receiver/board, interactive sessions, and service/reboot unverified."
+      "verificationBoundary": "Partial live lab verified tier-0 observation and doctor against headless Claude Code. On 2027-01-01, with sessionpipe 0.22.1, [three wakes reached a real session](sessionpipe.md#a-wake-in-an-open-chat): one answered by a copy, two in a chat open in VS Code. Real receiver/board and service/reboot unverified."
     },
     {
       "platformId": "macos-arm64",

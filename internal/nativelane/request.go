@@ -403,10 +403,12 @@ func requestSpawn(r Request, now time.Time, steps requestSteps) (SpawnRequest, e
 }
 
 type Started struct {
-	ID      string
-	Lane    Lane
-	Refused string
-	Err     error
+	RequestRemoved  bool `json:"-"`
+	RefusalRecorded bool `json:"-"`
+	ID              string
+	Lane            Lane
+	Refused         string
+	Err             error
 }
 
 type StartDeps struct {
@@ -566,15 +568,18 @@ func refuseEntry(stateDir, name string, req SpawnRequest, now time.Time, reason 
 		reason = reason[:1000]
 	}
 	rerr := removeRequest(stateDir, name)
+	removed := rerr == nil
 	if errors.Is(rerr, fs.ErrNotExist) {
 		rerr = nil
+	} else if rerr != nil {
+		rerr = fmt.Errorf("could not remove the lane request: %w", rerr)
 	}
 	id := req.ID
 	if id == "" {
 		id, _ = strings.CutSuffix(name, requestSuffix)
 	}
 	if !ValidID(id) {
-		return Started{ID: name, Refused: reason, Err: rerr}
+		return Started{ID: name, Refused: reason, RequestRemoved: removed, Err: rerr}
 	}
 	var werr error
 	if err := os.MkdirAll(RefusedDir(stateDir), 0o700); err != nil {
@@ -585,7 +590,10 @@ func refuseEntry(stateDir, name string, req SpawnRequest, now time.Time, reason 
 		_ = os.Remove(filepath.Join(RefusedDir(stateDir), id+requestSuffix))
 		werr = writeExclusive(RefusedDir(stateDir), id+requestSuffix, append(b, '\n'), nil)
 	}
-	return Started{ID: id, Refused: reason, Err: errors.Join(werr, rerr)}
+	if werr != nil {
+		werr = fmt.Errorf("could not record the refusal for lane %s: %w", id, werr)
+	}
+	return Started{ID: id, Refused: reason, RequestRemoved: removed, RefusalRecorded: werr == nil, Err: errors.Join(werr, rerr)}
 }
 
 func pruneRefusals(stateDir string, now time.Time) {

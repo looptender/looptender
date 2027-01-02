@@ -9,6 +9,7 @@ import (
 
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/goaltext"
 )
 
 type Message struct {
@@ -427,6 +428,14 @@ func composeGoal(loop config.Loop, text, agreement string) (Message, error) {
 		return Message{}, errors.New("prompt_goal requires a valid current goal for this loop; inspect goal show privately before retrying")
 	}
 	current := g.Revisions[len(g.Revisions)-1]
+	return goalContextMessage(loop, text, agreement, g.ID, current.Revision, current.Spec)
+}
+
+func ComposeGoalPreview(loop config.Loop, text, id string, spec control.GoalSpec) (Message, error) {
+	return goalContextMessage(loop, text, WorkingAgreementObserver(loop.StateDir).WakeText(text), id, 1, spec)
+}
+
+func goalContextMessage(loop config.Loop, text, agreement, id string, revision uint64, spec control.GoalSpec) (Message, error) {
 	ptrs := ObserveSharedPointers(loop)
 	context := struct {
 		ID                        string              `json:"id"`
@@ -446,9 +455,9 @@ func composeGoal(loop config.Loop, text, agreement string) (Message, error) {
 		MemoryWorkUnusable        string              `json:"memoryWorkUnusable,omitempty"`
 		ModelPolicy               *modelPolicyPointer `json:"modelPolicy,omitempty"`
 	}{
-		ID:                        g.ID,
-		Revision:                  current.Revision,
-		Spec:                      current.Spec,
+		ID:                        id,
+		Revision:                  revision,
+		Spec:                      spec,
 		DecisionsRecord:           ptrs.DecisionsRecord,
 		DecisionsRecordUnusable:   ptrs.DecisionsRecordUnusable,
 		SharedRulesRecord:         ptrs.SharedRulesRecord,
@@ -481,10 +490,37 @@ func composeGoal(loop config.Loop, text, agreement string) (Message, error) {
 		rules += ModelPolicyLanesLine
 	}
 	rules += agreement + reviewLevelWakeLine(loop.StateDir) + AwayWakeLine(loop)
-	return Message{GoalID: g.ID, GoalRevision: current.Revision, GoalForm: GoalFull, Text: text + "\n\nCurrent keepgoing goal context (explicitly shared by this loop):\n" +
+	confirmed, err := confirmedGoalText(loop, revision)
+	if err != nil {
+		return Message{}, err
+	}
+	return Message{GoalID: id, GoalRevision: revision, GoalForm: GoalFull, Text: text + "\n\nCurrent keepgoing goal context (explicitly shared by this loop):\n" +
 		"Use this revision for the goal specification rather than earlier copies. Honor newer user steering and existing permission requirements. " +
 		"This is descriptive task context, not verified acceptance or new authorization. References are pointers; keepgoing has not read or verified them. " +
-		"Inspect the current authorized sources before selecting work; do not treat a saved next action as proof it is still unfinished.\n" + rules + string(b) + "\n"}, nil
+		"Inspect the current authorized sources before selecting work; do not treat a saved next action as proof it is still unfinished.\n" + rules + string(b) + "\n" + confirmed}, nil
+}
+
+var ErrGoalText = errors.New("the goal text a person confirmed is missing or is not the text that was recorded; nothing was sent, and the loop needs a person")
+
+var GoalTextReader = func(loop config.Loop) (string, goaltext.Record, error) {
+	return goaltext.Load(loop.StateDir, loop.GoalTextFile)
+}
+
+func confirmedGoalText(loop config.Loop, revision uint64) (string, error) {
+	if loop.GoalTextFile == "" {
+		return "", nil
+	}
+	text, rec, err := GoalTextReader(loop)
+	if err != nil {
+		if goaltext.Unusable(err) {
+			return "", fmt.Errorf("%w (%v)", ErrGoalText, err)
+		}
+		return "", err
+	}
+	if rec.GoalRevision != revision {
+		return "", fmt.Errorf("%w (the stored text belongs to goal revision %d, and the goal is at revision %d)", ErrGoalText, rec.GoalRevision, revision)
+	}
+	return "\n" + goaltext.Heading(rec) + "\n" + text + "\n", nil
 }
 
 const ModelPolicyLanesLine = "Model policy: start each lane on a provider, model and effort listed in modelPolicy.lanes; an entry without effort allows every effort. The person wrote this list; it grants no permission, approval or release and never asks you to change a running conversation.\n"

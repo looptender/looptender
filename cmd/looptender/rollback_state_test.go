@@ -53,6 +53,35 @@ func TestPreviousReleaseReadsTheStateThisBuildWrites(t *testing.T) {
 	t.Run("skipped stall nudges", func(t *testing.T) { rollbackSkippedNudges(t, binary) })
 	t.Run("count of open pull requests", func(t *testing.T) { rollbackPRBacklogCount(t, binary) })
 	t.Run("a BB thread's request", func(t *testing.T) { rollbackThreadRequest(t, binary) })
+	t.Run("the Sessionpipe reader's record", func(t *testing.T) { rollbackSessionpipeRecord(t, binary) })
+}
+
+func rollbackSessionpipeRecord(t *testing.T, binary string) {
+	f, release := newRollbackFixture(t, binary)
+	events, limits := filepath.Join(f.dir, "events.jsonl"), filepath.Join(f.dir, "limits.jsonl")
+	loop := "version: 1\nloop:\n  name: example-observed\n  state_dir: state\n  network: {check: \"off\"}\n  adapter: sessionpipe\n  sessionpipe:\n    session: claude-code:" + observedOwnSession + "\n    events_file: events.jsonl\n"
+	write(t, f.cfg, loop+"    limits_file: limits.jsonl\n", 0o600)
+	write(t, limits, "", 0o600)
+	start := time.Now().Add(-time.Minute)
+	told := observedEvent("session.started", 1, start, map[string]any{"source": "startup"}) +
+		observedEvent("turn.started", 2, start.Add(time.Second), nil) +
+		observedEvent("turn.ended", 3, start.Add(2*time.Second), map[string]any{"reason": "error"}) +
+		observedEvent("session.ended", 4, start.Add(3*time.Second), map[string]any{"reason": "other"})
+	write(t, events, told, 0o600)
+	mustRunHere(t, "enable", "-c", f.cfg)
+	mustRunHere(t, "tick", "-c", f.cfg)
+	record := filepath.Join(f.dir, "state", "targets", "primary", "sessionpipe-read.json")
+	if !strings.Contains(string(mustReadFile(t, record)), `"phase":"closed_failed"`) || !strings.Contains(string(mustReadFile(t, record)), `"version":4`) {
+		t.Fatalf("this build did not write a schema 4 record of a chat closed after a failed turn: %s", mustReadFile(t, record))
+	}
+	write(t, f.cfg, loop, 0o600)
+	code, out := release.run(t, f, "tick")
+	expectRelease(t, "a check of a record with a state it does not know", code, exitOK, out, `"state":"unknown"`)
+	expectRelease(t, "a check of a record with a state it does not know", code, exitOK, out, `"action":"none"`)
+	write(t, events, told+observedEvent("session.heartbeat", 5, time.Now(), nil), 0o600)
+	code, out = release.run(t, f, "tick")
+	expectRelease(t, "a check after a heartbeat", code, exitOK, out, `"state":"active"`)
+	expectRelease(t, "a check after a heartbeat", code, exitOK, out, `"action":"none"`)
 }
 
 func rollbackThreadRequest(t *testing.T, binary string) {

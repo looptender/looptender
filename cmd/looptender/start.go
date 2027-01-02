@@ -25,6 +25,8 @@ import (
 
 type startReady func(control.File, bool) error
 
+var startGoalInput io.Reader = os.Stdin
+
 func startCommand(e env, args []string, ready startReady) int {
 	fs := flag.NewFlagSet("start", flag.ContinueOnError)
 	fs.SetOutput(e.stderr)
@@ -34,10 +36,31 @@ func startCommand(e env, args []string, ready startReady) int {
 	allowShare := fs.Bool("allow-second-loop", false, "start this loop even though another enabled loop supervises the same session")
 	asJSON := fs.Bool("json", false, "with --background: print the result as one JSON object; with --foreground: print each check as a line of JSON on a terminal too")
 	routine := fs.String("routine", "", "scheduler entry that started this loop: source/routine or source/routine/invocation")
+	var goal startGoalOptions
+	fs.StringVar(&goal.goal, "goal", "", "a plain text file holding the goal: sets up a loop for it in this project, shows one review, and on a typed yes starts a headless agent that reads the file every turn; a person's step, from a terminal (see docs/any-editor.md)")
+	fs.StringVar(&goal.agent, "agent", "", "with --goal: claude or codex (default: the one that is installed; with both, the first route of your standard list, else a question)")
+	fs.StringVar(&goal.project, "project", "", "with --goal: the Git project the agent works in (default: this folder, else the goal file's folder)")
+	fs.StringVar(&goal.name, "name", "", "with --goal: the loop's name (default: the project folder's name and the goal file's name)")
+	fs.BoolVar(&goal.readOnly, "read-only", false, "with --goal: add no permission to the agent, so it keeps its own settings and may be unable to change files or finish")
+	fs.BoolVar(&goal.progressBeside, "progress-beside", false, "with --goal, on macOS and Linux: also write the progress file beside the goal file, as NAME.progress.md in its folder, which the review names")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return exitOK
 		}
+		return exitUsage
+	}
+	if goal.goal != "" {
+		set := map[string]bool{}
+		fs.Visit(func(fl *flag.Flag) { set[fl.Name] = true })
+		if fs.NArg() != 0 || ready != nil || (*foreground && *background) || set["c"] || set["json"] || set["routine"] || set["allow-second-loop"] {
+			e.errf("start: --goal takes --agent, --project, --name, --read-only, --progress-beside and --foreground or --background, and nothing else")
+			return exitUsage
+		}
+		goal.foreground = *foreground
+		return startFromGoal(e, goal, startGoalInput, exec.LookPath)
+	}
+	if goal.agent != "" || goal.project != "" || goal.name != "" || goal.readOnly || goal.progressBeside {
+		e.errf("start: --agent, --project, --name, --read-only and --progress-beside apply only with --goal")
 		return exitUsage
 	}
 	if fs.NArg() != 0 || (*foreground && *background) || (ready != nil && *background) {

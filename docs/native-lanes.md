@@ -513,7 +513,10 @@ loop's BB thread), it starts nothing.
   process running as the same user could write one. While they are not, it
   refuses each lane request at its next check, held or not, and `lanes enable`
   first refuses any that is still there, so turning lanes on never starts an
-  earlier request. Lanes are never given the request folder.
+  earlier request. It removes them while it updates the lanes record and says
+  how many it removed and how many refusals it recorded. The removals stay
+  even when `lanes enable` then refuses and leaves lanes off: a removed
+  request is never put back. Lanes are never given the request folder.
 - **When the supervisor starts it.** Only at a check that has made its
   decision, sent anything that decision sends, and found nothing to hold: the loop enabled, not stopped, paused,
   held, awaiting a person or past its deadline; inside the loop's window;
@@ -790,8 +793,30 @@ set this way.
 
 From v0.7.0. Decided in the
 [Sessionpipe parity design](design/sessionpipe-parity.md#decided-2026-12-30)
-(answers 4, 5 and 6). A Claude Code chat in VS Code started two lanes on
-2027-01-01. The carry-on step at a usage limit has only fixture coverage.
+(answers 4, 5 and 6). Tested with stand-in agents, and once with a
+[real chat in VS Code](testing.md#lanes-from-a-vs-code-chat-2027-01-01) that
+started two lanes. The carry-on step at a usage limit has only fixture coverage.
+
+**Tell the session about its loop.** `lanes enable` ends with one short text to
+paste into the chat. It names the loop's configuration, `lanes spawn` with the
+lane routes that can run, and `lanes wait`:
+
+```text
+The Looptender loop for this chat is /private/example/looptender.yaml. To see its state, run `looptender status -c /private/example/looptender.yaml`.
+To work in parallel, start Looptender lanes with `looptender lanes spawn -c /private/example/looptender.yaml` (`looptender lanes spawn --help` lists the options; its --route is lane-docs), then run `looptender lanes wait -c /private/example/looptender.yaml` in the background to get their results.
+```
+
+[Setup](sessionpipe.md#the-text-for-the-chat) prints the same text without the
+lane line, because lanes are off then, and names `lanes enable` as your step. An
+agent that was told nothing can find all of it: `looptender --help` lists the lane
+commands, and [`looptender context --here`](operations.md#which-loop-supervises-this-session)
+finds the loop that observes the chat and prints this text.
+
+The [trial](testing.md#lanes-from-a-vs-code-chat-2027-01-01) ran before these
+three existed. Asked only to use Looptender lanes, the chat found no way to start
+one and did the work itself. Given the configuration's path and the names of the
+two commands, it started both lanes. The text above has not been tried in a real
+chat.
 
 A loop that observes a session through [Sessionpipe](sessionpipe.md) has no
 route a lane can run on: its only route is the observed session. Such a loop
@@ -824,6 +849,9 @@ loop:
   whose `sessionpipe.session` is not `claude-code:<id>`. An observed Codex
   session runs in Codex's sandbox, which cannot write the lanes record, and
   Looptender adds no folder to a session it did not start.
+- **The first time.** For a loop that is not on yet,
+  [`looptender finish`](sessionpipe.md#finishing-the-setup-in-one-review) can write
+  one Claude Code lane route and enable lanes after the same review (from v0.7.0).
 - **Enable.** As for any loop, a person enables lanes from an ordinary
   terminal with both caps. The lane provider is the provider of the lane
   routes; when they are on both providers, `--provider` names one. The review
@@ -962,6 +990,10 @@ session. Looptender sends nothing.
   started. With IDs, the first of those lanes to end; a named lane that has
   already ended is printed at once. A lane has ended when the lanes record
   says `settled`, `no_handoff`, `error` or `unknown`.
+- **A closed chat.** When the [chat a loop observes](sessionpipe.md#a-closed-chat-waits)
+  is closed, running lanes finish and no requested lane is started. You can
+  read an ended lane's result by ID even while the chat is closed. Without
+  IDs, the command skips lanes that ended before you started waiting.
 - **What it prints.** One fixed line per ended lane, the same pointer the
   finished-lane wake carries, never the lane's output:
 

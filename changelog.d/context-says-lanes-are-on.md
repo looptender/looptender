@@ -1,0 +1,1 @@
+- `looptender context` no longer says that Looptender does not create lanes when Looptender lanes are on for the loop. It says that one starts only when the session or a person asks, within the caps, and whether the session is told about finished lanes. A loop with lanes on and `loop.prompt_context` gets the new sentence with its next send. Loops with lanes off read as before.

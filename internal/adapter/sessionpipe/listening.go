@@ -25,7 +25,10 @@ const (
 	controlStatusTimeLimit = 10 * time.Second
 )
 
-const StartListening = "type in the chat: \"Run `sessionpipe wait` in the background and keep it running.\""
+const (
+	ListenWords    = "Run `sessionpipe wait` in the background and keep it running."
+	StartListening = "type in the chat: \"" + ListenWords + "\""
+)
 
 const nothingSent = "nothing was sent: "
 
