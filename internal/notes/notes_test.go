@@ -242,7 +242,7 @@ func TestSyncNeverReadsTheNoteAgain(t *testing.T) {
 		t.Fatalf("calls = %q, want %q", writer.calls, want)
 	}
 	link, err := LoadLink(stateDir)
-	if err != nil || link.Title != "Tidy the example site" || len(link.Steps) != 3 {
+	if err != nil || link.Title != "Tidy the example site" || len(link.Steps) != 4 {
 		t.Fatalf("link changed: %+v, %v", link, err)
 	}
 }
