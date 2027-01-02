@@ -399,6 +399,8 @@ A possible later option, not part of this proposal: a person could ask for a rea
 
 ## Text files: the same experience as Notes
 
+**Built so far:** a first part, [the file source as built](goal-inbox.md#the-file-source-as-built), checked with offline fixtures only. It differs from this section in one way, after experiments 2 to 5 below were tried once with TextEdit on macOS: an open window never showed a line appended from outside, and saving over it removed the line. So **two files are the default**, the goal file and the progress file beside it, and one file is a choice a person makes when turning the folder on, with that warning shown first. In both, a change or an answer is written below in the same goal file and is recognised; delivering it is not built. The rest of this section is the design as first written.
+
 The text-file case is not a lesser variant. It is one watched folder, the twin on disk of the Notes folder, with one file per conversation and the same shape in the file itself.
 
 Decided on 2027-01-02, after [what was observed in TextEdit](#what-was-observed-in-textedit): the default for a folder of text files is two files, and one file that reads as the conversation is something a person chooses, with a warning. Notes are not covered by those observations.

@@ -223,7 +223,7 @@ The command family is named `goals`, because `looptender inbox` already lists no
 
 ### The file source, as built
 
-A first part of the file source is built, for macOS and Linux, and checked with offline fixtures only. It differs from the design below where it follows the later page on starting a goal and what comes back (`docs/design/goal-start-and-return.md`, in pull request #1799): a first line chooses the project, and a person may choose to have Looptender append a block to the goal file instead of writing a progress file beside it. Its source name is `files`.
+A first part of the file source is built, for macOS and Linux, and checked with offline fixtures only. It differs from the design below where it follows the later page on [starting a goal and what comes back](goal-start-and-return.md): a first line chooses the project, and a person may choose to have Looptender append a block to the goal file instead of writing a progress file beside it. Its source name is `files`.
 
 **Turning it on.** `looptender goals folder add FOLDER [--project NAME=FOLDER]... [--default-project NAME] [--phrase TEXT] [--append-to-goal-file]`, by a person in a terminal. It is refused from a BB thread, a supervised session or a terminal below one (a cooperative check), and when the answer cannot be typed after the review is read. It shows a review of what Looptender reads and writes in the folder and turns the folder on only on a typed `yes`. One folder per device. Off by default; `looptender goals folder off` turns it off, which anyone may do, and `looptender goals folder show` prints the settings and each file's last state.
 
