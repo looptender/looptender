@@ -15,6 +15,7 @@ import (
 	"github.com/looptender/looptender/internal/adapter/runner"
 	"github.com/looptender/looptender/internal/config"
 	"github.com/looptender/looptender/internal/control"
+	"github.com/looptender/looptender/internal/lock"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/supervise"
 	"github.com/looptender/looptender/internal/userdir"
@@ -782,5 +783,49 @@ func TestStartGoalAgainShowsWhatIsSaved(t *testing.T) {
 	}
 	if lines := savedRouteLines(config.Agent{Codex: &config.Codex{CLI: "example-codex", Env: map[string]string{"EXAMPLE_B": "fictional-value", "EXAMPLE_A": "fictional-value"}}}); len(lines) != 2 || lines[1] != "Environment variables set for it (names only): EXAMPLE_A, EXAMPLE_B" {
 		t.Errorf("route lines: %q", lines)
+	}
+}
+
+func TestStartGoalSaysStartsOwnRefusalsInPlainWords(t *testing.T) {
+	cfgPath := filepath.Join("example", "looptender.yaml")
+	for _, c := range []struct{ line, want string }{
+		{"start: configuration or fallbacks cannot be read or validated; run doctor for diagnostics\n", "start --goal: the loop's saved settings cannot be read, so nothing was started. To see what is wrong, run: looptender doctor -c " + shellQuote(cfgPath) + "\n"},
+		{"start: another daemon is running for example-loop; use status to inspect it\n", "start --goal: this loop's supervisor is already running, so nothing more was started. To see what it is doing, run: looptender status -c " + shellQuote(cfgPath) + "\n"},
+		{"warning: This loop has a single route: it has no other route to hand off to.\n", ""},
+		{"init: the example problem; no setup written\n", "start --goal: the example problem; no setup written\n"},
+		{"warning: another example warning\n", "warning: another example warning\n"},
+	} {
+		var out bytes.Buffer
+		w := &startGoalErrors{&out, cfgPath}
+		if n, err := w.Write([]byte(c.line)); err != nil || n != len(c.line) || out.String() != c.want {
+			t.Errorf("%q became %q (%d, %v)", c.line, out.String(), n, err)
+		}
+	}
+	var out bytes.Buffer
+	env{context.Background(), io.Discard, &startGoalErrors{&out, cfgPath}}.errf("start: another daemon is running for %s; use status to inspect it", "example-loop")
+	if !strings.Contains(out.String(), "already running") || strings.Contains(out.String(), "daemon") {
+		t.Errorf("a refusal printed by start was not reworded: %q", out.String())
+	}
+}
+
+func TestStartGoalAgainSaysWhenTheLoopAlreadyRuns(t *testing.T) {
+	f, cfg := startedGoalLoop(t, "example-goal-running")
+	held, err := lock.AcquireNamed(cfg.Loop.StateDir, lock.Daemon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Release()
+	initInputIsTerminal = func(io.Reader) bool { return false }
+	code, out, errOut := f.start(t, startGoalOptions{project: f.project}, "")
+	if code != exitOK || *f.starts != 1 || errOut != "" {
+		t.Fatalf("%d %d %s %s", code, *f.starts, out, errOut)
+	}
+	for _, want := range []string{"Loop example-goal-running is already running, so there is nothing to start.", progressFilePath(f.cfgPath)} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "Review: start loop") || strings.Contains(out, "Starting it") {
+		t.Errorf("a running loop was reviewed or started again\n%s", out)
 	}
 }
