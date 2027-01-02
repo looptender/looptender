@@ -1299,7 +1299,7 @@ Get to it
 
 - [ ] The menu bar item opens the panel, shows how many loops need a person, and lists each loop as a row that opens its page. (V1c)
 - [ ] A link from each supervised conversation's banner in an agent app to that loop's page. (V2c)
-- [ ] Optional start at login, as an explicit choice; never by itself. (V1d) The [design](design/menu-agent-launch.md) was accepted on 2027-01-02: a person's switch, off by default, with one setup question, and separately a menu an agent may ask for that carries no person authority. Built for the menu, `init` and `looptender menu login` (source only; [what it does](../integrations/macos/README.md#start-at-login)); Studio's switch, a person's check of a real login start, and the menu an agent may ask for are still open.
+- [ ] Optional start at login, as an explicit choice; never by itself. (V1d) The [design](design/menu-agent-launch.md) was accepted on 2027-01-02: a person's switch, off by default, with one setup question, and separately a menu an agent may ask for that carries no person authority. Built for the menu, `init`, `looptender menu login` and Studio's Settings and Overview (source only; [what it does](../integrations/macos/README.md#start-at-login)); a person's check of a real login start, and the menu an agent may ask for are still open.
 
 See
 

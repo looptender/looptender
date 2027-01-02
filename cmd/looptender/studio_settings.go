@@ -133,6 +133,7 @@ type studioSettingsDocument struct {
 	CanEdit       bool                      `json:"canEdit"`
 	Host          studioHostNotice          `json:"host"`
 	Notifications studioNotificationSummary `json:"notifications"`
+	MenuLogin     *studioMenuLoginSettings  `json:"menuLogin,omitempty"`
 	Identifiers   studioIdentifiersSettings `json:"identifiers"`
 }
 
@@ -552,6 +553,11 @@ func (s *studioAPI) serveSettingsGet(w http.ResponseWriter, r *http.Request, h *
 	canEdit := h != nil && h.changes != nil && !h.changes.controlsOnly && h.changes.isPersonStudioSession(session)
 	identifiers := r.URL.Query().Get("identifiers") == "1"
 	doc := s.settingsDoc(r.Context(), false, canEdit, identifiers)
+	if h != nil && h.changes != nil {
+		doc.MenuLogin = studioMenuLogin(h.changes.settingsPanelDir(), true, doc.ReadAt)
+	} else if s.reader != nil {
+		doc.MenuLogin = studioMenuLogin(panelClientsDir(s.reader.panelDir), false, doc.ReadAt)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(doc)
 }
@@ -579,7 +585,12 @@ func decodeStudioSettingsRequest(body io.Reader, prepare bool) (studioSettingsAc
 			}
 		}
 		return req, true
-	case studioActionSetBrowserNotify, studioActionSetQuietNotify:
+	case studioActionMenuLoginNotNow:
+		if req.Kind != "" || req.Enabled != nil {
+			return studioSettingsActionRequest{}, false
+		}
+		return req, true
+	case studioActionSetBrowserNotify, studioActionSetQuietNotify, studioActionSetMenuLogin:
 		if prepare {
 			if req.Kind != "" || req.Enabled == nil {
 				return studioSettingsActionRequest{}, false
@@ -625,20 +636,36 @@ func (c *panelChanges) serveStudioSettings(w http.ResponseWriter, r *http.Reques
 		http.NotFound(w, r)
 		return
 	}
-	if !c.isPersonStudioSession(session) {
-		http.Error(w, c.studioStrictPersonRefusal(session, "Settings changes require a person's own local Studio session."), http.StatusForbidden)
-		return
-	}
-	if c.controlsOnly {
-		http.Error(w, "refused: this Studio session only allows loop controls (pause, stop, resume); restart with looptender panel --allow-changes --studio for settings changes", http.StatusForbidden)
-		return
-	}
 	req, ok := decodeStudioSettingsRequest(http.MaxBytesReader(w, r.Body, panelMaxBody), step == "prepare")
+	value := r.Header.Get(panelFormHeader)
+	menuLoginOff := ok && req.Action == studioActionSetMenuLogin
+	if menuLoginOff && step == "prepare" {
+		menuLoginOff = !*req.Enabled
+	} else if menuLoginOff {
+		menuLoginOff = c.pendingMenuLoginOff(session, value)
+	}
+	if !menuLoginOff {
+		if !c.isPersonStudioSession(session) && c.controlsOnly {
+			reason := c.nonPersonSessionReason(session)
+			if reason == "" {
+				reason = "this Studio session does not carry person authority; open Studio from a plain terminal or relaunch LooptenderMenu from Finder"
+			}
+			http.Error(w, "refused: "+reason, http.StatusForbidden)
+			return
+		}
+		if !c.isPersonStudioSession(session) {
+			http.Error(w, c.studioStrictPersonRefusal(session, "Settings changes require a person's own local Studio session."), http.StatusForbidden)
+			return
+		}
+		if c.controlsOnly {
+			http.Error(w, "refused: this Studio session only allows loop controls (pause, stop, resume); restart with looptender panel --allow-changes --studio for settings changes", http.StatusForbidden)
+			return
+		}
+	}
 	if !ok {
 		http.Error(w, "refused", http.StatusBadRequest)
 		return
 	}
-	value := r.Header.Get(panelFormHeader)
 	var reply panelChangeReply
 	if step == "prepare" {
 		want := c.prepareValue(session)
@@ -658,6 +685,9 @@ func (c *panelChanges) serveStudioSettings(w http.ResponseWriter, r *http.Reques
 func (c *panelChanges) prepareStudioSettings(session string, req studioSettingsActionRequest) panelChangeReply {
 	now := c.now()
 	dir := c.settingsPanelDir()
+	if studioMenuLoginAction(req.Action) {
+		return c.prepareStudioMenuLogin(session, req, dir, now)
+	}
 	st := readNotifyState(dir, now)
 	digest := studioNotificationStateDigest(dir, now)
 	enabled := *req.Enabled
@@ -749,6 +779,9 @@ func (c *panelChanges) confirmStudioSettings(session, action, token string) pane
 		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "This review has expired or was already used. Review again.", Retry: true}}
 	}
 	dir := c.settingsPanelDir()
+	if studioMenuLoginAction(f.studioSettings.action) {
+		return c.confirmStudioMenuLogin(session, f.studioSettings, dir, now)
+	}
 	if cur := studioNotificationStateDigest(dir, now); cur != f.studioSettings.beforeDigest {
 		return panelChangeReply{Result: &panelResult{Outcome: "review_again", Text: "Notification settings changed since this review was prepared. Review again.", Retry: true}}
 	}

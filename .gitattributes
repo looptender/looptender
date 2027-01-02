@@ -12,3 +12,4 @@ tools/continuity/memory.py text eol=lf
 tools/continuity/projection.py text eol=lf
 internal/memoryresources/manifest.json text eol=lf
 internal/memoryresources/resources_generated.go text eol=lf
+docs/studio-api.schema.json text eol=lf

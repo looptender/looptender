@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -51,5 +52,8 @@ func TestStudioSchemaCopiesAgree(t *testing.T) {
 	sort.Strings(problems)
 	for _, p := range problems {
 		t.Error(p)
+	}
+	if !bytes.Equal(core, contract.Document()) {
+		t.Error("docs/studio-api.schema.json is not a byte-for-byte copy of the pinned Studio's test/contract/schema.json; copy that file as it is")
 	}
 }
