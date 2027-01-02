@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -167,6 +168,44 @@ func (f *goalFilesFixture) started(t *testing.T, name, text string) string {
 	return got
 }
 
+func (f *goalFilesFixture) mark(t *testing.T) (goalFolderMark, bool, error) {
+	t.Helper()
+	g, err := openGoalFolder(f.folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.close()
+	return readGoalFolderMark(g)
+}
+
+func (f *goalFilesFixture) waiting(t *testing.T, identity string) {
+	t.Helper()
+	dir, _ := goalOffersDir()
+	h, err := acquireGoalOffers(dir, *f.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Release()
+	_, a, err := h.offer(goalinbox.Offer{Goal: goalinbox.GoalKey{Source: goalfiles.Source, Identity: identity}, Device: "example-device", Project: "example-app",
+		Content: []byte("Tidy the fictional page " + identity + ".\nbuild it\n"), Phrase: goalinbox.DefaultPhrase, UnchangedSince: *f.now}, "", goalOfferSettings{SourceOn: true, ProjectEnabled: true})
+	if err != nil || a.Refusal != goalinbox.Accepted {
+		t.Fatalf("%s: %+v %v", identity, a, err)
+	}
+}
+
+func (f *goalFilesFixture) clear(t *testing.T, identity string) {
+	t.Helper()
+	dir, _ := goalOffersDir()
+	h, err := acquireGoalOffers(dir, *f.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Release()
+	if _, err := h.void(goalinbox.GoalKey{Source: goalfiles.Source, Identity: identity}, goalinbox.VoidRemoved); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func jsonText(t *testing.T, s string) string {
 	t.Helper()
 	b, err := json.Marshal(s)
@@ -216,7 +255,7 @@ func TestAGoalFolderTurnedOnAndOff(t *testing.T) {
 	if set == nil || !set.On || set.Path != f.folder || set.Phrase != goalinbox.DefaultPhrase || set.Device != "example-device" || set.DefaultProject != "example-app" || set.InboxID == "" {
 		t.Fatalf("%+v", set)
 	}
-	mark, there, err := readGoalFolderMark(f.folder)
+	mark, there, err := f.mark(t)
 	if err != nil || !there || mark.Inbox != set.InboxID || mark.Device != "example-device" {
 		t.Fatalf("%+v %v %v", mark, there, err)
 	}
@@ -225,6 +264,14 @@ func TestAGoalFolderTurnedOnAndOff(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := goalsFolderCommand(env{context.Background(), &out, &errOut}, []string{"off"}, nil); code != exitOK {
 		t.Fatalf("%d %s", code, errOut.String())
+	}
+	for _, want := range []string{"No scan lists or reads it now", "A loop that already started from a goal there is not stopped by this", "keeps rewriting that loop's progress file beside the goal", "stop the loop with looptender stop -c"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("turning the folder off does not say %q\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "Nothing there is") {
+		t.Errorf("turning the folder off says nothing is written there:\n%s", out.String())
 	}
 	if scan := f.scan(t); !strings.Contains(scan, "Nothing was read") {
 		t.Fatalf("scan after off: %s", scan)
@@ -265,7 +312,18 @@ func TestAGoalFolderInsideARepositoryOrBehindALinkIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bare := filepath.Join(f.root, "example-bare.git")
+	for _, dir := range []string{filepath.Join(bare, "objects"), filepath.Join(bare, "refs"), filepath.Join(bare, "goals")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(bare, "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct{ name, folder, want string }{
+		{"a bare repository", bare, "inside a bare Git repository"},
+		{"a folder in a bare repository", filepath.Join(bare, "goals"), "inside a bare Git repository"},
 		{"a project", f.project, "inside a Git working tree"},
 		{"a folder in a project", inside, "inside a Git working tree"},
 		{"a link", link, "it is a link"},
@@ -317,8 +375,52 @@ func TestLinksAndOtherEntriesInAGoalFolderAreNotRead(t *testing.T) {
 		f.write(t, name, fictionalFileGoal)
 	}
 	out := f.scan(t)
-	if len(f.offers(t)) != 0 || len(f.record(t).Files) != 0 || !strings.Contains(out, "No .txt or .md file of yours is directly in the goal folder.") {
-		t.Fatalf("an entry that does not count was read:\n%s\n%+v", out, f.offers(t))
+	if len(f.offers(t)) != 0 || len(f.record(t).Files) != 0 || !strings.Contains(out, "done.txt: a file named done.progress.md is beside it and is not the progress file Looptender made for it, so it is not read.") ||
+		strings.Count(out, "\n") != 2 || !strings.Contains(out, "notes.rtf: it is not plain text, so it is not read and not changed.") {
+		t.Fatalf("an entry that does not count was read, or the scan does not say why done.txt is left alone:\n%s\n%+v", out, f.offers(t))
+	}
+	if err := syscall.Mkfifo(filepath.Join(f.folder, "pipe.txt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, "large.txt", strings.Repeat("a fictional line\n", goalfiles.MaxFileBytes/17+1))
+	out = f.scan(t)
+	if len(f.offers(t)) != 0 || strings.Contains(out, "pipe.txt") || !strings.Contains(out, "large.txt: it is larger than a goal file may be, so it is not read") {
+		t.Fatalf("a named pipe or a file over the size limit was read:\n%s", out)
+	}
+	g, err := openGoalFolder(f.folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.close()
+	for name, want := range map[string]string{"pipe.txt": goalFileNotPlain, "link.txt": goalFileLink, "second-name.txt": goalFileNotPlain, "large.txt": goalFileTooLarge, "folder.txt": goalFileNotPlain, "nowhere.txt": goalFileGone} {
+		if content, _, problem := g.read(name); problem != want || content != nil {
+			t.Errorf("%s: read with %q, want %q", name, problem, want)
+		}
+	}
+	elsewhere := filepath.Join(f.root, "elsewhere")
+	if err := os.Mkdir(elsewhere, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(elsewhere, "plan.txt"), []byte(fictionalFileGoal), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(f.folder, f.folder+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, f.folder); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, problem := g.read("plan.txt"); problem != goalFileGone {
+		t.Errorf("a folder swapped for a link after it was opened was followed: %q", problem)
+	}
+	if _, err := openGoalFolder(f.folder); err == nil {
+		t.Error("a link in the goal folder's place was opened as the goal folder")
+	}
+	if err := os.Remove(f.folder); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(f.folder+"-moved", f.folder); err != nil {
+		t.Fatal(err)
 	}
 	f.write(t, "foreign.txt", "Add a page.\n\n"+goalfiles.BlockBegin+"\nStarted somewhere.\n"+goalfiles.BlockEnd+"\n\nbuild it\n")
 	if out := f.scan(t); len(f.offers(t)) != 0 || !strings.Contains(out, "foreign.txt: it holds a block that looks like Looptender's") {
@@ -537,7 +639,7 @@ func TestABlockSavedOverWithNewTextIsPutBackAfterThatText(t *testing.T) {
 		t.Fatalf("the file after the block was put back:\n%q", now)
 	}
 	*f.now = f.now.Add(time.Minute)
-	if out := f.scan(t); !strings.Contains(out, "plan.txt: the text added after the goal that started is offered as a change") {
+	if out := f.scan(t); !strings.Contains(out, "plan.txt: the text added after the goal that started is offered as a change and takes one of the places for waiting goals") {
 		t.Fatalf("scan: %s", out)
 	}
 	offers := f.offers(t)
@@ -643,7 +745,7 @@ func TestTextAfterTheNewestBlockIsOfferedAsAChange(t *testing.T) {
 	whole := got + "\nMake the fictional-files page blue.\nbuild it\n"
 	f.write(t, "plan.txt", whole)
 	*f.now = f.now.Add(time.Minute)
-	if out := f.scan(t); !strings.Contains(out, "plan.txt: the text added after the goal that started is offered as a change") {
+	if out := f.scan(t); !strings.Contains(out, "plan.txt: the text added after the goal that started is offered as a change and takes one of the places for waiting goals") {
 		t.Fatalf("scan: %s", out)
 	}
 	offers := f.offers(t)
@@ -725,6 +827,13 @@ func TestOnlyTheDeviceTheMarkerNamesReadsAGoalFolder(t *testing.T) {
 	if code, _, errOut := f.add("yes", f.folder); code != exitFailed || !strings.Contains(errOut, "says that example-device reads it") {
 		t.Fatalf("a second device took the folder: %d %s", code, errOut)
 	}
+	deviceName = func() string { return "example-device" }
+	own, _ := goalFilesDir()
+	goalFilesDir = func() (string, error) { return own + "-of-a-second-device", nil }
+	if code, _, errOut := f.add("yes", f.folder); code != exitFailed || !strings.Contains(errOut, "this device's own record does not hold that marker's inbox id") {
+		t.Fatalf("a second device with the same name took the folder: %d %s", code, errOut)
+	}
+	goalFilesDir = func() (string, error) { return own, nil }
 	marker := filepath.Join(f.folder, goalFolderMarker)
 	if err := os.WriteFile(marker, []byte("{\"version\":1,\"inbox\":\"fictional-other-inbox\",\"device\":\"example-other-device\",\"at\":\"2027-01-02T09:00:00Z\"}\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -733,6 +842,190 @@ func TestOnlyTheDeviceTheMarkerNamesReadsAGoalFolder(t *testing.T) {
 	if code := goalsScan(env{context.Background(), &out, &errOut}); code != exitFailed || !strings.Contains(errOut.String(), "names another device or inbox") || len(f.offers(t)) != 0 {
 		t.Fatalf("a device the marker does not name read the folder: %d %s", code, errOut.String())
 	}
+}
+
+func TestNothingIsWrittenForAStartAfterTheFolderWasTurnedOffOrChanged(t *testing.T) {
+	for _, c := range []struct {
+		name, word string
+		appending  bool
+		change     func(f *goalFilesFixture, t *testing.T)
+	}{
+		{"turned off, appending", goalFolderOffAtStart, true, func(f *goalFilesFixture, t *testing.T) {
+			var out, errOut bytes.Buffer
+			if code := goalsFolderCommand(env{context.Background(), &out, &errOut}, []string{"off"}, nil); code != exitOK {
+				t.Errorf("%d %s", code, errOut.String())
+			}
+		}},
+		{"turned off, progress beside", goalFolderOffAtStart, false, func(f *goalFilesFixture, t *testing.T) {
+			var out, errOut bytes.Buffer
+			if code := goalsFolderCommand(env{context.Background(), &out, &errOut}, []string{"off"}, nil); code != exitOK {
+				t.Errorf("%d %s", code, errOut.String())
+			}
+		}},
+		{"inside a repository now", goalFolderBadAtStart, true, func(f *goalFilesFixture, t *testing.T) {
+			if err := os.Mkdir(filepath.Join(f.folder, ".git"), 0o700); err != nil {
+				t.Error(err)
+			}
+		}},
+		{"the marker names another device", goalFolderMarkAtStart, false, func(f *goalFilesFixture, t *testing.T) {
+			if err := os.WriteFile(filepath.Join(f.folder, goalFolderMarker), []byte("{\"version\":1,\"inbox\":\"fictional-other-inbox\",\"device\":\"example-other-device\",\"at\":\"2027-01-02T09:00:00Z\"}\n"), 0o600); err != nil {
+				t.Error(err)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newGoalFilesFixture(t)
+			if c.appending {
+				f.onAppending(t)
+			} else {
+				f.on(t)
+			}
+			f.write(t, "plan.txt", fictionalFileGoal)
+			f.scan(t)
+			starts := f.starts
+			startDetached = func(env, string, string, bool) int {
+				*starts++
+				c.change(f, t)
+				return exitOK
+			}
+			if code, out, errOut := f.review("yes"); code != exitOK || *f.starts != 1 {
+				t.Fatalf("%d\n%s\n%s", code, out, errOut)
+			}
+			if got := f.text(t, "plan.txt"); got != fictionalFileGoal {
+				t.Fatalf("the goal file was written after the folder changed:\n%q", got)
+			}
+			if _, err := os.Lstat(filepath.Join(f.folder, "plan.progress.md")); !os.IsNotExist(err) {
+				t.Fatalf("a progress file was made after the folder changed: %v", err)
+			}
+			rec := f.record(t)
+			if len(rec.Files) != 1 || !rec.Files[0].Started || rec.Files[0].Problem != c.word || rec.Files[0].State != c.word || rec.Files[0].Block != "" || rec.Files[0].Beside {
+				t.Fatalf("%+v", rec.Files)
+			}
+			if c.word != goalFolderOffAtStart {
+				return
+			}
+			if c.appending {
+				f.onAppending(t)
+			} else {
+				f.on(t)
+			}
+			for i := 0; i < 2; i++ {
+				*f.now = f.now.Add(time.Minute)
+				out := f.scan(t)
+				if !strings.Contains(out, "plan.txt: "+goalFileSentence(c.word)) || f.text(t, "plan.txt") != fictionalFileGoal {
+					t.Fatalf("a later scan wrote after all, or did not say why not:\n%s", out)
+				}
+				if _, err := os.Lstat(filepath.Join(f.folder, "plan.progress.md")); !os.IsNotExist(err) {
+					t.Fatalf("a later scan made the progress file: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestAStartWithAnUnknownOutcomeWritesNothingInTheGoalFolder(t *testing.T) {
+	for _, appending := range []bool{false, true} {
+		t.Run(fmt.Sprintf("appending %v", appending), func(t *testing.T) {
+			f := newGoalFilesFixture(t)
+			if appending {
+				f.onAppending(t)
+			} else {
+				f.on(t)
+			}
+			f.write(t, "plan.txt", fictionalFileGoal)
+			f.scan(t)
+			starts := f.starts
+			startDetached = func(env, string, string, bool) int { *starts++; return exitFailed }
+			if code, out, errOut := f.review("yes"); code == exitOK || *f.starts != 1 || !strings.Contains(errOut, "never retried") {
+				t.Fatalf("%d\n%s\n%s", code, out, errOut)
+			}
+			if offers := f.offers(t); len(offers) != 1 || offers[0].State != goalinbox.Unknown {
+				t.Fatalf("%+v", offers)
+			}
+			for i := 0; i < 2; i++ {
+				*f.now = f.now.Add(time.Minute)
+				f.saveOver(t, "plan.txt", fictionalFileGoal)
+				out := f.scan(t)
+				if !strings.Contains(out, "plan.txt: its last start ended with an unknown outcome and it is unchanged, so it is held for a person") {
+					t.Fatalf("scan: %s", out)
+				}
+				if got := f.text(t, "plan.txt"); got != fictionalFileGoal {
+					t.Fatalf("the goal file was written after a start with an unknown outcome:\n%q", got)
+				}
+				if _, err := os.Lstat(filepath.Join(f.folder, "plan.progress.md")); !os.IsNotExist(err) {
+					t.Fatalf("a progress file was made after a start with an unknown outcome: %v", err)
+				}
+			}
+			if rec := f.record(t); len(rec.Files) != 1 || rec.Files[0].Started || rec.Files[0].Problem != "" || rec.Files[0].Block != "" || rec.Files[0].Beside {
+				t.Fatalf("%+v", rec.Files)
+			}
+			if len(f.offers(t)) != 1 || *f.starts != 1 {
+				t.Fatal("a goal whose start has an unknown outcome was offered or started again")
+			}
+		})
+	}
+}
+
+func TestChangesThatCannotBeDeliveredDoNotFillTheWaitingList(t *testing.T) {
+	f := newGoalFilesFixture(t)
+	old := goalFileChangesWaitingMax
+	t.Cleanup(func() { goalFileChangesWaitingMax = old })
+	goalFileChangesWaitingMax = 2
+	got := f.started(t, "plan.txt", fictionalFileGoal)
+	f.waiting(t, "fictionalother1+1")
+	f.waiting(t, "fictionalother2+1")
+	*f.now = f.now.Add(time.Minute)
+	f.write(t, "plan.txt", got+"\nMake the fictional-files page blue.\nbuild it\n")
+	out := f.scan(t)
+	for _, want := range []string{"plan.txt: the text added after the goal that started is not offered: as many changes as may wait for delivery already wait",
+		"Changes waiting for delivery, which no review shows: 2, of at most 2.", "to clear one, delete the text added below Looptender's block in its file and scan again"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("scan lacks %q\n%s", want, out)
+		}
+	}
+	if offers := f.offers(t); len(offers) != 3 {
+		t.Fatalf("a change was offered beyond the number that may wait: %+v", offers)
+	}
+	code, shown, _ := f.review("yes")
+	if code != exitOK || *f.starts != 1 || !strings.Contains(shown, "Offered and not shown here, 2: text added below Looptender's block in a goal file is offered as a change") || !strings.Contains(shown, "To clear one, delete that added text from its file and run looptender goals scan.") || !strings.Contains(shown, "No goal is waiting for a review.") {
+		t.Fatalf("the review does not show what waits for delivery: %d\n%s", code, shown)
+	}
+	f.clear(t, "fictionalother1+1")
+	*f.now = f.now.Add(time.Minute)
+	if out := f.scan(t); !strings.Contains(out, "plan.txt: the text added after the goal that started is offered as a change and takes one of the places for waiting goals") {
+		t.Fatalf("a change was not offered once there was room:\n%s", out)
+	}
+	for i := 0; goalOffersWaitingMaxReached(f.offers(t)) == false; i++ {
+		f.waiting(t, fmt.Sprintf("fictionalwaiting%d", i))
+	}
+	before := len(f.offers(t))
+	f.write(t, "new.txt", fictionalFileGoal)
+	*f.now = f.now.Add(time.Minute)
+	out = f.scan(t)
+	for _, want := range []string{"new.txt: too many goals already wait on this device, so it is not offered now; answer the waiting ones with looptender goals review",
+		fmt.Sprintf("Goals waiting for a review on this device: %d. Nothing was started.", goalOffersWaitingMax-2), "Changes waiting for delivery, which no review shows: 2, of at most 2."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("scan of a full list lacks %q\n%s", want, out)
+		}
+	}
+	if len(f.offers(t)) != before {
+		t.Fatalf("a goal was offered into a full list: %d, was %d", len(f.offers(t)), before)
+	}
+	f.clear(t, "fictionalwaiting0")
+	*f.now = f.now.Add(time.Minute)
+	if out := f.scan(t); !strings.Contains(out, "new.txt: offered for a review") {
+		t.Fatalf("a goal kept out by a full list was not offered once there was room:\n%s", out)
+	}
+}
+
+func goalOffersWaitingMaxReached(entries []goalOfferEntry) bool {
+	n := 0
+	for _, e := range entries {
+		if e.State == goalinbox.Offered {
+			n++
+		}
+	}
+	return n >= goalOffersWaitingMax
 }
 
 func TestGoalFilesRecordFormat(t *testing.T) {

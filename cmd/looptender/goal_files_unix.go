@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"sort"
 	"syscall"
 
@@ -15,6 +14,34 @@ import (
 )
 
 const goalFilesOnThisSystem = true
+
+type goalFolderHandle struct {
+	root *os.Root
+}
+
+func openGoalFolder(path string) (*goalFolderHandle, error) {
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if before.Mode()&os.ModeSymlink != 0 || !before.IsDir() {
+		return nil, errGoalFolderMoved
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := root.Stat(".")
+	if err != nil || !os.SameFile(before, opened) || !folderIsItself(path) {
+		root.Close()
+		return nil, errGoalFolderMoved
+	}
+	return &goalFolderHandle{root: root}, nil
+}
+
+func (g *goalFolderHandle) close() {
+	g.root.Close()
+}
 
 func goalFileSeenOf(name string, info os.FileInfo) (goalFileSeen, string) {
 	st, ok := info.Sys().(*syscall.Stat_t)
@@ -29,8 +56,13 @@ func goalFileSeenOf(name string, info os.FileInfo) (goalFileSeen, string) {
 	return goalFileSeen{Name: name, Device: uint64(st.Dev), Inode: uint64(st.Ino), Size: info.Size(), ModTime: info.ModTime().UTC()}, ""
 }
 
-func listGoalFolder(folder string) ([]goalFileSeen, []string, error) {
-	entries, err := os.ReadDir(folder)
+func (g *goalFolderHandle) list() ([]goalFileSeen, []string, error) {
+	dir, err := g.root.Open(".")
+	if err != nil {
+		return nil, nil, err
+	}
+	entries, err := dir.ReadDir(-1)
+	dir.Close()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -42,13 +74,13 @@ func listGoalFolder(folder string) ([]goalFileSeen, []string, error) {
 	var rich []string
 	for _, entry := range entries {
 		name := entry.Name()
-		if goalfiles.RichText(name) && len(rich) < goalFilesRichShown {
+		if goalfiles.RichText(name) {
 			rich = append(rich, name)
 		}
 		if !goalfiles.Counts(name) || !entry.Type().IsRegular() {
 			continue
 		}
-		info, err := os.Lstat(filepath.Join(folder, name))
+		info, err := g.root.Lstat(name)
 		if err != nil {
 			continue
 		}
@@ -59,16 +91,27 @@ func listGoalFolder(folder string) ([]goalFileSeen, []string, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	sort.Strings(rich)
+	if len(rich) > goalFilesRichShown {
+		rich = rich[:goalFilesRichShown]
+	}
 	return out, rich, nil
 }
 
-func openGoalFile(folder, name string, flag int) (*os.File, goalFileSeen, string) {
-	f, err := os.OpenFile(filepath.Join(folder, name), flag|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+func (g *goalFolderHandle) open(name string, flag int) (*os.File, goalFileSeen, string) {
+	named, err := g.root.Lstat(name)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return nil, goalFileSeen{}, goalFileGone
-	case errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.EMLINK):
-		return nil, goalFileSeen{}, goalFileLink
+	case err != nil:
+		return nil, goalFileSeen{}, goalFileUnread
+	}
+	if _, problem := goalFileSeenOf(name, named); problem != "" {
+		return nil, goalFileSeen{}, problem
+	}
+	f, err := g.root.OpenFile(name, flag|syscall.O_NONBLOCK, 0)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil, goalFileSeen{}, goalFileGone
 	case err != nil:
 		return nil, goalFileSeen{}, goalFileUnread
 	}
@@ -78,7 +121,10 @@ func openGoalFile(folder, name string, flag int) (*os.File, goalFileSeen, string
 		return nil, goalFileSeen{}, goalFileUnread
 	}
 	seen, problem := goalFileSeenOf(name, info)
-	if problem == "" && seen.Size > goalfiles.MaxFileBytes {
+	switch {
+	case problem == "" && !os.SameFile(named, info):
+		problem = goalFileLink
+	case problem == "" && seen.Size > goalfiles.MaxFileBytes:
 		problem = goalFileTooLarge
 	}
 	if problem != "" {
@@ -99,8 +145,8 @@ func readGoalFileFrom(f *os.File) ([]byte, string) {
 	return content, ""
 }
 
-func readGoalFile(folder, name string) ([]byte, goalFileSeen, string) {
-	f, seen, problem := openGoalFile(folder, name, os.O_RDONLY)
+func (g *goalFolderHandle) read(name string) ([]byte, goalFileSeen, string) {
+	f, seen, problem := g.open(name, os.O_RDONLY)
 	if problem != "" {
 		return nil, goalFileSeen{}, problem
 	}
@@ -109,11 +155,8 @@ func readGoalFile(folder, name string) ([]byte, goalFileSeen, string) {
 	return content, seen, problem
 }
 
-func appendGoalFile(folder, name string, device, inode uint64, decide func(content []byte) ([]byte, string)) (goalFileSeen, bool, string) {
-	if !folderIsItself(folder) {
-		return goalFileSeen{}, false, goalFileLink
-	}
-	f, seen, problem := openGoalFile(folder, name, os.O_RDWR|os.O_APPEND)
+func (g *goalFolderHandle) append(name string, device, inode uint64, decide func(content []byte) ([]byte, string)) (goalFileSeen, bool, string) {
+	f, seen, problem := g.open(name, os.O_RDWR|os.O_APPEND)
 	if problem != "" {
 		return goalFileSeen{}, false, problem
 	}
@@ -153,8 +196,8 @@ func appendGoalFile(folder, name string, device, inode uint64, decide func(conte
 	return after, true, ""
 }
 
-func createGoalFolderMarker(folder string, data []byte) error {
-	f, err := os.OpenFile(filepath.Join(folder, goalFolderMarker), os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+func (g *goalFolderHandle) createMarker(data []byte) error {
+	f, err := g.root.OpenFile(goalFolderMarker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
@@ -165,8 +208,15 @@ func createGoalFolderMarker(folder string, data []byte) error {
 	return err
 }
 
-func readGoalFolderMarker(folder string) ([]byte, error) {
-	f, err := os.OpenFile(filepath.Join(folder, goalFolderMarker), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+func (g *goalFolderHandle) readMarker() ([]byte, error) {
+	named, err := g.root.Lstat(goalFolderMarker)
+	if err != nil {
+		return nil, err
+	}
+	if !named.Mode().IsRegular() || named.Size() > goalFolderMarkerMax {
+		return nil, errGoalFolderMarker
+	}
+	f, err := g.root.OpenFile(goalFolderMarker, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +225,7 @@ func readGoalFolderMarker(folder string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > goalFolderMarkerMax {
+	if !info.Mode().IsRegular() || !os.SameFile(named, info) || info.Size() > goalFolderMarkerMax {
 		return nil, errGoalFolderMarker
 	}
 	return io.ReadAll(io.LimitReader(f, goalFolderMarkerMax))

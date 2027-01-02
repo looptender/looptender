@@ -451,6 +451,18 @@ func goalsReview(e env, o goalsReviewOptions, input io.Reader, lookPath func(str
 		e.errf("goals review: %v. Nothing changed", err)
 		return exitFailed
 	}
+	hidden := map[string]int{}
+	_ = r.with(func(h *goalOffersHold) error {
+		for _, entry := range h.rec.Entries {
+			if why := goalOfferWaits(entry); entry.State == goalinbox.Offered && why != "" {
+				hidden[why]++
+			}
+		}
+		return nil
+	})
+	for why, n := range hidden {
+		fmt.Fprintf(e.stdout, "Offered and not shown here, %d: %s.\n", n, why)
+	}
 	if !found {
 		fmt.Fprintln(e.stdout, "No goal is waiting for a review.")
 		return exitOK

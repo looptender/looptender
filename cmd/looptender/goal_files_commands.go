@@ -146,9 +146,11 @@ func printGoalFolderReview(w io.Writer, set goalFolderSettings, markerThere bool
 		fmt.Fprintln(w, "  You chose to have Looptender add its lines to the goal file itself. After you answer yes to a goal's review and its loop has started: one block of Looptender's own lines at the end of that goal's file, saying when it started, where the project is and how to see progress. It only adds at the end and never changes, moves or removes what is there.")
 		fmt.Fprintln(w, "  KNOW THIS FIRST: an editor that has the file open, TextEdit for one, does not show those lines until you open the file again. If you then save, it may warn that the file changed, and saving anyway removes Looptender's lines. Looptender adds them once more at the next scan, and not again after that.")
 	} else {
-		fmt.Fprintln(w, "  After you answer yes to a goal's review and its loop has started: one progress file beside that goal's file, named like it and ending in .progress.md, rewritten when the loop's state changes. Your goal file is never written.")
+		fmt.Fprintln(w, "  After you answer yes to a goal's review and its loop has started: one progress file beside that goal's file, named like it and ending in .progress.md, rewritten when the loop's state changes, for as long as that loop runs and also after this folder is turned off. Your goal file is never written, and after the start it is not read again.")
 	}
-	fmt.Fprintln(w, "  Nothing else, and no other file. A file that is not plain text, such as .rtf, is never opened or changed.")
+	fmt.Fprintln(w, "  Nothing else, and no other file. A file whose name says it is not plain text, such as one ending in .rtf, is never opened or changed. A .txt or .md file that turns out to hold rich text is opened, found so, and left as it is.")
+	fmt.Fprintln(w, "Who can run the scan")
+	fmt.Fprintln(w, "  Anyone, and an agent's session too. A scan starts nothing. It can write in this folder only what is named above for a goal whose start you confirmed.")
 	fmt.Fprintln(w, "What is read to decide something")
 	fmt.Fprintf(w, "  Whether a file's last non-empty line is the ready phrase, %q. That offers the goal for a review and starts nothing.\n", set.Phrase)
 	fmt.Fprintln(w, "  Whether its first non-empty line is Project: NAME, for one of the projects below. That line is not part of the goal.")
@@ -202,13 +204,19 @@ func goalsFolderAdd(e env, o goalFolderOptions, input io.Reader) int {
 		e.errf("goals folder add: this device already has a goal folder, %s. Run looptender goals folder off first; one folder is read per device. Nothing changed", old.Path)
 		return exitFailed
 	}
-	mark, there, err := readGoalFolderMark(set.Path)
+	g, err := openGoalFolder(set.Path)
+	if err != nil {
+		e.errf("goals folder add: %s cannot be opened as the goal folder: %v. Nothing changed", set.Path, err)
+		return exitFailed
+	}
+	defer g.close()
+	mark, there, err := readGoalFolderMark(g)
 	switch {
 	case err != nil:
 		e.errf("goals folder add: %v. Nothing changed", err)
 		return exitFailed
-	case there && mark.Device != set.Device:
-		e.errf("goals folder add: the marker file in this folder says that %s reads it. Moving a goal folder to another device is not built yet. Nothing changed", oneTerminalLine(mark.Device))
+	case there && (mark.Device != set.Device || h.rec.Folder == nil || h.rec.Folder.InboxID != mark.Inbox):
+		e.errf("goals folder add: the marker file in this folder says that %s reads it, and this device's own record does not hold that marker's inbox id. Moving a goal folder to another device is not built yet. If this device wrote the marker and lost its record, delete %s in the folder yourself and run this again. Nothing changed", oneTerminalLine(mark.Device), goalFolderMarker)
 		return exitFailed
 	}
 	printGoalFolderReview(e.stdout, set, there)
@@ -237,7 +245,7 @@ func goalsFolderAdd(e env, o goalFolderOptions, input io.Reader) int {
 		set.InboxID = id
 		data, err := json.MarshalIndent(goalFolderMark{Version: 1, Inbox: id, Device: set.Device, At: now}, "", "  ")
 		if err == nil {
-			err = createGoalFolderMarker(set.Path, append(data, '\n'))
+			err = g.createMarker(append(data, '\n'))
 		}
 		if err != nil {
 			e.errf("goals folder add: the marker file could not be written (%v). The folder is not turned on", err)
@@ -272,7 +280,7 @@ func goalsFolderOff(e env) int {
 		e.errf("goals folder off: the record of the goal folder could not be saved (%v). Nothing changed", err)
 		return exitFailed
 	}
-	fmt.Fprintf(e.stdout, "The goal folder is off: %s\nNothing there is listed, read or written now. A goal already offered from it is not shown for a review. Its marker file and every goal file stay as they are.\n", h.rec.Folder.Path)
+	fmt.Fprintf(e.stdout, "The goal folder is off: %s\nNo scan lists or reads it now, no goal already offered from it is shown for a review, and nothing more is added to a goal file there. A loop that already started from a goal there is not stopped by this: while it runs, its supervisor keeps rewriting that loop's progress file beside the goal. To end that, stop the loop with looptender stop -c and the path that looptender status shows for it; the progress file then stays as last written. The marker file and every goal file stay as they are.\n", h.rec.Folder.Path)
 	return exitOK
 }
 
@@ -307,7 +315,18 @@ func goalsFolderShow(e env) int {
 type goalsScanRun struct {
 	e      env
 	set    *goalFolderSettings
+	folder *goalFolderHandle
 	offers *goalOffersHold
+}
+
+func goalOffersNotShown(entries []goalOfferEntry) int {
+	n := 0
+	for _, entry := range entries {
+		if entry.State == goalinbox.Offered && goalOfferWaits(entry) != "" {
+			n++
+		}
+	}
+	return n
 }
 
 func (s *goalsScanRun) say(r *goalFileRecord, word string) {
@@ -333,6 +352,11 @@ func (s *goalsScanRun) offer(r *goalFileRecord, d goalFileOffer) {
 				word = goalFileStarted
 			}
 			s.say(r, word)
+			return
+		}
+		if last := s.offers.latest(key); (last == nil || last.State != goalinbox.Offered) && goalOffersNotShown(s.offers.rec.Entries) >= goalFileChangesWaitingMax {
+			r.Retry = true
+			s.say(r, goalFileChangesFull)
 			return
 		}
 	}
@@ -382,14 +406,14 @@ func (s *goalsScanRun) file(r *goalFileRecord, seen goalFileSeen) {
 		return
 	}
 	r.Retry = false
-	content, read, problem := readGoalFile(s.set.Path, r.Name)
+	content, read, problem := s.folder.read(r.Name)
 	if problem != "" {
 		s.say(r, problem)
 		return
 	}
 	r.see(read, goalFilesNow())
 	if owed {
-		goalFileStartedWrite(s.set, r, *started)
+		goalFileStartedWrite(s.set, s.folder, r, *started)
 		s.say(r, r.State)
 		return
 	}
@@ -397,7 +421,7 @@ func (s *goalsScanRun) file(r *goalFileRecord, seen goalFileSeen) {
 	switch goalfiles.State(d.word) {
 	case goalfiles.Gone:
 		block := r.Block
-		after, wrote, problem := appendGoalFile(s.set.Path, r.Name, r.Device, r.Inode, func(content []byte) ([]byte, string) {
+		after, wrote, problem := s.folder.append(r.Name, r.Device, r.Inode, func(content []byte) ([]byte, string) {
 			if goalfiles.Read(content, r.mark()).State != goalfiles.Gone {
 				return nil, ""
 			}
@@ -448,12 +472,18 @@ func goalsScan(e env) int {
 		e.errf("goals scan: the goal folder %s is not read: %s. Nothing was read", set.Path, problem)
 		return exitFailed
 	}
-	mark, there, err := readGoalFolderMark(set.Path)
-	if err != nil || !there || mark.Inbox != set.InboxID || mark.Device != set.Device {
+	folder, stop := openGoalFolderChecked(set)
+	switch stop {
+	case "":
+	case goalFolderMarkAtStart:
 		e.errf("goals scan: the marker file in %s is missing, unreadable or names another device or inbox, so this device does not read the folder. Nothing was read", set.Path)
 		return exitFailed
+	default:
+		e.errf("goals scan: the goal folder %s is not read: %v. Nothing was read", set.Path, errGoalFolderMoved)
+		return exitFailed
 	}
-	listed, rich, err := listGoalFolder(set.Path)
+	defer folder.close()
+	listed, rich, err := folder.list()
 	if err != nil {
 		e.errf("goals scan: the goal folder cannot be listed (%v). Nothing was read", err)
 		return exitFailed
@@ -469,7 +499,7 @@ func goalsScan(e env) int {
 		return exitFailed
 	}
 	defer offers.Release()
-	s := &goalsScanRun{e: e, set: set, offers: offers}
+	s := &goalsScanRun{e: e, set: set, folder: folder, offers: offers}
 	matched := map[string]bool{}
 	found := make([]*goalFileRecord, len(listed))
 	for pass := 0; pass < 2; pass++ {
@@ -497,10 +527,11 @@ func goalsScan(e env) int {
 	looked := 0
 	for _, seen := range listed {
 		id := known[seen]
+		looked++
 		if r := h.rec.file(id); seen.Beside && (r == nil || !r.Beside) {
+			fmt.Fprintf(e.stdout, "%s: a file named %s is beside it and is not the progress file Looptender made for it, so it is not read. That is the name its progress file would have; two goal files whose names differ only in their ending share it.\n", goalFileShownName(seen.Name), goalFileShownName(goalfiles.ProgressName(seen.Name)))
 			continue
 		}
-		looked++
 		if id == "" {
 			var err error
 			if id, err = goalFileNewID(); err != nil {
@@ -541,14 +572,12 @@ func goalsScan(e env) int {
 	if looked == 0 {
 		fmt.Fprintln(e.stdout, "No .txt or .md file of yours is directly in the goal folder.")
 	}
-	n := 0
-	for _, entry := range offers.rec.Entries {
-		if entry.State == goalinbox.Offered && goalOfferWaits(entry) == "" {
-			n++
-		}
-	}
-	if n > 0 {
+	hidden := goalOffersNotShown(offers.rec.Entries)
+	if n := offers.count(goalinbox.Offered) - hidden; n > 0 {
 		fmt.Fprintf(e.stdout, "Goals waiting for a review on this device: %d. Nothing was started.\n", n)
+	}
+	if hidden > 0 {
+		fmt.Fprintf(e.stdout, "Changes waiting for delivery, which no review shows: %d, of at most %d. Each takes one of the %d places for waiting goals. Delivering a change is not built yet; to clear one, delete the text added below Looptender's block in its file and scan again.\n", hidden, goalFileChangesWaitingMax, goalOffersWaitingMax)
 	}
 	return exitOK
 }

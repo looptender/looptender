@@ -55,17 +55,22 @@ const (
 	goalFileWaitingFull    = "waiting_list_full"
 	goalFileUnchanged      = "unchanged"
 	goalFileOfferUnsaved   = "offer_not_recorded"
+	goalFileChangesFull    = "changes_waiting_full"
+	goalFolderOffAtStart   = "folder_off_at_the_start"
+	goalFolderBadAtStart   = "folder_not_allowed_at_the_start"
+	goalFolderMarkAtStart  = "marker_changed_at_the_start"
 
 	goalFilesUnsupportedLine = "A goal folder is not built for this system: it needs a file's device and inode numbers and an open that follows no link. Nothing was read and nothing changed."
 	goalFolderNotPerson      = "goals folder add stopped, nothing changed. Turning a goal folder on is a person's step, taken after reading a review. Run this command yourself in a terminal window, not from inside BB or from a session looptender supervises."
 	goalFolderNoTerminal     = "goals folder add stopped, nothing changed. You answer its review by typing yes after reading it, so it must run in a terminal window with nothing piped or typed in before the question, and its output must appear on your screen."
-	goalChangeWaits          = "text added after a goal that started is offered as a change, and delivering a change to a loop that has started is not built yet"
+	goalChangeWaits          = "text added below Looptender's block in a goal file is offered as a change, and delivering a change to a loop that has started is not built yet. To clear one, delete that added text from its file and run looptender goals scan"
 )
 
 var (
 	errGoalFilesUnsupported = errors.New("a goal folder is not built for this system")
 	errGoalFilesBusy        = errors.New("another command is using the record of the goal folder on this device; try again")
 	errGoalFolderMarker     = errors.New("the marker file is not a small plain file")
+	errGoalFolderMoved      = errors.New("the folder is a link, is not a folder, or is not the folder its path named a moment ago")
 )
 
 var goalFileWords = map[string]string{
@@ -84,12 +89,16 @@ var goalFileWords = map[string]string{
 	goalFileBesideProblem:              "its loop started, but the progress file beside it could not be made and is not made later; looptender status shows how the loop is doing",
 	goalFileRichText:                   "it holds rich text, not plain text, so it is not offered and not changed; save it as plain text",
 	goalFileOffered:                    "offered for a review; run looptender goals review",
-	goalFileChangeOffered:              "the text added after the goal that started is offered as a change; delivering a change is not built yet, so no review shows it",
+	goalFileChangeOffered:              "the text added after the goal that started is offered as a change and takes one of the places for waiting goals; delivering a change is not built yet, so no review shows it. To clear it, delete that added text and scan again",
+	goalFileChangesFull:                "the text added after the goal that started is not offered: as many changes as may wait for delivery already wait, and delivering a change is not built yet. To make room, delete the added text from another started goal file and scan again",
+	goalFolderOffAtStart:               "its loop started, but the goal folder had been turned off by then, so Looptender wrote nothing for it in the folder and does not later; looptender status shows how the loop is doing",
+	goalFolderBadAtStart:               "its loop started, but by then the goal folder was a link, inside a repository or not the folder that was turned on, so Looptender wrote nothing for it in the folder and does not later; looptender status shows how the loop is doing",
+	goalFolderMarkAtStart:              "its loop started, but by then the marker file in the goal folder was missing or named another device or inbox, so Looptender wrote nothing for it in the folder and does not later; looptender status shows how the loop is doing",
 	goalFileChangeNoPhrase:             "the text added after the goal that started does not end with the ready phrase, so it waits",
 	goalFilePutBack:                    "Looptender's block was gone and everything before it was as recorded, so the block was added once more",
 	goalFileNewProject:                 "it names no project and this folder has no default project; making a new project folder is not built yet, so it waits",
 	goalFileNoSuchProject:              "its first line names a project that is not enabled for this folder, so it is not offered",
-	goalFileWaitingFull:                "too many goals already wait for a review on this device",
+	goalFileWaitingFull:                "too many goals already wait on this device, so it is not offered now; answer the waiting ones with looptender goals review",
 	goalFileUnchanged:                  "unchanged since the last look",
 	goalFileOfferUnsaved:               "the record of offered goals could not be updated, so it is looked at again at the next scan",
 	string(goalfiles.Foreign):          "it holds a block that looks like Looptender's and is not in Looptender's record, so it is not offered",
@@ -121,6 +130,8 @@ func oneTerminalLine(s string) string {
 	clean, _ := goalinbox.Clean(s)
 	return strings.Join(strings.Fields(clean), " ")
 }
+
+var goalFileChangesWaitingMax = 5
 
 var (
 	goalFilesDir       = func() (string, error) { return userdir.State("goal-files") }
@@ -341,8 +352,8 @@ type goalFolderMark struct {
 	At      time.Time `json:"at"`
 }
 
-func readGoalFolderMark(folder string) (goalFolderMark, bool, error) {
-	b, err := readGoalFolderMarker(folder)
+func readGoalFolderMark(g *goalFolderHandle) (goalFolderMark, bool, error) {
+	b, err := g.readMarker()
 	if errors.Is(err, fs.ErrNotExist) {
 		return goalFolderMark{}, false, nil
 	}
@@ -371,6 +382,9 @@ func goalFolderProblem(path string) string {
 		return "it is reached through a link, or cannot be resolved to itself"
 	}
 	for dir := path; ; dir = filepath.Dir(dir) {
+		if goalDirIsBareRepository(dir) {
+			return "it is inside a bare Git repository (" + dir + "), and a goal folder must be outside every project"
+		}
 		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
 			return "it is inside a Git working tree (" + dir + "), and a goal folder must be outside every project"
 		} else if !errors.Is(err, fs.ErrNotExist) {
@@ -386,6 +400,38 @@ func goalFolderProblem(path string) string {
 		}
 	}
 	return ""
+}
+
+func goalDirIsBareRepository(dir string) bool {
+	head, err := os.Lstat(filepath.Join(dir, "HEAD"))
+	if err != nil || !head.Mode().IsRegular() {
+		return false
+	}
+	for _, name := range []string{"objects", "refs"} {
+		if info, err := os.Lstat(filepath.Join(dir, name)); err != nil || !info.IsDir() {
+			return false
+		}
+	}
+	return true
+}
+
+func openGoalFolderChecked(set *goalFolderSettings) (*goalFolderHandle, string) {
+	if !set.On {
+		return nil, goalFolderOffAtStart
+	}
+	if goalFolderProblem(set.Path) != "" {
+		return nil, goalFolderBadAtStart
+	}
+	g, err := openGoalFolder(set.Path)
+	if err != nil {
+		return nil, goalFolderBadAtStart
+	}
+	mark, there, err := readGoalFolderMark(g)
+	if err != nil || !there || mark.Inbox != set.InboxID || mark.Device != set.Device {
+		g.close()
+		return nil, goalFolderMarkAtStart
+	}
+	return g, ""
 }
 
 type goalFileOffer struct {
@@ -465,7 +511,13 @@ func (goalFilesSource) facts(e goalOfferEntry, now time.Time) goalSourceFacts {
 		return goalSourceFacts{}
 	}
 	set := rec.Folder
-	f := goalSourceFacts{SourceOn: set.On && goalFolderProblem(set.Path) == "", Standing: goalinbox.StandsUnknown}
+	f := goalSourceFacts{Standing: goalinbox.StandsUnknown}
+	g, stop := openGoalFolderChecked(set)
+	if stop != "" {
+		return f
+	}
+	defer g.close()
+	f.SourceOn = true
 	id, round, ok := goalfiles.SplitKey(e.Identity)
 	r := rec.file(id)
 	if !ok || r == nil {
@@ -473,7 +525,7 @@ func (goalFilesSource) facts(e goalOfferEntry, now time.Time) goalSourceFacts {
 		return f
 	}
 	f.Label = goalFileShownName(r.Name)
-	content, seen, problem := readGoalFile(set.Path, r.Name)
+	content, seen, problem := g.read(r.Name)
 	switch problem {
 	case "":
 	case goalFileGone:
@@ -513,13 +565,20 @@ func (goalFilesSource) ended(e goalOfferEntry) {
 	if !ok || r == nil || h.rec.Folder == nil || r.Started || r.Problem != "" {
 		return
 	}
-	goalFileStartedWrite(h.rec.Folder, r, e)
+	g, stop := openGoalFolderChecked(h.rec.Folder)
+	if stop != "" {
+		r.Started, r.Project, r.Retry, r.Problem, r.State = true, e.Project, false, stop, stop
+		_ = h.save()
+		return
+	}
+	defer g.close()
+	goalFileStartedWrite(h.rec.Folder, g, r, e)
 	_ = h.save()
 }
 
-func goalFileStartedWrite(set *goalFolderSettings, r *goalFileRecord, e goalOfferEntry) {
+func goalFileStartedWrite(set *goalFolderSettings, g *goalFolderHandle, r *goalFileRecord, e goalOfferEntry) {
 	if set.Append {
-		goalFileAppendStarted(set, r, e)
+		goalFileAppendStarted(set, g, r, e)
 		return
 	}
 	now := goalFilesNow()
@@ -554,7 +613,7 @@ func goalFileStatusCommand(loop string) string {
 	return "looptender status -c " + shellQuote(path)
 }
 
-func goalFileAppendStarted(set *goalFolderSettings, r *goalFileRecord, e goalOfferEntry) {
+func goalFileAppendStarted(set *goalFolderSettings, g *goalFolderHandle, r *goalFileRecord, e goalOfferEntry) {
 	_, round, _ := goalfiles.SplitKey(e.Identity)
 	project, _ := set.project(e.Project)
 	at := e.ClosedAt
@@ -563,7 +622,7 @@ func goalFileAppendStarted(set *goalFolderSettings, r *goalFileRecord, e goalOff
 	}
 	block := goalfiles.Block(goalfiles.Started{At: at.Local(), Device: e.Device, ProjectDir: project.Dir, StatusCommand: goalFileStatusCommand(e.Loop)})
 	var before []byte
-	seen, wrote, problem := appendGoalFile(set.Path, r.Name, r.Device, r.Inode, func(content []byte) ([]byte, string) {
+	seen, wrote, problem := g.append(r.Name, r.Device, r.Inode, func(content []byte) ([]byte, string) {
 		d := goalFileDerive(set, r, content)
 		goal, _ := goalinbox.SplitGoal(d.text, set.Phrase)
 		if d.word != "" || d.round != round || goalinbox.GoalDigest(goal) != e.GoalDigest {
