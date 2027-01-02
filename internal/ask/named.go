@@ -1,6 +1,9 @@
 package ask
 
-import "slices"
+import (
+	"slices"
+	"unicode"
+)
 
 const UnnamedTarget = " Nothing was prepared, because your messages do not name what to change. Say the name of the loop, the account or the schedule yourself, and Ask can prepare it."
 
@@ -10,13 +13,21 @@ var genericTargetWords = []string{
 	"project", "thread", "agent", "work", "that", "this", "one", "every", "each", "everything",
 }
 
+const identifierRunes = 6
+
 func tellsApart(run []string) bool {
+	runes, digits := 0, false
 	for _, w := range run {
-		if len([]rune(w)) >= 3 && !slices.Contains(genericTargetWords, w) {
+		letters := []rune(w)
+		if len(letters) >= 3 && !slices.Contains(genericTargetWords, w) {
 			return true
 		}
+		if !slices.Contains(genericTargetWords, w) {
+			runes += len(letters)
+			digits = digits || unicode.IsDigit(letters[0])
+		}
 	}
-	return false
+	return digits && runes >= identifierRunes
 }
 
 func (c Catalog) Saying(questions ...string) Catalog {
