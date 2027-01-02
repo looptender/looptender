@@ -15,7 +15,7 @@ import time
 MODULE = 'github.com/looptender/looptender/'
 COMMAND = MODULE + 'cmd/looptender'
 SPLIT = (MODULE + 'internal/scenario', MODULE + 'internal/supervise')
-PARTITIONS = 4
+PARTITIONS = 5
 BUDGET = 600
 SPLIT_BUDGET = 300
 COMMAND_BUILDS = ((), ('-trimpath', '-buildvcs=false'))
