@@ -145,6 +145,7 @@ Goal metadata:
   goal create|revise|show   Record private, revisioned goal metadata
   goal show --project DIR  Show project goal history (--slug NAME, --previous, --private, --json)
   goal duplicates          Compare current goal revisions of 2..16 explicitly selected registrations
+  notes enable|read|status|off  Apple Notes as a place to write goals on a Mac: enable is a person's step and creates one Notes folder; read offers ready notes for goals review
   prompt-policy show|apply  Show whether the standing wake policy comes from this build; apply makes the prompt file follow it
 
 Control:
@@ -420,6 +421,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return goalCommand(e, rest)
 	case "goals":
 		return goalsCommand(e, rest)
+	case "notes":
+		return notesCommand(e, rest)
 	case "prompt-policy":
 		return promptPolicyCommand(e, rest)
 	case "config":
