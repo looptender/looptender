@@ -736,8 +736,14 @@ func TestProgressFileIsOnlyOneLooptenderMade(t *testing.T) {
 		if got := readText(t, filepath.Join(moved, progressFileName)); got != before {
 			t.Fatalf("written through a link into a repository: %q", got)
 		}
-		if !insideRepository(f.dir) || insideRepository(f.root) {
-			t.Fatalf("repository check: %v %v", insideRepository(f.dir), insideRepository(f.root))
+		if err := repositoryProblem(f.dir); !errors.Is(err, errInsideRepository) {
+			t.Fatalf("a linked folder inside a repository: %v", err)
+		}
+		if err := repositoryProblem(f.root); err != nil {
+			t.Fatalf("a folder outside any repository: %v", err)
+		}
+		if err := repositoryProblem(filepath.Join(f.root, "absent", "loop")); !errors.Is(err, errFolderUnresolved) || strings.Contains(err.Error(), "is inside a Git repository") {
+			t.Fatalf("a folder whose real place cannot be found: %v", err)
 		}
 	})
 	t.Run("a link", func(t *testing.T) {
@@ -802,6 +808,9 @@ func TestStartGoalAgainShowsWhatIsSaved(t *testing.T) {
 	}
 	cfg, err := config.Load(f.cfgPath)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := saveProgressRecord(cfg.Loop.StateDir, progressRecord{Version: 1, Loop: "another-example-loop", Path: progressFilePath(f.cfgPath), GoalFile: f.goal}); err != nil {
 		t.Fatal(err)
 	}
 	code, out, errOut := f.start(t, startGoalOptions{project: f.project}, "show\n")
@@ -887,6 +896,17 @@ func TestStartGoalAgainRecoversASetupThatDidNotStart(t *testing.T) {
 	}
 	starts := f.starts
 	startDetached = func(env, string, string, bool) int { *starts++; return exitOK }
+	startFirstSessionByPerson = func() bool { return false }
+	if code, _, _ := f.start(t, startGoalOptions{agent: "codex", project: f.project}, "yes\n"); code != exitFailed {
+		t.Fatalf("an agent's session was not refused: %d", code)
+	}
+	startFirstSessionByPerson = func() bool { return true }
+	if code, out, _ := f.start(t, startGoalOptions{agent: "codex", project: f.project}, "no\n"); code != exitFailed || !strings.Contains(out, "Progress\n  "+path) {
+		t.Fatalf("%d %s", code, out)
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("a refused or declined run made the progress file again: %v", err)
+	}
 	code, out, errOut := f.start(t, startGoalOptions{agent: "codex", project: f.project}, "yes\n")
 	if code != exitOK || *f.starts != 1 {
 		t.Fatalf("%d %d %s %s", code, *f.starts, out, errOut)
@@ -896,5 +916,53 @@ func TestStartGoalAgainRecoversASetupThatDidNotStart(t *testing.T) {
 	}
 	if text := readText(t, path); !strings.Contains(text, "Goal file: "+f.goal) {
 		t.Errorf("the progress file was not made again\n%s", text)
+	}
+	for _, c := range []struct {
+		name string
+		edit func(*control.File)
+		want string
+	}{
+		{"running", func(c *control.File) { c.Enabled = true }, "Status: RUNNING."},
+		{"paused", func(c *control.File) { c.Paused = true }, "Status: PAUSED."},
+		{"complete", func(c *control.File) { c.Paused, c.Completed = false, true }, "Status: DONE."},
+	} {
+		if _, err := control.Update(cfg.Loop.StateDir, c.edit); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		remakeProgressFile(cfg, progressTestNow)
+		if text := readText(t, path); !strings.Contains(text, c.want) || strings.Contains(text, "NOT STARTED") {
+			t.Errorf("%s: a file made again must say where the loop stands\n%s", c.name, text)
+		}
+	}
+	if text := progressText(progressFacts{Loop: "example-loop", ConfigPath: "example-loop.yaml", Interval: time.Minute, Now: progressTestNow}); !strings.Contains(text, "Status: NOT KNOWN.") {
+		t.Errorf("unreadable controls must not read as running or not started\n%s", text)
+	}
+}
+
+func TestStartGoalPreviewRefusesWhatItCannotShow(t *testing.T) {
+	cfg := &config.Config{Loop: config.Loop{Name: "example-loop"}}
+	spec := control.GoalSpec{Title: "example-loop", ObjectiveRefs: []string{"plan.txt"}, AcceptanceRefs: []string{"plan.txt"}}
+	for _, c := range []struct {
+		name string
+		plan initOptions
+		want string
+	}{
+		{"a decisions record", initOptions{decisions: &initDecisionsPlan{}}, "cannot show in the first message"},
+		{"feedback records", initOptions{feedbackRecords: &initFeedbackRecordsPlan{}}, "cannot show in the first message"},
+		{"a carried review level", initOptions{reviewCarry: &reviewLevelCarryPlan{}}, "cannot show in the first message"},
+		{"a new working agreement", initOptions{agreement: &initAgreementPlan{State: initAgreementPlanned}}, "cannot show in the first message"},
+		{"a memory folder that cannot be named", initOptions{memoryDir: &initMemoryDirPlan{Path: filepath.Join("relative", "memory")}}, "memory folder cannot be named"},
+	} {
+		var out, errOut bytes.Buffer
+		text, err := startGoalPreview(env{context.Background(), &out, &errOut}, c.plan, cfg, "Example standing text.", spec)
+		if err == nil || !strings.Contains(err.Error(), c.want) || text != "" {
+			t.Errorf("%s: %q %v", c.name, text, err)
+		}
+		if out.Len() != 0 || errOut.Len() != 0 {
+			t.Errorf("%s: the preview printed %q %q", c.name, out.String(), errOut.String())
+		}
 	}
 }

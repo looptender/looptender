@@ -140,6 +140,63 @@ func TestStartGoalShowsTheMessageTheAgentReceives(t *testing.T) {
 	})
 }
 
+type answersAfter struct {
+	lines  []string
+	before func()
+}
+
+func (a *answersAfter) Read(p []byte) (int, error) {
+	if a.before != nil {
+		a.before()
+		a.before = nil
+	}
+	if len(a.lines) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p, a.lines[0]+"\n")
+	a.lines = a.lines[1:]
+	return n, nil
+}
+
+func TestStartGoalAgainAfterTheSavedMessageDiffered(t *testing.T) {
+	setupCortexInitTestEnv(t)
+	f := newGoalFixture(t, "example-goal-differed")
+	memory := registerExampleProject(t, f)
+	o := startGoalOptions{goal: f.goal, name: f.name, agent: "codex", project: f.project}
+	var out, errOut bytes.Buffer
+	answers := &answersAfter{lines: []string{"yes"}, before: func() {
+		if err := os.RemoveAll(memory); err != nil {
+			t.Error(err)
+		}
+	}}
+	code := startFromGoal(env{context.Background(), &out, &errOut}, o, answers, f.lookPath)
+	if code != exitFailed || *f.starts != 0 || !strings.Contains(errOut.String(), "not word for word the one the review showed") {
+		t.Fatalf("a changed first message started the agent: %d %d\n%s\n%s", code, *f.starts, out.String(), errOut.String())
+	}
+	cfg, err := config.Load(f.cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := loadProgressRecord(cfg.Loop.StateDir); rec == nil || !rec.MessageDiffered || rec.GoalFile != f.goal {
+		t.Fatalf("the record does not say the message differed: %+v", rec)
+	}
+	code, again, againErr := f.start(t, startGoalOptions{agent: "codex", project: f.project}, "yes\n")
+	if code != exitOK || *f.starts != 1 {
+		t.Fatalf("%d %d %s %s", code, *f.starts, again, againErr)
+	}
+	for _, want := range []string{"was not word for word the one that review showed", "read all of it", "First message, exactly as the agent receives it", initGoalFileTask} {
+		if !strings.Contains(again, want) {
+			t.Errorf("the second review lacks %q\n%s", want, again)
+		}
+	}
+	if strings.Contains(again, "This review shows what is saved now.") || strings.Contains(again, memory) {
+		t.Errorf("the second review is the soft one, or shows a memory folder that was not saved\n%s", again)
+	}
+	if rec := loadProgressRecord(cfg.Loop.StateDir); rec == nil || rec.MessageDiffered {
+		t.Fatalf("the record still says the message differed after a confirmed review: %+v", rec)
+	}
+}
+
 func TestStartGoalDiscardsAYesTypedBeforeTheReview(t *testing.T) {
 	realInput, realOutput := initInputIsTerminal, startGoalOutputIsTerminal
 	f := newGoalFixture(t, "example-goal-typed-ahead")

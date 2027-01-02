@@ -55,12 +55,13 @@ func (c progressCheck) text() string {
 }
 
 type progressRecord struct {
-	Version   int             `json:"version"`
-	Loop      string          `json:"loop"`
-	Path      string          `json:"path"`
-	GoalFile  string          `json:"goalFile"`
-	CreatedAt time.Time       `json:"createdAt"`
-	Checks    []progressCheck `json:"checks,omitempty"`
+	Version         int             `json:"version"`
+	Loop            string          `json:"loop"`
+	Path            string          `json:"path"`
+	GoalFile        string          `json:"goalFile"`
+	CreatedAt       time.Time       `json:"createdAt"`
+	MessageDiffered bool            `json:"messageDiffered,omitempty"`
+	Checks          []progressCheck `json:"checks,omitempty"`
 }
 
 func progressRecordPath(stateDir string) string {
@@ -164,6 +165,8 @@ func progressStatus(f progressFacts) (status string, checksExpected bool) {
 		return "NOT STARTED. The agent is not woken until the loop is started.", true
 	case "superseded":
 		return "TAKEN OVER. Another loop has taken over this work.", false
+	case "":
+		return "NOT KNOWN. Looptender could not read this loop's controls. To see how it is doing, run: " + status1, true
 	}
 	status = "RUNNING."
 	if f.LimitResets.After(f.Now) {
@@ -236,12 +239,23 @@ func holdsRepository(dir string) bool {
 	}
 }
 
-func insideRepository(dir string) bool {
+var (
+	errInsideRepository = errors.New("looptender's own folder is inside a Git repository, where it writes no progress file")
+	errFolderUnresolved = errors.New("the real place of looptender's own folder cannot be found, so it cannot be shown to be outside a Git repository, and no progress file is written")
+)
+
+func repositoryProblem(dir string) error {
 	if holdsRepository(dir) {
-		return true
+		return errInsideRepository
 	}
 	real, err := filepath.EvalSymlinks(dir)
-	return err != nil || holdsRepository(real)
+	if err != nil {
+		return errFolderUnresolved
+	}
+	if holdsRepository(real) {
+		return errInsideRepository
+	}
+	return nil
 }
 
 var errProgressNotOurs = errors.New("the progress file is not one looptender made for this loop in its own folder")
@@ -258,8 +272,8 @@ func progressFileProblem(cfg *config.Config, rec *progressRecord) error {
 	if !progressRecordOurs(cfg, rec) {
 		return errProgressNotOurs
 	}
-	if insideRepository(filepath.Dir(rec.Path)) {
-		return errors.New("looptender's own folder is inside a Git repository, where it writes no progress file")
+	if err := repositoryProblem(filepath.Dir(rec.Path)); err != nil {
+		return err
 	}
 	info, err := os.Lstat(rec.Path)
 	switch {
@@ -313,15 +327,32 @@ func createProgressFile(cfg *config.Config, goal string, now time.Time) (string,
 	return path, nil
 }
 
-func progressFileOf(cfg *config.Config, goal string, now time.Time) (string, *progressRecord) {
+func progressFileOf(cfg *config.Config) (string, *progressRecord) {
 	rec := loadProgressRecord(cfg.Loop.StateDir)
+	if !progressRecordOurs(cfg, rec) {
+		return "", nil
+	}
 	if progressFileProblem(cfg, rec) != nil {
 		return "", rec
 	}
-	if _, err := os.Lstat(rec.Path); errors.Is(err, os.ErrNotExist) && rec.GoalFile == goal {
-		if writeProgressFile(cfg, rec, supervise.Result{Control: "disabled"}, now) != nil {
-			return "", rec
-		}
-	}
 	return rec.Path, rec
+}
+
+func remakeProgressFile(cfg *config.Config, now time.Time) {
+	path, rec := progressFileOf(cfg)
+	if path == "" {
+		return
+	}
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		_ = writeProgressFile(cfg, rec, supervise.Result{}, now)
+	}
+}
+
+func markFirstMessageDiffered(cfg *config.Config, differed bool) {
+	rec := loadProgressRecord(cfg.Loop.StateDir)
+	if !progressRecordOurs(cfg, rec) || rec.MessageDiffered == differed {
+		return
+	}
+	rec.MessageDiffered = differed
+	_ = saveProgressRecord(cfg.Loop.StateDir, *rec)
 }

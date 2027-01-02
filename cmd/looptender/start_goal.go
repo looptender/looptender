@@ -172,6 +172,7 @@ func startFromGoal(e env, o startGoalOptions, input io.Reader, lookPath func(str
 	progress, progressErr := createProgressFile(cfg, goal, time.Now())
 	saved, err := prompt.ComposeWakeWith(cfg.Loop, prompt.WakeFacts{NoChildren: true})
 	if err != nil || saved.Text != startGoalWithID(shown, saved.GoalID) {
+		markFirstMessageDiffered(cfg, true)
 		e.errf("start --goal: loop %s is set up, but the first message it saved is not word for word the one the review showed, so the agent was not started. Run the same command again: it shows the saved message in a new review, and starts the agent on your yes", name)
 		return exitFailed
 	}
@@ -215,6 +216,7 @@ func startGoalLoop(e env, o startGoalOptions, name string, cfg *config.Config, p
 		startGoalSaysProgress(e, progress, cfgPath)
 		return exitOK
 	}
+	remakeProgressFile(cfg, time.Now())
 	fmt.Fprintf(e.stdout, "Loop %s is set up. Starting it.\n", name)
 	startGoalSaysProgress(e, progress, cfgPath)
 	plain := e
@@ -292,7 +294,7 @@ func startGoalAgain(e env, o startGoalOptions, goal string, goalBytes int64, pro
 		e.errf("start --goal: loop %s is already set up for another project. Leave out --project to go on with it, or add --name with a new name to set up a second loop. Nothing changed", name)
 		return exitUsage
 	}
-	progress, rec := progressFileOf(cfg, goal, time.Now())
+	progress, rec := progressFileOf(cfg)
 	if daemonLockHeld(cfg.Loop.StateDir) {
 		return startGoalLoop(e, o, name, cfg, progress)
 	}
@@ -314,9 +316,12 @@ func startGoalAgain(e env, o startGoalOptions, goal string, goalBytes int64, pro
 	if len(repos) > 0 {
 		r.project = repos[0]
 	}
-	if rec != nil && rec.GoalFile == goal {
+	switch {
+	case rec != nil && rec.GoalFile == goal && rec.MessageDiffered:
+		fmt.Fprintf(e.stdout, "Loop %s was set up for this goal file earlier, but the first message it saved was not word for word the one that review showed, so its agent was not started. This review shows everything that is saved now; read all of it.\n", name)
+	case rec != nil && rec.GoalFile == goal:
 		fmt.Fprintf(e.stdout, "Loop %s was set up for this goal file earlier, and its agent has not started yet. This review shows what is saved now.\n", name)
-	} else {
+	default:
 		fmt.Fprintf(e.stdout, "Loop %s exists and refers to this goal file, but looptender has no record that start --goal set it up: another command may have, with other choices. This review shows everything that is saved now; read all of it.\n", name)
 	}
 	if err := confirmStartGoal(e, p, r); err != nil {
@@ -325,6 +330,7 @@ func startGoalAgain(e env, o startGoalOptions, goal string, goalBytes int64, pro
 		}
 		return exitFailed
 	}
+	markFirstMessageDiffered(cfg, false)
 	return startGoalLoop(e, o, name, cfg, progress)
 }
 
