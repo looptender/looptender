@@ -2,7 +2,7 @@
 
 On a Mac, a person can write a goal as a note and have looptender offer it for a review. This page describes what is built; the rules looptender keeps for it are in [AGENTS.md](../AGENTS.md).
 
-Only reading is built. Looptender writes nothing in a note, and changes and answers written below a started goal are not recognised yet.
+Reading and Looptender's own lines are built. Changes and answers written below a started goal are not recognised yet.
 
 ## Turning it on
 
@@ -41,6 +41,20 @@ Only the device that turned the source on reads the folder. The same record copi
 
 The review says where the goal came from, when the note last changed, and how many attached items it has that looptender does not open. A goal that needs a picture or a file should link to it as plain text.
 
+## Looptender's lines in the note
+
+For a loop started from a note, looptender adds one plain line at the end of that note when the loop's state changes: working, waiting for you, paused, stopping, marked done by the agent, or taken over by another loop. A line holds the time and one fixed sentence. It comes from looptender's own record of the loop's controls only; nothing an agent wrote is put in a note.
+
+Notes gives a program no way to add to a note, only to write its whole body. So just before each write looptender lists the folder and reads the note's stored body, and writes the body back with its line added only when all of this holds:
+
+- the note has no attachment, and is neither locked nor shared;
+- its body holds nothing but paragraphs, line breaks, bold, italic, underlined and sized text. A list, a checklist, a link, a table, or anything else, and it does not write there;
+- the note has not changed since it was read a moment before. If it has, nothing is written at that check and the next check tries again.
+
+Otherwise it creates one note of its own in the same folder, whose first line says why ("Looptender: your goal note has a link, so these lines are kept here and your note is left as it is."), and from then on writes only there for that loop. The read never offers one of looptender's own notes as a goal, nor any note whose text begins "Looptender: ".
+
+When an outcome is not known (Notes did not confirm a write or a new note), looptender stops writing lines for that loop and does not try again; the loop itself goes on. It also stops when the goal note is gone, when its own note can no longer be written safely, and after 100 lines. Nothing is written while the source is off, on another device, or while the folder is shared. The reason is kept in `notes-lines.json` in the loop's state folder; no command shows it yet.
+
 ## Limits
 
 - One folder and one project per device. A note cannot choose another project yet.
@@ -48,3 +62,5 @@ The review says where the goal came from, when the note last changed, and how ma
 - Pausing goals on a device and a project's standing stop are not built for any source yet, so this one reports neither.
 - Not measured against the Notes app: the three scripts in `cmd/looptender/notes_reader.go` compile, and the date form they return was checked, but no part of this has run against Notes. The tests use a stand-in for the Notes app. Open questions a first real run answers: whether creating a folder with a name that exists is refused, whether "the notes of a folder" leaves out notes in a folder inside it, and what macOS asks.
 - Text typed in Notes itself, as opposed to text put there by a program, has not been compared with what looptender reads.
+- Not measured for writing: what a rewrite does to text typed in Notes itself, and what is lost if a person is typing at the moment of a write. The check that the note did not change is made inside Notes just before the write, not together with it.
+- A write asks Notes up to three times, each with a 30 second limit, during a check.

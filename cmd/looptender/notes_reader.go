@@ -44,6 +44,33 @@ end run`
 		return plaintext of note id (item 2 of argv) of folder id (item 1 of argv)
 	end tell
 end run`
+
+	notesBodyScript = `on run argv
+	tell application "Notes"
+		return body of note id (item 2 of argv) of folder id (item 1 of argv)
+	end tell
+end run`
+
+	notesSetBodyScript = `on stamp(d)
+	return (d as «class isot» as string)
+end stamp
+
+on run argv
+	tell application "Notes"
+		set n to note id (item 2 of argv) of folder id (item 1 of argv)
+		set changed to modification date of n
+		if (my stamp(changed)) is not (item 3 of argv) then return "changed"
+		set body of n to (item 4 of argv)
+		return "written"
+	end tell
+end run`
+
+	notesMakeNoteScript = `on run argv
+	tell application "Notes"
+		set n to make new note at folder id (item 1 of argv) with properties {body:(item 2 of argv)}
+		return id of n
+	end tell
+end run`
 )
 
 var (
@@ -55,6 +82,9 @@ type notesApp interface {
 	makeFolder(ctx context.Context, name string) (string, error)
 	list(ctx context.Context, folderID string) (notesource.Listing, error)
 	text(ctx context.Context, folderID, noteID string) (string, error)
+	body(ctx context.Context, folderID, noteID string) (string, error)
+	setBody(ctx context.Context, folderID, noteID, stamp, body string) (bool, error)
+	makeNote(ctx context.Context, folderID, body string) (string, error)
 }
 
 var notesReader notesApp = scriptedNotes{}
@@ -115,4 +145,33 @@ func (scriptedNotes) list(ctx context.Context, folderID string) (notesource.List
 
 func (scriptedNotes) text(ctx context.Context, folderID, noteID string) (string, error) {
 	return askNotes(ctx, notesTextScript, folderID, noteID)
+}
+
+func (scriptedNotes) body(ctx context.Context, folderID, noteID string) (string, error) {
+	return askNotes(ctx, notesBodyScript, folderID, noteID)
+}
+
+func (scriptedNotes) setBody(ctx context.Context, folderID, noteID, stamp, body string) (bool, error) {
+	answer, err := askNotes(ctx, notesSetBodyScript, folderID, noteID, stamp, body)
+	if err != nil {
+		return false, err
+	}
+	switch answer {
+	case "written":
+		return true, nil
+	case "changed":
+		return false, nil
+	}
+	return false, notesource.ErrListing
+}
+
+func (scriptedNotes) makeNote(ctx context.Context, folderID, body string) (string, error) {
+	id, err := askNotes(ctx, notesMakeNoteScript, folderID, body)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(id) == "" || strings.ContainsAny(id, "\t\n\r") || len(id) > goalOfferNameMax {
+		return "", notesource.ErrListing
+	}
+	return id, nil
 }

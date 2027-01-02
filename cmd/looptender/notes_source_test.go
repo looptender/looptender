@@ -23,6 +23,53 @@ type fictionalNotes struct {
 	texts     map[string][]string
 	lists     int
 	textReads []string
+	bodies    map[string]string
+	bodyReads []string
+	made      []string
+	makeErr   error
+	setErr    error
+	edited    bool
+	sets      int
+}
+
+func (n *fictionalNotes) body(_ context.Context, folderID, noteID string) (string, error) {
+	n.bodyReads = append(n.bodyReads, noteID)
+	body, ok := n.bodies[noteID]
+	if folderID != "x-example://folder/1" || !ok {
+		return "", errNotesNoAnswer
+	}
+	return body, nil
+}
+
+func (n *fictionalNotes) setBody(_ context.Context, folderID, noteID, stamp, body string) (bool, error) {
+	n.sets++
+	if n.setErr != nil {
+		return false, n.setErr
+	}
+	for i := range n.notes {
+		if n.notes[i].ID != noteID {
+			continue
+		}
+		if n.edited || stamp != notesource.LocalStamp(n.notes[i].Modified, time.Local) {
+			return false, nil
+		}
+		n.bodies[noteID] = body
+		n.notes[i].Modified = n.notes[i].Modified.Add(time.Second)
+		return true, nil
+	}
+	return false, errNotesNoAnswer
+}
+
+func (n *fictionalNotes) makeNote(_ context.Context, folderID, body string) (string, error) {
+	n.made = append(n.made, body)
+	if n.makeErr != nil || folderID != "x-example://folder/1" {
+		return "", errNotesNoAnswer
+	}
+	id := "x-example://note/own"
+	n.notes = append(n.notes, notesource.Listed{ID: id, Modified: goalOfferT0})
+	n.bodies[id] = body
+	n.texts[id] = []string{"Looptender: fictional first line"}
+	return id, nil
 }
 
 func (n *fictionalNotes) makeFolder(_ context.Context, name string) (string, error) {
@@ -79,7 +126,7 @@ const (
 
 func newNotesFixture(t *testing.T) notesFixture {
 	t.Helper()
-	f := notesFixture{goalFixture: newGoalFixture(t, "example-from-a-note"), app: &fictionalNotes{texts: map[string][]string{}}}
+	f := notesFixture{goalFixture: newGoalFixture(t, "example-from-a-note"), app: &fictionalNotes{texts: map[string][]string{}, bodies: map[string]string{}}}
 	now := goalOfferT0
 	f.now = &now
 	f.dir = filepath.Join(f.root, "own-state", "notes-source")
@@ -171,7 +218,7 @@ func TestNotesEnableNeedsATypedYesAndAMac(t *testing.T) {
 	if code != exitFailed || !strings.Contains(out, "Not turned on. Nothing changed.") || len(f.app.folders) != 0 {
 		t.Fatalf("%d\n%s", code, out)
 	}
-	for _, want := range []string{`one Notes folder named "Looptender"`, f.project, `"build it"`, "and nothing else in Notes", "opens no attachment", "changes nothing in your notes", "That question is yours to answer"} {
+	for _, want := range []string{`one Notes folder named "Looptender"`, f.project, `"build it"`, "and nothing else in Notes", "opens no attachment", "It never removes or changes your text", "one note of its own in the same folder", "That question is yours to answer"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the review lacks %q\n%s", want, out)
 		}
@@ -368,8 +415,12 @@ func TestNotesGoalReviewStartsALoopFromANoteAndReadsItOnceMoreAtTheConfirmation(
 	if got := strings.Join(f.app.textReads, " "); got != fictionalNoteID+" "+fictionalNoteID {
 		t.Fatalf("text read of: %s", got)
 	}
-	if offers := f.offers(t); len(offers) != 1 || offers[0].State != goalinbox.Started {
+	offers := f.offers(t)
+	if len(offers) != 1 || offers[0].State != goalinbox.Started {
 		t.Fatalf("%+v", offers)
+	}
+	if rec := loadNotesLines(offers[0].StateDir); rec == nil || rec.NoteID != fictionalNoteID || rec.FolderID != "x-example://folder/1" || rec.Loop != f.name {
+		t.Fatalf("where the loop's lines go: %+v", rec)
 	}
 	if code, out, _ := f.run("read"); code != exitOK || !strings.Contains(out, "Offered for a review: 0.") || len(f.app.textReads) != 2 {
 		t.Fatalf("%d, reads %v\n%s", code, f.app.textReads, out)
