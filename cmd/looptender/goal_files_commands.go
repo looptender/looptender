@@ -331,6 +331,9 @@ func (s *goalsScanRun) offer(r *goalFileRecord, d goalFileOffer) {
 			word := goalFileChangeNoPhrase
 			if strings.TrimSpace(d.text) == "" {
 				word = goalFileStarted
+				if r.Beside {
+					word = goalFileStartedBeside
+				}
 			}
 			s.say(r, word)
 			return
@@ -489,8 +492,13 @@ func goalsScan(e env) int {
 			known[listed[i]] = r.ID
 		}
 	}
+	looked := 0
 	for _, seen := range listed {
 		id := known[seen]
+		if r := h.rec.file(id); seen.Beside && (r == nil || !r.Beside) {
+			continue
+		}
+		looked++
 		if id == "" {
 			var err error
 			if id, err = goalFileNewID(); err != nil {
@@ -528,7 +536,7 @@ func goalsScan(e env) int {
 	for _, name := range rich {
 		fmt.Fprintf(e.stdout, "%s: it is not plain text, so it is not read and not changed. Save it as plain text with a name ending in .txt; in TextEdit choose Format, then Make Plain Text.\n", goalFileShownName(name))
 	}
-	if len(listed) == 0 {
+	if looked == 0 {
 		fmt.Fprintln(e.stdout, "No .txt or .md file of yours is directly in the goal folder.")
 	}
 	n := 0

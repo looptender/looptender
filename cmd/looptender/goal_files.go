@@ -59,7 +59,7 @@ const (
 	goalFilesUnsupportedLine = "A goal folder is not built for this system: it needs a file's device and inode numbers and an open that follows no link. Nothing was read and nothing changed."
 	goalFolderNotPerson      = "goals folder add stopped, nothing changed. Turning a goal folder on is a person's step, taken after reading a review. Run this command yourself in a terminal window, not from inside BB or from a session looptender supervises."
 	goalFolderNoTerminal     = "goals folder add stopped, nothing changed. You answer its review by typing yes after reading it, so it must run in a terminal window with nothing piped or typed in before the question, and its output must appear on your screen."
-	goalChangeWaits          = "text added after Looptender's block is offered as a change, and delivering a change to a loop that has started is not built yet"
+	goalChangeWaits          = "text added after a goal that started is offered as a change, and delivering a change to a loop that has started is not built yet"
 )
 
 var (
@@ -78,14 +78,14 @@ var goalFileWords = map[string]string{
 	goalFileAnother:                    "another file has taken its name since it was last looked at, so nothing is written to it",
 	goalFileNotWritten:                 "it cannot be written",
 	goalFileChangedInWrite:             "it changed while Looptender was adding its block, so Looptender no longer writes to it",
-	goalFileChangedSince:               "its loop started, but the file changed after the review, so Looptender's block was not added and is not added later",
+	goalFileChangedSince:               "its loop started, but the file changed after the review, so Looptender does not know where the confirmed text ends; nothing more is read from it, and nothing is added to it",
 	goalFileStarted:                    "its loop started and Looptender's block is at its end",
 	goalFileStartedBeside:              "its loop started; progress is in the progress file beside it, and the goal file is never written",
 	goalFileBesideProblem:              "its loop started, but the progress file beside it could not be made and is not made later; looptender status shows how the loop is doing",
 	goalFileRichText:                   "it holds rich text, not plain text, so it is not offered and not changed; save it as plain text",
 	goalFileOffered:                    "offered for a review; run looptender goals review",
-	goalFileChangeOffered:              "the text after Looptender's block is offered as a change; delivering a change is not built yet, so no review shows it",
-	goalFileChangeNoPhrase:             "the text after Looptender's block does not end with the ready phrase, so it waits",
+	goalFileChangeOffered:              "the text added after the goal that started is offered as a change; delivering a change is not built yet, so no review shows it",
+	goalFileChangeNoPhrase:             "the text added after the goal that started does not end with the ready phrase, so it waits",
 	goalFilePutBack:                    "Looptender's block was gone and everything before it was as recorded, so the block was added once more",
 	goalFileNewProject:                 "it names no project and this folder has no default project; making a new project folder is not built yet, so it waits",
 	goalFileNoSuchProject:              "its first line names a project that is not enabled for this folder, so it is not offered",
@@ -94,7 +94,7 @@ var goalFileWords = map[string]string{
 	goalFileOfferUnsaved:               "the record of offered goals could not be updated, so it is looked at again at the next scan",
 	string(goalfiles.Foreign):          "it holds a block that looks like Looptender's and is not in Looptender's record, so it is not offered",
 	string(goalfiles.GoneAgain):        "Looptender's block is gone a second time, so nothing more is written to it until a person looks",
-	string(goalfiles.ChangedAbove):     "the text before Looptender's block is not what was recorded, so nothing from it is offered; offering it whole for a review is not built yet",
+	string(goalfiles.ChangedAbove):     "the text that was there when its loop started is not what was recorded, so nothing from it is offered; offering it whole for a review is not built yet",
 	string(goalinbox.WaitEmpty):        "it holds no goal yet",
 	string(goalinbox.WaitQuiet):        "it does not end with the ready phrase; it is offered once after ten minutes without a change",
 	string(goalinbox.WaitAskedOnce):    "it was offered once without the ready phrase and waits for the phrase now",
@@ -138,6 +138,7 @@ var (
 )
 
 type goalFileSeen struct {
+	Beside  bool
 	Name    string
 	Device  uint64
 	Inode   uint64
@@ -189,11 +190,12 @@ type goalFileRecord struct {
 	BeforeDigest string    `json:"beforeDigest,omitempty"`
 	Block        string    `json:"block,omitempty"`
 	PutBack      int       `json:"putBack,omitempty"`
+	Beside       bool      `json:"progressBeside,omitempty"`
 	Problem      string    `json:"problem,omitempty"`
 }
 
 func (r *goalFileRecord) mark() goalfiles.Mark {
-	return goalfiles.Mark{BeforeBytes: r.BeforeBytes, BeforeDigest: r.BeforeDigest, Block: r.Block, PutBack: r.PutBack}
+	return goalfiles.Mark{BeforeBytes: r.BeforeBytes, BeforeDigest: r.BeforeDigest, Block: r.Block, PutBack: r.PutBack, Beside: r.Beside}
 }
 
 func (r *goalFileRecord) see(seen goalFileSeen, now time.Time) bool {
@@ -521,6 +523,21 @@ func goalFileStartedWrite(set *goalFolderSettings, r *goalFileRecord, e goalOffe
 		return
 	}
 	now := goalFilesNow()
+	_, round, _ := goalfiles.SplitKey(e.Identity)
+	words, before := "", []byte(nil)
+	content, seen, problem := readGoalFile(set.Path, r.Name)
+	if problem == "" && (seen.Device != r.Device || seen.Inode != r.Inode) {
+		problem = goalFileAnother
+	}
+	if problem == "" {
+		d := goalFileDerive(set, r, content)
+		goal, _ := goalinbox.SplitGoal(d.text, set.Phrase)
+		if d.word != "" || d.round != round || goalinbox.GoalDigest(goal) != e.GoalDigest {
+			problem = goalFileChangedSince
+		} else {
+			words, before = goalfiles.FirstWords(goal), content
+		}
+	}
 	dir, err := userdir.Config("loops", e.Loop)
 	var cfg *config.Config
 	if err == nil {
@@ -529,14 +546,25 @@ func goalFileStartedWrite(set *goalFolderSettings, r *goalFileRecord, e goalOffe
 	if err == nil {
 		_, err = createProgressFile(cfg, filepath.Join(set.Path, r.Name), now)
 	}
+	if err == nil && words != "" {
+		if rec := loadProgressRecord(cfg.Loop.StateDir); rec != nil {
+			rec.Answers = words
+			err = saveProgressRecord(cfg.Loop.StateDir, *rec)
+		}
+	}
 	if err == nil {
 		_, err = startProgressBeside(cfg, now)
 	}
-	if err != nil {
-		r.Problem, r.State, r.Retry = goalFileBesideProblem, goalFileBesideProblem, false
-		return
+	r.Started, r.Project, r.Retry = true, e.Project, false
+	switch {
+	case problem != "":
+		r.Problem, r.State = problem, problem
+	case err != nil:
+		r.Problem, r.State = goalFileBesideProblem, goalFileBesideProblem
+	default:
+		r.see(seen, now)
+		r.Round, r.Beside, r.BeforeBytes, r.BeforeDigest, r.State = round+1, true, len(before), goalfiles.Digest(before), goalFileStartedBeside
 	}
-	r.Started, r.Project, r.State, r.Retry = true, e.Project, goalFileStartedBeside, false
 }
 
 func goalFileStatusCommand(loop string) string {

@@ -64,6 +64,7 @@ type progressRecord struct {
 	MessageDiffered bool            `json:"messageDiffered,omitempty"`
 	Beside          *progressBeside `json:"beside,omitempty"`
 	Checks          []progressCheck `json:"checks,omitempty"`
+	Answers         string          `json:"answers,omitempty"`
 }
 
 func progressRecordPath(stateDir string) string {
@@ -101,6 +102,7 @@ type progressFacts struct {
 	Interval    time.Duration
 	Now         time.Time
 	Checks      []progressCheck
+	Answers     string
 }
 
 var progressStateWords = map[string]string{
@@ -214,7 +216,7 @@ func progressText(f progressFacts) string {
 }
 
 func progressFactsOf(cfg *config.Config, rec *progressRecord, res supervise.Result, now time.Time) progressFacts {
-	f := progressFacts{Loop: cfg.Loop.Name, ConfigPath: cfg.Path(), Control: res.Control, GoalFile: rec.GoalFile, Interval: cfg.Loop.Daemon.Interval.Duration, Now: now, Checks: rec.Checks}
+	f := progressFacts{Loop: cfg.Loop.Name, ConfigPath: cfg.Path(), Control: res.Control, GoalFile: rec.GoalFile, Interval: cfg.Loop.Daemon.Interval.Duration, Now: now, Checks: rec.Checks, Answers: rec.Answers}
 	if ctl, err := control.Load(cfg.Loop.StateDir); err == nil {
 		f.Control = ctl.Summary()
 	}

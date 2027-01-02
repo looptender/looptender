@@ -45,7 +45,7 @@ func listGoalFolder(folder string) ([]goalFileSeen, []string, error) {
 		if goalfiles.RichText(name) && len(rich) < goalFilesRichShown {
 			rich = append(rich, name)
 		}
-		if !goalfiles.Counts(name) || !entry.Type().IsRegular() || names[goalfiles.ProgressName(name)] {
+		if !goalfiles.Counts(name) || !entry.Type().IsRegular() {
 			continue
 		}
 		info, err := os.Lstat(filepath.Join(folder, name))
@@ -53,6 +53,7 @@ func listGoalFolder(folder string) ([]goalFileSeen, []string, error) {
 			continue
 		}
 		if seen, problem := goalFileSeenOf(name, info); problem == "" {
+			seen.Beside = names[goalfiles.ProgressName(name)]
 			out = append(out, seen)
 		}
 	}

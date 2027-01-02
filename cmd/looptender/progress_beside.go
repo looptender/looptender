@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/looptender/looptender/internal/config"
+	"github.com/looptender/looptender/internal/goalfiles"
 	"github.com/looptender/looptender/internal/state"
 	"github.com/looptender/looptender/internal/supervise"
 )
@@ -94,6 +95,9 @@ func progressBesideText(f progressFacts, mark string) string {
 	}
 	var b strings.Builder
 	b.WriteString(progressBesideStart(f.Loop, mark) + "\n")
+	if f.Answers != "" {
+		fmt.Fprintf(&b, "%s\nThis answers the text in %s that begins: %s\n", goalfiles.BlockBegin, progressGoalLine(filepath.Base(f.GoalFile)), f.Answers)
+	}
 	status, _ := progressStatusWith(f, status1, resume)
 	fmt.Fprintf(&b, "Status: %s\n", status)
 	if len(f.Checks) > 0 {
@@ -106,6 +110,9 @@ func progressBesideText(f progressFacts, mark string) string {
 	fmt.Fprintf(&b, "\nChanges, newest first (at most %d are kept)\n", progressChecksKept)
 	for _, c := range f.Checks {
 		fmt.Fprintf(&b, "%s  %s\n", c.At.Local().Format(progressLineTime), c.text())
+	}
+	if f.Answers != "" {
+		b.WriteString(goalfiles.BlockEnd + "\n")
 	}
 	return b.String()
 }

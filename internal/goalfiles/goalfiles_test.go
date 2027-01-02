@@ -146,6 +146,41 @@ func TestWhatIsThePersonsTextIsReadFromTheRecordOfTheBlock(t *testing.T) {
 	}
 }
 
+func TestWithProgressBesideThePersonsNextTextFollowsTheRecordedContent(t *testing.T) {
+	goal := "Add a fictional page.\nbuild it\n"
+	mark := Mark{BeforeBytes: len(goal), BeforeDigest: Digest([]byte(goal)), Beside: true}
+	for _, c := range []struct {
+		name, content string
+		state         State
+		text          string
+	}{
+		{"as it was at the start", goal, Intact, ""},
+		{"text added after it", goal + "\nMake it blue.\nbuild it\n", Intact, "\nMake it blue.\nbuild it\n"},
+		{"a line that looks like a block added after it", goal + BlockBegin + "\n", Intact, BlockBegin + "\n"},
+		{"the recorded text edited", "Add a fictional site.\nbuild it\nMake it blue.\nbuild it\n", ChangedAbove, ""},
+		{"the recorded text cut short", "Add a", ChangedAbove, ""},
+	} {
+		if got := Read([]byte(c.content), mark); got.State != c.state || got.Text != c.text {
+			t.Errorf("%s: got %s %q", c.name, got.State, got.Text)
+		}
+	}
+}
+
+func TestTheFirstWordsOfATextNameIt(t *testing.T) {
+	for _, c := range []struct{ text, want string }{
+		{"Add a greeting page.\nIt greets.\n", "Add a greeting page."},
+		{"\n\n  Make   it blue \n", "Make it blue"},
+		{"one two three four five six seven eight nine ten", "one two three four five six seven eight…"},
+		{strings.Repeat("x", 80), strings.Repeat("x", 60) + "…"},
+		{"Add\x1b[2J a\u200b page", "Add[2J a page"},
+		{"", ""},
+	} {
+		if got := FirstWords(c.text); got != c.want {
+			t.Errorf("FirstWords(%q) = %q, want %q", c.text, got, c.want)
+		}
+	}
+}
+
 func TestAChangeHasItsOwnKeyUnderTheSameFile(t *testing.T) {
 	if Key("ab12", 0) != "ab12" || Key("ab12", 2) != "ab12+2" {
 		t.Fatalf("keys: %q %q", Key("ab12", 0), Key("ab12", 2))

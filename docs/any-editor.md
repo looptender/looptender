@@ -153,8 +153,9 @@ What to know:
 - **Nothing watches the folder yet.** You run `looptender goals scan` yourself.
 - **Save as plain text.** A new TextEdit document is rich text: choose Format, then Make Plain Text, and save it as `.txt`. A `.rtf` file is never opened or changed, and the scan says so.
 - **`Build it` works too.** TextEdit capitalises the phrase at the start of a line; case does not matter.
-- **A goal file is one goal.** Once it has a progress file beside it, it is not looked at again. Text you add to it later is not picked up: how a change or an answer is written when progress is in a second file is not decided. Save a new file for a new goal.
-- **One file instead of two is a choice,** `--append-to-goal-file` when you turn the folder on. Looptender then adds its lines at the end of your file. An editor that has the file open does not show them until you open the file again, and if you save, it may warn that the file changed; saving anyway removes Looptender's lines. Looptender adds them once more at the next scan and not again after that. Text you add below its lines that ends with the ready phrase is recorded as a change, but sending a change to the running loop is not built.
+- **A change or an answer goes below, in the same file,** ended with the ready phrase, as in a note. The scan recognises it as a change. **It is not delivered yet:** sending a change or an answer to the running loop is not built, so nothing happens with it. Do not edit the text that was there when the loop started; then nothing more is picked up from that file.
+- **The progress file is Looptender's side of the conversation.** It says which text of yours it answers, by that text's first words.
+- **One file instead of two is a choice,** `--append-to-goal-file` when you turn the folder on. Looptender then adds its lines at the end of your file. An editor that has the file open does not show them until you open the file again, and if you save, it may warn that the file changed; saving anyway removes Looptender's lines. Looptender adds them once more at the next scan and not again after that. A change goes below its lines, and is recognised and not yet delivered in the same way.
 - **A goal that names no project needs a default project.** Making a new project folder for it is not built.
 - **Not on Windows.** The commands answer with one line saying so.
 

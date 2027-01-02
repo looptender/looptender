@@ -133,6 +133,32 @@ func Label(text string) string {
 	return label
 }
 
+const (
+	FirstWordsMax  = 8
+	FirstCharsMax  = 60
+	firstWordsMore = "…"
+)
+
+func FirstWords(text string) string {
+	start, end, ok := firstLine(text)
+	if !ok {
+		return ""
+	}
+	words := strings.Fields(cleanLine(text[start:end]))
+	more := len(words) > FirstWordsMax
+	if more {
+		words = words[:FirstWordsMax]
+	}
+	out := []rune(strings.Join(words, " "))
+	if len(out) > FirstCharsMax {
+		out, more = out[:FirstCharsMax], true
+	}
+	if more {
+		return strings.TrimSpace(string(out)) + firstWordsMore
+	}
+	return string(out)
+}
+
 type Started struct {
 	At            time.Time
 	Device        string
@@ -182,6 +208,7 @@ type Mark struct {
 	BeforeDigest string
 	Block        string
 	PutBack      int
+	Beside       bool
 }
 
 func MarkOf(before []byte, block string, putBack int) Mark {
@@ -214,7 +241,7 @@ func hasBlockLine(content []byte) bool {
 }
 
 func Read(content []byte, m Mark) Reading {
-	if m.Block == "" {
+	if m.Block == "" && !m.Beside {
 		if hasBlockLine(content) {
 			return Reading{State: Foreign}
 		}
@@ -224,6 +251,9 @@ func Read(content []byte, m Mark) Reading {
 		return Reading{State: ChangedAbove}
 	}
 	rest := content[m.BeforeBytes:]
+	if m.Beside {
+		return Reading{State: Intact, Text: string(rest)}
+	}
 	at := bytes.Index(rest, []byte(m.Block))
 	switch {
 	case at >= 0:

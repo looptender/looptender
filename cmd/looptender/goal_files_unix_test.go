@@ -285,7 +285,7 @@ func TestAGoalFolderInsideARepositoryOrBehindALinkIsRefused(t *testing.T) {
 		t.Errorf("default project: %d %s", code, errOut)
 	}
 	f.on(t)
-	if err := os.Mkdir(filepath.Join(f.root, ".git"), 0o700); err != nil {
+	if err := os.Mkdir(filepath.Join(f.folder, ".git"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	var out, errOut bytes.Buffer
@@ -431,26 +431,49 @@ func TestAStartedGoalGetsAProgressFileBesideItAndIsNeverWritten(t *testing.T) {
 			r = &rec.Files[i]
 		}
 	}
-	if r == nil || !r.Started || r.Block != "" || r.Round != 0 || r.Problem != "" || r.State != goalFileStartedBeside {
+	if r == nil || !r.Started || !r.Beside || r.Block != "" || r.Round != 1 || r.BeforeBytes != len(fictionalFileGoal) || r.BeforeDigest != goalfiles.Digest([]byte(fictionalFileGoal)) || r.Problem != "" || r.State != goalFileStartedBeside {
 		t.Fatalf("%+v", rec.Files)
 	}
-	f.write(t, "plan.txt", fictionalFileGoal+"\nMake the fictional-files page blue.\nbuild it\n")
-	for i := 0; i < 2; i++ {
-		*f.now = f.now.Add(time.Minute)
-		f.scan(t)
+	beside := f.text(t, "plan.progress.md")
+	if !strings.Contains(beside, "\n"+goalfiles.BlockBegin+"\nThis answers the text in ") || !strings.Contains(beside, " that begins: Add a fictional-files greeting page.\n") || !strings.HasSuffix(beside, goalfiles.BlockEnd+"\n") {
+		t.Fatalf("the progress file does not read as Looptender's block for that text:\n%s", beside)
 	}
-	if offers := f.offers(t); len(offers) != 1 || offers[0].State != goalinbox.Started {
-		t.Fatalf("text added to a goal file whose progress is beside it was offered: %+v", offers)
+	*f.now = f.now.Add(time.Minute)
+	f.write(t, "plan.txt", fictionalFileGoal+"\nMake the fictional-files page blue.\n")
+	if out := f.scan(t); len(f.offers(t)) != 1 || !strings.Contains(out, "plan.txt: the text added after the goal that started does not end with the ready phrase") {
+		t.Fatalf("a change without the ready phrase was offered:\n%s", out)
+	}
+	*f.now = f.now.Add(time.Minute)
+	whole := fictionalFileGoal + "\nMake the fictional-files page blue.\nBuild it\n"
+	f.write(t, "plan.txt", whole)
+	if out := f.scan(t); !strings.Contains(out, "plan.txt: the text added after the goal that started is offered as a change") {
+		t.Fatalf("scan: %s", out)
+	}
+	offers := f.offers(t)
+	if len(offers) != 2 || offers[1].Identity != "fictionalfile1+1" || offers[1].State != goalinbox.Offered || offers[1].Goal != "Make the fictional-files page blue." || offers[1].Project != "example-app" {
+		t.Fatalf("%+v", offers)
+	}
+	if code, shown, _ := f.review("yes"); code != exitOK || !strings.Contains(shown, "No goal is waiting for a review.") || *f.starts != 1 {
+		t.Fatalf("a change was shown for a start: %d\n%s", code, shown)
+	}
+	if f.text(t, "plan.txt") != whole || f.text(t, "plan.progress.md") != beside {
+		t.Fatal("a scan wrote to the goal file or the progress file")
+	}
+	*f.now = f.now.Add(time.Minute)
+	f.write(t, "plan.txt", "An edited first line.\n"+whole)
+	if out := f.scan(t); !strings.Contains(out, "plan.txt: the text that was there when its loop started is not what was recorded") {
+		t.Fatalf("scan: %s", out)
+	}
+	if offers := f.offers(t); len(offers) != 2 || offers[1].State != goalinbox.Void {
+		t.Fatalf("a change stayed offered after the earlier text was edited: %+v", offers)
 	}
 	if err := os.Remove(filepath.Join(f.folder, "plan.progress.md")); err != nil {
 		t.Fatal(err)
 	}
 	*f.now = f.now.Add(time.Minute)
-	if out := f.scan(t); !strings.Contains(out, "plan.txt: its loop already started") || len(f.offers(t)) != 1 {
-		t.Fatalf("a started goal whose progress file was removed was offered again:\n%s", out)
-	}
-	if _, err := os.Lstat(filepath.Join(f.folder, "plan.progress.md")); !os.IsNotExist(err) {
-		t.Fatalf("the progress file was made again: %v", err)
+	f.scan(t)
+	if _, err := os.Lstat(filepath.Join(f.folder, "plan.progress.md")); !os.IsNotExist(err) || len(f.offers(t)) != 2 {
+		t.Fatalf("the progress file was made again, or the goal was offered again: %v", err)
 	}
 }
 
@@ -532,7 +555,7 @@ func TestABlockSavedOverWithNewTextIsPutBackAfterThatText(t *testing.T) {
 		t.Fatalf("the file after the block was put back:\n%q", now)
 	}
 	*f.now = f.now.Add(time.Minute)
-	if out := f.scan(t); !strings.Contains(out, "plan.txt: the text after Looptender's block is offered as a change") {
+	if out := f.scan(t); !strings.Contains(out, "plan.txt: the text added after the goal that started is offered as a change") {
 		t.Fatalf("scan: %s", out)
 	}
 	offers := f.offers(t)
@@ -628,7 +651,7 @@ func TestTextAfterTheNewestBlockIsOfferedAsAChange(t *testing.T) {
 	got := f.started(t, "plan.txt", fictionalFileGoal)
 	*f.now = f.now.Add(time.Minute)
 	f.write(t, "plan.txt", got+"\nMake the fictional-files page blue.\n")
-	if out := f.scan(t); len(f.offers(t)) != 1 || !strings.Contains(out, "plan.txt: the text after Looptender's block does not end with the ready phrase") {
+	if out := f.scan(t); len(f.offers(t)) != 1 || !strings.Contains(out, "plan.txt: the text added after the goal that started does not end with the ready phrase") {
 		t.Fatalf("a change without the ready phrase was offered:\n%s", out)
 	}
 	*f.now = f.now.Add(goalinbox.QuietWait + time.Minute)
@@ -638,7 +661,7 @@ func TestTextAfterTheNewestBlockIsOfferedAsAChange(t *testing.T) {
 	whole := got + "\nMake the fictional-files page blue.\nbuild it\n"
 	f.write(t, "plan.txt", whole)
 	*f.now = f.now.Add(time.Minute)
-	if out := f.scan(t); !strings.Contains(out, "plan.txt: the text after Looptender's block is offered as a change") {
+	if out := f.scan(t); !strings.Contains(out, "plan.txt: the text added after the goal that started is offered as a change") {
 		t.Fatalf("scan: %s", out)
 	}
 	offers := f.offers(t)
@@ -661,7 +684,7 @@ func TestTextAfterTheNewestBlockIsOfferedAsAChange(t *testing.T) {
 	}
 	f.write(t, "plan.txt", "An edited first line.\n"+whole)
 	*f.now = f.now.Add(time.Minute)
-	if out := f.scan(t); !strings.Contains(out, "plan.txt: the text before Looptender's block is not what was recorded") {
+	if out := f.scan(t); !strings.Contains(out, "plan.txt: the text that was there when its loop started is not what was recorded") {
 		t.Fatalf("scan: %s", out)
 	}
 	if offers := f.offers(t); len(offers) != 2 || offers[1].State != goalinbox.Void {
